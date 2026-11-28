@@ -50,6 +50,13 @@ export function authoredTagsChanged(
   return sortedBefore.some((tag, index) => tag !== sortedAfter[index]);
 }
 
+export function orderedTagsChanged(
+  before: ReadonlyArray<string>,
+  after: ReadonlyArray<string>,
+): boolean {
+  return before.length !== after.length || before.some((tag, index) => tag !== after[index]);
+}
+
 export const CARD_COLUMNS = [
   "card_id, front_text, back_text, card_type, metadata, tags, effort_level, due_at, created_at, reps, lapses,",
   "fsrs_card_state, fsrs_step_index, fsrs_stability, fsrs_difficulty, fsrs_last_reviewed_at, fsrs_scheduled_days,",

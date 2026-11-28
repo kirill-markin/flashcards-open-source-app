@@ -144,12 +144,13 @@ export async function persistFailedChatRun(
   input: TerminalFinalizationBaseParams & Readonly<{
     error: unknown;
     assistantOpenAIItems?: ReadonlyArray<StoredOpenAIReplayItem>;
+    hasVerifiedWorkspaceWrite?: boolean;
   }>,
 ): Promise<TerminalFinalizationResult> {
   const assistantContent = finalizeAssistantToolCalls(input.assistantContent);
   const finishedAt = new Date();
   const terminalError = input.params.userOpenAIApiKey === null
-    ? createPublicTerminalError(input.error)
+    ? createPublicTerminalError(input.error, input.hasVerifiedWorkspaceWrite)
     : createOwnOpenAIKeyPublicTerminalError(input.error);
   await input.dependencies.persistAssistantTerminalError(input.params.userId, input.params.workspaceId, {
     runId: input.params.runId,

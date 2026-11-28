@@ -712,9 +712,19 @@ test("startOpenAILoopWithDeps keeps prior tool replay and final-response text wh
     () => {
       modelCallCount += 1;
       if (modelCallCount <= CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS) {
+        const item = createIndexedFunctionCallItem(modelCallCount, "completed");
+        const call = modelCallCount === 1
+          ? {
+            ...item,
+            name: "sql_execute",
+            arguments: JSON.stringify({
+              sql: "DELETE FROM cards WHERE card_id = '44444444-4444-4444-8444-444444444444'",
+            }),
+          }
+          : item;
         return createResponseStream(
-          [createFunctionCallAddedEvent(createIndexedFunctionCallItem(modelCallCount, "in_progress"))],
-          createResponse([createIndexedFunctionCallItem(modelCallCount, "completed")], ""),
+          [createFunctionCallAddedEvent({ ...call, status: "in_progress" })],
+          createResponse([call], ""),
         );
       }
 
@@ -733,14 +743,17 @@ test("startOpenAILoopWithDeps keeps prior tool replay and final-response text wh
         ],
       });
     },
-    async () => {
+    async ({ item }) => {
       toolCallCount += 1;
-      return { output: "{}", isMutating: false, succeeded: true };
+      return item.name === "sql_execute"
+        ? { output: "{}", isMutating: true, succeeded: true, verifiedWorkspaceWrite: true }
+        : { output: "{}", isMutating: false, succeeded: true };
     },
   ));
 
   assert.equal(result.terminationReason, "provider_incomplete");
   assert.equal(result.error.code, "max_output_tokens");
+  assert.equal(result.hasVerifiedWorkspaceWrite, true);
   assert.equal(modelCallCount, CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS + 1);
   assert.equal(toolCallCount, CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS);
   assert.deepEqual(events.slice(-2), [{

@@ -8,6 +8,7 @@ import type {
   ProductAnalyticsDeviceType,
   ProductAnalyticsOsName,
 } from "../../../productAnalytics/catalog";
+import { captureCommittedContentWrite } from "../../../productAnalytics/serverFacts/contentWrites";
 import type { AiChatRunClientDevice } from "../../../productAnalytics/serverFacts/reviewAnswers";
 import { resolveAccessibleChatWorkspaceId } from "../../../server/requestContext";
 import { createPublicHttpErrorDetails, HttpError } from "../../../shared/errors";
@@ -99,6 +100,7 @@ export type ExecutedChatToolCall = Readonly<{
   output: string;
   isMutating: boolean;
   succeeded: boolean;
+  verifiedWorkspaceWrite?: true;
   shouldInvalidateMainContent: boolean;
   stopReason: "deadline_reached" | "run_inactive" | null;
   sqlTelemetry: SqlToolTelemetry | null;
@@ -672,10 +674,10 @@ async function executeSqlChatToolCall(
 
   try {
     const parsed = inputSchema.parse(JSON.parse(rawArguments));
-    const result = await spec.execute(
-      buildChatAgentToolContext(context, dependencies),
-      parsed,
-    );
+    const agentContext = buildChatAgentToolContext(context, dependencies);
+    const { result, hasCommittedContentWrite } = isMutating
+      ? await captureCommittedContentWrite(() => spec.execute(agentContext, parsed))
+      : { result: await spec.execute(agentContext, parsed), hasCommittedContentWrite: false };
 
     return {
       output: createSqlToolSuccessResult(spec.name, {
@@ -684,6 +686,7 @@ async function executeSqlChatToolCall(
       }),
       isMutating,
       succeeded: true,
+      ...(hasCommittedContentWrite ? { verifiedWorkspaceWrite: true } : {}),
       shouldInvalidateMainContent: isMutating
         && (parsed.workspaceId === undefined || parsed.workspaceId === context.workspaceId),
       stopReason: null,

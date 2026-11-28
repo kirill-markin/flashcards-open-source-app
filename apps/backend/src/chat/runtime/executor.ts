@@ -219,11 +219,13 @@ export async function runPersistedChatSessionWithDeps(
   const persistFailed = async (
     error: unknown,
     assistantOpenAIItems?: ReadonlyArray<StoredOpenAIReplayItem>,
+    hasVerifiedWorkspaceWrite?: boolean,
   ): Promise<ChatWorkerRunResult> => persistTerminalResult(
     () => persistFailedChatRun({
       ...createFinalizationBaseParams(),
       error,
       assistantOpenAIItems,
+      hasVerifiedWorkspaceWrite,
     }),
   );
 
@@ -430,7 +432,11 @@ export async function runPersistedChatSessionWithDeps(
       }
 
       if (completion.terminationReason === "provider_incomplete") {
-        runtimeResult = await persistFailed(completion.error, completion.openaiItems);
+        runtimeResult = await persistFailed(
+          completion.error,
+          completion.openaiItems,
+          completion.hasVerifiedWorkspaceWrite,
+        );
         return;
       }
 

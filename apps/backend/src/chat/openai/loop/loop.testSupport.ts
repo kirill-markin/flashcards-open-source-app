@@ -10,6 +10,7 @@ type TestToolCallResult = Readonly<{
   output: string;
   isMutating: boolean;
   succeeded: boolean;
+  verifiedWorkspaceWrite?: true;
   shouldInvalidateMainContent?: boolean;
   stopReason?: "deadline_reached" | "run_inactive" | null;
   sqlTelemetry?: null;

@@ -16,8 +16,12 @@ import {
 import {
   createAssistantMessageItem,
   createDependencies as createLoopDependencies,
+  createFunctionCallAddedEvent,
+  createIndexedFunctionCallItem,
   createPartialThenIncompleteStream,
+  createResponse,
   createResponseIncompleteEvent,
+  createResponseStream,
   createTerminalEventStream,
 } from "../../openai/loop/loop.testSupport";
 import {
@@ -198,6 +202,72 @@ test("runPersistedChatSessionWithDeps stores hosted incomplete responses with re
       assert.equal(stored.assistantOpenAIItems?.length, partial && reason === "max_output_tokens" ? 1 : 0);
       assert.equal(recordedFailureCategory, "provider_error");
       assert.equal(findLog(logs, "chat_worker_terminal_state_persisted")?.providerErrorCode, reason === "future_reason" ? null : reason ?? null);
+    });
+  }
+});
+
+test("hosted incomplete finalization reports a verified workspace write from earlier in the run", async (t) => {
+  const sql = "DELETE FROM cards WHERE card_id = '44444444-4444-4444-8444-444444444444'";
+  const partial = "I saved the requested changes.";
+  const incompleteEvent = createResponseIncompleteEvent("max_output_tokens");
+
+  for (const saved of [true, false]) {
+    await t.test(saved ? "verified earlier write" : "no verified write", async () => {
+      let modelCallCount = 0;
+      let toolCallCount = 0;
+      let invalidations = 0;
+      let terminalPersistParams: PersistAssistantTerminalErrorParams | null = null;
+      const loopDependencies = createLoopDependencies(
+        () => {
+          modelCallCount += 1;
+          if (modelCallCount > 2) {
+            return createPartialThenIncompleteStream(partial, incompleteEvent);
+          }
+          const item = {
+            ...createIndexedFunctionCallItem(modelCallCount, "completed"),
+            name: "sql_execute",
+            arguments: JSON.stringify({ sql }),
+          };
+          return createResponseStream(
+            [createFunctionCallAddedEvent({ ...item, status: "in_progress" })],
+            createResponse([item], ""),
+          );
+        },
+        async () => {
+          toolCallCount += 1;
+          return {
+            output: "{}",
+            isMutating: true,
+            succeeded: true,
+            ...(saved && toolCallCount === 1 ? { verifiedWorkspaceWrite: true } : {}),
+          };
+        },
+      );
+
+      await withCapturedLogs(async () => {
+        const result = await runPersistedChatSessionWithDeps(createParams(), createDependencies({
+          startOpenAILoop: (params, onEvent) => startOpenAILoopWithDeps(params, onEvent, loopDependencies),
+          updateAssistantMessageItemAndInvalidateMainContent: async () => ++invalidations,
+          persistAssistantTerminalError: async (_userId, _workspaceId, params) => {
+            terminalPersistParams = params;
+          },
+        }));
+        assert.equal(result.outcome, "failed");
+      });
+
+      const stored = requireTerminalPersistParams(terminalPersistParams);
+      assert.equal(stored.errorCode, "CHAT_PROVIDER_OUTPUT_LIMIT_REACHED");
+      assert.equal(stored.errorMessage, saved
+        ? "The AI reached its response length limit. Some changes from this request were saved. Check what changed first. Ask for the remaining work in smaller steps."
+        : "The AI reached its response length limit. If your request could change the workspace, check what changed first. Ask for the remaining work in smaller steps.");
+      assert.deepEqual(
+        stored.assistantContent.flatMap((item) => item.type === "text" ? [item.text] : []),
+        [partial],
+      );
+      assert.deepEqual(stored.assistantOpenAIItems?.map((item) => item.type),
+        ["function_call", "function_call_output", "function_call", "function_call_output"]);
+      assert.equal(toolCallCount, 2);
+      assert.equal(invalidations, 2);
     });
   }
 });

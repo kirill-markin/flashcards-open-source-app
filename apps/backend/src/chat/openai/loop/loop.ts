@@ -108,6 +108,7 @@ export type OpenAILoopCompletion = Readonly<{
 }> | Readonly<{
   terminationReason: "provider_incomplete";
   error: ChatProviderIncompleteResponseError;
+  hasVerifiedWorkspaceWrite: boolean;
 }>);
 
 export type StartOpenAILoopParams = Readonly<{
@@ -230,6 +231,7 @@ function createStoppedBeforeNextStepCompletion(
 function getIncompleteResponseCompletion(
   modelCall: ModelCallResult,
   continuationItems: ReadonlyArray<StoredOpenAIReplayItem>,
+  hasVerifiedWorkspaceWrite: boolean,
 ): OpenAILoopCompletion | null {
   if (modelCall.incompleteError === null) {
     return null;
@@ -239,6 +241,7 @@ function getIncompleteResponseCompletion(
     openaiItems: [...continuationItems, ...pruneUnpairedToolReplayItems(modelCall.replayItems)],
     terminationReason: "provider_incomplete",
     error: modelCall.incompleteError,
+    hasVerifiedWorkspaceWrite,
   };
 }
 
@@ -354,6 +357,7 @@ async function runToolLimitSummaryTurn(
   client: OpenAI,
   baseInput: ReadonlyArray<OpenAI.Responses.ResponseInputItem>,
   continuationItems: ReadonlyArray<StoredOpenAIReplayItem>,
+  hasVerifiedWorkspaceWrite: boolean,
 ): Promise<OpenAILoopCompletion> {
   const summaryCallIndex = CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS + 1;
   let summaryCall: ModelCallResult;
@@ -391,7 +395,7 @@ async function runToolLimitSummaryTurn(
     throw error;
   }
 
-  return getIncompleteResponseCompletion(summaryCall, continuationItems) ?? {
+  return getIncompleteResponseCompletion(summaryCall, continuationItems, hasVerifiedWorkspaceWrite) ?? {
     openaiItems: await completeToolLimitSummaryTurn(summaryCall, onEvent, continuationItems),
     terminationReason: "completed",
   };
@@ -426,6 +430,7 @@ async function runLoopWithDeps(
   const continuationItems: Array<StoredOpenAIReplayItem> = [];
   const tools = buildOpenAIChatTools(params.generatedImageEligible);
   let generatedImageOperationCount = 0;
+  let hasVerifiedWorkspaceWrite = false;
 
   for (let callIndex = 1; callIndex <= CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS; callIndex += 1) {
     if (shouldStopBeforeNextStep(params)) {
@@ -468,7 +473,11 @@ async function runLoopWithDeps(
       throw error;
     }
 
-    const incompleteResponse = getIncompleteResponseCompletion(modelCall, continuationItems);
+    const incompleteResponse = getIncompleteResponseCompletion(
+      modelCall,
+      continuationItems,
+      hasVerifiedWorkspaceWrite,
+    );
     if (incompleteResponse !== null) {
       return incompleteResponse;
     }
@@ -532,6 +541,7 @@ async function runLoopWithDeps(
     }
     continuationItems.push(...toolCalls.replayItems);
     generatedImageOperationCount = toolCalls.generatedImageOperationCount;
+    hasVerifiedWorkspaceWrite ||= toolCalls.hasVerifiedWorkspaceWrite;
     if (toolCalls.terminationReason !== null) {
       return {
         openaiItems: pruneUnpairedToolReplayItems(continuationItems),
@@ -552,6 +562,7 @@ async function runLoopWithDeps(
         client,
         baseInput,
         continuationItems,
+        hasVerifiedWorkspaceWrite,
       );
     }
   }
