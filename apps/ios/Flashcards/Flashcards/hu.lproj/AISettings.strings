@@ -965,7 +965,7 @@
 "settings.theme.dark" = "Sötét";
 "settings.theme.light" = "Világos";
 "settings.theme.automatic" = "Automatikus";
-"settings.theme.premiumNote" = "A világos téma a Premium része. A mentett téma visszatér, amikor a Premium aktív.";
+"settings.theme.premiumNote" = "A Világos és az Automatikus beállítás a Premium része. A mentett téma visszatér, amikor a Premium aktív.";
 "settings.accentColor.title" = "Kiemelőszín";
 "settings.accentColor.default" = "Alapértelmezett";
 "settings.accentColor.blue" = "Kék";

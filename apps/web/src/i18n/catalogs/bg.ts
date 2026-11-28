@@ -56,11 +56,11 @@ const bgCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Тема",
-    subtitle: "Изберете тъмен или светъл вид на приложението.",
+    subtitle: "Изберете тъмен или светъл вид или следвайте системата.",
     dark: "Тъмна",
     light: "Светла",
     system: "Системна",
-    premiumNote: "Светлата тема е включена в Premium. Запазеният ви избор се връща, когато Premium е активен.",
+    premiumNote: "Опциите „Светла“ и „Системна“ са включени в Premium. Запазеният ви избор се връща, когато Premium е активен.",
   },
   accentColorSettings: {
     title: "Акцентен цвят",

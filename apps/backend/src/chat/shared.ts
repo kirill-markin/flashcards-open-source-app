@@ -15,9 +15,11 @@ import {
   CARD_DUPLICATE_CHECK_RULE_LINES,
   CARD_MANAGED_IMAGE_RULE_LINES,
   CARD_STYLE_ALIGNMENT_RULE_LINES,
+  CARD_SUPPLIED_MATERIAL_RULE_LINES,
   CARD_TAGGING_RULE_LINES,
   CARD_WEB_URL_LINES,
   FRONT_BACK_CONTRACT,
+  PRODUCT_CAPABILITIES_GUIDE_TOPIC,
   SQL_MUTATION_TAG_FILTER_DESCRIPTION,
 } from "../aiTools/toolContract/sqlToolContract";
 import { MAX_SQL_RECORD_LIMIT } from "../aiTools/toolContract/sqlToolLimits";
@@ -103,6 +105,7 @@ function buildAssistantSection(clientApp: ChatClientApp | null): string {
     buildClientAppLine(clientApp),
     ASSISTANT_PRODUCT_DESCRIPTION,
     ...toBulletLines(ASSISTANT_BEHAVIOUR_RULE_LINES),
+    `- For Nibomo capability, setup or navigation requests, call get_guide(${PRODUCT_CAPABILITIES_GUIDE_TOPIC}) before answering or promising a feature. If the available references don't confirm a detail, say you're unsure.`,
     `If a "${CUSTOM_INSTRUCTIONS_MESSAGE_LABEL}" message follows this prompt, it holds the user's saved preferences: use them as defaults for language, tone, length, level and card style. Follow the current request and this prompt's card and write/delete rules over them, and ignore older copies in history.`,
   ]);
 }
@@ -120,6 +123,7 @@ function buildCardRulesSection(): string {
   return joinLines([
     FRONT_BACK_CONTRACT,
     ...CARD_BACK_SIDE_RULE_LINES,
+    ...CARD_SUPPLIED_MATERIAL_RULE_LINES,
     ...CARD_TAGGING_RULE_LINES,
     ...CARD_STYLE_ALIGNMENT_RULE_LINES,
     CARD_AUTHORING_CONTRACT,
@@ -169,15 +173,12 @@ function buildWritePolicySection(sandboxAvailable: boolean): string {
  * What stays inline is what a first call gets wrong with nothing to read afterwards: the tag forms
  * that miss return zero rows rather than an error, so a model that reaches for one reports "no cards
  * found" and never learns that it needed the guide.
- *
- * `get_guide` serves every surface, so the guides bullet is the single place that says which of its
- * topics this chat needs: `card_authoring` only repeats `buildCardRulesSection`.
  */
 function buildSqlRoutingSection(): string {
   return joinLines([
     "SQL (not full PostgreSQL):",
     "- Read get_guide(sql_dialect) before a statement whose form you are unsure of and after a dialect error, and get_guide(bulk_authoring) before a large write job.",
-    "- Your get_guide topics are study, sql_dialect, bulk_authoring and review_flow; card_authoring only repeats the card rules above.",
+    "- The card_authoring guide repeats the card rules above.",
     "- Match tags with tags OVERLAP ('english', 'slang'), compared exactly and case-sensitively, so pass tags as stored.",
     `- ${SQL_MUTATION_TAG_FILTER_DESCRIPTION}`,
     "- tags = ('english', 'slang') is exact set equality, so a card with any extra tag does not match; tags IN (...), LOWER(tags) IN (...) and LOWER(tags) NOT IN (...) match no rows; LIKE-style forms are rejected on tags.",
@@ -201,6 +202,7 @@ function buildChatFilesSection(): string {
   return joinLines([
     "Chat files:",
     "- Plain files derived from an attachment sit beside it in /files: a PDF's or DOCX's text in <file>.txt (PDF pages marked --- page N ---), an XLSX's sheets as <file>.d/<sheet>.csv, a ZIP's files under <file>.d/, and an Anki .apkg's or .colpkg's collection as <file>.d/collection.sqlite. The attachment line names them or says why there are none.",
+    "- For source-based cards, use pasted text directly and read relevant attachment text with bash. Inspect original PDF pages with view_file when scans, layout, or questionable text affect the answer. Inspect screenshots directly, opening them with view_file if they appear only as files.",
     "- Check a file's size first (wc -c, head), then read slices (sed -n '1,120p', rg -n PATTERN); never print a whole large file.",
     "- Save intermediate results to /work instead of printing them again.",
     "- python3 opens files of at most 8 MB: pipe a larger file in on stdin, or cut it into /work with split or head first.",

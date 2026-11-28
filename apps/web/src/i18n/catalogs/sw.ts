@@ -56,11 +56,11 @@ const swCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Mandhari",
-    subtitle: "Chagua mwonekano wa giza au angavu kwa programu.",
+    subtitle: "Chagua mwonekano wa giza au angavu, au fuata mfumo.",
     dark: "Giza",
     light: "Angavu",
     system: "Mfumo",
-    premiumNote: "Mandhari angavu yamejumuishwa katika Premium. Chaguo lako lililohifadhiwa hurudi Premium ikiwa hai.",
+    premiumNote: "Chaguo za Angavu na Mfumo zimejumuishwa katika Premium. Chaguo lako lililohifadhiwa hurudi Premium ikiwa hai.",
   },
   accentColorSettings: {
     title: "Rangi ya msisitizo",

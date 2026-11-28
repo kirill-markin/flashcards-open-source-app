@@ -56,11 +56,11 @@ const slCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Tema",
-    subtitle: "Izberite temen ali svetel videz aplikacije.",
+    subtitle: "Izberite temen ali svetel videz ali sledite sistemu.",
     dark: "Temna",
     light: "Svetla",
     system: "Sistemska",
-    premiumNote: "Svetla tema je vključena v Premium. Vaša shranjena izbira se vrne, ko je Premium aktiven.",
+    premiumNote: "Možnosti Svetla in Sistemska sta vključeni v Premium. Vaša shranjena izbira se vrne, ko je Premium aktiven.",
   },
   accentColorSettings: {
     title: "Barva poudarka",

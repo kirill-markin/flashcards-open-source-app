@@ -56,11 +56,11 @@ const frCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Thème",
-    subtitle: "Choisissez une apparence sombre ou claire pour l’application.",
+    subtitle: "Choisissez une apparence sombre ou claire, ou suivez le système.",
     dark: "Sombre",
     light: "Clair",
     system: "Système",
-    premiumNote: "Le thème clair est inclus avec Premium. Votre choix enregistré revient lorsque Premium est actif.",
+    premiumNote: "Les options Clair et Système sont incluses avec Premium. Votre choix enregistré revient lorsque Premium est actif.",
   },
   accentColorSettings: {
     title: "Couleur d’accentuation",

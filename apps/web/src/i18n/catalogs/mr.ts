@@ -56,11 +56,11 @@ const mrCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "थीम",
-    subtitle: "अॅपसाठी गडद किंवा फिकट रूप निवडा.",
+    subtitle: "गडद किंवा फिकट रूप निवडा, किंवा सिस्टमनुसार ठेवा.",
     dark: "गडद",
     light: "फिकट",
     system: "सिस्टम",
-    premiumNote: "फिकट थीम Premium मध्ये समाविष्ट आहे. Premium सक्रिय असताना तुमची जतन केलेली निवड पुन्हा लागू होते.",
+    premiumNote: "फिकट आणि सिस्टम पर्याय Premium मध्ये समाविष्ट आहेत. Premium सक्रिय असताना तुमची जतन केलेली निवड पुन्हा लागू होते.",
   },
   accentColorSettings: {
     title: "अॅक्सेंट रंग",

@@ -56,11 +56,11 @@ const lvCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Motīvs",
-    subtitle: "Izvēlieties lietotnei tumšu vai gaišu izskatu.",
+    subtitle: "Izvēlieties tumšu vai gaišu izskatu vai sekojiet sistēmai.",
     dark: "Tumšs",
     light: "Gaišs",
     system: "Kā sistēmā",
-    premiumNote: "Gaišais motīvs ir iekļauts Premium. Jūsu saglabātā izvēle atgriežas, kad Premium ir aktīvs.",
+    premiumNote: "Opcijas „Gaišs” un „Kā sistēmā” ir iekļautas Premium. Jūsu saglabātā izvēle atgriežas, kad Premium ir aktīvs.",
   },
   accentColorSettings: {
     title: "Akcenta krāsa",

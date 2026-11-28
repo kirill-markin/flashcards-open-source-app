@@ -56,11 +56,11 @@ const faCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "پوسته",
-    subtitle: "ظاهر تیره یا روشن را برای برنامه انتخاب کنید.",
+    subtitle: "ظاهر تیره یا روشن را انتخاب کنید یا از سیستم پیروی کنید.",
     dark: "تیره",
     light: "روشن",
     system: "سیستم",
-    premiumNote: "پوستهٔ روشن در Premium گنجانده شده است. وقتی Premium فعال باشد، انتخاب ذخیره‌شده شما بازمی‌گردد.",
+    premiumNote: "گزینه‌های «روشن» و «سیستم» در Premium گنجانده شده‌اند. وقتی Premium فعال باشد، انتخاب ذخیره‌شده شما بازمی‌گردد.",
   },
   accentColorSettings: {
     title: "رنگ تأکیدی",
