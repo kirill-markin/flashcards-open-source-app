@@ -56,39 +56,39 @@ for f in "$ROOT_DIR"/db/views/*.sql; do
   run_psql -v ON_ERROR_STOP=1 -f "$f"
 done
 
-if [[ -n "${BACKEND_DB_PASSWORD:-}" ]]; then
-  run_psql -v "role_name=backend_app" -v "role_pass=$BACKEND_DB_PASSWORD" <<'SQL'
+apply_role_password() {
+  local role_name="$1"
+  local password_variable="$2"
+  if [[ -z "${!password_variable:-}" ]]; then return; fi
+  MIGRATION_ROLE_PASSWORD="${!password_variable}" run_psql -v ON_ERROR_STOP=1 -v "role_name=$role_name" -f - <<'SQL'
+\getenv role_pass MIGRATION_ROLE_PASSWORD
 SELECT format('ALTER ROLE %I WITH PASSWORD %L', :'role_name', :'role_pass')
 WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'role_name')
 \gexec
 SQL
-fi
+}
 
-if [[ -n "${AUTH_DB_PASSWORD:-}" ]]; then
-  run_psql -v "role_name=auth_app" -v "role_pass=$AUTH_DB_PASSWORD" <<'SQL'
-SELECT format('ALTER ROLE %I WITH PASSWORD %L', :'role_name', :'role_pass')
-WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'role_name')
-\gexec
-SQL
-fi
+apply_role_password backend_app BACKEND_DB_PASSWORD
+apply_role_password auth_app AUTH_DB_PASSWORD
+apply_role_password reporting_readonly REPORTING_DB_PASSWORD
 
-if [[ -n "${REPORTING_DB_PASSWORD:-}" ]]; then
-  run_psql -v "role_name=reporting_readonly" -v "role_pass=$REPORTING_DB_PASSWORD" <<'SQL'
-SELECT format('ALTER ROLE %I WITH PASSWORD %L', :'role_name', :'role_pass')
-WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'role_name')
-\gexec
-SQL
-fi
+if [[ ${ADMIN_EMAILS+x} ]]; then
+  run_psql --single-transaction -v ON_ERROR_STOP=1 -v "admin_emails=$ADMIN_EMAILS" -f - <<'SQL'
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+SELECT pg_advisory_xact_lock(hashtextextended('auth.admin_users.bootstrap', 0));
+SELECT clock_timestamp() AS reconciled_at \gset
 
-run_psql --single-transaction -v "admin_emails=${ADMIN_EMAILS:-}" <<'SQL'
 CREATE TEMP TABLE desired_bootstrap_admins (
   email TEXT PRIMARY KEY
 ) ON COMMIT DROP;
 
 INSERT INTO desired_bootstrap_admins (email)
-SELECT DISTINCT lower(btrim(raw_email))
+SELECT DISTINCT lower(normalized.email)
 FROM regexp_split_to_table(:'admin_emails', ',') AS raw_email
-WHERE btrim(raw_email) <> '';
+CROSS JOIN LATERAL (
+  SELECT regexp_replace(raw_email, '^[[:space:]]+|[[:space:]]+$', '', 'g') AS email
+) AS normalized
+WHERE normalized.email <> '';
 
 DO $$
 BEGIN
@@ -103,10 +103,10 @@ END
 $$;
 
 INSERT INTO auth.admin_users (email, granted_at, granted_by, revoked_at, note, source)
-SELECT email, now(), 'bootstrap:ADMIN_EMAILS', NULL, NULL, 'bootstrap'
+SELECT email, :'reconciled_at', 'bootstrap:ADMIN_EMAILS', NULL, NULL, 'bootstrap'
 FROM desired_bootstrap_admins
 ON CONFLICT (email) DO UPDATE
-SET granted_at = now(),
+SET granted_at = EXCLUDED.granted_at,
     granted_by = EXCLUDED.granted_by,
     revoked_at = NULL,
     note = NULL,
@@ -115,7 +115,7 @@ WHERE auth.admin_users.source = 'bootstrap'
   AND auth.admin_users.revoked_at IS NOT NULL;
 
 UPDATE auth.admin_users
-SET revoked_at = now()
+SET revoked_at = :'reconciled_at'
 WHERE source = 'bootstrap'
   AND revoked_at IS NULL
   AND email NOT IN (
@@ -123,5 +123,6 @@ WHERE source = 'bootstrap'
     FROM desired_bootstrap_admins
   );
 SQL
+fi
 
 echo "Migrations complete."

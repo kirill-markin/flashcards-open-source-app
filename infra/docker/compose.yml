@@ -26,6 +26,7 @@ services:
       BACKEND_DB_PASSWORD: ${BACKEND_DB_PASSWORD:-backend_app}
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-auth_app}
       REPORTING_DB_PASSWORD: ${REPORTING_DB_PASSWORD:-reporting_readonly}
+      ADMIN_EMAILS:
     volumes:
       - ../../scripts:/scripts:ro
       - ../../db:/db:ro
