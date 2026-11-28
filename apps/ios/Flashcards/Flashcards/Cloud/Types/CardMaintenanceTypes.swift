@@ -45,12 +45,12 @@ struct CardMaintenanceReconcileResponse: Decodable, Sendable {
     let isSettled: Bool
 }
 
-enum CardMaintenanceRefreshStatus {
+enum CardMaintenanceRefreshStatus: Sendable {
     case unresolved
     case acknowledged
 }
 
-struct PendingCardMaintenanceRefresh {
+struct PendingCardMaintenanceRefresh: Sendable {
     let token: String
     let previewFingerprint: String
     let status: CardMaintenanceRefreshStatus
