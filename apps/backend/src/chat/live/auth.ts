@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { HttpError } from "../../shared/errors";
 import type { BackendTraceCarrier } from "../../observability/sentry";
+import { getAuthConfig } from "../../auth/config";
 import { assertAccountLiveSession } from "../../auth/principalSessions";
 import { getBackendChatLiveAuthSecret } from "../../aws/secrets";
 import { isStandaloneDeployment, readStandaloneSecretFile } from "../../deployment/standalone";
@@ -63,9 +64,11 @@ function encodePayload(payload: ChatLiveAuthPayload): string {
 }
 
 function signPayload(encodedPayload: string, secret: string): string {
-  return createHmac("sha256", secret)
-    .update(encodedPayload)
-    .digest("base64url");
+  const hmac = createHmac("sha256", secret);
+  if (isStandaloneDeployment()) {
+    hmac.update(`standalone:chat-live:${getAuthConfig().mode}:`);
+  }
+  return hmac.update(encodedPayload).digest("base64url");
 }
 
 function decodeTraceContext(value: BackendTraceCarrier | null | undefined): BackendTraceCarrier | null {
