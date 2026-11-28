@@ -10,7 +10,7 @@ import {
   type BridgeAttemptOutcome,
 } from "../bridgeTransport";
 import { maximumSqlCallsPerCommand, type ChatSandboxSqlBridge } from "../contract";
-import { chatKeyedSqlRecovery, chatSqlBatchKeySchema } from "./batchKey";
+import { chatKeyedSqlRecovery, chatKeyedSqlUnavailable, chatSqlBatchKeySchema } from "./batchKey";
 
 type SqlCallKind = "query" | "execute" | "batchStatus";
 
@@ -70,6 +70,7 @@ export class ChatSandboxSqlBridgeClient {
   public constructor(
     private readonly bridge: ChatSandboxSqlBridge,
     private readonly sessionId: string,
+    private readonly keyedSandboxSql?: boolean,
   ) {}
 
   public get callCount(): number {
@@ -84,15 +85,29 @@ export class ChatSandboxSqlBridgeClient {
   public async invokeTool(path: string, argsJson: string, signal: AbortSignal): Promise<string> {
     const kind = sqlCallKindByToolPath.get(path);
     if (kind === undefined) {
-      throw new ChatSandboxSqlCallError(`There is no tool tools.${path}: use tools.sql.query, tools.sql.execute, or tools.sql.batchStatus.`);
+      const names = this.keyedSandboxSql === false
+        ? "tools.sql.query or tools.sql.execute"
+        : "tools.sql.query, tools.sql.execute, or tools.sql.batchStatus";
+      throw new ChatSandboxSqlCallError(`There is no tool tools.${path}: use ${names}.`);
+    }
+
+    if (kind === "batchStatus" && this.keyedSandboxSql === false) {
+      throw new ChatSandboxSqlCallError(chatKeyedSqlUnavailable);
+    }
+
+    const input = argsJson === "" ? undefined : JSON.parse(argsJson);
+    if (this.keyedSandboxSql === false && typeof input === "object" && input !== null && "batchKey" in input) {
+      throw new ChatSandboxSqlCallError(chatKeyedSqlUnavailable);
     }
 
     const schema = kind === "batchStatus"
       ? sqlBatchStatusArgumentsSchema
       : kind === "execute" ? sqlExecuteArgumentsSchema : sqlCallArgumentsSchema;
-    const parsed = schema.safeParse(argsJson === "" ? undefined : JSON.parse(argsJson));
+    const parsed = schema.safeParse(input);
     if (!parsed.success) {
-      const batchKeyArgument = kind === "batchStatus" ? ", batchKey: string" : kind === "execute" ? ", batchKey?: string" : "";
+      const batchKeyArgument = kind === "batchStatus"
+        ? ", batchKey: string"
+        : kind === "execute" && this.keyedSandboxSql !== false ? ", batchKey?: string" : "";
       throw new ChatSandboxSqlCallError(`tools.${path} takes one object: { sql: string, workspaceId?: string${batchKeyArgument} }.`);
     }
 
@@ -112,6 +127,9 @@ export class ChatSandboxSqlBridgeClient {
       name,
       execute: async (args, context): Promise<ExecResult> => {
         const keyed = kind === "execute" && args[0] === "--batch-key";
+        if (keyed && this.keyedSandboxSql === false) {
+          return { stdout: "", stderr: `${chatKeyedSqlUnavailable}\n`, exitCode: 1 };
+        }
         const batchKey = keyed ? chatSqlBatchKeySchema.safeParse(args[1]) : null;
         if (batchKey?.success === false) {
           return { stdout: "", stderr: `${name}: pass a valid key after --batch-key\n`, exitCode: 2 };

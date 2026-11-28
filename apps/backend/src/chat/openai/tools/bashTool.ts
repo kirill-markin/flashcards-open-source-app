@@ -127,6 +127,7 @@ async function invokeSandbox(command: string, context: OpenAIToolContext): Promi
       operation: "bash",
       sessionId: context.sessionId,
       command,
+      ...(context.keyedSandboxSql ? { keyedSandboxSql: true } : {}),
       files: await Promise.all(sessionFiles.map(async (file) => ({
         path: file.path,
         sizeBytes: file.sizeBytes,
@@ -365,7 +366,7 @@ export async function executeBashToolCall(
         + (invocation.error.errorType === answerLostErrorType
           ? "Its SQL writes may keep landing for up to about 2 minutes. "
           : "Its SQL writes may have been applied. ")
-        + `For keyed writes: ${chatKeyedSqlRecovery} `
+        + (context.keyedSandboxSql ? `For keyed writes: ${chatKeyedSqlRecovery} ` : "")
         + (invocation.error.errorType === answerLostErrorType
           ? "For unkeyed writes, wait for the original command to stop, then read back with sql_query before sending them again."
           : "For unkeyed writes, read back with sql_query before sending them again."),

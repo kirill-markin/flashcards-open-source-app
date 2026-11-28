@@ -33,6 +33,7 @@ export type ChatWorkerEvent = Readonly<{
   routeRequestId?: string | null;
   chatRequestId?: string | null;
   sessionId?: string | null;
+  keyedSandboxSql?: true;
   traceContext?: BackendTraceCarrier | null;
 }>;
 
@@ -225,6 +226,7 @@ async function claimAndRunChatWorkerEvent(
       claimedRun.initiatingAuthIsSignedIn,
       userOpenAIApiKey,
     ),
+    keyedSandboxSql: event.keyedSandboxSql === true,
     customInstructions: claimedRun.customInstructions,
     beforeSendingGuestInstructions,
     userOpenAIApiKey,

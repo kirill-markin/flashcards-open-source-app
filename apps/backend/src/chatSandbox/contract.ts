@@ -138,6 +138,7 @@ export const chatSandboxBashRequestSchema = z.object({
   operation: z.literal("bash"),
   sessionId: z.string().uuid(),
   command: z.string().min(1),
+  keyedSandboxSql: z.literal(true).optional(),
   files: z.array(chatSandboxFileSchema),
   writeSlots: z.array(chatSandboxWriteSlotSchema),
   sqlBridge: chatSandboxSqlBridgeSchema,

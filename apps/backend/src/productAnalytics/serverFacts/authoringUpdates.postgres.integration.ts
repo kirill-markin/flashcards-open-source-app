@@ -566,6 +566,7 @@ test("direct chat SQL verifies committed deck edits even when affected counts al
       claimToken: randomUUID(),
       operationKey: "deck-edit",
       generatedImageEligible: false,
+      keyedSandboxSql: false,
       signal: null,
       generatedImageOperationDeadlineMs: 0,
       userOpenAIApiKey: null,

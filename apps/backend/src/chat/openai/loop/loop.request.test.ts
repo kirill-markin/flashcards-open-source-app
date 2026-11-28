@@ -4,6 +4,8 @@ import type OpenAI from "openai";
 import { startOpenAILoopWithDeps } from "./loop";
 import { buildOpenAISafetyIdentifier } from "../safetyIdentifier";
 import { CHAT_MAX_OUTPUT_TOKENS } from "../../config";
+import { BULK_AUTHORING_GUIDE, CHAT_BULK_AUTHORING_GUIDE } from "../../../aiTools/toolContract/sqlToolContract";
+import { runOneToolCall } from "../tools/toolExecutor";
 import {
   buildChatCompletionInput,
   buildChatCompletionInputWithBudget,
@@ -11,6 +13,9 @@ import {
 import {
   collectEvents,
   createAssistantMessageItem,
+  createContextLengthExceededStream,
+  createFunctionCallAddedEvent,
+  createFunctionCallItem,
   createDependencies,
   createParams,
   createResponse,
@@ -23,13 +28,13 @@ function getSystemInstructions(
   if (Array.isArray(request.input) === false) {
     throw new Error("Expected the OpenAI request input to be an item array.");
   }
-  const systemMessage = request.input[0];
+  const systemMessage = request.input[request.input[0]?.type === "compaction" ? 1 : 0];
   if (
     systemMessage?.type !== "message"
     || systemMessage.role !== "system"
     || typeof systemMessage.content !== "string"
   ) {
-    throw new Error("Expected the first OpenAI request item to be a system message.");
+    throw new Error("Expected the current OpenAI system message.");
   }
   return systemMessage.content;
 }
@@ -113,6 +118,73 @@ test("startOpenAILoopWithDeps uses the persisted runtime model and reasoning eff
     getSystemInstructions(requests[0]),
     /You are the AI chat inside the Nibomo app; "here" means this chat\./u,
   );
+});
+
+test("the chat loop keeps the bulk SQL capability through guide calls, overflow and compaction", async () => {
+  for (const keyedSandboxSql of [false, true]) {
+    const requests: Array<OpenAI.Responses.ResponseCreateParams> = [];
+    const guideCall = {
+      ...createFunctionCallItem("completed"),
+      name: "get_guide",
+      arguments: '{"topic":"bulk_authoring"}',
+    };
+    const compactedCall = { ...guideCall, id: "tool-item-2", call_id: "call-2" };
+    const message = createAssistantMessageItem("done");
+    const result = await startOpenAILoopWithDeps(
+      createParams({ keyedSandboxSql }),
+      async () => undefined,
+      {
+        ...createDependencies((request) => {
+          requests.push(request);
+          switch (requests.length) {
+            case 1:
+              return createResponseStream(
+                [createFunctionCallAddedEvent({ ...guideCall, status: "in_progress" })],
+                createResponse([guideCall], ""),
+              );
+            case 2:
+              return createContextLengthExceededStream();
+            case 3:
+              return createResponseStream(
+                [createFunctionCallAddedEvent({ ...compactedCall, status: "in_progress" })],
+                createResponse([
+                  { type: "compaction", id: "compaction-1", encrypted_content: "opaque-compaction" },
+                  compactedCall,
+                ], ""),
+              );
+            default:
+              return createResponseStream([], createResponse([message], "done"));
+          }
+        }, runOneToolCall),
+        buildChatCompletionInput,
+        buildChatCompletionInputWithBudget,
+      },
+    );
+
+    assert.equal(result.terminationReason, "completed");
+    assert.equal(requests.length, 4);
+    assert.ok(Array.isArray(requests[3].input));
+    assert.equal(requests[3].input[0]?.type, "compaction");
+    for (const request of requests) {
+      const instructions = getSystemInstructions(request);
+      assert.equal(instructions.includes("tools.sql.batchStatus"), keyedSandboxSql);
+      assert.equal(instructions.includes("pause its writes until keyed SQL is available"), !keyedSandboxSql);
+    }
+
+    const guideOutputs = result.openaiItems.filter((item) => item.type === "function_call_output");
+    assert.equal(guideOutputs.length, 2);
+    for (const item of guideOutputs) {
+      assert.ok(typeof item.output === "string");
+      const { ok, data } = JSON.parse(item.output) as { ok: boolean; data: { guide: string } };
+      assert.equal(ok, true);
+      if (keyedSandboxSql) {
+        assert.equal(data.guide, CHAT_BULK_AUTHORING_GUIDE);
+      } else {
+        assert.ok(data.guide.endsWith(BULK_AUTHORING_GUIDE));
+        assert.match(data.guide, /pause its writes until keyed SQL is available/u);
+      }
+    }
+  }
 });
 
 test("startOpenAILoopWithDeps completes normally when no stop is requested", async () => {

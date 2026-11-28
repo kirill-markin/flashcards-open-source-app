@@ -25,7 +25,7 @@ import {
 } from "../../../aiTools/agentSql/operations";
 import type { AgentSqlPayload, AgentSqlPayloadWithWorkspace } from "../../../aiTools/agentSql/shared";
 import { createAgentToolErrorMessage } from "../../../aiTools/toolContract/remediationInstructions";
-import { CHAT_BULK_AUTHORING_GUIDE, GUIDE_TOPICS } from "../../../aiTools/toolContract/sqlToolContract";
+import { GUIDE_TOPICS } from "../../../aiTools/toolContract/sqlToolContract";
 import {
   buildAgentSqlToolPayload,
   findAgentToolSpecForSurface,
@@ -46,6 +46,7 @@ import type { AgentToolContext, AgentToolSpec } from "../../../aiTools/toolRegis
 import { chatKeyedSqlRecovery } from "../../../chatSandbox/sqlBridge/batchKey";
 import { generateCardImage } from "../../cardImages";
 import { ChatRunClaimBusyError, InactiveChatRunClaimError, type ChatRunClaimFenceParams } from "../../runs/claimFence";
+import { buildChatBulkAuthoringGuide } from "../../shared";
 import {
   bindGeneratedCardImageAttemptPayload,
   reserveGeneratedCardImageAttempt,
@@ -75,6 +76,7 @@ import {
 
 export type OpenAIToolContext = GeneratedImageToolContext & Readonly<{
   toolCallId: string;
+  keyedSandboxSql: boolean;
   clientPlatform: ProductAnalyticsClientReportablePlatform | null;
   clientOsName: ProductAnalyticsOsName | null;
   clientDeviceType: ProductAnalyticsDeviceType | null;
@@ -956,15 +958,18 @@ async function executeReviewChatToolCall(
   }
 }
 
-const CHAT_GET_GUIDE_TOOL_SPEC: typeof GET_GUIDE_TOOL_SPEC = {
-  ...GET_GUIDE_TOOL_SPEC,
-  async execute(context, rawInput) {
-    const result = await GET_GUIDE_TOOL_SPEC.execute(context, rawInput);
-    return result.data.topic === "bulk_authoring"
-      ? { data: { topic: result.data.topic, guide: CHAT_BULK_AUTHORING_GUIDE } }
-      : result;
-  },
-};
+function createChatGuideToolSpec(keyedSandboxSql: boolean): typeof GET_GUIDE_TOOL_SPEC {
+  return {
+    ...GET_GUIDE_TOOL_SPEC,
+    async execute(context, rawInput) {
+      const result = await GET_GUIDE_TOOL_SPEC.execute(context, rawInput);
+      if (result.data.topic !== "bulk_authoring") {
+        return result;
+      }
+      return { data: { topic: result.data.topic, guide: buildChatBulkAuthoringGuide(keyedSandboxSql) } };
+    },
+  };
+}
 
 type ChatToolRunner = (
   rawArguments: string,
@@ -995,7 +1000,7 @@ const CHAT_TOOL_RUNNERS: Readonly<Record<string, ChatToolRunner | undefined>> = 
   [LIST_WORKSPACES_TOOL_SPEC.name]: (rawArguments, context, dependencies) =>
     executeReadOnlyChatToolCall(LIST_WORKSPACES_TOOL_SPEC, rawArguments, context, dependencies),
   [GET_GUIDE_TOOL_SPEC.name]: (rawArguments, context, dependencies) =>
-    executeReadOnlyChatToolCall(CHAT_GET_GUIDE_TOOL_SPEC, rawArguments, context, dependencies),
+    executeReadOnlyChatToolCall(createChatGuideToolSpec(context.keyedSandboxSql), rawArguments, context, dependencies),
   [NEXT_REVIEW_CARD_TOOL_SPEC.name]: (rawArguments, context, dependencies) =>
     executeReviewChatToolCall(NEXT_REVIEW_CARD_TOOL_SPEC, rawArguments, context, dependencies),
   [REVEAL_ANSWER_TOOL_SPEC.name]: (rawArguments, context, dependencies) =>
