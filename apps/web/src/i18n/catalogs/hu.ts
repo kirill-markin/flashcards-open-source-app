@@ -896,6 +896,8 @@ const huCatalog: TranslationCatalog = {
     subtitle: "Tölts le hordozható csomagot ehhez a munkaterülethez.",
     workspaceUnavailable: "A munkaterület nem érhető el",
     ankiDeckNameLabel: "Pakli neve",
+    ankiIncludeStudyProgress: "Tanulási haladás belefoglalása",
+    ankiIncludeStudyProgressDescription: "Exportálja az ismétlések ütemezését és előzményeit.",
     ankiEmptySelection: "Nincs exportálható kártya. Válassz más címkéket, vagy adj hozzá kártyákat.",
     packageDescription: "Nézd meg az aktív kártyákat, a metaadatokat, a címkéket és a hivatkozott médiát letöltés előtt.",
     packageExportSuccess: "Elindult a {{filename}} letöltése.",
@@ -941,7 +943,7 @@ const huCatalog: TranslationCatalog = {
       start: "Importálás indítása",
       invalidFile: "A(z) „{{file}}” nem használható {{source}}-exportfájl. Válassz egy nem üres {{formats}} fájlt.",
       otherInvalidFile: "A(z) „{{file}}” nem támogatott fájl. Válassz egy nem üres {{formats}} fájlt.",
-      fileTooLarge: "A(z) „{{file}}” nagyobb, mint {{limit}} MiB. Válassz kisebb exportfájlt.",
+      fileTooLarge: "A(z) „{{file}}” nagyobb, mint {{limit}} MB. Válassz kisebb exportfájlt.",
       request: "Importáld a kártyákat a(z) {{source}} alkalmazásból ebbe a munkaterületbe.",
       otherRequest: "Importáld a kártyákat a csatolt fájlokból ebbe a munkaterületbe.",
       chatChanged: "Az aktív csevegés megváltozott. Térj vissza a könyvtárba, és indítsd újra az importálást.",
@@ -1348,6 +1350,10 @@ const huCatalog: TranslationCatalog = {
     title: "Kártyák",
   },
   cardForm: {
+    status: {
+      active: "Aktív",
+      suspended: "Felfüggesztett",
+    },
     actions: {
       back: "Vissza",
       delete: "Kártya törlése",

@@ -93,6 +93,7 @@ export type RunOneToolCall = (params: Readonly<{
   operationKey: string;
   browserGuestTrial?: BrowserGuestTrialContext;
   generatedImageEligible: boolean;
+  keyedSandboxSql: boolean;
   claimToken: ChatRunClaimToken;
   userId: string;
   workspaceId: string;
@@ -115,6 +116,7 @@ type ExecuteToolCallsParams = Readonly<{
   sessionId: string;
   browserGuestTrial?: BrowserGuestTrialContext;
   generatedImageEligible: boolean;
+  keyedSandboxSql: boolean;
   claimToken: ChatRunClaimToken;
   userId: string;
   workspaceId: string;
@@ -405,6 +407,7 @@ export async function executeToolCalls(
         operationKey,
         browserGuestTrial: params.browserGuestTrial,
         generatedImageEligible: params.generatedImageEligible,
+        keyedSandboxSql: params.keyedSandboxSql,
         claimToken: params.claimToken,
         userId: params.userId,
         workspaceId: params.workspaceId,

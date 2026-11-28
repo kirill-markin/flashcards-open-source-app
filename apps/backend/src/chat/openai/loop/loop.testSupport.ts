@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import type { SqlToolTelemetry } from "../tools/tools";
 import {
   startOpenAILoopWithDeps,
   type OpenAILoopEventSink,
@@ -13,7 +14,7 @@ type TestToolCallResult = Readonly<{
   verifiedWorkspaceWrite?: true;
   shouldInvalidateMainContent?: boolean;
   stopReason?: "deadline_reached" | "run_inactive" | null;
-  sqlTelemetry?: null;
+  sqlTelemetry?: SqlToolTelemetry | null;
   toolErrorClass?: string | null;
 }>;
 export type OpenAIResponseStream = AsyncIterable<OpenAI.Responses.ResponseStreamEvent> & Readonly<{
@@ -31,6 +32,7 @@ export function createParams(
     workspaceId: "workspace-1",
     sessionId: "session-1",
     generatedImageEligible: false,
+    keyedSandboxSql: false,
     customInstructions: null,
     generatedImageOperationDeadlineMs: Date.now() + 600_000,
     clientPlatform: null,

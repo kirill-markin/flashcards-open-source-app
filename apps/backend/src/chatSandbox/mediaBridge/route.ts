@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 import type { Context } from "hono";
 import { z } from "zod";
 import { loadMediaAssetWithBlobForWorkspace } from "../../mediaAssets";
-import { ingestImageMediaAsset } from "../../mediaAssets/ingestion";
+import { ingestImageMediaAsset, ingestMp3MediaAsset } from "../../mediaAssets/ingestion";
 import { createPresignedMediaAssetDownload } from "../../mediaAssets/storage";
-import type { MediaBlob } from "../../mediaAssets/types";
-import { readMediaAssetImageIngestionBytes } from "../../mediaAssets/validators";
+import { mp3MediaAssetMimeType, type MediaBlob } from "../../mediaAssets/types";
+import { readMediaAssetImageIngestionBytes, readMediaAssetMp3IngestionBytes } from "../../mediaAssets/validators";
 import { writeCloudWatchRecord } from "../../observability/cloudWatch";
 import { createBackendObservationScope, type BackendObservationScope } from "../../observability/sentry";
 import type { ChatSandboxMediaDetails } from "../../observability/sentry/events/chat";
@@ -42,7 +42,7 @@ function createScope(
   );
 }
 
-/** Metadata only, never the image. */
+/** Metadata only, never the uploaded bytes. */
 function writeMediaRecord(scope: BackendObservationScope, details: ChatSandboxMediaDetails): void {
   writeCloudWatchRecord({ action: "chat_sandbox_media", scope, details }, "breadcrumb");
 }
@@ -114,20 +114,28 @@ export async function handleChatSandboxMediaGetRequest(context: Context<AppEnv>)
 }
 
 /**
- * `fc-media-put`: the request body is one image, at most `maximumImageIngestionOriginalBytes` so that it
- * fits API Gateway's Lambda payload limit, which becomes a new managed image of the open workspace,
- * normalized like every card image. It is on no card until the command's code puts its id on one with an
- * SQL write, which syncs like any other.
+ * The command can attach the returned id to a card only through a separate SQL write.
  */
 export async function handleChatSandboxMediaPutRequest(context: Context<AppEnv>): Promise<Response> {
   const capability = await verifyChatSandboxSqlAuthorization(context.req.header("authorization"));
   await readActiveChatRunClientDevice(capability);
-  const imageBytes = await readMediaAssetImageIngestionBytes(context.req.raw);
+  const contentType = context.req.header("content-type")?.toLowerCase();
+  const isMp3 = contentType === mp3MediaAssetMimeType;
+  if (contentType?.startsWith("audio/") === true && !isMp3) {
+    throw new HttpError(
+      415,
+      `Unsupported audio type ${JSON.stringify(contentType)}. Export the clip as MP3 and upload it as ${mp3MediaAssetMimeType}.`,
+      "MEDIA_ASSET_AUDIO_CONTENT_TYPE_UNSUPPORTED",
+    );
+  }
+  const bytes = await (isMp3
+    ? readMediaAssetMp3IngestionBytes(context.req.raw)
+    : readMediaAssetImageIngestionBytes(context.req.raw));
   const scope = createScope(context, capability, "POST");
   const replicaId = await ensureAIChatSyncReplica(capability.workspaceId, capability.userId, "web", null);
   const mediaAssetId = randomUUID();
   const createdAt = new Date().toISOString();
-  const { mediaAsset } = await ingestImageMediaAsset({
+  const input = {
     userId: capability.userId,
     workspaceId: capability.workspaceId,
     metadata: {
@@ -138,9 +146,11 @@ export async function handleChatSandboxMediaPutRequest(context: Context<AppEnv>)
       lastModifiedByReplicaId: replicaId,
       lastOperationId: `chat-sandbox-media:${mediaAssetId}`,
     },
-    imageBytes,
     observationScope: scope,
-  });
+  };
+  const { mediaAsset } = await (isMp3
+    ? ingestMp3MediaAsset({ ...input, audioBytes: bytes })
+    : ingestImageMediaAsset({ ...input, imageBytes: bytes }));
   writeMediaRecord(scope, { kind: "put", mediaAssetId, mimeType: mediaAsset.mimeType, sizeBytes: mediaAsset.sizeBytes });
   return context.json({ mediaAssetId });
 }

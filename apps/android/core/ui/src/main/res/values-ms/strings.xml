@@ -1,4 +1,7 @@
 <resources>
     <string name="review_math_render_failed">Formula tidak dapat dipaparkan.</string>
     <string name="markdown_preview_image">Imej</string>
+    <string name="card_review_status">Status ulang kaji</string>
+    <string name="card_review_status_active">Aktif</string>
+    <string name="card_review_status_suspended">Ditangguhkan</string>
 </resources>

@@ -22,24 +22,12 @@ extension CloudSyncRunner {
         installationId: String,
         syncBasePath: String
     ) async throws -> InitialHotStateSyncResult {
-        let firstPage: RemoteBootstrapPullResponseEnvelope = try await self.transport.request(
-            apiBaseUrl: linkedSession.apiBaseUrl,
-            authorizationHeader: linkedSession.authorization.headerValue,
-            path: "\(syncBasePath)/bootstrap",
-            method: "POST",
-            body: BootstrapPullRequest(
-                mode: "pull",
-                installationId: installationId,
-                platform: "ios",
-                appVersion: self.transport.appVersion(),
-                osName: currentClientOsName(),
-                deviceType: currentClientDeviceType(),
-                isAutomation: AutomationRun.current.isAutomation,
-                isTestDistribution: TestDistribution.isTestDistribution,
-                cursor: nil,
-                limit: 200,
-                includeMediaAssets: true
-            )
+        let firstPage = try await self.loadHotBootstrapPage(
+            linkedSession: linkedSession,
+            installationId: installationId,
+            syncBasePath: syncBasePath,
+            cursor: nil,
+            includeMediaAssets: true
         )
 
         if firstPage.remoteIsEmpty {
@@ -143,26 +131,175 @@ extension CloudSyncRunner {
                 throw LocalStoreError.database("Bootstrap cursor is missing while more bootstrap pages remain")
             }
 
-            currentPage = try await self.transport.request(
-                apiBaseUrl: linkedSession.apiBaseUrl,
-                authorizationHeader: linkedSession.authorization.headerValue,
-                path: "\(syncBasePath)/bootstrap",
-                method: "POST",
-                body: BootstrapPullRequest(
-                    mode: "pull",
-                    installationId: installationId,
-                    platform: "ios",
-                    appVersion: self.transport.appVersion(),
-                    osName: currentClientOsName(),
-                    deviceType: currentClientDeviceType(),
-                    isAutomation: AutomationRun.current.isAutomation,
-                    isTestDistribution: TestDistribution.isTestDistribution,
-                    cursor: nextCursor,
-                    limit: 200,
-                    includeMediaAssets: true
-                )
+            currentPage = try await self.loadHotBootstrapPage(
+                linkedSession: linkedSession,
+                installationId: installationId,
+                syncBasePath: syncBasePath,
+                cursor: nextCursor,
+                includeMediaAssets: true
             )
         }
+    }
+
+    func hydrateCardStatusesIfNeeded(
+        linkedSession: CloudLinkedSession,
+        workspaceId: String,
+        installationId: String,
+        syncBasePath: String
+    ) async throws -> CloudSyncResult {
+        guard try self.database.outboxStore.needsCardStatusHydration(workspaceId: workspaceId) else {
+            return .noChanges
+        }
+
+        // Upgrade and replay can leave the canonical status behind the saved hot cursor.
+        let hotChangeId = try self.database.loadLastAppliedHotChangeId(workspaceId: workspaceId)
+        let locallyAffectedCardIds = Set(try self.database.core.query(
+            sql: """
+            SELECT card_id FROM cards WHERE workspace_id = ? AND deleted_at IS NULL AND status = 'suspended'
+            UNION
+            SELECT entity_id FROM outbox WHERE workspace_id = ? AND entity_type = 'card'
+                AND operation_type = 'upsert' AND review_schedule_impact = 1
+            """,
+            values: [.text(workspaceId), .text(workspaceId)]
+        ) { statement in
+            DatabaseCore.columnText(statement: statement, index: 0)
+        })
+        var statuses: [String: (status: CardStatus, isReviewable: Bool)] = [:]
+        var cursor: String?
+        while true {
+            let page = try await self.loadHotBootstrapPage(
+                linkedSession: linkedSession,
+                installationId: installationId,
+                syncBasePath: syncBasePath,
+                cursor: cursor,
+                includeMediaAssets: false
+            )
+            for entry in page.entries {
+                guard case .card(let card) = entry.payload, let status = card.status else {
+                    continue
+                }
+                if status == .suspended || locallyAffectedCardIds.contains(card.cardId) {
+                    statuses[card.cardId] = (status, card.deletedAt == nil && status == .active)
+                }
+            }
+            if page.hasMore == false {
+                break
+            }
+            guard let nextCursor = page.nextCursor else {
+                throw LocalStoreError.database("Bootstrap cursor is missing while recovering card study statuses")
+            }
+            cursor = nextCursor
+        }
+
+        let changeCount = try self.database.core.inTransaction {
+            guard try self.database.outboxStore.needsCardStatusHydration(workspaceId: workspaceId),
+                  try self.database.loadLastAppliedHotChangeId(workspaceId: workspaceId) == hotChangeId else {
+                return 0
+            }
+
+            var changeCount = 0
+            for (cardId, canonical) in statuses {
+                let result = try self.database.syncApplier.applyRemoteCardStatus(
+                    workspaceId: workspaceId,
+                    cardId: cardId,
+                    status: canonical.status,
+                    isReviewable: canonical.isReviewable
+                )
+                if result.didApply {
+                    changeCount += 1
+                }
+            }
+            if changeCount > 0 {
+                try self.database.outboxStore.markRemoteCardRefreshPending(workspaceId: workspaceId, reviewScheduleImpact: true)
+            }
+            try self.database.outboxStore.finishCardStatusHydration(workspaceId: workspaceId)
+            return changeCount
+        }
+        guard changeCount > 0 else {
+            return .noChanges
+        }
+        return CloudSyncResult(
+            appliedPullChangeCount: changeCount,
+            reviewScheduleImpactingPullChangeCount: changeCount,
+            changedEntityTypes: [.card],
+            localIdRepairEntityTypes: [],
+            acknowledgedOperationCount: 0,
+            acknowledgedReviewEventOperationCount: 0,
+            acknowledgedReviewScheduleImpactingOperationCount: 0,
+            cleanedUpOperationCount: 0,
+            cleanedUpReviewEventOperationCount: 0,
+            cleanedUpReviewScheduleImpactingOperationCount: 0,
+            entitlement: nil
+        )
+    }
+
+    func loadCanonicalCardReviewEligibility(
+        cardIds: Set<String>,
+        linkedSession: CloudLinkedSession,
+        installationId: String,
+        syncBasePath: String
+    ) async throws -> [String: Bool] {
+        var remainingCardIds = cardIds
+        var eligibility = [String: Bool]()
+        var cursor: String?
+        while !remainingCardIds.isEmpty {
+            let page = try await self.loadHotBootstrapPage(
+                linkedSession: linkedSession,
+                installationId: installationId,
+                syncBasePath: syncBasePath,
+                cursor: cursor,
+                includeMediaAssets: false
+            )
+            try Task.checkCancellation()
+            for entry in page.entries {
+                guard case .card(let card) = entry.payload, remainingCardIds.remove(card.cardId) != nil else {
+                    continue
+                }
+                eligibility[card.cardId] = card.deletedAt == nil && card.status != .suspended
+            }
+            if remainingCardIds.isEmpty {
+                break
+            }
+            if !page.hasMore {
+                for cardId in remainingCardIds {
+                    eligibility[cardId] = false
+                }
+                break
+            }
+            guard let nextCursor = page.nextCursor else {
+                throw LocalStoreError.database("Bootstrap cursor is missing while recovering duplicate card receipts")
+            }
+            cursor = nextCursor
+        }
+        return eligibility
+    }
+
+    private func loadHotBootstrapPage(
+        linkedSession: CloudLinkedSession,
+        installationId: String,
+        syncBasePath: String,
+        cursor: String?,
+        includeMediaAssets: Bool
+    ) async throws -> RemoteBootstrapPullResponseEnvelope {
+        try await self.transport.request(
+            apiBaseUrl: linkedSession.apiBaseUrl,
+            authorizationHeader: linkedSession.authorization.headerValue,
+            path: "\(syncBasePath)/bootstrap",
+            method: "POST",
+            body: BootstrapPullRequest(
+                mode: "pull",
+                installationId: installationId,
+                platform: "ios",
+                appVersion: self.transport.appVersion(),
+                osName: currentClientOsName(),
+                deviceType: currentClientDeviceType(),
+                isAutomation: AutomationRun.current.isAutomation,
+                isTestDistribution: TestDistribution.isTestDistribution,
+                cursor: cursor,
+                limit: 200,
+                includeMediaAssets: includeMediaAssets
+            )
+        )
     }
 
     private func finalizeBootstrapHotStateIfClean(
@@ -245,6 +382,9 @@ extension CloudSyncRunner {
 
         try self.database.core.inTransaction {
             try self.database.deleteOutboxEntries(operationIds: pendingOutboxEntries.map(\.operationId))
+            if pendingReviewScheduleImpactingOutboxCount > 0 {
+                try self.database.outboxStore.recordReviewScheduleChange(workspaceId: workspaceId)
+            }
             try self.database.setLastAppliedHotChangeId(
                 workspaceId: workspaceId,
                 changeId: bootstrapHotChangeId

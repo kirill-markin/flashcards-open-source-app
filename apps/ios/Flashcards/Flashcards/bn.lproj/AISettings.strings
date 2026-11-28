@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "অসমর্থিত ফাইল প্রকার: .%@";
 "ai.attachment.error.cameraUnavailable" = "এই ডিভাইসে ক্যামেরা উপলব্ধ নেই।";
 "ai.attachment.error.photoUnavailable" = "এই ডিভাইসে ফটো অ্যাক্সেস পাওয়া যায় না।";
-"ai.attachment.error.fileTooLarge" = "ফাইলটি খুব বড়। ফাইল সর্বাধিক 30 এমবি এবং ছবি সর্বাধিক 10 এমবি হতে পারে।";
+"ai.attachment.error.fileTooLarge" = "ফাইলটি খুব বড়। ফাইল সর্বাধিক 100 এমবি এবং ছবি সর্বাধিক 10 এমবি হতে পারে।";
 "ai.attachment.error.imageEncodeFailed" = "নির্বাচিত ফটো প্রস্তুত করতে ব্যর্থ হয়েছে।";
 "ai.attachment.error.imageDimensionsInvalid" = "নির্বাচিত ফটো পড়তে ব্যর্থ হয়েছে।";
 "ai.attachment.error.tooManyFiles" = "একটি বার্তায় সর্বাধিক 10টি ফাইল ও ছবি রাখা যায়। কয়েকটি সরিয়ে আবার চেষ্টা করুন।";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "সক্রিয় কার্ড, ট্যাগ, এবং উল্লেখিত মিডিয়া flashcards.zip হিসাবে রপ্তানি করুন।";
 "settings.workspace.export.package.previewing" = "পূর্বরূপ দেখা হচ্ছে...";
 "settings.workspace.export.package.preview" = "পূর্বরূপ প্যাকেজ রপ্তানি";
+"settings.workspace.export.anki.includeStudyProgress" = "পড়াশোনার অগ্রগতি অন্তর্ভুক্ত করুন";
+"settings.workspace.export.anki.includeStudyProgress.description" = "রিভিউয়ের সময়সূচি ও ইতিহাস এক্সপোর্ট করে।";
 "settings.workspace.export.package.metadata.section" = "মেটাডেটা";
 "settings.workspace.export.package.metadata.label" = "লেবেল";
 "settings.workspace.export.package.metadata.author" = "লেখক";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "ফাইল বেছে নিন";
 "settings.workspace.import.aiImport.invalidFile" = "“%1$@” ব্যবহারযোগ্য %2$@ এক্সপোর্ট নয়। একটি খালি নয় এমন %3$@ ফাইল বেছে নিন।";
 "settings.workspace.import.aiImport.invalidFileOther" = "“%1$@” সমর্থিত ফাইল নয়। একটি খালি নয় এমন %2$@ ফাইল বেছে নিন।";
-"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” ফাইলটি %2$d MiB-এর চেয়ে বড়। ছোট একটি এক্সপোর্ট ফাইল বেছে নিন।";
+"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” ফাইলটি %2$d MB-এর চেয়ে বড়। ছোট একটি এক্সপোর্ট ফাইল বেছে নিন।";
 "settings.workspace.import.aiImport.request" = "%@ থেকে কার্ড এই ওয়ার্কস্পেসে আমদানি করুন।";
 "settings.workspace.import.aiImport.requestOther" = "সংযুক্ত ফাইলগুলো থেকে কার্ড এই ওয়ার্কস্পেসে আমদানি করুন।";
 "settings.workspace.import.aiImport.waiting" = "আমদানি শুরুর অপেক্ষায়…";

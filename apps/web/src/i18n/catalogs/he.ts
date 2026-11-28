@@ -896,6 +896,8 @@ const heCatalog: TranslationCatalog = {
     subtitle: "הורד חבילה ניידת של סביבת העבודה הזו.",
     workspaceUnavailable: "סביבת העבודה אינה זמינה",
     ankiDeckNameLabel: "שם החפיסה",
+    ankiIncludeStudyProgress: "כלילת התקדמות הלימוד",
+    ankiIncludeStudyProgressDescription: "מייצא את לוח הזמנים ואת היסטוריית החזרות.",
     ankiEmptySelection: "אין כרטיסים לייצוא. אפשר לשנות את התגיות שנבחרו או להוסיף כרטיסים.",
     packageDescription: "צפה בכרטיסים הפעילים, במטא-נתונים, בתגיות ובמדיה המקושרת לפני ההורדה.",
     packageExportSuccess: "ההורדה של {{filename}} החלה.",
@@ -941,7 +943,7 @@ const heCatalog: TranslationCatalog = {
       start: "התחלת ייבוא",
       invalidFile: "״{{file}}״ אינו קובץ ייצוא שמיש של {{source}}. יש לבחור קובץ {{formats}} שאינו ריק.",
       otherInvalidFile: "״{{file}}״ אינו קובץ נתמך. יש לבחור קובץ {{formats}} שאינו ריק.",
-      fileTooLarge: "הגודל של ״{{file}}״ עולה על {{limit}} MiB. יש לבחור קובץ ייצוא קטן יותר.",
+      fileTooLarge: "הגודל של ״{{file}}״ עולה על {{limit}} MB. יש לבחור קובץ ייצוא קטן יותר.",
       request: "ייבא כרטיסים מ‑{{source}} לסביבת העבודה הזאת.",
       otherRequest: "ייבא כרטיסים מהקבצים המצורפים לסביבת העבודה הזאת.",
       chatChanged: "הצ׳אט הפעיל השתנה. יש לחזור לספרייה ולהתחיל מחדש את הייבוא.",
@@ -1348,6 +1350,10 @@ const heCatalog: TranslationCatalog = {
     title: "כרטיסים",
   },
   cardForm: {
+    status: {
+      active: "פעיל",
+      suspended: "מושהה",
+    },
     actions: {
       back: "חזור",
       delete: "מחיקת הכרטיס",

@@ -138,7 +138,7 @@ export const SQL_QUERY_TOOL_PROMPT_EXAMPLE_LINES = Object.freeze([
   "- sql_query => {\"sql\": \"SELECT * FROM workspace LIMIT 1 OFFSET 0\"}",
   "- sql_query => {\"sql\": \"SELECT * FROM review_events WHERE card_id = '00000000-0000-4000-8000-000000000000' ORDER BY reviewed_at_server DESC LIMIT 20 OFFSET 0\"}",
   "- sql_query => {\"sql\": \"SELECT tag, COUNT(*) AS cards_count FROM cards UNNEST tags AS tag GROUP BY tag ORDER BY cards_count DESC LIMIT 100 OFFSET 0\"}",
-  "- sql_query => {\"sql\": \"SELECT * FROM cards WHERE due_at IS NULL OR due_at <= NOW() ORDER BY due_at ASC, created_at DESC, card_id ASC LIMIT 20 OFFSET 0\"}",
+  "- sql_query => {\"sql\": \"SELECT * FROM cards WHERE status = 'active' AND (due_at IS NULL OR due_at <= NOW()) ORDER BY due_at ASC, created_at DESC, card_id ASC LIMIT 20 OFFSET 0\"}",
   "- sql_query => {\"sql\": \"SELECT card_id, front_text, back_text, tags FROM cards UNNEST tags AS tag WHERE LOWER(tag) = 'english' AND (LOWER(front_text) LIKE '%example%' OR LOWER(back_text) NOT LIKE '%draft%') ORDER BY created_at DESC, card_id ASC LIMIT 20 OFFSET 0\"}",
   "- sql_query => {\"sql\": \"SELECT card_id, front_text, back_text, tags FROM cards WHERE tags = () ORDER BY created_at DESC, card_id ASC LIMIT 20 OFFSET 0\"}",
   SQL_QUERY_TAG_FILTER_EXAMPLE_LINE,
@@ -513,7 +513,7 @@ export const CARD_AUTHORING_GUIDE = [
  * the caps into ceilings and has the agent size batches from its own observed
  * call times instead.
  */
-export const BULK_AUTHORING_GUIDE = [
+const BULK_AUTHORING_PLANNING_LINES = [
   "Bulk authoring guide.",
   "Verify any facts or translations you add before saving. Prefer fewer accurate cards.",
   SQL_BULK_WRITE_SPLIT_DESCRIPTION,
@@ -522,6 +522,8 @@ export const BULK_AUTHORING_GUIDE = [
   `That time follows rows touched, not statements, so the ${MAX_SQL_RECORD_LIMIT}-row and ${MAX_SQL_BATCH_STATEMENT_COUNT}-statement caps are ceilings, not targets: a batch at both caps ends in that error instead of landing.`,
   `Plan the split before the first write: N cards need at least ceil(N / ${MAX_SQL_RECORD_LIMIT}) statements. Start with a small batch and grow the next one only while the observed call time leaves clear headroom under 15 seconds; an observed call also includes work outside the budget, so this errs toward smaller batches on purpose. The first call may carry cold start, so if it stands out, judge growth from the calls after it.`,
   "Save each batch as soon as it is ready; never draft the whole job before the first write: a run can stop at any time, and only committed batches survive.",
+];
+const UNKEYED_BULK_AUTHORING_LINES = [
   "Resume a stopped job by reading back what landed, then write only the rest.",
   "Keep each batch meaningful on its own and never split one logical card across two batches.",
   "Run any SELECT in its own sql_query call before or after the write batch.",
@@ -534,6 +536,17 @@ export const BULK_AUTHORING_GUIDE = [
   "When bulk updating or deleting, the card ids are the resume handle: keep the list you are working through and read back which already changed.",
   "Verify the finished job with a read-back SELECT that counts the rows you intended to write.",
   "RETURNING is enough for a small batch; use a separate SELECT when the returned text would be large.",
+];
+
+export const BULK_AUTHORING_GUIDE = [...BULK_AUTHORING_PLANNING_LINES, ...UNKEYED_BULK_AUTHORING_LINES].join("\n");
+
+export const CHAT_BULK_AUTHORING_GUIDE = [
+  ...BULK_AUTHORING_PLANNING_LINES,
+  "For multi-batch writes to this chat's open workspace, use the keyed sandbox SQL procedure in the system prompt. Save each batch's key and exact SQL under /work in a completed command before sending it.",
+  "After a lost result or DATABASE_COMMIT_OUTCOME_UNKNOWN, resume from the confirmed /work checkpoint. Follow the system prompt's receipt procedure to check or retry each saved batch.",
+  "A keyed batch returns counts only. Omit RETURNING and run any SELECT separately. Change or split a batch only when all its attempts are known to have failed before commit.",
+  "For writes sent without a batch key, follow these rules:",
+  ...UNKEYED_BULK_AUTHORING_LINES,
 ].join("\n");
 
 /**

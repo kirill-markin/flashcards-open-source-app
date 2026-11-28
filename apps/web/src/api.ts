@@ -116,6 +116,7 @@ export {
   pushSyncOperations,
 } from "./api/endpoints/sync";
 export {
+  bindSessionIdentitySignal,
   apiNetworkRetryMaximumAttemptCount,
   createApiNetworkRetryDelayMs,
   getCachedSessionCsrfToken,

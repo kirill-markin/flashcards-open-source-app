@@ -8,8 +8,8 @@ import {
   withPostgresIntegrationFixture,
 } from "../../testSupport/postgresIntegration";
 import {
-  applyImageNormalizedMediaAssetWithDirectWriterForWorkspace,
-  replayImageNormalizedMediaAssetForWorkspace,
+  applyMediaAssetWithDirectWriterForWorkspace,
+  replayDirectMediaAssetForWorkspace,
 } from "..";
 import {
   beginDirectMediaBlobWriterAttemptWithOwner,
@@ -18,8 +18,9 @@ import {
 } from "../blobLifecycle";
 import { buildMediaBlobStorageKey } from "../storageKeys";
 import {
+  imageJpegCardMediaBlobMimeType,
   imageJpegCardMediaBlobNormalizationVersion,
-  type NormalizedImageMediaAssetInput,
+  type CompleteMediaAssetUploadInput,
 } from "../types";
 
 function createSha256(): string {
@@ -31,9 +32,10 @@ function createNormalizedInput(
   mediaAssetId: string,
   sha256: string,
   operationId: string,
-): NormalizedImageMediaAssetInput {
+): CompleteMediaAssetUploadInput {
   return {
     mediaAssetId,
+    mimeType: imageJpegCardMediaBlobMimeType,
     sourceUrl: null,
     createdAt: fixture.createdAt,
     clientUpdatedAt: fixture.createdAt,
@@ -46,7 +48,7 @@ function createNormalizedInput(
 
 function toAttemptInput(
   fixture: PostgresIntegrationFixture,
-  input: NormalizedImageMediaAssetInput,
+  input: CompleteMediaAssetUploadInput,
 ): DirectMediaBlobWriterAttemptInput {
   return {
     attemptToken: randomUUID(),
@@ -68,7 +70,7 @@ function toAttemptInput(
 
 async function acquireExactAttempt(
   fixture: PostgresIntegrationFixture,
-  input: NormalizedImageMediaAssetInput,
+  input: CompleteMediaAssetUploadInput,
 ): Promise<DirectMediaBlobWriterAttemptExactInput> {
   const attemptInput = toAttemptInput(fixture, input);
   const attempt = await beginDirectMediaBlobWriterAttemptWithOwner(
@@ -109,7 +111,7 @@ test("direct ingestion apply and replay glue preserves exact, conflict, tombston
       `direct-exact-${randomUUID()}`,
     );
     const exactWriter = await acquireExactAttempt(fixture, exactInput);
-    const applied = await applyImageNormalizedMediaAssetWithDirectWriterForWorkspace(
+    const applied = await applyMediaAssetWithDirectWriterForWorkspace(
       fixture.userId,
       fixture.workspaceId,
       exactInput,
@@ -118,7 +120,7 @@ test("direct ingestion apply and replay glue preserves exact, conflict, tombston
     );
     assert.equal(applied.applied, true);
 
-    const exactReplay = await applyImageNormalizedMediaAssetWithDirectWriterForWorkspace(
+    const exactReplay = await applyMediaAssetWithDirectWriterForWorkspace(
       fixture.userId,
       fixture.workspaceId,
       exactInput,
@@ -139,7 +141,7 @@ test("direct ingestion apply and replay glue preserves exact, conflict, tombston
         `direct-tombstone-${randomUUID()}`,
       ],
     );
-    const peerInput: NormalizedImageMediaAssetInput = {
+    const peerInput: CompleteMediaAssetUploadInput = {
       ...exactInput,
       lastOperationId: `direct-peer-${randomUUID()}`,
     };
@@ -151,7 +153,7 @@ test("direct ingestion apply and replay glue preserves exact, conflict, tombston
       },
     );
     assert.equal(peerAttempt.status, "peer_conflict");
-    const tombstoneReplay = await replayImageNormalizedMediaAssetForWorkspace(
+    const tombstoneReplay = await replayDirectMediaAssetForWorkspace(
       fixture.userId,
       fixture.workspaceId,
       peerInput,
@@ -162,7 +164,7 @@ test("direct ingestion apply and replay glue preserves exact, conflict, tombston
     assert.equal(tombstoneReplay.mediaAsset.deletedAt, tombstoneUpdatedAt);
 
     await assert.rejects(
-      replayImageNormalizedMediaAssetForWorkspace(
+      replayDirectMediaAssetForWorkspace(
         fixture.userId,
         fixture.workspaceId,
         { ...peerInput, sha256: createSha256() },
@@ -259,7 +261,7 @@ test("direct ingestion apply and replay glue preserves exact, conflict, tombston
         `direct-cross-replay-${randomUUID()}`,
       );
       await assert.rejects(
-        replayImageNormalizedMediaAssetForWorkspace(
+        replayDirectMediaAssetForWorkspace(
           fixture.userId,
           fixture.workspaceId,
           crossWorkspaceInput,
@@ -311,7 +313,7 @@ test("direct ingestion apply and replay glue preserves exact, conflict, tombston
         ],
       );
       await assert.rejects(
-        applyImageNormalizedMediaAssetWithDirectWriterForWorkspace(
+        applyMediaAssetWithDirectWriterForWorkspace(
           fixture.userId,
           fixture.workspaceId,
           deadlineInput,
@@ -335,7 +337,7 @@ test("direct ingestion apply and replay glue preserves exact, conflict, tombston
     assert.equal(deadlineAsset.rows.length, 0);
 
     await assert.rejects(
-      replayImageNormalizedMediaAssetForWorkspace(
+      replayDirectMediaAssetForWorkspace(
         fixture.userId,
         fixture.workspaceId,
         exactInput,

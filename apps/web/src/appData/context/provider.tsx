@@ -613,6 +613,7 @@ export function AppDataProvider(props: Props): ReactElement {
     updateCardItem: syncEngine.updateCardItem,
     updateDeckItem: syncEngine.updateDeckItem,
     deleteCardItem: syncEngine.deleteCardItem,
+    cleanUpMergedGuestDemoCards: syncEngine.cleanUpMergedGuestDemoCards,
     deleteDeckItem: syncEngine.deleteDeckItem,
     selectReviewFilter,
     openReview,

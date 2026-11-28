@@ -155,13 +155,12 @@ final class GuestCloudUpgradeMutationBlockingTests: XCTestCase {
 
         XCTAssertNil(userDefaults.data(forKey: pendingGuestUpgradeUserDefaultsKey))
         XCTAssertThrowsError(
-            try store.saveCard(
+            try store.createCard(
                 input: CardEditorInput(
                     frontText: "Blocked before drain finishes",
                     backText: "Blocked answer",
                     tags: [],
                 ),
-                editingCardId: nil,
                 mediaAssetIdsReadyForUpload: []
             )
         ) { error in
@@ -178,13 +177,12 @@ final class GuestCloudUpgradeMutationBlockingTests: XCTestCase {
         XCTAssertTrue(GuestCloudAuthServiceTestURLProtocol.pendingGuestUpgradeStateWasSavedBeforeComplete)
         XCTAssertNotNil(userDefaults.data(forKey: pendingGuestUpgradeUserDefaultsKey))
         XCTAssertThrowsError(
-            try store.saveCard(
+            try store.createCard(
                 input: CardEditorInput(
                     frontText: "Blocked question",
                     backText: "Blocked answer",
                     tags: [],
                 ),
-                editingCardId: nil,
                 mediaAssetIdsReadyForUpload: []
             )
         ) { error in
@@ -206,13 +204,12 @@ final class GuestCloudUpgradeMutationBlockingTests: XCTestCase {
         XCTAssertEqual([true], GuestCloudAuthServiceTestURLProtocol.supportsDroppedEntitiesValues)
         XCTAssertEqual(["guest-token"], GuestCloudAuthServiceTestURLProtocol.guestTokens)
 
-        try store.saveCard(
+        try store.createCard(
             input: CardEditorInput(
                 frontText: "Linked question",
                 backText: "Linked answer",
                 tags: [],
             ),
-            editingCardId: nil,
             mediaAssetIdsReadyForUpload: []
         )
         XCTAssertEqual(1, try database.loadOutboxEntries(workspaceId: "workspace-linked", limit: Int.max).count)

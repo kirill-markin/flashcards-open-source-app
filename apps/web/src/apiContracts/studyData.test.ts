@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { CardMetadata, LegacyEffortLevel } from "../types";
+import type { CardMetadata, CardStatus, LegacyEffortLevel } from "../types";
 import { parseSyncPullResultResponse } from "./sync";
 import { parseCard } from "./studyData";
 
@@ -9,6 +9,7 @@ type CardPayload = Readonly<{
   backText: string;
   cardType?: string;
   metadata?: CardMetadata;
+  status: CardStatus;
   tags: ReadonlyArray<string>;
   effortLevel?: LegacyEffortLevel;
   dueAt: string | null;
@@ -32,6 +33,7 @@ function makeCardPayload(input: Readonly<{
   cardId: string;
   cardType?: string;
   metadata?: CardMetadata;
+  status?: CardStatus;
 }>): CardPayload {
   return {
     cardId: input.cardId,
@@ -39,6 +41,7 @@ function makeCardPayload(input: Readonly<{
     backText: "Back",
     ...(input.cardType === undefined ? {} : { cardType: input.cardType }),
     ...(input.metadata === undefined ? {} : { metadata: input.metadata }),
+    status: input.status ?? "active",
     tags: ["grammar"],
     effortLevel: "fast",
     dueAt: null,
@@ -101,6 +104,7 @@ describe("study data API contracts", () => {
           payload: makeCardPayload({
             cardId: "custom-card",
             cardType: "custom-renderer",
+            status: "suspended",
             metadata,
           }),
         },
@@ -115,6 +119,7 @@ describe("study data API contracts", () => {
       throw new Error("Expected sync change to parse as a card");
     }
     expect(change.payload.cardType).toBe("custom-renderer");
+    expect(change.payload.status).toBe("suspended");
     expect(change.payload.metadata).toEqual(metadata);
   });
 });

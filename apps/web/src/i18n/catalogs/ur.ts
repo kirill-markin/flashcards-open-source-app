@@ -896,6 +896,8 @@ const urCatalog: TranslationCatalog = {
     subtitle: "اس ورک اسپیس کے لیے قابلِ منتقلی پیکیج ڈاؤن لوڈ کریں۔",
     workspaceUnavailable: "ورک اسپیس دستیاب نہیں ہے",
     ankiDeckNameLabel: "ڈیک کا نام",
+    ankiIncludeStudyProgress: "مطالعے کی پیش رفت شامل کریں",
+    ankiIncludeStudyProgressDescription: "دہرائی کا شیڈول اور تاریخ برآمد کرتا ہے۔",
     ankiEmptySelection: "برآمد کرنے کے لیے کوئی کارڈ نہیں ہے۔ منتخب ٹیگز تبدیل کریں یا کارڈ شامل کریں۔",
     packageDescription: "ڈاؤن لوڈ سے پہلے سرگرم کارڈز، میٹا ڈیٹا، ٹیگز اور حوالہ شدہ میڈیا دیکھیں۔",
     packageExportSuccess: "{{filename}} کی ڈاؤن لوڈ شروع ہو گئی۔",
@@ -941,7 +943,7 @@ const urCatalog: TranslationCatalog = {
       start: "درآمد شروع کریں",
       invalidFile: "”{{file}}“ قابل استعمال {{source}} ایکسپورٹ فائل نہیں ہے۔ ایسی ‎{{formats}} فائل چنیں جو خالی نہ ہو۔",
       otherInvalidFile: "”{{file}}“ معاون فائل نہیں ہے۔ ایسی ‎{{formats}} فائل چنیں جو خالی نہ ہو۔",
-      fileTooLarge: "”{{file}}“ کا سائز {{limit}} MiB سے زیادہ ہے۔ چھوٹی ایکسپورٹ فائل چنیں۔",
+      fileTooLarge: "”{{file}}“ کا سائز {{limit}} MB سے زیادہ ہے۔ چھوٹی ایکسپورٹ فائل چنیں۔",
       request: "{{source}} سے کارڈز اس ورک اسپیس میں درآمد کریں۔",
       otherRequest: "منسلک فائلوں سے کارڈز اس ورک اسپیس میں درآمد کریں۔",
       chatChanged: "فعال چیٹ بدل گئی ہے۔ لائبریری پر واپس جائیں اور درآمد دوبارہ شروع کریں۔",
@@ -1348,6 +1350,10 @@ const urCatalog: TranslationCatalog = {
     title: "کارڈز",
   },
   cardForm: {
+    status: {
+      active: "فعال",
+      suspended: "معطل",
+    },
     actions: {
       back: "واپس",
       delete: "کارڈ حذف کریں",

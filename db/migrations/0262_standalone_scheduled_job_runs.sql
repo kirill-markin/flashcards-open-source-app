@@ -1,3 +1,5 @@
+-- Schemas touched/read explicitly: standalone.
+
 CREATE SCHEMA standalone;
 REVOKE ALL ON SCHEMA standalone FROM PUBLIC;
 GRANT USAGE ON SCHEMA standalone TO backend_app;

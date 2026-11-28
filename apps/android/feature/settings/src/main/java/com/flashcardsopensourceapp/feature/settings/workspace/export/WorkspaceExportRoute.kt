@@ -17,7 +17,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -31,7 +34,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -40,6 +46,10 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.flashcardsopensourceapp.core.ui.AppTechnicalErrorController
@@ -51,6 +61,8 @@ import com.flashcardsopensourceapp.feature.settings.R
 import com.flashcardsopensourceapp.feature.settings.SettingsScreenScaffold
 import com.flashcardsopensourceapp.feature.settings.settingsScreenCardSpacing
 import com.flashcardsopensourceapp.feature.settings.settingsScreenContentPadding
+import com.flashcardsopensourceapp.feature.settings.workspaceAnkiExportAdvancedTag
+import com.flashcardsopensourceapp.feature.settings.workspaceAnkiExportStudyProgressToggleTag
 import com.flashcardsopensourceapp.feature.settings.workspaceExportScreenTag
 import com.flashcardsopensourceapp.feature.settings.workspacePackageExportCardSelectionTagToggleTag
 import com.flashcardsopensourceapp.feature.settings.workspacePackageExportErrorMessageTag
@@ -80,6 +92,7 @@ fun WorkspaceExportRoute(
     val resources = LocalResources.current
     val coroutineScope = rememberCoroutineScope()
     val isAnkiExport = viewModel.format == WorkspacePackageExportFormat.ANKI
+    var isAnkiAdvancedExpanded by rememberSaveable { mutableStateOf(false) }
     val shareTitle = stringResource(
         if (isAnkiExport) R.string.settings_export_anki_share else R.string.settings_export_package_share_title
     )
@@ -209,6 +222,17 @@ fun WorkspaceExportRoute(
                         isBusy = uiState.isBusy,
                         onToggleIncludedTag = viewModel::togglePackageIncludedTag
                     )
+                }
+                if (isAnkiExport) {
+                    item {
+                        WorkspaceAnkiExportAdvancedCard(
+                            isExpanded = isAnkiAdvancedExpanded,
+                            includeStudyProgress = uiState.includeStudyProgress,
+                            isBusy = uiState.isBusy,
+                            onToggleExpanded = { isAnkiAdvancedExpanded = !isAnkiAdvancedExpanded },
+                            onIncludeStudyProgressChange = viewModel::updateIncludeStudyProgress
+                        )
+                    }
                 }
                 if (uiState.isAnkiSelectionEmpty) {
                     item {
@@ -714,6 +738,64 @@ private fun WorkspacePackageExportShareButton(
                 } else {
                     buttonText
                 }
+            )
+        }
+    }
+}
+
+@Composable
+private fun WorkspaceAnkiExportAdvancedCard(
+    isExpanded: Boolean,
+    includeStudyProgress: Boolean,
+    isBusy: Boolean,
+    onToggleExpanded: () -> Unit,
+    onIncludeStudyProgressChange: (Boolean) -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        ListItem(
+            headlineContent = { Text(stringResource(R.string.settings_section_advanced)) },
+            trailingContent = {
+                Icon(
+                    imageVector = if (isExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                    contentDescription = null
+                )
+            },
+            modifier = Modifier
+                .clickable(role = Role.Button, onClick = onToggleExpanded)
+                .semantics {
+                    if (isExpanded) {
+                        collapse {
+                            onToggleExpanded()
+                            true
+                        }
+                    } else {
+                        expand {
+                            onToggleExpanded()
+                            true
+                        }
+                    }
+                }
+                .testTag(tag = workspaceAnkiExportAdvancedTag)
+        )
+        if (isExpanded) {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.settings_export_anki_include_study_progress)) },
+                supportingContent = { Text(stringResource(R.string.settings_export_anki_include_study_progress_body)) },
+                trailingContent = {
+                    Switch(
+                        checked = includeStudyProgress,
+                        onCheckedChange = null,
+                        enabled = isBusy.not()
+                    )
+                },
+                modifier = Modifier
+                    .toggleable(
+                        value = includeStudyProgress,
+                        enabled = isBusy.not(),
+                        role = Role.Switch,
+                        onValueChange = onIncludeStudyProgressChange
+                    )
+                    .testTag(tag = workspaceAnkiExportStudyProgressToggleTag)
             )
         }
     }

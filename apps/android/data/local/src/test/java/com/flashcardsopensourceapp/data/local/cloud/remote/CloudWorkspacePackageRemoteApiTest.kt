@@ -38,7 +38,8 @@ class CloudWorkspacePackageRemoteApiTest {
                 comment = "Practice deck",
                 createdAt = "2026-06-30T10:00:00.000Z",
                 sourceUrl = null
-            )
+            ),
+            includeStudyProgress = false
         )
 
         val body = buildWorkspacePackageExportRequestBody(request = request)

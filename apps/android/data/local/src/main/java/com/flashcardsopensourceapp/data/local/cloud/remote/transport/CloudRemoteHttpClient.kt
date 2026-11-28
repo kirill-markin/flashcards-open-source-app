@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -24,6 +25,7 @@ import org.json.JSONObject
 import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.TimeUnit
 
 private val cloudJsonMediaType = "application/json".toMediaType()
@@ -282,12 +284,34 @@ internal class CloudJsonHttpClient(
         )
     }
 
-    @OptIn(InternalCoroutinesApi::class)
     private suspend fun executeBuiltJsonRequest(
         request: Request,
         path: String,
         method: CloudHttpMethod,
         retryEligible: Boolean
+    ): JSONObject {
+        val headerRefusal = AtomicReference<CloudRemoteException?>()
+        return try {
+            executeBuiltJsonRequestOnIo(request, path, method, retryEligible, headerRefusal)
+        } catch (error: CancellationException) {
+            // Leaving the IO dispatcher can replace the exception with the parent's cancellation.
+            val refusal = headerRefusal.get() ?: throw error
+            throw cancellationException(message = "Cloud request was cancelled.", cause = refusal)
+        } catch (error: CloudRemoteException) {
+            if (error.statusCode == 401 && !currentCoroutineContext().isActive) {
+                throw cancellationException(message = "Cloud request was cancelled.", cause = error)
+            }
+            throw error
+        }
+    }
+
+    @OptIn(InternalCoroutinesApi::class)
+    private suspend fun executeBuiltJsonRequestOnIo(
+        request: Request,
+        path: String,
+        method: CloudHttpMethod,
+        retryEligible: Boolean,
+        headerRefusal: AtomicReference<CloudRemoteException?>
     ): JSONObject = withContext(Dispatchers.IO) {
         var attemptNumber = 1
         var completedResponse: JSONObject? = null
@@ -321,7 +345,21 @@ internal class CloudJsonHttpClient(
             val attemptStartedAtNanos: Long = System.nanoTime()
 
             try {
-                call.awaitOkHttpResponse().use { response ->
+                call.awaitOkHttpResponse(onResponseHeaders = { response ->
+                    if (response.code == 401) {
+                        headerRefusal.set(
+                            CloudRemoteException(
+                                message = "HTTP 401 from ${cloudObservationEndpointName(path = path)}.",
+                                statusCode = response.code,
+                                responseBody = null,
+                                errorCode = null,
+                                requestId = readCloudResponseRequestId(response = response),
+                                syncConflict = null,
+                                androidObservationAlreadyCaptured = false
+                            )
+                        )
+                    }
+                }).use { response ->
                     val statusCode = response.code
                     val requestId = readCloudResponseRequestId(response = response)
                     receivedStatusCode = statusCode
@@ -425,8 +463,26 @@ internal class CloudJsonHttpClient(
                         }
                     }
                 }
+            } catch (error: CancellationException) {
+                val refusal = headerRefusal.get() ?: throw error
+                receivedStatusCode = refusal.statusCode
+                receivedRequestId = refusal.requestId
+                throw error
             } catch (error: IOException) {
                 ioExceptionClass = error::class.java.name
+                if (receivedStatusCode == 401) {
+                    // Headers establish the refusal even if cancellation interrupts the body read.
+                    val endpoint = cloudObservationEndpointName(path = path)
+                    throw CloudRemoteException(
+                        message = "HTTP 401 from $endpoint. Could not read the response body: ${error.message}",
+                        statusCode = receivedStatusCode,
+                        responseBody = null,
+                        errorCode = null,
+                        requestId = receivedRequestId,
+                        syncConflict = null,
+                        androidObservationAlreadyCaptured = false
+                    ).apply { initCause(error) }
+                }
                 if (cancellationRequested.get() || coroutineJob.isCancelled) {
                     throw cancellationException(
                         message = "Cloud request was cancelled.",

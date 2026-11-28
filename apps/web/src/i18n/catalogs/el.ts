@@ -896,6 +896,8 @@ const elCatalog: TranslationCatalog = {
     subtitle: "Κατεβάστε ένα φορητό πακέτο για αυτόν τον χώρο εργασίας.",
     workspaceUnavailable: "Ο χώρος εργασίας δεν είναι διαθέσιμος",
     ankiDeckNameLabel: "Όνομα τράπουλας",
+    ankiIncludeStudyProgress: "Συμπερίληψη προόδου μελέτης",
+    ankiIncludeStudyProgressDescription: "Εξάγει το πρόγραμμα και το ιστορικό επαναλήψεων.",
     ankiEmptySelection: "Δεν υπάρχουν κάρτες για εξαγωγή. Αλλάξτε τις επιλεγμένες ετικέτες ή προσθέστε κάρτες.",
     packageDescription: "Δείτε τις ενεργές κάρτες, τα μεταδεδομένα, τις ετικέτες και τα πολυμέσα πριν από τη λήψη.",
     packageExportSuccess: "Η λήψη του {{filename}} ξεκίνησε.",
@@ -941,7 +943,7 @@ const elCatalog: TranslationCatalog = {
       start: "Έναρξη εισαγωγής",
       invalidFile: "Το «{{file}}» δεν είναι χρησιμοποιήσιμο αρχείο εξαγωγής του {{source}}. Επιλέξτε ένα αρχείο {{formats}} που δεν είναι κενό.",
       otherInvalidFile: "Το «{{file}}» δεν είναι υποστηριζόμενο αρχείο. Επιλέξτε ένα αρχείο {{formats}} που δεν είναι κενό.",
-      fileTooLarge: "Το «{{file}}» υπερβαίνει τα {{limit}} MiB. Επιλέξτε μικρότερο αρχείο εξαγωγής.",
+      fileTooLarge: "Το «{{file}}» υπερβαίνει τα {{limit}} MB. Επιλέξτε μικρότερο αρχείο εξαγωγής.",
       request: "Εισήγαγε κάρτες από το {{source}} σε αυτόν τον χώρο εργασίας.",
       otherRequest: "Εισήγαγε κάρτες από τα συνημμένα αρχεία σε αυτόν τον χώρο εργασίας.",
       chatChanged: "Η ενεργή συνομιλία άλλαξε. Επιστρέψτε στη βιβλιοθήκη και ξεκινήστε ξανά την εισαγωγή.",
@@ -1348,6 +1350,10 @@ const elCatalog: TranslationCatalog = {
     title: "Κάρτες",
   },
   cardForm: {
+    status: {
+      active: "Ενεργή",
+      suspended: "Σε αναστολή",
+    },
     actions: {
       back: "Πίσω",
       delete: "Διαγραφή κάρτας",

@@ -1,5 +1,6 @@
 package com.flashcardsopensourceapp.feature.review
 
+import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.cards.CardSummary
 import com.flashcardsopensourceapp.data.local.model.cards.defaultCardType
 import com.flashcardsopensourceapp.data.local.model.cards.makeDefaultCardMetadata
@@ -184,6 +185,7 @@ private fun makePinnedReviewCardSummary(
         fsrsDifficulty = 5.0,
         fsrsLastReviewedAtMillis = pinnedReviewNowMillis - pinnedReviewOneDayMillis,
         fsrsScheduledDays = 1,
-        deletedAtMillis = null
+        deletedAtMillis = null,
+        status = CardStatus.ACTIVE
     )
 }

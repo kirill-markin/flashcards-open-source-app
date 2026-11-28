@@ -5,7 +5,8 @@ extension ReviewView {
         CardEditorInput(
             frontText: cardFormState.frontText.trimmingCharacters(in: .whitespacesAndNewlines),
             backText: cardFormState.backText.trimmingCharacters(in: .whitespacesAndNewlines),
-            tags: cardFormState.tags
+            tags: self.cardFormState.tags,
+            statusChange: self.cardFormState.statusChange
         )
     }
 
@@ -23,14 +24,11 @@ extension ReviewView {
         guard self.editingCardId != nil else {
             return false
         }
-        guard let editingCard = self.editingCard() else {
+        guard self.editingCard() != nil else {
             return true
         }
 
-        let normalizedInput = self.normalizedEditedCardInput()
-        return normalizedInput.frontText != editingCard.frontText
-            || normalizedInput.backText != editingCard.backText
-            || normalizedInput.tags != editingCard.tags
+        return self.cardFormState.editPatch.isEmpty == false
     }
 
     func reconcileEditingCardFormState() {
@@ -51,21 +49,18 @@ extension ReviewView {
             return nil
         }
 
-        let normalizedInput = self.normalizedEditedCardInput()
-
         do {
-            let savedCard = try store.saveCard(
-                input: normalizedInput,
-                editingCardId: editingCardId,
-                observedTags: self.cardFormState.observedTags,
+            let savedCard = try store.editCard(
+                cardId: editingCardId,
+                patch: self.cardFormState.editPatch,
                 mediaAssetIdsReadyForUpload: self.cardFormState.mediaAssetIdsReadyForUpload
             )
             self.screenErrorMessage = ""
             self.finishCardEditorSession()
             return AIChatCardReference(
                 cardId: editingCardId,
-                frontText: normalizedInput.frontText,
-                backText: normalizedInput.backText,
+                frontText: savedCard.frontText,
+                backText: savedCard.backText,
                 tags: savedCard.tags
             )
         } catch {
@@ -92,6 +87,8 @@ extension ReviewView {
             observedBackText: card.backText,
             observedTags: card.tags,
             tags: card.tags,
+            status: card.status,
+            observedStatus: card.status,
             mediaAssetIdsReadyForUpload: []
         )
         self.screenErrorMessage = ""
@@ -105,10 +102,9 @@ extension ReviewView {
         }
 
         do {
-            try store.saveCard(
-                input: self.normalizedEditedCardInput(),
-                editingCardId: editingCardId,
-                observedTags: self.cardFormState.observedTags,
+            try store.editCard(
+                cardId: editingCardId,
+                patch: self.cardFormState.editPatch,
                 mediaAssetIdsReadyForUpload: self.cardFormState.mediaAssetIdsReadyForUpload
             )
             self.screenErrorMessage = ""

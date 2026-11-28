@@ -896,6 +896,8 @@ const esMxCatalog: TranslationCatalog = {
     subtitle: "Descarga un paquete portátil para este espacio de trabajo.",
     workspaceUnavailable: "El espacio de trabajo no está disponible",
     ankiDeckNameLabel: "Nombre del mazo",
+    ankiIncludeStudyProgress: "Incluir el progreso de estudio",
+    ankiIncludeStudyProgressDescription: "Exporta el calendario y el historial de repasos.",
     ankiEmptySelection: "No hay tarjetas para exportar. Cambia las etiquetas seleccionadas o agrega tarjetas.",
     packageDescription: "Previsualiza tarjetas activas, metadatos, etiquetas y multimedia referenciada antes de descargar.",
     packageExportSuccess: "La descarga de {{filename}} comenzó.",
@@ -941,7 +943,7 @@ const esMxCatalog: TranslationCatalog = {
       start: "Iniciar importación",
       invalidFile: "«{{file}}» no es un archivo de exportación de {{source}} válido. Selecciona un archivo {{formats}} que no esté vacío.",
       otherInvalidFile: "«{{file}}» no es un archivo compatible. Selecciona un archivo {{formats}} que no esté vacío.",
-      fileTooLarge: "«{{file}}» supera los {{limit}} MiB. Selecciona un archivo de exportación más pequeño.",
+      fileTooLarge: "«{{file}}» supera los {{limit}} MB. Selecciona un archivo de exportación más pequeño.",
       request: "Importa las tarjetas de {{source}} a este espacio de trabajo.",
       otherRequest: "Importa las tarjetas de los archivos adjuntos a este espacio de trabajo.",
       chatChanged: "El chat activo cambió. Regresa a la biblioteca y vuelve a iniciar la importación.",
@@ -1348,6 +1350,10 @@ const esMxCatalog: TranslationCatalog = {
     title: "Tarjetas",
   },
   cardForm: {
+    status: {
+      active: "Activa",
+      suspended: "Suspendida",
+    },
     actions: {
       back: "Atrás",
       delete: "Eliminar tarjeta",

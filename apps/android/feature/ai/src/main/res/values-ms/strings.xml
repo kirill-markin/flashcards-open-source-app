@@ -12,7 +12,7 @@
     <string name="ai_import_cancel">Batalkan import</string>
     <string name="ai_import_brand_invalid_file">“%1$s” bukan fail eksport %2$s yang boleh digunakan. Pilih fail %3$s yang tidak kosong.</string>
     <string name="ai_import_other_invalid_file">Fail “%1$s” tidak disokong. Pilih fail %2$s yang tidak kosong.</string>
-    <string name="ai_import_file_too_large">“%1$s” melebihi %2$d MiB. Pilih fail eksport yang lebih kecil.</string>
+    <string name="ai_import_file_too_large">“%1$s” melebihi %2$d MB. Pilih fail eksport yang lebih kecil.</string>
     <string name="ai_import_too_many_files">Pilih sehingga %1$d fail bagi setiap import.</string>
     <string name="ai_import_brand_prompt">Import kad daripada %1$s ke ruang kerja ini.</string>
     <string name="ai_import_other_prompt">Import kad daripada fail yang dilampirkan ke ruang kerja ini.</string>
@@ -173,7 +173,7 @@
     <string name="ai_selected_file_name_unavailable">Nama fail yang dipilih tidak tersedia.</string>
     <string name="ai_selected_file_type_unsupported">Jenis fail yang dipilih tidak disokong.</string>
     <string name="ai_selected_file_type_unsupported_with_extension">Jenis fail tidak disokong: .%1$s</string>
-    <string name="ai_attachment_too_large">Fail ini terlalu besar untuk sembang AI. Saiz maksimum ialah 30 MB untuk fail dan 10 MB untuk imej.</string>
+    <string name="ai_attachment_too_large">Fail ini terlalu besar untuk sembang AI. Saiz maksimum ialah 100 MB untuk fail dan 10 MB untuk imej.</string>
     <string name="ai_attachment_uploads_too_many">Anda boleh melampirkan sehingga 10 fail bagi setiap mesej. Hantar sebahagian fail dalam mesej lain.</string>
     <string name="ai_attachment_images_too_large">Jumlah saiz imej yang dilampirkan pada satu mesej tidak boleh melebihi 15 MB. Hantar sebahagian imej dalam mesej lain.</string>
     <string name="ai_attachment_upload_failed">Fail lampiran tidak dapat dimuat naik. Semak sambungan dan hantar semula mesej.</string>

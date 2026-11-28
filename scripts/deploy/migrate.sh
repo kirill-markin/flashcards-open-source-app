@@ -19,11 +19,21 @@ if [[ -z "${MIGRATION_DATABASE_URL:-}" && -z "${PGHOST:-}" ]]; then
   exit 1
 fi
 
-run_psql -q <<'SQL'
+run_psql --single-transaction -v ON_ERROR_STOP=1 -q -f - <<'SQL'
 CREATE TABLE IF NOT EXISTS schema_migrations (
   filename TEXT PRIMARY KEY,
   applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- The public self-hosting preview used these filenames before the main merge.
+INSERT INTO schema_migrations (filename, applied_at)
+SELECT renamed.current_filename, applied.applied_at
+FROM (VALUES
+  ('0255_standalone_local_identity.sql', '0261_standalone_local_identity.sql'),
+  ('0256_standalone_scheduled_job_runs.sql', '0262_standalone_scheduled_job_runs.sql')
+) AS renamed(preview_filename, current_filename)
+JOIN schema_migrations AS applied ON applied.filename = renamed.preview_filename
+ON CONFLICT (filename) DO NOTHING;
 SQL
 
 echo "Running migrations..."

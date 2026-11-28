@@ -77,6 +77,7 @@ extension FlashcardsStore {
                 || self.progressSnapshotPublishedClientRevision != self.progressReviewedAtClientRevision {
                 try self.publishProgressSnapshot(scopeKey: scopeKey)
             }
+            try self.observeProgressReviewScheduleChanges(scopeKey: scheduleScopeKey)
             if self.reviewScheduleSnapshot?.scopeKey != scheduleScopeKey
                 || self.progressReviewScheduleInvalidatedScopeKeys.contains(scheduleScopeKey) {
                 self.publishReviewScheduleSnapshotIsolatingErrors(scopeKey: scheduleScopeKey)
@@ -214,7 +215,8 @@ extension FlashcardsStore {
         try self.publishReviewScheduleSnapshot(
             schedule: localFallbackSchedule,
             scopeKey: scopeKey,
-            sourceState: .localOnly
+            sourceState: .localOnly,
+            usesUserWideLocalOverlay: false
         )
     }
 
@@ -241,15 +243,25 @@ extension FlashcardsStore {
     ) throws {
         let database = try requireLocalDatabase(database: self.database)
         let workspaceIds = try self.loadCanonicalProgressWorkspaceIds(database: database)
-        let renderedServerBase = try self.makeProgressReviewScheduleRenderedServerBase(
-            serverBase: serverBase,
-            database: database,
-            workspaceIds: workspaceIds
-        )
+        let renderedServerBase = try database.core.inReadTransaction {
+            try self.makeProgressReviewScheduleRenderedServerBase(
+                serverBase: serverBase,
+                database: database,
+                workspaceIds: workspaceIds
+            )
+        }
+        if renderedServerBase.sourceState != .serverBase,
+           renderedServerBase.usesUserWideLocalOverlay != serverBase.hasValidatedLocalOverlay {
+            var verifiedServerBase = serverBase
+            verifiedServerBase.hasValidatedLocalOverlay = renderedServerBase.usesUserWideLocalOverlay
+            try self.persistReviewScheduleServerBase(serverBase: verifiedServerBase)
+            self.progressReviewScheduleServerBaseCache = verifiedServerBase
+        }
         try self.publishReviewScheduleSnapshot(
             schedule: renderedServerBase.renderedSchedule,
             scopeKey: scopeKey,
-            sourceState: renderedServerBase.sourceState
+            sourceState: renderedServerBase.sourceState,
+            usesUserWideLocalOverlay: renderedServerBase.usesUserWideLocalOverlay
         )
     }
 
@@ -264,10 +276,16 @@ extension FlashcardsStore {
             workspaceIds: workspaceIds
         )
 
-        if pendingLocalOverlayState == .empty && serverBase.requiresRefresh == false {
+        let changeTokens = try database.outboxStore.loadReviewScheduleChangeTokens(
+            workspaceIds: workspaceIds
+        )
+        self.observeProgressReviewScheduleChanges(scopeKey: serverBase.scopeKey, changeTokens: changeTokens)
+        let serverBaseHasUnseenChanges = serverBase.changeTokens != changeTokens
+        if pendingLocalOverlayState == .empty && !serverBase.requiresRefresh && !serverBaseHasUnseenChanges {
             return ProgressReviewScheduleRenderedServerBase(
                 renderedSchedule: serverBaseSchedule,
-                sourceState: .serverBase
+                sourceState: .serverBase,
+                usesUserWideLocalOverlay: false
             )
         }
 
@@ -276,17 +294,55 @@ extension FlashcardsStore {
             workspaceIds: workspaceIds
         )
 
-        if pendingLocalOverlayState == .present {
-            return self.makeProgressReviewSchedulePendingOverlayRender(
+        let useLocalOverlay: Bool
+        if serverBaseHasUnseenChanges {
+            useLocalOverlay = localEntry.localCoverage == .userWide && serverBase.hasValidatedLocalOverlay
+        } else {
+            let pendingDelta = pendingLocalOverlayState == .present
+                ? try self.computeReviewSchedulePendingLocalCardTotalDelta(database: database, workspaceIds: workspaceIds)
+                : 0
+            useLocalOverlay = canReplaceServerReviewScheduleForPendingLocalChange(
                 serverBaseSchedule: serverBaseSchedule,
-                localEntry: localEntry
+                localFallbackSchedule: localEntry.reviewSchedule,
+                localFallbackCoverage: localEntry.localCoverage,
+                pendingLocalCardTotalDelta: pendingDelta
             )
         }
 
-        return self.makeProgressReviewScheduleDirtyCacheRender(
-            serverBaseSchedule: serverBaseSchedule,
-            localEntry: localEntry
+        return ProgressReviewScheduleRenderedServerBase(
+            renderedSchedule: useLocalOverlay ? localEntry.reviewSchedule : serverBaseSchedule,
+            sourceState: .serverBaseWithPendingLocalOverlay,
+            usesUserWideLocalOverlay: useLocalOverlay
         )
+    }
+
+    func observeProgressReviewScheduleChanges(scopeKey: ReviewScheduleScopeKey) throws {
+        let database = try requireLocalDatabase(database: self.database)
+        let workspaceIds = try self.loadCanonicalProgressWorkspaceIds(database: database)
+        try self.observeProgressReviewScheduleChanges(
+            scopeKey: scopeKey,
+            changeTokens: database.outboxStore.loadReviewScheduleChangeTokens(workspaceIds: workspaceIds)
+        )
+    }
+
+    private func observeProgressReviewScheduleChanges(scopeKey: ReviewScheduleScopeKey, changeTokens: [String: String]) {
+        let didObserveNewChanges = self.progressReviewScheduleObservedChangeTokens != changeTokens
+        if didObserveNewChanges {
+            self.progressReviewScheduleObservedChangeTokens = changeTokens
+            self.progressReviewScheduleLocalRevision += 1
+        }
+        if self.hasUnrefreshedProgressReviewScheduleChanges(scopeKey: scopeKey) {
+            self.progressReviewScheduleInvalidatedScopeKeys.insert(scopeKey)
+            if didObserveNewChanges {
+                self.supersedeProgressReviewScheduleRefresh()
+            }
+        }
+    }
+
+    func hasUnrefreshedProgressReviewScheduleChanges(scopeKey: ReviewScheduleScopeKey) -> Bool {
+        let cachedServerBase = self.progressReviewScheduleServerBaseCache
+        let cachedChangeTokens = cachedServerBase?.scopeKey == scopeKey ? cachedServerBase?.changeTokens : nil
+        return (cachedChangeTokens ?? [:]) != self.progressReviewScheduleObservedChangeTokens
     }
 
     func acceptFreshProgressReviewScheduleServerBase(
@@ -294,77 +350,50 @@ extension FlashcardsStore {
         serverBaseSchedule: UserReviewSchedule,
         storedAt: String,
         database: LocalDatabase,
-        workspaceIds: [String]
-    ) throws {
-        let pendingLocalOverlayState = try self.computeReviewSchedulePendingLocalOverlayState(
-            database: database,
-            workspaceIds: workspaceIds
-        )
-        let requiresRefresh = pendingLocalOverlayState == .present
-        let persistedServerBase = PersistedReviewScheduleServerBase(
-            scopeKey: scopeKey,
-            serverBase: serverBaseSchedule,
-            storedAt: storedAt,
-            requiresRefresh: requiresRefresh
-        )
-        try self.persistReviewScheduleServerBase(serverBase: persistedServerBase)
-        self.progressReviewScheduleServerBaseCache = persistedServerBase
-        if requiresRefresh {
-            self.progressReviewScheduleInvalidatedScopeKeys.insert(scopeKey)
-        } else {
-            self.progressReviewScheduleInvalidatedScopeKeys.remove(scopeKey)
-        }
-    }
-
-    private func makeProgressReviewScheduleDirtyCacheRender(
-        serverBaseSchedule: UserReviewSchedule,
-        localEntry: ProgressReviewScheduleLocalCacheEntry
-    ) -> ProgressReviewScheduleRenderedServerBase {
-        switch localEntry.localCoverage {
-        case .userWide:
-            return ProgressReviewScheduleRenderedServerBase(
-                renderedSchedule: localEntry.reviewSchedule,
-                sourceState: .serverBaseWithPendingLocalOverlay
+        workspaceIds: [String],
+        changeTokens: [String: String]
+    ) throws -> Bool {
+        try database.core.inReadTransaction {
+            let currentChangeTokens = try database.outboxStore.loadReviewScheduleChangeTokens(workspaceIds: workspaceIds)
+            guard currentChangeTokens == changeTokens else {
+                self.observeProgressReviewScheduleChanges(scopeKey: scopeKey, changeTokens: currentChangeTokens)
+                return false
+            }
+            let pendingLocalOverlayState = try self.computeReviewSchedulePendingLocalOverlayState(
+                database: database,
+                workspaceIds: workspaceIds
             )
-        case .partialOrUnknown:
-            return ProgressReviewScheduleRenderedServerBase(
-                renderedSchedule: serverBaseSchedule,
-                sourceState: .serverBaseWithPendingLocalOverlay
+            let requiresRefresh = pendingLocalOverlayState == .present
+            let persistedServerBase = PersistedReviewScheduleServerBase(
+                scopeKey: scopeKey,
+                serverBase: serverBaseSchedule,
+                storedAt: storedAt,
+                requiresRefresh: requiresRefresh,
+                changeTokens: changeTokens
             )
+            try self.persistReviewScheduleServerBase(serverBase: persistedServerBase)
+            self.progressReviewScheduleServerBaseCache = persistedServerBase
+            if requiresRefresh {
+                self.progressReviewScheduleInvalidatedScopeKeys.insert(scopeKey)
+            } else {
+                self.progressReviewScheduleInvalidatedScopeKeys.remove(scopeKey)
+            }
+            self.observeProgressReviewScheduleChanges(scopeKey: scopeKey, changeTokens: changeTokens)
+            return true
         }
-    }
-
-    private func makeProgressReviewSchedulePendingOverlayRender(
-        serverBaseSchedule: UserReviewSchedule,
-        localEntry: ProgressReviewScheduleLocalCacheEntry
-    ) -> ProgressReviewScheduleRenderedServerBase {
-        guard canReplaceServerReviewScheduleForPendingLocalChange(
-            serverBaseSchedule: serverBaseSchedule,
-            localFallbackSchedule: localEntry.reviewSchedule,
-            localFallbackCoverage: localEntry.localCoverage,
-            pendingLocalCardTotalDelta: localEntry.pendingCardTotalDelta
-        ) else {
-            return ProgressReviewScheduleRenderedServerBase(
-                renderedSchedule: serverBaseSchedule,
-                sourceState: .serverBaseWithPendingLocalOverlay
-            )
-        }
-
-        return ProgressReviewScheduleRenderedServerBase(
-            renderedSchedule: localEntry.reviewSchedule,
-            sourceState: .serverBaseWithPendingLocalOverlay
-        )
     }
 
     private func publishReviewScheduleSnapshot(
         schedule: UserReviewSchedule,
         scopeKey: ReviewScheduleScopeKey,
-        sourceState: ProgressSourceState
+        sourceState: ProgressSourceState,
+        usesUserWideLocalOverlay: Bool
     ) throws {
         let snapshot = try makeReviewScheduleSnapshot(
             schedule: schedule,
             scopeKey: scopeKey,
-            sourceState: sourceState
+            sourceState: sourceState,
+            usesUserWideLocalOverlay: usesUserWideLocalOverlay
         )
         self.applyReviewScheduleSnapshot(snapshot: snapshot)
         #if !targetEnvironment(macCatalyst)
@@ -748,7 +777,9 @@ extension FlashcardsStore {
             installationId: self.cloudSettings?.installationId,
             revision: self.progressReviewScheduleLocalRevision
         )
-        if let entry = self.progressReviewScheduleLocalCache, entry.key == cacheKey {
+        let localCoverage = try self.computeReviewScheduleLocalCoverage(database: database, workspaceIds: workspaceIds)
+        if let entry = self.progressReviewScheduleLocalCache,
+           entry.key == cacheKey, entry.localCoverage == localCoverage {
             return entry
         }
 
@@ -759,18 +790,7 @@ extension FlashcardsStore {
                 workspaceIds: workspaceIds,
                 scopeKey: scheduleScopeKey
             ),
-            pendingOverlayState: try self.computeReviewSchedulePendingLocalOverlayState(
-                database: database,
-                workspaceIds: workspaceIds
-            ),
-            pendingCardTotalDelta: try self.computeReviewSchedulePendingLocalCardTotalDelta(
-                database: database,
-                workspaceIds: workspaceIds
-            ),
-            localCoverage: try self.computeReviewScheduleLocalCoverage(
-                database: database,
-                workspaceIds: workspaceIds
-            )
+            localCoverage: localCoverage
         )
         self.progressReviewScheduleLocalCache = entry
         return entry
@@ -846,7 +866,8 @@ extension FlashcardsStore {
         workspaceIds: [String]
     ) throws -> ReviewScheduleLocalCoverage {
         for workspaceId in workspaceIds {
-            if try database.hasHydratedHotState(workspaceId: workspaceId) == false {
+            if try !database.hasHydratedHotState(workspaceId: workspaceId)
+                || database.outboxStore.needsCardStatusHydration(workspaceId: workspaceId) {
                 return .partialOrUnknown
             }
         }

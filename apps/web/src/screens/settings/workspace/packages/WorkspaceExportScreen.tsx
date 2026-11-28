@@ -2,11 +2,13 @@ import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { combineAbortSignals } from "../../../../abortSignals";
 import {
   ApiError,
+  bindSessionIdentitySignal,
   downloadWorkspaceAnkiExport,
   downloadWorkspacePackageExport,
   previewWorkspacePackageExport,
 } from "../../../../api";
 import { useAppData } from "../../../../appData";
+import { readBrowserGuestVerificationGeneration } from "../../../../appData/session/guest/browserGuestSession";
 import {
   markIndexedDbOpenRecoveryFailureAndCheckActive,
   useAppErrorDialog,
@@ -17,6 +19,7 @@ import { libraryExportRoute } from "../../../../routes";
 import {
   workspaceAnkiExportFilename,
   workspacePackageExportFilename,
+  type WorkspacePackageExportDownloadResult,
   type WorkspacePackageExportMetadataInput,
   type WorkspacePackageExportPreviewResponse,
   type WorkspacePackageExportRequest,
@@ -205,12 +208,13 @@ export function WorkspaceAnkiExportScreen(): ReactElement {
 }
 
 function WorkspaceExportForm({ format }: Readonly<{ format: "nibomo" | "anki" }>): ReactElement {
-  const { activeWorkspace, cloudSettings, session } = useAppData();
+  const { activeWorkspace, cloudSettings, isSessionVerified, runSync, session } = useAppData();
   const { indexedDbOpenRecoveryState, showCapturedTechnicalError } = useAppErrorDialog();
   const { messages, t, formatCount, formatDateTime, formatNumber } = useI18n();
   const workspacePath = useWorkspacePath();
   const requestSignalRef = useRef<AbortSignal>(null);
   const [ankiDeckName, setAnkiDeckName] = useState<string>(defaultAnkiDeckName);
+  const [includeStudyProgress, setIncludeStudyProgress] = useState<boolean>(false);
   const [isPackageExporting, setIsPackageExporting] = useState<boolean>(false);
   const [isPackageExportPreviewing, setIsPackageExportPreviewing] = useState<boolean>(false);
   const [packageExportPreview, setPackageExportPreview] = useState<WorkspacePackageExportPreviewResponse | null>(null);
@@ -225,6 +229,9 @@ function WorkspaceExportForm({ format }: Readonly<{ format: "nibomo" | "anki" }>
   const technicalErrorMessage = t("appError.technicalError.message");
   const isPackageExportBusy = isPackageExportPreviewing || isPackageExporting;
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
+  const sessionUserId = session?.userId ?? null;
+  const canonicalAccountId = session?.canonicalAccountId ?? sessionUserId;
+  const isGuest = session?.browserGuestCapabilities?.isGuest === true;
   const isPackageExportPreviewCurrent = packageExportPreview !== null
     && packageExportPreviewIdentity !== null
     && activeWorkspaceId !== null
@@ -290,6 +297,7 @@ function WorkspaceExportForm({ format }: Readonly<{ format: "nibomo" | "anki" }>
     setPackageExportSelectedCardTags([]);
     setPackageExportCardSelectionTagCounts([]);
     setAnkiDeckName(defaultAnkiDeckName);
+    setIncludeStudyProgress(false);
     setIsPackageExportPreviewing(false);
     setIsPackageExporting(false);
     setErrorMessage("");
@@ -299,7 +307,7 @@ function WorkspaceExportForm({ format }: Readonly<{ format: "nibomo" | "anki" }>
       controller.abort();
       dispose();
     };
-  }, [activeWorkspaceId, recoverySignal]);
+  }, [activeWorkspaceId, canonicalAccountId, isGuest, isSessionVerified, recoverySignal, sessionUserId]);
 
   async function previewPackageExportWithSelection(selectedCardTags: ReadonlyArray<string>): Promise<void> {
     if (indexedDbOpenRecoveryState.hasFailed()) {
@@ -386,10 +394,12 @@ function WorkspaceExportForm({ format }: Readonly<{ format: "nibomo" | "anki" }>
     }
 
     const workspaceId = activeWorkspace.workspaceId;
-    const signal = requestSignalRef.current;
-    if (signal === null || signal.aborted || isAnkiSelectionEmpty) {
+    const requestSignal = requestSignalRef.current;
+    if (requestSignal === null || requestSignal.aborted || isAnkiSelectionEmpty) {
       return;
     }
+    const identityBinding = isAnkiExport ? bindSessionIdentitySignal(requestSignal) : null;
+    const signal = identityBinding?.signal ?? requestSignal;
 
     setIsPackageExporting(true);
     setErrorMessage("");
@@ -412,11 +422,33 @@ function WorkspaceExportForm({ format }: Readonly<{ format: "nibomo" | "anki" }>
         packageExportIncludedTags,
         packageMetadata,
       );
-      const result = isAnkiExport
-        ? await downloadWorkspaceAnkiExport(workspaceId, request, signal)
-        : await downloadWorkspacePackageExport(workspaceId, request);
+      let result: WorkspacePackageExportDownloadResult;
+      if (isAnkiExport) {
+        if (sessionUserId === null || !isSessionVerified) {
+          throw new Error(t("workspaceExport.workspaceUnavailable"));
+        }
+        const guestGeneration = isGuest ? readBrowserGuestVerificationGeneration(sessionUserId) : null;
+        if (isGuest && guestGeneration === null) {
+          throw new Error(t("workspaceExport.workspaceUnavailable"));
+        }
+        if (includeStudyProgress) {
+          await runSync(signal);
+        }
+        signal.throwIfAborted();
+        result = await downloadWorkspaceAnkiExport(
+          workspaceId,
+          includeStudyProgress ? { ...request, includeStudyProgress: true } : request,
+          {
+            userId: sessionUserId,
+            auth: guestGeneration === null ? { kind: "registered" } : { kind: "guest", generation: guestGeneration },
+          },
+          signal,
+        );
+      } else {
+        result = await downloadWorkspacePackageExport(workspaceId, request);
+      }
       indexedDbOpenRecoveryState.throwIfFailed();
-      if (isAnkiExport && signal.aborted) {
+      if (signal.aborted) {
         return;
       }
 
@@ -430,7 +462,7 @@ function WorkspaceExportForm({ format }: Readonly<{ format: "nibomo" | "anki" }>
         setSuccessMessage(t("workspaceExport.packageExportSuccess", { filename }));
       }
     } catch (error) {
-      if (markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error) || (isAnkiExport && signal.aborted)) {
+      if (markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error) || signal.aborted) {
         return;
       }
       if (isAnkiExport && error instanceof ApiError && error.code === "WORKSPACE_PACKAGE_EXPORT_ANKI_EMPTY") {
@@ -448,7 +480,8 @@ function WorkspaceExportForm({ format }: Readonly<{ format: "nibomo" | "anki" }>
       const message = error instanceof Error ? error.message : String(error);
       setErrorMessage(wasCaptured ? technicalErrorMessage : message);
     } finally {
-      if (!indexedDbOpenRecoveryState.hasFailed() && !signal.aborted) {
+      identityBinding?.dispose();
+      if (!indexedDbOpenRecoveryState.hasFailed() && !requestSignal.aborted) {
         setIsPackageExporting(false);
       }
     }
@@ -614,6 +647,28 @@ function WorkspaceExportForm({ format }: Readonly<{ format: "nibomo" | "anki" }>
               )}
             </section>
           )}
+          {isAnkiExport ? (
+            <details className="workspace-export-advanced">
+              <summary data-testid="workspace-anki-export-advanced">{t("settingsHome.groups.advanced")}</summary>
+              <label className="workspace-export-option">
+                <input
+                  type="checkbox"
+                  checked={includeStudyProgress}
+                  disabled={isPackageExportBusy}
+                  aria-labelledby="workspace-anki-export-study-progress-label"
+                  aria-describedby="workspace-anki-export-study-progress-description"
+                  data-testid="workspace-anki-export-study-progress"
+                  onChange={(event) => setIncludeStudyProgress(event.currentTarget.checked)}
+                />
+                <span className="workspace-export-option-copy">
+                  <span id="workspace-anki-export-study-progress-label">{t("workspaceExport.ankiIncludeStudyProgress")}</span>
+                  <span className="subtitle" id="workspace-anki-export-study-progress-description">
+                    {t("workspaceExport.ankiIncludeStudyProgressDescription")}
+                  </span>
+                </span>
+              </label>
+            </details>
+          ) : null}
           <div className="workspace-export-actions">
             <button
               className="primary-btn"

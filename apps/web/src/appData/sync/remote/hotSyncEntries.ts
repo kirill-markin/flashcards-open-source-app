@@ -1,8 +1,5 @@
-import { loadCardsByIds } from "../../../localDb/cards/cards";
 import type { WorkspaceSchedulerSettings } from "../../../types";
-import { doesCardMutationAffectReviewSchedule } from "../../domain";
 import type {
-  CardHotSyncEntry,
   HotSyncEntry,
   WorkspaceRemoteSyncInput,
 } from "./types";
@@ -29,28 +26,4 @@ export function publishWorkspaceSettingsFromEntries(
   if (lastSettings !== null) {
     input.publishWorkspaceSettings(input.workspaceId, lastSettings);
   }
-}
-
-function isCardHotSyncEntry(entry: HotSyncEntry): entry is CardHotSyncEntry {
-  return entry.entityType === "card";
-}
-
-export async function doHotSyncEntriesAffectReviewSchedule(
-  workspaceId: string,
-  entries: ReadonlyArray<HotSyncEntry>,
-): Promise<boolean> {
-  const cardEntries = entries.filter(isCardHotSyncEntry);
-  if (cardEntries.length === 0) {
-    return false;
-  }
-
-  const existingCards = await loadCardsByIds(
-    workspaceId,
-    cardEntries.map((entry) => entry.payload.cardId),
-  );
-
-  return cardEntries.some((entry) => doesCardMutationAffectReviewSchedule(
-    existingCards.get(entry.payload.cardId) ?? null,
-    entry.payload,
-  ));
 }

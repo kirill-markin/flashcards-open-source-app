@@ -22,7 +22,8 @@ let cardStoreSelectColumnsSQL: String = """
     last_modified_by_replica_id,
     last_operation_id,
     updated_at,
-    deleted_at
+    deleted_at,
+    status
 """
 
 let cardStoreActiveReviewNewEligibilitySQL = "due_at IS NULL"
@@ -31,8 +32,9 @@ due_at IS NOT NULL
 AND due_at_millis IS NOT NULL
 AND due_at_millis <= ?
 """
+let cardStoreReviewableSQL = "deleted_at IS NULL AND status = 'active'"
 let cardStoreActiveReviewDueEligibilitySQL = """
-(\(cardStoreActiveReviewNewEligibilitySQL) OR (\(cardStoreActiveReviewScheduledDueEligibilitySQL)))
+status = 'active' AND (\(cardStoreActiveReviewNewEligibilitySQL) OR (\(cardStoreActiveReviewScheduledDueEligibilitySQL)))
 """
 
 let cardStoreActiveDueBucketOrderSQL: String = "due_at_millis ASC, created_at ASC, card_id ASC"
@@ -355,7 +357,7 @@ extension CardStore {
             \(cardStoreSelectColumnsSQL)
             FROM \(tableSQL)
             WHERE workspace_id = ?
-                AND deleted_at IS NULL\(bucketSQL.clause)\(querySQL.clause)\(excludedCardIdsClause)
+                AND \(cardStoreReviewableSQL)\(bucketSQL.clause)\(querySQL.clause)\(excludedCardIdsClause)
             ORDER BY \(orderSQL)
             LIMIT ?
             """,

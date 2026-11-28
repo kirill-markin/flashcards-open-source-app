@@ -18,6 +18,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.flashcardsopensourceapp.core.ui.content.MarkdownPreviewText
+import com.flashcardsopensourceapp.core.ui.R as CoreUiR
+import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.cards.CardSummary
 import com.flashcardsopensourceapp.feature.settings.R
 
@@ -133,12 +135,16 @@ internal fun DeckCardRow(
                 markdown = card.frontText,
                 style = MaterialTheme.typography.titleSmall
             )
-            if (card.tags.isNotEmpty()) {
-                Text(
-                    text = card.tags.joinToString(separator = " | "),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            val status = stringResource(
+                when (card.status) {
+                    CardStatus.ACTIVE -> CoreUiR.string.card_review_status_active
+                    CardStatus.SUSPENDED -> CoreUiR.string.card_review_status_suspended
+                }
+            )
+            Text(
+                text = (card.tags + status).joinToString(separator = " | "),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

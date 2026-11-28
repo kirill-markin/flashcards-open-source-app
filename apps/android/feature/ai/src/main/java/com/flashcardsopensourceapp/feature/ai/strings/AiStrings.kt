@@ -469,7 +469,7 @@ fun testAiTextProvider(): AiTextProvider {
         selectedFileNameUnavailable = "Selected file name is unavailable.",
         selectedFileTypeUnsupported = "Selected file type is unsupported.",
         selectedFileTypeUnsupportedWithExtensionFormat = "Unsupported file type: .%1\$s",
-        attachmentTooLarge = "This file is too large for AI chat. Files can be at most 30 MB, and images at most 10 MB.",
+        attachmentTooLarge = "This file is too large for AI chat. Files can be at most 100 MB, and images at most 10 MB.",
         attachmentUploadsTooMany = "A message can carry at most 10 attached files. Send some of them in another message.",
         attachmentImagesTooLarge = "The images attached to one message can be at most 15 MB together. Send some of them in another message.",
         attachmentUploadFailed = "An attached file could not be uploaded. Check your connection and send the message again.",

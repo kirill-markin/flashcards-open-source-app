@@ -122,6 +122,7 @@ export type StartOpenAILoopParams = Readonly<{
   sessionId: string;
   browserGuestTrial?: BrowserGuestTrialContext;
   generatedImageEligible: boolean;
+  keyedSandboxSql: boolean;
   /** The workspace's chat custom instructions, read when the run was claimed. */
   customInstructions: string | null;
   beforeSendingGuestInstructions?: () => Promise<void>;
@@ -268,6 +269,7 @@ function selectModelCallInputFromLatestCompaction(
   baseInput: ReadonlyArray<OpenAI.Responses.ResponseInputItem>,
   continuationItems: ReadonlyArray<StoredOpenAIReplayItem>,
   generatedImageEligible: boolean,
+  keyedSandboxSql: boolean,
   clientApp: ChatClientApp | null,
   customInstructions: string | null,
 ): ModelCallInput {
@@ -280,6 +282,7 @@ function selectModelCallInputFromLatestCompaction(
     baseInput: placeSystemPrompt(
       compactedItems.map(toOpenAIResponseInputItem),
       generatedImageEligible,
+      keyedSandboxSql,
       clientApp,
       customInstructions,
     ),
@@ -328,6 +331,7 @@ async function runModelCallWithOverflowRetry(
       params.sessionId,
       params.timezone,
       params.generatedImageEligible,
+      params.keyedSandboxSql,
       resolveRunClientApp(params),
       params.customInstructions,
       fileDerivatives,
@@ -375,6 +379,7 @@ async function runToolLimitSummaryTurn(
           input,
           continuationItems,
           params.generatedImageEligible,
+          params.keyedSandboxSql,
           resolveRunClientApp(params),
           params.customInstructions,
         ),
@@ -424,6 +429,7 @@ async function runLoopWithDeps(
     params.sessionId,
     params.timezone,
     params.generatedImageEligible,
+    params.keyedSandboxSql,
     resolveRunClientApp(params),
     params.customInstructions,
     fileDerivatives,
@@ -452,6 +458,7 @@ async function runLoopWithDeps(
             input,
             continuationItems,
             params.generatedImageEligible,
+            params.keyedSandboxSql,
             resolveRunClientApp(params),
             params.customInstructions,
           ),
@@ -517,6 +524,7 @@ async function runLoopWithDeps(
         sessionId: params.sessionId,
         browserGuestTrial: params.browserGuestTrial,
         generatedImageEligible: params.generatedImageEligible,
+        keyedSandboxSql: params.keyedSandboxSql,
         claimToken: params.claimToken,
         userId: params.userId,
         workspaceId: params.workspaceId,

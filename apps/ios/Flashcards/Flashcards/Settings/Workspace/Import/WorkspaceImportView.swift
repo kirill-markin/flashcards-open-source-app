@@ -377,6 +377,7 @@ struct WorkspaceImportView: View {
         let file = loadWorkspaceImportDrop(
             provider: provider,
             contentTypes: workspacePackageImportAllowedContentTypes(),
+            onFailure: nil,
             readFile: readWorkspacePackageImportSelectedFile(url:fileName:)
         )
         self.startPreview(fileTask: Task.detached(priority: .userInitiated) {

@@ -210,6 +210,7 @@ fun cardMetadataAfterAuthoredEdit(
     backText: String,
     tags: List<String>,
     cardType: String,
+    status: CardStatus,
     input: CardDraft
 ): CardMetadata {
     val demo = metadata.onboardingDemo ?: return metadata
@@ -220,7 +221,8 @@ fun cardMetadataAfterAuthoredEdit(
         frontText = input.frontText, backText = input.backText, tags = input.tags,
         cardType = cardType, wasEdited = false
     )
+    val statusChanged = input.status != null && input.status != status
     return metadata.copy(onboardingDemo = demo.copy(
-        wasEdited = demo.wasEdited || previous != next || demo.copy(wasEdited = false) != next
+        wasEdited = demo.wasEdited || statusChanged || previous != next || demo.copy(wasEdited = false) != next
     ))
 }

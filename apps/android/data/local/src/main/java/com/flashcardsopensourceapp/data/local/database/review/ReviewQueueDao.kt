@@ -14,6 +14,7 @@ interface ReviewQueueDao {
         SELECT * FROM cards INDEXED BY index_cards_workspaceId_fsrsLastReviewedAtMillis_dueAtMillis_createdAtMillis_cardId
         WHERE workspaceId = :workspaceId
             AND deletedAtMillis IS NULL
+            AND status = 'active'
             AND dueAtMillis IS NOT NULL
             AND dueAtMillis <= :nowMillis
             AND fsrsLastReviewedAtMillis IS NOT NULL
@@ -36,6 +37,7 @@ interface ReviewQueueDao {
         SELECT * FROM cards INDEXED BY index_cards_workspaceId_fsrsLastReviewedAtMillis_dueAtMillis_createdAtMillis_cardId
         WHERE workspaceId = :workspaceId
             AND deletedAtMillis IS NULL
+            AND status = 'active'
             AND dueAtMillis IS NOT NULL
             AND dueAtMillis <= :nowMillis
             AND fsrsLastReviewedAtMillis IS NOT NULL
@@ -67,6 +69,7 @@ interface ReviewQueueDao {
         SELECT * FROM cards INDEXED BY index_cards_workspaceId_dueAtMillis_createdAtMillis_cardId
         WHERE workspaceId = :workspaceId
             AND deletedAtMillis IS NULL
+            AND status = 'active'
             AND dueAtMillis IS NOT NULL
             AND dueAtMillis <= :nowMillis
             AND (
@@ -91,6 +94,7 @@ interface ReviewQueueDao {
         SELECT * FROM cards INDEXED BY index_cards_workspaceId_dueAtMillis_createdAtMillis_cardId
         WHERE workspaceId = :workspaceId
             AND deletedAtMillis IS NULL
+            AND status = 'active'
             AND dueAtMillis IS NOT NULL
             AND dueAtMillis <= :nowMillis
             AND (
@@ -124,6 +128,7 @@ interface ReviewQueueDao {
         SELECT * FROM cards INDEXED BY index_cards_workspaceId_dueAtMillis_createdAtMillis_cardId
         WHERE workspaceId = :workspaceId
             AND deletedAtMillis IS NULL
+            AND status = 'active'
             AND dueAtMillis IS NULL
         ORDER BY createdAtMillis ASC, cardId ASC
         LIMIT :limit
@@ -140,6 +145,7 @@ interface ReviewQueueDao {
         SELECT * FROM cards INDEXED BY index_cards_workspaceId_dueAtMillis_createdAtMillis_cardId
         WHERE workspaceId = :workspaceId
             AND deletedAtMillis IS NULL
+            AND status = 'active'
             AND dueAtMillis IS NULL
             AND EXISTS (
                 SELECT 1
@@ -162,13 +168,14 @@ interface ReviewQueueDao {
     @Transaction
     @Query(
         """
-        SELECT cardId, workspaceId, frontText, backText, cardType, metadataJson, dueAtMillis, createdAtMillis, updatedAtMillis, reps, lapses, fsrsCardState, fsrsStepIndex, fsrsStability, fsrsDifficulty, fsrsLastReviewedAtMillis, fsrsScheduledDays, deletedAtMillis
+        SELECT cardId, workspaceId, frontText, backText, cardType, metadataJson, dueAtMillis, createdAtMillis, updatedAtMillis, reps, lapses, fsrsCardState, fsrsStepIndex, fsrsStability, fsrsDifficulty, fsrsLastReviewedAtMillis, fsrsScheduledDays, deletedAtMillis, status
         FROM (
-            SELECT 0 AS activeQueueBucket, cardId, workspaceId, frontText, backText, cardType, metadataJson, dueAtMillis, createdAtMillis, updatedAtMillis, reps, lapses, fsrsCardState, fsrsStepIndex, fsrsStability, fsrsDifficulty, fsrsLastReviewedAtMillis, fsrsScheduledDays, deletedAtMillis
+            SELECT 0 AS activeQueueBucket, cardId, workspaceId, frontText, backText, cardType, metadataJson, dueAtMillis, createdAtMillis, updatedAtMillis, reps, lapses, fsrsCardState, fsrsStepIndex, fsrsStability, fsrsDifficulty, fsrsLastReviewedAtMillis, fsrsScheduledDays, deletedAtMillis, status
             FROM (
                 SELECT * FROM cards INDEXED BY index_cards_workspaceId_fsrsLastReviewedAtMillis_dueAtMillis_createdAtMillis_cardId
                 WHERE workspaceId = :workspaceId
                     AND deletedAtMillis IS NULL
+                    AND status = 'active'
                     AND dueAtMillis IS NOT NULL
                     AND dueAtMillis <= :nowMillis
                     AND fsrsLastReviewedAtMillis IS NOT NULL
@@ -178,11 +185,12 @@ interface ReviewQueueDao {
                 LIMIT :limit
             )
             UNION ALL
-            SELECT 1 AS activeQueueBucket, cardId, workspaceId, frontText, backText, cardType, metadataJson, dueAtMillis, createdAtMillis, updatedAtMillis, reps, lapses, fsrsCardState, fsrsStepIndex, fsrsStability, fsrsDifficulty, fsrsLastReviewedAtMillis, fsrsScheduledDays, deletedAtMillis
+            SELECT 1 AS activeQueueBucket, cardId, workspaceId, frontText, backText, cardType, metadataJson, dueAtMillis, createdAtMillis, updatedAtMillis, reps, lapses, fsrsCardState, fsrsStepIndex, fsrsStability, fsrsDifficulty, fsrsLastReviewedAtMillis, fsrsScheduledDays, deletedAtMillis, status
             FROM (
                 SELECT * FROM cards INDEXED BY index_cards_workspaceId_dueAtMillis_createdAtMillis_cardId
                 WHERE workspaceId = :workspaceId
                     AND deletedAtMillis IS NULL
+                    AND status = 'active'
                     AND dueAtMillis IS NOT NULL
                     AND dueAtMillis <= :nowMillis
                     AND (
@@ -194,11 +202,12 @@ interface ReviewQueueDao {
                 LIMIT :limit
             )
             UNION ALL
-            SELECT 2 AS activeQueueBucket, cardId, workspaceId, frontText, backText, cardType, metadataJson, dueAtMillis, createdAtMillis, updatedAtMillis, reps, lapses, fsrsCardState, fsrsStepIndex, fsrsStability, fsrsDifficulty, fsrsLastReviewedAtMillis, fsrsScheduledDays, deletedAtMillis
+            SELECT 2 AS activeQueueBucket, cardId, workspaceId, frontText, backText, cardType, metadataJson, dueAtMillis, createdAtMillis, updatedAtMillis, reps, lapses, fsrsCardState, fsrsStepIndex, fsrsStability, fsrsDifficulty, fsrsLastReviewedAtMillis, fsrsScheduledDays, deletedAtMillis, status
             FROM (
                 SELECT * FROM cards INDEXED BY index_cards_workspaceId_dueAtMillis_createdAtMillis_cardId
                 WHERE workspaceId = :workspaceId
                     AND deletedAtMillis IS NULL
+                    AND status = 'active'
                     AND dueAtMillis IS NULL
                 ORDER BY createdAtMillis ASC, cardId ASC
                 LIMIT :limit
@@ -218,13 +227,14 @@ interface ReviewQueueDao {
     @Transaction
     @Query(
         """
-        SELECT cardId, workspaceId, frontText, backText, cardType, metadataJson, dueAtMillis, createdAtMillis, updatedAtMillis, reps, lapses, fsrsCardState, fsrsStepIndex, fsrsStability, fsrsDifficulty, fsrsLastReviewedAtMillis, fsrsScheduledDays, deletedAtMillis
+        SELECT cardId, workspaceId, frontText, backText, cardType, metadataJson, dueAtMillis, createdAtMillis, updatedAtMillis, reps, lapses, fsrsCardState, fsrsStepIndex, fsrsStability, fsrsDifficulty, fsrsLastReviewedAtMillis, fsrsScheduledDays, deletedAtMillis, status
         FROM (
-            SELECT 0 AS activeQueueBucket, cardId, workspaceId, frontText, backText, cardType, metadataJson, dueAtMillis, createdAtMillis, updatedAtMillis, reps, lapses, fsrsCardState, fsrsStepIndex, fsrsStability, fsrsDifficulty, fsrsLastReviewedAtMillis, fsrsScheduledDays, deletedAtMillis
+            SELECT 0 AS activeQueueBucket, cardId, workspaceId, frontText, backText, cardType, metadataJson, dueAtMillis, createdAtMillis, updatedAtMillis, reps, lapses, fsrsCardState, fsrsStepIndex, fsrsStability, fsrsDifficulty, fsrsLastReviewedAtMillis, fsrsScheduledDays, deletedAtMillis, status
             FROM (
                 SELECT * FROM cards INDEXED BY index_cards_workspaceId_fsrsLastReviewedAtMillis_dueAtMillis_createdAtMillis_cardId
                 WHERE workspaceId = :workspaceId
                     AND deletedAtMillis IS NULL
+                    AND status = 'active'
                     AND dueAtMillis IS NOT NULL
                     AND dueAtMillis <= :nowMillis
                     AND fsrsLastReviewedAtMillis IS NOT NULL
@@ -242,11 +252,12 @@ interface ReviewQueueDao {
                 LIMIT :limit
             )
             UNION ALL
-            SELECT 1 AS activeQueueBucket, cardId, workspaceId, frontText, backText, cardType, metadataJson, dueAtMillis, createdAtMillis, updatedAtMillis, reps, lapses, fsrsCardState, fsrsStepIndex, fsrsStability, fsrsDifficulty, fsrsLastReviewedAtMillis, fsrsScheduledDays, deletedAtMillis
+            SELECT 1 AS activeQueueBucket, cardId, workspaceId, frontText, backText, cardType, metadataJson, dueAtMillis, createdAtMillis, updatedAtMillis, reps, lapses, fsrsCardState, fsrsStepIndex, fsrsStability, fsrsDifficulty, fsrsLastReviewedAtMillis, fsrsScheduledDays, deletedAtMillis, status
             FROM (
                 SELECT * FROM cards INDEXED BY index_cards_workspaceId_dueAtMillis_createdAtMillis_cardId
                 WHERE workspaceId = :workspaceId
                     AND deletedAtMillis IS NULL
+                    AND status = 'active'
                     AND dueAtMillis IS NOT NULL
                     AND dueAtMillis <= :nowMillis
                     AND (
@@ -266,11 +277,12 @@ interface ReviewQueueDao {
                 LIMIT :limit
             )
             UNION ALL
-            SELECT 2 AS activeQueueBucket, cardId, workspaceId, frontText, backText, cardType, metadataJson, dueAtMillis, createdAtMillis, updatedAtMillis, reps, lapses, fsrsCardState, fsrsStepIndex, fsrsStability, fsrsDifficulty, fsrsLastReviewedAtMillis, fsrsScheduledDays, deletedAtMillis
+            SELECT 2 AS activeQueueBucket, cardId, workspaceId, frontText, backText, cardType, metadataJson, dueAtMillis, createdAtMillis, updatedAtMillis, reps, lapses, fsrsCardState, fsrsStepIndex, fsrsStability, fsrsDifficulty, fsrsLastReviewedAtMillis, fsrsScheduledDays, deletedAtMillis, status
             FROM (
                 SELECT * FROM cards INDEXED BY index_cards_workspaceId_dueAtMillis_createdAtMillis_cardId
                 WHERE workspaceId = :workspaceId
                     AND deletedAtMillis IS NULL
+                    AND status = 'active'
                     AND dueAtMillis IS NULL
                     AND EXISTS (
                         SELECT 1

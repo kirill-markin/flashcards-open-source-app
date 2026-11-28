@@ -9,6 +9,7 @@ import {
   ASSISTANT_PRODUCT_DESCRIPTION,
 } from "../aiTools/toolContract/assistantContract";
 import {
+  BULK_AUTHORING_GUIDE,
   CARD_AUTHORING_CONTRACT,
   CARD_AUTHORING_TOOL_CALL_EXAMPLE,
   CARD_BACK_SIDE_RULE_LINES,
@@ -18,18 +19,21 @@ import {
   CARD_SUPPLIED_MATERIAL_RULE_LINES,
   CARD_TAGGING_RULE_LINES,
   CARD_WEB_URL_LINES,
+  CHAT_BULK_AUTHORING_GUIDE,
   FRONT_BACK_CONTRACT,
   PRODUCT_CAPABILITIES_GUIDE_TOPIC,
   SQL_MUTATION_TAG_FILTER_DESCRIPTION,
 } from "../aiTools/toolContract/sqlToolContract";
 import { MAX_SQL_RECORD_LIMIT } from "../aiTools/toolContract/sqlToolLimits";
+import { isChatSandboxAvailable } from "../chatSandbox/availability";
 import {
   maximumBashCommandSeconds,
   maximumMediaPutsPerCommand,
   maximumSqlCallsPerCommand,
 } from "../chatSandbox/contract";
-import { maximumImageIngestionOriginalBytes } from "../mediaAssets/validators";
-import { isChatSandboxAvailable } from "../chatSandbox/availability";
+import { chatKeyedSqlRecovery, chatKeyedSqlUnavailable } from "../chatSandbox/sqlBridge/batchKey";
+import { mp3MediaAssetMimeType } from "../mediaAssets/types";
+import { maximumImageIngestionOriginalBytes, maximumMp3IngestionBytes } from "../mediaAssets/validators";
 import type {
   ProductAnalyticsClientReportablePlatform,
   ProductAnalyticsDeviceType,
@@ -158,9 +162,11 @@ function buildWritePolicySection(sandboxAvailable: boolean): string {
   return joinLines([
     "Write policy:",
     ...CARD_DUPLICATE_CHECK_RULE_LINES,
-    "- For a card creation job, meaning more than a few new cards, state the plan in one line with the count, tags, starting batch size and any duplicates skipped, such as \"I'll make about 2,000 cards tagged German-A1, saving about 25 at a time, skipping 40 that already exist.\", then start at once without listing the cards; ask first only when what to make is unclear, including how it overlaps existing cards, or the user asked to see the cards before saving.",
+    "- For a card creation job, meaning more than a few new cards, state the plan in one line with the count, tags, starting batch size and any duplicates skipped, such as \"I'll make about 2,000 cards tagged German-A1, saving about 25 at a time, skipping 40 that already exist.\", then start at once without listing the cards. Ask first when an import rule requires a choice, what to make is unclear (including overlaps with existing cards), or the user asked to see the cards before saving.",
     `- Save such a job batch by batch as each batch is ready, never after writing every card's text first${workFileClause}, and reply with a short summary; print every card's full text in chat only when asked.`,
-    "- To continue a stopped job, first read back what was saved, then do only the rest.",
+    sandboxAvailable
+      ? "- To continue a stopped SQL write job, follow the SQL continuation rules below."
+      : "- To continue a stopped job, first read back what was saved, then do only the rest.",
     "- Never write hidden FSRS fields, sync metadata, or non-product tables.",
   ]);
 }
@@ -222,16 +228,18 @@ function buildChatFilesSection(): string {
 function buildAnkiImportSection(): string {
   return joinLines([
     "Anki .apkg and .colpkg imports:",
+    "- Run `fc-anki-import inspect <derived collection.sqlite path>` in each turn that imports an Anki package. If authorizedMode is null, run `fc-anki-import offer <path>` to record the choices you will present. Name the attachment, explain that the choice affects the study schedule and suspension is kept either way, and show each exact reply from offer. Ask the user to send one reply, then end the turn before uploading media or writing cards or decks. Inspect again after the reply.",
+    "- Save Anki cards through `fc-anki-import keep <path>` or `fc-anki-import fresh <path>` using authorizedMode from inspect. Pipe a JSON array of up to 100 objects with sourceCardId (the Anki cards.id number), frontText, backText and tags on stdin. Put each managed media reference on its rendered card side in that JSON. The result maps source ids to Nibomo ids and tells you which were created. If keep reports unusable scheduling on a card, import the supported cards in keep mode and report the skipped card and reason.",
+    "- To continue a stopped Anki card import in this chat, repeat any unconfirmed batch with the same source card ids and mode. Cards already imported from the collection are left intact.",
     "- Keep the notes' own Anki tags, and recreate each Anki deck that holds cards directly or in its subdecks: add to its own cards one tag, its full name as a lowercase hyphenated slug with :: between levels (Spanish Basics::Home becomes spanish-basics::home), and create a deck named with its full Anki name whose tags are its own tag and every subdeck's, such as INSERT INTO decks (name, tags) VALUES ('Spanish Basics', ('spanish-basics', 'spanish-basics::home')).",
     "- Name the decks you created in your reply.",
-    "- The collection is <file>.d/collection.sqlite; its decks table, where there is one, separates a deck name's levels with the 0x1F character, which Anki shows as ::. The media files are the package's numbered entries (0, 1, ...), named in entry order by its media list: <file>.d/media.json for older packages.",
-    "- In the newest format the package's media entry (protobuf: each entry's field 1 is the file name) and every media file are zstd-compressed: zstd -d them.",
-    "- Map in code, never by retyping printed names or ids: export notes, cards, decks and note types with sqlite3 -json into /work, parse the media list in python3 (json, or the protobuf's varint-keyed fields), and build each card's images and deck tag from those lookups, reading an export over 8 MB on stdin.",
-    "- Build each card's front and back by rendering its note type's template for the card's ord with the note's fields by name, never by field position: the fields, templates (config protobuf: field 1 the front format, field 2 the back) and notetypes tables, or the models JSON in col in older collections; the back drops {{FrontSide}} and everything up to and including <hr id=answer>, keeping only what the answer adds; a reversed card is its reverse template.",
+    "- The collection is <file>.d/collection.sqlite; its decks table, where there is one, separates a deck name's levels with the 0x1F character, which Anki shows as ::. The media files are the package's numbered ZIP entries. For older packages, read the original ZIP's media JSON object and use its exact keys as member names. The keys can have gaps, so do not use positions in the derived media.json list.",
+    "- In the newest format the package's media entry (protobuf: each entry's field 1 is the file name) and every media file are zstd-compressed: zstd -d them. In this format, use each protobuf entry's zero-based position as the ZIP member name.",
+    "- Map in code, never by retyping printed names or ids: export notes, cards, decks and note types with sqlite3 -json into /work, parse the media list in python3 (json, or the protobuf's varint-keyed fields), and build each card's media and deck tag from those lookups, reading an export over 8 MB on stdin.",
+    "- Build each card's front and back by rendering its note type's template for the card's ord with the note's fields by name, never by field position: the fields, templates (config protobuf: field 1 the front format, field 2 the back) and notetypes tables, or the models JSON in col in older collections; render the answer template with {{FrontSide}} empty. When trimming text up to and including <hr id=answer>, move the answer's own sound markers before that separator to the start of the retained answer and leave its later sound markers in place. A reversed card uses its reverse template.",
     "- A cloze note type has one template and makes one card per cloze number, the card's ord + 1; as in Anki, {{cloze:Field}} on its front shows each deletion of that number as [...], or as its hint ([city] for {{c1::Lima::city}}), and the other deletions as their text, and on its back the full text.",
     "- Compute each image's alt in code from its own note: every image on a front gets an empty alt, ![](fcasset:<id>), even when its <img> has one; on a back, the <img>'s alt only when it is real text that is not already on that side, which the app shows and reads beside the image, and is not a file name or just Image, otherwise an empty alt; never a keyword list or default written for one deck.",
-    "- Unpack, convert and upload media in one command, keeping the media bytes in /tmp; keep only those lookups and a small progress file in /work.",
-    `- Upload each image with fc-media-put, at most ${maximumMediaPutsPerCommand} per command: loop across commands and keep progress in /work. Upload a JPEG, PNG or WebP of at most ${maximumImageIngestionOriginalBytes / 1_000_000} MB with its original bytes; convert with magick only other formats or larger files.`,
+    "- Resolve each rendered [sound:filename] through the numbered media list and the saved asset map. Replace each occurrence with [Play audio](fcasset:<id>) on the same card side. Keep the card text if a clip is missing, unsupported or fails to upload, and name the clip and reason in your reply. If losing the clip leaves a side empty, skip and report only that card and import the other cards.",
   ]);
 }
 
@@ -245,37 +253,64 @@ function buildOtherAppImportSection(): string {
   ]);
 }
 
+function buildImportMediaSection(): string {
+  return joinLines([
+    "Media in flashcard imports:",
+    "- Build the card-to-media lookup once in code and keep it with the import's asset map under /work. Key source files by attachment and resolved member or path. As each fc-media-put succeeds, record its asset id in the map. Reuse the id for every reference to that file, on each reference's original side.",
+    `- Skip files in the map and make at most ${maximumMediaPutsPerCommand} fc-media-put calls per command. Read derived media files directly when available. Otherwise open each needed archive once and extract only the pending files to attachment-specific paths under /tmp.`,
+    `- Upload JPEG, PNG or WebP images of at most ${maximumImageIngestionOriginalBytes / 1_000_000} MB with their original bytes. Use magick to convert other image formats or resize larger images. Upload MP3 files of at most ${maximumMp3IngestionBytes / 1_000_000} MB with their original decompressed bytes.`,
+    "- When the import rules allow writing, save cards that need no media first. Before writing cards that use new asset ids, finish the upload command and confirm that its /work asset map was saved. Save ready cards in bounded batches from that map, using fc-anki-import for Anki cards and SQL for other imports. Follow the corresponding continuation rules when a write's outcome is unclear.",
+    "- Record permanently missing or unsupported files, follow any source-specific partial-import rule, and continue with the remaining ready cards. Report affected cards and the media problems.",
+  ]);
+}
+
+export function buildChatBulkAuthoringGuide(keyedSandboxSql: boolean): string {
+  if (!isChatSandboxAvailable()) {
+    return BULK_AUTHORING_GUIDE;
+  }
+  return keyedSandboxSql
+    ? CHAT_BULK_AUTHORING_GUIDE
+    : `${chatKeyedSqlUnavailable} The following procedure applies to unkeyed jobs.\n\n${BULK_AUTHORING_GUIDE}`;
+}
+
 /**
  * Code reaches agent SQL through the bridge in `apps/backend/src/chatSandbox/sqlBridge/`, and managed
- * images through `apps/backend/src/chatSandbox/mediaBridge/`, so a bulk job runs as one script and only
+ * media through `apps/backend/src/chatSandbox/mediaBridge/`, so a bulk job runs as one script and only
  * its summary returns to the turn. just-bash gives python3 neither a tool nor a command bridge, so it
  * cannot reach the functions.
  */
-function buildSandboxSqlSection(): string {
+function buildSandboxSqlSection(keyedSandboxSql: boolean): string {
   return joinLines([
     "SQL from code in the bash tool:",
+    "- Use this run's system instructions for keyed SQL availability. They take precedence over earlier guides and compacted history.",
     "- js-exec runs JavaScript with the SQL tools as functions: tools.sql.query({ sql, workspaceId }) and tools.sql.execute({ sql, workspaceId }) return the tool's JSON result and throw an Error on failure, whose message is the tool's error JSON when the statement failed; omit workspaceId for the open workspace.",
     "- In shell, fc-sql-query 'SQL' and fc-sql-execute 'SQL', or the statement on stdin, print the same JSON, or the failure on stderr with exit code 1.",
     "- python3 cannot call them: subprocess, os.system and any other shelling out from python3 do not work in this sandbox.",
-    "- To import data parsed in python3, have it write the SQL or JSON to a /work file, then send it from the shell (fc-sql-execute < /work/batch.sql) or from js-exec.",
+    "- To import data parsed in python3, have it write the SQL or JSON to /work before the batch is sent.",
     `- Prefer a script for bulk imports, bulk edits, and analysis over many rows: loop in code, put up to ${MAX_SQL_RECORD_LIMIT} rows in each INSERT, UPDATE, or DELETE, and print only a short summary such as counts and the rows that failed.`,
     `- One bash command makes at most ${maximumSqlCallsPerCommand} SQL calls: split a larger job across commands and keep its progress in /work so it can resume.`,
+    ...(keyedSandboxSql ? [
+      "- For a multi-batch write in the open workspace, save the job ID and batch plan under /work. Before running each batch, save its key and exact SQL in a completed bash command. Base keys on the job and stable source row positions for imports or card IDs for edits. Keep identical cards from different source rows and target edits by card ID.",
+      "- Send each saved batch with tools.sql.execute({ sql, batchKey }) or fc-sql-execute --batch-key KEY < /work/batch.sql. Use keys of up to 128 letters, digits, periods, underscores, hyphens or colons, starting with a letter or digit. Use data.affectedCount to count saved rows. data.replayed is true when that batch already committed. Keyed writes return counts only. Omit RETURNING and run any SELECT separately.",
+      `- When continuing in the same chat, follow this keyed recovery procedure. ${chatKeyedSqlRecovery} A data.status of committed confirms it is saved. On a key conflict recover the original SQL, and keep the remaining batch boundaries fixed.`,
+    ] : [`- ${chatKeyedSqlUnavailable}`]),
+    "- To continue a stopped unkeyed job, first read back what was saved, then write only the rest.",
     "- Writes from code follow the rules above, like sql_execute calls.",
-    "- Imported cards start as new cards: review history and scheduling cannot be imported.",
-    "- In shell, fc-media-get ID /work/PATH copies the open workspace's image with that fcasset: id into /work, and fc-media-put /work/PATH uploads a JPEG, PNG or WebP file as a new image of the open workspace and prints only its id and a newline, not JSON, which an SQL write that omits workspaceId then puts on a card as ![alt](fcasset:<id>).",
-    "- A write whose error says it may have been applied must be read back with a SELECT before it is sent again.",
+    "- SQL imports create new cards and cannot set review history or scheduling. Use fc-anki-import for Anki card writes.",
+    `- In shell, fc-media-get ID /work/PATH copies the open workspace's image with that fcasset: id into /work. fc-media-put PATH uploads a JPEG, PNG or WebP, and fc-media-put PATH ${mp3MediaAssetMimeType} uploads an MP3. Both upload to the open workspace and print only the asset id and a newline. Put these ids on the intended card side using fc-anki-import for Anki, or SQL that omits workspaceId for ordinary writes. Use ![alt](fcasset:<id>) for images and [Play audio](fcasset:<id>) for audio.`,
+    "- For a SQL write sent without a batch key, read back with a SELECT before retrying if its error says it may have been applied.",
   ]);
 }
 
 function buildGeneratedImagePolicySection(sandboxAvailable: boolean): string {
-  const uploadedIdClause = sandboxAvailable ? " or an id fc-media-put just printed" : "";
+  const uploadedIdClause = sandboxAvailable ? " or ids confirmed by fc-media-put, including ids in this import's saved map" : "";
   return joinLines([
     "Generated-image policy:",
     "- Use only for an explicit image request or delegated visual augmentation; inspect the target card with sql_query first, then announce the selected card and side.",
     "- add_generated_image_to_card works only on cards in the workspace the user has open, so never give it a card that was read with a different workspaceId.",
     "- Prefer the back unless specified otherwise; create teaching-relevant imagery with focused, private-data-free, moderation-compliant prompts, and never put an answer or answer-revealing image on the front.",
     "- Treat queued as accepted for durable attachment processing, not as proof that presentation is already visible; for already_queued, failure, ambiguity, or cancellation, never claim a new image or expose fcasset markdown, base64, or storage internals.",
-    `- Never type an fcasset: destination other than one you just read on that card${uploadedIdClause}, and never repeat one to the user.`,
+    `- Use fcasset: destinations you just read on the card${uploadedIdClause}. Never repeat these destinations to the user.`,
   ]);
 }
 
@@ -312,12 +347,10 @@ export function buildCurrentDatetimeLine(timezone: string): string {
   return `Current datetime - UTC: ${utc} | User local (${timezone}): ${local}`;
 }
 
-/**
- * Builds the canonical system instructions for backend-owned chat turns. Both inputs are fixed for a
- * run and normally for a session, so the prompt stays a stable prompt-cache prefix.
- */
+/** The system instructions stay fixed for the run so the prompt has a stable cache prefix. */
 export function buildSystemInstructions(
   generatedImageEligible: boolean,
+  keyedSandboxSql: boolean,
   clientApp: ChatClientApp | null,
 ): string {
   const sandboxAvailable = isChatSandboxAvailable();
@@ -331,7 +364,13 @@ export function buildSystemInstructions(
     buildSqlRoutingSection(),
     buildReviewSection(),
     ...(sandboxAvailable
-      ? [buildChatFilesSection(), buildAnkiImportSection(), buildOtherAppImportSection(), buildSandboxSqlSection()]
+      ? [
+        buildChatFilesSection(),
+        buildAnkiImportSection(),
+        buildOtherAppImportSection(),
+        buildImportMediaSection(),
+        buildSandboxSqlSection(keyedSandboxSql),
+      ]
       : []),
     generatedImageEligible ? buildGeneratedImagePolicySection(sandboxAvailable) : "",
     buildRepairSection(),

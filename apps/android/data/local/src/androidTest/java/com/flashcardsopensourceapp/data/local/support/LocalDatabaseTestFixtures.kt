@@ -9,6 +9,7 @@ import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.cloud.sync.SyncLocalStore
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.CardEntity
+import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.cards.defaultCardType
 import com.flashcardsopensourceapp.data.local.model.cards.encodeDefaultCardMetadataJson
 import com.flashcardsopensourceapp.data.local.model.cloud.formatIsoTimestamp
@@ -197,7 +198,9 @@ internal fun makeDueReviewOrderingCardEntity(
         fsrsDifficulty = 1.0,
         fsrsLastReviewedAtMillis = createdAtMillis,
         fsrsScheduledDays = 1,
-        deletedAtMillis = null
+        deletedAtMillis = null,
+        status = CardStatus.ACTIVE,
+        lastSyncedOperationId = null
     )
 }
 
@@ -225,7 +228,9 @@ internal fun makeNewReviewOrderingCardEntity(
         fsrsDifficulty = null,
         fsrsLastReviewedAtMillis = null,
         fsrsScheduledDays = null,
-        deletedAtMillis = null
+        deletedAtMillis = null,
+        status = CardStatus.ACTIVE,
+        lastSyncedOperationId = null
     )
 }
 

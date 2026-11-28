@@ -3,13 +3,17 @@ package com.flashcardsopensourceapp.data.local.repository.cloudsync.account.gues
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
 import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemotePushResponse
+import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteSyncChange
+import com.flashcardsopensourceapp.data.local.cloud.wire.buildCardOutboxPayloadJson
 import com.flashcardsopensourceapp.data.local.database.entities.CardEntity
 import com.flashcardsopensourceapp.data.local.database.entities.DeckEntity
 import com.flashcardsopensourceapp.data.local.database.entities.OutboxEntryEntity
 import com.flashcardsopensourceapp.data.local.database.entities.ReviewLogEntity
 import com.flashcardsopensourceapp.data.local.database.entities.SyncStateEntity
 import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceSchedulerSettingsEntity
+import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.cards.CardDraft
+import com.flashcardsopensourceapp.data.local.model.cards.CardEdits
 import com.flashcardsopensourceapp.data.local.model.cards.defaultCardType
 import com.flashcardsopensourceapp.data.local.model.cards.encodeDefaultCardMetadataJson
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
@@ -19,12 +23,17 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeMode
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeSelection
 import com.flashcardsopensourceapp.data.local.model.cloud.makeOfficialCloudServiceConfiguration
 import com.flashcardsopensourceapp.data.local.model.sync.CloudAccountSnapshot
+import com.flashcardsopensourceapp.data.local.model.sync.SyncAction
+import com.flashcardsopensourceapp.data.local.model.sync.SyncEntityType
+import com.flashcardsopensourceapp.data.local.model.sync.SyncOperationPayload
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfigurationMode
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceLinkSelection
 import com.flashcardsopensourceapp.data.local.model.cloud.formatIsoTimestamp
 import com.flashcardsopensourceapp.data.local.model.scheduling.FsrsCardState
 import com.flashcardsopensourceapp.data.local.model.review.ReviewRating
 import com.flashcardsopensourceapp.data.local.repository.cards.LocalCardsRepository
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.captureGuestUpgradeDemoCards
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.queueGuestDemoCleanupAfterMergeUpgrade
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.support.CloudIdentityTestEnvironment
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.support.FakeCloudRemoteGateway
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.support.createCloudAccountSnapshot
@@ -32,7 +41,10 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.support.creat
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.support.createCloudWorkspaceSummary
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.support.createOtpChallenge
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.support.createStoredGuestAiSession
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -57,6 +69,125 @@ class LocalCloudAccountRepositoryGuestUpgradeMergeRequiredTest {
     @After
     fun tearDown() {
         environment.close()
+    }
+
+    @Test
+    fun guestDemoCleanupUsesCanonicalVersionsAndPreservesLaterLocalChanges() = runBlocking {
+        val workspaceId = environment.requireLocalWorkspaceId()
+        val database = environment.database
+        val draft = CardDraft.onboardingDemo("Demo question", "Demo answer", listOf("demo"))
+        val syncLocalStore = environment.createSyncLocalStore()
+        val repository = LocalCardsRepository(database, environment.cloudPreferencesStore, syncLocalStore)
+
+        repeat(8) { repository.createCard(draft) }
+        val cards = database.cardDao().loadCards(workspaceId)
+        val (alreadySuspended, suspendedDuringHydration, replacedDuringHydration, untouched, localDelete) = cards
+        val localSuspend = cards[5]
+        val refusedCleanup = cards[6]
+        val ambiguousCleanup = cards[7]
+        database.outboxDao().deleteOutboxEntriesForWorkspace(workspaceId)
+
+        fun canonicalChange(card: CardEntity, operationId: String): RemoteSyncChange = RemoteSyncChange(
+            changeId = 1,
+            entityType = SyncEntityType.CARD,
+            entityId = card.cardId,
+            action = "upsert",
+            payload = buildCardOutboxPayloadJson(card, draft.tags, card.status, null)
+                .put("lastOperationId", operationId)
+                .put("clientUpdatedAt", formatIsoTimestamp(card.updatedAtMillis))
+        )
+
+        syncLocalStore.applyPullChanges(workspaceId, cards.filterNot { it == untouched }.map { card ->
+            val canonicalCard = if (card == alreadySuspended) card.copy(status = CardStatus.SUSPENDED) else card
+            canonicalChange(canonicalCard, "initial-${card.cardId}")
+        })
+
+        val capture = captureGuestUpgradeDemoCards(database, workspaceId, draft)
+        assertNull(database.cardDao().loadCard(untouched.cardId)?.lastSyncedOperationId)
+        assertEquals(cards.drop(1).map(CardEntity::cardId).toSet(), capture.untouchedDemoCardIds)
+
+        val bootstrappedOperationId = "hydrated-guest-demo"
+        syncLocalStore.applyPullChanges(workspaceId, listOf(
+            canonicalChange(suspendedDuringHydration.copy(status = CardStatus.SUSPENDED), "peer-suspend"),
+            canonicalChange(replacedDuringHydration.copy(frontText = "Edited on another device"), "peer-same-timestamp-edit"),
+            canonicalChange(untouched, bootstrappedOperationId)
+        ))
+        repository.createCard(CardDraft("Account question", "Account answer", emptyList()))
+
+        queueGuestDemoCleanupAfterMergeUpgrade(
+            database = database,
+            preferencesStore = environment.cloudPreferencesStore,
+            syncLocalStore = syncLocalStore,
+            linkedWorkspaceId = workspaceId,
+            capture = capture
+        )
+
+        assertEquals(
+            setOf(untouched.cardId, localDelete.cardId, localSuspend.cardId, refusedCleanup.cardId, ambiguousCleanup.cardId),
+            syncLocalStore.loadOutboxEntries(workspaceId).map { it.operation }
+                .filter { it.action == SyncAction.DELETE_GUEST_DEMO }.map { it.entityId }.toSet()
+        )
+        assertNull(database.cardDao().loadCard(untouched.cardId)?.deletedAtMillis)
+
+        repository.deleteCard(localDelete.cardId)
+        repository.applyCardEdits(
+            cardId = localSuspend.cardId,
+            edits = CardEdits(null, null, draft.frontText, draft.backText, draft.tags, draft.tags, CardStatus.SUSPENDED)
+        )
+        val batch = syncLocalStore.claimOutboxPushBatch(workspaceId, emptySet())
+        val operations = batch.entries.map { it.operation }
+        val explicitDelete = operations.single { it.entityId == localDelete.cardId }
+        assertEquals(SyncAction.UPSERT, explicitDelete.action)
+        assertNotNull((explicitDelete.payload as SyncOperationPayload.Card).payload.deletedAt)
+        val localSuspension = operations.single { it.entityId == localSuspend.cardId }
+        assertTrue(localSuspension.statusOnly)
+        assertEquals(CardStatus.SUSPENDED, (localSuspension.payload as SyncOperationPayload.Card).payload.status)
+        val cleanup = operations.single { it.entityId == untouched.cardId }
+        assertEquals(
+            SyncOperationPayload.GuestDemoCleanup(bootstrappedOperationId, formatIsoTimestamp(untouched.updatedAtMillis)),
+            cleanup.payload
+        )
+
+        val refused = operations.single { it.entityId == refusedCleanup.cardId }
+        val ambiguous = operations.single { it.entityId == ambiguousCleanup.cardId }
+        assertEquals(setOf(cleanup.operationId, refused.operationId, ambiguous.operationId), batch.firstGuestDemoCleanupOperationIds)
+        launch {
+            currentCoroutineContext().cancel()
+            syncLocalStore.recordRefusedOutboxPush(
+                workspaceId = workspaceId,
+                operationIds = listOf(refused.operationId),
+                firstCleanupIds = setOf(refused.operationId),
+                errorMessage = "Sign-in required."
+            )
+        }.join()
+        val recordedRefusal = syncLocalStore.loadOutboxEntries(workspaceId).single { it.operationId == refused.operationId }
+        assertEquals(1, recordedRefusal.attemptCount)
+        assertEquals("Sign-in required.", recordedRefusal.lastError)
+        for (card in listOf(refusedCleanup, ambiguousCleanup)) {
+            repository.applyCardEdits(
+                cardId = card.cardId,
+                edits = CardEdits(null, null, draft.frontText, draft.backText, draft.tags, draft.tags, CardStatus.SUSPENDED)
+            )
+        }
+        val retry = syncLocalStore.claimOutboxPushBatch(workspaceId, emptySet())
+        assertTrue(retry.firstGuestDemoCleanupOperationIds.isEmpty())
+        assertEquals(ambiguous, retry.entries.single { it.operationId == ambiguous.operationId }.operation)
+        assertTrue(retry.entries.none { it.operationId == refused.operationId })
+        syncLocalStore.recordRefusedOutboxPush(
+            workspaceId = workspaceId,
+            operationIds = retry.entries.map { it.operationId },
+            firstCleanupIds = batch.firstGuestDemoCleanupOperationIds - refused.operationId,
+            errorMessage = "Sign-in required."
+        )
+        assertEquals(ambiguous, syncLocalStore.claimOutboxPushBatch(workspaceId, emptySet()).entries
+            .single { it.operationId == ambiguous.operationId }.operation)
+
+        syncLocalStore.deleteOutboxEntries(listOf(cleanup.operationId, ambiguous.operationId))
+        syncLocalStore.applyPullChanges(workspaceId, listOf(
+            canonicalChange(untouched.copy(deletedAtMillis = untouched.updatedAtMillis + 1), cleanup.operationId)
+        ))
+        assertNotNull(database.cardDao().loadCard(untouched.cardId)?.deletedAtMillis)
+        assertTrue(syncLocalStore.loadOutboxEntries(workspaceId).none { it.operation.action == SyncAction.DELETE_GUEST_DEMO })
     }
 
     @Test
@@ -212,7 +343,9 @@ class LocalCloudAccountRepositoryGuestUpgradeMergeRequiredTest {
                 fsrsDifficulty = null,
                 fsrsLastReviewedAtMillis = null,
                 fsrsScheduledDays = null,
-                deletedAtMillis = null
+                deletedAtMillis = null,
+                status = CardStatus.ACTIVE,
+                lastSyncedOperationId = null
             )
         )
         environment.database.deckDao().insertDeck(

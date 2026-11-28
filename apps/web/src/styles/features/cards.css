@@ -113,6 +113,7 @@
 
 .cards-table {
   --cards-col-front-width: 360px;
+  --cards-col-status-width: 136px;
   --cards-col-back-width: 360px;
   --cards-col-tags-width: 220px;
   --cards-col-due-width: 176px;
@@ -121,6 +122,7 @@
   --cards-col-updated-width: 176px;
   min-width: calc(
     var(--cards-col-front-width)
+    + var(--cards-col-status-width)
     + var(--cards-col-back-width)
     + var(--cards-col-tags-width)
     + var(--cards-col-due-width)
@@ -187,6 +189,11 @@
 
 .cards-table .cards-col-front {
   width: var(--cards-col-front-width);
+}
+
+.cards-table .cards-col-status {
+  width: var(--cards-col-status-width);
+  overflow-wrap: anywhere;
 }
 
 .cards-table .cards-col-back {

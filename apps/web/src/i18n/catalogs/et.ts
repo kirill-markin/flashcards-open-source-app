@@ -896,6 +896,8 @@ const etCatalog: TranslationCatalog = {
     subtitle: "Laadi selle tööruumi teisaldatav pakett alla.",
     workspaceUnavailable: "Tööruum pole saadaval",
     ankiDeckNameLabel: "Kaardipaki nimi",
+    ankiIncludeStudyProgress: "Kaasa õppimise edenemine",
+    ankiIncludeStudyProgressDescription: "Ekspordib kordamiste ajakava ja ajaloo.",
     ankiEmptySelection: "Eksportimiseks pole kaarte. Muuda siltide valikut või lisa kaarte.",
     packageDescription: "Vaata enne allalaadimist aktiivseid kaarte, metaandmeid, silte ja viidatud meediat.",
     packageExportSuccess: "{{filename}} allalaadimine algas.",
@@ -941,7 +943,7 @@ const etCatalog: TranslationCatalog = {
       start: "Alusta importi",
       invalidFile: "„{{file}}” ei ole kasutatav {{source}} ekspordifail. Vali {{formats}}-fail, mis pole tühi.",
       otherInvalidFile: "„{{file}}” ei ole toetatud fail. Vali {{formats}}-fail, mis pole tühi.",
-      fileTooLarge: "„{{file}}” on suurem kui {{limit}} MiB. Vali väiksem ekspordifail.",
+      fileTooLarge: "„{{file}}” on suurem kui {{limit}} MB. Vali väiksem ekspordifail.",
       request: "Impordi kaardid {{source}} rakendusest siia tööruumi.",
       otherRequest: "Impordi kaardid manustatud failidest siia tööruumi.",
       chatChanged: "Aktiivne vestlus muutus. Mine tagasi teeki ja alusta importi uuesti.",
@@ -1348,6 +1350,10 @@ const etCatalog: TranslationCatalog = {
     title: "Kaardid",
   },
   cardForm: {
+    status: {
+      active: "Aktiivne",
+      suspended: "Peatatud",
+    },
     actions: {
       back: "Tagasi",
       delete: "Kustuta kaart",

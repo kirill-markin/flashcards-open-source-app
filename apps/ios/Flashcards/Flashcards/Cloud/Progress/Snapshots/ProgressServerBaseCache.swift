@@ -17,24 +17,32 @@ struct PersistedReviewScheduleServerBase: Codable, Hashable, Sendable {
     let serverBase: UserReviewSchedule
     let storedAt: String
     let requiresRefresh: Bool
+    let changeTokens: [String: String]
+    var hasValidatedLocalOverlay: Bool
 
     enum CodingKeys: String, CodingKey {
         case scopeKey
         case serverBase
         case storedAt
         case requiresRefresh
+        case changeTokens = "acknowledgementTokens"
+        case hasValidatedLocalOverlay
     }
 
     init(
         scopeKey: ReviewScheduleScopeKey,
         serverBase: UserReviewSchedule,
         storedAt: String,
-        requiresRefresh: Bool
+        requiresRefresh: Bool,
+        changeTokens: [String: String],
+        hasValidatedLocalOverlay: Bool = false
     ) {
         self.scopeKey = scopeKey
         self.serverBase = serverBase
         self.storedAt = storedAt
         self.requiresRefresh = requiresRefresh
+        self.changeTokens = changeTokens
+        self.hasValidatedLocalOverlay = hasValidatedLocalOverlay
     }
 
     init(from decoder: Decoder) throws {
@@ -43,7 +51,11 @@ struct PersistedReviewScheduleServerBase: Codable, Hashable, Sendable {
             scopeKey: try container.decode(ReviewScheduleScopeKey.self, forKey: .scopeKey),
             serverBase: try container.decode(UserReviewSchedule.self, forKey: .serverBase),
             storedAt: try container.decode(String.self, forKey: .storedAt),
-            requiresRefresh: try container.decodeIfPresent(Bool.self, forKey: .requiresRefresh) ?? false
+            requiresRefresh: try container.decodeIfPresent(Bool.self, forKey: .requiresRefresh) ?? false,
+            changeTokens: try container.decodeIfPresent(
+                [String: String].self, forKey: .changeTokens
+            ) ?? [:],
+            hasValidatedLocalOverlay: try container.decodeIfPresent(Bool.self, forKey: .hasValidatedLocalOverlay) ?? false
         )
     }
 }

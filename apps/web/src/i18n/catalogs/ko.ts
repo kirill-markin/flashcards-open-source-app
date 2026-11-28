@@ -896,6 +896,8 @@ const koCatalog: TranslationCatalog = {
     subtitle: "이 워크스페이스의 패키지를 내려받습니다.",
     workspaceUnavailable: "워크스페이스를 사용할 수 없음",
     ankiDeckNameLabel: "덱 이름",
+    ankiIncludeStudyProgress: "학습 진행 상황 포함",
+    ankiIncludeStudyProgressDescription: "복습 일정과 기록을 내보냅니다.",
     ankiEmptySelection: "내보낼 카드가 없습니다. 선택한 태그를 변경하거나 카드를 추가하세요.",
     packageDescription: "내려받기 전에 활성 카드, 메타데이터, 태그, 참조된 미디어를 미리 봅니다.",
     packageExportSuccess: "{{filename}} 다운로드를 시작했습니다.",
@@ -941,7 +943,7 @@ const koCatalog: TranslationCatalog = {
       start: "가져오기 시작",
       invalidFile: "‘{{file}}’은 사용할 수 있는 {{source}} 내보내기 파일이 아닙니다. 비어 있지 않은 {{formats}} 파일을 선택하세요.",
       otherInvalidFile: "‘{{file}}’은 지원되지 않는 파일입니다. 비어 있지 않은 {{formats}} 파일을 선택하세요.",
-      fileTooLarge: "‘{{file}}’의 크기가 {{limit}} MiB를 초과합니다. 더 작은 내보내기 파일을 선택하세요.",
+      fileTooLarge: "‘{{file}}’의 크기가 {{limit}} MB를 초과합니다. 더 작은 내보내기 파일을 선택하세요.",
       request: "{{source}} 카드를 이 작업 공간으로 가져와 주세요.",
       otherRequest: "첨부한 파일의 카드를 이 작업 공간으로 가져와 주세요.",
       chatChanged: "활성 채팅이 바뀌었습니다. 라이브러리로 돌아가 가져오기를 다시 시작하세요.",
@@ -1348,6 +1350,10 @@ const koCatalog: TranslationCatalog = {
     title: "카드",
   },
   cardForm: {
+    status: {
+      active: "활성",
+      suspended: "일시 중지됨",
+    },
     actions: {
       back: "뒤로",
       delete: "카드 삭제",

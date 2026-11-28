@@ -1,3 +1,4 @@
+import type { CombinedAbortSignal } from "../../abortSignals";
 import { readPendingGuestConversion } from "../../appData/session/guest/browserGuestStorage";
 import { parseSessionInfoResponse } from "../../apiContracts/account";
 import { getAppConfig } from "../../config";
@@ -25,6 +26,7 @@ import {
   type ExpectedAuth,
   type NetworkRetryMode,
   type RequestOptions,
+  type SessionRefusalHooks,
 } from "./sessionRecovery";
 import { waitForTransportDelay } from "./transportSignals";
 import { resetLastApiResponseForTests } from "./lastApiResponse";
@@ -62,6 +64,10 @@ const uuidPathSegmentPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}
 const opaqueTokenPathSegmentPattern = /^(?=.*[0-9A-Z_])[A-Za-z0-9_-]{16,}$/u;
 
 const sessionRecovery = createSessionRecovery(loadSessionInfo);
+
+export function bindSessionIdentitySignal(signal: AbortSignal): CombinedAbortSignal {
+  return sessionRecovery.bindSessionIdentitySignal(signal);
+}
 
 export function bindIndexedDbOpenRecoverySignal(signal: AbortSignal): () => void {
   return sessionRecovery.bindIndexedDbOpenRecoverySignal(signal);
@@ -357,6 +363,7 @@ async function requestResponse(
   init: RequestInit,
   options: RequestOptions,
   attemptCount: number,
+  sessionRefusalHooks?: SessionRefusalHooks,
 ): Promise<Response> {
   const requestSignal = init.signal ?? null;
   return sessionRecovery.requestResponse(
@@ -366,6 +373,7 @@ async function requestResponse(
     options,
     attemptCount,
     (): Promise<Response> => performFetch(pathname, init, "include", attemptCount),
+    sessionRefusalHooks,
   );
 }
 
@@ -374,13 +382,18 @@ export async function requestJson(
   init: RequestInit,
   options: RequestOptions,
   expectedAccountId?: string | null,
+  sessionRefusal?: Readonly<{ recordRefusal: () => Promise<void>; prepareRetryBody: () => Promise<BodyInit> }>,
 ): Promise<ParsedResponsePayload> {
   const pathname = withExpectedIdentity(path, expectedAccountId ?? null, options.expectedAuth);
-  const { requestInit, dispose: disposeRequestSignal } = sessionRecovery.attachRecoverySignal(init);
+  const { requestInit, dispose: disposeRequestSignal } = sessionRecovery.attachRecoverySignal({ ...init });
+  const sessionRefusalHooks: SessionRefusalHooks | undefined = sessionRefusal === undefined ? undefined : {
+    recordRefusal: sessionRefusal.recordRefusal,
+    prepareRetry: async () => { requestInit.body = await sessionRefusal.prepareRetryBody(); },
+  };
   try {
     const endpoint = buildSanitizedRequestEndpoint(pathname, requestInit);
     return await performWithNetworkRetry(endpoint, requestInit, options, async (attemptCount: number) => {
-      const response = await requestResponse(pathname, requestInit, options, attemptCount);
+      const response = await requestResponse(pathname, requestInit, options, attemptCount, sessionRefusalHooks);
       return parseJsonPayload(
         response,
         buildRequestEndpoint(pathname, requestInit),

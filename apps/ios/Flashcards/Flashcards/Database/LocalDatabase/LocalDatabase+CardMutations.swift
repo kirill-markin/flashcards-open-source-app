@@ -29,46 +29,13 @@ extension LocalDatabase {
         cardId: String?,
         mediaAssetIdsReadyForUpload: Set<String>
     ) throws -> Card {
-        try self.saveCard(
-            workspaceId: workspaceId,
-            input: input,
-            cardId: cardId,
-            observedTags: nil,
-            mediaAssetIdsReadyForUpload: mediaAssetIdsReadyForUpload
-        )
-    }
-
-    func saveCard(
-        workspaceId: String,
-        input: CardEditorInput,
-        cardId: String?,
-        observedTags: [String]?,
-        mediaAssetIdsReadyForUpload: Set<String>
-    ) throws -> Card {
         try self.cardStore.validateCardInput(input: input)
-
         return try self.core.inTransaction {
-            let reconciledInput: CardEditorInput
-            if let cardId, let observedTags {
-                let currentCard = try self.cardStore.loadCard(workspaceId: workspaceId, cardId: cardId)
-                reconciledInput = CardEditorInput(
-                    frontText: input.frontText,
-                    backText: input.backText,
-                    tags: reconcileDraftTags(
-                        draftTags: input.tags,
-                        observedTags: observedTags,
-                        refreshedTags: currentCard.tags
-                    )
-                )
-            } else {
-                reconciledInput = input
-            }
-
             let now = nowIsoTimestamp()
             let cloudSettings = try self.workspaceSettingsStore.loadCloudSettings()
             let persistedCard = try self.persistCardMutation(
                 workspaceId: workspaceId,
-                input: reconciledInput,
+                input: input,
                 initialMetadata: nil,
                 cardId: cardId,
                 cloudSettings: cloudSettings,
@@ -76,13 +43,72 @@ extension LocalDatabase {
             )
             try self.prepareCardMediaUploadsAfterSave(
                 workspaceId: workspaceId,
-                input: reconciledInput,
+                input: input,
                 mediaAssetIdsReadyForUpload: mediaAssetIdsReadyForUpload,
                 createdAt: now
             )
             return persistedCard
         }
     }
+
+    #if !os(watchOS)
+    func editCard(
+        workspaceId: String,
+        cardId: String,
+        patch: CardEditorPatch,
+        mediaAssetIdsReadyForUpload: Set<String>
+    ) throws -> Card {
+        try self.core.inTransaction {
+            let currentCard = try self.cardStore.loadCard(workspaceId: workspaceId, cardId: cardId)
+            let input = CardEditorInput(
+                frontText: self.resolveCardTextEdit(edit: patch.front, current: currentCard.frontText),
+                backText: self.resolveCardTextEdit(edit: patch.back, current: currentCard.backText),
+                tags: patch.tags.map {
+                    reconcileDraftTags(draftTags: $0.draft, observedTags: $0.observed, refreshedTags: currentCard.tags)
+                } ?? currentCard.tags,
+                statusChange: patch.status
+            )
+            if patch.front != nil {
+                try self.cardStore.validateCardInput(input: input)
+            }
+            guard input.frontText != currentCard.frontText
+                    || input.backText != currentCard.backText
+                    || input.tags != currentCard.tags
+                    || (patch.status.map { $0 != currentCard.status } ?? false) else {
+                return currentCard
+            }
+
+            let now = nowIsoTimestamp()
+            let persistedCard = try self.persistResolvedCardMutation(
+                workspaceId: workspaceId,
+                input: input,
+                initialMetadata: nil,
+                previousCard: currentCard,
+                cloudSettings: self.workspaceSettingsStore.loadCloudSettings(),
+                now: now
+            )
+            try self.prepareCardMediaUploadsAfterSave(
+                workspaceId: workspaceId,
+                input: input,
+                mediaAssetIdsReadyForUpload: mediaAssetIdsReadyForUpload,
+                createdAt: now
+            )
+            return persistedCard
+        }
+    }
+
+    private func resolveCardTextEdit(edit: CardTextEdit?, current: String) -> String {
+        guard let edit else {
+            return current
+        }
+        return cardEditorTextByReconcilingMediaLifecycle(
+            text: edit.draft,
+            selection: nil,
+            observedText: edit.observed,
+            refreshedText: current
+        ).text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    #endif
 
     func createCards(workspaceId: String, inputs: [CardEditorInput]) throws -> [Card] {
         try self.createCards(workspaceId: workspaceId, inputs: inputs, spreadsheetImportScope: nil)
@@ -203,6 +229,38 @@ extension LocalDatabase {
         }
     }
 
+    #if !os(watchOS)
+    func queueGuestUpgradeDemoCleanup(workspaceId: String, cleanup: GuestUpgradeDemoCardCleanup) throws -> Bool {
+        try self.core.inTransaction {
+            let destinationCards = try self.cardStore.loadCardsIncludingDeleted(workspaceId: workspaceId)
+            guard destinationCards.contains(where: { !cleanup.guestCardIds.contains($0.cardId) }) else {
+                return false
+            }
+
+            let candidates = Set(cleanup.untouchedDemoCardIds)
+            let eligibleCards = destinationCards.filter { candidates.contains($0.cardId) && isUntouchedOnboardingDemoCard(card: $0) }
+            guard eligibleCards.isEmpty == false else {
+                return false
+            }
+
+            let now = nowIsoTimestamp()
+            let cloudSettings = try self.workspaceSettingsStore.loadCloudSettings()
+            var didQueueCleanup = false
+            for card in eligibleCards {
+                if try self.outboxStore.enqueueGuestDemoCleanup(
+                    workspaceId: workspaceId,
+                    installationId: cloudSettings.installationId,
+                    card: card,
+                    clientUpdatedAt: now
+                ) {
+                    didQueueCleanup = true
+                }
+            }
+            return didQueueCleanup
+        }
+    }
+    #endif
+
     func persistCardMutation(
         workspaceId: String,
         input: CardEditorInput,
@@ -211,29 +269,65 @@ extension LocalDatabase {
         cloudSettings: CloudSettings,
         now: String
     ) throws -> Card {
-        let operationId = UUID().uuidString.lowercased()
-        let isInitialCreate = cardId == nil
-        // Fresh creates install the card into the review queue; text/tag edits
-        // don't touch FSRS fields. Kept as two separate locals — both happen to
-        // derive from `cardId == nil` today but encode independent intents.
-        let reviewScheduleImpact = cardId == nil
-        let persistedCard = try self.cardStore.saveCard(
+        let previousCard = try cardId.map { try self.cardStore.loadCard(workspaceId: workspaceId, cardId: $0) }
+        let normalizedInput = CardEditorInput(
+            frontText: input.frontText.trimmingCharacters(in: .whitespacesAndNewlines),
+            backText: input.backText.trimmingCharacters(in: .whitespacesAndNewlines),
+            tags: input.tags,
+            statusChange: input.statusChange
+        )
+        return try self.persistResolvedCardMutation(
             workspaceId: workspaceId,
-            input: input,
+            input: normalizedInput,
             initialMetadata: initialMetadata,
-            cardId: cardId,
-            installationId: cloudSettings.installationId,
-            operationId: operationId,
+            previousCard: previousCard,
+            cloudSettings: cloudSettings,
             now: now
         )
+    }
+
+    private func persistResolvedCardMutation(
+        workspaceId: String,
+        input: CardEditorInput,
+        initialMetadata: CardMetadata?,
+        previousCard: Card?,
+        cloudSettings: CloudSettings,
+        now: String
+    ) throws -> Card {
+        let operationId = UUID().uuidString.lowercased()
+        let isInitialCreate = previousCard == nil
+        let statusChange = input.statusChange == previousCard?.status ? nil : input.statusChange
+        let persistedCard: Card
+        let statusOnly: Bool
+        if let previousCard, let statusChange,
+           input.frontText == previousCard.frontText,
+           input.backText == previousCard.backText,
+           input.tags == previousCard.tags {
+            statusOnly = true
+            persistedCard = try self.cardStore.updateCardStatus(card: previousCard, input: input, status: statusChange)
+        } else {
+            statusOnly = false
+            persistedCard = try self.cardStore.saveCard(
+                workspaceId: workspaceId,
+                input: input,
+                initialMetadata: initialMetadata,
+                previousCard: previousCard,
+                installationId: cloudSettings.installationId,
+                operationId: operationId,
+                now: now
+            )
+        }
         try self.outboxStore.enqueueCardUpsertOperation(
             workspaceId: workspaceId,
             installationId: cloudSettings.installationId,
             operationId: operationId,
             clientUpdatedAt: now,
             card: persistedCard,
+            statusChange: statusChange,
+            statusOnly: statusOnly,
+            previouslyReviewable: previousCard?.isReviewable == true,
             isInitialCreate: isInitialCreate,
-            reviewScheduleImpact: reviewScheduleImpact
+            reviewScheduleImpact: isInitialCreate || statusChange != nil
         )
         return persistedCard
     }
@@ -245,6 +339,7 @@ extension LocalDatabase {
         now: String
     ) throws -> Card {
         let operationId = UUID().uuidString.lowercased()
+        let previousCard = try self.cardStore.loadCard(workspaceId: workspaceId, cardId: cardId)
         let deletedCard = try self.cardStore.deleteCard(
             workspaceId: workspaceId,
             cardId: cardId,
@@ -258,6 +353,9 @@ extension LocalDatabase {
             operationId: operationId,
             clientUpdatedAt: now,
             card: deletedCard,
+            statusChange: nil,
+            statusOnly: false,
+            previouslyReviewable: previousCard.isReviewable,
             isInitialCreate: false,
             reviewScheduleImpact: true
         )

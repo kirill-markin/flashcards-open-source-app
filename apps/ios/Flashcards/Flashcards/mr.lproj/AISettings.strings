@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "असमर्थित फाइल प्रकार: .%@";
 "ai.attachment.error.cameraUnavailable" = "या उपकरणावर कॅमेरा उपलब्ध नाही.";
 "ai.attachment.error.photoUnavailable" = "या उपकरणावर फोटोंचा प्रवेश उपलब्ध नाही.";
-"ai.attachment.error.fileTooLarge" = "फाइल खूप मोठी आहे. फाइल जास्तीत जास्त 30 MB आणि प्रतिमा जास्तीत जास्त 10 MB असू शकतात.";
+"ai.attachment.error.fileTooLarge" = "फाइल खूप मोठी आहे. फाइल जास्तीत जास्त 100 MB आणि प्रतिमा जास्तीत जास्त 10 MB असू शकतात.";
 "ai.attachment.error.imageEncodeFailed" = "निवडलेला फोटो तयार करता आला नाही.";
 "ai.attachment.error.imageDimensionsInvalid" = "निवडलेला फोटो वाचता आला नाही.";
 "ai.attachment.error.tooManyFiles" = "एका संदेशात जास्तीत जास्त 10 फाइल आणि प्रतिमा जोडता येतात. त्यांपैकी काही काढा, नंतर पुन्हा प्रयत्न करा.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "सक्रिय कार्डे, टॅग आणि संदर्भित माध्यमे flashcards.zip म्हणून निर्यात करा.";
 "settings.workspace.export.package.previewing" = "पूर्वावलोकन तयार करत आहे...";
 "settings.workspace.export.package.preview" = "पॅकेज निर्यातीचे पूर्वावलोकन";
+"settings.workspace.export.anki.includeStudyProgress" = "अभ्यासाची प्रगती समाविष्ट करा";
+"settings.workspace.export.anki.includeStudyProgress.description" = "उजळणीचे वेळापत्रक आणि इतिहास निर्यात करते.";
 "settings.workspace.export.package.metadata.section" = "मेटाडेटा";
 "settings.workspace.export.package.metadata.label" = "लेबल";
 "settings.workspace.export.package.metadata.author" = "लेखक";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "फाइल निवडा";
 "settings.workspace.import.aiImport.invalidFile" = "“%1$@” ही वापरता येणारी %2$@ एक्सपोर्ट फाइल नाही. रिकामी नसलेली %3$@ फाइल निवडा.";
 "settings.workspace.import.aiImport.invalidFileOther" = "“%1$@” ही समर्थित फाइल नाही. रिकामी नसलेली %2$@ फाइल निवडा.";
-"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” चा आकार %2$d MiB पेक्षा जास्त आहे. लहान एक्सपोर्ट फाइल निवडा.";
+"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” चा आकार %2$d MB पेक्षा जास्त आहे. लहान एक्सपोर्ट फाइल निवडा.";
 "settings.workspace.import.aiImport.request" = "%@ मधील कार्डे या कार्यक्षेत्रात आयात करा.";
 "settings.workspace.import.aiImport.requestOther" = "जोडलेल्या फाइलमधील कार्डे या कार्यक्षेत्रात आयात करा.";
 "settings.workspace.import.aiImport.waiting" = "आयात सुरू होण्याची प्रतीक्षा आहे…";

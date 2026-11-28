@@ -12,7 +12,7 @@
     <string name="ai_import_cancel">取消匯入</string>
     <string name="ai_import_brand_invalid_file">「%1$s」不是可用的 %2$s 匯出檔案。請選擇含有資料的 %3$s 檔案。</string>
     <string name="ai_import_other_invalid_file">不支援「%1$s」。請選擇含有資料的 %2$s 檔案。</string>
-    <string name="ai_import_file_too_large">「%1$s」超過 %2$d MiB。請選擇較小的匯出檔案。</string>
+    <string name="ai_import_file_too_large">「%1$s」超過 %2$d MB。請選擇較小的匯出檔案。</string>
     <string name="ai_import_too_many_files">每次匯入最多可選擇 %1$d 個檔案。</string>
     <string name="ai_import_brand_prompt">請將 %1$s 的卡片匯入這個工作區。</string>
     <string name="ai_import_other_prompt">請將附件中的卡片匯入這個工作區。</string>
@@ -173,7 +173,7 @@
     <string name="ai_selected_file_name_unavailable">無法取得所選檔案的名稱。</string>
     <string name="ai_selected_file_type_unsupported">不支援所選檔案的類型。</string>
     <string name="ai_selected_file_type_unsupported_with_extension">不支援的檔案類型：.%1$s</string>
-    <string name="ai_attachment_too_large">檔案太大，無法附加到 AI 對話。每個檔案上限為 30 MB，圖片上限為 10 MB。</string>
+    <string name="ai_attachment_too_large">檔案太大，無法附加到 AI 對話。每個檔案上限為 100 MB，圖片上限為 10 MB。</string>
     <string name="ai_attachment_uploads_too_many">每則訊息最多可附加 10 個檔案。請將部分檔案分到另一則訊息傳送。</string>
     <string name="ai_attachment_images_too_large">每則訊息的圖片附件合計不得超過 15 MB。請將部分圖片分到另一則訊息傳送。</string>
     <string name="ai_attachment_upload_failed">有附件無法上傳。請檢查網路連線，然後重新傳送訊息。</string>

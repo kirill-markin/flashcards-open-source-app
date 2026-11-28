@@ -122,7 +122,8 @@ extension LocalDatabase {
  does not match.
  */
 func isUntouchedOnboardingDemoCard(card: Card) -> Bool {
-    card.deletedAt == nil
+    card.isReviewable
+        && card.metadata.onboardingDemo?.wasEdited != true
         && card.tags == [onboardingDemoCardTag]
         && card.frontText == onboardingDemoCardFrontText().trimmingCharacters(in: .whitespacesAndNewlines)
         && card.backText == onboardingDemoCardBackText().trimmingCharacters(in: .whitespacesAndNewlines)

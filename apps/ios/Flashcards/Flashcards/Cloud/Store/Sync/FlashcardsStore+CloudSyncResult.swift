@@ -61,20 +61,59 @@ extension FlashcardsStore {
         validateContext: () throws -> Void
     ) async throws {
         try validateContext()
-        if self.hasUnrebuiltSyncWrites || syncAppliedRemoteChanges(result: syncResult) {
-            try await self.rebuildReviewDataAfterSyncAppliedRemoteChanges(
-                syncResult: syncResult,
-                now: now,
-                allowsVisibleChangeBanner: trigger.allowsVisibleChangeBanner,
-                validateContext: validateContext
-            )
-            try validateContext()
-        }
+        try await self.refreshAfterCommittedSyncWrites(
+            syncResult: syncResult,
+            now: now,
+            allowsVisibleChangeBanner: trigger.allowsVisibleChangeBanner,
+            validateContext: validateContext
+        )
+        try validateContext()
         await self.handleProgressSyncCompletion(now: now, syncResult: syncResult, syncGeneration: syncGeneration)
         try validateContext()
         self.lastSuccessfulCloudSyncAt = nowIsoTimestamp()
         self.syncStatus = .idle
         self.globalErrorMessage = ""
+    }
+
+    private func refreshAfterCommittedSyncWrites(
+        syncResult: CloudSyncResult,
+        now: Date,
+        allowsVisibleChangeBanner: Bool,
+        validateContext: () throws -> Void
+    ) async throws {
+        let database = self.database
+        let workspaceId = self.workspace?.workspaceId
+        let token: String?
+        if let database, let workspaceId {
+            token = try database.outboxStore.pendingRemoteCardRefreshToken(workspaceId: workspaceId)
+        } else {
+            token = nil
+        }
+        guard token != nil || self.hasUnrebuiltSyncWrites || syncAppliedRemoteChanges(result: syncResult) else {
+            return
+        }
+        #if !targetEnvironment(macCatalyst)
+        if let database, let workspaceId, let pending = self.remoteCardRefreshAwaitingWidget,
+           pending.database === database, pending.workspaceId == workspaceId {
+            self.remoteCardRefreshAwaitingWidget = nil
+        }
+        #endif
+        let reviewRefreshOutcome = try await self.rebuildReviewDataAfterSyncAppliedRemoteChanges(
+            syncResult: syncResult,
+            now: now,
+            allowsVisibleChangeBanner: allowsVisibleChangeBanner,
+            validateContext: validateContext
+        )
+        try validateContext()
+        if reviewRefreshOutcome != .deferred, let database, let workspaceId, let token,
+           self.database === database, self.workspace?.workspaceId == workspaceId {
+            #if targetEnvironment(macCatalyst)
+            try database.outboxStore.finishRemoteCardRefresh(workspaceId: workspaceId, token: token)
+            #else
+            self.remoteCardRefreshAwaitingWidget = (database, workspaceId, token)
+            #endif
+        }
+        self.localReadVersion += 1
     }
 
     /**
@@ -88,15 +127,19 @@ extension FlashcardsStore {
         now: Date,
         allowsVisibleChangeBanner: Bool,
         validateContext: () throws -> Void
-    ) async throws {
+    ) async throws -> ReviewRefreshOutcome {
         self.hasUnrebuiltSyncWrites = false
         do {
-            try await self.rebuildReviewDataForSyncResult(
+            let outcome = try await self.rebuildReviewDataForSyncResult(
                 syncResult: syncResult,
                 now: now,
                 allowsVisibleChangeBanner: allowsVisibleChangeBanner,
                 validateContext: validateContext
             )
+            if outcome == .deferred {
+                self.hasUnrebuiltSyncWrites = true
+            }
+            return outcome
         } catch {
             try validateContext()
             self.hasUnrebuiltSyncWrites = true
@@ -109,7 +152,7 @@ extension FlashcardsStore {
         now: Date,
         allowsVisibleChangeBanner: Bool,
         validateContext: () throws -> Void
-    ) async throws {
+    ) async throws -> ReviewRefreshOutcome {
         self.addReviewDataRebuildBreadcrumb(reason: .syncAppliedRemoteChanges)
         let bootstrapRefreshOutcome = try await self.refreshBootstrapSnapshotWithoutReset(
             now: now,
@@ -120,14 +163,17 @@ extension FlashcardsStore {
             syncResult: syncResult,
             now: now
         )
-        if didResetVolatileReviewSelection == false {
+        let reviewRefreshOutcome: ReviewRefreshOutcome
+        if didResetVolatileReviewSelection {
+            reviewRefreshOutcome = .deferred
+        } else {
             let reviewRefreshMode: ReviewRefreshMode
             if allowsVisibleChangeBanner || syncResult.appliedPullChanges {
                 reviewRefreshMode = .backgroundReconcileWithVisibleChangeBanner
             } else {
                 reviewRefreshMode = .backgroundReconcileSilently
             }
-            _ = try await self.refreshReviewState(
+            reviewRefreshOutcome = try await self.refreshReviewState(
                 now: now,
                 mode: reviewRefreshMode,
                 validateContext: validateContext
@@ -140,25 +186,56 @@ extension FlashcardsStore {
                 bootstrapRefreshOutcome: bootstrapRefreshOutcome
             )
         }
-        // Reached only when the database holds sync writes, so every local reader rereads.
-        self.localReadVersion += 1
+        return reviewRefreshOutcome
     }
 
-    func failureErrorAfterApplyingLocalIdRepairSideEffectsIfNeeded(
+    func failureErrorAfterRefreshingCommittedSyncWrites(
         error: Error,
+        linkedSession: CloudLinkedSession,
         now: Date,
         syncGeneration: UUID
     ) async throws -> Error {
-        guard let localIdRepairFailure = error as? CloudSyncLocalIdRepairFailure else {
-            return error
+        let localIdRepairFailure = error as? CloudSyncLocalIdRepairFailure
+        let workspaceId = linkedSession.workspaceId
+        if let database = self.database,
+           self.workspace?.workspaceId == workspaceId,
+           let activeSession = self.cloudRuntime.activeCloudSession(),
+           cloudLinkedSessionsMatchStableContext(activeSession, linkedSession) {
+            let validateContext = {
+                try self.cloudRuntime.checkSyncGeneration(syncGeneration)
+                try self.cloudRuntime.checkCurrentLinkedSyncSession(linkedSession: linkedSession)
+                guard self.database === database, self.workspace?.workspaceId == workspaceId else {
+                    throw CancellationError()
+                }
+            }
+            try validateContext()
+            await self.refreshProgressReviewScheduleAfterFailedSync(
+                database: database, now: now, syncGeneration: syncGeneration
+            )
+            try validateContext()
+            if try database.outboxStore.pendingRemoteCardRefreshToken(workspaceId: workspaceId) != nil {
+                try await self.refreshAfterCommittedSyncWrites(
+                    syncResult: localIdRepairFailure?.syncResult ?? .noChanges,
+                    now: now,
+                    allowsVisibleChangeBanner: false,
+                    validateContext: validateContext
+                )
+            } else if let localIdRepairFailure {
+                try await self.applyLocalIdRepairSideEffectsAfterSyncFailure(
+                    syncResult: localIdRepairFailure.syncResult,
+                    now: now,
+                    syncGeneration: syncGeneration
+                )
+            }
+        } else if let localIdRepairFailure {
+            try await self.applyLocalIdRepairSideEffectsAfterSyncFailure(
+                syncResult: localIdRepairFailure.syncResult,
+                now: now,
+                syncGeneration: syncGeneration
+            )
         }
 
-        try await self.applyLocalIdRepairSideEffectsAfterSyncFailure(
-            syncResult: localIdRepairFailure.syncResult,
-            now: now,
-            syncGeneration: syncGeneration
-        )
-        return localIdRepairFailure.underlyingError
+        return localIdRepairFailure?.underlyingError ?? error
     }
 
     private func applyLocalIdRepairSideEffectsAfterSyncFailure(

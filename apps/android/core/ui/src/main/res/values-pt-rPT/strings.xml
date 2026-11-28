@@ -1,4 +1,7 @@
 <resources>
     <string name="review_math_render_failed">Não foi possível apresentar a fórmula.</string>
     <string name="markdown_preview_image">Imagem</string>
+    <string name="card_review_status">Estado da revisão</string>
+    <string name="card_review_status_active">Ativo</string>
+    <string name="card_review_status_suspended">Suspenso</string>
 </resources>

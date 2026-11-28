@@ -2,10 +2,47 @@ import type { CloudSettings } from "../../types";
 import {
   closeDatabaseAfter,
   closeDatabaseAfterWrite,
-  CloudSettingsRecord,
+  type CloudSettingsRecord,
+  type ContinueReadwriteRequest,
+  type DatabaseStores,
   getFromStore,
   runReadwrite,
 } from "../core/database";
+
+export type SyncCacheOwner = Readonly<{ userId: string; installationId: string }>;
+
+export class SyncCacheOwnerChangedError extends Error {}
+
+const cloudSettingsKey = "cloud_settings";
+
+export function withSyncCacheOwner(
+  transaction: IDBTransaction,
+  continueRequest: ContinueReadwriteRequest,
+  owner: SyncCacheOwner,
+  write: () => void,
+): void {
+  const request = transaction.objectStore("meta").get(cloudSettingsKey) as IDBRequest<CloudSettingsRecord | undefined>;
+  continueRequest(request, (record) => {
+    if (record?.settings.linkedUserId !== owner.userId || record.settings.installationId !== owner.installationId) {
+      throw new SyncCacheOwnerChangedError("Local sync cache ownership changed. Reload the page.");
+    }
+    write();
+  });
+}
+
+export function runSyncCacheWrite(
+  database: IDBDatabase,
+  stores: ReadonlyArray<DatabaseStores>,
+  owner: SyncCacheOwner | undefined,
+  write: (transaction: IDBTransaction, continueRequest: ContinueReadwriteRequest) => void,
+): Promise<void> {
+  return runReadwrite(database, owner === undefined ? stores : [...new Set([...stores, "meta" as const])], (transaction, continueRequest) => {
+    const writePage = () => write(transaction, continueRequest);
+    if (owner === undefined) writePage();
+    else withSyncCacheOwner(transaction, continueRequest, owner, writePage);
+    return null;
+  });
+}
 
 export type PersistentStorageState = Readonly<{
   persisted: boolean | null;
@@ -48,14 +85,14 @@ function getStorageErrorName(error: unknown): string {
 }
 
 export async function loadCloudSettings(): Promise<CloudSettings | null> {
-  const cloudSettingsRecord = await closeDatabaseAfter((database) => getFromStore<CloudSettingsRecord>(database, "meta", "cloud_settings"));
+  const cloudSettingsRecord = await closeDatabaseAfter((database) => getFromStore<CloudSettingsRecord>(database, "meta", cloudSettingsKey));
   return cloudSettingsRecord?.settings ?? null;
 }
 
 export async function putCloudSettings(settings: CloudSettings): Promise<void> {
   await closeDatabaseAfterWrite(async (database) => {
     await runReadwrite(database, ["meta"], (transaction) => transaction.objectStore("meta").put({
-      key: "cloud_settings",
+      key: cloudSettingsKey,
       settings,
     } satisfies CloudSettingsRecord));
   });
@@ -63,7 +100,7 @@ export async function putCloudSettings(settings: CloudSettings): Promise<void> {
 
 export async function clearCloudSettings(): Promise<void> {
   await closeDatabaseAfterWrite(async (database) => {
-    await runReadwrite(database, ["meta"], (transaction) => transaction.objectStore("meta").delete("cloud_settings"));
+    await runReadwrite(database, ["meta"], (transaction) => transaction.objectStore("meta").delete(cloudSettingsKey));
   });
 }
 

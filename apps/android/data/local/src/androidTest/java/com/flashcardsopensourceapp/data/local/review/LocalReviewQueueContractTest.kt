@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.review.loadTopActiveReviewCard
 import com.flashcardsopensourceapp.data.local.model.cards.CardDraft
+import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.cards.DeckDraft
 import com.flashcardsopensourceapp.data.local.model.review.PendingReviewedCard
 import com.flashcardsopensourceapp.data.local.model.review.ReviewFilter
@@ -11,6 +12,7 @@ import com.flashcardsopensourceapp.data.local.model.review.ReviewIntervalDescrip
 import com.flashcardsopensourceapp.data.local.model.review.ReviewRating
 import com.flashcardsopensourceapp.data.local.model.review.ReviewSessionQueryInputs
 import com.flashcardsopensourceapp.data.local.model.cards.buildDeckFilterDefinition
+import com.flashcardsopensourceapp.data.local.repository.CardUnavailableException
 import com.flashcardsopensourceapp.data.local.support.LocalDatabaseTestRuntime
 import com.flashcardsopensourceapp.data.local.support.bootstrapTestWorkspace
 import com.flashcardsopensourceapp.data.local.support.closeLocalDatabaseTestRuntime
@@ -20,12 +22,19 @@ import com.flashcardsopensourceapp.data.local.support.createTestDecksRepository
 import com.flashcardsopensourceapp.data.local.support.createTestReviewRepository
 import com.flashcardsopensourceapp.data.local.support.makeDueReviewOrderingCardEntity
 import com.flashcardsopensourceapp.data.local.support.makeNewReviewOrderingCardEntity
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -47,6 +56,98 @@ class LocalReviewQueueContractTest {
         if (::runtime.isInitialized) {
             closeLocalDatabaseTestRuntime(runtime = runtime)
         }
+    }
+
+    @Test
+    fun suspendingAnExistingCardRemovesItFromReviewAndWidgetUntilResumed(): Unit = runBlocking {
+        val workspaceId = bootstrapTestWorkspace(runtime = runtime, currentTimeMillis = 100L)
+        val cardsRepository = createTestCardsRepository(runtime = runtime)
+        val reviewRepository = createTestReviewRepository(runtime = runtime)
+        val original = makeDueReviewOrderingCardEntity(
+            cardId = "reviewed-card",
+            workspaceId = workspaceId,
+            dueAtMillis = 300L,
+            createdAtMillis = 100L,
+            updatedAtMillis = 200L
+        )
+        database.cardDao().insertCard(original)
+        val reviewed = requireNotNull(cardsRepository.observeCard(original.cardId).first())
+        assertEquals(original.cardId, reviewRepository.observeReviewQueueHead().first()?.topCard?.cardId)
+
+        suspend fun saveStatus(status: CardStatus) {
+            cardsRepository.updateCard(
+                cardId = original.cardId,
+                cardDraft = CardDraft(reviewed.frontText, reviewed.backText, reviewed.tags, status),
+                savedTags = reviewed.tags
+            )
+        }
+
+        saveStatus(CardStatus.SUSPENDED)
+
+        val suspended = requireNotNull(cardsRepository.observeCard(original.cardId).first())
+        assertEquals(CardStatus.SUSPENDED, suspended.status)
+        assertEquals(reviewed, suspended.copy(status = reviewed.status, updatedAtMillis = reviewed.updatedAtMillis))
+        assertNull(reviewRepository.loadActiveReviewCard(selectedFilter = ReviewFilter.AllCards, cardId = original.cardId))
+        val widget = requireNotNull(reviewRepository.observeReviewQueueHead().first())
+        assertEquals(0, widget.dueCount)
+        assertNull(widget.nextDueAtMillis)
+        assertTrue(widget.nextCards.isEmpty())
+        val rejection = runCatching {
+            reviewRepository.recordReview(
+                cardId = original.cardId,
+                rating = ReviewRating.GOOD,
+                reviewedAtMillis = System.currentTimeMillis()
+            )
+        }
+        assertTrue(rejection.exceptionOrNull() is CardUnavailableException)
+        assertEquals(0, database.reviewLogDao().countReviewLogs())
+
+        saveStatus(CardStatus.ACTIVE)
+
+        val resumed = requireNotNull(cardsRepository.observeCard(original.cardId).first())
+        assertEquals(reviewed, resumed.copy(updatedAtMillis = reviewed.updatedAtMillis))
+        assertEquals(original.cardId, reviewRepository.observeReviewQueueHead().first()?.topCard?.cardId)
+    }
+
+    @Test
+    fun previewInvalidationRestartsPagingAfterASuspension(): Unit = runBlocking {
+        val workspaceId = bootstrapTestWorkspace(runtime = runtime, currentTimeMillis = 100L)
+        val reviewRepository = createTestReviewRepository(runtime = runtime)
+        val cards = (1..3).map { index ->
+            makeNewReviewOrderingCardEntity(
+                cardId = "preview-card-$index",
+                workspaceId = workspaceId,
+                createdAtMillis = index.toLong(),
+                updatedAtMillis = index.toLong()
+            )
+        }
+        cards.forEach { card -> database.cardDao().insertCard(card) }
+
+        suspend fun loadPageIds(offset: Int): List<String> {
+            return reviewRepository.loadReviewTimelinePage(
+                selectedFilter = ReviewFilter.AllCards,
+                pendingReviewedCards = emptySet(),
+                offset = offset,
+                limit = 1
+            ).cards.map { card -> card.cardId }
+        }
+
+        val initialInvalidation = CompletableDeferred<Unit>()
+        val nextInvalidation = async(start = CoroutineStart.UNDISPATCHED) {
+            reviewRepository.observeReviewTimelineInvalidations().onEach {
+                initialInvalidation.complete(Unit)
+            }.drop(1).first()
+        }
+        withTimeout(5_000L) { initialInvalidation.await() }
+        assertEquals(listOf(cards[0].cardId), loadPageIds(offset = 0))
+        assertEquals(listOf(cards[1].cardId), loadPageIds(offset = 1))
+
+        database.cardDao().updateCard(cards[0].copy(status = CardStatus.SUSPENDED))
+        withTimeout(5_000L) { nextInvalidation.await() }
+
+        assertEquals(listOf(cards[1].cardId), loadPageIds(offset = 0))
+        assertEquals(listOf(cards[2].cardId), loadPageIds(offset = 1))
+        assertEquals(emptyList<String>(), loadPageIds(offset = 2))
     }
 
     @Test

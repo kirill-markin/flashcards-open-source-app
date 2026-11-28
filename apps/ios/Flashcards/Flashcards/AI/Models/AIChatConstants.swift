@@ -12,7 +12,7 @@ let aiChatAccuracyWarningText: String = "AI responses can be inaccurate or incom
 let aiChatGuestQuotaButtonTitle: String = "Create account or Log in"
 /// The backend's upload limits in `apps/backend/src/chatFiles/uploads.ts`; the attachment error copy in every
 /// `AISettings.strings` states these numbers.
-let aiChatMaximumFileAttachmentBytes: Int = 30 * 1024 * 1024
+let aiChatMaximumFileAttachmentBytes: Int = 100 * 1024 * 1024
 let aiChatMaximumImageAttachmentBytes: Int = 10 * 1024 * 1024
 let aiChatMaximumTurnImageAttachmentBytes: Int = 15 * 1024 * 1024
 let aiChatMaximumUploadsPerTurn: Int = 10

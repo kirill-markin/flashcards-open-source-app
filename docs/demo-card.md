@@ -20,7 +20,7 @@ New client seeds may carry optional `metadata.onboardingDemo`
 plus a sticky `wasEdited`.
 
 Only the first server insertion establishes the baseline. Later winning writes keep that baseline,
-including when released clients omit it, and latch `wasEdited` for content, type or source changes.
+including when released clients omit it, and latch `wasEdited` for content, type, source, or suspension changes.
 Local editors must also latch it to retain an edit reverted before the server observes it.
 Sync, first-link forks and actual guest transfers retain provenance; arbitrary package copies strip
 it and keep ordinary source attribution. Missing, invalid or unknown provenance means ordinary
@@ -169,10 +169,9 @@ by upgrade mode:
   that existed before. A destination with no card of its own keeps the card, including a workspace
   created by "Create new workspace" or an existing empty one, even though the account is not new;
   this is accepted. Untouched means active, tagged exactly `demo`, with front and back equal to the
-  current app language's seed text; review history does not count as touching it. The deletion is
-  the ordinary card delete, so it syncs as an ordinary tombstone, and a failure is reported and
-  leaves an ordinary card. This also removes the second copy when the selected destination is the
-  web-seeded workspace.
+  current app language's seed text; review history does not count as touching it. Web queues a
+  conditional delete against the exact card version checked locally. Sync acknowledges a failed
+  condition without creating a tombstone. Released clients still send an ordinary delete.
 
 Implementations:
 [iOS](../apps/ios/Flashcards/Flashcards/Cloud/Guest/FlashcardsStore+GuestUpgradeDemoCardCleanup.swift),

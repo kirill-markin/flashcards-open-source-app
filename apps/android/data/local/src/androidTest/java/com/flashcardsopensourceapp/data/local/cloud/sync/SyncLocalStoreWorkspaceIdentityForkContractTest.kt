@@ -16,6 +16,7 @@ import com.flashcardsopensourceapp.data.local.database.entities.OutboxEntryEntit
 import com.flashcardsopensourceapp.data.local.database.entities.ReviewLogEntity
 import com.flashcardsopensourceapp.data.local.database.entities.SyncStateEntity
 import com.flashcardsopensourceapp.data.local.database.entities.TagEntity
+import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.cards.decodeCardMetadataJson
 import com.flashcardsopensourceapp.data.local.model.cards.defaultCardType
 import com.flashcardsopensourceapp.data.local.model.cards.encodeDefaultCardMetadataJson
@@ -86,7 +87,9 @@ class SyncLocalStoreWorkspaceIdentityForkContractTest {
             fsrsDifficulty = 4.0,
             fsrsLastReviewedAtMillis = 3L,
             fsrsScheduledDays = 5,
-            deletedAtMillis = 9L
+            deletedAtMillis = 9L,
+            status = CardStatus.ACTIVE,
+            lastSyncedOperationId = null
         )
         val originalDeck = DeckEntity(
             deckId = "deck-1",
@@ -583,7 +586,9 @@ class SyncLocalStoreWorkspaceIdentityForkContractTest {
             fsrsDifficulty = null,
             fsrsLastReviewedAtMillis = null,
             fsrsScheduledDays = null,
-            deletedAtMillis = null
+            deletedAtMillis = null,
+            status = CardStatus.ACTIVE,
+            lastSyncedOperationId = null
         )
         val originalReviewLog = ReviewLogEntity(
             reviewLogId = "review-log-1",
@@ -717,7 +722,9 @@ class SyncLocalStoreWorkspaceIdentityForkContractTest {
             fsrsDifficulty = null,
             fsrsLastReviewedAtMillis = null,
             fsrsScheduledDays = null,
-            deletedAtMillis = null
+            deletedAtMillis = null,
+            status = CardStatus.ACTIVE,
+            lastSyncedOperationId = null
         )
         val originalReviewLog = ReviewLogEntity(
             reviewLogId = "review-log-1",
@@ -788,7 +795,9 @@ private fun createContractCardEntity(
         fsrsDifficulty = null,
         fsrsLastReviewedAtMillis = null,
         fsrsScheduledDays = null,
-        deletedAtMillis = null
+        deletedAtMillis = null,
+        status = CardStatus.ACTIVE,
+        lastSyncedOperationId = null
     )
 }
 

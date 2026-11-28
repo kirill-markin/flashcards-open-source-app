@@ -1,5 +1,6 @@
 package com.flashcardsopensourceapp.feature.cards.editor
 
+import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.media.ManagedMediaReferenceState
 import com.flashcardsopensourceapp.data.local.model.workspace.WorkspaceTagSummary
 
@@ -60,6 +61,7 @@ data class CardEditorUiState(
     val frontManagedImageReferences: List<CardEditorManagedImageReference>,
     val backManagedImageReferences: List<CardEditorManagedImageReference>,
     val selectedTags: List<String>,
+    val status: CardStatus,
     val availableTagSuggestions: List<WorkspaceTagSummary>,
     val schedulingMetadata: CardEditorSchedulingMetadata?,
     val frontTextErrorMessage: String,

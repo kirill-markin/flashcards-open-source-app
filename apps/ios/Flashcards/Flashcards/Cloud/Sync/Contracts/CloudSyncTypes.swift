@@ -11,6 +11,7 @@ enum SyncEntityType: String, Codable, Hashable {
 enum SyncAction: String, Codable, Hashable {
     case upsert
     case append
+    case deleteGuestDemo = "delete_guest_demo"
 }
 
 enum SyncStatus: Hashable {
@@ -247,6 +248,7 @@ struct CardSyncPayload: Codable, Hashable {
     let cardType: String
     let metadata: CardMetadata
     let tags: [String]
+    let status: CardStatus?
     let dueAt: String?
     let createdAt: String
     let reps: Int
@@ -267,6 +269,7 @@ struct CardSyncPayload: Codable, Hashable {
         case metadata
         case tags
         case effortLevel
+        case status
         case dueAt
         case createdAt
         case reps
@@ -287,6 +290,7 @@ struct CardSyncPayload: Codable, Hashable {
         cardType: String,
         metadata: CardMetadata,
         tags: [String],
+        status: CardStatus?,
         dueAt: String?,
         createdAt: String,
         reps: Int,
@@ -305,6 +309,7 @@ struct CardSyncPayload: Codable, Hashable {
         self.cardType = normalizeCardType(cardType: cardType)
         self.metadata = metadata
         self.tags = tags
+        self.status = status
         self.dueAt = dueAt
         self.createdAt = createdAt
         self.reps = reps
@@ -342,6 +347,7 @@ struct CardSyncPayload: Codable, Hashable {
             cardType: basicCardType,
             metadata: makeDefaultCardMetadata(createdAt: createdAt),
             tags: tags,
+            status: nil,
             dueAt: dueAt,
             createdAt: createdAt,
             reps: reps,
@@ -374,6 +380,7 @@ struct CardSyncPayload: Codable, Hashable {
             tags: tags,
             effortLevel: try container.decodeIfPresent(String.self, forKey: .effortLevel)
         )
+        self.status = try container.decodeIfPresent(CardStatus.self, forKey: .status)
         self.dueAt = try container.decodeIfPresent(String.self, forKey: .dueAt)
         self.createdAt = createdAt
         self.reps = try container.decode(Int.self, forKey: .reps)
@@ -395,6 +402,7 @@ struct CardSyncPayload: Codable, Hashable {
         try container.encode(self.cardType, forKey: .cardType)
         try container.encode(self.metadata, forKey: .metadata)
         try container.encode(self.tags, forKey: .tags)
+        try container.encodeIfPresent(self.status, forKey: .status)
         // TODO(old-mobile-cutoff): Remove legacy effortLevel output during final sync wire-drop cleanup.
         try container.encode(legacySyncFastEffortLevel, forKey: .effortLevel)
 
@@ -455,6 +463,7 @@ extension CardSyncPayload {
         self.cardType = card.cardType
         self.metadata = card.metadata
         self.tags = card.tags
+        self.status = card.status
         self.dueAt = card.dueAt
         self.createdAt = card.createdAt
         self.reps = card.reps
@@ -646,8 +655,14 @@ extension MediaAssetSyncPayload {
     }
 }
 
+struct GuestDemoCleanupSyncPayload: Codable, Hashable {
+    let expectedLastOperationId: String
+    let expectedClientUpdatedAt: String
+}
+
 enum SyncOperationPayload: Hashable {
     case card(CardSyncPayload)
+    case guestDemoCleanup(GuestDemoCleanupSyncPayload)
     case deck(DeckSyncPayload)
     case mediaAsset(MediaAssetSyncPayload)
     case workspaceSchedulerSettings(WorkspaceSchedulerSettingsSyncPayload)
@@ -660,6 +675,7 @@ struct SyncOperation: Hashable {
     let entityId: String
     let action: SyncAction
     let clientUpdatedAt: String
+    let statusOnly: Bool
     let payload: SyncOperationPayload
 }
 
@@ -754,5 +770,6 @@ struct PersistedOutboxEntry: Hashable {
     let attemptCount: Int
     let lastError: String
     let reviewScheduleImpact: Bool
+    let guestDemoCleanupDispatched: Bool
     let operation: SyncOperation
 }

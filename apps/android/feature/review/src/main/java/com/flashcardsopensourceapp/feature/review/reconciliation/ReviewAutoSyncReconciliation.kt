@@ -65,11 +65,6 @@ internal fun applySuccessfulAutoSyncReviewState(
             null
         },
         // Same-card content changes must render from the fresh review snapshot.
-        optimisticPreparedCurrentCard = null,
-        previewCards = emptyList(),
-        nextPreviewOffset = 0,
-        hasMorePreviewCards = true,
-        isPreviewLoading = false,
-        previewErrorMessage = ""
+        optimisticPreparedCurrentCard = null
     )
 }

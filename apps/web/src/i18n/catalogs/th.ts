@@ -896,6 +896,8 @@ const thCatalog: TranslationCatalog = {
     subtitle: "ดาวน์โหลดแพ็กเกจของพื้นที่ทำงานนี้",
     workspaceUnavailable: "พื้นที่ทำงานไม่พร้อมใช้งาน",
     ankiDeckNameLabel: "ชื่อสำรับ",
+    ankiIncludeStudyProgress: "รวมความคืบหน้าในการเรียน",
+    ankiIncludeStudyProgressDescription: "ส่งออกกำหนดการและประวัติการทบทวน",
     ankiEmptySelection: "ไม่มีการ์ดให้ส่งออก เปลี่ยนแท็กที่เลือกหรือเพิ่มการ์ด",
     packageDescription: "ดูตัวอย่างการ์ดที่ใช้งานอยู่ ข้อมูลเมตา แท็ก และสื่อที่อ้างอิง ก่อนดาวน์โหลด",
     packageExportSuccess: "เริ่มดาวน์โหลด {{filename}} แล้ว",
@@ -941,7 +943,7 @@ const thCatalog: TranslationCatalog = {
       start: "เริ่มนำเข้า",
       invalidFile: "“{{file}}” ไม่ใช่ไฟล์ที่ส่งออกจาก {{source}} ที่ใช้ได้ โปรดเลือกไฟล์ {{formats}} ที่ไม่ว่างเปล่า",
       otherInvalidFile: "“{{file}}” ไม่ใช่ไฟล์ที่รองรับ โปรดเลือกไฟล์ {{formats}} ที่ไม่ว่างเปล่า",
-      fileTooLarge: "“{{file}}” มีขนาดเกิน {{limit}} MiB โปรดเลือกไฟล์ที่ส่งออกซึ่งเล็กกว่านี้",
+      fileTooLarge: "“{{file}}” มีขนาดเกิน {{limit}} MB โปรดเลือกไฟล์ที่ส่งออกซึ่งเล็กกว่านี้",
       request: "โปรดนำเข้าการ์ดจาก {{source}} มายังพื้นที่ทำงานนี้",
       otherRequest: "โปรดนำเข้าการ์ดจากไฟล์ที่แนบมายังพื้นที่ทำงานนี้",
       chatChanged: "แชตที่ใช้งานอยู่เปลี่ยนไป โปรดกลับไปที่คลังและเริ่มนำเข้าอีกครั้ง",
@@ -1348,6 +1350,10 @@ const thCatalog: TranslationCatalog = {
     title: "การ์ด",
   },
   cardForm: {
+    status: {
+      active: "ใช้งานอยู่",
+      suspended: "พักไว้",
+    },
     actions: {
       back: "ย้อนกลับ",
       delete: "ลบการ์ด",

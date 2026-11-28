@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "Неподдерживаемый тип файла: .%@";
 "ai.attachment.error.cameraUnavailable" = "Камера недоступна на этом устройстве.";
 "ai.attachment.error.photoUnavailable" = "Доступ к фотографиям недоступен на этом устройстве.";
-"ai.attachment.error.fileTooLarge" = "Файл слишком большой. Файлы могут быть не больше 30 МБ, изображения — не больше 10 МБ.";
+"ai.attachment.error.fileTooLarge" = "Файл слишком большой. Файлы могут быть не больше 100 МБ, изображения — не больше 10 МБ.";
 "ai.attachment.error.imageEncodeFailed" = "Не удалось подготовить выбранное фото.";
 "ai.attachment.error.imageDimensionsInvalid" = "Не удалось прочитать выбранное фото.";
 "ai.attachment.error.tooManyFiles" = "В одном сообщении может быть не более 10 файлов и изображений. Удалите часть из них, затем попробуйте снова.";
@@ -756,6 +756,8 @@
 "settings.workspace.export.package.description" = "Экспортирует активные карточки, теги и связанные медиа в flashcards.zip.";
 "settings.workspace.export.package.previewing" = "Предпросмотр...";
 "settings.workspace.export.package.preview" = "Предпросмотр экспорта пакета";
+"settings.workspace.export.anki.includeStudyProgress" = "Включить прогресс обучения";
+"settings.workspace.export.anki.includeStudyProgress.description" = "Экспортирует расписание и историю повторений.";
 "settings.workspace.export.package.metadata.section" = "Метаданные";
 "settings.workspace.export.package.metadata.label" = "Метка";
 "settings.workspace.export.package.metadata.author" = "Автор";
@@ -802,7 +804,7 @@
 "settings.workspace.import.aiImport.choose" = "Выбрать файлы";
 "settings.workspace.import.aiImport.invalidFile" = "«%1$@» — неподходящий файл экспорта %2$@. Выберите непустой файл %3$@.";
 "settings.workspace.import.aiImport.invalidFileOther" = "«%1$@» — неподдерживаемый файл. Выберите непустой файл %2$@.";
-"settings.workspace.import.aiImport.fileTooLarge" = "Размер файла «%1$@» превышает %2$d МиБ. Выберите файл экспорта меньшего размера.";
+"settings.workspace.import.aiImport.fileTooLarge" = "Размер файла «%1$@» превышает %2$d МБ. Выберите файл экспорта меньшего размера.";
 "settings.workspace.import.aiImport.request" = "Импортируй карточки из %@ в это рабочее пространство.";
 "settings.workspace.import.aiImport.requestOther" = "Импортируй карточки из прикреплённых файлов в это рабочее пространство.";
 "settings.workspace.import.aiImport.waiting" = "Ожидание начала импорта…";

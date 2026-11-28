@@ -283,6 +283,9 @@ final class FlashcardsStore {
     /// What the app last handed the Home Screen widget in this process; see `FlashcardsStore+WidgetSnapshot`.
     @ObservationIgnored var lastWrittenWidgetSnapshot: WidgetSnapshot? = nil
     @ObservationIgnored var widgetSnapshotRequestSequence: Int = 0
+    #if !targetEnvironment(macCatalyst)
+    @ObservationIgnored var remoteCardRefreshAwaitingWidget: (database: LocalDatabase, workspaceId: String, token: String)?
+    #endif
     @ObservationIgnored var progressSnapshotPublishedClientRevision: Int?
     @ObservationIgnored var progressObservedScopeKey: ProgressScopeKey?
     @ObservationIgnored var progressErrorState: ProgressErrorState
@@ -316,6 +319,7 @@ final class FlashcardsStore {
     @ObservationIgnored var progressLeaderboardPublishedClientRevision: Int?
     @ObservationIgnored var progressStreakLeaderboardPublishedClientRevision: Int?
     @ObservationIgnored var progressReviewScheduleLocalRevision: Int
+    @ObservationIgnored var progressReviewScheduleObservedChangeTokens: [String: String] = [:]
     @ObservationIgnored var progressReviewedAtClientCache: ProgressReviewedAtClientCacheEntry?
     @ObservationIgnored var progressReviewScheduleLocalCache: ProgressReviewScheduleLocalCacheEntry?
     @ObservationIgnored var capturedTechnicalErrorCaptureContextIDs: Set<String>

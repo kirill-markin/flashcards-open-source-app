@@ -119,6 +119,7 @@ struct WorkspaceOutboxRewriter {
         sourceCardId: String,
         replacementCardId: String
     ) throws {
+        try OutboxStore(core: self.core).cancelGuestDemoCleanup(workspaceId: workspaceId, cardId: sourceCardId)
         let rows: [WorkspaceForkOutboxRow] = try self.loadWorkspaceForkOutboxRows(workspaceId: workspaceId)
         for row in rows {
             switch row.entityType {
@@ -183,10 +184,10 @@ struct WorkspaceOutboxRewriter {
             sql: """
             SELECT operation_id, entity_type, entity_id, payload_json
             FROM outbox
-            WHERE workspace_id = ?
+            WHERE workspace_id = ? AND operation_type <> ?
             ORDER BY created_at ASC, operation_id ASC
             """,
-            values: [.text(workspaceId)]
+            values: [.text(workspaceId), .text(SyncAction.deleteGuestDemo.rawValue)]
         ) { statement in
             let entityTypeRaw = DatabaseCore.columnText(statement: statement, index: 1)
             guard let entityType = SyncEntityType(rawValue: entityTypeRaw) else {

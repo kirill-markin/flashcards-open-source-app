@@ -21,6 +21,7 @@ import com.flashcardsopensourceapp.data.local.cloud.wire.toRemoteValue
 import com.flashcardsopensourceapp.data.local.model.cards.cardMaintenanceRevisionKey
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
 import com.flashcardsopensourceapp.data.local.model.media.rewriteManagedMediaAssetReferences
+import com.flashcardsopensourceapp.data.local.model.sync.SyncAction
 import com.flashcardsopensourceapp.data.local.model.sync.SyncEntityType
 import com.flashcardsopensourceapp.data.local.model.scheduling.encodeSchedulerStepListJson
 import com.flashcardsopensourceapp.data.local.model.scheduling.makeDefaultWorkspaceSchedulerSettings
@@ -362,6 +363,7 @@ internal class WorkspaceIdentityLocalStore(
                 card.copy(
                     cardId = rewrittenCardId,
                     workspaceId = destinationWorkspace.workspaceId,
+                    lastSyncedOperationId = null,
                     metadataJson = if (rewrittenCardId != card.cardId) {
                         metadataWithoutMaintenanceRevision(metadataJson = card.metadataJson)
                     } else {
@@ -480,7 +482,13 @@ internal class WorkspaceIdentityLocalStore(
             }
         }
         if (snapshot.outboxEntries.isNotEmpty()) {
-            val outboxEntriesToInsert = snapshot.outboxEntries.mapNotNull { entry ->
+            val (cleanupEntries, entries) = snapshot.outboxEntries.partition { entry ->
+                entry.operationType == SyncAction.DELETE_GUEST_DEMO.toRemoteValue()
+            }
+            if (cleanupEntries.isNotEmpty()) {
+                database.outboxDao().deleteOutboxEntries(operationIds = cleanupEntries.map(OutboxEntryEntity::outboxEntryId))
+            }
+            val outboxEntriesToInsert = entries.mapNotNull { entry ->
                 val rewrittenEntry = rewriteOutboxEntryForFork(
                     entry = entry,
                     destinationWorkspaceId = destinationWorkspace.workspaceId,
@@ -576,6 +584,7 @@ internal class WorkspaceIdentityLocalStore(
         database.cardDao().insertCard(
             card = card.copy(
                 cardId = newCardId,
+                lastSyncedOperationId = null,
                 metadataJson = metadataWithoutMaintenanceRevision(metadataJson = card.metadataJson)
             )
         )

@@ -1,7 +1,9 @@
 import { bootstrapPullSyncState } from "../../../api";
 import { webAppVersion } from "../../../clientIdentity";
 import { loadActiveCardCount } from "../../../localDb/cards/cards";
-import { applyHotSyncPage, loadWorkspaceSyncState } from "../../../localDb/cards/workspace";
+import { applyCanonicalHydrationPage, applyHotSyncPage, loadLastAppliedHotChangeId, loadWorkspaceSyncState } from "../../../localDb/cards/workspace";
+import type { CanonicalReceiptRecovery } from "../../../localDb/cards/workspace/cardStatusSync";
+import { listStatusReceipts, type PersistedOutboxRecord } from "../../../localDb/sync/outbox";
 import { readIndexedDbOpenLifecycleSnapshotForDiagnostics } from "../../../localDb/core/database";
 import {
   ensurePersistentStorage,
@@ -35,16 +37,77 @@ import {
   slowHotBootstrapPerPageWarningBudgetMs,
   syncBootstrapPageSize,
 } from "./constants";
-import {
-  doHotSyncEntriesAffectReviewSchedule,
-  publishWorkspaceSettingsFromEntries,
-} from "./hotSyncEntries";
+import { publishWorkspaceSettingsFromEntries } from "./hotSyncEntries";
+import { createEmptyRemoteSyncFlags } from "./syncFlags";
 import type {
   RemoteSyncFlags,
   WorkspaceRemoteSyncInput,
 } from "./types";
 
 const maximumBootstrapPageDurationCount = 20;
+
+async function hydrateCanonicalHotRows(
+  input: WorkspaceRemoteSyncInput,
+  recoveryReceipts: CanonicalReceiptRecovery | null,
+): Promise<RemoteSyncFlags> {
+  let cursor: string | null = null;
+  let didChangeReviewSchedule = false;
+  let didApplyRemoteChanges = false;
+
+  while (!input.hasFailed()) {
+    input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
+    const page = await bootstrapPullSyncState(
+      input.workspaceId, input.installationId, "web", webAppVersion, cursor, syncBootstrapPageSize, false, input.signal,
+    );
+    if (input.hasFailed()) break;
+    input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
+    const changes = await applyCanonicalHydrationPage(input.workspaceId, page, recoveryReceipts, input);
+    didChangeReviewSchedule ||= changes.didChangeReviewSchedule;
+    didApplyRemoteChanges ||= changes.didApplyRemoteChanges;
+    if (input.hasFailed()) break;
+    input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
+    if (changes.didApplyRemoteChanges || changes.didChangeReviewSchedule) {
+      await input.publishCommittedHotChanges(input.workspaceId, changes);
+    }
+    if (!page.hasMore) break;
+    cursor = page.nextCursor;
+  }
+
+  return { didChangeProgressHistory: false, didChangeReviewSchedule, didApplyRemoteChanges };
+}
+
+function indexCanonicalReceipts(
+  records: ReadonlyArray<PersistedOutboxRecord>,
+  throughHotChangeId: number | null,
+): Readonly<{ cards: Map<string, Set<string>>; decks: Map<string, Set<string>> }> {
+  const cards = new Map<string, Set<string>>();
+  const decks = new Map<string, Set<string>>();
+  for (const { statusReceipt, operation, operationId } of records) {
+    if (statusReceipt === undefined || (throughHotChangeId !== null
+      && statusReceipt.hotChangeId !== null && statusReceipt.hotChangeId > throughHotChangeId)) continue;
+    const receipts = operation.entityType === "deck" ? decks : cards;
+    const receiptIds = receipts.get(operation.entityId);
+    if (receiptIds === undefined) {
+      receipts.set(operation.entityId, new Set([operationId]));
+    } else {
+      receiptIds.add(operationId);
+    }
+  }
+  return { cards, decks };
+}
+
+export async function recoverAcknowledgedHotWrites(input: WorkspaceRemoteSyncInput): Promise<RemoteSyncFlags> {
+  const [lastApplied, records] = await Promise.all([
+    loadLastAppliedHotChangeId(input.workspaceId),
+    listStatusReceipts(input.workspaceId),
+  ]);
+  if (input.hasFailed()) return createEmptyRemoteSyncFlags();
+  input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
+  // A later card change can coalesce the receipt's change out of the hot stream.
+  const receipts = indexCanonicalReceipts(records, lastApplied);
+  return receipts.cards.size === 0 && receipts.decks.size === 0
+    ? createEmptyRemoteSyncFlags() : hydrateCanonicalHotRows(input, receipts);
+}
 
 function appendBootstrapPageDurationMs(
   bootstrapPageDurationMs: ReadonlyArray<number>,
@@ -187,7 +250,6 @@ export async function bootstrapHotState(input: WorkspaceRemoteSyncInput): Promis
       didApplyRemoteChanges: false,
     };
   }
-  const indexedDbOpenLifecycleSnapshot = readIndexedDbOpenLifecycleSnapshotForDiagnostics();
   const hotStateHydrated = syncStateBefore?.hasHydratedHotState ?? false;
   input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
   if (hotStateHydrated) {
@@ -216,6 +278,9 @@ export async function bootstrapHotState(input: WorkspaceRemoteSyncInput): Promis
       };
     }
     input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
+    if (syncStateBefore.hasHydratedCardStatuses !== true) {
+      return hydrateCanonicalHotRows(input, null);
+    }
     return {
       didChangeProgressHistory: false,
       didChangeReviewSchedule: false,
@@ -223,6 +288,26 @@ export async function bootstrapHotState(input: WorkspaceRemoteSyncInput): Promis
     };
   }
 
+  return pullBootstrapHotState(input, syncStateBefore, null);
+}
+
+export async function rebootstrapHotState(input: WorkspaceRemoteSyncInput): Promise<RemoteSyncFlags> {
+  const [syncStateBefore, records] = await Promise.all([
+    loadWorkspaceSyncState(input.workspaceId),
+    listStatusReceipts(input.workspaceId),
+  ]);
+  if (input.hasFailed()) return createEmptyRemoteSyncFlags();
+  input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
+  // A scan can resolve even a null receipt, but only for operations acknowledged before it began.
+  return pullBootstrapHotState(input, syncStateBefore, indexCanonicalReceipts(records, null).cards);
+}
+
+async function pullBootstrapHotState(
+  input: WorkspaceRemoteSyncInput,
+  syncStateBefore: Awaited<ReturnType<typeof loadWorkspaceSyncState>>,
+  recoveryReceipts: Map<string, Set<string>> | null,
+): Promise<RemoteSyncFlags> {
+  const indexedDbOpenLifecycleSnapshot = readIndexedDbOpenLifecycleSnapshotForDiagnostics();
   const startedAtMs = Date.now();
   const localCardCountBefore = await loadActiveCardCount(input.workspaceId);
   if (input.hasFailed()) {
@@ -265,7 +350,7 @@ export async function bootstrapHotState(input: WorkspaceRemoteSyncInput): Promis
   // from it. Because this path self-heals, the "missing" and "recovered" signals are
   // emitted as silent breadcrumbs (no Sentry issue); only a failed re-hydration (catch
   // block) escalates to a warning.
-  const isLocalDbRecovery = syncStateBefore === null
+  const isLocalDbRecovery = recoveryReceipts === null && syncStateBefore === null
     && localCardCountBefore === 0
     && restoreHistoryBefore !== null;
 
@@ -331,18 +416,6 @@ export async function bootstrapHotState(input: WorkspaceRemoteSyncInput): Promis
       nextHotChangeId = bootstrapResult.bootstrapHotChangeId;
       remoteIsEmpty = bootstrapResult.remoteIsEmpty;
 
-      if (await doHotSyncEntriesAffectReviewSchedule(input.workspaceId, bootstrapResult.entries)) {
-        didChangeReviewSchedule = true;
-      }
-      if (input.hasFailed()) {
-        return {
-          didChangeProgressHistory: false,
-          didChangeReviewSchedule,
-          didApplyRemoteChanges: false,
-        };
-      }
-      input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
-
       recoveryFailurePhase = "apply_hot_page";
       const applyHotPageStartedAtMs = Date.now();
       if (input.hasFailed()) {
@@ -352,15 +425,17 @@ export async function bootstrapHotState(input: WorkspaceRemoteSyncInput): Promis
           didApplyRemoteChanges: false,
         };
       }
-      await applyHotSyncPage(
+      const appliedPage = await applyHotSyncPage(
         input.workspaceId,
         bootstrapResult.entries,
-        bootstrapResult.hasMore
-          ? null
-          : {
-            lastAppliedHotChangeId: bootstrapResult.bootstrapHotChangeId,
-            markHotStateHydrated: true,
-          },
+        {
+          owner: input,
+          lastAppliedHotChangeId: bootstrapResult.bootstrapHotChangeId,
+          observedHotChangeId: bootstrapResult.observedHotChangeId,
+          markHotStateHydrated: !bootstrapResult.hasMore,
+          ...(bootstrapResult.hasMore ? { advanceCursor: false } : {}),
+          ...(recoveryReceipts === null ? {} : { expiredCursorRecovery: recoveryReceipts }),
+        },
       );
       if (input.hasFailed()) {
         return {
@@ -369,9 +444,22 @@ export async function bootstrapHotState(input: WorkspaceRemoteSyncInput): Promis
           didApplyRemoteChanges: false,
         };
       }
+      didChangeReviewSchedule ||= appliedPage.didChangeReviewSchedule;
       applyHotPagesDurationMs += Date.now() - applyHotPageStartedAtMs;
       input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
-      publishWorkspaceSettingsFromEntries(input, bootstrapResult.entries);
+      publishWorkspaceSettingsFromEntries(input, appliedPage.appliedEntries);
+      if (recoveryReceipts !== null) {
+        for (const entry of bootstrapResult.entries) {
+          if (entry.entityType === "card") recoveryReceipts.delete(entry.entityId);
+        }
+        const { didApplyRemoteChanges, didChangeReviewSchedule } = appliedPage;
+        if (didApplyRemoteChanges || didChangeReviewSchedule) {
+          await input.publishCommittedHotChanges(input.workspaceId, {
+            didApplyRemoteChanges,
+            didChangeReviewSchedule,
+          });
+        }
+      }
 
       bootstrapCursor = bootstrapResult.nextCursor;
       if (bootstrapResult.hasMore === false) {
@@ -426,6 +514,7 @@ export async function bootstrapHotState(input: WorkspaceRemoteSyncInput): Promis
     }
     persistentStorageDurationMs = Date.now() - persistentStorageStartedAtMs;
     recoveryFailurePhase = "restore_history_store";
+    const lastAppliedHotChangeId = await loadLastAppliedHotChangeId(input.workspaceId);
     if (input.hasFailed()) {
       return {
         didChangeProgressHistory: false,
@@ -435,7 +524,7 @@ export async function bootstrapHotState(input: WorkspaceRemoteSyncInput): Promis
     }
     await storeCurrentWorkspaceRestoreHistory(
       input,
-      nextHotChangeId,
+      lastAppliedHotChangeId,
       localCardCountAfter,
       persistentStorageStateAfterRecovery,
     );
@@ -473,7 +562,7 @@ export async function bootstrapHotState(input: WorkspaceRemoteSyncInput): Promis
     }
 
     recoveryFailurePhase = "slow_bootstrap_observation";
-    if (isLocalDbRecovery === false) {
+    if (recoveryReceipts === null && isLocalDbRecovery === false) {
       const slowBootstrapObservation = {
         durationMs,
         pageCount,
@@ -516,7 +605,7 @@ export async function bootstrapHotState(input: WorkspaceRemoteSyncInput): Promis
     // definition a workspace this browser already bootstrapped once. The seed runs after the
     // observations above so it cannot change localCardCountAfter, and after the
     // restore-history write so both keep describing the bootstrap result itself.
-    if (isLocalDbRecovery === false) {
+    if (recoveryReceipts === null && isLocalDbRecovery === false) {
       if (input.hasFailed()) {
         return {
           didChangeProgressHistory: false,
@@ -546,7 +635,6 @@ export async function bootstrapHotState(input: WorkspaceRemoteSyncInput): Promis
       }
     }
 
-    // A bootstrap replaces the whole hot state.
     return {
       didChangeProgressHistory: false,
       didChangeReviewSchedule,

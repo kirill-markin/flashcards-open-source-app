@@ -39,7 +39,8 @@ private const val defaultAnkiDeckName: String = "Nibomo Export"
 
 private data class WorkspacePackageExportPreviewIdentity(
     val activeWorkspaceId: String,
-    val installationId: String
+    val installationId: String,
+    val userId: String
 )
 
 private data class WorkspacePackageExportPreservedDraft(
@@ -53,6 +54,7 @@ private data class WorkspacePackageExportPreservedDraft(
 )
 
 private data class WorkspaceExportDraftState(
+    val includeStudyProgress: Boolean,
     val packagePreview: WorkspacePackageExportPreview?,
     val packagePreviewIdentity: WorkspacePackageExportPreviewIdentity?,
     val packageMetadataDraft: WorkspacePackageExportMetadataDraft,
@@ -86,6 +88,7 @@ class WorkspaceExportViewModel(
     )
     private val draftState = MutableStateFlow(
         value = WorkspaceExportDraftState(
+            includeStudyProgress = false,
             packagePreview = null,
             packagePreviewIdentity = null,
             packageMetadataDraft = emptyWorkspacePackageExportMetadataDraft(),
@@ -118,6 +121,7 @@ class WorkspaceExportViewModel(
         }
         WorkspaceExportUiState(
             format = format,
+            includeStudyProgress = isPackagePreviewCurrent && draft.includeStudyProgress,
             packagePreview = currentPackagePreview,
             packageMetadataDraft = if (currentPackagePreview != null) {
                 draft.packageMetadataDraft
@@ -148,6 +152,7 @@ class WorkspaceExportViewModel(
         started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
         initialValue = WorkspaceExportUiState(
             format = format,
+            includeStudyProgress = false,
             packagePreview = null,
             packageMetadataDraft = emptyWorkspacePackageExportMetadataDraft(),
             packageCardSelectionTags = emptySet(),
@@ -199,6 +204,7 @@ class WorkspaceExportViewModel(
         if (previewIdentity == null) {
             updateDraftStateForPackagePreviewRequest(previewRequestId = previewRequestId) { state ->
                 state.copy(
+                    includeStudyProgress = false,
                     packagePreview = null,
                     packagePreviewIdentity = null,
                     packageMetadataDraft = emptyWorkspacePackageExportMetadataDraft(),
@@ -219,6 +225,7 @@ class WorkspaceExportViewModel(
 
         updateDraftStateForPackagePreviewRequest(previewRequestId = previewRequestId) { state ->
             state.copy(
+                includeStudyProgress = state.packagePreviewIdentity == previewIdentity && state.includeStudyProgress,
                 packagePreview = null,
                 packagePreviewIdentity = previewIdentity,
                 packageMetadataDraft = preservedDraft?.metadataDraft ?: emptyWorkspacePackageExportMetadataDraft(),
@@ -346,12 +353,15 @@ class WorkspaceExportViewModel(
             }
             val download = cloudAccountRepository.exportCurrentWorkspacePackage(
                 expectedWorkspaceId = previewIdentity.activeWorkspaceId,
+                expectedInstallationId = previewIdentity.installationId,
+                expectedUserId = previewIdentity.userId,
                 format = format,
                 request = makeWorkspacePackageExportRequest(
                     preview = preview,
                     metadataDraft = draft.packageMetadataDraft,
                     selectedCardTags = draft.packageCardSelectionTags,
-                    includedTags = draft.packageIncludedTags
+                    includedTags = draft.packageIncludedTags,
+                    includeStudyProgress = draft.includeStudyProgress
                 ),
                 destination = checkNotNull(archiveFile)
             )
@@ -391,6 +401,12 @@ class WorkspaceExportViewModel(
                 packageMetadataDraft = state.packageMetadataDraft.copy(label = label),
                 errorMessage = ""
             )
+        }
+    }
+
+    fun updateIncludeStudyProgress(includeStudyProgress: Boolean) {
+        draftState.update { state ->
+            state.copy(includeStudyProgress = includeStudyProgress, errorMessage = "")
         }
     }
 
@@ -638,6 +654,7 @@ private fun restoreWorkspacePackageExportDraftAfterPreviewFailure(
 ): WorkspaceExportDraftState {
     if (preservedDraft == null) {
         return state.copy(
+            includeStudyProgress = false,
             packagePreview = null,
             packagePreviewIdentity = null,
             packageMetadataDraft = emptyWorkspacePackageExportMetadataDraft(),
@@ -670,9 +687,11 @@ private fun makePackagePreviewIdentity(cloudSettings: CloudSettings): WorkspaceP
     }
     val activeWorkspaceId: String = cloudSettings.activeWorkspaceId?.trim()?.ifEmpty { null } ?: return null
     val installationId: String = cloudSettings.installationId.trim().ifEmpty { null } ?: return null
+    val userId: String = cloudSettings.linkedUserId?.trim()?.ifEmpty { null } ?: return null
     return WorkspacePackageExportPreviewIdentity(
         activeWorkspaceId = activeWorkspaceId,
-        installationId = installationId
+        installationId = installationId,
+        userId = userId
     )
 }
 

@@ -896,6 +896,8 @@ const viCatalog: TranslationCatalog = {
     subtitle: "Tải gói di động cho không gian làm việc này.",
     workspaceUnavailable: "Không gian làm việc không khả dụng",
     ankiDeckNameLabel: "Tên bộ thẻ",
+    ankiIncludeStudyProgress: "Bao gồm tiến độ học",
+    ankiIncludeStudyProgressDescription: "Xuất lịch và lịch sử ôn tập.",
     ankiEmptySelection: "Không có thẻ để xuất. Hãy thay đổi các nhãn đã chọn hoặc thêm thẻ.",
     packageDescription: "Xem trước thẻ đang hoạt động, metadata, nhãn và media được tham chiếu trước khi tải xuống.",
     packageExportSuccess: "Đã bắt đầu tải {{filename}}.",
@@ -941,7 +943,7 @@ const viCatalog: TranslationCatalog = {
       start: "Bắt đầu nhập",
       invalidFile: "“{{file}}” không phải là tệp xuất {{source}} dùng được. Hãy chọn tệp {{formats}} không rỗng.",
       otherInvalidFile: "“{{file}}” không phải là tệp được hỗ trợ. Hãy chọn tệp {{formats}} không rỗng.",
-      fileTooLarge: "“{{file}}” vượt quá {{limit}} MiB. Hãy chọn tệp xuất nhỏ hơn.",
+      fileTooLarge: "“{{file}}” vượt quá {{limit}} MB. Hãy chọn tệp xuất nhỏ hơn.",
       request: "Hãy nhập thẻ từ {{source}} vào không gian làm việc này.",
       otherRequest: "Hãy nhập thẻ từ các tệp đính kèm vào không gian làm việc này.",
       chatChanged: "Cuộc trò chuyện đang mở đã thay đổi. Hãy quay lại thư viện và bắt đầu nhập lại.",
@@ -1348,6 +1350,10 @@ const viCatalog: TranslationCatalog = {
     title: "Thẻ",
   },
   cardForm: {
+    status: {
+      active: "Đang hoạt động",
+      suspended: "Đã tạm dừng",
+    },
     actions: {
       back: "Quay lại",
       delete: "Xóa thẻ",

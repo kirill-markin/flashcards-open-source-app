@@ -1,12 +1,11 @@
 import {
   transactionWithWorkspaceScope,
+  transactionWithWorkspaceScopeReadOnly,
   type DatabaseExecutor,
   type WorkspaceDatabaseScope,
 } from "../../database";
 import { isEligibleChatGuestInExecutor, type ChatGuestCredential } from "../customInstructions";
-import {
-  recoverStaleRunWithExecutor,
-} from "./finalization";
+import { getStaleChatSessionRunId, recoverStaleRunWithExecutor } from "./finalization";
 import {
   claimChatLiveAttachOwnershipWithExecutor,
   selectChatRunWithExecutor,
@@ -23,8 +22,10 @@ import {
   listChatMessagesLatestWithExecutor,
   resolveLatestOrCreateChatSessionWithExecutor,
   resolveRequestedOrCreateChatSessionWithExecutor,
+  selectRequestedChatSessionWithExecutor,
   type ChatSessionSnapshot,
 } from "../store";
+import { selectLatestChatSessionWithExecutor } from "../store/sessionService";
 
 function toEpochMillisOrNull(value: string | null): number | null {
   if (value === null) {
@@ -43,10 +44,17 @@ function toLiveAttachSeq(value: string): number {
   return liveAttachSeq;
 }
 
-/**
- * Reads a running session under its row lock. Every writer that ends a run updates this row in the
- * same transaction, so the snapshot and any later read in the caller's transaction see one state.
- */
+async function readLockedRecoveredChatSessionSnapshotWithExecutor(
+  executor: DatabaseExecutor,
+  scope: WorkspaceDatabaseScope,
+  sessionId: string,
+  includeCustomInstructions: boolean,
+): Promise<ChatSessionSnapshot> {
+  const lockedSession = await selectSessionForUpdateWithExecutor(executor, scope, sessionId);
+  await recoverStaleRunWithExecutor(executor, scope, lockedSession);
+  return getChatSessionSnapshotWithExecutor(executor, scope, sessionId, includeCustomInstructions);
+}
+
 async function readRecoveredChatSessionSnapshotWithExecutor(
   executor: DatabaseExecutor,
   scope: WorkspaceDatabaseScope,
@@ -65,18 +73,52 @@ async function readRecoveredChatSessionSnapshotWithExecutor(
     }
   }
 
-  const lockedSession = await selectSessionForUpdateWithExecutor(executor, scope, session.session_id);
-  await recoverStaleRunWithExecutor(executor, scope, lockedSession);
-  return getChatSessionSnapshotWithExecutor(executor, scope, session.session_id, includeCustomInstructions);
+  return readLockedRecoveredChatSessionSnapshotWithExecutor(executor, scope, session.session_id, includeCustomInstructions);
+}
+
+async function readChatSessionWithRecovery<Result>(
+  scope: WorkspaceDatabaseScope,
+  sessionId: string | undefined,
+  guestCredential: ChatGuestCredential | undefined,
+  read: (executor: DatabaseExecutor, snapshot: ChatSessionSnapshot) => Promise<Result>,
+): Promise<Result> {
+  // Guest instruction access must hold the credential row through the read.
+  if (guestCredential !== undefined) {
+    return transactionWithWorkspaceScope(scope, async (executor) =>
+      read(executor, await readRecoveredChatSessionSnapshotWithExecutor(executor, scope, sessionId, guestCredential)));
+  }
+
+  // A single MVCC snapshot keeps run state and messages consistent while the worker or Stop writes.
+  const observed = await transactionWithWorkspaceScopeReadOnly<
+    Readonly<{ result: Result }> | Readonly<{ staleSessionId: string | undefined }>
+  >(scope, async (executor) => {
+    const session = sessionId === undefined
+      ? await selectLatestChatSessionWithExecutor(executor, scope)
+      : await selectRequestedChatSessionWithExecutor(executor, scope, sessionId);
+    if (session === null || getStaleChatSessionRunId(session, Date.now()) !== null) {
+      return { staleSessionId: session?.session_id };
+    }
+
+    const snapshot = await getChatSessionSnapshotWithExecutor(executor, scope, session.session_id, true);
+    return { result: await read(executor, snapshot) };
+  });
+  if ("result" in observed) {
+    return observed.result;
+  }
+
+  return transactionWithWorkspaceScope(scope, async (executor) => {
+    const snapshot = observed.staleSessionId === undefined
+      ? await readRecoveredChatSessionSnapshotWithExecutor(executor, scope, sessionId, undefined)
+      : await readLockedRecoveredChatSessionSnapshotWithExecutor(executor, scope, observed.staleSessionId, true);
+    return read(executor, snapshot);
+  });
 }
 
 async function readRecoveredChatSessionWithExecutor(
   executor: DatabaseExecutor,
   scope: WorkspaceDatabaseScope,
-  sessionId: string | undefined,
-  guestCredential: ChatGuestCredential | undefined,
+  snapshot: ChatSessionSnapshot,
 ): Promise<RecoveredChatSession> {
-  const snapshot = await readRecoveredChatSessionSnapshotWithExecutor(executor, scope, sessionId, guestCredential);
   return {
     snapshot,
     latestMessagesPage: snapshot.runState === "running"
@@ -94,21 +136,18 @@ export async function getRecoveredChatSessionSnapshot(
   sessionId?: string,
   guestCredential?: ChatGuestCredential,
 ): Promise<ChatSessionSnapshot> {
-  return transactionWithWorkspaceScope({ userId, workspaceId }, async (executor) =>
-    readRecoveredChatSessionSnapshotWithExecutor(executor, { userId, workspaceId }, sessionId, guestCredential));
+  return readChatSessionWithRecovery({ userId, workspaceId }, sessionId, guestCredential, async (_executor, snapshot) => snapshot);
 }
 
-/**
- * Returns a recovered session snapshot together with the latest messages read in the same locked state.
- */
 export async function getRecoveredChatSession(
   userId: string,
   workspaceId: string,
   sessionId: string | undefined,
   guestCredential?: ChatGuestCredential,
 ): Promise<RecoveredChatSession> {
-  return transactionWithWorkspaceScope({ userId, workspaceId }, async (executor) =>
-    readRecoveredChatSessionWithExecutor(executor, { userId, workspaceId }, sessionId, guestCredential));
+  const scope = { userId, workspaceId };
+  return readChatSessionWithRecovery(scope, sessionId, guestCredential, (executor, snapshot) =>
+    readRecoveredChatSessionWithExecutor(executor, scope, snapshot));
 }
 
 /**
@@ -122,13 +161,12 @@ export async function getRecoveredPaginatedSession(
   beforeCursor: number | undefined,
   guestCredential?: ChatGuestCredential,
 ): Promise<RecoveredPaginatedSession> {
-  return transactionWithWorkspaceScope({ userId, workspaceId }, async (executor) => {
-    const scope = { userId, workspaceId };
-    const recoveredSession = await readRecoveredChatSessionWithExecutor(executor, scope, sessionId, guestCredential);
-    const resolvedSessionId = recoveredSession.snapshot.sessionId;
+  const scope = { userId, workspaceId };
+  return readChatSessionWithRecovery(scope, sessionId, guestCredential, async (executor, snapshot) => {
+    const recoveredSession = await readRecoveredChatSessionWithExecutor(executor, scope, snapshot);
     const page = beforeCursor === undefined
-      ? await listChatMessagesLatestWithExecutor(executor, scope, resolvedSessionId, limit)
-      : await listChatMessagesBeforeWithExecutor(executor, scope, resolvedSessionId, beforeCursor, limit);
+      ? await listChatMessagesLatestWithExecutor(executor, scope, snapshot.sessionId, limit)
+      : await listChatMessagesBeforeWithExecutor(executor, scope, snapshot.sessionId, beforeCursor, limit);
 
     return {
       ...recoveredSession,

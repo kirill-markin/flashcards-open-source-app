@@ -3,8 +3,10 @@
  * The server reconstructs provider input from persisted messages instead of trusting client-owned transcripts.
  */
 import type OpenAI from "openai";
+import { z } from "zod";
 import type { ContentPart, FileContentPart, ImageContentPart } from "../../types";
 import {
+  buildChatBulkAuthoringGuide,
   buildCurrentDatetimeLine,
   buildSystemInstructions,
   CUSTOM_INSTRUCTIONS_MESSAGE_LABEL,
@@ -29,9 +31,44 @@ import {
   type ServerChatMessage,
   type StoredOpenAIReplayItem,
 } from "../replayItems";
+import { createToolSuccessResult } from "../tools/toolResults";
 
 type OpenAIInputItem = OpenAI.Responses.ResponseInputItem;
 type OpenAIInputContent = OpenAI.Responses.ResponseInputMessageContentList[number];
+
+const replayedBulkGuideSchema = z.object({
+  ok: z.literal(true),
+  tool: z.literal("get_guide"),
+  data: z.object({ topic: z.literal("bulk_authoring"), guide: z.string() }),
+});
+
+function refreshBulkGuide(item: OpenAIInputItem, keyedSandboxSql: boolean): OpenAIInputItem {
+  if (item.type !== "function_call_output" || typeof item.output !== "string"
+    || !item.output.startsWith('{"ok":true,"tool":"get_guide",')
+  ) {
+    return item;
+  }
+
+  let envelope: unknown;
+  try {
+    envelope = JSON.parse(item.output);
+  } catch {
+    return item;
+  }
+
+  const result = replayedBulkGuideSchema.safeParse(envelope);
+  if (!result.success) {
+    return item;
+  }
+
+  return {
+    ...item,
+    output: createToolSuccessResult(result.data.tool, {
+      topic: result.data.data.topic,
+      guide: buildChatBulkAuthoringGuide(keyedSandboxSql),
+    }),
+  };
+}
 
 /** A ZIP can yield hundreds of files; the attachment line names the first few. */
 const maximumManifestDerivedPaths = 10;
@@ -219,13 +256,14 @@ function sliceHistoryFromLatestCompaction(
 export function placeSystemPrompt(
   replayedItems: ReadonlyArray<OpenAIInputItem>,
   generatedImageEligible: boolean,
+  keyedSandboxSql: boolean,
   clientApp: ChatClientApp | null,
   customInstructions: string | null,
 ): Array<OpenAIInputItem> {
   const promptItems: Array<OpenAIInputItem> = [{
     role: "system",
     type: "message",
-    content: buildSystemInstructions(generatedImageEligible, clientApp),
+    content: buildSystemInstructions(generatedImageEligible, keyedSandboxSql, clientApp),
   }];
   if (customInstructions !== null) {
     promptItems.push({
@@ -234,12 +272,13 @@ export function placeSystemPrompt(
       content: `${CUSTOM_INSTRUCTIONS_MESSAGE_LABEL}:\n${customInstructions}`,
     });
   }
-  const [firstItem, ...laterItems] = replayedItems;
+  const currentReplay = replayedItems.map((item) => refreshBulkGuide(item, keyedSandboxSql));
+  const [firstItem, ...laterItems] = currentReplay;
   if (firstItem !== undefined && firstItem.type === "compaction") {
     return [firstItem, ...promptItems, ...laterItems];
   }
 
-  return [...promptItems, ...replayedItems];
+  return [...promptItems, ...currentReplay];
 }
 
 /** Tells the model that a reply ended in an error and why; the error has no OpenAI output to replay. */
@@ -419,6 +458,7 @@ export async function buildChatCompletionInputWithBudget(
   sessionId: string,
   timezone: string,
   generatedImageEligible: boolean,
+  keyedSandboxSql: boolean,
   clientApp: ChatClientApp | null,
   customInstructions: string | null,
   fileDerivatives: ChatFileDerivativeIndex,
@@ -449,7 +489,7 @@ export async function buildChatCompletionInputWithBudget(
     historyItems.push(await buildUserInputMessage(sessionId, fileDerivatives, message.content));
   }
 
-  const input = placeSystemPrompt(historyItems, generatedImageEligible, clientApp, customInstructions);
+  const input = placeSystemPrompt(historyItems, generatedImageEligible, keyedSandboxSql, clientApp, customInstructions);
   input.push({
     role: "system",
     type: "message",
@@ -469,6 +509,7 @@ export async function buildChatCompletionInput(
   sessionId: string,
   timezone: string,
   generatedImageEligible: boolean,
+  keyedSandboxSql: boolean,
   clientApp: ChatClientApp | null,
   customInstructions: string | null,
   fileDerivatives: ChatFileDerivativeIndex,
@@ -479,6 +520,7 @@ export async function buildChatCompletionInput(
     sessionId,
     timezone,
     generatedImageEligible,
+    keyedSandboxSql,
     clientApp,
     customInstructions,
     fileDerivatives,

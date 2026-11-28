@@ -1,5 +1,11 @@
 package com.flashcardsopensourceapp.data.local.model.media
 
+import org.intellij.markdown.MarkdownElementTypes
+import org.intellij.markdown.ast.ASTNode
+import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
+import org.intellij.markdown.parser.CancellationToken
+import org.intellij.markdown.parser.MarkdownParser
+
 private const val managedMediaAssetSchemePrefix: String = "fcasset:"
 private const val managedImageFallbackAltText: String = "Image"
 private val managedMediaAssetReferenceRegex: Regex = Regex("""fcasset:([^\s)]+)""")
@@ -14,6 +20,101 @@ data class ManagedMediaReference(
     val mediaAssetId: String,
     val state: ManagedMediaReferenceState
 )
+
+private val managedAngleDestinationSchemeRegex = Regex(
+    """<fcasset:(?=[^\s<>]+>)""", RegexOption.IGNORE_CASE
+)
+
+data class ManagedImageMarkdownMatch(
+    val reference: ManagedMediaReference,
+    val label: String,
+    val markdownRange: IntRange,
+    val destination: String,
+    val destinationRange: IntRange
+)
+
+fun findManagedImageMarkdownMatches(text: String): List<ManagedImageMarkdownMatch> {
+    if ('!' !in text || !text.contains(managedMediaAssetSchemePrefix, ignoreCase = true)) return emptyList()
+
+    // Prevent autolink tokenization of angle-wrapped destinations without shifting source offsets.
+    val parserText: CharSequence = managedAngleDestinationSchemeRegex.replace(text) { it.value.dropLast(1) + "§" }
+    val root = MarkdownParser(
+        flavour = GFMFlavourDescriptor(),
+        assertionsEnabled = true,
+        cancellationToken = CancellationToken.NonCancellable
+    ).buildMarkdownTreeFromString(parserText)
+    return buildList { collectManagedImages(node = root, text = text, matches = this) }
+}
+
+private fun collectManagedImages(
+    node: ASTNode,
+    text: String,
+    matches: MutableList<ManagedImageMarkdownMatch>
+) {
+    if (node.type != MarkdownElementTypes.IMAGE) {
+        for (child in node.children) {
+            collectManagedImages(node = child, text = text, matches = matches)
+        }
+        return
+    }
+
+    val link = node.children.firstOrNull { it.type == MarkdownElementTypes.INLINE_LINK } ?: return
+    val label = link.children.firstOrNull { it.type == MarkdownElementTypes.LINK_TEXT } ?: return
+    val destinationNode = link.children.firstOrNull { it.type == MarkdownElementTypes.LINK_DESTINATION } ?: return
+    val isAngleWrapped = text[destinationNode.startOffset] == '<' && text[destinationNode.endOffset - 1] == '>'
+    val angleOffset = if (isAngleWrapped) 1 else 0
+    val destinationRange = (destinationNode.startOffset + angleOffset) until (destinationNode.endOffset - angleOffset)
+    val destination = text.substring(destinationRange)
+    val reference = parseManagedMediaReference(reference = destination) ?: return
+    matches.add(
+        ManagedImageMarkdownMatch(
+            reference = reference,
+            label = text.substring(label.startOffset + 1, label.endOffset - 1),
+            markdownRange = node.startOffset until node.endOffset,
+            destination = destination,
+            destinationRange = destinationRange
+        )
+    )
+}
+
+fun managedImageStateReplacements(
+    savedText: String,
+    draftText: String,
+    currentText: String
+): List<Pair<IntRange, String>> {
+    if (savedText == currentText) return emptyList()
+
+    val savedDestinations = findManagedImageMarkdownMatches(savedText)
+        .map(ManagedImageMarkdownMatch::destination).toSet()
+    val currentDestinationsByAssetId = findManagedImageMarkdownMatches(currentText)
+        .groupBy { match -> match.reference.mediaAssetId }
+
+    return findManagedImageMarkdownMatches(draftText).asReversed().mapNotNull { draft ->
+        if (draft.destination !in savedDestinations || draft.reference.state == ManagedMediaReferenceState.READY) {
+            return@mapNotNull null
+        }
+        val readyDestination = "$managedMediaAssetSchemePrefix${draft.reference.mediaAssetId}"
+        val pendingDestination = "$readyDestination?state=pending"
+        val failedDestination = "$readyDestination?state=failed"
+        val lifecycleDestinations = setOf(readyDestination, pendingDestination, failedDestination)
+        if (draft.destination !in lifecycleDestinations) return@mapNotNull null
+
+        val currentDestination = currentDestinationsByAssetId[draft.reference.mediaAssetId]
+            ?.map(ManagedImageMarkdownMatch::destination)?.distinct()?.singleOrNull()
+        if (currentDestination == null || currentDestination == draft.destination ||
+            currentDestination !in lifecycleDestinations
+        ) {
+            return@mapNotNull null
+        }
+        draft.destinationRange to currentDestination
+    }
+}
+
+internal fun mergeManagedImageStates(savedText: String?, draftText: String, currentText: String): String {
+    if (savedText == null) return draftText
+    return managedImageStateReplacements(savedText = savedText, draftText = draftText, currentText = currentText)
+        .fold(draftText) { text, (range, replacement) -> text.replaceRange(range, replacement) }
+}
 
 fun managedImageMarkdownReference(
     mediaAssetId: String,

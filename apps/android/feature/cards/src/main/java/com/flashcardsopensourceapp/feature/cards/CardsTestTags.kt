@@ -54,3 +54,5 @@ fun cardTextEditorManagedMediaPreviewItemTag(mediaAssetId: String): String {
 fun libraryImportSourceRowTag(sourceId: String): String {
     return "library_import_${sourceId}_row"
 }
+
+const val cardEditorStatusSwitchTag = "card-editor-status-switch"

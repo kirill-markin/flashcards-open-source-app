@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "ಬೆಂಬಲವಿಲ್ಲದ ಫೈಲ್ ಪ್ರಕಾರ: .%@";
 "ai.attachment.error.cameraUnavailable" = "ಈ ಸಾಧನದಲ್ಲಿ ಕ್ಯಾಮೆರಾ ಲಭ್ಯವಿಲ್ಲ.";
 "ai.attachment.error.photoUnavailable" = "ಈ ಸಾಧನದಲ್ಲಿ ಫೋಟೋ ಪ್ರವೇಶ ಲಭ್ಯವಿಲ್ಲ.";
-"ai.attachment.error.fileTooLarge" = "ಫೈಲ್ ತುಂಬಾ ದೊಡ್ಡದು. ಫೈಲ್‌ಗಳು ಗರಿಷ್ಠ 30 MB ಮತ್ತು ಚಿತ್ರಗಳು ಗರಿಷ್ಠ 10 MB ಇರಬಹುದು.";
+"ai.attachment.error.fileTooLarge" = "ಫೈಲ್ ತುಂಬಾ ದೊಡ್ಡದು. ಫೈಲ್‌ಗಳು ಗರಿಷ್ಠ 100 MB ಮತ್ತು ಚಿತ್ರಗಳು ಗರಿಷ್ಠ 10 MB ಇರಬಹುದು.";
 "ai.attachment.error.imageEncodeFailed" = "ಆಯ್ದ ಫೋಟೋ ಸಿದ್ಧಪಡಿಸಲಾಗಲಿಲ್ಲ.";
 "ai.attachment.error.imageDimensionsInvalid" = "ಆಯ್ದ ಫೋಟೋ ಓದಲಾಗಲಿಲ್ಲ.";
 "ai.attachment.error.tooManyFiles" = "ಒಂದು ಸಂದೇಶದಲ್ಲಿ ಗರಿಷ್ಠ 10 ಫೈಲ್‌ಗಳು ಮತ್ತು ಚಿತ್ರಗಳನ್ನು ಸೇರಿಸಬಹುದು. ಅವುಗಳಲ್ಲಿ ಕೆಲವನ್ನು ತೆಗೆದುಹಾಕಿ, ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "ಸಕ್ರಿಯ ಕಾರ್ಡ್‌ಗಳು, ಟ್ಯಾಗ್‌ಗಳು ಮತ್ತು ಉಲ್ಲೇಖಿತ ಮಾಧ್ಯಮವನ್ನು flashcards.zip ಆಗಿ ರಫ್ತು ಮಾಡಿ.";
 "settings.workspace.export.package.previewing" = "ಮುನ್ನೋಟ ಸಿದ್ಧವಾಗುತ್ತಿದೆ...";
 "settings.workspace.export.package.preview" = "ಪ್ಯಾಕೇಜ್ ರಫ್ತಿನ ಮುನ್ನೋಟ";
+"settings.workspace.export.anki.includeStudyProgress" = "ಅಧ್ಯಯನದ ಪ್ರಗತಿಯನ್ನು ಸೇರಿಸಿ";
+"settings.workspace.export.anki.includeStudyProgress.description" = "ಪುನರಾವರ್ತನೆಯ ವೇಳಾಪಟ್ಟಿ ಮತ್ತು ಇತಿಹಾಸವನ್ನು ರಫ್ತು ಮಾಡುತ್ತದೆ.";
 "settings.workspace.export.package.metadata.section" = "ಮೆಟಾಡೇಟಾ";
 "settings.workspace.export.package.metadata.label" = "ಲೇಬಲ್";
 "settings.workspace.export.package.metadata.author" = "ಲೇಖಕ";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "ಕಡತಗಳನ್ನು ಆಯ್ಕೆಮಾಡಿ";
 "settings.workspace.import.aiImport.invalidFile" = "“%1$@” ಬಳಸಬಹುದಾದ %2$@ ರಫ್ತು ಕಡತವಲ್ಲ. ಖಾಲಿಯಲ್ಲದ %3$@ ಕಡತವನ್ನು ಆಯ್ಕೆಮಾಡಿ.";
 "settings.workspace.import.aiImport.invalidFileOther" = "“%1$@” ಬೆಂಬಲಿತ ಕಡತವಲ್ಲ. ಖಾಲಿಯಲ್ಲದ %2$@ ಕಡತವನ್ನು ಆಯ್ಕೆಮಾಡಿ.";
-"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” ಗಾತ್ರ %2$d MiB ಮೀರಿದೆ. ಚಿಕ್ಕ ರಫ್ತು ಕಡತವನ್ನು ಆಯ್ಕೆಮಾಡಿ.";
+"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” ಗಾತ್ರ %2$d MB ಮೀರಿದೆ. ಚಿಕ್ಕ ರಫ್ತು ಕಡತವನ್ನು ಆಯ್ಕೆಮಾಡಿ.";
 "settings.workspace.import.aiImport.request" = "%@ ನಿಂದ ಕಾರ್ಡ್‌ಗಳನ್ನು ಈ ಕಾರ್ಯಸ್ಥಳಕ್ಕೆ ಆಮದು ಮಾಡಿ.";
 "settings.workspace.import.aiImport.requestOther" = "ಲಗತ್ತಿಸಿದ ಕಡತಗಳಿಂದ ಕಾರ್ಡ್‌ಗಳನ್ನು ಈ ಕಾರ್ಯಸ್ಥಳಕ್ಕೆ ಆಮದು ಮಾಡಿ.";
 "settings.workspace.import.aiImport.waiting" = "ಆಮದು ಆರಂಭವಾಗಲು ಕಾಯಲಾಗುತ್ತಿದೆ…";

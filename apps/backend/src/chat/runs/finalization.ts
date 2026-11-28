@@ -164,29 +164,31 @@ export async function finalizeInterruptedRunWithExecutor(
   );
 }
 
+export function getStaleChatSessionRunId(session: ChatSessionRow, now: number): string | null {
+  if (session.status !== "running" || session.active_run_id === null) {
+    return null;
+  }
+
+  const heartbeatAt = session.active_run_heartbeat_at === null
+    ? null
+    : new Date(session.active_run_heartbeat_at).getTime();
+  return isChatRunHeartbeatStale(heartbeatAt, now) ? session.active_run_id : null;
+}
+
 /**
- * Repairs a run only after its heartbeat is stale enough that no worker is
- * expected to still own it.
- * This is the only by-design recovery path that may finalize an abandoned run
- * after a real worker disappearance.
+ * Repairs a run only after its heartbeat is stale enough that no worker is expected to still own it.
  */
 export async function recoverStaleRunWithExecutor(
   executor: DatabaseExecutor,
   scope: WorkspaceDatabaseScope,
   session: ChatSessionRow,
 ): Promise<boolean> {
-  if (session.status !== "running" || session.active_run_id === null) {
+  const staleRunId = getStaleChatSessionRunId(session, Date.now());
+  if (staleRunId === null) {
     return false;
   }
 
-  const heartbeatAt = session.active_run_heartbeat_at === null
-    ? null
-    : new Date(session.active_run_heartbeat_at).getTime();
-  if (!isChatRunHeartbeatStale(heartbeatAt, Date.now())) {
-    return false;
-  }
-
-  const run = await selectChatRunForUpdateWithExecutor(executor, scope, session.active_run_id);
+  const run = await selectChatRunForUpdateWithExecutor(executor, scope, staleRunId);
   if (run === null || (run.status !== "queued" && run.status !== "running")) {
     await updateChatSessionRunStateWithExecutor(executor, scope, session.session_id, "interrupted", null, null);
     await clearActiveChatComposerSuggestionGenerationWithExecutor(

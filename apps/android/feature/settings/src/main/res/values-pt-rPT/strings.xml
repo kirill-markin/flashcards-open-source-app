@@ -499,6 +499,8 @@
     <string name="settings_export_anki_body">Exporte os cartões ativos, as etiquetas incluídas e o conteúdo multimédia referenciado como novos cartões Anki.</string>
     <string name="settings_export_anki_empty">Não há cartões para exportar. Adicione um cartão ou altere a seleção e volte a pré-visualizar.</string>
     <string name="settings_export_anki_deck_name">Nome do baralho</string>
+    <string name="settings_export_anki_include_study_progress">Incluir o progresso do estudo</string>
+    <string name="settings_export_anki_include_study_progress_body">Exporta o calendário e o histórico das revisões.</string>
     <string name="settings_export_anki_save">Guardar flashcards.apkg</string>
     <string name="settings_export_anki_share">Partilhar flashcards.apkg</string>
     <string name="settings_export_package_summary">Exportar um pacote ZIP do Nibomo</string>

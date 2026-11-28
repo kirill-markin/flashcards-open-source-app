@@ -72,6 +72,7 @@ internal fun makePinnedReviewDraftState(
         ratingRevision = 0L,
         committedCountRatings = emptyMap(),
         optimisticPreparedCurrentCard = optimisticPreparedCurrentCard,
+        previewGeneration = 0L,
         previewCards = emptyList(),
         nextPreviewOffset = 0,
         hasMorePreviewCards = true,

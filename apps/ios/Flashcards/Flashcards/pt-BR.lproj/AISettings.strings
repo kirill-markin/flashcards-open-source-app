@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "Tipo de arquivo não compatível: .%@";
 "ai.attachment.error.cameraUnavailable" = "A câmera não está disponível neste dispositivo.";
 "ai.attachment.error.photoUnavailable" = "O acesso às fotos não está disponível neste dispositivo.";
-"ai.attachment.error.fileTooLarge" = "O arquivo é grande demais. Os arquivos podem ter no máximo 30 MB, e as imagens, no máximo 10 MB.";
+"ai.attachment.error.fileTooLarge" = "O arquivo é grande demais. Os arquivos podem ter no máximo 100 MB, e as imagens, no máximo 10 MB.";
 "ai.attachment.error.imageEncodeFailed" = "Não foi possível preparar a foto selecionada.";
 "ai.attachment.error.imageDimensionsInvalid" = "Não foi possível ler a foto selecionada.";
 "ai.attachment.error.tooManyFiles" = "Uma mensagem pode incluir no máximo 10 arquivos e imagens. Remova alguns e tente novamente.";
@@ -756,6 +756,8 @@
 "settings.workspace.export.package.description" = "Exporte os cartões ativos, as etiquetas e as mídias referenciadas como flashcards.zip.";
 "settings.workspace.export.package.previewing" = "Gerando prévia...";
 "settings.workspace.export.package.preview" = "Pré-visualizar a exportação do pacote";
+"settings.workspace.export.anki.includeStudyProgress" = "Incluir o progresso dos estudos";
+"settings.workspace.export.anki.includeStudyProgress.description" = "Exporta o cronograma e o histórico de revisões.";
 "settings.workspace.export.package.metadata.section" = "Metadados";
 "settings.workspace.export.package.metadata.label" = "Rótulo";
 "settings.workspace.export.package.metadata.author" = "Autor";
@@ -802,7 +804,7 @@
 "settings.workspace.import.aiImport.choose" = "Escolher arquivos";
 "settings.workspace.import.aiImport.invalidFile" = "“%1$@” não é uma exportação válida de %2$@. Escolha um arquivo %3$@ que não esteja vazio.";
 "settings.workspace.import.aiImport.invalidFileOther" = "“%1$@” não é um arquivo compatível. Escolha um arquivo %2$@ que não esteja vazio.";
-"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” excede %2$d MiB. Escolha uma exportação menor.";
+"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” excede %2$d MB. Escolha uma exportação menor.";
 "settings.workspace.import.aiImport.request" = "Importe os cartões de %@ para este espaço de trabalho.";
 "settings.workspace.import.aiImport.requestOther" = "Importe os cartões dos arquivos anexados para este espaço de trabalho.";
 "settings.workspace.import.aiImport.waiting" = "Aguardando o início da importação…";

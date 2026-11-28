@@ -117,13 +117,21 @@ extension FlashcardsStore {
         try self.requireAppleSubscriptionIdentity(identity)
         let syncResult = try await self.withAppleSubscriptionSession(identity: identity) { session in
             try self.throwIfCustomGuestWorkspacePausedDuringSync(linkedSession: session)
+            let syncGeneration = self.cloudRuntime.syncGeneration
             let result: CloudSyncResult
             do {
                 result = try await self.cloudRuntime.runLinkedSync(linkedSession: session)
                 self.markUnrebuiltSyncWritesIfNeeded(syncResult: result)
             } catch {
+                try self.requireAppleSubscriptionIdentity(identity)
+                try self.cloudRuntime.checkSyncGeneration(syncGeneration)
                 self.hasUnrebuiltSyncWrites = true
-                throw error
+                throw try await self.failureErrorAfterRefreshingCommittedSyncWrites(
+                    error: error,
+                    linkedSession: session,
+                    now: Date(),
+                    syncGeneration: syncGeneration
+                )
             }
             try self.requireAppleSubscriptionIdentity(identity)
             self.applyPulledCloudEntitlement(syncResult: result, linkedSession: session)

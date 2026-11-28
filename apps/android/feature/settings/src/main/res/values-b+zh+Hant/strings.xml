@@ -513,6 +513,8 @@
     <string name="settings_export_anki_body">將使用中的卡片、已包含的標籤和引用的媒體匯出為新的 Anki 卡片。</string>
     <string name="settings_export_anki_empty">沒有可匯出的卡片。請新增卡片或變更所選卡片，再次預覽。</string>
     <string name="settings_export_anki_deck_name">牌組名稱</string>
+    <string name="settings_export_anki_include_study_progress">包含學習進度</string>
+    <string name="settings_export_anki_include_study_progress_body">匯出複習排程和複習記錄。</string>
     <string name="settings_export_anki_save">儲存 flashcards.apkg</string>
     <string name="settings_export_anki_share">分享 flashcards.apkg</string>
     <string name="settings_export_package_summary">匯出 Nibomo ZIP 套件</string>

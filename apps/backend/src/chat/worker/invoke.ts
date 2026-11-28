@@ -43,6 +43,7 @@ export type ChatWorkerInvocation = Readonly<{
   routeRequestId?: string | null;
   chatRequestId?: string | null;
   sessionId?: string | null;
+  keyedSandboxSql?: true;
   traceContext: BackendTraceCarrier | null;
 }>;
 
@@ -143,7 +144,11 @@ export async function invokeChatWorkerWithDependencies(
   dependencies: ChatWorkerInvocationDependencies,
 ): Promise<void> {
   assertTrustedChatWorkerInvocation(payload);
-  const invocation = createChatWorkerInvocation(payload, dependencies.getTraceCarrier());
+  const invocation: ChatWorkerInvocation = {
+    ...createChatWorkerInvocation(payload, dependencies.getTraceCarrier()),
+    // CloudFormation updates the sandbox and worker before this API starts dispatching keyed runs.
+    keyedSandboxSql: true,
+  };
   const command = createChatWorkerInvokeCommand(dependencies.getFunctionName(), invocation);
   await dependencies.sendCommand(command);
 }

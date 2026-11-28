@@ -17,7 +17,8 @@ import {
   ensureAIChatSyncReplicaWithDeadline,
 } from "../../../sync/identity/aiChatIdentity";
 import { listUserWorkspacesWithStatsForSelectedWorkspace } from "../../../workspaces";
-import { runChatSqlExecute, runChatSqlQuery } from "../../../aiTools/agentSql";
+import { runChatSqlExecute, runChatSqlExecuteWithReceipt, runChatSqlQuery } from "../../../aiTools/agentSql";
+import { readChatSqlBatchStatus } from "../../../aiTools/agentSql/chatBatchReceipt";
 import {
   DEFAULT_AGENT_TOOL_OPERATION_DEPENDENCIES,
   type AgentToolOperationDependencies,
@@ -42,7 +43,10 @@ import {
   type AgentReviewPayload,
 } from "../../../aiTools/toolRegistry/specs";
 import type { AgentToolContext, AgentToolSpec } from "../../../aiTools/toolRegistry/types";
+import { chatKeyedSqlRecovery } from "../../../chatSandbox/sqlBridge/batchKey";
 import { generateCardImage } from "../../cardImages";
+import { ChatRunClaimBusyError, InactiveChatRunClaimError, type ChatRunClaimFenceParams } from "../../runs/claimFence";
+import { buildChatBulkAuthoringGuide } from "../../shared";
 import {
   bindGeneratedCardImageAttemptPayload,
   reserveGeneratedCardImageAttempt,
@@ -73,6 +77,7 @@ import {
 
 export type OpenAIToolContext = GeneratedImageToolContext & Readonly<{
   toolCallId: string;
+  keyedSandboxSql: boolean;
   clientPlatform: ProductAnalyticsClientReportablePlatform | null;
   clientOsName: ProductAnalyticsOsName | null;
   clientDeviceType: ProductAnalyticsDeviceType | null;
@@ -613,16 +618,21 @@ function createSqlToolSuccessTelemetry(data: AgentSqlPayload, startedAt: number)
 }
 
 /** What a failed registry tool call answers with, carrying an `HttpError`'s `code` and `details`. */
-function createChatToolErrorPayload(toolName: string, error: unknown): ToolErrorPayload {
+function createChatToolErrorPayload(
+  toolName: string,
+  error: unknown,
+  sandboxBatchKey?: string,
+): ToolErrorPayload {
   const serializedError = serializeToolError(error);
+  const code = error instanceof HttpError ? error.code : null;
+  const hasReceiptStatusMessage = code === "CHAT_SANDBOX_SQL_BATCH_STATUS_TIMEOUT"
+    || code === "CHAT_SANDBOX_SQL_BATCH_STATUS_UNCONFIRMED";
   const toolError = {
     name: serializedError.name,
-    message: createAgentToolErrorMessage(
-      serializedError.message,
-      error instanceof HttpError ? error.code : null,
-      getChatToolFailureStatusCode(error),
-      { surface: "chat", toolName },
-    ),
+    message: hasReceiptStatusMessage ? serializedError.message
+      : sandboxBatchKey === undefined
+        ? createAgentToolErrorMessage(serializedError.message, code, getChatToolFailureStatusCode(error), { surface: "chat", toolName })
+        : createKeyedSqlErrorMessage(serializedError.message, code),
   };
 
   return error instanceof HttpError
@@ -634,15 +644,29 @@ function createChatToolErrorPayload(toolName: string, error: unknown): ToolError
     : { error: toolError };
 }
 
+function createKeyedSqlErrorMessage(message: string, code: string | null): string {
+  if (code === "DATABASE_COMMIT_OUTCOME_UNKNOWN") {
+    return `The database did not confirm whether this batch committed. ${chatKeyedSqlRecovery}`;
+  }
+  if (code === "QUERY_TIME_LIMIT_EXCEEDED") {
+    return `This attempt timed out and rolled back. Confirm that no attempt committed before splitting. ${chatKeyedSqlRecovery}`;
+  }
+  if (code === "SERVICE_UNAVAILABLE") {
+    return `${message} ${chatKeyedSqlRecovery}`;
+  }
+  return message;
+}
+
 /** The `{ ok: false }` envelope a failed SQL call answers with, echoing the statement it was sent. */
 function createSqlToolFailure(
   toolName: string,
   sql: string | null,
   error: unknown,
   startedAt: number,
+  sandboxBatchKey: string | undefined,
 ): SqlToolFailure {
   return {
-    output: createToolErrorResult(toolName, { sql, ...createChatToolErrorPayload(toolName, error) }),
+    output: createToolErrorResult(toolName, { sql, ...createChatToolErrorPayload(toolName, error, sandboxBatchKey) }),
     sqlTelemetry: {
       succeeded: false,
       errorCode: error instanceof HttpError ? error.code : null,
@@ -699,7 +723,7 @@ async function executeSqlChatToolCall(
       sqlTelemetry: createSqlToolSuccessTelemetry(result.data, startedAt),
     };
   } catch (error) {
-    const failure = createSqlToolFailure(spec.name, sql, error, startedAt);
+    const failure = createSqlToolFailure(spec.name, sql, error, startedAt, undefined);
     return {
       output: failure.output,
       isMutating,
@@ -713,7 +737,13 @@ async function executeSqlChatToolCall(
   }
 }
 
-export type ChatSandboxSqlKind = "query" | "execute";
+type ChatSandboxSqlRequestFields = Readonly<{ sql: string; workspaceId: string | null }>;
+
+export type ChatSandboxSqlRequest = ChatSandboxSqlRequestFields & (
+  | Readonly<{ kind: "query"; batchKey?: never }>
+  | Readonly<{ kind: "execute"; batchKey?: string }>
+  | Readonly<{ kind: "batchStatus"; batchKey: string }>
+);
 
 export type ChatSandboxSqlCall = Readonly<{
   /** The tool's JSON result, which the bridge answers with. */
@@ -735,32 +765,73 @@ const maximumChatSandboxReadOutputBytes = 4 * 1024 * 1024;
  * `MAX_TOOL_OUTPUT_CHARS`, because the command's code reads it rather than the model.
  */
 export async function executeChatSandboxSqlCall(
-  kind: ChatSandboxSqlKind,
-  sql: string,
-  explicitWorkspaceId: string | null,
-  session: Readonly<{ userId: string; workspaceId: string }>,
-  runClientDevice: AiChatRunClientDevice,
+  request: ChatSandboxSqlRequest,
+  claim: ChatRunClaimFenceParams,
+  runClientDevice: AiChatRunClientDevice | null,
 ): Promise<ChatSandboxSqlCall> {
-  const toolName = kind === "query" ? SQL_QUERY_TOOL_SPEC.name : SQL_EXECUTE_TOOL_SPEC.name;
+  const { kind, sql, workspaceId: explicitWorkspaceId, batchKey } = request;
+  const toolName = kind === "batchStatus"
+    ? "sql_batch_status"
+    : kind === "query" ? SQL_QUERY_TOOL_SPEC.name : SQL_EXECUTE_TOOL_SPEC.name;
   const startedAt = Date.now();
   try {
     const rawInput = explicitWorkspaceId === null ? { sql } : { sql, workspaceId: explicitWorkspaceId };
     const parsed = kind === "query"
       ? SQL_QUERY_TOOL_INPUT_SCHEMA.parse(rawInput)
       : SQL_EXECUTE_TOOL_INPUT_SCHEMA.parse(rawInput);
+    if (batchKey !== undefined && parsed.workspaceId !== undefined
+      && parsed.workspaceId.toLowerCase() !== claim.workspaceId
+    ) {
+      throw new HttpError(
+        400,
+        "A batch key is scoped to this chat's workspace. Omit workspaceId or use this chat's workspaceId.",
+        "CHAT_SANDBOX_SQL_BATCH_WORKSPACE",
+      );
+    }
     const workspaceId = await resolveAccessibleChatWorkspaceId(
-      { userId: session.userId, selectedWorkspaceId: session.workspaceId },
-      parsed.workspaceId,
+      { userId: claim.userId, selectedWorkspaceId: claim.workspaceId },
+      batchKey === undefined ? parsed.workspaceId : undefined,
     );
+    if (kind === "batchStatus") {
+      const status = await readChatSqlBatchStatus(claim, batchKey, sql);
+      return {
+        output: createToolSuccessResult(toolName, { workspaceId, batchKey, ...status }),
+        sqlTelemetry: {
+          succeeded: true,
+          errorCode: null,
+          errorClass: null,
+          dialectReason: null,
+          statementType: null,
+          statementCount: null,
+          rowOrAffectedCount: status.status === "committed" ? status.affectedCount : null,
+          durationMs: Date.now() - startedAt,
+        },
+      };
+    }
     const sqlContext = {
-      userId: session.userId,
+      userId: claim.userId,
       workspaceId,
-      selectedWorkspaceId: session.workspaceId,
+      selectedWorkspaceId: claim.workspaceId,
       connectionId: chatSqlConnectionId,
       surface: "chat-sandbox",
       caller: null,
     } as const;
     const operationDependencies = createChatSqlOperationDependencies(null, runClientDevice);
+    if (batchKey !== undefined) {
+      const result = await runChatSqlExecuteWithReceipt(sqlContext, sql, operationDependencies, {
+        claim,
+        batchKey,
+      });
+      return {
+        output: createToolSuccessResult(toolName, {
+          workspaceId,
+          batchKey,
+          affectedCount: result.data.affectedCountTotal,
+          replayed: result.replayed === true,
+        }),
+        sqlTelemetry: createSqlToolSuccessTelemetry(result.data, startedAt),
+      };
+    }
     const result = kind === "query"
       ? await runChatSqlQuery(sqlContext, parsed.sql, operationDependencies)
       : await runChatSqlExecute(sqlContext, parsed.sql, operationDependencies);
@@ -778,7 +849,22 @@ export async function executeChatSandboxSqlCall(
 
     return { output, sqlTelemetry: createSqlToolSuccessTelemetry(result.data, startedAt) };
   } catch (error) {
-    return createSqlToolFailure(toolName, sql, error, startedAt);
+    if (error instanceof InactiveChatRunClaimError || error instanceof ChatRunClaimBusyError) {
+      throw error;
+    }
+    if (kind === "batchStatus" && error instanceof HttpError
+      && (error.code === "QUERY_TIME_LIMIT_EXCEEDED" || error.code === "DATABASE_COMMIT_OUTCOME_UNKNOWN")
+    ) {
+      const statusError = new HttpError(
+        error.statusCode,
+        "The receipt check did not return a confirmed result. Retry tools.sql.batchStatus with the original key and byte-for-byte SQL.",
+        error.code === "QUERY_TIME_LIMIT_EXCEEDED" ? "CHAT_SANDBOX_SQL_BATCH_STATUS_TIMEOUT" : "CHAT_SANDBOX_SQL_BATCH_STATUS_UNCONFIRMED",
+        undefined,
+        error,
+      );
+      return createSqlToolFailure(toolName, sql, statusError, startedAt, undefined);
+    }
+    return createSqlToolFailure(toolName, sql, error, startedAt, kind === "execute" ? batchKey : undefined);
   }
 }
 
@@ -876,6 +962,19 @@ async function executeReviewChatToolCall(
   }
 }
 
+function createChatGuideToolSpec(keyedSandboxSql: boolean): typeof GET_GUIDE_TOOL_SPEC {
+  return {
+    ...GET_GUIDE_TOOL_SPEC,
+    async execute(context, rawInput) {
+      const result = await GET_GUIDE_TOOL_SPEC.execute(context, rawInput);
+      if (result.data.topic !== "bulk_authoring") {
+        return result;
+      }
+      return { data: { topic: result.data.topic, guide: buildChatBulkAuthoringGuide(keyedSandboxSql) } };
+    },
+  };
+}
+
 type ChatToolRunner = (
   rawArguments: string,
   context: OpenAIToolContext,
@@ -905,7 +1004,7 @@ const CHAT_TOOL_RUNNERS: Readonly<Record<string, ChatToolRunner | undefined>> = 
   [LIST_WORKSPACES_TOOL_SPEC.name]: (rawArguments, context, dependencies) =>
     executeReadOnlyChatToolCall(LIST_WORKSPACES_TOOL_SPEC, rawArguments, context, dependencies),
   [GET_GUIDE_TOOL_SPEC.name]: (rawArguments, context, dependencies) =>
-    executeReadOnlyChatToolCall(GET_GUIDE_TOOL_SPEC, rawArguments, context, dependencies),
+    executeReadOnlyChatToolCall(createChatGuideToolSpec(context.keyedSandboxSql), rawArguments, context, dependencies),
   [NEXT_REVIEW_CARD_TOOL_SPEC.name]: (rawArguments, context, dependencies) =>
     executeReviewChatToolCall(NEXT_REVIEW_CARD_TOOL_SPEC, rawArguments, context, dependencies),
   [REVEAL_ANSWER_TOOL_SPEC.name]: (rawArguments, context, dependencies) =>

@@ -1,9 +1,9 @@
 import type { EntitlementSnapshot } from "./entitlement";
 import type { MediaAsset, MediaAssetSnapshotPayload } from "./mediaAssets";
-import type { Card, CardMetadata, Deck, FsrsCardState, ReviewEvent, ReviewRating, WorkspaceSchedulerSettings } from "./study";
+import type { Card, CardMetadata, CardStatus, Deck, FsrsCardState, ReviewEvent, ReviewRating, WorkspaceSchedulerSettings } from "./study";
 
 export type SyncEntityType = "card" | "deck" | "workspace_scheduler_settings" | "review_event" | "media_asset";
-export type SyncAction = "upsert" | "append";
+export type SyncAction = "upsert" | "append" | "delete_guest_demo";
 export type LegacyEffortLevel = "fast" | "medium" | "long";
 
 export type LegacyDeckFilterDefinition = Readonly<{
@@ -12,32 +12,50 @@ export type LegacyDeckFilterDefinition = Readonly<{
   tags: ReadonlyArray<string>;
 }>;
 
+type CardUpsertPayload = Readonly<{
+  cardId: string;
+  frontText: string;
+  backText: string;
+  cardType?: string;
+  metadata?: CardMetadata;
+  status?: CardStatus;
+  tags: ReadonlyArray<string>;
+  effortLevel: LegacyEffortLevel;
+  dueAt: string | null;
+  createdAt: string;
+  reps: number;
+  lapses: number;
+  fsrsCardState: FsrsCardState;
+  fsrsStepIndex: number | null;
+  fsrsStability: number | null;
+  fsrsDifficulty: number | null;
+  fsrsLastReviewedAt: string | null;
+  fsrsScheduledDays: number | null;
+  deletedAt: string | null;
+}>;
+
+export type CardUpsertOperation = Readonly<{
+  operationId: string;
+  entityType: "card";
+  entityId: string;
+  action: "upsert";
+  clientUpdatedAt: string;
+}> & (
+  | Readonly<{ statusOnly?: never; payload: CardUpsertPayload }>
+  | Readonly<{ statusOnly: true; payload: CardUpsertPayload & Readonly<{ status: CardStatus }> }>
+);
+
 export type SyncPushOperation =
+  | CardUpsertOperation
   | Readonly<{
     operationId: string;
     entityType: "card";
     entityId: string;
-    action: "upsert";
+    action: "delete_guest_demo";
     clientUpdatedAt: string;
     payload: Readonly<{
-      cardId: string;
-      frontText: string;
-      backText: string;
-      cardType?: string;
-      metadata?: CardMetadata;
-      tags: ReadonlyArray<string>;
-      effortLevel: LegacyEffortLevel;
-      dueAt: string | null;
-      createdAt: string;
-      reps: number;
-      lapses: number;
-      fsrsCardState: FsrsCardState;
-      fsrsStepIndex: number | null;
-      fsrsStability: number | null;
-      fsrsDifficulty: number | null;
-      fsrsLastReviewedAt: string | null;
-      fsrsScheduledDays: number | null;
-      deletedAt: string | null;
+      expectedLastOperationId: string;
+      expectedClientUpdatedAt: string;
     }>;
   }>
   | Readonly<{
@@ -140,6 +158,7 @@ export type SyncBootstrapPullResult = Readonly<{
   nextCursor: string | null;
   hasMore: boolean;
   bootstrapHotChangeId: number;
+  observedHotChangeId?: number;
   remoteIsEmpty: boolean;
 }>;
 
@@ -153,6 +172,7 @@ export type SyncPullResult = Readonly<{
   entitlement?: EntitlementSnapshot;
   changes: ReadonlyArray<SyncChange>;
   nextHotChangeId: number;
+  observedHotChangeId?: number;
   hasMore: boolean;
 }>;
 

@@ -896,6 +896,8 @@ const arCatalog: TranslationCatalog = {
     subtitle: "نزّل حزمة محمولة لمساحة العمل هذه.",
     workspaceUnavailable: "مساحة العمل غير متاحة",
     ankiDeckNameLabel: "اسم المجموعة",
+    ankiIncludeStudyProgress: "تضمين تقدّم الدراسة",
+    ankiIncludeStudyProgressDescription: "يُصدّر جدول المراجعات وسجلّها.",
     ankiEmptySelection: "لا توجد بطاقات للتصدير. غيّر الوسوم المحددة أو أضف بطاقات.",
     packageDescription: "عاين البطاقات النشطة والبيانات الوصفية والوسوم والوسائط المشار إليها قبل التنزيل.",
     packageExportSuccess: "بدأ تنزيل {{filename}}.",
@@ -941,7 +943,7 @@ const arCatalog: TranslationCatalog = {
       start: "ابدأ الاستيراد",
       invalidFile: "الملف «{{file}}» ليس ملف تصدير صالحًا من {{source}}. اختر ملف ‎{{formats}} غير فارغ.",
       otherInvalidFile: "الملف «{{file}}» غير مدعوم. اختر ملف ‎{{formats}} غير فارغ.",
-      fileTooLarge: "يتجاوز حجم «{{file}}» حد {{limit}} MiB. اختر ملف تصدير أصغر.",
+      fileTooLarge: "يتجاوز حجم «{{file}}» حد {{limit}} MB. اختر ملف تصدير أصغر.",
       request: "استورد البطاقات من {{source}} إلى مساحة العمل هذه.",
       otherRequest: "استورد البطاقات من الملفات المرفقة إلى مساحة العمل هذه.",
       chatChanged: "تغيّرت الدردشة النشطة. ارجع إلى المكتبة وابدأ الاستيراد من جديد.",
@@ -1348,6 +1350,10 @@ const arCatalog: TranslationCatalog = {
     title: "البطاقات",
   },
   cardForm: {
+    status: {
+      active: "نشطة",
+      suspended: "موقوفة",
+    },
     actions: {
       back: "رجوع",
       delete: "حذف البطاقة",

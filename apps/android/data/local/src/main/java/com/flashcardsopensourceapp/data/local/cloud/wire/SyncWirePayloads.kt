@@ -11,6 +11,7 @@ import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceSchedul
 import com.flashcardsopensourceapp.data.local.model.cards.CardMetadata
 import com.flashcardsopensourceapp.data.local.model.cards.CardSourceMetadata
 import com.flashcardsopensourceapp.data.local.model.cards.CardSummary
+import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.sync.CardSyncPayload
 import com.flashcardsopensourceapp.data.local.model.cards.DeckFilterDefinition
 import com.flashcardsopensourceapp.data.local.model.sync.DeckSyncPayload
@@ -41,6 +42,8 @@ import java.time.ZoneId
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal const val outboxCardStatusOnlyKey: String = "statusOnly"
+
 private const val legacyFastEffortWireValue: String = "fast"
 private const val legacyMediumEffortTag: String = "medium"
 private const val legacyLongEffortTag: String = "long"
@@ -51,9 +54,16 @@ internal enum class LegacyEffortLevel {
     LONG
 }
 
-internal fun buildCardOutboxPayloadJson(card: CardEntity, tags: List<String>): JSONObject {
+internal fun buildCardOutboxPayloadJson(
+    card: CardEntity,
+    tags: List<String>,
+    status: CardStatus?,
+    reviewScheduleCardDelta: Int?
+): JSONObject {
     return JSONObject()
         .put("cardId", card.cardId)
+        .put("status", status?.wireValue)
+        .put("reviewScheduleCardDelta", reviewScheduleCardDelta)
         .put("frontText", card.frontText)
         .put("backText", card.backText)
         .put("cardType", normalizeCardType(rawValue = card.cardType))
@@ -139,6 +149,7 @@ internal fun buildCardBootstrapEntryJson(
                 .put("frontText", card.frontText)
                 .put("backText", card.backText)
                 .put("cardType", card.cardType)
+                .put("status", card.status.wireValue)
                 .put("metadata", buildCardMetadataJsonObject(metadata = card.metadata))
                 .put("tags", JSONArray(card.tags))
                 // TODO: Remove legacy effortLevel once the backend wire contract drops it.
@@ -226,19 +237,53 @@ internal fun buildReviewHistoryImportEventJson(reviewLog: ReviewLogEntity): JSON
         .put("reviewedAtServer", reviewLog.reviewedAtServerIso)
 }
 
+internal fun isStatusOnlyCardOutboxPayload(payload: JSONObject): Boolean {
+    return payload.optCloudBooleanOrNull(outboxCardStatusOnlyKey, "outbox.card.$outboxCardStatusOnlyKey") == true
+}
+
+internal fun buildGuestDemoCleanupPayloadJson(payload: SyncOperationPayload.GuestDemoCleanup): JSONObject {
+    return JSONObject()
+        .put("expectedLastOperationId", payload.expectedLastOperationId)
+        .put("expectedClientUpdatedAt", payload.expectedClientUpdatedAt)
+}
+
 internal fun decodeOutboxOperation(entry: OutboxEntryEntity): SyncOperation {
     val payloadJson = JSONObject(entry.payloadJson)
     val entityType = parseSyncEntityType(entry.entityType)
+    val action = parseSyncAction(entry.operationType)
+    if (action == SyncAction.DELETE_GUEST_DEMO) {
+        require(entityType == SyncEntityType.CARD) {
+            "Guest demo cleanup outbox entry '${entry.outboxEntryId}' must target a card."
+        }
+        return SyncOperation(
+            operationId = entry.outboxEntryId,
+            entityType = entityType,
+            entityId = entry.entityId,
+            action = action,
+            clientUpdatedAt = entry.clientUpdatedAtIso,
+            statusOnly = false,
+            payload = SyncOperationPayload.GuestDemoCleanup(
+                expectedLastOperationId = payloadJson.requireCloudString(
+                    "expectedLastOperationId", "outbox.guestDemoCleanup.expectedLastOperationId"
+                ),
+                expectedClientUpdatedAt = payloadJson.requireCloudString(
+                    "expectedClientUpdatedAt", "outbox.guestDemoCleanup.expectedClientUpdatedAt"
+                )
+            )
+        )
+    }
     return SyncOperation(
         operationId = entry.outboxEntryId,
         entityType = entityType,
         entityId = entry.entityId,
-        action = parseSyncAction(entry.operationType),
+        action = action,
         clientUpdatedAt = entry.clientUpdatedAtIso,
+        statusOnly = entityType == SyncEntityType.CARD && isStatusOnlyCardOutboxPayload(payloadJson),
         payload = when (entityType) {
             SyncEntityType.CARD -> SyncOperationPayload.Card(
                 CardSyncPayload(
                     cardId = payloadJson.requireCloudString("cardId", "outbox.card.cardId"),
+                    status = parseOptionalCardStatus(payloadJson = payloadJson, fieldPath = "outbox.card"),
                     frontText = payloadJson.requireCloudString("frontText", "outbox.card.frontText"),
                     backText = payloadJson.requireCloudString("backText", "outbox.card.backText"),
                     cardType = parseCardPayloadCardType(payloadJson = payloadJson, fieldPath = "outbox.card"),
@@ -362,6 +407,7 @@ internal fun parseSyncAction(rawValue: String): SyncAction {
     return when (rawValue) {
         "upsert" -> SyncAction.UPSERT
         "append" -> SyncAction.APPEND
+        "delete_guest_demo" -> SyncAction.DELETE_GUEST_DEMO
         else -> throw IllegalArgumentException("Unsupported sync action: $rawValue")
     }
 }
@@ -441,6 +487,7 @@ internal fun SyncAction.toRemoteValue(): String {
     return when (this) {
         SyncAction.UPSERT -> "upsert"
         SyncAction.APPEND -> "append"
+        SyncAction.DELETE_GUEST_DEMO -> "delete_guest_demo"
     }
 }
 
@@ -515,6 +562,13 @@ internal fun buildLegacySyncDeckFilterDefinitionJsonObject(filterDefinition: Dec
         .put("effortLevels", JSONArray())
 }
 
+internal fun parseOptionalCardStatus(payloadJson: JSONObject, fieldPath: String): CardStatus? {
+    if (!payloadJson.has("status")) return null
+    val value = payloadJson.requireCloudString("status", "$fieldPath.status")
+    return CardStatus.entries.firstOrNull { status -> status.wireValue == value }
+        ?: throw CloudContractMismatchException("Cloud contract mismatch at $fieldPath.status: unexpected card status '$value'.")
+}
+
 internal fun toCardSummary(card: CardWithRelations): CardSummary {
     return CardSummary(
         cardId = card.card.cardId,
@@ -535,6 +589,7 @@ internal fun toCardSummary(card: CardWithRelations): CardSummary {
         fsrsDifficulty = card.card.fsrsDifficulty,
         fsrsLastReviewedAtMillis = card.card.fsrsLastReviewedAtMillis,
         fsrsScheduledDays = card.card.fsrsScheduledDays,
-        deletedAtMillis = card.card.deletedAtMillis
+        deletedAtMillis = card.card.deletedAtMillis,
+        status = card.card.status
     )
 }

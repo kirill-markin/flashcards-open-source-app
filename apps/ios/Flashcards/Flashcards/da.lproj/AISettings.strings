@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "Filtypen understøttes ikke: .%@";
 "ai.attachment.error.cameraUnavailable" = "Kameraet er ikke tilgængeligt på denne enhed.";
 "ai.attachment.error.photoUnavailable" = "Fotoadgang er ikke tilgængelig på denne enhed.";
-"ai.attachment.error.fileTooLarge" = "Filen er for stor. Filer må højst fylde 30 MB, og billeder højst 10 MB.";
+"ai.attachment.error.fileTooLarge" = "Filen er for stor. Filer må højst fylde 100 MB, og billeder højst 10 MB.";
 "ai.attachment.error.imageEncodeFailed" = "Det valgte foto kunne ikke klargøres.";
 "ai.attachment.error.imageDimensionsInvalid" = "Det valgte foto kunne ikke læses.";
 "ai.attachment.error.tooManyFiles" = "En besked kan højst indeholde 10 filer og billeder. Fjern nogle af dem, og prøv igen.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "Eksportér aktive kort, mærkater og refererede medier som flashcards.zip.";
 "settings.workspace.export.package.previewing" = "Indlæser forhåndsvisning…";
 "settings.workspace.export.package.preview" = "Forhåndsvis pakkeeksport";
+"settings.workspace.export.anki.includeStudyProgress" = "Medtag fremskridt i studiet";
+"settings.workspace.export.anki.includeStudyProgress.description" = "Eksporterer tidsplanen og historikken for gentagelser.";
 "settings.workspace.export.package.metadata.section" = "Metadata";
 "settings.workspace.export.package.metadata.label" = "Etiket";
 "settings.workspace.export.package.metadata.author" = "Forfatter";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "Vælg filer";
 "settings.workspace.import.aiImport.invalidFile" = "”%1$@” er ikke en brugbar eksportfil fra %2$@. Vælg en %3$@-fil, der ikke er tom.";
 "settings.workspace.import.aiImport.invalidFileOther" = "”%1$@” er ikke en understøttet fil. Vælg en %2$@-fil, der ikke er tom.";
-"settings.workspace.import.aiImport.fileTooLarge" = "”%1$@” overskrider %2$d MiB. Vælg en mindre eksportfil.";
+"settings.workspace.import.aiImport.fileTooLarge" = "”%1$@” overskrider %2$d MB. Vælg en mindre eksportfil.";
 "settings.workspace.import.aiImport.request" = "Importér kort fra %@ til dette arbejdsområde.";
 "settings.workspace.import.aiImport.requestOther" = "Importér kort fra de vedhæftede filer til dette arbejdsområde.";
 "settings.workspace.import.aiImport.waiting" = "Venter på at starte importen…";

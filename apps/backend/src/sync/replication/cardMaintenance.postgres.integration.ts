@@ -3,9 +3,11 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
-import { updateCard } from "../../cards";
+import { nextReviewCard } from "../../agent/reviews";
+import { getCard, summarizeDeckState, updateCard, type Card } from "../../cards";
 import { transactionWithWorkspaceScope } from "../../database";
 import { createDeck } from "../../decks";
+import { loadUserProgressReviewSchedule } from "../../progress/reports";
 import { computeReviewSchedule, type ReviewRating } from "../../scheduling";
 import { defaultWorkspaceSchedulerConfig } from "../../scheduling/workspaceConfig";
 import {
@@ -60,7 +62,9 @@ function reviewOperation(cardId: string, reviewedAtClient: string, rating: Revie
   } as const;
 }
 
-function cardOperation(payload: LegacySyncCardPayload, clientUpdatedAt: string) {
+type CardSnapshotWireInput = Omit<LegacySyncCardPayload, "status"> & Partial<Pick<LegacySyncCardPayload, "status">>;
+
+function cardOperation(payload: CardSnapshotWireInput, clientUpdatedAt: string) {
   return {
     entityType: "card",
     entityId: payload.cardId,
@@ -71,6 +75,409 @@ function cardOperation(payload: LegacySyncCardPayload, clientUpdatedAt: string) 
   } as const;
 }
 
+test("suspension survives winning legacy writes and old-device reviews", async (t) => {
+  assert.ok(process.env.TEST_DATABASE_ADMIN_URL, "Run with npm run test:postgres-integration");
+  const userId = randomUUID();
+  const owner = new pg.Pool({ connectionString: process.env.TEST_DATABASE_ADMIN_URL });
+  t.after(async () => {
+    try {
+      await owner.query(
+        "DELETE FROM org.workspaces WHERE workspace_id IN (SELECT workspace_id FROM org.workspace_memberships WHERE user_id = $1)",
+        [userId],
+      );
+      await owner.query("DELETE FROM org.user_settings WHERE user_id = $1", [userId]);
+    } finally {
+      await owner.end();
+    }
+  });
+  await owner.query("INSERT INTO org.user_settings (user_id) VALUES ($1)", [userId]);
+  const { workspaceId } = await createWorkspaceForUser(userId, "Card suspension integration");
+  const oldDevice = { installationId: randomUUID(), platform: "ios", isAutomation: true };
+  const newDevice = { installationId: randomUUID(), platform: "android", isAutomation: true };
+  const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString();
+  const { status: _status, ...legacyCard } = makeNewCard(at(0), []);
+  const { cardId } = legacyCard;
+  const initialSnapshot = {
+    entityType: "card",
+    entityId: cardId,
+    action: "upsert",
+    payload: {
+      ...legacyCard,
+      lastOperationId: randomUUID(),
+    },
+  };
+  const push = (replica: typeof oldDevice, operations: ReadonlyArray<object>) => processSyncPush(
+    workspaceId, userId, parseSyncPushInput({ ...replica, operations }),
+  );
+  const bootstrap = (replica: typeof oldDevice) => processSyncBootstrap(
+    workspaceId, userId, parseSyncBootstrapInput({ ...replica, mode: "pull", cursor: null, limit: 20 }),
+  );
+  const context = { userId, workspaceId, connectionId: randomUUID() };
+  const allCards = { kind: "allCards" } as const;
+
+  const pushed = await processSyncBootstrap(workspaceId, userId, parseSyncBootstrapInput({
+    ...oldDevice, mode: "push", entries: [initialSnapshot],
+  }));
+  assert.equal(pushed.mode, "push");
+  const initial = await bootstrap(newDevice);
+  assert.equal(initial.mode, "pull");
+  assert.equal(cardFromEntries(initial.entries, cardId).status, "active");
+  assert.equal((await nextReviewCard(context, allCards)).card?.cardId, cardId);
+  const baseline = await owner.query<{ matches: boolean }>(
+    `SELECT org.workspace_starter_baseline($1)->>'cards' =
+         encode(sha256(convert_to(jsonb_build_array(to_jsonb(card) - ARRAY['status', 'status_lww'])::text, 'UTF8')), 'hex') AS matches
+       FROM content.cards AS card WHERE card.card_id = $2`,
+    [workspaceId, cardId],
+  );
+  assert.equal(baseline.rows[0]?.matches, true);
+
+  assert.equal((await push(newDevice, [
+    cardOperation({ ...legacyCard, status: "suspended" }, at(1)),
+  ])).operations[0]?.status, "applied");
+  const suspended = await processSyncPull(
+    workspaceId, userId, parseSyncPullInput({ ...oldDevice, afterHotChangeId: initial.bootstrapHotChangeId, limit: 20 }),
+  );
+  assert.equal(cardFromEntries(suspended.changes, cardId).status, "suspended");
+  assert.equal((await nextReviewCard(context, allCards)).card, null);
+
+  const cardBeforeReview = await getCard(userId, workspaceId, cardId);
+  await updateCard(userId, workspaceId, cardId, { backText: "Edited without status" }, {
+    clientUpdatedAt: at(2),
+    lastModifiedByReplicaId: cardBeforeReview.lastModifiedByReplicaId,
+    lastOperationId: randomUUID(),
+  });
+  assert.equal((await getCard(userId, workspaceId, cardId)).status, "suspended");
+
+  const { status: _reviewStatus, ...reviewed } = withSchedule({ ...legacyCard, status: "active" }, at(3), 3);
+  const review = reviewOperation(cardId, at(3), 3);
+  const legacyPush = await push(oldDevice, [cardOperation(reviewed, at(3)), review]);
+  assert.deepEqual(legacyPush.operations.map((operation) => operation.status), ["applied", "applied"]);
+  const latest = await bootstrap(newDevice);
+  assert.equal(latest.mode, "pull");
+  const reviewedCard = cardFromEntries(latest.entries, cardId);
+  assert.equal(reviewedCard.status, "suspended");
+  assert.equal(reviewedCard.deletedAt, null);
+  assertSchedule(reviewedCard, { ...reviewed, status: "suspended" });
+  assert.deepEqual(await nextReviewCard(context, allCards), { workspaceId, card: null, nextDueAt: null });
+  const suspendedSummary = await summarizeDeckState(userId, workspaceId);
+  assert.equal(suspendedSummary.totalCards, 1);
+  assert.equal(suspendedSummary.dueCards, 0);
+  assert.equal((await loadUserProgressReviewSchedule({ userId, timeZone: "UTC" })).totalCards, 0);
+  const history = await processSyncReviewHistoryPull(workspaceId, userId, parseSyncReviewHistoryPullInput({
+    ...newDevice, afterReviewSequenceId: 0, limit: 20,
+  }));
+  assert.deepEqual(history.reviewEvents.map((event) => event.reviewEventId), [review.entityId]);
+
+  assert.equal((await push(newDevice, [
+    cardOperation({ ...reviewed, status: "active" }, at(0)),
+  ])).operations[0]?.status, "ignored");
+  assert.equal((await push(newDevice, [
+    cardOperation({ ...reviewed, status: "active" }, at(4)),
+  ])).operations[0]?.status, "applied");
+  const activeCard = await getCard(userId, workspaceId, cardId);
+  assert.equal(activeCard.status, "active");
+  assert.equal(activeCard.dueAt, reviewedCard.dueAt);
+  assert.equal((await summarizeDeckState(userId, workspaceId)).dueCards, 1);
+  assert.equal((await nextReviewCard(context, allCards)).card?.cardId, cardId);
+});
+
+test("status-only sync preserves a peer's card snapshot and acknowledges ignored writes", async (t) => {
+  assert.ok(process.env.TEST_DATABASE_ADMIN_URL, "Run with npm run test:postgres-integration");
+  const owner = new pg.Pool({ connectionString: process.env.TEST_DATABASE_ADMIN_URL });
+  const userId = "local";
+  const { workspaceId } = await createWorkspaceForUser(userId, "Status-only sync integration");
+  t.after(async () => {
+    try {
+      await owner.query("DELETE FROM org.workspaces WHERE workspace_id = $1", [workspaceId]);
+    } finally {
+      await owner.end();
+    }
+  });
+  const staleDevice = { installationId: randomUUID(), platform: "ios", isAutomation: true };
+  const peer = { installationId: randomUUID(), platform: "android", isAutomation: true };
+  const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString();
+  const { status: _status, ...legacyCard } = makeNewCard(at(0), ["Old"]);
+  const { cardId } = legacyCard;
+  const push = (replica: typeof staleDevice, operations: ReadonlyArray<object>) => processSyncPush(
+    workspaceId, userId, parseSyncPushInput({ ...replica, operations }),
+  );
+  const pull = (replica: typeof staleDevice, afterHotChangeId: number) => processSyncPull(
+    workspaceId, userId, parseSyncPullInput({ ...replica, afterHotChangeId, limit: 20 }),
+  );
+
+  await push(staleDevice, [cardOperation(legacyCard, at(0))]);
+  const initial = await pull(staleDevice, 0);
+  const staleCard = cardFromEntries(initial.changes, cardId);
+  assert.equal(staleCard.status, "active");
+  const peerEdit: LegacySyncCardPayload = {
+    ...staleCard,
+    frontText: "What did the peer change?",
+    backText: `New answer\n\n![Peer image](fcasset:${randomUUID()})`,
+    cardType: "cloze",
+    tags: ["Peer"],
+    metadata: { version: 1, source: {
+      label: "Peer notes", author: null, comment: null, createdAt: null, importedAt: null, importId: null,
+    } },
+  };
+  const reviewed = withSchedule(peerEdit, at(2), 3);
+  const review = reviewOperation(cardId, at(2), 3);
+  const peerWrite = await push(peer, [cardOperation(peerEdit, at(1)), cardOperation(reviewed, at(2)), review]);
+  assert.deepEqual(peerWrite.operations.map((operation) => operation.status), ["applied", "applied", "applied"]);
+  const afterPeer = await pull(peer, initial.nextHotChangeId);
+  const canonical = cardFromEntries(afterPeer.changes, cardId);
+  assert.equal(canonical.frontText, peerEdit.frontText);
+  assert.equal(canonical.backText, peerEdit.backText);
+  assert.equal(canonical.cardType, peerEdit.cardType);
+  assert.deepEqual(canonical.tags, peerEdit.tags);
+  assert.deepEqual(canonical.metadata, peerEdit.metadata);
+  assertSchedule(canonical, reviewed);
+  assert.equal(canonical.reps, 1);
+
+  const suspend = { ...cardOperation({ ...staleCard, status: "suspended", effortLevel: "long" }, at(4)), statusOnly: true };
+  const suspended = await push(staleDevice, [suspend, suspend]);
+  const afterSuspend = await pull(staleDevice, afterPeer.nextHotChangeId);
+  assert.deepEqual(afterSuspend.changes.map((change) => change.changeId), [suspended.operations[0]?.resultingHotChangeId]);
+  assert.deepEqual(suspended.operations.map((operation) => operation.status), ["applied", "duplicate"]);
+  assert.equal(suspended.operations[1]?.resultingHotChangeId, afterSuspend.nextHotChangeId);
+  const suspendedCard = cardFromEntries(afterSuspend.changes, cardId);
+  assert.deepEqual(suspendedCard, {
+    ...canonical,
+    status: "suspended",
+    clientUpdatedAt: new Date(Date.parse(suspend.clientUpdatedAt) + 1).toISOString(),
+    updatedAt: suspendedCard.updatedAt,
+  });
+
+  const lateResume = { ...cardOperation({ ...staleCard, status: "active" }, at(3)), statusOnly: true };
+  const ignored = await push(peer, [lateResume]);
+  assert.equal(ignored.operations[0]?.status, "ignored");
+  assert.equal(ignored.operations[0]?.resultingHotChangeId, afterSuspend.nextHotChangeId);
+  assert.deepEqual((await pull(peer, afterSuspend.nextHotChangeId)).changes, []);
+
+  const resume = { ...cardOperation({ ...staleCard, status: "active" }, at(5)), statusOnly: true };
+  const resumed = await push(staleDevice, [resume]);
+  const afterResume = await pull(peer, afterSuspend.nextHotChangeId);
+  assert.equal(resumed.operations[0]?.status, "applied");
+  assert.equal(resumed.operations[0]?.resultingHotChangeId, afterResume.nextHotChangeId);
+  const resumedCard = cardFromEntries(afterResume.changes, cardId);
+  assert.deepEqual(resumedCard, {
+    ...suspendedCard, status: "active",
+    clientUpdatedAt: new Date(Date.parse(resume.clientUpdatedAt) + 1).toISOString(),
+    updatedAt: resumedCard.updatedAt,
+  });
+  for (const [replica, operation] of [[staleDevice, suspend], [peer, lateResume]] as const) {
+    const replay = await push(replica, [operation]);
+    assert.equal(replay.operations[0]?.status, "duplicate");
+    assert.equal(replay.operations[0]?.resultingHotChangeId, afterSuspend.nextHotChangeId);
+  }
+
+  const deleteResult = await push(peer, [cardOperation({ ...resumedCard, deletedAt: at(6) }, at(6))]);
+  assert.equal(deleteResult.operations[0]?.status, "applied");
+  const afterDelete = await pull(staleDevice, afterResume.nextHotChangeId);
+  assert.equal(cardFromEntries(afterDelete.changes, cardId).deletedAt, at(6));
+  const deleted = { ...cardOperation({ ...staleCard, status: "active" }, at(7)), statusOnly: true };
+  const missing = { ...cardOperation({ ...staleCard, cardId: randomUUID(), status: "suspended" }, at(7)), statusOnly: true };
+  const mismatched = { ...missing, operationId: randomUUID(), entityId: cardId };
+  const unavailable = await push(staleDevice, [deleted, missing, mismatched]);
+  assert.deepEqual(unavailable.operations.map((operation) => [operation.status, operation.resultingHotChangeId]), [
+    ["ignored", afterDelete.nextHotChangeId], ["ignored", null], ["rejected", null],
+  ]);
+  assert.equal(unavailable.operations[2]?.error, "card entityId must match payload.cardId");
+
+  const invalidSyncInput = { statusCode: 400, code: "SYNC_INVALID_INPUT" };
+  for (const operation of [
+    { ...suspend, statusOnly: false },
+    { ...suspend, statusOnly: "true" },
+    { ...suspend, statusOnly: undefined, payload: { ...suspend.payload, statusOnly: true } },
+    { ...suspend, payload: { ...suspend.payload, status: undefined } },
+    { ...suspend, payload: { ...suspend.payload, status: "unknown" } },
+    { ...suspend, payload: { ...suspend.payload, deletedAt: at(6) } },
+    { ...suspend, entityId: "invalid", payload: { ...suspend.payload, cardId: "invalid" } },
+    { ...review, statusOnly: true },
+  ]) {
+    assert.throws(() => parseSyncPushInput({ ...staleDevice, operations: [operation] }), invalidSyncInput);
+  }
+  assert.throws(() => parseSyncPushInput({ ...staleDevice, statusOnly: true, operations: [suspend] }), invalidSyncInput);
+  assert.throws(() => parseSyncBootstrapInput({ ...staleDevice, mode: "push", entries: [suspend] }), invalidSyncInput);
+  const afterIgnored = await pull(peer, afterDelete.nextHotChangeId);
+  assert.deepEqual(afterIgnored.changes, []);
+  const finalState = await pull(peer, 0);
+  assert.deepEqual(finalState.changes.filter((change) => change.entityType === "card"), afterDelete.changes);
+
+  await t.test("a same-batch stale tag edit retains the peer's managed image", async () => {
+    const initialCard = makeNewCard(at(0), []);
+    const image = `![Peer image](fcasset:${randomUUID()})`;
+    await push(staleDevice, [cardOperation(initialCard, at(0))]);
+    await push(peer, [cardOperation({ ...initialCard, backText: `${initialCard.backText}\n\n${image}` }, at(1))]);
+
+    const { status: _status, ...staleTaggedCard } = { ...initialCard, tags: ["Offline"] };
+    const writes = await push(staleDevice, [
+      { ...cardOperation({ ...initialCard, status: "suspended" }, at(2)), statusOnly: true },
+      cardOperation(staleTaggedCard, at(3)),
+    ]);
+    assert.deepEqual(writes.operations.map((operation) => operation.status), ["applied", "applied"]);
+    const canonical = cardFromEntries((await pull(peer, finalState.nextHotChangeId)).changes, initialCard.cardId);
+    assert.equal(canonical.status, "suspended");
+    assert.deepEqual(canonical.tags, ["Offline"]);
+    assert.equal(canonical.backText, `${initialCard.backText}\n\n${image}`);
+  });
+
+  for (const statusFirst of [true, false]) {
+    const order = statusFirst ? "before" : "after";
+    await t.test(`suspension ${order} the legacy rating keeps its schedule and history`, async () => {
+      const initialCard = makeNewCard(at(0), []);
+      const { status: _status, ...ratedCard } = withSchedule(initialCard, at(1), 3);
+      const review = reviewOperation(initialCard.cardId, at(1), 3);
+      const suspend = { ...cardOperation({ ...initialCard, status: "suspended" }, at(2)), statusOnly: true };
+      const created = await push(peer, [cardOperation(initialCard, at(0))]);
+      const cursor = created.operations[0]?.resultingHotChangeId;
+      assert.ok(cursor);
+
+      const sendRating = () => push(peer, [review, cardOperation(ratedCard, at(1))]);
+      const results = statusFirst
+        ? [await push(staleDevice, [suspend]), await sendRating()]
+        : [await sendRating(), await push(staleDevice, [suspend])];
+      assert.deepEqual(results.flatMap((result) => result.operations.map((operation) => operation.status)),
+        ["applied", "applied", "applied"]);
+
+      const canonical = cardFromEntries((await pull(peer, cursor)).changes, initialCard.cardId);
+      assert.equal(canonical.status, "suspended");
+      assertSchedule(canonical, { ...ratedCard, status: "suspended" });
+      assert.ok(canonical.clientUpdatedAt > suspend.clientUpdatedAt);
+      const { reviewEvents } = await processSyncReviewHistoryPull(workspaceId, userId, parseSyncReviewHistoryPullInput({
+        ...peer, afterReviewSequenceId: 0, limit: 20,
+      }));
+      assert.deepEqual(reviewEvents.filter((event) => event.cardId === initialCard.cardId).map((event) => event.reviewEventId),
+        [review.entityId]);
+    });
+
+    await t.test(`suspension ${order} the legacy deletion leaves a canonical tombstone`, async () => {
+      const initialCard = makeNewCard(at(0), []);
+      const { status: _status, ...deletedCard } = { ...initialCard, deletedAt: at(1) };
+      const remove = cardOperation(deletedCard, at(1));
+      const suspend = { ...cardOperation({ ...initialCard, status: "suspended" }, at(2)), statusOnly: true };
+      const created = await push(peer, [cardOperation(initialCard, at(0))]);
+      const cursor = created.operations[0]?.resultingHotChangeId;
+      assert.ok(cursor);
+
+      if (statusFirst) {
+        assert.equal((await push(staleDevice, [suspend])).operations[0]?.status, "applied");
+      }
+      const removed = await push(peer, [remove]);
+      assert.equal(removed.operations[0]?.status, "applied");
+      if (!statusFirst) {
+        const ignored = await push(staleDevice, [suspend]);
+        assert.equal(ignored.operations[0]?.status, "ignored");
+        assert.equal(ignored.operations[0]?.resultingHotChangeId, removed.operations[0]?.resultingHotChangeId);
+      }
+
+      const canonical = cardFromEntries((await pull(peer, cursor)).changes, initialCard.cardId);
+      assert.equal(canonical.deletedAt, at(1));
+      assert.equal(canonical.lastOperationId, remove.operationId);
+      const staleSnapshot = cardOperation(initialCard, at(0));
+      assert.equal((await push(peer, [staleSnapshot])).operations[0]?.status, "ignored");
+
+      const { status: _omitted, ...restoredCard } = initialCard;
+      assert.equal((await push(peer, [cardOperation(restoredCard, at(3))])).operations[0]?.status, "applied");
+      const restored = cardFromEntries((await pull(peer, cursor)).changes, initialCard.cardId);
+      assert.equal(restored.deletedAt, null);
+      assert.equal(restored.status, statusFirst ? "suspended" : "active");
+    });
+
+    await t.test(`suspension ${order} a managed image restore keeps the next millisecond's rating`, async () => {
+      const { status: _status, ...initialCard } = makeNewCard(at(0), []);
+      const [restoringDevice, reviewingDevice] = staleCard.lastModifiedByReplicaId > canonical.lastModifiedByReplicaId
+        ? [staleDevice, peer] : [peer, staleDevice];
+      const cardWithImage = { ...initialCard, backText: `${initialCard.backText}\n\n![Peer image](fcasset:${randomUUID()})` };
+      const imageWrite = await push(reviewingDevice, [cardOperation(cardWithImage, at(0))]);
+      const cursor = imageWrite.operations[0]?.resultingHotChangeId;
+      assert.ok(cursor);
+      const suspend = { ...cardOperation({ ...initialCard, status: "suspended" }, at(2)), statusOnly: true };
+      const suspendCard = async () => {
+        assert.equal((await push(reviewingDevice, [suspend])).operations[0]?.status, "applied");
+      };
+      if (statusFirst) {
+        await suspendCard();
+      }
+      const restore = cardOperation(initialCard, at(1));
+      assert.equal((await push(restoringDevice, [restore])).operations[0]?.status, "applied");
+      const restored = await getCard(userId, workspaceId, initialCard.cardId);
+      assert.equal(restored.backText, cardWithImage.backText);
+      assert.ok(restored.clientUpdatedAt > restore.clientUpdatedAt);
+      if (!statusFirst) {
+        await suspendCard();
+      }
+
+      const reviewAt = new Date(Date.parse(restore.clientUpdatedAt) + 1).toISOString();
+      const ratedCard = withSchedule({ ...cardWithImage, status: "active" }, reviewAt, 3);
+      const { status: _omitted, ...legacyRating } = ratedCard;
+      const result = await push(reviewingDevice, [
+        reviewOperation(initialCard.cardId, reviewAt, 3),
+        cardOperation(legacyRating, reviewAt),
+      ]);
+      assert.deepEqual(result.operations.map((operation) => operation.status), ["applied", "applied"]);
+      const pulled = cardFromEntries((await pull(reviewingDevice, cursor)).changes, initialCard.cardId);
+      assert.equal(pulled.status, "suspended");
+      assert.equal(pulled.backText, cardWithImage.backText);
+      assertSchedule(pulled, ratedCard);
+    });
+  }
+
+  await t.test("a reset after suspension preserves deletion ordering and publishes the reset schedule", async () => {
+    const initialCard = makeNewCard(at(0), []);
+    const ratedCard = withSchedule(initialCard, at(1), 3);
+    await push(peer, [cardOperation(ratedCard, at(1))]);
+    const statusAt = new Date(Date.now() + 60_000).toISOString();
+    const suspend = { ...cardOperation({ ...initialCard, status: "suspended" }, statusAt), statusOnly: true };
+    assert.equal((await push(staleDevice, [suspend])).operations[0]?.status, "applied");
+
+    const reset = await resetWorkspaceProgressForUser(userId, workspaceId, resetWorkspaceProgressConfirmationText);
+    assert.ok(reset.cardsResetCount > 0);
+    const corrected = await getCard(userId, workspaceId, initialCard.cardId);
+    assert.equal(corrected.status, "suspended");
+    assertSchedule(corrected, initialCard);
+    assert.ok(corrected.clientUpdatedAt > statusAt);
+
+    const deletedAt = new Date(Date.now() + 1_000).toISOString();
+    const remove = cardOperation({ ...initialCard, status: undefined, deletedAt }, deletedAt);
+    assert.equal((await push(peer, [remove])).operations[0]?.status, "applied");
+  });
+
+  await t.test("explicit status and ordinary snapshot versions resolve independently", async () => {
+    const initialCard = makeNewCard(at(0), []);
+    const create = cardOperation(initialCard, at(0));
+    assert.equal((await push(peer, [create])).operations[0]?.status, "applied");
+    const replicaId = (await getCard(userId, workspaceId, initialCard.cardId)).lastModifiedByReplicaId;
+    const suspend = { ...cardOperation({ ...initialCard, status: "suspended" }, at(4)), statusOnly: true };
+    const olderMixed = cardOperation({ ...initialCard, status: "active", tags: ["Edited"] }, at(2));
+    const newerContent = cardOperation({ ...initialCard, status: undefined, tags: ["Later"] }, at(6));
+    const middleMixed = cardOperation({ ...initialCard, status: "active", tags: ["Outdated"] }, at(5));
+    const middleStatus = { ...cardOperation({ ...initialCard, status: "active" }, at(5)), statusOnly: true };
+    assert.deepEqual((await push(staleDevice, [suspend, olderMixed, newerContent, middleMixed, middleStatus]))
+      .operations.map((operation) => operation.status), ["applied", "applied", "applied", "ignored", "applied"]);
+    const canonical = await getCard(userId, workspaceId, initialCard.cardId);
+    assert.equal(canonical.status, "active");
+    assert.deepEqual(canonical.tags, ["Later"]);
+    assert.equal(canonical.lastOperationId, newerContent.operationId);
+
+    const agent = await updateCard(userId, workspaceId, initialCard.cardId, { status: "suspended" }, {
+      clientUpdatedAt: at(8),
+      lastModifiedByReplicaId: replicaId,
+      lastOperationId: "agent-status",
+    });
+    assert.equal(agent.status, "suspended");
+    assert.equal(agent.lastOperationId, newerContent.operationId);
+    const olderResume = { ...cardOperation({ ...initialCard, status: "active" }, at(7)), statusOnly: true };
+    assert.equal((await push(staleDevice, [olderResume])).operations[0]?.status, "ignored");
+
+    const resume = { ...cardOperation({ ...initialCard, status: "active" }, at(9)), statusOnly: true, operationId: "a" };
+    const tieWinner = { ...resume, payload: { ...resume.payload, status: "suspended" }, operationId: "z" };
+    const tieLoser = { ...resume, operationId: "b" };
+    assert.deepEqual((await push(peer, [resume, tieWinner, tieLoser])).operations.map((operation) => operation.status),
+      ["applied", "applied", "ignored"]);
+    assert.equal((await getCard(userId, workspaceId, initialCard.cardId)).status, "suspended");
+  });
+});
+
 function makeNewCard(createdAt: string, tags: ReadonlyArray<string>): LegacySyncCardPayload {
   return {
     cardId: randomUUID(),
@@ -78,6 +485,7 @@ function makeNewCard(createdAt: string, tags: ReadonlyArray<string>): LegacySync
     backText: "Original answer",
     tags,
     cardType: "basic",
+    status: "active",
     metadata: { version: 1, source: null },
     effortLevel: "fast",
     createdAt,
@@ -116,7 +524,7 @@ function withSchedule(card: LegacySyncCardPayload, reviewedAtClient: string, rat
   };
 }
 
-function assertSchedule(card: LegacySyncCardPayload, expected: LegacySyncCardPayload): void {
+function assertSchedule(card: Card, expected: Card): void {
   for (const field of [
     "dueAt", "reps", "lapses", "fsrsCardState", "fsrsStepIndex", "fsrsStability", "fsrsDifficulty",
     "fsrsLastReviewedAt", "fsrsScheduledDays",
@@ -299,6 +707,25 @@ test("two replicas preserve maintenance through snapshot sync and append-only re
       [workspaceId],
     );
     assert.equal(storage.rowCount, 0);
+
+    const afterResetAt = new Date(Date.parse(resetAgain.clientUpdatedAt) + 1_000).toISOString();
+    const staleAfterReset = cardOperation({ ...oldSchedule, frontText: "Edited after reset?" }, afterResetAt);
+    assert.equal((await push(replicaA, [staleAfterReset])).operations[0]?.status, "applied");
+    const { card: resetCorrection } = await pull(replicaA);
+    assert.ok(resetCorrection.clientUpdatedAt > afterResetAt);
+    const suspend = {
+      ...cardOperation({ ...oldSchedule, status: "suspended" }, resetCorrection.clientUpdatedAt),
+      operationId: "0",
+      statusOnly: true,
+    };
+    assert.equal((await push(replicaA, [suspend])).operations[0]?.status, "applied");
+    const { card: suspended } = await pull(replicaB);
+    assert.deepEqual(suspended, {
+      ...resetCorrection,
+      status: "suspended",
+      clientUpdatedAt: new Date(Date.parse(resetCorrection.clientUpdatedAt) + 1).toISOString(),
+      updatedAt: suspended.updatedAt,
+    });
   } finally {
     try {
       await owner.query("DELETE FROM org.workspaces WHERE workspace_id = $1", [workspaceId]);

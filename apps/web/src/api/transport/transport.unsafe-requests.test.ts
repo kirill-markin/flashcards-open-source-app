@@ -1,17 +1,21 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
+import { uploadPendingAttachments } from "../../chat/attachments/chatAttachmentUploads";
 import { writeBrowserGuestState } from "../../appData/session/guest/browserGuestStorage";
 import {
   createNewChatSessionResponse,
   createSessionResponse,
 } from "../ApiTestSupport";
 import { createNewChatSession, getCurrentChatSnapshot, stopChatRun } from "../endpoints/chat";
+import { createChatFileUpload } from "../endpoints/chatFileUploads";
 import { ApiNetworkError } from "./errors";
 import {
   allowAuthRecovery,
+  bindSessionIdentitySignal,
   getSession,
   primeSessionCsrfToken,
   readBrowserGuestVerificationGeneration,
+  revalidateSession,
   requestJson,
   resumeVerifiedBrowserSession,
   subscribeToBrowserGuestVerification,
@@ -19,6 +23,7 @@ import {
 import {
   createFailingJsonResponse,
   createTransportBackedChatSession,
+  waitForFetchCallCount,
 } from "./transportTestSupport";
 
 describe("unsafe request session transport", () => {
@@ -101,6 +106,86 @@ describe("unsafe request session transport", () => {
       "http://localhost:8080/v1/chat/new?expectedAccountId=user-1",
       "http://localhost:8080/v1/chat?workspaceId=workspace-1&expectedAccountId=user-1",
     ]);
+  });
+
+  it("does not retry chat upload signing after CSRF recovery loads a different account", async () => {
+    const fetchMock = vi.fn<(...args: Array<unknown>) => Promise<Response>>()
+      .mockResolvedValueOnce(createSessionResponse({ userId: "user-1", canonicalAccountId: "account-1" }))
+      .mockResolvedValueOnce(Response.json({
+        error: "Invalid X-CSRF-Token header",
+        code: "SESSION_CSRF_TOKEN_INVALID",
+      }, { status: 403 }))
+      .mockResolvedValueOnce(createSessionResponse({ userId: "user-2", canonicalAccountId: "account-2" }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const session = await getSession();
+    await expect(createChatFileUpload(
+      { fileName: "lesson.txt", mediaType: "text/plain", sizeBytes: 10 },
+      { userId: session.userId, accountId: "account-1", auth: { kind: "registered" } },
+      new AbortController().signal,
+    )).rejects.toMatchObject({ code: "SESSION_ACCOUNT_CHANGED" });
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "http://localhost:8080/v1/me",
+      "http://localhost:8080/v1/chat/files/uploads?expectedAccountId=account-1&expectedAuthKind=registered",
+      "http://localhost:8080/v1/me",
+    ]);
+  });
+
+  it("aborts a staged PUT when /me finds a new account without a provider update", async () => {
+    const uploadUrl = "https://uploads.example.test/chat-file";
+    const oldAccount = { userId: "user-1", canonicalAccountId: "account-1" };
+    const newAccount = { userId: "user-2", canonicalAccountId: "account-2" };
+    const fetchMock = vi.fn<(...args: Array<unknown>) => Promise<Response>>()
+      .mockResolvedValueOnce(createSessionResponse(oldAccount))
+      .mockResolvedValueOnce(Response.json({
+        uploadId: "00000000-0000-4000-8000-000000000001",
+        upload: {
+          method: "PUT", url: uploadUrl, headers: { "content-type": "text/plain" },
+          expiresAt: "2026-03-10T00:15:00.000Z",
+        },
+      }))
+      .mockImplementationOnce(async (_url, init) => new Promise((_resolve, reject) => {
+        const signal = (init as RequestInit).signal;
+        if (signal === null || signal === undefined) throw new Error("PUT has no abort signal");
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      }))
+      .mockResolvedValueOnce(createSessionResponse({ ...oldAccount, csrfToken: "refreshed-csrf" }))
+      .mockResolvedValueOnce(createSessionResponse(newAccount));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await getSession();
+    const composer = new AbortController();
+    const binding = bindSessionIdentitySignal(composer.signal);
+    try {
+      const staging = uploadPendingAttachments([
+        { type: "binary", fileName: "first.txt", mediaType: "text/plain", blob: new Blob(["one"]) },
+        { type: "binary", fileName: "second.txt", mediaType: "text/plain", blob: new Blob(["two"]) },
+      ], { userId: oldAccount.userId, accountId: oldAccount.canonicalAccountId, auth: { kind: "registered" } },
+      composer.signal, binding.signal);
+      const cancelled = expect(staging).rejects.toMatchObject({ name: "AbortError" });
+
+      await waitForFetchCallCount(fetchMock, 3);
+      const putSignal = (fetchMock.mock.calls[2]?.[1] as RequestInit).signal;
+      expect(putSignal?.aborted).toBe(false);
+      await expect(revalidateSession()).resolves.toMatchObject({ ...oldAccount, csrfToken: "refreshed-csrf" });
+      expect(putSignal?.aborted).toBe(false);
+      await expect(revalidateSession()).resolves.toMatchObject(newAccount);
+      await cancelled;
+
+      expect(putSignal?.aborted).toBe(true);
+      expect(composer.signal.aborted).toBe(false);
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+        "http://localhost:8080/v1/me",
+        "http://localhost:8080/v1/chat/files/uploads?expectedAccountId=account-1&expectedAuthKind=registered",
+        uploadUrl,
+        "http://localhost:8080/v1/me",
+        "http://localhost:8080/v1/me",
+      ]);
+    } finally {
+      composer.abort();
+      binding.dispose();
+    }
   });
 
   it("refuses to retry a guest settings write when CSRF recovery finds the same account signed in", async () => {

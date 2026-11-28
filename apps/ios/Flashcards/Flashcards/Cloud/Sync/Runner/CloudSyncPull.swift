@@ -29,7 +29,10 @@ extension CloudSyncRunner {
         let outboxEntries = try self.database.loadOutboxEntries(workspaceId: workspaceId, limit: Int.max)
         return Set(
             outboxEntries.compactMap { entry in
-                self.makePendingLocalHotEntityKey(
+                guard entry.operation.action != .deleteGuestDemo else {
+                    return nil
+                }
+                return self.makePendingLocalHotEntityKey(
                     entityType: entry.operation.entityType,
                     entityId: entry.operation.entityId
                 )

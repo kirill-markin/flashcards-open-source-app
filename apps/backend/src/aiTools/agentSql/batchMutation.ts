@@ -2,12 +2,15 @@ import { randomUUID } from "node:crypto";
 import {
   createCardInExecutor,
   deleteCardInExecutor,
+  listCardsByIdsInExecutor,
   listCardsInExecutor,
   updateCardInExecutor,
   type Card,
+  type CardStatus,
   type UpdateCardInput,
 } from "../../cards";
 import { appendLegacyEffortTag } from "../../cards/shared";
+import { assertActiveChatRunClaimWithoutRowLocksWithExecutor } from "../../chat/runs/claimFence";
 import {
   createDeckInExecutor,
   deleteDeckInExecutor,
@@ -17,16 +20,25 @@ import {
   type DeckFilterDefinition,
   type UpdateDeckInput,
 } from "../../decks";
+import type { DatabaseExecutor } from "../../database";
 import { setCardAdditionChatPlatformInExecutor } from "../../productAnalytics/serverFacts/cardAdditions";
 import {
   declareContentWriteAiChatClient,
   transactionWithWorkspaceScopeReportingContentWrites,
 } from "../../productAnalytics/serverFacts/contentWrites";
 import { HttpError } from "../../shared/errors";
+import { ensureAIChatSyncReplicaInExecutor } from "../../sync/identity/aiChatIdentity";
 import type { LegacyEffortLevel } from "../../sync/contracts/legacyEffort";
 import { isLegacyEffortLevel } from "../../sync/contracts/legacyEffort";
+import { lockWorkspaceSyncMetadataForHotChangesInExecutor } from "../../sync/replication/changes";
+import {
+  executeChatSqlBatchWithReceipt,
+  type ChatSqlBatchReceipt,
+  type SqlMutationBatchResult,
+} from "./chatBatchReceipt";
+import { findFiniteCardIds } from "./finiteCardIds";
 import type { AgentToolOperationDependencies } from "./operations";
-import { executeSqlSelect } from "../sqlDialect";
+import { executeSqlSelect, type SqlRow } from "../sqlDialect";
 import { buildInvalidSqlError } from "../sqlErrors";
 import {
   MAX_SQL_LIMIT,
@@ -36,6 +48,7 @@ import {
   buildCreateCardInput,
   buildCreateDeckInput,
   makeBatchNormalizedSql,
+  parseSqlCardStatus,
   requireSqlMutationTargetIds,
   toCardMutationRows,
   toCardRow,
@@ -43,17 +56,28 @@ import {
   toDeckRow,
   toDeletedMutationRows,
   wrapBatchExecutionError,
-  type AgentSqlBatchExecutionResult,
   type AgentSqlContext,
   type AgentSqlMutationAssignment,
   type AgentSqlMutationStatement,
-  type AgentSqlSinglePayload,
+  type AgentSqlMutationStatementPayload,
 } from "./shared";
 
-type MutationBatchState = Readonly<{
-  cards: ReadonlyArray<Card>;
-  decks: ReadonlyArray<Deck>;
-}>;
+function collectBatchCardIdCandidates(statements: ReadonlyArray<AgentSqlMutationStatement>): ReadonlySet<string> | null {
+  const candidates = new Set<string>();
+  for (const statement of statements) {
+    if (statement.resourceName !== "cards" || statement.type === "insert") {
+      continue;
+    }
+    const cardIds = statement.predicate === null ? null : findFiniteCardIds(statement.predicate);
+    if (cardIds === null) {
+      return null;
+    }
+    for (const cardId of cardIds) {
+      candidates.add(cardId);
+    }
+  }
+  return candidates;
+}
 
 function buildMutationMetadata(
   replicaId: string,
@@ -76,12 +100,8 @@ function buildMutationMetadata(
  */
 function selectMutationRows(
   statement: Extract<AgentSqlMutationStatement, Readonly<{ type: "update" | "delete" }>>,
-  state: MutationBatchState,
-) {
-  const currentRows = statement.resourceName === "cards"
-    ? state.cards.map(toCardRow)
-    : state.decks.map(toDeckRow);
-
+  currentRows: ReadonlyArray<SqlRow>,
+): ReadonlyArray<SqlRow> {
   return executeSqlSelect({
     type: "select",
     source: {
@@ -99,13 +119,6 @@ function selectMutationRows(
   }, currentRows, Number.MAX_SAFE_INTEGER).rows;
 }
 
-function applyUpdatedCardToState(
-  cards: ReadonlyArray<Card>,
-  updatedCard: Card,
-): ReadonlyArray<Card> {
-  return cards.map((card) => card.cardId === updatedCard.cardId ? updatedCard : card);
-}
-
 function applyUpdatedDeckToState(
   decks: ReadonlyArray<Deck>,
   updatedDeck: Deck,
@@ -120,6 +133,7 @@ function buildCardUpdatePatch(
   let frontText: string | undefined;
   let backText: string | undefined;
   let cardType: string | undefined;
+  let status: CardStatus | undefined;
   let tags: ReadonlyArray<string> | undefined;
   let legacyEffortLevel: LegacyEffortLevel | undefined;
 
@@ -147,6 +161,10 @@ function buildCardUpdatePatch(
       cardType = assignment.value;
     }
 
+    if (assignment.columnName === "status") {
+      status = parseSqlCardStatus(assignment.value);
+    }
+
     if (assignment.columnName === "tags") {
       if (Array.isArray(assignment.value) === false) {
         throw buildInvalidSqlError("tags must be a string array", "invalid_value", "tags");
@@ -166,6 +184,7 @@ function buildCardUpdatePatch(
     frontText,
     backText,
     cardType,
+    status,
     tags: legacyEffortLevel === undefined
       ? tags
       : appendLegacyEffortTag(tags ?? existingCard.tags, legacyEffortLevel),
@@ -242,21 +261,28 @@ export async function executeSqlMutationBatch(
   sql: string,
   statements: ReadonlyArray<AgentSqlMutationStatement>,
   statementSqls: ReadonlyArray<string>,
-): Promise<AgentSqlBatchExecutionResult> {
-  const replicaId = await dependencies.ensureAgentSyncReplica(
-    context.workspaceId,
-    context.userId,
-    context.connectionId,
-  );
+  chatReceipt?: ChatSqlBatchReceipt,
+): Promise<SqlMutationBatchResult> {
+  const scope = { userId: context.userId, workspaceId: context.workspaceId };
+  const cardIdCandidates = collectBatchCardIdCandidates(statements);
+  const needsDeckSnapshot = statements.some((statement) => statement.resourceName === "decks" && statement.type !== "insert");
 
-  return transactionWithWorkspaceScopeReportingContentWrites({ userId: context.userId, workspaceId: context.workspaceId }, async (executor) => {
+  async function executeBatch(executor: DatabaseExecutor, replicaId: string): Promise<SqlMutationBatchResult> {
     declareContentWriteAiChatClient(executor, dependencies.aiChatClient);
     await setCardAdditionChatPlatformInExecutor(executor, dependencies.aiChatClient?.platform ?? null);
-    let state: MutationBatchState = {
-      cards: await listCardsInExecutor(executor, context.workspaceId),
-      decks: await listDecksInExecutor(executor, context.workspaceId),
-    };
-    const payloads: Array<AgentSqlSinglePayload> = [];
+    const initialCards = cardIdCandidates === null
+      ? await listCardsInExecutor(executor, context.workspaceId)
+      : cardIdCandidates.size === 0
+        ? []
+        : await listCardsByIdsInExecutor(executor, context.workspaceId, [...cardIdCandidates]);
+    let cardsById = new Map(initialCards.map((card) => [card.cardId, card] as const));
+    let decks = needsDeckSnapshot ? await listDecksInExecutor(executor, context.workspaceId) : [];
+    if (chatReceipt !== undefined) {
+      // A batch can wait for sync before its first card or deck mutation.
+      await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, scope.workspaceId);
+      await assertActiveChatRunClaimWithoutRowLocksWithExecutor(executor, chatReceipt.claim);
+    }
+    const payloads: Array<AgentSqlMutationStatementPayload> = [];
     let affectedCountTotal = 0;
 
     for (const [index, statement] of statements.entries()) {
@@ -276,10 +302,15 @@ export async function executeSqlMutationBatch(
             createdCards.push(createdCard);
           }
 
-          state = {
-            ...state,
-            cards: [...createdCards, ...state.cards],
-          };
+          const createdCandidates = cardIdCandidates === null
+            ? createdCards
+            : createdCards.filter((card) => cardIdCandidates.has(card.cardId));
+          if (createdCandidates.length > 0) {
+            cardsById = new Map([
+              ...createdCandidates.map((card) => [card.cardId, card] as const),
+              ...cardsById,
+            ]);
+          }
           affectedCountTotal += createdCards.length;
           payloads.push({
             statementType: "insert",
@@ -310,10 +341,9 @@ export async function executeSqlMutationBatch(
             createdDecks.push(createdDeck);
           }
 
-          state = {
-            ...state,
-            decks: [...createdDecks, ...state.decks],
-          };
+          if (needsDeckSnapshot) {
+            decks = [...createdDecks, ...decks];
+          }
           affectedCountTotal += createdDecks.length;
           payloads.push({
             statementType: "insert",
@@ -328,14 +358,16 @@ export async function executeSqlMutationBatch(
           throw new HttpError(400, "Unsupported SQL mutation", "QUERY_UNSUPPORTED_SYNTAX");
         }
 
-        const matchedRows = selectMutationRows(statement, state);
+        const matchedRows = selectMutationRows(statement, statement.resourceName === "cards"
+          ? Array.from(cardsById.values(), toCardRow)
+          : decks.map(toDeckRow));
         const targetIds = requireSqlMutationTargetIds(statement.resourceName, matchedRows);
         assertSqlMutationRecordLimit(statement.type, targetIds.length);
 
         if (statement.type === "update" && statement.resourceName === "cards") {
           const updatedCards: Array<Card> = [];
           for (const cardId of targetIds) {
-            const existingCard = state.cards.find((card) => card.cardId === cardId);
+            const existingCard = cardsById.get(cardId);
             if (existingCard === undefined) {
               throw new HttpError(404, `Card not found: ${cardId}`, "QUERY_INVALID_SQL");
             }
@@ -348,10 +380,7 @@ export async function executeSqlMutationBatch(
               buildMutationMetadata(replicaId),
             );
             updatedCards.push(updatedCard);
-            state = {
-              ...state,
-              cards: applyUpdatedCardToState(state.cards, updatedCard),
-            };
+            cardsById.set(cardId, updatedCard);
           }
 
           affectedCountTotal += updatedCards.length;
@@ -367,7 +396,7 @@ export async function executeSqlMutationBatch(
         if (statement.type === "update" && statement.resourceName === "decks") {
           const updatedDecks: Array<Deck> = [];
           for (const deckId of targetIds) {
-            const existingDeck = state.decks.find((deck) => deck.deckId === deckId);
+            const existingDeck = decks.find((deck) => deck.deckId === deckId);
             if (existingDeck === undefined) {
               throw new HttpError(404, `Deck not found: ${deckId}`, "QUERY_INVALID_SQL");
             }
@@ -380,10 +409,7 @@ export async function executeSqlMutationBatch(
               buildMutationMetadata(replicaId),
             );
             updatedDecks.push(updatedDeck);
-            state = {
-              ...state,
-              decks: applyUpdatedDeckToState(state.decks, updatedDeck),
-            };
+            decks = applyUpdatedDeckToState(decks, updatedDeck);
           }
 
           affectedCountTotal += updatedDecks.length;
@@ -404,12 +430,9 @@ export async function executeSqlMutationBatch(
               cardId,
               buildMutationMetadata(replicaId),
             );
+            cardsById.delete(cardId);
           }
 
-          state = {
-            ...state,
-            cards: state.cards.filter((card) => targetIds.includes(card.cardId) === false),
-          };
           affectedCountTotal += targetIds.length;
           payloads.push({
             statementType: "delete",
@@ -429,10 +452,7 @@ export async function executeSqlMutationBatch(
           );
         }
 
-        state = {
-          ...state,
-          decks: state.decks.filter((deck) => targetIds.includes(deck.deckId) === false),
-        };
+        decks = decks.filter((deck) => targetIds.includes(deck.deckId) === false);
         affectedCountTotal += targetIds.length;
         payloads.push({
           statementType: "delete",
@@ -459,5 +479,18 @@ export async function executeSqlMutationBatch(
       },
       instructions: buildBatchMutationInstructions(),
     };
-  });
+  }
+
+  if (chatReceipt !== undefined) {
+    return transactionWithWorkspaceScopeReportingContentWrites(
+      scope,
+      (executor) => executeChatSqlBatchWithReceipt(executor, chatReceipt, sql, statements, async (batchExecutor) => {
+        const replicaId = await ensureAIChatSyncReplicaInExecutor(batchExecutor, scope.workspaceId, scope.userId, "web", null);
+        return executeBatch(batchExecutor, replicaId);
+      }),
+    );
+  }
+
+  const replicaId = await dependencies.ensureAgentSyncReplica(scope.workspaceId, scope.userId, context.connectionId);
+  return transactionWithWorkspaceScopeReportingContentWrites(scope, (executor) => executeBatch(executor, replicaId));
 }

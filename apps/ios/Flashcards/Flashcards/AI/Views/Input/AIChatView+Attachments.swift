@@ -3,18 +3,36 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
+struct AIChatAttachmentTransferScope {
+    let session: AIChatSessionScope
+    let cloudState: CloudAccountState?
+    let linkedUserId: String?
+    let cloudServerIdentityRevision: UUID
+}
+
 extension AIChatView {
-    func handleSelectedPhotoItem(_ item: PhotosPickerItem, scope: AIChatSessionScope) async {
-        defer { self.selectedPhotoItem = nil }
+    func handleSelectedPhotoItem(_ item: PhotosPickerItem, scope: AIChatAttachmentTransferScope) async {
+        defer {
+            if self.selectedPhotoItem == item {
+                self.selectedPhotoItem = nil
+            }
+        }
+        var sizeBytes: Int?
         do {
-            guard let data = try await item.loadTransferable(type: Data.self) else {
-                self.chatStore.showGeneralError(message: "Failed to read the selected photo.")
+            let selectedData = try await item.loadTransferable(type: Data.self)
+            guard self.isAttachmentTransferAccountCurrent(scope: scope) else { return }
+            guard let data = selectedData else {
+                if self.canPresentAttachmentTransferError(scope: scope) {
+                    self.chatStore.showGeneralError(message: "Failed to read the selected photo.")
+                }
                 // A picked item that hands back no data is one this client cannot read, which is
                 // what `unsupportedType` means here; nothing has reached the network at this point.
                 Analytics.track(.mediaUploadFailed(reason: .unsupportedType), screen: .ai)
+                Analytics.track(.chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: nil), screen: .ai)
                 return
             }
 
+            sizeBytes = data.count
             let mediaType = item.supportedContentTypes.first?.preferredMIMEType ?? "image/jpeg"
             let fileExtension = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
             let attachment = try aiChatMakeImageAttachment(
@@ -22,19 +40,25 @@ extension AIChatView {
                 fileName: "photo.\(fileExtension)",
                 mediaType: mediaType
             )
-            if self.chatStore.appendTransferredAttachments([attachment], scope: scope) {
+            if self.chatStore.appendTransferredAttachments([attachment], scope: scope.session) {
                 Analytics.track(.mediaAttached(source: .photoLibrary, screen: .ai))
             }
         } catch {
+            guard self.isAttachmentTransferAccountCurrent(scope: scope) else { return }
             Analytics.track(
                 .mediaUploadFailed(reason: analyticsMediaUploadFailureReason(error: error)),
                 screen: .ai
             )
-            self.chatStore.showGeneralError(error: error)
+            if !isRequestCancellationError(error: error) {
+                Analytics.track(.chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: sizeBytes), screen: .ai)
+            }
+            if self.canPresentAttachmentTransferError(scope: scope) {
+                self.chatStore.showGeneralError(error: error)
+            }
         }
     }
 
-    func handleCapturedPhotoData(_ data: Data) {
+    func handleCapturedPhotoData(_ data: Data, scope: AIChatAttachmentTransferScope) {
         do {
             guard self.chatStore.canAttachToDraft else {
                 return
@@ -54,38 +78,87 @@ extension AIChatView {
                 .mediaUploadFailed(reason: analyticsMediaUploadFailureReason(error: error)),
                 screen: .ai
             )
-            self.chatStore.showGeneralError(error: error)
+            Analytics.track(.chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: data.count), screen: .ai)
+            if self.canPresentAttachmentTransferError(scope: scope) {
+                self.chatStore.showGeneralError(error: error)
+            }
         }
     }
 
-    /// Reports neither half of the attachment pair: a document picked out of Files is neither
-    /// `photo_library` nor `camera`, and the catalog would rather count fewer attachments than store
-    /// an origin that is not true in a table that can never be repaired.
     func handleImportedFiles(_ urls: [URL]) {
-        do {
-            guard self.chatStore.canAttachToDraft else {
-                return
-            }
-            guard self.ensureExternalAIConsent() else {
-                return
-            }
+        guard !urls.isEmpty, self.chatStore.canAttachToDraft, self.ensureExternalAIConsent() else {
+            return
+        }
+        self.loadAttachmentTransfer { scope in
             for url in urls {
-                let attachment = try aiChatMakeAttachmentFromFile(url: url)
-                self.chatStore.appendAttachment(attachment)
+                guard self.isAttachmentTransferAccountCurrent(scope: scope) else { return }
+                let result = await Task.detached(priority: .userInitiated) {
+                    Result { () throws(AIChatAttachmentSelectionError) in
+                        try aiChatMakeAttachmentFromFile(url: url)
+                    }
+                }.value
+                switch result {
+                case .success(let attachment):
+                    guard self.isAttachmentTransferAccountCurrent(scope: scope) else {
+                        aiChatRemoveAttachmentFiles(attachments: [attachment])
+                        return
+                    }
+                    self.chatStore.appendTransferredAttachments([attachment], scope: scope.session)
+                case .failure(let failure):
+                    guard self.isAttachmentTransferAccountCurrent(scope: scope),
+                          !isRequestCancellationError(error: failure.underlyingError) else { return }
+                    Analytics.track(
+                        .chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: failure.sizeBytes),
+                        screen: .ai
+                    )
+                    if self.canPresentAttachmentTransferError(scope: scope) {
+                        self.handleFileImportFailure(failure.underlyingError)
+                    }
+                    return
+                }
             }
-        } catch {
-            self.handleFileImportFailure(error)
         }
     }
 
-    /// Reports no analytics for the same reason as `handleImportedFiles`: a drop or paste has no source in the catalog.
-    func handleAttachmentItemProviders(_ itemProviders: [NSItemProvider], scope: AIChatSessionScope) async {
+    func handleAttachmentItemProviders(_ itemProviders: [NSItemProvider], scope: AIChatAttachmentTransferScope) async {
         do {
-            let attachments = try await aiChatMakeAttachments(itemProviders: itemProviders)
-            self.chatStore.appendTransferredAttachments(attachments, scope: scope)
+            let attachments = try await aiChatMakeAttachments(itemProviders: itemProviders) {
+                self.isAttachmentTransferAccountCurrent(scope: scope)
+            }
+            guard self.isAttachmentTransferAccountCurrent(scope: scope) else {
+                aiChatRemoveAttachmentFiles(attachments: attachments)
+                return
+            }
+            self.chatStore.appendTransferredAttachments(attachments, scope: scope.session)
         } catch {
-            self.handleFileImportFailure(error)
+            if self.canPresentAttachmentTransferError(scope: scope), !isRequestCancellationError(error: error) {
+                self.handleFileImportFailure(error)
+            }
         }
+    }
+
+    private func isAttachmentTransferAccountCurrent(scope: AIChatAttachmentTransferScope) -> Bool {
+        let access = self.chatStore.currentAccessContext()
+        return scope.cloudState == access.cloudState && scope.linkedUserId == access.linkedUserId
+            && scope.cloudServerIdentityRevision == self.flashcardsStore.cloudServerIdentityRevision
+    }
+
+    func isAttachmentTransferScopeCurrent(scope: AIChatAttachmentTransferScope) -> Bool {
+        scope.session == self.chatStore.currentSessionScope() && self.isAttachmentTransferAccountCurrent(scope: scope)
+    }
+
+    func canPresentAttachmentTransferError(scope: AIChatAttachmentTransferScope) -> Bool {
+        self.isPresentationActive && self.isAttachmentTransferScopeCurrent(scope: scope)
+    }
+
+    private func captureAttachmentTransferScope() -> AIChatAttachmentTransferScope {
+        let access = self.chatStore.currentAccessContext()
+        return AIChatAttachmentTransferScope(
+            session: self.chatStore.currentSessionScope(),
+            cloudState: access.cloudState,
+            linkedUserId: access.linkedUserId,
+            cloudServerIdentityRevision: self.flashcardsStore.cloudServerIdentityRevision
+        )
     }
 
     func attachItemProviders(_ itemProviders: [NSItemProvider]) {
@@ -95,14 +168,14 @@ extension AIChatView {
     }
 
     @discardableResult
-    func loadAttachmentTransfer(_ operation: @escaping @MainActor (AIChatSessionScope) async -> Void) -> Bool {
+    func loadAttachmentTransfer(_ operation: @escaping @MainActor (AIChatAttachmentTransferScope) async -> Void) -> Bool {
         guard self.chatStore.canAttachToDraft else {
             return false
         }
         if self.chatStore.chatSessionId.isEmpty {
             self.chatStore.prepareExplicitRemoteSessionProvisioning(sessionId: makeAIChatSessionId())
         }
-        let scope = self.chatStore.currentSessionScope()
+        let scope = self.captureAttachmentTransferScope()
         self.chatStore.activeAttachmentTransferCount += 1
         Task { @MainActor in
             defer {
@@ -126,21 +199,24 @@ extension AIChatView {
         }
         self.isComposerFocused = false
 
+        let pickerScope = self.captureAttachmentTransferScope()
         switch action {
         case .takePhoto:
             Task {
-                await self.presentCameraIfAvailable()
+                await self.presentCameraIfAvailable(scope: pickerScope)
             }
         case .choosePhoto:
             self.selectedPhotoItem = nil
+            self.photoPickerScope = pickerScope
             self.isPhotoPickerPresented = true
         case .chooseFile:
+            self.fileImporterScope = pickerScope
             self.isFileImporterPresented = true
         }
     }
 
     @MainActor
-    func presentCameraIfAvailable() async {
+    func presentCameraIfAvailable(scope: AIChatAttachmentTransferScope) async {
         let initialStatus = UIImagePickerController.isSourceTypeAvailable(.camera)
             ? accessPermissionStatus(kind: .camera)
             : .unavailable
@@ -151,9 +227,11 @@ extension AIChatView {
             initialStatus: initialStatus,
             requestedStatus: requestedStatus
         )
-        guard self.ensureExternalAIConsent() else { return }
+        guard self.canPresentAttachmentTransferError(scope: scope),
+              self.ensureExternalAIConsent() else { return }
         switch presentationResult {
         case .present:
+            self.cameraPickerScope = scope
             self.isCameraPresented = true
         case .stopSilently:
             return

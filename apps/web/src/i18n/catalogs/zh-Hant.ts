@@ -904,6 +904,8 @@ export const zhHantCatalog = {
     subtitle: "下載可移轉的工作區套件。",
     workspaceUnavailable: "工作區不可用",
     ankiDeckNameLabel: "牌組名稱",
+    ankiIncludeStudyProgress: "包含學習進度",
+    ankiIncludeStudyProgressDescription: "匯出複習排程和複習記錄。",
     ankiEmptySelection: "沒有可匯出的卡片。請更改所選標籤或新增卡片。",
     packageDescription: "下載前可先預覽未刪除的卡片、中繼資料、標籤及所引用的媒體。",
     packageExportSuccess: "已開始下載 {{filename}}。",
@@ -949,7 +951,7 @@ export const zhHantCatalog = {
       start: "開始匯入",
       invalidFile: "「{{file}}」不是可用的 {{source}} 匯出檔案。請選擇含有資料的 {{formats}} 檔案。",
       otherInvalidFile: "不支援「{{file}}」。請選擇含有資料的 {{formats}} 檔案。",
-      fileTooLarge: "「{{file}}」超過 {{limit}} MiB。請選擇較小的匯出檔案。",
+      fileTooLarge: "「{{file}}」超過 {{limit}} MB。請選擇較小的匯出檔案。",
       request: "請將 {{source}} 的卡片匯入這個工作區。",
       otherRequest: "請將附件中的卡片匯入這個工作區。",
       chatChanged: "目前的聊天已變更。請返回卡片庫，重新開始匯入。",
@@ -1356,6 +1358,10 @@ export const zhHantCatalog = {
     title: "卡片",
   },
   cardForm: {
+    status: {
+      active: "啟用",
+      suspended: "已暫停",
+    },
     actions: {
       back: "返回",
       delete: "刪除卡片",

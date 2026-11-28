@@ -896,6 +896,8 @@ const hiCatalog: TranslationCatalog = {
     subtitle: "इस वर्कस्पेस के लिए पोर्टेबल पैकेज डाउनलोड करें।",
     workspaceUnavailable: "वर्कस्पेस उपलब्ध नहीं है",
     ankiDeckNameLabel: "डेक का नाम",
+    ankiIncludeStudyProgress: "अध्ययन की प्रगति शामिल करें",
+    ankiIncludeStudyProgressDescription: "दोहराव की समय-सारणी और इतिहास एक्सपोर्ट करता है।",
     ankiEmptySelection: "निर्यात करने के लिए कोई कार्ड नहीं है। चुने गए टैग बदलें या कार्ड जोड़ें।",
     packageDescription: "डाउनलोड से पहले सक्रिय कार्ड, मेटाडेटा, टैग और संदर्भित मीडिया का प्रीव्यू करें।",
     packageExportSuccess: "{{filename}} डाउनलोड शुरू हो गया है।",
@@ -941,7 +943,7 @@ const hiCatalog: TranslationCatalog = {
       start: "इम्पोर्ट शुरू करें",
       invalidFile: "“{{file}}” इस्तेमाल करने लायक {{source}} एक्सपोर्ट नहीं है। ऐसी {{formats}} फ़ाइल चुनें जो खाली न हो।",
       otherInvalidFile: "“{{file}}” समर्थित फ़ाइल नहीं है। ऐसी {{formats}} फ़ाइल चुनें जो खाली न हो।",
-      fileTooLarge: "“{{file}}” का आकार {{limit}} MiB से ज़्यादा है। छोटी एक्सपोर्ट फ़ाइल चुनें।",
+      fileTooLarge: "“{{file}}” का आकार {{limit}} MB से ज़्यादा है। छोटी एक्सपोर्ट फ़ाइल चुनें।",
       request: "{{source}} से कार्ड इस वर्कस्पेस में इम्पोर्ट करें।",
       otherRequest: "अटैच की गई फ़ाइलों से कार्ड इस वर्कस्पेस में इम्पोर्ट करें।",
       chatChanged: "सक्रिय चैट बदल गई है। लाइब्रेरी में लौटकर इम्पोर्ट फिर शुरू करें।",
@@ -1348,6 +1350,10 @@ const hiCatalog: TranslationCatalog = {
     title: "कार्ड",
   },
   cardForm: {
+    status: {
+      active: "सक्रिय",
+      suspended: "स्थगित",
+    },
     actions: {
       back: "वापस",
       delete: "कार्ड हटाएँ",

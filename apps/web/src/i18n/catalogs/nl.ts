@@ -896,6 +896,8 @@ const nlCatalog: TranslationCatalog = {
     subtitle: "Download een overdraagbaar pakket voor deze werkruimte.",
     workspaceUnavailable: "Werkruimte is niet beschikbaar",
     ankiDeckNameLabel: "Naam van de kaartenset",
+    ankiIncludeStudyProgress: "Studievoortgang opnemen",
+    ankiIncludeStudyProgressDescription: "Exporteert het schema en de geschiedenis van herhalingen.",
     ankiEmptySelection: "Geen kaarten om te exporteren. Pas je tagselectie aan of voeg kaarten toe.",
     packageDescription: "Bekijk de actieve kaarten, metadata, tags en gebruikte media voordat je downloadt.",
     packageExportSuccess: "Download van {{filename}} gestart.",
@@ -941,7 +943,7 @@ const nlCatalog: TranslationCatalog = {
       start: "Import starten",
       invalidFile: "‘{{file}}’ is geen bruikbaar exportbestand uit {{source}}. Kies een niet-leeg {{formats}}-bestand.",
       otherInvalidFile: "‘{{file}}’ is geen ondersteund bestand. Kies een niet-leeg {{formats}}-bestand.",
-      fileTooLarge: "‘{{file}}’ is groter dan {{limit}} MiB. Kies een kleiner exportbestand.",
+      fileTooLarge: "‘{{file}}’ is groter dan {{limit}} MB. Kies een kleiner exportbestand.",
       request: "Importeer kaarten uit {{source}} in deze werkruimte.",
       otherRequest: "Importeer kaarten uit de bijgevoegde bestanden in deze werkruimte.",
       chatChanged: "De actieve chat is gewijzigd. Ga terug naar de bibliotheek en start de import opnieuw.",
@@ -1348,6 +1350,10 @@ const nlCatalog: TranslationCatalog = {
     title: "Kaarten",
   },
   cardForm: {
+    status: {
+      active: "Actief",
+      suspended: "Opgeschort",
+    },
     actions: {
       back: "Terug",
       delete: "Kaart verwijderen",

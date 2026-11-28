@@ -896,6 +896,8 @@ const caCatalog: TranslationCatalog = {
     subtitle: "Descarrega un paquet portàtil d'aquest espai de treball.",
     workspaceUnavailable: "L'espai de treball no està disponible",
     ankiDeckNameLabel: "Nom de la baralla",
+    ankiIncludeStudyProgress: "Inclou el progrés d’estudi",
+    ankiIncludeStudyProgressDescription: "Exporta el calendari i l’historial de repassos.",
     ankiEmptySelection: "No hi ha targetes per exportar. Canvia les etiquetes seleccionades o afegeix targetes.",
     packageDescription: "Previsualitza les targetes actives, les metadades, les etiquetes i el contingut multimèdia referenciat abans de descarregar-lo.",
     packageExportSuccess: "S'ha iniciat la descàrrega de {{filename}}.",
@@ -941,7 +943,7 @@ const caCatalog: TranslationCatalog = {
       start: "Inicia la importació",
       invalidFile: "«{{file}}» no és un fitxer d’exportació vàlid de l’app {{source}}. Tria un fitxer {{formats}} que no estigui buit.",
       otherInvalidFile: "«{{file}}» no és un fitxer compatible. Tria un fitxer {{formats}} que no estigui buit.",
-      fileTooLarge: "«{{file}}» supera els {{limit}} MiB. Tria un fitxer d’exportació més petit.",
+      fileTooLarge: "«{{file}}» supera els {{limit}} MB. Tria un fitxer d’exportació més petit.",
       request: "Importa les targetes de l’app {{source}} en aquest espai de treball.",
       otherRequest: "Importa les targetes dels fitxers adjunts en aquest espai de treball.",
       chatChanged: "El xat actiu ha canviat. Torna a la biblioteca i reinicia la importació.",
@@ -1348,6 +1350,10 @@ const caCatalog: TranslationCatalog = {
     title: "Targetes",
   },
   cardForm: {
+    status: {
+      active: "Activa",
+      suspended: "Suspesa",
+    },
     actions: {
       back: "Enrere",
       delete: "Suprimeix la targeta",
