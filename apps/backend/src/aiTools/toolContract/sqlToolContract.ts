@@ -1,4 +1,5 @@
 import { REVIEW_FLOW_INSTRUCTIONS } from "../../agent/reviewContract";
+import { supportedChatFileExtensions, supportedChatImageMediaTypes } from "../../chat/attachmentPolicy";
 import { getConfiguredPublicAppOrigin } from "../../shared/publicUrls";
 import { NIBOMO_APP_CLAUSE } from "./assistantContract";
 import { MAX_SQL_BATCH_STATEMENT_COUNT, MAX_SQL_RECORD_LIMIT } from "./sqlToolLimits";
@@ -31,8 +32,15 @@ export const CARD_AUTHORING_TOOL_CALL_EXAMPLE =
 export const CARD_BACK_SIDE_RULE_LINES = Object.freeze([
   "- Back side must start with the direct answer.",
   "- Format a back side longer than one short sentence as real Markdown: blank lines between paragraphs, short lists where they help scanning.",
-  "- Add an example only when it helps recall; never add examples or extra text to content the user supplied.",
+  "- Use an example only when it helps recall and follows the rules for supplied material.",
   "- For code cards, put concrete code in fenced Markdown code blocks on the back side.",
+]);
+
+export const CARD_SUPPLIED_MATERIAL_RULE_LINES = Object.freeze([
+  "- For cards based on supplied material, preserve its claims and qualifiers by default. Keep exact wording when the user requests it.",
+  "- Flag possible source errors separately to the user. Include corrections or outside material, such as extra facts or examples, only when the user explicitly asks for them in the cards.",
+  "- Check both sides of every card against the relevant source before saving, including in every batch.",
+  "- If a source detail is missing or unclear, ask for clarification when the request depends on it. Otherwise leave it out, continue with independently supported cards, and tell the user what you omitted and why.",
 ]);
 
 /**
@@ -161,6 +169,8 @@ export const SQL_EXECUTE_TOOL_PROMPT_EXAMPLE_LINES = Object.freeze([
   "- sql_execute => {\"sql\": \"DELETE FROM cards WHERE card_id = '00000000-0000-4000-8000-000000000000' RETURNING *\"}",
 ]);
 
+const NIBOMO_MCP_SETUP_URL = "https://nibomo.com/docs/mcp-connector/";
+
 /**
  * Shared dialect description fragment. `SQL_DIALECT_GUIDE` is its only
  * consumer: no SQL tool description composes it, because every tool description
@@ -173,7 +183,7 @@ const SQL_DIALECT_DESCRIPTION_LINES = Object.freeze([
   CARD_AUTHORING_CONTRACT,
   "Cards, decks, review_events, and workspace are already scoped to the selected workspace.",
   "Use one JSON object: {\"sql\": \"...\"}.",
-  "Public docs: https://nibomo.com/docs/mcp-connector/ and https://nibomo.com/docs/api/.",
+  `Public docs: ${NIBOMO_MCP_SETUP_URL} and https://nibomo.com/docs/api/.`,
   "Published resources: workspace, cards, decks, review_events.",
   "Resource semantics: cards have no deck_id column and no deck membership.",
   "A deck is a saved tag filter whose tags column defines the filter, so the only association between a card and a deck is matching tags.",
@@ -318,7 +328,7 @@ export const SQL_EXECUTE_TOOL_DESCRIPTION = [
   "New cards: front_text is a recall prompt, never the answer; at least one tag.",
   `One call is an atomic batch of up to ${MAX_SQL_BATCH_STATEMENT_COUNT} semicolon-separated writes, ${MAX_SQL_RECORD_LIMIT} affected rows each.`,
   "Arrays: ('a', 'b'), or () to clear; filter UPDATE and DELETE by tag with tags OVERLAP ('tag'); RETURNING col1, col2 returns affected rows.",
-  "After saving cards, tell how many and where they are (one card: its link, get_guide(card_authoring); many: data.reviewUrl, the Review page), and offer to study them now.",
+  "Before saving source-based cards, get missing rules from get_guide(card_authoring). After saving, give the count and link to the card as the guide shows or use data.reviewUrl for many. Offer to study.",
   "ok true with data.rowsOmitted or top-level truncated true: the write landed; never resend it, SELECT to check.",
 ].join(" ");
 
@@ -451,6 +461,8 @@ export const CARD_AUTHORING_GUIDE = [
   FRONT_BACK_CONTRACT,
   "Back side:",
   ...CARD_BACK_SIDE_RULE_LINES,
+  "Supplied material:",
+  ...CARD_SUPPLIED_MATERIAL_RULE_LINES,
   "Tags:",
   ...CARD_TAGGING_RULE_LINES,
   "Duplicate check before any creation:",
@@ -503,7 +515,7 @@ export const CARD_AUTHORING_GUIDE = [
  */
 export const BULK_AUTHORING_GUIDE = [
   "Bulk authoring guide.",
-  "Verify meanings and translations of generated content before saving; prefer fewer accurate cards.",
+  "Verify any facts or translations you add before saving. Prefer fewer accurate cards.",
   SQL_BULK_WRITE_SPLIT_DESCRIPTION,
   SQL_BATCH_ATOMICITY_DESCRIPTION,
   "One sql_execute call also gets 15 seconds of database time; spending it fails with QUERY_TIME_LIMIT_EXCEEDED and cancels the transaction, so nothing lands.",
@@ -542,12 +554,25 @@ export const STUDY_GUIDE = [
 /** The review loop is already one canonical block, so the guide is that block. */
 export const REVIEW_FLOW_GUIDE = REVIEW_FLOW_INSTRUCTIONS;
 
+export const PRODUCT_CAPABILITIES_GUIDE_TOPIC = "product_capabilities";
+
+const PRODUCT_CAPABILITIES_GUIDE = [
+  "Nibomo product capabilities guide.",
+  `The Nibomo AI chat upload API accepts files with the extensions ${supportedChatFileExtensions.map((extension) => `.${extension}`).join(", ")}, and images of type ${supportedChatImageMediaTypes.join(", ")} directly.`,
+  "On the web, the chat attachment picker converts HEIC and HEIF images to JPEG before upload.",
+  "For unsupported PowerPoint slides (.ppt or .pptx), tell the user to export the slides as a PDF and attach the PDF to Nibomo chat.",
+  `If custom MCP connectors are available in ChatGPT or another assistant, add https://mcp.nibomo.com/mcp as a custom connector for hosted Nibomo. When prompted, sign in to Nibomo and authorize access in the browser. Link to the official setup guide at ${NIBOMO_MCP_SETUP_URL}.`,
+  "To hear card text on iPhone, iPad, Mac, Android or web, open Review and tap or click the speaker on the card side you want to hear. Reveal the answer first to hear the back. Playback depends on the voices available on the device or browser.",
+  "For requests to hear card text in Nibomo AI chat or receive an audio file, point to the Review speaker for playback.",
+].join("\n");
+
 export const GUIDE_TOPICS = Object.freeze([
   "study",
   "sql_dialect",
   "card_authoring",
   "bulk_authoring",
   "review_flow",
+  PRODUCT_CAPABILITIES_GUIDE_TOPIC,
 ] as const);
 
 export type GuideTopic = (typeof GUIDE_TOPICS)[number];
@@ -558,6 +583,7 @@ export const GUIDE_BODIES: Readonly<Record<GuideTopic, string>> = Object.freeze(
   card_authoring: CARD_AUTHORING_GUIDE,
   bulk_authoring: BULK_AUTHORING_GUIDE,
   review_flow: REVIEW_FLOW_GUIDE,
+  [PRODUCT_CAPABILITIES_GUIDE_TOPIC]: PRODUCT_CAPABILITIES_GUIDE,
 });
 
 /**
@@ -573,6 +599,7 @@ export const GUIDE_TOPIC_DESCRIPTIONS: Readonly<Record<GuideTopic, string>> = Ob
   card_authoring: "the card side contract, tags, duplicate checks, matching the user's existing card style, preserving images already in card text, Markdown and LaTeX formatting, and where a card lives on the web",
   bulk_authoring: "splitting and verifying a large write job",
   review_flow: "the review and rating loop",
+  [PRODUCT_CAPABILITIES_GUIDE_TOPIC]: "Nibomo feature availability, setup and navigation",
 });
 
 /** How the REST guide route in `apps/backend/src/routes/agent.ts` frames a returned guide body. */
