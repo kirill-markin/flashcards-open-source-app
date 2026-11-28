@@ -21,6 +21,7 @@ Prepare for exams, learn vocabulary, and memorize technical terms and facts. Cre
 
 - [User guides](https://nibomo.com/docs/)
 - [Developer docs](docs/README.md) — platform guides, architecture, scheduling, setup, and releases.
+- [Self-host Nibomo](docs/self-hosting.md)
 - [MCP client setup](docs/mcp-connector.md)
 - [Support](https://nibomo.com/support/) · [Privacy](https://nibomo.com/privacy/)
 

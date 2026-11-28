@@ -27,6 +27,7 @@ For using Nibomo, see the [user guides](https://nibomo.com/docs/).
 - [iOS local setup](ios-local-setup.md)
 - [iOS CI/CD](ios-ci-cd.md)
 - [Android CI/CD](android-ci-cd.md)
+- [Self-host Nibomo](self-hosting.md)
 - [Backend and web deployment](backend-web-deployment.md)
 - [Release gates and monitoring](release-gates.md)
 - [Release all platforms and platform procedures](release/README.md)

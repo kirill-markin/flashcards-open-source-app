@@ -33,7 +33,11 @@ The local web smoke validates the current branch without relying on production a
 
 ## Non-CDK/self-hosted backend runtime
 
-Set `PUBLIC_APP_BASE_URL` to the public origin of the web app ([rules](../.env.example)); CDK deployments inject `https://app.<baseDomain>`.
+For a complete deployment on one server with Docker Compose, follow the [self-hosting quickstart](self-hosting.md).
+
+For a custom runtime outside Compose, set `PUBLIC_APP_BASE_URL` to the public
+origin of the web app. CDK deployments inject `https://app.<baseDomain>`.
+See the [environment settings](../.env.example).
 
 ### Client compatibility
 
