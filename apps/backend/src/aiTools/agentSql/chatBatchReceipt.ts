@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
-import { lockActiveChatRunClaimWithoutWaitingForSessionWithExecutor, type ChatRunClaimFenceParams } from "../../chat/runs/claimFence";
+import {
+  assertActiveChatRunClaimWithoutRowLocksWithExecutor,
+  lockActiveChatRunClaimNowaitWithExecutor,
+  type ChatRunClaimFenceParams,
+} from "../../chat/runs/claimFence";
 import { transactionWithWorkspaceScope, type DatabaseExecutor } from "../../database";
 import { HttpError } from "../../shared/errors";
 import { lockWorkspaceAccessLifecycleInExecutor } from "../../workspaces/accessLocks";
@@ -78,7 +82,7 @@ export async function readChatSqlBatchStatus(
   const sqlFingerprint = createChatSqlBatchFingerprint(claim.workspaceId, sql);
   return executeWithinAgentSqlDatabaseTimeBudget(() => transactionWithWorkspaceScope(claim, async (executor) => {
     await lockChatSqlBatchKey(executor, claim.sessionId, batchKey);
-    await lockActiveChatRunClaimWithoutWaitingForSessionWithExecutor(executor, claim);
+    await lockActiveChatRunClaimNowaitWithExecutor(executor, claim);
     // Earlier runs that reach the key lock later will fail the claim fence. Commands from this run can still start.
     const saved = await readMatchingChatSqlBatchReceipt(executor, { claim, batchKey, sqlFingerprint });
     return saved === undefined
@@ -98,12 +102,15 @@ export async function executeChatSqlBatchWithReceipt(
   const { sessionId, userId, workspaceId } = claim;
   // Read after taking the lock so a concurrent replay sees the first writer's committed receipt.
   await lockChatSqlBatchKey(executor, sessionId, batchKey);
+  await assertActiveChatRunClaimWithoutRowLocksWithExecutor(executor, claim);
   const saved = await readMatchingChatSqlBatchReceipt(executor, receipt);
   if (saved === undefined) {
     // Workspace deletion takes this lifecycle lock before touching chat rows.
     await lockWorkspaceAccessLifecycleInExecutor(executor, userId, workspaceId);
-    await lockActiveChatRunClaimWithoutWaitingForSessionWithExecutor(executor, claim);
+    await assertActiveChatRunClaimWithoutRowLocksWithExecutor(executor, claim);
     const result = await execute(executor);
+    // Let Stop win during the batch, then fence its writes and receipt together at commit.
+    await lockActiveChatRunClaimNowaitWithExecutor(executor, claim);
     await executor.query(
       `INSERT INTO ai.chat_sql_batch_receipts (session_id, batch_key, sql_fingerprint, affected_counts)
        VALUES ($1, $2, $3, $4)`,

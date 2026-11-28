@@ -9,6 +9,7 @@ import {
   type UpdateCardInput,
 } from "../../cards";
 import { appendLegacyEffortTag } from "../../cards/shared";
+import { assertActiveChatRunClaimWithoutRowLocksWithExecutor } from "../../chat/runs/claimFence";
 import {
   createDeckInExecutor,
   deleteDeckInExecutor,
@@ -28,6 +29,7 @@ import { HttpError } from "../../shared/errors";
 import { ensureAIChatSyncReplicaInExecutor } from "../../sync/identity/aiChatIdentity";
 import type { LegacyEffortLevel } from "../../sync/contracts/legacyEffort";
 import { isLegacyEffortLevel } from "../../sync/contracts/legacyEffort";
+import { lockWorkspaceSyncMetadataForHotChangesInExecutor } from "../../sync/replication/changes";
 import {
   executeChatSqlBatchWithReceipt,
   type ChatSqlBatchReceipt,
@@ -267,6 +269,11 @@ export async function executeSqlMutationBatch(
         : await listCardsByIdsInExecutor(executor, context.workspaceId, [...cardIdCandidates]);
     let cardsById = new Map(initialCards.map((card) => [card.cardId, card] as const));
     let decks = needsDeckSnapshot ? await listDecksInExecutor(executor, context.workspaceId) : [];
+    if (chatReceipt !== undefined) {
+      // A batch can wait for sync before its first card or deck mutation.
+      await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, scope.workspaceId);
+      await assertActiveChatRunClaimWithoutRowLocksWithExecutor(executor, chatReceipt.claim);
+    }
     const payloads: Array<AgentSqlMutationStatementPayload> = [];
     let affectedCountTotal = 0;
 

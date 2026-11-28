@@ -5,7 +5,7 @@ import { getActiveChatRunClientDeviceWithExecutor } from "../../chat/runs";
 import {
   ChatRunClaimBusyError,
   InactiveChatRunClaimError,
-  lockActiveChatRunClaimWithoutWaitingForSessionWithExecutor,
+  lockActiveChatRunClaimNowaitWithExecutor,
 } from "../../chat/runs/claimFence";
 import { transactionWithWorkspaceScope } from "../../database";
 import { writeCloudWatchRecord } from "../../observability/cloudWatch";
@@ -88,7 +88,7 @@ export async function handleChatSandboxSqlRequest(context: Context<AppEnv>): Pro
     const runClientDevice = body.kind !== "execute" || body.batchKey === undefined
       ? await readActiveChatRunClientDevice(capability)
       : await transactionWithWorkspaceScope(capability, (executor) =>
-        lockActiveChatRunClaimWithoutWaitingForSessionWithExecutor(executor, capability));
+        lockActiveChatRunClaimNowaitWithExecutor(executor, capability));
     return executeChatSandboxSqlCall(body, capability, runClientDevice);
   })().catch((error: unknown) => {
     if (error instanceof InactiveChatRunClaimError) {

@@ -8,6 +8,8 @@ import { GetSecretValueCommand, SecretsManagerClient } from "@aws-sdk/client-sec
 import { getRequestListener } from "@hono/node-server";
 import pg from "pg";
 import { ensureCognitoUserProfile } from "../../auth/ensureUser";
+import { enqueueGeneratedMediaPromotionJob } from "../../chat/cardImages/promotion/jobs";
+import { assertActiveChatRunClaimWithExecutor, InactiveChatRunClaimError } from "../../chat/runs/claimFence";
 import {
   claimChatRun,
   interruptPreparedChatRun,
@@ -15,10 +17,20 @@ import {
   requestChatRunCancellation,
   requestChatRunCancellationWithExecutor,
 } from "../../chat/runs/lifecycleService";
+import {
+  getChatRunSnapshot,
+  getRecoveredChatSession,
+  getRecoveredChatSessionSnapshot,
+} from "../../chat/runs/readService";
+import type { ChatSessionSnapshot } from "../../chat/store";
 import { createRoutesWithHttpErrorJson } from "../../chat/tests/routes/testSupport";
 import { runDatabaseOperationsWithPerCallCap, transactionWithWorkspaceScope, type WorkspaceDatabaseScope } from "../../database";
+import { buildMediaBlobStorageKey, buildMediaUploadStagingStorageKey } from "../../mediaAssets/storageKeys";
 import { createChatRoutes } from "../../routes/chat";
+import { ensureAIChatSyncReplica } from "../../sync/identity/aiChatIdentity";
+import { lockWorkspaceSyncMetadataForHotChangesInExecutor } from "../../sync/replication/changes";
 import { createWorkspaceForUser } from "../../workspaces";
+import { lockWorkspaceAccessLifecycleInExecutor } from "../../workspaces/accessLocks";
 import { createChatSandboxBridges } from "./capability";
 import { ChatSandboxSqlBridgeClient } from "./sandboxClient";
 
@@ -60,16 +72,16 @@ async function batchStatus(client: ChatSandboxSqlBridgeClient, args: KeyedExecut
   return JSON.parse(output).data;
 }
 
-async function waitForBatchLockWaiter(owner: pg.Pool, blockerPid: number): Promise<void> {
+async function waitForDatabaseLockWaiter(owner: pg.Pool, blockerPid: number): Promise<number> {
   const signal = AbortSignal.timeout(5_000);
   for (;;) {
-    const { rowCount } = await owner.query(
-      `SELECT 1 FROM pg_catalog.pg_stat_activity
-       WHERE usename = 'backend_app' AND wait_event = 'advisory'
+    const { rows } = await owner.query<{ pid: number }>(
+      `SELECT pid FROM pg_catalog.pg_stat_activity
+       WHERE usename = 'backend_app' AND wait_event_type = 'Lock'
          AND $1 = ANY(pg_catalog.pg_blocking_pids(pid))`,
       [blockerPid],
     );
-    if (rowCount === 1) return;
+    if (rows.length === 1) return rows[0].pid;
     await delay(20, undefined, { signal });
   }
 }
@@ -252,16 +264,17 @@ test("the sandbox route resumes exact keyed writes, checks lost rollback receipt
       /CHAT_SANDBOX_SQL_BATCH_WORKSPACE/);
     await assert.rejects(batchStatus(statusClient, { ...imported, workspaceId: outOfScopeWorkspaceId }),
       /CHAT_SANDBOX_SQL_BATCH_WORKSPACE/);
-    const countReceipts = (receiptScope: WorkspaceDatabaseScope) => transactionWithWorkspaceScope(
+    const countReceipts = (receiptScope: WorkspaceDatabaseScope, sessionId: string) => transactionWithWorkspaceScope(
       receiptScope,
       async (executor) => (await executor.query(
         "SELECT 1 FROM ai.chat_sql_batch_receipts WHERE session_id = $1",
-        [first.sessionId],
+        [sessionId],
       )).rowCount,
     );
-    assert.equal(await countReceipts(scope), 7);
-    assert.equal(await countReceipts({ ...scope, workspaceId: outOfScopeWorkspaceId }), 0);
-    assert.equal(await countReceipts({ ...scope, userId: randomUUID() }), 0);
+    const countReceiptsForSession = (sessionId: string) => countReceipts(scope, sessionId);
+    assert.equal(await countReceiptsForSession(first.sessionId), 7);
+    assert.equal(await countReceipts({ ...scope, workspaceId: outOfScopeWorkspaceId }, first.sessionId), 0);
+    assert.equal(await countReceipts({ ...scope, userId: randomUUID() }, first.sessionId), 0);
 
     const otherChat = await claimRun(scope, randomUUID());
     assert.notEqual(otherChat.sessionId, first.sessionId);
@@ -282,7 +295,7 @@ test("the sandbox route resumes exact keyed writes, checks lost rollback receipt
         [`ai.chat_sql_batch_receipts:${first.sessionId}:${stopRace.batchKey}`],
       );
       const pending = Promise.allSettled([execute(statusClient, stopRace)]);
-      await waitForBatchLockWaiter(ownerPool, rows[0].pid);
+      await waitForDatabaseLockWaiter(ownerPool, rows[0].pid);
       await transactionWithWorkspaceScope(scope, async (executor) => {
         // Pause Stop after it locks the session and before it locks the run.
         await executor.query("SELECT 1 FROM ai.chat_sessions WHERE session_id = $1 FOR UPDATE", [first.sessionId]);
@@ -298,37 +311,274 @@ test("the sandbox route resumes exact keyed writes, checks lost rollback receipt
       raceBlocker.release();
     }
     assert.deepEqual(await cards("Stop held the session?"), []);
-    assert.equal(await countReceipts(scope), 7);
+    assert.equal(await countReceiptsForSession(first.sessionId), 7);
 
-    const stopped = {
-      sql: "INSERT INTO cards (front_text, back_text) VALUES ('Stopped waiter?', 'Must not be saved')",
-      batchKey: "stopped-waiter",
-    };
-    const blocker = await ownerPool.connect();
-    let pending: Promise<PromiseSettledResult<unknown>[]> | undefined;
-    try {
-      await blocker.query("BEGIN");
-      const { rows } = await blocker.query<{ pid: number }>(
-        "SELECT pg_backend_pid() AS pid, pg_advisory_xact_lock(hashtextextended($1, 0))",
-        [`ai.chat_sql_batch_receipts:${otherChat.sessionId}:${stopped.batchKey}`],
-      );
-      pending = Promise.allSettled([execute(otherClient, stopped)]);
-      await waitForBatchLockWaiter(ownerPool, rows[0].pid);
-      const stop = await requestChatRunCancellation(userId, workspaceId, otherChat.sessionId, otherChat.runId);
-      assert.equal(stop.stopped, true);
-    } finally {
-      await blocker.query("ROLLBACK");
-      blocker.release();
+    for (const wait of ["receipt key", "workspace lifecycle", "workspace sync"] as const) {
+      await t.test("Stop rejects a batch queued on the " + wait + " before further writes", async () => {
+        const active = await claimRun(scope, randomUUID());
+        const client = await createSandboxClient(active);
+        const stopped = {
+          sql: `UPDATE cards SET back_text = 'Stopped waiter' WHERE card_id = '${inserted[0].card_id}'`,
+          batchKey: "stopped-waiter",
+        };
+        const blocker = await ownerPool.connect();
+        const writeBlocker = await ownerPool.connect();
+        let pending: Promise<PromiseSettledResult<unknown>[]> | undefined;
+        try {
+          await blocker.query("BEGIN");
+          const { rows } = await blocker.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+          if (wait === "receipt key") {
+            await blocker.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+              `ai.chat_sql_batch_receipts:${active.sessionId}:${stopped.batchKey}`,
+            ]);
+          } else if (wait === "workspace lifecycle") {
+            await lockWorkspaceAccessLifecycleInExecutor(blocker, userId, workspaceId);
+          } else {
+            await lockWorkspaceSyncMetadataForHotChangesInExecutor(blocker, workspaceId);
+          }
+
+          await writeBlocker.query("BEGIN");
+          if (wait === "receipt key") {
+            await lockWorkspaceAccessLifecycleInExecutor(writeBlocker, userId, workspaceId);
+          } else if (wait === "workspace lifecycle") {
+            const replica = await writeBlocker.query(
+              "SELECT 1 FROM sync.workspace_replicas WHERE workspace_id = $1 AND actor_key = 'web:chat' FOR UPDATE",
+              [workspaceId],
+            );
+            assert.equal(replica.rowCount, 1);
+          } else {
+            const card = await writeBlocker.query("SELECT 1 FROM content.cards WHERE card_id = $1 FOR UPDATE",
+              [inserted[0].card_id]);
+            assert.equal(card.rowCount, 1);
+          }
+          pending = Promise.allSettled([execute(client, stopped)]);
+          await waitForDatabaseLockWaiter(ownerPool, rows[0].pid);
+          const stop = await runDatabaseOperationsWithPerCallCap(1_500, () =>
+            requestChatRunCancellation(userId, workspaceId, active.sessionId, active.runId));
+          assert.equal(stop.stopped, true);
+          await blocker.query("ROLLBACK");
+          const [result] = await pending;
+          assert.equal(result.status, "rejected");
+          assert.match(String(result.reason), /HTTP 403.*CHAT_SANDBOX_SQL_RUN_INACTIVE/);
+        } finally {
+          await blocker.query("ROLLBACK");
+          blocker.release();
+          await writeBlocker.query("ROLLBACK");
+          writeBlocker.release();
+          await pending;
+        }
+        assert.deepEqual(await cards("Identical question?"), edited);
+        assert.equal(await countReceiptsForSession(active.sessionId), 0);
+      });
     }
-    assert.ok(pending);
-    const [stoppedResult] = await pending;
-    assert.equal(stoppedResult.status, "rejected");
-    assert.match(String(stoppedResult.reason), /CHAT_SANDBOX_SQL_RUN_INACTIVE/);
-    assert.deepEqual(await cards("Stopped waiter?"), []);
-    assert.equal((await ownerPool.query(
-      "SELECT 1 FROM ai.chat_sql_batch_receipts WHERE session_id = $1 AND batch_key = $2",
-      [otherChat.sessionId, stopped.batchKey],
-    )).rowCount, 0);
+
+    await t.test("the batch releases sync when another transaction holds the claim", async () => {
+      const active = await claimRun(scope, randomUUID());
+      const client = await createSandboxClient(active);
+      const batch = {
+        sql: `UPDATE cards SET back_text = 'Image contention' WHERE card_id = '${inserted[0].card_id}'`,
+        batchKey: "image-lock-cycle",
+      };
+      const cardLocker = await ownerPool.connect();
+      let pending: Promise<PromiseSettledResult<unknown>[]> | undefined;
+      let image: Promise<PromiseSettledResult<unknown>[]> | undefined;
+      try {
+        await cardLocker.query("BEGIN");
+        const { rows } = await cardLocker.query<{ pid: number }>(
+          "SELECT pg_backend_pid() AS pid FROM content.cards WHERE card_id = $1 FOR UPDATE",
+          [inserted[0].card_id],
+        );
+        pending = Promise.allSettled([execute(client, batch)]);
+        const batchPid = await waitForDatabaseLockWaiter(ownerPool, rows[0].pid);
+        image = Promise.allSettled([runDatabaseOperationsWithPerCallCap(4_000, () =>
+          transactionWithWorkspaceScope(scope, async (executor) => {
+            await assertActiveChatRunClaimWithExecutor(executor, active);
+            await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, workspaceId);
+          }))]);
+        await waitForDatabaseLockWaiter(ownerPool, batchPid);
+        await cardLocker.query("ROLLBACK");
+        const [result] = await pending;
+        assert.equal(result.status, "rejected");
+        assert.match(String(result.reason), /HTTP 409.*CHAT_SANDBOX_SQL_CLAIM_BUSY/);
+        assert.equal((await image)[0].status, "fulfilled");
+      } finally {
+        await cardLocker.query("ROLLBACK");
+        cardLocker.release();
+        await pending;
+        await image;
+      }
+      assert.deepEqual(await cards("Identical question?"), edited);
+      assert.equal(await countReceiptsForSession(active.sessionId), 0);
+    });
+
+    await t.test("image enqueue waits for sync without blocking Stop", async () => {
+      const active = await claimRun(scope, randomUUID());
+      const client = await createSandboxClient(active);
+      const cardId = inserted[0].card_id;
+      const batch = {
+        sql: `UPDATE cards SET back_text = 'Enqueue contention' WHERE card_id = '${cardId}'`,
+        batchKey: "enqueue-lock-order",
+      };
+      const jobId = randomUUID();
+      const operationId = randomUUID();
+      const mediaAssetId = randomUUID();
+      const sha256 = "e4514fb8fbc32fb38d301d03c556edbf81e27aebbe7039b9eb40e3352ac2147f";
+      const replicaId = await ensureAIChatSyncReplica(workspaceId, userId, "web", null);
+      const cardLocker = await ownerPool.connect();
+      let pending: Promise<PromiseSettledResult<unknown>[]> | undefined;
+      let image: Promise<PromiseSettledResult<unknown>[]> | undefined;
+      try {
+        await cardLocker.query("BEGIN");
+        const { rows } = await cardLocker.query<{ pid: number }>(
+          "SELECT pg_backend_pid() AS pid FROM content.cards WHERE card_id = $1 FOR UPDATE",
+          [cardId],
+        );
+        pending = Promise.allSettled([execute(client, batch)]);
+        const batchPid = await waitForDatabaseLockWaiter(ownerPool, rows[0].pid);
+        image = Promise.allSettled([enqueueGeneratedMediaPromotionJob({
+          ...active,
+          jobId,
+          operationId,
+          cardId,
+          targetSide: "front",
+          altText: "Generated integration image",
+          mediaAssetId,
+          replicaId,
+          stagingStorageKey: buildMediaUploadStagingStorageKey(workspaceId, mediaAssetId, operationId),
+          blobStorageKey: buildMediaBlobStorageKey(sha256),
+          sha256,
+          mimeType: "image/jpeg",
+          sizeBytes: 4096,
+          userSuppliedKey: false,
+          deadlineAtMs: Date.now() + 5_000,
+        })]);
+        await waitForDatabaseLockWaiter(ownerPool, batchPid);
+        const stop = await runDatabaseOperationsWithPerCallCap(1_500, () =>
+          requestChatRunCancellation(userId, workspaceId, active.sessionId, active.runId));
+        assert.equal(stop.stopped, true);
+      } finally {
+        await cardLocker.query("ROLLBACK");
+        cardLocker.release();
+        await pending;
+        await image;
+      }
+      const [batchResult] = await pending;
+      assert.equal(batchResult.status, "rejected");
+      assert.match(String(batchResult.reason), /HTTP 403.*CHAT_SANDBOX_SQL_RUN_INACTIVE/);
+      const [imageResult] = await image;
+      assert.equal(imageResult.status, "rejected");
+      assert.ok(imageResult.reason instanceof InactiveChatRunClaimError);
+      assert.deepEqual(await cards("Identical question?"), edited);
+      assert.equal(await countReceiptsForSession(active.sessionId), 0);
+      const job = await ownerPool.query(
+        "SELECT 1 FROM content.generated_media_promotion_jobs WHERE job_id = $1",
+        [jobId],
+      );
+      assert.equal(job.rowCount, 0);
+    });
+
+    await t.test("healthy session polling returns while the session row is locked", async () => {
+      const active = await claimRun(scope, randomUUID());
+      const locker = await ownerPool.connect();
+      try {
+        await locker.query("BEGIN");
+        await locker.query("SELECT 1 FROM ai.chat_sessions WHERE session_id = $1 FOR UPDATE", [active.sessionId]);
+        const [snapshot, session] = await runDatabaseOperationsWithPerCallCap(1_500, () => Promise.all([
+          getRecoveredChatSessionSnapshot(userId, workspaceId, active.sessionId),
+          getRecoveredChatSession(userId, workspaceId, active.sessionId),
+        ]));
+        assert.equal(snapshot.runState, "running");
+        assert.equal(snapshot.activeRunId, active.runId);
+        assert.equal(session.snapshot.activeRunId, active.runId);
+        assert.equal(session.latestMessagesPage?.messages.at(-1)?.state, "in_progress");
+      } finally {
+        await locker.query("ROLLBACK");
+        locker.release();
+      }
+    });
+
+    await t.test("Stop wins while the second mutation waits and the first mutation rolls back", async () => {
+      const active = await claimRun(scope, randomUUID());
+      const client = await createSandboxClient(active);
+      const batch = {
+        sql: "INSERT INTO cards (front_text, back_text) VALUES ('Stop during the batch?', 'Must roll back'); "
+          + `UPDATE cards SET back_text = 'Must stay unchanged' WHERE card_id = '${inserted[0].card_id}'`,
+        batchKey: "stop-during-mutations",
+      };
+      const readWriteCounts = async () => (await ownerPool.query<{ sync_changes: number; analytics_facts: number }>(
+        `SELECT
+           (SELECT count(*)::int FROM sync.hot_changes WHERE workspace_id = $1) AS sync_changes,
+           (SELECT count(*)::int FROM analytics.product_events WHERE workspace_id = $1) AS analytics_facts`,
+        [workspaceId],
+      )).rows[0];
+      const before = await readWriteCounts();
+      const locker = await ownerPool.connect();
+      let pending: Promise<PromiseSettledResult<unknown>[]> | undefined;
+      try {
+        await locker.query("BEGIN");
+        const lock = await locker.query<{ pid: number }>(
+          "SELECT pg_backend_pid() AS pid FROM content.cards WHERE card_id = $1 FOR UPDATE",
+          [inserted[0].card_id],
+        );
+        assert.equal(lock.rowCount, 1);
+        pending = Promise.allSettled([execute(client, batch)]);
+        await waitForDatabaseLockWaiter(ownerPool, lock.rows[0].pid);
+        const stop = await runDatabaseOperationsWithPerCallCap(1_500, () =>
+          requestChatRunCancellation(userId, workspaceId, active.sessionId, active.runId));
+        assert.equal(stop.stopped, true);
+      } finally {
+        await locker.query("ROLLBACK");
+        locker.release();
+        await pending;
+      }
+      assert.ok(pending);
+      const [result] = await pending;
+      assert.equal(result.status, "rejected");
+      assert.match(String(result.reason), /HTTP 403.*CHAT_SANDBOX_SQL_RUN_INACTIVE/);
+      assert.deepEqual(await cards("Stop during the batch?"), []);
+      assert.deepEqual(await cards("Identical question?"), edited);
+      assert.deepEqual(await readWriteCounts(), before);
+      assert.equal((await ownerPool.query(
+        "SELECT 1 FROM ai.chat_sql_batch_receipts WHERE session_id = $1 AND batch_key = $2",
+        [active.sessionId, batch.batchKey],
+      )).rowCount, 0);
+    });
+
+    await t.test("stale polling locks and rechecks the heartbeat before recovering", async () => {
+      const active = await claimRun(scope, randomUUID());
+      const expireHeartbeat = () => ownerPool.query(
+        "UPDATE ai.chat_sessions SET active_run_heartbeat_at = NULL WHERE session_id = $1",
+        [active.sessionId],
+      );
+      await expireHeartbeat();
+      const locker = await ownerPool.connect();
+      let pending: Promise<PromiseSettledResult<ChatSessionSnapshot>[]> | undefined;
+      try {
+        await locker.query("BEGIN");
+        const { rows } = await locker.query<{ pid: number }>(
+          "UPDATE ai.chat_sessions SET active_run_heartbeat_at = now() WHERE session_id = $1 RETURNING pg_backend_pid() AS pid",
+          [active.sessionId],
+        );
+        pending = Promise.allSettled([getRecoveredChatSessionSnapshot(userId, workspaceId, active.sessionId)]);
+        await waitForDatabaseLockWaiter(ownerPool, rows[0].pid);
+        await locker.query("COMMIT");
+      } finally {
+        await locker.query("ROLLBACK");
+        locker.release();
+        await pending;
+      }
+      assert.ok(pending);
+      const [refreshed] = await pending;
+      assert.equal(refreshed.status, "fulfilled");
+      assert.equal(refreshed.value.runState, "running");
+      assert.equal(refreshed.value.activeRunId, active.runId);
+
+      await expireHeartbeat();
+      const recovered = await getRecoveredChatSessionSnapshot(userId, workspaceId, active.sessionId);
+      assert.equal(recovered.runState, "interrupted");
+      assert.equal(recovered.activeRunId, null);
+      assert.equal((await getChatRunSnapshot(userId, workspaceId, active.runId))?.status, "interrupted");
+    });
   } finally {
     try {
       await ownerPool.query(
