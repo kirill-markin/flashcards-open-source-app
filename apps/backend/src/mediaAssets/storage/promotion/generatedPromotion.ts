@@ -9,8 +9,7 @@ import {
 } from "../../../chat/cardImages/promotion/jobs";
 import { addBackendBreadcrumb, type BackendObservationScope } from "../../../observability/sentry";
 import { MediaBlobWriterFenceError } from "../../blobLifecycle";
-import { maximumImageNormalizationOutputBytes } from "../../ingestion/imageNormalization";
-import { imageJpegCardMediaBlobMimeType, type MediaAssetObjectMetadata } from "../../types";
+import { imageJpegCardMediaBlobMimeType, maximumImageNormalizationOutputBytes, type MediaAssetObjectMetadata } from "../../types";
 import { buildMediaBlobStorageKey, buildMediaUploadStagingStorageKey } from "../../storageKeys";
 import { headMediaObjectWithFullObjectChecksum, type MediaObjectChecksumReadSize } from "../checksumHead";
 import { createMediaAssetsS3Client, getMediaAssetsS3Client, getMediaAssetsStorageConfig } from "../config";
