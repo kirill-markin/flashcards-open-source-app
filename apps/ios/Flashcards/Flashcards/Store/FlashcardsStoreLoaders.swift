@@ -334,6 +334,24 @@ func loadProgressReviewedAtClientSourcesInBackground(
     }.value
 }
 
+func loadPendingCardMaintenanceRefreshInBackground(
+    databaseURL: URL,
+    workspaceId: String
+) async -> Result<PendingCardMaintenanceRefresh?, Error> {
+    let task = Task.detached(priority: .utility) { () throws -> PendingCardMaintenanceRefresh? in
+        try Task.checkCancellation()
+        let core = try DatabaseCore(readOnlyDatabaseURL: databaseURL)
+        let pending = try OutboxStore(core: core).pendingCardMaintenanceRefresh(workspaceId: workspaceId)
+        try core.close()
+        return pending
+    }
+    return await withTaskCancellationHandler {
+        await task.result
+    } onCancel: {
+        task.cancel()
+    }
+}
+
 func loadWorkspaceTagCountInBackground(
     databaseURL: URL,
     workspaceId: String
