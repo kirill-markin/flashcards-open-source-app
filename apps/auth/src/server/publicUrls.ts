@@ -9,24 +9,16 @@ function toRequestOrigin(requestUrl: string): string {
   return `${url.protocol}//${url.host}`;
 }
 
-/** Standalone never derives a public URL from the request Host, which the client controls. */
-function requireConfiguredUrlOnStandalone(variableName: string): void {
-  if (isStandaloneDeployment()) {
-    throw new Error(`${variableName} is required when NIBOMO_DEPLOYMENT=standalone.`);
-  }
-}
-
 /**
  * Resolves the public auth base URL used inside agent-facing action payloads.
  * Local development falls back to the current request origin.
  */
 export function getPublicAuthBaseUrl(requestUrl: string): string {
+  if (isStandaloneDeployment()) return getStandalonePublicAuthOrigin();
   const configuredValue = process.env.PUBLIC_AUTH_BASE_URL;
   if (configuredValue !== undefined && configuredValue !== "") {
     return stripTrailingSlash(configuredValue);
   }
-  requireConfiguredUrlOnStandalone("PUBLIC_AUTH_BASE_URL");
-
   return stripTrailingSlash(toRequestOrigin(requestUrl));
 }
 
@@ -39,7 +31,9 @@ export function getPublicApiBaseUrl(requestUrl: string): string {
   if (configuredValue !== undefined && configuredValue !== "") {
     return stripTrailingSlash(configuredValue);
   }
-  requireConfiguredUrlOnStandalone("PUBLIC_API_BASE_URL");
+  if (isStandaloneDeployment()) {
+    throw new Error("PUBLIC_API_BASE_URL is required when NIBOMO_DEPLOYMENT=standalone.");
+  }
 
   const requestOrigin = toRequestOrigin(requestUrl);
   const host = new URL(requestUrl).host;
@@ -68,6 +62,16 @@ export function getStandalonePublicAppUrl(): URL {
   return url;
 }
 
+export function getStandalonePublicAuthOrigin(): string {
+  const appHostname = getStandalonePublicAppUrl().hostname.replace(/\.$/u, "");
+  const authOrigin = `https://${appHostname.replace(/^app\./u, "auth.")}`;
+  const configured = stripTrailingSlash(process.env.PUBLIC_AUTH_BASE_URL ?? "");
+  if (configured !== authOrigin) {
+    throw new Error(`PUBLIC_AUTH_BASE_URL must match the standalone app domain at ${authOrigin}.`);
+  }
+  return authOrigin;
+}
+
 /**
  * Resolves the canonical MCP protected-resource identifier
  * (`https://mcp.<domain>/mcp`) that authorization codes and access tokens must
@@ -82,15 +86,7 @@ export function getMcpResource(requestUrl: string): string {
     return stripTrailingSlash(configuredValue);
   }
 
-  const authBaseUrl = getPublicAuthBaseUrl(requestUrl);
-  const url = new URL(authBaseUrl);
-  if (standalone) {
-    const appHostname = getStandalonePublicAppUrl().hostname.replace(/\.$/u, "");
-    const authOrigin = `https://${appHostname.replace(/^app\./u, "auth.")}`;
-    if (authBaseUrl !== authOrigin) {
-      throw new Error(`PUBLIC_AUTH_BASE_URL must match the standalone app domain at ${authOrigin}.`);
-    }
-  }
+  const url = new URL(getPublicAuthBaseUrl(requestUrl));
   url.hostname = url.hostname.startsWith("auth.")
     ? `mcp.${url.hostname.slice("auth.".length)}`
     : url.hostname;

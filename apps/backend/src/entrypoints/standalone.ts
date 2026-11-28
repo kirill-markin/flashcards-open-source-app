@@ -8,12 +8,12 @@ import { getDatabaseUrl } from "../database/config";
 import { closeDatabasePool } from "../database/core";
 import { isStandaloneDeployment } from "../deployment/standalone";
 import { startStandaloneScheduler, type StandaloneScheduler } from "../deployment/standaloneScheduler";
-import { createMcpApp, getConfiguredPrimaryMcpHost } from "../mcp/httpApp";
+import { getConfiguredPrimaryMcpHost, getConfiguredStandaloneAuthOrigin } from "../mcp/config";
+import { createMcpApp } from "../mcp/httpApp";
 import { getBackendErrorLogDetails } from "../observability/cloudWatch";
 import { initializeBackendSentry } from "../observability/sentry";
 import { endOpenChatLiveStreams } from "../routes/chatLive";
 import { createApp } from "../server/app";
-import { getConfiguredPublicAuthOrigins } from "../shared/publicUrls";
 import { normalizeRequestHost } from "../shared/requestHost";
 
 const chatLiveRoutePath = "/v1/chat/live";
@@ -98,10 +98,7 @@ async function main(): Promise<void> {
   validateOpenAIProviderSettings();
   resolveStandaloneEntitlementLimits("account");
   const mcpHost = getConfiguredPrimaryMcpHost();
-  const authOrigin = `https://${mcpHost.replace(/^mcp\./u, "auth.")}`;
-  if (getConfiguredPublicAuthOrigins()[0] !== authOrigin) {
-    throw new Error(`PUBLIC_AUTH_BASE_URL must be ${authOrigin} on standalone to match the MCP resource origin.`);
-  }
+  getConfiguredStandaloneAuthOrigin();
   validateChatLiveUrl(mcpHost);
   validateReportingDatabaseUrl();
   await getDatabaseUrl();

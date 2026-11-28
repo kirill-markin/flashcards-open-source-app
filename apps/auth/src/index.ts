@@ -35,10 +35,13 @@ if (isStandaloneDeployment() || process.env.NODE_ENV !== "development") {
 const app = createApp("/");
 
 const port = parseInt(process.env.PORT ?? "8081", 10);
+const standalone = isStandaloneDeployment();
 
 serve({
+  // Caddy is the only public ingress to this listener and overwrites X-Forwarded-For with one IP.
   fetch: (request, bindings) => runWithSocialSourceIp(
-    bindings.incoming.socket.remoteAddress ?? null, async () => app.fetch(request, bindings),
+    standalone ? request.headers.get("x-forwarded-for") : bindings.incoming.socket.remoteAddress ?? null,
+    async () => app.fetch(request, bindings),
   ),
   port,
 }, (info) => {

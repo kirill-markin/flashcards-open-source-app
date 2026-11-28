@@ -57,7 +57,8 @@ test("the OAuth identifiers and the token audience come from the request's host"
   );
 
   // The authorization server is shared by every MCP host.
-  assert.match(source, /return `https:\/\/auth\.\$\{baseDomain\}`;/);
+  assert.match(source, /getMcpAuthorizationServerUrl\(baseDomain\),/);
+  assert.match(readSource("src/mcp/hosts.ts"), /return `https:\/\/auth\.\$\{baseDomain\}`;/);
 });
 
 test("the alternate host is opt-in, so an unconfigured deployment is unchanged", () => {

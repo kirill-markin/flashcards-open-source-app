@@ -11,7 +11,16 @@ const appOrigin = "https://app." + baseDomain;
 const authOrigin = "https://auth." + baseDomain;
 const apiBase = "https://api." + baseDomain + "/v1";
 const mcpOrigin = "https://mcp." + baseDomain;
+const mcpMetadataPath = "/.well-known/oauth-protected-resource";
 const mediaOrigin = "https://media." + baseDomain;
+const spoofedIngress = {
+  "cf-connecting-ip": "192.0.2.4",
+  "x-forwarded-for": "192.0.2.5, 198.51.100.4",
+  "x-forwarded-host": "unlisted.invalid",
+  "x-forwarded-proto": "http",
+  forwarded: "for=192.0.2.6;host=unlisted.invalid;proto=http",
+};
+const authBrowserHeaders = { ...spoofedIngress, origin: authOrigin, "sec-fetch-site": "same-origin" };
 const allowedHosts = new Set([appOrigin, authOrigin, apiBase, mcpOrigin, mediaOrigin].map((url) => new URL(url).hostname));
 const composeArgs = process.argv.slice(2);
 
@@ -19,6 +28,12 @@ function compose(args, env, timeout) {
   return execFileSync("docker", ["compose", ...composeArgs, ...args], {
     env, timeout, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"],
   });
+}
+
+function sql(query) {
+  return compose([
+    "exec", "-T", "postgres", "psql", "-U", "flashcards_owner", "-d", "flashcards", "-At", "-c", query,
+  ], process.env, 10_000).trim();
 }
 
 function hostPort(publicPort) {
@@ -138,6 +153,148 @@ async function signIn(send, create, verify, signInType) {
   return { response, email };
 }
 
+async function verifyAuthMethodRateLimit(send, ca) {
+  const path = "/api/auth-methods?client=web";
+  const readBuckets = () => JSON.parse(sql(
+    "SELECT COALESCE(json_agg(b), '[]'::json) FROM auth.social_rate_buckets b",
+  ));
+  const chargedBuckets = async (requestMethods) => {
+    const before = new Map(readBuckets().map((row) => [row.bucket_sha256 + row.window_start, row.hits]));
+    await requestMethods();
+    const charged = readBuckets().filter((row) => before.get(row.bucket_sha256 + row.window_start) !== row.hits);
+    assert.equal(charged.length, 2, "Auth methods must charge a global and an action bucket");
+    return charged.map((row) => row.bucket_sha256).sort();
+  };
+  const first = await chargedBuckets(async () => {
+    check(await send(authOrigin + path, { headers: authBrowserHeaders }), 200, "auth methods from host");
+  });
+  const spoofed = { ...authBrowserHeaders, "x-forwarded-for": "198.51.100.5", "cf-connecting-ip": "198.51.100.6" };
+  const next = await chargedBuckets(async () => {
+    check(await send(authOrigin + path, { headers: spoofed }), 200, "auth methods with different forwarded address");
+  });
+  assert.deepEqual(next, first, "Client-supplied IP headers must not change the auth methods rate buckets");
+
+  const other = await chargedBuckets(() => {
+    compose(["exec", "-T", "backend", "node", "-e", `
+      const [host, path, ca, headers] = process.argv.slice(1);
+      require('node:https').get({
+        hostname: 'gateway', servername: host, path, ca,
+        headers: { ...JSON.parse(headers), host }, signal: AbortSignal.timeout(5000),
+      }, (response) => {
+        response.resume();
+        if (response.statusCode !== 200) throw new Error('Auth methods returned HTTP ' + response.statusCode);
+      });
+    `, new URL(authOrigin).hostname, path, ca, JSON.stringify(spoofed)], process.env, 10_000);
+  });
+  assert.ok(other.every((bucket) => !first.includes(bucket)), "Distinct Caddy clients must have separate rate buckets");
+  console.log("PASS auth-method limits use distinct Caddy client addresses and ignore client-supplied IP headers");
+}
+
+async function verifyLocalDiscovery(send, requestJson) {
+  const discovery = await requestJson(apiBase + "/", { headers: spoofedIngress }, 200);
+  assert.equal(discovery.docs.discoveryUrl, apiBase + "/");
+  assert.equal(discovery.data.apiBaseUrl, apiBase);
+  assert.equal(discovery.data.authBaseUrl, authOrigin);
+  assert.equal(discovery.data.authentication.sendCodeUrl, authOrigin + "/api/agent/send-code");
+  assert.equal(discovery.data.authentication.verifyCodeUrl, authOrigin + "/api/agent/verify-code");
+  assert.equal(discovery.data.surface.accountUrl, apiBase + "/agent/me");
+  assert.deepEqual(discovery.data.capabilitiesBeforeLogin, []);
+  assert.doesNotMatch(JSON.stringify(discovery), /catalog|review\/demo|unlisted\.invalid/i);
+
+  const { url, authorization } = discovery.data.mcp;
+  assert.equal(url, mcpOrigin + "/mcp");
+  assert.equal(authorization.authorizationServer, authOrigin);
+  assert.equal(authorization.authorizationServerMetadataUrl, authOrigin + "/.well-known/oauth-authorization-server");
+  assert.equal(authorization.protectedResourceMetadataUrl, mcpOrigin + mcpMetadataPath + "/mcp");
+  const challenge = await send(url, { method: "POST", headers: spoofedIngress });
+  check(challenge, 401, "email-mode MCP challenge");
+  const metadataUrl = /^Bearer resource_metadata="([^"]+)"$/i.exec(challenge.headers["www-authenticate"] ?? "")?.[1];
+  assert.equal(metadataUrl, authorization.protectedResourceMetadataUrl);
+  const metadata = await requestJson(metadataUrl, { headers: spoofedIngress }, 200);
+  assert.equal(metadata.resource, url);
+  assert.deepEqual(metadata.authorization_servers, [authorization.authorizationServer]);
+  assert.deepEqual(
+    await requestJson(mcpOrigin + mcpMetadataPath, {}, 200), metadata,
+  );
+  const issuer = await requestJson(authorization.authorizationServerMetadataUrl, { headers: spoofedIngress }, 200);
+  assert.equal(issuer.issuer, authOrigin);
+  assert.equal(issuer.authorization_endpoint, authOrigin + "/authorize");
+  assert.equal(issuer.registration_endpoint, authOrigin + "/register");
+  assert.equal(issuer.token_endpoint, authOrigin + "/token");
+  console.log("PASS email-mode Agent discovery, MCP challenge and both metadata paths use canonical HTTPS URLs");
+  return { resource: url, issuer };
+}
+
+async function verifyBrowserAuthFact(send) {
+  const url = authOrigin + "/api/auth-fact?screen=signin";
+  const fact = { method: "POST", headers: authBrowserHeaders, json: { eventName: "auth_method_selected", method: "email" } };
+  check(await send(url, fact), 204, "same-origin auth fact");
+  const refusals = [
+    [{ ...fact, headers: { ...authBrowserHeaders, origin: appOrigin, "sec-fetch-site": "same-site" } }, "same-site auth fact"],
+    [{ ...fact, headers: { ...authBrowserHeaders, "content-type": "text/plain" } }, "non-JSON auth fact"],
+    [{ ...fact, json: {} }, "invalid auth fact body"],
+  ];
+  for (const [options, step] of refusals) {
+    const response = await send(url, options);
+    check(response, 400, step);
+    assert.equal(readJson(response, step).code, "INVALID_REQUEST");
+  }
+  console.log("PASS auth facts require the exact public auth origin and a valid JSON fact");
+}
+
+async function verifyOAuth(send, requestJson, { resource, issuer }, signedIn) {
+  const redirectUri = "http://127.0.0.1/oauth-callback";
+  const { client_id: clientId } = await requestJson(issuer.registration_endpoint, {
+    method: "POST",
+    json: { redirect_uris: [redirectUri], client_name: "Self-host smoke" },
+  }, 201);
+  const verifier = randomBytes(32).toString("base64url");
+  const consent = {
+    client_id: clientId, redirect_uri: redirectUri, state: randomUUID(),
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+    scope: "flashcards", resource,
+  };
+  const authorize = issuer.authorization_endpoint + "?" + new URLSearchParams({
+    ...consent, response_type: "code", code_challenge_method: "S256",
+  });
+  const sessionCookie = cookie(signedIn, "session");
+  const page = await send(authorize, { headers: { cookie: sessionCookie } });
+  check(page, 200, "OAuth consent page");
+  assert.match(page.bytes.toString(), /id="approve-btn"/);
+  const approve = issuer.authorization_endpoint + "/consent";
+  const headers = { ...authBrowserHeaders, cookie: sessionCookie };
+  check(await send(approve, {
+    method: "POST", headers: { ...headers, "sec-fetch-site": "cross-site" }, json: consent,
+  }), 403, "cross-site OAuth consent");
+  const { redirect_to: redirectTo } = await requestJson(approve, { method: "POST", headers, json: consent }, 200);
+  const callback = new URL(redirectTo);
+  assert.equal(callback.origin + callback.pathname, redirectUri);
+  assert.equal(callback.searchParams.get("state"), consent.state);
+  assert.equal(callback.searchParams.get("iss"), issuer.issuer);
+  const code = callback.searchParams.get("code");
+  assert.ok(code, "Same-origin consent must issue an authorization code");
+  const { access_token: accessToken } = await requestJson(issuer.token_endpoint, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    bytes: Buffer.from(new URLSearchParams({
+      grant_type: "authorization_code", code, code_verifier: verifier, client_id: clientId, redirect_uri: redirectUri,
+    }).toString()),
+  }, 200);
+  assert.ok(typeof accessToken === "string" && accessToken.length > 0, "Expected an OAuth access token");
+  const result = await mcpToolCount(requestJson, resource, accessToken);
+  console.log(`PASS same-origin browser OAuth consent, PKCE and authenticated MCP tools/list (${result} tools)`);
+}
+
+async function mcpToolCount(requestJson, resource, token) {
+  const mcp = await requestJson(resource, {
+    method: "POST",
+    headers: { authorization: "Bearer " + token, accept: "application/json, text/event-stream" },
+    json: { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
+  }, 200);
+  assert.ok(Array.isArray(mcp.result?.tools) && mcp.result.tools.length > 0, "Expected a nonempty MCP tool list");
+  return mcp.result.tools.length;
+}
+
 function sha256(bytes) {
   return createHash("sha256").update(bytes).digest("hex");
 }
@@ -206,7 +363,7 @@ async function verifyMedia(send, apiJson, workspace, installationId, authorizati
   console.log(`PASS signed media PUT and GET, CORS preflight and exposed ETag/checksum, ${image.length} bytes identical; unsigned GET refused`);
 }
 
-async function verifyGuest(send, signedIn) {
+async function verifyGuest(send, signedIn, agentApiKey) {
   const guestPath = apiBase + "/guest-auth/browser/session";
   const browser = { origin: appOrigin };
   const stale = { ...browser, cookie: cookie(signedIn, "session") };
@@ -216,6 +373,40 @@ async function verifyGuest(send, signedIn) {
     ["up", "--no-build", "--no-deps", "--wait", "--wait-timeout", "75", "auth", "backend"],
     { ...process.env, AUTH_IDENTITY_PROVIDER: "none" }, 100_000,
   );
+  const discovery = await send(apiBase + "/agent", { headers: spoofedIngress });
+  check(discovery, 200, "guest-only Agent discovery");
+  const { data, docs, instructions } = readJson(discovery, "guest-only Agent discovery");
+  assert.equal(data.apiBaseUrl, apiBase);
+  assert.equal(data.authBaseUrl, authOrigin);
+  assert.equal(docs.discoveryUrl, apiBase + "/");
+  assert.deepEqual(data.authentication, { type: "unavailable" });
+  assert.deepEqual(data.capabilitiesBeforeLogin, []);
+  assert.deepEqual(data.capabilitiesAfterLogin, []);
+  assert.deepEqual(data.surface, {});
+  assert.equal(data.mcp, null);
+  assert.doesNotMatch(JSON.stringify({ data, instructions }), /send-code|verify-code|oauth|catalog|unlisted\.invalid/i);
+  for (const [path, options] of [
+    [mcpMetadataPath, {}],
+    [mcpMetadataPath + "/mcp", {}],
+    ["/mcp", { method: "POST" }],
+    ["/mcp", { method: "POST", headers: { authorization: "Bearer " + agentApiKey } }],
+  ]) {
+    const response = await send(mcpOrigin + path, options);
+    check(response, 403, `guest-only ${path}`);
+    assert.equal(readJson(response, path).code, "MCP_UNAVAILABLE");
+    assert.equal(response.headers["www-authenticate"], undefined);
+  }
+  const agentAccountUrl = apiBase + "/agent/me";
+  const anonymousAgent = await send(agentAccountUrl, {});
+  check(anonymousAgent, 401, "guest-only anonymous Agent request");
+  assert.match(readJson(anonymousAgent, "guest-only anonymous Agent request").error, /sign-in and Agent API keys are unavailable/i);
+  const keyedAgent = await send(agentAccountUrl, { headers: { authorization: "ApiKey " + agentApiKey } });
+  check(keyedAgent, 401, "guest-only stale Agent key");
+  const keyedError = readJson(keyedAgent, "guest-only stale Agent key");
+  assert.equal(keyedError.error.code, "AUTH_UNAUTHORIZED");
+  assert.match(keyedError.error.message, /sign-in and Agent API keys are unavailable/i);
+  assert.match(keyedError.instructions, /sign-in and Agent API keys are unavailable/i);
+  console.log("PASS guest-only Agent discovery, direct MCP refusals without challenges, and REST auth guidance");
   check(await send(guestPath, { headers: stale }), 401, "stale browser session probe");
   check(await send(apiBase + "/me", { headers: { authorization: "Bearer " + idToken } }), 401, "stale native session");
   const responses = await Promise.all([
@@ -240,7 +431,42 @@ async function verifyGuest(send, signedIn) {
   assert.equal(session.guestSession.status, "active");
   assert.equal(session.guestSession.cookieRoundTripVerified, true);
   check(await send(apiBase + "/me", { headers: guest }), 200, "guest account");
-  console.log("PASS guest-only rejects stale cookie and bearer (401), both refresh routes (403 SIGN_IN_UNAVAILABLE), and accepts a guest after discarding the stale credential");
+  const guestAgent = await send(agentAccountUrl, { headers: guest });
+  check(guestAgent, 403, "Agent request with a guest session");
+  const guestAgentError = readJson(guestAgent, "Agent request with a guest session");
+  assert.equal(guestAgentError.code, "AGENT_API_KEY_REQUIRED");
+  assert.match(guestAgentError.error, /sign-in and Agent API keys are unavailable/i);
+
+  const keyPath = "/agent-api-keys";
+  const keyManagementHeaders = { ...guest, "x-csrf-token": session.guestSession.csrfToken };
+  for (const [path, options] of [
+    [keyPath, {}],
+    [keyPath, { method: "POST", json: { label: "Self-host smoke" } }],
+    [`${keyPath}/${randomUUID()}/revoke`, { method: "POST" }],
+  ]) {
+    const step = `guest key management ${options.method ?? "GET"} ${path}`;
+    const response = await send(apiBase + path, { ...options, headers: keyManagementHeaders });
+    check(response, 403, step);
+    const refusal = readJson(response, step);
+    assert.equal(refusal.ok, false, step);
+    assert.equal(refusal.error.code, "ACCOUNT_SIGN_IN_REQUIRED", step);
+    assert.match(refusal.error.message, /sign-in and Agent API keys are unavailable in guest-only mode/i, step);
+    assert.equal(refusal.instructions, "Continue as a guest in the app.", step);
+  }
+
+  const nativeCreated = await send(apiBase + "/guest-auth/session", {
+    method: "POST", json: { platform: "ios", idempotencyKey: randomBytes(32).toString("hex") },
+  });
+  check(nativeCreated, 200, "native guest creation");
+  const nativeSession = readJson(nativeCreated, "native guest creation");
+  assert.ok(typeof nativeSession.guestToken === "string" && nativeSession.guestToken.length > 0, "Expected a native guest token");
+  const nativeAccount = await send(apiBase + "/me", { headers: { authorization: "Guest " + nativeSession.guestToken } });
+  check(nativeAccount, 200, "native guest account");
+  const nativeMe = readJson(nativeAccount, "native guest account");
+  assert.equal(nativeMe.authTransport, "guest");
+  assert.equal(nativeMe.userId, nativeSession.userId);
+  assert.equal(nativeMe.selectedWorkspaceId, nativeSession.workspaceId);
+  console.log("PASS guest-only rejects stale credentials and refresh, accepts browser and native guests, and refuses key management with guest-only guidance");
 }
 
 async function main() {
@@ -277,22 +503,37 @@ async function main() {
   check(await send(appOrigin + "/", { headers: { host: "unknown.invalid" } }), 421, "HTTPS Host mismatch");
   console.log("PASS verified TLS, web SPA fallback with no-store, API, auth, MCP, database, RustFS and Mailpit readiness; unknown host rejected");
 
-  const authOptions = (json) => ({
-    method: "POST",
-    headers: { origin: appOrigin, "cf-connecting-ip": "192.0.2.4", "x-forwarded-for": "192.0.2.5" },
-    json,
-  });
+  await verifyAuthMethodRateLimit(send, ca);
+  const localDiscovery = await verifyLocalDiscovery(send, requestJson);
+  await verifyBrowserAuthFact(send);
+
+  const sendCodeUrl = authOrigin + "/api/send-code";
+  const verifyCodeUrl = authOrigin + "/api/verify-code";
+  for (const origin of [authOrigin.replace("https:", "http:"), "https://unlisted.invalid"]) {
+    const denied = await send(sendCodeUrl, { method: "POST", headers: { ...authBrowserHeaders, origin }, json: {} });
+    check(denied, 403, "untrusted auth origin");
+    assert.equal(denied.headers["access-control-allow-origin"], undefined);
+  }
   const { response: signedIn, email: browserEmail } = await signIn(
-    (json) => requestJson(authOrigin + "/api/send-code", authOptions(json), 200),
-    ({ csrfToken, otpSessionToken }, code) => ({ code, csrfToken, otpSessionToken }),
     async (json) => {
-      const response = await send(authOrigin + "/api/verify-code", authOptions(json));
+      const response = await send(sendCodeUrl, { method: "POST", headers: authBrowserHeaders, json });
+      check(response, 200, "send browser OTP");
+      assert.equal(response.headers["access-control-allow-origin"], authOrigin);
+      return { csrfToken: readJson(response, "send browser OTP").csrfToken, otpCookie: cookie(response, "otp_session") };
+    },
+    ({ csrfToken, otpCookie }, code) => ({ json: { code, csrfToken }, otpCookie }),
+    async ({ json, otpCookie }) => {
+      const headers = { ...authBrowserHeaders, cookie: otpCookie };
+      const denied = await send(verifyCodeUrl, { method: "POST", headers, json: { ...json, csrfToken: "invalid" } });
+      check(denied, 400, "browser OTP with invalid CSRF");
+      assert.equal(readJson(denied, "OTP with invalid CSRF").code, "OTP_SESSION_EXPIRED");
+      const response = await send(verifyCodeUrl, { method: "POST", headers, json });
       check(response, 200, "verify browser OTP");
       cookie(response, "session");
       cookie(response, "refresh");
       return response;
     },
-    "browser",
+    "same-auth-origin browser cookie",
   );
   const idToken = readJson(signedIn, "browser OTP").idToken;
   assert.ok(typeof idToken === "string" && idToken.length > 0, "Expected a signed-in token");
@@ -314,31 +555,31 @@ async function main() {
   console.log("PASS authenticated sync pull and highest entitlement (lifetime, rank 30, active)");
 
   await verifyMedia(send, apiJson, workspace.workspaceId, installationId, authorization);
+  await verifyOAuth(send, requestJson, localDiscovery, signedIn);
 
+  const authOptions = (json) => ({
+    method: "POST",
+    headers: { ...spoofedIngress, origin: appOrigin, "sec-fetch-site": "same-site" },
+    json,
+  });
   const { response: agent, email: agentEmail } = await signIn(
     (json) => requestJson(authOrigin + "/api/agent/send-code", authOptions(json), 200),
     ({ data }, code) => ({ code, otpSessionToken: data.otpSessionToken, label: "Self-host smoke" }),
     (json) => requestJson(authOrigin + "/api/agent/verify-code", authOptions(json), 200),
     "agent",
   );
-  const throttledAddresses = compose([
-    "exec", "-T", "postgres", "psql", "-U", "flashcards_owner", "-d", "flashcards", "-At", "-c",
+  const throttledAddresses = sql(
     `SELECT ip_address FROM auth.otp_send_events WHERE decision = 'sent' AND email IN ('${browserEmail}', '${agentEmail}')`,
-  ], process.env, 10_000).trim().split("\n");
+  ).split("\n");
   assert.ok(throttledAddresses.length === 2 && throttledAddresses.every((address) =>
     isIP(address) && address !== "192.0.2.4" && address !== "192.0.2.5"), "OTP throttles must see the gateway's direct client IP");
   console.log("PASS browser and agent OTP throttles ignored client-supplied IP headers");
 
   assert.ok(typeof agent.data.apiKey === "string" && agent.data.apiKey.length > 0, "Agent key is required");
-  const mcp = await requestJson(mcpOrigin + "/mcp", {
-    method: "POST",
-    headers: { authorization: "Bearer " + agent.data.apiKey, accept: "application/json, text/event-stream" },
-    json: { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
-  }, 200);
-  assert.ok(mcp.result?.tools.length > 0, "Expected a nonempty authenticated MCP tool list");
-  console.log(`PASS authenticated MCP tools/list (${mcp.result.tools.length} tools)`);
+  const toolCount = await mcpToolCount(requestJson, localDiscovery.resource, agent.data.apiKey);
+  console.log(`PASS Agent API key MCP tools/list (${toolCount} tools)`);
 
-  await verifyGuest(send, signedIn);
+  await verifyGuest(send, signedIn, agent.data.apiKey);
 }
 
 main().catch((error) => {

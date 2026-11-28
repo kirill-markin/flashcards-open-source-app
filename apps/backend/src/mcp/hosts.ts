@@ -15,16 +15,16 @@
  * the expected one (apps/backend/src/auth/mcpTokens.ts), so a token minted for
  * the primary host keeps working there and is rejected on the alternate host,
  * and the reverse. The authorization server is the same for both hosts.
- *
- * These are pure functions over explicit arguments so the environment is read
- * only by the MCP app (apps/backend/src/mcp/httpApp.ts) and the dispatcher
- * (apps/backend/src/entrypoints/lambda-mcp-dispatcher.ts).
  */
 
 import { normalizeRequestHost } from "../shared/requestHost";
 
 export function getPrimaryMcpHost(baseDomain: string): string {
   return `mcp.${baseDomain}`;
+}
+
+export function getMcpAuthorizationServerUrl(baseDomain: string): string {
+  return `https://auth.${baseDomain}`;
 }
 
 /**

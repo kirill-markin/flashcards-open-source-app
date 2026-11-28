@@ -1,6 +1,7 @@
 import { cors } from "hono/cors";
 import { Hono } from "hono";
 import type { Context } from "hono";
+import { routePath } from "hono/route";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import {
   AuthError,
@@ -10,7 +11,10 @@ import {
   createAgentApiKeyErrorEnvelope,
   isAgentApiKeyAuthorizationHeader,
 } from "../agent/envelope";
-import { createAgentRemediationInstructions } from "../aiTools/toolContract/remediationInstructions";
+import {
+  createAgentRemediationInstructions,
+  GUEST_AGENT_AUTH_UNAVAILABLE,
+} from "../aiTools/toolContract/remediationInstructions";
 import { getAuthConfig } from "../auth/config";
 import {
   createPublicHttpErrorDetails,
@@ -50,6 +54,7 @@ import { createCatalogPublicRoutes } from "../routes/catalog/public";
 import { createCatalogInstallRoutes } from "../routes/catalog/install";
 import { createBrowserGuestAuthRoutes } from "../guestAuth/browser/routes";
 import { createGuestAuthRoutes } from "../routes/guestAuth";
+import { agentApiKeyRevokePath, agentApiKeysPath } from "../routes/workspaces/connectionAccess";
 import { createWorkspaceRoutes } from "../routes/workspaces/index";
 import {
   createAgentConnectionManagementErrorEnvelope,
@@ -267,6 +272,12 @@ function createMountedApp(
   browserGuestSessionCreationPath: string,
 ): Hono<AppEnv> {
   const app = new Hono<AppEnv>({ strict: false }).basePath(basePath);
+  const routeBasePath = basePath === "/" ? "" : basePath;
+  const agentRoutePrefix = `${routeBasePath}/agent/`;
+  const agentKeyManagementRoutes = [
+    `${routeBasePath}${agentApiKeysPath}`,
+    `${routeBasePath}${agentApiKeyRevokePath}`,
+  ];
   const anonymousAnalyticsAllowedOrigins = [
     ...getConfiguredAnonymousAnalyticsCorsOrigins(),
     ...localAnonymousAnalyticsOrigins,
@@ -440,6 +451,8 @@ function createMountedApp(
       context.req.header("authorization"),
     );
     const agentConnectionManagementRequest = isAgentConnectionManagementPath(context.req.path);
+    const guestAgentRequest = (apiKeyRequest || agentConnectionManagementRequest || context.req.path.startsWith(agentRoutePrefix))
+      && getAuthConfig().mode === "guest";
     const publicCatalogRequest = isPublicCatalogPath(context.req.path) || isRegionalOfferPath(context.req.path);
 
     if (error instanceof AuthError) {
@@ -451,6 +464,7 @@ function createMountedApp(
           code: "AUTH_UNAUTHORIZED",
         });
       }
+      const publicMessage = guestAgentRequest ? GUEST_AGENT_AUTH_UNAVAILABLE : "Authentication failed. Sign in again.";
       // Keep `apiKeyRequest` ahead of `agentConnectionManagementRequest`, here and in the two
       // error paths below. An `ApiKey` caller on /v1/agent-api-keys is answered by
       // createAgentApiKeyErrorEnvelope; testing the path first would answer it with
@@ -463,7 +477,7 @@ function createMountedApp(
           createAgentApiKeyErrorEnvelope(
             context.req.url,
             "AUTH_UNAUTHORIZED",
-            "Authentication failed. Sign in again.",
+            publicMessage,
             error.statusCode,
             requestId,
             undefined,
@@ -474,14 +488,15 @@ function createMountedApp(
         return context.json(
           createAgentConnectionManagementErrorEnvelope(
             "AUTH_UNAUTHORIZED",
-            "Authentication failed. Sign in again.",
-            createAgentConnectionManagementInstructions("AUTH_UNAUTHORIZED", error.statusCode),
+            publicMessage,
+            guestAgentRequest ? "Continue as a guest in the app."
+              : createAgentConnectionManagementInstructions("AUTH_UNAUTHORIZED", error.statusCode),
             requestId,
           ),
         );
       }
       return context.json({
-        error: "Authentication failed. Sign in again.",
+        error: publicMessage,
         requestId,
         code: "AUTH_UNAUTHORIZED",
       });
@@ -490,10 +505,14 @@ function createMountedApp(
     if (error instanceof HttpError) {
       context.status(error.statusCode as ContentfulStatusCode);
       applyHttpErrorResponseHeaders(context, error);
-      const publicMessage = createPublicHttpErrorMessage(error);
       if (publicCatalogRequest) {
         return context.json(createPublicHttpErrorBody(error, requestId));
       }
+      const guestAgentAuthFailure = guestAgentRequest
+        && (error.code === "AGENT_API_KEY_REQUIRED"
+          || error.code === "AGENT_API_KEY_HUMAN_SESSION_REQUIRED"
+          || (error.code === "ACCOUNT_SIGN_IN_REQUIRED" && agentKeyManagementRoutes.includes(routePath(context))));
+      const publicMessage = guestAgentAuthFailure ? GUEST_AGENT_AUTH_UNAVAILABLE : createPublicHttpErrorMessage(error);
       // Ordering constraint as in the AuthError path above: `apiKeyRequest` first.
       if (apiKeyRequest) {
         return context.json(
@@ -512,12 +531,13 @@ function createMountedApp(
           createAgentConnectionManagementErrorEnvelope(
             error.code ?? "REQUEST_FAILED",
             publicMessage,
-            createAgentConnectionManagementInstructions(error.code, error.statusCode),
+            guestAgentAuthFailure ? "Continue as a guest in the app."
+              : createAgentConnectionManagementInstructions(error.code, error.statusCode),
             requestId,
           ),
         );
       }
-      return context.json(createPublicHttpErrorBody(error, requestId));
+      return context.json({ ...createPublicHttpErrorBody(error, requestId), error: publicMessage });
     }
 
     context.status(500);

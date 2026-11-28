@@ -24,6 +24,7 @@
 import { type Context, Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { getAuthConfig } from "../auth/config";
 import { authenticateMcpBearerToken } from "../auth/mcpTokens";
 import { createMcpServer, type McpToolOutcome } from "./server";
 import { MAX_MCP_REQUEST_BODY_BYTES } from "./requestLimits";
@@ -36,12 +37,13 @@ import { HttpError } from "../shared/errors";
 import { logMcpRequestEvent } from "../server/logging";
 import { getHttpErrorResponseHeaders } from "../server/httpErrorResponseHeaders";
 import { isStandaloneDeployment } from "../deployment/standalone";
-import { getConfiguredPublicAppOrigin, parsePublicOrigin } from "../shared/publicUrls";
+import { parsePublicOrigin } from "../shared/publicUrls";
+import { getMcpBaseDomain } from "./config";
 import {
   buildMcpProtectedResourceMetadata,
   getAllowedMcpHosts,
+  getMcpAuthorizationServerUrl,
   getMcpResourceUrl,
-  getPrimaryMcpHost,
   resolveMcpHost,
 } from "./hosts";
 import { buildMcpBearerChallenge, extractBearerToken } from "./bearerChallenge";
@@ -65,25 +67,6 @@ type McpAppEnv = {
   };
 };
 
-function getBaseDomain(): string {
-  if (isStandaloneDeployment()) {
-    const appOrigin = getConfiguredPublicAppOrigin();
-    const appHostname = appOrigin === undefined ? "" : new URL(appOrigin).hostname.replace(/\.$/u, "");
-    const appHostPrefix = "app.";
-    if (!appHostname.startsWith(appHostPrefix) || appHostname.length === appHostPrefix.length) {
-      throw new Error("PUBLIC_APP_BASE_URL must use app.<base-domain> on standalone to derive the MCP host.");
-    }
-    return appHostname.slice(appHostPrefix.length);
-  }
-
-  const baseDomain = process.env.MCP_BASE_DOMAIN;
-  if (baseDomain === undefined || baseDomain.trim() === "") {
-    throw new Error("MCP_BASE_DOMAIN environment variable is required for the MCP handler");
-  }
-
-  return baseDomain.trim();
-}
-
 /**
  * The optional second public MCP host this deployment also answers as, set by
  * the MCP gateway only when both alternate context values are configured
@@ -100,12 +83,14 @@ function getAlternateMcpHost(): string | null {
   return alternateHost.trim();
 }
 
-export function getConfiguredPrimaryMcpHost(): string {
-  return getPrimaryMcpHost(getBaseDomain());
-}
-
 function getRequestMcpHost(c: Context, baseDomain: string): string {
   return resolveMcpHost(c.req.header("host"), baseDomain, getAlternateMcpHost());
+}
+
+function requireMcpAvailable(): void {
+  if (isStandaloneDeployment() && getAuthConfig().mode === "guest") {
+    throw new HttpError(403, "MCP is unavailable in guest-only mode.", "MCP_UNAVAILABLE");
+  }
 }
 
 /**
@@ -134,17 +119,13 @@ function getIconUrl(baseDomain: string): string {
   return `${getWebsiteUrl(baseDomain)}/icon.svg`;
 }
 
-function getAuthorizationServerUrl(baseDomain: string): string {
-  return `https://auth.${baseDomain}`;
-}
-
 function buildProtectedResourceMetadata(
   mcpHost: string,
   baseDomain: string,
 ): Record<string, unknown> {
   return buildMcpProtectedResourceMetadata(
     mcpHost,
-    getAuthorizationServerUrl(baseDomain),
+    getMcpAuthorizationServerUrl(baseDomain),
     supportedScopes,
   );
 }
@@ -391,7 +372,7 @@ function buildMcpRoutes(app: Hono<McpAppEnv>): Hono<McpAppEnv> {
     // This public ownership proof belongs only to the Nibomo submission, never to self-hosters.
     const verificationHost = "mcp.nibomo.com";
     const requestHost = c.req.header("host")?.toLowerCase();
-    const allowedHosts = getAllowedMcpHosts(getBaseDomain(), getAlternateMcpHost());
+    const allowedHosts = getAllowedMcpHosts(getMcpBaseDomain(), getAlternateMcpHost());
     if (requestHost !== verificationHost || !allowedHosts.includes(verificationHost)) {
       return c.notFound();
     }
@@ -409,7 +390,8 @@ function buildMcpRoutes(app: Hono<McpAppEnv>): Hono<McpAppEnv> {
   // the request arrived on: https://mcp.<domain>/mcp on the primary host, and
   // the alternate host's own identifier there.
   const protectedResourceMetadata = (c: Context) => {
-    const baseDomain = getBaseDomain();
+    requireMcpAvailable();
+    const baseDomain = getMcpBaseDomain();
     return c.json(buildProtectedResourceMetadata(getRequestMcpHost(c, baseDomain), baseDomain));
   };
 
@@ -417,7 +399,8 @@ function buildMcpRoutes(app: Hono<McpAppEnv>): Hono<McpAppEnv> {
   app.get("/.well-known/oauth-protected-resource", protectedResourceMetadata);
 
   app.all("/mcp", async (c) => {
-    const baseDomain = getBaseDomain();
+    requireMcpAvailable();
+    const baseDomain = getMcpBaseDomain();
     // Both the challenge and the expected token audience are the host this
     // request arrived on, so an OAuth token is accepted only on the host whose
     // resource identifier it carries.

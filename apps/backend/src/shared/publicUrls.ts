@@ -196,6 +196,9 @@ export function getPublicApiBaseUrl(requestUrl: string): string {
   if (configuredValue !== undefined && configuredValue !== "") {
     return stripTrailingSlash(configuredValue);
   }
+  if (isStandaloneDeployment()) {
+    throw new Error("PUBLIC_API_BASE_URL is required when NIBOMO_DEPLOYMENT=standalone.");
+  }
 
   const requestOrigin = toRequestOrigin(requestUrl);
   const host = new URL(requestUrl).host;

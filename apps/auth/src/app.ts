@@ -50,6 +50,8 @@ import { getCognitoOutageLogFields, reportCognitoProviderOutage } from "./server
 import { log } from "./server/logger.js";
 import { continueAuthTrace } from "./server/sentry.js";
 import { getIdentityProvider, getIdentityRouteRefusal, SignInUnavailableError } from "./server/identity/identityProvider.js";
+import { isStandaloneDeployment } from "./server/deployment.js";
+import { getStandalonePublicAuthOrigin } from "./server/publicUrls.js";
 
 const apiCorsAllowHeaders = [
   "content-type",
@@ -282,6 +284,7 @@ function createMountedApp(basePath: string): Hono<AuthAppEnv> {
   getGoogleSignInConfig();
   const app = new Hono<AuthAppEnv>().basePath(basePath);
   const allowedApiOrigins = getAllowedApiOrigins();
+  const standaloneAuthOrigin = isStandaloneDeployment() ? getStandalonePublicAuthOrigin() : null;
 
   app.use("*", async (c, next) => {
     const requestId = randomUUID();
@@ -328,7 +331,7 @@ function createMountedApp(basePath: string): Hono<AuthAppEnv> {
     if (providerCallback) return next();
     const origin = c.req.header("origin");
     if (origin !== undefined) {
-      const requestOrigin = new URL(c.req.url).origin;
+      const requestOrigin = standaloneAuthOrigin ?? new URL(c.req.url).origin;
       const isSameOriginRequest = origin === requestOrigin;
       if (!isSameOriginRequest && !allowedApiOrigins.includes(origin)) {
         return c.json({ error: "Origin is not allowed" }, 403);
