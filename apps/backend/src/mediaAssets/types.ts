@@ -1,6 +1,7 @@
 export type TimestampValue = Date | string;
 
 export const imageJpegCardMediaBlobMimeType = "image/jpeg";
+export const maximumImageNormalizationOutputBytes = 32_000_000;
 export const mp3MediaAssetMimeType = "audio/mpeg";
 export const passthroughMediaBlobNormalizationVersion = "passthrough-v1";
 export const imageJpegCardMediaBlobNormalizationVersion = "image-jpeg-card-v1";

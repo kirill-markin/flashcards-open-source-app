@@ -12,12 +12,7 @@ async function main(): Promise<void> {
   const hostname = process.env.BACKEND_BIND_HOST;
 
   serve({ fetch: app.fetch, port, hostname }, (info) => {
-    // Handed to `console` as an object rather than pre-serialized, for the same reason
-    // `writeCloudWatchRecord` is (apps/backend/src/observability/cloudWatch.ts): a pre-serialized
-    // record leaves `message` a string under the Lambda JSON log format, with nothing inside it
-    // addressable. This entrypoint is development-only and these two lifecycle lines would never be
-    // read by a metric filter, but they are backend records, and one rule with no exceptions is what
-    // keeps the rule checkable.
+    // Keep startup records in the same structured format as `writeCloudWatchRecord`.
     console.log({ domain: "backend", action: "start", port: info.port });
   });
 }

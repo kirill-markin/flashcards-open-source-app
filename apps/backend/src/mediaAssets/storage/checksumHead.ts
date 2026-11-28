@@ -7,20 +7,19 @@ import { createHash } from "node:crypto";
 import { addAbortSignal, Readable } from "node:stream";
 import type { MediaAssetStorageDependencies } from "./contracts";
 
-function isReadableObjectBody(value: unknown): value is AsyncIterable<Uint8Array | string> {
-  return typeof value === "object" && value !== null && Symbol.asyncIterator in value;
-}
+export type MediaObjectChecksumReadSize = Readonly<
+  { expectedSizeBytes: number } | { maxSizeBytes: number }
+>;
 
 /**
- * HEAD of a media object carrying the full-object SHA-256 that media proofs compare. Where the store
- * cannot prove that checksum, the object is read in one GET instead and the SHA-256 and length of the
- * bytes that response carried stand in as the FULL_OBJECT checksum and length of the entity whose
- * ETag, type and metadata arrived with them. S3 errors are thrown unchanged, as from a HEAD.
+ * Read the bytes and metadata in the same GET when the store cannot prove a full-object checksum.
+ * A length mismatch leaves the checksum absent so callers keep their existing object mismatch handling.
  */
 export async function headMediaObjectWithFullObjectChecksum(
   dependencies: MediaAssetStorageDependencies,
   bucketName: string,
   storageKey: string,
+  readSize: MediaObjectChecksumReadSize,
   signal: AbortSignal | null,
 ): Promise<HeadObjectCommandOutput> {
   const sendOptions = signal === null ? undefined : { abortSignal: signal };
@@ -32,33 +31,63 @@ export async function headMediaObjectWithFullObjectChecksum(
     }), sendOptions);
   }
 
+  const sizeLimit = "expectedSizeBytes" in readSize ? readSize.expectedSizeBytes : readSize.maxSizeBytes;
+  if (!Number.isSafeInteger(sizeLimit) || sizeLimit < 0) {
+    throw new RangeError(`Invalid checksum read size limit for media object storageKey=${storageKey}: ${sizeLimit}.`);
+  }
+
   const response = await dependencies.s3Client.send(new GetObjectCommand({
     Bucket: bucketName,
     Key: storageKey,
   }), sendOptions);
   const body = response.Body;
-  if (isReadableObjectBody(body) === false) {
+  if (!(body instanceof Readable)) {
     throw new Error(`S3 get_object did not return a readable body while hashing media object storageKey=${storageKey}.`);
   }
 
-  if (signal !== null && body instanceof Readable) addAbortSignal(signal, body);
-  const hash = createHash("sha256");
-  let sizeBytes = 0;
-  for await (const chunk of body) {
+  try {
     signal?.throwIfAborted();
-    const bytes = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
-    sizeBytes += bytes.byteLength;
-    hash.update(bytes);
-  }
-  signal?.throwIfAborted();
+    const metadata: HeadObjectCommandOutput = {
+      $metadata: response.$metadata,
+      ContentType: response.ContentType,
+      ETag: response.ETag,
+      Metadata: response.Metadata,
+    };
+    const declaredSizeBytes = response.ContentLength;
+    if (declaredSizeBytes === undefined || !Number.isSafeInteger(declaredSizeBytes) || declaredSizeBytes < 0) {
+      return metadata;
+    }
+    if (declaredSizeBytes > sizeLimit || ("expectedSizeBytes" in readSize && declaredSizeBytes !== sizeLimit)) {
+      return { ...metadata, ContentLength: declaredSizeBytes };
+    }
 
-  return {
-    $metadata: response.$metadata,
-    ContentLength: sizeBytes,
-    ContentType: response.ContentType,
-    ETag: response.ETag,
-    Metadata: response.Metadata,
-    ChecksumSHA256: hash.digest("base64"),
-    ChecksumType: "FULL_OBJECT",
-  };
+    if (signal !== null) addAbortSignal(signal, body);
+    const hash = createHash("sha256");
+    let sizeBytes = 0;
+    for await (const chunk of body) {
+      signal?.throwIfAborted();
+      const bytes = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+      if (!(bytes instanceof Uint8Array)) {
+        throw new Error(`S3 get_object returned a non-binary chunk while hashing media object storageKey=${storageKey}.`);
+      }
+      sizeBytes += bytes.byteLength;
+      if (sizeBytes > declaredSizeBytes) {
+        return { ...metadata, ContentLength: sizeBytes };
+      }
+      hash.update(bytes);
+    }
+    signal?.throwIfAborted();
+    if (sizeBytes !== declaredSizeBytes) {
+      return { ...metadata, ContentLength: sizeBytes };
+    }
+
+    return {
+      ...metadata,
+      ContentLength: sizeBytes,
+      ChecksumSHA256: hash.digest("base64"),
+      ChecksumType: "FULL_OBJECT",
+    };
+  } finally {
+    body.destroy();
+  }
 }

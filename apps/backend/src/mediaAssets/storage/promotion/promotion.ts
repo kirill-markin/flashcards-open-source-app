@@ -266,6 +266,7 @@ async function storeContentAddressedMediaBlobBytesIfAbsentWithDependencies(
         dependencies,
         config.bucketName,
         input.storageKey,
+        { expectedSizeBytes: input.bytes.byteLength },
         input.signal,
       );
     },

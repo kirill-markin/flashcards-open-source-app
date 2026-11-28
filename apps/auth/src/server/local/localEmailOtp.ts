@@ -72,6 +72,7 @@ async function purgeFinishedLocalRows(): Promise<void> {
  */
 export async function initiateLocalEmailOtp(email: string): Promise<Readonly<{ session: string }>> {
   const config = getLocalIdentityConfig();
+  await purgeFinishedLocalRows();
   const existing = await query<Readonly<{ disabled: boolean }>>(
     "SELECT disabled_at IS NOT NULL AS disabled FROM auth.local_identities WHERE email = $1", [email],
   );
@@ -93,7 +94,6 @@ export async function initiateLocalEmailOtp(email: string): Promise<Readonly<{ s
   } else {
     log({ domain: "auth", action: "send_code", reasonCategory: "local_identity_not_allowed", email });
   }
-  await purgeFinishedLocalRows();
   return { session };
 }
 

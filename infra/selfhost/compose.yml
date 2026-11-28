@@ -144,7 +144,7 @@ services:
       <<: *public-urls
       PORT: "8080"
       BACKEND_ALLOWED_ORIGINS: https://app.${NIBOMO_BASE_DOMAIN}
-      PUBLIC_SITE_BASE_URL: https://${NIBOMO_BASE_DOMAIN}
+      PUBLIC_SITE_BASE_URL: ${PUBLIC_SITE_BASE_URL:-}
       CHAT_LIVE_URL: https://api.${NIBOMO_BASE_DOMAIN}/v1/chat/live
       LOCAL_AUTH_PUBLIC_KEY_FILE: /run/credentials/local_auth_public_key
       BACKEND_CSRF_SECRET_FILE: /run/credentials/backend_csrf_secret
