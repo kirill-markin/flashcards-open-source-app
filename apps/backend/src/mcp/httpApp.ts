@@ -291,10 +291,11 @@ async function handleMcpTransportRequest(
   // Every outcome a handler reports, kept and chosen the same way.
   const toolOutcomes: Array<McpToolOutcome> = [];
   const websiteUrl = getWebsiteUrl(baseDomain);
+  const iconOrigin = isStandaloneDeployment() ? getPublicAppOriginForGeneratedLinks() : websiteUrl;
   const server = createMcpServer(
     connection,
     websiteUrl,
-    `${websiteUrl}/icon.svg`,
+    `${iconOrigin}/icon.svg`,
     {
       caller,
       recordInvokedTool: (toolName, toolCallArguments) => {

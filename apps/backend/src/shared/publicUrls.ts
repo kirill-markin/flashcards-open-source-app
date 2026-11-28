@@ -322,11 +322,13 @@ export type PublicDiscoveryLinks = Readonly<{
 
 export function getPublicDiscoveryLinks(requestUrl: string): PublicDiscoveryLinks {
   const configuredSiteOrigin = getConfiguredPublicSiteOrigin();
-  if (configuredSiteOrigin === undefined && isStandaloneDeployment()) {
-    const { repositoryUrl } = getPublicSourceLinks();
+  const standaloneDocsUrl = isStandaloneDeployment()
+    ? `${getPublicSourceLinks().repositoryUrl}/blob/main/docs/self-hosting.md`
+    : undefined;
+  if (configuredSiteOrigin === undefined && standaloneDocsUrl !== undefined) {
     return {
       websiteUrl: `${getPublicAppOriginForGeneratedLinks()}/`,
-      docsUrl: `${repositoryUrl}/blob/main/docs/self-hosting.md`,
+      docsUrl: standaloneDocsUrl,
     };
   }
 
@@ -336,6 +338,6 @@ export function getPublicDiscoveryLinks(requestUrl: string): PublicDiscoveryLink
     privacyUrl: `${siteBaseUrl}/privacy/`,
     termsUrl: `${siteBaseUrl}/terms/`,
     supportUrl: `${siteBaseUrl}/support/`,
-    docsUrl: `${siteBaseUrl}/docs/`,
+    docsUrl: standaloneDocsUrl ?? `${siteBaseUrl}/docs/`,
   };
 }
