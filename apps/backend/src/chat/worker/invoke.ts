@@ -37,6 +37,7 @@ export type ChatWorkerInvocation = Readonly<{
   routeRequestId?: string | null;
   chatRequestId?: string | null;
   sessionId?: string | null;
+  keyedSandboxSql: true;
   traceContext: BackendTraceCarrier | null;
 }>;
 
@@ -105,6 +106,8 @@ function createChatWorkerInvocation(
     routeRequestId: payload.routeRequestId ?? null,
     chatRequestId: payload.chatRequestId ?? null,
     sessionId: payload.sessionId ?? null,
+    // This API handles keyed calls, and CloudFormation updates the sandbox and worker before it.
+    keyedSandboxSql: true,
     traceContext: traceContext === null
       ? null
       : {

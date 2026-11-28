@@ -14,6 +14,7 @@ import {
   invokeChatSandbox,
   type ChatSandboxInvocation,
 } from "../../../chatSandbox/client";
+import { chatKeyedSqlRecovery } from "../../../chatSandbox/sqlBridge/batchKey";
 import {
   chatSandboxBashResponseSchema,
   cutToHeadAndTail,
@@ -126,6 +127,7 @@ async function invokeSandbox(command: string, context: OpenAIToolContext): Promi
       operation: "bash",
       sessionId: context.sessionId,
       command,
+      ...(context.keyedSandboxSql ? { keyedSandboxSql: true } : {}),
       files: await Promise.all(sessionFiles.map(async (file) => ({
         path: file.path,
         sizeBytes: file.sizeBytes,
@@ -360,12 +362,14 @@ export async function executeBashToolCall(
     return createBashToolResult(
       `Error: the sandbox call failed (${invocation.error.errorType}): `
         + `${cutHeadAtCodePoint(invocation.error.sandboxErrorMessage, maximumSandboxErrorChars)}\n`
+        + "No change this command made under /work was saved. "
         + (invocation.error.errorType === answerLostErrorType
-          ? "No change it made under /work was saved, but the command may still be running, and SQL writes its "
-            + "code sends may keep landing for up to about 2 minutes: wait, or check with sql_query, before "
-            + "running anything that writes again."
-          : "No change it made under /work was saved, but SQL writes its code sent may have been applied: "
-            + "read back with sql_query before running it again."),
+          ? "Its SQL writes may keep landing for up to about 2 minutes. "
+          : "Its SQL writes may have been applied. ")
+        + (context.keyedSandboxSql ? `For keyed writes: ${chatKeyedSqlRecovery} ` : "")
+        + (invocation.error.errorType === answerLostErrorType
+          ? "For unkeyed writes, wait for the original command to stop, then read back with sql_query before sending them again."
+          : "For unkeyed writes, read back with sql_query before sending them again."),
       false,
       false,
       true,

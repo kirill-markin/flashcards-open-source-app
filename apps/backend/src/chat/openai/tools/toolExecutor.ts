@@ -24,6 +24,7 @@ export async function runOneToolCall(
     operationKey: string;
     browserGuestTrial?: BrowserGuestTrialContext;
     generatedImageEligible: boolean;
+    keyedSandboxSql: boolean;
     claimToken: ChatRunClaimToken;
     userId: string;
     workspaceId: string;
@@ -47,6 +48,7 @@ export async function runOneToolCall(
       operationKey: params.operationKey,
       browserGuestTrial: params.browserGuestTrial,
       generatedImageEligible: params.generatedImageEligible,
+      keyedSandboxSql: params.keyedSandboxSql,
       userId: params.userId,
       workspaceId: params.workspaceId,
       aiConsentId: params.aiConsentId ?? null,

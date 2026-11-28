@@ -57,7 +57,7 @@ test("ChatWorkerEvent includes and preserves Sentry trace carrier fields", () =>
   });
 });
 
-test("invokeChatWorkerWithDependencies copies trace context into the Lambda event payload", async () => {
+test("invokeChatWorkerWithDependencies sends trace context and keyed SQL support in the Lambda event payload", async () => {
   const traceContext: BackendTraceCarrier = {
     sentryTrace: "fedcba9876543210fedcba9876543210-fedcba9876543210-1",
     baggage: "sentry-release=def456,sentry-environment=preview",
@@ -96,6 +96,7 @@ test("invokeChatWorkerWithDependencies copies trace context into the Lambda even
     routeRequestId: null,
     chatRequestId: null,
     sessionId: null,
+    keyedSandboxSql: true,
     traceContext,
   });
 });

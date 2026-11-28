@@ -334,7 +334,11 @@ test("workspace chat instructions use the authenticated workspace and the exact 
     const priorReply = "Earlier visible reply";
     await withProviderTestServer(async (request, number, response) => {
       assert.equal(request.authorization, `Bearer ${replayKey}`);
-      const { input } = request.body as { input: Array<{ type: string }> };
+      const { input } = request.body as { input: Array<{ type: string; role?: string; content?: string }> };
+      const systemPrompt = input.find((item) => item.type === "message" && item.role === "system")?.content;
+      assert.ok(systemPrompt);
+      assert.equal(systemPrompt.includes("tools.sql.batchStatus"), number !== 1);
+      assert.equal(systemPrompt.includes("pause its writes until keyed SQL is available"), number === 1);
       assert.equal(JSON.stringify(input).includes(nativeInstructions), number === 1);
       if (number === 2) {
         assert.equal(input[0]?.type, "compaction");
@@ -376,7 +380,10 @@ test("workspace chat instructions use the authenticated workspace and the exact 
         events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""));
     }, async (provider) => {
       setTestEnv("OPENAI_BASE_URL", provider.baseURL);
-      const runGuestTurn = async (expectedInstructions: string | null): Promise<string> => {
+      const runGuestTurn = async (
+        expectedInstructions: string | null,
+        keyedSandboxSql: boolean,
+      ): Promise<string> => {
         const requestId = randomUUID();
         const turn = await expectInstructions(await sendTurn(
           { ...guestHeaders, "x-openai-api-key": replayKey }, boundWorkspaceId, replaySessionId, requestId,
@@ -386,15 +393,16 @@ test("workspace chat instructions use the authenticated workspace and the exact 
         await handleChatWorkerEvent({
           userId: boundUserId, workspaceId: boundWorkspaceId, runId: run.runId,
           sessionId: replaySessionId, chatRequestId: requestId, userOpenAIApiKey: replayKey,
+          ...(keyedSandboxSql ? { keyedSandboxSql: true } : {}),
         }, { lambdaRequestId: null, getRemainingTimeInMillis: () => 300_000 });
         return run.runId;
       };
 
-      const initialRun = await runGuestTurn(nativeInstructions);
+      const initialRun = await runGuestTurn(nativeInstructions, false);
       await expectInstructions(await setNativeInstructions(null), null);
-      const fencedRun = await runGuestTurn(null);
+      const fencedRun = await runGuestTurn(null, true);
       assert.equal(provider.requests.length, 2);
-      const graceRun = await runGuestTurn(null);
+      const graceRun = await runGuestTurn(null, true);
       assert.equal(provider.requests.length, 3);
       const { rows } = await owner.query<{ run_id: string; status: string }>(
         "SELECT run_id, status FROM ai.chat_runs WHERE run_id = ANY($1::uuid[])",

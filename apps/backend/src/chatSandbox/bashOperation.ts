@@ -271,7 +271,11 @@ export async function runChatSandboxBash(request: ChatSandboxBashRequest): Promi
       { mountPoint: workMountPoint, filesystem: work },
     ],
   });
-  const sqlBridge = new ChatSandboxSqlBridgeClient(request.sqlBridge, request.sessionId);
+  const sqlBridge = new ChatSandboxSqlBridgeClient(
+    request.sqlBridge,
+    request.sessionId,
+    request.keyedSandboxSql === true,
+  );
   const mediaBridge = new ChatSandboxMediaBridgeClient(request.mediaBridge, request.sessionId);
   const bridgeFailures = new Map<string, number>();
   const bash = new Bash({
