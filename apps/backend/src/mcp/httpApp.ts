@@ -13,8 +13,8 @@
  *
  * The same API optionally answers on one more public host, `MCP_ALTERNATE_HOST`.
  * The OAuth identifiers are therefore per-host: which host serves a request, and
- * what that means for the tokens it accepts, is `./hosts`. The authorization
- * server, the website and the icon stay on the base domain for every host.
+ * what that means for the tokens it accepts, is `./hosts`. All hosts share the
+ * authorization server and implementation metadata.
  *
  * Routes are mounted at both `/` and `/v1`, mirroring the auth app
  * (apps/auth/src/app.ts): custom-domain traffic on `mcp.<domain>` arrives
@@ -37,7 +37,7 @@ import { HttpError } from "../shared/errors";
 import { logMcpRequestEvent } from "../server/logging";
 import { getHttpErrorResponseHeaders } from "../server/httpErrorResponseHeaders";
 import { isStandaloneDeployment } from "../deployment/standalone";
-import { parsePublicOrigin } from "../shared/publicUrls";
+import { getPublicAppOriginForGeneratedLinks, parsePublicOrigin } from "../shared/publicUrls";
 import { getMcpBaseDomain } from "./config";
 import {
   buildMcpProtectedResourceMetadata,
@@ -93,30 +93,16 @@ function requireMcpAvailable(): void {
   }
 }
 
-/**
- * Resolves the public marketing-site origin surfaced in the MCP implementation
- * metadata. Env-driven via `PUBLIC_SITE_BASE_URL` (self-hosters set their own
- * domain, mirroring the discovery envelope's legal links); when unset it
- * defaults to the apex origin derived from `MCP_BASE_DOMAIN`.
- */
 function getWebsiteUrl(baseDomain: string): string {
   const configuredValue = process.env.PUBLIC_SITE_BASE_URL;
   if (configuredValue !== undefined && configuredValue !== "") {
     return parsePublicOrigin(configuredValue, "PUBLIC_SITE_BASE_URL");
   }
+  if (isStandaloneDeployment()) {
+    return getPublicAppOriginForGeneratedLinks();
+  }
 
   return parsePublicOrigin(`https://${baseDomain}`, "PUBLIC_SITE_BASE_URL");
-}
-
-/**
- * Resolves the absolute https URL of the served branded SVG icon advertised in
- * the MCP implementation `icons`. Derived from the same public site origin as
- * `getWebsiteUrl` (env `PUBLIC_SITE_BASE_URL`, fallback to the apex origin from
- * `MCP_BASE_DOMAIN`) and pointed at the served `/icon.svg`, so self-hosters
- * advertise their own icon without extra configuration.
- */
-function getIconUrl(baseDomain: string): string {
-  return `${getWebsiteUrl(baseDomain)}/icon.svg`;
 }
 
 function buildProtectedResourceMetadata(
@@ -304,10 +290,11 @@ async function handleMcpTransportRequest(
   const invokedTools: Array<Readonly<{ toolName: string; toolCallArguments: string | null }>> = [];
   // Every outcome a handler reports, kept and chosen the same way.
   const toolOutcomes: Array<McpToolOutcome> = [];
+  const websiteUrl = getWebsiteUrl(baseDomain);
   const server = createMcpServer(
     connection,
-    getWebsiteUrl(baseDomain),
-    getIconUrl(baseDomain),
+    websiteUrl,
+    `${websiteUrl}/icon.svg`,
     {
       caller,
       recordInvokedTool: (toolName, toolCallArguments) => {

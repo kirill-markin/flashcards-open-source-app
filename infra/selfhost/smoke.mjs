@@ -190,9 +190,26 @@ async function verifyAuthMethodRateLimit(send, ca) {
   console.log("PASS auth-method limits use distinct Caddy client addresses and ignore client-supplied IP headers");
 }
 
+function assertAgentDiscoveryLinks(discovery) {
+  const docsUrl = discovery.docs.source.repositoryUrl + "/blob/main/docs/self-hosting.md";
+  assert.deepEqual(discovery.links, { websiteUrl: appOrigin + "/", docsUrl });
+  assert.equal(discovery.docs.discoveryUrl, apiBase + "/");
+  assert.equal(discovery.docs.docsUrl, docsUrl);
+}
+
 async function verifyLocalDiscovery(send, requestJson) {
   const discovery = await requestJson(apiBase + "/", { headers: spoofedIngress }, 200);
-  assert.equal(discovery.docs.discoveryUrl, apiBase + "/");
+  assertAgentDiscoveryLinks(discovery);
+  const app = await send(discovery.links.websiteUrl, {});
+  check(app, 200, "advertised Agent website");
+  assert.match(app.bytes.toString(), /<div id="root">/);
+  for (const path of ["/openapi.json", "/swagger.json", "/agent/openapi.json", "/agent/swagger.json"]) {
+    const sourceDiscovery = await requestJson(apiBase + path, { headers: spoofedIngress }, 200);
+    assert.equal(sourceDiscovery.openapiAvailable, false, path);
+    assert.equal(sourceDiscovery.discoveryUrl, discovery.docs.discoveryUrl, path);
+    assert.equal(sourceDiscovery.websiteUrl, discovery.links.websiteUrl, path);
+    assert.equal(sourceDiscovery.docsUrl, discovery.links.docsUrl, path);
+  }
   assert.equal(discovery.data.apiBaseUrl, apiBase);
   assert.equal(discovery.data.authBaseUrl, authOrigin);
   assert.equal(discovery.data.authentication.sendCodeUrl, authOrigin + "/api/agent/send-code");
@@ -221,7 +238,7 @@ async function verifyLocalDiscovery(send, requestJson) {
   assert.equal(issuer.authorization_endpoint, authOrigin + "/authorize");
   assert.equal(issuer.registration_endpoint, authOrigin + "/register");
   assert.equal(issuer.token_endpoint, authOrigin + "/token");
-  console.log("PASS email-mode Agent discovery, MCP challenge and both metadata paths use canonical HTTPS URLs");
+  console.log("PASS email-mode Agent and OpenAPI discovery advertise the served app and self-host quickstart, and MCP OAuth discovery uses canonical HTTPS URLs");
   return { resource: url, issuer };
 }
 
@@ -281,8 +298,32 @@ async function verifyOAuth(send, requestJson, { resource, issuer }, signedIn) {
     }).toString()),
   }, 200);
   assert.ok(typeof accessToken === "string" && accessToken.length > 0, "Expected an OAuth access token");
+  await verifyMcpDiscovery(send, requestJson, resource, accessToken);
   const result = await mcpToolCount(requestJson, resource, accessToken);
   console.log(`PASS same-origin browser OAuth consent, PKCE and authenticated MCP tools/list (${result} tools)`);
+}
+
+async function verifyMcpDiscovery(send, requestJson, resource, token) {
+  const mcp = await requestJson(resource, {
+    method: "POST",
+    headers: { authorization: "Bearer " + token, accept: "application/json, text/event-stream" },
+    json: {
+      jsonrpc: "2.0", id: 1, method: "initialize",
+      params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "Self-host smoke", version: "1" } },
+    },
+  }, 200);
+  const serverInfo = mcp.result?.serverInfo;
+  assert.equal(serverInfo?.websiteUrl, appOrigin);
+  const app = await send(serverInfo.websiteUrl, {});
+  check(app, 200, "advertised MCP website");
+  assert.match(app.bytes.toString(), /<div id="root">/);
+  const iconInfo = serverInfo.icons?.find(({ src }) => src === appOrigin + "/icon.svg");
+  assert.equal(iconInfo?.mimeType, "image/svg+xml");
+  const icon = await send(iconInfo.src, {});
+  check(icon, 200, "advertised MCP icon");
+  assert.match(icon.headers["content-type"] ?? "", /^image\/svg\+xml\b/i);
+  assert.match(icon.bytes.toString(), /<svg(?:\s|>)/);
+  console.log("PASS authenticated MCP initialization advertises the served app and SVG icon");
 }
 
 async function mcpToolCount(requestJson, resource, token) {
@@ -373,12 +414,13 @@ async function verifyGuest(send, signedIn, agentApiKey) {
     ["up", "--no-build", "--no-deps", "--wait", "--wait-timeout", "75", "auth", "backend"],
     { ...process.env, AUTH_IDENTITY_PROVIDER: "none" }, 100_000,
   );
-  const discovery = await send(apiBase + "/agent", { headers: spoofedIngress });
-  check(discovery, 200, "guest-only Agent discovery");
-  const { data, docs, instructions } = readJson(discovery, "guest-only Agent discovery");
+  const discoveryResponse = await send(apiBase + "/agent", { headers: spoofedIngress });
+  check(discoveryResponse, 200, "guest-only Agent discovery");
+  const discovery = readJson(discoveryResponse, "guest-only Agent discovery");
+  assertAgentDiscoveryLinks(discovery);
+  const { data, instructions } = discovery;
   assert.equal(data.apiBaseUrl, apiBase);
   assert.equal(data.authBaseUrl, authOrigin);
-  assert.equal(docs.discoveryUrl, apiBase + "/");
   assert.deepEqual(data.authentication, { type: "unavailable" });
   assert.deepEqual(data.capabilitiesBeforeLogin, []);
   assert.deepEqual(data.capabilitiesAfterLogin, []);

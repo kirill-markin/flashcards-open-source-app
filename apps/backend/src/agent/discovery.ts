@@ -1,8 +1,9 @@
 import {
   getPublicAgentDocs,
   getPublicApiBaseUrl,
-  getPublicLegalLinks,
+  getPublicDiscoveryLinks,
   type PublicAgentDocs,
+  type PublicDiscoveryLinks,
 } from "../shared/publicUrls";
 import {
   GUIDE_TOPIC_DESCRIPTIONS,
@@ -88,13 +89,7 @@ type AgentDiscoveryEnvelope = Readonly<{
       }>;
     }>;
   }>;
-  links: Readonly<{
-    websiteUrl: string;
-    privacyUrl: string;
-    termsUrl: string;
-    supportUrl: string;
-    docsUrl: string;
-  }>;
+  links: PublicDiscoveryLinks;
   instructions: string;
   docs: Readonly<PublicAgentDocs & {
     docsUrl: string;
@@ -175,7 +170,7 @@ export function createAgentDiscoveryEnvelope(requestUrl: string): AgentDiscovery
   const standalone = isStandaloneDeployment();
   const authBaseUrl = standalone ? getConfiguredStandaloneAuthOrigin() : buildAuthBaseUrl(requestUrl);
   const apiBaseUrl = getPublicApiBaseUrl(requestUrl);
-  const links = getPublicLegalLinks(standalone ? apiBaseUrl : requestUrl);
+  const links = getPublicDiscoveryLinks(requestUrl);
   const docs = { ...getPublicAgentDocs(requestUrl), docsUrl: links.docsUrl };
   const service = { name: "flashcards-open-source-app", version: "v1" as const };
   if (standalone && getAuthConfig().mode === "guest") {
