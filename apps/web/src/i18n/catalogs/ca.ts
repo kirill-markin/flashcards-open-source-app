@@ -56,11 +56,11 @@ const caCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Tema",
-    subtitle: "Tria un aspecte fosc o clar per a l’aplicació.",
+    subtitle: "Tria un aspecte fosc o clar, o segueix el sistema.",
     dark: "Fosc",
     light: "Clar",
     system: "Sistema",
-    premiumNote: "El tema clar s’inclou amb Premium. La teva elecció desada torna quan Premium està actiu.",
+    premiumNote: "Les opcions Clar i Sistema s’inclouen amb Premium. La teva elecció desada torna quan Premium està actiu.",
   },
   accentColorSettings: {
     title: "Color d’accent",

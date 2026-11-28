@@ -56,11 +56,11 @@ export const jaCatalog = {
   },
   themeSettings: {
     title: "テーマ",
-    subtitle: "アプリのダークまたはライトの外観を選択します。",
+    subtitle: "ダークまたはライトの外観を選ぶか、システムに合わせます。",
     dark: "ダーク",
     light: "ライト",
     system: "システム",
-    premiumNote: "ライトテーマはPremiumに含まれます。保存した設定はPremiumが有効になると再び適用されます。",
+    premiumNote: "「ライト」と「システム」はPremiumに含まれます。保存した設定はPremiumが有効になると再び適用されます。",
   },
   accentColorSettings: {
     title: "アクセントカラー",

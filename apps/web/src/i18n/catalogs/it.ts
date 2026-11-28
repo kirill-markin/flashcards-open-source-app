@@ -56,11 +56,11 @@ const itCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Tema",
-    subtitle: "Scegli un aspetto scuro o chiaro per l’app.",
+    subtitle: "Scegli un aspetto scuro o chiaro, oppure segui il sistema.",
     dark: "Scuro",
     light: "Chiaro",
     system: "Sistema",
-    premiumNote: "Il tema chiaro è incluso in Premium. La tua scelta salvata viene ripristinata quando Premium è attivo.",
+    premiumNote: "Le opzioni Chiaro e Sistema sono incluse in Premium. La tua scelta salvata viene ripristinata quando Premium è attivo.",
   },
   accentColorSettings: {
     title: "Colore di accento",

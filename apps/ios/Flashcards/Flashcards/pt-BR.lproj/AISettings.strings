@@ -993,7 +993,7 @@
 "settings.theme.dark" = "Escuro";
 "settings.theme.light" = "Claro";
 "settings.theme.automatic" = "Automático";
-"settings.theme.premiumNote" = "O tema claro está disponível com Premium. Seu tema salvo volta quando o Premium está ativo.";
+"settings.theme.premiumNote" = "As opções Claro e Automático estão disponíveis com Premium. Seu tema salvo volta quando o Premium está ativo.";
 "settings.accentColor.title" = "Cor de destaque";
 "settings.accentColor.default" = "Padrão";
 "settings.accentColor.blue" = "Azul";

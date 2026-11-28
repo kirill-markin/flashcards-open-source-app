@@ -56,11 +56,11 @@ const thCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "ธีม",
-    subtitle: "เลือกรูปลักษณ์สีเข้มหรือสีอ่อนสำหรับแอป",
+    subtitle: "เลือกรูปลักษณ์สีเข้มหรือสีอ่อน หรือตามระบบ",
     dark: "สีเข้ม",
     light: "สีอ่อน",
     system: "ตามระบบ",
-    premiumNote: "ธีมสีอ่อนรวมอยู่ใน Premium ตัวเลือกที่คุณบันทึกไว้จะกลับมาเมื่อ Premium ใช้งานอยู่",
+    premiumNote: "ตัวเลือกสีอ่อนและตามระบบรวมอยู่ใน Premium ตัวเลือกที่คุณบันทึกไว้จะกลับมาเมื่อ Premium ใช้งานอยู่",
   },
   accentColorSettings: {
     title: "สีเน้น",

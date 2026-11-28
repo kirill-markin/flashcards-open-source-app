@@ -56,11 +56,11 @@ const heCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "ערכת נושא",
-    subtitle: "בחרו מראה כהה או בהיר לאפליקציה.",
+    subtitle: "בחרו מראה כהה או בהיר, או השתמשו בהגדרת התצוגה של המכשיר.",
     dark: "כהה",
     light: "בהיר",
     system: "מערכת",
-    premiumNote: "ערכת הנושא הבהירה כלולה ב-Premium. הבחירה השמורה שלך חוזרת כש-Premium פעיל.",
+    premiumNote: "האפשרויות ״בהיר״ ו״מערכת״ כלולות ב-Premium. הבחירה השמורה שלך חוזרת כש-Premium פעיל.",
   },
   accentColorSettings: {
     title: "צבע הדגשה",

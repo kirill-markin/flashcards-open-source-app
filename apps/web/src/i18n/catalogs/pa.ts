@@ -56,11 +56,11 @@ const paCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "ਥੀਮ",
-    subtitle: "ਐਪ ਲਈ ਗੂੜ੍ਹੀ ਜਾਂ ਹਲਕੀ ਦਿੱਖ ਚੁਣੋ।",
+    subtitle: "ਗੂੜ੍ਹੀ ਜਾਂ ਹਲਕੀ ਦਿੱਖ ਚੁਣੋ, ਜਾਂ ਸਿਸਟਮ ਦੀ ਪਾਲਣਾ ਕਰੋ।",
     dark: "ਗੂੜ੍ਹਾ",
     light: "ਹਲਕਾ",
     system: "ਸਿਸਟਮ",
-    premiumNote: "ਹਲਕਾ ਥੀਮ Premium ਵਿੱਚ ਸ਼ਾਮਲ ਹੈ। Premium ਸਰਗਰਮ ਹੋਣ ’ਤੇ ਤੁਹਾਡੀ ਸੰਭਾਲੀ ਹੋਈ ਚੋਣ ਵਾਪਸ ਆ ਜਾਂਦੀ ਹੈ।",
+    premiumNote: "ਹਲਕਾ ਅਤੇ ਸਿਸਟਮ ਵਿਕਲਪ Premium ਵਿੱਚ ਸ਼ਾਮਲ ਹਨ। Premium ਸਰਗਰਮ ਹੋਣ ’ਤੇ ਤੁਹਾਡੀ ਸੰਭਾਲੀ ਹੋਈ ਚੋਣ ਵਾਪਸ ਆ ਜਾਂਦੀ ਹੈ।",
   },
   accentColorSettings: {
     title: "ਐਕਸੈਂਟ ਰੰਗ",

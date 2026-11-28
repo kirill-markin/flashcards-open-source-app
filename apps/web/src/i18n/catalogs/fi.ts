@@ -56,11 +56,11 @@ const fiCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Teema",
-    subtitle: "Valitse sovellukselle tumma tai vaalea ulkoasu.",
+    subtitle: "Valitse tumma tai vaalea ulkoasu tai seuraa järjestelmää.",
     dark: "Tumma",
     light: "Vaalea",
     system: "Järjestelmä",
-    premiumNote: "Vaalea teema sisältyy Premiumiin. Tallentamasi valinta palaa käyttöön, kun Premium on voimassa.",
+    premiumNote: "Vaalea ja Järjestelmä sisältyvät Premiumiin. Tallentamasi valinta palaa käyttöön, kun Premium on voimassa.",
   },
   accentColorSettings: {
     title: "Korostusväri",

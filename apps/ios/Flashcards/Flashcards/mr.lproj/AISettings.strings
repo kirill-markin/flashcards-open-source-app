@@ -965,7 +965,7 @@
 "settings.theme.dark" = "डार्क";
 "settings.theme.light" = "लाइट";
 "settings.theme.automatic" = "स्वयंचलित";
-"settings.theme.premiumNote" = "लाइट थीम Premium सह उपलब्ध आहे. Premium सक्रिय झाल्यावर तुमची जतन केलेली थीम परत येते.";
+"settings.theme.premiumNote" = "लाइट आणि स्वयंचलित पर्याय Premium सह उपलब्ध आहेत. Premium सक्रिय झाल्यावर तुमची जतन केलेली थीम परत येते.";
 "settings.accentColor.title" = "ठळक रंग";
 "settings.accentColor.default" = "डीफॉल्ट";
 "settings.accentColor.blue" = "निळा";

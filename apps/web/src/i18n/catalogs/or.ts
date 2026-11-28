@@ -56,11 +56,11 @@ const orCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "ଥିମ୍",
-    subtitle: "ଆପ୍ ପାଇଁ ଗାଢ଼ କିମ୍ବା ହାଲୁକା ରୂପ ବାଛନ୍ତୁ।",
+    subtitle: "ଗାଢ଼ କିମ୍ବା ହାଲୁକା ରୂପ ବାଛନ୍ତୁ, କିମ୍ବା ସିଷ୍ଟମ୍ ଅନୁସରଣ କରନ୍ତୁ।",
     dark: "ଗାଢ଼",
     light: "ହାଲୁକା",
     system: "ସିଷ୍ଟମ୍",
-    premiumNote: "ହାଲୁକା ଥିମ୍ Premiumରେ ମିଳେ। Premium ସକ୍ରିୟ ହେଲେ ଆପଣଙ୍କ ସଞ୍ଚିତ ପସନ୍ଦ ପୁଣି ଲାଗୁ ହେବ।",
+    premiumNote: "ହାଲୁକା ଓ ସିଷ୍ଟମ୍ ବିକଳ୍ପ Premiumରେ ମିଳେ। Premium ସକ୍ରିୟ ହେଲେ ଆପଣଙ୍କ ସଞ୍ଚିତ ପସନ୍ଦ ପୁଣି ଲାଗୁ ହେବ।",
   },
   accentColorSettings: {
     title: "ଆକ୍ସେଣ୍ଟ ରଙ୍ଗ",
