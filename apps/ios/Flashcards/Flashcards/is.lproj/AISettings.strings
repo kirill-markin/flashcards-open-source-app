@@ -965,7 +965,7 @@
 "settings.theme.dark" = "Dökkt";
 "settings.theme.light" = "Ljóst";
 "settings.theme.automatic" = "Sjálfvirkt";
-"settings.theme.premiumNote" = "Ljóst þema er í boði með Premium. Vistaða þemað þitt kemur aftur þegar Premium er virkt.";
+"settings.theme.premiumNote" = "Ljóst og Sjálfvirkt eru í boði með Premium. Vistaða þemað þitt kemur aftur þegar Premium er virkt.";
 "settings.accentColor.title" = "Áherslulitur";
 "settings.accentColor.default" = "Sjálfgefið";
 "settings.accentColor.blue" = "Blár";

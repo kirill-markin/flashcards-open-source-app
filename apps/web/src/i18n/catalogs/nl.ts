@@ -56,11 +56,11 @@ const nlCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Thema",
-    subtitle: "Kies een donkere of lichte weergave voor de app.",
+    subtitle: "Kies een donkere of lichte weergave, of volg het systeem.",
     dark: "Donker",
     light: "Licht",
     system: "Systeem",
-    premiumNote: "Het lichte thema is inbegrepen bij Premium. Je opgeslagen keuze keert terug zodra Premium actief is.",
+    premiumNote: "Licht en Systeem zijn inbegrepen bij Premium. Je opgeslagen keuze keert terug zodra Premium actief is.",
   },
   accentColorSettings: {
     title: "Accentkleur",

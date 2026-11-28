@@ -56,11 +56,11 @@ const plCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Motyw",
-    subtitle: "Wybierz ciemny lub jasny wygląd aplikacji.",
+    subtitle: "Wybierz ciemny lub jasny wygląd albo ustawienie systemu.",
     dark: "Ciemny",
     light: "Jasny",
     system: "Systemowy",
-    premiumNote: "Jasny motyw jest dostępny w Premium. Twój zapisany wybór wróci, gdy Premium będzie aktywne.",
+    premiumNote: "Opcje Jasny i Systemowy są dostępne w Premium. Twój zapisany wybór wróci, gdy Premium będzie aktywne.",
   },
   accentColorSettings: {
     title: "Kolor akcentu",

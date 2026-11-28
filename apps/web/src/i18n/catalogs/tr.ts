@@ -56,11 +56,11 @@ const trCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Tema",
-    subtitle: "Uygulama için koyu veya açık görünüm seçin.",
+    subtitle: "Koyu veya açık görünümü seçin ya da cihazın görünüm ayarını kullanın.",
     dark: "Koyu",
     light: "Açık",
     system: "Sistem",
-    premiumNote: "Açık tema Premium’a dahildir. Kaydettiğiniz seçim Premium etkin olduğunda geri gelir.",
+    premiumNote: "Açık ve Sistem seçenekleri Premium’a dahildir. Kaydettiğiniz seçim Premium etkin olduğunda geri gelir.",
   },
   accentColorSettings: {
     title: "Vurgu rengi",

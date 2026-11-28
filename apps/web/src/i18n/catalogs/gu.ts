@@ -56,11 +56,11 @@ const guCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "થીમ",
-    subtitle: "ઍપ માટે ડાર્ક અથવા લાઇટ દેખાવ પસંદ કરો.",
+    subtitle: "ડાર્ક અથવા લાઇટ દેખાવ પસંદ કરો, અથવા સિસ્ટમને અનુસરો.",
     dark: "ડાર્ક",
     light: "લાઇટ",
     system: "સિસ્ટમ",
-    premiumNote: "લાઇટ થીમ Premiumમાં સામેલ છે. Premium સક્રિય હોય ત્યારે તમારી સાચવેલી પસંદગી પાછી આવે છે.",
+    premiumNote: "લાઇટ અને સિસ્ટમ વિકલ્પો Premiumમાં સામેલ છે. Premium સક્રિય હોય ત્યારે તમારી સાચવેલી પસંદગી પાછી આવે છે.",
   },
   accentColorSettings: {
     title: "ઍક્સેન્ટ રંગ",

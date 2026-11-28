@@ -56,11 +56,11 @@ const ltCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Tema",
-    subtitle: "Pasirinkite tamsią arba šviesią programėlės išvaizdą.",
+    subtitle: "Pasirinkite tamsią arba šviesią išvaizdą arba sekite sistemą.",
     dark: "Tamsi",
     light: "Šviesi",
     system: "Pagal sistemą",
-    premiumNote: "Šviesi tema įtraukta į Premium. Jūsų išsaugotas pasirinkimas grįžta, kai Premium aktyvus.",
+    premiumNote: "Parinktys „Šviesi“ ir „Pagal sistemą“ įtrauktos į Premium. Jūsų išsaugotas pasirinkimas grįžta, kai Premium aktyvus.",
   },
   accentColorSettings: {
     title: "Akcento spalva",

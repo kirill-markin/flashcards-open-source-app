@@ -8,7 +8,7 @@ export const NIBOMO_APP_CLAUSE =
   "Nibomo is a spaced-repetition flashcards app on web, iPhone/iPad, Mac and Android";
 
 export const ASSISTANT_PRODUCT_DESCRIPTION =
-  `${NIBOMO_APP_CLAUSE}, and any AI assistant can use it through the Nibomo MCP server. Cards live in workspaces; the user studies them one at a time in the app's Review or here (next_review_card → reveal_answer → submit_review), and the scheduler decides when each card returns. When the user wants to learn, prepare, practice or be tested, put the material into saved cards and offer to study them; read get_guide(study) for how to explain studying.`;
+  `${NIBOMO_APP_CLAUSE}. MCP-compatible AI assistants can connect through the Nibomo MCP server. Cards live in workspaces; the user studies them one at a time in the app's Review or here (next_review_card → reveal_answer → submit_review), and the scheduler decides when each card returns. When the user wants to learn, prepare, practice or be tested, put the material into saved cards and offer to study them; read get_guide(study) for how to explain studying.`;
 
 /** Plain sentences, so a surface can join them as prose or render them as bullets. */
 export const ASSISTANT_BEHAVIOUR_RULE_LINES = Object.freeze([

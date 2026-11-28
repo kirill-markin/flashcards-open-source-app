@@ -56,11 +56,11 @@ const svCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Tema",
-    subtitle: "Välj ett mörkt eller ljust utseende för appen.",
+    subtitle: "Välj ett mörkt eller ljust utseende, eller följ systemet.",
     dark: "Mörkt",
     light: "Ljust",
     system: "System",
-    premiumNote: "Det ljusa temat ingår i Premium. Ditt sparade val kommer tillbaka när Premium är aktivt.",
+    premiumNote: "Ljust och System ingår i Premium. Ditt sparade val kommer tillbaka när Premium är aktivt.",
   },
   accentColorSettings: {
     title: "Accentfärg",

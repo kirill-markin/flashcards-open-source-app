@@ -993,7 +993,7 @@
 "settings.theme.dark" = "Тёмная";
 "settings.theme.light" = "Светлая";
 "settings.theme.automatic" = "Автоматически";
-"settings.theme.premiumNote" = "Светлая тема доступна с Premium. Сохранённая тема вернётся, когда Premium снова будет активен.";
+"settings.theme.premiumNote" = "Варианты «Светлая» и «Автоматически» доступны с Premium. Сохранённая тема вернётся, когда Premium снова будет активен.";
 "settings.accentColor.title" = "Цвет акцента";
 "settings.accentColor.default" = "По умолчанию";
 "settings.accentColor.blue" = "Синий";

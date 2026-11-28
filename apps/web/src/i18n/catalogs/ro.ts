@@ -56,11 +56,11 @@ const roCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Temă",
-    subtitle: "Alege un aspect întunecat sau luminos pentru aplicație.",
+    subtitle: "Alege un aspect întunecat sau luminos ori urmează sistemul.",
     dark: "Întunecată",
     light: "Luminoasă",
     system: "Sistem",
-    premiumNote: "Tema luminoasă este inclusă în Premium. Alegerea ta salvată revine când Premium este activ.",
+    premiumNote: "Opțiunile Luminoasă și Sistem sunt incluse în Premium. Alegerea ta salvată revine când Premium este activ.",
   },
   accentColorSettings: {
     title: "Culoare de accent",

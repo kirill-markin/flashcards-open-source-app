@@ -60,6 +60,9 @@ const canonicalImageMediaTypeByAlias: Readonly<Record<string, string>> = {
   "image/webp": "image/webp",
 };
 
+export const supportedChatFileExtensions = Object.freeze(Object.keys(canonicalFileMediaTypeByExtension));
+export const supportedChatImageMediaTypes = Object.freeze([...new Set(Object.values(canonicalImageMediaTypeByAlias))]);
+
 const strictStandardBase64Pattern = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 const pdfEndMarker = Buffer.from("%%EOF", "ascii");
 const zipLocalFileHeaderSignature = Buffer.from([0x50, 0x4b, 0x03, 0x04]);

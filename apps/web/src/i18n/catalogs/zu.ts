@@ -56,11 +56,11 @@ const zuCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Itimu",
-    subtitle: "Khetha ukubukeka okumnyama noma okukhanyayo kohlelo lokusebenza.",
+    subtitle: "Khetha ukubukeka okumnyama noma okukhanyayo, noma ulandele isistimu.",
     dark: "Okumnyama",
     light: "Okukhanyayo",
     system: "Isistimu",
-    premiumNote: "Itimu ekhanyayo ifakiwe ku-Premium. Ukukhetha kwakho okulondoloziwe kubuya lapho i-Premium isebenza.",
+    premiumNote: "Izinketho ezithi Okukhanyayo nethi Isistimu zifakiwe ku-Premium. Ukukhetha kwakho okulondoloziwe kubuya lapho i-Premium isebenza.",
   },
   accentColorSettings: {
     title: "Umbala wokugqamisa",

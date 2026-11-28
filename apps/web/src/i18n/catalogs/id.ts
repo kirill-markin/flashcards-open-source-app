@@ -56,11 +56,11 @@ const idCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Tema",
-    subtitle: "Pilih tampilan gelap atau terang untuk aplikasi.",
+    subtitle: "Pilih tampilan gelap atau terang, atau ikuti sistem.",
     dark: "Gelap",
     light: "Terang",
     system: "Sistem",
-    premiumNote: "Tema terang disertakan dalam Premium. Pilihan tersimpan Anda kembali berlaku saat Premium aktif.",
+    premiumNote: "Opsi Terang dan Sistem disertakan dalam Premium. Pilihan tersimpan Anda kembali berlaku saat Premium aktif.",
   },
   accentColorSettings: {
     title: "Warna aksen",

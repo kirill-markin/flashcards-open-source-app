@@ -965,7 +965,7 @@
 "settings.theme.dark" = "Gelap";
 "settings.theme.light" = "Terang";
 "settings.theme.automatic" = "Otomatis";
-"settings.theme.premiumNote" = "Tema terang tersedia dengan Premium. Tema tersimpan Anda kembali saat Premium aktif.";
+"settings.theme.premiumNote" = "Opsi Terang dan Otomatis tersedia dengan Premium. Tema tersimpan Anda kembali saat Premium aktif.";
 "settings.accentColor.title" = "Warna aksen";
 "settings.accentColor.default" = "Default";
 "settings.accentColor.blue" = "Biru";
