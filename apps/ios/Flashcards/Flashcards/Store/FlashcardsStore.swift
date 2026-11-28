@@ -199,6 +199,7 @@ final class FlashcardsStore {
     /// `applySyncResultWithoutBlockingReset`. See docs/fsrs-scheduling-logic.md#non-blocking-review.
     @ObservationIgnored var hasUnrebuiltSyncWrites: Bool = false
     @ObservationIgnored var executingCardMaintenanceWorkspaceIds: Set<String> = []
+    @ObservationIgnored var cardMaintenanceRefreshGeneration = UUID()
 
     @ObservationIgnored let database: LocalDatabase?
     @ObservationIgnored let dependencies: FlashcardsStoreDependencies
