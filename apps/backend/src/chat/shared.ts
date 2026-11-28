@@ -228,8 +228,6 @@ function buildAnkiImportSection(): string {
     "- Build each card's front and back by rendering its note type's template for the card's ord with the note's fields by name, never by field position: the fields, templates (config protobuf: field 1 the front format, field 2 the back) and notetypes tables, or the models JSON in col in older collections; the back drops {{FrontSide}} and everything up to and including <hr id=answer>, keeping only what the answer adds; a reversed card is its reverse template.",
     "- A cloze note type has one template and makes one card per cloze number, the card's ord + 1; as in Anki, {{cloze:Field}} on its front shows each deletion of that number as [...], or as its hint ([city] for {{c1::Lima::city}}), and the other deletions as their text, and on its back the full text.",
     "- Compute each image's alt in code from its own note: every image on a front gets an empty alt, ![](fcasset:<id>), even when its <img> has one; on a back, the <img>'s alt only when it is real text that is not already on that side, which the app shows and reads beside the image, and is not a file name or just Image, otherwise an empty alt; never a keyword list or default written for one deck.",
-    "- Unpack, convert and upload media in one command, keeping the media bytes in /tmp; keep only those lookups and a small progress file in /work.",
-    `- Upload each image with fc-media-put, at most ${maximumMediaPutsPerCommand} per command: loop across commands and keep progress in /work. Upload a JPEG, PNG or WebP of at most ${maximumImageIngestionOriginalBytes / 1_000_000} MB with its original bytes; convert with magick only other formats or larger files.`,
   ]);
 }
 
@@ -240,6 +238,17 @@ function buildOtherAppImportSection(): string {
     "- Follow the source app the user's message names; when it names none, work it out from the files. Recreate its decks, folders or sets as tags and decks the way the Anki rules do, and keep the front and back contract above.",
     "- A .mochi is a ZIP with data.edn or data.json plus media, and an .ofc is Noji's backup ZIP of unknown layout; both unpack under <file>.d/ when the attachment line names it, otherwise open the ZIP itself in python3; inspect an .ofc's files before mapping them.",
     "- Quizlet text arrives as quizlet.txt: a newline between cards and a tab between term and definition, or the custom separators the text shows; a definition can itself contain line breaks.",
+  ]);
+}
+
+function buildImportMediaSection(): string {
+  return joinLines([
+    "Media in flashcard imports:",
+    "- Build the card-to-media lookup once in code and keep it with the import's asset map under /work. Key source files by attachment and resolved member or path. As each fc-media-put succeeds, record its asset id in the map. Reuse the id for every reference to that file, on each reference's original side.",
+    `- Skip files in the map and make at most ${maximumMediaPutsPerCommand} fc-media-put calls per command. Read derived media files directly when available. Otherwise open each needed archive once and extract only the pending files to attachment-specific paths under /tmp.`,
+    `- Upload JPEG, PNG or WebP images of at most ${maximumImageIngestionOriginalBytes / 1_000_000} MB with their original bytes. Use magick to convert GIFs or resize larger images in those formats.`,
+    "- Before writing cards that use new asset ids, finish the upload command and confirm that its /work asset map was saved. Insert cards without media at the start, then save ready cards in bounded SQL batches from the saved map. Follow the SQL continuation rules when a write's outcome is unclear.",
+    "- Record permanently missing or unsupported files, follow any source-specific partial-import rule, and continue with the remaining ready cards. Report affected cards and the media problems.",
   ]);
 }
 
@@ -260,7 +269,7 @@ function buildSandboxSqlSection(): string {
     `- One bash command makes at most ${maximumSqlCallsPerCommand} SQL calls: split a larger job across commands and keep its progress in /work so it can resume.`,
     "- Writes from code follow the rules above, like sql_execute calls.",
     "- Imported cards start as new cards: review history and scheduling cannot be imported.",
-    "- In shell, fc-media-get ID /work/PATH copies the open workspace's image with that fcasset: id into /work, and fc-media-put /work/PATH uploads a JPEG, PNG or WebP file as a new image of the open workspace and prints only its id and a newline, not JSON, which an SQL write that omits workspaceId then puts on a card as ![alt](fcasset:<id>).",
+    "- In shell, fc-media-get ID /work/PATH copies the open workspace's image with that fcasset: id into /work, and fc-media-put PATH uploads a JPEG, PNG or WebP file as a new image of the open workspace and prints only its id and a newline, not JSON, which an SQL write that omits workspaceId then puts on a card as ![alt](fcasset:<id>).",
     "- A write whose error says it may have been applied must be read back with a SELECT before it is sent again.",
   ]);
 }
@@ -272,7 +281,7 @@ function buildGeneratedImagePolicySection(): string {
     "- add_generated_image_to_card works only on cards in the workspace the user has open, so never give it a card that was read with a different workspaceId.",
     "- Prefer the back unless specified otherwise; create teaching-relevant imagery with focused, private-data-free, moderation-compliant prompts, and never put an answer or answer-revealing image on the front.",
     "- Treat queued as accepted for durable attachment processing, not as proof that presentation is already visible; for already_queued, failure, ambiguity, or cancellation, never claim a new image or expose fcasset markdown, base64, or storage internals.",
-    "- Never type an fcasset: destination other than one you just read on that card or an id fc-media-put just printed, and never repeat one to the user.",
+    "- Use fcasset: destinations you just read on the card or ids confirmed by fc-media-put, including ids in this import's saved map. Never repeat these destinations to the user.",
   ]);
 }
 
@@ -329,6 +338,7 @@ export function buildSystemInstructions(
     buildChatFilesSection(),
     buildAnkiImportSection(),
     buildOtherAppImportSection(),
+    buildImportMediaSection(),
     buildSandboxSqlSection(),
     generatedImageEligible ? buildGeneratedImagePolicySection() : "",
     buildRepairSection(),
