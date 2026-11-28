@@ -56,11 +56,11 @@ const etCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Teema",
-    subtitle: "Vali rakendusele tume või hele välimus.",
+    subtitle: "Vali tume või hele välimus või järgi süsteemi.",
     dark: "Tume",
     light: "Hele",
     system: "Süsteem",
-    premiumNote: "Hele teema kuulub Premiumi juurde. Sinu salvestatud valik taastub, kui Premium on aktiivne.",
+    premiumNote: "Valikud Hele ja Süsteem kuuluvad Premiumi juurde. Sinu salvestatud valik taastub, kui Premium on aktiivne.",
   },
   accentColorSettings: {
     title: "Rõhuvärv",

@@ -56,11 +56,11 @@ const knCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "ಥೀಮ್",
-    subtitle: "ಆ್ಯಪ್‌ಗೆ ಗಾಢ ಅಥವಾ ತಿಳಿ ನೋಟವನ್ನು ಆಯ್ಕೆಮಾಡಿ.",
+    subtitle: "ಗಾಢ ಅಥವಾ ತಿಳಿ ನೋಟವನ್ನು ಆಯ್ಕೆಮಾಡಿ, ಅಥವಾ ಸಿಸ್ಟಂ ಅನುಸರಿಸಿ.",
     dark: "ಗಾಢ",
     light: "ತಿಳಿ",
     system: "ಸಿಸ್ಟಂ",
-    premiumNote: "ತಿಳಿ ಥೀಮ್ Premiumನಲ್ಲಿ ಸೇರಿದೆ. Premium ಸಕ್ರಿಯವಾಗಿದ್ದಾಗ ನಿಮ್ಮ ಉಳಿಸಿದ ಆಯ್ಕೆ ಮರಳಿ ಬರುತ್ತದೆ.",
+    premiumNote: "ತಿಳಿ ಮತ್ತು ಸಿಸ್ಟಂ ಆಯ್ಕೆಗಳು Premiumನಲ್ಲಿ ಸೇರಿವೆ. Premium ಸಕ್ರಿಯವಾಗಿದ್ದಾಗ ನಿಮ್ಮ ಉಳಿಸಿದ ಆಯ್ಕೆ ಮರಳಿ ಬರುತ್ತದೆ.",
   },
   accentColorSettings: {
     title: "ಪ್ರಮುಖ ಬಣ್ಣ",

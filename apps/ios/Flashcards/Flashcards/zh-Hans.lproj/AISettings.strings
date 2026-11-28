@@ -993,7 +993,7 @@
 "settings.theme.dark" = "深色";
 "settings.theme.light" = "浅色";
 "settings.theme.automatic" = "自动";
-"settings.theme.premiumNote" = "浅色主题需要 Premium。Premium 生效时，将恢复您保存的主题。";
+"settings.theme.premiumNote" = "“浅色”和“自动”需要 Premium。Premium 生效时，将恢复您保存的主题。";
 "settings.accentColor.title" = "强调色";
 "settings.accentColor.default" = "默认";
 "settings.accentColor.blue" = "蓝色";

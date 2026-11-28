@@ -56,11 +56,11 @@ export const zhHansCatalog = {
   },
   themeSettings: {
     title: "主题",
-    subtitle: "为应用选择深色或浅色外观。",
+    subtitle: "选择深色或浅色外观，或跟随系统。",
     dark: "深色",
     light: "浅色",
     system: "跟随系统",
-    premiumNote: "浅色主题包含在Premium中。Premium激活后，将恢复你保存的选择。",
+    premiumNote: "“浅色”和“跟随系统”包含在Premium中。Premium激活后，将恢复你保存的选择。",
   },
   accentColorSettings: {
     title: "强调色",

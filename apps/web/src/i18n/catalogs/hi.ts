@@ -56,11 +56,11 @@ const hiCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "थीम",
-    subtitle: "ऐप के लिए डार्क या लाइट रूप चुनें।",
+    subtitle: "डार्क या लाइट रूप चुनें, या सिस्टम का पालन करें।",
     dark: "डार्क",
     light: "लाइट",
     system: "सिस्टम",
-    premiumNote: "लाइट थीम Premium में शामिल है। Premium सक्रिय होने पर आपकी सहेजी गई पसंद फिर से लागू हो जाती है।",
+    premiumNote: "लाइट और सिस्टम विकल्प Premium में शामिल हैं। Premium सक्रिय होने पर आपकी सहेजी गई पसंद फिर से लागू हो जाती है।",
   },
   accentColorSettings: {
     title: "एक्सेंट रंग",
