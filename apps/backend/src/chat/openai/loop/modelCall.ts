@@ -135,6 +135,7 @@ type ExecuteToolCallsParams = Readonly<{
 export type ExecuteToolCallsResult = Readonly<{
   replayItems: ReadonlyArray<StoredOpenAIReplayItem>;
   generatedImageOperationCount: number;
+  hasVerifiedWorkspaceWrite: boolean;
   terminationReason: "stopped_before_next_step" | "run_inactive" | null;
 }>;
 
@@ -379,6 +380,7 @@ export async function executeToolCalls(
   const replayItems: Array<StoredOpenAIReplayItem> = [];
   let toolStates = params.toolStates;
   let generatedImageOperationCount = params.generatedImageOperationCount;
+  let hasVerifiedWorkspaceWrite = false;
 
   for (const functionCall of params.functionCalls) {
     const operationKey = functionCall.name === GENERATED_IMAGE_TOOL_NAME
@@ -388,6 +390,7 @@ export async function executeToolCalls(
       return {
         replayItems,
         generatedImageOperationCount,
+        hasVerifiedWorkspaceWrite,
         terminationReason: "stopped_before_next_step",
       };
     }
@@ -418,10 +421,12 @@ export async function executeToolCalls(
         return {
           replayItems,
           generatedImageOperationCount,
+          hasVerifiedWorkspaceWrite,
           terminationReason: output.stopReason === "run_inactive"
             ? "run_inactive" : "stopped_before_next_step",
         };
       }
+      hasVerifiedWorkspaceWrite ||= output.verifiedWorkspaceWrite === true;
       const update = applyToolCallOutput(
         toolStates,
         {
@@ -453,6 +458,7 @@ export async function executeToolCalls(
       return {
         replayItems,
         generatedImageOperationCount,
+        hasVerifiedWorkspaceWrite,
         terminationReason: "stopped_before_next_step",
       };
     }
@@ -461,6 +467,7 @@ export async function executeToolCalls(
   return {
     replayItems,
     generatedImageOperationCount,
+    hasVerifiedWorkspaceWrite,
     terminationReason: null,
   };
 }
