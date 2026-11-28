@@ -82,6 +82,7 @@ export {
   getCard,
   getCards,
   listCards,
+  listCardsByIdsIfPageCursorIsExact,
   listCardsByIdsInExecutor,
   listCardsInExecutor,
   listWorkspaceTagsMatchingKeys,

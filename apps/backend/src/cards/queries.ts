@@ -404,6 +404,42 @@ export async function listCardsByIdsInExecutor(
   return result.rows.map(mapCard);
 }
 
+export async function listCardsByIdsIfPageCursorIsExact(
+  userId: string,
+  workspaceId: string,
+  cardIds: ReadonlyArray<string>,
+): Promise<ReadonlyArray<Card> | null> {
+  return transactionWithWorkspaceScopeReadOnly({ userId, workspaceId }, async (executor) => {
+    if (cardIds.length === 0) {
+      return [];
+    }
+
+    const cards = await listCardsByIdsInExecutor(executor, workspaceId, cardIds);
+    if (cards.length === 0) {
+      return cards;
+    }
+
+    // Page cursors serialize created_at at millisecond precision. A peer
+    // within a candidate's millisecond can make the next page skip that card.
+    const result = await executor.query<{ has_submillisecond_times: boolean }>(
+      [
+        "SELECT EXISTS (",
+        "SELECT 1 FROM unnest($2::timestamptz[]) AS cursor_value(created_at)",
+        "CROSS JOIN LATERAL (",
+        "SELECT peer.created_at FROM content.cards AS peer",
+        "WHERE peer.workspace_id = $1 AND peer.deleted_at IS NULL",
+        "AND peer.created_at > cursor_value.created_at",
+        "ORDER BY peer.created_at ASC LIMIT 1",
+        ") AS peer",
+        "WHERE peer.created_at < cursor_value.created_at + interval '1 millisecond'",
+        ") AS has_submillisecond_times",
+      ].join(" "),
+      [workspaceId, [...new Set(cards.map((card) => card.createdAt))]],
+    );
+    return result.rows[0].has_submillisecond_times ? null : cards;
+  });
+}
+
 export async function listCards(userId: string, workspaceId: string): Promise<ReadonlyArray<Card>> {
   return transactionWithWorkspaceScopeReadOnly({ userId, workspaceId }, async (executor) => {
     return listCardsInExecutor(executor, workspaceId);
