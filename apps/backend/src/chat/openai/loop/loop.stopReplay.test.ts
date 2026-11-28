@@ -34,6 +34,7 @@ import {
   createIndexedFunctionCallItem,
   createParams,
   createResponse,
+  createResponseIncompleteEvent,
   createResponseStream,
   createSdkAbortedResponseStream,
 } from "./loop.testSupport";
@@ -696,4 +697,73 @@ test("startOpenAILoopWithDeps preserves replay items when a deadline aborts the 
     call_id: `call-${String(CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS)}`,
     output: `{"call":${String(CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS)}}`,
   });
+});
+
+test("startOpenAILoopWithDeps keeps prior tool replay and final-response text when the tool-limit summary hits its output cap without deltas", async () => {
+  let modelCallCount = 0;
+  let toolCallCount = 0;
+  const { sink, events } = collectEvents();
+  const { response: incompleteResponse } = createResponseIncompleteEvent("max_output_tokens");
+  const summary = "Preparing a summary";
+  const reasoningId = "reasoning-summary-1";
+  const message = createAssistantMessageItem("partial summary");
+
+  const result = await startOpenAILoopWithDeps(createParams({}), sink, createDependencies(
+    () => {
+      modelCallCount += 1;
+      if (modelCallCount <= CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS) {
+        return createResponseStream(
+          [createFunctionCallAddedEvent(createIndexedFunctionCallItem(modelCallCount, "in_progress"))],
+          createResponse([createIndexedFunctionCallItem(modelCallCount, "completed")], ""),
+        );
+      }
+
+      return createResponseStream([{
+        type: "response.reasoning_summary_text.delta",
+        delta: summary,
+        item_id: reasoningId,
+        output_index: 0,
+        sequence_number: 1,
+        summary_index: 0,
+      }], {
+        ...incompleteResponse,
+        output: [
+          { type: "reasoning", id: reasoningId, summary: [{ type: "summary_text", text: summary }] },
+          message,
+        ],
+      });
+    },
+    async () => {
+      toolCallCount += 1;
+      return { output: "{}", isMutating: false, succeeded: true };
+    },
+  ));
+
+  assert.equal(result.terminationReason, "provider_incomplete");
+  assert.equal(result.error.code, "max_output_tokens");
+  assert.equal(modelCallCount, CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS + 1);
+  assert.equal(toolCallCount, CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS);
+  assert.deepEqual(events.slice(-2), [{
+    type: "reasoning_summary",
+    itemId: reasoningId,
+    responseIndex: CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS,
+    outputIndex: 0,
+    sequenceNumber: 1,
+    summary,
+  }, {
+    type: "delta",
+    text: "partial summary",
+    itemId: message.id,
+    responseIndex: CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS,
+    outputIndex: 1,
+    contentIndex: 0,
+    sequenceNumber: null,
+  }]);
+  assert.equal(result.openaiItems.length, CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS * 2 + 1);
+  assert.deepEqual(result.openaiItems.at(-2), {
+    type: "function_call_output",
+    call_id: `call-${String(CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS)}`,
+    output: "{}",
+  });
+  assert.equal(result.openaiItems.at(-1)?.type, "message");
 });

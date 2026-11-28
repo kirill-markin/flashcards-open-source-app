@@ -8,6 +8,7 @@ import {
 import {
   CHAT_PROVIDER_TERMINAL_EVENT_ERROR_NAME,
   OPENAI_STREAM_OVERLOAD_ERROR_TYPE,
+  ChatProviderIncompleteResponseError,
   createProviderTerminalEventError,
   getAIProviderFailureMetadata,
   readOwnOpenAIKeyProviderErrorText,
@@ -47,6 +48,19 @@ const PROVIDER_ABORT_ERROR: ChatTerminalError = {
 const PROVIDER_CONTEXT_LENGTH_ERROR: ChatTerminalError = {
   code: "CHAT_CONTEXT_LENGTH_EXCEEDED",
   message: "This conversation has grown too long for the AI to continue. Please start a new chat to keep going.",
+};
+const CHECK_WORKSPACE_PROGRESS = "If your request could change the workspace, check what changed first.";
+const PROVIDER_RESPONSE_INCOMPLETE_ERROR: ChatTerminalError = {
+  code: "CHAT_PROVIDER_RESPONSE_INCOMPLETE",
+  message: `The AI service stopped before finishing the response. ${CHECK_WORKSPACE_PROGRESS} Ask for only the remaining work.`,
+};
+const PROVIDER_CONTENT_FILTERED_ERROR: ChatTerminalError = {
+  code: "CHAT_PROVIDER_CONTENT_FILTERED",
+  message: `The AI service's content filter stopped the response. ${CHECK_WORKSPACE_PROGRESS} Revise your request to cover only the remaining work.`,
+};
+const PROVIDER_OUTPUT_LIMIT_ERROR: ChatTerminalError = {
+  code: "CHAT_PROVIDER_OUTPUT_LIMIT_REACHED",
+  message: `The AI reached its response length limit. ${CHECK_WORKSPACE_PROGRESS} Ask for the remaining work in smaller steps.`,
 };
 const ATTACHMENT_UNSUPPORTED_TYPE_ERROR: ChatTerminalError = {
   code: chatAttachmentUnsupportedTypeCode,
@@ -321,6 +335,17 @@ export function createSafeProviderErrorDetails(error: unknown | null): SafeProvi
 }
 
 export function createPublicTerminalError(error: unknown): ChatTerminalError {
+  if (error instanceof ChatProviderIncompleteResponseError) {
+    switch (error.code) {
+      case "content_filter":
+        return PROVIDER_CONTENT_FILTERED_ERROR;
+      case "max_output_tokens":
+        return PROVIDER_OUTPUT_LIMIT_ERROR;
+      default:
+        return PROVIDER_RESPONSE_INCOMPLETE_ERROR;
+    }
+  }
+
   const terminalError = createBasePublicTerminalError(error);
   return terminalError.code === PROVIDER_ERROR.code && isProviderStreamOverloadError(error)
     ? PROVIDER_UNAVAILABLE_ERROR

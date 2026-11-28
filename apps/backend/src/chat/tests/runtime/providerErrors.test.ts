@@ -7,11 +7,19 @@ import {
 import {
   runPersistedChatSessionWithDeps,
 } from "../../runtime";
-import type {
-  OpenAILoopCompletion,
-  OpenAILoopEventSink,
-  StartOpenAILoopParams,
+import {
+  startOpenAILoopWithDeps,
+  type OpenAILoopCompletion,
+  type OpenAILoopEventSink,
+  type StartOpenAILoopParams,
 } from "../../openai/loop";
+import {
+  createAssistantMessageItem,
+  createDependencies as createLoopDependencies,
+  createPartialThenIncompleteStream,
+  createResponseIncompleteEvent,
+  createTerminalEventStream,
+} from "../../openai/loop/loop.testSupport";
 import {
   HttpError,
 } from "../../../shared/errors";
@@ -130,6 +138,68 @@ test("runPersistedChatSessionWithDeps maps provider invalid_file failures to att
   assert.equal(terminalLog?.errorClass, undefined);
   assert.equal(terminalLog?.errorMessage, undefined);
   assert.equal(JSON.stringify(terminalLog).includes(rawProviderMessage), false);
+});
+
+test("runPersistedChatSessionWithDeps stores hosted incomplete responses with reason-specific guidance", async (t) => {
+  const cases = [
+    { reason: "content_filter", partial: true, code: "CHAT_PROVIDER_CONTENT_FILTERED", guidance: /content filter.*Revise your request/ },
+    { reason: "max_output_tokens", partial: true, code: "CHAT_PROVIDER_OUTPUT_LIMIT_REACHED", guidance: /length limit.*smaller steps/ },
+    { reason: "max_output_tokens", partial: false, code: "CHAT_PROVIDER_OUTPUT_LIMIT_REACHED", guidance: /length limit.*smaller steps/ },
+    { reason: "max_messages", partial: true, code: "CHAT_PROVIDER_RESPONSE_INCOMPLETE", guidance: /stopped before finishing.*remaining work/ },
+    { reason: "steered", partial: true, code: "CHAT_PROVIDER_RESPONSE_INCOMPLETE", guidance: /stopped before finishing.*remaining work/ },
+    { reason: "future_reason", partial: true, code: "CHAT_PROVIDER_RESPONSE_INCOMPLETE", guidance: /stopped before finishing.*remaining work/ },
+    { reason: undefined, partial: true, code: "CHAT_PROVIDER_RESPONSE_INCOMPLETE", guidance: /stopped before finishing.*remaining work/ },
+  ] as const;
+
+  for (const { reason, partial, code, guidance } of cases) {
+    await t.test(`${reason ?? "missing reason"} ${partial ? "with" : "without"} partial text`, async () => {
+      let terminalPersistParams: PersistAssistantTerminalErrorParams | null = null;
+      let recordedFailureCategory: string | null = null;
+      const incompleteEvent = createResponseIncompleteEvent(reason);
+      const loopDependencies = createLoopDependencies(
+        () => partial
+          ? createPartialThenIncompleteStream("partial", {
+            ...incompleteEvent,
+            response: {
+              ...incompleteEvent.response,
+              output: [{ ...createAssistantMessageItem("partial"), status: "incomplete" }],
+            },
+          })
+          : createTerminalEventStream(incompleteEvent),
+        async () => assert.fail("Incomplete responses cannot execute tools"),
+      );
+
+      const logs = await withCapturedLogs(async () => {
+        const result = await runPersistedChatSessionWithDeps(createParams(), createDependencies({
+          startOpenAILoop: (params, onEvent) => startOpenAILoopWithDeps(params, onEvent, loopDependencies),
+          completeChatRun: async () => assert.fail("Incomplete responses cannot complete successfully"),
+          persistAssistantTerminalError: async (_userId, _workspaceId, params) => {
+            assert.equal(terminalPersistParams, null);
+            terminalPersistParams = params;
+          },
+          recordAiRunFailedAnalytics: async (_userId, _workspaceId, _runId, category) => {
+            recordedFailureCategory = category;
+          },
+        }));
+
+        assert.deepEqual(result, {
+          outcome: "failed",
+          abortReason: null,
+          runStatus: "failed",
+          sessionState: "idle",
+        });
+      });
+
+      const stored = requireTerminalPersistParams(terminalPersistParams);
+      assert.equal(stored.errorCode, code);
+      assert.match(stored.errorMessage, guidance);
+      assert.match(stored.errorMessage, /check what changed first/);
+      assert.deepEqual(stored.assistantContent.flatMap((part) => part.type === "text" ? [part.text] : []), partial ? ["partial"] : []);
+      assert.equal(stored.assistantOpenAIItems?.length, partial && reason === "max_output_tokens" ? 1 : 0);
+      assert.equal(recordedFailureCategory, "provider_error");
+      assert.equal(findLog(logs, "chat_worker_terminal_state_persisted")?.providerErrorCode, reason === "future_reason" ? null : reason ?? null);
+    });
+  }
 });
 
 test("runPersistedChatSessionWithDeps maps local attachment validation failures to attachment guidance", async () => {

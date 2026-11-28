@@ -66,6 +66,29 @@ export function createProviderTerminalEventError(detail?: ChatProviderTerminalEv
   return errorWithDiagnostics;
 }
 
+type ProviderIncompleteReason = "content_filter" | "max_output_tokens" | "max_messages" | "steered";
+
+export class ChatProviderIncompleteResponseError extends Error {
+  public readonly code: ProviderIncompleteReason | null;
+  public readonly streamDiagnostics: ChatProviderStreamDiagnostics;
+
+  constructor(reason: string | undefined, streamDiagnostics: ChatProviderStreamDiagnostics) {
+    super("Chat provider returned an incomplete response");
+    this.name = CHAT_PROVIDER_TERMINAL_EVENT_ERROR_NAME;
+    switch (reason) {
+      case "content_filter":
+      case "max_output_tokens":
+      case "max_messages":
+      case "steered":
+        this.code = reason;
+        break;
+      default:
+        this.code = null;
+    }
+    this.streamDiagnostics = streamDiagnostics;
+  }
+}
+
 export type AIProviderFailureMetadata = Readonly<{
   upstreamStatus: number | null;
   upstreamRequestId: string | null;

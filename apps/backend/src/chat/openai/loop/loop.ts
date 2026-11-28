@@ -25,6 +25,7 @@ import {
 import { buildOpenAIChatTools } from "../tools/tools";
 import { resolveChatClientApp, type ChatClientApp } from "../../shared";
 import type { ContentPart } from "../../types";
+import type { ChatProviderIncompleteResponseError } from "../../providerFailure";
 import {
   CHAT_HISTORY_REPLAY_TOKEN_BUDGET,
   CHAT_MAX_OUTPUT_TOKENS,
@@ -102,8 +103,12 @@ type OpenAILoopDependencies = Readonly<{
 
 export type OpenAILoopCompletion = Readonly<{
   openaiItems: ReadonlyArray<StoredOpenAIReplayItem>;
+}> & (Readonly<{
   terminationReason: "completed" | "stopped_before_next_step" | "run_inactive";
-}>;
+}> | Readonly<{
+  terminationReason: "provider_incomplete";
+  error: ChatProviderIncompleteResponseError;
+}>);
 
 export type StartOpenAILoopParams = Readonly<{
   aiConsentId?: string | null;
@@ -219,6 +224,21 @@ function createStoppedBeforeNextStepCompletion(
   return {
     openaiItems: pruneUnpairedToolReplayItems(continuationItems),
     terminationReason: "stopped_before_next_step",
+  };
+}
+
+function getIncompleteResponseCompletion(
+  modelCall: ModelCallResult,
+  continuationItems: ReadonlyArray<StoredOpenAIReplayItem>,
+): OpenAILoopCompletion | null {
+  if (modelCall.incompleteError === null) {
+    return null;
+  }
+
+  return {
+    openaiItems: [...continuationItems, ...pruneUnpairedToolReplayItems(modelCall.replayItems)],
+    terminationReason: "provider_incomplete",
+    error: modelCall.incompleteError,
   };
 }
 
@@ -371,7 +391,7 @@ async function runToolLimitSummaryTurn(
     throw error;
   }
 
-  return {
+  return getIncompleteResponseCompletion(summaryCall, continuationItems) ?? {
     openaiItems: await completeToolLimitSummaryTurn(summaryCall, onEvent, continuationItems),
     terminationReason: "completed",
   };
@@ -446,6 +466,11 @@ async function runLoopWithDeps(
       }
 
       throw error;
+    }
+
+    const incompleteResponse = getIncompleteResponseCompletion(modelCall, continuationItems);
+    if (incompleteResponse !== null) {
+      return incompleteResponse;
     }
 
     if (modelCall.forceComplete) {

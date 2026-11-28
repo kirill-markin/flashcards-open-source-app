@@ -10,6 +10,7 @@ import {
 import { toStoredOpenAIReplayItem, type StoredOpenAIReplayItem } from "../replayItems";
 import type { ChatStreamEvent } from "../../types";
 import {
+  ChatProviderIncompleteResponseError,
   createProviderTerminalEventError,
   type ChatProviderStreamDiagnostics,
 } from "../../providerFailure";
@@ -35,9 +36,8 @@ export type ModelCallResult = Readonly<{
   replayItems: ReadonlyArray<StoredOpenAIReplayItem>;
   streamedText: string;
   toolStates: ReturnType<typeof createToolCallStateMap>;
-  // True when the response was capped at `max_output_tokens` after streaming a
-  // partial answer. The loop must finish with that partial text and never run
-  // any (possibly truncated) function call carried in the same output.
+  incompleteError: ChatProviderIncompleteResponseError | null;
+  // Own-key runs still finish successfully when the output cap follows streamed text.
   forceComplete: boolean;
 }>;
 
@@ -237,16 +237,23 @@ async function getFinalResponseFromStream(
   });
 }
 
-function deriveAssistantOutputText(response: OpenAI.Responses.Response): string {
-  return response.output.flatMap((item) => {
+type AssistantOutputTextPart = Pick<
+  Extract<ChatStreamEvent, { type: "delta" }>,
+  "itemId" | "outputIndex" | "contentIndex" | "text"
+>;
+
+function readAssistantOutputTextParts(
+  response: OpenAI.Responses.Response,
+): ReadonlyArray<AssistantOutputTextPart> {
+  return response.output.flatMap((item, outputIndex) => {
     if (item.type !== "message" || item.role !== "assistant") {
       return [];
     }
 
-    return item.content.flatMap((content) => (
-      content.type === "output_text" ? [content.text] : []
+    return item.content.flatMap((content, contentIndex) => (
+      content.type === "output_text" ? [{ itemId: item.id, outputIndex, contentIndex, text: content.text }] : []
     ));
-  }).join("");
+  });
 }
 
 function normalizeFinalResponse(
@@ -258,7 +265,55 @@ function normalizeFinalResponse(
 
   return {
     ...response,
-    output_text: deriveAssistantOutputText(response),
+    output_text: readAssistantOutputTextParts(response).map((part) => part.text).join(""),
+  };
+}
+
+function getRecoveredSequenceNumber(
+  outputIndex: number,
+  sequenceByOutputIndex: ReadonlyMap<number, number>,
+): number | null {
+  const ownSequenceNumber = sequenceByOutputIndex.get(outputIndex);
+  if (ownSequenceNumber !== undefined) {
+    return ownSequenceNumber;
+  }
+
+  // Ties are ordered by output position, so a missing item can share a later item's sequence.
+  let nextSequenceNumber: number | null = null;
+  for (const [knownOutputIndex, sequenceNumber] of sequenceByOutputIndex) {
+    if (knownOutputIndex > outputIndex && (nextSequenceNumber === null || sequenceNumber < nextSequenceNumber)) {
+      nextSequenceNumber = sequenceNumber;
+    }
+  }
+  return nextSequenceNumber;
+}
+
+function createIncompleteModelCallResult(
+  response: OpenAI.Responses.Response,
+  streamedText: string,
+  toolStates: ModelCallResult["toolStates"],
+  streamDiagnostics: ChatProviderStreamDiagnostics,
+): ModelCallResult {
+  const reason = response.incomplete_details?.reason;
+  // A capped answer can be replayed without its unfinished tool calls. Other terminal payloads
+  // can include provider-filtered material, so only their prior turn context is replayed.
+  const replayItems = reason === "max_output_tokens" && streamedText.length > 0
+    ? (response.output ?? []).filter((item) =>
+      item.type === "message"
+      || ((item.type === "reasoning" || item.type === "compaction")
+        && typeof item.encrypted_content === "string"
+        && item.encrypted_content.length > 0)
+    ).map((item) => toStoredOpenAIReplayItem(item, false))
+    : [];
+
+  return {
+    finalResponse: response,
+    functionCalls: [],
+    replayItems,
+    streamedText,
+    toolStates,
+    incompleteError: new ChatProviderIncompleteResponseError(reason, streamDiagnostics),
+    forceComplete: false,
   };
 }
 
@@ -267,14 +322,17 @@ export async function collectResponseStream(
 ): Promise<ModelCallResult> {
   const reasoningSummaries = new Map<string, string>();
   const reasoningOrder: Array<string> = [];
+  const sequenceByOutputIndex = new Map<number, number>();
   let toolStates = createToolCallStateMap();
   let completedResponse: OpenAI.Responses.Response | null = null;
   let streamedText = "";
-  let forceComplete = false;
   let streamCounters = EMPTY_RESPONSE_STREAM_COUNTERS;
 
   for await (const event of params.stream) {
     streamCounters = accumulateResponseStreamCounters(streamCounters, event);
+    if ("output_index" in event && !sequenceByOutputIndex.has(event.output_index)) {
+      sequenceByOutputIndex.set(event.output_index, event.sequence_number);
+    }
 
     if (isResponseCompletedEvent(event)) {
       completedResponse = event.response;
@@ -291,20 +349,8 @@ export async function collectResponseStream(
     }
 
     if (isResponseIncompleteEvent(event)) {
-      if (
-        event.response.incomplete_details?.reason === "max_output_tokens"
-        && streamedText.length > 0
-      ) {
-        completedResponse = event.response;
-        forceComplete = true;
-        continue;
-      }
-
-      throw createProviderTerminalEventError({
-        code: event.response.incomplete_details?.reason ?? null,
-        message: null,
-        streamDiagnostics: toStreamDiagnostics(streamCounters, streamedText.length),
-      });
+      completedResponse = event.response;
+      break;
     }
 
     if (isResponseErrorEvent(event)) {
@@ -418,22 +464,54 @@ export async function collectResponseStream(
     }
   }
 
-  const finalResponse = normalizeFinalResponse(
-    await getFinalResponseFromStream(
-      params.stream,
-      completedResponse,
-      params.signal,
-      toStreamDiagnostics(streamCounters, streamedText.length),
-    ),
+  const streamDiagnostics = toStreamDiagnostics(streamCounters, streamedText.length);
+  const response = await getFinalResponseFromStream(
+    params.stream,
+    completedResponse,
+    params.signal,
+    streamDiagnostics,
   );
+  const isIncomplete = streamCounters.sawIncompleteEvent || response.status === "incomplete";
+  if (isIncomplete) {
+    const reason = response.incomplete_details?.reason;
+    if (!params.userSuppliedKey) {
+      if (reason === "max_output_tokens" && streamedText.length === 0) {
+        const textParts = readAssistantOutputTextParts(response);
+        const finalText = textParts.map((part) => part.text).join("");
+        if (finalText.trim().length > 0) {
+          streamedText = finalText;
+          for (const part of textParts) {
+            await params.onEvent({
+              type: "delta",
+              ...part,
+              responseIndex: params.callIndex - 1,
+              sequenceNumber: getRecoveredSequenceNumber(part.outputIndex, sequenceByOutputIndex),
+            });
+          }
+        }
+      }
+      return createIncompleteModelCallResult(response, streamedText, toolStates, streamDiagnostics);
+    }
+
+    if (reason !== "max_output_tokens" || streamedText.length === 0) {
+      throw createProviderTerminalEventError({
+        code: reason ?? null,
+        message: null,
+        streamDiagnostics,
+      });
+    }
+  }
+
+  const finalResponse = normalizeFinalResponse(response);
   return {
     finalResponse,
-    functionCalls: finalResponse.output
+    functionCalls: isIncomplete ? [] : finalResponse.output
       .filter((item) => item.type === "function_call")
       .map((item) => item as ParsedFunctionToolCall),
     replayItems: finalResponse.output.map((item) => toStoredOpenAIReplayItem(item, params.userSuppliedKey)),
     streamedText,
     toolStates,
-    forceComplete,
+    incompleteError: null,
+    forceComplete: isIncomplete,
   };
 }

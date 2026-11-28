@@ -143,6 +143,7 @@ export async function persistCancelledChatRun(
 export async function persistFailedChatRun(
   input: TerminalFinalizationBaseParams & Readonly<{
     error: unknown;
+    assistantOpenAIItems?: ReadonlyArray<StoredOpenAIReplayItem>;
   }>,
 ): Promise<TerminalFinalizationResult> {
   const assistantContent = finalizeAssistantToolCalls(input.assistantContent);
@@ -155,6 +156,7 @@ export async function persistFailedChatRun(
     sessionId: input.params.sessionId,
     assistantItemId: input.params.assistantItemId,
     assistantContent,
+    assistantOpenAIItems: input.assistantOpenAIItems,
     errorMessage: terminalError.message,
     errorCode: terminalError.code,
     sessionState: "idle",

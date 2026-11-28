@@ -218,10 +218,12 @@ export async function runPersistedChatSessionWithDeps(
 
   const persistFailed = async (
     error: unknown,
+    assistantOpenAIItems?: ReadonlyArray<StoredOpenAIReplayItem>,
   ): Promise<ChatWorkerRunResult> => persistTerminalResult(
     () => persistFailedChatRun({
       ...createFinalizationBaseParams(),
       error,
+      assistantOpenAIItems,
     }),
   );
 
@@ -424,6 +426,11 @@ export async function runPersistedChatSessionWithDeps(
 
       if (control.getStopRequestedByUser()) {
         runtimeResult = await persistCancelled(control.getAbortReason() ?? "user_cancelled");
+        return;
+      }
+
+      if (completion.terminationReason === "provider_incomplete") {
+        runtimeResult = await persistFailed(completion.error, completion.openaiItems);
         return;
       }
 
