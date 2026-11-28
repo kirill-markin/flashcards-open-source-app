@@ -17,7 +17,9 @@ import {
 } from "../sync/conflicts/lww";
 import {
   findLatestSyncChangeId,
+  insertSyncChange,
   lockWorkspaceSyncMetadataForHotChangesInExecutor,
+  type HotChangeWriteLock,
 } from "../sync/replication/changes";
 import {
   createSyncConflictHttpError,
@@ -27,15 +29,20 @@ import {
   mergeManagedImageReferencesIntoCardSnapshot,
   type ManagedImageRestoreLedger,
 } from "./managedMedia/managedImageSnapshotMerge";
-import { mergeMaintenanceIntoCardSnapshot, nextCardCorrectionTimestamp } from "./maintenanceSync";
+import {
+  mergeMaintenanceIntoCardSnapshot,
+  nextAuthoritativeCardSnapshotVersion,
+  nextCardCorrectionTimestamp,
+  nextCardWriteTimestamp,
+} from "./maintenanceSync";
 import { establishOnboardingDemoMetadata, mergeCardMetadata } from "./onboardingDemo";
 import { assertConsistentFsrsState } from "./review/fsrs";
+import type { CardStatus } from "./status";
 import {
   ACTIVE_MAINTENANCE_SNAPSHOT_LWW_AT_SQL,
   authoredTagsChanged,
   CARD_COLUMNS,
   createDefaultCardMetadata,
-  loadCardRowForMutation,
   mapCard,
   normalizeCardMetadata,
   normalizeCardMutationMetadata,
@@ -70,10 +77,10 @@ type UpdatedCardRow = CardRow & Readonly<{
   previous_card_type: CardRow["card_type"];
 }>;
 
-// The three card fields a person authors, and the only ones `card_updated` is measured on. Every
-// other column content.cards carries is scheduling state (due_at and the FSRS columns), provenance
-// bookkeeping (metadata), the card's shape (card_type), or sync bookkeeping, so a review, a
-// progress reset, a settled managed image and a re-sync that moves only those is not an edit.
+type CardSnapshotRow = CardMaintenanceRow & Readonly<{
+  status_lww: CardMutationMetadata | null;
+}>;
+
 type CardAuthoredFields = Readonly<{
   frontText: string;
   backText: string;
@@ -131,6 +138,7 @@ function normalizeCreateCardInput(input: CreateCardInput): CreateCardInput {
     frontText: normalizeRequiredCardText(input.frontText, "frontText"),
     backText: normalizeOptionalCardText(input.backText),
     cardType: input.cardType === undefined ? undefined : normalizeCardType(input.cardType),
+    status: input.status,
     metadata: input.metadata === undefined ? undefined : normalizeCardMetadata(input.metadata),
     tags: dedupeCardTags(input.tags),
   };
@@ -143,6 +151,7 @@ function normalizeUpdateCardInput(input: UpdateCardInput): UpdateCardInput {
       : normalizeRequiredCardText(input.frontText, "frontText"),
     backText: input.backText === undefined ? undefined : normalizeOptionalCardText(input.backText),
     cardType: input.cardType === undefined ? undefined : normalizeCardType(input.cardType),
+    status: input.status,
     metadata: input.metadata === undefined ? undefined : normalizeCardMetadata(input.metadata),
     tags: input.tags === undefined ? undefined : dedupeCardTags(input.tags),
   };
@@ -177,6 +186,11 @@ function buildCardUpdateQueryParts(input: UpdateCardInput): UpdateQueryParts {
     params.push(input.tags);
   }
 
+  if (input.status !== undefined) {
+    assignments.push(`status = $${assignments.length + 1}`);
+    params.push(input.status);
+  }
+
   return { assignments, params };
 }
 
@@ -203,6 +217,7 @@ function normalizeCardSnapshotInput(input: CardSnapshotInput): CardSnapshotInput
     frontText: normalizeRequiredCardText(input.frontText, "frontText"),
     backText: normalizeOptionalCardText(input.backText),
     ...(input.cardType === undefined ? {} : { cardType: normalizeCardType(input.cardType) }),
+    ...(input.status === undefined ? {} : { status: input.status }),
     ...(input.metadata === undefined ? {} : { metadata: normalizeCardMetadata(input.metadata) }),
     tags: dedupeCardTags(input.tags),
     dueAt: input.dueAt === null ? null : normalizeIsoTimestamp(input.dueAt, "dueAt"),
@@ -240,11 +255,14 @@ async function insertCardRowForSnapshotInExecutor(
   workspaceId: string,
   input: CardSnapshotInput,
   metadata: CardMutationMetadata,
+  statusMetadata: CardMutationMetadata | null,
+  publishedAt: string,
 ): Promise<CardRow | null> {
   const cardType = input.cardType ?? "basic";
+  const status = input.status ?? "active";
   const cardMetadata = establishOnboardingDemoMetadata(
     input.metadata ?? createDefaultCardMetadata(input.createdAt),
-    { ...input, cardType },
+    { ...input, cardType, status },
   );
   const result = await executor.query<CardRow>(
     [
@@ -252,9 +270,10 @@ async function insertCardRowForSnapshotInExecutor(
       "(",
       "card_id, workspace_id, front_text, back_text, card_type, metadata, tags, effort_level, due_at, created_at, reps, lapses,",
       "fsrs_card_state, fsrs_step_index, fsrs_stability, fsrs_difficulty, fsrs_last_reviewed_at, fsrs_scheduled_days,",
-      "client_updated_at, last_modified_by_replica_id, last_operation_id, deleted_at",
+      "client_updated_at, last_modified_by_replica_id, last_operation_id, deleted_at, status, status_lww,",
+      "maintenance_snapshot_lww_at, maintenance_snapshot_published_at",
       ")",
-      "VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, 'fast', $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)",
+      "VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, 'fast', $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23::jsonb, $24, CASE WHEN $24::timestamptz IS NULL THEN NULL ELSE $18::timestamptz END)",
       "ON CONFLICT DO NOTHING",
       "RETURNING",
       CARD_COLUMNS,
@@ -277,10 +296,13 @@ async function insertCardRowForSnapshotInExecutor(
       input.fsrsDifficulty,
       input.fsrsLastReviewedAt,
       input.fsrsScheduledDays,
-      metadata.clientUpdatedAt,
+      publishedAt,
       metadata.lastModifiedByReplicaId,
       metadata.lastOperationId,
       input.deletedAt,
+      status,
+      statusMetadata === null ? null : JSON.stringify(statusMetadata),
+      publishedAt === metadata.clientUpdatedAt ? null : metadata.clientUpdatedAt,
     ],
   );
 
@@ -291,11 +313,11 @@ async function loadCardSnapshotRowForMutation(
   executor: DatabaseExecutor,
   workspaceId: string,
   cardId: string,
-): Promise<CardMaintenanceRow | undefined> {
-  const result = await executor.query<CardMaintenanceRow>(
+): Promise<CardSnapshotRow | undefined> {
+  const result = await executor.query<CardSnapshotRow>(
     [
       "SELECT", CARD_COLUMNS,
-      ", maintenance_revision, maintenance_reset_at, maintenance_tag_removals,",
+      ", status_lww, maintenance_revision, maintenance_reset_at, maintenance_tag_removals,",
       `${ACTIVE_MAINTENANCE_SNAPSHOT_LWW_AT_SQL} AS maintenance_snapshot_lww_at`,
       "FROM content.cards WHERE workspace_id = $1 AND card_id = $2 FOR UPDATE",
     ].join(" "),
@@ -304,11 +326,90 @@ async function loadCardSnapshotRowForMutation(
   return result.rows[0];
 }
 
+function toCardSnapshotLwwMetadata(card: Card, snapshotLwwAt: CardMaintenanceRow["maintenance_snapshot_lww_at"]): CardMutationMetadata {
+  const publishedMetadata = toCardLwwMetadata(card);
+  // A correction must win on pull without advancing the authored snapshot's LWW position.
+  return snapshotLwwAt === null
+    ? publishedMetadata
+    : { ...publishedMetadata, clientUpdatedAt: toIsoString(snapshotLwwAt) };
+}
+
+function incomingStatusWins(metadata: CardMutationMetadata, row: CardSnapshotRow): boolean {
+  return row.status_lww === null || incomingLwwMetadataWins(metadata, row.status_lww);
+}
+
+async function writeCardStatusInExecutor(
+  executor: DatabaseExecutor,
+  hotChangeWriteLock: HotChangeWriteLock,
+  row: CardSnapshotRow,
+  card: Card,
+  status: CardStatus,
+  metadata: CardMutationMetadata,
+): Promise<Readonly<{ card: Card; changeId: number }>> {
+  const { workspaceId } = hotChangeWriteLock;
+  const clientUpdatedAt = nextCardCorrectionTimestamp(card.clientUpdatedAt, metadata.clientUpdatedAt);
+  const { onboardingDemo } = mergeCardMetadata(card, card.metadata, { ...card, status });
+  const markDemoEdited = onboardingDemo?.wasEdited === true && card.metadata.onboardingDemo?.wasEdited !== true;
+  const result = await executor.query<CardRow>(
+    [
+      "UPDATE content.cards",
+      "SET status = $1, metadata = CASE WHEN $2 THEN jsonb_set(metadata, '{onboardingDemo,wasEdited}', 'true') ELSE metadata END,",
+      "client_updated_at = $3, updated_at = now(), status_lww = $4::jsonb,",
+      "maintenance_snapshot_lww_at = $5, maintenance_snapshot_published_at = $3",
+      "WHERE workspace_id = $6 AND card_id = $7 AND deleted_at IS NULL",
+      "RETURNING", CARD_COLUMNS,
+    ].join(" "),
+    [
+      status,
+      markDemoEdited,
+      clientUpdatedAt,
+      JSON.stringify(metadata),
+      row.maintenance_snapshot_lww_at ?? row.client_updated_at,
+      workspaceId,
+      card.cardId,
+    ],
+  );
+  const updatedRow = result.rows[0];
+  if (updatedRow === undefined) {
+    throw new Error(`Status update did not return the locked card ${card.cardId}`);
+  }
+
+  const changeId = await insertSyncChange(
+    executor, workspaceId, hotChangeWriteLock, "card", card.cardId, "upsert",
+    metadata.lastModifiedByReplicaId, metadata.lastOperationId, clientUpdatedAt,
+  );
+  return { card: mapCard(updatedRow), changeId };
+}
+
+export async function applyCardStatusInExecutor(
+  executor: DatabaseExecutor,
+  hotChangeWriteLock: HotChangeWriteLock,
+  cardId: string,
+  status: CardStatus,
+  metadata: CardMutationMetadata,
+): Promise<Pick<CardMutationResult, "applied" | "changeId">> {
+  const { workspaceId } = hotChangeWriteLock;
+  const existingRow = await loadCardSnapshotRowForMutation(executor, workspaceId, cardId);
+  if (existingRow === undefined) {
+    return { applied: false, changeId: null };
+  }
+
+  const normalizedMetadata = normalizeCardMutationMetadata(metadata);
+  if (existingRow.deleted_at !== null || !incomingStatusWins(normalizedMetadata, existingRow)) {
+    return { applied: false, changeId: await findLatestSyncChangeId(executor, workspaceId, "card", cardId) };
+  }
+
+  const { changeId } = await writeCardStatusInExecutor(
+    executor, hotChangeWriteLock, existingRow, mapCard(existingRow), status, normalizedMetadata,
+  );
+  return { applied: true, changeId };
+}
+
 async function resolveCardSnapshotInsertConflictInExecutor(
   executor: DatabaseExecutor,
   workspaceId: string,
   cardId: string,
-): Promise<CardMaintenanceRow> {
+): Promise<CardSnapshotRow> {
   const conflictingWorkspaceId = await findSyncConflictWorkspaceIdInExecutor(executor, {
     entityType: "card",
     entityId: cardId,
@@ -338,15 +439,45 @@ async function resolveCardSnapshotInsertConflictInExecutor(
   return existingRow;
 }
 
-/**
- * Per-request state a snapshot upsert needs and cannot derive from its own arguments.
- *
- * Only the sync push supplies one, because it is the only caller that can write the same card twice
- * in one request: the bootstrap push refuses a workspace that already holds anything, and the guest
- * merge walks each card once.
- */
+export async function insertImportedCardInExecutor(
+  executor: DatabaseExecutor,
+  lock: HotChangeWriteLock,
+  input: CardSnapshotInput,
+  metadata: CardMutationMetadata,
+): Promise<boolean> {
+  const normalizedInput = normalizeCardSnapshotInput(input);
+  const normalizedMetadata = normalizeCardMutationMetadata(metadata);
+  const row = await insertCardRowForSnapshotInExecutor(
+    executor,
+    lock.workspaceId,
+    normalizedInput,
+    normalizedMetadata,
+    normalizedInput.status === undefined ? null : normalizedMetadata,
+    normalizedMetadata.clientUpdatedAt,
+  );
+  if (row === null) {
+    await resolveCardSnapshotInsertConflictInExecutor(executor, lock.workspaceId, input.cardId);
+    return false;
+  }
+
+  const card = mapCard(row);
+  await recordCardSyncChange(executor, lock.workspaceId, lock, card);
+  collectContentCreation(executor, {
+    entityType: "card",
+    entityId: card.cardId,
+    workspaceId: lock.workspaceId,
+    replicaId: card.lastModifiedByReplicaId,
+    clientUpdatedAt: card.clientUpdatedAt,
+  });
+  return true;
+}
+
 export type CardSnapshotUpsertOptions = Readonly<{
   managedImageRestoreLedger?: ManagedImageRestoreLedger;
+  transferredVersion?: Readonly<{
+    publishedAt: string;
+    statusLww: CardMutationMetadata | null;
+  }>;
 }>;
 
 export async function upsertCardSnapshotInExecutor(
@@ -360,6 +491,10 @@ export async function upsertCardSnapshotInExecutor(
   const normalizedInput = normalizeCardSnapshotInput(input);
   const normalizedMetadata = normalizeCardMutationMetadata(metadata);
 
+  const transfer = options?.transferredVersion;
+  const statusMetadata = normalizedInput.status === undefined ? null
+    : transfer === undefined ? normalizedMetadata : transfer.statusLww;
+
   let existingRow = await loadCardSnapshotRowForMutation(executor, workspaceId, normalizedInput.cardId);
 
   if (existingRow === undefined) {
@@ -368,6 +503,8 @@ export async function upsertCardSnapshotInExecutor(
       workspaceId,
       normalizedInput,
       normalizedMetadata,
+      statusMetadata,
+      transfer?.publishedAt ?? normalizedMetadata.clientUpdatedAt,
     );
 
     if (insertedRow === null) {
@@ -413,19 +550,20 @@ export async function upsertCardSnapshotInExecutor(
   }
 
   const existingCard = mapCard(existingRow);
-  const publishedMetadata = toCardLwwMetadata(existingCard);
-  // A correction must win on pull without advancing the authored snapshot's LWW position.
   const snapshotLwwAt = existingRow.maintenance_snapshot_lww_at;
-  const snapshotMetadata = snapshotLwwAt === null
-    ? publishedMetadata
-    : { ...publishedMetadata, clientUpdatedAt: toIsoString(snapshotLwwAt) };
-  if (incomingLwwMetadataWins(normalizedMetadata, snapshotMetadata) === false) {
+  const snapshotMetadata = toCardSnapshotLwwMetadata(existingCard, snapshotLwwAt);
+  if (!incomingLwwMetadataWins(normalizedMetadata, snapshotMetadata)) {
     return {
       card: existingCard,
       applied: false,
       changeId: await findLatestSyncChangeId(executor, workspaceId, "card", existingCard.cardId),
     };
   }
+
+  const statusWins = statusMetadata === null
+    ? existingRow.status_lww === null
+    : incomingStatusWins(statusMetadata, existingRow);
+  const explicitStatus = statusWins ? normalizedInput.status : undefined;
 
   // The snapshot wins last-write-wins, and that is not the same as the device knowing what it is
   // overwriting. A managed image the backend wrote into this card's text would be erased here by a
@@ -453,13 +591,14 @@ export async function upsertCardSnapshotInExecutor(
     existingRow, existingCard, normalizedInput, input.metadata?.maintenanceRevision ?? 0,
   );
   const needsNewStamp = needsCorrection
+    || (normalizedInput.status !== undefined && explicitStatus === undefined && normalizedInput.status !== existingCard.status)
     || (snapshotLwwAt !== null && mergedCardWrite.clientUpdatedAt <= existingCard.clientUpdatedAt);
   const clientUpdatedAt = needsNewStamp
     ? nextCardCorrectionTimestamp(existingCard.clientUpdatedAt, normalizedMetadata.clientUpdatedAt)
     : mergedCardWrite.clientUpdatedAt;
-  const maintenanceSnapshotLwwAt = needsNewStamp || (
-    snapshotLwwAt !== null && clientUpdatedAt !== normalizedMetadata.clientUpdatedAt
-  ) ? normalizedMetadata.clientUpdatedAt : null;
+  const maintenanceSnapshotLwwAt = clientUpdatedAt === normalizedMetadata.clientUpdatedAt
+    ? null
+    : normalizedMetadata.clientUpdatedAt;
 
   const updateResult = await executor.query<CardRow>(
     [
@@ -468,6 +607,7 @@ export async function upsertCardSnapshotInExecutor(
       "fsrs_card_state = $9, fsrs_step_index = $10, fsrs_stability = $11, fsrs_difficulty = $12,",
       "fsrs_last_reviewed_at = $13, fsrs_scheduled_days = $14, deleted_at = $15, client_updated_at = $16,",
       "last_modified_by_replica_id = $17, last_operation_id = $18, updated_at = now(),",
+      "status = COALESCE($22, status), status_lww = COALESCE($23::jsonb, status_lww),",
       "maintenance_snapshot_lww_at = $21,",
       "maintenance_snapshot_published_at = CASE WHEN $21::timestamptz IS NULL THEN NULL ELSE $16::timestamptz END",
       "WHERE workspace_id = $19 AND card_id = $20",
@@ -484,6 +624,7 @@ export async function upsertCardSnapshotInExecutor(
         {
           ...mergedCardWrite,
           cardType: normalizedInput.cardType ?? existingCard.cardType,
+          status: explicitStatus ?? existingCard.status,
           tags,
         },
       )),
@@ -504,6 +645,8 @@ export async function upsertCardSnapshotInExecutor(
       workspaceId,
       normalizedInput.cardId,
       maintenanceSnapshotLwwAt,
+      explicitStatus ?? null,
+      explicitStatus === undefined || statusMetadata === null ? null : JSON.stringify(statusMetadata),
     ],
   );
 
@@ -604,6 +747,7 @@ export async function createCardInExecutor(
   const normalizedInput = normalizeCreateCardInput(input);
   const normalizedMetadata = normalizeCardMutationMetadata(metadata);
   const createdAt = normalizeIsoTimestamp(normalizedMetadata.clientUpdatedAt, "clientUpdatedAt");
+  const status = normalizedInput.status ?? "active";
 
   const result = await executor.query<CardRow>(
     [
@@ -611,9 +755,9 @@ export async function createCardInExecutor(
       "(",
       "card_id, workspace_id, front_text, back_text, card_type, metadata, tags, effort_level, due_at, created_at,",
       "reps, lapses, fsrs_card_state, fsrs_step_index, fsrs_stability, fsrs_difficulty, fsrs_last_reviewed_at, fsrs_scheduled_days,",
-      "client_updated_at, last_modified_by_replica_id, last_operation_id",
+      "client_updated_at, last_modified_by_replica_id, last_operation_id, status, status_lww",
       ")",
-      "VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, 'fast', NULL, $8, 0, 0, 'new', NULL, NULL, NULL, NULL, NULL, $9, $10, $11)",
+      "VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, 'fast', NULL, $8, 0, 0, 'new', NULL, NULL, NULL, NULL, NULL, $9, $10, $11, $12, $13::jsonb)",
       "RETURNING",
       CARD_COLUMNS,
     ].join(" "),
@@ -625,13 +769,15 @@ export async function createCardInExecutor(
       normalizedInput.cardType ?? "basic",
       JSON.stringify(establishOnboardingDemoMetadata(
         normalizedInput.metadata ?? createDefaultCardMetadata(createdAt),
-        { ...normalizedInput, cardType: normalizedInput.cardType ?? "basic" },
+        { ...normalizedInput, cardType: normalizedInput.cardType ?? "basic", status },
       )),
       normalizedInput.tags,
       createdAt,
       normalizedMetadata.clientUpdatedAt,
       normalizedMetadata.lastModifiedByReplicaId,
       normalizedMetadata.lastOperationId,
+      status,
+      normalizedInput.status === undefined ? null : JSON.stringify(normalizedMetadata),
     ],
   );
 
@@ -696,40 +842,65 @@ export async function updateCardInExecutor(
   const normalizedInput = normalizeUpdateCardInput(input);
   const normalizedMetadata = normalizeCardMutationMetadata(metadata);
 
-  if (buildCardUpdateQueryParts(normalizedInput).assignments.length === 0) {
+  const { status: requestedStatus, ...edits } = normalizedInput;
+  const hasSnapshotEdit = buildCardUpdateQueryParts(edits).assignments.length > 0;
+  if (!hasSnapshotEdit && requestedStatus === undefined) {
     throw new HttpError(400, "At least one editable field must be provided");
   }
 
-  const existingRow = await loadCardRowForMutation(executor, workspaceId, cardId);
+  const existingRow = await loadCardSnapshotRowForMutation(executor, workspaceId, cardId);
   if (existingRow === undefined || existingRow.deleted_at !== null) {
     throw new HttpError(404, "Card not found");
   }
   const existingCard = mapCard(existingRow);
+  const statusMetadata = requestedStatus === undefined || existingRow.status_lww === null
+    ? normalizedMetadata
+    : {
+      ...normalizedMetadata,
+      clientUpdatedAt: nextCardWriteTimestamp(normalizedMetadata.clientUpdatedAt, existingRow.status_lww.clientUpdatedAt),
+    };
+  if (!hasSnapshotEdit && requestedStatus !== undefined) {
+    const updated = await writeCardStatusInExecutor(
+      executor, hotChangeWriteLock, existingRow, existingCard, requestedStatus, statusMetadata,
+    );
+    if (existingCard.status !== updated.card.status) {
+      collectContentChangeForCommitReceipt(executor);
+    }
+    return updated.card;
+  }
+
   const updateParts = buildCardUpdateQueryParts({
-    ...normalizedInput,
+    ...edits,
+    status: requestedStatus,
     metadata: mergeCardMetadata(
       existingCard,
-      normalizedInput.metadata ?? existingCard.metadata,
+      edits.metadata ?? existingCard.metadata,
       {
-        frontText: normalizedInput.frontText ?? existingCard.frontText,
-        backText: normalizedInput.backText ?? existingCard.backText,
-        cardType: normalizedInput.cardType ?? existingCard.cardType,
-        tags: normalizedInput.tags ?? existingCard.tags,
+        frontText: edits.frontText ?? existingCard.frontText,
+        backText: edits.backText ?? existingCard.backText,
+        cardType: edits.cardType ?? existingCard.cardType,
+        status: requestedStatus ?? existingCard.status,
+        tags: edits.tags ?? existingCard.tags,
       },
     ),
   });
-
+  const { clientUpdatedAt, snapshotLwwAt } = nextAuthoritativeCardSnapshotVersion(
+    existingRow, normalizedMetadata.clientUpdatedAt,
+  );
+  const offset = updateParts.params.length;
   const params = [
     ...updateParts.params,
-    normalizedMetadata.clientUpdatedAt,
+    clientUpdatedAt,
     normalizedMetadata.lastModifiedByReplicaId,
     normalizedMetadata.lastOperationId,
     workspaceId,
     cardId,
+    snapshotLwwAt,
+    requestedStatus === undefined ? null : JSON.stringify(statusMetadata),
   ];
 
-  const workspaceIdParam = `$${params.length - 1}`;
-  const cardIdParam = `$${params.length}`;
+  const workspaceIdParam = `$${offset + 4}`;
+  const cardIdParam = `$${offset + 5}`;
   const result = await executor.query<UpdatedCardRow>(
     [
       "WITH previous AS (",
@@ -739,10 +910,10 @@ export async function updateCardInExecutor(
       `WHERE workspace_id = ${workspaceIdParam} AND card_id = ${cardIdParam} AND deleted_at IS NULL`,
       ")",
       "UPDATE content.cards",
-      `SET ${updateParts.assignments.join(", ")}, maintenance_snapshot_lww_at = NULL, maintenance_snapshot_published_at = NULL,`,
-      `client_updated_at = CASE WHEN (${ACTIVE_MAINTENANCE_SNAPSHOT_LWW_AT_SQL}) IS NULL THEN $${params.length - 4}::timestamptz`,
-      `ELSE GREATEST($${params.length - 4}::timestamptz, date_trunc('milliseconds', client_updated_at) + interval '1 millisecond') END,`,
-      `last_modified_by_replica_id = $${params.length - 3}, last_operation_id = $${params.length - 2}, updated_at = now()`,
+      `SET ${updateParts.assignments.join(", ")}, status_lww = COALESCE($${offset + 7}::jsonb, status_lww),`,
+      `client_updated_at = $${offset + 1}, maintenance_snapshot_lww_at = $${offset + 6},`,
+      `maintenance_snapshot_published_at = CASE WHEN $${offset + 6}::timestamptz IS NULL THEN NULL ELSE $${offset + 1}::timestamptz END,`,
+      `last_modified_by_replica_id = $${offset + 2}, last_operation_id = $${offset + 3}, updated_at = now()`,
       "FROM previous",
       `WHERE workspace_id = ${workspaceIdParam} AND card_id = ${cardIdParam} AND deleted_at IS NULL`,
       "AND card_id = previous.previous_card_id",
@@ -782,7 +953,8 @@ export async function updateCardInExecutor(
       operationId: card.lastOperationId,
     });
   } else if (
-    normalizeCardType(row.previous_card_type) !== card.cardType
+    existingCard.status !== card.status
+    || normalizeCardType(row.previous_card_type) !== card.cardType
     || orderedTagsChanged(row.previous_tags, row.tags)
   ) {
     collectContentChangeForCommitReceipt(executor);
@@ -830,33 +1002,34 @@ export async function updateCards(
   });
 }
 
-export async function deleteCardInExecutor(
+async function tombstoneCardInExecutor(
   executor: DatabaseExecutor,
   workspaceId: string,
+  hotChangeWriteLock: HotChangeWriteLock,
   cardId: string,
-  metadata: CardMutationMetadata,
-): Promise<Card> {
-  const hotChangeWriteLock = await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, workspaceId);
-  const normalizedMetadata = normalizeCardMutationMetadata(metadata);
-
+  existingRow: CardSnapshotRow,
+  normalizedMetadata: CardMutationMetadata,
+): Promise<CardMutationResult> {
+  const { clientUpdatedAt, snapshotLwwAt } = nextAuthoritativeCardSnapshotVersion(
+    existingRow, normalizedMetadata.clientUpdatedAt,
+  );
   const result = await executor.query<CardRow>(
     [
       "UPDATE content.cards",
-      "SET deleted_at = $1, maintenance_snapshot_lww_at = NULL, maintenance_snapshot_published_at = NULL,",
-      `client_updated_at = CASE WHEN (${ACTIVE_MAINTENANCE_SNAPSHOT_LWW_AT_SQL}) IS NULL THEN $2::timestamptz`,
-      "ELSE GREATEST($2::timestamptz, date_trunc('milliseconds', client_updated_at) + interval '1 millisecond') END,",
+      "SET deleted_at = $1, client_updated_at = $2, maintenance_snapshot_lww_at = $7,",
+      "maintenance_snapshot_published_at = CASE WHEN $7::timestamptz IS NULL THEN NULL ELSE $2::timestamptz END,",
       "last_modified_by_replica_id = $3, last_operation_id = $4, updated_at = now()",
       "WHERE workspace_id = $5 AND card_id = $6 AND deleted_at IS NULL",
-      "RETURNING",
-      CARD_COLUMNS,
+      "RETURNING", CARD_COLUMNS,
     ].join(" "),
     [
       normalizedMetadata.clientUpdatedAt,
-      normalizedMetadata.clientUpdatedAt,
+      clientUpdatedAt,
       normalizedMetadata.lastModifiedByReplicaId,
       normalizedMetadata.lastOperationId,
       workspaceId,
       cardId,
+      snapshotLwwAt,
     ],
   );
 
@@ -866,7 +1039,7 @@ export async function deleteCardInExecutor(
   }
 
   const card = mapCard(row);
-  await recordCardSyncChange(executor, workspaceId, hotChangeWriteLock, card);
+  const changeId = await recordCardSyncChange(executor, workspaceId, hotChangeWriteLock, card);
   // The update above matches on deleted_at IS NULL, so a returned row is a card this statement
   // found alive and left tombstoned. A card already gone returns nothing and raises the 404 above
   // instead of reaching here, which is what keeps a repeated delete from counting twice.
@@ -877,7 +1050,47 @@ export async function deleteCardInExecutor(
     replicaId: card.lastModifiedByReplicaId,
     clientUpdatedAt: card.clientUpdatedAt,
   });
-  return card;
+  return { card, applied: true, changeId };
+}
+
+export async function deleteCardInExecutor(
+  executor: DatabaseExecutor,
+  workspaceId: string,
+  cardId: string,
+  metadata: CardMutationMetadata,
+): Promise<Card> {
+  const hotChangeWriteLock = await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, workspaceId);
+  const normalizedMetadata = normalizeCardMutationMetadata(metadata);
+  const existingRow = await loadCardSnapshotRowForMutation(executor, workspaceId, cardId);
+  if (existingRow === undefined || existingRow.deleted_at !== null) {
+    throw new HttpError(404, "Card not found");
+  }
+  return (await tombstoneCardInExecutor(executor, workspaceId, hotChangeWriteLock, cardId, existingRow, normalizedMetadata)).card;
+}
+
+export async function deleteMergedGuestDemoInExecutor(
+  executor: DatabaseExecutor,
+  workspaceId: string,
+  cardId: string,
+  expected: Readonly<{ expectedLastOperationId: string; expectedClientUpdatedAt: string }>,
+  metadata: CardMutationMetadata,
+): Promise<CardMutationResult | null> {
+  const hotChangeWriteLock = await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, workspaceId);
+  const row = await loadCardSnapshotRowForMutation(executor, workspaceId, cardId);
+  if (row === undefined) return null;
+
+  const card = mapCard(row);
+  const normalizedMetadata = normalizeCardMutationMetadata(metadata);
+  if (card.deletedAt !== null || card.status !== "active"
+    || card.lastOperationId !== expected.expectedLastOperationId
+    || card.clientUpdatedAt !== normalizeIsoTimestamp(expected.expectedClientUpdatedAt, "expectedClientUpdatedAt")
+    || card.tags.length !== 1 || card.tags[0] !== "demo"
+    || establishOnboardingDemoMetadata(card.metadata, card).onboardingDemo?.wasEdited === true
+    || !incomingLwwMetadataWins(normalizedMetadata, toCardSnapshotLwwMetadata(card, row.maintenance_snapshot_lww_at))) {
+    return null;
+  }
+
+  return tombstoneCardInExecutor(executor, workspaceId, hotChangeWriteLock, cardId, row, normalizedMetadata);
 }
 
 export async function deleteCard(

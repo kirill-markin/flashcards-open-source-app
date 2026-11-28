@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "Toetamata failitüüp: .%@";
 "ai.attachment.error.cameraUnavailable" = "Kaamera pole selles seadmes saadaval.";
 "ai.attachment.error.photoUnavailable" = "Juurdepääs fotodele pole selles seadmes saadaval.";
-"ai.attachment.error.fileTooLarge" = "Fail on liiga suur. Failid võivad olla kuni 30 MB ja pildid kuni 10 MB.";
+"ai.attachment.error.fileTooLarge" = "Fail on liiga suur. Failid võivad olla kuni 100 MB ja pildid kuni 10 MB.";
 "ai.attachment.error.imageEncodeFailed" = "Valitud foto ettevalmistamine ebaõnnestus.";
 "ai.attachment.error.imageDimensionsInvalid" = "Valitud foto lugemine ebaõnnestus.";
 "ai.attachment.error.tooManyFiles" = "Sõnumis võib olla kuni 10 faili ja pilti. Eemalda mõned neist ja proovi uuesti.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "Ekspordi aktiivsed kaardid, sildid ja viidatud meedia failina flashcards.zip.";
 "settings.workspace.export.package.previewing" = "Eelvaate koostamine...";
 "settings.workspace.export.package.preview" = "Paketi ekspordi eelvaade";
+"settings.workspace.export.anki.includeStudyProgress" = "Kaasa õppimise edenemine";
+"settings.workspace.export.anki.includeStudyProgress.description" = "Ekspordib kordamiste ajakava ja ajaloo.";
 "settings.workspace.export.package.metadata.section" = "Metaandmed";
 "settings.workspace.export.package.metadata.label" = "Silt";
 "settings.workspace.export.package.metadata.author" = "Autor";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "Vali failid";
 "settings.workspace.import.aiImport.invalidFile" = "„%1$@” ei ole kasutatav %2$@ ekspordifail. Vali %3$@-fail, mis pole tühi.";
 "settings.workspace.import.aiImport.invalidFileOther" = "„%1$@” ei ole toetatud fail. Vali %2$@-fail, mis pole tühi.";
-"settings.workspace.import.aiImport.fileTooLarge" = "„%1$@” on suurem kui %2$d MiB. Vali väiksem ekspordifail.";
+"settings.workspace.import.aiImport.fileTooLarge" = "„%1$@” on suurem kui %2$d MB. Vali väiksem ekspordifail.";
 "settings.workspace.import.aiImport.request" = "Impordi kaardid %@ rakendusest siia tööruumi.";
 "settings.workspace.import.aiImport.requestOther" = "Impordi kaardid manustatud failidest siia tööruumi.";
 "settings.workspace.import.aiImport.waiting" = "Importimise alustamise ootel…";

@@ -23,11 +23,15 @@ data class ReviewWidgetDueCountRow(
 
 @Dao
 interface ReviewCountDao {
+    @Query("SELECT COUNT(*) FROM cards WHERE workspaceId = :workspaceId AND deletedAtMillis IS NULL")
+    fun observeLiveCardCount(workspaceId: String): Flow<Int>
+
     @Query(
         """
         SELECT COUNT(*) FROM cards
         WHERE workspaceId = :workspaceId
             AND deletedAtMillis IS NULL
+            AND status = 'active'
         """
     )
     fun observeReviewTotalCount(workspaceId: String): Flow<Int>
@@ -37,6 +41,7 @@ interface ReviewCountDao {
         SELECT COUNT(*) FROM cards
         WHERE workspaceId = :workspaceId
             AND deletedAtMillis IS NULL
+            AND status = 'active'
             AND EXISTS (
                 SELECT 1
                 FROM card_tags
@@ -57,6 +62,7 @@ interface ReviewCountDao {
         SELECT COUNT(*) FROM cards
         WHERE workspaceId = :workspaceId
             AND deletedAtMillis IS NULL
+            AND status = 'active'
             AND (dueAtMillis IS NULL OR dueAtMillis <= :nowMillis)
         """
     )
@@ -67,6 +73,7 @@ interface ReviewCountDao {
         SELECT COUNT(*) FROM cards
         WHERE workspaceId = :workspaceId
             AND deletedAtMillis IS NULL
+            AND status = 'active'
             AND (dueAtMillis IS NULL OR dueAtMillis <= :nowMillis)
             AND EXISTS (
                 SELECT 1
@@ -89,6 +96,7 @@ interface ReviewCountDao {
         SELECT COUNT(*) FROM cards
         WHERE workspaceId = :workspaceId
             AND deletedAtMillis IS NULL
+            AND status = 'active'
             AND (dueAtMillis IS NULL OR dueAtMillis <= :nowMillis)
         """
     )
@@ -99,6 +107,7 @@ interface ReviewCountDao {
         SELECT COUNT(*) FROM cards
         WHERE workspaceId = :workspaceId
             AND deletedAtMillis IS NULL
+            AND status = 'active'
             AND (dueAtMillis IS NULL OR dueAtMillis <= :nowMillis)
             AND EXISTS (
                 SELECT 1
@@ -124,6 +133,7 @@ interface ReviewCountDao {
         FROM cards
         WHERE workspaceId = :workspaceId
             AND deletedAtMillis IS NULL
+            AND status = 'active'
         """
     )
     fun observeReviewDueBadgeCount(workspaceId: String, nowMillis: Long): Flow<ReviewDueBadgeCountRow>
@@ -137,6 +147,7 @@ interface ReviewCountDao {
         FROM cards
         WHERE workspaceId = :workspaceId
             AND deletedAtMillis IS NULL
+            AND status = 'active'
         """
     )
     fun observeReviewWidgetDueCount(workspaceId: String, nowMillis: Long): Flow<ReviewWidgetDueCountRow>
@@ -149,6 +160,7 @@ interface ReviewCountDao {
         FROM cards
         WHERE workspaceId = :workspaceId
             AND deletedAtMillis IS NULL
+            AND status = 'active'
             AND EXISTS (
                 SELECT 1
                 FROM card_tags
@@ -170,6 +182,7 @@ interface ReviewCountDao {
         SELECT dueAtMillis FROM cards
         WHERE workspaceId = :workspaceId
             AND deletedAtMillis IS NULL
+            AND status = 'active'
             AND dueAtMillis >= :fromMillis
             AND dueAtMillis < :toMillis
         """
@@ -185,6 +198,7 @@ interface ReviewCountDao {
         WHERE cards.workspaceId = :workspaceId
             AND tags.workspaceId = cards.workspaceId
             AND cards.deletedAtMillis IS NULL
+            AND cards.status = 'active'
             AND (cards.dueAtMillis IS NULL OR cards.dueAtMillis <= :nowMillis)
         """
     )

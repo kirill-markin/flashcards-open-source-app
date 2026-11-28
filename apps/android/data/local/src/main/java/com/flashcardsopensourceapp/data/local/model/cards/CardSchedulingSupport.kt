@@ -4,7 +4,7 @@ import com.flashcardsopensourceapp.data.local.model.scheduling.ReviewableCardSch
 
 fun isCardDue(card: CardSummary, nowMillis: Long): Boolean {
     val dueAtMillis = card.dueAtMillis
-    return dueAtMillis == null || dueAtMillis <= nowMillis
+    return card.status == CardStatus.ACTIVE && (dueAtMillis == null || dueAtMillis <= nowMillis)
 }
 
 fun isNewCard(card: CardSummary): Boolean {

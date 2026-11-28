@@ -1,6 +1,6 @@
 import { normalizeTagKey } from "../shared/tagKey";
-import { authoredTagsChanged, toNumber } from "./shared";
-import type { Card, CardMaintenanceRow, CardSnapshotInput } from "./types";
+import { authoredTagsChanged, toDate, toNumber } from "./shared";
+import type { Card, CardMaintenanceRow, CardSnapshotInput, TimestampValue } from "./types";
 
 const scheduleFields = [
   "dueAt", "reps", "lapses", "fsrsCardState", "fsrsStepIndex", "fsrsStability", "fsrsDifficulty",
@@ -44,4 +44,17 @@ export function mergeMaintenanceIntoCardSnapshot(
 
 export function nextCardCorrectionTimestamp(publishedAt: string, incomingAt: string): string {
   return new Date(Math.max(Date.parse(publishedAt), Date.parse(incomingAt)) + 1).toISOString();
+}
+
+export function nextCardWriteTimestamp(incomingAt: string, previousAt: TimestampValue): string {
+  return new Date(Math.max(Date.parse(incomingAt), toDate(previousAt).getTime() + 1)).toISOString();
+}
+
+export function nextAuthoritativeCardSnapshotVersion(
+  row: Pick<CardMaintenanceRow, "client_updated_at" | "maintenance_snapshot_lww_at">,
+  incomingAt: string,
+): Readonly<{ clientUpdatedAt: string; snapshotLwwAt: string | null }> {
+  const authoredAt = nextCardWriteTimestamp(incomingAt, row.maintenance_snapshot_lww_at ?? row.client_updated_at);
+  const clientUpdatedAt = nextCardWriteTimestamp(authoredAt, row.client_updated_at);
+  return { clientUpdatedAt, snapshotLwwAt: clientUpdatedAt === authoredAt ? null : authoredAt };
 }

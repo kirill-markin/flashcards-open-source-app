@@ -896,6 +896,8 @@ const isCatalog: TranslationCatalog = {
     subtitle: "Sæktu flytjanlegan pakka fyrir þetta vinnusvæði.",
     workspaceUnavailable: "Vinnusvæði er ekki tiltækt",
     ankiDeckNameLabel: "Heiti stokks",
+    ankiIncludeStudyProgress: "Taka námsframvindu með",
+    ankiIncludeStudyProgressDescription: "Flytur út áætlun og feril upprifjunar.",
     ankiEmptySelection: "Engin spjöld til að flytja út. Veldu önnur merki eða bættu við spjöldum.",
     packageDescription: "Forskoðaðu virk spjöld, lýsigögn, merki og tilvísaða miðla áður en þú sækir.",
     packageExportSuccess: "Niðurhal á {{filename}} hafið.",
@@ -941,7 +943,7 @@ const isCatalog: TranslationCatalog = {
       start: "Hefja innflutning",
       invalidFile: "„{{file}}“ er ekki nothæf útflutningsskrá úr {{source}}. Veldu {{formats}}-skrá sem er ekki tóm.",
       otherInvalidFile: "„{{file}}“ er ekki studd skrá. Veldu {{formats}}-skrá sem er ekki tóm.",
-      fileTooLarge: "„{{file}}“ er stærri en {{limit}} MiB. Veldu minni útflutningsskrá.",
+      fileTooLarge: "„{{file}}“ er stærri en {{limit}} MB. Veldu minni útflutningsskrá.",
       request: "Flyttu spjöld úr {{source}} inn á þetta vinnusvæði.",
       otherRequest: "Flyttu spjöld úr meðfylgjandi skrám inn á þetta vinnusvæði.",
       chatChanged: "Virkt spjall hefur breyst. Farðu aftur í safnið og byrjaðu innflutninginn aftur.",
@@ -1348,6 +1350,10 @@ const isCatalog: TranslationCatalog = {
     title: "Spjöld",
   },
   cardForm: {
+    status: {
+      active: "Virkt",
+      suspended: "Í bið",
+    },
     actions: {
       back: "Til baka",
       delete: "Eyða spjaldi",

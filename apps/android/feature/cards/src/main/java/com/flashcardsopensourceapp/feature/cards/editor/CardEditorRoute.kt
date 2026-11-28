@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Label
@@ -26,9 +27,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -38,16 +41,21 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.flashcardsopensourceapp.core.ui.R as CoreUiR
+import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.feature.cards.R
 import com.flashcardsopensourceapp.feature.cards.cardEditorBackSummaryCardTag
 import com.flashcardsopensourceapp.feature.cards.cardEditorFrontSummaryCardTag
 import com.flashcardsopensourceapp.feature.cards.cardEditorSaveButtonTag
+import com.flashcardsopensourceapp.feature.cards.cardEditorStatusSwitchTag
 import com.flashcardsopensourceapp.feature.cards.cardEditorTagsSummaryCardTag
 import com.flashcardsopensourceapp.feature.cards.formatCardsCount
 import com.flashcardsopensourceapp.feature.cards.formatCardsDueLabel
 import com.flashcardsopensourceapp.feature.cards.formatCardsTagSelectionSummary
 import com.flashcardsopensourceapp.feature.cards.formatCardsTextPreview
+import com.flashcardsopensourceapp.feature.cards.formatCardStatus
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,6 +66,7 @@ fun CardEditorRoute(
     onOpenTagsEditor: () -> Unit,
     onEditWithAi: (() -> Unit)?,
     onRemoveTag: (String) -> Unit,
+    onStatusChange: (CardStatus) -> Unit,
     onSave: () -> Unit,
     onResetProgress: (() -> Unit)?,
     onDelete: (() -> Unit)?,
@@ -292,6 +301,22 @@ fun CardEditorRoute(
                 }
             }
 
+            item {
+                val isSuspended = uiState.status == CardStatus.SUSPENDED
+                ListItem(
+                    headlineContent = { Text(stringResource(CoreUiR.string.card_review_status)) },
+                    supportingContent = { Text(formatCardStatus(resources = resources, status = uiState.status)) },
+                    trailingContent = {
+                        Switch(checked = isSuspended, onCheckedChange = null)
+                    },
+                    modifier = Modifier
+                        .testTag(cardEditorStatusSwitchTag)
+                        .toggleable(value = isSuspended, role = Role.Switch) { checked ->
+                            onStatusChange(if (checked) CardStatus.SUSPENDED else CardStatus.ACTIVE)
+                        }
+                )
+            }
+
             if (uiState.isEditing) {
                 val metadata = requireNotNull(uiState.schedulingMetadata) {
                     "Scheduling metadata must be available before rendering an edit card."
@@ -399,6 +424,7 @@ fun CardEditorLoadingOrUnavailableRoute(
         onOpenTagsEditor = unavailableAction,
         onEditWithAi = null,
         onRemoveTag = { unavailableAction() },
+        onStatusChange = { unavailableAction() },
         onSave = unavailableAction,
         onResetProgress = null,
         onDelete = null,

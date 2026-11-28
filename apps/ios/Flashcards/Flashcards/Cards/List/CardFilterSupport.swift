@@ -64,6 +64,9 @@ func searchCards(cards: [Card], searchText: String) -> [Card] {
 }
 
 func isCardDue(card: Card, now: Date) -> Bool {
+    guard card.isReviewable else {
+        return false
+    }
     guard let dueAt = card.dueAt else {
         return true
     }

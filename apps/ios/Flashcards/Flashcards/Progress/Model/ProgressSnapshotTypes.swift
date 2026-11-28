@@ -86,6 +86,7 @@ struct ReviewScheduleSnapshot: Hashable, Sendable {
     let scopeKey: ReviewScheduleScopeKey
     let schedule: UserReviewSchedule
     let sourceState: ProgressSourceState
+    let usesUserWideLocalOverlay: Bool
     let isApproximate: Bool
     let generatedAt: String?
 }

@@ -179,7 +179,7 @@ final class ReviewSQLiteEligibilityTests: ReviewSQLiteTestCase {
             \(cardStoreSelectColumnsSQL)
             FROM cards
             WHERE workspace_id = ?
-                AND deleted_at IS NULL
+                AND \(cardStoreReviewableSQL)
                 AND due_at_millis IS NOT NULL
                 AND due_at_millis <= ?
                 AND (

@@ -1,6 +1,7 @@
 import { posix } from "node:path";
 import type { Bash, BashOptions, Command, InMemoryFs } from "just-bash";
 import { cutHeadAtCodePoint } from "../shared/codePointCuts";
+import { createAnkiImportCommand } from "./ankiImport/command";
 import {
   cutToHeadAndTail,
   maximumBashCommandSeconds,
@@ -239,10 +240,12 @@ export async function runChatSandboxBash(request: ChatSandboxBashRequest): Promi
   const { Bash, DefenseInDepthBox, InMemoryFs, MountableFs, decodeBytesToUtf8 } = await import("just-bash");
   const startedAt = Date.now();
   const mountedAt = new Date(startedAt);
-  const reader = new PresignedObjectReader((run) => DefenseInDepthBox.runTrustedAsync(run));
+  const runTrustedAsync = DefenseInDepthBox.runTrustedAsync;
+  const reader = new PresignedObjectReader(runTrustedAsync);
   const scan: WorkScanState = { readingPath: null };
 
   const seededWorkFiles = selectMountedFiles(request, workMountPoint);
+  const sessionFiles = selectMountedFiles(request, filesMountPoint);
   const work = new InMemoryFs({}, { maxTotalBytes: maximumWorkBytes });
   for (const [path, file] of seededWorkFiles) {
     work.writeFileLazy(path, async () => {
@@ -263,7 +266,7 @@ export async function runChatSandboxBash(request: ChatSandboxBashRequest): Promi
         mountPoint: filesMountPoint,
         filesystem: new PresignedReadOnlyFs(
           filesMountPoint,
-          selectMountedFiles(request, filesMountPoint),
+          sessionFiles,
           reader,
           mountedAt,
         ),
@@ -277,6 +280,13 @@ export async function runChatSandboxBash(request: ChatSandboxBashRequest): Promi
     request.keyedSandboxSql === true,
   );
   const mediaBridge = new ChatSandboxMediaBridgeClient(request.mediaBridge, request.sessionId);
+  const ankiImport = createAnkiImportCommand(async (path) => {
+    const file = sessionFiles.get(path.slice(filesMountPoint.length));
+    if (file === undefined) {
+      throw new Error(`No derived Anki collection at ${path}`);
+    }
+    return reader.read(path, file);
+  }, sqlBridge, decodeBytesToUtf8, runTrustedAsync);
   const bridgeFailures = new Map<string, number>();
   const bash = new Bash({
     fs,
@@ -285,7 +295,7 @@ export async function runChatSandboxBash(request: ChatSandboxBashRequest): Promi
     python: true,
     javascript: { invokeTool: async (path, argsJson, signal) => sqlBridge.invokeTool(path, argsJson, signal) },
     customCommands: [
-      ...countFailures([...sqlBridge.createCommands(decodeBytesToUtf8), ...mediaBridge.createCommands()], bridgeFailures),
+      ...countFailures([...sqlBridge.createCommands(decodeBytesToUtf8), ...mediaBridge.createCommands(), ankiImport], bridgeFailures),
       createMagickCommand(),
       createZstdCommand(),
     ],

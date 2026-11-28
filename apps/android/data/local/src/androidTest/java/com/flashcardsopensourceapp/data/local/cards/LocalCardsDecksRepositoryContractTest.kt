@@ -3,7 +3,9 @@ package com.flashcardsopensourceapp.data.local.cards
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.CardEntity
+import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.cards.CardDraft
+import com.flashcardsopensourceapp.data.local.model.cards.CardEdits
 import com.flashcardsopensourceapp.data.local.model.cards.CardFilter
 import com.flashcardsopensourceapp.data.local.model.cards.DeckDraft
 import com.flashcardsopensourceapp.data.local.model.cards.defaultCardType
@@ -20,6 +22,7 @@ import com.flashcardsopensourceapp.data.local.support.createTestDecksRepository
 import com.flashcardsopensourceapp.data.local.support.createTestWorkspaceRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -96,6 +99,46 @@ class LocalCardsDecksRepositoryContractTest {
     }
 
     @Test
+    fun editorSaveReconcilesManagedImageStateAgainstLatestRoomRow(): Unit = runBlocking {
+        val workspaceId = bootstrapTestWorkspace(runtime = runtime, currentTimeMillis = 100L)
+        val cardsRepository = createTestCardsRepository(runtime = runtime)
+        val savedFront = "Original question ![Chart](fcasset:chart?state=pending \"image title\")"
+        val savedBack = "Original answer ![Example](fcasset:example?state=pending)"
+        cardsRepository.createCard(CardDraft(savedFront, savedBack, emptyList()))
+        val card = database.cardDao().loadCards(workspaceId).single()
+
+        database.cardDao().updateCard(card.copy(
+            frontText = "Synced question ![Chart](fcasset:chart \"image title\")",
+            backText = "Synced answer ![Example](fcasset:example?state=failed)"
+        ))
+
+        val saved = cardsRepository.applyCardEdits(
+            cardId = card.cardId,
+            edits = CardEdits(
+                frontText = "Edited question ![Edited caption](fcasset:chart?state=pending \"image title\")",
+                backText = "Edited answer ![Replacement](fcasset:replacement)",
+                savedFrontText = savedFront,
+                savedBackText = savedBack,
+                savedTags = emptyList(),
+                selectedTags = emptyList(),
+                status = CardStatus.SUSPENDED
+            )
+        )
+
+        val current = requireNotNull(database.cardDao().loadCard(card.cardId))
+        val expectedFront = "Edited question ![Edited caption](fcasset:chart \"image title\")"
+        val expectedBack = "Edited answer ![Replacement](fcasset:replacement)"
+        assertEquals(expectedFront, current.frontText)
+        assertEquals(expectedBack, current.backText)
+        assertEquals(CardDraft(expectedFront, expectedBack, emptyList(), CardStatus.SUSPENDED), saved)
+        val payload = JSONObject(database.outboxDao().loadAllOutboxEntries(workspaceId).last().payloadJson)
+        assertEquals(expectedFront, payload.getString("frontText"))
+        assertEquals(expectedBack, payload.getString("backText"))
+        assertEquals("suspended", payload.getString("status"))
+        assertTrue(!payload.has("statusOnly"))
+    }
+
+    @Test
     fun observeCardsWithRelationsOrdersCardsByUpdatedAtDescending(): Unit = runBlocking {
         val workspaceId = bootstrapTestWorkspace(runtime = runtime, currentTimeMillis = 100L)
         val olderCard = CardEntity(
@@ -116,7 +159,9 @@ class LocalCardsDecksRepositoryContractTest {
             fsrsDifficulty = null,
             fsrsLastReviewedAtMillis = null,
             fsrsScheduledDays = null,
-            deletedAtMillis = null
+            deletedAtMillis = null,
+            status = CardStatus.ACTIVE,
+            lastSyncedOperationId = null
         )
         val newerCard = CardEntity(
             cardId = "card-newer",
@@ -136,7 +181,9 @@ class LocalCardsDecksRepositoryContractTest {
             fsrsDifficulty = null,
             fsrsLastReviewedAtMillis = null,
             fsrsScheduledDays = null,
-            deletedAtMillis = null
+            deletedAtMillis = null,
+            status = CardStatus.ACTIVE,
+            lastSyncedOperationId = null
         )
 
         database.cardDao().insertCard(card = olderCard)

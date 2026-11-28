@@ -69,6 +69,7 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.time.ZoneId
@@ -222,6 +223,7 @@ class ReviewViewModel(
     private var scheduledNextDueAtMillis: Long? = null
     private var nextDueRefreshJob: Job? = null
     private var safetyRebuildJob: Job? = null
+    private var previewPageLoadJob: Job? = null
     private var reviewScreenStoppedAtMillis: Long? = null
     private var activeWorkspaceId: String? = null
     private var workspaceGeneration: Long = 0L
@@ -693,18 +695,30 @@ class ReviewViewModel(
         onNotificationPermissionGranted()
     }
 
-    fun refreshPreview() {
+    fun preparePreview() {
         draftState.update(::applyStartReviewPreview)
-        loadPreviewPage(offset = 0, replaceCards = true)
     }
 
-    fun ensurePreviewStarted() {
-        val currentState = draftState.value
-        if (shouldEnsureReviewPreviewStarted(state = currentState).not()) {
-            return
+    suspend fun observePreview() {
+        try {
+            workspaceInitialized.await()
+            combine(
+                reviewDataRebuild.map { rebuild ->
+                    rebuild.workspaceId to draftState.value.requestedFilter
+                }.distinctUntilChanged(),
+                reviewRepository.observeReviewTimelineInvalidations()
+            ) { _, _ -> Unit }.collect {
+                refreshPreview()
+            }
+        } finally {
+            previewPageLoadJob?.cancel()
+            preparePreview()
         }
+    }
 
-        refreshPreview()
+    private fun refreshPreview() {
+        preparePreview()
+        loadPreviewPage(offset = 0, replaceCards = true)
     }
 
     fun loadNextPreviewPageIfNeeded(itemCardId: String) {
@@ -1066,19 +1080,24 @@ class ReviewViewModel(
     }
 
     private fun loadPreviewPage(offset: Int, replaceCards: Boolean) {
-        val requestedFilter = uiState.value.selectedFilter
-        val pendingReviewedCards = draftState.value.pendingReviewedCards
-        val operationWorkspaceGeneration = workspaceGeneration
+        val request = draftState.value
+        val operationFilterGeneration = reviewFilterGeneration
+        previewPageLoadJob?.cancel()
 
-        viewModelScope.launch {
+        previewPageLoadJob = viewModelScope.launch {
             try {
-                val page = reviewRepository.loadReviewTimelinePage(
-                    selectedFilter = requestedFilter,
-                    pendingReviewedCards = pendingReviewedCards,
-                    offset = offset,
-                    limit = reviewPreviewPageSize
-                )
-                if (operationWorkspaceGeneration != workspaceGeneration) {
+                val page = withContext(Dispatchers.Default) {
+                    reviewRepository.loadReviewTimelinePage(
+                        selectedFilter = request.requestedFilter,
+                        pendingReviewedCards = request.pendingReviewedCards,
+                        offset = offset,
+                        limit = reviewPreviewPageSize
+                    )
+                }
+                if (
+                    operationFilterGeneration != reviewFilterGeneration ||
+                    request.previewGeneration != draftState.value.previewGeneration
+                ) {
                     return@launch
                 }
 
@@ -1093,7 +1112,10 @@ class ReviewViewModel(
                 if (error is CancellationException) {
                     throw error
                 }
-                if (operationWorkspaceGeneration != workspaceGeneration) {
+                if (
+                    operationFilterGeneration != reviewFilterGeneration ||
+                    request.previewGeneration != draftState.value.previewGeneration
+                ) {
                     return@launch
                 }
                 draftState.update { state ->

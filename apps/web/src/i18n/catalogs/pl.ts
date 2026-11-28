@@ -904,6 +904,8 @@ const plCatalog: TranslationCatalog = {
     subtitle: "Pobierz przenośny pakiet tej przestrzeni roboczej.",
     workspaceUnavailable: "Przestrzeń robocza jest niedostępna",
     ankiDeckNameLabel: "Nazwa talii",
+    ankiIncludeStudyProgress: "Uwzględnij postęp w nauce",
+    ankiIncludeStudyProgressDescription: "Eksportuje harmonogram i historię powtórek.",
     ankiEmptySelection: "Brak kart do wyeksportowania. Zmień wybrane tagi lub dodaj karty.",
     packageDescription: "Zobacz aktywne karty, metadane, tagi i powiązane media przed pobraniem.",
     packageExportSuccess: "Rozpoczęto pobieranie {{filename}}.",
@@ -949,7 +951,7 @@ const plCatalog: TranslationCatalog = {
       start: "Rozpocznij import",
       invalidFile: "„{{file}}” nie jest prawidłowym plikiem eksportu z aplikacji {{source}}. Wybierz niepusty plik {{formats}}.",
       otherInvalidFile: "„{{file}}” nie jest obsługiwanym plikiem. Wybierz niepusty plik {{formats}}.",
-      fileTooLarge: "„{{file}}” przekracza {{limit}} MiB. Wybierz mniejszy plik eksportu.",
+      fileTooLarge: "„{{file}}” przekracza {{limit}} MB. Wybierz mniejszy plik eksportu.",
       request: "Zaimportuj karty z aplikacji {{source}} do tego obszaru roboczego.",
       otherRequest: "Zaimportuj karty z załączonych plików do tego obszaru roboczego.",
       chatChanged: "Aktywny czat się zmienił. Wróć do biblioteki i rozpocznij import ponownie.",
@@ -1357,6 +1359,10 @@ const plCatalog: TranslationCatalog = {
     title: "Karty",
   },
   cardForm: {
+    status: {
+      active: "Aktywna",
+      suspended: "Zawieszona",
+    },
     actions: {
       back: "Wstecz",
       delete: "Usuń kartę",

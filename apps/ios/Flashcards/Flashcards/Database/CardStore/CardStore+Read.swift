@@ -378,7 +378,7 @@ extension CardStore {
                     0
                 ) AS due_count
             FROM cards
-            WHERE workspace_id = ? AND deleted_at IS NULL\(querySQL.clause)
+            WHERE workspace_id = ? AND \(cardStoreReviewableSQL)\(querySQL.clause)
             """,
             values: [.integer(epochMillis(date: now)), .text(workspaceId)] + querySQL.values
         ) { statement in
@@ -401,12 +401,12 @@ extension CardStore {
             sql: """
             SELECT
                 (SELECT COUNT(*) FROM cards INDEXED BY idx_cards_workspace_new_due_active
-                 WHERE workspace_id = ? AND deleted_at IS NULL AND \(cardStoreActiveReviewNewEligibilitySQL))
+                 WHERE workspace_id = ? AND \(cardStoreReviewableSQL) AND \(cardStoreActiveReviewNewEligibilitySQL))
                 +
                 (SELECT COUNT(*) FROM cards INDEXED BY idx_cards_workspace_due_millis_active
-                 WHERE workspace_id = ? AND deleted_at IS NULL AND \(cardStoreActiveReviewScheduledDueEligibilitySQL)),
+                 WHERE workspace_id = ? AND \(cardStoreReviewableSQL) AND \(cardStoreActiveReviewScheduledDueEligibilitySQL)),
                 (SELECT MIN(due_at_millis) FROM cards INDEXED BY idx_cards_workspace_due_millis_active
-                 WHERE workspace_id = ? AND deleted_at IS NULL AND due_at IS NOT NULL AND due_at_millis > ?)
+                 WHERE workspace_id = ? AND \(cardStoreReviewableSQL) AND due_at IS NOT NULL AND due_at_millis > ?)
             """,
             values: [.text(workspaceId), .text(workspaceId), .integer(nowMillis), .text(workspaceId), .integer(nowMillis)]
         ) { statement in
@@ -430,7 +430,7 @@ extension CardStore {
         let counts = try self.core.query(
             sql: """
             SELECT COUNT(*) FROM cards INDEXED BY idx_cards_workspace_new_due_active
-            WHERE workspace_id = ? AND deleted_at IS NULL AND \(cardStoreActiveReviewNewEligibilitySQL)
+            WHERE workspace_id = ? AND \(cardStoreReviewableSQL) AND \(cardStoreActiveReviewNewEligibilitySQL)
             """,
             values: [.text(workspaceId)]
         ) { statement in
@@ -450,7 +450,7 @@ extension CardStore {
         let counts = try self.core.query(
             sql: """
             SELECT COUNT(*) FROM cards INDEXED BY idx_cards_workspace_due_millis_active
-            WHERE workspace_id = ? AND deleted_at IS NULL AND due_at IS NOT NULL
+            WHERE workspace_id = ? AND \(cardStoreReviewableSQL) AND due_at IS NOT NULL
                 AND due_at_millis > ? AND due_at_millis <= ?
             """,
             values: [.text(workspaceId), .integer(epochMillis(date: countedThrough)), .integer(epochMillis(date: now))]
@@ -478,7 +478,7 @@ extension CardStore {
             sql: """
             SELECT due_at_millis
             FROM cards
-            WHERE workspace_id = ? AND deleted_at IS NULL AND due_at IS NOT NULL AND due_at_millis > ?\(querySQL.clause)
+            WHERE workspace_id = ? AND \(cardStoreReviewableSQL) AND due_at IS NOT NULL AND due_at_millis > ?\(querySQL.clause)
             ORDER BY due_at_millis ASC
             LIMIT ?
             """,
@@ -513,7 +513,7 @@ extension CardStore {
             SELECT
                 \(countColumnsSQL)
             FROM cards
-            WHERE workspace_id = ? AND deleted_at IS NULL AND due_at IS NOT NULL
+            WHERE workspace_id = ? AND \(cardStoreReviewableSQL) AND due_at IS NOT NULL
                 AND due_at_millis >= ? AND due_at_millis < ?\(querySQL.clause)
             """,
             values: countColumnValues
@@ -658,7 +658,7 @@ extension CardStore {
             SELECT
             \(cardStoreSelectColumnsSQL)
             FROM cards
-            WHERE workspace_id = ? AND deleted_at IS NULL\(querySQL.clause)
+            WHERE workspace_id = ? AND \(cardStoreReviewableSQL)\(querySQL.clause)
             ORDER BY
                 CASE
                     WHEN due_at IS NULL THEN 2
@@ -881,7 +881,7 @@ extension CardStore {
             SELECT COUNT(*)
             FROM cards
             WHERE \(workspacePredicate.clause)
-                AND deleted_at IS NULL
+                AND \(cardStoreReviewableSQL)
                 AND \(bucketClause)
             """,
             values: workspacePredicate.values + bucketValues

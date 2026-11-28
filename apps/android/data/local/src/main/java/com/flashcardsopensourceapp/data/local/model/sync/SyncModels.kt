@@ -2,6 +2,7 @@ package com.flashcardsopensourceapp.data.local.model.sync
 
 import com.flashcardsopensourceapp.data.local.model.cards.DeckFilterDefinition
 import com.flashcardsopensourceapp.data.local.model.cards.CardMetadata
+import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
@@ -17,7 +18,8 @@ enum class SyncEntityType {
 
 enum class SyncAction {
     UPSERT,
-    APPEND
+    APPEND,
+    DELETE_GUEST_DEMO
 }
 
 sealed interface SyncStatus {
@@ -187,6 +189,8 @@ fun CloudAccountSnapshot.preservingLocalAccountIdentity(settings: CloudSettings)
 
 data class CardSyncPayload(
     val cardId: String,
+    // Omit status on legacy or status-independent writes so they preserve the remote value.
+    val status: CardStatus?,
     val frontText: String,
     val backText: String,
     val cardType: String,
@@ -249,6 +253,11 @@ sealed interface SyncOperationPayload {
         val payload: CardSyncPayload
     ) : SyncOperationPayload
 
+    data class GuestDemoCleanup(
+        val expectedLastOperationId: String,
+        val expectedClientUpdatedAt: String
+    ) : SyncOperationPayload
+
     data class Deck(
         val payload: DeckSyncPayload
     ) : SyncOperationPayload
@@ -272,6 +281,7 @@ data class SyncOperation(
     val entityId: String,
     val action: SyncAction,
     val clientUpdatedAt: String,
+    val statusOnly: Boolean,
     val payload: SyncOperationPayload
 )
 

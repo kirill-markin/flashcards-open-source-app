@@ -513,6 +513,8 @@
     <string name="settings_export_anki_body">ସକ୍ରିୟ କାର୍ଡ, ଅନ୍ତର୍ଭୁକ୍ତ ଟ୍ୟାଗ୍ ଓ ସନ୍ଦର୍ଭିତ ମିଡିଆକୁ ନୂଆ Anki କାର୍ଡ ଭାବେ ଏକ୍ସପୋର୍ଟ କରନ୍ତୁ।</string>
     <string name="settings_export_anki_empty">ଏକ୍ସପୋର୍ଟ କରିବାକୁ କୌଣସି କାର୍ଡ ନାହିଁ। ଏକ କାର୍ଡ ଯୋଡ଼ନ୍ତୁ ବା କାର୍ଡ ଚୟନ ବଦଳାଇ ପୁଣି ପୂର୍ବଦୃଶ୍ୟ ଦେଖନ୍ତୁ।</string>
     <string name="settings_export_anki_deck_name">ଡେକ୍‌ର ନାମ</string>
+    <string name="settings_export_anki_include_study_progress">ଅଧ୍ୟୟନର ଅଗ୍ରଗତି ସାମିଲ କରନ୍ତୁ</string>
+    <string name="settings_export_anki_include_study_progress_body">ପୁନରାବୃତ୍ତିର ସମୟସୂଚୀ ଓ ଇତିହାସ ରପ୍ତାନି କରେ।</string>
     <string name="settings_export_anki_save">flashcards.apkg ସେଭ୍ କରନ୍ତୁ</string>
     <string name="settings_export_anki_share">flashcards.apkg ସେୟାର୍ କରନ୍ତୁ</string>
     <string name="settings_export_package_summary">Nibomo ZIP ପ୍ୟାକେଜ୍ ଏକ୍ସପୋର୍ଟ କରନ୍ତୁ</string>

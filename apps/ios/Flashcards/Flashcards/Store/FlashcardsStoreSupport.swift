@@ -193,14 +193,16 @@ protocol CloudSyncServing {
         apiBaseUrl: String,
         authorizationHeader: String,
         workspaceId: String,
-        request: WorkspacePackageExportRequest
+        request: WorkspacePackageExportRequest,
+        validateRequest: @escaping CloudRequestValidator
     ) async throws -> WorkspacePackageExportPreviewResponse
     func exportWorkspacePackage(
         apiBaseUrl: String,
         authorizationHeader: String,
         workspaceId: String,
         format: WorkspacePackageExportFormat,
-        request: WorkspacePackageExportRequest
+        request: WorkspacePackageExportRequest,
+        validateRequest: @escaping CloudRequestValidator
     ) async throws -> WorkspacePackageExportDownloadResponse
     func previewWorkspacePackageImport(
         apiBaseUrl: String,
@@ -358,12 +360,14 @@ extension CloudSyncServing {
         apiBaseUrl: String,
         authorizationHeader: String,
         workspaceId: String,
-        request: WorkspacePackageExportRequest
+        request: WorkspacePackageExportRequest,
+        validateRequest: @escaping CloudRequestValidator
     ) async throws -> WorkspacePackageExportPreviewResponse {
         _ = apiBaseUrl
         _ = authorizationHeader
         _ = workspaceId
         _ = request
+        try validateRequest()
         throw LocalStoreError.validation("Workspace package export preview is unavailable")
     }
 
@@ -372,13 +376,15 @@ extension CloudSyncServing {
         authorizationHeader: String,
         workspaceId: String,
         format: WorkspacePackageExportFormat,
-        request: WorkspacePackageExportRequest
+        request: WorkspacePackageExportRequest,
+        validateRequest: @escaping CloudRequestValidator
     ) async throws -> WorkspacePackageExportDownloadResponse {
         _ = apiBaseUrl
         _ = authorizationHeader
         _ = workspaceId
         _ = format
         _ = request
+        try validateRequest()
         throw LocalStoreError.validation("Workspace package export is unavailable")
     }
 

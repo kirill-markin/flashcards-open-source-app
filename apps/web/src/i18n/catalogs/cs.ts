@@ -904,6 +904,8 @@ const csCatalog: TranslationCatalog = {
     subtitle: "Stáhněte přenosný balíček pro tento pracovní prostor.",
     workspaceUnavailable: "Pracovní prostor není dostupný",
     ankiDeckNameLabel: "Název balíčku",
+    ankiIncludeStudyProgress: "Zahrnout pokrok ve studiu",
+    ankiIncludeStudyProgressDescription: "Exportuje plán a historii opakování.",
     ankiEmptySelection: "Nejsou žádné kartičky k exportu. Změňte výběr štítků nebo přidejte kartičky.",
     packageDescription: "Před stažením si prohlédněte aktivní kartičky, metadata, štítky a odkazovaná média.",
     packageExportSuccess: "Stahování {{filename}} bylo zahájeno.",
@@ -949,7 +951,7 @@ const csCatalog: TranslationCatalog = {
       start: "Spustit import",
       invalidFile: "„{{file}}“ není použitelný export z aplikace {{source}}. Vyberte neprázdný soubor {{formats}}.",
       otherInvalidFile: "„{{file}}“ není podporovaný soubor. Vyberte neprázdný soubor {{formats}}.",
-      fileTooLarge: "„{{file}}“ překračuje {{limit}} MiB. Vyberte menší export.",
+      fileTooLarge: "„{{file}}“ překračuje {{limit}} MB. Vyberte menší export.",
       request: "Importuj kartičky z aplikace {{source}} do tohoto pracovního prostoru.",
       otherRequest: "Importuj kartičky z přiložených souborů do tohoto pracovního prostoru.",
       chatChanged: "Aktivní chat se změnil. Vraťte se do knihovny a spusťte import znovu.",
@@ -1357,6 +1359,10 @@ const csCatalog: TranslationCatalog = {
     title: "Kartičky",
   },
   cardForm: {
+    status: {
+      active: "Aktivní",
+      suspended: "Pozastavená",
+    },
     actions: {
       back: "Zpět",
       delete: "Smazat kartičku",

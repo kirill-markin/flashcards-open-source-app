@@ -99,7 +99,7 @@ struct ReviewQueueRuntime {
 
     func visibleReviewQueue(publishedState: ReviewQueuePublishedState) -> [Card] {
         publishedState.reviewQueue.filter { card in
-            publishedState.pendingReviewCardIds.contains(card.cardId) == false
+            card.isReviewable && publishedState.pendingReviewCardIds.contains(card.cardId) == false
         }
     }
 
@@ -109,9 +109,9 @@ struct ReviewQueueRuntime {
         preferredPresentedReviewCard: Card?
     ) -> Card? {
         let visibleReviewQueue = reviewQueue.filter { card in
-            pendingReviewCardIds.contains(card.cardId) == false
+            card.isReviewable && pendingReviewCardIds.contains(card.cardId) == false
         }
-        guard let preferredPresentedReviewCard else {
+        guard let preferredPresentedReviewCard, preferredPresentedReviewCard.isReviewable else {
             return visibleReviewQueue.first
         }
         guard pendingReviewCardIds.contains(preferredPresentedReviewCard.cardId) == false else {

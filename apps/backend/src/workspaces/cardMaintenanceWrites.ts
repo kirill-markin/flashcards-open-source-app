@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { CARD_COLUMNS, mapCard, recordCardSyncChange } from "../cards/shared";
+import { CARD_COLUMNS, mapCard, monotonicCardTimestampSql, recordCardSyncChange } from "../cards/shared";
 import type { CardRow } from "../cards/types";
 import type { DatabaseExecutor } from "../database";
 import { HttpError } from "../shared/errors";
@@ -7,8 +7,10 @@ import { ensureSystemWorkspaceReplicaInExecutor } from "../sync/identity/replica
 import type { HotChangeWriteLock } from "../sync/replication/changes";
 import { cardNeedsProgressResetSql } from "./queries";
 
+const { authoredAt, publishedAt } = monotonicCardTimestampSql("$1::timestamptz");
 const cardMaintenanceWriteMetadataSql = [
-  "client_updated_at = GREATEST($1::timestamptz, date_trunc('milliseconds', client_updated_at) + interval '1 millisecond'),",
+  `client_updated_at = ${publishedAt}, maintenance_snapshot_lww_at = NULLIF(${authoredAt}, ${publishedAt}),`,
+  `maintenance_snapshot_published_at = CASE WHEN ${authoredAt} < ${publishedAt} THEN ${publishedAt} END,`,
   "last_modified_by_replica_id = $2, last_operation_id = $3, updated_at = now()",
 ].join(" ");
 

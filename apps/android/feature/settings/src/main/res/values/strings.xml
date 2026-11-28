@@ -560,6 +560,8 @@
     <string name="settings_export_anki_body">Export active cards, included tags, and referenced media as new Anki cards.</string>
     <string name="settings_export_anki_empty">No cards to export. Add a card or change which cards are selected, then preview again.</string>
     <string name="settings_export_anki_deck_name">Deck name</string>
+    <string name="settings_export_anki_include_study_progress">Include study progress</string>
+    <string name="settings_export_anki_include_study_progress_body">Exports the review schedule and review history.</string>
     <string name="settings_export_anki_save">Save flashcards.apkg</string>
     <string name="settings_export_anki_share">Share flashcards.apkg</string>
     <string name="settings_export_package_summary">Export a Nibomo ZIP package</string>

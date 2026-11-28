@@ -106,20 +106,8 @@ export async function completeMediaAssetUploadForWorkspace(
     const result = await upsertMediaAssetSnapshotInExecutor(
       executor,
       workspaceId,
-      {
-        mediaAssetId: input.mediaAssetId,
-        mimeType: input.mimeType,
-        sizeBytes: input.sizeBytes,
-        sha256: input.sha256,
-        sourceUrl: input.sourceUrl,
-        createdAt: input.createdAt,
-        deletedAt: null,
-      },
-      {
-        clientUpdatedAt: input.clientUpdatedAt,
-        lastModifiedByReplicaId: input.lastModifiedByReplicaId,
-        lastOperationId: input.lastOperationId,
-      },
+      toLiveMediaAssetSnapshotInput(input),
+      toMediaAssetMutationMetadata(input),
     );
 
     return {
@@ -129,12 +117,12 @@ export async function completeMediaAssetUploadForWorkspace(
   });
 }
 
-function toMediaAssetSnapshotInputFromNormalizedImage(
-  input: NormalizedImageMediaAssetInput,
+function toLiveMediaAssetSnapshotInput(
+  input: CompleteMediaAssetUploadInput,
 ): MediaAssetSnapshotInput {
   return {
     mediaAssetId: input.mediaAssetId,
-    mimeType: imageJpegCardMediaBlobMimeType,
+    mimeType: input.mimeType,
     sizeBytes: input.sizeBytes,
     sha256: input.sha256,
     sourceUrl: input.sourceUrl,
@@ -143,8 +131,8 @@ function toMediaAssetSnapshotInputFromNormalizedImage(
   };
 }
 
-function toMediaAssetMutationMetadataFromNormalizedImage(
-  input: NormalizedImageMediaAssetInput,
+function toMediaAssetMutationMetadata(
+  input: CompleteMediaAssetUploadInput,
 ): MediaAssetMutationMetadata {
   return {
     clientUpdatedAt: input.clientUpdatedAt,
@@ -164,13 +152,13 @@ export async function assertImageMediaAssetIngestionPreconditionsForWorkspace(
   });
 }
 
-export async function loadReusableImageMediaBlobForWorkspace(
+export async function loadReusableMediaBlobForWorkspace(
   userId: string,
   workspaceId: string,
-  input: NormalizedImageMediaAssetInput,
+  input: CompleteMediaAssetUploadInput,
   deadlineAtMs: number,
 ): Promise<MediaBlob | null> {
-  const normalizedInput = normalizeMediaAssetSnapshotInput(toMediaAssetSnapshotInputFromNormalizedImage(input));
+  const normalizedInput = normalizeMediaAssetSnapshotInput(toLiveMediaAssetSnapshotInput(input));
   return unsafeTransactionWithDeadline(deadlineAtMs, async (executor) => {
     await applyDirectMediaBlobWriterScopeInExecutor(executor, { userId, workspaceId });
     const row = await findMediaBlobRowBySha256InExecutor(executor, normalizedInput.sha256);
@@ -192,13 +180,14 @@ export async function createImageNormalizedMediaAssetForWorkspace(
   workspaceId: string,
   input: NormalizedImageMediaAssetInput,
 ): Promise<MediaAssetMutationResult> {
+  const uploadInput = { ...input, mimeType: imageJpegCardMediaBlobMimeType };
   return transactionWithWorkspaceScope({ userId, workspaceId }, async (executor) => {
     await assertReplicaBelongsToWorkspaceInExecutor(executor, workspaceId, input.lastModifiedByReplicaId);
     const result = await upsertMediaAssetSnapshotWithBlobNormalizationInExecutor(
       executor,
       workspaceId,
-      toMediaAssetSnapshotInputFromNormalizedImage(input),
-      toMediaAssetMutationMetadataFromNormalizedImage(input),
+      toLiveMediaAssetSnapshotInput(uploadInput),
+      toMediaAssetMutationMetadata(uploadInput),
       imageJpegCardMediaBlobNormalizationVersion,
     );
 
@@ -213,10 +202,10 @@ type DirectWriterApplyStatus =
   | DirectMediaBlobWriterAttemptFenceStatus
   | DirectMediaBlobWriterAttemptFinishStatus;
 
-async function loadReplayedImageNormalizedMediaAssetInExecutor(
+async function loadReplayedDirectMediaAssetInExecutor(
   executor: DatabaseExecutor,
   workspaceId: string,
-  input: NormalizedImageMediaAssetInput,
+  input: CompleteMediaAssetUploadInput,
   status: "already_applied" | "live_applied" | "referenced" | "peer_conflict",
 ): Promise<MediaAssetMutationResult> {
   const row = await findMediaAssetRowForUpdateInExecutor(
@@ -240,7 +229,7 @@ async function loadReplayedImageNormalizedMediaAssetInExecutor(
   }
   if (
     row.sha256 !== input.sha256
-    || row.mime_type !== imageJpegCardMediaBlobMimeType
+    || row.mime_type !== input.mimeType
     || Number(row.size_bytes) !== input.sizeBytes
   ) {
     throw new HttpError(
@@ -252,10 +241,10 @@ async function loadReplayedImageNormalizedMediaAssetInExecutor(
   return { mediaAsset: mapMediaAssetRow(row), applied: false };
 }
 
-export async function applyImageNormalizedMediaAssetWithDirectWriterForWorkspace(
+export async function applyMediaAssetWithDirectWriterForWorkspace(
   userId: string,
   workspaceId: string,
-  input: NormalizedImageMediaAssetInput,
+  input: CompleteMediaAssetUploadInput,
   writer: DirectMediaBlobWriterAttemptExactInput,
   operationDeadlineAt: string,
 ): Promise<MediaAssetMutationResult> {
@@ -285,7 +274,7 @@ export async function applyImageNormalizedMediaAssetWithDirectWriterForWorkspace
         throwDirectWriterAttemptStatus(fence);
       }
       if (terminalReplay) {
-        return loadReplayedImageNormalizedMediaAssetInExecutor(
+        return loadReplayedDirectMediaAssetInExecutor(
           executor,
           workspaceId,
           input,
@@ -295,8 +284,8 @@ export async function applyImageNormalizedMediaAssetWithDirectWriterForWorkspace
       const result = await upsertMediaAssetSnapshotWithBlobNormalizationInExecutor(
         executor,
         workspaceId,
-        toMediaAssetSnapshotInputFromNormalizedImage(input),
-        toMediaAssetMutationMetadataFromNormalizedImage(input),
+        toLiveMediaAssetSnapshotInput(input),
+        toMediaAssetMutationMetadata(input),
         snapshot.normalizationVersion,
       );
       const finish = await finishDirectMediaBlobWriterAttemptApplyWithOwnerInExecutor(
@@ -310,7 +299,7 @@ export async function applyImageNormalizedMediaAssetWithDirectWriterForWorkspace
         || finish === "referenced"
         || finish === "peer_conflict"
       ) {
-        return loadReplayedImageNormalizedMediaAssetInExecutor(
+        return loadReplayedDirectMediaAssetInExecutor(
           executor,
           workspaceId,
           input,
@@ -349,16 +338,16 @@ function throwDirectWriterAttemptStatus(
   );
 }
 
-export async function replayImageNormalizedMediaAssetForWorkspace(
+export async function replayDirectMediaAssetForWorkspace(
   userId: string,
   workspaceId: string,
-  input: NormalizedImageMediaAssetInput,
+  input: CompleteMediaAssetUploadInput,
   status: "already_applied" | "live_applied" | "referenced" | "peer_conflict",
   requestDeadlineAtMs: number,
 ): Promise<MediaAssetMutationResult> {
   return unsafeTransactionWithDeadline(requestDeadlineAtMs, async (executor) => {
     await applyDirectMediaBlobWriterScopeInExecutor(executor, { userId, workspaceId });
-    return loadReplayedImageNormalizedMediaAssetInExecutor(executor, workspaceId, input, status);
+    return loadReplayedDirectMediaAssetInExecutor(executor, workspaceId, input, status);
   });
 }
 

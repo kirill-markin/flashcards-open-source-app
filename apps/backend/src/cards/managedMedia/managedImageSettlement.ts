@@ -11,9 +11,11 @@ import {
   isMarkdownComplexityLimitError,
   rewriteMarkdownImageDestinationUrl,
 } from "../../workspacePackages/markdownMedia";
+import { nextAuthoritativeCardSnapshotVersion } from "../maintenanceSync";
 import {
+  ACTIVE_MAINTENANCE_SNAPSHOT_LWW_AT_SQL,
   CARD_COLUMNS,
-  CARD_SELECT,
+  type CardSnapshotVersionRow,
   loadCardRowForMutation,
   mapCard,
   normalizeCardMutationMetadata,
@@ -185,15 +187,6 @@ function appendNormalizedManagedImageToCardText(
   return { text: appendedText, applied: true };
 }
 
-function deriveGeneratedCardMutationTimestamp(
-  currentTime: Date,
-  storedClientUpdatedAt: string | Date,
-): string {
-  return new Date(Math.max(
-    currentTime.getTime(), new Date(storedClientUpdatedAt).getTime() + 1,
-  )).toISOString();
-}
-
 export function buildManagedImageMarkdownReference(mediaAssetId: string, altText: string): string {
   return buildNormalizedManagedImageMarkdownReference(
     expectUuidString(mediaAssetId, "mediaAssetId"),
@@ -223,10 +216,11 @@ async function loadActiveCardRowForMutation(
   executor: DatabaseExecutor,
   workspaceId: string,
   cardId: string,
-): Promise<CardRow | undefined> {
-  const result = await executor.query<CardRow>(
+): Promise<CardSnapshotVersionRow | undefined> {
+  const result = await executor.query<CardSnapshotVersionRow>(
     [
-      CARD_SELECT,
+      "SELECT", CARD_COLUMNS,
+      `, ${ACTIVE_MAINTENANCE_SNAPSHOT_LWW_AT_SQL} AS maintenance_snapshot_lww_at FROM content.cards`,
       "WHERE workspace_id = $1 AND card_id = $2 AND deleted_at IS NULL",
       "FOR UPDATE",
     ].join(" "),
@@ -243,7 +237,7 @@ async function applyLockedManagedImageCardTextMutationInExecutor(
   targetSide: CardTextSide,
   metadata: CardMutationMetadata,
   hotChangeWriteLock: HotChangeWriteLock,
-  row: CardRow,
+  row: CardSnapshotVersionRow,
   mutateText: (currentText: string) => AppendedManagedImageCardText,
 ): Promise<AppendManagedImageToCardSideResult> {
   const currentText = targetSide === "front" ? row.front_text : row.back_text;
@@ -252,15 +246,15 @@ async function applyLockedManagedImageCardTextMutationInExecutor(
     return { card: mapCard(row), applied: false };
   }
 
-  const generatedClientUpdatedAt = deriveGeneratedCardMutationTimestamp(
-    new Date(),
-    row.client_updated_at,
+  const { clientUpdatedAt, snapshotLwwAt } = nextAuthoritativeCardSnapshotVersion(
+    row, new Date().toISOString(),
   );
   const targetColumn = cardTextColumnBySide[targetSide];
   const updateResult = await executor.query<CardRow>(
     [
       "UPDATE content.cards",
-      `SET ${targetColumn} = $1, client_updated_at = $2,`,
+      `SET ${targetColumn} = $1, client_updated_at = $2, maintenance_snapshot_lww_at = $8,`,
+      "maintenance_snapshot_published_at = CASE WHEN $8::timestamptz IS NULL THEN NULL ELSE $2::timestamptz END,",
       "last_modified_by_replica_id = $3, last_operation_id = $4, updated_at = now()",
       "WHERE workspace_id = $5 AND card_id = $6",
       "AND deleted_at IS NOT DISTINCT FROM $7::timestamptz",
@@ -269,12 +263,13 @@ async function applyLockedManagedImageCardTextMutationInExecutor(
     ].join(" "),
     [
       mutatedText.text,
-      generatedClientUpdatedAt,
+      clientUpdatedAt,
       metadata.lastModifiedByReplicaId,
       metadata.lastOperationId,
       workspaceId,
       cardId,
       row.deleted_at,
+      snapshotLwwAt,
     ],
   );
 

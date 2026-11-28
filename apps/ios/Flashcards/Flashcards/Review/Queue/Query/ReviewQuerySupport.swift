@@ -137,7 +137,7 @@ func compareCardsForReviewOrder(leftCard: Card, rightCard: Card, now: Date) -> B
 
 func sortCardsForReviewQueue(cards: [Card], now: Date) -> [Card] {
     cards.filter { card in
-        card.deletedAt == nil && isActiveReviewOrderBucket(bucket: makeReviewOrderRank(card: card, now: now).bucket)
+        card.isReviewable && isActiveReviewOrderBucket(bucket: makeReviewOrderRank(card: card, now: now).bucket)
     }.sorted { leftCard, rightCard in
         compareCardsForReviewOrder(leftCard: leftCard, rightCard: rightCard, now: now)
     }
@@ -145,7 +145,7 @@ func sortCardsForReviewQueue(cards: [Card], now: Date) -> [Card] {
 
 func sortCardsForReviewTimeline(cards: [Card], now: Date) -> [Card] {
     cards.filter { card in
-        card.deletedAt == nil
+        card.isReviewable
     }.sorted { leftCard, rightCard in
         compareCardsForReviewOrder(leftCard: leftCard, rightCard: rightCard, now: now)
     }
@@ -245,7 +245,7 @@ func makeReviewQueue(reviewFilter: ReviewFilter, decks: [Deck], cards: [Card], n
 }
 
 func cardMatchesResolvedReviewFilter(reviewFilter: ReviewFilter, decks: [Deck], card: Card) -> Bool {
-    guard card.deletedAt == nil else {
+    guard card.isReviewable else {
         return false
     }
 
@@ -497,7 +497,7 @@ func makeReviewCounts(
     return matchingCards.reduce(
         into: ReviewCounts(dueCount: 0, totalCount: 0)
     ) { result, card in
-        guard card.deletedAt == nil else {
+        guard card.isReviewable else {
             return
         }
 
@@ -530,7 +530,7 @@ func makeReviewQueueChunkLoadState(
         guard excludedCardIds.contains(card.cardId) == false else {
             return
         }
-        guard card.deletedAt == nil else {
+        guard card.isReviewable else {
             return
         }
         guard isActiveReviewOrderBucket(bucket: makeReviewOrderRank(card: card, now: now).bucket) else {

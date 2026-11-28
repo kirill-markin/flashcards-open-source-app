@@ -896,6 +896,8 @@ const paCatalog: TranslationCatalog = {
     subtitle: "ਇਸ ਵਰਕਸਪੇਸ ਲਈ ਪੋਰਟੇਬਲ ਪੈਕੇਜ ਡਾਊਨਲੋਡ ਕਰੋ.",
     workspaceUnavailable: "ਵਰਕਸਪੇਸ ਉਪਲਬਧ ਨਹੀਂ ਹੈ",
     ankiDeckNameLabel: "ਡੈੱਕ ਦਾ ਨਾਮ",
+    ankiIncludeStudyProgress: "ਪੜ੍ਹਾਈ ਦੀ ਪ੍ਰਗਤੀ ਸ਼ਾਮਲ ਕਰੋ",
+    ankiIncludeStudyProgressDescription: "ਦੁਹਰਾਈ ਦੀ ਸਮਾਂ-ਸਾਰਣੀ ਅਤੇ ਇਤਿਹਾਸ ਨਿਰਯਾਤ ਕਰਦਾ ਹੈ।",
     ankiEmptySelection: "ਨਿਰਯਾਤ ਕਰਨ ਲਈ ਕੋਈ ਕਾਰਡ ਨਹੀਂ ਹੈ। ਚੁਣੇ ਹੋਏ ਟੈਗ ਬਦਲੋ ਜਾਂ ਕਾਰਡ ਸ਼ਾਮਲ ਕਰੋ।",
     packageDescription: "ਡਾਊਨਲੋਡ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਸਰਗਰਮ ਕਾਰਡ, ਮੈਟਾਡਾਟਾ, ਟੈਗ ਅਤੇ ਹਵਾਲੇ ਵਾਲਾ ਮੀਡੀਆ ਵੇਖੋ.",
     packageExportSuccess: "{{filename}} ਦਾ ਡਾਊਨਲੋਡ ਸ਼ੁਰੂ ਹੋ ਗਿਆ.",
@@ -941,7 +943,7 @@ const paCatalog: TranslationCatalog = {
       start: "ਆਯਾਤ ਸ਼ੁਰੂ ਕਰੋ",
       invalidFile: "“{{file}}” ਵਰਤੋਂਯੋਗ {{source}} ਨਿਰਯਾਤ ਫ਼ਾਈਲ ਨਹੀਂ ਹੈ। ਅਜਿਹੀ {{formats}} ਫ਼ਾਈਲ ਚੁਣੋ ਜੋ ਖਾਲੀ ਨਾ ਹੋਵੇ।",
       otherInvalidFile: "“{{file}}” ਸਮਰਥਿਤ ਫ਼ਾਈਲ ਨਹੀਂ ਹੈ। ਅਜਿਹੀ {{formats}} ਫ਼ਾਈਲ ਚੁਣੋ ਜੋ ਖਾਲੀ ਨਾ ਹੋਵੇ।",
-      fileTooLarge: "“{{file}}” ਦਾ ਆਕਾਰ {{limit}} MiB ਤੋਂ ਵੱਧ ਹੈ। ਛੋਟੀ ਨਿਰਯਾਤ ਫ਼ਾਈਲ ਚੁਣੋ।",
+      fileTooLarge: "“{{file}}” ਦਾ ਆਕਾਰ {{limit}} MB ਤੋਂ ਵੱਧ ਹੈ। ਛੋਟੀ ਨਿਰਯਾਤ ਫ਼ਾਈਲ ਚੁਣੋ।",
       request: "{{source}} ਤੋਂ ਕਾਰਡ ਇਸ ਵਰਕਸਪੇਸ ਵਿੱਚ ਆਯਾਤ ਕਰੋ।",
       otherRequest: "ਨੱਥੀ ਕੀਤੀਆਂ ਫ਼ਾਈਲਾਂ ਤੋਂ ਕਾਰਡ ਇਸ ਵਰਕਸਪੇਸ ਵਿੱਚ ਆਯਾਤ ਕਰੋ।",
       chatChanged: "ਸਰਗਰਮ ਚੈਟ ਬਦਲ ਗਈ ਹੈ। ਲਾਇਬ੍ਰੇਰੀ ਵਿੱਚ ਵਾਪਸ ਜਾ ਕੇ ਆਯਾਤ ਮੁੜ ਸ਼ੁਰੂ ਕਰੋ।",
@@ -1348,6 +1350,10 @@ const paCatalog: TranslationCatalog = {
     title: "ਕਾਰਡ",
   },
   cardForm: {
+    status: {
+      active: "ਸਰਗਰਮ",
+      suspended: "ਮੁਲਤਵੀ",
+    },
     actions: {
       back: "ਵਾਪਸ",
       delete: "ਕਾਰਡ ਮਿਟਾਓ",

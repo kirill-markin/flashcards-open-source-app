@@ -785,7 +785,8 @@ class AppGraph(
         signedPutUploader = OkHttpSignedPutUploader(okHttpClient = okHttpClient),
         historyStore = aiChatHistoryStore,
         aiChatPreferencesStore = aiChatPreferencesStore,
-        ownOpenAiKeyStore = ownOpenAiKeyStore
+        ownOpenAiKeyStore = ownOpenAiKeyStore,
+        analytics = analytics
     )
     val startupState: StateFlow<AppStartupState> = startupStateMutable.asStateFlow()
 

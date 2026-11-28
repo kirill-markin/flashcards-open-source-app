@@ -110,6 +110,18 @@ struct LocalDatabaseMigrator {
             case 24:
                 try self.migrateSchemaVersion24To25()
                 schemaVersion = 25
+            case 25:
+                try self.migrateSchemaVersion25To26()
+                schemaVersion = 26
+            case 26:
+                try self.migrateSchemaVersion26To27()
+                schemaVersion = 27
+            case 27:
+                try self.migrateSchemaVersion27To28()
+                schemaVersion = 28
+            case 28:
+                try self.migrateSchemaVersion28To29()
+                schemaVersion = 29
             default:
                 throw LocalStoreError.database("Unsupported local schema version: \(schemaVersion)")
             }
@@ -1098,6 +1110,69 @@ struct LocalDatabaseMigrator {
             """,
             errorContext: "Failed to migrate first review onboarding"
         )
+    }
+
+    private func migrateSchemaVersion25To26() throws {
+        try self.core.inTransaction {
+            if try self.core.columnExists(tableName: "cards", columnName: "status") == false {
+                try self.core.execute(
+                    sql: "ALTER TABLE main.cards ADD COLUMN status \(LocalDatabaseSchema.cardStatusColumnSQL)",
+                    values: []
+                )
+            }
+            if try self.core.columnExists(tableName: "sync_state", columnName: "needs_card_status_hydration") == false {
+                try self.core.execute(
+                    sql: "ALTER TABLE main.sync_state ADD COLUMN needs_card_status_hydration \(LocalDatabaseSchema.cardStatusHydrationColumnSQL)",
+                    values: []
+                )
+                try self.core.execute(
+                    sql: "UPDATE main.sync_state SET needs_card_status_hydration = 1 WHERE last_applied_hot_change_id > 0 OR has_hydrated_hot_state = 1",
+                    values: []
+                )
+            }
+            try self.core.executeScript(
+                sql: """
+                DROP INDEX IF EXISTS main.idx_cards_workspace_due_millis_active;
+                DROP INDEX IF EXISTS main.idx_cards_workspace_new_due_active;
+                DROP INDEX IF EXISTS main.idx_cards_workspace_fsrs_last_reviewed_millis_due_active;
+                \(LocalDatabaseSchema.reviewIndexesSQL)
+                """,
+                errorContext: "Failed to rebuild local review eligibility indexes"
+            )
+        }
+    }
+
+    private func migrateSchemaVersion26To27() throws {
+        if try self.core.columnExists(tableName: "sync_state", columnName: "pending_remote_card_refresh_token") == false {
+            try self.core.execute(
+                sql: "ALTER TABLE main.sync_state ADD COLUMN pending_remote_card_refresh_token TEXT",
+                values: []
+            )
+        }
+    }
+
+    private func migrateSchemaVersion27To28() throws {
+        try self.core.inTransaction {
+            if try self.core.columnExists(tableName: "outbox", columnName: "guest_demo_cleanup_dispatched") == false {
+                try self.core.execute(
+                    sql: "ALTER TABLE main.outbox ADD COLUMN guest_demo_cleanup_dispatched \(LocalDatabaseSchema.guestDemoCleanupDispatchedColumnSQL)",
+                    values: []
+                )
+                try self.core.execute(
+                    sql: "UPDATE main.outbox SET guest_demo_cleanup_dispatched = 1 WHERE operation_type = ? AND attempt_count > 0",
+                    values: [.text(SyncAction.deleteGuestDemo.rawValue)]
+                )
+            }
+        }
+    }
+
+    private func migrateSchemaVersion28To29() throws {
+        if try self.core.columnExists(tableName: "sync_state", columnName: "review_schedule_acknowledgement_token") == false {
+            try self.core.execute(
+                sql: "ALTER TABLE main.sync_state ADD COLUMN review_schedule_acknowledgement_token TEXT",
+                values: []
+            )
+        }
     }
 
     private func loadSchemaVersion() throws -> Int {

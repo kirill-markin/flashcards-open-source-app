@@ -5,6 +5,7 @@ import {
   createChatActiveRun,
   createChatSnapshot,
   createNewChatSessionMock,
+  listOutboxRecordsMock,
   queryChatComposerInput,
   readStoredDraftInputText,
   setupChatPanelTest,
@@ -50,6 +51,28 @@ describe("ChatPanel send preflight lifecycle", () => {
     resolveStartRun?.();
     await flushAsync();
     await flushAsync();
+  });
+
+  it.each([
+    ["delete_guest_demo", 1],
+    ["upsert", 0],
+  ])("checks pending %s before sending without Web Locks", async (action, sends) => {
+    const originalLocks = Object.getOwnPropertyDescriptor(navigator, "locks");
+    Object.defineProperty(navigator, "locks", { configurable: true, value: undefined });
+    try {
+      listOutboxRecordsMock.mockResolvedValue([{ operation: { action } }]);
+      await renderChatPanel();
+      await flushAsync();
+      await sendMessage("hello");
+      await flushAsync();
+      expect(startChatRunMock).toHaveBeenCalledTimes(sends);
+    } finally {
+      if (originalLocks === undefined) {
+        Reflect.deleteProperty(navigator, "locks");
+      } else {
+        Object.defineProperty(navigator, "locks", originalLocks);
+      }
+    }
   });
 
   it("clears the composer immediately while turn acceptance is still in flight", async () => {

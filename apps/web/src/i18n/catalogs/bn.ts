@@ -896,6 +896,8 @@ const bnCatalog: TranslationCatalog = {
     subtitle: "এই কর্মক্ষেত্রের জন্য একটি পোর্টেবল প্যাকেজ ডাউনলোড করুন।",
     workspaceUnavailable: "কর্মক্ষেত্র উপলভ্য নয়",
     ankiDeckNameLabel: "ডেকের নাম",
+    ankiIncludeStudyProgress: "পড়াশোনার অগ্রগতি অন্তর্ভুক্ত করুন",
+    ankiIncludeStudyProgressDescription: "রিভিউয়ের সময়সূচি ও ইতিহাস এক্সপোর্ট করে।",
     ankiEmptySelection: "রপ্তানি করার মতো কোনো কার্ড নেই। নির্বাচিত ট্যাগ বদলান বা কার্ড যোগ করুন।",
     packageDescription: "ডাউনলোড করার আগে সক্রিয় কার্ড, মেটাডেটা, ট্যাগ ও উল্লেখিত মিডিয়ার পূর্বরূপ দেখুন।",
     packageExportSuccess: "{{filename}} ডাউনলোড শুরু হয়েছে।",
@@ -941,7 +943,7 @@ const bnCatalog: TranslationCatalog = {
       start: "আমদানি শুরু করুন",
       invalidFile: "“{{file}}” ব্যবহারযোগ্য {{source}} এক্সপোর্ট নয়। একটি খালি নয় এমন {{formats}} ফাইল বেছে নিন।",
       otherInvalidFile: "“{{file}}” সমর্থিত ফাইল নয়। একটি খালি নয় এমন {{formats}} ফাইল বেছে নিন।",
-      fileTooLarge: "“{{file}}” ফাইলটি {{limit}} MiB-এর চেয়ে বড়। ছোট একটি এক্সপোর্ট ফাইল বেছে নিন।",
+      fileTooLarge: "“{{file}}” ফাইলটি {{limit}} MB-এর চেয়ে বড়। ছোট একটি এক্সপোর্ট ফাইল বেছে নিন।",
       request: "{{source}} থেকে কার্ড এই ওয়ার্কস্পেসে আমদানি করুন।",
       otherRequest: "সংযুক্ত ফাইলগুলো থেকে কার্ড এই ওয়ার্কস্পেসে আমদানি করুন।",
       chatChanged: "সক্রিয় চ্যাট বদলে গেছে। লাইব্রেরিতে ফিরে আবার আমদানি শুরু করুন।",
@@ -1348,6 +1350,10 @@ const bnCatalog: TranslationCatalog = {
     title: "কার্ড",
   },
   cardForm: {
+    status: {
+      active: "সক্রিয়",
+      suspended: "স্থগিত",
+    },
     actions: {
       back: "ফিরে যান",
       delete: "কার্ড মুছুন",

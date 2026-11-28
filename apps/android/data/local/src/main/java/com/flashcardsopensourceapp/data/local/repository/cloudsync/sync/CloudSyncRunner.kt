@@ -3,9 +3,12 @@ package com.flashcardsopensourceapp.data.local.repository.cloudsync.sync
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
 import com.flashcardsopensourceapp.data.local.cloud.sync.PendingLocalHotEntityKey
+import com.flashcardsopensourceapp.data.local.cloud.sync.outboxBatchLimit
+import com.flashcardsopensourceapp.data.local.cloud.wire.buildGuestDemoCleanupPayloadJson
 import com.flashcardsopensourceapp.data.local.cloud.wire.putNullableDouble
 import com.flashcardsopensourceapp.data.local.cloud.wire.putNullableInt
 import com.flashcardsopensourceapp.data.local.cloud.wire.putNullableString
+import com.flashcardsopensourceapp.data.local.cloud.wire.toRemoteValue
 import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteBootstrapPullResponse
 import com.flashcardsopensourceapp.data.local.cloud.sync.SyncLocalStore
 import com.flashcardsopensourceapp.data.local.cloud.identity.syncWorkspaceForkRequiredErrorCode
@@ -19,6 +22,8 @@ import com.flashcardsopensourceapp.data.local.cloud.wire.buildLegacySyncDeckFilt
 import com.flashcardsopensourceapp.data.local.repository.SyncBlockedException
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.isCloudIdentityConflictError
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -76,10 +81,16 @@ internal suspend fun runCloudSyncCore(
             val hasHydratedReviewHistory = bootstrapState.hasHydratedReviewHistory
             workspaceForkRecoveryState = bootstrapState.workspaceForkRecoveryState
 
-            var outboxEntries = syncLocalStore.loadOutboxEntries(workspaceId)
-            while (outboxEntries.isNotEmpty()) {
-                try {
-                    val pushResponse = remoteService.push(
+            val acknowledgedStatusOperations = mutableMapOf<String, MutableSet<String>>()
+            val retainedStatusOperationIds = mutableSetOf<String>()
+            var pushFailure: CloudRemoteException? = null
+            while (true) {
+                val batch = syncLocalStore.claimOutboxPushBatch(workspaceId, retainedStatusOperationIds)
+                val outboxEntries = batch.entries
+                if (outboxEntries.isEmpty()) break
+
+                val pushResponse = try {
+                    remoteService.push(
                         apiBaseUrl = syncSession.apiBaseUrl,
                         authorizationHeader = syncSession.authorizationHeader,
                         workspaceId = workspaceId,
@@ -89,17 +100,20 @@ internal suspend fun runCloudSyncCore(
                             appVersion = appVersion
                         )
                     )
-                    val acknowledgedOperationIds = pushResponse.operations.map { result -> result.operationId }
-                    if (bootstrapState.hasSkippedBootstrapHotRows && acknowledgedOperationIds.isEmpty()) {
-                        throw IllegalStateException(
-                            "Cloud push acknowledged no outbox operations while replaying skipped bootstrap rows " +
-                                "for workspace '$workspaceId'."
-                        )
-                    }
-                    syncLocalStore.deleteOutboxEntries(acknowledgedOperationIds)
-                } catch (error: CancellationException) {
-                    throw error
                 } catch (error: Exception) {
+                    val refusal = (if (error is CancellationException) error.cause else error) as? CloudRemoteException
+                    if (refusal?.statusCode == 401 && batch.firstGuestDemoCleanupOperationIds.isNotEmpty()) {
+                        syncLocalStore.recordRefusedOutboxPush(
+                            workspaceId = workspaceId,
+                            operationIds = outboxEntries.map(PersistedOutboxEntry::operationId),
+                            firstCleanupIds = batch.firstGuestDemoCleanupOperationIds,
+                            errorMessage = refusal.message ?: "Cloud push was refused with HTTP 401."
+                        )
+                        if (error !is CancellationException) currentCoroutineContext().ensureActive()
+                        throw error
+                    }
+                    if (error is CancellationException) throw error
+
                     val recoveredState = recoverWorkspaceForkConflictIfNeeded(
                         workspaceId = workspaceId,
                         syncLocalStore = syncLocalStore,
@@ -119,33 +133,70 @@ internal suspend fun runCloudSyncCore(
                     )
                     throw error
                 }
-                if (bootstrapState.hasSkippedBootstrapHotRows.not()) {
+
+                val submittedById = outboxEntries.associateBy(PersistedOutboxEntry::operationId)
+                val acknowledgedIds = pushResponse.operations.mapNotNullTo(mutableSetOf()) { result ->
+                    val submitted = submittedById[result.operationId]?.operation ?: return@mapNotNullTo null
+                    submitted.operationId.takeIf {
+                        result.operationId !in pushResponse.operationFailures &&
+                            (result.entityType == null || result.entityType == submitted.entityType.toRemoteValue()) &&
+                            (result.entityId == null || result.entityId == submitted.entityId)
+                    }
+                }
+                val (acknowledged, unacknowledged) = outboxEntries.partition { entry -> entry.operationId in acknowledgedIds }
+                val (acknowledgedStatuses, acknowledgedOther) = acknowledged.partition { entry ->
+                    (entry.operation.payload as? SyncOperationPayload.Card)?.payload?.status != null
+                }
+                for (entry in acknowledgedStatuses) {
+                    acknowledgedStatusOperations.getOrPut(entry.operation.entityId, ::mutableSetOf).add(entry.operationId)
+                    retainedStatusOperationIds.add(entry.operationId)
+                }
+                syncLocalStore.deleteOutboxEntries(acknowledgedOther.map(PersistedOutboxEntry::operationId))
+                if (unacknowledged.isNotEmpty()) {
+                    val details = unacknowledged.joinToString(" ") { entry ->
+                        val reason = pushResponse.operationFailures[entry.operationId] ?: "No matching acknowledgment."
+                        "Operation '${entry.operationId}' failed. $reason"
+                    }
+                    val message = "Cloud push failed for workspace '$workspaceId'. It still has ${unacknowledged.size} " +
+                        "pending local sync operation(s) from this batch. $details"
+                    syncLocalStore.markOutboxEntriesFailed(unacknowledged.map(PersistedOutboxEntry::operationId), message)
+                    pushFailure = CloudRemoteException(
+                        message = message,
+                        statusCode = 200,
+                        responseBody = null,
+                        errorCode = null,
+                        requestId = null,
+                        syncConflict = null,
+                        androidObservationAlreadyCaptured = false
+                    )
                     break
                 }
-                outboxEntries = syncLocalStore.loadOutboxEntries(workspaceId)
+                if (!bootstrapState.hasSkippedBootstrapHotRows &&
+                    (retainedStatusOperationIds.isEmpty() || outboxEntries.size < outboxBatchLimit)
+                ) {
+                    break
+                }
             }
 
-            var hasMoreHotChanges = true
-            while (hasMoreHotChanges) {
-                val pullResponse = remoteService.pull(
-                    apiBaseUrl = syncSession.apiBaseUrl,
-                    authorizationHeader = syncSession.authorizationHeader,
+            lastHotCursor = try {
+                pullAndReconcileHotState(
+                    cloudSettings = cloudSettings,
                     workspaceId = workspaceId,
-                    body = JSONObject()
-                        .put("installationId", cloudSettings.installationId)
-                        .put("platform", androidClientPlatform)
-                        .put("appVersion", appVersion)
-                        .put("afterHotChangeId", lastHotCursor)
-                        .put("limit", syncPullPageLimit)
-                        .put("includeMediaAssets", true)
+                    syncSession = syncSession,
+                    appVersion = appVersion,
+                    remoteService = remoteService,
+                    syncLocalStore = syncLocalStore,
+                    startingCursor = lastHotCursor,
+                    acknowledgedStatusOperations = acknowledgedStatusOperations,
+                    preservePendingRows = pushFailure != null
                 )
-                syncLocalStore.applyPullChanges(workspaceId, pullResponse.changes)
-                pullResponse.entitlement?.let { entitlement ->
-                    syncLocalStore.saveEntitlement(entitlement = entitlement)
-                }
-                lastHotCursor = pullResponse.nextHotChangeId
-                hasMoreHotChanges = pullResponse.hasMore
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                pushFailure?.let(error::addSuppressed)
+                throw error
             }
+            pushFailure?.let { throw it }
             if (bootstrapState.hasSkippedBootstrapHotRows) {
                 hasHydratedHotState = true
             }
@@ -186,6 +237,129 @@ internal suspend fun runCloudSyncCore(
         }
         throw error
     }
+}
+
+private suspend fun pullAndReconcileHotState(
+    cloudSettings: CloudSettings,
+    workspaceId: String,
+    syncSession: CloudSyncSession,
+    appVersion: String,
+    remoteService: CloudRemoteGateway,
+    syncLocalStore: SyncLocalStore,
+    startingCursor: Long,
+    acknowledgedStatusOperations: Map<String, Set<String>>,
+    preservePendingRows: Boolean
+): Long {
+    val unreconciledStatuses = acknowledgedStatusOperations.toMutableMap()
+    var lastHotCursor = startingCursor
+    var hasMoreHotChanges = true
+    var refreshedExpiredCursor = false
+    while (hasMoreHotChanges) {
+        val pullResponse = try {
+            remoteService.pull(
+                apiBaseUrl = syncSession.apiBaseUrl,
+                authorizationHeader = syncSession.authorizationHeader,
+                workspaceId = workspaceId,
+                body = JSONObject()
+                    .put("installationId", cloudSettings.installationId)
+                    .put("platform", androidClientPlatform)
+                    .put("appVersion", appVersion)
+                    .put("afterHotChangeId", lastHotCursor)
+                    .put("limit", syncPullPageLimit)
+                    .put("includeMediaAssets", true)
+            )
+        } catch (error: CloudRemoteException) {
+            if (error.errorCode != "SYNC_BOOTSTRAP_REQUIRED" || refreshedExpiredCursor) {
+                throw error
+            }
+            lastHotCursor = refreshCanonicalHotStateFromBootstrap(
+                cloudSettings = cloudSettings,
+                workspaceId = workspaceId,
+                syncSession = syncSession,
+                appVersion = appVersion,
+                remoteService = remoteService,
+                syncLocalStore = syncLocalStore,
+                unreconciledStatuses = unreconciledStatuses,
+                refreshAllHotState = true
+            )
+            refreshedExpiredCursor = true
+            continue
+        }
+        val observedStatusCards = syncLocalStore.applyPullChanges(
+            workspaceId = workspaceId,
+            changes = pullResponse.changes,
+            acknowledgedStatusOperations = unreconciledStatuses,
+            preservePendingRows = preservePendingRows
+        )
+        unreconciledStatuses.keys.removeAll(observedStatusCards)
+        pullResponse.entitlement?.let { entitlement ->
+            syncLocalStore.saveEntitlement(entitlement = entitlement)
+        }
+        lastHotCursor = pullResponse.nextHotChangeId
+        hasMoreHotChanges = pullResponse.hasMore
+    }
+
+    if (unreconciledStatuses.isNotEmpty()) {
+        refreshCanonicalHotStateFromBootstrap(
+            cloudSettings = cloudSettings,
+            workspaceId = workspaceId,
+            syncSession = syncSession,
+            appVersion = appVersion,
+            remoteService = remoteService,
+            syncLocalStore = syncLocalStore,
+            unreconciledStatuses = unreconciledStatuses,
+            refreshAllHotState = false
+        )
+    }
+
+    return lastHotCursor
+}
+
+private suspend fun refreshCanonicalHotStateFromBootstrap(
+    cloudSettings: CloudSettings,
+    workspaceId: String,
+    syncSession: CloudSyncSession,
+    appVersion: String,
+    remoteService: CloudRemoteGateway,
+    syncLocalStore: SyncLocalStore,
+    unreconciledStatuses: MutableMap<String, Set<String>>,
+    refreshAllHotState: Boolean
+): Long {
+    var nextCursor: String? = null
+    var page: RemoteBootstrapPullResponse
+    do {
+        val cursor = nextCursor
+        page = remoteService.bootstrapPull(
+            apiBaseUrl = syncSession.apiBaseUrl,
+            authorizationHeader = syncSession.authorizationHeader,
+            workspaceId = workspaceId,
+            body = if (cursor == null) {
+                buildInitialBootstrapPullRequest(cloudSettings.installationId, appVersion, bootstrapPageLimit)
+            } else {
+                buildPagedBootstrapPullRequest(cloudSettings.installationId, appVersion, cursor, bootstrapPageLimit)
+            }
+        )
+        val observedStatusCards = syncLocalStore.applyStatusReconciliationBootstrapEntries(
+            workspaceId = workspaceId,
+            entries = page.entries,
+            acknowledgedStatusOperations = unreconciledStatuses,
+            refreshAllHotState = refreshAllHotState
+        )
+        unreconciledStatuses.keys.removeAll(observedStatusCards)
+        nextCursor = if (page.hasMore) {
+            checkNotNull(page.nextCursor) { "Cloud bootstrap for workspace '$workspaceId' returned no next cursor." }
+                .also { next -> check(next != cursor) { "Cloud bootstrap for workspace '$workspaceId' repeated its cursor." } }
+        } else {
+            null
+        }
+    } while (nextCursor != null && (refreshAllHotState || unreconciledStatuses.isNotEmpty()))
+
+    syncLocalStore.reconcileMissingStatusCards(
+        workspaceId = workspaceId,
+        acknowledgedStatusOperations = unreconciledStatuses
+    )
+    unreconciledStatuses.clear()
+    return page.bootstrapHotChangeId
 }
 
 internal data class CloudSyncSession(
@@ -693,6 +867,7 @@ private fun buildPushRequest(
                             .put("entityId", entry.operation.entityId)
                             .put("action", entry.operation.action.toRemoteValue())
                             .put("clientUpdatedAt", entry.operation.clientUpdatedAt)
+                            .apply { if (entry.operation.statusOnly) put("statusOnly", true) }
                             .put("payload", buildOperationPayload(entry.operation.payload))
                     )
                 }
@@ -704,6 +879,7 @@ private fun buildOperationPayload(payload: SyncOperationPayload): JSONObject {
     return when (payload) {
         is SyncOperationPayload.Card -> JSONObject()
             .put("cardId", payload.payload.cardId)
+            .put("status", payload.payload.status?.wireValue)
             .put("frontText", payload.payload.frontText)
             .put("backText", payload.payload.backText)
             .put("cardType", payload.payload.cardType)
@@ -722,6 +898,8 @@ private fun buildOperationPayload(payload: SyncOperationPayload): JSONObject {
             .putNullableString("fsrsLastReviewedAt", payload.payload.fsrsLastReviewedAt)
             .putNullableInt("fsrsScheduledDays", payload.payload.fsrsScheduledDays)
             .putNullableString("deletedAt", payload.payload.deletedAt)
+
+        is SyncOperationPayload.GuestDemoCleanup -> buildGuestDemoCleanupPayloadJson(payload)
 
         is SyncOperationPayload.Deck -> JSONObject()
             .put("deckId", payload.payload.deckId)
@@ -760,21 +938,4 @@ private fun buildOperationPayload(payload: SyncOperationPayload): JSONObject {
 
 private fun buildDeckFilterDefinitionJson(filterDefinition: com.flashcardsopensourceapp.data.local.model.cards.DeckFilterDefinition): JSONObject {
     return buildLegacySyncDeckFilterDefinitionJsonObject(filterDefinition = filterDefinition)
-}
-
-private fun com.flashcardsopensourceapp.data.local.model.sync.SyncEntityType.toRemoteValue(): String {
-    return when (this) {
-        com.flashcardsopensourceapp.data.local.model.sync.SyncEntityType.CARD -> "card"
-        com.flashcardsopensourceapp.data.local.model.sync.SyncEntityType.DECK -> "deck"
-        com.flashcardsopensourceapp.data.local.model.sync.SyncEntityType.WORKSPACE_SCHEDULER_SETTINGS -> "workspace_scheduler_settings"
-        com.flashcardsopensourceapp.data.local.model.sync.SyncEntityType.MEDIA_ASSET -> "media_asset"
-        com.flashcardsopensourceapp.data.local.model.sync.SyncEntityType.REVIEW_EVENT -> "review_event"
-    }
-}
-
-private fun com.flashcardsopensourceapp.data.local.model.sync.SyncAction.toRemoteValue(): String {
-    return when (this) {
-        com.flashcardsopensourceapp.data.local.model.sync.SyncAction.UPSERT -> "upsert"
-        com.flashcardsopensourceapp.data.local.model.sync.SyncAction.APPEND -> "append"
-    }
 }

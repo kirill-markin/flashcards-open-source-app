@@ -11,7 +11,8 @@ class CardEditorDraftSnapshotTest {
             frontText = "  New front  ",
             backText = "  New back  ",
             selectedTags = listOf("  ai  ", "flashcards"),
-            referenceTags = listOf("AI", "Flashcards")
+            referenceTags = listOf("AI", "Flashcards"),
+            status = null
         )
 
         assertEquals(

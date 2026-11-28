@@ -32,6 +32,9 @@ struct AIChatView: View {
     @State var isCameraPresented: Bool
     @State var isFileImporterPresented: Bool
     @State var isPhotoPickerPresented: Bool
+    @State var fileImporterScope: AIChatAttachmentTransferScope?
+    @State var photoPickerScope: AIChatAttachmentTransferScope?
+    @State var cameraPickerScope: AIChatAttachmentTransferScope?
     @State var selectedPhotoItem: PhotosPickerItem?
     @State var isDropTargeted: Bool
     @State var isComposerDropHovering: Bool
@@ -95,15 +98,16 @@ struct AIChatView: View {
                 selection: Binding(
                     get: { self.selectedPhotoItem },
                     set: { item in
-                        guard self.selectedPhotoItem != item else { return }
+                        guard let item, let pickerScope = self.photoPickerScope else { return }
+                        self.photoPickerScope = nil
+                        guard self.isAttachmentTransferScopeCurrent(scope: pickerScope) else { return }
+
                         self.selectedPhotoItem = item
-                        if let item {
-                            let started = self.loadAttachmentTransfer { scope in
-                                await self.handleSelectedPhotoItem(item, scope: scope)
-                            }
-                            if started == false {
-                                self.selectedPhotoItem = nil
-                            }
+                        let started = self.loadAttachmentTransfer { scope in
+                            await self.handleSelectedPhotoItem(item, scope: scope)
+                        }
+                        if started == false {
+                            self.selectedPhotoItem = nil
                         }
                     }
                 ),
@@ -1211,6 +1215,9 @@ struct AIChatView: View {
             self.isCameraPresented = false
             self.isFileImporterPresented = false
             self.isPhotoPickerPresented = false
+            self.fileImporterScope = nil
+            self.photoPickerScope = nil
+            self.cameraPickerScope = nil
             self.selectedPhotoItem = nil
             self.dismissComposerFocus()
             self.syncChatSurface(refreshConsent: false)
@@ -1326,15 +1333,19 @@ struct AIChatView: View {
     }
 
     func handleCameraCapture(data: Data) {
-        self.isCameraPresented = false
-        self.handleCapturedPhotoData(data)
+        let scope = self.cameraPickerScope
+        self.handleCameraCancel()
+        guard let scope, self.isAttachmentTransferScopeCurrent(scope: scope) else { return }
+        self.handleCapturedPhotoData(data, scope: scope)
     }
 
     /// The capture itself failed, so the camera half of the attachment pair ends here rather than in
     /// `handleCapturedPhotoData`. The picker raises errors of its own, which the mapping cannot tell
     /// apart, so these land on the catch-all reason.
     func handleCameraFailure(error: Error) {
-        self.isCameraPresented = false
+        let scope = self.cameraPickerScope
+        self.handleCameraCancel()
+        guard let scope, self.canPresentAttachmentTransferError(scope: scope) else { return }
         Analytics.track(
             .mediaUploadFailed(reason: analyticsMediaUploadFailureReason(error: error)),
             screen: .ai
@@ -1345,15 +1356,24 @@ struct AIChatView: View {
     /// Closing the camera without taking a photo reports nothing: no attachment was attempted, and
     /// the catalog's `cancelled` is a stopped upload rather than a picker somebody backed out of.
     func handleCameraCancel() {
+        self.cameraPickerScope = nil
         self.isCameraPresented = false
     }
 
     func handleFileImportResult(result: Result<[URL], Error>) {
+        let scope = self.fileImporterScope
+        self.fileImporterScope = nil
+        guard let scope, self.isAttachmentTransferScopeCurrent(scope: scope) else { return }
+
         switch result {
         case .success(let urls):
             self.handleImportedFiles(urls)
         case .failure(let error):
-            self.handleFileImportFailure(error)
+            guard !isRequestCancellationError(error: error) else { return }
+            Analytics.track(.chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: nil), screen: .ai)
+            if self.canPresentAttachmentTransferError(scope: scope) {
+                self.handleFileImportFailure(error)
+            }
         }
     }
 

@@ -41,6 +41,12 @@ interface OutboxDao {
     @Query("SELECT * FROM outbox_entries WHERE workspaceId = :workspaceId ORDER BY createdAtMillis ASC, rowid ASC LIMIT :limit")
     suspend fun loadOutboxEntries(workspaceId: String, limit: Int): List<OutboxEntryEntity>
 
+    @Query("SELECT * FROM outbox_entries WHERE workspaceId = :workspaceId AND outboxEntryId IN (:operationIds)")
+    suspend fun loadOutboxEntriesByIds(workspaceId: String, operationIds: List<String>): List<OutboxEntryEntity>
+
+    @Query("UPDATE outbox_entries SET payloadJson = :payloadJson WHERE outboxEntryId = :operationId")
+    suspend fun updateOutboxPayload(operationId: String, payloadJson: String)
+
     @Query(
         """
         SELECT
@@ -78,6 +84,15 @@ interface OutboxDao {
         operationType: String,
         limit: Int
     ): Flow<List<LocalSyncDiagnosticsOutboxProblemRow>>
+
+    @Query(
+        """
+        SELECT * FROM outbox_entries
+        WHERE workspaceId = :workspaceId AND entityType = 'card' AND entityId IN (:cardIds)
+        ORDER BY createdAtMillis ASC, rowid ASC
+        """
+    )
+    suspend fun loadCardOutboxEntries(workspaceId: String, cardIds: List<String>): List<OutboxEntryEntity>
 
     @Query("SELECT * FROM outbox_entries WHERE workspaceId = :workspaceId ORDER BY createdAtMillis ASC, rowid ASC")
     suspend fun loadAllOutboxEntries(workspaceId: String): List<OutboxEntryEntity>

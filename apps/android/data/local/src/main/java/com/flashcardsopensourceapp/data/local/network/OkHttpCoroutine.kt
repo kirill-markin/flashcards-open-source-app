@@ -7,7 +7,9 @@ import okhttp3.Response
 import java.io.IOException
 import kotlin.coroutines.resumeWithException
 
-internal suspend fun Call.awaitOkHttpResponse(): Response {
+internal suspend fun Call.awaitOkHttpResponse(
+    onResponseHeaders: (Response) -> Unit = {}
+): Response {
     return suspendCancellableCoroutine { continuation ->
         continuation.invokeOnCancellation {
             cancel()
@@ -20,6 +22,7 @@ internal suspend fun Call.awaitOkHttpResponse(): Response {
             }
 
             override fun onResponse(call: Call, response: Response) {
+                onResponseHeaders(response)
                 if (continuation.isActive.not()) {
                     response.close()
                     return

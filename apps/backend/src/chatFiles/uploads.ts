@@ -4,24 +4,26 @@
  * in an `upload` part of `POST /chat`. The turn validates the bytes like an inline attachment and stores
  * them as a session file.
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   assertChatUploadAttachmentBytes,
   normalizeChatUploadAttachmentType,
+  readKnownChatFileExtension,
   type ChatUploadAttachmentType,
 } from "../chat/attachmentPolicy";
 import type { UploadContentPart } from "../chat/types";
+import { writeCloudWatchRecord } from "../observability/cloudWatch";
+import type { BackendObservationScope } from "../observability/sentry";
 import { HttpError } from "../shared/errors";
-import type { DecodedChatAttachment } from "./attachments";
 import {
   buildChatFileUploadS3Key,
   createChatFileUploadPutUrl,
-  getChatFileObjectBytes,
+  readChatFileObjectInto,
   headChatFileObjectSize,
 } from "./storage";
 
 const mebibyte = 1024 * 1024;
-const chatFileUploadMaximumBytes = 30 * mebibyte;
+const chatFileUploadMaximumBytes = 100 * mebibyte;
 /** An image travels base64-encoded in every later model call of its session, so it gets the cap `view_file` applies. */
 const chatImageUploadMaximumBytes = 10 * mebibyte;
 /** For the same reason a turn's uploaded images share a budget; inline images are bounded by the `POST /chat` body. */
@@ -108,7 +110,27 @@ export async function createChatFileUpload(
   };
 }
 
-export async function headChatFileUpload(userId: string, part: UploadContentPart): Promise<StagedChatFileUpload> {
+export function reportFailedChatFileHandoff(
+  attachment: StagedChatFileUpload,
+  error: unknown,
+  observationScope: BackendObservationScope,
+): void {
+  writeCloudWatchRecord({
+    action: "chat_file_upload_handoff_failed",
+    scope: observationScope,
+    details: {
+      sizeBytes: attachment.sizeBytes,
+      fileExtension: readKnownChatFileExtension(attachment.fileName),
+      errorClass: error instanceof Error ? error.name : "UnknownError",
+    },
+  }, "breadcrumb");
+}
+
+export async function headChatFileUpload(
+  userId: string,
+  part: UploadContentPart,
+  observationScope: BackendObservationScope,
+): Promise<StagedChatFileUpload> {
   const attachmentType = normalizeChatUploadAttachmentType(part.fileName, part.mediaType);
   const s3Key = buildChatFileUploadS3Key(userId, part.uploadId);
   const sizeBytes = await headChatFileObjectSize(s3Key);
@@ -120,16 +142,18 @@ export async function headChatFileUpload(userId: string, part: UploadContentPart
     );
   }
 
-  assertChatFileUploadSize(attachmentType, sizeBytes);
-  return { type: "upload", fileName: part.fileName, attachmentType, s3Key, sizeBytes };
+  const upload: StagedChatFileUpload = { type: "upload", fileName: part.fileName, attachmentType, s3Key, sizeBytes };
+  try {
+    assertChatFileUploadSize(attachmentType, sizeBytes);
+  } catch (error) {
+    reportFailedChatFileHandoff(upload, error, observationScope);
+    throw error;
+  }
+  return upload;
 }
 
-/** Takes the distinct uploads of one turn, since each of them becomes a session file of its own. */
-export function assertChatImageUploadsPerTurnSize(uploads: ReadonlyArray<StagedChatFileUpload>): void {
-  const imageBytes = uploads.reduce(
-    (total, upload) => upload.attachmentType.type === "image" ? total + upload.sizeBytes : total,
-    0,
-  );
+export function assertChatImageUploadsPerTurnSize(imageSizes: ReadonlyArray<number>): void {
+  const imageBytes = imageSizes.reduce((total, sizeBytes) => total + sizeBytes, 0);
   if (imageBytes > chatImageUploadsPerTurnMaximumBytes) {
     throw new HttpError(
       400,
@@ -140,11 +164,17 @@ export function assertChatImageUploadsPerTurnSize(uploads: ReadonlyArray<StagedC
   }
 }
 
-/** The staged bytes, checked by the policy that checks an inline attachment. */
-export async function readChatFileUpload(upload: StagedChatFileUpload): Promise<DecodedChatAttachment> {
-  const bytes = await getChatFileObjectBytes(upload.s3Key);
+export type ValidatedChatFileUpload = StagedChatFileUpload & Readonly<{
+  eTag: string;
+  sha256: string;
+}>;
+
+export async function validateChatFileUpload(
+  upload: StagedChatFileUpload,
+  buffer: Buffer,
+): Promise<ValidatedChatFileUpload> {
+  const bytes = buffer.subarray(0, upload.sizeBytes);
+  const eTag = await readChatFileObjectInto(upload.s3Key, bytes);
   assertChatUploadAttachmentBytes(upload.attachmentType, bytes);
-  return upload.attachmentType.type === "image"
-    ? { type: "image", mediaType: upload.attachmentType.mediaType, bytes }
-    : { type: "file", fileName: upload.fileName, mediaType: upload.attachmentType.mediaType, bytes };
+  return { ...upload, eTag, sha256: createHash("sha256").update(bytes).digest("hex") };
 }

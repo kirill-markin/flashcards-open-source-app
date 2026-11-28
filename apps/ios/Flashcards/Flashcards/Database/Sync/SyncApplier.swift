@@ -42,25 +42,41 @@ struct SyncApplier {
 
         switch entry.payload {
         case .card(let card):
+            let outboxStore = OutboxStore(core: self.core)
             let existingCard = try cardStore.loadOptionalCardIncludingDeleted(workspaceId: workspaceId, cardId: card.cardId)
-            if let existingCard {
-                if isOwnWriteEcho(
-                    existingOperationId: existingCard.lastOperationId,
-                    existingClientUpdatedAt: existingCard.clientUpdatedAt,
-                    incomingOperationId: card.lastOperationId,
-                    incomingClientUpdatedAt: card.clientUpdatedAt
-                ) {
-                    try self.upsertRemoteCard(workspaceId: workspaceId, card: card, cardStore: cardStore)
-                    return .skipped
-                }
-                if compareLwwCard(left: existingCard, right: card) > 0 {
-                    return .skipped
-                }
+            let pendingStatus = try outboxStore.pendingCardStatus(workspaceId: workspaceId, cardId: card.cardId)
+            let status = pendingStatus ?? card.status
+            try outboxStore.rebasePendingCardReviewEligibility(
+                workspaceId: workspaceId,
+                cardId: card.cardId,
+                isReviewable: card.isReviewable
+            )
+            if let existingCard,
+               !isOwnWriteEcho(
+                   existingOperationId: existingCard.lastOperationId,
+                   existingClientUpdatedAt: existingCard.clientUpdatedAt,
+                   incomingOperationId: card.lastOperationId,
+                   incomingClientUpdatedAt: card.clientUpdatedAt
+               ),
+               compareLwwCard(left: existingCard, right: card) > 0 {
+                return try self.updateReviewStatus(workspaceId: workspaceId, cardId: card.cardId, status: status)
             }
 
-            let reviewScheduleImpact = remoteCardReviewScheduleImpact(existingCard: existingCard, remoteCard: card)
-            try self.upsertRemoteCard(workspaceId: workspaceId, card: card, cardStore: cardStore)
-            return SyncApplyResult(didApply: true, reviewScheduleImpact: reviewScheduleImpact)
+            let reviewScheduleImpact = remoteCardReviewScheduleImpact(
+                existingCard: existingCard, remoteCard: card, effectiveStatus: status
+            )
+            let didApply = existingCard.map { existing in
+                existing.lastOperationId != card.lastOperationId
+                    || reviewScheduleImpact
+                    || existing.frontText != card.frontText
+                    || existing.backText != card.backText
+                    || existing.tags != card.tags
+                    || existing.cardType != card.cardType
+                    || existing.metadata != card.metadata
+                    || existing.createdAt != card.createdAt
+            } ?? true
+            try self.upsertRemoteCard(workspaceId: workspaceId, card: card, status: status, existingCard: existingCard)
+            return SyncApplyResult(didApply: didApply, reviewScheduleImpact: reviewScheduleImpact)
         case .deck(let deck):
             let existingDeck = try deckStore.loadOptionalDeckIncludingDeleted(workspaceId: workspaceId, deckId: deck.deckId)
             if let existingDeck {
@@ -163,14 +179,36 @@ struct SyncApplier {
         try self.insertRemoteReviewEvent(workspaceId: workspaceId, reviewEvent: reviewEvent)
     }
 
+    func applyRemoteCardStatus(workspaceId: String, cardId: String, status: CardStatus, isReviewable: Bool) throws -> SyncApplyResult {
+        let outboxStore = OutboxStore(core: self.core)
+        try outboxStore.rebasePendingCardReviewEligibility(workspaceId: workspaceId, cardId: cardId, isReviewable: isReviewable)
+        guard try outboxStore.pendingCardStatus(workspaceId: workspaceId, cardId: cardId) == nil else {
+            return .skipped
+        }
+        return try self.updateReviewStatus(workspaceId: workspaceId, cardId: cardId, status: status)
+    }
+
+    private func updateReviewStatus(workspaceId: String, cardId: String, status: CardStatus) throws -> SyncApplyResult {
+        let updatedRows = try self.core.execute(
+            sql: """
+            UPDATE cards
+            SET status = ?
+            WHERE workspace_id = ? AND card_id = ? AND deleted_at IS NULL AND status <> ?
+            """,
+            values: [.text(status.rawValue), .text(workspaceId), .text(cardId), .text(status.rawValue)]
+        )
+        return SyncApplyResult(didApply: updatedRows > 0, reviewScheduleImpact: updatedRows > 0)
+    }
+
     private func upsertRemoteCard(
         workspaceId: String,
         card: Card,
-        cardStore: CardStore
+        status: CardStatus,
+        existingCard: Card?
     ) throws {
         let tagsJson = try self.core.encodeJsonString(value: card.tags)
         let metadataJson = try self.core.encodeJsonString(value: card.metadata)
-        let existingCard = try cardStore.loadOptionalCardIncludingDeleted(workspaceId: workspaceId, cardId: card.cardId)
+        let cardStore = CardStore(core: self.core)
 
         if existingCard == nil {
             try self.core.execute(
@@ -199,9 +237,10 @@ struct SyncApplier {
                     last_modified_by_replica_id,
                     last_operation_id,
                     updated_at,
+                    status,
                     deleted_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 values: [
                     .text(card.cardId),
@@ -227,6 +266,7 @@ struct SyncApplier {
                     .text(card.lastModifiedByReplicaId),
                     .text(card.lastOperationId),
                     .text(card.updatedAt),
+                    .text(status.rawValue),
                     card.deletedAt.map(SQLiteValue.text) ?? .null
                 ]
             )
@@ -241,7 +281,7 @@ struct SyncApplier {
         _ = try self.core.execute(
             sql: """
             UPDATE cards
-            SET front_text = ?, back_text = ?, card_type = ?, metadata_json = ?, tags_json = ?, due_at = ?, due_at_millis = ?, created_at = ?, reps = ?, lapses = ?, fsrs_card_state = ?, fsrs_step_index = ?, fsrs_stability = ?, fsrs_difficulty = ?, fsrs_last_reviewed_at = ?, fsrs_last_reviewed_at_millis = ?, fsrs_scheduled_days = ?, client_updated_at = ?, last_modified_by_replica_id = ?, last_operation_id = ?, updated_at = ?, deleted_at = ?
+            SET front_text = ?, back_text = ?, card_type = ?, metadata_json = ?, tags_json = ?, due_at = ?, due_at_millis = ?, created_at = ?, reps = ?, lapses = ?, fsrs_card_state = ?, fsrs_step_index = ?, fsrs_stability = ?, fsrs_difficulty = ?, fsrs_last_reviewed_at = ?, fsrs_last_reviewed_at_millis = ?, fsrs_scheduled_days = ?, client_updated_at = ?, last_modified_by_replica_id = ?, last_operation_id = ?, updated_at = ?, status = ?, deleted_at = ?
             WHERE workspace_id = ? AND card_id = ?
             """,
             values: [
@@ -266,6 +306,7 @@ struct SyncApplier {
                 .text(card.lastModifiedByReplicaId),
                 .text(card.lastOperationId),
                 .text(card.updatedAt),
+                .text(status.rawValue),
                 card.deletedAt.map(SQLiteValue.text) ?? .null,
                 .text(workspaceId),
                 .text(card.cardId)
@@ -436,7 +477,7 @@ private func compareLwwTuple(
 
 /// The same operation with the same client timestamp is this device's write coming back. The replica id
 /// cannot tell: the server stores one derived from workspace and installation, not the local installation id.
-/// A server-side content merge bumps `clientUpdatedAt`, so it still counts as a remote change.
+/// Card publications can also advance the timestamp without changing the stored study or content fields.
 private func isOwnWriteEcho(
     existingOperationId: String,
     existingClientUpdatedAt: String,
@@ -490,12 +531,13 @@ private func compareLwwWorkspaceSettings(left: WorkspaceSchedulerSettings, right
     )
 }
 
-private func remoteCardReviewScheduleImpact(existingCard: Card?, remoteCard: Card) -> Bool {
+private func remoteCardReviewScheduleImpact(existingCard: Card?, remoteCard: Card, effectiveStatus: CardStatus) -> Bool {
     guard let existingCard else {
-        return remoteCard.deletedAt == nil
+        return remoteCard.deletedAt == nil && effectiveStatus == .active
     }
 
-    return existingCard.dueAt != remoteCard.dueAt
+    return existingCard.status != effectiveStatus
+        || existingCard.dueAt != remoteCard.dueAt
         || existingCard.deletedAt != remoteCard.deletedAt
         || existingCard.reps != remoteCard.reps
         || existingCard.lapses != remoteCard.lapses

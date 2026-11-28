@@ -25,7 +25,7 @@ enum AIImportFileError: LocalizedError {
         case .tooLarge(let fileName):
             return aiSettingsLocalizedFormat(
                 "settings.workspace.import.aiImport.fileTooLarge",
-                "“%1$@” exceeds %2$d MiB. Choose a smaller export.",
+                "“%1$@” exceeds %2$d MB. Choose a smaller export.",
                 fileName,
                 aiChatMaximumFileAttachmentBytes / (1024 * 1024)
             )
@@ -130,7 +130,12 @@ func stageAIImportFiles(urls: [URL], source: AIImportSource) throws -> [AIChatAt
             let attachment: AIChatAttachment
             do {
                 attachment = try aiChatMakeAttachmentFromFile(url: url)
-            } catch {
+            } catch let failure {
+                let error = failure.underlyingError
+                Analytics.track(
+                    .chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: failure.sizeBytes),
+                    screen: .library
+                )
                 switch aiChatAttachmentErrorCode(error: error) {
                 case .tooLarge:
                     throw AIImportFileError.tooLarge(fileName: fileName)
@@ -142,7 +147,12 @@ func stageAIImportFiles(urls: [URL], source: AIImportSource) throws -> [AIChatAt
             }
             attachments.append(attachment)
             if case .localFile(_, _, let sizeBytes) = attachment.payload {
-                try validateAIImportFileSize(fileName: fileName, source: source, byteCount: sizeBytes)
+                do {
+                    try validateAIImportFileSize(fileName: fileName, source: source, byteCount: sizeBytes)
+                } catch {
+                    Analytics.track(.chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: sizeBytes), screen: .library)
+                    throw error
+                }
             }
         }
         try validateAIChatOutgoingAttachments(attachments: attachments)
@@ -154,18 +164,20 @@ func stageAIImportFiles(urls: [URL], source: AIImportSource) throws -> [AIChatAt
 }
 
 func stageAIImportPastedText(text: String, fileName: String) throws -> AIChatAttachment {
-    let data = Data(text.utf8)
-    guard data.count <= aiChatMaximumFileAttachmentBytes else {
+    let sizeBytes = text.utf8.count
+    guard sizeBytes <= aiChatMaximumFileAttachmentBytes else {
+        Analytics.track(.chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: sizeBytes), screen: .library)
         throw AIImportFileError.tooLarge(fileName: fileName)
     }
     let attachmentId = UUID().uuidString.lowercased()
     do {
-        try data.write(to: try aiChatAttachmentFileURL(attachmentId: attachmentId), options: .atomic)
+        try Data(text.utf8).write(to: try aiChatAttachmentFileURL(attachmentId: attachmentId), options: .atomic)
     } catch {
+        Analytics.track(.chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: sizeBytes), screen: .library)
         throw AIImportFileError.unreadable(fileName: fileName, underlyingError: error)
     }
     return AIChatAttachment(
         id: attachmentId,
-        payload: .localFile(fileName: fileName, mediaType: "text/plain", sizeBytes: data.count)
+        payload: .localFile(fileName: fileName, mediaType: "text/plain", sizeBytes: sizeBytes)
     )
 }

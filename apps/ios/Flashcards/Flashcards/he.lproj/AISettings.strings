@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "סוג קובץ לא נתמך: .%@";
 "ai.attachment.error.cameraUnavailable" = "המצלמה אינה זמינה במכשיר הזה.";
 "ai.attachment.error.photoUnavailable" = "הגישה לתמונות אינה זמינה במכשיר הזה.";
-"ai.attachment.error.fileTooLarge" = "הקובץ גדול מדי. קבצים יכולים להיות בגודל של עד 30 MB, ותמונות עד 10 MB.";
+"ai.attachment.error.fileTooLarge" = "הקובץ גדול מדי. קבצים יכולים להיות בגודל של עד 100 MB, ותמונות עד 10 MB.";
 "ai.attachment.error.imageEncodeFailed" = "הכנת התמונה שנבחרה נכשלה.";
 "ai.attachment.error.imageDimensionsInvalid" = "קריאת התמונה שנבחרה נכשלה.";
 "ai.attachment.error.tooManyFiles" = "הודעה יכולה לכלול עד 10 קבצים ותמונות. יש להסיר חלק מהם ולנסות שוב.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "ייצוא כרטיסיות פעילות, תגיות ומדיה שיש אליה הפניות כ-flashcards.zip.";
 "settings.workspace.export.package.previewing" = "מכין תצוגה מקדימה...";
 "settings.workspace.export.package.preview" = "תצוגה מקדימה של ייצוא החבילה";
+"settings.workspace.export.anki.includeStudyProgress" = "כלילת התקדמות הלימוד";
+"settings.workspace.export.anki.includeStudyProgress.description" = "מייצא את לוח הזמנים ואת היסטוריית החזרות.";
 "settings.workspace.export.package.metadata.section" = "מטא-נתונים";
 "settings.workspace.export.package.metadata.label" = "תווית";
 "settings.workspace.export.package.metadata.author" = "מחבר";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "בחירת קבצים";
 "settings.workspace.import.aiImport.invalidFile" = "״%1$@״ אינו קובץ ייצוא שמיש של %2$@. יש לבחור קובץ %3$@ שאינו ריק.";
 "settings.workspace.import.aiImport.invalidFileOther" = "״%1$@״ אינו קובץ נתמך. יש לבחור קובץ %2$@ שאינו ריק.";
-"settings.workspace.import.aiImport.fileTooLarge" = "הגודל של ״%1$@״ עולה על %2$d MiB. יש לבחור קובץ ייצוא קטן יותר.";
+"settings.workspace.import.aiImport.fileTooLarge" = "הגודל של ״%1$@״ עולה על %2$d MB. יש לבחור קובץ ייצוא קטן יותר.";
 "settings.workspace.import.aiImport.request" = "יש לייבא כרטיסים מ‑%@ לסביבת העבודה הזאת.";
 "settings.workspace.import.aiImport.requestOther" = "יש לייבא כרטיסים מהקבצים המצורפים לסביבת העבודה הזאת.";
 "settings.workspace.import.aiImport.waiting" = "ממתין להתחלת הייבוא…";

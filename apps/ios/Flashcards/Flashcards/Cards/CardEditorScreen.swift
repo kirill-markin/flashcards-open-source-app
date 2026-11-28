@@ -21,7 +21,31 @@ struct CardFormState {
     var observedBackText: String?
     var observedTags: [String]
     var tags: [String]
+    var status: CardStatus = .active
+    var observedStatus: CardStatus = .active
     var mediaAssetIdsReadyForUpload: Set<String>
+
+    var statusChange: CardStatus? {
+        self.status == self.observedStatus ? nil : self.status
+    }
+
+    var editPatch: CardEditorPatch {
+        CardEditorPatch(
+            front: self.textEdit(draft: self.frontText, observed: self.observedFrontText),
+            back: self.textEdit(draft: self.backText, observed: self.observedBackText),
+            tags: self.tags == self.observedTags ? nil : CardTagsEdit(draft: self.tags, observed: self.observedTags),
+            status: self.statusChange
+        )
+    }
+
+    private func textEdit(draft: String, observed: String?) -> CardTextEdit? {
+        guard let observed,
+              draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                  != observed.trimmingCharacters(in: .whitespacesAndNewlines) else {
+            return nil
+        }
+        return CardTextEdit(draft: draft, observed: observed)
+    }
 }
 
 func cardEditorInlineErrorMessage(error: Error) -> String? {
@@ -49,26 +73,29 @@ func cardFormStateByReconcilingSyncedCard(
         nextFormState.readOnlyMetadata = refreshedMetadata
     }
 
+    let patch = formState.editPatch
     if let observedFrontText = formState.observedFrontText {
-        let frontReconciliation = cardEditorTextByReconcilingMediaLifecycle(
-            text: formState.frontText,
+        let reconciliation = reconcileCardEditorText(
+            edit: patch.front,
+            draft: formState.frontText,
             selection: formState.frontTextSelection,
-            observedText: observedFrontText,
-            refreshedText: refreshedCard.frontText
+            observed: observedFrontText,
+            refreshed: refreshedCard.frontText
         )
-        nextFormState.frontText = frontReconciliation.text
-        nextFormState.frontTextSelection = frontReconciliation.selection
+        nextFormState.frontText = reconciliation.text
+        nextFormState.frontTextSelection = reconciliation.selection
     }
 
     if let observedBackText = formState.observedBackText {
-        let backReconciliation = cardEditorTextByReconcilingMediaLifecycle(
-            text: formState.backText,
+        let reconciliation = reconcileCardEditorText(
+            edit: patch.back,
+            draft: formState.backText,
             selection: formState.backTextSelection,
-            observedText: observedBackText,
-            refreshedText: refreshedCard.backText
+            observed: observedBackText,
+            refreshed: refreshedCard.backText
         )
-        nextFormState.backText = backReconciliation.text
-        nextFormState.backTextSelection = backReconciliation.selection
+        nextFormState.backText = reconciliation.text
+        nextFormState.backTextSelection = reconciliation.selection
     }
 
     nextFormState.observedFrontText = refreshedCard.frontText
@@ -79,7 +106,27 @@ func cardFormStateByReconcilingSyncedCard(
         refreshedTags: refreshedCard.tags
     )
     nextFormState.observedTags = refreshedCard.tags
+    nextFormState.status = formState.statusChange ?? refreshedCard.status
+    nextFormState.observedStatus = refreshedCard.status
     return nextFormState
+}
+
+private func reconcileCardEditorText(
+    edit: CardTextEdit?,
+    draft: String,
+    selection: TextSelection?,
+    observed: String,
+    refreshed: String
+) -> CardEditorTextReconciliation {
+    guard let edit else {
+        return CardEditorTextReconciliation(text: refreshed, selection: draft == refreshed ? selection : nil)
+    }
+    return cardEditorTextByReconcilingMediaLifecycle(
+        text: edit.draft,
+        selection: selection,
+        observedText: observed,
+        refreshedText: refreshed
+    )
 }
 
 private enum CardTextField: String, Hashable {
@@ -177,6 +224,17 @@ struct CardEditorScreen: View {
                     }
 
                     if let readOnlyMetadata = formState.readOnlyMetadata {
+                        Picker(selection: $formState.status) {
+                            Text(localizedCardStatus(.active)).tag(CardStatus.active)
+                            Text(localizedCardStatus(.suspended)).tag(CardStatus.suspended)
+                        } label: {
+                            Label(
+                                String(localized: "cards.study_status", defaultValue: "Study status", table: reviewCardsStringsTableName),
+                                systemImage: "pause.circle"
+                            )
+                        }
+                        .accessibilityIdentifier(UITestIdentifier.cardEditorStatusPicker)
+
                         LabeledContent {
                             Text(localizedCardDueValue(dueAt: readOnlyMetadata.dueAt))
                                 .foregroundStyle(.secondary)

@@ -861,7 +861,7 @@ enum LinkedSyncRunnerTestTransportSupport {
         return try XCTUnwrap(object as? [String: Any])
     }
 
-    private static func requestBodyData(request: URLRequest) throws -> Data {
+    static func requestBodyData(request: URLRequest) throws -> Data {
         if let httpBody = request.httpBody {
             return httpBody
         }

@@ -123,6 +123,7 @@ class ReviewRouteTest : FirebaseAppInstrumentationTimeoutTest() {
                             windowKey = ProgressLeaderboardWindowKey.LAST_24_HOURS,
                             isInteractive = true
                         ),
+                        previewGeneration = 0L,
                         isPreviewLoading = false,
                         previewItems = emptyList(),
                         hasMorePreviewCards = false,
@@ -558,6 +559,7 @@ private fun reviewRouteUiState(
             hasReviewedToday = false,
             isInteractive = false
         ),
+        previewGeneration = 0L,
         isPreviewLoading = false,
         previewItems = emptyList(),
         hasMorePreviewCards = false,

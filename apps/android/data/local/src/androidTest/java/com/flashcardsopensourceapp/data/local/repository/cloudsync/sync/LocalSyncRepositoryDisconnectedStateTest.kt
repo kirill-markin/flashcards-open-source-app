@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.flashcardsopensourceapp.data.local.bootstrap.localWorkspaceName
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
 import com.flashcardsopensourceapp.data.local.database.entities.CardEntity
+import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.cards.defaultCardType
 import com.flashcardsopensourceapp.data.local.model.cards.encodeDefaultCardMetadataJson
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
@@ -203,7 +204,9 @@ class LocalSyncRepositoryDisconnectedStateTest {
                 fsrsDifficulty = null,
                 fsrsLastReviewedAtMillis = null,
                 fsrsScheduledDays = null,
-                deletedAtMillis = null
+                deletedAtMillis = null,
+                status = CardStatus.ACTIVE,
+                lastSyncedOperationId = null
             )
         )
 

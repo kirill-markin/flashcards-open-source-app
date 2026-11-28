@@ -118,6 +118,7 @@ struct WorkspacePackageExportRequest: Codable, Hashable, Sendable {
     let selection: WorkspacePackageExportSelection
     let tagPolicy: WorkspacePackageExportTagPolicyInput
     let packageMetadata: WorkspacePackageExportMetadataInput
+    let includeStudyProgress: Bool?
 }
 
 struct WorkspacePackageExportTagCount: Codable, Hashable, Identifiable, Sendable {

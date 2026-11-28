@@ -9,6 +9,7 @@ import {
   localizeInitialChatComposerSuggestions,
   type ChatComposerSuggestion,
 } from "../composerSuggestions";
+import { readKnownChatFileExtension } from "../attachmentPolicy";
 import { getChatConfig } from "../config";
 import {
   loadWorkspaceChatInstructionsForUser,
@@ -21,7 +22,9 @@ import type {
   ChatSessionsListResponse,
   ChatStopResponse,
 } from "../contract";
+import { writeCloudWatchRecord } from "../../observability/cloudWatch";
 import {
+  createBackendObservationScope,
   getBackendTraceCarrier,
   startBackendSpan,
 } from "../../observability/sentry";
@@ -401,18 +404,50 @@ export function createPostChatHandler(dependencies: ChatRouteDependencies): Hand
 /** Signs one attachment upload that a later `POST /chat` names in an `upload` part; see `chatFiles/uploads.ts`. */
 export function createPostChatFileUploadHandler(dependencies: ChatRouteDependencies): Handler<AppEnv> {
   return async (context) => {
-    const requestContext = await loadSupportedRequestContext(
+    const requestContext = await loadAccountBoundChatRequestContext(
       context.req.raw,
       dependencies,
     );
     const body = parseChatFileUploadRequestBody(await parseJsonBody(context.req.raw));
 
-    return context.json(await dependencies.createChatFileUploadFn(
-      requestContext.userId,
-      body.fileName,
-      body.mediaType,
-      body.sizeBytes,
-    ));
+    const scope = createBackendObservationScope(
+      "backend-api",
+      context.get("requestId") ?? null,
+      "/chat/files/uploads",
+      "POST",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      readProductAnalyticsClientPlatform(context.get("clientPlatform") ?? null),
+    );
+    const details = {
+      sizeBytes: body.sizeBytes,
+      fileExtension: readKnownChatFileExtension(body.fileName),
+    };
+    try {
+      const upload = await dependencies.createChatFileUploadFn(
+        requestContext.userId,
+        body.fileName,
+        body.mediaType,
+        body.sizeBytes,
+      );
+      writeCloudWatchRecord({
+        action: "chat_file_upload_target",
+        scope,
+        details: { ...details, outcome: "signed" },
+      }, "breadcrumb");
+      return context.json(upload);
+    } catch (error) {
+      writeCloudWatchRecord({
+        action: "chat_file_upload_target",
+        scope,
+        details: { ...details, outcome: "failed", errorCode: error instanceof HttpError ? error.code : null },
+      }, "breadcrumb");
+      throw error;
+    }
   };
 }
 

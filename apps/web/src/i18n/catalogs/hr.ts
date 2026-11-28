@@ -904,6 +904,8 @@ const hrCatalog: TranslationCatalog = {
     subtitle: "Preuzmite prenosivi paket za ovaj radni prostor.",
     workspaceUnavailable: "Radni prostor nije dostupan",
     ankiDeckNameLabel: "Naziv špila",
+    ankiIncludeStudyProgress: "Uključi napredak u učenju",
+    ankiIncludeStudyProgressDescription: "Izvozi raspored i povijest ponavljanja.",
     ankiEmptySelection: "Nema kartica za izvoz. Promijenite odabrane oznake ili dodajte kartice.",
     packageDescription: "Prije preuzimanja pregledajte aktivne kartice, metapodatke, oznake i referencirane medije.",
     packageExportSuccess: "Preuzimanje datoteke {{filename}} je započelo.",
@@ -949,7 +951,7 @@ const hrCatalog: TranslationCatalog = {
       start: "Pokrenite uvoz",
       invalidFile: "„{{file}}” nije upotrebljiva datoteka izvezena iz aplikacije {{source}}. Odaberite {{formats}} datoteku koja nije prazna.",
       otherInvalidFile: "„{{file}}” nije podržana datoteka. Odaberite {{formats}} datoteku koja nije prazna.",
-      fileTooLarge: "„{{file}}” premašuje {{limit}} MiB. Odaberite manju izvezenu datoteku.",
+      fileTooLarge: "„{{file}}” premašuje {{limit}} MB. Odaberite manju izvezenu datoteku.",
       request: "Uvezi kartice iz aplikacije {{source}} u ovaj radni prostor.",
       otherRequest: "Uvezi kartice iz priloženih datoteka u ovaj radni prostor.",
       chatChanged: "Aktivni se razgovor promijenio. Vratite se u biblioteku i ponovno pokrenite uvoz.",
@@ -1357,6 +1359,10 @@ const hrCatalog: TranslationCatalog = {
     title: "Kartice",
   },
   cardForm: {
+    status: {
+      active: "Aktivna",
+      suspended: "Obustavljena",
+    },
     actions: {
       back: "Natrag",
       delete: "Izbriši karticu",

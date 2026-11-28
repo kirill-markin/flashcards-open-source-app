@@ -3,6 +3,7 @@ import { CARD_COLUMNS, mapCard } from "../../cards/shared";
 import type { Card } from "../../cards";
 import {
   transactionWithWorkspaceScope,
+  transactionWithWorkspaceScopeReadOnly,
   type DatabaseExecutor,
 } from "../../database";
 import type {
@@ -326,7 +327,8 @@ export async function processSyncPull(
   userId: string,
   input: SyncPullInput,
 ): Promise<SyncPullResult> {
-  return transactionWithWorkspaceScope({ userId, workspaceId }, async (executor) => {
+  const scope = { userId, workspaceId };
+  await transactionWithWorkspaceScope(scope, async (executor) => {
     await ensureWorkspaceReplicaInExecutor(executor, {
       workspaceId,
       userId,
@@ -339,6 +341,9 @@ export async function processSyncPull(
       isTestDistribution: input.isTestDistribution === true,
     });
     await ensureWorkspaceSyncMetadataInExecutor(executor, workspaceId);
+  });
+
+  return transactionWithWorkspaceScopeReadOnly(scope, async (executor) => {
     const minAvailableHotChangeId = await loadMinAvailableHotChangeId(executor, workspaceId);
     if (input.afterHotChangeId > 0 && input.afterHotChangeId < minAvailableHotChangeId) {
       throw new HttpError(
@@ -382,14 +387,16 @@ export async function processSyncPull(
     const hasMore = visibleProjectionRows.length > input.limit;
     const visibleRows = hasMore ? visibleProjectionRows.slice(0, input.limit) : visibleProjectionRows;
     const changes = await buildHotChangesFromRows(executor, workspaceId, visibleRows);
-    const currentMaxHotChangeId = input.includeMediaAssets !== true && hasMore === false
-      ? readCurrentMaxHotChangeId(result.rows)
-      : null;
-    const nextHotChangeId = resolveNextHotChangeId(input.afterHotChangeId, changes, currentMaxHotChangeId, hasMore);
+    const currentMaxHotChangeId = readCurrentMaxHotChangeId(result.rows);
+    const observedHotChangeId = Math.max(minAvailableHotChangeId, currentMaxHotChangeId);
+    const nextHotChangeId = resolveNextHotChangeId(
+      input.afterHotChangeId, changes, input.includeMediaAssets === true ? null : currentMaxHotChangeId, hasMore,
+    );
 
     return {
       changes,
       nextHotChangeId,
+      observedHotChangeId,
       hasMore,
     };
   });

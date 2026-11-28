@@ -896,6 +896,8 @@ const teCatalog: TranslationCatalog = {
     subtitle: "ఈ వర్క్‌స్పేస్ కోసం పోర్టబుల్ ప్యాకేజీని డౌన్‌లోడ్ చేయండి.",
     workspaceUnavailable: "వర్క్‌స్పేస్ అందుబాటులో లేదు",
     ankiDeckNameLabel: "డెక్ పేరు",
+    ankiIncludeStudyProgress: "అధ్యయన పురోగతిని చేర్చండి",
+    ankiIncludeStudyProgressDescription: "పునశ్చరణ షెడ్యూల్‌ను, చరిత్రను ఎగుమతి చేస్తుంది.",
     ankiEmptySelection: "ఎగుమతి చేయడానికి కార్డ్‌లు లేవు. ఎంచుకున్న ట్యాగ్‌లను మార్చండి లేదా కార్డ్‌లను జోడించండి.",
     packageDescription: "డౌన్‌లోడ్ చేసే ముందు సక్రియ కార్డులు, మెటాడేటా, ట్యాగ్‌లు, సూచించిన మీడియాను ప్రివ్యూ చూడండి.",
     packageExportSuccess: "{{filename}} డౌన్‌లోడ్ ప్రారంభమైంది.",
@@ -941,7 +943,7 @@ const teCatalog: TranslationCatalog = {
       start: "దిగుమతి ప్రారంభించండి",
       invalidFile: "“{{file}}” ఉపయోగించగల {{source}} ఎగుమతి ఫైల్ కాదు. ఖాళీగా లేని {{formats}} ఫైల్‌ను ఎంచుకోండి.",
       otherInvalidFile: "“{{file}}” మద్దతు ఉన్న ఫైల్ కాదు. ఖాళీగా లేని {{formats}} ఫైల్‌ను ఎంచుకోండి.",
-      fileTooLarge: "“{{file}}” పరిమాణం {{limit}} MiB మించిపోయింది. చిన్న ఎగుమతి ఫైల్‌ను ఎంచుకోండి.",
+      fileTooLarge: "“{{file}}” పరిమాణం {{limit}} MB మించిపోయింది. చిన్న ఎగుమతి ఫైల్‌ను ఎంచుకోండి.",
       request: "{{source}} నుంచి కార్డులను ఈ వర్క్‌స్పేస్‌లోకి దిగుమతి చేయండి.",
       otherRequest: "జతచేసిన ఫైళ్ల నుంచి కార్డులను ఈ వర్క్‌స్పేస్‌లోకి దిగుమతి చేయండి.",
       chatChanged: "సక్రియ చాట్ మారింది. లైబ్రరీకి తిరిగి వెళ్లి దిగుమతిని మళ్లీ ప్రారంభించండి.",
@@ -1348,6 +1350,10 @@ const teCatalog: TranslationCatalog = {
     title: "కార్డులు",
   },
   cardForm: {
+    status: {
+      active: "సక్రియం",
+      suspended: "నిలిపివేయబడింది",
+    },
     actions: {
       back: "వెనక్కి",
       delete: "కార్డు తొలగించు",

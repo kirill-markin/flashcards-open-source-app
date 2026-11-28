@@ -645,6 +645,22 @@ test("direct chat SQL verifies committed deck edits even when affected counts al
     await assertStoredEventCount(fixture, "card_updated", 0, "after type-only changes, tag reorders, and no-ops");
     await assertStoredEventCount(fixture, "deck_updated", 1, "tag reorder preserves the authoring count");
 
+    const suspendCard = `UPDATE cards SET status = 'suspended' WHERE card_id = '${card.cardId}'`;
+    const reactivateCard = `UPDATE cards SET status = 'active', front_text = 'Question?' WHERE card_id = '${card.cardId}'`;
+    await assertWrite(suspendCard, 1, true);
+    await assertWrite(suspendCard, 1, undefined);
+    await assertWrite(`${reactivateCard}; ${zeroDelete}`, 1, true);
+    await assertWrite(reactivateCard, 1, undefined);
+    const rolledBackStatus = await execute(`${suspendCard}; INSERT INTO decks (name) VALUES ('')`);
+    assert.equal(rolledBackStatus.succeeded, false, rolledBackStatus.output);
+    assert.equal(rolledBackStatus.verifiedWorkspaceWrite, undefined);
+    const stored = await fixture.ownerPool.query<{ status: string }>(
+      "SELECT status FROM content.cards WHERE workspace_id = $1 AND card_id = $2",
+      [workspaceId, card.cardId],
+    );
+    assert.equal(stored.rows[0]?.status, "active");
+    await assertStoredEventCount(fixture, "card_updated", 0, "after status changes");
+
     await assertWrite("INSERT INTO cards (front_text, back_text) VALUES ('Question?', 'Answer')", 1, true);
   });
 });

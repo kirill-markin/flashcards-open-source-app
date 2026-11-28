@@ -123,6 +123,7 @@ function createCardSnapshotInput(
     frontText: card.frontText,
     backText: card.backText,
     cardType: card.cardType,
+    status: card.status,
     metadata: card.metadata,
     tags: card.tags,
     dueAt: card.dueAt === null ? null : toIsoString(card.dueAt),
@@ -639,10 +640,19 @@ async function mergeCardsIntoTargetInExecutor(
             createCardSnapshotInput(card),
           ),
           createGuestMutationMetadata(
-            card.clientUpdatedAt,
+            card.snapshotLwwAt ?? card.clientUpdatedAt,
             targetReplicaId,
             card.lastOperationId,
           ),
+          {
+            transferredVersion: {
+              publishedAt: toIsoString(card.clientUpdatedAt),
+              statusLww: card.statusLww === null ? null : {
+                ...card.statusLww,
+                lastModifiedByReplicaId: requireMappedReplicaId(replicaIdMap, card.statusLww.lastModifiedByReplicaId),
+              },
+            },
+          },
         );
         return true;
       },

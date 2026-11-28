@@ -1,5 +1,5 @@
 import { readBrowserGuestOwnershipGeneration, readBrowserGuestState, requireBrowserGuestSyncReady, subscribeToBrowserGuestChanges } from "../../appData/session/guest/browserGuestStorage";
-import { combineAbortSignals } from "../../abortSignals";
+import { combineAbortSignals, type CombinedAbortSignal } from "../../abortSignals";
 import { markBrowserReauthRequired } from "../../accountDeletion";
 import { track } from "../../analytics/client";
 import { getAppConfig } from "../../config";
@@ -31,10 +31,6 @@ type LoadSessionInfo = (
   signal: AbortSignal | null,
 ) => Promise<SessionInfo>;
 type PerformAuthenticatedRequest = () => Promise<Response>;
-type RequestSignalBinding = Readonly<{
-  signal: AbortSignal | undefined;
-  dispose: () => void;
-}>;
 export type RequestInitBinding = Readonly<{
   requestInit: RequestInit;
   dispose: () => void;
@@ -50,9 +46,14 @@ export type RequestOptions = Readonly<{
   expectedAuth?: ExpectedAuth;
 }>;
 export type BrowserGuestVerificationChange = "verification_changed" | "identity_changed";
+export type SessionRefusalHooks = Readonly<{
+  recordRefusal: () => Promise<void>;
+  prepareRetry: () => Promise<void>;
+}>;
 export type SessionRecovery = Readonly<{
   attachRecoverySignal: (init: RequestInit) => RequestInitBinding;
   bindIndexedDbOpenRecoverySignal: (signal: AbortSignal) => () => void;
+  bindSessionIdentitySignal: (signal: AbortSignal) => CombinedAbortSignal;
   createSessionHeaders: (headers: Headers, method: string) => Headers;
   getCachedSessionCsrfToken: () => string | null;
   getCachedSessionAccountId: () => string | null;
@@ -75,6 +76,7 @@ export type SessionRecovery = Readonly<{
     options: RequestOptions,
     attemptCount: number,
     performRequest: PerformAuthenticatedRequest,
+    sessionRefusalHooks?: SessionRefusalHooks,
   ) => Promise<Response>;
   resetApiClientStateForTests: () => void;
   revalidateSession: () => Promise<SessionInfo>;
@@ -181,6 +183,7 @@ function waitForRefreshSessionReconciliation(signal: AbortSignal | null): Promis
 
 export function createSessionRecovery(loadSessionInfo: LoadSessionInfo): SessionRecovery {
   let identityController = new AbortController();
+  let accountIdentityController = new AbortController();
   let browserGuestSessionPaused = false;
   let browserGuestVerificationGeneration = 0;
   let sessionCsrfToken: string | null = null;
@@ -248,12 +251,16 @@ export function createSessionRecovery(loadSessionInfo: LoadSessionInfo): Session
     }
   }
 
-  function mergeRequestSignal(lifecycleSignal: AbortSignal | null | undefined): RequestSignalBinding {
-    return combineAbortSignals([identityController.signal, ...(indexedDbOpenRecoverySignal === null ? [] : [indexedDbOpenRecoverySignal]), ...(lifecycleSignal == null ? [] : [lifecycleSignal])]);
+  function readRecoverySignals(lifecycleSignal: AbortSignal | null | undefined): ReadonlyArray<AbortSignal> {
+    return [
+      identityController.signal,
+      ...(indexedDbOpenRecoverySignal === null ? [] : [indexedDbOpenRecoverySignal]),
+      ...(lifecycleSignal == null ? [] : [lifecycleSignal]),
+    ];
   }
 
   function attachRecoverySignal(init: RequestInit): RequestInitBinding {
-    const { signal, dispose } = mergeRequestSignal(init.signal);
+    const { signal, dispose } = combineAbortSignals(readRecoverySignals(init.signal));
     return {
       requestInit: signal === init.signal ? init : { ...init, signal },
       dispose,
@@ -305,12 +312,32 @@ export function createSessionRecovery(loadSessionInfo: LoadSessionInfo): Session
     return indexedDbOpenRecoverySignal ?? requestSignal;
   }
 
+  function invalidateAccountIdentity(): void {
+    const previous = accountIdentityController;
+    accountIdentityController = new AbortController();
+    previous.abort(new DOMException("Browser session identity changed.", "AbortError"));
+  }
+
+  function setSessionIdentity(userId: string | null, canonicalAccountId: string | null, state: SessionCsrfState): boolean {
+    const identityChanged = sessionUserId !== null && (
+      sessionUserId !== userId
+      || (sessionCanonicalAccountId ?? sessionUserId) !== (canonicalAccountId ?? userId)
+      || (sessionCsrfState === "guest") !== (state === "guest")
+    );
+    sessionUserId = userId;
+    sessionCanonicalAccountId = canonicalAccountId;
+    sessionCsrfState = state;
+    if (identityChanged) {
+      invalidateAccountIdentity();
+    }
+    return identityChanged;
+  }
+
   function setSessionCsrfToken(session: SessionInfo): void {
     sessionCsrfToken = session.csrfToken;
-    sessionUserId = session.userId;
-    sessionCanonicalAccountId = session.canonicalAccountId ?? null;
-    sessionCsrfState = session.authTransport === "session" ? "session"
-      : session.browserGuestCapabilities?.isGuest === true ? "guest" : "non-session";
+    const identityChanged = setSessionIdentity(session.userId, session.canonicalAccountId ?? null,
+      session.authTransport === "session" ? "session"
+        : session.browserGuestCapabilities?.isGuest === true ? "guest" : "non-session");
     if (sessionCsrfState === "session") {
       hasLoadedBrowserSession = true;
     }
@@ -319,6 +346,7 @@ export function createSessionRecovery(loadSessionInfo: LoadSessionInfo): Session
         || verifiedBrowserGuestOwner.workspaceId !== session.selectedWorkspaceId)) {
       verifiedBrowserGuestOwner = null;
       browserGuestVerificationGeneration += 1;
+      if (!identityChanged) invalidateAccountIdentity();
       publishBrowserGuestVerification("identity_changed");
     }
   }
@@ -339,10 +367,8 @@ export function createSessionRecovery(loadSessionInfo: LoadSessionInfo): Session
    */
   function resetSessionState(): void {
     sessionCsrfToken = null;
-    sessionUserId = null;
-    sessionCanonicalAccountId = null;
     verifiedBrowserGuestOwner = null;
-    sessionCsrfState = "unknown";
+    setSessionIdentity(null, null, "unknown");
   }
 
   function requireBrowserGuestSessionNotPaused(): void {
@@ -747,6 +773,7 @@ export function createSessionRecovery(loadSessionInfo: LoadSessionInfo): Session
     options: RequestOptions,
     attemptCount: number,
     performRequest: PerformAuthenticatedRequest,
+    sessionRefusalHooks?: SessionRefusalHooks,
   ): Promise<Response> {
     throwIfRequestAborted(requestSignal);
     if (isUnsafeMethod(method) && sessionCsrfState === "guest" && sessionUserId !== null) {
@@ -781,9 +808,19 @@ export function createSessionRecovery(loadSessionInfo: LoadSessionInfo): Session
       return performRequest();
     }
 
+    async function retryAfterSessionRefusal(): Promise<Response> {
+      throwIfRequestAborted(requestSignal);
+      // A previous network attempt may already have reached the server.
+      if (attemptCount === 1 && sessionRefusalHooks !== undefined) {
+        await sessionRefusalHooks.prepareRetry();
+        throwIfRequestAborted(requestSignal);
+      }
+      return performAccountBoundRequest();
+    }
+
     let response: Response = await performAccountBoundRequest();
-    throwIfRequestAborted(requestSignal);
     if (options.authRecoveryMode === "skip") {
+      throwIfRequestAborted(requestSignal);
       return response;
     }
 
@@ -791,6 +828,8 @@ export function createSessionRecovery(loadSessionInfo: LoadSessionInfo): Session
     let didRecoverSessionCsrf: boolean = false;
     while (true) {
       if (response.status === 401) {
+        if (attemptCount === 1) await sessionRefusalHooks?.recordRefusal();
+        throwIfRequestAborted(requestSignal);
         if (sessionCsrfState === "guest" || readBrowserGuestState() !== null) return response;
         if (didRecoverSession) {
           await redirectToLogin(options.prepareForAuthRedirect);
@@ -798,25 +837,22 @@ export function createSessionRecovery(loadSessionInfo: LoadSessionInfo): Session
 
         didRecoverSession = true;
         await recoverSession(options, requestSignal);
-        throwIfRequestAborted(requestSignal);
-        response = await performAccountBoundRequest();
-        throwIfRequestAborted(requestSignal);
+        response = await retryAfterSessionRefusal();
         continue;
       }
 
-      const isRecoverableSessionCsrf = didRecoverSessionCsrf === false && isUnsafeMethod(method)
+      const isRecoverableSessionCsrf = (!didRecoverSessionCsrf || sessionRefusalHooks !== undefined) && isUnsafeMethod(method)
         ? await isRecoverableSessionCsrfResponse(response, {
           attemptCount,
           endpoint,
         })
         : false;
+      if (isRecoverableSessionCsrf && attemptCount === 1) await sessionRefusalHooks?.recordRefusal();
       throwIfRequestAborted(requestSignal);
-      if (isRecoverableSessionCsrf) {
+      if (isRecoverableSessionCsrf && !didRecoverSessionCsrf) {
         didRecoverSessionCsrf = true;
         await recoverSessionCsrf(options, requestSignal);
-        throwIfRequestAborted(requestSignal);
-        response = await performAccountBoundRequest();
-        throwIfRequestAborted(requestSignal);
+        response = await retryAfterSessionRefusal();
         continue;
       }
 
@@ -828,10 +864,8 @@ export function createSessionRecovery(loadSessionInfo: LoadSessionInfo): Session
     browserGuestSessionPaused = false;
     browserGuestVerificationGeneration = 0;
     sessionCsrfToken = null;
-    sessionUserId = null;
-    sessionCanonicalAccountId = null;
     verifiedBrowserGuestOwner = null;
-    sessionCsrfState = "unknown";
+    setSessionIdentity(null, null, "unknown");
     sessionRecoveryPromise = null;
     sessionRecoveryNetworkRetryMode = null;
     sessionCsrfRecoveryPromise = null;
@@ -872,6 +906,11 @@ export function createSessionRecovery(loadSessionInfo: LoadSessionInfo): Session
       return session;
     },
     bindIndexedDbOpenRecoverySignal,
+    bindSessionIdentitySignal: (signal): CombinedAbortSignal => {
+      // Detached work (like a presigned PUT) must stop as soon as transport learns the account
+      // changed. The /me and recovery requests that discover the change use their own signal.
+      return combineAbortSignals([accountIdentityController.signal, ...readRecoverySignals(signal)]);
+    },
     createSessionHeaders,
     getCachedSessionAccountId: (): string | null => sessionCanonicalAccountId ?? sessionUserId,
     getCachedSessionAuthKind,
@@ -920,19 +959,15 @@ export function createSessionRecovery(loadSessionInfo: LoadSessionInfo): Session
     },
     readBrowserGuestVerificationGeneration,
     primeGuestSession: (userId: string, csrfToken: string): void => {
-      sessionUserId = userId;
-      sessionCanonicalAccountId = null;
       const saved = readBrowserGuestState();
       verifiedBrowserGuestOwner = saved?.status === "owned" && saved.owner.userId === userId
         ? { userId, workspaceId: saved.owner.workspaceId } : null;
       sessionCsrfToken = csrfToken;
-      sessionCsrfState = "guest";
+      setSessionIdentity(userId, null, "guest");
     },
     primeSessionCsrfToken: (csrfToken: string): void => {
       sessionCsrfToken = csrfToken;
-      sessionUserId = null;
-      sessionCanonicalAccountId = null;
-      sessionCsrfState = "session";
+      setSessionIdentity(null, null, "session");
     },
     requestResponse,
     recoverRegisteredCredentialForProbe,

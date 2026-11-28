@@ -69,7 +69,8 @@ func makeWorkspacePackageExportPreviewRequest(
             comment: nil,
             createdAt: nil,
             sourceUrl: nil
-        )
+        ),
+        includeStudyProgress: nil
     )
 }
 
@@ -77,7 +78,8 @@ func makeWorkspacePackageExportRequest(
     preview: WorkspacePackageExportPreviewResponse,
     packageMetadata: WorkspacePackageExportMetadataInput,
     selectedCardTags: Set<String>,
-    includedTags: Set<String>
+    includedTags: Set<String>,
+    includeStudyProgress: Bool
 ) -> WorkspacePackageExportRequest {
     WorkspacePackageExportRequest(
         selection: makeWorkspacePackageExportSelection(selectedCardTags: selectedCardTags),
@@ -87,7 +89,8 @@ func makeWorkspacePackageExportRequest(
                 includedTags: includedTags
             )
         ),
-        packageMetadata: packageMetadata
+        packageMetadata: packageMetadata,
+        includeStudyProgress: includeStudyProgress ? true : nil
     )
 }
 

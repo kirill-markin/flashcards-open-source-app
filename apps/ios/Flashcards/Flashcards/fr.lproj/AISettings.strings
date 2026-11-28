@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "Type de fichier non pris en charge : .%@";
 "ai.attachment.error.cameraUnavailable" = "L’appareil photo n’est pas disponible sur cet appareil.";
 "ai.attachment.error.photoUnavailable" = "L’accès aux photos n’est pas disponible sur cet appareil.";
-"ai.attachment.error.fileTooLarge" = "Le fichier est trop volumineux. Les fichiers peuvent faire au maximum 30 Mo, et les images 10 Mo.";
+"ai.attachment.error.fileTooLarge" = "Le fichier est trop volumineux. Les fichiers peuvent faire au maximum 100 Mo, et les images 10 Mo.";
 "ai.attachment.error.imageEncodeFailed" = "Échec de la préparation de la photo sélectionnée.";
 "ai.attachment.error.imageDimensionsInvalid" = "Échec de la lecture de la photo sélectionnée.";
 "ai.attachment.error.tooManyFiles" = "Un message peut contenir au maximum 10 fichiers et images. Supprimez-en quelques-uns, puis réessayez.";
@@ -756,6 +756,8 @@
 "settings.workspace.export.package.description" = "Exportez les cartes actives, les tags et les médias référencés sous forme de flashcards.zip.";
 "settings.workspace.export.package.previewing" = "Aperçu en cours...";
 "settings.workspace.export.package.preview" = "Prévisualiser l’export";
+"settings.workspace.export.anki.includeStudyProgress" = "Inclure la progression de l’étude";
+"settings.workspace.export.anki.includeStudyProgress.description" = "Exporte le calendrier et l’historique des révisions.";
 "settings.workspace.export.package.metadata.section" = "Métadonnées";
 "settings.workspace.export.package.metadata.label" = "Libellé";
 "settings.workspace.export.package.metadata.author" = "Auteur";
@@ -802,7 +804,7 @@
 "settings.workspace.import.aiImport.choose" = "Choisir des fichiers";
 "settings.workspace.import.aiImport.invalidFile" = "« %1$@ » n’est pas un export %2$@ utilisable. Choisissez un fichier %3$@ non vide.";
 "settings.workspace.import.aiImport.invalidFileOther" = "« %1$@ » n’est pas un fichier pris en charge. Choisissez un fichier %2$@ non vide.";
-"settings.workspace.import.aiImport.fileTooLarge" = "« %1$@ » dépasse %2$d Mio. Choisissez un export plus petit.";
+"settings.workspace.import.aiImport.fileTooLarge" = "« %1$@ » dépasse %2$d Mo. Choisissez un export plus petit.";
 "settings.workspace.import.aiImport.request" = "Importe les cartes depuis %@ dans cet espace de travail.";
 "settings.workspace.import.aiImport.requestOther" = "Importe les cartes des fichiers joints dans cet espace de travail.";
 "settings.workspace.import.aiImport.waiting" = "En attente du lancement de l’importation…";

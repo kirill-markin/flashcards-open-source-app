@@ -17,6 +17,46 @@ const {
 } = setupReviewScreenTest();
 
 describe("ReviewScreen presented card preservation", () => {
+  it("promotes the prepared card when the shown card is remotely suspended", async () => {
+    const state = getState();
+    const shown = createCard({
+      cardId: "shown", frontText: "Shown front", backText: "Shown back", dueAt: "2026-03-09T12:00:00.000Z",
+    });
+    const prepared = createCard({
+      cardId: "prepared", frontText: "Prepared front", backText: "Prepared back", dueAt: "2026-03-09T12:00:00.000Z",
+    });
+    const newHead = createCard({
+      cardId: "new-head", frontText: "New head front", backText: "New head back", dueAt: "2026-03-09T11:00:00.000Z",
+    });
+    state.cards = [shown, prepared];
+    state.reviewQueue = [shown, prepared];
+    state.reviewTimeline = [shown, prepared];
+    await renderReviewScreen();
+
+    const suspended: Card = { ...shown, status: "suspended" };
+    state.cards = [suspended, prepared, newHead];
+    state.appData.getCardById.mockImplementation(async (cardId: string): Promise<Card> => {
+      if (cardId === shown.cardId) {
+        return suspended;
+      }
+      throw new Error(`Unexpected card lookup: ${cardId}`);
+    });
+    state.reviewQueue = [newHead, prepared];
+    state.reviewTimeline = [newHead, prepared];
+    state.appData.localReadVersion = 1;
+    await rerenderReviewScreen();
+
+    expect(state.appData.getCardById).toHaveBeenCalledWith(shown.cardId);
+    const pane = getContainer().querySelector('[data-testid="review-pane"]');
+    expect(pane?.textContent).toContain("Prepared front");
+    expect(pane?.textContent).not.toContain("Shown front");
+    await openReviewQueue();
+    expect([...getContainer().querySelectorAll(".review-queue-card-title")].map((element) => element.textContent)).toEqual([
+      prepared.frontText,
+      newHead.frontText,
+    ]);
+  });
+
   it("keeps an omitted presented card stable across a bounded refresh and advances to the canonical head after review", async () => {
     const state = getState();
     const currentCard = createCard({

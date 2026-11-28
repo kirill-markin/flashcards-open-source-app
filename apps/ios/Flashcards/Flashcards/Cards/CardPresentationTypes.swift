@@ -25,6 +25,15 @@ func cardEditorReadOnlyMetadata(card: Card) -> CardEditorReadOnlyMetadata {
     )
 }
 
+func localizedCardStatus(_ status: CardStatus) -> String {
+    switch status {
+    case .active:
+        return String(localized: "cards.study_status.active", defaultValue: "Active", table: "ReviewCards")
+    case .suspended:
+        return String(localized: "cards.study_status.suspended", defaultValue: "Suspended", table: "ReviewCards")
+    }
+}
+
 func localizedCardDueValue(dueAt: String?) -> String {
     guard let dueAt else {
         return String(localized: "New", table: "ReviewCards")

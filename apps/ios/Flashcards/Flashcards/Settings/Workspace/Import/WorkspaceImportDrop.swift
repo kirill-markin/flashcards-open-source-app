@@ -5,10 +5,14 @@ import UniformTypeIdentifiers
 func loadWorkspaceImportDrop<File: Sendable>(
     provider: NSItemProvider,
     contentTypes: [UTType],
+    onFailure: (@Sendable (any Error, URL?) -> Void)?,
     readFile: @escaping @Sendable (URL, String) throws -> File
 ) -> AsyncStream<Result<File, any Error>> {
     AsyncStream { continuation in
-        let complete: @Sendable (Result<File, any Error>) -> Void = { result in
+        let complete: @Sendable (Result<File, any Error>, URL?) -> Void = { result, url in
+            if case .failure(let error) = result {
+                onFailure?(error, url)
+            }
             continuation.yield(result)
             continuation.finish()
         }
@@ -22,7 +26,7 @@ func loadWorkspaceImportDrop<File: Sendable>(
                     guard let url else { throw CocoaError(.fileReadUnknown) }
                     let fileName = workspaceImportDropFileName(url: url, suggestedName: suggestedName, contentType: type)
                     return try readFile(url, fileName)
-                })
+                }, url)
             }
         } else if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
             _ = provider.loadObject(ofClass: URL.self) { url, error in
@@ -30,10 +34,10 @@ func loadWorkspaceImportDrop<File: Sendable>(
                     if let error { throw error }
                     guard let url, url.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
                     return try readFile(url, url.lastPathComponent)
-                })
+                }, url)
             }
         } else {
-            complete(.failure(CocoaError(.fileReadUnknown)))
+            complete(.failure(CocoaError(.fileReadUnknown)), nil)
         }
     }
 }

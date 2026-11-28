@@ -25,7 +25,7 @@ import {
   runTransactionReportingReviewAnswers,
   type ReviewAnsweredServerAnchor,
 } from "../../productAnalytics/serverFacts/reviewAnswers";
-import { nextCardCorrectionTimestamp } from "../maintenanceSync";
+import { nextAuthoritativeCardSnapshotVersion, nextCardCorrectionTimestamp } from "../maintenanceSync";
 import { assertConsistentFsrsState } from "./fsrs";
 import {
   ACTIVE_MAINTENANCE_SNAPSHOT_LWW_AT_SQL,
@@ -344,14 +344,12 @@ export async function submitReviewInExecutor(
     throw new HttpError(409, "Review event already exists", "REVIEW_EVENT_CONFLICT");
   }
 
-  const currentClientUpdatedAt = toIsoString(existingCard.client_updated_at);
-  const clientUpdatedAt = existingCard.maintenance_snapshot_lww_at !== null
-    && normalizedMetadata.clientUpdatedAt <= currentClientUpdatedAt
-    ? nextCardCorrectionTimestamp(currentClientUpdatedAt, normalizedMetadata.clientUpdatedAt)
-    : normalizedMetadata.clientUpdatedAt;
+  const { clientUpdatedAt, snapshotLwwAt } = nextAuthoritativeCardSnapshotVersion(
+    existingCard, normalizedMetadata.clientUpdatedAt,
+  );
   const updated = await writeReviewScheduleInExecutor(
     executor, workspaceId, hotChangeWriteLock, input.cardId, schedule,
-    { ...normalizedMetadata, clientUpdatedAt }, null,
+    { ...normalizedMetadata, clientUpdatedAt }, snapshotLwwAt,
   );
   return { card: updated.card, nextDueAt: schedule.dueAt.toISOString() };
 }

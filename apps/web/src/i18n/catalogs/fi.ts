@@ -896,6 +896,8 @@ const fiCatalog: TranslationCatalog = {
     subtitle: "Lataa siirrettävä paketti tästä työtilasta.",
     workspaceUnavailable: "Työtila ei käytettävissä",
     ankiDeckNameLabel: "Pakan nimi",
+    ankiIncludeStudyProgress: "Sisällytä opiskelun edistyminen",
+    ankiIncludeStudyProgressDescription: "Vie kertausten aikataulun ja historian.",
     ankiEmptySelection: "Ei vietäviä kortteja. Muuta tunnistevalintaa tai lisää kortteja.",
     packageDescription: "Esikatsele aktiiviset kortit, metatiedot, tunnisteet ja viitattu media ennen lataamista.",
     packageExportSuccess: "{{filename}}-tiedoston lataus alkoi.",
@@ -941,7 +943,7 @@ const fiCatalog: TranslationCatalog = {
       start: "Aloita tuonti",
       invalidFile: "”{{file}}” ei ole käyttökelpoinen vientitiedosto sovelluksesta {{source}}. Valitse {{formats}}-tiedosto, joka ei ole tyhjä.",
       otherInvalidFile: "”{{file}}” ei ole tuettu tiedosto. Valitse {{formats}}-tiedosto, joka ei ole tyhjä.",
-      fileTooLarge: "”{{file}}” ylittää {{limit}} MiB:n rajan. Valitse pienempi vientitiedosto.",
+      fileTooLarge: "”{{file}}” ylittää {{limit}} MB:n rajan. Valitse pienempi vientitiedosto.",
       request: "Tuo kortit sovelluksesta {{source}} tähän työtilaan.",
       otherRequest: "Tuo kortit liitetyistä tiedostoista tähän työtilaan.",
       chatChanged: "Aktiivinen keskustelu vaihtui. Palaa kirjastoon ja aloita tuonti uudelleen.",
@@ -1348,6 +1350,10 @@ const fiCatalog: TranslationCatalog = {
     title: "Kortit",
   },
   cardForm: {
+    status: {
+      active: "Aktiivinen",
+      suspended: "Keskeytetty",
+    },
     actions: {
       back: "Takaisin",
       delete: "Poista kortti",

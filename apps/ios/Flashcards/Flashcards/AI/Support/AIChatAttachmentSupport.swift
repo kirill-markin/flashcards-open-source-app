@@ -129,10 +129,22 @@ func aiChatUnsupportedFileTypeError(fileExtension: String) -> NSError {
     )
 }
 
-func aiChatMakeAttachmentFromFile(url: URL) throws -> AIChatAttachment {
-    let fileExtension = url.pathExtension.lowercased()
+struct AIChatAttachmentSelectionError: Error {
+    let underlyingError: any Error
+    let sizeBytes: Int?
+}
+
+func aiChatMakeAttachmentFromFile(url: URL) throws(AIChatAttachmentSelectionError) -> AIChatAttachment {
+    try aiChatMakeAttachmentFromFile(url: url, fileName: url.lastPathComponent)
+}
+
+func aiChatMakeAttachmentFromFile(url: URL, fileName: String) throws(AIChatAttachmentSelectionError) -> AIChatAttachment {
+    let fileExtension = (fileName as NSString).pathExtension.lowercased()
     guard aiChatSupportedFileExtensions.contains(fileExtension) else {
-        throw aiChatUnsupportedFileTypeError(fileExtension: fileExtension)
+        throw AIChatAttachmentSelectionError(
+            underlyingError: aiChatUnsupportedFileTypeError(fileExtension: fileExtension),
+            sizeBytes: aiChatSelectedFileSize(url: url)
+        )
     }
 
     let didAccess = url.startAccessingSecurityScopedResource()
@@ -142,26 +154,43 @@ func aiChatMakeAttachmentFromFile(url: URL) throws -> AIChatAttachment {
         }
     }
 
-    let sourceByteCount = try aiChatFileByteCount(url: url)
-    try aiChatValidateAttachmentSize(
-        byteCount: sourceByteCount,
-        maximumByteCount: aiChatMaximumFileAttachmentBytes
-    )
-    let mediaType = try aiChatCanonicalFileAttachmentMediaType(fileExtension: fileExtension)
-    let attachmentId = UUID().uuidString.lowercased()
-    let fileURL = try aiChatAttachmentFileURL(attachmentId: attachmentId)
-    try FileManager.default.copyItem(at: url, to: fileURL)
-    // The upload declares the size of the copy it sends.
-    let sizeBytes = try aiChatFileByteCount(url: fileURL)
-
-    return AIChatAttachment(
-        id: attachmentId,
-        payload: .localFile(
-            fileName: url.lastPathComponent,
-            mediaType: mediaType,
-            sizeBytes: sizeBytes
+    var sourceByteCount: Int?
+    do {
+        let measuredByteCount = try aiChatFileByteCount(url: url)
+        sourceByteCount = measuredByteCount
+        try aiChatValidateAttachmentSize(
+            byteCount: measuredByteCount,
+            maximumByteCount: aiChatMaximumFileAttachmentBytes
         )
-    )
+        let mediaType = try aiChatCanonicalFileAttachmentMediaType(fileExtension: fileExtension)
+        let attachmentId = UUID().uuidString.lowercased()
+        let fileURL = try aiChatAttachmentFileURL(attachmentId: attachmentId)
+        try FileManager.default.copyItem(at: url, to: fileURL)
+        // The upload declares the size of the copy it sends.
+        let sizeBytes = try aiChatFileByteCount(url: fileURL)
+
+        return AIChatAttachment(
+            id: attachmentId,
+            payload: .localFile(
+                fileName: fileName,
+                mediaType: mediaType,
+                sizeBytes: sizeBytes
+            )
+        )
+    } catch {
+        throw AIChatAttachmentSelectionError(underlyingError: error, sizeBytes: sourceByteCount)
+    }
+}
+
+func aiChatSelectedFileSize(url: URL) -> Int? {
+    let didAccess = url.startAccessingSecurityScopedResource()
+    defer {
+        if didAccess {
+            url.stopAccessingSecurityScopedResource()
+        }
+    }
+
+    return try? aiChatFileByteCount(url: url)
 }
 
 private func aiChatCanonicalFileAttachmentMediaType(fileExtension: String) throws -> String {
@@ -307,17 +336,25 @@ func aiChatRemoveUnreferencedAttachmentFiles(referencedAttachmentIds: Set<String
 func validateAIChatOutgoingAttachments(attachments: [AIChatAttachment]) throws {
     var uploadCount = 0
     var imageByteCount = 0
+    var oversizedFileSizes: [Int] = []
     for attachment in attachments {
         guard case .localFile(_, _, let sizeBytes) = attachment.payload else {
             continue
         }
 
+        let maximumBytes = attachment.isImage ? aiChatMaximumImageAttachmentBytes : aiChatMaximumFileAttachmentBytes
+        if sizeBytes > maximumBytes {
+            oversizedFileSizes.append(sizeBytes)
+        }
         uploadCount += 1
         if attachment.isImage {
             imageByteCount += sizeBytes
         }
     }
 
+    if !oversizedFileSizes.isEmpty {
+        throw AIChatAttachmentLimitError.filesTooLarge(sizeBytes: oversizedFileSizes)
+    }
     if uploadCount > aiChatMaximumUploadsPerTurn {
         throw AIChatAttachmentLimitError.tooManyUploads
     }
@@ -327,11 +364,14 @@ func validateAIChatOutgoingAttachments(attachments: [AIChatAttachment]) throws {
 }
 
 enum AIChatAttachmentLimitError: LocalizedError, Equatable {
+    case filesTooLarge(sizeBytes: [Int])
     case tooManyUploads
     case imagesTooLarge
 
     var errorDescription: String? {
         switch self {
+        case .filesTooLarge:
+            return aiChatAttachmentTooLargeMessage()
         case .tooManyUploads:
             return aiChatTooManyUploadsMessage()
         case .imagesTooLarge:
@@ -351,7 +391,7 @@ struct AIChatAttachmentUnavailableError: LocalizedError, Equatable {
 func aiChatAttachmentTooLargeMessage() -> String {
     aiSettingsLocalized(
         "ai.attachment.error.fileTooLarge",
-        "File is too large. Files can be at most 30 MB, and images at most 10 MB."
+        "File is too large. Files can be at most 100 MB, and images at most 10 MB."
     )
 }
 

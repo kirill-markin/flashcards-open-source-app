@@ -1,5 +1,6 @@
 import { allowBrowserGuestInitialSeed, markBrowserGuestHydrated, readBrowserGuestVerificationGeneration, requireBrowserGuestVerificationGeneration } from "../../session/guest/browserGuestSession";
 import { isDrainingBrowserGuestInThisTab, readBrowserGuestState, readPendingGuestConversion, requireBrowserGuestSyncReady, requireBrowserGuestWritesReady, runWithBrowserGuestLock, runWithBrowserGuestWorkLock, subscribeToBrowserGuestChanges } from "../../session/guest/browserGuestStorage";
+import { queueMergedGuestDemoCleanup, type GuestDemoCapture } from "../../session/guest/demoCardCleanup";
 import { listOutboxRecords } from "../../../localDb/sync/outbox";
 import { requireWorkspaceMediaUploadsCompleted } from "../../../localDb/mediaTransfers";
 import {
@@ -11,6 +12,7 @@ import {
 } from "react";
 import { combineAbortSignals } from "../../../abortSignals";
 import {
+  bindSessionIdentitySignal,
   isAuthRedirectError,
 } from "../../../api";
 import { BrowserGuestSessionInvalidatedError } from "../../../api/transport/transport";
@@ -129,7 +131,7 @@ type UseSyncEngineParams = Readonly<{
 }>;
 
 type SyncEngine = Readonly<{
-  runSync: () => Promise<void>;
+  runSync: (signal?: AbortSignal) => Promise<void>;
   requireActiveWorkspaceSync: (workspaceId: string, presentSyncFailure: () => boolean) => Promise<void>;
   drainGuestWorkspace: () => Promise<void>;
   runSyncSilently: () => Promise<void>;
@@ -147,6 +149,7 @@ type SyncEngine = Readonly<{
   updateCardItem: (cardId: string, input: UpdateCardInput) => Promise<Card>;
   updateDeckItem: (deckId: string, input: UpdateDeckInput) => Promise<Deck>;
   deleteCardItem: (cardId: string) => Promise<Card>;
+  cleanUpMergedGuestDemoCards: (workspaceId: string, capture: GuestDemoCapture) => Promise<void>;
   deleteDeckItem: (deckId: string) => Promise<Deck>;
   submitReviewItem: (cardId: string, rating: 0 | 1 | 2 | 3) => Promise<Card>;
   seedLinkedWorkspace: (request: TestSeedRequest) => Promise<TestSeedResult>;
@@ -240,6 +243,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
   const isDiscardingAllSyncWorkRef = useRef<boolean>(false);
   const discardAllSyncWorkPromiseRef = useRef<Promise<void> | null>(null);
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
+  const localDataOwnerId = session?.userId ?? null;
   // Mirrored during render, not in an effect: workspace activation publishes the new
   // workspace list and starts the sync run for the new workspace in the same tick, and the
   // run must not decide "only workspace of the account" from the pre-creation list.
@@ -551,7 +555,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
   // would: a shown tab 3 s after the last such change or at once when focused, a hidden one only once it is shown, so
   // ratings in one window never re-read another window per rating: docs/fsrs-scheduling-logic.md#non-blocking-review
   useEffect(() => {
-    if (activeWorkspaceId === null) {
+    if (activeWorkspaceId === null || localDataOwnerId === null) {
       return;
     }
 
@@ -607,7 +611,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
       }
     }
 
-    const unsubscribe = subscribeToWorkspaceLocalDataChangesFromOtherTabs(workspaceId, handleChangeFromOtherTabs);
+    const unsubscribe = subscribeToWorkspaceLocalDataChangesFromOtherTabs(localDataOwnerId, workspaceId, handleChangeFromOtherTabs);
     document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("focus", handleWindowFocus);
     window.addEventListener("pageshow", handlePageShow);
@@ -618,7 +622,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
       window.removeEventListener("focus", handleWindowFocus);
       window.removeEventListener("pageshow", handlePageShow);
     };
-  }, [activeWorkspaceId]);
+  }, [activeWorkspaceId, localDataOwnerId]);
 
   const publishWorkspaceSettings = useCallback(function publishWorkspaceSettings(
     workspaceId: string,
@@ -695,12 +699,13 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     refreshSyncIndicator();
     const syncAbortController = new AbortController();
     const {
-      signal: syncSignal,
+      signal: lifecycleSignal,
       dispose: disposeSyncSignal,
     } = combineAbortSignals([
       indexedDbOpenRecoveryState.signal,
       syncAbortController.signal,
     ]);
+    const { signal: syncSignal, dispose: unbindSyncIdentity } = bindSessionIdentitySignal(lifecycleSignal);
     syncAbortControllersRef.current.set(workspaceId, syncAbortController);
 
     const owner = { userId: session.userId, workspaceId };
@@ -709,6 +714,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
       let syncInstallationId: string | null = null;
       const syncRunId = createSyncRunId();
       const requireCurrentWorkspaceSync = function requireCurrentWorkspaceSync(currentWorkspaceId: string): void {
+        syncSignal.throwIfAborted();
         requireWorkspaceSyncNotDiscarded(currentWorkspaceId, syncGeneration, workspaceSyncGeneration);
         if (guestVerificationGeneration !== null) requireBrowserGuestVerificationGeneration(session.userId, guestVerificationGeneration);
       };
@@ -794,6 +800,19 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
             && (session.browserGuestCapabilities?.isGuest !== true || allowBrowserGuestInitialSeed(session.userId)),
           requireWorkspaceSyncNotDiscarded: requireCurrentWorkspaceSync,
           publishWorkspaceSettings: publishCurrentWorkspaceSettings,
+          publishCommittedHotChanges: async (currentWorkspaceId, changes) => {
+            requireCurrentWorkspaceSync(currentWorkspaceId);
+            const progressRefresh: DeferredProgressRefresh = {
+              didChangeLocalProgress: false,
+              didChangeReviewSchedule: changes.didChangeReviewSchedule,
+              didChangeServerProgress: false,
+            };
+            announceWorkspaceLocalDataChangeToOtherTabs(session.userId, currentWorkspaceId, progressRefresh);
+            scheduleDeferredProgressRefresh(progressRefresh);
+            if (changes.didApplyRemoteChanges) {
+              await refreshCurrentWorkspaceViewAfterRemoteChanges(currentWorkspaceId);
+            }
+          },
           refreshWorkspaceView: refreshCurrentWorkspaceViewAfterRemoteChanges,
         }));
 
@@ -813,7 +832,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
             didChangeServerProgress: syncFlags.didChangeProgressHistory,
           };
         if (didApplyRemoteChanges) {
-          announceWorkspaceLocalDataChangeToOtherTabs(workspaceId, progressRefresh);
+          announceWorkspaceLocalDataChangeToOtherTabs(session.userId, workspaceId, progressRefresh);
         }
         // Views re-read local data only when the pull applied remote changes, never for the echo of this
         // browser's own ratings: docs/fsrs-scheduling-logic.md#non-blocking-review
@@ -841,7 +860,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
         markIndexedDbOpenRecoveryFailure(normalizedError);
         indexedDbOpenRecoveryState.throwIfFailed();
 
-        if (isCurrentWorkspaceSync(workspaceId, syncGeneration, workspaceSyncGeneration) === false) {
+        if (syncSignal.aborted || isCurrentWorkspaceSync(workspaceId, syncGeneration, workspaceSyncGeneration) === false) {
           return "skipped";
         }
 
@@ -879,7 +898,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
         markIndexedDbOpenRecoveryFailure(normalizeCaughtError(error));
         indexedDbOpenRecoveryState.throwIfFailed();
 
-        if (isCurrentWorkspaceSync(workspaceId, syncGeneration, workspaceSyncGeneration) === false) {
+        if (syncSignal.aborted || isCurrentWorkspaceSync(workspaceId, syncGeneration, workspaceSyncGeneration) === false) {
           return "skipped";
         }
 
@@ -894,6 +913,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     const syncTask = Promise.resolve().then(session.browserGuestCapabilities?.isGuest === true
       ? runGuestSyncTask
       : runRegisteredSyncTask).finally(() => {
+      unbindSyncIdentity();
       disposeSyncSignal();
       if (syncAbortControllersRef.current.get(workspaceId) === syncAbortController) {
         syncAbortControllersRef.current.delete(workspaceId);
@@ -910,6 +930,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
         needsResyncWorkspaceIdsRef.current.delete(workspaceId);
         if (
           needsResync
+          && !syncSignal.aborted
           && indexedDbOpenRecoveryState.hasFailed() === false
           && discardedSyncWorkspaceIdsRef.current.has(workspaceId) === false
         ) {
@@ -947,13 +968,16 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
 
   const requireFreshWorkspaceSync = useCallback(async function requireFreshWorkspaceSync(
     workspace: WorkspaceSummary,
+    signal: AbortSignal | undefined,
   ): Promise<void> {
+    signal?.throwIfAborted();
     const { workspaceId } = workspace;
     const syncGeneration = syncGenerationRef.current;
     const workspaceSyncGeneration = workspaceSyncGenerationsRef.current.get(workspaceId) ?? 0;
     let previousSync = syncPromisesRef.current.get(workspaceId);
     while (previousSync !== undefined) {
       await waitForRecoveryGuardedSyncPhase(previousSync);
+      signal?.throwIfAborted();
       previousSync = syncPromisesRef.current.get(workspaceId);
     }
 
@@ -961,6 +985,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     if (!isVisibleWorkspace(workspaceId)) throw createWorkspaceSyncDiscardedError(workspaceId);
 
     const outcome = await waitForRecoveryGuardedSyncPhase(runSyncForWorkspaceInternal(workspace, reportGlobalSyncError));
+    signal?.throwIfAborted();
     if (outcome === "contended") throw new WorkspaceMaintenancePendingError(maintenanceSyncFailureMessage);
     if (outcome !== "completed" || !isVisibleWorkspace(workspaceId)) throw createWorkspaceSyncDiscardedError(workspaceId);
     requireWorkspaceSyncNotDiscarded(workspaceId, syncGeneration, workspaceSyncGeneration);
@@ -969,13 +994,13 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     runSyncForWorkspaceInternal, waitForRecoveryGuardedSyncPhase,
   ]);
 
-  const runSync = useCallback(async function runSync(): Promise<void> {
+  const runSync = useCallback(async function runSync(signal?: AbortSignal): Promise<void> {
     indexedDbOpenRecoveryState.throwIfFailed();
     if (activeWorkspace === null) {
       return;
     }
 
-    await requireFreshWorkspaceSync(activeWorkspace);
+    await requireFreshWorkspaceSync(activeWorkspace, signal);
   }, [activeWorkspace, indexedDbOpenRecoveryState, requireFreshWorkspaceSync]);
 
   const joinOrStartWorkspaceSync = useCallback(function joinOrStartWorkspaceSync(
@@ -1127,7 +1152,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     }
 
     await waitForRecoveryGuardedSyncPhase(refreshWorkspaceView(activeWorkspace.workspaceId));
-    await requireFreshWorkspaceSync(activeWorkspace);
+    await requireFreshWorkspaceSync(activeWorkspace, undefined);
   }, [activeWorkspace, indexedDbOpenRecoveryState, refreshWorkspaceView, requireFreshWorkspaceSync, waitForRecoveryGuardedSyncPhase]);
 
   const runWithCardMaintenanceSync = useCallback(async function runWithCardMaintenanceSync<T>(
@@ -1286,6 +1311,12 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     refreshSyncIndicator();
   }), [abortAllWorkspaceRemoteSyncs, refreshSyncIndicator, session]);
 
+  const announceLocalWorkspaceChange = useCallback((workspaceId: string, progressRefresh: DeferredProgressRefresh): void => {
+    if (localDataOwnerId !== null) {
+      announceWorkspaceLocalDataChangeToOtherTabs(localDataOwnerId, workspaceId, progressRefresh);
+    }
+  }, [localDataOwnerId]);
+
   const createCardItem = useCallback(async function createCardItem(input: CreateCardInput): Promise<Card> {
     if (activeWorkspaceId === null || activeWorkspace === null) {
       throw new Error("Workspace is unavailable");
@@ -1301,7 +1332,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     ));
     indexedDbOpenRecoveryState.throwIfFailed();
     bumpLocalReadVersion();
-    announceWorkspaceLocalDataChangeToOtherTabs(activeWorkspaceId, {
+    announceLocalWorkspaceChange(activeWorkspaceId, {
       didChangeLocalProgress: false,
       didChangeReviewSchedule: mutationResult.didChangeReviewSchedule,
       didChangeServerProgress: false,
@@ -1311,7 +1342,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     }
     runSyncInBackground(runSyncForWorkspace(activeWorkspace));
     return mutationResult.card;
-  }, [activeWorkspace, activeWorkspaceId, bumpLocalReadVersion, indexedDbOpenRecoveryState, runLocalWorkspaceMutation, runSyncForWorkspace]);
+  }, [announceLocalWorkspaceChange, activeWorkspace, activeWorkspaceId, bumpLocalReadVersion, indexedDbOpenRecoveryState, runLocalWorkspaceMutation, runSyncForWorkspace]);
 
   const createDeckItem = useCallback(async function createDeckItem(input: CreateDeckInput): Promise<Deck> {
     if (activeWorkspaceId === null || activeWorkspace === null) {
@@ -1328,10 +1359,10 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     ));
     indexedDbOpenRecoveryState.throwIfFailed();
     bumpLocalReadVersion();
-    announceWorkspaceLocalDataChangeToOtherTabs(activeWorkspaceId, noProgressRefresh);
+    announceLocalWorkspaceChange(activeWorkspaceId, noProgressRefresh);
     runSyncInBackground(runSyncForWorkspace(activeWorkspace));
     return mutationResult.deck;
-  }, [activeWorkspace, activeWorkspaceId, bumpLocalReadVersion, indexedDbOpenRecoveryState, runLocalWorkspaceMutation, runSyncForWorkspace]);
+  }, [announceLocalWorkspaceChange, activeWorkspace, activeWorkspaceId, bumpLocalReadVersion, indexedDbOpenRecoveryState, runLocalWorkspaceMutation, runSyncForWorkspace]);
 
   const updateCardItem = useCallback(async function updateCardItem(cardId: string, input: UpdateCardInput): Promise<Card> {
     if (activeWorkspaceId === null || activeWorkspace === null) {
@@ -1349,7 +1380,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     ));
     indexedDbOpenRecoveryState.throwIfFailed();
     bumpLocalReadVersion();
-    announceWorkspaceLocalDataChangeToOtherTabs(activeWorkspaceId, {
+    announceLocalWorkspaceChange(activeWorkspaceId, {
       didChangeLocalProgress: false,
       didChangeReviewSchedule: mutationResult.didChangeReviewSchedule,
       didChangeServerProgress: false,
@@ -1359,7 +1390,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     }
     runSyncInBackground(runSyncForWorkspace(activeWorkspace));
     return mutationResult.card;
-  }, [activeWorkspace, activeWorkspaceId, bumpLocalReadVersion, indexedDbOpenRecoveryState, runLocalWorkspaceMutation, runSyncForWorkspace]);
+  }, [announceLocalWorkspaceChange, activeWorkspace, activeWorkspaceId, bumpLocalReadVersion, indexedDbOpenRecoveryState, runLocalWorkspaceMutation, runSyncForWorkspace]);
 
   const updateDeckItem = useCallback(async function updateDeckItem(deckId: string, input: UpdateDeckInput): Promise<Deck> {
     if (activeWorkspaceId === null || activeWorkspace === null) {
@@ -1377,10 +1408,10 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     ));
     indexedDbOpenRecoveryState.throwIfFailed();
     bumpLocalReadVersion();
-    announceWorkspaceLocalDataChangeToOtherTabs(activeWorkspaceId, noProgressRefresh);
+    announceLocalWorkspaceChange(activeWorkspaceId, noProgressRefresh);
     runSyncInBackground(runSyncForWorkspace(activeWorkspace));
     return mutationResult.deck;
-  }, [activeWorkspace, activeWorkspaceId, bumpLocalReadVersion, indexedDbOpenRecoveryState, runLocalWorkspaceMutation, runSyncForWorkspace]);
+  }, [announceLocalWorkspaceChange, activeWorkspace, activeWorkspaceId, bumpLocalReadVersion, indexedDbOpenRecoveryState, runLocalWorkspaceMutation, runSyncForWorkspace]);
 
   const deleteCardItem = useCallback(async function deleteCardItem(cardId: string): Promise<Card> {
     if (activeWorkspaceId === null || activeWorkspace === null) {
@@ -1397,7 +1428,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     ));
     indexedDbOpenRecoveryState.throwIfFailed();
     bumpLocalReadVersion();
-    announceWorkspaceLocalDataChangeToOtherTabs(activeWorkspaceId, {
+    announceLocalWorkspaceChange(activeWorkspaceId, {
       didChangeLocalProgress: false,
       didChangeReviewSchedule: mutationResult.didChangeReviewSchedule,
       didChangeServerProgress: false,
@@ -1407,7 +1438,18 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     }
     runSyncInBackground(runSyncForWorkspace(activeWorkspace));
     return mutationResult.card;
-  }, [activeWorkspace, activeWorkspaceId, bumpLocalReadVersion, indexedDbOpenRecoveryState, runLocalWorkspaceMutation, runSyncForWorkspace]);
+  }, [announceLocalWorkspaceChange, activeWorkspace, activeWorkspaceId, bumpLocalReadVersion, indexedDbOpenRecoveryState, runLocalWorkspaceMutation, runSyncForWorkspace]);
+
+  const cleanUpMergedGuestDemoCards = useCallback(async function cleanUpMergedGuestDemoCards(
+    workspaceId: string,
+    capture: GuestDemoCapture,
+  ): Promise<void> {
+    if (activeWorkspace === null || activeWorkspace.workspaceId !== workspaceId) {
+      throw new Error("Workspace is unavailable");
+    }
+    const didQueueCleanup = await runLocalWorkspaceMutation(() => queueMergedGuestDemoCleanup(workspaceId, capture, nowIso()));
+    if (didQueueCleanup) runSyncInBackground(runSyncForWorkspace(activeWorkspace));
+  }, [activeWorkspace, runLocalWorkspaceMutation, runSyncForWorkspace]);
 
   const deleteDeckItem = useCallback(async function deleteDeckItem(deckId: string): Promise<Deck> {
     if (activeWorkspaceId === null || activeWorkspace === null) {
@@ -1424,10 +1466,10 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     ));
     indexedDbOpenRecoveryState.throwIfFailed();
     bumpLocalReadVersion();
-    announceWorkspaceLocalDataChangeToOtherTabs(activeWorkspaceId, noProgressRefresh);
+    announceLocalWorkspaceChange(activeWorkspaceId, noProgressRefresh);
     runSyncInBackground(runSyncForWorkspace(activeWorkspace));
     return mutationResult.deck;
-  }, [activeWorkspace, activeWorkspaceId, bumpLocalReadVersion, indexedDbOpenRecoveryState, runLocalWorkspaceMutation, runSyncForWorkspace]);
+  }, [announceLocalWorkspaceChange, activeWorkspace, activeWorkspaceId, bumpLocalReadVersion, indexedDbOpenRecoveryState, runLocalWorkspaceMutation, runSyncForWorkspace]);
 
   const submitReviewItem = useCallback(async function submitReviewItem(
     cardId: string,
@@ -1461,10 +1503,10 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     }));
     applyRatingToVisibleProgressBadges();
     scheduleDeferredProgressRefresh(ratingProgressRefresh);
-    announceWorkspaceLocalDataChangeToOtherTabs(activeWorkspaceId, ratingProgressRefresh);
+    announceLocalWorkspaceChange(activeWorkspaceId, ratingProgressRefresh);
     runSyncInBackground(runSyncForWorkspace(activeWorkspace));
     return mutationResult.card;
-  }, [activeWorkspace, activeWorkspaceId, indexedDbOpenRecoveryState, onReviewSaved, runLocalWorkspaceMutation, runSyncForWorkspace, session, setLocalReviewSchedule]);
+  }, [announceLocalWorkspaceChange, activeWorkspace, activeWorkspaceId, indexedDbOpenRecoveryState, onReviewSaved, runLocalWorkspaceMutation, runSyncForWorkspace, session, setLocalReviewSchedule]);
 
   const seedLinkedWorkspace = useCallback(async function seedLinkedWorkspace(
     request: TestSeedRequest,
@@ -1497,7 +1539,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     indexedDbOpenRecoveryState.throwIfFailed();
 
     bumpLocalReadVersion();
-    announceWorkspaceLocalDataChangeToOtherTabs(activeWorkspaceId, {
+    announceLocalWorkspaceChange(activeWorkspaceId, {
       didChangeLocalProgress: seedMutationResult.didChangeProgressHistory,
       didChangeReviewSchedule: seedMutationResult.didChangeReviewSchedule,
       didChangeServerProgress: false,
@@ -1517,6 +1559,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     return seedMutationResult.seedResult;
   }, [
     activeWorkspace,
+    announceLocalWorkspaceChange,
     activeWorkspaceId,
     bumpLocalReadVersion,
     indexedDbOpenRecoveryState,
@@ -1549,6 +1592,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     updateCardItem,
     updateDeckItem,
     deleteCardItem,
+    cleanUpMergedGuestDemoCards,
     deleteDeckItem,
     submitReviewItem,
     seedLinkedWorkspace,

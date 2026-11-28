@@ -25,6 +25,7 @@ export const maximumMultipartUploadPartCount = 10_000;
 export const maximumMultipartUploadBytes = maximumSinglePutUploadBytes;
 export const maximumMultipartPartUrlBatchCount = 100;
 export const maximumImageIngestionOriginalBytes = 4_000_000;
+export const maximumMp3IngestionBytes = 4_000_000;
 
 export const mediaAssetImageIngestionHeaderNames = {
   mediaAssetId: "x-media-asset-id",
@@ -321,6 +322,19 @@ function assertImageIngestionByteLengthInRange(byteLength: number): void {
   }
 }
 
+function assertMp3IngestionByteLengthInRange(byteLength: number): void {
+  if (byteLength === 0) {
+    throw new HttpError(400, "The MP3 upload is empty. Extract the original clip from the package.", "MEDIA_ASSET_MP3_EMPTY");
+  }
+  if (byteLength > maximumMp3IngestionBytes) {
+    throw new HttpError(
+      413,
+      `The MP3 upload must be at most ${maximumMp3IngestionBytes} bytes. Export a smaller MP3 and try again.`,
+      "MEDIA_ASSET_MP3_BYTES_TOO_LARGE",
+    );
+  }
+}
+
 function expectRecordArray(value: unknown, fieldName: string): ReadonlyArray<Readonly<Record<string, unknown>>> {
   if (Array.isArray(value) === false) {
     throw new HttpError(400, `${fieldName} must be an array`);
@@ -421,10 +435,34 @@ export async function readMediaAssetImageIngestionBytesWithAbortSignal(
   if (contentLength !== null) {
     assertImageIngestionByteLengthInRange(contentLength);
   }
+  return readBoundedMediaAssetIngestionBytes(request, abortSignal, assertImageIngestionByteLengthInRange);
+}
 
+export async function readMediaAssetMp3IngestionBytes(request: Request): Promise<Buffer> {
+  const contentLength = parseContentLength(request.headers);
+  if (contentLength !== null) {
+    assertMp3IngestionByteLengthInRange(contentLength);
+  }
+  const bytes = await readBoundedMediaAssetIngestionBytes(request, request.signal, assertMp3IngestionByteLengthInRange);
+  if (contentLength !== null && bytes.byteLength !== contentLength) {
+    throw new HttpError(
+      400,
+      `The MP3 upload sent ${bytes.byteLength} bytes but declared ${contentLength}. Send the complete file again.`,
+      "MEDIA_ASSET_MP3_CONTENT_LENGTH_MISMATCH",
+    );
+  }
+  return bytes;
+}
+
+async function readBoundedMediaAssetIngestionBytes(
+  request: Request,
+  abortSignal: AbortSignal,
+  assertByteLengthInRange: (byteLength: number) => void,
+): Promise<Buffer> {
+  abortSignal.throwIfAborted();
   const body = request.body;
   if (body === null) {
-    assertImageIngestionByteLengthInRange(0);
+    assertByteLengthInRange(0);
     return Buffer.alloc(0);
   }
   const reader = body.getReader();
@@ -448,7 +486,7 @@ export async function readMediaAssetImageIngestionBytesWithAbortSignal(
       if (result.done) break;
       const chunk = Buffer.from(result.value);
       byteLength += chunk.byteLength;
-      assertImageIngestionByteLengthInRange(byteLength);
+      assertByteLengthInRange(byteLength);
       chunks.push(chunk);
     }
   } catch (error) {
@@ -457,7 +495,7 @@ export async function readMediaAssetImageIngestionBytesWithAbortSignal(
     } catch (cancelError) {
       throw new AggregateError(
         [error, cancelError],
-        "Image request body failed and its stream could not be cancelled.",
+        "Media request body failed and its stream could not be cancelled.",
       );
     }
     throw error;
@@ -468,7 +506,7 @@ export async function readMediaAssetImageIngestionBytesWithAbortSignal(
 
   abortSignal.throwIfAborted();
   const bytes = Buffer.concat(chunks, byteLength);
-  assertImageIngestionByteLengthInRange(bytes.byteLength);
+  assertByteLengthInRange(bytes.byteLength);
   return bytes;
 }
 

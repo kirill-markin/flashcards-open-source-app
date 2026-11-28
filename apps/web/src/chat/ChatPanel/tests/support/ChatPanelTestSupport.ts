@@ -42,6 +42,7 @@ const {
   createNewChatSessionMock,
   stopChatRunMock,
   transcribeChatAudioMock,
+  bindSessionIdentitySignalMock,
   createChatFileUploadMock,
   putChatFileUploadMock,
   ChatFileUploadTransferErrorMock,
@@ -191,6 +192,7 @@ const {
   createNewChatSessionMock: vi.fn(),
   stopChatRunMock: vi.fn(),
   transcribeChatAudioMock: vi.fn(),
+  bindSessionIdentitySignalMock: vi.fn((signal: AbortSignal) => ({ signal, dispose: () => undefined })),
   createChatFileUploadMock: vi.fn(),
   putChatFileUploadMock: vi.fn(),
   ChatFileUploadTransferErrorMock: class ChatFileUploadTransferError extends Error {
@@ -240,6 +242,7 @@ vi.mock("../../../../api", () => ({
   createNewChatSession: createNewChatSessionMock,
   stopChatRun: stopChatRunMock,
   transcribeChatAudio: transcribeChatAudioMock,
+  bindSessionIdentitySignal: bindSessionIdentitySignalMock,
   createChatFileUpload: createChatFileUploadMock,
   putChatFileUpload: putChatFileUploadMock,
   ChatFileUploadTransferError: ChatFileUploadTransferErrorMock,
@@ -281,7 +284,8 @@ vi.mock("../../../streaming/liveStream", () => ({
   consumeChatLiveStream: consumeChatLiveStreamMock,
 }));
 
-vi.mock("../../../attachments/FileAttachment", () => ({
+vi.mock("../../../attachments/FileAttachment", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../attachments/FileAttachment")>(),
   checkFileSize: checkFileSizeMock,
   prepareAttachment: prepareAttachmentMock,
   recompressImageAttachment: recompressImageAttachmentMock,
@@ -294,29 +298,6 @@ vi.mock("../../../attachments/FileAttachment", () => ({
     maxSidePixels: 1_280,
     quality: 0.55,
   },
-  FileAttachment: ({ disabled, onFiles }: Readonly<{
-    disabled?: boolean;
-    onFiles: (files: ReadonlyArray<File>) => Promise<void> | void;
-  }>) => createElement(
-    "button",
-    {
-      type: "button",
-      className: "chat-attach-btn",
-      "aria-label": "Add attachment",
-      title: "Add attachment",
-      disabled: disabled === true,
-      onClick: () => {
-        void onFiles([new File(["attached"], "attached.txt", { type: "text/plain" })]);
-      },
-    },
-    createElement(
-      "span",
-      {
-        className: "chat-attach-btn-icon",
-        "aria-hidden": "true",
-      },
-    ),
-  ),
 }));
 
 import { ChatPanel } from "../../ChatPanel";
@@ -339,6 +320,7 @@ type ChatPanelTestHarness = Readonly<{
   clickNewConversation: () => Promise<void>;
   clickStop: () => Promise<void>;
   clickAddAttachment: () => Promise<void>;
+  selectAttachmentFiles: (files: ReadonlyArray<File>) => Promise<void>;
   clickMicrophone: () => Promise<void>;
 }>;
 
@@ -372,8 +354,10 @@ export {
   listOutboxRecordsMock,
   prepareAttachmentMock,
   recompressImageAttachmentMock,
+  trackAnalyticsEventMock,
   findPendingAttachmentLimitViolationMock,
   ChatAttachmentTooLargeErrorMock,
+  bindSessionIdentitySignalMock,
   createChatFileUploadMock,
   createNewChatSessionMock,
   putChatFileUploadMock,
@@ -643,6 +627,7 @@ export function setupChatPanelTest(): ChatPanelTestHarness {
     createNewChatSessionMock.mockReset();
     stopChatRunMock.mockReset();
     transcribeChatAudioMock.mockReset();
+    bindSessionIdentitySignalMock.mockReset();
     createChatFileUploadMock.mockReset();
     putChatFileUploadMock.mockReset();
     loadAiUsageMock.mockReset();
@@ -964,8 +949,16 @@ export function setupChatPanelTest(): ChatPanelTestHarness {
     const addAttachmentButton = mountedContainer.querySelector('.chat-attach-btn[aria-label="Add attachment"]');
     expect(addAttachmentButton).not.toBeNull();
 
+    await selectAttachmentFiles([new File(["attached"], "attached.txt", { type: "text/plain" })]);
+  }
+
+  async function selectAttachmentFiles(files: ReadonlyArray<File>): Promise<void> {
+    const input = getContainer().querySelector<HTMLInputElement>('input[name="chatAttachments"]');
+    expect(input).not.toBeNull();
+    Object.defineProperty(input, "files", { value: files, configurable: true });
+
     await act(async () => {
-      addAttachmentButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      input?.dispatchEvent(new Event("change", { bubbles: true }));
       await Promise.resolve();
     });
   }
@@ -999,6 +992,7 @@ export function setupChatPanelTest(): ChatPanelTestHarness {
     clickNewConversation,
     clickStop,
     clickAddAttachment,
+    selectAttachmentFiles,
     clickMicrophone,
   };
 }

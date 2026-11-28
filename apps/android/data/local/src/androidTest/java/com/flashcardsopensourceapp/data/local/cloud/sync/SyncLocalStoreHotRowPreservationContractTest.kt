@@ -7,6 +7,7 @@ import com.flashcardsopensourceapp.data.local.database.entities.CardEntity
 import com.flashcardsopensourceapp.data.local.database.entities.CardTagEntity
 import com.flashcardsopensourceapp.data.local.database.entities.DeckEntity
 import com.flashcardsopensourceapp.data.local.database.entities.TagEntity
+import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.cards.buildCardMetadataJsonObject
 import com.flashcardsopensourceapp.data.local.model.cards.defaultCardType
 import com.flashcardsopensourceapp.data.local.model.cards.encodeDefaultCardMetadataJson
@@ -68,7 +69,9 @@ class SyncLocalStoreHotRowPreservationContractTest {
             fsrsDifficulty = null,
             fsrsLastReviewedAtMillis = null,
             fsrsScheduledDays = null,
-            deletedAtMillis = null
+            deletedAtMillis = null,
+            status = CardStatus.ACTIVE,
+            lastSyncedOperationId = null
         )
         val dirtyDeck = DeckEntity(
             deckId = "deck-dirty",

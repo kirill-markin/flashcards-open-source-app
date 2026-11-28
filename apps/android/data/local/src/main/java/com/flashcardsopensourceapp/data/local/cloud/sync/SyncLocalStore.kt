@@ -15,9 +15,11 @@ import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceSchedul
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCardMaintenanceAttempt
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudEntitlement
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
+import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.sync.PersistedOutboxEntry
 import com.flashcardsopensourceapp.data.local.model.sync.ReviewEventSyncPayload
 import com.flashcardsopensourceapp.data.local.model.sync.SyncEntityType
+import com.flashcardsopensourceapp.data.local.model.sync.SyncOperationPayload
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.LocalProgressCacheStore
 import com.flashcardsopensourceapp.data.local.repository.shared.TimeProvider
 import com.flashcardsopensourceapp.data.local.review.ReviewPreferencesStore
@@ -44,7 +46,10 @@ class SyncLocalStore(
         timeProvider = timeProvider
     )
     private val syncStateLocalStore = SyncStateLocalStore(database = database)
-    private val hotStateLocalStore = SyncHotStateLocalStore(database = database)
+    private val hotStateLocalStore = SyncHotStateLocalStore(
+        database = database,
+        outboxLocalStore = outboxLocalStore
+    )
     private val bootstrapLocalStore = SyncBootstrapLocalStore(
         database = database,
         outboxLocalStore = outboxLocalStore,
@@ -81,15 +86,43 @@ class SyncLocalStore(
     }
 
     suspend fun enqueueCardUpsert(card: CardEntity, tags: List<String>, affectsReviewSchedule: Boolean) {
+        enqueueCardUpsert(
+            card = card,
+            tags = tags,
+            affectsReviewSchedule = affectsReviewSchedule,
+            status = null,
+            statusOnly = false,
+            reviewScheduleCardDelta = null
+        )
+    }
+
+    internal suspend fun enqueueCardUpsert(
+        card: CardEntity,
+        tags: List<String>,
+        affectsReviewSchedule: Boolean,
+        status: CardStatus?,
+        statusOnly: Boolean,
+        reviewScheduleCardDelta: Int?
+    ) {
         outboxLocalStore.enqueueCardUpsert(
             card = card,
             tags = tags,
-            affectsReviewSchedule = affectsReviewSchedule
+            affectsReviewSchedule = affectsReviewSchedule,
+            status = status,
+            statusOnly = statusOnly,
+            reviewScheduleCardDelta = reviewScheduleCardDelta
         )
     }
 
     suspend fun enqueueDeckUpsert(deck: DeckEntity) {
         outboxLocalStore.enqueueDeckUpsert(deck = deck)
+    }
+
+    internal suspend fun enqueueGuestDemoCleanup(
+        card: CardEntity,
+        expectedVersion: SyncOperationPayload.GuestDemoCleanup
+    ) {
+        outboxLocalStore.enqueueGuestDemoCleanup(card = card, expectedVersion = expectedVersion)
     }
 
     suspend fun enqueueWorkspaceSchedulerSettingsUpsert(settings: WorkspaceSchedulerSettingsEntity) {
@@ -102,6 +135,22 @@ class SyncLocalStore(
 
     suspend fun loadOutboxEntries(workspaceId: String): List<PersistedOutboxEntry> {
         return outboxLocalStore.loadOutboxEntries(workspaceId = workspaceId)
+    }
+
+    internal suspend fun claimOutboxPushBatch(
+        workspaceId: String,
+        retainedAcknowledgements: Set<String>
+    ): ClaimedOutboxBatch {
+        return outboxLocalStore.claimOutboxPushBatch(workspaceId = workspaceId, retainedAcknowledgements = retainedAcknowledgements)
+    }
+
+    internal suspend fun recordRefusedOutboxPush(
+        workspaceId: String,
+        operationIds: List<String>,
+        firstCleanupIds: Set<String>,
+        errorMessage: String
+    ) {
+        outboxLocalStore.recordRefusedOutboxPush(workspaceId, operationIds, firstCleanupIds, errorMessage)
     }
 
     suspend fun loadPendingReviewEventPayloads(workspaceId: String): List<ReviewEventSyncPayload> {
@@ -269,7 +318,56 @@ class SyncLocalStore(
     }
 
     suspend fun applyPullChanges(workspaceId: String, changes: List<RemoteSyncChange>) {
-        hotStateLocalStore.applyPullChanges(workspaceId = workspaceId, changes = changes)
+        applyPullChanges(workspaceId = workspaceId, changes = changes, acknowledgedStatusOperations = emptyMap())
+    }
+
+    internal suspend fun applyPullChanges(
+        workspaceId: String,
+        changes: List<RemoteSyncChange>,
+        acknowledgedStatusOperations: Map<String, Set<String>>,
+        preservePendingRows: Boolean = false
+    ): Set<String> {
+        return hotStateLocalStore.applyRemoteHotEntries(
+            workspaceId = workspaceId,
+            entries = changes.map { change ->
+                RemoteBootstrapEntry(change.entityType, change.entityId, change.action, change.payload)
+            },
+            acknowledgedStatusOperations = acknowledgedStatusOperations,
+            preservePendingRows = preservePendingRows,
+            fieldPath = "pull.changes"
+        )
+    }
+
+    internal suspend fun applyStatusReconciliationBootstrapEntries(
+        workspaceId: String,
+        entries: List<RemoteBootstrapEntry>,
+        acknowledgedStatusOperations: Map<String, Set<String>>,
+        refreshAllHotState: Boolean
+    ): Set<String> {
+        val entriesToApply = if (refreshAllHotState) {
+            entries
+        } else {
+            entries.filter { entry ->
+                entry.entityType == SyncEntityType.CARD && entry.entityId in acknowledgedStatusOperations
+            }
+        }
+        return hotStateLocalStore.applyRemoteHotEntries(
+            workspaceId = workspaceId,
+            entries = entriesToApply,
+            acknowledgedStatusOperations = acknowledgedStatusOperations,
+            preservePendingRows = refreshAllHotState,
+            fieldPath = "bootstrap.entries"
+        )
+    }
+
+    internal suspend fun reconcileMissingStatusCards(
+        workspaceId: String,
+        acknowledgedStatusOperations: Map<String, Set<String>>
+    ) {
+        hotStateLocalStore.reconcileMissingStatusCards(
+            workspaceId = workspaceId,
+            acknowledgedStatusOperations = acknowledgedStatusOperations
+        )
     }
 
     fun saveEntitlement(entitlement: CloudEntitlement) {

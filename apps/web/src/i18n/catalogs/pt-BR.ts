@@ -896,6 +896,8 @@ const ptBrCatalog: TranslationCatalog = {
     subtitle: "Baixe um pacote portátil deste espaço de trabalho.",
     workspaceUnavailable: "O espaço de trabalho está indisponível",
     ankiDeckNameLabel: "Nome do baralho",
+    ankiIncludeStudyProgress: "Incluir o progresso dos estudos",
+    ankiIncludeStudyProgressDescription: "Exporta o cronograma e o histórico de revisões.",
     ankiEmptySelection: "Nenhum cartão para exportar. Altere as etiquetas selecionadas ou adicione cartões.",
     packageDescription: "Veja uma prévia dos cartões ativos, metadados, etiquetas e mídia referenciada antes de baixar.",
     packageExportSuccess: "O download do {{filename}} começou.",
@@ -941,7 +943,7 @@ const ptBrCatalog: TranslationCatalog = {
       start: "Iniciar importação",
       invalidFile: "“{{file}}” não é uma exportação válida de {{source}}. Escolha um arquivo {{formats}} que não esteja vazio.",
       otherInvalidFile: "“{{file}}” não é um arquivo compatível. Escolha um arquivo {{formats}} que não esteja vazio.",
-      fileTooLarge: "“{{file}}” excede {{limit}} MiB. Escolha uma exportação menor.",
+      fileTooLarge: "“{{file}}” excede {{limit}} MB. Escolha uma exportação menor.",
       request: "Importe os cartões de {{source}} para este espaço de trabalho.",
       otherRequest: "Importe os cartões dos arquivos anexados para este espaço de trabalho.",
       chatChanged: "O chat ativo mudou. Volte à biblioteca e inicie a importação de novo.",
@@ -1348,6 +1350,10 @@ const ptBrCatalog: TranslationCatalog = {
     title: "Cartões",
   },
   cardForm: {
+    status: {
+      active: "Ativo",
+      suspended: "Suspenso",
+    },
     actions: {
       back: "Voltar",
       delete: "Excluir cartão",

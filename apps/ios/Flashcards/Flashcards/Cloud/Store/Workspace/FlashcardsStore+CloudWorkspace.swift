@@ -290,8 +290,10 @@ extension FlashcardsStore {
         request: WorkspacePackageExportRequest
     ) async throws -> WorkspacePackageExportPreviewResponse {
         let trigger = self.technicalErrorModalCloudSyncTrigger(now: Date())
+        let syncGeneration = self.cloudRuntime.syncGeneration
         var exportContext = try await self.prepareWorkspacePackageExportCloudContext(
             expectedWorkspaceId: workspaceId,
+            syncGeneration: syncGeneration,
             trigger: trigger
         )
         let cloudSyncService = try requireCloudSyncService(cloudSyncService: self.dependencies.cloudSyncService)
@@ -300,27 +302,41 @@ extension FlashcardsStore {
         self.syncStatus = .syncing
 
         do {
-            let syncResult = try await self.runLinkedSyncPreservingSessionContext(linkedSession: exportContext.session)
-            try await self.applySyncResultWithoutBlockingReset(
+            let syncResult = try await self.withCurrentCloudSession(
+                linkedSession: exportContext.session,
+                syncGeneration: syncGeneration
+            ) { session in
+                try await self.runLinkedSync(linkedSession: session)
+            }
+            try await self.applyCurrentLinkedSyncResult(
                 syncResult: syncResult,
+                linkedSession: exportContext.session,
+                syncGeneration: syncGeneration,
                 now: Date(),
                 trigger: trigger
             )
             exportContext = try await self.prepareWorkspacePackageExportCloudContext(
                 expectedWorkspaceId: workspaceId,
+                syncGeneration: syncGeneration,
                 trigger: trigger
             )
-            try Task.checkCancellation()
+            let validateRequest = self.workspacePackageExportRequestValidator(
+                session: exportContext.session,
+                syncGeneration: syncGeneration
+            )
             let preview = try await cloudSyncService.previewWorkspacePackageExport(
                 apiBaseUrl: exportContext.session.apiBaseUrl,
                 authorizationHeader: exportContext.session.authorizationHeaderValue,
                 workspaceId: exportContext.workspaceId,
-                request: request
+                request: request,
+                validateRequest: validateRequest
             )
+            try validateRequest()
             self.globalErrorMessage = ""
             return preview
         } catch {
-            guard self.workspace?.workspaceId == workspaceId else {
+            guard self.cloudRuntime.isCurrentSyncGeneration(syncGeneration),
+                  self.workspace?.workspaceId == workspaceId else {
                 throw error
             }
             if isRequestCancellationError(error: error) {
@@ -329,6 +345,7 @@ extension FlashcardsStore {
                 }
                 throw error
             }
+            try self.cloudRuntime.checkCurrentLinkedSyncSession(linkedSession: exportContext.session)
             let didCapture = self.captureCloudSyncFailureIfNeeded(
                 error: error,
                 linkedSession: exportContext.session,
@@ -344,32 +361,68 @@ extension FlashcardsStore {
 
     func exportCurrentWorkspacePackage(
         workspaceId: String,
+        syncGeneration: UUID,
         format: WorkspacePackageExportFormat,
         request: WorkspacePackageExportRequest
     ) async throws -> WorkspacePackageExportDownloadResponse {
         let trigger = self.technicalErrorModalCloudSyncTrigger(now: Date())
         let exportContext = try await self.prepareWorkspacePackageExportCloudContext(
             expectedWorkspaceId: workspaceId,
+            syncGeneration: syncGeneration,
             trigger: trigger
         )
         let cloudSyncService = try requireCloudSyncService(cloudSyncService: self.dependencies.cloudSyncService)
 
         do {
-            try Task.checkCancellation()
+            var session = exportContext.session
+            if format == .anki, request.includeStudyProgress == true {
+                if case .blocked(let message) = self.syncStatus {
+                    throw LocalStoreError.validation(message)
+                }
+                session = try await self.withCurrentCloudSession(
+                    linkedSession: session,
+                    syncGeneration: syncGeneration
+                ) { currentSession in
+                    let syncResult = try await self.runFreshLinkedSyncAfterActiveSyncSettles(linkedSession: currentSession)
+                    try await self.applyCurrentLinkedSyncResult(
+                        syncResult: syncResult,
+                        linkedSession: currentSession,
+                        syncGeneration: syncGeneration,
+                        now: Date(),
+                        trigger: trigger
+                    )
+                    return currentSession
+                }
+            }
+            let validateRequest = self.workspacePackageExportRequestValidator(
+                session: session,
+                syncGeneration: syncGeneration
+            )
             let response = try await cloudSyncService.exportWorkspacePackage(
-                apiBaseUrl: exportContext.session.apiBaseUrl,
-                authorizationHeader: exportContext.session.authorizationHeaderValue,
+                apiBaseUrl: session.apiBaseUrl,
+                authorizationHeader: session.authorizationHeaderValue,
                 workspaceId: exportContext.workspaceId,
                 format: format,
-                request: request
+                request: request,
+                validateRequest: validateRequest
             )
+            do {
+                try validateRequest()
+            } catch {
+                if case .file(let fileURL) = response {
+                    try FileManager.default.removeItem(at: fileURL.deletingLastPathComponent())
+                }
+                throw error
+            }
             self.globalErrorMessage = ""
             return response
         } catch {
-            guard self.workspace?.workspaceId == workspaceId,
+            guard self.cloudRuntime.isCurrentSyncGeneration(syncGeneration),
+                  self.workspace?.workspaceId == workspaceId,
                   isRequestCancellationError(error: error) == false else {
                 throw error
             }
+            try self.cloudRuntime.checkCurrentLinkedSyncSession(linkedSession: exportContext.session)
             if format == .anki, workspaceAnkiExportSelectionIsEmpty(error: error) {
                 self.globalErrorMessage = ""
                 throw error
@@ -617,17 +670,39 @@ extension FlashcardsStore {
         return WorkspacePackageCloudContext(session: session, workspaceId: workspaceId)
     }
 
+    private func workspacePackageExportRequestValidator(
+        session: CloudLinkedSession,
+        syncGeneration: UUID
+    ) -> CloudRequestValidator {
+        {
+            try self.cloudRuntime.checkSyncGeneration(syncGeneration)
+            try self.cloudRuntime.checkCurrentLinkedSyncSession(linkedSession: session)
+            guard self.workspace?.workspaceId == session.workspaceId else {
+                throw CancellationError()
+            }
+        }
+    }
+
     private func prepareWorkspacePackageExportCloudContext(
         expectedWorkspaceId: String,
+        syncGeneration: UUID,
         trigger: CloudSyncTrigger
     ) async throws -> WorkspacePackageCloudContext {
+        try self.cloudRuntime.checkSyncGeneration(syncGeneration)
         let session: CloudLinkedSession
         switch self.cloudSettings?.cloudState {
         case .linked:
             if self.cloudRuntime.activeCloudSession() == nil {
                 try await self.restoreCloudLinkFromStoredCredentials(trigger: trigger)
             }
-            session = try await self.withAuthenticatedCloudSession { cloudSession in
+            try self.cloudRuntime.checkSyncGeneration(syncGeneration)
+            guard let activeSession = self.cloudRuntime.activeCloudSession() else {
+                throw LocalStoreError.uninitialized("Cloud session is unavailable")
+            }
+            session = try await self.withCurrentCloudSession(
+                linkedSession: activeSession,
+                syncGeneration: syncGeneration
+            ) { cloudSession in
                 cloudSession
             }
         case .guest:
@@ -642,6 +717,8 @@ extension FlashcardsStore {
             )
         }
 
+        try self.cloudRuntime.checkSyncGeneration(syncGeneration)
+        try self.cloudRuntime.checkCurrentLinkedSyncSession(linkedSession: session)
         let workspaceId = try requireWorkspaceId(workspace: self.workspace)
         guard workspaceId == session.workspaceId, workspaceId == expectedWorkspaceId else {
             throw LocalStoreError.validation(

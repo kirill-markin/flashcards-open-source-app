@@ -802,6 +802,22 @@ export const productAnalyticsEventCatalog = {
       },
     },
   },
+  chat_attachment_send_rejected: {
+    serverOnly: false,
+    requiresScreen: false,
+    properties: {
+      reason: { kind: "enum", values: ["too_many_attachments", "images_too_large"] },
+    },
+  },
+  // One staged chat file upload or a file rejected before it could be uploaded.
+  chat_file_upload_attempted: {
+    serverOnly: false,
+    requiresScreen: false,
+    properties: {
+      outcome: { kind: "enum", values: ["uploaded", "selection_failed", "upload_failed"] },
+      size_bytes: { kind: "nonNegativeInteger", optional: true },
+    },
+  },
   // The analytics consent decision, which every other event in this catalog depends on having been
   // taken. They are three names rather than one answer with an outcome property because the shown
   // fact and the two answers are reported at different moments by different code paths, and because

@@ -51,7 +51,8 @@ fun makeWorkspacePackageExportPreviewRequest(selectedCardTags: Set<String>): Wor
             comment = null,
             createdAt = null,
             sourceUrl = null
-        )
+        ),
+        includeStudyProgress = false
     )
 }
 
@@ -91,7 +92,8 @@ fun makeWorkspacePackageExportRequest(
     preview: WorkspacePackageExportPreview,
     metadataDraft: WorkspacePackageExportMetadataDraft,
     selectedCardTags: Set<String>,
-    includedTags: Set<String>
+    includedTags: Set<String>,
+    includeStudyProgress: Boolean
 ): WorkspacePackageExportRequest {
     return WorkspacePackageExportRequest(
         selection = makeWorkspacePackageExportSelection(selectedCardTags = selectedCardTags),
@@ -107,7 +109,8 @@ fun makeWorkspacePackageExportRequest(
             comment = optionalWorkspacePackageExportMetadataText(value = metadataDraft.comment),
             createdAt = optionalWorkspacePackageExportMetadataText(value = metadataDraft.createdAt),
             sourceUrl = optionalWorkspacePackageExportMetadataText(value = metadataDraft.sourceUrl)
-        )
+        ),
+        includeStudyProgress = includeStudyProgress
     )
 }
 

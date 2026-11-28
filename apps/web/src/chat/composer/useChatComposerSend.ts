@@ -16,6 +16,7 @@ import {
   findPendingAttachmentLimitViolation,
   type PendingAttachment,
 } from "../attachments/FileAttachment";
+import { reportChatAttachmentSendRejection } from "../attachments/chatAttachmentUploads";
 import { buildContentParts } from "../shared/chatHelpers";
 import type { ChatAttachmentLimitMessages } from "../shared/chatSizePolicy";
 import type { ChatDictationState } from "./dictation/chatDictation";
@@ -103,6 +104,7 @@ export function useChatComposerSend(params: UseChatComposerSendParams): ChatComp
   } = params;
   const [isDraftOptimisticallyClearedForSend, setIsDraftOptimisticallyClearedForSend] = useState<boolean>(false);
   const sendLifecycleRequestSequenceRef = useRef<number>(0);
+  const attachmentUploadControllerRef = useRef<AbortController | null>(null);
   const activeWorkspaceIdRef = useRef<string | null>(activeWorkspaceId);
   const accountScopeRef = useRef({ accountId });
   const isComposerMountedRef = useRef<boolean>(true);
@@ -120,6 +122,7 @@ export function useChatComposerSend(params: UseChatComposerSendParams): ChatComp
     isComposerMountedRef.current = true;
     return () => {
       isComposerMountedRef.current = false;
+      attachmentUploadControllerRef.current?.abort();
     };
   }, []);
 
@@ -154,6 +157,7 @@ export function useChatComposerSend(params: UseChatComposerSendParams): ChatComp
   function invalidateSendLifecycleRequests(): number {
     const nextSequence = sendLifecycleRequestSequenceRef.current + 1;
     sendLifecycleRequestSequenceRef.current = nextSequence;
+    attachmentUploadControllerRef.current?.abort();
     return nextSequence;
   }
 
@@ -282,6 +286,7 @@ export function useChatComposerSend(params: UseChatComposerSendParams): ChatComp
 
     const attachmentLimitViolation = findPendingAttachmentLimitViolation(nextAttachments);
     if (attachmentLimitViolation !== null) {
+      reportChatAttachmentSendRejection(nextAttachments, attachmentLimitViolation);
       window.alert(attachmentLimitMessages[attachmentLimitViolation]);
       return;
     }
@@ -323,7 +328,8 @@ export function useChatComposerSend(params: UseChatComposerSendParams): ChatComp
         return;
       }
 
-      if (outboxRecords.length > 0) {
+      const canClaimGuestDemoCleanup = typeof navigator.locks?.request === "function";
+      if (outboxRecords.some(({ operation }) => canClaimGuestDemoCleanup || operation.action !== "delete_guest_demo")) {
         restoreComposerAfterPendingSend(nextAttachments);
         setAppErrorMessage(pendingSyncMessage);
         setSendPhase("idle");
@@ -349,6 +355,8 @@ export function useChatComposerSend(params: UseChatComposerSendParams): ChatComp
     }
 
     setSendPhase("startingRun");
+    const attachmentUploadController = new AbortController();
+    attachmentUploadControllerRef.current = attachmentUploadController;
 
     try {
       indexedDbOpenRecoveryState.throwIfFailed();
@@ -392,6 +400,7 @@ export function useChatComposerSend(params: UseChatComposerSendParams): ChatComp
         text: nextText,
         attachments: nextAttachments,
         requiredSessionId: requiredSessionId ?? (isDraftSessionBound ? sourceSessionId : null),
+        attachmentUploadController,
         isDraftTargetCurrent: () => isSendLifecycleRequestCurrent(requestSequence) && isComposerMountedRef.current,
         onSessionDraftTargetReady: handleSessionDraftTargetReady,
       });
@@ -445,6 +454,9 @@ export function useChatComposerSend(params: UseChatComposerSendParams): ChatComp
       }
       throw error;
     } finally {
+      if (attachmentUploadControllerRef.current === attachmentUploadController) {
+        attachmentUploadControllerRef.current = null;
+      }
       if (indexedDbOpenRecoveryState.hasFailed() === false && isSendLifecycleRequestCurrent(requestSequence)) {
         setSendPhase("idle");
       }

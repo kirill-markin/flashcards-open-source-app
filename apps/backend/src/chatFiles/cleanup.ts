@@ -1,7 +1,7 @@
 import { DeleteObjectsCommand } from "@aws-sdk/client-s3";
 import { setTimeout as wait } from "node:timers/promises";
 import { withTransientDatabaseRetry } from "../database/transient";
-import { unsafeQueryWithDeadline } from "../database/unsafe";
+import { unsafeQuery, unsafeQueryWithDeadline } from "../database/unsafe";
 import { getMediaAssetsStorageConfig, getMediaBlobCleanupS3Client } from "../mediaAssets/storage/config";
 import { writeCloudWatchRecord } from "../observability/cloudWatch";
 import type { BackendObservationScope } from "../observability/sentry";
@@ -11,9 +11,10 @@ const maximumTombstonesPerBatch = 500;
 const maximumDeleteAttemptCount = 3;
 const deleteRetryBaseDelayMs = 200;
 
-const LIST_OLDEST_CHAT_FILE_DELETIONS_SQL = `
+const LIST_ELIGIBLE_CHAT_FILE_DELETIONS_SQL = `
   SELECT s3_key
   FROM ai.chat_file_deletions
+  WHERE eligible_at IS NULL OR eligible_at <= statement_timestamp()
   ORDER BY deleted_at ASC, s3_key ASC
   LIMIT $1
 `;
@@ -22,6 +23,16 @@ const DELETE_CHAT_FILE_DELETIONS_SQL = `
   DELETE FROM ai.chat_file_deletions
   WHERE s3_key = ANY($1::text[])
 `;
+
+export async function enqueueFailedChatFileCopies(
+  s3Keys: ReadonlyArray<string>,
+  observationScope: BackendObservationScope,
+): Promise<void> {
+  await withTransientDatabaseRetry(
+    () => unsafeQuery("SELECT ai.enqueue_failed_chat_file_copies($1::text[])", [s3Keys]),
+    () => observationScope,
+  );
+}
 
 type ChatFileDeletionRow = Readonly<{ s3_key: string }>;
 
@@ -64,11 +75,11 @@ export class ChatFileCleanupBatchError extends Error {
   }
 }
 
-async function listOldestChatFileDeletions(input: ChatFileCleanupBatchInput): Promise<ReadonlyArray<string>> {
+async function listEligibleChatFileDeletions(input: ChatFileCleanupBatchInput): Promise<ReadonlyArray<string>> {
   const result = await withTransientDatabaseRetry(
     () => unsafeQueryWithDeadline<ChatFileDeletionRow>(
       input.deadlineAtMs,
-      LIST_OLDEST_CHAT_FILE_DELETIONS_SQL,
+      LIST_ELIGIBLE_CHAT_FILE_DELETIONS_SQL,
       [maximumTombstonesPerBatch],
     ),
     () => input.observationScope,
@@ -154,12 +165,12 @@ async function deleteChatFileObjects(
 }
 
 /**
- * Deletes the objects of the oldest released chat files (`ai.chat_file_deletions`, recorded by triggers
- * on `ai.chat_files`) and then their tombstones. Every step is idempotent, so a batch cut short or run
+ * Deletes the objects of the oldest eligible tombstones for released files and failed copies,
+ * then removes those tombstones. Every step is idempotent, so a batch cut short or run
  * twice at once only repeats deletes. Throws `ChatFileCleanupBatchError` when any object stays undeleted.
  */
 export async function runChatFileCleanupBatch(input: ChatFileCleanupBatchInput): Promise<ChatFileCleanupBatchResult> {
-  const s3Keys = await listOldestChatFileDeletions(input);
+  const s3Keys = await listEligibleChatFileDeletions(input);
   if (s3Keys.length === 0) {
     return { tombstones: 0, deleted: 0, failures: [] };
   }

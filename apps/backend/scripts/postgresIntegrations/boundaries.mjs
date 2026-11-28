@@ -73,8 +73,8 @@ export const createdRolesByMigration = new Map([
 // migration contracts retain their original cutoffs.
 export const boundaryDefinitions = Object.freeze([
   Object.freeze({
-    migrationFileName: "0257_chat_sql_batch_receipts.sql",
-    expectedMigrationCount: 257,
+    migrationFileName: "0260_card_status_ordering.sql",
+    expectedMigrationCount: 260,
     testFiles: Object.freeze([
       "src/chatSandbox/sqlBridge/receipts.postgres.integration.ts",
       "src/chat/customInstructions.postgres.integration.ts",
@@ -94,10 +94,16 @@ export const boundaryDefinitions = Object.freeze([
       "src/workspaces/cardMaintenance.postgres.integration.ts",
       "src/sync/replication/cardMaintenance.postgres.integration.ts",
       "src/agent/reviews.postgres.integration.ts",
+      "src/chat/cardImages/promotion/jobsAccountOwner.postgres.integration.ts",
+      "src/chat/cardImages/promotion/jobsAccountOwnerRace.postgres.integration.ts",
+      "src/chat/cardImages/promotion/jobsLeasing.postgres.integration.ts",
+      "src/chat/cardImages/promotion/jobsRevocation.postgres.integration.ts",
       "src/chat/cardImages/promotion/jobsSettlement.postgres.integration.ts",
+      "src/mediaAssets/blobLifecycle/cleanup/reconciliation.postgres.integration.ts",
       "src/productAnalytics/serverFacts/authoringUpdates.postgres.integration.ts",
       "src/sync/freshBootstrap.postgres.integration.ts",
       "src/cards/managedMedia/managedImageSnapshotMerge.postgres.integration.ts",
+      "src/cards/managedMedia/generatedImageAppend.postgres.integration.ts",
       "src/cards/onboardingDemo.postgres.integration.ts",
       "src/productAnalytics/serverFacts/cardAdditions.postgres.integration.ts",
       "src/productAnalytics/cardAdditionRecovery.postgres.integration.ts",
@@ -218,16 +224,6 @@ export const boundaryDefinitions = Object.freeze([
     ]),
   }),
   Object.freeze({
-    migrationFileName: "0200_generated_media_account_owner.sql",
-    expectedMigrationCount: 202,
-    testFiles: Object.freeze([
-      "src/chat/cardImages/promotion/jobsAccountOwner.postgres.integration.ts",
-      "src/chat/cardImages/promotion/jobsAccountOwnerRace.postgres.integration.ts",
-      "src/chat/cardImages/promotion/jobsLeasing.postgres.integration.ts",
-      "src/chat/cardImages/promotion/jobsRevocation.postgres.integration.ts",
-    ]),
-  }),
-  Object.freeze({
     migrationFileName: "0197_account_combination_lifecycle.sql",
     expectedMigrationCount: 199,
     testFiles: Object.freeze([
@@ -235,12 +231,10 @@ export const boundaryDefinitions = Object.freeze([
       "src/auth/principalSessions.postgres.integration.ts",
       "src/chat/store/historyService.postgres.integration.ts",
       "src/chat/cardImages/generationBudget.postgres.integration.ts",
-      "src/mediaAssets/blobLifecycle/cleanup/reconciliation.postgres.integration.ts",
       "src/catalog/authoring/lockOrder.postgres.integration.ts",
       "src/catalog/authoring/versions/publishedVersionAlignment.postgres.integration.ts",
       "src/catalog/distribution/public/public.postgres.integration.ts",
       "src/mediaAssets/blobLifecycle/cleanup/sharedProvenance.postgres.integration.ts",
-      "src/cards/managedMedia/generatedImageAppend.postgres.integration.ts",
     ]),
   }),
   Object.freeze({

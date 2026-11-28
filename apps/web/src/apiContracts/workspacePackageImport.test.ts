@@ -15,6 +15,7 @@ const cardFixture: Card = {
   frontText: "Question",
   backText: "Answer",
   cardType: "basic",
+  status: "active",
   metadata: {
     version: 1,
     source: {

@@ -29,8 +29,7 @@ class ReviewPreviewRouteTest : FirebaseAppInstrumentationTimeoutTest() {
         composeRule.activity.getString(resourceId)
 
     @Test
-    fun loadingStateEnsuresPreviewStartedWithoutShowingEmptyOrErrorState() {
-        var ensurePreviewStartedCalls = 0
+    fun loadingStateDoesNotShowEmptyOrErrorState() {
         val emptyTitle = reviewString(ReviewStringResources.string.review_preview_empty_title)
 
         composeRule.setContent {
@@ -64,6 +63,7 @@ class ReviewPreviewRouteTest : FirebaseAppInstrumentationTimeoutTest() {
                             hasReviewedToday = false,
                             isInteractive = true
                         ),
+                        previewGeneration = 0L,
                         isPreviewLoading = true,
                         previewItems = emptyList(),
                         hasMorePreviewCards = false,
@@ -73,9 +73,6 @@ class ReviewPreviewRouteTest : FirebaseAppInstrumentationTimeoutTest() {
                         isNotificationPermissionPromptVisible = false,
                         isHardAnswerReminderVisible = false
                     ),
-                    onEnsurePreviewStarted = {
-                        ensurePreviewStartedCalls += 1
-                    },
                     onLoadNextPreviewPageIfNeeded = {},
                     onRetryPreview = {},
                     onOpenCard = {},
@@ -84,9 +81,6 @@ class ReviewPreviewRouteTest : FirebaseAppInstrumentationTimeoutTest() {
             }
         }
 
-        composeRule.waitUntil(timeoutMillis = 5_000L) {
-            ensurePreviewStartedCalls == 1
-        }
         composeRule.onNodeWithText("All cards").assertIsDisplayed()
         assertEquals(
             0,
@@ -96,7 +90,6 @@ class ReviewPreviewRouteTest : FirebaseAppInstrumentationTimeoutTest() {
             0,
             composeRule.onAllNodesWithText("Queue couldn't be loaded").fetchSemanticsNodes().size
         )
-        assertEquals(1, ensurePreviewStartedCalls)
     }
 
     @Test
@@ -135,6 +128,7 @@ class ReviewPreviewRouteTest : FirebaseAppInstrumentationTimeoutTest() {
                             hasReviewedToday = false,
                             isInteractive = true
                         ),
+                        previewGeneration = 0L,
                         isPreviewLoading = false,
                         previewItems = emptyList(),
                         hasMorePreviewCards = false,
@@ -144,7 +138,6 @@ class ReviewPreviewRouteTest : FirebaseAppInstrumentationTimeoutTest() {
                         isNotificationPermissionPromptVisible = false,
                         isHardAnswerReminderVisible = false
                     ),
-                    onEnsurePreviewStarted = {},
                     onLoadNextPreviewPageIfNeeded = {},
                     onRetryPreview = {},
                     onOpenCard = {},
@@ -192,6 +185,7 @@ class ReviewPreviewRouteTest : FirebaseAppInstrumentationTimeoutTest() {
                             hasReviewedToday = false,
                             isInteractive = true
                         ),
+                        previewGeneration = 0L,
                         isPreviewLoading = false,
                         previewItems = emptyList(),
                         hasMorePreviewCards = false,
@@ -201,7 +195,6 @@ class ReviewPreviewRouteTest : FirebaseAppInstrumentationTimeoutTest() {
                         isNotificationPermissionPromptVisible = false,
                         isHardAnswerReminderVisible = false
                     ),
-                    onEnsurePreviewStarted = {},
                     onLoadNextPreviewPageIfNeeded = {},
                     onRetryPreview = {
                         retryCalls += 1

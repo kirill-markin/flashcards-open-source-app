@@ -896,6 +896,8 @@ const mrCatalog: TranslationCatalog = {
     subtitle: "या कार्यक्षेत्रासाठी पोर्टेबल पॅकेज डाउनलोड करा.",
     workspaceUnavailable: "कार्यक्षेत्र उपलब्ध नाही",
     ankiDeckNameLabel: "डेकचे नाव",
+    ankiIncludeStudyProgress: "अभ्यासाची प्रगती समाविष्ट करा",
+    ankiIncludeStudyProgressDescription: "उजळणीचे वेळापत्रक आणि इतिहास निर्यात करते.",
     ankiEmptySelection: "निर्यात करण्यासाठी कोणतीही कार्डे नाहीत. निवडलेले टॅग बदला किंवा कार्डे जोडा.",
     packageDescription: "डाउनलोड करण्यापूर्वी सक्रिय कार्डे, मेटाडेटा, टॅग आणि संदर्भित माध्यमे पाहा.",
     packageExportSuccess: "{{filename}} चे डाउनलोड सुरू झाले.",
@@ -941,7 +943,7 @@ const mrCatalog: TranslationCatalog = {
       start: "आयात सुरू करा",
       invalidFile: "“{{file}}” ही वापरता येणारी {{source}} एक्सपोर्ट फाइल नाही. रिकामी नसलेली {{formats}} फाइल निवडा.",
       otherInvalidFile: "“{{file}}” ही समर्थित फाइल नाही. रिकामी नसलेली {{formats}} फाइल निवडा.",
-      fileTooLarge: "“{{file}}” चा आकार {{limit}} MiB पेक्षा जास्त आहे. लहान एक्सपोर्ट फाइल निवडा.",
+      fileTooLarge: "“{{file}}” चा आकार {{limit}} MB पेक्षा जास्त आहे. लहान एक्सपोर्ट फाइल निवडा.",
       request: "{{source}} मधील कार्डे या कार्यक्षेत्रात आयात करा.",
       otherRequest: "जोडलेल्या फाइलमधील कार्डे या कार्यक्षेत्रात आयात करा.",
       chatChanged: "सक्रिय चॅट बदलले आहे. लायब्ररीत परत जा आणि आयात पुन्हा सुरू करा.",
@@ -1348,6 +1350,10 @@ const mrCatalog: TranslationCatalog = {
     title: "कार्डे",
   },
   cardForm: {
+    status: {
+      active: "सक्रिय",
+      suspended: "स्थगित",
+    },
     actions: {
       back: "मागे",
       delete: "कार्ड हटवा",
