@@ -152,7 +152,7 @@ async function copyChatAttachment(
   const s3Key = buildChatFileS3Key(sessionId, fileId);
   stagedCopyKeys.add(s3Key);
   const { mediaType, type } = upload.attachmentType;
-  await copyValidatedChatFileObject(upload.s3Key, s3Key, mediaType, upload.eTag, upload.sha256);
+  await copyValidatedChatFileObject(upload.s3Key, s3Key, mediaType, upload.eTag, upload.sha256, upload.sizeBytes);
   const stored = { fileId, s3Key, mediaType, sizeBytes: upload.sizeBytes, sha256: upload.sha256 };
   return type === "image" ? { ...stored, type } : { ...stored, type, fileName: upload.fileName };
 }

@@ -43,7 +43,7 @@ const supportedInputFormats = ["jpeg", "png", "webp"] as const;
 const heifCompatibleBrands = ["heic", "heix", "hevc", "hevx", "heif", "mif1", "msf1"] as const;
 const minimumImageNormalizationProcessBudgetMs = 1_000;
 const standaloneImageNormalizationBudgetMs = 60_000;
-const maximumImageNormalizationOutputBytes = 32_000_000;
+export const maximumImageNormalizationOutputBytes = 32_000_000;
 const maximumImageNormalizationErrorBytes = 32_768;
 
 type ImageNormalizationWorkerErrorKind =

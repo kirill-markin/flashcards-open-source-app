@@ -134,6 +134,7 @@ export async function loadMediaAssetObjectMetadataWithDependencies(
         dependencies,
         config.bucketName,
         input.storageKey,
+        { expectedSizeBytes: input.sizeBytes },
         null,
       ),
     );
@@ -179,6 +180,7 @@ export async function loadMediaAssetObjectMetadataWithAbortSignalAndDependencies
           dependencies,
           config.bucketName,
           input.storageKey,
+          { expectedSizeBytes: input.sizeBytes },
           signal,
         ),
       );

@@ -271,6 +271,7 @@ async function headObject(
         dependencies,
         bucketName,
         storageKey,
+        { expectedSizeBytes: input.sizeBytes },
         input.signal,
       ),
     );

@@ -120,6 +120,7 @@ export async function copyValidatedChatFileObject(
   mediaType: string,
   eTag: string,
   sha256: string,
+  sizeBytes: number,
 ): Promise<void> {
   try {
     const config = getMediaAssetsStorageConfig();
@@ -139,6 +140,7 @@ export async function copyValidatedChatFileObject(
         { s3Client, getMediaAssetsStorageConfigFn: () => config },
         config.bucketName,
         destinationKey,
+        { expectedSizeBytes: sizeBytes },
         null,
       );
       checksum = copiedObject.ChecksumSHA256;
