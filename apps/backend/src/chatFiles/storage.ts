@@ -8,7 +8,12 @@ import {
   S3ServiceException,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { getMediaAssetsS3Client, getMediaAssetsStorageConfig } from "../mediaAssets/storage/config";
+import { headMediaObjectWithFullObjectChecksum } from "../mediaAssets/storage/checksumHead";
+import {
+  createMediaAssetsS3Client,
+  getMediaAssetsS3Client,
+  getMediaAssetsStorageConfig,
+} from "../mediaAssets/storage/config";
 
 /** The chat sandbox uses a URL within the one call it is signed for. */
 const sandboxObjectUrlExpiresSeconds = 5 * 60;
@@ -117,17 +122,28 @@ export async function copyValidatedChatFileObject(
   sha256: string,
 ): Promise<void> {
   try {
-    const bucket = getMediaAssetsStorageConfig().bucketName;
-    const result = await getMediaAssetsS3Client().send(new CopyObjectCommand({
-      Bucket: bucket,
+    const config = getMediaAssetsStorageConfig();
+    const s3Client = getMediaAssetsS3Client();
+    const result = await s3Client.send(new CopyObjectCommand({
+      Bucket: config.bucketName,
       Key: destinationKey,
-      CopySource: [bucket, ...sourceKey.split("/")].map(encodeURIComponent).join("/"),
+      CopySource: [config.bucketName, ...sourceKey.split("/")].map(encodeURIComponent).join("/"),
       CopySourceIfMatch: eTag,
       ContentType: mediaType,
       MetadataDirective: "REPLACE",
       ChecksumAlgorithm: "SHA256",
     }));
-    if (result.CopyObjectResult?.ChecksumSHA256 !== Buffer.from(sha256, "hex").toString("base64")) {
+    let checksum = result.CopyObjectResult?.ChecksumSHA256;
+    if (checksum === undefined && config.fullObjectChecksumSource === "content_read") {
+      const copiedObject = await headMediaObjectWithFullObjectChecksum(
+        { s3Client, getMediaAssetsStorageConfigFn: () => config },
+        config.bucketName,
+        destinationKey,
+        null,
+      );
+      checksum = copiedObject.ChecksumSHA256;
+    }
+    if (checksum !== Buffer.from(sha256, "hex").toString("base64")) {
       throw new Error("The copied S3 object does not match the validated SHA-256 checksum");
     }
   } catch (error) {
@@ -167,7 +183,7 @@ export async function headChatFileObjectSize(s3Key: string): Promise<number | nu
  * upload, so checksums are added only where an operation requires one.
  */
 function getPresignS3Client(): S3Client {
-  presignS3Client ??= new S3Client({
+  presignS3Client ??= createMediaAssetsS3Client("public_presign", {
     requestChecksumCalculation: "WHEN_REQUIRED",
     responseChecksumValidation: "WHEN_REQUIRED",
   });

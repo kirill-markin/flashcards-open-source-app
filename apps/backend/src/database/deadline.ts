@@ -1,4 +1,5 @@
 import pg from "pg";
+import { standaloneScheduledJobScope } from "../deployment/scheduledJobScope";
 import type { DatabaseExecutor, SqlValue } from "./core";
 import {
   getDatabaseErrorFields,
@@ -13,10 +14,17 @@ import {
 const maximumTimerDelayMs = 2_147_483_647;
 const rollbackReserveMs = 250;
 const queryReadTimeoutMessage = "Query read timeout";
+const closedClientMessage = "Connection terminated";
+const repeatableReadReadOnlyBegin = "BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY";
 const timeoutConfigurationSql = [
   "SELECT",
-  "set_config('statement_timeout', $1, true),",
-  "set_config('lock_timeout', $2, true)",
+  "set_config('statement_timeout', $1::text, true),",
+  "set_config('lock_timeout', $2::text, true)",
+].join(" ");
+const cappedReadOnlyTimeoutConfigurationSql = [
+  "SELECT",
+  "set_config('statement_timeout', LEAST($1::integer, NULLIF((SELECT setting::integer FROM pg_catalog.pg_settings WHERE name = 'statement_timeout'), 0))::text, true),",
+  "set_config('lock_timeout', LEAST($2::integer, NULLIF((SELECT setting::integer FROM pg_catalog.pg_settings WHERE name = 'lock_timeout'), 0))::text, true)",
 ].join(" ");
 
 export type DatabaseDeadlinePhase =
@@ -117,6 +125,7 @@ export function validateDatabaseDeadline(deadlineAtMs: number): void {
   if (!Number.isSafeInteger(deadlineAtMs) || deadlineAtMs < 1) {
     throw new RangeError("Database deadline must be a positive absolute epoch-millisecond safe integer.");
   }
+  standaloneScheduledJobScope.getStore()?.throwIfCanceled();
   if (deadlineAtMs <= Date.now()) {
     throw new DatabaseDeadlineExceededError("pool_checkout", deadlineAtMs, null);
   }
@@ -157,41 +166,49 @@ function executePromiseUntilDeadline<Result>(
   onDeadline: (error: DatabaseDeadlineExceededError) => void,
 ): Promise<Result> {
   const remainingMs = remainingTimeMs(deadlineAtMs, phase);
+  const scope = standaloneScheduledJobScope.getStore();
+  scope?.throwIfCanceled();
   const operationPromise = Promise.resolve().then(operation);
 
   return new Promise<Result>((resolve, reject) => {
     let settled = false;
 
+    const finish = (): void => {
+      settled = true;
+      clearTimeout(timer);
+      scope?.signal.removeEventListener("abort", rejectWithAbort);
+    };
+    const rejectWithAbort = (): void => {
+      finish();
+      reject(scope?.signal.reason);
+    };
     const rejectWithDeadline = (): void => {
       if (settled) return;
-      settled = true;
+      finish();
       const error = new DatabaseDeadlineExceededError(phase, deadlineAtMs, null);
       onDeadline(error);
       reject(error);
     };
 
     const timer = setTimeout(rejectWithDeadline, remainingMs);
+    scope?.signal.addEventListener("abort", rejectWithAbort, { once: true });
     void operationPromise.then(
       (result) => {
         if (settled) return;
         if (Date.now() >= deadlineAtMs) {
-          clearTimeout(timer);
           rejectWithDeadline();
           return;
         }
-        clearTimeout(timer);
-        settled = true;
+        finish();
         resolve(result);
       },
       (error: unknown) => {
         if (settled) return;
         if (Date.now() >= deadlineAtMs) {
-          clearTimeout(timer);
           rejectWithDeadline();
           return;
         }
-        clearTimeout(timer);
-        settled = true;
+        finish();
         reject(error);
       },
     );
@@ -204,8 +221,12 @@ export function resolvePostgresPoolUntilDeadline(
 ): Promise<pg.Pool> {
   validateDatabaseDeadline(deadlineAtMs);
   const abortController = new AbortController();
+  const scope = standaloneScheduledJobScope.getStore();
+  const signal = scope === undefined
+    ? abortController.signal
+    : AbortSignal.any([scope.signal, abortController.signal]);
   return executePromiseUntilDeadline(
-    async () => provider(abortController.signal),
+    async () => provider(signal),
     deadlineAtMs,
     "pool_checkout",
     (error) => abortController.abort(error),
@@ -213,6 +234,8 @@ export function resolvePostgresPoolUntilDeadline(
 }
 
 async function connectUntilDeadline(pool: pg.Pool, deadlineAtMs: number): Promise<pg.PoolClient> {
+  const scope = standaloneScheduledJobScope.getStore();
+  scope?.throwIfCanceled();
   const remainingMs = remainingTimeMs(deadlineAtMs, "pool_checkout");
   let connectPromise: Promise<pg.PoolClient>;
   try {
@@ -223,11 +246,21 @@ async function connectUntilDeadline(pool: pg.Pool, deadlineAtMs: number): Promis
 
   return new Promise<pg.PoolClient>((resolve, reject) => {
     let settled = false;
+    const finish = (): void => {
+      settled = true;
+      clearTimeout(timer);
+      scope?.signal.removeEventListener("abort", rejectWithAbort);
+    };
+    const rejectWithAbort = (): void => {
+      finish();
+      reject(scope?.signal.reason);
+    };
     const timer = setTimeout(() => {
       if (settled) return;
-      settled = true;
+      finish();
       reject(new DatabaseDeadlineExceededError("pool_checkout", deadlineAtMs, null));
     }, remainingMs);
+    scope?.signal.addEventListener("abort", rejectWithAbort, { once: true });
 
     void connectPromise.then(
       (client) => {
@@ -235,21 +268,17 @@ async function connectUntilDeadline(pool: pg.Pool, deadlineAtMs: number): Promis
           client.release();
           return;
         }
+        finish();
         if (Date.now() >= deadlineAtMs) {
-          clearTimeout(timer);
-          settled = true;
           reject(new DatabaseDeadlineExceededError("pool_checkout", deadlineAtMs, null));
           client.release();
           return;
         }
-        clearTimeout(timer);
-        settled = true;
         resolve(client);
       },
       (error: unknown) => {
         if (settled) return;
-        clearTimeout(timer);
-        settled = true;
+        finish();
         reject(toDatabasePoolBoundaryError(error));
       },
     ).catch((error: unknown) => {
@@ -265,17 +294,23 @@ async function executeClientQuery<Row extends pg.QueryResultRow>(
   text: string,
   params: ReadonlyArray<SqlValue>,
 ): Promise<pg.QueryResult<Row>> {
+  const scope = standaloneScheduledJobScope.getStore();
+  scope?.throwIfCanceled();
   const queryTimeoutMs = remainingTimeMs(deadlineAtMs, phase);
   try {
     const result = await client.query<Row, Array<SqlValue>>(
       createQueryConfig(text, params, queryTimeoutMs),
     );
+    scope?.throwIfCanceled();
     if (Date.now() >= deadlineAtMs) {
       throw new DatabaseDeadlineExceededError(phase, deadlineAtMs, null);
     }
     return result;
   } catch (error) {
     if (error instanceof DatabaseDeadlineExceededError) throw error;
+    if (scope?.signal.aborted && error instanceof Error && error.message === closedClientMessage) {
+      throw scope.signal.reason;
+    }
     if (isQueryReadTimeout(error)) {
       throw new DatabaseDeadlineExceededError(phase, deadlineAtMs, error);
     }
@@ -286,6 +321,7 @@ async function executeClientQuery<Row extends pg.QueryResultRow>(
 async function configureTransactionTimeouts(
   client: pg.PoolClient,
   deadlineAtMs: number,
+  configurationSql: string,
 ): Promise<void> {
   const remainingMs = remainingTimeMs(deadlineAtMs, "statement");
   const statementTimeoutMs = Math.max(1, remainingMs - rollbackReserveMs);
@@ -294,8 +330,8 @@ async function configureTransactionTimeouts(
     client,
     deadlineAtMs,
     "statement",
-    timeoutConfigurationSql,
-    [`${statementTimeoutMs}ms`, `${lockTimeoutMs}ms`],
+    configurationSql,
+    [statementTimeoutMs, lockTimeoutMs],
   );
 }
 
@@ -316,6 +352,8 @@ async function executeCommit(
   deadlineAtMs: number,
   statementError: unknown | null,
 ): Promise<void> {
+  const scope = standaloneScheduledJobScope.getStore();
+  scope?.throwIfCanceled();
   const queryTimeoutMs = remainingTimeMs(deadlineAtMs, "before_commit");
   let commitPromise: Promise<pg.QueryResult<pg.QueryResultRow>>;
   try {
@@ -331,7 +369,7 @@ async function executeCommit(
     if (error instanceof pg.DatabaseError) {
       throw error;
     }
-    if (isQueryReadTimeout(error)) {
+    if (scope?.signal.aborted === true || isQueryReadTimeout(error)) {
       throw toDatabaseCommitOutcomeUnknownError(error);
     }
     throw toDatabaseCommitBoundaryError(error);
@@ -407,6 +445,16 @@ async function transactionWithPostgresDeadlineAndBegin<Result>(
 ): Promise<Result> {
   validateDatabaseDeadline(deadlineAtMs);
   const client = await connectUntilDeadline(pool, deadlineAtMs);
+  const scope = standaloneScheduledJobScope.getStore();
+  const configurationSql = scope !== undefined && beginStatement === repeatableReadReadOnlyBegin
+    ? cappedReadOnlyTimeoutConfigurationSql
+    : timeoutConfigurationSql;
+  let released = false;
+  const releaseClient = (error: Error | undefined): void => {
+    if (released) return;
+    released = true;
+    client.release(error);
+  };
   let releaseError: Error | undefined;
   let statementError: unknown | null = null;
   let executorAcceptingOperations = true;
@@ -422,6 +470,15 @@ async function transactionWithPostgresDeadlineAndBegin<Result>(
     executorAcceptingOperations = false;
     executorFailureError = error;
   };
+  const onAbort = (): void => {
+    const error = toReleaseError(scope?.signal.reason);
+    failExecutor(error);
+    releaseClient(error);
+  };
+  if (scope !== undefined) {
+    client.on("error", failExecutor);
+    scope.signal.addEventListener("abort", onAbort, { once: true });
+  }
   try {
     try {
       await executeClientQuery(
@@ -431,6 +488,13 @@ async function transactionWithPostgresDeadlineAndBegin<Result>(
         beginStatement,
         [],
       );
+      if (scope !== undefined) {
+        await executeClientQuery(
+          client, deadlineAtMs, "transaction_begin",
+          "SELECT set_config('transaction_timeout', $1, true)",
+          [`${remainingTimeMs(deadlineAtMs, "transaction_begin")}ms`],
+        );
+      }
     } catch (error) {
       releaseError = toReleaseError(error);
       throw error;
@@ -449,7 +513,7 @@ async function transactionWithPostgresDeadlineAndBegin<Result>(
 
         const operation = (async (): Promise<pg.QueryResult<Row>> => {
           try {
-            await configureTransactionTimeouts(client, deadlineAtMs);
+            await configureTransactionTimeouts(client, deadlineAtMs, configurationSql);
             if (executorFailureError !== null) throw executorFailureError;
             return await executeClientQuery(client, deadlineAtMs, "statement", text, params);
           } catch (error) {
@@ -472,7 +536,12 @@ async function transactionWithPostgresDeadlineAndBegin<Result>(
       let hasCallbackError = false;
       try {
         result = await executeCallbackUntilDeadline(
-          callback,
+          scope === undefined || beginStatement === repeatableReadReadOnlyBegin
+            ? callback
+            : async (executor) => {
+              await scope.fenceDatabaseWrite(executor);
+              return callback(executor);
+            },
           executor,
           deadlineAtMs,
           closeExecutor,
@@ -513,6 +582,7 @@ async function transactionWithPostgresDeadlineAndBegin<Result>(
       remainingTimeMs(deadlineAtMs, "before_commit");
     } catch (error) {
       closeExecutor();
+      if (scope?.signal.aborted === true) throw error;
       if (
         error instanceof DatabaseDeadlineExceededError
         && (
@@ -547,7 +617,9 @@ async function transactionWithPostgresDeadlineAndBegin<Result>(
     }
     return result;
   } finally {
-    client.release(releaseError);
+    scope?.signal.removeEventListener("abort", onAbort);
+    releaseClient(releaseError);
+    if (scope !== undefined) client.removeListener("error", failExecutor);
   }
 }
 
@@ -585,7 +657,7 @@ export async function repeatableReadReadOnlyTransactionWithPostgresDeadline<Resu
   return transactionWithPostgresDeadlineAndBegin(
     pool,
     deadlineAtMs,
-    "BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY",
+    repeatableReadReadOnlyBegin,
     callback,
   );
 }

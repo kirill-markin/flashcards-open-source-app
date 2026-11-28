@@ -1,12 +1,15 @@
 import { Hono } from "hono";
 import { type AuthAppEnv, jsonAuthError } from "../../server/apiErrors.js";
 import { reportAuthFact } from "../../server/analytics/signInFunnel.js";
+import { isStandaloneDeployment } from "../../server/deployment.js";
+import { getStandalonePublicAuthOrigin } from "../../server/publicUrls.js";
 import { readSocialBody } from "../social/http.js";
 
 const app = new Hono<AuthAppEnv>();
 app.post("/api/auth-fact", async (c) => {
   c.header("Cache-Control", "no-store");
-  if (c.req.header("origin") !== new URL(c.req.url).origin
+  const authOrigin = isStandaloneDeployment() ? getStandalonePublicAuthOrigin() : new URL(c.req.url).origin;
+  if (c.req.header("origin") !== authOrigin
     || c.req.header("content-type")?.split(";")[0].trim() !== "application/json") {
     return jsonAuthError(c, 400, "INVALID_REQUEST", "Invalid sign-in fact request.");
   }

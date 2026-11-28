@@ -1,0 +1,9 @@
+**
+!apps/web/
+!apps/backend/src/
+!infra/selfhost/Caddyfile
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+**/*.tsbuildinfo

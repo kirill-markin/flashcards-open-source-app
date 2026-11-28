@@ -63,3 +63,42 @@ local-admin:
 
 local-app:
 	bash scripts/local/app.sh
+
+SELFHOST_DIR = infra/selfhost
+SELFHOST_COMPOSE = --project-name $(SELFHOST_PROJECT) --env-file $(SELFHOST_DIR)/env.example -f $(SELFHOST_DIR)/compose.yml
+
+ifeq ($(SELFHOST_SMOKE),1)
+override SELFHOST_PROJECT := nibomo-selfhost-smoke
+SELFHOST_COMPOSE += -f $(SELFHOST_DIR)/compose.smoke.yml
+SELFHOST_COMMAND = env -u OPENAI_BASE_URL -u OPENAI_MODEL -u NIBOMO_STANDALONE_AI_MONTHLY_MESSAGES \
+	NIBOMO_BASE_DOMAIN=nibomo.localhost SMTP_URL='smtp://mailpit:1025/?requireTLS=false' \
+	SMTP_FROM=smoke@nibomo.internal LOCAL_AUTH_ALLOWED_EMAILS= LOCAL_AUTH_ALLOWED_EMAIL_DOMAINS=smoke.nibomo.internal \
+	ADMIN_EMAILS= OPENAI_API_KEY= AUTH_IDENTITY_PROVIDER=local
+else
+override SELFHOST_PROJECT := nibomo-selfhost
+SELFHOST_COMPOSE += --env-file $(SELFHOST_DIR)/.env
+SELFHOST_COMMAND = env -u NIBOMO_BASE_DOMAIN -u SMTP_URL -u SMTP_FROM -u LOCAL_AUTH_ALLOWED_EMAILS \
+	-u LOCAL_AUTH_ALLOWED_EMAIL_DOMAINS -u ADMIN_EMAILS -u AUTH_IDENTITY_PROVIDER -u OPENAI_API_KEY \
+	-u OPENAI_BASE_URL -u OPENAI_MODEL -u NIBOMO_STANDALONE_AI_MONTHLY_MESSAGES
+endif
+
+.PHONY: selfhost-setup selfhost-up selfhost-down selfhost-smoke
+selfhost-setup:
+	sh $(SELFHOST_DIR)/setup.sh
+
+selfhost-up:
+ifneq ($(SELFHOST_SMOKE),1)
+	sh $(SELFHOST_DIR)/setup.sh --check
+endif
+	$(SELFHOST_COMMAND) docker compose $(SELFHOST_COMPOSE) up --build --wait --wait-timeout 180
+
+selfhost-down:
+	$(SELFHOST_COMMAND) docker compose $(SELFHOST_COMPOSE) down $(SELFHOST_DOWN_ARGS)
+
+selfhost-smoke:
+ifeq ($(SELFHOST_SMOKE),1)
+	$(SELFHOST_COMMAND) node $(SELFHOST_DIR)/smoke.mjs $(SELFHOST_COMPOSE)
+else
+	@printf '%s\n' 'Run selfhost-smoke with SELFHOST_SMOKE=1.' >&2
+	@exit 1
+endif

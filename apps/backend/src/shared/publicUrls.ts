@@ -1,3 +1,5 @@
+import { isStandaloneDeployment } from "../deployment/standalone";
+
 function stripTrailingSlash(value: string): string {
   return value.endsWith("/") ? value.slice(0, -1) : value;
 }
@@ -32,6 +34,8 @@ function assertConfiguredLocalOriginPolicy(
   variableName: string,
 ): void {
   if (isLocalOrLoopbackHostname(url.hostname) && rawValue !== fixedLocalPublicOrigin) {
+    // Standalone's local gateway uses TLS for each public subdomain.
+    if (isStandaloneDeployment() && url.protocol === "https:" && url.hostname.endsWith(".localhost")) return;
     throw new Error(
       `${variableName} local or loopback origin must be exactly ${fixedLocalPublicOrigin}`,
     );
@@ -191,6 +195,9 @@ export function getPublicApiBaseUrl(requestUrl: string): string {
   const configuredValue = process.env.PUBLIC_API_BASE_URL;
   if (configuredValue !== undefined && configuredValue !== "") {
     return stripTrailingSlash(configuredValue);
+  }
+  if (isStandaloneDeployment()) {
+    throw new Error("PUBLIC_API_BASE_URL is required when NIBOMO_DEPLOYMENT=standalone.");
   }
 
   const requestOrigin = toRequestOrigin(requestUrl);

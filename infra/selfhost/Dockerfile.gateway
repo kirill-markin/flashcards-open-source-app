@@ -1,0 +1,11 @@
+FROM node:24.22.3-alpine AS builder
+WORKDIR /src/apps/web
+COPY apps/web/package.json apps/web/package-lock.json ./
+RUN npm ci
+COPY apps/web/ ./
+COPY apps/backend/src/ ../backend/src/
+RUN npm run build
+
+FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+COPY infra/selfhost/Caddyfile /etc/caddy/Caddyfile
+COPY --from=builder /src/apps/web/dist/ /srv/web/

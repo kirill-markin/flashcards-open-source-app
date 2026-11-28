@@ -73,8 +73,8 @@ export const createdRolesByMigration = new Map([
 // migration contracts retain their original cutoffs.
 export const boundaryDefinitions = Object.freeze([
   Object.freeze({
-    migrationFileName: "0260_card_status_ordering.sql",
-    expectedMigrationCount: 260,
+    migrationFileName: "0262_standalone_scheduled_job_runs.sql",
+    expectedMigrationCount: 262,
     testFiles: Object.freeze([
       "src/chatSandbox/sqlBridge/receipts.postgres.integration.ts",
       "src/chat/customInstructions.postgres.integration.ts",

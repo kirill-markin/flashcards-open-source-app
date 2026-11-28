@@ -1,0 +1,31 @@
+name: nibomo-selfhost-smoke
+
+services:
+  auth:
+    depends_on:
+      mailpit:
+        condition: service_healthy
+    networks: !override [database, smoke]
+
+  backend:
+    networks: !override [database, storage, smoke]
+
+  gateway:
+    networks:
+      smoke:
+        aliases:
+          - api.nibomo.localhost
+    ports: !override ["127.0.0.1::80", "127.0.0.1::443"]
+
+  mailpit:
+    image: axllent/mailpit:v1.33.1@sha256:aef2aacc11f075ec0fb6874275ee4a421e688e11a96ebb296134d1735c7761ce
+    networks: [smoke]
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+networks:
+  smoke:
+    internal: true

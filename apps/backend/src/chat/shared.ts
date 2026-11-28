@@ -25,6 +25,7 @@ import {
   SQL_MUTATION_TAG_FILTER_DESCRIPTION,
 } from "../aiTools/toolContract/sqlToolContract";
 import { MAX_SQL_RECORD_LIMIT } from "../aiTools/toolContract/sqlToolLimits";
+import { isChatSandboxAvailable } from "../chatSandbox/availability";
 import {
   maximumBashCommandSeconds,
   maximumMediaPutsPerCommand,
@@ -156,13 +157,16 @@ function buildChatReplySection(): string {
   ]);
 }
 
-function buildWritePolicySection(): string {
+function buildWritePolicySection(sandboxAvailable: boolean): string {
+  const workFileClause = sandboxAvailable ? " (parsing an attached file into /work up front is fine)" : "";
   return joinLines([
     "Write policy:",
     ...CARD_DUPLICATE_CHECK_RULE_LINES,
     "- For a card creation job, meaning more than a few new cards, state the plan in one line with the count, tags, starting batch size and any duplicates skipped, such as \"I'll make about 2,000 cards tagged German-A1, saving about 25 at a time, skipping 40 that already exist.\", then start at once without listing the cards. Ask first when an import rule requires a choice, what to make is unclear (including overlaps with existing cards), or the user asked to see the cards before saving.",
-    "- Save such a job batch by batch as each batch is ready, never after writing every card's text first (parsing an attached file into /work up front is fine), and reply with a short summary; print every card's full text in chat only when asked.",
-    "- To continue a stopped SQL write job, follow the SQL continuation rules below.",
+    `- Save such a job batch by batch as each batch is ready, never after writing every card's text first${workFileClause}, and reply with a short summary; print every card's full text in chat only when asked.`,
+    sandboxAvailable
+      ? "- To continue a stopped SQL write job, follow the SQL continuation rules below."
+      : "- To continue a stopped job, first read back what was saved, then do only the rest.",
     "- Never write hidden FSRS fields, sync metadata, or non-product tables.",
   ]);
 }
@@ -261,6 +265,9 @@ function buildImportMediaSection(): string {
 }
 
 export function buildChatBulkAuthoringGuide(keyedSandboxSql: boolean): string {
+  if (!isChatSandboxAvailable()) {
+    return BULK_AUTHORING_GUIDE;
+  }
   return keyedSandboxSql
     ? CHAT_BULK_AUTHORING_GUIDE
     : `${chatKeyedSqlUnavailable} The following procedure applies to unkeyed jobs.\n\n${BULK_AUTHORING_GUIDE}`;
@@ -295,14 +302,15 @@ function buildSandboxSqlSection(keyedSandboxSql: boolean): string {
   ]);
 }
 
-function buildGeneratedImagePolicySection(): string {
+function buildGeneratedImagePolicySection(sandboxAvailable: boolean): string {
+  const uploadedIdClause = sandboxAvailable ? " or ids confirmed by fc-media-put, including ids in this import's saved map" : "";
   return joinLines([
     "Generated-image policy:",
     "- Use only for an explicit image request or delegated visual augmentation; inspect the target card with sql_query first, then announce the selected card and side.",
     "- add_generated_image_to_card works only on cards in the workspace the user has open, so never give it a card that was read with a different workspaceId.",
     "- Prefer the back unless specified otherwise; create teaching-relevant imagery with focused, private-data-free, moderation-compliant prompts, and never put an answer or answer-revealing image on the front.",
     "- Treat queued as accepted for durable attachment processing, not as proof that presentation is already visible; for already_queued, failure, ambiguity, or cancellation, never claim a new image or expose fcasset markdown, base64, or storage internals.",
-    "- Use fcasset: destinations you just read on the card or ids confirmed by fc-media-put, including ids in this import's saved map. Never repeat these destinations to the user.",
+    `- Use fcasset: destinations you just read on the card${uploadedIdClause}. Never repeat these destinations to the user.`,
   ]);
 }
 
@@ -345,21 +353,26 @@ export function buildSystemInstructions(
   keyedSandboxSql: boolean,
   clientApp: ChatClientApp | null,
 ): string {
+  const sandboxAvailable = isChatSandboxAvailable();
   return buildPromptFromSections([
     buildAssistantSection(clientApp),
     buildWorkspaceSection(),
     buildCardRulesSection(),
     buildCardManagedImageSection(),
     buildChatReplySection(),
-    buildWritePolicySection(),
+    buildWritePolicySection(sandboxAvailable),
     buildSqlRoutingSection(),
     buildReviewSection(),
-    buildChatFilesSection(),
-    buildAnkiImportSection(),
-    buildOtherAppImportSection(),
-    buildImportMediaSection(),
-    buildSandboxSqlSection(keyedSandboxSql),
-    generatedImageEligible ? buildGeneratedImagePolicySection() : "",
+    ...(sandboxAvailable
+      ? [
+        buildChatFilesSection(),
+        buildAnkiImportSection(),
+        buildOtherAppImportSection(),
+        buildImportMediaSection(),
+        buildSandboxSqlSection(keyedSandboxSql),
+      ]
+      : []),
+    generatedImageEligible ? buildGeneratedImagePolicySection(sandboxAvailable) : "",
     buildRepairSection(),
   ]);
 }

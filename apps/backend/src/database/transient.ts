@@ -1,3 +1,5 @@
+import { setTimeout as wait } from "node:timers/promises";
+import { standaloneScheduledJobScope } from "../deployment/scheduledJobScope";
 import { HttpError } from "../shared/errors";
 import {
   addBackendRuntimeBreadcrumb,
@@ -131,12 +133,6 @@ function calculateTransientDatabaseRetryDelayMs(attempt: number, random: () => n
   const exponentialDelayMs = transientDatabaseRetryBaseDelayMs * (2 ** (attempt - 1));
   const cappedDelayMs = Math.min(exponentialDelayMs, transientDatabaseRetryCapDelayMs);
   return Math.floor(random() * cappedDelayMs);
-}
-
-function sleep(delayMs: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, delayMs);
-  });
 }
 
 function toDatabaseBoundaryErrorFields(error: unknown): DatabaseBoundaryErrorFields {
@@ -361,7 +357,7 @@ export async function withTransientDatabaseRetry<Result>(
     operation,
     getObservationScope,
     {
-      sleep,
+      sleep: (delayMs) => wait(delayMs, undefined, { signal: standaloneScheduledJobScope.getStore()?.signal }),
       random: Math.random,
     },
   );

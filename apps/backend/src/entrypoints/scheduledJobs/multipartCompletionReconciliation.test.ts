@@ -18,7 +18,7 @@ import {
   multipartCompletionReconciliationMaximumJobs,
   reportMultipartCompletionReconciliationBatchCompleted,
   reportMultipartCompletionReconciliationTerminalFailure,
-} from "./lambda-multipart-completion-reconciliation";
+} from "./multipartCompletionReconciliation";
 
 test("multipart completion worker keeps a finalization reserve and bounded batch", () => {
   const nowMs = 1_800_000_000_000;

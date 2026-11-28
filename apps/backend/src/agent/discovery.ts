@@ -16,6 +16,10 @@ import {
   workspacePackageImportPreviewRouteMaxZipBytes,
 } from "../routes/workspacePackages/importContract";
 import type { WorkspacePackageExportRouteInput } from "../routes/workspacePackages/export";
+import { getAuthConfig } from "../auth/config";
+import { isStandaloneDeployment } from "../deployment/standalone";
+import { getConfiguredPrimaryMcpHost, getConfiguredStandaloneAuthOrigin } from "../mcp/config";
+import { getMcpProtectedResourceMetadataUrl, getMcpResourceUrl } from "../mcp/hosts";
 
 type AgentDiscoveryEnvelope = Readonly<{
   ok: true;
@@ -56,15 +60,15 @@ type AgentDiscoveryEnvelope = Readonly<{
       workspacePackageExportAnkiUrlTemplate: string;
       workspacePackageImportPreviewUrlTemplate: string;
       workspacePackageImportUrlTemplate: string;
-      catalogSnapshotUrl: string;
-      catalogPackagesUrl: string;
-      catalogPackageDetailUrlTemplate: string;
-      catalogPackageVersionUrlTemplate: string;
-      catalogPackageVersionCardsUrlTemplate: string;
-      catalogPackageMediaDownloadUrlTemplate: string;
-      catalogPackageMediaDownloadTemplate: string;
-      catalogPackageInstallPreviewUrlTemplate: string;
-      catalogPackageInstallUrlTemplate: string;
+      catalogSnapshotUrl?: string;
+      catalogPackagesUrl?: string;
+      catalogPackageDetailUrlTemplate?: string;
+      catalogPackageVersionUrlTemplate?: string;
+      catalogPackageVersionCardsUrlTemplate?: string;
+      catalogPackageMediaDownloadUrlTemplate?: string;
+      catalogPackageMediaDownloadTemplate?: string;
+      catalogPackageInstallPreviewUrlTemplate?: string;
+      catalogPackageInstallUrlTemplate?: string;
     }>;
     workspacePackageExportRequestExample: WorkspacePackageExportRouteInput;
     mcp: Readonly<{
@@ -97,6 +101,15 @@ type AgentDiscoveryEnvelope = Readonly<{
   }>;
 }>;
 
+type GuestAgentDiscoveryEnvelope = Omit<AgentDiscoveryEnvelope, "data"> & Readonly<{
+  data: Pick<AgentDiscoveryEnvelope["data"], "service" | "capabilitiesBeforeLogin" | "capabilitiesAfterLogin" | "authBaseUrl" | "apiBaseUrl"> & Readonly<{
+    authentication: Readonly<{ type: "unavailable" }>;
+    surface: Readonly<Record<string, never>>;
+    workspacePackageExportRequestExample?: never;
+    mcp: null;
+  }>;
+}>;
+
 function stripTrailingSlash(value: string): string {
   return value.endsWith("/") ? value.slice(0, -1) : value;
 }
@@ -121,7 +134,7 @@ function buildAuthBaseUrl(requestUrl: string): string {
   return stripTrailingSlash(origin.replace("//api.", "//auth."));
 }
 
-function buildMcpBaseUrl(requestUrl: string): string {
+function buildHostedMcpBaseUrl(requestUrl: string): string {
   const configuredBaseUrl = process.env.PUBLIC_MCP_BASE_URL;
   if (configuredBaseUrl !== undefined && configuredBaseUrl !== "") {
     return stripTrailingSlash(configuredBaseUrl);
@@ -136,6 +149,16 @@ function buildMcpBaseUrl(requestUrl: string): string {
   return stripTrailingSlash(origin.replace("//api.", "//mcp."));
 }
 
+function buildMcpDiscoveryUrls(requestUrl: string): Readonly<{ url: string; protectedResourceMetadataUrl: string }> {
+  if (isStandaloneDeployment()) {
+    const host = getConfiguredPrimaryMcpHost();
+    return { url: getMcpResourceUrl(host), protectedResourceMetadataUrl: getMcpProtectedResourceMetadataUrl(host) };
+  }
+
+  const baseUrl = buildHostedMcpBaseUrl(requestUrl);
+  return { url: `${baseUrl}/mcp`, protectedResourceMetadataUrl: `${baseUrl}/.well-known/oauth-protected-resource` };
+}
+
 /**
  * Rendered from `GUIDE_TOPIC_DESCRIPTIONS` rather than written out, so discovery cannot advertise a
  * topic that `GET /agent/guide/{topic}` rejects: adding, removing, or renaming a topic is a type
@@ -148,12 +171,33 @@ const guideTopicClause = GUIDE_TOPICS.map(
 /** Typed so a rename of this one topic is a type error here too, not a stale name in the prose. */
 const sqlDialectTopic: GuideTopic = "sql_dialect";
 
-export function createAgentDiscoveryEnvelope(requestUrl: string): AgentDiscoveryEnvelope {
-  const authBaseUrl = buildAuthBaseUrl(requestUrl);
-  const mcpBaseUrl = buildMcpBaseUrl(requestUrl);
+export function createAgentDiscoveryEnvelope(requestUrl: string): AgentDiscoveryEnvelope | GuestAgentDiscoveryEnvelope {
+  const standalone = isStandaloneDeployment();
+  const authBaseUrl = standalone ? getConfiguredStandaloneAuthOrigin() : buildAuthBaseUrl(requestUrl);
   const apiBaseUrl = getPublicApiBaseUrl(requestUrl);
-  const links = getPublicLegalLinks(requestUrl);
+  const links = getPublicLegalLinks(standalone ? apiBaseUrl : requestUrl);
   const docs = { ...getPublicAgentDocs(requestUrl), docsUrl: links.docsUrl };
+  const service = { name: "flashcards-open-source-app", version: "v1" as const };
+  if (standalone && getAuthConfig().mode === "guest") {
+    return {
+      ok: true,
+      data: {
+        service: { ...service, description: "Offline-first flashcards service in guest-only mode." },
+        authentication: { type: "unavailable" },
+        capabilitiesBeforeLogin: [],
+        capabilitiesAfterLogin: [],
+        authBaseUrl,
+        apiBaseUrl,
+        surface: {},
+        mcp: null,
+      },
+      links,
+      instructions: "This server is in guest-only mode. Continue as a guest in the app.",
+      docs,
+    };
+  }
+
+  const mcpUrls = buildMcpDiscoveryUrls(requestUrl);
   const guideUrlTemplate = `${apiBaseUrl}/agent/guide/{topic}`;
   const mediaAssetImageIngestionUrlTemplate = `${apiBaseUrl}/workspaces/{workspaceId}/media-assets/images`;
   const mediaAssetUploadSessionCreateUrlTemplate = `${apiBaseUrl}/workspaces/{workspaceId}/media-assets/upload-sessions`;
@@ -177,12 +221,18 @@ export function createAgentDiscoveryEnvelope(requestUrl: string): AgentDiscovery
   const catalogPackageInstallPreviewUrlTemplate = `${apiBaseUrl}/workspaces/{workspaceId}/catalog/package-versions/{packageVersionId}/install/preview`;
   const catalogPackageInstallUrlTemplate = `${apiBaseUrl}/workspaces/{workspaceId}/catalog/package-versions/{packageVersionId}/install`;
 
+  const catalogReadInstructions = standalone ? "" :
+    `Public catalog reads do not require authentication: use GET ${catalogSnapshotUrl} for the complete normalized snapshot, which answers 302 with a Location header naming the current immutable snapshot artifact on the CDN instead of returning the snapshot body itself, so follow the redirect (a plain curl needs -L), GET ${catalogPackagesUrl} to list or search published packages, GET ${catalogPackageDetailUrlTemplate} for package detail, GET ${catalogPackageVersionUrlTemplate} for one published package version, GET ${catalogPackageVersionCardsUrlTemplate} for card previews, GET ${catalogPackageMediaDownloadUrlTemplate} for the media object URL on the CDN, and GET ${catalogPackageMediaDownloadTemplate} to be redirected to that object with 302 instead of receiving the bytes from the API, so follow the redirect (a plain curl needs -L). `;
+  const authenticationInstructions =
+    `For authenticated workspace operations, start with POST ${authBaseUrl}/api/agent/send-code using the user's email. After send-code, follow the returned instructions: ${standalone ? "use the 8-digit email code." : "normal accounts require the 8-digit email code, while configured review/demo accounts use a deterministic 8-digit placeholder and do not send email."} Do not immediately replay send-code. Then POST ${authBaseUrl}/api/agent/verify-code with the otpSessionToken, code, and label to obtain an API key.`;
+  const catalogInstallInstructions = standalone ? "" :
+    `Use POST ${catalogPackageInstallPreviewUrlTemplate} to preview installing a published catalog package version and read its source tagCounts and defaultOptions. Confirm with POST ${catalogPackageInstallUrlTemplate} and pass addImportTag, importTag, and removeTags to apply those choices alongside installId and operationIdPrefix. Treat installId as a workspace-scoped idempotency key: retry an ambiguous response with the same normalized request to receive the exact original result, and use a new installId only for an explicit repeat import. Reusing installId with a different request or colliding with unrelated operation ids is a conflict, not a successful replay. Omitting all three tag options preserves source tags without adding an import tag. The install creates normal cards in catalog ordinal order and logical media assets without copying object-storage bytes. `;
+
   const envelope: AgentDiscoveryEnvelope = {
     ok: true,
     data: {
       service: {
-        name: "flashcards-open-source-app",
-        version: "v1",
+        ...service,
         description:
           "Offline-first flashcards service with user-owned workspaces, a compact SQL agent surface, and direct media transfer URLs.",
       },
@@ -191,7 +241,7 @@ export function createAgentDiscoveryEnvelope(requestUrl: string): AgentDiscovery
         sendCodeUrl: `${authBaseUrl}/api/agent/send-code`,
         verifyCodeUrl: `${authBaseUrl}/api/agent/verify-code`,
       },
-      capabilitiesBeforeLogin: [
+      capabilitiesBeforeLogin: standalone ? [] : [
         "Read the complete public catalog snapshot, package detail, card previews, and package media download URLs",
       ],
       capabilitiesAfterLogin: [
@@ -207,7 +257,7 @@ export function createAgentDiscoveryEnvelope(requestUrl: string): AgentDiscovery
         "Upload and durably complete media assets through workspace-scoped direct transfer endpoints with retry-safe reconciliation",
         "Read media asset metadata and create download URLs through workspace-scoped media endpoints",
         "Preview and download workspace exports as Nibomo ZIP files or Anki decks, and preview or confirm Nibomo ZIP imports",
-        "Preview and install published catalog package versions into a workspace",
+        ...(standalone ? [] : ["Preview and install published catalog package versions into a workspace"]),
       ],
       authBaseUrl,
       apiBaseUrl,
@@ -233,15 +283,17 @@ export function createAgentDiscoveryEnvelope(requestUrl: string): AgentDiscovery
         workspacePackageExportAnkiUrlTemplate,
         workspacePackageImportPreviewUrlTemplate,
         workspacePackageImportUrlTemplate,
-        catalogSnapshotUrl,
-        catalogPackagesUrl,
-        catalogPackageDetailUrlTemplate,
-        catalogPackageVersionUrlTemplate,
-        catalogPackageVersionCardsUrlTemplate,
-        catalogPackageMediaDownloadUrlTemplate,
-        catalogPackageMediaDownloadTemplate,
-        catalogPackageInstallPreviewUrlTemplate,
-        catalogPackageInstallUrlTemplate,
+        ...(standalone ? {} : {
+          catalogSnapshotUrl,
+          catalogPackagesUrl,
+          catalogPackageDetailUrlTemplate,
+          catalogPackageVersionUrlTemplate,
+          catalogPackageVersionCardsUrlTemplate,
+          catalogPackageMediaDownloadUrlTemplate,
+          catalogPackageMediaDownloadTemplate,
+          catalogPackageInstallPreviewUrlTemplate,
+          catalogPackageInstallUrlTemplate,
+        }),
       },
       workspacePackageExportRequestExample: {
         selection: { kind: "allActiveCards" },
@@ -249,14 +301,14 @@ export function createAgentDiscoveryEnvelope(requestUrl: string): AgentDiscovery
         packageMetadata: { label: null, author: null, comment: null, createdAt: null, sourceUrl: null },
       },
       mcp: {
-        url: `${mcpBaseUrl}/mcp`,
+        url: mcpUrls.url,
         description:
           "Remote MCP server for AI clients that connect through custom connectors (for example Claude.ai or ChatGPT). Add the url as a custom connector and authorize through OAuth, then use list_workspaces to pick a workspace, sql_query for reads, sql_execute for card/deck authoring, get_guide for detail, next_review_card, reveal_answer, submit_review for conversational reviews, and get_usage_limits for the plan tier, its limits and this month's AI usage. Headless or CLI clients may instead send Authorization: Bearer fca_… using the agent API key from email_otp_then_api_key login (the same key as the REST agent surface), with no OAuth or browser needed.",
         authorization: {
           type: "oauth2",
           authorizationServer: authBaseUrl,
           authorizationServerMetadataUrl: `${authBaseUrl}/.well-known/oauth-authorization-server`,
-          protectedResourceMetadataUrl: `${mcpBaseUrl}/.well-known/oauth-protected-resource`,
+          protectedResourceMetadataUrl: mcpUrls.protectedResourceMetadataUrl,
         },
         apiKeyBearer: {
           type: "api_key",
@@ -269,7 +321,7 @@ export function createAgentDiscoveryEnvelope(requestUrl: string): AgentDiscovery
     },
     links,
     instructions:
-      `Public catalog reads do not require authentication: use GET ${catalogSnapshotUrl} for the complete normalized snapshot, which answers 302 with a Location header naming the current immutable snapshot artifact on the CDN instead of returning the snapshot body itself, so follow the redirect (a plain curl needs -L), GET ${catalogPackagesUrl} to list or search published packages, GET ${catalogPackageDetailUrlTemplate} for package detail, GET ${catalogPackageVersionUrlTemplate} for one published package version, GET ${catalogPackageVersionCardsUrlTemplate} for card previews, GET ${catalogPackageMediaDownloadUrlTemplate} for the media object URL on the CDN, and GET ${catalogPackageMediaDownloadTemplate} to be redirected to that object with 302 instead of receiving the bytes from the API, so follow the redirect (a plain curl needs -L). For authenticated workspace operations, start with POST ${authBaseUrl}/api/agent/send-code using the user's email. After send-code, follow the returned instructions: normal accounts require the 8-digit email code, while configured review/demo accounts use a deterministic 8-digit placeholder and do not send email. Do not immediately replay send-code. Then POST ${authBaseUrl}/api/agent/verify-code with the otpSessionToken, code, and label to obtain an API key. After login, call GET ${apiBaseUrl}/agent/me, then GET ${apiBaseUrl}/agent/workspaces?limit=100. If no workspace is selected for this API key, call POST ${apiBaseUrl}/agent/workspaces/{workspaceId}/select or create one with POST ${apiBaseUrl}/agent/workspaces using {"name":"Personal"}. After workspace bootstrap, call GET ${apiBaseUrl}/agent/me and use data.agentWorkspaceReplicaId as lastModifiedByReplicaId when creating media assets and catalog installs. Use POST ${apiBaseUrl}/agent/sql/query for all shared card and deck reads (SHOW TABLES, DESCRIBE, SHOW COLUMNS, SELECT) and POST ${apiBaseUrl}/agent/sql/execute for card and deck authoring writes (INSERT, UPDATE, DELETE). Both SQL routes accept an optional workspaceId in the JSON body, the same argument as the sql_query and sql_execute MCP tools; omit it to use the selected workspace. For online reviews use POST ${apiBaseUrl}/agent/reviews/next, /agent/reviews/reveal, and /agent/reviews/submit with the same JSON arguments as the next_review_card, reveal_answer, and submit_review MCP tools. Before authoring cards, writing in bulk, or running a review, fetch the matching guide with GET ${guideUrlTemplate}, which serves the same bodies as the get_guide MCP tool: ${guideTopicClause}. Re-read ${sqlDialectTopic} after a rejected statement instead of guessing. Call GET ${apiBaseUrl}/agent/usage-limits for the plan tier, the limits resolved for it, and this month's AI consumption, which is the only place an agent can read that consumption; a null entitlement.limits.aiMonthlyMessages there means uncapped rather than exhausted. For JPEG, PNG, or WebP images up to ${maximumImageIngestionOriginalBytes} bytes, prefer POST ${mediaAssetImageIngestionUrlTemplate} with the image bytes as the request body and x-media-asset-id, x-media-created-at, x-media-client-updated-at, x-media-last-modified-by-replica-id, and x-media-last-operation-id headers; the backend normalizes to canonical JPEG bytes and returns the mediaAsset. For other media assets, create a multipart upload session with POST ${mediaAssetUploadSessionCreateUrlTemplate}; if status is already_available, use the returned mediaAsset and skip byte upload. If create returns 503 MEDIA_ASSET_UPLOAD_SESSION_COMPLETION_IN_PROGRESS or MEDIA_ASSET_UPLOAD_SESSION_CREATION_IN_PROGRESS, wait for Retry-After and retry the same create request unchanged; do not start a parallel byte upload. If status is upload_required, request signed part URLs with POST ${mediaAssetUploadSessionPartsUrlTemplate}, upload each part with the returned signed URL, method, and headers, then complete the upload with POST ${mediaAssetUploadSessionCompleteUrlTemplate}. If completion returns 503 MEDIA_ASSET_UPLOAD_SESSION_COMPLETION_IN_PROGRESS or MEDIA_ASSET_UPLOAD_SESSION_COMPLETION_DEADLINE_EXCEEDED, wait for Retry-After and retry the same completion with the same session and parts; do not abort or replace the upload. While a foreground writer is live, abort returns 503; while durable completion is pending or leased, abort returns 409. Both abort responses leave upload state and S3 unchanged, and replacement session creation returns 503 before creating another multipart upload. After reconciliation applies, retrying session creation returns already_available. Abort unused sessions with POST ${mediaAssetUploadSessionAbortUrlTemplate} only when completion is not active or pending. Use GET ${mediaAssetMetadataUrlTemplate} for registry metadata and GET ${mediaAssetDownloadUrlTemplate} for a range-capable direct download URL. POST data.workspacePackageExportRequestExample as application/json to ${workspacePackageExportPreviewUrlTemplate} for a preview, ${workspacePackageExportUrlTemplate} for a Nibomo ZIP, or ${workspacePackageExportAnkiUrlTemplate} for a single Anki deck. The Anki export starts cards fresh by default. Set the top-level includeStudyProgress to true only when the learner wants their saved schedule and ratings included. To import an export that includes study progress while keeping it, first enable FSRS in the destination Anki collection to use the exported FSRS state. In the import dialog, enable Import any learning progress to keep the schedule and ratings and Import any deck presets to keep the learning steps and retention settings. Set selection.kind to allActiveCards, tagFilters with includeTags and excludeTags arrays, or explicitCardIds with a nonempty cardIds array. Keep all packageMetadata fields, using null for unspecified values. packageMetadata.label names the deck, with null defaulting to Nibomo Export. HTTP 200 returns ${ankiExportFileName} bytes with Content-Type ${ankiExportContentType} up to ${ankiExportMaxInlineBytes} bytes, or application/json with downloadUrl, fileName, and contentType for larger files. Fetch downloadUrl directly with GET before it expires, without an API key or cookies. Use POST ${workspacePackageImportPreviewUrlTemplate} with application/zip bytes up to ${workspacePackageImportPreviewRouteMaxZipBytes} bytes to preview a portable workspace package import; confirm with POST ${workspacePackageImportUrlTemplate} as multipart/form-data with file ZIP bytes up to ${workspacePackageImportConfirmRouteMaxZipBytes} bytes and an options JSON string. Use POST ${catalogPackageInstallPreviewUrlTemplate} to preview installing a published catalog package version and read its source tagCounts and defaultOptions. Confirm with POST ${catalogPackageInstallUrlTemplate} and pass addImportTag, importTag, and removeTags to apply those choices alongside installId and operationIdPrefix. Treat installId as a workspace-scoped idempotency key: retry an ambiguous response with the same normalized request to receive the exact original result, and use a new installId only for an explicit repeat import. Reusing installId with a different request or colliding with unrelated operation ids is a conflict, not a successful replay. Omitting all three tag options preserves source tags without adding an import tag. The install creates normal cards in catalog ordinal order and logical media assets without copying object-storage bytes. For routine low-risk writes, a clear user request already counts as permission. Ask again only for risky or unclear actions. Use ${docs.discoveryUrl} for runtime discovery and ${docs.source.agentRoutesUrl} for implementation details. The SQL surface is intentionally limited and is not full PostgreSQL.`,
+      `${catalogReadInstructions}${authenticationInstructions} After login, call GET ${apiBaseUrl}/agent/me, then GET ${apiBaseUrl}/agent/workspaces?limit=100. If no workspace is selected for this API key, call POST ${apiBaseUrl}/agent/workspaces/{workspaceId}/select or create one with POST ${apiBaseUrl}/agent/workspaces using {"name":"Personal"}. After workspace bootstrap, call GET ${apiBaseUrl}/agent/me and use data.agentWorkspaceReplicaId as lastModifiedByReplicaId when creating media assets${standalone ? "" : " and catalog installs"}. Use POST ${apiBaseUrl}/agent/sql/query for all shared card and deck reads (SHOW TABLES, DESCRIBE, SHOW COLUMNS, SELECT) and POST ${apiBaseUrl}/agent/sql/execute for card and deck authoring writes (INSERT, UPDATE, DELETE). Both SQL routes accept an optional workspaceId in the JSON body, the same argument as the sql_query and sql_execute MCP tools; omit it to use the selected workspace. For online reviews use POST ${apiBaseUrl}/agent/reviews/next, /agent/reviews/reveal, and /agent/reviews/submit with the same JSON arguments as the next_review_card, reveal_answer, and submit_review MCP tools. Before authoring cards, writing in bulk, or running a review, fetch the matching guide with GET ${guideUrlTemplate}, which serves the same bodies as the get_guide MCP tool: ${guideTopicClause}. Re-read ${sqlDialectTopic} after a rejected statement instead of guessing. Call GET ${apiBaseUrl}/agent/usage-limits for the plan tier, the limits resolved for it, and this month's AI consumption, which is the only place an agent can read that consumption; a null entitlement.limits.aiMonthlyMessages there means uncapped rather than exhausted. For JPEG, PNG, or WebP images up to ${maximumImageIngestionOriginalBytes} bytes, prefer POST ${mediaAssetImageIngestionUrlTemplate} with the image bytes as the request body and x-media-asset-id, x-media-created-at, x-media-client-updated-at, x-media-last-modified-by-replica-id, and x-media-last-operation-id headers; the backend normalizes to canonical JPEG bytes and returns the mediaAsset. For other media assets, create a multipart upload session with POST ${mediaAssetUploadSessionCreateUrlTemplate}; if status is already_available, use the returned mediaAsset and skip byte upload. If create returns 503 MEDIA_ASSET_UPLOAD_SESSION_COMPLETION_IN_PROGRESS or MEDIA_ASSET_UPLOAD_SESSION_CREATION_IN_PROGRESS, wait for Retry-After and retry the same create request unchanged; do not start a parallel byte upload. If status is upload_required, request signed part URLs with POST ${mediaAssetUploadSessionPartsUrlTemplate}, upload each part with the returned signed URL, method, and headers, then complete the upload with POST ${mediaAssetUploadSessionCompleteUrlTemplate}. If completion returns 503 MEDIA_ASSET_UPLOAD_SESSION_COMPLETION_IN_PROGRESS or MEDIA_ASSET_UPLOAD_SESSION_COMPLETION_DEADLINE_EXCEEDED, wait for Retry-After and retry the same completion with the same session and parts; do not abort or replace the upload. While a foreground writer is live, abort returns 503; while durable completion is pending or leased, abort returns 409. Both abort responses leave upload state and S3 unchanged, and replacement session creation returns 503 before creating another multipart upload. After reconciliation applies, retrying session creation returns already_available. Abort unused sessions with POST ${mediaAssetUploadSessionAbortUrlTemplate} only when completion is not active or pending. Use GET ${mediaAssetMetadataUrlTemplate} for registry metadata and GET ${mediaAssetDownloadUrlTemplate} for a range-capable direct download URL. POST data.workspacePackageExportRequestExample as application/json to ${workspacePackageExportPreviewUrlTemplate} for a preview, ${workspacePackageExportUrlTemplate} for a Nibomo ZIP, or ${workspacePackageExportAnkiUrlTemplate} for a single Anki deck. The Anki export starts cards fresh by default. Set the top-level includeStudyProgress to true only when the learner wants their saved schedule and ratings included. To import an export that includes study progress while keeping it, first enable FSRS in the destination Anki collection to use the exported FSRS state. In the import dialog, enable Import any learning progress to keep the schedule and ratings and Import any deck presets to keep the learning steps and retention settings. Set selection.kind to allActiveCards, tagFilters with includeTags and excludeTags arrays, or explicitCardIds with a nonempty cardIds array. Keep all packageMetadata fields, using null for unspecified values. packageMetadata.label names the deck, with null defaulting to Nibomo Export. HTTP 200 returns ${ankiExportFileName} bytes with Content-Type ${ankiExportContentType} up to ${ankiExportMaxInlineBytes} bytes, or application/json with downloadUrl, fileName, and contentType for larger files. Fetch downloadUrl directly with GET before it expires, without an API key or cookies. Use POST ${workspacePackageImportPreviewUrlTemplate} with application/zip bytes up to ${workspacePackageImportPreviewRouteMaxZipBytes} bytes to preview a portable workspace package import; confirm with POST ${workspacePackageImportUrlTemplate} as multipart/form-data with file ZIP bytes up to ${workspacePackageImportConfirmRouteMaxZipBytes} bytes and an options JSON string. ${catalogInstallInstructions}For routine low-risk writes, a clear user request already counts as permission. Ask again only for risky or unclear actions. Use ${docs.discoveryUrl} for runtime discovery and ${docs.source.agentRoutesUrl} for implementation details. The SQL surface is intentionally limited and is not full PostgreSQL.`,
     docs,
   };
   return {

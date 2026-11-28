@@ -1,0 +1,249 @@
+x-public-urls: &public-urls
+  PUBLIC_APP_BASE_URL: https://app.${NIBOMO_BASE_DOMAIN:?set NIBOMO_BASE_DOMAIN}
+  PUBLIC_API_BASE_URL: https://api.${NIBOMO_BASE_DOMAIN}/v1
+  PUBLIC_AUTH_BASE_URL: https://auth.${NIBOMO_BASE_DOMAIN}
+  COOKIE_DOMAIN: ${NIBOMO_BASE_DOMAIN}
+  NIBOMO_DEPLOYMENT: standalone
+  NODE_ENV: production
+  AUTH_IDENTITY_PROVIDER: ${AUTH_IDENTITY_PROVIDER-local}
+
+x-healthcheck: &healthcheck
+  interval: 5s
+  timeout: 3s
+  retries: 24
+
+x-private-start: &private-start
+  user: "0:0"
+  entrypoint: ["/bin/sh", "/selfhost/start.sh"]
+  tmpfs:
+    - /run/credentials:mode=0700
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  postgres:
+    image: postgres:18.7
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: flashcards_owner
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_owner_password
+      POSTGRES_DB: flashcards
+    secrets: [db_owner_password]
+    volumes:
+      - pgdata:/var/lib/postgresql
+    networks: [database]
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "flashcards_owner", "-d", "flashcards"]
+    stop_grace_period: 60s
+
+  migrate:
+    image: postgres:18.7
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/selfhost/migrate.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: flashcards_owner
+      PGDATABASE: flashcards
+      ADMIN_EMAILS:
+    secrets: [db_owner_password, db_backend_password, db_auth_password, db_reporting_password]
+    volumes:
+      - ./migrate.sh:/selfhost/migrate.sh:ro
+      - ../../scripts/deploy/migrate.sh:/scripts/deploy/migrate.sh:ro
+      - ../../db:/db:ro
+    tmpfs: [/tmp]
+    networks: [database]
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "test", "-f", "/tmp/migrate-complete"]
+      start_period: 5m
+
+  objectstore:
+    <<: *private-start
+    image: &rustfs-image rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    restart: unless-stopped
+    command: ["rustfs", "/etc/rustfs/entrypoint.sh", "rustfs"]
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_REGION: us-east-1
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_ACCESS_KEY_FILE: /run/credentials/objectstore_root_access_key
+      RUSTFS_SECRET_KEY_FILE: /run/credentials/objectstore_root_secret_key
+    secrets: [objectstore_root_access_key, objectstore_root_secret_key]
+    volumes:
+      - ./start.sh:/selfhost/start.sh:ro
+      - objectdata:/data
+    networks: [storage]
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9000/health/ready"]
+
+  objectstore-init:
+    image: *rustfs-image
+    user: "0:0"
+    depends_on:
+      objectstore:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/selfhost/objectstore-init.sh"]
+    environment:
+      MEDIA_BUCKET: &media-bucket nibomo-media
+      APP_ORIGIN: https://app.${NIBOMO_BASE_DOMAIN}
+    secrets:
+      - objectstore_root_access_key
+      - objectstore_root_secret_key
+      - objectstore_app_access_key
+      - objectstore_app_secret_key
+    volumes:
+      - ./objectstore-init.sh:/selfhost/objectstore-init.sh:ro
+    tmpfs: [/tmp]
+    networks: [storage]
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "test", "-f", "/tmp/objectstore-init-complete"]
+
+  auth:
+    <<: *private-start
+    build:
+      context: ../../apps/auth
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: ["auth", "node", "dist/index.js"]
+    environment:
+      <<: *public-urls
+      PORT: "8081"
+      ALLOWED_REDIRECT_URIS: https://app.${NIBOMO_BASE_DOMAIN}
+      OIDC_SIGNING_KEY_FILE: /run/credentials/oidc_signing_key
+      LOCAL_AUTH_SIGNING_KEY_FILE: /run/credentials/local_auth_signing_key
+      SMTP_FROM:
+      LOCAL_AUTH_ALLOWED_EMAILS:
+      LOCAL_AUTH_ALLOWED_EMAIL_DOMAINS:
+    secrets: [db_auth_password, session_encryption_key, oidc_signing_key, local_auth_signing_key, smtp_url]
+    volumes:
+      - ./start.sh:/selfhost/start.sh:ro
+    networks: [database, edge]
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8081/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+
+  backend:
+    <<: *private-start
+    build:
+      context: ../../apps/backend
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      objectstore-init:
+        condition: service_completed_successfully
+    command: ["backend", "node", "dist/entrypoints/standalone.js"]
+    environment:
+      <<: *public-urls
+      PORT: "8080"
+      BACKEND_ALLOWED_ORIGINS: https://app.${NIBOMO_BASE_DOMAIN}
+      PUBLIC_SITE_BASE_URL: https://${NIBOMO_BASE_DOMAIN}
+      CHAT_LIVE_URL: https://api.${NIBOMO_BASE_DOMAIN}/v1/chat/live
+      LOCAL_AUTH_PUBLIC_KEY_FILE: /run/credentials/local_auth_public_key
+      BACKEND_CSRF_SECRET_FILE: /run/credentials/backend_csrf_secret
+      BACKEND_CHAT_LIVE_AUTH_SECRET_FILE: /run/credentials/chat_live_auth_secret
+      MEDIA_BLOB_CLEANUP_ENABLED: "true"
+      MEDIA_ASSETS_S3_BUCKET_NAME: *media-bucket
+      MEDIA_ASSETS_S3_REGION: us-east-1
+      MEDIA_ASSETS_S3_ENDPOINT: http://objectstore:9000
+      MEDIA_ASSETS_S3_PUBLIC_ENDPOINT: https://media.${NIBOMO_BASE_DOMAIN}
+      MEDIA_ASSETS_S3_SECRET_ACCESS_KEY_FILE: /run/credentials/objectstore_app_secret_key
+      OPENAI_BASE_URL:
+      OPENAI_MODEL:
+      NIBOMO_STANDALONE_AI_MONTHLY_MESSAGES:
+      AWS_EC2_METADATA_DISABLED: "true"
+    secrets:
+      - db_backend_password
+      - db_reporting_password
+      - local_auth_public_key
+      - backend_csrf_secret
+      - chat_live_auth_secret
+      - objectstore_app_access_key
+      - objectstore_app_secret_key
+      - openai_api_key
+    volumes:
+      - ./start.sh:/selfhost/start.sh:ro
+    networks: [database, storage, edge]
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+
+  gateway:
+    build:
+      context: ../..
+      dockerfile: infra/selfhost/Dockerfile.gateway
+    restart: unless-stopped
+    depends_on:
+      auth:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    environment:
+      NIBOMO_BASE_DOMAIN: ${NIBOMO_BASE_DOMAIN}
+      MEDIA_BUCKET: *media-bucket
+    ports: ["80:80", "443:443"]
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      edge:
+        aliases:
+          - api.${NIBOMO_BASE_DOMAIN}
+      storage:
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1/__gateway/health"]
+
+networks:
+  database:
+    internal: true
+  storage:
+    internal: true
+  edge:
+
+volumes:
+  pgdata:
+  objectdata:
+  caddy_data:
+  caddy_config:
+
+secrets:
+  db_owner_password:
+    file: ./secrets/db_owner_password
+  db_backend_password:
+    file: ./secrets/db_backend_password
+  db_auth_password:
+    file: ./secrets/db_auth_password
+  db_reporting_password:
+    file: ./secrets/db_reporting_password
+  session_encryption_key:
+    file: ./secrets/session_encryption_key
+  backend_csrf_secret:
+    file: ./secrets/backend_csrf_secret
+  chat_live_auth_secret:
+    file: ./secrets/chat_live_auth_secret
+  oidc_signing_key:
+    file: ./secrets/oidc_signing_key
+  local_auth_signing_key:
+    file: ./secrets/local_auth_signing_key
+  local_auth_public_key:
+    file: ./secrets/local_auth_public_key
+  objectstore_root_access_key:
+    file: ./secrets/objectstore_root_access_key
+  objectstore_root_secret_key:
+    file: ./secrets/objectstore_root_secret_key
+  objectstore_app_access_key:
+    file: ./secrets/objectstore_app_access_key
+  objectstore_app_secret_key:
+    file: ./secrets/objectstore_app_secret_key
+  smtp_url:
+    environment: SMTP_URL
+  openai_api_key:
+    environment: OPENAI_API_KEY

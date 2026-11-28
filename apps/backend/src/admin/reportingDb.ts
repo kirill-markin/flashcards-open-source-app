@@ -1,4 +1,9 @@
 import pg from "pg";
+import { resolveAmbientDatabaseCallDeadline, type DatabaseExecutor } from "../database/core";
+import {
+  repeatableReadReadOnlyTransactionWithPostgresDeadline,
+  resolvePostgresPoolUntilDeadline,
+} from "../database/deadline";
 import {
   getDatabaseErrorFields,
   logDatabasePoolError,
@@ -10,7 +15,7 @@ import {
   captureBackendWarning,
   createBackendRuntimeObservationScope,
 } from "../observability/sentry";
-import { getDatabaseCredentialsSecret } from "../aws/secrets";
+import { getDatabaseCredentialsSecret, getDatabaseCredentialsSecretWithAbortSignal } from "../aws/secrets";
 
 const reportingPoolMaxConnections = 2;
 const reportingPoolConnectionTimeoutMs = 5_000;
@@ -18,14 +23,17 @@ const reportingPoolConnectionTimeoutMs = 5_000;
 let reportingDatabaseUrl: string | undefined;
 let reportingPool: pg.Pool | undefined;
 
-async function getReportingDatabaseUrl(): Promise<string> {
+async function getReportingDatabaseUrl(signal: AbortSignal | null): Promise<string> {
   if (reportingDatabaseUrl !== undefined) {
     return reportingDatabaseUrl;
   }
 
   const secretArn = process.env.REPORTING_DB_SECRET_ARN;
   if (secretArn !== undefined && secretArn !== "") {
-    const secret = await getDatabaseCredentialsSecret(secretArn);
+    const secret = signal === null
+      ? await getDatabaseCredentialsSecret(secretArn)
+      : await getDatabaseCredentialsSecretWithAbortSignal(secretArn, signal);
+    signal?.throwIfAborted();
     const host = process.env.DB_HOST;
     const dbName = process.env.DB_NAME;
     if (host === undefined || host.trim() === "" || dbName === undefined || dbName.trim() === "") {
@@ -45,12 +53,13 @@ async function getReportingDatabaseUrl(): Promise<string> {
   return reportingDatabaseUrl;
 }
 
-async function getReportingPool(): Promise<pg.Pool> {
+async function getReportingPool(signal: AbortSignal | null): Promise<pg.Pool> {
   if (reportingPool !== undefined) {
     return reportingPool;
   }
 
-  const connectionString = await getReportingDatabaseUrl();
+  const connectionString = await getReportingDatabaseUrl(signal);
+  signal?.throwIfAborted();
   if (reportingPool !== undefined) {
     return reportingPool;
   }
@@ -72,7 +81,7 @@ async function connectReportingClient(): Promise<pg.PoolClient> {
   return withTransientDatabaseRetry(
     async () => {
       try {
-        return await (await getReportingPool()).connect();
+        return await (await getReportingPool(null)).connect();
       } catch (error) {
         throw toDatabasePoolBoundaryError(error);
       }
@@ -162,4 +171,17 @@ export async function withReportingReadOnlyTransaction<Result>(
   } finally {
     client.release(true);
   }
+}
+
+export async function withReportingReadOnlyExecutor<Result>(
+  run: (executor: DatabaseExecutor) => Promise<Result>,
+): Promise<Result> {
+  const deadlineAtMs = resolveAmbientDatabaseCallDeadline();
+  if (deadlineAtMs === undefined) {
+    return withReportingReadOnlyTransaction((client) => run({
+      query: (text, params) => client.query(text, [...params]),
+    }));
+  }
+  const pool = await resolvePostgresPoolUntilDeadline(deadlineAtMs, getReportingPool);
+  return repeatableReadReadOnlyTransactionWithPostgresDeadline(pool, deadlineAtMs, run);
 }
