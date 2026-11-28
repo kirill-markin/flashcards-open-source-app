@@ -56,11 +56,11 @@ const urCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "تھیم",
-    subtitle: "ایپ کے لیے گہری یا ہلکی شکل منتخب کریں۔",
+    subtitle: "گہری یا ہلکی شکل منتخب کریں، یا سسٹم کی پیروی کریں۔",
     dark: "گہری",
     light: "ہلکی",
     system: "سسٹم",
-    premiumNote: "ہلکی تھیم Premium میں شامل ہے۔ Premium فعال ہونے پر آپ کا محفوظ کردہ انتخاب واپس آ جاتا ہے۔",
+    premiumNote: "ہلکی اور سسٹم کے اختیارات Premium میں شامل ہیں۔ Premium فعال ہونے پر آپ کا محفوظ کردہ انتخاب واپس آ جاتا ہے۔",
   },
   accentColorSettings: {
     title: "نمایاں رنگ",

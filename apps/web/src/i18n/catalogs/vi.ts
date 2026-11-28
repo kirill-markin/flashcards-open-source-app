@@ -56,11 +56,11 @@ const viCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Chủ đề",
-    subtitle: "Chọn giao diện tối hoặc sáng cho ứng dụng.",
+    subtitle: "Chọn giao diện tối hoặc sáng, hoặc theo hệ thống.",
     dark: "Tối",
     light: "Sáng",
     system: "Hệ thống",
-    premiumNote: "Chủ đề sáng được bao gồm trong Premium. Lựa chọn bạn đã lưu sẽ được áp dụng lại khi Premium đang hoạt động.",
+    premiumNote: "Tùy chọn Sáng và Hệ thống được bao gồm trong Premium. Lựa chọn bạn đã lưu sẽ được áp dụng lại khi Premium đang hoạt động.",
   },
   accentColorSettings: {
     title: "Màu nhấn",

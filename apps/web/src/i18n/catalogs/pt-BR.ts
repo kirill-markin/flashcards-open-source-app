@@ -56,11 +56,11 @@ const ptBrCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Tema",
-    subtitle: "Escolha uma aparência escura ou clara para o aplicativo.",
+    subtitle: "Escolha uma aparência escura ou clara, ou siga o sistema.",
     dark: "Escuro",
     light: "Claro",
     system: "Sistema",
-    premiumNote: "O tema claro está incluído no Premium. Sua escolha salva volta quando o Premium estiver ativo.",
+    premiumNote: "As opções Claro e Sistema estão incluídas no Premium. Sua escolha salva volta quando o Premium estiver ativo.",
   },
   accentColorSettings: {
     title: "Cor de destaque",

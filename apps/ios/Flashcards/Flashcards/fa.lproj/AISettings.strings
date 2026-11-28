@@ -965,7 +965,7 @@
 "settings.theme.dark" = "تیره";
 "settings.theme.light" = "روشن";
 "settings.theme.automatic" = "خودکار";
-"settings.theme.premiumNote" = "پوستهٔ روشن با Premium در دسترس است. وقتی Premium فعال باشد، پوستهٔ ذخیره‌شده شما برمی‌گردد.";
+"settings.theme.premiumNote" = "گزینه‌های «روشن» و «خودکار» با Premium در دسترس هستند. وقتی Premium فعال باشد، پوستهٔ ذخیره‌شده شما برمی‌گردد.";
 "settings.accentColor.title" = "رنگ تأکیدی";
 "settings.accentColor.default" = "پیش‌فرض";
 "settings.accentColor.blue" = "آبی";

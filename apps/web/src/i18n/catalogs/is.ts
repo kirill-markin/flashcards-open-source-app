@@ -56,11 +56,11 @@ const isCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Þema",
-    subtitle: "Veldu dökkt eða ljóst útlit fyrir appið.",
+    subtitle: "Veldu dökkt eða ljóst útlit eða fylgdu kerfinu.",
     dark: "Dökkt",
     light: "Ljóst",
     system: "Kerfi",
-    premiumNote: "Ljósa þemað fylgir Premium. Vistaða valið þitt tekur aftur gildi þegar Premium er virkt.",
+    premiumNote: "Ljóst og Kerfi fylgja Premium. Vistaða valið þitt tekur aftur gildi þegar Premium er virkt.",
   },
   accentColorSettings: {
     title: "Áherslulitur",

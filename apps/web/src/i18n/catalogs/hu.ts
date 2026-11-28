@@ -56,11 +56,11 @@ const huCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Téma",
-    subtitle: "Válassz sötét vagy világos megjelenést az alkalmazáshoz.",
+    subtitle: "Válassz sötét vagy világos megjelenést, vagy kövesd a rendszert.",
     dark: "Sötét",
     light: "Világos",
     system: "Rendszer",
-    premiumNote: "A világos téma a Premium része. A mentett választásod visszatér, amikor a Premium aktív.",
+    premiumNote: "A Világos és a Rendszer beállítás a Premium része. A mentett választásod visszatér, amikor a Premium aktív.",
   },
   accentColorSettings: {
     title: "Kiemelőszín",

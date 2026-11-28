@@ -965,7 +965,7 @@
 "settings.theme.dark" = "டார்க்";
 "settings.theme.light" = "லைட்";
 "settings.theme.automatic" = "தானியங்கு";
-"settings.theme.premiumNote" = "லைட் தீம் Premium உடன் கிடைக்கும். Premium செயலில் இருக்கும்போது சேமித்த தீம் திரும்ப வரும்.";
+"settings.theme.premiumNote" = "லைட், தானியங்கு விருப்பங்கள் Premium உடன் கிடைக்கும். Premium செயலில் இருக்கும்போது சேமித்த தீம் திரும்ப வரும்.";
 "settings.accentColor.title" = "சிறப்பம்ச நிறம்";
 "settings.accentColor.default" = "இயல்புநிலை";
 "settings.accentColor.blue" = "நீலம்";

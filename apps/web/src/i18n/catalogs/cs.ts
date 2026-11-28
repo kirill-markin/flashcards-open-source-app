@@ -56,11 +56,11 @@ const csCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Motiv",
-    subtitle: "Vyberte tmavý nebo světlý vzhled aplikace.",
+    subtitle: "Vyberte tmavý nebo světlý vzhled, nebo se řiďte systémem.",
     dark: "Tmavý",
     light: "Světlý",
     system: "Podle systému",
-    premiumNote: "Světlý motiv je součástí Premium. Vaše uložená volba se vrátí, jakmile bude Premium aktivní.",
+    premiumNote: "Možnosti Světlý a Podle systému jsou součástí Premium. Vaše uložená volba se vrátí, jakmile bude Premium aktivní.",
   },
   accentColorSettings: {
     title: "Barva zvýraznění",
