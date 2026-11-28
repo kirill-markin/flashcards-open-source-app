@@ -32,9 +32,10 @@ import {
 } from "../sync/conflicts/fork";
 import type { LegacyEffortLevel } from "../sync/contracts/legacyEffort";
 import { isLegacyEffortLevel } from "../sync/contracts/legacyEffort";
-import { appendLegacyEffortTag, authoredTagsChanged } from "../cards/shared";
+import { appendLegacyEffortTag, authoredTagsChanged, orderedTagsChanged } from "../cards/shared";
 import {
   collectContentAuthoringUpdate,
+  collectContentChangeForCommitReceipt,
   collectContentCreation,
   collectContentDeletion,
   declareContentWriteAiChatClient,
@@ -845,6 +846,11 @@ export async function upsertDeckSnapshotInExecutor(
       clientUpdatedAt: updatedDeck.clientUpdatedAt,
       operationId: updatedDeck.lastOperationId,
     });
+  } else if (
+    updatedDeck.deletedAt === null
+    && orderedTagsChanged(existingDeck.filterDefinition.tags, updatedDeck.filterDefinition.tags)
+  ) {
+    collectContentChangeForCommitReceipt(executor);
   }
 
   return {

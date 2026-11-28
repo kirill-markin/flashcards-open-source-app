@@ -3,6 +3,7 @@ import type { DatabaseExecutor } from "../database";
 import { setCardAdditionChatPlatformInExecutor } from "../productAnalytics/serverFacts/cardAdditions";
 import {
   collectContentAuthoringUpdate,
+  collectContentChangeForCommitReceipt,
   collectContentCreation,
   collectContentDeletion,
   declareContentWriteAiChatClient,
@@ -39,6 +40,7 @@ import {
   normalizeCardMetadata,
   normalizeCardMutationMetadata,
   normalizeCardType,
+  orderedTagsChanged,
   recordCardSyncChange,
   toCardLwwMetadata,
   toIsoString,
@@ -61,12 +63,11 @@ import type {
 
 const MAX_CARD_BATCH_SIZE = 100;
 
-// What updateCardInExecutor's statement returns: the written row, plus the authored fields the row
-// held before the write, captured by the same statement.
 type UpdatedCardRow = CardRow & Readonly<{
   previous_front_text: string;
   previous_back_text: string;
   previous_tags: ReadonlyArray<string>;
+  previous_card_type: CardRow["card_type"];
 }>;
 
 // The three card fields a person authors, and the only ones `card_updated` is measured on. Every
@@ -733,7 +734,7 @@ export async function updateCardInExecutor(
     [
       "WITH previous AS (",
       "SELECT card_id AS previous_card_id, front_text AS previous_front_text,",
-      "back_text AS previous_back_text, tags AS previous_tags",
+      "back_text AS previous_back_text, tags AS previous_tags, card_type AS previous_card_type",
       "FROM content.cards",
       `WHERE workspace_id = ${workspaceIdParam} AND card_id = ${cardIdParam} AND deleted_at IS NULL`,
       ")",
@@ -747,7 +748,7 @@ export async function updateCardInExecutor(
       "AND card_id = previous.previous_card_id",
       "RETURNING",
       `${CARD_COLUMNS},`,
-      "previous.previous_front_text, previous.previous_back_text, previous.previous_tags",
+      "previous.previous_front_text, previous.previous_back_text, previous.previous_tags, previous.previous_card_type",
     ].join(" "),
     params,
   );
@@ -780,6 +781,11 @@ export async function updateCardInExecutor(
       clientUpdatedAt: card.clientUpdatedAt,
       operationId: card.lastOperationId,
     });
+  } else if (
+    normalizeCardType(row.previous_card_type) !== card.cardType
+    || orderedTagsChanged(row.previous_tags, row.tags)
+  ) {
+    collectContentChangeForCommitReceipt(executor);
   }
 
   return card;
