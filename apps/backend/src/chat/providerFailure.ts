@@ -2,6 +2,7 @@ import OpenAI from "openai";
 import { HttpError } from "../shared/errors";
 
 export const CHAT_PROVIDER_TERMINAL_EVENT_ERROR_NAME = "ChatProviderTerminalEventError";
+export const OPENAI_STREAM_OVERLOAD_ERROR_TYPE = "service_unavailable_error";
 
 /**
  * Shape of the provider event stream behind a terminal failure, carried on the
@@ -21,11 +22,13 @@ export type ChatProviderStreamDiagnostics = Readonly<{
 export type ChatProviderTerminalEventDetail = Readonly<{
   code?: string | null;
   message?: string | null;
+  type?: string | null;
   streamDiagnostics?: ChatProviderStreamDiagnostics | null;
 }>;
 
 type ChatProviderTerminalEventError = Error & Readonly<{
   code?: string;
+  type?: string;
   streamDiagnostics?: ChatProviderStreamDiagnostics;
 }>;
 
@@ -43,18 +46,12 @@ function buildTerminalErrorMessage(detail: ChatProviderTerminalEventDetail | und
   return "Chat provider emitted a terminal error event";
 }
 
-/**
- * Builds the shared terminal-event error so the OpenAI adapter and the runtime
- * executor produce the same classified `provider_error` without depending on
- * each other. The optional detail carries the real provider code/message; when
- * `detail.code` is set it is exposed as an own `code` property so
- * `createSafeProviderErrorDetails` can surface `providerErrorCode`, and
- * `detail.streamDiagnostics` is exposed the same way so it can surface the
- * stream shape.
- */
 export function createProviderTerminalEventError(detail?: ChatProviderTerminalEventDetail): ChatProviderTerminalEventError {
   const error: ChatProviderTerminalEventError = new Error(buildTerminalErrorMessage(detail));
   error.name = CHAT_PROVIDER_TERMINAL_EVENT_ERROR_NAME;
+  if (detail?.type === OPENAI_STREAM_OVERLOAD_ERROR_TYPE) {
+    Object.assign(error, { type: detail.type });
+  }
 
   const streamDiagnostics = detail?.streamDiagnostics ?? null;
   const errorWithDiagnostics = streamDiagnostics === null

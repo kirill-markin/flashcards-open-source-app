@@ -285,6 +285,7 @@ export async function collectResponseStream(
       throw createProviderTerminalEventError({
         code: event.response.error?.code ?? null,
         message: event.response.error?.message ?? null,
+        type: event.response.error?.type ?? null,
         streamDiagnostics: toStreamDiagnostics(streamCounters, streamedText.length),
       });
     }

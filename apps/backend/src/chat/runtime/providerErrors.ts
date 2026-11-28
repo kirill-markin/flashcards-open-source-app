@@ -7,6 +7,7 @@ import {
 } from "../attachmentPolicy";
 import {
   CHAT_PROVIDER_TERMINAL_EVENT_ERROR_NAME,
+  OPENAI_STREAM_OVERLOAD_ERROR_TYPE,
   createProviderTerminalEventError,
   getAIProviderFailureMetadata,
   readOwnOpenAIKeyProviderErrorText,
@@ -59,6 +60,7 @@ const OPENAI_API_KEY_INVALID_ERROR: ChatTerminalError = {
   code: "OPENAI_API_KEY_INVALID",
   message: "Your OpenAI key does not work. Check it in Settings.",
 };
+const OPENAI_STREAM_OVERLOAD_ERROR_CODE = "server_is_overloaded";
 const PROVIDER_ERROR_TYPE_MAX_LENGTH = 128;
 const PROVIDER_ERROR_PARAM_MAX_LENGTH = 256;
 const MISSING_PROVIDER_FINGERPRINT_COMPONENT = "none";
@@ -277,6 +279,16 @@ function classifyProviderErrorCategory(
   return error === null ? null : "runtime_error";
 }
 
+function classifyChatProviderErrorCategory(
+  error: unknown,
+  providerStatus: number | null,
+): ChatProviderErrorCategory | null {
+  const category = classifyProviderErrorCategory(error, providerStatus);
+  return category === "provider_error" && isProviderStreamOverloadError(error)
+    ? "provider_unavailable"
+    : category;
+}
+
 export function createSafeProviderErrorDetails(error: unknown | null): SafeProviderErrorDetails {
   if (error === null) {
     return {
@@ -302,13 +314,20 @@ export function createSafeProviderErrorDetails(error: unknown | null): SafeProvi
     providerErrorCode: readErrorRecordStringField(error, "code"),
     providerErrorType: normalizeProviderErrorType(readErrorRecordStringField(error, "type")),
     providerErrorParam: normalizeProviderErrorParam(readErrorRecordStringField(error, "param")),
-    providerErrorCategory: classifyProviderErrorCategory(error, providerMetadata.upstreamStatus),
+    providerErrorCategory: classifyChatProviderErrorCategory(error, providerMetadata.upstreamStatus),
     providerRequestId: providerMetadata.upstreamRequestId,
     ...createSafeProviderStreamDiagnostics(error),
   };
 }
 
 export function createPublicTerminalError(error: unknown): ChatTerminalError {
+  const terminalError = createBasePublicTerminalError(error);
+  return terminalError.code === PROVIDER_ERROR.code && isProviderStreamOverloadError(error)
+    ? PROVIDER_UNAVAILABLE_ERROR
+    : terminalError;
+}
+
+function createBasePublicTerminalError(error: unknown): ChatTerminalError {
   if (error instanceof HttpError && error.code === "AI_CONSENT_REQUIRED") {
     return AI_CONSENT_REQUIRED_ERROR;
   }
@@ -359,7 +378,7 @@ export function createPublicTerminalError(error: unknown): ChatTerminalError {
  */
 export function createOwnOpenAIKeyPublicTerminalError(error: unknown): ChatTerminalError {
   if (isChatAttachmentRejectedError(error) || isContextLengthExceededError(error)) {
-    return createPublicTerminalError(error);
+    return createBasePublicTerminalError(error);
   }
 
   if (isOpenAIApiKeyRejectedError(error)) {
@@ -368,7 +387,7 @@ export function createOwnOpenAIKeyPublicTerminalError(error: unknown): ChatTermi
 
   const providerErrorText = readOwnOpenAIKeyProviderErrorText(error);
   return providerErrorText === null
-    ? createPublicTerminalError(error)
+    ? createBasePublicTerminalError(error)
     : { code: null, message: providerErrorText };
 }
 
@@ -385,7 +404,7 @@ function isOpenAIApiKeyRejectedError(error: unknown): boolean {
  */
 export function classifyChatRunFailureCategory(error: unknown): ChatProviderErrorCategory {
   const providerMetadata = getAIProviderFailureMetadata(error);
-  return classifyProviderErrorCategory(error, providerMetadata.upstreamStatus) ?? "runtime_error";
+  return classifyChatProviderErrorCategory(error, providerMetadata.upstreamStatus) ?? "runtime_error";
 }
 
 export function isHandledProviderFailure(error: unknown): boolean {
@@ -423,7 +442,28 @@ export function isTransientProviderOverloadError(
 ): error is InstanceType<typeof OpenAI.APIError> {
   return error instanceof OpenAI.APIError
     && error.status === undefined
-    && (error.code === "server_is_overloaded" || error.type === "service_unavailable_error");
+    && (error.code === OPENAI_STREAM_OVERLOAD_ERROR_CODE || error.type === OPENAI_STREAM_OVERLOAD_ERROR_TYPE);
+}
+
+function isProviderStreamOverloadError(error: unknown): boolean {
+  if (error instanceof OpenAI.APIError) {
+    return error.status === undefined
+      && (error.code === OPENAI_STREAM_OVERLOAD_ERROR_TYPE || isTransientProviderOverloadError(error));
+  }
+
+  if (!(error instanceof Error) || error.name !== CHAT_PROVIDER_TERMINAL_EVENT_ERROR_NAME) {
+    return false;
+  }
+
+  const eventType = readStreamDiagnosticsRecord(error)?.streamLastEventType;
+  if (eventType !== "error" && eventType !== "response.failed") {
+    return false;
+  }
+
+  const code = readErrorRecordStringField(error, "code");
+  return code === OPENAI_STREAM_OVERLOAD_ERROR_CODE
+    || code === OPENAI_STREAM_OVERLOAD_ERROR_TYPE
+    || readErrorRecordStringField(error, "type") === OPENAI_STREAM_OVERLOAD_ERROR_TYPE;
 }
 
 export function isContextLengthExceededError(error: unknown): boolean {
