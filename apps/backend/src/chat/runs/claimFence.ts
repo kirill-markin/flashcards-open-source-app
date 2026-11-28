@@ -2,9 +2,11 @@ import type {
   DatabaseExecutor,
   WorkspaceDatabaseScope,
 } from "../../database";
+import { getDatabaseErrorFields } from "../../database/transient";
 import type { AiChatRunClientDevice } from "../../productAnalytics/serverFacts/reviewAnswers";
 import {
   selectChatRunClaimForUpdateWithExecutor,
+  selectSessionForUpdateNowaitWithExecutor,
   selectSessionForUpdateWithExecutor,
   type ChatRunClaimRow,
 } from "./repository";
@@ -25,6 +27,13 @@ export class InactiveChatRunClaimError extends Error {
   }
 }
 
+export class ChatRunClaimBusyError extends Error {
+  public constructor(runId: string) {
+    super(`Chat session is busy while locking run ${runId}`);
+    this.name = "ChatRunClaimBusyError";
+  }
+}
+
 type ChatRunClaimCheck =
   | Readonly<{ state: "ownership_lost" }>
   | Readonly<{ state: "active" | "cancellation_requested"; run: ChatRunClaimRow }>;
@@ -35,6 +44,7 @@ type ChatRunClaimCheck =
 async function checkChatRunClaimWithExecutor(
   executor: DatabaseExecutor,
   params: ChatRunClaimFenceParams,
+  lockSession: typeof selectSessionForUpdateWithExecutor,
 ): Promise<ChatRunClaimCheck> {
   const scope = {
     userId: params.userId,
@@ -49,7 +59,7 @@ async function checkChatRunClaimWithExecutor(
     return { state: "ownership_lost" };
   }
 
-  const session = await selectSessionForUpdateWithExecutor(executor, scope, run.session_id);
+  const session = await lockSession(executor, scope, run.session_id);
   if (
     run.session_id !== params.sessionId
     || run.status !== "running"
@@ -66,7 +76,7 @@ export async function getChatRunClaimStateWithExecutor(
   executor: DatabaseExecutor,
   params: ChatRunClaimFenceParams,
 ): Promise<ChatRunClaimState> {
-  return (await checkChatRunClaimWithExecutor(executor, params)).state;
+  return (await checkChatRunClaimWithExecutor(executor, params, selectSessionForUpdateWithExecutor)).state;
 }
 
 /** The stored device of a claimed run, or null when its claim is no longer active. */
@@ -74,15 +84,37 @@ export async function getActiveChatRunClientDeviceWithExecutor(
   executor: DatabaseExecutor,
   params: ChatRunClaimFenceParams,
 ): Promise<AiChatRunClientDevice | null> {
-  const check = await checkChatRunClaimWithExecutor(executor, params);
-  if (check.state !== "active") {
-    return null;
-  }
+  const check = await checkChatRunClaimWithExecutor(executor, params, selectSessionForUpdateWithExecutor);
+  return check.state === "active" ? readChatRunClientDevice(check.run) : null;
+}
+
+function readChatRunClientDevice(run: ChatRunClaimRow): AiChatRunClientDevice {
   return {
-    platform: check.run.client_platform,
-    osName: check.run.client_os_name,
-    deviceType: check.run.client_device_type,
+    platform: run.client_platform,
+    osName: run.client_os_name,
+    deviceType: run.client_device_type,
   };
+}
+
+export async function lockActiveChatRunClaimWithoutWaitingForSessionWithExecutor(
+  executor: DatabaseExecutor,
+  params: ChatRunClaimFenceParams,
+): Promise<AiChatRunClientDevice> {
+  const check = await checkChatRunClaimWithExecutor(executor, params, async (sessionExecutor, scope, sessionId) => {
+    // Stop and stale recovery can already hold the session while waiting for this run.
+    try {
+      return await selectSessionForUpdateNowaitWithExecutor(sessionExecutor, scope, sessionId);
+    } catch (error) {
+      if (getDatabaseErrorFields(error).sqlState === "55P03") {
+        throw new ChatRunClaimBusyError(params.runId);
+      }
+      throw error;
+    }
+  });
+  if (check.state !== "active") {
+    throw new InactiveChatRunClaimError(params.runId);
+  }
+  return readChatRunClientDevice(check.run);
 }
 
 export async function assertActiveChatRunClaimWithExecutor(

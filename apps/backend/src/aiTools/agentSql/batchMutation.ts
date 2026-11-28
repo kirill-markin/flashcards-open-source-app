@@ -18,14 +18,21 @@ import {
   type DeckFilterDefinition,
   type UpdateDeckInput,
 } from "../../decks";
+import type { DatabaseExecutor } from "../../database";
 import { setCardAdditionChatPlatformInExecutor } from "../../productAnalytics/serverFacts/cardAdditions";
 import {
   declareContentWriteAiChatClient,
   transactionWithWorkspaceScopeReportingContentWrites,
 } from "../../productAnalytics/serverFacts/contentWrites";
 import { HttpError } from "../../shared/errors";
+import { ensureAIChatSyncReplicaInExecutor } from "../../sync/identity/aiChatIdentity";
 import type { LegacyEffortLevel } from "../../sync/contracts/legacyEffort";
 import { isLegacyEffortLevel } from "../../sync/contracts/legacyEffort";
+import {
+  executeChatSqlBatchWithReceipt,
+  type ChatSqlBatchReceipt,
+  type SqlMutationBatchResult,
+} from "./chatBatchReceipt";
 import type { AgentToolOperationDependencies } from "./operations";
 import { executeSqlSelect, type SqlPredicateExpression, type SqlRow } from "../sqlDialect";
 import { buildInvalidSqlError } from "../sqlErrors";
@@ -44,11 +51,10 @@ import {
   toDeckRow,
   toDeletedMutationRows,
   wrapBatchExecutionError,
-  type AgentSqlBatchExecutionResult,
   type AgentSqlContext,
   type AgentSqlMutationAssignment,
   type AgentSqlMutationStatement,
-  type AgentSqlSinglePayload,
+  type AgentSqlMutationStatementPayload,
 } from "./shared";
 
 const canonicalCardId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
@@ -286,16 +292,13 @@ export async function executeSqlMutationBatch(
   sql: string,
   statements: ReadonlyArray<AgentSqlMutationStatement>,
   statementSqls: ReadonlyArray<string>,
-): Promise<AgentSqlBatchExecutionResult> {
+  chatReceipt?: ChatSqlBatchReceipt,
+): Promise<SqlMutationBatchResult> {
+  const scope = { userId: context.userId, workspaceId: context.workspaceId };
   const cardIdCandidates = collectBatchCardIdCandidates(statements);
   const needsDeckSnapshot = statements.some((statement) => statement.resourceName === "decks" && statement.type !== "insert");
-  const replicaId = await dependencies.ensureAgentSyncReplica(
-    context.workspaceId,
-    context.userId,
-    context.connectionId,
-  );
 
-  return transactionWithWorkspaceScopeReportingContentWrites({ userId: context.userId, workspaceId: context.workspaceId }, async (executor) => {
+  async function executeBatch(executor: DatabaseExecutor, replicaId: string): Promise<SqlMutationBatchResult> {
     declareContentWriteAiChatClient(executor, dependencies.aiChatClient);
     await setCardAdditionChatPlatformInExecutor(executor, dependencies.aiChatClient?.platform ?? null);
     const initialCards = cardIdCandidates === null
@@ -305,7 +308,7 @@ export async function executeSqlMutationBatch(
         : await listCardsByIdsInExecutor(executor, context.workspaceId, [...cardIdCandidates]);
     let cardsById = new Map(initialCards.map((card) => [card.cardId, card] as const));
     let decks = needsDeckSnapshot ? await listDecksInExecutor(executor, context.workspaceId) : [];
-    const payloads: Array<AgentSqlSinglePayload> = [];
+    const payloads: Array<AgentSqlMutationStatementPayload> = [];
     let affectedCountTotal = 0;
 
     for (const [index, statement] of statements.entries()) {
@@ -502,5 +505,18 @@ export async function executeSqlMutationBatch(
       },
       instructions: buildBatchMutationInstructions(),
     };
-  });
+  }
+
+  if (chatReceipt !== undefined) {
+    return transactionWithWorkspaceScopeReportingContentWrites(
+      scope,
+      (executor) => executeChatSqlBatchWithReceipt(executor, chatReceipt, sql, statements, async (batchExecutor) => {
+        const replicaId = await ensureAIChatSyncReplicaInExecutor(batchExecutor, scope.workspaceId, scope.userId, "web", null);
+        return executeBatch(batchExecutor, replicaId);
+      }),
+    );
+  }
+
+  const replicaId = await dependencies.ensureAgentSyncReplica(scope.workspaceId, scope.userId, context.connectionId);
+  return transactionWithWorkspaceScopeReportingContentWrites(scope, (executor) => executeBatch(executor, replicaId));
 }

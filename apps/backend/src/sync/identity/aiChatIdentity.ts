@@ -1,4 +1,4 @@
-import { transactionWithWorkspaceScopeDeadline } from "../../database";
+import { transactionWithWorkspaceScopeDeadline, type DatabaseExecutor } from "../../database";
 import {
   ensureSystemWorkspaceReplica,
   ensureSystemWorkspaceReplicaInExecutor,
@@ -17,7 +17,16 @@ export async function ensureAIChatSyncReplica(
   devicePlatform: SyncClientPlatform,
   signal: AbortSignal | null,
 ): Promise<string> {
-  return ensureSystemWorkspaceReplica({
+  return ensureSystemWorkspaceReplica(buildAIChatReplicaParams(workspaceId, userId, devicePlatform, signal));
+}
+
+function buildAIChatReplicaParams(
+  workspaceId: string,
+  userId: string,
+  devicePlatform: SyncClientPlatform,
+  signal: AbortSignal | null,
+) {
+  return {
     workspaceId,
     userId,
     actorKind: "ai_chat",
@@ -25,7 +34,20 @@ export async function ensureAIChatSyncReplica(
     platform: devicePlatform,
     appVersion: `ai-chat:${devicePlatform}:chat`,
     signal,
-  });
+  } as const;
+}
+
+export async function ensureAIChatSyncReplicaInExecutor(
+  executor: DatabaseExecutor,
+  workspaceId: string,
+  userId: string,
+  devicePlatform: SyncClientPlatform,
+  signal: AbortSignal | null,
+): Promise<string> {
+  return ensureSystemWorkspaceReplicaInExecutor(
+    executor,
+    buildAIChatReplicaParams(workspaceId, userId, devicePlatform, signal),
+  );
 }
 
 export async function ensureAIChatSyncReplicaWithDeadline(
@@ -39,15 +61,7 @@ export async function ensureAIChatSyncReplicaWithDeadline(
   const replicaId = await transactionWithWorkspaceScopeDeadline(
     { userId, workspaceId },
     databaseDeadlineAtMs,
-    async (executor) => ensureSystemWorkspaceReplicaInExecutor(
-      executor, {
-        workspaceId, userId, actorKind: "ai_chat",
-        actorKey: `${devicePlatform}:chat`,
-        platform: devicePlatform,
-        appVersion: `ai-chat:${devicePlatform}:chat`,
-        signal,
-      },
-    ),
+    (executor) => ensureAIChatSyncReplicaInExecutor(executor, workspaceId, userId, devicePlatform, signal),
   );
   signal.throwIfAborted();
   return replicaId;

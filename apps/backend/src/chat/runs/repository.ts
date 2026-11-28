@@ -487,6 +487,17 @@ export async function selectSessionForUpdateWithExecutor(
   });
 }
 
+export async function selectSessionForUpdateNowaitWithExecutor(
+  executor: DatabaseExecutor,
+  scope: WorkspaceDatabaseScope,
+  sessionId: string,
+): Promise<ChatSessionRow> {
+  return withScopedExecutor(executor, scope, async () => {
+    const rows = await executeQuery<ChatSessionRow>(executor, `${SELECT_SESSION_FOR_UPDATE_SQL} NOWAIT`, [sessionId]);
+    return requireSessionRow(rows[0], "lock");
+  });
+}
+
 export async function insertChatRunWithExecutor(
   executor: DatabaseExecutor,
   scope: WorkspaceDatabaseScope,

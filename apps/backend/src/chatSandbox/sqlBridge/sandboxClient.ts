@@ -10,20 +10,23 @@ import {
   type BridgeAttemptOutcome,
 } from "../bridgeTransport";
 import { maximumSqlCallsPerCommand, type ChatSandboxSqlBridge } from "../contract";
+import { chatKeyedSqlRecovery, chatSqlBatchKeySchema } from "./batchKey";
 
-type SqlCallKind = "query" | "execute";
+type SqlCallKind = "query" | "execute" | "batchStatus";
 
-/** The arguments of the `sql_query` and `sql_execute` chat tools. */
 const sqlCallArgumentsSchema = z.object({
   sql: z.string(),
   workspaceId: z.string().optional(),
 }).strict();
 
-type SqlCallArguments = z.infer<typeof sqlCallArgumentsSchema>;
+const sqlExecuteArgumentsSchema = sqlCallArgumentsSchema.extend({ batchKey: chatSqlBatchKeySchema.optional() });
+const sqlBatchStatusArgumentsSchema = sqlCallArgumentsSchema.extend({ batchKey: chatSqlBatchKeySchema });
+type SqlCallArguments = z.infer<typeof sqlExecuteArgumentsSchema>;
 
 const sqlCallKindByToolPath: ReadonlyMap<string, SqlCallKind> = new Map<string, SqlCallKind>([
   ["sql.query", "query"],
   ["sql.execute", "execute"],
+  ["sql.batchStatus", "batchStatus"],
 ]);
 
 const toolEnvelopeSchema = z.object({ ok: z.boolean() });
@@ -37,7 +40,7 @@ class ChatSandboxSqlCallError extends Error {
 }
 
 function isWriteOutcomeUnknown(kind: SqlCallKind, outcome: BridgeAttemptOutcome): boolean {
-  if (kind === "query") {
+  if (kind !== "execute") {
     return false;
   }
 
@@ -54,8 +57,8 @@ function readToolResult(body: string): string {
 }
 
 /**
- * The host end of the chat sandbox's SQL bridge for one `bash` command: `tools.sql.query` and
- * `tools.sql.execute` in js-exec, and the `fc-sql-query` and `fc-sql-execute` commands, all sent to the
+ * The host end of the chat sandbox's SQL bridge for one `bash` command: the `tools.sql` functions
+ * in js-exec and the `fc-sql-query` and `fc-sql-execute` commands, all sent to the
  * bridge route with the command's capability. The interpreter's own network stays disabled; python3
  * reaches neither, because just-bash gives its CPython no tool or command bridge.
  */
@@ -81,12 +84,16 @@ export class ChatSandboxSqlBridgeClient {
   public async invokeTool(path: string, argsJson: string, signal: AbortSignal): Promise<string> {
     const kind = sqlCallKindByToolPath.get(path);
     if (kind === undefined) {
-      throw new ChatSandboxSqlCallError(`There is no tool tools.${path}: use tools.sql.query or tools.sql.execute.`);
+      throw new ChatSandboxSqlCallError(`There is no tool tools.${path}: use tools.sql.query, tools.sql.execute, or tools.sql.batchStatus.`);
     }
 
-    const parsed = sqlCallArgumentsSchema.safeParse(argsJson === "" ? undefined : JSON.parse(argsJson));
+    const schema = kind === "batchStatus"
+      ? sqlBatchStatusArgumentsSchema
+      : kind === "execute" ? sqlExecuteArgumentsSchema : sqlCallArgumentsSchema;
+    const parsed = schema.safeParse(argsJson === "" ? undefined : JSON.parse(argsJson));
     if (!parsed.success) {
-      throw new ChatSandboxSqlCallError(`tools.${path} takes one object: { sql: string, workspaceId?: string }.`);
+      const batchKeyArgument = kind === "batchStatus" ? ", batchKey: string" : kind === "execute" ? ", batchKey?: string" : "";
+      throw new ChatSandboxSqlCallError(`tools.${path} takes one object: { sql: string, workspaceId?: string${batchKeyArgument} }.`);
     }
 
     return this.call(kind, parsed.data, signal);
@@ -100,17 +107,23 @@ export class ChatSandboxSqlBridgeClient {
   }
 
   /** Prints the tool's JSON result, or the failure on stderr with exit code 1. */
-  private createCommand(name: string, kind: SqlCallKind, decode: typeof decodeBytesToUtf8): Command {
+  private createCommand(name: string, kind: "query" | "execute", decode: typeof decodeBytesToUtf8): Command {
     return {
       name,
       execute: async (args, context): Promise<ExecResult> => {
-        if (args.length > 1) {
+        const keyed = kind === "execute" && args[0] === "--batch-key";
+        const batchKey = keyed ? chatSqlBatchKeySchema.safeParse(args[1]) : null;
+        if (batchKey?.success === false) {
+          return { stdout: "", stderr: `${name}: pass a valid key after --batch-key\n`, exitCode: 2 };
+        }
+        const sqlArgs = keyed ? args.slice(2) : args;
+        if (sqlArgs.length > 1) {
           return { stdout: "", stderr: `${name}: pass the statement as one quoted argument or on stdin\n`, exitCode: 2 };
         }
 
-        const sql = args.length === 1 ? args[0] : decode(context.stdin);
+        const sql = sqlArgs.length === 1 ? sqlArgs[0] : decode(context.stdin);
         try {
-          return { stdout: `${await this.call(kind, { sql }, context.signal)}\n`, stderr: "", exitCode: 0 };
+          return { stdout: `${await this.call(kind, { sql, batchKey: batchKey?.data }, context.signal)}\n`, stderr: "", exitCode: 0 };
         } catch (error) {
           if (error instanceof ChatSandboxSqlCallError) {
             return { stdout: "", stderr: `${error.message}\n`, exitCode: 1 };
@@ -148,7 +161,7 @@ export class ChatSandboxSqlBridgeClient {
   }
 
   private async send(kind: SqlCallKind, args: SqlCallArguments, signal: AbortSignal | undefined): Promise<string> {
-    const body = JSON.stringify({ kind, sql: args.sql, workspaceId: args.workspaceId ?? null });
+    const body = JSON.stringify({ kind, sql: args.sql, workspaceId: args.workspaceId ?? null, batchKey: args.batchKey });
     for (let attempt = 1; ; attempt += 1) {
       const outcome = await sendBridgeAttempt({
         url: this.bridge.url,
@@ -163,9 +176,11 @@ export class ChatSandboxSqlBridgeClient {
 
       const failure = describeBridgeOutcome(outcome);
       const retryDelayMs = bridgeRetryDelaysMs[attempt - 1];
-      if (retryDelayMs === undefined || !isBridgeAttemptRetryable(kind === "query", outcome)) {
+      if (retryDelayMs === undefined || !isBridgeAttemptRetryable(kind !== "execute", outcome)) {
         throw new ChatSandboxSqlCallError(isWriteOutcomeUnknown(kind, outcome)
-          ? `The SQL bridge did not confirm this write (${failure}), so it may have been applied: read back with a SELECT before sending it again.`
+          ? `The SQL bridge did not confirm this write (${failure}), so it may have been applied: ${args.batchKey === undefined
+            ? "read back with a SELECT before sending it again."
+            : chatKeyedSqlRecovery}`
           : `The SQL bridge did not complete this ${kind} call: ${failure}`);
       }
 

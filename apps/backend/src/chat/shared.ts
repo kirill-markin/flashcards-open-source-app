@@ -28,6 +28,7 @@ import {
   maximumMediaPutsPerCommand,
   maximumSqlCallsPerCommand,
 } from "../chatSandbox/contract";
+import { chatKeyedSqlRecovery } from "../chatSandbox/sqlBridge/batchKey";
 import { maximumImageIngestionOriginalBytes } from "../mediaAssets/validators";
 import type {
   ProductAnalyticsClientReportablePlatform,
@@ -158,7 +159,7 @@ function buildWritePolicySection(): string {
     ...CARD_DUPLICATE_CHECK_RULE_LINES,
     "- For a card creation job, meaning more than a few new cards, state the plan in one line with the count, tags, starting batch size and any duplicates skipped, such as \"I'll make about 2,000 cards tagged German-A1, saving about 25 at a time, skipping 40 that already exist.\", then start at once without listing the cards; ask first only when what to make is unclear, including how it overlaps existing cards, or the user asked to see the cards before saving.",
     "- Save such a job batch by batch as each batch is ready, never after writing every card's text first (parsing an attached file into /work up front is fine), and reply with a short summary; print every card's full text in chat only when asked.",
-    "- To continue a stopped job, first read back what was saved, then do only the rest.",
+    "- To continue a stopped keyed job, use its saved /work checkpoint as described below. For writes sent without a batch key, read back what was saved and write only the rest.",
     "- Never write hidden FSRS fields, sync metadata, or non-product tables.",
   ]);
 }
@@ -264,13 +265,16 @@ function buildSandboxSqlSection(): string {
     "- js-exec runs JavaScript with the SQL tools as functions: tools.sql.query({ sql, workspaceId }) and tools.sql.execute({ sql, workspaceId }) return the tool's JSON result and throw an Error on failure, whose message is the tool's error JSON when the statement failed; omit workspaceId for the open workspace.",
     "- In shell, fc-sql-query 'SQL' and fc-sql-execute 'SQL', or the statement on stdin, print the same JSON, or the failure on stderr with exit code 1.",
     "- python3 cannot call them: subprocess, os.system and any other shelling out from python3 do not work in this sandbox.",
-    "- To import data parsed in python3, have it write the SQL or JSON to a /work file, then send it from the shell (fc-sql-execute < /work/batch.sql) or from js-exec.",
+    "- To import data parsed in python3, have it write the SQL or JSON to /work before the batch is sent.",
     `- Prefer a script for bulk imports, bulk edits, and analysis over many rows: loop in code, put up to ${MAX_SQL_RECORD_LIMIT} rows in each INSERT, UPDATE, or DELETE, and print only a short summary such as counts and the rows that failed.`,
     `- One bash command makes at most ${maximumSqlCallsPerCommand} SQL calls: split a larger job across commands and keep its progress in /work so it can resume.`,
+    "- For a multi-batch write in the open workspace, save the job ID and batch plan under /work. Before running each batch, save its key and exact SQL in a completed bash command. Base keys on the job and stable source row positions for imports or card IDs for edits. Keep identical cards from different source rows and target edits by card ID.",
+    "- Send each saved batch with tools.sql.execute({ sql, batchKey }) or fc-sql-execute --batch-key KEY < /work/batch.sql. Use keys of up to 128 letters, digits, periods, underscores, hyphens or colons, starting with a letter or digit. Use data.affectedCount to count saved rows. data.replayed is true when that batch already committed. Keyed writes return counts only. Omit RETURNING and run any SELECT separately.",
+    `- When continuing in the same chat, follow this keyed recovery procedure. ${chatKeyedSqlRecovery} A data.status of committed confirms it is saved. On a key conflict recover the original SQL, and keep the remaining batch boundaries fixed.`,
     "- Writes from code follow the rules above, like sql_execute calls.",
     "- Imported cards start as new cards: review history and scheduling cannot be imported.",
     "- In shell, fc-media-get ID /work/PATH copies the open workspace's image with that fcasset: id into /work, and fc-media-put PATH uploads a JPEG, PNG or WebP file as a new image of the open workspace and prints only its id and a newline, not JSON, which an SQL write that omits workspaceId then puts on a card as ![alt](fcasset:<id>).",
-    "- A write whose error says it may have been applied must be read back with a SELECT before it is sent again.",
+    "- For a write sent without a batch key, read back with a SELECT before retrying if its error says it may have been applied.",
   ]);
 }
 

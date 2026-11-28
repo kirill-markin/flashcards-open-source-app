@@ -313,7 +313,7 @@ export type ChatSandboxCommandDetails = Readonly<{
  * its head when longer than a record holds, and its outcome, but never the rows it read or returned.
  */
 export type ChatSandboxSqlDetails = Readonly<{
-  kind: "query" | "execute";
+  kind: "query" | "execute" | "batchStatus";
   explicitWorkspaceId: string | null;
   sql: string;
   sqlChars: number;
