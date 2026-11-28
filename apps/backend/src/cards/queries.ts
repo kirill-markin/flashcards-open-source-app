@@ -42,6 +42,8 @@ import type {
 
 const defaultCardsQueryPageSize = 50;
 const maximumCardsQuerySortCount = 3;
+const activeWorkspaceCardsSelect = `${CARD_SELECT} WHERE workspace_id = $1 AND deleted_at IS NULL`;
+const cardCreationOrder = "ORDER BY created_at DESC, card_id ASC";
 const cardSearchExpressionFactories: ReadonlyArray<SearchTokenClauseFactory> = [
   (paramIndex) => `lower(normalize(front_text || ' ' || back_text, NFC)) LIKE $${paramIndex}`,
   (paramIndex) => `EXISTS (SELECT 1 FROM unnest(tags) AS tag WHERE lower(normalize(tag, NFC)) LIKE $${paramIndex})`,
@@ -382,12 +384,21 @@ export async function listCardsInExecutor(
   workspaceId: string,
 ): Promise<ReadonlyArray<Card>> {
   const result = await executor.query<CardRow>(
-    [
-      CARD_SELECT,
-      "WHERE workspace_id = $1 AND deleted_at IS NULL",
-      "ORDER BY created_at DESC, card_id ASC",
-    ].join(" "),
+    `${activeWorkspaceCardsSelect} ${cardCreationOrder}`,
     [workspaceId],
+  );
+
+  return result.rows.map(mapCard);
+}
+
+export async function listCardsByIdsInExecutor(
+  executor: DatabaseExecutor,
+  workspaceId: string,
+  cardIds: ReadonlyArray<string>,
+): Promise<ReadonlyArray<Card>> {
+  const result = await executor.query<CardRow>(
+    `${activeWorkspaceCardsSelect} AND card_id = ANY($2::uuid[]) ${cardCreationOrder}`,
+    [workspaceId, cardIds],
   );
 
   return result.rows.map(mapCard);
