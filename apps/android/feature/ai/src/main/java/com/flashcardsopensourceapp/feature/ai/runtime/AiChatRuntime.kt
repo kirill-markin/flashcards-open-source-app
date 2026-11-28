@@ -2,6 +2,10 @@ package com.flashcardsopensourceapp.feature.ai.runtime
 
 import com.flashcardsopensourceapp.core.observability.AppObservability
 import com.flashcardsopensourceapp.core.observability.analytics.Analytics
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsChatFileUploadOutcome
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
+import com.flashcardsopensourceapp.feature.ai.input.AiChatDocumentSelectionException
 import com.flashcardsopensourceapp.data.local.model.ai.AiImportTarget
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatAttachment
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatComposerSuggestion
@@ -288,10 +292,20 @@ internal class AiChatRuntime(
                 if (context.activeAttachmentImportJob !== importJob) {
                     return@launch
                 }
+                val selection = error as? AiChatDocumentSelectionException
+                if (selection != null) {
+                    context.analytics.track(
+                        event = AnalyticsEvent.ChatFileUploadAttempted(
+                            outcome = AnalyticsChatFileUploadOutcome.SELECTION_FAILED,
+                            sizeBytes = selection.sizeBytes,
+                            screen = AnalyticsSurface.AI
+                        )
+                    )
+                }
                 showAlert(
                     alert = aiAttachmentImportAlert(
                         capability = AccessCapability.FILES,
-                        error = error,
+                        error = selection?.failure ?: error,
                         textProvider = context.textProvider
                     )
                 )

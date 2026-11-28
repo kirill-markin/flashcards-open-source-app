@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Command, ExecResult, decodeBytesToUtf8 } from "just-bash";
 import { z } from "zod";
+import { ankiImportBridgeSuffix, maximumAnkiImportBodyBytes, type AnkiImportRequest } from "../ankiImport/contract";
 import {
   bridgeRetryDelaysMs,
   describeBridgeOutcome,
@@ -13,6 +14,8 @@ import { maximumSqlCallsPerCommand, type ChatSandboxSqlBridge } from "../contrac
 import { chatKeyedSqlRecovery, chatKeyedSqlUnavailable, chatSqlBatchKeySchema } from "./batchKey";
 
 type SqlCallKind = "query" | "execute" | "batchStatus";
+type BridgeCallKind = SqlCallKind | "anki_inspect" | "anki_import";
+type BridgeCall = Readonly<{ kind: BridgeCallKind; url: string; body: string; batchKey?: string }>;
 
 const sqlCallArgumentsSchema = z.object({
   sql: z.string(),
@@ -39,7 +42,7 @@ class ChatSandboxSqlCallError extends Error {
   }
 }
 
-function isWriteOutcomeUnknown(kind: SqlCallKind, outcome: BridgeAttemptOutcome): boolean {
+function isWriteOutcomeUnknown(kind: BridgeCallKind, outcome: BridgeAttemptOutcome): boolean {
   if (kind !== "execute") {
     return false;
   }
@@ -154,6 +157,23 @@ export class ChatSandboxSqlBridgeClient {
   }
 
   private async call(kind: SqlCallKind, args: SqlCallArguments, signal: AbortSignal | undefined): Promise<string> {
+    this.countCall(kind);
+    const { sql, workspaceId, batchKey } = args;
+    const body = JSON.stringify({ kind, sql, workspaceId: workspaceId ?? null, batchKey });
+    return this.runAlone(() => this.send({ kind, url: this.bridge.url, body, batchKey }, signal));
+  }
+
+  public async callAnkiImport(request: AnkiImportRequest, signal: AbortSignal | undefined): Promise<string> {
+    const body = JSON.stringify(request);
+    if (Buffer.byteLength(body) > maximumAnkiImportBodyBytes) {
+      throw new ChatSandboxSqlCallError(`Anki batch including scheduling exceeds ${maximumAnkiImportBodyBytes} bytes; send fewer cards`);
+    }
+    const kind = request.operation === "inspect" ? "anki_inspect" : "anki_import";
+    this.countCall(kind);
+    return this.runAlone(() => this.send({ kind, url: `${this.bridge.url}${ankiImportBridgeSuffix}`, body }, signal));
+  }
+
+  private countCall(kind: BridgeCallKind): void {
     if (this.sentCalls >= maximumSqlCallsPerCommand) {
       throw new ChatSandboxSqlCallError(
         `This bash command already made ${maximumSqlCallsPerCommand} SQL calls, the most one command may make: continue the work in another bash command.`,
@@ -161,11 +181,9 @@ export class ChatSandboxSqlBridgeClient {
     }
 
     this.sentCalls += 1;
-    if (kind === "execute") {
+    if (kind === "execute" || kind === "anki_import") {
       this.sentExecuteCalls += 1;
     }
-
-    return this.runAlone(() => this.send(kind, args, signal));
   }
 
   /**
@@ -178,11 +196,10 @@ export class ChatSandboxSqlBridgeClient {
     return result;
   }
 
-  private async send(kind: SqlCallKind, args: SqlCallArguments, signal: AbortSignal | undefined): Promise<string> {
-    const body = JSON.stringify({ kind, sql: args.sql, workspaceId: args.workspaceId ?? null, batchKey: args.batchKey });
+  private async send({ kind, url, body, batchKey }: BridgeCall, signal: AbortSignal | undefined): Promise<string> {
     for (let attempt = 1; ; attempt += 1) {
       const outcome = await sendBridgeAttempt({
-        url: this.bridge.url,
+        url,
         method: "POST",
         authorization: this.bridge.authorization,
         contentType: "application/json",
@@ -195,8 +212,14 @@ export class ChatSandboxSqlBridgeClient {
       const failure = describeBridgeOutcome(outcome);
       const retryDelayMs = bridgeRetryDelaysMs[attempt - 1];
       if (retryDelayMs === undefined || !isBridgeAttemptRetryable(kind !== "execute", outcome)) {
+        if (kind === "anki_import") {
+          throw new ChatSandboxSqlCallError(`The Anki batch was not confirmed (${failure}). Repeating the batch cannot overwrite an imported card.`);
+        }
+        if (kind === "anki_inspect") {
+          throw new ChatSandboxSqlCallError(`The Anki inspection was not confirmed (${failure}).`);
+        }
         throw new ChatSandboxSqlCallError(isWriteOutcomeUnknown(kind, outcome)
-          ? `The SQL bridge did not confirm this write (${failure}), so it may have been applied: ${args.batchKey === undefined
+          ? `The SQL bridge did not confirm this write (${failure}), so it may have been applied: ${batchKey === undefined
             ? "read back with a SELECT before sending it again."
             : chatKeyedSqlRecovery}`
           : `The SQL bridge did not complete this ${kind} call: ${failure}`);

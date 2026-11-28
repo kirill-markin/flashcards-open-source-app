@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "പിന്തുണയ്ക്കാത്ത ഫയൽ തരം: .%@";
 "ai.attachment.error.cameraUnavailable" = "ഈ ഉപകരണത്തിൽ ക്യാമറ ലഭ്യമല്ല.";
 "ai.attachment.error.photoUnavailable" = "ഈ ഉപകരണത്തിൽ ഫോട്ടോ ആക്സസ് ലഭ്യമല്ല.";
-"ai.attachment.error.fileTooLarge" = "ഫയൽ വളരെ വലുതാണ്. ഫയലുകൾ പരമാവധി 30 MB-യും ചിത്രങ്ങൾ പരമാവധി 10 MB-യും ആകാം.";
+"ai.attachment.error.fileTooLarge" = "ഫയൽ വളരെ വലുതാണ്. ഫയലുകൾ പരമാവധി 100 MB-യും ചിത്രങ്ങൾ പരമാവധി 10 MB-യും ആകാം.";
 "ai.attachment.error.imageEncodeFailed" = "തിരഞ്ഞെടുത്ത ഫോട്ടോ തയ്യാറാക്കാനായില്ല.";
 "ai.attachment.error.imageDimensionsInvalid" = "തിരഞ്ഞെടുത്ത ഫോട്ടോ വായിക്കാനായില്ല.";
 "ai.attachment.error.tooManyFiles" = "ഒരു സന്ദേശത്തിൽ പരമാവധി 10 ഫയലുകളും ചിത്രങ്ങളും ഉൾപ്പെടുത്താം. അവയിൽ ചിലത് നീക്കം ചെയ്ത് വീണ്ടും ശ്രമിക്കുക.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "സജീവ കാർഡുകളും ടാഗുകളും പരാമർശിച്ച മീഡിയയും flashcards.zip ആയി എക്സ്പോർട്ട് ചെയ്യുക.";
 "settings.workspace.export.package.previewing" = "പ്രിവ്യൂ തയ്യാറാക്കുന്നു...";
 "settings.workspace.export.package.preview" = "പാക്കേജ് എക്സ്പോർട്ട് പ്രിവ്യൂ കാണുക";
+"settings.workspace.export.anki.includeStudyProgress" = "പഠന പുരോഗതി ഉൾപ്പെടുത്തുക";
+"settings.workspace.export.anki.includeStudyProgress.description" = "ആവർത്തനത്തിന്റെ സമയക്രമവും ചരിത്രവും കയറ്റുമതി ചെയ്യുന്നു.";
 "settings.workspace.export.package.metadata.section" = "മെറ്റാഡാറ്റ";
 "settings.workspace.export.package.metadata.label" = "ലേബൽ";
 "settings.workspace.export.package.metadata.author" = "രചയിതാവ്";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "ഫയലുകൾ തിരഞ്ഞെടുക്കുക";
 "settings.workspace.import.aiImport.invalidFile" = "“%1$@” ഉപയോഗിക്കാവുന്ന %2$@ എക്‌സ്‌പോർട്ട് ഫയലല്ല. ശൂന്യമല്ലാത്ത %3$@ ഫയൽ തിരഞ്ഞെടുക്കുക.";
 "settings.workspace.import.aiImport.invalidFileOther" = "“%1$@” പിന്തുണയ്ക്കുന്ന ഫയലല്ല. ശൂന്യമല്ലാത്ത %2$@ ഫയൽ തിരഞ്ഞെടുക്കുക.";
-"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” ഫയലിന്റെ വലുപ്പം %2$d MiB കവിയുന്നു. ചെറിയ എക്‌സ്‌പോർട്ട് ഫയൽ തിരഞ്ഞെടുക്കുക.";
+"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” ഫയലിന്റെ വലുപ്പം %2$d MB കവിയുന്നു. ചെറിയ എക്‌സ്‌പോർട്ട് ഫയൽ തിരഞ്ഞെടുക്കുക.";
 "settings.workspace.import.aiImport.request" = "%@-ൽ നിന്ന് കാർഡുകൾ ഈ വർക്ക്‌സ്‌പെയ്‌സിലേക്ക് ഇംപോർട്ട് ചെയ്യുക.";
 "settings.workspace.import.aiImport.requestOther" = "അറ്റാച്ച് ചെയ്ത ഫയലുകളിൽ നിന്ന് കാർഡുകൾ ഈ വർക്ക്‌സ്‌പെയ്‌സിലേക്ക് ഇംപോർട്ട് ചെയ്യുക.";
 "settings.workspace.import.aiImport.waiting" = "ഇറക്കുമതി തുടങ്ങാൻ കാത്തിരിക്കുന്നു…";

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
-import { isBrowserGuestSessionVerified, subscribeToBrowserGuestVerification } from "../../api/transport/transport";
+import { isBrowserGuestSessionVerified, readBrowserGuestVerificationGeneration, subscribeToBrowserGuestVerification } from "../../api/transport/transport";
+import type { ChatFileUploadAccount } from "../../api/endpoints/chatFileUploads";
 import { useAppData } from "../../appData";
 import { isSyncFailurePresentedByCaller } from "../../appData/sync/observation/syncErrorObservation";
 import {
@@ -33,9 +34,17 @@ export function ChatSessionControllerProvider(props: Props): ReactElement {
   const runSync = appData.runSync;
   const setAppErrorMessage = appData.setErrorMessage;
   const guestUserId = appData.session?.browserGuestCapabilities?.isGuest === true ? appData.session.userId : null;
-  const readGuestRemoteReady = useCallback((): boolean => guestUserId === null
-    || (activeWorkspaceId !== null && isBrowserGuestSessionVerified(guestUserId, activeWorkspaceId)), [activeWorkspaceId, guestUserId]);
-  const isGuestRemoteReady = useSyncExternalStore(subscribeToBrowserGuestVerification, readGuestRemoteReady);
+  const readGuestGeneration = useCallback((): number | null => guestUserId === null
+    || activeWorkspaceId === null || !isBrowserGuestSessionVerified(guestUserId, activeWorkspaceId)
+    ? null : readBrowserGuestVerificationGeneration(guestUserId), [activeWorkspaceId, guestUserId]);
+  const guestGeneration = useSyncExternalStore(subscribeToBrowserGuestVerification, readGuestGeneration);
+  const userId = appData.session?.userId ?? null;
+  const uploadAccount: ChatFileUploadAccount | null = accountId === null || userId === null
+    || (guestUserId !== null && guestGeneration === null) ? null : {
+      accountId,
+      userId,
+      auth: guestGeneration === null ? { kind: "registered" } : { kind: "guest", generation: guestGeneration },
+    };
 
   const handleToolRunPostSyncRequested = useCallback(async (): Promise<void> => {
     try {
@@ -58,7 +67,8 @@ export function ChatSessionControllerProvider(props: Props): ReactElement {
     indexedDbOpenRecoveryState,
     workspaceId: activeWorkspaceId,
     accountId,
-    isRemoteReady: appData.sessionVerificationState === "verified" && isGuestRemoteReady,
+    uploadAccount,
+    isRemoteReady: appData.sessionVerificationState === "verified" && (guestUserId === null || guestGeneration !== null),
     uiLocale: locale,
     onToolRunPostSyncRequested: handleToolRunPostSyncRequested,
     uiMessages: {

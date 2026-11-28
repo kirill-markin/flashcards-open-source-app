@@ -904,6 +904,8 @@ const orCatalog: TranslationCatalog = {
     subtitle: "ଏହି କାର୍ଯ୍ୟକ୍ଷେତ୍ର ପାଇଁ ଅନ୍ୟଠାରେ ବ୍ୟବହାରଯୋଗ୍ୟ ଏକ ପ୍ୟାକେଜ୍ ଡାଉନଲୋଡ୍ କରନ୍ତୁ।",
     workspaceUnavailable: "କାର୍ଯ୍ୟକ୍ଷେତ୍ର ଉପଲବ୍ଧ ନାହିଁ",
     ankiDeckNameLabel: "ଡେକ୍‌ର ନାମ",
+    ankiIncludeStudyProgress: "ଅଧ୍ୟୟନର ଅଗ୍ରଗତି ସାମିଲ କରନ୍ତୁ",
+    ankiIncludeStudyProgressDescription: "ପୁନରାବୃତ୍ତିର ସମୟସୂଚୀ ଓ ଇତିହାସ ରପ୍ତାନି କରେ।",
     ankiEmptySelection: "ଏକ୍ସପୋର୍ଟ କରିବାକୁ କାର୍ଡ ନାହିଁ। ଟ୍ୟାଗ୍ ଚୟନ ବଦଳାନ୍ତୁ କିମ୍ବା କାର୍ଡ ଯୋଡ଼ନ୍ତୁ।",
     packageDescription: "ଡାଉନଲୋଡ୍ ପୂର୍ବରୁ ସକ୍ରିୟ କାର୍ଡ, ମେଟାଡାଟା, ଟ୍ୟାଗ୍ ଓ ଉଲ୍ଲେଖିତ ମିଡିଆ ଆଗରୁ ଦେଖନ୍ତୁ।",
     packageExportSuccess: "{{filename}} ଡାଉନଲୋଡ୍ ଆରମ୍ଭ ହେଲା।",
@@ -949,7 +951,7 @@ const orCatalog: TranslationCatalog = {
       start: "ଇମ୍ପୋର୍ଟ ଆରମ୍ଭ କରନ୍ତୁ",
       invalidFile: "“{{file}}” ଫାଇଲ୍‌ଟି {{source}}ରୁ ଏକ୍ସପୋର୍ଟ ହୋଇଥିବା ବ୍ୟବହାରଯୋଗ୍ୟ ଫାଇଲ୍ ନୁହେଁ। ଖାଲି ନଥିବା ଏକ {{formats}} ଫାଇଲ୍ ବାଛନ୍ତୁ।",
       otherInvalidFile: "“{{file}}” ଫାଇଲ୍‌ଟି ଏଠାରେ ସମର୍ଥିତ ନୁହେଁ। ଖାଲି ନଥିବା ଏକ {{formats}} ଫାଇଲ୍ ବାଛନ୍ତୁ।",
-      fileTooLarge: "“{{file}}”ର ଆକାର {{limit}} MiBରୁ ଅଧିକ। କମ୍ ଆକାରର ଏକ୍ସପୋର୍ଟ ବ୍ୟବହାର କରନ୍ତୁ।",
+      fileTooLarge: "“{{file}}”ର ଆକାର {{limit}} MBରୁ ଅଧିକ। କମ୍ ଆକାରର ଏକ୍ସପୋର୍ଟ ବ୍ୟବହାର କରନ୍ତୁ।",
       request: "{{source}}ରୁ ଏହି କାର୍ଯ୍ୟକ୍ଷେତ୍ରକୁ କାର୍ଡ ଇମ୍ପୋର୍ଟ କରନ୍ତୁ।",
       otherRequest: "ସଂଲଗ୍ନ ଫାଇଲ୍‌ରୁ ଏହି କାର୍ଯ୍ୟକ୍ଷେତ୍ରକୁ କାର୍ଡ ଇମ୍ପୋର୍ଟ କରନ୍ତୁ।",
       chatChanged: "ସକ୍ରିୟ ଚାଟ୍ ବଦଳିଗଲା। ଲାଇବ୍ରେରିକୁ ଫେରି ଇମ୍ପୋର୍ଟ ପୁଣି ଆରମ୍ଭ କରନ୍ତୁ।",
@@ -1356,6 +1358,10 @@ const orCatalog: TranslationCatalog = {
     title: "କାର୍ଡ",
   },
   cardForm: {
+    status: {
+      active: "ସକ୍ରିୟ",
+      suspended: "ସ୍ଥଗିତ",
+    },
     actions: {
       back: "ପଛକୁ",
       delete: "କାର୍ଡ ହଟାନ୍ତୁ",

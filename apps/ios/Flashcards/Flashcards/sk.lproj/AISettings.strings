@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "Nepodporovaný typ súboru: .%@";
 "ai.attachment.error.cameraUnavailable" = "Fotoaparát nie je na tomto zariadení dostupný.";
 "ai.attachment.error.photoUnavailable" = "Prístup k fotkám nie je na tomto zariadení dostupný.";
-"ai.attachment.error.fileTooLarge" = "Súbor je príliš veľký. Súbory môžu mať najviac 30 MB a obrázky najviac 10 MB.";
+"ai.attachment.error.fileTooLarge" = "Súbor je príliš veľký. Súbory môžu mať najviac 100 MB a obrázky najviac 10 MB.";
 "ai.attachment.error.imageEncodeFailed" = "Vybranú fotku sa nepodarilo pripraviť.";
 "ai.attachment.error.imageDimensionsInvalid" = "Vybranú fotku sa nepodarilo prečítať.";
 "ai.attachment.error.tooManyFiles" = "Správa môže obsahovať najviac 10 súborov a obrázkov. Niektoré odstráňte a skúste to znova.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "Exportovať aktívne karty, značky a odkazované médiá ako flashcards.zip.";
 "settings.workspace.export.package.previewing" = "Pripravuje sa náhľad...";
 "settings.workspace.export.package.preview" = "Náhľad exportu balíka";
+"settings.workspace.export.anki.includeStudyProgress" = "Zahrnúť pokrok v učení";
+"settings.workspace.export.anki.includeStudyProgress.description" = "Exportuje plán a históriu opakovaní.";
 "settings.workspace.export.package.metadata.section" = "Metadáta";
 "settings.workspace.export.package.metadata.label" = "Označenie";
 "settings.workspace.export.package.metadata.author" = "Autor";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "Vybrať súbory";
 "settings.workspace.import.aiImport.invalidFile" = "„%1$@“ nie je použiteľný export z aplikácie %2$@. Vyberte neprázdny súbor %3$@.";
 "settings.workspace.import.aiImport.invalidFileOther" = "„%1$@“ nie je podporovaný súbor. Vyberte neprázdny súbor %2$@.";
-"settings.workspace.import.aiImport.fileTooLarge" = "„%1$@“ prekračuje %2$d MiB. Vyberte menší export.";
+"settings.workspace.import.aiImport.fileTooLarge" = "„%1$@“ prekračuje %2$d MB. Vyberte menší export.";
 "settings.workspace.import.aiImport.request" = "Importuj karty z aplikácie %@ do tohto pracovného priestoru.";
 "settings.workspace.import.aiImport.requestOther" = "Importuj karty z priložených súborov do tohto pracovného priestoru.";
 "settings.workspace.import.aiImport.waiting" = "Čaká sa na spustenie importu…";

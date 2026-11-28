@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "ஆதரிக்கப்படாத கோப்பு வகை: .%@";
 "ai.attachment.error.cameraUnavailable" = "இந்தச் சாதனத்தில் கேமரா கிடைக்கவில்லை.";
 "ai.attachment.error.photoUnavailable" = "இந்தச் சாதனத்தில் புகைப்பட அணுகல் கிடைக்கவில்லை.";
-"ai.attachment.error.fileTooLarge" = "கோப்பு மிகப் பெரியது. கோப்புகள் அதிகபட்சம் 30 MB, படங்கள் அதிகபட்சம் 10 MB வரை இருக்கலாம்.";
+"ai.attachment.error.fileTooLarge" = "கோப்பு மிகப் பெரியது. கோப்புகள் அதிகபட்சம் 100 MB, படங்கள் அதிகபட்சம் 10 MB வரை இருக்கலாம்.";
 "ai.attachment.error.imageEncodeFailed" = "தேர்ந்தெடுத்த புகைப்படத்தைத் தயாரிக்க முடியவில்லை.";
 "ai.attachment.error.imageDimensionsInvalid" = "தேர்ந்தெடுத்த புகைப்படத்தைப் படிக்க முடியவில்லை.";
 "ai.attachment.error.tooManyFiles" = "ஒரு செய்தியில் அதிகபட்சம் 10 கோப்புகளையும் படங்களையும் சேர்க்கலாம். அவற்றில் சிலவற்றை அகற்றி மீண்டும் முயலவும்.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "செயலில் உள்ள அட்டைகள், குறிச்சொற்கள் மற்றும் குறிப்பிடப்பட்ட ஊடகத்தை flashcards.zip ஆக ஏற்றுமதி செய்யவும்.";
 "settings.workspace.export.package.previewing" = "முன்னோட்டத்தைத் தயாரிக்கிறது...";
 "settings.workspace.export.package.preview" = "தொகுப்பு ஏற்றுமதி முன்னோட்டம்";
+"settings.workspace.export.anki.includeStudyProgress" = "படிப்பின் முன்னேற்றத்தைச் சேர்க்கவும்";
+"settings.workspace.export.anki.includeStudyProgress.description" = "மீள்பார்வை அட்டவணையையும் வரலாற்றையும் ஏற்றுமதி செய்கிறது.";
 "settings.workspace.export.package.metadata.section" = "மேல்தரவு";
 "settings.workspace.export.package.metadata.label" = "அடையாளம்";
 "settings.workspace.export.package.metadata.author" = "ஆசிரியர்";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "கோப்புகளைத் தேர்ந்தெடுக்கவும்";
 "settings.workspace.import.aiImport.invalidFile" = "“%1$@” பயன்படுத்தக்கூடிய %2$@ ஏற்றுமதிக் கோப்பு அல்ல. காலியாக இல்லாத %3$@ கோப்பைத் தேர்ந்தெடுக்கவும்.";
 "settings.workspace.import.aiImport.invalidFileOther" = "“%1$@” ஆதரிக்கப்படும் கோப்பு அல்ல. காலியாக இல்லாத %2$@ கோப்பைத் தேர்ந்தெடுக்கவும்.";
-"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” அளவு %2$d MiB ஐ விட அதிகம். அளவில் சிறிய ஏற்றுமதிக் கோப்பைத் தேர்ந்தெடுக்கவும்.";
+"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” அளவு %2$d MB ஐ விட அதிகம். அளவில் சிறிய ஏற்றுமதிக் கோப்பைத் தேர்ந்தெடுக்கவும்.";
 "settings.workspace.import.aiImport.request" = "%@ இலிருந்து அட்டைகளை இந்தப் பணியிடத்தில் இறக்குமதி செய்யவும்.";
 "settings.workspace.import.aiImport.requestOther" = "இணைக்கப்பட்ட கோப்புகளிலிருந்து அட்டைகளை இந்தப் பணியிடத்தில் இறக்குமதி செய்யவும்.";
 "settings.workspace.import.aiImport.waiting" = "இறக்குமதி தொடங்கக் காத்திருக்கிறது…";

@@ -948,6 +948,36 @@ extension FlashcardsStore {
         }
     }
 
+    func refreshProgressReviewScheduleAfterFailedSync(
+        database: LocalDatabase,
+        now: Date,
+        syncGeneration: UUID
+    ) async {
+        do {
+            let scopeKey = try self.prepareProgressScope(now: now)
+            let scheduleScopeKey = reviewScheduleScopeKey(seriesScopeKey: scopeKey)
+            guard self.database === database else {
+                return
+            }
+            try self.observeProgressReviewScheduleChanges(scopeKey: scheduleScopeKey)
+            guard self.hasUnrefreshedProgressReviewScheduleChanges(scopeKey: scheduleScopeKey) else {
+                return
+            }
+            guard self.currentVisibleTab == .progress else {
+                return
+            }
+            self.publishReviewScheduleSnapshotIsolatingErrors(scopeKey: scheduleScopeKey)
+            if let session = self.activeProgressCloudSession(scopeKey: scopeKey) {
+                await ProgressPostSyncContext.$generation.withValue(syncGeneration) {
+                    await self.refreshProgressReviewScheduleServerBase(scopeKey: scheduleScopeKey, linkedSession: session)
+                }
+            }
+        } catch {
+            self.presentTechnicalError(error)
+            self.replaceProgressErrorMessage(message: localizedProgressUnavailableErrorMessage())
+        }
+    }
+
     func handleProgressSyncCompletion(
         now: Date,
         syncResult: CloudSyncResult
@@ -974,35 +1004,22 @@ extension FlashcardsStore {
             let summaryScopeKey = progressSummaryScopeKey(seriesScopeKey: scopeKey)
             let scheduleScopeKey = reviewScheduleScopeKey(seriesScopeKey: scopeKey)
 
+            if !isProgressVisible {
+                try self.observeProgressReviewScheduleChanges(scopeKey: scheduleScopeKey)
+            }
             let reviewProgressDataChanged = syncResult.reviewProgressDataChanged
-            let reviewScheduleDataChanged = syncResult.reviewScheduleDataChanged
-            guard reviewProgressDataChanged || reviewScheduleDataChanged else {
+            let hasUnrefreshedScheduleChanges = self.hasUnrefreshedProgressReviewScheduleChanges(scopeKey: scheduleScopeKey)
+            guard reviewProgressDataChanged || hasUnrefreshedScheduleChanges else {
                 return
-            }
-            if reviewProgressDataChanged {
-                self.progressReviewedAtClientRevision += 1
-            }
-            if reviewScheduleDataChanged {
-                self.progressReviewScheduleLocalRevision += 1
             }
 
             if reviewProgressDataChanged {
+                self.progressReviewedAtClientRevision += 1
                 self.invalidateProgressSummaryAndSeries(scopeKey: scopeKey, summaryScopeKey: summaryScopeKey)
-                if reviewScheduleDataChanged {
-                    try self.markProgressReviewScheduleChangedAfterSync(
-                        scopeKey: scheduleScopeKey,
-                        syncResult: syncResult
-                    )
-                }
                 if isProgressVisible
                     && (self.progressSummaryServerBaseCache == nil || self.progressSeriesServerBaseCache == nil) {
                     try self.publishProgressSnapshot(scopeKey: scopeKey)
                 }
-            } else {
-                try self.markProgressReviewScheduleChangedAfterSync(
-                    scopeKey: scheduleScopeKey,
-                    syncResult: syncResult
-                )
             }
 
             // Off the Progress screen a sync takes a rating's deferred path; see docs/fsrs-scheduling-logic.md#non-blocking-review.
@@ -1013,9 +1030,6 @@ extension FlashcardsStore {
                 return
             }
 
-            if reviewScheduleDataChanged {
-                self.publishReviewScheduleSnapshotIsolatingErrors(scopeKey: scheduleScopeKey)
-            }
             if reviewProgressDataChanged {
                 self.publishProgressLeaderboardSnapshotIsolatingErrors(
                     scopeKey: self.currentProgressLeaderboardScopeKey(seriesScopeKey: scopeKey),
@@ -1049,20 +1063,6 @@ extension FlashcardsStore {
             }
             self.replaceProgressErrorMessage(message: localizedProgressUnavailableErrorMessage())
         }
-    }
-
-    private func markProgressReviewScheduleChangedAfterSync(
-        scopeKey: ReviewScheduleScopeKey,
-        syncResult: CloudSyncResult
-    ) throws {
-        let didAcknowledgeLocalScheduleChange = syncResult.acknowledgedReviewScheduleImpactingOperationCount > 0
-            || syncResult.cleanedUpReviewScheduleImpactingOperationCount > 0
-        let didPullScheduleChange = syncResult.reviewScheduleImpactingPullChangeCount > 0
-        guard didAcknowledgeLocalScheduleChange || didPullScheduleChange else {
-            return
-        }
-
-        try self.markProgressReviewSchedulePendingLocalOverlay(scopeKey: scopeKey)
     }
 
     func prepareProgressForCurrentVisibleTab(now: Date) {

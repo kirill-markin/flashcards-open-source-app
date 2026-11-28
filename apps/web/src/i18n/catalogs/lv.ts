@@ -896,6 +896,8 @@ const lvCatalog: TranslationCatalog = {
     subtitle: "Lejupielādējiet šīs darbvietas pārnēsājamu pakotni.",
     workspaceUnavailable: "Darbvieta nav pieejama",
     ankiDeckNameLabel: "Kavas nosaukums",
+    ankiIncludeStudyProgress: "Iekļaut mācību progresu",
+    ankiIncludeStudyProgressDescription: "Eksportē atkārtošanas grafiku un vēsturi.",
     ankiEmptySelection: "Nav kartīšu, ko eksportēt. Mainiet atlasītās birkas vai pievienojiet kartītes.",
     packageDescription: "Pirms lejupielādes priekšskatiet aktīvās kartītes, metadatus, birkas un izmantoto multividi.",
     packageExportSuccess: "{{filename}} lejupielāde sākta.",
@@ -941,7 +943,7 @@ const lvCatalog: TranslationCatalog = {
       start: "Sākt importēšanu",
       invalidFile: "“{{file}}” nav izmantojams {{source}} eksporta fails. Izvēlieties {{formats}} failu, kas nav tukšs.",
       otherInvalidFile: "“{{file}}” nav atbalstīts fails. Izvēlieties {{formats}} failu, kas nav tukšs.",
-      fileTooLarge: "“{{file}}” pārsniedz {{limit}} MiB. Izvēlieties mazāku eksporta failu.",
+      fileTooLarge: "“{{file}}” pārsniedz {{limit}} MB. Izvēlieties mazāku eksporta failu.",
       request: "Importē kartītes no {{source}} šajā darbvietā.",
       otherRequest: "Importē kartītes no pievienotajiem failiem šajā darbvietā.",
       chatChanged: "Aktīvā saruna ir mainījusies. Atgriezieties bibliotēkā un sāciet importēšanu no jauna.",
@@ -1348,6 +1350,10 @@ const lvCatalog: TranslationCatalog = {
     title: "Kartītes",
   },
   cardForm: {
+    status: {
+      active: "Aktīva",
+      suspended: "Apturēta",
+    },
     actions: {
       back: "Atpakaļ",
       delete: "Dzēst kartīti",

@@ -161,7 +161,9 @@ extension AIChatStore {
     func appendTransferredAttachments(_ attachments: [AIChatAttachment], scope: AIChatSessionScope) -> Bool {
         guard self.hasExternalProviderConsent else {
             aiChatRemoveAttachmentFiles(attachments: attachments)
-            self.showGeneralError(message: aiChatExternalProviderConsentRequiredMessage)
+            if scope == self.currentSessionScope() {
+                self.showGeneralError(message: aiChatExternalProviderConsentRequiredMessage)
+            }
             return false
         }
 

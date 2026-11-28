@@ -904,6 +904,8 @@ const roCatalog: TranslationCatalog = {
     subtitle: "Descarcă un pachet portabil pentru acest spațiu de lucru.",
     workspaceUnavailable: "Spațiul de lucru nu este disponibil",
     ankiDeckNameLabel: "Numele pachetului de cărți",
+    ankiIncludeStudyProgress: "Include progresul în învățare",
+    ankiIncludeStudyProgressDescription: "Exportă programul și istoricul recapitulărilor.",
     ankiEmptySelection: "Nu există fișe de exportat. Schimbă etichetele selectate sau adaugă fișe.",
     packageDescription: "Previzualizează fișele active, metadatele, etichetele și fișierele media referite înainte de descărcare.",
     packageExportSuccess: "Descărcarea {{filename}} a început.",
@@ -949,7 +951,7 @@ const roCatalog: TranslationCatalog = {
       start: "Pornește importul",
       invalidFile: "„{{file}}” nu este un export {{source}} utilizabil. Alege un fișier {{formats}} care nu este gol.",
       otherInvalidFile: "„{{file}}” nu este un fișier acceptat. Alege un fișier {{formats}} care nu este gol.",
-      fileTooLarge: "„{{file}}” depășește {{limit}} MiB. Alege un export mai mic.",
+      fileTooLarge: "„{{file}}” depășește {{limit}} MB. Alege un export mai mic.",
       request: "Importă fișele din {{source}} în acest spațiu de lucru.",
       otherRequest: "Importă fișele din fișierele atașate în acest spațiu de lucru.",
       chatChanged: "Chatul activ s-a schimbat. Revino în bibliotecă și pornește din nou importul.",
@@ -1357,6 +1359,10 @@ const roCatalog: TranslationCatalog = {
     title: "Fișe",
   },
   cardForm: {
+    status: {
+      active: "Activ",
+      suspended: "Suspendat",
+    },
     actions: {
       back: "Înapoi",
       delete: "Șterge fișa",

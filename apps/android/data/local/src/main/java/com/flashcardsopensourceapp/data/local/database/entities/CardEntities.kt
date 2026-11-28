@@ -1,9 +1,11 @@
 package com.flashcardsopensourceapp.data.local.database.entities
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.scheduling.FsrsCardState
 
 internal const val cardsReviewQueueIndexName: String = "index_cards_workspaceId_dueAtMillis_createdAtMillis_cardId"
@@ -78,7 +80,9 @@ data class CardEntity(
     val fsrsDifficulty: Double?,
     val fsrsLastReviewedAtMillis: Long?,
     val fsrsScheduledDays: Int?,
-    val deletedAtMillis: Long?
+    val deletedAtMillis: Long?,
+    @ColumnInfo(defaultValue = "'active'") val status: CardStatus,
+    val lastSyncedOperationId: String?
 )
 
 @Entity(

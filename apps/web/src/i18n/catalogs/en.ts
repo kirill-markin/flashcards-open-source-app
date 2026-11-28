@@ -895,6 +895,8 @@ const enCatalog = {
     subtitle: "Download a portable package for this workspace.",
     workspaceUnavailable: "Workspace is unavailable",
     ankiDeckNameLabel: "Deck name",
+    ankiIncludeStudyProgress: "Include study progress",
+    ankiIncludeStudyProgressDescription: "Exports the review schedule and review history.",
     ankiEmptySelection: "No cards to export. Change your tag selection or add cards.",
     packageDescription: "Preview active cards, metadata, tags, and referenced media before downloading.",
     packageExportSuccess: "{{filename}} download started.",
@@ -940,7 +942,7 @@ const enCatalog = {
       start: "Start import",
       invalidFile: "“{{file}}” isn’t a usable {{source}} export. Choose a non-empty {{formats}} file.",
       otherInvalidFile: "“{{file}}” isn’t a supported file. Choose a non-empty {{formats}} file.",
-      fileTooLarge: "“{{file}}” exceeds {{limit}} MiB. Choose a smaller export.",
+      fileTooLarge: "“{{file}}” exceeds {{limit}} MB. Choose a smaller export.",
       request: "Import cards from {{source}} into this workspace.",
       otherRequest: "Import cards from the attached files into this workspace.",
       chatChanged: "The active chat changed. Return to Library and start the import again.",
@@ -1347,6 +1349,10 @@ const enCatalog = {
     title: "Cards",
   },
   cardForm: {
+    status: {
+      active: "Active",
+      suspended: "Suspended",
+    },
     actions: {
       back: "Back",
       delete: "Delete card",

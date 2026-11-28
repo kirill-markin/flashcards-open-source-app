@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { normalizeOnboardingDemo } from "../../cards/onboardingDemo";
+import { cardStatusSchema } from "../../cards/status";
 import { HttpError } from "../../shared/errors";
 import type {
   HttpErrorDetails,
@@ -206,6 +207,7 @@ const cardSnapshotSchema = z.object({
   frontText: z.string().min(1),
   backText: z.string(),
   cardType: cardTypeSchema,
+  status: cardStatusSchema,
   metadata: cardMetadataSchema,
   tags: z.array(z.string()),
   effortLevel: effortLevelSchema,
@@ -224,6 +226,8 @@ const cardSnapshotSchema = z.object({
 
 const cardSnapshotInputSchema = cardSnapshotSchema.extend({
   cardType: cardTypeSchema.optional(),
+  status: cardStatusSchema.optional(),
+  statusOnly: z.never().optional(),
   metadata: cardMetadataSchema.optional(),
   // TODO(old-mobile-cutoff): Remove legacy effort input during final sync wire-drop cleanup.
   effortLevel: effortLevelSchema.optional(),
@@ -329,16 +333,39 @@ const mediaAssetBootstrapPushPayloadSchema = mediaAssetSnapshotSchema.extend({
   updatedAt: z.string().datetime(),
 });
 
-const baseOperationSchema = z.object({
-  operationId: z.string().min(1),
+const syncWriteEntitySchema = z.object({
   entityId: z.string().min(1),
+  statusOnly: z.never().optional(),
+});
+
+const baseOperationSchema = syncWriteEntitySchema.extend({
+  operationId: z.string().min(1),
   clientUpdatedAt: z.string().datetime(),
 });
 
-const cardOperationSchema = baseOperationSchema.extend({
+const cardSnapshotOperationSchema = baseOperationSchema.extend({
   entityType: z.literal("card"),
   action: z.literal("upsert"),
+  statusOnly: z.undefined().optional(),
   payload: cardSnapshotInputSchema,
+});
+
+const cardOperationSchema = z.discriminatedUnion("statusOnly", [
+  cardSnapshotOperationSchema,
+  cardSnapshotOperationSchema.extend({
+    entityId: z.guid(),
+    statusOnly: z.literal(true),
+    payload: cardSnapshotInputSchema.extend({ cardId: z.guid(), status: cardStatusSchema, deletedAt: z.null() }),
+  }),
+]);
+
+const guestDemoCleanupOperationSchema = baseOperationSchema.extend({
+  entityType: z.literal("card"),
+  action: z.literal("delete_guest_demo"),
+  payload: z.object({
+    expectedLastOperationId: z.string().min(1),
+    expectedClientUpdatedAt: z.string().datetime(),
+  }),
 });
 
 const deckOperationSchema = baseOperationSchema.extend({
@@ -366,7 +393,7 @@ const reviewEventOperationSchema = baseOperationSchema.extend({
 });
 
 const syncPushOperationSchema = z.discriminatedUnion("entityType", [
-  cardOperationSchema,
+  z.discriminatedUnion("action", [cardOperationSchema, guestDemoCleanupOperationSchema]),
   deckOperationSchema,
   workspaceSchedulerSettingsOperationSchema,
   mediaAssetOperationSchema,
@@ -376,6 +403,7 @@ const syncPushOperationSchema = z.discriminatedUnion("entityType", [
 const syncPushInputBaseSchema = z.object({
   installationId: installationIdSchema,
   platform: platformSchema,
+  statusOnly: z.never().optional(),
   appVersion: z.string().min(1).nullable().optional(),
   osName: osNameSchema,
   deviceType: deviceTypeSchema,
@@ -442,6 +470,7 @@ const syncBootstrapPushInputSchema = z.object({
   mode: z.literal("push"),
   installationId: installationIdSchema,
   platform: platformSchema,
+  statusOnly: z.never().optional(),
   appVersion: z.string().min(1).nullable().optional(),
   osName: osNameSchema,
   deviceType: deviceTypeSchema,
@@ -450,27 +479,23 @@ const syncBootstrapPushInputSchema = z.object({
   includeMediaAssets: z.boolean().optional(),
   entries: z.array(
     z.discriminatedUnion("entityType", [
-      z.object({
+      syncWriteEntitySchema.extend({
         entityType: z.literal("card"),
-        entityId: z.string().min(1),
         action: z.literal("upsert"),
         payload: cardBootstrapPushPayloadSchema,
       }),
-      z.object({
+      syncWriteEntitySchema.extend({
         entityType: z.literal("deck"),
-        entityId: z.string().min(1),
         action: z.literal("upsert"),
         payload: deckBootstrapPushPayloadSchema,
       }),
-      z.object({
+      syncWriteEntitySchema.extend({
         entityType: z.literal("workspace_scheduler_settings"),
-        entityId: z.string().min(1),
         action: z.literal("upsert"),
         payload: workspaceSchedulerSettingsBootstrapPushPayloadSchema,
       }),
-      z.object({
+      syncWriteEntitySchema.extend({
         entityType: z.literal("media_asset"),
-        entityId: z.string().min(1),
         action: z.literal("upsert"),
         payload: mediaAssetBootstrapPushPayloadSchema,
       }),

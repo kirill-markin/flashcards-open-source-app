@@ -143,6 +143,7 @@ export function metadataAfterCardEdit(card: Card, nextCard: Card): CardMetadata 
     normalizeCardType(value.cardType),
   ]);
   const wasEdited = demo.wasEdited === true
+    || card.status !== nextCard.status
     || authoredFields(card) !== authoredFields(nextCard)
     || authoredFields(demo) !== authoredFields(nextCard);
   return { ...card.metadata, onboardingDemo: { ...demo, wasEdited } };

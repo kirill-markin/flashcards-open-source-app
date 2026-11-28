@@ -121,6 +121,7 @@ class RtlLayoutTest : FirebaseAppInstrumentationTimeoutTest() {
                         hasReviewedToday = false,
                         isInteractive = true
                     ),
+                    previewGeneration = 0L,
                     isPreviewLoading = false,
                     previewItems = listOf(
                         ReviewPreviewListItem.SectionHeader(
@@ -155,7 +156,6 @@ class RtlLayoutTest : FirebaseAppInstrumentationTimeoutTest() {
                     isNotificationPermissionPromptVisible = false,
                     isHardAnswerReminderVisible = false
                 ),
-                onEnsurePreviewStarted = {},
                 onLoadNextPreviewPageIfNeeded = { _ -> },
                 onRetryPreview = {},
                 onOpenCard = { _ -> },

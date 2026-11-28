@@ -904,6 +904,8 @@ export const ruCatalog = {
     subtitle: "Скачайте переносимый пакет для этого рабочего пространства.",
     workspaceUnavailable: "Рабочее пространство недоступно",
     ankiDeckNameLabel: "Название колоды",
+    ankiIncludeStudyProgress: "Включить прогресс обучения",
+    ankiIncludeStudyProgressDescription: "Экспортирует расписание и историю повторений.",
     ankiEmptySelection: "Нет карточек для экспорта. Измените выбранные теги или добавьте карточки.",
     packageDescription: "Просмотрите активные карточки, метаданные, теги и связанные медиа перед скачиванием.",
     packageExportSuccess: "Загрузка {{filename}} началась.",
@@ -949,7 +951,7 @@ export const ruCatalog = {
       start: "Начать импорт",
       invalidFile: "«{{file}}» — неподходящий файл экспорта {{source}}. Выберите непустой файл {{formats}}.",
       otherInvalidFile: "«{{file}}» — неподдерживаемый файл. Выберите непустой файл {{formats}}.",
-      fileTooLarge: "Размер файла «{{file}}» превышает {{limit}} МиБ. Выберите файл экспорта меньшего размера.",
+      fileTooLarge: "Размер файла «{{file}}» превышает {{limit}} МБ. Выберите файл экспорта меньшего размера.",
       request: "Импортируй карточки из {{source}} в это рабочее пространство.",
       otherRequest: "Импортируй карточки из прикреплённых файлов в это рабочее пространство.",
       chatChanged: "Активный чат изменился. Вернитесь в библиотеку и начните импорт заново.",
@@ -1357,6 +1359,10 @@ export const ruCatalog = {
     title: "Карточки",
   },
   cardForm: {
+    status: {
+      active: "Активна",
+      suspended: "Приостановлена",
+    },
     actions: {
       back: "Назад",
       delete: "Удалить карточку",

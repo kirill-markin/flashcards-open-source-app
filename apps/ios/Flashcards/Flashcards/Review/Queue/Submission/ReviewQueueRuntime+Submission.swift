@@ -378,7 +378,7 @@ extension ReviewQueueRuntime {
         }) else {
             return nil
         }
-        guard currentCard.deletedAt == nil else {
+        guard currentCard.isReviewable else {
             return nil
         }
         guard cardsMatchingReviewFilter(

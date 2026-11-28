@@ -32,7 +32,7 @@ import {
   parseManagedImageMarkdownReferences,
   type ManagedMediaMarkdownReference,
 } from "../../../media/managedMediaMarkdown";
-import type { Card, TagSuggestion } from "../../../types";
+import type { Card, CardStatus, TagSuggestion } from "../../../types";
 import { formatNullableDateTime } from "../../shared/featureFormatting";
 import { ManagedMediaReference } from "../../review/components/card/ReviewManagedMedia";
 import type {
@@ -43,6 +43,7 @@ import type {
 export type CardFormState = Readonly<{
   frontText: string;
   backText: string;
+  status: CardStatus;
   tags: ReadonlyArray<string>;
 }>;
 
@@ -70,6 +71,7 @@ export type CardFormManagedMediaState = Readonly<Record<CardFormManagedMediaFiel
 type Props = Readonly<{
   tagSuggestions: ReadonlyArray<TagSuggestion>;
   currentCard: Card | null;
+  children?: ReactNode;
   metadataAction?: ReactNode;
   formState: CardFormState;
   formIdPrefix: string;
@@ -124,6 +126,7 @@ export function toCardFormState(card: Card | null): CardFormState {
     return {
       frontText: "",
       backText: "",
+      status: "active",
       tags: [],
     };
   }
@@ -131,6 +134,7 @@ export function toCardFormState(card: Card | null): CardFormState {
   return {
     frontText: card.frontText,
     backText: card.backText,
+    status: card.status,
     tags: card.tags,
   };
 }
@@ -139,6 +143,7 @@ export function isCardFormStateDirty(card: Card | null, formState: CardFormState
   const currentState = toCardFormState(card);
   return currentState.frontText !== formState.frontText
     || currentState.backText !== formState.backText
+    || currentState.status !== formState.status
     || currentState.tags.length !== formState.tags.length
     || currentState.tags.some((tag, index) => tag !== formState.tags[index]);
 }
@@ -631,6 +636,7 @@ export const CardFormFields = forwardRef<CardFormFieldsHandle, Props>(function C
   const {
     tagSuggestions,
     currentCard,
+    children,
     metadataAction,
     formState,
     formIdPrefix,
@@ -938,6 +944,7 @@ export const CardFormFields = forwardRef<CardFormFieldsHandle, Props>(function C
           />
         </div>
 
+        {children}
       </section>
 
       <aside className="card-meta-panel">

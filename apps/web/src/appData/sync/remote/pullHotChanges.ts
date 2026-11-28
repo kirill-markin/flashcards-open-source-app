@@ -1,16 +1,13 @@
 import { publishEntitlementSnapshot, readEntitlementIdentityGeneration } from "../../../premium/entitlementStore";
-import { pullSyncChanges } from "../../../api";
+import { ApiError, pullSyncChanges } from "../../../api";
 import { webAppVersion } from "../../../clientIdentity";
 import {
   applyHotSyncPage,
-  doHotSyncEntriesChangeLocalData,
   loadLastAppliedHotChangeId,
 } from "../../../localDb/cards/workspace";
+import { rebootstrapHotState, recoverAcknowledgedHotWrites } from "./bootstrapHotState";
 import { syncIncrementalPageSize } from "./constants";
-import {
-  doHotSyncEntriesAffectReviewSchedule,
-  publishWorkspaceSettingsFromEntries,
-} from "./hotSyncEntries";
+import { publishWorkspaceSettingsFromEntries } from "./hotSyncEntries";
 import type {
   RemoteSyncFlags,
   WorkspaceRemoteSyncInput,
@@ -29,6 +26,7 @@ export async function pullHotChanges(input: WorkspaceRemoteSyncInput): Promise<R
   input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
   let didChangeReviewSchedule = false;
   let didApplyRemoteChanges = false;
+  let didAttemptRebootstrap = false;
 
   while (true) {
     if (input.hasFailed()) {
@@ -39,16 +37,34 @@ export async function pullHotChanges(input: WorkspaceRemoteSyncInput): Promise<R
       };
     }
     input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
-    const pullResult = await pullSyncChanges(
-      input.workspaceId,
-      input.installationId,
-      "web",
-      webAppVersion,
-      afterHotChangeId,
-      syncIncrementalPageSize,
-      true,
-      input.signal,
-    );
+    let pullResult: Awaited<ReturnType<typeof pullSyncChanges>>;
+    try {
+      pullResult = await pullSyncChanges(
+        input.workspaceId,
+        input.installationId,
+        "web",
+        webAppVersion,
+        afterHotChangeId,
+        syncIncrementalPageSize,
+        true,
+        input.signal,
+      );
+    } catch (error) {
+      if (didAttemptRebootstrap || !(error instanceof ApiError)
+        || error.statusCode !== 409 || error.code !== "SYNC_BOOTSTRAP_REQUIRED") throw error;
+
+      input.signal.throwIfAborted();
+      if (input.hasFailed()) throw error;
+      input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
+      didAttemptRebootstrap = true;
+      const recovery = await rebootstrapHotState(input);
+      didChangeReviewSchedule ||= recovery.didChangeReviewSchedule;
+      didApplyRemoteChanges ||= recovery.didApplyRemoteChanges;
+      if (!input.hasFailed()) {
+        afterHotChangeId = await loadLastAppliedHotChangeId(input.workspaceId);
+      }
+      continue;
+    }
     if (input.hasFailed()) {
       return {
         didChangeProgressHistory: false,
@@ -62,32 +78,15 @@ export async function pullHotChanges(input: WorkspaceRemoteSyncInput): Promise<R
       publishEntitlementSnapshot(input.userId, pullResult.entitlement, entitlementGeneration);
     }
 
-    if (await doHotSyncEntriesAffectReviewSchedule(input.workspaceId, pullResult.changes)) {
-      didChangeReviewSchedule = true;
-    }
-    if (didApplyRemoteChanges === false && await doHotSyncEntriesChangeLocalData(input.workspaceId, pullResult.changes)) {
-      didApplyRemoteChanges = true;
-    }
-    if (input.hasFailed()) {
-      return {
-        didChangeProgressHistory: false,
-        didChangeReviewSchedule,
-        didApplyRemoteChanges,
-      };
-    }
-    input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
-
-    if (input.hasFailed()) {
-      return {
-        didChangeProgressHistory: false,
-        didChangeReviewSchedule,
-        didApplyRemoteChanges,
-      };
-    }
-    await applyHotSyncPage(input.workspaceId, pullResult.changes, {
+    const appliedPage = await applyHotSyncPage(input.workspaceId, pullResult.changes, {
+      owner: input,
       lastAppliedHotChangeId: pullResult.nextHotChangeId,
+      observedHotChangeId: pullResult.observedHotChangeId,
       markHotStateHydrated: false,
+      ...(didAttemptRebootstrap ? { expiredCursorRecovery: "resume" } : {}),
     });
+    didChangeReviewSchedule ||= appliedPage.didChangeReviewSchedule;
+    didApplyRemoteChanges ||= appliedPage.didApplyRemoteChanges;
     if (input.hasFailed()) {
       return {
         didChangeProgressHistory: false,
@@ -96,11 +95,20 @@ export async function pullHotChanges(input: WorkspaceRemoteSyncInput): Promise<R
       };
     }
     input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
-    publishWorkspaceSettingsFromEntries(input, pullResult.changes);
+    publishWorkspaceSettingsFromEntries(input, appliedPage.appliedEntries);
+    const committedChanges = didAttemptRebootstrap
+      ? { didApplyRemoteChanges: appliedPage.didApplyRemoteChanges, didChangeReviewSchedule: appliedPage.didChangeReviewSchedule }
+      : appliedPage.cardStatusChanges;
+    if (committedChanges.didApplyRemoteChanges || committedChanges.didChangeReviewSchedule) {
+      await input.publishCommittedHotChanges(input.workspaceId, committedChanges);
+    }
 
     afterHotChangeId = pullResult.nextHotChangeId;
 
     if (pullResult.hasMore === false) {
+      const recovered = await recoverAcknowledgedHotWrites(input);
+      didChangeReviewSchedule ||= recovered.didChangeReviewSchedule;
+      didApplyRemoteChanges ||= recovered.didApplyRemoteChanges;
       break;
     }
   }

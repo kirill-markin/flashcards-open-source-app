@@ -1,4 +1,6 @@
+import { Readable } from "node:stream";
 import {
+  CopyObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
   PutObjectCommand,
@@ -15,7 +17,7 @@ let presignS3Client: S3Client | null = null;
 
 export class ChatFileStorageError extends Error {
   public constructor(
-    operation: "put" | "get" | "head" | "presign_get" | "presign_put",
+    operation: "put" | "get" | "head" | "copy" | "presign_get" | "presign_put",
     s3Key: string,
     cause: unknown,
   ) {
@@ -66,6 +68,70 @@ export async function getChatFileObjectBytes(s3Key: string): Promise<Buffer> {
     return Buffer.from(await response.Body.transformToByteArray());
   } catch (error) {
     throw new ChatFileStorageError("get", s3Key, error);
+  }
+}
+
+export async function readChatFileObjectInto(s3Key: string, bytes: Buffer): Promise<string> {
+  try {
+    const response = await getMediaAssetsS3Client().send(new GetObjectCommand({
+      Bucket: getMediaAssetsStorageConfig().bucketName,
+      Key: s3Key,
+    }));
+    const body = response.Body;
+    if (!(body instanceof Readable)) {
+      throw new Error("S3 returned no readable body");
+    }
+    const eTag = response.ETag;
+    if (eTag === undefined) {
+      body.destroy();
+      throw new Error("S3 did not identify the downloaded version");
+    }
+    if (response.ContentLength !== bytes.length) {
+      body.destroy();
+      throw new Error(`S3 object length changed: expected ${bytes.length}, received ${response.ContentLength}`);
+    }
+
+    let offset = 0;
+    for await (const chunk of body) {
+      if (!(chunk instanceof Uint8Array) || chunk.length > bytes.length - offset) {
+        throw new Error("S3 object body exceeds its declared length or contains a non-binary chunk");
+      }
+      bytes.set(chunk, offset);
+      offset += chunk.length;
+    }
+    if (offset !== bytes.length) {
+      throw new Error(`S3 object body is incomplete: expected ${bytes.length}, received ${offset}`);
+    }
+    return eTag;
+  } catch (error) {
+    throw new ChatFileStorageError("get", s3Key, error);
+  }
+}
+
+/** A still-valid PUT URL can overwrite the staged key after validation. */
+export async function copyValidatedChatFileObject(
+  sourceKey: string,
+  destinationKey: string,
+  mediaType: string,
+  eTag: string,
+  sha256: string,
+): Promise<void> {
+  try {
+    const bucket = getMediaAssetsStorageConfig().bucketName;
+    const result = await getMediaAssetsS3Client().send(new CopyObjectCommand({
+      Bucket: bucket,
+      Key: destinationKey,
+      CopySource: [bucket, ...sourceKey.split("/")].map(encodeURIComponent).join("/"),
+      CopySourceIfMatch: eTag,
+      ContentType: mediaType,
+      MetadataDirective: "REPLACE",
+      ChecksumAlgorithm: "SHA256",
+    }));
+    if (result.CopyObjectResult?.ChecksumSHA256 !== Buffer.from(sha256, "hex").toString("base64")) {
+      throw new Error("The copied S3 object does not match the validated SHA-256 checksum");
+    }
+  } catch (error) {
+    throw new ChatFileStorageError("copy", destinationKey, error);
   }
 }
 

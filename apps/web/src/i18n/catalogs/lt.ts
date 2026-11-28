@@ -904,6 +904,8 @@ const ltCatalog: TranslationCatalog = {
     subtitle: "Atsisiųskite perkeliamą šios darbo srities paketą.",
     workspaceUnavailable: "Darbo sritis nepasiekiama",
     ankiDeckNameLabel: "Kortelių rinkinio pavadinimas",
+    ankiIncludeStudyProgress: "Įtraukti mokymosi pažangą",
+    ankiIncludeStudyProgressDescription: "Eksportuoja kartojimų tvarkaraštį ir istoriją.",
     ankiEmptySelection: "Nėra kortelių, kurias galima eksportuoti. Pakeiskite pasirinktas žymas arba pridėkite kortelių.",
     packageDescription: "Prieš atsisiųsdami peržiūrėkite aktyvias korteles, metaduomenis, žymas ir nurodytą mediją.",
     packageExportSuccess: "{{filename}} atsisiuntimas pradėtas.",
@@ -949,7 +951,7 @@ const ltCatalog: TranslationCatalog = {
       start: "Pradėti importuoti",
       invalidFile: "„{{file}}“ nėra tinkamas „{{source}}“ eksporto failas. Pasirinkite netuščią {{formats}} failą.",
       otherInvalidFile: "„{{file}}“ nėra palaikomas failas. Pasirinkite netuščią {{formats}} failą.",
-      fileTooLarge: "„{{file}}“ viršija {{limit}} MiB. Pasirinkite mažesnį eksporto failą.",
+      fileTooLarge: "„{{file}}“ viršija {{limit}} MB. Pasirinkite mažesnį eksporto failą.",
       request: "Importuok korteles iš „{{source}}“ į šią darbo sritį.",
       otherRequest: "Importuok korteles iš pridėtų failų į šią darbo sritį.",
       chatChanged: "Aktyvus pokalbis pasikeitė. Grįžkite į biblioteką ir iš naujo pradėkite importuoti.",
@@ -1357,6 +1359,10 @@ const ltCatalog: TranslationCatalog = {
     title: "Kortelės",
   },
   cardForm: {
+    status: {
+      active: "Aktyvi",
+      suspended: "Sustabdyta",
+    },
     actions: {
       back: "Atgal",
       delete: "Ištrinti kortelę",

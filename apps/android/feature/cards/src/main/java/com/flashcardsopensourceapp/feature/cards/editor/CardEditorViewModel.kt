@@ -4,12 +4,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.flashcardsopensourceapp.data.local.cloud.sync.LocalOutboxWritesBlockedException
 import com.flashcardsopensourceapp.data.local.model.cards.CardDraft
-import com.flashcardsopensourceapp.data.local.model.cards.CardSummary
+import com.flashcardsopensourceapp.data.local.model.cards.CardEdits
+import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.cards.applyTagSelectionChanges
 import com.flashcardsopensourceapp.data.local.model.cards.normalizeTags
-import com.flashcardsopensourceapp.data.local.model.media.ManagedMediaReference
-import com.flashcardsopensourceapp.data.local.model.media.ManagedMediaReferenceState
-import com.flashcardsopensourceapp.data.local.model.media.parseManagedMediaReference
+import com.flashcardsopensourceapp.data.local.model.media.ManagedImageMarkdownMatch
+import com.flashcardsopensourceapp.data.local.model.media.findManagedImageMarkdownMatches
+import com.flashcardsopensourceapp.data.local.model.media.managedImageStateReplacements
 import com.flashcardsopensourceapp.data.local.model.workspace.WorkspaceTagSummary
 import com.flashcardsopensourceapp.data.local.repository.CardUnavailableException
 import com.flashcardsopensourceapp.data.local.repository.CardsRepository
@@ -26,10 +27,14 @@ import kotlinx.coroutines.launch
 private data class CardEditorDraftState(
     val frontText: String,
     val backText: String,
+    val savedFrontText: String,
+    val savedBackText: String,
     val frontTextSelection: CardEditorTextSelection,
     val backTextSelection: CardEditorTextSelection,
     val selectedTags: List<String>,
     val savedTags: List<String>,
+    val savedStatus: CardStatus,
+    val statusChange: CardStatus?,
     val frontTextErrorMessage: String,
     val backTextErrorMessage: String,
     val tagsErrorMessage: String,
@@ -51,10 +56,14 @@ class CardEditorViewModel(
         value = CardEditorDraftState(
             frontText = "",
             backText = "",
+            savedFrontText = "",
+            savedBackText = "",
             frontTextSelection = CardEditorTextSelection(start = 0, end = 0),
             backTextSelection = CardEditorTextSelection(start = 0, end = 0),
             selectedTags = emptyList(),
             savedTags = emptyList(),
+            savedStatus = CardStatus.ACTIVE,
+            statusChange = null,
             frontTextErrorMessage = "",
             backTextErrorMessage = "",
             tagsErrorMessage = "",
@@ -72,36 +81,39 @@ class CardEditorViewModel(
     init {
         if (editingCardId != null) {
             viewModelScope.launch {
-                var previousObservedCard: CardSummary? = null
                 cardsRepository.observeCard(cardId = editingCardId).collect { card ->
                     if (card == null || card.deletedAtMillis != null) {
                         markCardUnavailable()
                         return@collect
                     }
 
-                    val previousCard: CardSummary? = previousObservedCard
                     val schedulingMetadata = CardEditorSchedulingMetadata(
                         dueAtMillis = card.dueAtMillis,
                         reps = card.reps,
                         lapses = card.lapses
                     )
                     inputState.update { state ->
-                        if (state.hasLoadedInitialValues && previousCard != null) {
-                            val refreshedFrontText = refreshManagedImageReferenceStates(
+                        if (state.isCardUnavailable) {
+                            return@update state
+                        }
+                        if (state.hasLoadedInitialValues) {
+                            val refreshedFrontText = refreshCardEditorText(
                                 text = state.frontText,
+                                savedText = state.savedFrontText,
                                 selection = state.frontTextSelection,
-                                previousObservedText = previousCard.frontText,
                                 observedText = card.frontText
                             )
-                            val refreshedBackText = refreshManagedImageReferenceStates(
+                            val refreshedBackText = refreshCardEditorText(
                                 text = state.backText,
+                                savedText = state.savedBackText,
                                 selection = state.backTextSelection,
-                                previousObservedText = previousCard.backText,
                                 observedText = card.backText
                             )
                             return@update state.copy(
                                 frontText = refreshedFrontText.text,
                                 backText = refreshedBackText.text,
+                                savedFrontText = card.frontText,
+                                savedBackText = card.backText,
                                 frontTextSelection = refreshedFrontText.selection,
                                 backTextSelection = refreshedBackText.selection,
                                 selectedTags = applyTagSelectionChanges(
@@ -110,24 +122,24 @@ class CardEditorViewModel(
                                     currentTags = card.tags
                                 ),
                                 savedTags = card.tags,
+                                savedStatus = card.status,
+                                statusChange = state.statusChange?.takeUnless { status -> status == card.status },
                                 schedulingMetadata = schedulingMetadata
                             )
                         }
-                        if (state.hasLoadedInitialValues) {
-                            return@update state
-                        }
-
                         state.copy(
                             frontText = card.frontText,
                             backText = card.backText,
+                            savedFrontText = card.frontText,
+                            savedBackText = card.backText,
                             selectedTags = card.tags,
                             savedTags = card.tags,
+                            savedStatus = card.status,
                             hasLoadedInitialValues = true,
                             editingWorkspaceId = card.workspaceId,
                             schedulingMetadata = schedulingMetadata
                         )
                     }
-                    previousObservedCard = card
                 }
             }
         }
@@ -158,6 +170,7 @@ class CardEditorViewModel(
                     values = currentState.selectedTags,
                     referenceTags = tagsSummary.tags.map(WorkspaceTagSummary::tag)
                 ),
+                status = currentState.statusChange ?: currentState.savedStatus,
                 availableTagSuggestions = tagsSummary.tags,
                 schedulingMetadata = currentState.schedulingMetadata,
                 frontTextErrorMessage = currentState.frontTextErrorMessage,
@@ -182,6 +195,7 @@ class CardEditorViewModel(
                 frontManagedImageReferences = emptyList(),
                 backManagedImageReferences = emptyList(),
                 selectedTags = emptyList(),
+                status = CardStatus.ACTIVE,
                 availableTagSuggestions = emptyList(),
                 schedulingMetadata = null,
                 frontTextErrorMessage = "",
@@ -404,12 +418,25 @@ class CardEditorViewModel(
         }
     }
 
+    fun updateStatus(status: CardStatus) {
+        inputState.update { state ->
+            state.copy(
+                statusChange = status.takeUnless { it == state.savedStatus },
+                errorMessage = "",
+                isDirty = true
+            )
+        }
+    }
+
     suspend fun save(editingCardId: String?): CardDraft? {
         val state = inputState.value
         if (!state.hasLoadedInitialValues || state.isCardUnavailable) return null
+        val isCreating = editingCardId == null
+        val savesFrontText = isCreating || state.frontText.trim() != state.savedFrontText.trim()
+        val savesBackText = isCreating || state.backText.trim() != state.savedBackText.trim()
         val validation = validateCardEditorInput(
-            frontText = state.frontText,
-            backText = state.backText,
+            frontText = state.frontText.takeIf { savesFrontText },
+            backText = state.backText.takeIf { savesBackText },
             textProvider = textProvider
         )
 
@@ -428,7 +455,8 @@ class CardEditorViewModel(
             frontText = state.frontText,
             backText = state.backText,
             selectedTags = state.selectedTags,
-            referenceTags = currentReferenceTags()
+            referenceTags = currentReferenceTags(),
+            status = state.statusChange
         )
 
         val savedDraft = try {
@@ -436,7 +464,18 @@ class CardEditorViewModel(
                 cardsRepository.createCard(cardDraft = cardDraft)
                 cardDraft
             } else {
-                cardsRepository.updateCard(cardId = editingCardId, cardDraft = cardDraft, savedTags = state.savedTags)
+                cardsRepository.applyCardEdits(
+                    cardId = editingCardId,
+                    edits = CardEdits(
+                        frontText = cardDraft.frontText.takeIf { savesFrontText },
+                        backText = cardDraft.backText.takeIf { savesBackText },
+                        savedFrontText = state.savedFrontText,
+                        savedBackText = state.savedBackText,
+                        savedTags = state.savedTags,
+                        selectedTags = cardDraft.tags,
+                        status = cardDraft.status
+                    )
+                )
             }
         } catch (error: CardUnavailableException) {
             markCardUnavailable()
@@ -501,31 +540,17 @@ private data class CardEditorTextEditResult(
     val selection: CardEditorTextSelection
 )
 
-private data class ManagedImageReferenceIdentity(
-    val mediaAssetId: String,
-    val markdownWithoutDestination: String
-)
-
-private data class ManagedImageReferenceMatch(
-    val reference: CardEditorManagedImageReference,
-    val identity: ManagedImageReferenceIdentity,
-    val startIndex: Int,
-    val endIndexExclusive: Int,
-    val destination: String,
-    val destinationRange: IntRange
-)
-
 private fun validateCardEditorInput(
-    frontText: String,
-    backText: String,
+    frontText: String?,
+    backText: String?,
     textProvider: CardsTextProvider
 ): CardEditorValidationResult {
-    val frontTextErrorMessage = if (frontText.trim().isEmpty()) {
+    val frontTextErrorMessage = if (frontText?.isBlank() == true) {
         textProvider.frontTextRequired
     } else {
         ""
     }
-    val backTextErrorMessage = if (backText.trim().isEmpty()) {
+    val backTextErrorMessage = if (backText?.isBlank() == true) {
         textProvider.backTextRequired
     } else {
         ""
@@ -549,7 +574,6 @@ private fun toggleTagSelection(selectedTags: List<String>, tag: String): List<St
     return selectedTags + tag
 }
 
-private val managedImageMarkdownRegex = Regex("""!\[([^\]\n]*)]\((fcasset:[^\s)]+)\)""")
 // An image reference, optionally titled, followed only by spaces/tabs at the end of the text.
 private val trailingImageMarkdownRegex = Regex("""!\[[^\]\n]*]\([^\s)]+(?:\s+"[^"\n]*")?\)[ \t]*\z""")
 
@@ -593,88 +617,67 @@ private fun removeManagedImageReferenceFromText(
     selection: CardEditorTextSelection,
     referenceKey: String
 ): CardEditorTextEditResult? {
-    val match = findManagedImageReferenceMatches(text = text).firstOrNull { currentMatch ->
-        currentMatch.reference.referenceKey == referenceKey
+    val match = findManagedImageMarkdownMatches(text = text).firstOrNull { currentMatch ->
+        currentMatch.toEditorReference().referenceKey == referenceKey
     } ?: return null
     val updatedText = text.removeRange(
-        startIndex = match.startIndex,
-        endIndex = match.endIndexExclusive
+        startIndex = match.markdownRange.first,
+        endIndex = match.markdownRange.last + 1
     )
     return CardEditorTextEditResult(
         text = updatedText,
         selection = shiftSelectionAfterRemoval(
             selection = selection,
-            removedStartIndex = match.startIndex,
-            removedEndIndexExclusive = match.endIndexExclusive
+            removedStartIndex = match.markdownRange.first,
+            removedEndIndexExclusive = match.markdownRange.last + 1
         )
     )
 }
 
 private fun parseManagedImageReferences(text: String): List<CardEditorManagedImageReference> {
-    return findManagedImageReferenceMatches(text = text).map(ManagedImageReferenceMatch::reference)
+    return findManagedImageMarkdownMatches(text = text).map(ManagedImageMarkdownMatch::toEditorReference)
 }
 
-private fun findManagedImageReferenceMatches(text: String): List<ManagedImageReferenceMatch> {
-    return managedImageMarkdownRegex.findAll(input = text).mapNotNull { match ->
-        val startIndex = match.range.first
-        val endIndexExclusive = match.range.last + 1
-        val rawLabel = match.groupValues[1].trim()
-        val label = if (rawLabel.isEmpty()) null else rawLabel
-        val destinationGroup: MatchGroup = match.groups[2] ?: return@mapNotNull null
-        val parsedReference: ManagedMediaReference = parseManagedMediaReference(
-            reference = destinationGroup.value
-        ) ?: return@mapNotNull null
-        ManagedImageReferenceMatch(
-            reference = CardEditorManagedImageReference(
-                referenceKey = "$startIndex:$endIndexExclusive:${parsedReference.mediaAssetId}",
-                mediaAssetId = parsedReference.mediaAssetId,
-                state = parsedReference.state,
-                label = label
-            ),
-            identity = ManagedImageReferenceIdentity(
-                mediaAssetId = parsedReference.mediaAssetId,
-                markdownWithoutDestination = text.substring(
-                    startIndex = startIndex,
-                    endIndex = destinationGroup.range.first
-                ) + text.substring(
-                    startIndex = destinationGroup.range.last + 1,
-                    endIndex = endIndexExclusive
-                )
-            ),
-            startIndex = startIndex,
-            endIndexExclusive = endIndexExclusive,
-            destination = destinationGroup.value,
-            destinationRange = destinationGroup.range
-        )
-    }.toList()
+private fun ManagedImageMarkdownMatch.toEditorReference(): CardEditorManagedImageReference {
+    return CardEditorManagedImageReference(
+        referenceKey = "${markdownRange.first}:${markdownRange.last + 1}:${reference.mediaAssetId}",
+        mediaAssetId = reference.mediaAssetId,
+        state = reference.state,
+        label = label.trim().ifEmpty { null }
+    )
 }
 
-private fun refreshManagedImageReferenceStates(
+private fun refreshCardEditorText(
     text: String,
+    savedText: String,
     selection: CardEditorTextSelection,
-    previousObservedText: String,
     observedText: String
 ): CardEditorTextEditResult {
-    val replacements: List<Pair<ManagedImageReferenceMatch, String>> =
-        managedImageReferenceReplacements(
-            previousObservedText = previousObservedText,
-            currentText = text,
-            observedText = observedText
-        ).sortedBy { (match, _) ->
-            match.destinationRange.first
-        }
+    if (observedText == savedText) return CardEditorTextEditResult(text = text, selection = selection)
+    if (text.trim() == savedText.trim()) {
+        return CardEditorTextEditResult(
+            text = observedText,
+            selection = clampCardEditorTextSelection(selection = selection, text = observedText)
+        )
+    }
+
+    val replacements = managedImageStateReplacements(
+        savedText = savedText,
+        draftText = text,
+        currentText = observedText
+    )
 
     var refreshedText: String = text
     var refreshedSelection: CardEditorTextSelection = selection
-    replacements.asReversed().forEach { (match, replacement) ->
+    replacements.forEach { (range, replacement) ->
         refreshedText = refreshedText.replaceRange(
-            range = match.destinationRange,
+            range = range,
             replacement = replacement
         )
         refreshedSelection = shiftSelectionAfterReplacement(
             selection = refreshedSelection,
-            replacedStartIndex = match.destinationRange.first,
-            replacedEndIndexExclusive = match.destinationRange.last + 1,
+            replacedStartIndex = range.first,
+            replacedEndIndexExclusive = range.last + 1,
             replacementLength = replacement.length
         )
     }
@@ -686,94 +689,6 @@ private fun refreshManagedImageReferenceStates(
             text = refreshedText
         )
     )
-}
-
-private fun managedImageReferenceReplacements(
-    previousObservedText: String,
-    currentText: String,
-    observedText: String
-): List<Pair<ManagedImageReferenceMatch, String>> {
-    val previousMatchesByIdentity:
-        Map<ManagedImageReferenceIdentity, List<ManagedImageReferenceMatch>> =
-        findManagedImageReferenceMatches(text = previousObservedText).groupBy { match ->
-            match.identity
-        }
-    val currentMatchesByIdentity:
-        Map<ManagedImageReferenceIdentity, List<ManagedImageReferenceMatch>> =
-        findManagedImageReferenceMatches(text = currentText).groupBy { match ->
-            match.identity
-        }
-    val observedMatchesByIdentity:
-        Map<ManagedImageReferenceIdentity, List<ManagedImageReferenceMatch>> =
-        findManagedImageReferenceMatches(text = observedText).groupBy { match ->
-            match.identity
-        }
-
-    return previousMatchesByIdentity.flatMap { (identity, previousMatches) ->
-        val currentMatches: List<ManagedImageReferenceMatch> = currentMatchesByIdentity[
-            identity
-        ] ?: return@flatMap emptyList()
-        val observedMatches: List<ManagedImageReferenceMatch> = observedMatchesByIdentity[
-            identity
-        ] ?: return@flatMap emptyList()
-        if (currentMatches.size != previousMatches.size ||
-            observedMatches.size != previousMatches.size
-        ) {
-            return@flatMap emptyList()
-        }
-
-        if (previousMatches.size == 1) {
-            val previousMatch: ManagedImageReferenceMatch = previousMatches.single()
-            val currentMatch: ManagedImageReferenceMatch = currentMatches.single()
-            val observedMatch: ManagedImageReferenceMatch = observedMatches.single()
-            if (previousMatch.reference.state == ManagedMediaReferenceState.READY ||
-                currentMatch.destination != previousMatch.destination ||
-                previousMatch.destination == observedMatch.destination
-            ) {
-                return@flatMap emptyList()
-            }
-            return@flatMap listOf(currentMatch to observedMatch.destination)
-        }
-
-        duplicateManagedImageReferenceReplacements(
-            previousMatches = previousMatches,
-            currentMatches = currentMatches,
-            observedMatches = observedMatches
-        )
-    }
-}
-
-private fun duplicateManagedImageReferenceReplacements(
-    previousMatches: List<ManagedImageReferenceMatch>,
-    currentMatches: List<ManagedImageReferenceMatch>,
-    observedMatches: List<ManagedImageReferenceMatch>
-): List<Pair<ManagedImageReferenceMatch, String>> {
-    val previousDestinationCounts: Map<String, Int> =
-        previousMatches.groupingBy(ManagedImageReferenceMatch::destination).eachCount()
-    val currentDestinationCounts: Map<String, Int> =
-        currentMatches.groupingBy(ManagedImageReferenceMatch::destination).eachCount()
-    if (currentDestinationCounts != previousDestinationCounts) {
-        return emptyList()
-    }
-
-    val observedDestination: String = observedMatches
-        .map(ManagedImageReferenceMatch::destination)
-        .distinct()
-        .singleOrNull()
-        ?: return emptyList()
-    val eligiblePreviousDestinations: Set<String> = previousMatches
-        .filter { match ->
-            match.reference.state != ManagedMediaReferenceState.READY &&
-                match.destination != observedDestination
-        }
-        .mapTo(destination = mutableSetOf(), transform = ManagedImageReferenceMatch::destination)
-    return currentMatches.mapNotNull { currentMatch ->
-        if (currentMatch.destination in eligiblePreviousDestinations) {
-            currentMatch to observedDestination
-        } else {
-            null
-        }
-    }
 }
 
 private fun clampCardEditorTextSelection(

@@ -357,19 +357,16 @@ export async function executeBashToolCall(
       outputTruncated: false,
       errorClass: invocation.error.errorType,
     });
-    // Every attempt carried a SQL bridge, so its code may have written before the call failed, and after a
-    // lost answer the sandbox may still be running it, up to its 2-minute timeout.
     return createBashToolResult(
       `Error: the sandbox call failed (${invocation.error.errorType}): `
         + `${cutHeadAtCodePoint(invocation.error.sandboxErrorMessage, maximumSandboxErrorChars)}\n`
         + "No change this command made under /work was saved. "
         + (invocation.error.errorType === answerLostErrorType
-          ? "Its SQL writes may keep landing for up to about 2 minutes. "
-          : "Its SQL writes may have been applied. ")
-        + (context.keyedSandboxSql ? `For keyed writes: ${chatKeyedSqlRecovery} ` : "")
-        + (invocation.error.errorType === answerLostErrorType
-          ? "For unkeyed writes, wait for the original command to stop, then read back with sql_query before sending them again."
-          : "For unkeyed writes, read back with sql_query before sending them again."),
+          ? "Its writes may keep landing for up to about 2 minutes. Wait for the original command to stop before continuing. "
+          : "Its writes may have been applied. ")
+        + (context.keyedSandboxSql ? `For keyed SQL writes: ${chatKeyedSqlRecovery} ` : "")
+        + "For unkeyed SQL writes, read back with sql_query before sending them again. "
+        + "For Anki cards, repeat any unconfirmed batch with the same source card ids and mode.",
       false,
       false,
       true,

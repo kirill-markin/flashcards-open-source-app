@@ -26,6 +26,8 @@ import {
   requestJson,
 } from "../transport/transport";
 
+class SyncPushBatchDiscardedError extends Error {}
+
 export async function pushSyncOperations(
   workspaceId: string,
   installationId: string,
@@ -33,19 +35,35 @@ export async function pushSyncOperations(
   appVersion: string,
   operations: ReadonlyArray<SyncPushOperation>,
   signal: AbortSignal,
-): Promise<SyncPushResult> {
-  return parseContractResponse(await requestJson(`/workspaces/${workspaceId}/sync/push`, {
-    method: "POST",
-    body: JSON.stringify({
-      installationId,
-      platform,
-      appVersion,
-      deviceType: readBrowserDeviceType(),
-      isAutomation: isAutomationRun,
-      operations,
-    }),
-    signal,
-  }, allowAuthRecoveryWithTransientNetworkRetry), `POST /workspaces/${workspaceId}/sync/push`, parseSyncPushResultResponse);
+  sessionRefusal?: Readonly<{
+    recordRefusal: () => Promise<void>;
+    prepareRetryOperations: () => Promise<ReadonlyArray<SyncPushOperation>>;
+  }>,
+): Promise<SyncPushResult | null> {
+  const metadata = { installationId, platform, appVersion, deviceType: readBrowserDeviceType(), isAutomation: isAutomationRun };
+  const sessionRefusalBody = sessionRefusal === undefined ? undefined : {
+    recordRefusal: sessionRefusal.recordRefusal,
+    prepareRetryBody: async (): Promise<string> => {
+      const eligibleOperations = await sessionRefusal.prepareRetryOperations();
+      if (eligibleOperations.length === 0) {
+        throw new SyncPushBatchDiscardedError("Guarded sync operations are no longer eligible");
+      }
+      return JSON.stringify({ ...metadata, operations: eligibleOperations });
+    },
+  };
+
+  const path = `/workspaces/${workspaceId}/sync/push`;
+  try {
+    const response = await requestJson(path, {
+      method: "POST",
+      body: JSON.stringify({ ...metadata, operations }),
+      signal,
+    }, allowAuthRecoveryWithTransientNetworkRetry, undefined, sessionRefusalBody);
+    return parseContractResponse(response, `POST ${path}`, parseSyncPushResultResponse);
+  } catch (error) {
+    if (error instanceof SyncPushBatchDiscardedError) return null;
+    throw error;
+  }
 }
 
 export async function pullSyncChanges(

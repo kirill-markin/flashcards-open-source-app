@@ -13,6 +13,11 @@ extension CardStore {
             throw LocalStoreError.database("Stored FSRS card state is invalid: \(rawFsrsCardState)")
         }
 
+        let rawStatus = DatabaseCore.columnText(statement: statement, index: 22)
+        guard let status = CardStatus(rawValue: rawStatus) else {
+            throw LocalStoreError.database("Stored card study status is invalid: \(rawStatus)")
+        }
+
         return Card(
             cardId: DatabaseCore.columnText(statement: statement, index: 0),
             workspaceId: DatabaseCore.columnText(statement: statement, index: 1),
@@ -21,6 +26,7 @@ extension CardStore {
             cardType: DatabaseCore.columnText(statement: statement, index: 4),
             metadata: metadata,
             tags: tags,
+            status: status,
             dueAt: DatabaseCore.columnOptionalText(statement: statement, index: 7),
             createdAt: DatabaseCore.columnText(statement: statement, index: 8),
             reps: Int(DatabaseCore.columnInt64(statement: statement, index: 9)),

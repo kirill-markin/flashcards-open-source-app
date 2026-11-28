@@ -117,7 +117,7 @@ describe("ChatPanel send recovered drafts", () => {
       fileName: "attached.txt",
       mediaType: "text/plain",
       sizeBytes: 8,
-    });
+    }, expect.any(Object), expect.any(AbortSignal));
     expect(putChatFileUploadMock).toHaveBeenCalledTimes(1);
     expect(textarea?.value).toBe("keep this draft after retry failure");
     expect(readStoredDraftInputText("workspace-1", staleSessionId as string)).toBeNull();

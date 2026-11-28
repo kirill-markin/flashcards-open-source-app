@@ -98,6 +98,7 @@ export function makeCard(frontText: string, backText: string, tags: ReadonlyArra
     frontText,
     backText,
     cardType: "basic",
+    status: "active",
     metadata: {
       version: 1,
       source: null,

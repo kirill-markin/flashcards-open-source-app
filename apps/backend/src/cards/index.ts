@@ -38,6 +38,7 @@ export type {
   WorkspaceTagSummary,
   WorkspaceTagsSummary,
 } from "./types";
+export type { CardStatus } from "./status";
 
 export {
   normalizeCardFilter,
@@ -65,6 +66,7 @@ export type {
 } from "./managedMedia";
 
 export {
+  applyCardStatusInExecutor,
   createCard,
   createCards,
   createCardInExecutor,

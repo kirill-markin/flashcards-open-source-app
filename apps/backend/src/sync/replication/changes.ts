@@ -155,8 +155,6 @@ export async function loadMinAvailableHotChangeId(
   executor: DatabaseExecutor,
   workspaceId: string,
 ): Promise<number> {
-  await ensureWorkspaceSyncMetadataInExecutor(executor, workspaceId);
-
   const result = await executor.query<WorkspaceSyncMetadataRow>(
     [
       "SELECT min_available_hot_change_id",

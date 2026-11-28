@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "不支援的檔案類型：.%@";
 "ai.attachment.error.cameraUnavailable" = "相機在這部裝置上無法使用。";
 "ai.attachment.error.photoUnavailable" = "這部裝置上無法存取照片。";
-"ai.attachment.error.fileTooLarge" = "檔案太大。檔案最大為 30 MB，圖片最大為 10 MB。";
+"ai.attachment.error.fileTooLarge" = "檔案太大。檔案最大為 100 MB，圖片最大為 10 MB。";
 "ai.attachment.error.imageEncodeFailed" = "無法準備所選照片。";
 "ai.attachment.error.imageDimensionsInvalid" = "無法讀取所選照片。";
 "ai.attachment.error.tooManyFiles" = "一條訊息最多可包含 10 個檔案和圖片。請移除部分附件，然後重試。";
@@ -756,6 +756,8 @@
 "settings.workspace.export.package.description" = "將使用中的卡片、標籤和相關媒體匯出為 flashcards.zip。";
 "settings.workspace.export.package.previewing" = "正在預覽…";
 "settings.workspace.export.package.preview" = "預覽匯出套件";
+"settings.workspace.export.anki.includeStudyProgress" = "包含學習進度";
+"settings.workspace.export.anki.includeStudyProgress.description" = "匯出複習排程和複習記錄。";
 "settings.workspace.export.package.metadata.section" = "中繼資料";
 "settings.workspace.export.package.metadata.label" = "套件名稱";
 "settings.workspace.export.package.metadata.author" = "作者";
@@ -802,7 +804,7 @@
 "settings.workspace.import.aiImport.choose" = "選擇檔案";
 "settings.workspace.import.aiImport.invalidFile" = "「%1$@」不是可用的 %2$@ 匯出檔案。請選擇含有資料的 %3$@ 檔案。";
 "settings.workspace.import.aiImport.invalidFileOther" = "不支援「%1$@」。請選擇含有資料的 %2$@ 檔案。";
-"settings.workspace.import.aiImport.fileTooLarge" = "「%1$@」超過 %2$d MiB。請選擇較小的匯出檔案。";
+"settings.workspace.import.aiImport.fileTooLarge" = "「%1$@」超過 %2$d MB。請選擇較小的匯出檔案。";
 "settings.workspace.import.aiImport.request" = "請將 %@ 的卡片匯入這個工作區。";
 "settings.workspace.import.aiImport.requestOther" = "請將附件中的卡片匯入這個工作區。";
 "settings.workspace.import.aiImport.waiting" = "等待開始匯入…";

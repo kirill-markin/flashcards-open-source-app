@@ -69,7 +69,7 @@ async function runOperation(request: ChatSandboxRequest): Promise<CompletedOpera
  * people attach, which no other backend code parses. Its boundary is the Lambda microVM: the execution
  * role can only write this function's logs and the function is in no VPC, so the only stored data it
  * can reach is the objects the chat worker pre-signed for this call and, through the SQL and media
- * bridges (`./sqlBridge/`, `./mediaBridge/`), the agent SQL and the managed images of this call's user
+ * bridges (`./sqlBridge/`, `./mediaBridge/`), the agent SQL and the managed media of this call's user
  * under a capability that expires within minutes; the shell itself gets no network. Every call builds its files in memory and writes nothing to the
  * Lambda's own disk.
  *

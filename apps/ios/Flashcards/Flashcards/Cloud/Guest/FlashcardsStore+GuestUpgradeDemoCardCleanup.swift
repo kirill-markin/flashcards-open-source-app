@@ -39,7 +39,7 @@ extension FlashcardsStore {
     }
 
     /**
-     Deletes the captured demo cards through the ordinary card delete once the
+     Queues cleanup for the captured demo cards once the
      merged destination is hydrated and local mutations are unblocked, but only
      when the destination already held cards of its own. Guest upgrade keeps
      card ids, so any destination card row, tombstones included, whose id is
@@ -47,36 +47,11 @@ extension FlashcardsStore {
 
      A failure leaves the card as an ordinary card and never fails the upgrade.
      */
-    func deleteGuestUpgradeDemoCardsReportingFailure(cleanup: GuestUpgradeDemoCardCleanup) {
+    func queueGuestUpgradeDemoCleanupReportingFailure(cleanup: GuestUpgradeDemoCardCleanup) {
         do {
-            let context = try requireLocalMutationContext(database: self.database, workspace: self.workspace)
-            let destinationCards = try context.database.cardStore.loadCardsIncludingDeleted(
-                workspaceId: context.workspaceId
-            )
-            let destinationHasAccountCards = destinationCards.contains { card in
-                cleanup.guestCardIds.contains(card.cardId) == false
-            }
-            guard destinationHasAccountCards else {
-                return
-            }
-
-            let activeDestinationCardIds = Set(
-                destinationCards
-                    .filter { card in
-                        card.deletedAt == nil
-                    }
-                    .map(\.cardId)
-            )
-            let demoCardIds = cleanup.untouchedDemoCardIds.filter { cardId in
-                activeDestinationCardIds.contains(cardId)
-            }
-            guard demoCardIds.isEmpty == false else {
-                return
-            }
-
-            _ = try self.deleteCards(cardIds: demoCardIds)
+            try self.queueGuestUpgradeDemoCleanup(cleanup: cleanup)
         } catch {
-            self.captureGuestUpgradeDemoCardCleanupFailure(error: error, stage: "delete")
+            self.captureGuestUpgradeDemoCardCleanupFailure(error: error, stage: "queue")
         }
     }
 

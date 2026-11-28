@@ -58,7 +58,6 @@ import com.flashcardsopensourceapp.data.local.model.workspace.WorkspacePackageIm
 import com.flashcardsopensourceapp.data.local.model.workspace.WorkspacePackageImportPreview
 import com.flashcardsopensourceapp.data.local.repository.CloudAccountRepository
 import com.flashcardsopensourceapp.data.local.repository.FirstReviewOnboardingPushPendingException
-import com.flashcardsopensourceapp.data.local.repository.cards.LocalCardsRepository
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.loadActiveGuestSessionOrNull
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.progress.CloudProgressRemoteReader
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudOperationCoordinator
@@ -153,11 +152,6 @@ class LocalCloudAccountRepository(
         sessionProvider = sessionProvider,
         transitionCoordinator = transitionCoordinator,
         appVersion = appVersion,
-        cardsRepository = LocalCardsRepository(
-            database = database,
-            preferencesStore = preferencesStore,
-            syncLocalStore = syncLocalStore
-        ),
         demoCardDraftProvider = demoCardDraftProvider,
         onGuestUpgradeDemoCardCleanupFailed = onGuestUpgradeDemoCardCleanupFailed,
         onAnalyticsGuestIdentityLinkRequested = onAnalyticsGuestIdentityLinkRequested
@@ -554,12 +548,16 @@ class LocalCloudAccountRepository(
 
     override suspend fun exportCurrentWorkspacePackage(
         expectedWorkspaceId: String,
+        expectedInstallationId: String,
+        expectedUserId: String,
         format: WorkspacePackageExportFormat,
         request: WorkspacePackageExportRequest,
         destination: File
     ): WorkspacePackageExportDownloadResponse {
         return workspaceOperationsCoordinator.exportCurrentWorkspacePackage(
             expectedWorkspaceId = expectedWorkspaceId,
+            expectedInstallationId = expectedInstallationId,
+            expectedUserId = expectedUserId,
             format = format,
             request = request,
             destination = destination

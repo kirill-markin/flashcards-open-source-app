@@ -15,6 +15,7 @@ import type {
   WorkspaceSchedulerSettings,
   WorkspaceSummary,
 } from "../../types";
+import type { GuestDemoCapture } from "../session/guest/demoCardCleanup";
 import type { SessionVerificationState } from "../session/workspaceSessionTypes";
 
 export type SessionLoadState = "loading" | "ready" | "redirecting" | "selecting_workspace" | "error" | "guest_recovery" | "guest_conversion" | "deleted" | "storage_unavailable";
@@ -66,7 +67,7 @@ export type AppDataContextValue = Readonly<{
   deleteWorkspace: (workspaceId: string, confirmationText: string) => Promise<void>;
   loadWorkspaceResetProgressPreview: (workspaceId: string) => Promise<WorkspaceResetProgressPreview>;
   resetWorkspaceProgress: (workspaceId: string, confirmationText: string) => Promise<ResetWorkspaceProgressResponse>;
-  runSync: () => Promise<void>;
+  runSync: (signal?: AbortSignal) => Promise<void>;
   requireActiveWorkspaceSync: (workspaceId: string, presentSyncFailure: () => boolean) => Promise<void>;
   drainGuestWorkspace: () => Promise<void>;
   runMediaUploadTransfers: () => void;
@@ -79,6 +80,7 @@ export type AppDataContextValue = Readonly<{
   updateCardItem: (cardId: string, input: UpdateCardInput) => Promise<Card>;
   updateDeckItem: (deckId: string, input: UpdateDeckInput) => Promise<Deck>;
   deleteCardItem: (cardId: string) => Promise<Card>;
+  cleanUpMergedGuestDemoCards: (workspaceId: string, capture: GuestDemoCapture) => Promise<void>;
   deleteDeckItem: (deckId: string) => Promise<Deck>;
   selectReviewFilter: (reviewFilter: ReviewFilter) => void;
   openReview: (reviewFilter: ReviewFilter) => void;

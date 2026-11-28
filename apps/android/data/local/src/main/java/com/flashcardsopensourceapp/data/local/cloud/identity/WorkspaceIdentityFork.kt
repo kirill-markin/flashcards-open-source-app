@@ -7,8 +7,10 @@ import com.flashcardsopensourceapp.data.local.database.entities.OutboxEntryEntit
 import com.flashcardsopensourceapp.data.local.database.entities.ReviewLogEntity
 import com.flashcardsopensourceapp.data.local.cloud.wire.parseSyncEntityType
 import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudString
+import com.flashcardsopensourceapp.data.local.cloud.wire.toRemoteValue
 import com.flashcardsopensourceapp.data.local.model.cards.cardMaintenanceRevisionKey
 import com.flashcardsopensourceapp.data.local.model.media.rewriteManagedMediaAssetReferences
+import com.flashcardsopensourceapp.data.local.model.sync.SyncAction
 import com.flashcardsopensourceapp.data.local.model.sync.SyncEntityType
 import org.json.JSONObject
 import java.nio.ByteBuffer
@@ -274,6 +276,8 @@ internal fun rewriteOutboxEntryForWorkspaceForkEntityReId(
     oldEntityId: String,
     newEntityId: String
 ): OutboxEntryEntity {
+    if (entry.operationType == SyncAction.DELETE_GUEST_DEMO.toRemoteValue()) return entry
+
     val entryEntityType = parseSyncEntityType(entry.entityType)
     val payloadJson = JSONObject(entry.payloadJson)
     var rewrittenEntityId = entry.entityId

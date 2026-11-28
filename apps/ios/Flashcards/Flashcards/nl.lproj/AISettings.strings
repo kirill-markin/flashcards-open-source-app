@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "Niet-ondersteund bestandstype: .%@";
 "ai.attachment.error.cameraUnavailable" = "Camera is niet beschikbaar op dit apparaat.";
 "ai.attachment.error.photoUnavailable" = "Fototoegang is niet beschikbaar op dit apparaat.";
-"ai.attachment.error.fileTooLarge" = "Het bestand is te groot. Bestanden mogen maximaal 30 MB zijn en afbeeldingen maximaal 10 MB.";
+"ai.attachment.error.fileTooLarge" = "Het bestand is te groot. Bestanden mogen maximaal 100 MB zijn en afbeeldingen maximaal 10 MB.";
 "ai.attachment.error.imageEncodeFailed" = "De geselecteerde foto kon niet worden voorbereid.";
 "ai.attachment.error.imageDimensionsInvalid" = "De geselecteerde foto kon niet worden gelezen.";
 "ai.attachment.error.tooManyFiles" = "Een bericht kan maximaal 10 bestanden en afbeeldingen bevatten. Verwijder er een paar en probeer het opnieuw.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "Exporteer actieve kaarten, tags en media waarnaar wordt verwezen als flashcards.zip.";
 "settings.workspace.export.package.previewing" = "Voorbeeld maken...";
 "settings.workspace.export.package.preview" = "Pakketexport vooraf bekijken";
+"settings.workspace.export.anki.includeStudyProgress" = "Studievoortgang opnemen";
+"settings.workspace.export.anki.includeStudyProgress.description" = "Exporteert het schema en de geschiedenis van herhalingen.";
 "settings.workspace.export.package.metadata.section" = "Metadata";
 "settings.workspace.export.package.metadata.label" = "Label";
 "settings.workspace.export.package.metadata.author" = "Auteur";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "Bestanden kiezen";
 "settings.workspace.import.aiImport.invalidFile" = "‘%1$@’ is geen bruikbaar exportbestand uit %2$@. Kies een niet-leeg %3$@-bestand.";
 "settings.workspace.import.aiImport.invalidFileOther" = "‘%1$@’ is geen ondersteund bestand. Kies een niet-leeg %2$@-bestand.";
-"settings.workspace.import.aiImport.fileTooLarge" = "‘%1$@’ is groter dan %2$d MiB. Kies een kleiner exportbestand.";
+"settings.workspace.import.aiImport.fileTooLarge" = "‘%1$@’ is groter dan %2$d MB. Kies een kleiner exportbestand.";
 "settings.workspace.import.aiImport.request" = "Importeer kaarten uit %@ in deze werkruimte.";
 "settings.workspace.import.aiImport.requestOther" = "Importeer kaarten uit de bijgevoegde bestanden in deze werkruimte.";
 "settings.workspace.import.aiImport.waiting" = "Wachten tot de import begint…";

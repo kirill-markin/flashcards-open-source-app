@@ -904,6 +904,8 @@ const ukCatalog: TranslationCatalog = {
     subtitle: "Завантажте переносний пакунок для цього робочого простору.",
     workspaceUnavailable: "Робочий простір недоступний",
     ankiDeckNameLabel: "Назва колоди",
+    ankiIncludeStudyProgress: "Включити прогрес навчання",
+    ankiIncludeStudyProgressDescription: "Експортує розклад та історію повторень.",
     ankiEmptySelection: "Немає карток для експорту. Змініть вибрані теги або додайте картки.",
     packageDescription: "Перегляньте активні картки, метадані, теги та пов'язані медіа перед завантаженням.",
     packageExportSuccess: "Завантаження {{filename}} розпочато.",
@@ -949,7 +951,7 @@ const ukCatalog: TranslationCatalog = {
       start: "Почати імпорт",
       invalidFile: "«{{file}}» — непридатний файл експорту {{source}}. Виберіть непорожній файл {{formats}}.",
       otherInvalidFile: "«{{file}}» — непідтримуваний файл. Виберіть непорожній файл {{formats}}.",
-      fileTooLarge: "Розмір файлу «{{file}}» перевищує {{limit}} МіБ. Виберіть менший файл експорту.",
+      fileTooLarge: "Розмір файлу «{{file}}» перевищує {{limit}} МБ. Виберіть менший файл експорту.",
       request: "Імпортуй картки з {{source}} до цього робочого простору.",
       otherRequest: "Імпортуй картки з прикріплених файлів до цього робочого простору.",
       chatChanged: "Активний чат змінився. Поверніться до бібліотеки й почніть імпорт знову.",
@@ -1357,6 +1359,10 @@ const ukCatalog: TranslationCatalog = {
     title: "Картки",
   },
   cardForm: {
+    status: {
+      active: "Активна",
+      suspended: "Призупинена",
+    },
     actions: {
       back: "Назад",
       delete: "Видалити картку",

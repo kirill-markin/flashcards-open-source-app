@@ -896,6 +896,8 @@ const frCatalog: TranslationCatalog = {
     subtitle: "Téléchargez un paquet portable pour cet espace de travail.",
     workspaceUnavailable: "L'espace de travail est indisponible",
     ankiDeckNameLabel: "Nom du paquet",
+    ankiIncludeStudyProgress: "Inclure la progression de l’étude",
+    ankiIncludeStudyProgressDescription: "Exporte le calendrier et l’historique des révisions.",
     ankiEmptySelection: "Aucune carte à exporter. Modifiez les étiquettes sélectionnées ou ajoutez des cartes.",
     packageDescription: "Prévisualisez les cartes actives, les métadonnées, les étiquettes et les médias référencés avant de télécharger.",
     packageExportSuccess: "Téléchargement de {{filename}} démarré.",
@@ -941,7 +943,7 @@ const frCatalog: TranslationCatalog = {
       start: "Lancer l’importation",
       invalidFile: "« {{file}} » n’est pas un export {{source}} utilisable. Choisissez un fichier {{formats}} non vide.",
       otherInvalidFile: "« {{file}} » n’est pas un fichier pris en charge. Choisissez un fichier {{formats}} non vide.",
-      fileTooLarge: "« {{file}} » dépasse {{limit}} Mio. Choisissez un export plus petit.",
+      fileTooLarge: "« {{file}} » dépasse {{limit}} Mo. Choisissez un export plus petit.",
       request: "Importe les cartes depuis {{source}} dans cet espace de travail.",
       otherRequest: "Importe les cartes des fichiers joints dans cet espace de travail.",
       chatChanged: "La conversation active a changé. Retournez dans la bibliothèque et relancez l’importation.",
@@ -1348,6 +1350,10 @@ const frCatalog: TranslationCatalog = {
     title: "Cartes",
   },
   cardForm: {
+    status: {
+      active: "Active",
+      suspended: "Suspendue",
+    },
     actions: {
       back: "Retour",
       delete: "Supprimer la carte",

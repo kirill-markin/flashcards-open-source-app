@@ -10,16 +10,20 @@ import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceEntity
 import com.flashcardsopensourceapp.data.local.model.cards.defaultCardType
 import com.flashcardsopensourceapp.data.local.model.cards.CardCreationKind
 import com.flashcardsopensourceapp.data.local.model.cards.CardDraft
+import com.flashcardsopensourceapp.data.local.model.cards.CardEdits
 import com.flashcardsopensourceapp.data.local.model.cards.CardImportText
 import com.flashcardsopensourceapp.data.local.model.cards.CardFilter
+import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.cards.CardSummary
 import com.flashcardsopensourceapp.data.local.model.cards.applyTagSelectionChanges
 import com.flashcardsopensourceapp.data.local.model.cards.cardMetadataAfterAuthoredEdit
 import com.flashcardsopensourceapp.data.local.model.cards.decodeCardMetadataJson
 import com.flashcardsopensourceapp.data.local.model.cards.encodeCardMetadataJson
 import com.flashcardsopensourceapp.data.local.model.cards.makeDefaultCardMetadata
+import com.flashcardsopensourceapp.data.local.model.cards.normalizeTagKey
 import com.flashcardsopensourceapp.data.local.model.cards.normalizeTags
 import com.flashcardsopensourceapp.data.local.model.cloud.formatIsoTimestamp
+import com.flashcardsopensourceapp.data.local.model.media.mergeManagedImageStates
 import com.flashcardsopensourceapp.data.local.model.scheduling.FsrsCardState
 import com.flashcardsopensourceapp.data.local.model.cards.queryCards
 import com.flashcardsopensourceapp.data.local.repository.CardImportWorkspaceChangedException
@@ -80,7 +84,10 @@ class LocalCardsRepository(
             syncLocalStore.enqueueCardUpsert(
                 card = card,
                 tags = cardDraft.tags,
-                affectsReviewSchedule = true
+                affectsReviewSchedule = true,
+                status = card.status,
+                statusOnly = false,
+                reviewScheduleCardDelta = if (card.status == CardStatus.ACTIVE) 1 else 0
             )
         }
     }
@@ -115,6 +122,21 @@ class LocalCardsRepository(
     }
 
     override suspend fun updateCard(cardId: String, cardDraft: CardDraft, savedTags: List<String>): CardDraft {
+        return applyCardEdits(
+            cardId = cardId,
+            edits = CardEdits(
+                frontText = cardDraft.frontText,
+                backText = cardDraft.backText,
+                savedFrontText = null,
+                savedBackText = null,
+                savedTags = savedTags,
+                selectedTags = cardDraft.tags,
+                status = cardDraft.status
+            )
+        )
+    }
+
+    override suspend fun applyCardEdits(cardId: String, edits: CardEdits): CardDraft {
         return runLocalOutboxMutationTransaction(
             database = database,
             preferencesStore = preferencesStore
@@ -126,37 +148,56 @@ class LocalCardsRepository(
             val currentTags = requireNotNull(database.cardDao().observeCardWithRelations(cardId = cardId).first()) {
                 "Cannot load relations for card being updated: $cardId"
             }.tags.map(TagEntity::name)
+            val updatedStatus = edits.status ?: currentCard.status
+            val statusChanged = updatedStatus != currentCard.status
             val updatedDraft = CardDraft(
-                frontText = cardDraft.frontText,
-                backText = cardDraft.backText,
+                frontText = edits.frontText?.let { text ->
+                    mergeManagedImageStates(savedText = edits.savedFrontText, draftText = text, currentText = currentCard.frontText)
+                } ?: currentCard.frontText,
+                backText = edits.backText?.let { text ->
+                    mergeManagedImageStates(savedText = edits.savedBackText, draftText = text, currentText = currentCard.backText)
+                } ?: currentCard.backText,
                 tags = applyTagSelectionChanges(
-                    savedTags = savedTags,
-                    selectedTags = cardDraft.tags,
+                    savedTags = edits.savedTags,
+                    selectedTags = edits.selectedTags,
                     currentTags = currentTags
-                )
+                ),
+                status = updatedStatus
             )
+            val textChanged = updatedDraft.frontText != currentCard.frontText || updatedDraft.backText != currentCard.backText
+            val tagsChanged = updatedDraft.tags.map(::normalizeTagKey).toSet() != currentTags.map(::normalizeTagKey).toSet()
+            if (!statusChanged && !textChanged && !tagsChanged) {
+                return@runLocalOutboxMutationTransaction updatedDraft
+            }
+            val statusOnly = statusChanged && !textChanged && !tagsChanged
             val updatedCard: CardEntity = currentCard.copy(
-                frontText = cardDraft.frontText,
-                backText = cardDraft.backText,
+                frontText = updatedDraft.frontText,
+                backText = updatedDraft.backText,
+                status = updatedStatus,
                 metadataJson = encodeCardMetadataJson(metadata = cardMetadataAfterAuthoredEdit(
                     metadata = decodeCardMetadataJson(metadataJson = currentCard.metadataJson),
                     frontText = currentCard.frontText, backText = currentCard.backText,
-                    tags = currentTags, cardType = currentCard.cardType, input = updatedDraft
+                    tags = currentTags, cardType = currentCard.cardType, status = currentCard.status, input = updatedDraft
                 )),
                 updatedAtMillis = System.currentTimeMillis()
             )
 
             database.cardDao().updateCard(card = updatedCard)
-            replaceCardTags(
-                database = database,
-                workspaceId = currentCard.workspaceId,
-                cardId = cardId,
-                tags = updatedDraft.tags
-            )
+            if (!statusOnly) {
+                replaceCardTags(
+                    database = database,
+                    workspaceId = currentCard.workspaceId,
+                    cardId = cardId,
+                    tags = updatedDraft.tags
+                )
+            }
             syncLocalStore.enqueueCardUpsert(
                 card = updatedCard,
                 tags = updatedDraft.tags,
-                affectsReviewSchedule = false
+                affectsReviewSchedule = statusChanged,
+                status = edits.status.takeIf { statusChanged },
+                statusOnly = statusOnly,
+                reviewScheduleCardDelta = if (!statusChanged) null else if (updatedStatus == CardStatus.ACTIVE) 1 else -1
             )
             updatedDraft
         }
@@ -187,7 +228,10 @@ class LocalCardsRepository(
             syncLocalStore.enqueueCardUpsert(
                 card = deletedCard,
                 tags = cardTags,
-                affectsReviewSchedule = true
+                affectsReviewSchedule = true,
+                status = null,
+                statusOnly = false,
+                reviewScheduleCardDelta = if (card.status == CardStatus.ACTIVE) -1 else 0
             )
         }
     }
@@ -217,7 +261,9 @@ private fun makeNewCard(workspaceId: String, cardDraft: CardDraft, currentTimeMi
         fsrsDifficulty = null,
         fsrsLastReviewedAtMillis = null,
         fsrsScheduledDays = null,
-        deletedAtMillis = null
+        deletedAtMillis = null,
+        status = cardDraft.status ?: CardStatus.ACTIVE,
+        lastSyncedOperationId = null
     )
 }
 

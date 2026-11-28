@@ -904,6 +904,8 @@ const skCatalog: TranslationCatalog = {
     subtitle: "Stiahnite prenosný balík pre tento pracovný priestor.",
     workspaceUnavailable: "Pracovný priestor nie je dostupný",
     ankiDeckNameLabel: "Názov balíčka",
+    ankiIncludeStudyProgress: "Zahrnúť pokrok v učení",
+    ankiIncludeStudyProgressDescription: "Exportuje plán a históriu opakovaní.",
     ankiEmptySelection: "Nie sú žiadne karty na export. Zmeňte výber značiek alebo pridajte karty.",
     packageDescription: "Pred stiahnutím si pozrite ukážku aktívnych kariet, metadát, značiek a odkazovaných médií.",
     packageExportSuccess: "Sťahovanie {{filename}} sa začalo.",
@@ -949,7 +951,7 @@ const skCatalog: TranslationCatalog = {
       start: "Spustiť import",
       invalidFile: "„{{file}}“ nie je použiteľný export z aplikácie {{source}}. Vyberte neprázdny súbor {{formats}}.",
       otherInvalidFile: "„{{file}}“ nie je podporovaný súbor. Vyberte neprázdny súbor {{formats}}.",
-      fileTooLarge: "„{{file}}“ prekračuje {{limit}} MiB. Vyberte menší export.",
+      fileTooLarge: "„{{file}}“ prekračuje {{limit}} MB. Vyberte menší export.",
       request: "Importuj karty z aplikácie {{source}} do tohto pracovného priestoru.",
       otherRequest: "Importuj karty z priložených súborov do tohto pracovného priestoru.",
       chatChanged: "Aktívny čet sa zmenil. Vráťte sa do knižnice a znova spustite import.",
@@ -1357,6 +1359,10 @@ const skCatalog: TranslationCatalog = {
     title: "Karty",
   },
   cardForm: {
+    status: {
+      active: "Aktívna",
+      suspended: "Pozastavená",
+    },
     actions: {
       back: "Späť",
       delete: "Vymazať kartu",

@@ -38,6 +38,8 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.runCloud
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -203,7 +205,7 @@ internal class CloudWorkspaceOperationsCoordinator(
             preferencesStore.runWithLocalOutboxWritesBlocked(
                 reason = "Wait for card maintenance to finish before changing this workspace."
             ) {
-                drainCardMaintenanceOutbox(
+                syncUntilWorkspaceOutboxIsEmpty(
                     session = session,
                     workspaceId = workspaceId,
                     cloudSettings = cloudSettings
@@ -276,7 +278,7 @@ internal class CloudWorkspaceOperationsCoordinator(
         }
     }
 
-    private suspend fun drainCardMaintenanceOutbox(
+    private suspend fun syncUntilWorkspaceOutboxIsEmpty(
         session: AuthenticatedCloudSession,
         workspaceId: String,
         cloudSettings: CloudSettings
@@ -291,7 +293,7 @@ internal class CloudWorkspaceOperationsCoordinator(
             val remainingCount = syncLocalStore.countOutboxEntries(workspaceId = workspaceId)
             if (remainingCount == 0) return
             check(remainingCount < pendingCount) {
-                "Sync did not drain pending changes for workspace '$workspaceId' before card maintenance."
+                "Pending changes for workspace '$workspaceId' did not reach the server. Retry sync."
             }
             pendingCount = remainingCount
         } while (true)
@@ -352,18 +354,32 @@ internal class CloudWorkspaceOperationsCoordinator(
 
     suspend fun exportCurrentWorkspacePackage(
         expectedWorkspaceId: String,
+        expectedInstallationId: String,
+        expectedUserId: String,
         format: WorkspacePackageExportFormat,
         request: WorkspacePackageExportRequest,
         destination: File
     ): WorkspacePackageExportDownloadResponse {
         return operationCoordinator.runExclusive {
-            require(preferencesStore.currentCloudSettings().cloudState == CloudAccountState.LINKED) {
+            val cloudSettings = preferencesStore.currentCloudSettings()
+            require(cloudSettings.cloudState == CloudAccountState.LINKED) {
                 "Workspace package export is available only for linked cloud workspaces."
+            }
+            check(cloudSettings.installationId == expectedInstallationId && cloudSettings.linkedUserId == expectedUserId) {
+                "Cloud account changed after the package export preview. Preview the export again."
             }
             val authenticatedSession: AuthenticatedCloudSession = sessionProvider.authenticatedSession()
             val workspaceId: String = requireCurrentWorkspacePackageExportId(
                 expectedWorkspaceId = expectedWorkspaceId
             )
+            if (format == WorkspacePackageExportFormat.ANKI && request.includeStudyProgress) {
+                syncUntilWorkspaceOutboxIsEmpty(
+                    session = authenticatedSession,
+                    workspaceId = workspaceId,
+                    cloudSettings = cloudSettings
+                )
+            }
+            currentCoroutineContext().ensureActive()
             remoteService.exportWorkspacePackage(
                 apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
                 authorizationHeader = "Bearer ${authenticatedSession.credentials.idToken}",

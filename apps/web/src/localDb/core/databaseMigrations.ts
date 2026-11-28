@@ -58,7 +58,7 @@ type StoredDeckLegacyEffortMigrationRecord = Omit<Deck, "filterDefinition"> & Re
 
 type CardUpsertOperation = Extract<
   SyncPushOperation,
-  Readonly<{ entityType: "card"; action: "upsert" }>
+  Readonly<{ entityType: "card"; action: "upsert"; statusOnly?: never }>
 >;
 
 type CardUpsertLegacyEffortMigrationOperation = Omit<CardUpsertOperation, "payload"> & Readonly<{
@@ -248,7 +248,7 @@ function normalizeOutboxDeckUpsertLegacyEffort(
 }
 
 function normalizeOutboxOperationLegacyEffort(operation: SyncPushOperation): SyncPushOperation {
-  if (operation.entityType === "card" && operation.action === "upsert") {
+  if (operation.entityType === "card" && operation.action === "upsert" && operation.statusOnly === undefined) {
     return normalizeOutboxCardUpsertLegacyEffort(operation);
   }
 

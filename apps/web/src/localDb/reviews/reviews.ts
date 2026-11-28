@@ -9,6 +9,8 @@ import type {
 } from "../../types";
 import {
   ALL_CARDS_REVIEW_FILTER,
+  CardSuspendedError,
+  isCardEligibleForReview,
   makeTagsReviewFilter,
   matchesDeckFilterDefinition,
   normalizeTagKey,
@@ -22,7 +24,7 @@ import {
   iterateLocalStoredCardsByDueAtMillisAscBefore,
   iterateLocalStoredCardsByFsrsLastReviewedAtMillisBetweenInclusive,
   putCardInTransaction,
-  readActiveStoredCard,
+  readNonDeletedStoredCard,
   requestStoredCard,
   type LocalStoredCard,
 } from "../cards/cards";
@@ -248,7 +250,7 @@ function compareLocalStoredCardsForReviewOrder(
 }
 
 function isLocalStoredCardDue(card: LocalStoredCard, nowTimestamp: number): boolean {
-  if (card.deletedAt !== null) {
+  if (!isCardEligibleForReview(card)) {
     return false;
   }
 
@@ -299,7 +301,7 @@ async function iterateTimedReviewCardsByDueAtMillis(
       return false;
     }
 
-    if (card.deletedAt !== null || card.dueAtMillis === null) {
+    if (!isCardEligibleForReview(card) || card.dueAtMillis === null) {
       return true;
     }
 
@@ -356,7 +358,7 @@ async function iterateRecentlyReviewedDueCards(
     cutoffTimestamp,
     nowTimestamp,
     (card) => {
-      if (card.deletedAt !== null || isRecentlyReviewedDueCard(card, nowTimestamp) === false) {
+      if (!isCardEligibleForReview(card) || isRecentlyReviewedDueCard(card, nowTimestamp) === false) {
         return true;
       }
 
@@ -405,7 +407,7 @@ async function iterateNullDueReviewCards(
       return false;
     }
 
-    if (card.deletedAt !== null || card.dueAt !== null) {
+    if (!isCardEligibleForReview(card) || card.dueAt !== null) {
       return true;
     }
 
@@ -445,7 +447,7 @@ async function iterateMalformedDueAtReviewCards(
   const malformedCards: Array<LocalStoredCard> = [];
 
   await iterateLocalStoredCardsByCreatedAtDesc(database, workspaceId, (card) => {
-    if (card.deletedAt !== null || card.dueAt === null) {
+    if (!isCardEligibleForReview(card) || card.dueAt === null) {
       return true;
     }
 
@@ -546,7 +548,7 @@ async function loadReviewScheduleSummary(
   let nextDueAtMillis: number | null = null;
 
   await iterateLocalStoredCardsByCreatedAtDesc(database, workspaceId, (card) => {
-    if (card.deletedAt !== null || matchesResolvedReviewFilter(card, filterResolution) === false) {
+    if (!isCardEligibleForReview(card) || matchesResolvedReviewFilter(card, filterResolution) === false) {
       return true;
     }
 
@@ -889,14 +891,17 @@ export async function putLocalReview(
       [...reviewEventWriteStores, "cards", "cardTags", "outbox"],
       (transaction, continueRequest) => {
         continueRequest(requestStoredCard(transaction.objectStore("cards"), workspaceId, cardId), (storedCard) => {
-          const existingCard = readActiveStoredCard(storedCard);
-          if (existingCard === null) {
+          const existingCard = readNonDeletedStoredCard(storedCard);
+          if (storedCard === undefined || existingCard === null) {
             throw new Error(`Card not found: ${cardId}`);
+          }
+          if (existingCard.status === "suspended") {
+            throw new CardSuspendedError(cardId);
           }
 
           const review = buildReview(existingCard);
           putReviewEventWithProgressInTransaction(transaction, review.reviewEvent, continueRequest);
-          putCardInTransaction(transaction, workspaceId, review.card, continueRequest);
+          putCardInTransaction(transaction, workspaceId, review.card, storedCard.status, storedCard.canonicalStatus, continueRequest);
           const outbox = transaction.objectStore("outbox");
           outbox.put(review.reviewEventOutboxRecord);
           outbox.put(review.cardOutboxRecord);

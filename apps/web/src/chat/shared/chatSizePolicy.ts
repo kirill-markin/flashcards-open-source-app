@@ -3,7 +3,7 @@ import type { TranslationKey, TranslationValues } from "../../i18n";
 const MEBIBYTE = 1024 * 1024;
 
 // The upload limits mirror apps/backend/src/chatFiles/uploads.ts, which enforces them again.
-export const AI_CHAT_MAXIMUM_FILE_UPLOAD_BYTES = 30 * MEBIBYTE;
+export const AI_CHAT_MAXIMUM_FILE_UPLOAD_BYTES = 100 * MEBIBYTE;
 export const AI_CHAT_MAXIMUM_IMAGE_UPLOAD_BYTES = 10 * MEBIBYTE;
 export const AI_CHAT_MAXIMUM_IMAGE_UPLOADS_PER_TURN_BYTES = 15 * MEBIBYTE;
 export const AI_CHAT_MAXIMUM_UPLOADS_PER_TURN = 10;

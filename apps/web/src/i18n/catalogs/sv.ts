@@ -896,6 +896,8 @@ const svCatalog: TranslationCatalog = {
     subtitle: "Ladda ner ett flyttbart paket för arbetsytan.",
     workspaceUnavailable: "Arbetsytan är inte tillgänglig",
     ankiDeckNameLabel: "Kortlekens namn",
+    ankiIncludeStudyProgress: "Ta med studieframsteg",
+    ankiIncludeStudyProgressDescription: "Exporterar repetitionsschemat och repetitionshistoriken.",
     ankiEmptySelection: "Det finns inga kort att exportera. Välj andra taggar eller lägg till kort.",
     packageDescription: "Förhandsgranska aktiva kort, metadata, taggar och refererad media innan du laddar ner.",
     packageExportSuccess: "Nedladdningen av {{filename}} har startat.",
@@ -941,7 +943,7 @@ const svCatalog: TranslationCatalog = {
       start: "Starta import",
       invalidFile: "”{{file}}” är inte en användbar exportfil från {{source}}. Välj en {{formats}}-fil som inte är tom.",
       otherInvalidFile: "”{{file}}” är inte en fil som stöds. Välj en {{formats}}-fil som inte är tom.",
-      fileTooLarge: "”{{file}}” är större än {{limit}} MiB. Välj en mindre exportfil.",
+      fileTooLarge: "”{{file}}” är större än {{limit}} MB. Välj en mindre exportfil.",
       request: "Importera kort från {{source}} till den här arbetsytan.",
       otherRequest: "Importera kort från de bifogade filerna till den här arbetsytan.",
       chatChanged: "Den aktiva chatten har ändrats. Gå tillbaka till biblioteket och starta importen igen.",
@@ -1348,6 +1350,10 @@ const svCatalog: TranslationCatalog = {
     title: "Kort",
   },
   cardForm: {
+    status: {
+      active: "Aktivt",
+      suspended: "Pausat",
+    },
     actions: {
       back: "Tillbaka",
       delete: "Radera kortet",

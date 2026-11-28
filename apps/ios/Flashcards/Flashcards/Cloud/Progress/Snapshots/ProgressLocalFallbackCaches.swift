@@ -22,12 +22,11 @@ struct ProgressReviewScheduleLocalCacheKey: Hashable, Sendable {
 struct ProgressReviewScheduleLocalCacheEntry: Sendable {
     let key: ProgressReviewScheduleLocalCacheKey
     let reviewSchedule: UserReviewSchedule
-    let pendingOverlayState: ProgressPendingLocalOverlayState
-    let pendingCardTotalDelta: Int
     let localCoverage: ReviewScheduleLocalCoverage
 }
 
 struct ProgressReviewScheduleRenderedServerBase: Sendable {
     let renderedSchedule: UserReviewSchedule
     let sourceState: ProgressSourceState
+    let usesUserWideLocalOverlay: Bool
 }

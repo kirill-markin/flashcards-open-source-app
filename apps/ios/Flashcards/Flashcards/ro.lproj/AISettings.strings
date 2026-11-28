@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "Tip de fișier neacceptat: .%@";
 "ai.attachment.error.cameraUnavailable" = "Camera nu este disponibilă pe acest dispozitiv.";
 "ai.attachment.error.photoUnavailable" = "Accesul la poze nu este disponibil pe acest dispozitiv.";
-"ai.attachment.error.fileTooLarge" = "Fișierul este prea mare. Fișierele pot avea cel mult 30 MB, iar imaginile cel mult 10 MB.";
+"ai.attachment.error.fileTooLarge" = "Fișierul este prea mare. Fișierele pot avea cel mult 100 MB, iar imaginile cel mult 10 MB.";
 "ai.attachment.error.imageEncodeFailed" = "Poza selectată nu a putut fi pregătită.";
 "ai.attachment.error.imageDimensionsInvalid" = "Poza selectată nu a putut fi citită.";
 "ai.attachment.error.tooManyFiles" = "Un mesaj poate include cel mult 10 fișiere și imagini. Elimină câteva dintre ele, apoi încearcă din nou.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "Exportă fișele active, etichetele și fișierele media referite ca flashcards.zip.";
 "settings.workspace.export.package.previewing" = "Se pregătește previzualizarea...";
 "settings.workspace.export.package.preview" = "Previzualizează exportul pachetului";
+"settings.workspace.export.anki.includeStudyProgress" = "Include progresul în învățare";
+"settings.workspace.export.anki.includeStudyProgress.description" = "Exportă programul și istoricul recapitulărilor.";
 "settings.workspace.export.package.metadata.section" = "Metadate";
 "settings.workspace.export.package.metadata.label" = "Etichetă";
 "settings.workspace.export.package.metadata.author" = "Autor";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "Alege fișiere";
 "settings.workspace.import.aiImport.invalidFile" = "„%1$@” nu este un export %2$@ utilizabil. Alege un fișier %3$@ care nu este gol.";
 "settings.workspace.import.aiImport.invalidFileOther" = "„%1$@” nu este un fișier acceptat. Alege un fișier %2$@ care nu este gol.";
-"settings.workspace.import.aiImport.fileTooLarge" = "„%1$@” depășește %2$d MiB. Alege un export mai mic.";
+"settings.workspace.import.aiImport.fileTooLarge" = "„%1$@” depășește %2$d MB. Alege un export mai mic.";
 "settings.workspace.import.aiImport.request" = "Importă fișele din %@ în acest spațiu de lucru.";
 "settings.workspace.import.aiImport.requestOther" = "Importă fișele din fișierele atașate în acest spațiu de lucru.";
 "settings.workspace.import.aiImport.waiting" = "Se așteaptă începerea importului…";

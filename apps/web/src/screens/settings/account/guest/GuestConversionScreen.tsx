@@ -7,7 +7,7 @@ import { bindAcceptedSignIn, consumeAcceptedSignIn, readStoredAcceptedSignIn, re
 import { applyFinalizedGuestConversion, completePendingGuestConversion, probePendingGuestConversion,
   reconcileGuestConversionDrops, resumeGuestAfterCancelledSignIn, resumePendingGuestConversion, retireGuestCredential, verifyRetiredGuestConversion } from "../../../../appData/session/guest/browserGuestConversion";
 import { readPendingGuestConversion, runWithBrowserGuestLock, subscribeToBrowserGuestChanges } from "../../../../appData/session/guest/browserGuestStorage";
-import { captureGuestDemoCards, deleteMergedGuestDemoCards, type GuestDemoCapture } from "../../../../appData/session/guest/demoCardCleanup";
+import { captureGuestDemoCards, type GuestDemoCapture } from "../../../../appData/session/guest/demoCardCleanup";
 import type { GuestUpgradeSelection } from "../../../../apiContracts/guestAuth";
 import { bindGuestStripeCheckout, cancelGuestStripeCheckout } from "../../../../premium/stripeIntent";
 import { useI18n } from "../../../../i18n";
@@ -169,7 +169,7 @@ export function GuestConversionScreen(props: Readonly<{ returnUrl: string }>): R
         await latest.current.refreshLocalData();
         if (demo.current !== null) {
           const capture = demo.current; demo.current = null;
-          try { await deleteMergedGuestDemoCards(result.workspace.workspaceId, capture, latest.current.deleteCardItem); }
+          try { await latest.current.cleanUpMergedGuestDemoCards(result.workspace.workspaceId, capture); }
           catch (failure) { reportCleanupFailure(failure); }
         }
         await latest.current.refreshLocalData();

@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, type Dispatch } from "react";
+import type { ChatFileUploadAccount } from "../../../api/endpoints/chatFileUploads";
 import { BrowserGuestSessionInvalidatedError } from "../../../api/transport/transport";
 import { usePremiumPresenter } from "../../../premium/PremiumProvider";
 import {
@@ -6,6 +7,7 @@ import {
   type IndexedDbOpenRecoveryState,
 } from "../../../appError/AppErrorContext";
 import {
+  bindSessionIdentitySignal,
   getCurrentChatSnapshot,
   startChatRun,
   stopChatRun,
@@ -42,9 +44,10 @@ import {
 } from "../../shared/chatHelpers";
 import {
   findPendingAttachmentLimitViolation,
+  isBinaryPendingAttachment,
   type BinaryPendingAttachment,
 } from "../../attachments/FileAttachment";
-import { uploadPendingAttachments } from "../../attachments/chatAttachmentUploads";
+import { reportChatAttachmentSendRejection, uploadPendingAttachments } from "../../attachments/chatAttachmentUploads";
 import {
   AI_CHAT_MAXIMUM_START_RUN_REQUEST_BYTES,
   CHAT_FILE_UPLOAD_NOT_FOUND_CODE,
@@ -66,6 +69,7 @@ type UseChatSessionActionsParams = Readonly<{
   indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState;
   workspaceId: string | null;
   accountId: string | null;
+  uploadAccount: ChatFileUploadAccount | null;
   isRemoteReady: boolean;
   uiLocale: Locale;
   uiMessages: ChatSessionControllerUiMessages;
@@ -100,6 +104,7 @@ export function useChatSessionActions(
     indexedDbOpenRecoveryState,
     workspaceId,
     accountId,
+    uploadAccount,
     isRemoteReady,
     uiLocale,
     uiMessages,
@@ -131,6 +136,10 @@ export function useChatSessionActions(
     startActiveRunLiveStream,
   } = snapshotSync;
   const requestSequenceRef = useRef<number>(0);
+  const attachmentUploadControllerRef = useRef<AbortController | null>(null);
+  const uploadUserId = uploadAccount?.userId;
+  const uploadAuthKind = uploadAccount?.auth.kind;
+  const uploadGuestGeneration = uploadAccount?.auth.kind === "guest" ? uploadAccount.auth.generation : null;
   const currentAccountIdRef = useRef<string | null>(accountId);
   const currentUiLocaleRef = useRef<Locale>(uiLocale);
   currentUiLocaleRef.current = uiLocale;
@@ -157,6 +166,7 @@ export function useChatSessionActions(
 
   const invalidatePendingActions = useCallback((): void => {
     requestSequenceRef.current += 1;
+    attachmentUploadControllerRef.current?.abort();
   }, []);
 
   useLayoutEffect(() => {
@@ -165,6 +175,10 @@ export function useChatSessionActions(
       invalidatePendingActions();
     }
   }, [accountId, invalidatePendingActions]);
+
+  useLayoutEffect(() => () => {
+    attachmentUploadControllerRef.current?.abort();
+  }, [accountId, workspaceId, uploadUserId, uploadAuthKind, uploadGuestGeneration]);
 
   const getActiveRequestSequence = useCallback((): number => {
     return requestSequenceRef.current;
@@ -354,6 +368,7 @@ export function useChatSessionActions(
 
     if (
       workspaceId === null
+      || uploadAccount === null
       || isRemoteReady === false
       || state.isHistoryLoaded === false
       || state.runState === "running"
@@ -369,6 +384,7 @@ export function useChatSessionActions(
 
     const attachmentLimitViolation = findPendingAttachmentLimitViolation(sendParams.attachments);
     if (attachmentLimitViolation !== null) {
+      reportChatAttachmentSendRejection(sendParams.attachments, attachmentLimitViolation);
       dispatch({
         type: "error_shown",
         message: uiMessages.attachmentLimits[attachmentLimitViolation],
@@ -761,17 +777,38 @@ export function useChatSessionActions(
       }
     };
 
+    const { attachmentUploadController } = sendParams;
+    attachmentUploadControllerRef.current = attachmentUploadController;
+    const uploadBinding = sendParams.attachments.some(isBinaryPendingAttachment)
+      ? bindSessionIdentitySignal(attachmentUploadController.signal)
+      : null;
+    const uploadSignal = uploadBinding?.signal ?? attachmentUploadController.signal;
+    const isDraftRequestCurrent = (): boolean => isRequestSequenceCurrent(requestSequence)
+      && sendParams.isDraftTargetCurrent();
+    const isStagingCurrent = (): boolean => !uploadSignal.aborted && isDraftRequestCurrent();
+    const finishInterruptedStaging = (): SendChatMessageResult => {
+      if (!isDraftRequestCurrent()) {
+        return finishStaleRequest();
+      }
+      dispatch({ type: "error_shown", message: uiMessages.attachmentUploadFailed });
+      return createRejectedSendResult(sessionId);
+    };
     let uploadIdsByAttachment: ReadonlyMap<BinaryPendingAttachment, string>;
     try {
-      uploadIdsByAttachment = await uploadPendingAttachments(sendParams.attachments);
+      if (!isStagingCurrent()) {
+        return finishInterruptedStaging();
+      }
+      uploadIdsByAttachment = await uploadPendingAttachments(
+        sendParams.attachments, uploadAccount, attachmentUploadController.signal, uploadSignal,
+      );
       indexedDbOpenRecoveryState.throwIfFailed();
     } catch (error) {
       if (markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error)) {
         return createRejectedSendResult(state.currentSessionId);
       }
 
-      if (isRequestSequenceCurrent(requestSequence) === false) {
-        return finishStaleRequest();
+      if (!isStagingCurrent()) {
+        return finishInterruptedStaging();
       }
 
       return failAttachmentUploadRequest(
@@ -779,10 +816,15 @@ export function useChatSessionActions(
         sessionId,
         didRecoverSessionIdConflict ? sessionId : state.currentSessionId,
       );
+    } finally {
+      uploadBinding?.dispose();
+      if (attachmentUploadControllerRef.current === attachmentUploadController) {
+        attachmentUploadControllerRef.current = null;
+      }
     }
 
-    if (isRequestSequenceCurrent(requestSequence) === false) {
-      return finishStaleRequest();
+    if (!isStagingCurrent()) {
+      return finishInterruptedStaging();
     }
 
     const startRunContent = buildStartRunContentParts(
@@ -913,6 +955,7 @@ export function useChatSessionActions(
     };
   }, [
     accountId,
+    uploadAccount,
     applyRecoveredSnapshot,
     appendUserMessage,
     dispatch,

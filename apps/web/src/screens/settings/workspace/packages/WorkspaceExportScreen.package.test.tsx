@@ -11,18 +11,26 @@ import type {
   Deck,
   ResetWorkspaceProgressResponse,
   ReviewFilter,
+  WorkspaceAnkiExportRequest,
   WorkspacePackageExportDownloadResult,
   WorkspacePackageExportPreviewResponse,
   WorkspacePackageExportRequest,
   WorkspaceResetProgressPreview,
 } from "../../../../types";
-import { WorkspaceExportScreen } from "./WorkspaceExportScreen";
+import { WorkspaceAnkiExportScreen, WorkspaceExportScreen } from "./WorkspaceExportScreen";
 
 const {
+  downloadWorkspaceAnkiExportMock,
   downloadWorkspacePackageExportMock,
   previewWorkspacePackageExportMock,
   useAppDataMock,
 } = vi.hoisted(() => ({
+  downloadWorkspaceAnkiExportMock: vi.fn<(
+    workspaceId: string,
+    request: WorkspaceAnkiExportRequest,
+    identity: Readonly<{ userId: string }>,
+    signal: AbortSignal,
+  ) => Promise<WorkspacePackageExportDownloadResult>>(),
   downloadWorkspacePackageExportMock: vi.fn<(
     workspaceId: string,
     request: WorkspacePackageExportRequest,
@@ -39,6 +47,7 @@ vi.mock("../../../../api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../api")>();
   return {
     ...actual,
+    downloadWorkspaceAnkiExport: downloadWorkspaceAnkiExportMock,
     downloadWorkspacePackageExport: downloadWorkspacePackageExportMock,
     previewWorkspacePackageExport: previewWorkspacePackageExportMock,
   };
@@ -55,7 +64,7 @@ type Mutable<Type> = {
 type WorkspaceExportScreenHarness = Readonly<{
   getAppData: () => Mutable<AppDataContextValue>;
   getContainer: () => HTMLDivElement;
-  renderScreen: () => Promise<void>;
+  renderScreen: (Screen?: typeof WorkspaceExportScreen) => Promise<void>;
 }>;
 
 function throwNotUsed(functionName: string): never {
@@ -206,6 +215,8 @@ function setupWorkspaceExportScreen(): WorkspaceExportScreenHarness {
     (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     useAppDataMock.mockReset();
     previewWorkspacePackageExportMock.mockReset();
+    downloadWorkspaceAnkiExportMock.mockReset();
+    downloadWorkspaceAnkiExportMock.mockResolvedValue(createExportDownloadResult());
     downloadWorkspacePackageExportMock.mockReset();
     appData = createAppData();
     useAppDataMock.mockReturnValue(appData);
@@ -252,7 +263,7 @@ function setupWorkspaceExportScreen(): WorkspaceExportScreenHarness {
     return container;
   }
 
-  async function renderScreen(): Promise<void> {
+  async function renderScreen(Screen: typeof WorkspaceExportScreen = WorkspaceExportScreen): Promise<void> {
     const currentRoot = root;
     if (currentRoot === null) {
       throw new Error("Workspace export test root is not ready");
@@ -263,7 +274,7 @@ function setupWorkspaceExportScreen(): WorkspaceExportScreenHarness {
         <I18nProvider>
           <AppErrorDialogProvider>
             <MemoryRouter>
-              <WorkspaceExportScreen />
+              <Screen />
             </MemoryRouter>
           </AppErrorDialogProvider>
         </I18nProvider>,
@@ -528,5 +539,73 @@ describe("WorkspaceExportScreen package export", () => {
 
     expect(getContainer().querySelector("[data-testid='workspace-package-export-confirm-button']")).toBeNull();
     expect(downloadWorkspacePackageExportMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("WorkspaceAnkiExportScreen study progress", () => {
+  async function previewAnkiExport(): Promise<void> {
+    await renderScreen(WorkspaceAnkiExportScreen);
+    await clickElement(requireElement("[data-testid='workspace-package-export-button']", HTMLButtonElement));
+    await waitForExportPreview();
+  }
+
+  async function optIntoStudyProgress(): Promise<void> {
+    await clickElement(requireElement("[data-testid='workspace-anki-export-advanced']", HTMLElement));
+    await clickElement(requireElement("[data-testid='workspace-anki-export-study-progress']", HTMLInputElement));
+  }
+
+  it("awaits workspace sync for an opted-in export and defaults off when reopened", async () => {
+    const sync = Promise.withResolvers<void>();
+    const runSync = vi.fn(() => sync.promise);
+    getAppData().runSync = runSync;
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    await previewAnkiExport();
+    await optIntoStudyProgress();
+    await clickElement(requireElement("[data-testid='workspace-package-export-confirm-button']", HTMLButtonElement));
+
+    expect(runSync).toHaveBeenCalledOnce();
+    expect(downloadWorkspaceAnkiExportMock).not.toHaveBeenCalled();
+    await act(async () => sync.resolve());
+    expect(downloadWorkspaceAnkiExportMock).toHaveBeenCalledWith(
+      "workspace-1",
+      expect.objectContaining({ includeStudyProgress: true }),
+      { userId: "user-1", auth: { kind: "registered" } },
+      expect.any(AbortSignal),
+    );
+
+    await renderScreen();
+    await previewAnkiExport();
+    await clickElement(requireElement("[data-testid='workspace-package-export-confirm-button']", HTMLButtonElement));
+    expect(downloadWorkspaceAnkiExportMock).toHaveBeenCalledTimes(2);
+    expect(downloadWorkspaceAnkiExportMock.mock.calls[1]?.[1]).not.toHaveProperty("includeStudyProgress");
+    expect(runSync).toHaveBeenCalledOnce();
+  });
+
+  it("shows a sync failure and leaves the download unstarted", async () => {
+    getAppData().runSync = vi.fn().mockRejectedValue(new Error("Review sync failed."));
+    await previewAnkiExport();
+    await optIntoStudyProgress();
+    await clickElement(requireElement("[data-testid='workspace-package-export-confirm-button']", HTMLButtonElement));
+
+    expect(requireElement("[data-testid='workspace-export-error']", HTMLParagraphElement).textContent).toBeTruthy();
+    expect(downloadWorkspaceAnkiExportMock).not.toHaveBeenCalled();
+  });
+
+  it("cancels the download when the account changes while syncing the same workspace", async () => {
+    const sync = Promise.withResolvers<void>();
+    const runSync = vi.fn((_signal?: AbortSignal) => sync.promise);
+    const appData = getAppData();
+    appData.runSync = runSync;
+    await previewAnkiExport();
+    await optIntoStudyProgress();
+    await clickElement(requireElement("[data-testid='workspace-package-export-confirm-button']", HTMLButtonElement));
+
+    const session = appData.session;
+    if (session === null) throw new Error("Expected the original export session");
+    appData.session = { ...session, userId: "user-2" };
+    await renderScreen(WorkspaceAnkiExportScreen);
+    expect(runSync.mock.calls[0]?.[0]?.aborted).toBe(true);
+    await act(async () => sync.resolve());
+    expect(downloadWorkspaceAnkiExportMock).not.toHaveBeenCalled();
   });
 });

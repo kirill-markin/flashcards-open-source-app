@@ -896,6 +896,8 @@ const faCatalog: TranslationCatalog = {
     subtitle: "بسته‌ای قابل‌حمل برای این فضای کاری دریافت کنید.",
     workspaceUnavailable: "فضای کاری در دسترس نیست",
     ankiDeckNameLabel: "نام دسته",
+    ankiIncludeStudyProgress: "گنجاندن پیشرفت مطالعه",
+    ankiIncludeStudyProgressDescription: "برنامه و تاریخچهٔ مرورها را برون‌بری می‌کند.",
     ankiEmptySelection: "کارتی برای صادر کردن وجود ندارد. برچسب‌های انتخاب‌شده را تغییر دهید یا کارت اضافه کنید.",
     packageDescription: "پیش از دریافت، کارت‌های فعال، فراداده، برچسب‌ها و رسانهٔ ارجاع‌شده را ببینید.",
     packageExportSuccess: "دریافت {{filename}} شروع شد.",
@@ -941,7 +943,7 @@ const faCatalog: TranslationCatalog = {
       start: "شروع درون‌ریزی",
       invalidFile: "«{{file}}» فایل خروجی قابل استفادهٔ {{source}} نیست. یک فایل ‎{{formats}} غیرخالی انتخاب کنید.",
       otherInvalidFile: "«{{file}}» فایل پشتیبانی‌شده‌ای نیست. یک فایل ‎{{formats}} غیرخالی انتخاب کنید.",
-      fileTooLarge: "اندازهٔ «{{file}}» از {{limit}} MiB بیشتر است. فایل خروجی کوچک‌تری انتخاب کنید.",
+      fileTooLarge: "اندازهٔ «{{file}}» از {{limit}} MB بیشتر است. فایل خروجی کوچک‌تری انتخاب کنید.",
       request: "کارت‌ها را از {{source}} به این فضای کاری وارد کن.",
       otherRequest: "کارت‌ها را از فایل‌های پیوست‌شده به این فضای کاری وارد کن.",
       chatChanged: "گفت‌وگوی فعال تغییر کرده است. به کتابخانه برگردید و درون‌ریزی را دوباره شروع کنید.",
@@ -1348,6 +1350,10 @@ const faCatalog: TranslationCatalog = {
     title: "کارت‌ها",
   },
   cardForm: {
+    status: {
+      active: "فعال",
+      suspended: "تعلیق‌شده",
+    },
     actions: {
       back: "بازگشت",
       delete: "حذف کارت",

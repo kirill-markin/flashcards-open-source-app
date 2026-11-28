@@ -22,6 +22,7 @@ import com.flashcardsopensourceapp.data.local.database.entities.CardEntity
 import com.flashcardsopensourceapp.data.local.database.entities.ReviewLogEntity
 import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceEntity
 import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceSchedulerSettingsEntity
+import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.cards.CardDraft
 import com.flashcardsopensourceapp.data.local.model.cards.defaultCardType
 import com.flashcardsopensourceapp.data.local.model.cards.encodeDefaultCardMetadataJson
@@ -76,6 +77,10 @@ internal class CloudIdentityTestEnvironment private constructor(
                 context = context,
                 klass = AppDatabase::class.java
             ).allowMainThreadQueries().build()
+            return open(context = context, database = database)
+        }
+
+        suspend fun open(context: Context, database: AppDatabase): CloudIdentityTestEnvironment {
             val cloudPreferencesStore = CloudPreferencesStore(context = context, database = database)
             val reviewPreferencesStore = SharedPreferencesReviewPreferencesStore(context = context)
             val aiChatPreferencesStore = AiChatPreferencesStore(context = context)
@@ -272,7 +277,8 @@ internal class CloudIdentityTestEnvironment private constructor(
             signedPutUploader = OkHttpSignedPutUploader(okHttpClient = httpClient),
             historyStore = aiChatHistoryStore,
             aiChatPreferencesStore = aiChatPreferencesStore,
-            ownOpenAiKeyStore = createOwnOpenAiKeyStore(context = context)
+            ownOpenAiKeyStore = createOwnOpenAiKeyStore(context = context),
+            analytics = com.flashcardsopensourceapp.core.observability.analytics.NoOpAnalytics
         )
     }
 
@@ -391,7 +397,9 @@ internal class CloudIdentityTestEnvironment private constructor(
                 fsrsDifficulty = null,
                 fsrsLastReviewedAtMillis = null,
                 fsrsScheduledDays = null,
-                deletedAtMillis = null
+                deletedAtMillis = null,
+                status = CardStatus.ACTIVE,
+                lastSyncedOperationId = null
             )
         )
         database.reviewLogDao().insertReviewLog(

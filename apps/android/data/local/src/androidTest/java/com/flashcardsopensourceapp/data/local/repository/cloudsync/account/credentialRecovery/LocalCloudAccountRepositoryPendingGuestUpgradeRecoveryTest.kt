@@ -12,6 +12,7 @@ import com.flashcardsopensourceapp.data.local.cloud.remote.transport.CloudJsonHt
 import com.flashcardsopensourceapp.data.local.cloud.sync.SyncLocalStore
 import com.flashcardsopensourceapp.data.local.database.entities.CardEntity
 import com.flashcardsopensourceapp.data.local.database.entities.SyncStateEntity
+import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.cards.defaultCardType
 import com.flashcardsopensourceapp.data.local.model.cards.encodeDefaultCardMetadataJson
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
@@ -532,7 +533,9 @@ private fun createPendingGuestUpgradeBlockedCard(workspaceId: String): CardEntit
         fsrsDifficulty = null,
         fsrsLastReviewedAtMillis = null,
         fsrsScheduledDays = null,
-        deletedAtMillis = null
+        deletedAtMillis = null,
+        status = CardStatus.ACTIVE,
+        lastSyncedOperationId = null
     )
 }
 

@@ -896,6 +896,8 @@ const swCatalog: TranslationCatalog = {
     subtitle: "Pakua kifurushi kinachohamishika cha nafasi hii ya kazi.",
     workspaceUnavailable: "Nafasi ya kazi haipatikani",
     ankiDeckNameLabel: "Jina la fungu",
+    ankiIncludeStudyProgress: "Jumuisha maendeleo ya kujifunza",
+    ankiIncludeStudyProgressDescription: "Huhamisha ratiba na historia ya marudio.",
     ankiEmptySelection: "Hakuna kadi za kuhamisha. Badilisha lebo ulizochagua au ongeza kadi.",
     packageDescription: "Angalia kadi zinazotumika, metadata, lebo na midia iliyorejelewa kabla ya kupakua.",
     packageExportSuccess: "Upakuaji wa {{filename}} umeanza.",
@@ -941,7 +943,7 @@ const swCatalog: TranslationCatalog = {
       start: "Anza kuingiza",
       invalidFile: "“{{file}}” si faili ya {{source}} inayoweza kutumika. Chagua faili ya {{formats}} isiyo tupu.",
       otherInvalidFile: "“{{file}}” si faili inayotumika. Chagua faili ya {{formats}} isiyo tupu.",
-      fileTooLarge: "“{{file}}” inazidi {{limit}} MiB. Chagua faili ndogo zaidi.",
+      fileTooLarge: "“{{file}}” inazidi {{limit}} MB. Chagua faili ndogo zaidi.",
       request: "Ingiza kadi kutoka {{source}} katika eneo hili la kazi.",
       otherRequest: "Ingiza kadi kutoka kwenye faili zilizoambatishwa katika eneo hili la kazi.",
       chatChanged: "Gumzo linalotumika limebadilika. Rudi kwenye maktaba uanze kuingiza tena.",
@@ -1348,6 +1350,10 @@ const swCatalog: TranslationCatalog = {
     title: "Kadi",
   },
   cardForm: {
+    status: {
+      active: "Inatumika",
+      suspended: "Imesitishwa",
+    },
     actions: {
       back: "Rudi",
       delete: "Futa kadi",

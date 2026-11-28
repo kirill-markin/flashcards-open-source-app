@@ -61,7 +61,8 @@ func makeProgressSnapshot(
 func makeReviewScheduleSnapshot(
     schedule: UserReviewSchedule,
     scopeKey: ReviewScheduleScopeKey,
-    sourceState: ProgressSourceState
+    sourceState: ProgressSourceState,
+    usesUserWideLocalOverlay: Bool
 ) throws -> ReviewScheduleSnapshot {
     try validateReviewSchedule(schedule: schedule, scopeKey: scopeKey)
 
@@ -69,6 +70,7 @@ func makeReviewScheduleSnapshot(
         scopeKey: scopeKey,
         schedule: schedule,
         sourceState: sourceState,
+        usesUserWideLocalOverlay: usesUserWideLocalOverlay,
         isApproximate: sourceState != .serverBase,
         generatedAt: schedule.generatedAt
     )

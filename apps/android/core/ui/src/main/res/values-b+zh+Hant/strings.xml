@@ -2,4 +2,7 @@
 <resources>
     <string name="review_math_render_failed">無法顯示數學公式。</string>
     <string name="markdown_preview_image">圖片</string>
+    <string name="card_review_status">複習狀態</string>
+    <string name="card_review_status_active">啟用</string>
+    <string name="card_review_status_suspended">暫停</string>
 </resources>

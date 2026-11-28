@@ -117,7 +117,7 @@ function isImagePendingAttachment(attachment: BinaryPendingAttachment): boolean 
   return isImageMediaType(attachment.mediaType);
 }
 
-function binaryPendingAttachmentExceedsSizeLimit(attachment: BinaryPendingAttachment): boolean {
+export function binaryPendingAttachmentExceedsSizeLimit(attachment: BinaryPendingAttachment): boolean {
   const sizeLimitBytes = isImagePendingAttachment(attachment)
     ? AI_CHAT_MAXIMUM_IMAGE_UPLOAD_BYTES
     : AI_CHAT_MAXIMUM_FILE_UPLOAD_BYTES;

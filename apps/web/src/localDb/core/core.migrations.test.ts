@@ -36,7 +36,7 @@ type LegacyStoredCard = Omit<
 }>;
 
 const webSyncDatabaseName = "flashcards-web-sync";
-const currentWebSyncDatabaseVersion = 18;
+const currentWebSyncDatabaseVersion = 19;
 const legacyNullDueAtBucketMillis = -1;
 const legacyMalformedDueAtBucketMillis = -2;
 

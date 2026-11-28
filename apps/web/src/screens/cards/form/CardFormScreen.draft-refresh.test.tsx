@@ -37,6 +37,64 @@ async function renderScreenWithIdentitySwitcher(): Promise<void> {
 }
 
 describe("CardFormScreen draft and refresh lifecycle", () => {
+  it("keeps draft text when a sync suspends the card and distinguishes standalone and mixed status edits", async () => {
+    const initialCard = makeCard("Question", "Answer", []);
+    mocks.loadCardByIdMock.mockResolvedValue(initialCard);
+    await renderScreen();
+
+    const front = getContainer().querySelector('[data-testid="card-form-front-text"]');
+    const status = getContainer().querySelector('[data-testid="card-form-status"]');
+    const editWithAi = getContainer().querySelector('[data-testid="card-form-edit-with-ai"]');
+    if (!(front instanceof HTMLTextAreaElement) || !(status instanceof HTMLSelectElement) || !(editWithAi instanceof HTMLButtonElement)) {
+      throw new Error("Card editor controls were not found");
+    }
+    await setTextFieldValueAsync(front, "Unsaved question");
+
+    const suspended: Card = { ...initialCard, status: "suspended" };
+    mocks.loadCardByIdMock.mockResolvedValue(suspended);
+    getAppData().localReadVersion += 1;
+    await renderScreen();
+
+    expect(status.value).toBe("suspended");
+    expect(front.value).toBe("Unsaved question");
+
+    const savedDraft: Card = { ...suspended, frontText: front.value };
+    mocks.updateCardItemMock.mockResolvedValueOnce(savedDraft);
+    await clickElementAsync(editWithAi);
+    expect(mocks.updateCardItemMock).toHaveBeenLastCalledWith(initialCard.cardId, {
+      frontText: "Unsaved question",
+      backText: "Answer",
+    });
+
+    await act(async () => {
+      status.value = "active";
+      status.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    mocks.loadCardByIdMock.mockResolvedValue(savedDraft);
+    getAppData().localReadVersion += 1;
+    await renderScreen();
+    expect(status.value).toBe("active");
+
+    await setTextFieldValueAsync(front, savedDraft.frontText + " ");
+    const reactivated: Card = { ...savedDraft, status: "active" };
+    mocks.updateCardItemMock.mockResolvedValueOnce(reactivated);
+    await clickElementAsync(editWithAi);
+    expect(mocks.updateCardItemMock).toHaveBeenLastCalledWith(initialCard.cardId, { status: "active" });
+
+    await setTextFieldValueAsync(front, "Another question");
+    await act(async () => {
+      status.value = "suspended";
+      status.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    mocks.updateCardItemMock.mockResolvedValueOnce({ ...reactivated, frontText: front.value, status: "suspended" });
+    await clickElementAsync(editWithAi);
+    expect(mocks.updateCardItemMock).toHaveBeenLastCalledWith(initialCard.cardId, {
+      frontText: "Another question",
+      backText: "Answer",
+      status: "suspended",
+    });
+  });
+
   it("waits for sync before reporting an initial cache miss", async () => {
     const syncAttempt = createDeferredPromise<void>();
     const { requireActiveWorkspaceSync } = getAppData();

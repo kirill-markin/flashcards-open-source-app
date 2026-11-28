@@ -1,6 +1,7 @@
 export type TimestampValue = Date | string;
 
 export const imageJpegCardMediaBlobMimeType = "image/jpeg";
+export const mp3MediaAssetMimeType = "audio/mpeg";
 export const passthroughMediaBlobNormalizationVersion = "passthrough-v1";
 export const imageJpegCardMediaBlobNormalizationVersion = "image-jpeg-card-v1";
 export const imageJpegCatalogCoverMediaBlobNormalizationVersion =
@@ -96,7 +97,7 @@ export type CompleteMediaAssetUploadInput = Readonly<{
   lastOperationId: string;
 }>;
 
-export type MediaAssetImageIngestionMetadataInput = Readonly<{
+export type MediaAssetIngestionMetadataInput = Readonly<{
   mediaAssetId: string;
   sourceUrl: string | null;
   createdAt: string;
@@ -104,6 +105,8 @@ export type MediaAssetImageIngestionMetadataInput = Readonly<{
   lastModifiedByReplicaId: string;
   lastOperationId: string;
 }>;
+
+export type MediaAssetImageIngestionMetadataInput = MediaAssetIngestionMetadataInput;
 
 export type NormalizedImageMediaAssetInput = MediaAssetImageIngestionMetadataInput & Readonly<{
   sizeBytes: number;

@@ -415,6 +415,7 @@ export function createCard(overrides?: Partial<Card>): Card {
     frontText: "Front",
     backText: "Back",
     cardType: "basic",
+    status: "active",
     metadata: {
       version: 1,
       source: {

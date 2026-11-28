@@ -10,6 +10,9 @@ extension LocalDatabase {
     func submitReview(workspaceId: String, reviewSubmission: ReviewSubmission) throws -> ReviewSubmissionChange {
         return try self.core.inTransaction {
             let card = try self.cardStore.loadCard(workspaceId: workspaceId, cardId: reviewSubmission.cardId)
+            guard card.isReviewable else {
+                throw LocalStoreError.validation("Suspended cards cannot be reviewed")
+            }
             let schedulerSettings = try self.workspaceSettingsStore.loadWorkspaceSchedulerSettings(workspaceId: workspaceId)
             guard let reviewedAtClient = parseIsoTimestamp(value: reviewSubmission.reviewedAtClient) else {
                 throw LocalStoreError.validation("reviewedAtClient must be a valid ISO timestamp")
@@ -63,6 +66,9 @@ extension LocalDatabase {
                 operationId: cardOperationId,
                 clientUpdatedAt: reviewSubmission.reviewedAtClient,
                 card: updatedCard,
+                statusChange: nil,
+                statusOnly: false,
+                previouslyReviewable: card.isReviewable,
                 isInitialCreate: false,
                 reviewScheduleImpact: true
             )

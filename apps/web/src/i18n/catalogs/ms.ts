@@ -904,6 +904,8 @@ const msCatalog: TranslationCatalog = {
     subtitle: "Muat turun pakej mudah alih untuk ruang kerja ini.",
     workspaceUnavailable: "Ruang kerja tidak tersedia",
     ankiDeckNameLabel: "Nama dek",
+    ankiIncludeStudyProgress: "Sertakan kemajuan belajar",
+    ankiIncludeStudyProgressDescription: "Mengeksport jadual dan sejarah ulang kaji.",
     ankiEmptySelection: "Tiada kad untuk dieksport. Tukar pilihan tag atau tambah kad.",
     packageDescription: "Pratonton kad aktif, metadata, tag dan media yang dirujuk sebelum memuat turun.",
     packageExportSuccess: "Muat turun {{filename}} telah bermula.",
@@ -949,7 +951,7 @@ const msCatalog: TranslationCatalog = {
       start: "Mulakan import",
       invalidFile: "“{{file}}” bukan fail eksport {{source}} yang boleh digunakan. Pilih fail {{formats}} yang tidak kosong.",
       otherInvalidFile: "Fail “{{file}}” tidak disokong. Pilih fail {{formats}} yang tidak kosong.",
-      fileTooLarge: "“{{file}}” melebihi {{limit}} MiB. Pilih fail eksport yang lebih kecil.",
+      fileTooLarge: "“{{file}}” melebihi {{limit}} MB. Pilih fail eksport yang lebih kecil.",
       request: "Import kad daripada {{source}} ke ruang kerja ini.",
       otherRequest: "Import kad daripada fail yang dilampirkan ke ruang kerja ini.",
       chatChanged: "Sembang aktif telah bertukar. Kembali ke Pustaka dan mulakan semula import.",
@@ -1356,6 +1358,10 @@ const msCatalog: TranslationCatalog = {
     title: "Kad",
   },
   cardForm: {
+    status: {
+      active: "Aktif",
+      suspended: "Digantung",
+    },
     actions: {
       back: "Kembali",
       delete: "Padam kad",

@@ -141,6 +141,8 @@ enum AnalyticsEvent: Sendable, Equatable {
     /// so the two stay countable against each other. Build the reason with
     /// `analyticsMediaUploadFailureReason(error:)` rather than choosing one at a call site.
     case mediaUploadFailed(reason: AnalyticsMediaUploadFailureReason)
+    case chatAttachmentSendRejected(reason: AnalyticsChatAttachmentSendRejection)
+    case chatFileUploadAttempted(outcome: AnalyticsChatFileUploadOutcome, sizeBytes: Int?)
     /**
      * One reminder the OS accepted, reported once per distinct scheduled notification.
      *
@@ -345,6 +347,17 @@ enum AnalyticsMediaUploadFailureReason: String, Sendable, Equatable {
     case tooLarge = "too_large"
     case unsupportedType = "unsupported_type"
     case serverError = "server_error"
+}
+
+enum AnalyticsChatAttachmentSendRejection: String, Sendable {
+    case tooManyAttachments = "too_many_attachments"
+    case imagesTooLarge = "images_too_large"
+}
+
+enum AnalyticsChatFileUploadOutcome: String, Sendable, Equatable {
+    case uploaded
+    case selectionFailed = "selection_failed"
+    case uploadFailed = "upload_failed"
 }
 
 enum AnalyticsAuthMethod: String, Sendable, Equatable {
@@ -735,6 +748,10 @@ extension AnalyticsEvent {
             return "media_attached"
         case .mediaUploadFailed:
             return "media_upload_failed"
+        case .chatAttachmentSendRejected:
+            return "chat_attachment_send_rejected"
+        case .chatFileUploadAttempted:
+            return "chat_file_upload_attempted"
         case .notificationScheduled:
             return "notification_scheduled"
         case .notificationOpened:
@@ -898,6 +915,14 @@ extension AnalyticsEvent {
             return ["source": .string(source.rawValue)]
         case .mediaUploadFailed(let reason):
             return ["reason": .string(reason.rawValue)]
+        case .chatAttachmentSendRejected(let reason):
+            return ["reason": .string(reason.rawValue)]
+        case .chatFileUploadAttempted(let outcome, let sizeBytes):
+            var properties: [String: AnalyticsPropertyValue] = ["outcome": .string(outcome.rawValue)]
+            if let sizeBytes {
+                properties["size_bytes"] = .integer(sizeBytes)
+            }
+            return properties
         case .notificationScheduled(let notificationKind), .notificationOpened(let notificationKind):
             return ["notification_kind": .string(notificationKind.rawValue)]
         case .widgetOpened(let widgetSize, let widgetKind):

@@ -13,34 +13,30 @@ extension CardStore {
         workspaceId: String,
         input: CardEditorInput,
         initialMetadata: CardMetadata?,
-        cardId: String?,
+        previousCard: Card?,
         installationId: String,
         operationId: String,
         now: String
     ) throws -> Card {
-        let normalizedInput = CardEditorInput(
-            frontText: input.frontText.trimmingCharacters(in: .whitespacesAndNewlines),
-            backText: input.backText.trimmingCharacters(in: .whitespacesAndNewlines),
-            tags: input.tags
-        )
-        let tagsJson = try self.core.encodeJsonString(value: normalizedInput.tags)
+        let tagsJson = try self.core.encodeJsonString(value: input.tags)
 
-        if let cardId {
-            let currentCard = try self.loadCard(workspaceId: workspaceId, cardId: cardId)
+        if let currentCard = previousCard {
+            let cardId = currentCard.cardId
             let metadataJson = try self.core.encodeJsonString(
-                value: cardMetadataAfterAuthoredEdit(card: currentCard, input: normalizedInput)
+                value: cardMetadataAfterAuthoredEdit(card: currentCard, input: input)
             )
             let updatedRows = try self.core.execute(
                 sql: """
                 UPDATE cards
-                SET front_text = ?, back_text = ?, tags_json = ?, metadata_json = ?, client_updated_at = ?, last_modified_by_replica_id = ?, last_operation_id = ?, updated_at = ?
+                SET front_text = ?, back_text = ?, tags_json = ?, metadata_json = ?, status = COALESCE(?, status), client_updated_at = ?, last_modified_by_replica_id = ?, last_operation_id = ?, updated_at = ?
                 WHERE workspace_id = ? AND card_id = ? AND deleted_at IS NULL
                 """,
                 values: [
-                    .text(normalizedInput.frontText),
-                    .text(normalizedInput.backText),
+                    .text(input.frontText),
+                    .text(input.backText),
                     .text(tagsJson),
                     .text(metadataJson),
+                    input.statusChange.map { .text($0.rawValue) } ?? .null,
                     .text(now),
                     .text(installationId),
                     .text(operationId),
@@ -57,7 +53,7 @@ extension CardStore {
             try self.replaceCardTagsReadModel(
                 workspaceId: workspaceId,
                 cardId: cardId,
-                tags: normalizedInput.tags
+                tags: input.tags
             )
 
             return try self.loadCard(workspaceId: workspaceId, cardId: cardId)
@@ -92,15 +88,16 @@ extension CardStore {
                 last_modified_by_replica_id,
                 last_operation_id,
                 updated_at,
+                status,
                 deleted_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, 0, 0, 'new', NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, NULL)
+            VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, 0, 0, 'new', NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL)
             """,
             values: [
                 .text(newCardId),
                 .text(workspaceId),
-                .text(normalizedInput.frontText),
-                .text(normalizedInput.backText),
+                .text(input.frontText),
+                .text(input.backText),
                 .text(basicCardType),
                 .text(metadataJson),
                 .text(tagsJson),
@@ -108,16 +105,36 @@ extension CardStore {
                 .text(now),
                 .text(installationId),
                 .text(operationId),
-                .text(now)
+                .text(now),
+                .text((input.statusChange ?? .active).rawValue)
             ]
         )
         try self.replaceCardTagsReadModel(
             workspaceId: workspaceId,
             cardId: newCardId,
-            tags: normalizedInput.tags
+            tags: input.tags
         )
 
         return try self.loadCard(workspaceId: workspaceId, cardId: newCardId)
+    }
+
+    // The overlay must leave the content stamp available for comparing incoming snapshots.
+    func updateCardStatus(card: Card, input: CardEditorInput, status: CardStatus) throws -> Card {
+        let metadata = cardMetadataAfterAuthoredEdit(card: card, input: input)
+        try self.core.execute(
+            sql: """
+            UPDATE cards
+            SET status = ?, metadata_json = ?
+            WHERE workspace_id = ? AND card_id = ? AND deleted_at IS NULL
+            """,
+            values: [
+                .text(status.rawValue),
+                .text(try self.core.encodeJsonString(value: metadata)),
+                .text(card.workspaceId),
+                .text(card.cardId)
+            ]
+        )
+        return try self.loadCard(workspaceId: card.workspaceId, cardId: card.cardId)
     }
 
     func deleteCard(

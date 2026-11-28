@@ -17,9 +17,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
@@ -288,7 +290,7 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
                 observability = appGraph.observability,
                 onSelectFilter = reviewViewModel::selectFilterForWorkspaceIfUnchanged,
                 onOpenPreview = {
-                    reviewViewModel.refreshPreview()
+                    reviewViewModel.preparePreview()
                     navController.navigate(route = ReviewPreviewDestination.route)
                 },
                 onOpenCurrentCard = { cardId ->
@@ -421,9 +423,14 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
             }
             val uiState by reviewViewModel.uiState.collectAsStateWithLifecycle()
 
+            LaunchedEffect(backStackEntry, reviewViewModel) {
+                backStackEntry.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    reviewViewModel.observePreview()
+                }
+            }
+
             ReviewPreviewRoute(
                 uiState = uiState,
-                onEnsurePreviewStarted = reviewViewModel::ensurePreviewStarted,
                 onLoadNextPreviewPageIfNeeded = reviewViewModel::loadNextPreviewPageIfNeeded,
                 onRetryPreview = reviewViewModel::retryPreview,
                 onOpenCard = { cardId ->

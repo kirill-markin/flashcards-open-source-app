@@ -474,6 +474,7 @@ test("workspace instructions and chat routes require the matching canonical acco
     ["GET", "/chat"],
     ["POST", "/chat"],
     ["POST", "/chat/new"],
+    ["POST", "/chat/files/uploads"],
     ["GET", settingsPath],
     ["POST", settingsPath],
   ] as const;

@@ -896,6 +896,8 @@ const nbCatalog: TranslationCatalog = {
     subtitle: "Last ned en flyttbar pakke for dette arbeidsområdet.",
     workspaceUnavailable: "Arbeidsområdet er utilgjengelig",
     ankiDeckNameLabel: "Navn på kortstokken",
+    ankiIncludeStudyProgress: "Inkluder læringsfremdrift",
+    ankiIncludeStudyProgressDescription: "Eksporterer tidsplanen og historikken for repetisjoner.",
     ankiEmptySelection: "Ingen kort å eksportere. Velg andre tagger eller legg til kort.",
     packageDescription: "Forhåndsvis aktive kort, metadata, tagger og medier det vises til, før du laster ned.",
     packageExportSuccess: "Nedlastingen av {{filename}} er startet.",
@@ -941,7 +943,7 @@ const nbCatalog: TranslationCatalog = {
       start: "Start import",
       invalidFile: "«{{file}}» er ikke en brukbar eksportfil fra {{source}}. Velg en {{formats}}-fil som ikke er tom.",
       otherInvalidFile: "«{{file}}» er ikke en støttet fil. Velg en {{formats}}-fil som ikke er tom.",
-      fileTooLarge: "«{{file}}» er større enn {{limit}} MiB. Velg en mindre eksportfil.",
+      fileTooLarge: "«{{file}}» er større enn {{limit}} MB. Velg en mindre eksportfil.",
       request: "Importer kort fra {{source}} til dette arbeidsområdet.",
       otherRequest: "Importer kort fra de vedlagte filene til dette arbeidsområdet.",
       chatChanged: "Den aktive chatten er endret. Gå tilbake til biblioteket og start importen på nytt.",
@@ -1348,6 +1350,10 @@ const nbCatalog: TranslationCatalog = {
     title: "Kort",
   },
   cardForm: {
+    status: {
+      active: "Aktivt",
+      suspended: "Satt på pause",
+    },
     actions: {
       back: "Tilbake",
       delete: "Slett kortet",

@@ -41,6 +41,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.org.jetbrains.kotlinx.coroutines.android)
     implementation(libs.org.jetbrains.kotlinx.serialization.json)
+    implementation(libs.markdown.parser)
     api(libs.okhttp)
     ksp(libs.androidx.room.compiler)
 

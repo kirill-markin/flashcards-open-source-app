@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "Filtypen stöds inte: .%@";
 "ai.attachment.error.cameraUnavailable" = "Kameran är inte tillgänglig på den här enheten.";
 "ai.attachment.error.photoUnavailable" = "Bildåtkomst är inte tillgänglig på den här enheten.";
-"ai.attachment.error.fileTooLarge" = "Filen är för stor. Filer får vara högst 30 MB och bilder högst 10 MB.";
+"ai.attachment.error.fileTooLarge" = "Filen är för stor. Filer får vara högst 100 MB och bilder högst 10 MB.";
 "ai.attachment.error.imageEncodeFailed" = "Den valda bilden kunde inte förberedas.";
 "ai.attachment.error.imageDimensionsInvalid" = "Den valda bilden kunde inte läsas.";
 "ai.attachment.error.tooManyFiles" = "Ett meddelande kan innehålla högst 10 filer och bilder. Ta bort några av dem och försök igen.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "Exportera aktiva kort, taggar och refererade medier som flashcards.zip.";
 "settings.workspace.export.package.previewing" = "Förhandsvisar...";
 "settings.workspace.export.package.preview" = "Förhandsvisa paketexport";
+"settings.workspace.export.anki.includeStudyProgress" = "Ta med studieframsteg";
+"settings.workspace.export.anki.includeStudyProgress.description" = "Exporterar repetitionsschemat och repetitionshistoriken.";
 "settings.workspace.export.package.metadata.section" = "Metadata";
 "settings.workspace.export.package.metadata.label" = "Etikett";
 "settings.workspace.export.package.metadata.author" = "Författare";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "Välj filer";
 "settings.workspace.import.aiImport.invalidFile" = "”%1$@” är inte en användbar exportfil från %2$@. Välj en %3$@-fil som inte är tom.";
 "settings.workspace.import.aiImport.invalidFileOther" = "”%1$@” är inte en fil som stöds. Välj en %2$@-fil som inte är tom.";
-"settings.workspace.import.aiImport.fileTooLarge" = "”%1$@” är större än %2$d MiB. Välj en mindre exportfil.";
+"settings.workspace.import.aiImport.fileTooLarge" = "”%1$@” är större än %2$d MB. Välj en mindre exportfil.";
 "settings.workspace.import.aiImport.request" = "Importera kort från %@ till den här arbetsytan.";
 "settings.workspace.import.aiImport.requestOther" = "Importera kort från de bifogade filerna till den här arbetsytan.";
 "settings.workspace.import.aiImport.waiting" = "Väntar på att importen ska starta…";

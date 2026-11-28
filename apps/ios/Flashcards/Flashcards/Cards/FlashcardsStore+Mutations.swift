@@ -47,45 +47,47 @@ extension FlashcardsStore {
     }
 
     @discardableResult
-    func saveCard(
-        input: CardEditorInput,
-        editingCardId: String?,
-        mediaAssetIdsReadyForUpload: Set<String>
-    ) throws -> Card {
-        try self.saveCard(
+    func createCard(input: CardEditorInput, mediaAssetIdsReadyForUpload: Set<String>) throws -> Card {
+        let context = try self.requireLocalOutboxMutationContext()
+        let card = try context.database.saveCard(
+            workspaceId: context.workspaceId,
             input: input,
-            editingCardId: editingCardId,
-            observedTags: nil,
+            cardId: nil,
             mediaAssetIdsReadyForUpload: mediaAssetIdsReadyForUpload
         )
+        Analytics.track(.manualCardSaved)
+        try self.finishCardSave(card: card, isCreate: true, changesReviewEligibility: true)
+        return card
     }
 
     @discardableResult
-    func saveCard(
-        input: CardEditorInput,
-        editingCardId: String?,
-        observedTags: [String]?,
-        mediaAssetIdsReadyForUpload: Set<String>
-    ) throws -> Card {
+    func editCard(cardId: String, patch: CardEditorPatch, mediaAssetIdsReadyForUpload: Set<String>) throws -> Card {
         let context = try self.requireLocalOutboxMutationContext()
-        let now = Date()
-        let savedCard = try context.database.saveCard(
+        let card = try context.database.editCard(
             workspaceId: context.workspaceId,
-            input: input,
-            cardId: editingCardId,
-            observedTags: observedTags,
+            cardId: cardId,
+            patch: patch,
             mediaAssetIdsReadyForUpload: mediaAssetIdsReadyForUpload
         )
+        if patch.isEmpty == false {
+            try self.finishCardSave(card: card, isCreate: false, changesReviewEligibility: patch.status != nil)
+        }
+        return card
+    }
+
+    private func finishCardSave(card: Card, isCreate: Bool, changesReviewEligibility: Bool) throws {
+        let now = Date()
         self.reviewRuntime.invalidateReviewSource()
-        if editingCardId == nil {
-            Analytics.track(.manualCardSaved)
+        if isCreate {
             self.handleReviewScheduleLocalCardStateDidChange(now: now)
         } else {
-            self.replaceEditedCardsInMemory(editedCards: [savedCard], now: now)
+            self.replaceEditedCardsInMemory(editedCards: [card], now: now)
+            if changesReviewEligibility {
+                self.handleReviewScheduleLocalCardStateDidChange(now: now)
+            }
         }
         try self.rebuildReviewData(reason: .localCardsChanged, now: now)
         self.triggerCloudSyncIfLinked(trigger: self.localMutationCloudSyncTrigger(now: now))
-        return savedCard
     }
 
     func authorCardEditorManagedImage(
@@ -143,6 +145,13 @@ extension FlashcardsStore {
         return createdCount
     }
 
+    func queueGuestUpgradeDemoCleanup(cleanup: GuestUpgradeDemoCardCleanup) throws {
+        let context = try self.requireLocalOutboxMutationContext()
+        if try context.database.queueGuestUpgradeDemoCleanup(workspaceId: context.workspaceId, cleanup: cleanup) {
+            self.triggerCloudSyncIfLinked(trigger: self.localMutationCloudSyncTrigger(now: Date()))
+        }
+    }
+
     func deleteCard(cardId: String) throws {
         let context = try self.requireLocalOutboxMutationContext()
         let now = Date()
@@ -159,6 +168,9 @@ extension FlashcardsStore {
         let updatedCards = try context.database.updateCards(workspaceId: context.workspaceId, updates: updates)
         self.reviewRuntime.invalidateReviewSource()
         self.replaceEditedCardsInMemory(editedCards: updatedCards, now: now)
+        if updates.contains(where: { $0.input.statusChange != nil }) {
+            self.handleReviewScheduleLocalCardStateDidChange(now: now)
+        }
         try self.rebuildReviewData(reason: .localCardsChanged, now: now)
         self.triggerCloudSyncIfLinked(trigger: self.localMutationCloudSyncTrigger(now: now))
         return updatedCards

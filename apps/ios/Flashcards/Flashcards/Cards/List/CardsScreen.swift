@@ -539,6 +539,8 @@ struct CardsScreen: View {
             observedBackText: card.backText,
             observedTags: card.tags,
             tags: card.tags,
+            status: card.status,
+            observedStatus: card.status,
             mediaAssetIdsReadyForUpload: []
         )
         self.screenErrorMessage = ""
@@ -555,7 +557,8 @@ struct CardsScreen: View {
         CardEditorInput(
             frontText: self.cardFormState.frontText.trimmingCharacters(in: .whitespacesAndNewlines),
             backText: self.cardFormState.backText.trimmingCharacters(in: .whitespacesAndNewlines),
-            tags: self.cardFormState.tags
+            tags: self.cardFormState.tags,
+            statusChange: self.cardFormState.statusChange
         )
     }
 
@@ -585,14 +588,11 @@ struct CardsScreen: View {
         guard self.editorPresentation?.editingCardId != nil else {
             return false
         }
-        guard let editingCard = self.editingCard() else {
+        guard self.editingCard() != nil else {
             return true
         }
 
-        let normalizedInput = self.normalizedCardEditorInput()
-        return normalizedInput.frontText != editingCard.frontText
-            || normalizedInput.backText != editingCard.backText
-            || normalizedInput.tags != editingCard.tags
+        return self.cardFormState.editPatch.isEmpty == false
     }
 
     private func saveEditingCardForAIHandoff() -> AIChatCardReference? {
@@ -601,13 +601,10 @@ struct CardsScreen: View {
             return nil
         }
 
-        let normalizedInput = self.normalizedCardEditorInput()
-
         do {
-            let savedCard = try store.saveCard(
-                input: normalizedInput,
-                editingCardId: editingCardId,
-                observedTags: self.cardFormState.observedTags,
+            let savedCard = try store.editCard(
+                cardId: editingCardId,
+                patch: self.cardFormState.editPatch,
                 mediaAssetIdsReadyForUpload: self.cardFormState.mediaAssetIdsReadyForUpload
             )
             self.screenErrorMessage = ""
@@ -617,8 +614,8 @@ struct CardsScreen: View {
             }
             return AIChatCardReference(
                 cardId: editingCardId,
-                frontText: normalizedInput.frontText,
-                backText: normalizedInput.backText,
+                frontText: savedCard.frontText,
+                backText: savedCard.backText,
                 tags: savedCard.tags
             )
         } catch {
@@ -698,12 +695,18 @@ struct CardsScreen: View {
 
     private func saveCard() {
         do {
-            try store.saveCard(
-                input: self.normalizedCardEditorInput(),
-                editingCardId: self.editorPresentation?.editingCardId,
-                observedTags: self.cardFormState.observedTags,
-                mediaAssetIdsReadyForUpload: self.cardFormState.mediaAssetIdsReadyForUpload
-            )
+            if let cardId = self.editorPresentation?.editingCardId {
+                try store.editCard(
+                    cardId: cardId,
+                    patch: self.cardFormState.editPatch,
+                    mediaAssetIdsReadyForUpload: self.cardFormState.mediaAssetIdsReadyForUpload
+                )
+            } else {
+                try store.createCard(
+                    input: self.normalizedCardEditorInput(),
+                    mediaAssetIdsReadyForUpload: self.cardFormState.mediaAssetIdsReadyForUpload
+                )
+            }
             self.screenErrorMessage = ""
             self.finishCardEditorSession()
             self.editorPresentation = nil
@@ -900,13 +903,13 @@ struct CardRow: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
                     self.tagsLabel
-                    self.dueLabel
+                    self.studyLabel
                 }
                 .fixedSize(horizontal: true, vertical: false)
 
                 VStack(alignment: .leading, spacing: 6) {
                     self.tagsLabel
-                    self.dueLabel
+                    self.studyLabel
                 }
             }
             .labelStyle(.titleAndIcon)
@@ -928,8 +931,11 @@ struct CardRow: View {
         Label(card.tags.isEmpty ? localizedNoTagsLabel() : formatTags(tags: card.tags), systemImage: "tag")
     }
 
-    private var dueLabel: some View {
-        Label(localizedCardDueValue(dueAt: card.dueAt), systemImage: "clock")
+    private var studyLabel: some View {
+        if card.status == .suspended {
+            return Label(localizedCardStatus(.suspended), systemImage: "pause.circle")
+        }
+        return Label(localizedCardDueValue(dueAt: card.dueAt), systemImage: "clock")
     }
 }
 

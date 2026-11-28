@@ -896,6 +896,8 @@ const deCatalog: TranslationCatalog = {
     subtitle: "Lade ein portables Paket für diesen Arbeitsbereich herunter.",
     workspaceUnavailable: "Arbeitsbereich ist nicht verfügbar",
     ankiDeckNameLabel: "Stapelname",
+    ankiIncludeStudyProgress: "Lernfortschritt einschließen",
+    ankiIncludeStudyProgressDescription: "Exportiert den Zeitplan und den Verlauf der Wiederholungen.",
     ankiEmptySelection: "Es gibt keine Karten zum Exportieren. Ändere die Tag-Auswahl oder füge Karten hinzu.",
     packageDescription: "Prüfe aktive Karten, Metadaten, Tags und referenzierte Medien vor dem Download.",
     packageExportSuccess: "Der Download von {{filename}} wurde gestartet.",
@@ -941,7 +943,7 @@ const deCatalog: TranslationCatalog = {
       start: "Import starten",
       invalidFile: "„{{file}}“ ist kein nutzbarer {{source}}-Export. Wähle eine nicht leere {{formats}}-Datei.",
       otherInvalidFile: "„{{file}}“ ist keine unterstützte Datei. Wähle eine nicht leere {{formats}}-Datei.",
-      fileTooLarge: "„{{file}}“ ist größer als {{limit}} MiB. Wähle einen kleineren Export.",
+      fileTooLarge: "„{{file}}“ ist größer als {{limit}} MB. Wähle einen kleineren Export.",
       request: "Importiere Karten aus {{source}} in diesen Arbeitsbereich.",
       otherRequest: "Importiere Karten aus den angehängten Dateien in diesen Arbeitsbereich.",
       chatChanged: "Der aktive Chat hat sich geändert. Kehre zur Bibliothek zurück und starte den Import erneut.",
@@ -1348,6 +1350,10 @@ const deCatalog: TranslationCatalog = {
     title: "Karten",
   },
   cardForm: {
+    status: {
+      active: "Aktiv",
+      suspended: "Ausgesetzt",
+    },
     actions: {
       back: "Zurück",
       delete: "Karte löschen",

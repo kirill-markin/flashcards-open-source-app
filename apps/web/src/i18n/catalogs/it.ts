@@ -896,6 +896,8 @@ const itCatalog: TranslationCatalog = {
     subtitle: "Scarica un pacchetto portabile per quest’area di lavoro.",
     workspaceUnavailable: "Area di lavoro non disponibile",
     ankiDeckNameLabel: "Nome del mazzo",
+    ankiIncludeStudyProgress: "Includi i progressi di studio",
+    ankiIncludeStudyProgressDescription: "Esporta il calendario e la cronologia dei ripassi.",
     ankiEmptySelection: "Non ci sono carte da esportare. Modifica i tag selezionati o aggiungi carte.",
     packageDescription: "Guarda in anteprima carte attive, metadati, tag e media referenziati prima di scaricare.",
     packageExportSuccess: "Download di {{filename}} avviato.",
@@ -941,7 +943,7 @@ const itCatalog: TranslationCatalog = {
       start: "Avvia importazione",
       invalidFile: "«{{file}}» non è un file di esportazione {{source}} utilizzabile. Scegli un file {{formats}} non vuoto.",
       otherInvalidFile: "«{{file}}» non è un file supportato. Scegli un file {{formats}} non vuoto.",
-      fileTooLarge: "«{{file}}» supera {{limit}} MiB. Scegli un file di esportazione più piccolo.",
+      fileTooLarge: "«{{file}}» supera {{limit}} MB. Scegli un file di esportazione più piccolo.",
       request: "Importa le carte da {{source}} in questo spazio di lavoro.",
       otherRequest: "Importa le carte dai file allegati in questo spazio di lavoro.",
       chatChanged: "La chat attiva è cambiata. Torna alla biblioteca e avvia di nuovo l’importazione.",
@@ -1348,6 +1350,10 @@ const itCatalog: TranslationCatalog = {
     title: "Carte",
   },
   cardForm: {
+    status: {
+      active: "Attiva",
+      suspended: "Sospesa",
+    },
     actions: {
       back: "Indietro",
       delete: "Elimina la carta",

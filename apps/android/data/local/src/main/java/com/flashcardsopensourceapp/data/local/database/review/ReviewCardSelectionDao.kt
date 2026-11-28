@@ -13,6 +13,7 @@ interface ReviewCardSelectionDao {
         SELECT * FROM cards INDEXED BY index_cards_workspaceId_fsrsLastReviewedAtMillis_dueAtMillis_createdAtMillis_cardId
         WHERE workspaceId = :workspaceId
             AND deletedAtMillis IS NULL
+            AND status = 'active'
             AND dueAtMillis IS NOT NULL
             AND dueAtMillis <= :nowMillis
             AND fsrsLastReviewedAtMillis IS NOT NULL
@@ -33,6 +34,7 @@ interface ReviewCardSelectionDao {
         SELECT * FROM cards INDEXED BY index_cards_workspaceId_fsrsLastReviewedAtMillis_dueAtMillis_createdAtMillis_cardId
         WHERE workspaceId = :workspaceId
             AND deletedAtMillis IS NULL
+            AND status = 'active'
             AND dueAtMillis IS NOT NULL
             AND dueAtMillis <= :nowMillis
             AND fsrsLastReviewedAtMillis IS NOT NULL
@@ -62,6 +64,7 @@ interface ReviewCardSelectionDao {
         SELECT * FROM cards INDEXED BY index_cards_workspaceId_dueAtMillis_createdAtMillis_cardId
         WHERE workspaceId = :workspaceId
             AND deletedAtMillis IS NULL
+            AND status = 'active'
             AND dueAtMillis IS NOT NULL
             AND dueAtMillis <= :nowMillis
             AND (
@@ -84,6 +87,7 @@ interface ReviewCardSelectionDao {
         SELECT * FROM cards INDEXED BY index_cards_workspaceId_dueAtMillis_createdAtMillis_cardId
         WHERE workspaceId = :workspaceId
             AND deletedAtMillis IS NULL
+            AND status = 'active'
             AND dueAtMillis IS NOT NULL
             AND dueAtMillis <= :nowMillis
             AND (
@@ -115,6 +119,7 @@ interface ReviewCardSelectionDao {
         SELECT * FROM cards INDEXED BY index_cards_workspaceId_dueAtMillis_createdAtMillis_cardId
         WHERE workspaceId = :workspaceId
             AND deletedAtMillis IS NULL
+            AND status = 'active'
             AND dueAtMillis IS NULL
         ORDER BY createdAtMillis ASC, cardId ASC
         LIMIT 1
@@ -127,6 +132,7 @@ interface ReviewCardSelectionDao {
         SELECT * FROM cards INDEXED BY index_cards_workspaceId_dueAtMillis_createdAtMillis_cardId
         WHERE workspaceId = :workspaceId
             AND deletedAtMillis IS NULL
+            AND status = 'active'
             AND dueAtMillis IS NULL
             AND EXISTS (
                 SELECT 1

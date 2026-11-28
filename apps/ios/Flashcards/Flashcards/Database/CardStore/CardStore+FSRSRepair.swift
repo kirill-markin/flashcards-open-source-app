@@ -114,6 +114,7 @@ func resetFsrsState(card: Card, updatedAt: String) -> Card {
         cardType: card.cardType,
         metadata: card.metadata,
         tags: card.tags,
+        status: card.status,
         dueAt: nil,
         createdAt: card.createdAt,
         reps: 0,

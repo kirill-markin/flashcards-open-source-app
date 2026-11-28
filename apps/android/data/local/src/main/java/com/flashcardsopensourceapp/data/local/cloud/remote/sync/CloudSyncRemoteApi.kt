@@ -2,7 +2,6 @@ package com.flashcardsopensourceapp.data.local.cloud.remote.sync
 
 import com.flashcardsopensourceapp.core.observability.ClientDeviceType
 import com.flashcardsopensourceapp.core.observability.androidClientOsName
-import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
 import com.flashcardsopensourceapp.data.local.cloud.remote.transport.CloudJsonHttpClient
 import com.flashcardsopensourceapp.data.local.cloud.wire.CloudContractMismatchException
 import com.flashcardsopensourceapp.data.local.cloud.wire.logUnreadableCloudEntitlement
@@ -19,7 +18,9 @@ import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudLong
 import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudNullableString
 import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudObject
 import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudString
+import com.flashcardsopensourceapp.data.local.cloud.wire.toRemoteValue
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudEntitlement
+import com.flashcardsopensourceapp.data.local.model.sync.SyncAction
 import com.flashcardsopensourceapp.data.local.model.sync.SyncEntityType
 import org.json.JSONArray
 import org.json.JSONObject
@@ -93,12 +94,19 @@ data class RemoteReviewHistoryImportResponse(
 
 data class RemotePushOperationResult(
     val operationId: String,
-    val resultingHotChangeId: Long?
-)
+    val resultingHotChangeId: Long?,
+    val entityType: String?,
+    val entityId: String?
+) {
+    constructor(operationId: String, resultingHotChangeId: Long?) : this(operationId, resultingHotChangeId, null, null)
+}
 
 data class RemotePushResponse(
-    val operations: List<RemotePushOperationResult>
-)
+    val operations: List<RemotePushOperationResult>,
+    val operationFailures: Map<String, String>
+) {
+    constructor(operations: List<RemotePushOperationResult>) : this(operations, emptyMap())
+}
 
 internal class CloudSyncRemoteApi(
     private val httpClient: CloudJsonHttpClient,
@@ -111,12 +119,18 @@ internal class CloudSyncRemoteApi(
         workspaceId: String,
         body: JSONObject
     ): RemotePushResponse {
-        val response = httpClient.postJson(
-            baseUrl = apiBaseUrl,
-            path = "/workspaces/$workspaceId/sync/push",
-            authorizationHeader = authorizationHeader,
-            body = withInstallationDeclarations(body = body)
-        )
+        val path = "/workspaces/$workspaceId/sync/push"
+        val declaredBody = withInstallationDeclarations(body = body)
+        val operations = body.getJSONArray("operations")
+        val hasGuardedCleanup = (0 until operations.length()).any { index ->
+            operations.getJSONObject(index).optString("action") == SyncAction.DELETE_GUEST_DEMO.toRemoteValue()
+        }
+        // A refusal can release a first cleanup claim only if this call sent the body once.
+        val response = if (hasGuardedCleanup) {
+            httpClient.postJsonOnce(apiBaseUrl, path, authorizationHeader, declaredBody)
+        } else {
+            httpClient.postJson(apiBaseUrl, path, authorizationHeader, declaredBody)
+        }
         return parseRemotePushResponse(response = response)
     }
 
@@ -254,34 +268,28 @@ internal class CloudSyncRemoteApi(
 
 internal fun parseRemotePushResponse(response: JSONObject): RemotePushResponse {
     val operations = response.requireCloudArray("operations", "push.operations")
-    return RemotePushResponse(
-        operations = buildList {
-            for (index in 0 until operations.length()) {
-                val entry = operations.requireCloudObject(index, "push.operations[$index]")
-                val status = entry.requireCloudString("status", "push.operations[$index].status")
-                if (isAcknowledgedPushStatus(status = status).not()) {
-                    throw CloudRemoteException(
-                        message = "Cloud push failed for operation ${entry.requireCloudString("operationId", "push.operations[$index].operationId")}: ${entry.optCloudStringOrNull("error", "push.operations[$index].error").orEmpty()}",
-                        statusCode = 200,
-                        responseBody = response.toString(),
-                        errorCode = null,
-                        requestId = null,
-                        syncConflict = null,
-                        androidObservationAlreadyCaptured = false
-                    )
-                }
-                add(
-                    RemotePushOperationResult(
-                        operationId = entry.requireCloudString("operationId", "push.operations[$index].operationId"),
-                        resultingHotChangeId = entry.optCloudLongOrNull(
-                            "resultingHotChangeId",
-                            "push.operations[$index].resultingHotChangeId"
-                        )
-                    )
+    val acknowledgements = mutableListOf<RemotePushOperationResult>()
+    val failures = mutableMapOf<String, String>()
+    for (index in 0 until operations.length()) {
+        val fieldPath = "push.operations[$index]"
+        val entry = operations.requireCloudObject(index, fieldPath)
+        val operationId = entry.requireCloudString("operationId", "$fieldPath.operationId")
+        val status = entry.requireCloudString("status", "$fieldPath.status")
+        if (isAcknowledgedPushStatus(status = status)) {
+            acknowledgements.add(
+                RemotePushOperationResult(
+                    operationId = operationId,
+                    resultingHotChangeId = entry.optCloudLongOrNull("resultingHotChangeId", "$fieldPath.resultingHotChangeId"),
+                    entityType = entry.optCloudStringOrNull("entityType", "$fieldPath.entityType"),
+                    entityId = entry.optCloudStringOrNull("entityId", "$fieldPath.entityId")
                 )
-            }
+            )
+        } else {
+            val reason = entry.optCloudStringOrNull("error", "$fieldPath.error")?.takeIf(String::isNotBlank)
+            failures[operationId] = reason ?: "Cloud returned status '$status'."
         }
-    )
+    }
+    return RemotePushResponse(operations = acknowledgements, operationFailures = failures)
 }
 
 private fun parseHotChanges(changes: JSONArray): List<RemoteSyncChange> {

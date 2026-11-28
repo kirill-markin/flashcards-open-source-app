@@ -415,6 +415,8 @@ internal class FakeCloudAccountRepository : CloudAccountRepository {
 
     override suspend fun exportCurrentWorkspacePackage(
         expectedWorkspaceId: String,
+        expectedInstallationId: String,
+        expectedUserId: String,
         format: WorkspacePackageExportFormat,
         request: WorkspacePackageExportRequest,
         destination: File

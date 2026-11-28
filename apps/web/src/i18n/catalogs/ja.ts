@@ -896,6 +896,8 @@ export const jaCatalog = {
     subtitle: "このワークスペース用のポータブルパッケージをダウンロードします。",
     workspaceUnavailable: "ワークスペースを利用できません",
     ankiDeckNameLabel: "デッキ名",
+    ankiIncludeStudyProgress: "学習の進捗を含める",
+    ankiIncludeStudyProgressDescription: "復習のスケジュールと履歴を書き出します。",
     ankiEmptySelection: "エクスポートするカードがありません。選択したタグを変更するか、カードを追加してください。",
     packageDescription: "ダウンロード前に有効なカード、メタデータ、タグ、参照メディアをプレビューします。",
     packageExportSuccess: "{{filename}} のダウンロードを開始しました。",
@@ -941,7 +943,7 @@ export const jaCatalog = {
       start: "インポートを開始",
       invalidFile: "「{{file}}」は使用できる {{source}} のエクスポートファイルではありません。空でない {{formats}} ファイルを選択してください。",
       otherInvalidFile: "「{{file}}」は対応していないファイルです。空でない {{formats}} ファイルを選択してください。",
-      fileTooLarge: "「{{file}}」は {{limit}} MiB を超えています。より小さいエクスポートファイルを選択してください。",
+      fileTooLarge: "「{{file}}」は {{limit}} MB を超えています。より小さいエクスポートファイルを選択してください。",
       request: "{{source}} のカードをこのワークスペースにインポートしてください。",
       otherRequest: "添付したファイルのカードをこのワークスペースにインポートしてください。",
       chatChanged: "使用中のチャットが変わりました。ライブラリに戻り、インポートをやり直してください。",
@@ -1348,6 +1350,10 @@ export const jaCatalog = {
     title: "カード",
   },
   cardForm: {
+    status: {
+      active: "有効",
+      suspended: "一時停止中",
+    },
     actions: {
       back: "戻る",
       delete: "カードを削除",

@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "ଏହି ପ୍ରକାରର ଫାଇଲ୍ ବ୍ୟବହାର କରିହେବ ନାହିଁ: .%@";
 "ai.attachment.error.cameraUnavailable" = "ଏହି ଡିଭାଇସ୍‌ରେ କ୍ୟାମେରା ଉପଲବ୍ଧ ନାହିଁ।";
 "ai.attachment.error.photoUnavailable" = "ଏହି ଡିଭାଇସ୍‌ରେ ଫଟୋଗୁଡ଼ିକୁ ଆକ୍ସେସ୍ କରିହେବ ନାହିଁ।";
-"ai.attachment.error.fileTooLarge" = "ଫାଇଲ୍‌ଟି ବହୁତ ବଡ଼। ଫାଇଲ୍ ସର୍ବାଧିକ 30 MB ଓ ଛବି ସର୍ବାଧିକ 10 MB ହୋଇପାରିବ।";
+"ai.attachment.error.fileTooLarge" = "ଫାଇଲ୍‌ଟି ବହୁତ ବଡ଼। ଫାଇଲ୍ ସର୍ବାଧିକ 100 MB ଓ ଛବି ସର୍ବାଧିକ 10 MB ହୋଇପାରିବ।";
 "ai.attachment.error.imageEncodeFailed" = "ବାଛିଥିବା ଫଟୋ ପ୍ରସ୍ତୁତ କରିହେଲା ନାହିଁ।";
 "ai.attachment.error.imageDimensionsInvalid" = "ବାଛିଥିବା ଫଟୋ ପଢ଼ିହେଲା ନାହିଁ।";
 "ai.attachment.error.tooManyFiles" = "ଗୋଟିଏ ବାର୍ତ୍ତାରେ ଫାଇଲ୍ ଓ ଛବି ମିଶି ସର୍ବାଧିକ 10ଟି ରହିପାରିବ। କିଛି ହଟାଇ ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।";
@@ -756,6 +756,8 @@
 "settings.workspace.export.package.description" = "ସକ୍ରିୟ କାର୍ଡ, ଟ୍ୟାଗ୍ ଓ କାର୍ଡରେ ସନ୍ଦର୍ଭ ଥିବା ମିଡିଆକୁ flashcards.zip ଭାବରେ ରପ୍ତାନି କରନ୍ତୁ।";
 "settings.workspace.export.package.previewing" = "ପୂର୍ବାବଲୋକନ ଲୋଡ୍ ହେଉଛି...";
 "settings.workspace.export.package.preview" = "ରପ୍ତାନି ପ୍ୟାକେଜ୍ ଆଗରୁ ଦେଖନ୍ତୁ";
+"settings.workspace.export.anki.includeStudyProgress" = "ଅଧ୍ୟୟନର ଅଗ୍ରଗତି ସାମିଲ କରନ୍ତୁ";
+"settings.workspace.export.anki.includeStudyProgress.description" = "ପୁନରାବୃତ୍ତିର ସମୟସୂଚୀ ଓ ଇତିହାସ ରପ୍ତାନି କରେ।";
 "settings.workspace.export.package.metadata.section" = "ମେଟାଡାଟା";
 "settings.workspace.export.package.metadata.label" = "ଲେବଲ୍";
 "settings.workspace.export.package.metadata.author" = "ଲେଖକ";
@@ -802,7 +804,7 @@
 "settings.workspace.import.aiImport.choose" = "ଫାଇଲ୍ ବାଛନ୍ତୁ";
 "settings.workspace.import.aiImport.invalidFile" = "“%1$@” ଫାଇଲ୍‌ଟି %2$@ରୁ ରପ୍ତାନି ହୋଇଥିବା ବ୍ୟବହାରଯୋଗ୍ୟ ଫାଇଲ୍ ନୁହେଁ। ଖାଲି ନଥିବା ଏକ %3$@ ଫାଇଲ୍ ବାଛନ୍ତୁ।";
 "settings.workspace.import.aiImport.invalidFileOther" = "“%1$@” ଫାଇଲ୍‌ଟି ଏଠାରେ ସମର୍ଥିତ ନୁହେଁ। ଖାଲି ନଥିବା ଏକ %2$@ ଫାଇଲ୍ ବାଛନ୍ତୁ।";
-"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@”ର ଆକାର %2$d MiBରୁ ଅଧିକ। କମ୍ ଆକାରର ରପ୍ତାନି ତଥ୍ୟ ବ୍ୟବହାର କରନ୍ତୁ।";
+"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@”ର ଆକାର %2$d MBରୁ ଅଧିକ। କମ୍ ଆକାରର ରପ୍ତାନି ତଥ୍ୟ ବ୍ୟବହାର କରନ୍ତୁ।";
 "settings.workspace.import.aiImport.request" = "%@ରୁ ଏହି କାର୍ଯ୍ୟକ୍ଷେତ୍ରକୁ କାର୍ଡ ଆମଦାନି କରନ୍ତୁ।";
 "settings.workspace.import.aiImport.requestOther" = "ସଂଲଗ୍ନ ଫାଇଲ୍‌ରୁ ଏହି କାର୍ଯ୍ୟକ୍ଷେତ୍ରକୁ କାର୍ଡ ଆମଦାନି କରନ୍ତୁ।";
 "settings.workspace.import.aiImport.waiting" = "ଆମଦାନି ଆରମ୍ଭ ହେବାକୁ ଅପେକ୍ଷା କରାଯାଉଛି…";

@@ -17,7 +17,7 @@
     <string name="ai_import_cancel">Cancel import</string>
     <string name="ai_import_brand_invalid_file">“%1$s” isn’t a usable %2$s export. Choose a non-empty %3$s file.</string>
     <string name="ai_import_other_invalid_file">“%1$s” isn’t a supported file. Choose a non-empty %2$s file.</string>
-    <string name="ai_import_file_too_large">“%1$s” exceeds %2$d MiB. Choose a smaller export.</string>
+    <string name="ai_import_file_too_large">“%1$s” exceeds %2$d MB. Choose a smaller export.</string>
     <string name="ai_import_too_many_files">Choose up to %1$d files per import.</string>
     <string name="ai_import_picker_unavailable">No file picker is available on this device.</string>
     <string name="ai_import_brand_prompt">Import cards from %1$s into this workspace.</string>
@@ -174,7 +174,7 @@
     <string name="ai_selected_file_name_unavailable">Selected file name is unavailable.</string>
     <string name="ai_selected_file_type_unsupported">Selected file type is unsupported.</string>
     <string name="ai_selected_file_type_unsupported_with_extension">Unsupported file type: .%1$s</string>
-    <string name="ai_attachment_too_large">This file is too large for AI chat. Files can be at most 30 MB, and images at most 10 MB.</string>
+    <string name="ai_attachment_too_large">This file is too large for AI chat. Files can be at most 100 MB, and images at most 10 MB.</string>
     <string name="ai_attachment_uploads_too_many">A message can carry at most 10 attached files. Send some of them in another message.</string>
     <string name="ai_attachment_images_too_large">The images attached to one message can be at most 15 MB together. Send some of them in another message.</string>
     <string name="ai_attachment_upload_failed">An attached file could not be uploaded. Check your connection and send the message again.</string>

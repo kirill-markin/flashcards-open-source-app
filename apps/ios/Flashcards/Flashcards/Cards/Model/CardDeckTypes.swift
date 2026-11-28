@@ -239,6 +239,11 @@ func decodeCardMetadataWithLegacyDefault<Key: CodingKey>(
     return try container.decode(CardMetadata.self, forKey: key)
 }
 
+enum CardStatus: String, Codable, Hashable, Sendable {
+    case active
+    case suspended
+}
+
 // Keep in sync with apps/backend/src/cards/types.ts::Card, apps/web/src/types.ts::Card, and apps/android/data/local/src/main/java/com/flashcardsopensourceapp/data/local/model/cards/CardModels.kt::CardSummary.
 struct Card: Codable, Identifiable, Hashable, Sendable {
     let cardId: String
@@ -248,6 +253,7 @@ struct Card: Codable, Identifiable, Hashable, Sendable {
     let cardType: String
     let metadata: CardMetadata
     let tags: [String]
+    let status: CardStatus
     let dueAt: String?
     let createdAt: String
     let reps: Int
@@ -268,6 +274,10 @@ struct Card: Codable, Identifiable, Hashable, Sendable {
         cardId
     }
 
+    var isReviewable: Bool {
+        deletedAt == nil && status == .active
+    }
+
     enum CodingKeys: String, CodingKey {
         case cardId
         case workspaceId
@@ -276,6 +286,7 @@ struct Card: Codable, Identifiable, Hashable, Sendable {
         case cardType
         case metadata
         case tags
+        case status
         case dueAt
         case createdAt
         case reps
@@ -301,6 +312,7 @@ struct Card: Codable, Identifiable, Hashable, Sendable {
         cardType: String,
         metadata: CardMetadata,
         tags: [String],
+        status: CardStatus,
         dueAt: String?,
         createdAt: String,
         reps: Int,
@@ -324,6 +336,7 @@ struct Card: Codable, Identifiable, Hashable, Sendable {
         self.cardType = normalizeCardType(cardType: cardType)
         self.metadata = metadata
         self.tags = tags
+        self.status = status
         self.dueAt = dueAt
         self.createdAt = createdAt
         self.reps = reps
@@ -371,6 +384,7 @@ struct Card: Codable, Identifiable, Hashable, Sendable {
             cardType: basicCardType,
             metadata: makeDefaultCardMetadata(createdAt: createdAt),
             tags: tags,
+            status: .active,
             dueAt: dueAt,
             createdAt: createdAt,
             reps: reps,
@@ -404,6 +418,7 @@ struct Card: Codable, Identifiable, Hashable, Sendable {
                 createdAt: createdAt
             ),
             tags: try container.decode([String].self, forKey: .tags),
+            status: try container.decodeIfPresent(CardStatus.self, forKey: .status) ?? .active,
             dueAt: try container.decodeIfPresent(String.self, forKey: .dueAt),
             createdAt: createdAt,
             reps: try container.decode(Int.self, forKey: .reps),

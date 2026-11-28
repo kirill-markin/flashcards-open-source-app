@@ -3,10 +3,10 @@ import type {
   SyncChange,
   WorkspaceSchedulerSettings,
 } from "../../../types";
+import type { CardStatusChanges } from "../../../localDb/cards/workspace/cardStatusSync";
 import type { IndexedDbOpenRecoveryState } from "../../../appError/AppErrorContext";
 
 export type HotSyncEntry = SyncBootstrapEntry | SyncChange;
-export type CardHotSyncEntry = Extract<HotSyncEntry, Readonly<{ entityType: "card" }>>;
 
 export type RemoteSyncFlags = Readonly<{
   didChangeProgressHistory: boolean;
@@ -28,5 +28,6 @@ export type WorkspaceRemoteSyncInput = Readonly<{
   isOnlyWorkspaceForUser: boolean;
   requireWorkspaceSyncNotDiscarded: (workspaceId: string) => void;
   publishWorkspaceSettings: (workspaceId: string, settings: WorkspaceSchedulerSettings) => void;
+  publishCommittedHotChanges: (workspaceId: string, changes: CardStatusChanges) => Promise<void>;
   refreshWorkspaceView: (workspaceId: string) => Promise<void>;
 }>;

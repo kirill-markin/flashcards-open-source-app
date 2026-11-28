@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "Μη υποστηριζόμενος τύπος αρχείου: .%@";
 "ai.attachment.error.cameraUnavailable" = "Η κάμερα δεν είναι διαθέσιμη σε αυτήν τη συσκευή.";
 "ai.attachment.error.photoUnavailable" = "Η πρόσβαση στις φωτογραφίες δεν είναι διαθέσιμη σε αυτήν τη συσκευή.";
-"ai.attachment.error.fileTooLarge" = "Το αρχείο είναι πολύ μεγάλο. Τα αρχεία μπορούν να είναι έως 30 MB και οι εικόνες έως 10 MB.";
+"ai.attachment.error.fileTooLarge" = "Το αρχείο είναι πολύ μεγάλο. Τα αρχεία μπορούν να είναι έως 100 MB και οι εικόνες έως 10 MB.";
 "ai.attachment.error.imageEncodeFailed" = "Η προετοιμασία της επιλεγμένης φωτογραφίας απέτυχε.";
 "ai.attachment.error.imageDimensionsInvalid" = "Η ανάγνωση της επιλεγμένης φωτογραφίας απέτυχε.";
 "ai.attachment.error.tooManyFiles" = "Ένα μήνυμα μπορεί να περιλαμβάνει έως 10 αρχεία και εικόνες. Αφαιρέστε κάποια από αυτά και δοκιμάστε ξανά.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "Εξαγωγή ενεργών καρτών, ετικετών και αναφερόμενων πολυμέσων ως flashcards.zip.";
 "settings.workspace.export.package.previewing" = "Φόρτωση προεπισκόπησης…";
 "settings.workspace.export.package.preview" = "Προεπισκόπηση εξαγωγής πακέτου";
+"settings.workspace.export.anki.includeStudyProgress" = "Συμπερίληψη προόδου μελέτης";
+"settings.workspace.export.anki.includeStudyProgress.description" = "Εξάγει το πρόγραμμα και το ιστορικό επαναλήψεων.";
 "settings.workspace.export.package.metadata.section" = "Μεταδεδομένα";
 "settings.workspace.export.package.metadata.label" = "Ετικέτα";
 "settings.workspace.export.package.metadata.author" = "Συντάκτης";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "Επιλογή αρχείων";
 "settings.workspace.import.aiImport.invalidFile" = "Το «%1$@» δεν είναι χρησιμοποιήσιμο αρχείο εξαγωγής του %2$@. Επιλέξτε ένα αρχείο %3$@ που δεν είναι κενό.";
 "settings.workspace.import.aiImport.invalidFileOther" = "Το «%1$@» δεν είναι υποστηριζόμενο αρχείο. Επιλέξτε ένα αρχείο %2$@ που δεν είναι κενό.";
-"settings.workspace.import.aiImport.fileTooLarge" = "Το «%1$@» υπερβαίνει τα %2$d MiB. Επιλέξτε μικρότερο αρχείο εξαγωγής.";
+"settings.workspace.import.aiImport.fileTooLarge" = "Το «%1$@» υπερβαίνει τα %2$d MB. Επιλέξτε μικρότερο αρχείο εξαγωγής.";
 "settings.workspace.import.aiImport.request" = "Εισήγαγε κάρτες από το %@ σε αυτόν τον χώρο εργασίας.";
 "settings.workspace.import.aiImport.requestOther" = "Εισήγαγε κάρτες από τα συνημμένα αρχεία σε αυτόν τον χώρο εργασίας.";
 "settings.workspace.import.aiImport.waiting" = "Αναμονή για έναρξη της εισαγωγής…";

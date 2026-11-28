@@ -17,7 +17,12 @@ import {
   describeIndexedDbError,
   getFromStore,
   runReadwrite,
+  type StoredDeck,
 } from "../../core/database";
+
+function toDeck({ lastSyncHotChangeId: _lastSyncHotChangeId, ...deck }: StoredDeck): Deck {
+  return deck;
+}
 
 type DeckStatsAccumulator = Readonly<{
   totalCards: number;
@@ -61,13 +66,13 @@ async function iterateDecksByCreatedAtDesc(
         return;
       }
 
-      const deck = cursor.value as Deck;
+      const deck = cursor.value as StoredDeck;
       if (deck.workspaceId !== workspaceId) {
         cursor.continue();
         return;
       }
 
-      const shouldContinue = onDeck(deck);
+      const shouldContinue = onDeck(toDeck(deck));
       if (shouldContinue === false) {
         finish();
         return;
@@ -79,12 +84,12 @@ async function iterateDecksByCreatedAtDesc(
 }
 
 export async function loadDeckRecord(database: IDBDatabase, workspaceId: string, deckId: string): Promise<Deck | null> {
-  const deck = await getFromStore<Deck>(database, "decks", [workspaceId, deckId]);
+  const deck = await getFromStore<StoredDeck>(database, "decks", [workspaceId, deckId]);
   if (deck === undefined || deck.deletedAt !== null) {
     return null;
   }
 
-  return deck;
+  return toDeck(deck);
 }
 
 function emptyDeckStatsAccumulator(): DeckStatsAccumulator {
@@ -220,7 +225,7 @@ export async function replaceDecks(workspaceId: string, decks: ReadonlyArray<Dec
   });
 }
 
-export function putDeckInTransaction(transaction: IDBTransaction, deck: Deck): void {
+export function putDeckInTransaction(transaction: IDBTransaction, deck: StoredDeck): void {
   transaction.objectStore("decks").put(deck);
 }
 

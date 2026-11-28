@@ -291,7 +291,14 @@ extension LocalDatabase {
     /// Applies one bootstrap entry from the hot current-state lane.
     func applySyncBootstrapEntry(workspaceId: String, entry: SyncBootstrapEntry) throws -> SyncApplyResult {
         try self.core.inTransaction {
-            try self.syncApplier.applySyncBootstrapEntry(workspaceId: workspaceId, entry: entry)
+            let result = try self.syncApplier.applySyncBootstrapEntry(workspaceId: workspaceId, entry: entry)
+            if entry.entityType == .card && result.didApply {
+                try self.outboxStore.markRemoteCardRefreshPending(
+                    workspaceId: workspaceId,
+                    reviewScheduleImpact: result.reviewScheduleImpact
+                )
+            }
+            return result
         }
     }
 
@@ -316,7 +323,14 @@ extension LocalDatabase {
     /// and the iOS sync tests that assert hot-state application semantics.
     func applySyncChange(workspaceId: String, change: SyncChange) throws -> SyncApplyResult {
         try self.core.inTransaction {
-            try self.syncApplier.applySyncChange(workspaceId: workspaceId, change: change)
+            let result = try self.syncApplier.applySyncChange(workspaceId: workspaceId, change: change)
+            if change.entityType == .card && result.didApply {
+                try self.outboxStore.markRemoteCardRefreshPending(
+                    workspaceId: workspaceId,
+                    reviewScheduleImpact: result.reviewScheduleImpact
+                )
+            }
+            return result
         }
     }
 

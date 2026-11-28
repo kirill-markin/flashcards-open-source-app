@@ -1,5 +1,9 @@
 package com.flashcardsopensourceapp.data.local.repository.ai
 
+import com.flashcardsopensourceapp.core.observability.analytics.Analytics
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsChatFileUploadOutcome
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.data.local.ai.store.AiChatHistoryStore
 import com.flashcardsopensourceapp.data.local.ai.diagnostics.AiChatDiagnosticsLogger
 import com.flashcardsopensourceapp.data.local.ai.store.AiChatPreferencesStore
@@ -51,11 +55,13 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.CloudGu
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.GuestCloudSessionRestoreResult
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudOperationCoordinator
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.refreshExpiredStoredCloudCredentials
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
+import okhttp3.RequestBody.Companion.asRequestBody
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -82,7 +88,8 @@ class LocalAiChatRepository(
     private val signedPutUploader: SignedPutUploader,
     private val historyStore: AiChatHistoryStore,
     private val aiChatPreferencesStore: AiChatPreferencesStore,
-    private val ownOpenAiKeyStore: OwnOpenAiKeyStore
+    private val ownOpenAiKeyStore: OwnOpenAiKeyStore,
+    private val analytics: Analytics
 ) : AiChatRepository {
     private val customInstructions = AiChatCustomInstructionsCoordinator(
         workspaceDao = database.workspaceDao(),
@@ -645,40 +652,58 @@ class LocalAiChatRepository(
         session: AuthorizedAiChatSession,
         attachment: AiChatAttachment.Binary
     ): String {
-        val bytes = readAttachmentBytes(attachment = attachment)
-        val upload = aiChatRemoteService.createFileUpload(
-            apiBaseUrl = session.apiBaseUrl,
-            authorizationHeader = session.authorizationHeader,
-            fileName = attachment.fileName,
-            mediaType = attachment.mediaType,
-            sizeBytes = bytes.size.toLong()
-        )
-        try {
-            signedPutUploader.uploadSignedPut(
-                url = upload.url,
-                headers = upload.headers,
-                bodyBytes = bytes
-            )
-        } catch (error: IOException) {
-            throw AiChatAttachmentUploadException(
+        var sizeBytes = attachment.sizeBytes
+        val uploadId = try {
+            val file = File(attachment.localFilePath)
+            sizeBytes = withContext(Dispatchers.IO) {
+                if (file.isFile.not()) {
+                    throw AiChatAttachmentFileMissingException(
+                        fileName = attachment.fileName,
+                        cause = FileNotFoundException(file.path)
+                    )
+                }
+                file.length()
+            }
+            val upload = aiChatRemoteService.createFileUpload(
+                apiBaseUrl = session.apiBaseUrl,
+                authorizationHeader = session.authorizationHeader,
                 fileName = attachment.fileName,
-                uploadFailure = error
+                mediaType = attachment.mediaType,
+                sizeBytes = sizeBytes
             )
-        }
-        return upload.uploadId
-    }
-
-    private suspend fun readAttachmentBytes(attachment: AiChatAttachment.Binary): ByteArray {
-        return withContext(Dispatchers.IO) {
             try {
-                File(attachment.localFilePath).readBytes()
-            } catch (error: FileNotFoundException) {
-                throw AiChatAttachmentFileMissingException(
+                signedPutUploader.uploadSignedPut(
+                    url = upload.url,
+                    headers = upload.headers,
+                    body = file.asRequestBody(contentType = null)
+                )
+            } catch (error: IOException) {
+                throw AiChatAttachmentUploadException(
                     fileName = attachment.fileName,
-                    cause = error
+                    uploadFailure = error
                 )
             }
+            upload.uploadId
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            analytics.track(
+                event = AnalyticsEvent.ChatFileUploadAttempted(
+                    outcome = AnalyticsChatFileUploadOutcome.UPLOAD_FAILED,
+                    sizeBytes = sizeBytes,
+                    screen = AnalyticsSurface.AI
+                )
+            )
+            throw error
         }
+        analytics.track(
+            event = AnalyticsEvent.ChatFileUploadAttempted(
+                outcome = AnalyticsChatFileUploadOutcome.UPLOADED,
+                sizeBytes = sizeBytes,
+                screen = AnalyticsSurface.AI
+            )
+        )
+        return uploadId
     }
 
     override fun attachLiveRun(

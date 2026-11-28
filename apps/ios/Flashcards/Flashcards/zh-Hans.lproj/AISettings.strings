@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "不支持的文件类型：.%@";
 "ai.attachment.error.cameraUnavailable" = "相机在此设备上不可用。";
 "ai.attachment.error.photoUnavailable" = "此设备上无法访问照片。";
-"ai.attachment.error.fileTooLarge" = "文件太大。文件最大为 30 MB，图片最大为 10 MB。";
+"ai.attachment.error.fileTooLarge" = "文件太大。文件最大为 100 MB，图片最大为 10 MB。";
 "ai.attachment.error.imageEncodeFailed" = "无法准备所选照片。";
 "ai.attachment.error.imageDimensionsInvalid" = "无法读取所选照片。";
 "ai.attachment.error.tooManyFiles" = "一条消息最多可包含 10 个文件和图片。请移除部分附件，然后重试。";
@@ -756,6 +756,8 @@
 "settings.workspace.export.package.description" = "将活动卡片、标签和引用的媒体导出为 flashcards.zip。";
 "settings.workspace.export.package.previewing" = "正在预览...";
 "settings.workspace.export.package.preview" = "预览包导出";
+"settings.workspace.export.anki.includeStudyProgress" = "包含学习进度";
+"settings.workspace.export.anki.includeStudyProgress.description" = "导出复习计划和复习历史。";
 "settings.workspace.export.package.metadata.section" = "元数据";
 "settings.workspace.export.package.metadata.label" = "标签";
 "settings.workspace.export.package.metadata.author" = "作者";
@@ -802,7 +804,7 @@
 "settings.workspace.import.aiImport.choose" = "选择文件";
 "settings.workspace.import.aiImport.invalidFile" = "“%1$@”不是可用的 %2$@ 导出文件。请选择非空的 %3$@ 文件。";
 "settings.workspace.import.aiImport.invalidFileOther" = "“%1$@”不是受支持的文件。请选择非空的 %2$@ 文件。";
-"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@”超过 %2$d MiB。请选择较小的导出文件。";
+"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@”超过 %2$d MB。请选择较小的导出文件。";
 "settings.workspace.import.aiImport.request" = "请将 %@ 中的卡片导入此工作区。";
 "settings.workspace.import.aiImport.requestOther" = "请将附件文件中的卡片导入此工作区。";
 "settings.workspace.import.aiImport.waiting" = "正在等待开始导入…";

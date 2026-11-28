@@ -896,6 +896,8 @@ const trCatalog: TranslationCatalog = {
     subtitle: "Bu çalışma alanı için taşınabilir bir paket indirin.",
     workspaceUnavailable: "Çalışma alanı kullanılamıyor",
     ankiDeckNameLabel: "Deste adı",
+    ankiIncludeStudyProgress: "Çalışma ilerlemesini dahil et",
+    ankiIncludeStudyProgressDescription: "Tekrar takvimini ve geçmişini dışa aktarır.",
     ankiEmptySelection: "Dışa aktarılacak kart yok. Seçili etiketleri değiştirin veya kart ekleyin.",
     packageDescription: "İndirmeden önce etkin kartları, meta verileri, etiketleri ve başvurulan medyayı önizleyin.",
     packageExportSuccess: "{{filename}} indirmesi başladı.",
@@ -941,7 +943,7 @@ const trCatalog: TranslationCatalog = {
       start: "İçe aktarmayı başlat",
       invalidFile: "“{{file}}” kullanılabilir bir {{source}} dışa aktarma dosyası değil. Boş olmayan bir {{formats}} dosyası seçin.",
       otherInvalidFile: "“{{file}}” desteklenen bir dosya değil. Boş olmayan bir {{formats}} dosyası seçin.",
-      fileTooLarge: "“{{file}}” {{limit}} MiB sınırını aşıyor. Daha küçük bir dışa aktarma dosyası seçin.",
+      fileTooLarge: "“{{file}}” {{limit}} MB sınırını aşıyor. Daha küçük bir dışa aktarma dosyası seçin.",
       request: "{{source}} uygulamasındaki kartları bu çalışma alanına aktar.",
       otherRequest: "Ekli dosyalardaki kartları bu çalışma alanına aktar.",
       chatChanged: "Etkin sohbet değişti. Kitaplığa dönüp içe aktarmayı yeniden başlatın.",
@@ -1348,6 +1350,10 @@ const trCatalog: TranslationCatalog = {
     title: "Kartlar",
   },
   cardForm: {
+    status: {
+      active: "Etkin",
+      suspended: "Askıya alındı",
+    },
     actions: {
       back: "Geri",
       delete: "Kartı sil",

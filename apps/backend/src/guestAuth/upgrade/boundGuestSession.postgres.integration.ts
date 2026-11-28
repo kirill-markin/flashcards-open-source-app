@@ -4,7 +4,7 @@ import test from "node:test";
 import pg from "pg";
 import { unsafeTransaction } from "../../database/unsafe";
 import { applyWorkspaceDatabaseScopeInExecutor, transactionWithUserScope, transactionWithWorkspaceScope, type DatabaseExecutor, type SqlValue } from "../../database";
-import { upsertCardSnapshotInExecutor, submitReview, type CardSnapshotInput } from "../../cards";
+import { getCard, updateCard, upsertCardSnapshotInExecutor, submitReview, type CardSnapshotInput } from "../../cards";
 import { ensureWorkspaceReplicaInExecutor } from "../../sync/identity/replica";
 import { loadUserProgressSeries, loadUserProgressSummary } from "../../progress";
 import { createBrowserGuestSession, loadBrowserGuestSession } from "../browser/session";
@@ -826,6 +826,40 @@ test("new-account binding and legacy explicit merge retain the demo and its revi
     assert.equal(completed.droppedEntities, undefined);
     assert.equal((await ownerPool.query("SELECT card_id FROM content.cards WHERE workspace_id = $1 AND card_id = $2", [guest.workspaceId, snapshot.cardId])).rowCount, 1);
     assert.equal((await ownerPool.query("SELECT review_event_id FROM content.review_events WHERE workspace_id = $1 AND review_event_id = $2", [guest.workspaceId, reviewEventId])).rowCount, 1);
+  });
+});
+
+test("guest merge retains an explicit status order separately from the published card", async () => {
+  await withDemoUpgradeFixture(async ({ guest, replicaId, snapshot, subject, targetUserId, targetWorkspaceId }) => {
+    const before = await getCard(guest.userId, guest.workspaceId, snapshot.cardId);
+    const authoredAt = Date.parse(before.clientUpdatedAt);
+    const statusAt = new Date(authoredAt + 3000).toISOString();
+    const suspended = await updateCard(guest.userId, guest.workspaceId, snapshot.cardId, { status: "suspended" }, {
+      clientUpdatedAt: statusAt, lastModifiedByReplicaId: replicaId, lastOperationId: randomUUID(),
+    });
+    await completeGuestUpgrade(
+      guest.guestToken, subject, { type: "existing", workspaceId: targetWorkspaceId }, UPGRADE_CAPABILITIES,
+    );
+    const transferred = await getCard(targetUserId, targetWorkspaceId, snapshot.cardId);
+    assert.equal(transferred.status, "suspended");
+    assert.equal(transferred.clientUpdatedAt, suspended.clientUpdatedAt);
+    assert.equal(transferred.lastOperationId, before.lastOperationId);
+
+    const intermediateAt = new Date(authoredAt + 2000).toISOString();
+    const updated = await transactionWithWorkspaceScope(
+      { userId: targetUserId, workspaceId: targetWorkspaceId },
+      (executor) => upsertCardSnapshotInExecutor(executor, targetWorkspaceId, {
+        ...snapshot, tags: ["Guest edits"], status: "active",
+      }, {
+        clientUpdatedAt: intermediateAt,
+        lastModifiedByReplicaId: transferred.lastModifiedByReplicaId,
+        lastOperationId: randomUUID(),
+      }),
+    );
+    assert.equal(updated.applied, true);
+    assert.equal(updated.card.status, "suspended");
+    assert.deepEqual(updated.card.tags, ["Guest edits"]);
+    assert.ok(updated.card.clientUpdatedAt > transferred.clientUpdatedAt);
   });
 });
 

@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "మద్దతు లేని ఫైల్ రకం: .%@";
 "ai.attachment.error.cameraUnavailable" = "ఈ పరికరంలో కెమెరా అందుబాటులో లేదు.";
 "ai.attachment.error.photoUnavailable" = "ఈ పరికరంలో ఫొటోల అనుమతి అందుబాటులో లేదు.";
-"ai.attachment.error.fileTooLarge" = "ఫైల్ చాలా పెద్దది. ఫైల్‌లు గరిష్ఠంగా 30 MB, చిత్రాలు గరిష్ఠంగా 10 MB వరకు ఉండవచ్చు.";
+"ai.attachment.error.fileTooLarge" = "ఫైల్ చాలా పెద్దది. ఫైల్‌లు గరిష్ఠంగా 100 MB, చిత్రాలు గరిష్ఠంగా 10 MB వరకు ఉండవచ్చు.";
 "ai.attachment.error.imageEncodeFailed" = "ఎంచుకున్న ఫొటోను సిద్ధం చేయడం విఫలమైంది.";
 "ai.attachment.error.imageDimensionsInvalid" = "ఎంచుకున్న ఫొటోను చదవడం విఫలమైంది.";
 "ai.attachment.error.tooManyFiles" = "ఒక సందేశంలో గరిష్ఠంగా 10 ఫైల్‌లు, చిత్రాలు చేర్చవచ్చు. వాటిలో కొన్నింటిని తీసివేసి, మళ్లీ ప్రయత్నించండి.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "సక్రియ కార్డులు, ట్యాగ్‌లు, సూచించిన మీడియాను flashcards.zipగా ఎగుమతి చేయండి.";
 "settings.workspace.export.package.previewing" = "ప్రివ్యూ సిద్ధం చేస్తోంది...";
 "settings.workspace.export.package.preview" = "ప్యాకేజీ ఎగుమతి ప్రివ్యూ";
+"settings.workspace.export.anki.includeStudyProgress" = "అధ్యయన పురోగతిని చేర్చండి";
+"settings.workspace.export.anki.includeStudyProgress.description" = "పునశ్చరణ షెడ్యూల్‌ను, చరిత్రను ఎగుమతి చేస్తుంది.";
 "settings.workspace.export.package.metadata.section" = "మెటాడేటా";
 "settings.workspace.export.package.metadata.label" = "లేబుల్";
 "settings.workspace.export.package.metadata.author" = "రచయిత";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "ఫైళ్లను ఎంచుకోండి";
 "settings.workspace.import.aiImport.invalidFile" = "“%1$@” ఉపయోగించగల %2$@ ఎగుమతి ఫైల్ కాదు. ఖాళీగా లేని %3$@ ఫైల్‌ను ఎంచుకోండి.";
 "settings.workspace.import.aiImport.invalidFileOther" = "“%1$@” మద్దతు ఉన్న ఫైల్ కాదు. ఖాళీగా లేని %2$@ ఫైల్‌ను ఎంచుకోండి.";
-"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” పరిమాణం %2$d MiB మించిపోయింది. చిన్న ఎగుమతి ఫైల్‌ను ఎంచుకోండి.";
+"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” పరిమాణం %2$d MB మించిపోయింది. చిన్న ఎగుమతి ఫైల్‌ను ఎంచుకోండి.";
 "settings.workspace.import.aiImport.request" = "%@ నుంచి కార్డులను ఈ వర్క్‌స్పేస్‌లోకి దిగుమతి చేయండి.";
 "settings.workspace.import.aiImport.requestOther" = "జతచేసిన ఫైళ్ల నుంచి కార్డులను ఈ వర్క్‌స్పేస్‌లోకి దిగుమతి చేయండి.";
 "settings.workspace.import.aiImport.waiting" = "దిగుమతి ప్రారంభం కోసం వేచి ఉంది…";

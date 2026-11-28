@@ -6,6 +6,7 @@ import {
   type DatabaseExecutor,
   type WorkspaceDatabaseScope,
 } from "../../database";
+import { DatabaseCommitOutcomeUnknownError } from "../../database/transient";
 import {
   addBackendBreadcrumb,
   createBackendObservationScope,
@@ -62,6 +63,7 @@ import {
   uploadTurnChatAttachments,
   type UploadedChatAttachment,
 } from "../../chatFiles";
+import { enqueueFailedChatFileCopies } from "../../chatFiles/cleanup";
 import type {
   ProductAnalyticsClientReportablePlatform,
   ProductAnalyticsDeviceType,
@@ -160,9 +162,8 @@ async function assertChatSessionAcceptsNewTurnsWithExecutor(
  *
  * Attachments, inline or staged uploads, become session files on the branch that inserts a new run, after
  * the refusal, so the turn and its run store references and a replay or a refused turn uploads nothing.
- * Their objects are stored before their rows, so a failure anywhere after the upload, COMMIT included,
- * logs the objects the rollback leaves without a row, because cleanup follows deleted rows and never finds
- * them. A commit with an unknown outcome is logged too; its error class says the rows may exist.
+ * Copies attempted before a turn rolls back enter the deletion queue after the transaction releases
+ * its connection. A commit with an unknown outcome is logged because its rows may exist.
  */
 export async function prepareChatRun(
   userId: string,
@@ -195,6 +196,8 @@ export async function prepareChatRun(
     null,
   );
   let uploadedAttachments: ReadonlyArray<UploadedChatAttachment> = [];
+  const stagedCopyKeys = new Set<string>();
+  let readyToCommit = false;
   return transactionWithWorkspaceScope({ userId, workspaceId }, async (executor) => {
     if (browserGuestTrial !== undefined) {
       await acquireBrowserGuestTrialLifecycleInExecutor(executor, browserGuestTrial);
@@ -237,7 +240,7 @@ export async function prepareChatRun(
       }
     }
 
-    const uploads = await uploadTurnChatAttachments(session.session_id, userId, content, observationScope);
+    const uploads = await uploadTurnChatAttachments(session.session_id, userId, content, observationScope, stagedCopyKeys);
     uploadedAttachments = [...uploads.values()];
     const storedContent = await recordTurnChatAttachmentsWithExecutor(
       executor,
@@ -302,6 +305,7 @@ export async function prepareChatRun(
       "run_started",
     );
 
+    readyToCommit = true;
     return {
       sessionId: session.session_id,
       runId: run.run_id,
@@ -313,8 +317,26 @@ export async function prepareChatRun(
       clientDevice: readChatRunClientDevice(run),
       browserGuestAiTrial: run.browser_guest_ai_trial === true,
     };
-  }).catch((error: unknown) => {
-    logOrphanedChatFileUploads(observationScope, uploadedAttachments, "write_failed", error);
+  }).catch(async (error: unknown) => {
+    const mayHaveCommitted = readyToCommit && error instanceof DatabaseCommitOutcomeUnknownError;
+    if (!mayHaveCommitted && stagedCopyKeys.size > 0) {
+      try {
+        await enqueueFailedChatFileCopies([...stagedCopyKeys], observationScope);
+      } catch (cleanupError) {
+        logOrphanedChatFileUploads(
+          observationScope,
+          [...stagedCopyKeys].map((s3Key) => ({ s3Key })),
+          "write_failed",
+          cleanupError,
+        );
+      }
+    }
+    logOrphanedChatFileUploads(
+      observationScope,
+      uploadedAttachments.filter((attachment) => mayHaveCommitted || !stagedCopyKeys.has(attachment.s3Key)),
+      "write_failed",
+      error,
+    );
     throw error;
   });
 }

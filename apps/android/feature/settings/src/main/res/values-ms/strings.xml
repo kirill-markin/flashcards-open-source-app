@@ -512,6 +512,8 @@
     <string name="settings_export_anki_body">Eksport kad aktif, tag yang disertakan dan media yang dirujuk sebagai kad Anki baharu.</string>
     <string name="settings_export_anki_empty">Tiada kad untuk dieksport. Tambah kad atau tukar pilihan kad, kemudian pratonton sekali lagi.</string>
     <string name="settings_export_anki_deck_name">Nama dek</string>
+    <string name="settings_export_anki_include_study_progress">Sertakan kemajuan belajar</string>
+    <string name="settings_export_anki_include_study_progress_body">Mengeksport jadual dan sejarah ulang kaji.</string>
     <string name="settings_export_anki_save">Simpan flashcards.apkg</string>
     <string name="settings_export_anki_share">Kongsi flashcards.apkg</string>
     <string name="settings_export_package_summary">Eksport pakej ZIP Nibomo</string>

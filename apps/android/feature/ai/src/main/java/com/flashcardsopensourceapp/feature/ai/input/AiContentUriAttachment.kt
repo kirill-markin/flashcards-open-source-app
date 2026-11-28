@@ -113,10 +113,12 @@ internal fun importAiChatDocumentAttachmentFromUri(
     // The staging outlives this screen, so it holds the application context, never the activity.
     val applicationContext = context.applicationContext
     onImportPendingAttachment {
-        makeAiChatDocumentAttachmentFromUri(
-            context = applicationContext,
-            uri = uri,
-            textProvider = textProvider
-        )
+        stageAiChatSelectedDocument(context = applicationContext, uri = uri) {
+            makeAiChatDocumentAttachmentFromUri(
+                context = applicationContext,
+                uri = uri,
+                textProvider = textProvider
+            )
+        }
     }
 }

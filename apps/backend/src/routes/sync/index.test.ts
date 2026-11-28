@@ -317,6 +317,7 @@ test("POST /sync/bootstrap preserves a legacy PostgreSQL workspace ID", async ()
         nextCursor: null,
         hasMore: false,
         bootstrapHotChangeId: 0,
+        observedHotChangeId: 0,
         remoteIsEmpty: true,
       };
     },
@@ -348,6 +349,7 @@ test("POST /sync/bootstrap preserves a legacy PostgreSQL workspace ID", async ()
     nextCursor: null,
     hasMore: false,
     bootstrapHotChangeId: 0,
+    observedHotChangeId: 0,
     remoteIsEmpty: true,
   });
   assert.equal(accessCheckCalls, 1);
@@ -480,6 +482,7 @@ for (const platform of ["ios", "android"] as const) {
         return {
           changes: [],
           nextHotChangeId: 0,
+          observedHotChangeId: 0,
           hasMore: false,
         };
       },
@@ -509,6 +512,7 @@ for (const platform of ["ios", "android"] as const) {
     assert.deepEqual(await response.json(), {
       changes: [],
       nextHotChangeId: 0,
+      observedHotChangeId: 0,
       hasMore: false,
       entitlement: freeEntitlement,
     });
@@ -586,6 +590,7 @@ test("POST /sync/pull binds a legacy guest session to the first mobile platform"
       return {
         changes: [],
         nextHotChangeId: 0,
+        observedHotChangeId: 0,
         hasMore: false,
       };
     },
@@ -616,6 +621,7 @@ test("POST /sync/pull binds a legacy guest session to the first mobile platform"
   assert.deepEqual(await response.json(), {
     changes: [],
     nextHotChangeId: 0,
+    observedHotChangeId: 0,
     hasMore: false,
     entitlement: freeEntitlement,
   });
@@ -644,6 +650,7 @@ test("POST /sync/pull allows signed-in web sync without guest platform binding",
       return {
         changes: [],
         nextHotChangeId: 0,
+        observedHotChangeId: 0,
         hasMore: false,
       };
     },
@@ -673,6 +680,7 @@ test("POST /sync/pull allows signed-in web sync without guest platform binding",
   assert.deepEqual(await response.json(), {
     changes: [],
     nextHotChangeId: 0,
+    observedHotChangeId: 0,
     hasMore: false,
     entitlement: freeEntitlement,
   });
@@ -698,6 +706,7 @@ test("POST /sync/pull omits the entitlement when resolving it fails", async () =
       return {
         changes: [],
         nextHotChangeId: 0,
+        observedHotChangeId: 0,
         hasMore: false,
       };
     },
@@ -732,6 +741,7 @@ test("POST /sync/pull omits the entitlement when resolving it fails", async () =
   assert.deepEqual(responseBody, {
     changes: [],
     nextHotChangeId: 0,
+    observedHotChangeId: 0,
     hasMore: false,
   });
   assert.equal(processCalls, 1);
@@ -770,6 +780,7 @@ test("POST /sync/pull retries transient database failures during request preflig
       return {
         changes: [],
         nextHotChangeId: 7,
+        observedHotChangeId: 7,
         hasMore: false,
       };
     },
@@ -796,6 +807,7 @@ test("POST /sync/pull retries transient database failures during request preflig
   assert.deepEqual(await response.json(), {
     changes: [],
     nextHotChangeId: 7,
+    observedHotChangeId: 7,
     hasMore: false,
     entitlement: freeEntitlement,
   });
@@ -891,6 +903,7 @@ test("POST /sync/bootstrap logs successful pull timing and cursor details", asyn
         nextCursor: "cursor-1",
         hasMore: true,
         bootstrapHotChangeId: 42,
+        observedHotChangeId: 43,
         remoteIsEmpty: false,
       };
     },
@@ -925,6 +938,7 @@ test("POST /sync/bootstrap logs successful pull timing and cursor details", asyn
     nextCursor: "cursor-1",
     hasMore: true,
     bootstrapHotChangeId: 42,
+    observedHotChangeId: 43,
     remoteIsEmpty: false,
   });
   assert.equal(processCalls, 1);
