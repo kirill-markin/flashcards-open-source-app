@@ -31,7 +31,7 @@ struct ThemeSettingsView: View {
                 Section {
                     Text(aiSettingsLocalized(
                         "settings.theme.premiumNote",
-                        "The light theme is available with Premium. Your saved theme returns when Premium is active."
+                        "Light and Automatic are available with Premium. Your saved theme returns when Premium is active."
                     ))
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier(UITestIdentifier.themePremiumNote)

@@ -56,11 +56,11 @@ const koCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "테마",
-    subtitle: "앱의 다크 또는 라이트 모양을 선택하세요.",
+    subtitle: "다크 또는 라이트 모양을 선택하거나 시스템 설정을 따르세요.",
     dark: "다크",
     light: "라이트",
     system: "시스템",
-    premiumNote: "라이트 테마는 Premium에 포함됩니다. Premium이 활성화되면 저장한 선택이 다시 적용됩니다.",
+    premiumNote: "라이트와 시스템은 Premium에 포함됩니다. Premium이 활성화되면 저장한 선택이 다시 적용됩니다.",
   },
   accentColorSettings: {
     title: "강조 색상",

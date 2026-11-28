@@ -56,11 +56,11 @@ const hrCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Tema",
-    subtitle: "Odaberite tamni ili svijetli izgled aplikacije.",
+    subtitle: "Odaberite tamni ili svijetli izgled ili pratite sustav.",
     dark: "Tamna",
     light: "Svijetla",
     system: "Prema sustavu",
-    premiumNote: "Svijetla tema uključena je u Premium. Vaš spremljeni odabir vraća se kada je Premium aktivan.",
+    premiumNote: "Opcije Svijetla i Prema sustavu uključene su u Premium. Vaš spremljeni odabir vraća se kada je Premium aktivan.",
   },
   accentColorSettings: {
     title: "Boja naglaska",

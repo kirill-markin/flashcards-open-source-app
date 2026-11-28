@@ -56,11 +56,11 @@ const daCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Tema",
-    subtitle: "Vælg et mørkt eller lyst udseende til appen.",
+    subtitle: "Vælg et mørkt eller lyst udseende, eller følg systemet.",
     dark: "Mørkt",
     light: "Lyst",
     system: "System",
-    premiumNote: "Det lyse tema er inkluderet i Premium. Dit gemte valg vender tilbage, når Premium er aktivt.",
+    premiumNote: "Lyst og System er inkluderet i Premium. Dit gemte valg vender tilbage, når Premium er aktivt.",
   },
   accentColorSettings: {
     title: "Accentfarve",

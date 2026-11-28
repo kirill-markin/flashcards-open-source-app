@@ -56,11 +56,11 @@ const msCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Tema",
-    subtitle: "Pilih tema gelap atau cerah untuk aplikasi.",
+    subtitle: "Pilih tema gelap atau cerah, atau ikut sistem.",
     dark: "Gelap",
     light: "Cerah",
     system: "Sistem",
-    premiumNote: "Tema cerah disertakan dengan Premium. Pilihan yang anda simpan akan digunakan semula apabila Premium aktif.",
+    premiumNote: "Pilihan Cerah dan Sistem disertakan dengan Premium. Pilihan yang anda simpan akan digunakan semula apabila Premium aktif.",
   },
   accentColorSettings: {
     title: "Warna aksen",

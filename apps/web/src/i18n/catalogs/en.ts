@@ -55,11 +55,11 @@ const enCatalog = {
   },
   themeSettings: {
     title: "Theme",
-    subtitle: "Choose a dark or light look for the app.",
+    subtitle: "Choose a dark or light look, or follow your system.",
     dark: "Dark",
     light: "Light",
     system: "System",
-    premiumNote: "The light theme is included with Premium. Your saved choice returns when Premium is active.",
+    premiumNote: "Light and System are included with Premium. Your saved choice returns when Premium is active.",
   },
   accentColorSettings: {
     title: "Accent color",

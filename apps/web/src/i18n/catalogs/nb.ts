@@ -56,11 +56,11 @@ const nbCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Tema",
-    subtitle: "Velg et mørkt eller lyst utseende for appen.",
+    subtitle: "Velg et mørkt eller lyst utseende, eller følg systemet.",
     dark: "Mørkt",
     light: "Lyst",
     system: "System",
-    premiumNote: "Det lyse temaet er inkludert i Premium. Det lagrede valget ditt kommer tilbake når Premium er aktivt.",
+    premiumNote: "Lyst og System er inkludert i Premium. Det lagrede valget ditt kommer tilbake når Premium er aktivt.",
   },
   accentColorSettings: {
     title: "Aksentfarge",

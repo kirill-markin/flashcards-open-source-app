@@ -56,11 +56,11 @@ const arCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "المظهر",
-    subtitle: "اختر مظهرًا داكنًا أو فاتحًا للتطبيق.",
+    subtitle: "اختر مظهرًا داكنًا أو فاتحًا، أو اتبع النظام.",
     dark: "داكن",
     light: "فاتح",
     system: "النظام",
-    premiumNote: "المظهر الفاتح متاح مع Premium. يعود اختيارك المحفوظ عندما يكون Premium نشطًا.",
+    premiumNote: "خيارا «فاتح» و«النظام» متاحان مع Premium. يعود اختيارك المحفوظ عندما يكون Premium نشطًا.",
   },
   accentColorSettings: {
     title: "لون التمييز",

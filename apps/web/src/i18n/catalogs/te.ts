@@ -56,11 +56,11 @@ const teCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "థీమ్",
-    subtitle: "యాప్ కోసం ముదురు లేదా లేత రూపాన్ని ఎంచుకోండి.",
+    subtitle: "ముదురు లేదా లేత రూపాన్ని ఎంచుకోండి, లేదా సిస్టమ్‌ను అనుసరించండి.",
     dark: "ముదురు",
     light: "లేత",
     system: "సిస్టమ్",
-    premiumNote: "లేత థీమ్ Premiumలో ఉంది. Premium సక్రియంగా ఉన్నప్పుడు మీరు సేవ్ చేసిన ఎంపిక తిరిగి వస్తుంది.",
+    premiumNote: "లేత, సిస్టమ్ ఎంపికలు Premiumలో ఉన్నాయి. Premium సక్రియంగా ఉన్నప్పుడు మీరు సేవ్ చేసిన ఎంపిక తిరిగి వస్తుంది.",
   },
   accentColorSettings: {
     title: "ప్రధాన రంగు",

@@ -56,11 +56,11 @@ const deCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Design",
-    subtitle: "Wähle ein dunkles oder helles Erscheinungsbild für die App.",
+    subtitle: "Wähle ein dunkles oder helles Erscheinungsbild oder folge dem System.",
     dark: "Dunkel",
     light: "Hell",
     system: "System",
-    premiumNote: "Das helle Design ist in Premium enthalten. Deine gespeicherte Auswahl gilt wieder, sobald Premium aktiv ist.",
+    premiumNote: "Hell und System sind in Premium enthalten. Deine gespeicherte Auswahl gilt wieder, sobald Premium aktiv ist.",
   },
   accentColorSettings: {
     title: "Akzentfarbe",
