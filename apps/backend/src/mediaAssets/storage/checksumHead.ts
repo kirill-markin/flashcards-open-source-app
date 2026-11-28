@@ -4,6 +4,7 @@ import {
   type HeadObjectCommandOutput,
 } from "@aws-sdk/client-s3";
 import { createHash } from "node:crypto";
+import { addAbortSignal, Readable } from "node:stream";
 import type { MediaAssetStorageDependencies } from "./contracts";
 
 function isReadableObjectBody(value: unknown): value is AsyncIterable<Uint8Array | string> {
@@ -40,13 +41,16 @@ export async function headMediaObjectWithFullObjectChecksum(
     throw new Error(`S3 get_object did not return a readable body while hashing media object storageKey=${storageKey}.`);
   }
 
+  if (signal !== null && body instanceof Readable) addAbortSignal(signal, body);
   const hash = createHash("sha256");
   let sizeBytes = 0;
   for await (const chunk of body) {
+    signal?.throwIfAborted();
     const bytes = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
     sizeBytes += bytes.byteLength;
     hash.update(bytes);
   }
+  signal?.throwIfAborted();
 
   return {
     $metadata: response.$metadata,

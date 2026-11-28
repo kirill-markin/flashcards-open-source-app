@@ -23,12 +23,14 @@ import type { AppEnv } from "../server/appEnv";
  * Lambda (entrypoints/lambda-chat-live.ts). `CHAT_LIVE_URL` must name this route.
  */
 const openLiveStreams = new Set<PassThrough>();
+let acceptingLiveStreams = true;
 
 /**
  * Ends every open stream, so a stopping server can close. A client sees its stream end without
  * `run_terminal` and attaches again from its cursor, as after the Lambda's connection limit.
  */
 export function endOpenChatLiveStreams(): void {
+  acceptingLiveStreams = false;
   for (const stream of openLiveStreams) {
     stream.end();
   }
@@ -83,6 +85,14 @@ export function createChatLiveRoutes(): Hono<AppEnv> {
         addBackendBreadcrumb(event);
       }
       return context.json(errorResponse.body, errorResponse.statusCode);
+    }
+
+    if (!acceptingLiveStreams) {
+      return context.json({
+        error: "Chat live server is shutting down. Reconnect shortly.",
+        requestId,
+        code: "CHAT_LIVE_SHUTTING_DOWN",
+      }, 503);
     }
 
     const streamScope = createBackendObservationScope(

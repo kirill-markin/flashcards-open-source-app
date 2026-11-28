@@ -1,5 +1,7 @@
 import { S3Client, type S3ClientConfig } from "@aws-sdk/client-s3";
+import { standaloneScheduledJobScope } from "../../deployment/scheduledJobScope";
 import { isStandaloneDeployment, readStandaloneSecretFile } from "../../deployment/standalone";
+import { getS3ErrorStatusCode } from "./errors";
 
 /**
  * `content_read` on the standalone store, which reports no FULL_OBJECT checksum (none on single-part
@@ -99,7 +101,7 @@ export function createMediaAssetsS3Client(
   }
 
   const endpoints = getStandaloneMediaStorageEndpoints();
-  return new S3Client({
+  const client = new S3Client({
     ...options,
     endpoint: purpose === "private" ? endpoints.privateEndpoint : endpoints.publicEndpoint,
     region: endpoints.region,
@@ -109,6 +111,29 @@ export function createMediaAssetsS3Client(
       secretAccessKey: endpoints.secretAccessKey,
     },
   });
+  if (purpose === "private") {
+    // An SDK retry can start after the deadline timer became due but before Node ran it.
+    client.middlewareStack.add(
+      (next) => async (args) => {
+        const scope = standaloneScheduledJobScope.getStore();
+        if (scope === undefined) return next(args);
+        scope.throwIfCanceled();
+        const request = args.request;
+        const mutation = typeof request === "object" && request !== null && "method" in request
+          && request.method !== "GET" && request.method !== "HEAD";
+        if (!mutation) return next(args);
+        try {
+          return await next(args);
+        } catch (error) {
+          const status = getS3ErrorStatusCode(error);
+          if (status === null || status === 408 || status >= 500) scope.recordUncertainStorageMutation();
+          throw error;
+        }
+      },
+      { name: "standaloneScheduledJobDeadline", step: "finalizeRequest", priority: "low" },
+    );
+  }
+  return client;
 }
 
 export function getMediaAssetsS3Client(): S3Client {

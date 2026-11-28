@@ -50,26 +50,55 @@ export function getPublicApiBaseUrl(requestUrl: string): string {
   return stripTrailingSlash(requestOrigin.replace("//auth.", "//api.")) + "/v1";
 }
 
+export function getStandalonePublicAppUrl(): URL {
+  const configured = process.env.PUBLIC_APP_BASE_URL ?? "";
+  const url = URL.parse(configured);
+  if (
+    url === null
+    || configured !== url.origin
+    || (url.protocol !== "https:" && url.protocol !== "http:")
+    || !url.hostname.startsWith("app.")
+    || url.hostname.replace(/\.$/u, "").length <= "app.".length
+    || url.hostname.includes("*")
+    || (url.hostname.replace(/\.$/u, "").endsWith(".localhost")
+      && (url.protocol !== "https:" || !url.hostname.endsWith(".localhost")))
+  ) {
+    throw new Error("PUBLIC_APP_BASE_URL must be a canonical app.<base-domain> origin on standalone.");
+  }
+  return url;
+}
+
 /**
  * Resolves the canonical MCP protected-resource identifier
  * (`https://mcp.<domain>/mcp`) that authorization codes and access tokens must
  * be bound to. The backend validates `oauth_access_tokens.resource` against this
  * exact value (apps/backend/src/mcp/httpApp.ts), so the /authorize endpoint binds the
- * code to it. `MCP_RESOURCE` overrides; otherwise it is derived from the public
- * auth origin by swapping the `auth.` subdomain for `mcp.` and appending `/mcp`.
+ * code to it. Standalone derives the resource from its configured auth host.
  */
 export function getMcpResource(requestUrl: string): string {
+  const standalone = isStandaloneDeployment();
   const configuredValue = process.env.MCP_RESOURCE;
-  if (configuredValue !== undefined && configuredValue !== "") {
+  if (!standalone && configuredValue !== undefined && configuredValue !== "") {
     return stripTrailingSlash(configuredValue);
   }
 
   const authBaseUrl = getPublicAuthBaseUrl(requestUrl);
   const url = new URL(authBaseUrl);
+  if (standalone) {
+    const appHostname = getStandalonePublicAppUrl().hostname.replace(/\.$/u, "");
+    const authOrigin = `https://${appHostname.replace(/^app\./u, "auth.")}`;
+    if (authBaseUrl !== authOrigin) {
+      throw new Error(`PUBLIC_AUTH_BASE_URL must match the standalone app domain at ${authOrigin}.`);
+    }
+  }
   url.hostname = url.hostname.startsWith("auth.")
     ? `mcp.${url.hostname.slice("auth.".length)}`
     : url.hostname;
-  return `${stripTrailingSlash(`${url.protocol}//${url.host}`)}/mcp`;
+  const resource = `${url.protocol}//${url.host}/mcp`;
+  if (standalone && configuredValue && stripTrailingSlash(configuredValue) !== resource) {
+    throw new Error(`MCP_RESOURCE must be ${resource} on standalone or be unset.`);
+  }
+  return resource;
 }
 
 /**
@@ -83,6 +112,9 @@ export function getMcpAlternateResource(): string | null {
   const configuredValue = process.env.MCP_ALTERNATE_RESOURCE;
   if (configuredValue === undefined || configuredValue.trim() === "") {
     return null;
+  }
+  if (isStandaloneDeployment()) {
+    throw new Error("MCP_ALTERNATE_RESOURCE is available only on hosted deployments.");
   }
 
   return stripTrailingSlash(configuredValue.trim());

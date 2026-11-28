@@ -15,7 +15,7 @@ import {
   runGeneratedMediaScheduledWorkloads,
   type GeneratedMediaScheduledWorkloadDependencies,
   type GeneratedMediaScheduledWorkloadInput,
-} from "./lambda-generated-media-promotion";
+} from "./generatedMediaPromotion";
 
 const observationScope = createBackendObservationScope(
   "generated-media-promotion",

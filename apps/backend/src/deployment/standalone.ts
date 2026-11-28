@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { standaloneAiMonthlyMessagesVariableName } from "../billing/limits";
 
 /**
  * `NIBOMO_DEPLOYMENT=standalone` switches this backend into the single-server self-host mode. The
@@ -15,12 +16,13 @@ const awsOnlyVariableNames: ReadonlyArray<string> = [
   "COGNITO_CLIENT_ID",
 ];
 
-/** Secret files this app reads; outside standalone a set one would be ignored, so it is refused. */
-const standaloneSecretFileVariableNames: ReadonlyArray<string> = [
+/** Read only on standalone; outside it a set one would be ignored, so it is refused. */
+const standaloneOnlyVariableNames: ReadonlyArray<string> = [
   "BACKEND_CSRF_SECRET_FILE",
   "BACKEND_CHAT_LIVE_AUTH_SECRET_FILE",
   "MEDIA_ASSETS_S3_SECRET_ACCESS_KEY_FILE",
   "LOCAL_AUTH_PUBLIC_KEY_FILE",
+  standaloneAiMonthlyMessagesVariableName,
 ];
 
 const minimumSecretFileBytes = 32;
@@ -37,9 +39,9 @@ function findAwsOnlyVariableName(): string | undefined {
 function evaluateStandaloneDeployment(): boolean {
   const value = process.env.NIBOMO_DEPLOYMENT;
   if (value === undefined) {
-    const strayFileVariableName = standaloneSecretFileVariableNames.find((name) => process.env[name] !== undefined);
-    if (strayFileVariableName !== undefined) {
-      throw new Error(`${strayFileVariableName} is read only when NIBOMO_DEPLOYMENT=standalone; unset it or set the switch.`);
+    const strayVariableName = standaloneOnlyVariableNames.find((name) => process.env[name] !== undefined);
+    if (strayVariableName !== undefined) {
+      throw new Error(`${strayVariableName} is read only when NIBOMO_DEPLOYMENT=standalone; unset it or set the switch.`);
     }
     return false;
   }

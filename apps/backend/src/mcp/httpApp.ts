@@ -35,11 +35,13 @@ import {
 import { HttpError } from "../shared/errors";
 import { logMcpRequestEvent } from "../server/logging";
 import { getHttpErrorResponseHeaders } from "../server/httpErrorResponseHeaders";
-import { parsePublicOrigin } from "../shared/publicUrls";
+import { isStandaloneDeployment } from "../deployment/standalone";
+import { getConfiguredPublicAppOrigin, parsePublicOrigin } from "../shared/publicUrls";
 import {
   buildMcpProtectedResourceMetadata,
   getAllowedMcpHosts,
   getMcpResourceUrl,
+  getPrimaryMcpHost,
   resolveMcpHost,
 } from "./hosts";
 import { buildMcpBearerChallenge, extractBearerToken } from "./bearerChallenge";
@@ -63,12 +65,17 @@ type McpAppEnv = {
   };
 };
 
-/**
- * Resolves the public base domain from the environment. Backend Lambdas are
- * wired with `MCP_BASE_DOMAIN`, and we fail loudly rather than serve a
- * metadata document pointing at the wrong host.
- */
 function getBaseDomain(): string {
+  if (isStandaloneDeployment()) {
+    const appOrigin = getConfiguredPublicAppOrigin();
+    const appHostname = appOrigin === undefined ? "" : new URL(appOrigin).hostname.replace(/\.$/u, "");
+    const appHostPrefix = "app.";
+    if (!appHostname.startsWith(appHostPrefix) || appHostname.length === appHostPrefix.length) {
+      throw new Error("PUBLIC_APP_BASE_URL must use app.<base-domain> on standalone to derive the MCP host.");
+    }
+    return appHostname.slice(appHostPrefix.length);
+  }
+
   const baseDomain = process.env.MCP_BASE_DOMAIN;
   if (baseDomain === undefined || baseDomain.trim() === "") {
     throw new Error("MCP_BASE_DOMAIN environment variable is required for the MCP handler");
@@ -84,6 +91,7 @@ function getBaseDomain(): string {
  * primary host as the only accepted host.
  */
 function getAlternateMcpHost(): string | null {
+  if (isStandaloneDeployment()) return null;
   const alternateHost = process.env.MCP_ALTERNATE_HOST;
   if (alternateHost === undefined || alternateHost.trim() === "") {
     return null;
@@ -92,12 +100,10 @@ function getAlternateMcpHost(): string | null {
   return alternateHost.trim();
 }
 
-/**
- * The configured MCP host this request arrived on. Anything that is not the
- * primary host or the configured alternate host -- including a missing header
- * and the raw execute-api hostname -- resolves to the primary host, which is
- * what this handler has always served.
- */
+export function getConfiguredPrimaryMcpHost(): string {
+  return getPrimaryMcpHost(getBaseDomain());
+}
+
 function getRequestMcpHost(c: Context, baseDomain: string): string {
   return resolveMcpHost(c.req.header("host"), baseDomain, getAlternateMcpHost());
 }

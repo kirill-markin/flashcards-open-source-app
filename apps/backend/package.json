@@ -7,6 +7,7 @@
     "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
     "build": "npm run clean && tsc",
     "start": "node dist/entrypoints/index.js",
+    "start:standalone": "node dist/entrypoints/standalone.js",
     "lint": "tsc --noEmit",
     "test": "node scripts/run-tests.mjs",
     "test:postgres-integration": "node scripts/run-postgres-integrations.mjs",

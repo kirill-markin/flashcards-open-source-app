@@ -6,7 +6,7 @@ import {
   createBackendObservationScope,
 } from "../observability/runtime";
 import { recordEntitlementChangedAnalytics } from "../productAnalytics/serverFacts/billingFacts";
-import type { AccountKind, EntitlementLimits } from "./limits";
+import { resolveStandaloneEntitlementLimits, type AccountKind, type EntitlementLimits } from "./limits";
 import {
   isEntitlementStatus,
   resolveEntitlement,
@@ -84,26 +84,9 @@ export function resolveAccountKindForSignedInAuth(initiatingAuthIsSignedIn: bool
   return initiatingAuthIsSignedIn ? "account" : "guest";
 }
 
-const standaloneAiMonthlyMessagesVariableName = "NIBOMO_STANDALONE_AI_MONTHLY_MESSAGES";
-
-/** The operator's optional monthly cap on platform-key chat messages per account; unset means uncapped. */
-function readStandaloneAiMonthlyMessages(): number | null {
-  const value = process.env[standaloneAiMonthlyMessagesVariableName];
-  if (value === undefined) {
-    return null;
-  }
-
-  if (!/^[1-9][0-9]*$/.test(value) || !Number.isSafeInteger(Number(value))) {
-    throw new Error(`${standaloneAiMonthlyMessagesVariableName} must be unset or a positive integer, got "${value}".`);
-  }
-
-  return Number(value);
-}
-
 /**
  * A standalone self-host has no billing: every account holds the highest tier for good, and the
- * purchases, grants and cached snapshot are never read. A guest gets no platform-key AI messages, so a
- * public server cannot spend the operator's key on anonymous visitors; its own key still works.
+ * purchases, grants and cached snapshot are never read.
  */
 function resolveStandaloneEntitlement(accountKind: AccountKind): ResolvedEntitlement {
   return {
@@ -114,10 +97,7 @@ function resolveStandaloneEntitlement(accountKind: AccountKind): ResolvedEntitle
     willRenew: false,
     source: "grant",
     winningPurchase: null,
-    limits: {
-      aiMonthlyMessages: accountKind === "guest" ? 0 : readStandaloneAiMonthlyMessages(),
-      aiMonthlyWeightedTokens: null,
-    },
+    limits: resolveStandaloneEntitlementLimits(accountKind),
   };
 }
 

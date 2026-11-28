@@ -108,6 +108,11 @@ async function getPool(): Promise<pg.Pool> {
   return pool;
 }
 
+/** Ends the main pool once its checked-out clients are released, for a long-lived server that is stopping. */
+export async function closeDatabasePool(): Promise<void> {
+  await pool?.end();
+}
+
 async function initializePoolUntilDeadline(
   deadlineAtMs: number,
   abortSignal: AbortSignal,
@@ -147,7 +152,7 @@ function resolveEffectiveDatabaseDeadline(deadlineAtMs: number): number {
     : Math.min(deadlineAtMs, inheritedDeadlineAtMs);
 }
 
-function resolveAmbientDatabaseCallDeadline(): number | undefined {
+export function resolveAmbientDatabaseCallDeadline(): number | undefined {
   const deadlineAtMs = databaseDeadlineStorage.getStore();
   const perCallCapMs = databasePerCallCapStorage.getStore();
   if (perCallCapMs === undefined) {

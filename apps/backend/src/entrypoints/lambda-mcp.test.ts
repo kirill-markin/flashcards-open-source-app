@@ -18,7 +18,7 @@ test("the MCP Lambda entrypoint and the MCP app do not import the backend Hono a
 
   assert.equal(backendAppImportPattern.test(readSource("src/entrypoints/lambda-mcp.ts")), false);
   assert.equal(backendAppImportPattern.test(source), false);
-  assert.match(source, /import \{ parsePublicOrigin \} from "\.\.\/shared\/publicUrls";/);
+  assert.match(source, /import \{[^}]*\bparsePublicOrigin\b[^}]*\} from "\.\.\/shared\/publicUrls";/);
   assert.match(
     source,
     /return parsePublicOrigin\(configuredValue, "PUBLIC_SITE_BASE_URL"\);/,

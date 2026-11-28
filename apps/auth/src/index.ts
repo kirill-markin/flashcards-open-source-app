@@ -3,6 +3,7 @@ import { createApp } from "./app.js";
 import { isStandaloneDeployment } from "./server/deployment.js";
 import { getIdentityProvider } from "./server/identity/identityProvider.js";
 import { getLocalIdentityConfig } from "./server/local/localConfig.js";
+import { getMcpResources, getStandalonePublicAppUrl } from "./server/publicUrls.js";
 import { runWithSocialSourceIp } from "./server/social/requestSource.js";
 
 const validateEnv = (): void => {
@@ -19,17 +20,15 @@ const validateEnv = (): void => {
   }
   if (!isStandaloneDeployment()) return;
 
-  const appOrigin = new URL(process.env.PUBLIC_APP_BASE_URL ?? "").origin;
+  const appOrigin = getStandalonePublicAppUrl().origin;
   if (!(process.env.ALLOWED_REDIRECT_URIS ?? "").split(",").map((value) => value.trim()).includes(appOrigin)) {
     throw new Error(`ALLOWED_REDIRECT_URIS must include the PUBLIC_APP_BASE_URL origin ${appOrigin}.`);
   }
+  getMcpResources(appOrigin);
   if (getIdentityProvider() === "local") getLocalIdentityConfig();
 };
 
-// A misconfigured deployment switch fails at boot rather than on the first request that reads it.
-isStandaloneDeployment();
-
-if (process.env.NODE_ENV !== "development") {
+if (isStandaloneDeployment() || process.env.NODE_ENV !== "development") {
   validateEnv();
 }
 
