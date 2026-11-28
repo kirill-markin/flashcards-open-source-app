@@ -248,6 +248,48 @@ test("startOpenAILoopWithDeps returns hosted output-cap replay and skips functio
   ]);
 });
 
+test("capped wire events with missing output keep recovery and replay the text already streamed", async () => {
+  const incompleteEvent = createResponseIncompleteEvent("max_output_tokens");
+  const { output: _output, ...responseWithoutOutput } = incompleteEvent.response;
+  const withoutOutput = { ...incompleteEvent, response: responseWithoutOutput } as OpenAI.Responses.ResponseIncompleteEvent;
+  const nullOutput = {
+    ...incompleteEvent,
+    response: { ...responseWithoutOutput, output: null },
+  } as unknown as OpenAI.Responses.ResponseIncompleteEvent;
+
+  for (const [stream, partialText] of [
+    [createTerminalEventStream(withoutOutput), null],
+    [createPartialThenIncompleteStream("partial answer", nullOutput), "partial answer"],
+  ] as const) {
+    const { sink, events } = collectEvents();
+    const result = await startOpenAILoopWithDeps(
+      createParams({}),
+      sink,
+      createDependencies(() => stream, async () => {
+        throw new Error("runOneToolCall should not be called");
+      }),
+    );
+
+    assert.equal(result.terminationReason, "provider_incomplete");
+    assert.equal(createPublicTerminalError(result.error, false).code, "CHAT_PROVIDER_OUTPUT_LIMIT_REACHED");
+    assert.deepEqual(events, partialText === null ? [] : [{
+      type: "delta",
+      text: partialText,
+      itemId: "message-1",
+      responseIndex: 0,
+      outputIndex: 0,
+      contentIndex: 0,
+      sequenceNumber: 1,
+    }]);
+    assert.deepEqual(result.openaiItems, partialText === null ? [] : [{
+      type: "message",
+      role: "assistant",
+      status: "incomplete",
+      content: [{ type: "output_text", text: partialText, annotations: [] }],
+    }]);
+  }
+});
+
 test("startOpenAILoopWithDeps recognizes an incomplete SDK final response without executing its function calls", async () => {
   const { sink, events } = collectEvents();
   const { response } = createResponseIncompleteEvent("content_filter");

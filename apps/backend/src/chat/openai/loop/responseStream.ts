@@ -269,6 +269,27 @@ function normalizeFinalResponse(
   };
 }
 
+function restoreIncompleteResponseOutput(
+  response: OpenAI.Responses.Response,
+  streamedText: string,
+): OpenAI.Responses.Response {
+  if (response.output != null) {
+    return response;
+  }
+
+  const output: OpenAI.Responses.Response["output"] = [];
+  if (response.incomplete_details?.reason === "max_output_tokens" && streamedText.length > 0) {
+    output.push({
+      type: "message",
+      id: response.id,
+      role: "assistant",
+      status: "incomplete",
+      content: [{ type: "output_text", text: streamedText, annotations: [] }],
+    });
+  }
+  return { ...response, output };
+}
+
 function getRecoveredSequenceNumber(
   outputIndex: number,
   sequenceByOutputIndex: ReadonlyMap<number, number>,
@@ -298,7 +319,7 @@ function createIncompleteModelCallResult(
   // A capped answer can be replayed without its unfinished tool calls. Other terminal payloads
   // can include provider-filtered material, so only their prior turn context is replayed.
   const replayItems = reason === "max_output_tokens" && streamedText.length > 0
-    ? (response.output ?? []).filter((item) =>
+    ? response.output.filter((item) =>
       item.type === "message"
       || ((item.type === "reasoning" || item.type === "compaction")
         && typeof item.encrypted_content === "string"
@@ -465,13 +486,14 @@ export async function collectResponseStream(
   }
 
   const streamDiagnostics = toStreamDiagnostics(streamCounters, streamedText.length);
-  const response = await getFinalResponseFromStream(
+  const observedResponse = await getFinalResponseFromStream(
     params.stream,
     completedResponse,
     params.signal,
     streamDiagnostics,
   );
-  const isIncomplete = streamCounters.sawIncompleteEvent || response.status === "incomplete";
+  const isIncomplete = streamCounters.sawIncompleteEvent || observedResponse.status === "incomplete";
+  const response = isIncomplete ? restoreIncompleteResponseOutput(observedResponse, streamedText) : observedResponse;
   if (isIncomplete) {
     const reason = response.incomplete_details?.reason;
     if (!params.userSuppliedKey) {
