@@ -26,7 +26,9 @@ docker compose --project-name nibomo-selfhost \
 
 ## Local smoke test
 
-Run from an isolated test checkout with Docker and the [repository's Node.js version](../../.nvmrc).
+Run from an isolated test checkout with the [self-hosting installation tools](../self-hosting.md)
+and the [repository's Node.js version](../../.nvmrc). The smoke overlay requires
+Docker Compose v2.24.4 or later for [`!override`](https://docs.docker.com/reference/compose-file/merge/#replace-value).
 
 ```bash
 SELFHOST_SMOKE=1 make selfhost-setup selfhost-up selfhost-smoke

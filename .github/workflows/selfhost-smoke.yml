@@ -9,6 +9,7 @@ on:
       - 'db/**'
       - 'scripts/deploy/migrate.sh'
       - 'Makefile'
+      - '.nvmrc'
       - '.github/workflows/selfhost-smoke.yml'
   workflow_dispatch:
 
