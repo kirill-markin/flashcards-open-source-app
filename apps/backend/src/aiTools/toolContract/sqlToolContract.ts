@@ -31,8 +31,15 @@ export const CARD_AUTHORING_TOOL_CALL_EXAMPLE =
 export const CARD_BACK_SIDE_RULE_LINES = Object.freeze([
   "- Back side must start with the direct answer.",
   "- Format a back side longer than one short sentence as real Markdown: blank lines between paragraphs, short lists where they help scanning.",
-  "- Add an example only when it helps recall; never add examples or extra text to content the user supplied.",
+  "- Use an example only when it helps recall and follows the rules for supplied material.",
   "- For code cards, put concrete code in fenced Markdown code blocks on the back side.",
+]);
+
+export const CARD_SUPPLIED_MATERIAL_RULE_LINES = Object.freeze([
+  "- For cards based on supplied material, preserve its claims and qualifiers by default. Keep exact wording when the user requests it.",
+  "- Flag possible source errors separately to the user. Include corrections or outside material, such as extra facts or examples, only when the user explicitly asks for them in the cards.",
+  "- Check both sides of every card against the relevant source before saving, including in every batch.",
+  "- If a source detail is missing or unclear, ask for clarification when the request depends on it. Otherwise leave it out, continue with independently supported cards, and tell the user what you omitted and why.",
 ]);
 
 /**
@@ -318,7 +325,7 @@ export const SQL_EXECUTE_TOOL_DESCRIPTION = [
   "New cards: front_text is a recall prompt, never the answer; at least one tag.",
   `One call is an atomic batch of up to ${MAX_SQL_BATCH_STATEMENT_COUNT} semicolon-separated writes, ${MAX_SQL_RECORD_LIMIT} affected rows each.`,
   "Arrays: ('a', 'b'), or () to clear; filter UPDATE and DELETE by tag with tags OVERLAP ('tag'); RETURNING col1, col2 returns affected rows.",
-  "After saving cards, tell how many and where they are (one card: its link, get_guide(card_authoring); many: data.reviewUrl, the Review page), and offer to study them now.",
+  "Before saving source-based cards, get missing rules from get_guide(card_authoring). After saving, give the count and link to the card as the guide shows or use data.reviewUrl for many. Offer to study.",
   "ok true with data.rowsOmitted or top-level truncated true: the write landed; never resend it, SELECT to check.",
 ].join(" ");
 
@@ -451,6 +458,8 @@ export const CARD_AUTHORING_GUIDE = [
   FRONT_BACK_CONTRACT,
   "Back side:",
   ...CARD_BACK_SIDE_RULE_LINES,
+  "Supplied material:",
+  ...CARD_SUPPLIED_MATERIAL_RULE_LINES,
   "Tags:",
   ...CARD_TAGGING_RULE_LINES,
   "Duplicate check before any creation:",
@@ -503,7 +512,7 @@ export const CARD_AUTHORING_GUIDE = [
  */
 export const BULK_AUTHORING_GUIDE = [
   "Bulk authoring guide.",
-  "Verify meanings and translations of generated content before saving; prefer fewer accurate cards.",
+  "Verify any facts or translations you add before saving. Prefer fewer accurate cards.",
   SQL_BULK_WRITE_SPLIT_DESCRIPTION,
   SQL_BATCH_ATOMICITY_DESCRIPTION,
   "One sql_execute call also gets 15 seconds of database time; spending it fails with QUERY_TIME_LIMIT_EXCEEDED and cancels the transaction, so nothing lands.",

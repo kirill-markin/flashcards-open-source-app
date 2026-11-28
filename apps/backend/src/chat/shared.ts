@@ -15,6 +15,7 @@ import {
   CARD_DUPLICATE_CHECK_RULE_LINES,
   CARD_MANAGED_IMAGE_RULE_LINES,
   CARD_STYLE_ALIGNMENT_RULE_LINES,
+  CARD_SUPPLIED_MATERIAL_RULE_LINES,
   CARD_TAGGING_RULE_LINES,
   CARD_WEB_URL_LINES,
   FRONT_BACK_CONTRACT,
@@ -119,6 +120,7 @@ function buildCardRulesSection(): string {
   return joinLines([
     FRONT_BACK_CONTRACT,
     ...CARD_BACK_SIDE_RULE_LINES,
+    ...CARD_SUPPLIED_MATERIAL_RULE_LINES,
     ...CARD_TAGGING_RULE_LINES,
     ...CARD_STYLE_ALIGNMENT_RULE_LINES,
     CARD_AUTHORING_CONTRACT,
@@ -199,6 +201,7 @@ function buildChatFilesSection(): string {
   return joinLines([
     "Chat files:",
     "- Plain files derived from an attachment sit beside it in /files: a PDF's or DOCX's text in <file>.txt (PDF pages marked --- page N ---), an XLSX's sheets as <file>.d/<sheet>.csv, a ZIP's files under <file>.d/, and an Anki .apkg's or .colpkg's collection as <file>.d/collection.sqlite. The attachment line names them or says why there are none.",
+    "- For source-based cards, use pasted text directly and read relevant attachment text with bash. Inspect original PDF pages with view_file when scans, layout, or questionable text affect the answer. Inspect screenshots directly, opening them with view_file if they appear only as files.",
     "- Check a file's size first (wc -c, head), then read slices (sed -n '1,120p', rg -n PATTERN); never print a whole large file.",
     "- Save intermediate results to /work instead of printing them again.",
     "- python3 opens files of at most 8 MB: pipe a larger file in on stdin, or cut it into /work with split or head first.",
