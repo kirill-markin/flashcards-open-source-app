@@ -16,24 +16,20 @@ struct CatalogListScreen: View {
     @State private var searchText: String = ""
     @State private var isSearchPresented: Bool = false
     /// Nil until the person picks a language, so the default follows the loaded index.
-    @State private var languageChoice: CatalogLanguageFilter? = nil
+    @State private var languageChoice: CatalogLanguageChoice? = nil
     @State private var sortOrder: CatalogSortOrder = .relevance
     #if targetEnvironment(macCatalyst)
     @Environment(\.macWindowPresentation) private var macWindowPresentation
     @State private var isOptionsPopoverPresented: Bool = false
     #endif
 
-    private var defaultLanguageFilter: CatalogLanguageFilter {
-        defaultCatalogLanguageFilter(
-            languageCodes: self.catalog.languageCodes,
-            appLocaleIdentifier: currentAppUILocaleIdentifier()
-        )
-    }
-
     private func matchingDecks() -> [CatalogBrowseIndexDeck] {
         catalogDecksMatching(
             listedDecks: self.catalog.listedDecks,
-            languageFilter: self.languageChoice ?? self.defaultLanguageFilter,
+            languageFilter: self.catalog.languages.effectiveFilter(
+                choice: self.languageChoice,
+                appLocaleIdentifier: currentAppUILocaleIdentifier()
+            ),
             searchText: self.searchText,
             sortOrder: self.sortOrder
         )
@@ -83,6 +79,11 @@ struct CatalogListScreen: View {
         #endif
         .refreshable {
             await self.revalidate()
+        }
+        .onChange(of: self.catalog.languages) { _, languages in
+            if let choice = self.languageChoice {
+                self.languageChoice = languages.resolvedChoice(choice)
+            }
         }
         .task {
             await self.catalog.loadCachedIndexIfNeeded()
@@ -212,8 +213,7 @@ struct CatalogListScreen: View {
     private var optionPickers: some View {
         CatalogLanguagePicker(
             languageChoice: self.$languageChoice,
-            defaultLanguageFilter: self.defaultLanguageFilter,
-            languageCodes: self.catalog.languageCodes,
+            catalog: self.catalog,
             locale: self.locale
         )
         .pickerStyle(.menu)
@@ -297,24 +297,26 @@ struct CatalogListScreen: View {
     }
 }
 
-/// Takes the screen's state binding itself: the Mac options popover is hosted outside the screen,
-/// and only a state binding read here refreshes the shown choice there.
+/// The Mac options popover is hosted outside the screen, so it observes the selection and index here.
 private struct CatalogLanguagePicker: View {
-    @Binding var languageChoice: CatalogLanguageFilter?
-    let defaultLanguageFilter: CatalogLanguageFilter
-    let languageCodes: [String]
+    @Binding var languageChoice: CatalogLanguageChoice?
+    let catalog: CatalogIndexStore
     let locale: Locale
 
     var body: some View {
+        let languages = self.catalog.languages
+        let appLocaleIdentifier = currentAppUILocaleIdentifier()
+        let filter = languages.effectiveFilter(choice: self.languageChoice, appLocaleIdentifier: appLocaleIdentifier)
+        let options = languages.sortedOptions(locale: appLocaleIdentifier.map { Locale(identifier: $0) } ?? self.locale)
         Picker(selection: Binding(
-            get: { self.languageChoice ?? self.defaultLanguageFilter },
-            set: { self.languageChoice = $0 }
+            get: { filter },
+            set: { self.languageChoice = self.catalog.languages.resolvedChoice(languages.choice(for: $0)) }
         )) {
             Text(String(localized: "catalog.list.language.all", table: catalogStringsTableName))
                 .tag(CatalogLanguageFilter.allLanguages)
-            ForEach(self.languageCodes, id: \.self) { code in
-                Text(catalogLanguageDisplayName(code: code, locale: self.locale))
-                    .tag(CatalogLanguageFilter.language(code: code))
+            ForEach(options, id: \.code) { option in
+                Text(option.name)
+                    .tag(CatalogLanguageFilter.language(code: option.code))
             }
         } label: {
             Label(String(localized: "catalog.list.language.title", table: catalogStringsTableName), systemImage: "globe")

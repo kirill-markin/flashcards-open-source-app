@@ -2,8 +2,12 @@ import Foundation
 
 enum CatalogLanguageFilter: Hashable, Sendable {
     case allLanguages
-    /// A base language code such as `en` or `pt`, compared against each deck tag's base language.
     case language(code: String)
+}
+
+struct CatalogLanguageChoice: Equatable, Sendable {
+    let filter: CatalogLanguageFilter
+    fileprivate let usesAudienceCodes: Bool
 }
 
 enum CatalogSortOrder: Hashable, CaseIterable, Sendable {
@@ -20,15 +24,13 @@ enum CatalogSortOrder: Hashable, CaseIterable, Sendable {
     }
 }
 
+private let catalogSimplifiedChineseAudienceCode = "zh"
 private let catalogSearchOptions: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
 
-/// Deck tags and app locales differ in region and script (`pt` against `pt-BR`), so both sides
-/// compare by base language.
 func catalogBaseLanguageCode(languageIdentifier: String) -> String {
     Locale.Language(identifier: languageIdentifier).languageCode?.identifier ?? languageIdentifier
 }
 
-/// An index deck with its base language codes, resolved once per published index.
 struct CatalogListedDeck: Hashable, Sendable {
     let deck: CatalogBrowseIndexDeck
     let languageCodes: Set<String>
@@ -38,46 +40,92 @@ func makeCatalogListedDecks(decks: [CatalogBrowseIndexDeck]) -> [CatalogListedDe
     decks.map { deck in
         CatalogListedDeck(
             deck: deck,
-            languageCodes: Set(deck.languageTags.map { tag in
+            languageCodes: Set(deck.audienceLanguageTags ?? deck.languageTags.map { tag in
                 catalogBaseLanguageCode(languageIdentifier: tag)
             })
         )
     }
 }
 
-func catalogLanguageCodes(listedDecks: [CatalogListedDeck]) -> Set<String> {
-    listedDecks.reduce(into: Set<String>()) { codes, listedDeck in
-        codes.formUnion(listedDeck.languageCodes)
-    }
-}
-
 func catalogLanguageDisplayName(code: String, locale: Locale) -> String {
-    guard let name = locale.localizedString(forLanguageCode: code), name.isEmpty == false else {
+    guard let name = locale.localizedString(forIdentifier: code), name.isEmpty == false else {
         return code
     }
 
     return name.prefix(1).uppercased(with: locale) + name.dropFirst()
 }
 
-func sortedCatalogLanguageCodes(codes: Set<String>, locale: Locale) -> [String] {
-    codes.map { code in
-        (code: code, name: catalogLanguageDisplayName(code: code, locale: locale))
-    }.sorted { left, right in
-        left.name.compare(right.name, locale: locale) == .orderedAscending
-    }.map(\.code)
-}
+struct CatalogLanguages: Equatable, Sendable {
+    private let codes: Set<String>
+    private let audienceByLocale: [String: String]?
+    private let usesAudienceCodes: Bool
 
-/// The app's language when the catalog has decks in it, otherwise every language.
-func defaultCatalogLanguageFilter(
-    languageCodes: [String],
-    appLocaleIdentifier: String?
-) -> CatalogLanguageFilter {
-    guard let appLocaleIdentifier else {
-        return .allLanguages
+    init(listedDecks: [CatalogListedDeck], audienceByLocale: [String: String]?) {
+        self.codes = listedDecks.reduce(into: Set<String>()) { codes, listedDeck in
+            codes.formUnion(listedDeck.languageCodes)
+        }
+        self.audienceByLocale = audienceByLocale
+        self.usesAudienceCodes = audienceByLocale != nil || listedDecks.contains { $0.deck.audienceLanguageTags != nil }
     }
 
-    let appLanguageCode = catalogBaseLanguageCode(languageIdentifier: appLocaleIdentifier)
-    return languageCodes.contains(appLanguageCode) ? .language(code: appLanguageCode) : .allLanguages
+    func choice(for filter: CatalogLanguageFilter) -> CatalogLanguageChoice {
+        CatalogLanguageChoice(filter: filter, usesAudienceCodes: self.usesAudienceCodes)
+    }
+
+    func resolvedChoice(_ choice: CatalogLanguageChoice) -> CatalogLanguageChoice {
+        guard case .language(let code) = choice.filter else {
+            return choice
+        }
+        guard self.codes.contains(code) else {
+            return self.choice(for: .allLanguages)
+        }
+
+        if choice.usesAudienceCodes != self.usesAudienceCodes {
+            let hasDifferentAudience: (String) -> Bool = { audienceCode in
+                audienceCode != code && catalogBaseLanguageCode(languageIdentifier: audienceCode) == code
+            }
+            guard code != catalogSimplifiedChineseAudienceCode,
+                  self.codes.contains(where: hasDifferentAudience) == false,
+                  self.audienceByLocale?.values.contains(where: hasDifferentAudience) != true else {
+                return self.choice(for: .allLanguages)
+            }
+        }
+
+        return self.choice(for: choice.filter)
+    }
+
+    func effectiveFilter(choice: CatalogLanguageChoice?, appLocaleIdentifier: String?) -> CatalogLanguageFilter {
+        if let choice {
+            return self.resolvedChoice(choice).filter
+        }
+
+        return self.defaultFilter(appLocaleIdentifier: appLocaleIdentifier)
+    }
+
+    private func defaultFilter(appLocaleIdentifier: String?) -> CatalogLanguageFilter {
+        guard let appLocaleIdentifier else {
+            return .allLanguages
+        }
+
+        let code: String
+        if self.usesAudienceCodes {
+            let localeCode = appLocaleIdentifier.replacingOccurrences(of: "_", with: "-").lowercased()
+            code = self.audienceByLocale?[localeCode] ?? localeCode
+        } else {
+            code = catalogBaseLanguageCode(languageIdentifier: appLocaleIdentifier)
+        }
+        return self.codes.contains(code) ? .language(code: code) : .allLanguages
+    }
+
+    func sortedOptions(locale: Locale) -> [(code: String, name: String)] {
+        self.codes.map { code in
+            let identifier = self.usesAudienceCodes && code == catalogSimplifiedChineseAudienceCode ? "zh-Hans" : code
+            return (code: code, name: catalogLanguageDisplayName(code: identifier, locale: locale))
+        }.sorted { left, right in
+            let order = left.name.compare(right.name, locale: locale)
+            return order == .orderedSame ? left.code < right.code : order == .orderedAscending
+        }
+    }
 }
 
 func catalogDecksMatching(
