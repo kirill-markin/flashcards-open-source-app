@@ -1,4 +1,5 @@
 import type { DatabaseExecutor, SqlValue } from "../../../database";
+import { audienceByLocale, resolveCatalogAudienceTags } from "../../audience";
 import {
   isUnsafePublicPackageMediaKey,
   toIsoString,
@@ -52,6 +53,7 @@ type CatalogPublicPackageRow = Readonly<{
   summary: string;
   description: string;
   language_tags: ReadonlyArray<string>;
+  audience_language_tags: ReadonlyArray<string> | null;
   educational_subject: string;
   educational_framework: string | null;
   educational_level: string | null;
@@ -146,6 +148,7 @@ function buildPublicCatalogSnapshotPackageVersionsQuery(): PublicCatalogQuery {
       "versions.summary AS summary,",
       "versions.description AS description,",
       "versions.language_tags AS language_tags,",
+      "versions.audience_language_tags AS audience_language_tags,",
       "versions.educational_subject AS educational_subject,",
       "versions.educational_framework AS educational_framework,",
       "versions.educational_level AS educational_level,",
@@ -398,6 +401,7 @@ function getEligibleSnapshotPackageVersionIds(
         summary: row.summary,
         description: row.description,
         languageTags: row.language_tags,
+        audienceLanguageTags: row.audience_language_tags,
         educationalSubject: row.educational_subject,
         educationalFramework: row.educational_framework,
         educationalLevel: row.educational_level,
@@ -602,6 +606,7 @@ function mapCatalogPublicSnapshotPackageVersions(
       summary: row.summary,
       description: row.description,
       languageTags: [...row.language_tags],
+      audienceLanguageTags: resolveCatalogAudienceTags(row.language_tags, row.audience_language_tags),
       educationalSubject: row.educational_subject,
       educationalFramework: row.educational_framework,
       educationalLevel: row.educational_level,
@@ -757,6 +762,7 @@ export async function loadPublicCatalogSnapshotInExecutor(
   return {
     schemaVersion: catalogPublicSnapshotSchemaVersion,
     generatedAt: toIsoString(input.generatedAt),
+    audienceByLocale,
     authors: mapCatalogPublicSnapshotAuthors(packageVersionRows),
     packages,
     packageVersions: mapCatalogPublicSnapshotPackageVersions(

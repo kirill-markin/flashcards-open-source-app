@@ -20,8 +20,7 @@ private let catalogIndexStoreLogger: Logger = Logger(
 final class CatalogIndexStore {
     private(set) var index: CatalogBrowseIndex?
     private(set) var listedDecks: [CatalogListedDeck]
-    /// Every base language code in the index, sorted by its name in the current locale.
-    private(set) var languageCodes: [String]
+    private(set) var languages: CatalogLanguages
     private(set) var isRefreshing: Bool
     /// The last failed cache read or refresh; cleared by the next successful refresh.
     private(set) var failureMessage: String?
@@ -35,7 +34,7 @@ final class CatalogIndexStore {
     init(urlSession: URLSession) {
         self.index = nil
         self.listedDecks = []
-        self.languageCodes = []
+        self.languages = CatalogLanguages(listedDecks: [], audienceByLocale: nil)
         self.isRefreshing = false
         self.failureMessage = nil
         self.urlSession = urlSession
@@ -52,7 +51,6 @@ final class CatalogIndexStore {
         self.hasLoadedCache = true
 
         do {
-            let locale = Locale.current
             let snapshot = try await Task.detached(priority: .userInitiated) { () -> CatalogBrowseIndexSnapshot? in
                 let fileURL = try catalogBrowseIndexCacheFileURL()
                 guard FileManager.default.fileExists(atPath: fileURL.path) else {
@@ -62,8 +60,7 @@ final class CatalogIndexStore {
                 let data = try Data(contentsOf: fileURL)
                 return makeCatalogBrowseIndexSnapshot(
                     index: try decodeCatalogBrowseIndex(data: data),
-                    sha256: catalogBrowseIndexSha256(data: data),
-                    locale: locale
+                    sha256: catalogBrowseIndexSha256(data: data)
                 )
             }.value
             // A refresh that finished during the read has already published a newer index.
@@ -100,11 +97,10 @@ final class CatalogIndexStore {
             let pointer = try await loadCatalogBrowseIndexPointer(urlSession: self.urlSession, apiBaseUrl: apiBaseUrl)
             if pointer.sha256 != self.indexSha256 {
                 let data = try await loadCatalogBrowseIndexData(urlSession: self.urlSession, pointer: pointer)
-                let locale = Locale.current
                 let snapshot = try await Task.detached(priority: .userInitiated) { () -> CatalogBrowseIndexSnapshot in
                     let index = try decodeCatalogBrowseIndex(data: data)
                     try data.write(to: try catalogBrowseIndexCacheFileURL(), options: .atomic)
-                    return makeCatalogBrowseIndexSnapshot(index: index, sha256: pointer.sha256, locale: locale)
+                    return makeCatalogBrowseIndexSnapshot(index: index, sha256: pointer.sha256)
                 }.value
                 self.publish(snapshot: snapshot)
             }
@@ -121,7 +117,7 @@ final class CatalogIndexStore {
     private func publish(snapshot: CatalogBrowseIndexSnapshot) {
         self.index = snapshot.index
         self.listedDecks = snapshot.listedDecks
-        self.languageCodes = snapshot.languageCodes
+        self.languages = snapshot.languages
         self.indexSha256 = snapshot.sha256
     }
 
@@ -215,20 +211,19 @@ private struct CatalogBrowseIndexSnapshot: Sendable {
     let index: CatalogBrowseIndex
     let sha256: String
     let listedDecks: [CatalogListedDeck]
-    let languageCodes: [String]
+    let languages: CatalogLanguages
 }
 
 private func makeCatalogBrowseIndexSnapshot(
     index: CatalogBrowseIndex,
-    sha256: String,
-    locale: Locale
+    sha256: String
 ) -> CatalogBrowseIndexSnapshot {
     let listedDecks = makeCatalogListedDecks(decks: index.decks)
     return CatalogBrowseIndexSnapshot(
         index: index,
         sha256: sha256,
         listedDecks: listedDecks,
-        languageCodes: sortedCatalogLanguageCodes(codes: catalogLanguageCodes(listedDecks: listedDecks), locale: locale)
+        languages: CatalogLanguages(listedDecks: listedDecks, audienceByLocale: index.audienceByLocale)
     )
 }
 

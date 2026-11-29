@@ -5,6 +5,7 @@ import {
   extractMarkdownNonCodeTextSegments,
   isMarkdownComplexityLimitError,
 } from "../workspacePackages/markdownMedia";
+import { isCanonicalCatalogAudienceList } from "./audience";
 import {
   containsUnsafePublicPackageMediaReference,
   isUnsafePublicPackageMediaKey,
@@ -55,6 +56,7 @@ export type PublicCatalogVersionPresentationInput = Readonly<{
   summary: string;
   description: string;
   languageTags: ReadonlyArray<string>;
+  audienceLanguageTags: ReadonlyArray<string> | null;
   educationalSubject: string | null;
   educationalFramework: string | null;
   educationalLevel: string | null;
@@ -92,6 +94,7 @@ export type PublicCatalogVersionEligibilityInput = Readonly<{
 export type PublicCatalogVersionEligibilityIssue =
   | PublicCatalogPackageEligibilityIssue
   | PublicCatalogAuthorEligibilityIssue
+  | Readonly<{ reason: "invalid_version_audience" }>
   | Readonly<{
     reason: "unsafe_version_field";
     field: "slug" | "title" | "summary" | "description" | "languageTags"
@@ -324,6 +327,10 @@ function getPublicCatalogVersionPresentationIssue(
 
   if (isPublicCatalogTextArraySafe(version.languageTags) === false) {
     return { reason: "unsafe_version_field", field: "languageTags" };
+  }
+
+  if (version.audienceLanguageTags !== null && isCanonicalCatalogAudienceList(version.audienceLanguageTags) === false) {
+    return { reason: "invalid_version_audience" };
   }
 
   return null;

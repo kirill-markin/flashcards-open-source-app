@@ -303,6 +303,14 @@ function throwCatalogPackageVersionPublicEligibilityIssue(
     );
   }
 
+  if (issue.reason === "invalid_version_audience") {
+    throw new HttpError(
+      409,
+      `Catalog package version must have supported audienceLanguageTags. packageVersionId=${packageVersionId}`,
+      "CATALOG_PACKAGE_VERSION_NOT_PUBLICLY_ELIGIBLE",
+    );
+  }
+
   const source = issue.reason === "unsafe_package_field"
     ? `packageField=${issue.field}`
     : issue.reason === "unsafe_author_field"
@@ -363,6 +371,7 @@ async function assertCatalogPackageVersionPubliclyEligibleInExecutor(
       summary: versionRow.summary,
       description: versionRow.description,
       languageTags: versionRow.language_tags,
+      audienceLanguageTags: versionRow.audience_language_tags,
       educationalSubject: versionRow.educational_subject,
       educationalFramework: versionRow.educational_framework,
       educationalLevel: versionRow.educational_level,

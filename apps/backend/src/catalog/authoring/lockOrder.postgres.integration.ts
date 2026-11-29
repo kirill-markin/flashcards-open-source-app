@@ -5,7 +5,11 @@ import test from "node:test";
 import pg from "pg";
 import type { DatabaseExecutor, SqlValue } from "../../database";
 import { HttpError } from "../../shared/errors";
-import { updateCatalogPackageDraftInExecutor } from "./drafts";
+import {
+  createCatalogPackageDraft,
+  updateCatalogPackageDraft,
+  updateCatalogPackageDraftInExecutor,
+} from "./drafts";
 import {
   createCatalogPackageVersionFromCards,
   publishCatalogPackageVersionInExecutor,
@@ -233,24 +237,24 @@ test("catalog package-card snapshot ID conflicts are actionable and atomic", asy
       ].join(" "),
       [authorId, `package-card-conflict-author-${suffix}`, "Package card conflict author"],
     );
-    await pool.query(
-      [
-        "INSERT INTO catalog.packages",
-        "(package_id, author_id, slug, title, summary, description, language_tags, license, educational_subject)",
-        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
-      ].join(" "),
-      [
-        packageId,
-        authorId,
-        `package-card-conflict-${suffix}`,
-        "Package card conflict",
-        "Package card conflict summary",
-        "Package card conflict description",
-        ["en"],
-        "CC-BY-4.0",
-        "Package card conflict subject",
-      ],
-    );
+    const draftInput = {
+      packageId,
+      authorId,
+      slug: `package-card-conflict-${suffix}`,
+      title: "Package card conflict",
+      summary: "Package card conflict summary",
+      description: "Package card conflict description",
+      languageTags: ["en"],
+      license: "CC-BY-4.0",
+      contentWarning: null,
+      educationalSubject: "Package card conflict subject",
+      educationalFramework: null,
+      educationalLevel: null,
+    };
+    const draft = await createCatalogPackageDraft({ ...draftInput, audienceLanguageTags: ["en_US"] });
+    assert.deepEqual(draft.audienceLanguageTags, ["en-us"]);
+    const updatedDraft = await updateCatalogPackageDraft({ ...draftInput, coverPackageMediaKey: null });
+    assert.deepEqual(updatedDraft.audienceLanguageTags, ["en-us"]);
     await pool.query(
       [
         "INSERT INTO catalog.package_versions",
@@ -391,6 +395,7 @@ test("catalog package-card snapshot ID conflicts are actionable and atomic", asy
       },
       adminEmail,
     );
+    assert.deepEqual(successfulVersion.audienceLanguageTags, ["en-us"]);
     assert.equal(successfulVersion.packageVersionId, successfulPackageVersionId);
     assert.equal(successfulVersion.versionNumber, 2);
     assert.equal(successfulVersion.status, "draft");

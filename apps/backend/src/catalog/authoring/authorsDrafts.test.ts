@@ -304,6 +304,7 @@ test("catalog package draft creation starts coverless", async () => {
         "Beginner",
         "CC-BY-4.0",
         null,
+        null,
       ]);
       return createQueryResult([createPackageRow() as unknown as Row]);
     },
@@ -353,6 +354,7 @@ test("catalog package draft update validates cover media after attach", async ()
           "CC-BY-4.0",
           null,
           "cover",
+          null,
         ]);
         return createQueryResult([{
           ...createPackageRow(),

@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -16,6 +17,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import com.flashcardsopensourceapp.app.analytics.currentAppUiLocaleTag
 import com.flashcardsopensourceapp.app.di.AppGraph
 import com.flashcardsopensourceapp.app.navigation.catalogAiPrefillOrigin
 import com.flashcardsopensourceapp.app.navigation.navigateToAiChat
@@ -29,6 +31,7 @@ import com.flashcardsopensourceapp.feature.cards.catalog.CatalogViewModel
 import com.flashcardsopensourceapp.feature.cards.createCatalogDeckViewModelFactory
 import com.flashcardsopensourceapp.feature.cards.createCatalogViewModelFactory
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 internal fun NavGraphBuilder.registerLibraryCatalogDestinations(
     appGraph: AppGraph,
@@ -42,10 +45,13 @@ internal fun NavGraphBuilder.registerLibraryCatalogDestinations(
                 messageController = appGraph.appMessageBus
             )
         )
+        val context = LocalContext.current
         val configuration = LocalConfiguration.current
         val resources = LocalResources.current
-        LaunchedEffect(configuration, resources) {
-            catalogViewModel.updateLocale(locale = currentResourceLocale(resources = resources))
+        LaunchedEffect(catalogViewModel, context, configuration, resources) {
+            val locale = currentAppUiLocaleTag(context = context)?.let(Locale::forLanguageTag)
+                ?: currentResourceLocale(resources = resources)
+            catalogViewModel.updateLocale(locale = locale)
         }
         LifecycleStartEffect(catalogViewModel) {
             catalogViewModel.revalidate()

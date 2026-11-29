@@ -2,22 +2,13 @@ import type { Locale } from "./i18n";
 
 const publicSiteBaseUrl: string = "https://nibomo.com";
 
-// Mirrors the regional audiences in the website repository's src/lib/publicCatalogAudience.ts.
-const publicSiteRegionalCatalogAudiences: ReadonlyMap<string, string> = new Map([
-  ["en-au", "en"],
-  ["en-ca", "en"],
-  ["en-gb", "en"],
-  ["fr-ca", "fr"],
-  ["pt-pt", "pt"],
-]);
-
 // Mirrors NON_DEFAULT_LOCALES in the website repository's src/lib/localeConfig.ts.
 const publicSiteNonDefaultLocales: ReadonlySet<string> = new Set([
   "es", "ar", "de", "hi", "ja", "fr", "pt", "ru", "zh", "it", "ko", "id",
   "tr", "nl", "pl", "vi", "th", "uk", "he", "sv", "da", "nb", "fi", "cs",
   "el", "ro", "hu", "fa", "ca", "bn", "gu", "kn", "ml", "mr", "pa", "ta",
   "te", "ur", "sw", "bg", "et", "hr", "is", "lt", "lv", "sk", "sl", "zu",
-  "zh-hant", "ms", "or", ...publicSiteRegionalCatalogAudiences.keys(),
+  "zh-hant", "ms", "or", "en-au", "en-ca", "en-gb", "fr-ca", "pt-pt",
 ]);
 
 function getPublicSiteLocale(locale: Locale): string | null {
@@ -37,15 +28,10 @@ export function getPublicSiteHomeUrl(locale: Locale): string {
     : `${publicSiteBaseUrl}/${siteLocale}/`;
 }
 
-// Mirrors getPublicCatalogRootUrl in the website repository's src/lib/publicCatalogUrls.ts.
 export function getPublicSiteCatalogUrl(locale: Locale): string {
   const siteLocale = getPublicSiteLocale(locale);
-  if (siteLocale === null) {
-    return `${publicSiteBaseUrl}/catalog/?language=en`;
-  }
-
-  const audienceLanguage = publicSiteRegionalCatalogAudiences.get(siteLocale) ?? siteLocale;
-  return `${publicSiteBaseUrl}/${siteLocale}/catalog/?language=${audienceLanguage}`;
+  const path: string = siteLocale === null ? "/catalog/" : `/${siteLocale}/catalog/`;
+  return `${publicSiteBaseUrl}${path}?audienceLocale=${locale.toLowerCase()}`;
 }
 
 // The UTM parameters record the header click: the site stores them on its page view.

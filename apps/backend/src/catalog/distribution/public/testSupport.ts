@@ -106,6 +106,7 @@ export function createPublicPackageRow(): Readonly<Record<string, unknown>> {
     summary: "Core Spanish prompts.",
     description: "Core Spanish flashcards for beginners.",
     language_tags: ["en", "es"],
+    audience_language_tags: null,
     educational_subject: "Spanish",
     educational_framework: null,
     educational_level: "Beginner",

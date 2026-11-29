@@ -3,7 +3,15 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import pg from "pg";
 import type { DatabaseExecutor, SqlValue } from "../../../database";
+import { createCatalogPublicRoutes } from "../../../routes/catalog/public";
+import {
+  listPublicCatalogPackagesInExecutor,
+  loadPublicCatalogPackageDetailInExecutor,
+  loadPublicCatalogPackageVersionInExecutor,
+} from "./browse";
+import { buildCatalogBrowseIndex } from "./publication/browseIndex";
 import { loadPublicCatalogSnapshotInExecutor } from "./public";
+import { createPublicCatalogRouteTestApp } from "./testSupport";
 
 const delistedFixturePackageId = "00000000-0000-4000-a105-000000000002";
 const delistedFixturePackageVersionId = "00000000-0000-4000-a105-000000000003";
@@ -29,7 +37,7 @@ function createPoolExecutor(pool: pg.Pool): DatabaseExecutor {
   };
 }
 
-test("latest migrations delist deterministic fixtures and expose test-owned public catalog data", async () => {
+test("the public catalog preserves legacy data and applies explicit audience filters across projections", async () => {
   const pool = new pg.Pool({
     connectionString: requireTestDatabaseAdminUrl(),
     application_name: "public-catalog-snapshot-integration",
@@ -216,12 +224,15 @@ test("latest migrations delist deterministic fixtures and expose test-owned publ
       setupClient.release();
     }
 
-    const snapshot = await loadPublicCatalogSnapshotInExecutor(createPoolExecutor(pool), {
+    const executor = createPoolExecutor(pool);
+    const catalogMediaCdnBaseUrl = "https://catalog-cdn.flashcards-open-source-app.com";
+    const loadSnapshot = () => loadPublicCatalogSnapshotInExecutor(executor, {
       publicApiBaseUrl: "https://api.flashcards-open-source-app.com/v1",
       publicAppBaseUrl: "https://flashcards-open-source-app.com",
-      catalogMediaCdnBaseUrl: "https://catalog-cdn.flashcards-open-source-app.com",
+      catalogMediaCdnBaseUrl,
       generatedAt: "2026-08-14T00:00:00.000Z",
     });
+    const snapshot = await loadSnapshot();
 
     const author = snapshot.authors.find((candidate) => candidate.authorId === authorId);
     const catalogPackage = snapshot.packages.find((candidate) => candidate.packageId === packageId);
@@ -264,6 +275,7 @@ test("latest migrations delist deterministic fixtures and expose test-owned publ
       "Valid public catalog data created by the snapshot integration test.",
     );
     assert.deepEqual(packageVersion?.languageTags, ["en"]);
+    assert.deepEqual(packageVersion?.audienceLanguageTags, ["en-us", "en-gb", "en-ca", "en-au"]);
     assert.equal(packageVersion?.license, "CC0-1.0");
     assert.equal(packageVersion?.contentWarning, null);
     assert.equal(packageVersion?.coverMediaAssetId, null);
@@ -320,6 +332,136 @@ test("latest migrations delist deterministic fixtures and expose test-owned publ
       ),
       false,
     );
+
+    const app = createPublicCatalogRouteTestApp(createCatalogPublicRoutes({
+      listPublicCatalogPackagesFn: (input) => listPublicCatalogPackagesInExecutor(executor, input),
+      loadPublicCatalogPackageVersionFn: (versionId) => loadPublicCatalogPackageVersionInExecutor(executor, versionId),
+    }));
+    const listPackages = async (languageTag: string): Promise<unknown> => {
+      const query = new URLSearchParams({ q: packageSlug, languageTag });
+      const response = await app.request(`https://api.example.test/catalog/packages?${query}`);
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    const legacyResults = await listPackages("en_GB");
+    assert.deepEqual(legacyResults, await listPackages("en"));
+    assert.notDeepEqual(legacyResults, { catalogPackages: [] });
+
+    const authoredAudienceTags = ["en-us", "zh-hant"];
+    await executor.query(
+      "UPDATE catalog.package_versions SET audience_language_tags = $2 WHERE package_version_id = $1",
+      [packageVersionId, authoredAudienceTags],
+    );
+
+    assert.deepEqual(await listPackages("en_GB"), { catalogPackages: [] });
+    assert.deepEqual(await listPackages("ZH_HANS"), { catalogPackages: [] });
+    const [listEntry] = await listPublicCatalogPackagesInExecutor(executor, {
+      search: packageSlug,
+      limit: 1,
+      languageTag: "en",
+    });
+    assert.equal(listEntry?.packageId, packageId);
+    assert.deepEqual(listEntry?.languageTags, ["en"]);
+    assert.deepEqual(listEntry?.audienceLanguageTags, authoredAudienceTags);
+    assert.deepEqual(listEntry?.latestVersion.audienceLanguageTags, authoredAudienceTags);
+    assert.deepEqual(await listPackages("en-US"), { catalogPackages: [listEntry] });
+    assert.deepEqual(await listPackages("ZH_TW"), { catalogPackages: [listEntry] });
+
+    const packageDetail = await loadPublicCatalogPackageDetailInExecutor(executor, packageSlug, catalogMediaCdnBaseUrl);
+    assert.deepEqual(packageDetail.audienceLanguageTags, authoredAudienceTags);
+
+    const correctedSnapshot = await loadSnapshot();
+    const browseIndex = buildCatalogBrowseIndex({
+      ...correctedSnapshot,
+      packages: correctedSnapshot.packages.filter((entry) => entry.packageId === packageId),
+    });
+    assert.equal(correctedSnapshot.audienceByLocale.en, "en-us");
+    assert.equal(correctedSnapshot.audienceByLocale["zh-hans"], "zh");
+    assert.equal(correctedSnapshot.audienceByLocale["zh-hant"], "zh-hant");
+    assert.deepEqual(browseIndex.audienceByLocale, correctedSnapshot.audienceByLocale);
+    assert.deepEqual(
+      correctedSnapshot.packageVersions.find((version) => version.packageVersionId === packageVersionId)
+        ?.audienceLanguageTags,
+      authoredAudienceTags,
+    );
+    const browseEntry = browseIndex.decks.find((deck) => deck.packageId === packageId);
+    assert.deepEqual(browseEntry?.languageTags, ["en"]);
+    assert.deepEqual(browseEntry?.audienceLanguageTags, authoredAudienceTags);
+
+    const secondVersionId = randomUUID();
+    const secondAudienceTags = ["en-gb"];
+    await executor.query(
+      `INSERT INTO catalog.package_versions (
+         package_version_id, package_id, version_number, slug, title, summary, description,
+         language_tags, audience_language_tags, educational_subject, license, card_count, created_by_admin_email
+       )
+       SELECT $2, package_id, 2, slug, title, summary, description,
+              language_tags, $3, educational_subject, license, card_count, created_by_admin_email
+       FROM catalog.package_versions
+       WHERE package_version_id = $1`,
+      [packageVersionId, secondVersionId, secondAudienceTags],
+    );
+    await executor.query(
+      `INSERT INTO catalog.package_cards (
+         package_card_id, package_version_id, stable_card_key, ordinal, front_text, back_text,
+         card_type, metadata, tags, media_asset_keys
+       )
+       SELECT gen_random_uuid(), $2, stable_card_key, ordinal, front_text, back_text,
+              card_type, metadata, tags, media_asset_keys
+       FROM catalog.package_cards
+       WHERE package_version_id = $1`,
+      [packageVersionId, secondVersionId],
+    );
+    await executor.query(
+      "UPDATE catalog.package_versions SET status = 'submitted', submitted_at = now() WHERE package_version_id = $1",
+      [secondVersionId],
+    );
+    await executor.query(
+      "UPDATE catalog.package_versions SET status = 'approved', reviewed_by_admin_email = $2, reviewed_at = now() WHERE package_version_id = $1",
+      [secondVersionId, adminEmail],
+    );
+    await executor.query(
+      "UPDATE catalog.package_versions SET status = 'published', published_at = now() WHERE package_version_id = $1",
+      [secondVersionId],
+    );
+    assert.deepEqual(await listPackages("en-US"), { catalogPackages: [] });
+
+    const requestVersion = (versionId: string): Response | Promise<Response> => (
+      app.request(`https://api.example.test/catalog/package-versions/${versionId}`)
+    );
+    for (const [versionId, audienceTags] of [
+      [packageVersionId, authoredAudienceTags],
+      [secondVersionId, secondAudienceTags],
+    ] as const) {
+      const response = await requestVersion(versionId);
+      assert.equal(response.status, 200);
+      const body = await response.json();
+      assert(body !== null && typeof body === "object" && "catalogPackageVersion" in body);
+      const version = body.catalogPackageVersion;
+      assert(version !== null && typeof version === "object");
+      assert("packageVersionId" in version && "audienceLanguageTags" in version);
+      assert.equal(version.packageVersionId, versionId);
+      assert.deepEqual(version.audienceLanguageTags, audienceTags);
+    }
+
+    await executor.query(
+      "UPDATE catalog.package_versions SET audience_language_tags = $2 WHERE package_version_id = $1",
+      [secondVersionId, ["en"]],
+    );
+    assert.deepEqual(await listPackages("en"), { catalogPackages: [listEntry] });
+    assert.deepEqual(await listPackages("en-US"), { catalogPackages: [listEntry] });
+    assert.deepEqual(await listPackages("en-GB"), { catalogPackages: [] });
+    const eligibleDetail = await loadPublicCatalogPackageDetailInExecutor(executor, packageSlug, catalogMediaCdnBaseUrl);
+    assert.equal(eligibleDetail.latestVersion.packageVersionId, packageVersionId);
+    const eligibleSnapshot = await loadSnapshot();
+    assert.equal(
+      eligibleSnapshot.packages.find((candidate) => candidate.packageId === packageId)?.latestPackageVersionId,
+      packageVersionId,
+    );
+    assert.equal(eligibleSnapshot.packageVersions.some((version) => version.packageVersionId === secondVersionId), false);
+    const invalidVersionResponse = await requestVersion(secondVersionId);
+    assert.equal(invalidVersionResponse.status, 409);
+    assert.partialDeepStrictEqual(await invalidVersionResponse.json(), { code: "CATALOG_PUBLIC_AUDIENCE_INVALID" });
   } finally {
     await pool.end();
   }
