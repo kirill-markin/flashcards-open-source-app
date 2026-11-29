@@ -73,8 +73,8 @@ export const createdRolesByMigration = new Map([
 // migration contracts retain their original cutoffs.
 export const boundaryDefinitions = Object.freeze([
   Object.freeze({
-    migrationFileName: "0262_standalone_scheduled_job_runs.sql",
-    expectedMigrationCount: 262,
+    migrationFileName: "0264_catalog_version_audience_language_tags.sql",
+    expectedMigrationCount: 264,
     testFiles: Object.freeze([
       "src/chatSandbox/sqlBridge/receipts.postgres.integration.ts",
       "src/chat/customInstructions.postgres.integration.ts",
@@ -108,6 +108,9 @@ export const boundaryDefinitions = Object.freeze([
       "src/productAnalytics/serverFacts/cardAdditions.postgres.integration.ts",
       "src/productAnalytics/cardAdditionRecovery.postgres.integration.ts",
       "src/catalog/distribution/install/install.postgres.integration.ts",
+      "src/catalog/authoring/lockOrder.postgres.integration.ts",
+      "src/catalog/authoring/versions/publishedVersionAlignment.postgres.integration.ts",
+      "src/catalog/distribution/public/public.postgres.integration.ts",
       "src/productAnalytics/androidBurstReporting.postgres.integration.ts",
     ]),
   }),
@@ -231,9 +234,6 @@ export const boundaryDefinitions = Object.freeze([
       "src/auth/principalSessions.postgres.integration.ts",
       "src/chat/store/historyService.postgres.integration.ts",
       "src/chat/cardImages/generationBudget.postgres.integration.ts",
-      "src/catalog/authoring/lockOrder.postgres.integration.ts",
-      "src/catalog/authoring/versions/publishedVersionAlignment.postgres.integration.ts",
-      "src/catalog/distribution/public/public.postgres.integration.ts",
       "src/mediaAssets/blobLifecycle/cleanup/sharedProvenance.postgres.integration.ts",
     ]),
   }),
