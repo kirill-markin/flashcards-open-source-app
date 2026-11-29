@@ -67,7 +67,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.flashcardsopensourceapp.core.ui.currentResourceLocale
 import com.flashcardsopensourceapp.data.local.model.catalog.CatalogBrowseIndexDeck
 import com.flashcardsopensourceapp.feature.cards.R
 import com.flashcardsopensourceapp.feature.cards.catalogAiDeckRowTag
@@ -90,7 +89,7 @@ fun CatalogRoute(
     uiState: CatalogUiState,
     isOpeningAi: Boolean,
     onSearchQueryChange: (String) -> Unit,
-    onSelectLanguageFilter: (CatalogLanguageFilter) -> Unit,
+    onSelectLanguageFilter: (CatalogLanguageSelection) -> Unit,
     onSelectSortOrder: (CatalogSortOrder) -> Unit,
     onOpenDeck: (CatalogBrowseIndexDeck) -> Unit,
     onCreateDeckWithAi: (String, Int) -> Unit,
@@ -181,7 +180,7 @@ private fun CatalogReadyContent(
     content: CatalogContentUiState.Ready,
     isOpeningAi: Boolean,
     onSearchQueryChange: (String) -> Unit,
-    onSelectLanguageFilter: (CatalogLanguageFilter) -> Unit,
+    onSelectLanguageFilter: (CatalogLanguageSelection) -> Unit,
     onSelectSortOrder: (CatalogSortOrder) -> Unit,
     onOpenDeck: (CatalogBrowseIndexDeck) -> Unit,
     onCreateDeckWithAi: (String, Int) -> Unit,
@@ -214,7 +213,13 @@ private fun CatalogReadyContent(
             CatalogLanguageFilterChip(
                 languageFilter = uiState.languageFilter,
                 availableLanguageCodes = content.availableLanguageCodes,
-                onSelectLanguageFilter = onSelectLanguageFilter
+                usesAudienceLanguages = content.usesAudienceLanguages,
+                locale = content.locale,
+                onSelectLanguageFilter = { filter ->
+                    onSelectLanguageFilter(
+                        CatalogLanguageSelection(filter = filter, fromLegacyIndex = !content.usesAudienceLanguages)
+                    )
+                }
             )
             CatalogSortChip(
                 sortOrder = uiState.sortOrder,
@@ -360,15 +365,22 @@ private fun CatalogSearchField(
 private fun CatalogLanguageFilterChip(
     languageFilter: CatalogLanguageFilter,
     availableLanguageCodes: List<String>,
+    usesAudienceLanguages: Boolean,
+    locale: Locale,
     onSelectLanguageFilter: (CatalogLanguageFilter) -> Unit
 ) {
-    val locale = currentResourceLocale(resources = LocalResources.current)
     var isMenuExpanded by rememberSaveable { mutableStateOf(value = false) }
-    val languageOptions = remember(availableLanguageCodes, locale) {
+    val selectedLanguageCode = (languageFilter as? CatalogLanguageFilter.Language)?.languageCode
+    val languageOptions = remember(availableLanguageCodes, selectedLanguageCode, usesAudienceLanguages, locale) {
         val collator = Collator.getInstance(locale)
-        availableLanguageCodes
+        (availableLanguageCodes + listOfNotNull(selectedLanguageCode))
+            .distinct()
             .map { languageCode ->
-                languageCode to catalogLanguageDisplayName(languageCode = languageCode, locale = locale)
+                languageCode to catalogLanguageDisplayName(
+                    languageCode = languageCode,
+                    usesAudienceLanguages = usesAudienceLanguages,
+                    locale = locale
+                )
             }
             .sortedWith { left, right -> collator.compare(left.second, right.second) }
     }
@@ -377,6 +389,7 @@ private fun CatalogLanguageFilterChip(
         CatalogLanguageFilter.AllLanguages -> allLanguagesLabel
         is CatalogLanguageFilter.Language -> catalogLanguageDisplayName(
             languageCode = languageFilter.languageCode,
+            usesAudienceLanguages = usesAudienceLanguages,
             locale = locale
         )
     }
@@ -550,8 +563,9 @@ private fun catalogSortOrderLabel(sortOrder: CatalogSortOrder): String {
     }
 }
 
-private fun catalogLanguageDisplayName(languageCode: String, locale: Locale): String {
-    return Locale.forLanguageTag(languageCode)
-        .getDisplayLanguage(locale)
+private fun catalogLanguageDisplayName(languageCode: String, usesAudienceLanguages: Boolean, locale: Locale): String {
+    val displayTag = if (usesAudienceLanguages && languageCode == "zh") "zh-Hans" else languageCode
+    return Locale.forLanguageTag(displayTag)
+        .getDisplayName(locale)
         .replaceFirstChar { character -> character.titlecase(locale) }
 }
