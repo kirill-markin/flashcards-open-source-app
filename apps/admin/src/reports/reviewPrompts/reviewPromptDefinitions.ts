@@ -74,6 +74,8 @@ export const reviewPromptConfigVersion: string = reviewPromptConfig.version;
 /** A showing is Gone when its person neither opens the app nor answers a card for this long after it. */
 export const reviewPromptGoneWindowDays = 7;
 
+export const automaticFeedbackReplyWindow = { amount: 1, unit: "hour" } as const satisfies ReviewPromptActedWindow;
+
 /** The "Hard" reminder worked when this many answers follow it and fewer than the limit are Hard. */
 export const hardReminderAnswerCount = 8;
 export const hardReminderHardLimit = 5;
@@ -161,7 +163,7 @@ const reviewPromptMetadata: Readonly<Record<ReviewPromptId, ReviewPromptMetadata
     fixedRule: "Regardless of feedback sent",
     platforms: allPlatforms,
     unreleasedPlatforms: [],
-    acted: { kind: "rule", rule: "Feedback submitted from the prompt", window: { amount: 1, unit: "hour" } },
+    acted: { kind: "rule", rule: "Feedback submitted from the prompt", window: automaticFeedbackReplyWindow },
     source: "support-tables",
   },
 };
