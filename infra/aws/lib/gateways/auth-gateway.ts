@@ -10,7 +10,7 @@ import * as lambdaNodejs from "aws-cdk-lib/aws-lambda-nodejs";
 import * as kms from "aws-cdk-lib/aws-kms";
 import * as logs from "aws-cdk-lib/aws-logs";
 import { Construct } from "constructs";
-import { createSafeApiGatewayAccessLogFormat } from "./api-gateway-access-log";
+import { createSafeAuthApiGatewayAccessLogFormat } from "./api-gateway-access-log";
 import {
   authHandlerReservedConcurrency,
   databasePoolMaxConnectionsEnvName,
@@ -444,7 +444,7 @@ export function authGateway(scope: Construct, props: AuthGatewayProps): AuthGate
       dataTraceEnabled: false,
       tracingEnabled: false,
       accessLogDestination: new apigw.LogGroupLogDestination(accessLogGroup),
-      accessLogFormat: createSafeApiGatewayAccessLogFormat(),
+      accessLogFormat: createSafeAuthApiGatewayAccessLogFormat(),
     },
   });
 

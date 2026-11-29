@@ -84,7 +84,7 @@ export interface MonitoringProps extends ScheduledDataJobMonitoringInputs {
 const apiAccessLog5xxStatuses: ReadonlyArray<string> = ["500", "501", "502", "503", "504"];
 const apiAccessLog5xxMetricNamespace: string = "FlashcardsOpenSourceApp/Api";
 const apiAccessLog5xxMetricName: string = "ApiAccessLog5xx";
-const authApiAccessLog5xxMetricNamespace: string = "FlashcardsOpenSourceApp/Auth";
+const authApiAccessLogMetricNamespace: string = "FlashcardsOpenSourceApp/Auth";
 const authApiAccessLog5xxMetricName: string = "AuthApiAccessLog5xx";
 const directImageIngestionHandled5xxMetricNamespace: string =
   "FlashcardsOpenSourceApp/DirectImageIngestion";
@@ -475,7 +475,7 @@ export function monitoring(scope: Construct, props: MonitoringProps): void {
   const authApiAccessLog5xxMetricFilter = new logs.MetricFilter(scope, "AuthApiAccessLog5xxMetricFilter", {
     logGroup: props.authApiAccessLogGroup,
     filterPattern: createNonThrottleApiAccessLog5xxFilterPattern(),
-    metricNamespace: authApiAccessLog5xxMetricNamespace,
+    metricNamespace: authApiAccessLogMetricNamespace,
     metricName: authApiAccessLog5xxMetricName,
     metricValue: "1",
     defaultValue: 0,
@@ -494,6 +494,36 @@ export function monitoring(scope: Construct, props: MonitoringProps): void {
       "5-minute periods; Lambda throttles (integrationStatus 429) are counted by AuthLambdaThrottleAlarm",
     treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
   }), alertTopic);
+
+  const authApiGatewayThrottledMetricFilter = new logs.MetricFilter(scope, "AuthApiGatewayThrottledMetricFilter", {
+    logGroup: props.authApiAccessLogGroup,
+    filterPattern: logs.FilterPattern.all(
+      logs.FilterPattern.stringValue("$.status", "=", "429"),
+      logs.FilterPattern.stringValue("$.errorResponseType", "=", "THROTTLED"),
+    ),
+    metricNamespace: authApiAccessLogMetricNamespace,
+    metricName: "AuthApiGatewayThrottled",
+    metricValue: "1",
+    defaultValue: 0,
+  });
+
+  const authApiGatewayThrottledAlarm = new cloudwatch.Alarm(scope, "AuthApiGatewayThrottledAlarm", {
+    metric: authApiGatewayThrottledMetricFilter.metric({
+      period: cdk.Duration.minutes(5),
+      statistic: "Sum",
+    }),
+    threshold: 10,
+    comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+    evaluationPeriods: 2,
+    datapointsToAlarm: 2,
+    alarmDescription:
+      "Auth API Gateway generated 10+ throttled 429 responses in each of two consecutive 5-minute periods",
+    treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+  });
+  // Evaluate only those two periods even when access log delivery has a gap.
+  const cfnAuthApiGatewayThrottledAlarm = authApiGatewayThrottledAlarm.node.defaultChild as cloudwatch.CfnAlarm;
+  cfnAuthApiGatewayThrottledAlarm.evaluationWindow = { wallClockWindow: { timezone: "UTC" } };
+  notifyAlertTopic(authApiGatewayThrottledAlarm, alertTopic);
 
   // Each throttle is a client-visible 500 on the auth REST API. Ten in each of two consecutive
   // five-minute periods separates a sustained capacity problem from a one-period scanner or
