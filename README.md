@@ -1,4 +1,4 @@
-# Nibomo
+# Nibomo: Open-Source Flashcards
 
 AI-powered, open-source flashcards for iPhone, iPad, Mac, Android, and the web.
 
