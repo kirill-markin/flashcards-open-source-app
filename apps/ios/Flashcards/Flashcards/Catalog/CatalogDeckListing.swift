@@ -76,7 +76,7 @@ struct CatalogLanguages: Equatable, Sendable {
         guard case .language(let code) = choice.filter else {
             return choice
         }
-        guard self.codes.contains(code) || (choice.usesAudienceCodes && self.usesAudienceCodes) else {
+        guard self.codes.contains(code) || choice.usesAudienceCodes == self.usesAudienceCodes else {
             return self.choice(for: .allLanguages)
         }
 

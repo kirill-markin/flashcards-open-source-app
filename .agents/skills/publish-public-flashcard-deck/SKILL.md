@@ -8,7 +8,7 @@ description: >-
 
 ## Reference
 
-Before drafting, inspect one published deck. `GET https://api.flashcards-open-source-app.com/v1/catalog` now redirects to an immutable CDN artifact holding the complete public JSON snapshot, so a plain `curl` needs `-L` to follow it; do not use that endpoint for reference and do not use it for per-deck verification. The only sanctioned read of that snapshot is the one step 8 names. Read one deck and at most five of its cards through bounded endpoints:
+Read one published deck and at most five cards through bounded endpoints before drafting. Use a full catalog snapshot only for the checks in steps 8 and 10.
 
 ```sh
 package_json="$(curl --fail --silent --show-error 'https://api.flashcards-open-source-app.com/v1/catalog/packages?limit=1')"

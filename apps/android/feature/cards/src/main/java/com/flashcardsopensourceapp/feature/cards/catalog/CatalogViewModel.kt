@@ -190,7 +190,8 @@ class CatalogViewModel(
             return filter
         }
 
-        if (index.usesAudienceLanguages && !selection.fromLegacyIndex) {
+        val selectedFromAudienceIndex = !selection.fromLegacyIndex
+        if (index.usesAudienceLanguages == selectedFromAudienceIndex) {
             return filter
         }
 
@@ -199,6 +200,10 @@ class CatalogViewModel(
             (index.audienceByLocale.orEmpty().values.asSequence() + index.availableLanguageCodes.asSequence())
                 .any { audience -> audience != languageCode && audience.substringBefore('-') == languageCode }
         if (languageCode in index.availableLanguageCodes && !isSplitLegacyGroup) {
+            languageSelection.compareAndSet(
+                expect = selection,
+                update = selection.copy(fromLegacyIndex = !index.usesAudienceLanguages)
+            )
             return filter
         }
 
