@@ -100,6 +100,7 @@ export const boundaryDefinitions = Object.freeze([
       "src/chat/cardImages/promotion/jobsRevocation.postgres.integration.ts",
       "src/chat/cardImages/promotion/jobsSettlement.postgres.integration.ts",
       "src/mediaAssets/blobLifecycle/cleanup/reconciliation.postgres.integration.ts",
+      "src/mediaAssets/blobLifecycle/cleanup/sharedProvenance.postgres.integration.ts",
       "src/productAnalytics/serverFacts/authoringUpdates.postgres.integration.ts",
       "src/sync/freshBootstrap.postgres.integration.ts",
       "src/cards/managedMedia/managedImageSnapshotMerge.postgres.integration.ts",
@@ -234,7 +235,6 @@ export const boundaryDefinitions = Object.freeze([
       "src/auth/principalSessions.postgres.integration.ts",
       "src/chat/store/historyService.postgres.integration.ts",
       "src/chat/cardImages/generationBudget.postgres.integration.ts",
-      "src/mediaAssets/blobLifecycle/cleanup/sharedProvenance.postgres.integration.ts",
     ]),
   }),
   Object.freeze({
