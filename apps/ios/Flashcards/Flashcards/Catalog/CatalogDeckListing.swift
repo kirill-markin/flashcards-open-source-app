@@ -76,7 +76,7 @@ struct CatalogLanguages: Equatable, Sendable {
         guard case .language(let code) = choice.filter else {
             return choice
         }
-        guard self.codes.contains(code) else {
+        guard self.codes.contains(code) || (choice.usesAudienceCodes && self.usesAudienceCodes) else {
             return self.choice(for: .allLanguages)
         }
 
@@ -117,8 +117,12 @@ struct CatalogLanguages: Equatable, Sendable {
         return self.codes.contains(code) ? .language(code: code) : .allLanguages
     }
 
-    func sortedOptions(locale: Locale) -> [(code: String, name: String)] {
-        self.codes.map { code in
+    func sortedOptions(including filter: CatalogLanguageFilter, locale: Locale) -> [(code: String, name: String)] {
+        var codes = self.codes
+        if case .language(let code) = filter {
+            codes.insert(code)
+        }
+        return codes.map { code in
             let identifier = self.usesAudienceCodes && code == catalogSimplifiedChineseAudienceCode ? "zh-Hans" : code
             return (code: code, name: catalogLanguageDisplayName(code: identifier, locale: locale))
         }.sorted { left, right in

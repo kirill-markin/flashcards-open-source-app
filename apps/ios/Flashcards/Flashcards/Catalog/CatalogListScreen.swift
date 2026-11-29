@@ -307,7 +307,10 @@ private struct CatalogLanguagePicker: View {
         let languages = self.catalog.languages
         let appLocaleIdentifier = currentAppUILocaleIdentifier()
         let filter = languages.effectiveFilter(choice: self.languageChoice, appLocaleIdentifier: appLocaleIdentifier)
-        let options = languages.sortedOptions(locale: appLocaleIdentifier.map { Locale(identifier: $0) } ?? self.locale)
+        let options = languages.sortedOptions(
+            including: filter,
+            locale: appLocaleIdentifier.map { Locale(identifier: $0) } ?? self.locale
+        )
         Picker(selection: Binding(
             get: { filter },
             set: { self.languageChoice = self.catalog.languages.resolvedChoice(languages.choice(for: $0)) }
