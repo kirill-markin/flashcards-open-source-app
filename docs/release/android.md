@@ -27,9 +27,9 @@ compatibility before submission. A fresh Wear draft requires a combined
 dispatch, which uploads the phone draft first. Keep Wear pending if that phone
 upload is outside the authorized scope.
 
-The physical Device Run sessions and, for Wear production submission, the
-first passing Play-installed pairing are mandatory. Apply the
-[standing best-effort policy](README.md#standing-best-effort-release-policy)
+The physical Device Run sessions are mandatory for a new Android bundle.
+Apply the [Wear pairing requirements](#wear-os-submission) to Wear submissions
+and the [standing best-effort policy](README.md#standing-best-effort-release-policy)
 to other unavailable testing.
 
 1. Pin the intended release SHA and confirm its required
@@ -133,6 +133,13 @@ checks: [Android CI/CD](../android-ci-cd.md).
 
 ## Wear OS submission
 
+Apply [release scope selection](README.md#select-release-scope) to the watch
+separately. Require a new Play-installed paired smoke when changes affect Wear
+installation, sign-in handoff, Review, or sync. Reuse a passing smoke when its
+relevant watch and phone inputs still match, including for a version-only bump.
+Perform the internal rollout and smoke in steps 3–4 only when a new smoke is
+needed. Keep the public phone coverage and reviewer access checks for submission.
+
 1. Use phone production rollout and availability evidence to verify that a
    public phone build that answers the watch candidate's sign-in handoff
    covers the full Wear review audience. Record the compatible version code
@@ -157,23 +164,25 @@ checks: [Android CI/CD](../android-ci-cd.md).
 3. Roll out the pinned watch bundle on **Wear OS → Internal testing**
    (`wear:internal`). If Play requires review, verify the app-wide change set
    and send only the intended internal change and applicable access details.
-   Install the watch from Play as a tester and the public phone companion
-   without phone testing access. Verify both installed version codes, the
-   shared application ID and the matching Play app-signing certificate.
+   Install the watch and phone companion from Play. Verify the exact internal
+   watch and public production phone version codes, the shared application ID,
+   and the matching Play app-signing certificate. Match the installed phone
+   version code to the public rollout verified above. Use a phone account
+   outside testing if exact artifact and rollout evidence leave availability
+   uncertain.
 4. Require a passing pairing with those Play installs before Wear production
    submission. With fresh app state and the documented demo sign-in, follow the
    setup, first Review and rating-sync portions of the
    [Wear manual flow](../wear-os.md#try-it-in-the-emulator). Verify the watch links
    to the account, shows a due card and syncs a rating to the phone.
-   Device Run covers phones only. Test a second paired configuration when
-   available. In the ledger, record both models and OS versions, version codes
-   and tracks, signing identity, time and outcome for each pairing. Handle an
-   unavailable second pairing under the
+   Device Run covers phones only. Use a second pairing to cover a changed
+   device-specific path or diagnose a failure. In the ledger, record both
+   models and OS versions, version codes and tracks, signing identity, time and
+   outcome for each pairing. Handle unavailable additional coverage under the
    [standing policy](README.md#standing-best-effort-release-policy) and reuse
    evidence under the [shared artifact rules](evidence.md#reuse-existing-artifacts).
-5. After the final paired smoke, replenish the demo account's due queue.
-   Before Wear production submission, verify Review on the watch offers a due
-   card the reviewer can reveal and rate.
+5. Before Wear production submission, verify Review on the watch offers a due
+   card the reviewer can reveal and rate. Replenish the demo queue if needed.
 
 ## Play rejection recovery
 

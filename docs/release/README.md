@@ -43,6 +43,13 @@ allows metadata-only publication, use its metadata review and publication
 steps without a new build. Follow the gates for the selected work and
 [reuse matching submissions and publications](evidence.md#reuse-existing-artifacts).
 
+Choose acceptance tests by the behavior and install paths affected on each
+platform. Include shared code or dependencies that the platform actually uses.
+For version-only changes and unrelated work, reuse the existing publication and
+test evidence for the unchanged platform. If a provider requires a new artifact,
+run its required CI, signing, and submission checks, and reuse acceptance
+evidence whose relevant inputs still match. Record the scope in the ledger.
+
 ## Standing Best-Effort Release Policy
 
 Run the critical checks for each selected destination. Use targeted diagnostics
