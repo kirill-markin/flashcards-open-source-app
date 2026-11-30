@@ -12,12 +12,11 @@ import {
   getMarkdownInlineLineEndIndex,
   getMarkdownLineField,
   getMarkdownNextLogicalLine,
-  matchMarkdownOpaqueSpanEnd,
-  MarkdownOpaqueDelimiter,
   parseMarkdownLinkDestinationAfterLabel,
   type MarkdownInlineState,
   type MarkdownLinkDestinationRange,
 } from "./lexer";
+import { createMarkdownOpaqueSpanMatcher } from "./opaqueSpans";
 
 export type MarkdownLinkDestination = Readonly<{
   labelStartIndex: number;
@@ -113,7 +112,6 @@ function createMarkdownInlineState(
       MarkdownLineField.ContainerStackId,
     ),
     scans: {},
-    opaqueDelimiterFailures: new Uint8Array(MarkdownOpaqueDelimiter.Count),
   };
 }
 
@@ -169,7 +167,6 @@ function advanceMarkdownInlineStatePastLoneCarriageReturn(
     structuralLineEndIndex,
   );
   state.scans = {};
-  state.opaqueDelimiterFailures.fill(0);
   return true;
 }
 
@@ -241,6 +238,7 @@ function* scanMarkdownInlineItems<Item extends MarkdownInlineItem>(
   minimumYieldStartIndex: number,
 ): Generator<Item, ReadonlyArray<MarkdownCodeFrame>, void> {
   const state = createMarkdownInlineState(markdown, blockScan, range);
+  const opaqueSpanMatcher = createMarkdownOpaqueSpanMatcher();
   const codeFrames: Array<MarkdownCodeFrame> = [];
   const codeFrameIndexByMarkerLength = new Map<number, number>();
   const labelStack = createMarkdownLabelStack();
@@ -250,6 +248,7 @@ function* scanMarkdownInlineItems<Item extends MarkdownInlineItem>(
     if (state.cursorIndex >= state.lineEndIndex) {
       precedingBackslashCount = 0;
       if (advanceMarkdownInlineStatePastLoneCarriageReturn(state)) {
+        opaqueSpanMatcher.reset();
         clearMarkdownLabelStack(labelStack);
         continue;
       }
@@ -270,7 +269,7 @@ function* scanMarkdownInlineItems<Item extends MarkdownInlineItem>(
     const isEscaped = precedingBackslashCount % 2 === 1;
     precedingBackslashCount = 0;
     if (character === "<" && !isEscaped && codeFrames.length === 0) {
-      const opaqueSpanEndIndex = matchMarkdownOpaqueSpanEnd(state, state.cursorIndex);
+      const opaqueSpanEndIndex = opaqueSpanMatcher.matchEnd(state);
       if (opaqueSpanEndIndex !== null) {
         advanceMarkdownInlineCursor(state, opaqueSpanEndIndex);
         continue;
