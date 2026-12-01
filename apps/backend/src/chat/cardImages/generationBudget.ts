@@ -156,3 +156,40 @@ export async function assertOwnKeyGeneratedCardImageGenerationBudgetAvailable(
     );
   }
 }
+
+export type GeneratedCardImageGenerationBudgetRemaining = Readonly<{
+  /** Generations the binding ceiling still allows; zero when it is used up. */
+  remaining: number;
+  ceiling: GeneratedCardImageGenerationCeiling;
+  resetsAt: string;
+}>;
+
+/**
+ * What the ceilings above still allow, for a caller that has to bound a whole batch before it starts
+ * one: the platform key answers with whichever of its two ceilings has less left, the person's own key
+ * with its single monthly one. The per-generation assertions above remain the enforcement point.
+ */
+export async function loadGeneratedCardImageGenerationBudgetRemainingInExecutor(
+  executor: DatabaseExecutor,
+  workspaceId: string,
+  replicaId: string,
+  userSuppliedKey: boolean,
+): Promise<GeneratedCardImageGenerationBudgetRemaining> {
+  if (userSuppliedKey) {
+    const result = await executor.query<GenerationWindowUsageRow>(
+      MONTHLY_ALL_GENERATION_USAGE_SQL, [workspaceId],
+    );
+    const monthly = toGenerationWindowUsage(result.rows[0], "monthly");
+    return {
+      remaining: Math.max(0, monthlyOwnKeyGeneratedCardImageGenerationLimit - monthly.count),
+      ceiling: "monthly",
+      resetsAt: monthly.resetsAt,
+    };
+  }
+  const usage = await loadGeneratedCardImageGenerationUsageInExecutor(executor, workspaceId, replicaId);
+  const dailyRemaining = Math.max(0, dailyGeneratedCardImageGenerationLimit - usage.daily.count);
+  const monthlyRemaining = Math.max(0, monthlyGeneratedCardImageGenerationLimit - usage.monthly.count);
+  return dailyRemaining < monthlyRemaining
+    ? { remaining: dailyRemaining, ceiling: "daily", resetsAt: usage.daily.resetsAt }
+    : { remaining: monthlyRemaining, ceiling: "monthly", resetsAt: usage.monthly.resetsAt };
+}

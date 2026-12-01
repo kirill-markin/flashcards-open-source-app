@@ -30,7 +30,14 @@ import {
   REVEAL_ANSWER_TOOL_NAME,
   SUBMIT_REVIEW_TOOL_NAME,
 } from "../aiTools/toolRegistry/specs";
-import type { AgentToolContext } from "../aiTools/toolRegistry/types";
+import {
+  CARD_IMAGES_TOOL_NAME,
+  listCardImageToolSpecsForSurface,
+  type AgentCardImageActions,
+  type CardImageToolContext,
+} from "../aiTools/toolRegistry/cardImageTools";
+import type { AgentToolContext, AgentToolResult } from "../aiTools/toolRegistry/types";
+import type { z } from "zod";
 import {
   resolveAccessibleAgentWorkspaceId,
   type WorkspaceRequestContext,
@@ -140,6 +147,13 @@ const MCP_TOOL_PRESENTATION: Readonly<Record<string, McpToolPresentation | undef
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },
     maxResultSizeChars: null,
   },
+  // One tool for every card image action. destructiveHint is true because remove and replace drop
+  // an occurrence from card text; idempotentHint stays false because generate spends budget per call.
+  [CARD_IMAGES_TOOL_NAME]: {
+    title: "Flashcard images",
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false, idempotentHint: false },
+    maxResultSizeChars: null,
+  },
 };
 
 function requireMcpToolPresentation(toolName: string): McpToolPresentation {
@@ -176,6 +190,11 @@ export type McpServerDependencies = Readonly<{
     selectedWorkspaceId: string | null,
   ) => Promise<ReadonlyArray<WorkspaceSummaryWithStats>>;
   loadAiUsageStatus: typeof loadAiUsageStatus;
+  /**
+   * Null until the card image job core is bound here; while null the card image tools are not
+   * registered at all, so nothing unfinished reaches `tools/list`.
+   */
+  cardImages: AgentCardImageActions | null;
 }>;
 
 const DEFAULT_MCP_SERVER_DEPENDENCIES: McpServerDependencies = {
@@ -187,6 +206,7 @@ const DEFAULT_MCP_SERVER_DEPENDENCIES: McpServerDependencies = {
   runSqlExecute,
   listUserWorkspacesWithStatsForSelectedWorkspace,
   loadAiUsageStatus,
+  cardImages: null,
 };
 
 /**
@@ -226,12 +246,13 @@ export type McpToolOutcome = Readonly<
 >;
 
 /**
- * Tools whose arguments the `mcp_request` record never carries: their SQL text must not reach the
- * MCP log group, which never expires.
+ * Tools whose arguments the `mcp_request` record never carries: their SQL text, image prompts and alt
+ * text must not reach the MCP log group, which never expires.
  */
 const TOOLS_WITHOUT_RECORDED_ARGUMENTS: ReadonlySet<string> = new Set([
   SQL_QUERY_TOOL_NAME,
   SQL_EXECUTE_TOOL_NAME,
+  CARD_IMAGES_TOOL_NAME,
 ]);
 
 /** The `error.code` a failed tool call's envelope sends to the client. */
@@ -600,31 +621,36 @@ export function createMcpServerWithDependencies(
     },
   };
 
-  for (const spec of listAgentToolSpecsForSurface("mcp")) {
-    const presentation = requireMcpToolPresentation(spec.name);
-    server.registerTool(
-      spec.name,
+  const registerTool = (
+    name: string,
+    description: string,
+    inputSchema: z.ZodType,
+    execute: (validatedInput: unknown) => Promise<AgentToolResult>,
+  ): void => {
+    const presentation = requireMcpToolPresentation(name);
+    const registeredTool = server.registerTool(
+      name,
       {
         title: presentation.title,
-        description: spec.description,
+        description,
         _meta: presentation.maxResultSizeChars === null
           ? undefined
           : { "anthropic/maxResultSizeChars": presentation.maxResultSizeChars },
-        inputSchema: spec.inputSchema,
-        outputSchema: requireMcpToolOutputSchema(spec.name),
+        inputSchema,
+        outputSchema: requireMcpToolOutputSchema(name),
         annotations: { ...presentation.annotations, title: presentation.title },
       },
-      // The SDK hands the handler its own parse of the arguments with `spec.inputSchema`, so this is
+      // The SDK hands the handler its own parse of the arguments with `inputSchema`, so this is
       // the validated, normalized input rather than the request body.
       async (validatedInput: unknown): Promise<CallToolResult> => {
         telemetry.recordInvokedTool(
-          spec.name,
-          TOOLS_WITHOUT_RECORDED_ARGUMENTS.has(spec.name)
+          name,
+          TOOLS_WITHOUT_RECORDED_ARGUMENTS.has(name)
             ? null
             : serializeMcpToolCallArguments(validatedInput),
         );
         try {
-          const result = await spec.execute(toolContext, validatedInput);
+          const result = await execute(validatedInput);
           const toolResult: CallToolResult = {
             ...buildToolResult(createToolSuccessEnvelope(result.data)),
             structuredContent: { data: result.data },
@@ -638,12 +664,36 @@ export function createMcpServerWithDependencies(
             error,
             errorCode,
             connection,
-            spec.name,
+            name,
             dependencies,
           );
         }
       },
     );
+    // `registerTool` stamps `execution: { taskSupport: "forbidden" }` on every tool. MCP reads an absent
+    // `execution` as exactly that, and the SDK's call path only acts on "required" or "optional", so
+    // dropping it changes no behaviour and keeps those tokens out of the `tools/list` budget.
+    registeredTool.execution = undefined;
+  };
+
+  for (const spec of listAgentToolSpecsForSurface("mcp")) {
+    registerTool(spec.name, spec.description, spec.inputSchema, async (input) => spec.execute(toolContext, input));
+  }
+
+  const cardImages = dependencies.cardImages;
+  if (cardImages !== null) {
+    const cardImageContext: CardImageToolContext = {
+      userId: connection.userId,
+      connectionId: connection.connectionId,
+      // Same reasoning as `loadAiUsageStatus` above: only a signed-in human can create a connection.
+      accountKind: "account",
+      surface: "mcp",
+      resolveWorkspaceId: toolContext.resolveWorkspaceId,
+      actions: cardImages,
+    };
+    for (const spec of listCardImageToolSpecsForSurface("mcp")) {
+      registerTool(spec.name, spec.description, spec.inputSchema, async (input) => spec.execute(cardImageContext, input));
+    }
   }
 
   return server;

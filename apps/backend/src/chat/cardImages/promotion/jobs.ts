@@ -661,11 +661,18 @@ export async function enqueueGeneratedMediaPromotionJob(
 /**
  * For a caller without a chat run. The run-claim fence only proves a chat run is still alive;
  * duplicate enqueues of one operation are still resolved by the job_id and operation_id unique keys.
+ *
+ * `assertFenceInExecutorFn` is the caller's own proof, run first in the transaction that inserts the
+ * job and the card placeholder; a durable queue passes its item lease and card recheck through it.
  */
 export async function enqueueRunlessGeneratedMediaPromotionJob(
   input: EnqueueRunlessGeneratedMediaPromotionJobInput,
+  assertFenceInExecutorFn?: (executor: DatabaseExecutor) => Promise<void>,
 ): Promise<EnqueueGeneratedMediaPromotionJobResult> {
-  return enqueueGeneratedMediaPromotionJobWithFence(input, async () => undefined);
+  return enqueueGeneratedMediaPromotionJobWithFence(
+    input,
+    assertFenceInExecutorFn ?? (async () => undefined),
+  );
 }
 export async function claimGeneratedMediaPromotionJobs(
   input: ClaimGeneratedMediaPromotionJobsInput,
