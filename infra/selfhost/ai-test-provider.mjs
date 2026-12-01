@@ -12,16 +12,21 @@
 //                                            the request carries that call's output, a labeled final text
 //   [nibomo-synthetic-card-retry:<8-32 hex>]  the same, but the first model call of that nonce gets a
 //                                            synthetic server_is_overloaded stream error (runner retry path)
-// Any other request (non-streaming, other routes, no marker) is a labeled 4xx. Each request and client
+// The instance operator key alone (card image jobs are operator-funded) also gets, on a non-streaming
+//   POST /v1/images/generations with n=1 whose prompt carries [nibomo-synthetic-image:<8-32 hex>],
+//   one labeled synthetic PNG (syntheticPng) as b64_json; nothing else on that route succeeds.
+// Any other request (non-streaming chat, other routes, no marker) is a labeled 4xx. Each request and client
 // disconnect is one JSON line on stdout with key class and a 12-hex SHA-256 fingerprint, never the key.
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
+import { crc32, deflateSync } from "node:zlib";
 import { pathToFileURL } from "node:url";
 
 export const LABEL = "SYNTHETIC-TEST-PROVIDER";
 export const SIMULATION_TEXT_PREFIX = "[SYNTHETIC-TEST-PROVIDER SIMULATION - not a real model answer]";
 export const SYNTHETIC_CARD_TAG = "nibomo-synthetic";
 const MARKER = /\[nibomo-synthetic-card(-retry)?:([0-9a-f]{8,32})\]/u;
+const IMAGE_MARKER = /\[nibomo-synthetic-image:([0-9a-f]{8,32})\]/u;
 const MAX_BODY_BYTES = 4 << 20;
 const MAX_SCRIPT_CALLS = 3;
 
@@ -98,6 +103,79 @@ export function planScriptedTurn(body, marker, overloadedNonces) {
   };
 }
 
+/** The nonce of an image prompt's simulation marker, or null. Only a string prompt counts. */
+export function findImageMarker(body) {
+  const match = typeof body?.prompt === "string" ? IMAGE_MARKER.exec(body.prompt) : null;
+  return match === null ? null : match[1];
+}
+
+/**
+ * A valid, deterministic 32x32 RGB PNG for `seed`: a two-colour checkerboard whose colours come from
+ * SHA-256(LABEL + seed), so each nonce yields distinct bytes (no blob deduplication across runs). A
+ * still raster the image ingestion decodes and normalizes like any upload; it carries no text.
+ */
+export function syntheticPng(seed) {
+  const side = 32;
+  const digest = createHash("sha256").update(`${LABEL}:${seed}`).digest();
+  const rows = [];
+  for (let y = 0; y < side; y += 1) {
+    const row = Buffer.alloc(1 + side * 3); // filter byte 0 (None), then RGB
+    for (let x = 0; x < side; x += 1) {
+      const offset = ((x >> 3) + (y >> 3)) % 2 === 0 ? 0 : 3;
+      digest.copy(row, 1 + x * 3, offset, offset + 3);
+    }
+    rows.push(row);
+  }
+  const chunk = (type, data) => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const typed = Buffer.concat([Buffer.from(type, "ascii"), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(typed));
+    return Buffer.concat([length, typed, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(side, 0);
+  header.writeUInt32BE(side, 4);
+  header.set([8, 2, 0, 0, 0], 8); // 8-bit depth, truecolour, deflate, adaptive filtering, no interlace
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(Buffer.concat(rows))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+/**
+ * Pure: the answer to one images/generations call. Only the instance operator key with a marked,
+ * single-image, non-streaming request gets an image; the response carries the simulation label.
+ */
+export function planImageGeneration(body, who) {
+  if (who.keyClass !== "operator" || who.instanceKey !== true) {
+    return { kind: "error", status: 401, code: "invalid_api_key", message: "Incorrect API key provided" };
+  }
+  const nonce = findImageMarker(body);
+  if (nonce === null) {
+    return { kind: "error", status: 400, code: "synthetic_image_marker_required", message: "Synthetic provider simulates only marked image prompts" };
+  }
+  if (body.stream === true || (body.n !== undefined && body.n !== 1)) {
+    return { kind: "error", status: 400, code: "synthetic_image_shape", message: "Synthetic provider simulates one non-streaming image" };
+  }
+  const png = syntheticPng(nonce);
+  return {
+    kind: "image",
+    nonce,
+    // The SHA-256 of the exact bytes served, logged so the acceptance can report a hash it observed.
+    imageSha256: sha256(png),
+    response: {
+      created: Math.floor(Date.now() / 1000),
+      data: [{ b64_json: png.toString("base64"), revised_prompt: `${SIMULATION_TEXT_PREFIX} image ${nonce}` }],
+      output_format: "png",
+      usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2, input_tokens_details: { text_tokens: 1, image_tokens: 0 } },
+    },
+  };
+}
+
 const usage = { input_tokens: 1, input_tokens_details: { cached_tokens: 0 }, output_tokens: 1, output_tokens_details: { reasoning_tokens: 0 }, total_tokens: 2 };
 
 /** Pure: the Responses API stream (SSE frames) for one plan step. */
@@ -159,6 +237,18 @@ export function createProviderServer(config, log) {
     req.on("end", () => {
       let body = null;
       try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { /* not JSON */ }
+      if (path === "/v1/images/generations" && req.method === "POST" && size <= MAX_BODY_BYTES) {
+        const plan = planImageGeneration(body, who);
+        log({ event: "request", method: req.method, path, ...who, stream: body?.stream === true, simulation: plan.kind === "image" ? plan.nonce : null });
+        if (plan.kind === "error") {
+          sendError(res, plan.status, plan.message, plan.code);
+          return;
+        }
+        log({ event: "simulated", path, keyClass: who.keyClass, keyFp: who.keyFp, nonce: plan.nonce, step: "image", imageSha256: plan.imageSha256 });
+        res.writeHead(200, { "content-type": "application/json", "x-synthetic-provider": LABEL, "x-request-id": `req_synthetic_${plan.nonce}` });
+        res.end(JSON.stringify(plan.response));
+        return;
+      }
       const marker = path === "/v1/responses" && req.method === "POST" && size <= MAX_BODY_BYTES ? findMarker(body) : null;
       // Only streamed turns are scripted: a non-streamed call (e.g. follow-up suggestions, which quote the
       // user's text) gets the labeled 400 below and counts as no simulation.

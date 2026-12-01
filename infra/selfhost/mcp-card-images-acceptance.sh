@@ -1,0 +1,236 @@
+#!/usr/bin/env bash
+# TEST ONLY: MCP card image acceptance (mcp-card-images-acceptance.mjs: upload, attach/list/remove, one
+# operator-funded SIMULATED image job through the worker and media-maintenance promotion) on a FRESH
+# disposable Compose project with the synthetic provider (compose.ai-test.yml, ai-test-provider.mjs). It
+# creates one fixture account, card and two media assets. It never stops, kills, removes or recreates by
+# name any service, never runs `down`, removes no volume, and reaches no real provider; its only
+# mutating docker call is one `up -d --wait` of a project that has no container, volume or network yet.
+#
+#   bash infra/selfhost/mcp-card-images-acceptance.sh <absolute-test-instance-dir> --build [--subnet-pool=<private /24>]
+#
+# No Compose override is accepted: the networks are the project-owned ones the repository files declare.
+# --subnet-pool (hosts whose default Docker address pools are exhausted) is the only network input: one
+# aligned private IPv4 /24 that overlaps no existing Docker network; each rendered network gets the next
+# /28 in sorted key order, written by this harness as a subnets-only overlay and re-rendered and checked
+# before `up`. NIBOMO_IMAGE_TAG must be a fresh test-<project>-<8-32 [a-z0-9]> tag no local image has
+# yet, and --build is required, so no existing app image is ever reused. Docker is pinned to the local
+# Unix socket NIBOMO_DOCKER_HOST (default unix:///var/run/docker.sock), which must also be the active
+# context's endpoint (asked of the CLI; no Docker config or credential file is read here).
+# The instance .env must have NIBOMO_MCP_CARD_IMAGES_ENABLED=true and NIBOMO_AI_PROVIDER=openai with
+# NIBOMO_AI_PERSONAL_KEYS=sealed, and secrets/openai_api_key must be a synthetic
+# sk-nibomo-test-operator-<uuid> key (card image jobs are operator-funded only). Always refused unless
+# NIBOMO_COMPOSE_PROJECT is a test project (not nibomo) that does not exist yet, NIBOMO_DEV_MAILBOX=true,
+# the gateway binds loopback, NIBOMO_BASE_DOMAIN is a reserved test domain (RFC 2606/6761), and
+# NIBOMO_ALLOWED_EMAIL_DOMAINS is exactly one synthetic .internal/.home.arpa domain (auth refuses reserved
+# email domains at send-code) whose mail is captured: NIBOMO_SMTP_HOST=mailpit, NIBOMO_SMTP_PORT=1025,
+# NIBOMO_SMTP_TLS_MODE=none, no NIBOMO_SMTP_USER and no NIBOMO_ALLOWED_EMAILS, re-proven on the rendered
+# auth and mailpit services (no relay can be configured). The instance directory, .env and secrets must be real files, not symlinks, and
+# no NIBOMO_/COMPOSE_/DOCKER_/AI_TEST_/CARD_IMAGES_TEST_ variable may be set in the calling environment
+# (Compose would let it override the checked .env); docker runs with a scrubbed environment. Static
+# checks run before any docker call; then read-only listings prove the project is fresh and the rendered
+# config (`compose config`) keeps backend, worker, mcp, media-maintenance, the provider, Postgres and
+# RustFS on internal project networks only, before `up`. Requires docker compose, sha256sum and
+# node >= 22.2 on the host.
+set -euo pipefail
+
+refuse() { echo "REFUSED: $*" >&2; exit 2; }
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
+INSTANCE_DIR="${1:?usage: mcp-card-images-acceptance.sh <absolute-test-instance-dir> --build [--subnet-pool=<private /24>]}"
+shift
+BUILD=()
+SUBNET_POOL=""
+for arg in "$@"; do
+  case "$arg" in
+    --build) BUILD=(--build) ;;
+    --subnet-pool=*)
+      SUBNET_POOL="${arg#--subnet-pool=}"
+      [[ "$SUBNET_POOL" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.0/24$ ]] || refuse "--subnet-pool must be an aligned IPv4 /24 (a.b.c.0/24)"
+      ;;
+    --fixture-compose=*) refuse "--fixture-compose is not supported: only the repository's project-owned networks are used" ;;
+    *) refuse "unknown argument ${arg}" ;;
+  esac
+done
+[[ ${#BUILD[@]} -eq 1 ]] || refuse "--build is required: the fresh test image tag must be built, never pulled or reused"
+
+# Compose interpolation prefers the process environment over --env-file, and DOCKER_* can point the
+# CLI at another daemon: refuse instead of silently overriding the checked .env.
+for name in $(compgen -e); do
+  [[ ! "$name" =~ ^(NIBOMO_|COMPOSE_|DOCKER_|AI_TEST_|CARD_IMAGES_TEST_) ]] \
+    || refuse "${name} is set in the environment; unset it (the instance .env is the only input)"
+done
+
+[[ "$INSTANCE_DIR" == /* && "$INSTANCE_DIR" =~ ^[A-Za-z0-9/._-]+$ ]] \
+  || refuse "instance directory must be an absolute path of letters, digits, / . _ -"
+[[ -d "$INSTANCE_DIR" && ! -L "$INSTANCE_DIR" && "$(cd "$INSTANCE_DIR" && pwd -P)" == "$INSTANCE_DIR" ]] \
+  || refuse "instance directory must be a real directory path with no symlink component"
+ENV_FILE="${INSTANCE_DIR}/.env"
+real_file() { [[ -f "$1" && ! -L "$1" ]] || refuse "${1} must be a regular file, not a symlink"; }
+real_file "$ENV_FILE"
+[[ -d "${INSTANCE_DIR}/secrets" && ! -L "${INSTANCE_DIR}/secrets" ]] || refuse "secrets/ must be a real directory, not a symlink"
+for file in compose.yml compose.ai.yml compose.devmail.yml compose.mcp-card-images.yml compose.ai-test.yml; do
+  real_file "${SCRIPT_DIR}/${file}"
+done
+# One plain KEY=value per line (no `export`, no spaces around =) and no duplicate key, so what is
+# checked here is what Compose reads.
+! grep -qvE '^([A-Z][A-Z0-9_]*=.*|#.*)?$' "$ENV_FILE" || refuse ".env has a line that is not KEY=value, a comment or blank"
+[[ -z "$(grep -E '^[A-Z]' "$ENV_FILE" | cut -d= -f1 | sort | uniq -d)" ]] || refuse ".env sets a key more than once"
+get() { grep -E "^$1=" "$ENV_FILE" | cut -d= -f2- || true; }
+# Reserved for testing/documentation (RFC 2606, RFC 6761): never a real mailbox or public host.
+reserved_domain() { [[ "$1" =~ ^([a-z0-9-]+\.)*(test|example|invalid|localhost|example\.(com|net|org))$ ]]; }
+
+PROJECT="$(get NIBOMO_COMPOSE_PROJECT)"
+[[ "$PROJECT" =~ ^[a-z0-9][a-z0-9_-]*$ && "$PROJECT" != nibomo ]] || refuse "NIBOMO_COMPOSE_PROJECT must be a test project, not nibomo"
+IMAGE_TAG="$(get NIBOMO_IMAGE_TAG)"
+[[ "$IMAGE_TAG" == "test-${PROJECT}-"* && "${IMAGE_TAG#"test-${PROJECT}-"}" =~ ^[a-z0-9]{8,32}$ && ${#IMAGE_TAG} -le 128 ]] \
+  || refuse "NIBOMO_IMAGE_TAG must be a fresh disposable tag test-${PROJECT}-<8-32 lowercase letters/digits>"
+DOCKER_ENDPOINT="$(get NIBOMO_DOCKER_HOST)"; DOCKER_ENDPOINT="${DOCKER_ENDPOINT:-unix:///var/run/docker.sock}"
+SOCKET="${DOCKER_ENDPOINT#unix://}"
+[[ "$DOCKER_ENDPOINT" == unix:///* && "$SOCKET" =~ ^/[A-Za-z0-9/._-]+$ && "$SOCKET" != *..* && "$SOCKET" != *//* ]] \
+  || refuse "NIBOMO_DOCKER_HOST must be a local unix:///<path> socket"
+[[ -S "$SOCKET" && ! -L "$SOCKET" ]] || refuse "the Docker endpoint ${SOCKET} is not a local Unix socket"
+[[ "$(get NIBOMO_INSTANCE_DIR)" == "$INSTANCE_DIR" ]] || refuse "NIBOMO_INSTANCE_DIR does not match ${INSTANCE_DIR}"
+[[ "$(get NIBOMO_DEV_MAILBOX)" == true ]] || refuse "NIBOMO_DEV_MAILBOX=true is required (disposable test instance)"
+BIND="$(get NIBOMO_GATEWAY_BIND)"
+[[ -z "$BIND" || "$BIND" == 127.0.0.1 ]] || refuse "the gateway must bind 127.0.0.1"
+# Sign-in mail: auth refuses reserved email domains at send-code, so the one allowlisted domain is a
+# non-delegated special-use name (.internal / .home.arpa; same pattern as the .mjs SYNTHETIC_MAIL_DOMAIN),
+# and every code is captured by the overlay's mailpit (plaintext, no login, nothing else allowlisted).
+EMAIL_DOMAIN="$(get NIBOMO_ALLOWED_EMAIL_DOMAINS)"
+[[ ${#EMAIL_DOMAIN} -le 253 && "$EMAIL_DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+(internal|home\.arpa)$ ]] \
+  || refuse "NIBOMO_ALLOWED_EMAIL_DOMAINS must be exactly one synthetic .internal or .home.arpa domain (auth refuses reserved .test/.example/... email domains)"
+[[ -z "$(get NIBOMO_ALLOWED_EMAILS)" ]] || refuse "NIBOMO_ALLOWED_EMAILS must be empty: only the synthetic domain may sign in"
+[[ "$(get NIBOMO_SMTP_HOST)" == mailpit && "$(get NIBOMO_SMTP_PORT)" == 1025 && "$(get NIBOMO_SMTP_TLS_MODE)" == none ]] \
+  || refuse "sign-in mail must go to the captured mailbox: NIBOMO_SMTP_HOST=mailpit, NIBOMO_SMTP_PORT=1025, NIBOMO_SMTP_TLS_MODE=none"
+[[ -z "$(get NIBOMO_SMTP_USER)" ]] || refuse "NIBOMO_SMTP_USER must be empty for the captured mailbox"
+BASE_DOMAIN="$(get NIBOMO_BASE_DOMAIN)"
+reserved_domain "$BASE_DOMAIN" || refuse "NIBOMO_BASE_DOMAIN must be a reserved test domain"
+[[ -z "$(get NIBOMO_AI_PROXY_BASE_URL)" ]] || refuse "NIBOMO_AI_PROXY_BASE_URL must be empty: the synthetic provider replaces it"
+[[ "$(get NIBOMO_MCP_CARD_IMAGES_ENABLED)" == true ]] || refuse "NIBOMO_MCP_CARD_IMAGES_ENABLED=true is required"
+[[ "$(get NIBOMO_AI_PROVIDER)" == openai ]] || refuse "NIBOMO_AI_PROVIDER=openai is required: card image jobs are operator-funded only"
+[[ "$(get NIBOMO_AI_PERSONAL_KEYS)" == sealed ]] || refuse "NIBOMO_AI_PERSONAL_KEYS=sealed is required with operator funding"
+real_file "${INSTANCE_DIR}/secrets/chat_credential_key"
+[[ -s "${INSTANCE_DIR}/secrets/chat_credential_key" ]] || refuse "secrets/chat_credential_key is empty (run setup.sh)"
+MEDIA_BUCKET="$(get NIBOMO_MEDIA_BUCKET)"
+[[ "$MEDIA_BUCKET" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]] || refuse "NIBOMO_MEDIA_BUCKET must be set (run setup.sh)"
+GATEWAY_PORT="$(get NIBOMO_GATEWAY_PORT)"; GATEWAY_PORT="${GATEWAY_PORT:-8088}"
+MAILBOX_PORT="$(get NIBOMO_DEVMAIL_UI_PORT)"; MAILBOX_PORT="${MAILBOX_PORT:-18025}"
+[[ "$GATEWAY_PORT" =~ ^[0-9]{1,5}$ && "$MAILBOX_PORT" =~ ^[0-9]{1,5}$ ]] || refuse "gateway and mailbox ports must be numbers"
+# The key file is read only to check it is synthetic and hash it for the provider; it is never printed.
+real_file "${INSTANCE_DIR}/secrets/openai_api_key"
+OPERATOR_KEY="$(cat "${INSTANCE_DIR}/secrets/openai_api_key")"
+[[ "$OPERATOR_KEY" =~ ^sk-nibomo-test-operator-[0-9a-f-]{36}$ ]] \
+  || refuse "secrets/openai_api_key must be a synthetic sk-nibomo-test-operator-<uuid> key"
+OPERATOR_KEY_SHA256="$(printf '%s' "$OPERATOR_KEY" | sha256sum | cut -d' ' -f1)"
+unset OPERATOR_KEY
+
+compose=(compose -p "$PROJECT" --env-file "$ENV_FILE" -f "${SCRIPT_DIR}/compose.yml" -f "${SCRIPT_DIR}/compose.ai.yml"
+  -f "${SCRIPT_DIR}/compose.devmail.yml" -f "${SCRIPT_DIR}/compose.mcp-card-images.yml"
+  -f "${SCRIPT_DIR}/compose.ai-test.yml" --profile ai)
+# Scrubbed environment for docker and the .mjs: only PATH/HOME, the pinned local endpoint and the two
+# values compose.ai-test.yml interpolates (funding and the key's hash, never the key).
+base_env=(env -i "PATH=${PATH}" "HOME=${HOME:-/nonexistent}")
+clean_env=("${base_env[@]}" "DOCKER_HOST=${DOCKER_ENDPOINT}" AI_TEST_FUNDING=operator "AI_TEST_OPERATOR_KEY_SHA256=${OPERATOR_KEY_SHA256}")
+dk() { "${clean_env[@]}" docker "$@"; }
+
+# The active context must be the same local socket (the CLI reports only its endpoint; a context that
+# points at another daemon is refused instead of silently overridden by the pin above).
+ACTIVE_ENDPOINT="$("${base_env[@]}" docker context inspect --format '{{.Endpoints.docker.Host}}')" \
+  || refuse "could not inspect the active Docker context"
+[[ "$ACTIVE_ENDPOINT" == "$DOCKER_ENDPOINT" ]] \
+  || refuse "the active Docker context endpoint is not ${DOCKER_ENDPOINT}; switch to the local disposable daemon's context"
+
+# Fresh project: no container, volume or network labelled with, or named after, the project. Listings
+# are read-only; a failed listing refuses rather than passing as empty.
+for kind in container volume network; do
+  case "$kind" in
+    container) listing="$(dk ps -a --format '{{.Names}}	{{.Label "com.docker.compose.project"}}')" || refuse "could not list containers" ;;
+    *) listing="$(dk "$kind" ls --format '{{.Name}}	{{.Label "com.docker.compose.project"}}')" || refuse "could not list ${kind}s" ;;
+  esac
+  while IFS=$'\t' read -r name label; do
+    [[ -z "$name" ]] && continue
+    [[ "$label" != "$PROJECT" && "$name" != "${PROJECT}_"* && "$name" != "${PROJECT}-"* ]] \
+      || refuse "project ${PROJECT} already has ${kind} ${name}: use a fresh NIBOMO_COMPOSE_PROJECT (this harness removes nothing)"
+  done <<< "$listing"
+done
+
+# The rendered config (all files, the .env, the profile) must keep the confined services on internal,
+# project-owned networks and volumes, and build every app image under the fresh tag; checked in memory,
+# never printed (it holds environment values). Prints the exact app image names.
+MJS="${SCRIPT_DIR}/mcp-card-images-acceptance.mjs"
+check_render() { # [subnet plan JSON]
+  dk "${compose[@]}" config --format json | "${clean_env[@]}" node "$MJS" --check-rendered-config "$PROJECT" "$IMAGE_TAG" "$EMAIL_DOMAIN" "$@"
+}
+APP_IMAGES="$(check_render)" || refuse "the rendered Compose config is not confined (see above)"
+
+if [[ -n "$SUBNET_POOL" ]]; then
+  # Every existing Docker network's subnets (read-only), so the pool cannot collide with any of them.
+  network_ids="$(dk network ls -q)" || refuse "could not list networks"
+  existing=""
+  if [[ -n "$network_ids" ]]; then
+    # shellcheck disable=SC2086,SC2016  # word-split ids; a Go template, not shell
+    existing="$(dk network inspect -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' $network_ids)" || refuse "could not inspect networks"
+  fi
+  # shellcheck disable=SC2086  # one argument per existing subnet
+  PLAN="$(dk "${compose[@]}" config --format json | "${clean_env[@]}" node "$MJS" --plan-subnets "$SUBNET_POOL" $existing)" \
+    || refuse "--subnet-pool ${SUBNET_POOL} is not usable (see above)"
+  OVERLAY_DIR="$(mktemp -d)"
+  OVERLAY="${OVERLAY_DIR}/subnets.yml"
+  (umask 077 && "${clean_env[@]}" node "$MJS" --subnet-overlay "$PLAN" > "$OVERLAY") || refuse "could not write the subnet overlay"
+  [[ -f "$OVERLAY" && ! -L "$OVERLAY" ]] || refuse "the subnet overlay must be a regular file"
+  compose=("${compose[@]:0:${#compose[@]}-2}" -f "$OVERLAY" --profile ai) # last file, before the profile
+  echo "subnets (overlay ${OVERLAY}): ${PLAN}"
+  # Re-render with the overlay: still confined, and each network has exactly its planned subnet.
+  APP_IMAGES="$(check_render "$PLAN")" || refuse "the rendered Compose config with the subnet overlay is not confined (see above)"
+fi
+
+# The fresh tag must not exist yet for any exact app image (base images are not listed), so --build
+# produces every app image of this run and nothing already on the host is reused.
+[[ -n "$APP_IMAGES" ]] || refuse "the rendered config builds no app image"
+while IFS= read -r image; do
+  [[ "$image" =~ ^nibomo-selfhost-[a-z0-9-]+:${IMAGE_TAG}$ ]] || refuse "unexpected app image ${image}"
+  found="$(dk image ls --format '{{.Repository}}:{{.Tag}}' --filter "reference=${image}")" || refuse "could not list image ${image}"
+  [[ -z "$found" ]] || refuse "app image ${image} already exists: use a fresh NIBOMO_IMAGE_TAG (test-${PROJECT}-<suffix>)"
+done <<< "$APP_IMAGES"
+
+dk "${compose[@]}" up -d --wait --wait-timeout 300 "${BUILD[@]}"
+
+# After start: each confined container is attached only to internal networks of this project.
+for service in backend worker mcp media-maintenance ai-test-provider; do
+  container="$(dk "${compose[@]}" ps -q "$service")"
+  [[ "$container" =~ ^[0-9a-f]{12,64}$ ]] || { echo "FAIL: no single ${service} container" >&2; exit 1; }
+  # shellcheck disable=SC2016  # a Go template, not shell
+  networks="$(dk inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' "$container")"
+  for network in $networks; do
+    [[ "$network" == "${PROJECT}_"* && "$(dk network inspect -f '{{.Internal}}' "$network")" == true ]] \
+      || { echo "FAIL: ${service} is attached to ${network}, not an internal ${PROJECT} network" >&2; exit 1; }
+  done
+  echo "${service} networks (internal): ${networks}"
+done
+
+# Volumes: every volume labelled with the project is named <project>_<key>, and Postgres and RustFS
+# mount exactly the project's own pgdata/objectdata (the RustFS oracle reads that volume).
+volumes="$(dk volume ls --filter "label=com.docker.compose.project=${PROJECT}" --format '{{.Name}}	{{.Label "com.docker.compose.volume"}}')" \
+  || { echo "FAIL: could not list project volumes" >&2; exit 1; }
+while IFS=$'\t' read -r name key; do
+  [[ -n "$name" ]] || continue
+  [[ -n "$key" && "$name" == "${PROJECT}_${key}" ]] || { echo "FAIL: volume ${name} is labelled ${PROJECT} but not named ${PROJECT}_<key>" >&2; exit 1; }
+done <<< "$volumes"
+for pair in postgres:/var/lib/postgresql:pgdata objectstore:/data:objectdata; do
+  IFS=: read -r service dest key <<< "$pair"
+  container="$(dk "${compose[@]}" ps -q "$service")"
+  # shellcheck disable=SC2016  # a Go template, not shell
+  mount="$(dk inspect -f '{{range .Mounts}}{{if eq .Destination "'"$dest"'"}}{{.Type}} {{.Name}}{{end}}{{end}}' "$container")"
+  [[ "$mount" == "volume ${PROJECT}_${key}" ]] || { echo "FAIL: ${service} ${dest} is not the project volume ${PROJECT}_${key}" >&2; exit 1; }
+  echo "${service} ${dest}: volume ${PROJECT}_${key}"
+done
+
+compose_json="$(printf '"%s",' "${compose[@]}")"
+exec "${clean_env[@]}" \
+  CARD_IMAGES_TEST_COMPOSE="[${compose_json%,}]" \
+  CARD_IMAGES_TEST_GATEWAY="http://127.0.0.1:${GATEWAY_PORT}" \
+  CARD_IMAGES_TEST_BASE_DOMAIN="$BASE_DOMAIN" \
+  CARD_IMAGES_TEST_MAILBOX="http://127.0.0.1:${MAILBOX_PORT}" \
+  CARD_IMAGES_TEST_EMAIL_DOMAIN="$EMAIL_DOMAIN" \
+  CARD_IMAGES_TEST_MEDIA_BUCKET="$MEDIA_BUCKET" \
+  CARD_IMAGES_TEST_OPERATOR_KEY_SHA256="$OPERATOR_KEY_SHA256" \
+  node "${SCRIPT_DIR}/mcp-card-images-acceptance.mjs"

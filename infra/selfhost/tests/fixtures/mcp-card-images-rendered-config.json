@@ -1,0 +1,36 @@
+{
+  "name": "nbcardimg",
+  "networks": {
+    "internal": { "name": "nbcardimg_internal", "internal": true, "ipam": {} },
+    "app": { "name": "nbcardimg_app", "internal": true, "ipam": {} },
+    "storage": { "name": "nbcardimg_storage", "internal": true, "ipam": {} },
+    "ai-test": { "name": "nbcardimg_ai-test", "internal": true, "ipam": {} },
+    "edge": { "name": "nbcardimg_edge", "ipam": {} },
+    "egress": { "name": "nbcardimg_egress", "ipam": {} }
+  },
+  "volumes": {
+    "pgdata": { "name": "nbcardimg_pgdata" },
+    "objectdata": { "name": "nbcardimg_objectdata" }
+  },
+  "services": {
+    "postgres": { "image": "postgres:18.7", "networks": { "internal": null },
+      "volumes": [{ "type": "volume", "source": "pgdata", "target": "/var/lib/postgresql", "volume": {} }] },
+    "objectstore": { "image": "rustfs/rustfs:1.0.0", "networks": { "storage": null },
+      "volumes": [{ "type": "volume", "source": "objectdata", "target": "/data", "volume": {} }] },
+    "objectstore-init": { "image": "nibomo-selfhost-objectstore-init:test-nbcardimg-fixture01", "build": { "context": "/repo", "dockerfile": "infra/selfhost/objectstore-init.Dockerfile" }, "networks": { "storage": null } },
+    "migrate": { "image": "nibomo-selfhost-migrate:test-nbcardimg-fixture01", "build": { "context": "/repo", "dockerfile": "infra/selfhost/migrate.Dockerfile" }, "networks": { "internal": null } },
+    "auth": { "image": "nibomo-selfhost-auth:test-nbcardimg-fixture01", "build": { "context": "/repo", "dockerfile": "apps/auth/Dockerfile" }, "networks": { "internal": null, "app": null, "egress": null },
+      "environment": { "AUTH_IDENTITY_PROVIDER": "local", "LOCAL_AUTH_ALLOWED_EMAILS": "", "LOCAL_AUTH_ALLOWED_EMAIL_DOMAINS": "cardimg.nibomo-fixture.internal",
+        "SMTP_HOST": "mailpit", "SMTP_PORT": "1025", "SMTP_TLS_MODE": "none", "SMTP_USER": "", "SMTP_FROM": "Nibomo <noreply@cardimg.nibomo-fixture.internal>",
+        "LOCAL_AUTH_DEV_MAILBOX": "true" } },
+    "backend": { "image": "nibomo-selfhost-backend:test-nbcardimg-fixture01", "build": { "context": "/repo", "dockerfile": "apps/backend/Dockerfile" }, "networks": { "internal": null, "app": null, "storage": null, "ai-test": null } },
+    "mcp": { "image": "nibomo-selfhost-backend:test-nbcardimg-fixture01", "build": { "context": "/repo", "dockerfile": "apps/backend/Dockerfile" }, "networks": { "internal": null, "app": null, "storage": null } },
+    "worker": { "image": "nibomo-selfhost-backend:test-nbcardimg-fixture01", "build": { "context": "/repo", "dockerfile": "apps/backend/Dockerfile" }, "networks": { "internal": null, "storage": null, "ai-test": null } },
+    "media-maintenance": { "image": "nibomo-selfhost-backend:test-nbcardimg-fixture01", "build": { "context": "/repo", "dockerfile": "apps/backend/Dockerfile" }, "networks": { "internal": null, "storage": null } },
+    "ai-test-provider": { "image": "nibomo-selfhost-ai-test-provider:test-nbcardimg-fixture01", "build": { "context": "/repo/infra/selfhost" }, "networks": { "ai-test": null } },
+    "mailpit": { "image": "axllent/mailpit:v1.29.0", "networks": { "internal": null, "edge": null },
+      "ports": [{ "mode": "ingress", "host_ip": "127.0.0.1", "target": 8025, "published": "18025", "protocol": "tcp" }] },
+    "gateway": { "image": "nibomo-selfhost-gateway:test-nbcardimg-fixture01", "build": { "context": "/repo/infra/selfhost/gateway" }, "networks": { "app": null, "edge": null, "storage": null },
+      "ports": [{ "mode": "ingress", "host_ip": "127.0.0.1", "target": 8080, "published": "8088", "protocol": "tcp" }] }
+  }
+}

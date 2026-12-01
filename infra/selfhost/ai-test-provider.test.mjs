@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import {
-  createProviderServer, findMarker, LABEL, readProviderConfig, sha256, SIMULATION_TEXT_PREFIX, syntheticCallId,
-  syntheticCardFront,
+  createProviderServer, findImageMarker, findMarker, LABEL, readProviderConfig, sha256, SIMULATION_TEXT_PREFIX, syntheticCallId,
+  syntheticCardFront, syntheticPng,
 } from "./ai-test-provider.mjs";
 
 const operatorKey = `sk-nibomo-test-operator-${randomUUID()}`;
@@ -115,6 +115,60 @@ test("retry marker: first call is a synthetic server_is_overloaded stream error,
   assert.equal(first.frames[0].data.error.code, "server_is_overloaded");
   const second = await post(servers.operator.base, scriptKey, userTurn(`go [nibomo-synthetic-card-retry:${nonce}]`));
   assert.equal(second.frames.at(-1).data.response.output[0].name, "sql_execute");
+});
+
+async function postImage(base, key, body) {
+  const res = await fetch(`${base}/v1/images/generations`, {
+    method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+  const text = await res.text();
+  let json = null;
+  try { json = JSON.parse(text); } catch { /* not JSON */ }
+  return { status: res.status, json, requestId: res.headers.get("x-request-id"), label: res.headers.get("x-synthetic-provider") };
+}
+const imageBody = (prompt, extra = {}) => ({ model: "gpt-image-2", prompt, n: 1, size: "1024x1024", quality: "low", output_format: "jpeg", ...extra });
+
+test("synthetic PNG: valid signature and IHDR, deterministic per seed, distinct across seeds", () => {
+  const png = syntheticPng("0123abcd");
+  assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  assert.equal(png.toString("ascii", 12, 16), "IHDR");
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20), png[24], png[25]], [32, 32, 8, 2]);
+  assert.equal(png.toString("ascii", png.length - 8, png.length - 4), "IEND");
+  assert.deepEqual(syntheticPng("0123abcd"), png);
+  assert.notDeepEqual(syntheticPng("0123abce"), png);
+  assert.ok(png.length < 4096, "tiny");
+});
+
+test("image marker counts only in a string prompt", () => {
+  assert.equal(findImageMarker({ prompt: "draw [nibomo-synthetic-image:0123abcd] now" }), "0123abcd");
+  assert.equal(findImageMarker({ prompt: "draw [nibomo-synthetic-image:0123] now" }), null);
+  assert.equal(findImageMarker({ prompt: ["[nibomo-synthetic-image:0123abcd]"] }), null);
+  assert.equal(findImageMarker(null), null);
+});
+
+test("images/generations: only the instance operator key with a marked single image gets a labeled PNG", async () => {
+  const { base } = servers.operator;
+  const nonce = randomUUID().replaceAll("-", "").slice(0, 16);
+  const ok = await postImage(base, operatorKey, imageBody(`Flat illustration [nibomo-synthetic-image:${nonce}]`));
+  assert.equal(ok.status, 200);
+  assert.equal(ok.label, LABEL);
+  assert.equal(ok.requestId, `req_synthetic_${nonce}`);
+  assert.equal(ok.json.data.length, 1);
+  assert.deepEqual(Buffer.from(ok.json.data[0].b64_json, "base64"), syntheticPng(nonce));
+  assert.ok(ok.json.data[0].revised_prompt.startsWith(SIMULATION_TEXT_PREFIX));
+  assert.deepEqual([ok.json.usage.input_tokens, ok.json.usage.output_tokens], [1, 1]);
+
+  const marked = imageBody(`x [nibomo-synthetic-image:${nonce}]`);
+  assert.equal((await postImage(base, operatorKey, imageBody("unmarked prompt"))).status, 400);
+  assert.equal((await postImage(base, operatorKey, { ...marked, n: 2 })).status, 400);
+  assert.equal((await postImage(base, operatorKey, { ...marked, stream: true })).status, 400);
+  assert.equal((await postImage(base, scriptKey, marked)).status, 401, "a personal key never funds a queued image");
+  assert.equal((await postImage(base, `sk-nibomo-test-operator-${randomUUID()}`, marked)).status, 401);
+  assert.equal((await postImage(base, `sk-proj-${randomUUID()}`, marked)).status, 401);
+  assert.equal((await postImage(servers.userKey.base, operatorKey, marked)).status, 401, "user-key funding has no operator image");
+  const served = logged.map((line) => JSON.parse(line)).filter((record) => record.step === "image" && record.nonce === nonce);
+  assert.equal(served.length, 1, "one simulated image for the nonce");
+  assert.equal(served[0].imageSha256, sha256(syntheticPng(nonce)), "the log carries the hash of the exact bytes served");
 });
 
 test("hang is held until the client aborts, and no key ever appears in the provider log", async () => {
