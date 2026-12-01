@@ -16,13 +16,14 @@ import {
 } from "../aiTools/cardImageJobs/types";
 import {
   CARD_IMAGE_ACTIONS,
+  CARD_IMAGE_GENERATION_ACTIONS,
   CARD_IMAGES_TOOL_NAME,
   type AgentCardImageActions,
   type CardImageActor,
 } from "../aiTools/toolRegistry/cardImageTools";
 import type { AuthenticatedMcpAccessToken } from "../auth/mcpTokens";
 import { HttpError } from "../shared/errors";
-import { MAX_MCP_REQUEST_BODY_BYTES } from "./requestLimits";
+import { MAX_MCP_CARD_IMAGE_UPLOAD_BYTES, MAX_MCP_REQUEST_BODY_BYTES } from "./requestLimits";
 import {
   createMcpServer,
   createMcpServerWithDependencies,
@@ -57,7 +58,8 @@ const actorFor = (workspaceId: string): CardImageActor => ({
   surface: "mcp",
 });
 
-type PortCall = Readonly<{ method: keyof AgentCardImageActions; actor: CardImageActor; request: unknown }>;
+type PortMethod = Exclude<keyof AgentCardImageActions, "generation"> | "admitJob" | "retryJob";
+type PortCall = Readonly<{ method: PortMethod; actor: CardImageActor; request: unknown }>;
 type Recorded = Array<Readonly<{ tool: string; args: string | null }>>;
 
 function summary(workspaceId: string): CardImageJobSummary {
@@ -92,8 +94,15 @@ const plan: CardImageJobPlan = {
 
 const imageView = { side: "back", position: 1, mediaAssetId: OLD_ASSET_ID, altText: "Old", status: "ready", metadata: null } as const;
 
-function createFakePort(calls: Array<PortCall>): AgentCardImageActions {
+function createFakePort(calls: Array<PortCall>, generation: boolean = true, upload: boolean = true): AgentCardImageActions {
   return {
+    uploadImage: upload
+      ? async (actor, input, callContext) => {
+        assert.ok(callContext.signal instanceof AbortSignal, "the surface hands the request's abort signal through");
+        calls.push({ method: "uploadImage", actor, request: input });
+        return { workspaceId: actor.workspaceId, mediaAssetId: ASSET_ID, mimeType: "image/jpeg", sizeBytes: 3, sha256: "a".repeat(64) };
+      }
+      : null,
     listImages: async (actor, input) => {
       calls.push({ method: "listImages", actor, request: input });
       const result: ListCardImagesResult = { workspaceId: actor.workspaceId, cardId: input.cardId, revision: REVISION, images: [imageView] };
@@ -116,10 +125,7 @@ function createFakePort(calls: Array<PortCall>): AgentCardImageActions {
       };
       return result;
     },
-    admitJob: async (actor, request) => {
-      calls.push({ method: "admitJob", actor, request });
-      return request.dryRun ? { outcome: "dry_run", plan } : { outcome: "created", plan, job: summary(actor.workspaceId) };
-    },
+
     readJob: async (actor, query) => {
       calls.push({ method: "readJob", actor, request: query });
       if (query.jobId !== JOB_ID) {
@@ -131,10 +137,18 @@ function createFakePort(calls: Array<PortCall>): AgentCardImageActions {
       calls.push({ method: "cancelJob", actor, request: jobId });
       return { cancelledItems: 1, job: summary(actor.workspaceId) };
     },
-    retryJob: async (actor, request) => {
-      calls.push({ method: "retryJob", actor, request });
-      return { retriedItems: 0, job: summary(actor.workspaceId) };
-    },
+    generation: generation
+      ? {
+        admitJob: async (actor, request) => {
+          calls.push({ method: "admitJob", actor, request });
+          return request.dryRun ? { outcome: "dry_run", plan } : { outcome: "created", plan, job: summary(actor.workspaceId) };
+        },
+        retryJob: async (actor, request) => {
+          calls.push({ method: "retryJob", actor, request });
+          return { retriedItems: 0, job: summary(actor.workspaceId) };
+        },
+      }
+      : null,
   };
 }
 
@@ -187,12 +201,13 @@ async function connectClient(server: ReturnType<typeof createMcpServer>): Promis
   return client;
 }
 
-async function connectWithPort(): Promise<Harness> {
+async function connectWithPort(generation: boolean = true, upload: boolean = true): Promise<Harness> {
   const calls: Array<PortCall> = [];
   const resolved: Array<string | undefined> = [];
   const recorded: Recorded = [];
   const server = createMcpServerWithDependencies(
-    connection, WEBSITE_URL, ICON_URL, createTelemetry(recorded), createDependencies(resolved, createFakePort(calls)),
+    connection, WEBSITE_URL, ICON_URL, createTelemetry(recorded),
+    createDependencies(resolved, createFakePort(calls, generation, upload)),
   );
   return { client: await connectClient(server), calls, resolved, recorded };
 }
@@ -252,14 +267,17 @@ test("an injected port lists one strict card_images tool with a compact action c
     assert.equal(inputSchema.additionalProperties, false);
     assert.deepEqual(inputSchema.required, ["action"]);
     assert.deepEqual(inputSchema.properties.action?.enum, [...CARD_IMAGE_ACTIONS]);
-    // Trusted identity never travels as an argument, and image bytes never ride in the MCP body.
+    // Trusted identity never travels as an argument; the only byte-carrying field is upload's bounded imageBase64.
     for (const property of Object.keys(inputSchema.properties)) {
-      assert.equal(/user|connection|accountKind|tier|entitlement|replica|base64|^(bytes|data|content|image)$/iu.test(property), false, property);
+      assert.equal(/user|connection|accountKind|tier|entitlement|replica|funding|url|^(bytes|data|content|image)$/iu.test(property), false, property);
     }
+    assert.deepEqual(Object.keys(inputSchema.properties).filter((property) => /base64/iu.test(property)), ["imageBase64"]);
     assert.equal(tool.annotations?.readOnlyHint, false);
     assert.equal(tool.annotations?.destructiveHint, true);
     assert.equal(tool.outputSchema?.type, "object");
     assert.equal(MAX_MCP_REQUEST_BODY_BYTES, 1024 * 1024, "the global MCP body limit must not grow for images");
+    // The largest accepted upload, base64-encoded, still leaves room for the JSON-RPC envelope.
+    assert.ok(Math.ceil(MAX_MCP_CARD_IMAGE_UPLOAD_BYTES / 3) * 4 + 64 * 1024 < MAX_MCP_REQUEST_BODY_BYTES);
   } finally {
     await client.close();
   }
@@ -296,11 +314,12 @@ test("every port action receives the connection actor, the access-checked worksp
       action: "generate", idempotencyKey: KEY, deckId: DECK_ID, imagePrompt: " Teach {{back}} ", altText: "About {{front}}",
       dryRun: true, workspaceId: OTHER_WORKSPACE_ID,
     });
+    await expectAction(client, { action: "upload", imageBase64: "/9j/" });
     assert.equal(dryRun.outcome, "dry_run");
     const created = await expectAction(client, {
       action: "generate", idempotencyKey: KEY, cardIds: [CARD_ID],
       cardPrompts: [{ cardId: CARD_ID, imagePrompt: "Cell", altText: "Cell", side: "front" }],
-      onlyMissingImages: false, maxImages: 1, maxUsd: 0.5, concurrency: 1, funding: "user_key", side: "back",
+      onlyMissingImages: false, maxImages: 1, maxUsd: 0.5, concurrency: 1, side: "back",
     });
     assert.equal(created.outcome, "created");
     await expectAction(client, { action: "generate", idempotencyKey: KEY, tags: [" biology "], imagePrompt: "x", altText: "y" });
@@ -333,13 +352,14 @@ test("every port action receives the connection actor, the access-checked worksp
           onlyMissingImages: true, dryRun: true, costCap: noCap, concurrency: null, funding: "platform",
         },
       },
+      { method: "uploadImage", actor: selected, request: { imageBase64: "/9j/" } },
       {
         method: "admitJob",
         actor: selected,
         request: {
           idempotencyKey: KEY, selection: { kind: "cards", cardIds: [CARD_ID] }, targetSide: "back", template: null,
           cardPrompts: [{ cardId: CARD_ID, imagePrompt: "Cell", altText: "Cell", targetSide: "front" }],
-          onlyMissingImages: false, dryRun: false, costCap: { maxImages: 1, maxUsd: 0.5 }, concurrency: 1, funding: "user_key",
+          onlyMissingImages: false, dryRun: false, costCap: { maxImages: 1, maxUsd: 0.5 }, concurrency: 1, funding: "platform",
         },
       },
       {
@@ -395,6 +415,13 @@ test("arguments outside the chosen action, identity and inline bytes are refused
       { ...generate, maxImages: 1.5 },
       { ...generate, maxUsd: 0 },
       { ...generate, funding: "free" },
+      { ...generate, funding: "user_key" },
+      { action: "upload" },
+      { action: "upload", imageBase64: "" },
+      { action: "upload", imageBase64: "A".repeat(Math.ceil(MAX_MCP_CARD_IMAGE_UPLOAD_BYTES / 3) * 4 + 64) },
+      { action: "upload", imageBase64: "/9j/", cardId: CARD_ID },
+      { action: "upload", imageBase64: "/9j/", imageUrl: "https://example.invalid/a.png" },
+      { action: "attach", cardId: CARD_ID, mediaAssetId: ASSET_ID, altText: "x", imageBase64: "/9j/" },
       { action: "guide", cardId: CARD_ID },
       { action: "guide", workspaceId: SELECTED_WORKSPACE_ID },
       { action: "list" },
@@ -432,6 +459,86 @@ test("an inaccessible workspace and the port's refusals reach the caller as stab
     const missing = await call(client, { action: "status", jobId: OLD_ASSET_ID });
     assert.equal(missing.isError, true);
     assert.equal((readEnvelope(missing).error as { code: string }).code, "CARD_IMAGE_JOB_NOT_FOUND");
+  } finally {
+    await client.close();
+  }
+});
+
+test("without a job consumer the listing, the guide and the accepted actions carry no generation", async () => {
+  const { client, calls, resolved } = await connectWithPort(false);
+  try {
+    const tool = (await client.listTools()).tools.find((candidate) => candidate.name === CARD_IMAGES_TOOL_NAME);
+    assert.ok(tool !== undefined);
+    const properties = (tool.inputSchema as { properties: Record<string, { enum?: ReadonlyArray<string> }> }).properties;
+    assert.deepEqual(
+      properties.action?.enum,
+      CARD_IMAGE_ACTIONS.filter((action) => !CARD_IMAGE_GENERATION_ACTIONS.includes(action)),
+    );
+    assert.doesNotMatch(tool.description ?? "", /generat/iu);
+
+    const guide = String((await expectAction(client, { action: "guide" })).guide);
+    for (const action of CARD_IMAGE_GENERATION_ACTIONS) {
+      assert.doesNotMatch(guide, new RegExp(`- ${action}\\b`, "u"), action);
+    }
+    assert.match(guide, /- status\b/u);
+
+    for (const args of [
+      { action: "generate", idempotencyKey: KEY, deckId: DECK_ID, imagePrompt: "cue", altText: "cue" },
+      { action: "retry", jobId: JOB_ID },
+    ]) {
+      assert.equal((await call(client, args)).isError, true, JSON.stringify(args));
+    }
+    assert.deepEqual(calls, []);
+    assert.deepEqual(resolved, []);
+
+    // Jobs admitted while generation was on can still be read and stopped.
+    await expectAction(client, { action: "status", jobId: JOB_ID });
+    await expectAction(client, { action: "cancel", jobId: JOB_ID });
+    assert.deepEqual((calls as Array<PortCall>).map((entry) => entry.method), ["readJob", "cancelJob"]);
+  } finally {
+    await client.close();
+  }
+});
+
+test("without media storage the listing, the guide and the accepted actions carry no upload", async () => {
+  const { client, calls, resolved } = await connectWithPort(true, false);
+  try {
+    const tool = (await client.listTools()).tools.find((candidate) => candidate.name === CARD_IMAGES_TOOL_NAME);
+    assert.ok(tool !== undefined);
+    const properties = (tool.inputSchema as { properties: Record<string, { enum?: ReadonlyArray<string> }> }).properties;
+    assert.deepEqual(properties.action?.enum, CARD_IMAGE_ACTIONS.filter((action) => action !== "upload"));
+    assert.equal("imageBase64" in properties, false, "no byte-carrying field is listed without storage");
+    assert.doesNotMatch(tool.description ?? "", /upload/iu);
+
+    const guide = String((await expectAction(client, { action: "guide" })).guide);
+    assert.doesNotMatch(guide, /- upload\b/u);
+    assert.doesNotMatch(guide, /imageBase64/u);
+    // The on-demand alternative: an image already added in the app, found by list and placed by attach.
+    assert.match(guide, /no image storage for MCP uploads/u);
+    assert.match(guide, /Nibomo app/u);
+
+    for (const args of [{ action: "upload", imageBase64: "/9j/" }, { action: "list", cardId: CARD_ID, imageBase64: "/9j/" }]) {
+      assert.equal((await call(client, args)).isError, true, JSON.stringify(args));
+    }
+    assert.deepEqual(calls, []);
+    assert.deepEqual(resolved, []);
+
+    await expectAction(client, { action: "list", cardId: CARD_ID });
+    await expectAction(client, { action: "attach", cardId: CARD_ID, mediaAssetId: ASSET_ID, altText: "Cell" });
+    assert.deepEqual((calls as Array<PortCall>).map((entry) => entry.method), ["listImages", "attachImage"]);
+  } finally {
+    await client.close();
+  }
+});
+
+test("the guide states only capabilities the queue has: no personal key, unpriced cost is null", async () => {
+  const { client } = await connectWithPort();
+  try {
+    const guide = String((await expectAction(client, { action: "guide" })).guide);
+    assert.doesNotMatch(guide, /user_key|funding|own key|BYOK/iu);
+    assert.match(guide, /cost is null when the server has no image price/u);
+    assert.match(guide, new RegExp(`at most ${MAX_MCP_CARD_IMAGE_UPLOAD_BYTES} bytes`, "u"));
+    assert.match(guide, /never fetches a URL/u);
   } finally {
     await client.close();
   }

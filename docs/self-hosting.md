@@ -117,6 +117,14 @@ disabled; without an AI overlay the backend has no outbound network at all.
   in-product way yet to revoke one OAuth connection (agent keys can be revoked), so its refresh
   token stays usable until it expires.
 
+- **MCP card images: opt-in, off by default** (`NIBOMO_MCP_CARD_IMAGES_ENABLED=true` in `.env`).
+  `mcp` then lists the `card_images` tool; generation is listed and run only with
+  `NIBOMO_AI_PROVIDER=openai`, as a second loop inside `worker`, and `media-maintenance` attaches
+  each finished image. `compose.sh` then also adds `compose.mcp-card-images.yml`, which gives `mcp`
+  the same bucket-scoped media user and `storage` network the API has, so `upload` works; off, `mcp`
+  holds no storage credential. `mcp` and `worker` refuse to start on a malformed value. Settings,
+  launch checks and current limits: [MCP card images](mcp-card-images.md#tool-and-configuration).
+
 ## Topology
 
 | Service | Image | Network | Notes |
@@ -127,7 +135,7 @@ disabled; without an AI overlay the backend has no outbound network at all.
 | `objectstore-init` | built (`Dockerfile.objectstore-init`: the same pinned RustFS image + init script) | storage | one-shot; gates `backend` and `worker` |
 | `auth` | built (`apps/auth/Dockerfile`, `standalone` stage) | internal + app + egress | egress only for SMTP |
 | `backend` | built (`apps/backend/Dockerfile`, `standalone` stage) | internal + app + storage (+ egress, or `ai` with a proxy) | healthy only when `/v1/health` reaches Postgres |
-| `mcp` | backend image (`entrypoints/mcp-node.js`) | internal + app | healthy on `/health`; no outbound route |
+| `mcp` | backend image (`entrypoints/mcp-node.js`) | internal + app (+ storage with card images) | healthy on `/health`; no outbound route |
 | `worker` | backend image, profile `ai` | internal + storage + egress (or `ai` with a proxy) | only with an AI overlay |
 | `media-maintenance` | backend image (`entrypoints/media-maintenance-node.js`) | internal + storage | always; healthy while cycles succeed; no outbound route |
 | `gateway` | built (`Dockerfile.gateway`, Caddy 2.10.2) | app + edge + storage | the only published port, loopback by default; cannot reach Postgres |

@@ -11,6 +11,8 @@
 # non-empty secrets/openai_api_key; `none` (default) leaves chat unavailable with a clear error.
 # NIBOMO_AI_PROXY_BASE_URL (with `openai`) adds compose.ai-proxy.yml: backend/worker lose egress and reach
 # the proxy only through ai-relay, the one container on NIBOMO_AI_PROXY_NETWORK.
+# MCP card images: NIBOMO_MCP_CARD_IMAGES_ENABLED=true adds compose.mcp-card-images.yml (mcp gets the
+# bucket-scoped media user and the storage network); anything but true/false/empty is refused.
 # Development mailbox: NIBOMO_DEV_MAILBOX=true adds compose.devmail.yml, refused for project nibomo.
 # Network subnets: NIBOMO_COMPOSE_NETWORK_FILE=<overlay> (shell, optional) is added last.
 set -euo pipefail

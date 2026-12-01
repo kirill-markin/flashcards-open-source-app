@@ -9,6 +9,7 @@ import {
   standaloneAiProviderNotConfiguredCode,
   standaloneOwnOpenAIKeyRequiredCode,
 } from "../../chat/deployment";
+import { readCardImageGenerationFunding, readCardImageJobsMode } from "./standalone";
 import type { UserOpenAIApiKey } from "../../chat/userOpenAIApiKey";
 import { HttpError } from "../../shared/errors";
 import type { CardImageJobFunding, ClaimedCardImageJobItem } from "./types";
@@ -26,6 +27,11 @@ export const cardImageJobUserKeyUnsupportedCode = "CARD_IMAGE_JOB_USER_KEY_UNSUP
  * job outlives the request that carried it, so `user_key` funding is refused here: accepting it would
  * mean either keeping the key or silently billing the operator instead. The chat's sealed hand-off
  * (apps/backend/src/chat/runs/standaloneCredential.ts) covers one run for ten minutes, not a batch.
+ *
+ * Standalone admission runs in the MCP process, which never holds the operator key or the chat funding,
+ * so it decides from the shared generation declaration alone (`readCardImageJobsMode`, the same value
+ * that lists generation and starts the worker loop). Whether the key is really there is the worker's to
+ * enforce (`resolveCardImageJobProviderCredential`).
  */
 export function assertCardImageJobFundingAdmissible(
   funding: CardImageJobFunding,
@@ -41,18 +47,19 @@ export function assertCardImageJobFundingAdmissible(
   if (!isStandaloneChatDeployment(env)) {
     return;
   }
-  if (readStandaloneAiFunding(env) === "user-key") {
-    throw new HttpError(
-      400,
-      "This self-hosted server runs AI only with each person's own OpenAI API key, which queued card image jobs cannot use.",
-      standaloneOwnOpenAIKeyRequiredCode,
-    );
-  }
-  if (!hasOperatorOpenAIApiKey(env)) {
+  const mode = readCardImageJobsMode(env, { requireStandalone: true });
+  if (!mode.enabled) {
     throw new HttpError(
       503,
-      "Card image generation is not configured on this self-hosted server: the operator has not set OPENAI_API_KEY.",
+      "Card image generation is not enabled on this self-hosted server; nothing was queued.",
       standaloneAiProviderNotConfiguredCode,
+    );
+  }
+  if (mode.generation.status === "refused") {
+    throw new HttpError(
+      mode.generation.code === standaloneOwnOpenAIKeyRequiredCode ? 400 : 503,
+      mode.generation.message,
+      mode.generation.code,
     );
   }
 }
@@ -90,16 +97,32 @@ export type CardImageJobProviderCredential =
 
 /**
  * The key one item is paid with. A job admitted for a personal key never falls back to the platform
- * key: with no way to obtain that key here, the item ends unpaid.
+ * key: with no way to obtain that key here, the item ends unpaid. On a self-hosted worker the platform
+ * key is used only while this process itself is declared and configured for operator funding (the
+ * declaration, operator chat funding and a non-empty OPENAI_API_KEY): admission could not check the
+ * key, so a misconfigured or reconfigured worker ends items unpaid instead of calling the provider.
  */
 export async function resolveCardImageJobProviderCredential(
   item: Pick<ClaimedCardImageJobItem, "userSuppliedKey">,
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<CardImageJobProviderCredential> {
-  return item.userSuppliedKey
-    ? {
+  if (item.userSuppliedKey) {
+    return {
       kind: "unavailable",
       code: "USER_KEY_UNAVAILABLE",
       message: "The job was admitted for a personal OpenAI API key that the worker cannot obtain; nothing was billed.",
-    }
-    : { kind: "platform" };
+    };
+  }
+  if (isStandaloneChatDeployment(env) && !(
+    readCardImageGenerationFunding(env) === "operator"
+    && readStandaloneAiFunding(env) === "operator"
+    && hasOperatorOpenAIApiKey(env)
+  )) {
+    return {
+      kind: "unavailable",
+      code: standaloneAiProviderNotConfiguredCode,
+      message: "This self-hosted worker is not configured for operator-funded card images (the operator key or funding is missing); nothing was billed.",
+    };
+  }
+  return { kind: "platform" };
 }

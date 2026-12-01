@@ -69,9 +69,13 @@ const UNREACHED_DEPENDENCIES: McpServerDependencies = {
   loadAiUsageStatus: async () => {
     throw new Error("Unexpected dependency call during a metadata-only listing");
   },
-  // Measured with the card image port bound so the listing is the largest one a deployment can emit.
+  // Measured with every card image action bound (generation included) so the listing is the largest
+  // one a deployment can emit.
   cardImages: {
     listImages: async () => {
+      throw new Error("Unexpected dependency call during a metadata-only listing");
+    },
+    uploadImage: async () => {
       throw new Error("Unexpected dependency call during a metadata-only listing");
     },
     attachImage: async () => {
@@ -80,17 +84,19 @@ const UNREACHED_DEPENDENCIES: McpServerDependencies = {
     removeImage: async () => {
       throw new Error("Unexpected dependency call during a metadata-only listing");
     },
-    admitJob: async () => {
-      throw new Error("Unexpected dependency call during a metadata-only listing");
-    },
     readJob: async () => {
       throw new Error("Unexpected dependency call during a metadata-only listing");
     },
     cancelJob: async () => {
       throw new Error("Unexpected dependency call during a metadata-only listing");
     },
-    retryJob: async () => {
-      throw new Error("Unexpected dependency call during a metadata-only listing");
+    generation: {
+      admitJob: async () => {
+        throw new Error("Unexpected dependency call during a metadata-only listing");
+      },
+      retryJob: async () => {
+        throw new Error("Unexpected dependency call during a metadata-only listing");
+      },
     },
   },
 };

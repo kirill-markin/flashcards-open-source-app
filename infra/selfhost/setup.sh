@@ -216,6 +216,10 @@ check_instance() {
   if [[ -n "$value" ]] && ! { [[ "$value" =~ ^[0-9]{1,6}$ ]] && (( 10#$value >= 1 && 10#$value <= 100000 )); }; then
     echo "NIBOMO_AI_MONTHLY_MESSAGES must be 1-100000"; failed=1
   fi
+  case "$(get NIBOMO_MCP_CARD_IMAGES_ENABLED)" in
+    "" | false | true) ;;
+    *) echo "NIBOMO_MCP_CARD_IMAGES_ENABLED must be true, false or empty"; failed=1 ;;
+  esac
   if [[ -z "$(get NIBOMO_ALLOWED_EMAILS)" && -z "$(get NIBOMO_ALLOWED_EMAIL_DOMAINS)" ]]; then
     echo "UNSET NIBOMO_ALLOWED_EMAILS or NIBOMO_ALLOWED_EMAIL_DOMAINS"; failed=1
   fi

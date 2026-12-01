@@ -1,11 +1,8 @@
 # MCP card images: educational prompt templates
 
-Status: draft for the `feat/mcp-card-images` work. The MCP and REST image tools
-are not reconciled yet; today image generation is chat-only (see
-[agent tool surfaces](agent-tool-surfaces.md)). Tool names, parameter names,
-schemas, and request/response examples are **follow-up**: add them here only
-after the implementation lands, and link to the code that defines them instead
-of restating it.
+Status: the `card_images` MCP tool is implemented for self-hosted deployments
+only; hosted (AWS) MCP does not list it, and REST has no image routes. Its wiring
+and configuration are in [Tool and configuration](#tool-and-configuration).
 
 This page owns the product guidance an assistant follows when it writes an
 image prompt and alt text for a card. Rendering, the `fcasset:` reference
@@ -232,8 +229,8 @@ details.
 
 For a deck of hundreds of cards, pick one mode per card from its content rather
 than one style for the whole deck, skip cards where an image would not teach
-anything, and reuse anchors across related cards. Batch tool parameters, cost
-reporting, and job status are follow-up until the implementation reconciles.
+anything, and reuse anchors across related cards. Batch parameters, cost and job
+status are in the tool's `action=guide`.
 
 ## Reviewer checklist for a generated or uploaded image
 
@@ -244,3 +241,66 @@ reporting, and job status are follow-up until the implementation reconciles.
 - Alt text states the concept and key elements, in the card's language.
 - No real people, brands, personal data, or harmful technical content.
 - Existing card text, other images, tags, and review state are unchanged.
+
+## Tool and configuration
+
+One MCP tool, `card_images`, takes an `action`. Fields per action, the guide
+text and the input rules live in
+[`cardImageTools.ts`](../apps/backend/src/aiTools/toolRegistry/cardImageTools.ts);
+the binding to the asset and job services, the actor and the replica live in
+[`mcp/cardImages.ts`](../apps/backend/src/mcp/cardImages.ts).
+
+| Setting | Effect |
+| --- | --- |
+| `NIBOMO_DEPLOYMENT=standalone` and `NIBOMO_MCP_CARD_IMAGES_ENABLED=true` | Lists `card_images` with `guide`, `list`, `attach`, `remove`, `status`, `cancel`. Hosted deployments never list it. |
+| All `MEDIA_ASSETS_*` RustFS settings present | Also lists `upload` and its `imageBase64` field. With none, `upload` is not listed and the guide points at the on-demand path: add the image to a card in the app, `list` it for its `mediaAssetId`, `attach` it. A partial set or a non-`rustfs` profile refuses startup. |
+| `NIBOMO_CARD_IMAGE_GENERATION_FUNDING=operator` | Also lists `generate` and `retry`. The same setting starts the job worker loop ([`cardImageJobs/standalone.ts`](../apps/backend/src/aiTools/cardImageJobs/standalone.ts)); any other value lists neither, so nothing is admitted without a worker to run it. |
+
+Self-hosted, the operator sets only `NIBOMO_MCP_CARD_IMAGES_ENABLED` in `.env`.
+`true` makes `compose.sh` add
+[`compose.mcp-card-images.yml`](../infra/selfhost/compose.mcp-card-images.yml),
+the only file that turns card images on in `mcp` and gives it media storage:
+the API's bucket-scoped RustFS application user and the internal `storage`
+network (never the root credential, an AI key or egress). Without it `mcp`
+keeps its default boundary. Compose sets `NIBOMO_DEPLOYMENT` and derives the
+funding from `NIBOMO_AI_PROVIDER` (`operator` only with `openai`). `mcp`
+([`mcp-node.ts`](../apps/backend/src/entrypoints/mcp-node.ts)) and `worker`
+refuse to start on a malformed value or on the flag without
+`NIBOMO_DEPLOYMENT=standalone`, instead of failing each request.
+
+Launch: the flag changes the Compose file list, and `compose.sh` refuses
+containers created with another list, so run `compose.sh "$PWD" down` before
+editing `.env` (volumes stay), set the flag, run `compose.sh "$PWD" up -d`,
+then check the logs. The
+`mcp` start record carries `cardImages` (`disabled`, `generating`, or
+`refused:<code>`) and `cardImageUpload` (`disabled`, `no_storage` or `rustfs`).
+Enabled, `mcp` first runs a read-only probe for the
+[`0259`](../db/migrations/0259_card_image_jobs.sql) tables and functions it
+uses and refuses to start without them. The worker's `chat_worker_config` record carries
+`cardImageJobs` and the loop's settings. With generation on, the worker also
+refuses to start without the
+[`0259`](../db/migrations/0259_card_image_jobs.sql) job schema, and its
+`/health/ready` fails while the loop's last batch failed.
+
+- Upload: `upload` takes the image inline as base64 (or a `data:` URL),
+  at most `MAX_MCP_CARD_IMAGE_UPLOAD_BYTES` decoded bytes
+  ([`requestLimits.ts`](../apps/backend/src/mcp/requestLimits.ts)), so the MCP
+  body limit is unchanged. The existing image ingestion decodes it, accepts only
+  still JPEG, PNG or WebP, and stores a normalized JPEG. The server never
+  fetches a URL, and MCP does not offer the presigned upload, which stores
+  bytes without decoding them.
+- Writes (`upload`, `attach`, `remove`) carry the connection's own sync replica,
+  the same one its SQL writes and reviews carry.
+- Generation is paid by the operator only. A personal OpenAI key cannot fund a
+  queued job, so the tool offers no funding choice. Cost is `null` unless the
+  server has an image price; then `maxUsd` is refused and `maxImages` is the cap.
+- Manual checks are in the
+  [managed media cross-client smoke](managed-media-cross-client-smoke.md#mcp-card-images).
+
+Current self-hosted limits:
+
+- The worker loop runs on its built-in defaults (lease, batch size,
+  parallelism, poll interval: `readStandaloneCardImageJobWorkerConfig`).
+  Compose does not pass the `CARD_IMAGE_WORKER_*` overrides through.
+- Items still running when the worker stops keep their lease until it
+  expires; the next worker replays them under the same identity.

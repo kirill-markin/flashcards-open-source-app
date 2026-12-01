@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { CardImageAssetSummary, UploadCardImageFromBase64Input } from "../cardImageAssets/upload";
 import type {
   AttachCardImageInput,
   AttachCardImageResult,
@@ -41,15 +42,22 @@ import type { AgentToolResult, AgentToolSurface } from "./types";
  * stays a flat strict object because hosts reject a top-level `anyOf`; the per-action rules are a
  * refinement, so the SDK refuses a misplaced field before any handler runs.
  *
- * Request and result shapes are the services' own (`cardImageAssets/service.ts`,
- * `cardImageJobs/types.ts`); this file only maps arguments onto them. Image bytes never travel in an
- * argument: `attach` places a managed image that already exists in the workspace.
+ * Request and result shapes are the services' own (`cardImageAssets/service.ts`, `upload.ts`,
+ * `cardImageJobs/types.ts`); this file only maps arguments onto them. The one argument that carries
+ * bytes is `upload`'s bounded `imageBase64`, which the surface sizes below its own request body
+ * limit; the content itself is decoded and normalized by the existing image ingestion.
+ *
+ * Generation is listed only where the surface binds `generation`: a surface whose deployment runs no
+ * job consumer never shows `generate` or `retry`, so it never admits work nothing would run. Likewise
+ * `upload` (and its byte field) is listed only where the surface binds `uploadImage`, i.e. where it has
+ * media storage; without it the guide points at images already added in the app.
  */
 export const CARD_IMAGES_TOOL_NAME = "card_images";
 
 export const CARD_IMAGE_ACTIONS = Object.freeze([
   "guide",
   "list",
+  "upload",
   "attach",
   "remove",
   "generate",
@@ -59,23 +67,41 @@ export const CARD_IMAGE_ACTIONS = Object.freeze([
 ] as const);
 export type CardImageAction = (typeof CARD_IMAGE_ACTIONS)[number];
 
+/** The actions that admit paid work; listed only beside a bound `generation`. */
+export const CARD_IMAGE_GENERATION_ACTIONS: ReadonlyArray<CardImageAction> = Object.freeze(["generate", "retry"]);
+
 /** The services' actor, completed from trusted surface state only. */
 export type CardImageActor = CardImageJobActor;
+
+/** Per-call request state the surface owns; never read from arguments. */
+export type CardImageCallContext = Readonly<{ signal: AbortSignal }>;
+
+/** Paid work: present only where a job consumer runs admitted jobs. */
+export type AgentCardImageGenerationActions = Readonly<{
+  admitJob: (actor: CardImageActor, request: CardImageJobAdmissionRequest) => Promise<CardImageJobAdmissionResult>;
+  retryJob: (actor: CardImageActor, request: CardImageJobRetryRequest) => Promise<CardImageJobRetryResult>;
+}>;
 
 /**
  * The backend work behind `card_images`. Implementations own entitlement, consent, generation
  * budget, card, job and asset ownership checks for the given actor, and report a refusal as an
  * `HttpError` carrying a stable code. Asset writes resolve the surface's sync replica themselves.
- * `admitJob` only stores the job; provider calls run in the job worker.
+ * `admitJob` only stores the job; provider calls run in the job worker. `readJob` and `cancelJob`
+ * stay bound without `generation`, so jobs admitted earlier can still be read and stopped.
  */
 export type AgentCardImageActions = Readonly<{
   listImages: (actor: CardImageActor, input: ListCardImagesInput) => Promise<ListCardImagesResult>;
+  /** Null where the surface has no media storage; `upload` is then not listed. */
+  uploadImage: ((
+    actor: CardImageActor,
+    input: UploadCardImageFromBase64Input,
+    call: CardImageCallContext,
+  ) => Promise<CardImageAssetSummary>) | null;
   attachImage: (actor: CardImageActor, input: AttachCardImageInput) => Promise<AttachCardImageResult>;
   removeImage: (actor: CardImageActor, input: RemoveCardImageInput) => Promise<RemoveCardImageResult>;
-  admitJob: (actor: CardImageActor, request: CardImageJobAdmissionRequest) => Promise<CardImageJobAdmissionResult>;
   readJob: (actor: CardImageActor, query: CardImageJobStatusQuery) => Promise<CardImageJobStatusPage>;
   cancelJob: (actor: CardImageActor, jobId: string) => Promise<CardImageJobCancelResult>;
-  retryJob: (actor: CardImageActor, request: CardImageJobRetryRequest) => Promise<CardImageJobRetryResult>;
+  generation: AgentCardImageGenerationActions | null;
 }>;
 
 /** Trusted inputs a surface hands the tool; the actor is completed per call once the workspace resolves. */
@@ -96,27 +122,59 @@ export type CardImageToolSpec = Readonly<{
   surfaces: ReadonlyArray<AgentToolSurface>;
   description: string;
   inputSchema: z.ZodType;
-  execute: (context: CardImageToolContext, rawInput: unknown) => Promise<AgentToolResult<CardImageToolData>>;
+  execute: (
+    context: CardImageToolContext,
+    rawInput: unknown,
+    call: CardImageCallContext,
+  ) => Promise<AgentToolResult<CardImageToolData>>;
 }>;
 
-export const CARD_IMAGES_GUIDE = [
-  "card_images takes one action per call; any field the action does not list is refused.",
-  "workspaceId (from list_workspaces) is accepted on every action except guide; omit it for the selected workspace.",
-  "side is front or back and defaults to back. Results carry a revision; pass it back as expectedRevision to refuse a card changed since.",
-  "",
-  "- guide: this text.",
-  "- list {cardId, side?}: managed images with side, position (1-based per side), mediaAssetId, altText, status.",
-  "- attach {cardId, mediaAssetId, altText, side?, placement?, position?, expectedMediaAssetId?, expectedRevision?}: places a managed image already in the workspace. placement is append (default), prepend or replace; replace needs position and expectedMediaAssetId from list. applied=false means it was already shown.",
-  "- remove {cardId, position, expectedMediaAssetId, side?, expectedRevision?}: detaches that occurrence; the asset is kept.",
-  `- generate {idempotencyKey, one of cardIds|deckId|tags, imagePrompt+altText and/or cardPrompts, side?, onlyMissingImages?, dryRun?, maxImages?, maxUsd?, concurrency?, funding?}: queues one image per selected card (at most ${cardImageJobMaximumCards}). imagePrompt and altText are templates: {{front}}, {{back}} and {{tags}} become each card's text. cardPrompts [{cardId, imagePrompt, altText, side?}] override per card. onlyMissingImages defaults to true. dryRun=true returns the plan, price and remaining budget without storing anything; run it first and show the user the cost. maxImages and maxUsd are hard caps. funding is platform (default) or user_key. Reuse idempotencyKey (a UUID you persist) when retrying the same request.`,
-  `- status {jobId, cursor?, limit?, statuses?}: the job summary and up to ${cardImageJobStatusMaximumPageSize} items per page; pass nextCursor to continue.`,
-  "- cancel {jobId}: stops items not yet paid for.",
-  "- retry {jobId, includeOutcomeUnknown?}: requeues failed items. outcome_unknown items may already be billed; include them only when the user agrees.",
-  "",
-  "Read the card with sql_query first. Prefer the back; a front image and its alt text are only a recall cue and must never reveal the answer. Alt text is one line stating what the image teaches. Generated images are unreliable at text, numbers and exact geometry.",
-  "",
-  "Example: {\"action\":\"generate\",\"idempotencyKey\":\"<uuid>\",\"deckId\":\"<uuid>\",\"imagePrompt\":\"Flat illustration teaching: {{back}}\",\"altText\":\"Illustration of {{front}}\",\"dryRun\":true}",
-].join("\n");
+/** What a surface can actually serve; the listing, the guide and the accepted actions follow it. */
+export type CardImageToolOptions = Readonly<{
+  generation: boolean;
+  /** Whether the surface binds `uploadImage` (it has media storage). */
+  upload: boolean;
+  /** Decoded-byte ceiling of `upload`, chosen by the surface below its own request body limit. */
+  maximumUploadBytes: number;
+}>;
+
+/** The guide for exactly the actions a surface serves. */
+export function buildCardImagesGuide(options: CardImageToolOptions): string {
+  const generationLines = options.generation
+    ? [
+      `- generate {idempotencyKey, one of cardIds|deckId|tags, imagePrompt+altText and/or cardPrompts, side?, onlyMissingImages?, dryRun?, maxImages?, maxUsd?, concurrency?}: queues one image per selected card (at most ${cardImageJobMaximumCards}), paid by this server. imagePrompt and altText are templates: {{front}}, {{back}} and {{tags}} become each card's text. cardPrompts [{cardId, imagePrompt, altText, side?}] override per card. onlyMissingImages defaults to true. dryRun=true returns the plan and remaining budget without storing anything; run it first and show the user the plan. cost is null when the server has no image price, and then maxUsd is refused: cap with maxImages. Reuse idempotencyKey (a UUID you persist) when retrying the same request.`,
+    ]
+    : [];
+  const retryLines = options.generation
+    ? ["- retry {jobId, includeOutcomeUnknown?}: requeues failed items. outcome_unknown items may already be billed; include them only when the user agrees."]
+    : [];
+  return [
+    "card_images takes one action per call; any field the action does not list is refused.",
+    "workspaceId (from list_workspaces) is accepted on every action except guide; omit it for the selected workspace.",
+    "side is front or back and defaults to back. Results carry a revision; pass it back as expectedRevision to refuse a card changed since.",
+    "",
+    "- guide: this text.",
+    "- list {cardId, side?}: managed images with side, position (1-based per side), mediaAssetId, altText, status.",
+    options.upload
+      ? `- upload {imageBase64}: stores your own still JPEG, PNG or WebP (base64 or a data: URL, at most ${options.maximumUploadBytes} bytes) as a normalized JPEG and returns its mediaAssetId; attach it next. Locations are refused: this server never fetches a URL.`
+      : "This server has no image storage for MCP uploads. To use the user's own image, ask them to add it to a card in the Nibomo app; list that card for its mediaAssetId, then attach it to any card in the same workspace.",
+    "- attach {cardId, mediaAssetId, altText, side?, placement?, position?, expectedMediaAssetId?, expectedRevision?}: places a managed image already in the workspace. placement is append (default), prepend or replace; replace needs position and expectedMediaAssetId from list. applied=false means it was already shown.",
+    "- remove {cardId, position, expectedMediaAssetId, side?, expectedRevision?}: detaches that occurrence; the asset is kept.",
+    ...generationLines,
+    `- status {jobId, cursor?, limit?, statuses?}: the job summary and up to ${cardImageJobStatusMaximumPageSize} items per page; pass nextCursor to continue.`,
+    "- cancel {jobId}: stops items not yet paid for.",
+    ...retryLines,
+    "",
+    "Read the card with sql_query first. Prefer the back; a front image and its alt text are only a recall cue and must never reveal the answer. Alt text is one line stating what the image teaches."
+      + (options.generation ? " Generated images are unreliable at text, numbers and exact geometry." : ""),
+    ...(options.generation
+      ? [
+        "",
+        "Example: {\"action\":\"generate\",\"idempotencyKey\":\"<uuid>\",\"deckId\":\"<uuid>\",\"imagePrompt\":\"Flat illustration teaching: {{back}}\",\"altText\":\"Illustration of {{front}}\",\"dryRun\":true}",
+      ]
+      : []),
+  ].join("\n");
+}
 
 const nonWhitespacePattern = /\S/u;
 
@@ -149,8 +207,34 @@ const cardPromptSchema = z.strictObject({
 });
 const itemStatusSet: ReadonlySet<string> = new Set(cardImageJobItemStatuses);
 
-const cardImagesInputShape = {
-  action: z.enum(CARD_IMAGE_ACTIONS),
+/**
+ * `imageBase64` is bounded by length here so an oversized body is refused before any handler runs;
+ * what the characters decode to is checked by `decodeBoundedCardImageBase64` and the image ingestion.
+ * The allowance covers the longest accepted `data:image/…;base64,` prefix.
+ */
+const dataUrlPrefixAllowance = "data:image/jpeg;base64,".length;
+
+function buildInputShape(options: CardImageToolOptions) {
+  const actions = CARD_IMAGE_ACTIONS.filter((action) => (options.generation || !CARD_IMAGE_GENERATION_ACTIONS.includes(action))
+    && (options.upload || action !== "upload"));
+  const maximumBase64Characters = Math.ceil(options.maximumUploadBytes / 3) * 4 + dataUrlPrefixAllowance;
+  const shape = {
+    action: z.enum(actions as [CardImageAction, ...Array<CardImageAction>]),
+    imageBase64: z.string()
+      .refine((value) => value.length >= 1 && value.length <= maximumBase64Characters, "is empty or over the upload limit")
+      .optional(),
+    ...cardImagesFieldShape,
+  };
+  if (options.upload) {
+    return shape;
+  }
+  // Without storage no byte-carrying field is listed; the strict object then refuses one outright.
+  // Typed as the full shape only so the per-action table below stays one static type.
+  const { imageBase64: _unlisted, ...withoutUpload } = shape;
+  return withoutUpload as typeof shape;
+}
+
+const cardImagesFieldShape = {
   // `action=guide` says how an omitted workspaceId resolves, so the field carries no listed text.
   workspaceId: uuidField.optional(),
   cardId: uuidField.optional(),
@@ -179,7 +263,6 @@ const cardImagesInputShape = {
   maxImages: positiveIntegerField.optional(),
   maxUsd: z.number().refine((value) => Number.isFinite(value) && value > 0, "must be a positive amount").optional(),
   concurrency: z.number().refine(isIntegerBetween(1, cardImageJobMaximumConcurrency), "is out of range").optional(),
-  funding: z.enum(["platform", "user_key"]).optional(),
   jobId: uuidField.optional(),
   cursor: z.string().optional(),
   limit: z.number().refine(isIntegerBetween(1, cardImageJobStatusMaximumPageSize), "is out of range").optional(),
@@ -187,7 +270,7 @@ const cardImagesInputShape = {
   includeOutcomeUnknown: z.boolean().optional(),
 } as const;
 
-type CardImageField = Exclude<keyof typeof cardImagesInputShape, "action">;
+type CardImageField = Exclude<keyof ReturnType<typeof buildInputShape>, "action">;
 
 /** Per action: the fields it requires and the extra fields it accepts. `workspaceId` is added below. */
 const ACTION_FIELDS: Readonly<Record<CardImageAction, Readonly<{
@@ -196,6 +279,7 @@ const ACTION_FIELDS: Readonly<Record<CardImageAction, Readonly<{
 }>>> = {
   guide: { required: [], optional: [] },
   list: { required: ["cardId"], optional: ["side"] },
+  upload: { required: ["imageBase64"], optional: [] },
   attach: {
     required: ["cardId", "mediaAssetId", "altText"],
     optional: ["side", "placement", "position", "expectedMediaAssetId", "expectedRevision"],
@@ -205,7 +289,7 @@ const ACTION_FIELDS: Readonly<Record<CardImageAction, Readonly<{
     required: ["idempotencyKey"],
     optional: [
       "cardIds", "deckId", "tags", "imagePrompt", "altText", "cardPrompts", "side", "onlyMissingImages", "dryRun",
-      "maxImages", "maxUsd", "concurrency", "funding",
+      "maxImages", "maxUsd", "concurrency",
     ],
   },
   status: { required: ["jobId"], optional: ["cursor", "limit", "statuses"] },
@@ -235,7 +319,8 @@ function refineGenerate(input: Readonly<Record<string, unknown>>, context: Issue
   }
 }
 
-const cardImagesInputSchema = z.strictObject(cardImagesInputShape).superRefine((input, context) => {
+function buildInputSchema(options: CardImageToolOptions) {
+  return z.strictObject(buildInputShape(options)).superRefine((input, context) => {
   const rule = ACTION_FIELDS[input.action];
   const allowed = new Set<string>([...rule.required, ...rule.optional]);
   if (input.action !== "guide") {
@@ -266,9 +351,10 @@ const cardImagesInputSchema = z.strictObject(cardImagesInputShape).superRefine((
   if (input.action === "generate") {
     refineGenerate(input, context);
   }
-});
+  });
+}
 
-type CardImagesInput = z.output<typeof cardImagesInputSchema>;
+type CardImagesInput = z.output<ReturnType<typeof buildInputSchema>>;
 
 /** Reads a field the refinement already proved present for this action. */
 function present<Value>(value: Value | undefined, field: CardImageField): Value {
@@ -310,7 +396,8 @@ function readAdmissionRequest(input: CardImagesInput): CardImageJobAdmissionRequ
     dryRun: input.dryRun ?? false,
     costCap: { maxImages: input.maxImages ?? null, maxUsd: input.maxUsd ?? null },
     concurrency: input.concurrency ?? null,
-    funding: input.funding ?? "platform",
+    // A personal key cannot pay for a queued job (cardImageJobs/entitlement.ts), so the field is not offered.
+    funding: "platform",
   };
 }
 
@@ -324,17 +411,37 @@ async function resolveActor(context: CardImageToolContext, workspaceId: string |
   };
 }
 
+function requireUpload(actions: AgentCardImageActions): NonNullable<AgentCardImageActions["uploadImage"]> {
+  if (actions.uploadImage === null) {
+    // The listing omits upload without `uploadImage`, so the SDK refuses it before this runs.
+    throw new Error("card_images: upload passed validation on a surface without media storage.");
+  }
+  return actions.uploadImage;
+}
+
+function requireGeneration(actions: AgentCardImageActions): AgentCardImageGenerationActions {
+  if (actions.generation === null) {
+    // The listing omits these actions without `generation`, so the SDK refuses them before this runs.
+    throw new Error("card_images: a generation action passed validation on a surface without generation.");
+  }
+  return actions.generation;
+}
+
 async function runCardImageAction(
   context: CardImageToolContext,
   input: CardImagesInput,
+  call: CardImageCallContext,
+  guide: string,
 ): Promise<Readonly<Record<string, unknown>>> {
   if (input.action === "guide") {
-    return { guide: CARD_IMAGES_GUIDE };
+    return { guide };
   }
 
   const actor = await resolveActor(context, input.workspaceId);
   const actions = context.actions;
   switch (input.action) {
+    case "upload":
+      return requireUpload(actions)(actor, { imageBase64: present(input.imageBase64, "imageBase64") }, call);
     case "list":
       return actions.listImages(actor, { cardId: present(input.cardId, "cardId"), ...definedOnly({ side: input.side }) });
     case "attach":
@@ -362,7 +469,7 @@ async function runCardImageAction(
         ...definedOnly({ side: input.side, expectedRevision: input.expectedRevision }),
       });
     case "generate":
-      return actions.admitJob(actor, readAdmissionRequest(input));
+      return requireGeneration(actions).admitJob(actor, readAdmissionRequest(input));
     case "status":
       return actions.readJob(actor, {
         jobId: present(input.jobId, "jobId"),
@@ -373,27 +480,39 @@ async function runCardImageAction(
     case "cancel":
       return actions.cancelJob(actor, present(input.jobId, "jobId"));
     case "retry":
-      return actions.retryJob(actor, {
+      return requireGeneration(actions).retryJob(actor, {
         jobId: present(input.jobId, "jobId"),
         includeOutcomeUnknown: input.includeOutcomeUnknown ?? false,
       });
   }
 }
 
-requireStrictObjectInputSchema(CARD_IMAGES_TOOL_NAME, cardImagesInputSchema);
-
-export const CARD_IMAGES_TOOL_SPEC: CardImageToolSpec = {
-  name: CARD_IMAGES_TOOL_NAME,
-  surfaces: ["mcp"],
-  description:
-    "Card images: list, attach, remove, and priced batch generation jobs. Call action=guide first for fields and rules. Prefer the back; a front image or its alt text must never reveal the answer.",
-  inputSchema: cardImagesInputSchema,
-  execute: async (context, rawInput) => {
-    const input = cardImagesInputSchema.parse(rawInput);
-    return { data: { action: input.action, ...(await runCardImageAction(context, input)) } };
-  },
-};
-
-export function listCardImageToolSpecsForSurface(surface: AgentToolSurface): ReadonlyArray<CardImageToolSpec> {
-  return CARD_IMAGES_TOOL_SPEC.surfaces.includes(surface) ? [CARD_IMAGES_TOOL_SPEC] : [];
+/**
+ * The `card_images` spec for what a surface serves. The surface passes `generation: true` only when it
+ * also binds `AgentCardImageActions.generation`; `createCardImagesToolSpec` refuses a mismatch where
+ * the surface binds it.
+ */
+export function createCardImagesToolSpec(options: CardImageToolOptions): CardImageToolSpec {
+  if (!Number.isSafeInteger(options.maximumUploadBytes) || options.maximumUploadBytes < 1) {
+    throw new RangeError("card_images: maximumUploadBytes must be a positive integer.");
+  }
+  const inputSchema = buildInputSchema(options);
+  requireStrictObjectInputSchema(CARD_IMAGES_TOOL_NAME, inputSchema);
+  const guide = buildCardImagesGuide(options);
+  return {
+    name: CARD_IMAGES_TOOL_NAME,
+    surfaces: ["mcp"],
+    description: `Card images: ${options.upload ? "upload, " : ""}list, attach${options.generation ? ", remove, and priced batch generation jobs" : " and remove"}. Call action=guide first for fields and rules. Prefer the back; a front image or its alt text must never reveal the answer.`,
+    inputSchema,
+    execute: async (context, rawInput, call) => {
+      if ((context.actions.generation !== null) !== options.generation) {
+        throw new Error("card_images: the bound actions do not match the listed generation capability.");
+      }
+      if ((context.actions.uploadImage !== null) !== options.upload) {
+        throw new Error("card_images: the bound actions do not match the listed upload capability.");
+      }
+      const input = inputSchema.parse(rawInput);
+      return { data: { action: input.action, ...(await runCardImageAction(context, input, call, guide)) } };
+    },
+  };
 }

@@ -271,7 +271,7 @@ nb_resolve_instance() {
   [[ -f "$NB_ENV_FILE" && ! -L "$NB_ENV_FILE" ]] || nb_die "${NB_ENV_FILE} not found (or is a symlink); run setup.sh first"
 
   # Read every setting into a variable first: a refusal inside $(...) must stop the script.
-  local env_instance env_network env_project env_docker_host env_ai env_mailbox env_personal env_model problem
+  local env_instance env_network env_project env_docker_host env_ai env_mailbox env_personal env_model env_cards problem
   env_instance="$(nb_env_get "$NB_ENV_FILE" NIBOMO_INSTANCE_DIR)"
   env_network="$(nb_env_get "$NB_ENV_FILE" NIBOMO_COMPOSE_NETWORK_FILE)"
   env_project="$(nb_env_get "$NB_ENV_FILE" NIBOMO_COMPOSE_PROJECT)"
@@ -280,6 +280,7 @@ nb_resolve_instance() {
   env_mailbox="$(nb_env_get "$NB_ENV_FILE" NIBOMO_DEV_MAILBOX)"
   env_personal="$(nb_env_get "$NB_ENV_FILE" NIBOMO_AI_PERSONAL_KEYS)"
   env_model="$(nb_env_get "$NB_ENV_FILE" NIBOMO_AI_MODEL)"
+  env_cards="$(nb_env_get "$NB_ENV_FILE" NIBOMO_MCP_CARD_IMAGES_ENABLED)"
   NB_AI_PROXY_BASE_URL="$(nb_env_get "$NB_ENV_FILE" NIBOMO_AI_PROXY_BASE_URL)"
   NB_AI_PROXY_NETWORK="$(nb_env_get "$NB_ENV_FILE" NIBOMO_AI_PROXY_NETWORK)"
   NB_AI_PROXY_EGRESS="$(nb_env_get "$NB_ENV_FILE" NIBOMO_AI_PROXY_NETWORK_EGRESS)"
@@ -321,6 +322,12 @@ nb_resolve_instance() {
     NB_COMPOSE_ENV=("NIBOMO_AI_RELAY_HOST=$(nb_ai_proxy_host "$NB_AI_PROXY_BASE_URL")"
       "NIBOMO_AI_RELAY_PORT=$(nb_ai_proxy_port "$NB_AI_PROXY_BASE_URL")" "NIBOMO_AI_RELAY_AI_NETWORK=${NB_PROJECT}_ai")
   fi
+  # MCP card images: the only path that gives mcp media storage (bucket-scoped user, storage network).
+  case "$env_cards" in
+    "" | false) ;;
+    true) files+=("${selfhost_dir}/compose.mcp-card-images.yml") ;;
+    *) nb_die "NIBOMO_MCP_CARD_IMAGES_ENABLED must be true, false or empty" ;;
+  esac
   if [[ "$env_mailbox" == "true" ]]; then
     [[ "$NB_PROJECT" != "nibomo" ]] \
       || nb_die "the development mailbox is for isolated test projects, never project nibomo"

@@ -14,6 +14,8 @@ x-chat-credentials: &chat-credentials
   NIBOMO_INSTANCE_ID: ${NIBOMO_INSTANCE_ID:-}
   # Optional model sent instead of the built-in chat and suggestion models (apps/backend providerEndpoint.ts).
   NIBOMO_OPENAI_MODEL: ${NIBOMO_AI_MODEL:-}
+  # Queued card images are paid only with the operator key (never a personal one).
+  NIBOMO_CARD_IMAGE_GENERATION_FUNDING: operator
 
 services:
   backend:
@@ -35,6 +37,10 @@ services:
       - source: chat_credential_key
         target: chat_credential_key.sealed
     networks: [egress]
+  # MCP only admits card image jobs; it gets the funding declaration, never the key or egress.
+  mcp:
+    environment:
+      NIBOMO_CARD_IMAGE_GENERATION_FUNDING: operator
 
 secrets:
   openai_api_key:

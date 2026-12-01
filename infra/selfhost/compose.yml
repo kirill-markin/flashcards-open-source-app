@@ -20,9 +20,18 @@ x-runtime-env: &runtime-env
 # Backend, worker and media-maintenance: standalone chat dispatch, RustFS media storage, and no AWS
 # credential source. No AWS_* credential is ever set; disabling instance metadata makes any remaining
 # hosted-only SDK path fail with a credentials error instead of probing for one.
+# MCP card images (apps/backend/src/aiTools/cardImageJobs/standalone.ts). Off unless the .env opts in.
+# Generation funding is `none` here; only compose.ai.yml (operator) and compose.ai-user-key.yml
+# (user-key, which refuses generation) change it, so it always follows NIBOMO_AI_PROVIDER. mcp itself
+# is switched on only by compose.mcp-card-images.yml, the overlay that also gives it media storage.
+x-card-images-env: &card-images-env
+  NIBOMO_MCP_CARD_IMAGES_ENABLED: ${NIBOMO_MCP_CARD_IMAGES_ENABLED:-false}
+  NIBOMO_CARD_IMAGE_GENERATION_FUNDING: none
+
 x-standalone-backend-env: &standalone-backend-env
   NIBOMO_DEPLOYMENT: standalone
   NIBOMO_STANDALONE_AI_MONTHLY_MESSAGES: ${NIBOMO_AI_MONTHLY_MESSAGES:-100}
+  <<: *card-images-env
   AWS_EC2_METADATA_DISABLED: "true"
   MEDIA_ASSETS_STORAGE_PROFILE: rustfs
   MEDIA_ASSETS_S3_BUCKET_NAME: ${NIBOMO_MEDIA_BUCKET:?}
@@ -95,8 +104,8 @@ services:
       - objectstore_root_secret_key
     volumes:
       - objectdata:/data
-    # Private: reachable by backend, worker, media-maintenance, the init job and the gateway's
-    # signed-URL route only.
+    # Private: reachable by backend, worker, media-maintenance, the init job, the gateway's signed-URL
+    # route and, only with compose.mcp-card-images.yml, mcp.
     networks: [storage]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9000/health/ready"]
@@ -258,7 +267,8 @@ services:
 
   # MCP server (same image, entrypoints/mcp-node.ts). OAuth access tokens and agent keys are
   # checked in Postgres; it serves mcp.<base> (and the optional alternate host) only, refuses
-  # unlisted browser Origins, and bounds concurrency per token and per process. No outbound network.
+  # unlisted browser Origins, and bounds concurrency per token and per process. No outbound network and,
+  # by default, no object storage; compose.mcp-card-images.yml adds the bucket-scoped media access.
   mcp:
     <<: *backend-image
     depends_on:
@@ -267,7 +277,13 @@ services:
     entrypoint: ["/bin/sh", "/selfhost/runtime-env.sh"]
     command: ["node", "dist/entrypoints/mcp-node.js"]
     environment:
-      <<: [*runtime-env, *standalone-public-urls]
+      <<: [*runtime-env, *standalone-public-urls, *card-images-env]
+      # Only compose.mcp-card-images.yml turns card images on here (with storage); the base never does.
+      NIBOMO_MCP_CARD_IMAGES_ENABLED: "false"
+      # The deployment role card image admission and the AI usage report read.
+      NIBOMO_DEPLOYMENT: standalone
+      # The allowance the usage report states; the same value the API enforces (aiUsage/status.ts).
+      NIBOMO_STANDALONE_AI_MONTHLY_MESSAGES: ${NIBOMO_AI_MONTHLY_MESSAGES:-100}
       PORT: "8082"
       DB_USER: backend_app
       DB_PASSWORD_FILE: /run/secrets/db_backend_password
@@ -398,7 +414,8 @@ networks:
   # Gateway to auth/backend/mcp only; the gateway cannot reach Postgres.
   app:
     internal: true
-  # RustFS and its clients. No outbound route; RustFS is on no other network.
+  # RustFS and its clients (mcp only with compose.mcp-card-images.yml). No outbound route; RustFS is on
+  # no other network.
   storage:
     internal: true
   edge: {}

@@ -32,7 +32,7 @@ import {
 } from "../aiTools/toolRegistry/specs";
 import {
   CARD_IMAGES_TOOL_NAME,
-  listCardImageToolSpecsForSurface,
+  createCardImagesToolSpec,
   type AgentCardImageActions,
   type CardImageToolContext,
 } from "../aiTools/toolRegistry/cardImageTools";
@@ -43,6 +43,8 @@ import {
   type WorkspaceRequestContext,
 } from "../server/requestContext";
 import { getMcpRequestId, serializeMcpToolCallArguments } from "./requestTelemetry";
+import { resolveMcpCardImageActions } from "./cardImages";
+import { MAX_MCP_CARD_IMAGE_UPLOAD_BYTES } from "./requestLimits";
 import { MAX_MCP_TOOL_INPUT_ELEMENTS } from "./requestLimits";
 import { requireMcpToolOutputSchema } from "./outputSchemas";
 import { createPublicHttpErrorDetails, HttpError, type PublicHttpErrorDetails } from "../shared/errors";
@@ -191,8 +193,8 @@ export type McpServerDependencies = Readonly<{
   ) => Promise<ReadonlyArray<WorkspaceSummaryWithStats>>;
   loadAiUsageStatus: typeof loadAiUsageStatus;
   /**
-   * Null until the card image job core is bound here; while null the card image tools are not
-   * registered at all, so nothing unfinished reaches `tools/list`.
+   * The card image services for this deployment (./cardImages.ts), or null where it serves none; while
+   * null `card_images` is not registered at all. Generation is listed only when it binds `generation`.
    */
   cardImages: AgentCardImageActions | null;
 }>;
@@ -549,7 +551,8 @@ export function createMcpServer(
     websiteUrl,
     iconUrl,
     telemetry,
-    DEFAULT_MCP_SERVER_DEPENDENCIES,
+    // Read per server (one per request) so the listing always matches the process configuration.
+    { ...DEFAULT_MCP_SERVER_DEPENDENCIES, cardImages: resolveMcpCardImageActions(process.env) },
   );
 }
 
@@ -625,7 +628,7 @@ export function createMcpServerWithDependencies(
     name: string,
     description: string,
     inputSchema: z.ZodType,
-    execute: (validatedInput: unknown) => Promise<AgentToolResult>,
+    execute: (validatedInput: unknown, signal: AbortSignal) => Promise<AgentToolResult>,
   ): void => {
     const presentation = requireMcpToolPresentation(name);
     const registeredTool = server.registerTool(
@@ -642,7 +645,7 @@ export function createMcpServerWithDependencies(
       },
       // The SDK hands the handler its own parse of the arguments with `inputSchema`, so this is
       // the validated, normalized input rather than the request body.
-      async (validatedInput: unknown): Promise<CallToolResult> => {
+      async (validatedInput: unknown, extra: Readonly<{ signal: AbortSignal }>): Promise<CallToolResult> => {
         telemetry.recordInvokedTool(
           name,
           TOOLS_WITHOUT_RECORDED_ARGUMENTS.has(name)
@@ -650,7 +653,7 @@ export function createMcpServerWithDependencies(
             : serializeMcpToolCallArguments(validatedInput),
         );
         try {
-          const result = await execute(validatedInput);
+          const result = await execute(validatedInput, extra.signal);
           const toolResult: CallToolResult = {
             ...buildToolResult(createToolSuccessEnvelope(result.data)),
             structuredContent: { data: result.data },
@@ -691,9 +694,14 @@ export function createMcpServerWithDependencies(
       resolveWorkspaceId: toolContext.resolveWorkspaceId,
       actions: cardImages,
     };
-    for (const spec of listCardImageToolSpecsForSurface("mcp")) {
-      registerTool(spec.name, spec.description, spec.inputSchema, async (input) => spec.execute(cardImageContext, input));
-    }
+    const spec = createCardImagesToolSpec({
+      generation: cardImages.generation !== null,
+      upload: cardImages.uploadImage !== null,
+      maximumUploadBytes: MAX_MCP_CARD_IMAGE_UPLOAD_BYTES,
+    });
+    registerTool(spec.name, spec.description, spec.inputSchema, async (input, signal) => (
+      spec.execute(cardImageContext, input, { signal })
+    ));
   }
 
   return server;
