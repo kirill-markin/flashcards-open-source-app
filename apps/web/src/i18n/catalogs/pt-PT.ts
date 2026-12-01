@@ -56,10 +56,11 @@ const ptPtCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Tema",
-    subtitle: "Escolha uma aparência escura ou clara para a aplicação.",
+    subtitle: "Escolha uma aparência escura ou clara, ou siga o sistema.",
     dark: "Escuro",
     light: "Claro",
-    premiumNote: "O tema claro está incluído no Premium. A sua preferência volta a aplicar-se quando o Premium estiver ativo.",
+    system: "Sistema",
+    premiumNote: "As opções Claro e Sistema estão incluídas no Premium. A sua preferência volta a aplicar-se quando o Premium estiver ativo.",
   },
   accentColorSettings: {
     title: "Cor de destaque",
@@ -903,6 +904,8 @@ const ptPtCatalog: TranslationCatalog = {
     subtitle: "Descarregue um pacote portátil deste espaço de trabalho.",
     workspaceUnavailable: "O espaço de trabalho está indisponível",
     ankiDeckNameLabel: "Nome do baralho",
+    ankiIncludeStudyProgress: "Incluir o progresso do estudo",
+    ankiIncludeStudyProgressDescription: "Exporta o calendário e o histórico das revisões.",
     ankiEmptySelection: "Nenhum cartão para exportar. Altere as etiquetas selecionadas ou adicione cartões.",
     packageDescription: "Antes de descarregar, pré-visualize os cartões ativos, os metadados, as etiquetas e os ficheiros multimédia referenciados.",
     packageExportSuccess: "O descarregamento de {{filename}} começou.",
@@ -948,7 +951,7 @@ const ptPtCatalog: TranslationCatalog = {
       start: "Iniciar importação",
       invalidFile: "«{{file}}» não é um ficheiro de exportação válido de {{source}}. Escolha um ficheiro que não esteja vazio ({{formats}}).",
       otherInvalidFile: "«{{file}}» não é um ficheiro compatível. Escolha um ficheiro que não esteja vazio ({{formats}}).",
-      fileTooLarge: "«{{file}}» excede {{limit}} MiB. Escolha um ficheiro de exportação mais pequeno.",
+      fileTooLarge: "«{{file}}» excede {{limit}} MB. Escolha um ficheiro de exportação mais pequeno.",
       request: "Importe os cartões de {{source}} para este espaço de trabalho.",
       otherRequest: "Importe os cartões dos ficheiros anexados para este espaço de trabalho.",
       chatChanged: "O chat ativo mudou. Volte à Biblioteca e inicie novamente a importação.",
@@ -1355,6 +1358,10 @@ const ptPtCatalog: TranslationCatalog = {
     title: "Cartões",
   },
   cardForm: {
+    status: {
+      active: "Ativo",
+      suspended: "Suspenso",
+    },
     actions: {
       back: "Voltar",
       delete: "Eliminar cartão",
@@ -1556,6 +1563,8 @@ const ptPtCatalog: TranslationCatalog = {
       attachmentsTooMany: "Pode anexar até {{limit}} ficheiros e imagens a uma mensagem no chat com IA. Envie os restantes noutra mensagem.",
       microphoneUnavailable: "A gravação pelo microfone não está disponível neste browser.",
     },
+    catalogDraftWaiting: "O teu pedido do catálogo está em espera. Envia ou apaga este rascunho para o abrir.",
+    catalogTopicPrompt: "Cria um baralho de cartões de estudo sobre {{topic}}.",
     composerPlaceholder: "Faça perguntas sobre os cartões ou o histórico de revisões, ou anexe apontamentos...",
     currentChatRecovered: "Este chat foi substituído por um mais recente. A sua mensagem continua na caixa de texto. Volte a enviá-la.",
     customInstructions: {

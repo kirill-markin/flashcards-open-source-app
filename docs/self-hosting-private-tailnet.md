@@ -1,5 +1,10 @@
 # Private tailnet ingress on a host that already uses Funnel
 
+> Applies only to instances of the earlier standalone fork pinned to commit `fa31c874`, whose gateway
+> serves plain HTTP on loopback `8088`. The current stack's gateway terminates TLS itself on 80 and 443
+> ([self-hosting.md](self-hosting.md#deployments-of-the-earlier-standalone-fork)); this runbook and
+> [private-ingress.Caddyfile](../infra/selfhost/private-ingress.Caddyfile) have not been adapted to it.
+
 How to reach a self-hosted Nibomo only from your tailnet, on a machine whose own Tailscale node
 already serves something public with Funnel on `:443`, without touching that Funnel. It extends
 [Hosts, DNS and TLS](self-hosting.md#hosts-dns-and-tls); everything there still applies. Nothing

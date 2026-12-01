@@ -56,10 +56,11 @@ const orCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "ଥିମ୍",
-    subtitle: "ଆପ୍ ପାଇଁ ଗାଢ଼ କିମ୍ବା ହାଲୁକା ରୂପ ବାଛନ୍ତୁ।",
+    subtitle: "ଗାଢ଼ କିମ୍ବା ହାଲୁକା ରୂପ ବାଛନ୍ତୁ, କିମ୍ବା ସିଷ୍ଟମ୍ ଅନୁସରଣ କରନ୍ତୁ।",
     dark: "ଗାଢ଼",
     light: "ହାଲୁକା",
-    premiumNote: "ହାଲୁକା ଥିମ୍ Premiumରେ ମିଳେ। Premium ସକ୍ରିୟ ହେଲେ ଆପଣଙ୍କ ସଞ୍ଚିତ ପସନ୍ଦ ପୁଣି ଲାଗୁ ହେବ।",
+    system: "ସିଷ୍ଟମ୍",
+    premiumNote: "ହାଲୁକା ଓ ସିଷ୍ଟମ୍ ବିକଳ୍ପ Premiumରେ ମିଳେ। Premium ସକ୍ରିୟ ହେଲେ ଆପଣଙ୍କ ସଞ୍ଚିତ ପସନ୍ଦ ପୁଣି ଲାଗୁ ହେବ।",
   },
   accentColorSettings: {
     title: "ଆକ୍ସେଣ୍ଟ ରଙ୍ଗ",
@@ -903,6 +904,8 @@ const orCatalog: TranslationCatalog = {
     subtitle: "ଏହି କାର୍ଯ୍ୟକ୍ଷେତ୍ର ପାଇଁ ଅନ୍ୟଠାରେ ବ୍ୟବହାରଯୋଗ୍ୟ ଏକ ପ୍ୟାକେଜ୍ ଡାଉନଲୋଡ୍ କରନ୍ତୁ।",
     workspaceUnavailable: "କାର୍ଯ୍ୟକ୍ଷେତ୍ର ଉପଲବ୍ଧ ନାହିଁ",
     ankiDeckNameLabel: "ଡେକ୍‌ର ନାମ",
+    ankiIncludeStudyProgress: "ଅଧ୍ୟୟନର ଅଗ୍ରଗତି ସାମିଲ କରନ୍ତୁ",
+    ankiIncludeStudyProgressDescription: "ପୁନରାବୃତ୍ତିର ସମୟସୂଚୀ ଓ ଇତିହାସ ରପ୍ତାନି କରେ।",
     ankiEmptySelection: "ଏକ୍ସପୋର୍ଟ କରିବାକୁ କାର୍ଡ ନାହିଁ। ଟ୍ୟାଗ୍ ଚୟନ ବଦଳାନ୍ତୁ କିମ୍ବା କାର୍ଡ ଯୋଡ଼ନ୍ତୁ।",
     packageDescription: "ଡାଉନଲୋଡ୍ ପୂର୍ବରୁ ସକ୍ରିୟ କାର୍ଡ, ମେଟାଡାଟା, ଟ୍ୟାଗ୍ ଓ ଉଲ୍ଲେଖିତ ମିଡିଆ ଆଗରୁ ଦେଖନ୍ତୁ।",
     packageExportSuccess: "{{filename}} ଡାଉନଲୋଡ୍ ଆରମ୍ଭ ହେଲା।",
@@ -948,7 +951,7 @@ const orCatalog: TranslationCatalog = {
       start: "ଇମ୍ପୋର୍ଟ ଆରମ୍ଭ କରନ୍ତୁ",
       invalidFile: "“{{file}}” ଫାଇଲ୍‌ଟି {{source}}ରୁ ଏକ୍ସପୋର୍ଟ ହୋଇଥିବା ବ୍ୟବହାରଯୋଗ୍ୟ ଫାଇଲ୍ ନୁହେଁ। ଖାଲି ନଥିବା ଏକ {{formats}} ଫାଇଲ୍ ବାଛନ୍ତୁ।",
       otherInvalidFile: "“{{file}}” ଫାଇଲ୍‌ଟି ଏଠାରେ ସମର୍ଥିତ ନୁହେଁ। ଖାଲି ନଥିବା ଏକ {{formats}} ଫାଇଲ୍ ବାଛନ୍ତୁ।",
-      fileTooLarge: "“{{file}}”ର ଆକାର {{limit}} MiBରୁ ଅଧିକ। କମ୍ ଆକାରର ଏକ୍ସପୋର୍ଟ ବ୍ୟବହାର କରନ୍ତୁ।",
+      fileTooLarge: "“{{file}}”ର ଆକାର {{limit}} MBରୁ ଅଧିକ। କମ୍ ଆକାରର ଏକ୍ସପୋର୍ଟ ବ୍ୟବହାର କରନ୍ତୁ।",
       request: "{{source}}ରୁ ଏହି କାର୍ଯ୍ୟକ୍ଷେତ୍ରକୁ କାର୍ଡ ଇମ୍ପୋର୍ଟ କରନ୍ତୁ।",
       otherRequest: "ସଂଲଗ୍ନ ଫାଇଲ୍‌ରୁ ଏହି କାର୍ଯ୍ୟକ୍ଷେତ୍ରକୁ କାର୍ଡ ଇମ୍ପୋର୍ଟ କରନ୍ତୁ।",
       chatChanged: "ସକ୍ରିୟ ଚାଟ୍ ବଦଳିଗଲା। ଲାଇବ୍ରେରିକୁ ଫେରି ଇମ୍ପୋର୍ଟ ପୁଣି ଆରମ୍ଭ କରନ୍ତୁ।",
@@ -1355,6 +1358,10 @@ const orCatalog: TranslationCatalog = {
     title: "କାର୍ଡ",
   },
   cardForm: {
+    status: {
+      active: "ସକ୍ରିୟ",
+      suspended: "ସ୍ଥଗିତ",
+    },
     actions: {
       back: "ପଛକୁ",
       delete: "କାର୍ଡ ହଟାନ୍ତୁ",
@@ -1556,6 +1563,8 @@ const orCatalog: TranslationCatalog = {
       attachmentsTooMany: "ଗୋଟିଏ AI ଚାଟ୍ ବାର୍ତ୍ତାରେ ଫାଇଲ୍ ଓ ଛବି ମିଶି {{limit}}ଟି ପର୍ଯ୍ୟନ୍ତ ଯୋଡ଼ିପାରିବେ। ବାକିଗୁଡ଼ିକ ଅନ୍ୟ ବାର୍ତ୍ତାରେ ପଠାନ୍ତୁ।",
       microphoneUnavailable: "ଏହି ବ୍ରାଉଜର୍‌ରେ ମାଇକ୍ରୋଫୋନ୍ ରେକର୍ଡିଂ ଉପଲବ୍ଧ ନାହିଁ।",
     },
+    catalogDraftWaiting: "କ୍ୟାଟାଲଗ୍‌ରୁ ଆସିଥିବା ଆପଣଙ୍କ ଅନୁରୋଧ ଅପେକ୍ଷାରେ ଅଛି। ଏହାକୁ ଖୋଲିବା ପାଇଁ ଏହି ଡ୍ରାଫ୍ଟ ପଠାନ୍ତୁ କିମ୍ବା ଲିଭାନ୍ତୁ।",
+    catalogTopicPrompt: "{{topic}} ବିଷୟରେ ଫ୍ଲାଶକାର୍ଡର ଏକ ସେଟ୍ ତିଆରି କର।",
     composerPlaceholder: "କାର୍ଡ ବା ପୁନରାବୃତ୍ତି ଇତିହାସ ବିଷୟରେ ପଚାରନ୍ତୁ କିମ୍ବା ନୋଟ୍ ଯୋଡ଼ନ୍ତୁ...",
     currentChatRecovered: "ଏହି ଚାଟ୍ ବଦଳରେ ଏକ ନୂଆ ଚାଟ୍ ଆସିଛି। ଆପଣଙ୍କ ବାର୍ତ୍ତା ଏବେ ବି ବକ୍ସରେ ଅଛି। ତାହାକୁ ପୁଣି ପଠାନ୍ତୁ।",
     customInstructions: {

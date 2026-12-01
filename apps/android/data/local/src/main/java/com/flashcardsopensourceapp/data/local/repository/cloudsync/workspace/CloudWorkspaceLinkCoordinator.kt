@@ -21,7 +21,6 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceLinkSele
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspacePostAuthRoute
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
 import com.flashcardsopensourceapp.data.local.model.ai.StoredGuestAiSession
-import com.flashcardsopensourceapp.data.local.repository.CardsRepository
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.account.CloudIdentityResetCoordinator
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.account.requireActiveCloudCredentialRecoveryState
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.account.requireCloudLinkMatchesCredentialRecoveryBeforeSideEffects
@@ -30,7 +29,7 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.account.requi
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.account.requireWorkspaceSelectionMatchesCredentialRecoveryBeforeSideEffects
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.GuestUpgradeDemoCardCapture
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.captureGuestUpgradeDemoCards
-import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.deleteGuestDemoCardsAfterMergeUpgrade
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.queueGuestDemoCleanupAfterMergeUpgrade
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.drainGuestWorkspaceBeforeUpgrade
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.loadActiveGuestSessionOrNull
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.resumePendingGuestUpgradeRecoveryIfNeeded
@@ -52,7 +51,6 @@ internal class CloudWorkspaceLinkCoordinator(
     private val sessionProvider: CloudSessionProvider,
     private val transitionCoordinator: CloudLinkedWorkspaceTransitionCoordinator,
     private val appVersion: String,
-    private val cardsRepository: CardsRepository,
     private val demoCardDraftProvider: () -> CardDraft,
     private val onGuestUpgradeDemoCardCleanupFailed: (workspaceId: String, error: Exception) -> Unit,
     /**
@@ -293,7 +291,7 @@ internal class CloudWorkspaceLinkCoordinator(
                 }
             }
             guestDemoCardCapture?.let { capture ->
-                deleteGuestDemoCardsReportingFailure(
+                queueGuestDemoCleanupReportingFailure(
                     linkedWorkspaceId = linkedWorkspace.workspaceId,
                     capture = capture
                 )
@@ -395,18 +393,15 @@ internal class CloudWorkspaceLinkCoordinator(
         }
     }
 
-    /**
-     * Runs once the hydrated linked workspace accepts outbox writes again, so the deletion is an
-     * ordinary tombstone that syncs like any other.
-     */
-    private suspend fun deleteGuestDemoCardsReportingFailure(
+    private suspend fun queueGuestDemoCleanupReportingFailure(
         linkedWorkspaceId: String,
         capture: GuestUpgradeDemoCardCapture
     ) {
         try {
-            deleteGuestDemoCardsAfterMergeUpgrade(
+            queueGuestDemoCleanupAfterMergeUpgrade(
                 database = database,
-                cardsRepository = cardsRepository,
+                preferencesStore = preferencesStore,
+                syncLocalStore = syncLocalStore,
                 linkedWorkspaceId = linkedWorkspaceId,
                 capture = capture
             )

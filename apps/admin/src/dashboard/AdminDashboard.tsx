@@ -36,6 +36,7 @@ import { LevelOneMetricDetailsPage } from "../reports/levelOneMetrics/LevelOneMe
 import { LevelOneMetricsArea } from "../reports/levelOneMetrics/LevelOneMetricsArea";
 import { FilterOptionsError } from "../reports/levelOneMetrics/LevelOneMetricsFrame";
 import { useFilterOptionsLookup } from "../reports/levelOneMetrics/useFilterOptionsLookup";
+import { PersonalFeedbackSection } from "../reports/personalFeedback/PersonalFeedbackSection";
 import type { ReviewEventsByDateRange } from "../reports/reviewEventsByDate/query";
 import type { ReviewPromptId } from "../reports/reviewPrompts/reviewPromptDefinitions";
 import { ReviewPromptDetailsHeader, ReviewPromptDetailsPage } from "../reports/reviewPrompts/ReviewPromptDetailsPage";
@@ -255,7 +256,7 @@ function AnalyticsReportSections(props: AnalyticsReportSectionsProps): JSX.Eleme
       {reportState.status === "error" ? (
         <div className="report-state report-state-error">
           <strong>{props.activeArea === "general"
-            ? "Analytics reports failed to load."
+            ? "Some General reports failed to load."
             : "The filter option lists failed to load."}</strong>
           <span>{reportState.message}</span>
           <button
@@ -274,6 +275,14 @@ function AnalyticsReportSections(props: AnalyticsReportSectionsProps): JSX.Eleme
       */}
       {props.activeArea === "general" && reportState.status !== "error" ? <GeneralReportSections
         reportState={reportState}
+      /> : null}
+
+      {props.activeArea === "general" ? <PersonalFeedbackSection
+        key={`${from}/${to}`}
+        config={props.config}
+        dateRange={props.filters.dateRange}
+        isSelectionSettling={props.isSelectionSettling}
+        onTerminalAdminError={props.onTerminalAdminError}
       /> : null}
 
       {props.journeysPage !== null ? <FunnelsArea
@@ -502,7 +511,7 @@ export function AdminDashboard(
               behind there is the option lists, which are refetched with it whenever the range moves.
             */}
             <strong>{activeArea === "general"
-              ? "General reports failed to reload. The numbers below are stale."
+              ? "Some General reports failed to reload. Charts marked stale show the previous selection."
               : "General reports failed to reload. The filter option lists may not match the current range."}</strong>
             {/* Clamped to three lines in CSS, so a long backend message cannot take over a short
                 viewport for as long as the failure stands; `title` keeps the whole text reachable. */}

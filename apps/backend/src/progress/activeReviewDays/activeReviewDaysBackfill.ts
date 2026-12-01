@@ -1,12 +1,13 @@
-import type pg from "pg";
 import {
   applyWorkspaceDatabaseScopeInExecutor,
+  isDatabaseDeadlineExpiry,
   type DatabaseExecutor,
   type SqlValue,
 } from "../../database";
 import { withTransientDatabaseRetry } from "../../database/transient";
 import { unsafeRepeatableReadTransaction, unsafeTransaction } from "../../database/unsafe";
-import { withReportingReadOnlyTransaction } from "../../admin/reportingDb";
+import { withReportingReadOnlyExecutor } from "../../admin/reportingDb";
+import { standaloneScheduledJobScope } from "../../deployment/scheduledJobScope";
 import {
   captureBackendWarning,
   normalizeCaughtError,
@@ -98,13 +99,6 @@ type ActiveReviewDaysBackfillCandidateKeyRow = Readonly<{
 type ActiveReviewDaysBackfillCursorRow = Readonly<{
   cursor_user_id: string | null;
   cursor_workspace_id: string | null;
-}>;
-
-type ReportingQueryExecutor = Readonly<{
-  query<Row extends pg.QueryResultRow>(
-    text: string,
-    params: ReadonlyArray<SqlValue>,
-  ): Promise<pg.QueryResult<Row>>;
 }>;
 
 const minimumBatchSize = 1;
@@ -477,17 +471,9 @@ async function loadCandidatePage(
   observationScope: BackendObservationScope,
 ): Promise<ActiveReviewDaysBackfillCandidatePage> {
   return withTransientDatabaseRetry(
-    () => withReportingReadOnlyTransaction(async (client) => {
-      const executor: ReportingQueryExecutor = {
-        query<Row extends pg.QueryResultRow>(
-          text: string,
-          params: ReadonlyArray<SqlValue>,
-        ): Promise<pg.QueryResult<Row>> {
-          return client.query<Row>(text, params as Array<unknown>);
-        },
-      };
-      return loadActiveReviewDaysBackfillCandidatePageInExecutor(executor, { cursor, batchSize });
-    }),
+    () => withReportingReadOnlyExecutor(
+      (executor) => loadActiveReviewDaysBackfillCandidatePageInExecutor(executor, { cursor, batchSize }),
+    ),
     () => observationScope,
   );
 }
@@ -543,6 +529,9 @@ export async function backfillActiveReviewDaysWithDependencies(
           skippedUserIds.add(candidate.userId);
         }
       } catch (error) {
+        const scope = standaloneScheduledJobScope.getStore();
+        scope?.throwIfCanceled();
+        if (scope !== undefined && isDatabaseDeadlineExpiry(error)) throw error;
         recordCandidateFailure(candidate, observationScope, error);
         result = {
           ...result,

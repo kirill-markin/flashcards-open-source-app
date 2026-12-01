@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "Nieobsługiwany typ pliku: .%@";
 "ai.attachment.error.cameraUnavailable" = "Aparat jest niedostępny na tym urządzeniu.";
 "ai.attachment.error.photoUnavailable" = "Dostęp do zdjęć jest niedostępny na tym urządzeniu.";
-"ai.attachment.error.fileTooLarge" = "Plik jest zbyt duży. Pliki mogą mieć maksymalnie 30 MB, a obrazy maksymalnie 10 MB.";
+"ai.attachment.error.fileTooLarge" = "Plik jest zbyt duży. Pliki mogą mieć maksymalnie 100 MB, a obrazy maksymalnie 10 MB.";
 "ai.attachment.error.imageEncodeFailed" = "Nie udało się przygotować wybranego zdjęcia.";
 "ai.attachment.error.imageDimensionsInvalid" = "Nie udało się odczytać wybranego zdjęcia.";
 "ai.attachment.error.tooManyFiles" = "Wiadomość może zawierać maksymalnie 10 plików i obrazów. Usuń niektóre z nich i spróbuj ponownie.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "Eksportuj aktywne fiszki, tagi i wskazane multimedia jako flashcards.zip.";
 "settings.workspace.export.package.previewing" = "Przygotowywanie podglądu...";
 "settings.workspace.export.package.preview" = "Podgląd eksportu pakietu";
+"settings.workspace.export.anki.includeStudyProgress" = "Uwzględnij postęp w nauce";
+"settings.workspace.export.anki.includeStudyProgress.description" = "Eksportuje harmonogram i historię powtórek.";
 "settings.workspace.export.package.metadata.section" = "Metadane";
 "settings.workspace.export.package.metadata.label" = "Etykieta";
 "settings.workspace.export.package.metadata.author" = "Autor";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "Wybierz pliki";
 "settings.workspace.import.aiImport.invalidFile" = "„%1$@” nie jest prawidłowym plikiem eksportu z aplikacji %2$@. Wybierz niepusty plik %3$@.";
 "settings.workspace.import.aiImport.invalidFileOther" = "„%1$@” nie jest obsługiwanym plikiem. Wybierz niepusty plik %2$@.";
-"settings.workspace.import.aiImport.fileTooLarge" = "„%1$@” przekracza %2$d MiB. Wybierz mniejszy plik eksportu.";
+"settings.workspace.import.aiImport.fileTooLarge" = "„%1$@” przekracza %2$d MB. Wybierz mniejszy plik eksportu.";
 "settings.workspace.import.aiImport.request" = "Zaimportuj karty z aplikacji %@ do tego obszaru roboczego.";
 "settings.workspace.import.aiImport.requestOther" = "Zaimportuj karty z załączonych plików do tego obszaru roboczego.";
 "settings.workspace.import.aiImport.waiting" = "Oczekiwanie na rozpoczęcie importu…";
@@ -964,7 +966,8 @@
 "settings.theme.title" = "Motyw";
 "settings.theme.dark" = "Ciemny";
 "settings.theme.light" = "Jasny";
-"settings.theme.premiumNote" = "Jasny motyw jest dostępny z Premium. Zapisany motyw powróci, gdy Premium będzie aktywne.";
+"settings.theme.automatic" = "Automatycznie";
+"settings.theme.premiumNote" = "Opcje Jasny i Automatycznie są dostępne z Premium. Zapisany motyw powróci, gdy Premium będzie aktywne.";
 "settings.accentColor.title" = "Kolor akcentu";
 "settings.accentColor.default" = "Domyślny";
 "settings.accentColor.blue" = "Niebieski";

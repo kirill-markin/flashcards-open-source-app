@@ -123,6 +123,7 @@ private func makeCloudAccountContext(
         productAnalyticsEnabled: meResponse.preferences.productAnalyticsEnabled,
         accentColor: meResponse.preferences.accentColor,
         theme: meResponse.preferences.theme,
+        followSystemAppearance: meResponse.preferences.followSystemAppearance,
         firstReviewOnboardingCompleted: meResponse.preferences.firstReviewOnboardingCompleted
     )
     preferences.firstReviewOnboardingSnapshotGeneration = firstReviewOnboardingSnapshotGeneration
@@ -420,13 +421,15 @@ final class CloudSyncService: @unchecked Sendable {
         apiBaseUrl: String,
         authorizationHeader: String,
         workspaceId: String,
-        request: WorkspacePackageExportRequest
+        request: WorkspacePackageExportRequest,
+        validateRequest: @escaping CloudRequestValidator
     ) async throws -> WorkspacePackageExportPreviewResponse {
         try await self.packageTransport.previewWorkspacePackageExport(
             apiBaseUrl: apiBaseUrl,
             authorizationHeader: authorizationHeader,
             workspaceId: workspaceId,
-            requestBody: request
+            requestBody: request,
+            validateRequest: validateRequest
         )
     }
 
@@ -435,14 +438,16 @@ final class CloudSyncService: @unchecked Sendable {
         authorizationHeader: String,
         workspaceId: String,
         format: WorkspacePackageExportFormat,
-        request: WorkspacePackageExportRequest
+        request: WorkspacePackageExportRequest,
+        validateRequest: @escaping CloudRequestValidator
     ) async throws -> WorkspacePackageExportDownloadResponse {
         try await self.packageTransport.exportWorkspacePackage(
             apiBaseUrl: apiBaseUrl,
             authorizationHeader: authorizationHeader,
             workspaceId: workspaceId,
             format: format,
-            requestBody: request
+            requestBody: request,
+            validateRequest: validateRequest
         )
     }
 

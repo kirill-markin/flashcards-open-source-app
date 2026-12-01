@@ -1,9 +1,10 @@
+import { createBrowserUuidV4 } from "../browserUuid";
 import { isAnalyticsEnabledForCurrentRuntime, isAwaitingAnalyticsConsentDecision, isProductAnalyticsCollectionEnabled, type AnalyticsPaywallEntryPoint } from "../analytics";
 import { ApiContractError, parseEnum, parseObject, parseString } from "../apiContracts/core";
 import { parseStripeSessionId, parseStripeUuid } from "../apiContracts/stripeBilling";
 import { validatedPricingCountry } from "./regionalCountry";
 import type { SessionInfo } from "../types";
-import type { AppTheme } from "../types/account";
+import type { AppThemeSelection } from "../types/account";
 
 const intentKey = "flashcards-stripe-intent";
 const invalidationKey = "flashcards-stripe-invalidation";
@@ -33,7 +34,7 @@ export function invalidateStripeBilling(): void {
   window.dispatchEvent(new Event(invalidationEvent));
   try {
     clearStripeIntent();
-    window.localStorage.setItem(invalidationKey, crypto.randomUUID());
+    window.localStorage.setItem(invalidationKey, createBrowserUuidV4());
   } catch {
     // A blocked storage write must not prevent the already-requested sign-out.
     console.error("Stripe intent cleanup failed", { code: "STRIPE_INTENT_CLEANUP_FAILED" });
@@ -75,12 +76,12 @@ export function readPaywallReturn(query: URLSearchParams): PaywallPresentation |
 
 export type PremiumContinuation =
   | Readonly<{ accentColor: string; requiredRank: number }>
-  | Readonly<{ theme: AppTheme; requiredRank: number }>;
+  | Readonly<{ theme: AppThemeSelection; requiredRank: number }>;
 
 function parsePremiumContinuation(value: unknown): PremiumContinuation {
   const pending = parseObject(value, "Premium continuation", "continuation");
   if (pending.theme !== undefined) {
-    const theme = parseEnum<AppTheme>(pending.theme, "Premium continuation", "theme", ["dark", "light"]);
+    const theme = parseEnum<AppThemeSelection>(pending.theme, "Premium continuation", "theme", ["dark", "light", "system"]);
     if (pending.requiredRank !== 20) {
       throw new ApiContractError("Premium continuation", "continuation", "theme Premium intent");
     }
@@ -180,7 +181,7 @@ export function consumeStripeContinuation(expected: StripeIntent): PremiumContin
 }
 
 export function storeGuestStripeCheckout(userId: string, continuation: PremiumContinuation | null, presentation: PaywallPresentation | null, country: string | null): string {
-  const token = crypto.randomUUID();
+  const token = createBrowserUuidV4();
   storeStripeIntent({ userId, checkoutAfterSignIn: token, continuation, presentation, country,
     attemptId: null, sessionId: null, reportedReturn: null });
   return token;

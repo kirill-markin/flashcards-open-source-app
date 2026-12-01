@@ -9,10 +9,10 @@ import {
 import type {
   GeneratedMediaScheduledWorkloadInput,
   GeneratedMediaScheduledWorkloadResult,
-} from "../entrypoints/scheduledJobs/lambda-generated-media-promotion";
+} from "../entrypoints/scheduledJobs/generatedMediaPromotion";
 import type {
   MultipartCompletionScheduledWorkloadInput,
-} from "../entrypoints/scheduledJobs/lambda-multipart-completion-reconciliation";
+} from "../entrypoints/scheduledJobs/multipartCompletionReconciliation";
 import type {
   MultipartCompletionReconciliationBatchResult,
 } from "../mediaAssets/multipart/completion/completionReconciliation";

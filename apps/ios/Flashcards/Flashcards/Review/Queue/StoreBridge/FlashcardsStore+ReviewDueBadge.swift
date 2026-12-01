@@ -194,7 +194,7 @@ extension FlashcardsStore {
 }
 
 private func workspaceReviewDueEligibility(card: Card, countedThroughMillis: Int64) -> (isCounted: Bool, futureDueAt: Date?) {
-    guard card.deletedAt == nil else {
+    guard card.isReviewable else {
         return (false, nil)
     }
     guard let dueAt = card.dueAt else {

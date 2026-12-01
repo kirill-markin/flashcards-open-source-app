@@ -2,6 +2,7 @@ import {
   malformedDueAtBucketMillis,
   nullDueAtBucketMillis,
 } from "../../appData/domain/dueAt";
+import { isCardEligibleForReview } from "../../appData/domain";
 import {
   progressReviewScheduleBucketKeys,
   type ProgressReviewSchedule,
@@ -16,10 +17,11 @@ import {
   type StoredCard,
 } from "../core/database";
 import {
+  compareCardOutboxRecords,
   isScheduleRelevantCardOutboxRecord,
   listOutboxRecordsForWorkspaces,
   type PersistedOutboxRecord,
-  type ScheduleRelevantCardOutboxRecord,
+  type CardUpsertOutboxRecord,
 } from "../sync/outbox";
 import { hasHydratedHotState } from "../cards/workspace";
 
@@ -51,8 +53,8 @@ type ReviewScheduleBoundaryMillis = Readonly<{
 }>;
 
 type ScheduleRelevantCardTotalChange = Readonly<{
-  hasLocalCreate: boolean;
-  finalIsDeleted: boolean;
+  wasEligible: boolean;
+  isEligible: boolean;
 }>;
 
 const localDatePattern = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -245,23 +247,9 @@ function isValidTimedDueAtBucketMillis(dueAtBucketMillis: number): boolean {
     && isMalformedDueAtBucketMillis(dueAtBucketMillis) === false;
 }
 
-function compareScheduleRelevantCardOutboxRecords(
-  left: ScheduleRelevantCardOutboxRecord,
-  right: ScheduleRelevantCardOutboxRecord,
-): number {
-  if (left.operation.clientUpdatedAt < right.operation.clientUpdatedAt) {
-    return -1;
-  }
-
-  if (left.operation.clientUpdatedAt > right.operation.clientUpdatedAt) {
-    return 1;
-  }
-
-  return left.operationId.localeCompare(right.operationId);
-}
-
 function parseScheduleRelevantCardTotalChange(
-  outboxRecord: ScheduleRelevantCardOutboxRecord,
+  outboxRecord: CardUpsertOutboxRecord,
+  previousChange: ScheduleRelevantCardTotalChange | undefined,
 ): ScheduleRelevantCardTotalChange {
   const operation = outboxRecord.operation;
 
@@ -271,9 +259,13 @@ function parseScheduleRelevantCardTotalChange(
     );
   }
 
+  const knownPreviousEligibility = previousChange?.isEligible ?? outboxRecord.wasReviewEligible;
   return {
-    hasLocalCreate: operation.payload.createdAt === operation.clientUpdatedAt,
-    finalIsDeleted: operation.payload.deletedAt !== null,
+    wasEligible: previousChange?.wasEligible ?? outboxRecord.wasReviewEligible
+      ?? (operation.payload.createdAt !== operation.clientUpdatedAt),
+    isEligible: operation.payload.deletedAt === null
+      && outboxRecord.canonicalCardDeleted !== true
+      && (operation.payload.status === undefined ? knownPreviousEligibility ?? true : operation.payload.status === "active"),
   };
 }
 
@@ -283,32 +275,17 @@ function calculatePendingReviewScheduleCardTotalDelta(
   const changesByCardId = new Map<string, ScheduleRelevantCardTotalChange>();
   const cardOutboxRecords = outboxRecords
     .filter(isScheduleRelevantCardOutboxRecord)
-    .sort(compareScheduleRelevantCardOutboxRecords);
+    .sort(compareCardOutboxRecords);
 
   for (const outboxRecord of cardOutboxRecords) {
-    const parsedChange = parseScheduleRelevantCardTotalChange(outboxRecord);
-    const existingChange = changesByCardId.get(outboxRecord.operation.entityId);
-    changesByCardId.set(outboxRecord.operation.entityId, {
-      hasLocalCreate: existingChange?.hasLocalCreate === true || parsedChange.hasLocalCreate,
-      finalIsDeleted: parsedChange.finalIsDeleted,
-    });
+    const key = JSON.stringify([outboxRecord.workspaceId, outboxRecord.operation.entityId]);
+    changesByCardId.set(key, parseScheduleRelevantCardTotalChange(outboxRecord, changesByCardId.get(key)));
   }
 
-  return [...changesByCardId.values()].reduce((totalDelta, change) => {
-    if (change.hasLocalCreate && change.finalIsDeleted) {
-      return totalDelta;
-    }
-
-    if (change.hasLocalCreate) {
-      return totalDelta + 1;
-    }
-
-    if (change.finalIsDeleted) {
-      return totalDelta - 1;
-    }
-
-    return totalDelta;
-  }, 0);
+  return [...changesByCardId.values()].reduce(
+    (totalDelta, change) => totalDelta + Number(change.isEligible) - Number(change.wasEligible),
+    0,
+  );
 }
 
 function buildReviewScheduleBucketRanges(
@@ -385,10 +362,6 @@ function readStoredDueAtBucketMillis(record: StoredCard): number {
   }
 
   return record.dueAtBucketMillis;
-}
-
-function isActiveCard(record: StoredCard): boolean {
-  return record.deletedAt === null;
 }
 
 type WorkspaceReviewScheduleBucketCounts = ReadonlyMap<ProgressReviewScheduleBucketKey, number>;
@@ -518,7 +491,7 @@ function readReviewScheduleSnapshot(
 
             const record = cursor.value as StoredCard;
             const dueAtBucketMillis = readStoredDueAtBucketMillis(record);
-            if (isActiveCard(record) && bucketRange.acceptsDueAtBucketMillis(dueAtBucketMillis)) {
+            if (isCardEligibleForReview(record) && bucketRange.acceptsDueAtBucketMillis(dueAtBucketMillis)) {
               workspaceCounts.set(bucketRange.key, readBucketCount(workspaceCounts, bucketRange.key, workspaceId) + 1);
             }
 
@@ -550,7 +523,7 @@ function readReviewScheduleSnapshot(
           }
 
           const record = cursor.value as StoredCard;
-          if (isActiveCard(record)) {
+          if (isCardEligibleForReview(record)) {
             failTransaction(new Error(
               `Cannot build review schedule: card has invalid dueAt: workspaceId=${record.workspaceId}, cardId=${record.cardId}`,
             ));

@@ -1,11 +1,12 @@
 import type { AuthTransport } from "../auth";
 import { unsafeTransaction } from "../database/unsafe";
+import { isStandaloneDeployment } from "../deployment/standalone";
 import {
   captureBackendRuntimeWarning,
   createBackendObservationScope,
 } from "../observability/runtime";
 import { recordEntitlementChangedAnalytics } from "../productAnalytics/serverFacts/billingFacts";
-import type { AccountKind, EntitlementLimits } from "./limits";
+import { resolveStandaloneEntitlementLimits, type AccountKind, type EntitlementLimits } from "./limits";
 import {
   isEntitlementStatus,
   resolveEntitlement,
@@ -24,6 +25,7 @@ import {
 import {
   getEntitlementTierDisplayName,
   getEntitlementTierRank,
+  highestEntitlementTier,
   isEntitlementTier,
   type EntitlementTier,
 } from "./tiers";
@@ -80,6 +82,23 @@ export function resolveAccountKindForTransport(transport: AuthTransport): Accoun
  */
 export function resolveAccountKindForSignedInAuth(initiatingAuthIsSignedIn: boolean): AccountKind {
   return initiatingAuthIsSignedIn ? "account" : "guest";
+}
+
+/**
+ * A standalone self-host has no billing: every account holds the highest tier for good, and the
+ * purchases, grants and cached snapshot are never read.
+ */
+function resolveStandaloneEntitlement(accountKind: AccountKind): ResolvedEntitlement {
+  return {
+    tier: highestEntitlementTier,
+    status: "active",
+    until: null,
+    isTrial: false,
+    willRenew: false,
+    source: "grant",
+    winningPurchase: null,
+    limits: resolveStandaloneEntitlementLimits(accountKind),
+  };
 }
 
 /**
@@ -235,6 +254,10 @@ export async function resolveEntitlementForUserWithoutRefresh(
   accountKind: AccountKind,
   now: Date,
 ): Promise<EntitlementWire> {
+  if (isStandaloneDeployment()) {
+    return toEntitlementWire(resolveStandaloneEntitlement(accountKind));
+  }
+
   const inputs = await loadEntitlementResolutionInputs(userId);
   return toEntitlementWire(resolveEntitlement(
     inputs.purchases,
@@ -267,6 +290,10 @@ export async function resolveEntitlementSnapshotForUser(
   accountKind: AccountKind,
   now: Date,
 ): Promise<EntitlementWire> {
+  if (isStandaloneDeployment()) {
+    return toEntitlementWire(resolveStandaloneEntitlement(accountKind));
+  }
+
   const inputs = await loadEntitlementResolutionInputs(userId);
   const resolved = resolveEntitlement(
     inputs.purchases,

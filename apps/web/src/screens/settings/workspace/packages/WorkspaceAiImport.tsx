@@ -1,4 +1,5 @@
 import { useState, type ReactElement } from "react";
+import { track } from "../../../../analytics";
 import { useAppData } from "../../../../appData";
 import { useAppErrorDialog } from "../../../../appError/AppErrorContext";
 import { normalizeChatAttachmentFileMediaType } from "../../../../chat/attachments/attachmentMediaTypes";
@@ -66,16 +67,21 @@ export function WorkspaceAiImport({ source }: WorkspaceAiImportProps): ReactElem
     }
 
     if (attachments.length + files.length > AI_CHAT_MAXIMUM_UPLOADS_PER_TURN) {
+      for (const file of files) {
+        track({ name: "chat_file_upload_attempted", outcome: "selection_failed", sizeBytes: file.size });
+      }
       setSelectionError(formatChatAttachmentLimitMessages({ t, formatNumber }).too_many_attachments);
       return;
     }
 
     for (const file of files) {
       if (!fileSource.extensions.includes(fileExtension(file.name)) || file.size === 0) {
+        track({ name: "chat_file_upload_attempted", outcome: "selection_failed", sizeBytes: file.size });
         setSelectionError(invalidFileMessage(fileSource, file.name));
         return;
       }
       if (file.size > AI_CHAT_MAXIMUM_FILE_UPLOAD_BYTES) {
+        track({ name: "chat_file_upload_attempted", outcome: "selection_failed", sizeBytes: file.size });
         setSelectionError(fileTooLargeMessage(file.name));
         return;
       }
@@ -86,6 +92,7 @@ export function WorkspaceAiImport({ source }: WorkspaceAiImportProps): ReactElem
     try {
       for (const file of files) {
         if (zipBasedAiImportExtensions.has(fileExtension(file.name)) && !await hasZipSignature(file).catch(() => false)) {
+          track({ name: "chat_file_upload_attempted", outcome: "selection_failed", sizeBytes: file.size });
           setSelectionError(invalidFileMessage(fileSource, file.name));
           return;
         }
@@ -116,6 +123,7 @@ export function WorkspaceAiImport({ source }: WorkspaceAiImportProps): ReactElem
 
     const blob = new Blob([pastedText], { type: "text/plain" });
     if (blob.size > AI_CHAT_MAXIMUM_FILE_UPLOAD_BYTES) {
+      track({ name: "chat_file_upload_attempted", outcome: "selection_failed", sizeBytes: blob.size });
       setSelectionError(fileTooLargeMessage(QUIZLET_ATTACHMENT_FILE_NAME));
       return;
     }

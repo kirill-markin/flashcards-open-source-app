@@ -3,7 +3,8 @@
 # touches an existing project, volume, network or instance directory: it refuses instead.
 #
 #   bash sourc/infra/selfhost/restore.sh <backup-dir> <new-instance-dir> <new-project> \
-#     [--gateway-port <port>] [--docker-host unix:///path] [--allow-source-project-name] [--start]
+#     [--gateway-port <port>] [--gateway-http-port <port>] [--docker-host unix:///path]
+#     [--allow-source-project-name] [--start]
 #
 # Before anything is created it verifies: the backup directory holds exactly the expected private
 # files, every checksum, the manifest, archive members (no links, devices, absolute or .. paths;
@@ -14,8 +15,11 @@
 # load the object-store archive and compare every file's SHA-256 with the backup; start postgres
 # alone, require a pristine cluster, restore roles and the dump, and compare row counts. No consumer
 # (gateway, auth, backend, worker, ...) is started unless --start is given AND every check passed.
-# --start also requires --gateway-port different from the source's port, and is refused together
-# with --allow-source-project-name (recovery under the source name is started by hand after review).
+# --start also requires --gateway-port and --gateway-http-port, both different from the source's HTTPS
+# and HTTP ports, and a restored .env that passes setup.sh --check; it is refused together with
+# --allow-source-project-name (recovery under the source name is started by hand after review).
+# Either port option moves the gateway listener (compose.gateway-bind.yml): it keeps the source's
+# NIBOMO_GATEWAY_BIND, or sets 127.0.0.1 when the source listened on every address.
 # The restored stack keeps the source's hosts, SMTP and AI settings: review .env before starting.
 # --allow-source-project-name permits reusing the backup's project name (disaster recovery on another
 # host), still only when nothing of that project exists on this Docker endpoint.
@@ -29,19 +33,21 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd -P)"
 # shellcheck source=backup-common.sh
 . "${SCRIPT_DIR}/backup-common.sh"
 
-usage="usage: restore.sh <backup-dir> <new-instance-dir> <new-project> [--gateway-port <port>] [--docker-host unix:///path] [--allow-source-project-name] [--start]"
+usage="usage: restore.sh <backup-dir> <new-instance-dir> <new-project> [--gateway-port <port>] [--gateway-http-port <port>] [--docker-host unix:///path] [--allow-source-project-name] [--start]"
 [[ $# -ge 3 ]] || die "$usage"
 BACKUP_DIR="$1"
 INSTANCE_DIR="${2%/}"
 PROJECT="$3"
 shift 3
 GATEWAY_PORT=""
+GATEWAY_HTTP_PORT=""
 DOCKER_ENDPOINT="$NB_DEFAULT_DOCKER_HOST"
 ALLOW_SOURCE_NAME=false
 START=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --gateway-port) [[ $# -ge 2 ]] || die "$usage"; GATEWAY_PORT="$2"; shift 2 ;;
+    --gateway-http-port) [[ $# -ge 2 ]] || die "$usage"; GATEWAY_HTTP_PORT="$2"; shift 2 ;;
     --docker-host) [[ $# -ge 2 ]] || die "$usage"; DOCKER_ENDPOINT="$2"; shift 2 ;;
     --allow-source-project-name) ALLOW_SOURCE_NAME=true; shift ;;
     --start) START=true; shift ;;
@@ -51,13 +57,16 @@ done
 require_safe_path "$BACKUP_DIR"
 require_safe_path "$INSTANCE_DIR"
 [[ "$PROJECT" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "invalid project name ${PROJECT}"
-if [[ -n "$GATEWAY_PORT" ]]; then
-  [[ "$GATEWAY_PORT" =~ ^[1-9][0-9]{0,4}$ && "$GATEWAY_PORT" -le 65535 ]] || die "invalid --gateway-port"
-fi
+for option in gateway-port:"$GATEWAY_PORT" gateway-http-port:"$GATEWAY_HTTP_PORT"; do
+  port="${option#*:}"
+  [[ -z "$port" ]] || [[ "$port" =~ ^[1-9][0-9]{0,4}$ && "$port" -le 65535 ]] || die "invalid --${option%%:*}"
+done
+[[ -z "$GATEWAY_PORT" || "$GATEWAY_PORT" != "$GATEWAY_HTTP_PORT" ]] || die "--gateway-port and --gateway-http-port must differ"
 if [[ "$START" == true ]]; then
   [[ "$ALLOW_SOURCE_NAME" != true ]] \
     || die "--start is refused with --allow-source-project-name; review the restored .env and start it by hand"
-  [[ -n "$GATEWAY_PORT" ]] || die "--start requires --gateway-port, so the restore cannot take the source's listener"
+  [[ -n "$GATEWAY_PORT" && -n "$GATEWAY_HTTP_PORT" ]] \
+    || die "--start requires --gateway-port and --gateway-http-port, so the restore cannot take the source's listeners"
 fi
 
 nb_check_shell_env
@@ -88,17 +97,24 @@ MANIFEST="${BACKUP_DIR}/manifest.env"
 SOURCE_PROJECT="$(env_get "$MANIFEST" source_project)"
 BACKUP_LATEST="$(env_get "$MANIFEST" latest_migration)"
 SOURCE_PORT="$(env_get "$MANIFEST" source_gateway_port)"
+# Absent from backups made before the HTTP listener was configurable: those listened on 80.
+SOURCE_HTTP_PORT="$(env_get "$MANIFEST" source_gateway_http_port)"
+SOURCE_HTTP_PORT="${SOURCE_HTTP_PORT:-80}"
 SOURCE_COMMIT="$(env_get "$MANIFEST" source_commit)"
 [[ "$SOURCE_PROJECT" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "manifest has an invalid source_project"
 [[ "$BACKUP_LATEST" =~ ^[A-Za-z0-9._-]+\.sql$ ]] || die "manifest has an invalid latest_migration"
 [[ "$SOURCE_PORT" =~ ^[0-9]{1,5}$ ]] || die "manifest has an invalid source_gateway_port"
+[[ "$SOURCE_HTTP_PORT" =~ ^[0-9]{1,5}$ ]] || die "manifest has an invalid source_gateway_http_port"
 [[ "$(latest_migration_in_counts "${BACKUP_DIR}/verify-counts.txt")" == "$BACKUP_LATEST" ]] \
   || die "manifest and verify-counts.txt disagree on the latest migration"
 if [[ "$PROJECT" == "$SOURCE_PROJECT" && "$ALLOW_SOURCE_NAME" != true ]]; then
   die "restore into a separate project, not ${SOURCE_PROJECT} (see --allow-source-project-name)"
 fi
-if [[ "$START" == true && "$GATEWAY_PORT" == "$SOURCE_PORT" ]]; then
-  die "--gateway-port ${GATEWAY_PORT} is the source instance's port; pick another"
+if [[ "$START" == true ]]; then
+  for port in "$GATEWAY_PORT" "$GATEWAY_HTTP_PORT"; do
+    [[ "$port" != "$SOURCE_PORT" && "$port" != "$SOURCE_HTTP_PORT" ]] \
+      || die "gateway port ${port} is one of the source instance's ports (${SOURCE_HTTP_PORT}, ${SOURCE_PORT}); pick another"
+  done
 fi
 # This checkout must know every migration the backup has applied, or its services cannot run it.
 [[ -f "${REPO_ROOT}/db/migrations/${BACKUP_LATEST}" ]] \
@@ -148,9 +164,22 @@ set_env NIBOMO_INSTANCE_DIR "$INSTANCE_DIR"
 set_env NIBOMO_COMPOSE_PROJECT "$PROJECT"
 set_env NIBOMO_DOCKER_HOST "$NB_DOCKER_HOST"
 if [[ -n "$GATEWAY_PORT" ]]; then set_env NIBOMO_GATEWAY_PORT "$GATEWAY_PORT"; fi
+if [[ -n "$GATEWAY_HTTP_PORT" ]]; then set_env NIBOMO_GATEWAY_HTTP_PORT "$GATEWAY_HTTP_PORT"; fi
+# Ports take effect only with a bind address (compose.gateway-bind.yml); without one the restored
+# gateway would publish the host's 80 and 443 like the source.
+if [[ -n "$GATEWAY_PORT$GATEWAY_HTTP_PORT" && -z "$(env_get "$ENV_FILE" NIBOMO_GATEWAY_BIND)" ]]; then
+  set_env NIBOMO_GATEWAY_BIND 127.0.0.1
+fi
+if [[ "$START" == true ]]; then
+  sh "${SCRIPT_DIR}/setup.sh" --check "$INSTANCE_DIR" \
+    || die "the restored ${ENV_FILE} fails setup.sh --check; fix it, then restore again without --start"
+fi
 
 nb_resolve_instance "$INSTANCE_DIR"
 [[ "$NB_PROJECT" == "$PROJECT" && "$NB_DOCKER_HOST" == "$DOCKER_ENDPOINT" ]] || die "internal: restored .env does not resolve to ${PROJECT}"
+if [[ "$START" == true && "$NB_CONFIG_FILES" != *"/compose.gateway-bind.yml"* ]]; then
+  die "internal: the restored gateway would publish the default ports"
+fi
 nb_check_binding
 
 # --- Volumes: new and empty -------------------------------------------------------------------------
@@ -206,6 +235,6 @@ if [[ "$START" == true ]]; then
   C ps
 else
   echo "Data restored and verified; only postgres is running. Review hosts, SMTP, AI and the gateway"
-  echo "port in ${ENV_FILE}, then start the stack with:"
-  echo "  bash ${SCRIPT_DIR}/compose.sh ${INSTANCE_DIR} up -d --build"
+  echo "bind and ports in ${ENV_FILE} (they must not collide with the source), then start the stack with:"
+  echo "  sh ${SCRIPT_DIR}/setup.sh --check ${INSTANCE_DIR} && bash ${SCRIPT_DIR}/compose.sh ${INSTANCE_DIR} up -d --build"
 fi

@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "ਗੈਰ-ਸਮਰਥਿਤ ਫ਼ਾਈਲ ਕਿਸਮ: .%@";
 "ai.attachment.error.cameraUnavailable" = "ਇਸ ਡਿਵਾਈਸ ਉੱਤੇ ਕੈਮਰਾ ਉਪਲਬਧ ਨਹੀਂ ਹੈ।";
 "ai.attachment.error.photoUnavailable" = "ਇਸ ਡਿਵਾਈਸ ਉੱਤੇ ਫ਼ੋਟੋਆਂ ਦੀ ਪਹੁੰਚ ਉਪਲਬਧ ਨਹੀਂ ਹੈ।";
-"ai.attachment.error.fileTooLarge" = "ਫ਼ਾਈਲ ਬਹੁਤ ਵੱਡੀ ਹੈ। ਫ਼ਾਈਲਾਂ ਵੱਧ ਤੋਂ ਵੱਧ 30 MB ਅਤੇ ਚਿੱਤਰ ਵੱਧ ਤੋਂ ਵੱਧ 10 MB ਦੇ ਹੋ ਸਕਦੇ ਹਨ।";
+"ai.attachment.error.fileTooLarge" = "ਫ਼ਾਈਲ ਬਹੁਤ ਵੱਡੀ ਹੈ। ਫ਼ਾਈਲਾਂ ਵੱਧ ਤੋਂ ਵੱਧ 100 MB ਅਤੇ ਚਿੱਤਰ ਵੱਧ ਤੋਂ ਵੱਧ 10 MB ਦੇ ਹੋ ਸਕਦੇ ਹਨ।";
 "ai.attachment.error.imageEncodeFailed" = "ਚੁਣੀ ਫ਼ੋਟੋ ਤਿਆਰ ਨਹੀਂ ਹੋ ਸਕੀ।";
 "ai.attachment.error.imageDimensionsInvalid" = "ਚੁਣੀ ਫ਼ੋਟੋ ਪੜ੍ਹੀ ਨਹੀਂ ਜਾ ਸਕੀ।";
 "ai.attachment.error.tooManyFiles" = "ਇੱਕ ਸੁਨੇਹੇ ਵਿੱਚ ਵੱਧ ਤੋਂ ਵੱਧ 10 ਫ਼ਾਈਲਾਂ ਅਤੇ ਚਿੱਤਰ ਸ਼ਾਮਲ ਕੀਤੇ ਜਾ ਸਕਦੇ ਹਨ। ਇਹਨਾਂ ਵਿੱਚੋਂ ਕੁਝ ਹਟਾਓ, ਫਿਰ ਮੁੜ ਕੋਸ਼ਿਸ਼ ਕਰੋ।";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "ਸਰਗਰਮ ਕਾਰਡਾਂ, ਟੈਗਾਂ ਅਤੇ ਹਵਾਲੇ ਵਾਲੇ ਮੀਡੀਆ ਨੂੰ flashcards.zip ਵਜੋਂ ਨਿਰਯਾਤ ਕਰੋ।";
 "settings.workspace.export.package.previewing" = "ਝਲਕ ਤਿਆਰ ਹੋ ਰਹੀ ਹੈ...";
 "settings.workspace.export.package.preview" = "ਪੈਕੇਜ ਨਿਰਯਾਤ ਦੀ ਝਲਕ";
+"settings.workspace.export.anki.includeStudyProgress" = "ਪੜ੍ਹਾਈ ਦੀ ਪ੍ਰਗਤੀ ਸ਼ਾਮਲ ਕਰੋ";
+"settings.workspace.export.anki.includeStudyProgress.description" = "ਦੁਹਰਾਈ ਦੀ ਸਮਾਂ-ਸਾਰਣੀ ਅਤੇ ਇਤਿਹਾਸ ਨਿਰਯਾਤ ਕਰਦਾ ਹੈ।";
 "settings.workspace.export.package.metadata.section" = "ਮੈਟਾਡਾਟਾ";
 "settings.workspace.export.package.metadata.label" = "ਲੇਬਲ";
 "settings.workspace.export.package.metadata.author" = "ਲੇਖਕ";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "ਫ਼ਾਈਲਾਂ ਚੁਣੋ";
 "settings.workspace.import.aiImport.invalidFile" = "“%1$@” ਵਰਤੋਂਯੋਗ %2$@ ਨਿਰਯਾਤ ਫ਼ਾਈਲ ਨਹੀਂ ਹੈ। ਅਜਿਹੀ %3$@ ਫ਼ਾਈਲ ਚੁਣੋ ਜੋ ਖਾਲੀ ਨਾ ਹੋਵੇ।";
 "settings.workspace.import.aiImport.invalidFileOther" = "“%1$@” ਸਮਰਥਿਤ ਫ਼ਾਈਲ ਨਹੀਂ ਹੈ। ਅਜਿਹੀ %2$@ ਫ਼ਾਈਲ ਚੁਣੋ ਜੋ ਖਾਲੀ ਨਾ ਹੋਵੇ।";
-"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” ਦਾ ਆਕਾਰ %2$d MiB ਤੋਂ ਵੱਧ ਹੈ। ਛੋਟੀ ਨਿਰਯਾਤ ਫ਼ਾਈਲ ਚੁਣੋ।";
+"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” ਦਾ ਆਕਾਰ %2$d MB ਤੋਂ ਵੱਧ ਹੈ। ਛੋਟੀ ਨਿਰਯਾਤ ਫ਼ਾਈਲ ਚੁਣੋ।";
 "settings.workspace.import.aiImport.request" = "%@ ਤੋਂ ਕਾਰਡ ਇਸ ਵਰਕਸਪੇਸ ਵਿੱਚ ਆਯਾਤ ਕਰੋ।";
 "settings.workspace.import.aiImport.requestOther" = "ਨੱਥੀ ਕੀਤੀਆਂ ਫ਼ਾਈਲਾਂ ਤੋਂ ਕਾਰਡ ਇਸ ਵਰਕਸਪੇਸ ਵਿੱਚ ਆਯਾਤ ਕਰੋ।";
 "settings.workspace.import.aiImport.waiting" = "ਇੰਪੋਰਟ ਸ਼ੁਰੂ ਹੋਣ ਦੀ ਉਡੀਕ ਹੈ…";
@@ -964,7 +966,8 @@
 "settings.theme.title" = "ਥੀਮ";
 "settings.theme.dark" = "ਡਾਰਕ";
 "settings.theme.light" = "ਲਾਈਟ";
-"settings.theme.premiumNote" = "ਲਾਈਟ ਥੀਮ Premium ਨਾਲ ਉਪਲਬਧ ਹੈ। Premium ਸਰਗਰਮ ਹੋਣ ਉੱਤੇ ਤੁਹਾਡੀ ਸੁਰੱਖਿਅਤ ਕੀਤੀ ਥੀਮ ਵਾਪਸ ਆ ਜਾਂਦੀ ਹੈ।";
+"settings.theme.automatic" = "ਸਵੈਚਲਿਤ";
+"settings.theme.premiumNote" = "ਲਾਈਟ ਅਤੇ ਸਵੈਚਲਿਤ ਵਿਕਲਪ Premium ਨਾਲ ਉਪਲਬਧ ਹਨ। Premium ਸਰਗਰਮ ਹੋਣ ਉੱਤੇ ਤੁਹਾਡੀ ਸੁਰੱਖਿਅਤ ਕੀਤੀ ਥੀਮ ਵਾਪਸ ਆ ਜਾਂਦੀ ਹੈ।";
 "settings.accentColor.title" = "ਐਕਸੈਂਟ ਰੰਗ";
 "settings.accentColor.default" = "ਡਿਫੌਲਟ";
 "settings.accentColor.blue" = "ਨੀਲਾ";

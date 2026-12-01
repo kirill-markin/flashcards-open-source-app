@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import {
-  applyImageNormalizedMediaAssetWithDirectWriterForWorkspace,
-  loadReusableImageMediaBlobForWorkspace,
-  replayImageNormalizedMediaAssetForWorkspace,
+  applyMediaAssetWithDirectWriterForWorkspace,
+  loadReusableMediaBlobForWorkspace,
+  replayDirectMediaAssetForWorkspace,
 } from "..";
 import { DatabaseCommitOutcomeUnknownError } from "../../database/transient";
 import type { BackendObservationScope } from "../../observability/sentry/events";
@@ -28,14 +28,18 @@ import { storeMediaAssetBlobBytesIfAbsent } from "../storage/direct";
 import { buildMediaBlobStorageKey } from "../storageKeys";
 import {
   imageJpegCardMediaBlobNormalizationVersion,
+  mp3MediaAssetMimeType,
+  passthroughMediaBlobNormalizationVersion,
+  type MediaBlobNormalizationVersion,
   type MediaAsset,
-  type MediaAssetImageIngestionMetadataInput,
-  type NormalizedImageMediaAssetInput,
+  type MediaAssetIngestionMetadataInput,
+  type CompleteMediaAssetUploadInput,
 } from "../types";
 import {
   normalizeImageBytesForCardUntilDeadline,
   type NormalizedImageBytes,
 } from "./imageNormalization";
+import { assertMp3Audio } from "./mp3";
 import {
   createStandaloneDirectImageIngestionRequestTiming,
   directImageIngestionMinimumAcquisitionBudgetMs,
@@ -72,12 +76,19 @@ export type DirectImageIngestionRequestDeadline = Readonly<{
   dispose: () => void;
 }>;
 
-export type ImageMediaAssetIngestionInput = Readonly<{
+type DirectMediaAssetIngestionInput = Readonly<{
   userId: string;
   workspaceId: string;
-  metadata: MediaAssetImageIngestionMetadataInput;
-  imageBytes: Buffer;
+  metadata: MediaAssetIngestionMetadataInput;
   observationScope: BackendObservationScope;
+}>;
+
+export type ImageMediaAssetIngestionInput = DirectMediaAssetIngestionInput & Readonly<{ imageBytes: Buffer }>;
+type Mp3MediaAssetIngestionInput = DirectMediaAssetIngestionInput & Readonly<{ audioBytes: Buffer }>;
+type PreparedDirectMedia = Readonly<{
+  bytes: Buffer;
+  mimeType: string;
+  normalizationVersion: MediaBlobNormalizationVersion;
 }>;
 
 export type ImageMediaAssetIngestionResult = Readonly<{
@@ -108,18 +119,13 @@ type DirectWriterStatus =
   | DirectMediaBlobWriterAttemptRevocationStatus
   | "ready";
 
-export type ImageMediaAssetIngestionDependencies = Readonly<{
+type DirectMediaAssetIngestionDependencies = Readonly<{
   createAttemptTokenFn: () => string;
   createAbortHandleFn: (
     deadlineAtMs: number,
     phase: string,
   ) => DirectImageIngestionAbortHandle;
   nowFn: () => number;
-  normalizeImageBytesForCardFn: (
-    inputBytes: Buffer,
-    deadlineAtMs: number,
-    signal: AbortSignal,
-  ) => Promise<NormalizedImageBytes>;
   waitForWriterLeaseExpiryFn: (
     leaseExpiresAt: string,
     requestDeadlineAtMs: number,
@@ -132,38 +138,42 @@ export type ImageMediaAssetIngestionDependencies = Readonly<{
     typeof resolveDirectMediaBlobWriterAttemptAfterAccessRevocation;
   resolveDirectMediaBlobWriterAttemptFailureWithOwnerFn:
     typeof resolveDirectMediaBlobWriterAttemptFailureWithOwner;
-  loadReusableImageMediaBlobForWorkspaceFn: typeof loadReusableImageMediaBlobForWorkspace;
-  replayImageNormalizedMediaAssetForWorkspaceFn:
-    typeof replayImageNormalizedMediaAssetForWorkspace;
+  loadReusableMediaBlobForWorkspaceFn: typeof loadReusableMediaBlobForWorkspace;
+  replayDirectMediaAssetForWorkspaceFn:
+    typeof replayDirectMediaAssetForWorkspace;
   storeMediaAssetBlobBytesIfAbsentFn: typeof storeMediaAssetBlobBytesIfAbsent;
-  applyImageNormalizedMediaAssetWithDirectWriterForWorkspaceFn:
-    typeof applyImageNormalizedMediaAssetWithDirectWriterForWorkspace;
+  applyMediaAssetWithDirectWriterForWorkspaceFn:
+    typeof applyMediaAssetWithDirectWriterForWorkspace;
+}>;
+
+export type ImageMediaAssetIngestionDependencies = DirectMediaAssetIngestionDependencies & Readonly<{
+  normalizeImageBytesForCardFn: (
+    inputBytes: Buffer,
+    deadlineAtMs: number,
+    signal: AbortSignal,
+  ) => Promise<NormalizedImageBytes>;
 }>;
 
 function sha256Hex(bytes: Buffer): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-function toNormalizedImageMediaAssetInput(
-  metadata: MediaAssetImageIngestionMetadataInput,
-  normalizedImage: NormalizedImageBytes,
-): NormalizedImageMediaAssetInput {
+function toCompleteMediaAssetUploadInput(
+  metadata: MediaAssetIngestionMetadataInput,
+  media: PreparedDirectMedia,
+): CompleteMediaAssetUploadInput {
   return {
-    mediaAssetId: metadata.mediaAssetId,
-    sourceUrl: metadata.sourceUrl,
-    createdAt: metadata.createdAt,
-    clientUpdatedAt: metadata.clientUpdatedAt,
-    lastModifiedByReplicaId: metadata.lastModifiedByReplicaId,
-    lastOperationId: metadata.lastOperationId,
-    sizeBytes: normalizedImage.sizeBytes,
-    sha256: sha256Hex(normalizedImage.bytes),
+    ...metadata,
+    mimeType: media.mimeType,
+    sizeBytes: media.bytes.byteLength,
+    sha256: sha256Hex(media.bytes),
   };
 }
 
 export function createDirectImageIngestionDeadlineError(phase: string): HttpError {
   return new HttpError(
     503,
-    `Media image ingestion cannot safely finish within its request deadline. phase=${phase}`,
+    `Media ingestion cannot safely finish within its request deadline. phase=${phase}`,
     "MEDIA_ASSET_INGESTION_DEADLINE_EXCEEDED",
     { retryAfterSeconds: 1 },
   );
@@ -223,7 +233,7 @@ export function createDirectImageIngestionRequestDeadline(
 function createDirectImageIngestionDeadline(
   requestDeadline: DirectImageIngestionRequestDeadline,
   nowMs: number,
-  createAbortHandleFn: ImageMediaAssetIngestionDependencies["createAbortHandleFn"],
+  createAbortHandleFn: DirectMediaAssetIngestionDependencies["createAbortHandleFn"],
 ): DirectImageIngestionDeadline {
   const requestDeadlineAtMs = requestDeadline.requestDeadlineAtMs;
   const operationDeadlineAtMs =
@@ -308,7 +318,7 @@ async function replayCommitUnknown<Result>(
 async function beginDirectWriter(
   input: DirectMediaBlobWriterAttemptInput,
   deadline: DirectImageIngestionDeadline,
-  dependencies: ImageMediaAssetIngestionDependencies,
+  dependencies: DirectMediaAssetIngestionDependencies,
 ): Promise<DirectMediaBlobWriterAttemptResult> {
   try {
     assertRemainingBudget(
@@ -361,7 +371,7 @@ async function renewDirectWriterLease(
   input: DirectMediaBlobWriterAttemptInput,
   writer: DirectMediaBlobWriterAttemptExactInput,
   deadline: DirectImageIngestionDeadline,
-  dependencies: ImageMediaAssetIngestionDependencies,
+  dependencies: DirectMediaAssetIngestionDependencies,
 ): Promise<DirectWriterLease> {
   const renewal = await beginDirectWriter(input, deadline, dependencies);
   if (!("reservationToken" in renewal)) {
@@ -478,7 +488,7 @@ async function resolveDirectWriterAfterRevocation(
   writer: DirectMediaBlobWriterAttemptExactInput,
   leaseExpiresAt: string,
   deadline: DirectImageIngestionDeadline,
-  dependencies: ImageMediaAssetIngestionDependencies,
+  dependencies: DirectMediaAssetIngestionDependencies,
 ): Promise<DirectMediaBlobWriterAttemptRevocationStatus> {
   const resolve = (): Promise<DirectMediaBlobWriterAttemptRevocationStatus> =>
     replayCommitUnknown(
@@ -511,7 +521,7 @@ async function resolveDirectWriterAfterRevocation(
 async function resolveDirectWriterFailureWithCurrentAccess(
   writer: DirectMediaBlobWriterAttemptExactInput,
   deadline: DirectImageIngestionDeadline,
-  dependencies: ImageMediaAssetIngestionDependencies,
+  dependencies: DirectMediaAssetIngestionDependencies,
 ): Promise<DirectMediaBlobWriterAttemptFailureStatus> {
   try {
     return await replayCommitUnknown(
@@ -534,7 +544,7 @@ async function resolveDirectWriterFailure(
   writer: DirectMediaBlobWriterAttemptExactInput,
   leaseExpiresAt: string,
   deadline: DirectImageIngestionDeadline,
-  dependencies: ImageMediaAssetIngestionDependencies,
+  dependencies: DirectMediaAssetIngestionDependencies,
 ): Promise<DirectWriterStatus> {
   let resolution = await resolveDirectWriterFailureWithCurrentAccess(
     writer,
@@ -572,10 +582,11 @@ function isReplayedApplyStatus(
     || status === "peer_conflict";
 }
 
-export async function ingestImageMediaAssetWithDependencies(
-  input: ImageMediaAssetIngestionInput,
+async function ingestDirectMediaAsset(
+  input: DirectMediaAssetIngestionInput,
   requestDeadline: DirectImageIngestionRequestDeadline,
-  dependencies: ImageMediaAssetIngestionDependencies,
+  dependencies: DirectMediaAssetIngestionDependencies,
+  prepareMedia: () => Promise<PreparedDirectMedia>,
 ): Promise<ImageMediaAssetIngestionResult> {
   const deadline = createDirectImageIngestionDeadline(
     requestDeadline,
@@ -591,13 +602,9 @@ export async function ingestImageMediaAssetWithDependencies(
       requestDeadline.getRemainingInvocationTimeMs,
     );
     requestDeadline.preprocessingSignal.throwIfAborted();
-    const normalizedImage = await dependencies.normalizeImageBytesForCardFn(
-      input.imageBytes,
-      requestDeadline.preprocessingDeadlineAtMs,
-      requestDeadline.preprocessingSignal,
-    );
+    const media = await prepareMedia();
     requestDeadline.disposePreprocessing();
-    const normalizedInput = toNormalizedImageMediaAssetInput(input.metadata, normalizedImage);
+    const uploadInput = toCompleteMediaAssetUploadInput(input.metadata, media);
     assertRemainingBudget(
       deadline.requestDeadlineAtMs,
       directImageIngestionMinimumAcquisitionBudgetMs,
@@ -609,17 +616,17 @@ export async function ingestImageMediaAssetWithDependencies(
       attemptToken: dependencies.createAttemptTokenFn(),
       userId: input.userId,
       workspaceId: input.workspaceId,
-      mediaAssetId: normalizedInput.mediaAssetId,
-      operationId: normalizedInput.lastOperationId,
-      lastModifiedByReplicaId: normalizedInput.lastModifiedByReplicaId,
-      sha256: normalizedInput.sha256,
-      storageKey: buildMediaBlobStorageKey(normalizedInput.sha256),
-      mimeType: normalizedImage.mimeType,
-      sizeBytes: normalizedInput.sizeBytes,
-      normalizationVersion: imageJpegCardMediaBlobNormalizationVersion,
-      sourceUrl: normalizedInput.sourceUrl,
-      assetCreatedAt: normalizedInput.createdAt,
-      clientUpdatedAt: normalizedInput.clientUpdatedAt,
+      mediaAssetId: uploadInput.mediaAssetId,
+      operationId: uploadInput.lastOperationId,
+      lastModifiedByReplicaId: uploadInput.lastModifiedByReplicaId,
+      sha256: uploadInput.sha256,
+      storageKey: buildMediaBlobStorageKey(uploadInput.sha256),
+      mimeType: media.mimeType,
+      sizeBytes: uploadInput.sizeBytes,
+      normalizationVersion: media.normalizationVersion,
+      sourceUrl: uploadInput.sourceUrl,
+      assetCreatedAt: uploadInput.createdAt,
+      clientUpdatedAt: uploadInput.clientUpdatedAt,
     };
     let attempt: DirectMediaBlobWriterAttemptResult;
     try {
@@ -632,10 +639,10 @@ export async function ingestImageMediaAssetWithDependencies(
     }
     if (!("reservationToken" in attempt)) {
       if (isReplayedApplyStatus(attempt.status)) {
-        return dependencies.replayImageNormalizedMediaAssetForWorkspaceFn(
+        return dependencies.replayDirectMediaAssetForWorkspaceFn(
           input.userId,
           input.workspaceId,
-          normalizedInput,
+          uploadInput,
           attempt.status,
           deadline.requestDeadlineAtMs,
         );
@@ -659,10 +666,10 @@ export async function ingestImageMediaAssetWithDependencies(
 
     try {
       assertDirectWriterLeaseWithinDeadline(lease, deadline);
-      const reusableBlob = await dependencies.loadReusableImageMediaBlobForWorkspaceFn(
+      const reusableBlob = await dependencies.loadReusableMediaBlobForWorkspaceFn(
         input.userId,
         input.workspaceId,
-        normalizedInput,
+        uploadInput,
         deadline.operationDeadlineAtMs,
       );
       if (reusableBlob === null) {
@@ -684,12 +691,12 @@ export async function ingestImageMediaAssetWithDependencies(
           storageCapability: lease.storageCapability,
           signal: deadline.storageSignal,
           workspaceId: input.workspaceId,
-          mediaAssetId: normalizedInput.mediaAssetId,
+          mediaAssetId: uploadInput.mediaAssetId,
           storageKey: attemptInput.storageKey,
-          mimeType: normalizedImage.mimeType,
-          sha256: normalizedInput.sha256,
-          lastOperationId: normalizedInput.lastOperationId,
-          bytes: normalizedImage.bytes,
+          mimeType: media.mimeType,
+          sha256: uploadInput.sha256,
+          lastOperationId: uploadInput.lastOperationId,
+          bytes: media.bytes,
           observationScope: input.observationScope,
         });
       }
@@ -707,10 +714,10 @@ export async function ingestImageMediaAssetWithDependencies(
         deadline.getRemainingInvocationTimeMs,
       );
       return await replayCommitUnknown(
-        () => dependencies.applyImageNormalizedMediaAssetWithDirectWriterForWorkspaceFn(
+        () => dependencies.applyMediaAssetWithDirectWriterForWorkspaceFn(
           input.userId,
           input.workspaceId,
-          normalizedInput,
+          uploadInput,
           writer,
           deadline.operationDeadlineAt,
         ),
@@ -740,10 +747,10 @@ export async function ingestImageMediaAssetWithDependencies(
         );
       }
       if (isReplayedApplyStatus(resolution)) {
-        return dependencies.replayImageNormalizedMediaAssetForWorkspaceFn(
+        return dependencies.replayDirectMediaAssetForWorkspaceFn(
           input.userId,
           input.workspaceId,
-          normalizedInput,
+          uploadInput,
           resolution,
           deadline.requestDeadlineAtMs,
         );
@@ -779,25 +786,63 @@ export async function ingestImageMediaAsset(
   }
 }
 
-export async function ingestImageMediaAssetWithRequestDeadline(
+export function ingestImageMediaAssetWithRequestDeadline(
   input: ImageMediaAssetIngestionInput,
   requestDeadline: DirectImageIngestionRequestDeadline,
 ): Promise<ImageMediaAssetIngestionResult> {
   return ingestImageMediaAssetWithDependencies(input, requestDeadline, {
-    createAttemptTokenFn: randomUUID,
-    createAbortHandleFn: createDirectImageIngestionAbortHandle,
-    nowFn: Date.now,
+    ...directMediaAssetIngestionDependencies,
     normalizeImageBytesForCardFn: normalizeImageBytesForCardUntilDeadline,
-    waitForWriterLeaseExpiryFn: waitForWriterLeaseExpiry,
-    beginDirectMediaBlobWriterAttemptWithOwnerFn: beginDirectMediaBlobWriterAttemptWithOwner,
-    resolveDirectMediaBlobWriterAttemptAfterAccessRevocationFn:
-      resolveDirectMediaBlobWriterAttemptAfterAccessRevocation,
-    resolveDirectMediaBlobWriterAttemptFailureWithOwnerFn:
-      resolveDirectMediaBlobWriterAttemptFailureWithOwner,
-    loadReusableImageMediaBlobForWorkspaceFn: loadReusableImageMediaBlobForWorkspace,
-    replayImageNormalizedMediaAssetForWorkspaceFn: replayImageNormalizedMediaAssetForWorkspace,
-    storeMediaAssetBlobBytesIfAbsentFn: storeMediaAssetBlobBytesIfAbsent,
-    applyImageNormalizedMediaAssetWithDirectWriterForWorkspaceFn:
-      applyImageNormalizedMediaAssetWithDirectWriterForWorkspace,
   });
 }
+
+export function ingestImageMediaAssetWithDependencies(
+  input: ImageMediaAssetIngestionInput,
+  requestDeadline: DirectImageIngestionRequestDeadline,
+  dependencies: ImageMediaAssetIngestionDependencies,
+): Promise<ImageMediaAssetIngestionResult> {
+  return ingestDirectMediaAsset(input, requestDeadline, dependencies, async () => ({
+    ...await dependencies.normalizeImageBytesForCardFn(
+      input.imageBytes,
+      requestDeadline.preprocessingDeadlineAtMs,
+      requestDeadline.preprocessingSignal,
+    ),
+    normalizationVersion: imageJpegCardMediaBlobNormalizationVersion,
+  }));
+}
+
+export async function ingestMp3MediaAsset(
+  input: Mp3MediaAssetIngestionInput,
+): Promise<ImageMediaAssetIngestionResult> {
+  const requestDeadline = createDirectImageIngestionRequestDeadline(
+    createStandaloneDirectImageIngestionRequestTiming(Date.now()),
+  );
+  try {
+    return await ingestDirectMediaAsset(input, requestDeadline, directMediaAssetIngestionDependencies, async () => {
+      assertMp3Audio(input.audioBytes);
+      return {
+        bytes: input.audioBytes,
+        mimeType: mp3MediaAssetMimeType,
+        normalizationVersion: passthroughMediaBlobNormalizationVersion,
+      };
+    });
+  } finally {
+    requestDeadline.dispose();
+  }
+}
+
+const directMediaAssetIngestionDependencies: DirectMediaAssetIngestionDependencies = {
+  createAttemptTokenFn: randomUUID,
+  createAbortHandleFn: createDirectImageIngestionAbortHandle,
+  nowFn: Date.now,
+  waitForWriterLeaseExpiryFn: waitForWriterLeaseExpiry,
+  beginDirectMediaBlobWriterAttemptWithOwnerFn: beginDirectMediaBlobWriterAttemptWithOwner,
+  resolveDirectMediaBlobWriterAttemptAfterAccessRevocationFn:
+    resolveDirectMediaBlobWriterAttemptAfterAccessRevocation,
+  resolveDirectMediaBlobWriterAttemptFailureWithOwnerFn:
+    resolveDirectMediaBlobWriterAttemptFailureWithOwner,
+  loadReusableMediaBlobForWorkspaceFn: loadReusableMediaBlobForWorkspace,
+  replayDirectMediaAssetForWorkspaceFn: replayDirectMediaAssetForWorkspace,
+  storeMediaAssetBlobBytesIfAbsentFn: storeMediaAssetBlobBytesIfAbsent,
+  applyMediaAssetWithDirectWriterForWorkspaceFn: applyMediaAssetWithDirectWriterForWorkspace,
+};

@@ -19,6 +19,7 @@ import {
   parseNullableString,
   parseNumber,
   parseObject,
+  parseOptionalField,
   parseRequiredField,
   parseString,
 } from "./core";
@@ -217,6 +218,7 @@ export function parseSyncPullResultResponse(value: unknown, endpoint: string): S
   return {
     changes: parseRequiredField(objectValue, "changes", endpoint, "", parseSyncChangeArray),
     nextHotChangeId: parseRequiredField(objectValue, "nextHotChangeId", endpoint, "", parseNumber),
+    observedHotChangeId: parseOptionalField(objectValue, "observedHotChangeId", endpoint, "", parseNumber),
     entitlement: parseOptionalEntitlement(objectValue, endpoint),
     hasMore: parseRequiredField(objectValue, "hasMore", endpoint, "", parseBoolean),
   };
@@ -233,6 +235,7 @@ export function parseSyncBootstrapPullResultResponse(
     nextCursor: parseRequiredField(objectValue, "nextCursor", endpoint, "", parseNullableString),
     hasMore: parseRequiredField(objectValue, "hasMore", endpoint, "", parseBoolean),
     bootstrapHotChangeId: parseRequiredField(objectValue, "bootstrapHotChangeId", endpoint, "", parseNumber),
+    observedHotChangeId: parseOptionalField(objectValue, "observedHotChangeId", endpoint, "", parseNumber),
     remoteIsEmpty: parseRequiredField(objectValue, "remoteIsEmpty", endpoint, "", parseBoolean),
   };
 }

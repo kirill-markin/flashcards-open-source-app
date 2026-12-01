@@ -76,7 +76,7 @@ export async function selectRequestedChatSessionWithExecutor(
   );
 }
 
-async function selectLatestChatSessionWithExecutor(
+export async function selectLatestChatSessionWithExecutor(
   executor: DatabaseExecutor,
   scope: WorkspaceDatabaseScope,
 ): Promise<ChatSessionRow | null> {

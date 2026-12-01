@@ -18,6 +18,8 @@ import {
   createPostWorkspaceChatInstructionsHandler,
   type ChatRoutesOptions,
 } from "../chat/http";
+import { ankiImportBridgeSuffix } from "../chatSandbox/ankiImport/contract";
+import { handleAnkiImportRequest } from "../chatSandbox/ankiImport/route";
 import { handleChatSandboxMediaGetRequest, handleChatSandboxMediaPutRequest } from "../chatSandbox/mediaBridge/route";
 import { chatSandboxMediaRoutePath, chatSandboxSqlRoutePath } from "../chatSandbox/sqlBridge/capability";
 import { handleChatSandboxSqlRequest } from "../chatSandbox/sqlBridge/route";
@@ -53,6 +55,7 @@ export function createChatRoutes(options: ChatRoutesOptions): Hono<AppEnv> {
   app.get("/workspaces/:workspaceId/chat-instructions", createGetWorkspaceChatInstructionsHandler(dependencies));
   app.post("/workspaces/:workspaceId/chat-instructions", createPostWorkspaceChatInstructionsHandler(dependencies));
   app.post(chatSandboxSqlRoutePath, handleChatSandboxSqlRequest);
+  app.post(`${chatSandboxSqlRoutePath}${ankiImportBridgeSuffix}`, handleAnkiImportRequest);
   app.get(`${chatSandboxMediaRoutePath}/:mediaAssetId`, handleChatSandboxMediaGetRequest);
   app.post(chatSandboxMediaRoutePath, handleChatSandboxMediaPutRequest);
 

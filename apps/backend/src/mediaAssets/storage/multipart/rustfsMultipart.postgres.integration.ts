@@ -1,13 +1,16 @@
 /**
  * Multipart completion against a real, isolated RustFS 1.0.6 store
  * (`rustfs/rustfs@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a`)
- * and the real PostgreSQL writer/reconciliation fences, including migration 0256.
+ * and the real PostgreSQL writer/reconciliation fences, including migration 0266.
  * Explicit-only: run through the PostgreSQL integration runner with
  * RUSTFS_IT_ENDPOINT, RUSTFS_IT_PUBLIC_ENDPOINT, RUSTFS_IT_ACCESS_KEY_ID and
  * RUSTFS_IT_SECRET_ACCESS_KEY set; it creates one uniquely named bucket.
  */
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import {
   CreateBucketCommand,
@@ -82,16 +85,21 @@ const privateEndpoint = requiredTestEnv("RUSTFS_IT_ENDPOINT");
 const publicEndpoint = requiredTestEnv("RUSTFS_IT_PUBLIC_ENDPOINT");
 const accessKeyId = requiredTestEnv("RUSTFS_IT_ACCESS_KEY_ID");
 const secretAccessKey = requiredTestEnv("RUSTFS_IT_SECRET_ACCESS_KEY");
+/** The merged config reads the secret only from a file (MEDIA_ASSETS_S3_SECRET_ACCESS_KEY_FILE, at least 32 bytes). */
+const secretAccessKeyDirectory = mkdtempSync(join(tmpdir(), "nibomo-rustfs-mp-it-"));
+const secretAccessKeyFile = join(secretAccessKeyDirectory, "secret-access-key");
+writeFileSync(secretAccessKeyFile, secretAccessKey, { mode: 0o600 });
+test.after(() => rmSync(secretAccessKeyDirectory, { recursive: true, force: true }));
 const bucketName = `nibomo-mp-it-${randomUUID()}`;
 const region = "us-east-1";
 Object.assign(process.env, {
-  MEDIA_ASSETS_STORAGE_PROFILE: "rustfs",
+  NIBOMO_DEPLOYMENT: "standalone",
   MEDIA_ASSETS_S3_BUCKET_NAME: bucketName,
   MEDIA_ASSETS_S3_ENDPOINT: privateEndpoint,
   MEDIA_ASSETS_S3_PUBLIC_ENDPOINT: publicEndpoint,
   MEDIA_ASSETS_S3_REGION: region,
   MEDIA_ASSETS_S3_ACCESS_KEY_ID: accessKeyId,
-  MEDIA_ASSETS_S3_SECRET_ACCESS_KEY: secretAccessKey,
+  MEDIA_ASSETS_S3_SECRET_ACCESS_KEY_FILE: secretAccessKeyFile,
 });
 
 const raw = new S3Client({

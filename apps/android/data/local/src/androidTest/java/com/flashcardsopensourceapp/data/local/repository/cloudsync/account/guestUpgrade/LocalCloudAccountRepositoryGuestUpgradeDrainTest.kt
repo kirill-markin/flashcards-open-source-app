@@ -7,6 +7,7 @@ import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteBootstrapP
 import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemotePullResponse
 import com.flashcardsopensourceapp.data.local.database.entities.CardEntity
 import com.flashcardsopensourceapp.data.local.database.entities.SyncStateEntity
+import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.cards.defaultCardType
 import com.flashcardsopensourceapp.data.local.model.cards.encodeDefaultCardMetadataJson
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
@@ -508,6 +509,8 @@ private fun createBlockedGuestUpgradeCard(workspaceId: String): CardEntity {
         fsrsDifficulty = null,
         fsrsLastReviewedAtMillis = null,
         fsrsScheduledDays = null,
-        deletedAtMillis = null
+        deletedAtMillis = null,
+        status = CardStatus.ACTIVE,
+        lastSyncedOperationId = null
     )
 }

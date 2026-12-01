@@ -11,7 +11,7 @@ import {
 } from "../replayItems";
 import type { ExecutedChatToolCall } from "../tools/tools";
 import { buildOpenAISafetyIdentifier } from "../safetyIdentifier";
-import { resolveOpenAIRequestModel } from "../providerEndpoint";
+import { resolveChatModel } from "../client";
 import {
   CHAT_COMPACT_THRESHOLD_TOKENS,
   CHAT_MAX_OUTPUT_TOKENS,
@@ -45,7 +45,6 @@ const PROVIDER_OVERLOAD_RETRY_BASE_DELAY_MS = 1_000;
 const PROVIDER_OVERLOAD_RETRY_JITTER_MS = 1_000;
 
 export type OpenAIResponsesRequest = Readonly<{
-  /** The built-in model id, or the standalone NIBOMO_OPENAI_MODEL override (providerEndpoint.ts). */
   model: string;
   store: false;
   include: ["reasoning.encrypted_content"];
@@ -94,6 +93,7 @@ export type RunOneToolCall = (params: Readonly<{
   operationKey: string;
   browserGuestTrial?: BrowserGuestTrialContext;
   generatedImageEligible: boolean;
+  keyedSandboxSql: boolean;
   claimToken: ChatRunClaimToken;
   userId: string;
   workspaceId: string;
@@ -116,6 +116,7 @@ type ExecuteToolCallsParams = Readonly<{
   sessionId: string;
   browserGuestTrial?: BrowserGuestTrialContext;
   generatedImageEligible: boolean;
+  keyedSandboxSql: boolean;
   claimToken: ChatRunClaimToken;
   userId: string;
   workspaceId: string;
@@ -136,6 +137,7 @@ type ExecuteToolCallsParams = Readonly<{
 export type ExecuteToolCallsResult = Readonly<{
   replayItems: ReadonlyArray<StoredOpenAIReplayItem>;
   generatedImageOperationCount: number;
+  hasVerifiedWorkspaceWrite: boolean;
   terminationReason: "stopped_before_next_step" | "run_inactive" | null;
 }>;
 
@@ -226,7 +228,7 @@ export function buildOpenAIResponsesRequest(
   params: BuildOpenAIResponsesRequestParams,
 ): OpenAIResponsesRequest {
   return {
-    model: resolveOpenAIRequestModel(params.modelId),
+    model: resolveChatModel(params.modelId),
     store: false,
     include: ["reasoning.encrypted_content"],
     tools: [...params.tools],
@@ -380,6 +382,7 @@ export async function executeToolCalls(
   const replayItems: Array<StoredOpenAIReplayItem> = [];
   let toolStates = params.toolStates;
   let generatedImageOperationCount = params.generatedImageOperationCount;
+  let hasVerifiedWorkspaceWrite = false;
 
   for (const functionCall of params.functionCalls) {
     const operationKey = functionCall.name === GENERATED_IMAGE_TOOL_NAME
@@ -389,6 +392,7 @@ export async function executeToolCalls(
       return {
         replayItems,
         generatedImageOperationCount,
+        hasVerifiedWorkspaceWrite,
         terminationReason: "stopped_before_next_step",
       };
     }
@@ -403,6 +407,7 @@ export async function executeToolCalls(
         operationKey,
         browserGuestTrial: params.browserGuestTrial,
         generatedImageEligible: params.generatedImageEligible,
+        keyedSandboxSql: params.keyedSandboxSql,
         claimToken: params.claimToken,
         userId: params.userId,
         workspaceId: params.workspaceId,
@@ -419,10 +424,12 @@ export async function executeToolCalls(
         return {
           replayItems,
           generatedImageOperationCount,
+          hasVerifiedWorkspaceWrite,
           terminationReason: output.stopReason === "run_inactive"
             ? "run_inactive" : "stopped_before_next_step",
         };
       }
+      hasVerifiedWorkspaceWrite ||= output.verifiedWorkspaceWrite === true;
       const update = applyToolCallOutput(
         toolStates,
         {
@@ -454,6 +461,7 @@ export async function executeToolCalls(
       return {
         replayItems,
         generatedImageOperationCount,
+        hasVerifiedWorkspaceWrite,
         terminationReason: "stopped_before_next_step",
       };
     }
@@ -462,6 +470,7 @@ export async function executeToolCalls(
   return {
     replayItems,
     generatedImageOperationCount,
+    hasVerifiedWorkspaceWrite,
     terminationReason: null,
   };
 }

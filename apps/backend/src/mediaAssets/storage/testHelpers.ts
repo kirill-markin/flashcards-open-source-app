@@ -51,6 +51,8 @@ export function getTestMediaAssetsStorageConfig(): MediaAssetsStorageConfig {
   return {
     bucketName: "test-media-assets-bucket",
     profile: "aws",
+    fullObjectChecksumSource: "store",
+    conditionalDeleteOfMissingKeyFails: false,
   };
 }
 

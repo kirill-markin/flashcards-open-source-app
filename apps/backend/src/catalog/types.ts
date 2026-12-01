@@ -12,12 +12,7 @@ export const catalogPackageStatuses = [
 
 export type CatalogPackageStatus = (typeof catalogPackageStatuses)[number];
 
-/**
- * Audience locales a catalog package may declare in `languageTags`. Intentionally mirrors the
- * marketing website's `src/lib/publicCatalogAudience.ts`, which drives a deck's canonical route and its
- * schema.org `inLanguage` from these tags, and must be changed together with it.
- */
-export const catalogAudienceLocales = [
+export const catalogWrittenLanguageTags = [
   "ar",
   "bg",
   "bn",
@@ -110,6 +105,7 @@ export type CatalogPackageRow = Readonly<{
   summary: string;
   description: string;
   language_tags: ReadonlyArray<string>;
+  audience_language_tags: ReadonlyArray<string> | null;
   educational_subject: string;
   educational_framework: string | null;
   educational_level: string | null;
@@ -131,6 +127,7 @@ export type CatalogPackage = Readonly<{
   summary: string;
   description: string;
   languageTags: ReadonlyArray<string>;
+  audienceLanguageTags: ReadonlyArray<string> | null;
   educationalSubject: string;
   educationalFramework: string | null;
   educationalLevel: string | null;
@@ -152,6 +149,7 @@ export type CreateCatalogPackageDraftInput = Readonly<{
   summary: string;
   description: string;
   languageTags: ReadonlyArray<string>;
+  audienceLanguageTags?: ReadonlyArray<string>;
   educationalSubject: string;
   educationalFramework: string | null;
   educationalLevel: string | null;
@@ -159,19 +157,7 @@ export type CreateCatalogPackageDraftInput = Readonly<{
   contentWarning: string | null;
 }>;
 
-export type UpdateCatalogPackageDraftInput = Readonly<{
-  packageId: string;
-  authorId: string;
-  slug: string;
-  title: string;
-  summary: string;
-  description: string;
-  languageTags: ReadonlyArray<string>;
-  educationalSubject: string;
-  educationalFramework: string | null;
-  educationalLevel: string | null;
-  license: string;
-  contentWarning: string | null;
+export type UpdateCatalogPackageDraftInput = CreateCatalogPackageDraftInput & Readonly<{
   coverPackageMediaKey: string | null;
 }>;
 
@@ -238,6 +224,7 @@ export type CatalogPackageVersionRow = Readonly<{
   summary: string;
   description: string;
   language_tags: ReadonlyArray<string>;
+  audience_language_tags: ReadonlyArray<string> | null;
   educational_subject: string;
   educational_framework: string | null;
   educational_level: string | null;
@@ -266,6 +253,7 @@ export type CatalogPackageVersion = Readonly<{
   summary: string;
   description: string;
   languageTags: ReadonlyArray<string>;
+  audienceLanguageTags: ReadonlyArray<string> | null;
   educationalSubject: string;
   educationalFramework: string | null;
   educationalLevel: string | null;
@@ -324,6 +312,7 @@ export type CatalogPublicPackageVersionSummary = Readonly<{
   summary: string;
   description: string;
   languageTags: ReadonlyArray<string>;
+  audienceLanguageTags: ReadonlyArray<string>;
   educationalSubject: string;
   educationalFramework: string | null;
   educationalLevel: string | null;
@@ -349,6 +338,7 @@ export type CatalogPublicPackageVersionDetail = Readonly<{
   title: string;
   summary: string;
   languageTags: ReadonlyArray<string>;
+  audienceLanguageTags: ReadonlyArray<string>;
   cardCount: number;
   publishedAt: string;
   author: CatalogPublicPackageVersionAuthor;
@@ -361,6 +351,7 @@ export type CatalogPublicPackageSummary = Readonly<{
   summary: string;
   description: string;
   languageTags: ReadonlyArray<string>;
+  audienceLanguageTags: ReadonlyArray<string>;
   educationalSubject: string;
   educationalFramework: string | null;
   educationalLevel: string | null;
@@ -466,6 +457,7 @@ export type CatalogPublicSnapshotPackageVersion = Readonly<{
   summary: string;
   description: string;
   languageTags: ReadonlyArray<string>;
+  audienceLanguageTags: ReadonlyArray<string>;
   educationalSubject: string;
   educationalFramework: string | null;
   educationalLevel: string | null;
@@ -524,6 +516,7 @@ export type CatalogPublicSnapshotCollectionPackage = Readonly<{
 export type CatalogPublicSnapshot = Readonly<{
   schemaVersion: typeof catalogPublicSnapshotSchemaVersion;
   generatedAt: string;
+  audienceByLocale: Readonly<Record<string, string>>;
   authors: ReadonlyArray<CatalogPublicSnapshotAuthor>;
   packages: ReadonlyArray<CatalogPublicSnapshotPackage>;
   packageVersions: ReadonlyArray<CatalogPublicSnapshotPackageVersion>;
@@ -543,6 +536,7 @@ export type CatalogBrowseIndexDeck = Readonly<{
   title: string;
   summary: string;
   languageTags: ReadonlyArray<string>;
+  audienceLanguageTags: ReadonlyArray<string>;
   educationalSubject: string;
   cardCount: number;
   publishedAt: string;
@@ -554,6 +548,7 @@ export type CatalogBrowseIndexDeck = Readonly<{
 export type CatalogBrowseIndex = Readonly<{
   schemaVersion: typeof catalogBrowseIndexSchemaVersion;
   generatedAt: string;
+  audienceByLocale: Readonly<Record<string, string>>;
   decks: ReadonlyArray<CatalogBrowseIndexDeck>;
 }>;
 
@@ -590,6 +585,7 @@ export type CatalogPackageVersionAudit = Readonly<{
   packageVersionId: string;
   versionNumber: number;
   status: CatalogPackageStatus;
+  audienceLanguageTags: ReadonlyArray<string> | null;
   cards: ReadonlyArray<CatalogPackageVersionAuditCard>;
 }>;
 

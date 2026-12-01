@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "サポートされていないファイル タイプ: .%@";
 "ai.attachment.error.cameraUnavailable" = "このデバイスではカメラを利用できません。";
 "ai.attachment.error.photoUnavailable" = "このデバイスでは写真にアクセスできません。";
-"ai.attachment.error.fileTooLarge" = "ファイルが大きすぎます。ファイルは最大 30 MB、画像は最大 10 MB までです。";
+"ai.attachment.error.fileTooLarge" = "ファイルが大きすぎます。ファイルは最大 100 MB、画像は最大 10 MB までです。";
 "ai.attachment.error.imageEncodeFailed" = "選択した写真を準備できませんでした。";
 "ai.attachment.error.imageDimensionsInvalid" = "選択した写真を読み取れませんでした。";
 "ai.attachment.error.tooManyFiles" = "1 つのメッセージに含められるファイルと画像は最大 10 個です。いくつか削除してから、もう一度お試しください。";
@@ -756,6 +756,8 @@
 "settings.workspace.export.package.description" = "有効なカード、タグ、参照メディアを flashcards.zip としてエクスポートします。";
 "settings.workspace.export.package.previewing" = "プレビュー中...";
 "settings.workspace.export.package.preview" = "パッケージエクスポートをプレビュー";
+"settings.workspace.export.anki.includeStudyProgress" = "学習の進捗を含める";
+"settings.workspace.export.anki.includeStudyProgress.description" = "復習のスケジュールと履歴を書き出します。";
 "settings.workspace.export.package.metadata.section" = "メタデータ";
 "settings.workspace.export.package.metadata.label" = "ラベル";
 "settings.workspace.export.package.metadata.author" = "作成者";
@@ -802,7 +804,7 @@
 "settings.workspace.import.aiImport.choose" = "ファイルを選択";
 "settings.workspace.import.aiImport.invalidFile" = "「%1$@」は使用できる %2$@ のエクスポートファイルではありません。空でない %3$@ ファイルを選択してください。";
 "settings.workspace.import.aiImport.invalidFileOther" = "「%1$@」は対応していないファイルです。空でない %2$@ ファイルを選択してください。";
-"settings.workspace.import.aiImport.fileTooLarge" = "「%1$@」は %2$d MiB を超えています。より小さいエクスポートファイルを選択してください。";
+"settings.workspace.import.aiImport.fileTooLarge" = "「%1$@」は %2$d MB を超えています。より小さいエクスポートファイルを選択してください。";
 "settings.workspace.import.aiImport.request" = "%@ のカードをこのワークスペースにインポートしてください。";
 "settings.workspace.import.aiImport.requestOther" = "添付したファイルのカードをこのワークスペースにインポートしてください。";
 "settings.workspace.import.aiImport.waiting" = "インポートを開始するまでお待ちください…";
@@ -992,7 +994,8 @@
 "settings.theme.title" = "テーマ";
 "settings.theme.dark" = "ダーク";
 "settings.theme.light" = "ライト";
-"settings.theme.premiumNote" = "ライトテーマは Premium で利用できます。Premium が有効になると、保存したテーマに戻ります。";
+"settings.theme.automatic" = "自動";
+"settings.theme.premiumNote" = "「ライト」と「自動」は Premium で利用できます。Premium が有効になると、保存したテーマに戻ります。";
 "settings.accentColor.title" = "アクセントカラー";
 "settings.accentColor.default" = "デフォルト";
 "settings.accentColor.blue" = "ブルー";

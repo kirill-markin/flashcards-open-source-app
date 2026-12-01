@@ -20,6 +20,13 @@ import type { DatabaseStores } from "./databaseSchema";
 
 export type { DatabaseStores } from "./databaseSchema";
 
+export type CanonicalCardStatus = Readonly<{
+  status: Card["status"];
+  deletedAt: string | null;
+  hotChangeId: number;
+  snapshotHotChangeId?: number;
+}>;
+
 export type StoredCard = Readonly<{
   workspaceId: string;
   cardId: string;
@@ -27,6 +34,8 @@ export type StoredCard = Readonly<{
   backText: string;
   cardType: string;
   metadata: Card["metadata"];
+  status?: Card["status"];
+  canonicalStatus?: CanonicalCardStatus;
   tags: ReadonlyArray<string>;
   dueAt: string | null;
   dueAtMillis: number | null;
@@ -48,18 +57,22 @@ export type StoredCard = Readonly<{
   deletedAt: string | null;
 }>;
 
-export type WorkspaceSettingsRecord = Readonly<{
+export type HotSnapshotStamp = Readonly<{ lastSyncHotChangeId?: number }>;
+
+export type WorkspaceSettingsRecord = HotSnapshotStamp & Readonly<{
   workspaceId: string;
   settings: WorkspaceSchedulerSettings;
 }>;
 
-export type StoredMediaAsset = MediaAsset;
+export type StoredDeck = Deck & HotSnapshotStamp;
+export type StoredMediaAsset = MediaAsset & HotSnapshotStamp;
 
 export type WorkspaceSyncStateRecord = Readonly<{
   workspaceId: string;
   lastAppliedHotChangeId: number;
   lastAppliedReviewSequenceId: number;
   hasHydratedHotState: boolean;
+  hasHydratedCardStatuses?: boolean;
   hasHydratedReviewHistory: boolean;
   hotStateHydratedAt: string | null;
   reviewHistoryHydratedAt: string | null;

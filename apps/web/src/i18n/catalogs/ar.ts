@@ -56,10 +56,11 @@ const arCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "المظهر",
-    subtitle: "اختر مظهرًا داكنًا أو فاتحًا للتطبيق.",
+    subtitle: "اختر مظهرًا داكنًا أو فاتحًا، أو اتبع النظام.",
     dark: "داكن",
     light: "فاتح",
-    premiumNote: "المظهر الفاتح متاح مع Premium. يعود اختيارك المحفوظ عندما يكون Premium نشطًا.",
+    system: "النظام",
+    premiumNote: "خيارا «فاتح» و«النظام» متاحان مع Premium. يعود اختيارك المحفوظ عندما يكون Premium نشطًا.",
   },
   accentColorSettings: {
     title: "لون التمييز",
@@ -895,6 +896,8 @@ const arCatalog: TranslationCatalog = {
     subtitle: "نزّل حزمة محمولة لمساحة العمل هذه.",
     workspaceUnavailable: "مساحة العمل غير متاحة",
     ankiDeckNameLabel: "اسم المجموعة",
+    ankiIncludeStudyProgress: "تضمين تقدّم الدراسة",
+    ankiIncludeStudyProgressDescription: "يُصدّر جدول المراجعات وسجلّها.",
     ankiEmptySelection: "لا توجد بطاقات للتصدير. غيّر الوسوم المحددة أو أضف بطاقات.",
     packageDescription: "عاين البطاقات النشطة والبيانات الوصفية والوسوم والوسائط المشار إليها قبل التنزيل.",
     packageExportSuccess: "بدأ تنزيل {{filename}}.",
@@ -940,7 +943,7 @@ const arCatalog: TranslationCatalog = {
       start: "ابدأ الاستيراد",
       invalidFile: "الملف «{{file}}» ليس ملف تصدير صالحًا من {{source}}. اختر ملف ‎{{formats}} غير فارغ.",
       otherInvalidFile: "الملف «{{file}}» غير مدعوم. اختر ملف ‎{{formats}} غير فارغ.",
-      fileTooLarge: "يتجاوز حجم «{{file}}» حد {{limit}} MiB. اختر ملف تصدير أصغر.",
+      fileTooLarge: "يتجاوز حجم «{{file}}» حد {{limit}} MB. اختر ملف تصدير أصغر.",
       request: "استورد البطاقات من {{source}} إلى مساحة العمل هذه.",
       otherRequest: "استورد البطاقات من الملفات المرفقة إلى مساحة العمل هذه.",
       chatChanged: "تغيّرت الدردشة النشطة. ارجع إلى المكتبة وابدأ الاستيراد من جديد.",
@@ -1347,6 +1350,10 @@ const arCatalog: TranslationCatalog = {
     title: "البطاقات",
   },
   cardForm: {
+    status: {
+      active: "نشطة",
+      suspended: "موقوفة",
+    },
     actions: {
       back: "رجوع",
       delete: "حذف البطاقة",
@@ -1548,6 +1555,8 @@ const arCatalog: TranslationCatalog = {
       attachmentsTooMany: "يمكن أن تتضمن رسالة واحدة في دردشة الذكاء الاصطناعي ما يصل إلى {{limit}} من الملفات والصور. أرسل الباقي في رسالة أخرى.",
       microphoneUnavailable: "تسجيل الميكروفون غير متاح في هذا المتصفح.",
     },
+    catalogDraftWaiting: "طلبك من الكتالوج في الانتظار. أرسل هذه المسودة أو امسحها لفتح الطلب.",
+    catalogTopicPrompt: "أنشئ مجموعة بطاقات تعليمية عن {{topic}}.",
     composerPlaceholder: "اسأل عن البطاقات أو سجل المراجعة أو أرفق ملاحظات...",
     currentChatRecovered: "تم استبدال هذه الدردشة بدردشة أحدث. رسالتك لا تزال في مربع الكتابة — أرسلها مرة أخرى.",
     customInstructions: {

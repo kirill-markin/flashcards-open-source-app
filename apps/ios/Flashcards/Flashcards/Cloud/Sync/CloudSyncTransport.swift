@@ -315,7 +315,8 @@ struct CloudSyncTransport {
             request: request,
             phase: phase,
             apiBaseUrl: apiBaseUrl,
-            allowsRetry: self.allowsRetry(path: path, method: method, body: body)
+            allowsRetry: self.allowsRetry(path: path, method: method, body: body),
+            validateRequest: nil
         )
     }
 
@@ -494,7 +495,10 @@ struct CloudSyncTransport {
             return true
         }
         if requestPath.hasSuffix("/sync/push") {
-            return true
+            // The outbox owns cleanup dispatch and replay.
+            return (body as? PushRequest)?.operations.contains {
+                $0.operation.action == .deleteGuestDemo
+            } != true
         }
         if requestPath.hasSuffix("/sync/pull") {
             return true

@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "فائل کی قسم معاون نہیں: .%@";
 "ai.attachment.error.cameraUnavailable" = "اس آلے پر کیمرا دستیاب نہیں ہے۔";
 "ai.attachment.error.photoUnavailable" = "اس آلے پر تصاویر کی رسائی دستیاب نہیں ہے۔";
-"ai.attachment.error.fileTooLarge" = "فائل بہت بڑی ہے۔ فائلیں زیادہ سے زیادہ 30 MB اور تصاویر زیادہ سے زیادہ 10 MB کی ہو سکتی ہیں۔";
+"ai.attachment.error.fileTooLarge" = "فائل بہت بڑی ہے۔ فائلیں زیادہ سے زیادہ 100 MB اور تصاویر زیادہ سے زیادہ 10 MB کی ہو سکتی ہیں۔";
 "ai.attachment.error.imageEncodeFailed" = "منتخب تصویر تیار نہیں ہو سکی۔";
 "ai.attachment.error.imageDimensionsInvalid" = "منتخب تصویر پڑھی نہیں جا سکی۔";
 "ai.attachment.error.tooManyFiles" = "ایک پیغام میں زیادہ سے زیادہ 10 فائلیں اور تصاویر شامل کی جا سکتی ہیں۔ ان میں سے کچھ ہٹائیں، پھر دوبارہ کوشش کریں۔";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "فعال کارڈز، ٹیگز اور حوالہ شدہ میڈیا کو flashcards.zip کے طور پر برآمد کریں۔";
 "settings.workspace.export.package.previewing" = "پیش منظر تیار ہو رہا ہے...";
 "settings.workspace.export.package.preview" = "پیکیج برآمد کا پیش منظر";
+"settings.workspace.export.anki.includeStudyProgress" = "مطالعے کی پیش رفت شامل کریں";
+"settings.workspace.export.anki.includeStudyProgress.description" = "دہرائی کا شیڈول اور تاریخ برآمد کرتا ہے۔";
 "settings.workspace.export.package.metadata.section" = "میٹا ڈیٹا";
 "settings.workspace.export.package.metadata.label" = "لیبل";
 "settings.workspace.export.package.metadata.author" = "مصنف";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "فائلیں چنیں";
 "settings.workspace.import.aiImport.invalidFile" = "”%1$@“ قابل استعمال %2$@ ایکسپورٹ فائل نہیں ہے۔ ایسی ‎%3$@ فائل چنیں جو خالی نہ ہو۔";
 "settings.workspace.import.aiImport.invalidFileOther" = "”%1$@“ معاون فائل نہیں ہے۔ ایسی ‎%2$@ فائل چنیں جو خالی نہ ہو۔";
-"settings.workspace.import.aiImport.fileTooLarge" = "”%1$@“ کا سائز %2$d MiB سے زیادہ ہے۔ چھوٹی ایکسپورٹ فائل چنیں۔";
+"settings.workspace.import.aiImport.fileTooLarge" = "”%1$@“ کا سائز %2$d MB سے زیادہ ہے۔ چھوٹی ایکسپورٹ فائل چنیں۔";
 "settings.workspace.import.aiImport.request" = "%@ سے کارڈز اس ورک اسپیس میں درآمد کریں۔";
 "settings.workspace.import.aiImport.requestOther" = "منسلک فائلوں سے کارڈز اس ورک اسپیس میں درآمد کریں۔";
 "settings.workspace.import.aiImport.waiting" = "درآمد شروع ہونے کا انتظار ہے…";
@@ -964,7 +966,8 @@
 "settings.theme.title" = "تھیم";
 "settings.theme.dark" = "ڈارک";
 "settings.theme.light" = "لائٹ";
-"settings.theme.premiumNote" = "لائٹ تھیم Premium کے ساتھ دستیاب ہے۔ Premium فعال ہونے پر آپ کی محفوظ کردہ تھیم واپس آ جاتی ہے۔";
+"settings.theme.automatic" = "خودکار";
+"settings.theme.premiumNote" = "لائٹ اور خودکار کے اختیارات Premium کے ساتھ دستیاب ہیں۔ Premium فعال ہونے پر آپ کی محفوظ کردہ تھیم واپس آ جاتی ہے۔";
 "settings.accentColor.title" = "نمایاں رنگ";
 "settings.accentColor.default" = "طے شدہ";
 "settings.accentColor.blue" = "نیلا";

@@ -12,7 +12,7 @@
     <string name="ai_import_cancel">Cancelar importação</string>
     <string name="ai_import_brand_invalid_file">«%1$s» não é um ficheiro de exportação válido de %2$s. Escolha um ficheiro que não esteja vazio (%3$s).</string>
     <string name="ai_import_other_invalid_file">«%1$s» não é um ficheiro compatível. Escolha um ficheiro que não esteja vazio (%2$s).</string>
-    <string name="ai_import_file_too_large">«%1$s» excede %2$d MiB. Escolha um ficheiro de exportação mais pequeno.</string>
+    <string name="ai_import_file_too_large">«%1$s» excede %2$d MB. Escolha um ficheiro de exportação mais pequeno.</string>
     <string name="ai_import_too_many_files">Escolha até %1$d ficheiros por importação.</string>
     <string name="ai_import_brand_prompt">Importa os cartões de %1$s para este espaço de trabalho.</string>
     <string name="ai_import_other_prompt">Importa os cartões dos ficheiros anexados para este espaço de trabalho.</string>
@@ -175,7 +175,7 @@
     <string name="ai_selected_file_name_unavailable">O nome do ficheiro selecionado não está disponível.</string>
     <string name="ai_selected_file_type_unsupported">O tipo de ficheiro selecionado não é suportado.</string>
     <string name="ai_selected_file_type_unsupported_with_extension">Tipo de ficheiro não suportado: .%1$s</string>
-    <string name="ai_attachment_too_large">Este ficheiro é demasiado grande para a conversa com a IA. O limite é de 30 MB por ficheiro e de 10 MB por imagem.</string>
+    <string name="ai_attachment_too_large">Este ficheiro é demasiado grande para a conversa com a IA. O limite é de 100 MB por ficheiro e de 10 MB por imagem.</string>
     <string name="ai_attachment_uploads_too_many">Cada mensagem pode ter até 10 ficheiros em anexo. Envie alguns noutra mensagem.</string>
     <string name="ai_attachment_images_too_large">As imagens anexadas a uma mensagem podem ter até 15 MB no total. Envie algumas noutra mensagem.</string>
     <string name="ai_attachment_upload_failed">Não foi possível carregar um ficheiro anexado. Verifique a ligação e envie novamente a mensagem.</string>
@@ -191,6 +191,8 @@
     <string name="ai_server_dictation_custom_unavailable">O ditado com IA não está disponível neste servidor. Contacte quem gere o servidor.</string>
     <string name="ai_message_with_request_id">%1$s ID do pedido: %2$s</string>
     <string name="ai_entry_prefill_create_card">Ajuda-me a criar um cartão.</string>
+    <string name="ai_entry_prefill_create_catalog_deck">Ajuda-me a criar um baralho de cartões sobre %1$s.</string>
+    <string name="ai_catalog_deck_prompt_queued">O pedido para criar um baralho será aberto quando a conversa atual estiver pronta.</string>
     <string name="ai_history_content_description">Histórico</string>
     <string name="ai_history_title">Histórico de conversas</string>
     <string name="ai_history_back_content_description">Voltar</string>

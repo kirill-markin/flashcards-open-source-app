@@ -2,6 +2,14 @@ import type { DatabaseExecutor, SqlValue } from "../../../database";
 import { unsafeRepeatableReadReadOnlyTransaction } from "../../../database/core";
 import { HttpError } from "../../../shared/errors";
 import {
+  canonicalAudienceTags,
+  isCanonicalCatalogAudienceList,
+  legacyCatalogLanguageTagsForAudience,
+  normalizeCatalogAudienceTag,
+  resolveCatalogAudienceTags,
+  usesLegacyCatalogLanguageFilter,
+} from "../../audience";
+import {
   normalizeNonEmptyString,
   normalizeSlug,
   toIsoString,
@@ -48,6 +56,7 @@ type CatalogPublicPackageRow = Readonly<{
   summary: string;
   description: string;
   language_tags: ReadonlyArray<string>;
+  audience_language_tags: ReadonlyArray<string> | null;
   educational_subject: string;
   educational_framework: string | null;
   educational_level: string | null;
@@ -67,6 +76,7 @@ type CatalogPublicPackageVersionDetailRow = Readonly<{
   title: string;
   summary: string;
   language_tags: ReadonlyArray<string>;
+  audience_language_tags: ReadonlyArray<string> | null;
   card_count: string | number;
   published_at: TimestampValue;
   author_id: string;
@@ -98,6 +108,7 @@ const publicCatalogPackageSelectColumns = [
   "versions.summary AS summary",
   "versions.description AS description",
   "versions.language_tags AS language_tags",
+  "versions.audience_language_tags AS audience_language_tags",
   "versions.educational_subject AS educational_subject",
   "versions.educational_framework AS educational_framework",
   "versions.educational_level AS educational_level",
@@ -117,6 +128,7 @@ const publicCatalogPackageVersionDetailSelectColumns = [
   "versions.title AS title",
   "versions.summary AS summary",
   "versions.language_tags AS language_tags",
+  "versions.audience_language_tags AS audience_language_tags",
   "versions.card_count AS card_count",
   "versions.published_at AS published_at",
   "authors.author_id AS author_id",
@@ -124,16 +136,18 @@ const publicCatalogPackageVersionDetailSelectColumns = [
   "authors.display_name AS author_display_name",
 ].join(", ");
 
+const canonicalAudienceTagValues = [...canonicalAudienceTags];
 const latestPublishedVersionsCte = [
   "WITH latest_published_versions AS (",
   "SELECT DISTINCT ON (package_id)",
   "package_version_id, package_id, version_number, status, title, summary, description,",
-  "language_tags, educational_subject, educational_framework, educational_level,",
+  "language_tags, audience_language_tags, educational_subject, educational_framework, educational_level,",
   "license, content_warning, cover_package_media_key, card_count,",
   "updated_at, published_at",
   "FROM catalog.package_versions",
   "WHERE status = 'published'",
   "AND delisted_at IS NULL",
+  "AND (audience_language_tags IS NULL OR audience_language_tags <@ $1::text[])",
   "ORDER BY package_id, version_number DESC",
   ")",
 ].join(" ");
@@ -177,20 +191,26 @@ function assertPublicCatalogTextArraySafe(
   );
 }
 
+function mapPublicCatalogAudienceTags(
+  row: CatalogPublicPackageRow | CatalogPublicPackageVersionDetailRow,
+): ReadonlyArray<string> {
+  if (row.audience_language_tags !== null && isCanonicalCatalogAudienceList(row.audience_language_tags) === false) {
+    throw new HttpError(
+      409,
+      `Published catalog package version has invalid audienceLanguageTags. packageVersionId=${row.package_version_id}`,
+      "CATALOG_PUBLIC_AUDIENCE_INVALID",
+    );
+  }
+
+  return resolveCatalogAudienceTags(row.language_tags, row.audience_language_tags);
+}
+
 function normalizeOptionalSearch(value: string | null): string | null {
   if (value === null) {
     return null;
   }
 
   return normalizeNonEmptyString(value, "search").toLowerCase();
-}
-
-function normalizeOptionalTag(value: string | null, fieldName: string): string | null {
-  if (value === null) {
-    return null;
-  }
-
-  return normalizeNonEmptyString(value, fieldName).toLowerCase();
 }
 
 function normalizePositiveBoundedLimit(value: number, fieldName: string, maximumLimit: number): number {
@@ -210,7 +230,7 @@ function escapeLikeValue(value: string): string {
 }
 
 function buildPublicPackageListQuery(input: CatalogPublicPackageListInput): PublicCatalogQuery {
-  const params: Array<SqlValue> = [];
+  const params: Array<SqlValue> = [canonicalAudienceTagValues];
   const whereClauses: Array<string> = [
     "packages.status = 'published'",
     "packages.delisted_at IS NULL",
@@ -232,7 +252,17 @@ function buildPublicPackageListQuery(input: CatalogPublicPackageListInput): Publ
 
   if (input.languageTag !== null) {
     params.push(input.languageTag);
-    whereClauses.push(`$${params.length} = ANY(versions.language_tags)`);
+    const tagParam = `$${params.length}`;
+    if (usesLegacyCatalogLanguageFilter(input.languageTag)) {
+      whereClauses.push(`${tagParam} = ANY(versions.language_tags)`);
+    } else {
+      params.push(legacyCatalogLanguageTagsForAudience(input.languageTag));
+      whereClauses.push([
+        "CASE WHEN versions.audience_language_tags IS NULL",
+        `THEN versions.language_tags && $${params.length}::text[]`,
+        `ELSE ${tagParam} = ANY(versions.audience_language_tags) END`,
+      ].join(" "));
+    }
   }
 
   params.push(input.limit);
@@ -268,11 +298,11 @@ function buildPublicPackageDetailQuery(packageSlug: string): PublicCatalogQuery 
       "ON authors.author_id = packages.author_id",
       "WHERE packages.status = 'published'",
       "AND packages.delisted_at IS NULL",
-      "AND packages.slug = $1",
+      "AND packages.slug = $2",
       "ORDER BY versions.published_at DESC NULLS LAST, versions.package_version_id DESC",
       "LIMIT 1",
     ].join(" "),
-    params: [packageSlug],
+    params: [canonicalAudienceTagValues, packageSlug],
   };
 }
 
@@ -314,6 +344,7 @@ function mapCatalogPublicPackageVersionSummary(
     summary: row.summary,
     description: row.description,
     languageTags: [...row.language_tags],
+    audienceLanguageTags: mapPublicCatalogAudienceTags(row),
     educationalSubject: row.educational_subject,
     educationalFramework: row.educational_framework,
     educationalLevel: row.educational_level,
@@ -342,6 +373,7 @@ function mapCatalogPublicPackageVersionDetail(
     title: row.title,
     summary: row.summary,
     languageTags: [...row.language_tags],
+    audienceLanguageTags: mapPublicCatalogAudienceTags(row),
     cardCount: toSafeNumber(row.card_count, "card_count"),
     publishedAt: toIsoString(row.published_at),
     author: {
@@ -361,6 +393,7 @@ function mapCatalogPublicPackageSummary(row: CatalogPublicPackageRow): CatalogPu
     summary: latestVersion.summary,
     description: latestVersion.description,
     languageTags: latestVersion.languageTags,
+    audienceLanguageTags: latestVersion.audienceLanguageTags,
     educationalSubject: latestVersion.educationalSubject,
     educationalFramework: latestVersion.educationalFramework,
     educationalLevel: latestVersion.educationalLevel,
@@ -430,7 +463,9 @@ export function normalizeCatalogPublicPackageListInput(
   return {
     limit: normalizePositiveBoundedLimit(input.limit, "limit", 100),
     search: normalizeOptionalSearch(input.search),
-    languageTag: normalizeOptionalTag(input.languageTag, "languageTag"),
+    languageTag: input.languageTag === null
+      ? null
+      : normalizeCatalogAudienceTag(normalizeNonEmptyString(input.languageTag, "languageTag")),
   };
 }
 

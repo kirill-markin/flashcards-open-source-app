@@ -313,7 +313,7 @@ export type ChatSandboxCommandDetails = Readonly<{
  * its head when longer than a record holds, and its outcome, but never the rows it read or returned.
  */
 export type ChatSandboxSqlDetails = Readonly<{
-  kind: "query" | "execute";
+  kind: "query" | "execute" | "batchStatus";
   explicitWorkspaceId: string | null;
   sql: string;
   sqlChars: number;
@@ -457,6 +457,20 @@ export type McpWorkspaceSelectionEnrichmentFailureDetails = Readonly<{
 }>;
 
 export type ChatBreadcrumbEvent =
+  | EventByAction<"chat_file_upload_target", Readonly<{
+    sizeBytes: number;
+    fileExtension: string | null;
+    outcome: "signed" | "failed";
+    errorCode?: string | null;
+  }>>
+  | EventByAction<"chat_file_upload_handoff_image_budget_rejected", Readonly<{
+    imageSizeBytes: ReadonlyArray<number>;
+  }>>
+  | EventByAction<"chat_file_upload_handoff_failed", Readonly<{
+    sizeBytes: number;
+    fileExtension: string | null;
+    errorClass: string;
+  }>>
   | EventByAction<"chat_live_attach_start", ChatLiveAttachDetails>
   | EventByAction<"chat_live_request_error", ChatLiveRequestDetails>
   | EventByAction<"chat_live_client_disconnected", ChatLiveLifecycleDetails>

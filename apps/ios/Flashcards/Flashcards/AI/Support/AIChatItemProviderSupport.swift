@@ -10,12 +10,31 @@ import UniformTypeIdentifiers
  * All or nothing: on the first failure the attachments already made are removed and the error is rethrown.
  */
 @MainActor
-func aiChatMakeAttachments(itemProviders: [NSItemProvider]) async throws -> [AIChatAttachment] {
+func aiChatMakeAttachments(
+    itemProviders: [NSItemProvider],
+    isAccountCurrent: @MainActor () -> Bool
+) async throws -> [AIChatAttachment] {
     var attachments: [AIChatAttachment] = []
     do {
         for itemProvider in itemProviders where aiChatItemProviderCanMakeAttachment(itemProvider: itemProvider) {
-            attachments.append(try await aiChatMakeAttachment(itemProvider: itemProvider))
+            guard isAccountCurrent() else { throw CancellationError() }
+            do {
+                attachments.append(try await aiChatMakeAttachment(itemProvider: itemProvider))
+            } catch let failure as AIChatAttachmentSelectionError {
+                guard isAccountCurrent() else { throw CancellationError() }
+                if !isRequestCancellationError(error: failure.underlyingError) {
+                    Analytics.track(.chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: failure.sizeBytes), screen: .ai)
+                }
+                throw failure.underlyingError
+            } catch {
+                guard isAccountCurrent() else { throw CancellationError() }
+                if !isRequestCancellationError(error: error) {
+                    Analytics.track(.chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: nil), screen: .ai)
+                }
+                throw error
+            }
         }
+        guard isAccountCurrent() else { throw CancellationError() }
     } catch {
         aiChatRemoveAttachmentFiles(attachments: attachments)
         throw error
@@ -75,14 +94,18 @@ private func aiChatMakeAttachment(itemProvider: NSItemProvider) async throws -> 
         }
         if registeredType.conforms(to: .image) {
             let data = try await aiChatLoadItemProviderData(itemProvider: itemProvider, contentType: registeredType)
-            return try aiChatMakeImageAttachment(
-                data: data,
-                fileName: aiChatItemProviderImageFileName(
-                    suggestedName: itemProvider.suggestedName,
-                    imageType: registeredType
-                ),
-                mediaType: registeredType.preferredMIMEType ?? "image/jpeg"
-            )
+            do {
+                return try aiChatMakeImageAttachment(
+                    data: data,
+                    fileName: aiChatItemProviderImageFileName(
+                        suggestedName: itemProvider.suggestedName,
+                        imageType: registeredType
+                    ),
+                    mediaType: registeredType.preferredMIMEType ?? "image/jpeg"
+                )
+            } catch {
+                throw AIChatAttachmentSelectionError(underlyingError: error, sizeBytes: data.count)
+            }
         }
     }
 
@@ -106,11 +129,21 @@ private func aiChatMakeAttachmentFromFileURL(url: URL) throws -> AIChatAttachmen
             url.stopAccessingSecurityScopedResource()
         }
     }
-    return try aiChatMakeImageAttachment(
-        data: try Data(contentsOf: url),
-        fileName: url.lastPathComponent,
-        mediaType: imageType.preferredMIMEType ?? "image/jpeg"
-    )
+    let data: Data
+    do {
+        data = try Data(contentsOf: url)
+    } catch {
+        throw AIChatAttachmentSelectionError(underlyingError: error, sizeBytes: aiChatSelectedFileSize(url: url))
+    }
+    do {
+        return try aiChatMakeImageAttachment(
+            data: data,
+            fileName: url.lastPathComponent,
+            mediaType: imageType.preferredMIMEType ?? "image/jpeg"
+        )
+    } catch {
+        throw AIChatAttachmentSelectionError(underlyingError: error, sizeBytes: data.count)
+    }
 }
 
 @MainActor
@@ -118,7 +151,10 @@ private func aiChatLoadItemProviderFileURL(itemProvider: NSItemProvider) async t
     try await withCheckedThrowingContinuation { continuation in
         _ = itemProvider.loadObject(ofClass: URL.self) { url, error in
             if let error {
-                continuation.resume(throwing: error)
+                continuation.resume(throwing: AIChatAttachmentSelectionError(
+                    underlyingError: error,
+                    sizeBytes: url.flatMap(aiChatSelectedFileSize(url:))
+                ))
                 return
             }
             guard let url else {
@@ -146,49 +182,24 @@ private func aiChatMakeFileAttachment(
     try await withCheckedThrowingContinuation { continuation in
         // The loaded copy is deleted once this handler returns, so the attachment is made inside it.
         _ = itemProvider.loadFileRepresentation(for: contentType, openInPlace: false) { url, _, error in
-            if let error {
-                continuation.resume(throwing: error)
-                return
-            }
-            guard let url else {
-                continuation.resume(throwing: CocoaError(.fileReadUnknown))
-                return
-            }
-
             continuation.resume(with: Result {
-                guard url.pathExtension.isEmpty, let fileExtension = contentType.preferredFilenameExtension else {
-                    return try aiChatMakeAttachmentFromFile(url: url)
+                if let error {
+                    throw AIChatAttachmentSelectionError(
+                        underlyingError: error,
+                        sizeBytes: url.flatMap(aiChatSelectedFileSize(url:))
+                    )
                 }
-                return try aiChatMakeAttachmentFromRenamedFile(
-                    url: url,
-                    fileName: "\(url.lastPathComponent).\(fileExtension)"
-                )
+                guard let url else { throw CocoaError(.fileReadUnknown) }
+                let fileName: String
+                if url.pathExtension.isEmpty, let fileExtension = contentType.preferredFilenameExtension {
+                    fileName = "\(url.lastPathComponent).\(fileExtension)"
+                } else {
+                    fileName = url.lastPathComponent
+                }
+                return try aiChatMakeAttachmentFromFile(url: url, fileName: fileName)
             })
         }
     }
-}
-
-private func aiChatMakeAttachmentFromRenamedFile(url: URL, fileName: String) throws -> AIChatAttachment {
-    let directoryURL = FileManager.default.temporaryDirectory
-        .appendingPathComponent(UUID().uuidString.lowercased(), isDirectory: true)
-    try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
-    defer {
-        do {
-            try FileManager.default.removeItem(at: directoryURL)
-        } catch {
-            logAIChatStoreEvent(
-                action: "ai_chat_item_provider_directory_remove_failed",
-                metadata: [
-                    "path": directoryURL.path,
-                    "error": Flashcards.errorMessage(error: error)
-                ]
-            )
-        }
-    }
-
-    let renamedURL = directoryURL.appendingPathComponent(fileName, isDirectory: false)
-    try FileManager.default.moveItem(at: url, to: renamedURL)
-    return try aiChatMakeAttachmentFromFile(url: renamedURL)
 }
 
 @MainActor
@@ -196,7 +207,7 @@ private func aiChatLoadItemProviderData(itemProvider: NSItemProvider, contentTyp
     try await withCheckedThrowingContinuation { continuation in
         _ = itemProvider.loadDataRepresentation(for: contentType) { data, error in
             if let error {
-                continuation.resume(throwing: error)
+                continuation.resume(throwing: AIChatAttachmentSelectionError(underlyingError: error, sizeBytes: data?.count))
                 return
             }
             guard let data else {

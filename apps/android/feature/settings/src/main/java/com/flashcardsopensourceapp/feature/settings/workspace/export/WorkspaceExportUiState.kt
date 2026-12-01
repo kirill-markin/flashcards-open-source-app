@@ -6,6 +6,7 @@ import com.flashcardsopensourceapp.data.local.model.workspace.WorkspacePackageEx
 
 data class WorkspaceExportUiState(
     val format: WorkspacePackageExportFormat,
+    val includeStudyProgress: Boolean,
     val packagePreview: WorkspacePackageExportPreview?,
     val packageMetadataDraft: WorkspacePackageExportMetadataDraft,
     val packageCardSelectionTags: Set<String>,

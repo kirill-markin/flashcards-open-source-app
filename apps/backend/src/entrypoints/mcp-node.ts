@@ -4,14 +4,17 @@
  * concurrency guard (../mcp/standalone). docs/self-hosting.md lists its settings.
  */
 import { serve } from "@hono/node-server";
-import { createMcpHttpApp } from "../mcp/httpApp";
+import { getAuthConfig } from "../auth/config";
+import { createMcpApp } from "../mcp/httpApp";
 import { createStandaloneMcpGuard, loadStandaloneMcpConfig } from "../mcp/standalone";
 import { initializeBackendSentry } from "../observability/sentry";
 
 async function main(): Promise<void> {
   initializeBackendSentry("backend-api");
   const config = loadStandaloneMcpConfig(process.env);
-  const app = createMcpHttpApp(createStandaloneMcpGuard(config));
+  // Fails closed on the deployment switch, the auth mode and the local ID-token key before listening.
+  getAuthConfig();
+  const app = createMcpApp(createStandaloneMcpGuard(config));
   const port = Number.parseInt(process.env.PORT ?? "8082", 10);
   const hostname = process.env.MCP_BIND_HOST;
 

@@ -56,10 +56,11 @@ const swCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Mandhari",
-    subtitle: "Chagua mwonekano wa giza au angavu kwa programu.",
+    subtitle: "Chagua mwonekano wa giza au angavu, au fuata mfumo.",
     dark: "Giza",
     light: "Angavu",
-    premiumNote: "Mandhari angavu yamejumuishwa katika Premium. Chaguo lako lililohifadhiwa hurudi Premium ikiwa hai.",
+    system: "Mfumo",
+    premiumNote: "Chaguo za Angavu na Mfumo zimejumuishwa katika Premium. Chaguo lako lililohifadhiwa hurudi Premium ikiwa hai.",
   },
   accentColorSettings: {
     title: "Rangi ya msisitizo",
@@ -895,6 +896,8 @@ const swCatalog: TranslationCatalog = {
     subtitle: "Pakua kifurushi kinachohamishika cha nafasi hii ya kazi.",
     workspaceUnavailable: "Nafasi ya kazi haipatikani",
     ankiDeckNameLabel: "Jina la fungu",
+    ankiIncludeStudyProgress: "Jumuisha maendeleo ya kujifunza",
+    ankiIncludeStudyProgressDescription: "Huhamisha ratiba na historia ya marudio.",
     ankiEmptySelection: "Hakuna kadi za kuhamisha. Badilisha lebo ulizochagua au ongeza kadi.",
     packageDescription: "Angalia kadi zinazotumika, metadata, lebo na midia iliyorejelewa kabla ya kupakua.",
     packageExportSuccess: "Upakuaji wa {{filename}} umeanza.",
@@ -940,7 +943,7 @@ const swCatalog: TranslationCatalog = {
       start: "Anza kuingiza",
       invalidFile: "“{{file}}” si faili ya {{source}} inayoweza kutumika. Chagua faili ya {{formats}} isiyo tupu.",
       otherInvalidFile: "“{{file}}” si faili inayotumika. Chagua faili ya {{formats}} isiyo tupu.",
-      fileTooLarge: "“{{file}}” inazidi {{limit}} MiB. Chagua faili ndogo zaidi.",
+      fileTooLarge: "“{{file}}” inazidi {{limit}} MB. Chagua faili ndogo zaidi.",
       request: "Ingiza kadi kutoka {{source}} katika eneo hili la kazi.",
       otherRequest: "Ingiza kadi kutoka kwenye faili zilizoambatishwa katika eneo hili la kazi.",
       chatChanged: "Gumzo linalotumika limebadilika. Rudi kwenye maktaba uanze kuingiza tena.",
@@ -1347,6 +1350,10 @@ const swCatalog: TranslationCatalog = {
     title: "Kadi",
   },
   cardForm: {
+    status: {
+      active: "Inatumika",
+      suspended: "Imesitishwa",
+    },
     actions: {
       back: "Rudi",
       delete: "Futa kadi",
@@ -1548,6 +1555,8 @@ const swCatalog: TranslationCatalog = {
       attachmentsTooMany: "Ujumbe mmoja wa gumzo la AI unaweza kuwa na hadi faili na picha {{limit}}. Tuma zilizobaki kwenye ujumbe mwingine.",
       microphoneUnavailable: "Kurekodi kwa maikrofoni hakupatikani kwenye kivinjari hiki.",
     },
+    catalogDraftWaiting: "Ombi lako kutoka kwenye katalogi linasubiri. Tuma au futa rasimu hii ili kulifungua.",
+    catalogTopicPrompt: "Tengeneza seti ya kadi za kujifunza kuhusu {{topic}}.",
     composerPlaceholder: "Uliza kuhusu kadi, historia ya marudio, au ambatisha madokezo...",
     currentChatRecovered: "Gumzo hili limebadilishwa na jipya zaidi. Ujumbe wako bado uko kwenye kisanduku cha maandishi — utume tena.",
     customInstructions: {

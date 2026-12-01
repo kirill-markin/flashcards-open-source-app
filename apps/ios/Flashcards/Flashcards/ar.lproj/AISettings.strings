@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "نوع الملف غير مدعوم: .%@";
 "ai.attachment.error.cameraUnavailable" = "الكاميرا غير متوفرة على هذا الجهاز.";
 "ai.attachment.error.photoUnavailable" = "الوصول إلى الصور غير متاح على هذا الجهاز.";
-"ai.attachment.error.fileTooLarge" = "الملف كبير جدًا. يمكن أن يصل حجم الملفات إلى 30 ميجابايت كحد أقصى، والصور إلى 10 ميجابايت.";
+"ai.attachment.error.fileTooLarge" = "الملف كبير جدًا. يمكن أن يصل حجم الملفات إلى 100 ميجابايت كحد أقصى، والصور إلى 10 ميجابايت.";
 "ai.attachment.error.imageEncodeFailed" = "تعذر تجهيز الصورة المحددة.";
 "ai.attachment.error.imageDimensionsInvalid" = "تعذرت قراءة الصورة المحددة.";
 "ai.attachment.error.tooManyFiles" = "يمكن أن تتضمن الرسالة الواحدة 10 ملفات وصور كحد أقصى. أزل بعضها، ثم حاول مرة أخرى.";
@@ -756,6 +756,8 @@
 "settings.workspace.export.package.description" = "صدّر البطاقات النشطة والوسوم والوسائط المشار إليها كملف flashcards.zip.";
 "settings.workspace.export.package.previewing" = "جارٍ إنشاء المعاينة...";
 "settings.workspace.export.package.preview" = "معاينة تصدير الحزمة";
+"settings.workspace.export.anki.includeStudyProgress" = "تضمين تقدّم الدراسة";
+"settings.workspace.export.anki.includeStudyProgress.description" = "يُصدّر جدول المراجعات وسجلّها.";
 "settings.workspace.export.package.metadata.section" = "البيانات الوصفية";
 "settings.workspace.export.package.metadata.label" = "التسمية";
 "settings.workspace.export.package.metadata.author" = "المؤلف";
@@ -802,7 +804,7 @@
 "settings.workspace.import.aiImport.choose" = "اختر الملفات";
 "settings.workspace.import.aiImport.invalidFile" = "الملف «%1$@» ليس ملف تصدير صالحًا من %2$@. اختر ملف ‎%3$@ غير فارغ.";
 "settings.workspace.import.aiImport.invalidFileOther" = "الملف «%1$@» غير مدعوم. اختر ملف ‎%2$@ غير فارغ.";
-"settings.workspace.import.aiImport.fileTooLarge" = "يتجاوز حجم «%1$@» حد %2$d MiB. اختر ملف تصدير أصغر.";
+"settings.workspace.import.aiImport.fileTooLarge" = "يتجاوز حجم «%1$@» حد %2$d MB. اختر ملف تصدير أصغر.";
 "settings.workspace.import.aiImport.request" = "استورد البطاقات من %@ إلى مساحة العمل هذه.";
 "settings.workspace.import.aiImport.requestOther" = "استورد البطاقات من الملفات المرفقة إلى مساحة العمل هذه.";
 "settings.workspace.import.aiImport.waiting" = "بانتظار بدء الاستيراد…";
@@ -992,7 +994,8 @@
 "settings.theme.title" = "السمة";
 "settings.theme.dark" = "داكن";
 "settings.theme.light" = "فاتح";
-"settings.theme.premiumNote" = "السمة الفاتحة متاحة مع Premium. تعود سمتك المحفوظة عندما يكون Premium نشطًا.";
+"settings.theme.automatic" = "تلقائي";
+"settings.theme.premiumNote" = "خيارا «فاتح» و«تلقائي» متاحان مع Premium. تعود سمتك المحفوظة عندما يكون Premium نشطًا.";
 "settings.accentColor.title" = "لون التمييز";
 "settings.accentColor.default" = "الافتراضي";
 "settings.accentColor.blue" = "أزرق";

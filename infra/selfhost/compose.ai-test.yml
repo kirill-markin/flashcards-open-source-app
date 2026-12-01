@@ -10,7 +10,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.ai-test-provider
-    image: nibomo-selfhost-ai-test-provider:${NIBOMO_IMAGE_TAG:?}
+    image: nibomo-selfhost-ai-test-provider:${NIBOMO_IMAGE_TAG:-local}
     command: ["node", "/selfhost/ai-test-provider.mjs"]
     user: node
     read_only: true
@@ -33,14 +33,14 @@ services:
         condition: service_healthy
     environment:
       OPENAI_BASE_URL: http://ai-test-provider:8080/v1
-    networks: !override [internal, app, storage, ai-test]
+    networks: !override [database, storage, app, ai-test]
   worker:
     depends_on:
       ai-test-provider:
         condition: service_healthy
     environment:
       OPENAI_BASE_URL: http://ai-test-provider:8080/v1
-    networks: !override [internal, storage, ai-test]
+    networks: !override [database, storage, ai-test]
 
 networks:
   ai-test:

@@ -53,7 +53,8 @@ extension CloudSyncRunner {
         var acknowledgedReviewScheduleImpactingOperationCount = 0
 
         while true {
-            let outboxEntries = try self.database.loadOutboxEntries(workspaceId: workspaceId, limit: 100)
+            try Task.checkCancellation()
+            let outboxEntries = try self.database.outboxStore.claimNextPushBatch(workspaceId: workspaceId, limit: 100)
             if outboxEntries.isEmpty {
                 return CloudSyncResult(
                     appliedPullChangeCount: 0,
@@ -70,8 +71,10 @@ extension CloudSyncRunner {
                 )
             }
 
-            // Only the network call goes through the transport-failure catch so we don't
-            // double-bump attempt_count when handling per-operation rejections below.
+            // Claimed entries carry their dispatch state from before this request.
+            let newlyClaimedCleanupIds = Set(outboxEntries.filter { entry in
+                entry.operation.action == .deleteGuestDemo && !entry.guestDemoCleanupDispatched
+            }.map(\.operationId))
             let pushResponse: SyncPushResponse
             do {
                 pushResponse = try await self.transport.request(
@@ -93,29 +96,64 @@ extension CloudSyncRunner {
                     )
                 )
             } catch {
-                try self.database.markOutboxEntriesFailed(
-                    operationIds: outboxEntries.map(\.operationId),
-                    message: error.localizedDescription
-                )
+                try self.database.core.inTransaction {
+                    // Push authenticates before processing, and cleanup batches bypass transport retries.
+                    if (error as? CloudSyncError)?.statusCode == 401 {
+                        try self.database.outboxStore.releaseGuestDemoCleanupClaims(
+                            operationIds: newlyClaimedCleanupIds
+                        )
+                    }
+                    try self.database.markOutboxEntriesFailed(
+                        operationIds: outboxEntries.map(\.operationId),
+                        message: error.localizedDescription
+                    )
+                }
                 throw error
             }
 
-            let acknowledgedOperationIds = pushResponse.operations.compactMap { result -> String? in
+            let acknowledgedResults = pushResponse.operations.filter { result in
                 switch result.status {
                 case "applied", "ignored", "duplicate":
-                    return result.operationId
-                case "rejected":
-                    return nil
+                    return true
                 default:
-                    return nil
+                    return false
                 }
             }
             let rejectedResults = pushResponse.operations.filter { result in
                 result.status == "rejected"
             }
+            let rejectionMessage = rejectedResults.map { result in
+                let errorMessage = result.error ?? "Unknown rejection"
+                return "\(result.operationId): \(errorMessage)"
+            }.joined(separator: "; ")
+            if !rejectedResults.isEmpty {
+                let rejectedOperationIds = rejectedResults.map(\.operationId)
+                try self.database.core.inTransaction {
+                    try self.database.outboxStore.releaseGuestDemoCleanupClaims(
+                        operationIds: newlyClaimedCleanupIds.intersection(rejectedOperationIds)
+                    )
+                    try self.database.markOutboxEntriesFailed(operationIds: rejectedOperationIds, message: rejectionMessage)
+                }
+            }
 
-            if acknowledgedOperationIds.isEmpty == false {
-                let acknowledgedOperationIdSet = Set(acknowledgedOperationIds)
+            if !acknowledgedResults.isEmpty {
+                let acknowledgedOperationIdSet = Set(acknowledgedResults.map(\.operationId))
+                let canonicalStatusOperationIds = Set(acknowledgedResults
+                    .filter { $0.status == "duplicate" || $0.status == "ignored" }.map(\.operationId))
+                let canonicalStatusCardIds = Set(outboxEntries.compactMap { entry -> String? in
+                    guard canonicalStatusOperationIds.contains(entry.operationId),
+                          case .card(let payload) = entry.operation.payload, payload.status != nil else {
+                        return nil
+                    }
+                    return entry.operation.entityId
+                })
+                // Keep the receipts pending until their canonical eligibility can be read.
+                let canonicalEligibility = try await self.loadCanonicalCardReviewEligibility(
+                    cardIds: canonicalStatusCardIds,
+                    linkedSession: linkedSession,
+                    installationId: installationId,
+                    syncBasePath: syncBasePath
+                )
                 let acknowledgedReviewEventCount = outboxEntries.filter { entry in
                     acknowledgedOperationIdSet.contains(entry.operationId)
                         && entry.operation.entityType == .reviewEvent
@@ -123,23 +161,72 @@ extension CloudSyncRunner {
                 let acknowledgedReviewScheduleImpactingCount = outboxEntries.filter { entry in
                     acknowledgedOperationIdSet.contains(entry.operationId) && entry.reviewScheduleImpact
                 }.count
-                try self.database.deleteOutboxEntries(operationIds: acknowledgedOperationIds)
-                acknowledgedOperationCount += acknowledgedOperationIds.count
+                try self.database.core.inTransaction {
+                    try self.acknowledgePushOperations(
+                        workspaceId: workspaceId,
+                        entries: outboxEntries,
+                        results: acknowledgedResults,
+                        canonicalEligibility: canonicalEligibility
+                    )
+                    if acknowledgedReviewScheduleImpactingCount > 0 {
+                        try self.database.outboxStore.recordReviewScheduleChange(workspaceId: workspaceId)
+                    }
+                }
+                acknowledgedOperationCount += acknowledgedResults.count
                 acknowledgedReviewEventOperationCount += acknowledgedReviewEventCount
                 acknowledgedReviewScheduleImpactingOperationCount += acknowledgedReviewScheduleImpactingCount
             }
 
-            if rejectedResults.isEmpty == false {
-                let rejectionMessage = rejectedResults.map { result in
-                    let errorMessage = result.error ?? "Unknown rejection"
-                    return "\(result.operationId): \(errorMessage)"
-                }.joined(separator: "; ")
-                try self.database.markOutboxEntriesFailed(
-                    operationIds: rejectedResults.map(\.operationId),
-                    message: rejectionMessage
-                )
+            if !rejectedResults.isEmpty {
                 throw LocalStoreError.validation("Cloud sync rejected one or more operations: \(rejectionMessage)")
             }
+        }
+    }
+
+    private func acknowledgePushOperations(
+        workspaceId: String,
+        entries: [PersistedOutboxEntry],
+        results: [SyncOperationResult],
+        canonicalEligibility: [String: Bool]
+    ) throws {
+        let outbox = self.database.outboxStore
+        let cursor = try self.database.loadLastAppliedHotChangeId(workspaceId: workspaceId)
+        let resultsById = Dictionary(results.map { ($0.operationId, $0) }, uniquingKeysWith: { first, _ in first })
+        var eligibilityByCardId: [String: Bool] = [:]
+        for entry in entries {
+            guard let result = resultsById[entry.operationId],
+                  case .card(let payload) = entry.operation.payload,
+                  let status = payload.status else {
+                continue
+            }
+
+            let cardId = entry.operation.entityId
+            let hasUnpulledHotChange = (result.resultingHotChangeId ?? 0) > cursor
+            if !hasUnpulledHotChange {
+                // A losing or replayed edit can refer to a hot row this device already consumed.
+                try outbox.requireCardStatusHydration(workspaceId: workspaceId)
+            }
+            if let isReviewable = canonicalEligibility[cardId] {
+                // The read took place after every operation in this batch.
+                eligibilityByCardId[cardId] = isReviewable
+                continue
+            }
+            if hasUnpulledHotChange, result.status == "applied", entry.operation.statusOnly {
+                eligibilityByCardId[cardId] = status == .active
+                continue
+            }
+            if eligibilityByCardId[cardId] == nil {
+                eligibilityByCardId[cardId] = try outbox.pendingCardReviewEligibilityBaseline(
+                    workspaceId: workspaceId, cardId: cardId
+                )
+            }
+        }
+
+        try outbox.deleteOutboxEntries(operationIds: results.map(\.operationId))
+        for (cardId, isReviewable) in eligibilityByCardId {
+            try outbox.rebasePendingCardReviewEligibility(
+                workspaceId: workspaceId, cardId: cardId, isReviewable: isReviewable
+            )
         }
     }
 }

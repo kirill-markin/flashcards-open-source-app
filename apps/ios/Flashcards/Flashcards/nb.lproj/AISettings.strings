@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "Filtypen støttes ikke: .%@";
 "ai.attachment.error.cameraUnavailable" = "Kamera er ikke tilgjengelig på denne enheten.";
 "ai.attachment.error.photoUnavailable" = "Bildetilgang er ikke tilgjengelig på denne enheten.";
-"ai.attachment.error.fileTooLarge" = "Filen er for stor. Filer kan være på maksimalt 30 MB, og bilder på maksimalt 10 MB.";
+"ai.attachment.error.fileTooLarge" = "Filen er for stor. Filer kan være på maksimalt 100 MB, og bilder på maksimalt 10 MB.";
 "ai.attachment.error.imageEncodeFailed" = "Kunne ikke klargjøre det valgte bildet.";
 "ai.attachment.error.imageDimensionsInvalid" = "Kunne ikke lese det valgte bildet.";
 "ai.attachment.error.tooManyFiles" = "En melding kan inneholde maksimalt 10 filer og bilder. Fjern noen av dem, og prøv igjen.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "Eksporter aktive kort, tagger og refererte medier som flashcards.zip.";
 "settings.workspace.export.package.previewing" = "Forhåndsviser...";
 "settings.workspace.export.package.preview" = "Forhåndsvis pakkeeksport";
+"settings.workspace.export.anki.includeStudyProgress" = "Inkluder læringsfremdrift";
+"settings.workspace.export.anki.includeStudyProgress.description" = "Eksporterer tidsplanen og historikken for repetisjoner.";
 "settings.workspace.export.package.metadata.section" = "Metadata";
 "settings.workspace.export.package.metadata.label" = "Etikett";
 "settings.workspace.export.package.metadata.author" = "Forfatter";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "Velg filer";
 "settings.workspace.import.aiImport.invalidFile" = "«%1$@» er ikke en brukbar eksportfil fra %2$@. Velg en %3$@-fil som ikke er tom.";
 "settings.workspace.import.aiImport.invalidFileOther" = "«%1$@» er ikke en støttet fil. Velg en %2$@-fil som ikke er tom.";
-"settings.workspace.import.aiImport.fileTooLarge" = "«%1$@» er større enn %2$d MiB. Velg en mindre eksportfil.";
+"settings.workspace.import.aiImport.fileTooLarge" = "«%1$@» er større enn %2$d MB. Velg en mindre eksportfil.";
 "settings.workspace.import.aiImport.request" = "Importer kort fra %@ til dette arbeidsområdet.";
 "settings.workspace.import.aiImport.requestOther" = "Importer kort fra de vedlagte filene til dette arbeidsområdet.";
 "settings.workspace.import.aiImport.waiting" = "Venter på å starte importen…";
@@ -964,7 +966,8 @@
 "settings.theme.title" = "Tema";
 "settings.theme.dark" = "Mørkt";
 "settings.theme.light" = "Lyst";
-"settings.theme.premiumNote" = "Lyst tema er tilgjengelig med Premium. Det lagrede temaet kommer tilbake når Premium er aktivt.";
+"settings.theme.automatic" = "Automatisk";
+"settings.theme.premiumNote" = "Lyst og Automatisk er tilgjengelige med Premium. Det lagrede temaet kommer tilbake når Premium er aktivt.";
 "settings.accentColor.title" = "Aksentfarge";
 "settings.accentColor.default" = "Standard";
 "settings.accentColor.blue" = "Blå";

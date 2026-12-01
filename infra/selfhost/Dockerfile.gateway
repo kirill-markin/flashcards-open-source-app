@@ -1,24 +1,13 @@
-# Builds the web app once (it derives api./auth. from its own app. host at runtime) and serves it
-# from a pinned Caddy that also routes the api. and auth. hosts.
-FROM node:24.22.3-alpine AS web
-# The web app imports shared scheduling and pricing modules from apps/backend/src, whose type
-# imports resolve against the backend's own dependencies.
-WORKDIR /src/apps/backend
-COPY apps/backend/package.json apps/backend/package-lock.json ./
-RUN npm ci --ignore-scripts
-COPY apps/backend/tsconfig.json ./
-COPY apps/backend/src/ src/
+FROM node:24.22.3-alpine AS builder
 WORKDIR /src/apps/web
 COPY apps/web/package.json apps/web/package-lock.json ./
-RUN npm ci --ignore-scripts
+RUN npm ci
 COPY apps/web/ ./
-# Vite copies public/ files with the checkout's modes (0600 under a strict umask), which the non-root
-# Caddy user could not serve; give the output fixed world-readable modes.
+COPY apps/backend/src/ ../backend/src/
+# Vite copies public/ with the checkout's modes (0600 under a strict umask); give the output fixed
+# world-readable modes so the served files never depend on the operator's umask.
 RUN npm run build && chmod -R u=rwX,go=rX dist
 
-FROM caddy:2.10.2-alpine
-COPY --chmod=0444 infra/selfhost/Caddyfile /etc/caddy/Caddyfile
-COPY --from=web /src/apps/web/dist /srv/web
-RUN mkdir -p /data /config && chown -R 1001:1001 /data /config
-USER 1001:1001
-EXPOSE 8080
+FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+COPY infra/selfhost/Caddyfile /etc/caddy/Caddyfile
+COPY --from=builder /src/apps/web/dist/ /srv/web/

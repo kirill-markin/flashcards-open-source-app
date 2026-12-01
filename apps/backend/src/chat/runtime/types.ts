@@ -54,6 +54,7 @@ export type StartPersistedChatRunParams = Readonly<{
   turnInput: ReadonlyArray<ContentPart>;
   browserGuestTrial?: BrowserGuestTrialContext;
   generatedImageEligible: boolean;
+  keyedSandboxSql: boolean;
   customInstructions: string | null;
   beforeSendingGuestInstructions?: () => Promise<void>;
   clientPlatform: ProductAnalyticsClientReportablePlatform | null;

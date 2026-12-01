@@ -157,6 +157,15 @@ struct CloudSyncRunner {
             )
         )
 
+        syncResult = syncResult.merging(
+            try await self.hydrateCardStatusesIfNeeded(
+                linkedSession: linkedSession,
+                workspaceId: workspaceId,
+                installationId: installationId,
+                syncBasePath: syncBasePath
+            )
+        )
+
         return syncResult
     }
 }

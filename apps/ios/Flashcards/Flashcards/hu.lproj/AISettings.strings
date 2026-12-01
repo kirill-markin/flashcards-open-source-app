@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "Nem támogatott fájltípus: .%@";
 "ai.attachment.error.cameraUnavailable" = "A kamera ezen az eszközön nem érhető el.";
 "ai.attachment.error.photoUnavailable" = "A fotóhozzáférés ezen az eszközön nem érhető el.";
-"ai.attachment.error.fileTooLarge" = "A fájl túl nagy. A fájlok legfeljebb 30 MB-osak, a képek legfeljebb 10 MB-osak lehetnek.";
+"ai.attachment.error.fileTooLarge" = "A fájl túl nagy. A fájlok legfeljebb 100 MB-osak, a képek legfeljebb 10 MB-osak lehetnek.";
 "ai.attachment.error.imageEncodeFailed" = "Nem sikerült előkészíteni a kiválasztott fotót.";
 "ai.attachment.error.imageDimensionsInvalid" = "Nem sikerült beolvasni a kiválasztott fotót.";
 "ai.attachment.error.tooManyFiles" = "Egy üzenet legfeljebb 10 fájlt és képet tartalmazhat. Távolíts el közülük néhányat, majd próbáld újra.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "Aktív kártyák, címkék és hivatkozott média exportálása flashcards.zip fájlként.";
 "settings.workspace.export.package.previewing" = "Előnézet készítése…";
 "settings.workspace.export.package.preview" = "Csomagexport előnézete";
+"settings.workspace.export.anki.includeStudyProgress" = "Tanulási haladás belefoglalása";
+"settings.workspace.export.anki.includeStudyProgress.description" = "Exportálja az ismétlések ütemezését és előzményeit.";
 "settings.workspace.export.package.metadata.section" = "Metaadatok";
 "settings.workspace.export.package.metadata.label" = "Címke";
 "settings.workspace.export.package.metadata.author" = "Szerző";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "Fájlok kiválasztása";
 "settings.workspace.import.aiImport.invalidFile" = "A(z) „%1$@” nem használható %2$@-exportfájl. Válassz egy nem üres %3$@ fájlt.";
 "settings.workspace.import.aiImport.invalidFileOther" = "A(z) „%1$@” nem támogatott fájl. Válassz egy nem üres %2$@ fájlt.";
-"settings.workspace.import.aiImport.fileTooLarge" = "A(z) „%1$@” nagyobb, mint %2$d MiB. Válassz kisebb exportfájlt.";
+"settings.workspace.import.aiImport.fileTooLarge" = "A(z) „%1$@” nagyobb, mint %2$d MB. Válassz kisebb exportfájlt.";
 "settings.workspace.import.aiImport.request" = "Importáld a kártyákat a(z) %@ alkalmazásból ebbe a munkaterületbe.";
 "settings.workspace.import.aiImport.requestOther" = "Importáld a kártyákat a csatolt fájlokból ebbe a munkaterületbe.";
 "settings.workspace.import.aiImport.waiting" = "Várakozás az importálás indítására…";
@@ -964,7 +966,8 @@
 "settings.theme.title" = "Téma";
 "settings.theme.dark" = "Sötét";
 "settings.theme.light" = "Világos";
-"settings.theme.premiumNote" = "A világos téma a Premium része. A mentett téma visszatér, amikor a Premium aktív.";
+"settings.theme.automatic" = "Automatikus";
+"settings.theme.premiumNote" = "A Világos és az Automatikus beállítás a Premium része. A mentett téma visszatér, amikor a Premium aktív.";
 "settings.accentColor.title" = "Kiemelőszín";
 "settings.accentColor.default" = "Alapértelmezett";
 "settings.accentColor.blue" = "Kék";

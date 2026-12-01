@@ -56,10 +56,11 @@ const deCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Design",
-    subtitle: "Wähle ein dunkles oder helles Erscheinungsbild für die App.",
+    subtitle: "Wähle ein dunkles oder helles Erscheinungsbild oder folge dem System.",
     dark: "Dunkel",
     light: "Hell",
-    premiumNote: "Das helle Design ist in Premium enthalten. Deine gespeicherte Auswahl gilt wieder, sobald Premium aktiv ist.",
+    system: "System",
+    premiumNote: "Hell und System sind in Premium enthalten. Deine gespeicherte Auswahl gilt wieder, sobald Premium aktiv ist.",
   },
   accentColorSettings: {
     title: "Akzentfarbe",
@@ -895,6 +896,8 @@ const deCatalog: TranslationCatalog = {
     subtitle: "Lade ein portables Paket für diesen Arbeitsbereich herunter.",
     workspaceUnavailable: "Arbeitsbereich ist nicht verfügbar",
     ankiDeckNameLabel: "Stapelname",
+    ankiIncludeStudyProgress: "Lernfortschritt einschließen",
+    ankiIncludeStudyProgressDescription: "Exportiert den Zeitplan und den Verlauf der Wiederholungen.",
     ankiEmptySelection: "Es gibt keine Karten zum Exportieren. Ändere die Tag-Auswahl oder füge Karten hinzu.",
     packageDescription: "Prüfe aktive Karten, Metadaten, Tags und referenzierte Medien vor dem Download.",
     packageExportSuccess: "Der Download von {{filename}} wurde gestartet.",
@@ -940,7 +943,7 @@ const deCatalog: TranslationCatalog = {
       start: "Import starten",
       invalidFile: "„{{file}}“ ist kein nutzbarer {{source}}-Export. Wähle eine nicht leere {{formats}}-Datei.",
       otherInvalidFile: "„{{file}}“ ist keine unterstützte Datei. Wähle eine nicht leere {{formats}}-Datei.",
-      fileTooLarge: "„{{file}}“ ist größer als {{limit}} MiB. Wähle einen kleineren Export.",
+      fileTooLarge: "„{{file}}“ ist größer als {{limit}} MB. Wähle einen kleineren Export.",
       request: "Importiere Karten aus {{source}} in diesen Arbeitsbereich.",
       otherRequest: "Importiere Karten aus den angehängten Dateien in diesen Arbeitsbereich.",
       chatChanged: "Der aktive Chat hat sich geändert. Kehre zur Bibliothek zurück und starte den Import erneut.",
@@ -1347,6 +1350,10 @@ const deCatalog: TranslationCatalog = {
     title: "Karten",
   },
   cardForm: {
+    status: {
+      active: "Aktiv",
+      suspended: "Ausgesetzt",
+    },
     actions: {
       back: "Zurück",
       delete: "Karte löschen",
@@ -1548,6 +1555,8 @@ const deCatalog: TranslationCatalog = {
       attachmentsTooMany: "Eine Nachricht im AI-Chat kann höchstens {{limit}} Dateien und Bilder enthalten. Sende den Rest in einer weiteren Nachricht.",
       microphoneUnavailable: "Mikrofonaufnahme ist in diesem Browser nicht verfügbar.",
     },
+    catalogDraftWaiting: "Deine Anfrage aus dem Katalog wartet. Sende oder lösche diesen Entwurf, um sie zu öffnen.",
+    catalogTopicPrompt: "Erstelle einen Karteikartenstapel zum Thema {{topic}}.",
     composerPlaceholder: "Frage nach Karten, Wiederholungsverlauf oder hänge Notizen an...",
     currentChatRecovered: "Dieser Chat wurde durch einen neueren ersetzt. Deine Nachricht steht noch im Eingabefeld – sende sie erneut.",
     customInstructions: {

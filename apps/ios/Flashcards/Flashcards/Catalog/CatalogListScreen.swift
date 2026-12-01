@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 private let catalogStringsTableName: String = "Foundation"
 private let catalogDeckRowCoverSize: CGFloat = 56
@@ -7,29 +8,28 @@ private let catalogDeckRowCoverSize: CGFloat = 56
 struct CatalogListScreen: View {
     @Environment(FlashcardsStore.self) private var store: FlashcardsStore
     @Environment(CatalogIndexStore.self) private var catalog: CatalogIndexStore
+    @Environment(AppNavigationModel.self) private var navigation: AppNavigationModel
     @Environment(\.locale) private var locale
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.colorScheme) private var colorScheme: ColorScheme
 
     @State private var searchText: String = ""
     @State private var isSearchPresented: Bool = false
     /// Nil until the person picks a language, so the default follows the loaded index.
-    @State private var languageChoice: CatalogLanguageFilter? = nil
+    @State private var languageChoice: CatalogLanguageChoice? = nil
     @State private var sortOrder: CatalogSortOrder = .relevance
     #if targetEnvironment(macCatalyst)
+    @Environment(\.macWindowPresentation) private var macWindowPresentation
     @State private var isOptionsPopoverPresented: Bool = false
     #endif
-
-    private var defaultLanguageFilter: CatalogLanguageFilter {
-        defaultCatalogLanguageFilter(
-            languageCodes: self.catalog.languageCodes,
-            appLocaleIdentifier: currentAppUILocaleIdentifier()
-        )
-    }
 
     private func matchingDecks() -> [CatalogBrowseIndexDeck] {
         catalogDecksMatching(
             listedDecks: self.catalog.listedDecks,
-            languageFilter: self.languageChoice ?? self.defaultLanguageFilter,
+            languageFilter: self.catalog.languages.effectiveFilter(
+                choice: self.languageChoice,
+                appLocaleIdentifier: currentAppUILocaleIdentifier()
+            ),
             searchText: self.searchText,
             sortOrder: self.sortOrder
         )
@@ -49,11 +49,12 @@ struct CatalogListScreen: View {
 
     var body: some View {
         let visibleDecks = self.matchingDecks()
+        let topic = self.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         List {
             if self.catalog.index == nil {
                 self.indexUnavailableContent
             } else {
-                self.indexContent(visibleDecks: visibleDecks)
+                self.indexContent(visibleDecks: visibleDecks, topic: topic)
             }
         }
         .listStyle(.insetGrouped)
@@ -78,6 +79,11 @@ struct CatalogListScreen: View {
         #endif
         .refreshable {
             await self.revalidate()
+        }
+        .onChange(of: self.catalog.languages) { _, languages in
+            if let choice = self.languageChoice {
+                self.languageChoice = languages.resolvedChoice(choice)
+            }
         }
         .task {
             await self.catalog.loadCachedIndexIfNeeded()
@@ -108,17 +114,25 @@ struct CatalogListScreen: View {
                 .accessibilityIdentifier(UITestIdentifier.catalogListRetryButton)
             }
         } else {
-            HStack(spacing: 12) {
-                ProgressView()
-                Text(String(localized: "catalog.list.loading", table: catalogStringsTableName))
-                    .foregroundStyle(.secondary)
-            }
+            self.loadingRow
+        }
+    }
+
+    private var loadingRow: some View {
+        HStack(spacing: 12) {
+            ProgressView()
+            Text(String(localized: "catalog.list.loading", table: catalogStringsTableName))
+                .foregroundStyle(.secondary)
         }
     }
 
     @ViewBuilder
-    private func indexContent(visibleDecks: [CatalogBrowseIndexDeck]) -> some View {
-        if let failureMessage = self.catalog.failureMessage {
+    private func indexContent(visibleDecks: [CatalogBrowseIndexDeck], topic: String) -> some View {
+        if self.catalog.isRefreshing {
+            Section {
+                self.loadingRow
+            }
+        } else if let failureMessage = self.catalog.failureMessage {
             Section {
                 Label(
                     String(localized: "catalog.list.refresh_failed", table: catalogStringsTableName),
@@ -131,7 +145,15 @@ struct CatalogListScreen: View {
         }
 
         Section {
-            if self.catalog.listedDecks.isEmpty {
+            ForEach(visibleDecks) { deck in
+                NavigationLink(value: LibraryNavigationDestination.catalogDeck(deck)) {
+                    CatalogDeckRow(deck: deck)
+                }
+                .accessibilityIdentifier(UITestIdentifier.catalogListDeckRow)
+            }
+            if topic.isEmpty == false {
+                self.createAIDeckButton(topic: topic, resultCount: visibleDecks.count)
+            } else if self.catalog.listedDecks.isEmpty {
                 ContentUnavailableView(
                     String(localized: "catalog.list.empty.title", table: catalogStringsTableName),
                     systemImage: "books.vertical"
@@ -142,23 +164,56 @@ struct CatalogListScreen: View {
                     systemImage: "magnifyingglass",
                     description: Text(String(localized: "catalog.list.no_matches.description", table: catalogStringsTableName))
                 )
-            } else {
-                ForEach(visibleDecks) { deck in
-                    NavigationLink(value: LibraryNavigationDestination.catalogDeck(deck)) {
-                        CatalogDeckRow(deck: deck)
-                    }
-                    .accessibilityIdentifier(UITestIdentifier.catalogListDeckRow)
-                }
             }
         }
+    }
+
+    private func createAIDeckButton(topic: String, resultCount: Int) -> some View {
+        Button {
+            #if targetEnvironment(macCatalyst)
+            guard let originatingScene = self.macWindowPresentation?.windowScene else { return }
+            #else
+            let originatingScene: UIWindowScene? = nil
+            #endif
+            self.navigation.openCatalogAIDeck(
+                prompt: String(localized: "catalog.list.ai_deck.prompt \(topic)", table: catalogStringsTableName),
+                resultCount: resultCount,
+                originatingScene: originatingScene,
+                accessContext: self.store.aiChatStore.currentCatalogDeckAccessContext()
+            )
+        } label: {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "sparkles")
+                    .font(.title2)
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: catalogDeckRowCoverSize, height: catalogDeckRowCoverSize)
+                    .background(
+                        Color.accentColor.opacity(0.12),
+                        in: RoundedRectangle(cornerRadius: catalogDeckRowCoverSize / 5.6, style: .continuous)
+                    )
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(String(localized: "catalog.list.ai_deck.title", table: catalogStringsTableName))
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    Text(String(localized: "catalog.list.ai_deck.description", table: catalogStringsTableName))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier(UITestIdentifier.catalogListAIDeckButton)
+        .disabled(self.navigation.canOpenCatalogAIDeck == false)
     }
 
     @ViewBuilder
     private var optionPickers: some View {
         CatalogLanguagePicker(
             languageChoice: self.$languageChoice,
-            defaultLanguageFilter: self.defaultLanguageFilter,
-            languageCodes: self.catalog.languageCodes,
+            catalog: self.catalog,
             locale: self.locale
         )
         .pickerStyle(.menu)
@@ -185,7 +240,7 @@ struct CatalogListScreen: View {
                             .formStyle(.grouped)
                             .frame(width: 340, height: 170)
                             .environment(\.locale, self.locale)
-                            .tint(self.store.displayedAccountAccentColor.color)
+                            .tint(self.store.displayedAccountAccentColor(colorScheme: self.colorScheme).color)
                         }
                     }
                 )
@@ -242,24 +297,29 @@ struct CatalogListScreen: View {
     }
 }
 
-/// Takes the screen's state binding itself: the Mac options popover is hosted outside the screen,
-/// and only a state binding read here refreshes the shown choice there.
+/// The Mac options popover is hosted outside the screen, so it observes the selection and index here.
 private struct CatalogLanguagePicker: View {
-    @Binding var languageChoice: CatalogLanguageFilter?
-    let defaultLanguageFilter: CatalogLanguageFilter
-    let languageCodes: [String]
+    @Binding var languageChoice: CatalogLanguageChoice?
+    let catalog: CatalogIndexStore
     let locale: Locale
 
     var body: some View {
+        let languages = self.catalog.languages
+        let appLocaleIdentifier = currentAppUILocaleIdentifier()
+        let filter = languages.effectiveFilter(choice: self.languageChoice, appLocaleIdentifier: appLocaleIdentifier)
+        let options = languages.sortedOptions(
+            including: filter,
+            locale: appLocaleIdentifier.map { Locale(identifier: $0) } ?? self.locale
+        )
         Picker(selection: Binding(
-            get: { self.languageChoice ?? self.defaultLanguageFilter },
-            set: { self.languageChoice = $0 }
+            get: { filter },
+            set: { self.languageChoice = self.catalog.languages.resolvedChoice(languages.choice(for: $0)) }
         )) {
             Text(String(localized: "catalog.list.language.all", table: catalogStringsTableName))
                 .tag(CatalogLanguageFilter.allLanguages)
-            ForEach(self.languageCodes, id: \.self) { code in
-                Text(catalogLanguageDisplayName(code: code, locale: self.locale))
-                    .tag(CatalogLanguageFilter.language(code: code))
+            ForEach(options, id: \.code) { option in
+                Text(option.name)
+                    .tag(CatalogLanguageFilter.language(code: option.code))
             }
         } label: {
             Label(String(localized: "catalog.list.language.title", table: catalogStringsTableName), systemImage: "globe")

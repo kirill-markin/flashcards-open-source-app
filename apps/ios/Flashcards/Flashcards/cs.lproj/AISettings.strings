@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "Nepodporovaný typ souboru: .%@";
 "ai.attachment.error.cameraUnavailable" = "Fotoaparát není na tomto zařízení dostupný.";
 "ai.attachment.error.photoUnavailable" = "Přístup k fotkám není na tomto zařízení dostupný.";
-"ai.attachment.error.fileTooLarge" = "Soubor je příliš velký. Soubory mohou mít nejvýše 30 MB a obrázky nejvýše 10 MB.";
+"ai.attachment.error.fileTooLarge" = "Soubor je příliš velký. Soubory mohou mít nejvýše 100 MB a obrázky nejvýše 10 MB.";
 "ai.attachment.error.imageEncodeFailed" = "Vybranou fotku se nepodařilo připravit.";
 "ai.attachment.error.imageDimensionsInvalid" = "Vybranou fotku se nepodařilo přečíst.";
 "ai.attachment.error.tooManyFiles" = "Zpráva může obsahovat nejvýše 10 souborů a obrázků. Některé odeberte a zkuste to znovu.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "Exportovat aktivní kartičky, štítky a odkazovaná média jako flashcards.zip.";
 "settings.workspace.export.package.previewing" = "Načítání náhledu…";
 "settings.workspace.export.package.preview" = "Náhled exportu balíčku";
+"settings.workspace.export.anki.includeStudyProgress" = "Zahrnout pokrok ve studiu";
+"settings.workspace.export.anki.includeStudyProgress.description" = "Exportuje plán a historii opakování.";
 "settings.workspace.export.package.metadata.section" = "Metadata";
 "settings.workspace.export.package.metadata.label" = "Označení";
 "settings.workspace.export.package.metadata.author" = "Autor";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "Vybrat soubory";
 "settings.workspace.import.aiImport.invalidFile" = "„%1$@“ není použitelný export z aplikace %2$@. Vyberte neprázdný soubor %3$@.";
 "settings.workspace.import.aiImport.invalidFileOther" = "„%1$@“ není podporovaný soubor. Vyberte neprázdný soubor %2$@.";
-"settings.workspace.import.aiImport.fileTooLarge" = "„%1$@“ překračuje %2$d MiB. Vyberte menší export.";
+"settings.workspace.import.aiImport.fileTooLarge" = "„%1$@“ překračuje %2$d MB. Vyberte menší export.";
 "settings.workspace.import.aiImport.request" = "Importuj kartičky z aplikace %@ do tohoto pracovního prostoru.";
 "settings.workspace.import.aiImport.requestOther" = "Importuj kartičky z přiložených souborů do tohoto pracovního prostoru.";
 "settings.workspace.import.aiImport.waiting" = "Čeká se na zahájení importu…";
@@ -964,7 +966,8 @@
 "settings.theme.title" = "Motiv";
 "settings.theme.dark" = "Tmavý";
 "settings.theme.light" = "Světlý";
-"settings.theme.premiumNote" = "Světlý motiv je dostupný s Premium. Uložený motiv se vrátí, jakmile bude Premium aktivní.";
+"settings.theme.automatic" = "Automaticky";
+"settings.theme.premiumNote" = "Možnosti Světlý a Automaticky jsou dostupné s Premium. Uložený motiv se vrátí, jakmile bude Premium aktivní.";
 "settings.accentColor.title" = "Barva zvýraznění";
 "settings.accentColor.default" = "Výchozí";
 "settings.accentColor.blue" = "Modrá";

@@ -56,10 +56,11 @@ const teCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "థీమ్",
-    subtitle: "యాప్ కోసం ముదురు లేదా లేత రూపాన్ని ఎంచుకోండి.",
+    subtitle: "ముదురు లేదా లేత రూపాన్ని ఎంచుకోండి, లేదా సిస్టమ్‌ను అనుసరించండి.",
     dark: "ముదురు",
     light: "లేత",
-    premiumNote: "లేత థీమ్ Premiumలో ఉంది. Premium సక్రియంగా ఉన్నప్పుడు మీరు సేవ్ చేసిన ఎంపిక తిరిగి వస్తుంది.",
+    system: "సిస్టమ్",
+    premiumNote: "లేత, సిస్టమ్ ఎంపికలు Premiumలో ఉన్నాయి. Premium సక్రియంగా ఉన్నప్పుడు మీరు సేవ్ చేసిన ఎంపిక తిరిగి వస్తుంది.",
   },
   accentColorSettings: {
     title: "ప్రధాన రంగు",
@@ -895,6 +896,8 @@ const teCatalog: TranslationCatalog = {
     subtitle: "ఈ వర్క్‌స్పేస్ కోసం పోర్టబుల్ ప్యాకేజీని డౌన్‌లోడ్ చేయండి.",
     workspaceUnavailable: "వర్క్‌స్పేస్ అందుబాటులో లేదు",
     ankiDeckNameLabel: "డెక్ పేరు",
+    ankiIncludeStudyProgress: "అధ్యయన పురోగతిని చేర్చండి",
+    ankiIncludeStudyProgressDescription: "పునశ్చరణ షెడ్యూల్‌ను, చరిత్రను ఎగుమతి చేస్తుంది.",
     ankiEmptySelection: "ఎగుమతి చేయడానికి కార్డ్‌లు లేవు. ఎంచుకున్న ట్యాగ్‌లను మార్చండి లేదా కార్డ్‌లను జోడించండి.",
     packageDescription: "డౌన్‌లోడ్ చేసే ముందు సక్రియ కార్డులు, మెటాడేటా, ట్యాగ్‌లు, సూచించిన మీడియాను ప్రివ్యూ చూడండి.",
     packageExportSuccess: "{{filename}} డౌన్‌లోడ్ ప్రారంభమైంది.",
@@ -940,7 +943,7 @@ const teCatalog: TranslationCatalog = {
       start: "దిగుమతి ప్రారంభించండి",
       invalidFile: "“{{file}}” ఉపయోగించగల {{source}} ఎగుమతి ఫైల్ కాదు. ఖాళీగా లేని {{formats}} ఫైల్‌ను ఎంచుకోండి.",
       otherInvalidFile: "“{{file}}” మద్దతు ఉన్న ఫైల్ కాదు. ఖాళీగా లేని {{formats}} ఫైల్‌ను ఎంచుకోండి.",
-      fileTooLarge: "“{{file}}” పరిమాణం {{limit}} MiB మించిపోయింది. చిన్న ఎగుమతి ఫైల్‌ను ఎంచుకోండి.",
+      fileTooLarge: "“{{file}}” పరిమాణం {{limit}} MB మించిపోయింది. చిన్న ఎగుమతి ఫైల్‌ను ఎంచుకోండి.",
       request: "{{source}} నుంచి కార్డులను ఈ వర్క్‌స్పేస్‌లోకి దిగుమతి చేయండి.",
       otherRequest: "జతచేసిన ఫైళ్ల నుంచి కార్డులను ఈ వర్క్‌స్పేస్‌లోకి దిగుమతి చేయండి.",
       chatChanged: "సక్రియ చాట్ మారింది. లైబ్రరీకి తిరిగి వెళ్లి దిగుమతిని మళ్లీ ప్రారంభించండి.",
@@ -1347,6 +1350,10 @@ const teCatalog: TranslationCatalog = {
     title: "కార్డులు",
   },
   cardForm: {
+    status: {
+      active: "సక్రియం",
+      suspended: "నిలిపివేయబడింది",
+    },
     actions: {
       back: "వెనక్కి",
       delete: "కార్డు తొలగించు",
@@ -1548,6 +1555,8 @@ const teCatalog: TranslationCatalog = {
       attachmentsTooMany: "AI చాట్‌లోని ఒక సందేశంలో గరిష్ఠంగా {{limit}} ఫైల్‌లు, చిత్రాలు జోడించవచ్చు. మిగిలినవాటిని మరో సందేశంలో పంపండి.",
       microphoneUnavailable: "ఈ బ్రౌజర్‌లో మైక్రోఫోన్ రికార్డింగ్ అందుబాటులో లేదు.",
     },
+    catalogDraftWaiting: "కేటలాగ్ నుంచి వచ్చిన మీ అభ్యర్థన వేచి ఉంది. దాన్ని తెరవడానికి ఈ చిత్తుప్రతిని పంపండి లేదా తొలగించండి.",
+    catalogTopicPrompt: "{{topic}} గురించి ఫ్లాష్‌కార్డుల సముదాయాన్ని తయారు చేయి.",
     composerPlaceholder: "కార్డులు, పునశ్చరణ చరిత్ర గురించి అడగండి లేదా నోట్స్‌ను జోడించండి...",
     currentChatRecovered: "ఈ చాట్ స్థానంలో కొత్త చాట్ వచ్చింది. మీ సందేశం ఇంకా టెక్స్ట్ బాక్స్‌లోనే ఉంది — మళ్లీ పంపండి.",
     customInstructions: {

@@ -42,6 +42,8 @@ import type {
 
 const defaultCardsQueryPageSize = 50;
 const maximumCardsQuerySortCount = 3;
+const activeWorkspaceCardsSelect = `${CARD_SELECT} WHERE workspace_id = $1 AND deleted_at IS NULL`;
+const cardCreationOrder = "ORDER BY created_at DESC, card_id ASC";
 const cardSearchExpressionFactories: ReadonlyArray<SearchTokenClauseFactory> = [
   (paramIndex) => `lower(normalize(front_text || ' ' || back_text, NFC)) LIKE $${paramIndex}`,
   (paramIndex) => `EXISTS (SELECT 1 FROM unnest(tags) AS tag WHERE lower(normalize(tag, NFC)) LIKE $${paramIndex})`,
@@ -382,15 +384,60 @@ export async function listCardsInExecutor(
   workspaceId: string,
 ): Promise<ReadonlyArray<Card>> {
   const result = await executor.query<CardRow>(
-    [
-      CARD_SELECT,
-      "WHERE workspace_id = $1 AND deleted_at IS NULL",
-      "ORDER BY created_at DESC, card_id ASC",
-    ].join(" "),
+    `${activeWorkspaceCardsSelect} ${cardCreationOrder}`,
     [workspaceId],
   );
 
   return result.rows.map(mapCard);
+}
+
+export async function listCardsByIdsInExecutor(
+  executor: DatabaseExecutor,
+  workspaceId: string,
+  cardIds: ReadonlyArray<string>,
+): Promise<ReadonlyArray<Card>> {
+  const result = await executor.query<CardRow>(
+    `${activeWorkspaceCardsSelect} AND card_id = ANY($2::uuid[]) ${cardCreationOrder}`,
+    [workspaceId, cardIds],
+  );
+
+  return result.rows.map(mapCard);
+}
+
+export async function listCardsByIdsIfPageCursorIsExact(
+  userId: string,
+  workspaceId: string,
+  cardIds: ReadonlyArray<string>,
+): Promise<ReadonlyArray<Card> | null> {
+  return transactionWithWorkspaceScopeReadOnly({ userId, workspaceId }, async (executor) => {
+    if (cardIds.length === 0) {
+      return [];
+    }
+
+    const cards = await listCardsByIdsInExecutor(executor, workspaceId, cardIds);
+    if (cards.length === 0) {
+      return cards;
+    }
+
+    // Page cursors serialize created_at at millisecond precision. A peer
+    // within a candidate's millisecond can make the next page skip that card.
+    const result = await executor.query<{ has_submillisecond_times: boolean }>(
+      [
+        "SELECT EXISTS (",
+        "SELECT 1 FROM unnest($2::timestamptz[]) AS cursor_value(created_at)",
+        "CROSS JOIN LATERAL (",
+        "SELECT peer.created_at FROM content.cards AS peer",
+        "WHERE peer.workspace_id = $1 AND peer.deleted_at IS NULL",
+        "AND peer.created_at > cursor_value.created_at",
+        "ORDER BY peer.created_at ASC LIMIT 1",
+        ") AS peer",
+        "WHERE peer.created_at < cursor_value.created_at + interval '1 millisecond'",
+        ") AS has_submillisecond_times",
+      ].join(" "),
+      [workspaceId, [...new Set(cards.map((card) => card.createdAt))]],
+    );
+    return result.rows[0].has_submillisecond_times ? null : cards;
+  });
 }
 
 export async function listCards(userId: string, workspaceId: string): Promise<ReadonlyArray<Card>> {
@@ -572,7 +619,7 @@ export async function summarizeDeckState(userId: string, workspaceId: string): P
     [
       "SELECT",
       "COUNT(*)::int AS total_cards,",
-      "COUNT(*) FILTER (WHERE due_at IS NULL OR due_at <= now())::int AS due_cards,",
+      "COUNT(*) FILTER (WHERE status = 'active' AND (due_at IS NULL OR due_at <= now()))::int AS due_cards,",
       "COUNT(*) FILTER (WHERE reps = 0 AND lapses = 0)::int AS new_cards,",
       "COUNT(*) FILTER (WHERE reps > 0 OR lapses > 0)::int AS reviewed_cards,",
       "COALESCE(SUM(reps), 0)::int AS total_reps,",

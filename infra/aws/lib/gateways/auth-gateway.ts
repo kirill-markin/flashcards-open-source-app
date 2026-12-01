@@ -10,7 +10,7 @@ import * as lambdaNodejs from "aws-cdk-lib/aws-lambda-nodejs";
 import * as kms from "aws-cdk-lib/aws-kms";
 import * as logs from "aws-cdk-lib/aws-logs";
 import { Construct } from "constructs";
-import { createSafeApiGatewayAccessLogFormat } from "./api-gateway-access-log";
+import { createSafeAuthApiGatewayAccessLogFormat } from "./api-gateway-access-log";
 import {
   authHandlerReservedConcurrency,
   databasePoolMaxConnectionsEnvName,
@@ -346,7 +346,7 @@ export function authGateway(scope: Construct, props: AuthGatewayProps): AuthGate
       // (apps/auth/src/routes/oauth/metadata.ts,
       // apps/auth/src/routes/oauth/authorize.ts). Shipped MCP clients compare it,
       // and the backend names the same string in every protected-resource
-      // document (apps/backend/src/entrypoints/lambda-mcp.ts), so it is pinned to
+      // document (apps/backend/src/mcp/httpApp.ts), so it is pinned to
       // baseDomain and has no override.
       PUBLIC_AUTH_BASE_URL: `https://auth.${props.baseDomain}`,
       PUBLIC_API_BASE_URL: `${publicApiOrigin}/v1`,
@@ -444,7 +444,7 @@ export function authGateway(scope: Construct, props: AuthGatewayProps): AuthGate
       dataTraceEnabled: false,
       tracingEnabled: false,
       accessLogDestination: new apigw.LogGroupLogDestination(accessLogGroup),
-      accessLogFormat: createSafeApiGatewayAccessLogFormat(),
+      accessLogFormat: createSafeAuthApiGatewayAccessLogFormat(),
     },
   });
 

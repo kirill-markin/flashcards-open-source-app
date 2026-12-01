@@ -56,10 +56,11 @@ const faCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "پوسته",
-    subtitle: "ظاهر تیره یا روشن را برای برنامه انتخاب کنید.",
+    subtitle: "ظاهر تیره یا روشن را انتخاب کنید یا از سیستم پیروی کنید.",
     dark: "تیره",
     light: "روشن",
-    premiumNote: "پوستهٔ روشن در Premium گنجانده شده است. وقتی Premium فعال باشد، انتخاب ذخیره‌شده شما بازمی‌گردد.",
+    system: "سیستم",
+    premiumNote: "گزینه‌های «روشن» و «سیستم» در Premium گنجانده شده‌اند. وقتی Premium فعال باشد، انتخاب ذخیره‌شده شما بازمی‌گردد.",
   },
   accentColorSettings: {
     title: "رنگ تأکیدی",
@@ -895,6 +896,8 @@ const faCatalog: TranslationCatalog = {
     subtitle: "بسته‌ای قابل‌حمل برای این فضای کاری دریافت کنید.",
     workspaceUnavailable: "فضای کاری در دسترس نیست",
     ankiDeckNameLabel: "نام دسته",
+    ankiIncludeStudyProgress: "گنجاندن پیشرفت مطالعه",
+    ankiIncludeStudyProgressDescription: "برنامه و تاریخچهٔ مرورها را برون‌بری می‌کند.",
     ankiEmptySelection: "کارتی برای صادر کردن وجود ندارد. برچسب‌های انتخاب‌شده را تغییر دهید یا کارت اضافه کنید.",
     packageDescription: "پیش از دریافت، کارت‌های فعال، فراداده، برچسب‌ها و رسانهٔ ارجاع‌شده را ببینید.",
     packageExportSuccess: "دریافت {{filename}} شروع شد.",
@@ -940,7 +943,7 @@ const faCatalog: TranslationCatalog = {
       start: "شروع درون‌ریزی",
       invalidFile: "«{{file}}» فایل خروجی قابل استفادهٔ {{source}} نیست. یک فایل ‎{{formats}} غیرخالی انتخاب کنید.",
       otherInvalidFile: "«{{file}}» فایل پشتیبانی‌شده‌ای نیست. یک فایل ‎{{formats}} غیرخالی انتخاب کنید.",
-      fileTooLarge: "اندازهٔ «{{file}}» از {{limit}} MiB بیشتر است. فایل خروجی کوچک‌تری انتخاب کنید.",
+      fileTooLarge: "اندازهٔ «{{file}}» از {{limit}} MB بیشتر است. فایل خروجی کوچک‌تری انتخاب کنید.",
       request: "کارت‌ها را از {{source}} به این فضای کاری وارد کن.",
       otherRequest: "کارت‌ها را از فایل‌های پیوست‌شده به این فضای کاری وارد کن.",
       chatChanged: "گفت‌وگوی فعال تغییر کرده است. به کتابخانه برگردید و درون‌ریزی را دوباره شروع کنید.",
@@ -1347,6 +1350,10 @@ const faCatalog: TranslationCatalog = {
     title: "کارت‌ها",
   },
   cardForm: {
+    status: {
+      active: "فعال",
+      suspended: "تعلیق‌شده",
+    },
     actions: {
       back: "بازگشت",
       delete: "حذف کارت",
@@ -1548,6 +1555,8 @@ const faCatalog: TranslationCatalog = {
       attachmentsTooMany: "هر پیام در گفت‌وگوی هوش مصنوعی حداکثر می‌تواند {{limit}} فایل و تصویر داشته باشد. بقیه را در پیام دیگری بفرستید.",
       microphoneUnavailable: "ضبط با میکروفون در این مرورگر در دسترس نیست.",
     },
+    catalogDraftWaiting: "درخواست شما از کاتالوگ در انتظار است. برای باز کردن آن، این پیش‌نویس را بفرستید یا پاک کنید.",
+    catalogTopicPrompt: "یک دسته فلش‌کارت دربارهٔ {{topic}} بساز.",
     composerPlaceholder: "دربارهٔ کارت‌ها یا تاریخچهٔ مرور بپرسید، یا یادداشت پیوست کنید...",
     currentChatRecovered: "این گفتگو با گفتگوی جدیدتری جایگزین شد. پیام شما هنوز در کادر متن است — دوباره آن را ارسال کنید.",
     customInstructions: {

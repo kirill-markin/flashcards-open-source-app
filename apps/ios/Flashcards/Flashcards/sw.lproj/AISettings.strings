@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "Aina ya faili isiyotumika: .%@";
 "ai.attachment.error.cameraUnavailable" = "Kamera haipatikani kwenye kifaa hiki.";
 "ai.attachment.error.photoUnavailable" = "Ufikiaji wa picha haupatikani kwenye kifaa hiki.";
-"ai.attachment.error.fileTooLarge" = "Faili ni kubwa mno. Faili zinaweza kuwa hadi 30 MB, na picha hadi 10 MB.";
+"ai.attachment.error.fileTooLarge" = "Faili ni kubwa mno. Faili zinaweza kuwa hadi 100 MB, na picha hadi 10 MB.";
 "ai.attachment.error.imageEncodeFailed" = "Imeshindwa kuandaa picha iliyochaguliwa.";
 "ai.attachment.error.imageDimensionsInvalid" = "Imeshindwa kusoma picha iliyochaguliwa.";
 "ai.attachment.error.tooManyFiles" = "Ujumbe mmoja unaweza kuwa na faili na picha zisizozidi 10. Ondoa baadhi yake, kisha ujaribu tena.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "Hamisha kadi zinazotumika, lebo na midia iliyorejelewa kama flashcards.zip.";
 "settings.workspace.export.package.previewing" = "Inaandaa onyesho la awali...";
 "settings.workspace.export.package.preview" = "Onyesha Awali Uhamishaji wa Kifurushi";
+"settings.workspace.export.anki.includeStudyProgress" = "Jumuisha maendeleo ya kujifunza";
+"settings.workspace.export.anki.includeStudyProgress.description" = "Huhamisha ratiba na historia ya marudio.";
 "settings.workspace.export.package.metadata.section" = "Metadata";
 "settings.workspace.export.package.metadata.label" = "Lebo";
 "settings.workspace.export.package.metadata.author" = "Mwandishi";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "Chagua faili";
 "settings.workspace.import.aiImport.invalidFile" = "“%1$@” si faili ya %2$@ inayoweza kutumika. Chagua faili ya %3$@ isiyo tupu.";
 "settings.workspace.import.aiImport.invalidFileOther" = "“%1$@” si faili inayotumika. Chagua faili ya %2$@ isiyo tupu.";
-"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” inazidi %2$d MiB. Chagua faili ndogo zaidi.";
+"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” inazidi %2$d MB. Chagua faili ndogo zaidi.";
 "settings.workspace.import.aiImport.request" = "Ingiza kadi kutoka %@ katika nafasi hii ya kazi.";
 "settings.workspace.import.aiImport.requestOther" = "Ingiza kadi kutoka kwenye faili zilizoambatishwa katika nafasi hii ya kazi.";
 "settings.workspace.import.aiImport.waiting" = "Inasubiri kuanza kuleta…";
@@ -964,7 +966,8 @@
 "settings.theme.title" = "Mandhari";
 "settings.theme.dark" = "Giza";
 "settings.theme.light" = "Angavu";
-"settings.theme.premiumNote" = "Mandhari angavu yanapatikana kwa Premium. Mandhari uliyohifadhi yatarudi Premium inapokuwa hai.";
+"settings.theme.automatic" = "Kiotomatiki";
+"settings.theme.premiumNote" = "Chaguo za Angavu na Kiotomatiki zinapatikana kwa Premium. Mandhari uliyohifadhi yatarudi Premium inapokuwa hai.";
 "settings.accentColor.title" = "Rangi ya msisitizo";
 "settings.accentColor.default" = "Chaguomsingi";
 "settings.accentColor.blue" = "Buluu";

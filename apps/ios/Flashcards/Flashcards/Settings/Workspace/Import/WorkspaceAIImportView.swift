@@ -155,7 +155,15 @@ struct WorkspaceAIImportView: View {
         guard !self.isBusy else { return }
         do {
             let files = try result.get().map { url in
-                try validateAIImportFileExtension(fileName: url.lastPathComponent, source: self.source)
+                do {
+                    try validateAIImportFileExtension(fileName: url.lastPathComponent, source: self.source)
+                } catch {
+                    Analytics.track(
+                        .chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: aiChatSelectedFileSize(url: url)),
+                        screen: .library
+                    )
+                    throw error
+                }
                 return WorkspaceAIImportFile(url: url, stagedDirectory: nil)
             }
             var nextFiles = self.selectedFiles
@@ -163,11 +171,24 @@ struct WorkspaceAIImportView: View {
             for file in files where selectedURLs.insert(file.url).inserted {
                 nextFiles.append(file)
             }
-            try self.validateSelectionCount(count: nextFiles.count)
+            do {
+                try self.validateSelectionCount(count: nextFiles.count)
+            } catch {
+                for file in nextFiles.dropFirst(self.selectedFiles.count) {
+                    Analytics.track(
+                        .chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: aiChatSelectedFileSize(url: file.url)),
+                        screen: .library
+                    )
+                }
+                throw error
+            }
             self.selectedFiles = nextFiles
             self.errorMessage = nil
         } catch {
             if !isRequestCancellationError(error: error) {
+                if case .failure = result {
+                    Analytics.track(.chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: nil), screen: .library)
+                }
                 self.errorMessage = Flashcards.errorMessage(error: error)
             }
         }
@@ -178,6 +199,9 @@ struct WorkspaceAIImportView: View {
         do {
             try self.validateSelectionCount(count: self.selectedFiles.count + providers.count)
         } catch {
+            for _ in providers {
+                Analytics.track(.chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: nil), screen: .library)
+            }
             self.errorMessage = Flashcards.errorMessage(error: error)
             return false
         }
@@ -185,7 +209,18 @@ struct WorkspaceAIImportView: View {
         let source = self.source
         let contentTypes = self.importerContentTypes
         let drops = providers.map { provider in
-            loadWorkspaceImportDrop(provider: provider, contentTypes: contentTypes) { url, fileName in
+            loadWorkspaceImportDrop(
+                provider: provider,
+                contentTypes: contentTypes,
+                onFailure: { error, url in
+                    if !isRequestCancellationError(error: error) {
+                        Analytics.track(
+                            .chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: url.flatMap(aiChatSelectedFileSize(url:))),
+                            screen: .library
+                        )
+                    }
+                }
+            ) { url, fileName in
                 try stageAIImportDropFile(url: url, fileName: fileName, source: source)
             }
         }
@@ -278,12 +313,16 @@ struct WorkspaceAIImportView: View {
                     attachments: attachments,
                     requestText: source.localizedRequestText
                 )
-                guard self.navigation.openAIImport(request: request) else {
+                switch self.navigation.openAIImport(request: request) {
+                case .opened:
+                    self.clearInput()
+                case .catalogRequestPending:
+                    aiChatRemoveAttachmentFiles(attachments: attachments)
+                    self.errorMessage = String(localized: "catalog.list.ai_deck.import_blocked", table: "Foundation")
+                case .importRequestPending:
                     aiChatRemoveAttachmentFiles(attachments: attachments)
                     self.errorMessage = aiImportWaitingMessage()
-                    return
                 }
-                self.clearInput()
             } catch {
                 if Task.isCancelled == false {
                     self.errorMessage = Flashcards.errorMessage(error: error)

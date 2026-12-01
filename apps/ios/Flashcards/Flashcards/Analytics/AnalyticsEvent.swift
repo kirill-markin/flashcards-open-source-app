@@ -141,6 +141,8 @@ enum AnalyticsEvent: Sendable, Equatable {
     /// so the two stay countable against each other. Build the reason with
     /// `analyticsMediaUploadFailureReason(error:)` rather than choosing one at a call site.
     case mediaUploadFailed(reason: AnalyticsMediaUploadFailureReason)
+    case chatAttachmentSendRejected(reason: AnalyticsChatAttachmentSendRejection)
+    case chatFileUploadAttempted(outcome: AnalyticsChatFileUploadOutcome, sizeBytes: Int?)
     /**
      * One reminder the OS accepted, reported once per distinct scheduled notification.
      *
@@ -185,6 +187,7 @@ enum AnalyticsEvent: Sendable, Equatable {
     /// direct `track` measures poll cadence instead of failure incidence.
     case syncFailed(reason: AnalyticsSyncFailureReason)
     case catalogDeckInstallStarted(packageSlug: String)
+    case catalogAIDeckClicked(resultCount: Int)
     /// The premium offer sheet reaching the screen, once per presentation. The test-settings previews
     /// have no entry point and report nothing.
     case paywallShown(presentation: AnalyticsPaywallPresentation, localDate: String, timeZone: String, accountKind: AnalyticsPaywallAccountKind?, offerType: AnalyticsPurchaseOfferType?, reviewPromptConfigVersion: String?)
@@ -344,6 +347,17 @@ enum AnalyticsMediaUploadFailureReason: String, Sendable, Equatable {
     case tooLarge = "too_large"
     case unsupportedType = "unsupported_type"
     case serverError = "server_error"
+}
+
+enum AnalyticsChatAttachmentSendRejection: String, Sendable {
+    case tooManyAttachments = "too_many_attachments"
+    case imagesTooLarge = "images_too_large"
+}
+
+enum AnalyticsChatFileUploadOutcome: String, Sendable, Equatable {
+    case uploaded
+    case selectionFailed = "selection_failed"
+    case uploadFailed = "upload_failed"
 }
 
 enum AnalyticsAuthMethod: String, Sendable, Equatable {
@@ -734,6 +748,10 @@ extension AnalyticsEvent {
             return "media_attached"
         case .mediaUploadFailed:
             return "media_upload_failed"
+        case .chatAttachmentSendRejected:
+            return "chat_attachment_send_rejected"
+        case .chatFileUploadAttempted:
+            return "chat_file_upload_attempted"
         case .notificationScheduled:
             return "notification_scheduled"
         case .notificationOpened:
@@ -754,6 +772,8 @@ extension AnalyticsEvent {
             return "sync_failed"
         case .catalogDeckInstallStarted:
             return "catalog_deck_install_started"
+        case .catalogAIDeckClicked:
+            return "catalog_ai_deck_clicked"
         case .paywallShown:
             return "paywall_shown"
         case .paywallChoice:
@@ -895,6 +915,14 @@ extension AnalyticsEvent {
             return ["source": .string(source.rawValue)]
         case .mediaUploadFailed(let reason):
             return ["reason": .string(reason.rawValue)]
+        case .chatAttachmentSendRejected(let reason):
+            return ["reason": .string(reason.rawValue)]
+        case .chatFileUploadAttempted(let outcome, let sizeBytes):
+            var properties: [String: AnalyticsPropertyValue] = ["outcome": .string(outcome.rawValue)]
+            if let sizeBytes {
+                properties["size_bytes"] = .integer(sizeBytes)
+            }
+            return properties
         case .notificationScheduled(let notificationKind), .notificationOpened(let notificationKind):
             return ["notification_kind": .string(notificationKind.rawValue)]
         case .widgetOpened(let widgetSize, let widgetKind):
@@ -927,6 +955,8 @@ extension AnalyticsEvent {
             return ["reason": .string(reason.rawValue)]
         case .catalogDeckInstallStarted(let packageSlug):
             return ["package_slug": .string(packageSlug)]
+        case .catalogAIDeckClicked(let resultCount):
+            return ["result_count": .integer(max(0, resultCount))]
         case .paywallShown(let presentation, let localDate, let timeZone, let accountKind, let offerType, let reviewPromptConfigVersion):
             var properties = presentation.attributionProperties
             properties["local_date"] = .string(localDate)

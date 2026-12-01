@@ -1,5 +1,6 @@
 import {
   appendReviewEventSnapshotInExecutor,
+  applyCardStatusInExecutor,
   createManagedImageRestoreLedger,
   upsertCardSnapshotInExecutor,
   type ManagedImageRestoreLedger,
@@ -8,6 +9,7 @@ import {
   createCurrentUserPublicProfileResolver,
   type CurrentUserPublicProfileResolver,
 } from "../../community/reviewActivityFacts";
+import { deleteMergedGuestDemoInExecutor } from "../../cards/mutations";
 import { applySyncedReviewAfterResetInExecutor, loadSyncedReviewCardInExecutor } from "../../cards/review/reviews";
 import type { DatabaseExecutor } from "../../database";
 import { transactionWithWorkspaceScopeReportingContentWrites } from "../../productAnalytics/serverFacts/contentWrites";
@@ -51,7 +53,7 @@ async function loadExistingAppliedOperations(
   workspaceId: string,
   replicaId: string,
   operationIds: ReadonlyArray<string>,
-): Promise<ReadonlyMap<string, number | null>> {
+): Promise<Map<string, number | null>> {
   if (operationIds.length === 0) {
     return new Map();
   }
@@ -108,7 +110,15 @@ export async function processOperationInExecutor(
   let resultingHotChangeId: number | null = null;
   let status: SyncPushOperationResult["status"] = "applied";
 
-  if (operation.entityType === "card") {
+  if (operation.entityType === "card" && operation.action === "delete_guest_demo") {
+    const mutation = await deleteMergedGuestDemoInExecutor(executor, workspaceId, operation.entityId, operation.payload, {
+      clientUpdatedAt: operation.clientUpdatedAt,
+      lastModifiedByReplicaId: replicaId,
+      lastOperationId: operation.operationId,
+    });
+    status = mutation === null ? "ignored" : "applied";
+    resultingHotChangeId = mutation?.changeId ?? null;
+  } else if (operation.entityType === "card") {
     if (operation.entityId !== operation.payload.cardId) {
       return {
         operationId: operation.operationId,
@@ -120,17 +130,26 @@ export async function processOperationInExecutor(
       };
     }
 
-    const mutation = await upsertCardSnapshotInExecutor(
-      executor,
-      workspaceId,
-      toCardSnapshotInput(operation.payload),
-      toCardMutationMetadata({
-        clientUpdatedAt: operation.clientUpdatedAt,
-        lastModifiedByReplicaId: replicaId,
-        lastOperationId: operation.operationId,
-      }),
-      { managedImageRestoreLedger: batch?.managedImageRestoreLedger },
-    );
+    const metadata = toCardMutationMetadata({
+      clientUpdatedAt: operation.clientUpdatedAt,
+      lastModifiedByReplicaId: replicaId,
+      lastOperationId: operation.operationId,
+    });
+    const mutation = operation.statusOnly === true
+      ? await applyCardStatusInExecutor(
+        executor,
+        batch?.hotChangeWriteLock ?? await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, workspaceId),
+        operation.entityId,
+        operation.payload.status,
+        metadata,
+      )
+      : await upsertCardSnapshotInExecutor(
+        executor,
+        workspaceId,
+        toCardSnapshotInput(operation.payload),
+        metadata,
+        { managedImageRestoreLedger: batch?.managedImageRestoreLedger },
+      );
     status = mutation.applied ? "applied" : "ignored";
     resultingHotChangeId = mutation.changeId;
   } else if (operation.entityType === "deck") {
@@ -331,14 +350,18 @@ export async function processSyncPushOperationsInExecutor(
       continue;
     }
 
-    results.push(await processOperationInExecutor(
+    const result = await processOperationInExecutor(
       executor,
       workspaceId,
       replicaId,
       operation,
       resolveReviewedBy,
       { managedImageRestoreLedger, hotChangeWriteLock },
-    ));
+    );
+    if (result.status === "applied" || result.status === "ignored") {
+      existingAppliedOperations.set(result.operationId, result.resultingHotChangeId);
+    }
+    results.push(result);
   }
 
   return results;

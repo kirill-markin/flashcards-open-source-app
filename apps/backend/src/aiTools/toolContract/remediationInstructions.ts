@@ -17,6 +17,8 @@
  * worded per surface, and a meaning a surface leaves unworded falls through to that surface's
  * generic wording - which is also what a code this module does not know gets everywhere.
  */
+import { getAuthConfig } from "../../auth/config";
+import { isStandaloneDeployment } from "../../deployment/standalone";
 
 /** How a surface identifies the call that failed: REST by its request URL, tool surfaces by tool. */
 export type AgentRemediationCall =
@@ -96,6 +98,7 @@ type RemediationMeaning =
   | "workspace_selection_required"
   | "workspace_not_found"
   | "review_schedule_stale"
+  | "review_card_suspended"
   | "review_already_recorded"
   | "review_id_reused_on_another_card"
   | "commit_outcome_unknown"
@@ -107,6 +110,7 @@ const MEANING_BY_CODE: Readonly<Record<string, RemediationMeaning | undefined>> 
   WORKSPACE_SELECTION_REQUIRED: "workspace_selection_required",
   WORKSPACE_NOT_FOUND: "workspace_not_found",
   REVIEW_STALE: "review_schedule_stale",
+  CARD_SUSPENDED: "review_card_suspended",
   REVIEW_EVENT_CONFLICT: "review_already_recorded",
   REVIEW_ID_CARD_MISMATCH: "review_id_reused_on_another_card",
   DATABASE_COMMIT_OUTCOME_UNKNOWN: "commit_outcome_unknown",
@@ -160,6 +164,9 @@ const MEANING_WORDING: Readonly<Record<RemediationMeaning, MeaningWording>> = {
   },
   review_schedule_stale: {
     shared: "The card's stored review time is at or after the current server time, so the scheduler cannot move forward from it. Reloading the card does not clear that; explain the conflict and review another card instead of submitting a rating for this one.",
+  },
+  review_card_suspended: {
+    shared: "Select the next card from the same review filter.",
   },
   review_already_recorded: {
     shared: "This review was already recorded, so nothing was stored again. Read the card's current schedule from error.details.reviewSchedule and move on; use a new reviewId only for a new learner review.",
@@ -215,6 +222,13 @@ const MEANING_WORDING: Readonly<Record<RemediationMeaning, MeaningWording>> = {
 const RETRY_UNCHANGED_REST_REQUEST = "Retry the unchanged request after the Retry-After delay. If it fails again, stop and use requestId when debugging.";
 const RELOAD_REST_UPLOAD_STATE_AFTER_MISMATCH = "Reload the upload session and media asset before taking another action. Do not blindly replay the mismatched completion or assume rollback; if no completed asset exists, close the stale session as allowed and create a fresh upload with the correct bytes and metadata.";
 const REST_API_KEY_AUTHORIZATION = "Use a valid non-revoked API key in the Authorization header as: ApiKey $FLASHCARDS_OPEN_SOURCE_API_KEY after exporting it once. If needed, restart from GET /v1/agent.";
+export const GUEST_AGENT_AUTH_UNAVAILABLE = "Sign-in and Agent API keys are unavailable in guest-only mode.";
+
+function renderRestApiKeyAuthorization(): string {
+  return isStandaloneDeployment() && getAuthConfig().mode === "guest"
+    ? `${GUEST_AGENT_AUTH_UNAVAILABLE} Continue as a guest in the app.`
+    : REST_API_KEY_AUTHORIZATION;
+}
 
 /**
  * Codes worded for the REST agent API alone: multipart upload sessions, ApiKey authorization,
@@ -299,8 +313,8 @@ const REST_CODE_INSTRUCTIONS: Readonly<Record<string, RestWording | undefined>> 
 
     return "Reload canonical upload-session and media-asset state and verify the sessionId before retrying or creating replacement state.";
   },
-  AUTH_UNAUTHORIZED: () => REST_API_KEY_AUTHORIZATION,
-  AGENT_API_KEY_INVALID: () => REST_API_KEY_AUTHORIZATION,
+  AUTH_UNAUTHORIZED: renderRestApiKeyAuthorization,
+  AGENT_API_KEY_INVALID: renderRestApiKeyAuthorization,
   WORKSPACE_ID_REQUIRED: () => "Provide a valid workspaceId UUID in the request URL, then retry the action.",
   WORKSPACE_ID_INVALID: () => "Provide a valid workspaceId UUID in the request URL, then retry the action.",
 };

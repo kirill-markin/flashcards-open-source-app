@@ -4,6 +4,7 @@ import { insertSyncChange, type HotChangeWriteLock } from "../sync/replication/c
 import type {
   Card,
   CardMetadata,
+  CardMaintenanceRow,
   CardMutationMetadata,
   CardRow,
   CardSourceMetadata,
@@ -50,10 +51,17 @@ export function authoredTagsChanged(
   return sortedBefore.some((tag, index) => tag !== sortedAfter[index]);
 }
 
+export function orderedTagsChanged(
+  before: ReadonlyArray<string>,
+  after: ReadonlyArray<string>,
+): boolean {
+  return before.length !== after.length || before.some((tag, index) => tag !== after[index]);
+}
+
 export const CARD_COLUMNS = [
   "card_id, front_text, back_text, card_type, metadata, tags, effort_level, due_at, created_at, reps, lapses,",
   "fsrs_card_state, fsrs_step_index, fsrs_stability, fsrs_difficulty, fsrs_last_reviewed_at, fsrs_scheduled_days,",
-  "client_updated_at, last_modified_by_replica_id, last_operation_id, updated_at, deleted_at",
+  "client_updated_at, last_modified_by_replica_id, last_operation_id, updated_at, deleted_at, status",
 ].join(" ");
 
 export const REVIEWABLE_CARD_COLUMNS = [
@@ -71,14 +79,27 @@ export const CARD_SELECT = [
 export const ACTIVE_MAINTENANCE_SNAPSHOT_LWW_AT_SQL =
   "CASE WHEN maintenance_snapshot_published_at = client_updated_at THEN maintenance_snapshot_lww_at END";
 
+export function monotonicCardTimestampSql(incomingAt: string): Readonly<{ authoredAt: string; publishedAt: string }> {
+  const after = (timestamp: string): string => (
+    `GREATEST(${incomingAt}, date_trunc('milliseconds', ${timestamp}) + interval '1 millisecond')`
+  );
+  return {
+    authoredAt: after(`COALESCE(${ACTIVE_MAINTENANCE_SNAPSHOT_LWW_AT_SQL}, client_updated_at)`),
+    publishedAt: after("client_updated_at"),
+  };
+}
+
+export type CardSnapshotVersionRow = CardRow & Pick<CardMaintenanceRow, "maintenance_snapshot_lww_at">;
+
 export async function loadCardRowForMutation(
   executor: DatabaseExecutor,
   workspaceId: string,
   cardId: string,
-): Promise<CardRow | undefined> {
-  const result = await executor.query<CardRow>(
+): Promise<CardSnapshotVersionRow | undefined> {
+  const result = await executor.query<CardSnapshotVersionRow>(
     [
-      CARD_SELECT,
+      "SELECT", CARD_COLUMNS,
+      `, ${ACTIVE_MAINTENANCE_SNAPSHOT_LWW_AT_SQL} AS maintenance_snapshot_lww_at FROM content.cards`,
       "WHERE workspace_id = $1 AND card_id = $2",
       "FOR UPDATE",
     ].join(" "),
@@ -231,6 +252,7 @@ export function mapCard(row: CardRow): Card {
     frontText: row.front_text,
     backText: row.back_text,
     cardType: normalizeCardType(row.card_type),
+    status: row.status,
     metadata: normalizeCardMetadata(row.metadata),
     tags: row.tags,
     dueAt: row.due_at === null ? null : toIsoString(row.due_at),

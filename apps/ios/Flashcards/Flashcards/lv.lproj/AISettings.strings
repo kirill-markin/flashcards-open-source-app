@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "Neatbalstīts faila tips: .%@";
 "ai.attachment.error.cameraUnavailable" = "Šajā ierīcē kamera nav pieejama.";
 "ai.attachment.error.photoUnavailable" = "Šajā ierīcē piekļuve fotoattēliem nav pieejama.";
-"ai.attachment.error.fileTooLarge" = "Fails ir pārāk liels. Faili var būt ne lielāki par 30 MB, bet attēli – ne lielāki par 10 MB.";
+"ai.attachment.error.fileTooLarge" = "Fails ir pārāk liels. Faili var būt ne lielāki par 100 MB, bet attēli – ne lielāki par 10 MB.";
 "ai.attachment.error.imageEncodeFailed" = "Neizdevās sagatavot izvēlēto fotoattēlu.";
 "ai.attachment.error.imageDimensionsInvalid" = "Neizdevās nolasīt izvēlēto fotoattēlu.";
 "ai.attachment.error.tooManyFiles" = "Ziņojumā var būt ne vairāk kā 10 failu un attēlu. Noņemiet dažus no tiem un mēģiniet vēlreiz.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "Eksportēt aktīvās kartītes, birkas un norādīto multividi kā flashcards.zip.";
 "settings.workspace.export.package.previewing" = "Sagatavo priekšskatījumu...";
 "settings.workspace.export.package.preview" = "Priekšskatīt pakotnes eksportu";
+"settings.workspace.export.anki.includeStudyProgress" = "Iekļaut mācību progresu";
+"settings.workspace.export.anki.includeStudyProgress.description" = "Eksportē atkārtošanas grafiku un vēsturi.";
 "settings.workspace.export.package.metadata.section" = "Metadati";
 "settings.workspace.export.package.metadata.label" = "Etiķete";
 "settings.workspace.export.package.metadata.author" = "Autors";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "Izvēlieties failus";
 "settings.workspace.import.aiImport.invalidFile" = "“%1$@” nav izmantojams %2$@ eksporta fails. Izvēlieties %3$@ failu, kas nav tukšs.";
 "settings.workspace.import.aiImport.invalidFileOther" = "“%1$@” nav atbalstīts fails. Izvēlieties %2$@ failu, kas nav tukšs.";
-"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” pārsniedz %2$d MiB. Izvēlieties mazāku eksporta failu.";
+"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” pārsniedz %2$d MB. Izvēlieties mazāku eksporta failu.";
 "settings.workspace.import.aiImport.request" = "Importē kartītes no %@ šajā darbvietā.";
 "settings.workspace.import.aiImport.requestOther" = "Importē kartītes no pievienotajiem failiem šajā darbvietā.";
 "settings.workspace.import.aiImport.waiting" = "Gaida importēšanas sākšanu…";
@@ -964,7 +966,8 @@
 "settings.theme.title" = "Motīvs";
 "settings.theme.dark" = "Tumšs";
 "settings.theme.light" = "Gaišs";
-"settings.theme.premiumNote" = "Gaišais motīvs ir pieejams ar Premium. Saglabātais motīvs atgriežas, kad Premium ir aktīvs.";
+"settings.theme.automatic" = "Automātiski";
+"settings.theme.premiumNote" = "Opcijas „Gaišs” un „Automātiski” ir pieejamas ar Premium. Saglabātais motīvs atgriežas, kad Premium ir aktīvs.";
 "settings.accentColor.title" = "Akcenta krāsa";
 "settings.accentColor.default" = "Noklusējuma";
 "settings.accentColor.blue" = "Zila";

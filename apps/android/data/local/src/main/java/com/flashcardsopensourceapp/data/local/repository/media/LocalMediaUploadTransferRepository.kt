@@ -40,6 +40,7 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.Cloud
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.loadCurrentWorkspaceOrNull
 import com.flashcardsopensourceapp.data.local.repository.shared.TimeProvider
 import kotlinx.coroutines.CancellationException
+import okhttp3.RequestBody.Companion.toRequestBody
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -304,7 +305,7 @@ class LocalMediaUploadTransferRepository(
                 val uploadResult = signedPutUploader.uploadSignedPut(
                     url = partUrl.url,
                     headers = partUrl.headers,
-                    bodyBytes = partBytes
+                    body = partBytes.toRequestBody(contentType = null)
                 )
                 completedParts += CompleteMediaAssetUploadPart(
                     partNumber = part.partNumber,

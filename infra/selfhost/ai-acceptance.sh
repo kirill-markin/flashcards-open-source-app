@@ -52,7 +52,8 @@ PROJECT="$(get NIBOMO_COMPOSE_PROJECT)"
 [[ "$(get NIBOMO_INSTANCE_DIR)" == "$INSTANCE_DIR" ]] || refuse "NIBOMO_INSTANCE_DIR does not match ${INSTANCE_DIR}"
 [[ "$(get NIBOMO_DEV_MAILBOX)" == true ]] || refuse "NIBOMO_DEV_MAILBOX=true is required (disposable test instance)"
 BIND="$(get NIBOMO_GATEWAY_BIND)"
-[[ -z "$BIND" || "$BIND" == 127.0.0.1 ]] || refuse "the gateway must bind 127.0.0.1"
+# An empty bind publishes the gateway on every address (compose.yml), so loopback must be explicit.
+[[ "$BIND" == 127.0.0.1 ]] || refuse "the gateway must bind 127.0.0.1 (set NIBOMO_GATEWAY_BIND=127.0.0.1)"
 EMAIL_DOMAIN="$(get NIBOMO_ALLOWED_EMAIL_DOMAINS | cut -d, -f1)"
 [[ -n "$EMAIL_DOMAIN" ]] || refuse "NIBOMO_ALLOWED_EMAIL_DOMAINS must list a test domain"
 # The synthetic provider replaces any provider route, so a configured proxy is never part of this run.

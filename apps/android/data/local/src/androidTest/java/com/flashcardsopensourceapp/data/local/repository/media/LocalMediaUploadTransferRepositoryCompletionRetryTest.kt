@@ -29,6 +29,8 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.support.Cloud
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.support.FakeCloudRemoteGateway
 import com.flashcardsopensourceapp.data.local.repository.shared.TimeProvider
 import java.io.File
+import okhttp3.RequestBody
+import okio.Buffer
 import java.security.MessageDigest
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
@@ -574,9 +576,11 @@ private class RecordingSignedPutUploader : SignedPutUploader {
     override suspend fun uploadSignedPut(
         url: String,
         headers: Map<String, String>,
-        bodyBytes: ByteArray
+        body: RequestBody
     ): SignedPutUploadResult {
-        uploadedBodies += bodyBytes.copyOf()
+        val buffer = Buffer()
+        body.writeTo(buffer)
+        uploadedBodies += buffer.readByteArray()
         return SignedPutUploadResult(eTag = "\"etag-${uploadedBodies.size}\"")
     }
 }

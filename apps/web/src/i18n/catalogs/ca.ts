@@ -56,10 +56,11 @@ const caCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Tema",
-    subtitle: "Tria un aspecte fosc o clar per a l’aplicació.",
+    subtitle: "Tria un aspecte fosc o clar, o segueix el sistema.",
     dark: "Fosc",
     light: "Clar",
-    premiumNote: "El tema clar s’inclou amb Premium. La teva elecció desada torna quan Premium està actiu.",
+    system: "Sistema",
+    premiumNote: "Les opcions Clar i Sistema s’inclouen amb Premium. La teva elecció desada torna quan Premium està actiu.",
   },
   accentColorSettings: {
     title: "Color d’accent",
@@ -895,6 +896,8 @@ const caCatalog: TranslationCatalog = {
     subtitle: "Descarrega un paquet portàtil d'aquest espai de treball.",
     workspaceUnavailable: "L'espai de treball no està disponible",
     ankiDeckNameLabel: "Nom de la baralla",
+    ankiIncludeStudyProgress: "Inclou el progrés d’estudi",
+    ankiIncludeStudyProgressDescription: "Exporta el calendari i l’historial de repassos.",
     ankiEmptySelection: "No hi ha targetes per exportar. Canvia les etiquetes seleccionades o afegeix targetes.",
     packageDescription: "Previsualitza les targetes actives, les metadades, les etiquetes i el contingut multimèdia referenciat abans de descarregar-lo.",
     packageExportSuccess: "S'ha iniciat la descàrrega de {{filename}}.",
@@ -940,7 +943,7 @@ const caCatalog: TranslationCatalog = {
       start: "Inicia la importació",
       invalidFile: "«{{file}}» no és un fitxer d’exportació vàlid de l’app {{source}}. Tria un fitxer {{formats}} que no estigui buit.",
       otherInvalidFile: "«{{file}}» no és un fitxer compatible. Tria un fitxer {{formats}} que no estigui buit.",
-      fileTooLarge: "«{{file}}» supera els {{limit}} MiB. Tria un fitxer d’exportació més petit.",
+      fileTooLarge: "«{{file}}» supera els {{limit}} MB. Tria un fitxer d’exportació més petit.",
       request: "Importa les targetes de l’app {{source}} en aquest espai de treball.",
       otherRequest: "Importa les targetes dels fitxers adjunts en aquest espai de treball.",
       chatChanged: "El xat actiu ha canviat. Torna a la biblioteca i reinicia la importació.",
@@ -1347,6 +1350,10 @@ const caCatalog: TranslationCatalog = {
     title: "Targetes",
   },
   cardForm: {
+    status: {
+      active: "Activa",
+      suspended: "Suspesa",
+    },
     actions: {
       back: "Enrere",
       delete: "Suprimeix la targeta",
@@ -1548,6 +1555,8 @@ const caCatalog: TranslationCatalog = {
       attachmentsTooMany: "Un missatge del xat d'IA pot incloure fins a {{limit}} fitxers i imatges. Envia la resta en un altre missatge.",
       microphoneUnavailable: "La gravació amb micròfon no està disponible en aquest navegador.",
     },
+    catalogDraftWaiting: "La teva sol·licitud del catàleg està en espera. Envia o esborra aquest esborrany per obrir-la.",
+    catalogTopicPrompt: "Crea una baralla de targetes sobre {{topic}}.",
     composerPlaceholder: "Pregunta sobre les targetes o l'historial de repassos, o adjunta apunts...",
     currentChatRecovered: "Aquest xat s’ha substituït per un de més recent. El teu missatge encara és al quadre de text: torna’l a enviar.",
     customInstructions: {

@@ -178,6 +178,7 @@ struct SyncOperationEnvelope: Encodable {
         case entityId
         case action
         case clientUpdatedAt
+        case statusOnly
         case payload
     }
 
@@ -191,6 +192,11 @@ struct SyncOperationEnvelope: Encodable {
 
         switch self.operation.payload {
         case .card(let payload):
+            if self.operation.statusOnly && self.operation.action == .upsert {
+                try container.encode(true, forKey: .statusOnly)
+            }
+            try container.encode(payload, forKey: .payload)
+        case .guestDemoCleanup(let payload):
             try container.encode(payload, forKey: .payload)
         case .deck(let payload):
             try container.encode(payload, forKey: .payload)
@@ -250,6 +256,7 @@ private struct BootstrapCardPayload: Encodable {
         case metadata
         case tags
         case effortLevel
+        case status
         case dueAt
         case createdAt
         case reps
@@ -281,6 +288,7 @@ private struct BootstrapCardPayload: Encodable {
         try container.encode(self.snapshot.cardType, forKey: .cardType)
         try container.encode(self.snapshot.metadata, forKey: .metadata)
         try container.encode(self.snapshot.tags, forKey: .tags)
+        try container.encodeIfPresent(self.snapshot.status, forKey: .status)
         // TODO(old-mobile-cutoff): Remove legacy effortLevel output during final sync wire-drop cleanup.
         try container.encode(legacySyncFastEffortLevel, forKey: .effortLevel)
         try encodeNullableBootstrapValue(
@@ -433,6 +441,7 @@ struct RemoteCardChangePayload: Decodable {
     let cardType: String
     let metadata: CardMetadata
     let tags: [String]
+    let status: CardStatus?
     let dueAt: String?
     let createdAt: String
     let reps: Int
@@ -457,6 +466,7 @@ struct RemoteCardChangePayload: Decodable {
         case metadata
         case tags
         case effortLevel
+        case status
         case dueAt
         case createdAt
         case reps
@@ -492,6 +502,7 @@ struct RemoteCardChangePayload: Decodable {
             tags: tags,
             effortLevel: try container.decodeIfPresent(String.self, forKey: .effortLevel)
         )
+        self.status = try container.decodeIfPresent(CardStatus.self, forKey: .status)
         let decodedDueAt = try container.decodeIfPresent(String.self, forKey: .dueAt)
         if let decodedDueAt, parseStrictIsoTimestampEpochMillis(value: decodedDueAt) == nil {
             throw DecodingError.dataCorruptedError(

@@ -10,6 +10,7 @@ import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.CardEntity
 import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceEntity
 import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceSchedulerSettingsEntity
+import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.cards.defaultCardType
 import com.flashcardsopensourceapp.data.local.model.cards.encodeDefaultCardMetadataJson
 import com.flashcardsopensourceapp.data.local.model.cloud.formatIsoTimestamp
@@ -119,7 +120,9 @@ internal suspend fun insertSyncContractCard(
             fsrsDifficulty = null,
             fsrsLastReviewedAtMillis = null,
             fsrsScheduledDays = null,
-            deletedAtMillis = null
+            deletedAtMillis = null,
+            status = CardStatus.ACTIVE,
+            lastSyncedOperationId = null
         )
     )
 }

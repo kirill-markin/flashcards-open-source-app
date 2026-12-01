@@ -22,6 +22,7 @@ struct CatalogBrowseIndexPointer: Decodable, Hashable, Sendable {
 struct CatalogBrowseIndex: Decodable, Hashable, Sendable {
     let schemaVersion: Int
     let generatedAt: String
+    let audienceByLocale: [String: String]?
     let decks: [CatalogBrowseIndexDeck]
 }
 
@@ -32,6 +33,7 @@ struct CatalogBrowseIndexDeck: Decodable, Hashable, Identifiable, Sendable {
     let title: String
     let summary: String
     let languageTags: [String]
+    let audienceLanguageTags: [String]?
     let educationalSubject: String
     let cardCount: Int
     let publishedAt: Date
@@ -50,6 +52,7 @@ struct CatalogBrowseIndexDeck: Decodable, Hashable, Identifiable, Sendable {
         case title
         case summary
         case languageTags
+        case audienceLanguageTags
         case educationalSubject
         case cardCount
         case publishedAt
@@ -66,6 +69,7 @@ struct CatalogBrowseIndexDeck: Decodable, Hashable, Identifiable, Sendable {
         self.title = try container.decode(String.self, forKey: .title)
         self.summary = try container.decode(String.self, forKey: .summary)
         self.languageTags = try container.decode([String].self, forKey: .languageTags)
+        self.audienceLanguageTags = try container.decodeIfPresent([String].self, forKey: .audienceLanguageTags)
         self.educationalSubject = try container.decode(String.self, forKey: .educationalSubject)
         self.cardCount = try container.decode(Int.self, forKey: .cardCount)
         let publishedAt = try container.decode(String.self, forKey: .publishedAt)

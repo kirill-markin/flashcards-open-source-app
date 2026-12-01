@@ -66,6 +66,7 @@ export async function pullReviewHistory(input: WorkspaceRemoteSyncInput): Promis
       };
     }
     await applyReviewHistorySyncPage(input.workspaceId, reviewHistoryResult.reviewEvents, {
+      owner: input,
       lastAppliedReviewSequenceId: reviewHistoryResult.nextReviewSequenceId,
       markReviewHistoryHydrated: reviewHistoryHydrated === false && reviewHistoryResult.hasMore === false,
     });

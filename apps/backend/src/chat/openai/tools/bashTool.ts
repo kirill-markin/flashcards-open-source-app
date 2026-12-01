@@ -14,12 +14,14 @@ import {
   invokeChatSandbox,
   type ChatSandboxInvocation,
 } from "../../../chatSandbox/client";
+import { chatKeyedSqlRecovery } from "../../../chatSandbox/sqlBridge/batchKey";
 import {
   chatSandboxBashResponseSchema,
   cutToHeadAndTail,
   type ChatSandboxBashRequest,
   type ChatSandboxBashResponse,
 } from "../../../chatSandbox/contract";
+import { chatSandboxUnavailableReason, isChatSandboxAvailable } from "../../../chatSandbox/availability";
 import { createChatSandboxBridges } from "../../../chatSandbox/sqlBridge/capability";
 import { writeCloudWatchRecord } from "../../../observability/cloudWatch";
 import { cutHeadAtCodePoint } from "../../../shared/codePointCuts";
@@ -126,6 +128,7 @@ async function invokeSandbox(command: string, context: OpenAIToolContext): Promi
       operation: "bash",
       sessionId: context.sessionId,
       command,
+      ...(context.keyedSandboxSql ? { keyedSandboxSql: true } : {}),
       files: await Promise.all(sessionFiles.map(async (file) => ({
         path: file.path,
         sizeBytes: file.sizeBytes,
@@ -298,6 +301,17 @@ export async function executeBashToolCall(
   context: OpenAIToolContext,
 ): Promise<ExecutedChatToolCall> {
   context.signal?.throwIfAborted();
+  // `bash` is not offered without the sandbox, but an OpenAI-compatible endpoint may not hold the model to the
+  // offered tools, so the call fails like a tool call instead of ending the run.
+  if (!isChatSandboxAvailable()) {
+    return createBashToolResult(
+      `Error: bash is not available, because ${chatSandboxUnavailableReason}.`,
+      false,
+      false,
+      false,
+      "BashSandboxUnavailable",
+    );
+  }
   const startedAt = Date.now();
   let command: string;
   try {
@@ -355,17 +369,16 @@ export async function executeBashToolCall(
       outputTruncated: false,
       errorClass: invocation.error.errorType,
     });
-    // Every attempt carried a SQL bridge, so its code may have written before the call failed, and after a
-    // lost answer the sandbox may still be running it, up to its 2-minute timeout.
     return createBashToolResult(
       `Error: the sandbox call failed (${invocation.error.errorType}): `
         + `${cutHeadAtCodePoint(invocation.error.sandboxErrorMessage, maximumSandboxErrorChars)}\n`
+        + "No change this command made under /work was saved. "
         + (invocation.error.errorType === answerLostErrorType
-          ? "No change it made under /work was saved, but the command may still be running, and SQL writes its "
-            + "code sends may keep landing for up to about 2 minutes: wait, or check with sql_query, before "
-            + "running anything that writes again."
-          : "No change it made under /work was saved, but SQL writes its code sent may have been applied: "
-            + "read back with sql_query before running it again."),
+          ? "Its writes may keep landing for up to about 2 minutes. Wait for the original command to stop before continuing. "
+          : "Its writes may have been applied. ")
+        + (context.keyedSandboxSql ? `For keyed SQL writes: ${chatKeyedSqlRecovery} ` : "")
+        + "For unkeyed SQL writes, read back with sql_query before sending them again. "
+        + "For Anki cards, repeat any unconfirmed batch with the same source card ids and mode.",
       false,
       false,
       true,

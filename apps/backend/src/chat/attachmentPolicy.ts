@@ -1,5 +1,4 @@
 import { Buffer } from "node:buffer";
-import { TextDecoder } from "node:util";
 import { chatFileApkgMediaType, chatFileZipMediaType } from "../chatSandbox/contract";
 import { HttpError } from "../shared/errors";
 
@@ -60,6 +59,9 @@ const canonicalImageMediaTypeByAlias: Readonly<Record<string, string>> = {
   "image/webp": "image/webp",
 };
 
+export const supportedChatFileExtensions = Object.freeze(Object.keys(canonicalFileMediaTypeByExtension));
+export const supportedChatImageMediaTypes = Object.freeze([...new Set(Object.values(canonicalImageMediaTypeByAlias))]);
+
 const strictStandardBase64Pattern = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 const pdfEndMarker = Buffer.from("%%EOF", "ascii");
 const zipLocalFileHeaderSignature = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
@@ -77,7 +79,6 @@ const textLikeFileMediaTypes: ReadonlySet<string> = new Set([
   "text/x-python",
   "text/xml",
 ]);
-const utf8TextDecoder = new TextDecoder("utf-8", { fatal: true });
 
 type DecodedAttachmentData = Readonly<{
   base64Data: string;
@@ -114,6 +115,11 @@ function fileExtensionFromName(fileName: string): string | null {
   }
 
   return normalizedFileName.slice(extensionStartIndex + 1).trim().toLowerCase() || null;
+}
+
+export function readKnownChatFileExtension(fileName: string): string | null {
+  const extension = fileExtensionFromName(fileName);
+  return extension !== null && Object.hasOwn(canonicalFileMediaTypeByExtension, extension) ? extension : null;
 }
 
 export function normalizeChatFileAttachmentMediaType(
@@ -313,18 +319,19 @@ function hasZipEndOfCentralDirectory(data: Buffer): boolean {
   return data.subarray(searchStart).indexOf(zipEndOfCentralDirectorySignature) >= 0;
 }
 
-function readZipLocalFileNames(data: Buffer): ReadonlySet<string> {
-  const fileNames = new Set<string>();
+function hasOpenXmlPackageEntries(data: Buffer, requiredEntryName: string): boolean {
+  let hasContentTypes = false;
+  let hasRequiredEntry = false;
   let searchOffset = 0;
 
   while (searchOffset < data.length) {
     const headerOffset = data.indexOf(zipLocalFileHeaderSignature, searchOffset);
     if (headerOffset < 0) {
-      return fileNames;
+      return false;
     }
 
     if (headerOffset + 30 > data.length) {
-      return fileNames;
+      return false;
     }
 
     const generalPurposeBitFlag = data.readUInt16LE(headerOffset + 6);
@@ -343,14 +350,19 @@ function readZipLocalFileNames(data: Buffer): ReadonlySet<string> {
       || nextOffset > data.length
       || nextOffset <= headerOffset
     ) {
-      return fileNames;
+      return false;
     }
 
-    fileNames.add(data.toString("utf8", fileNameStart, fileNameEnd));
+    const fileName = data.toString("utf8", fileNameStart, fileNameEnd);
+    hasContentTypes ||= fileName === "[Content_Types].xml";
+    hasRequiredEntry ||= fileName === requiredEntryName;
+    if (hasContentTypes && hasRequiredEntry) {
+      return true;
+    }
     searchOffset = nextOffset;
   }
 
-  return fileNames;
+  return false;
 }
 
 function hasOpenXmlPackageStructure(data: Buffer, requiredEntryName: string): boolean {
@@ -358,8 +370,7 @@ function hasOpenXmlPackageStructure(data: Buffer, requiredEntryName: string): bo
     return false;
   }
 
-  const fileNames = readZipLocalFileNames(data);
-  return fileNames.has("[Content_Types].xml") && fileNames.has(requiredEntryName);
+  return hasOpenXmlPackageEntries(data, requiredEntryName);
 }
 
 function hasOleCompoundFileStructure(data: Buffer): boolean {
@@ -375,37 +386,17 @@ function hasUtf16ByteOrderMark(data: Buffer): boolean {
     );
 }
 
-function hasOnlyTextControlBytes(data: Buffer): boolean {
-  return data.every((byte) => byte >= 0x20
-    || byte === 0x09
-    || byte === 0x0a
-    || byte === 0x0c
-    || byte === 0x0d);
-}
-
-function isUtf8TextData(data: Buffer): boolean {
-  if (!hasOnlyTextControlBytes(data)) {
-    return false;
-  }
-
-  try {
-    utf8TextDecoder.decode(data);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function isSingleByteTextData(data: Buffer): boolean {
-  return hasOnlyTextControlBytes(data);
-}
-
 function assertTextLikeAttachmentData(data: Buffer): void {
-  if (isUtf8TextData(data) || hasUtf16ByteOrderMark(data) || isSingleByteTextData(data)) {
+  if (hasUtf16ByteOrderMark(data)) {
     return;
   }
 
-  throwUnsupportedChatAttachmentType();
+  for (let index = 0; index < data.length; index += 1) {
+    const byte = data[index];
+    if (byte < 0x20 && byte !== 0x09 && byte !== 0x0a && byte !== 0x0c && byte !== 0x0d) {
+      throwUnsupportedChatAttachmentType();
+    }
+  }
 }
 
 function assertChatImageAttachmentData(mediaType: string, decodedData: Buffer): void {

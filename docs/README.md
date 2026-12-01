@@ -13,6 +13,7 @@ For using Nibomo, see the [user guides](https://nibomo.com/docs/).
 
 - [Architecture](architecture.md)
 - [Auth service](auth-service.md)
+- [Auth incident response](auth-incident-response.md)
 - [FSRS card scheduling](fsrs-scheduling-logic.md)
 - [MCP client setup](mcp-connector.md)
 - [Shared agent tool contracts](agent-tool-surfaces.md)
@@ -27,6 +28,7 @@ For using Nibomo, see the [user guides](https://nibomo.com/docs/).
 - [iOS local setup](ios-local-setup.md)
 - [iOS CI/CD](ios-ci-cd.md)
 - [Android CI/CD](android-ci-cd.md)
+- [Self-host Nibomo](self-hosting.md)
 - [Backend and web deployment](backend-web-deployment.md)
 - [Release gates and monitoring](release-gates.md)
 - [Release all platforms and platform procedures](release/README.md)

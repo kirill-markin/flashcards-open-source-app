@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { toAnalyticsReviewAnswerFailureReason, track } from "../../../analytics";
 import { BrowserGuestSessionInvalidatedError } from "../../../api/transport/transport";
-import { ALL_CARDS_REVIEW_FILTER } from "../../../appData/domain";
+import { ALL_CARDS_REVIEW_FILTER, CardSuspendedError } from "../../../appData/domain";
 import {
   delayUntilNextDueMillis,
   dueCountAfterLocalReview,
@@ -1125,7 +1125,9 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
 
       const expectedSubmitErrorMessage = error instanceof BrowserGuestSessionInvalidatedError
         ? t("app.sessionRestoringActionLocked")
-        : getExpectedCardMutationInlineErrorMessage(error, t("reviewEditor.errors.cardNotFound"));
+        : error instanceof CardSuspendedError
+          ? t("cardForm.status.suspended")
+          : getExpectedCardMutationInlineErrorMessage(error, t("reviewEditor.errors.cardNotFound"));
       if (!isStorageFull && expectedSubmitErrorMessage === null) {
         captureAppOperationError(error, {
           feature: "review",

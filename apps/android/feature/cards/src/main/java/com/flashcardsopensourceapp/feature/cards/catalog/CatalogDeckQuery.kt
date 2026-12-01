@@ -16,6 +16,11 @@ sealed interface CatalogLanguageFilter {
     data class Language(val languageCode: String) : CatalogLanguageFilter
 }
 
+data class CatalogLanguageSelection(
+    val filter: CatalogLanguageFilter,
+    val fromLegacyIndex: Boolean
+)
+
 /** A deck with its search fields folded once per index, so typing never re-normalizes the catalog. */
 data class CatalogSearchableDeck(
     val deck: CatalogBrowseIndexDeck,
@@ -34,16 +39,13 @@ fun foldCatalogSearchText(text: String): String {
         .lowercase(Locale.ROOT)
 }
 
-/** Primary language subtag, so `pt-BR` and `pt` filter together. */
-fun catalogLanguageCode(languageTag: String): String {
-    return Locale.forLanguageTag(languageTag).language
-}
-
 fun makeCatalogSearchableDecks(decks: List<CatalogBrowseIndexDeck>): List<CatalogSearchableDeck> {
     return decks.map { deck ->
+        val languageCodes = deck.audienceLanguageTags
+            ?: deck.languageTags.map { tag -> Locale.forLanguageTag(tag).language }.filter(String::isNotEmpty)
         CatalogSearchableDeck(
             deck = deck,
-            languageCodes = deck.languageTags.map(::catalogLanguageCode).filter(String::isNotEmpty).toSet(),
+            languageCodes = languageCodes.toSet(),
             foldedTitle = foldCatalogSearchText(text = deck.title),
             foldedSummary = foldCatalogSearchText(text = deck.summary),
             foldedSubject = foldCatalogSearchText(text = deck.educationalSubject)
@@ -55,13 +57,25 @@ fun catalogAvailableLanguageCodes(decks: List<CatalogSearchableDeck>): List<Stri
     return decks.flatMap(CatalogSearchableDeck::languageCodes).distinct().sorted()
 }
 
-/** The app language when any deck is in it, otherwise every language. */
 fun defaultCatalogLanguageFilter(
     availableLanguageCodes: List<String>,
-    appLanguageCode: String
+    appLocale: Locale,
+    audienceByLocale: Map<String, String>?
 ): CatalogLanguageFilter {
-    return if (availableLanguageCodes.contains(appLanguageCode)) {
-        CatalogLanguageFilter.Language(languageCode = appLanguageCode)
+    val languageCode = if (audienceByLocale == null) {
+        appLocale.language
+    } else {
+        val localeTag = appLocale.stripExtensions().toLanguageTag().lowercase(Locale.ROOT)
+        val language = localeTag.substringBefore('-')
+        val script = appLocale.script.lowercase(Locale.ROOT)
+        val region = appLocale.country.lowercase(Locale.ROOT)
+        audienceByLocale[localeTag]
+            ?: audienceByLocale["$language-$script"]
+            ?: audienceByLocale["$language-$region"]
+            ?: audienceByLocale[language]
+    }
+    return if (languageCode != null && languageCode in availableLanguageCodes) {
+        CatalogLanguageFilter.Language(languageCode = languageCode)
     } else {
         CatalogLanguageFilter.AllLanguages
     }

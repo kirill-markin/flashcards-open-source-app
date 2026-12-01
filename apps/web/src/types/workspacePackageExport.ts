@@ -40,6 +40,10 @@ export type WorkspacePackageExportRequest = Readonly<{
   packageMetadata: WorkspacePackageExportMetadataInput;
 }>;
 
+export type WorkspaceAnkiExportRequest = WorkspacePackageExportRequest & Readonly<{
+  includeStudyProgress?: boolean;
+}>;
+
 export type WorkspacePackageExportTagCount = Readonly<{
   tag: string;
   cardsCount: number;

@@ -1,5 +1,5 @@
 import {
-  CopyObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client,
+  CopyObjectCommand, PutObjectCommand, type S3Client,
 } from "@aws-sdk/client-s3";
 import { createHash } from "node:crypto";
 import {
@@ -9,13 +9,10 @@ import {
 } from "../../../chat/cardImages/promotion/jobs";
 import { addBackendBreadcrumb, type BackendObservationScope } from "../../../observability/sentry";
 import { MediaBlobWriterFenceError } from "../../blobLifecycle";
-import { imageJpegCardMediaBlobMimeType, type MediaAssetObjectMetadata } from "../../types";
+import { imageJpegCardMediaBlobMimeType, maximumImageNormalizationOutputBytes, type MediaAssetObjectMetadata } from "../../types";
 import { buildMediaBlobStorageKey, buildMediaUploadStagingStorageKey } from "../../storageKeys";
-import {
-  createMediaAssetsS3Client,
-  getMediaAssetsS3Client,
-  getMediaAssetsStorageConfig,
-} from "../config";
+import { headMediaObjectWithFullObjectChecksum, type MediaObjectChecksumReadSize } from "../checksumHead";
+import { createMediaAssetsS3Client, getMediaAssetsS3Client, getMediaAssetsStorageConfig } from "../config";
 import type { MediaAssetStorageDependencies } from "../contracts";
 import { getS3ErrorStatusCode } from "../errors";
 import {
@@ -192,18 +189,18 @@ async function headObject(
   input: GeneratedMediaStorageRequestInput,
   key: string,
   dependencies: MediaAssetStorageDependencies,
+  readSize: MediaObjectChecksumReadSize,
   authorizeAttempt: () => void,
 ): Promise<GeneratedMediaObjectMetadata | null> {
   try {
     return toMetadata(await runS3(input, "head_object", async () => {
       authorizeAttempt();
-      return dependencies.s3Client.send(
-        new HeadObjectCommand({
-          Bucket: dependencies.getMediaAssetsStorageConfigFn().bucketName,
-          Key: key,
-          ChecksumMode: "ENABLED",
-        }),
-        { abortSignal: input.signal },
+      return headMediaObjectWithFullObjectChecksum(
+        dependencies,
+        dependencies.getMediaAssetsStorageConfigFn().bucketName,
+        key,
+        readSize,
+        input.signal,
       );
     }));
   } catch (error) {
@@ -344,18 +341,26 @@ async function putStagingObject(
     terminal("S3_REQUEST_REJECTED", "Object storage rejected the staging request.", statusCode);
   }
 }
-export async function loadGeneratedMediaStagingObjectWithDependencies(
+async function readGeneratedMediaStagingObject(
   input: GeneratedMediaStagingObjectInput,
   dependencies: MediaAssetStorageDependencies,
+  readSize: MediaObjectChecksumReadSize,
 ): Promise<GeneratedMediaStagingObject | null> {
   validateStagingIdentity(input);
   const metadata = await headObject(
     input,
     input.stagingStorageKey,
     dependencies,
+    readSize,
     () => input.signal.throwIfAborted(),
   );
   return metadata === null ? null : readStagingObject(input, metadata);
+}
+export function loadGeneratedMediaStagingObjectWithDependencies(
+  input: GeneratedMediaStagingObjectInput,
+  dependencies: MediaAssetStorageDependencies,
+): Promise<GeneratedMediaStagingObject | null> {
+  return readGeneratedMediaStagingObject(input, dependencies, { maxSizeBytes: maximumImageNormalizationOutputBytes });
 }
 /**
  * Create-if-absent zero-byte sibling of the staging key, written once before a paid provider call.
@@ -402,7 +407,7 @@ export async function storeGeneratedMediaStagingObjectWithDependencies(
     terminal("INVALID_MEDIA_PROOF", "Generated-media staging bytes do not match normalized metadata.", null);
   }
   await putStagingObject(input, dependencies);
-  const stored = await loadGeneratedMediaStagingObjectWithDependencies(input, dependencies);
+  const stored = await readGeneratedMediaStagingObject(input, dependencies, { expectedSizeBytes: input.sizeBytes });
   if (stored === null) throw new GeneratedMediaPromotionStorageTransientError(404);
   if (stored.sizeBytes !== input.sizeBytes || stored.sha256 !== input.sha256) {
     terminal("STAGING_CONTENT_INVALID", "The deterministic staging key already contains different generated-media bytes.", null);
@@ -425,10 +430,12 @@ export async function promoteGeneratedMediaObjectWithCapabilityVerifier(
   verifyCapability: GeneratedMediaBlobStorageCapabilityVerifier,
 ): Promise<void> {
   validatePromotionInput(input, verifyCapability);
+  const readSize = { expectedSizeBytes: input.sizeBytes };
   const staging = await headObject(
     input,
     input.stagingStorageKey,
     dependencies,
+    readSize,
     () => input.signal.throwIfAborted(),
   );
   if (staging === null) terminal("STAGING_NOT_FOUND", "The staged object is missing.", 404);
@@ -440,6 +447,7 @@ export async function promoteGeneratedMediaObjectWithCapabilityVerifier(
     input,
     input.blobStorageKey,
     dependencies,
+    readSize,
     authorizePermanentAttempt,
   );
   if (existing !== null) {
@@ -451,6 +459,7 @@ export async function promoteGeneratedMediaObjectWithCapabilityVerifier(
     input,
     input.blobStorageKey,
     dependencies,
+    readSize,
     authorizePermanentAttempt,
   );
   if (promoted === null) throw new GeneratedMediaPromotionStorageTransientError(404);

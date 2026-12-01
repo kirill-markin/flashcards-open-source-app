@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "Tiedostotyyppiä ei tueta: .%@";
 "ai.attachment.error.cameraUnavailable" = "Kamera ei ole käytettävissä tällä laitteella.";
 "ai.attachment.error.photoUnavailable" = "Kuvien käyttö ei ole mahdollista tällä laitteella.";
-"ai.attachment.error.fileTooLarge" = "Tiedosto on liian suuri. Tiedostot voivat olla enintään 30 Mt ja kuvat enintään 10 Mt.";
+"ai.attachment.error.fileTooLarge" = "Tiedosto on liian suuri. Tiedostot voivat olla enintään 100 Mt ja kuvat enintään 10 Mt.";
 "ai.attachment.error.imageEncodeFailed" = "Valitun kuvan valmistelu epäonnistui.";
 "ai.attachment.error.imageDimensionsInvalid" = "Valitun kuvan lukeminen epäonnistui.";
 "ai.attachment.error.tooManyFiles" = "Viestissä voi olla enintään 10 tiedostoa ja kuvaa. Poista osa niistä ja yritä uudelleen.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "Vie aktiiviset kortit, tunnisteet ja viitattu media flashcards.zip-tiedostona.";
 "settings.workspace.export.package.previewing" = "Luodaan esikatselua...";
 "settings.workspace.export.package.preview" = "Esikatsele paketin vientiä";
+"settings.workspace.export.anki.includeStudyProgress" = "Sisällytä opiskelun edistyminen";
+"settings.workspace.export.anki.includeStudyProgress.description" = "Vie kertausten aikataulun ja historian.";
 "settings.workspace.export.package.metadata.section" = "Metatiedot";
 "settings.workspace.export.package.metadata.label" = "Nimike";
 "settings.workspace.export.package.metadata.author" = "Tekijä";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "Valitse tiedostot";
 "settings.workspace.import.aiImport.invalidFile" = "”%1$@” ei ole käyttökelpoinen vientitiedosto sovelluksesta %2$@. Valitse %3$@-tiedosto, joka ei ole tyhjä.";
 "settings.workspace.import.aiImport.invalidFileOther" = "”%1$@” ei ole tuettu tiedosto. Valitse %2$@-tiedosto, joka ei ole tyhjä.";
-"settings.workspace.import.aiImport.fileTooLarge" = "”%1$@” ylittää %2$d MiB:n rajan. Valitse pienempi vientitiedosto.";
+"settings.workspace.import.aiImport.fileTooLarge" = "”%1$@” ylittää %2$d MB:n rajan. Valitse pienempi vientitiedosto.";
 "settings.workspace.import.aiImport.request" = "Tuo kortit sovelluksesta %@ tähän työtilaan.";
 "settings.workspace.import.aiImport.requestOther" = "Tuo kortit liitetyistä tiedostoista tähän työtilaan.";
 "settings.workspace.import.aiImport.waiting" = "Odotetaan tuonnin aloitusta…";
@@ -964,7 +966,8 @@
 "settings.theme.title" = "Teema";
 "settings.theme.dark" = "Tumma";
 "settings.theme.light" = "Vaalea";
-"settings.theme.premiumNote" = "Vaalea teema on käytettävissä Premiumilla. Tallennettu teemasi palautuu, kun Premium on aktiivinen.";
+"settings.theme.automatic" = "Automaattinen";
+"settings.theme.premiumNote" = "Vaalea ja Automaattinen ovat käytettävissä Premiumilla. Tallennettu teemasi palautuu, kun Premium on aktiivinen.";
 "settings.accentColor.title" = "Korostusväri";
 "settings.accentColor.default" = "Oletus";
 "settings.accentColor.blue" = "Sininen";

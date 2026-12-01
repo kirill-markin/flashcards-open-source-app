@@ -56,10 +56,11 @@ const slCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Tema",
-    subtitle: "Izberite temen ali svetel videz aplikacije.",
+    subtitle: "Izberite temen ali svetel videz ali sledite sistemu.",
     dark: "Temna",
     light: "Svetla",
-    premiumNote: "Svetla tema je vključena v Premium. Vaša shranjena izbira se vrne, ko je Premium aktiven.",
+    system: "Sistemska",
+    premiumNote: "Možnosti Svetla in Sistemska sta vključeni v Premium. Vaša shranjena izbira se vrne, ko je Premium aktiven.",
   },
   accentColorSettings: {
     title: "Barva poudarka",
@@ -911,6 +912,8 @@ const slCatalog: TranslationCatalog = {
     subtitle: "Prenesite prenosni paket za ta delovni prostor.",
     workspaceUnavailable: "Delovni prostor ni na voljo",
     ankiDeckNameLabel: "Ime kompleta kartic",
+    ankiIncludeStudyProgress: "Vključi napredek pri učenju",
+    ankiIncludeStudyProgressDescription: "Izvozi urnik in zgodovino ponavljanj.",
     ankiEmptySelection: "Ni kartic za izvoz. Spremenite izbrane oznake ali dodajte kartice.",
     packageDescription: "Pred prenosom si oglejte aktivne kartice, metapodatke, oznake in predstavnost, na katero se sklicujejo.",
     packageExportSuccess: "Prenos datoteke {{filename}} se je začel.",
@@ -956,7 +959,7 @@ const slCatalog: TranslationCatalog = {
       start: "Začni uvoz",
       invalidFile: "»{{file}}« ni uporabna izvozna datoteka iz aplikacije {{source}}. Izberite datoteko {{formats}}, ki ni prazna.",
       otherInvalidFile: "»{{file}}« ni podprta datoteka. Izberite datoteko {{formats}}, ki ni prazna.",
-      fileTooLarge: "»{{file}}« presega {{limit}} MiB. Izberite manjšo izvozno datoteko.",
+      fileTooLarge: "»{{file}}« presega {{limit}} MB. Izberite manjšo izvozno datoteko.",
       request: "Uvozi kartice iz aplikacije {{source}} v ta delovni prostor.",
       otherRequest: "Uvozi kartice iz priloženih datotek v ta delovni prostor.",
       chatChanged: "Aktivni klepet se je spremenil. Vrnite se v knjižnico in znova začnite uvoz.",
@@ -1365,6 +1368,10 @@ const slCatalog: TranslationCatalog = {
     title: "Kartice",
   },
   cardForm: {
+    status: {
+      active: "Aktivna",
+      suspended: "Začasno ustavljena",
+    },
     actions: {
       back: "Nazaj",
       delete: "Izbriši kartico",
@@ -1570,6 +1577,8 @@ const slCatalog: TranslationCatalog = {
       attachmentsTooMany: "Eno sporočilo v klepetu z UI lahko vsebuje največ {{limit}} datotek in slik. Preostale pošljite v drugem sporočilu.",
       microphoneUnavailable: "Snemanje z mikrofonom v tem brskalniku ni na voljo.",
     },
+    catalogDraftWaiting: "Zahteva iz kataloga čaka. Pošlji ali izbriši ta osnutek, da jo odpreš.",
+    catalogTopicPrompt: "Ustvari komplet učnih kartic na temo {{topic}}.",
     composerPlaceholder: "Vprašajte o karticah, zgodovini ponavljanja ali priložite zapiske ...",
     currentChatRecovered: "Ta klepet je bil nadomeščen z novejšim. Vaše sporočilo je še vedno v polju za vnos — pošljite ga znova.",
     customInstructions: {

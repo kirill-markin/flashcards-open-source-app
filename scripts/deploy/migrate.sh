@@ -26,11 +26,74 @@ if [[ "$REQUIRE_RUNTIME_ROLES" != "0" && "$REQUIRE_RUNTIME_ROLES" != "1" ]]; the
   exit 1
 fi
 
+# Refuses, before any write, a database carrying the fork's earlier standalone history: its local
+# identity schema (OTP challenges plus auth.local_refresh_tokens/local_session_families) is not the
+# canonical auth.local_sessions schema of 0261, and its dispatch/multipart files ran as 0255/0256/0258
+# before they became 0265-0267. No in-place upgrade exists; nothing is converted, renamed or dropped.
+read -r -d '' LEGACY_FORK_GUARD <<'SQL' || true
+DO $legacy_guard$
+DECLARE
+  found TEXT[] := ARRAY[]::TEXT[];
+  ledger TEXT[] := ARRAY[]::TEXT[];
+BEGIN
+  IF pg_catalog.to_regclass('public.schema_migrations') IS NOT NULL THEN
+    EXECUTE 'SELECT coalesce(array_agg(filename::TEXT), ARRAY[]::TEXT[]) FROM public.schema_migrations'
+      INTO ledger;
+  END IF;
+  found := found || ARRAY(
+    SELECT 'schema_migrations row ' || legacy_file
+    FROM unnest(ARRAY[
+      '0254_standalone_local_identity.sql',
+      '0255_chat_run_standalone_dispatch.sql',
+      '0256_multipart_completed_parts_manifests.sql',
+      '0257_standalone_local_session_families.sql',
+      '0258_chat_run_dispatch_lease_fence.sql'
+    ]) AS legacy_file
+    WHERE legacy_file = ANY (ledger)
+    ORDER BY legacy_file
+  );
+  found := found || ARRAY(
+    SELECT 'table ' || legacy_table
+    FROM unnest(ARRAY['auth.local_refresh_tokens', 'auth.local_session_families']) AS legacy_table
+    WHERE pg_catalog.to_regclass(legacy_table) IS NOT NULL
+    ORDER BY legacy_table
+  );
+  IF pg_catalog.to_regclass('auth.local_identities') IS NOT NULL
+    AND NOT ('0261_standalone_local_identity.sql' = ANY (ledger)
+      OR '0255_standalone_local_identity.sql' = ANY (ledger)) THEN
+    found := found || 'table auth.local_identities without a 0261_standalone_local_identity.sql row'::TEXT;
+  END IF;
+  IF pg_catalog.to_regclass('ai.chat_run_dispatches') IS NOT NULL
+    AND NOT '0265_chat_run_standalone_dispatch.sql' = ANY (ledger) THEN
+    found := found || 'table ai.chat_run_dispatches without a 0265_chat_run_standalone_dispatch.sql row'::TEXT;
+  END IF;
+  IF pg_catalog.to_regclass('content.media_multipart_completed_parts_manifests') IS NOT NULL
+    AND NOT '0266_multipart_completed_parts_manifests.sql' = ANY (ledger) THEN
+    found := found || 'table content.media_multipart_completed_parts_manifests without a 0266_multipart_completed_parts_manifests.sql row'::TEXT;
+  END IF;
+  IF cardinality(found) > 0 THEN
+    RAISE EXCEPTION 'database has a previously deployed fork standalone identity/dispatch history; refusing to migrate'
+      USING DETAIL = 'Found: ' || array_to_string(found, '; ') || '. This run made no changes.',
+        HINT = 'In-place upgrade from the fork identity schema (0254/0257) to the canonical one (0261) is not supported. Keep this deployment pinned to its previous release; do not edit schema_migrations or drop tables to get past this check.';
+  END IF;
+END
+$legacy_guard$;
+SQL
+
 # Runs the SQL on stdin as one transaction that stops at the first error, after taking a
-# transaction-scoped advisory lock that every step of this script shares: concurrent runs against
-# one database execute their steps one at a time, and a killed client's lock ends with its session.
+# transaction-scoped advisory lock that every step of this script shares (concurrent runs against
+# one database execute their steps one at a time; a killed client's lock ends with its session) and
+# re-checking the legacy guard under that lock. --read-committed pins the isolation level first.
 run_locked_psql() {
-  { echo "SELECT pg_advisory_xact_lock(7400271203853146) AS migrate_lock \\gset"; cat; } \
+  local isolation=""
+  if [[ "${1:-}" == "--read-committed" ]]; then
+    isolation="SET TRANSACTION ISOLATION LEVEL READ COMMITTED;"
+    shift
+  fi
+  { [[ -n "$isolation" ]] && echo "$isolation"
+    echo "SELECT pg_advisory_xact_lock(7400271203853146) AS migrate_lock \\gset"
+    echo "$LEGACY_FORK_GUARD"
+    cat; } \
     | run_psql --single-transaction -v ON_ERROR_STOP=1 "$@" -f -
 }
 
@@ -39,6 +102,16 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
   filename TEXT PRIMARY KEY,
   applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- The public self-hosting preview used these filenames before the main merge.
+INSERT INTO schema_migrations (filename, applied_at)
+SELECT renamed.current_filename, applied.applied_at
+FROM (VALUES
+  ('0255_standalone_local_identity.sql', '0261_standalone_local_identity.sql'),
+  ('0256_standalone_scheduled_job_runs.sql', '0262_standalone_scheduled_job_runs.sql')
+) AS renamed(preview_filename, current_filename)
+JOIN schema_migrations AS applied ON applied.filename = renamed.preview_filename
+ON CONFLICT (filename) DO NOTHING;
 SQL
 
 echo "Running migrations..."
@@ -112,27 +185,33 @@ $$;
 SQL
 }
 
-if [[ -n "${BACKEND_DB_PASSWORD:-}" ]]; then
-  configure_role_password backend_app "$BACKEND_DB_PASSWORD"
-fi
+apply_role_password() {
+  local role_name="$1"
+  local password_variable="$2"
+  if [[ -z "${!password_variable:-}" ]]; then return; fi
+  configure_role_password "$role_name" "${!password_variable}"
+}
 
-if [[ -n "${AUTH_DB_PASSWORD:-}" ]]; then
-  configure_role_password auth_app "$AUTH_DB_PASSWORD"
-fi
+apply_role_password backend_app BACKEND_DB_PASSWORD
+apply_role_password auth_app AUTH_DB_PASSWORD
+apply_role_password reporting_readonly REPORTING_DB_PASSWORD
 
-if [[ -n "${REPORTING_DB_PASSWORD:-}" ]]; then
-  configure_role_password reporting_readonly "$REPORTING_DB_PASSWORD"
-fi
+if [[ ${ADMIN_EMAILS+x} ]]; then
+  run_locked_psql --read-committed -v "admin_emails=$ADMIN_EMAILS" <<'SQL'
+SELECT pg_advisory_xact_lock(hashtextextended('auth.admin_users.bootstrap', 0));
+SELECT clock_timestamp() AS reconciled_at \gset
 
-run_locked_psql -v "admin_emails=${ADMIN_EMAILS:-}" <<'SQL'
 CREATE TEMP TABLE desired_bootstrap_admins (
   email TEXT PRIMARY KEY
 ) ON COMMIT DROP;
 
 INSERT INTO desired_bootstrap_admins (email)
-SELECT DISTINCT lower(btrim(raw_email))
+SELECT DISTINCT lower(normalized.email)
 FROM regexp_split_to_table(:'admin_emails', ',') AS raw_email
-WHERE btrim(raw_email) <> '';
+CROSS JOIN LATERAL (
+  SELECT regexp_replace(raw_email, '^[[:space:]]+|[[:space:]]+$', '', 'g') AS email
+) AS normalized
+WHERE normalized.email <> '';
 
 DO $$
 BEGIN
@@ -147,10 +226,10 @@ END
 $$;
 
 INSERT INTO auth.admin_users (email, granted_at, granted_by, revoked_at, note, source)
-SELECT email, now(), 'bootstrap:ADMIN_EMAILS', NULL, NULL, 'bootstrap'
+SELECT email, :'reconciled_at', 'bootstrap:ADMIN_EMAILS', NULL, NULL, 'bootstrap'
 FROM desired_bootstrap_admins
 ON CONFLICT (email) DO UPDATE
-SET granted_at = now(),
+SET granted_at = EXCLUDED.granted_at,
     granted_by = EXCLUDED.granted_by,
     revoked_at = NULL,
     note = NULL,
@@ -159,7 +238,7 @@ WHERE auth.admin_users.source = 'bootstrap'
   AND auth.admin_users.revoked_at IS NOT NULL;
 
 UPDATE auth.admin_users
-SET revoked_at = now()
+SET revoked_at = :'reconciled_at'
 WHERE source = 'bootstrap'
   AND revoked_at IS NULL
   AND email NOT IN (
@@ -167,5 +246,6 @@ WHERE source = 'bootstrap'
     FROM desired_bootstrap_admins
   );
 SQL
+fi
 
 echo "Migrations complete."

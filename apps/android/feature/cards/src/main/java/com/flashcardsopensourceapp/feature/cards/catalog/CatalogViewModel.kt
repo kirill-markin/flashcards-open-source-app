@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -33,6 +34,8 @@ sealed interface CatalogContentUiState {
     data class Ready(
         val decks: List<CatalogBrowseIndexDeck>,
         val availableLanguageCodes: List<String>,
+        val usesAudienceLanguages: Boolean,
+        val locale: Locale,
         val isCatalogEmpty: Boolean
     ) : CatalogContentUiState
 }
@@ -56,13 +59,15 @@ private sealed interface CatalogSearchableIndexState {
 
     data class Ready(
         val decks: List<CatalogSearchableDeck>,
-        val availableLanguageCodes: List<String>
+        val availableLanguageCodes: List<String>,
+        val audienceByLocale: Map<String, String>?,
+        val usesAudienceLanguages: Boolean
     ) : CatalogSearchableIndexState
 }
 
 private data class CatalogQueryInputs(
     val searchQuery: String,
-    val selectedLanguageFilter: CatalogLanguageFilter?,
+    val languageSelection: CatalogLanguageSelection?,
     val sortOrder: CatalogSortOrder,
     val locale: Locale
 )
@@ -75,9 +80,9 @@ class CatalogViewModel(
 ) : ViewModel() {
     private val searchQuery = MutableStateFlow(value = "")
     // Null until the person picks a language, so the default follows the app language and the index.
-    private val selectedLanguageFilter = MutableStateFlow<CatalogLanguageFilter?>(value = null)
+    private val languageSelection = MutableStateFlow<CatalogLanguageSelection?>(value = null)
     private val sortOrder = MutableStateFlow(value = CatalogSortOrder.RELEVANCE)
-    private val locale = MutableStateFlow(value = Locale.getDefault())
+    private val locale = MutableStateFlow<Locale?>(value = null)
     private val refreshStatus = MutableStateFlow(value = CatalogRefreshStatus.IDLE)
     private var refreshJob: Job? = null
     private var prefetchJob: Job? = null
@@ -90,7 +95,10 @@ class CatalogViewModel(
                 val decks = makeCatalogSearchableDecks(decks = cacheState.index.decks)
                 CatalogSearchableIndexState.Ready(
                     decks = decks,
-                    availableLanguageCodes = catalogAvailableLanguageCodes(decks = decks)
+                    availableLanguageCodes = catalogAvailableLanguageCodes(decks = decks),
+                    audienceByLocale = cacheState.index.audienceByLocale,
+                    usesAudienceLanguages = cacheState.index.audienceByLocale != null ||
+                        cacheState.index.decks.any { deck -> deck.audienceLanguageTags != null }
                 )
             }
         }
@@ -98,13 +106,13 @@ class CatalogViewModel(
 
     private val queryInputs = combine(
         searchQuery,
-        selectedLanguageFilter,
+        languageSelection,
         sortOrder,
-        locale
-    ) { query, languageFilter, order, currentLocale ->
+        locale.filterNotNull()
+    ) { query, selection, order, currentLocale ->
         CatalogQueryInputs(
             searchQuery = query,
-            selectedLanguageFilter = languageFilter,
+            languageSelection = selection,
             sortOrder = order,
             locale = currentLocale
         )
@@ -115,11 +123,9 @@ class CatalogViewModel(
         queryInputs,
         refreshStatus
     ) { index, inputs, status ->
-        val availableLanguageCodes = (index as? CatalogSearchableIndexState.Ready)?.availableLanguageCodes ?: emptyList()
-        val languageFilter = inputs.selectedLanguageFilter ?: defaultCatalogLanguageFilter(
-            availableLanguageCodes = availableLanguageCodes,
-            appLanguageCode = inputs.locale.language
-        )
+        val readyIndex = index as? CatalogSearchableIndexState.Ready
+        val availableLanguageCodes = readyIndex?.availableLanguageCodes.orEmpty()
+        val languageFilter = resolveLanguageFilter(index = readyIndex, inputs = inputs)
         CatalogUiState(
             searchQuery = inputs.searchQuery,
             languageFilter = languageFilter,
@@ -134,6 +140,8 @@ class CatalogViewModel(
                         locale = inputs.locale
                     ),
                     availableLanguageCodes = availableLanguageCodes,
+                    usesAudienceLanguages = index.usesAudienceLanguages,
+                    locale = inputs.locale,
                     isCatalogEmpty = index.decks.isEmpty()
                 )
 
@@ -164,8 +172,46 @@ class CatalogViewModel(
         searchQuery.value = query
     }
 
-    fun selectLanguageFilter(languageFilter: CatalogLanguageFilter) {
-        selectedLanguageFilter.value = languageFilter
+    fun selectLanguageFilter(selection: CatalogLanguageSelection) {
+        languageSelection.value = selection
+    }
+
+    private fun resolveLanguageFilter(
+        index: CatalogSearchableIndexState.Ready?,
+        inputs: CatalogQueryInputs
+    ): CatalogLanguageFilter {
+        val selection = inputs.languageSelection ?: return defaultCatalogLanguageFilter(
+            availableLanguageCodes = index?.availableLanguageCodes.orEmpty(),
+            appLocale = inputs.locale,
+            audienceByLocale = index?.audienceByLocale
+        )
+        val filter = selection.filter
+        if (index == null || filter !is CatalogLanguageFilter.Language) {
+            return filter
+        }
+
+        val selectedFromAudienceIndex = !selection.fromLegacyIndex
+        if (index.usesAudienceLanguages == selectedFromAudienceIndex) {
+            return filter
+        }
+
+        val languageCode = filter.languageCode
+        val isSplitLegacyGroup = selection.fromLegacyIndex && index.usesAudienceLanguages &&
+            (index.audienceByLocale.orEmpty().values.asSequence() + index.availableLanguageCodes.asSequence())
+                .any { audience -> audience != languageCode && audience.substringBefore('-') == languageCode }
+        if (languageCode in index.availableLanguageCodes && !isSplitLegacyGroup) {
+            languageSelection.compareAndSet(
+                expect = selection,
+                update = selection.copy(fromLegacyIndex = !index.usesAudienceLanguages)
+            )
+            return filter
+        }
+
+        languageSelection.compareAndSet(
+            expect = selection,
+            update = CatalogLanguageSelection(filter = CatalogLanguageFilter.AllLanguages, fromLegacyIndex = false)
+        )
+        return CatalogLanguageFilter.AllLanguages
     }
 
     fun selectSortOrder(sortOrder: CatalogSortOrder) {

@@ -56,10 +56,11 @@ const hiCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "थीम",
-    subtitle: "ऐप के लिए डार्क या लाइट रूप चुनें।",
+    subtitle: "डार्क या लाइट रूप चुनें, या सिस्टम का पालन करें।",
     dark: "डार्क",
     light: "लाइट",
-    premiumNote: "लाइट थीम Premium में शामिल है। Premium सक्रिय होने पर आपकी सहेजी गई पसंद फिर से लागू हो जाती है।",
+    system: "सिस्टम",
+    premiumNote: "लाइट और सिस्टम विकल्प Premium में शामिल हैं। Premium सक्रिय होने पर आपकी सहेजी गई पसंद फिर से लागू हो जाती है।",
   },
   accentColorSettings: {
     title: "एक्सेंट रंग",
@@ -895,6 +896,8 @@ const hiCatalog: TranslationCatalog = {
     subtitle: "इस वर्कस्पेस के लिए पोर्टेबल पैकेज डाउनलोड करें।",
     workspaceUnavailable: "वर्कस्पेस उपलब्ध नहीं है",
     ankiDeckNameLabel: "डेक का नाम",
+    ankiIncludeStudyProgress: "अध्ययन की प्रगति शामिल करें",
+    ankiIncludeStudyProgressDescription: "दोहराव की समय-सारणी और इतिहास एक्सपोर्ट करता है।",
     ankiEmptySelection: "निर्यात करने के लिए कोई कार्ड नहीं है। चुने गए टैग बदलें या कार्ड जोड़ें।",
     packageDescription: "डाउनलोड से पहले सक्रिय कार्ड, मेटाडेटा, टैग और संदर्भित मीडिया का प्रीव्यू करें।",
     packageExportSuccess: "{{filename}} डाउनलोड शुरू हो गया है।",
@@ -940,7 +943,7 @@ const hiCatalog: TranslationCatalog = {
       start: "इम्पोर्ट शुरू करें",
       invalidFile: "“{{file}}” इस्तेमाल करने लायक {{source}} एक्सपोर्ट नहीं है। ऐसी {{formats}} फ़ाइल चुनें जो खाली न हो।",
       otherInvalidFile: "“{{file}}” समर्थित फ़ाइल नहीं है। ऐसी {{formats}} फ़ाइल चुनें जो खाली न हो।",
-      fileTooLarge: "“{{file}}” का आकार {{limit}} MiB से ज़्यादा है। छोटी एक्सपोर्ट फ़ाइल चुनें।",
+      fileTooLarge: "“{{file}}” का आकार {{limit}} MB से ज़्यादा है। छोटी एक्सपोर्ट फ़ाइल चुनें।",
       request: "{{source}} से कार्ड इस वर्कस्पेस में इम्पोर्ट करें।",
       otherRequest: "अटैच की गई फ़ाइलों से कार्ड इस वर्कस्पेस में इम्पोर्ट करें।",
       chatChanged: "सक्रिय चैट बदल गई है। लाइब्रेरी में लौटकर इम्पोर्ट फिर शुरू करें।",
@@ -1347,6 +1350,10 @@ const hiCatalog: TranslationCatalog = {
     title: "कार्ड",
   },
   cardForm: {
+    status: {
+      active: "सक्रिय",
+      suspended: "स्थगित",
+    },
     actions: {
       back: "वापस",
       delete: "कार्ड हटाएँ",
@@ -1548,6 +1555,8 @@ const hiCatalog: TranslationCatalog = {
       attachmentsTooMany: "AI चैट के एक संदेश में ज़्यादा से ज़्यादा {{limit}} फ़ाइलें और इमेज जोड़ी जा सकती हैं। बाकी को दूसरे संदेश में भेजें।",
       microphoneUnavailable: "इस ब्राउज़र में माइक्रोफ़ोन रिकॉर्डिंग उपलब्ध नहीं है।",
     },
+    catalogDraftWaiting: "कैटलॉग से आया आपका अनुरोध प्रतीक्षा में है। उसे खोलने के लिए यह ड्राफ़्ट भेजें या मिटा दें।",
+    catalogTopicPrompt: "{{topic}} पर फ़्लैशकार्ड का एक डेक बनाओ।",
     composerPlaceholder: "कार्ड, रिव्यू इतिहास के बारे में पूछें या नोट्स अटैच करें...",
     currentChatRecovered: "इस चैट को एक नई चैट से बदल दिया गया है। आपका संदेश अभी भी टेक्स्ट बॉक्स में है — इसे फिर से भेजें।",
     customInstructions: {

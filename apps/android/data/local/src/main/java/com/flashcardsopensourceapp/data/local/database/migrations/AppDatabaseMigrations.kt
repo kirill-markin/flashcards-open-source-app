@@ -38,7 +38,8 @@ fun createAppDatabaseMigrations(): Array<Migration> {
         migration28To29,
         migration29To30,
         migration30To31,
-        migration31To32
+        migration31To32,
+        migration32To33
     )
 }
 
@@ -1056,5 +1057,15 @@ val migration30To31: Migration = object : Migration(30, 31) {
 val migration31To32: Migration = object : Migration(31, 32) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE progress_summary_cache ADD COLUMN insightsJson TEXT")
+    }
+}
+
+val migration32To33: Migration = object : Migration(32, 33) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE cards ADD COLUMN status TEXT NOT NULL DEFAULT 'active'")
+        db.execSQL("ALTER TABLE main.cards ADD COLUMN lastSyncedOperationId TEXT")
+        // Older clients may have acknowledged a suspension without storing it. Restart only hot hydration
+        // so canonical winners preceding the saved cursor can also replay after pending outbox rows drain.
+        db.execSQL("UPDATE sync_state SET lastSyncCursor = NULL, hasHydratedHotState = 0")
     }
 }

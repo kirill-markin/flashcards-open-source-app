@@ -9,6 +9,7 @@ import {
 import {
   createUserOpenAIClient,
   getOpenAIClient,
+  resolveChatModel,
 } from "../client";
 import { prepareChatFileDerivatives, type ChatFileDerivativeIndex } from "../../../chatFiles";
 import { isDatabaseDeadlineExpiry } from "../../../database";
@@ -26,6 +27,7 @@ import { buildOpenAIChatTools } from "../tools/tools";
 import { prepareChatFileDerivativesForDeployment } from "./standaloneDerivatives";
 import { resolveChatClientApp, type ChatClientApp } from "../../shared";
 import type { ContentPart } from "../../types";
+import type { ChatProviderIncompleteResponseError } from "../../providerFailure";
 import {
   CHAT_HISTORY_REPLAY_TOKEN_BUDGET,
   CHAT_MAX_OUTPUT_TOKENS,
@@ -68,7 +70,6 @@ import {
   type ModelCallResult,
   type OpenAILoopEventSink,
 } from "./responseStream";
-import { resolveOpenAIRequestModel } from "../providerEndpoint";
 
 export {
   buildPromptCacheKey,
@@ -104,8 +105,13 @@ type OpenAILoopDependencies = Readonly<{
 
 export type OpenAILoopCompletion = Readonly<{
   openaiItems: ReadonlyArray<StoredOpenAIReplayItem>;
+}> & (Readonly<{
   terminationReason: "completed" | "stopped_before_next_step" | "run_inactive";
-}>;
+}> | Readonly<{
+  terminationReason: "provider_incomplete";
+  error: ChatProviderIncompleteResponseError;
+  hasVerifiedWorkspaceWrite: boolean;
+}>);
 
 export type StartOpenAILoopParams = Readonly<{
   aiConsentId?: string | null;
@@ -117,6 +123,7 @@ export type StartOpenAILoopParams = Readonly<{
   sessionId: string;
   browserGuestTrial?: BrowserGuestTrialContext;
   generatedImageEligible: boolean;
+  keyedSandboxSql: boolean;
   /** The workspace's chat custom instructions, read when the run was claimed. */
   customInstructions: string | null;
   beforeSendingGuestInstructions?: () => Promise<void>;
@@ -164,8 +171,7 @@ async function recordModelCallUsage(
     occurredAt: new Date(),
     surface: "chat",
     provider: "openai",
-    // The id sent on the wire (ai.usage_events.model_id), so an override never borrows a built-in price.
-    modelId: resolveOpenAIRequestModel(params.modelId),
+    modelId: resolveChatModel(params.modelId),
     requestId: params.requestId,
     tierAtCall: params.tierAtCall,
     counters: toOpenAIResponsesUsageCounters(modelCall.finalResponse.usage),
@@ -225,6 +231,23 @@ function createStoppedBeforeNextStepCompletion(
   };
 }
 
+function getIncompleteResponseCompletion(
+  modelCall: ModelCallResult,
+  continuationItems: ReadonlyArray<StoredOpenAIReplayItem>,
+  hasVerifiedWorkspaceWrite: boolean,
+): OpenAILoopCompletion | null {
+  if (modelCall.incompleteError === null) {
+    return null;
+  }
+
+  return {
+    openaiItems: [...continuationItems, ...pruneUnpairedToolReplayItems(modelCall.replayItems)],
+    terminationReason: "provider_incomplete",
+    error: modelCall.incompleteError,
+    hasVerifiedWorkspaceWrite,
+  };
+}
+
 type ModelCallWithOverflowRetryResult = Readonly<{
   baseInput: ReadonlyArray<OpenAI.Responses.ResponseInputItem>;
   modelCall: ModelCallResult;
@@ -247,6 +270,7 @@ function selectModelCallInputFromLatestCompaction(
   baseInput: ReadonlyArray<OpenAI.Responses.ResponseInputItem>,
   continuationItems: ReadonlyArray<StoredOpenAIReplayItem>,
   generatedImageEligible: boolean,
+  keyedSandboxSql: boolean,
   clientApp: ChatClientApp | null,
   customInstructions: string | null,
 ): ModelCallInput {
@@ -259,6 +283,7 @@ function selectModelCallInputFromLatestCompaction(
     baseInput: placeSystemPrompt(
       compactedItems.map(toOpenAIResponseInputItem),
       generatedImageEligible,
+      keyedSandboxSql,
       clientApp,
       customInstructions,
     ),
@@ -307,6 +332,7 @@ async function runModelCallWithOverflowRetry(
       params.sessionId,
       params.timezone,
       params.generatedImageEligible,
+      params.keyedSandboxSql,
       resolveRunClientApp(params),
       params.customInstructions,
       fileDerivatives,
@@ -337,6 +363,7 @@ async function runToolLimitSummaryTurn(
   client: OpenAI,
   baseInput: ReadonlyArray<OpenAI.Responses.ResponseInputItem>,
   continuationItems: ReadonlyArray<StoredOpenAIReplayItem>,
+  hasVerifiedWorkspaceWrite: boolean,
 ): Promise<OpenAILoopCompletion> {
   const summaryCallIndex = CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS + 1;
   let summaryCall: ModelCallResult;
@@ -353,6 +380,7 @@ async function runToolLimitSummaryTurn(
           input,
           continuationItems,
           params.generatedImageEligible,
+          params.keyedSandboxSql,
           resolveRunClientApp(params),
           params.customInstructions,
         ),
@@ -374,7 +402,7 @@ async function runToolLimitSummaryTurn(
     throw error;
   }
 
-  return {
+  return getIncompleteResponseCompletion(summaryCall, continuationItems, hasVerifiedWorkspaceWrite) ?? {
     openaiItems: await completeToolLimitSummaryTurn(summaryCall, onEvent, continuationItems),
     terminationReason: "completed",
   };
@@ -402,6 +430,7 @@ async function runLoopWithDeps(
     params.sessionId,
     params.timezone,
     params.generatedImageEligible,
+    params.keyedSandboxSql,
     resolveRunClientApp(params),
     params.customInstructions,
     fileDerivatives,
@@ -409,6 +438,7 @@ async function runLoopWithDeps(
   const continuationItems: Array<StoredOpenAIReplayItem> = [];
   const tools = buildOpenAIChatTools(params.generatedImageEligible);
   let generatedImageOperationCount = 0;
+  let hasVerifiedWorkspaceWrite = false;
 
   for (let callIndex = 1; callIndex <= CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS; callIndex += 1) {
     if (shouldStopBeforeNextStep(params)) {
@@ -429,6 +459,7 @@ async function runLoopWithDeps(
             input,
             continuationItems,
             params.generatedImageEligible,
+            params.keyedSandboxSql,
             resolveRunClientApp(params),
             params.customInstructions,
           ),
@@ -449,6 +480,15 @@ async function runLoopWithDeps(
       }
 
       throw error;
+    }
+
+    const incompleteResponse = getIncompleteResponseCompletion(
+      modelCall,
+      continuationItems,
+      hasVerifiedWorkspaceWrite,
+    );
+    if (incompleteResponse !== null) {
+      return incompleteResponse;
     }
 
     if (modelCall.forceComplete) {
@@ -485,6 +525,7 @@ async function runLoopWithDeps(
         sessionId: params.sessionId,
         browserGuestTrial: params.browserGuestTrial,
         generatedImageEligible: params.generatedImageEligible,
+        keyedSandboxSql: params.keyedSandboxSql,
         claimToken: params.claimToken,
         userId: params.userId,
         workspaceId: params.workspaceId,
@@ -510,6 +551,7 @@ async function runLoopWithDeps(
     }
     continuationItems.push(...toolCalls.replayItems);
     generatedImageOperationCount = toolCalls.generatedImageOperationCount;
+    hasVerifiedWorkspaceWrite ||= toolCalls.hasVerifiedWorkspaceWrite;
     if (toolCalls.terminationReason !== null) {
       return {
         openaiItems: pruneUnpairedToolReplayItems(continuationItems),
@@ -530,6 +572,7 @@ async function runLoopWithDeps(
         client,
         baseInput,
         continuationItems,
+        hasVerifiedWorkspaceWrite,
       );
     }
   }

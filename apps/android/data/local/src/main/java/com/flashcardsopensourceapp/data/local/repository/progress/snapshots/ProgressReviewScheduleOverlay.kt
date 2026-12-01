@@ -1,5 +1,6 @@
 package com.flashcardsopensourceapp.data.local.repository.progress.snapshots
 
+import com.flashcardsopensourceapp.data.local.cloud.wire.optCloudIntOrNull
 import com.flashcardsopensourceapp.data.local.database.entities.OutboxEntryEntity
 import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressReviewSchedule
 import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressReviewScheduleBucket
@@ -67,38 +68,8 @@ internal fun validateProgressReviewScheduleCacheTimeZone(
     )
 }
 
-// Decide whether the local review-schedule fallback can replace the server-base schedule.
-//
-// Gating contract (must match iOS ProgressAggregation.swift:242-253 and
-// web apps/web/src/appData/progress/snapshots/progressReviewScheduleSnapshots.ts:31-40):
-//   1. The local cache must be fully hydrated for the scope (isLocalReviewScheduleScopeHydrated).
-//      Without full hydration the local cards table cannot represent the user-wide schedule.
-//   2. localFallback.totalCards - pendingCardTotalDelta must equal serverBase.totalCards.
-//      pendingCardTotalDelta only accounts for net card creates and deletes, not for
-//      due-date/FSRS edits or text edits on already-server-synced cards.
-//
-// Why totals-equality is sufficient (the bucket-equality invariant):
-//   Every outbox entry whose card mutation can shift the review schedule is enqueued with
-//   affectsReviewSchedule = true (see LocalCardsRepository.createCard/deleteCard,
-//   LocalReviewRepository.recordReview, and the iOS/web equivalents). Specifically:
-//     - card creates set the flag to true,
-//     - card deletes set the flag to true,
-//     - card reviews set the flag to true (these update due-date and FSRS state in the
-//       local cards row),
-//     - text-only updates set the flag to false because they cannot move a card between
-//       buckets.
-//   The caller already checks hasPendingScheduleImpactingCardChanges before invoking this
-//   function, so we are inside the gated branch only when at least one schedule-impacting
-//   mutation is pending. If, in addition, totals match after subtracting net creates/deletes,
-//   then the local-only divergence from the server is necessarily in the bucket distribution
-//   driven by un-pushed reviews on already-server-synced cards. Those reviews already wrote
-//   the new due-date and FSRS state into the local cards table, so localFallback already
-//   reflects the post-review buckets that the user expects to see. Therefore replacing the
-//   stale server bucketing with localFallback is the correct rendering, not a stale overlay.
-//
-// If a future code path enqueues a schedule-shifting mutation with affectsReviewSchedule = false
-// (i.e. breaks invariant #2), this gating becomes unsafe and the cross-platform contract must
-// be revisited together with iOS and web.
+// Replace the server buckets only when local hydration covers the scope and adjusting the local
+// total for pending active membership changes reconciles it with the server total.
 internal fun canReplaceReviewScheduleWithLocalOverlay(
     localFallback: CloudProgressReviewSchedule,
     serverBase: CloudProgressReviewSchedule,
@@ -135,7 +106,8 @@ internal fun calculatePendingReviewScheduleCardTotalDelta(
     workspaceIds: List<String>
 ): Int {
     val workspaceIdSet = workspaceIds.toSet()
-    val changesByCardId = linkedMapOf<String, PendingReviewScheduleCardTotalChange>()
+    val legacyChangesByCardId = linkedMapOf<String, PendingReviewScheduleCardTotalChange>()
+    var explicitCardTotalDelta = 0
     pendingCardUpsertOutboxEntries.forEach { entry ->
         if (
             workspaceIdSet.contains(entry.workspaceId).not() ||
@@ -146,15 +118,21 @@ internal fun calculatePendingReviewScheduleCardTotalDelta(
             return@forEach
         }
 
-        val parsedChange = parsePendingReviewScheduleCardTotalChange(entry = entry)
-        val existingChange = changesByCardId[entry.entityId]
-        changesByCardId[entry.entityId] = PendingReviewScheduleCardTotalChange(
-            hasLocalCreate = existingChange?.hasLocalCreate == true || parsedChange.hasLocalCreate,
-            finalIsDeleted = parsedChange.finalIsDeleted
-        )
+        val payload = parsePendingReviewScheduleCardPayload(entry = entry)
+        val explicitDelta = payload.optCloudIntOrNull("reviewScheduleCardDelta", "outbox.card.reviewScheduleCardDelta")
+        if (explicitDelta != null) {
+            explicitCardTotalDelta += explicitDelta
+        } else {
+            val parsedChange = parsePendingReviewScheduleCardTotalChange(entry = entry, payloadJsonObject = payload)
+            val existingChange = legacyChangesByCardId[entry.entityId]
+            legacyChangesByCardId[entry.entityId] = PendingReviewScheduleCardTotalChange(
+                hasLocalCreate = existingChange?.hasLocalCreate == true || parsedChange.hasLocalCreate,
+                finalIsDeleted = parsedChange.finalIsDeleted
+            )
+        }
     }
 
-    return changesByCardId.values.sumOf { change ->
+    return explicitCardTotalDelta + legacyChangesByCardId.values.sumOf { change ->
         when {
             change.hasLocalCreate && change.finalIsDeleted -> 0
             change.hasLocalCreate -> 1
@@ -169,9 +147,7 @@ private data class PendingReviewScheduleCardTotalChange(
     val finalIsDeleted: Boolean
 )
 
-private fun parsePendingReviewScheduleCardTotalChange(
-    entry: OutboxEntryEntity
-): PendingReviewScheduleCardTotalChange {
+private fun parsePendingReviewScheduleCardPayload(entry: OutboxEntryEntity): JSONObject {
     val payloadJsonObject = try {
         JSONObject(entry.payloadJson)
     } catch (error: Exception) {
@@ -188,6 +164,13 @@ private fun parsePendingReviewScheduleCardTotalChange(
         )
     }
 
+    return payloadJsonObject
+}
+
+private fun parsePendingReviewScheduleCardTotalChange(
+    entry: OutboxEntryEntity,
+    payloadJsonObject: JSONObject
+): PendingReviewScheduleCardTotalChange {
     val createdAt = if (payloadJsonObject.has("createdAt") && payloadJsonObject.isNull("createdAt").not()) {
         try {
             payloadJsonObject.getString("createdAt")

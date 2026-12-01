@@ -6,9 +6,9 @@ import type pg from "pg";
 import { applyWorkspaceDatabaseScopeInExecutor, type DatabaseExecutor } from "../../database";
 import { withPostgresIntegrationFixture } from "../../testSupport/postgresIntegration";
 import {
-  applyImageNormalizedMediaAssetWithDirectWriterForWorkspace,
-  loadReusableImageMediaBlobForWorkspace,
-  replayImageNormalizedMediaAssetForWorkspace,
+  applyMediaAssetWithDirectWriterForWorkspace,
+  loadReusableMediaBlobForWorkspace,
+  replayDirectMediaAssetForWorkspace,
 } from "..";
 import {
   beginDirectMediaBlobWriterAttemptWithOwner,
@@ -180,12 +180,12 @@ test("direct writer keeps original payload and terminal replay under canonical a
       assert.deepEqual(currentReservation, originalReservation);
 
       const input = {
-        mediaAssetId: writer.mediaAssetId, sha256, sizeBytes: writer.sizeBytes,
+        mediaAssetId: writer.mediaAssetId, mimeType: writer.mimeType, sha256, sizeBytes: writer.sizeBytes,
         sourceUrl: writer.sourceUrl, createdAt: writer.assetCreatedAt,
         clientUpdatedAt: writer.clientUpdatedAt,
         lastModifiedByReplicaId: writer.lastModifiedByReplicaId, lastOperationId: writer.operationId,
       };
-      assert.equal((await applyImageNormalizedMediaAssetWithDirectWriterForWorkspace(
+      assert.equal((await applyMediaAssetWithDirectWriterForWorkspace(
         canonical, fixture.workspaceId, input, writer, lease().operationDeadlineAt,
       )).applied, true);
       const terminal = (await owner.query(
@@ -194,17 +194,17 @@ test("direct writer keeps original payload and terminal replay under canonical a
       )).rows[0]!.value;
       assert.equal(terminal.user_id, fixture.userId);
       assert.equal(terminal.state, "applied");
-      assert.equal((await loadReusableImageMediaBlobForWorkspace(
+      assert.equal((await loadReusableMediaBlobForWorkspace(
         fixture.userId, fixture.workspaceId, input, Date.now() + 5_000,
       ))?.sha256, sha256);
-      assert.equal((await replayImageNormalizedMediaAssetForWorkspace(
+      assert.equal((await replayDirectMediaAssetForWorkspace(
         fixture.userId, fixture.workspaceId, input, "live_applied", Date.now() + 5_000,
       )).mediaAsset.mediaAssetId, writer.mediaAssetId);
       assert.equal((await beginDirectMediaBlobWriterAttemptWithOwner(request, lease())).status, "live_applied");
       assert.equal(await scopedFence(runtime, canonical, writer), "live_applied");
       assert.equal(await scopedFence(runtime, foreign, writer), "access_denied");
       assert.equal(await scopedFence(runtime, canonical, { ...writer, operationId: randomUUID() }), "stale_attempt");
-      assert.equal((await applyImageNormalizedMediaAssetWithDirectWriterForWorkspace(
+      assert.equal((await applyMediaAssetWithDirectWriterForWorkspace(
         canonical, fixture.workspaceId, input, writer, lease().operationDeadlineAt,
       )).applied, false);
       assert.deepEqual((await owner.query(

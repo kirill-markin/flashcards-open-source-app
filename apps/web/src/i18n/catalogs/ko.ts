@@ -56,10 +56,11 @@ const koCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "테마",
-    subtitle: "앱의 다크 또는 라이트 모양을 선택하세요.",
+    subtitle: "다크 또는 라이트 모양을 선택하거나 시스템 설정을 따르세요.",
     dark: "다크",
     light: "라이트",
-    premiumNote: "라이트 테마는 Premium에 포함됩니다. Premium이 활성화되면 저장한 선택이 다시 적용됩니다.",
+    system: "시스템",
+    premiumNote: "라이트와 시스템은 Premium에 포함됩니다. Premium이 활성화되면 저장한 선택이 다시 적용됩니다.",
   },
   accentColorSettings: {
     title: "강조 색상",
@@ -895,6 +896,8 @@ const koCatalog: TranslationCatalog = {
     subtitle: "이 워크스페이스의 패키지를 내려받습니다.",
     workspaceUnavailable: "워크스페이스를 사용할 수 없음",
     ankiDeckNameLabel: "덱 이름",
+    ankiIncludeStudyProgress: "학습 진행 상황 포함",
+    ankiIncludeStudyProgressDescription: "복습 일정과 기록을 내보냅니다.",
     ankiEmptySelection: "내보낼 카드가 없습니다. 선택한 태그를 변경하거나 카드를 추가하세요.",
     packageDescription: "내려받기 전에 활성 카드, 메타데이터, 태그, 참조된 미디어를 미리 봅니다.",
     packageExportSuccess: "{{filename}} 다운로드를 시작했습니다.",
@@ -940,7 +943,7 @@ const koCatalog: TranslationCatalog = {
       start: "가져오기 시작",
       invalidFile: "‘{{file}}’은 사용할 수 있는 {{source}} 내보내기 파일이 아닙니다. 비어 있지 않은 {{formats}} 파일을 선택하세요.",
       otherInvalidFile: "‘{{file}}’은 지원되지 않는 파일입니다. 비어 있지 않은 {{formats}} 파일을 선택하세요.",
-      fileTooLarge: "‘{{file}}’의 크기가 {{limit}} MiB를 초과합니다. 더 작은 내보내기 파일을 선택하세요.",
+      fileTooLarge: "‘{{file}}’의 크기가 {{limit}} MB를 초과합니다. 더 작은 내보내기 파일을 선택하세요.",
       request: "{{source}} 카드를 이 작업 공간으로 가져와 주세요.",
       otherRequest: "첨부한 파일의 카드를 이 작업 공간으로 가져와 주세요.",
       chatChanged: "활성 채팅이 바뀌었습니다. 라이브러리로 돌아가 가져오기를 다시 시작하세요.",
@@ -1347,6 +1350,10 @@ const koCatalog: TranslationCatalog = {
     title: "카드",
   },
   cardForm: {
+    status: {
+      active: "활성",
+      suspended: "일시 중지됨",
+    },
     actions: {
       back: "뒤로",
       delete: "카드 삭제",
@@ -1548,6 +1555,8 @@ const koCatalog: TranslationCatalog = {
       attachmentsTooMany: "AI 채팅 메시지 하나에는 파일과 이미지를 최대 {{limit}}개까지 첨부할 수 있습니다. 나머지는 다른 메시지로 보내 주세요.",
       microphoneUnavailable: "이 브라우저에서는 마이크 녹음을 사용할 수 없습니다.",
     },
+    catalogDraftWaiting: "카탈로그에서 온 요청이 대기 중입니다. 이 초안을 보내거나 지우면 요청을 열 수 있습니다.",
+    catalogTopicPrompt: "{{topic}}에 관한 플래시카드 덱을 만들어 줘.",
     composerPlaceholder: "카드나 복습 기록에 대해 묻거나 메모를 첨부하세요...",
     currentChatRecovered: "이 채팅은 더 최근 채팅으로 대체되었습니다. 메시지는 입력창에 그대로 있으니 다시 보내세요.",
     customInstructions: {

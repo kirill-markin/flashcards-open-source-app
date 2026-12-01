@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "نوع فایل پشتیبانی‌نشده: .%@";
 "ai.attachment.error.cameraUnavailable" = "دوربین در این دستگاه در دسترس نیست.";
 "ai.attachment.error.photoUnavailable" = "دسترسی به عکس‌ها در این دستگاه در دسترس نیست.";
-"ai.attachment.error.fileTooLarge" = "فایل بیش از حد بزرگ است. حجم هر فایل حداکثر ۳۰ مگابایت و حجم هر تصویر حداکثر ۱۰ مگابایت می‌تواند باشد.";
+"ai.attachment.error.fileTooLarge" = "فایل بیش از حد بزرگ است. حجم هر فایل حداکثر ۱۰۰ مگابایت و حجم هر تصویر حداکثر ۱۰ مگابایت می‌تواند باشد.";
 "ai.attachment.error.imageEncodeFailed" = "آماده‌سازی عکس انتخاب‌شده ناموفق بود.";
 "ai.attachment.error.imageDimensionsInvalid" = "خواندن عکس انتخاب‌شده ناموفق بود.";
 "ai.attachment.error.tooManyFiles" = "هر پیام حداکثر می‌تواند ۱۰ فایل و تصویر داشته باشد. چند مورد را بردارید، سپس دوباره امتحان کنید.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "کارت‌های فعال، برچسب‌ها و رسانه‌های ارجاع‌شده را به صورت flashcards.zip برون‌بری کنید.";
 "settings.workspace.export.package.previewing" = "در حال پیش‌نمایش...";
 "settings.workspace.export.package.preview" = "پیش‌نمایش برون‌بری بسته";
+"settings.workspace.export.anki.includeStudyProgress" = "گنجاندن پیشرفت مطالعه";
+"settings.workspace.export.anki.includeStudyProgress.description" = "برنامه و تاریخچهٔ مرورها را برون‌بری می‌کند.";
 "settings.workspace.export.package.metadata.section" = "فراداده";
 "settings.workspace.export.package.metadata.label" = "برچسب";
 "settings.workspace.export.package.metadata.author" = "نویسنده";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "انتخاب فایل‌ها";
 "settings.workspace.import.aiImport.invalidFile" = "«%1$@» فایل خروجی قابل استفادهٔ %2$@ نیست. یک فایل ‎%3$@ غیرخالی انتخاب کنید.";
 "settings.workspace.import.aiImport.invalidFileOther" = "«%1$@» فایل پشتیبانی‌شده‌ای نیست. یک فایل ‎%2$@ غیرخالی انتخاب کنید.";
-"settings.workspace.import.aiImport.fileTooLarge" = "اندازهٔ «%1$@» از %2$d MiB بیشتر است. فایل خروجی کوچک‌تری انتخاب کنید.";
+"settings.workspace.import.aiImport.fileTooLarge" = "اندازهٔ «%1$@» از %2$d MB بیشتر است. فایل خروجی کوچک‌تری انتخاب کنید.";
 "settings.workspace.import.aiImport.request" = "کارت‌ها را از %@ به این فضای کاری وارد کن.";
 "settings.workspace.import.aiImport.requestOther" = "کارت‌ها را از فایل‌های پیوست‌شده به این فضای کاری وارد کن.";
 "settings.workspace.import.aiImport.waiting" = "در انتظار شروع وارد کردن…";
@@ -964,7 +966,8 @@
 "settings.theme.title" = "پوسته";
 "settings.theme.dark" = "تیره";
 "settings.theme.light" = "روشن";
-"settings.theme.premiumNote" = "پوستهٔ روشن با Premium در دسترس است. وقتی Premium فعال باشد، پوستهٔ ذخیره‌شده شما برمی‌گردد.";
+"settings.theme.automatic" = "خودکار";
+"settings.theme.premiumNote" = "گزینه‌های «روشن» و «خودکار» با Premium در دسترس هستند. وقتی Premium فعال باشد، پوستهٔ ذخیره‌شده شما برمی‌گردد.";
 "settings.accentColor.title" = "رنگ تأکیدی";
 "settings.accentColor.default" = "پیش‌فرض";
 "settings.accentColor.blue" = "آبی";

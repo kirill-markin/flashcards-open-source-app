@@ -40,9 +40,9 @@ export const maximumPdfPageBytes = 4 * 1024 * 1024;
 export const maximumWholeEncryptedPdfPages = 10;
 /** Short enough to be one clause of the attachment line the model reads on every turn. */
 export const maximumDerivativeErrorChars = 300;
-/** The SQL calls one `bash` command's code may make through the SQL bridge, counted by the sandbox host. */
+/** The SQL and Anki import calls one `bash` command can make through the data bridge. */
 export const maximumSqlCallsPerCommand = 500;
-/** The images one `bash` command's code may upload through the media bridge; each one runs a full image ingestion. */
+/** The files one `bash` command may upload through the media bridge. */
 export const maximumMediaPutsPerCommand = 20;
 /**
  * The images one `bash` command's code may copy into /work through the media bridge; each copy is a
@@ -126,7 +126,7 @@ const chatSandboxSqlBridgeSchema = z.object({
 }).strict();
 
 /**
- * Where `fc-media-get` and `fc-media-put` reach the managed images of the open workspace: the media
+ * Where `fc-media-get` and `fc-media-put` reach the managed media of the open workspace: the media
  * route on the backend API, with the same capability as the SQL bridge.
  */
 const chatSandboxMediaBridgeSchema = z.object({
@@ -138,6 +138,7 @@ export const chatSandboxBashRequestSchema = z.object({
   operation: z.literal("bash"),
   sessionId: z.string().uuid(),
   command: z.string().min(1),
+  keyedSandboxSql: z.literal(true).optional(),
   files: z.array(chatSandboxFileSchema),
   writeSlots: z.array(chatSandboxWriteSlotSchema),
   sqlBridge: chatSandboxSqlBridgeSchema,
@@ -168,7 +169,7 @@ export const chatSandboxRequestSchema = z.discriminatedUnion("operation", [
 
 /**
  * `stdout` and `stderr` are cut by `cutToHeadAndTail`; the byte counts are those of the whole streams.
- * `sqlCallCount` counts the SQL calls the command's code sent, `sqlExecuteCallCount` the writes among them;
+ * `sqlCallCount` counts the SQL and Anki import calls, `sqlExecuteCallCount` the writes among them;
  * `mediaGetCount` and `mediaPutCount` count the media bridge calls it sent.
  */
 export const chatSandboxBashResponseSchema = z.object({

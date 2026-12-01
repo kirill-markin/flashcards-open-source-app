@@ -1,6 +1,6 @@
 {
   "name": "flashcards-auth",
-  "version": "1.44.0",
+  "version": "1.45.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,15 +10,15 @@
     "start": "node dist/index.js"
   },
   "dependencies": {
-    "@aws-sdk/client-cognito-identity-provider": "^3.1171.0",
-    "@aws-sdk/client-kms": "^3.1171.0",
-    "@aws-sdk/client-lambda": "^3.1171.0",
-    "@aws-sdk/client-secrets-manager": "^3.1171.0",
-    "@hono/node-server": "^2.1.9",
-    "@sentry/aws-serverless": "^11.14.0",
-    "@sentry/server-runtime-injection": "11.14.0",
+    "@aws-sdk/client-cognito-identity-provider": "^3.1177.0",
+    "@aws-sdk/client-kms": "^3.1177.0",
+    "@aws-sdk/client-lambda": "^3.1177.0",
+    "@aws-sdk/client-secrets-manager": "^3.1177.0",
+    "@hono/node-server": "^2.1.11",
+    "@sentry/aws-serverless": "^11.17.0",
+    "@sentry/server-runtime-injection": "11.17.0",
     "aws-jwt-verify": "^5.2.1",
-    "hono": "^4.13.19",
+    "hono": "^4.13.22",
     "nodemailer": "10.6.1",
     "pg": "^8.23.1"
   },

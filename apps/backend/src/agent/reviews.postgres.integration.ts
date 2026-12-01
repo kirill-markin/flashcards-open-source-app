@@ -5,9 +5,10 @@ import pg from "pg";
 import { Hono } from "hono";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import type { AgentSqlPayload } from "../aiTools/agentSql/shared";
 import { AuthError } from "../auth";
 import { resetAuthConfigForTests } from "../auth/config";
-import { createCard, getCard } from "../cards";
+import { createCard, getCard, type Card } from "../cards";
 import { createDeck } from "../decks";
 import { createMcpServer } from "../mcp/server";
 import { createAgentRoutes } from "../routes/agent";
@@ -20,7 +21,9 @@ import {
   type ReviewableCardScheduleState,
 } from "../scheduling";
 import { defaultWorkspaceSchedulerConfig } from "../scheduling/workspaceConfig";
+import { parseSyncPushInput } from "../sync/contracts/input";
 import { processSyncPull } from "../sync/replication/hotPull";
+import { processSyncPush } from "../sync/replication/push";
 import { processSyncReviewHistoryPull } from "../sync/replication/reviewHistory";
 import { createAgentApiKeyForUser } from "./apiKeys";
 import { ensureAgentSyncReplica } from "./syncIdentity";
@@ -198,6 +201,128 @@ test("agent reviews select, filter, and schedule cards the way the first-party c
         ].join(" "),
         [cardId, dueAt, lastReviewedAt],
       );
+    const sql = async (statement: string): Promise<AgentSqlPayload> => {
+      const response = await app.request("/agent/sql/execute", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `ApiKey ${apiKey}` },
+        body: JSON.stringify({ sql: statement }),
+      });
+      assert.equal(response.status, 200, await response.clone().text());
+      return ((await response.json()) as { data: AgentSqlPayload }).data;
+    };
+    const device = { installationId: randomUUID(), platform: "ios", isAutomation: true } as const;
+    const cardOperation = (card: Card, clientUpdatedAt: string) => ({
+      entityType: "card",
+      action: "upsert",
+      entityId: card.cardId,
+      operationId: randomUUID(),
+      clientUpdatedAt,
+      payload: card,
+    }) as const;
+    const push = (operation: ReturnType<typeof cardOperation> & { statusOnly?: true }) =>
+      processSyncPush(workspaceId, userId, parseSyncPushInput({ ...device, operations: [operation] }));
+
+    await t.test("agent SQL changes suspension and review skips suspended cards", async () => {
+      await tombstoneEveryCard();
+      const inserted = await sql("INSERT INTO cards (front_text, back_text, status) VALUES ('Question?', 'Answer', 'suspended') RETURNING card_id, status");
+      assert.equal(inserted.statementType, "insert");
+      const card = inserted.rows[0];
+      assert.equal(card?.status, "suspended");
+      const cardId = card.card_id;
+      assert.ok(typeof cardId === "string");
+      const where = `WHERE card_id = '${cardId}'`;
+      const review = { cardId, reviewId: randomUUID(), rating: "Good", reviewedTimeZone } as const;
+      const current = await getCard(userId, workspaceId, cardId);
+      const future = new Date(Date.now() + 60_000).toISOString();
+      const suspend = (await push({ ...cardOperation(current, future), statusOnly: true })).operations[0];
+      assert.equal(suspend?.status, "applied");
+      const rejected = await post("submit", review);
+      assert.equal(rejected.status, 409);
+      assert.equal(await readCode(rejected), "CARD_SUSPENDED");
+
+      const resumed = await sql(`UPDATE cards SET status = 'active' ${where} RETURNING status`);
+      assert.equal(resumed.statementType, "update");
+      assert.equal(resumed.affectedCount, 1);
+      assert.deepEqual(resumed.rows, [{ status: "active" }]);
+      assert.equal((await push({ ...cardOperation(current, future), statusOnly: true })).operations[0]?.status, "ignored");
+      assert.equal((await getCard(userId, workspaceId, cardId)).status, "active");
+      assert.equal((await nextReviewCard(actor, allCards)).card?.cardId, cardId);
+      const reviewed = await submit(review);
+
+      const batch = await sql([
+        `UPDATE cards SET status = 'suspended', back_text = 'New answer' ${where} RETURNING status, back_text`,
+        `UPDATE cards SET front_text = 'Agent question?' ${where} AND status = 'suspended'`,
+      ].join("; "));
+      assert.equal(batch.statementType, "batch");
+      assert.equal(batch.affectedCountTotal, 2);
+      assert.deepEqual(batch.statements[0]?.rows, [{ status: "suspended", back_text: "New answer" }]);
+      assert.deepEqual(await nextReviewCard(actor, allCards), { workspaceId, card: null, nextDueAt: null });
+      const stored = await getCard(userId, workspaceId, cardId);
+      assert.equal(stored.status, "suspended");
+      assert.equal(stored.dueAt, reviewed.dueAt);
+      assert.equal(stored.backText, "New answer");
+      const duplicate = await post("submit", review);
+      assert.equal(duplicate.status, 409);
+      assert.equal(await readCode(duplicate), "REVIEW_EVENT_CONFLICT");
+    });
+
+    await t.test("agent writes supersede a snapshot ahead of the server clock", async (t) => {
+      await tombstoneEveryCard();
+      const now = Date.now();
+      const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
+      for (const action of ["edit", "delete", "review"] as const) {
+        await t.test(action, async () => {
+          const original = await makeCard([], at(0));
+          const { cardId } = original;
+          const where = `WHERE card_id = '${cardId}'`;
+          assert.equal((await push(cardOperation({ ...original, frontText: "Future question?" }, at(20))))
+            .operations[0]?.status, "applied");
+          const correction = await push({ ...cardOperation(original, at(21)), statusOnly: true });
+          const cursor = correction.operations[0]?.resultingHotChangeId;
+          assert.ok(cursor);
+          const previous = await getCard(userId, workspaceId, cardId);
+
+          const reviewed = action === "review"
+            ? await submit({ cardId, reviewId: randomUUID(), rating: "Good", reviewedTimeZone })
+            : null;
+          if (action === "edit") {
+            await sql(`UPDATE cards SET back_text = 'Agent answer' ${where}`);
+          }
+          if (action === "delete") {
+            await sql(`DELETE FROM cards ${where}`);
+          }
+
+          const stale = await push(cardOperation(original, at(10)));
+          assert.equal(stale.operations[0]?.status, "ignored");
+          const hot = await processSyncPull(workspaceId, userId, { ...device, afterHotChangeId: cursor, limit: 20 });
+          const change = hot.changes.find((entry) => entry.entityType === "card" && entry.entityId === cardId);
+          assert.ok(change?.entityType === "card");
+          assert.equal(change.changeId, stale.operations[0]?.resultingHotChangeId);
+          assert.ok(change.payload.clientUpdatedAt > previous.clientUpdatedAt);
+          assert.equal(change.payload.frontText, "Future question?");
+          if (action === "edit") {
+            assert.equal(change.payload.backText, "Agent answer");
+            const afterAuthoredAt = new Date(Date.parse(at(20)) + 2).toISOString();
+            const newer = await push(cardOperation({ ...original, backText: "Later answer" }, afterAuthoredAt));
+            assert.equal(newer.operations[0]?.status, "applied");
+          }
+          if (action === "delete") {
+            assert.ok(change.payload.deletedAt !== null && change.payload.deletedAt < at(10));
+          }
+          if (reviewed !== null) {
+            assert.equal(change.payload.reps, 1);
+            assert.equal(change.payload.dueAt, reviewed.dueAt);
+            assert.equal(change.payload.fsrsLastReviewedAt, reviewed.reviewedAt);
+            const history = await processSyncReviewHistoryPull(workspaceId, userId, {
+              ...device, afterReviewSequenceId: 0, limit: 20,
+            });
+            const event = history.reviewEvents.find((item) => item.reviewEventId === reviewed.reviewEventId);
+            assert.equal(event?.reviewedAtClient, reviewed.reviewedAt);
+            assert.ok(reviewed.reviewedAt < at(10));
+          }
+        });
+      }
+    });
 
     await t.test(
       "the queue puts recently reviewed due cards first, then other due cards, then new cards",

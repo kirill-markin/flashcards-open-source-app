@@ -1,6 +1,7 @@
 import type { DatabaseExecutor } from "../../database";
 import { unsafeTransaction } from "../../database/core";
 import { HttpError } from "../../shared/errors";
+import { normalizeAuthoredCatalogAudienceTags } from "../audience";
 import {
   normalizeNonEmptyString,
   normalizeNullableString,
@@ -86,6 +87,9 @@ function normalizeCreateCatalogPackageDraftInput(
     summary: normalizeNonEmptyString(input.summary, "summary"),
     description: normalizeNonEmptyString(input.description, "description"),
     languageTags: normalizeTextArray(input.languageTags, "languageTags", true),
+    audienceLanguageTags: input.audienceLanguageTags === undefined
+      ? undefined
+      : normalizeAuthoredCatalogAudienceTags(input.audienceLanguageTags),
     educationalSubject: normalizeNonEmptyString(input.educationalSubject, "educationalSubject"),
     educationalFramework: normalizeNullableString(
       input.educationalFramework,
@@ -136,9 +140,9 @@ export async function createCatalogPackageDraftInExecutor(
         "(",
         "package_id, author_id, slug, title, summary, description, language_tags,",
         "educational_subject, educational_framework, educational_level,",
-        "license, content_warning",
+        "license, content_warning, audience_language_tags",
         ")",
-        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
         "RETURNING",
         catalogPackageColumns,
       ].join(" "),
@@ -155,6 +159,7 @@ export async function createCatalogPackageDraftInExecutor(
         normalizedInput.educationalLevel,
         normalizedInput.license,
         normalizedInput.contentWarning,
+        normalizedInput.audienceLanguageTags ?? null,
       ],
     );
     const row = result.rows[0];
@@ -190,7 +195,7 @@ export async function updateCatalogPackageDraftInExecutor(
         "SET author_id = $2, slug = $3, title = $4, summary = $5, description = $6,",
         "language_tags = $7, educational_subject = $8, educational_framework = $9,",
         "educational_level = $10, license = $11, content_warning = $12,",
-        "cover_package_media_key = $13",
+        "cover_package_media_key = $13, audience_language_tags = COALESCE($14, audience_language_tags)",
         "WHERE package_id = $1",
         "RETURNING",
         catalogPackageColumns,
@@ -209,6 +214,7 @@ export async function updateCatalogPackageDraftInExecutor(
         normalizedInput.license,
         normalizedInput.contentWarning,
         normalizedInput.coverPackageMediaKey,
+        normalizedInput.audienceLanguageTags ?? null,
       ],
     );
     const row = result.rows[0];

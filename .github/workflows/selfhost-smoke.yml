@@ -1,0 +1,40 @@
+name: Self-host smoke
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'infra/selfhost/**'
+      - 'apps/**'
+      - 'db/**'
+      - 'scripts/deploy/migrate.sh'
+      - 'Makefile'
+      - '.nvmrc'
+      - '.github/workflows/selfhost-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      SELFHOST_SMOKE: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: make selfhost-setup
+      - name: Build and start the stack
+        timeout-minutes: 25
+        run: make selfhost-up
+      - name: Check local HTTPS, email sign-in, sync, media, MCP and guest mode
+        timeout-minutes: 5
+        run: make selfhost-smoke
+      - name: Remove the smoke project
+        if: always()
+        timeout-minutes: 2
+        run: make selfhost-down SELFHOST_DOWN_ARGS=-v

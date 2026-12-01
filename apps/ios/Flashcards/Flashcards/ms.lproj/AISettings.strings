@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "Jenis fail tidak disokong: .%@";
 "ai.attachment.error.cameraUnavailable" = "Kamera tidak tersedia pada peranti ini.";
 "ai.attachment.error.photoUnavailable" = "Akses kepada foto tidak tersedia pada peranti ini.";
-"ai.attachment.error.fileTooLarge" = "Fail terlalu besar. Saiz maksimum ialah 30 MB untuk fail dan 10 MB untuk imej.";
+"ai.attachment.error.fileTooLarge" = "Fail terlalu besar. Saiz maksimum ialah 100 MB untuk fail dan 10 MB untuk imej.";
 "ai.attachment.error.imageEncodeFailed" = "Foto yang dipilih tidak dapat disediakan.";
 "ai.attachment.error.imageDimensionsInvalid" = "Foto yang dipilih tidak dapat dibaca.";
 "ai.attachment.error.tooManyFiles" = "Satu mesej boleh mengandungi sehingga 10 fail dan imej. Alih keluar beberapa lampiran, kemudian cuba lagi.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "Eksport kad aktif, tag dan media yang dirujuk sebagai flashcards.zip.";
 "settings.workspace.export.package.previewing" = "Memuatkan pratonton...";
 "settings.workspace.export.package.preview" = "Pratonton eksport pakej";
+"settings.workspace.export.anki.includeStudyProgress" = "Sertakan kemajuan belajar";
+"settings.workspace.export.anki.includeStudyProgress.description" = "Mengeksport jadual dan sejarah ulang kaji.";
 "settings.workspace.export.package.metadata.section" = "Metadata";
 "settings.workspace.export.package.metadata.label" = "Label";
 "settings.workspace.export.package.metadata.author" = "Pengarang";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "Pilih fail";
 "settings.workspace.import.aiImport.invalidFile" = "“%1$@” bukan fail eksport %2$@ yang boleh digunakan. Pilih fail %3$@ yang tidak kosong.";
 "settings.workspace.import.aiImport.invalidFileOther" = "Fail “%1$@” tidak disokong. Pilih fail %2$@ yang tidak kosong.";
-"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” melebihi %2$d MiB. Pilih fail eksport yang lebih kecil.";
+"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” melebihi %2$d MB. Pilih fail eksport yang lebih kecil.";
 "settings.workspace.import.aiImport.request" = "Import kad daripada %@ ke ruang kerja ini.";
 "settings.workspace.import.aiImport.requestOther" = "Import kad daripada fail yang dilampirkan ke ruang kerja ini.";
 "settings.workspace.import.aiImport.waiting" = "Menunggu import bermula…";
@@ -964,7 +966,8 @@
 "settings.theme.title" = "Tema";
 "settings.theme.dark" = "Gelap";
 "settings.theme.light" = "Cerah";
-"settings.theme.premiumNote" = "Tema cerah tersedia dengan Premium. Tema yang anda simpan akan digunakan semula apabila Premium aktif.";
+"settings.theme.automatic" = "Automatik";
+"settings.theme.premiumNote" = "Pilihan Cerah dan Automatik tersedia dengan Premium. Tema yang anda simpan akan digunakan semula apabila Premium aktif.";
 "settings.accentColor.title" = "Warna aksen";
 "settings.accentColor.default" = "Lalai";
 "settings.accentColor.blue" = "Biru";

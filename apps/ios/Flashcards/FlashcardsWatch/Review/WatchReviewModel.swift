@@ -399,6 +399,13 @@ final class WatchReviewModel {
         self.reviewState = loadedState
         self.loadState = .loaded
         self.scheduleNextDueRefresh(nextDueAt: snapshot.nextDueAt)
+        if let token = snapshot.remoteCardRefreshToken {
+            do {
+                try self.session.finishRemoteCardRefresh(workspaceId: snapshot.workspaceId, token: token)
+            } catch {
+                logWatchReviewFailure(event: "watch_review_refresh_acknowledgement_failed", error: error)
+            }
+        }
     }
 
     /// One timer at the next due time rereads the window, so a card rated "Again" returns.

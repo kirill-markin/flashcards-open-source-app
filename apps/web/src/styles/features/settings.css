@@ -818,15 +818,18 @@
   overflow-wrap: anywhere;
 }
 
+.workspace-export-advanced > summary,
 .workspace-import-advanced > summary {
   width: fit-content;
   cursor: pointer;
 }
 
+.workspace-export-advanced[open] > summary,
 .workspace-import-advanced[open] > summary {
   margin-bottom: 10px;
 }
 
+.workspace-export-option,
 .workspace-import-tag-control {
   display: flex;
   gap: 10px;
@@ -836,6 +839,7 @@
   font-weight: 700;
 }
 
+.workspace-export-option > input,
 .workspace-import-tag-control > input {
   width: 18px;
   height: 18px;
@@ -844,11 +848,13 @@
   flex: 0 0 auto;
 }
 
+.workspace-export-option:has(input:disabled),
 .workspace-import-tag-control:has(input:disabled) {
   cursor: not-allowed;
   opacity: 0.68;
 }
 
+.workspace-export-option-copy,
 .workspace-import-tag-copy {
   display: grid;
   gap: 4px;

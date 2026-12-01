@@ -87,6 +87,7 @@ export function buildCatalogBrowseIndex(snapshot: CatalogPublicSnapshot): Catalo
       title: packageVersion.title,
       summary: packageVersion.summary,
       languageTags: packageVersion.languageTags,
+      audienceLanguageTags: packageVersion.audienceLanguageTags,
       educationalSubject: packageVersion.educationalSubject,
       cardCount: packageVersion.cardCount,
       publishedAt: packageVersion.publishedAt,
@@ -99,6 +100,7 @@ export function buildCatalogBrowseIndex(snapshot: CatalogPublicSnapshot): Catalo
   return {
     schemaVersion: catalogBrowseIndexSchemaVersion,
     generatedAt: snapshot.generatedAt,
+    audienceByLocale: snapshot.audienceByLocale,
     decks,
   };
 }

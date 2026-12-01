@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync } from "node:crypto";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
-import { createMcpHttpApp } from "./httpApp";
+import { createMcpApp } from "./httpApp";
 import {
   createStandaloneMcpGuard,
   loadStandaloneMcpConfig,
@@ -10,16 +13,21 @@ import {
 
 // The standalone ingress in front of the shared MCP app, exercised through the app's fetch handler.
 // Every case here is answered before any database access.
+// AUTH_MODE=local validates the auth service's ID-token key at startup, so give it a real public key.
+const keyDirectory = mkdtempSync(path.join(process.env.TMPDIR ?? tmpdir(), "mcp-standalone-"));
+const publicKeyFile = path.join(keyDirectory, "local-auth-public.pem");
+writeFileSync(publicKeyFile, generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey.export({ type: "spki", format: "pem" }));
+
 const standaloneEnv: NodeJS.ProcessEnv = {
+  NIBOMO_DEPLOYMENT: "standalone",
   AUTH_MODE: "local",
-  MCP_BASE_DOMAIN: "study.example.com",
-  MCP_ALTERNATE_HOST: "mcp.alt.example.net",
   MCP_ALLOWED_ORIGINS: "https://client.example.org",
   PUBLIC_APP_BASE_URL: "https://app.study.example.com",
   PUBLIC_API_BASE_URL: "https://api.study.example.com/v1",
   PUBLIC_AUTH_BASE_URL: "https://auth.study.example.com",
   PUBLIC_MCP_BASE_URL: "https://mcp.study.example.com",
   PUBLIC_SITE_BASE_URL: "https://study.example.com",
+  LOCAL_AUTH_PUBLIC_KEY_FILE: publicKeyFile,
 };
 
 function withEnv<T>(env: NodeJS.ProcessEnv, body: () => T): T {
@@ -38,7 +46,7 @@ function withEnv<T>(env: NodeJS.ProcessEnv, body: () => T): T {
 function setup() {
   return withEnv(standaloneEnv, () => {
     const guard = createStandaloneMcpGuard(loadStandaloneMcpConfig(process.env));
-    return { guard, app: createMcpHttpApp(guard) };
+    return { guard, app: createMcpApp(guard) };
   });
 }
 
@@ -57,7 +65,7 @@ function call(
 
 test("an unknown or missing Host is refused before metadata and transport", async () => {
   const { app } = setup();
-  for (const host of ["evil.example.com", "auth.study.example.com", "127.0.0.1:8082"]) {
+  for (const host of ["evil.example.com", "auth.study.example.com", "mcp.alt.example.net", "127.0.0.1:8082"]) {
     assert.equal((await call(app, "/.well-known/oauth-protected-resource/mcp", { host })).status, 421, host);
     assert.equal((await call(app, "/mcp", { host }, "POST")).status, 421, host);
   }
@@ -81,7 +89,7 @@ test("a present Origin must be listed exactly; an absent Origin is a non-browser
 
 test("metadata and the Bearer challenge name the exact resource of the host used", async () => {
   const { app } = setup();
-  for (const host of ["mcp.study.example.com", "MCP.Study.Example.com.", "mcp.alt.example.net"]) {
+  for (const host of ["mcp.study.example.com", "MCP.Study.Example.com."]) {
     const canonical = host.toLowerCase().replace(/\.$/, "");
     const metadata = await call(app, "/.well-known/oauth-protected-resource/mcp", { host });
     assert.equal(metadata.status, 200);
@@ -115,9 +123,11 @@ test("a token holding all of its slots is refused with Retry-After and its slots
 
 test("standalone settings fail closed", () => {
   const cases: ReadonlyArray<NodeJS.ProcessEnv> = [
+    { NIBOMO_DEPLOYMENT: "" },
     { AUTH_MODE: "cognito" },
-    { MCP_BASE_DOMAIN: "" },
-    { MCP_BASE_DOMAIN: "https://study.example.com" },
+    { MCP_BASE_DOMAIN: "other.example.com" },
+    { MCP_ALTERNATE_HOST: "mcp.alt.example.net" },
+    { PUBLIC_APP_BASE_URL: "https://web.study.example.com" },
     { PUBLIC_MCP_BASE_URL: "" },
     { PUBLIC_MCP_BASE_URL: "https://mcp.other.example.com" },
     { PUBLIC_AUTH_BASE_URL: "https://login.study.example.com" },

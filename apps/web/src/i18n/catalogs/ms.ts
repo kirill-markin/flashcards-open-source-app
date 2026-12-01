@@ -56,10 +56,11 @@ const msCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Tema",
-    subtitle: "Pilih tema gelap atau cerah untuk aplikasi.",
+    subtitle: "Pilih tema gelap atau cerah, atau ikut sistem.",
     dark: "Gelap",
     light: "Cerah",
-    premiumNote: "Tema cerah disertakan dengan Premium. Pilihan yang anda simpan akan digunakan semula apabila Premium aktif.",
+    system: "Sistem",
+    premiumNote: "Pilihan Cerah dan Sistem disertakan dengan Premium. Pilihan yang anda simpan akan digunakan semula apabila Premium aktif.",
   },
   accentColorSettings: {
     title: "Warna aksen",
@@ -903,6 +904,8 @@ const msCatalog: TranslationCatalog = {
     subtitle: "Muat turun pakej mudah alih untuk ruang kerja ini.",
     workspaceUnavailable: "Ruang kerja tidak tersedia",
     ankiDeckNameLabel: "Nama dek",
+    ankiIncludeStudyProgress: "Sertakan kemajuan belajar",
+    ankiIncludeStudyProgressDescription: "Mengeksport jadual dan sejarah ulang kaji.",
     ankiEmptySelection: "Tiada kad untuk dieksport. Tukar pilihan tag atau tambah kad.",
     packageDescription: "Pratonton kad aktif, metadata, tag dan media yang dirujuk sebelum memuat turun.",
     packageExportSuccess: "Muat turun {{filename}} telah bermula.",
@@ -948,7 +951,7 @@ const msCatalog: TranslationCatalog = {
       start: "Mulakan import",
       invalidFile: "“{{file}}” bukan fail eksport {{source}} yang boleh digunakan. Pilih fail {{formats}} yang tidak kosong.",
       otherInvalidFile: "Fail “{{file}}” tidak disokong. Pilih fail {{formats}} yang tidak kosong.",
-      fileTooLarge: "“{{file}}” melebihi {{limit}} MiB. Pilih fail eksport yang lebih kecil.",
+      fileTooLarge: "“{{file}}” melebihi {{limit}} MB. Pilih fail eksport yang lebih kecil.",
       request: "Import kad daripada {{source}} ke ruang kerja ini.",
       otherRequest: "Import kad daripada fail yang dilampirkan ke ruang kerja ini.",
       chatChanged: "Sembang aktif telah bertukar. Kembali ke Pustaka dan mulakan semula import.",
@@ -1355,6 +1358,10 @@ const msCatalog: TranslationCatalog = {
     title: "Kad",
   },
   cardForm: {
+    status: {
+      active: "Aktif",
+      suspended: "Digantung",
+    },
     actions: {
       back: "Kembali",
       delete: "Padam kad",
@@ -1556,6 +1563,8 @@ const msCatalog: TranslationCatalog = {
       attachmentsTooMany: "Satu mesej sembang AI boleh memuatkan sehingga {{limit}} fail dan imej. Hantar selebihnya dalam mesej lain.",
       microphoneUnavailable: "Rakaman mikrofon tidak tersedia dalam pelayar ini.",
     },
+    catalogDraftWaiting: "Permintaan anda daripada katalog sedang menunggu. Hantar atau padam draf ini untuk membukanya.",
+    catalogTopicPrompt: "Cipta satu set kad imbas tentang {{topic}}.",
     composerPlaceholder: "Tanya tentang kad atau sejarah ulang kaji, atau lampirkan nota...",
     currentChatRecovered: "Sembang ini telah digantikan dengan sembang yang lebih baharu. Mesej anda masih dalam kotak mesej. Hantar sekali lagi.",
     customInstructions: {

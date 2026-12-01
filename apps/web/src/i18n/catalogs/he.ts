@@ -56,10 +56,11 @@ const heCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "ערכת נושא",
-    subtitle: "בחרו מראה כהה או בהיר לאפליקציה.",
+    subtitle: "בחרו מראה כהה או בהיר, או השתמשו בהגדרת התצוגה של המכשיר.",
     dark: "כהה",
     light: "בהיר",
-    premiumNote: "ערכת הנושא הבהירה כלולה ב-Premium. הבחירה השמורה שלך חוזרת כש-Premium פעיל.",
+    system: "מערכת",
+    premiumNote: "האפשרויות ״בהיר״ ו״מערכת״ כלולות ב-Premium. הבחירה השמורה שלך חוזרת כש-Premium פעיל.",
   },
   accentColorSettings: {
     title: "צבע הדגשה",
@@ -895,6 +896,8 @@ const heCatalog: TranslationCatalog = {
     subtitle: "הורד חבילה ניידת של סביבת העבודה הזו.",
     workspaceUnavailable: "סביבת העבודה אינה זמינה",
     ankiDeckNameLabel: "שם החפיסה",
+    ankiIncludeStudyProgress: "כלילת התקדמות הלימוד",
+    ankiIncludeStudyProgressDescription: "מייצא את לוח הזמנים ואת היסטוריית החזרות.",
     ankiEmptySelection: "אין כרטיסים לייצוא. אפשר לשנות את התגיות שנבחרו או להוסיף כרטיסים.",
     packageDescription: "צפה בכרטיסים הפעילים, במטא-נתונים, בתגיות ובמדיה המקושרת לפני ההורדה.",
     packageExportSuccess: "ההורדה של {{filename}} החלה.",
@@ -940,7 +943,7 @@ const heCatalog: TranslationCatalog = {
       start: "התחלת ייבוא",
       invalidFile: "״{{file}}״ אינו קובץ ייצוא שמיש של {{source}}. יש לבחור קובץ {{formats}} שאינו ריק.",
       otherInvalidFile: "״{{file}}״ אינו קובץ נתמך. יש לבחור קובץ {{formats}} שאינו ריק.",
-      fileTooLarge: "הגודל של ״{{file}}״ עולה על {{limit}} MiB. יש לבחור קובץ ייצוא קטן יותר.",
+      fileTooLarge: "הגודל של ״{{file}}״ עולה על {{limit}} MB. יש לבחור קובץ ייצוא קטן יותר.",
       request: "ייבא כרטיסים מ‑{{source}} לסביבת העבודה הזאת.",
       otherRequest: "ייבא כרטיסים מהקבצים המצורפים לסביבת העבודה הזאת.",
       chatChanged: "הצ׳אט הפעיל השתנה. יש לחזור לספרייה ולהתחיל מחדש את הייבוא.",
@@ -1347,6 +1350,10 @@ const heCatalog: TranslationCatalog = {
     title: "כרטיסים",
   },
   cardForm: {
+    status: {
+      active: "פעיל",
+      suspended: "מושהה",
+    },
     actions: {
       back: "חזור",
       delete: "מחיקת הכרטיס",
@@ -1548,6 +1555,8 @@ const heCatalog: TranslationCatalog = {
       attachmentsTooMany: "הודעה אחת בצ'אט AI יכולה לכלול עד {{limit}} קבצים ותמונות. שלח את השאר בהודעה אחרת.",
       microphoneUnavailable: "הקלטה במיקרופון אינה זמינה בדפדפן הזה.",
     },
+    catalogDraftWaiting: "הבקשה שלך מהקטלוג ממתינה. כדי לפתוח אותה, יש לשלוח או למחוק את הטיוטה הזו.",
+    catalogTopicPrompt: "צור חפיסת כרטיסיות בנושא {{topic}}.",
     composerPlaceholder: "שאל על כרטיסים, על היסטוריית החזרות, או צרף הערות...",
     currentChatRecovered: "הצ׳אט הזה הוחלף בצ׳אט חדש יותר. ההודעה עדיין בתיבת הטקסט — יש לשלוח אותה שוב.",
     customInstructions: {

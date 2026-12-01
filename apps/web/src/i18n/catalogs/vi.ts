@@ -56,10 +56,11 @@ const viCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Chủ đề",
-    subtitle: "Chọn giao diện tối hoặc sáng cho ứng dụng.",
+    subtitle: "Chọn giao diện tối hoặc sáng, hoặc theo hệ thống.",
     dark: "Tối",
     light: "Sáng",
-    premiumNote: "Chủ đề sáng được bao gồm trong Premium. Lựa chọn bạn đã lưu sẽ được áp dụng lại khi Premium đang hoạt động.",
+    system: "Hệ thống",
+    premiumNote: "Tùy chọn Sáng và Hệ thống được bao gồm trong Premium. Lựa chọn bạn đã lưu sẽ được áp dụng lại khi Premium đang hoạt động.",
   },
   accentColorSettings: {
     title: "Màu nhấn",
@@ -895,6 +896,8 @@ const viCatalog: TranslationCatalog = {
     subtitle: "Tải gói di động cho không gian làm việc này.",
     workspaceUnavailable: "Không gian làm việc không khả dụng",
     ankiDeckNameLabel: "Tên bộ thẻ",
+    ankiIncludeStudyProgress: "Bao gồm tiến độ học",
+    ankiIncludeStudyProgressDescription: "Xuất lịch và lịch sử ôn tập.",
     ankiEmptySelection: "Không có thẻ để xuất. Hãy thay đổi các nhãn đã chọn hoặc thêm thẻ.",
     packageDescription: "Xem trước thẻ đang hoạt động, metadata, nhãn và media được tham chiếu trước khi tải xuống.",
     packageExportSuccess: "Đã bắt đầu tải {{filename}}.",
@@ -940,7 +943,7 @@ const viCatalog: TranslationCatalog = {
       start: "Bắt đầu nhập",
       invalidFile: "“{{file}}” không phải là tệp xuất {{source}} dùng được. Hãy chọn tệp {{formats}} không rỗng.",
       otherInvalidFile: "“{{file}}” không phải là tệp được hỗ trợ. Hãy chọn tệp {{formats}} không rỗng.",
-      fileTooLarge: "“{{file}}” vượt quá {{limit}} MiB. Hãy chọn tệp xuất nhỏ hơn.",
+      fileTooLarge: "“{{file}}” vượt quá {{limit}} MB. Hãy chọn tệp xuất nhỏ hơn.",
       request: "Hãy nhập thẻ từ {{source}} vào không gian làm việc này.",
       otherRequest: "Hãy nhập thẻ từ các tệp đính kèm vào không gian làm việc này.",
       chatChanged: "Cuộc trò chuyện đang mở đã thay đổi. Hãy quay lại thư viện và bắt đầu nhập lại.",
@@ -1347,6 +1350,10 @@ const viCatalog: TranslationCatalog = {
     title: "Thẻ",
   },
   cardForm: {
+    status: {
+      active: "Đang hoạt động",
+      suspended: "Đã tạm dừng",
+    },
     actions: {
       back: "Quay lại",
       delete: "Xóa thẻ",
@@ -1548,6 +1555,8 @@ const viCatalog: TranslationCatalog = {
       attachmentsTooMany: "Một tin nhắn trong trò chuyện AI có thể đính kèm tối đa {{limit}} tệp và hình ảnh. Hãy gửi phần còn lại trong tin nhắn khác.",
       microphoneUnavailable: "Trình duyệt này không hỗ trợ ghi âm bằng micrô.",
     },
+    catalogDraftWaiting: "Yêu cầu từ danh mục của bạn đang chờ. Hãy gửi hoặc xóa bản nháp này để mở yêu cầu.",
+    catalogTopicPrompt: "Tạo một bộ thẻ học về {{topic}}.",
     composerPlaceholder: "Hỏi về thẻ, lịch sử ôn tập hoặc đính kèm ghi chú...",
     currentChatRecovered: "Cuộc trò chuyện này đã được thay bằng một cuộc trò chuyện mới hơn. Tin nhắn của bạn vẫn còn trong ô nhập — hãy gửi lại.",
     customInstructions: {

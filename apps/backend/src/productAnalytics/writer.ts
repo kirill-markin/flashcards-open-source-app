@@ -10,6 +10,8 @@ import {
   TransientDatabaseHttpError,
   type DatabaseBoundaryErrorFields,
 } from "../database/transient";
+import { unsafeTransaction } from "../database/unsafe";
+import { standaloneScheduledJobScope } from "../deployment/scheduledJobScope";
 import { HttpError } from "../shared/errors";
 import { activeGuestSessionOwnerPredicateSql } from "../guestAuth/shared";
 import {
@@ -580,14 +582,17 @@ export async function loadDailyVisitorHashSalt(utcDay: string): Promise<Buffer |
   });
 }
 
-// The scheduled expiry: deletes every salt whose UTC day has ended by the database clock, whether or
-// not any request arrived since. Returns the number of salts deleted.
+async function deleteEndedDailyVisitorHashSaltsInExecutor(executor: DatabaseExecutor): Promise<number> {
+  await executor.query(lockDailyVisitorHashSaltsSql, []);
+  const result = await executor.query(deleteEndedDailyVisitorHashSaltsSql, []);
+  return result.rowCount ?? 0;
+}
+
 export async function deleteEndedDailyVisitorHashSalts(): Promise<number> {
-  return runAnalyticsWrite(async (client) => {
-    await client.query(lockDailyVisitorHashSaltsSql);
-    const result = await client.query(deleteEndedDailyVisitorHashSaltsSql);
-    return result.rowCount ?? 0;
-  });
+  if (standaloneScheduledJobScope.getStore() !== undefined) {
+    return unsafeTransaction(deleteEndedDailyVisitorHashSaltsInExecutor);
+  }
+  return runAnalyticsWrite(deleteEndedDailyVisitorHashSaltsInExecutor);
 }
 
 export type ProductAnalyticsClientBatchResult = Readonly<{

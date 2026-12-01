@@ -27,6 +27,7 @@ import {
 } from "../../../mediaAssets/types";
 import { assertReplicaBelongsToWorkspaceInExecutor } from "../../../mediaAssets/workspaceReplicas";
 import { HttpError } from "../../../shared/errors";
+import { lockWorkspaceSyncMetadataForHotChangesInExecutor } from "../../../sync/replication/changes";
 import { isLowercaseWorkspaceId } from "../../../workspaces/identity";
 import {
   isMarkdownComplexityLimitError,
@@ -559,6 +560,15 @@ async function enqueueGeneratedMediaPromotionJobWithFence(
       { userId: input.userId, workspaceId: input.workspaceId },
       input.deadlineAtMs,
       async (executor) => {
+        // Workspace deletion takes the workspace row before sync. Card writers take sync before the card row.
+        const workspace = await executor.query(
+          "SELECT 1 FROM org.workspaces WHERE workspace_id = $1 FOR KEY SHARE",
+          [input.workspaceId],
+        );
+        if (workspace.rows.length === 0) {
+          throw new HttpError(404, "Workspace not found", "WORKSPACE_NOT_FOUND");
+        }
+        await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, input.workspaceId);
         await assertFenceInExecutorFn(executor);
         await assertReplicaBelongsToWorkspaceInExecutor(executor, input.workspaceId, input.replicaId);
         await assertGeneratedMediaPromotionLifecycleProtocolActiveInExecutor(executor);

@@ -3,20 +3,24 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
-// The routes live in the shared MCP app; the Lambda and standalone entrypoints only serve it.
-function readEntrypointSource(): string {
-  return readFileSync(path.resolve(process.cwd(), "src/mcp/httpApp.ts"), "utf8");
+function readSource(relativePath: string): string {
+  return readFileSync(path.resolve(process.cwd(), relativePath), "utf8");
 }
 
-test("MCP entrypoints and the shared MCP app do not import the backend Hono app", () => {
+// The routes live in the MCP app; the Lambda and MCP Node entrypoints only serve it.
+function readEntrypointSource(): string {
+  return readSource("src/mcp/httpApp.ts");
+}
+
+test("the MCP Lambda entrypoint and the MCP app do not import the backend Hono app", () => {
   const source = readEntrypointSource();
   const backendAppImportPattern = /from\s+["']\.\.\/server\/app["']|import\s*\(\s*["']\.\.\/server\/app["']\s*\)/;
 
   for (const file of ["src/entrypoints/lambda-mcp.ts", "src/entrypoints/mcp-node.ts", "src/mcp/standalone.ts"]) {
-    assert.equal(backendAppImportPattern.test(readFileSync(path.resolve(process.cwd(), file), "utf8")), false, file);
+    assert.equal(backendAppImportPattern.test(readSource(file)), false, file);
   }
   assert.equal(backendAppImportPattern.test(source), false);
-  assert.match(source, /import \{ parsePublicOrigin \} from "\.\.\/shared\/publicUrls";/);
+  assert.match(source, /import \{[^}]*\bparsePublicOrigin\b[^}]*\} from "\.\.\/shared\/publicUrls";/);
   assert.match(
     source,
     /return parsePublicOrigin\(configuredValue, "PUBLIC_SITE_BASE_URL"\);/,
@@ -55,7 +59,8 @@ test("the OAuth identifiers and the token audience come from the request's host"
   );
 
   // The authorization server is shared by every MCP host.
-  assert.match(source, /return `https:\/\/auth\.\$\{baseDomain\}`;/);
+  assert.match(source, /getMcpAuthorizationServerUrl\(baseDomain\),/);
+  assert.match(readSource("src/mcp/hosts.ts"), /return `https:\/\/auth\.\$\{baseDomain\}`;/);
 });
 
 test("the alternate host is opt-in, so an unconfigured deployment is unchanged", () => {

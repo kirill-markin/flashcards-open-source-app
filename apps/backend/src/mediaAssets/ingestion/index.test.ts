@@ -21,7 +21,7 @@ import {
   type MediaAsset,
   type MediaAssetImageIngestionMetadataInput,
   type MediaBlob,
-  type NormalizedImageMediaAssetInput,
+  type CompleteMediaAssetUploadInput,
 } from "../types";
 import {
   directImageIngestionLeaseTerminalMarginMs,
@@ -142,7 +142,7 @@ function createMediaBlob(
   };
 }
 
-function createMediaAsset(input: NormalizedImageMediaAssetInput): MediaAsset {
+function createMediaAsset(input: CompleteMediaAssetUploadInput): MediaAsset {
   return {
     mediaAssetId: input.mediaAssetId,
     workspaceId: testWorkspaceId,
@@ -288,7 +288,7 @@ function createHarness(reusableBlob: MediaBlob | null): IngestionHarness {
         failureCalls.push(writer);
         return "unreferenced";
       },
-      loadReusableImageMediaBlobForWorkspaceFn: async (
+      loadReusableMediaBlobForWorkspaceFn: async (
         userId,
         workspaceId,
         input,
@@ -300,7 +300,7 @@ function createHarness(reusableBlob: MediaBlob | null): IngestionHarness {
         reusableDeadlines.push(deadlineAtMs);
         return reusableBlob;
       },
-      replayImageNormalizedMediaAssetForWorkspaceFn: async (
+      replayDirectMediaAssetForWorkspaceFn: async (
         userId,
         workspaceId,
         input,
@@ -322,7 +322,7 @@ function createHarness(reusableBlob: MediaBlob | null): IngestionHarness {
         assert.equal(input.storageKey, buildMediaBlobStorageKey(testNormalizedSha256));
         assert.deepEqual(input.bytes, testNormalizedBytes);
       },
-      applyImageNormalizedMediaAssetWithDirectWriterForWorkspaceFn: async (
+      applyMediaAssetWithDirectWriterForWorkspaceFn: async (
         userId,
         workspaceId,
         input,
@@ -715,12 +715,12 @@ test("direct ingestion replays apply commit uncertainty with the exact writer an
     createMediaBlob(imageJpegCardMediaBlobNormalizationVersion),
   );
   const apply = harness.dependencies
-    .applyImageNormalizedMediaAssetWithDirectWriterForWorkspaceFn;
+    .applyMediaAssetWithDirectWriterForWorkspaceFn;
   const ambiguousCalls: IngestionHarness["applyCalls"][number][] = [];
   let loseFirstResponse = true;
   const dependencies: ImageMediaAssetIngestionDependencies = {
     ...harness.dependencies,
-    applyImageNormalizedMediaAssetWithDirectWriterForWorkspaceFn: async (
+    applyMediaAssetWithDirectWriterForWorkspaceFn: async (
       userId,
       workspaceId,
       input,
@@ -751,7 +751,7 @@ test("direct ingestion terminalizes before translating operation-deadline expiry
   let applyCalls = 0;
   const dependencies: ImageMediaAssetIngestionDependencies = {
     ...harness.dependencies,
-    applyImageNormalizedMediaAssetWithDirectWriterForWorkspaceFn: async (
+    applyMediaAssetWithDirectWriterForWorkspaceFn: async (
       _userId,
       _workspaceId,
       _input,

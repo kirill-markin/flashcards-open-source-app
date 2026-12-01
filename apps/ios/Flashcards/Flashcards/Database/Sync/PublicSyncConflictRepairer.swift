@@ -137,7 +137,8 @@ struct PublicSyncConflictRepairer {
                 last_modified_by_replica_id,
                 last_operation_id,
                 updated_at,
-                deleted_at
+                deleted_at,
+                status
             )
             SELECT
                 ?,
@@ -163,7 +164,8 @@ struct PublicSyncConflictRepairer {
                 last_modified_by_replica_id,
                 last_operation_id,
                 updated_at,
-                deleted_at
+                deleted_at,
+                status
             FROM cards
             WHERE workspace_id = ? AND card_id = ?
             """,

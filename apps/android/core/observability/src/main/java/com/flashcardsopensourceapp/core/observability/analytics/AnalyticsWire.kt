@@ -120,6 +120,7 @@ internal fun serializeAnalyticsEvent(
         when (propertyValue) {
             is AnalyticsPropertyValue.Text -> properties.put(propertyName, propertyValue.value)
             is AnalyticsPropertyValue.Count -> properties.put(propertyName, propertyValue.value)
+            is AnalyticsPropertyValue.Bytes -> properties.put(propertyName, propertyValue.value)
         }
     }
 

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import {
   transactionWithWorkspaceScope,
   type DatabaseExecutor,
@@ -121,6 +122,25 @@ const contentWriteEventNames: Readonly<
 // SQL batch mutation can do all three - drains once, resolves its replicas with one read and spends
 // the post-commit budget once for everything it wrote.
 const collectedContentWrites = createPostCommitFactBuffer<CollectedContentWrite>();
+const committedContentWriteCapture = new AsyncLocalStorage<{
+  hasCommittedContentWrite: boolean;
+  pendingChanges: WeakSet<DatabaseExecutor>;
+}>();
+
+export async function captureCommittedContentWrite<Result>(
+  execute: () => Promise<Result>,
+): Promise<Readonly<{ result: Result; hasCommittedContentWrite: boolean }>> {
+  const capture = {
+    hasCommittedContentWrite: false,
+    pendingChanges: new WeakSet<DatabaseExecutor>(),
+  };
+  const result = await committedContentWriteCapture.run(capture, execute);
+  return { result, hasCommittedContentWrite: capture.hasCommittedContentWrite };
+}
+
+export function collectContentChangeForCommitReceipt(executor: DatabaseExecutor): void {
+  committedContentWriteCapture.getStore()?.pendingChanges.add(executor);
+}
 
 /**
  * Records that this transaction created one card or deck, to be reported once it commits.
@@ -738,14 +758,10 @@ function dropAutomationContentWrites(
  */
 async function emitCollectedContentWrites(
   executor: DatabaseExecutor,
+  collected: ReadonlyArray<CollectedContentWrite>,
   actorUserId: string,
   budget: PostCommitAnalyticsBudget,
 ): Promise<void> {
-  const collected = takePostCommitFacts(collectedContentWrites, executor);
-  if (collected === undefined) {
-    return;
-  }
-
   const declaredAttributionByReplicaId: ReadonlyMap<string, ContentWriteReplicaAttribution>
     = declaredReplicaAttributions.get(executor) ?? new Map<string, ContentWriteReplicaAttribution>();
   declaredReplicaAttributions.delete(executor);
@@ -815,11 +831,18 @@ async function runTransactionReportingContentWrites<Result>(
   return runTransactionWithPostCommitDrain(
     openTransaction,
     body,
-    async (committed) => emitCollectedContentWrites(
-      committed.executor,
-      resolveActorUserId(committed.result),
-      budget,
-    ),
+    async ({ executor, result }) => {
+      const actorUserId = resolveActorUserId(result);
+      const collected = takePostCommitFacts(collectedContentWrites, executor);
+      const capture = committedContentWriteCapture.getStore();
+      if (capture !== undefined && (collected !== undefined || capture.pendingChanges.has(executor))) {
+        capture.hasCommittedContentWrite = true;
+      }
+
+      if (collected !== undefined) {
+        await emitCollectedContentWrites(executor, collected, actorUserId, budget);
+      }
+    },
   );
 }
 

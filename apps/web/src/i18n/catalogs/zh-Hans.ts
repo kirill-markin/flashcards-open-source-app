@@ -56,10 +56,11 @@ export const zhHansCatalog = {
   },
   themeSettings: {
     title: "主题",
-    subtitle: "为应用选择深色或浅色外观。",
+    subtitle: "选择深色或浅色外观，或跟随系统。",
     dark: "深色",
     light: "浅色",
-    premiumNote: "浅色主题包含在Premium中。Premium激活后，将恢复你保存的选择。",
+    system: "跟随系统",
+    premiumNote: "“浅色”和“跟随系统”包含在Premium中。Premium激活后，将恢复你保存的选择。",
   },
   accentColorSettings: {
     title: "强调色",
@@ -895,6 +896,8 @@ export const zhHansCatalog = {
     subtitle: "下载此工作区的可移植包。",
     workspaceUnavailable: "工作区不可用",
     ankiDeckNameLabel: "牌组名称",
+    ankiIncludeStudyProgress: "包含学习进度",
+    ankiIncludeStudyProgressDescription: "导出复习计划和复习历史。",
     ankiEmptySelection: "没有可导出的卡片。请更改所选标签或添加卡片。",
     packageDescription: "下载前预览活动卡片、元数据、标签和引用的媒体。",
     packageExportSuccess: "已开始下载 {{filename}}。",
@@ -940,7 +943,7 @@ export const zhHansCatalog = {
       start: "开始导入",
       invalidFile: "“{{file}}”不是可用的 {{source}} 导出文件。请选择非空的 {{formats}} 文件。",
       otherInvalidFile: "“{{file}}”不是受支持的文件。请选择非空的 {{formats}} 文件。",
-      fileTooLarge: "“{{file}}”超过 {{limit}} MiB。请选择较小的导出文件。",
+      fileTooLarge: "“{{file}}”超过 {{limit}} MB。请选择较小的导出文件。",
       request: "请将 {{source}} 中的卡片导入此工作区。",
       otherRequest: "请将附件文件中的卡片导入此工作区。",
       chatChanged: "当前聊天已更改。请返回资料库并重新开始导入。",
@@ -1347,6 +1350,10 @@ export const zhHansCatalog = {
     title: "卡片",
   },
   cardForm: {
+    status: {
+      active: "启用",
+      suspended: "已暂停",
+    },
     actions: {
       back: "返回",
       delete: "删除卡片",
@@ -1548,6 +1555,8 @@ export const zhHansCatalog = {
       attachmentsTooMany: "一条 AI 聊天消息最多可包含 {{limit}} 个文件和图片。请将其余内容放在另一条消息中发送。",
       microphoneUnavailable: "此浏览器不支持麦克风录音。",
     },
+    catalogDraftWaiting: "来自目录的请求正在等待。发送或清空此草稿即可打开请求。",
+    catalogTopicPrompt: "请创建一副关于「{{topic}}」的闪卡。",
     composerPlaceholder: "询问卡片、复习历史，或附加笔记以供提取...",
     currentChatRecovered: "此聊天已被更新的聊天取代。你的消息仍在输入框中，请重新发送。",
     customInstructions: {

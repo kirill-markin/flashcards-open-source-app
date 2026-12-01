@@ -4,14 +4,9 @@ import com.flashcardsopensourceapp.data.local.model.review.ReviewTimelinePage
 
 internal const val reviewPreviewPageSize: Int = 20
 
-internal fun shouldEnsureReviewPreviewStarted(state: ReviewDraftState): Boolean {
-    return state.isPreviewLoading.not() &&
-        state.previewCards.isEmpty() &&
-        state.previewErrorMessage.isEmpty()
-}
-
 internal fun applyStartReviewPreview(state: ReviewDraftState): ReviewDraftState {
     return state.copy(
+        previewGeneration = state.previewGeneration + 1L,
         previewCards = emptyList(),
         nextPreviewOffset = 0,
         hasMorePreviewCards = true,

@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "ไม่รองรับประเภทไฟล์: .%@";
 "ai.attachment.error.cameraUnavailable" = "อุปกรณ์นี้ไม่มีกล้องให้ใช้งาน";
 "ai.attachment.error.photoUnavailable" = "อุปกรณ์นี้ไม่รองรับการเข้าถึงรูปภาพ";
-"ai.attachment.error.fileTooLarge" = "ไฟล์ใหญ่เกินไป ไฟล์มีขนาดได้สูงสุด 30 MB และรูปภาพสูงสุด 10 MB";
+"ai.attachment.error.fileTooLarge" = "ไฟล์ใหญ่เกินไป ไฟล์มีขนาดได้สูงสุด 100 MB และรูปภาพสูงสุด 10 MB";
 "ai.attachment.error.imageEncodeFailed" = "เตรียมรูปภาพที่เลือกไม่สำเร็จ";
 "ai.attachment.error.imageDimensionsInvalid" = "อ่านรูปภาพที่เลือกไม่สำเร็จ";
 "ai.attachment.error.tooManyFiles" = "ข้อความหนึ่งมีไฟล์และรูปภาพได้สูงสุด 10 รายการ นำบางรายการออกแล้วลองอีกครั้ง";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "ส่งออกการ์ดที่ใช้งาน แท็ก และสื่อที่อ้างอิงเป็น flashcards.zip";
 "settings.workspace.export.package.previewing" = "กำลังแสดงตัวอย่าง...";
 "settings.workspace.export.package.preview" = "ดูตัวอย่างการส่งออกแพ็กเกจ";
+"settings.workspace.export.anki.includeStudyProgress" = "รวมความคืบหน้าในการเรียน";
+"settings.workspace.export.anki.includeStudyProgress.description" = "ส่งออกกำหนดการและประวัติการทบทวน";
 "settings.workspace.export.package.metadata.section" = "ข้อมูลเมตา";
 "settings.workspace.export.package.metadata.label" = "ป้ายกำกับ";
 "settings.workspace.export.package.metadata.author" = "ผู้สร้าง";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "เลือกไฟล์";
 "settings.workspace.import.aiImport.invalidFile" = "“%1$@” ไม่ใช่ไฟล์ที่ส่งออกจาก %2$@ ที่ใช้ได้ โปรดเลือกไฟล์ %3$@ ที่ไม่ว่างเปล่า";
 "settings.workspace.import.aiImport.invalidFileOther" = "“%1$@” ไม่ใช่ไฟล์ที่รองรับ โปรดเลือกไฟล์ %2$@ ที่ไม่ว่างเปล่า";
-"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” มีขนาดเกิน %2$d MiB โปรดเลือกไฟล์ที่ส่งออกซึ่งเล็กกว่านี้";
+"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” มีขนาดเกิน %2$d MB โปรดเลือกไฟล์ที่ส่งออกซึ่งเล็กกว่านี้";
 "settings.workspace.import.aiImport.request" = "โปรดนำเข้าการ์ดจาก %@ มายังพื้นที่ทำงานนี้";
 "settings.workspace.import.aiImport.requestOther" = "โปรดนำเข้าการ์ดจากไฟล์ที่แนบมายังพื้นที่ทำงานนี้";
 "settings.workspace.import.aiImport.waiting" = "กำลังรอเริ่มนำเข้า…";
@@ -964,7 +966,8 @@
 "settings.theme.title" = "ธีม";
 "settings.theme.dark" = "มืด";
 "settings.theme.light" = "สว่าง";
-"settings.theme.premiumNote" = "ธีมสว่างใช้ได้กับ Premium ธีมที่บันทึกไว้จะกลับมาเมื่อ Premium ใช้งานอยู่";
+"settings.theme.automatic" = "อัตโนมัติ";
+"settings.theme.premiumNote" = "ตัวเลือกสว่างและอัตโนมัติใช้ได้กับ Premium ธีมที่บันทึกไว้จะกลับมาเมื่อ Premium ใช้งานอยู่";
 "settings.accentColor.title" = "สีเน้น";
 "settings.accentColor.default" = "ค่าเริ่มต้น";
 "settings.accentColor.blue" = "สีน้ำเงิน";

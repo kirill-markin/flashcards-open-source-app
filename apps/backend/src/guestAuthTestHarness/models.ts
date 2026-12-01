@@ -1,3 +1,5 @@
+import type { CardStatus } from "../cards/status";
+
 export type GuestSessionState = Readonly<{
   session_id: string;
   session_secret_hash: string;
@@ -11,6 +13,7 @@ export type GuestSessionState = Readonly<{
 export type UserSettingsState = Readonly<{
   accent_color: string;
   theme: "dark" | "light";
+  follow_system_appearance: boolean;
   user_id: string;
   workspace_id: string | null;
   email: string | null;
@@ -71,6 +74,7 @@ export type CardState = Readonly<{
   front_text: string;
   back_text: string;
   card_type?: string;
+  status?: CardStatus;
   metadata?: Readonly<{
     version: 1;
     source: Readonly<{

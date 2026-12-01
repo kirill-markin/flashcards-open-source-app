@@ -233,8 +233,12 @@ export function useChatAttachments(params: UseChatAttachmentsParams): ChatAttach
         ? ingestReport
         : null;
 
+      const reportSelectionFailure = (): void => {
+        track({ name: "chat_file_upload_attempted", outcome: "selection_failed", sizeBytes: file.size });
+      };
       const sizeError = checkFileSize(file);
       if (sizeError !== null) {
+        reportSelectionFailure();
         window.alert(attachmentLimitMessages.attachment_too_large);
         if (fileReport !== null) {
           track({ name: "media_upload_failed", reason: "too_large" });
@@ -256,14 +260,18 @@ export function useChatAttachments(params: UseChatAttachmentsParams): ChatAttach
             screen: fileReport.screen,
           });
         }
-        if (fileReport !== null && outcome.kind === "failed") {
-          track({ name: "media_upload_failed", reason: outcome.reason });
+        if (outcome.kind === "failed") {
+          reportSelectionFailure();
+          if (fileReport !== null) {
+            track({ name: "media_upload_failed", reason: outcome.reason });
+          }
         }
       } catch (error) {
         if (markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error)) {
           return;
         }
 
+        reportSelectionFailure();
         if (fileReport !== null) {
           track({
             name: "media_upload_failed",

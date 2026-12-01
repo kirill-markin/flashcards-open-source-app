@@ -1,6 +1,7 @@
+import { createBrowserUuidV4 } from "../../../browserUuid";
 import { makeDefaultCardMetadata } from "../../domain/cardMetadata";
 import { computeReviewSchedule, type ReviewRating } from "../../../../../backend/src/scheduling";
-import { loadCardById, putCard, putCardWithOutboxRecord } from "../../../localDb/cards/cards";
+import { loadCardById, putCardWithOutboxRecord, updateCardWithOutboxRecord } from "../../../localDb/cards/cards";
 import { loadCloudSettings } from "../../../localDb/sync/cloudSettings";
 import { loadDeckById, putDeck } from "../../../localDb/cards/decks";
 import { putOutboxRecord, type PersistedOutboxRecord } from "../../../localDb/sync/outbox";
@@ -9,6 +10,7 @@ import { loadWorkspaceSettings } from "../../../localDb/cards/workspace";
 import type {
   Card,
   CardMetadata,
+  CardUpsertOperation,
   CreateCardInput,
   CreateDeckInput,
   Deck,
@@ -17,6 +19,7 @@ import type {
   WorkspaceSchedulerSettings,
 } from "../../../types";
 import {
+  buildCardStatusUpsertOperation,
   buildCardUpsertOperation,
   buildDeck,
   buildDeckUpsertOperation,
@@ -29,6 +32,7 @@ import {
   buildUpdatedCard,
   buildUpdatedDeck,
   doesCardMutationAffectReviewSchedule,
+  isCardEligibleForReview,
   normalizeCreateDeckInput,
   normalizeCreateCardInput,
   normalizeUpdateCardInput,
@@ -65,23 +69,18 @@ export type CreateDeckLocallyInput = Readonly<{
   clientUpdatedAt: string;
 }>;
 
-export type UpdateCardLocallyInput = Readonly<{
+type ExistingCardMutationInput = Readonly<{
   workspaceId: string;
   cardId: string;
-  input: UpdateCardInput;
   clientUpdatedAt: string;
 }>;
+
+export type UpdateCardLocallyInput = ExistingCardMutationInput & Readonly<{ input: UpdateCardInput }>;
 
 export type UpdateDeckLocallyInput = Readonly<{
   workspaceId: string;
   deckId: string;
   input: UpdateDeckInput;
-  clientUpdatedAt: string;
-}>;
-
-export type DeleteCardLocallyInput = Readonly<{
-  workspaceId: string;
-  cardId: string;
   clientUpdatedAt: string;
 }>;
 
@@ -152,7 +151,7 @@ async function createCardWithMetadataLocally(
 ): Promise<LocalCardMutationResult> {
   indexedDbOpenRecoveryState.throwIfFailed();
   const normalizedInput = normalizeCreateCardInput(input.input);
-  const operationId = crypto.randomUUID().toLowerCase();
+  const operationId = createBrowserUuidV4();
   const installationId = await runRecoveryGuardedSyncLocalOperation(
     loadRequiredCloudInstallationId,
     indexedDbOpenRecoveryState,
@@ -166,7 +165,8 @@ async function createCardWithMetadataLocally(
     attemptCount: 0,
     lastError: "",
     affectsReviewSchedule: didChangeReviewSchedule,
-    operation: buildCardUpsertOperation(nextCard),
+    wasReviewEligible: false,
+    operation: buildCardUpsertOperation(nextCard, nextCard.status),
   };
 
   await runRecoveryGuardedSyncLocalOperation(
@@ -186,7 +186,7 @@ export async function createDeckLocally(
 ): Promise<LocalDeckMutationResult> {
   indexedDbOpenRecoveryState.throwIfFailed();
   const normalizedInput = normalizeCreateDeckInput(input.input);
-  const operationId = crypto.randomUUID().toLowerCase();
+  const operationId = createBrowserUuidV4();
   const installationId = await runRecoveryGuardedSyncLocalOperation(
     loadRequiredCloudInstallationId,
     indexedDbOpenRecoveryState,
@@ -222,40 +222,55 @@ export async function updateCardLocally(
   indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState,
 ): Promise<LocalCardMutationResult> {
   indexedDbOpenRecoveryState.throwIfFailed();
-  const existingCard = await runRecoveryGuardedSyncLocalOperation(
-    () => requireCard(input.workspaceId, input.cardId),
+  const normalizedInput = normalizeUpdateCardInput(input.input);
+  const { frontText, backText, status, tagEdit } = normalizedInput;
+  const buildOperation = status !== undefined && frontText === undefined && backText === undefined && tagEdit === undefined
+    ? buildCardStatusUpsertOperation
+    : (card: Card) => buildCardUpsertOperation(card, status);
+  return mutateExistingCardLocally(
+    input,
+    (card, installationId, operationId) => buildUpdatedCard(
+      card, normalizedInput, input.clientUpdatedAt, installationId, operationId,
+    ),
+    buildOperation,
     indexedDbOpenRecoveryState,
   );
-  const normalizedInput = normalizeUpdateCardInput(input.input);
-  const operationId = crypto.randomUUID().toLowerCase();
+}
+
+async function mutateExistingCardLocally(
+  input: ExistingCardMutationInput,
+  buildCard: (card: Card, installationId: string, operationId: string) => Card,
+  buildOperation: (card: Card) => CardUpsertOperation,
+  indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState,
+): Promise<LocalCardMutationResult> {
+  const operationId = createBrowserUuidV4();
   const installationId = await runRecoveryGuardedSyncLocalOperation(
     loadRequiredCloudInstallationId,
     indexedDbOpenRecoveryState,
   );
-  const nextCard = buildUpdatedCard(existingCard, normalizedInput, input.clientUpdatedAt, installationId, operationId);
-  const didChangeReviewSchedule = doesCardMutationAffectReviewSchedule(existingCard, nextCard);
-  const nextOutboxRecord: PersistedOutboxRecord = {
-    operationId,
-    workspaceId: input.workspaceId,
-    createdAt: input.clientUpdatedAt,
-    attemptCount: 0,
-    lastError: "",
-    affectsReviewSchedule: didChangeReviewSchedule,
-    operation: buildCardUpsertOperation(nextCard),
-  };
-
-  await runRecoveryGuardedSyncLocalOperation(
-    () => putCard(input.workspaceId, nextCard),
-    indexedDbOpenRecoveryState,
-  );
-  await runRecoveryGuardedSyncLocalOperation(
-    () => putOutboxRecord(nextOutboxRecord),
+  const { card, record } = await runRecoveryGuardedSyncLocalOperation(
+    () => updateCardWithOutboxRecord(input.workspaceId, input.cardId, (existingCard) => {
+      const nextCard = buildCard(existingCard, installationId, operationId);
+      return {
+        card: nextCard,
+        record: {
+          operationId,
+          workspaceId: input.workspaceId,
+          createdAt: input.clientUpdatedAt,
+          attemptCount: 0,
+          lastError: "",
+          affectsReviewSchedule: doesCardMutationAffectReviewSchedule(existingCard, nextCard),
+          wasReviewEligible: isCardEligibleForReview(existingCard),
+          operation: buildOperation(nextCard),
+        },
+      };
+    }),
     indexedDbOpenRecoveryState,
   );
   return {
-    card: nextCard,
+    card,
     didChangeProgressHistory: false,
-    didChangeReviewSchedule,
+    didChangeReviewSchedule: record.affectsReviewSchedule,
   };
 }
 
@@ -269,7 +284,7 @@ export async function updateDeckLocally(
     indexedDbOpenRecoveryState,
   );
   const normalizedInput = normalizeUpdateDeckInput(input.input);
-  const operationId = crypto.randomUUID().toLowerCase();
+  const operationId = createBrowserUuidV4();
   const installationId = await runRecoveryGuardedSyncLocalOperation(
     loadRequiredCloudInstallationId,
     indexedDbOpenRecoveryState,
@@ -298,44 +313,17 @@ export async function updateDeckLocally(
 }
 
 export async function deleteCardLocally(
-  input: DeleteCardLocallyInput,
+  input: ExistingCardMutationInput,
   indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState,
 ): Promise<LocalCardMutationResult> {
-  indexedDbOpenRecoveryState.throwIfFailed();
-  const existingCard = await runRecoveryGuardedSyncLocalOperation(
-    () => requireCard(input.workspaceId, input.cardId),
+  return mutateExistingCardLocally(
+    input,
+    (card, installationId, operationId) => buildDeletedCard(
+      card, input.clientUpdatedAt, installationId, operationId,
+    ),
+    (card) => buildCardUpsertOperation(card, undefined),
     indexedDbOpenRecoveryState,
   );
-  const operationId = crypto.randomUUID().toLowerCase();
-  const installationId = await runRecoveryGuardedSyncLocalOperation(
-    loadRequiredCloudInstallationId,
-    indexedDbOpenRecoveryState,
-  );
-  const nextCard = buildDeletedCard(existingCard, input.clientUpdatedAt, installationId, operationId);
-  const didChangeReviewSchedule = doesCardMutationAffectReviewSchedule(existingCard, nextCard);
-  const nextOutboxRecord: PersistedOutboxRecord = {
-    operationId,
-    workspaceId: input.workspaceId,
-    createdAt: input.clientUpdatedAt,
-    attemptCount: 0,
-    lastError: "",
-    affectsReviewSchedule: didChangeReviewSchedule,
-    operation: buildCardUpsertOperation(nextCard),
-  };
-
-  await runRecoveryGuardedSyncLocalOperation(
-    () => putCard(input.workspaceId, nextCard),
-    indexedDbOpenRecoveryState,
-  );
-  await runRecoveryGuardedSyncLocalOperation(
-    () => putOutboxRecord(nextOutboxRecord),
-    indexedDbOpenRecoveryState,
-  );
-  return {
-    card: nextCard,
-    didChangeProgressHistory: false,
-    didChangeReviewSchedule,
-  };
 }
 
 export async function deleteDeckLocally(
@@ -347,7 +335,7 @@ export async function deleteDeckLocally(
     () => requireDeck(input.workspaceId, input.deckId),
     indexedDbOpenRecoveryState,
   );
-  const operationId = crypto.randomUUID().toLowerCase();
+  const operationId = createBrowserUuidV4();
   const installationId = await runRecoveryGuardedSyncLocalOperation(
     loadRequiredCloudInstallationId,
     indexedDbOpenRecoveryState,
@@ -398,9 +386,9 @@ function buildLocalReview(
   schedulerSettings: WorkspaceSchedulerSettings,
   installationId: string,
 ): LocalReviewWrite {
-  const reviewEventId = crypto.randomUUID().toLowerCase();
-  const clientEventId = crypto.randomUUID().toLowerCase();
-  const cardOperationId = crypto.randomUUID().toLowerCase();
+  const reviewEventId = createBrowserUuidV4();
+  const clientEventId = createBrowserUuidV4();
+  const cardOperationId = createBrowserUuidV4();
   const schedule = computeReviewSchedule(
     toReviewableCardState(existingCard),
     {
@@ -443,7 +431,8 @@ function buildLocalReview(
     attemptCount: 0,
     lastError: "",
     affectsReviewSchedule: didChangeReviewSchedule,
-    operation: buildCardUpsertOperation(nextCard),
+    wasReviewEligible: true,
+    operation: buildCardUpsertOperation(nextCard, undefined),
   };
 
   return {

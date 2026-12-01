@@ -13,9 +13,10 @@ import {
 } from "aws-jwt-verify/error";
 import { SimpleFetcher, type Fetcher } from "aws-jwt-verify/https";
 import { SimpleJwksCache } from "aws-jwt-verify/jwk";
+import type { JwtPayload } from "aws-jwt-verify/jwt-model";
 import { authenticateAgentApiKey } from "../agent/apiKeys";
 import { getAuthConfig } from "./config";
-import { localIdTokenVerifier } from "./localIdentityVerifier";
+import { verifyLocalIdToken } from "./localIdentityVerifier";
 import { HttpError } from "../shared/errors";
 import { authenticateGuestSession } from "../guestAuth/session/index";
 import type { AnalyticsConsentChoice } from "./ensureUser";
@@ -140,12 +141,13 @@ function getVerifierConfig(): Readonly<{
   };
 }
 
-type IdTokenVerifier = Readonly<{
-  verify: (token: string) => Promise<VerifiedPrincipalSessionClaims & Readonly<Record<string, unknown>>>;
-}>;
+type IdTokenVerifier = Readonly<{ verify: (token: string) => Promise<JwtPayload & Readonly<{ sub: string }>> }>;
+
+// Local verification reads no network, so the direct-request path needs no abort-aware fetcher.
+const localVerifier: IdTokenVerifier = { verify: verifyLocalIdToken };
 
 function getVerifier(): IdTokenVerifier {
-  if (getAuthConfig().mode === "local") return localIdTokenVerifier;
+  if (getAuthConfig().mode === "local") return localVerifier;
   if (verifier) return verifier;
 
   verifier = CognitoJwtVerifier.create(getVerifierConfig());
@@ -154,8 +156,7 @@ function getVerifier(): IdTokenVerifier {
 }
 
 function getDirectRequestVerifier(): IdTokenVerifier {
-  // The local verifier never performs network I/O, so it needs no abort-aware fetcher.
-  if (getAuthConfig().mode === "local") return localIdTokenVerifier;
+  if (getAuthConfig().mode === "local") return localVerifier;
   if (directRequestVerifier) return directRequestVerifier;
 
   directRequestVerifier = CognitoJwtVerifier.create(
@@ -355,6 +356,15 @@ async function authenticateRequestWithDependencies(
   }
 
   const parsedAuthorization = parseAuthorizationHeader(request.authorizationHeader);
+  const sessionToken = request.sessionToken;
+  if (authConfig.mode === "guest" && (
+    parsedAuthorization.scheme === "bearer"
+    || parsedAuthorization.scheme === "api_key"
+    || (sessionToken !== undefined && sessionToken !== "")
+  )) {
+    throw new AuthError(401, "This server accepts only guest sessions. Sign out and continue as a guest.");
+  }
+
   if (parsedAuthorization.scheme === "api_key") {
     const auth = await runOperation(
       () => dependencies.authenticateAgentApiKeyFn(parsedAuthorization.token),
@@ -400,7 +410,6 @@ async function authenticateRequestWithDependencies(
     };
   }
 
-  const sessionToken = request.sessionToken;
   if (sessionToken !== undefined && sessionToken !== "") {
     const identity = await runOperation(
       () => dependencies.verifyIdTokenFn(sessionToken),

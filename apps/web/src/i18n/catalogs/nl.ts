@@ -56,10 +56,11 @@ const nlCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Thema",
-    subtitle: "Kies een donkere of lichte weergave voor de app.",
+    subtitle: "Kies een donkere of lichte weergave, of volg het systeem.",
     dark: "Donker",
     light: "Licht",
-    premiumNote: "Het lichte thema is inbegrepen bij Premium. Je opgeslagen keuze keert terug zodra Premium actief is.",
+    system: "Systeem",
+    premiumNote: "Licht en Systeem zijn inbegrepen bij Premium. Je opgeslagen keuze keert terug zodra Premium actief is.",
   },
   accentColorSettings: {
     title: "Accentkleur",
@@ -895,6 +896,8 @@ const nlCatalog: TranslationCatalog = {
     subtitle: "Download een overdraagbaar pakket voor deze werkruimte.",
     workspaceUnavailable: "Werkruimte is niet beschikbaar",
     ankiDeckNameLabel: "Naam van de kaartenset",
+    ankiIncludeStudyProgress: "Studievoortgang opnemen",
+    ankiIncludeStudyProgressDescription: "Exporteert het schema en de geschiedenis van herhalingen.",
     ankiEmptySelection: "Geen kaarten om te exporteren. Pas je tagselectie aan of voeg kaarten toe.",
     packageDescription: "Bekijk de actieve kaarten, metadata, tags en gebruikte media voordat je downloadt.",
     packageExportSuccess: "Download van {{filename}} gestart.",
@@ -940,7 +943,7 @@ const nlCatalog: TranslationCatalog = {
       start: "Import starten",
       invalidFile: "‘{{file}}’ is geen bruikbaar exportbestand uit {{source}}. Kies een niet-leeg {{formats}}-bestand.",
       otherInvalidFile: "‘{{file}}’ is geen ondersteund bestand. Kies een niet-leeg {{formats}}-bestand.",
-      fileTooLarge: "‘{{file}}’ is groter dan {{limit}} MiB. Kies een kleiner exportbestand.",
+      fileTooLarge: "‘{{file}}’ is groter dan {{limit}} MB. Kies een kleiner exportbestand.",
       request: "Importeer kaarten uit {{source}} in deze werkruimte.",
       otherRequest: "Importeer kaarten uit de bijgevoegde bestanden in deze werkruimte.",
       chatChanged: "De actieve chat is gewijzigd. Ga terug naar de bibliotheek en start de import opnieuw.",
@@ -1347,6 +1350,10 @@ const nlCatalog: TranslationCatalog = {
     title: "Kaarten",
   },
   cardForm: {
+    status: {
+      active: "Actief",
+      suspended: "Opgeschort",
+    },
     actions: {
       back: "Terug",
       delete: "Kaart verwijderen",
@@ -1548,6 +1555,8 @@ const nlCatalog: TranslationCatalog = {
       attachmentsTooMany: "Eén bericht in de AI-chat kan maximaal {{limit}} bestanden en afbeeldingen bevatten. Stuur de rest in een ander bericht.",
       microphoneUnavailable: "Opnemen met de microfoon is niet beschikbaar in deze browser.",
     },
+    catalogDraftWaiting: "Je verzoek uit de catalogus staat klaar. Verstuur of wis dit concept om het verzoek te openen.",
+    catalogTopicPrompt: "Maak een set flashcards over {{topic}}.",
     composerPlaceholder: "Vraag naar kaarten of je herhalingsgeschiedenis, of voeg notities toe...",
     currentChatRecovered: "Deze chat is vervangen door een nieuwere. Je bericht staat nog in het invoerveld — verstuur het opnieuw.",
     customInstructions: {

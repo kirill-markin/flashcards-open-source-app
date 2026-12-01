@@ -1,5 +1,5 @@
 [versions]
-agp = "9.5.2"
+agp = "9.5.3"
 kotlin = "2.4.21"
 ksp = "2.3.14"
 coreKtx = "1.19.1"
@@ -11,6 +11,7 @@ composeBom = "2026.09.00"
 lottieCompose = "6.7.1"
 coil = "3.6.3"
 markdownRenderer = "0.46.0"
+markdownParser = "0.7.18"
 ratex = "0.1.15-fork.1"
 room = "2.8.5"
 work = "2.12.0"
@@ -34,8 +35,8 @@ testOrchestrator = "1.6.1"
 securityCrypto = "1.1.0"
 json = "20260814"
 okhttp = "5.5.1"
-sentry = "8.65.0"
-sentryAndroidGradlePlugin = "6.27.0"
+sentry = "8.66.0"
+sentryAndroidGradlePlugin = "6.28.0"
 credentials = "1.6.0"
 googleId = "1.2.1"
 browser = "1.10.0"
@@ -69,6 +70,7 @@ androidx-compose-adaptive-navigation-suite = { group = "androidx.compose.materia
 lottie-compose = { group = "com.airbnb.android", name = "lottie-compose", version.ref = "lottieCompose" }
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
 coil-network-okhttp = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", version.ref = "coil" }
+markdown-parser = { group = "org.jetbrains", name = "markdown-jvm", version.ref = "markdownParser" }
 markdown-renderer = { group = "com.mikepenz", name = "multiplatform-markdown-renderer", version.ref = "markdownRenderer" }
 markdown-renderer-m3 = { group = "com.mikepenz", name = "multiplatform-markdown-renderer-m3", version.ref = "markdownRenderer" }
 markdown-renderer-coil3 = { group = "com.mikepenz", name = "multiplatform-markdown-renderer-coil3", version.ref = "markdownRenderer" }

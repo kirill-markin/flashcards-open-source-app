@@ -13,7 +13,8 @@ export type DatabaseStores =
   | "meta";
 
 export const databaseName = "flashcards-web-sync";
-export const databaseVersion = 18;
+// Fence legacy tabs that write card snapshots without status before status hydration begins.
+export const databaseVersion = 19;
 export const progressCacheStateKey = "progress_cache_state";
 
 export const version4DatabaseStoreNames: ReadonlyArray<DatabaseStores> = [

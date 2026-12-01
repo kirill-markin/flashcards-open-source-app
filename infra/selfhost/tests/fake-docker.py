@@ -174,7 +174,7 @@ def compose(args):
                 m = re.match(r"^ +- subnet: (\S+)$", line)
                 if m:
                     subnets[net] = [m.group(1)]
-        for key, internal in (("internal", True), ("storage", True)):
+        for key, internal in (("database", True), ("storage", True)):
             st["networks"].setdefault("%s_%s" % (project, key), {"labels": {"com.docker.compose.project": project, "com.docker.compose.network": key}, "internal": internal, "subnets": subnets.get(key, [])})
         for svc, vol in (("postgres", "pgdata"), ("objectstore", "objectdata")):
             st["containers"].append({"id": new_id(svc), "project": project, "service": svc, "state": "created",
@@ -183,6 +183,13 @@ def compose(args):
         done()
     if sub == "exec":
         return pg(project, rest)
+    if sub == "rm":
+        services = [a for a in rest if not a.startswith("-")]
+        gone = [c for c in mine if c["service"] in services]
+        if "--stop" not in rest and any(c["state"] == "running" for c in gone):
+            fail("fake-docker: cannot remove a running container without --stop")
+        st["containers"] = [c for c in st["containers"] if c not in gone]
+        done()
     if sub == "up":
         for c in mine:
             c["state"] = "running"

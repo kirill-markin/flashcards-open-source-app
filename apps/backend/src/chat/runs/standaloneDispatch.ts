@@ -3,7 +3,7 @@ import { unsafeQuery } from "../../database/unsafe";
 import type { SealedStandaloneCredential, StandaloneCredentialBinding } from "./standaloneCredential";
 
 /**
- * Standalone dispatch rows (`ai.chat_run_dispatches`, db/migrations/0255_chat_run_standalone_dispatch.sql).
+ * Standalone dispatch rows (`ai.chat_run_dispatches`, db/migrations/0265_chat_run_standalone_dispatch.sql).
  * The runtime role may only insert its own queued run; leasing, completion and recovery go through the
  * migration's SECURITY DEFINER functions, so no request scope can read or alter another tenant's queue.
  */
@@ -34,7 +34,7 @@ export type RecoveredChatRunDispatch = Readonly<{
 
 /**
  * The exact lease a standalone holder acts under. The claim and the recovery interruption assert it in
- * their own transaction (`ai.assert_chat_run_dispatch_lease`, 0258) before touching the run.
+ * their own transaction (`ai.assert_chat_run_dispatch_lease`, 0267) before touching the run.
  */
 export type StandaloneChatRunDispatchLease = Readonly<{
   runId: string;

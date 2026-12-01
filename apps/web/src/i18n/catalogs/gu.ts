@@ -56,10 +56,11 @@ const guCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "થીમ",
-    subtitle: "ઍપ માટે ડાર્ક અથવા લાઇટ દેખાવ પસંદ કરો.",
+    subtitle: "ડાર્ક અથવા લાઇટ દેખાવ પસંદ કરો, અથવા સિસ્ટમને અનુસરો.",
     dark: "ડાર્ક",
     light: "લાઇટ",
-    premiumNote: "લાઇટ થીમ Premiumમાં સામેલ છે. Premium સક્રિય હોય ત્યારે તમારી સાચવેલી પસંદગી પાછી આવે છે.",
+    system: "સિસ્ટમ",
+    premiumNote: "લાઇટ અને સિસ્ટમ વિકલ્પો Premiumમાં સામેલ છે. Premium સક્રિય હોય ત્યારે તમારી સાચવેલી પસંદગી પાછી આવે છે.",
   },
   accentColorSettings: {
     title: "ઍક્સેન્ટ રંગ",
@@ -895,6 +896,8 @@ const guCatalog: TranslationCatalog = {
     subtitle: "આ કાર્યક્ષેત્ર માટે પોર્ટેબલ પૅકેજ ડાઉનલોડ કરો.",
     workspaceUnavailable: "કાર્યક્ષેત્ર ઉપલબ્ધ નથી",
     ankiDeckNameLabel: "ડેકનું નામ",
+    ankiIncludeStudyProgress: "અભ્યાસની પ્રગતિ સામેલ કરો",
+    ankiIncludeStudyProgressDescription: "પુનરાવર્તનનું સમયપત્રક અને ઇતિહાસ નિકાસ કરે છે.",
     ankiEmptySelection: "નિકાસ કરવા માટે કોઈ કાર્ડ નથી. પસંદ કરેલા ટૅગ બદલો અથવા કાર્ડ ઉમેરો.",
     packageDescription: "ડાઉનલોડ કરતાં પહેલાં સક્રિય કાર્ડ, મેટાડેટા, ટૅગ અને સંદર્ભિત મીડિયા જુઓ.",
     packageExportSuccess: "{{filename}} નું ડાઉનલોડ શરૂ થયું.",
@@ -940,7 +943,7 @@ const guCatalog: TranslationCatalog = {
       start: "આયાત શરૂ કરો",
       invalidFile: "“{{file}}” વાપરી શકાય તેવી {{source}} એક્સપોર્ટ ફાઇલ નથી. ખાલી ન હોય તેવી {{formats}} ફાઇલ પસંદ કરો.",
       otherInvalidFile: "“{{file}}” સમર્થિત ફાઇલ નથી. ખાલી ન હોય તેવી {{formats}} ફાઇલ પસંદ કરો.",
-      fileTooLarge: "“{{file}}”નું કદ {{limit}} MiB કરતાં વધારે છે. નાની એક્સપોર્ટ ફાઇલ પસંદ કરો.",
+      fileTooLarge: "“{{file}}”નું કદ {{limit}} MB કરતાં વધારે છે. નાની એક્સપોર્ટ ફાઇલ પસંદ કરો.",
       request: "{{source}} માંથી કાર્ડ આ કાર્યસ્થળમાં આયાત કરો.",
       otherRequest: "જોડેલી ફાઇલોમાંથી કાર્ડ આ કાર્યસ્થળમાં આયાત કરો.",
       chatChanged: "સક્રિય ચૅટ બદલાઈ ગઈ છે. લાઇબ્રેરીમાં પાછા જાઓ અને આયાત ફરી શરૂ કરો.",
@@ -1347,6 +1350,10 @@ const guCatalog: TranslationCatalog = {
     title: "કાર્ડ",
   },
   cardForm: {
+    status: {
+      active: "સક્રિય",
+      suspended: "સ્થગિત",
+    },
     actions: {
       back: "પાછા",
       delete: "કાર્ડ કાઢી નાખો",
@@ -1548,6 +1555,8 @@ const guCatalog: TranslationCatalog = {
       attachmentsTooMany: "AI ચૅટના એક સંદેશમાં વધુમાં વધુ {{limit}} ફાઇલો અને છબીઓ ઉમેરી શકાય. બાકીની બીજા સંદેશમાં મોકલો.",
       microphoneUnavailable: "આ બ્રાઉઝરમાં માઇક્રોફોન રેકોર્ડિંગ ઉપલબ્ધ નથી.",
     },
+    catalogDraftWaiting: "કૅટલૉગમાંથી તમારી વિનંતી રાહ જોઈ રહી છે. તેને ખોલવા માટે આ ડ્રાફ્ટ મોકલો અથવા સાફ કરો.",
+    catalogTopicPrompt: "{{topic}} વિશે ફ્લૅશકાર્ડનો એક સેટ બનાવો.",
     composerPlaceholder: "કાર્ડ, પુનરાવર્તનના ઇતિહાસ વિશે પૂછો અથવા નોંધો જોડો...",
     currentChatRecovered: "આ ચેટને નવી ચેટથી બદલવામાં આવી છે. તમારો સંદેશ હજી પણ લખવાના બોક્સમાં છે — તેને ફરી મોકલો.",
     customInstructions: {

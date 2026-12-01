@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useAppData } from "../../../appData";
+import { normalizeOptionalCardText } from "../../../appData/domain";
 import { buildTagEdit, rebaseTagDraft } from "../../../appData/domain/cardTags";
 import {
   markIndexedDbOpenRecoveryFailureAndCheckActive,
@@ -281,14 +282,18 @@ export function CardFormScreen(): ReactElement {
             loadedCard,
             formStateRef.current,
           );
+          const nextFormState = {
+            ...reconciliation.formState,
+            status: formStateRef.current.status === previousCard.status ? loadedCard.status : formStateRef.current.status,
+          };
           scheduleTextareaSelectionRestore(
             carriedTextareaSelection ?? textareaSelectionRef.current,
             reconciliation.textReplacements,
-            reconciliation.formState,
+            nextFormState,
             isLatestLoadRequest,
           );
-          formStateRef.current = reconciliation.formState;
-          setFormState(reconciliation.formState);
+          formStateRef.current = nextFormState;
+          setFormState(nextFormState);
           const existingConflict = mediaLifecycleConflictRef.current;
           const discoveredConflict = reconciliation.conflict.references.length === 0
             ? null
@@ -385,10 +390,19 @@ export function CardFormScreen(): ReactElement {
     const currentFormState = formStateRef.current;
     const baseline = reconciliationBaselineCardRef.current;
     if (baseline === null) throw new Error("Cannot edit a card before it is loaded.");
-    const tagEdit = buildTagEdit(baseline.tags, currentFormState.tags);
+    const { frontText, backText, status, tags } = currentFormState;
+    const tagEdit = buildTagEdit(baseline.tags, tags);
+    const didEditStatus = status !== baseline.status;
+    const didEditText = normalizeOptionalCardText(frontText) !== normalizeOptionalCardText(baseline.frontText)
+      || normalizeOptionalCardText(backText) !== normalizeOptionalCardText(baseline.backText);
+    if (didEditStatus && !didEditText && tagEdit === undefined) {
+      return { status };
+    }
+
     return {
-      frontText: currentFormState.frontText,
-      backText: currentFormState.backText,
+      frontText,
+      backText,
+      ...(didEditStatus ? { status } : {}),
       ...(tagEdit === undefined ? {} : { tagEdit }),
     };
   }
@@ -875,7 +889,29 @@ export function CardFormScreen(): ReactElement {
           onChange={handleFormStateChange}
           onPrepareImageMedia={handlePrepareImageMedia}
           onRetryMediaUploadTransfer={handleRetryMediaUploadTransfer}
-        />
+        >
+          {currentCard !== null ? (
+            <div className="form-label content-card content-card-section">
+              <label htmlFor="card-form-status">
+                <span>{t("common.status")}</span>
+              </label>
+              <select
+                id="card-form-status"
+                className="settings-input"
+                data-testid="card-form-status"
+                value={formState.status}
+                disabled={isSaving || isDeleting || isGuestSessionRestoring}
+                onChange={(event) => handleFormStateChange({
+                  ...formStateRef.current,
+                  status: event.currentTarget.value === "suspended" ? "suspended" : "active",
+                })}
+              >
+                <option value="active">{t("cardForm.status.active")}</option>
+                <option value="suspended">{t("cardForm.status.suspended")}</option>
+              </select>
+            </div>
+          ) : null}
+        </CardFormFields>
       </section>
     </main>
   );

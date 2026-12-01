@@ -4,7 +4,9 @@ import test from "node:test";
 import pg from "pg";
 import { createCard, updateCard, upsertCardSnapshotInExecutor } from "../../cards/mutations";
 import type { CardMutationResult, CardSnapshotInput } from "../../cards/types";
+import { executeChatToolCall, type OpenAIToolContext } from "../../chat/openai/tools/tools";
 import { createDeck, deleteDeck, updateDeck } from "../../decks";
+import { createBackendObservationScope } from "../../observability/runtime";
 import type { ProductAnalyticsEventName } from "../catalog";
 import { transactionWithWorkspaceScopeReportingContentWrites } from "./contentWrites";
 
@@ -164,8 +166,7 @@ function buildMetadata(replicaId: string, clientUpdatedAt: string) {
 
 /**
  * One disposable workspace, owner and replica per test, torn down with the analytics rows it wrote
- * whether the body passed or threw. Each test mints its own UUIDs, so the two below share nothing
- * but this shape.
+ * whether the body passed or threw.
  */
 async function withAuthoringUpdateFixture(
   run: (fixture: AuthoringUpdateFixture) => Promise<void>,
@@ -529,5 +530,137 @@ test("the client snapshot push stores card_updated only for a write that authore
       2,
       "a resurrection with changed text is one edit",
     );
+  });
+});
+
+test("direct chat SQL verifies committed deck edits even when affected counts also include skipped writes", async () => {
+  await withAuthoringUpdateFixture(async (fixture) => {
+    const { userId, workspaceId, replicaId } = fixture;
+    const filterDefinition = { version: 2, tags: ["study", "review"] } as const;
+    const staleTarget = await createDeck(
+      userId,
+      workspaceId,
+      { name: "Newer sync", filterDefinition },
+      buildMetadata(replicaId, new Date(Date.now() + 86_400_000).toISOString()),
+    );
+    const editTarget = await createDeck(
+      userId,
+      workspaceId,
+      { name: "Study", filterDefinition },
+      buildMetadata(replicaId, "2026-01-01T00:00:00.000Z"),
+    );
+    const card = await createCard(
+      userId,
+      workspaceId,
+      { frontText: "Question?", backText: "Answer", tags: ["study", "review"] },
+      buildMetadata(replicaId, "2026-01-01T00:00:00.000Z"),
+    );
+    const runId = randomUUID();
+    const sessionId = randomUUID();
+    const context: OpenAIToolContext = {
+      toolCallId: "deck-edit",
+      userId,
+      workspaceId,
+      runId,
+      sessionId,
+      claimToken: randomUUID(),
+      operationKey: "deck-edit",
+      generatedImageEligible: false,
+      keyedSandboxSql: false,
+      signal: null,
+      generatedImageOperationDeadlineMs: 0,
+      userOpenAIApiKey: null,
+      clientPlatform: "web",
+      clientOsName: null,
+      clientDeviceType: null,
+      initiatingAuthIsSignedIn: true,
+      generatedImageObservationContext: {
+        scope: createBackendObservationScope(
+          "chat-worker", null, null, null, userId, workspaceId, null, runId, sessionId, null, "web",
+        ),
+      },
+    };
+
+    const execute = (sql: string) => executeChatToolCall("sql_execute", JSON.stringify({ sql }), context);
+    const assertWrite = async (sql: string, affectedCount: number, verified: true | undefined) => {
+      const result = await execute(sql);
+      assert.equal(result.succeeded, true, result.output);
+      const { data }: Readonly<{ data: { affectedCount?: number; affectedCountTotal?: number } }> = JSON.parse(result.output);
+      assert.equal(data.affectedCount ?? data.affectedCountTotal, affectedCount, sql);
+      assert.equal(result.sqlTelemetry?.rowOrAffectedCount, affectedCount, sql);
+      assert.equal(result.verifiedWorkspaceWrite, verified, sql);
+    };
+
+    const staleUpdate = `UPDATE decks SET name = 'Stale update' WHERE deck_id = '${staleTarget.deckId}'`;
+    const staleDelete = `DELETE FROM decks WHERE deck_id = '${staleTarget.deckId}'`;
+    const zeroDelete = `DELETE FROM decks WHERE deck_id = '${randomUUID()}'`;
+    const realUpdate = `UPDATE decks SET name = 'Edited' WHERE deck_id = '${editTarget.deckId}'`;
+    await assertWrite(staleUpdate, 1, undefined);
+    await assertWrite(`${zeroDelete}; ${zeroDelete}`, 0, undefined);
+
+    const rolledBack = await execute(`${realUpdate}; INSERT INTO decks (name) VALUES ('')`);
+    assert.equal(rolledBack.succeeded, false, rolledBack.output);
+    assert.match(rolledBack.output, /statement 2/i);
+    assert.equal(rolledBack.verifiedWorkspaceWrite, undefined);
+    await assertStoredEventCount(fixture, "deck_updated", 0, "after the rolled-back batch");
+
+    await Promise.all([
+      assertWrite(`${staleDelete}; ${zeroDelete}`, 1, undefined),
+      assertWrite(`${realUpdate}; ${zeroDelete}`, 1, true),
+    ]);
+    await assertWrite(realUpdate, 1, undefined);
+    await assertStoredEventCount(fixture, "deck_updated", 1, "after the committed edit and no-op repeat");
+    await assertStoredEventCount(fixture, "deck_deleted", 0, "after the skipped stale delete");
+
+    const changeCardType = `UPDATE cards SET card_type = 'cloze' WHERE card_id = '${card.cardId}'`;
+    const restoreCardType = `UPDATE cards SET card_type = '${card.cardType}' WHERE card_id = '${card.cardId}'`;
+    await assertWrite(changeCardType, 1, true);
+    await assertWrite(`${changeCardType}; ${zeroDelete}`, 1, undefined);
+    const rolledBackType = await execute(`${restoreCardType}; INSERT INTO decks (name) VALUES ('')`);
+    assert.equal(rolledBackType.succeeded, false, rolledBackType.output);
+    assert.equal(rolledBackType.verifiedWorkspaceWrite, undefined);
+    const readCardType = () => fixture.ownerPool.query<{ card_type: string }>(
+      "SELECT card_type FROM content.cards WHERE workspace_id = $1 AND card_id = $2",
+      [workspaceId, card.cardId],
+    );
+    assert.equal((await readCardType()).rows[0]?.card_type, "cloze");
+    await assertWrite(`${restoreCardType}; ${zeroDelete}`, 1, true);
+    await assertWrite(restoreCardType, 1, undefined);
+
+    await fixture.ownerPool.query(
+      "UPDATE content.cards SET card_type = $1 WHERE workspace_id = $2 AND card_id = $3",
+      [` ${card.cardType} `, workspaceId, card.cardId],
+    );
+    await assertWrite(`UPDATE cards SET front_text = 'Question?' WHERE card_id = '${card.cardId}'`, 1, undefined);
+    assert.equal((await readCardType()).rows[0]?.card_type, ` ${card.cardType} `);
+    await assertWrite(restoreCardType, 1, undefined);
+    assert.equal((await readCardType()).rows[0]?.card_type, card.cardType);
+
+    const reorderCardTags = `UPDATE cards SET tags = ('review', 'study') WHERE card_id = '${card.cardId}'`;
+    const reorderDeckTags = `UPDATE decks SET tags = ('review', 'study') WHERE deck_id = '${editTarget.deckId}'`;
+    await assertWrite(reorderCardTags, 1, true);
+    await assertWrite(reorderCardTags, 1, undefined);
+    await assertWrite(`${reorderDeckTags}; ${zeroDelete}`, 1, true);
+    await assertWrite(reorderDeckTags, 1, undefined);
+    await assertStoredEventCount(fixture, "card_updated", 0, "after type-only changes, tag reorders, and no-ops");
+    await assertStoredEventCount(fixture, "deck_updated", 1, "tag reorder preserves the authoring count");
+
+    const suspendCard = `UPDATE cards SET status = 'suspended' WHERE card_id = '${card.cardId}'`;
+    const reactivateCard = `UPDATE cards SET status = 'active', front_text = 'Question?' WHERE card_id = '${card.cardId}'`;
+    await assertWrite(suspendCard, 1, true);
+    await assertWrite(suspendCard, 1, undefined);
+    await assertWrite(`${reactivateCard}; ${zeroDelete}`, 1, true);
+    await assertWrite(reactivateCard, 1, undefined);
+    const rolledBackStatus = await execute(`${suspendCard}; INSERT INTO decks (name) VALUES ('')`);
+    assert.equal(rolledBackStatus.succeeded, false, rolledBackStatus.output);
+    assert.equal(rolledBackStatus.verifiedWorkspaceWrite, undefined);
+    const stored = await fixture.ownerPool.query<{ status: string }>(
+      "SELECT status FROM content.cards WHERE workspace_id = $1 AND card_id = $2",
+      [workspaceId, card.cardId],
+    );
+    assert.equal(stored.rows[0]?.status, "active");
+    await assertStoredEventCount(fixture, "card_updated", 0, "after status changes");
+
+    await assertWrite("INSERT INTO cards (front_text, back_text) VALUES ('Question?', 'Answer')", 1, true);
   });
 });

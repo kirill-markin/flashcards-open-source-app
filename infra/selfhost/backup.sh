@@ -221,7 +221,12 @@ tar -C "$INSTANCE_DIR" -cf "${WORK_DIR}/instance.tar" .env secrets
 
 network_file_sha="none"
 if [[ -n "$NB_NETWORK_FILE" ]]; then network_file_sha="$(sha256sum < "$NB_NETWORK_FILE" | cut -d' ' -f1)"; fi
-gateway_port="$(env_get "${INSTANCE_DIR}/.env" NIBOMO_GATEWAY_PORT)"
+# The gateway ports apply only with NIBOMO_GATEWAY_BIND (compose.gateway-bind.yml); else 80 and 443.
+gateway_port=""; gateway_http_port=""
+if [[ -n "$(env_get "${INSTANCE_DIR}/.env" NIBOMO_GATEWAY_BIND)" ]]; then
+  gateway_port="$(env_get "${INSTANCE_DIR}/.env" NIBOMO_GATEWAY_PORT)"
+  gateway_http_port="$(env_get "${INSTANCE_DIR}/.env" NIBOMO_GATEWAY_HTTP_PORT)"
+fi
 image_tag="$(env_get "${INSTANCE_DIR}/.env" NIBOMO_IMAGE_TAG)"
 {
   echo "format=${BACKUP_FORMAT}"
@@ -229,7 +234,8 @@ image_tag="$(env_get "${INSTANCE_DIR}/.env" NIBOMO_IMAGE_TAG)"
   echo "source_project=${PROJECT}"
   echo "source_instance_dir=${INSTANCE_DIR}"
   echo "source_commit=$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || echo unknown)"
-  echo "source_gateway_port=${gateway_port:-8088}"
+  echo "source_gateway_port=${gateway_port:-443}"
+  echo "source_gateway_http_port=${gateway_http_port:-80}"
   echo "image_tag=${image_tag}"
   echo "docker_host=${NB_DOCKER_HOST}"
   echo "docker_daemon_id=${daemon_id}"

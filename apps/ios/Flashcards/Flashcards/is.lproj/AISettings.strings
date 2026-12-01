@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "Óstudd skráartegund: .%@";
 "ai.attachment.error.cameraUnavailable" = "Myndavél er ekki tiltæk á þessu tæki.";
 "ai.attachment.error.photoUnavailable" = "Aðgangur að myndum er ekki tiltækur á þessu tæki.";
-"ai.attachment.error.fileTooLarge" = "Skráin er of stór. Skrár mega vera að hámarki 30 MB og myndir að hámarki 10 MB.";
+"ai.attachment.error.fileTooLarge" = "Skráin er of stór. Skrár mega vera að hámarki 100 MB og myndir að hámarki 10 MB.";
 "ai.attachment.error.imageEncodeFailed" = "Ekki tókst að undirbúa valda mynd.";
 "ai.attachment.error.imageDimensionsInvalid" = "Ekki tókst að lesa valda mynd.";
 "ai.attachment.error.tooManyFiles" = "Skilaboð mega innihalda að hámarki 10 skrár og myndir. Fjarlægðu sumar þeirra og reyndu aftur.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "Flytja virk spjöld, merki og tilvísaða miðla út sem flashcards.zip.";
 "settings.workspace.export.package.previewing" = "Undirbý forskoðun...";
 "settings.workspace.export.package.preview" = "Forskoða útflutning pakka";
+"settings.workspace.export.anki.includeStudyProgress" = "Taka námsframvindu með";
+"settings.workspace.export.anki.includeStudyProgress.description" = "Flytur út áætlun og feril upprifjunar.";
 "settings.workspace.export.package.metadata.section" = "Lýsigögn";
 "settings.workspace.export.package.metadata.label" = "Merking";
 "settings.workspace.export.package.metadata.author" = "Höfundur";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "Veldu skrár";
 "settings.workspace.import.aiImport.invalidFile" = "„%1$@“ er ekki nothæf útflutningsskrá úr %2$@. Veldu %3$@-skrá sem er ekki tóm.";
 "settings.workspace.import.aiImport.invalidFileOther" = "„%1$@“ er ekki studd skrá. Veldu %2$@-skrá sem er ekki tóm.";
-"settings.workspace.import.aiImport.fileTooLarge" = "„%1$@“ er stærri en %2$d MiB. Veldu minni útflutningsskrá.";
+"settings.workspace.import.aiImport.fileTooLarge" = "„%1$@“ er stærri en %2$d MB. Veldu minni útflutningsskrá.";
 "settings.workspace.import.aiImport.request" = "Flyttu spjöld úr %@ inn á þetta vinnusvæði.";
 "settings.workspace.import.aiImport.requestOther" = "Flyttu spjöld úr meðfylgjandi skrám inn á þetta vinnusvæði.";
 "settings.workspace.import.aiImport.waiting" = "Bíð eftir að innflutningur hefjist…";
@@ -964,7 +966,8 @@
 "settings.theme.title" = "Þema";
 "settings.theme.dark" = "Dökkt";
 "settings.theme.light" = "Ljóst";
-"settings.theme.premiumNote" = "Ljóst þema er í boði með Premium. Vistaða þemað þitt kemur aftur þegar Premium er virkt.";
+"settings.theme.automatic" = "Sjálfvirkt";
+"settings.theme.premiumNote" = "Ljóst og Sjálfvirkt eru í boði með Premium. Vistaða þemað þitt kemur aftur þegar Premium er virkt.";
 "settings.accentColor.title" = "Áherslulitur";
 "settings.accentColor.default" = "Sjálfgefið";
 "settings.accentColor.blue" = "Blár";

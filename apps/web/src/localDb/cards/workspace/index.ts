@@ -1,20 +1,23 @@
 import type {
-  Deck,
   ReviewEvent,
   SyncBootstrapEntry,
+  SyncBootstrapPullResult,
+  SyncChange,
   WorkspaceSchedulerSettings,
   WorkspaceTagsSummary,
 } from "../../../types";
 import { iterateAllCardTags } from "../tags";
-import { loadActiveCardCountWithDatabase, putCardInTransaction } from "../cards";
+import { loadActiveCardCountWithDatabase, putCardInTransaction, readNonDeletedStoredCard, requestStoredCard } from "../cards";
 import {
   closeDatabaseAfter,
   closeDatabaseAfterWrite,
+  type CanonicalCardStatus,
   type DatabaseStores,
-  describeIndexedDbError,
   getFromStore,
+  type HotSnapshotStamp,
   runReadwrite,
   type StoredCard,
+  type StoredDeck,
   type StoredMediaAsset,
   type WorkspaceSettingsRecord,
   type WorkspaceSyncStateRecord,
@@ -23,22 +26,46 @@ import { putDeckInTransaction } from "../decks";
 import { loadProgressCacheState, markProgressCacheDirtyInTransaction } from "../../progress/progress";
 import { putReviewEventInTransaction } from "../../reviews/reviews";
 import { putMediaAssetInTransaction } from "../../mediaAssets";
-import { normalizeTag, normalizeTagKey } from "../../../appData/domain";
+import { doesCardMutationAffectReviewSchedule, isCardEligibleForReview, normalizeTag, normalizeTagKey } from "../../../appData/domain";
+import { requestWorkspaceOutboxRecords, type PersistedOutboxRecord } from "../../sync/outbox";
+import { runSyncCacheWrite, type SyncCacheOwner } from "../../sync/cloudSettings";
+import {
+  canonicalCardStatus,
+  indexPendingCardWrites,
+  overlayPendingCardStatus,
+  overlayPendingCardWrites,
+  reconcileMissingCardStatusReceipts,
+  reconcilePendingCardWrites,
+  visibleCardStatus,
+  type CanonicalReceiptRecovery,
+  type CardStatusChanges,
+  type CardStatusReceiptRecovery,
+} from "./cardStatusSync";
 
 type HotSyncStateUpdate = Readonly<{
   lastAppliedHotChangeId: number;
+  observedHotChangeId?: number;
   markHotStateHydrated: boolean;
+  advanceCursor?: false;
+  owner?: SyncCacheOwner;
+  expiredCursorRecovery?: CardStatusReceiptRecovery | "resume";
 }>;
 
 type ReviewHistorySyncStateUpdate = Readonly<{
   lastAppliedReviewSequenceId: number;
   markReviewHistoryHydrated: boolean;
+  owner?: SyncCacheOwner;
 }>;
 
 type SyncWriteStamp = Readonly<{
   lastOperationId: string;
   clientUpdatedAt: string;
+  status?: StoredCard["status"];
+  deletedAt?: string | null;
+  metadata?: StoredCard["metadata"];
 }>;
+
+type StoredHotSnapshot = SyncWriteStamp & HotSnapshotStamp & Readonly<{ updatedAt: string }>;
 
 function compareTagSummaries(
   leftTag: Readonly<{ tag: string; cardsCount: number }>,
@@ -66,6 +93,7 @@ function buildWorkspaceSyncStateRecord(
     lastAppliedHotChangeId: input.lastAppliedHotChangeId,
     lastAppliedReviewSequenceId: input.lastAppliedReviewSequenceId,
     hasHydratedHotState: input.hasHydratedHotState,
+    hasHydratedCardStatuses: currentRecord?.hasHydratedCardStatuses ?? false,
     hasHydratedReviewHistory: input.hasHydratedReviewHistory,
     hotStateHydratedAt: input.hasHydratedHotState
       ? currentRecord?.hotStateHydratedAt ?? new Date().toISOString()
@@ -82,12 +110,13 @@ function buildHotSyncStateRecord(
   currentRecord: WorkspaceSyncStateRecord | undefined,
   syncStateUpdate: HotSyncStateUpdate,
 ): WorkspaceSyncStateRecord {
-  return buildWorkspaceSyncStateRecord(workspaceId, currentRecord, {
+  const nextRecord = buildWorkspaceSyncStateRecord(workspaceId, currentRecord, {
     lastAppliedHotChangeId: syncStateUpdate.lastAppliedHotChangeId,
     lastAppliedReviewSequenceId: currentRecord?.lastAppliedReviewSequenceId ?? 0,
     hasHydratedHotState: (currentRecord?.hasHydratedHotState ?? false) || syncStateUpdate.markHotStateHydrated,
     hasHydratedReviewHistory: currentRecord?.hasHydratedReviewHistory ?? false,
   });
+  return syncStateUpdate.markHotStateHydrated ? { ...nextRecord, hasHydratedCardStatuses: true } : nextRecord;
 }
 
 function buildReviewHistorySyncStateRecord(
@@ -107,10 +136,12 @@ function putWorkspaceSettingsInTransaction(
   transaction: IDBTransaction,
   workspaceId: string,
   settings: WorkspaceSchedulerSettings,
+  lastSyncHotChangeId: number | undefined,
 ): void {
   transaction.objectStore("workspaceSettings").put({
     workspaceId,
     settings,
+    lastSyncHotChangeId,
   } satisfies WorkspaceSettingsRecord);
 }
 
@@ -119,12 +150,6 @@ function putWorkspaceSyncStateInTransaction(
   nextRecord: WorkspaceSyncStateRecord,
 ): void {
   transaction.objectStore("workspaceSyncState").put(nextRecord);
-}
-
-function createHotSyncStoreNames(syncStateUpdate: HotSyncStateUpdate | null): ReadonlyArray<DatabaseStores> {
-  return syncStateUpdate === null
-    ? ["cards", "cardTags", "decks", "mediaAssets", "workspaceSettings"]
-    : ["cards", "cardTags", "decks", "mediaAssets", "workspaceSettings", "workspaceSyncState"];
 }
 
 function createReviewSyncStoreNames(): ReadonlyArray<DatabaseStores> {
@@ -193,15 +218,11 @@ export async function loadWorkspaceTagsSummary(workspaceId: string): Promise<Wor
   });
 }
 
-function requestStoredSyncWriteStamp(
+function requestStoredHotSnapshot(
   transaction: IDBTransaction,
   workspaceId: string,
-  entry: SyncBootstrapEntry,
+  entry: Exclude<SyncBootstrapEntry, { entityType: "card" }>,
 ): IDBRequest {
-  if (entry.entityType === "card") {
-    return transaction.objectStore("cards").get([workspaceId, entry.payload.cardId]);
-  }
-
   if (entry.entityType === "deck") {
     return transaction.objectStore("decks").get([workspaceId, entry.payload.deckId]);
   }
@@ -213,127 +234,300 @@ function requestStoredSyncWriteStamp(
   return transaction.objectStore("workspaceSettings").get(workspaceId);
 }
 
-function readStoredSyncWriteStamp(
-  entry: SyncBootstrapEntry,
+function readStoredHotSnapshot(
+  entry: Exclude<SyncBootstrapEntry, { entityType: "card" }>,
   storedRecord: IDBRequest["result"],
-): SyncWriteStamp | null {
-  if (entry.entityType === "card") {
-    return (storedRecord as StoredCard | undefined) ?? null;
+): StoredHotSnapshot | null {
+  if (entry.entityType === "workspace_scheduler_settings") {
+    const record = storedRecord as WorkspaceSettingsRecord | undefined;
+    return record === undefined ? null : { ...record.settings, lastSyncHotChangeId: record.lastSyncHotChangeId };
   }
-
-  if (entry.entityType === "deck") {
-    return (storedRecord as Deck | undefined) ?? null;
-  }
-
-  if (entry.entityType === "media_asset") {
-    return (storedRecord as StoredMediaAsset | undefined) ?? null;
-  }
-
-  return (storedRecord as WorkspaceSettingsRecord | undefined)?.settings ?? null;
+  return (storedRecord as StoredDeck | StoredMediaAsset | undefined) ?? null;
 }
 
-/**
- * Whether storing these pulled entries changes local data. An entry that carries the stored entity's own last
- * operation and client time is a write this browser already holds, such as the echo of its own rating; the
- * server moves the client time when it merges text into such a write:
- * docs/fsrs-scheduling-logic.md#non-blocking-review
- */
-export async function doHotSyncEntriesChangeLocalData(
-  workspaceId: string,
-  entries: ReadonlyArray<SyncBootstrapEntry>,
-): Promise<boolean> {
-  if (entries.length === 0) {
-    return false;
-  }
-
-  return closeDatabaseAfter((database) => new Promise<boolean>((resolve, reject) => {
-    const transaction = database.transaction(["cards", "decks", "mediaAssets", "workspaceSettings"], "readonly");
-    let doesChangeLocalData = false;
-    let firstRequestError: Error | null = null;
-
-    transaction.onerror = () => {
-      reject(firstRequestError ?? describeIndexedDbError("IndexedDB hot sync echo check failed", transaction.error));
-    };
-
-    transaction.onabort = () => {
-      reject(firstRequestError ?? describeIndexedDbError("IndexedDB hot sync echo check aborted", transaction.error));
-    };
-
-    transaction.oncomplete = () => {
-      resolve(doesChangeLocalData);
-    };
-
-    for (const entry of entries) {
-      const request = requestStoredSyncWriteStamp(transaction, workspaceId, entry);
-      request.onerror = () => {
-        if (firstRequestError === null) {
-          firstRequestError = describeIndexedDbError(
-            `IndexedDB hot sync echo check get failed: workspaceId=${workspaceId}, entityType=${entry.entityType}, entityId=${entry.entityId}`,
-            request.error,
-          );
-        }
-      };
-      request.onsuccess = () => {
-        const storedStamp = readStoredSyncWriteStamp(entry, request.result);
-        if (
-          storedStamp === null
-          || storedStamp.lastOperationId !== entry.payload.lastOperationId
-          || storedStamp.clientUpdatedAt !== entry.payload.clientUpdatedAt
-        ) {
-          doesChangeLocalData = true;
-        }
-      };
-    }
-  }));
+function didChangeSyncWriteStamp(stored: SyncWriteStamp | null, next: SyncWriteStamp): boolean {
+  return stored === null || stored.lastOperationId !== next.lastOperationId
+    || stored.clientUpdatedAt !== next.clientUpdatedAt || stored.status !== next.status || stored.deletedAt !== next.deletedAt
+    || stored.metadata?.maintenanceRevision !== next.metadata?.maintenanceRevision;
 }
 
 export async function applyHotSyncPage(
   workspaceId: string,
-  entries: ReadonlyArray<SyncBootstrapEntry>,
-  syncStateUpdate: HotSyncStateUpdate | null,
-): Promise<void> {
-  await closeDatabaseAfter(async (database) => {
-    const currentRecord = syncStateUpdate === null
-      ? undefined
-      : await getFromStore<WorkspaceSyncStateRecord>(database, "workspaceSyncState", workspaceId);
-
-    await runReadwrite(database, createHotSyncStoreNames(syncStateUpdate), (transaction, continueRequest) => {
-      for (const entry of entries) {
-        if (entry.entityType === "card") {
-          putCardInTransaction(transaction, workspaceId, entry.payload, continueRequest);
-          continue;
-        }
-
-        if (entry.entityType === "deck") {
-          if (entry.payload.workspaceId !== workspaceId) {
-            throw new Error(`Deck sync payload workspace mismatch: ${entry.payload.workspaceId}`);
-          }
-
-          putDeckInTransaction(transaction, entry.payload);
-          continue;
-        }
-
-        if (entry.entityType === "media_asset") {
-          if (entry.payload.workspaceId !== workspaceId) {
-            throw new Error(`Media asset sync payload workspace mismatch: ${entry.payload.workspaceId}`);
-          }
-
-          putMediaAssetInTransaction(transaction, entry.payload);
-          continue;
-        }
-
-        putWorkspaceSettingsInTransaction(transaction, workspaceId, entry.payload);
+  entries: ReadonlyArray<SyncBootstrapEntry | SyncChange>,
+  syncStateUpdate: HotSyncStateUpdate,
+): Promise<Readonly<{
+  didApplyRemoteChanges: boolean;
+  didChangeReviewSchedule: boolean;
+  appliedEntries: ReadonlyArray<SyncBootstrapEntry>;
+  cardStatusChanges: CardStatusChanges;
+}>> {
+  return closeDatabaseAfter(async (database) => {
+    let didApplyRemoteChanges = false;
+    let didChangeReviewSchedule = false;
+    const appliedEntries: Array<SyncBootstrapEntry> = [];
+    let didChangeCardStatus = false;
+    let didReconcileStatusSchedule = false;
+    const observedHotChangeId = syncStateUpdate.observedHotChangeId ?? syncStateUpdate.lastAppliedHotChangeId;
+    const { expiredCursorRecovery } = syncStateUpdate;
+    const recoveryReceipts = expiredCursorRecovery === "resume" ? undefined : expiredCursorRecovery;
+    await runSyncCacheWrite(database,
+      ["cards", "cardTags", "decks", "mediaAssets", "workspaceSettings", "outbox", "workspaceSyncState"],
+      syncStateUpdate.owner, (transaction, continueRequest) => {
+      function entryObservation(entry: SyncBootstrapEntry | SyncChange): number {
+        return syncStateUpdate.observedHotChangeId ?? ("changeId" in entry ? entry.changeId : observedHotChangeId);
       }
 
-      if (syncStateUpdate !== null) {
-        putWorkspaceSyncStateInTransaction(
-          transaction,
-          buildHotSyncStateRecord(workspaceId, currentRecord, syncStateUpdate),
-        );
+      function applyEntries(
+        pageEntries: ReadonlyArray<SyncBootstrapEntry | SyncChange>,
+        missingReceipts: ReadonlyArray<readonly [string, ReadonlySet<string>]>,
+      ): void {
+        const cards = transaction.objectStore("cards");
+        const outbox = transaction.objectStore("outbox");
+        const cardEntries = pageEntries.filter((entry) => entry.entityType === "card");
+        if (cardEntries.length !== 0 || missingReceipts.length !== 0) {
+          continueRequest(requestWorkspaceOutboxRecords(outbox, workspaceId), (records) => {
+            const writesByCardId = indexPendingCardWrites(records);
+            for (const entry of cardEntries) {
+              const remote = entry.payload;
+              const incoming = canonicalCardStatus(remote, entryObservation(entry));
+              continueRequest(requestStoredCard(cards, workspaceId, remote.cardId), (stored) => {
+                const previousStatus = stored?.canonicalStatus;
+                if ((previousStatus?.snapshotHotChangeId ?? -1) > incoming.hotChangeId) return;
+                // Status hydration can see a newer snapshot while the hot cursor still owes the card's other fields.
+                const canonicalStatus = previousStatus !== undefined && previousStatus.hotChangeId > incoming.hotChangeId
+                  ? previousStatus : incoming;
+                const canonical = { ...canonicalStatus, snapshotHotChangeId: incoming.hotChangeId };
+                const writes = writesByCardId.get(remote.cardId) ?? [];
+                const preservePendingSnapshots = expiredCursorRecovery !== undefined
+                  || writes.some((write) => write.recoverySnapshotPending === true);
+                const pending = reconcilePendingCardWrites(
+                  outbox, writes, canonical, recoveryReceipts?.get(remote.cardId), preservePendingSnapshots, incoming.hotChangeId,
+                );
+                const next = preservePendingSnapshots
+                  ? overlayPendingCardWrites(remote, stored, canonical, pending)
+                  : overlayPendingCardStatus(remote, canonical, pending.latestStatusWrite);
+                const didChangeSchedule = doesCardMutationAffectReviewSchedule(readNonDeletedStoredCard(stored), next);
+                const didChangeStatus = stored !== undefined && (stored.status ?? "active") !== next.status;
+                const didChangeEligibility = stored !== undefined
+                  && isCardEligibleForReview(stored) !== isCardEligibleForReview(next);
+                const didChangeStamp = didChangeSyncWriteStamp(stored ?? null, next);
+                didChangeReviewSchedule ||= didChangeSchedule || pending.didChangeReviewSchedule;
+                didApplyRemoteChanges ||= didChangeStamp;
+                didChangeCardStatus ||= didChangeStatus || didChangeEligibility || (pending.didRetireStatusReceipt && didChangeStamp);
+                didReconcileStatusSchedule ||= pending.didChangeReviewSchedule || didChangeEligibility
+                  || (didChangeStatus && didChangeSchedule);
+                putCardInTransaction(transaction, workspaceId, next, next.status, canonical, continueRequest);
+                appliedEntries.push(entry);
+              });
+            }
+
+            for (const [cardId, receiptIds] of missingReceipts) {
+              const writes = writesByCardId.get(cardId) ?? [];
+              if (!writes.some((write) => receiptIds.has(write.operationId))) continue;
+              continueRequest(requestStoredCard(cards, workspaceId, cardId), (stored) => {
+                if ((stored?.canonicalStatus?.hotChangeId ?? -1) > syncStateUpdate.lastAppliedHotChangeId) return;
+                const changes = reconcileMissingCardStatusReceipts(transaction, workspaceId, cardId, stored, writes, receiptIds);
+                didChangeReviewSchedule ||= changes.didChangeReviewSchedule;
+                didApplyRemoteChanges ||= changes.didApplyRemoteChanges;
+                didReconcileStatusSchedule ||= changes.didChangeReviewSchedule;
+                didChangeCardStatus ||= changes.didApplyRemoteChanges;
+              });
+            }
+          });
+        }
+
+        for (const entry of pageEntries) {
+          if (entry.entityType === "card") continue;
+          const lastSyncHotChangeId = entryObservation(entry);
+          continueRequest(requestStoredHotSnapshot(transaction, workspaceId, entry), (storedRecord) => {
+            const stored = readStoredHotSnapshot(entry, storedRecord);
+            if ((stored?.lastSyncHotChangeId ?? -1) > lastSyncHotChangeId) return;
+            // Upload completion can write a server asset directly while a sync page is in flight.
+            if (entry.entityType === "media_asset" && stored !== null && stored.lastSyncHotChangeId === undefined
+              && stored.updatedAt > entry.payload.updatedAt) return;
+
+            function putEntry(): void {
+              if (entry.entityType === "deck") {
+                if (entry.payload.workspaceId !== workspaceId) {
+                  throw new Error(`Deck sync payload workspace mismatch: ${entry.payload.workspaceId}`);
+                }
+                putDeckInTransaction(transaction, { ...entry.payload, lastSyncHotChangeId });
+              } else if (entry.entityType === "media_asset") {
+                if (entry.payload.workspaceId !== workspaceId) {
+                  throw new Error(`Media asset sync payload workspace mismatch: ${entry.payload.workspaceId}`);
+                }
+                putMediaAssetInTransaction(transaction, { ...entry.payload, lastSyncHotChangeId });
+              } else if (entry.entityType === "workspace_scheduler_settings") {
+                putWorkspaceSettingsInTransaction(transaction, workspaceId, entry.payload, lastSyncHotChangeId);
+              }
+              didApplyRemoteChanges ||= didChangeSyncWriteStamp(stored, entry.payload);
+              appliedEntries.push(entry);
+            }
+
+            if (entry.entityType === "deck" && stored !== null && stored.lastOperationId !== entry.payload.lastOperationId) {
+              const request = outbox.get([workspaceId, stored.lastOperationId]) as IDBRequest<PersistedOutboxRecord | undefined>;
+              continueRequest(request, (pending) => {
+                if (pending !== undefined && pending.statusReceipt === undefined
+                  && (expiredCursorRecovery !== undefined || pending.recoverySnapshotPending === true)) {
+                  if (pending.recoverySnapshotPending !== true) outbox.put({ ...pending, recoverySnapshotPending: true });
+                } else {
+                  putEntry();
+                }
+              });
+            } else {
+              putEntry();
+            }
+          });
+        }
       }
 
-      return null;
+      const syncState = transaction.objectStore("workspaceSyncState");
+      continueRequest(syncState.get(workspaceId) as IDBRequest<WorkspaceSyncStateRecord | undefined>, (current) => {
+        const lastApplied = current?.lastAppliedHotChangeId ?? 0;
+        const pageEntries = entries.filter((entry) => "changeId" in entry
+          ? entry.changeId > lastApplied
+          : current?.hasHydratedHotState !== true || observedHotChangeId >= lastApplied);
+        if (recoveryReceipts !== undefined && recoveryReceipts.size > 0
+          && syncStateUpdate.markHotStateHydrated && lastApplied <= syncStateUpdate.lastAppliedHotChangeId) {
+          const presentCardIds = new Set(entries.filter((entry) => entry.entityType === "card").map((entry) => entry.entityId));
+          applyEntries(pageEntries, [...recoveryReceipts].filter(([cardId]) => !presentCardIds.has(cardId)));
+        } else {
+          applyEntries(pageEntries, []);
+        }
+        if (syncStateUpdate.advanceCursor === false) return;
+        putWorkspaceSyncStateInTransaction(transaction, buildHotSyncStateRecord(workspaceId, current, {
+          ...syncStateUpdate,
+          lastAppliedHotChangeId: Math.max(lastApplied, syncStateUpdate.lastAppliedHotChangeId),
+        }));
+      });
     });
+    return {
+      didApplyRemoteChanges, didChangeReviewSchedule, appliedEntries,
+      cardStatusChanges: { didApplyRemoteChanges: didChangeCardStatus, didChangeReviewSchedule: didReconcileStatusSchedule },
+    };
+  });
+}
+
+export async function applyCanonicalHydrationPage(
+  workspaceId: string,
+  page: Pick<SyncBootstrapPullResult, "entries" | "bootstrapHotChangeId" | "observedHotChangeId" | "hasMore">,
+  recoveryReceipts: CanonicalReceiptRecovery | null,
+  owner: SyncCacheOwner,
+): Promise<CardStatusChanges> {
+  const observedHotChangeId = page.observedHotChangeId ?? page.bootstrapHotChangeId;
+  return closeDatabaseAfter(async (database) => {
+    let didApplyRemoteChanges = false;
+    let didChangeReviewSchedule = false;
+    await runSyncCacheWrite(database, ["cards", "cardTags", "decks", "outbox", "workspaceSyncState"], owner, (transaction, continueRequest) => {
+      const cards = transaction.objectStore("cards");
+      const outbox = transaction.objectStore("outbox");
+      const cardsById = new Map(page.entries.filter((entry) => entry.entityType === "card")
+        .map(({ payload }) => [payload.cardId, payload]));
+      const cardIds = recoveryReceipts === null
+        ? [...cardsById.keys()]
+        : [...recoveryReceipts.cards.keys()].filter((cardId) => !page.hasMore || cardsById.has(cardId));
+      const decksById = new Map(page.entries.filter((entry) => entry.entityType === "deck")
+        .map(({ payload }) => [payload.deckId, payload]));
+      const deckIds = recoveryReceipts === null ? []
+        : [...recoveryReceipts.decks.keys()].filter((deckId) => !page.hasMore || decksById.has(deckId));
+
+      if (cardIds.length !== 0 || deckIds.length !== 0) {
+        continueRequest(requestWorkspaceOutboxRecords(outbox, workspaceId), (records) => {
+          const writesByCardId = indexPendingCardWrites(records);
+          for (const deckId of deckIds) {
+            const receiptIds = recoveryReceipts?.decks.get(deckId);
+            const receipts = records.filter((record) => record.statusReceipt?.snapshot === true
+              && receiptIds?.has(record.operationId));
+            if (receipts.length === 0) continue;
+            const remote = decksById.get(deckId);
+            const decks = transaction.objectStore("decks");
+            continueRequest(decks.get([workspaceId, deckId]) as IDBRequest<StoredDeck | undefined>, (stored) => {
+              const observation = remote === undefined ? page.bootstrapHotChangeId : observedHotChangeId;
+              if ((stored?.lastSyncHotChangeId ?? -1) > observation) return;
+              for (const receipt of receipts) outbox.delete([workspaceId, receipt.operationId]);
+              const pending = records.find((record) => record.operationId === stored?.lastOperationId
+                && record.operation.entityType === "deck" && record.statusReceipt === undefined);
+              if (pending !== undefined) {
+                if (pending.recoverySnapshotPending !== true) outbox.put({ ...pending, recoverySnapshotPending: true });
+              } else if (remote === undefined) {
+                if (stored === undefined) return;
+                decks.delete([workspaceId, deckId]);
+                didApplyRemoteChanges ||= stored.deletedAt === null;
+              } else {
+                if (remote.workspaceId !== workspaceId) {
+                  throw new Error(`Deck sync payload workspace mismatch: ${remote.workspaceId}`);
+                }
+                putDeckInTransaction(transaction, { ...remote, lastSyncHotChangeId: observedHotChangeId });
+                didApplyRemoteChanges ||= didChangeSyncWriteStamp(stored ?? null, remote);
+              }
+            });
+          }
+
+          for (const cardId of cardIds) {
+            const writes = writesByCardId.get(cardId) ?? [];
+            const receiptIds = recoveryReceipts?.cards.get(cardId);
+            const remote = cardsById.get(cardId);
+            if (receiptIds !== undefined && !writes.some((write) => receiptIds.has(write.operationId))) continue;
+            continueRequest(requestStoredCard(cards, workspaceId, cardId), (stored) => {
+              const priorCanonical = stored?.canonicalStatus;
+              if (remote === undefined && receiptIds !== undefined
+                && (priorCanonical?.hotChangeId ?? -1) <= page.bootstrapHotChangeId) {
+                const changes = reconcileMissingCardStatusReceipts(transaction, workspaceId, cardId, stored, writes, receiptIds);
+                didApplyRemoteChanges ||= changes.didApplyRemoteChanges;
+                didChangeReviewSchedule ||= changes.didChangeReviewSchedule;
+                return;
+              }
+              const canonical: CanonicalCardStatus | undefined = remote === undefined
+                || (priorCanonical?.hotChangeId ?? -1) > observedHotChangeId
+                ? priorCanonical
+                : { ...canonicalCardStatus(remote, observedHotChangeId), snapshotHotChangeId: priorCanonical?.snapshotHotChangeId };
+              const hasFreshSnapshot = remote !== undefined && (priorCanonical?.hotChangeId ?? -1) <= observedHotChangeId;
+              const preservePendingSnapshots = writes.some((write) => write.recoverySnapshotPending === true)
+                || writes.some((write) => write.statusReceipt?.snapshot === true && receiptIds?.has(write.operationId));
+              const settledReceiptIds = hasFreshSnapshot ? receiptIds : new Set(writes
+                .filter((write) => write.statusReceipt?.snapshot !== true && receiptIds?.has(write.operationId))
+                .map((write) => write.operationId));
+              const pending = reconcilePendingCardWrites(
+                outbox, writes, canonical, settledReceiptIds, preservePendingSnapshots,
+              );
+              didChangeReviewSchedule ||= pending.didChangeReviewSchedule;
+              if (stored === undefined || canonical === undefined) return;
+              const status = visibleCardStatus(canonical, pending.latestStatusWrite);
+              const previous = readNonDeletedStoredCard(stored);
+              if (remote !== undefined && hasFreshSnapshot && pending.didRetireStatusReceipt
+                && (preservePendingSnapshots || pending.remainingRecords.every(({ operation }) => operation.statusOnly === true))) {
+                const next = overlayPendingCardWrites(remote, stored, canonical, pending);
+                putCardInTransaction(transaction, workspaceId, next, next.status,
+                  { ...canonical, snapshotHotChangeId: observedHotChangeId }, continueRequest);
+                didApplyRemoteChanges ||= didChangeSyncWriteStamp(stored, next);
+                didChangeReviewSchedule ||= doesCardMutationAffectReviewSchedule(previous, next);
+              } else if (previous !== null && canonical.deletedAt !== null) {
+                putCardInTransaction(transaction, workspaceId, { ...previous, deletedAt: canonical.deletedAt },
+                  canonical.status, canonical, continueRequest);
+                didApplyRemoteChanges = true;
+                didChangeReviewSchedule ||= isCardEligibleForReview(previous);
+              } else {
+                cards.put({ ...stored, status, canonicalStatus: canonical });
+                const didChangeVisibleStatus = previous !== null && previous.status !== status;
+                didApplyRemoteChanges ||= didChangeVisibleStatus;
+                didChangeReviewSchedule ||= didChangeVisibleStatus;
+              }
+            });
+          }
+        });
+      }
+      if (!page.hasMore && recoveryReceipts === null) {
+        const syncState = transaction.objectStore("workspaceSyncState");
+        const request = syncState.get(workspaceId) as IDBRequest<WorkspaceSyncStateRecord | undefined>;
+        continueRequest(request, (record) => {
+          if (record === undefined || record.hasHydratedHotState === false) {
+            throw new Error(`Workspace ${workspaceId} has no hot sync state to hydrate card statuses`);
+          }
+          syncState.put({ ...record, hasHydratedCardStatuses: true });
+        });
+      }
+    });
+    return { didApplyRemoteChanges, didChangeReviewSchedule };
   });
 }
 
@@ -343,10 +537,9 @@ export async function applyReviewHistorySyncPage(
   syncStateUpdate: ReviewHistorySyncStateUpdate,
 ): Promise<void> {
   await closeDatabaseAfter(async (database) => {
-    const currentRecord = await getFromStore<WorkspaceSyncStateRecord>(database, "workspaceSyncState", workspaceId);
     const progressCacheState = await loadProgressCacheState(database);
 
-    await runReadwrite(database, createReviewSyncStoreNames(), (transaction) => {
+    await runSyncCacheWrite(database, createReviewSyncStoreNames(), syncStateUpdate.owner, (transaction, continueRequest) => {
       for (const reviewEvent of reviewEvents) {
         if (reviewEvent.workspaceId !== workspaceId) {
           throw new Error(`Review event sync payload workspace mismatch: ${reviewEvent.workspaceId}`);
@@ -356,11 +549,13 @@ export async function applyReviewHistorySyncPage(
       }
 
       markProgressCacheDirtyInTransaction(transaction, progressCacheState?.timeZone ?? null);
-      putWorkspaceSyncStateInTransaction(
-        transaction,
-        buildReviewHistorySyncStateRecord(workspaceId, currentRecord, syncStateUpdate),
-      );
-      return null;
+      const syncState = transaction.objectStore("workspaceSyncState");
+      continueRequest(syncState.get(workspaceId) as IDBRequest<WorkspaceSyncStateRecord | undefined>, (current) => {
+        putWorkspaceSyncStateInTransaction(transaction, buildReviewHistorySyncStateRecord(workspaceId, current, {
+          ...syncStateUpdate,
+          lastAppliedReviewSequenceId: Math.max(current?.lastAppliedReviewSequenceId ?? 0, syncStateUpdate.lastAppliedReviewSequenceId),
+        }));
+      });
     });
   });
 }
@@ -368,7 +563,7 @@ export async function applyReviewHistorySyncPage(
 export async function putWorkspaceSettings(workspaceId: string, settings: WorkspaceSchedulerSettings): Promise<void> {
   await closeDatabaseAfterWrite(async (database) => {
     await runReadwrite(database, ["workspaceSettings"], (transaction) => {
-      putWorkspaceSettingsInTransaction(transaction, workspaceId, settings);
+      putWorkspaceSettingsInTransaction(transaction, workspaceId, settings, undefined);
       return null;
     });
   });

@@ -1,3 +1,4 @@
+import type { ChatFileUploadAccount } from "../../../api/endpoints/chatFileUploads";
 import type { Locale } from "../../../i18n/types";
 import type { AiUsageStatus, BrowserGuestAiRefusal, ChatConfig, ChatComposerSuggestion } from "../../../types";
 import type { ChatErrorFallbackMessages } from "../../shared/chatHelpers";
@@ -37,6 +38,7 @@ export type UseChatSessionControllerParams = Readonly<{
   indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState;
   workspaceId: string | null;
   accountId: string | null;
+  uploadAccount: ChatFileUploadAccount | null;
   isRemoteReady: boolean;
   uiLocale: Locale;
   onToolRunPostSyncRequested: () => Promise<void>;
@@ -48,6 +50,7 @@ export type SendChatMessageParams = Readonly<{
   text: string;
   attachments: ReadonlyArray<PendingAttachment>;
   requiredSessionId: string | null;
+  attachmentUploadController: AbortController;
   isDraftTargetCurrent: () => boolean;
   onSessionDraftTargetReady: (sessionId: string) => number | null;
 }>;
@@ -80,5 +83,7 @@ export type ChatSessionController = Readonly<{
   runComposerSend: (send: () => Promise<void>) => Promise<void>;
   sendMessage: (params: SendChatMessageParams) => Promise<SendChatMessageResult>;
   stopMessage: () => Promise<void>;
+  canStartCatalogConversation: boolean;
+  startCatalogConversation: (prepareDraft: (sessionId: string) => void) => string | null;
   clearConversation: () => Promise<string | null>;
 }>;

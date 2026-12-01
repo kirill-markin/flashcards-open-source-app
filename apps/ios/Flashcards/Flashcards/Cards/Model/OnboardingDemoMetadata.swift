@@ -73,6 +73,7 @@ func cardMetadataAfterAuthoredEdit(card: Card, input: CardEditorInput) -> CardMe
         cardType: card.cardType, wasEdited: false
     )
     let wasEdited = demo.wasEdited
+        || (input.statusChange.map { $0 != card.status } ?? false)
         || !demo.matches(frontText: input.frontText, backText: input.backText, tags: input.tags, cardType: card.cardType)
         || !previous.matches(frontText: input.frontText, backText: input.backText, tags: input.tags, cardType: card.cardType)
     return CardMetadata(

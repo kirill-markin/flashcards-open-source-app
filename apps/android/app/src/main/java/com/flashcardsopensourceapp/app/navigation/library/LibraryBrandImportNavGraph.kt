@@ -32,6 +32,7 @@ internal fun NavGraphBuilder.registerLibraryBrandImportDestination(
             factory = createBrandImportViewModelFactory(
                 applicationContext = context.applicationContext,
                 source = aiImportSourceForId(id = sourceId),
+                analytics = appGraph.analytics,
                 captureImportOrigin = appGraph.aiImportHandoffCoordinator::captureOrigin
             )
         )

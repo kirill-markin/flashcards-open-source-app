@@ -218,10 +218,14 @@ export async function runPersistedChatSessionWithDeps(
 
   const persistFailed = async (
     error: unknown,
+    assistantOpenAIItems?: ReadonlyArray<StoredOpenAIReplayItem>,
+    hasVerifiedWorkspaceWrite?: boolean,
   ): Promise<ChatWorkerRunResult> => persistTerminalResult(
     () => persistFailedChatRun({
       ...createFinalizationBaseParams(),
       error,
+      assistantOpenAIItems,
+      hasVerifiedWorkspaceWrite,
     }),
   );
 
@@ -364,6 +368,7 @@ export async function runPersistedChatSessionWithDeps(
           sessionId: params.sessionId,
           browserGuestTrial: params.browserGuestTrial,
           generatedImageEligible: params.generatedImageEligible,
+          keyedSandboxSql: params.keyedSandboxSql,
           customInstructions: params.customInstructions,
           beforeSendingGuestInstructions: params.beforeSendingGuestInstructions,
           generatedImageOperationDeadlineMs,
@@ -424,6 +429,15 @@ export async function runPersistedChatSessionWithDeps(
 
       if (control.getStopRequestedByUser()) {
         runtimeResult = await persistCancelled(control.getAbortReason() ?? "user_cancelled");
+        return;
+      }
+
+      if (completion.terminationReason === "provider_incomplete") {
+        runtimeResult = await persistFailed(
+          completion.error,
+          completion.openaiItems,
+          completion.hasVerifiedWorkspaceWrite,
+        );
         return;
       }
 

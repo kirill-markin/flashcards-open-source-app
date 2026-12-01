@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import type { SqlToolTelemetry } from "../tools/tools";
 import {
   startOpenAILoopWithDeps,
   type OpenAILoopEventSink,
@@ -10,9 +11,10 @@ type TestToolCallResult = Readonly<{
   output: string;
   isMutating: boolean;
   succeeded: boolean;
+  verifiedWorkspaceWrite?: true;
   shouldInvalidateMainContent?: boolean;
   stopReason?: "deadline_reached" | "run_inactive" | null;
-  sqlTelemetry?: null;
+  sqlTelemetry?: SqlToolTelemetry | null;
   toolErrorClass?: string | null;
 }>;
 export type OpenAIResponseStream = AsyncIterable<OpenAI.Responses.ResponseStreamEvent> & Readonly<{
@@ -30,6 +32,7 @@ export function createParams(
     workspaceId: "workspace-1",
     sessionId: "session-1",
     generatedImageEligible: false,
+    keyedSandboxSql: false,
     customInstructions: null,
     generatedImageOperationDeadlineMs: Date.now() + 600_000,
     clientPlatform: null,
@@ -173,7 +176,7 @@ export function createResponseFailedEvent(
 }
 
 export function createResponseIncompleteEvent(
-  reason: "max_output_tokens" | "content_filter",
+  reason: string | undefined,
 ): OpenAI.Responses.ResponseIncompleteEvent {
   return {
     type: "response.incomplete",
@@ -181,7 +184,7 @@ export function createResponseIncompleteEvent(
     response: {
       ...createResponse([], ""),
       status: "incomplete",
-      incomplete_details: { reason },
+      incomplete_details: reason === undefined ? null : { reason },
     },
   } as OpenAI.Responses.ResponseIncompleteEvent;
 }
@@ -243,39 +246,12 @@ export function createStreamWithoutCompletedResponse(): OpenAIResponseStream {
 
 export function createPartialThenIncompleteStream(
   text: string,
-  reason: "max_output_tokens" | "content_filter",
+  incompleteEvent: OpenAI.Responses.ResponseIncompleteEvent,
 ): OpenAIResponseStream {
   return {
     async *[Symbol.asyncIterator](): AsyncGenerator<OpenAI.Responses.ResponseStreamEvent> {
       yield createOutputTextDeltaEvent(text);
-      yield createResponseIncompleteEvent(reason);
-    },
-  };
-}
-
-function createMaxOutputTokensIncompleteEventWithFunctionCall(
-  outputText: string,
-  functionCallItem: OpenAI.Responses.ResponseFunctionToolCall,
-): OpenAI.Responses.ResponseIncompleteEvent {
-  return {
-    type: "response.incomplete",
-    sequence_number: 1,
-    response: {
-      ...createResponse([functionCallItem], outputText),
-      status: "incomplete",
-      incomplete_details: { reason: "max_output_tokens" },
-    },
-  } as OpenAI.Responses.ResponseIncompleteEvent;
-}
-
-export function createPartialThenIncompleteWithFunctionCallStream(
-  text: string,
-  functionCallItem: OpenAI.Responses.ResponseFunctionToolCall,
-): OpenAIResponseStream {
-  return {
-    async *[Symbol.asyncIterator](): AsyncGenerator<OpenAI.Responses.ResponseStreamEvent> {
-      yield createOutputTextDeltaEvent(text);
-      yield createMaxOutputTokensIncompleteEventWithFunctionCall(text, functionCallItem);
+      yield incompleteEvent;
     },
   };
 }

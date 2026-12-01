@@ -276,11 +276,20 @@ final class CloudSyncIdentityConflictStatusTests: CloudCredentialRecoveryTestCas
             decoder: makeFlashcardsRemoteJSONDecoder(),
             session: URLSession(configuration: URLSessionConfiguration.ephemeral)
         )
+        let database = try self.makeDatabase()
+        let workspaceId = try database.workspaceSettingsStore.loadWorkspace().workspaceId
+        try database.updateCloudSettings(
+            cloudState: .linked,
+            linkedUserId: "linked-user",
+            linkedWorkspaceId: workspaceId,
+            activeWorkspaceId: workspaceId,
+            linkedEmail: "user@example.com"
+        )
         let store: FlashcardsStore = FlashcardsStore(
             userDefaults: userDefaults,
             encoder: encoder,
             decoder: decoder,
-            database: try self.makeDatabase(),
+            database: database,
             cloudAuthService: cloudAuthService,
             cloudSyncService: cloudSyncService,
             credentialStore: credentialStore,
@@ -322,20 +331,10 @@ final class CloudSyncIdentityConflictStatusTests: CloudCredentialRecoveryTestCas
                 idTokenExpiresAt: "2099-01-01T00:00:00.000Z"
             )
         )
-        store.cloudSettings = CloudSettings(
-            installationId: "installation-1",
-            cloudState: .linked,
-            linkedUserId: "linked-user",
-            linkedWorkspaceId: "workspace-linked",
-            activeWorkspaceId: "workspace-linked",
-            linkedEmail: "user@example.com",
-            onboardingCompleted: true,
-            updatedAt: "2026-04-25T00:00:00.000Z"
-        )
         store.cloudRuntime.setActiveCloudSession(
             linkedSession: CloudLinkedSession(
                 userId: "linked-user",
-                workspaceId: "workspace-linked",
+                workspaceId: workspaceId,
                 email: "user@example.com",
                 configurationMode: .custom,
                 apiBaseUrl: "https://example.test/v1",

@@ -56,10 +56,11 @@ const urCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "تھیم",
-    subtitle: "ایپ کے لیے گہری یا ہلکی شکل منتخب کریں۔",
+    subtitle: "گہری یا ہلکی شکل منتخب کریں، یا سسٹم کی پیروی کریں۔",
     dark: "گہری",
     light: "ہلکی",
-    premiumNote: "ہلکی تھیم Premium میں شامل ہے۔ Premium فعال ہونے پر آپ کا محفوظ کردہ انتخاب واپس آ جاتا ہے۔",
+    system: "سسٹم",
+    premiumNote: "ہلکی اور سسٹم کے اختیارات Premium میں شامل ہیں۔ Premium فعال ہونے پر آپ کا محفوظ کردہ انتخاب واپس آ جاتا ہے۔",
   },
   accentColorSettings: {
     title: "نمایاں رنگ",
@@ -895,6 +896,8 @@ const urCatalog: TranslationCatalog = {
     subtitle: "اس ورک اسپیس کے لیے قابلِ منتقلی پیکیج ڈاؤن لوڈ کریں۔",
     workspaceUnavailable: "ورک اسپیس دستیاب نہیں ہے",
     ankiDeckNameLabel: "ڈیک کا نام",
+    ankiIncludeStudyProgress: "مطالعے کی پیش رفت شامل کریں",
+    ankiIncludeStudyProgressDescription: "دہرائی کا شیڈول اور تاریخ برآمد کرتا ہے۔",
     ankiEmptySelection: "برآمد کرنے کے لیے کوئی کارڈ نہیں ہے۔ منتخب ٹیگز تبدیل کریں یا کارڈ شامل کریں۔",
     packageDescription: "ڈاؤن لوڈ سے پہلے سرگرم کارڈز، میٹا ڈیٹا، ٹیگز اور حوالہ شدہ میڈیا دیکھیں۔",
     packageExportSuccess: "{{filename}} کی ڈاؤن لوڈ شروع ہو گئی۔",
@@ -940,7 +943,7 @@ const urCatalog: TranslationCatalog = {
       start: "درآمد شروع کریں",
       invalidFile: "”{{file}}“ قابل استعمال {{source}} ایکسپورٹ فائل نہیں ہے۔ ایسی ‎{{formats}} فائل چنیں جو خالی نہ ہو۔",
       otherInvalidFile: "”{{file}}“ معاون فائل نہیں ہے۔ ایسی ‎{{formats}} فائل چنیں جو خالی نہ ہو۔",
-      fileTooLarge: "”{{file}}“ کا سائز {{limit}} MiB سے زیادہ ہے۔ چھوٹی ایکسپورٹ فائل چنیں۔",
+      fileTooLarge: "”{{file}}“ کا سائز {{limit}} MB سے زیادہ ہے۔ چھوٹی ایکسپورٹ فائل چنیں۔",
       request: "{{source}} سے کارڈز اس ورک اسپیس میں درآمد کریں۔",
       otherRequest: "منسلک فائلوں سے کارڈز اس ورک اسپیس میں درآمد کریں۔",
       chatChanged: "فعال چیٹ بدل گئی ہے۔ لائبریری پر واپس جائیں اور درآمد دوبارہ شروع کریں۔",
@@ -1347,6 +1350,10 @@ const urCatalog: TranslationCatalog = {
     title: "کارڈز",
   },
   cardForm: {
+    status: {
+      active: "فعال",
+      suspended: "معطل",
+    },
     actions: {
       back: "واپس",
       delete: "کارڈ حذف کریں",
@@ -1548,6 +1555,8 @@ const urCatalog: TranslationCatalog = {
       attachmentsTooMany: "AI چیٹ کے ایک پیغام میں زیادہ سے زیادہ {{limit}} فائلیں اور تصاویر شامل ہو سکتی ہیں۔ باقی کسی دوسرے پیغام میں بھیجیں۔",
       microphoneUnavailable: "اس براؤزر میں مائیکروفون کی ریکارڈنگ دستیاب نہیں ہے۔",
     },
+    catalogDraftWaiting: "کیٹلاگ سے آپ کی درخواست منتظر ہے۔ اسے کھولنے کے لیے یہ مسودہ بھیجیں یا صاف کریں۔",
+    catalogTopicPrompt: "{{topic}} کے بارے میں فلیش کارڈز کا ایک سیٹ بناؤ۔",
     composerPlaceholder: "کارڈز یا دہرائی کی تاریخ کے بارے میں پوچھیں، یا نوٹس منسلک کریں...",
     currentChatRecovered: "اس چیٹ کی جگہ ایک نئی چیٹ نے لے لی ہے۔ آپ کا پیغام ابھی بھی لکھنے کے خانے میں ہے — اسے دوبارہ بھیجیں۔",
     customInstructions: {

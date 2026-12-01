@@ -12,8 +12,7 @@ import {
   CHAT_COMPOSER_SUGGESTIONS_MODEL_ID,
   CHAT_COMPOSER_SUGGESTIONS_REASONING_EFFORT,
 } from "./config";
-import { getOpenAIClient } from "./openai/client";
-import { resolveOpenAIRequestModel } from "./openai/providerEndpoint";
+import { getOpenAIClient, resolveChatModel } from "./openai/client";
 import { buildOpenAISafetyIdentifier } from "./openai/safetyIdentifier";
 import type { ContentPart } from "./types";
 import { parseUiCopyLocale, resolveSpecializedUiCopyLocale } from "../uiCopyLocale";
@@ -691,7 +690,7 @@ export async function generateFollowUpChatComposerSuggestionsWithDependencies(
   const normalizedUiLocale = normalizeChatComposerSuggestionsUiLocale(uiLocale);
 
   const request: OpenAI.Responses.ResponseCreateParamsNonStreaming = {
-    model: resolveOpenAIRequestModel(CHAT_COMPOSER_SUGGESTIONS_MODEL_ID),
+    model: resolveChatModel(CHAT_COMPOSER_SUGGESTIONS_MODEL_ID),
     reasoning: {
       effort: CHAT_COMPOSER_SUGGESTIONS_REASONING_EFFORT,
     },
@@ -759,8 +758,7 @@ export async function generateFollowUpChatComposerSuggestionsWithDependencies(
     occurredAt: new Date(),
     surface: "composer_suggestion",
     provider: "openai",
-    // The id sent on the wire (ai.usage_events.model_id), so an override never borrows a built-in price.
-    modelId: resolveOpenAIRequestModel(CHAT_COMPOSER_SUGGESTIONS_MODEL_ID),
+    modelId: resolveChatModel(CHAT_COMPOSER_SUGGESTIONS_MODEL_ID),
     requestId: usageAttribution.requestId,
     tierAtCall: usageAttribution.tierAtCall,
     counters: toOpenAIResponsesUsageCounters(response.usage),

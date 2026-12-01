@@ -56,10 +56,11 @@ const ltCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Tema",
-    subtitle: "Pasirinkite tamsią arba šviesią programėlės išvaizdą.",
+    subtitle: "Pasirinkite tamsią arba šviesią išvaizdą arba sekite sistemą.",
     dark: "Tamsi",
     light: "Šviesi",
-    premiumNote: "Šviesi tema įtraukta į Premium. Jūsų išsaugotas pasirinkimas grįžta, kai Premium aktyvus.",
+    system: "Pagal sistemą",
+    premiumNote: "Parinktys „Šviesi“ ir „Pagal sistemą“ įtrauktos į Premium. Jūsų išsaugotas pasirinkimas grįžta, kai Premium aktyvus.",
   },
   accentColorSettings: {
     title: "Akcento spalva",
@@ -903,6 +904,8 @@ const ltCatalog: TranslationCatalog = {
     subtitle: "Atsisiųskite perkeliamą šios darbo srities paketą.",
     workspaceUnavailable: "Darbo sritis nepasiekiama",
     ankiDeckNameLabel: "Kortelių rinkinio pavadinimas",
+    ankiIncludeStudyProgress: "Įtraukti mokymosi pažangą",
+    ankiIncludeStudyProgressDescription: "Eksportuoja kartojimų tvarkaraštį ir istoriją.",
     ankiEmptySelection: "Nėra kortelių, kurias galima eksportuoti. Pakeiskite pasirinktas žymas arba pridėkite kortelių.",
     packageDescription: "Prieš atsisiųsdami peržiūrėkite aktyvias korteles, metaduomenis, žymas ir nurodytą mediją.",
     packageExportSuccess: "{{filename}} atsisiuntimas pradėtas.",
@@ -948,7 +951,7 @@ const ltCatalog: TranslationCatalog = {
       start: "Pradėti importuoti",
       invalidFile: "„{{file}}“ nėra tinkamas „{{source}}“ eksporto failas. Pasirinkite netuščią {{formats}} failą.",
       otherInvalidFile: "„{{file}}“ nėra palaikomas failas. Pasirinkite netuščią {{formats}} failą.",
-      fileTooLarge: "„{{file}}“ viršija {{limit}} MiB. Pasirinkite mažesnį eksporto failą.",
+      fileTooLarge: "„{{file}}“ viršija {{limit}} MB. Pasirinkite mažesnį eksporto failą.",
       request: "Importuok korteles iš „{{source}}“ į šią darbo sritį.",
       otherRequest: "Importuok korteles iš pridėtų failų į šią darbo sritį.",
       chatChanged: "Aktyvus pokalbis pasikeitė. Grįžkite į biblioteką ir iš naujo pradėkite importuoti.",
@@ -1356,6 +1359,10 @@ const ltCatalog: TranslationCatalog = {
     title: "Kortelės",
   },
   cardForm: {
+    status: {
+      active: "Aktyvi",
+      suspended: "Sustabdyta",
+    },
     actions: {
       back: "Atgal",
       delete: "Ištrinti kortelę",
@@ -1559,6 +1566,8 @@ const ltCatalog: TranslationCatalog = {
       attachmentsTooMany: "Vienoje DI pokalbio žinutėje gali būti ne daugiau kaip {{limit}} failų ir paveikslėlių. Likusius išsiųskite kita žinute.",
       microphoneUnavailable: "Įrašymas mikrofonu šioje naršyklėje nepasiekiamas.",
     },
+    catalogDraftWaiting: "Užklausa iš katalogo laukia. Išsiųskite arba ištrinkite šį juodraštį, kad ją atidarytumėte.",
+    catalogTopicPrompt: "Sukurk kortelių kaladę tema „{{topic}}“.",
     composerPlaceholder: "Klauskite apie korteles, kartojimų istoriją arba pridėkite užrašų...",
     currentChatRecovered: "Šis pokalbis buvo pakeistas naujesniu. Jūsų žinutė vis dar teksto laukelyje — išsiųskite ją dar kartą.",
     customInstructions: {

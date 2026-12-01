@@ -363,10 +363,7 @@ function restoreReferencesOntoSide(
  * RESTORE MOVES `client_updated_at` below, iOS skips a pulled card its own row outranks, and
  * without the bump that decision falls to a replica-id tie-break the local row wins for about half
  * of all (workspace, installation) pairs, so those devices would never converge on the normalized
- * text; web and Android apply a pulled card unconditionally and converge either way. The cost is
- * the one set out there, now paid per stale push rather than once per card: a later write
- * stamped exactly one millisecond after a normalized snapshot ties on the timestamp and loses about
- * half the time.
+ * text; web and Android apply a pulled card unconditionally and converge either way.
  *
  * WHERE A RESTORED REFERENCE LANDS. At the end of the side the server held it on, in stored order,
  * as the exact source text of the stored node so the alt text survives. Splicing it back into its
@@ -418,25 +415,8 @@ function restoreReferencesOntoSide(
  * newer than the row the device holds, so iOS decides on the timestamp and never reaches the
  * tie-break, and the other two had no comparison to lose in the first place. The device's own
  * `last_operation_id` is stored unchanged, which keeps the push idempotent and keeps the row
- * traceable to the operation that produced it. One millisecond rather than settlement's
- * `max(now, stored + 1ms)` on
- * purpose: `now` is the moment of the push, which is later than every snapshot the same offline
- * session already queued, so stamping it would make each later snapshot in the same batch lose
- * last-write-wins outright and silently drop the review it was carrying.
- *
- * The millisecond is not free either, and because the comparison has millisecond resolution
- * (`compareLwwMetadata` in ../../sync/conflicts/lww.ts) exactly two later writes pay for it, which
- * closes the set. A write stamped the SAME millisecond as the causing snapshot used to tie and
- * resolve on an arbitrary replica-id then operation-id comparison, and now loses every time. A
- * write stamped exactly one millisecond after it used to beat the causing snapshot outright, and
- * now ties on the timestamp and falls through to that same arbitrary comparison, so it loses about
- * half the time - another device's genuinely later write as readily as the same device's next entry
- * in the same batch. The concrete one: two snapshots of a card queued a millisecond apart in one
- * offline session, the second comes back `ignored`, all three clients count `ignored` as
- * acknowledged and delete the outbox row, and that review's scheduling is gone. Two milliseconds or
- * more after the snapshot is unaffected, and anything stamped before it had already lost.
- *
- * A merge that changed nothing returns the client's stamp untouched.
+ * traceable to the operation that produced it. The snapshot writer keeps the incoming timestamp
+ * for conflict resolution so the publication bump leaves later queued writes eligible.
  *
  * WHY THIS RUNS BEFORE THE TOMBSTONE BRANCH. A snapshot that deletes the card is merged like any
  * other, so a delete that also dropped a reference stores a reference into text nobody will render.

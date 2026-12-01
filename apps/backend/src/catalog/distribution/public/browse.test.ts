@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type pg from "pg";
 import type { DatabaseExecutor, SqlValue } from "../../../database";
+import { canonicalAudienceTags } from "../../audience";
 import { createCatalogPublicRoutes } from "../../../routes/catalog/public";
 import { HttpError } from "../../../shared/errors";
 import {
@@ -27,6 +28,7 @@ import {
 } from "./testSupport";
 
 const catalogMediaCdnBaseUrl = "https://cdn.example.test";
+const canonicalAudienceTagValues = [...canonicalAudienceTags];
 
 test("public catalog list explicitly rejects the removed topicTag query", async () => {
   let listCalls = 0;
@@ -66,7 +68,7 @@ test("public catalog list reads only published, non-delisted package snapshots",
       assert.doesNotMatch(text, /\bmedia_blob_id\b/);
       assert.doesNotMatch(text, /\bstorage_key\b/);
       assert.doesNotMatch(text, /\bsha256\b/);
-      assert.deepEqual(params, ["%spanish%", "es", 10]);
+      assert.deepEqual(params, [canonicalAudienceTagValues, "%spanish%", "es", 10]);
       return createQueryResult([createPublicPackageRow() as unknown as Row]);
     },
   };
@@ -100,10 +102,10 @@ test("legacy catalog list and detail preserve existing author website presentati
         return createQueryResult([]);
       }
 
-      if (text.includes("packages.slug = $1")) {
-        assert.deepEqual(params, ["spanish-basics"]);
+      if (text.includes("packages.slug = $2")) {
+        assert.deepEqual(params, [canonicalAudienceTagValues, "spanish-basics"]);
       } else {
-        assert.deepEqual(params, [1]);
+        assert.deepEqual(params, [canonicalAudienceTagValues, 1]);
       }
       return createQueryResult([{
         ...createPublicPackageRow(),
@@ -134,7 +136,7 @@ for (const [unsafeMetadataLabel, unsafeMetadataPatch] of unsafePublicMetadataFix
         _text: string,
         params: ReadonlyArray<SqlValue>,
       ): Promise<pg.QueryResult<Row>> {
-        assert.deepEqual(params, [1]);
+        assert.deepEqual(params, [canonicalAudienceTagValues, 1]);
         return createQueryResult([{
           ...createPublicPackageRow(),
           ...unsafeMetadataPatch,
@@ -166,7 +168,7 @@ for (const [unsafeKeyLabel, unsafePackageMediaKey] of unsafePublicPackageMediaKe
         _text: string,
         params: ReadonlyArray<SqlValue>,
       ): Promise<pg.QueryResult<Row>> {
-        assert.deepEqual(params, [1]);
+        assert.deepEqual(params, [canonicalAudienceTagValues, 1]);
         return createQueryResult([{
           ...createPublicPackageRow(),
           cover_package_media_key: unsafePackageMediaKey,
@@ -196,11 +198,11 @@ test("public catalog detail resolves by package slug and excludes unpublished or
       text: string,
       params: ReadonlyArray<SqlValue>,
     ): Promise<pg.QueryResult<Row>> {
-      assert.match(text, /packages\.slug = \$1/);
-      assert.doesNotMatch(text, /versions\.slug = \$1/);
+      assert.match(text, /packages\.slug = \$2/);
+      assert.doesNotMatch(text, /versions\.slug = \$2/);
       assert.match(text, /packages\.status = 'published'/);
       assert.match(text, /packages\.delisted_at IS NULL/);
-      assert.deepEqual(params, ["spanish-basics"]);
+      assert.deepEqual(params, [canonicalAudienceTagValues, "spanish-basics"]);
       return createQueryResult([]);
     },
   };
@@ -229,8 +231,8 @@ for (const [unsafeMetadataLabel, unsafeMetadataPatch] of unsafePublicMetadataFix
           throw new Error("Unsafe public package metadata should be rejected before media asset lookup");
         }
 
-        assert.match(text, /packages\.slug = \$1/);
-        assert.deepEqual(params, ["spanish-basics"]);
+        assert.match(text, /packages\.slug = \$2/);
+        assert.deepEqual(params, [canonicalAudienceTagValues, "spanish-basics"]);
         return createQueryResult([{
           ...createPublicPackageRow(),
           ...unsafeMetadataPatch,
@@ -267,8 +269,8 @@ for (const [unsafeMediaMetadataLabel, unsafeMediaMetadataPatch] of unsafePublicM
           } as unknown as Row]);
         }
 
-        assert.match(text, /packages\.slug = \$1/);
-        assert.deepEqual(params, ["spanish-basics"]);
+        assert.match(text, /packages\.slug = \$2/);
+        assert.deepEqual(params, [canonicalAudienceTagValues, "spanish-basics"]);
         return createQueryResult([createPublicPackageRow() as unknown as Row]);
       },
     };

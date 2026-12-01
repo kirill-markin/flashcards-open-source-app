@@ -1,3 +1,5 @@
+import { listCardsByIdsIfPageCursorIsExact } from "../../cards";
+import { findFiniteCardIds } from "./finiteCardIds";
 import {
   listAgentCardsOperation,
   listAgentDecksOperation,
@@ -213,7 +215,17 @@ async function executeReadStatementPayload(
     };
   }
 
-  const rows = await loadSelectRows(dependencies, context, statement.source.resourceName);
+  // UNNEST can shadow the real card_id with a tag value.
+  const cardIds = statement.source.resourceName === "cards"
+    && statement.source.unnestAlias !== "card_id"
+    && statement.predicate !== null
+    ? findFiniteCardIds(statement.predicate)
+    : null;
+  const candidateCards = cardIds === null
+    ? null
+    : await listCardsByIdsIfPageCursorIsExact(context.userId, context.workspaceId, cardIds);
+  const rows = candidateCards?.map(toCardRow)
+    ?? await loadSelectRows(dependencies, context, statement.source.resourceName);
   const result = executeSqlSelect(statement, rows, MAX_SQL_LIMIT);
   return {
     data: {

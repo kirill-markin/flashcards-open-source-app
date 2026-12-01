@@ -56,10 +56,11 @@ const zuCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Itimu",
-    subtitle: "Khetha ukubukeka okumnyama noma okukhanyayo kohlelo lokusebenza.",
+    subtitle: "Khetha ukubukeka okumnyama noma okukhanyayo, noma ulandele isistimu.",
     dark: "Okumnyama",
     light: "Okukhanyayo",
-    premiumNote: "Itimu ekhanyayo ifakiwe ku-Premium. Ukukhetha kwakho okulondoloziwe kubuya lapho i-Premium isebenza.",
+    system: "Isistimu",
+    premiumNote: "Izinketho ezithi Okukhanyayo nethi Isistimu zifakiwe ku-Premium. Ukukhetha kwakho okulondoloziwe kubuya lapho i-Premium isebenza.",
   },
   accentColorSettings: {
     title: "Umbala wokugqamisa",
@@ -895,6 +896,8 @@ const zuCatalog: TranslationCatalog = {
     subtitle: "Dawuniloda iphakheji ephathekayo yale ndawo yokusebenza.",
     workspaceUnavailable: "Indawo yokusebenza ayitholakali",
     ankiDeckNameLabel: "Igama leqoqo lamakhadi",
+    ankiIncludeStudyProgress: "Faka inqubekela phambili yokufunda",
+    ankiIncludeStudyProgressDescription: "Ithekelisa uhlelo nomlando wokubuyekeza.",
     ankiEmptySelection: "Awekho amakhadi okuthekelisa. Shintsha amathegi owakhethile noma wengeze amakhadi.",
     packageDescription: "Buka kuqala amakhadi asebenzayo, imethadatha, amathegi, nemidiya ekhonjiwe ngaphambi kokudawuniloda.",
     packageExportSuccess: "Ukudawuniloda i-{{filename}} kuqalile.",
@@ -940,7 +943,7 @@ const zuCatalog: TranslationCatalog = {
       start: "Qala ukungenisa",
       invalidFile: "Ifayela elithi “{{file}}” alilona ifayela le-{{source}} elisebenzisekayo. Khetha ifayela le-{{formats}} elingelona elingenalutho.",
       otherInvalidFile: "Ifayela elithi “{{file}}” alisekelwe. Khetha ifayela le-{{formats}} elingelona elingenalutho.",
-      fileTooLarge: "Ifayela elithi “{{file}}” lidlula ku-{{limit}} MiB. Khetha ifayela elincane.",
+      fileTooLarge: "Ifayela elithi “{{file}}” lidlula ku-{{limit}} MB. Khetha ifayela elincane.",
       request: "Ngenisa amakhadi avela ku-{{source}} kule ndawo yokusebenza.",
       otherRequest: "Ngenisa amakhadi avela kumafayela anamathiselwe kule ndawo yokusebenza.",
       chatChanged: "Ingxoxo ebivuliwe ishintshile. Buyela kulabhulali bese uqala ukungenisa futhi.",
@@ -1347,6 +1350,10 @@ const zuCatalog: TranslationCatalog = {
     title: "Amakhadi",
   },
   cardForm: {
+    status: {
+      active: "Liyasebenza",
+      suspended: "Limisiwe",
+    },
     actions: {
       back: "Emuva",
       delete: "Susa ikhadi",
@@ -1548,6 +1555,8 @@ const zuCatalog: TranslationCatalog = {
       attachmentsTooMany: "Umlayezo owodwa wengxoxo ye-AI ungaba namafayela nezithombe ezingu-{{limit}} kuphela. Thumela okusele komunye umlayezo.",
       microphoneUnavailable: "Ukuqopha ngemakrofoni akutholakali kulesi siphequluli.",
     },
+    catalogDraftWaiting: "Isicelo sakho esivela kukhathalogi silindile. Thumela noma usule lo mbhalo osalungiswa ukuze usivule.",
+    catalogTopicPrompt: "Dala iqoqo lamakhadi okufunda mayelana ne-{{topic}}.",
     composerPlaceholder: "Buza ngamakhadi, umlando wokubukeza, noma unamathisele amanothi...",
     currentChatRecovered: "Le ngxoxo ithathelwe indawo ngengxoxo entsha. Umlayezo wakho usesebhokisini lombhalo — wuthumele futhi.",
     customInstructions: {

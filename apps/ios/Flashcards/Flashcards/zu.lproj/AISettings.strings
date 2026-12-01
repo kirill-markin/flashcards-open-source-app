@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "Uhlobo lwefayela alusekelwe: .%@";
 "ai.attachment.error.cameraUnavailable" = "Ikhamera ayitholakali kule divayisi.";
 "ai.attachment.error.photoUnavailable" = "Ukufinyelela ezithombeni akutholakali kule divayisi.";
-"ai.attachment.error.fileTooLarge" = "Ifayela likhulu kakhulu. Usayizi omkhulu wamafayela ngu-30 MB, kanti owezithombe ngu-10 MB.";
+"ai.attachment.error.fileTooLarge" = "Ifayela likhulu kakhulu. Usayizi omkhulu wamafayela ngu-100 MB, kanti owezithombe ngu-10 MB.";
 "ai.attachment.error.imageEncodeFailed" = "Isithombe esikhethiwe asilungisekanga.";
 "ai.attachment.error.imageDimensionsInvalid" = "Isithombe esikhethiwe asifundekanga.";
 "ai.attachment.error.tooManyFiles" = "Umlayezo owodwa ungaba namafayela nezithombe ezingeqi ku-10. Susa ezinye zazo, bese uzama futhi.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "Khipha amakhadi asebenzayo, amathegi nemidiya ekhonjiwe njenge-flashcards.zip.";
 "settings.workspace.export.package.previewing" = "Kulungiswa ukubuka kuqala...";
 "settings.workspace.export.package.preview" = "Buka kuqala ukukhishwa kwephakheji";
+"settings.workspace.export.anki.includeStudyProgress" = "Faka inqubekela phambili yokufunda";
+"settings.workspace.export.anki.includeStudyProgress.description" = "Ithekelisa uhlelo nomlando wokubuyekeza.";
 "settings.workspace.export.package.metadata.section" = "Imethadatha";
 "settings.workspace.export.package.metadata.label" = "Ilebula";
 "settings.workspace.export.package.metadata.author" = "Umbhali";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "Khetha amafayela";
 "settings.workspace.import.aiImport.invalidFile" = "Ifayela elithi “%1$@” alilona ifayela le-%2$@ elisebenzisekayo. Khetha ifayela le-%3$@ elingelona elingenalutho.";
 "settings.workspace.import.aiImport.invalidFileOther" = "Ifayela elithi “%1$@” alisekelwe. Khetha ifayela le-%2$@ elingelona elingenalutho.";
-"settings.workspace.import.aiImport.fileTooLarge" = "Ifayela elithi “%1$@” lidlula ku-%2$d MiB. Khetha ifayela elincane.";
+"settings.workspace.import.aiImport.fileTooLarge" = "Ifayela elithi “%1$@” lidlula ku-%2$d MB. Khetha ifayela elincane.";
 "settings.workspace.import.aiImport.request" = "Ngenisa amakhadi avela ku-%@ kule ndawo yokusebenza.";
 "settings.workspace.import.aiImport.requestOther" = "Ngenisa amakhadi avela kumafayela anamathiselwe kule ndawo yokusebenza.";
 "settings.workspace.import.aiImport.waiting" = "Ilinde ukuqala ukungenisa…";
@@ -964,7 +966,8 @@
 "settings.theme.title" = "Itimu";
 "settings.theme.dark" = "Okumnyama";
 "settings.theme.light" = "Okukhanyayo";
-"settings.theme.premiumNote" = "Itimu ekhanyayo iyatholakala nge-Premium. Itimu yakho egciniwe ibuya lapho i-Premium isebenza.";
+"settings.theme.automatic" = "Okuzenzakalelayo";
+"settings.theme.premiumNote" = "Izinketho ezithi Okukhanyayo nethi Okuzenzakalelayo ziyatholakala nge-Premium. Itimu yakho egciniwe ibuya lapho i-Premium isebenza.";
 "settings.accentColor.title" = "Umbala wokugqamisa";
 "settings.accentColor.default" = "Okuzenzakalelayo";
 "settings.accentColor.blue" = "Okuluhlaza okwesibhakabhaka";

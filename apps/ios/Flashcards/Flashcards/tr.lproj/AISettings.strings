@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "Desteklenmeyen dosya türü: .%@";
 "ai.attachment.error.cameraUnavailable" = "Bu aygıtta kamera kullanılamıyor.";
 "ai.attachment.error.photoUnavailable" = "Bu aygıtta fotoğraf erişimi kullanılamıyor.";
-"ai.attachment.error.fileTooLarge" = "Dosya çok büyük. Dosyalar en fazla 30 MB, görseller en fazla 10 MB olabilir.";
+"ai.attachment.error.fileTooLarge" = "Dosya çok büyük. Dosyalar en fazla 100 MB, görseller en fazla 10 MB olabilir.";
 "ai.attachment.error.imageEncodeFailed" = "Seçilen fotoğraf hazırlanamadı.";
 "ai.attachment.error.imageDimensionsInvalid" = "Seçilen fotoğraf okunamadı.";
 "ai.attachment.error.tooManyFiles" = "Bir mesaj en fazla 10 dosya ve görsel içerebilir. Bazılarını kaldırıp tekrar deneyin.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "Etkin kartları, etiketleri ve başvurulan medyayı flashcards.zip olarak dışa aktarın.";
 "settings.workspace.export.package.previewing" = "Önizleniyor...";
 "settings.workspace.export.package.preview" = "Paket Dışa Aktarımını Önizle";
+"settings.workspace.export.anki.includeStudyProgress" = "Çalışma ilerlemesini dahil et";
+"settings.workspace.export.anki.includeStudyProgress.description" = "Tekrar takvimini ve geçmişini dışa aktarır.";
 "settings.workspace.export.package.metadata.section" = "Üst veriler";
 "settings.workspace.export.package.metadata.label" = "Etiket";
 "settings.workspace.export.package.metadata.author" = "Yazar";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "Dosyaları seç";
 "settings.workspace.import.aiImport.invalidFile" = "“%1$@” kullanılabilir bir %2$@ dışa aktarma dosyası değil. Boş olmayan bir %3$@ dosyası seçin.";
 "settings.workspace.import.aiImport.invalidFileOther" = "“%1$@” desteklenen bir dosya değil. Boş olmayan bir %2$@ dosyası seçin.";
-"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” %2$d MiB sınırını aşıyor. Daha küçük bir dışa aktarma dosyası seçin.";
+"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” %2$d MB sınırını aşıyor. Daha küçük bir dışa aktarma dosyası seçin.";
 "settings.workspace.import.aiImport.request" = "%@ uygulamasındaki kartları bu çalışma alanına aktar.";
 "settings.workspace.import.aiImport.requestOther" = "Ekli dosyalardaki kartları bu çalışma alanına aktar.";
 "settings.workspace.import.aiImport.waiting" = "İçe aktarmanın başlaması bekleniyor…";
@@ -964,7 +966,8 @@
 "settings.theme.title" = "Tema";
 "settings.theme.dark" = "Koyu";
 "settings.theme.light" = "Açık";
-"settings.theme.premiumNote" = "Açık tema Premium ile kullanılabilir. Kaydedilen temanız Premium etkin olduğunda geri gelir.";
+"settings.theme.automatic" = "Otomatik";
+"settings.theme.premiumNote" = "Açık ve Otomatik seçenekleri Premium ile kullanılabilir. Kaydedilen temanız Premium etkin olduğunda geri gelir.";
 "settings.accentColor.title" = "Vurgu rengi";
 "settings.accentColor.default" = "Varsayılan";
 "settings.accentColor.blue" = "Mavi";

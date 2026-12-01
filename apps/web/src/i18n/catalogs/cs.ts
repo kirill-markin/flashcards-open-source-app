@@ -56,10 +56,11 @@ const csCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Motiv",
-    subtitle: "Vyberte tmavý nebo světlý vzhled aplikace.",
+    subtitle: "Vyberte tmavý nebo světlý vzhled, nebo se řiďte systémem.",
     dark: "Tmavý",
     light: "Světlý",
-    premiumNote: "Světlý motiv je součástí Premium. Vaše uložená volba se vrátí, jakmile bude Premium aktivní.",
+    system: "Podle systému",
+    premiumNote: "Možnosti Světlý a Podle systému jsou součástí Premium. Vaše uložená volba se vrátí, jakmile bude Premium aktivní.",
   },
   accentColorSettings: {
     title: "Barva zvýraznění",
@@ -903,6 +904,8 @@ const csCatalog: TranslationCatalog = {
     subtitle: "Stáhněte přenosný balíček pro tento pracovní prostor.",
     workspaceUnavailable: "Pracovní prostor není dostupný",
     ankiDeckNameLabel: "Název balíčku",
+    ankiIncludeStudyProgress: "Zahrnout pokrok ve studiu",
+    ankiIncludeStudyProgressDescription: "Exportuje plán a historii opakování.",
     ankiEmptySelection: "Nejsou žádné kartičky k exportu. Změňte výběr štítků nebo přidejte kartičky.",
     packageDescription: "Před stažením si prohlédněte aktivní kartičky, metadata, štítky a odkazovaná média.",
     packageExportSuccess: "Stahování {{filename}} bylo zahájeno.",
@@ -948,7 +951,7 @@ const csCatalog: TranslationCatalog = {
       start: "Spustit import",
       invalidFile: "„{{file}}“ není použitelný export z aplikace {{source}}. Vyberte neprázdný soubor {{formats}}.",
       otherInvalidFile: "„{{file}}“ není podporovaný soubor. Vyberte neprázdný soubor {{formats}}.",
-      fileTooLarge: "„{{file}}“ překračuje {{limit}} MiB. Vyberte menší export.",
+      fileTooLarge: "„{{file}}“ překračuje {{limit}} MB. Vyberte menší export.",
       request: "Importuj kartičky z aplikace {{source}} do tohoto pracovního prostoru.",
       otherRequest: "Importuj kartičky z přiložených souborů do tohoto pracovního prostoru.",
       chatChanged: "Aktivní chat se změnil. Vraťte se do knihovny a spusťte import znovu.",
@@ -1356,6 +1359,10 @@ const csCatalog: TranslationCatalog = {
     title: "Kartičky",
   },
   cardForm: {
+    status: {
+      active: "Aktivní",
+      suspended: "Pozastavená",
+    },
     actions: {
       back: "Zpět",
       delete: "Smazat kartičku",
@@ -1559,6 +1566,8 @@ const csCatalog: TranslationCatalog = {
       attachmentsTooMany: "Jedna zpráva v chatu s AI může obsahovat nejvýše {{limit}} souborů a obrázků. Zbytek pošlete v další zprávě.",
       microphoneUnavailable: "Nahrávání z mikrofonu není v tomto prohlížeči dostupné.",
     },
+    catalogDraftWaiting: "Požadavek z katalogu čeká. Odesláním nebo vymazáním tohoto konceptu ho otevřete.",
+    catalogTopicPrompt: "Vytvoř balíček kartiček na téma {{topic}}.",
     composerPlaceholder: "Zeptejte se na kartičky či historii opakování nebo přiložte poznámky...",
     currentChatRecovered: "Tento chat byl nahrazen novějším. Vaše zpráva je stále v textovém poli – odešlete ji znovu.",
     customInstructions: {

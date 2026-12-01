@@ -20,6 +20,14 @@ The backend, the iOS app, and the Android app schedule cards with full FSRS-6, m
 - Normal reads are pure reads: they never repair missing or invalid scheduler state and never fall back to replayed history. Review submission fails on impossible persisted state, writes must preserve the card invariants the scheduler validates, and existing invalid state is repaired only by a migration or explicit maintenance that never rewrites or deletes `review_events`.
 - Labels such as `new`, `due`, `scheduled`, and `reviewed` are derived product views, not a replacement for persisted scheduler state.
 
+## Anki chat import
+
+When an attached package has study progress, chat offers to keep the schedule or start fresh. Both choices preserve suspension. The [import authorization](../apps/backend/src/chatSandbox/ankiImport/authorization.ts) binds the next user reply to the inspected attachment. The first saved batch fixes the mode for that collection in the chat. Repeating an import leaves previously created cards intact. The [sandbox reader](../apps/backend/src/chatSandbox/ankiImport/collection.ts) reads due times and study data, and the [import writer](../apps/backend/src/chatSandbox/ankiImport/route.ts) creates the cards and publishes them through normal sync.
+
+Anki stores review and cross-day learning due dates as collection-relative days. Day-based imports use the collection's recorded offsets and rollover. When a deck export omits the source preferences, the stored creation offset and Anki's default rollover define the imported due time. The package does not retain the source device's time zone or its daylight-saving rules. Intraday learning times use the stored timestamp directly.
+
+Keeping progress seeds the card's scheduler state from Anki FSRS memory or real Anki grades. Imported grades never enter Nibomo review history, streaks, or the leaderboard. Unusable scheduling is reported before a batch writes.
+
 ## Review queue presentation
 
 Review queue ordering is a cross-client presentation policy, implemented by the [backend](../apps/backend/src/agent/reviews.ts), [web](../apps/web/src/localDb/reviews/reviews.ts), [iOS](../apps/ios/Flashcards/Flashcards/Database/CardStore/CardStore+ReadSQL.swift), and [Android](../apps/android/data/local/src/main/java/com/flashcardsopensourceapp/data/local/database/review/ReviewCardSelectionDao.kt).
@@ -39,7 +47,7 @@ Cards that become due after `Again` or another short-step review can therefore r
 
 ### Review counts
 
-Review counts include new cards and cards due now or overdue in the selected workspace, using the queue eligibility above. Deleted cards are excluded. On web, iOS/iPadOS, Mac Catalyst, and Android:
+Review counts include new cards and cards due now or overdue in the selected workspace, using the queue eligibility above. Deleted and suspended cards are excluded from review. Suspending a card preserves its FSRS state and due date. On web, iOS/iPadOS, Mac Catalyst, and Android:
 
 - When Review is inactive, its navigation badge shows the count for the whole workspace.
 - When Review is active, the filter control shows the count for the applied filter and the navigation badge is hidden. On Apple platforms, use a native toolbar badge where available and an inline count beside the filter elsewhere.

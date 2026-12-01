@@ -11,7 +11,7 @@ export type TimestampValue = Date | string;
 
 export type SyncEntityType = "card" | "deck" | "workspace_scheduler_settings" | "review_event" | "media_asset";
 export type HotSyncEntityType = "card" | "deck" | "workspace_scheduler_settings" | "media_asset";
-export type SyncAction = "upsert" | "append";
+export type SyncAction = "upsert" | "append" | "delete_guest_demo";
 
 export type WorkspaceSchedulerSettingsRow = Readonly<{
   fsrs_algorithm: string;
@@ -130,6 +130,7 @@ export type SyncPushResult = Readonly<{
 export type SyncPullResult = Readonly<{
   changes: ReadonlyArray<Readonly<SyncBootstrapEntry & { changeId: number }>>;
   nextHotChangeId: number;
+  observedHotChangeId: number;
   hasMore: boolean;
 }>;
 
@@ -139,6 +140,7 @@ export type SyncBootstrapPullResult = Readonly<{
   nextCursor: string | null;
   hasMore: boolean;
   bootstrapHotChangeId: number;
+  observedHotChangeId: number;
   remoteIsEmpty: boolean;
 }>;
 

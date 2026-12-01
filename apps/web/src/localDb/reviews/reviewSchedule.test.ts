@@ -62,7 +62,7 @@ function makePendingCardOutboxRecord(input: Readonly<{
     createdAt: clientUpdatedAt,
     attemptCount: 0,
     lastError: "",
-    operation: buildCardUpsertOperation(card),
+    operation: buildCardUpsertOperation(card, undefined),
   };
 
   if (input.affectsReviewSchedule === undefined) {

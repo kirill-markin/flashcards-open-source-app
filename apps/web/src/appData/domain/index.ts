@@ -1,3 +1,4 @@
+import { createBrowserUuidV4 } from "../../browserUuid";
 import { rebaseTagDraft } from "./cardTags";
 import type {
   ReviewableCardScheduleState,
@@ -7,6 +8,7 @@ import { makeDefaultCardMetadata, metadataAfterCardEdit } from "./cardMetadata";
 import type {
   Card,
   CardFilter,
+  CardUpsertOperation,
   CreateCardInput,
   CreateDeckInput,
   DeckFilterDefinition,
@@ -80,8 +82,18 @@ export function nowIso(): string {
   return new Date().toISOString();
 }
 
+export class CardSuspendedError extends Error {
+  constructor(cardId: string) {
+    super(`Card is suspended: ${cardId}`);
+  }
+}
+
+export function isCardEligibleForReview(card: Readonly<{ deletedAt: string | null; status?: Card["status"] }>): boolean {
+  return card.deletedAt === null && card.status !== "suspended";
+}
+
 export function isCardDue(card: Card, nowTimestamp: number): boolean {
-  if (card.deletedAt !== null) {
+  if (!isCardEligibleForReview(card)) {
     return false;
   }
 
@@ -451,7 +463,7 @@ function isRecentlyReviewed(fsrsLastReviewedAt: string | null, nowTimestamp: num
 export function deriveReviewTimeline(cards: ReadonlyArray<Card>): ReadonlyArray<Card> {
   const nowTimestamp = Date.now();
   return cards
-    .filter((card) => card.deletedAt === null)
+    .filter(isCardEligibleForReview)
     .sort((leftCard, rightCard) => compareCardsForReviewOrder(leftCard, rightCard, nowTimestamp));
 }
 
@@ -557,10 +569,11 @@ export function buildInitialCard(
   operationId: string,
 ): Card {
   return {
-    cardId: crypto.randomUUID().toLowerCase(),
+    cardId: createBrowserUuidV4(),
     frontText: input.frontText,
     backText: input.backText,
     cardType: "basic",
+    status: "active",
     metadata: makeDefaultCardMetadata(clientUpdatedAt),
     tags: input.tags,
     dueAt: null,
@@ -647,6 +660,7 @@ export function normalizeUpdateCardInput(input: UpdateCardInput): UpdateCardInpu
   return {
     frontText: input.frontText === undefined ? undefined : normalizeRequiredCardText(input.frontText),
     backText: input.backText === undefined ? undefined : normalizeOptionalCardText(input.backText),
+    status: input.status,
     tagEdit: input.tagEdit,
   };
 }
@@ -662,6 +676,7 @@ export function buildUpdatedCard(
     ...card,
     frontText: input.frontText ?? card.frontText,
     backText: input.backText ?? card.backText,
+    status: input.status ?? card.status,
     tags: input.tagEdit === undefined ? card.tags : rebaseTagDraft(input.tagEdit.baseline, card.tags, input.tagEdit.draft),
     clientUpdatedAt,
     lastModifiedByReplicaId: installationId,
@@ -689,10 +704,14 @@ export function buildDeletedCard(
 
 export function doesCardMutationAffectReviewSchedule(previousCard: Card | null, nextCard: Card): boolean {
   if (previousCard === null) {
-    return true;
+    return isCardEligibleForReview(nextCard);
+  }
+  if (!isCardEligibleForReview(previousCard) && !isCardEligibleForReview(nextCard)) {
+    return false;
   }
 
-  return previousCard.dueAt !== nextCard.dueAt
+  return previousCard.status !== nextCard.status
+    || previousCard.dueAt !== nextCard.dueAt
     || previousCard.reps !== nextCard.reps
     || previousCard.lapses !== nextCard.lapses
     || previousCard.fsrsCardState !== nextCard.fsrsCardState
@@ -711,7 +730,7 @@ export function buildDeck(
   operationId: string,
 ): Deck {
   return {
-    deckId: crypto.randomUUID().toLowerCase(),
+    deckId: createBrowserUuidV4(),
     workspaceId: "",
     name: input.name,
     filterDefinition: input.filterDefinition,
@@ -828,7 +847,10 @@ export function buildReviewEvent(
   };
 }
 
-export function buildCardUpsertOperation(card: Card): SyncPushOperation {
+export function buildCardUpsertOperation(
+  card: Card,
+  status: Card["status"] | undefined,
+): Extract<CardUpsertOperation, { statusOnly?: never }> {
   return {
     operationId: card.lastOperationId,
     entityType: "card",
@@ -841,6 +863,7 @@ export function buildCardUpsertOperation(card: Card): SyncPushOperation {
       backText: card.backText,
       cardType: card.cardType,
       metadata: card.metadata,
+      ...(status === undefined ? {} : { status }),
       tags: card.tags,
       // TODO: Remove this legacy fast effort once the backend sync wire contract drops effortLevel.
       effortLevel: "fast",
@@ -856,6 +879,15 @@ export function buildCardUpsertOperation(card: Card): SyncPushOperation {
       fsrsScheduledDays: card.fsrsScheduledDays,
       deletedAt: card.deletedAt,
     },
+  };
+}
+
+export function buildCardStatusUpsertOperation(card: Card): Extract<CardUpsertOperation, { statusOnly: true }> {
+  const operation = buildCardUpsertOperation(card, undefined);
+  return {
+    ...operation,
+    statusOnly: true,
+    payload: { ...operation.payload, status: card.status },
   };
 }
 

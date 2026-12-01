@@ -28,6 +28,11 @@ data class DeckSummary(
     val updatedAtMillis: Long
 )
 
+enum class CardStatus(val wireValue: String) {
+    ACTIVE("active"),
+    SUSPENDED("suspended")
+}
+
 const val defaultCardType: String = "basic"
 
 data class CardSourceMetadata(
@@ -73,7 +78,8 @@ data class CardSummary(
     val fsrsDifficulty: Double?,
     val fsrsLastReviewedAtMillis: Long?,
     val fsrsScheduledDays: Int?,
-    val deletedAtMillis: Long?
+    val deletedAtMillis: Long?,
+    val status: CardStatus
 )
 
 data class OnboardingDemoMetadata(
@@ -90,9 +96,13 @@ data class CardDraft private constructor(
     val frontText: String,
     val backText: String,
     val tags: List<String>,
-    val onboardingDemo: OnboardingDemoMetadata?
+    val onboardingDemo: OnboardingDemoMetadata?,
+    val status: CardStatus?
 ) {
-    constructor(frontText: String, backText: String, tags: List<String>) : this(frontText, backText, tags, null)
+    constructor(frontText: String, backText: String, tags: List<String>) : this(frontText, backText, tags, null, null)
+
+    constructor(frontText: String, backText: String, tags: List<String>, status: CardStatus?) :
+        this(frontText, backText, tags, null, status)
 
     companion object {
         fun onboardingDemo(frontText: String, backText: String, tags: List<String>): CardDraft {
@@ -103,11 +113,22 @@ data class CardDraft private constructor(
                 onboardingDemo = makeOnboardingDemoMetadata(
                     frontText = frontText, backText = backText, tags = tags,
                     cardType = defaultCardType, wasEdited = false
-                )
+                ),
+                status = null
             )
         }
     }
 }
+
+data class CardEdits(
+    val frontText: String?,
+    val backText: String?,
+    val savedFrontText: String?,
+    val savedBackText: String?,
+    val savedTags: List<String>,
+    val selectedTags: List<String>,
+    val status: CardStatus?
+)
 
 data class CardImportText(val frontText: String, val backText: String)
 

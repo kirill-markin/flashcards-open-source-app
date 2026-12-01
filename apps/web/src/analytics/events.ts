@@ -464,6 +464,15 @@ export type AnalyticsEvent =
     name: "media_upload_failed";
     reason: AnalyticsMediaUploadFailureReason;
   }>
+  | Readonly<{
+    name: "chat_attachment_send_rejected";
+    reason: "too_many_attachments" | "images_too_large";
+  }>
+  | Readonly<{
+    name: "chat_file_upload_attempted";
+    outcome: "uploaded" | "selection_failed" | "upload_failed";
+    sizeBytes: number;
+  }>
   /**
    * Voice input reached the microphone: the `MediaRecorder` really started, not the button being
    * pressed, so a refused permission is a `dictation_failed` and never a start with no end.
@@ -700,6 +709,10 @@ export function buildAnalyticsEventProperties(event: AnalyticsEvent): AnalyticsE
       return { source: event.source };
     case "media_upload_failed":
       return { reason: event.reason };
+    case "chat_attachment_send_rejected":
+      return { reason: event.reason };
+    case "chat_file_upload_attempted":
+      return { outcome: event.outcome, size_bytes: event.sizeBytes };
     case "dictation_started":
       return null;
     case "dictation_failed":

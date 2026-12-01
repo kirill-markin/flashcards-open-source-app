@@ -36,6 +36,7 @@ import type {
   CatalogPublicPackageSummary,
   CatalogPublicPackageVersionDetail,
 } from "../../catalog/types";
+import { isStandaloneDeployment } from "../../deployment/standalone";
 import {
   captureBackendWarning,
   createBackendObservationScope,
@@ -219,6 +220,10 @@ function createCatalogPublicScope(
 function resolveCatalogMediaCdnBaseUrl(): string {
   const cdnBaseUrl = process.env.CATALOG_DUMP_CDN_BASE_URL;
   if (cdnBaseUrl === undefined || cdnBaseUrl.trim() === "") {
+    // A standalone self-host has no catalog distribution to deliver media from.
+    if (isStandaloneDeployment()) {
+      throw new HttpError(503, "Public catalog media is not delivered by this server.", "CATALOG_MEDIA_UNAVAILABLE");
+    }
     throw new Error(
       "CATALOG_DUMP_CDN_BASE_URL is required for public catalog media delivery.",
     );

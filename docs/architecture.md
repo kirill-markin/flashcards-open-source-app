@@ -60,6 +60,67 @@ Implemented sync behavior:
 - Mutable state and review history sync through separate lanes with separate local cursors: hot mutable roots use `sync.hot_changes` plus direct materialization from canonical tables, and review history uses `content.review_events.review_sequence`.
 - Progress, streaks, and chart day buckets are derived from `content.review_events.reviewed_at_client` in the requested timezone, not from server ingest time; review-time estimates come from the gaps between those values per installation.
 
+### Explicit card status edits
+
+For a suspension or reactivation, Web, iOS, and Android send a normal `sync/push` card `upsert`
+with `statusOnly: true` beside `operationId`. Keep the full existing card payload and set
+`payload.status` to `suspended` or `active` and `payload.deletedAt` to `null`. The `entityId` and
+`payload.cardId` must be identical hyphenated UUID strings. Here is one item in `operations`.
+
+```json
+{
+  "entityType": "card",
+  "entityId": "cffa0edf-5324-4e8a-a7bb-9b1be4fe238e",
+  "action": "upsert",
+  "operationId": "ec69c2d8-f879-4de1-95d3-3af18fe7f044",
+  "clientUpdatedAt": "2026-11-28T09:30:00.000Z",
+  "statusOnly": true,
+  "payload": {
+    "cardId": "cffa0edf-5324-4e8a-a7bb-9b1be4fe238e",
+    "status": "suspended",
+    "frontText": "What is the capital of Spain?",
+    "backText": "Madrid",
+    "tags": [],
+    "createdAt": "2026-11-27T07:15:00.000Z",
+    "deletedAt": null,
+    "dueAt": null,
+    "reps": 0,
+    "lapses": 0,
+    "fsrsCardState": "new",
+    "fsrsStepIndex": null,
+    "fsrsStability": null,
+    "fsrsDifficulty": null,
+    "fsrsLastReviewedAt": null,
+    "fsrsScheduledDays": null
+  }
+}
+```
+
+The server orders explicit status edits independently of the card snapshot, using the usual
+last-writer-wins version. A winning status-only edit publishes the canonical content and schedule
+with a newer pull timestamp. Ordinary snapshots still resolve their content, schedule and deletion
+against the snapshot version. An explicit status in a winning snapshot also has to win the
+status comparison.
+Omit the marker for ordinary snapshots and omit `payload.status` when they carry no explicit
+status edit.
+Malformed markers or payloads fail the request with `400 SYNC_INVALID_INPUT`. Different valid
+card IDs produce a per-operation `rejected` response.
+
+| Push result | `resultingHotChangeId` |
+| --- | --- |
+| `applied` | The new card change, including when a newer version reaffirms the current status. |
+| `ignored` | The latest available card change if the operation lost or the card is tombstoned. `null` if the card or its change is absent. |
+| `duplicate` | The ID recorded for that operation on its first acknowledged push, including `null`. |
+| `rejected` | `null`. The operation was invalid and is not recorded as acknowledged. |
+
+Keep the optimistic status separate from the last canonical card. Retire the corresponding outbox
+entry on `applied`, `ignored`, or `duplicate` and reconcile through canonical hot pull from the
+last applied cursor. The ACK ID is informational. A hot pull may already represent a newer write to
+that card. Use the canonical card even when its stamp matches the optimistic local stamp or is
+older than an ignored optimistic edit. If the winner is behind the cursor and the client lacks the
+canonical state, or the cursor has expired, hydrate from bootstrap. Respect tombstones and missing
+cards, and preserve any newer pending local intent when replacing the acknowledged optimistic status.
+
 ### Client media transfer
 
 Client card content and media byte transfer are intentionally separate:
