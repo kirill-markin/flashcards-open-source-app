@@ -54,7 +54,6 @@ struct ReviewView: View {
     )
     @State var screenErrorMessage: String = ""
     @State var reviewTagSummaries: [WorkspaceTagSummary] = []
-    @State var totalCardsCount: Int = 0
     @State private var reviewFilterEditSession = ReviewFilterEditSession()
     @State private var reviewFilterButtonFrame: CGRect = .zero
     @State private var reviewTagFilterRequest: ReviewTagFilterRequest? = nil
@@ -129,7 +128,8 @@ struct ReviewView: View {
     /// A kept card stays on screen while a rebuild loads the queue behind it.
     /// See docs/fsrs-scheduling-logic.md#non-blocking-review.
     private var shouldShowReviewLoader: Bool {
-        self.currentCard == nil && (store.isReviewHeadLoading || store.isReviewQueueChunkLoading)
+        self.currentCard == nil
+            && (self.store.workspace == nil || self.store.isReviewHeadLoading || self.store.isReviewQueueChunkLoading)
     }
 
     private var usesPairedReviewSpacing: Bool {
@@ -157,7 +157,10 @@ struct ReviewView: View {
     private var nativeReviewContent: some View {
         ZStack {
             Group {
-                if self.shouldShowReviewLoader {
+                if self.store.workspace == nil && self.store.globalErrorMessage.isEmpty == false {
+                    CopyableErrorMessageView(message: self.store.globalErrorMessage)
+                        .padding()
+                } else if self.shouldShowReviewLoader {
                     reviewLoadingView
                 } else if let currentCard {
                     activeCardView(card: currentCard, preparedRevealState: self.displayedRevealState(card: currentCard))
@@ -1382,61 +1385,130 @@ struct ReviewView: View {
         return self.displayedRevealState(card: card).reviewAnswerOptionsErrorMessage
     }
 
-    private var emptyStateView: some View {
-        let shouldShowSwitchToAllCardsAction = store.selectedReviewFilter != .allCards
+    var isSettledEmptyReview: Bool {
+        self.currentCard == nil
+            && self.shouldShowReviewLoader == false
+            && self.store.appliedReviewLoadState == .settled
+            && self.store.appliedReviewDueCutoff != nil
+            && self.store.pendingReviewCardIds.isEmpty
+            && self.store.reviewCounts.dueCount == 0
+    }
 
-        return ContentUnavailableView {
-            if self.totalCardsCount == 0 {
-                Label(String(localized: "No Cards Yet", table: reviewCardsStringsTableName), systemImage: "tray")
-            } else {
-                Label(String(localized: "Nothing Due", table: reviewCardsStringsTableName), systemImage: "checkmark.circle")
-            }
-        } description: {
-            if self.totalCardsCount == 0 {
-                Text(String(localized: "You haven't created any cards yet. Add your first card to start studying.", table: reviewCardsStringsTableName))
-            } else {
-                Text(String(localized: "You're all caught up for now. Come back later or add more cards.", table: reviewCardsStringsTableName))
-            }
-        } actions: {
-            VStack(spacing: 8) {
-                Button {
-                    Analytics.track(.cardCreateStarted(entryPoint: .review), screen: .review)
-                    navigation.openCardCreation()
-                } label: {
-                    Label(String(localized: "Create card", table: reviewCardsStringsTableName), systemImage: "plus")
-                        .font(.body)
-                        .imageScale(.medium)
-                }
-                .nativeActionButtonStyle()
-
-                Text(String(localized: "or", table: reviewCardsStringsTableName))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-
-                Button {
-                    Analytics.track(.cardCreateStarted(entryPoint: .ai), screen: .review)
-                    navigation.openAICardCreation()
-                } label: {
-                    Label(String(localized: "Create with AI", table: reviewCardsStringsTableName), systemImage: "sparkles")
-                        .font(.body)
-                        .imageScale(.medium)
-                }
-                .nativeProminentActionButtonStyle()
-
-                if shouldShowSwitchToAllCardsAction {
-                    Text(String(localized: "or", table: reviewCardsStringsTableName))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-
-                    Button {
-                        store.selectReviewFilter(reviewFilter: .allCards)
-                    } label: {
-                        Text(String(localized: "Switch to all cards deck", table: reviewCardsStringsTableName))
-                    }
-                    .nativeActionButtonStyle()
-                }
-            }
+    private var reviewEmptyWorkspaceDueCount: Int? {
+        guard self.isSettledEmptyReview,
+              self.store.selectedReviewFilter != .allCards,
+              let due = self.store.workspaceReviewDue,
+              due.workspaceId == self.store.workspace?.workspaceId,
+              due.reviewDueSourceVersion == self.store.reviewDueSourceVersion,
+              due.count > 0 else {
+            return nil
         }
+        return due.count
+    }
+
+    private var reviewEmptyTitle: String {
+        if self.store.cards.isEmpty {
+            return String(localized: "No cards yet", table: reviewCardsStringsTableName)
+        }
+        if self.store.selectedReviewFilter == .allCards {
+            return String(localized: "Nothing due", table: reviewCardsStringsTableName)
+        }
+        return String(
+            localized: "Nothing due in \(self.selectedReviewFilterTitle)",
+            table: reviewCardsStringsTableName,
+            comment: "Review is empty for the selected deck or tag filter."
+        )
+    }
+
+    private var emptyStateView: some View {
+        ScrollView {
+            ContentUnavailableView {
+                Label(self.reviewEmptyTitle, systemImage: self.store.cards.isEmpty ? "tray" : "checkmark.circle")
+            } description: {
+                if self.isSettledEmptyReview, let nextDueAt = self.store.nextDueAtForSelectedReviewFilter {
+                    TimelineView(.everyMinute) { context in
+                        if nextDueAt > context.date {
+                            let relativeTime = nextDueAt.formatted(.relative(presentation: .named).locale(self.locale))
+                            Text(String(
+                                localized: "Next card \(relativeTime)",
+                                table: reviewCardsStringsTableName,
+                                comment: "When the next card in the selected Review scope is due."
+                            ))
+                        }
+                    }
+                }
+            } actions: {
+                VStack(spacing: 8) {
+                    if let dueCount = self.reviewEmptyWorkspaceDueCount {
+                        let count = dueCount.formatted(.number.locale(self.locale))
+                        self.reviewEmptyAction(
+                            title: String(
+                                localized: "Review all cards · \(count) due",
+                                table: reviewCardsStringsTableName,
+                                comment: "Clear the selected Review filter and show the total due cards in the workspace."
+                            ),
+                            systemImage: "rectangle.stack",
+                            identifier: UITestIdentifier.reviewEmptyAllCardsButton
+                        ) {
+                            guard self.reviewEmptyWorkspaceDueCount != nil else {
+                                return
+                            }
+                            self.store.selectReviewFilter(reviewFilter: .allCards)
+                        }
+                    }
+
+                    self.reviewEmptyCreateWithAIButton
+
+                    self.reviewEmptyAction(
+                        title: String(localized: "Browse public decks", table: reviewCardsStringsTableName),
+                        systemImage: LibrarySection.deckCatalog.systemImage,
+                        identifier: UITestIdentifier.reviewEmptyBrowsePublicDecksButton
+                    ) {
+                        self.navigation.openLibrary(destination: .deckCatalog)
+                    }
+
+                    self.reviewEmptyAction(
+                        title: String(localized: "Create card manually", table: reviewCardsStringsTableName),
+                        systemImage: "plus",
+                        identifier: UITestIdentifier.reviewEmptyCreateManuallyButton
+                    ) {
+                        Analytics.track(.cardCreateStarted(entryPoint: .review), screen: .review)
+                        self.navigation.openCardCreation()
+                    }
+                }
+                .frame(maxWidth: 360)
+            }
+            .frame(maxWidth: .infinity)
+            .macToolbarScrollSurface("review")
+        }
+        .defaultScrollAnchor(.center, for: .alignment)
+    }
+
+    private var reviewEmptyCreateWithAIButton: some View {
+        self.reviewEmptyAction(
+            title: String(localized: "Create cards with AI", table: reviewCardsStringsTableName),
+            systemImage: "sparkles",
+            identifier: UITestIdentifier.reviewEmptyCreateWithAIButton
+        ) {
+            Analytics.track(.cardCreateStarted(entryPoint: .ai), screen: .review)
+            self.navigation.openAICardCreation()
+        }
+    }
+
+    private func reviewEmptyAction(
+        title: String,
+        systemImage: String,
+        identifier: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .font(.body)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, minHeight: appMinimumTouchTarget)
+        }
+        .nativeActionButtonStyle()
+        .accessibilityIdentifier(identifier)
     }
 
     private func toggleSpeech(side: ReviewSpeechSide, sourceText: String) {

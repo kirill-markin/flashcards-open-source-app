@@ -27,6 +27,7 @@ extension FlashcardsStore {
         func editedCard(card: Card) -> Card {
             editedCardsById[card.cardId] ?? card
         }
+        self.reviewDueSourceVersion += 1
         self.cards = self.cards.map(editedCard)
         let currentReviewState = self.currentReviewPublishedState()
         self.applyReviewPublishedState(
