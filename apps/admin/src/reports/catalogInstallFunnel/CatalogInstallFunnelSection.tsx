@@ -1,6 +1,7 @@
 import { useMemo, type JSX } from "react";
 import type { AnalyticsFilterState } from "../../filters/analyticsFilters";
 import { buildHashedVisitorCountryStartDateNote } from "../funnels/funnelAudienceSql";
+import { funnelConversionWindowDays } from "../funnels/funnelConversionWindow";
 import {
   buildFunnelRangeGroups,
   useFunnelRangeReports,
@@ -17,7 +18,6 @@ import { buildFunnelEmptyRangeNote, buildFunnelRangeWarnings } from "../funnels/
 import { firstLaunchEngagedReviewThreshold } from "../firstLaunchFunnel/query";
 import {
   catalogInstallActivationWindowHours,
-  catalogInstallConversionWindowDays,
   catalogInstallFunnelStartDate,
   loadCatalogInstallFunnelReport,
 } from "./query";
@@ -115,7 +115,7 @@ export function CatalogInstallFunnelSection(props: FunnelSectionProps): JSX.Elem
           ))}
 
           <h3>Seven-day study after first click</h3>
-          <p>Any-card activity in the {catalogInstallConversionWindowDays} days after the same cohort&rsquo;s first click, whether or not a linked install was observed. Only clickers with full follow-up enter these counts and shares; maturing clickers are shown separately.</p>
+          <p>Any-card activity in the {funnelConversionWindowDays} days after the same cohort&rsquo;s first click, whether or not a linked install was observed. Only clickers with full follow-up enter these counts and shares; maturing clickers are shown separately.</p>
           <div className="table-scroll">
             <table className="funnel-group-table">
               <thead><tr><th scope="col">Click cohort (UTC)</th><th scope="col">Full 7 days</th><th scope="col">Maturing</th><th scope="col">1+ review</th><th scope="col">2+ reviews</th><th scope="col">2+ review days</th><th scope="col">{firstLaunchEngagedReviewThreshold}+ reviews on 3+ days</th></tr></thead>
@@ -159,7 +159,7 @@ export function CatalogInstallFunnelSection(props: FunnelSectionProps): JSX.Elem
             <summary>How it&rsquo;s counted</summary>
             <p>The activation cohort contains each resolved actor&rsquo;s first-ever eligible web <code>catalog_install_clicked</code>, selected before the date and audience filters. It requires an actor, the original visitor <code>anonymous_id</code> and a package version. Every matching clicker stays in the denominator even if nothing else is observed. Repeated clicks do not create new cohort members.</p>
             <p>A server <code>catalog_deck_installed</code> must name the clicked package version and occur after the click, within {catalogInstallActivationWindowHours} hours. Activation then requires a persisted <code>review_answered</code> at or after that installation and within the same {catalogInstallActivationWindowHours} hours from the click. Each clicker counts at most once per stage. This ordered activation metric differs from the experiment&rsquo;s any-review metric, which does not require installation.</p>
-            <p>Direct resolved actor matches count. A guest or account can also match through the click&rsquo;s original visitor id on a trusted web observation or a server installation of the clicked package, after the click and within follow-up. Activation uses only associations observed within {catalogInstallActivationWindowHours} hours; seven-day study can use associations observed within {catalogInstallConversionWindowDays} days. This is browser attribution, including possible account switches, without new identity links. Missing visitor identity and unlinked installs remain unattributable.</p>
+            <p>Direct resolved actor matches count. A guest or account can also match through the click&rsquo;s original visitor id on a trusted web observation or a server installation of the clicked package, after the click and within follow-up. Activation uses only associations observed within {catalogInstallActivationWindowHours} hours; seven-day study can use associations observed within {funnelConversionWindowDays} days. This is browser attribution, including possible account switches, without new identity links. Missing visitor identity and unlinked installs remain unattributable.</p>
             <p>Reviews can be of any card: the facts carry no card or deck identity, so neither activation nor seven-day study measures retention in the installed deck. Review days are UTC dates. Follow-up can extend past the selected range end, up to the report observation time.</p>
             <p>Client platform selects the acquisition click and all its outcomes; without web the cohort is empty. Independent server-install coverage has no acquisition platform and ignores that filter. Country and app interface language select the click actor using the shared person filters; independent identified traffic and install coverage use their own actors, and cookieless coverage uses each row&rsquo;s country and language.</p>
             <p>The delisted test deck and the shared test-account, admin, excluded-actor and automation rules are excluded from the cohort and its study actors. Cookieless coverage has no actor, so only its test-deck, automated-client and scraper-fleet rules can reach it. Historical facts are read directly.</p>

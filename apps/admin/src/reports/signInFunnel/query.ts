@@ -8,7 +8,7 @@ import {
   buildExcludedActorSqlLines,
 } from "../../filters/filterSql";
 import { escapeSqlStringLiteral } from "../../sql";
-import { catalogInstallConversionWindowDays } from "../catalogInstallFunnel/query";
+import { funnelConversionWindowDays } from "../funnels/funnelConversionWindow";
 import {
   platformFunnelGroupByDimensionId,
   unresolvedFunnelGroupKey,
@@ -73,8 +73,8 @@ export function buildSignInFunnelSql(
   const from = laterCalendarDate(selectedFrom, signInFunnelStartDate);
   const rangeStartSql = `(${escapeSqlStringLiteral(from)}::date)::timestamp AT TIME ZONE 'UTC'`;
   const rangeEndSql = `(${escapeSqlStringLiteral(to)}::date + INTERVAL '1 day')::timestamp AT TIME ZONE 'UTC'`;
-  const windowEndSql = `(${escapeSqlStringLiteral(to)}::date + INTERVAL '${catalogInstallConversionWindowDays + 1} days')::timestamp AT TIME ZONE 'UTC'`;
-  const windowSql = `INTERVAL '${catalogInstallConversionWindowDays} days'`;
+  const windowEndSql = `(${escapeSqlStringLiteral(to)}::date + INTERVAL '${funnelConversionWindowDays + 1} days')::timestamp AT TIME ZONE 'UTC'`;
+  const windowSql = `INTERVAL '${funnelConversionWindowDays} days'`;
   const groupKeySql = groupByDimension === null
     ? "'all'::text"
     : `COALESCE(${groupByDimension.buildGroupKeySql(filters)}, ${escapeSqlStringLiteral(unresolvedFunnelGroupKey)})::text`;

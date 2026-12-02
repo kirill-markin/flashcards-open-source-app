@@ -6,7 +6,7 @@
 
 - [`routing.ts`](src/routing.ts) owns the routes; [`App.tsx`](src/App.tsx) owns the session, the shared filter selection and its URL, and the report loading.
 - `src/reports/<report>/` holds each report's SQL, usually `query.ts`, beside its section.
-- `src/filters/` is the shared filter bar: [`analyticsFilters.ts`](src/filters/analyticsFilters.ts) declares the fields each area offers, and [`filterSql.ts`](src/filters/filterSql.ts) their SQL.
+- `src/filters/` holds the shared filter bar, its [field definitions](src/filters/analyticsFilters.ts), [generic SQL predicates](src/filters/filterSql.ts), and [catalog attribution SQL](src/filters/catalogInstallSql.ts).
 - `src/users/` and `src/events/` are the inspection pages over the server-paged table in `src/table/`; `src/charts/` holds the chart primitives.
 
 ## Local development
