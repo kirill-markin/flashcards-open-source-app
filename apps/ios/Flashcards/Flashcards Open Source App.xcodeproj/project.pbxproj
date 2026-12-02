@@ -1144,7 +1144,7 @@
 			repositoryURL = "https://github.com/getsentry/sentry-cocoa.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 9.35.0;
+				minimumVersion = 9.36.0;
 			};
 			traits = (
 			);
