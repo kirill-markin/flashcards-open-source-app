@@ -80,7 +80,9 @@ struct CloudNativeSignInOptions: View {
                 guard self.store.cloudSignInAttempt.id == id,
                       !isRequestCancellationError(error: error) else { return }
                 self.metadataError = aiSettingsLocalized("settings.account.cloudSignIn.freshAttempt", "Sign-in did not finish. Start again to continue.")
-                self.store.presentTechnicalError(error)
+                if isSilentlyIgnorableNetworkTransportFailure(error: error) == false {
+                    self.store.presentTechnicalError(error)
+                }
             }
         }
     }
