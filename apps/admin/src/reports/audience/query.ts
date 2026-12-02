@@ -1,9 +1,9 @@
 import { runAdminQuery, type AdminQueryRow } from "../../adminApi";
 import type { AdminAppConfig } from "../../config";
 import type { AnalyticsFilterState } from "../../filters/analyticsFilters";
+import { buildCatalogAttributionFiltersSql } from "../../filters/catalogInstallSql";
 import {
   buildAppUiLanguagesFilterSql,
-  buildCatalogAttributionFiltersSql,
   buildConnectionCountriesFilterSql,
   buildConnectionCountrySamplesSql,
   buildEventPlatformsFilterSql,

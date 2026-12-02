@@ -735,7 +735,7 @@ final class ProgressReviewSchedulePendingOverlayTests: ProgressStoreTestCase {
             try outbox.rebasePendingCardReviewEligibility(
                 workspaceId: fixture.workspaceId, cardId: fixture.card.cardId, isReviewable: false
             )
-            try outbox.recordReviewScheduleChange(workspaceId: fixture.workspaceId)
+            try fixture.database.workspaceSyncStateStore.recordReviewScheduleChange(workspaceId: fixture.workspaceId)
         }
         _ = try fixture.database.editCard(
             workspaceId: fixture.workspaceId, cardId: third.cardId,
@@ -747,7 +747,7 @@ final class ProgressReviewSchedulePendingOverlayTests: ProgressStoreTestCase {
         XCTAssertEqual(store.reviewScheduleSnapshot?.usesUserWideLocalOverlay, true)
         XCTAssertEqual(store.progressReviewScheduleServerBaseCache?.serverBase.totalCards, 3)
 
-        try outbox.requireCardStatusHydration(workspaceId: fixture.workspaceId)
+        try fixture.database.workspaceSyncStateStore.requireCardStatusHydration(workspaceId: fixture.workspaceId)
         try store.publishReviewScheduleSnapshot(scopeKey: fixture.scheduleScopeKey)
         XCTAssertEqual(store.reviewScheduleSnapshot?.schedule.totalCards, 3)
         XCTAssertEqual(store.progressReviewScheduleServerBaseCache?.hasValidatedLocalOverlay, false)
@@ -768,7 +768,7 @@ final class ProgressReviewSchedulePendingOverlayTests: ProgressStoreTestCase {
         let session = try XCTUnwrap(store.activeProgressCloudSession(scopeKey: fixture.progressScopeKey))
         await store.refreshProgressReviewScheduleServerBase(scopeKey: fixture.scheduleScopeKey, linkedSession: session)
 
-        try fixture.database.outboxStore.recordReviewScheduleChange(workspaceId: fixture.workspaceId)
+        try fixture.database.workspaceSyncStateStore.recordReviewScheduleChange(workspaceId: fixture.workspaceId)
         store.handleReviewScheduleLocalCardStateDidChange(now: fixture.now)
         XCTAssertEqual(store.reviewScheduleSnapshot?.schedule.totalCards, 3)
         XCTAssertEqual(store.progressReviewScheduleServerBaseCache?.hasValidatedLocalOverlay, false)
@@ -789,14 +789,14 @@ final class ProgressReviewSchedulePendingOverlayTests: ProgressStoreTestCase {
         defer { fixture.context.tearDown() }
         let store = fixture.context.store
         let service = fixture.context.cloudSyncService
-        let outbox = fixture.database.outboxStore
+        let syncState = fixture.database.workspaceSyncStateStore
         let trigger = CloudSyncTrigger(
             source: .polling, now: fixture.now, extendsFastPolling: false, allowsVisibleChangeBanner: false,
             surfacesGlobalErrorMessage: false, capturesTechnicalFailures: false
         )
 
-        try outbox.markRemoteCardRefreshPending(workspaceId: fixture.workspaceId, reviewScheduleImpact: true)
-        let token = try XCTUnwrap(outbox.pendingRemoteCardRefreshToken(workspaceId: fixture.workspaceId))
+        try syncState.markRemoteCardRefreshPending(workspaceId: fixture.workspaceId, reviewScheduleImpact: true)
+        let token = try XCTUnwrap(syncState.pendingRemoteCardRefreshToken(workspaceId: fixture.workspaceId))
         let initialCallCount = service.loadProgressReviewScheduleCallCount
         service.loadProgressReviewScheduleError = URLError(.notConnectedToInternet)
         await store.handleProgressSyncCompletion(now: fixture.now, syncResult: .noChanges)
@@ -812,9 +812,9 @@ final class ProgressReviewSchedulePendingOverlayTests: ProgressStoreTestCase {
         XCTAssertEqual(service.loadProgressReviewScheduleCallCount, initialCallCount + 2)
         XCTAssertEqual(store.reviewScheduleSnapshot?.schedule.totalCards, 2)
         XCTAssertEqual(store.reviewScheduleSnapshot?.sourceState, .serverBase)
-        XCTAssertEqual(try outbox.pendingRemoteCardRefreshToken(workspaceId: fixture.workspaceId), token)
+        XCTAssertEqual(try syncState.pendingRemoteCardRefreshToken(workspaceId: fixture.workspaceId), token)
 
-        try outbox.markRemoteCardRefreshPending(workspaceId: fixture.workspaceId, reviewScheduleImpact: false)
+        try syncState.markRemoteCardRefreshPending(workspaceId: fixture.workspaceId, reviewScheduleImpact: false)
         try await store.applySyncResultWithoutBlockingReset(syncResult: .noChanges, now: fixture.now, trigger: trigger)
         XCTAssertEqual(service.loadProgressReviewScheduleCallCount, initialCallCount + 2)
         XCTAssertEqual(store.reviewScheduleSnapshot?.schedule.totalCards, 2)
@@ -942,7 +942,7 @@ final class ProgressReviewSchedulePendingOverlayTests: ProgressStoreTestCase {
         )
         try fixture.database.core.inTransaction {
             try fixture.database.deleteOutboxEntries(operationIds: outboxEntries.map(\.operationId))
-            try fixture.database.outboxStore.recordReviewScheduleChange(workspaceId: fixture.workspaceId)
+            try fixture.database.workspaceSyncStateStore.recordReviewScheduleChange(workspaceId: fixture.workspaceId)
         }
         if allowsImmediateRefresh == false {
             fixture.context.store.updateCurrentVisibleTab(tab: .library)

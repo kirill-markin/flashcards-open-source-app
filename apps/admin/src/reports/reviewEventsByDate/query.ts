@@ -8,9 +8,9 @@ import type {
 } from "../../adminApi";
 import type { AdminAppConfig } from "../../config";
 import type { AnalyticsFilterState } from "../../filters/analyticsFilters";
+import { buildCatalogAttributionFiltersSql } from "../../filters/catalogInstallSql";
 import {
   buildAppUiLanguagesFilterSql,
-  buildCatalogAttributionFiltersSql,
   buildConnectionCountriesFilterSql,
   buildEventPlatformsFilterSql,
   buildExcludedActorSqlLines,

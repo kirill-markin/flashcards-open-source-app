@@ -290,7 +290,7 @@ extension FlashcardsStore {
         do {
             let database = try requireLocalDatabase(database: self.database)
             let workspaceIds = try self.loadCanonicalProgressWorkspaceIds(database: database)
-            let changeTokens = try database.outboxStore.loadReviewScheduleChangeTokens(
+            let changeTokens = try database.workspaceSyncStateStore.loadReviewScheduleChangeTokens(
                 workspaceIds: workspaceIds
             )
             let serverBase = try await self.loadProgressReviewScheduleServerBaseWithSessionRecovery(

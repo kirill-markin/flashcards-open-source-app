@@ -169,7 +169,7 @@ extension CloudSyncRunner {
                         canonicalEligibility: canonicalEligibility
                     )
                     if acknowledgedReviewScheduleImpactingCount > 0 {
-                        try self.database.outboxStore.recordReviewScheduleChange(workspaceId: workspaceId)
+                        try self.database.workspaceSyncStateStore.recordReviewScheduleChange(workspaceId: workspaceId)
                     }
                 }
                 acknowledgedOperationCount += acknowledgedResults.count
@@ -204,7 +204,7 @@ extension CloudSyncRunner {
             let hasUnpulledHotChange = (result.resultingHotChangeId ?? 0) > cursor
             if !hasUnpulledHotChange {
                 // A losing or replayed edit can refer to a hot row this device already consumed.
-                try outbox.requireCardStatusHydration(workspaceId: workspaceId)
+                try self.database.workspaceSyncStateStore.requireCardStatusHydration(workspaceId: workspaceId)
             }
             if let isReviewable = canonicalEligibility[cardId] {
                 // The read took place after every operation in this batch.

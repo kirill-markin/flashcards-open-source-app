@@ -8,12 +8,6 @@ private struct LocalSyncDiagnosticsAppLocalSettingsRow: Hashable {
     let cloudState: String
 }
 
-private struct LocalSyncDiagnosticsSyncStateRow: Hashable {
-    let hotCursor: Int64
-    let reviewCursor: Int64
-    let hotStateHydrated: Bool
-}
-
 private struct LocalSyncDiagnosticsCardTextRow: Hashable {
     let frontText: String
     let backText: String
@@ -53,7 +47,7 @@ extension LocalDatabase {
         latestSyncError: String?
     ) throws -> LocalSyncDiagnosticsSnapshot {
         let appLocalSettings = try self.loadLocalSyncDiagnosticsAppLocalSettings()
-        let syncState = try self.loadLocalSyncDiagnosticsSyncState(workspaceId: workspaceId)
+        let syncState = try self.workspaceSyncStateStore.loadSyncStateForDiagnostics(workspaceId: workspaceId)
         let activeCards = try self.loadLocalSyncDiagnosticsActiveCardTexts(workspaceId: workspaceId)
         let referencedMediaAssetIds = localSyncDiagnosticsReferencedMediaAssetIds(cardTexts: activeCards)
         let activeMediaAssets = try self.loadLocalSyncDiagnosticsActiveMediaAssets(workspaceId: workspaceId)
@@ -200,29 +194,6 @@ extension LocalDatabase {
         }
 
         return row
-    }
-
-    private func loadLocalSyncDiagnosticsSyncState(workspaceId: String) throws -> LocalSyncDiagnosticsSyncStateRow? {
-        let rows = try self.core.query(
-            sql: """
-            SELECT
-                last_applied_hot_change_id,
-                last_applied_review_sequence_id,
-                has_hydrated_hot_state
-            FROM sync_state
-            WHERE workspace_id = ?
-            LIMIT 1
-            """,
-            values: [.text(workspaceId)]
-        ) { statement in
-            LocalSyncDiagnosticsSyncStateRow(
-                hotCursor: DatabaseCore.columnInt64(statement: statement, index: 0),
-                reviewCursor: DatabaseCore.columnInt64(statement: statement, index: 1),
-                hotStateHydrated: DatabaseCore.columnInt64(statement: statement, index: 2) != 0
-            )
-        }
-
-        return rows.first
     }
 
     private func loadLocalSyncDiagnosticsActiveCardTexts(workspaceId: String) throws -> [LocalSyncDiagnosticsCardTextRow] {
