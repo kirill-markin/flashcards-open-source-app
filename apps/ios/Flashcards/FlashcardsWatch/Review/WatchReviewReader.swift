@@ -47,7 +47,7 @@ actor WatchReviewReader {
             }
             return WatchReviewSnapshot(
                 workspaceId: workspaceId,
-                remoteCardRefreshToken: try database.outboxStore.pendingRemoteCardRefreshToken(workspaceId: workspaceId),
+                remoteCardRefreshToken: try database.workspaceSyncStateStore.pendingRemoteCardRefreshToken(workspaceId: workspaceId),
                 resolvedReviewQuery: resolvedReviewQuery,
                 reviewHead: try database.loadReviewHead(
                     workspaceId: workspaceId,

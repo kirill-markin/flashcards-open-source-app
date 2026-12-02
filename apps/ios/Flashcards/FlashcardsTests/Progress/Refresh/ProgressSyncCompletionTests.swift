@@ -176,7 +176,7 @@ final class ProgressSyncCompletionTests: ProgressStoreTestCase {
             generatedAt: "2026-04-18T12:01:00.000Z"
         )
 
-        try database.outboxStore.recordReviewScheduleChange(workspaceId: workspace.workspaceId)
+        try database.workspaceSyncStateStore.recordReviewScheduleChange(workspaceId: workspace.workspaceId)
         await context.store.handleProgressSyncCompletion(
             now: now,
             syncResult: CloudSyncResult(
@@ -245,8 +245,8 @@ final class ProgressSyncCompletionTests: ProgressStoreTestCase {
         context.store.updateCurrentVisibleTab(tab: .library)
 
         let cachedChangeTokens = context.store.progressReviewScheduleServerBaseCache?.changeTokens
-        try database.outboxStore.recordReviewScheduleChange(workspaceId: workspace.workspaceId)
-        try database.outboxStore.markRemoteCardRefreshPending(workspaceId: workspace.workspaceId, reviewScheduleImpact: true)
+        try database.workspaceSyncStateStore.recordReviewScheduleChange(workspaceId: workspace.workspaceId)
+        try database.workspaceSyncStateStore.markRemoteCardRefreshPending(workspaceId: workspace.workspaceId, reviewScheduleImpact: true)
 
         await context.store.handleProgressSyncCompletion(
             now: now,

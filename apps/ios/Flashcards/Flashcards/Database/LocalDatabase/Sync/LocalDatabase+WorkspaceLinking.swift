@@ -188,7 +188,8 @@ extension LocalDatabase {
     private func makeWorkspaceShellStore() -> WorkspaceShellStore {
         WorkspaceShellStore(
             core: self.core,
-            workspaceSettingsStore: self.workspaceSettingsStore
+            workspaceSettingsStore: self.workspaceSettingsStore,
+            workspaceSyncStateStore: self.workspaceSyncStateStore
         )
     }
 

@@ -15,6 +15,7 @@ import {
   buildHashedVisitorDayRangeSqlLines,
   buildHashedVisitorDaySql,
 } from "../funnels/funnelAudienceSql";
+import { funnelConversionWindowDays } from "../funnels/funnelConversionWindow";
 import {
   assertIsString,
   assertValidDateRange,
@@ -23,7 +24,6 @@ import {
 } from "../reportValues";
 
 export const catalogInstallFunnelReportLabel = "Deck page to install funnel";
-export const catalogInstallConversionWindowDays = 7;
 export const catalogInstallActivationWindowHours = 24;
 
 /**
@@ -152,8 +152,8 @@ export function buildCatalogInstallFunnelSql(filters: AnalyticsFilterState): str
   const rangeStartSql = `(${escapeSqlStringLiteral(selectedFrom)}::date)::timestamp AT TIME ZONE 'UTC'`;
   const coverageStartSql = `(${escapeSqlStringLiteral(from)}::date)::timestamp AT TIME ZONE 'UTC'`;
   const rangeEndSql = `(${escapeSqlStringLiteral(to)}::date + INTERVAL '1 day')::timestamp AT TIME ZONE 'UTC'`;
-  const followUpEndSql = `(${escapeSqlStringLiteral(to)}::date + INTERVAL '${catalogInstallConversionWindowDays + 1} days')::timestamp AT TIME ZONE 'UTC'`;
-  const repeatWindowSql = `INTERVAL '${catalogInstallConversionWindowDays} days'`;
+  const followUpEndSql = `(${escapeSqlStringLiteral(to)}::date + INTERVAL '${funnelConversionWindowDays + 1} days')::timestamp AT TIME ZONE 'UTC'`;
+  const repeatWindowSql = `INTERVAL '${funnelConversionWindowDays} days'`;
   const activationWindowSql = `INTERVAL '${catalogInstallActivationWindowHours} hours'`;
   const platformSql = "COALESCE(site_row.platform, 'unattributed')";
 

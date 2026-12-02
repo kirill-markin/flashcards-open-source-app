@@ -189,6 +189,7 @@
 				Database/Sync/PublicSyncConflictRepairer.swift,
 				Database/Sync/SyncApplier.swift,
 				Database/Sync/WorkspaceOutboxRewriter.swift,
+				Database/Sync/WorkspaceSyncStateStore.swift,
 				Database/Workspace/WorkspaceForker.swift,
 				Database/Workspace/WorkspaceIdentityForking.swift,
 				Database/Workspace/WorkspaceLocalTypes.swift,
@@ -1144,7 +1145,7 @@
 			repositoryURL = "https://github.com/getsentry/sentry-cocoa.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 9.35.0;
+				minimumVersion = 9.36.0;
 			};
 			traits = (
 			);

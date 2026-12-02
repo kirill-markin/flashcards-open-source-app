@@ -11,7 +11,7 @@ import {
   buildTrustedActorRowsFilterSql,
 } from "../../filters/filterSql";
 import { escapeSqlStringLiteral } from "../../sql";
-import { catalogInstallConversionWindowDays } from "../catalogInstallFunnel/query";
+import { funnelConversionWindowDays } from "../funnels/funnelConversionWindow";
 import {
   platformFunnelGroupByDimensionId,
   unresolvedFunnelGroupKey,
@@ -274,8 +274,8 @@ export function buildFirstLaunchFunnelSql(
   const from = laterCalendarDate(selectedFrom, firstLaunchFunnelStartDate);
   const rangeStartSql = `(${escapeSqlStringLiteral(from)}::date)::timestamp AT TIME ZONE 'UTC'`;
   const rangeEndSql = `(${escapeSqlStringLiteral(to)}::date + INTERVAL '1 day')::timestamp AT TIME ZONE 'UTC'`;
-  const stepWindowEndSql = `(${escapeSqlStringLiteral(to)}::date + INTERVAL '${catalogInstallConversionWindowDays + 1} days')::timestamp AT TIME ZONE 'UTC'`;
-  const windowSql = `INTERVAL '${catalogInstallConversionWindowDays} days'`;
+  const stepWindowEndSql = `(${escapeSqlStringLiteral(to)}::date + INTERVAL '${funnelConversionWindowDays + 1} days')::timestamp AT TIME ZONE 'UTC'`;
+  const windowSql = `INTERVAL '${funnelConversionWindowDays} days'`;
   // Every count is grouped, always: with no dimension the key is one literal, so the shape of the
   // query is the same whichever way the field is set and `None` is simply one group of everybody.
   // `::text` on both branches, deliberately rather than by default: the key is also the `GROUP BY`

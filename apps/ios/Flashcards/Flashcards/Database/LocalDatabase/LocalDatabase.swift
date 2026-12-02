@@ -23,6 +23,7 @@ final class LocalDatabase {
     let outboxStore: OutboxStore
     let syncApplier: SyncApplier
     let workspaceSettingsStore: WorkspaceSettingsStore
+    let workspaceSyncStateStore: WorkspaceSyncStateStore
 
     convenience init() throws {
         try self.init(core: DatabaseCore())
@@ -46,6 +47,7 @@ final class LocalDatabase {
         self.outboxStore = OutboxStore(core: core)
         self.syncApplier = SyncApplier(core: core)
         self.workspaceSettingsStore = WorkspaceSettingsStore(core: core)
+        self.workspaceSyncStateStore = WorkspaceSyncStateStore(core: core)
     }
 
     func close() throws {
