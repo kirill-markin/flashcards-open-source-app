@@ -19,14 +19,15 @@
     <string name="review_hard_answer_reminder_body">Jika anda tidak tahu jawapannya, pilih “Ulang”. Pilih “Sukar” hanya jika anda tahu jawapannya tetapi sukar mengingatinya.</string>
     <string name="review_ok">OK</string>
     <string name="review_empty_no_cards_title">Belum ada kad</string>
-    <string name="review_empty_no_cards_body">Buat kad atau gunakan AI untuk memulakan sesi belajar pertama anda.</string>
-    <string name="review_empty_filter_title">Tiada kad dalam penapis ini</string>
-    <string name="review_empty_filter_body">Tiada kad untuk diulang kaji dalam penapis ini buat masa ini. Kembali ke semua kad atau tambah bahan belajar.</string>
-    <string name="review_empty_complete_title">Sesi selesai</string>
-    <string name="review_empty_complete_body">Anda sudah selesai buat masa ini. Tambah bahan belajar atau kembali apabila ada lagi kad untuk diulang kaji.</string>
-    <string name="review_create_card">Buat kad</string>
-    <string name="review_create_with_ai">Buat dengan AI</string>
-    <string name="review_switch_to_all_cards">Tukar kepada semua kad</string>
+    <string name="review_empty_nothing_due_title">Tiada kad untuk diulang kaji</string>
+    <string name="review_empty_nothing_due_in_filter_title">Tiada kad untuk diulang kaji dalam %1$s</string>
+    <string name="review_empty_next_due">Ulang kaji seterusnya: %1$s</string>
+    <string name="review_create_cards_with_ai">Buat kad dengan AI</string>
+    <string name="review_browse_public_decks">Semak imbas dek awam</string>
+    <string name="review_create_card_manually">Buat kad secara manual</string>
+    <plurals name="review_empty_review_all_cards">
+        <item quantity="other">Ulang kaji semua kad · %1$d kad sedia diulang kaji</item>
+    </plurals>
     <string name="review_leaderboard_shortcut_content_description">Buka papan kedudukan</string>
     <string name="review_leaderboard_shortcut_rank_content_description">Buka papan kedudukan. Kedudukan terbaik %1$d.</string>
     <string name="review_progress_badge_reviewed_today">Diulang kaji hari ini</string>

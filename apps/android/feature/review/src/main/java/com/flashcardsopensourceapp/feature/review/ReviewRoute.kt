@@ -99,7 +99,7 @@ fun ReviewRoute(
     onOpenTagManagement: () -> Unit,
     onCreateCard: () -> Unit,
     onCreateCardWithAi: () -> Unit,
-    onSwitchToAllCards: () -> Unit,
+    onBrowsePublicDecks: () -> Unit,
     onLoadManagedMediaFile: suspend (String) -> ReviewMediaAssetFile,
     onLoadManagedMediaDownloadUrl: suspend (String) -> MediaAssetDownloadUrl,
     onConsumeRelocationTarget: (String?, Boolean) -> ReviewRelocationTarget?,
@@ -287,7 +287,7 @@ fun ReviewRoute(
         return true
     }
     // The loaded session names the previous filter until Room emits the next one, so the title names the choice.
-    fun selectFilterFromSheet(
+    fun applyReviewFilterSelection(
         openingWorkspaceId: String,
         openingSelection: ReviewFilter,
         selection: ReviewFilter
@@ -323,7 +323,7 @@ fun ReviewRoute(
         )
         val openingWorkspaceId: String = transaction.workspaceId ?: return
         if (transaction.draftSelection != transaction.openingSelection) {
-            selectFilterFromSheet(
+            applyReviewFilterSelection(
                 openingWorkspaceId = openingWorkspaceId,
                 openingSelection = transaction.openingSelection,
                 selection = transaction.draftSelection
@@ -340,7 +340,7 @@ fun ReviewRoute(
             draftSelection = selection
         )
         if (selection != transaction.openingSelection) {
-            selectFilterFromSheet(
+            applyReviewFilterSelection(
                 openingWorkspaceId = openingWorkspaceId,
                 openingSelection = transaction.openingSelection,
                 selection = selection
@@ -528,6 +528,9 @@ fun ReviewRoute(
             appliedFilterTitle = null
         }
     }
+    val isEmptyFilterPending = uiState.preparedCurrentCard == null &&
+        (uiState.isRequestedFilterSessionPending ||
+            appliedFilterTitle?.let { isAppliedReviewFilterTitleCurrent(applied = it, uiState = uiState) } == true)
 
     Scaffold(
         topBar = {
@@ -589,7 +592,7 @@ fun ReviewRoute(
                 }
         ) {
             ReviewContent(
-                uiState = uiState,
+                uiState = if (isEmptyFilterPending) uiState.copy(isLoading = true, emptyState = null) else uiState,
                 widgetAnswerRequestId = widgetAnswerRequestId,
                 isCurrentWidgetRevealRequest = isCurrentWidgetRevealRequest,
                 onWidgetAnswerPositioned = onWidgetAnswerPositioned,
@@ -598,7 +601,16 @@ fun ReviewRoute(
                 onOpenCurrentCardWithAi = onOpenCurrentCardWithAi,
                 onCreateCard = onCreateCard,
                 onCreateCardWithAi = onCreateCardWithAi,
-                onSwitchToAllCards = onSwitchToAllCards,
+                onBrowsePublicDecks = onBrowsePublicDecks,
+                onSwitchToAllCards = {
+                    uiState.sessionWorkspaceId?.let { openingWorkspaceId ->
+                        applyReviewFilterSelection(
+                            openingWorkspaceId = openingWorkspaceId,
+                            openingSelection = uiState.requestedFilter,
+                            selection = ReviewFilter.AllCards
+                        )
+                    }
+                },
                 reviewImagePreparer = reviewImagePreparer,
                 reviewAudioPlayback = reviewAudioPlayback,
                 onLoadManagedMediaDownloadUrl = onLoadManagedMediaDownloadUrl,
@@ -635,7 +647,7 @@ fun ReviewRoute(
                             workspaceId = workspaceId,
                             openingFilter = uiState.requestedFilter,
                             tag = tag,
-                            currentFilterLabel = reviewTagFilterDialogCurrentFilterLabel(
+                            currentFilterLabel = reviewFilterScopeLabel(
                                 selectedFilter = uiState.selectedFilter,
                                 selectedFilterTitle = uiState.selectedFilterTitle,
                                 locale = currentResourceLocale(resources = context.resources)

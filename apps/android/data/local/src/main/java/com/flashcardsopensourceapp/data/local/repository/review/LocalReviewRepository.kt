@@ -135,7 +135,10 @@ class LocalReviewRepository(
                         snapshot = makeEmptyReviewSessionSnapshot(
                             nowMillis = System.currentTimeMillis()
                         ),
-                        countedCardVersions = emptySet()
+                        countedCardVersions = emptySet(),
+                        workspaceHasCards = false,
+                        recoveryDueCount = 0,
+                        nextRefreshAtMillis = null
                     )
                 )
             }
@@ -208,8 +211,31 @@ class LocalReviewRepository(
             ).distinct()
 
         return database.invalidationTracker.createFlow("cards", "card_tags", "tags").map {
-            // The count and card versions must agree even if a rating commits between reads.
+            // The counts and card versions must agree even if a rating commits between reads.
             val rows: BoundedReviewRows = database.withTransaction {
+                val dueCount: ReviewDueBadgeCountRow = observeReviewDueCountRow(
+                    database = database,
+                    workspaceId = queryBase.workspaceId,
+                    nowMillis = nowMillis,
+                    predicate = queryBase.predicate
+                ).first()
+                val workspaceDueCount = if (dueCount.dueCount == 0 &&
+                    queryBase.predicate.tagPredicate != ReviewTagPredicate.None
+                ) {
+                    database.reviewCountDao().observeReviewDueBadgeCount(
+                        workspaceId = queryBase.workspaceId,
+                        nowMillis = nowMillis
+                    ).first()
+                } else {
+                    null
+                }
+                val totalCount = observeReviewTotalCount(
+                    database = database,
+                    workspaceId = queryBase.workspaceId,
+                    predicate = queryBase.predicate
+                ).first()
+                val workspaceHasCards = totalCount > 0 || (workspaceDueCount?.dueCount ?: 0) > 0 ||
+                    database.reviewCountDao().observeLiveCardCount(workspaceId = queryBase.workspaceId).first() > 0
                 BoundedReviewRows(
                     queueCards = observeActiveReviewQueue(
                         database = database,
@@ -218,17 +244,10 @@ class LocalReviewRepository(
                         predicate = queryBase.predicate,
                         limit = queueLoadLimit
                     ).first(),
-                    dueCount = observeReviewDueCountRow(
-                        database = database,
-                        workspaceId = queryBase.workspaceId,
-                        nowMillis = nowMillis,
-                        predicate = queryBase.predicate
-                    ).first(),
-                    totalCount = observeReviewTotalCount(
-                        database = database,
-                        workspaceId = queryBase.workspaceId,
-                        predicate = queryBase.predicate
-                    ).first(),
+                    dueCount = dueCount,
+                    workspaceDueCount = workspaceDueCount,
+                    workspaceHasCards = workspaceHasCards,
+                    totalCount = totalCount,
                     trackedCards = observeTrackedReviewCards(
                         database = database,
                         workspaceId = queryBase.workspaceId,
@@ -307,7 +326,13 @@ class LocalReviewRepository(
                 workspaceId = queryBase.workspaceId,
                 queryInputs = inputs,
                 snapshot = snapshot,
-                countedCardVersions = countedCardVersions
+                countedCardVersions = countedCardVersions,
+                workspaceHasCards = rows.workspaceHasCards,
+                recoveryDueCount = rows.workspaceDueCount?.dueCount ?: 0,
+                nextRefreshAtMillis = listOfNotNull(
+                    rows.dueCount.nextDueAtMillis,
+                    rows.workspaceDueCount?.nextDueAtMillis
+                ).minOrNull()
             )
         }
     }
@@ -958,6 +983,8 @@ class LocalReviewRepository(
 private data class BoundedReviewRows(
     val queueCards: List<CardWithRelations>,
     val dueCount: ReviewDueBadgeCountRow,
+    val workspaceDueCount: ReviewDueBadgeCountRow?,
+    val workspaceHasCards: Boolean,
     val totalCount: Int,
     val trackedCards: List<CardWithRelations>
 )

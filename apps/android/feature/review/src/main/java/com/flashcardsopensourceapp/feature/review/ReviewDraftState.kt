@@ -91,6 +91,15 @@ internal fun displayedReviewRemainingCount(
     return observed.sessionSnapshot.dueCount - unreflectedRatings.count(observed.result.countedCardVersions::contains)
 }
 
+internal fun ObservedReviewSessionState.isSettledFilteredEmpty(draft: ReviewDraftState): Boolean {
+    val inputs = result.queryInputs ?: return false
+    return !sessionSnapshot.isLoading &&
+        requestedFilter == draft.requestedFilter &&
+        sessionSnapshot.selectedFilter != ReviewFilter.AllCards &&
+        sessionSnapshot.dueCount == 0 &&
+        unreflectedReviewRatings(state = draft, observedRevision = inputs.ratingRevision).isEmpty()
+}
+
 internal data class ObservedReviewSessionSignature(
     val requestedFilter: ReviewFilter,
     val selectedFilter: ReviewFilter,

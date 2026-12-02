@@ -50,6 +50,7 @@ import com.flashcardsopensourceapp.feature.cards.cardEditorFrontTextFieldTag
 import com.flashcardsopensourceapp.feature.cards.cardEditorSaveButtonTag
 import com.flashcardsopensourceapp.feature.cards.cardTagsAddButtonTag
 import com.flashcardsopensourceapp.feature.cards.cardTagsInputFieldTag
+import com.flashcardsopensourceapp.feature.cards.catalogScreenTag
 import com.flashcardsopensourceapp.feature.cards.libraryCardsRowTag
 import com.flashcardsopensourceapp.feature.cards.libraryDecksRowTag
 import com.flashcardsopensourceapp.feature.cards.libraryExportAnkiRowTag
@@ -65,8 +66,12 @@ import com.flashcardsopensourceapp.feature.review.reviewAiCardButtonTag
 import com.flashcardsopensourceapp.feature.review.reviewCurrentCardFrontContentTag
 import com.flashcardsopensourceapp.feature.review.reviewEditBackCardButtonTag
 import com.flashcardsopensourceapp.feature.review.reviewEditCardButtonTag
+import com.flashcardsopensourceapp.feature.review.reviewEmptyBrowsePublicDecksButtonTag
+import com.flashcardsopensourceapp.feature.review.reviewEmptyCreateManuallyButtonTag
+import com.flashcardsopensourceapp.feature.review.reviewEmptyCreateWithAiButtonTag
 import com.flashcardsopensourceapp.feature.review.reviewEmptyStateContentTag
 import com.flashcardsopensourceapp.feature.review.reviewEmptyStateTag
+import com.flashcardsopensourceapp.feature.review.reviewEmptyStateTitleTag
 import com.flashcardsopensourceapp.feature.review.reviewFilterButtonTag
 import com.flashcardsopensourceapp.feature.review.reviewFilterAllCardsOptionTag
 import com.flashcardsopensourceapp.feature.review.reviewFilterSheetTag
@@ -210,8 +215,10 @@ class MainActivityTest : FirebaseAppInstrumentationTimeoutTest() {
         waitForCardsEmptyState()
 
         openReviewTabAndAssertEmptyState()
-        composeRule.onNodeWithText("Create card").fetchSemanticsNode()
-        composeRule.onNodeWithText("Create with AI").fetchSemanticsNode()
+        composeRule.onNodeWithTag(reviewEmptyCreateManuallyButtonTag).assertIsDisplayed()
+        composeRule.onNodeWithTag(reviewEmptyCreateWithAiButtonTag).assertIsDisplayed()
+        composeRule.onNodeWithTag(reviewEmptyBrowsePublicDecksButtonTag).performClick()
+        waitForTagToExist(tag = catalogScreenTag)
     }
 
     @Test
@@ -219,7 +226,7 @@ class MainActivityTest : FirebaseAppInstrumentationTimeoutTest() {
         waitForCardsEmptyState()
 
         openReviewTabAndAssertEmptyState()
-        composeRule.onNodeWithText("Create card").performClick()
+        composeRule.onNodeWithTag(reviewEmptyCreateManuallyButtonTag).performClick()
         composeRule.onNodeWithText("New card").fetchSemanticsNode()
         tapVisibleBackButton()
         openReviewTabAndAssertEmptyState()
@@ -230,7 +237,7 @@ class MainActivityTest : FirebaseAppInstrumentationTimeoutTest() {
         waitForCardsEmptyState()
 
         openReviewTabAndAssertEmptyState()
-        composeRule.onNodeWithText("Create with AI").performClick()
+        composeRule.onNodeWithTag(reviewEmptyCreateWithAiButtonTag).performClick()
         assertAiConsentGateIsVisible()
     }
 
@@ -535,10 +542,10 @@ class MainActivityTest : FirebaseAppInstrumentationTimeoutTest() {
         composeRule.onNodeWithTag(reviewShowAnswerButtonTag).performClick()
         composeRule.onNodeWithTag(reviewRateGoodButtonTag).performClick()
 
-        composeRule.waitUntil(timeoutMillis = uiTimeoutMillis) {
-            composeRule.onAllNodesWithText("Session complete").fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithText("Session complete").fetchSemanticsNode()
+        waitForTagToExist(tag = reviewEmptyStateTitleTag)
+        composeRule.onNodeWithTag(reviewEmptyStateTitleTag).assertTextEquals(
+            composeRule.activity.getString(ReviewFeatureR.string.review_empty_nothing_due_title)
+        )
     }
 
     @Test
@@ -735,7 +742,9 @@ class MainActivityTest : FirebaseAppInstrumentationTimeoutTest() {
             composeRule.onAllNodesWithTag(reviewEmptyStateTag).fetchSemanticsNodes().isNotEmpty() &&
                 composeRule.onAllNodesWithTag(reviewEmptyStateContentTag).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("No cards yet").fetchSemanticsNode()
+        composeRule.onNodeWithTag(reviewEmptyStateTitleTag).assertTextEquals(
+            composeRule.activity.getString(ReviewFeatureR.string.review_empty_no_cards_title)
+        )
     }
 
     private fun openAiTabAndAssertConsentGate() {

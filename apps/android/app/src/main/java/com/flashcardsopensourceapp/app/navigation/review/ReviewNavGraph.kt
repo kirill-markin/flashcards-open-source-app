@@ -45,7 +45,6 @@ import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPermiss
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPermissionOutcome
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.data.local.ai.diagnostics.AiChatDiagnosticsLogger
-import com.flashcardsopensourceapp.data.local.model.review.ReviewFilter
 import com.flashcardsopensourceapp.data.local.notifications.ReviewNotificationsReconcileTrigger
 import com.flashcardsopensourceapp.data.local.notifications.StrictRemindersReconcileTrigger
 import com.flashcardsopensourceapp.feature.review.NotificationPermissionPromptContinueAction
@@ -258,7 +257,8 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
 
             val isPositioningWidgetAnswer = widgetRevealRequestId == widgetPresentation?.requestId &&
                 widgetPresentation?.needsAnswerPosition == true && widgetPresentation.cardId != null
-            LaunchedEffect(uiState.isLoading, isPositioningWidgetAnswer, uiState.preparedCurrentCard?.card?.cardId, uiState.emptyState) {
+            val isEmpty = uiState.emptyState != null
+            LaunchedEffect(uiState.isLoading, isPositioningWidgetAnswer, uiState.preparedCurrentCard?.card?.cardId, isEmpty) {
                 if (uiState.isLoading || isPositioningWidgetAnswer) {
                     return@LaunchedEffect
                 }
@@ -267,7 +267,7 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
                     // The next frame callback runs after the frame that first draws this card.
                     withFrameNanos { }
                     reviewViewModel.onReviewCardDrawn(shownCard = shownCard)
-                } else if (uiState.emptyState != null) {
+                } else if (isEmpty) {
                     reviewViewModel.onReviewEmptyStateDrawn()
                 }
             }
@@ -343,8 +343,10 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
                     appGraph.appHandoffCoordinator.requestCreateCardPrefill()
                     navigateToAiChat(navController = navController)
                 },
-                onSwitchToAllCards = {
-                    reviewViewModel.selectFilter(reviewFilter = ReviewFilter.AllCards)
+                onBrowsePublicDecks = {
+                    appGraph.appHandoffCoordinator.requestLibraryNavigation(
+                        target = LibraryNavigationTarget.CATALOG
+                    )
                 },
                 onLoadManagedMediaFile = reviewViewModel::loadManagedMediaFile,
                 onLoadManagedMediaDownloadUrl = reviewViewModel::loadManagedMediaDownloadUrl,
