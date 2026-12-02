@@ -69,6 +69,7 @@ function createRequestContext(transport: RequestContext["transport"]): RequestCo
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: true,
       firstReviewOnboardingCompleted: false,
+      firstCardAdditionOnboardingCompleted: false,
       analyticsConsent: null,
       productAnalyticsEnabled: null,
     },

@@ -1,6 +1,7 @@
-import type {
-  DatabaseExecutor,
-  WorkspaceDatabaseScope,
+import {
+  applyWorkspaceDatabaseScopeInExecutor,
+  type DatabaseExecutor,
+  type WorkspaceDatabaseScope,
 } from "../../database";
 import { getDatabaseErrorFields } from "../../database/transient";
 import type { AiChatRunClientDevice } from "../../productAnalytics/serverFacts/reviewAnswers";
@@ -100,7 +101,12 @@ async function readActiveChatRunClaimWithExecutor(
   executor: DatabaseExecutor,
   params: ChatRunClaimFenceParams,
   lock: "" | "FOR UPDATE OF run, session NOWAIT",
+  writeScope: WorkspaceDatabaseScope | undefined,
 ): Promise<AiChatRunClientDevice> {
+  const switchesWorkspace = writeScope !== undefined && writeScope.workspaceId !== params.workspaceId;
+  if (switchesWorkspace) {
+    await applyWorkspaceDatabaseScopeInExecutor(executor, params);
+  }
   const { rows } = await executor.query<ChatRunClientDeviceRow>(
     `SELECT run.client_platform, run.client_os_name, run.client_device_type
      FROM ai.chat_runs AS run
@@ -112,26 +118,31 @@ async function readActiveChatRunClaimWithExecutor(
      ${lock}`,
     [params.runId, params.sessionId, params.claimToken, params.userId, params.workspaceId],
   );
+  if (switchesWorkspace) {
+    await applyWorkspaceDatabaseScopeInExecutor(executor, writeScope);
+  }
   if (rows[0] === undefined) {
     throw new InactiveChatRunClaimError(params.runId);
   }
   return readChatRunClientDevice(rows[0]);
 }
 
-export async function assertActiveChatRunClaimWithoutRowLocksWithExecutor(
+export function readActiveChatRunClaimWithoutRowLocksWithExecutor(
   executor: DatabaseExecutor,
   params: ChatRunClaimFenceParams,
-): Promise<void> {
-  await readActiveChatRunClaimWithExecutor(executor, params, "");
+  writeScope?: WorkspaceDatabaseScope,
+): Promise<AiChatRunClientDevice> {
+  return readActiveChatRunClaimWithExecutor(executor, params, "", writeScope);
 }
 
 export async function lockActiveChatRunClaimNowaitWithExecutor(
   executor: DatabaseExecutor,
   params: ChatRunClaimFenceParams,
+  writeScope?: WorkspaceDatabaseScope,
 ): Promise<AiChatRunClientDevice> {
-  // Image generation and Stop can hold either chat row while the batch owns the workspace sync lock.
+  // Image generation and Stop can hold either chat row while this write owns the workspace sync lock.
   try {
-    return await readActiveChatRunClaimWithExecutor(executor, params, "FOR UPDATE OF run, session NOWAIT");
+    return await readActiveChatRunClaimWithExecutor(executor, params, "FOR UPDATE OF run, session NOWAIT", writeScope);
   } catch (error) {
     if (getDatabaseErrorFields(error).sqlState === "55P03") {
       throw new ChatRunClaimBusyError(params.runId);

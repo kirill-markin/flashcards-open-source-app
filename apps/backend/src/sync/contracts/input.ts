@@ -482,6 +482,8 @@ const syncBootstrapPushInputSchema = z.object({
       syncWriteEntitySchema.extend({
         entityType: z.literal("card"),
         action: z.literal("upsert"),
+        // A bootstrap snapshot can also be a copied card. Only the local creation outbox proves intent.
+        pendingUserAddition: z.literal(true).optional(),
         payload: cardBootstrapPushPayloadSchema,
       }),
       syncWriteEntitySchema.extend({

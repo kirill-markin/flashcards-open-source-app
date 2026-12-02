@@ -65,6 +65,7 @@ export function createDefaultAccountPreferences(): AccountPreferences {
     followSystemAppearance: false,
     reviewReactionAnimationsEnabled: true,
     firstReviewOnboardingCompleted: false,
+    firstCardAdditionOnboardingCompleted: false,
     analyticsConsent: null,
     productAnalyticsEnabled: null,
   };

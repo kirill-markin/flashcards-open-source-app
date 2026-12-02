@@ -554,6 +554,7 @@ function buildChatAgentToolContext(
         sqlContext,
         sql,
         dependencies.createToolDependencies(context),
+        context,
       ),
       listUserWorkspacesWithStatsForSelectedWorkspace:
         dependencies.listUserWorkspacesWithStatsForSelectedWorkspace,
@@ -723,6 +724,9 @@ async function executeSqlChatToolCall(
       sqlTelemetry: createSqlToolSuccessTelemetry(result.data, startedAt),
     };
   } catch (error) {
+    if (error instanceof InactiveChatRunClaimError) {
+      throw error;
+    }
     const failure = createSqlToolFailure(spec.name, sql, error, startedAt, undefined);
     return {
       output: failure.output,
@@ -834,7 +838,7 @@ export async function executeChatSandboxSqlCall(
     }
     const result = kind === "query"
       ? await runChatSqlQuery(sqlContext, parsed.sql, operationDependencies)
-      : await runChatSqlExecute(sqlContext, parsed.sql, operationDependencies);
+      : await runChatSqlExecute(sqlContext, parsed.sql, operationDependencies, claim);
     const output = createWholeSqlToolSuccessResult(toolName, {
       sql: parsed.sql,
       data: buildAgentSqlToolPayload(result.data, workspaceId),

@@ -41,6 +41,7 @@ import {
   type Deck,
   type UpdateDeckInput,
 } from "../../decks";
+import type { ChatRunClaimFenceParams } from "../../chat/runs/claimFence";
 import { HttpError } from "../../shared/errors";
 import type { AiChatRunClientDevice } from "../../productAnalytics/serverFacts/reviewAnswers";
 import { ensureAgentSyncReplica } from "../../agent/syncIdentity";
@@ -534,13 +535,16 @@ export async function listAgentReviewEventsOperation(
 export async function createAgentCardsOperation(
   dependencies: AgentToolOperationDependencies,
   input: CreateCardsOperationInput,
+  chatClaim?: ChatRunClaimFenceParams,
 ): Promise<AgentCreateCardsPayload> {
   const metadata = await buildAgentMutationMetadata(dependencies, input, input.cards.length);
   const items: ReadonlyArray<BulkCreateCardItem> = input.cards.map((card, index) => ({
     input: toCreateCardInput(card),
     metadata: metadata[index],
   }));
-  const cards = await dependencies.createCards(input.userId, input.workspaceId, items, dependencies.aiChatClient);
+  const cards = await dependencies.createCards(
+    input.userId, input.workspaceId, items, dependencies.aiChatClient, chatClaim,
+  );
 
   return {
     cards,

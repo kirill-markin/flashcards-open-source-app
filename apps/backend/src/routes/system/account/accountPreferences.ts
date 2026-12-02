@@ -1,5 +1,9 @@
 import type { Hono } from "hono";
-import { queryWithUserScope } from "../../../database";
+import {
+  readCardAdditionOnboardingInExecutor,
+  setCardAdditionOnboardingInExecutor,
+} from "../../../cards/additionOnboarding";
+import { transactionWithUserScope } from "../../../database";
 import type { AccountPreferences, AccountTheme, AnalyticsConsentChoice } from "../../../auth/ensureUser";
 import type { AppEnv } from "../../../server/app";
 import type { loadRequestContextFromRequest } from "../../../server/requestContext";
@@ -31,13 +35,22 @@ type AccountPreferencesRow = Readonly<{
   product_analytics_enabled: boolean | null;
 }>;
 
-function mapAccountPreferencesRow(row: AccountPreferencesRow): AccountPreferences {
+const accountPreferencesColumns = [
+  "review_reaction_animations_enabled, analytics_consent, product_analytics_enabled, accent_color,",
+  "theme, follow_system_appearance, first_review_onboarding_completed",
+].join(" ");
+
+function mapAccountPreferencesRow(
+  row: AccountPreferencesRow,
+  firstCardAdditionOnboardingCompleted: boolean,
+): AccountPreferences {
   return {
     accentColor: row.accent_color,
     theme: row.theme,
     followSystemAppearance: row.follow_system_appearance,
     reviewReactionAnimationsEnabled: row.review_reaction_animations_enabled,
     firstReviewOnboardingCompleted: row.first_review_onboarding_completed,
+    firstCardAdditionOnboardingCompleted,
     analyticsConsent: row.analytics_consent,
     productAnalyticsEnabled: row.product_analytics_enabled,
   };
@@ -75,60 +88,69 @@ export async function updateAccountPreferences(
   userId: string,
   update: AccountPreferencesUpdate,
 ): Promise<AccountPreferences> {
-  const result = await queryWithUserScope<AccountPreferencesRow>(
-    { userId },
-    [
-      // A null parameter is a field the request left out, so the stored value survives the write.
-      "UPDATE org.user_settings",
-      "SET review_reaction_animations_enabled = COALESCE($2::BOOLEAN, review_reaction_animations_enabled),",
-      // `analytics_consent = 'declined'` is unknown rather than false for a stored NULL, so an
-      // account nobody answered on falls through to the write, which is what this needs.
-      "analytics_consent = CASE",
-      "WHEN $3::TEXT IS NULL THEN analytics_consent",
-      "WHEN $4::BOOLEAN AND $3::TEXT = 'granted' AND analytics_consent = 'declined'",
-      "THEN analytics_consent",
-      "ELSE $3::TEXT END,",
-      // `IS FALSE` rather than `= FALSE`: a stored NULL falls through either way, and stating it
-      // leaves nothing resting on three-valued logic for the column where the guard being wrong
-      // resumes collection rather than only restoring an identifier.
-      "product_analytics_enabled = CASE",
-      "WHEN $5::BOOLEAN IS NULL THEN product_analytics_enabled",
-      "WHEN $6::BOOLEAN AND $5::BOOLEAN AND product_analytics_enabled IS FALSE",
-      "THEN product_analytics_enabled",
-      "ELSE $5::BOOLEAN END,",
-      "accent_color = COALESCE($7::TEXT, accent_color),",
-      "locale = COALESCE($8::TEXT, locale),",
-      "first_review_onboarding_completed = COALESCE($9::BOOLEAN, first_review_onboarding_completed),",
-      "theme = COALESCE($10::TEXT, theme),",
-      // Choosing Dark or Light without naming this field, which every client released before it does,
-      // is a manual choice that stops following the system appearance.
-      "follow_system_appearance = COALESCE($11::BOOLEAN,",
-      "CASE WHEN $10::TEXT IS NULL THEN follow_system_appearance ELSE FALSE END)",
-      "WHERE user_id = $1",
-      "RETURNING review_reaction_animations_enabled, analytics_consent, product_analytics_enabled, accent_color,",
-      "theme, follow_system_appearance, first_review_onboarding_completed",
-    ].join(" "),
-    [
-      userId,
+  return transactionWithUserScope({ userId }, async (executor) => {
+    const profileValues = [
       update.reviewReactionAnimationsEnabled,
       update.analyticsConsent,
-      update.analyticsConsentOrigin === "reconciliation",
+      update.analyticsConsent === null ? null : update.analyticsConsentOrigin === "reconciliation",
       update.productAnalyticsEnabled,
-      update.productAnalyticsEnabledOrigin === "reconciliation",
+      update.productAnalyticsEnabled === null ? null : update.productAnalyticsEnabledOrigin === "reconciliation",
       update.accentColor,
       update.locale,
       update.firstReviewOnboardingCompleted,
       update.theme,
       update.followSystemAppearance,
-    ],
-  );
+    ];
+    const changedProfile = profileValues.some((value) => value !== null)
+      ? await executor.query<AccountPreferencesRow>(
+        [
+          // A null parameter is a field the request left out, so the stored value survives the write.
+          "UPDATE org.user_settings",
+          "SET review_reaction_animations_enabled = COALESCE($2::BOOLEAN, review_reaction_animations_enabled),",
+          // `analytics_consent = 'declined'` is unknown rather than false for a stored NULL, so an
+          // account nobody answered on falls through to the write, which is what this needs.
+          "analytics_consent = CASE",
+          "WHEN $3::TEXT IS NULL THEN analytics_consent",
+          "WHEN $4::BOOLEAN AND $3::TEXT = 'granted' AND analytics_consent = 'declined'",
+          "THEN analytics_consent",
+          "ELSE $3::TEXT END,",
+          // `IS FALSE` rather than `= FALSE`: a stored NULL falls through either way, and stating it
+          // leaves nothing resting on three-valued logic for the column where the guard being wrong
+          // resumes collection rather than only restoring an identifier.
+          "product_analytics_enabled = CASE",
+          "WHEN $5::BOOLEAN IS NULL THEN product_analytics_enabled",
+          "WHEN $6::BOOLEAN AND $5::BOOLEAN AND product_analytics_enabled IS FALSE",
+          "THEN product_analytics_enabled",
+          "ELSE $5::BOOLEAN END,",
+          "accent_color = COALESCE($7::TEXT, accent_color),",
+          "locale = COALESCE($8::TEXT, locale),",
+          "first_review_onboarding_completed = COALESCE($9::BOOLEAN, first_review_onboarding_completed),",
+          "theme = COALESCE($10::TEXT, theme),",
+          // Choosing Dark or Light without naming this field, which every client released before it does,
+          // is a manual choice that stops following the system appearance.
+          "follow_system_appearance = COALESCE($11::BOOLEAN,",
+          "CASE WHEN $10::TEXT IS NULL THEN follow_system_appearance ELSE FALSE END)",
+          "WHERE user_id = $1",
+          `RETURNING ${accountPreferencesColumns}`,
+        ].join(" "),
+        [userId, ...profileValues],
+      )
+      : null;
 
-  const row = result.rows[0];
-  if (row === undefined) {
-    throw new Error(`Failed to update account preferences for user ${userId}`);
-  }
+    const completed = update.firstCardAdditionOnboardingCompleted === null
+      ? (await readCardAdditionOnboardingInExecutor(executor)).completed
+      : await setCardAdditionOnboardingInExecutor(executor, update.firstCardAdditionOnboardingCompleted);
+    const profile = changedProfile ?? await executor.query<AccountPreferencesRow>(
+      `SELECT ${accountPreferencesColumns} FROM org.user_settings WHERE user_id = $1`,
+      [userId],
+    );
+    const row = profile.rows[0];
+    if (row === undefined) {
+      throw new Error(`Failed to update account preferences for user ${userId}`);
+    }
 
-  return mapAccountPreferencesRow(row);
+    return mapAccountPreferencesRow(row, completed);
+  });
 }
 
 export function registerAccountPreferencesRoutes(
@@ -229,6 +251,7 @@ export function registerAccountPreferencesRoutes(
     if (
       preferencesUpdate.reviewReactionAnimationsEnabled === null
       && preferencesUpdate.firstReviewOnboardingCompleted === null
+      && preferencesUpdate.firstCardAdditionOnboardingCompleted === null
       && preferencesUpdate.accentColor === null
       && preferencesUpdate.theme === null
       && preferencesUpdate.followSystemAppearance === null
@@ -249,6 +272,7 @@ export function registerAccountPreferencesRoutes(
       followSystemAppearance: preferencesUpdate.followSystemAppearance,
       reviewReactionAnimationsEnabled: preferencesUpdate.reviewReactionAnimationsEnabled,
       firstReviewOnboardingCompleted: preferencesUpdate.firstReviewOnboardingCompleted,
+      firstCardAdditionOnboardingCompleted: preferencesUpdate.firstCardAdditionOnboardingCompleted,
       // Both analytics columns are the guest session's on this branch, so neither is written here.
       // The origins ride along and decide nothing while the value beside them is null.
       analyticsConsent: null,

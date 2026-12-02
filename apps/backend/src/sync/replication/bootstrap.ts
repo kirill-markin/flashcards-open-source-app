@@ -1,4 +1,5 @@
 import { upsertCardSnapshotInExecutor } from "../../cards";
+import { completeCardAdditionOnboardingForSnapshotsInExecutor } from "../../cards/additionOnboarding";
 import {
   transactionWithWorkspaceScope,
   type DatabaseExecutor,
@@ -206,6 +207,8 @@ export async function processSyncBootstrap(
       }
 
       let appliedEntriesCount = 0;
+      const createdAts: Array<string> = [];
+      const recordUserCardInserted = (createdAt: string) => { createdAts.push(createdAt); };
       for (const [entryIndex, entry] of input.entries.entries()) {
         try {
           if (entry.entityType === "card") {
@@ -218,6 +221,11 @@ export async function processSyncBootstrap(
                 lastModifiedByReplicaId: replicaId,
                 lastOperationId: entry.payload.lastOperationId,
               }),
+              {
+                onUserCardInserted: entry.pendingUserAddition === true
+                  ? recordUserCardInserted
+                  : undefined,
+              },
             );
             appliedEntriesCount += 1;
             continue;
@@ -278,6 +286,7 @@ export async function processSyncBootstrap(
         }
       }
 
+      await completeCardAdditionOnboardingForSnapshotsInExecutor(executor, createdAts);
       return {
         mode: "push",
         appliedEntriesCount,

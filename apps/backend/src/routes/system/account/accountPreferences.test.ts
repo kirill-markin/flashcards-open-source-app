@@ -38,6 +38,7 @@ test("GET /me includes account preferences", async () => {
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: true,
       firstReviewOnboardingCompleted: false,
+      firstCardAdditionOnboardingCompleted: false,
       analyticsConsent: null,
       productAnalyticsEnabled: null,
     },
@@ -74,6 +75,8 @@ test("PATCH /me/preferences persists false and GET /me returns the updated prefe
           ?? persistedPreferences.reviewReactionAnimationsEnabled,
         firstReviewOnboardingCompleted: update.firstReviewOnboardingCompleted
           ?? persistedPreferences.firstReviewOnboardingCompleted,
+        firstCardAdditionOnboardingCompleted: update.firstCardAdditionOnboardingCompleted
+          ?? persistedPreferences.firstCardAdditionOnboardingCompleted,
         analyticsConsent: update.analyticsConsent ?? persistedPreferences.analyticsConsent,
         productAnalyticsEnabled: update.productAnalyticsEnabled
           ?? persistedPreferences.productAnalyticsEnabled,
@@ -90,6 +93,7 @@ test("PATCH /me/preferences persists false and GET /me returns the updated prefe
     followSystemAppearance: false,
     reviewReactionAnimationsEnabled: true,
     firstReviewOnboardingCompleted: false,
+    firstCardAdditionOnboardingCompleted: false,
     analyticsConsent: null,
     productAnalyticsEnabled: null,
   });
@@ -111,6 +115,7 @@ test("PATCH /me/preferences persists false and GET /me returns the updated prefe
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: false,
       firstReviewOnboardingCompleted: false,
+      firstCardAdditionOnboardingCompleted: false,
       analyticsConsent: null,
       productAnalyticsEnabled: null,
     },
@@ -124,6 +129,7 @@ test("PATCH /me/preferences persists false and GET /me returns the updated prefe
     followSystemAppearance: false,
     reviewReactionAnimationsEnabled: false,
     firstReviewOnboardingCompleted: false,
+    firstCardAdditionOnboardingCompleted: false,
     analyticsConsent: null,
     productAnalyticsEnabled: null,
   });
@@ -206,6 +212,7 @@ test("PATCH /me/preferences from a guest stores the consent on the guest session
         followSystemAppearance: update.followSystemAppearance ?? false,
         reviewReactionAnimationsEnabled: update.reviewReactionAnimationsEnabled ?? true,
         firstReviewOnboardingCompleted: update.firstReviewOnboardingCompleted ?? false,
+        firstCardAdditionOnboardingCompleted: update.firstCardAdditionOnboardingCompleted ?? false,
         analyticsConsent: null,
         productAnalyticsEnabled: null,
       };
@@ -235,6 +242,7 @@ test("PATCH /me/preferences from a guest stores the consent on the guest session
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: false,
       firstReviewOnboardingCompleted: false,
+      firstCardAdditionOnboardingCompleted: false,
       analyticsConsent: "declined",
       productAnalyticsEnabled: null,
     },
@@ -256,6 +264,7 @@ test("PATCH /me/preferences from a guest stores the consent on the guest session
     followSystemAppearance: null,
     reviewReactionAnimationsEnabled: false,
     firstReviewOnboardingCompleted: null,
+    firstCardAdditionOnboardingCompleted: null,
     analyticsConsent: null,
     analyticsConsentOrigin: "user_action",
     productAnalyticsEnabled: null,
@@ -297,6 +306,7 @@ test("PATCH /me/preferences from a guest with only a consent leaves org.user_set
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: true,
       firstReviewOnboardingCompleted: false,
+      firstCardAdditionOnboardingCompleted: false,
       analyticsConsent: "declined",
       productAnalyticsEnabled: null,
     },

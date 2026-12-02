@@ -1,4 +1,9 @@
 import { randomUUID } from "node:crypto";
+import {
+  lockActiveChatRunClaimNowaitWithExecutor,
+  readActiveChatRunClaimWithoutRowLocksWithExecutor,
+  type ChatRunClaimFenceParams,
+} from "../chat/runs/claimFence";
 import type { DatabaseExecutor } from "../database";
 import { setCardAdditionChatPlatformInExecutor } from "../productAnalytics/serverFacts/cardAdditions";
 import {
@@ -25,6 +30,11 @@ import {
   createSyncConflictHttpError,
   findSyncConflictWorkspaceIdInExecutor,
 } from "../sync/conflicts/fork";
+import {
+  completeCardAdditionOnboardingInExecutor,
+  completeServerCardAdditionOnboardingInExecutor,
+  isUserAddedCardSnapshot,
+} from "./additionOnboarding";
 import {
   mergeManagedImageReferencesIntoCardSnapshot,
   type ManagedImageRestoreLedger,
@@ -474,6 +484,7 @@ export async function insertImportedCardInExecutor(
 
 export type CardSnapshotUpsertOptions = Readonly<{
   managedImageRestoreLedger?: ManagedImageRestoreLedger;
+  onUserCardInserted?: (createdAt: string) => void;
   transferredVersion?: Readonly<{
     publishedAt: string;
     statusLww: CardMutationMetadata | null;
@@ -516,6 +527,9 @@ export async function upsertCardSnapshotInExecutor(
     } else {
       const insertedCard = mapCard(insertedRow);
       const changeId = await recordCardSyncChange(executor, workspaceId, hotChangeWriteLock, insertedCard);
+      if (options?.onUserCardInserted !== undefined && isUserAddedCardSnapshot(insertedCard)) {
+        options.onUserCardInserted(insertedCard.createdAt);
+      }
       // The insert above is ON CONFLICT DO NOTHING, so a returned row is a genuine creation. The
       // conflict branch below is the one that turns out to be an upsert of a card that already
       // existed, and the LWW-lost branch after it writes nothing at all.
@@ -732,9 +746,16 @@ export async function upsertCardSnapshot(
   input: CardSnapshotInput,
   metadata: CardMutationMetadata,
 ): Promise<CardMutationResult> {
-  return transactionWithWorkspaceScopeReportingContentWrites({ userId, workspaceId }, async (executor) => (
-    upsertCardSnapshotInExecutor(executor, workspaceId, input, metadata)
-  ));
+  return transactionWithWorkspaceScopeReportingContentWrites({ userId, workspaceId }, async (executor) => {
+    let createdAt: string | null = null;
+    const result = await upsertCardSnapshotInExecutor(executor, workspaceId, input, metadata, {
+      onUserCardInserted: (value) => { createdAt = value; },
+    });
+    if (createdAt !== null) {
+      await completeCardAdditionOnboardingInExecutor(executor, createdAt);
+    }
+    return result;
+  });
 }
 
 export async function createCardInExecutor(
@@ -807,7 +828,13 @@ export async function createCard(
 ): Promise<Card> {
   return transactionWithWorkspaceScopeReportingContentWrites(
     { userId, workspaceId },
-    async (executor) => createCardInExecutor(executor, workspaceId, input, metadata),
+    async (executor) => {
+      const card = await createCardInExecutor(executor, workspaceId, input, metadata);
+      if (card.metadata.onboardingDemo === undefined) {
+        await completeServerCardAdditionOnboardingInExecutor(executor);
+      }
+      return card;
+    },
   );
 }
 
@@ -816,10 +843,15 @@ export async function createCards(
   workspaceId: string,
   items: ReadonlyArray<BulkCreateCardItem>,
   aiChatClient: AiChatRunClientDevice | null,
+  chatClaim?: ChatRunClaimFenceParams,
 ): Promise<ReadonlyArray<Card>> {
   validateCardBatchCount(items.length);
 
-  return transactionWithWorkspaceScopeReportingContentWrites({ userId, workspaceId }, async (executor) => {
+  const scope = { userId, workspaceId };
+  return transactionWithWorkspaceScopeReportingContentWrites(scope, async (executor) => {
+    if (chatClaim !== undefined) {
+      await readActiveChatRunClaimWithoutRowLocksWithExecutor(executor, chatClaim, scope);
+    }
     declareContentWriteAiChatClient(executor, aiChatClient);
     await setCardAdditionChatPlatformInExecutor(executor, aiChatClient?.platform ?? null);
     const createdCards: Array<Card> = [];
@@ -827,6 +859,12 @@ export async function createCards(
       createdCards.push(await createCardInExecutor(executor, workspaceId, item.input, item.metadata));
     }
 
+    if (createdCards.some((card) => card.metadata.onboardingDemo === undefined)) {
+      await completeServerCardAdditionOnboardingInExecutor(executor);
+    }
+    if (chatClaim !== undefined) {
+      await lockActiveChatRunClaimNowaitWithExecutor(executor, chatClaim, scope);
+    }
     return createdCards;
   });
 }

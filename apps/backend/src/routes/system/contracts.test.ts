@@ -87,6 +87,7 @@ const testApiKeyRequestContext: RequestContext = {
     followSystemAppearance: false,
     reviewReactionAnimationsEnabled: true,
     firstReviewOnboardingCompleted: false,
+    firstCardAdditionOnboardingCompleted: false,
     analyticsConsent: null,
     productAnalyticsEnabled: null,
   },

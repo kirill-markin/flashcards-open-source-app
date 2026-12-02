@@ -33,6 +33,7 @@ export type AccountPreferences = Readonly<{
   followSystemAppearance: boolean;
   reviewReactionAnimationsEnabled: boolean;
   firstReviewOnboardingCompleted: boolean;
+  firstCardAdditionOnboardingCompleted: boolean;
   analyticsConsent: AnalyticsConsentChoice | null;
   productAnalyticsEnabled: boolean | null;
 }>;
@@ -56,6 +57,7 @@ type UserSettingsRow = Readonly<{
   locale: string;
   review_reaction_animations_enabled: boolean;
   first_review_onboarding_completed: boolean;
+  first_card_addition_onboarding_completed: boolean;
   analytics_consent: AnalyticsConsentChoice | null;
   product_analytics_enabled: boolean | null;
   created_at: Date | string;
@@ -90,10 +92,10 @@ export async function ensureUserProfileInExecutor(
     [
       "SELECT workspace_id, email, locale, review_reaction_animations_enabled, analytics_consent,",
       "product_analytics_enabled, accent_color, theme, follow_system_appearance,",
-      "first_review_onboarding_completed, created_at",
-      "FROM org.user_settings",
-      "WHERE user_id = $1",
-      "FOR UPDATE",
+      "first_review_onboarding_completed, state.completed AS first_card_addition_onboarding_completed, created_at",
+      "FROM org.user_settings AS settings JOIN org.card_addition_onboarding AS state USING (user_id)",
+      "WHERE settings.user_id = $1",
+      "FOR UPDATE OF settings",
     ].join(" "),
     [userId],
   );
@@ -121,6 +123,7 @@ export async function ensureUserProfileInExecutor(
       followSystemAppearance: settings.follow_system_appearance,
       reviewReactionAnimationsEnabled: settings.review_reaction_animations_enabled,
       firstReviewOnboardingCompleted: settings.first_review_onboarding_completed,
+      firstCardAdditionOnboardingCompleted: settings.first_card_addition_onboarding_completed,
       analyticsConsent: settings.analytics_consent,
       productAnalyticsEnabled: settings.product_analytics_enabled,
     },

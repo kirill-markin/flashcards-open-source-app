@@ -5,6 +5,7 @@ import pg from "pg";
 import { createCard, updateCard, upsertCardSnapshotInExecutor } from "../../cards/mutations";
 import type { CardMutationResult, CardSnapshotInput } from "../../cards/types";
 import { executeChatToolCall, type OpenAIToolContext } from "../../chat/openai/tools/tools";
+import { claimChatRun, prepareChatRun } from "../../chat/runs/lifecycleService";
 import { createDeck, deleteDeck, updateDeck } from "../../decks";
 import { createBackendObservationScope } from "../../observability/runtime";
 import type { ProductAnalyticsEventName } from "../catalog";
@@ -555,15 +556,19 @@ test("direct chat SQL verifies committed deck edits even when affected counts al
       { frontText: "Question?", backText: "Answer", tags: ["study", "review"] },
       buildMetadata(replicaId, "2026-01-01T00:00:00.000Z"),
     );
-    const runId = randomUUID();
-    const sessionId = randomUUID();
+    const { runId, sessionId } = await prepareChatRun(
+      userId, workspaceId, undefined, [{ type: "text", text: "Edit my deck." }],
+      randomUUID(), "UTC", null, true, "web", null, null, async () => undefined,
+    );
+    const claim = await claimChatRun(userId, workspaceId, runId);
+    assert.ok(claim);
     const context: OpenAIToolContext = {
       toolCallId: "deck-edit",
       userId,
       workspaceId,
       runId,
       sessionId,
-      claimToken: randomUUID(),
+      claimToken: claim.claimToken,
       operationKey: "deck-edit",
       generatedImageEligible: false,
       keyedSandboxSql: false,
