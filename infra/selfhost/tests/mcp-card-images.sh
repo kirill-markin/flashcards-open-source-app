@@ -54,6 +54,14 @@ configure;                                        check ok "card images unset (d
 configure NIBOMO_MCP_CARD_IMAGES_ENABLED=false;   check ok "card images false"
 configure NIBOMO_MCP_CARD_IMAGES_ENABLED=true;    check ok "card images true"
 configure NIBOMO_MCP_CARD_IMAGES_ENABLED=yes;     check refuse "card images yes" "NIBOMO_MCP_CARD_IMAGES_ENABLED must be true, false or empty"
+configure NIBOMO_CARD_IMAGE_DAILY_GENERATION_LIMIT=500 NIBOMO_CARD_IMAGE_MONTHLY_GENERATION_LIMIT=unlimited
+check ok "image quotas: integer daily, unlimited monthly"
+for bad_quota in 0 100001 -1 1.5 Unlimited none; do
+  configure "NIBOMO_CARD_IMAGE_DAILY_GENERATION_LIMIT=$bad_quota"
+  check refuse "image daily quota $bad_quota" "NIBOMO_CARD_IMAGE_DAILY_GENERATION_LIMIT must be empty, 1-100000 or unlimited"
+  configure "NIBOMO_CARD_IMAGE_MONTHLY_GENERATION_LIMIT=$bad_quota"
+  check refuse "image monthly quota $bad_quota" "NIBOMO_CARD_IMAGE_MONTHLY_GENERATION_LIMIT must be empty, 1-100000 or unlimited"
+done
 
 # --- compose.sh file selection against fake-docker.py ---------------------------------------------
 T="$WORK/f"; mkdir -m 0700 "$T" "$T/bin"
@@ -117,6 +125,19 @@ if docker compose version >/dev/null 2>&1; then
     .services.mcp.environment.NIBOMO_STANDALONE_AI_MONTHLY_MESSAGES == "250"
     and .services.mcp.environment.NIBOMO_STANDALONE_AI_MONTHLY_MESSAGES == .services.backend.environment.NIBOMO_STANDALONE_AI_MONTHLY_MESSAGES
     and .services.mcp.environment.NIBOMO_DEPLOYMENT == "standalone"'
+  # shellcheck disable=SC2016
+  assert_config "image quotas unset: empty everywhere, so every process keeps the built-in ceilings" "$WORK/off.json" '
+    [.services.mcp, .services.backend, .services.worker | .environment.NIBOMO_CARD_IMAGE_DAILY_GENERATION_LIMIT, .environment.NIBOMO_CARD_IMAGE_MONTHLY_GENERATION_LIMIT]
+    | all(. == "")'
+
+  configure NIBOMO_COMPOSE_PROJECT=nbcards "NIBOMO_INSTANCE_DIR=$I" NIBOMO_MCP_CARD_IMAGES_ENABLED=true NIBOMO_AI_PROVIDER=openai \
+    NIBOMO_CARD_IMAGE_DAILY_GENERATION_LIMIT=500 NIBOMO_CARD_IMAGE_MONTHLY_GENERATION_LIMIT=unlimited
+  render "$WORK/quota.json" compose.yml compose.ai.yml compose.mcp-card-images.yml
+  # shellcheck disable=SC2016
+  assert_config "image quotas: mcp admission and the worker provider boundary see the same values" "$WORK/quota.json" '
+    ([.services.mcp, .services.backend, .services.worker | .environment.NIBOMO_CARD_IMAGE_DAILY_GENERATION_LIMIT] | all(. == "500"))
+    and ([.services.mcp, .services.backend, .services.worker | .environment.NIBOMO_CARD_IMAGE_MONTHLY_GENERATION_LIMIT] | all(. == "unlimited"))
+    and ([.services.mcp, .services.worker | .environment.NIBOMO_DEPLOYMENT] | all(. == "standalone"))'
 
   configure NIBOMO_COMPOSE_PROJECT=nbcards "NIBOMO_INSTANCE_DIR=$I" NIBOMO_MCP_CARD_IMAGES_ENABLED=true
   render "$WORK/on.json" compose.yml compose.mcp-card-images.yml

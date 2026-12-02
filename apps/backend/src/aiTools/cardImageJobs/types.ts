@@ -96,12 +96,26 @@ export type CardImageJobCostEstimate = Readonly<{
   maxUsdMicros: number | null;
 }>;
 
-export type CardImageJobBudget = Readonly<{
-  /** Generations the existing platform or own-key ceilings still allow, minus this workspace's queued items. */
-  remainingGenerations: number;
-  ceiling: "daily" | "monthly";
-  resetsAt: string;
-}>;
+/**
+ * `limited`: generations the platform or own-key ceilings still allow, minus this workspace's queued
+ * items. `unlimited`: a self-hosted operator lifted every local platform-key ceiling
+ * (chat/cardImages/generationQuotaPolicy.ts); the provider's own limits stay unknown (`upstreamLimit`),
+ * and cost is reported only by `cost`.
+ */
+export type CardImageJobBudget =
+  | Readonly<{
+    kind: "limited";
+    remainingGenerations: number;
+    ceiling: "daily" | "monthly";
+    resetsAt: string;
+  }>
+  | Readonly<{
+    kind: "unlimited";
+    remainingGenerations: null;
+    ceiling: null;
+    resetsAt: null;
+    upstreamLimit: "unknown";
+  }>;
 
 export type CardImageJobPlan = Readonly<{
   selectedCards: number;

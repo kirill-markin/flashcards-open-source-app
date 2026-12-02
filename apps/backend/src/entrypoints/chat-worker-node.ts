@@ -87,6 +87,12 @@ async function main(): Promise<void> {
   if (cardImageGenerationRuns) {
     refuseOnConfigError(() => cardImages.assertCardImageWorkerFundingConsistent(process.env));
   }
+  // The platform-key image ceilings this worker's provider boundary enforces, for chat images and queued jobs.
+  const { describeGeneratedCardImageGenerationQuotaPolicy, readGeneratedCardImageGenerationQuotaPolicy } =
+    await import("../chat/cardImages/generationQuotaPolicy");
+  const cardImageQuota = describeGeneratedCardImageGenerationQuotaPolicy(
+    refuseOnConfigError(() => readGeneratedCardImageGenerationQuotaPolicy(process.env)),
+  );
   const funding = refuseOnConfigError(() => readStandaloneAiFunding());
   if (funding === "operator" && !hasOperatorOpenAIApiKey()) {
     throw new StartupRefusedError(
@@ -173,6 +179,7 @@ async function main(): Promise<void> {
     cardImageJobs: !cardImageMode.enabled
       ? "disabled"
       : cardImageMode.generation.status === "available" ? "generating" : `refused:${cardImageMode.generation.code}`,
+    cardImageQuota,
     cardImageWorker: cardImageConfig === null ? null : {
       workerId: cardImageConfig.workerId,
       leaseDurationMs: cardImageConfig.leaseDurationMs,

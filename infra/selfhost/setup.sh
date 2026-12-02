@@ -216,6 +216,15 @@ check_instance() {
   if [[ -n "$value" ]] && ! { [[ "$value" =~ ^[0-9]{1,6}$ ]] && (( 10#$value >= 1 && 10#$value <= 100000 )); }; then
     echo "NIBOMO_AI_MONTHLY_MESSAGES must be 1-100000"; failed=1
   fi
+  # Platform-key card image ceilings (apps/backend/src/chat/cardImages/generationQuotaPolicy.ts).
+  local quota_name
+  for quota_name in NIBOMO_CARD_IMAGE_DAILY_GENERATION_LIMIT NIBOMO_CARD_IMAGE_MONTHLY_GENERATION_LIMIT; do
+    value="$(get "$quota_name")"
+    if [[ -n "$value" && "$value" != unlimited ]] \
+        && ! { [[ "$value" =~ ^[0-9]{1,6}$ ]] && (( 10#$value >= 1 && 10#$value <= 100000 )); }; then
+      echo "$quota_name must be empty, 1-100000 or unlimited"; failed=1
+    fi
+  done
   case "$(get NIBOMO_MCP_CARD_IMAGES_ENABLED)" in
     "" | false | true) ;;
     *) echo "NIBOMO_MCP_CARD_IMAGES_ENABLED must be true, false or empty"; failed=1 ;;

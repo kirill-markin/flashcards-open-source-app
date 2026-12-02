@@ -5,10 +5,15 @@
  *
  * Card image settings (../aiTools/cardImageJobs/standalone.ts, ../mcp/cardImages.ts) are read once here so
  * a malformed value, NIBOMO_MCP_CARD_IMAGES_ENABLED=true without NIBOMO_DEPLOYMENT=standalone, or partial
- * media storage settings refuse startup instead of failing each request. When enabled, a read-only probe
+ * media storage settings, or a malformed or non-standalone image quota override
+ * (../chat/cardImages/generationQuotaPolicy.ts) refuse startup instead of failing each request. When enabled, a read-only probe
  * also refuses a database without the card image schema before the tool can be listed.
  */
 import { serve } from "@hono/node-server";
+import {
+  describeGeneratedCardImageGenerationQuotaPolicy,
+  readGeneratedCardImageGenerationQuotaPolicy,
+} from "../chat/cardImages/generationQuotaPolicy";
 import { assertMcpCardImageSchemaReady, describeMcpCardImageStartup } from "../mcp/cardImages";
 import { createMcpHttpApp } from "../mcp/httpApp";
 import { createStandaloneMcpGuard, loadStandaloneMcpConfig } from "../mcp/standalone";
@@ -18,6 +23,10 @@ async function main(): Promise<void> {
   initializeBackendSentry("backend-api");
   const config = loadStandaloneMcpConfig(process.env);
   const cardImages = describeMcpCardImageStartup(process.env);
+  // Admission bounds a job by the same quota policy the worker's provider boundary enforces.
+  const cardImageQuota = describeGeneratedCardImageGenerationQuotaPolicy(
+    readGeneratedCardImageGenerationQuotaPolicy(process.env),
+  );
   if (cardImages.cardImageUpload === "rustfs") {
     // Endpoint and bucket shapes, checked now rather than on the first upload.
     const { getMediaAssetsStorageConfig } = await import("../mediaAssets/storage/config");
@@ -32,7 +41,7 @@ async function main(): Promise<void> {
   const hostname = process.env.MCP_BIND_HOST;
 
   const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
-    console.log({ domain: "mcp", action: "start", port: info.port, hosts: config.allowedHosts, ...cardImages });
+    console.log({ domain: "mcp", action: "start", port: info.port, hosts: config.allowedHosts, ...cardImages, cardImageQuota });
   });
   // Containers stop with SIGTERM: stop accepting connections and let in-flight requests finish.
   process.once("SIGTERM", () => {

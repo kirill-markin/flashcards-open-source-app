@@ -27,6 +27,9 @@ x-runtime-env: &runtime-env
 x-card-images-env: &card-images-env
   NIBOMO_MCP_CARD_IMAGES_ENABLED: ${NIBOMO_MCP_CARD_IMAGES_ENABLED:-false}
   NIBOMO_CARD_IMAGE_GENERATION_FUNDING: none
+  # Operator-key image ceilings, empty = built-in; mcp admission and the worker read the same values.
+  NIBOMO_CARD_IMAGE_DAILY_GENERATION_LIMIT: ${NIBOMO_CARD_IMAGE_DAILY_GENERATION_LIMIT:-}
+  NIBOMO_CARD_IMAGE_MONTHLY_GENERATION_LIMIT: ${NIBOMO_CARD_IMAGE_MONTHLY_GENERATION_LIMIT:-}
 
 x-standalone-backend-env: &standalone-backend-env
   NIBOMO_DEPLOYMENT: standalone

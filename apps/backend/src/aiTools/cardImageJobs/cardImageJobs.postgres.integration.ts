@@ -855,7 +855,7 @@ test("a thousand cards are one job, a thousand and one are refused whole", async
     const unbounded: CardImageJobAdmissionDependencies = {
       ...admissionDependencies(fixture),
       loadBudgetRemainingInExecutorFn: async () => ({
-        remaining: 5_000, ceiling: "monthly", resetsAt: "2026-12-01T00:00:00.000Z",
+        kind: "limited", remaining: 5_000, ceiling: "monthly", resetsAt: "2026-12-01T00:00:00.000Z",
       }),
     };
     const created = await admitCardImageJobWithDependencies(actor, bulk, unbounded);

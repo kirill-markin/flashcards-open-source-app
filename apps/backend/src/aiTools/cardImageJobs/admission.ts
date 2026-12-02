@@ -286,11 +286,14 @@ export async function admitCardImageJobWithDependencies(
          WHERE workspace_id = $1 AND state IN ('pending', 'leased')`,
         [actor.workspaceId],
       );
-      const budget: CardImageJobBudget = {
-        remainingGenerations: Math.max(0, remaining.remaining - (active.rows[0]?.active_items ?? 0)),
-        ceiling: remaining.ceiling,
-        resetsAt: remaining.resetsAt,
-      };
+      const budget: CardImageJobBudget = remaining.kind === "unlimited"
+        ? { kind: "unlimited", remainingGenerations: null, ceiling: null, resetsAt: null, upstreamLimit: "unknown" }
+        : {
+          kind: "limited",
+          remainingGenerations: Math.max(0, remaining.remaining - (active.rows[0]?.active_items ?? 0)),
+          ceiling: remaining.ceiling,
+          resetsAt: remaining.resetsAt,
+        };
       const refusal = decideCardImageJobCaps({
         selectedCards: cards.length,
         plannedImages: items.length,

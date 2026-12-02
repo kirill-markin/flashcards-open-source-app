@@ -297,6 +297,30 @@ refuses to start without the
 - Manual checks are in the
   [managed media cross-client smoke](managed-media-cross-client-smoke.md#mcp-card-images).
 
+### Generation quotas
+
+Images paid with the operator's key, from chat or queued jobs, are bounded per
+sync replica per UTC day and per workspace per UTC month. Self-hosted only, the
+`.env` keys `NIBOMO_CARD_IMAGE_DAILY_GENERATION_LIMIT` and
+`NIBOMO_CARD_IMAGE_MONTHLY_GENERATION_LIMIT` change them: empty keeps the
+built-in ceilings, an integer 1-100000 replaces one, and `unlimited` lifts that
+local window only. Rules and defaults:
+[`generationQuotaPolicy.ts`](../apps/backend/src/chat/cardImages/generationQuotaPolicy.ts).
+
+- `setup.sh --check` refuses any other value; `mcp` and `worker` refuse to
+  start on one, or on an override without `NIBOMO_DEPLOYMENT=standalone`.
+  Hosted deployments always run the built-in ceilings.
+- Compose passes the same values to `mcp` (admission) and `worker` (the check
+  before every provider call); both log them as `cardImageQuota`. Apply a change
+  with `compose.sh "$PWD" up -d`.
+- A `generate` plan with both windows lifted reports `budget.kind: "unlimited"`
+  and `upstreamLimit: "unknown"`: the provider or proxy may still refuse, and
+  cost stays `null` without an image price. The 1000-card job maximum, the
+  caller's `maxImages`/`maxUsd` caps and the personal-key ceiling are unchanged.
+- Concurrent admissions can still overshoot a limited window (no atomic
+  reservation), and each item that reaches an exhausted window fails as
+  `GENERATION_LIMIT_REACHED` instead of pausing until the reset.
+
 Current self-hosted limits:
 
 - The worker loop runs on its built-in defaults (lease, batch size,

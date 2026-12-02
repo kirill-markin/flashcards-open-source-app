@@ -88,7 +88,7 @@ const plan: CardImageJobPlan = {
   concurrency: 2,
   funding: "platform",
   cost: { perImageUsdMicros: null, totalUsdMicros: null, maxImages: null, maxUsdMicros: null },
-  budget: { remainingGenerations: 10, ceiling: "monthly", resetsAt: "2026-12-01T00:00:00.000Z" },
+  budget: { kind: "limited", remainingGenerations: 10, ceiling: "monthly", resetsAt: "2026-12-01T00:00:00.000Z" },
   refusal: null,
 };
 

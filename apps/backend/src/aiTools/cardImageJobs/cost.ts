@@ -73,7 +73,8 @@ export type CardImageJobCapInput = Readonly<{
   maxImages: number | null;
   maxUsdMicros: number | null;
   perImageUsdMicros: number | null;
-  remainingGenerations: number;
+  /** Null when no local generation ceiling applies (a self-hosted `unlimited` policy). */
+  remainingGenerations: number | null;
 }>;
 
 /** Null when the request fits every bound. Each refusal is whole: nothing is ever admitted truncated. */
@@ -110,7 +111,7 @@ export function decideCardImageJobCaps(input: CardImageJobCapInput): CardImageJo
       };
     }
   }
-  if (input.plannedImages > input.remainingGenerations) {
+  if (input.remainingGenerations !== null && input.plannedImages > input.remainingGenerations) {
     return {
       code: "CARD_IMAGE_JOB_GENERATION_BUDGET_EXCEEDED",
       message: `The job needs ${input.plannedImages} generations but only ${Math.max(0, input.remainingGenerations)} remain in the current generation limit.`,
