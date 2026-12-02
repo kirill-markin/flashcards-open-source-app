@@ -73,7 +73,9 @@ export class StripeProvider {
     this.#catalog = stripeCatalog[environment];
     this.#signingSecret = secret.webhookSigningSecret;
     this.#client = new Stripe(secret.apiKey, {
-      apiVersion: stripeApiVersion, maxNetworkRetries: 2, timeout: 10_000,
+      // @ts-expect-error Stripe types only its latest API version. Use the deployed webhook version.
+      apiVersion: stripeApiVersion,
+      maxNetworkRetries: 2, timeout: 10_000,
       telemetry: false, emitEventBodies: false, appInfo: { name: "Nibomo" },
     });
     this.#client.on("response", (response: Stripe.ResponseEvent) => {
