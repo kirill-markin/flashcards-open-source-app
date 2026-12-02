@@ -85,7 +85,7 @@ extension FlashcardsStore {
         let workspaceId = self.workspace?.workspaceId
         let token: String?
         if let database, let workspaceId {
-            token = try database.outboxStore.pendingRemoteCardRefreshToken(workspaceId: workspaceId)
+            token = try database.workspaceSyncStateStore.pendingRemoteCardRefreshToken(workspaceId: workspaceId)
         } else {
             token = nil
         }
@@ -108,7 +108,7 @@ extension FlashcardsStore {
         if reviewRefreshOutcome != .deferred, let database, let workspaceId, let token,
            self.database === database, self.workspace?.workspaceId == workspaceId {
             #if targetEnvironment(macCatalyst)
-            try database.outboxStore.finishRemoteCardRefresh(workspaceId: workspaceId, token: token)
+            try database.workspaceSyncStateStore.finishRemoteCardRefresh(workspaceId: workspaceId, token: token)
             #else
             self.remoteCardRefreshAwaitingWidget = (database, workspaceId, token)
             #endif
@@ -213,7 +213,7 @@ extension FlashcardsStore {
                 database: database, now: now, syncGeneration: syncGeneration
             )
             try validateContext()
-            if try database.outboxStore.pendingRemoteCardRefreshToken(workspaceId: workspaceId) != nil {
+            if try database.workspaceSyncStateStore.pendingRemoteCardRefreshToken(workspaceId: workspaceId) != nil {
                 try await self.refreshAfterCommittedSyncWrites(
                     syncResult: localIdRepairFailure?.syncResult ?? .noChanges,
                     now: now,

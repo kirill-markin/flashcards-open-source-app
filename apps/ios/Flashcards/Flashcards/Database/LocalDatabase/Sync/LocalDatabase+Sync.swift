@@ -38,44 +38,7 @@ extension LocalDatabase {
                 activeWorkspaceId: workspaceId,
                 linkedEmail: nil
             )
-            let updatedRows = try self.core.execute(
-                sql: """
-                UPDATE sync_state
-                SET
-                    last_applied_hot_change_id = 0,
-                    last_applied_review_sequence_id = 0,
-                    has_hydrated_hot_state = 0,
-                    has_hydrated_review_history = 0,
-                    pending_review_history_import = 0,
-                    updated_at = ?
-                WHERE workspace_id = ?
-                """,
-                values: [
-                    .text(nowIsoTimestamp()),
-                    .text(workspaceId)
-                ]
-            )
-
-            if updatedRows == 0 {
-                try self.core.execute(
-                    sql: """
-                    INSERT INTO sync_state (
-                        workspace_id,
-                        last_applied_hot_change_id,
-                        last_applied_review_sequence_id,
-                        has_hydrated_hot_state,
-                        has_hydrated_review_history,
-                        pending_review_history_import,
-                        updated_at
-                    )
-                    VALUES (?, 0, 0, 0, 0, 0, ?)
-                    """,
-                    values: [
-                        .text(workspaceId),
-                        .text(nowIsoTimestamp())
-                    ]
-                )
-            }
+            try self.workspaceSyncStateStore.resetCheckpointsForDisconnect(workspaceId: workspaceId)
         }
     }
 
@@ -94,52 +57,52 @@ extension LocalDatabase {
     }
 
     func loadLastAppliedHotChangeId(workspaceId: String) throws -> Int64 {
-        try self.outboxStore.loadLastAppliedHotChangeId(workspaceId: workspaceId)
+        try self.workspaceSyncStateStore.loadLastAppliedHotChangeId(workspaceId: workspaceId)
     }
 
     func setLastAppliedHotChangeId(workspaceId: String, changeId: Int64) throws {
-        try self.outboxStore.setLastAppliedHotChangeId(workspaceId: workspaceId, changeId: changeId)
+        try self.workspaceSyncStateStore.setLastAppliedHotChangeId(workspaceId: workspaceId, changeId: changeId)
     }
 
     func loadLastAppliedReviewSequenceId(workspaceId: String) throws -> Int64 {
-        try self.outboxStore.loadLastAppliedReviewSequenceId(workspaceId: workspaceId)
+        try self.workspaceSyncStateStore.loadLastAppliedReviewSequenceId(workspaceId: workspaceId)
     }
 
     func setLastAppliedReviewSequenceId(workspaceId: String, reviewSequenceId: Int64) throws {
-        try self.outboxStore.setLastAppliedReviewSequenceId(
+        try self.workspaceSyncStateStore.setLastAppliedReviewSequenceId(
             workspaceId: workspaceId,
             reviewSequenceId: reviewSequenceId
         )
     }
 
     func hasHydratedHotState(workspaceId: String) throws -> Bool {
-        try self.outboxStore.hasHydratedHotState(workspaceId: workspaceId)
+        try self.workspaceSyncStateStore.hasHydratedHotState(workspaceId: workspaceId)
     }
 
     func setHasHydratedHotState(workspaceId: String, hasHydratedHotState: Bool) throws {
-        try self.outboxStore.setHasHydratedHotState(
+        try self.workspaceSyncStateStore.setHasHydratedHotState(
             workspaceId: workspaceId,
             hasHydratedHotState: hasHydratedHotState
         )
     }
 
     func hasHydratedReviewHistory(workspaceId: String) throws -> Bool {
-        try self.outboxStore.hasHydratedReviewHistory(workspaceId: workspaceId)
+        try self.workspaceSyncStateStore.hasHydratedReviewHistory(workspaceId: workspaceId)
     }
 
     func setHasHydratedReviewHistory(workspaceId: String, hasHydratedReviewHistory: Bool) throws {
-        try self.outboxStore.setHasHydratedReviewHistory(
+        try self.workspaceSyncStateStore.setHasHydratedReviewHistory(
             workspaceId: workspaceId,
             hasHydratedReviewHistory: hasHydratedReviewHistory
         )
     }
 
     func hasPendingReviewHistoryImport(workspaceId: String) throws -> Bool {
-        try self.outboxStore.hasPendingReviewHistoryImport(workspaceId: workspaceId)
+        try self.workspaceSyncStateStore.hasPendingReviewHistoryImport(workspaceId: workspaceId)
     }
 
     func setPendingReviewHistoryImport(workspaceId: String, pendingReviewHistoryImport: Bool) throws {
-        try self.outboxStore.setPendingReviewHistoryImport(
+        try self.workspaceSyncStateStore.setPendingReviewHistoryImport(
             workspaceId: workspaceId,
             pendingReviewHistoryImport: pendingReviewHistoryImport
         )
@@ -293,7 +256,7 @@ extension LocalDatabase {
         try self.core.inTransaction {
             let result = try self.syncApplier.applySyncBootstrapEntry(workspaceId: workspaceId, entry: entry)
             if entry.entityType == .card && result.didApply {
-                try self.outboxStore.markRemoteCardRefreshPending(
+                try self.workspaceSyncStateStore.markRemoteCardRefreshPending(
                     workspaceId: workspaceId,
                     reviewScheduleImpact: result.reviewScheduleImpact
                 )
@@ -325,7 +288,7 @@ extension LocalDatabase {
         try self.core.inTransaction {
             let result = try self.syncApplier.applySyncChange(workspaceId: workspaceId, change: change)
             if change.entityType == .card && result.didApply {
-                try self.outboxStore.markRemoteCardRefreshPending(
+                try self.workspaceSyncStateStore.markRemoteCardRefreshPending(
                     workspaceId: workspaceId,
                     reviewScheduleImpact: result.reviewScheduleImpact
                 )

@@ -153,7 +153,7 @@ final class ReviewSelectionSyncRecoveryTests: LocalWorkspaceSyncTestCase {
             payload: .card(self.makeRemoteCard(card: currentCard, status: .suspended, deletedAt: nil, changedAt: changeAt))
         ))
         XCTAssertTrue(result.reviewScheduleImpact)
-        let token = try XCTUnwrap(database.outboxStore.pendingRemoteCardRefreshToken(workspaceId: workspaceId))
+        let token = try XCTUnwrap(database.workspaceSyncStateStore.pendingRemoteCardRefreshToken(workspaceId: workspaceId))
         let localReadVersion = store.localReadVersion
         let session = self.makeLinkedSession(workspaceId: workspaceId)
         let failure = LocalStoreError.validation("Status hydration failed")
@@ -161,7 +161,7 @@ final class ReviewSelectionSyncRecoveryTests: LocalWorkspaceSyncTestCase {
         _ = try await store.failureErrorAfterRefreshingCommittedSyncWrites(
             error: failure, linkedSession: session, now: now, syncGeneration: store.cloudRuntime.syncGeneration
         )
-        XCTAssertEqual(try database.outboxStore.pendingRemoteCardRefreshToken(workspaceId: workspaceId), token)
+        XCTAssertEqual(try database.workspaceSyncStateStore.pendingRemoteCardRefreshToken(workspaceId: workspaceId), token)
         XCTAssertEqual(store.presentedReviewCard?.cardId, currentCard.cardId)
 
         store.cloudRuntime.setActiveCloudSession(linkedSession: session)
@@ -173,9 +173,9 @@ final class ReviewSelectionSyncRecoveryTests: LocalWorkspaceSyncTestCase {
         XCTAssertGreaterThan(store.localReadVersion, localReadVersion)
         XCTAssertNil(store.lastSuccessfulCloudSyncAt)
         #if targetEnvironment(macCatalyst)
-        XCTAssertNil(try database.outboxStore.pendingRemoteCardRefreshToken(workspaceId: workspaceId))
+        XCTAssertNil(try database.workspaceSyncStateStore.pendingRemoteCardRefreshToken(workspaceId: workspaceId))
         #else
-        XCTAssertEqual(try database.outboxStore.pendingRemoteCardRefreshToken(workspaceId: workspaceId), token)
+        XCTAssertEqual(try database.workspaceSyncStateStore.pendingRemoteCardRefreshToken(workspaceId: workspaceId), token)
         XCTAssertEqual(store.remoteCardRefreshAwaitingWidget?.token, token)
         #endif
     }

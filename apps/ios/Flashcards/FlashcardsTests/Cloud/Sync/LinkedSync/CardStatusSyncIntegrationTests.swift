@@ -37,7 +37,7 @@ final class CardStatusSyncIntegrationTests: LocalDatabaseTestCase {
 
         let database = try LocalDatabase(databaseURL: databaseURL)
         self.database = database
-        XCTAssertTrue(try database.outboxStore.needsCardStatusHydration(workspaceId: workspaceId))
+        XCTAssertTrue(try database.workspaceSyncStateStore.needsCardStatusHydration(workspaceId: workspaceId))
         XCTAssertEqual(try database.loadLastAppliedHotChangeId(workspaceId: workspaceId), 81)
         let migratedOutbox = try database.loadOutboxEntries(workspaceId: workspaceId, limit: 100)
         XCTAssertEqual(migratedOutbox.map(\.operationId), [legacyEdit.lastOperationId])
@@ -105,7 +105,7 @@ final class CardStatusSyncIntegrationTests: LocalDatabaseTestCase {
 
         XCTAssertEqual(result.acknowledgedOperationCount, 1)
         XCTAssertEqual(result.reviewScheduleImpactingPullChangeCount, 2)
-        XCTAssertFalse(try database.outboxStore.needsCardStatusHydration(workspaceId: workspaceId))
+        XCTAssertFalse(try database.workspaceSyncStateStore.needsCardStatusHydration(workspaceId: workspaceId))
         XCTAssertEqual(try database.loadLastAppliedHotChangeId(workspaceId: workspaceId), 82)
         XCTAssertTrue(try database.loadOutboxEntries(workspaceId: workspaceId, limit: 100).isEmpty)
         XCTAssertEqual(try database.loadActiveCard(workspaceId: workspaceId, cardId: savedCardId).frontText, "Offline edit")
@@ -277,7 +277,7 @@ final class CardStatusSyncIntegrationTests: LocalDatabaseTestCase {
         try database.deleteOutboxEntries(operationIds: [card.lastOperationId])
         try database.setLastAppliedHotChangeId(workspaceId: workspaceId, changeId: 81)
         try database.setHasHydratedHotState(workspaceId: workspaceId, hasHydratedHotState: true)
-        try database.outboxStore.requireCardStatusHydration(workspaceId: workspaceId)
+        try database.workspaceSyncStateStore.requireCardStatusHydration(workspaceId: workspaceId)
         let cardId = card.cardId
         let canonical = try Self.makeSuspendedRemoteJSON(card: card)
         CloudSyncRunnerTestURLProtocol.requestHandler = { request in
@@ -304,7 +304,7 @@ final class CardStatusSyncIntegrationTests: LocalDatabaseTestCase {
             XCTAssertEqual(try database.loadLastAppliedHotChangeId(workspaceId: workspaceId), 82)
             XCTAssertEqual(try database.loadActiveCard(workspaceId: workspaceId, cardId: cardId).status, .suspended)
         }
-        let token = try XCTUnwrap(database.outboxStore.pendingRemoteCardRefreshToken(workspaceId: workspaceId))
+        let token = try XCTUnwrap(database.workspaceSyncStateStore.pendingRemoteCardRefreshToken(workspaceId: workspaceId))
         let databaseURL = database.databaseURL
         try database.close()
         self.database = nil
@@ -333,8 +333,8 @@ final class CardStatusSyncIntegrationTests: LocalDatabaseTestCase {
 
         let retry = try await Self.makeRunner(database: reopened).runLinkedSync(linkedSession: Self.session(workspaceId: workspaceId))
         XCTAssertFalse(retry.appliedPullChanges)
-        XCTAssertFalse(try reopened.outboxStore.needsCardStatusHydration(workspaceId: workspaceId))
-        XCTAssertEqual(try reopened.outboxStore.pendingRemoteCardRefreshToken(workspaceId: workspaceId), token)
+        XCTAssertFalse(try reopened.workspaceSyncStateStore.needsCardStatusHydration(workspaceId: workspaceId))
+        XCTAssertEqual(try reopened.workspaceSyncStateStore.pendingRemoteCardRefreshToken(workspaceId: workspaceId), token)
     }
 
     func testAutomaticGuestCleanupRechecksSuspensionAndLeavesExplicitDeleteAvailable() throws {
