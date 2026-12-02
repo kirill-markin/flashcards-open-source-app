@@ -1058,6 +1058,10 @@ const isCatalog: TranslationCatalog = {
     paragraphTwo: "Áminningar nota sjálfkrafa spjöld og virkni úr vinnusvæðinu sem er valið í því farsímaforriti.",
     paragraphThree: "Vefforritið sendir hvorki né stjórnar þessum tilkynningum og því eru engar tilkynningastillingar á þessum skjá.",
   },
+  firstCardAdditionOnboardingSettings: {
+    title: "Leiðbeiningum um að bæta við fyrsta spjaldinu lokið",
+    description: "Slökktu á til að sjá leiðbeiningarnar aftur þegar engin spjöld eru til upprifjunar.",
+  },
   firstReviewOnboardingSettings: {
     title: "Leiðsögn fyrir fyrstu upprifjun lokið",
     description: "Slökktu til að sjá leiðsögnina aftur þegar þú rifjar upp spjald.",

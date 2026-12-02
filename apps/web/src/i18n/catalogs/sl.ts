@@ -1074,6 +1074,10 @@ const slCatalog: TranslationCatalog = {
     paragraphTwo: "Opomniki samodejno uporabijo kartice in dejavnost iz delovnega prostora, ki je trenutno izbran v tej mobilni aplikaciji.",
     paragraphThree: "Spletna aplikacija teh obvestil ne pošilja in jih ne upravlja, zato na tem zaslonu ni kontrolnikov obvestil.",
   },
+  firstCardAdditionOnboardingSettings: {
+    title: "Vodnik za dodajanje prve kartice je končan",
+    description: "Izklopite to možnost, da se vodnik znova prikaže, ko ni kartic za ponavljanje.",
+  },
   firstReviewOnboardingSettings: {
     title: "Uvod v prvo ponavljanje je končan",
     description: "Izklopite, da pri ponavljanju kartice znova vidite navodila.",

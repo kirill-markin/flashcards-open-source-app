@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from "react";
-import { FirstReviewOnboardingOverlay } from "../onboarding/FirstReviewOnboardingOverlay";
+import { ReviewOnboardingOverlay } from "../onboarding/FirstReviewOnboardingOverlay";
 import type { ReviewRating } from "../../../../../backend/src/scheduling";
 import { useI18n } from "../../../i18n";
 import {
@@ -428,7 +428,7 @@ function ReviewActiveCardPane(props: ReviewActiveCardPaneProps): ReactElement {
         )}
       </div>
       {showFirstReviewOnboarding && !isSubmitting && reviewButtonErrorMessage === "" && reviewRatingErrorMessage === "" ? (
-        <FirstReviewOnboardingOverlay
+        <ReviewOnboardingOverlay
           target={isAnswerVisible ? againButton : revealButton}
           surfaceRef={surfaceRef}
           contentRef={contentRef}
@@ -508,7 +508,7 @@ export function ReviewPane(props: ReviewPaneProps): ReactElement {
           workspaceId={workspaceId}
         />
       ) : null}
-      {reviewPaneState === "empty" && hasLoadedReviewData ? <ReviewEmptyPane {...emptyPaneProps} /> : null}
+      {reviewPaneState === "empty" && hasLoadedReviewData ? <ReviewEmptyPane {...emptyPaneProps} surfaceRef={surfaceRef} /> : null}
       {reviewPaneState === "card" && selectedCard !== null ? (
         <ReviewActiveCardPane
           showFirstReviewOnboarding={showFirstReviewOnboarding}

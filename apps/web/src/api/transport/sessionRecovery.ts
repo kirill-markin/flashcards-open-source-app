@@ -44,6 +44,7 @@ export type RequestOptions = Readonly<{
   prepareForAuthRedirect: PrepareForAuthRedirect | null;
   expectedUserId: string | null;
   expectedAuth?: ExpectedAuth;
+  beforeSend?: () => Promise<void>;
 }>;
 export type BrowserGuestVerificationChange = "verification_changed" | "identity_changed";
 export type SessionRefusalHooks = Readonly<{
@@ -680,7 +681,11 @@ export function createSessionRecovery(loadSessionInfo: LoadSessionInfo): Session
       && (saved.owner.pending.phase === "draining" || saved.owner.pending.phase === "awaiting_auth")) {
       throw new Error("Prepare the pending guest conversion before loading the registered account.");
     }
-    const session = await loadSessionInfo({ ...options, expectedUserId: null, expectedAuth: undefined }, signal);
+    // The shared session read cannot depend on the originating request's send guard.
+    const session = await loadSessionInfo(
+      { ...options, expectedUserId: null, expectedAuth: undefined, beforeSend: undefined },
+      signal,
+    );
     throwIfRequestAborted(signal);
     setSessionCsrfToken(session);
     redirectInFlight = false;
@@ -784,7 +789,11 @@ export function createSessionRecovery(loadSessionInfo: LoadSessionInfo): Session
       throwIfRequestAborted(requestSignal);
     }
 
-    function performAccountBoundRequest(): Promise<Response> {
+    async function performAccountBoundRequest(): Promise<Response> {
+      if (options.beforeSend !== undefined) {
+        await options.beforeSend();
+        throwIfRequestAborted(requestSignal);
+      }
       if (options !== browserSessionVerificationOptions || endpoint !== "GET /me") requireBrowserGuestSessionNotPaused();
       if (options.expectedUserId !== null && options.expectedUserId !== sessionUserId) {
         throw new ApiError({

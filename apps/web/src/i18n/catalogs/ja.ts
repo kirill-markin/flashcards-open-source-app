@@ -1058,6 +1058,10 @@ export const jaCatalog = {
     paragraphTwo: "リマインダーでは、そのモバイルアプリで現在選択されているワークスペースのカードと学習状況が自動的に使用されます。",
     paragraphThree: "Web アプリはこれらの通知の配信や管理を行わないため、この画面には通知の設定項目はありません。",
   },
+  firstCardAdditionOnboardingSettings: {
+    title: "最初のカード追加ガイドを完了",
+    description: "オフにすると、復習するカードがないときにガイドが再表示されます。",
+  },
   firstReviewOnboardingSettings: {
     title: "初回復習ガイドを完了",
     description: "オフにすると、カードを復習するときにガイドが再び表示されます。",

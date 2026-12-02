@@ -1058,6 +1058,10 @@ const etCatalog: TranslationCatalog = {
     paragraphTwo: "Meeldetuletused kasutavad automaatselt kaarte ja tegevust tööruumist, mis on selles mobiilirakenduses praegu valitud.",
     paragraphThree: "Veebirakendus neid teavitusi ei saada ega halda, seega pole sellel kuval teavituste juhtelemente.",
   },
+  firstCardAdditionOnboardingSettings: {
+    title: "Esimese kaardi lisamise juhend on läbitud",
+    description: "Lülita see välja, et näha juhendit uuesti, kui kordamiseks pole kaarte.",
+  },
   firstReviewOnboardingSettings: {
     title: "Esimese kordamise juhend läbitud",
     description: "Lülita välja, et näha juhendit kaardi kordamisel uuesti.",

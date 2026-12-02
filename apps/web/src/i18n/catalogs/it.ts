@@ -1058,6 +1058,10 @@ const itCatalog: TranslationCatalog = {
     paragraphTwo: "I promemoria usano automaticamente le carte e l’attività dell’area di lavoro selezionata in quell’app mobile.",
     paragraphThree: "L’app web non invia né gestisce queste notifiche, quindi in questa schermata non ci sono controlli per le notifiche.",
   },
+  firstCardAdditionOnboardingSettings: {
+    title: "Guida per aggiungere la prima scheda completata",
+    description: "Disattiva l’opzione per rivedere la guida quando non ci sono schede da ripassare.",
+  },
   firstReviewOnboardingSettings: {
     title: "Guida al primo ripasso completata",
     description: "Disattiva per rivedere la guida quando ripassi una scheda.",

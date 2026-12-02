@@ -1058,6 +1058,10 @@ const caCatalog: TranslationCatalog = {
     paragraphTwo: "Els recordatoris fan servir automàticament les targetes i l'activitat de l'espai de treball seleccionat en aquella app mòbil.",
     paragraphThree: "L'app web no envia ni gestiona aquestes notificacions, així que en aquesta pantalla no hi ha controls de notificacions.",
   },
+  firstCardAdditionOnboardingSettings: {
+    title: "Guia per afegir la primera targeta completada",
+    description: "Desactiva aquesta opció per tornar a veure la guia quan la pantalla de repàs estigui buida.",
+  },
   firstReviewOnboardingSettings: {
     title: "Guia de la primera revisió completada",
     description: "Desactiva-ho per tornar a veure la guia quan revisis una targeta.",

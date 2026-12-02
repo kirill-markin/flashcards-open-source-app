@@ -108,6 +108,7 @@ function renderSyncEngineHarness(): Readonly<{
 }> {
   let latestApi: SyncEngineApi | null = null;
 
+  const onCardAdditionSyncSettled = vi.fn();
   function Harness(): null {
     const [, setWorkspaceSettings] = useState<WorkspaceSchedulerSettings | null>(null);
     const [, setCloudSettings] = useState<CloudSettings | null>(null);
@@ -117,6 +118,7 @@ function renderSyncEngineHarness(): Readonly<{
     const [, setTechnicalError] = useState<Error | null>(null);
     latestApi = useSyncEngine({
       onReviewSaved: vi.fn(async (): Promise<void> => undefined),
+      onCardAdditionSyncSettled,
       maintenanceSyncFailureMessage: "Retry sync.",
       sessionLoadState: "ready",
       sessionVerificationState: "verified",

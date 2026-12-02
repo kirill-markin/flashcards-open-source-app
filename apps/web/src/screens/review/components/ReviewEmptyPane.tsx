@@ -1,10 +1,11 @@
-import type { ReactElement } from "react";
+import { useRef, useState, type ReactElement, type RefObject } from "react";
 import { Link } from "react-router";
 import { track } from "../../../analytics";
 import { useI18n } from "../../../i18n";
 import { getPublicSiteCatalogUrl } from "../../../publicSiteUrl";
 import { cardsRoute, chatRoute } from "../../../routes";
 import { useWorkspacePath } from "../../../useWorkspacePath";
+import { ReviewOnboardingOverlay } from "../onboarding/FirstReviewOnboardingOverlay";
 
 export type ReviewEmptyPaneProps = Readonly<{
   allCardsDueCount: number;
@@ -12,10 +13,13 @@ export type ReviewEmptyPaneProps = Readonly<{
   hasCards: boolean;
   nextDueAtMillis: number | null;
   onSwitchToAllCards: () => void;
+  showFirstCardAdditionOnboarding: boolean;
 }>;
 
-export function ReviewEmptyPane(props: ReviewEmptyPaneProps): ReactElement {
-  const { allCardsDueCount, filterTitle, hasCards, nextDueAtMillis, onSwitchToAllCards } = props;
+export function ReviewEmptyPane(props: ReviewEmptyPaneProps & Readonly<{ surfaceRef: RefObject<HTMLElement | null> }>): ReactElement {
+  const { allCardsDueCount, filterTitle, hasCards, nextDueAtMillis, onSwitchToAllCards, showFirstCardAdditionOnboarding, surfaceRef } = props;
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [aiLink, setAiLink] = useState<HTMLAnchorElement | null>(null);
   const { formatDateTime, formatNumber, locale, t } = useI18n();
   const workspacePath = useWorkspacePath();
   const title = !hasCards
@@ -25,7 +29,7 @@ export function ReviewEmptyPane(props: ReviewEmptyPaneProps): ReactElement {
       : t("reviewScreen.empty.nothingDueInFilterTitle", { filter: filterTitle });
 
   return (
-    <div className="review-empty" data-testid="review-empty-pane">
+    <div className="review-empty" data-testid="review-empty-pane" ref={contentRef}>
       <h2 className="panel-subtitle">{title}</h2>
       {nextDueAtMillis !== null ? (
         <p className="subtitle" data-testid="review-empty-next-due">
@@ -40,7 +44,7 @@ export function ReviewEmptyPane(props: ReviewEmptyPaneProps): ReactElement {
             {t("reviewScreen.actions.reviewAllCards", { count: formatNumber(allCardsDueCount) })}
           </button>
         ) : null}
-        <Link className="ghost-btn" data-testid="review-empty-create-with-ai" to={workspacePath(chatRoute)}>
+        <Link className="ghost-btn" data-testid="review-empty-create-with-ai" to={workspacePath(chatRoute)} ref={setAiLink}>
           {t("reviewScreen.actions.createWithAi")}
         </Link>
         <a
@@ -61,6 +65,9 @@ export function ReviewEmptyPane(props: ReviewEmptyPaneProps): ReactElement {
           {t("reviewScreen.actions.createCard")}
         </Link>
       </div>
+      {showFirstCardAdditionOnboarding && aiLink !== null ? (
+        <ReviewOnboardingOverlay target={aiLink} surfaceRef={surfaceRef} contentRef={contentRef} stage="create-with-ai" />
+      ) : null}
     </div>
   );
 }

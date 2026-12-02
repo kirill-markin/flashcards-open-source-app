@@ -1066,6 +1066,10 @@ const skCatalog: TranslationCatalog = {
     paragraphTwo: "Pripomienky automaticky používajú karty a aktivitu z pracovného priestoru, ktorý je práve vybraný v danej mobilnej aplikácii.",
     paragraphThree: "Webová aplikácia tieto hlásenia nedoručuje ani nespravuje, preto na tejto obrazovke nie sú žiadne ovládacie prvky hlásení.",
   },
+  firstCardAdditionOnboardingSettings: {
+    title: "Sprievodca pridaním prvej kartičky je dokončený",
+    description: "Vypnite, ak chcete sprievodcu znova zobraziť, keď nie sú kartičky na opakovanie.",
+  },
   firstReviewOnboardingSettings: {
     title: "Sprievodca prvým opakovaním dokončený",
     description: "Vypnite, ak chcete pri opakovaní karty znova zobraziť sprievodcu.",

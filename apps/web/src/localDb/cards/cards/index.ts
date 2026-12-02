@@ -22,6 +22,7 @@ import {
   type StoredCard,
 } from "../../core/database";
 import { encodeCursor, decodeCursor } from "../../core/queryShared";
+import { runSyncCacheWrite, type SyncCacheOwner } from "../../sync/cloudSettings";
 import type { PersistedOutboxRecord } from "../../sync/outbox";
 
 type CardCursorIndexName =
@@ -1008,11 +1009,15 @@ export async function putCard(workspaceId: string, card: Card): Promise<void> {
   });
 }
 
-export async function putCardWithOutboxRecord(card: Card, record: PersistedOutboxRecord): Promise<void> {
+export async function putCardWithOutboxRecord(
+  card: Card,
+  record: PersistedOutboxRecord,
+  owner: SyncCacheOwner | undefined,
+): Promise<void> {
   await closeDatabaseAfterWrite((database) => (
-    runReadwrite(database, ["cards", "cardTags", "outbox"], (transaction, continueRequest) => {
+    runSyncCacheWrite(database, ["cards", "cardTags", "outbox"], owner, (transaction, continueRequest) => {
       putCardInTransaction(transaction, record.workspaceId, card, card.status, undefined, continueRequest);
-      return transaction.objectStore("outbox").put(record);
+      transaction.objectStore("outbox").put(record);
     })
   ));
 }

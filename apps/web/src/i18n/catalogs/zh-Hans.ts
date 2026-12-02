@@ -1058,6 +1058,10 @@ export const zhHansCatalog = {
     paragraphTwo: "提醒会自动使用该移动应用中当前所选工作区的卡片和活动。",
     paragraphThree: "Web 应用不会发送或管理这些通知，因此此界面没有通知控制项。",
   },
+  firstCardAdditionOnboardingSettings: {
+    title: "已完成首次添加卡片引导",
+    description: "关闭后，当没有卡片可复习时会再次显示引导。",
+  },
   firstReviewOnboardingSettings: {
     title: "首次复习引导已完成",
     description: "关闭后，复习卡片时会再次显示引导。",

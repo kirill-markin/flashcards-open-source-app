@@ -1066,6 +1066,10 @@ export const zhHantCatalog = {
     paragraphTwo: "提醒會根據行動版應用程式中目前所選工作區的卡片和活動自動安排。",
     paragraphThree: "網頁版不會傳送或管理這些通知，因此此處沒有通知選項。",
   },
+  firstCardAdditionOnboardingSettings: {
+    title: "已完成首次新增卡片的引導",
+    description: "關閉後，沒有卡片可複習時會再次顯示引導。",
+  },
   firstReviewOnboardingSettings: {
     title: "已完成首次複習教學",
     description: "關閉後，下次複習卡片時會再次顯示教學。",

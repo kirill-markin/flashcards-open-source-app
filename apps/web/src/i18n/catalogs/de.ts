@@ -1058,6 +1058,10 @@ const deCatalog: TranslationCatalog = {
     paragraphTwo: "Erinnerungen verwenden automatisch die Karten und Aktivitäten aus dem Arbeitsbereich, der aktuell in dieser Mobile-App ausgewählt ist.",
     paragraphThree: "Die Web-App stellt diese Benachrichtigungen weder zu noch verwaltet sie, daher gibt es auf diesem Bildschirm keine Benachrichtigungssteuerung.",
   },
+  firstCardAdditionOnboardingSettings: {
+    title: "Einführung zum Hinzufügen der ersten Karte abgeschlossen",
+    description: "Deaktiviere diese Option, damit die Einführung wieder angezeigt wird, wenn keine Karten zur Wiederholung anstehen.",
+  },
   firstReviewOnboardingSettings: {
     title: "Einführung zur ersten Wiederholung abgeschlossen",
     description: "Ausschalten, um die Anleitung beim Wiederholen einer Karte erneut zu sehen.",

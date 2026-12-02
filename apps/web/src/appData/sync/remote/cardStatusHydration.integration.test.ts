@@ -20,12 +20,13 @@ import { loadReviewQueueSnapshot, putLocalReview } from "../../../localDb/review
 import { loadMediaAssetRecord } from "../../../localDb/mediaAssets";
 import { loadMediaBlobCacheRecord, loadMediaTransferQueueRecord, persistLocalMediaUpload } from "../../../localDb/mediaTransfers";
 import { loadCloudSettings, putCloudSettings } from "../../../localDb/sync/cloudSettings";
+import { loadPendingCardAddition, rememberCardAdditionReset } from "../../../localDb/sync/cardAdditionOnboarding";
 import { listOutboxRecords, listStatusReceipts, putOutboxRecord } from "../../../localDb/sync/outbox";
 import type { Card, MediaAsset, SyncPushOperation } from "../../../types";
 import { ALL_CARDS_REVIEW_FILTER, buildCardUpsertOperation, CardSuspendedError } from "../../domain";
 import { captureGuestDemoCards, queueMergedGuestDemoCleanup } from "../../session/guest/demoCardCleanup";
 import { buildDemoCardText } from "../local/demoCard";
-import { createCardLocally, deleteCardLocally, submitReviewLocally, updateCardLocally, updateDeckLocally } from "../local/syncLocalMutations";
+import { createCardLocally, createOnboardingDemoCardLocally, deleteCardLocally, submitReviewLocally, updateCardLocally, updateDeckLocally } from "../local/syncLocalMutations";
 import { bootstrapHotState, rebootstrapHotState, recoverAcknowledgedHotWrites } from "./bootstrapHotState";
 import { pullHotChanges } from "./pullHotChanges";
 import { pushOutbox } from "./pushOutbox";
@@ -99,6 +100,55 @@ describe("card status hydration and sync", () => {
       linkedEmail: null, onboardingCompleted: true, updatedAt: createdAt,
     });
     primeSessionCsrfToken("test-csrf-token");
+  });
+
+  it("persists only the owner's manual addition until its exact push receipt and respects a later reset", async () => {
+    const cardInput = { frontText: "Question", backText: "Answer", tags: [] };
+    const createInput = { workspaceId, userId: input.userId, clientUpdatedAt: createdAt, input: cardInput };
+    await createOnboardingDemoCardLocally(createInput, input.indexedDbOpenRecoveryState);
+    expect((await loadPendingCardAddition(input, undefined)).exists).toBe(false);
+    const { card: first } = await createCardLocally(createInput, input.indexedDbOpenRecoveryState);
+    await updateCardLocally({
+      workspaceId, cardId: first.cardId, input: { frontText: "Edited question" }, clientUpdatedAt: "2026-03-10T09:02:00.000Z",
+    }, input.indexedDbOpenRecoveryState);
+
+    expect((await loadPendingCardAddition(input, undefined)).exists).toBe(true);
+    expect((await loadPendingCardAddition({ ...input, userId: "another-user" }, undefined)).exists).toBe(false);
+    await rememberCardAdditionReset(input, "2026-03-10T09:01:00.000Z");
+    expect((await loadPendingCardAddition(input, undefined)).exists).toBe(false);
+    expect((await loadPendingCardAddition(input, null)).exists).toBe(true);
+    expect((await loadPendingCardAddition(input, "2026-03-10T08:59:59.999999Z")).exists).toBe(true);
+    expect((await loadPendingCardAddition(input, "2026-03-10T09:00:00.000001Z")).exists).toBe(false);
+    const { card: second } = await createCardLocally({ ...createInput, clientUpdatedAt: "2026-03-10T09:03:00.000Z" },
+      input.indexedDbOpenRecoveryState);
+    expect((await loadPendingCardAddition(input, undefined)).exists).toBe(true);
+
+    const acknowledged = vi.fn();
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementationOnce(async (url, request) => {
+      expect(String(url)).toMatch(/\/sync\/push$/);
+      const { operations } = JSON.parse(String(request?.body)) as { operations: Array<SyncPushOperation> };
+      const firstWrites = operations.filter((operation) => operation.entityId === first.cardId);
+      expect(firstWrites).toHaveLength(2);
+      expect(firstWrites.map((operation) => operation.payload)).toEqual([
+        expect.objectContaining({ createdAt, metadata: expect.objectContaining({ creationKind: "user_added" }) }),
+        expect.objectContaining({ createdAt, metadata: expect.objectContaining({ creationKind: "user_added" }) }),
+      ]);
+      expect(operations.some((operation) => operation.operationId === second.lastOperationId)).toBe(true);
+      return createJsonResponse({ operations: operations.map((operation) => operation.operationId === second.lastOperationId
+        ? { ...cardPushReceipt(operation, "applied", null), status: "rejected", error: "Cannot apply this creation yet" }
+        : cardPushReceipt(operation, "applied", 10)) });
+    });
+    await expect(pushOutbox({ ...input, onCardAdditionAcknowledged: acknowledged })).rejects.toThrow("Cannot apply this creation yet");
+    expect((await loadPendingCardAddition(input, undefined)).exists).toBe(true);
+
+    fetch.mockImplementationOnce(async (_url, request) => {
+      const { operations } = JSON.parse(String(request?.body)) as { operations: Array<SyncPushOperation> };
+      expect(operations.map((operation) => operation.operationId)).toEqual([second.lastOperationId]);
+      return createJsonResponse({ operations: [cardPushReceipt(operations[0], "applied", 11)] });
+    });
+    await pushOutbox({ ...input, onCardAdditionAcknowledged: acknowledged });
+    expect(acknowledged.mock.calls).toEqual([[createdAt], ["2026-03-10T09:03:00.000Z"]]);
+    expect((await loadPendingCardAddition(input, undefined)).exists).toBe(false);
   });
 
   it("hydrates a suspension behind the saved cursor and preserves a queued legacy edit through its sync echo", async () => {

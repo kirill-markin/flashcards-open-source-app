@@ -280,6 +280,49 @@ describe("ChatPanel post-run sync", () => {
     expect(refreshLocalDataMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { name: "sql_execute", output: '{"ok":true,"data":{"reviewUrl":"https://app.nibomo.com/w/workspace-1/review","affectedCount":1}}', addsCards: true },
+    { name: "sql_execute", output: '{"ok":true,"data":{"statementType":"update","resource":"cards","affectedCount":1}}', addsCards: false },
+    { name: "bash", output: "Exit code: 0\nStdout:\nRead cards", addsCards: false },
+    { name: "bash", output: "Exit code: 1\nStdout:\nImported cards before an error", addsCards: false },
+  ])("reconciles from the $name tool result without waiting for post-run sync", async ({ name, output, addsCards }) => {
+    const reconcileCardAdditionOnboarding = vi.fn();
+    const pending = Promise.withResolvers<void>();
+    const runSync = vi.fn(async () => {});
+    useAppDataMock.mockReturnValue({
+      ...createVerifiedWorkspaceAppDataMock({
+        refreshLocalData: vi.fn(),
+        runSync,
+        setErrorMessage: vi.fn(),
+      }),
+      cloudSettings: { linkedUserId: "user-1", installationId: "installation-1" },
+      reconcileCardAdditionOnboarding,
+    });
+    consumeChatLiveStreamMock.mockImplementation(async ({ onEvent, runId, sessionId }) => {
+      onEvent({
+        type: "assistant_tool_call", sessionId, conversationScopeId: sessionId, runId,
+        sequenceNumber: 1, streamEpoch: "epoch-1", cursor: "cursor-1",
+        toolCallId: "tool-1", itemId: "item-1", outputIndex: 0,
+        name, status: "completed", input: null, output,
+      });
+      await pending.promise;
+    });
+
+    try {
+      await renderChatPanel();
+      await flushAsync();
+      await sendMessage("Add cards");
+      await flushAsync();
+      expect(reconcileCardAdditionOnboarding).toHaveBeenCalledTimes(addsCards ? 1 : 0);
+      if (addsCards) {
+        expect(reconcileCardAdditionOnboarding).toHaveBeenCalledWith({ userId: "user-1", installationId: "installation-1" });
+      }
+      expect(runSync).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => pending.resolve());
+    }
+  });
+
   it("waits for run_terminal before the tool-backed post-run sync", async () => {
     const refreshLocalDataMock = vi.fn(async (): Promise<void> => undefined);
     const runSyncMock = vi.fn(async (): Promise<void> => undefined);

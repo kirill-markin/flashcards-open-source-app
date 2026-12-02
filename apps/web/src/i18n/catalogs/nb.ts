@@ -1058,6 +1058,10 @@ const nbCatalog: TranslationCatalog = {
     paragraphTwo: "Påminnelsene bruker automatisk kort og aktivitet fra arbeidsområdet som er valgt i den mobilappen.",
     paragraphThree: "Nettappen sender ikke og styrer ikke disse varslene, så det finnes ingen varselinnstillinger på denne skjermen.",
   },
+  firstCardAdditionOnboardingSettings: {
+    title: "Veiledning for å legge til det første kortet er fullført",
+    description: "Slå av for å se veiledningen igjen når det ikke er noen kort å repetere.",
+  },
   firstReviewOnboardingSettings: {
     title: "Veiledning for første repetisjon fullført",
     description: "Slå av for å se veiledningen igjen når du repeterer et kort.",

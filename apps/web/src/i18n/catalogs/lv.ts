@@ -1058,6 +1058,10 @@ const lvCatalog: TranslationCatalog = {
     paragraphTwo: "Atgādinājumi automātiski izmanto kartītes un aktivitāti no darbvietas, kas pašlaik atlasīta attiecīgajā mobilajā lietotnē.",
     paragraphThree: "Tīmekļa lietotne šos paziņojumus nepiegādā un nepārvalda, tāpēc šajā ekrānā paziņojumu vadīklu nav.",
   },
+  firstCardAdditionOnboardingSettings: {
+    title: "Pirmās kartītes pievienošanas pamācība pabeigta",
+    description: "Izslēdziet, lai atkal redzētu pamācību, kad nav kartīšu atkārtošanai.",
+  },
   firstReviewOnboardingSettings: {
     title: "Pirmās atkārtošanas pamācība pabeigta",
     description: "Izslēdziet, lai, atkārtojot kartīti, atkal redzētu pamācību.",

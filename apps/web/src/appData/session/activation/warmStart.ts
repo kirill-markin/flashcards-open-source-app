@@ -54,6 +54,10 @@ function isSessionInfo(value: unknown): value is SessionInfo {
     && typeof value.preferences.followSystemAppearance === "boolean"
     && typeof value.preferences.reviewReactionAnimationsEnabled === "boolean"
     && typeof value.preferences.firstReviewOnboardingCompleted === "boolean"
+    && (value.preferences.firstCardAdditionOnboardingCompleted == null
+      || typeof value.preferences.firstCardAdditionOnboardingCompleted === "boolean")
+    && (value.preferences.firstCardAdditionOnboardingResetAt == null
+      || typeof value.preferences.firstCardAdditionOnboardingResetAt === "string")
     && (value.preferences.analyticsConsent === null
       || value.preferences.analyticsConsent === "granted"
       || value.preferences.analyticsConsent === "declined")

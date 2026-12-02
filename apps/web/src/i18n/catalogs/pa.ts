@@ -1058,6 +1058,10 @@ const paCatalog: TranslationCatalog = {
     paragraphTwo: "ਯਾਦ-ਦਹਾਨੀਆਂ ਆਪਣੇ-ਆਪ ਉਸ ਮੋਬਾਈਲ ਐਪ ਵਿੱਚ ਚੁਣੇ ਵਰਕਸਪੇਸ ਦੇ ਕਾਰਡ ਅਤੇ ਸਰਗਰਮੀ ਵਰਤਦੀਆਂ ਹਨ.",
     paragraphThree: "ਵੈੱਬ ਐਪ ਇਹ ਸੂਚਨਾਵਾਂ ਨਾ ਭੇਜਦੀ ਹੈ ਨਾ ਸੰਭਾਲਦੀ ਹੈ, ਇਸ ਲਈ ਇਸ ਸਕ੍ਰੀਨ ਉੱਤੇ ਸੂਚਨਾ ਕੰਟਰੋਲ ਨਹੀਂ ਹਨ.",
   },
+  firstCardAdditionOnboardingSettings: {
+    title: "ਪਹਿਲਾ ਕਾਰਡ ਜੋੜਨ ਦੀ ਗਾਈਡ ਪੂਰੀ ਹੋਈ",
+    description: "ਦੁਹਰਾਈ ਲਈ ਕੋਈ ਕਾਰਡ ਨਾ ਹੋਣ ’ਤੇ ਗਾਈਡ ਮੁੜ ਦੇਖਣ ਲਈ ਇਸਨੂੰ ਬੰਦ ਕਰੋ।",
+  },
   firstReviewOnboardingSettings: {
     title: "ਪਹਿਲੀ ਦੁਹਰਾਈ ਦੀ ਜਾਣ-ਪਛਾਣ ਪੂਰੀ ਹੋਈ",
     description: "ਕਾਰਡ ਦੀ ਦੁਹਰਾਈ ਕਰਦੇ ਸਮੇਂ ਗਾਈਡ ਦੁਬਾਰਾ ਦੇਖਣ ਲਈ ਇਸਨੂੰ ਬੰਦ ਕਰੋ।",

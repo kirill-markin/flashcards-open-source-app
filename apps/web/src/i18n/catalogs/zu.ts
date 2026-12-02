@@ -1058,6 +1058,10 @@ const zuCatalog: TranslationCatalog = {
     paragraphTwo: "Izikhumbuzo zisebenzisa ngokuzenzakalelayo amakhadi nomsebenzi wendawo yokusebenza ekhethwe manje kulolo hlelo lokusebenza lweselula.",
     paragraphThree: "Uhlelo lokusebenza lwewebhu aluthumeli futhi aluziphathi lezi zaziso, ngakho azikho izilawuli zezaziso kulesi sikrini.",
   },
+  firstCardAdditionOnboardingSettings: {
+    title: "Umhlahlandlela wokwengeza ikhadi lokuqala uqediwe",
+    description: "Vala ukuze uphinde ubone umhlahlandlela uma kungekho makhadi okubuyekeza.",
+  },
   firstReviewOnboardingSettings: {
     title: "Umhlahlandlela wokubuyekeza kokuqala uqediwe",
     description: "Vala ukuze ubone umhlahlandlela futhi lapho ubuyekeza ikhadi.",

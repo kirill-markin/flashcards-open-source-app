@@ -116,6 +116,11 @@ async function pushOutboxBatches(input: WorkspaceRemoteSyncInput, canClaimGuestD
       });
       if (input.hasFailed()) return syncFlags;
       requireCurrentBatch();
+      for (const record of acknowledged) {
+        if (record.cardAdditionUserId === input.userId && isCardUpsertOutboxRecord(record)) {
+          input.onCardAdditionAcknowledged?.(record.operation.payload.createdAt);
+        }
+      }
       if (changes.didApplyRemoteChanges || changes.didChangeReviewSchedule) {
         await input.publishCommittedHotChanges(input.workspaceId, changes);
       }

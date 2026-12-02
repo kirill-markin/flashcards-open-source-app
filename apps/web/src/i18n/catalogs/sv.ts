@@ -1058,6 +1058,10 @@ const svCatalog: TranslationCatalog = {
     paragraphTwo: "Påminnelserna använder automatiskt kort och aktivitet från den arbetsyta som är vald i mobilappen.",
     paragraphThree: "Webbappen skickar inte och hanterar inte de här aviseringarna, så det finns inga aviseringsreglage på den här skärmen.",
   },
+  firstCardAdditionOnboardingSettings: {
+    title: "Guiden för att lägga till det första kortet är klar",
+    description: "Stäng av för att se guiden igen när det inte finns några kort att repetera.",
+  },
   firstReviewOnboardingSettings: {
     title: "Introduktion till första repetitionen slutförd",
     description: "Stäng av för att se guiden igen när du repeterar ett kort.",

@@ -1058,6 +1058,10 @@ const frCatalog: TranslationCatalog = {
     paragraphTwo: "Les rappels utilisent automatiquement les cartes et l'activité de l'espace de travail sélectionné dans cette application mobile.",
     paragraphThree: "L'application web ne délivre ni ne gère ces notifications, il n'y a donc aucun réglage de notification sur cet écran.",
   },
+  firstCardAdditionOnboardingSettings: {
+    title: "Guide d’ajout de la première carte terminé",
+    description: "Désactivez cette option pour revoir le guide lorsqu’il n’y a aucune carte à réviser.",
+  },
   firstReviewOnboardingSettings: {
     title: "Guide de la première révision terminé",
     description: "Désactivez cette option pour revoir le guide lorsque vous révisez une carte.",

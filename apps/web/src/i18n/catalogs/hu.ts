@@ -1058,6 +1058,10 @@ const huCatalog: TranslationCatalog = {
     paragraphTwo: "Az emlékeztetők automatikusan az adott mobilalkalmazásban kiválasztott munkaterület kártyáit és aktivitását használják.",
     paragraphThree: "A webalkalmazás nem küldi és nem kezeli ezeket az értesítéseket, ezért ezen a képernyőn nincsenek értesítési beállítások.",
   },
+  firstCardAdditionOnboardingSettings: {
+    title: "Az első kártya hozzáadását bemutató útmutató kész",
+    description: "Kapcsold ki, hogy az útmutató újra megjelenjen, amikor nincs ismétlendő kártya.",
+  },
   firstReviewOnboardingSettings: {
     title: "Az első ismétlés útmutatója befejezve",
     description: "Kapcsold ki, ha egy kártya ismétlésekor újra szeretnéd látni az útmutatót.",

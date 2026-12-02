@@ -1058,6 +1058,10 @@ const fiCatalog: TranslationCatalog = {
     paragraphTwo: "Muistutukset käyttävät automaattisesti sen työtilan kortteja ja toimintaa, joka on valittuna kyseisessä mobiilisovelluksessa.",
     paragraphThree: "Verkkosovellus ei lähetä eikä hallitse näitä ilmoituksia, joten tässä näkymässä ei ole ilmoitusasetuksia.",
   },
+  firstCardAdditionOnboardingSettings: {
+    title: "Ensimmäisen kortin lisäämisopas suoritettu",
+    description: "Poista käytöstä, jos haluat nähdä oppaan uudelleen, kun kerrattavia kortteja ei ole.",
+  },
   firstReviewOnboardingSettings: {
     title: "Ensimmäisen kertauksen opastus suoritettu",
     description: "Poista käytöstä, jos haluat nähdä oppaan uudelleen korttia kerratessasi.",

@@ -1066,6 +1066,10 @@ const hrCatalog: TranslationCatalog = {
     paragraphTwo: "Podsjetnici automatski koriste kartice i aktivnost iz radnog prostora koji je trenutačno odabran u toj mobilnoj aplikaciji.",
     paragraphThree: "Web-aplikacija ne isporučuje ove obavijesti niti njima upravlja, pa na ovom zaslonu nema kontrola obavijesti.",
   },
+  firstCardAdditionOnboardingSettings: {
+    title: "Vodič za dodavanje prve kartice je dovršen",
+    description: "Isključite ovu opciju da se vodič ponovno prikaže kad nema kartica za ponavljanje.",
+  },
   firstReviewOnboardingSettings: {
     title: "Uvod u prvo ponavljanje dovršen",
     description: "Isključite da biste ponovno vidjeli vodič pri ponavljanju kartice.",

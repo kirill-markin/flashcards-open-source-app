@@ -1066,6 +1066,10 @@ const plCatalog: TranslationCatalog = {
     paragraphTwo: "Przypomnienia automatycznie korzystają z kart i aktywności w przestrzeni roboczej wybranej w tej aplikacji mobilnej.",
     paragraphThree: "Aplikacja webowa nie wysyła tych powiadomień ani nimi nie zarządza, więc na tym ekranie nie ma ich ustawień.",
   },
+  firstCardAdditionOnboardingSettings: {
+    title: "Przewodnik dodawania pierwszej fiszki ukończony",
+    description: "Wyłącz tę opcję, aby ponownie zobaczyć przewodnik, gdy nie ma fiszek do powtórki.",
+  },
   firstReviewOnboardingSettings: {
     title: "Wprowadzenie do pierwszej powtórki ukończone",
     description: "Wyłącz, aby ponownie zobaczyć wskazówki podczas powtarzania karty.",

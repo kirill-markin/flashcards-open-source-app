@@ -1066,6 +1066,10 @@ const ptPtCatalog: TranslationCatalog = {
     paragraphTwo: "Os lembretes usam automaticamente os cartões e a atividade do espaço de trabalho selecionado na aplicação móvel.",
     paragraphThree: "A aplicação web não envia nem gere estas notificações. Este ecrã não tem controlos de notificações.",
   },
+  firstCardAdditionOnboardingSettings: {
+    title: "Guia para adicionar o primeiro cartão concluído",
+    description: "Desative para voltar a ver o guia quando não houver cartões para rever.",
+  },
   firstReviewOnboardingSettings: {
     title: "Guia da primeira revisão concluído",
     description: "Desative para ver o guia novamente ao rever um cartão.",

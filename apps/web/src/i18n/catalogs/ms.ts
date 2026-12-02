@@ -1066,6 +1066,10 @@ const msCatalog: TranslationCatalog = {
     paragraphTwo: "Peringatan menggunakan kad dan aktiviti daripada ruang kerja yang kini dipilih dalam aplikasi mudah alih tersebut secara automatik.",
     paragraphThree: "Aplikasi web tidak menghantar atau mengurus pemberitahuan ini, jadi tiada kawalan pemberitahuan pada skrin ini.",
   },
+  firstCardAdditionOnboardingSettings: {
+    title: "Panduan menambah kad pertama selesai",
+    description: "Matikan untuk melihat panduan semula apabila tiada kad untuk diulang kaji.",
+  },
   firstReviewOnboardingSettings: {
     title: "Panduan ulang kaji pertama telah selesai",
     description: "Matikan untuk melihat panduan sekali lagi apabila anda mengulang kaji kad.",

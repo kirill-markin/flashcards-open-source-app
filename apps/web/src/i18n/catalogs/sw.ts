@@ -1058,6 +1058,10 @@ const swCatalog: TranslationCatalog = {
     paragraphTwo: "Vikumbusho hutumia kiotomatiki kadi na shughuli kutoka nafasi ya kazi iliyochaguliwa sasa katika programu hiyo ya simu.",
     paragraphThree: "Programu ya wavuti haitumi wala haidhibiti arifa hizi, kwa hiyo hakuna vidhibiti vya arifa kwenye skrini hii.",
   },
+  firstCardAdditionOnboardingSettings: {
+    title: "Mwongozo wa kuongeza kadi ya kwanza umekamilika",
+    description: "Zima ili kuona mwongozo tena wakati hakuna kadi za kurudia.",
+  },
   firstReviewOnboardingSettings: {
     title: "Mwongozo wa marudio ya kwanza umekamilika",
     description: "Zima ili kuona mwongozo tena unapopitia kadi.",
