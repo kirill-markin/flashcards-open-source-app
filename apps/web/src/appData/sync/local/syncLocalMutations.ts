@@ -446,7 +446,7 @@ function buildLocalReview(
 export async function submitReviewLocally(
   input: SubmitReviewLocallyInput,
   indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState,
-): Promise<LocalCardMutationResult> {
+): Promise<LocalCardMutationResult & Readonly<{ localReviewSequence: number }>> {
   const [schedulerSettings, cloudSettings] = await Promise.all([
     runRecoveryGuardedSyncLocalOperation(
       () => loadWorkspaceSettings(input.workspaceId),
@@ -468,6 +468,7 @@ export async function submitReviewLocally(
   );
   return {
     card: review.card,
+    localReviewSequence: review.localReviewSequence,
     didChangeProgressHistory: true,
     didChangeReviewSchedule: review.cardOutboxRecord.affectsReviewSchedule,
   };

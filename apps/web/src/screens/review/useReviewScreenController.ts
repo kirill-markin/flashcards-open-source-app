@@ -64,12 +64,13 @@ export type UseReviewScreenControllerResult = Readonly<{
 
 export type UseReviewScreenControllerParams = Readonly<{
   reviewReactionAnimationsEnabled: boolean;
+  workspaceDueCount: number;
 }>;
 
 export function useReviewScreenController(
   params: UseReviewScreenControllerParams,
 ): UseReviewScreenControllerResult {
-  const { reviewReactionAnimationsEnabled } = params;
+  const { reviewReactionAnimationsEnabled, workspaceDueCount } = params;
   const {
     activeWorkspace,
     availableWorkspaces,
@@ -128,6 +129,7 @@ export function useReviewScreenController(
     isInitialReviewLoad,
     isReviewLoading,
     localWorkspaceCardCount,
+    nextDueAtMillis,
     queueCards,
     resolvedReviewFilter,
     reviewCounts,
@@ -272,7 +274,7 @@ export function useReviewScreenController(
   const selectedFrontSpeakableText = selectedCard === null ? "" : makeReviewSpeakableText(selectedCard.frontText);
   const selectedBackSpeakableText = selectedCard === null ? "" : makeReviewSpeakableText(selectedCard.backText);
   const hasCards = localWorkspaceCardCount > 0;
-  const shouldShowSwitchToAllCardsAction = resolvedReviewFilter.kind !== "allCards";
+  const isFiltered = resolvedReviewFilter.kind !== "allCards";
   function resolveLocalizedReviewFilterTitle(reviewFilter: ReviewFilter): string {
     return resolveReviewFilterTitle(
       reviewFilter,
@@ -705,7 +707,14 @@ export function useReviewScreenController(
         && !indexedDbOpenRecoveryState.isFailed,
       activeSideCopyButtonRef,
       activeSpeechSide,
-      hasCards,
+      emptyPaneProps: {
+        allCardsDueCount: hasCards && isFiltered && !isSubmitting && reviewCounts.dueCount === 0 ? workspaceDueCount : 0,
+        filterTitle: isFiltered ? selectedReviewFilterTitle : null,
+        hasCards,
+        nextDueAtMillis,
+        onSwitchToAllCards: handleSwitchToAllCards,
+      },
+      hasLoadedReviewData,
       isAnswerVisible,
       isInitialReviewLoad,
       isSubmitting,
@@ -719,7 +728,6 @@ export function useReviewScreenController(
       onRevealAnswer: handleRevealAnswer,
       onReview: handleReview,
       onShortcutButtonPointerEnter: handleShortcutButtonPointerEnter,
-      onSwitchToAllCards: handleSwitchToAllCards,
       onToggleSpeech: toggleSpeech,
       reviewButtonErrorMessage,
       reviewButtonOptions,
@@ -729,7 +737,6 @@ export function useReviewScreenController(
       selectedBackSpeakableText,
       selectedCard,
       selectedFrontSpeakableText,
-      shouldShowSwitchToAllCardsAction,
       workspaceId: activeWorkspace?.workspaceId ?? null,
     },
     queuePanelProps: {

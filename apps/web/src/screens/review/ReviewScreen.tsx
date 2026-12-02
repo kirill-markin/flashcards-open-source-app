@@ -17,7 +17,11 @@ import { useReviewScreenController } from "./useReviewScreenController";
 
 export { normalizeReviewMarkdownForWeb } from "./components/card/reviewMarkdownNormalization";
 
-export function ReviewScreen(): ReactElement {
+type ReviewScreenProps = Readonly<{
+  workspaceDueCount: number;
+}>;
+
+export function ReviewScreen({ workspaceDueCount }: ReviewScreenProps): ReactElement {
   const { indexedDbOpenRecoveryState } = useAppErrorDialog();
   const reviewReactionAnimationsEnabled = useEffectiveReviewReactionAnimationsEnabled();
   const {
@@ -37,6 +41,7 @@ export function ReviewScreen(): ReactElement {
     textSelectionDialogProps,
   } = useReviewScreenController({
     reviewReactionAnimationsEnabled,
+    workspaceDueCount,
   });
 
   useEffect(() => {

@@ -1065,7 +1065,7 @@ export function AppShell(): ReactElement {
           <div className="global-error">{visibleGlobalErrorMessage}</div>
         </div>
       ) : null}
-      <RoutedShell />
+      <RoutedShell reviewDueCount={reviewDueCount} />
     </div>
   );
 }
@@ -1090,7 +1090,7 @@ function buildChatMainContentClassName(isFullscreenChat: boolean, isOpen: boolea
     : `chat-main-content ${sidebarStateClassName}`;
 }
 
-export function RoutedShell(): ReactElement {
+export function RoutedShell({ reviewDueCount }: Readonly<{ reviewDueCount: number }>): ReactElement {
   const { session, sessionVerificationState, activeWorkspace } = useAppData();
   const isGuest = session?.browserGuestCapabilities?.isGuest === true;
   const instructionsScope = useWorkspaceChatInstructionsScope(session, sessionVerificationState, activeWorkspace?.workspaceId ?? null);
@@ -1153,7 +1153,10 @@ export function RoutedShell(): ReactElement {
           {renderLegacyLibraryRedirects(legacySettingsExportRoute, libraryNibomoExportRoute, [""])}
           {renderLegacyLibraryRedirects("/decks", libraryDecksRoute, ["", "/new", "/:deckId/edit", "/:deckId"])}
           {renderLegacyLibraryRedirects("/tags", libraryTagsRoute, [""])}
-          <Route path={`${workspaceRoutePattern}${reviewRoute}`} element={<ReviewScreen />} />
+          <Route
+            path={`${workspaceRoutePattern}${reviewRoute}`}
+            element={<ReviewScreen workspaceDueCount={reviewDueCount} />}
+          />
           <Route path={`${workspaceRoutePattern}${progressRoute}`} element={<ProgressScreen />} />
           <Route path={`${workspaceRoutePattern}${settingsHubRoute}`} element={renderDeferredRoute(<SettingsScreen />, "loading.settings")} />
           <Route

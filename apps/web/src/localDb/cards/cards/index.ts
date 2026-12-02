@@ -162,16 +162,14 @@ function makeWorkspaceFsrsLastReviewedAtMillisBetweenInclusiveRange(
 }
 
 async function iterateCardsByIndex<CardValue extends Card>(
-  database: IDBDatabase,
+  transaction: IDBTransaction,
   workspaceId: string,
   options: IndexedCardCursorOptions,
   mapRecord: (record: StoredCard) => CardValue,
   onCard: (card: CardValue) => boolean | void,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
-    const transaction = database.transaction(["cards"], "readonly");
-    const cardsStore = transaction.objectStore("cards");
-    const request = openIndexedCursor(cardsStore, options);
+    const request = openIndexedCursor(transaction.objectStore("cards"), options);
     let isResolved = false;
 
     const finish = (): void => {
@@ -216,7 +214,7 @@ async function iterateCardsByIndex<CardValue extends Card>(
 }
 
 async function iterateCardsByCreatedAtDescMapped<CardValue extends Card>(
-  database: IDBDatabase,
+  transaction: IDBTransaction,
   workspaceId: string,
   mapRecord: (record: StoredCard) => CardValue,
   onCard: (card: CardValue) => boolean | void,
@@ -240,7 +238,7 @@ async function iterateCardsByCreatedAtDescMapped<CardValue extends Card>(
   }
 
   await iterateCardsByIndex(
-    database,
+    transaction,
     workspaceId,
     {
       indexName: "workspaceId_createdAt_cardId",
@@ -284,19 +282,19 @@ export async function iterateCardsByCreatedAtDesc(
   workspaceId: string,
   onCard: (card: Card) => boolean | void,
 ): Promise<void> {
-  await iterateCardsByCreatedAtDescMapped(database, workspaceId, toCard, onCard);
+  await iterateCardsByCreatedAtDescMapped(database.transaction("cards", "readonly"), workspaceId, toCard, onCard);
 }
 
 export async function iterateLocalStoredCardsByCreatedAtDesc(
-  database: IDBDatabase,
+  transaction: IDBTransaction,
   workspaceId: string,
   onCard: (card: LocalStoredCard) => boolean | void,
 ): Promise<void> {
-  await iterateCardsByCreatedAtDescMapped(database, workspaceId, toLocalStoredCard, onCard);
+  await iterateCardsByCreatedAtDescMapped(transaction, workspaceId, toLocalStoredCard, onCard);
 }
 
 export async function iterateLocalStoredCardsByCreatedAtAsc(
-  database: IDBDatabase,
+  transaction: IDBTransaction,
   workspaceId: string,
   onCard: (card: LocalStoredCard) => boolean | void,
 ): Promise<void> {
@@ -319,7 +317,7 @@ export async function iterateLocalStoredCardsByCreatedAtAsc(
   }
 
   await iterateCardsByIndex(
-    database,
+    transaction,
     workspaceId,
     {
       indexName: "workspaceId_createdAt_cardId",
@@ -382,7 +380,7 @@ export async function iterateCardsByUpdatedAtDesc(
   }
 
   await iterateCardsByIndex(
-    database,
+    database.transaction("cards", "readonly"),
     workspaceId,
     {
       indexName: "workspaceId_updatedAt_cardId",
@@ -427,7 +425,7 @@ export async function iterateCardsByDueAtAsc(
   onCard: (card: Card) => boolean | void,
 ): Promise<void> {
   await iterateCardsByIndex(
-    database,
+    database.transaction("cards", "readonly"),
     workspaceId,
     {
       indexName: "workspaceId_dueAt_cardId",
@@ -440,13 +438,13 @@ export async function iterateCardsByDueAtAsc(
 }
 
 export async function iterateLocalStoredCardsByDueAtMillisAscBefore(
-  database: IDBDatabase,
+  transaction: IDBTransaction,
   workspaceId: string,
   dueAtMillisExclusive: number,
   onCard: (card: LocalStoredCard) => boolean | void,
 ): Promise<void> {
   await iterateCardsByIndex(
-    database,
+    transaction,
     workspaceId,
     {
       indexName: "workspaceId_dueAtMillis_cardId",
@@ -466,7 +464,7 @@ export async function iterateLocalStoredCardsByDueAtMillisAscBetweenInclusive(
   onCard: (card: LocalStoredCard) => boolean | void,
 ): Promise<void> {
   await iterateCardsByIndex(
-    database,
+    database.transaction("cards", "readonly"),
     workspaceId,
     {
       indexName: "workspaceId_dueAtMillis_cardId",
@@ -483,13 +481,13 @@ export async function iterateLocalStoredCardsByDueAtMillisAscBetweenInclusive(
 }
 
 export async function iterateLocalStoredCardsByDueAtMillisAscAfter(
-  database: IDBDatabase,
+  transaction: IDBTransaction,
   workspaceId: string,
   dueAtMillisExclusive: number,
   onCard: (card: LocalStoredCard) => boolean | void,
 ): Promise<void> {
   await iterateCardsByIndex(
-    database,
+    transaction,
     workspaceId,
     {
       indexName: "workspaceId_dueAtMillis_cardId",
@@ -502,14 +500,14 @@ export async function iterateLocalStoredCardsByDueAtMillisAscAfter(
 }
 
 export async function iterateLocalStoredCardsByFsrsLastReviewedAtMillisBetweenInclusive(
-  database: IDBDatabase,
+  transaction: IDBTransaction,
   workspaceId: string,
   lowerFsrsLastReviewedAtMillisInclusive: number,
   upperFsrsLastReviewedAtMillisInclusive: number,
   onCard: (card: LocalStoredCard) => boolean | void,
 ): Promise<void> {
   await iterateCardsByIndex(
-    database,
+    transaction,
     workspaceId,
     {
       indexName: "workspaceId_fsrsLastReviewedAtMillis_dueAtMillis_cardId",

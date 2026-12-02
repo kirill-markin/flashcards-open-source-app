@@ -159,14 +159,16 @@
 .review-empty {
   flex: 1 1 auto;
   display: grid;
-  min-height: 220px;
+  min-block-size: min-content;
+  padding-block: 16px;
   align-content: center;
   justify-items: center;
   text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .review-empty > .subtitle {
-  max-width: 560px;
+  margin-block-start: 6px;
 }
 
 .review-empty-actions {
@@ -176,17 +178,16 @@
   margin-top: 16px;
 }
 
-.review-empty-actions > .primary-btn,
 .review-empty-actions > .ghost-btn {
   width: 100%;
-  justify-content: center;
+  display: grid;
+  place-items: center;
+  padding-block: 8px;
 }
 
-.review-empty-or {
-  margin: 0;
-  color: var(--text-tertiary);
-  font-size: 12px;
-  text-align: center;
+.review-empty-actions > .ghost-btn:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
 }
 
 .review-loading-badge {

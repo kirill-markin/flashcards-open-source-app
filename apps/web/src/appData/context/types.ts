@@ -24,6 +24,7 @@ export type SessionLoadState = "loading" | "ready" | "redirecting" | "selecting_
 export type LocalReview = Readonly<{
   workspaceId: string;
   reviewedCard: Card;
+  localReviewSequence: number;
 }>;
 
 /** `reviewScheduleVersion` moves once per local review; `localReadVersion` does not move for reviews. */

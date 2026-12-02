@@ -1499,7 +1499,11 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     // A rating never triggers a whole-workspace reload: docs/fsrs-scheduling-logic.md#non-blocking-review
     setLocalReviewSchedule((currentValue) => ({
       reviewScheduleVersion: currentValue.reviewScheduleVersion + 1,
-      lastLocalReview: { workspaceId: activeWorkspaceId, reviewedCard: mutationResult.card },
+      lastLocalReview: {
+        workspaceId: activeWorkspaceId,
+        reviewedCard: mutationResult.card,
+        localReviewSequence: mutationResult.localReviewSequence,
+      },
     }));
     applyRatingToVisibleProgressBadges();
     scheduleDeferredProgressRefresh(ratingProgressRefresh);
