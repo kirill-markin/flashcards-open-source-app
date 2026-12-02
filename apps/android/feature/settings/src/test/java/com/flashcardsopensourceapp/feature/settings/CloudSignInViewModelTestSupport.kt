@@ -263,6 +263,10 @@ internal class FakeCloudAccountRepository : CloudAccountRepository {
     override suspend fun refreshAccountContext() {
     }
 
+    override suspend fun updateFirstCardAdditionOnboardingCompleted(completed: Boolean) {
+        accountPreferences.value = accountPreferences.value.copy(firstCardAdditionOnboardingCompleted = completed)
+    }
+
     override suspend fun updateFirstReviewOnboardingCompleted(completed: Boolean) {
         accountPreferences.value = accountPreferences.value.copy(firstReviewOnboardingCompleted = completed)
     }

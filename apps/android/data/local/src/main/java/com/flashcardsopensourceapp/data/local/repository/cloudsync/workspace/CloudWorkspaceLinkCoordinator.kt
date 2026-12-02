@@ -36,6 +36,9 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.resumeP
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.AuthenticatedCloudSession
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudOperationCoordinator
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudSessionProvider
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.CloudSyncSession
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.drainSourceCardReplay
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.scheduleFirstCardAdditionRefresh
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -314,25 +317,48 @@ internal class CloudWorkspaceLinkCoordinator(
                 return@runExclusive resumedGuestUpgrade
             }
             val authenticatedSession: AuthenticatedCloudSession = sessionProvider.authenticatedSession()
-            val selectedWorkspace: CloudWorkspaceSummary = when (selection) {
-                is CloudWorkspaceLinkSelection.Existing -> {
-                    require(authenticatedSession.accountSnapshot.workspaces.any { workspace ->
-                        workspace.workspaceId == selection.workspaceId
-                    }) {
-                        "Selected workspace is unavailable. Refresh the workspace list and try again."
-                    }
-                    remoteService.selectWorkspace(
-                        apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
-                        bearerToken = authenticatedSession.credentials.idToken,
-                        workspaceId = selection.workspaceId
+            val settings = preferencesStore.currentCloudSettings()
+            val sourceWorkspaceId = settings.activeWorkspaceId ?: settings.linkedWorkspaceId
+            val selectedWorkspace = preferencesStore.runWithLocalOutboxWritesBlocked(
+                reason = "Workspace switching is finishing. Wait before changing cards."
+            ) {
+                if (sourceWorkspaceId != null &&
+                    (selection !is CloudWorkspaceLinkSelection.Existing || selection.workspaceId != sourceWorkspaceId)
+                ) {
+                    drainSourceCardReplay(
+                        cloudSettings = settings,
+                        workspaceId = sourceWorkspaceId,
+                        syncSession = CloudSyncSession(
+                            apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
+                            authorizationHeader = "Bearer ${authenticatedSession.credentials.idToken}",
+                            userId = authenticatedSession.accountSnapshot.userId
+                        ),
+                        appVersion = appVersion,
+                        remoteService = remoteService,
+                        preferencesStore = preferencesStore,
+                        syncLocalStore = syncLocalStore
                     )
                 }
+                when (selection) {
+                    is CloudWorkspaceLinkSelection.Existing -> {
+                        require(authenticatedSession.accountSnapshot.workspaces.any { workspace ->
+                            workspace.workspaceId == selection.workspaceId
+                        }) {
+                            "Selected workspace is unavailable. Refresh the workspace list and try again."
+                        }
+                        remoteService.selectWorkspace(
+                            apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
+                            bearerToken = authenticatedSession.credentials.idToken,
+                            workspaceId = selection.workspaceId
+                        )
+                    }
 
-                is CloudWorkspaceLinkSelection.CreateNew -> remoteService.createWorkspace(
-                    apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
-                    bearerToken = authenticatedSession.credentials.idToken,
-                    name = linkedCreateWorkspaceName(selection = selection)
-                )
+                    is CloudWorkspaceLinkSelection.CreateNew -> remoteService.createWorkspace(
+                        apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
+                        bearerToken = authenticatedSession.credentials.idToken,
+                        name = linkedCreateWorkspaceName(selection = selection)
+                    )
+                }
             }
             transitionCoordinator.applyLinkedWorkspaceAndSync(
                 authenticatedSession = authenticatedSession,
@@ -493,7 +519,7 @@ internal class CloudWorkspaceLinkCoordinator(
                 expectedWorkspaceId = resumableWorkspace.workspaceId
             )
             clearGuestSessionsIfNeeded()
-            preferencesStore.clearCloudCredentialRecoveryState()
+            finishCredentialRecovery(authenticatedSession)
             return resumableWorkspace
         }
 
@@ -528,7 +554,7 @@ internal class CloudWorkspaceLinkCoordinator(
             expectedWorkspaceId = selectedWorkspace.workspaceId
         )
         clearGuestSessionsIfNeeded()
-        preferencesStore.clearCloudCredentialRecoveryState()
+        finishCredentialRecovery(authenticatedSession)
         return selectedWorkspace
     }
 
@@ -563,9 +589,22 @@ internal class CloudWorkspaceLinkCoordinator(
             expectedWorkspaceId = selectedWorkspace.workspaceId
         )
         withContext(Dispatchers.IO) { guestSessionStore.clearCloudOwnedSessions() }
-        preferencesStore.clearCloudCredentialRecoveryState()
+        finishCredentialRecovery(authenticatedSession)
         onAnalyticsGuestIdentityLinkRequested()
         return selectedWorkspace
+    }
+
+    private suspend fun finishCredentialRecovery(authenticatedSession: AuthenticatedCloudSession) {
+        val session = CloudSyncSession(
+            apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
+            authorizationHeader = "Bearer ${authenticatedSession.credentials.idToken}",
+            userId = authenticatedSession.accountSnapshot.userId
+        )
+        preferencesStore.clearCloudCredentialRecoveryState()
+        preferencesStore.firstCardAdditionAccount(session.apiBaseUrl, session.userId)?.let {
+            preferencesStore.markFirstCardAdditionRefreshPending(it)
+        }
+        scheduleFirstCardAdditionRefresh(preferencesStore, remoteService, session)
     }
 
     private suspend fun loadResumableGuestLocalRecoveryWorkspaceOrNull(

@@ -109,8 +109,8 @@ private fun pencilStroke(
     }
 }
 
-private fun centeredOutline(target: Rect, frame: Int): List<Offset> {
-    val points = oblong(target.inflate(16f), frame)
+private fun centeredOutline(target: Rect, padding: Float, frame: Int): List<Offset> {
+    val points = oblong(target.inflate(padding), frame)
     val center = Offset(
         (points.minOf { it.x } + points.maxOf { it.x }) / 2f,
         (points.minOf { it.y } + points.maxOf { it.y }) / 2f
@@ -118,14 +118,15 @@ private fun centeredOutline(target: Rect, frame: Int): List<Offset> {
     return points.map { it + target.center - center }
 }
 
-internal fun firstReviewOnboardingDrawing(
+internal fun reviewOnboardingDrawing(
+    guide: ReviewOnboardingGuide,
     target: Rect,
     viewport: Size,
     availableTop: Float,
     frame: Int
 ): List<PencilMark> {
     val random = PencilRandom(if (frame == 0) 7823u else 48191u)
-    val outline = centeredOutline(target, frame)
+    val outline = centeredOutline(target, guide.outlinePadding, frame)
     val wide = target.width > target.height * 2
     val wobble = if (frame == 0) 0f else 1.5f
     val tipX = target.left + target.width * if (wide) .63f else .5f
@@ -144,9 +145,17 @@ internal fun firstReviewOnboardingDrawing(
     val legA = apex + Offset(-headLength * sin(.61f), -headLength * cos(.61f))
     val legBLength = headLength - wobble * .4f * arrowScale
     val legB = apex + Offset(legBLength * sin(.635f), -legBLength * cos(.635f))
-    val taper: (Offset) -> Float = { ((it - apex).getDistance() / 11f).coerceIn(.16f, 1f) }
-    return outlineMarks +
-        pencilStroke(cubic(Offset(tailX, tailY + wobble), Offset(bendX + wobble, tailY - 7f), finalControl, apex), random, taper) +
-        pencilStroke(cubic(legA, legA, apex, apex), random, taper) +
-        pencilStroke(cubic(legB, legB, apex, apex), random, taper)
+    val arrowPaths = listOf(
+        cubic(Offset(tailX, tailY + wobble), Offset(bendX + wobble, tailY - 7f), finalControl, apex),
+        cubic(legA, legA, apex, apex),
+        cubic(legB, legB, apex, apex)
+    )
+    fun drawArrow(paths: List<List<Offset>>, tip: Offset): List<PencilMark> = paths.flatMap { path ->
+        pencilStroke(path, random) { point -> ((point - tip).getDistance() / 11f).coerceIn(.16f, 1f) }
+    }
+
+    val arrow = drawArrow(arrowPaths, apex)
+    if (guide == ReviewOnboardingGuide.FIRST_REVIEW || !wide) return outlineMarks + arrow
+    fun mirror(point: Offset) = Offset(2 * target.center.x - point.x, point.y)
+    return outlineMarks + arrow + drawArrow(arrowPaths.map { path -> path.map(::mirror) }, mirror(apex))
 }

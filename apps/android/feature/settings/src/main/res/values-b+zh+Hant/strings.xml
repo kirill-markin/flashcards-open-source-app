@@ -821,6 +821,10 @@
     <string name="settings_first_review_onboarding_save_failed">複習紀錄已儲存，但無法在此裝置儲存導覽設定。</string>
     <string name="settings_first_review_onboarding_local_save_failed">無法在此裝置儲存導覽設定。請再試一次。</string>
     <string name="settings_first_review_onboarding_update_failed">無法更新導覽設定。離線時的變更會保存在此裝置，並在連線後同步。</string>
+    <string name="settings_first_card_addition_title">首張卡片建立指南</string>
+    <string name="settings_first_card_addition_completed">已完成首張卡片建立指南</string>
+    <string name="settings_first_card_addition_body">關閉此選項後，沒有卡片可複習時會再次顯示指南。</string>
+    <string name="settings_first_card_addition_update_failed">無法儲存首張卡片指南的設定。請再試一次。</string>
 
     <string name="settings_deck_editor_save_rules_before_reset">請先儲存篩選條件的變更，再重設學習進度。</string>
     <string name="settings_tag_detail_total">總計</string>

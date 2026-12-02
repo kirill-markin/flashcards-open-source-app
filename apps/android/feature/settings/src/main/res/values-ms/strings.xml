@@ -821,6 +821,10 @@
     <string name="settings_first_review_onboarding_save_failed">Ulang kaji anda telah disimpan, tetapi tetapan panduan tidak dapat disimpan pada peranti ini.</string>
     <string name="settings_first_review_onboarding_local_save_failed">Tetapan panduan tidak dapat disimpan pada peranti ini. Cuba lagi.</string>
     <string name="settings_first_review_onboarding_update_failed">Tetapan panduan tidak dapat dikemas kini. Perubahan luar talian disimpan pada peranti ini dan akan disegerakkan apabila sambungan tersedia.</string>
+    <string name="settings_first_card_addition_title">Panduan kad pertama</string>
+    <string name="settings_first_card_addition_completed">Panduan kad pertama selesai</string>
+    <string name="settings_first_card_addition_body">Matikan pilihan ini untuk melihat panduan semula apabila tiada kad untuk diulang kaji.</string>
+    <string name="settings_first_card_addition_update_failed">Tetapan panduan kad pertama tidak dapat disimpan. Cuba lagi.</string>
 
     <string name="settings_deck_editor_save_rules_before_reset">Simpan perubahan penapis sebelum menetapkan semula kemajuan belajar.</string>
     <string name="settings_tag_detail_total">Jumlah</string>

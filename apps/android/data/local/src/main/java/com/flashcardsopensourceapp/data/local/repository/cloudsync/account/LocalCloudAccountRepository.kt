@@ -5,6 +5,10 @@ import java.io.File
 
 import com.flashcardsopensourceapp.data.local.ai.store.GuestAiSessionStore
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
+import com.flashcardsopensourceapp.data.local.cloud.FirstCardAdditionAccount
+import com.flashcardsopensourceapp.data.local.cloud.FirstCardAdditionRead
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.initializeBoundGuestCardAdditionGuide
+import java.time.Instant
 import com.flashcardsopensourceapp.data.local.cloud.CloudSocialGuestBinding
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
 import com.flashcardsopensourceapp.data.local.cloud.sync.SyncLocalStore
@@ -308,6 +312,60 @@ class LocalCloudAccountRepository(
         }
     }
 
+    override suspend fun updateFirstCardAdditionOnboardingCompleted(completed: Boolean) {
+        val owner = preferencesStore.firstCardAdditionOwner()
+        val requestedIdentity = preferencesStore.currentCloudSettings()
+        val requestedAccount = preferencesStore.firstCardAdditionAccount(
+            preferencesStore.currentServerConfiguration().apiBaseUrl, requestedIdentity.linkedUserId
+        )
+        val editedAtMillis = System.currentTimeMillis()
+        operationCoordinator.runExclusive {
+            check(owner == preferencesStore.firstCardAdditionOwner() &&
+                requestedIdentity.installationId == preferencesStore.currentCloudSettings().installationId &&
+                requestedIdentity.cloudState == preferencesStore.currentCloudSettings().cloudState
+            ) {
+                "Account changed before the first card addition setting could be saved."
+            }
+            if (requestedIdentity.cloudState == CloudAccountState.DISCONNECTED) {
+                preferencesStore.setFirstCardAdditionExplicitly(owner, completed, editedAtMillis)
+                return@runExclusive
+            }
+            val session = requireNotNull(resolveAccountContextSessionLocked()) {
+                "Reconnect this account before changing the first card addition setting."
+            }
+            check(requestedAccount != null && session.firstCardAdditionAccount == requestedAccount) {
+                "Reconnect this account before changing the first card addition setting."
+            }
+            if (requestedAccount.cloudState == CloudAccountState.GUEST) {
+                initializeBoundGuestCardAdditionGuide(
+                    preferencesStore, remoteService, requestedAccount, session.authorizationHeader.removePrefix("Guest ")
+                )
+            }
+            try {
+                preferencesStore.writeFirstCardAdditionPreference(requestedAccount, completed, Instant.ofEpochMilli(editedAtMillis)) {
+                    remoteService.updateAccountPreferences(
+                        apiBaseUrl = session.apiBaseUrl,
+                        authorizationHeader = session.authorizationHeader,
+                        update = AccountPreferencesUpdate(
+                            accentColor = null,
+                            theme = null,
+                            followSystemAppearance = null,
+                            reviewReactionAnimationsEnabled = null,
+                            productAnalyticsEnabled = null,
+                            locale = null,
+                            firstReviewOnboardingCompleted = null,
+                            firstCardAdditionOnboardingCompleted = completed
+                        )
+                    )
+                }
+            } finally {
+                preferencesStore.scheduleFirstCardAdditionRefresh(requestedAccount) {
+                    remoteService.fetchCloudAccount(session.apiBaseUrl, session.authorizationHeader)
+                }
+            }
+        }
+    }
+
     private suspend fun pushPendingFirstReviewOnboardingLocked() {
         if (preferencesStore.currentAccountDeletionState() != AccountDeletionState.Hidden) return
         if (preferencesStore.pendingFirstReviewOnboardingEdit() == null) return
@@ -336,7 +394,8 @@ class LocalCloudAccountRepository(
                 productAnalyticsEnabled = null,
                 productAnalyticsEnabledOrigin = null,
                 locale = locale,
-                firstReviewOnboardingCompleted = null
+                firstReviewOnboardingCompleted = null,
+                firstCardAdditionOnboardingCompleted = null
             )
         )
         // A user who signed out or switched meanwhile has not had the language saved for them.
@@ -698,13 +757,16 @@ class LocalCloudAccountRepository(
         productAnalyticsPreferenceCoordinator.reconcilePendingLocked()
         pushPendingFirstReviewOnboardingLocked()
         val session = resolveAccountContextSessionLocked() ?: return
-        val accountSnapshot = remoteService.fetchCloudAccount(
-            apiBaseUrl = session.apiBaseUrl,
-            authorizationHeader = session.authorizationHeader
-        ).preservingLocalAccountIdentity(
-            settings = preferencesStore.currentCloudSettings()
-        )
-        persistAccountSnapshotForCurrentCloudIdentity(accountSnapshot = accountSnapshot)
+        val accountSnapshot = preferencesStore.withFirstCardAdditionRead(session.firstCardAdditionAccount) { guideRead ->
+            val accountSnapshot = remoteService.fetchCloudAccount(
+                apiBaseUrl = session.apiBaseUrl,
+                authorizationHeader = session.authorizationHeader
+            ).preservingLocalAccountIdentity(
+                settings = preferencesStore.currentCloudSettings()
+            )
+            persistAccountSnapshotForCurrentCloudIdentity(accountSnapshot, guideRead)
+            accountSnapshot
+        }
         accountSnapshot.reviewPromptConfig?.let(onReviewPromptConfigFetched)
     }
 
@@ -741,7 +803,10 @@ class LocalCloudAccountRepository(
                 }
                 AccountContextSession(
                     apiBaseUrl = configuration.apiBaseUrl,
-                    authorizationHeader = "Bearer ${refreshedCredentials.idToken}"
+                    authorizationHeader = "Bearer ${refreshedCredentials.idToken}",
+                    firstCardAdditionAccount = preferencesStore.firstCardAdditionAccount(
+                        configuration.apiBaseUrl, preferencesStore.currentCloudSettings().linkedUserId
+                    )
                 )
             }
 
@@ -757,7 +822,10 @@ class LocalCloudAccountRepository(
                 }
                 AccountContextSession(
                     apiBaseUrl = guestSession.apiBaseUrl,
-                    authorizationHeader = "Guest ${guestSession.guestToken}"
+                    authorizationHeader = "Guest ${guestSession.guestToken}",
+                    firstCardAdditionAccount = guestSession.takeIf {
+                        !it.isAnalyticsOnly && it.workspaceId == (cloudSettings.activeWorkspaceId ?: cloudSettings.linkedWorkspaceId)
+                    }?.let { preferencesStore.firstCardAdditionAccount(it.apiBaseUrl, it.userId) }
                 )
             }
 
@@ -766,7 +834,10 @@ class LocalCloudAccountRepository(
         }
     }
 
-    private suspend fun persistAccountSnapshotForCurrentCloudIdentity(accountSnapshot: CloudAccountSnapshot) {
+    private suspend fun persistAccountSnapshotForCurrentCloudIdentity(
+        accountSnapshot: CloudAccountSnapshot,
+        guideRead: FirstCardAdditionRead?
+    ) {
         val cloudSettings = preferencesStore.currentCloudSettings()
         if (cloudSettings.cloudState != CloudAccountState.LINKED && cloudSettings.cloudState != CloudAccountState.GUEST) {
             return
@@ -780,7 +851,7 @@ class LocalCloudAccountRepository(
             )
         }
 
-        preferencesStore.saveAccountPreferences(preferences = accountSnapshot.preferences)
+        preferencesStore.saveVerifiedAccountPreferences(guideRead, accountSnapshot)
         val updatedLinkedEmail = if (cloudSettings.cloudState == CloudAccountState.LINKED) {
             accountSnapshot.email
         } else {
@@ -800,7 +871,8 @@ class LocalCloudAccountRepository(
 
 internal data class AccountContextSession(
     val apiBaseUrl: String,
-    val authorizationHeader: String
+    val authorizationHeader: String,
+    val firstCardAdditionAccount: FirstCardAdditionAccount?
 )
 
 private data class PendingAppLocaleSave(

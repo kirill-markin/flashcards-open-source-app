@@ -1,5 +1,10 @@
 package com.flashcardsopensourceapp.data.local.cloud.remote.guest
 
+import com.flashcardsopensourceapp.data.local.cloud.CardAdditionGuidePreference
+import com.flashcardsopensourceapp.data.local.cloud.OfflineCardAdditionGuideIntent
+import com.flashcardsopensourceapp.data.local.cloud.wire.parseFirstCardAdditionReset
+import com.flashcardsopensourceapp.data.local.cloud.wire.optCloudBooleanOrNull
+import com.flashcardsopensourceapp.data.local.cloud.wire.putNullableString
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
 import com.flashcardsopensourceapp.data.local.cloud.remote.transport.CloudJsonHttpClient
 import com.flashcardsopensourceapp.data.local.cloud.remote.workspace.parseCloudWorkspace
@@ -55,6 +60,26 @@ internal class CloudGuestUpgradeRemoteApi(
         require(response.requireCloudBoolean("ok", "linkGuestIdentity.ok")) {
             "Cloud link-guest-identity did not return ok=true."
         }
+    }
+
+    suspend fun initializeCardAdditionGuide(
+        apiBaseUrl: String, guestToken: String, intent: OfflineCardAdditionGuideIntent
+    ): CardAdditionGuidePreference? {
+        val response = try {
+            httpClient.postJsonOnce(
+                baseUrl = apiBaseUrl,
+                path = "/guest-auth/first-card-addition-onboarding",
+                authorizationHeader = "Guest $guestToken",
+                body = JSONObject().put("completed", intent.completed).putNullableString("resetAt", intent.resetAt?.toString())
+            )
+        } catch (error: CloudRemoteException) {
+            if (error.statusCode == 404 && (error.errorCode == null || error.errorCode == "NOT_FOUND")) return null
+            throw error
+        }
+        return CardAdditionGuidePreference(
+            completed = response.optCloudBooleanOrNull("firstCardAdditionOnboardingCompleted", "guestGuide.firstCardAdditionOnboardingCompleted"),
+            reset = parseFirstCardAdditionReset(response, "guestGuide")
+        )
     }
 
     suspend fun prepareGuestUpgrade(

@@ -73,7 +73,8 @@ import com.flashcardsopensourceapp.feature.settings.notifications.NotificationDi
 import com.flashcardsopensourceapp.feature.settings.notifications.NotificationDiagnosticsUiState
 import com.flashcardsopensourceapp.feature.settings.openExternalUrl
 import com.flashcardsopensourceapp.feature.settings.privacy.ProductAnalyticsRoute
-import com.flashcardsopensourceapp.feature.settings.review.FirstReviewOnboardingSettingsScreen
+import com.flashcardsopensourceapp.feature.settings.review.OnboardingGuideSettings
+import com.flashcardsopensourceapp.feature.settings.review.OnboardingGuideSettingsScreen
 import com.flashcardsopensourceapp.feature.settings.review.ReviewAnimationsRoute
 import com.flashcardsopensourceapp.feature.settings.settingsInviteFriendDisplayNameFieldTag
 import com.flashcardsopensourceapp.feature.settings.shareFlashcardsApp
@@ -217,6 +218,9 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
             },
             onOpenFirstReviewOnboarding = {
                 navController.navigate(route = SettingsFirstReviewOnboardingDestination.route)
+            },
+            onOpenFirstCardAdditionOnboarding = {
+                navController.navigate(route = SettingsFirstCardAdditionOnboardingDestination.route)
             },
             onOpenProductAnalytics = {
                 navController.navigate(route = SettingsProductAnalyticsDestination.route)
@@ -474,34 +478,44 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
         )
     }
 
-    composable(route = SettingsFirstReviewOnboardingDestination.route) { backStackEntry ->
-        val context = LocalContext.current
-        val settingsRootBackStackEntry = settingsRootBackStackEntry(
-            navController = navController,
-            currentBackStackEntry = backStackEntry
-        ) ?: return@composable
-        val settingsViewModel = viewModel<com.flashcardsopensourceapp.feature.settings.SettingsViewModel>(
-            viewModelStoreOwner = settingsRootBackStackEntry,
-            factory = createSettingsViewModelFactory(
-                workspaceRepository = appGraph.workspaceRepository,
-                cloudAccountRepository = appGraph.cloudAccountRepository,
-                aiChatRepository = appGraph.aiChatRepository,
-                autoSyncEventRepository = appGraph.autoSyncEventRepository,
-                messageController = appGraph.appMessageBus,
-                testModeStore = appGraph.testModeStore,
-                visibleAppScreenRepository = appGraph.visibleAppScreenController,
-                applicationContext = context.applicationContext
+    listOf(
+        SettingsFirstReviewOnboardingDestination.route to OnboardingGuideSettings.FIRST_REVIEW,
+        SettingsFirstCardAdditionOnboardingDestination.route to OnboardingGuideSettings.FIRST_CARD_ADDITION
+    ).forEach { (route, guide) ->
+        composable(route = route) { backStackEntry ->
+            val context = LocalContext.current
+            val settingsRootBackStackEntry = settingsRootBackStackEntry(
+                navController = navController,
+                currentBackStackEntry = backStackEntry
+            ) ?: return@composable
+            val settingsViewModel = viewModel<com.flashcardsopensourceapp.feature.settings.SettingsViewModel>(
+                viewModelStoreOwner = settingsRootBackStackEntry,
+                factory = createSettingsViewModelFactory(
+                    workspaceRepository = appGraph.workspaceRepository,
+                    cloudAccountRepository = appGraph.cloudAccountRepository,
+                    aiChatRepository = appGraph.aiChatRepository,
+                    autoSyncEventRepository = appGraph.autoSyncEventRepository,
+                    messageController = appGraph.appMessageBus,
+                    testModeStore = appGraph.testModeStore,
+                    visibleAppScreenRepository = appGraph.visibleAppScreenController,
+                    applicationContext = context.applicationContext
+                )
             )
-        )
-        val uiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
+            val uiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
 
-        FirstReviewOnboardingSettingsScreen(
-            completed = uiState.firstReviewOnboardingCompleted,
-            onCompletedChanged = settingsViewModel::updateFirstReviewOnboardingCompleted,
-            onBack = {
-                navController.popBackStack()
-            }
-        )
+            val isCardAddition = guide == OnboardingGuideSettings.FIRST_CARD_ADDITION
+            val isSavingCardAddition by settingsViewModel.isFirstCardAdditionSaving.collectAsStateWithLifecycle()
+            OnboardingGuideSettingsScreen(
+                guide = guide,
+                completed = if (isCardAddition) uiState.firstCardAdditionOnboardingCompleted else uiState.firstReviewOnboardingCompleted,
+                isSaving = isCardAddition && isSavingCardAddition,
+                onCompletedChanged = if (isCardAddition) settingsViewModel::updateFirstCardAdditionOnboardingCompleted
+                    else settingsViewModel::updateFirstReviewOnboardingCompleted,
+                onBack = {
+                    navController.popBackStack()
+                }
+            )
+        }
     }
 
     composable(route = SettingsProductAnalyticsDestination.route) { backStackEntry ->

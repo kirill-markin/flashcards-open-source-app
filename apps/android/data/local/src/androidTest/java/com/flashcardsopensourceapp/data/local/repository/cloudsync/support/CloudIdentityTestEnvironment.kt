@@ -46,6 +46,11 @@ import com.flashcardsopensourceapp.data.local.review.ReviewPreferencesStore
 import com.flashcardsopensourceapp.data.local.review.SharedPreferencesReviewPreferencesStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 
 private suspend fun unsupportedTestReviewMediaAssetFile(mediaAssetId: String): ReviewMediaAssetFile {
@@ -64,7 +69,8 @@ internal class CloudIdentityTestEnvironment private constructor(
     val guestAiSessionStore: GuestAiSessionStore,
     val operationCoordinator: CloudOperationCoordinator,
     val resetCoordinator: CloudIdentityResetCoordinator,
-    val aiChatRemoteService: AiChatRemoteService
+    val aiChatRemoteService: AiChatRemoteService,
+    private val appScope: CoroutineScope
 ) {
     // Frozen test input — intentionally not the real app version; do not bump on release (see docs/release-current-version.md).
     private val appVersion: String = "1.0.0"
@@ -81,7 +87,8 @@ internal class CloudIdentityTestEnvironment private constructor(
         }
 
         suspend fun open(context: Context, database: AppDatabase): CloudIdentityTestEnvironment {
-            val cloudPreferencesStore = CloudPreferencesStore(context = context, database = database)
+            val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            val cloudPreferencesStore = CloudPreferencesStore(context = context, database = database, appScope = appScope)
             val reviewPreferencesStore = SharedPreferencesReviewPreferencesStore(context = context)
             val aiChatPreferencesStore = AiChatPreferencesStore(context = context)
             val aiChatHistoryStore = AiChatHistoryStore(context = context)
@@ -118,12 +125,20 @@ internal class CloudIdentityTestEnvironment private constructor(
                 guestAiSessionStore = guestAiSessionStore,
                 operationCoordinator = operationCoordinator,
                 resetCoordinator = resetCoordinator,
-                aiChatRemoteService = aiChatRemoteService
+                aiChatRemoteService = aiChatRemoteService,
+                appScope = appScope
             )
         }
     }
 
+    suspend fun awaitGuideRefreshes() {
+        withTimeout(5_000) {
+            requireNotNull(appScope.coroutineContext[Job]).children.toList().joinAll()
+        }
+    }
+
     fun close() {
+        appScope.cancel()
         database.close()
         clearCloudAndAiPreferences(context = context)
     }
@@ -153,7 +168,7 @@ internal class CloudIdentityTestEnvironment private constructor(
     suspend fun createRestartedCloudAccountRuntime(
         remoteGateway: CloudRemoteGateway
     ): RestartedCloudAccountRuntime {
-        val restartedCloudPreferencesStore = CloudPreferencesStore(context = context, database = database)
+        val restartedCloudPreferencesStore = CloudPreferencesStore(context = context, database = database, appScope = appScope)
         restartedCloudPreferencesStore.hydrateCloudSettingsFromDatabase()
         val restartedAiChatPreferencesStore = AiChatPreferencesStore(context = context)
         val restartedAiChatHistoryStore = AiChatHistoryStore(context = context)
@@ -206,7 +221,7 @@ internal class CloudIdentityTestEnvironment private constructor(
     suspend fun createRestartedCloudGuestSessionRuntime(
         remoteGateway: CloudRemoteGateway
     ): RestartedCloudGuestSessionRuntime {
-        val restartedCloudPreferencesStore = CloudPreferencesStore(context = context, database = database)
+        val restartedCloudPreferencesStore = CloudPreferencesStore(context = context, database = database, appScope = appScope)
         restartedCloudPreferencesStore.hydrateCloudSettingsFromDatabase()
         val restartedAiChatPreferencesStore = AiChatPreferencesStore(context = context)
         val restartedAiChatHistoryStore = AiChatHistoryStore(context = context)

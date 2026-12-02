@@ -1,5 +1,6 @@
 package com.flashcardsopensourceapp.data.local.cloud
 
+import com.flashcardsopensourceapp.data.local.cloud.wire.parseFirstCardAdditionReset
 import com.flashcardsopensourceapp.data.local.cloud.wire.putNullableString
 import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudBoolean
 import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudString
@@ -213,6 +214,12 @@ private fun encodeAccountPreferences(preferences: AccountPreferences): JSONObjec
         .put("followSystemAppearance", preferences.followSystemAppearance)
         .put("reviewReactionAnimationsEnabled", preferences.reviewReactionAnimationsEnabled)
         .put("firstReviewOnboardingCompleted", preferences.firstReviewOnboardingCompleted ?: JSONObject.NULL)
+        .put("firstCardAdditionOnboardingCompleted", preferences.firstCardAdditionOnboardingCompleted ?: JSONObject.NULL)
+        .apply {
+            preferences.firstCardAdditionOnboardingReset?.let { reset ->
+                put("firstCardAdditionOnboardingResetAt", reset.at?.toString() ?: JSONObject.NULL)
+            }
+        }
         .put("productAnalyticsEnabled", preferences.productAnalyticsEnabled ?: JSONObject.NULL)
 }
 
@@ -243,6 +250,12 @@ private fun decodeAccountPreferences(jsonObject: JSONObject?): AccountPreference
         } else {
             jsonObject.getBoolean("firstReviewOnboardingCompleted")
         },
+        firstCardAdditionOnboardingCompleted = if (jsonObject.isNull("firstCardAdditionOnboardingCompleted")) {
+            null
+        } else {
+            jsonObject.getBoolean("firstCardAdditionOnboardingCompleted")
+        },
+        firstCardAdditionOnboardingReset = parseFirstCardAdditionReset(jsonObject, "storedPreferences"),
         productAnalyticsEnabled = if (jsonObject.isNull("productAnalyticsEnabled")) {
             null
         } else {

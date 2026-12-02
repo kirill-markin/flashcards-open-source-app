@@ -180,3 +180,7 @@ data object SettingsAccessDetailDestination {
 data object SettingsFirstReviewOnboardingDestination {
     const val route: String = "settings/first-review-onboarding"
 }
+
+data object SettingsFirstCardAdditionOnboardingDestination {
+    const val route: String = "settings/first-card-addition-onboarding"
+}

@@ -1,6 +1,8 @@
 package com.flashcardsopensourceapp.data.local.repository.cloudsync.guest
 
+import com.flashcardsopensourceapp.data.local.cloud.CardAdditionGuidePreference
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
+import com.flashcardsopensourceapp.data.local.cloud.FirstCardAdditionAccount
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
 import com.flashcardsopensourceapp.data.local.cloud.sync.SyncLocalStore
 import com.flashcardsopensourceapp.data.local.model.ai.StoredGuestAiSession
@@ -23,6 +25,7 @@ internal suspend fun drainGuestWorkspaceBeforeUpgrade(
     configuration: CloudServiceConfiguration,
     guestSession: StoredGuestAiSession
 ) {
+    require(!guestSession.isAnalyticsOnly) { "Guest upgrade requires a cloud-owned guest session." }
     val cloudSettings: CloudSettings = preferencesStore.currentCloudSettings()
     val guestWorkspaceId: String = requireNotNull(cloudSettings.activeWorkspaceId ?: cloudSettings.linkedWorkspaceId) {
         "Guest upgrade requires an active guest workspace."
@@ -30,21 +33,29 @@ internal suspend fun drainGuestWorkspaceBeforeUpgrade(
     require(cloudSettings.cloudState == CloudAccountState.GUEST) {
         "Guest upgrade requires guest cloud state before completion."
     }
+    require(cloudSettings.linkedUserId == null || cloudSettings.linkedUserId == guestSession.userId) {
+        "Guest upgrade requires the current guest identity."
+    }
     require(guestWorkspaceId == guestSession.workspaceId) {
         "Guest upgrade requires current guest workspace '$guestWorkspaceId' to match stored guest session " +
             "'${guestSession.workspaceId}'. Restart the app and try signing in again."
     }
 
     try {
+        preferencesStore.firstCardAdditionAccount(configuration.apiBaseUrl, guestSession.userId)?.let { account ->
+            initializeBoundGuestCardAdditionGuide(preferencesStore, remoteService, account, guestSession.guestToken)
+        }
         runCloudSyncCore(
             cloudSettings = cloudSettings,
             workspaceId = guestWorkspaceId,
             syncSession = CloudSyncSession(
                 apiBaseUrl = configuration.apiBaseUrl,
-                authorizationHeader = "Guest ${guestSession.guestToken}"
+                authorizationHeader = "Guest ${guestSession.guestToken}",
+                userId = guestSession.userId
             ),
             appVersion = appVersion,
             remoteService = remoteService,
+            preferencesStore = preferencesStore,
             syncLocalStore = syncLocalStore,
             workspaceForkRecoveryMode = CloudWorkspaceForkRecoveryMode.DISABLED
         )
@@ -79,3 +90,16 @@ internal suspend fun drainGuestWorkspaceBeforeUpgrade(
     }
 }
 
+
+internal suspend fun initializeBoundGuestCardAdditionGuide(
+    preferencesStore: CloudPreferencesStore,
+    remoteService: CloudRemoteGateway,
+    account: FirstCardAdditionAccount,
+    guestToken: String
+) {
+    check(account.cloudState == CloudAccountState.GUEST)
+    val intent = preferencesStore.offlineCardAdditionGuideIntent(account) ?: return
+    val preference = remoteService.initializeGuestCardAdditionGuide(account.apiBaseUrl, guestToken, intent)
+        ?: CardAdditionGuidePreference(null, null)
+    preferencesStore.finishGuestCardAdditionGuideInitialization(account, intent, preference)
+}

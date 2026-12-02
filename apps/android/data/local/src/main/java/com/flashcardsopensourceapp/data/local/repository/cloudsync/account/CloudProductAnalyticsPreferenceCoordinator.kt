@@ -103,7 +103,8 @@ internal class CloudProductAnalyticsPreferenceCoordinator(
                     productAnalyticsEnabled = enabled,
                     productAnalyticsEnabledOrigin = origin,
                     locale = null,
-                    firstReviewOnboardingCompleted = null
+                    firstReviewOnboardingCompleted = null,
+                    firstCardAdditionOnboardingCompleted = null
                 )
             )
         } catch (error: CloudRemoteException) {
@@ -169,7 +170,8 @@ internal class CloudProductAnalyticsPreferenceCoordinator(
         val guestSession: StoredGuestAiSession = loadAnalyticsGuestSessionOrNull() ?: return null
         return AccountContextSession(
             apiBaseUrl = guestSession.apiBaseUrl,
-            authorizationHeader = "Guest ${guestSession.guestToken}"
+            authorizationHeader = "Guest ${guestSession.guestToken}",
+            firstCardAdditionAccount = null
         )
     }
 

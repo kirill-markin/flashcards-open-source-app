@@ -88,12 +88,18 @@ internal class CloudSessionProvider(
         } else {
             storedCredentials
         }
-        val accountSnapshot: CloudAccountSnapshot = fetchCloudAccount(
-            credentials = refreshedCredentials,
-            configuration = configuration
+        val guideAccount = preferencesStore.firstCardAdditionAccount(
+            configuration.apiBaseUrl, preferencesStore.currentCloudSettings().linkedUserId
         )
-        requireFetchedAccountMatchesActiveLinkedIdentity(accountSnapshot = accountSnapshot)
-        preferencesStore.saveAccountPreferences(preferences = accountSnapshot.preferences)
+        val accountSnapshot = preferencesStore.withFirstCardAdditionRead(guideAccount) { guideRead ->
+            val accountSnapshot: CloudAccountSnapshot = fetchCloudAccount(
+                credentials = refreshedCredentials,
+                configuration = configuration
+            )
+            requireFetchedAccountMatchesActiveLinkedIdentity(accountSnapshot = accountSnapshot)
+            preferencesStore.saveVerifiedAccountPreferences(guideRead, accountSnapshot)
+            accountSnapshot
+        }
 
         return AuthenticatedCloudSession(
             configuration = configuration,

@@ -18,4 +18,8 @@
     <string name="settings_methods_last_usable">Avant de dissocier une méthode, gardez un autre fournisseur actif ou une adresse courriel de récupération vérifiée et sans relais. Le serveur vérifie les méthodes encore utilisables.</string>
     <string name="settings_connection_target_email">Adresse courriel de l’autre compte</string>
     <string name="settings_connection_consequences">Les cartes, l’historique de révision et les accès aux espaces de travail sont conservés. Le rôle de propriétaire prévaut. Les paramètres et le profil public du compte conservé s’appliquent avec les choix de confidentialité et de visibilité les plus restrictifs. Les identifiants d’intégration existants gardent leurs ID et suivent le compte associé. Les achats, les droits accordés et l’utilisation suivent le compte associé. Les abonnements auprès des fournisseurs restent inchangés et l’historique d’essai d’origine est conservé. Une adresse courriel principale sans relais est conservée si elle existe. Sinon, une adresse courriel sans relais, vérifiée et utilisable est retenue.</string>
+    <string name="settings_first_card_addition_title">Guide de création de la première carte</string>
+    <string name="settings_first_card_addition_completed">Guide de création de la première carte terminé</string>
+    <string name="settings_first_card_addition_body">Désactivez cette option pour revoir le guide quand aucune carte ne reste à réviser.</string>
+    <string name="settings_first_card_addition_update_failed">Impossible d’enregistrer le réglage du guide de création de la première carte. Réessayez.</string>
 </resources>

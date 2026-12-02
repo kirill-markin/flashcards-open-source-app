@@ -1,5 +1,6 @@
 package com.flashcardsopensourceapp.data.local.repository.cloudsync.account.guestUpgrade
 
+import com.flashcardsopensourceapp.data.local.cloud.sync.OutboxPushScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
 import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemotePushResponse
@@ -134,7 +135,7 @@ class LocalCloudAccountRepositoryGuestUpgradeMergeRequiredTest {
             cardId = localSuspend.cardId,
             edits = CardEdits(null, null, draft.frontText, draft.backText, draft.tags, draft.tags, CardStatus.SUSPENDED)
         )
-        val batch = syncLocalStore.claimOutboxPushBatch(workspaceId, emptySet())
+        val batch = syncLocalStore.claimOutboxPushBatch(workspaceId, emptySet(), OutboxPushScope.REGULAR, guideAccount = null, deferredGuideOwners = emptySet())
         val operations = batch.entries.map { it.operation }
         val explicitDelete = operations.single { it.entityId == localDelete.cardId }
         assertEquals(SyncAction.UPSERT, explicitDelete.action)
@@ -169,7 +170,7 @@ class LocalCloudAccountRepositoryGuestUpgradeMergeRequiredTest {
                 edits = CardEdits(null, null, draft.frontText, draft.backText, draft.tags, draft.tags, CardStatus.SUSPENDED)
             )
         }
-        val retry = syncLocalStore.claimOutboxPushBatch(workspaceId, emptySet())
+        val retry = syncLocalStore.claimOutboxPushBatch(workspaceId, emptySet(), OutboxPushScope.REGULAR, guideAccount = null, deferredGuideOwners = emptySet())
         assertTrue(retry.firstGuestDemoCleanupOperationIds.isEmpty())
         assertEquals(ambiguous, retry.entries.single { it.operationId == ambiguous.operationId }.operation)
         assertTrue(retry.entries.none { it.operationId == refused.operationId })
@@ -179,7 +180,7 @@ class LocalCloudAccountRepositoryGuestUpgradeMergeRequiredTest {
             firstCleanupIds = batch.firstGuestDemoCleanupOperationIds - refused.operationId,
             errorMessage = "Sign-in required."
         )
-        assertEquals(ambiguous, syncLocalStore.claimOutboxPushBatch(workspaceId, emptySet()).entries
+        assertEquals(ambiguous, syncLocalStore.claimOutboxPushBatch(workspaceId, emptySet(), OutboxPushScope.REGULAR, guideAccount = null, deferredGuideOwners = emptySet()).entries
             .single { it.operationId == ambiguous.operationId }.operation)
 
         syncLocalStore.deleteOutboxEntries(listOf(cleanup.operationId, ambiguous.operationId))

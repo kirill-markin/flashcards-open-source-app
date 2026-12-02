@@ -139,11 +139,16 @@ private suspend fun finalizePendingGuestUpgradeRecovery(
         pendingGuestUpgradeState = pendingGuestUpgradeState,
         completion = completion
     )
-    preferencesStore.saveAccountPreferences(preferences = pendingGuestUpgradeState.accountSnapshot.preferences)
+    preferencesStore.saveAccountPreferences(
+        preferences = pendingGuestUpgradeState.accountSnapshot.preferences
+    )
     withContext(Dispatchers.IO) {
         preferencesStore.saveCredentials(pendingGuestUpgradeState.credentials)
     }
     preferencesStore.clearCloudCredentialRecoveryState()
+    preferencesStore.firstCardAdditionAccount(
+        pendingGuestUpgradeState.configuration.apiBaseUrl, pendingGuestUpgradeState.accountSnapshot.userId
+    )?.let { preferencesStore.markFirstCardAdditionRefreshPending(it) }
     requireNoPendingGuestUpgradeOutbox(
         syncLocalStore = syncLocalStore,
         workspaceId = completion.workspace.workspaceId
@@ -250,10 +255,12 @@ private suspend fun hydratePendingGuestUpgradeLinkedWorkspace(
             workspaceId = completion.workspace.workspaceId,
             syncSession = CloudSyncSession(
                 apiBaseUrl = pendingGuestUpgradeState.configuration.apiBaseUrl,
-                authorizationHeader = "Bearer ${pendingGuestUpgradeState.credentials.idToken}"
+                authorizationHeader = "Bearer ${pendingGuestUpgradeState.credentials.idToken}",
+                userId = pendingGuestUpgradeState.accountSnapshot.userId
             ),
             appVersion = appVersion,
             remoteService = remoteService,
+            preferencesStore = preferencesStore,
             syncLocalStore = syncLocalStore,
             workspaceForkRecoveryMode = CloudWorkspaceForkRecoveryMode.ENABLED
         )

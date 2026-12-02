@@ -825,6 +825,10 @@
     <string name="settings_first_review_onboarding_save_failed">A revisão foi guardada, mas não foi possível guardar a definição do guia neste dispositivo.</string>
     <string name="settings_first_review_onboarding_local_save_failed">Não foi possível guardar a definição do guia neste dispositivo. Tente novamente.</string>
     <string name="settings_first_review_onboarding_update_failed">Não foi possível atualizar a definição do guia. Uma alteração feita offline fica guardada neste dispositivo e é sincronizada quando houver ligação.</string>
+    <string name="settings_first_card_addition_title">Guia do primeiro cartão</string>
+    <string name="settings_first_card_addition_completed">Guia do primeiro cartão concluído</string>
+    <string name="settings_first_card_addition_body">Desative esta opção para voltar a ver o guia quando não houver cartões para rever.</string>
+    <string name="settings_first_card_addition_update_failed">Não foi possível guardar a definição do guia do primeiro cartão. Tente novamente.</string>
 
     <string name="settings_deck_editor_save_rules_before_reset">Guarde as alterações ao filtro antes de repor o progresso de estudo.</string>
     <string name="settings_tag_detail_total">Total</string>

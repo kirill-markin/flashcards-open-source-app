@@ -834,6 +834,10 @@
     <string name="settings_first_review_onboarding_save_failed">ଆପଣଙ୍କ ଅଭ୍ୟାସ ସେଭ୍ ହୋଇଛି, ହେଲେ ଏହି ଡିଭାଇସ୍‌ରେ ଗାଇଡ୍ ସେଟିଂ ସେଭ୍ ହୋଇପାରିଲା ନାହିଁ।</string>
     <string name="settings_first_review_onboarding_local_save_failed">ଏହି ଡିଭାଇସ୍‌ରେ ଗାଇଡ୍ ସେଟିଂ ସେଭ୍ ହୋଇପାରିଲା ନାହିଁ। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।</string>
     <string name="settings_first_review_onboarding_update_failed">ଗାଇଡ୍ ସେଟିଂ ଅପଡେଟ୍ ହୋଇପାରିଲା ନାହିଁ। ଅଫଲାଇନ୍ ପରିବର୍ତ୍ତନ ଏହି ଡିଭାଇସ୍‌ରେ ସେଭ୍ ରହେ ଓ ସଂଯୋଗ ହେଲେ ସିଙ୍କ୍ ହେବ।</string>
+    <string name="settings_first_card_addition_title">ପ୍ରଥମ କାର୍ଡ ପାଇଁ ଗାଇଡ୍</string>
+    <string name="settings_first_card_addition_completed">ପ୍ରଥମ କାର୍ଡର ଗାଇଡ୍ ସମ୍ପୂର୍ଣ୍ଣ ହୋଇଛି</string>
+    <string name="settings_first_card_addition_body">ଅଭ୍ୟାସ ପାଇଁ କୌଣସି କାର୍ଡ ନଥିଲେ ଗାଇଡ୍‌ଟି ପୁଣି ଦେଖିବାକୁ ଏହି ବିକଳ୍ପ ବନ୍ଦ କରନ୍ତୁ।</string>
+    <string name="settings_first_card_addition_update_failed">ପ୍ରଥମ କାର୍ଡର ଗାଇଡ୍ ସେଟିଂ ସେଭ୍ ହୋଇପାରିଲା ନାହିଁ। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।</string>
 
     <string name="settings_deck_editor_save_rules_before_reset">ପଢ଼ା ପ୍ରଗତି ରିସେଟ୍ କରିବା ଆଗରୁ ଫିଲ୍ଟର୍‌ର ପରିବର୍ତ୍ତନ ସେଭ୍ କରନ୍ତୁ।</string>
     <string name="settings_tag_detail_total">ମୋଟ</string>
