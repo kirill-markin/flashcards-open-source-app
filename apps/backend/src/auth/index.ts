@@ -176,7 +176,7 @@ type ParsedAuthorizationHeader =
   | Readonly<{ scheme: "guest"; token: string }>
   | Readonly<{ scheme: "api_key"; token: string }>;
 
-function parseAuthorizationHeader(authorizationHeader: string | undefined): ParsedAuthorizationHeader {
+export function parseAuthorizationHeader(authorizationHeader: string | undefined): ParsedAuthorizationHeader {
   if (authorizationHeader === undefined || authorizationHeader === "") {
     return { scheme: "none" };
   }

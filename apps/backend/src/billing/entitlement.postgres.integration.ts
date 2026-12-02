@@ -99,6 +99,7 @@ function createSyncPullApp(userId: string, workspaceId: string): Hono<AppEnv> {
       reviewReactionAnimationsEnabled: true,
       firstReviewOnboardingCompleted: false,
       firstCardAdditionOnboardingCompleted: false,
+      firstCardAdditionOnboardingResetAt: null,
       analyticsConsent: null,
       productAnalyticsEnabled: null,
     },

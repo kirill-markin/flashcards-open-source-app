@@ -73,8 +73,8 @@ export const createdRolesByMigration = new Map([
 // migration contracts retain their original cutoffs.
 export const boundaryDefinitions = Object.freeze([
   Object.freeze({
-    migrationFileName: "0265_first_card_addition_onboarding.sql",
-    expectedMigrationCount: 265,
+    migrationFileName: "0266_guest_card_addition_onboarding_initialization.sql",
+    expectedMigrationCount: 266,
     testFiles: Object.freeze([
       "src/chatSandbox/sqlBridge/receipts.postgres.integration.ts",
       "src/chat/customInstructions.postgres.integration.ts",
@@ -82,6 +82,7 @@ export const boundaryDefinitions = Object.freeze([
       "src/chat/cardImages/operation.postgres.integration.ts",
       "src/chat/runs/generatedImageAttemptBudget.postgres.integration.ts",
       "src/guestAuth/upgrade/boundGuestSession.postgres.integration.ts",
+      "src/guestAuth/firstCardAdditionOnboarding.postgres.integration.ts",
       "src/aiConsent/consent.postgres.integration.ts",
       "src/auth/accountRetirement.postgres.integration.ts",
       "src/routes/system/account/accountPreferences.postgres.integration.ts",

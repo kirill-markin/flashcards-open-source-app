@@ -31,6 +31,7 @@ import {
   findSyncConflictWorkspaceIdInExecutor,
 } from "../sync/conflicts/fork";
 import {
+  cardSnapshotAdditionTimestamp,
   completeCardAdditionOnboardingInExecutor,
   completeServerCardAdditionOnboardingInExecutor,
   isUserAddedCardSnapshot,
@@ -528,7 +529,7 @@ export async function upsertCardSnapshotInExecutor(
       const insertedCard = mapCard(insertedRow);
       const changeId = await recordCardSyncChange(executor, workspaceId, hotChangeWriteLock, insertedCard);
       if (options?.onUserCardInserted !== undefined && isUserAddedCardSnapshot(insertedCard)) {
-        options.onUserCardInserted(insertedCard.createdAt);
+        options.onUserCardInserted(cardSnapshotAdditionTimestamp(input.createdAt, insertedCard.createdAt));
       }
       // The insert above is ON CONFLICT DO NOTHING, so a returned row is a genuine creation. The
       // conflict branch below is the one that turns out to be an upsert of a card that already

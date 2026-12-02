@@ -152,6 +152,7 @@ test("handleLiveRequest uses the authoritative Cognito profile for downstream ac
             reviewReactionAnimationsEnabled: true,
             firstReviewOnboardingCompleted: false,
             firstCardAdditionOnboardingCompleted: false,
+            firstCardAdditionOnboardingResetAt: null,
             analyticsConsent: null,
             productAnalyticsEnabled: null,
           },

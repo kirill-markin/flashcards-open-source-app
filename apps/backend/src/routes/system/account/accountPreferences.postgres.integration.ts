@@ -60,6 +60,7 @@ test("accent migration preserves custom colors and accent and appearance persist
       reviewReactionAnimationsEnabled: false,
       firstReviewOnboardingCompleted: false,
       firstCardAdditionOnboardingCompleted: false,
+      firstCardAdditionOnboardingResetAt: null,
       analyticsConsent: "declined",
       productAnalyticsEnabled: false,
     });

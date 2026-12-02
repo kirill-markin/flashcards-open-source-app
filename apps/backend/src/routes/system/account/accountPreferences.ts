@@ -2,6 +2,8 @@ import type { Hono } from "hono";
 import {
   readCardAdditionOnboardingInExecutor,
   setCardAdditionOnboardingInExecutor,
+  toCardAdditionOnboardingPreferences,
+  type CardAdditionOnboardingPreferenceRow,
 } from "../../../cards/additionOnboarding";
 import { transactionWithUserScope } from "../../../database";
 import type { AccountPreferences, AccountTheme, AnalyticsConsentChoice } from "../../../auth/ensureUser";
@@ -42,7 +44,7 @@ const accountPreferencesColumns = [
 
 function mapAccountPreferencesRow(
   row: AccountPreferencesRow,
-  firstCardAdditionOnboardingCompleted: boolean,
+  onboarding: CardAdditionOnboardingPreferenceRow,
 ): AccountPreferences {
   return {
     accentColor: row.accent_color,
@@ -50,7 +52,7 @@ function mapAccountPreferencesRow(
     followSystemAppearance: row.follow_system_appearance,
     reviewReactionAnimationsEnabled: row.review_reaction_animations_enabled,
     firstReviewOnboardingCompleted: row.first_review_onboarding_completed,
-    firstCardAdditionOnboardingCompleted,
+    ...toCardAdditionOnboardingPreferences(onboarding),
     analyticsConsent: row.analytics_consent,
     productAnalyticsEnabled: row.product_analytics_enabled,
   };
@@ -137,8 +139,8 @@ export async function updateAccountPreferences(
       )
       : null;
 
-    const completed = update.firstCardAdditionOnboardingCompleted === null
-      ? (await readCardAdditionOnboardingInExecutor(executor)).completed
+    const onboarding = update.firstCardAdditionOnboardingCompleted === null
+      ? await readCardAdditionOnboardingInExecutor(executor)
       : await setCardAdditionOnboardingInExecutor(executor, update.firstCardAdditionOnboardingCompleted);
     const profile = changedProfile ?? await executor.query<AccountPreferencesRow>(
       `SELECT ${accountPreferencesColumns} FROM org.user_settings WHERE user_id = $1`,
@@ -149,7 +151,7 @@ export async function updateAccountPreferences(
       throw new Error(`Failed to update account preferences for user ${userId}`);
     }
 
-    return mapAccountPreferencesRow(row, completed);
+    return mapAccountPreferencesRow(row, onboarding);
   });
 }
 
