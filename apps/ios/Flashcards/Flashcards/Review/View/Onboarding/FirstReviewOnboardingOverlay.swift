@@ -1,17 +1,18 @@
 import SwiftUI
 import UIKit
 
-enum FirstReviewOnboardingTarget: Hashable {
+enum ReviewOnboardingTarget: Hashable {
     case showAnswer
     case rating(ReviewRating)
+    case createWithAI
 }
 
-struct FirstReviewOnboardingAnchors: PreferenceKey {
-    static let defaultValue: [FirstReviewOnboardingTarget: Anchor<CGRect>] = [:]
+struct ReviewOnboardingAnchors: PreferenceKey {
+    static let defaultValue: [ReviewOnboardingTarget: Anchor<CGRect>] = [:]
 
     static func reduce(
-        value: inout [FirstReviewOnboardingTarget: Anchor<CGRect>],
-        nextValue: () -> [FirstReviewOnboardingTarget: Anchor<CGRect>]
+        value: inout [ReviewOnboardingTarget: Anchor<CGRect>],
+        nextValue: () -> [ReviewOnboardingTarget: Anchor<CGRect>]
     ) {
         value.merge(nextValue(), uniquingKeysWith: { _, next in next })
     }
@@ -31,7 +32,7 @@ private struct FirstReviewOnboardingDrawing: Sendable {
     let bounds: CGRect
 }
 
-struct FirstReviewOnboardingOverlay: View {
+struct ReviewOnboardingOverlay: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.displayScale) private var displayScale
     let target: CGRect

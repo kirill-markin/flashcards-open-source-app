@@ -127,6 +127,7 @@ extension AIChatStore {
                     return
                 }
 
+                self.flashcardsStore.refreshFirstCardAdditionOnboardingAfterCloudWrite(session: linkedSession)
                 let syncResult = try await self.flashcardsStore.runLinkedSyncPreservingSessionContext(
                     linkedSession: linkedSession
                 )

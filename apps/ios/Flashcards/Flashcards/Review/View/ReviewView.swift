@@ -300,17 +300,13 @@ struct ReviewView: View {
             }
         }
         #endif
-        .overlayPreferenceValue(FirstReviewOnboardingAnchors.self) { anchors in
+        .overlayPreferenceValue(ReviewOnboardingAnchors.self) { anchors in
             GeometryReader { geometry in
-                if self.canPresentSavedReviewPrompt,
-                   self.shouldShowReviewLoader == false,
-                   self.currentCard != nil,
-                   self.store.firstReviewOnboardingCompleted == false,
-                   let anchor = anchors[self.reviewScreen.isAnswerVisible ? .rating(.again) : .showAnswer] {
+                if let guideTarget = self.visibleOnboardingTarget, let anchor = anchors[guideTarget] {
                     let target = geometry[anchor]
                     if target.width > 0, target.height > 0,
                        CGRect(origin: .zero, size: geometry.size).contains(target) {
-                        FirstReviewOnboardingOverlay(
+                        ReviewOnboardingOverlay(
                             target: target, size: geometry.size,
                             accent: self.store.displayedAccountAccentColor(colorScheme: self.colorScheme),
                             animates: self.reduceMotion == false && self.isLowPowerModeEnabled == false
@@ -1143,6 +1139,20 @@ struct ReviewView: View {
             && self.premiumPresenter.request == nil
     }
 
+    private var visibleOnboardingTarget: ReviewOnboardingTarget? {
+        guard self.canPresentSavedReviewPrompt else { return nil }
+        if self.currentCard != nil, self.shouldShowReviewLoader == false,
+           self.store.firstReviewOnboardingCompleted == false {
+            return self.reviewScreen.isAnswerVisible ? .rating(.again) : .showAnswer
+        }
+        if self.isSettledEmptyReview, self.store.firstCardAdditionOnboardingCompleted == false,
+           self.navigation.isAIChatVisible == false,
+           self.navigation.reviewKeyboardBlockingPresentationIDs.isEmpty {
+            return .createWithAI
+        }
+        return nil
+    }
+
     private var canUseReviewKeyboardShortcuts: Bool {
         #if !targetEnvironment(macCatalyst)
         guard self.store.pendingReviewCardIds.isEmpty else { return false }
@@ -1303,7 +1313,7 @@ struct ReviewView: View {
         #else
         .reviewCardsShortcutHelp(key: String(localized: "Space", table: reviewCardsStringsTableName))
         #endif
-        .anchorPreference(key: FirstReviewOnboardingAnchors.self, value: .bounds) {
+        .anchorPreference(key: ReviewOnboardingAnchors.self, value: .bounds) {
             [.showAnswer: $0]
         }
     }
@@ -1372,7 +1382,7 @@ struct ReviewView: View {
         #else
         .reviewCardsShortcutHelp(key: String(option.rating.rawValue + 1))
         #endif
-        .anchorPreference(key: FirstReviewOnboardingAnchors.self, value: .bounds) {
+        .anchorPreference(key: ReviewOnboardingAnchors.self, value: .bounds) {
             [.rating(option.rating): $0]
         }
     }
@@ -1492,6 +1502,9 @@ struct ReviewView: View {
         ) {
             Analytics.track(.cardCreateStarted(entryPoint: .ai), screen: .review)
             self.navigation.openAICardCreation()
+        }
+        .anchorPreference(key: ReviewOnboardingAnchors.self, value: .bounds) {
+            [.createWithAI: $0]
         }
     }
 

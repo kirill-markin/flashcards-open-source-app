@@ -111,7 +111,7 @@ struct CloudAccountContext: Hashable, Sendable {
 private func makeCloudAccountContext(
     meResponse: MeResponse,
     cloudSettings: CloudSettings,
-    firstReviewOnboardingSnapshotGeneration: String
+    snapshotGenerations: (firstReview: String, firstCardAddition: FirstCardAdditionOnboardingSnapshot)
 ) -> CloudAccountContext {
     let identity = CloudAccountIdentity(
         originalUserId: meResponse.userId,
@@ -124,9 +124,11 @@ private func makeCloudAccountContext(
         accentColor: meResponse.preferences.accentColor,
         theme: meResponse.preferences.theme,
         followSystemAppearance: meResponse.preferences.followSystemAppearance,
-        firstReviewOnboardingCompleted: meResponse.preferences.firstReviewOnboardingCompleted
+        firstReviewOnboardingCompleted: meResponse.preferences.firstReviewOnboardingCompleted,
+        firstCardAdditionOnboarding: meResponse.preferences.firstCardAdditionOnboarding
     )
-    preferences.firstReviewOnboardingSnapshotGeneration = firstReviewOnboardingSnapshotGeneration
+    preferences.firstReviewOnboardingSnapshotGeneration = snapshotGenerations.firstReview
+    preferences.firstCardAdditionOnboardingSnapshot = snapshotGenerations.firstCardAddition
     return CloudAccountContext(
         userId: identity.localContinuityUserId(cloudSettings: cloudSettings),
         identity: identity,
@@ -153,13 +155,19 @@ final class CloudSyncService: @unchecked Sendable {
         self.successfulSyncObserver = successfulSyncObserver
     }
 
+    @MainActor
+    private func beginOnboardingPreferenceSnapshot() throws -> (firstReview: String, firstCardAddition: FirstCardAdditionOnboardingSnapshot) {
+        try (
+            self.database.readFirstReviewOnboardingGeneration(),
+            self.database.beginFirstCardAdditionOnboardingSnapshot()
+        )
+    }
+
     func fetchCloudAccountContext(
         apiBaseUrl: String,
         authorizationHeader: String
     ) async throws -> CloudAccountContext {
-        let firstReviewGeneration = try await MainActor.run {
-            try self.database.readFirstReviewOnboardingGeneration()
-        }
+        let snapshotGenerations = try await self.beginOnboardingPreferenceSnapshot()
         let meResponse: MeResponse = try await self.transport.request(
             apiBaseUrl: apiBaseUrl,
             authorizationHeader: authorizationHeader,
@@ -170,7 +178,7 @@ final class CloudSyncService: @unchecked Sendable {
         return try makeCloudAccountContext(
             meResponse: meResponse,
             cloudSettings: self.database.workspaceSettingsStore.loadCloudSettings(),
-            firstReviewOnboardingSnapshotGeneration: firstReviewGeneration
+            snapshotGenerations: snapshotGenerations
         )
     }
 
@@ -182,9 +190,7 @@ final class CloudSyncService: @unchecked Sendable {
     }
 
     func fetchCloudAccount(apiBaseUrl: String, authorizationHeader: String) async throws -> CloudAccountSnapshot {
-        let firstReviewGeneration = try await MainActor.run {
-            try self.database.readFirstReviewOnboardingGeneration()
-        }
+        let snapshotGenerations = try await self.beginOnboardingPreferenceSnapshot()
         logCloudFlowPhase(phase: .workspaceList, outcome: "start")
         async let meResponseTask: MeResponse = self.transport.request(
             apiBaseUrl: apiBaseUrl,
@@ -204,7 +210,7 @@ final class CloudSyncService: @unchecked Sendable {
         let accountContext = try makeCloudAccountContext(
             meResponse: meResponse,
             cloudSettings: self.database.workspaceSettingsStore.loadCloudSettings(),
-            firstReviewOnboardingSnapshotGeneration: firstReviewGeneration
+            snapshotGenerations: snapshotGenerations
         )
         let workspaces = workspacesResponse.map { workspace in
             CloudWorkspaceSummary(
@@ -236,9 +242,7 @@ final class CloudSyncService: @unchecked Sendable {
         authorizationHeader: String,
         patch: AccountPreferencesPatchRequest
     ) async throws -> AccountPreferences {
-        let firstReviewGeneration = try await MainActor.run {
-            try self.database.readFirstReviewOnboardingGeneration()
-        }
+        let snapshotGenerations = try await self.beginOnboardingPreferenceSnapshot()
         let response: UpdateAccountPreferencesResponse = try await self.transport.request(
             apiBaseUrl: apiBaseUrl,
             authorizationHeader: authorizationHeader,
@@ -247,7 +251,8 @@ final class CloudSyncService: @unchecked Sendable {
             body: patch
         )
         var preferences = response.preferences
-        preferences.firstReviewOnboardingSnapshotGeneration = firstReviewGeneration
+        preferences.firstReviewOnboardingSnapshotGeneration = snapshotGenerations.firstReview
+        preferences.firstCardAdditionOnboardingSnapshot = snapshotGenerations.firstCardAddition
         return preferences
     }
 

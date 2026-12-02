@@ -515,6 +515,9 @@ extension FlashcardsStore {
                 trigger: trigger
             )
             let database = try requireLocalDatabase(database: self.database)
+            if let error = syncResult.guestFirstCardAdditionAdoptionFailure {
+                throw error
+            }
             let remainingOutboxEntries = try database.loadOutboxEntries(
                 workspaceId: guestSession.workspaceId,
                 limit: 1
@@ -569,6 +572,7 @@ extension FlashcardsStore {
         self.globalErrorMessage = ""
         self.retryAIConsentSync()
         self.triggerFirstReviewOnboardingPush()
+        self.refreshFirstCardAdditionOnboardingAfterCloudWrite(session: linkedSession)
     }
 
     private func blockGuestUpgradeLocalOutboxMutationsBeforeDrain() async {

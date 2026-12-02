@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "Ensimmäisen kertauksen opastus suoritettu";
 "settings.firstReviewOnboarding.note" = "Poista käytöstä, jos haluat nähdä opastuksen uudelleen korttia kerratessasi.";
+"settings.firstCardAdditionOnboarding.title" = "Ensimmäisen kortin luontiopastus suoritettu";
+"settings.firstCardAdditionOnboarding.note" = "Poista käytöstä, jos haluat nähdä opastuksen uudelleen, kun kerrattavia kortteja ei ole.";
 "settings.subscription.allowanceReset" = "Tekoälyviestiesi kiintiö nollautuu kunkin kuukauden ensimmäisenä päivänä kello 00.00 UTC.";

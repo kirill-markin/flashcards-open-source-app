@@ -176,6 +176,7 @@
 				Database/LocalDatabase/Initialization/LocalDatabaseSchema.swift,
 				"Database/LocalDatabase/LocalDatabase+CardMutations.swift",
 				"Database/LocalDatabase/LocalDatabase+DeckMutations.swift",
+				"Database/LocalDatabase/LocalDatabase+FirstCardAdditionOnboarding.swift",
 				"Database/LocalDatabase/LocalDatabase+FirstReviewOnboarding.swift",
 				"Database/LocalDatabase/LocalDatabase+OnboardingDemoCard.swift",
 				"Database/LocalDatabase/LocalDatabase+Read.swift",

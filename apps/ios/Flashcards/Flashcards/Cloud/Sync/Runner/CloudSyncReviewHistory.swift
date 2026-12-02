@@ -29,30 +29,21 @@ extension CloudSyncRunner {
         linkedSession: CloudLinkedSession,
         workspaceId: String,
         installationId: String,
-        syncBasePath: String
+        syncBasePath: String,
+        deferredCardIds: Set<String>
     ) async throws -> CloudSyncResult {
         let reviewEvents = try self.database.loadReviewEvents(workspaceId: workspaceId)
-        let currentReviewSequenceId = try self.database.loadLastAppliedReviewSequenceId(workspaceId: workspaceId)
-
-        guard reviewEvents.isEmpty == false else {
-            try self.database.setPendingReviewHistoryImport(
-                workspaceId: workspaceId,
-                pendingReviewHistoryImport: false
-            )
-            return .noChanges
-        }
-
-        _ = try await self.importReviewEventsToRemote(
+        // The workspace marker represents the initial import as a whole. Partial uploads would
+        // leave it set and reimport acknowledged events on every sync.
+        guard !reviewEvents.contains(where: { deferredCardIds.contains($0.cardId) }) else { return .noChanges }
+        let importedCount = try await self.importReviewEventsToRemote(
             linkedSession: linkedSession,
             installationId: installationId,
             syncBasePath: syncBasePath,
-            initialReviewSequenceId: currentReviewSequenceId,
             reviewEvents: reviewEvents
         )
-        try self.database.setPendingReviewHistoryImport(
-            workspaceId: workspaceId,
-            pendingReviewHistoryImport: false
-        )
+        try self.database.setPendingReviewHistoryImport(workspaceId: workspaceId, pendingReviewHistoryImport: false)
+        guard importedCount > 0 else { return .noChanges }
 
         return CloudSyncResult(
             appliedPullChangeCount: 0,
@@ -73,10 +64,9 @@ extension CloudSyncRunner {
         linkedSession: CloudLinkedSession,
         installationId: String,
         syncBasePath: String,
-        initialReviewSequenceId: Int64,
         reviewEvents: [ReviewEvent]
-    ) async throws -> Int64 {
-        var nextReviewSequenceId = initialReviewSequenceId
+    ) async throws -> Int {
+        var importedCount = 0
         var startIndex = 0
         while startIndex < reviewEvents.count {
             let endIndex = min(startIndex + 200, reviewEvents.count)
@@ -96,15 +86,15 @@ extension CloudSyncRunner {
                     reviewEvents: Array(reviewEvents[startIndex..<endIndex])
                 )
             )
-            guard let responseReviewSequenceId = response.nextReviewSequenceId else {
+            guard response.nextReviewSequenceId != nil else {
                 throw LocalStoreError.validation("Review history import response is missing nextReviewSequenceId")
             }
 
-            nextReviewSequenceId = responseReviewSequenceId
+            importedCount += response.importedCount
             startIndex = endIndex
         }
 
-        return nextReviewSequenceId
+        return importedCount
     }
 
     func pullReviewHistory(
@@ -153,12 +143,6 @@ extension CloudSyncRunner {
             )
 
             if reviewHistoryEnvelope.hasMore == false {
-                if try self.database.hasPendingReviewHistoryImport(workspaceId: workspaceId) {
-                    try self.database.setPendingReviewHistoryImport(
-                        workspaceId: workspaceId,
-                        pendingReviewHistoryImport: false
-                    )
-                }
                 if try self.database.hasHydratedReviewHistory(workspaceId: workspaceId) == false {
                     try self.database.setHasHydratedReviewHistory(
                         workspaceId: workspaceId,

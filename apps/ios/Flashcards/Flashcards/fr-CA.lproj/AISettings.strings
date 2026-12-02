@@ -1114,4 +1114,6 @@
 
 "settings.firstReviewOnboarding.title" = "Guide de la première révision terminé";
 "settings.firstReviewOnboarding.note" = "Désactivez pour revoir le guide lorsque vous révisez une carte.";
+"settings.firstCardAdditionOnboarding.title" = "Guide de création de la première carte terminé";
+"settings.firstCardAdditionOnboarding.note" = "Désactivez cette option pour revoir le guide lorsqu’aucune carte n’est à réviser.";
 "settings.subscription.allowanceReset" = "Votre quota de messages IA est réinitialisé le premier jour de chaque mois à 00:00 UTC.";

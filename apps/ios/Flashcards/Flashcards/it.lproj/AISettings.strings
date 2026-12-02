@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "Guida al primo ripasso completata";
 "settings.firstReviewOnboarding.note" = "Disattiva per rivedere la guida quando ripassi una scheda.";
+"settings.firstCardAdditionOnboarding.title" = "Guida alla creazione della prima scheda completata";
+"settings.firstCardAdditionOnboarding.note" = "Disattiva questa opzione per rivedere la guida quando non ci sono schede da ripassare.";
 "settings.subscription.allowanceReset" = "Il tuo limite di messaggi IA si azzera il primo giorno di ogni mese alle 00:00 UTC.";

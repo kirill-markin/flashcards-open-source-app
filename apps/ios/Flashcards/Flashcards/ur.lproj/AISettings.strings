@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "پہلی دہرائی کا تعارف مکمل ہو گیا";
 "settings.firstReviewOnboarding.note" = "کارڈ دہراتے وقت رہنما دوبارہ دیکھنے کے لیے اسے بند کریں۔";
+"settings.firstCardAdditionOnboarding.title" = "پہلا کارڈ بنانے کی رہنمائی مکمل ہوگئی";
+"settings.firstCardAdditionOnboarding.note" = "جب دہرانے کے لیے کوئی کارڈ باقی نہ ہو تو رہنمائی دوبارہ دیکھنے کے لیے اسے بند کریں۔";
 "settings.subscription.allowanceReset" = "آپ کے AI پیغامات کی حد ہر مہینے کے پہلے دن 00:00 UTC پر دوبارہ شروع ہوتی ہے۔";

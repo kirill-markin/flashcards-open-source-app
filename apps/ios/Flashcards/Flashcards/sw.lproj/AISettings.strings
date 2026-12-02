@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "Mwongozo wa marudio ya kwanza umekamilika";
 "settings.firstReviewOnboarding.note" = "Zima ili kuona mwongozo tena unaporudia kadi.";
+"settings.firstCardAdditionOnboarding.title" = "Mwongozo wa kuunda kadi ya kwanza umekamilika";
+"settings.firstCardAdditionOnboarding.note" = "Zima ili kuona mwongozo tena wakati hakuna kadi za kupitia.";
 "settings.subscription.allowanceReset" = "Kikomo chako cha ujumbe wa AI huanza upya siku ya kwanza ya kila mwezi saa 00:00 UTC.";

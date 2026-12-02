@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "แนะนำการทบทวนครั้งแรกเสร็จแล้ว";
 "settings.firstReviewOnboarding.note" = "ปิดเพื่อดูคำแนะนำอีกครั้งเมื่อทบทวนการ์ด";
+"settings.firstCardAdditionOnboarding.title" = "ดูคำแนะนำการสร้างการ์ดใบแรกแล้ว";
+"settings.firstCardAdditionOnboarding.note" = "ปิดเพื่อดูคำแนะนำอีกครั้งเมื่อไม่มีการ์ดที่ถึงกำหนดทบทวน";
 "settings.subscription.allowanceReset" = "โควตาข้อความ AI ของคุณจะรีเซ็ตในวันแรกของแต่ละเดือน เวลา 00:00 UTC";

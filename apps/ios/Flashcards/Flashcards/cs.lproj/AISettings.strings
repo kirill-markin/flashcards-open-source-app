@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "Průvodce prvním opakováním dokončen";
 "settings.firstReviewOnboarding.note" = "Vypněte, pokud chcete při opakování karty znovu zobrazit průvodce.";
+"settings.firstCardAdditionOnboarding.title" = "Průvodce vytvořením první kartičky dokončen";
+"settings.firstCardAdditionOnboarding.note" = "Vypněte, pokud chcete průvodce znovu zobrazit, když nejsou žádné kartičky k opakování.";
 "settings.subscription.allowanceReset" = "Váš limit zpráv s AI se obnovuje první den každého měsíce v 00:00 UTC.";

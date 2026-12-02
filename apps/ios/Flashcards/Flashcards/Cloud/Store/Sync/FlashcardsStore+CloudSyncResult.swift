@@ -70,6 +70,13 @@ extension FlashcardsStore {
         try validateContext()
         await self.handleProgressSyncCompletion(now: now, syncResult: syncResult, syncGeneration: syncGeneration)
         try validateContext()
+        if let error = syncResult.deferredGuestContentFailure {
+            self.syncStatus = .failed(message: Flashcards.errorMessage(error: error))
+            if trigger.surfacesGlobalErrorMessage {
+                self.globalErrorMessage = Flashcards.errorMessage(error: error)
+            }
+            return
+        }
         self.lastSuccessfulCloudSyncAt = nowIsoTimestamp()
         self.syncStatus = .idle
         self.globalErrorMessage = ""

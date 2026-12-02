@@ -68,6 +68,8 @@ final class FlashcardsStore {
     var preservedGuestWorkspaceLink: PreservedGuestWorkspaceLink? = nil
     var cloudServerIdentityRevision: UUID = UUID()
     var firstReviewOnboardingCompleted: Bool? = nil
+    var firstCardAdditionOnboardingCompleted: Bool? = nil
+    var serverSupportsFirstCardAdditionOnboarding: Bool? = nil
     var accountPreferences: AccountPreferences
     var pendingAccentColor: PendingAccountAccentColor? = nil
     @ObservationIgnored var isAccentColorSaveScheduled: Bool = false

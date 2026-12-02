@@ -164,6 +164,12 @@ extension FlashcardsStore {
             )
         }
 
+        if postAuthRecoveryRoute == .none {
+            try await self.prepareOfflineFirstCardAdditionTransferIfNeeded(
+                verifiedContext: verifiedContext, detectedAt: detectedAt
+            )
+        }
+
         let prevalidatedAccount: CloudAccountSnapshot?
         if try self.shouldValidatePendingGuestUpgradeAccountBeforePrepare(apiBaseUrl: verifiedContext.apiBaseUrl) {
             let account = try await self.cloudRuntime.fetchCloudAccount(verifiedContext: verifiedContext)
@@ -208,6 +214,24 @@ extension FlashcardsStore {
             demoOnlyDestinationWorkspaceId: guestUpgradePreparation?.demoOnlyDestinationWorkspaceId,
             postAuthRecoveryRoute: postAuthRecoveryRoute
         )
+    }
+
+    private func prepareOfflineFirstCardAdditionTransferIfNeeded(
+        verifiedContext: CloudVerifiedAuthContext, detectedAt: Date
+    ) async throws {
+        let database = try requireLocalDatabase(database: self.database)
+        guard try database.hasPendingOfflineFirstCardAdditionAdoption(),
+              let installationId = self.cloudSettings?.installationId else { return }
+        let configuration = try self.currentCloudServiceConfiguration()
+        guard configuration.apiBaseUrl == verifiedContext.apiBaseUrl else { throw CancellationError() }
+        let supportsAdoption = try await self.serverSupportsOfflineFirstCardAdditionAdoption(configuration: configuration)
+        try Task.checkCancellation()
+        guard self.database === database, self.cloudSettings?.installationId == installationId,
+              try self.currentCloudServiceConfiguration() == configuration else { throw CancellationError() }
+        if supportsAdoption {
+            // The guest must hold the decision before upgrade preparation can bind the verified account.
+            _ = try await self.restoreGuestCloudSessionIfNeeded(trigger: self.postAuthCloudSyncTrigger(now: detectedAt))
+        }
     }
 
     private func workspacesForCloudCredentialReplacement(account: CloudAccountSnapshot) throws -> [CloudWorkspaceSummary] {
@@ -860,6 +884,9 @@ extension FlashcardsStore {
         }
         self.triggerAppLanguageSaveIfNeeded()
         self.triggerFirstReviewOnboardingPush()
+        if self.serverSupportsFirstCardAdditionOnboarding == nil {
+            self.refreshFirstCardAdditionOnboardingAfterCloudWrite(session: linkedSession)
+        }
     }
 
     private func performCloudLink(linkedSession: CloudLinkedSession, trigger: CloudSyncTrigger) async throws {
@@ -917,10 +944,6 @@ extension FlashcardsStore {
                 remoteWorkspaceIsEmpty: remoteWorkspaceIsEmpty
             )
             if linkedSession.authorization.isGuest {
-                try self.applyGuestCloudStateBeforeReload(
-                    database: context.database,
-                    session: linkedSession
-                )
                 if remoteWorkspaceIsEmpty {
                     self.preservedGuestWorkspaceLink = PreservedGuestWorkspaceLink(
                         sourceWorkspaceId: context.workspaceId,
@@ -932,6 +955,9 @@ extension FlashcardsStore {
 
             self.cloudRuntime.setActiveCloudSession(linkedSession: linkedSession)
             try self.reload()
+            if linkedSession.authorization.isGuest {
+                self.triggerFirstReviewOnboardingPush()
+            }
             didCompleteLocalLink = true
             logCloudFlowPhase(
                 phase: .linkLocalWorkspace,
@@ -1000,19 +1026,6 @@ extension FlashcardsStore {
             }
             throw didCapture ? markTechnicalErrorObserved(error: error) : error
         }
-    }
-
-    private func applyGuestCloudStateBeforeReload(
-        database: LocalDatabase,
-        session: CloudLinkedSession
-    ) throws {
-        try database.updateCloudSettings(
-            cloudState: .guest,
-            linkedUserId: session.userId,
-            linkedWorkspaceId: session.workspaceId,
-            activeWorkspaceId: session.workspaceId,
-            linkedEmail: nil
-        )
     }
 
     private func isLinkedWorkspaceEmptyForCredentialRecoveryOrBootstrap(

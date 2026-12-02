@@ -1114,4 +1114,6 @@
 
 "settings.firstReviewOnboarding.title" = "Guia da primeira revisão concluído";
 "settings.firstReviewOnboarding.note" = "Desative para ver o guia novamente ao rever um cartão.";
+"settings.firstCardAdditionOnboarding.title" = "Guia de criação do primeiro cartão concluído";
+"settings.firstCardAdditionOnboarding.note" = "Desative para voltar a ver o guia quando não houver cartões para rever.";
 "settings.subscription.allowanceReset" = "O limite de mensagens de IA é reposto no primeiro dia de cada mês às 00:00 UTC.";

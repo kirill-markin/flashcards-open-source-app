@@ -16,6 +16,7 @@ extension CardStore {
         previousCard: Card?,
         installationId: String,
         operationId: String,
+        clientUpdatedAt: String,
         now: String
     ) throws -> Card {
         let tagsJson = try self.core.encodeJsonString(value: input.tags)
@@ -37,7 +38,7 @@ extension CardStore {
                     .text(tagsJson),
                     .text(metadataJson),
                     input.statusChange.map { .text($0.rawValue) } ?? .null,
-                    .text(now),
+                    .text(clientUpdatedAt),
                     .text(installationId),
                     .text(operationId),
                     .text(now),
@@ -102,7 +103,7 @@ extension CardStore {
                 .text(metadataJson),
                 .text(tagsJson),
                 .text(now),
-                .text(now),
+                .text(clientUpdatedAt),
                 .text(installationId),
                 .text(operationId),
                 .text(now),
@@ -142,6 +143,7 @@ extension CardStore {
         cardId: String,
         installationId: String,
         operationId: String,
+        clientUpdatedAt: String,
         now: String
     ) throws -> Card {
         let updatedRows = try self.core.execute(
@@ -152,7 +154,7 @@ extension CardStore {
             """,
             values: [
                 .text(now),
-                .text(now),
+                .text(clientUpdatedAt),
                 .text(installationId),
                 .text(operationId),
                 .text(now),
@@ -229,10 +231,10 @@ extension CardStore {
     func applyReviewSchedule(
         workspaceId: String,
         cardId: String,
-        reviewSubmission: ReviewSubmission,
         schedule: ReviewSchedule,
         installationId: String,
         operationId: String,
+        clientUpdatedAt: String,
         reviewedAtServer: String
     ) throws -> Card {
         let dueAtText = formatIsoTimestamp(date: schedule.dueAt)
@@ -256,7 +258,7 @@ extension CardStore {
                 .text(formatIsoTimestamp(date: schedule.fsrsLastReviewedAt)),
                 .integer(epochMillis(date: schedule.fsrsLastReviewedAt)),
                 .integer(Int64(schedule.fsrsScheduledDays)),
-                .text(reviewSubmission.reviewedAtClient),
+                .text(clientUpdatedAt),
                 .text(installationId),
                 .text(operationId),
                 .text(reviewedAtServer),

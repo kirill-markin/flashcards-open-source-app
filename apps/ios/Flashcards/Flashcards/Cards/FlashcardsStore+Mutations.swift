@@ -56,6 +56,7 @@ extension FlashcardsStore {
             cardId: nil,
             mediaAssetIdsReadyForUpload: mediaAssetIdsReadyForUpload
         )
+        self.reloadFirstCardAdditionOnboardingReportingFailure()
         Analytics.track(.manualCardSaved)
         try self.finishCardSave(card: card, isCreate: true, changesReviewEligibility: true)
         return card
@@ -137,6 +138,7 @@ extension FlashcardsStore {
 
         let createdCount = try await task.value
         if self.spreadsheetImportScope == scope, self.localDatabaseURL == databaseURL {
+            self.reloadFirstCardAdditionOnboardingReportingFailure()
             let now = Date()
             self.reviewRuntime.invalidateReviewSource()
             self.handleReviewScheduleLocalCardStateDidChange(now: now)

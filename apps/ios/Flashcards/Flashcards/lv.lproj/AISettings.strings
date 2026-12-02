@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "Pirmās atkārtošanas pamācība pabeigta";
 "settings.firstReviewOnboarding.note" = "Izslēdziet, lai, atkārtojot kartīti, atkal redzētu pamācību.";
+"settings.firstCardAdditionOnboarding.title" = "Pirmās kartītes izveides pamācība pabeigta";
+"settings.firstCardAdditionOnboarding.note" = "Izslēdziet, lai atkal redzētu pamācību, kad nav kartīšu, ko atkārtot.";
 "settings.subscription.allowanceReset" = "Jūsu MI ziņojumu limits tiek atjaunots katra mēneša pirmajā dienā plkst. 00.00 UTC.";

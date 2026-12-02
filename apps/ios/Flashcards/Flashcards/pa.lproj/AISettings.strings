@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "ਪਹਿਲੀ ਦੁਹਰਾਈ ਦੀ ਜਾਣ-ਪਛਾਣ ਪੂਰੀ ਹੋਈ";
 "settings.firstReviewOnboarding.note" = "ਕਾਰਡ ਦੀ ਦੁਹਰਾਈ ਕਰਦੇ ਸਮੇਂ ਗਾਈਡ ਦੁਬਾਰਾ ਦੇਖਣ ਲਈ ਇਸਨੂੰ ਬੰਦ ਕਰੋ।";
+"settings.firstCardAdditionOnboarding.title" = "ਪਹਿਲਾ ਕਾਰਡ ਬਣਾਉਣ ਦੀ ਗਾਈਡ ਪੂਰੀ ਹੋਈ";
+"settings.firstCardAdditionOnboarding.note" = "ਜਦੋਂ ਦੁਹਰਾਈ ਲਈ ਕੋਈ ਕਾਰਡ ਬਾਕੀ ਨਾ ਹੋਵੇ, ਗਾਈਡ ਮੁੜ ਦੇਖਣ ਲਈ ਇਸਨੂੰ ਬੰਦ ਕਰੋ।";
 "settings.subscription.allowanceReset" = "ਤੁਹਾਡੀ AI ਸੁਨੇਹਿਆਂ ਦੀ ਸੀਮਾ ਹਰ ਮਹੀਨੇ ਦੇ ਪਹਿਲੇ ਦਿਨ 00:00 UTC ਵਜੇ ਰੀਸੈੱਟ ਹੁੰਦੀ ਹੈ।";

@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "İlk tekrar rehberi tamamlandı";
 "settings.firstReviewOnboarding.note" = "Bir kartı tekrar ederken rehberi yeniden görmek için kapatın.";
+"settings.firstCardAdditionOnboarding.title" = "İlk kart oluşturma rehberi tamamlandı";
+"settings.firstCardAdditionOnboarding.note" = "Tekrarlanacak kart kalmadığında rehberi tekrar görmek için bu seçeneği kapatın.";
 "settings.subscription.allowanceReset" = "Yapay zekâ mesaj hakkınız her ayın ilk günü saat 00:00 UTC’de yenilenir.";
