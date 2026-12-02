@@ -189,6 +189,7 @@
 				Database/Sync/PublicSyncConflictRepairer.swift,
 				Database/Sync/SyncApplier.swift,
 				Database/Sync/WorkspaceOutboxRewriter.swift,
+				Database/Sync/WorkspaceSyncStateStore.swift,
 				Database/Workspace/WorkspaceForker.swift,
 				Database/Workspace/WorkspaceIdentityForking.swift,
 				Database/Workspace/WorkspaceLocalTypes.swift,

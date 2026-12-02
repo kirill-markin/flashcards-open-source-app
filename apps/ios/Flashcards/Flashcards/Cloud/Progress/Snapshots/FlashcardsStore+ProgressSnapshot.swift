@@ -276,7 +276,7 @@ extension FlashcardsStore {
             workspaceIds: workspaceIds
         )
 
-        let changeTokens = try database.outboxStore.loadReviewScheduleChangeTokens(
+        let changeTokens = try database.workspaceSyncStateStore.loadReviewScheduleChangeTokens(
             workspaceIds: workspaceIds
         )
         self.observeProgressReviewScheduleChanges(scopeKey: serverBase.scopeKey, changeTokens: changeTokens)
@@ -321,7 +321,7 @@ extension FlashcardsStore {
         let workspaceIds = try self.loadCanonicalProgressWorkspaceIds(database: database)
         try self.observeProgressReviewScheduleChanges(
             scopeKey: scopeKey,
-            changeTokens: database.outboxStore.loadReviewScheduleChangeTokens(workspaceIds: workspaceIds)
+            changeTokens: database.workspaceSyncStateStore.loadReviewScheduleChangeTokens(workspaceIds: workspaceIds)
         )
     }
 
@@ -354,7 +354,7 @@ extension FlashcardsStore {
         changeTokens: [String: String]
     ) throws -> Bool {
         try database.core.inReadTransaction {
-            let currentChangeTokens = try database.outboxStore.loadReviewScheduleChangeTokens(workspaceIds: workspaceIds)
+            let currentChangeTokens = try database.workspaceSyncStateStore.loadReviewScheduleChangeTokens(workspaceIds: workspaceIds)
             guard currentChangeTokens == changeTokens else {
                 self.observeProgressReviewScheduleChanges(scopeKey: scopeKey, changeTokens: currentChangeTokens)
                 return false
@@ -867,7 +867,7 @@ extension FlashcardsStore {
     ) throws -> ReviewScheduleLocalCoverage {
         for workspaceId in workspaceIds {
             if try !database.hasHydratedHotState(workspaceId: workspaceId)
-                || database.outboxStore.needsCardStatusHydration(workspaceId: workspaceId) {
+                || database.workspaceSyncStateStore.needsCardStatusHydration(workspaceId: workspaceId) {
                 return .partialOrUnknown
             }
         }

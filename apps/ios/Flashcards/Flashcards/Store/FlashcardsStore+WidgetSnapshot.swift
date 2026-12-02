@@ -108,7 +108,7 @@ extension FlashcardsStore {
             WidgetCenter.shared.reloadAllTimelines()
             if let refreshToken, let pending = self.remoteCardRefreshAwaitingWidget,
                pending.database === database, pending.workspaceId == workspaceId, pending.token == refreshToken {
-                try database.outboxStore.finishRemoteCardRefresh(workspaceId: workspaceId, token: refreshToken)
+                try database.workspaceSyncStateStore.finishRemoteCardRefresh(workspaceId: workspaceId, token: refreshToken)
                 self.remoteCardRefreshAwaitingWidget = nil
             }
         } catch is CancellationError {

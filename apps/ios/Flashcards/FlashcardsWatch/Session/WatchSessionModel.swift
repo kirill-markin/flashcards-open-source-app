@@ -320,7 +320,7 @@ final class WatchSessionModel {
                 guard try self.loadStoredAccount() == account else {
                     return .failed(CancellationError())
                 }
-                if try database.outboxStore.pendingRemoteCardRefreshToken(workspaceId: account.workspaceId) != nil {
+                if try database.workspaceSyncStateStore.pendingRemoteCardRefreshToken(workspaceId: account.workspaceId) != nil {
                     self.reviewRefreshVersion += 1
                 }
             } catch {
@@ -338,7 +338,7 @@ final class WatchSessionModel {
         guard try self.loadStoredAccount()?.workspaceId == workspaceId else {
             throw CancellationError()
         }
-        try self.requireDatabase().outboxStore.finishRemoteCardRefresh(workspaceId: workspaceId, token: token)
+        try self.requireDatabase().workspaceSyncStateStore.finishRemoteCardRefresh(workspaceId: workspaceId, token: token)
     }
 
     /// A blocked switch keeps its screen while syncs of the old workspace try to deliver its ratings.

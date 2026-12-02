@@ -147,7 +147,7 @@ extension CloudSyncRunner {
         installationId: String,
         syncBasePath: String
     ) async throws -> CloudSyncResult {
-        guard try self.database.outboxStore.needsCardStatusHydration(workspaceId: workspaceId) else {
+        guard try self.database.workspaceSyncStateStore.needsCardStatusHydration(workspaceId: workspaceId) else {
             return .noChanges
         }
 
@@ -192,7 +192,7 @@ extension CloudSyncRunner {
         }
 
         let changeCount = try self.database.core.inTransaction {
-            guard try self.database.outboxStore.needsCardStatusHydration(workspaceId: workspaceId),
+            guard try self.database.workspaceSyncStateStore.needsCardStatusHydration(workspaceId: workspaceId),
                   try self.database.loadLastAppliedHotChangeId(workspaceId: workspaceId) == hotChangeId else {
                 return 0
             }
@@ -210,9 +210,9 @@ extension CloudSyncRunner {
                 }
             }
             if changeCount > 0 {
-                try self.database.outboxStore.markRemoteCardRefreshPending(workspaceId: workspaceId, reviewScheduleImpact: true)
+                try self.database.workspaceSyncStateStore.markRemoteCardRefreshPending(workspaceId: workspaceId, reviewScheduleImpact: true)
             }
-            try self.database.outboxStore.finishCardStatusHydration(workspaceId: workspaceId)
+            try self.database.workspaceSyncStateStore.finishCardStatusHydration(workspaceId: workspaceId)
             return changeCount
         }
         guard changeCount > 0 else {
@@ -383,7 +383,7 @@ extension CloudSyncRunner {
         try self.database.core.inTransaction {
             try self.database.deleteOutboxEntries(operationIds: pendingOutboxEntries.map(\.operationId))
             if pendingReviewScheduleImpactingOutboxCount > 0 {
-                try self.database.outboxStore.recordReviewScheduleChange(workspaceId: workspaceId)
+                try self.database.workspaceSyncStateStore.recordReviewScheduleChange(workspaceId: workspaceId)
             }
             try self.database.setLastAppliedHotChangeId(
                 workspaceId: workspaceId,
