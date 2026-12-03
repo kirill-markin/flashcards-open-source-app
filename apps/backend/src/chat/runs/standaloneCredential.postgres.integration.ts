@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import type pg from "pg";
 import { withPostgresIntegrationFixture } from "../../testSupport/postgresIntegration";
+import { resetStandaloneDeploymentForTests } from "../../deployment/standalone";
 import { createStandaloneChatWorker, DEFAULT_STANDALONE_CHAT_WORKER_DEPENDENCIES, type StandaloneChatWorkerConfig } from "../worker/standalone";
 import type { handleChatWorkerEvent } from "../worker";
 import { UserOpenAIApiKey } from "../userOpenAIApiKey";
@@ -33,18 +34,23 @@ async function withDeployment<Result>(mode: string | undefined, callback: () => 
   const previous = process.env.NIBOMO_DEPLOYMENT;
   if (mode === undefined) delete process.env.NIBOMO_DEPLOYMENT;
   else process.env.NIBOMO_DEPLOYMENT = mode;
+  // The switch is resolved once per process; re-read it for this mode and leave none behind.
+  resetStandaloneDeploymentForTests();
   try {
     return await callback();
   } finally {
     if (previous === undefined) delete process.env.NIBOMO_DEPLOYMENT;
     else process.env.NIBOMO_DEPLOYMENT = previous;
+    resetStandaloneDeploymentForTests();
   }
 }
 
 async function startKeyedTurn(
-  userId: string, workspaceId: string, sessionId: string, keyring: StandaloneCredentialKeyring, mode = "standalone",
+  userId: string, workspaceId: string, sessionId: string, keyring: StandaloneCredentialKeyring,
+  mode: "standalone" | "aws" = "standalone",
 ) {
-  return withDeployment(mode, () => prepareChatRun(
+  // AWS mode is NIBOMO_DEPLOYMENT unset; "aws" is not a valid value of the switch.
+  return withDeployment(mode === "aws" ? undefined : mode, () => prepareChatRun(
     userId, workspaceId, sessionId, [{ type: "text", text: "Make one card about diffusion." }],
     randomUUID(), "UTC", null, true, null, null, null, async () => undefined, null, undefined, undefined,
     (binding) => sealStandaloneCredential(keyring, binding, new UserOpenAIApiKey(syntheticKey), new Date()),

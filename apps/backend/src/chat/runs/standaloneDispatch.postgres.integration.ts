@@ -4,6 +4,7 @@ import test from "node:test";
 import type pg from "pg";
 import { applyWorkspaceDatabaseScopeInExecutor } from "../../database";
 import { withPostgresIntegrationFixture } from "../../testSupport/postgresIntegration";
+import { resetStandaloneDeploymentForTests } from "../../deployment/standalone";
 import { createStandaloneChatWorker, DEFAULT_STANDALONE_CHAT_WORKER_DEPENDENCIES, type StandaloneChatWorkerConfig } from "../worker/standalone";
 import type { handleChatWorkerEvent } from "../worker";
 import { claimChatRun, prepareChatRun, requestChatRunCancellation } from "./lifecycleService";
@@ -26,11 +27,14 @@ async function withDeployment<Result>(mode: string | undefined, callback: () => 
   const previous = process.env.NIBOMO_DEPLOYMENT;
   if (mode === undefined) delete process.env.NIBOMO_DEPLOYMENT;
   else process.env.NIBOMO_DEPLOYMENT = mode;
+  // The switch is resolved once per process; re-read it for this mode and leave none behind.
+  resetStandaloneDeploymentForTests();
   try {
     return await callback();
   } finally {
     if (previous === undefined) delete process.env.NIBOMO_DEPLOYMENT;
     else process.env.NIBOMO_DEPLOYMENT = previous;
+    resetStandaloneDeploymentForTests();
   }
 }
 

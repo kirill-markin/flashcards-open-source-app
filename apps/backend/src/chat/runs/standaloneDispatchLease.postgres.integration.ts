@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import type pg from "pg";
 import { withPostgresIntegrationFixture } from "../../testSupport/postgresIntegration";
+import { resetStandaloneDeploymentForTests } from "../../deployment/standalone";
 import { createStandaloneChatWorker, DEFAULT_STANDALONE_CHAT_WORKER_DEPENDENCIES, type StandaloneChatWorkerConfig } from "../worker/standalone";
 import type { handleChatWorkerEvent } from "../worker";
 import { claimChatRun, interruptAbandonedStandaloneChatRun, prepareChatRun, type ChatRunClaimMode } from "./lifecycleService";
@@ -32,6 +33,8 @@ function leaseClaim(lease: StandaloneChatRunDispatchLease): ChatRunClaimMode {
 async function startTurn(userId: string, workspaceId: string, sessionId: string) {
   const previous = process.env.NIBOMO_DEPLOYMENT;
   process.env.NIBOMO_DEPLOYMENT = "standalone";
+  // The switch is resolved once per process; re-read it here and leave none behind.
+  resetStandaloneDeploymentForTests();
   try {
     return await prepareChatRun(
       userId, workspaceId, sessionId, [{ type: "text", text: "Make one card about osmosis." }],
@@ -40,6 +43,7 @@ async function startTurn(userId: string, workspaceId: string, sessionId: string)
   } finally {
     if (previous === undefined) delete process.env.NIBOMO_DEPLOYMENT;
     else process.env.NIBOMO_DEPLOYMENT = previous;
+    resetStandaloneDeploymentForTests();
   }
 }
 
