@@ -45,6 +45,7 @@ internal fun initialReviewUiState(textProvider: ReviewTextProvider): ReviewUiSta
         areFilterOptionsLoaded = false,
         reviewLeaderboardBadge = createEmptyReviewLeaderboardBadgeState(),
         reviewProgressBadge = createEmptyReviewProgressBadgeState(),
+        previewGeneration = 0L,
         isPreviewLoading = false,
         previewItems = emptyList(),
         hasMorePreviewCards = true,
@@ -185,6 +186,7 @@ internal fun mapToReviewUiState(
             ?: createEmptyReviewLeaderboardBadgeState(),
         reviewProgressBadge = progressSummarySnapshot?.toReviewProgressBadgeState()
             ?: createEmptyReviewProgressBadgeState(),
+        previewGeneration = state.previewGeneration,
         isPreviewLoading = state.isPreviewLoading,
         previewItems = buildReviewPreviewItems(
             cards = state.previewCards,

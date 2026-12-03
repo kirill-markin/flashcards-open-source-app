@@ -14,6 +14,7 @@ import {
   type ParsedSqlStatement,
 } from "./sqlDialect";
 import { executeSqlMutationBatch } from "./agentSql/batchMutation";
+import { createChatSqlBatchFingerprint, type ChatSqlBatchReceipt } from "./agentSql/chatBatchReceipt";
 import { executeSqlReadBatch, executeSqlReadStatement } from "./agentSql/readExecution";
 import {
   assertSqlResultWithinSizeBudget,
@@ -382,6 +383,29 @@ export async function runChatSqlExecute(
         : await executeSqlMutationBatch(dependencies, context, sql, statements, toStatementSqls(sql, statements)),
       resultChars: null,
     };
+  });
+}
+
+export async function runChatSqlExecuteWithReceipt(
+  context: AgentSqlContext,
+  sql: string,
+  dependencies: AgentToolOperationDependencies,
+  batch: Omit<ChatSqlBatchReceipt, "sqlFingerprint">,
+) {
+  return withAgentSqlTelemetry(context, sql, async () => {
+    const statements = parseSqlExecuteBatch(sql);
+    if (statements.some((statement) => statement.returning !== null)) {
+      throw new HttpError(
+        400,
+        "Keyed batches return affected counts. Remove RETURNING and use a separate SELECT for rows.",
+        "CHAT_SANDBOX_SQL_BATCH_RETURNING_UNSUPPORTED",
+      );
+    }
+    const result = await executeSqlMutationBatch(dependencies, context, sql, statements, toStatementSqls(sql, statements), {
+      ...batch,
+      sqlFingerprint: createChatSqlBatchFingerprint(context.workspaceId, sql),
+    });
+    return { result, resultChars: null };
   });
 }
 

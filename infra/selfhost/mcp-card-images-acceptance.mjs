@@ -4,7 +4,7 @@
 // exports CARD_IMAGES_TEST_*. Over the real MCP endpoint (through the loopback gateway) it signs in a
 // fresh fixture account (development-mailbox OTP, agent key), creates a synthetic card, uploads a tiny
 // synthetic PNG, attaches, lists and removes it, then queues one operator-funded image job whose prompt
-// carries a simulation marker, and follows it through the worker and media-maintenance promotion until
+// carries a simulation marker, and follows it through the worker and the backend's media promotion until
 // the generated image is attached. The provider's image is a labeled SIMULATION (ai-test-provider.mjs
 // syntheticPng): a pass proves upload, storage, the job worker, promotion and the MCP contract, never a
 // real model generation. Oracles: MCP results first; then Postgres (`docker compose exec postgres psql`
@@ -79,7 +79,8 @@ export function readOnlyValue(output) {
 }
 
 /** Services the test drives or that answer it: only internal project networks, so no egress at all. */
-export const CONFINED_SERVICES = ["backend", "worker", "mcp", "media-maintenance", "ai-test-provider", "postgres", "objectstore"];
+/** The backend also serves MCP (mcp.<base>) and runs media promotion in process (entrypoints/standalone.ts). */
+export const CONFINED_SERVICES = ["backend", "worker", "ai-test-provider", "postgres", "objectstore"];
 
 /**
  * Problems in the fully rendered `docker compose config --format json` (empty = admissible): every
@@ -361,7 +362,7 @@ async function run(h) {
   const jobId = uuid(created.job.jobId, "jobId");
   assert.equal((await call(key, "card_images", generate)).outcome, "existing");
 
-  step("worker generates through the synthetic provider; media-maintenance promotes and attaches");
+  step("worker generates through the synthetic provider; the backend promotes and attaches");
   const deadline = Date.now() + h.promotionTimeoutMs;
   let item;
   for (;;) {

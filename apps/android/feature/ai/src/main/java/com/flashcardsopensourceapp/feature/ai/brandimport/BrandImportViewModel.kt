@@ -7,7 +7,14 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.flashcardsopensourceapp.core.observability.analytics.Analytics
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsChatFileUploadOutcome
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.data.local.ai.diagnostics.AiChatDiagnosticsLogger
+import com.flashcardsopensourceapp.feature.ai.input.AiChatDocumentSelectionException
+import com.flashcardsopensourceapp.feature.ai.input.aiChatSelectedUriSize
+import com.flashcardsopensourceapp.feature.ai.input.stageAiChatSelectedDocument
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatAttachment
 import com.flashcardsopensourceapp.data.local.model.ai.AiImportSource
 import com.flashcardsopensourceapp.data.local.model.ai.AiImportSourceInput
@@ -48,6 +55,7 @@ internal data class BrandImportUiState(
 class BrandImportViewModel(
     private val applicationContext: Context,
     val source: AiImportSource,
+    private val analytics: Analytics,
     captureImportOrigin: suspend () -> AiImportOrigin?
 ) : ViewModel() {
     private val uiStateMutable = MutableStateFlow(
@@ -138,6 +146,11 @@ class BrandImportViewModel(
                     aiChatMaximumUploadedAttachmentsPerMessage
                 )
             )
+            viewModelScope.launch(Dispatchers.IO) {
+                for (uri in newUris) {
+                    reportSelectionFailure(sizeBytes = aiChatSelectedUriSize(context = applicationContext, uri = uri))
+                }
+            }
             return null
         }
 
@@ -148,13 +161,15 @@ class BrandImportViewModel(
                 val textProvider = aiTextProvider(context = applicationContext)
                 withContext(Dispatchers.IO) {
                     for (uri in newUris) {
-                        val attachment = makeAiImportFileAttachmentFromUri(
-                            context = applicationContext,
-                            uri = uri,
-                            source = source,
-                            files = files,
-                            textProvider = textProvider
-                        )
+                        val attachment = stageAiChatSelectedDocument(context = applicationContext, uri = uri) {
+                            makeAiImportFileAttachmentFromUri(
+                                context = applicationContext,
+                                uri = uri,
+                                source = source,
+                                files = files,
+                                textProvider = textProvider
+                            )
+                        }
                         stagedFiles.add(BrandImportFile(uri = uri, attachment = attachment))
                     }
                 }
@@ -167,16 +182,19 @@ class BrandImportViewModel(
                 throw error
             } catch (error: Exception) {
                 deleteAiChatAttachmentStagedFiles(attachments = stagedFiles.map(BrandImportFile::attachment))
-                if (error !is AiAttachmentImportUserException && error !is SecurityException) {
+                val selection = error as? AiChatDocumentSelectionException
+                val failure = selection?.failure ?: error
+                reportSelectionFailure(sizeBytes = selection?.sizeBytes)
+                if (failure !is AiAttachmentImportUserException && failure !is SecurityException) {
                     AiChatDiagnosticsLogger.error(
                         event = "anki_import_staging_failed",
                         fields = listOf("sourceId" to source.id),
-                        throwable = error
+                        throwable = failure
                     )
                 }
                 uiStateMutable.value = uiStateMutable.value.copy(
                     isCheckingFiles = false,
-                    errorMessage = (error as? AiAttachmentImportUserException)?.message
+                    errorMessage = (failure as? AiAttachmentImportUserException)?.message
                         ?: applicationContext.getString(R.string.ai_selected_file_read_failed)
                 )
             }
@@ -229,21 +247,34 @@ class BrandImportViewModel(
         } catch (error: CancellationException) {
             uiStateMutable.value = uiStateMutable.value.copy(isStarting = false)
             throw error
-        } catch (error: AiAttachmentImportUserException) {
-            uiStateMutable.value = uiStateMutable.value.copy(isStarting = false, errorMessage = error.message)
-            null
         } catch (error: Exception) {
-            AiChatDiagnosticsLogger.error(
-                event = "anki_import_staging_failed",
-                fields = listOf("sourceId" to source.id),
-                throwable = error
-            )
+            val selection = error as? AiChatDocumentSelectionException
+            val failure = selection?.failure ?: error
+            reportSelectionFailure(sizeBytes = selection?.sizeBytes)
+            if (failure !is AiAttachmentImportUserException) {
+                AiChatDiagnosticsLogger.error(
+                    event = "anki_import_staging_failed",
+                    fields = listOf("sourceId" to source.id),
+                    throwable = failure
+                )
+            }
             uiStateMutable.value = uiStateMutable.value.copy(
                 isStarting = false,
-                errorMessage = applicationContext.getString(R.string.ai_selected_file_read_failed)
+                errorMessage = (failure as? AiAttachmentImportUserException)?.message
+                    ?: applicationContext.getString(R.string.ai_selected_file_read_failed)
             )
             null
         }
+    }
+
+    private fun reportSelectionFailure(sizeBytes: Long?) {
+        analytics.track(
+            event = AnalyticsEvent.ChatFileUploadAttempted(
+                outcome = AnalyticsChatFileUploadOutcome.SELECTION_FAILED,
+                sizeBytes = sizeBytes,
+                screen = AnalyticsSurface.LIBRARY
+            )
+        )
     }
 
     override fun onCleared() {
@@ -254,6 +285,7 @@ class BrandImportViewModel(
 fun createBrandImportViewModelFactory(
     applicationContext: Context,
     source: AiImportSource,
+    analytics: Analytics,
     captureImportOrigin: suspend () -> AiImportOrigin?
 ): ViewModelProvider.Factory {
     return viewModelFactory {
@@ -261,6 +293,7 @@ fun createBrandImportViewModelFactory(
             BrandImportViewModel(
                 applicationContext = applicationContext,
                 source = source,
+                analytics = analytics,
                 captureImportOrigin = captureImportOrigin
             )
         }

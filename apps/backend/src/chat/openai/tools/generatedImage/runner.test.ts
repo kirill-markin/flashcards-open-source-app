@@ -60,6 +60,7 @@ const context: OpenAIToolContext = {
   claimToken: "2026-07-24 10:11:12.123456+00",
   operationKey: "generated-image:1",
   generatedImageEligible: true,
+  keyedSandboxSql: false,
   signal: new AbortController().signal,
   generatedImageOperationDeadlineMs: Date.now() + 120_000,
   clientPlatform: null,

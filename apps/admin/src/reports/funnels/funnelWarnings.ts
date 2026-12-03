@@ -1,4 +1,4 @@
-import { catalogInstallConversionWindowDays } from "../catalogInstallFunnel/query";
+import { funnelConversionWindowDays } from "./funnelConversionWindow";
 import { formatFunnelRangeNote, type FunnelRangeKey } from "./funnelRangeReports";
 
 /**
@@ -36,7 +36,7 @@ export function buildFunnelRangeWarnings(
 export function buildFunnelMaturingNote(maturingCount: number, entryCount: number): string | null {
   return maturingCount === 0
     ? null
-    : `${maturingCount.toLocaleString("en-US")} of ${entryCount.toLocaleString("en-US")} people entered less than ${catalogInstallConversionWindowDays} days ago; later steps for them are still filling in.`;
+    : `${maturingCount.toLocaleString("en-US")} of ${entryCount.toLocaleString("en-US")} people entered less than ${funnelConversionWindowDays} days ago; later steps for them are still filling in.`;
 }
 
 /**

@@ -40,7 +40,7 @@ struct WatchReviewView: View {
         .onChange(of: self.session.reviewFilter) { _, reviewFilter in
             self.model?.selectReviewFilter(reviewFilter: reviewFilter)
         }
-        .onChange(of: self.session.lastSuccessfulSyncAt) {
+        .onChange(of: self.session.reviewRefreshVersion) {
             self.model?.refreshKeepingShownCard()
         }
         .onChange(of: self.scenePhase) { _, newPhase in

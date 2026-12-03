@@ -311,6 +311,7 @@
     <string name="settings_server_apply_failed">Pelayan tersuai tidak dapat digunakan.</string>
     <string name="settings_server_validate_failed">Pengesahan pelayan tersuai gagal.</string>
     <string name="settings_server_reset_failed">Tidak dapat kembali ke pelayan rasmi.</string>
+    <string name="settings_server_switch_warning">Apabila anda menukar pelayan, anda akan log keluar dan ruang kerja, kad serta data tetamu akan dipadamkan daripada peranti ini. Perubahan yang belum disegerakkan mungkin hilang.</string>
 
     <string name="settings_agent_connections_title">Sambungan ejen</string>
     <string name="settings_agent_connections_intro">Semak dan batalkan sambungan bot jangka panjang yang dikaitkan dengan akaun awan ini.</string>
@@ -512,6 +513,8 @@
     <string name="settings_export_anki_body">Eksport kad aktif, tag yang disertakan dan media yang dirujuk sebagai kad Anki baharu.</string>
     <string name="settings_export_anki_empty">Tiada kad untuk dieksport. Tambah kad atau tukar pilihan kad, kemudian pratonton sekali lagi.</string>
     <string name="settings_export_anki_deck_name">Nama dek</string>
+    <string name="settings_export_anki_include_study_progress">Sertakan kemajuan belajar</string>
+    <string name="settings_export_anki_include_study_progress_body">Mengeksport jadual dan sejarah ulang kaji.</string>
     <string name="settings_export_anki_save">Simpan flashcards.apkg</string>
     <string name="settings_export_anki_share">Kongsi flashcards.apkg</string>
     <string name="settings_export_package_summary">Eksport pakej ZIP Nibomo</string>
@@ -742,7 +745,8 @@
     <string name="settings_theme_title">Tema</string>
     <string name="settings_theme_dark">Gelap</string>
     <string name="settings_theme_light">Cerah</string>
-    <string name="settings_theme_premium_note">Tema Cerah disertakan dalam Premium. Pilihan anda disimpan sementara tema Gelap dipaparkan dengan pelan percuma.</string>
+    <string name="settings_theme_system">Lalai sistem</string>
+    <string name="settings_theme_premium_note">Tema Cerah dan Lalai sistem disertakan dalam Premium. Pilihan anda disimpan sementara tema Gelap dipaparkan dengan pelan percuma.</string>
     <string name="settings_theme_update_failed">Tema anda tidak dapat disimpan. Semak sambungan anda dan cuba lagi.</string>
     <string name="settings_accent_title">Warna aksen</string>
     <string name="settings_accent_selected">Warna yang dipilih: %1$s</string>

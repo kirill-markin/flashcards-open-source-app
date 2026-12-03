@@ -56,10 +56,11 @@ const skCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Motív",
-    subtitle: "Vyberte tmavý alebo svetlý vzhľad aplikácie.",
+    subtitle: "Vyberte tmavý alebo svetlý vzhľad, alebo sa riaďte systémom.",
     dark: "Tmavý",
     light: "Svetlý",
-    premiumNote: "Svetlý motív je súčasťou Premium. Vaša uložená voľba sa vráti, keď bude Premium aktívne.",
+    system: "Podľa systému",
+    premiumNote: "Možnosti Svetlý a Podľa systému sú súčasťou Premium. Vaša uložená voľba sa vráti, keď bude Premium aktívne.",
   },
   accentColorSettings: {
     title: "Farba zvýraznenia",
@@ -903,6 +904,8 @@ const skCatalog: TranslationCatalog = {
     subtitle: "Stiahnite prenosný balík pre tento pracovný priestor.",
     workspaceUnavailable: "Pracovný priestor nie je dostupný",
     ankiDeckNameLabel: "Názov balíčka",
+    ankiIncludeStudyProgress: "Zahrnúť pokrok v učení",
+    ankiIncludeStudyProgressDescription: "Exportuje plán a históriu opakovaní.",
     ankiEmptySelection: "Nie sú žiadne karty na export. Zmeňte výber značiek alebo pridajte karty.",
     packageDescription: "Pred stiahnutím si pozrite ukážku aktívnych kariet, metadát, značiek a odkazovaných médií.",
     packageExportSuccess: "Sťahovanie {{filename}} sa začalo.",
@@ -948,7 +951,7 @@ const skCatalog: TranslationCatalog = {
       start: "Spustiť import",
       invalidFile: "„{{file}}“ nie je použiteľný export z aplikácie {{source}}. Vyberte neprázdny súbor {{formats}}.",
       otherInvalidFile: "„{{file}}“ nie je podporovaný súbor. Vyberte neprázdny súbor {{formats}}.",
-      fileTooLarge: "„{{file}}“ prekračuje {{limit}} MiB. Vyberte menší export.",
+      fileTooLarge: "„{{file}}“ prekračuje {{limit}} MB. Vyberte menší export.",
       request: "Importuj karty z aplikácie {{source}} do tohto pracovného priestoru.",
       otherRequest: "Importuj karty z priložených súborov do tohto pracovného priestoru.",
       chatChanged: "Aktívny čet sa zmenil. Vráťte sa do knižnice a znova spustite import.",
@@ -1356,6 +1359,10 @@ const skCatalog: TranslationCatalog = {
     title: "Karty",
   },
   cardForm: {
+    status: {
+      active: "Aktívna",
+      suspended: "Pozastavená",
+    },
     actions: {
       back: "Späť",
       delete: "Vymazať kartu",
@@ -1559,6 +1566,8 @@ const skCatalog: TranslationCatalog = {
       attachmentsTooMany: "Jedna správa v AI chate môže obsahovať najviac {{limit}} súborov a obrázkov. Zvyšok pošlite v ďalšej správe.",
       microphoneUnavailable: "Nahrávanie z mikrofónu nie je v tomto prehliadači dostupné.",
     },
+    catalogDraftWaiting: "Požiadavka z katalógu čaká. Odošlite alebo vymažte tento koncept, aby ste ju otvorili.",
+    catalogTopicPrompt: "Vytvor balíček kartičiek na tému {{topic}}.",
     composerPlaceholder: "Pýtajte sa na karty, históriu opakovania alebo priložte poznámky...",
     currentChatRecovered: "Tento chat bol nahradený novším. Vaša správa je stále v textovom poli – odošlite ju znova.",
     customInstructions: {

@@ -12,7 +12,7 @@
     <string name="ai_import_cancel">ଇମ୍ପୋର୍ଟ ବାତିଲ କରନ୍ତୁ</string>
     <string name="ai_import_brand_invalid_file">“%1$s” ଫାଇଲ୍‌ଟି %2$sରୁ ଏକ୍ସପୋର୍ଟ ହୋଇଥିବା ବ୍ୟବହାରଯୋଗ୍ୟ ଫାଇଲ୍ ନୁହେଁ। ଖାଲି ନଥିବା ଏକ %3$s ଫାଇଲ୍ ବାଛନ୍ତୁ।</string>
     <string name="ai_import_other_invalid_file">“%1$s” ଫାଇଲ୍‌ଟି ଏଠାରେ ସମର୍ଥିତ ନୁହେଁ। ଖାଲି ନଥିବା ଏକ %2$s ଫାଇଲ୍ ବାଛନ୍ତୁ।</string>
-    <string name="ai_import_file_too_large">“%1$s”ର ଆକାର %2$d MiBରୁ ଅଧିକ। କମ୍ ଆକାରର ଏକ୍ସପୋର୍ଟ ବ୍ୟବହାର କରନ୍ତୁ।</string>
+    <string name="ai_import_file_too_large">“%1$s”ର ଆକାର %2$d MBରୁ ଅଧିକ। କମ୍ ଆକାରର ଏକ୍ସପୋର୍ଟ ବ୍ୟବହାର କରନ୍ତୁ।</string>
     <string name="ai_import_too_many_files">ପ୍ରତି ଇମ୍ପୋର୍ଟ ପାଇଁ ସର୍ବାଧିକ %1$dଟି ଫାଇଲ୍ ବାଛନ୍ତୁ।</string>
     <string name="ai_import_brand_prompt">%1$sରୁ ଏହି ୱର୍କସ୍ପେସ୍‌କୁ କାର୍ଡ ଇମ୍ପୋର୍ଟ କରନ୍ତୁ।</string>
     <string name="ai_import_other_prompt">ସଂଲଗ୍ନ ଫାଇଲ୍‌ରୁ ଏହି ୱର୍କସ୍ପେସ୍‌କୁ କାର୍ଡ ଇମ୍ପୋର୍ଟ କରନ୍ତୁ।</string>
@@ -174,7 +174,7 @@
     <string name="ai_selected_file_name_unavailable">ବଛାଯାଇଥିବା ଫାଇଲ୍‌ର ନାମ ମିଳୁନାହିଁ।</string>
     <string name="ai_selected_file_type_unsupported">ବଛାଯାଇଥିବା ଫାଇଲ୍‌ର ପ୍ରକାର ସମର୍ଥିତ ନୁହେଁ।</string>
     <string name="ai_selected_file_type_unsupported_with_extension">ଅସମର୍ଥିତ ଫାଇଲ୍ ପ୍ରକାର: .%1$s</string>
-    <string name="ai_attachment_too_large">ଏହି ଫାଇଲ୍ AI ଚାଟ୍ ପାଇଁ ବହୁତ ବଡ଼। ଫାଇଲ୍ ସର୍ବାଧିକ ୩୦ MB ଓ ଛବି ସର୍ବାଧିକ ୧୦ MB ହୋଇପାରିବ।</string>
+    <string name="ai_attachment_too_large">ଏହି ଫାଇଲ୍ AI ଚାଟ୍ ପାଇଁ ବହୁତ ବଡ଼। ଫାଇଲ୍ ସର୍ବାଧିକ ୧୦୦ MB ଓ ଛବି ସର୍ବାଧିକ ୧୦ MB ହୋଇପାରିବ।</string>
     <string name="ai_attachment_uploads_too_many">ଗୋଟିଏ ମେସେଜ୍‌ରେ ସର୍ବାଧିକ ୧୦ଟି ଫାଇଲ୍ ଯୋଡ଼ିହେବ। କିଛି ଫାଇଲ୍ ଅଲଗା ମେସେଜ୍‌ରେ ପଠାନ୍ତୁ।</string>
     <string name="ai_attachment_images_too_large">ଗୋଟିଏ ମେସେଜ୍‌ରେ ଯୋଡ଼ା ଛବିଗୁଡ଼ିକର ମୋଟ ଆକାର ସର୍ବାଧିକ ୧୫ MB ହୋଇପାରିବ। କିଛି ଛବି ଅଲଗା ମେସେଜ୍‌ରେ ପଠାନ୍ତୁ।</string>
     <string name="ai_attachment_upload_failed">ଏକ ସଂଲଗ୍ନ ଫାଇଲ୍ ଅପଲୋଡ୍ ହୋଇପାରିଲା ନାହିଁ। ସଂଯୋଗ ଯାଞ୍ଚ କରି ମେସେଜ୍ ପୁଣି ପଠାନ୍ତୁ।</string>
@@ -190,6 +190,8 @@
     <string name="ai_server_dictation_custom_unavailable">ଏହି ସର୍ଭର୍‌ରେ AI ସାହାଯ୍ୟରେ କହି ଲେଖିବା ଉପଲବ୍ଧ ନାହିଁ। ସର୍ଭର୍ ପରିଚାଳକଙ୍କୁ ଯୋଗାଯୋଗ କରନ୍ତୁ।</string>
     <string name="ai_message_with_request_id">%1$s ଅନୁରୋଧ ID: %2$s</string>
     <string name="ai_entry_prefill_create_card">ଏକ କାର୍ଡ ତିଆରି କରିବାରେ ମୋତେ ସାହାଯ୍ୟ କର।</string>
+    <string name="ai_entry_prefill_create_catalog_deck">%1$s ବିଷୟରେ ଏକ ଫ୍ଲାସ୍‌କାର୍ଡ ଡେକ୍ ତିଆରି କରିବାରେ ମୋତେ ସାହାଯ୍ୟ କରନ୍ତୁ।</string>
+    <string name="ai_catalog_deck_prompt_queued">ଆପଣଙ୍କର ବର୍ତ୍ତମାନର ଚାଟ୍ ପ୍ରସ୍ତୁତ ହେଲେ ଡେକ୍‌ର ପ୍ରମ୍ପ୍ଟ ଖୋଲିବ।</string>
     <string name="ai_history_content_description">ଇତିହାସ</string>
     <string name="ai_history_title">ଚାଟ୍ ଇତିହାସ</string>
     <string name="ai_history_back_content_description">ପଛକୁ</string>

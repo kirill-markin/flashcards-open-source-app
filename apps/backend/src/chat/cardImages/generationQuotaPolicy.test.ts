@@ -26,7 +26,6 @@ test("unset quotas keep the built-in ceilings everywhere, hosted and self-hosted
     ownKeyMonthlyLimit: 1000,
   };
   assert.deepEqual(readGeneratedCardImageGenerationQuotaPolicy({}), builtIn);
-  assert.deepEqual(readGeneratedCardImageGenerationQuotaPolicy({ NIBOMO_DEPLOYMENT: "aws" }), builtIn);
   assert.deepEqual(readGeneratedCardImageGenerationQuotaPolicy({
     ...standalone, [cardImageDailyGenerationLimitEnv]: "", [cardImageMonthlyGenerationLimitEnv]: " ",
   }), builtIn);
@@ -51,16 +50,19 @@ test("malformed values and any override outside standalone refuse instead of gue
       value,
     );
   }
-  for (const env of [{}, { NIBOMO_DEPLOYMENT: "aws" }]) {
-    for (const name of [cardImageDailyGenerationLimitEnv, cardImageMonthlyGenerationLimitEnv]) {
-      for (const value of ["500", "unlimited"]) {
-        assert.throws(
-          () => readGeneratedCardImageGenerationQuotaPolicy({ ...env, [name]: value }),
-          /NIBOMO_DEPLOYMENT=standalone/u,
-        );
-      }
+  for (const name of [cardImageDailyGenerationLimitEnv, cardImageMonthlyGenerationLimitEnv]) {
+    for (const value of ["500", "unlimited"]) {
+      assert.throws(
+        () => readGeneratedCardImageGenerationQuotaPolicy({ [name]: value }),
+        /NIBOMO_DEPLOYMENT=standalone/u,
+      );
     }
   }
+  // An override beside a deployment value other than unset or "standalone" is refused too.
+  assert.throws(
+    () => readGeneratedCardImageGenerationQuotaPolicy({ NIBOMO_DEPLOYMENT: "aws", [cardImageDailyGenerationLimitEnv]: "500" }),
+    /NIBOMO_DEPLOYMENT/u,
+  );
 });
 
 test("the provider boundary enforces the same policy: configured, built-in and lifted windows", () => {

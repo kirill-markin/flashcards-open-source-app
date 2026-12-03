@@ -56,10 +56,11 @@ const esMxCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Tema",
-    subtitle: "Elige un aspecto oscuro o claro para la aplicación.",
+    subtitle: "Elige un aspecto oscuro o claro, o sigue el sistema.",
     dark: "Oscuro",
     light: "Claro",
-    premiumNote: "El tema claro está incluido en Premium. Tu elección guardada vuelve cuando Premium está activo.",
+    system: "Sistema",
+    premiumNote: "Las opciones Claro y Sistema están incluidas en Premium. Tu elección guardada vuelve cuando Premium está activo.",
   },
   accentColorSettings: {
     title: "Color de acento",
@@ -895,6 +896,8 @@ const esMxCatalog: TranslationCatalog = {
     subtitle: "Descarga un paquete portátil para este espacio de trabajo.",
     workspaceUnavailable: "El espacio de trabajo no está disponible",
     ankiDeckNameLabel: "Nombre del mazo",
+    ankiIncludeStudyProgress: "Incluir el progreso de estudio",
+    ankiIncludeStudyProgressDescription: "Exporta el calendario y el historial de repasos.",
     ankiEmptySelection: "No hay tarjetas para exportar. Cambia las etiquetas seleccionadas o agrega tarjetas.",
     packageDescription: "Previsualiza tarjetas activas, metadatos, etiquetas y multimedia referenciada antes de descargar.",
     packageExportSuccess: "La descarga de {{filename}} comenzó.",
@@ -940,7 +943,7 @@ const esMxCatalog: TranslationCatalog = {
       start: "Iniciar importación",
       invalidFile: "«{{file}}» no es un archivo de exportación de {{source}} válido. Selecciona un archivo {{formats}} que no esté vacío.",
       otherInvalidFile: "«{{file}}» no es un archivo compatible. Selecciona un archivo {{formats}} que no esté vacío.",
-      fileTooLarge: "«{{file}}» supera los {{limit}} MiB. Selecciona un archivo de exportación más pequeño.",
+      fileTooLarge: "«{{file}}» supera los {{limit}} MB. Selecciona un archivo de exportación más pequeño.",
       request: "Importa las tarjetas de {{source}} a este espacio de trabajo.",
       otherRequest: "Importa las tarjetas de los archivos adjuntos a este espacio de trabajo.",
       chatChanged: "El chat activo cambió. Regresa a la biblioteca y vuelve a iniciar la importación.",
@@ -1347,6 +1350,10 @@ const esMxCatalog: TranslationCatalog = {
     title: "Tarjetas",
   },
   cardForm: {
+    status: {
+      active: "Activa",
+      suspended: "Suspendida",
+    },
     actions: {
       back: "Atrás",
       delete: "Eliminar tarjeta",
@@ -1548,6 +1555,8 @@ const esMxCatalog: TranslationCatalog = {
       attachmentsTooMany: "Un mensaje del chat de IA puede incluir hasta {{limit}} archivos e imágenes. Envía el resto en otro mensaje.",
       microphoneUnavailable: "La grabación con micrófono no está disponible en este navegador.",
     },
+    catalogDraftWaiting: "Tu solicitud del catálogo está en espera. Envía o borra este borrador para abrirla.",
+    catalogTopicPrompt: "Crea un mazo de tarjetas sobre {{topic}}.",
     composerPlaceholder: "Pregunta sobre tarjetas, historial de repaso o adjunta notas...",
     currentChatRecovered: "Este chat se reemplazó por uno más reciente. Tu mensaje sigue en el cuadro de texto: vuelve a enviarlo.",
     customInstructions: {

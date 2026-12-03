@@ -2,4 +2,7 @@
 <resources>
     <string name="review_math_render_failed">Formula couldn\'t be rendered.</string>
     <string name="markdown_preview_image">Image</string>
+    <string name="card_review_status">Review status</string>
+    <string name="card_review_status_active">Active</string>
+    <string name="card_review_status_suspended">Suspended</string>
 </resources>

@@ -1,12 +1,14 @@
 package com.flashcardsopensourceapp.feature.ai.input
 
 import android.content.Context
+import android.database.Cursor
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
+import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import com.flashcardsopensourceapp.data.local.ai.store.AiChatStagedAttachmentStore
@@ -28,6 +30,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -43,6 +46,7 @@ private const val dictationFileName: String = "chat-dictation.m4a"
 private const val dictationMediaType: String = "audio/mp4"
 private const val dictationOutputExtension: String = "m4a"
 private const val documentAttachmentReadBufferBytes: Int = 64 * 1024
+private const val maximumExactJsonInteger: Long = 9_007_199_254_740_991L
 
 data class RecordedAiChatAudio(
     val fileName: String,
@@ -84,6 +88,62 @@ class AiAttachmentEncodeFailedException(
     message: String,
     cause: Throwable?
 ) : Exception(message, cause)
+
+internal class AiChatDocumentSelectionException(
+    val sizeBytes: Long?,
+    val failure: Exception
+) : Exception(failure)
+
+internal fun aiChatSelectedUriSize(context: Context, uri: Uri): Long? {
+    val resolver = context.contentResolver
+    val reportedSize = readOptionalAiChatFileSize {
+        resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+            if (sizeIndex < 0 || cursor.moveToFirst().not() || cursor.isNull(sizeIndex)) {
+                null
+            } else {
+                when (cursor.getType(sizeIndex)) {
+                    Cursor.FIELD_TYPE_INTEGER -> cursor.getLong(sizeIndex)
+                    Cursor.FIELD_TYPE_STRING -> cursor.getString(sizeIndex)?.toLongOrNull()
+                    else -> null
+                }
+            }
+        }
+    }
+    return reportedSize ?: readOptionalAiChatFileSize {
+        resolver.openAssetFileDescriptor(uri, "r")?.use { descriptor -> descriptor.length }
+    }
+}
+
+private fun readOptionalAiChatFileSize(readSize: () -> Long?): Long? {
+    return try {
+        readSize()?.takeIf { size -> size in 0L..maximumExactJsonInteger }
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        Log.w("AiChatAttachment", "event=chat_attachment_size_unavailable errorClass=${error.javaClass.simpleName}")
+        null
+    }
+}
+
+internal suspend fun <Attachment : AiChatAttachment> stageAiChatSelectedDocument(
+    context: Context,
+    uri: Uri,
+    stage: suspend () -> Attachment
+): Attachment {
+    return try {
+        stage()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        val sizeBytes = if (error is AiAttachmentEmptyUserException || error.cause is AiAttachmentEmptyUserException) {
+            0L
+        } else {
+            aiChatSelectedUriSize(context = context, uri = uri)
+        }
+        throw AiChatDocumentSelectionException(sizeBytes = sizeBytes, failure = error)
+    }
+}
 
 class AndroidAiChatDictationRecorder(
     private val context: Context,
@@ -350,19 +410,26 @@ internal fun makeAiImportPastedTextAttachment(
 ): AiChatAttachment.Binary {
     val bytes = text.toByteArray(charset = Charsets.UTF_8)
     if (bytes.size > aiChatMaximumFileAttachmentBytes) {
-        throw AiAttachmentImportUserException(
-            message = aiImportFileTooLargeMessage(context = context, fileName = pastedText.attachmentFileName),
-            cause = null
+        throw AiChatDocumentSelectionException(
+            sizeBytes = bytes.size.toLong(),
+            failure = AiAttachmentTooLargeUserException(
+                message = aiImportFileTooLargeMessage(context = context, fileName = pastedText.attachmentFileName),
+                cause = null
+            )
         )
     }
-    return makeStagedAiChatAttachment(
-        context = context,
-        fileName = pastedText.attachmentFileName,
-        mediaType = canonicalAiChatAttachmentMediaTypeForExtension(
-            fileExtension = pastedText.attachmentFileName.substringAfterLast(delimiter = '.')
-        ),
-        bytes = bytes
-    )
+    return try {
+        makeStagedAiChatAttachment(
+            context = context,
+            fileName = pastedText.attachmentFileName,
+            mediaType = canonicalAiChatAttachmentMediaTypeForExtension(
+                fileExtension = pastedText.attachmentFileName.substringAfterLast(delimiter = '.')
+            ),
+            bytes = bytes
+        )
+    } catch (error: IOException) {
+        throw AiChatDocumentSelectionException(sizeBytes = bytes.size.toLong(), failure = error)
+    }
 }
 
 private fun aiImportInvalidFileMessage(

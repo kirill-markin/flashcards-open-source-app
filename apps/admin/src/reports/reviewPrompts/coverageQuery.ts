@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { runAdminQuery } from "../../adminApi";
 import type { AdminAppConfig } from "../../config";
 import { buildExcludedActorSqlLines, buildTrustedActorRowsFilterSql } from "../../filters/filterSql";
+import { buildFeedbackActorIdSql, buildFeedbackGuestUpgradeJoinSql, guestUpgradesCteBodySql } from "../feedbackSql";
 import { assertIsString, parseActivityDate } from "../reportValues";
 import {
   reviewPromptIds,
@@ -13,7 +14,6 @@ import {
 import {
   buildPromptIdCaseSql,
   buildValueListSql,
-  guestUpgradesCteBodySql,
   paywallPromptIdsByReviewTrigger,
   promptIdsByScreen,
 } from "./showingsSql";
@@ -60,11 +60,10 @@ export function buildReviewPromptCoverageSql(): string {
     AND event.occurred_at <= now()
   UNION ALL
   SELECT 'automatic-feedback' AS subject, prompt_shown.platform, prompt_shown.app_version,
-    COALESCE(guest_upgrade.account_user_id::text, pg_catalog.lower(prompt_shown.user_id)) AS actor_id,
+    ${buildFeedbackActorIdSql("prompt_shown")} AS actor_id,
     prompt_shown.created_at_server AS occurred_at
   FROM support.feedback_prompt_events AS prompt_shown
-  LEFT JOIN guest_upgrades AS guest_upgrade
-    ON guest_upgrade.guest_user_id::text = pg_catalog.lower(prompt_shown.user_id)
+  ${buildFeedbackGuestUpgradeJoinSql("prompt_shown")}
   WHERE prompt_shown.event_type = 'automatic_prompt_shown'
 ), actor_coverage AS MATERIALIZED (
   -- One row per person first, so the exclusion rule judges people rather than every event.

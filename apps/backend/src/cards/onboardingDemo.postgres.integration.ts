@@ -92,7 +92,7 @@ async function pushSnapshot(
     }],
   });
   const operation = parsed.operations[0];
-  assert.ok(operation?.entityType === "card");
+  assert.ok(operation?.entityType === "card" && operation.action === "upsert");
   return withRuntimeTransaction(fixture, (executor) => upsertCardSnapshotInExecutor(
     executor, fixture.workspaceId, operation.payload, metadata,
   ));
@@ -163,7 +163,7 @@ test("onboarding provenance survives server round-trips, freezes its baseline an
         }],
       });
       const operation = parsed.operations[0];
-      assert.ok(operation?.entityType === "card");
+      assert.ok(operation?.entityType === "card" && operation.action === "upsert");
       const preserved = await pushSnapshot(fixture, operation.payload, 9);
       assert.equal(preserved.card.frontText, "Demo question");
       assert.equal(preserved.card.metadata.onboardingDemo, undefined);

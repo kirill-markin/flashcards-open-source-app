@@ -7,6 +7,7 @@ import com.flashcardsopensourceapp.data.local.database.review.ReviewDueBadgeCoun
 import com.flashcardsopensourceapp.data.local.database.review.ReviewTagCardRow
 import com.flashcardsopensourceapp.data.local.database.review.ReviewWidgetDueCountRow
 import com.flashcardsopensourceapp.data.local.database.review.activeReviewRecentPriorityWindowMillis
+import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.cards.CardSummary
 import com.flashcardsopensourceapp.data.local.model.cards.DeckFilterDefinition
 import com.flashcardsopensourceapp.data.local.model.cards.DeckSummary
@@ -371,7 +372,7 @@ internal fun observeReviewTagNamesOffRatingPath(
     return combine(
         database.invalidationTracker.createFlow("tags", "card_tags"),
         // A local delete writes only the card row; the live count is how it reaches this flow.
-        database.reviewCountDao().observeReviewTotalCount(workspaceId = workspaceId).distinctUntilChanged()
+        database.reviewCountDao().observeLiveCardCount(workspaceId = workspaceId).distinctUntilChanged()
     ) { _, _ ->
         Unit
     }.map {
@@ -400,7 +401,9 @@ internal fun isCardCountedInReviewScope(
     nowMillis: Long
 ): Boolean {
     val dueAtMillis = card.card.dueAtMillis
-    if (card.card.deletedAtMillis != null || (dueAtMillis != null && dueAtMillis > nowMillis)) {
+    if (card.card.deletedAtMillis != null || card.card.status != CardStatus.ACTIVE ||
+        (dueAtMillis != null && dueAtMillis > nowMillis)
+    ) {
         return false
     }
     return when (val tagPredicate = predicate.tagPredicate) {

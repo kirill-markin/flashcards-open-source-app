@@ -56,10 +56,11 @@ const hrCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Tema",
-    subtitle: "Odaberite tamni ili svijetli izgled aplikacije.",
+    subtitle: "Odaberite tamni ili svijetli izgled ili pratite sustav.",
     dark: "Tamna",
     light: "Svijetla",
-    premiumNote: "Svijetla tema uključena je u Premium. Vaš spremljeni odabir vraća se kada je Premium aktivan.",
+    system: "Prema sustavu",
+    premiumNote: "Opcije Svijetla i Prema sustavu uključene su u Premium. Vaš spremljeni odabir vraća se kada je Premium aktivan.",
   },
   accentColorSettings: {
     title: "Boja naglaska",
@@ -903,6 +904,8 @@ const hrCatalog: TranslationCatalog = {
     subtitle: "Preuzmite prenosivi paket za ovaj radni prostor.",
     workspaceUnavailable: "Radni prostor nije dostupan",
     ankiDeckNameLabel: "Naziv špila",
+    ankiIncludeStudyProgress: "Uključi napredak u učenju",
+    ankiIncludeStudyProgressDescription: "Izvozi raspored i povijest ponavljanja.",
     ankiEmptySelection: "Nema kartica za izvoz. Promijenite odabrane oznake ili dodajte kartice.",
     packageDescription: "Prije preuzimanja pregledajte aktivne kartice, metapodatke, oznake i referencirane medije.",
     packageExportSuccess: "Preuzimanje datoteke {{filename}} je započelo.",
@@ -948,7 +951,7 @@ const hrCatalog: TranslationCatalog = {
       start: "Pokrenite uvoz",
       invalidFile: "„{{file}}” nije upotrebljiva datoteka izvezena iz aplikacije {{source}}. Odaberite {{formats}} datoteku koja nije prazna.",
       otherInvalidFile: "„{{file}}” nije podržana datoteka. Odaberite {{formats}} datoteku koja nije prazna.",
-      fileTooLarge: "„{{file}}” premašuje {{limit}} MiB. Odaberite manju izvezenu datoteku.",
+      fileTooLarge: "„{{file}}” premašuje {{limit}} MB. Odaberite manju izvezenu datoteku.",
       request: "Uvezi kartice iz aplikacije {{source}} u ovaj radni prostor.",
       otherRequest: "Uvezi kartice iz priloženih datoteka u ovaj radni prostor.",
       chatChanged: "Aktivni se razgovor promijenio. Vratite se u biblioteku i ponovno pokrenite uvoz.",
@@ -1356,6 +1359,10 @@ const hrCatalog: TranslationCatalog = {
     title: "Kartice",
   },
   cardForm: {
+    status: {
+      active: "Aktivna",
+      suspended: "Obustavljena",
+    },
     actions: {
       back: "Natrag",
       delete: "Izbriši karticu",
@@ -1559,6 +1566,8 @@ const hrCatalog: TranslationCatalog = {
       attachmentsTooMany: "Jedna poruka u AI razgovoru može sadržavati najviše {{limit}} datoteka i slika. Ostatak pošaljite u drugoj poruci.",
       microphoneUnavailable: "Snimanje mikrofonom nije dostupno u ovom pregledniku.",
     },
+    catalogDraftWaiting: "Zahtjev iz kataloga čeka. Pošaljite ili izbrišite ovaj nacrt da biste ga otvorili.",
+    catalogTopicPrompt: "Izradi špil kartica na temu {{topic}}.",
     composerPlaceholder: "Pitajte o karticama, povijesti ponavljanja ili priložite bilješke...",
     currentChatRecovered: "Ovaj je razgovor zamijenjen novijim. Vaša je poruka još u polju za unos — pošaljite je ponovno.",
     customInstructions: {

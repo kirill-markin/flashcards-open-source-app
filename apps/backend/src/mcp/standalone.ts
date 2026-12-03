@@ -49,12 +49,27 @@ function requireHostname(variableName: string, value: string): string {
  * name it, and PUBLIC_MCP_BASE_URL must name the primary MCP host.
  */
 export function loadStandaloneMcpConfig(env: NodeJS.ProcessEnv): StandaloneMcpConfig {
+  if (env.NIBOMO_DEPLOYMENT !== "standalone") {
+    throw new Error("The standalone MCP server requires NIBOMO_DEPLOYMENT=standalone");
+  }
   if (env.AUTH_MODE !== "local") {
     throw new Error("The standalone MCP server requires AUTH_MODE=local");
   }
-  const baseDomain = requireHostname("MCP_BASE_DOMAIN", (env.MCP_BASE_DOMAIN ?? "").trim());
-  const rawAlternate = (env.MCP_ALTERNATE_HOST ?? "").trim();
-  const alternateHost = rawAlternate === "" ? null : requireHostname("MCP_ALTERNATE_HOST", rawAlternate);
+  // The base domain the combined standalone server derives (./config.ts): app.<base-domain>.
+  const appHostname = URL.canParse(env.PUBLIC_APP_BASE_URL ?? "") ? new URL(env.PUBLIC_APP_BASE_URL ?? "").hostname : "";
+  if (!appHostname.startsWith("app.")) {
+    throw new Error("PUBLIC_APP_BASE_URL must use app.<base-domain> on standalone to derive the MCP host");
+  }
+  const baseDomain = requireHostname("PUBLIC_APP_BASE_URL host", appHostname.slice("app.".length));
+  const configuredBaseDomain = (env.MCP_BASE_DOMAIN ?? "").trim();
+  if (configuredBaseDomain !== "" && configuredBaseDomain !== baseDomain) {
+    throw new Error(`MCP_BASE_DOMAIN must be unset or ${baseDomain}, the base domain of PUBLIC_APP_BASE_URL`);
+  }
+  // The MCP app ignores MCP_ALTERNATE_HOST on standalone (./httpApp.ts), so the guard must not admit it.
+  if ((env.MCP_ALTERNATE_HOST ?? "").trim() !== "") {
+    throw new Error("MCP_ALTERNATE_HOST is not supported on standalone; unset it");
+  }
+  const alternateHost = null;
   const publicUrls = validateStandalonePublicUrlConfiguration();
   if (publicUrls.auth !== `https://auth.${baseDomain}`) {
     throw new Error(`PUBLIC_AUTH_BASE_URL must be https://auth.${baseDomain}, the OAuth issuer the MCP metadata names`);

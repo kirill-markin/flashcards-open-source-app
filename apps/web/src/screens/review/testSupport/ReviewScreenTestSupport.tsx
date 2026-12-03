@@ -277,6 +277,7 @@ function createAppData(state: ReviewScreenTestState): ReviewScreenAppData {
     refreshAccountPreferences: vi.fn(async () => ({
       accentColor: "#FF6719",
       theme: "dark",
+      followSystemAppearance: false,
       reviewReactionAnimationsEnabled: true,
       firstReviewOnboardingCompleted: true,
     })),
@@ -414,6 +415,7 @@ export function createCard(overrides?: Partial<Card>): Card {
     frontText: "Front",
     backText: "Back",
     cardType: "basic",
+    status: "active",
     metadata: {
       version: 1,
       source: {

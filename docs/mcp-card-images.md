@@ -257,30 +257,29 @@ the binding to the asset and job services, the actor and the replica live in
 | `NIBOMO_CARD_IMAGE_GENERATION_FUNDING=operator` | Also lists `generate` and `retry`. The same setting starts the job worker loop ([`cardImageJobs/standalone.ts`](../apps/backend/src/aiTools/cardImageJobs/standalone.ts)); any other value lists neither, so nothing is admitted without a worker to run it. |
 
 Self-hosted, the operator sets only `NIBOMO_MCP_CARD_IMAGES_ENABLED` in `.env`.
-`true` makes `compose.sh` add
-[`compose.mcp-card-images.yml`](../infra/selfhost/compose.mcp-card-images.yml),
-the only file that turns card images on in `mcp` and gives it media storage:
-the API's bucket-scoped RustFS application user and the internal `storage`
-network (never the root credential, an AI key or egress). Without it `mcp`
-keeps its default boundary. Compose sets `NIBOMO_DEPLOYMENT` and derives the
-funding from `NIBOMO_AI_PROVIDER` (`operator` only with `openai`). `mcp`
-([`mcp-node.ts`](../apps/backend/src/entrypoints/mcp-node.ts)) and `worker`
-refuse to start on a malformed value or on the flag without
-`NIBOMO_DEPLOYMENT=standalone`, instead of failing each request.
+[`compose.yml`](../infra/selfhost/compose.yml) passes it to `backend`, which
+serves MCP on `mcp.<base>` in the same process as the API and already holds the
+bucket-scoped RustFS application user and the internal `storage` network, and
+to `worker`; the flag adds no Compose file, network or credential. Compose sets
+`NIBOMO_DEPLOYMENT` and derives the funding from the operator key: `operator`
+when `OPENAI_API_KEY` is set, `user-key` with `NIBOMO_AI_PROVIDER=user-key`
+([`compose.ai-user-key.yml`](../infra/selfhost/compose.ai-user-key.yml)), none
+otherwise; the `.env` cannot set it. `compose.sh` and `setup.sh --check` refuse
+a malformed flag, and `backend` and `worker` refuse to start on one or on the
+flag without `NIBOMO_DEPLOYMENT=standalone`, instead of failing each request.
 
-Launch: the flag changes the Compose file list, and `compose.sh` refuses
-containers created with another list, so run `compose.sh "$PWD" down` before
-editing `.env` (volumes stay), set the flag, run `compose.sh "$PWD" up -d`,
-then check the logs. The
-`mcp` start record carries `cardImages` (`disabled`, `generating`, or
-`refused:<code>`) and `cardImageUpload` (`disabled`, `no_storage` or `rustfs`).
-Enabled, `mcp` first runs a read-only probe for the
-[`0259`](../db/migrations/0259_card_image_jobs.sql) tables and functions it
+Launch: set the flag, run `compose.sh "$PWD" up -d` (backend and worker are
+recreated with it), then check the logs. The `backend` start record carries
+`cardImages` (`disabled`, `generating`, or `refused:<code>`) and
+`cardImageUpload` (`disabled`, `no_storage` or `rustfs`). Enabled, `backend`
+first runs a read-only probe for the
+[`0268`](../db/migrations/0268_card_image_jobs.sql) tables and functions it
 uses and refuses to start without them. The worker's `chat_worker_config` record carries
 `cardImageJobs` and the loop's settings. With generation on, the worker also
 refuses to start without the
-[`0259`](../db/migrations/0259_card_image_jobs.sql) job schema, and its
-`/health/ready` fails while the loop's last batch failed.
+[`0268`](../db/migrations/0268_card_image_jobs.sql) job schema, and its
+`/health/ready` fails while the loop's last batch failed. The backend's
+in-process generated-media promotion attaches each finished image.
 
 - Upload: `upload` takes the image inline as base64 (or a `data:` URL),
   at most `MAX_MCP_CARD_IMAGE_UPLOAD_BYTES` decoded bytes
@@ -307,10 +306,10 @@ built-in ceilings, an integer 1-100000 replaces one, and `unlimited` lifts that
 local window only. Rules and defaults:
 [`generationQuotaPolicy.ts`](../apps/backend/src/chat/cardImages/generationQuotaPolicy.ts).
 
-- `setup.sh --check` refuses any other value; `mcp` and `worker` refuse to
+- `setup.sh --check` refuses any other value; `backend` and `worker` refuse to
   start on one, or on an override without `NIBOMO_DEPLOYMENT=standalone`.
   Hosted deployments always run the built-in ceilings.
-- Compose passes the same values to `mcp` (admission) and `worker` (the check
+- Compose passes the same values to `backend` (admission) and `worker` (the check
   before every provider call); both log them as `cardImageQuota`. Apply a change
   with `compose.sh "$PWD" up -d`.
 - A `generate` plan with both windows lifted reports `budget.kind: "unlimited"`

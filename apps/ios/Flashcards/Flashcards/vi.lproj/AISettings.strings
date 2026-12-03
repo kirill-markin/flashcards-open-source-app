@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "Loại tệp không được hỗ trợ: .%@";
 "ai.attachment.error.cameraUnavailable" = "Camera không khả dụng trên thiết bị này.";
 "ai.attachment.error.photoUnavailable" = "Quyền truy cập ảnh không khả dụng trên thiết bị này.";
-"ai.attachment.error.fileTooLarge" = "Tệp quá lớn. Tệp có thể có kích thước tối đa 30 MB và ảnh tối đa 10 MB.";
+"ai.attachment.error.fileTooLarge" = "Tệp quá lớn. Tệp có thể có kích thước tối đa 100 MB và ảnh tối đa 10 MB.";
 "ai.attachment.error.imageEncodeFailed" = "Không thể chuẩn bị ảnh đã chọn.";
 "ai.attachment.error.imageDimensionsInvalid" = "Không thể đọc ảnh đã chọn.";
 "ai.attachment.error.tooManyFiles" = "Một tin nhắn có thể chứa tối đa 10 tệp và ảnh. Hãy xóa bớt một số tệp, rồi thử lại.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "Xuất thẻ đang hoạt động, nhãn và nội dung đa phương tiện được tham chiếu thành flashcards.zip.";
 "settings.workspace.export.package.previewing" = "Đang tạo bản xem trước...";
 "settings.workspace.export.package.preview" = "Xem trước xuất gói";
+"settings.workspace.export.anki.includeStudyProgress" = "Bao gồm tiến độ học";
+"settings.workspace.export.anki.includeStudyProgress.description" = "Xuất lịch và lịch sử ôn tập.";
 "settings.workspace.export.package.metadata.section" = "Siêu dữ liệu";
 "settings.workspace.export.package.metadata.label" = "Nhãn";
 "settings.workspace.export.package.metadata.author" = "Tác giả";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "Chọn tệp";
 "settings.workspace.import.aiImport.invalidFile" = "“%1$@” không phải là tệp xuất %2$@ dùng được. Hãy chọn tệp %3$@ không rỗng.";
 "settings.workspace.import.aiImport.invalidFileOther" = "“%1$@” không phải là tệp được hỗ trợ. Hãy chọn tệp %2$@ không rỗng.";
-"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” vượt quá %2$d MiB. Hãy chọn tệp xuất nhỏ hơn.";
+"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” vượt quá %2$d MB. Hãy chọn tệp xuất nhỏ hơn.";
 "settings.workspace.import.aiImport.request" = "Hãy nhập thẻ từ %@ vào không gian làm việc này.";
 "settings.workspace.import.aiImport.requestOther" = "Hãy nhập thẻ từ các tệp đính kèm vào không gian làm việc này.";
 "settings.workspace.import.aiImport.waiting" = "Đang chờ bắt đầu nhập…";
@@ -964,7 +966,8 @@
 "settings.theme.title" = "Chủ đề";
 "settings.theme.dark" = "Tối";
 "settings.theme.light" = "Sáng";
-"settings.theme.premiumNote" = "Chủ đề sáng có sẵn với Premium. Chủ đề đã lưu sẽ trở lại khi Premium hoạt động.";
+"settings.theme.automatic" = "Tự động";
+"settings.theme.premiumNote" = "Tùy chọn Sáng và Tự động có sẵn với Premium. Chủ đề đã lưu sẽ trở lại khi Premium hoạt động.";
 "settings.accentColor.title" = "Màu nhấn";
 "settings.accentColor.default" = "Mặc định";
 "settings.accentColor.blue" = "Xanh dương";

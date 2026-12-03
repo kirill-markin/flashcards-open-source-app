@@ -56,10 +56,11 @@ const lvCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Motīvs",
-    subtitle: "Izvēlieties lietotnei tumšu vai gaišu izskatu.",
+    subtitle: "Izvēlieties tumšu vai gaišu izskatu vai sekojiet sistēmai.",
     dark: "Tumšs",
     light: "Gaišs",
-    premiumNote: "Gaišais motīvs ir iekļauts Premium. Jūsu saglabātā izvēle atgriežas, kad Premium ir aktīvs.",
+    system: "Kā sistēmā",
+    premiumNote: "Opcijas „Gaišs” un „Kā sistēmā” ir iekļautas Premium. Jūsu saglabātā izvēle atgriežas, kad Premium ir aktīvs.",
   },
   accentColorSettings: {
     title: "Akcenta krāsa",
@@ -895,6 +896,8 @@ const lvCatalog: TranslationCatalog = {
     subtitle: "Lejupielādējiet šīs darbvietas pārnēsājamu pakotni.",
     workspaceUnavailable: "Darbvieta nav pieejama",
     ankiDeckNameLabel: "Kavas nosaukums",
+    ankiIncludeStudyProgress: "Iekļaut mācību progresu",
+    ankiIncludeStudyProgressDescription: "Eksportē atkārtošanas grafiku un vēsturi.",
     ankiEmptySelection: "Nav kartīšu, ko eksportēt. Mainiet atlasītās birkas vai pievienojiet kartītes.",
     packageDescription: "Pirms lejupielādes priekšskatiet aktīvās kartītes, metadatus, birkas un izmantoto multividi.",
     packageExportSuccess: "{{filename}} lejupielāde sākta.",
@@ -940,7 +943,7 @@ const lvCatalog: TranslationCatalog = {
       start: "Sākt importēšanu",
       invalidFile: "“{{file}}” nav izmantojams {{source}} eksporta fails. Izvēlieties {{formats}} failu, kas nav tukšs.",
       otherInvalidFile: "“{{file}}” nav atbalstīts fails. Izvēlieties {{formats}} failu, kas nav tukšs.",
-      fileTooLarge: "“{{file}}” pārsniedz {{limit}} MiB. Izvēlieties mazāku eksporta failu.",
+      fileTooLarge: "“{{file}}” pārsniedz {{limit}} MB. Izvēlieties mazāku eksporta failu.",
       request: "Importē kartītes no {{source}} šajā darbvietā.",
       otherRequest: "Importē kartītes no pievienotajiem failiem šajā darbvietā.",
       chatChanged: "Aktīvā saruna ir mainījusies. Atgriezieties bibliotēkā un sāciet importēšanu no jauna.",
@@ -1347,6 +1350,10 @@ const lvCatalog: TranslationCatalog = {
     title: "Kartītes",
   },
   cardForm: {
+    status: {
+      active: "Aktīva",
+      suspended: "Apturēta",
+    },
     actions: {
       back: "Atpakaļ",
       delete: "Dzēst kartīti",
@@ -1548,6 +1555,8 @@ const lvCatalog: TranslationCatalog = {
       attachmentsTooMany: "Vienā MI sarunas ziņā var būt līdz {{limit}} failiem un attēliem. Pārējos nosūtiet citā ziņā.",
       microphoneUnavailable: "Mikrofona ierakstīšana šajā pārlūkā nav pieejama.",
     },
+    catalogDraftWaiting: "Pieprasījums no kataloga gaida. Lai to atvērtu, nosūti vai izdzēs šo melnrakstu.",
+    catalogTopicPrompt: "Izveido kartīšu komplektu par tēmu „{{topic}}“.",
     composerPlaceholder: "Jautājiet par kartītēm, atkārtošanas vēsturi vai pievienojiet piezīmes...",
     currentChatRecovered: "Šī tērzēšana tika aizstāta ar jaunāku. Jūsu ziņa joprojām ir teksta laukā — nosūtiet to vēlreiz.",
     customInstructions: {

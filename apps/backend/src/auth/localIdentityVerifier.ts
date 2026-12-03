@@ -1,83 +1,91 @@
-import { createHash, createPublicKey } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { createHash, createPublicKey, type KeyObject } from "node:crypto";
 import { JwtVerifier } from "aws-jwt-verify";
-import type { JwtPayload } from "aws-jwt-verify/jwt-model";
 import { JwtInvalidClaimError } from "aws-jwt-verify/error";
+import type { JwtPayload } from "aws-jwt-verify/jwt-model";
 import { unsafeQuery } from "../database/unsafe";
+import { readStandaloneSecretFile } from "../deployment/standalone";
 import { HttpError } from "../shared/errors";
 
 /**
- * AUTH_MODE=local: verifies ID tokens issued by the standalone auth service
- * (apps/auth/src/server/local/localTokens.ts) with this deployment's issuer, audience and public key.
- * The JWKS is derived from the configured key and never fetched (verifySync), so a token signed by
- * any other key fails with the same aws-jwt-verify errors as the Cognito path. A valid signature is
- * not enough: the token's session family (`sid`) must be live for this subject, issuer and audience
- * (auth.local_session_status, a SECURITY DEFINER status read; the backend role reads no auth.local_*
- * table). Logout and refresh-token reuse therefore end an ID token before its `exp`.
+ * AUTH_MODE=local: verifies the standalone auth service's ID tokens
+ * (apps/auth/src/server/local/localTokens.ts) against the public key at LOCAL_AUTH_PUBLIC_KEY_FILE,
+ * issuer PUBLIC_AUTH_BASE_URL and the fixed audience. The token's `sid` session must still be live,
+ * so logout ends an ID token before its `exp`; the backend reads no auth.local_* table itself.
  */
+const localIdTokenAudience = "nibomo-standalone";
+const minimumModulusBits = 2048;
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** A claim failure, so the auth boundary answers it as a terminal 401 like other invalid tokens. */
+class LocalIdTokenClaimError extends JwtInvalidClaimError {}
+
 let verifier: ReturnType<typeof JwtVerifier.create> | undefined;
-let bound: Readonly<{ issuer: string; audience: string }> | undefined;
 
-/** A JwtInvalidClaimError, so the backend boundary classifies it as a terminal 401 like other claim failures. */
-class LocalIdentityClaimError extends JwtInvalidClaimError {}
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-function required(name: string): string {
-  const value = process.env[name]?.trim() ?? "";
-  if (value === "") throw new Error(`${name} is required when AUTH_MODE=local`);
-  return value;
+function readPublicKey(): KeyObject {
+  const variableName = "LOCAL_AUTH_PUBLIC_KEY_FILE";
+  const contents = readStandaloneSecretFile(variableName);
+  const invalid = (reason: string): Error => new Error(
+    `${variableName} names ${process.env[variableName]}, which must hold the auth service's RSA public key PEM: ${reason}`,
+  );
+  // The backend only verifies, so it must never be handed the signing key.
+  if (contents.includes("PRIVATE KEY")) throw invalid("it holds a private key");
+  let publicKey: KeyObject;
+  try {
+    publicKey = createPublicKey(contents);
+  } catch (error) {
+    throw invalid(error instanceof Error ? error.message : String(error));
+  }
+  if (publicKey.asymmetricKeyType !== "rsa") throw invalid(`got a ${publicKey.asymmetricKeyType} key`);
+  const modulusBits = publicKey.asymmetricKeyDetails?.modulusLength ?? 0;
+  if (modulusBits < minimumModulusBits) throw invalid(`got ${modulusBits} bits, need at least ${minimumModulusBits}`);
+  return publicKey;
 }
 
-function createLocalVerifier(): ReturnType<typeof JwtVerifier.create> {
-  // Same normalization as the auth service (URL origin), so both sides compare one issuer string.
-  const issuer = new URL(required("LOCAL_AUTH_ISSUER")).origin;
-  const audience = required("LOCAL_AUTH_CLIENT_ID");
-  const publicKey = createPublicKey(readFileSync(required("LOCAL_AUTH_PUBLIC_KEY_FILE"), "utf8"));
-  const exported = publicKey.export({ format: "jwk" });
-  if (exported.kty !== "RSA" || typeof exported.n !== "string" || typeof exported.e !== "string") {
-    throw new Error("LOCAL_AUTH_PUBLIC_KEY_FILE must hold an RSA public key");
-  }
-  // RFC 7638 thumbprint; must match the kid the auth service derives from its private key.
-  const kid = createHash("sha256").update(JSON.stringify({ e: exported.e, kty: "RSA", n: exported.n })).digest("base64url");
+function getVerifier(): ReturnType<typeof JwtVerifier.create> {
+  if (verifier !== undefined) return verifier;
+  const issuer = process.env.PUBLIC_AUTH_BASE_URL ?? "";
+  if (issuer === "") throw new Error("PUBLIC_AUTH_BASE_URL is required when AUTH_MODE=local; it is the ID token issuer.");
+  const jwk = readPublicKey().export({ format: "jwk" });
+  if (typeof jwk.n !== "string" || typeof jwk.e !== "string") throw new Error("LOCAL_AUTH_PUBLIC_KEY_FILE did not export as an RSA JWK");
+  // RFC 7638 thumbprint, the kid the auth service derives from the matching private key.
+  const kid = createHash("sha256").update(JSON.stringify({ e: jwk.e, kty: "RSA", n: jwk.n })).digest("base64url");
   const created = JwtVerifier.create({
-    issuer,
-    audience,
-    jwksUri: `${issuer}/.well-known/nibomo-local-jwks.json`,
+    issuer: new URL(issuer).origin,
+    audience: localIdTokenAudience,
     customJwtCheck: ({ payload }) => {
-      if (payload.token_use !== "id") throw new LocalIdentityClaimError("Local identity token is not an ID token", payload.token_use, "id");
-      if (typeof payload.sid !== "string" || !UUID_RE.test(payload.sid)) {
-        throw new LocalIdentityClaimError("Local identity token is missing sid", payload.sid, "uuid");
-      }
-      if (typeof payload.jti !== "string" || !UUID_RE.test(payload.jti)) {
-        throw new LocalIdentityClaimError("Local identity token is missing jti", payload.jti, "uuid");
+      if (payload.token_use !== "id") throw new LocalIdTokenClaimError("Local token is not an ID token", payload.token_use, "id");
+      if (typeof payload.sid !== "string" || !uuidPattern.test(payload.sid)) {
+        throw new LocalIdTokenClaimError("Local ID token has no session id", payload.sid, "uuid");
       }
     },
   });
-  created.cacheJwks({ keys: [{ kty: "RSA", n: exported.n, e: exported.e, kid, alg: "RS256", use: "sig" }] });
-  bound = { issuer, audience };
-  return created;
+  // Only verifySync is used, so the configured key is the only key and nothing is ever fetched.
+  created.cacheJwks({ keys: [{ kty: "RSA", n: jwk.n, e: jwk.e, kid, use: "sig", alg: "RS256" }] });
+  verifier = created;
+  return verifier;
 }
 
-export const localIdTokenVerifier = {
-  verify: async (token: string): Promise<JwtPayload & { sub: string }> => {
-    verifier ??= createLocalVerifier();
-    const payload = verifier.verifySync(token);
-    if (typeof payload.sub !== "string" || payload.sub === "") throw new Error("Local identity token is missing sub");
-    if (bound === undefined) throw new Error("Local identity verifier is not bound to an issuer");
-    // A database failure propagates as a server error and never authenticates.
-    const result = await unsafeQuery<Readonly<{ status: string }>>(
-      "SELECT auth.local_session_status($1, $2, $3, $4) AS status",
-      [payload.sid as string, payload.sub, bound.issuer, bound.audience],
-    );
-    const status = result.rows[0]?.status;
-    if (status === undefined) throw new Error("Local session validation returned no result");
-    if (status !== "valid") throw new HttpError(401, "This session was revoked. Sign in again.", "SESSION_REVOKED");
-    return payload as JwtPayload & { sub: string };
-  },
-};
-
-/** Fails startup on a missing or invalid key/issuer instead of on the first request. */
+/** Fails startup on a missing or wrong key or issuer instead of on the first request. */
 export function assertLocalIdTokenVerifierConfigured(): void {
-  verifier ??= createLocalVerifier();
+  getVerifier();
+}
+
+export async function verifyLocalIdToken(token: string): Promise<JwtPayload & Readonly<{ sub: string }>> {
+  const payload = getVerifier().verifySync(token);
+  if (typeof payload.sub !== "string" || payload.sub === "") {
+    throw new LocalIdTokenClaimError("Local ID token has no subject", payload.sub, "subject");
+  }
+  const result = await unsafeQuery<Readonly<{ status: string }>>(
+    "SELECT auth.local_session_status($1, $2) AS status", [payload.sid as string, payload.sub],
+  );
+  const status = result.rows[0]?.status;
+  if (status === undefined) throw new Error("Local session validation returned no result");
+  // 'deleted' (a tombstoned subject) passes only to the principal check every caller runs next.
+  if (status !== "valid" && status !== "deleted") throw new HttpError(401, "This session was revoked. Sign in again.", "SESSION_REVOKED");
+  return { ...payload, sub: payload.sub };
+}
+
+/** Account deletion's identity step on AUTH_MODE=local, in place of deleting the Cognito user. */
+export async function deleteLocalIdentity(subject: string): Promise<void> {
+  await unsafeQuery("SELECT auth.delete_local_identity($1)", [subject]);
 }

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
@@ -59,15 +60,16 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.flashcardsopensourceapp.core.ui.currentResourceLocale
 import com.flashcardsopensourceapp.data.local.model.catalog.CatalogBrowseIndexDeck
 import com.flashcardsopensourceapp.feature.cards.R
+import com.flashcardsopensourceapp.feature.cards.catalogAiDeckRowTag
 import com.flashcardsopensourceapp.feature.cards.catalogDeckRowTag
 import com.flashcardsopensourceapp.feature.cards.catalogEmptyStateTag
 import com.flashcardsopensourceapp.feature.cards.catalogErrorStateTag
@@ -85,10 +87,12 @@ import java.util.Locale
 @Composable
 fun CatalogRoute(
     uiState: CatalogUiState,
+    isOpeningAi: Boolean,
     onSearchQueryChange: (String) -> Unit,
-    onSelectLanguageFilter: (CatalogLanguageFilter) -> Unit,
+    onSelectLanguageFilter: (CatalogLanguageSelection) -> Unit,
     onSelectSortOrder: (CatalogSortOrder) -> Unit,
     onOpenDeck: (CatalogBrowseIndexDeck) -> Unit,
+    onCreateDeckWithAi: (String, Int) -> Unit,
     onDecksShown: (List<CatalogBrowseIndexDeck>) -> Unit,
     onRetry: () -> Unit,
     onBack: () -> Unit
@@ -132,10 +136,12 @@ fun CatalogRoute(
             is CatalogContentUiState.Ready -> CatalogReadyContent(
                 uiState = uiState,
                 content = content,
+                isOpeningAi = isOpeningAi,
                 onSearchQueryChange = onSearchQueryChange,
                 onSelectLanguageFilter = onSelectLanguageFilter,
                 onSelectSortOrder = onSelectSortOrder,
                 onOpenDeck = onOpenDeck,
+                onCreateDeckWithAi = onCreateDeckWithAi,
                 onDecksShown = onDecksShown,
                 modifier = contentModifier
             )
@@ -172,10 +178,12 @@ private fun CatalogLoadFailedContent(
 private fun CatalogReadyContent(
     uiState: CatalogUiState,
     content: CatalogContentUiState.Ready,
+    isOpeningAi: Boolean,
     onSearchQueryChange: (String) -> Unit,
-    onSelectLanguageFilter: (CatalogLanguageFilter) -> Unit,
+    onSelectLanguageFilter: (CatalogLanguageSelection) -> Unit,
     onSelectSortOrder: (CatalogSortOrder) -> Unit,
     onOpenDeck: (CatalogBrowseIndexDeck) -> Unit,
+    onCreateDeckWithAi: (String, Int) -> Unit,
     onDecksShown: (List<CatalogBrowseIndexDeck>) -> Unit,
     modifier: Modifier
 ) {
@@ -205,14 +213,27 @@ private fun CatalogReadyContent(
             CatalogLanguageFilterChip(
                 languageFilter = uiState.languageFilter,
                 availableLanguageCodes = content.availableLanguageCodes,
-                onSelectLanguageFilter = onSelectLanguageFilter
+                usesAudienceLanguages = content.usesAudienceLanguages,
+                locale = content.locale,
+                onSelectLanguageFilter = { filter ->
+                    onSelectLanguageFilter(
+                        CatalogLanguageSelection(filter = filter, fromLegacyIndex = !content.usesAudienceLanguages)
+                    )
+                }
             )
             CatalogSortChip(
                 sortOrder = uiState.sortOrder,
                 onSelectSortOrder = onSelectSortOrder
             )
         }
-        CatalogDeckList(listState = listState, content = content, onOpenDeck = onOpenDeck)
+        CatalogDeckList(
+            listState = listState,
+            content = content,
+            topic = uiState.searchQuery.trim(),
+            isOpeningAi = isOpeningAi,
+            onOpenDeck = onOpenDeck,
+            onCreateDeckWithAi = onCreateDeckWithAi
+        )
     }
 }
 
@@ -220,13 +241,16 @@ private fun CatalogReadyContent(
 private fun ColumnScope.CatalogDeckList(
     listState: LazyListState,
     content: CatalogContentUiState.Ready,
-    onOpenDeck: (CatalogBrowseIndexDeck) -> Unit
+    topic: String,
+    isOpeningAi: Boolean,
+    onOpenDeck: (CatalogBrowseIndexDeck) -> Unit,
+    onCreateDeckWithAi: (String, Int) -> Unit
 ) {
     LazyColumn(
         state = listState,
         modifier = Modifier.weight(1f)
     ) {
-        if (content.decks.isEmpty()) {
+        if (content.decks.isEmpty() && topic.isEmpty()) {
             item {
                 Text(
                     text = if (content.isCatalogEmpty) {
@@ -241,12 +265,52 @@ private fun ColumnScope.CatalogDeckList(
                         .testTag(catalogEmptyStateTag)
                 )
             }
-        } else {
-            items(content.decks, key = { deck -> deck.packageId }) { deck ->
-                CatalogDeckRow(deck = deck, onClick = { onOpenDeck(deck) })
+        }
+        items(content.decks, key = { deck -> deck.packageId }) { deck ->
+            CatalogDeckRow(deck = deck, onClick = { onOpenDeck(deck) })
+        }
+        if (topic.isNotEmpty()) {
+            item {
+                CatalogAiDeckRow(
+                    isOpeningAi = isOpeningAi,
+                    onClick = { onCreateDeckWithAi(topic, content.decks.size) }
+                )
             }
         }
     }
+}
+
+@Composable
+private fun CatalogAiDeckRow(isOpeningAi: Boolean, onClick: () -> Unit) {
+    ListItem(
+        leadingContent = {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(width = 80.dp, height = 45.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.secondaryContainer)
+            ) {
+                if (isOpeningAi) {
+                    CircularProgressIndicator(
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp)
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+            }
+        },
+        headlineContent = { Text(stringResource(id = R.string.catalog_create_deck_with_ai)) },
+        modifier = Modifier
+            .clickable(enabled = !isOpeningAi, role = Role.Button, onClick = onClick)
+            .testTag(catalogAiDeckRowTag)
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -301,15 +365,22 @@ private fun CatalogSearchField(
 private fun CatalogLanguageFilterChip(
     languageFilter: CatalogLanguageFilter,
     availableLanguageCodes: List<String>,
+    usesAudienceLanguages: Boolean,
+    locale: Locale,
     onSelectLanguageFilter: (CatalogLanguageFilter) -> Unit
 ) {
-    val locale = currentResourceLocale(resources = LocalResources.current)
     var isMenuExpanded by rememberSaveable { mutableStateOf(value = false) }
-    val languageOptions = remember(availableLanguageCodes, locale) {
+    val selectedLanguageCode = (languageFilter as? CatalogLanguageFilter.Language)?.languageCode
+    val languageOptions = remember(availableLanguageCodes, selectedLanguageCode, usesAudienceLanguages, locale) {
         val collator = Collator.getInstance(locale)
-        availableLanguageCodes
+        (availableLanguageCodes + listOfNotNull(selectedLanguageCode))
+            .distinct()
             .map { languageCode ->
-                languageCode to catalogLanguageDisplayName(languageCode = languageCode, locale = locale)
+                languageCode to catalogLanguageDisplayName(
+                    languageCode = languageCode,
+                    usesAudienceLanguages = usesAudienceLanguages,
+                    locale = locale
+                )
             }
             .sortedWith { left, right -> collator.compare(left.second, right.second) }
     }
@@ -318,6 +389,7 @@ private fun CatalogLanguageFilterChip(
         CatalogLanguageFilter.AllLanguages -> allLanguagesLabel
         is CatalogLanguageFilter.Language -> catalogLanguageDisplayName(
             languageCode = languageFilter.languageCode,
+            usesAudienceLanguages = usesAudienceLanguages,
             locale = locale
         )
     }
@@ -491,8 +563,9 @@ private fun catalogSortOrderLabel(sortOrder: CatalogSortOrder): String {
     }
 }
 
-private fun catalogLanguageDisplayName(languageCode: String, locale: Locale): String {
-    return Locale.forLanguageTag(languageCode)
-        .getDisplayLanguage(locale)
+private fun catalogLanguageDisplayName(languageCode: String, usesAudienceLanguages: Boolean, locale: Locale): String {
+    val displayTag = if (usesAudienceLanguages && languageCode == "zh") "zh-Hans" else languageCode
+    return Locale.forLanguageTag(displayTag)
+        .getDisplayName(locale)
         .replaceFirstChar { character -> character.titlecase(locale) }
 }

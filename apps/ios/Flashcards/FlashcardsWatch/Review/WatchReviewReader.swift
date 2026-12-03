@@ -11,6 +11,7 @@ struct WatchReviewSnapshotRequest: Sendable {
 /// One consistent read of everything the watch Review screen shows; bounded by the seed queue size.
 struct WatchReviewSnapshot: Sendable {
     let workspaceId: String
+    let remoteCardRefreshToken: String?
     let resolvedReviewQuery: ResolvedReviewQuery
     let reviewHead: ReviewHeadLoadState
     let reviewCounts: ReviewCounts
@@ -46,6 +47,7 @@ actor WatchReviewReader {
             }
             return WatchReviewSnapshot(
                 workspaceId: workspaceId,
+                remoteCardRefreshToken: try database.workspaceSyncStateStore.pendingRemoteCardRefreshToken(workspaceId: workspaceId),
                 resolvedReviewQuery: resolvedReviewQuery,
                 reviewHead: try database.loadReviewHead(
                     workspaceId: workspaceId,

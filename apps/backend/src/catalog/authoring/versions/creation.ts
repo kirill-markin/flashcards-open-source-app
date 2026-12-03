@@ -368,9 +368,9 @@ export async function createPackageVersionFromNormalizedCardsInExecutor(
       "package_version_id, package_id, version_number, status, slug, title, summary, description,",
       "language_tags, educational_subject, educational_framework, educational_level,",
       "license, content_warning, cover_package_media_key, source_workspace_id,",
-      "card_count, created_by_admin_email",
+      "card_count, created_by_admin_email, audience_language_tags",
       ")",
-      "VALUES ($1, $2, $3, 'draft', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
+      "VALUES ($1, $2, $3, 'draft', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
       "RETURNING",
       catalogPackageVersionColumns,
     ].join(" "),
@@ -392,6 +392,7 @@ export async function createPackageVersionFromNormalizedCardsInExecutor(
       sourceWorkspaceId,
       input.cards.length,
       adminEmail,
+      catalogPackage.audience_language_tags,
     ],
   );
   const row = result.rows[0];

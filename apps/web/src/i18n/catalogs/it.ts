@@ -56,10 +56,11 @@ const itCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Tema",
-    subtitle: "Scegli un aspetto scuro o chiaro per l’app.",
+    subtitle: "Scegli un aspetto scuro o chiaro, oppure segui il sistema.",
     dark: "Scuro",
     light: "Chiaro",
-    premiumNote: "Il tema chiaro è incluso in Premium. La tua scelta salvata viene ripristinata quando Premium è attivo.",
+    system: "Sistema",
+    premiumNote: "Le opzioni Chiaro e Sistema sono incluse in Premium. La tua scelta salvata viene ripristinata quando Premium è attivo.",
   },
   accentColorSettings: {
     title: "Colore di accento",
@@ -895,6 +896,8 @@ const itCatalog: TranslationCatalog = {
     subtitle: "Scarica un pacchetto portabile per quest’area di lavoro.",
     workspaceUnavailable: "Area di lavoro non disponibile",
     ankiDeckNameLabel: "Nome del mazzo",
+    ankiIncludeStudyProgress: "Includi i progressi di studio",
+    ankiIncludeStudyProgressDescription: "Esporta il calendario e la cronologia dei ripassi.",
     ankiEmptySelection: "Non ci sono carte da esportare. Modifica i tag selezionati o aggiungi carte.",
     packageDescription: "Guarda in anteprima carte attive, metadati, tag e media referenziati prima di scaricare.",
     packageExportSuccess: "Download di {{filename}} avviato.",
@@ -940,7 +943,7 @@ const itCatalog: TranslationCatalog = {
       start: "Avvia importazione",
       invalidFile: "«{{file}}» non è un file di esportazione {{source}} utilizzabile. Scegli un file {{formats}} non vuoto.",
       otherInvalidFile: "«{{file}}» non è un file supportato. Scegli un file {{formats}} non vuoto.",
-      fileTooLarge: "«{{file}}» supera {{limit}} MiB. Scegli un file di esportazione più piccolo.",
+      fileTooLarge: "«{{file}}» supera {{limit}} MB. Scegli un file di esportazione più piccolo.",
       request: "Importa le carte da {{source}} in questo spazio di lavoro.",
       otherRequest: "Importa le carte dai file allegati in questo spazio di lavoro.",
       chatChanged: "La chat attiva è cambiata. Torna alla biblioteca e avvia di nuovo l’importazione.",
@@ -1347,6 +1350,10 @@ const itCatalog: TranslationCatalog = {
     title: "Carte",
   },
   cardForm: {
+    status: {
+      active: "Attiva",
+      suspended: "Sospesa",
+    },
     actions: {
       back: "Indietro",
       delete: "Elimina la carta",
@@ -1548,6 +1555,8 @@ const itCatalog: TranslationCatalog = {
       attachmentsTooMany: "Un messaggio della chat AI può includere al massimo {{limit}} file e immagini. Invia il resto in un altro messaggio.",
       microphoneUnavailable: "La registrazione dal microfono non è disponibile in questo browser.",
     },
+    catalogDraftWaiting: "La tua richiesta dal catalogo è in attesa. Invia o cancella questa bozza per aprirla.",
+    catalogTopicPrompt: "Crea un mazzo di flashcard su {{topic}}.",
     composerPlaceholder: "Chiedi di carte e cronologia dei ripassi oppure allega appunti...",
     currentChatRecovered: "Questa chat è stata sostituita da una più recente. Il tuo messaggio è ancora nella casella di testo: invialo di nuovo.",
     customInstructions: {

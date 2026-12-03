@@ -73,9 +73,11 @@ final class ReviewSelectionSyncRecoveryTests: LocalWorkspaceSyncTestCase {
                 entityId: currentCard.cardId,
                 action: .upsert,
                 payload: .card(
-                    self.makeRemoteDeletedCard(
+                    self.makeRemoteCard(
                         card: currentCard,
-                        deletedAt: remoteDeletedAt
+                        status: currentCard.status,
+                        deletedAt: remoteDeletedAt,
+                        changedAt: remoteDeletedAt
                     )
                 )
             )
@@ -102,6 +104,80 @@ final class ReviewSelectionSyncRecoveryTests: LocalWorkspaceSyncTestCase {
 
         XCTAssertEqual(replacementCard.cardId, store.presentedReviewCard?.cardId)
         XCTAssertEqual(.reviewUpdatedOnAnotherDevice, store.currentTransientBanner?.kind)
+    }
+
+    @MainActor
+    func testFailedSyncPublishesCommittedSuspensionOnlyInTheCurrentScope() async throws {
+        let database = try self.makeDatabase()
+        let workspace = try database.workspaceSettingsStore.loadWorkspace()
+        let workspaceId = workspace.workspaceId
+        let currentCard = try database.saveCard(
+            workspaceId: workspaceId, input: CardEditorInput(frontText: "Shown", backText: "Answer", tags: []),
+            cardId: nil, mediaAssetIdsReadyForUpload: []
+        )
+        let nextCard = try database.saveCard(
+            workspaceId: workspaceId, input: CardEditorInput(frontText: "Next", backText: "Answer", tags: []),
+            cardId: nil, mediaAssetIdsReadyForUpload: []
+        )
+        try database.deleteOutboxEntries(operationIds: [currentCard.lastOperationId, nextCard.lastOperationId])
+        let suiteName = "review-committed-failure-\(UUID().uuidString.lowercased())"
+        let userDefaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        let store = self.makeReviewReconciliationStore(
+            database: database,
+            userDefaults: userDefaults,
+            credentialStore: CloudCredentialStore(service: suiteName)
+        )
+        defer {
+            store.shutdownForTests()
+            userDefaults.removePersistentDomain(forName: suiteName)
+        }
+        store.workspace = workspace
+        store.schedulerSettings = try database.workspaceSettingsStore.loadWorkspaceSchedulerSettings(workspaceId: workspaceId)
+        store.cloudSettings = try database.workspaceSettingsStore.loadCloudSettings()
+        store.cards = [currentCard, nextCard]
+        store.applyReviewPublishedState(reviewState: ReviewQueuePublishedState(
+            selectedReviewFilter: .allCards,
+            reviewQueue: [currentCard, nextCard],
+            presentedReviewCard: currentCard,
+            reviewCounts: ReviewCounts(dueCount: 2, totalCount: 2),
+            isReviewHeadLoading: false,
+            isReviewCountsLoading: false,
+            isReviewQueueChunkLoading: false,
+            pendingReviewCardIds: [],
+            reviewSubmissionFailure: nil
+        ))
+        let now = Date()
+        let changeAt = "2099-01-01T00:00:00.000Z"
+        let result = try database.applySyncChange(workspaceId: workspaceId, change: SyncChange(
+            changeId: 1, entityType: .card, entityId: currentCard.cardId, action: .upsert,
+            payload: .card(self.makeRemoteCard(card: currentCard, status: .suspended, deletedAt: nil, changedAt: changeAt))
+        ))
+        XCTAssertTrue(result.reviewScheduleImpact)
+        let token = try XCTUnwrap(database.workspaceSyncStateStore.pendingRemoteCardRefreshToken(workspaceId: workspaceId))
+        let localReadVersion = store.localReadVersion
+        let session = self.makeLinkedSession(workspaceId: workspaceId)
+        let failure = LocalStoreError.validation("Status hydration failed")
+        store.cloudRuntime.setActiveCloudSession(linkedSession: self.makeLinkedSession(workspaceId: "other-workspace"))
+        _ = try await store.failureErrorAfterRefreshingCommittedSyncWrites(
+            error: failure, linkedSession: session, now: now, syncGeneration: store.cloudRuntime.syncGeneration
+        )
+        XCTAssertEqual(try database.workspaceSyncStateStore.pendingRemoteCardRefreshToken(workspaceId: workspaceId), token)
+        XCTAssertEqual(store.presentedReviewCard?.cardId, currentCard.cardId)
+
+        store.cloudRuntime.setActiveCloudSession(linkedSession: session)
+        let reportedFailure = try await store.failureErrorAfterRefreshingCommittedSyncWrites(
+            error: failure, linkedSession: session, now: now, syncGeneration: store.cloudRuntime.syncGeneration
+        )
+        XCTAssertEqual(Flashcards.errorMessage(error: reportedFailure), Flashcards.errorMessage(error: failure))
+        XCTAssertEqual(store.presentedReviewCard?.cardId, nextCard.cardId)
+        XCTAssertGreaterThan(store.localReadVersion, localReadVersion)
+        XCTAssertNil(store.lastSuccessfulCloudSyncAt)
+        #if targetEnvironment(macCatalyst)
+        XCTAssertNil(try database.workspaceSyncStateStore.pendingRemoteCardRefreshToken(workspaceId: workspaceId))
+        #else
+        XCTAssertEqual(try database.workspaceSyncStateStore.pendingRemoteCardRefreshToken(workspaceId: workspaceId), token)
+        XCTAssertEqual(store.remoteCardRefreshAwaitingWidget?.token, token)
+        #endif
     }
 
     @MainActor
@@ -566,7 +642,7 @@ final class ReviewSelectionSyncRecoveryTests: LocalWorkspaceSyncTestCase {
         return store
     }
 
-    private func makeRemoteDeletedCard(card: Card, deletedAt: String) -> Card {
+    private func makeRemoteCard(card: Card, status: CardStatus, deletedAt: String?, changedAt: String) -> Card {
         Card(
             cardId: card.cardId,
             workspaceId: card.workspaceId,
@@ -575,6 +651,7 @@ final class ReviewSelectionSyncRecoveryTests: LocalWorkspaceSyncTestCase {
             cardType: card.cardType,
             metadata: card.metadata,
             tags: card.tags,
+            status: status,
             dueAt: card.dueAt,
             createdAt: card.createdAt,
             reps: card.reps,
@@ -585,10 +662,10 @@ final class ReviewSelectionSyncRecoveryTests: LocalWorkspaceSyncTestCase {
             fsrsDifficulty: card.fsrsDifficulty,
             fsrsLastReviewedAt: card.fsrsLastReviewedAt,
             fsrsScheduledDays: card.fsrsScheduledDays,
-            clientUpdatedAt: deletedAt,
+            clientUpdatedAt: changedAt,
             lastModifiedByReplicaId: "remote-replica",
             lastOperationId: "remote-delete-operation",
-            updatedAt: deletedAt,
+            updatedAt: changedAt,
             deletedAt: deletedAt
         )
     }

@@ -568,7 +568,7 @@ test("production leaderboard snapshot generation uses one repeatable-read transa
 test("community leaderboard snapshot Lambda retries transient database failures", () => {
   const sourcePath = resolve(
     process.cwd(),
-    "src/entrypoints/scheduledJobs/lambda-community-leaderboard-snapshot.ts",
+    "src/entrypoints/scheduledJobs/communityLeaderboardSnapshot.ts",
   );
   const source = readFileSync(sourcePath, "utf8").replace(/\s+/g, " ");
 

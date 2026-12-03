@@ -32,6 +32,7 @@ function makeReviewOrderCard(
     frontText: cardId,
     backText: "Back",
     cardType: "basic",
+    status: "active",
     metadata: makeDefaultCardMetadata(createdAt),
     tags: [],
     dueAt,
@@ -156,7 +157,7 @@ describe("review order domain", () => {
 
   it("serializes card upserts with boundary dueAt and no local dueAtMillis", () => {
     const card = makeReviewOrderCard("reviewed-card", "2026-03-10T12:00:00.1Z", "2026-03-10T09:00:00.000Z", null);
-    const operation = buildCardUpsertOperation(card);
+    const operation = buildCardUpsertOperation(card, undefined);
 
     expect(operation.payload.cardType).toBe("basic");
     expect(operation.payload.metadata).toEqual(makeDefaultCardMetadata("2026-03-10T09:00:00.000Z"));
@@ -193,7 +194,7 @@ describe("review order domain", () => {
       backText: "Edited back",
       tags: ["edited"],
     }, "2026-03-10T10:00:00.000Z", "device-1", "operation-update");
-    const operation = buildCardUpsertOperation(updatedCard);
+    const operation = buildCardUpsertOperation(updatedCard, undefined);
 
     expect(initialCard.cardType).toBe("basic");
     expect(initialCard.metadata).toEqual(makeDefaultCardMetadata(createdAt));
@@ -206,7 +207,7 @@ describe("review order domain", () => {
   it("rejects malformed card dueAt during sync upsert serialization", () => {
     const card = makeReviewOrderCard("reviewed-card", "2026-02-31T12:00:00.000Z", "2026-03-10T09:00:00.000Z", null);
 
-    expect(() => buildCardUpsertOperation(card)).toThrow(/invalid dueAt/);
+    expect(() => buildCardUpsertOperation(card, undefined)).toThrow(/invalid dueAt/);
   });
 
   it("serializes review event timezone only when present", () => {

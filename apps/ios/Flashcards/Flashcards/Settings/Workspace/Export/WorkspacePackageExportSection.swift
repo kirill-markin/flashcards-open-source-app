@@ -11,6 +11,7 @@ struct WorkspacePackageExportSection: View {
 
     @State private var preview: WorkspacePackageExportPreviewResponse?
     @State private var previewWorkspaceId: String = ""
+    @State private var previewSyncGeneration: UUID?
     @State private var metadataDraft: WorkspacePackageExportMetadataDraft = WorkspacePackageExportMetadataDraft(
         label: "",
         author: "",
@@ -19,6 +20,8 @@ struct WorkspacePackageExportSection: View {
         sourceUrl: ""
     )
     @State private var ankiDeckName: String = "Nibomo Export"
+    @State private var includeStudyProgress: Bool = false
+    @State private var isAdvancedExpanded: Bool = false
     @State private var selectedCardTags: Set<String> = []
     @State private var previewSelectedCardTags: Set<String> = []
     @State private var cardSelectionTagOptions: [WorkspacePackageExportTagCount] = []
@@ -37,7 +40,9 @@ struct WorkspacePackageExportSection: View {
     }
 
     private var currentPreview: WorkspacePackageExportPreviewResponse? {
-        guard self.previewWorkspaceId == self.currentWorkspaceId else {
+        guard self.previewWorkspaceId == self.currentWorkspaceId,
+              let previewSyncGeneration = self.previewSyncGeneration,
+              self.store.cloudRuntime.isCurrentSyncGeneration(previewSyncGeneration) else {
             return nil
         }
         guard self.previewSelectedCardTags == self.selectedCardTags else {
@@ -102,6 +107,9 @@ struct WorkspacePackageExportSection: View {
                     self.ankiDeckNameSection
                 }
                 self.tagsSection(preview: currentPreview)
+                if self.format == .anki {
+                    self.ankiAdvancedSection
+                }
                 self.confirmSection(preview: currentPreview)
             } else if self.shouldShowStalePreviewSection {
                 self.cardSelectionSection
@@ -211,6 +219,29 @@ struct WorkspacePackageExportSection: View {
             )
             .disabled(self.isBusy)
             .accessibilityIdentifier(UITestIdentifier.workspaceAnkiExportDeckNameField)
+        }
+    }
+
+    private var ankiAdvancedSection: some View {
+        Section {
+            DisclosureGroup(isExpanded: self.$isAdvancedExpanded) {
+                Toggle(isOn: self.$includeStudyProgress) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(aiSettingsLocalized("settings.workspace.export.anki.includeStudyProgress", "Include study progress"))
+                        Text(aiSettingsLocalized(
+                            "settings.workspace.export.anki.includeStudyProgress.description",
+                            "Exports the review schedule and review history."
+                        ))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                }
+                .disabled(self.isBusy)
+                .accessibilityIdentifier(UITestIdentifier.workspaceAnkiExportStudyProgressToggle)
+            } label: {
+                Text(aiSettingsLocalized("settings.section.advanced", "Advanced"))
+                    .accessibilityIdentifier(UITestIdentifier.workspaceAnkiExportAdvancedDisclosure)
+            }
         }
     }
 
@@ -451,6 +482,7 @@ struct WorkspacePackageExportSection: View {
         self.errorMessage = ""
         self.successMessage = ""
         let workspaceId = self.currentWorkspaceId
+        let syncGeneration = self.store.cloudRuntime.syncGeneration
         let selectedCardTags = self.selectedCardTags
         let additionalRemovedTags = Set(self.currentPreview.map { preview in
             makeWorkspacePackageExportAdditionalRemovedTags(
@@ -469,12 +501,14 @@ struct WorkspacePackageExportSection: View {
                 )
             )
             try Task.checkCancellation()
-            guard self.currentWorkspaceId == workspaceId else {
+            guard self.currentWorkspaceId == workspaceId,
+                  self.store.cloudRuntime.isCurrentSyncGeneration(syncGeneration) else {
                 return
             }
 
             self.preview = preview
             self.previewWorkspaceId = workspaceId
+            self.previewSyncGeneration = syncGeneration
             self.previewSelectedCardTags = selectedCardTags
             if self.format == .nibomo {
                 self.metadataDraft = WorkspacePackageExportMetadataDraft(
@@ -487,6 +521,7 @@ struct WorkspacePackageExportSection: View {
             }
         } catch {
             if Task.isCancelled == false, self.currentWorkspaceId == workspaceId,
+               self.store.cloudRuntime.isCurrentSyncGeneration(syncGeneration),
                isRequestCancellationError(error: error) == false {
                 self.errorMessage = Flashcards.errorMessage(error: error)
             }
@@ -497,6 +532,8 @@ struct WorkspacePackageExportSection: View {
     private func exportPackage(preview: WorkspacePackageExportPreviewResponse) async {
         let workspaceId = self.currentWorkspaceId
         guard self.previewWorkspaceId == workspaceId,
+              let syncGeneration = self.previewSyncGeneration,
+              self.store.cloudRuntime.isCurrentSyncGeneration(syncGeneration),
               self.previewSelectedCardTags == self.selectedCardTags else {
             self.resetPreview()
             self.errorMessage = aiSettingsLocalized(
@@ -522,12 +559,14 @@ struct WorkspacePackageExportSection: View {
             }
             let response = try await self.store.exportCurrentWorkspacePackage(
                 workspaceId: workspaceId,
+                syncGeneration: syncGeneration,
                 format: self.format,
                 request: makeWorkspacePackageExportRequest(
                     preview: preview,
                     packageMetadata: packageMetadata,
                     selectedCardTags: self.selectedCardTags,
-                    includedTags: self.includedPackageTags
+                    includedTags: self.includedPackageTags,
+                    includeStudyProgress: self.format == .anki && self.includeStudyProgress
                 )
             )
             let exportedFileURL: URL
@@ -540,7 +579,8 @@ struct WorkspacePackageExportSection: View {
                 exportedFileURL = fileURL
             }
 
-            guard Task.isCancelled == false, self.currentWorkspaceId == workspaceId else {
+            guard Task.isCancelled == false, self.currentWorkspaceId == workspaceId,
+                  self.store.cloudRuntime.isCurrentSyncGeneration(syncGeneration) else {
                 try FileManager.default.removeItem(at: exportedFileURL.deletingLastPathComponent())
                 return
             }
@@ -554,6 +594,7 @@ struct WorkspacePackageExportSection: View {
             self.presentExportedFile(exportedFileURL)
         } catch {
             if Task.isCancelled == false, self.currentWorkspaceId == workspaceId,
+               self.store.cloudRuntime.isCurrentSyncGeneration(syncGeneration),
                isRequestCancellationError(error: error) == false {
                 if self.format == .anki, workspaceAnkiExportSelectionIsEmpty(error: error) {
                     self.resetPreview()
@@ -568,6 +609,7 @@ struct WorkspacePackageExportSection: View {
     private func resetPreview() {
         self.preview = nil
         self.previewWorkspaceId = ""
+        self.previewSyncGeneration = nil
         self.previewSelectedCardTags = []
         self.includedPackageTags = []
     }

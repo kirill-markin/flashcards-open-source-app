@@ -32,6 +32,7 @@ const val catalogScreenTag: String = "catalog_screen"
 const val catalogSearchFieldTag: String = "catalog_search_field"
 const val catalogLanguageFilterTag: String = "catalog_language_filter"
 const val catalogSortFilterTag: String = "catalog_sort_filter"
+const val catalogAiDeckRowTag: String = "catalog_ai_deck_row"
 const val catalogDeckRowTag: String = "catalog_deck_row"
 const val catalogLoadingStateTag: String = "catalog_loading_state"
 const val catalogEmptyStateTag: String = "catalog_empty_state"
@@ -53,3 +54,5 @@ fun cardTextEditorManagedMediaPreviewItemTag(mediaAssetId: String): String {
 fun libraryImportSourceRowTag(sourceId: String): String {
     return "library_import_${sourceId}_row"
 }
+
+const val cardEditorStatusSwitchTag = "card-editor-status-switch"

@@ -63,7 +63,12 @@ import {
 import { reportBackendExceptionOrBreadcrumb } from "../../observability/reporting";
 import type { AppEnv } from "../../server/app";
 import { createCardMaintenanceRoutes } from "./cardMaintenance";
-import { parseConnectionId, requireHumanManagedConnectionAccess } from "./connectionAccess";
+import {
+  agentApiKeyRevokePath,
+  agentApiKeysPath,
+  parseConnectionId,
+  requireHumanManagedConnectionAccess,
+} from "./connectionAccess";
 import { parseCursorQueryParams } from "./cursor";
 import { createWorkspaceRouteScope, getRequestContextUserId } from "./observation";
 
@@ -522,7 +527,7 @@ export function createWorkspaceRoutes(options: WorkspaceRoutesOptions): Hono<App
     }
   });
 
-  app.get("/agent-api-keys", async (context) => {
+  app.get(agentApiKeysPath, async (context) => {
     const { requestContext } = await loadRequestContextFromRequestFn(context.req.raw, options.allowedOrigins);
     requireHumanManagedConnectionAccess(requestContext.transport);
     const pageInput = parseCursorQueryParams(context.req.raw);
@@ -533,7 +538,7 @@ export function createWorkspaceRoutes(options: WorkspaceRoutesOptions): Hono<App
     } satisfies AgentApiKeyConnectionsPageResponse);
   });
 
-  app.post("/agent-api-keys", async (context) => {
+  app.post(agentApiKeysPath, async (context) => {
     const { requestContext } = await loadRequestContextFromRequestFn(context.req.raw, options.allowedOrigins);
     requireHumanManagedConnectionAccess(requestContext.transport);
     const body = expectRecord(await parseJsonBody(context.req.raw));
@@ -554,7 +559,7 @@ export function createWorkspaceRoutes(options: WorkspaceRoutesOptions): Hono<App
     );
   });
 
-  app.post("/agent-api-keys/:connectionId/revoke", async (context) => {
+  app.post(agentApiKeyRevokePath, async (context) => {
     const { requestContext } = await loadRequestContextFromRequestFn(context.req.raw, options.allowedOrigins);
     requireHumanManagedConnectionAccess(requestContext.transport);
     const connectionId = parseConnectionId(context.req.param("connectionId"));

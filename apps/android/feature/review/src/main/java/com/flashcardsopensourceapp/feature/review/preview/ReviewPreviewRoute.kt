@@ -28,16 +28,11 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun ReviewPreviewRoute(
     uiState: ReviewUiState,
-    onEnsurePreviewStarted: () -> Unit,
     onLoadNextPreviewPageIfNeeded: (String) -> Unit,
     onRetryPreview: () -> Unit,
     onOpenCard: (String) -> Unit,
     onBack: () -> Unit
 ) {
-    LaunchedEffect(Unit) {
-        onEnsurePreviewStarted()
-    }
-
     Scaffold(
         topBar = {
             TopAppBar(
@@ -103,7 +98,8 @@ fun ReviewPreviewRoute(
 
                             LaunchedEffect(
                                 key1 = item.presentation.card.cardId,
-                                key2 = uiState.previewItems.size
+                                key2 = uiState.previewItems.size,
+                                key3 = uiState.previewGeneration
                             ) {
                                 onLoadNextPreviewPageIfNeeded(item.presentation.card.cardId)
                             }

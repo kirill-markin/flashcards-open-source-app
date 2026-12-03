@@ -242,6 +242,131 @@ else
   fail "missing required role exit=$rc_missing admins $admins_before -> $admins_after"; cat "${WORK}/secrets-missing.log"
 fi
 
+echo "== previously deployed fork identity history fails closed before any change"
+# Synthetic stand-ins: only names matter to the guard; nothing here is a real schema.
+new_case legacyledger
+ADMIN_EMAILS="legacy-admin@example.invalid" migrate > "${WORK}/legacyledger-1.log" 2>&1
+q "INSERT INTO public.schema_migrations (filename) VALUES ('0257_standalone_local_session_families.sql')"
+echo "CREATE TABLE public.after_legacy (id INT);" > "${ROOT}/db/migrations/0003_after_legacy.sql"
+before="$(history)|$(q "SELECT string_agg(email || ':' || (revoked_at IS NULL), ',') FROM auth.admin_users")"
+set +e
+ADMIN_EMAILS="other-admin@example.invalid" migrate > "${WORK}/legacyledger-2.log" 2>&1
+rc=$?
+set -e
+after="$(history)|$(q "SELECT string_agg(email || ':' || (revoked_at IS NULL), ',') FROM auth.admin_users")"
+if [[ $rc -ne 0 && "$before" == "$after" && "$(q "SELECT to_regclass('public.after_legacy') IS NULL")" == "t" ]] \
+  && grep -q 'previously deployed fork standalone identity' "${WORK}/legacyledger-2.log" \
+  && grep -q '0257_standalone_local_session_families.sql' "${WORK}/legacyledger-2.log" \
+  && grep -q 'not supported' "${WORK}/legacyledger-2.log" && ! grep -q 'Applying' "${WORK}/legacyledger-2.log"; then
+  pass "legacy ledger row exit=$rc, nothing applied, history/admins unchanged"
+else
+  fail "legacy ledger row exit=$rc before=$before after=$after"; cat "${WORK}/legacyledger-2.log"
+fi
+
+echo "== a fork-only identity table without ledger rows fails closed before the ledger exists"
+new_case legacytable
+q "CREATE SCHEMA auth; CREATE TABLE auth.local_refresh_tokens (id INT); INSERT INTO auth.local_refresh_tokens VALUES (1)"
+set +e
+migrate > "${WORK}/legacytable.log" 2>&1
+rc=$?
+set -e
+if [[ $rc -ne 0 && "$(q "SELECT to_regclass('public.schema_migrations') IS NULL")" == "t" \
+  && "$(q "SELECT count(*) FROM auth.local_refresh_tokens")" == "1" ]] \
+  && grep -q 'table auth.local_refresh_tokens' "${WORK}/legacytable.log"; then
+  pass "legacy table exit=$rc, no ledger created, legacy row kept"
+else
+  fail "legacy table exit=$rc"; cat "${WORK}/legacytable.log"
+fi
+
+echo "== the deployed fork ledger (a318a7f72: 0254-0259) fails closed and names every fork file"
+new_case forkledger
+migrate > "${WORK}/forkledger-1.log" 2>&1
+q "CREATE SCHEMA ai; CREATE TABLE ai.card_image_jobs (job_id UUID PRIMARY KEY); CREATE TABLE auth.local_session_families (id INT)"
+q "INSERT INTO public.schema_migrations (filename) VALUES ('0254_standalone_local_identity.sql'), ('0255_chat_run_standalone_dispatch.sql'), ('0256_multipart_completed_parts_manifests.sql'), ('0257_standalone_local_session_families.sql'), ('0258_chat_run_dispatch_lease_fence.sql'), ('0259_card_image_jobs.sql')"
+echo "CREATE TABLE public.after_fork (id INT);" > "${ROOT}/db/migrations/0268_card_image_jobs.sql"
+before="$(history)"
+set +e
+migrate > "${WORK}/forkledger-2.log" 2>&1
+rc=$?
+set -e
+fork_named=1
+for name in 0254_standalone_local_identity.sql 0255_chat_run_standalone_dispatch.sql \
+  0256_multipart_completed_parts_manifests.sql 0257_standalone_local_session_families.sql \
+  0258_chat_run_dispatch_lease_fence.sql 0259_card_image_jobs.sql 'table auth.local_session_families' \
+  'table ai.card_image_jobs without a 0268_card_image_jobs.sql row'; do
+  grep -qF -- "$name" "${WORK}/forkledger-2.log" || { fork_named=0; echo "  not named: $name"; }
+done
+if [[ $rc -ne 0 && $fork_named -eq 1 && "$before" == "$(history)" \
+  && "$(q "SELECT to_regclass('public.after_fork') IS NULL")" == "t" ]] && ! grep -q 'Applying' "${WORK}/forkledger-2.log"; then
+  pass "fork ledger exit=$rc, every fork file named, 0268 not applied"
+else
+  fail "fork ledger exit=$rc before=$before after=$(history)"; cat "${WORK}/forkledger-2.log"
+fi
+
+echo "== a card image job table without its 0268 ledger row fails closed"
+new_case cardimagetable
+migrate > "${WORK}/cardimagetable-1.log" 2>&1
+q "CREATE SCHEMA ai; CREATE TABLE ai.card_image_jobs (job_id UUID PRIMARY KEY)"
+echo "CREATE TABLE public.after_card_image_table (id INT);" > "${ROOT}/db/migrations/0003_after_card_image_table.sql"
+set +e
+migrate > "${WORK}/cardimagetable-2.log" 2>&1
+rc=$?
+set -e
+if [[ $rc -ne 0 && "$(q "SELECT to_regclass('public.after_card_image_table') IS NULL")" == "t" ]] \
+  && grep -q 'table ai.card_image_jobs without a 0268_card_image_jobs.sql row' "${WORK}/cardimagetable-2.log"; then
+  pass "unledgered card image table exit=$rc, nothing applied"
+else
+  fail "unledgered card image table exit=$rc"; cat "${WORK}/cardimagetable-2.log"
+fi
+
+echo "== preview filenames bridge to 0261/0262 and fresh standalone files apply once"
+new_case preview
+cat > "${ROOT}/db/migrations/0261_standalone_local_identity.sql" <<'SQL'
+CREATE TABLE auth.local_identities (subject TEXT PRIMARY KEY);
+SQL
+cat > "${ROOT}/db/migrations/0262_standalone_scheduled_job_runs.sql" <<'SQL'
+CREATE SCHEMA standalone;
+SQL
+cat > "${ROOT}/db/migrations/0265_chat_run_standalone_dispatch.sql" <<'SQL'
+CREATE SCHEMA ai;
+CREATE TABLE ai.chat_run_dispatches (run_id UUID PRIMARY KEY);
+SQL
+cat > "${ROOT}/db/migrations/0268_card_image_jobs.sql" <<'SQL'
+CREATE TABLE ai.card_image_jobs (job_id UUID PRIMARY KEY);
+SQL
+migrate > "${WORK}/preview-0.log" 2>&1
+fresh_history="$(history)"
+DB_FRESH="$DB"
+DB="migsafe_previewdb_${RUN_ID}"
+psql -d postgres -v ON_ERROR_STOP=1 -XAtq -c "CREATE DATABASE ${DB}"
+q "CREATE SCHEMA auth; CREATE TABLE auth.admin_users (email TEXT PRIMARY KEY, granted_at TIMESTAMPTZ NOT NULL, granted_by TEXT NOT NULL, revoked_at TIMESTAMPTZ, note TEXT, source TEXT NOT NULL); CREATE TABLE auth.local_identities (subject TEXT PRIMARY KEY); CREATE SCHEMA standalone"
+q "CREATE TABLE public.schema_migrations (filename TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now()); INSERT INTO public.schema_migrations (filename) VALUES ('0001_auth.sql'), ('0002_roles.sql'), ('0255_standalone_local_identity.sql'), ('0256_standalone_scheduled_job_runs.sql')"
+set +e
+migrate > "${WORK}/preview-1.log" 2>&1
+rc_preview=$?
+migrate > "${WORK}/preview-2.log" 2>&1
+rc_rerun=$?
+DB="$DB_FRESH"
+migrate > "${WORK}/fresh-rerun.log" 2>&1
+rc_fresh=$?
+set -e
+want_fresh="0001_auth.sql,0002_roles.sql,0261_standalone_local_identity.sql,0262_standalone_scheduled_job_runs.sql,0265_chat_run_standalone_dispatch.sql,0268_card_image_jobs.sql"
+if [[ "$fresh_history" == "$want_fresh" && $rc_fresh -eq 0 && "$(history)" == "$want_fresh" ]]; then
+  pass "fresh path applied each file once and reruns cleanly"
+else
+  fail "fresh path history=$fresh_history rerun exit=$rc_fresh"; cat "${WORK}/preview-0.log" "${WORK}/fresh-rerun.log"
+fi
+DB="migsafe_previewdb_${RUN_ID}"
+if [[ $rc_preview -eq 0 && $rc_rerun -eq 0 ]] && grep -q 'Skipping 0261_standalone_local_identity.sql' "${WORK}/preview-1.log" \
+  && grep -q 'Applying 0265_chat_run_standalone_dispatch.sql' "${WORK}/preview-1.log" \
+  && grep -q 'Applying 0268_card_image_jobs.sql' "${WORK}/preview-1.log" \
+  && grep -q 'Skipping 0268_card_image_jobs.sql' "${WORK}/preview-2.log" \
+  && [[ "$(q "SELECT count(*) FROM public.schema_migrations WHERE filename LIKE '026%'")" == "4" ]]; then
+  pass "preview database bridged and upgraded (exit $rc_preview, rerun $rc_rerun)"
+else
+  fail "preview exit=$rc_preview rerun=$rc_rerun history=$(history)"; cat "${WORK}/preview-1.log" "${WORK}/preview-2.log"
+fi
+
 echo "logs: ${WORK}"
 if [[ $FAILURES -ne 0 ]]; then
   echo "${FAILURES} failure(s)"

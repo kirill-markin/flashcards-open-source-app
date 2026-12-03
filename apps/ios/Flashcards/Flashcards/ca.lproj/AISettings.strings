@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "Tipus de fitxer no compatible: .%@";
 "ai.attachment.error.cameraUnavailable" = "La càmera no està disponible en aquest dispositiu.";
 "ai.attachment.error.photoUnavailable" = "L'accés a les fotos no està disponible en aquest dispositiu.";
-"ai.attachment.error.fileTooLarge" = "El fitxer és massa gran. Els fitxers poden ocupar com a màxim 30 MB, i les imatges, 10 MB.";
+"ai.attachment.error.fileTooLarge" = "El fitxer és massa gran. Els fitxers poden ocupar com a màxim 100 MB, i les imatges, 10 MB.";
 "ai.attachment.error.imageEncodeFailed" = "No s'ha pogut preparar la foto seleccionada.";
 "ai.attachment.error.imageDimensionsInvalid" = "No s'ha pogut llegir la foto seleccionada.";
 "ai.attachment.error.tooManyFiles" = "Un missatge pot incloure com a màxim 10 fitxers i imatges. Traieu-ne alguns i torneu-ho a provar.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "Exporta les targetes actives, les etiquetes i els mitjans de referència com a flashcards.zip.";
 "settings.workspace.export.package.previewing" = "S'està previsualitzant...";
 "settings.workspace.export.package.preview" = "Vista prèvia de l'exportació del paquet";
+"settings.workspace.export.anki.includeStudyProgress" = "Inclou el progrés d’estudi";
+"settings.workspace.export.anki.includeStudyProgress.description" = "Exporta el calendari i l’historial de repassos.";
 "settings.workspace.export.package.metadata.section" = "Metadades";
 "settings.workspace.export.package.metadata.label" = "Etiqueta";
 "settings.workspace.export.package.metadata.author" = "Autor";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "Tria fitxers";
 "settings.workspace.import.aiImport.invalidFile" = "«%1$@» no és un fitxer d’exportació vàlid de l’app %2$@. Tria un fitxer %3$@ que no estigui buit.";
 "settings.workspace.import.aiImport.invalidFileOther" = "«%1$@» no és un fitxer compatible. Tria un fitxer %2$@ que no estigui buit.";
-"settings.workspace.import.aiImport.fileTooLarge" = "«%1$@» supera els %2$d MiB. Tria un fitxer d’exportació més petit.";
+"settings.workspace.import.aiImport.fileTooLarge" = "«%1$@» supera els %2$d MB. Tria un fitxer d’exportació més petit.";
 "settings.workspace.import.aiImport.request" = "Importa les targetes de l’app %@ en aquest espai de treball.";
 "settings.workspace.import.aiImport.requestOther" = "Importa les targetes dels fitxers adjunts en aquest espai de treball.";
 "settings.workspace.import.aiImport.waiting" = "Esperant per iniciar la importació…";
@@ -964,7 +966,8 @@
 "settings.theme.title" = "Tema";
 "settings.theme.dark" = "Fosc";
 "settings.theme.light" = "Clar";
-"settings.theme.premiumNote" = "El tema clar està disponible amb Premium. El tema desat torna quan Premium està actiu.";
+"settings.theme.automatic" = "Automàtic";
+"settings.theme.premiumNote" = "Les opcions Clar i Automàtic estan disponibles amb Premium. El tema desat torna quan Premium està actiu.";
 "settings.accentColor.title" = "Color d’accent";
 "settings.accentColor.default" = "Per defecte";
 "settings.accentColor.blue" = "Blau";

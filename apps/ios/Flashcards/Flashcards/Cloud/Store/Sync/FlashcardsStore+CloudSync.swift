@@ -324,8 +324,9 @@ extension FlashcardsStore {
             try self.throwIfCloudCredentialRecoveryRequired()
             let failureError: Error
             do {
-                failureError = try await self.failureErrorAfterApplyingLocalIdRepairSideEffectsIfNeeded(
+                failureError = try await self.failureErrorAfterRefreshingCommittedSyncWrites(
                     error: error,
+                    linkedSession: activeSession,
                     now: Date(),
                     syncGeneration: syncGeneration
                 )
@@ -800,8 +801,9 @@ extension FlashcardsStore {
                 throw CancellationError()
             }
             self.hasUnrebuiltSyncWrites = true
-            let failureError = try await self.failureErrorAfterApplyingLocalIdRepairSideEffectsIfNeeded(
+            let failureError = try await self.failureErrorAfterRefreshingCommittedSyncWrites(
                 error: error,
+                linkedSession: linkedSession,
                 now: Date(),
                 syncGeneration: syncGeneration
             )
@@ -865,8 +867,9 @@ extension FlashcardsStore {
             try self.cloudRuntime.checkSyncGeneration(syncGeneration)
             try self.cloudRuntime.checkCurrentLinkedSyncSession(linkedSession: linkedSession)
             self.hasUnrebuiltSyncWrites = true
-            let failureError = try await self.failureErrorAfterApplyingLocalIdRepairSideEffectsIfNeeded(
+            let failureError = try await self.failureErrorAfterRefreshingCommittedSyncWrites(
                 error: error,
+                linkedSession: linkedSession,
                 now: Date(),
                 syncGeneration: syncGeneration
             )

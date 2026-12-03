@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # TEST ONLY: MCP card image acceptance (mcp-card-images-acceptance.mjs: upload, attach/list/remove, one
-# operator-funded SIMULATED image job through the worker and media-maintenance promotion) on a FRESH
+# operator-funded SIMULATED image job through the worker and the backend's in-process media promotion) on a FRESH
 # disposable Compose project with the synthetic provider (compose.ai-test.yml, ai-test-provider.mjs). It
 # creates one fixture account, card and two media assets. It never stops, kills, removes or recreates by
 # name any service, never runs `down`, removes no volume, and reaches no real provider; its only
@@ -28,7 +28,7 @@
 # no NIBOMO_/COMPOSE_/DOCKER_/AI_TEST_/CARD_IMAGES_TEST_ variable may be set in the calling environment
 # (Compose would let it override the checked .env); docker runs with a scrubbed environment. Static
 # checks run before any docker call; then read-only listings prove the project is fresh and the rendered
-# config (`compose config`) keeps backend, worker, mcp, media-maintenance, the provider, Postgres and
+# config (`compose config`) keeps backend (which also serves MCP), worker, the provider, Postgres and
 # RustFS on internal project networks only, before `up`. Requires docker compose, sha256sum and
 # node >= 22.2 on the host.
 set -euo pipefail
@@ -67,7 +67,7 @@ ENV_FILE="${INSTANCE_DIR}/.env"
 real_file() { [[ -f "$1" && ! -L "$1" ]] || refuse "${1} must be a regular file, not a symlink"; }
 real_file "$ENV_FILE"
 [[ -d "${INSTANCE_DIR}/secrets" && ! -L "${INSTANCE_DIR}/secrets" ]] || refuse "secrets/ must be a real directory, not a symlink"
-for file in compose.yml compose.ai.yml compose.devmail.yml compose.mcp-card-images.yml compose.ai-test.yml; do
+for file in compose.yml compose.ai.yml compose.devmail.yml compose.ai-test.yml; do
   real_file "${SCRIPT_DIR}/${file}"
 done
 # One plain KEY=value per line (no `export`, no spaces around =) and no duplicate key, so what is
@@ -124,8 +124,7 @@ OPERATOR_KEY_SHA256="$(printf '%s' "$OPERATOR_KEY" | sha256sum | cut -d' ' -f1)"
 unset OPERATOR_KEY
 
 compose=(compose -p "$PROJECT" --env-file "$ENV_FILE" -f "${SCRIPT_DIR}/compose.yml" -f "${SCRIPT_DIR}/compose.ai.yml"
-  -f "${SCRIPT_DIR}/compose.devmail.yml" -f "${SCRIPT_DIR}/compose.mcp-card-images.yml"
-  -f "${SCRIPT_DIR}/compose.ai-test.yml" --profile ai)
+  -f "${SCRIPT_DIR}/compose.devmail.yml" -f "${SCRIPT_DIR}/compose.ai-test.yml" --profile ai)
 # Scrubbed environment for docker and the .mjs: only PATH/HOME, the pinned local endpoint and the two
 # values compose.ai-test.yml interpolates (funding and the key's hash, never the key).
 base_env=(env -i "PATH=${PATH}" "HOME=${HOME:-/nonexistent}")
@@ -195,7 +194,7 @@ done <<< "$APP_IMAGES"
 dk "${compose[@]}" up -d --wait --wait-timeout 300 "${BUILD[@]}"
 
 # After start: each confined container is attached only to internal networks of this project.
-for service in backend worker mcp media-maintenance ai-test-provider; do
+for service in backend worker ai-test-provider; do
   container="$(dk "${compose[@]}" ps -q "$service")"
   [[ "$container" =~ ^[0-9a-f]{12,64}$ ]] || { echo "FAIL: no single ${service} container" >&2; exit 1; }
   # shellcheck disable=SC2016  # a Go template, not shell

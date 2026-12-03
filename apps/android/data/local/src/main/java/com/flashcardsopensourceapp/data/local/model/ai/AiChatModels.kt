@@ -37,7 +37,7 @@ class AiImportPersistenceException(message: String) : IllegalStateException(mess
 
 const val aiChatOptimisticAssistantStatusToken: String = "__ai_optimistic_assistant_status__"
 // Upload limits of one chat turn, the ones apps/backend/src/chatFiles/uploads.ts enforces.
-const val aiChatMaximumFileAttachmentBytes: Long = 30L * 1024 * 1024
+const val aiChatMaximumFileAttachmentBytes: Long = 100L * 1024 * 1024
 const val aiChatMaximumImageAttachmentBytes: Long = 10L * 1024 * 1024
 const val aiChatMaximumImageAttachmentBytesPerMessage: Long = 15L * 1024 * 1024
 const val aiChatMaximumUploadedAttachmentsPerMessage: Int = 10
@@ -764,20 +764,17 @@ enum class AiChatAttachmentLimitViolation {
     IMAGES_TOO_LARGE
 }
 
+fun AiChatAttachment.Binary.exceedsChatUploadSizeLimit(): Boolean {
+    val maximumBytes = if (isImage) aiChatMaximumImageAttachmentBytes else aiChatMaximumFileAttachmentBytes
+    return sizeBytes > maximumBytes
+}
+
 /** The first upload limit a turn with [pendingAttachments] breaks, or null when it fits all of them. */
 fun findAiChatAttachmentLimitViolation(
     pendingAttachments: List<AiChatAttachment>
 ): AiChatAttachmentLimitViolation? {
     val uploadedAttachments = pendingAttachments.filterIsInstance<AiChatAttachment.Binary>()
-    val hasOversizedAttachment = uploadedAttachments.any { attachment ->
-        val maximumBytes = if (attachment.isImage) {
-            aiChatMaximumImageAttachmentBytes
-        } else {
-            aiChatMaximumFileAttachmentBytes
-        }
-        attachment.sizeBytes > maximumBytes
-    }
-    if (hasOversizedAttachment) {
+    if (uploadedAttachments.any { attachment -> attachment.exceedsChatUploadSizeLimit() }) {
         return AiChatAttachmentLimitViolation.FILE_TOO_LARGE
     }
     if (uploadedAttachments.size > aiChatMaximumUploadedAttachmentsPerMessage) {

@@ -2,6 +2,7 @@ package com.flashcardsopensourceapp.data.local.model.sync
 
 import com.flashcardsopensourceapp.data.local.model.cards.DeckFilterDefinition
 import com.flashcardsopensourceapp.data.local.model.cards.CardMetadata
+import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
@@ -17,7 +18,8 @@ enum class SyncEntityType {
 
 enum class SyncAction {
     UPSERT,
-    APPEND
+    APPEND,
+    DELETE_GUEST_DEMO
 }
 
 sealed interface SyncStatus {
@@ -57,6 +59,8 @@ fun parseAccountTheme(wireValue: String): AccountTheme {
 data class AccountPreferences(
     val accentColor: String,
     val theme: AccountTheme,
+    /** True shows the device's dark theme setting instead of [theme], which stays stored beside it. */
+    val followSystemAppearance: Boolean,
     val reviewReactionAnimationsEnabled: Boolean,
     /**
      * The product-analytics off switch. Null is "nobody answered", which reads as on: the basis is
@@ -94,7 +98,10 @@ enum class AnalyticsPreferenceWriteOrigin(val wireValue: String) {
 /** Mirrors `PATCH /v1/me/preferences`: a null field is one this update leaves alone. */
 data class AccountPreferencesUpdate(
     val accentColor: String?,
+    /** Sent alone; the route then stores `followSystemAppearance = false`. */
     val theme: AccountTheme?,
+    /** Only `true` is sent, alone; choosing Dark or Light turns it off through [theme]. */
+    val followSystemAppearance: Boolean?,
     val reviewReactionAnimationsEnabled: Boolean?,
     val productAnalyticsEnabled: Boolean?,
     /**
@@ -117,6 +124,7 @@ fun defaultAccountPreferences(): AccountPreferences {
     return AccountPreferences(
         accentColor = defaultAccentColor,
         theme = AccountTheme.DARK,
+        followSystemAppearance = false,
         reviewReactionAnimationsEnabled = true,
         productAnalyticsEnabled = null,
         firstReviewOnboardingCompleted = false
@@ -134,6 +142,8 @@ fun applyAccountPreferencesUpdate(
     return AccountPreferences(
         accentColor = update.accentColor ?: preferences.accentColor,
         theme = update.theme ?: preferences.theme,
+        followSystemAppearance = update.followSystemAppearance
+            ?: if (update.theme != null) false else preferences.followSystemAppearance,
         reviewReactionAnimationsEnabled = update.reviewReactionAnimationsEnabled
             ?: preferences.reviewReactionAnimationsEnabled,
         productAnalyticsEnabled = update.productAnalyticsEnabled ?: preferences.productAnalyticsEnabled,
@@ -179,6 +189,8 @@ fun CloudAccountSnapshot.preservingLocalAccountIdentity(settings: CloudSettings)
 
 data class CardSyncPayload(
     val cardId: String,
+    // Omit status on legacy or status-independent writes so they preserve the remote value.
+    val status: CardStatus?,
     val frontText: String,
     val backText: String,
     val cardType: String,
@@ -241,6 +253,11 @@ sealed interface SyncOperationPayload {
         val payload: CardSyncPayload
     ) : SyncOperationPayload
 
+    data class GuestDemoCleanup(
+        val expectedLastOperationId: String,
+        val expectedClientUpdatedAt: String
+    ) : SyncOperationPayload
+
     data class Deck(
         val payload: DeckSyncPayload
     ) : SyncOperationPayload
@@ -264,6 +281,7 @@ data class SyncOperation(
     val entityId: String,
     val action: SyncAction,
     val clientUpdatedAt: String,
+    val statusOnly: Boolean,
     val payload: SyncOperationPayload
 )
 

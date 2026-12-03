@@ -8,6 +8,7 @@ enum CloudSyncMapper {
             cardType: payload.cardType,
             metadata: payload.metadata,
             tags: payload.tags,
+            status: payload.status ?? .active,
             dueAt: payload.dueAt,
             createdAt: payload.createdAt,
             reps: payload.reps,

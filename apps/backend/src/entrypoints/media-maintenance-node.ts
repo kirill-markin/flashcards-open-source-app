@@ -1,7 +1,7 @@
 import { createServer, type Server } from "node:http";
 
 /**
- * Standalone media maintenance process (NIBOMO_DEPLOYMENT=standalone, MEDIA_ASSETS_STORAGE_PROFILE=rustfs).
+ * Standalone media maintenance process (NIBOMO_DEPLOYMENT=standalone, which selects the RustFS storage profile).
  * Replaces the scheduled generated-media-promotion and multipart-completion-reconciliation Lambdas; see
  * maintenance/standaloneMediaMaintenance.ts. It refuses to start with any input that could reach a
  * hosted cloud resource or with a database role that bypasses the row-level fences.
@@ -125,15 +125,15 @@ async function main(): Promise<void> {
   const storage = refuseOnConfigError(() => getMediaAssetsStorageConfig());
   if (storage.profile !== "rustfs") {
     throw new StartupRefusedError(
-      "MEDIA_ASSETS_STORAGE_PROFILE=rustfs with an explicit MEDIA_ASSETS_S3_ENDPOINT is required.",
+      "NIBOMO_DEPLOYMENT=standalone with explicit MEDIA_ASSETS_S3_* storage inputs is required.",
     );
   }
   const healthPort = parseHealthPort(process.env.MEDIA_MAINTENANCE_HEALTH_PORT);
 
   // The scheduled-job modules initialize Sentry (a no-op without SENTRY_DSN) when loaded.
   const [media, multipart, maintenance, { unsafeQuery }, lock] = await Promise.all([
-    import("./scheduledJobs/lambda-generated-media-promotion"),
-    import("./scheduledJobs/lambda-multipart-completion-reconciliation"),
+    import("./scheduledJobs/generatedMediaPromotion"),
+    import("./scheduledJobs/multipartCompletionReconciliation"),
     import("../maintenance/standaloneMediaMaintenance"),
     import("../database/unsafe"),
     import("../database/sessionAdvisoryLock"),
@@ -154,7 +154,7 @@ async function main(): Promise<void> {
     throw new StartupRefusedError(
       `The media maintenance schema is missing or not granted to ${probe.role_name}: `
         + `functions=${probe.missing_functions.join(",") || "ok"} chatFileTombstones=${String(probe.chat_file_tombstones)}. `
-        + "Apply db/migrations through 0256 and connect as backend_app.",
+        + "Apply db/migrations through 0266 and connect as backend_app.",
     );
   }
   if (probe.privileged_role) {

@@ -1,76 +1,60 @@
-# Nibomo standalone (self-hosted) stack. Operator guide and design: docs/self-hosting.md.
+# Nibomo standalone (self-hosted) stack. Operator guide: docs/self-hosting.md.
 #
-# Always run it through the wrapper, which selects the project name, the instance .env and the
-# optional AI overlay consistently (from the deployment directory):
-#   bash sourc/infra/selfhost/compose.sh "$PWD" up -d --build
-# Every instance setting comes from that .env (created by infra/selfhost/setup.sh); every credential
-# is a file under ${NIBOMO_INSTANCE_DIR}/secrets. Only the gateway publishes a port.
+# Run it through make (checkout mode: `make selfhost-up`; instance directory: `make selfhost-up
+# INSTANCE=/abs/dir`, which calls compose.sh). Credentials are files under
+# ${NIBOMO_INSTANCE_DIR}/secrets (default ./secrets beside this file), created by setup.sh.
 #
-# AI chat runs only with compose.ai.yml (operator-provided key); without it the API answers
-# AI_PROVIDER_NOT_CONFIGURED. MCP is served by `mcp` on https://${NIBOMO_MCP_HOST}/mcp with OAuth
-# signed by the mounted oidc_signing_key (no KMS).
+# The backend serves the API on api.<base> and MCP on mcp.<base> from one process, and runs the
+# scheduled jobs (media promotion, multipart reconciliation, cleanup) in process; do not add a
+# second media scheduler. The chat worker runs only with the `ai` profile, which make and compose.sh
+# enable exactly when AI is configured (the API refuses chat turns no worker could execute).
 
-name: nibomo
-
-x-runtime-env: &runtime-env
-  DB_HOST: postgres
-  DB_NAME: flashcards
-  NODE_ENV: production
-
-# Backend, worker and media-maintenance: standalone chat dispatch, RustFS media storage, and no AWS
-# credential source. No AWS_* credential is ever set; disabling instance metadata makes any remaining
-# hosted-only SDK path fail with a credentials error instead of probing for one.
-# MCP card images (apps/backend/src/aiTools/cardImageJobs/standalone.ts). Off unless the .env opts in.
-# Generation funding is `none` here; only compose.ai.yml (operator) and compose.ai-user-key.yml
-# (user-key, which refuses generation) change it, so it always follows NIBOMO_AI_PROVIDER. mcp itself
-# is switched on only by compose.mcp-card-images.yml, the overlay that also gives it media storage.
-x-card-images-env: &card-images-env
-  NIBOMO_MCP_CARD_IMAGES_ENABLED: ${NIBOMO_MCP_CARD_IMAGES_ENABLED:-false}
-  NIBOMO_CARD_IMAGE_GENERATION_FUNDING: none
-  # Operator-key image ceilings, empty = built-in; mcp admission and the worker read the same values.
-  NIBOMO_CARD_IMAGE_DAILY_GENERATION_LIMIT: ${NIBOMO_CARD_IMAGE_DAILY_GENERATION_LIMIT:-}
-  NIBOMO_CARD_IMAGE_MONTHLY_GENERATION_LIMIT: ${NIBOMO_CARD_IMAGE_MONTHLY_GENERATION_LIMIT:-}
-
-x-standalone-backend-env: &standalone-backend-env
+x-public-urls: &public-urls
+  PUBLIC_APP_BASE_URL: https://app.${NIBOMO_BASE_DOMAIN:?set NIBOMO_BASE_DOMAIN}
+  PUBLIC_API_BASE_URL: https://api.${NIBOMO_BASE_DOMAIN}/v1
+  PUBLIC_AUTH_BASE_URL: https://auth.${NIBOMO_BASE_DOMAIN}
+  COOKIE_DOMAIN: ${NIBOMO_BASE_DOMAIN}
   NIBOMO_DEPLOYMENT: standalone
-  NIBOMO_STANDALONE_AI_MONTHLY_MESSAGES: ${NIBOMO_AI_MONTHLY_MESSAGES:-100}
-  <<: *card-images-env
-  AWS_EC2_METADATA_DISABLED: "true"
-  MEDIA_ASSETS_STORAGE_PROFILE: rustfs
-  MEDIA_ASSETS_S3_BUCKET_NAME: ${NIBOMO_MEDIA_BUCKET:?}
-  MEDIA_ASSETS_S3_ENDPOINT: http://objectstore:9000
-  # Presigned URLs are signed for this origin; the gateway forwards them to RustFS unchanged.
-  MEDIA_ASSETS_S3_PUBLIC_ENDPOINT: https://${NIBOMO_MEDIA_HOST:?}
+  NODE_ENV: production
+  AUTH_IDENTITY_PROVIDER: ${AUTH_IDENTITY_PROVIDER-local}
+
+x-media-storage: &media-storage
+  MEDIA_ASSETS_S3_BUCKET_NAME: &media-bucket nibomo-media
   MEDIA_ASSETS_S3_REGION: us-east-1
-  MEDIA_ASSETS_S3_ACCESS_KEY_ID_FILE: /run/secrets/objectstore_media_access_key
-  MEDIA_ASSETS_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/objectstore_media_secret_key
+  MEDIA_ASSETS_S3_ENDPOINT: http://objectstore:9000
+  MEDIA_ASSETS_S3_PUBLIC_ENDPOINT: https://media.${NIBOMO_BASE_DOMAIN}
+  MEDIA_ASSETS_S3_SECRET_ACCESS_KEY_FILE: /run/credentials/objectstore_app_secret_key
+  # No AWS credential source exists here; a hosted-only SDK path fails instead of probing.
+  AWS_EC2_METADATA_DISABLED: "true"
 
-# Public origins the API and MCP processes hand to clients. Standalone mode requires every one of them
-# and never derives one from a request Host. The web app serves the site links and /icon.svg.
-x-standalone-public-urls: &standalone-public-urls
-  PUBLIC_APP_BASE_URL: https://${NIBOMO_APP_HOST:?}
-  PUBLIC_API_BASE_URL: https://${NIBOMO_API_HOST:?}/v1
-  PUBLIC_AUTH_BASE_URL: https://${NIBOMO_AUTH_HOST:?}
-  PUBLIC_MCP_BASE_URL: https://${NIBOMO_MCP_HOST:?}
-  PUBLIC_SITE_BASE_URL: https://${NIBOMO_APP_HOST:?}
+x-openai: &openai
+  OPENAI_BASE_URL:
+  OPENAI_MODEL:
+  NIBOMO_STANDALONE_AI_MONTHLY_MESSAGES:
 
-x-backend-image: &backend-image
-  build:
-    context: ../../apps/backend
-    # The standalone stage bakes runtime-env.sh into the image (never bind-mounted), so it is
-    # readable by the non-root user whatever umask the checkout was made under. The Dockerfile's
-    # default stage stays the plain runtime image, which needs no `selfhost` context.
-    target: standalone
-    additional_contexts:
-      selfhost: .
-  image: nibomo-selfhost-backend:${NIBOMO_IMAGE_TAG:?set NIBOMO_IMAGE_TAG in .env}
+# MCP card images (apps/backend/src/aiTools/cardImageJobs/standalone.ts; docs/mcp-card-images.md): the
+# backend serves the `card_images` tool and admits jobs, the worker generates. Off unless the .env sets
+# NIBOMO_MCP_CARD_IMAGES_ENABLED=true. Generation funding follows the operator key the services get from
+# OPENAI_API_KEY (operator when set, none otherwise); only compose.ai-user-key.yml changes it, to user-key,
+# which refuses generation. The .env cannot set the funding itself.
+x-card-images: &card-images
+  NIBOMO_MCP_CARD_IMAGES_ENABLED:
+  NIBOMO_CARD_IMAGE_GENERATION_FUNDING: ${OPENAI_API_KEY:+operator}
+  # Operator-key image ceilings (empty = built-in); admission and the worker read the same values.
+  NIBOMO_CARD_IMAGE_DAILY_GENERATION_LIMIT:
+  NIBOMO_CARD_IMAGE_MONTHLY_GENERATION_LIMIT:
 
-# RustFS 1.0.6, pinned by digest (docs/self-hosting.md lists the verification). The one pin for both
-# the object store and the objectstore-init image built on it.
-x-rustfs-ref: &rustfs-ref rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
+x-healthcheck: &healthcheck
+  interval: 5s
+  timeout: 3s
+  retries: 24
 
-x-rustfs-image: &rustfs-image
-  image: *rustfs-ref
+x-private-start: &private-start
+  user: "0:0"
+  entrypoint: ["/bin/sh", "/selfhost/start.sh"]
+  tmpfs:
+    - /run/credentials:mode=0700
+  security_opt: ["no-new-privileges:true"]
 
 services:
   postgres:
@@ -78,382 +62,267 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: flashcards_owner
-      POSTGRES_DB: flashcards
       POSTGRES_PASSWORD_FILE: /run/secrets/db_owner_password
-    secrets:
-      - db_owner_password
+      POSTGRES_DB: flashcards
+    secrets: [db_owner_password]
     volumes:
       - pgdata:/var/lib/postgresql
-    networks: [internal]
+    networks: [database]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U flashcards_owner -d flashcards -h 127.0.0.1"]
-      interval: 5s
-      timeout: 3s
-      retries: 12
+      <<: *healthcheck
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "flashcards_owner", "-d", "flashcards"]
     stop_grace_period: 60s
 
+  migrate:
+    image: postgres:18.7
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/selfhost/migrate.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: flashcards_owner
+      PGDATABASE: flashcards
+      ADMIN_EMAILS:
+    secrets: [db_owner_password, db_backend_password, db_auth_password, db_reporting_password]
+    volumes:
+      - ./migrate.sh:/selfhost/migrate.sh:ro
+      - ../../scripts/deploy/migrate.sh:/scripts/deploy/migrate.sh:ro
+      - ../../db:/db:ro
+    tmpfs: [/tmp]
+    networks: [database]
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "test", "-f", "/tmp/migrate-complete"]
+      start_period: 5m
+
   objectstore:
-    <<: *rustfs-image
+    <<: *private-start
+    image: &rustfs-image rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
     restart: unless-stopped
+    command: ["rustfs", "/etc/rustfs/entrypoint.sh", "rustfs"]
     environment:
       RUSTFS_VOLUMES: /data
       RUSTFS_ADDRESS: ":9000"
       RUSTFS_REGION: us-east-1
       RUSTFS_CONSOLE_ENABLE: "false"
-      RUSTFS_ACCESS_KEY_FILE: /run/secrets/objectstore_root_access_key
-      RUSTFS_SECRET_KEY_FILE: /run/secrets/objectstore_root_secret_key
-    secrets:
-      - objectstore_root_access_key
-      - objectstore_root_secret_key
+      RUSTFS_ACCESS_KEY_FILE: /run/credentials/objectstore_root_access_key
+      RUSTFS_SECRET_KEY_FILE: /run/credentials/objectstore_root_secret_key
+    secrets: [objectstore_root_access_key, objectstore_root_secret_key]
     volumes:
+      - ./start.sh:/selfhost/start.sh:ro
       - objectdata:/data
-    # Private: reachable by backend, worker, media-maintenance, the init job, the gateway's signed-URL
-    # route and, only with compose.mcp-card-images.yml, mcp.
+    # Private: only the init job, backend, worker and the gateway's signed-URL route reach it.
     networks: [storage]
     healthcheck:
+      <<: *healthcheck
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9000/health/ready"]
-      interval: 5s
-      timeout: 3s
-      retries: 24
-    stop_grace_period: 30s
 
-  # One-shot, idempotent: private bucket, expiry rules, and a bucket-scoped application user. The
-  # only holder of the root credential besides the server.
   objectstore-init:
-    # The pinned RustFS image with objectstore-init.sh baked in (Dockerfile.objectstore-init).
-    build:
-      context: .
-      dockerfile: Dockerfile.objectstore-init
-      args:
-        RUSTFS_IMAGE: *rustfs-ref
-    image: nibomo-selfhost-objectstore-init:${NIBOMO_IMAGE_TAG:?set NIBOMO_IMAGE_TAG in .env}
+    image: *rustfs-image
+    user: "0:0"
     depends_on:
       objectstore:
         condition: service_healthy
+    entrypoint: ["/bin/sh", "/selfhost/objectstore-init.sh"]
     environment:
-      OBJECTSTORE_ENDPOINT: http://objectstore:9000
-      MEDIA_BUCKET: ${NIBOMO_MEDIA_BUCKET:?}
+      MEDIA_BUCKET: *media-bucket
+      APP_ORIGIN: https://app.${NIBOMO_BASE_DOMAIN}
     secrets:
       - objectstore_root_access_key
       - objectstore_root_secret_key
-      - objectstore_media_access_key
-      - objectstore_media_secret_key
-    tmpfs:
-      - /tmp:size=8m,mode=1777
+      - objectstore_app_access_key
+      - objectstore_app_secret_key
+    volumes:
+      - ./objectstore-init.sh:/selfhost/objectstore-init.sh:ro
+    tmpfs: [/tmp]
     networks: [storage]
-    restart: "no"
-
-  migrate:
-    build:
-      context: ../..
-      dockerfile: infra/selfhost/Dockerfile.migrate
-    image: nibomo-selfhost-migrate:${NIBOMO_IMAGE_TAG:?set NIBOMO_IMAGE_TAG in .env}
-    depends_on:
-      postgres:
-        condition: service_healthy
-    environment:
-      DB_HOST: postgres
-      DB_NAME: flashcards
-      DB_OWNER_USER: flashcards_owner
-      # Comma-separated bootstrap administrators; the migration grants and revokes only these.
-      ADMIN_EMAILS: ${NIBOMO_ADMIN_EMAILS:-}
-    secrets:
-      - db_owner_password
-      - db_backend_password
-      - db_auth_password
-    networks: [internal]
-    restart: "no"
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "test", "-f", "/tmp/objectstore-init-complete"]
 
   auth:
+    <<: *private-start
     build:
       context: ../../apps/auth
-      # runtime-env.sh is baked in by the standalone stage, as for the backend image.
-      target: standalone
-      additional_contexts:
-        selfhost: .
-    image: nibomo-selfhost-auth:${NIBOMO_IMAGE_TAG:?set NIBOMO_IMAGE_TAG in .env}
+    restart: unless-stopped
     depends_on:
       migrate:
         condition: service_completed_successfully
-    entrypoint: ["/bin/sh", "/selfhost/runtime-env.sh"]
-    command: ["node", "dist/index.js"]
+    command: ["auth", "node", "dist/index.js"]
     environment:
-      <<: *runtime-env
+      <<: *public-urls
       PORT: "8081"
-      DB_USER: auth_app
-      DB_PASSWORD_FILE: /run/secrets/db_auth_password
-      SESSION_ENCRYPTION_KEY_FILE: /run/secrets/session_encryption_key
-      AUTH_IDENTITY_PROVIDER: local
-      LOCAL_AUTH_ISSUER: https://${NIBOMO_AUTH_HOST:?}
-      LOCAL_AUTH_CLIENT_ID: ${NIBOMO_LOCAL_AUTH_CLIENT_ID:?}
-      LOCAL_AUTH_SIGNING_KEY_FILE: /run/secrets/local_auth_signing_key
-      LOCAL_AUTH_ALLOWED_EMAILS: ${NIBOMO_ALLOWED_EMAILS:-}
-      LOCAL_AUTH_ALLOWED_EMAIL_DOMAINS: ${NIBOMO_ALLOWED_EMAIL_DOMAINS:-}
-      SMTP_HOST: ${NIBOMO_SMTP_HOST:?}
-      SMTP_PORT: ${NIBOMO_SMTP_PORT:?}
-      SMTP_TLS_MODE: ${NIBOMO_SMTP_TLS_MODE:-starttls}
-      SMTP_USER: ${NIBOMO_SMTP_USER:-}
-      SMTP_PASSWORD_FILE: /run/secrets/smtp_password
-      SMTP_FROM: ${NIBOMO_SMTP_FROM:?}
-      LOCAL_AUTH_DEV_MAILBOX: ${NIBOMO_DEV_MAILBOX:-false}
-      ALLOWED_REDIRECT_URIS: https://${NIBOMO_APP_HOST:?}
-      COOKIE_DOMAIN: ${NIBOMO_BASE_DOMAIN:?}
-      PUBLIC_API_BASE_URL: https://${NIBOMO_API_HOST:?}/v1
-      # The OAuth issuer (must equal LOCAL_AUTH_ISSUER); also the origin the sign-in and consent
-      # pages post from, which the service sees as http:// behind the TLS proxy.
-      PUBLIC_AUTH_BASE_URL: https://${NIBOMO_AUTH_HOST:?}
-      # MCP OAuth: tokens are bound to these exact resources; id_tokens are signed with a key
-      # separate from the session identity key. Rotation: OIDC_VERIFICATION_KEYS_FILE (docs).
-      MCP_RESOURCE: https://${NIBOMO_MCP_HOST:?}/mcp
-      MCP_ALTERNATE_RESOURCE: ${NIBOMO_MCP_ALTERNATE_HOST:+https://${NIBOMO_MCP_ALTERNATE_HOST}/mcp}
-      OIDC_SIGNING_KEY_FILE: /run/secrets/oidc_signing_key
-    secrets:
-      - db_auth_password
-      - session_encryption_key
-      - local_auth_signing_key
-      - oidc_signing_key
-      - source: smtp_password
-        target: smtp_password
+      ALLOWED_REDIRECT_URIS: https://app.${NIBOMO_BASE_DOMAIN}
+      OIDC_SIGNING_KEY_FILE: /run/credentials/oidc_signing_key
+      LOCAL_AUTH_SIGNING_KEY_FILE: /run/credentials/local_auth_signing_key
+      SMTP_FROM:
+      LOCAL_AUTH_ALLOWED_EMAILS:
+      LOCAL_AUTH_ALLOWED_EMAIL_DOMAINS:
+    secrets: [db_auth_password, session_encryption_key, oidc_signing_key, local_auth_signing_key, smtp_url]
+    volumes:
+      - ./start.sh:/selfhost/start.sh:ro
     # egress: outbound SMTP for sign-in codes.
-    networks: [internal, app, egress]
-    restart: unless-stopped
+    networks: [database, app, egress]
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8081/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
-      interval: 10s
-      timeout: 5s
-      retries: 6
-      start_period: 10s
+      <<: *healthcheck
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8081/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
 
   backend:
-    <<: *backend-image
+    <<: *private-start
+    build:
+      context: ../../apps/backend
+    restart: unless-stopped
     depends_on:
       migrate:
         condition: service_completed_successfully
       objectstore-init:
         condition: service_completed_successfully
-    entrypoint: ["/bin/sh", "/selfhost/runtime-env.sh"]
-    command: ["node", "dist/entrypoints/index.js"]
+    command: ["backend", "node", "dist/entrypoints/standalone.js"]
     environment:
-      <<: [*runtime-env, *standalone-backend-env, *standalone-public-urls]
+      <<: [*public-urls, *media-storage, *openai, *card-images]
       PORT: "8080"
-      DB_USER: backend_app
-      DB_PASSWORD_FILE: /run/secrets/db_backend_password
-      AUTH_MODE: local
-      LOCAL_AUTH_ISSUER: https://${NIBOMO_AUTH_HOST:?}
-      LOCAL_AUTH_CLIENT_ID: ${NIBOMO_LOCAL_AUTH_CLIENT_ID:?}
-      LOCAL_AUTH_PUBLIC_KEY_FILE: /run/secrets/local_auth_public_key
-      BACKEND_ALLOWED_ORIGINS: https://${NIBOMO_APP_HOST:?}
-      COOKIE_DOMAIN: ${NIBOMO_BASE_DOMAIN:?}
-      # The AI chat live stream is served by this process (chat/live/standalone.ts); run-scoped
-      # tokens are signed with the mounted secret, never an AWS secret.
-      CHAT_LIVE_URL: https://${NIBOMO_API_HOST:?}/v1/chat/live
-      CHAT_LIVE_AUTH_SECRET_FILE: /run/secrets/chat_live_auth_secret
-      # HMAC key of the browser session/guest CSRF tokens; read at startup, never from AWS.
-      BACKEND_CSRF_SECRET_FILE: /run/secrets/backend_csrf_secret
+      BACKEND_ALLOWED_ORIGINS: https://app.${NIBOMO_BASE_DOMAIN}
+      PUBLIC_SITE_BASE_URL: ${PUBLIC_SITE_BASE_URL:-}
+      CHAT_LIVE_URL: https://api.${NIBOMO_BASE_DOMAIN}/v1/chat/live
+      LOCAL_AUTH_PUBLIC_KEY_FILE: /run/credentials/local_auth_public_key
+      BACKEND_CSRF_SECRET_FILE: /run/credentials/backend_csrf_secret
+      BACKEND_CHAT_LIVE_AUTH_SECRET_FILE: /run/credentials/chat_live_auth_secret
+      # The one media scheduler: the in-process jobs of entrypoints/standalone.ts.
+      MEDIA_BLOB_CLEANUP_ENABLED: "true"
     secrets:
       - db_backend_password
+      - db_reporting_password
       - local_auth_public_key
-      - chat_live_auth_secret
       - backend_csrf_secret
-      - objectstore_media_access_key
-      - objectstore_media_secret_key
-    # No outbound route; compose.ai.yml adds egress for the AI provider.
-    networks: [internal, app, storage]
-    restart: unless-stopped
+      - chat_live_auth_secret
+      - objectstore_app_access_key
+      - objectstore_app_secret_key
+      - openai_api_key
+    volumes:
+      - ./start.sh:/selfhost/start.sh:ro
+    # egress: the AI provider (compose.ai-proxy.yml replaces it with the relay network).
+    networks: [database, storage, app, egress]
     healthcheck:
-      # /v1/health runs a database query, so healthy means the API can serve requests.
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/v1/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
-      interval: 10s
-      timeout: 5s
-      retries: 6
-      start_period: 15s
+      <<: *healthcheck
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
 
-  # MCP server (same image, entrypoints/mcp-node.ts). OAuth access tokens and agent keys are
-  # checked in Postgres; it serves mcp.<base> (and the optional alternate host) only, refuses
-  # unlisted browser Origins, and bounds concurrency per token and per process. No outbound network and,
-  # by default, no object storage; compose.mcp-card-images.yml adds the bucket-scoped media access.
-  mcp:
-    <<: *backend-image
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-    entrypoint: ["/bin/sh", "/selfhost/runtime-env.sh"]
-    command: ["node", "dist/entrypoints/mcp-node.js"]
-    environment:
-      <<: [*runtime-env, *standalone-public-urls, *card-images-env]
-      # Only compose.mcp-card-images.yml turns card images on here (with storage); the base never does.
-      NIBOMO_MCP_CARD_IMAGES_ENABLED: "false"
-      # The deployment role card image admission and the AI usage report read.
-      NIBOMO_DEPLOYMENT: standalone
-      # The allowance the usage report states; the same value the API enforces (aiUsage/status.ts).
-      NIBOMO_STANDALONE_AI_MONTHLY_MESSAGES: ${NIBOMO_AI_MONTHLY_MESSAGES:-100}
-      PORT: "8082"
-      DB_USER: backend_app
-      DB_PASSWORD_FILE: /run/secrets/db_backend_password
-      AUTH_MODE: local
-      AWS_EC2_METADATA_DISABLED: "true"
-      # Primary host mcp.<base>; the OAuth issuer is https://auth.<base>.
-      MCP_BASE_DOMAIN: ${NIBOMO_BASE_DOMAIN:?}
-      MCP_ALTERNATE_HOST: ${NIBOMO_MCP_ALTERNATE_HOST:-}
-      MCP_ALLOWED_ORIGINS: ${NIBOMO_MCP_ALLOWED_ORIGINS:-}
-    secrets:
-      - db_backend_password
-    networks: [internal, app]
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8082/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
-      interval: 10s
-      timeout: 5s
-      retries: 6
-      start_period: 10s
-
-  # Durable chat worker (ai.chat_run_dispatches). Enabled only through compose.ai.yml, which
-  # supplies the operator's provider key; the wrapper adds both together.
+  # Durable chat worker (ai.chat_run_dispatches). It refuses to start without a funding source, so it
+  # runs only with the `ai` profile. With card images on and operator funding it also runs the card image
+  # job loop; the backend's in-process media promotion attaches each finished image.
   worker:
-    <<: *backend-image
+    <<: *private-start
     profiles: [ai]
+    build:
+      context: ../../apps/backend
+    restart: unless-stopped
     depends_on:
       migrate:
         condition: service_completed_successfully
       objectstore-init:
         condition: service_completed_successfully
-    entrypoint: ["/bin/sh", "/selfhost/runtime-env.sh"]
-    command: ["node", "dist/entrypoints/chat-worker-node.js"]
+    command: ["worker", "node", "dist/entrypoints/chat-worker-node.js"]
     environment:
-      <<: [*runtime-env, *standalone-backend-env]
-      DB_USER: backend_app
-      DB_PASSWORD_FILE: /run/secrets/db_backend_password
+      <<: [*media-storage, *openai, *card-images]
+      NIBOMO_DEPLOYMENT: standalone
+      NODE_ENV: production
       CHAT_WORKER_HEALTH_PORT: "8090"
       CHAT_WORKER_HEALTH_BIND_HOST: 127.0.0.1
     secrets:
       - db_backend_password
-      - objectstore_media_access_key
-      - objectstore_media_secret_key
-    networks: [internal, storage]
-    restart: unless-stopped
+      - objectstore_app_access_key
+      - objectstore_app_secret_key
+      - openai_api_key
+    volumes:
+      - ./start.sh:/selfhost/start.sh:ro
+    networks: [database, storage, egress]
     # SIGTERM stops leasing and drains in-flight runs within CHAT_WORKER_SHUTDOWN_GRACE_MS (30 s).
     stop_grace_period: 45s
     healthcheck:
-      # Ready only while dispatch polls keep reaching Postgres.
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8090/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
-      interval: 10s
-      timeout: 5s
-      retries: 6
+      <<: *healthcheck
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8090/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       start_period: 20s
-
-  # Scheduled media maintenance (entrypoints/media-maintenance-node.ts): generated-media promotion,
-  # orphaned-blob and released chat-file cleanup, multipart reconciliation. Not AI-gated: uploads and
-  # media exist without AI. Same DB role and bucket-scoped storage user as the API; one cycle at a time
-  # across processes (Postgres advisory lock). No published port, no outbound network.
-  media-maintenance:
-    <<: *backend-image
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-      objectstore-init:
-        condition: service_completed_successfully
-    entrypoint: ["/bin/sh", "/selfhost/runtime-env.sh"]
-    command: ["node", "dist/entrypoints/media-maintenance-node.js"]
-    environment:
-      <<: [*runtime-env, *standalone-backend-env]
-      DB_USER: backend_app
-      DB_PASSWORD_FILE: /run/secrets/db_backend_password
-      MEDIA_BLOB_CLEANUP_ENABLED: "true"
-      MEDIA_MAINTENANCE_HEALTH_PORT: "8091"
-      MEDIA_MAINTENANCE_HEALTH_BIND_HOST: 127.0.0.1
-    secrets:
-      - db_backend_password
-      - objectstore_media_access_key
-      - objectstore_media_secret_key
-    networks: [internal, storage]
-    restart: unless-stopped
-    # SIGTERM aborts the cycle and exits within MEDIA_MAINTENANCE_SHUTDOWN_GRACE_MS (20 s).
-    stop_grace_period: 30s
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8091/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
-      interval: 15s
-      timeout: 5s
-      retries: 6
-      start_period: 30s
 
   gateway:
     build:
       context: ../..
       dockerfile: infra/selfhost/Dockerfile.gateway
-    image: nibomo-selfhost-gateway:${NIBOMO_IMAGE_TAG:?set NIBOMO_IMAGE_TAG in .env}
+    restart: unless-stopped
     depends_on:
       auth:
         condition: service_healthy
       backend:
         condition: service_healthy
-      mcp:
-        condition: service_healthy
     environment:
-      NIBOMO_APP_HOST: ${NIBOMO_APP_HOST:?}
-      NIBOMO_API_HOST: ${NIBOMO_API_HOST:?}
-      NIBOMO_AUTH_HOST: ${NIBOMO_AUTH_HOST:?}
-      NIBOMO_MCP_HOST: ${NIBOMO_MCP_HOST:?}
-      NIBOMO_MCP_ALTERNATE_HOST: ${NIBOMO_MCP_ALTERNATE_HOST:-}
-      NIBOMO_MEDIA_HOST: ${NIBOMO_MEDIA_HOST:?}
-      NIBOMO_MEDIA_BUCKET: ${NIBOMO_MEDIA_BUCKET:?}
-      GATEWAY_TRUSTED_PROXIES: ${NIBOMO_GATEWAY_TRUSTED_PROXIES:-private_ranges}
-    ports:
-      # Loopback by default: put an existing TLS reverse proxy in front (docs/self-hosting.md).
-      - "${NIBOMO_GATEWAY_BIND:-127.0.0.1}:${NIBOMO_GATEWAY_PORT:-8088}:8080"
-    # storage: only for the signed media route to RustFS (Caddyfile).
-    networks: [app, edge, storage]
-    restart: unless-stopped
+      NIBOMO_BASE_DOMAIN: ${NIBOMO_BASE_DOMAIN}
+      MEDIA_BUCKET: *media-bucket
+    # Instance mode can move these (NIBOMO_GATEWAY_BIND, compose.gateway-bind.yml).
+    ports: ["80:80", "443:443"]
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    # The gateway cannot reach Postgres; storage is only for the signed media route.
+    networks:
+      app:
+        aliases:
+          - api.${NIBOMO_BASE_DOMAIN}
+      edge:
+      storage:
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/__gateway/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 6
+      <<: *healthcheck
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1/__gateway/health"]
 
 networks:
-  # Database network: Postgres, the migration job, auth, backend, mcp, worker and media-maintenance.
-  # No outbound route.
-  internal:
+  # Postgres and its clients. No outbound route.
+  database:
     internal: true
-  # Gateway to auth/backend/mcp only; the gateway cannot reach Postgres.
-  app:
-    internal: true
-  # RustFS and its clients (mcp only with compose.mcp-card-images.yml). No outbound route; RustFS is on
-  # no other network.
+  # RustFS and its clients. No outbound route.
   storage:
     internal: true
-  edge: {}
-  egress: {}
+  # Gateway to auth and backend. No outbound route.
+  app:
+    internal: true
+  # Published gateway ports.
+  edge:
+  # Outbound route for SMTP (auth) and the AI provider (backend, worker).
+  egress:
 
 volumes:
   pgdata:
   objectdata:
+  caddy_data:
+  caddy_config:
 
 secrets:
   db_owner_password:
-    file: ${NIBOMO_INSTANCE_DIR:?}/secrets/db_owner_password
+    file: ${NIBOMO_INSTANCE_DIR:-.}/secrets/db_owner_password
   db_backend_password:
-    file: ${NIBOMO_INSTANCE_DIR:?}/secrets/db_backend_password
+    file: ${NIBOMO_INSTANCE_DIR:-.}/secrets/db_backend_password
   db_auth_password:
-    file: ${NIBOMO_INSTANCE_DIR:?}/secrets/db_auth_password
+    file: ${NIBOMO_INSTANCE_DIR:-.}/secrets/db_auth_password
+  db_reporting_password:
+    file: ${NIBOMO_INSTANCE_DIR:-.}/secrets/db_reporting_password
   session_encryption_key:
-    file: ${NIBOMO_INSTANCE_DIR:?}/secrets/session_encryption_key
+    file: ${NIBOMO_INSTANCE_DIR:-.}/secrets/session_encryption_key
   backend_csrf_secret:
-    file: ${NIBOMO_INSTANCE_DIR:?}/secrets/backend_csrf_secret
-  local_auth_signing_key:
-    file: ${NIBOMO_INSTANCE_DIR:?}/secrets/local_auth_signing_key.pem
-  local_auth_public_key:
-    file: ${NIBOMO_INSTANCE_DIR:?}/secrets/local_auth_public_key.pem
-  oidc_signing_key:
-    file: ${NIBOMO_INSTANCE_DIR:?}/secrets/oidc_signing_key.pem
+    file: ${NIBOMO_INSTANCE_DIR:-.}/secrets/backend_csrf_secret
   chat_live_auth_secret:
-    file: ${NIBOMO_INSTANCE_DIR:?}/secrets/chat_live_auth_secret
-  smtp_password:
-    file: ${NIBOMO_INSTANCE_DIR:?}/secrets/smtp_password
+    file: ${NIBOMO_INSTANCE_DIR:-.}/secrets/chat_live_auth_secret
+  oidc_signing_key:
+    file: ${NIBOMO_INSTANCE_DIR:-.}/secrets/oidc_signing_key
+  local_auth_signing_key:
+    file: ${NIBOMO_INSTANCE_DIR:-.}/secrets/local_auth_signing_key
+  local_auth_public_key:
+    file: ${NIBOMO_INSTANCE_DIR:-.}/secrets/local_auth_public_key
   objectstore_root_access_key:
-    file: ${NIBOMO_INSTANCE_DIR:?}/secrets/objectstore_root_access_key
+    file: ${NIBOMO_INSTANCE_DIR:-.}/secrets/objectstore_root_access_key
   objectstore_root_secret_key:
-    file: ${NIBOMO_INSTANCE_DIR:?}/secrets/objectstore_root_secret_key
-  objectstore_media_access_key:
-    file: ${NIBOMO_INSTANCE_DIR:?}/secrets/objectstore_media_access_key
-  objectstore_media_secret_key:
-    file: ${NIBOMO_INSTANCE_DIR:?}/secrets/objectstore_media_secret_key
+    file: ${NIBOMO_INSTANCE_DIR:-.}/secrets/objectstore_root_secret_key
+  objectstore_app_access_key:
+    file: ${NIBOMO_INSTANCE_DIR:-.}/secrets/objectstore_app_access_key
+  objectstore_app_secret_key:
+    file: ${NIBOMO_INSTANCE_DIR:-.}/secrets/objectstore_app_secret_key
+  smtp_url:
+    environment: SMTP_URL
+  openai_api_key:
+    environment: OPENAI_API_KEY

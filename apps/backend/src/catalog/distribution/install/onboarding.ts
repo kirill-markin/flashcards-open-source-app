@@ -1,7 +1,8 @@
 import {
   establishOnboardingDemoMetadata,
 } from "../../../cards/onboardingDemo";
-import { appendLegacyEffortTag, normalizeCardMetadata } from "../../../cards/shared";
+import { appendLegacyEffortTag, monotonicCardTimestampSql, normalizeCardMetadata } from "../../../cards/shared";
+import type { CardStatus } from "../../../cards/status";
 import type { CardMetadata } from "../../../cards/types";
 import type { DatabaseExecutor } from "../../../database";
 import type { LegacyEffortLevel } from "../../../sync/contracts/legacyEffort";
@@ -15,6 +16,7 @@ type OnboardingCardRow = Readonly<{
   front_text: string;
   back_text: string;
   card_type: string;
+  status: CardStatus;
   metadata: CardMetadata;
   tags: ReadonlyArray<string>;
   effort_level: LegacyEffortLevel;
@@ -33,7 +35,7 @@ export async function loadCatalogInstallOnboardingStateInExecutor(
   // Tombstones prove prior content too; two rows already rule out an untouched onboarding shell.
   const result = await executor.query<OnboardingCardRow>(
     [
-      "SELECT card_id, front_text, back_text, card_type, metadata, tags, effort_level, deleted_at",
+      "SELECT card_id, front_text, back_text, card_type, metadata, tags, effort_level, deleted_at, status",
       "FROM content.cards WHERE workspace_id = $1 ORDER BY card_id LIMIT 2",
     ].join(" "),
     [workspaceId],
@@ -50,6 +52,7 @@ export async function loadCatalogInstallOnboardingStateInExecutor(
           frontText: card.front_text,
           backText: card.back_text,
           cardType: card.card_type,
+          status: card.status,
           tags: appendLegacyEffortTag(card.tags, card.effort_level),
         }).onboardingDemo?.wasEdited !== false
         || source !== null && (source.label !== null || source.author !== null || source.comment !== null
@@ -95,12 +98,14 @@ export async function tombstoneCatalogOnboardingDemoInExecutor(
   const operationId = `${input.operationIdPrefix}:onboarding-demo`;
   // This is onboarding disposal, not a person deleting authored content. Publish the ordinary
   // card tombstone without collecting a card_deleted authoring fact.
+  const { authoredAt, publishedAt } = monotonicCardTimestampSql("$1::timestamptz");
   const result = await executor.query<Readonly<{ client_updated_at: TimestampValue }>>(
     [
       "UPDATE content.cards",
-      "SET (deleted_at, client_updated_at) = (SELECT tombstone_at, tombstone_at FROM (",
-      "SELECT GREATEST($1::timestamptz, date_trunc('milliseconds', client_updated_at) + interval '1 millisecond') AS tombstone_at",
-      ") AS tombstone), last_modified_by_replica_id = $2, last_operation_id = $3, updated_at = now()",
+      `SET deleted_at = ${authoredAt}, client_updated_at = ${publishedAt},`,
+      `maintenance_snapshot_lww_at = NULLIF(${authoredAt}, ${publishedAt}),`,
+      `maintenance_snapshot_published_at = CASE WHEN ${authoredAt} < ${publishedAt} THEN ${publishedAt} END,`,
+      "last_modified_by_replica_id = $2, last_operation_id = $3, updated_at = now()",
       "WHERE workspace_id = $4 AND card_id = $5 AND deleted_at IS NULL RETURNING client_updated_at",
     ].join(" "),
     [input.clientUpdatedAt, input.lastModifiedByReplicaId, operationId, workspaceId, demoCardId],

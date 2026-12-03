@@ -1,7 +1,7 @@
 # AI through an operator-run OpenAI-compatible proxy (e.g. CLIProxyAPI) instead of api.openai.com.
-# compose.sh adds this file after compose.ai.yml only when the instance .env sets
+# compose.sh adds this file (with `--profile ai`) only when the instance .env sets
 # NIBOMO_AI_PROXY_BASE_URL; it requires NIBOMO_AI_PROVIDER=openai with personal keys refused, so the only
-# credential the proxy ever sees is secrets/openai_api_key (the proxy's client key, read from the file).
+# credential the proxy ever sees is OPENAI_API_KEY (the proxy's client key) from the instance .env.
 #
 # Backend and worker lose `egress` and join only `ai`, a project-internal network whose one other member
 # is `ai-relay`. The relay answers there under the proxy's hostname (so URL, Host and TLS name stay the
@@ -17,7 +17,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.ai-relay
-    image: nibomo-selfhost-ai-relay:${NIBOMO_IMAGE_TAG:?}
+    image: nibomo-selfhost-ai-relay:${NIBOMO_IMAGE_TAG:-local}
     environment:
       AI_RELAY_LISTEN_HOST: ${NIBOMO_AI_RELAY_HOST:?set by compose.sh from NIBOMO_AI_PROXY_BASE_URL}
       AI_RELAY_PORT: ${NIBOMO_AI_RELAY_PORT:?set by compose.sh from NIBOMO_AI_PROXY_BASE_URL}
@@ -38,14 +38,14 @@ services:
         condition: service_started
     environment:
       OPENAI_BASE_URL: ${NIBOMO_AI_PROXY_BASE_URL:?}
-    networks: !override [internal, app, storage, ai]
+    networks: !override [database, storage, app, ai]
   worker:
     depends_on:
       ai-relay:
         condition: service_started
     environment:
       OPENAI_BASE_URL: ${NIBOMO_AI_PROXY_BASE_URL:?}
-    networks: !override [internal, storage, ai]
+    networks: !override [database, storage, ai]
 
 networks:
   ai:

@@ -56,10 +56,11 @@ const roCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Temă",
-    subtitle: "Alege un aspect întunecat sau luminos pentru aplicație.",
+    subtitle: "Alege un aspect întunecat sau luminos ori urmează sistemul.",
     dark: "Întunecată",
     light: "Luminoasă",
-    premiumNote: "Tema luminoasă este inclusă în Premium. Alegerea ta salvată revine când Premium este activ.",
+    system: "Sistem",
+    premiumNote: "Opțiunile Luminoasă și Sistem sunt incluse în Premium. Alegerea ta salvată revine când Premium este activ.",
   },
   accentColorSettings: {
     title: "Culoare de accent",
@@ -903,6 +904,8 @@ const roCatalog: TranslationCatalog = {
     subtitle: "Descarcă un pachet portabil pentru acest spațiu de lucru.",
     workspaceUnavailable: "Spațiul de lucru nu este disponibil",
     ankiDeckNameLabel: "Numele pachetului de cărți",
+    ankiIncludeStudyProgress: "Include progresul în învățare",
+    ankiIncludeStudyProgressDescription: "Exportă programul și istoricul recapitulărilor.",
     ankiEmptySelection: "Nu există fișe de exportat. Schimbă etichetele selectate sau adaugă fișe.",
     packageDescription: "Previzualizează fișele active, metadatele, etichetele și fișierele media referite înainte de descărcare.",
     packageExportSuccess: "Descărcarea {{filename}} a început.",
@@ -948,7 +951,7 @@ const roCatalog: TranslationCatalog = {
       start: "Pornește importul",
       invalidFile: "„{{file}}” nu este un export {{source}} utilizabil. Alege un fișier {{formats}} care nu este gol.",
       otherInvalidFile: "„{{file}}” nu este un fișier acceptat. Alege un fișier {{formats}} care nu este gol.",
-      fileTooLarge: "„{{file}}” depășește {{limit}} MiB. Alege un export mai mic.",
+      fileTooLarge: "„{{file}}” depășește {{limit}} MB. Alege un export mai mic.",
       request: "Importă fișele din {{source}} în acest spațiu de lucru.",
       otherRequest: "Importă fișele din fișierele atașate în acest spațiu de lucru.",
       chatChanged: "Chatul activ s-a schimbat. Revino în bibliotecă și pornește din nou importul.",
@@ -1356,6 +1359,10 @@ const roCatalog: TranslationCatalog = {
     title: "Fișe",
   },
   cardForm: {
+    status: {
+      active: "Activ",
+      suspended: "Suspendat",
+    },
     actions: {
       back: "Înapoi",
       delete: "Șterge fișa",
@@ -1559,6 +1566,8 @@ const roCatalog: TranslationCatalog = {
       attachmentsTooMany: "Un mesaj din chatul AI poate include cel mult {{limit}} fișiere și imagini. Trimite restul într-un alt mesaj.",
       microphoneUnavailable: "Înregistrarea cu microfonul nu este disponibilă în acest browser.",
     },
+    catalogDraftWaiting: "Cererea ta din catalog este în așteptare. Trimite sau șterge această ciornă pentru a o deschide.",
+    catalogTopicPrompt: "Creează un pachet de fișe de studiu despre {{topic}}.",
     composerPlaceholder: "Întreabă despre fișe, istoricul recapitulărilor sau atașează notițe...",
     currentChatRecovered: "Acest chat a fost înlocuit cu unul mai nou. Mesajul tău este încă în caseta de text — trimite-l din nou.",
     customInstructions: {

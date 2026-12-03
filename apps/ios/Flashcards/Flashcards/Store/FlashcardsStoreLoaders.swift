@@ -202,12 +202,14 @@ struct WidgetSnapshotDatabaseRead: Sendable {
     let upcomingDueAt: [Date]
     let upcomingDueDayCounts: [Int]
     let reviewHeadCards: [Card]
+    let presentedReviewCard: Card?
 }
 
 func loadWidgetSnapshotDatabaseReadInBackground(
     databaseURL: URL,
     workspaceId: String,
     reviewFilter: ReviewFilter,
+    presentedReviewCardId: String?,
     reviewHeadLimit: Int,
     upcomingDueLimit: Int,
     upcomingDueDayBoundaries: [Date],
@@ -229,6 +231,14 @@ func loadWidgetSnapshotDatabaseReadInBackground(
                     now: now,
                     limit: reviewHeadLimit
                 ).seedReviewQueue
+                let presentedReviewCard = try presentedReviewCardId.flatMap { cardId in
+                    try database.cardStore.loadEligibleReviewCard(
+                        workspaceId: workspaceId,
+                        cardId: cardId,
+                        reviewQueryDefinition: resolvedReviewQuery.queryDefinition,
+                        now: now
+                    )
+                }
                 return WidgetSnapshotDatabaseRead(
                     dueCount: try database.loadWorkspaceReviewDueBadgeSnapshot(workspaceId: workspaceId, now: now).dueCount,
                     newCount: try database.loadWorkspaceReviewNewCount(workspaceId: workspaceId),
@@ -243,7 +253,8 @@ func loadWidgetSnapshotDatabaseReadInBackground(
                         reviewQueryDefinition: .allCards,
                         intervalBoundaries: upcomingDueDayBoundaries
                     ),
-                    reviewHeadCards: reviewHeadCards
+                    reviewHeadCards: reviewHeadCards,
+                    presentedReviewCard: presentedReviewCard
                 )
             }
         }
@@ -332,6 +343,24 @@ func loadProgressReviewedAtClientSourcesInBackground(
             }
         }
     }.value
+}
+
+func loadPendingCardMaintenanceRefreshInBackground(
+    databaseURL: URL,
+    workspaceId: String
+) async -> Result<PendingCardMaintenanceRefresh?, Error> {
+    let task = Task.detached(priority: .utility) { () throws -> PendingCardMaintenanceRefresh? in
+        try Task.checkCancellation()
+        let core = try DatabaseCore(readOnlyDatabaseURL: databaseURL)
+        let pending = try OutboxStore(core: core).pendingCardMaintenanceRefresh(workspaceId: workspaceId)
+        try core.close()
+        return pending
+    }
+    return await withTaskCancellationHandler {
+        await task.result
+    } onCancel: {
+        task.cancel()
+    }
 }
 
 func loadWorkspaceTagCountInBackground(

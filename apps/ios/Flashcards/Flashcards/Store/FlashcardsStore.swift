@@ -66,6 +66,7 @@ final class FlashcardsStore {
     }
     @ObservationIgnored let storageFullEpisode: StorageFullEpisode
     var preservedGuestWorkspaceLink: PreservedGuestWorkspaceLink? = nil
+    var cloudServerIdentityRevision: UUID = UUID()
     var firstReviewOnboardingCompleted: Bool? = nil
     var accountPreferences: AccountPreferences
     var pendingAccentColor: PendingAccountAccentColor? = nil
@@ -99,7 +100,10 @@ final class FlashcardsStore {
     var isReviewHeadLoading: Bool
     var isReviewCountsLoading: Bool
     var isReviewQueueChunkLoading: Bool
-    var progressSnapshot: ProgressSnapshot?
+    var progressScreenSnapshot: ProgressScreenSnapshot?
+    var progressSnapshot: ProgressSnapshot? {
+        self.progressScreenSnapshot?.progress
+    }
     #if !targetEnvironment(macCatalyst)
     /// The Progress history the Home Screen widgets show: the Progress screen's snapshot when it publishes, otherwise
     /// one built from the Review streak badge's render, which `progressSnapshot` deliberately skips.
@@ -195,6 +199,7 @@ final class FlashcardsStore {
     /// `applySyncResultWithoutBlockingReset`. See docs/fsrs-scheduling-logic.md#non-blocking-review.
     @ObservationIgnored var hasUnrebuiltSyncWrites: Bool = false
     @ObservationIgnored var executingCardMaintenanceWorkspaceIds: Set<String> = []
+    @ObservationIgnored var cardMaintenanceRefreshGeneration = UUID()
 
     @ObservationIgnored let database: LocalDatabase?
     @ObservationIgnored let dependencies: FlashcardsStoreDependencies
@@ -278,6 +283,9 @@ final class FlashcardsStore {
     /// What the app last handed the Home Screen widget in this process; see `FlashcardsStore+WidgetSnapshot`.
     @ObservationIgnored var lastWrittenWidgetSnapshot: WidgetSnapshot? = nil
     @ObservationIgnored var widgetSnapshotRequestSequence: Int = 0
+    #if !targetEnvironment(macCatalyst)
+    @ObservationIgnored var remoteCardRefreshAwaitingWidget: (database: LocalDatabase, workspaceId: String, token: String)?
+    #endif
     @ObservationIgnored var progressSnapshotPublishedClientRevision: Int?
     @ObservationIgnored var progressObservedScopeKey: ProgressScopeKey?
     @ObservationIgnored var progressErrorState: ProgressErrorState
@@ -311,6 +319,7 @@ final class FlashcardsStore {
     @ObservationIgnored var progressLeaderboardPublishedClientRevision: Int?
     @ObservationIgnored var progressStreakLeaderboardPublishedClientRevision: Int?
     @ObservationIgnored var progressReviewScheduleLocalRevision: Int
+    @ObservationIgnored var progressReviewScheduleObservedChangeTokens: [String: String] = [:]
     @ObservationIgnored var progressReviewedAtClientCache: ProgressReviewedAtClientCacheEntry?
     @ObservationIgnored var progressReviewScheduleLocalCache: ProgressReviewScheduleLocalCacheEntry?
     @ObservationIgnored var capturedTechnicalErrorCaptureContextIDs: Set<String>
@@ -552,7 +561,7 @@ final class FlashcardsStore {
         self.isReviewHeadLoading = initialReviewPublishedState.isReviewHeadLoading
         self.isReviewCountsLoading = initialReviewPublishedState.isReviewCountsLoading
         self.isReviewQueueChunkLoading = initialReviewPublishedState.isReviewQueueChunkLoading
-        self.progressSnapshot = nil
+        self.progressScreenSnapshot = nil
         self.reviewScheduleSnapshot = nil
         self.progressLeaderboardSnapshot = nil
         self.progressStreakLeaderboardSnapshot = nil

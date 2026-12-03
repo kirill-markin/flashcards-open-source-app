@@ -453,6 +453,17 @@ enum class AnalyticsDroppedReason(val wireValue: String) {
     REJECTED(wireValue = "rejected")
 }
 
+enum class AnalyticsChatAttachmentSendRejection(val wireValue: String) {
+    TOO_MANY_ATTACHMENTS(wireValue = "too_many_attachments"),
+    IMAGES_TOO_LARGE(wireValue = "images_too_large")
+}
+
+enum class AnalyticsChatFileUploadOutcome(val wireValue: String) {
+    UPLOADED(wireValue = "uploaded"),
+    SELECTION_FAILED(wireValue = "selection_failed"),
+    UPLOAD_FAILED(wireValue = "upload_failed")
+}
+
 /**
  * The two property value kinds the server catalog accepts from this client: an exact allowlisted
  * string, and an integer greater than or equal to zero.
@@ -461,6 +472,7 @@ sealed interface AnalyticsPropertyValue {
     data class Text(val value: String) : AnalyticsPropertyValue
 
     data class Count(val value: Int) : AnalyticsPropertyValue
+    data class Bytes(val value: Long) : AnalyticsPropertyValue
 }
 
 sealed interface AnalyticsEvent {
@@ -874,6 +886,30 @@ sealed interface AnalyticsEvent {
         )
     }
 
+    data class ChatAttachmentSendRejected(
+        val reason: AnalyticsChatAttachmentSendRejection,
+        override val screen: AnalyticsSurface
+    ) : AnalyticsEvent {
+        override val eventName: String = "chat_attachment_send_rejected"
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "reason" to AnalyticsPropertyValue.Text(value = reason.wireValue)
+        )
+    }
+
+    data class ChatFileUploadAttempted(
+        val outcome: AnalyticsChatFileUploadOutcome,
+        val sizeBytes: Long?,
+        override val screen: AnalyticsSurface
+    ) : AnalyticsEvent {
+        override val eventName: String = "chat_file_upload_attempted"
+        override val properties: Map<String, AnalyticsPropertyValue> = buildMap {
+            put("outcome", AnalyticsPropertyValue.Text(value = outcome.wireValue))
+            if (sizeBytes != null) {
+                put("size_bytes", AnalyticsPropertyValue.Bytes(value = sizeBytes))
+            }
+        }
+    }
+
     /**
      * One reminder WorkManager accepted, reported once per distinct scheduled notification.
      *
@@ -1120,6 +1156,14 @@ sealed interface AnalyticsEvent {
         override val eventName: String = "sync_failed"
         override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
             "reason" to AnalyticsPropertyValue.Text(value = reason.wireValue)
+        )
+    }
+
+    data class CatalogAiDeckClicked(val resultCount: Int) : AnalyticsEvent {
+        override val screen: AnalyticsSurface = AnalyticsSurface.CATALOG
+        override val eventName: String = "catalog_ai_deck_clicked"
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "result_count" to AnalyticsPropertyValue.Count(value = resultCount)
         )
     }
 

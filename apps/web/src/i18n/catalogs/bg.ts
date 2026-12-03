@@ -56,10 +56,11 @@ const bgCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Тема",
-    subtitle: "Изберете тъмен или светъл вид на приложението.",
+    subtitle: "Изберете тъмен или светъл вид или следвайте системата.",
     dark: "Тъмна",
     light: "Светла",
-    premiumNote: "Светлата тема е включена в Premium. Запазеният ви избор се връща, когато Premium е активен.",
+    system: "Системна",
+    premiumNote: "Опциите „Светла“ и „Системна“ са включени в Premium. Запазеният ви избор се връща, когато Premium е активен.",
   },
   accentColorSettings: {
     title: "Акцентен цвят",
@@ -895,6 +896,8 @@ const bgCatalog: TranslationCatalog = {
     subtitle: "Изтеглете преносим пакет за това работно пространство.",
     workspaceUnavailable: "Работното пространство е недостъпно",
     ankiDeckNameLabel: "Име на тестето",
+    ankiIncludeStudyProgress: "Включване на напредъка в ученето",
+    ankiIncludeStudyProgressDescription: "Експортира графика и историята на преговорите.",
     ankiEmptySelection: "Няма карти за експортиране. Изберете други етикети или добавете карти.",
     packageDescription: "Прегледайте активните карти, метаданните, етикетите и посочената мултимедия преди изтегляне.",
     packageExportSuccess: "Изтеглянето на {{filename}} започна.",
@@ -940,7 +943,7 @@ const bgCatalog: TranslationCatalog = {
       start: "Започнете импортирането",
       invalidFile: "„{{file}}“ не е използваем файл за експорт от {{source}}. Изберете непразен файл {{formats}}.",
       otherInvalidFile: "„{{file}}“ не е поддържан файл. Изберете непразен файл {{formats}}.",
-      fileTooLarge: "Размерът на „{{file}}“ надхвърля {{limit}} MiB. Изберете по-малък файл за експорт.",
+      fileTooLarge: "Размерът на „{{file}}“ надхвърля {{limit}} MB. Изберете по-малък файл за експорт.",
       request: "Импортирай картите от {{source}} в това работно пространство.",
       otherRequest: "Импортирай картите от прикачените файлове в това работно пространство.",
       chatChanged: "Активният чат се промени. Върнете се в библиотеката и започнете импортирането отново.",
@@ -1347,6 +1350,10 @@ const bgCatalog: TranslationCatalog = {
     title: "Карти",
   },
   cardForm: {
+    status: {
+      active: "Активна",
+      suspended: "Спряна",
+    },
     actions: {
       back: "Назад",
       delete: "Изтриване на карта",
@@ -1548,6 +1555,8 @@ const bgCatalog: TranslationCatalog = {
       attachmentsTooMany: "Едно съобщение в ИИ чата може да съдържа до {{limit}} файла и изображения. Изпратете останалите в друго съобщение.",
       microphoneUnavailable: "Записът от микрофона е недостъпен в този браузър.",
     },
+    catalogDraftWaiting: "Заявката ти от каталога изчаква. Изпрати или изчисти тази чернова, за да я отвориш.",
+    catalogTopicPrompt: "Създай тесте флашкарти на тема {{topic}}.",
     composerPlaceholder: "Питайте за карти, история на преговорите или прикачете бележки...",
     currentChatRecovered: "Този чат беше заменен с по-нов. Съобщението ви е още в полето — изпратете го отново.",
     customInstructions: {

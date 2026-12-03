@@ -2,6 +2,10 @@ package com.flashcardsopensourceapp.feature.ai.runtime
 
 import com.flashcardsopensourceapp.core.observability.AppObservability
 import com.flashcardsopensourceapp.core.observability.analytics.Analytics
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsChatFileUploadOutcome
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
+import com.flashcardsopensourceapp.feature.ai.input.AiChatDocumentSelectionException
 import com.flashcardsopensourceapp.data.local.model.ai.AiImportTarget
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatAttachment
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatComposerSuggestion
@@ -29,6 +33,7 @@ import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canApplyAiCom
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canEditAiDraft
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canEditAiDraftText
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canManageAiDraftAttachments
+import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canOpenFreshAiCatalogDeckDraft
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canPrepareAiDraftInComposerPhase
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.runtimeKey
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.shouldBootstrapConversation
@@ -199,6 +204,16 @@ internal class AiChatRuntime(
         persistCurrentDraft()
     }
 
+    fun acknowledgeComposerFocusRequest(version: Long) {
+        runtimeStateMutable.update { state ->
+            if (state.pendingComposerFocusRequestVersion == version) {
+                state.copy(pendingComposerFocusRequestVersion = null)
+            } else {
+                state
+            }
+        }
+    }
+
     fun applyComposerSuggestion(suggestion: AiChatComposerSuggestion) {
         if (canApplyAiComposerSuggestion(state = runtimeStateMutable.value).not()) {
             return
@@ -277,10 +292,20 @@ internal class AiChatRuntime(
                 if (context.activeAttachmentImportJob !== importJob) {
                     return@launch
                 }
+                val selection = error as? AiChatDocumentSelectionException
+                if (selection != null) {
+                    context.analytics.track(
+                        event = AnalyticsEvent.ChatFileUploadAttempted(
+                            outcome = AnalyticsChatFileUploadOutcome.SELECTION_FAILED,
+                            sizeBytes = selection.sizeBytes,
+                            screen = AnalyticsSurface.AI
+                        )
+                    )
+                }
                 showAlert(
                     alert = aiAttachmentImportAlert(
                         capability = AccessCapability.FILES,
-                        error = error,
+                        error = selection?.failure ?: error,
                         textProvider = context.textProvider
                     )
                 )
@@ -393,6 +418,23 @@ internal class AiChatRuntime(
             return false
         }
 
+        if (prefill is AiEntryPrefill.CatalogDeck) {
+            val accessContext = context.activeAccessContext ?: return false
+            if (
+                currentState.loadedAccessKey != accessContext.runtimeKey() ||
+                shouldPrepareGuestAccess(accessContext = accessContext, hasConsent = context.hasConsent()) ||
+                canOpenFreshAiCatalogDeckDraft(state = currentState).not()
+            ) {
+                return false
+            }
+            startFreshConversation(
+                draftMessage = aiEntryPrefillPrompt(prefill = prefill, textProvider = context.textProvider),
+                pendingAttachments = emptyList(),
+                shouldFocusComposer = true
+            )
+            return true
+        }
+
         if (currentState.importRequest != null) {
             showErrorMessage(message = context.textProvider.entryPrefillRequiresNewChat)
             return true
@@ -401,13 +443,14 @@ internal class AiChatRuntime(
             return false
         }
 
+        val composerFocusRequestVersion = context.nextComposerFocusRequestVersion()
         runtimeStateMutable.update { state ->
             state.copy(
                 draftMessage = aiEntryPrefillPrompt(
                     prefill = prefill,
                     textProvider = context.textProvider
                 ),
-                focusComposerRequestVersion = state.focusComposerRequestVersion + 1L,
+                pendingComposerFocusRequestVersion = composerFocusRequestVersion,
                 activeAlert = null,
                 errorMessage = ""
             )
@@ -524,10 +567,11 @@ internal class AiChatRuntime(
         )
 
         if (currentState.composerPhase == AiComposerPhase.RUNNING) {
+            val composerFocusRequestVersion = context.nextComposerFocusRequestVersion()
             runtimeStateMutable.update { state ->
                 state.copy(
                     pendingAttachments = state.pendingAttachments + pendingCardAttachment,
-                    focusComposerRequestVersion = state.focusComposerRequestVersion + 1L,
+                    pendingComposerFocusRequestVersion = composerFocusRequestVersion,
                     activeAlert = null,
                     errorMessage = ""
                 )
@@ -576,11 +620,12 @@ internal class AiChatRuntime(
             return AiCardHandoffResult.APPLIED
         }
 
+        val composerFocusRequestVersion = context.nextComposerFocusRequestVersion()
         runtimeStateMutable.update { state ->
             state.copy(
                 draftMessage = "",
                 pendingAttachments = listOf(pendingCardAttachment),
-                focusComposerRequestVersion = state.focusComposerRequestVersion + 1L,
+                pendingComposerFocusRequestVersion = composerFocusRequestVersion,
                 activeAlert = null,
                 errorMessage = ""
             )
@@ -619,12 +664,15 @@ internal class AiChatRuntime(
         if (hasConsent().not()) {
             return
         }
-        if (runtimeStateMutable.value.workspaceId == null) {
+        val currentState = runtimeStateMutable.value
+        if (currentState.workspaceId == null) {
             return
         }
 
-        if (runtimeStateMutable.value.guestAccessPreparationError != null &&
-            shouldPrepareGuestAccess(accessContext = context.activeAccessContext, hasConsent = true)
+        if (
+            currentState.conversationBootstrapState != AiConversationBootstrapState.FAILED
+            && currentState.guestAccessPreparationError != null
+            && shouldPrepareGuestAccess(accessContext = context.activeAccessContext, hasConsent = true)
         ) {
             lifecycleCoordinator.warmUpLinkedSessionIfNeeded(resumeDiagnostics = null)
             return

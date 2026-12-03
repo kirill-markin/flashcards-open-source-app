@@ -496,7 +496,8 @@ final class ProgressReviewSchedulePendingOverlayTests: ProgressStoreTestCase {
                 generatedAt: "2026-04-18T11:59:00.000Z"
             ),
             storedAt: "2026-04-18T11:59:00.000Z",
-            requiresRefresh: false
+            requiresRefresh: false,
+            changeTokens: [:]
         )
         try context.store.persistReviewScheduleServerBase(serverBase: staleServerBase)
         context.store.progressReviewScheduleServerBaseCache = context.store.loadPersistedReviewScheduleServerBase(
@@ -581,7 +582,8 @@ final class ProgressReviewSchedulePendingOverlayTests: ProgressStoreTestCase {
                 generatedAt: "2026-04-18T11:59:00.000Z"
             ),
             storedAt: "2026-04-18T11:59:00.000Z",
-            requiresRefresh: true
+            requiresRefresh: true,
+            changeTokens: [:]
         )
         try context.store.persistReviewScheduleServerBase(serverBase: dirtyServerBase)
         context.store.progressReviewScheduleServerBaseCache = dirtyServerBase
@@ -692,6 +694,132 @@ final class ProgressReviewSchedulePendingOverlayTests: ProgressStoreTestCase {
         XCTAssertEqual(0, reviewScheduleCount(snapshot: reviewScheduleSnapshot, key: .today))
         XCTAssertEqual(1, reviewScheduleCount(snapshot: reviewScheduleSnapshot, key: .days1To7))
         XCTAssertTrue(context.store.progressReviewScheduleServerBaseCache?.requiresRefresh ?? false)
+    }
+
+    @MainActor
+    func testVerifiedOverlayTracksOfflineSuspensionAfterPartialAcknowledgement() async throws {
+        let fixture = try await self.makeReviewScheduleBucketMoveFixture(localCoverage: .userWide)
+        defer { fixture.context.tearDown() }
+        let store = fixture.context.store
+        let outbox = fixture.database.outboxStore
+        let second = try self.addNewReviewScheduleCard(database: fixture.database, workspaceId: fixture.workspaceId)
+        let third = try self.addNewReviewScheduleCard(database: fixture.database, workspaceId: fixture.workspaceId)
+        let setup = try fixture.database.loadOutboxEntries(workspaceId: fixture.workspaceId, limit: Int.max)
+        try fixture.database.deleteOutboxEntries(operationIds: setup.map(\.operationId))
+        fixture.context.cloudSyncService.serverReviewSchedule = makeTestReviewSchedule(
+            timeZone: fixture.requestRange.timeZone,
+            countsByBucketKey: [.today: 1, .new: 2],
+            generatedAt: "2026-04-18T12:00:00.000Z"
+        )
+        let session = try XCTUnwrap(store.activeProgressCloudSession(scopeKey: fixture.progressScopeKey))
+        await store.refreshProgressReviewScheduleServerBase(scopeKey: fixture.scheduleScopeKey, linkedSession: session)
+
+        for (card, status) in [(fixture.card, CardStatus.suspended), (second, .suspended), (fixture.card, .active)] {
+            _ = try fixture.database.editCard(
+                workspaceId: fixture.workspaceId, cardId: card.cardId,
+                patch: CardEditorPatch(front: nil, back: nil, tags: nil, status: status),
+                mediaAssetIdsReadyForUpload: []
+            )
+        }
+        store.handleReviewScheduleLocalCardStateDidChange(now: fixture.now)
+        XCTAssertEqual(store.reviewScheduleSnapshot?.schedule.totalCards, 2)
+        XCTAssertEqual(store.reviewScheduleSnapshot?.usesUserWideLocalOverlay, true)
+        let reopenedBase = try XCTUnwrap(store.loadPersistedReviewScheduleServerBase(scopeKey: fixture.scheduleScopeKey))
+        XCTAssertTrue(reopenedBase.hasValidatedLocalOverlay)
+        store.reviewScheduleSnapshot = nil
+        store.progressReviewScheduleServerBaseCache = reopenedBase
+
+        let first = try XCTUnwrap(fixture.database.loadOutboxEntries(workspaceId: fixture.workspaceId, limit: 1).first)
+        try fixture.database.core.inTransaction {
+            try fixture.database.deleteOutboxEntries(operationIds: [first.operationId])
+            try outbox.rebasePendingCardReviewEligibility(
+                workspaceId: fixture.workspaceId, cardId: fixture.card.cardId, isReviewable: false
+            )
+            try fixture.database.workspaceSyncStateStore.recordReviewScheduleChange(workspaceId: fixture.workspaceId)
+        }
+        _ = try fixture.database.editCard(
+            workspaceId: fixture.workspaceId, cardId: third.cardId,
+            patch: CardEditorPatch(front: nil, back: nil, tags: nil, status: .suspended),
+            mediaAssetIdsReadyForUpload: []
+        )
+        store.handleReviewScheduleLocalCardStateDidChange(now: fixture.now)
+        XCTAssertEqual(store.reviewScheduleSnapshot?.schedule.totalCards, 1)
+        XCTAssertEqual(store.reviewScheduleSnapshot?.usesUserWideLocalOverlay, true)
+        XCTAssertEqual(store.progressReviewScheduleServerBaseCache?.serverBase.totalCards, 3)
+
+        try fixture.database.workspaceSyncStateStore.requireCardStatusHydration(workspaceId: fixture.workspaceId)
+        try store.publishReviewScheduleSnapshot(scopeKey: fixture.scheduleScopeKey)
+        XCTAssertEqual(store.reviewScheduleSnapshot?.schedule.totalCards, 3)
+        XCTAssertEqual(store.progressReviewScheduleServerBaseCache?.hasValidatedLocalOverlay, false)
+    }
+
+    @MainActor
+    func testUnreconciledLocalTotalDoesNotBecomeValidWhenServerScheduleIsStale() async throws {
+        let fixture = try await self.makeReviewScheduleBucketMoveFixture(localCoverage: .userWide)
+        defer { fixture.context.tearDown() }
+        let store = fixture.context.store
+        let setup = try fixture.database.loadOutboxEntries(workspaceId: fixture.workspaceId, limit: Int.max)
+        try fixture.database.deleteOutboxEntries(operationIds: setup.map(\.operationId))
+        fixture.context.cloudSyncService.serverReviewSchedule = makeTestReviewSchedule(
+            timeZone: fixture.requestRange.timeZone,
+            countsByBucketKey: [.today: 3],
+            generatedAt: "2026-04-18T12:00:00.000Z"
+        )
+        let session = try XCTUnwrap(store.activeProgressCloudSession(scopeKey: fixture.progressScopeKey))
+        await store.refreshProgressReviewScheduleServerBase(scopeKey: fixture.scheduleScopeKey, linkedSession: session)
+
+        try fixture.database.workspaceSyncStateStore.recordReviewScheduleChange(workspaceId: fixture.workspaceId)
+        store.handleReviewScheduleLocalCardStateDidChange(now: fixture.now)
+        XCTAssertEqual(store.reviewScheduleSnapshot?.schedule.totalCards, 3)
+        XCTAssertEqual(store.progressReviewScheduleServerBaseCache?.hasValidatedLocalOverlay, false)
+
+        _ = try fixture.database.editCard(
+            workspaceId: fixture.workspaceId, cardId: fixture.card.cardId,
+            patch: CardEditorPatch(front: nil, back: nil, tags: nil, status: .suspended),
+            mediaAssetIdsReadyForUpload: []
+        )
+        store.handleReviewScheduleLocalCardStateDidChange(now: fixture.now)
+        XCTAssertEqual(store.reviewScheduleSnapshot?.schedule.totalCards, 3)
+        XCTAssertEqual(store.reviewScheduleSnapshot?.usesUserWideLocalOverlay, false)
+    }
+
+    @MainActor
+    func testRetainedReviewTokenDoesNotInvalidateRefreshedProgressOnLaterSync() async throws {
+        let fixture = try await self.makeReviewScheduleBucketMoveFixture(localCoverage: .userWide)
+        defer { fixture.context.tearDown() }
+        let store = fixture.context.store
+        let service = fixture.context.cloudSyncService
+        let syncState = fixture.database.workspaceSyncStateStore
+        let trigger = CloudSyncTrigger(
+            source: .polling, now: fixture.now, extendsFastPolling: false, allowsVisibleChangeBanner: false,
+            surfacesGlobalErrorMessage: false, capturesTechnicalFailures: false
+        )
+
+        try syncState.markRemoteCardRefreshPending(workspaceId: fixture.workspaceId, reviewScheduleImpact: true)
+        let token = try XCTUnwrap(syncState.pendingRemoteCardRefreshToken(workspaceId: fixture.workspaceId))
+        let initialCallCount = service.loadProgressReviewScheduleCallCount
+        service.loadProgressReviewScheduleError = URLError(.notConnectedToInternet)
+        await store.handleProgressSyncCompletion(now: fixture.now, syncResult: .noChanges)
+        XCTAssertEqual(service.loadProgressReviewScheduleCallCount, initialCallCount + 1)
+        XCTAssertTrue(store.shouldRefreshProgressReviewSchedule(scopeKey: fixture.scheduleScopeKey))
+
+        service.loadProgressReviewScheduleError = nil
+        service.serverReviewSchedule = makeTestReviewSchedule(
+            timeZone: fixture.requestRange.timeZone, countsByBucketKey: [.today: 2],
+            generatedAt: "2026-04-18T12:01:00.000Z"
+        )
+        await store.handleProgressSyncCompletion(now: fixture.now, syncResult: .noChanges)
+        XCTAssertEqual(service.loadProgressReviewScheduleCallCount, initialCallCount + 2)
+        XCTAssertEqual(store.reviewScheduleSnapshot?.schedule.totalCards, 2)
+        XCTAssertEqual(store.reviewScheduleSnapshot?.sourceState, .serverBase)
+        XCTAssertEqual(try syncState.pendingRemoteCardRefreshToken(workspaceId: fixture.workspaceId), token)
+
+        try syncState.markRemoteCardRefreshPending(workspaceId: fixture.workspaceId, reviewScheduleImpact: false)
+        try await store.applySyncResultWithoutBlockingReset(syncResult: .noChanges, now: fixture.now, trigger: trigger)
+        XCTAssertEqual(service.loadProgressReviewScheduleCallCount, initialCallCount + 2)
+        XCTAssertEqual(store.reviewScheduleSnapshot?.schedule.totalCards, 2)
+        XCTAssertEqual(store.reviewScheduleSnapshot?.sourceState, .serverBase)
+        XCTAssertFalse(store.shouldRefreshProgressReviewSchedule(scopeKey: fixture.scheduleScopeKey))
     }
 
     @MainActor
@@ -812,7 +940,10 @@ final class ProgressReviewSchedulePendingOverlayTests: ProgressStoreTestCase {
             workspaceId: fixture.workspaceId,
             limit: Int.max
         )
-        try fixture.database.deleteOutboxEntries(operationIds: outboxEntries.map(\.operationId))
+        try fixture.database.core.inTransaction {
+            try fixture.database.deleteOutboxEntries(operationIds: outboxEntries.map(\.operationId))
+            try fixture.database.workspaceSyncStateStore.recordReviewScheduleChange(workspaceId: fixture.workspaceId)
+        }
         if allowsImmediateRefresh == false {
             fixture.context.store.updateCurrentVisibleTab(tab: .library)
         }

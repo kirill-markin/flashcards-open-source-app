@@ -21,7 +21,7 @@ test("generated-media promotion schedule also runs bounded media-blob cleanup", 
     "flashcards-open-source-app-generated-media-promotion",
   );
   const handlerSource = readSource(
-    "../../apps/backend/src/entrypoints/scheduledJobs/lambda-generated-media-promotion.ts",
+    "../../apps/backend/src/entrypoints/scheduledJobs/generatedMediaPromotion.ts",
   );
   assert.match(handlerSource, /mediaBlobCleanupMaximumCandidates = 5/u);
   assert.match(handlerSource, /mediaBlobCleanupLeaseDurationMs = 60_000/u);

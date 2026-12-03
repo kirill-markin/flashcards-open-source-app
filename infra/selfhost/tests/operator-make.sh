@@ -26,13 +26,14 @@ chmod 0755 "$WORK/bin/docker"
 export PATH="$WORK/bin:$PATH"
 unset INSTANCE SERVICES FOLLOW MAKEFLAGS
 
-# A recording fake of a selfhost script; `setup.sh --check` exits with the code in $WORK/check_rc.
+# A recording fake of a selfhost script (POSIX: make runs setup.sh with sh); `setup.sh --check` exits
+# with the code in $WORK/check_rc.
 fake_script() {
   cat > "$1" <<EOF
-#!/usr/bin/env bash
+#!/bin/sh
 { printf '%s' "\$(basename "\$0")"; printf ' %s' "\$@"; echo; } >> '$LOG'
 env | grep -E '^(NIBOMO_|COMPOSE_|DOTENV_SENTINEL)' >> '$ENVLOG' || true
-if [[ "\$(basename "\$0")" == setup.sh && "\${1:-}" == --check ]]; then exit "\$(cat '$WORK/check_rc')"; fi
+if [ "\$(basename "\$0")" = setup.sh ] && [ "\${1:-}" = --check ]; then exit "\$(cat '$WORK/check_rc')"; fi
 exit 0
 EOF
 }
@@ -59,20 +60,21 @@ calls_are() { [[ "$(cat "$LOG")" == "$1" ]]; }
 D="$WORK/deploy"               # deployment root with fake scripts
 make_checkout "$D/sourc"
 printf 'DOTENV_SENTINEL=1\nNIBOMO_FROM_DOTENV=1\n' > "$D/.env"
-DEF=/opt/docker/containers/nibomo
 
 reset; run "$D" -f sourc/Makefile selfhost-help
 check "help exits 0 and names every target" bash -c '[[ $0 == 0 ]] && grep -q selfhost-up "$1" && grep -q selfhost-logs "$1"' "$rc" "$WORK/out"
 check "help calls nothing" calls_are ""
 
 reset; run "$D" -f sourc/Makefile selfhost-check
-check "check: only setup.sh --check on the default instance" bash -c '[[ $0 == 0 ]]' "$rc"
-check "check call list" calls_are "setup.sh --check $DEF"
+check "check: without INSTANCE only setup.sh --check (checkout mode)" bash -c '[[ $0 == 0 ]]' "$rc"
+check "check call list" calls_are "setup.sh --check"
+reset; run "$D" -f sourc/Makefile selfhost-check INSTANCE="$D"
+check "check: INSTANCE runs setup.sh --check on that instance" calls_are "setup.sh --check $D"
 
 reset; run "$D" -f sourc/Makefile selfhost-up INSTANCE="$D"
 check "up exits 0" test "$rc" = 0
-check "up: check then compose up -d --build, nothing else" calls_are "setup.sh --check $D
-compose.sh $D up -d --build"
+check "up: check then compose up -d --build --wait, nothing else" calls_are "setup.sh --check $D
+compose.sh $D up -d --build --wait --wait-timeout 180"
 
 reset; echo 1 > "$WORK/check_rc"; run "$D" -f sourc/Makefile selfhost-up INSTANCE="$D"
 check "up with failing check exits non-zero" test "$rc" != 0
@@ -103,8 +105,8 @@ check "relative INSTANCE refused" bash -c '[[ $0 == 2 && ! -s $1 ]]' "$rc" "$LOG
 reset; run "$D" -f sourc/Makefile selfhost-help INSTANCE='$(touch '"$WORK"'/pwned)'
 check "help does not evaluate INSTANCE" test ! -e "$WORK/pwned"
 
-reset; (cd "$D" && INSTANCE=/somewhere/else make -f sourc/Makefile selfhost-status) > "$WORK/out" 2>&1
-check "ambient INSTANCE is ignored" calls_are "compose.sh $DEF ps"
+reset; (cd "$D" && INSTANCE=/somewhere/else make -f sourc/Makefile selfhost-status) > "$WORK/out" 2>&1; rc=$?
+check "ambient INSTANCE refused before any script" bash -c '[[ $0 == 2 && ! -s $1 ]] && grep -q "on the make command line" "$2"' "$rc" "$LOG" "$WORK/out"
 reset; (cd "$D" && INSTANCE=/somewhere/else make -e -f sourc/Makefile selfhost-status) > "$WORK/out" 2>&1; rc=$?
 check "make -e with ambient INSTANCE refused" bash -c '[[ $0 == 2 && ! -s $1 ]]' "$rc" "$LOG"
 
@@ -113,6 +115,43 @@ check "Make loads no .env and exports no NIBOMO_/COMPOSE_ variables" test ! -s "
 
 reset; run "$WORK" -f "$D/sourc/Makefile" selfhost-status INSTANCE="$D"
 check "works from an unrelated cwd" calls_are "compose.sh $D ps"
+
+reset; run "$D" -f sourc/Makefile selfhost-down INSTANCE="$D"
+check "instance down: compose.sh down only" calls_are "compose.sh $D down"
+reset; run "$D" -f sourc/Makefile selfhost-down INSTANCE="$D" SELFHOST_DOWN_ARGS=-v
+check "instance down never removes volumes (-v refused before any script)" bash -c '[[ $0 == 2 && ! -s $1 ]]' "$rc" "$LOG"
+reset; run "$D" -f sourc/Makefile selfhost-down INSTANCE="$D" SELFHOST_DOWN_ARGS=--rmi
+check "down refuses arguments other than -v" bash -c '[[ $0 == 2 && ! -s $1 ]]' "$rc" "$LOG"
+reset; run "$D" -f sourc/Makefile selfhost-smoke INSTANCE="$D"
+check "smoke refused outside SELFHOST_SMOKE=1" bash -c '[[ $0 == 2 && ! -s $1 ]]' "$rc" "$LOG"
+
+# --- checkout mode against a recording docker: the project nibomo-selfhost is shared with a default
+# instance, so checkout up/down must refuse containers created with another env file.
+CB="$WORK/cbin"; mkdir -p "$CB"
+cat > "$CB/docker" <<EOF
+#!/bin/sh
+echo "docker \$*" >> '$WORK/cdocker.log'
+if [ "\$1" = ps ]; then cat '$WORK/owners'; fi
+exit 0
+EOF
+chmod 0755 "$CB/docker"
+CS="$D/sourc/infra/selfhost"
+cdocker() { : > "$WORK/cdocker.log"; printf '%s\n' "$@" > "$WORK/owners"; }
+crun() { (cd "$D" && PATH="$CB:$PATH" make "$@") > "$WORK/out" 2>&1; rc=$?; }
+reset; cdocker "/opt/docker/containers/nibomo/.env"; crun -f sourc/Makefile selfhost-up
+check "checkout up refuses a project created from an instance .env, before any compose call" \
+  bash -c '[[ $0 == 2 ]] && grep -q "was created with env file /opt/docker/containers/nibomo/.env" "$1" && ! grep -q "docker compose" "$2"' \
+  "$rc" "$WORK/out" "$WORK/cdocker.log"
+reset; cdocker "/opt/docker/containers/nibomo/.env"; crun -f sourc/Makefile selfhost-down
+check "checkout down refuses a project created from an instance .env" \
+  bash -c '[[ $0 == 2 ]] && ! grep -q "docker compose" "$1"' "$rc" "$WORK/cdocker.log"
+reset; cdocker "$CS/env.example,$CS/.env"; crun -f sourc/Makefile selfhost-up
+check "checkout up on its own project: AI off removes only its worker, then up" bash -c '
+  [[ $0 == 0 ]] && grep -q "^docker ps -a --filter label=com.docker.compose.project=nibomo-selfhost " "$1" \
+  && [[ "$(grep "docker compose" "$1" | sed -E "s/.* (rm|up) .*/\1/")" == "$(printf "rm\nup")" ]] \
+  && grep -q "docker compose --project-name nibomo-selfhost .* rm --stop --force worker$" "$1"' "$rc" "$WORK/cdocker.log"
+reset; cdocker ""; crun -f sourc/Makefile selfhost-down
+check "checkout down with no containers proceeds" bash -c '[[ $0 == 0 ]] && grep -q "docker compose --project-name nibomo-selfhost .* down" "$1"' "$rc" "$WORK/cdocker.log"
 
 run "$D/sourc" -n
 check "bare make still prints the upstream dev 'up' recipe" grep -qx 'docker compose -f infra/docker/compose.yml up -d --build' "$WORK/out"
@@ -123,9 +162,18 @@ if [[ -n "$upstream" ]]; then
   check "upstream targets unchanged versus HEAD" cmp -s "$WORK/a" "$WORK/b"
 fi
 
-section="$(sed -n '/^# --- Standalone self-hosting/,$p' "$REPO/Makefile"; cat "$REPO/infra/selfhost/Makefile.deployment")"
-check "selfhost Make code has no docker/prune/down/force/env include" \
-  bash -c '! grep -Eiq "docker (compose|run|rm|system|volume)|prune|[^a-z]down|--force|-v |include|sinclude|export NIBOMO|\.env\b[^\"]*=" <<<"$(grep -v "^\s*#\|^\s*@echo" <<<"$0")"' "$section"
+# Instance mode reaches Docker only through compose.sh; checkout mode (project nibomo-selfhost) calls
+# docker compose itself, always bound to that project, plus one read-only owner listing.
+section="$(sed -n '/^# --- Standalone self-hosting/,$p' "$REPO/Makefile" | grep -v "^\s*#\|^\s*@echo")"
+deployment="$(grep -v "^\s*#" "$REPO/infra/selfhost/Makefile.deployment")"
+check "deployment-root Makefile has no docker/prune/down/force/env include" \
+  bash -c '! grep -Eiq "docker|prune|[^a-z-]down|--force|-v |include|sinclude|export NIBOMO|\.env\b[^\"]*=" <<<"$0"' "$deployment"
+check "selfhost Make code has no prune/run/system/volume/network docker call, include or .env export" \
+  bash -c '! grep -Eiq "docker (run|rm|system|volume|network|image|exec)|prune|include|sinclude|export NIBOMO|\.env\b[^\"]*=" <<<"$0"' "$section"
+check "every docker compose call is bound to the checkout project (\$(SELFHOST_COMPOSE))" \
+  bash -c '[[ -z "$(grep -o "docker compose [^ ]*" <<<"$0" | grep -v "docker compose \$(SELFHOST_COMPOSE)")" ]] && grep -q "docker compose" <<<"$0"' "$section"
+check "--force appears only as the checkout worker removal; volumes are dropped only by checkout down -v" \
+  bash -c '[[ "$(grep -o -- "[a-z-]* --force [a-z]*" <<<"$0")" == "--stop --force worker" ]] && [[ "$(grep -c -- "down" <<<"$0")" -le 4 ]] && ! grep -q -- "down -v\|--volumes" <<<"$0"' "$section"
 
 # --- selfhost-setup with the real setup.sh and the deployment-root Makefile ---------------------
 R="$WORK/root"
@@ -147,7 +195,7 @@ check "no temp files left" bash -c '! ls -A "$0" | grep -q "^\.Makefile\."' "$R"
 fake_script "$R/sourc/infra/selfhost/setup.sh"   # the generated .env is unfilled; fake its check
 reset; run "$R" selfhost-up
 check "root 'make selfhost-up' runs check then compose for this instance" calls_are "setup.sh --check $R
-compose.sh $R up -d --build"
+compose.sh $R up -d --build --wait --wait-timeout 180"
 reset; run "$R"
 check "bare make in the deployment root shows help only" bash -c '[[ $0 == 0 ]] && grep -q selfhost-up "$1" && [[ ! -s $2 ]]' "$rc" "$WORK/out" "$LOG"
 reset; run "$R" up

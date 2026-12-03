@@ -48,6 +48,7 @@ function createRequestContext(): RequestContext {
     preferences: {
       accentColor: "#FF6719",
       theme: "dark",
+      followSystemAppearance: false,
       reviewReactionAnimationsEnabled: true,
       firstReviewOnboardingCompleted: false,
       analyticsConsent: null,
@@ -473,6 +474,7 @@ test("workspace instructions and chat routes require the matching canonical acco
     ["GET", "/chat"],
     ["POST", "/chat"],
     ["POST", "/chat/new"],
+    ["POST", "/chat/files/uploads"],
     ["GET", settingsPath],
     ["POST", settingsPath],
   ] as const;

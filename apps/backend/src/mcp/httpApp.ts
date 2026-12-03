@@ -1,8 +1,8 @@
 /**
- * The MCP HTTP app, served by the Lambda entry point behind the dedicated MCP API
- * Gateway on mcp.<domain> (../entrypoints/lambda-mcp.ts) and, in standalone
- * self-hosting, by a Node server (../entrypoints/mcp-node.ts) that adds the
- * `./standalone` request guard in front of every route.
+ * The MCP Hono app for the dedicated MCP API Gateway on mcp.<domain>, served by
+ * the Lambda entry point (../entrypoints/lambda-mcp.ts), by the standalone server
+ * (../entrypoints/standalone.ts) and, behind the `./standalone` request guard, by
+ * the dedicated MCP Node server (../entrypoints/mcp-node.ts).
  *
  * Serves the OAuth Protected Resource Metadata (PRM) document, a Bearer 401
  * challenge, and the Streamable HTTP `/mcp` transport that exposes the tool
@@ -15,8 +15,8 @@
  *
  * The same API optionally answers on one more public host, `MCP_ALTERNATE_HOST`.
  * The OAuth identifiers are therefore per-host: which host serves a request, and
- * what that means for the tokens it accepts, is `../mcp/hosts`. The authorization
- * server, the website and the icon stay on the base domain for every host.
+ * what that means for the tokens it accepts, is `./hosts`. All hosts share the
+ * authorization server and implementation metadata.
  *
  * Routes are mounted at both `/` and `/v1`, mirroring the auth app
  * (apps/auth/src/app.ts): custom-domain traffic on `mcp.<domain>` arrives
@@ -26,25 +26,29 @@
 import { type Context, Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { getAuthConfig } from "../auth/config";
 import { authenticateMcpBearerToken } from "../auth/mcpTokens";
-import { createMcpServer, type McpToolOutcome } from "../mcp/server";
-import { MAX_MCP_REQUEST_BODY_BYTES } from "../mcp/requestLimits";
+import { createMcpServer, type McpToolOutcome } from "./server";
+import { MAX_MCP_REQUEST_BODY_BYTES } from "./requestLimits";
 import {
   normalizeMcpTelemetryValue,
   readCallToolNameFromRequestBody,
   runWithMcpRequestId,
-} from "../mcp/requestTelemetry";
+} from "./requestTelemetry";
 import { HttpError } from "../shared/errors";
 import { logMcpRequestEvent } from "../server/logging";
 import { getHttpErrorResponseHeaders } from "../server/httpErrorResponseHeaders";
-import { parsePublicOrigin } from "../shared/publicUrls";
+import { isStandaloneDeployment } from "../deployment/standalone";
+import { getPublicAppOriginForGeneratedLinks, parsePublicOrigin } from "../shared/publicUrls";
+import { getMcpBaseDomain } from "./config";
 import {
   buildMcpProtectedResourceMetadata,
   getAllowedMcpHosts,
+  getMcpAuthorizationServerUrl,
   getMcpResourceUrl,
   resolveMcpHost,
-} from "../mcp/hosts";
-import { buildMcpBearerChallenge, extractBearerToken } from "../mcp/bearerChallenge";
+} from "./hosts";
+import { buildMcpBearerChallenge, extractBearerToken } from "./bearerChallenge";
 import {
   captureBackendException,
   createBackendObservationScope,
@@ -67,26 +71,13 @@ export type McpAppEnv = {
 };
 
 /**
- * Resolves the public base domain from the environment. Backend Lambdas are
- * wired with `MCP_BASE_DOMAIN`, and we fail loudly rather than serve a
- * metadata document pointing at the wrong host.
- */
-function getBaseDomain(): string {
-  const baseDomain = process.env.MCP_BASE_DOMAIN;
-  if (baseDomain === undefined || baseDomain.trim() === "") {
-    throw new Error("MCP_BASE_DOMAIN environment variable is required for the MCP handler");
-  }
-
-  return baseDomain.trim();
-}
-
-/**
  * The optional second public MCP host this deployment also answers as, set by
  * the MCP gateway only when both alternate context values are configured
  * (infra/aws/lib/mcp-alternate-host.ts). Unset everywhere else, which leaves the
  * primary host as the only accepted host.
  */
 function getAlternateMcpHost(): string | null {
+  if (isStandaloneDeployment()) return null;
   const alternateHost = process.env.MCP_ALTERNATE_HOST;
   if (alternateHost === undefined || alternateHost.trim() === "") {
     return null;
@@ -95,44 +86,26 @@ function getAlternateMcpHost(): string | null {
   return alternateHost.trim();
 }
 
-/**
- * The configured MCP host this request arrived on. Anything that is not the
- * primary host or the configured alternate host -- including a missing header
- * and the raw execute-api hostname -- resolves to the primary host, which is
- * what this handler has always served.
- */
 function getRequestMcpHost(c: Context, baseDomain: string): string {
   return resolveMcpHost(c.req.header("host"), baseDomain, getAlternateMcpHost());
 }
 
-/**
- * Resolves the public marketing-site origin surfaced in the MCP implementation
- * metadata. Env-driven via `PUBLIC_SITE_BASE_URL` (self-hosters set their own
- * domain, mirroring the discovery envelope's legal links); when unset it
- * defaults to the apex origin derived from `MCP_BASE_DOMAIN`.
- */
+function requireMcpAvailable(): void {
+  if (isStandaloneDeployment() && getAuthConfig().mode === "guest") {
+    throw new HttpError(403, "MCP is unavailable in guest-only mode.", "MCP_UNAVAILABLE");
+  }
+}
+
 function getWebsiteUrl(baseDomain: string): string {
   const configuredValue = process.env.PUBLIC_SITE_BASE_URL;
   if (configuredValue !== undefined && configuredValue !== "") {
     return parsePublicOrigin(configuredValue, "PUBLIC_SITE_BASE_URL");
   }
+  if (isStandaloneDeployment()) {
+    return getPublicAppOriginForGeneratedLinks();
+  }
 
   return parsePublicOrigin(`https://${baseDomain}`, "PUBLIC_SITE_BASE_URL");
-}
-
-/**
- * Resolves the absolute https URL of the served branded SVG icon advertised in
- * the MCP implementation `icons`. Derived from the same public site origin as
- * `getWebsiteUrl` (env `PUBLIC_SITE_BASE_URL`, fallback to the apex origin from
- * `MCP_BASE_DOMAIN`) and pointed at the served `/icon.svg`, so self-hosters
- * advertise their own icon without extra configuration.
- */
-function getIconUrl(baseDomain: string): string {
-  return `${getWebsiteUrl(baseDomain)}/icon.svg`;
-}
-
-function getAuthorizationServerUrl(baseDomain: string): string {
-  return `https://auth.${baseDomain}`;
 }
 
 function buildProtectedResourceMetadata(
@@ -141,7 +114,7 @@ function buildProtectedResourceMetadata(
 ): Record<string, unknown> {
   return buildMcpProtectedResourceMetadata(
     mcpHost,
-    getAuthorizationServerUrl(baseDomain),
+    getMcpAuthorizationServerUrl(baseDomain),
     supportedScopes,
   );
 }
@@ -320,10 +293,12 @@ async function handleMcpTransportRequest(
   const invokedTools: Array<Readonly<{ toolName: string; toolCallArguments: string | null }>> = [];
   // Every outcome a handler reports, kept and chosen the same way.
   const toolOutcomes: Array<McpToolOutcome> = [];
+  const websiteUrl = getWebsiteUrl(baseDomain);
+  const iconOrigin = isStandaloneDeployment() ? getPublicAppOriginForGeneratedLinks() : websiteUrl;
   const server = createMcpServer(
     connection,
-    getWebsiteUrl(baseDomain),
-    getIconUrl(baseDomain),
+    websiteUrl,
+    `${iconOrigin}/icon.svg`,
     {
       caller,
       recordInvokedTool: (toolName, toolCallArguments) => {
@@ -388,7 +363,7 @@ function buildMcpRoutes(app: Hono<McpAppEnv>): Hono<McpAppEnv> {
     // This public ownership proof belongs only to the Nibomo submission, never to self-hosters.
     const verificationHost = "mcp.nibomo.com";
     const requestHost = c.req.header("host")?.toLowerCase();
-    const allowedHosts = getAllowedMcpHosts(getBaseDomain(), getAlternateMcpHost());
+    const allowedHosts = getAllowedMcpHosts(getMcpBaseDomain(), getAlternateMcpHost());
     if (requestHost !== verificationHost || !allowedHosts.includes(verificationHost)) {
       return c.notFound();
     }
@@ -406,7 +381,8 @@ function buildMcpRoutes(app: Hono<McpAppEnv>): Hono<McpAppEnv> {
   // the request arrived on: https://mcp.<domain>/mcp on the primary host, and
   // the alternate host's own identifier there.
   const protectedResourceMetadata = (c: Context) => {
-    const baseDomain = getBaseDomain();
+    requireMcpAvailable();
+    const baseDomain = getMcpBaseDomain();
     return c.json(buildProtectedResourceMetadata(getRequestMcpHost(c, baseDomain), baseDomain));
   };
 
@@ -414,7 +390,8 @@ function buildMcpRoutes(app: Hono<McpAppEnv>): Hono<McpAppEnv> {
   app.get("/.well-known/oauth-protected-resource", protectedResourceMetadata);
 
   app.all("/mcp", async (c) => {
-    const baseDomain = getBaseDomain();
+    requireMcpAvailable();
+    const baseDomain = getMcpBaseDomain();
     // Both the challenge and the expected token audience are the host this
     // request arrived on, so an OAuth token is accepted only on the host whose
     // resource identifier it carries.
@@ -493,12 +470,11 @@ function buildMcpRoutes(app: Hono<McpAppEnv>): Hono<McpAppEnv> {
 }
 
 /**
- * Builds the MCP app. `standalone` is null on Lambda, where API Gateway and the
- * dispatcher own ingress and admission. The standalone Node server passes its
- * guard, which refuses unknown Host/Origin before metadata or transport and
- * holds the per-token and process-wide concurrency slots for the whole request.
+ * Builds the MCP app. `standalone` is null on Lambda and in the combined standalone server; the
+ * dedicated MCP Node server passes its guard, which refuses unknown Host/Origin before metadata or
+ * transport and holds the per-token and process-wide concurrency slots for the whole request.
  */
-export function createMcpHttpApp(standalone: StandaloneMcpGuard | null): Hono<McpAppEnv> {
+export function createMcpApp(standalone: StandaloneMcpGuard | null = null): Hono<McpAppEnv> {
   const app = new Hono<McpAppEnv>();
   // Mirrors the HTTP surface (apps/backend/src/server/app.ts): the request id is
   // generated and put on the response before any handler runs, so it survives

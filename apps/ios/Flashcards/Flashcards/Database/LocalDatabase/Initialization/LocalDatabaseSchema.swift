@@ -1,7 +1,10 @@
 import Foundation
 
 enum LocalDatabaseSchema {
-    static let currentVersion: Int = 25
+    static let currentVersion: Int = 29
+    static let cardStatusColumnSQL = "TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended'))"
+    static let cardStatusHydrationColumnSQL = "INTEGER NOT NULL DEFAULT 0 CHECK (needs_card_status_hydration IN (0, 1))"
+    static let guestDemoCleanupDispatchedColumnSQL = "INTEGER NOT NULL DEFAULT 0 CHECK (guest_demo_cleanup_dispatched IN (0, 1))"
 
     static var baseMigrationSQL: String {
         let defaultEnableFuzzValue: Int = defaultSchedulerSettingsConfig.enableFuzz ? 1 : 0
@@ -55,7 +58,8 @@ enum LocalDatabaseSchema {
             last_modified_by_replica_id TEXT NOT NULL, -- device that produced the currently winning card row
             last_operation_id TEXT NOT NULL, -- client-generated operation identifier used as the deterministic final LWW tie-break
             updated_at TEXT NOT NULL, -- last time the local mirror row was written or merged
-            deleted_at TEXT -- tombstone timestamp; non-NULL means the card is deleted but must still sync
+            deleted_at TEXT,
+            status \(cardStatusColumnSQL)
         );
 
         CREATE TABLE IF NOT EXISTS decks (
@@ -151,6 +155,7 @@ enum LocalDatabaseSchema {
             created_at TEXT NOT NULL, -- when the pending operation entered the local outbox
             attempt_count INTEGER NOT NULL DEFAULT 0, -- retry counter for sync diagnostics and exponential backoff decisions
             review_schedule_impact INTEGER NOT NULL DEFAULT 1 CHECK (review_schedule_impact IN (0, 1)), -- whether this pending operation must force the local review schedule overlay
+            guest_demo_cleanup_dispatched \(guestDemoCleanupDispatchedColumnSQL),
             is_initial_create INTEGER NOT NULL DEFAULT 0 CHECK (is_initial_create IN (0, 1)), -- whether this is the very first local upsert for the entity, used by pending card-total deltas to count creates that have not yet been acknowledged
             last_error TEXT -- most recent sync failure message for debugging and user-facing diagnostics
         );
@@ -161,6 +166,9 @@ enum LocalDatabaseSchema {
             last_applied_review_sequence_id INTEGER NOT NULL DEFAULT 0, -- highest append-only review-history sequence already imported locally
             has_hydrated_hot_state INTEGER NOT NULL DEFAULT 0, -- whether the blocking current-state bootstrap already completed locally
             has_hydrated_review_history INTEGER NOT NULL DEFAULT 0, -- whether the background review-history backfill already completed locally
+            needs_card_status_hydration \(cardStatusHydrationColumnSQL),
+            pending_remote_card_refresh_token TEXT,
+            review_schedule_acknowledgement_token TEXT,
             pending_review_history_import INTEGER NOT NULL DEFAULT 0 CHECK (pending_review_history_import IN (0, 1)), -- whether an empty-remote bootstrap still needs local review-history import before pull
             updated_at TEXT NOT NULL -- last time the local pull cursor state changed
         );
@@ -200,21 +208,11 @@ enum LocalDatabaseSchema {
         CREATE INDEX IF NOT EXISTS idx_cards_workspace_updated_at
             ON cards(workspace_id, updated_at DESC, card_id ASC);
 
-        CREATE INDEX IF NOT EXISTS idx_cards_workspace_due_millis_active
-            ON cards(workspace_id, due_at_millis, created_at ASC, card_id ASC)
-            WHERE deleted_at IS NULL AND due_at_millis IS NOT NULL;
-
-        CREATE INDEX IF NOT EXISTS idx_cards_workspace_new_due_active
-            ON cards(workspace_id, created_at ASC, card_id ASC)
-            WHERE deleted_at IS NULL AND due_at IS NULL;
+        \(reviewIndexesSQL)
 
         CREATE INDEX IF NOT EXISTS idx_cards_workspace_fsrs_last_reviewed_at
             ON cards(workspace_id, fsrs_last_reviewed_at DESC)
             WHERE deleted_at IS NULL;
-
-        CREATE INDEX IF NOT EXISTS idx_cards_workspace_fsrs_last_reviewed_millis_due_active
-            ON cards(workspace_id, fsrs_last_reviewed_at_millis, due_at_millis, created_at ASC, card_id ASC)
-            WHERE deleted_at IS NULL AND due_at_millis IS NOT NULL AND fsrs_last_reviewed_at_millis IS NOT NULL;
 
         CREATE INDEX IF NOT EXISTS idx_decks_workspace_created_at
             ON decks(workspace_id, created_at DESC, deck_id DESC);
@@ -257,8 +255,26 @@ enum LocalDatabaseSchema {
 
         CREATE INDEX IF NOT EXISTS idx_outbox_workspace_created_at
             ON outbox(workspace_id, created_at ASC);
+
+        CREATE INDEX IF NOT EXISTS idx_outbox_workspace_card
+            ON outbox(workspace_id, entity_id)
+            WHERE entity_type = 'card';
         """
     }
+
+    static let reviewIndexesSQL = """
+        CREATE INDEX IF NOT EXISTS main.idx_cards_workspace_due_millis_active
+            ON cards(workspace_id, due_at_millis, created_at ASC, card_id ASC)
+            WHERE \(cardStoreReviewableSQL) AND due_at_millis IS NOT NULL;
+
+        CREATE INDEX IF NOT EXISTS main.idx_cards_workspace_new_due_active
+            ON cards(workspace_id, created_at ASC, card_id ASC)
+            WHERE \(cardStoreReviewableSQL) AND due_at IS NULL;
+
+        CREATE INDEX IF NOT EXISTS main.idx_cards_workspace_fsrs_last_reviewed_millis_due_active
+            ON cards(workspace_id, fsrs_last_reviewed_at_millis, due_at_millis, created_at ASC, card_id ASC)
+            WHERE \(cardStoreReviewableSQL) AND due_at_millis IS NOT NULL AND fsrs_last_reviewed_at_millis IS NOT NULL;
+        """
 
     static let resetSQL: String = """
     DROP TABLE IF EXISTS outbox;

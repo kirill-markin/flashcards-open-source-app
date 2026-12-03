@@ -21,7 +21,8 @@ struct CloudWorkspacePackageTransport {
         apiBaseUrl: String,
         authorizationHeader: String,
         workspaceId: String,
-        requestBody: WorkspacePackageExportRequest
+        requestBody: WorkspacePackageExportRequest,
+        validateRequest: @escaping CloudRequestValidator
     ) async throws -> WorkspacePackageExportPreviewResponse {
         let path = try self.workspacePackagesPath(workspaceId: workspaceId) + "/export/preview"
         var request = try self.httpTransport.makeAuthorizedRequest(
@@ -38,7 +39,8 @@ struct CloudWorkspacePackageTransport {
             request: request,
             phase: .cloudSyncRequest,
             apiBaseUrl: apiBaseUrl,
-            allowsRetry: true
+            allowsRetry: true,
+            validateRequest: validateRequest
         )
     }
 
@@ -47,7 +49,8 @@ struct CloudWorkspacePackageTransport {
         authorizationHeader: String,
         workspaceId: String,
         format: WorkspacePackageExportFormat,
-        requestBody: WorkspacePackageExportRequest
+        requestBody: WorkspacePackageExportRequest,
+        validateRequest: @escaping CloudRequestValidator
     ) async throws -> WorkspacePackageExportDownloadResponse {
         let path = try self.workspacePackageExportPath(workspaceId: workspaceId, format: format)
         var request = try self.httpTransport.makeAuthorizedRequest(
@@ -65,7 +68,8 @@ struct CloudWorkspacePackageTransport {
             request: request,
             format: format,
             phase: .cloudSyncRequest,
-            apiBaseUrl: apiBaseUrl
+            apiBaseUrl: apiBaseUrl,
+            validateRequest: validateRequest
         )
     }
 
@@ -89,7 +93,8 @@ struct CloudWorkspacePackageTransport {
             request: request,
             phase: .cloudSyncRequest,
             apiBaseUrl: apiBaseUrl,
-            allowsRetry: true
+            allowsRetry: true,
+            validateRequest: nil
         )
     }
 
@@ -125,7 +130,8 @@ struct CloudWorkspacePackageTransport {
             request: request,
             phase: .cloudSyncRequest,
             apiBaseUrl: apiBaseUrl,
-            allowsRetry: false
+            allowsRetry: false,
+            validateRequest: nil
         )
     }
 
@@ -156,7 +162,8 @@ struct CloudWorkspacePackageTransport {
         request: URLRequest,
         format: WorkspacePackageExportFormat,
         phase: CloudFlowPhase,
-        apiBaseUrl: String
+        apiBaseUrl: String,
+        validateRequest: @escaping CloudRequestValidator
     ) async throws -> WorkspacePackageExportDownloadResponse {
         logCloudFlowPhase(phase: phase, outcome: "start")
         let data: Data
@@ -166,7 +173,8 @@ struct CloudWorkspacePackageTransport {
                 request: request,
                 phase: phase,
                 apiBaseUrl: apiBaseUrl,
-                allowsRetry: true
+                allowsRetry: true,
+                validateRequest: validateRequest
             )
         } catch {
             if isRequestCancellationError(error: error) {
@@ -209,7 +217,8 @@ struct CloudWorkspacePackageTransport {
                     data: data,
                     httpResponse: httpResponse,
                     requestId: requestId,
-                    phase: phase
+                    phase: phase,
+                    validateRequest: validateRequest
                 )
             } else {
                 try validateWorkspacePackageExportResponseContentType(
@@ -245,7 +254,8 @@ struct CloudWorkspacePackageTransport {
         data: Data,
         httpResponse: HTTPURLResponse,
         requestId: String?,
-        phase: CloudFlowPhase
+        phase: CloudFlowPhase,
+        validateRequest: CloudRequestValidator
     ) async throws -> WorkspacePackageExportDownloadResponse {
         let download: WorkspacePackageExportSignedDownload
         do {
@@ -277,6 +287,7 @@ struct CloudWorkspacePackageTransport {
             httpMethod: request.httpMethod,
             endpointPath: nil
         ) {
+            try await validateRequest()
             do {
                 return try await self.httpTransport.session.download(for: request)
             } catch {

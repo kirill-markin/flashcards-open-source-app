@@ -6,6 +6,9 @@
  */
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import {
   CreateBucketCommand,
@@ -28,8 +31,8 @@ import { imageJpegCardMediaBlobNormalizationVersion } from "../mediaAssets/types
 import {
   generatedMediaScheduledWorkloadDependencies,
   runGeneratedMediaScheduledWorkloads,
-} from "../entrypoints/scheduledJobs/lambda-generated-media-promotion";
-import { runMultipartCompletionScheduledWorkloads } from "../entrypoints/scheduledJobs/lambda-multipart-completion-reconciliation";
+} from "../entrypoints/scheduledJobs/generatedMediaPromotion";
+import { runMultipartCompletionScheduledWorkloads } from "../entrypoints/scheduledJobs/multipartCompletionReconciliation";
 import {
   defaultWait,
   maintenanceLockHeld,
@@ -52,17 +55,25 @@ function requiredTestEnv(name: string): string {
 const privateEndpoint = requiredTestEnv("RUSTFS_IT_ENDPOINT");
 const accessKeyId = requiredTestEnv("RUSTFS_IT_ACCESS_KEY_ID");
 const secretAccessKey = requiredTestEnv("RUSTFS_IT_SECRET_ACCESS_KEY");
+/** The merged config reads the secret only from a file (MEDIA_ASSETS_S3_SECRET_ACCESS_KEY_FILE, at least 32 bytes). */
+const secretAccessKeyDirectory = mkdtempSync(join(tmpdir(), "nibomo-rustfs-maint-it-"));
+const secretAccessKeyFile = join(secretAccessKeyDirectory, "secret-access-key");
+writeFileSync(secretAccessKeyFile, secretAccessKey, { mode: 0o600 });
+test.after(() => rmSync(secretAccessKeyDirectory, { recursive: true, force: true }));
 const bucketName = `nibomo-maint-it-${randomUUID()}`;
 const region = "us-east-1";
-/** Applied only for this test's duration: other RustFS files share the process and read env per call. */
+/**
+ * Applied only for this test's duration: other RustFS files share the process and read the endpoint
+ * and bucket inputs per call. NIBOMO_DEPLOYMENT and the secret file are resolved once per process.
+ */
 const storageEnv: Readonly<Record<string, string>> = {
-  MEDIA_ASSETS_STORAGE_PROFILE: "rustfs",
+  NIBOMO_DEPLOYMENT: "standalone",
   MEDIA_ASSETS_S3_BUCKET_NAME: bucketName,
   MEDIA_ASSETS_S3_ENDPOINT: privateEndpoint,
   MEDIA_ASSETS_S3_PUBLIC_ENDPOINT: requiredTestEnv("RUSTFS_IT_PUBLIC_ENDPOINT"),
   MEDIA_ASSETS_S3_REGION: region,
   MEDIA_ASSETS_S3_ACCESS_KEY_ID: accessKeyId,
-  MEDIA_ASSETS_S3_SECRET_ACCESS_KEY: secretAccessKey,
+  MEDIA_ASSETS_S3_SECRET_ACCESS_KEY_FILE: secretAccessKeyFile,
 };
 
 async function withStorageEnv(body: () => Promise<void>): Promise<void> {

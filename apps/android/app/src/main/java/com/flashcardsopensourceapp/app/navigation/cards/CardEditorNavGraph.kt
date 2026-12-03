@@ -127,6 +127,7 @@ internal fun NavGraphBuilder.registerCardEditorNavGraph(
                     }
                 },
                 onRemoveTag = editorViewModel::removeTag,
+                onStatusChange = editorViewModel::updateStatus,
                 onSave = {
                     coroutineScope.launch {
                         val savedCardDraft = editorViewModel.save(editingCardId = editingCardId)

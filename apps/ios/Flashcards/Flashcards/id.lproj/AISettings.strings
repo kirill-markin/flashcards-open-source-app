@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "Jenis file tidak didukung: .%@";
 "ai.attachment.error.cameraUnavailable" = "Kamera tidak tersedia di perangkat ini.";
 "ai.attachment.error.photoUnavailable" = "Akses foto tidak tersedia di perangkat ini.";
-"ai.attachment.error.fileTooLarge" = "File terlalu besar. Ukuran file maksimum 30 MB, dan gambar maksimum 10 MB.";
+"ai.attachment.error.fileTooLarge" = "File terlalu besar. Ukuran file maksimum 100 MB, dan gambar maksimum 10 MB.";
 "ai.attachment.error.imageEncodeFailed" = "Gagal menyiapkan foto yang dipilih.";
 "ai.attachment.error.imageDimensionsInvalid" = "Gagal membaca foto yang dipilih.";
 "ai.attachment.error.tooManyFiles" = "Satu pesan dapat berisi maksimum 10 file dan gambar. Hapus beberapa, lalu coba lagi.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "Ekspor kartu aktif, tag, dan media yang dirujuk sebagai flashcards.zip.";
 "settings.workspace.export.package.previewing" = "Menyiapkan pratinjau...";
 "settings.workspace.export.package.preview" = "Pratinjau Ekspor Paket";
+"settings.workspace.export.anki.includeStudyProgress" = "Sertakan progres belajar";
+"settings.workspace.export.anki.includeStudyProgress.description" = "Mengekspor jadwal dan riwayat pengulangan.";
 "settings.workspace.export.package.metadata.section" = "Metadata";
 "settings.workspace.export.package.metadata.label" = "Label";
 "settings.workspace.export.package.metadata.author" = "Penulis";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "Pilih file";
 "settings.workspace.import.aiImport.invalidFile" = "“%1$@” bukan file ekspor %2$@ yang dapat digunakan. Pilih file %3$@ yang tidak kosong.";
 "settings.workspace.import.aiImport.invalidFileOther" = "“%1$@” bukan file yang didukung. Pilih file %2$@ yang tidak kosong.";
-"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” melebihi %2$d MiB. Pilih file ekspor yang lebih kecil.";
+"settings.workspace.import.aiImport.fileTooLarge" = "“%1$@” melebihi %2$d MB. Pilih file ekspor yang lebih kecil.";
 "settings.workspace.import.aiImport.request" = "Impor kartu dari %@ ke ruang kerja ini.";
 "settings.workspace.import.aiImport.requestOther" = "Impor kartu dari file yang dilampirkan ke ruang kerja ini.";
 "settings.workspace.import.aiImport.waiting" = "Menunggu impor dimulai…";
@@ -964,7 +966,8 @@
 "settings.theme.title" = "Tema";
 "settings.theme.dark" = "Gelap";
 "settings.theme.light" = "Terang";
-"settings.theme.premiumNote" = "Tema terang tersedia dengan Premium. Tema tersimpan Anda kembali saat Premium aktif.";
+"settings.theme.automatic" = "Otomatis";
+"settings.theme.premiumNote" = "Opsi Terang dan Otomatis tersedia dengan Premium. Tema tersimpan Anda kembali saat Premium aktif.";
 "settings.accentColor.title" = "Warna aksen";
 "settings.accentColor.default" = "Default";
 "settings.accentColor.blue" = "Biru";

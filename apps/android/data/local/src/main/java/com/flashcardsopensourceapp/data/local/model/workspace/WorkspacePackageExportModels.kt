@@ -38,7 +38,8 @@ data class WorkspacePackageExportMetadataInput(
 data class WorkspacePackageExportRequest(
     val selection: WorkspacePackageExportSelection,
     val tagPolicy: WorkspacePackageExportTagPolicyInput,
-    val packageMetadata: WorkspacePackageExportMetadataInput
+    val packageMetadata: WorkspacePackageExportMetadataInput,
+    val includeStudyProgress: Boolean
 )
 
 data class WorkspacePackageExportTagCount(

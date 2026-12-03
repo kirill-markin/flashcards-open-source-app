@@ -56,10 +56,11 @@ const knCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "ಥೀಮ್",
-    subtitle: "ಆ್ಯಪ್‌ಗೆ ಗಾಢ ಅಥವಾ ತಿಳಿ ನೋಟವನ್ನು ಆಯ್ಕೆಮಾಡಿ.",
+    subtitle: "ಗಾಢ ಅಥವಾ ತಿಳಿ ನೋಟವನ್ನು ಆಯ್ಕೆಮಾಡಿ, ಅಥವಾ ಸಿಸ್ಟಂ ಅನುಸರಿಸಿ.",
     dark: "ಗಾಢ",
     light: "ತಿಳಿ",
-    premiumNote: "ತಿಳಿ ಥೀಮ್ Premiumನಲ್ಲಿ ಸೇರಿದೆ. Premium ಸಕ್ರಿಯವಾಗಿದ್ದಾಗ ನಿಮ್ಮ ಉಳಿಸಿದ ಆಯ್ಕೆ ಮರಳಿ ಬರುತ್ತದೆ.",
+    system: "ಸಿಸ್ಟಂ",
+    premiumNote: "ತಿಳಿ ಮತ್ತು ಸಿಸ್ಟಂ ಆಯ್ಕೆಗಳು Premiumನಲ್ಲಿ ಸೇರಿವೆ. Premium ಸಕ್ರಿಯವಾಗಿದ್ದಾಗ ನಿಮ್ಮ ಉಳಿಸಿದ ಆಯ್ಕೆ ಮರಳಿ ಬರುತ್ತದೆ.",
   },
   accentColorSettings: {
     title: "ಪ್ರಮುಖ ಬಣ್ಣ",
@@ -895,6 +896,8 @@ const knCatalog: TranslationCatalog = {
     subtitle: "ಈ ಕಾರ್ಯಸ್ಥಳಕ್ಕಾಗಿ ಪೋರ್ಟಬಲ್ ಪ್ಯಾಕೇಜ್ ಡೌನ್‌ಲೋಡ್ ಮಾಡಿ.",
     workspaceUnavailable: "ಕಾರ್ಯಸ್ಥಳ ಲಭ್ಯವಿಲ್ಲ",
     ankiDeckNameLabel: "ಡೆಕ್‌ನ ಹೆಸರು",
+    ankiIncludeStudyProgress: "ಅಧ್ಯಯನದ ಪ್ರಗತಿಯನ್ನು ಸೇರಿಸಿ",
+    ankiIncludeStudyProgressDescription: "ಪುನರಾವರ್ತನೆಯ ವೇಳಾಪಟ್ಟಿ ಮತ್ತು ಇತಿಹಾಸವನ್ನು ರಫ್ತು ಮಾಡುತ್ತದೆ.",
     ankiEmptySelection: "ರಫ್ತು ಮಾಡಲು ಯಾವುದೇ ಕಾರ್ಡ್‌ಗಳಿಲ್ಲ. ಆಯ್ಕೆ ಮಾಡಿದ ಟ್ಯಾಗ್‌ಗಳನ್ನು ಬದಲಾಯಿಸಿ ಅಥವಾ ಕಾರ್ಡ್‌ಗಳನ್ನು ಸೇರಿಸಿ.",
     packageDescription: "ಡೌನ್‌ಲೋಡ್ ಮಾಡುವ ಮೊದಲು ಸಕ್ರಿಯ ಕಾರ್ಡ್‌ಗಳು, ಮೆಟಾಡೇಟಾ, ಟ್ಯಾಗ್‌ಗಳು ಮತ್ತು ಉಲ್ಲೇಖಿತ ಮಾಧ್ಯಮ ನೋಡಿ.",
     packageExportSuccess: "{{filename}} ಡೌನ್‌ಲೋಡ್ ಪ್ರಾರಂಭವಾಗಿದೆ.",
@@ -940,7 +943,7 @@ const knCatalog: TranslationCatalog = {
       start: "ಆಮದು ಪ್ರಾರಂಭಿಸಿ",
       invalidFile: "“{{file}}” ಬಳಸಬಹುದಾದ {{source}} ರಫ್ತು ಕಡತವಲ್ಲ. ಖಾಲಿಯಲ್ಲದ {{formats}} ಕಡತವನ್ನು ಆಯ್ಕೆಮಾಡಿ.",
       otherInvalidFile: "“{{file}}” ಬೆಂಬಲಿತ ಕಡತವಲ್ಲ. ಖಾಲಿಯಲ್ಲದ {{formats}} ಕಡತವನ್ನು ಆಯ್ಕೆಮಾಡಿ.",
-      fileTooLarge: "“{{file}}” ಗಾತ್ರ {{limit}} MiB ಮೀರಿದೆ. ಚಿಕ್ಕ ರಫ್ತು ಕಡತವನ್ನು ಆಯ್ಕೆಮಾಡಿ.",
+      fileTooLarge: "“{{file}}” ಗಾತ್ರ {{limit}} MB ಮೀರಿದೆ. ಚಿಕ್ಕ ರಫ್ತು ಕಡತವನ್ನು ಆಯ್ಕೆಮಾಡಿ.",
       request: "{{source}} ನಿಂದ ಕಾರ್ಡ್‌ಗಳನ್ನು ಈ ಕಾರ್ಯಕ್ಷೇತ್ರಕ್ಕೆ ಆಮದು ಮಾಡಿ.",
       otherRequest: "ಲಗತ್ತಿಸಿದ ಕಡತಗಳಿಂದ ಕಾರ್ಡ್‌ಗಳನ್ನು ಈ ಕಾರ್ಯಕ್ಷೇತ್ರಕ್ಕೆ ಆಮದು ಮಾಡಿ.",
       chatChanged: "ಸಕ್ರಿಯ ಚಾಟ್ ಬದಲಾಗಿದೆ. ಲೈಬ್ರರಿಗೆ ಹಿಂತಿರುಗಿ ಆಮದನ್ನು ಮತ್ತೆ ಪ್ರಾರಂಭಿಸಿ.",
@@ -1347,6 +1350,10 @@ const knCatalog: TranslationCatalog = {
     title: "ಕಾರ್ಡ್‌ಗಳು",
   },
   cardForm: {
+    status: {
+      active: "ಸಕ್ರಿಯ",
+      suspended: "ಅಮಾನತುಗೊಳಿಸಲಾಗಿದೆ",
+    },
     actions: {
       back: "ಹಿಂದೆ",
       delete: "ಕಾರ್ಡ್ ಅಳಿಸಿ",
@@ -1548,6 +1555,8 @@ const knCatalog: TranslationCatalog = {
       attachmentsTooMany: "AI ಚಾಟ್‌ನ ಒಂದು ಸಂದೇಶದಲ್ಲಿ ಗರಿಷ್ಠ {{limit}} ಫೈಲ್‌ಗಳು ಮತ್ತು ಚಿತ್ರಗಳನ್ನು ಸೇರಿಸಬಹುದು. ಉಳಿದವನ್ನು ಇನ್ನೊಂದು ಸಂದೇಶದಲ್ಲಿ ಕಳುಹಿಸಿ.",
       microphoneUnavailable: "ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಮೈಕ್ರೊಫೋನ್ ರೆಕಾರ್ಡಿಂಗ್ ಲಭ್ಯವಿಲ್ಲ.",
     },
+    catalogDraftWaiting: "ಕ್ಯಾಟಲಾಗ್‌ನಿಂದ ಬಂದ ನಿಮ್ಮ ವಿನಂತಿ ಕಾಯುತ್ತಿದೆ. ಅದನ್ನು ತೆರೆಯಲು ಈ ಕರಡನ್ನು ಕಳುಹಿಸಿ ಅಥವಾ ಅಳಿಸಿ.",
+    catalogTopicPrompt: "{{topic}} ಕುರಿತು ಫ್ಲ್ಯಾಶ್‌ಕಾರ್ಡ್‌ಗಳ ಒಂದು ಡೆಕ್ ರಚಿಸಿ.",
     composerPlaceholder: "ಕಾರ್ಡ್‌ಗಳು, ಪುನರಾವರ್ತನೆ ಇತಿಹಾಸದ ಬಗ್ಗೆ ಕೇಳಿ ಅಥವಾ ಟಿಪ್ಪಣಿಗಳನ್ನು ಲಗತ್ತಿಸಿ...",
     currentChatRecovered: "ಈ ಚಾಟ್ ಅನ್ನು ಹೊಸ ಚಾಟ್‌ನಿಂದ ಬದಲಾಯಿಸಲಾಗಿದೆ. ನಿಮ್ಮ ಸಂದೇಶ ಇನ್ನೂ ಬರೆಯುವ ಪೆಟ್ಟಿಗೆಯಲ್ಲಿದೆ — ಮತ್ತೆ ಕಳುಹಿಸಿ.",
     customInstructions: {

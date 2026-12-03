@@ -26,7 +26,7 @@ struct CatalogDeckScreen: View {
     @State private var isStudying: Bool = false
     @State private var studyErrorMessage: String? = nil
     @State private var isUnavailableAlertPresented: Bool = false
-    @State private var horizontalContentMargin: CGFloat? = nil
+    @State private var horizontalContentMargins: EdgeInsets? = nil
 
     var body: some View {
         List {
@@ -56,12 +56,27 @@ struct CatalogDeckScreen: View {
         }
         .listStyle(.insetGrouped)
         .listSectionSpacing(.compact)
-        .contentMargins(.horizontal, self.horizontalContentMargin, for: .scrollContent)
-        .onGeometryChange(for: CGFloat?.self) { geometry in
+        #if targetEnvironment(macCatalyst)
+        .contentMargins(.leading, self.horizontalContentMargins?.leading, for: .scrollContent)
+        .contentMargins(.trailing, self.horizontalContentMargins?.trailing, for: .scrollContent)
+        #else
+        .contentMargins(.horizontal, self.horizontalContentMargins?.leading, for: .scrollContent)
+        #endif
+        .onGeometryChange(for: EdgeInsets?.self) { geometry in
             let margin = (geometry.size.width - flashcardsReadableContentMaxWidth) / 2
-            return margin > 0 ? margin : nil
-        } action: { margin in
-            self.horizontalContentMargin = margin
+            guard margin > 0 else {
+                return nil
+            }
+
+            #if targetEnvironment(macCatalyst)
+            // The scroll frame can extend beneath the sidebar, so custom margins include the pane's safe area.
+            let paneInsets = geometry.safeAreaInsets
+            #else
+            let paneInsets = EdgeInsets()
+            #endif
+            return EdgeInsets(top: 0, leading: paneInsets.leading + margin, bottom: 0, trailing: paneInsets.trailing + margin)
+        } action: { margins in
+            self.horizontalContentMargins = margins
         }
         .accessibilityIdentifier(UITestIdentifier.catalogDeckScreen)
         .nativeNavigationTitle(self.deck.title)

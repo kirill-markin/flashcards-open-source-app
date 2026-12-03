@@ -1,5 +1,6 @@
 package com.flashcardsopensourceapp.data.local.model.review
 
+import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.cards.CardSummary
 import com.flashcardsopensourceapp.data.local.model.cards.DeckSummary
 import com.flashcardsopensourceapp.data.local.model.cards.isCardDue
@@ -171,7 +172,7 @@ private fun cardsMatchingReviewFilter(
     cards: List<CardSummary>
 ): List<CardSummary> {
     return cards.filter { card ->
-        card.deletedAtMillis == null && matchesReviewFilter(
+        card.deletedAtMillis == null && card.status == CardStatus.ACTIVE && matchesReviewFilter(
             filter = selectedFilter,
             decks = decks,
             card = card

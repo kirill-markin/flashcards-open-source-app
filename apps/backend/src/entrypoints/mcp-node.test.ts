@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { generateKeyPairSync } from "node:crypto";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 
@@ -9,10 +12,18 @@ import test from "node:test";
  * with SIGTERM, the signal Compose sends.
  */
 
+// The standalone MCP server only runs with NIBOMO_DEPLOYMENT=standalone, and AUTH_MODE=local validates
+// the auth service's ID-token key before listening, so give it a real (throwaway) public key.
+const keyDirectory = mkdtempSync(path.join(process.env.TMPDIR ?? tmpdir(), "mcp-node-entrypoint-"));
+const publicKeyFile = path.join(keyDirectory, "local-auth-public.pem");
+writeFileSync(publicKeyFile, generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey.export({ type: "spki", format: "pem" }));
+
 const ENTRYPOINT = path.resolve(process.cwd(), "src/entrypoints/mcp-node.ts");
 
 const BASE_ENV: Readonly<Record<string, string>> = {
+  NIBOMO_DEPLOYMENT: "standalone",
   AUTH_MODE: "local",
+  LOCAL_AUTH_PUBLIC_KEY_FILE: publicKeyFile,
   MCP_BASE_DOMAIN: "example.test",
   PUBLIC_APP_BASE_URL: "https://app.example.test",
   PUBLIC_API_BASE_URL: "https://api.example.test/v1",
@@ -60,7 +71,7 @@ test("card images off: MCP starts and reports them disabled", async () => {
 });
 
 test("card images enabled without NIBOMO_DEPLOYMENT=standalone: MCP refuses to start", async () => {
-  const deployments: ReadonlyArray<Readonly<Record<string, string>>> = [{}, { NIBOMO_DEPLOYMENT: "aws" }];
+  const deployments: ReadonlyArray<Readonly<Record<string, string>>> = [{ NIBOMO_DEPLOYMENT: "" }, { NIBOMO_DEPLOYMENT: "aws" }];
   for (const deployment of deployments) {
     const outcome = await startEntrypoint({ NIBOMO_MCP_CARD_IMAGES_ENABLED: "true", ...deployment });
     assert.equal(outcome.started, false, outcome.output);

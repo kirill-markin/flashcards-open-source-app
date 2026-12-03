@@ -50,6 +50,9 @@ export const test = base.extend<LiveSmokeTestFixtures, LiveSmokeWorkerFixtures>(
     await grantAnalyticsConsentForSmoke(context);
     await addGuestChallengeBypass(context);
     const page = await context.newPage();
+    await page.addLocatorHandler(page.getByTestId("feedback-dialog"), async (dialog) => {
+      await dialog.getByTestId("feedback-dismiss").click();
+    });
     const diagnostics = createLiveSmokeDiagnostics(page);
     const liveSmokeSession: LiveSmokeSession = {
       context,

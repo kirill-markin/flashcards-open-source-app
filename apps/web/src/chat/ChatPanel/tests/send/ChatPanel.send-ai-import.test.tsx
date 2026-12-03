@@ -94,7 +94,7 @@ describe("ChatPanel AI import handoff", () => {
     expect(createChatFileUploadMock).toHaveBeenCalledWith(expect.objectContaining({
       fileName: "quizlet.txt",
       sizeBytes: new Blob(["hola\tHello"]).size,
-    }));
+    }), expect.any(Object), expect.any(AbortSignal));
     expect(queryChatComposerInput(getContainer())?.value).not.toBe("");
     expect(readStoredDraftInputText("workspace-1", targetSessionId)).toBeNull();
     expect(queryChatSendButton(getContainer())?.disabled).toBe(false);
@@ -138,6 +138,8 @@ describe("ChatPanel AI import handoff", () => {
     const request = startChatRunMock.mock.calls[0][0] as StartChatRunRequestBody;
     expect(request.sessionId).toBe(targetSessionId);
     expect(request.content).toContainEqual({ type: "text", text: "Import this file into the Spanish deck" });
-    expect(createChatFileUploadMock).toHaveBeenCalledWith(expect.objectContaining({ fileName: "cards.csv" }));
+    expect(createChatFileUploadMock).toHaveBeenCalledWith(
+      expect.objectContaining({ fileName: "cards.csv" }), expect.any(Object), expect.any(AbortSignal),
+    );
   });
 });

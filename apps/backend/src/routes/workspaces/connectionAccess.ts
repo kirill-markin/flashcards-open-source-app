@@ -1,6 +1,9 @@
 import type { AuthTransport } from "../../auth";
 import { HttpError } from "../../shared/errors";
 
+export const agentApiKeysPath = "/agent-api-keys";
+export const agentApiKeyRevokePath = `${agentApiKeysPath}/:connectionId/revoke`;
+
 export function parseConnectionId(value: string | undefined): string {
   if (value === undefined) {
     throw new HttpError(400, "connectionId is required", "AGENT_API_KEY_ID_REQUIRED");

@@ -56,10 +56,11 @@ const fiCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Teema",
-    subtitle: "Valitse sovellukselle tumma tai vaalea ulkoasu.",
+    subtitle: "Valitse tumma tai vaalea ulkoasu tai seuraa järjestelmää.",
     dark: "Tumma",
     light: "Vaalea",
-    premiumNote: "Vaalea teema sisältyy Premiumiin. Tallentamasi valinta palaa käyttöön, kun Premium on voimassa.",
+    system: "Järjestelmä",
+    premiumNote: "Vaalea ja Järjestelmä sisältyvät Premiumiin. Tallentamasi valinta palaa käyttöön, kun Premium on voimassa.",
   },
   accentColorSettings: {
     title: "Korostusväri",
@@ -895,6 +896,8 @@ const fiCatalog: TranslationCatalog = {
     subtitle: "Lataa siirrettävä paketti tästä työtilasta.",
     workspaceUnavailable: "Työtila ei käytettävissä",
     ankiDeckNameLabel: "Pakan nimi",
+    ankiIncludeStudyProgress: "Sisällytä opiskelun edistyminen",
+    ankiIncludeStudyProgressDescription: "Vie kertausten aikataulun ja historian.",
     ankiEmptySelection: "Ei vietäviä kortteja. Muuta tunnistevalintaa tai lisää kortteja.",
     packageDescription: "Esikatsele aktiiviset kortit, metatiedot, tunnisteet ja viitattu media ennen lataamista.",
     packageExportSuccess: "{{filename}}-tiedoston lataus alkoi.",
@@ -940,7 +943,7 @@ const fiCatalog: TranslationCatalog = {
       start: "Aloita tuonti",
       invalidFile: "”{{file}}” ei ole käyttökelpoinen vientitiedosto sovelluksesta {{source}}. Valitse {{formats}}-tiedosto, joka ei ole tyhjä.",
       otherInvalidFile: "”{{file}}” ei ole tuettu tiedosto. Valitse {{formats}}-tiedosto, joka ei ole tyhjä.",
-      fileTooLarge: "”{{file}}” ylittää {{limit}} MiB:n rajan. Valitse pienempi vientitiedosto.",
+      fileTooLarge: "”{{file}}” ylittää {{limit}} MB:n rajan. Valitse pienempi vientitiedosto.",
       request: "Tuo kortit sovelluksesta {{source}} tähän työtilaan.",
       otherRequest: "Tuo kortit liitetyistä tiedostoista tähän työtilaan.",
       chatChanged: "Aktiivinen keskustelu vaihtui. Palaa kirjastoon ja aloita tuonti uudelleen.",
@@ -1347,6 +1350,10 @@ const fiCatalog: TranslationCatalog = {
     title: "Kortit",
   },
   cardForm: {
+    status: {
+      active: "Aktiivinen",
+      suspended: "Keskeytetty",
+    },
     actions: {
       back: "Takaisin",
       delete: "Poista kortti",
@@ -1548,6 +1555,8 @@ const fiCatalog: TranslationCatalog = {
       attachmentsTooMany: "Yksi tekoälykeskustelun viesti voi sisältää enintään {{limit}} tiedostoa ja kuvaa. Lähetä loput toisessa viestissä.",
       microphoneUnavailable: "Mikrofonilla nauhoittaminen ei ole käytettävissä tässä selaimessa.",
     },
+    catalogDraftWaiting: "Luettelosta avaamasi pyyntö odottaa. Lähetä tai tyhjennä tämä luonnos avataksesi pyynnön.",
+    catalogTopicPrompt: "Luo muistikorttipakka aiheesta {{topic}}.",
     composerPlaceholder: "Kysy korteista tai kertaushistoriasta tai liitä muistiinpanoja...",
     currentChatRecovered: "Tämä keskustelu korvattiin uudemmalla. Viestisi on yhä tekstikentässä – lähetä se uudelleen.",
     customInstructions: {

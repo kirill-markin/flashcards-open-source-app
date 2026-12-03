@@ -307,13 +307,12 @@ async function deleteExistingObject(
     return "deleted";
   } catch (error) {
     if (isMissingObjectError(error)) return "not_found";
+    // A fresh HEAD tells the standalone store's 412 for a missing key from a changed object.
     if (
-      isConditionalDeleteConflict(error)
-      && getS3ErrorStatusCode(error) === 412
-      && dependencies.getMediaAssetsStorageConfigFn().profile === "rustfs"
+      getS3ErrorStatusCode(error) === 412
+      && dependencies.getMediaAssetsStorageConfigFn().conditionalDeleteOfMissingKeyFails
       && await loadObjectETag(input, bucketName, dependencies) === null
     ) {
-      // RustFS 1.0.6 answers `If-Match` on a missing key with 412, not 404.
       return "not_found";
     }
     if (isConditionalDeleteConflict(error)) {

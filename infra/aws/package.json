@@ -1,6 +1,6 @@
 {
   "name": "flashcards-open-source-app-aws",
-  "version": "1.44.0",
+  "version": "1.45.0",
   "private": true,
   "scripts": {
     "build": "tsc",
@@ -13,17 +13,17 @@
   },
   "dependencies": {
     "@aws-crypto/client-node": "^5.0.2",
-    "@aws-sdk/client-cloudwatch": "^3.1171.0",
-    "@aws-sdk/client-s3": "^3.1171.0",
-    "@sentry/aws-serverless": "^11.14.0",
-    "@sentry/server-runtime-injection": "11.14.0",
-    "aws-cdk-lib": "^2.277.0",
+    "@aws-sdk/client-cloudwatch": "^3.1183.0",
+    "@aws-sdk/client-s3": "^3.1183.0",
+    "@sentry/aws-serverless": "^11.22.0",
+    "@sentry/server-runtime-injection": "11.22.0",
+    "aws-cdk-lib": "^2.278.0",
     "constructs": "^10.8.1"
   },
   "devDependencies": {
-    "@sentry/server-utils": "^11.14.0",
-    "@types/node": "^24.19.2",
-    "aws-cdk": "^2.1148.1",
+    "@sentry/server-utils": "^11.22.0",
+    "@types/node": "^24.19.4",
+    "aws-cdk": "^2.1149.0",
     "esbuild": "^0.28.2",
     "ts-node": "^10.9.2",
     "typescript": "^6.0.3"
@@ -35,7 +35,7 @@
     }
   },
   "engines": {
-    "node": ">=24.22.3 <25"
+    "node": ">=24.23.0 <25"
   },
   "allowScripts": {
     "esbuild@0.28.2": true

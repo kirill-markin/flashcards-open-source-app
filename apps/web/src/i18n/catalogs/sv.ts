@@ -56,10 +56,11 @@ const svCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Tema",
-    subtitle: "Välj ett mörkt eller ljust utseende för appen.",
+    subtitle: "Välj ett mörkt eller ljust utseende, eller följ systemet.",
     dark: "Mörkt",
     light: "Ljust",
-    premiumNote: "Det ljusa temat ingår i Premium. Ditt sparade val kommer tillbaka när Premium är aktivt.",
+    system: "System",
+    premiumNote: "Ljust och System ingår i Premium. Ditt sparade val kommer tillbaka när Premium är aktivt.",
   },
   accentColorSettings: {
     title: "Accentfärg",
@@ -895,6 +896,8 @@ const svCatalog: TranslationCatalog = {
     subtitle: "Ladda ner ett flyttbart paket för arbetsytan.",
     workspaceUnavailable: "Arbetsytan är inte tillgänglig",
     ankiDeckNameLabel: "Kortlekens namn",
+    ankiIncludeStudyProgress: "Ta med studieframsteg",
+    ankiIncludeStudyProgressDescription: "Exporterar repetitionsschemat och repetitionshistoriken.",
     ankiEmptySelection: "Det finns inga kort att exportera. Välj andra taggar eller lägg till kort.",
     packageDescription: "Förhandsgranska aktiva kort, metadata, taggar och refererad media innan du laddar ner.",
     packageExportSuccess: "Nedladdningen av {{filename}} har startat.",
@@ -940,7 +943,7 @@ const svCatalog: TranslationCatalog = {
       start: "Starta import",
       invalidFile: "”{{file}}” är inte en användbar exportfil från {{source}}. Välj en {{formats}}-fil som inte är tom.",
       otherInvalidFile: "”{{file}}” är inte en fil som stöds. Välj en {{formats}}-fil som inte är tom.",
-      fileTooLarge: "”{{file}}” är större än {{limit}} MiB. Välj en mindre exportfil.",
+      fileTooLarge: "”{{file}}” är större än {{limit}} MB. Välj en mindre exportfil.",
       request: "Importera kort från {{source}} till den här arbetsytan.",
       otherRequest: "Importera kort från de bifogade filerna till den här arbetsytan.",
       chatChanged: "Den aktiva chatten har ändrats. Gå tillbaka till biblioteket och starta importen igen.",
@@ -1347,6 +1350,10 @@ const svCatalog: TranslationCatalog = {
     title: "Kort",
   },
   cardForm: {
+    status: {
+      active: "Aktivt",
+      suspended: "Pausat",
+    },
     actions: {
       back: "Tillbaka",
       delete: "Radera kortet",
@@ -1548,6 +1555,8 @@ const svCatalog: TranslationCatalog = {
       attachmentsTooMany: "Ett meddelande i AI-chatten kan innehålla högst {{limit}} filer och bilder. Skicka resten i ett annat meddelande.",
       microphoneUnavailable: "Mikrofoninspelning är inte tillgänglig i den här webbläsaren.",
     },
+    catalogDraftWaiting: "Din begäran från katalogen väntar. Skicka eller rensa utkastet för att öppna den.",
+    catalogTopicPrompt: "Skapa en kortlek med studiekort om {{topic}}.",
     composerPlaceholder: "Fråga om kort, repetitionshistorik eller bifoga anteckningar...",
     currentChatRecovered: "Den här chatten har ersatts av en nyare. Ditt meddelande finns kvar i textfältet – skicka det igen.",
     customInstructions: {

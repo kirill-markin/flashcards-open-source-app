@@ -1,6 +1,6 @@
 {
   "name": "flashcards-auth",
-  "version": "1.44.0",
+  "version": "1.45.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,20 +10,20 @@
     "start": "node dist/index.js"
   },
   "dependencies": {
-    "@aws-sdk/client-cognito-identity-provider": "^3.1171.0",
-    "@aws-sdk/client-kms": "^3.1171.0",
-    "@aws-sdk/client-lambda": "^3.1171.0",
-    "@aws-sdk/client-secrets-manager": "^3.1171.0",
-    "@hono/node-server": "^2.1.9",
-    "@sentry/aws-serverless": "^11.14.0",
-    "@sentry/server-runtime-injection": "11.14.0",
+    "@aws-sdk/client-cognito-identity-provider": "^3.1183.0",
+    "@aws-sdk/client-kms": "^3.1183.0",
+    "@aws-sdk/client-lambda": "^3.1183.0",
+    "@aws-sdk/client-secrets-manager": "^3.1183.0",
+    "@hono/node-server": "^2.1.11",
+    "@sentry/aws-serverless": "^11.22.0",
+    "@sentry/server-runtime-injection": "11.22.0",
     "aws-jwt-verify": "^5.2.1",
-    "hono": "^4.13.19",
-    "nodemailer": "10.6.1",
+    "hono": "^4.13.23",
+    "nodemailer": "10.6.2",
     "pg": "^8.23.1"
   },
   "devDependencies": {
-    "@types/node": "^24.19.2",
+    "@types/node": "^24.19.4",
     "@types/pg": "^8.23.1",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
@@ -34,7 +34,7 @@
     }
   },
   "engines": {
-    "node": ">=24.22.3 <25"
+    "node": ">=24.23.0 <25"
   },
   "allowScripts": {
     "esbuild@0.28.2": true

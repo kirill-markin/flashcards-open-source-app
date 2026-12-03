@@ -3,11 +3,14 @@
  * (`rustfs/rustfs@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a`).
  * Not part of `npm test`. It creates one uniquely named bucket and run it with:
  * RUSTFS_IT_ENDPOINT=<private origin> RUSTFS_IT_PUBLIC_ENDPOINT=<second origin to the same store>
- * RUSTFS_IT_ACCESS_KEY_ID=... RUSTFS_IT_SECRET_ACCESS_KEY=...
+ * RUSTFS_IT_ACCESS_KEY_ID=... RUSTFS_IT_SECRET_ACCESS_KEY=<at least 32 bytes>
  * node --test --import tsx src/mediaAssets/storage/rustfs.integration.ts
  */
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import {
   CompleteMultipartUploadCommand,
@@ -72,16 +75,21 @@ const privateEndpoint = requiredTestEnv("RUSTFS_IT_ENDPOINT");
 const publicEndpoint = requiredTestEnv("RUSTFS_IT_PUBLIC_ENDPOINT");
 const accessKeyId = requiredTestEnv("RUSTFS_IT_ACCESS_KEY_ID");
 const secretAccessKey = requiredTestEnv("RUSTFS_IT_SECRET_ACCESS_KEY");
+/** The merged config reads the secret only from a file (MEDIA_ASSETS_S3_SECRET_ACCESS_KEY_FILE, at least 32 bytes). */
+const secretAccessKeyDirectory = mkdtempSync(join(tmpdir(), "nibomo-rustfs-it-"));
+const secretAccessKeyFile = join(secretAccessKeyDirectory, "secret-access-key");
+writeFileSync(secretAccessKeyFile, secretAccessKey, { mode: 0o600 });
+test.after(() => rmSync(secretAccessKeyDirectory, { recursive: true, force: true }));
 const bucketName = `nibomo-it-${randomUUID()}`;
 const region = "us-east-1";
 const standaloneEnv = {
-  MEDIA_ASSETS_STORAGE_PROFILE: "rustfs",
+  NIBOMO_DEPLOYMENT: "standalone",
   MEDIA_ASSETS_S3_BUCKET_NAME: bucketName,
   MEDIA_ASSETS_S3_ENDPOINT: privateEndpoint,
   MEDIA_ASSETS_S3_PUBLIC_ENDPOINT: publicEndpoint,
   MEDIA_ASSETS_S3_REGION: region,
   MEDIA_ASSETS_S3_ACCESS_KEY_ID: accessKeyId,
-  MEDIA_ASSETS_S3_SECRET_ACCESS_KEY: secretAccessKey,
+  MEDIA_ASSETS_S3_SECRET_ACCESS_KEY_FILE: secretAccessKeyFile,
 } as const;
 Object.assign(process.env, standaloneEnv);
 
@@ -159,43 +167,29 @@ test.before(async () => {
   await raw.send(new CreateBucketCommand({ Bucket: bucketName }));
 });
 
-test("config fails closed for missing, partial, conflicting, or malformed standalone inputs", async () => {
-  await withEnv({ MEDIA_ASSETS_STORAGE_PROFILE: undefined }, () => {
-    assert.throws(() => getMediaAssetsStorageConfig(), /conflicts with standalone media storage inputs/u);
-    assert.throws(() => createMediaAssetsS3Client("private", {}), /conflicts with standalone/u);
-  });
-  await withEnv({ MEDIA_ASSETS_STORAGE_PROFILE: "aws" }, () => {
-    assert.throws(() => createMediaAssetsS3Client("public_presign", {}), /conflicts with standalone/u);
-  });
-  await withEnv({ MEDIA_ASSETS_STORAGE_PROFILE: "minio" }, () => {
-    assert.throws(() => getMediaAssetsStorageConfig(), /must be "aws" or "rustfs"/u);
-  });
+// The deployment switch and secret file are resolved once per process, so the AWS profile is not
+// reachable here; this covers the per-call standalone inputs.
+test("config fails closed for missing or malformed standalone inputs", async () => {
   for (const missing of [
     "MEDIA_ASSETS_S3_ENDPOINT",
     "MEDIA_ASSETS_S3_PUBLIC_ENDPOINT",
     "MEDIA_ASSETS_S3_REGION",
     "MEDIA_ASSETS_S3_ACCESS_KEY_ID",
-    "MEDIA_ASSETS_S3_SECRET_ACCESS_KEY",
+    "MEDIA_ASSETS_S3_SECRET_ACCESS_KEY_FILE",
   ]) {
     await withEnv({ [missing]: undefined }, () => {
-      assert.throws(() => getMediaAssetsStorageConfig(), new RegExp(`${missing} is required`, "u"));
       assert.throws(() => createMediaAssetsS3Client("private", {}), new RegExp(`${missing} is required`, "u"));
     });
   }
   await withEnv({ MEDIA_ASSETS_S3_PUBLIC_ENDPOINT: "https://user:pw@media.example.test/bucket" }, () => {
-    assert.throws(() => getMediaAssetsStorageConfig(), /bare http\(s\) origin/u);
+    assert.throws(() => createMediaAssetsS3Client("public_presign", {}), /bare http\(s\) origin/u);
   });
-  await withEnv({
-    MEDIA_ASSETS_STORAGE_PROFILE: undefined,
-    MEDIA_ASSETS_S3_ENDPOINT: undefined,
-    MEDIA_ASSETS_S3_PUBLIC_ENDPOINT: undefined,
-    MEDIA_ASSETS_S3_REGION: undefined,
-    MEDIA_ASSETS_S3_ACCESS_KEY_ID: undefined,
-    MEDIA_ASSETS_S3_SECRET_ACCESS_KEY: undefined,
-  }, () => {
-    assert.deepEqual(getMediaAssetsStorageConfig(), { bucketName, profile: "aws" });
+  assert.deepEqual(getMediaAssetsStorageConfig(), {
+    bucketName,
+    profile: "rustfs",
+    fullObjectChecksumSource: "content_read",
+    conditionalDeleteOfMissingKeyFails: true,
   });
-  assert.deepEqual(getMediaAssetsStorageConfig(), { bucketName, profile: "rustfs" });
 });
 
 test("presigned direct upload is verified by full read, and its proof still binds owner, length, type", async () => {

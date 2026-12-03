@@ -217,7 +217,8 @@ test("the gate lists card_images only for an opted-in standalone deployment, gen
   assert.equal(resolveMcpCardImageActions({ ...standalone, NIBOMO_MCP_CARD_IMAGES_ENABLED: "false" }, services), null);
   // Hosted deployments run no card image consumer yet, so the flag there lists nothing.
   assert.equal(resolveMcpCardImageActions({ NIBOMO_MCP_CARD_IMAGES_ENABLED: "true" }, services), null);
-  assert.equal(resolveMcpCardImageActions({ ...standalone, NIBOMO_DEPLOYMENT: "aws" }, services), null);
+  // Anything but unset or exactly "standalone" is a configuration error, not a hosted deployment.
+  assert.throws(() => resolveMcpCardImageActions({ ...standalone, NIBOMO_DEPLOYMENT: "aws" }, services), /NIBOMO_DEPLOYMENT/u);
 
   for (const funding of [undefined, "none", "user-key"]) {
     const actions = resolveMcpCardImageActions({ ...standalone, NIBOMO_CARD_IMAGE_GENERATION_FUNDING: funding }, services);
@@ -299,7 +300,7 @@ test("the schema probe is one read-only statement and refuses a database without
 
   await assert.rejects(
     assertMcpCardImageSchemaReady(async () => ({ rows: [{ ready: false }] })),
-    /card image schema is missing: apply db\/migrations\/0259_card_image_jobs\.sql/u,
+    /card image schema is missing: apply db\/migrations\/0268_card_image_jobs\.sql/u,
   );
   await assert.rejects(assertMcpCardImageSchemaReady(async () => ({ rows: [] })), /schema is missing/u);
   await assert.rejects(

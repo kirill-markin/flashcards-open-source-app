@@ -1,5 +1,11 @@
-import type { CardMetadata } from "../../cards";
-import { appendLegacyEffortTag, normalizeCardMetadata, normalizeCardType } from "../../cards/shared";
+import type { CardMetadata, CardStatus } from "../../cards";
+import {
+  ACTIVE_MAINTENANCE_SNAPSHOT_LWW_AT_SQL,
+  appendLegacyEffortTag,
+  normalizeCardMetadata,
+  normalizeCardType,
+} from "../../cards/shared";
+import type { CardMutationMetadata } from "../../cards/types";
 import {
   applyWorkspaceDatabaseScopeInExecutor,
   type DatabaseExecutor,
@@ -12,6 +18,7 @@ type CardRow = Readonly<{
   front_text: string;
   back_text: string;
   card_type: string;
+  status: CardStatus;
   metadata: CardMetadata;
   tags: ReadonlyArray<string>;
   effort_level: string;
@@ -26,6 +33,8 @@ type CardRow = Readonly<{
   fsrs_last_reviewed_at: Date | string | null;
   fsrs_scheduled_days: number | null;
   client_updated_at: Date | string;
+  maintenance_snapshot_lww_at: Date | string | null;
+  status_lww: CardMutationMetadata | null;
   last_modified_by_replica_id: string;
   last_operation_id: string;
   updated_at: Date | string;
@@ -37,6 +46,7 @@ export type GuestCardRecord = Readonly<{
   frontText: string;
   backText: string;
   cardType: string;
+  status: CardStatus;
   metadata: CardMetadata;
   tags: ReadonlyArray<string>;
   dueAt: Date | string | null;
@@ -50,6 +60,8 @@ export type GuestCardRecord = Readonly<{
   fsrsLastReviewedAt: Date | string | null;
   fsrsScheduledDays: number | null;
   clientUpdatedAt: Date | string;
+  snapshotLwwAt: Date | string | null;
+  statusLww: CardMutationMetadata | null;
   lastModifiedByReplicaId: string;
   lastOperationId: string;
   updatedAt: Date | string;
@@ -64,6 +76,7 @@ function mapGuestCardRecord(row: CardRow): GuestCardRecord {
     frontText: row.front_text,
     backText: row.back_text,
     cardType: normalizeCardType(row.card_type),
+    status: row.status,
     metadata: normalizeCardMetadata(row.metadata),
     tags: appendLegacyEffortTag(row.tags, legacyEffortLevel),
     dueAt: row.due_at,
@@ -77,6 +90,8 @@ function mapGuestCardRecord(row: CardRow): GuestCardRecord {
     fsrsLastReviewedAt: row.fsrs_last_reviewed_at,
     fsrsScheduledDays: row.fsrs_scheduled_days,
     clientUpdatedAt: row.client_updated_at,
+    snapshotLwwAt: row.maintenance_snapshot_lww_at,
+    statusLww: row.status_lww,
     lastModifiedByReplicaId: row.last_modified_by_replica_id,
     lastOperationId: row.last_operation_id,
     updatedAt: row.updated_at,
@@ -99,7 +114,8 @@ export async function loadGuestCardsInExecutor(
       "SELECT",
       "card_id, front_text, back_text, card_type, metadata, tags, effort_level, due_at, created_at, reps, lapses,",
       "fsrs_card_state, fsrs_step_index, fsrs_stability, fsrs_difficulty, fsrs_last_reviewed_at, fsrs_scheduled_days,",
-      "client_updated_at, last_modified_by_replica_id, last_operation_id, updated_at, deleted_at",
+      "client_updated_at, last_modified_by_replica_id, last_operation_id, updated_at, deleted_at, status, status_lww,",
+      `${ACTIVE_MAINTENANCE_SNAPSHOT_LWW_AT_SQL} AS maintenance_snapshot_lww_at`,
       "FROM content.cards",
       "WHERE workspace_id = $1",
       "ORDER BY created_at ASC, card_id ASC",

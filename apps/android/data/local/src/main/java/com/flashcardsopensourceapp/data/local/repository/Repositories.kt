@@ -22,6 +22,7 @@ import com.flashcardsopensourceapp.data.local.model.ai.AiChatTranscriptionResult
 import com.flashcardsopensourceapp.data.local.model.ai.AiUsageStatus
 import com.flashcardsopensourceapp.data.local.model.ai.OwnOpenAiKeySettings
 import com.flashcardsopensourceapp.data.local.model.cards.CardDraft
+import com.flashcardsopensourceapp.data.local.model.cards.CardEdits
 import com.flashcardsopensourceapp.data.local.model.cards.CardImportText
 import com.flashcardsopensourceapp.data.local.model.cards.CardFilter
 import com.flashcardsopensourceapp.data.local.model.cards.CardSummary
@@ -110,6 +111,7 @@ interface CardsRepository {
     suspend fun createCard(cardDraft: CardDraft)
     suspend fun importSpreadsheetCards(workspaceId: String, rows: List<CardImportText>, tags: List<String>)
     suspend fun updateCard(cardId: String, cardDraft: CardDraft, savedTags: List<String>): CardDraft
+    suspend fun applyCardEdits(cardId: String, edits: CardEdits): CardDraft
 
     /** Soft-deletes a card. Missing and already deleted cards are successful no-ops. */
     suspend fun deleteCard(cardId: String)
@@ -169,6 +171,8 @@ interface ReviewRepository {
     suspend fun loadReviewMediaAssetFile(mediaAssetId: String): ReviewMediaAssetFile
 
     suspend fun loadReviewMediaAssetDownloadUrl(mediaAssetId: String): MediaAssetDownloadUrl
+
+    fun observeReviewTimelineInvalidations(): Flow<Unit>
 
     suspend fun loadReviewTimelinePage(
         selectedFilter: ReviewFilter,
@@ -345,6 +349,8 @@ interface CloudAccountRepository {
     ): WorkspacePackageExportPreview
     suspend fun exportCurrentWorkspacePackage(
         expectedWorkspaceId: String,
+        expectedInstallationId: String,
+        expectedUserId: String,
         format: WorkspacePackageExportFormat,
         request: WorkspacePackageExportRequest,
         destination: File

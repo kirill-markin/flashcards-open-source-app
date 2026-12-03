@@ -1,5 +1,9 @@
 package com.flashcardsopensourceapp.feature.ai.runtime.coordinators.send
 
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsChatAttachmentSendRejection
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsChatFileUploadOutcome
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.data.local.ai.remote.AiChatRemoteException
 import com.flashcardsopensourceapp.data.local.ai.remote.AiChatRequestTooLargeException
 import com.flashcardsopensourceapp.data.local.ai.remote.isAiChatAttachmentUnsupportedTypeRemoteError
@@ -21,6 +25,8 @@ import com.flashcardsopensourceapp.data.local.model.ai.AiChatStartRunResponse
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfiguration
 import com.flashcardsopensourceapp.data.local.model.ai.buildAiChatRequestContent
+import com.flashcardsopensourceapp.data.local.model.ai.AiChatAttachmentLimitViolation
+import com.flashcardsopensourceapp.data.local.model.ai.exceedsChatUploadSizeLimit
 import com.flashcardsopensourceapp.data.local.model.ai.findAiChatAttachmentLimitViolation
 import com.flashcardsopensourceapp.data.local.model.ai.isSendableAiChatAttachment
 import com.flashcardsopensourceapp.data.local.repository.AiChatPreparedRemoteSession
@@ -110,6 +116,33 @@ internal class AiChatSendCoordinator(
             pendingAttachments = currentState.pendingAttachments
         )
         if (attachmentLimitViolation != null) {
+            when (attachmentLimitViolation) {
+                AiChatAttachmentLimitViolation.FILE_TOO_LARGE -> {
+                    for (attachment in currentState.pendingAttachments.filterIsInstance<AiChatAttachment.Binary>()) {
+                        if (attachment.exceedsChatUploadSizeLimit()) {
+                            context.analytics.track(
+                                event = AnalyticsEvent.ChatFileUploadAttempted(
+                                    outcome = AnalyticsChatFileUploadOutcome.SELECTION_FAILED,
+                                    sizeBytes = attachment.sizeBytes,
+                                    screen = AnalyticsSurface.AI
+                                )
+                            )
+                        }
+                    }
+                }
+                AiChatAttachmentLimitViolation.TOO_MANY_UPLOADS -> context.analytics.track(
+                    event = AnalyticsEvent.ChatAttachmentSendRejected(
+                        reason = AnalyticsChatAttachmentSendRejection.TOO_MANY_ATTACHMENTS,
+                        screen = AnalyticsSurface.AI
+                    )
+                )
+                AiChatAttachmentLimitViolation.IMAGES_TOO_LARGE -> context.analytics.track(
+                    event = AnalyticsEvent.ChatAttachmentSendRejected(
+                        reason = AnalyticsChatAttachmentSendRejection.IMAGES_TOO_LARGE,
+                        screen = AnalyticsSurface.AI
+                    )
+                )
+            }
             context.runtimeStateMutable.update { state ->
                 state.copy(
                     activeAlert = context.textProvider.attachmentLimitAlert(violation = attachmentLimitViolation),

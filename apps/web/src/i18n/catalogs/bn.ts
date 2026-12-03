@@ -56,10 +56,11 @@ const bnCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "থিম",
-    subtitle: "অ্যাপের জন্য গাঢ় বা হালকা চেহারা বেছে নিন।",
+    subtitle: "গাঢ় বা হালকা চেহারা বেছে নিন, অথবা সিস্টেম অনুসরণ করুন।",
     dark: "গাঢ়",
     light: "হালকা",
-    premiumNote: "হালকা থিম Premium-এ অন্তর্ভুক্ত। Premium সক্রিয় থাকলে আপনার সংরক্ষিত পছন্দ ফিরে আসে।",
+    system: "সিস্টেম",
+    premiumNote: "হালকা ও সিস্টেম বিকল্প Premium-এ অন্তর্ভুক্ত। Premium সক্রিয় থাকলে আপনার সংরক্ষিত পছন্দ ফিরে আসে।",
   },
   accentColorSettings: {
     title: "অ্যাকসেন্ট রং",
@@ -895,6 +896,8 @@ const bnCatalog: TranslationCatalog = {
     subtitle: "এই কর্মক্ষেত্রের জন্য একটি পোর্টেবল প্যাকেজ ডাউনলোড করুন।",
     workspaceUnavailable: "কর্মক্ষেত্র উপলভ্য নয়",
     ankiDeckNameLabel: "ডেকের নাম",
+    ankiIncludeStudyProgress: "পড়াশোনার অগ্রগতি অন্তর্ভুক্ত করুন",
+    ankiIncludeStudyProgressDescription: "রিভিউয়ের সময়সূচি ও ইতিহাস এক্সপোর্ট করে।",
     ankiEmptySelection: "রপ্তানি করার মতো কোনো কার্ড নেই। নির্বাচিত ট্যাগ বদলান বা কার্ড যোগ করুন।",
     packageDescription: "ডাউনলোড করার আগে সক্রিয় কার্ড, মেটাডেটা, ট্যাগ ও উল্লেখিত মিডিয়ার পূর্বরূপ দেখুন।",
     packageExportSuccess: "{{filename}} ডাউনলোড শুরু হয়েছে।",
@@ -940,7 +943,7 @@ const bnCatalog: TranslationCatalog = {
       start: "আমদানি শুরু করুন",
       invalidFile: "“{{file}}” ব্যবহারযোগ্য {{source}} এক্সপোর্ট নয়। একটি খালি নয় এমন {{formats}} ফাইল বেছে নিন।",
       otherInvalidFile: "“{{file}}” সমর্থিত ফাইল নয়। একটি খালি নয় এমন {{formats}} ফাইল বেছে নিন।",
-      fileTooLarge: "“{{file}}” ফাইলটি {{limit}} MiB-এর চেয়ে বড়। ছোট একটি এক্সপোর্ট ফাইল বেছে নিন।",
+      fileTooLarge: "“{{file}}” ফাইলটি {{limit}} MB-এর চেয়ে বড়। ছোট একটি এক্সপোর্ট ফাইল বেছে নিন।",
       request: "{{source}} থেকে কার্ড এই ওয়ার্কস্পেসে আমদানি করুন।",
       otherRequest: "সংযুক্ত ফাইলগুলো থেকে কার্ড এই ওয়ার্কস্পেসে আমদানি করুন।",
       chatChanged: "সক্রিয় চ্যাট বদলে গেছে। লাইব্রেরিতে ফিরে আবার আমদানি শুরু করুন।",
@@ -1347,6 +1350,10 @@ const bnCatalog: TranslationCatalog = {
     title: "কার্ড",
   },
   cardForm: {
+    status: {
+      active: "সক্রিয়",
+      suspended: "স্থগিত",
+    },
     actions: {
       back: "ফিরে যান",
       delete: "কার্ড মুছুন",
@@ -1548,6 +1555,8 @@ const bnCatalog: TranslationCatalog = {
       attachmentsTooMany: "এআই চ্যাটের একটি বার্তায় সর্বোচ্চ {{limit}}টি ফাইল ও ছবি যোগ করা যায়। বাকিগুলো অন্য বার্তায় পাঠান।",
       microphoneUnavailable: "এই ব্রাউজারে মাইক্রোফোন রেকর্ডিং উপলভ্য নয়।",
     },
+    catalogDraftWaiting: "ক্যাটালগ থেকে আসা অনুরোধটি অপেক্ষায় আছে। সেটি খুলতে এই খসড়াটি পাঠান বা মুছে ফেলুন।",
+    catalogTopicPrompt: "{{topic}} নিয়ে এক সেট ফ্ল্যাশকার্ড তৈরি করো।",
     composerPlaceholder: "কার্ড বা পুনরালোচনার ইতিহাস সম্পর্কে জিজ্ঞাসা করুন, অথবা নোট সংযুক্ত করুন...",
     currentChatRecovered: "এই চ্যাটটি একটি নতুন চ্যাট দিয়ে প্রতিস্থাপিত হয়েছে। আপনার বার্তাটি এখনও লেখার ঘরে আছে — আবার পাঠান।",
     customInstructions: {

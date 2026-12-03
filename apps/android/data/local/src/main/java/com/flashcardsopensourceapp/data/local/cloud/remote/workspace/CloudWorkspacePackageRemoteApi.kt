@@ -82,6 +82,10 @@ internal class CloudWorkspacePackageRemoteApi(
         destination: File
     ): WorkspacePackageExportDownloadResponse {
         val exportPath = buildWorkspacePackageExportCloudPath(workspaceId = workspaceId)
+        val body = buildWorkspacePackageExportRequestBody(request = request)
+        if (format == WorkspacePackageExportFormat.ANKI && request.includeStudyProgress) {
+            body.put("includeStudyProgress", true)
+        }
         val response = httpClient.postJsonForBytes(
             baseUrl = apiBaseUrl,
             path = when (format) {
@@ -89,7 +93,7 @@ internal class CloudWorkspacePackageRemoteApi(
                 WorkspacePackageExportFormat.ANKI -> "$exportPath/anki"
             },
             authorizationHeader = authorizationHeader,
-            body = buildWorkspacePackageExportRequestBody(request = request),
+            body = body,
             acceptHeader = when (format) {
                 WorkspacePackageExportFormat.NIBOMO -> format.contentType
                 WorkspacePackageExportFormat.ANKI -> "${format.contentType}, application/json"

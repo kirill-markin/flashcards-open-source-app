@@ -56,10 +56,11 @@ export const jaCatalog = {
   },
   themeSettings: {
     title: "テーマ",
-    subtitle: "アプリのダークまたはライトの外観を選択します。",
+    subtitle: "ダークまたはライトの外観を選ぶか、システムに合わせます。",
     dark: "ダーク",
     light: "ライト",
-    premiumNote: "ライトテーマはPremiumに含まれます。保存した設定はPremiumが有効になると再び適用されます。",
+    system: "システム",
+    premiumNote: "「ライト」と「システム」はPremiumに含まれます。保存した設定はPremiumが有効になると再び適用されます。",
   },
   accentColorSettings: {
     title: "アクセントカラー",
@@ -895,6 +896,8 @@ export const jaCatalog = {
     subtitle: "このワークスペース用のポータブルパッケージをダウンロードします。",
     workspaceUnavailable: "ワークスペースを利用できません",
     ankiDeckNameLabel: "デッキ名",
+    ankiIncludeStudyProgress: "学習の進捗を含める",
+    ankiIncludeStudyProgressDescription: "復習のスケジュールと履歴を書き出します。",
     ankiEmptySelection: "エクスポートするカードがありません。選択したタグを変更するか、カードを追加してください。",
     packageDescription: "ダウンロード前に有効なカード、メタデータ、タグ、参照メディアをプレビューします。",
     packageExportSuccess: "{{filename}} のダウンロードを開始しました。",
@@ -940,7 +943,7 @@ export const jaCatalog = {
       start: "インポートを開始",
       invalidFile: "「{{file}}」は使用できる {{source}} のエクスポートファイルではありません。空でない {{formats}} ファイルを選択してください。",
       otherInvalidFile: "「{{file}}」は対応していないファイルです。空でない {{formats}} ファイルを選択してください。",
-      fileTooLarge: "「{{file}}」は {{limit}} MiB を超えています。より小さいエクスポートファイルを選択してください。",
+      fileTooLarge: "「{{file}}」は {{limit}} MB を超えています。より小さいエクスポートファイルを選択してください。",
       request: "{{source}} のカードをこのワークスペースにインポートしてください。",
       otherRequest: "添付したファイルのカードをこのワークスペースにインポートしてください。",
       chatChanged: "使用中のチャットが変わりました。ライブラリに戻り、インポートをやり直してください。",
@@ -1347,6 +1350,10 @@ export const jaCatalog = {
     title: "カード",
   },
   cardForm: {
+    status: {
+      active: "有効",
+      suspended: "一時停止中",
+    },
     actions: {
       back: "戻る",
       delete: "カードを削除",
@@ -1548,6 +1555,8 @@ export const jaCatalog = {
       attachmentsTooMany: "AI チャットの 1 件のメッセージに添付できるファイルと画像は {{limit}} 個までです。残りは別のメッセージで送信してください。",
       microphoneUnavailable: "このブラウザではマイク録音を利用できません。",
     },
+    catalogDraftWaiting: "カタログからのリクエストが待機中です。この下書きを送信するか消去すると開けます。",
+    catalogTopicPrompt: "「{{topic}}」についてのフラッシュカードのデッキを作成してください。",
     composerPlaceholder: "カードや復習履歴について質問するか、抽出用のメモを添付してください...",
     currentChatRecovered: "このチャットは新しいチャットに置き換えられました。メッセージは入力欄に残っています。もう一度送信してください。",
     customInstructions: {

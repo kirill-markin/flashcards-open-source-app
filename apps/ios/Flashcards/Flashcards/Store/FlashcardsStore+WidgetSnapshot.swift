@@ -23,7 +23,10 @@ extension FlashcardsStore {
         let reviewFilter = self.selectedReviewFilter
         let localReadVersion = self.localReadVersion
         let reviewScheduleVersion = self.reviewScheduleVersion
-        let presentedReviewCard = self.presentedReviewCard
+        let refreshToken = self.remoteCardRefreshAwaitingWidget.flatMap { pending in
+            pending.database === database && pending.workspaceId == workspaceId ? pending.token : nil
+        }
+        let presentedReviewCardId = self.presentedReviewCard?.cardId
         let pendingReviewCardIds = self.currentReviewPublishedState().pendingReviewCardIds
         let streakDays = makeWidgetSnapshotStreakDays(badgeState: self.reviewProgressBadgeState)
         let widgetProgressSnapshot = makeStreakConsistentWidgetProgressSnapshot(
@@ -46,6 +49,7 @@ extension FlashcardsStore {
                 databaseURL: database.databaseURL,
                 workspaceId: workspaceId,
                 reviewFilter: reviewFilter,
+                presentedReviewCardId: presentedReviewCardId,
                 // Room for the shown card and the cards awaiting their rating, which the head may still hold.
                 reviewHeadLimit: widgetSnapshotNextCardLimit + 1 + pendingReviewCardIds.count,
                 upcomingDueLimit: widgetSnapshotUpcomingDueLimit,
@@ -56,6 +60,7 @@ extension FlashcardsStore {
             // meanwhile, so a superseded run must not write.
             try Task.checkCancellation()
             guard self.widgetSnapshotRequestSequence == requestSequence,
+                  self.database === database,
                   self.workspace?.workspaceId == workspaceId,
                   self.selectedReviewFilter == reviewFilter,
                   self.localReadVersion == localReadVersion,
@@ -64,7 +69,7 @@ extension FlashcardsStore {
             }
 
             let nextCards = makeWidgetSnapshotNextCards(
-                presentedReviewCard: presentedReviewCard,
+                presentedReviewCard: databaseRead.presentedReviewCard,
                 reviewHeadCards: databaseRead.reviewHeadCards,
                 pendingReviewCardIds: pendingReviewCardIds
             )
@@ -75,7 +80,7 @@ extension FlashcardsStore {
                 upcomingDueAt: databaseRead.upcomingDueAt,
                 streakDays: streakDays,
                 nextCard: makeWidgetSnapshotCard(
-                    presentedReviewCard: presentedReviewCard,
+                    presentedReviewCard: databaseRead.presentedReviewCard,
                     reviewHeadCard: databaseRead.reviewHeadCards.first
                 ),
                 progress: progress,
@@ -92,7 +97,7 @@ extension FlashcardsStore {
                     snapshot.insights.map(makeWidgetSnapshotInsights(insights:))
                 }
             )
-            if let lastWrittenWidgetSnapshot = self.lastWrittenWidgetSnapshot,
+            if refreshToken == nil, let lastWrittenWidgetSnapshot = self.lastWrittenWidgetSnapshot,
                lastWrittenWidgetSnapshot.generatedAt <= now,
                hasSameWidgetSnapshotContent(lhs: lastWrittenWidgetSnapshot, rhs: snapshot) {
                 return
@@ -101,6 +106,11 @@ extension FlashcardsStore {
             try writeWidgetSnapshot(snapshot: snapshot, fileURL: try widgetSnapshotFileURL())
             self.lastWrittenWidgetSnapshot = snapshot
             WidgetCenter.shared.reloadAllTimelines()
+            if let refreshToken, let pending = self.remoteCardRefreshAwaitingWidget,
+               pending.database === database, pending.workspaceId == workspaceId, pending.token == refreshToken {
+                try database.workspaceSyncStateStore.finishRemoteCardRefresh(workspaceId: workspaceId, token: refreshToken)
+                self.remoteCardRefreshAwaitingWidget = nil
+            }
         } catch is CancellationError {
             return
         } catch {
@@ -112,6 +122,7 @@ extension FlashcardsStore {
     func deleteWidgetSnapshotForCloudIdentityReset() {
         let workspaceId = self.workspace?.workspaceId
         self.widgetSnapshotRequestSequence += 1
+        self.remoteCardRefreshAwaitingWidget = nil
         self.lastWrittenWidgetSnapshot = nil
         self.widgetProgressSnapshot = nil
         self.reviewScheduleSnapshotPublishedLocalRevision = nil

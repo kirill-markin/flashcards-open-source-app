@@ -46,7 +46,10 @@ extension FlashcardsStore {
                 previewFingerprint: preview.response.previewFingerprint
             )
             self.executingCardMaintenanceWorkspaceIds.insert(workspaceId)
-            defer { self.executingCardMaintenanceWorkspaceIds.remove(workspaceId) }
+            defer {
+                self.executingCardMaintenanceWorkspaceIds.remove(workspaceId)
+                self.cardMaintenanceRefreshGeneration = UUID()
+            }
 
             do {
                 try await self.syncCardMaintenanceWorkspace(scope: preview.scope, session: session, syncGeneration: syncGeneration, refreshToken: nil)
@@ -111,13 +114,40 @@ extension FlashcardsStore {
     func cardMaintenanceRefreshTokenAfterReconciliation(linkedSession: CloudLinkedSession) async throws -> String? {
         let workspaceId = linkedSession.workspaceId
         guard linkedSession.authorization.isGuest == false,
-              self.executingCardMaintenanceWorkspaceIds.contains(workspaceId) == false,
-              let pending = try self.pendingCardMaintenanceRefresh(workspaceId: workspaceId) else {
+              self.executingCardMaintenanceWorkspaceIds.contains(workspaceId) == false else {
             return nil
         }
         let syncGeneration = self.cloudRuntime.syncGeneration
-        try self.cloudRuntime.checkSyncGeneration(syncGeneration)
-        try self.checkCurrentCardMaintenanceSyncSession(linkedSession: linkedSession)
+        let database = try requireLocalDatabase(database: self.database)
+        func checkCurrentContext() throws {
+            try self.cloudRuntime.checkSyncGeneration(syncGeneration)
+            try self.checkCurrentCardMaintenanceSyncSession(linkedSession: linkedSession)
+            guard self.database === database else {
+                throw CancellationError()
+            }
+        }
+
+        try checkCurrentContext()
+        let pendingRefresh: PendingCardMaintenanceRefresh?
+        while true {
+            let refreshGeneration = self.cardMaintenanceRefreshGeneration
+            let pendingResult = await loadPendingCardMaintenanceRefreshInBackground(
+                databaseURL: database.databaseURL,
+                workspaceId: workspaceId
+            )
+            try checkCurrentContext()
+            guard self.executingCardMaintenanceWorkspaceIds.contains(workspaceId) == false else {
+                return nil
+            }
+            guard self.cardMaintenanceRefreshGeneration == refreshGeneration else {
+                continue
+            }
+            pendingRefresh = try pendingResult.get()
+            break
+        }
+        guard let pending = pendingRefresh else {
+            return nil
+        }
         if pending.status == .acknowledged {
             return pending.token
         }
@@ -130,8 +160,7 @@ extension FlashcardsStore {
                 previewFingerprint: pending.previewFingerprint
             )
         } catch {
-            try self.cloudRuntime.checkSyncGeneration(syncGeneration)
-            try self.checkCurrentCardMaintenanceSyncSession(linkedSession: linkedSession)
+            try checkCurrentContext()
             if try await self.enterLinkedWorkspaceUnavailableRecoveryIfNeeded(
                 error: error,
                 linkedSession: linkedSession,
@@ -142,8 +171,7 @@ extension FlashcardsStore {
             }
             throw error
         }
-        try self.cloudRuntime.checkSyncGeneration(syncGeneration)
-        try self.checkCurrentCardMaintenanceSyncSession(linkedSession: linkedSession)
+        try checkCurrentContext()
         // Settlement permits a fresh pull, but does not tell us whether execute committed.
         return response.isSettled ? pending.token : nil
     }
@@ -155,6 +183,7 @@ extension FlashcardsStore {
         try self.checkCurrentCardMaintenanceSyncSession(linkedSession: linkedSession)
         let outbox = try requireLocalDatabase(database: self.database).outboxStore
         try outbox.finishCardMaintenanceRefresh(workspaceId: linkedSession.workspaceId, token: token)
+        self.cardMaintenanceRefreshGeneration = UUID()
     }
 
     private func checkNoPendingCardMaintenanceRefresh(workspaceId: String) throws {

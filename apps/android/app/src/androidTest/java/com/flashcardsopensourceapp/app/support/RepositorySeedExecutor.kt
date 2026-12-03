@@ -9,6 +9,7 @@ import com.flashcardsopensourceapp.data.local.database.entities.CardEntity
 import com.flashcardsopensourceapp.data.local.database.entities.CardTagEntity
 import com.flashcardsopensourceapp.data.local.database.entities.CardWithRelations
 import com.flashcardsopensourceapp.data.local.database.entities.TagEntity
+import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.cards.CardDraft
 import com.flashcardsopensourceapp.data.local.model.cards.defaultCardType
 import com.flashcardsopensourceapp.data.local.model.cards.encodeDefaultCardMetadataJson
@@ -158,7 +159,9 @@ internal class RepositorySeedExecutor(
             fsrsDifficulty = null,
             fsrsLastReviewedAtMillis = null,
             fsrsScheduledDays = null,
-            deletedAtMillis = null
+            deletedAtMillis = null,
+            status = CardStatus.ACTIVE,
+            lastSyncedOperationId = null
         )
         val normalizedTags: List<String> = appGraph.database.withTransaction {
             appGraph.database.cardDao().insertCard(card = card)

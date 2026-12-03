@@ -3,6 +3,7 @@ package com.flashcardsopensourceapp.data.local.cloud.remote.catalog
 import android.util.Log
 import com.flashcardsopensourceapp.data.local.cloud.remote.transport.CloudJsonHttpClient
 import com.flashcardsopensourceapp.data.local.cloud.wire.CloudContractMismatchException
+import com.flashcardsopensourceapp.data.local.cloud.wire.optCloudArrayOrNull
 import com.flashcardsopensourceapp.data.local.cloud.wire.optCloudObjectOrNull
 import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudArray
 import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudInt
@@ -257,8 +258,14 @@ internal fun parseCatalogBrowseIndex(json: String): CatalogBrowseIndex {
         )
     }
     val decks = root.requireCloudArray("decks", "catalogBrowseIndex.decks")
+    val audienceByLocale = root.optCloudObjectOrNull("audienceByLocale", "catalogBrowseIndex.audienceByLocale")
     return CatalogBrowseIndex(
         generatedAt = root.requireCloudString("generatedAt", "catalogBrowseIndex.generatedAt"),
+        audienceByLocale = audienceByLocale?.let { audiences ->
+            audiences.keys().asSequence().associateWith { locale ->
+                audiences.requireCloudString(locale, "catalogBrowseIndex.audienceByLocale.$locale")
+            }
+        },
         decks = (0 until decks.length()).map { index ->
             parseCatalogBrowseIndexDeck(
                 deck = decks.requireCloudObject(index, "catalogBrowseIndex.decks[$index]"),
@@ -269,6 +276,11 @@ internal fun parseCatalogBrowseIndex(json: String): CatalogBrowseIndex {
 }
 
 private fun parseCatalogBrowseIndexDeck(deck: JSONObject, fieldPath: String): CatalogBrowseIndexDeck {
+    val audienceLanguageTags = deck.optCloudArrayOrNull("audienceLanguageTags", "$fieldPath.audienceLanguageTags")
+        ?.toCloudStringList(fieldPath = "$fieldPath.audienceLanguageTags")
+    if (audienceLanguageTags?.isEmpty() == true) {
+        throw CloudContractMismatchException("$fieldPath.audienceLanguageTags must contain at least one audience.")
+    }
     return CatalogBrowseIndexDeck(
         packageId = deck.requireCloudString("packageId", "$fieldPath.packageId"),
         packageVersionId = deck.requireCloudString("packageVersionId", "$fieldPath.packageVersionId"),
@@ -277,6 +289,7 @@ private fun parseCatalogBrowseIndexDeck(deck: JSONObject, fieldPath: String): Ca
         summary = deck.requireCloudString("summary", "$fieldPath.summary"),
         languageTags = deck.requireCloudArray("languageTags", "$fieldPath.languageTags")
             .toCloudStringList(fieldPath = "$fieldPath.languageTags"),
+        audienceLanguageTags = audienceLanguageTags,
         educationalSubject = deck.requireCloudString("educationalSubject", "$fieldPath.educationalSubject"),
         cardCount = deck.requireCloudInt("cardCount", "$fieldPath.cardCount"),
         publishedAtMillis = deck.requireCloudIsoTimestampMillis("publishedAt", "$fieldPath.publishedAt"),

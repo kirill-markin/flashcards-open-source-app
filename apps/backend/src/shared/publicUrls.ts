@@ -1,3 +1,5 @@
+import { isStandaloneDeployment } from "../deployment/standalone";
+
 function stripTrailingSlash(value: string): string {
   return value.endsWith("/") ? value.slice(0, -1) : value;
 }
@@ -32,6 +34,8 @@ function assertConfiguredLocalOriginPolicy(
   variableName: string,
 ): void {
   if (isLocalOrLoopbackHostname(url.hostname) && rawValue !== fixedLocalPublicOrigin) {
+    // Standalone's local gateway uses TLS for each public subdomain.
+    if (isStandaloneDeployment() && url.protocol === "https:" && url.hostname.endsWith(".localhost")) return;
     throw new Error(
       `${variableName} local or loopback origin must be exactly ${fixedLocalPublicOrigin}`,
     );
@@ -111,14 +115,7 @@ export function validatePublicUrlConfiguration(): void {
     parsePublicOrigin(publicAppBaseUrl, "PUBLIC_APP_BASE_URL");
   }
 
-  const publicSiteBaseUrl = process.env.PUBLIC_SITE_BASE_URL;
-  if (publicSiteBaseUrl !== undefined && publicSiteBaseUrl !== "") {
-    parsePublicOrigin(publicSiteBaseUrl, "PUBLIC_SITE_BASE_URL");
-  }
-
-  if (process.env.AUTH_MODE === "local") {
-    validateStandalonePublicUrlConfiguration();
-  }
+  getConfiguredPublicSiteOrigin();
 }
 
 function requireStandaloneHttpsOrigin(variableName: string, path: string): string {
@@ -154,14 +151,18 @@ export function validateStandalonePublicUrlConfiguration(): Readonly<{
   };
 }
 
-/** The marketing-site origin, empty when no site is configured for this deployment. */
-export function getConfiguredPublicSiteOrigins(): ReadonlyArray<string> {
+function getConfiguredPublicSiteOrigin(): string | undefined {
   const publicSiteBaseUrl = process.env.PUBLIC_SITE_BASE_URL;
   if (publicSiteBaseUrl === undefined || publicSiteBaseUrl === "") {
-    return [];
+    return undefined;
   }
 
-  return [parsePublicOrigin(publicSiteBaseUrl, "PUBLIC_SITE_BASE_URL")];
+  return parsePublicOrigin(publicSiteBaseUrl, "PUBLIC_SITE_BASE_URL");
+}
+
+export function getConfiguredPublicSiteOrigins(): ReadonlyArray<string> {
+  const origin = getConfiguredPublicSiteOrigin();
+  return origin === undefined ? [] : [origin];
 }
 
 /**
@@ -228,6 +229,9 @@ export function getPublicApiBaseUrl(requestUrl: string): string {
   const configuredValue = process.env.PUBLIC_API_BASE_URL;
   if (configuredValue !== undefined && configuredValue !== "") {
     return stripTrailingSlash(configuredValue);
+  }
+  if (isStandaloneDeployment()) {
+    throw new Error("PUBLIC_API_BASE_URL is required when NIBOMO_DEPLOYMENT=standalone.");
   }
 
   const requestOrigin = toRequestOrigin(requestUrl);
@@ -331,20 +335,7 @@ export function getPublicAgentDocs(requestUrl: string): PublicAgentDocs {
   };
 }
 
-/**
- * Resolves the public marketing-site base URL (the apex origin, e.g.
- * `https://nibomo.com`). Self-hosters set their own domain,
- * so this is env-driven via `PUBLIC_SITE_BASE_URL` first; when unset it derives
- * the apex origin from the request by stripping a leading `api.`/`auth.`/`mcp.`
- * subdomain. The returned value never carries a trailing slash; the conventional
- * trailing-slash legal paths are appended by `getPublicLegalLinks`.
- */
-export function getPublicSiteBaseUrl(requestUrl: string): string {
-  const configuredValue = process.env.PUBLIC_SITE_BASE_URL;
-  if (configuredValue !== undefined && configuredValue !== "") {
-    return parsePublicOrigin(configuredValue, "PUBLIC_SITE_BASE_URL");
-  }
-
+function getHostedSiteOriginFromRequest(requestUrl: string): string {
   const origin = toRequestOrigin(requestUrl);
   const host = new URL(requestUrl).host;
   if (host === "localhost:8080" || host === "127.0.0.1:8080") {
@@ -354,25 +345,32 @@ export function getPublicSiteBaseUrl(requestUrl: string): string {
   return stripTrailingSlash(origin.replace(/\/\/(api|auth|mcp)\./, "//"));
 }
 
-/**
- * Builds the public site, privacy, terms, support, and docs links. The domain
- * comes from `getPublicSiteBaseUrl` (env-driven); the paths are conventional
- * trailing-slash constants matching the marketing site (`trailingSlash: true`).
- */
-export function getPublicLegalLinks(requestUrl: string): Readonly<{
+export type PublicDiscoveryLinks = Readonly<{
   websiteUrl: string;
-  privacyUrl: string;
-  termsUrl: string;
-  supportUrl: string;
+  privacyUrl?: string;
+  termsUrl?: string;
+  supportUrl?: string;
   docsUrl: string;
-}> {
-  const siteBaseUrl = getPublicSiteBaseUrl(requestUrl);
+}>;
 
+export function getPublicDiscoveryLinks(requestUrl: string): PublicDiscoveryLinks {
+  const configuredSiteOrigin = getConfiguredPublicSiteOrigin();
+  const standaloneDocsUrl = isStandaloneDeployment()
+    ? `${getPublicSourceLinks().repositoryUrl}/blob/main/docs/self-hosting.md`
+    : undefined;
+  if (configuredSiteOrigin === undefined && standaloneDocsUrl !== undefined) {
+    return {
+      websiteUrl: `${getPublicAppOriginForGeneratedLinks()}/`,
+      docsUrl: standaloneDocsUrl,
+    };
+  }
+
+  const siteBaseUrl = configuredSiteOrigin ?? getHostedSiteOriginFromRequest(requestUrl);
   return {
     websiteUrl: `${siteBaseUrl}/`,
     privacyUrl: `${siteBaseUrl}/privacy/`,
     termsUrl: `${siteBaseUrl}/terms/`,
     supportUrl: `${siteBaseUrl}/support/`,
-    docsUrl: `${siteBaseUrl}/docs/`,
+    docsUrl: standaloneDocsUrl ?? `${siteBaseUrl}/docs/`,
   };
 }

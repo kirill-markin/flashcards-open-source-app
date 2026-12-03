@@ -1,18 +1,17 @@
-import type pg from "pg";
 import { hasCognitoIdentityMappingForUserInExecutor, lockAccountLifecyclesInExecutor } from "../../auth/userIdentities";
 import {
   applyWorkspaceDatabaseScopeInExecutor,
   runDatabaseOperationsWithDeadline,
   DatabaseDeadlineExceededError,
   type DatabaseExecutor,
-  type SqlValue,
 } from "../../database";
 import {
   DatabaseCommitOutcomeUnknownError,
   getDatabaseErrorFields,
 } from "../../database/transient";
 import { unsafeTransaction } from "../../database/unsafe";
-import { withReportingReadOnlyTransaction } from "../../admin/reportingDb";
+import { withReportingReadOnlyExecutor } from "../../admin/reportingDb";
+import { standaloneScheduledJobScope } from "../../deployment/scheduledJobScope";
 import {
   captureBackendWarning,
   normalizeCaughtError,
@@ -142,24 +141,14 @@ type WebGuestStillReapableRow = Readonly<{
   still_reapable: boolean;
 }>;
 
-type ReportingQueryExecutor = Readonly<{
-  query<Row extends pg.QueryResultRow>(
-    text: string,
-    params: ReadonlyArray<SqlValue>,
-  ): Promise<pg.QueryResult<Row>>;
-}>;
-
 // Each guest is reaped in its own transaction with its own deadline, so a guest that has to be
 // skipped or that fails cannot roll back the rest of the batch and cannot stall the run either.
 // A guest transaction is started only when this whole budget is still available: starting one with
 // whatever is left makes the deadline fire mid-transaction, which is a run that ran out of time
 // rather than a guest that failed.
 const guestDeadlineMs = 15_000;
-// The candidate scan is bounded only by the reporting role's own 30s statement_timeout (migration
-// 0044), so a page is started only when that much of the run budget is still left. Without the
-// reserve, a scan begun just before the deadline runs past the entrypoint's finalization reserve
-// and hard-times-out the Lambda, which loses the whole web_guest_reaper_completed record. The
-// reserve covers the whole scan only because a scan is attempted exactly once; see loadCandidates.
+// Leave room for the reporting role's 30-second statement timeout before starting a page, so
+// Lambda can still emit the completion record after a slow scan.
 const candidateScanBudgetMs = 30_000;
 
 function requireIntegerInRange(
@@ -211,7 +200,7 @@ function createCursorFromCandidate(candidate: WebGuestReaperCandidate): WebGuest
  * candidates.
  */
 async function loadWebGuestReaperCandidatesInExecutor(
-  executor: ReportingQueryExecutor,
+  executor: DatabaseExecutor,
   inactiveBefore: Date,
   rowLimit: number,
   cursor: WebGuestReaperCursor,
@@ -518,17 +507,9 @@ async function loadCandidates(
   rowLimit: number,
   cursor: WebGuestReaperCursor,
 ): Promise<ReadonlyArray<WebGuestReaperCandidate>> {
-  return withReportingReadOnlyTransaction(async (client) => {
-    const executor: ReportingQueryExecutor = {
-      query<Row extends pg.QueryResultRow>(
-        text: string,
-        params: ReadonlyArray<SqlValue>,
-      ): Promise<pg.QueryResult<Row>> {
-        return client.query<Row>(text, params as Array<unknown>);
-      },
-    };
-    return loadWebGuestReaperCandidatesInExecutor(executor, inactiveBefore, rowLimit, cursor);
-  });
+  return withReportingReadOnlyExecutor(
+    (executor) => loadWebGuestReaperCandidatesInExecutor(executor, inactiveBefore, rowLimit, cursor),
+  );
 }
 
 /**
@@ -700,6 +681,7 @@ export async function reapInactiveWebGuests(
   const batchSize = requireIntegerInRange(request.batchSize, "batchSize", minimumBatchSize, maximumBatchSize);
   const maxPages = requireIntegerInRange(request.maxPages, "maxPages", minimumMaxPages, maximumMaxPages);
   const inactiveBefore = calculateWebGuestInactiveBefore(Date.now());
+  const jobSignal = standaloneScheduledJobScope.getStore()?.signal;
   let result = createEmptyResult(inactiveBefore);
   let cursor: WebGuestReaperCursor = null;
 
@@ -707,7 +689,8 @@ export async function reapInactiveWebGuests(
     // The candidate scan is the slowest statement in the run, so the deadline is checked before
     // paying for another one rather than only between guests, and a page is started only with a
     // full scan budget left rather than with whatever remains.
-    if (request.deadlineAtMs - Date.now() < candidateScanBudgetMs) {
+    const scanStartedAtMs = Date.now();
+    if (jobSignal?.aborted || request.deadlineAtMs - scanStartedAtMs < candidateScanBudgetMs) {
       return result;
     }
 
@@ -718,8 +701,12 @@ export async function reapInactiveWebGuests(
     // WebGuestReaperSaturatedAlarm on a run that did its whole job.
     let page: ReadonlyArray<WebGuestReaperCandidate>;
     try {
-      page = await loadCandidates(inactiveBefore, batchSize + 1, cursor);
+      const readPage = () => loadCandidates(inactiveBefore, batchSize + 1, cursor);
+      page = jobSignal === undefined
+        ? await readPage()
+        : await runDatabaseOperationsWithDeadline(scanStartedAtMs + candidateScanBudgetMs, readPage);
     } catch (error) {
+      if (jobSignal?.aborted && error === jobSignal.reason) return result;
       // Everything earlier pages deleted is already permanent, so a scan that throws must not carry
       // those counts out with it: the run stops here and still reports what it deleted, skipped and
       // failed, with finished left false so WebGuestReaperSaturatedAlarm sees the candidates left
@@ -734,7 +721,7 @@ export async function reapInactiveWebGuests(
     result = { ...result, pagesScanned: result.pagesScanned + 1 };
 
     for (const [candidateIndex, candidate] of candidates.entries()) {
-      if (request.deadlineAtMs - Date.now() < guestDeadlineMs) {
+      if (jobSignal?.aborted || request.deadlineAtMs - Date.now() < guestDeadlineMs) {
         return { ...result, interrupted: candidates.length - candidateIndex };
       }
 
@@ -755,7 +742,10 @@ export async function reapInactiveWebGuests(
         // back and deleted nothing, so the run simply ran out of time on this guest. Counting it as
         // a failure would send a normal deadline stop to the Lambda error alarm, because the
         // entrypoint turns any failed guest into a thrown error.
-        if (isGuestDeadlineInterruption(error)) {
+        if (
+          isGuestDeadlineInterruption(error)
+          || (jobSignal?.aborted && error === jobSignal.reason)
+        ) {
           return { ...result, interrupted: candidates.length - candidateIndex };
         }
 

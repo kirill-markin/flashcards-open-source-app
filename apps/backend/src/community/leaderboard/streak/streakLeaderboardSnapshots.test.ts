@@ -258,13 +258,16 @@ test("production streak leaderboard snapshot generation uses one repeatable-read
 });
 
 test("streak leaderboard snapshot Lambda retries transient database failures", () => {
-  const sourcePath = resolve(
-    process.cwd(),
-    "src/entrypoints/scheduledJobs/lambda-streak-leaderboard-snapshot.ts",
+  const lambdaSource = readFileSync(
+    resolve(process.cwd(), "src/entrypoints/scheduledJobs/lambda-streak-leaderboard-snapshot.ts"),
+    "utf8",
   );
-  const source = readFileSync(sourcePath, "utf8").replace(/\s+/g, " ");
+  const source = readFileSync(
+    resolve(process.cwd(), "src/entrypoints/scheduledJobs/streakLeaderboardSnapshot.ts"),
+    "utf8",
+  ).replace(/\s+/g, " ");
 
-  assert.match(source, /initializeBackendSentry\("streak-leaderboard-snapshot"\)/);
+  assert.match(lambdaSource, /initializeBackendSentry\("streak-leaderboard-snapshot"\)/);
   assert.match(source, /import \{ withTransientDatabaseRetry \} from "\.\.\/\.\.\/database\/transient"/);
   assert.match(source, /const result = await withTransientDatabaseRetry\( \(\) => runtime\.generateStreakLeaderboardSnapshots\(\), \(\) => observationScope, \)/);
 });

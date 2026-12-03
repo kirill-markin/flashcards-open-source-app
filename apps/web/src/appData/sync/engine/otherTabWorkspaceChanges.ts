@@ -1,3 +1,4 @@
+import { createBrowserUuidV4 } from "../../../browserUuid";
 import type { DeferredProgressRefresh } from "../../progress/invalidation/deferredProgressRefresh";
 
 /*
@@ -12,10 +13,10 @@ type WorkspaceLocalDataChangedMessage = Readonly<{
   progressRefresh: DeferredProgressRefresh;
 }>;
 
-const thisTabId = crypto.randomUUID();
+const thisTabId = createBrowserUuidV4();
 
-function workspaceLocalDataChannelName(workspaceId: string): string {
-  return `flashcards-workspace-local-data:${workspaceId}`;
+function workspaceLocalDataChannelName(userId: string, workspaceId: string): string {
+  return `flashcards-workspace-local-data:${JSON.stringify([userId, workspaceId])}`;
 }
 
 function isBroadcastChannelAvailable(): boolean {
@@ -23,6 +24,7 @@ function isBroadcastChannelAvailable(): boolean {
 }
 
 export function announceWorkspaceLocalDataChangeToOtherTabs(
+  userId: string,
   workspaceId: string,
   progressRefresh: DeferredProgressRefresh,
 ): void {
@@ -31,12 +33,13 @@ export function announceWorkspaceLocalDataChangeToOtherTabs(
   }
 
   const message: WorkspaceLocalDataChangedMessage = { senderTabId: thisTabId, progressRefresh };
-  const channel = new BroadcastChannel(workspaceLocalDataChannelName(workspaceId));
+  const channel = new BroadcastChannel(workspaceLocalDataChannelName(userId, workspaceId));
   channel.postMessage(message);
   channel.close();
 }
 
 export function subscribeToWorkspaceLocalDataChangesFromOtherTabs(
+  userId: string,
   workspaceId: string,
   listener: (progressRefresh: DeferredProgressRefresh) => void,
 ): () => void {
@@ -44,7 +47,7 @@ export function subscribeToWorkspaceLocalDataChangesFromOtherTabs(
     return (): void => undefined;
   }
 
-  const channel = new BroadcastChannel(workspaceLocalDataChannelName(workspaceId));
+  const channel = new BroadcastChannel(workspaceLocalDataChannelName(userId, workspaceId));
   channel.onmessage = (event: MessageEvent<WorkspaceLocalDataChangedMessage>): void => {
     if (event.data.senderTabId !== thisTabId) {
       listener(event.data.progressRefresh);

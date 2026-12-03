@@ -54,27 +54,34 @@ new_case() {
   INST="$T/inst"
   mkdir -m 0700 "$INST" "$INST/secrets"
   local name
-  for name in db_owner_password db_backend_password db_auth_password session_encryption_key \
-    local_auth_signing_key.pem local_auth_public_key.pem objectstore_root_access_key \
-    objectstore_root_secret_key objectstore_media_access_key objectstore_media_secret_key smtp_password openai_api_key chat_live_auth_secret; do
+  for name in db_owner_password db_backend_password db_auth_password db_reporting_password \
+    session_encryption_key backend_csrf_secret chat_live_auth_secret objectstore_root_secret_key \
+    objectstore_app_secret_key objectstore_root_access_key objectstore_app_access_key oidc_signing_key \
+    local_auth_signing_key local_auth_public_key chat_credential_key; do
     printf '%s-%s\n' "$SECRET_VALUE" "$name" > "$INST/secrets/$name"
     chmod 0444 "$INST/secrets/$name"
   done
+  # A setup.sh --check-valid instance; SRC_LISTEN=default drops the bind (host ports 80 and 443).
   cat > "$INST/.env" <<EOF
+NIBOMO_BASE_DOMAIN=study.example.test
+AUTH_IDENTITY_PROVIDER=none
 NIBOMO_INSTANCE_DIR=${INST}
+NIBOMO_INSTANCE_ID=nibomo-fixture
 NIBOMO_COMPOSE_PROJECT=nbsrc
 NIBOMO_DOCKER_HOST=${SOCK}
-NIBOMO_IMAGE_TAG=test
-NIBOMO_GATEWAY_PORT=18088
 NIBOMO_AI_PROVIDER=none
 EOF
+  CFILES="${SELFHOST}/compose.yml"
+  if [[ "${SRC_LISTEN:-bound}" == bound ]]; then
+    printf 'NIBOMO_GATEWAY_BIND=127.0.0.1\nNIBOMO_GATEWAY_HTTP_PORT=18087\nNIBOMO_GATEWAY_PORT=18088\n' >> "$INST/.env"
+    CFILES+=",${SELFHOST}/compose.gateway-bind.yml"
+  fi
   mkdir -p "$T/volumes/nbsrc_pgdata/18/docker" "$T/volumes/nbsrc_objectdata/.rustfs.sys" "$T/volumes/nbsrc_objectdata/nibomo-media/u1"
   echo 18 > "$T/volumes/nbsrc_pgdata/18/docker/PG_VERSION"
   echo meta > "$T/volumes/nbsrc_objectdata/.rustfs.sys/format.json"
   head -c 2048 /dev/urandom > "$T/volumes/nbsrc_objectdata/nibomo-media/u1/img one.bin"
   echo xl > "$T/volumes/nbsrc_objectdata/nibomo-media/u1/xl.meta"
   : > "$T/calls.log"
-  CFILES="${SELFHOST}/compose.yml"
   COUNTS="$COUNTS" python3 -I - "$T" "$CFILES" "$INST/.env" <<'PY'
 import json, os, sys
 t, cfiles, env = sys.argv[1:]
@@ -91,8 +98,8 @@ add("migrate", "exited"); add("objectstore-init", "exited")
 lab = lambda k, v: {"com.docker.compose.project": "nbsrc", "com.docker.compose.%s" % k: v}
 st = {"containers": containers,
       "volumes": {"nbsrc_pgdata": {"labels": lab("volume", "pgdata")}, "nbsrc_objectdata": {"labels": lab("volume", "objectdata")}},
-      "networks": {"nbsrc_%s" % n: {"labels": lab("network", n), "internal": n in ("internal", "app", "storage"), "subnets": ["172.30.%d.0/24" % i]}
-                   for i, n in enumerate(("internal", "app", "storage", "edge", "egress"))},
+      "networks": {"nbsrc_%s" % n: {"labels": lab("network", n), "internal": n in ("database", "app", "storage"), "subnets": ["172.30.%d.0/24" % i]}
+                   for i, n in enumerate(("database", "app", "storage", "edge", "egress"))},
       "behavior": {}, "db": {"nbsrc": {"counts": os.environ["COUNTS"] + "\n", "fresh": "0|0|0|0", "clients": "0"}}}
 st["networks"]["bridge"] = {"labels": {}, "internal": False, "subnets": ["172.17.0.0/16"]}
 json.dump(st, open(os.path.join(t, "state.json"), "w"), indent=1)
@@ -127,8 +134,8 @@ echo "== compose.sh binding"
 new_case
 run compose.sh "$INST" ps
 expect "compose: positive call uses exact project, env file, file list and endpoint" bash -c "
-  [[ $RC == 0 ]] && jq -e --arg h '$SOCK' --arg e '$INST/.env' --arg f '$SELFHOST/compose.yml' \
-    'select(.argv[0]==\"compose\") | .docker_host==\$h and .argv[1:7]==[\"-p\",\"nbsrc\",\"--env-file\",\$e,\"-f\",\$f] and .argv[7]==\"ps\"' '$T/calls.log' >/dev/null"
+  [[ $RC == 0 ]] && jq -e --arg h '$SOCK' --arg e '$INST/.env' --arg f '$SELFHOST/compose.yml' --arg b '$SELFHOST/compose.gateway-bind.yml' \
+    'select(.argv[0]==\"compose\") | .docker_host==\$h and .argv[1:9]==[\"-p\",\"nbsrc\",\"--env-file\",\$e,\"-f\",\$f,\"-f\",\$b] and .argv[9]==\"ps\"' '$T/calls.log' >/dev/null"
 expect "compose: Docker runs with a scrubbed environment (no NIBOMO_/COMPOSE_/planted vars)" bash -c "
   ! jq -r '.env[]' '$T/calls.log' | grep -qE '^(NIBOMO_|COMPOSE_|PLANTED_|DOCKER_CONTEXT|DOCKER_CONFIG)'"
 
@@ -167,9 +174,39 @@ set_state '(.containers[] | select(.service=="auth")).env_file = "/opt/docker/co
 run compose.sh "$INST" ps
 expect "compose: container bound to another instance .env refused" bash -c "[[ $RC != 0 ]] && grep -q 'belongs to env file' '$T/out'"
 new_case
-set_state '.networks.nbsrc_internal.internal = false'
+set_state '.networks.nbsrc_database.internal = false'
 run compose.sh "$INST" ps
 expect "compose: weakened (non-internal) project network refused" bash -c "[[ $RC != 0 ]] && grep -q 'refusing to use a weakened network' '$T/out'"
+
+echo "== stale worker"
+# The fixture runs AI off (NIBOMO_AI_PROVIDER=none) with a worker left from an earlier AI setting.
+new_case
+set_state '.containers += [{"id":"ffff00000010","project":"other","service":"worker","state":"running","mounts":[],"oneoff":"False"}]'
+run compose.sh "$INST" up -d --build
+expect "compose: AI off, 'up' first stops and removes this project's worker through Compose, then starts" bash -c "
+  [[ $RC == 0 ]] && [[ \$(jq -r 'select(.argv[0]==\"compose\") | .argv | if index(\"rm\") then \"rm\" elif index(\"up\") then \"up\" else empty end' '$T/calls.log' | tr '\\n' ' ') == 'rm up ' ]] \
+  && jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"rm\"))) | .argv[2]==\"nbsrc\" and (.argv[-4:]==[\"rm\",\"--stop\",\"--force\",\"worker\"])' '$T/calls.log' >/dev/null \
+  && [[ -z \$(jq -r '.containers[]|select(.project==\"nbsrc\" and .service==\"worker\").id' '$T/state.json') ]]"
+expect "compose: ... another project's worker is untouched and never addressed" bash -c "
+  [[ \$(jq -r '.containers[]|select(.project==\"other\").state' '$T/state.json') == running ]] \
+  && ! jq -e 'select(.argv[0]==\"compose\" and .argv[2]!=\"nbsrc\")' '$T/calls.log' >/dev/null \
+  && ! jq -e 'select(.argv[0]==\"rm\" or .argv[0]==\"stop\" or .argv[0]==\"kill\")' '$T/calls.log' >/dev/null"
+new_case
+run compose.sh "$INST" ps
+expect "compose: AI off, commands other than 'up' leave the worker alone" bash -c "
+  [[ $RC == 0 ]] && ! jq -e 'select(.argv|index(\"rm\"))' '$T/calls.log' >/dev/null && [[ \$(jq -r '.containers[]|select(.project==\"nbsrc\" and .service==\"worker\").state' '$T/state.json') == running ]]"
+new_case
+set_state '.containers |= map(select(.service != "worker"))'
+run compose.sh "$INST" up -d
+expect "compose: AI off without a worker container makes no rm call" bash -c "
+  [[ $RC == 0 ]] && ! jq -e 'select(.argv|index(\"rm\"))' '$T/calls.log' >/dev/null"
+new_case
+sed -i 's/^NIBOMO_AI_PROVIDER=none$/NIBOMO_AI_PROVIDER=openai/' "$INST/.env"; printf 'OPENAI_API_KEY=%s-openai\n' "$SECRET_VALUE" >> "$INST/.env"
+run compose.sh "$INST" up -d
+expect "compose: AI on keeps the worker and runs 'up' with the ai profile" bash -c "
+  [[ $RC == 0 ]] && ! jq -e 'select(.argv|index(\"rm\"))' '$T/calls.log' >/dev/null \
+  && jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"up\"))) | .argv | index(\"--profile\")' '$T/calls.log' >/dev/null \
+  && ! grep -q '$SECRET_VALUE' '$T/calls.log' '$T/out'"
 
 echo "== network overlay"
 write_overlay() {
@@ -225,7 +262,7 @@ EOF
 bad_overlay "services section" "must start with 'networks:'" <<'EOF'
 services:
   gateway:
-    networks: [internal]
+    networks: [database]
 EOF
 bad_overlay "unknown network" "unknown network" <<'EOF'
 networks:
@@ -443,7 +480,7 @@ restore_case; mkdir -m 0700 "$NEW"; restore_refused "existing instance directory
 restore_case; set_state '.containers += [{"id":"eeee00000001","project":"nbnew","service":"gateway","state":"exited","mounts":[],"oneoff":"False"}]'
 restore_refused "project with containers" "already has containers"
 restore_case; set_state '.volumes.nbnew_pgdata = {"labels": {}}'; restore_refused "unlabelled volume with the project's name" "volume nbnew_pgdata already exists"
-restore_case; set_state '.networks.nbnew_internal = {"labels": {}, "internal": true, "subnets": []}'; restore_refused "network with the project's name" "network nbnew_internal already exists"
+restore_case; set_state '.networks.nbnew_database = {"labels": {}, "internal": true, "subnets": []}'; restore_refused "network with the project's name" "network nbnew_database already exists"
 restore_case; echo x >> "$BK/database.dump"; restore_refused "tampered file" "checksum verification failed"
 restore_case; ( umask 077; echo x > "$BK/extra.txt" ); restore_refused "unexpected extra file" "must contain exactly"
 restore_case; sed -i '/roles.sql/d' "$BK/SHA256SUMS"; restore_refused "SHA256SUMS missing an entry" "does not list exactly"
@@ -483,9 +520,18 @@ expect "restore: hardlink-materialised backup restores byte-identical independen
 restore_case
 run restore.sh "$BK" "$NEW" nbsrc --docker-host "$SOCK"
 expect "restore: source project name refused without --allow-source-project-name" bash -c "[[ $RC != 0 ]] && grep -q 'restore into a separate project' '$T/out'"
-restore_case; restore_refused "--start with --allow-source-project-name" "refused with --allow-source-project-name" --allow-source-project-name --start --gateway-port 19000
-restore_case; restore_refused "--start without --gateway-port" "requires --gateway-port" --start
-restore_case; restore_refused "--start on the source's gateway port" "is the source instance's port" --start --gateway-port 18088
+restore_case; restore_refused "--start with --allow-source-project-name" "refused with --allow-source-project-name" --allow-source-project-name --start --gateway-port 19000 --gateway-http-port 19001
+restore_case; restore_refused "--start without ports" "requires --gateway-port and --gateway-http-port" --start
+restore_case; restore_refused "--start without --gateway-http-port" "requires --gateway-port and --gateway-http-port" --start --gateway-port 19088
+restore_case; restore_refused "--start without --gateway-port" "requires --gateway-port and --gateway-http-port" --start --gateway-http-port 19087
+restore_case; restore_refused "--start on the source's HTTPS port" "one of the source instance's ports" --start --gateway-port 18088 --gateway-http-port 19087
+restore_case; restore_refused "--start on the source's HTTP port" "one of the source instance's ports" --start --gateway-port 19088 --gateway-http-port 18087
+restore_case; restore_refused "--start with HTTPS on the source's HTTP port" "one of the source instance's ports" --start --gateway-port 18087 --gateway-http-port 19087
+restore_case; restore_refused "the same port for HTTP and HTTPS" "must differ" --start --gateway-port 19088 --gateway-http-port 19088
+restore_case
+sed -i 's/^NIBOMO_BASE_DOMAIN=.*/NIBOMO_BASE_DOMAIN=example.com/' "$INST/.env"
+( umask 077; tar -C "$INST" -cf "$BK/instance.tar" .env secrets ); resign
+restore_refused "--start with a restored .env failing setup.sh --check" "fails setup.sh --check" --start --gateway-port 19088 --gateway-http-port 19087
 restore_case; run restore.sh DOCKER_HOST=unix:///var/run/docker.sock "$BK" "$NEW" nbnew --docker-host "$SOCK"
 expect "restore: shell DOCKER_HOST differing from --docker-host refused before any Docker call" bash -c "[[ $RC != 0 ]] && grep -q 'differs from the instance endpoint' '$T/out' && [[ ! -s '$T/calls.log' ]]"
 
@@ -506,32 +552,54 @@ expect "restore: a non-pristine cluster is refused before roles and pg_restore" 
   [[ $RC != 0 ]] && grep -q 'not pristine' '$T/out' && ! jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"pg_restore\")) and (.argv|index(\"-l\")|not))' '$T/calls.log' >/dev/null"
 restore_case
 set_state '.behavior.restore_counts_mismatch = true'
-run restore.sh "$BK" "$NEW" nbnew --docker-host "$SOCK" --start --gateway-port 19088
+run restore.sh "$BK" "$NEW" nbnew --docker-host "$SOCK" --start --gateway-port 19088 --gateway-http-port 19087
 expect "restore: row-count mismatch fails and --start never starts consumers" bash -c "
   [[ $RC != 0 ]] && grep -q 'row counts differ' '$T/out' && ! jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"up\")))' '$T/calls.log' >/dev/null"
 restore_case
-run restore.sh "$BK" "$NEW" nbnew --docker-host "$SOCK" --start --gateway-port 19088
-expect "restore: --start runs 'up' only after every verification, on the new project and port" bash -c "
-  [[ $RC == 0 ]] && grep -qx 'NIBOMO_GATEWAY_PORT=19088' '$NEW/.env' \
+run restore.sh "$BK" "$NEW" nbnew --docker-host "$SOCK" --start --gateway-port 19088 --gateway-http-port 19087
+expect "restore: --start runs 'up' only after every verification, on the new project and ports" bash -c "
+  [[ $RC == 0 ]] && grep -qx 'NIBOMO_GATEWAY_PORT=19088' '$NEW/.env' && grep -qx 'NIBOMO_GATEWAY_HTTP_PORT=19087' '$NEW/.env' \
+  && grep -qx 'NIBOMO_GATEWAY_BIND=127.0.0.1' '$NEW/.env' && [[ \$(grep -c '^NIBOMO_GATEWAY_' '$NEW/.env') == 3 ]] \
+  && jq -e --arg b '$SELFHOST/compose.gateway-bind.yml' 'select(.argv|index(\"up\")) | .argv | index(\$b)' '$T/calls.log' >/dev/null \
   && T='$T' && last_up=\$(grep -n '\"up\"' '$T/calls.log' | cut -d: -f1) && last_verify=\$(grep -n 'schema_migrations.latest' '$T/calls.log' | tail -n1 | cut -d: -f1) \
   && [[ -n \$last_up && \$last_up -gt \$last_verify ]] && [[ \$(jq -r 'select(.argv|index(\"up\")) | .argv[2]' '$T/calls.log') == nbnew ]]"
 expect "restore: ... and the source project's containers were never addressed" bash -c "! jq -e 'select(.argv[0]==\"compose\" and .argv[2]==\"nbsrc\")' '$T/calls.log' >/dev/null"
 
+# A source on the default listener (every address, host ports 80 and 443).
+SRC_LISTEN=default new_case
+run backup.sh "$INST" "$T/backups"
+B3="$(find "$T/backups" -mindepth 1 -maxdepth 1 -name 'nibomo-backup-nbsrc-*' -type d)"
+expect "backup: a source without a bind records ports 443 and 80" bash -c "
+  [[ $RC == 0 ]] && grep -qx 'source_gateway_port=443' '$B3/manifest.env' && grep -qx 'source_gateway_http_port=80' '$B3/manifest.env'"
+default_restore_case() { SRC_LISTEN=default new_case; BK="$T/backups/$(basename "$B3")"; cp -a "$B3" "$BK"; NEW="$T/restored"; }
+default_restore_case; restore_refused "--start on the default source's port 80" "one of the source instance's ports" --start --gateway-port 19088 --gateway-http-port 80
+default_restore_case; restore_refused "--start on the default source's port 443" "one of the source instance's ports" --start --gateway-port 443 --gateway-http-port 19087
+default_restore_case
+run restore.sh "$BK" "$NEW" nbnew --docker-host "$SOCK" --start --gateway-port 19088 --gateway-http-port 19087
+expect "restore: --start from a default-listener source binds loopback on the new ports, never 80/443" bash -c "
+  [[ $RC == 0 ]] && grep -qx 'NIBOMO_GATEWAY_BIND=127.0.0.1' '$NEW/.env' && grep -qx 'NIBOMO_GATEWAY_PORT=19088' '$NEW/.env' \
+  && grep -qx 'NIBOMO_GATEWAY_HTTP_PORT=19087' '$NEW/.env' \
+  && jq -e --arg b '$SELFHOST/compose.gateway-bind.yml' 'select(.argv|index(\"up\")) | .argv | index(\$b)' '$T/calls.log' >/dev/null"
+default_restore_case
+run restore.sh "$BK" "$NEW" nbnew --docker-host "$SOCK"
+expect "restore: without port options the restored .env keeps the source listener (not started)" bash -c "
+  [[ $RC == 0 ]] && ! grep -q '^NIBOMO_GATEWAY_' '$NEW/.env' && ! jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"up\")))' '$T/calls.log' >/dev/null"
+
 restore_case
 write_overlay <<'EOF'
 networks:
-  internal:
+  database:
     ipam:
       config:
         - subnet: 172.30.0.0/24
 EOF
 run restore.sh NIBOMO_COMPOSE_NETWORK_FILE="$OV" "$BK" "$NEW" nbnew --docker-host "$SOCK"
 expect "restore: overlay subnet colliding with the source's network is refused before create" bash -c "
-  [[ $RC != 0 ]] && grep -q 'overlaps network nbsrc_internal' '$T/out' && ! jq -e 'select(.argv[0]==\"compose\")' '$T/calls.log' >/dev/null"
+  [[ $RC != 0 ]] && grep -q 'overlaps network nbsrc_database' '$T/out' && ! jq -e 'select(.argv[0]==\"compose\")' '$T/calls.log' >/dev/null"
 restore_case
 write_overlay <<'EOF'
 networks:
-  internal:
+  database:
     ipam:
       config:
         - subnet: 10.247.90.0/24

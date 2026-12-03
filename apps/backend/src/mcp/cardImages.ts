@@ -158,7 +158,7 @@ export function describeMcpCardImageStartup(env: NodeJS.ProcessEnv): Readonly<{
 }
 
 /**
- * Read-only: the tables and functions the MCP actions use (db/migrations/0259_card_image_jobs.sql).
+ * Read-only: the tables and functions the MCP actions use (db/migrations/0268_card_image_jobs.sql).
  * Asset list/attach/remove use media and card tables that predate it.
  */
 export const MCP_CARD_IMAGE_SCHEMA_PROBE_SQL = `
@@ -179,7 +179,7 @@ export async function assertMcpCardImageSchemaReady(
   }
   if (!ready) {
     throw new Error(
-      "The card image schema is missing: apply db/migrations/0259_card_image_jobs.sql before enabling NIBOMO_MCP_CARD_IMAGES_ENABLED.",
+      "The card image schema is missing: apply db/migrations/0268_card_image_jobs.sql before enabling NIBOMO_MCP_CARD_IMAGES_ENABLED.",
     );
   }
 }

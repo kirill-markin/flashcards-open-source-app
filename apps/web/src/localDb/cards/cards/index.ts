@@ -17,6 +17,7 @@ import {
   getFromStore,
   runReadonly,
   runReadwrite,
+  type CanonicalCardStatus,
   type ContinueReadwriteRequest,
   type StoredCard,
 } from "../../core/database";
@@ -41,7 +42,7 @@ type IndexedCardCursorOptions = Readonly<{
   keyRange: IDBKeyRange | null;
 }>;
 
-function toStoredCard(workspaceId: string, card: Card): StoredCard {
+function toStoredCard(workspaceId: string, card: Card, status: StoredCard["status"]): StoredCard {
   return {
     workspaceId,
     cardId: card.cardId,
@@ -49,6 +50,7 @@ function toStoredCard(workspaceId: string, card: Card): StoredCard {
     backText: card.backText,
     cardType: card.cardType,
     metadata: card.metadata,
+    status,
     tags: card.tags,
     // TODO: Drop boundary-facing legacy dueAt after the domain/wire split.
     dueAt: card.dueAt,
@@ -79,6 +81,7 @@ function toCard(record: StoredCard): Card {
     backText: record.backText,
     cardType: record.cardType,
     metadata: normalizeCardMetadata(record.metadata, record.createdAt),
+    status: record.status ?? "active",
     tags: record.tags,
     // TODO: Drop boundary-facing legacy dueAt after the domain/wire split.
     dueAt: record.dueAt ?? null,
@@ -875,7 +878,7 @@ export function requestStoredCard(
   return store.get([workspaceId, cardId]) as IDBRequest<StoredCard | undefined>;
 }
 
-export function readActiveStoredCard(card: StoredCard | undefined): Card | null {
+export function readNonDeletedStoredCard(card: StoredCard | undefined): Card | null {
   if (card === undefined || card.deletedAt !== null) {
     return null;
   }
@@ -887,7 +890,7 @@ export async function loadCardById(workspaceId: string, cardId: string): Promise
   const card = await closeDatabaseAfter((database) => (
     runReadonly(database, "cards", (store) => requestStoredCard(store, workspaceId, cardId))
   ));
-  return readActiveStoredCard(card);
+  return readNonDeletedStoredCard(card);
 }
 
 export async function loadCardsByIds(
@@ -977,7 +980,7 @@ export async function replaceCards(workspaceId: string, cards: ReadonlyArray<Car
       cardTagsStore.delete(workspaceKeyRange);
 
       for (const card of cards) {
-        cardsStore.put(toStoredCard(workspaceId, card));
+        cardsStore.put(toStoredCard(workspaceId, card, card.status));
         putCardTagRecords(cardTagsStore, workspaceId, card);
       }
 
@@ -990,16 +993,18 @@ export function putCardInTransaction(
   transaction: IDBTransaction,
   workspaceId: string,
   card: Card,
+  status: StoredCard["status"],
+  canonicalStatus: CanonicalCardStatus | undefined,
   continueRequest: ContinueReadwriteRequest,
 ): void {
-  transaction.objectStore("cards").put(toStoredCard(workspaceId, card));
+  transaction.objectStore("cards").put({ ...toStoredCard(workspaceId, card, status), canonicalStatus });
   writeCardTagRecords(transaction, workspaceId, card, continueRequest);
 }
 
 export async function putCard(workspaceId: string, card: Card): Promise<void> {
   await closeDatabaseAfterWrite(async (database) => {
     await runReadwrite(database, ["cards", "cardTags"], (transaction, continueRequest) => {
-      putCardInTransaction(transaction, workspaceId, card, continueRequest);
+      putCardInTransaction(transaction, workspaceId, card, card.status, undefined, continueRequest);
       return null;
     });
   });
@@ -1008,8 +1013,46 @@ export async function putCard(workspaceId: string, card: Card): Promise<void> {
 export async function putCardWithOutboxRecord(card: Card, record: PersistedOutboxRecord): Promise<void> {
   await closeDatabaseAfterWrite((database) => (
     runReadwrite(database, ["cards", "cardTags", "outbox"], (transaction, continueRequest) => {
-      putCardInTransaction(transaction, record.workspaceId, card, continueRequest);
+      putCardInTransaction(transaction, record.workspaceId, card, card.status, undefined, continueRequest);
       return transaction.objectStore("outbox").put(record);
     })
   ));
+}
+
+type CardEditWrite = Readonly<{
+  card: Card;
+  record: PersistedOutboxRecord & Readonly<{
+    affectsReviewSchedule: boolean;
+    operation: Extract<PersistedOutboxRecord["operation"], { entityType: "card"; action: "upsert" }>;
+  }>;
+}>;
+
+export async function updateCardWithOutboxRecord(
+  workspaceId: string,
+  cardId: string,
+  buildWrite: (existingCard: Card) => CardEditWrite,
+): Promise<CardEditWrite> {
+  return closeDatabaseAfter(async (database) => {
+    let savedWrite: CardEditWrite | undefined;
+    await runReadwrite(database, ["cards", "cardTags", "outbox"], (transaction, continueRequest) => {
+      continueRequest(requestStoredCard(transaction.objectStore("cards"), workspaceId, cardId), (storedCard) => {
+        const existingCard = readNonDeletedStoredCard(storedCard);
+        if (storedCard === undefined || existingCard === null) {
+          throw new Error(`Card not found: ${cardId}`);
+        }
+
+        const write = buildWrite(existingCard);
+        const { card, record } = write;
+        const status = record.operation.payload.status ?? storedCard.status;
+        putCardInTransaction(transaction, workspaceId, card, status, storedCard.canonicalStatus, continueRequest);
+        transaction.objectStore("outbox").put(record);
+        savedWrite = write;
+      });
+      return null;
+    });
+    if (savedWrite === undefined) {
+      throw new Error("IndexedDB committed without saving the card edit");
+    }
+    return savedWrite;
+  });
 }

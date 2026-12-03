@@ -8,6 +8,11 @@ private enum ReviewStateReconcileTrigger: Equatable {
     case staleLocalReview
 }
 
+enum ReviewRefreshOutcome: Equatable {
+    case deferred
+    case completed(changed: Bool)
+}
+
 private enum ReviewOperationLoadKind: String {
     case head
     case chunk
@@ -357,14 +362,14 @@ extension FlashcardsStore {
     }
 
     func refreshReviewState(now: Date, mode: ReviewRefreshMode) async throws -> Bool {
-        try await self.refreshReviewState(now: now, mode: mode, validateContext: {})
+        try await self.refreshReviewState(now: now, mode: mode, validateContext: {}) == .completed(changed: true)
     }
 
     func refreshReviewState(
         now: Date,
         mode: ReviewRefreshMode,
         validateContext: () throws -> Void
-    ) async throws -> Bool {
+    ) async throws -> ReviewRefreshOutcome {
         let startedAt = Date()
         let startState = self.currentReviewPublishedState()
         addReviewForegroundOperationBreadcrumb(
@@ -380,7 +385,7 @@ extension FlashcardsStore {
             errorSummary: nil
         )
         do {
-            let didRefresh: Bool
+            let outcome: ReviewRefreshOutcome
             switch mode {
             case .blockingReset:
                 try self.startReviewLoadOrThrow(
@@ -400,15 +405,15 @@ extension FlashcardsStore {
                     publishedState: self.currentReviewPublishedState(),
                     errorSummary: nil
                 )
-                return true
+                return .deferred
             case .backgroundReconcileSilently:
-                didRefresh = try await self.reconcileReviewState(
+                outcome = try await self.reconcileReviewState(
                     now: now,
                     trigger: .cloudSyncSilently,
                     validateContext: validateContext
                 )
             case .backgroundReconcileWithVisibleChangeBanner:
-                didRefresh = try await self.reconcileReviewState(
+                outcome = try await self.reconcileReviewState(
                     now: now,
                     trigger: .cloudSyncWithVisibleChangeBanner,
                     validateContext: validateContext
@@ -426,7 +431,7 @@ extension FlashcardsStore {
                 publishedState: self.currentReviewPublishedState(),
                 errorSummary: nil
             )
-            return didRefresh
+            return outcome
         } catch {
             addReviewForegroundOperationBreadcrumb(
                 store: self,
@@ -963,7 +968,7 @@ extension FlashcardsStore {
     private func reconcileReviewState(
         now: Date,
         trigger: ReviewStateReconcileTrigger
-    ) async throws -> Bool {
+    ) async throws -> ReviewRefreshOutcome {
         try await self.reconcileReviewState(now: now, trigger: trigger, validateContext: {})
     }
 
@@ -971,9 +976,9 @@ extension FlashcardsStore {
         now: Date,
         trigger: ReviewStateReconcileTrigger,
         validateContext: () throws -> Void
-    ) async throws -> Bool {
+    ) async throws -> ReviewRefreshOutcome {
         guard self.isReviewHeadLoading == false else {
-            return false
+            return .deferred
         }
         guard let database = self.database else {
             throw LocalStoreError.uninitialized("Local database is unavailable")
@@ -993,7 +998,7 @@ extension FlashcardsStore {
             resolvedReviewFilter: resolvedReviewQuery.reviewFilter
         ) {
             try self.rebuildReviewData(reason: .filterChanged(requestedReviewFilter), now: now)
-            return true
+            return .deferred
         }
         let currentReviewState = self.currentReviewPublishedState()
         let reviewSourceVersion = self.reviewRuntime.currentReviewSourceVersion()
@@ -1032,20 +1037,21 @@ extension FlashcardsStore {
 
         let reviewCounts = try await reviewCountsTask
         let reviewQueueWindowState = try await reviewQueueWindowTask
+        try Task.checkCancellation()
         try validateContext()
 
-        guard workspaceId == self.workspace?.workspaceId else {
-            return false
+        guard self.database === database, workspaceId == self.workspace?.workspaceId else {
+            return .deferred
         }
         guard currentReviewState == self.currentReviewPublishedState() else {
-            return false
+            return .deferred
         }
         guard self.reviewRuntime.reviewSourceVersionMatches(sourceVersion: reviewSourceVersion) else {
             self.restartReviewLoadKeepingShownCard(now: now)
-            return false
+            return .deferred
         }
         guard self.reviewRuntime.shouldApplyReviewReconciliation(generation: reconciliationGeneration) else {
-            return false
+            return .deferred
         }
         // The same still-in-review check as the shown card.
         let preparedNextReviewCard = presentedReviewCardForBackgroundRefresh(
@@ -1139,7 +1145,7 @@ extension FlashcardsStore {
         }
 
         guard didChange else {
-            return false
+            return .completed(changed: false)
         }
 
         let nextEffectiveQueue = self.reviewRuntime.effectiveReviewQueue(publishedState: nextReviewState)
@@ -1148,7 +1154,7 @@ extension FlashcardsStore {
             self.enqueueTransientBanner(banner: makeReviewUpdatedOnAnotherDeviceBanner())
         }
 
-        return true
+        return .completed(changed: true)
     }
 }
 

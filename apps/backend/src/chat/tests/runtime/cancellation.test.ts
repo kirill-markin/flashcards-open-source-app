@@ -203,6 +203,7 @@ test("generated-image dependency races surface cancellation to the runtime termi
                 claimToken: params.claimToken,
                 operationKey: "generated-image:1",
                 generatedImageEligible: true,
+                keyedSandboxSql: false,
                 signal: params.signal ?? null,
                 generatedImageOperationDeadlineMs:
                   params.generatedImageOperationDeadlineMs,

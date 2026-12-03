@@ -33,7 +33,8 @@ internal fun toCardSummary(card: CardWithRelations): CardSummary {
         fsrsDifficulty = card.card.fsrsDifficulty,
         fsrsLastReviewedAtMillis = card.card.fsrsLastReviewedAtMillis,
         fsrsScheduledDays = card.card.fsrsScheduledDays,
-        deletedAtMillis = card.card.deletedAtMillis
+        deletedAtMillis = card.card.deletedAtMillis,
+        status = card.card.status
     )
 }
 

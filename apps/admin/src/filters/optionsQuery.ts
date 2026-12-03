@@ -17,10 +17,9 @@ import {
   buildPageViewRowSqlLines,
   type AppStoreProductPagePeriod,
 } from "../reports/appStoreProductPages/query";
+import { buildCatalogInstallAttributionSql, buildCatalogInstalledDeckVersionsSql } from "./catalogInstallSql";
 import {
   appStoreProductPageFilterColumnSqlNames,
-  buildCatalogInstallAttributionSql,
-  buildCatalogInstalledDeckVersionsSql,
   buildConnectionCountrySamplesSql,
   buildExcludedActorSqlLines,
   buildTrustedActorRowsFilterSql,

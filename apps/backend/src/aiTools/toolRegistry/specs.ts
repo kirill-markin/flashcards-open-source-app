@@ -23,8 +23,10 @@ import {
 import {
   buildWorkspaceReviewUrl,
   GUIDE_BODIES,
+  GUIDE_TOPIC_DESCRIPTIONS,
   GUIDE_TOPICS,
   type GuideTopic,
+  PRODUCT_CAPABILITIES_GUIDE_TOPIC,
   SQL_EXECUTE_TOOL_DESCRIPTION,
   SQL_EXECUTE_TOOL_NAME,
   SQL_QUERY_TOOL_DESCRIPTION,
@@ -61,9 +63,7 @@ const LIST_WORKSPACES_TOOL_DESCRIPTION =
  * `apps/backend/src/aiTools/toolContract/sqlToolContract.ts`.
  */
 const GET_GUIDE_TOOL_DESCRIPTION =
-  "Returns a Nibomo guide: study (explaining studying, nothing due), card_authoring (card rules, tags, duplicates, formatting, card links), bulk_authoring (large write jobs), review_flow (grading), sql_dialect (grammar, limits, examples).";
-const GET_GUIDE_TOPIC_ARGUMENT_DESCRIPTION =
-  "Guide topic.";
+  `Guide topics: study (studying, nothing due), card_authoring (card rules, formatting, links), bulk_authoring (bulk writes), review_flow (grading), sql_dialect (syntax, limits), ${PRODUCT_CAPABILITIES_GUIDE_TOPIC} (${GUIDE_TOPIC_DESCRIPTIONS[PRODUCT_CAPABILITIES_GUIDE_TOPIC]}).`;
 
 /**
  * Pins the registry's strictness policy where a spec is declared. A plain `z.object` strips an
@@ -236,7 +236,7 @@ export const GET_GUIDE_TOOL_SPEC = defineAgentTool({
   surfaces: ["mcp", "chat"],
   description: GET_GUIDE_TOOL_DESCRIPTION,
   inputSchema: z.strictObject({
-    topic: z.enum(GUIDE_TOPICS).describe(GET_GUIDE_TOPIC_ARGUMENT_DESCRIPTION),
+    topic: z.enum(GUIDE_TOPICS),
   }),
   execute: async (_context, input): Promise<AgentToolResult<AgentGuidePayload>> => ({
     data: { topic: input.topic, guide: GUIDE_BODIES[input.topic] },

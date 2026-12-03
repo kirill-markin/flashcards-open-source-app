@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "Nepalaikomas failo tipas: .%@";
 "ai.attachment.error.cameraUnavailable" = "Šiame įrenginyje kamera nepasiekiama.";
 "ai.attachment.error.photoUnavailable" = "Šiame įrenginyje prieiga prie nuotraukų nepasiekiama.";
-"ai.attachment.error.fileTooLarge" = "Failas per didelis. Failai gali būti ne didesni nei 30 MB, o paveikslėliai – ne didesni nei 10 MB.";
+"ai.attachment.error.fileTooLarge" = "Failas per didelis. Failai gali būti ne didesni nei 100 MB, o paveikslėliai – ne didesni nei 10 MB.";
 "ai.attachment.error.imageEncodeFailed" = "Nepavyko paruošti pasirinktos nuotraukos.";
 "ai.attachment.error.imageDimensionsInvalid" = "Nepavyko perskaityti pasirinktos nuotraukos.";
 "ai.attachment.error.tooManyFiles" = "Žinutėje gali būti ne daugiau kaip 10 failų ir paveikslėlių. Pašalinkite kai kuriuos ir bandykite dar kartą.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "Eksportuoti aktyvias korteles, žymas ir nurodytą mediją kaip flashcards.zip.";
 "settings.workspace.export.package.previewing" = "Ruošiama peržiūra...";
 "settings.workspace.export.package.preview" = "Peržiūrėti paketo eksportą";
+"settings.workspace.export.anki.includeStudyProgress" = "Įtraukti mokymosi pažangą";
+"settings.workspace.export.anki.includeStudyProgress.description" = "Eksportuoja kartojimų tvarkaraštį ir istoriją.";
 "settings.workspace.export.package.metadata.section" = "Metaduomenys";
 "settings.workspace.export.package.metadata.label" = "Etiketė";
 "settings.workspace.export.package.metadata.author" = "Autorius";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "Pasirinkite failus";
 "settings.workspace.import.aiImport.invalidFile" = "„%1$@“ nėra tinkamas „%2$@“ eksporto failas. Pasirinkite netuščią %3$@ failą.";
 "settings.workspace.import.aiImport.invalidFileOther" = "„%1$@“ nėra palaikomas failas. Pasirinkite netuščią %2$@ failą.";
-"settings.workspace.import.aiImport.fileTooLarge" = "„%1$@“ viršija %2$d MiB. Pasirinkite mažesnį eksporto failą.";
+"settings.workspace.import.aiImport.fileTooLarge" = "„%1$@“ viršija %2$d MB. Pasirinkite mažesnį eksporto failą.";
 "settings.workspace.import.aiImport.request" = "Importuok korteles iš „%@“ į šią darbo sritį.";
 "settings.workspace.import.aiImport.requestOther" = "Importuok korteles iš pridėtų failų į šią darbo sritį.";
 "settings.workspace.import.aiImport.waiting" = "Laukiama, kol prasidės importavimas…";
@@ -964,7 +966,8 @@
 "settings.theme.title" = "Tema";
 "settings.theme.dark" = "Tamsi";
 "settings.theme.light" = "Šviesi";
-"settings.theme.premiumNote" = "Šviesi tema pasiekiama su Premium. Išsaugota tema grįžta, kai Premium aktyvus.";
+"settings.theme.automatic" = "Automatiškai";
+"settings.theme.premiumNote" = "Parinktys „Šviesi“ ir „Automatiškai“ pasiekiamos su Premium. Išsaugota tema grįžta, kai Premium aktyvus.";
 "settings.accentColor.title" = "Akcento spalva";
 "settings.accentColor.default" = "Numatytoji";
 "settings.accentColor.blue" = "Mėlyna";

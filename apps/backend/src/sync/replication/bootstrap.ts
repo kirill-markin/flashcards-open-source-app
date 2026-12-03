@@ -41,6 +41,17 @@ import type {
 } from "../contracts/types";
 
 const mediaAssetSyncWriteRejectedMessage = "media_asset sync writes are not accepted; use the media upload API to create or update media assets.";
+const currentMaxHotChangeIdQuery = [
+  "SELECT GREATEST(",
+  "  (SELECT MAX(change_id) FROM sync.hot_changes WHERE workspace_id = $1),",
+  "  (SELECT min_available_hot_change_id FROM sync.workspace_sync_metadata WHERE workspace_id = $1),",
+  "  0",
+  ") AS max_change_id",
+].join(" ");
+
+type BootstrapPageRow = MaxChangeIdRow & (
+  BootstrapProjectionRow | Readonly<{ entity_rank: null; entity_type: null; entity_id: null; payload: null }>
+);
 
 function toNumber(value: string | number | null): number | null {
   if (value === null) {
@@ -54,14 +65,7 @@ async function loadCurrentMaxHotChangeId(
   executor: DatabaseExecutor,
   workspaceId: string,
 ): Promise<number> {
-  const result = await executor.query<MaxChangeIdRow>(
-    [
-      "SELECT COALESCE(MAX(change_id), 0) AS max_change_id",
-      "FROM sync.hot_changes",
-      "WHERE workspace_id = $1",
-    ].join(" "),
-    [workspaceId],
-  );
+  const result = await executor.query<MaxChangeIdRow>(currentMaxHotChangeIdQuery, [workspaceId]);
 
   const row = result.rows[0];
   if (row === undefined) {
@@ -305,7 +309,7 @@ export async function processSyncBootstrap(
     const remoteIsEmpty = await loadRemoteEmptyState(executor, workspaceId, input.includeMediaAssets === true);
 
     // TODO(old-mobile-cutoff): Remove legacy effort fields during final sync wire-drop cleanup.
-    const result = await executor.query<BootstrapProjectionRow>(
+    const result = await executor.query<BootstrapPageRow>(
       [
         "WITH bootstrap_entries AS (",
         "  SELECT",
@@ -336,6 +340,7 @@ export async function processSyncBootstrap(
         "      'frontText', cards.front_text,",
         "      'backText', cards.back_text,",
         "      'cardType', CASE WHEN btrim(cards.card_type) = '' THEN 'basic' ELSE cards.card_type END,",
+        "      'status', cards.status,",
         "      'metadata', (cards.metadata - 'maintenanceRevision') || CASE WHEN cards.maintenance_revision = 0 THEN '{}'::jsonb",
         "        ELSE jsonb_build_object('maintenanceRevision', cards.maintenance_revision) END,",
         "      'tags', cards.tags,",
@@ -405,18 +410,30 @@ export async function processSyncBootstrap(
         "  ON media_blobs.media_blob_id = media_assets.media_blob_id",
         "  WHERE media_assets.workspace_id = $1",
         "  AND $5::boolean",
+        "),",
+        "visible_page AS (",
+        "  SELECT entity_rank, entity_type, entity_id, payload",
+        "  FROM bootstrap_entries",
+        "  WHERE (entity_rank > $2 OR (entity_rank = $2 AND entity_id > $3))",
+        "  ORDER BY entity_rank ASC, entity_id ASC",
+        "  LIMIT $4",
         ")",
-        "SELECT entity_rank, entity_type, entity_id, payload",
-        "FROM bootstrap_entries",
-        "WHERE (entity_rank > $2 OR (entity_rank = $2 AND entity_id > $3))",
-        "ORDER BY entity_rank ASC, entity_id ASC",
-        "LIMIT $4",
+        // Hot writers serialize per workspace and commit their rows and change IDs together.
+        "SELECT visible_page.*, current_max.max_change_id",
+        `FROM (${currentMaxHotChangeIdQuery}) AS current_max`,
+        "LEFT JOIN visible_page ON TRUE",
+        "ORDER BY visible_page.entity_rank ASC, visible_page.entity_id ASC",
       ].join(" "),
       [workspaceId, cursor.entityRank, cursor.entityId, input.limit + 1, input.includeMediaAssets === true],
     );
 
-    const hasMore = result.rows.length > input.limit;
-    const visibleRows = hasMore ? result.rows.slice(0, input.limit) : result.rows;
+    const firstRow = result.rows[0];
+    if (firstRow === undefined) {
+      throw new Error("Failed to load bootstrap page watermark");
+    }
+    const pageRows = result.rows.filter((row) => row.entity_rank !== null);
+    const hasMore = pageRows.length > input.limit;
+    const visibleRows = hasMore ? pageRows.slice(0, input.limit) : pageRows;
     const entries = visibleRows.map(parseBootstrapEntryRow);
     const nextRow = hasMore ? visibleRows[visibleRows.length - 1] : undefined;
 
@@ -432,6 +449,7 @@ export async function processSyncBootstrap(
         }),
       hasMore,
       bootstrapHotChangeId: cursor.bootstrapHotChangeId,
+      observedHotChangeId: toNumber(firstRow.max_change_id) ?? 0,
       remoteIsEmpty,
     };
   });

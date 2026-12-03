@@ -8,6 +8,7 @@ import {
   buildTrustedActorRowsFilterSql,
 } from "../../filters/filterSql";
 import { escapeSqlStringLiteral } from "../../sql";
+import { buildFeedbackActorIdSql, buildFeedbackGuestUpgradeJoinSql, guestUpgradesCteBodySql } from "../feedbackSql";
 import { buildPaywallAttributionCtes } from "../paywallFunnel/attributionQuery";
 import { assertValidDateRange } from "../reportValues";
 import {
@@ -54,18 +55,6 @@ function buildPromptPlatformsSql(alias: string): string {
     `(${alias}.prompt_id = ${escapeSqlStringLiteral(prompt.id)} AND ${alias}.platform IN (${buildValueListSql(prompt.platforms)}))`
   )).join("\n      OR ");
 }
-
-/**
- * Each guest user id with the account its upgrade moved it to. A feedback row keeps the guest's user
- * id until the upgrade moves it, so it resolves to the account the way the analytics view resolves a
- * guest's events.
- */
-export const guestUpgradesCteBodySql = `SELECT DISTINCT ON (identity_links.anonymous_id)
-    identity_links.anonymous_id AS guest_user_id,
-    identity_links.user_id AS account_user_id
-  FROM analytics.identity_links AS identity_links
-  WHERE identity_links.source = 'server_derived'
-  ORDER BY identity_links.anonymous_id, identity_links.linked_at, identity_links.link_id`;
 
 /** The end of a showing's acted window, NULL for a prompt whose answer nobody reports. */
 function buildActedWindowEndsAtSql(alias: string): string {
@@ -118,11 +107,10 @@ export function buildReviewPromptShowingsCtes(filters: AnalyticsFilterState): st
 ), guest_upgrades AS (
   ${guestUpgradesCteBodySql}
 ), automatic_feedback_submissions AS MATERIALIZED (
-  SELECT COALESCE(guest_upgrade.account_user_id::text, pg_catalog.lower(submission.user_id)) AS actor_id,
+  SELECT ${buildFeedbackActorIdSql("submission")} AS actor_id,
     submission.created_at_server AS submitted_at
   FROM support.feedback_submissions AS submission
-  LEFT JOIN guest_upgrades AS guest_upgrade
-    ON guest_upgrade.guest_user_id::text = pg_catalog.lower(submission.user_id)
+  ${buildFeedbackGuestUpgradeJoinSql("submission")}
   WHERE submission.trigger = 'automatic'
     AND submission.created_at_server >= ${rangeStart}
     AND submission.created_at_server < ${followUpEnd}
@@ -145,12 +133,11 @@ export function buildReviewPromptShowingsCtes(filters: AnalyticsFilterState): st
   UNION ALL
   SELECT ${buildPromptIdSql("automatic-feedback")} AS prompt_id,
     prompt_shown.feedback_prompt_event_id AS showing_id,
-    COALESCE(guest_upgrade.account_user_id::text, pg_catalog.lower(prompt_shown.user_id)) AS actor_id,
+    ${buildFeedbackActorIdSql("prompt_shown")} AS actor_id,
     prompt_shown.created_at_server AS shown_at,
     prompt_shown.platform, prompt_shown.app_version, NULL::text AS trust_level
   FROM support.feedback_prompt_events AS prompt_shown
-  LEFT JOIN guest_upgrades AS guest_upgrade
-    ON guest_upgrade.guest_user_id::text = pg_catalog.lower(prompt_shown.user_id)
+  ${buildFeedbackGuestUpgradeJoinSql("prompt_shown")}
   WHERE prompt_shown.event_type = 'automatic_prompt_shown'
     AND prompt_shown.created_at_server >= ${rangeStart} AND prompt_shown.created_at_server < ${rangeEnd}
 ), showings_base AS MATERIALIZED (

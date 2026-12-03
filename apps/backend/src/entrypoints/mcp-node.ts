@@ -10,18 +10,21 @@
  * also refuses a database without the card image schema before the tool can be listed.
  */
 import { serve } from "@hono/node-server";
+import { getAuthConfig } from "../auth/config";
 import {
   describeGeneratedCardImageGenerationQuotaPolicy,
   readGeneratedCardImageGenerationQuotaPolicy,
 } from "../chat/cardImages/generationQuotaPolicy";
 import { assertMcpCardImageSchemaReady, describeMcpCardImageStartup } from "../mcp/cardImages";
-import { createMcpHttpApp } from "../mcp/httpApp";
+import { createMcpApp } from "../mcp/httpApp";
 import { createStandaloneMcpGuard, loadStandaloneMcpConfig } from "../mcp/standalone";
 import { initializeBackendSentry } from "../observability/sentry";
 
 async function main(): Promise<void> {
   initializeBackendSentry("backend-api");
   const config = loadStandaloneMcpConfig(process.env);
+  // Fails closed on the deployment switch, the auth mode and the local ID-token key before listening.
+  getAuthConfig();
   const cardImages = describeMcpCardImageStartup(process.env);
   // Admission bounds a job by the same quota policy the worker's provider boundary enforces.
   const cardImageQuota = describeGeneratedCardImageGenerationQuotaPolicy(
@@ -36,7 +39,7 @@ async function main(): Promise<void> {
     const { unsafeQuery } = await import("../database/unsafe");
     await assertMcpCardImageSchemaReady((sql) => unsafeQuery<Readonly<{ ready: boolean }>>(sql, []));
   }
-  const app = createMcpHttpApp(createStandaloneMcpGuard(config));
+  const app = createMcpApp(createStandaloneMcpGuard(config));
   const port = Number.parseInt(process.env.PORT ?? "8082", 10);
   const hostname = process.env.MCP_BIND_HOST;
 

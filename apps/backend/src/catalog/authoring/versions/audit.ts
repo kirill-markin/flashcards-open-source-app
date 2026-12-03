@@ -13,6 +13,7 @@ type CatalogPackageVersionAuditRow = Readonly<{
   package_version_id: string;
   version_number: string | number;
   status: CatalogPackageStatus;
+  audience_language_tags: ReadonlyArray<string> | null;
 }>;
 
 type CatalogPackageVersionAuditCardRow = Readonly<{
@@ -87,7 +88,7 @@ export async function listCatalogPackageVersionsForAuditInExecutor(
   await assertCatalogPackageExistsInExecutor(executor, packageId);
   const versionsResult = await executor.query<CatalogPackageVersionAuditRow>(
     [
-      "SELECT package_version_id, version_number, status",
+      "SELECT package_version_id, version_number, status, audience_language_tags",
       "FROM catalog.package_versions",
       "WHERE package_id = $1",
       "ORDER BY version_number ASC, package_version_id ASC",
@@ -116,6 +117,7 @@ export async function listCatalogPackageVersionsForAuditInExecutor(
     packageVersionId: version.package_version_id,
     versionNumber: toSafeNumber(version.version_number, "version_number"),
     status: version.status,
+    audienceLanguageTags: version.audience_language_tags,
     cards: cardsByVersionId.get(version.package_version_id) ?? [],
   }));
 }

@@ -132,7 +132,7 @@ extension FlashcardsStore {
                 }
                 try self.unblockGuestUpgradeLocalOutboxMutationsIfPossible()
                 if let demoCardCleanup {
-                    self.deleteGuestUpgradeDemoCardsReportingFailure(cleanup: demoCardCleanup)
+                    self.queueGuestUpgradeDemoCleanupReportingFailure(cleanup: demoCardCleanup)
                 }
                 return completionState.workspace
             } catch {

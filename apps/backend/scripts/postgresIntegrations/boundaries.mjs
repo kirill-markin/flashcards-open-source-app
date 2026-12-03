@@ -73,22 +73,15 @@ export const createdRolesByMigration = new Map([
 // migration contracts retain their original cutoffs.
 export const boundaryDefinitions = Object.freeze([
   Object.freeze({
-    migrationFileName: "0259_card_image_jobs.sql",
-    expectedMigrationCount: 261,
+    migrationFileName: "0268_card_image_jobs.sql",
+    expectedMigrationCount: 268,
     testFiles: Object.freeze([
       "src/aiTools/cardImageJobs/cardImageJobs.postgres.integration.ts",
     ]),
   }),
   Object.freeze({
-    migrationFileName: "0257_standalone_local_session_families.sql",
-    expectedMigrationCount: 259,
-    testFiles: Object.freeze([
-      "src/auth/standaloneLocalIdentity.postgres.integration.ts",
-    ]),
-  }),
-  Object.freeze({
-    migrationFileName: "0258_chat_run_dispatch_lease_fence.sql",
-    expectedMigrationCount: 260,
+    migrationFileName: "0267_chat_run_dispatch_lease_fence.sql",
+    expectedMigrationCount: 267,
     testFiles: Object.freeze([
       "src/chat/runs/standaloneCredential.postgres.integration.ts",
       "src/chat/runs/standaloneDispatchLease.postgres.integration.ts",
@@ -96,9 +89,10 @@ export const boundaryDefinitions = Object.freeze([
     ]),
   }),
   Object.freeze({
-    migrationFileName: "0253_chat_run_guest_session.sql",
-    expectedMigrationCount: 255,
+    migrationFileName: "0264_catalog_version_audience_language_tags.sql",
+    expectedMigrationCount: 264,
     testFiles: Object.freeze([
+      "src/chatSandbox/sqlBridge/receipts.postgres.integration.ts",
       "src/chat/customInstructions.postgres.integration.ts",
       "src/chat/runs/canonicalOwner.postgres.integration.ts",
       "src/chat/cardImages/operation.postgres.integration.ts",
@@ -116,14 +110,24 @@ export const boundaryDefinitions = Object.freeze([
       "src/workspaces/cardMaintenance.postgres.integration.ts",
       "src/sync/replication/cardMaintenance.postgres.integration.ts",
       "src/agent/reviews.postgres.integration.ts",
+      "src/chat/cardImages/promotion/jobsAccountOwner.postgres.integration.ts",
+      "src/chat/cardImages/promotion/jobsAccountOwnerRace.postgres.integration.ts",
+      "src/chat/cardImages/promotion/jobsLeasing.postgres.integration.ts",
+      "src/chat/cardImages/promotion/jobsRevocation.postgres.integration.ts",
       "src/chat/cardImages/promotion/jobsSettlement.postgres.integration.ts",
+      "src/mediaAssets/blobLifecycle/cleanup/reconciliation.postgres.integration.ts",
+      "src/mediaAssets/blobLifecycle/cleanup/sharedProvenance.postgres.integration.ts",
       "src/productAnalytics/serverFacts/authoringUpdates.postgres.integration.ts",
       "src/sync/freshBootstrap.postgres.integration.ts",
       "src/cards/managedMedia/managedImageSnapshotMerge.postgres.integration.ts",
+      "src/cards/managedMedia/generatedImageAppend.postgres.integration.ts",
       "src/cards/onboardingDemo.postgres.integration.ts",
       "src/productAnalytics/serverFacts/cardAdditions.postgres.integration.ts",
       "src/productAnalytics/cardAdditionRecovery.postgres.integration.ts",
       "src/catalog/distribution/install/install.postgres.integration.ts",
+      "src/catalog/authoring/lockOrder.postgres.integration.ts",
+      "src/catalog/authoring/versions/publishedVersionAlignment.postgres.integration.ts",
+      "src/catalog/distribution/public/public.postgres.integration.ts",
       "src/productAnalytics/androidBurstReporting.postgres.integration.ts",
     ]),
   }),
@@ -240,16 +244,6 @@ export const boundaryDefinitions = Object.freeze([
     ]),
   }),
   Object.freeze({
-    migrationFileName: "0200_generated_media_account_owner.sql",
-    expectedMigrationCount: 202,
-    testFiles: Object.freeze([
-      "src/chat/cardImages/promotion/jobsAccountOwner.postgres.integration.ts",
-      "src/chat/cardImages/promotion/jobsAccountOwnerRace.postgres.integration.ts",
-      "src/chat/cardImages/promotion/jobsLeasing.postgres.integration.ts",
-      "src/chat/cardImages/promotion/jobsRevocation.postgres.integration.ts",
-    ]),
-  }),
-  Object.freeze({
     migrationFileName: "0197_account_combination_lifecycle.sql",
     expectedMigrationCount: 199,
     testFiles: Object.freeze([
@@ -257,12 +251,6 @@ export const boundaryDefinitions = Object.freeze([
       "src/auth/principalSessions.postgres.integration.ts",
       "src/chat/store/historyService.postgres.integration.ts",
       "src/chat/cardImages/generationBudget.postgres.integration.ts",
-      "src/mediaAssets/blobLifecycle/cleanup/reconciliation.postgres.integration.ts",
-      "src/catalog/authoring/lockOrder.postgres.integration.ts",
-      "src/catalog/authoring/versions/publishedVersionAlignment.postgres.integration.ts",
-      "src/catalog/distribution/public/public.postgres.integration.ts",
-      "src/mediaAssets/blobLifecycle/cleanup/sharedProvenance.postgres.integration.ts",
-      "src/cards/managedMedia/generatedImageAppend.postgres.integration.ts",
     ]),
   }),
   Object.freeze({
@@ -385,8 +373,8 @@ export const optionalBoundaryDefinitions = Object.freeze([
       "RUSTFS_IT_ACCESS_KEY_ID",
       "RUSTFS_IT_SECRET_ACCESS_KEY",
     ]),
-    migrationFileName: "0256_multipart_completed_parts_manifests.sql",
-    expectedMigrationCount: 258,
+    migrationFileName: "0266_multipart_completed_parts_manifests.sql",
+    expectedMigrationCount: 266,
     testFiles: Object.freeze([
       "src/mediaAssets/storage/multipart/rustfsMultipart.postgres.integration.ts",
       "src/maintenance/standaloneMediaMaintenance.rustfs.postgres.integration.ts",

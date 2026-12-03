@@ -288,25 +288,30 @@ extension FlashcardsStore {
         }
 
         do {
+            let database = try requireLocalDatabase(database: self.database)
+            let workspaceIds = try self.loadCanonicalProgressWorkspaceIds(database: database)
+            let changeTokens = try database.workspaceSyncStateStore.loadReviewScheduleChangeTokens(
+                workspaceIds: workspaceIds
+            )
             let serverBase = try await self.loadProgressReviewScheduleServerBaseWithSessionRecovery(
                 scopeKey: scopeKey,
                 linkedSession: linkedSession
             )
 
             guard self.isCurrentProgressPostSyncContext,
-                  self.isCurrentProgressReviewScheduleRefresh(scopeKey: scopeKey, refreshToken: refreshToken) else {
+                  self.isCurrentProgressReviewScheduleRefresh(scopeKey: scopeKey, refreshToken: refreshToken),
+                  self.database === database,
+                  try self.loadCanonicalProgressWorkspaceIds(database: database) == workspaceIds,
+                  try self.acceptFreshProgressReviewScheduleServerBase(
+                      scopeKey: scopeKey,
+                      serverBaseSchedule: serverBase,
+                      storedAt: nowIsoTimestamp(),
+                      database: database,
+                      workspaceIds: workspaceIds,
+                      changeTokens: changeTokens
+                  ) else {
                 return
             }
-
-            let database = try requireLocalDatabase(database: self.database)
-            let workspaceIds = try self.loadCanonicalProgressWorkspaceIds(database: database)
-            try self.acceptFreshProgressReviewScheduleServerBase(
-                scopeKey: scopeKey,
-                serverBaseSchedule: serverBase,
-                storedAt: nowIsoTimestamp(),
-                database: database,
-                workspaceIds: workspaceIds
-            )
             self.clearProgressReviewScheduleRefreshErrorMessage()
 
             guard let observedScopeKey = self.progressObservedScopeKey,
@@ -663,11 +668,7 @@ extension FlashcardsStore {
         if self.progressReviewScheduleServerBaseCache?.scopeKey == scopeKey {
             self.progressReviewScheduleServerBaseCache = nil
         }
-        self.progressReviewScheduleRefreshToken += 1
-        self.progressActiveReviewScheduleRefreshScopeKey = nil
-        self.progressActiveReviewScheduleRefreshToken = nil
-        self.isProgressReviewScheduleRefreshing = false
-        self.updateProgressRefreshingState()
+        self.supersedeProgressReviewScheduleRefresh()
     }
 
     func invalidateProgressLeaderboard(scopeKey: ProgressLeaderboardScopeKey) {
@@ -700,11 +701,17 @@ extension FlashcardsStore {
                 scopeKey: cachedServerBase.scopeKey,
                 serverBase: cachedServerBase.serverBase,
                 storedAt: cachedServerBase.storedAt,
-                requiresRefresh: true
+                requiresRefresh: true,
+                changeTokens: cachedServerBase.changeTokens,
+                hasValidatedLocalOverlay: cachedServerBase.hasValidatedLocalOverlay
             )
             try self.persistReviewScheduleServerBase(serverBase: dirtyServerBase)
             self.progressReviewScheduleServerBaseCache = dirtyServerBase
         }
+        self.supersedeProgressReviewScheduleRefresh()
+    }
+
+    func supersedeProgressReviewScheduleRefresh() {
         self.progressReviewScheduleRefreshToken += 1
         self.progressActiveReviewScheduleRefreshScopeKey = nil
         self.progressActiveReviewScheduleRefreshToken = nil

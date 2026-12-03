@@ -7,12 +7,13 @@ import {
 import {
   workspaceAnkiExportContentType,
   workspaceAnkiExportFilename,
+  type WorkspaceAnkiExportRequest,
   type WorkspacePackageExportDownloadResult,
   type WorkspacePackageExportPreviewResponse,
   type WorkspacePackageExportRequest,
 } from "../../types";
 import { parseContractResponse, readJsonResponse } from "../transport/response";
-import { allowAuthRecovery, requestBlob, requestJson } from "../transport/transport";
+import { allowAuthRecovery, requestBlob, requestJson, type ExpectedAuth } from "../transport/transport";
 import { waitForTransportDelay } from "../transport/transportSignals";
 
 const signedAnkiDownloadMaximumAttemptCount = 2;
@@ -117,7 +118,8 @@ async function fetchSignedAnkiExport(downloadUrl: string, signal: AbortSignal): 
 
 export async function downloadWorkspaceAnkiExport(
   workspaceId: string,
-  request: WorkspacePackageExportRequest,
+  request: WorkspaceAnkiExportRequest,
+  identity: Readonly<{ userId: string; auth: ExpectedAuth }>,
   signal: AbortSignal,
 ): Promise<WorkspacePackageExportDownloadResult> {
   const path = `/workspaces/${workspaceId}/packages/export/anki`;
@@ -129,7 +131,7 @@ export async function downloadWorkspaceAnkiExport(
     },
     body: JSON.stringify(request),
     signal,
-  }, allowAuthRecovery);
+  }, { ...allowAuthRecovery, expectedUserId: identity.userId, expectedAuth: identity.auth });
   if (response.statusCode !== 200) {
     throw new ApiContractError(endpoint, "HTTP status", "200");
   }

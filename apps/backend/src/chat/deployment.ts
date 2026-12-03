@@ -1,22 +1,27 @@
+import { isStandaloneDeployment } from "../deployment/standalone";
 import { HttpError } from "../shared/errors";
 
 /**
- * How chat turns reach a worker. `aws` (the default, also when NIBOMO_DEPLOYMENT is unset) keeps the
- * Lambda dispatch unchanged. `standalone` must be selected explicitly: it enqueues each run in
- * `ai.chat_run_dispatches` inside the run transaction and never falls back to Lambda or any other
- * ambient cloud resource, even when AWS credentials or function names happen to be present.
+ * How chat turns reach a worker. `aws` (NIBOMO_DEPLOYMENT unset) keeps the Lambda dispatch unchanged.
+ * `standalone` (the canonical switch in ../deployment/standalone.ts) enqueues each run in
+ * `ai.chat_run_dispatches` inside the run transaction for the standalone chat worker
+ * (../entrypoints/chat-worker-node.ts) and never falls back to Lambda or any other ambient cloud resource.
  */
 export type ChatDeploymentMode = "aws" | "standalone";
 
 export function readChatDeploymentMode(env: NodeJS.ProcessEnv = process.env): ChatDeploymentMode {
-  const value = env.NIBOMO_DEPLOYMENT?.trim() ?? "";
-  if (value === "" || value === "aws") {
+  // The live process goes through the canonical switch, which also refuses AWS-only settings beside it.
+  if (env === process.env) {
+    return isStandaloneDeployment() ? "standalone" : "aws";
+  }
+  const value = env.NIBOMO_DEPLOYMENT;
+  if (value === undefined) {
     return "aws";
   }
   if (value === "standalone") {
     return "standalone";
   }
-  throw new Error(`NIBOMO_DEPLOYMENT must be "aws" or "standalone"; got ${JSON.stringify(value)}`);
+  throw new Error(`NIBOMO_DEPLOYMENT must be unset or exactly "standalone", got "${value}".`);
 }
 
 export function isStandaloneChatDeployment(env: NodeJS.ProcessEnv = process.env): boolean {

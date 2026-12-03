@@ -21,49 +21,44 @@ bad() { echo "FAIL $1"; failures=$((failures + 1)); [[ -f "$WORK/out" ]] && sed 
 
 # --- setup.sh --check ------------------------------------------------------------------------------
 I="$WORK/inst"
-bash "${SELFHOST}/setup.sh" "$I" > "$WORK/setup.out" 2>&1 || { cat "$WORK/setup.out"; exit 1; }
+sh "${SELFHOST}/setup.sh" "$I" > "$WORK/setup.out" 2>&1 || { cat "$WORK/setup.out"; exit 1; }
 cp "$I/.env" "$WORK/env.base"
-chmod 0644 "$I/secrets/openai_api_key"; printf '%s\n' "$SYNTHETIC_KEY" > "$I/secrets/openai_api_key"
+# A valid instance .env with the operator key funding AI, then per-case edits (-KEY drops KEY).
 configure() {
-  sed -e 's#^NIBOMO_IMAGE_TAG=.*#NIBOMO_IMAGE_TAG=test#' \
-    -e 's#^NIBOMO_BASE_DOMAIN=.*#NIBOMO_BASE_DOMAIN=study.example.test#' \
-    -e 's#^NIBOMO_APP_HOST=.*#NIBOMO_APP_HOST=app.study.example.test#' \
-    -e 's#^NIBOMO_API_HOST=.*#NIBOMO_API_HOST=api.study.example.test#' \
-    -e 's#^NIBOMO_AUTH_HOST=.*#NIBOMO_AUTH_HOST=auth.study.example.test#' \
-    -e 's#^NIBOMO_MCP_HOST=.*#NIBOMO_MCP_HOST=mcp.study.example.test#' \
-    -e 's#^NIBOMO_MEDIA_HOST=.*#NIBOMO_MEDIA_HOST=media.study.example.test#' \
-    -e 's#^NIBOMO_ALLOWED_EMAIL_DOMAINS=.*#NIBOMO_ALLOWED_EMAIL_DOMAINS=example.test#' \
-    -e 's#^NIBOMO_AI_PROVIDER=.*#NIBOMO_AI_PROVIDER=openai#' \
-    "$WORK/env.base" > "$I/.env"
+  cp "$WORK/env.base" "$I/.env"
   local kv key
-  for kv in "$@"; do
-    key="${kv%%=*}"
+  for kv in NIBOMO_BASE_DOMAIN=study.example.test 'SMTP_URL=smtps://mailer:pw@smtp.example.test:465' \
+      SMTP_FROM=nibomo@example.test LOCAL_AUTH_ALLOWED_EMAIL_DOMAINS=example.test \
+      NIBOMO_AI_PROVIDER=openai "OPENAI_API_KEY=${SYNTHETIC_KEY}" "$@"; do
+    key="${kv%%=*}"; key="${key#-}"
     grep -v "^${key}=" "$I/.env" > "$I/.env.tmp"; mv "$I/.env.tmp" "$I/.env"
-    printf '%s\n' "$kv" >> "$I/.env"
+    [[ "$kv" == -* ]] || printf '%s\n' "$kv" >> "$I/.env"
   done
 }
 check() { # <ok|refuse> <name> [pattern]
   local want="$1" name="$2" pattern="${3:-}" rc
-  bash "${SELFHOST}/setup.sh" --check "$I" > "$WORK/out" 2>&1; rc=$?
+  sh "${SELFHOST}/setup.sh" --check "$I" > "$WORK/out" 2>&1; rc=$?
   if { [[ "$want" == ok && "$rc" == 0 ]] || { [[ "$want" == refuse && "$rc" != 0 ]] && grep -q -- "$pattern" "$WORK/out"; }; } \
       && ! grep -q -- "$SYNTHETIC_KEY" "$WORK/out"; then ok "check: $name"; else bad "check: $name (rc=$rc)"; fi
 }
 PROXY=(NIBOMO_AI_PROXY_BASE_URL=http://cliproxyapi:8317/v1 NIBOMO_AI_PROXY_NETWORK=nibomo-ai-proxy)
 configure;                                      check ok "no proxy (default OpenAI endpoint)"
-configure NIBOMO_AI_MODEL=gpt-5.4;              check ok "model override without proxy"
-configure "${PROXY[@]}" NIBOMO_AI_MODEL=gpt-5.4; check ok "proxy + model"
+configure OPENAI_MODEL=gpt-5.4;              check ok "model override without proxy"
+configure "${PROXY[@]}" OPENAI_MODEL=gpt-5.4; check ok "proxy + model"
 configure "${PROXY[@]}" NIBOMO_AI_PROXY_NETWORK_EGRESS=accepted; check ok "proxy on a routed network, accepted"
-configure NIBOMO_AI_MODEL='gpt 5;rm';           check refuse "model with spaces/metacharacters" "NIBOMO_AI_MODEL must be"
+configure 'OPENAI_MODEL=gpt 5;rm';             check refuse "model with spaces/metacharacters" "OPENAI_MODEL must be"
+configure 'OPENAI_MODEL=gpt;rm';                check refuse "model with shell metacharacters" "OPENAI_MODEL must be"
+configure "${PROXY[@]}" OPENAI_BASE_URL=https://api.example.test/v1; check refuse "proxy and OPENAI_BASE_URL together" "not both"
 configure NIBOMO_AI_PROXY_BASE_URL=http://user:pw@cliproxyapi:8317/v1 NIBOMO_AI_PROXY_NETWORK=n; check refuse "credentials in URL" "without credentials"
 configure NIBOMO_AI_PROXY_BASE_URL='http://cliproxyapi:8317/v1?key=x' NIBOMO_AI_PROXY_NETWORK=n; check refuse "query in URL" "without credentials, query"
 configure NIBOMO_AI_PROXY_BASE_URL=ftp://cliproxyapi/v1 NIBOMO_AI_PROXY_NETWORK=n; check refuse "non-http scheme" "http(s)://host"
 configure NIBOMO_AI_PROXY_BASE_URL=http://cliproxyapi:8317/v1; check refuse "proxy without network" "needs NIBOMO_AI_PROXY_NETWORK"
 configure NIBOMO_AI_PROXY_NETWORK=nibomo-ai-proxy; check refuse "network without proxy" "need NIBOMO_AI_PROXY_BASE_URL"
-configure "${PROXY[@]}" NIBOMO_AI_PROXY_NETWORK=nibomo_internal; check refuse "project's own network" "own networks"
+configure "${PROXY[@]}" NIBOMO_AI_PROXY_NETWORK=nibomo-selfhost_database; check refuse "project's own network" "own networks"
 configure "${PROXY[@]}" NIBOMO_AI_PROXY_NETWORK_EGRESS=yes; check refuse "unknown egress value" "empty or accepted"
 configure "${PROXY[@]}" NIBOMO_AI_PERSONAL_KEYS=sealed; check refuse "proxy with personal keys" "personal keys would be sent"
-configure "${PROXY[@]}" NIBOMO_AI_PROVIDER=user-key; check refuse "proxy with user-key funding" "needs NIBOMO_AI_PROVIDER=openai"
-configure "${PROXY[@]}" NIBOMO_AI_PROVIDER=none; check refuse "proxy with AI off" "needs NIBOMO_AI_PROVIDER=openai"
+configure "${PROXY[@]}" NIBOMO_AI_PROVIDER=user-key OPENAI_API_KEY=; check refuse "proxy with user-key funding" "needs NIBOMO_AI_PROVIDER=openai"
+configure "${PROXY[@]}" NIBOMO_AI_PROVIDER=none OPENAI_API_KEY=; check refuse "proxy with AI off" "needs NIBOMO_AI_PROVIDER=openai"
 configure "${PROXY[@]}" NIBOMO_AI_PROXY_BASE_URL=https://cliproxyapi/v1; check ok "https proxy, default port"
 configure "${PROXY[@]}" NIBOMO_AI_PROXY_BASE_URL=http://proxy.example.test:8317/v1; check refuse "dotted proxy host" "one DNS label"
 configure "${PROXY[@]}" NIBOMO_AI_PROXY_BASE_URL=http://10.1.2.3:8317/v1; check refuse "IP proxy host" "one DNS label"
@@ -75,13 +70,14 @@ T="$WORK/f"; mkdir -m 0700 "$T" "$T/bin"
 printf '#!/bin/sh\nexec python3 -I %s "$@"\n' "$FAKE" > "$T/bin/docker"; chmod 0755 "$T/bin/docker"
 python3 -I -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])' "$T/docker.sock"
 FI="$T/inst"; mkdir -m 0700 "$FI" "$FI/secrets"
-for name in chat_live_auth_secret openai_api_key; do printf '%s\n' "$SYNTHETIC_KEY" > "$FI/secrets/$name"; chmod 0444 "$FI/secrets/$name"; done
+for name in chat_live_auth_secret chat_credential_key; do printf '%s\n' "$SYNTHETIC_KEY" > "$FI/secrets/$name"; chmod 0444 "$FI/secrets/$name"; done
 fake_env() {
   cat > "$FI/.env" <<ENV
 NIBOMO_INSTANCE_DIR=${FI}
 NIBOMO_COMPOSE_PROJECT=nbproxy
 NIBOMO_DOCKER_HOST=unix://${T}/docker.sock
 NIBOMO_AI_PROVIDER=openai
+OPENAI_API_KEY=${SYNTHETIC_KEY}
 NIBOMO_AI_PROXY_BASE_URL=http://cliproxyapi:8317/v1
 NIBOMO_AI_PROXY_NETWORK=nibomo-ai-proxy
 ENV
@@ -125,15 +121,15 @@ fake_env NIBOMO_AI_PERSONAL_KEYS=sealed;          fake_net true "" cliproxyapi; 
 
 # --- rendered Compose model (docker compose config: parse only) -----------------------------------
 if docker compose version >/dev/null 2>&1; then
-  configure "${PROXY[@]}" NIBOMO_AI_MODEL=gpt-5.4 NIBOMO_COMPOSE_PROJECT=nbproxy "NIBOMO_INSTANCE_DIR=$I"
+  configure "${PROXY[@]}" OPENAI_MODEL=gpt-5.4 NIBOMO_COMPOSE_PROJECT=nbproxy "NIBOMO_INSTANCE_DIR=$I"
   # The two values compose.sh derives from NIBOMO_AI_PROXY_BASE_URL (nb_resolve_instance).
   env -u DOCKER_HOST NIBOMO_AI_RELAY_HOST=cliproxyapi NIBOMO_AI_RELAY_PORT=8317 NIBOMO_AI_RELAY_AI_NETWORK=nbproxy_ai docker compose -p nbproxy --env-file "$I/.env" \
     -f "${SELFHOST}/compose.yml" -f "${SELFHOST}/compose.ai.yml" \
     -f "${SELFHOST}/compose.ai-proxy.yml" --profile ai config --format json > "$WORK/config.json" 2> "$WORK/out"
   # shellcheck disable=SC2016
   if jq -e '
-      (.services.backend.networks | keys | sort) == ["ai","app","internal","storage"]
-      and (.services.worker.networks | keys | sort) == ["ai","internal","storage"]
+      (.services.backend.networks | keys | sort) == ["ai","app","database","storage"]
+      and (.services.worker.networks | keys | sort) == ["ai","database","storage"]
       and (.services["ai-relay"].networks | keys | sort) == ["ai","ai-proxy"]
       and .services["ai-relay"].networks.ai.aliases == ["cliproxyapi"]
       and .services["ai-relay"].environment == {"AI_RELAY_LISTEN_HOST":"cliproxyapi","AI_RELAY_PORT":"8317",
@@ -147,18 +143,22 @@ if docker compose version >/dev/null 2>&1; then
       and .networks["ai-proxy"].external == true and .networks["ai-proxy"].name == "nibomo-ai-proxy"
       and .services.backend.environment.OPENAI_BASE_URL == "http://cliproxyapi:8317/v1"
       and .services.worker.environment.OPENAI_BASE_URL == "http://cliproxyapi:8317/v1"
-      and .services.worker.environment.NIBOMO_OPENAI_MODEL == "gpt-5.4"
-      and .services.worker.environment.OPENAI_API_KEY_FILE == "/run/secrets/openai_api_key"
-      and (.services.worker.environment | has("OPENAI_API_KEY") | not)' "$WORK/config.json" >/dev/null \
+      and .services.worker.environment.OPENAI_MODEL == "gpt-5.4"
+      and ([.services.backend.secrets[].source] | index("openai_api_key")) != null
+      and ([.services.worker.secrets[].source] | index("openai_api_key")) != null
+      and (.services.worker.environment | has("OPENAI_API_KEY") | not)
+      and (.services.backend.environment | has("OPENAI_API_KEY") | not)' "$WORK/config.json" >/dev/null \
       && ! grep -q -- "$SYNTHETIC_KEY" "$WORK/config.json"; then
-    ok "config: only ai-relay joins ai-proxy; backend/worker reach it on internal ai, lose egress, key stays a file"
-  else bad "config: only ai-relay joins ai-proxy; backend/worker reach it on internal ai, lose egress, key stays a file"; fi
-  # Without the proxy overlay the default AWS-style OpenAI route is unchanged: egress, no base URL.
+    ok "config: only ai-relay joins ai-proxy; backend/worker reach it on internal ai, lose egress, key stays a secret"
+  else bad "config: only ai-relay joins ai-proxy; backend/worker reach it on internal ai, lose egress, key stays a secret"; fi
+  # Without the proxy overlay the default OpenAI route is unchanged: egress, no base URL.
   configure NIBOMO_COMPOSE_PROJECT=nbproxy "NIBOMO_INSTANCE_DIR=$I"
   env -u DOCKER_HOST docker compose -p nbproxy --env-file "$I/.env" -f "${SELFHOST}/compose.yml" -f "${SELFHOST}/compose.ai.yml" \
     --profile ai config --format json > "$WORK/config0.json" 2> "$WORK/out"
-  if jq -e '(.services.worker.networks | has("egress")) and (.services.worker.environment | has("OPENAI_BASE_URL") | not)
-      and (.services.worker.environment.NIBOMO_OPENAI_MODEL // "") == ""' "$WORK/config0.json" >/dev/null; then
+  # A null entry passes nothing through (OPENAI_BASE_URL is unset in this .env).
+  if jq -e '(.services.worker.networks | has("egress")) and (.services.worker.environment.OPENAI_BASE_URL // "") == ""
+      and (.services.worker.environment.OPENAI_MODEL // "") == ""' "$WORK/config0.json" >/dev/null \
+      && ! grep -q -- "$SYNTHETIC_KEY" "$WORK/config0.json"; then
     ok "config: default overlay keeps egress and no base URL"
   else bad "config: default overlay keeps egress and no base URL"; fi
 else

@@ -3,6 +3,7 @@ import Foundation
 struct WorkspaceShellStore {
     let core: DatabaseCore
     let workspaceSettingsStore: WorkspaceSettingsStore
+    let workspaceSyncStateStore: WorkspaceSyncStateStore
 
     func assertNoPendingOutboxEntriesBeforeGuestWorkspaceDelete(workspaceId: String) throws {
         let pendingOutboxCount = try OutboxStore(core: self.core).pendingOperationCount(workspaceId: workspaceId)
@@ -123,38 +124,11 @@ struct WorkspaceShellStore {
     }
 
     func ensureSyncStateExists(workspaceId: String) throws {
-        let syncStateCount = try self.core.scalarInt(
-            sql: "SELECT COUNT(*) FROM sync_state WHERE workspace_id = ?",
-            values: [.text(workspaceId)]
-        )
-        if syncStateCount == 0 {
-            try self.core.execute(
-                sql: """
-                INSERT INTO sync_state (
-                    workspace_id,
-                    last_applied_hot_change_id,
-                    last_applied_review_sequence_id,
-                    has_hydrated_hot_state,
-                    has_hydrated_review_history,
-                    pending_review_history_import,
-                    updated_at
-                )
-                VALUES (?, 0, 0, 0, 0, 0, ?)
-                """,
-                values: [
-                    .text(workspaceId),
-                    .text(nowIsoTimestamp())
-                ]
-            )
-        }
+        try self.workspaceSyncStateStore.ensureSyncStateExists(workspaceId: workspaceId)
     }
 
     func resetSyncState(workspaceId: String) throws {
-        _ = try self.core.execute(
-            sql: "DELETE FROM sync_state WHERE workspace_id = ?",
-            values: [.text(workspaceId)]
-        )
-        try self.ensureSyncStateExists(workspaceId: workspaceId)
+        try self.workspaceSyncStateStore.resetSyncState(workspaceId: workspaceId)
     }
 
     func updateAccountWorkspaceReference(workspaceId: String) throws {

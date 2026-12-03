@@ -838,6 +838,7 @@ export function CardsScreen(): ReactElement {
             <thead>
               <tr>
                 <th className="txn-th cards-header-th cards-col-front">{renderSortableHeaderCell("frontText", t("cardsScreen.table.front"))}</th>
+                <th className="txn-th cards-header-th cards-col-status" scope="col">{t("common.status")}</th>
                 <th className="txn-th cards-header-th cards-col-back">{renderSortableHeaderCell("backText", t("cardsScreen.table.back"))}</th>
                 <th className="txn-th cards-header-th cards-col-tags">{renderSortableHeaderCell("tags", t("cardsScreen.table.tags"))}</th>
                 <th className="txn-th cards-header-th cards-col-due">{renderSortableHeaderCell("dueAt", t("cardsScreen.table.due"))}</th>
@@ -853,6 +854,9 @@ export function CardsScreen(): ReactElement {
                     <tr key={card.cardId} className="txn-row cards-row cards-loading-row">
                       <td className="txn-cell cards-col-front cards-cell-multiline">
                         <span className="cards-loading-cell-text"><CardPreviewText text={card.frontText} /></span>
+                      </td>
+                      <td className="txn-cell cards-col-status">
+                        {card.status === undefined ? null : t(`cardForm.status.${card.status}`)}
                       </td>
                       <td className="txn-cell cards-col-back cards-cell-multiline">
                         <span className="cards-loading-cell-text"><CardPreviewText text={card.backText === "" ? t("common.noBackText") : card.backText} /></span>
@@ -870,6 +874,7 @@ export function CardsScreen(): ReactElement {
                   ["loading-1", "loading-2", "loading-3", "loading-4", "loading-5", "loading-6"].map((key) => (
                     <tr key={key} className="txn-row cards-row cards-loading-row" aria-hidden="true">
                       <td className="txn-cell cards-col-front"><span className="cards-loading-line cards-loading-line-wide" /></td>
+                      <td className="txn-cell cards-col-status"><span className="cards-loading-line cards-loading-line-medium" /></td>
                       <td className="txn-cell cards-col-back"><span className="cards-loading-line cards-loading-line-wide" /></td>
                       <td className="txn-cell cards-col-tags"><span className="cards-loading-line cards-loading-line-medium" /></td>
                       <td className="txn-cell cards-col-due"><span className="cards-loading-line cards-loading-line-medium" /></td>
@@ -891,6 +896,11 @@ export function CardsScreen(): ReactElement {
                   <td className="txn-cell cards-col-front cards-cell-multiline">
                     <Link className="cards-row-link" to={workspacePath(`${cardsRoute}/${card.cardId}`)} data-testid="cards-row-link">
                       <span className="cards-cell-multiline-display"><CardPreviewText text={card.frontText} /></span>
+                    </Link>
+                  </td>
+                  <td className="txn-cell cards-col-status" data-testid="cards-row-status-cell">
+                    <Link className="cards-row-link" to={workspacePath(`${cardsRoute}/${card.cardId}`)} tabIndex={-1}>
+                      {t(`cardForm.status.${card.status}`)}
                     </Link>
                   </td>
                   <td className="txn-cell cards-col-back cards-cell-multiline">
@@ -931,7 +941,7 @@ export function CardsScreen(): ReactElement {
               ))}
               {isInitialCardsLoad ? null : cardsQueryState.items.length === 0 ? (
                 <tr>
-                  <td className="txn-cell txn-empty" colSpan={7}>
+                  <td className="txn-cell txn-empty" colSpan={8}>
                     {cardsQueryState.totalCount === 0 && hasActiveSearchOrFilter === false
                       ? t("cardsScreen.empty.noCards")
                       : t("cardsScreen.empty.noMatches")}
@@ -940,7 +950,7 @@ export function CardsScreen(): ReactElement {
               ) : null}
               {cardsQueryState.nextCursor !== null ? (
                 <tr ref={loadMoreSentinelRef} className="cards-load-more-row" aria-hidden="true">
-                  <td className="txn-cell" colSpan={7}>
+                  <td className="txn-cell" colSpan={8}>
                     {cardsQueryState.isLoadingMore ? t("cardsScreen.loadingMore") : ""}
                   </td>
                 </tr>

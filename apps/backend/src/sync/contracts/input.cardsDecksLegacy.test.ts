@@ -146,6 +146,7 @@ function createLegacyCardUpdateExecutor(
     front_text: "Original question",
     back_text: "Original answer",
     card_type: "cloze",
+    status: "active",
     metadata: existingMetadata,
     tags: ["original"],
     effort_level: "fast",
@@ -281,7 +282,7 @@ test("parseSyncPushInput accepts dueAt as a string or null without numeric publi
     dueAt: validDueAt,
   }));
   const operationWithDueAt = parsedInputWithDueAt.operations[0];
-  if (operationWithDueAt?.entityType !== "card") {
+  if (operationWithDueAt?.entityType !== "card" || operationWithDueAt.action !== "upsert") {
     assert.fail("Expected the parsed sync operation to remain a card");
   }
 
@@ -292,7 +293,7 @@ test("parseSyncPushInput accepts dueAt as a string or null without numeric publi
     dueAt: null,
   }));
   const operationWithoutDueAt = parsedInputWithoutDueAt.operations[0];
-  if (operationWithoutDueAt?.entityType !== "card") {
+  if (operationWithoutDueAt?.entityType !== "card" || operationWithoutDueAt.action !== "upsert") {
     assert.fail("Expected the parsed sync operation to remain a card");
   }
 
@@ -306,7 +307,7 @@ test("parseSyncPushInput accepts card operations without legacy effortLevel", ()
   });
   const parsedInput = parseSyncPushInput(createCardSyncPushInputWithPayload(payload));
   const operation = parsedInput.operations[0];
-  if (operation?.entityType !== "card") {
+  if (operation?.entityType !== "card" || operation.action !== "upsert") {
     assert.fail("Expected the parsed sync operation to remain a card");
   }
 
@@ -336,7 +337,7 @@ test("parseSyncPushInput accepts card operations without cardType and metadata",
   };
   const parsedInput = parseSyncPushInput(createCardSyncPushInputWithPayload(legacyPayload));
   const operation = parsedInput.operations[0];
-  if (operation?.entityType !== "card") {
+  if (operation?.entityType !== "card" || operation.action !== "upsert") {
     assert.fail("Expected the parsed sync operation to remain a card");
   }
 

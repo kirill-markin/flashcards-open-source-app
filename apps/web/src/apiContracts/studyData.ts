@@ -121,6 +121,9 @@ export function parseCard(value: unknown, endpoint: string, path: string): Card 
     backText: parseRequiredField(objectValue, "backText", endpoint, path, parseString),
     cardType: parseOptionalField(objectValue, "cardType", endpoint, path, parseCardType) ?? "basic",
     metadata: parseOptionalField(objectValue, "metadata", endpoint, path, parseCardMetadata) ?? makeDefaultCardMetadata(createdAt),
+    status: parseRequiredField(objectValue, "status", endpoint, path, (field, fieldEndpoint, fieldPath) => (
+      parseEnum(field, fieldEndpoint, fieldPath, ["active", "suspended"])
+    )),
     tags: appendLegacyEffortTag(tags, legacyEffortLevel),
     dueAt: parseRequiredField(objectValue, "dueAt", endpoint, path, parseNullableString),
     createdAt,

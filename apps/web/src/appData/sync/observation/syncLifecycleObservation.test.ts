@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { webAppVersion } from "../../../clientIdentity";
 import { clearWebSyncCache } from "../../../localDb/cache";
 import { applyHotSyncPage } from "../../../localDb/cards/workspace";
-import { loadCloudSettings, type PersistentStorageState } from "../../../localDb/sync/cloudSettings";
+import { loadCloudSettings, putCloudSettings, type PersistentStorageState } from "../../../localDb/sync/cloudSettings";
 import type {
   SyncBootstrapEntry,
   SyncBootstrapPullResult,
@@ -71,7 +71,7 @@ vi.mock("../../../api", async (importOriginal) => {
   };
 });
 
-const currentWebSyncDatabaseVersion = 18;
+const currentWebSyncDatabaseVersion = 19;
 
 function createRemoteSyncInput(): WorkspaceRemoteSyncInput {
   return {
@@ -91,6 +91,7 @@ function createRemoteSyncInput(): WorkspaceRemoteSyncInput {
     isOnlyWorkspaceForUser: true,
     requireWorkspaceSyncNotDiscarded: (_workspaceId: string): void => {},
     publishWorkspaceSettings: (_workspaceId, _settings): void => {},
+    publishCommittedHotChanges: async () => {},
     refreshWorkspaceView: async (_workspaceId: string): Promise<void> => {},
   };
 }
@@ -339,6 +340,11 @@ function findAddedBreadcrumb(action: string): unknown {
 describe("sync lifecycle observation", () => {
   beforeEach(async () => {
     await clearWebSyncCache();
+    const { installationId, userId, workspaceId } = createRemoteSyncInput();
+    await putCloudSettings({
+      installationId, cloudState: "linked", linkedUserId: userId, linkedWorkspaceId: workspaceId,
+      linkedEmail: null, onboardingCompleted: true, updatedAt: "2026-05-01T00:00:00.000Z",
+    });
     Object.defineProperty(window, "localStorage", {
       configurable: true,
       value: createStorageMock({
@@ -469,7 +475,7 @@ describe("sync lifecycle observation", () => {
       localCardCount: 42,
       persistentStorageState: createPersistentStorageState(true, 321, 654, null, true, true),
     });
-    await expect(loadCloudSettings()).resolves.toBeNull();
+    await expect(loadCloudSettings()).resolves.toMatchObject({ linkedUserId: "user-1", installationId: "installation-1" });
 
     await runWorkspaceRemoteSync({
       ...createRemoteSyncInput(),
@@ -701,6 +707,7 @@ describe("sync lifecycle observation", () => {
 
     await runWorkspaceRemoteSync({
       ...createRemoteSyncInput(),
+      isOnlyWorkspaceForUser: false,
       refreshWorkspaceView: async (_workspaceId: string): Promise<void> => {
         nowMs = 3000;
       },

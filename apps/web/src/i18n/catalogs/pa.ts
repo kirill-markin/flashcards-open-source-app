@@ -56,10 +56,11 @@ const paCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "ਥੀਮ",
-    subtitle: "ਐਪ ਲਈ ਗੂੜ੍ਹੀ ਜਾਂ ਹਲਕੀ ਦਿੱਖ ਚੁਣੋ।",
+    subtitle: "ਗੂੜ੍ਹੀ ਜਾਂ ਹਲਕੀ ਦਿੱਖ ਚੁਣੋ, ਜਾਂ ਸਿਸਟਮ ਦੀ ਪਾਲਣਾ ਕਰੋ।",
     dark: "ਗੂੜ੍ਹਾ",
     light: "ਹਲਕਾ",
-    premiumNote: "ਹਲਕਾ ਥੀਮ Premium ਵਿੱਚ ਸ਼ਾਮਲ ਹੈ। Premium ਸਰਗਰਮ ਹੋਣ ’ਤੇ ਤੁਹਾਡੀ ਸੰਭਾਲੀ ਹੋਈ ਚੋਣ ਵਾਪਸ ਆ ਜਾਂਦੀ ਹੈ।",
+    system: "ਸਿਸਟਮ",
+    premiumNote: "ਹਲਕਾ ਅਤੇ ਸਿਸਟਮ ਵਿਕਲਪ Premium ਵਿੱਚ ਸ਼ਾਮਲ ਹਨ। Premium ਸਰਗਰਮ ਹੋਣ ’ਤੇ ਤੁਹਾਡੀ ਸੰਭਾਲੀ ਹੋਈ ਚੋਣ ਵਾਪਸ ਆ ਜਾਂਦੀ ਹੈ।",
   },
   accentColorSettings: {
     title: "ਐਕਸੈਂਟ ਰੰਗ",
@@ -895,6 +896,8 @@ const paCatalog: TranslationCatalog = {
     subtitle: "ਇਸ ਵਰਕਸਪੇਸ ਲਈ ਪੋਰਟੇਬਲ ਪੈਕੇਜ ਡਾਊਨਲੋਡ ਕਰੋ.",
     workspaceUnavailable: "ਵਰਕਸਪੇਸ ਉਪਲਬਧ ਨਹੀਂ ਹੈ",
     ankiDeckNameLabel: "ਡੈੱਕ ਦਾ ਨਾਮ",
+    ankiIncludeStudyProgress: "ਪੜ੍ਹਾਈ ਦੀ ਪ੍ਰਗਤੀ ਸ਼ਾਮਲ ਕਰੋ",
+    ankiIncludeStudyProgressDescription: "ਦੁਹਰਾਈ ਦੀ ਸਮਾਂ-ਸਾਰਣੀ ਅਤੇ ਇਤਿਹਾਸ ਨਿਰਯਾਤ ਕਰਦਾ ਹੈ।",
     ankiEmptySelection: "ਨਿਰਯਾਤ ਕਰਨ ਲਈ ਕੋਈ ਕਾਰਡ ਨਹੀਂ ਹੈ। ਚੁਣੇ ਹੋਏ ਟੈਗ ਬਦਲੋ ਜਾਂ ਕਾਰਡ ਸ਼ਾਮਲ ਕਰੋ।",
     packageDescription: "ਡਾਊਨਲੋਡ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਸਰਗਰਮ ਕਾਰਡ, ਮੈਟਾਡਾਟਾ, ਟੈਗ ਅਤੇ ਹਵਾਲੇ ਵਾਲਾ ਮੀਡੀਆ ਵੇਖੋ.",
     packageExportSuccess: "{{filename}} ਦਾ ਡਾਊਨਲੋਡ ਸ਼ੁਰੂ ਹੋ ਗਿਆ.",
@@ -940,7 +943,7 @@ const paCatalog: TranslationCatalog = {
       start: "ਆਯਾਤ ਸ਼ੁਰੂ ਕਰੋ",
       invalidFile: "“{{file}}” ਵਰਤੋਂਯੋਗ {{source}} ਨਿਰਯਾਤ ਫ਼ਾਈਲ ਨਹੀਂ ਹੈ। ਅਜਿਹੀ {{formats}} ਫ਼ਾਈਲ ਚੁਣੋ ਜੋ ਖਾਲੀ ਨਾ ਹੋਵੇ।",
       otherInvalidFile: "“{{file}}” ਸਮਰਥਿਤ ਫ਼ਾਈਲ ਨਹੀਂ ਹੈ। ਅਜਿਹੀ {{formats}} ਫ਼ਾਈਲ ਚੁਣੋ ਜੋ ਖਾਲੀ ਨਾ ਹੋਵੇ।",
-      fileTooLarge: "“{{file}}” ਦਾ ਆਕਾਰ {{limit}} MiB ਤੋਂ ਵੱਧ ਹੈ। ਛੋਟੀ ਨਿਰਯਾਤ ਫ਼ਾਈਲ ਚੁਣੋ।",
+      fileTooLarge: "“{{file}}” ਦਾ ਆਕਾਰ {{limit}} MB ਤੋਂ ਵੱਧ ਹੈ। ਛੋਟੀ ਨਿਰਯਾਤ ਫ਼ਾਈਲ ਚੁਣੋ।",
       request: "{{source}} ਤੋਂ ਕਾਰਡ ਇਸ ਵਰਕਸਪੇਸ ਵਿੱਚ ਆਯਾਤ ਕਰੋ।",
       otherRequest: "ਨੱਥੀ ਕੀਤੀਆਂ ਫ਼ਾਈਲਾਂ ਤੋਂ ਕਾਰਡ ਇਸ ਵਰਕਸਪੇਸ ਵਿੱਚ ਆਯਾਤ ਕਰੋ।",
       chatChanged: "ਸਰਗਰਮ ਚੈਟ ਬਦਲ ਗਈ ਹੈ। ਲਾਇਬ੍ਰੇਰੀ ਵਿੱਚ ਵਾਪਸ ਜਾ ਕੇ ਆਯਾਤ ਮੁੜ ਸ਼ੁਰੂ ਕਰੋ।",
@@ -1347,6 +1350,10 @@ const paCatalog: TranslationCatalog = {
     title: "ਕਾਰਡ",
   },
   cardForm: {
+    status: {
+      active: "ਸਰਗਰਮ",
+      suspended: "ਮੁਲਤਵੀ",
+    },
     actions: {
       back: "ਵਾਪਸ",
       delete: "ਕਾਰਡ ਮਿਟਾਓ",
@@ -1548,6 +1555,8 @@ const paCatalog: TranslationCatalog = {
       attachmentsTooMany: "AI ਚੈਟ ਦੇ ਇੱਕ ਸੁਨੇਹੇ ਵਿੱਚ ਵੱਧ ਤੋਂ ਵੱਧ {{limit}} ਫ਼ਾਈਲਾਂ ਅਤੇ ਚਿੱਤਰ ਸ਼ਾਮਲ ਕੀਤੇ ਜਾ ਸਕਦੇ ਹਨ. ਬਾਕੀ ਕਿਸੇ ਹੋਰ ਸੁਨੇਹੇ ਵਿੱਚ ਭੇਜੋ.",
       microphoneUnavailable: "ਇਸ ਬ੍ਰਾਊਜ਼ਰ ਵਿੱਚ ਮਾਈਕ੍ਰੋਫ਼ੋਨ ਰਿਕਾਰਡਿੰਗ ਉਪਲਬਧ ਨਹੀਂ ਹੈ.",
     },
+    catalogDraftWaiting: "ਕੈਟਾਲਾਗ ਤੋਂ ਆਈ ਤੁਹਾਡੀ ਬੇਨਤੀ ਉਡੀਕ ਵਿੱਚ ਹੈ। ਇਸ ਨੂੰ ਖੋਲ੍ਹਣ ਲਈ ਇਹ ਖਰੜਾ ਭੇਜੋ ਜਾਂ ਮਿਟਾਓ।",
+    catalogTopicPrompt: "{{topic}} ਬਾਰੇ ਫ਼ਲੈਸ਼ਕਾਰਡਾਂ ਦਾ ਇੱਕ ਸੈੱਟ ਬਣਾਓ।",
     composerPlaceholder: "ਕਾਰਡਾਂ, ਦੁਹਰਾਈ ਦੇ ਇਤਿਹਾਸ ਬਾਰੇ ਪੁੱਛੋ ਜਾਂ ਨੋਟ ਨੱਥੀ ਕਰੋ...",
     currentChatRecovered: "ਇਸ ਚੈਟ ਨੂੰ ਇੱਕ ਨਵੀਂ ਚੈਟ ਨਾਲ ਬਦਲ ਦਿੱਤਾ ਗਿਆ ਹੈ। ਤੁਹਾਡਾ ਸੁਨੇਹਾ ਅਜੇ ਵੀ ਲਿਖਣ ਵਾਲੇ ਖਾਨੇ ਵਿੱਚ ਹੈ — ਇਸਨੂੰ ਦੁਬਾਰਾ ਭੇਜੋ।",
     customInstructions: {

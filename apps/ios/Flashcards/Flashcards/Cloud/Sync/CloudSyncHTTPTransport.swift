@@ -6,6 +6,8 @@ private let cloudSyncResponseDecodingFailedMessage: String = "Failed to decode c
 let cloudSyncTransportMaxAttempts: Int = 3
 let cloudSyncTransportRetryDelayNanoseconds: UInt64 = 500_000_000
 
+typealias CloudRequestValidator = @MainActor @Sendable () throws -> Void
+
 struct CloudSyncHTTPTransport {
     let session: URLSession
     let decoder: JSONDecoder
@@ -28,7 +30,8 @@ struct CloudSyncHTTPTransport {
         request: URLRequest,
         phase: CloudFlowPhase,
         apiBaseUrl: String,
-        allowsRetry: Bool
+        allowsRetry: Bool,
+        validateRequest: CloudRequestValidator?
     ) async throws -> Response {
         logCloudFlowPhase(phase: phase, outcome: "start")
         let data: Data
@@ -38,7 +41,8 @@ struct CloudSyncHTTPTransport {
                 request: request,
                 phase: phase,
                 apiBaseUrl: apiBaseUrl,
-                allowsRetry: allowsRetry
+                allowsRetry: allowsRetry,
+                validateRequest: validateRequest
             )
         } catch {
             if isRequestCancellationError(error: error) {
@@ -103,7 +107,8 @@ struct CloudSyncHTTPTransport {
         request: URLRequest,
         phase: CloudFlowPhase,
         apiBaseUrl: String,
-        allowsRetry: Bool
+        allowsRetry: Bool,
+        validateRequest: CloudRequestValidator?
     ) async throws -> (Data, URLResponse) {
         try await sendCloudSyncRequestWithRetry(
             phase: phase,
@@ -112,7 +117,8 @@ struct CloudSyncHTTPTransport {
             httpMethod: request.httpMethod,
             endpointPath: request.url?.path
         ) {
-            try await self.session.data(for: request)
+            try await validateRequest?()
+            return try await self.session.data(for: request)
         }
     }
 

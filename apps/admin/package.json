@@ -1,6 +1,6 @@
 {
   "name": "flashcards-open-source-app-admin",
-  "version": "1.44.0",
+  "version": "1.45.0",
   "private": true,
   "scripts": {
     "dev": "vite",
@@ -14,13 +14,13 @@
   },
   "devDependencies": {
     "@types/d3": "^7.4.3",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "typescript": "^7.0.2",
-    "vite": "^8.3.8"
+    "vite": "^8.4.0"
   },
   "engines": {
-    "node": ">=24.22.3 <25"
+    "node": ">=24.23.0 <25"
   }
 }

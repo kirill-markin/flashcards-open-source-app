@@ -56,10 +56,11 @@ const nbCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Tema",
-    subtitle: "Velg et mørkt eller lyst utseende for appen.",
+    subtitle: "Velg et mørkt eller lyst utseende, eller følg systemet.",
     dark: "Mørkt",
     light: "Lyst",
-    premiumNote: "Det lyse temaet er inkludert i Premium. Det lagrede valget ditt kommer tilbake når Premium er aktivt.",
+    system: "System",
+    premiumNote: "Lyst og System er inkludert i Premium. Det lagrede valget ditt kommer tilbake når Premium er aktivt.",
   },
   accentColorSettings: {
     title: "Aksentfarge",
@@ -895,6 +896,8 @@ const nbCatalog: TranslationCatalog = {
     subtitle: "Last ned en flyttbar pakke for dette arbeidsområdet.",
     workspaceUnavailable: "Arbeidsområdet er utilgjengelig",
     ankiDeckNameLabel: "Navn på kortstokken",
+    ankiIncludeStudyProgress: "Inkluder læringsfremdrift",
+    ankiIncludeStudyProgressDescription: "Eksporterer tidsplanen og historikken for repetisjoner.",
     ankiEmptySelection: "Ingen kort å eksportere. Velg andre tagger eller legg til kort.",
     packageDescription: "Forhåndsvis aktive kort, metadata, tagger og medier det vises til, før du laster ned.",
     packageExportSuccess: "Nedlastingen av {{filename}} er startet.",
@@ -940,7 +943,7 @@ const nbCatalog: TranslationCatalog = {
       start: "Start import",
       invalidFile: "«{{file}}» er ikke en brukbar eksportfil fra {{source}}. Velg en {{formats}}-fil som ikke er tom.",
       otherInvalidFile: "«{{file}}» er ikke en støttet fil. Velg en {{formats}}-fil som ikke er tom.",
-      fileTooLarge: "«{{file}}» er større enn {{limit}} MiB. Velg en mindre eksportfil.",
+      fileTooLarge: "«{{file}}» er større enn {{limit}} MB. Velg en mindre eksportfil.",
       request: "Importer kort fra {{source}} til dette arbeidsområdet.",
       otherRequest: "Importer kort fra de vedlagte filene til dette arbeidsområdet.",
       chatChanged: "Den aktive chatten er endret. Gå tilbake til biblioteket og start importen på nytt.",
@@ -1347,6 +1350,10 @@ const nbCatalog: TranslationCatalog = {
     title: "Kort",
   },
   cardForm: {
+    status: {
+      active: "Aktivt",
+      suspended: "Satt på pause",
+    },
     actions: {
       back: "Tilbake",
       delete: "Slett kortet",
@@ -1548,6 +1555,8 @@ const nbCatalog: TranslationCatalog = {
       attachmentsTooMany: "Én melding i AI-chatten kan inneholde opptil {{limit}} filer og bilder. Send resten i en annen melding.",
       microphoneUnavailable: "Mikrofonopptak er ikke tilgjengelig i denne nettleseren.",
     },
+    catalogDraftWaiting: "Forespørselen din fra katalogen venter. Send eller tøm dette utkastet for å åpne den.",
+    catalogTopicPrompt: "Lag en kortstokk med studiekort om {{topic}}.",
     composerPlaceholder: "Spør om kort og repetisjonshistorikk, eller legg ved notater...",
     currentChatRecovered: "Denne chatten er erstattet av en nyere. Meldingen din står fortsatt i tekstfeltet – send den på nytt.",
     customInstructions: {

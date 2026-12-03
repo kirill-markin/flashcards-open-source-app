@@ -63,6 +63,7 @@ data class ReviewUiState(
     val areFilterOptionsLoaded: Boolean,
     val reviewLeaderboardBadge: ReviewLeaderboardBadgeState,
     val reviewProgressBadge: ReviewProgressBadgeState,
+    val previewGeneration: Long,
     val isPreviewLoading: Boolean,
     val previewItems: List<ReviewPreviewListItem>,
     val hasMorePreviewCards: Boolean,

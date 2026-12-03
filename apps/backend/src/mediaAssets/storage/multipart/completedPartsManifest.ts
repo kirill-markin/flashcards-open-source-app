@@ -6,7 +6,7 @@ import type { CompleteMediaAssetUploadPartInput } from "../../types";
  * RustFS 1.0.6 ListParts carries no part SHA-256, so the immutable completed-parts
  * fingerprint (SHA-256 of this exact JSON) cannot be rebuilt from storage. The JSON is
  * kept content-addressed by that fingerprint in
- * `content.media_multipart_completed_parts_manifests` (migration 0256); reading it back
+ * `content.media_multipart_completed_parts_manifests` (migration 0266); reading it back
  * re-checks the digest, so a manifest can only restate the parts the durable writer
  * attempt already committed to.
  */

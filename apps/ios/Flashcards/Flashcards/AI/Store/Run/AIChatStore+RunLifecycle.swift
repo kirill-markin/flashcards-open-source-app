@@ -46,7 +46,8 @@ extension AIChatStore {
     }
 
     func sendMessage() {
-        guard self.isChatInteractive else {
+        guard self.isChatInteractive, self.isLiveReconciliationPending == false,
+              self.activeAttachmentTransferCount == 0 else {
             return
         }
         if self.isComposerBusy || self.dictationState != .idle || self.isAIImportDraftBlocked {
@@ -89,6 +90,18 @@ extension AIChatStore {
         do {
             try validateAIChatOutgoingAttachments(attachments: self.pendingAttachments)
         } catch {
+            if let limit = error as? AIChatAttachmentLimitError {
+                switch limit {
+                case .filesTooLarge(let sizes):
+                    for sizeBytes in sizes {
+                        Analytics.track(.chatFileUploadAttempted(outcome: .selectionFailed, sizeBytes: sizeBytes), screen: .ai)
+                    }
+                case .tooManyUploads:
+                    Analytics.track(.chatAttachmentSendRejected(reason: .tooManyAttachments), screen: .ai)
+                case .imagesTooLarge:
+                    Analytics.track(.chatAttachmentSendRejected(reason: .imagesTooLarge), screen: .ai)
+                }
+            }
             self.showGeneralError(error: error)
             return
         }
@@ -317,15 +330,23 @@ extension AIChatStore {
             _ = try self.flashcardsStore.aiConsent.requireReceipt(session: session)
             switch attachment.payload {
             case .localFile(let fileName, let mediaType, let sizeBytes):
-                let fileURL = try aiChatExistingAttachmentFileURL(attachmentId: attachment.id)
-                let uploadId = try await self.chatService.uploadChatFile(
-                    session: session,
-                    fileName: fileName,
-                    mediaType: mediaType,
-                    sizeBytes: sizeBytes,
-                    fileURL: fileURL
-                )
-                content.append(.upload(uploadId: uploadId, fileName: fileName, mediaType: mediaType))
+                do {
+                    let fileURL = try aiChatExistingAttachmentFileURL(attachmentId: attachment.id)
+                    let uploadId = try await self.chatService.uploadChatFile(
+                        session: session,
+                        fileName: fileName,
+                        mediaType: mediaType,
+                        sizeBytes: sizeBytes,
+                        fileURL: fileURL
+                    )
+                    content.append(.upload(uploadId: uploadId, fileName: fileName, mediaType: mediaType))
+                } catch {
+                    if !isRequestCancellationError(error: error) {
+                        Analytics.track(.chatFileUploadAttempted(outcome: .uploadFailed, sizeBytes: sizeBytes), screen: .ai)
+                    }
+                    throw error
+                }
+                Analytics.track(.chatFileUploadAttempted(outcome: .uploaded, sizeBytes: sizeBytes), screen: .ai)
             case .card(let card):
                 content.append(.card(card))
             case .unknown:

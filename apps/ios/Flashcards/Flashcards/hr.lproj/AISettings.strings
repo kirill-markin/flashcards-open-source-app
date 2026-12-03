@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "Nepodržana vrsta datoteke: .%@";
 "ai.attachment.error.cameraUnavailable" = "Kamera nije dostupna na ovom uređaju.";
 "ai.attachment.error.photoUnavailable" = "Pristup fotografijama nije dostupan na ovom uređaju.";
-"ai.attachment.error.fileTooLarge" = "Datoteka je prevelika. Datoteke mogu imati najviše 30 MB, a slike najviše 10 MB.";
+"ai.attachment.error.fileTooLarge" = "Datoteka je prevelika. Datoteke mogu imati najviše 100 MB, a slike najviše 10 MB.";
 "ai.attachment.error.imageEncodeFailed" = "Priprema odabrane fotografije nije uspjela.";
 "ai.attachment.error.imageDimensionsInvalid" = "Čitanje odabrane fotografije nije uspjelo.";
 "ai.attachment.error.tooManyFiles" = "Poruka može sadržavati najviše 10 datoteka i slika. Uklonite neke od njih pa pokušajte ponovno.";
@@ -732,6 +732,8 @@
 "settings.workspace.export.package.description" = "Izvezite aktivne kartice, oznake i referencirane medije kao flashcards.zip.";
 "settings.workspace.export.package.previewing" = "Priprema pretpregleda...";
 "settings.workspace.export.package.preview" = "Pretpregled izvoza paketa";
+"settings.workspace.export.anki.includeStudyProgress" = "Uključi napredak u učenju";
+"settings.workspace.export.anki.includeStudyProgress.description" = "Izvozi raspored i povijest ponavljanja.";
 "settings.workspace.export.package.metadata.section" = "Metapodaci";
 "settings.workspace.export.package.metadata.label" = "Oznaka";
 "settings.workspace.export.package.metadata.author" = "Autor";
@@ -778,7 +780,7 @@
 "settings.workspace.import.aiImport.choose" = "Odaberite datoteke";
 "settings.workspace.import.aiImport.invalidFile" = "„%1$@” nije upotrebljiva datoteka izvezena iz aplikacije %2$@. Odaberite %3$@ datoteku koja nije prazna.";
 "settings.workspace.import.aiImport.invalidFileOther" = "„%1$@” nije podržana datoteka. Odaberite %2$@ datoteku koja nije prazna.";
-"settings.workspace.import.aiImport.fileTooLarge" = "„%1$@” premašuje %2$d MiB. Odaberite manju izvezenu datoteku.";
+"settings.workspace.import.aiImport.fileTooLarge" = "„%1$@” premašuje %2$d MB. Odaberite manju izvezenu datoteku.";
 "settings.workspace.import.aiImport.request" = "Uvezi kartice iz aplikacije %@ u ovaj radni prostor.";
 "settings.workspace.import.aiImport.requestOther" = "Uvezi kartice iz priloženih datoteka u ovaj radni prostor.";
 "settings.workspace.import.aiImport.waiting" = "Čeka se početak uvoza…";
@@ -964,7 +966,8 @@
 "settings.theme.title" = "Tema";
 "settings.theme.dark" = "Tamna";
 "settings.theme.light" = "Svijetla";
-"settings.theme.premiumNote" = "Svijetla tema dostupna je uz Premium. Spremljena tema vraća se kada je Premium aktivan.";
+"settings.theme.automatic" = "Automatski";
+"settings.theme.premiumNote" = "Opcije Svijetla i Automatski dostupne su uz Premium. Spremljena tema vraća se kada je Premium aktivan.";
 "settings.accentColor.title" = "Boja naglaska";
 "settings.accentColor.default" = "Zadana";
 "settings.accentColor.blue" = "Plava";

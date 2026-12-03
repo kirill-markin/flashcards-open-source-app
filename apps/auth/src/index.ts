@@ -1,43 +1,54 @@
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
+import { isStandaloneDeployment } from "./server/deployment.js";
+import { getIdentityProvider } from "./server/identity/identityProvider.js";
+import { getLocalIdentityConfig } from "./server/local/localConfig.js";
+import { getMcpResources, getStandalonePublicAppUrl } from "./server/publicUrls.js";
 import { runWithSocialSourceIp } from "./server/social/requestSource.js";
-import { getIdentityProviderMode, getLocalIdentityConfig } from "./server/local/localIdentityConfig.js";
-import { getLocalPublicJwks } from "./server/local/localTokens.js";
 import { getDemoEmailAccessConfig } from "./server/demoEmailAccess.js";
-import { assertStandaloneOAuthConfig } from "./server/oauth/standaloneOAuthConfig.js";
+import { getFileOidcPublicKeys } from "./server/oauth/oidcFileSigning.js";
 
 const validateEnv = (): void => {
-  const errors: Array<string> = [];
-  if (getIdentityProviderMode() === "local") {
-    // Fails startup on any missing or invalid standalone identity setting, before serving a request.
-    getLocalIdentityConfig();
-    getLocalPublicJwks();
-    getDemoEmailAccessConfig();
-    assertStandaloneOAuthConfig();
-  } else {
-    if (!process.env.COGNITO_USER_POOL_ID) errors.push("COGNITO_USER_POOL_ID");
-    if (!process.env.COGNITO_CLIENT_ID) errors.push("COGNITO_CLIENT_ID");
-    if (!process.env.COGNITO_REGION) errors.push("COGNITO_REGION");
+  // Standalone forbids the Cognito variables (./server/deployment.ts) and never trusts the request
+  // Host for a public URL, so it requires the configured ones and its identity provider's settings.
+  const requiredVariableNames: ReadonlyArray<string> = isStandaloneDeployment()
+    ? ["SESSION_ENCRYPTION_KEY", "ALLOWED_REDIRECT_URIS", "COOKIE_DOMAIN",
+      "PUBLIC_AUTH_BASE_URL", "PUBLIC_API_BASE_URL", "PUBLIC_APP_BASE_URL"]
+    : ["COGNITO_USER_POOL_ID", "COGNITO_CLIENT_ID", "COGNITO_REGION",
+      "SESSION_ENCRYPTION_KEY", "ALLOWED_REDIRECT_URIS", "COOKIE_DOMAIN"];
+  const missing = requiredVariableNames.filter((name) => !process.env[name]);
+  if (missing.length > 0) {
+    throw new Error(`Auth service missing required env vars: ${missing.join(", ")}`);
   }
-  if (!process.env.SESSION_ENCRYPTION_KEY) errors.push("SESSION_ENCRYPTION_KEY");
-  if (!process.env.ALLOWED_REDIRECT_URIS) errors.push("ALLOWED_REDIRECT_URIS");
-  if (!process.env.COOKIE_DOMAIN) errors.push("COOKIE_DOMAIN");
-  if (errors.length > 0) {
-    throw new Error(`Auth service missing required env vars: ${errors.join(", ")}`);
+  if (!isStandaloneDeployment()) return;
+
+  const appOrigin = getStandalonePublicAppUrl().origin;
+  if (!(process.env.ALLOWED_REDIRECT_URIS ?? "").split(",").map((value) => value.trim()).includes(appOrigin)) {
+    throw new Error(`ALLOWED_REDIRECT_URIS must include the PUBLIC_APP_BASE_URL origin ${appOrigin}.`);
+  }
+  getMcpResources(appOrigin);
+  // Fail startup, not the first sign-in or /authorize, on refused demo inputs or unloadable keys.
+  getDemoEmailAccessConfig();
+  if (getIdentityProvider() === "local") {
+    getLocalIdentityConfig();
+    getFileOidcPublicKeys();
   }
 };
 
-if (process.env.NODE_ENV !== "development") {
+if (isStandaloneDeployment() || process.env.NODE_ENV !== "development") {
   validateEnv();
 }
 
 const app = createApp("/");
 
 const port = parseInt(process.env.PORT ?? "8081", 10);
+const standalone = isStandaloneDeployment();
 
 const server = serve({
+  // Caddy is the only public ingress to this listener and overwrites X-Forwarded-For with one IP.
   fetch: (request, bindings) => runWithSocialSourceIp(
-    bindings.incoming.socket.remoteAddress ?? null, async () => app.fetch(request, bindings),
+    standalone ? request.headers.get("x-forwarded-for") : bindings.incoming.socket.remoteAddress ?? null,
+    async () => app.fetch(request, bindings),
   ),
   port,
 }, (info) => {

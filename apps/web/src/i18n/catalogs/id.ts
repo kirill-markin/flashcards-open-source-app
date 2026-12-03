@@ -56,10 +56,11 @@ const idCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Tema",
-    subtitle: "Pilih tampilan gelap atau terang untuk aplikasi.",
+    subtitle: "Pilih tampilan gelap atau terang, atau ikuti sistem.",
     dark: "Gelap",
     light: "Terang",
-    premiumNote: "Tema terang disertakan dalam Premium. Pilihan tersimpan Anda kembali berlaku saat Premium aktif.",
+    system: "Sistem",
+    premiumNote: "Opsi Terang dan Sistem disertakan dalam Premium. Pilihan tersimpan Anda kembali berlaku saat Premium aktif.",
   },
   accentColorSettings: {
     title: "Warna aksen",
@@ -895,6 +896,8 @@ const idCatalog: TranslationCatalog = {
     subtitle: "Unduh paket portabel untuk ruang kerja ini.",
     workspaceUnavailable: "Ruang kerja tidak tersedia",
     ankiDeckNameLabel: "Nama dek",
+    ankiIncludeStudyProgress: "Sertakan progres belajar",
+    ankiIncludeStudyProgressDescription: "Mengekspor jadwal dan riwayat pengulangan.",
     ankiEmptySelection: "Tidak ada kartu untuk diekspor. Ubah tag yang dipilih atau tambahkan kartu.",
     packageDescription: "Pratinjau kartu aktif, metadata, tag, dan media yang dirujuk sebelum mengunduh.",
     packageExportSuccess: "Unduhan {{filename}} dimulai.",
@@ -940,7 +943,7 @@ const idCatalog: TranslationCatalog = {
       start: "Mulai impor",
       invalidFile: "“{{file}}” bukan file ekspor {{source}} yang dapat digunakan. Pilih file {{formats}} yang tidak kosong.",
       otherInvalidFile: "“{{file}}” bukan file yang didukung. Pilih file {{formats}} yang tidak kosong.",
-      fileTooLarge: "“{{file}}” melebihi {{limit}} MiB. Pilih file ekspor yang lebih kecil.",
+      fileTooLarge: "“{{file}}” melebihi {{limit}} MB. Pilih file ekspor yang lebih kecil.",
       request: "Impor kartu dari {{source}} ke ruang kerja ini.",
       otherRequest: "Impor kartu dari file yang dilampirkan ke ruang kerja ini.",
       chatChanged: "Chat aktif berubah. Kembali ke pustaka dan mulai impor lagi.",
@@ -1347,6 +1350,10 @@ const idCatalog: TranslationCatalog = {
     title: "Kartu",
   },
   cardForm: {
+    status: {
+      active: "Aktif",
+      suspended: "Ditangguhkan",
+    },
     actions: {
       back: "Kembali",
       delete: "Hapus kartu",
@@ -1548,6 +1555,8 @@ const idCatalog: TranslationCatalog = {
       attachmentsTooMany: "Satu pesan obrolan AI dapat berisi paling banyak {{limit}} berkas dan gambar. Kirim sisanya di pesan lain.",
       microphoneUnavailable: "Perekaman mikrofon tidak tersedia di peramban ini.",
     },
+    catalogDraftWaiting: "Permintaan Anda dari katalog sedang menunggu. Kirim atau hapus draf ini untuk membukanya.",
+    catalogTopicPrompt: "Buat set kartu belajar tentang {{topic}}.",
     composerPlaceholder: "Tanyakan tentang kartu, riwayat tinjauan, atau lampirkan catatan...",
     currentChatRecovered: "Obrolan ini telah diganti dengan yang lebih baru. Pesan Anda masih ada di kotak teks — kirim lagi.",
     customInstructions: {

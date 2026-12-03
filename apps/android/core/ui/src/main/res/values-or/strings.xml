@@ -2,4 +2,7 @@
 <resources>
     <string name="review_math_render_failed">ସୂତ୍ରଟି ଦେଖାଇହେଲା ନାହିଁ।</string>
     <string name="markdown_preview_image">ଛବି</string>
+    <string name="card_review_status">ରିଭ୍ୟୁ ସ୍ଥିତି</string>
+    <string name="card_review_status_active">ସକ୍ରିୟ</string>
+    <string name="card_review_status_suspended">ସ୍ଥଗିତ</string>
 </resources>

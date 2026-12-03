@@ -14,6 +14,7 @@ data class CatalogBrowseIndexDeck(
     val title: String,
     val summary: String,
     val languageTags: List<String>,
+    val audienceLanguageTags: List<String>?,
     val educationalSubject: String,
     val cardCount: Int,
     val publishedAtMillis: Long,
@@ -24,6 +25,7 @@ data class CatalogBrowseIndexDeck(
 
 data class CatalogBrowseIndex(
     val generatedAt: String,
+    val audienceByLocale: Map<String, String>?,
     val decks: List<CatalogBrowseIndexDeck>
 )
 

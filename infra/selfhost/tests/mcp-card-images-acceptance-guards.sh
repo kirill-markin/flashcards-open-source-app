@@ -260,7 +260,7 @@ pool_case "re-render makes backend egress" "confined service backend is on non-i
   node -e 'const fs=require("fs");const c=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));c.services.backend.networks.egress=null;fs.writeFileSync(process.argv[1],JSON.stringify(c))' "$WORK/state/config-overlay.json"
 
 fixture; attempt "admissible"
-C="compose -p nbcardimg --env-file ${I}/.env -f ${SELFHOST}/compose.yml -f ${SELFHOST}/compose.ai.yml -f ${SELFHOST}/compose.devmail.yml -f ${SELFHOST}/compose.mcp-card-images.yml -f ${SELFHOST}/compose.ai-test.yml"
+C="compose -p nbcardimg --env-file ${I}/.env -f ${SELFHOST}/compose.yml -f ${SELFHOST}/compose.ai.yml -f ${SELFHOST}/compose.devmail.yml -f ${SELFHOST}/compose.ai-test.yml"
 image_calls=()
 for n in ai-test-provider auth backend gateway migrate objectstore-init; do
   image_calls+=("image ls --format {{.Repository}}:{{.Tag}} --filter reference=nibomo-selfhost-${n}:${TAG}")

@@ -11,7 +11,7 @@ interface ProgressCardDao {
         """
         SELECT cardId, workspaceId, dueAtMillis
         FROM cards
-        WHERE deletedAtMillis IS NULL
+        WHERE deletedAtMillis IS NULL AND status = 'active'
         ORDER BY workspaceId ASC, dueAtMillis ASC, cardId ASC
         """
     )

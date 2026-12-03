@@ -9,6 +9,7 @@ import {
   allowAuthRecoveryWithTransientNetworkRetry,
   requestJson,
 } from "../transport/transport";
+import type { ExpectedAuth } from "../transport/sessionRecovery";
 import { waitForTransportDelay } from "../transport/transportSignals";
 
 const chatFileUploadPutMaximumAttemptCount = 3;
@@ -26,12 +27,27 @@ export class ChatFileUploadTransferError extends Error {
   }
 }
 
+export type ChatFileUploadAccount = Readonly<{
+  accountId: string;
+  userId: string;
+  auth: ExpectedAuth;
+}>;
+
 /** Signs one PUT that stages the bytes a later `POST /chat` names in an `upload` part. */
-export async function createChatFileUpload(body: ChatFileUploadRequestBody): Promise<ChatFileUploadResponse> {
+export async function createChatFileUpload(
+  body: ChatFileUploadRequestBody,
+  account: ChatFileUploadAccount,
+  signal: AbortSignal,
+): Promise<ChatFileUploadResponse> {
   return parseContractResponse(await requestJson("/chat/files/uploads", {
     method: "POST",
     body: JSON.stringify(body),
-  }, allowAuthRecoveryWithTransientNetworkRetry), "POST /chat/files/uploads", parseChatFileUploadResponse);
+    signal,
+  }, {
+    ...allowAuthRecoveryWithTransientNetworkRetry,
+    expectedUserId: account.userId,
+    expectedAuth: account.auth,
+  }, account.accountId), "POST /chat/files/uploads", parseChatFileUploadResponse);
 }
 
 function isRetryableChatFileUploadStatus(statusCode: number): boolean {
@@ -54,15 +70,21 @@ async function readS3ErrorCode(response: Response): Promise<string> {
   }
 }
 
-async function putChatFileUploadOnce(upload: ChatFileUploadTarget, body: Blob): Promise<void> {
+async function putChatFileUploadOnce(
+  upload: ChatFileUploadTarget,
+  body: Blob,
+  signal: AbortSignal,
+): Promise<void> {
   let response: Response;
   try {
     response = await fetch(upload.url, {
       method: upload.method,
       headers: upload.headers,
       body,
+      signal,
     });
   } catch (error) {
+    signal.throwIfAborted();
     throw new ChatFileUploadTransferError(
       null,
       `Chat file upload request failed: sizeBytes=${body.size}, errorName=${readErrorName(error)}`,
@@ -81,12 +103,18 @@ async function putChatFileUploadOnce(upload: ChatFileUploadTarget, body: Blob): 
 }
 
 /** Sends `upload.headers` unchanged with the exact bytes: the signature binds their content type and length. */
-export async function putChatFileUpload(upload: ChatFileUploadTarget, body: Blob): Promise<void> {
+export async function putChatFileUpload(
+  upload: ChatFileUploadTarget,
+  body: Blob,
+  signal: AbortSignal,
+): Promise<void> {
   for (let attemptCount = 1; ; attemptCount += 1) {
+    signal.throwIfAborted();
     try {
-      await putChatFileUploadOnce(upload, body);
+      await putChatFileUploadOnce(upload, body, signal);
       return;
     } catch (error) {
+      signal.throwIfAborted();
       if (
         error instanceof ChatFileUploadTransferError === false
         || attemptCount >= chatFileUploadPutMaximumAttemptCount
@@ -101,7 +129,7 @@ export async function putChatFileUpload(upload: ChatFileUploadTarget, body: Blob
         statusCode: error.statusCode,
         errorMessage: error.message,
       });
-      await waitForTransportDelay(chatFileUploadPutRetryDelayMs * attemptCount, null);
+      await waitForTransportDelay(chatFileUploadPutRetryDelayMs * attemptCount, signal);
     }
   }
 }

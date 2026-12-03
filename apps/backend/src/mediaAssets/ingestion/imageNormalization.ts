@@ -4,7 +4,7 @@ import {
   type SpawnOptionsWithoutStdio,
 } from "node:child_process";
 import { HttpError } from "../../shared/errors";
-import { imageJpegCardMediaBlobMimeType } from "../types";
+import { imageJpegCardMediaBlobMimeType, maximumImageNormalizationOutputBytes } from "../types";
 
 export const imageJpegCardMaxSidePixels = 1_200;
 export const imageJpegCardJpegQuality = 82;
@@ -43,7 +43,6 @@ const supportedInputFormats = ["jpeg", "png", "webp"] as const;
 const heifCompatibleBrands = ["heic", "heix", "hevc", "hevx", "heif", "mif1", "msf1"] as const;
 const minimumImageNormalizationProcessBudgetMs = 1_000;
 const standaloneImageNormalizationBudgetMs = 60_000;
-const maximumImageNormalizationOutputBytes = 32_000_000;
 const maximumImageNormalizationErrorBytes = 32_768;
 
 type ImageNormalizationWorkerErrorKind =

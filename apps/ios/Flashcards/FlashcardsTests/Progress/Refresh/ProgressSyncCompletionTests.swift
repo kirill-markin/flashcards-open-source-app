@@ -176,6 +176,7 @@ final class ProgressSyncCompletionTests: ProgressStoreTestCase {
             generatedAt: "2026-04-18T12:01:00.000Z"
         )
 
+        try database.workspaceSyncStateStore.recordReviewScheduleChange(workspaceId: workspace.workspaceId)
         await context.store.handleProgressSyncCompletion(
             now: now,
             syncResult: CloudSyncResult(
@@ -243,6 +244,10 @@ final class ProgressSyncCompletionTests: ProgressStoreTestCase {
         let scheduleScopeKey = reviewScheduleScopeKey(seriesScopeKey: scopeKey)
         context.store.updateCurrentVisibleTab(tab: .library)
 
+        let cachedChangeTokens = context.store.progressReviewScheduleServerBaseCache?.changeTokens
+        try database.workspaceSyncStateStore.recordReviewScheduleChange(workspaceId: workspace.workspaceId)
+        try database.workspaceSyncStateStore.markRemoteCardRefreshPending(workspaceId: workspace.workspaceId, reviewScheduleImpact: true)
+
         await context.store.handleProgressSyncCompletion(
             now: now,
             syncResult: CloudSyncResult(
@@ -260,7 +265,8 @@ final class ProgressSyncCompletionTests: ProgressStoreTestCase {
             )
         )
 
-        XCTAssertTrue(context.store.progressReviewScheduleServerBaseCache?.requiresRefresh ?? false)
+        XCTAssertEqual(context.store.progressReviewScheduleServerBaseCache?.changeTokens, cachedChangeTokens)
+        XCTAssertTrue(context.store.hasUnrefreshedProgressReviewScheduleChanges(scopeKey: scheduleScopeKey))
         XCTAssertTrue(context.store.progressReviewScheduleInvalidatedScopeKeys.contains(scheduleScopeKey))
         XCTAssertTrue(context.store.shouldRefreshProgressReviewSchedule(scopeKey: scheduleScopeKey))
     }

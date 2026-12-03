@@ -57,7 +57,7 @@
 "ai.attachment.error.unsupportedType" = "Tipo de archivo no compatible: .%@";
 "ai.attachment.error.cameraUnavailable" = "La camara no esta disponible en este dispositivo.";
 "ai.attachment.error.photoUnavailable" = "El acceso a Fotos no esta disponible en este dispositivo.";
-"ai.attachment.error.fileTooLarge" = "El archivo es demasiado grande. Los archivos pueden pesar como máximo 30 MB, y las imágenes, 10 MB.";
+"ai.attachment.error.fileTooLarge" = "El archivo es demasiado grande. Los archivos pueden pesar como máximo 100 MB, y las imágenes, 10 MB.";
 "ai.attachment.error.imageEncodeFailed" = "No se pudo preparar la foto seleccionada.";
 "ai.attachment.error.imageDimensionsInvalid" = "No se pudo leer la foto seleccionada.";
 "ai.attachment.error.tooManyFiles" = "Un mensaje puede incluir como máximo 10 archivos e imágenes. Quita algunos y vuelve a intentarlo.";
@@ -756,6 +756,8 @@
 "settings.workspace.export.package.description" = "Exporta tarjetas activas, etiquetas y medios referenciados como flashcards.zip.";
 "settings.workspace.export.package.previewing" = "Generando vista previa...";
 "settings.workspace.export.package.preview" = "Previsualizar exportación del paquete";
+"settings.workspace.export.anki.includeStudyProgress" = "Incluir el progreso de estudio";
+"settings.workspace.export.anki.includeStudyProgress.description" = "Exporta el calendario y el historial de repasos.";
 "settings.workspace.export.package.metadata.section" = "Metadatos";
 "settings.workspace.export.package.metadata.label" = "Etiqueta";
 "settings.workspace.export.package.metadata.author" = "Autor";
@@ -802,7 +804,7 @@
 "settings.workspace.import.aiImport.choose" = "Seleccionar archivos";
 "settings.workspace.import.aiImport.invalidFile" = "«%1$@» no es un archivo de exportación de %2$@ válido. Selecciona un archivo %3$@ que no esté vacío.";
 "settings.workspace.import.aiImport.invalidFileOther" = "«%1$@» no es un archivo compatible. Selecciona un archivo %2$@ que no esté vacío.";
-"settings.workspace.import.aiImport.fileTooLarge" = "«%1$@» supera los %2$d MiB. Selecciona un archivo de exportación más pequeño.";
+"settings.workspace.import.aiImport.fileTooLarge" = "«%1$@» supera los %2$d MB. Selecciona un archivo de exportación más pequeño.";
 "settings.workspace.import.aiImport.request" = "Importa las tarjetas de %@ a este espacio de trabajo.";
 "settings.workspace.import.aiImport.requestOther" = "Importa las tarjetas de los archivos adjuntos a este espacio de trabajo.";
 "settings.workspace.import.aiImport.waiting" = "Esperando para iniciar la importación…";
@@ -992,7 +994,8 @@
 "settings.theme.title" = "Tema";
 "settings.theme.dark" = "Oscuro";
 "settings.theme.light" = "Claro";
-"settings.theme.premiumNote" = "El tema claro está disponible con Premium. Tu tema guardado vuelve cuando Premium está activo.";
+"settings.theme.automatic" = "Automático";
+"settings.theme.premiumNote" = "Las opciones Claro y Automático están disponibles con Premium. Tu tema guardado vuelve cuando Premium está activo.";
 "settings.accentColor.title" = "Color de acento";
 "settings.accentColor.default" = "Predeterminado";
 "settings.accentColor.blue" = "Azul";

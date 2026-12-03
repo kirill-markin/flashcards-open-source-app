@@ -34,6 +34,7 @@ export function makeCard(input: Readonly<{
     frontText: input.frontText,
     backText: input.backText,
     cardType: input.cardType ?? "basic",
+    status: "active",
     metadata: input.metadata ?? makeDefaultCardMetadata(input.createdAt),
     tags: [...input.tags],
     dueAt: input.dueAt,

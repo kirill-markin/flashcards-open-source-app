@@ -652,6 +652,7 @@ export class FlashcardsOpenSourceAppStack extends cdk.Stack {
     const geoLiteCountryBucket = geoLiteCountry(this, api.backendFn);
     mcpAgentSqlFailureLog(this, mcpApi.mcpFn);
     addDatabaseMigrationDependency(api.backendFn, migrationGate);
+    addDatabaseMigrationDependency(catalogDumpResult.dumpFunction, migrationGate);
     addDatabaseMigrationDependency(api.directImageIngestionFn, migrationGate);
     addDatabaseMigrationDependency(mcpApi.mcpFn, migrationGate);
     // The worker reads the product database on every run. The API waiting for the worker

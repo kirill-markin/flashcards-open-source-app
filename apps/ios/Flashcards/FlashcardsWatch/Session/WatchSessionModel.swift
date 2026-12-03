@@ -57,7 +57,7 @@ private struct WatchSyncOperation {
 final class WatchSessionModel {
     private(set) var state: WatchSessionState
     private(set) var reviewFilter: ReviewFilter
-    private(set) var lastSuccessfulSyncAt: Date?
+    private(set) var reviewRefreshVersion: Int
     private(set) var isRequestingHandoff: Bool
 
     /// Nil only when the local database could not be opened; `state` then carries that error.
@@ -84,7 +84,7 @@ final class WatchSessionModel {
         self.isRequestingHandoff = false
         self.blockedSwitchAccount = nil
         self.reviewFilter = .allCards
-        self.lastSuccessfulSyncAt = nil
+        self.reviewRefreshVersion = 0
 
         let database: LocalDatabase
         do {
@@ -299,7 +299,11 @@ final class WatchSessionModel {
 
         do {
             try await self.runLinkedSyncWithStoredCredentials(account: account, cloudSyncService: cloudSyncService)
-            self.lastSuccessfulSyncAt = Date()
+            try Task.checkCancellation()
+            guard try self.loadStoredAccount() == account else {
+                return .failed(CancellationError())
+            }
+            self.reviewRefreshVersion += 1
             self.setStateUnlessSwitchBlocked(state: .ready)
             return .succeeded
         } catch {
@@ -311,11 +315,30 @@ final class WatchSessionModel {
                 self.signOut(reason: "refresh_token_rejected")
                 return .failed(error)
             }
+            do {
+                try Task.checkCancellation()
+                guard try self.loadStoredAccount() == account else {
+                    return .failed(CancellationError())
+                }
+                if try database.workspaceSyncStateStore.pendingRemoteCardRefreshToken(workspaceId: account.workspaceId) != nil {
+                    self.reviewRefreshVersion += 1
+                }
+            } catch {
+                logWatchSessionFailure(event: "watch_review_refresh_scope_check_failed", error: error)
+                return .failed(error)
+            }
             self.setStateUnlessSwitchBlocked(
                 state: self.stateAfterSyncFailure(error: error, workspaceId: account.workspaceId)
             )
             return .failed(error)
         }
+    }
+
+    func finishRemoteCardRefresh(workspaceId: String, token: String) throws {
+        guard try self.loadStoredAccount()?.workspaceId == workspaceId else {
+            throw CancellationError()
+        }
+        try self.requireDatabase().workspaceSyncStateStore.finishRemoteCardRefresh(workspaceId: workspaceId, token: token)
     }
 
     /// A blocked switch keeps its screen while syncs of the old workspace try to deliver its ratings.
@@ -575,7 +598,6 @@ final class WatchSessionModel {
         self.blockedSwitchAccount = nil
         clearStoredReviewFilters(userDefaults: self.userDefaults)
         self.reviewFilter = .allCards
-        self.lastSuccessfulSyncAt = nil
     }
 
     private func countOutboxEntries() throws -> Int {

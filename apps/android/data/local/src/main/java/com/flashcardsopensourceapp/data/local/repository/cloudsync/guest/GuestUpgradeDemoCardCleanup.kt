@@ -1,10 +1,15 @@
 package com.flashcardsopensourceapp.data.local.repository.cloudsync.guest
 
+import androidx.room.withTransaction
+import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
+import com.flashcardsopensourceapp.data.local.cloud.sync.SyncLocalStore
+import com.flashcardsopensourceapp.data.local.cloud.sync.guestDemoCleanupVersion
+import com.flashcardsopensourceapp.data.local.cloud.sync.isActiveUneditedGuestDemoCandidate
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.CardEntity
 import com.flashcardsopensourceapp.data.local.database.entities.TagEntity
 import com.flashcardsopensourceapp.data.local.model.cards.CardDraft
-import com.flashcardsopensourceapp.data.local.repository.CardsRepository
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.runLocalOutboxMutationTransaction
 import kotlinx.coroutines.flow.first
 
 /**
@@ -13,57 +18,59 @@ import kotlinx.coroutines.flow.first
  */
 internal data class GuestUpgradeDemoCardCapture(
     val guestCardIds: Set<String>,
-    val untouchedDemoCardIds: List<String>
+    val untouchedDemoCardIds: Set<String>,
+    val demoCardDraft: CardDraft
 )
 
-/**
- * An untouched demo card is an active card whose text equals [demoCardDraft] and whose tags are
- * exactly its tags. Review history does not make a card touched.
- */
 internal suspend fun captureGuestUpgradeDemoCards(
     database: AppDatabase,
     guestWorkspaceId: String,
     demoCardDraft: CardDraft
 ): GuestUpgradeDemoCardCapture {
-    val guestCards: List<CardEntity> = database.cardDao().loadCards(workspaceId = guestWorkspaceId)
-    val untouchedDemoCardIds: List<String> = guestCards.filter { card ->
-        card.deletedAtMillis == null &&
-            card.frontText == demoCardDraft.frontText &&
-            card.backText == demoCardDraft.backText &&
-            loadCardTagNames(database = database, cardId = card.cardId) == demoCardDraft.tags.toSet()
-    }.map(CardEntity::cardId)
-    return GuestUpgradeDemoCardCapture(
-        guestCardIds = guestCards.map(CardEntity::cardId).toSet(),
-        untouchedDemoCardIds = untouchedDemoCardIds
-    )
+    return database.withTransaction {
+        val guestCards = database.cardDao().loadCards(workspaceId = guestWorkspaceId)
+        GuestUpgradeDemoCardCapture(
+            guestCardIds = guestCards.map(CardEntity::cardId).toSet(),
+            untouchedDemoCardIds = guestCards.filter { card ->
+                isUntouchedDemo(database, card, demoCardDraft)
+            }.map(CardEntity::cardId).toSet(),
+            demoCardDraft = demoCardDraft
+        )
+    }
 }
 
-/**
- * Deletes the captured demo cards only when the linked workspace holds a card, tombstones
- * included, that did not come from the guest, i.e. the account already had cards.
- */
-internal suspend fun deleteGuestDemoCardsAfterMergeUpgrade(
+internal suspend fun queueGuestDemoCleanupAfterMergeUpgrade(
     database: AppDatabase,
-    cardsRepository: CardsRepository,
+    preferencesStore: CloudPreferencesStore,
+    syncLocalStore: SyncLocalStore,
     linkedWorkspaceId: String,
     capture: GuestUpgradeDemoCardCapture
 ) {
-    if (capture.untouchedDemoCardIds.isEmpty()) {
-        return
-    }
-    val accountHadCards: Boolean = database.cardDao().loadCards(workspaceId = linkedWorkspaceId).any { card ->
-        card.cardId !in capture.guestCardIds
-    }
-    if (accountHadCards.not()) {
-        return
-    }
-    capture.untouchedDemoCardIds.forEach { cardId ->
-        cardsRepository.deleteCard(cardId = cardId)
+    if (capture.untouchedDemoCardIds.isEmpty()) return
+
+    runLocalOutboxMutationTransaction(database = database, preferencesStore = preferencesStore) {
+        val linkedCards = database.cardDao().loadCards(workspaceId = linkedWorkspaceId)
+        if (linkedCards.all { card -> card.cardId in capture.guestCardIds }) return@runLocalOutboxMutationTransaction
+
+        for (card in linkedCards) {
+            if (card.cardId !in capture.untouchedDemoCardIds || !isUntouchedDemo(database, card, capture.demoCardDraft)) continue
+            val version = card.guestDemoCleanupVersion() ?: continue
+            syncLocalStore.enqueueGuestDemoCleanup(card = card, expectedVersion = version)
+        }
     }
 }
 
-private suspend fun loadCardTagNames(database: AppDatabase, cardId: String): Set<String> {
-    return requireNotNull(database.cardDao().observeCardWithRelations(cardId = cardId).first()) {
-        "Cannot load relations for guest card: $cardId"
+private suspend fun isUntouchedDemo(
+    database: AppDatabase,
+    card: CardEntity,
+    demoCardDraft: CardDraft
+): Boolean {
+    return card.frontText == demoCardDraft.frontText && card.backText == demoCardDraft.backText &&
+        card.isActiveUneditedGuestDemoCandidate() && loadCardTagNames(database, card) == demoCardDraft.tags.toSet()
+}
+
+private suspend fun loadCardTagNames(database: AppDatabase, card: CardEntity): Set<String> {
+    return requireNotNull(database.cardDao().observeCardWithRelationsByWorkspace(card.cardId, card.workspaceId).first()) {
+        "Cannot load relations for guest card: ${card.cardId}"
     }.tags.map(TagEntity::name).toSet()
 }

@@ -252,7 +252,8 @@ final class CloudSyncContractsEncodingTests: XCTestCase {
                 comment: nil,
                 createdAt: nil,
                 sourceUrl: nil
-            )
+            ),
+            includeStudyProgress: nil
         )
 
         let requestObject = try XCTUnwrap(

@@ -55,7 +55,7 @@ fun currentAppUiLocaleTag(context: Context): String? {
         .mapNotNull { index -> supportedLocales[index] }
         .filter { locale ->
             when {
-                locale == baseLocale -> usesBaseStrings
+                locale == baseLocale -> false
                 locale.toLanguageTag() !in installedLocaleTags -> false
                 // A library translation can advertise a locale whose app strings fall back to English.
                 usesBaseStrings && !LocaleListCompat.matchesLanguageAndScript(baseLocale, locale) -> false

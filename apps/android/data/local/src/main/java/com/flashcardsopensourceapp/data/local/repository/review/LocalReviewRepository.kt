@@ -17,6 +17,7 @@ import com.flashcardsopensourceapp.data.local.database.entities.ReviewLogEntity
 import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceEntity
 import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceSchedulerSettingsEntity
 import com.flashcardsopensourceapp.data.local.database.review.ReviewDueBadgeCountRow
+import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.cards.CardSummary
 import com.flashcardsopensourceapp.data.local.model.cards.DeckSummary
 import com.flashcardsopensourceapp.data.local.model.media.MediaAsset
@@ -50,6 +51,7 @@ import com.flashcardsopensourceapp.data.local.model.scheduling.makeDefaultWorksp
 import com.flashcardsopensourceapp.data.local.model.review.matchesReviewFilter
 import com.flashcardsopensourceapp.data.local.model.review.resolveReviewFilterFromTagNames
 import com.flashcardsopensourceapp.data.local.model.review.toReviewCard
+import com.flashcardsopensourceapp.data.local.repository.CardUnavailableException
 import com.flashcardsopensourceapp.data.local.repository.ReviewRepository
 import com.flashcardsopensourceapp.data.local.review.prompts.ReviewPromptCounters
 import com.flashcardsopensourceapp.data.local.review.prompts.countReviewPromptDays
@@ -627,6 +629,10 @@ class LocalReviewRepository(
         }
     }
 
+    override fun observeReviewTimelineInvalidations(): Flow<Unit> {
+        return database.invalidationTracker.createFlow("cards", "card_tags", "tags", "decks").map { Unit }
+    }
+
     override suspend fun loadReviewTimelinePage(
         selectedFilter: ReviewFilter,
         pendingReviewedCards: Set<PendingReviewedCard>,
@@ -755,6 +761,9 @@ class LocalReviewRepository(
                 val card: CardEntity = requireNotNull(database.cardDao().loadCard(cardId = cardId)) {
                     "Cannot review missing card: $cardId"
                 }
+                if (card.deletedAtMillis != null || card.status == CardStatus.SUSPENDED) {
+                    throw CardUnavailableException(cardId = cardId)
+                }
                 val schedulerSettingsEntity: WorkspaceSchedulerSettingsEntity = requireNotNull(
                     database.workspaceSchedulerSettingsDao().loadWorkspaceSchedulerSettings(
                         workspaceId = card.workspaceId
@@ -820,7 +829,10 @@ class LocalReviewRepository(
                         fsrsScheduledDays = schedule.fsrsScheduledDays
                     ),
                     tags = cardSummary.tags,
-                    affectsReviewSchedule = true
+                    affectsReviewSchedule = true,
+                    status = null,
+                    statusOnly = false,
+                    reviewScheduleCardDelta = 0
                 )
                 reviewLog
             }

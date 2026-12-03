@@ -116,14 +116,14 @@ async function main(): Promise<void> {
     : null;
   // Checked before the database: `user-key` needs the keyring and must not see an operator key.
   refuseOnConfigError(() => assertStandaloneAiFundingConfigured(config.credentialKeyring != null));
-  // A malformed OPENAI_BASE_URL or NIBOMO_OPENAI_MODEL stops the worker before it leases a run.
-  const { readOpenAIProviderEndpoint } = await import("../chat/openai/providerEndpoint");
-  const providerEndpoint = refuseOnConfigError(() => readOpenAIProviderEndpoint());
+  // A malformed OPENAI_BASE_URL or OPENAI_MODEL stops the worker before it leases a run.
+  const { validateOpenAIProviderSettings } = await import("../chat/openai/client");
+  refuseOnConfigError(() => validateOpenAIProviderSettings());
 
   const probe = await unsafeQuery<Readonly<{ ready: boolean }>>(DISPATCH_SCHEMA_PROBE_SQL, []);
   if (probe.rows[0]?.ready !== true) {
     throw new StartupRefusedError(
-      "The standalone dispatch schema is missing: apply db/migrations/0255_chat_run_standalone_dispatch.sql and 0258_chat_run_dispatch_lease_fence.sql before starting the worker.",
+      "The standalone dispatch schema is missing: apply db/migrations/0265_chat_run_standalone_dispatch.sql and 0267_chat_run_dispatch_lease_fence.sql before starting the worker.",
     );
   }
 
@@ -131,7 +131,7 @@ async function main(): Promise<void> {
     const cardProbe = await unsafeQuery<Readonly<{ ready: boolean }>>(CARD_IMAGE_JOB_SCHEMA_PROBE_SQL, []);
     if (cardProbe.rows[0]?.ready !== true) {
       throw new StartupRefusedError(
-        "The card image job schema is missing: apply db/migrations/0259_card_image_jobs.sql before enabling NIBOMO_MCP_CARD_IMAGES_ENABLED.",
+        "The card image job schema is missing: apply db/migrations/0268_card_image_jobs.sql before enabling NIBOMO_MCP_CARD_IMAGES_ENABLED.",
       );
     }
   }
@@ -173,9 +173,9 @@ async function main(): Promise<void> {
     // by the API and any sealed run reaching this worker is interrupted.
     personalOpenAIKeys: config.credentialKeyring ? "sealed" : "refused",
     instanceId: config.credentialKeyring?.instanceId ?? null,
-    // Validated to carry no credentials, so both are safe to log.
-    openaiBaseUrl: providerEndpoint.baseURL,
-    openaiModelOverride: providerEndpoint.modelOverride,
+    // Validated to carry no credentials (../chat/openai/client.ts), so both are safe to log.
+    openaiBaseUrl: process.env.OPENAI_BASE_URL?.trim() || null,
+    openaiModelOverride: process.env.OPENAI_MODEL?.trim() || null,
     cardImageJobs: !cardImageMode.enabled
       ? "disabled"
       : cardImageMode.generation.status === "available" ? "generating" : `refused:${cardImageMode.generation.code}`,

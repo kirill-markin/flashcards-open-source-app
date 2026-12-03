@@ -56,10 +56,11 @@ const isCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Þema",
-    subtitle: "Veldu dökkt eða ljóst útlit fyrir appið.",
+    subtitle: "Veldu dökkt eða ljóst útlit eða fylgdu kerfinu.",
     dark: "Dökkt",
     light: "Ljóst",
-    premiumNote: "Ljósa þemað fylgir Premium. Vistaða valið þitt tekur aftur gildi þegar Premium er virkt.",
+    system: "Kerfi",
+    premiumNote: "Ljóst og Kerfi fylgja Premium. Vistaða valið þitt tekur aftur gildi þegar Premium er virkt.",
   },
   accentColorSettings: {
     title: "Áherslulitur",
@@ -895,6 +896,8 @@ const isCatalog: TranslationCatalog = {
     subtitle: "Sæktu flytjanlegan pakka fyrir þetta vinnusvæði.",
     workspaceUnavailable: "Vinnusvæði er ekki tiltækt",
     ankiDeckNameLabel: "Heiti stokks",
+    ankiIncludeStudyProgress: "Taka námsframvindu með",
+    ankiIncludeStudyProgressDescription: "Flytur út áætlun og feril upprifjunar.",
     ankiEmptySelection: "Engin spjöld til að flytja út. Veldu önnur merki eða bættu við spjöldum.",
     packageDescription: "Forskoðaðu virk spjöld, lýsigögn, merki og tilvísaða miðla áður en þú sækir.",
     packageExportSuccess: "Niðurhal á {{filename}} hafið.",
@@ -940,7 +943,7 @@ const isCatalog: TranslationCatalog = {
       start: "Hefja innflutning",
       invalidFile: "„{{file}}“ er ekki nothæf útflutningsskrá úr {{source}}. Veldu {{formats}}-skrá sem er ekki tóm.",
       otherInvalidFile: "„{{file}}“ er ekki studd skrá. Veldu {{formats}}-skrá sem er ekki tóm.",
-      fileTooLarge: "„{{file}}“ er stærri en {{limit}} MiB. Veldu minni útflutningsskrá.",
+      fileTooLarge: "„{{file}}“ er stærri en {{limit}} MB. Veldu minni útflutningsskrá.",
       request: "Flyttu spjöld úr {{source}} inn á þetta vinnusvæði.",
       otherRequest: "Flyttu spjöld úr meðfylgjandi skrám inn á þetta vinnusvæði.",
       chatChanged: "Virkt spjall hefur breyst. Farðu aftur í safnið og byrjaðu innflutninginn aftur.",
@@ -1347,6 +1350,10 @@ const isCatalog: TranslationCatalog = {
     title: "Spjöld",
   },
   cardForm: {
+    status: {
+      active: "Virkt",
+      suspended: "Í bið",
+    },
     actions: {
       back: "Til baka",
       delete: "Eyða spjaldi",
@@ -1548,6 +1555,8 @@ const isCatalog: TranslationCatalog = {
       attachmentsTooMany: "Ein skilaboð í gervigreindarspjallinu mega innihalda allt að {{limit}} skrár og myndir. Sendu afganginn í öðrum skilaboðum.",
       microphoneUnavailable: "Upptaka með hljóðnema er ekki tiltæk í þessum vafra.",
     },
+    catalogDraftWaiting: "Beiðnin þín úr skránni bíður. Sendu eða hreinsaðu þessi drög til að opna hana.",
+    catalogTopicPrompt: "Búðu til spjaldastokk um {{topic}}.",
     composerPlaceholder: "Spyrðu um spjöld, upprifjunarsögu eða hengdu við glósur...",
     currentChatRecovered: "Þessu spjalli var skipt út fyrir nýrra spjall. Skilaboðin þín eru enn í textareitnum — sendu þau aftur.",
     customInstructions: {

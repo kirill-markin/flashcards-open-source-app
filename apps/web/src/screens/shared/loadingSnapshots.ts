@@ -29,6 +29,7 @@ export type CardsLoadingRowPreview = Readonly<{
   cardId: string;
   frontText: string;
   backText: string;
+  status?: Card["status"];
   tags: ReadonlyArray<string>;
   dueAt: string | null;
   reps: number;
@@ -184,6 +185,7 @@ function parseCardsLoadingRowPreview(value: unknown): CardsLoadingRowPreview | n
     || typeof value.cardId !== "string"
     || typeof value.frontText !== "string"
     || typeof value.backText !== "string"
+    || (value.status !== undefined && value.status !== "active" && value.status !== "suspended")
     || !isStringArray(value.tags)
     || (value.dueAt !== null && typeof value.dueAt !== "string")
     || typeof value.reps !== "number"
@@ -199,6 +201,7 @@ function parseCardsLoadingRowPreview(value: unknown): CardsLoadingRowPreview | n
     cardId: value.cardId,
     frontText: value.frontText,
     backText: value.backText,
+    status: value.status,
     tags,
     dueAt: value.dueAt,
     reps: value.reps,
@@ -365,6 +368,7 @@ export function buildCardsLoadingRowPreview(card: Card): CardsLoadingRowPreview 
     cardId: card.cardId,
     frontText: card.frontText,
     backText: card.backText,
+    status: card.status,
     tags: card.tags,
     dueAt: card.dueAt,
     reps: card.reps,

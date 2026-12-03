@@ -84,6 +84,7 @@ const testApiKeyRequestContext: RequestContext = {
   preferences: {
     accentColor: "#FF6719",
     theme: "dark",
+    followSystemAppearance: false,
     reviewReactionAnimationsEnabled: true,
     firstReviewOnboardingCompleted: false,
     analyticsConsent: null,
@@ -508,6 +509,7 @@ test("agent discovery advertises the conversational review surface and the guide
     /GET https:\/\/api\.flashcards-open-source-app\.com\/v1\/agent\/guide\/\{topic\}/,
   );
   assert.match(discovery.instructions, /\breview_flow for /);
+  assert.ok(discovery.data.mcp);
   for (const spec of listAgentToolSpecsForSurface("mcp")) {
     assert.match(discovery.data.mcp.description, new RegExp(`\\b${spec.name}\\b`));
   }

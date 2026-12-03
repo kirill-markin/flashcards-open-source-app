@@ -2,7 +2,9 @@ package com.flashcardsopensourceapp.feature.cards
 
 import android.content.Context
 import android.content.res.Resources
+import com.flashcardsopensourceapp.core.ui.R as CoreUiR
 import com.flashcardsopensourceapp.data.local.model.cards.CardFilter
+import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.cards.CardSummary
 import java.text.NumberFormat
 import java.time.Instant
@@ -82,10 +84,20 @@ fun formatCardsCount(resources: Resources, count: Int): String {
     return NumberFormat.getIntegerInstance(locale).format(count)
 }
 
+internal fun formatCardStatus(resources: Resources, status: CardStatus): String {
+    return resources.getString(
+        when (status) {
+            CardStatus.ACTIVE -> CoreUiR.string.card_review_status_active
+            CardStatus.SUSPENDED -> CoreUiR.string.card_review_status_suspended
+        }
+    )
+}
+
 fun formatCardsMetadataSummary(resources: Resources, card: CardSummary): String {
     return listOf(
         formatCardsTagsLabel(resources = resources, tags = card.tags),
-        formatCardsDueLabel(resources = resources, dueAtMillis = card.dueAtMillis)
+        formatCardsDueLabel(resources = resources, dueAtMillis = card.dueAtMillis),
+        formatCardStatus(resources = resources, status = card.status)
     ).joinToString(separator = " | ")
 }
 

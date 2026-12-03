@@ -56,10 +56,11 @@ const daCatalog: TranslationCatalog = {
   },
   themeSettings: {
     title: "Tema",
-    subtitle: "Vælg et mørkt eller lyst udseende til appen.",
+    subtitle: "Vælg et mørkt eller lyst udseende, eller følg systemet.",
     dark: "Mørkt",
     light: "Lyst",
-    premiumNote: "Det lyse tema er inkluderet i Premium. Dit gemte valg vender tilbage, når Premium er aktivt.",
+    system: "System",
+    premiumNote: "Lyst og System er inkluderet i Premium. Dit gemte valg vender tilbage, når Premium er aktivt.",
   },
   accentColorSettings: {
     title: "Accentfarve",
@@ -895,6 +896,8 @@ const daCatalog: TranslationCatalog = {
     subtitle: "Download en flytbar pakke med dette arbejdsområde.",
     workspaceUnavailable: "Arbejdsområdet er ikke tilgængeligt",
     ankiDeckNameLabel: "Kortsættets navn",
+    ankiIncludeStudyProgress: "Medtag fremskridt i studiet",
+    ankiIncludeStudyProgressDescription: "Eksporterer tidsplanen og historikken for gentagelser.",
     ankiEmptySelection: "Der er ingen kort at eksportere. Vælg andre tags, eller tilføj kort.",
     packageDescription: "Se aktive kort, metadata, tags og refererede medier, før du downloader.",
     packageExportSuccess: "Download af {{filename}} er gået i gang.",
@@ -940,7 +943,7 @@ const daCatalog: TranslationCatalog = {
       start: "Start import",
       invalidFile: "”{{file}}” er ikke en brugbar eksportfil fra {{source}}. Vælg en {{formats}}-fil, der ikke er tom.",
       otherInvalidFile: "”{{file}}” er ikke en understøttet fil. Vælg en {{formats}}-fil, der ikke er tom.",
-      fileTooLarge: "”{{file}}” overskrider {{limit}} MiB. Vælg en mindre eksportfil.",
+      fileTooLarge: "”{{file}}” overskrider {{limit}} MB. Vælg en mindre eksportfil.",
       request: "Importér kort fra {{source}} til dette arbejdsområde.",
       otherRequest: "Importér kort fra de vedhæftede filer til dette arbejdsområde.",
       chatChanged: "Den aktive chat er ændret. Gå tilbage til biblioteket, og start importen igen.",
@@ -1347,6 +1350,10 @@ const daCatalog: TranslationCatalog = {
     title: "Kort",
   },
   cardForm: {
+    status: {
+      active: "Aktivt",
+      suspended: "Sat på pause",
+    },
     actions: {
       back: "Tilbage",
       delete: "Slet kort",
@@ -1548,6 +1555,8 @@ const daCatalog: TranslationCatalog = {
       attachmentsTooMany: "En besked i AI-chatten kan højst indeholde {{limit}} filer og billeder. Send resten i en anden besked.",
       microphoneUnavailable: "Optagelse med mikrofon er ikke tilgængelig i denne browser.",
     },
+    catalogDraftWaiting: "Din anmodning fra kataloget venter. Send eller ryd denne kladde for at åbne den.",
+    catalogTopicPrompt: "Opret et sæt flashcards om {{topic}}.",
     composerPlaceholder: "Spørg om kort, repetitioner, eller vedhæft noter...",
     currentChatRecovered: "Denne chat er blevet erstattet af en nyere. Din besked står stadig i feltet – send den igen.",
     customInstructions: {

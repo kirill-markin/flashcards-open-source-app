@@ -1,7 +1,8 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Command, ExecResult, ResolvedCommandContext } from "just-bash";
 import { z } from "zod";
-import { maximumImageIngestionOriginalBytes } from "../../mediaAssets/validators";
+import { mp3MediaAssetMimeType } from "../../mediaAssets/types";
+import { maximumImageIngestionOriginalBytes, maximumMp3IngestionBytes } from "../../mediaAssets/validators";
 import {
   bridgeRetryDelaysMs,
   describeBridgeOutcome,
@@ -67,8 +68,7 @@ function readErrorMessage(error: unknown): string {
 
 /**
  * The host end of the chat sandbox's media bridge for one `bash` command: `fc-media-get` copies a managed
- * image of the open workspace into /work, and `fc-media-put` uploads a file as a new managed image and
- * prints its id, which code places on a card with an SQL write. Both are sent to the media route with the
+ * image of the open workspace into /work, and `fc-media-put` uploads an image or MP3. Both use the
  * command's capability.
  */
 export class ChatSandboxMediaBridgeClient {
@@ -151,11 +151,13 @@ export class ChatSandboxMediaBridgeClient {
 
   private async runPut(args: ReadonlyArray<string>, context: ResolvedCommandContext): Promise<ExecResult> {
     const name = "fc-media-put";
-    if (args.length !== 1) {
-      return fail(name, "usage: fc-media-put PATH", 2);
+    if (args.length < 1 || args.length > 2 || (args.length === 2 && args[1] !== mp3MediaAssetMimeType)) {
+      return fail(name, `usage: fc-media-put PATH [${mp3MediaAssetMimeType}]; audio must be a playable MP3`, 2);
     }
 
     const path = context.fs.resolvePath(context.cwd, args[0]);
+    const isMp3 = args.length === 2;
+    const maximumBytes = isMp3 ? maximumMp3IngestionBytes : maximumImageIngestionOriginalBytes;
     let bytes: Uint8Array;
     try {
       bytes = await context.fs.readFileBuffer(path);
@@ -163,12 +165,13 @@ export class ChatSandboxMediaBridgeClient {
       return fail(name, `cannot read ${path}: ${readErrorMessage(error)}`, 1);
     }
 
-    if (bytes.byteLength === 0 || bytes.byteLength > maximumImageIngestionOriginalBytes) {
-      return fail(name, `${path} is ${bytes.byteLength} bytes; an uploaded image must be 1 to ${maximumImageIngestionOriginalBytes} bytes of JPEG, PNG or WebP`, 1);
+    if (bytes.byteLength === 0 || bytes.byteLength > maximumBytes) {
+      const allowedFormat = isMp3 ? "MP3" : "JPEG, PNG or WebP";
+      return fail(name, `${path} is ${bytes.byteLength} bytes; upload ${allowedFormat} files of 1 to ${maximumBytes} bytes`, 1);
     }
 
     if (this.sentPuts >= maximumMediaPutsPerCommand) {
-      return fail(name, `this bash command already uploaded ${maximumMediaPutsPerCommand} images, the most one command may upload: continue in another bash command`, 1);
+      return fail(name, `this bash command reached its limit of ${maximumMediaPutsPerCommand} media uploads: continue in another bash command`, 1);
     }
 
     this.sentPuts += 1;
@@ -177,13 +180,13 @@ export class ChatSandboxMediaBridgeClient {
         url: this.bridge.url,
         method: "POST",
         authorization: this.bridge.authorization,
-        contentType: "application/octet-stream",
+        contentType: isMp3 ? mp3MediaAssetMimeType : "application/octet-stream",
         body: bytes,
       }, false, context.signal))));
       return { stdout: `${answer.mediaAssetId}\n`, stderr: "", exitCode: 0 };
     } catch (error) {
       if (error instanceof ChatSandboxMediaCallError) {
-        return fail(name, error.message, 1);
+        return fail(name, `cannot upload ${path}: ${error.message}`, 1);
       }
 
       throw error;
@@ -198,7 +201,7 @@ export class ChatSandboxMediaBridgeClient {
   }
 
   /**
-   * An unconfirmed upload may still have created an image, which stays unused until code puts its id on a
+   * An unconfirmed upload may still have created an asset, which stays unused until code puts its id on a
    * card, so uploading again is safe.
    */
   private async send(request: BridgeRequest, readOnly: boolean, signal: AbortSignal | undefined): Promise<string> {

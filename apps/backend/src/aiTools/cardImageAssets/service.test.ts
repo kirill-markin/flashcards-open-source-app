@@ -58,6 +58,7 @@ function createCardRow(overrides: Partial<CardRow>): CardRow {
     front_text: "What does the Krebs cycle produce?",
     back_text: "ATP, NADH and FADH2.",
     card_type: "basic",
+    status: "active",
     metadata: { version: 1, source: null },
     tags: ["biology"],
     effort_level: "fast",
@@ -262,7 +263,7 @@ test("attach appends to the back by default through the standard card writer", a
   // Narrow: the one side's text, the provenance metadata the writer always merges, and the sync
   // stamp. Nothing about the other side, tags, or scheduling is assigned.
   const assignments = /UPDATE content\.cards SET (.*) FROM previous WHERE/u.exec(update.text)?.[1] ?? "";
-  assert.match(assignments, /^back_text = \$1, metadata = \$2::jsonb, maintenance_snapshot_lww_at = NULL/u);
+  assert.match(assignments, /^back_text = \$1, metadata = \$2::jsonb, status_lww = COALESCE\(\$9::jsonb, status_lww\)/u);
   assert.doesNotMatch(assignments, /front_text|tags|due_at|fsrs_|reps|lapses|card_type|deleted_at/u);
   assert.deepEqual(update.params, [
     expectedBackText,
@@ -272,6 +273,8 @@ test("attach appends to the back by default through the standard card writer", a
     "card-image-attach-test-1",
     workspaceId,
     cardId,
+    null,
+    null,
   ]);
 
   assert.equal(database.card?.back_text, expectedBackText);

@@ -359,6 +359,7 @@
     <string name="settings_server_apply_failed">Could not apply custom server.</string>
     <string name="settings_server_validate_failed">Custom server validation failed.</string>
     <string name="settings_server_reset_failed">Could not reset the official server.</string>
+    <string name="settings_server_switch_warning">Switching servers logs you out and removes workspaces, cards, and guest data from this device. Unsynced changes may be lost.</string>
 
     <string name="settings_agent_connections_title">Agent Connections</string>
     <string name="settings_agent_connections_intro">Review and revoke long-lived bot connections tied to this cloud account.</string>
@@ -560,6 +561,8 @@
     <string name="settings_export_anki_body">Export active cards, included tags, and referenced media as new Anki cards.</string>
     <string name="settings_export_anki_empty">No cards to export. Add a card or change which cards are selected, then preview again.</string>
     <string name="settings_export_anki_deck_name">Deck name</string>
+    <string name="settings_export_anki_include_study_progress">Include study progress</string>
+    <string name="settings_export_anki_include_study_progress_body">Exports the review schedule and review history.</string>
     <string name="settings_export_anki_save">Save flashcards.apkg</string>
     <string name="settings_export_anki_share">Share flashcards.apkg</string>
     <string name="settings_export_package_summary">Export a Nibomo ZIP package</string>
@@ -882,7 +885,8 @@
     <string name="settings_theme_title">Theme</string>
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_theme_light">Light</string>
-    <string name="settings_theme_premium_note">The Light theme is included with Premium. Your saved choice is kept while Dark is displayed on the free plan.</string>
+    <string name="settings_theme_system">System default</string>
+    <string name="settings_theme_premium_note">The Light theme and System default are included with Premium. Your saved choice is kept while Dark is displayed on the free plan.</string>
     <string name="settings_theme_update_failed">Could not save your theme. Check your connection and try again.</string>
     <string name="settings_accent_title">Accent color</string>
     <string name="settings_accent_selected">Selected color: %1$s</string>

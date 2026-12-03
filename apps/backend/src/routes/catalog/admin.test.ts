@@ -4,7 +4,7 @@ import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { AdminRequestContext } from "../../admin/authz";
 import {
-  catalogAudienceLocales,
+  catalogWrittenLanguageTags,
   type CatalogCollectionCover,
   type CatalogPackage,
   type CatalogPackageEducationalAlignmentCorrection,
@@ -63,6 +63,7 @@ function createCatalogPackageVersion(sourceWorkspaceId: string): CatalogPackageV
     summary: "Test summary",
     description: "Test description",
     languageTags: [],
+    audienceLanguageTags: null,
     educationalSubject: "Statistics",
     educationalFramework: null,
     educationalLevel: null,
@@ -120,6 +121,7 @@ function createCatalogPackageDraft(
     summary: input.summary,
     description: input.description,
     languageTags: input.languageTags,
+    audienceLanguageTags: input.audienceLanguageTags ?? null,
     educationalSubject: input.educationalSubject,
     educationalFramework: input.educationalFramework,
     educationalLevel: input.educationalLevel,
@@ -174,7 +176,7 @@ function createCatalogPackageInputValidationApp(
   return app;
 }
 
-test("catalog package inputs lowercase language tags, keep the educational subject, and clear an omitted framework or level", async () => {
+test("catalog package inputs normalize language and audience tags and preserve omitted audience input", async () => {
   const parsedInputs: Array<CreateCatalogPackageDraftInput | UpdateCatalogPackageDraftInput> = [];
   const app = createCatalogPackageInputCaptureApp((input) => {
     parsedInputs.push(input);
@@ -197,6 +199,7 @@ test("catalog package inputs lowercase language tags, keep the educational subje
     body: JSON.stringify({
       packageId,
       ...sharedPackageInput,
+      audienceLanguageTags: ["EN_GB", "zh_Hans", "ZH_TW", "no", "en-gb"],
       educationalFramework: "AP Statistics",
       educationalLevel: "High school",
     }),
@@ -218,6 +221,10 @@ test("catalog package inputs lowercase language tags, keep the educational subje
     parsedInputs.map((input) => input.languageTags),
     [["en", "zh", "zh-hant", "ms", "or"], ["en", "zh", "zh-hant", "ms", "or"]],
   );
+  assert.deepEqual(parsedInputs.map((input) => input.audienceLanguageTags), [
+    ["en-gb", "zh", "zh-hant", "nb"],
+    undefined,
+  ]);
   assert.deepEqual(
     parsedInputs.map((input) => [
       input.educationalSubject,
@@ -328,8 +335,8 @@ test("catalog package inputs explicitly reject the removed topicTags field", asy
 });
 
 test("catalog package inputs reject a language tag outside the supported audience locales", async () => {
-  assert.deepEqual(catalogAudienceLocales.filter((locale) => !/^[a-z]{2}$/.test(locale)), ["zh-hant"]);
-  assert.equal(new Set(catalogAudienceLocales).size, catalogAudienceLocales.length);
+  assert.deepEqual(catalogWrittenLanguageTags.filter((locale) => !/^[a-z]{2}$/.test(locale)), ["zh-hant"]);
+  assert.equal(new Set(catalogWrittenLanguageTags).size, catalogWrittenLanguageTags.length);
   let processingCalls = 0;
   const app = createCatalogPackageInputValidationApp(async () => {
     processingCalls += 1;
@@ -367,7 +374,7 @@ test("catalog package inputs reject a language tag outside the supported audienc
     assert.equal(response.status, 400);
     assert.deepEqual(await response.json(), {
       error: "languageTags[1] must be a supported catalog audience locale. "
-        + `tag=world history supported=${catalogAudienceLocales.join(", ")}`,
+        + `tag=world history supported=${catalogWrittenLanguageTags.join(", ")}`,
       code: "CATALOG_INVALID_INPUT",
     });
   }

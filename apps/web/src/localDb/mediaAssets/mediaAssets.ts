@@ -12,8 +12,8 @@ function makeWorkspaceKeyRange(workspaceId: string): IDBKeyRange {
   return IDBKeyRange.bound([workspaceId], [workspaceId, []]);
 }
 
-export function putMediaAssetInTransaction(transaction: IDBTransaction, mediaAsset: MediaAsset): void {
-  transaction.objectStore("mediaAssets").put(mediaAsset satisfies StoredMediaAsset);
+export function putMediaAssetInTransaction(transaction: IDBTransaction, mediaAsset: StoredMediaAsset): void {
+  transaction.objectStore("mediaAssets").put(mediaAsset);
 }
 
 export async function putMediaAsset(mediaAsset: MediaAsset): Promise<void> {
@@ -34,7 +34,9 @@ export async function loadMediaAssetRecord(
     "mediaAssets",
     [workspaceId, mediaAssetId],
   ));
-  return record ?? null;
+  if (record === undefined) return null;
+  const { lastSyncHotChangeId: _lastSyncHotChangeId, ...mediaAsset } = record;
+  return mediaAsset;
 }
 
 export async function replaceMediaAssets(

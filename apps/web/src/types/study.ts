@@ -16,6 +16,7 @@
  */
 // Keep in sync with apps/backend/src/scheduling/index.ts::FsrsCardState, apps/ios/Flashcards/Flashcards/Review/Scheduling/FsrsTypes.swift::FsrsCardState, and apps/android/data/local/src/main/java/com/flashcardsopensourceapp/data/local/model/scheduling/SchedulingModels.kt::FsrsCardState.
 export type FsrsCardState = "new" | "learning" | "review" | "relearning";
+export type CardStatus = "active" | "suspended";
 
 export type CardFilter = Readonly<{
   tags: ReadonlyArray<string>;
@@ -61,6 +62,7 @@ export type Card = Readonly<{
   backText: string;
   cardType: string;
   metadata: CardMetadata;
+  status: CardStatus;
   tags: ReadonlyArray<string>;
   dueAt: string | null;
   createdAt: string;
@@ -199,6 +201,7 @@ export type CreateCardInput = Readonly<{
 export type UpdateCardInput = Readonly<{
   frontText?: string;
   backText?: string;
+  status?: CardStatus;
   tagEdit?: Readonly<{ baseline: ReadonlyArray<string>; draft: ReadonlyArray<string> }>;
 }>;
 

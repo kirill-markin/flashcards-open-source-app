@@ -1,5 +1,5 @@
-import { getIdentityProviderMode } from "./local/localIdentityConfig.js";
 import { getPlaintextSecret } from "./secrets.js";
+import { getIdentityProvider } from "./identity/identityProvider.js";
 
 type DemoEmailAccessConfig = Readonly<{
   emailAllowlist: ReadonlySet<string>;
@@ -64,22 +64,14 @@ export function getDemoEmailAccessConfig(): DemoEmailAccessConfig {
     return resolvedDemoEmailAccessConfig;
   }
 
-  if (getIdentityProviderMode() === "local") {
-    // The review-account bypass signs in without OTP and is a hosted Cognito feature. Standalone has
-    // no demo mode: any configured demo input refuses startup, and the bypass is otherwise disabled.
-    const configured = ["DEMO_EMAIL_DOSTIP", "DEMO_PASSWORD_DOSTIP", "DEMO_PASSWORD_SECRET_ARN"]
-      .filter((name) => (process.env[name] ?? "").trim() !== "");
-    if (configured.length > 0) {
-      throw new Error(`${configured.join(", ")} must not be set when AUTH_IDENTITY_PROVIDER=local`);
-    }
-    resolvedDemoEmailAccessConfig = { emailAllowlist: new Set(), sharedPassword: null, passwordSecretArn: null };
-    return resolvedDemoEmailAccessConfig;
-  }
-
   const rawAllowlist = process.env.DEMO_EMAIL_DOSTIP ?? "";
   const emailAllowlist = parseDemoEmailAllowlist(rawAllowlist);
   const sharedPassword = process.env.DEMO_PASSWORD_DOSTIP ?? "";
   const passwordSecretArn = process.env.DEMO_PASSWORD_SECRET_ARN ?? "";
+
+  if (getIdentityProvider() !== "cognito" && (emailAllowlist.size > 0 || sharedPassword !== "" || passwordSecretArn !== "")) {
+    throw new Error("DEMO_EMAIL_DOSTIP, DEMO_PASSWORD_DOSTIP and DEMO_PASSWORD_SECRET_ARN serve Cognito review accounts; unset them when AUTH_IDENTITY_PROVIDER is local or none.");
+  }
 
   if (sharedPassword !== "" && passwordSecretArn !== "") {
     throw new Error(

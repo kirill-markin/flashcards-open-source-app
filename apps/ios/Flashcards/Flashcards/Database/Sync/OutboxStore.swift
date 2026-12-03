@@ -7,6 +7,9 @@ private struct CardOutboxPayload: Codable {
     let cardType: String
     let metadata: CardMetadata
     let tags: [String]
+    let status: CardStatus?
+    let statusOnly: Bool?
+    let previouslyReviewable: Bool
     let dueAt: String?
     let createdAt: String
     let reps: Int
@@ -18,6 +21,10 @@ private struct CardOutboxPayload: Codable {
     let fsrsLastReviewedAt: String?
     let fsrsScheduledDays: Int?
     let deletedAt: String?
+}
+
+private struct CardOutboxIntent: Decodable {
+    let statusOnly: Bool?
 }
 
 private struct LegacyCardOutboxPayload: Decodable {
@@ -39,6 +46,8 @@ private struct LegacyCardOutboxPayload: Decodable {
 
 private struct PendingCardOutboxPayload: Decodable {
     let cardId: String
+    let status: CardStatus?
+    let previouslyReviewable: Bool?
     let deletedAt: String?
 }
 
@@ -79,23 +88,16 @@ private struct PendingReviewScheduleCardTotalDeltaEntry {
     let entityId: String
     let isInitialCreate: Bool
     let payloadJson: String
+    let locallySuspended: Bool
 }
 
 private struct PendingReviewScheduleCardTotalChange {
-    let hasLocalCreate: Bool
-    let finalIsDeleted: Bool
+    let previouslyReviewable: Bool
+    let finallyReviewable: Bool
 }
 
 struct DeletedOutboxEntriesSummary: Hashable {
     let operationCount: Int
-}
-
-private struct SyncStateRow {
-    let lastAppliedHotChangeId: Int64
-    let lastAppliedReviewSequenceId: Int64
-    let hasHydratedHotState: Bool
-    let hasHydratedReviewHistory: Bool
-    let pendingReviewHistoryImport: Bool
 }
 
 struct OutboxStore {
@@ -111,10 +113,11 @@ struct OutboxStore {
     func loadOutboxEntries(workspaceId: String, limit: Int) throws -> [PersistedOutboxEntry] {
         try self.core.query(
             sql: """
-            SELECT operation_id, workspace_id, entity_type, entity_id, operation_type, payload_json, client_updated_at, created_at, attempt_count, last_error, review_schedule_impact
+            SELECT operation_id, workspace_id, entity_type, entity_id, operation_type, payload_json, client_updated_at,
+                created_at, attempt_count, last_error, review_schedule_impact, guest_demo_cleanup_dispatched
             FROM outbox
             WHERE workspace_id = ?
-            ORDER BY created_at ASC
+            ORDER BY created_at ASC, rowid ASC
             LIMIT ?
             """,
             values: [
@@ -144,6 +147,7 @@ struct OutboxStore {
                 attemptCount: Int(DatabaseCore.columnInt64(statement: statement, index: 8)),
                 lastError: DatabaseCore.columnOptionalText(statement: statement, index: 9) ?? "",
                 reviewScheduleImpact: DatabaseCore.columnInt64(statement: statement, index: 10) != 0,
+                guestDemoCleanupDispatched: DatabaseCore.columnInt64(statement: statement, index: 11) != 0,
                 operation: try self.decodeOutboxOperation(
                     workspaceId: workspaceId,
                     operationId: operationId,
@@ -154,6 +158,39 @@ struct OutboxStore {
                     payloadJson: payloadJson
                 )
             )
+        }
+    }
+
+    func claimNextPushBatch(workspaceId: String, limit: Int) throws -> [PersistedOutboxEntry] {
+        while true {
+            let (entries, claimed) = try self.core.inTransaction {
+                let entries = try self.loadOutboxEntries(workspaceId: workspaceId, limit: limit)
+                let claimed = try entries.filter { entry in
+                    guard case .guestDemoCleanup(let payload) = entry.operation.payload,
+                          !entry.guestDemoCleanupDispatched else {
+                        return true
+                    }
+                    let card = try CardStore(core: self.core).loadOptionalCardIncludingDeleted(
+                        workspaceId: workspaceId, cardId: entry.operation.entityId
+                    )
+                    guard let card, card.isReviewable, card.metadata.onboardingDemo?.wasEdited != true,
+                          card.lastOperationId == payload.expectedLastOperationId,
+                          card.clientUpdatedAt == payload.expectedClientUpdatedAt else {
+                        try self.deleteOutboxEntries(operationIds: [entry.operationId])
+                        return false
+                    }
+                    // The claim is durable before transport. A concurrent edit can only cancel unclaimed cleanup.
+                    try self.core.execute(
+                        sql: "UPDATE outbox SET guest_demo_cleanup_dispatched = 1 WHERE operation_id = ?",
+                        values: [.text(entry.operationId)]
+                    )
+                    return true
+                }
+                return (entries, claimed)
+            }
+            if entries.isEmpty || !claimed.isEmpty {
+                return claimed
+            }
         }
     }
 
@@ -237,20 +274,97 @@ struct OutboxStore {
         ) == 1
     }
 
+    func pendingCardStatus(workspaceId: String, cardId: String) throws -> CardStatus? {
+        let status = try self.core.query(
+            sql: """
+            SELECT json_extract(payload_json, '$.status')
+            FROM outbox
+            WHERE workspace_id = ? AND entity_type = 'card' AND entity_id = ? AND operation_type = 'upsert'
+                AND json_extract(payload_json, '$.status') IS NOT NULL
+            ORDER BY created_at DESC, rowid DESC
+            LIMIT 1
+            """,
+            values: [.text(workspaceId), .text(cardId)]
+        ) { statement in
+            DatabaseCore.columnText(statement: statement, index: 0)
+        }.first
+        guard let status else { return nil }
+        guard let cardStatus = CardStatus(rawValue: status) else {
+            throw LocalStoreError.database("Invalid pending study status for card (cardId)")
+        }
+        return cardStatus
+    }
+
+    func cancelGuestDemoCleanup(workspaceId: String, cardId: String) throws {
+        try self.core.execute(
+            sql: """
+            DELETE FROM outbox
+            WHERE workspace_id = ? AND entity_type = 'card' AND entity_id = ? AND operation_type = ?
+                AND guest_demo_cleanup_dispatched = 0
+            """,
+            values: [.text(workspaceId), .text(cardId), .text(SyncAction.deleteGuestDemo.rawValue)]
+        )
+    }
+
+    func releaseGuestDemoCleanupClaims(operationIds: Set<String>) throws {
+        for operationId in operationIds {
+            try self.core.execute(
+                sql: "UPDATE outbox SET guest_demo_cleanup_dispatched = 0 WHERE operation_id = ? AND operation_type = ?",
+                values: [.text(operationId), .text(SyncAction.deleteGuestDemo.rawValue)]
+            )
+        }
+    }
+
+    func rebasePendingCardReviewEligibility(workspaceId: String, cardId: String, isReviewable: Bool) throws {
+        try self.core.execute(
+            sql: """
+            UPDATE outbox
+            SET payload_json = json_set(payload_json, '$.previouslyReviewable', json(?))
+            WHERE operation_id = (
+                SELECT operation_id FROM outbox
+                WHERE workspace_id = ? AND entity_type = 'card' AND entity_id = ? AND operation_type = 'upsert'
+                    AND review_schedule_impact = 1
+                ORDER BY created_at ASC, rowid ASC
+                LIMIT 1
+            )
+            """,
+            values: [.text(isReviewable ? "true" : "false"), .text(workspaceId), .text(cardId)]
+        )
+    }
+
+    func pendingCardReviewEligibilityBaseline(workspaceId: String, cardId: String) throws -> Bool? {
+        try self.core.query(
+            sql: """
+            SELECT COALESCE(json_extract(outbox.payload_json, '$.previouslyReviewable'),
+                            NOT outbox.is_initial_create AND COALESCE(cards.status <> 'suspended', 1))
+            FROM outbox
+            LEFT JOIN cards ON cards.workspace_id = outbox.workspace_id AND cards.card_id = outbox.entity_id
+            WHERE outbox.workspace_id = ? AND outbox.entity_type = 'card' AND outbox.entity_id = ?
+                AND outbox.operation_type = 'upsert' AND outbox.review_schedule_impact = 1
+            ORDER BY outbox.created_at ASC, outbox.rowid ASC
+            LIMIT 1
+            """,
+            values: [.text(workspaceId), .text(cardId)]
+        ) { statement in
+            DatabaseCore.columnInt64(statement: statement, index: 0) != 0
+        }.first
+    }
+
     func loadPendingReviewScheduleCardTotalDelta(
         workspaceId: String,
         installationId: String
     ) throws -> Int {
         let entries = try self.core.query(
             sql: """
-            SELECT operation_id, entity_id, is_initial_create, payload_json
+            SELECT outbox.operation_id, outbox.entity_id, outbox.is_initial_create, outbox.payload_json, cards.status
             FROM outbox
-            WHERE workspace_id = ?
-                AND installation_id = ?
-                AND entity_type = 'card'
-                AND operation_type = 'upsert'
-                AND review_schedule_impact = 1
-            ORDER BY created_at ASC, operation_id ASC
+            LEFT JOIN cards ON cards.workspace_id = outbox.workspace_id AND cards.card_id = outbox.entity_id
+            WHERE outbox.workspace_id = ?
+                AND outbox.installation_id = ?
+                AND outbox.entity_type = 'card'
+                AND outbox.operation_type = 'upsert'
+                AND outbox.review_schedule_impact = 1
+            ORDER BY outbox.created_at ASC, outbox.rowid ASC
             """,
             values: [
                 .text(workspaceId),
@@ -261,32 +375,23 @@ struct OutboxStore {
                 operationId: DatabaseCore.columnText(statement: statement, index: 0),
                 entityId: DatabaseCore.columnText(statement: statement, index: 1),
                 isInitialCreate: DatabaseCore.columnInt64(statement: statement, index: 2) != 0,
-                payloadJson: DatabaseCore.columnText(statement: statement, index: 3)
+                payloadJson: DatabaseCore.columnText(statement: statement, index: 3),
+                locallySuspended: DatabaseCore.columnOptionalText(statement: statement, index: 4) == CardStatus.suspended.rawValue
             )
         }
 
         var changesByCardId: [String: PendingReviewScheduleCardTotalChange] = [:]
         for entry in entries {
-            let parsedChange = try self.parsePendingReviewScheduleCardTotalChange(entry: entry)
             let existingChange = changesByCardId[entry.entityId]
+            let parsedChange = try self.parsePendingReviewScheduleCardTotalChange(entry: entry, precedingChange: existingChange)
             changesByCardId[entry.entityId] = PendingReviewScheduleCardTotalChange(
-                hasLocalCreate: existingChange?.hasLocalCreate == true || parsedChange.hasLocalCreate,
-                finalIsDeleted: parsedChange.finalIsDeleted
+                previouslyReviewable: parsedChange.previouslyReviewable,
+                finallyReviewable: parsedChange.finallyReviewable
             )
         }
 
         return changesByCardId.values.reduce(0) { total, change in
-            if change.hasLocalCreate && change.finalIsDeleted {
-                return total
-            }
-            if change.hasLocalCreate {
-                return total + 1
-            }
-            if change.finalIsDeleted {
-                return total - 1
-            }
-
-            return total
+            total + (change.finallyReviewable ? 1 : 0) - (change.previouslyReviewable ? 1 : 0)
         }
     }
 
@@ -303,187 +408,6 @@ struct OutboxStore {
                     .text(operationId)
                 ]
             )
-        }
-    }
-
-    func loadLastAppliedHotChangeId(workspaceId: String) throws -> Int64 {
-        try self.loadSyncState(workspaceId: workspaceId).lastAppliedHotChangeId
-    }
-
-    func loadLastAppliedReviewSequenceId(workspaceId: String) throws -> Int64 {
-        try self.loadSyncState(workspaceId: workspaceId).lastAppliedReviewSequenceId
-    }
-
-    func hasHydratedHotState(workspaceId: String) throws -> Bool {
-        try self.loadSyncState(workspaceId: workspaceId).hasHydratedHotState
-    }
-
-    func hasHydratedReviewHistory(workspaceId: String) throws -> Bool {
-        try self.loadSyncState(workspaceId: workspaceId).hasHydratedReviewHistory
-    }
-
-    func hasPendingReviewHistoryImport(workspaceId: String) throws -> Bool {
-        try self.loadSyncState(workspaceId: workspaceId).pendingReviewHistoryImport
-    }
-
-    private func loadSyncState(workspaceId: String) throws -> SyncStateRow {
-        try self.ensureSyncStateExists(workspaceId: workspaceId)
-
-        let values = try self.core.query(
-            sql: """
-            SELECT
-                last_applied_hot_change_id,
-                last_applied_review_sequence_id,
-                has_hydrated_hot_state,
-                has_hydrated_review_history,
-                pending_review_history_import
-            FROM sync_state
-            WHERE workspace_id = ?
-            LIMIT 1
-            """,
-            values: [.text(workspaceId)]
-        ) { statement in
-            SyncStateRow(
-                lastAppliedHotChangeId: DatabaseCore.columnInt64(statement: statement, index: 0),
-                lastAppliedReviewSequenceId: DatabaseCore.columnInt64(statement: statement, index: 1),
-                hasHydratedHotState: DatabaseCore.columnInt64(statement: statement, index: 2) != 0,
-                hasHydratedReviewHistory: DatabaseCore.columnInt64(statement: statement, index: 3) != 0,
-                pendingReviewHistoryImport: DatabaseCore.columnInt64(statement: statement, index: 4) != 0
-            )
-        }
-
-        guard let syncState = values.first else {
-            throw LocalStoreError.database("Sync state row is missing")
-        }
-
-        return syncState
-    }
-
-    private func ensureSyncStateExists(workspaceId: String) throws {
-        let workspaceCount = try self.core.scalarInt(
-            sql: "SELECT COUNT(*) FROM workspaces WHERE workspace_id = ?",
-            values: [.text(workspaceId)]
-        )
-        guard workspaceCount > 0 else {
-            return
-        }
-
-        let syncStateCount = try self.core.scalarInt(
-            sql: "SELECT COUNT(*) FROM sync_state WHERE workspace_id = ?",
-            values: [.text(workspaceId)]
-        )
-        if syncStateCount > 0 {
-            return
-        }
-
-        try self.core.execute(
-            sql: """
-            INSERT INTO sync_state (
-                workspace_id,
-                last_applied_hot_change_id,
-                last_applied_review_sequence_id,
-                has_hydrated_hot_state,
-                has_hydrated_review_history,
-                pending_review_history_import,
-                updated_at
-            )
-            VALUES (?, 0, 0, 0, 0, 0, ?)
-            """,
-            values: [
-                .text(workspaceId),
-                .text(nowIsoTimestamp())
-            ]
-        )
-    }
-
-    func setLastAppliedHotChangeId(workspaceId: String, changeId: Int64) throws {
-        try self.updateSyncState(
-            workspaceId: workspaceId,
-            sql: """
-            UPDATE sync_state
-            SET last_applied_hot_change_id = ?, updated_at = ?
-            WHERE workspace_id = ?
-            """,
-            values: [
-                .integer(changeId),
-                .text(nowIsoTimestamp()),
-                .text(workspaceId)
-            ]
-        )
-    }
-
-    func setLastAppliedReviewSequenceId(workspaceId: String, reviewSequenceId: Int64) throws {
-        try self.updateSyncState(
-            workspaceId: workspaceId,
-            sql: """
-            UPDATE sync_state
-            SET last_applied_review_sequence_id = ?, updated_at = ?
-            WHERE workspace_id = ?
-            """,
-            values: [
-                .integer(reviewSequenceId),
-                .text(nowIsoTimestamp()),
-                .text(workspaceId)
-            ]
-        )
-    }
-
-    func setHasHydratedHotState(workspaceId: String, hasHydratedHotState: Bool) throws {
-        try self.updateSyncState(
-            workspaceId: workspaceId,
-            sql: """
-            UPDATE sync_state
-            SET has_hydrated_hot_state = ?, updated_at = ?
-            WHERE workspace_id = ?
-            """,
-            values: [
-                .integer(hasHydratedHotState ? 1 : 0),
-                .text(nowIsoTimestamp()),
-                .text(workspaceId)
-            ]
-        )
-    }
-
-    func setHasHydratedReviewHistory(workspaceId: String, hasHydratedReviewHistory: Bool) throws {
-        try self.updateSyncState(
-            workspaceId: workspaceId,
-            sql: """
-            UPDATE sync_state
-            SET has_hydrated_review_history = ?, updated_at = ?
-            WHERE workspace_id = ?
-            """,
-            values: [
-                .integer(hasHydratedReviewHistory ? 1 : 0),
-                .text(nowIsoTimestamp()),
-                .text(workspaceId)
-            ]
-        )
-    }
-
-    func setPendingReviewHistoryImport(workspaceId: String, pendingReviewHistoryImport: Bool) throws {
-        try self.updateSyncState(
-            workspaceId: workspaceId,
-            sql: """
-            UPDATE sync_state
-            SET pending_review_history_import = ?, updated_at = ?
-            WHERE workspace_id = ?
-            """,
-            values: [
-                .integer(pendingReviewHistoryImport ? 1 : 0),
-                .text(nowIsoTimestamp()),
-                .text(workspaceId)
-            ]
-        )
-    }
-
-    private func updateSyncState(workspaceId: String, sql: String, values: [SQLiteValue]) throws {
-        let updatedRows = try self.core.execute(
-            sql: sql,
-            values: values
-        )
-
-        if updatedRows == 0 {
-            throw LocalStoreError.database("Sync state row is missing")
         }
     }
 
@@ -555,12 +479,16 @@ struct OutboxStore {
         operationId: String,
         clientUpdatedAt: String,
         card: Card,
+        statusChange: CardStatus?,
+        statusOnly: Bool,
+        previouslyReviewable: Bool,
         isInitialCreate: Bool,
         reviewScheduleImpact: Bool
     ) throws {
         #if !os(watchOS)
         try self.assertCardMaintenanceAllowsSnapshotWrites(workspaceId: workspaceId)
         #endif
+        try self.cancelGuestDemoCleanup(workspaceId: workspaceId, cardId: card.cardId)
         let payloadJson = try self.core.encodeJsonString(
             value: CardOutboxPayload(
                 cardId: card.cardId,
@@ -569,6 +497,9 @@ struct OutboxStore {
                 cardType: card.cardType,
                 metadata: card.metadata,
                 tags: card.tags,
+                status: statusChange,
+                statusOnly: statusOnly ? true : nil,
+                previouslyReviewable: previouslyReviewable,
                 dueAt: card.dueAt,
                 createdAt: card.createdAt,
                 reps: card.reps,
@@ -595,6 +526,46 @@ struct OutboxStore {
             reviewScheduleImpact: reviewScheduleImpact
         )
     }
+
+    #if !os(watchOS)
+    func enqueueGuestDemoCleanup(
+        workspaceId: String,
+        installationId: String,
+        card: Card,
+        clientUpdatedAt: String
+    ) throws -> Bool {
+        let hasPendingOperation = try self.core.scalarInt(
+            sql: """
+            SELECT EXISTS(
+                SELECT 1 FROM outbox WHERE workspace_id = ? AND entity_type = 'card' AND entity_id = ?
+            )
+            """,
+            values: [.text(workspaceId), .text(card.cardId)]
+        ) == 1
+        guard !hasPendingOperation else {
+            return false
+        }
+
+        try self.assertCardMaintenanceAllowsSnapshotWrites(workspaceId: workspaceId)
+        let payload = GuestDemoCleanupSyncPayload(
+            expectedLastOperationId: card.lastOperationId,
+            expectedClientUpdatedAt: card.clientUpdatedAt
+        )
+        try self.enqueueOutboxOperation(
+            workspaceId: workspaceId,
+            installationId: installationId,
+            operationId: UUID().uuidString.lowercased(),
+            entityType: SyncEntityType.card.rawValue,
+            entityId: card.cardId,
+            operationType: SyncAction.deleteGuestDemo.rawValue,
+            payloadJson: self.core.encodeJsonString(value: payload),
+            clientUpdatedAt: clientUpdatedAt,
+            isInitialCreate: false,
+            reviewScheduleImpact: false
+        )
+        return true
+    }
+    #endif
 
     func enqueueDeckUpsertOperation(
         workspaceId: String,
@@ -761,13 +732,25 @@ struct OutboxStore {
         let payloadData = Data(payloadJson.utf8)
 
         switch entityType {
-        case .card:
+        case .card where action == .deleteGuestDemo:
             return SyncOperation(
                 operationId: operationId,
                 entityType: entityType,
                 entityId: entityId,
                 action: action,
                 clientUpdatedAt: clientUpdatedAt,
+                statusOnly: false,
+                payload: .guestDemoCleanup(try self.core.decoder.decode(GuestDemoCleanupSyncPayload.self, from: payloadData))
+            )
+        case .card:
+            let intent = try self.core.decoder.decode(CardOutboxIntent.self, from: payloadData)
+            return SyncOperation(
+                operationId: operationId,
+                entityType: entityType,
+                entityId: entityId,
+                action: action,
+                clientUpdatedAt: clientUpdatedAt,
+                statusOnly: intent.statusOnly == true,
                 payload: .card(
                     try self.decodeCardPayload(
                         workspaceId: workspaceId,
@@ -783,6 +766,7 @@ struct OutboxStore {
                 entityId: entityId,
                 action: action,
                 clientUpdatedAt: clientUpdatedAt,
+                statusOnly: false,
                 payload: .deck(try self.core.decoder.decode(DeckSyncPayload.self, from: payloadData))
             )
         case .mediaAsset:
@@ -792,6 +776,7 @@ struct OutboxStore {
                 entityId: entityId,
                 action: action,
                 clientUpdatedAt: clientUpdatedAt,
+                statusOnly: false,
                 payload: .mediaAsset(try self.core.decoder.decode(MediaAssetSyncPayload.self, from: payloadData))
             )
         case .workspaceSchedulerSettings:
@@ -801,6 +786,7 @@ struct OutboxStore {
                 entityId: entityId,
                 action: action,
                 clientUpdatedAt: clientUpdatedAt,
+                statusOnly: false,
                 payload: .workspaceSchedulerSettings(
                     try self.core.decoder.decode(WorkspaceSchedulerSettingsSyncPayload.self, from: payloadData)
                 )
@@ -812,6 +798,7 @@ struct OutboxStore {
                 entityId: entityId,
                 action: action,
                 clientUpdatedAt: clientUpdatedAt,
+                statusOnly: false,
                 payload: .reviewEvent(try self.core.decoder.decode(ReviewEventSyncPayload.self, from: payloadData))
             )
         }
@@ -838,6 +825,7 @@ struct OutboxStore {
                     tags: legacyPayload.tags,
                     effortLevel: legacyPayload.effortLevel
                 ),
+                status: nil,
                 dueAt: legacyPayload.dueAt,
                 createdAt: createdAt,
                 reps: legacyPayload.reps,
@@ -854,7 +842,8 @@ struct OutboxStore {
     }
 
     private func parsePendingReviewScheduleCardTotalChange(
-        entry: PendingReviewScheduleCardTotalDeltaEntry
+        entry: PendingReviewScheduleCardTotalDeltaEntry,
+        precedingChange: PendingReviewScheduleCardTotalChange?
     ) throws -> PendingReviewScheduleCardTotalChange {
         let payload = try self.core.decoder.decode(
             PendingCardOutboxPayload.self,
@@ -866,9 +855,15 @@ struct OutboxStore {
             )
         }
 
+        let previouslyReviewable = precedingChange?.previouslyReviewable
+            ?? payload.previouslyReviewable
+            ?? (!entry.isInitialCreate && !entry.locallySuspended)
+        let statusReviewability = payload.status.map { $0 == .active }
+            ?? precedingChange?.finallyReviewable
+            ?? (entry.isInitialCreate || previouslyReviewable)
         return PendingReviewScheduleCardTotalChange(
-            hasLocalCreate: entry.isInitialCreate,
-            finalIsDeleted: payload.deletedAt != nil
+            previouslyReviewable: previouslyReviewable,
+            finallyReviewable: payload.deletedAt == nil && statusReviewability
         )
     }
 

@@ -9,7 +9,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.RequestBody
 import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -33,7 +33,7 @@ interface SignedPutUploader {
     suspend fun uploadSignedPut(
         url: String,
         headers: Map<String, String>,
-        bodyBytes: ByteArray
+        body: RequestBody
     ): SignedPutUploadResult
 }
 
@@ -57,13 +57,12 @@ class OkHttpSignedPutUploader(
     override suspend fun uploadSignedPut(
         url: String,
         headers: Map<String, String>,
-        bodyBytes: ByteArray
+        body: RequestBody
     ): SignedPutUploadResult {
-        require(bodyBytes.isNotEmpty()) {
-            "Signed PUT upload body must not be empty."
-        }
-
         return withContext(Dispatchers.IO) {
+            require(body.contentLength() > 0L) {
+                "Signed PUT upload body must have a positive, known length."
+            }
             var attemptNumber = 1
             while (attemptNumber <= signedPutUploadMaxAttemptCount) {
                 currentCoroutineContext().ensureActive()
@@ -71,7 +70,7 @@ class OkHttpSignedPutUploader(
                     return@withContext uploadSignedPutAttempt(
                         url = url,
                         headers = headers,
-                        bodyBytes = bodyBytes
+                        body = body
                     )
                 } catch (error: IOException) {
                     currentCoroutineContext().ensureActive()
@@ -102,11 +101,11 @@ class OkHttpSignedPutUploader(
     private suspend fun uploadSignedPutAttempt(
         url: String,
         headers: Map<String, String>,
-        bodyBytes: ByteArray
+        body: RequestBody
     ): SignedPutUploadResult {
         val requestBuilder = Request.Builder()
             .url(url.toHttpUrl())
-            .put(bodyBytes.toRequestBody(contentType = null))
+            .put(body)
 
         headers.forEach { (headerName, headerValue) ->
             require(headerName.isNotBlank()) {
