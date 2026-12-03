@@ -12,12 +12,20 @@ import {
   getCardImageJobStatus,
   retryFailedCardImageJobItems,
 } from "../aiTools/cardImageJobs";
-import { readCardImageJobsMode } from "../aiTools/cardImageJobs/standalone";
+import { assertCardImageWorkerFundingConsistent, readCardImageJobsMode } from "../aiTools/cardImageJobs/standalone";
 import type { AgentCardImageActions, CardImageActor } from "../aiTools/toolRegistry/cardImageTools";
 import { CARD_IMAGES_TOOL_NAME } from "../aiTools/toolRegistry/cardImageTools";
 import { createBackendObservationScope } from "../observability/sentry";
 import { getMcpRequestId } from "./requestTelemetry";
 import { MAX_MCP_CARD_IMAGE_UPLOAD_BYTES } from "./requestLimits";
+import {
+  describeGeneratedCardImageGenerationQuotaPolicy,
+  readGeneratedCardImageGenerationQuotaPolicy,
+} from "../chat/cardImages/generationQuotaPolicy";
+import {
+  assertStandaloneMediaStorageConfigured,
+  STANDALONE_MEDIA_STORAGE_ENV_NAMES,
+} from "../mediaAssets/storage/config";
 
 /**
  * The MCP binding of `card_images` to the card image asset and job services.
@@ -27,7 +35,7 @@ import { MAX_MCP_CARD_IMAGE_UPLOAD_BYTES } from "./requestLimits";
  * the actor MCP SQL writes and reviews carry), never one named by the caller. Uploads use the bounded
  * inline path, which decodes the bytes and stores a normalized JPEG; the presigned path stores bytes
  * unexamined and is not offered here. Upload is bound only where this process has the bucket-scoped
- * media settings (self-hosted: infra/selfhost/compose.mcp-card-images.yml); everything else here is
+ * media storage inputs (`readMcpCardImageUploadStorage`); everything else here is
  * database-only.
  */
 export type McpCardImageServices = Readonly<{
@@ -107,42 +115,26 @@ export function createMcpCardImageActions(
 }
 
 /**
- * The media settings an MCP upload stores through: the same bucket-scoped application credential the
- * API uses (never the RustFS root user). runtime-env.sh turns the two *_FILE secrets into these names.
- */
-const MCP_CARD_IMAGE_STORAGE_ENV_NAMES = [
-  "MEDIA_ASSETS_STORAGE_PROFILE",
-  "MEDIA_ASSETS_S3_BUCKET_NAME",
-  "MEDIA_ASSETS_S3_ENDPOINT",
-  "MEDIA_ASSETS_S3_PUBLIC_ENDPOINT",
-  "MEDIA_ASSETS_S3_REGION",
-  "MEDIA_ASSETS_S3_ACCESS_KEY_ID",
-  "MEDIA_ASSETS_S3_SECRET_ACCESS_KEY",
-] as const;
-
-/**
- * `none` when the process has no media setting at all (the default Compose `mcp`: no storage network,
- * no credential), so upload is not listed; `rustfs` when every setting is present. Anything in between,
- * or another profile, throws naming the settings only: a half-wired overlay must stop startup rather
- * than list an upload that fails, and a standalone MCP never signs for AWS. Endpoint shapes are checked
- * by mediaAssets/storage/config.ts on first use.
+ * `none` when the process has no media storage input at all (an MCP server without a storage network
+ * or credential), so upload is not listed; `rustfs` when every input the standalone store reads
+ * (mediaAssets/storage/config.ts, the same bucket-scoped credential the API uses, never the RustFS root
+ * user) is present. Anything in between throws naming the settings only: a half-wired process must stop
+ * startup rather than list an upload that fails. Shapes and the secret file are checked at startup by
+ * `prepareMcpCardImageStartup`.
  */
 export function readMcpCardImageUploadStorage(env: NodeJS.ProcessEnv): "none" | "rustfs" {
-  const present = MCP_CARD_IMAGE_STORAGE_ENV_NAMES.filter((name) => (env[name]?.trim() ?? "") !== "");
+  const present = STANDALONE_MEDIA_STORAGE_ENV_NAMES.filter((name) => (env[name]?.trim() ?? "") !== "");
   if (present.length === 0) {
     return "none";
   }
-  const missing = MCP_CARD_IMAGE_STORAGE_ENV_NAMES.filter((name) => !present.includes(name));
+  const missing = STANDALONE_MEDIA_STORAGE_ENV_NAMES.filter((name) => !present.includes(name));
   if (missing.length > 0) {
     throw new Error(`MCP card image uploads need every media storage setting; missing ${missing.join(",")}.`);
-  }
-  if (env.MEDIA_ASSETS_STORAGE_PROFILE?.trim() !== "rustfs") {
-    throw new Error("MCP card image uploads on a self-hosted server need MEDIA_ASSETS_STORAGE_PROFILE=rustfs.");
   }
   return "rustfs";
 }
 
-/** What mcp-node logs at startup; names modes only, never a setting value. */
+/** What a standalone MCP server logs at startup; names modes only, never a setting value. */
 export function describeMcpCardImageStartup(env: NodeJS.ProcessEnv): Readonly<{
   cardImages: string;
   cardImageUpload: "disabled" | "no_storage" | "rustfs";
@@ -203,4 +195,46 @@ export function resolveMcpCardImageActions(
     generation: mode.generation.status === "available",
     upload: readMcpCardImageUploadStorage(env) === "rustfs",
   });
+}
+
+export type McpCardImageStartup = Readonly<{
+  cardImages: string;
+  cardImageUpload: "disabled" | "no_storage" | "rustfs";
+  cardImageQuota: string;
+}>;
+
+type SchemaProbeQuery = Parameters<typeof assertMcpCardImageSchemaReady>[0];
+
+async function queryWithDatabasePool(sql: string): ReturnType<SchemaProbeQuery> {
+  const { unsafeQuery } = await import("../database/unsafe");
+  return unsafeQuery<Readonly<{ ready: boolean }>>(sql, []);
+}
+
+/**
+ * The startup check every standalone MCP server runs before listening (entrypoints/mcp-node.ts and the
+ * combined entrypoints/standalone.ts), so a bad setting refuses startup instead of failing each request:
+ * the opt-in and funding declaration, the quota override, the media storage inputs uploads use, and,
+ * when enabled, a read-only probe for the card image schema. `providerKeyVisible` is set by a process
+ * that also holds the AI provider settings (the combined server): it then refuses an `operator`
+ * declaration the worker could not pay for, so no admitted job waits on a worker that never starts.
+ * Returns only mode names for the start record.
+ */
+export async function prepareMcpCardImageStartup(
+  options: Readonly<{ providerKeyVisible: boolean; query?: SchemaProbeQuery }>,
+): Promise<McpCardImageStartup> {
+  const env = process.env;
+  const cardImages = describeMcpCardImageStartup(env);
+  // Admission bounds a job by the same quota policy the worker's provider boundary enforces.
+  const cardImageQuota = describeGeneratedCardImageGenerationQuotaPolicy(readGeneratedCardImageGenerationQuotaPolicy(env));
+  if (cardImages.cardImages === "disabled") {
+    return { ...cardImages, cardImageQuota };
+  }
+  if (options.providerKeyVisible) {
+    assertCardImageWorkerFundingConsistent(env);
+  }
+  if (cardImages.cardImageUpload === "rustfs") {
+    assertStandaloneMediaStorageConfigured();
+  }
+  await assertMcpCardImageSchemaReady(options.query ?? queryWithDatabasePool);
+  return { ...cardImages, cardImageQuota };
 }

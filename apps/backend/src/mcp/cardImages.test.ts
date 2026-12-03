@@ -232,18 +232,20 @@ test("the gate lists card_images only for an opted-in standalone deployment, gen
   assert.throws(() => resolveMcpCardImageActions({ ...standalone, NIBOMO_CARD_IMAGE_GENERATION_FUNDING: "free" }, services));
 });
 
-/** The bucket-scoped media settings compose.mcp-card-images.yml gives mcp, with synthetic credentials. */
+/**
+ * The bucket-scoped media settings infra/selfhost/compose.yml gives the backend, with synthetic values: the
+ * inputs mediaAssets/storage/config.ts reads, secret as a file. Only presence is read here.
+ */
 const RUSTFS_STORAGE: Readonly<Record<string, string>> = {
-  MEDIA_ASSETS_STORAGE_PROFILE: "rustfs",
   MEDIA_ASSETS_S3_BUCKET_NAME: "nibomo-media",
   MEDIA_ASSETS_S3_ENDPOINT: "http://objectstore:9000",
   MEDIA_ASSETS_S3_PUBLIC_ENDPOINT: "https://media.example.test",
   MEDIA_ASSETS_S3_REGION: "us-east-1",
   MEDIA_ASSETS_S3_ACCESS_KEY_ID: "synthetic-access-key-id",
-  MEDIA_ASSETS_S3_SECRET_ACCESS_KEY: "synthetic-secret-access-key",
+  MEDIA_ASSETS_S3_SECRET_ACCESS_KEY_FILE: "/run/credentials/synthetic-secret-access-key",
 };
 
-test("upload is bound only with the complete RustFS media settings; a partial or AWS setting refuses", () => {
+test("upload is bound only with the complete standalone media storage inputs; a partial set refuses", () => {
   const services = createServices([]);
   const standalone = { NIBOMO_DEPLOYMENT: "standalone", NIBOMO_MCP_CARD_IMAGES_ENABLED: "true" };
 
@@ -268,10 +270,15 @@ test("upload is bound only with the complete RustFS media settings; a partial or
       name,
     );
   }
+  // The inputs are the store's own: an inline secret is not one, so it neither binds upload nor is read.
+  const { MEDIA_ASSETS_S3_SECRET_ACCESS_KEY_FILE: _secretFile, ...withoutSecretFile } = RUSTFS_STORAGE;
   assert.throws(
-    () => resolveMcpCardImageActions({ ...standalone, ...RUSTFS_STORAGE, MEDIA_ASSETS_STORAGE_PROFILE: "aws" }, services),
-    /MEDIA_ASSETS_STORAGE_PROFILE=rustfs/u,
+    () => resolveMcpCardImageActions({ ...standalone, ...withoutSecretFile, MEDIA_ASSETS_S3_SECRET_ACCESS_KEY: "synthetic-secret-access-key" }, services),
+    (error: unknown) => error instanceof Error && error.message.includes("MEDIA_ASSETS_S3_SECRET_ACCESS_KEY_FILE")
+      && !error.message.includes("synthetic-secret-access-key"),
   );
+  // Hosted deployments never list the tool, whatever storage settings they carry.
+  assert.equal(resolveMcpCardImageActions({ NIBOMO_MCP_CARD_IMAGES_ENABLED: "true", NIBOMO_CARD_IMAGE_GENERATION_FUNDING: "operator", ...RUSTFS_STORAGE }, services), null);
 });
 
 test("the startup summary names what mcp lists, without any setting value", () => {

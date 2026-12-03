@@ -119,3 +119,42 @@ test("partial media storage settings refuse startup before any database work", a
   assert.match(outcome.output, /MEDIA_ASSETS_S3_BUCKET_NAME/u);
   assert.doesNotMatch(outcome.output, /synthetic-access-key-id|schema probe/u);
 });
+
+// The inputs the standalone store reads (../mediaAssets/storage/config.ts), the secret as a file.
+const secretAccessKeyFile = path.join(keyDirectory, "objectstore-app-secret-key");
+writeFileSync(secretAccessKeyFile, "synthetic-secret-access-key-0123456789abcdef\n");
+const STORAGE_ENV: Readonly<Record<string, string>> = {
+  MEDIA_ASSETS_S3_BUCKET_NAME: "nibomo-media",
+  MEDIA_ASSETS_S3_ENDPOINT: "http://objectstore:9000",
+  MEDIA_ASSETS_S3_PUBLIC_ENDPOINT: "https://media.example.test",
+  MEDIA_ASSETS_S3_REGION: "us-east-1",
+  MEDIA_ASSETS_S3_ACCESS_KEY_ID: "synthetic-access-key-id",
+  MEDIA_ASSETS_S3_SECRET_ACCESS_KEY_FILE: secretAccessKeyFile,
+};
+const CARD_IMAGES_ON = {
+  NIBOMO_MCP_CARD_IMAGES_ENABLED: "true",
+  NIBOMO_CARD_IMAGE_GENERATION_FUNDING: "operator",
+  DATABASE_URL: "postgresql://probe:probe@127.0.0.1:1/flashcards",
+};
+
+test("the storage config's own inputs pass the storage check and reach the schema probe, without logging a value", async () => {
+  const outcome = await startEntrypoint({ ...CARD_IMAGES_ON, ...STORAGE_ENV });
+  assert.equal(outcome.started, false, outcome.output);
+  assert.equal(outcome.exitCode, 1, outcome.output);
+  assert.match(outcome.output, /card image schema probe failed/u);
+  assert.doesNotMatch(outcome.output, /synthetic-secret-access-key|synthetic-access-key-id|probe:probe/u);
+});
+
+test("an unreadable secret file or a malformed endpoint refuses startup before the schema probe", async () => {
+  const broken: ReadonlyArray<Readonly<[Readonly<Record<string, string>>, RegExp]>> = [
+    [{ MEDIA_ASSETS_S3_SECRET_ACCESS_KEY_FILE: path.join(keyDirectory, "missing-secret") }, /MEDIA_ASSETS_S3_SECRET_ACCESS_KEY_FILE/u],
+    [{ MEDIA_ASSETS_S3_ENDPOINT: "objectstore:9000/path" }, /MEDIA_ASSETS_S3_ENDPOINT/u],
+  ];
+  for (const [override, expected] of broken) {
+    const outcome = await startEntrypoint({ ...CARD_IMAGES_ON, ...STORAGE_ENV, ...override });
+    assert.equal(outcome.started, false, outcome.output);
+    assert.equal(outcome.exitCode, 1, outcome.output);
+    assert.match(outcome.output, expected);
+    assert.doesNotMatch(outcome.output, /schema probe|synthetic-secret-access-key|synthetic-access-key-id/u);
+  }
+});

@@ -52,6 +52,21 @@ export const multipartUploadExpiresSeconds = 24 * 60 * 60;
  */
 export const maximumContentReadMediaUploadBytes = 256 * 1024 * 1024;
 
+/**
+ * Every input the standalone store reads, by role. The secret is a file (readStandaloneSecretFile);
+ * the profile has no input, it follows NIBOMO_DEPLOYMENT.
+ */
+const standaloneMediaStorageEnv = {
+  bucketName: "MEDIA_ASSETS_S3_BUCKET_NAME",
+  privateEndpoint: "MEDIA_ASSETS_S3_ENDPOINT",
+  publicEndpoint: "MEDIA_ASSETS_S3_PUBLIC_ENDPOINT",
+  region: "MEDIA_ASSETS_S3_REGION",
+  accessKeyId: "MEDIA_ASSETS_S3_ACCESS_KEY_ID",
+  secretAccessKeyFile: "MEDIA_ASSETS_S3_SECRET_ACCESS_KEY_FILE",
+} as const;
+
+export const STANDALONE_MEDIA_STORAGE_ENV_NAMES: ReadonlyArray<string> = Object.freeze(Object.values(standaloneMediaStorageEnv));
+
 let mediaAssetsS3Client: S3Client | undefined;
 let mediaBlobCleanupS3Client: S3Client | undefined;
 let mediaAssetsPresignS3Client: S3Client | undefined;
@@ -89,12 +104,24 @@ function getRequiredStandaloneEndpoint(envName: string): string {
 
 function getStandaloneMediaStorageEndpoints(): StandaloneMediaStorageEndpoints {
   return {
-    privateEndpoint: getRequiredStandaloneEndpoint("MEDIA_ASSETS_S3_ENDPOINT"),
-    publicEndpoint: getRequiredStandaloneEndpoint("MEDIA_ASSETS_S3_PUBLIC_ENDPOINT"),
-    region: getRequiredMediaAssetsEnv("MEDIA_ASSETS_S3_REGION"),
-    accessKeyId: getRequiredMediaAssetsEnv("MEDIA_ASSETS_S3_ACCESS_KEY_ID"),
-    secretAccessKey: readStandaloneSecretFile("MEDIA_ASSETS_S3_SECRET_ACCESS_KEY_FILE"),
+    privateEndpoint: getRequiredStandaloneEndpoint(standaloneMediaStorageEnv.privateEndpoint),
+    publicEndpoint: getRequiredStandaloneEndpoint(standaloneMediaStorageEnv.publicEndpoint),
+    region: getRequiredMediaAssetsEnv(standaloneMediaStorageEnv.region),
+    accessKeyId: getRequiredMediaAssetsEnv(standaloneMediaStorageEnv.accessKeyId),
+    secretAccessKey: readStandaloneSecretFile(standaloneMediaStorageEnv.secretAccessKeyFile),
   };
+}
+
+/**
+ * Startup check of every standalone store input the clients below would read on first use: endpoint
+ * shapes, bucket, and a readable secret file. Errors name settings and paths, never the secret.
+ */
+export function assertStandaloneMediaStorageConfigured(): void {
+  if (isStandaloneDeployment() === false) {
+    throw new Error("The standalone media storage check requires NIBOMO_DEPLOYMENT=standalone.");
+  }
+  getMediaAssetsStorageConfig();
+  getStandaloneMediaStorageEndpoints();
 }
 
 /**
@@ -182,7 +209,7 @@ export function getMediaAssetsFullObjectChecksumSource(): MediaAssetsFullObjectC
 
 export function getMediaAssetsStorageConfig(): MediaAssetsStorageConfig {
   return {
-    bucketName: getRequiredMediaAssetsEnv("MEDIA_ASSETS_S3_BUCKET_NAME"),
+    bucketName: getRequiredMediaAssetsEnv(standaloneMediaStorageEnv.bucketName),
     profile: getMediaAssetsStorageProfile(),
     fullObjectChecksumSource: getMediaAssetsFullObjectChecksumSource(),
     conditionalDeleteOfMissingKeyFails: isStandaloneDeployment(),

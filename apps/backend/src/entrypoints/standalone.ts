@@ -8,6 +8,7 @@ import { getDatabaseUrl } from "../database/config";
 import { closeDatabasePool } from "../database/core";
 import { isStandaloneDeployment } from "../deployment/standalone";
 import { startStandaloneScheduler, type StandaloneScheduler } from "../deployment/standaloneScheduler";
+import { prepareMcpCardImageStartup } from "../mcp/cardImages";
 import { getConfiguredPrimaryMcpHost, getConfiguredStandaloneAuthOrigin } from "../mcp/config";
 import { createMcpApp } from "../mcp/httpApp";
 import { getBackendErrorLogDetails } from "../observability/cloudWatch";
@@ -103,6 +104,9 @@ async function main(): Promise<void> {
   validateReportingDatabaseUrl();
   await getDatabaseUrl();
   initializeBackendSentry("backend-api");
+  // The MCP host's card image tool: the same startup check as entrypoints/mcp-node.ts. This process
+  // holds the provider key the worker pays with, so an operator declaration it cannot back is refused.
+  const mcpCardImages = await prepareMcpCardImageStartup({ providerKeyVisible: true });
 
   const apiApp = createApp("/v1");
   const mcpApp = createMcpApp();
@@ -129,7 +133,7 @@ async function main(): Promise<void> {
     port,
     hostname,
   }, (info) => {
-    console.log({ domain: "backend", action: "start", port: info.port });
+    console.log({ domain: "backend", action: "start", port: info.port, mcp: mcpCardImages });
   });
   if (!(server instanceof Server)) {
     throw new Error("The standalone server requires an HTTP listener behind its TLS gateway.");
