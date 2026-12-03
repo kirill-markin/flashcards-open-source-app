@@ -1,9 +1,18 @@
 // @vitest-environment jsdom
-import { act, useEffect, type ReactElement } from "react";
+import "fake-indexeddb/auto";
+import { act, useEffect, type ReactElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createJsonResponse, createSessionResponse } from "../api/ApiTestSupport";
+import { getSession, resetApiClientStateForTests } from "../api/transport/transport";
+import { useSyncEngine } from "../appData/sync/engine/useSyncEngine";
 import { I18nProvider } from "../i18n";
+import { loadCardById } from "../localDb/cards/cards";
+import { clearWebSyncCache } from "../localDb/core/cache";
+import { databaseName } from "../localDb/core/databaseSchema";
 import type { IndexedDbOpenRecoveryError } from "../localDb/core/indexedDbOpenRecovery";
+import { makeCard, workspaceId } from "../localDb/core/testSupport";
+import { putCloudSettings, SyncCacheOwnerChangedError } from "../localDb/sync/cloudSettings";
 import {
   buildWebExceptionFingerprint,
   type WebExceptionEvent,
@@ -44,7 +53,7 @@ function buildRecoveryError(message: string, databaseName: string): RecoveryErro
   });
 }
 
-function renderRecoveryHarness(events: Array<string>): Readonly<{
+function renderRecoveryHarness(events: Array<string>, children: ReactNode): Readonly<{
   getRecoveryState: () => IndexedDbOpenRecoveryState;
 }> {
   let recoveryState: IndexedDbOpenRecoveryState | null = null;
@@ -77,6 +86,7 @@ function renderRecoveryHarness(events: Array<string>): Readonly<{
       <I18nProvider>
         <AppErrorDialogProvider>
           <RecoveryHarness />
+          {children}
         </AppErrorDialogProvider>
       </I18nProvider>,
     );
@@ -110,12 +120,14 @@ afterEach(() => {
   container = null;
   root = null;
   window.history.replaceState(null, "", "/");
+  resetApiClientStateForTests();
+  vi.restoreAllMocks();
 });
 
 describe("AppErrorDialogProvider IndexedDB open recovery", () => {
   it("captures only the first canonical failure before aborting and unmounting the active tree", () => {
     const events: Array<string> = [];
-    const harness = renderRecoveryHarness(events);
+    const harness = renderRecoveryHarness(events, null);
     const recoveryState = harness.getRecoveryState();
     const firstError = buildRecoveryError("First IndexedDB open failure", "flashcards");
     const laterError = buildRecoveryError("Later IndexedDB open failure", "flashcards-later");
@@ -168,5 +180,104 @@ describe("AppErrorDialogProvider IndexedDB open recovery", () => {
     expect(recoveryState.signal.reason).toBe(firstError);
     expect(events).toEqual(["capture", "abort", "unmount"]);
     expect(container?.querySelector("[data-testid='recovery-child']")).toBeNull();
+  });
+});
+
+describe("AppErrorDialogProvider workspace sync recovery", () => {
+  it.each([false, true])("handles a replaced cache during bootstrap (sync discarded: %s)", async (discardSync) => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(createSessionResponse(null));
+    const session = await getSession();
+    const createdAt = "2026-03-10T09:00:00.000Z";
+    const installationId = "original-installation";
+    const workspace = { workspaceId, name: "Workspace", createdAt, isSelected: true };
+    const settings = {
+      installationId, cloudState: "linked" as const, linkedUserId: session.userId, linkedWorkspaceId: workspaceId,
+      linkedEmail: null, onboardingCompleted: true, updatedAt: createdAt,
+    };
+    const oldCard = makeCard({ cardId: "old-owner-card", frontText: "Question", backText: "Answer", tags: [], dueAt: null, createdAt });
+    await clearWebSyncCache();
+    await putCloudSettings(settings);
+
+    let syncEngine: ReturnType<typeof useSyncEngine> | null = null;
+    const ignoreUpdate = (): void => {};
+    function WorkspaceSyncHarness(): null {
+      const { indexedDbOpenRecoveryState, requireSyncCacheOwnerReload } = useAppErrorDialog();
+      syncEngine = useSyncEngine({
+        onReviewSaved: async () => {},
+        maintenanceSyncFailureMessage: "Retry sync.",
+        maintenanceOutcomeUnknownMessage: "Maintenance outcome unknown.",
+        sessionLoadState: "ready",
+        sessionVerificationState: "verified",
+        session,
+        activeWorkspace: workspace,
+        availableWorkspaces: [workspace],
+        setWorkspaceSettings: ignoreUpdate,
+        setCloudSettings: ignoreUpdate,
+        setLocalReadVersion: ignoreUpdate,
+        setSyncAppliedRemoteChangesVersion: ignoreUpdate,
+        setLocalReviewSchedule: ignoreUpdate,
+        setIsSyncing: ignoreUpdate,
+        setErrorMessage: ignoreUpdate,
+        setTechnicalError: ignoreUpdate,
+        indexedDbOpenRecoveryState,
+        requireSyncCacheOwnerReload,
+      });
+      return null;
+    }
+
+    fetchMock.mockImplementation(async (url) => {
+      expect(new URL(String(url)).pathname).toMatch(/\/sync\/bootstrap$/);
+      await new Promise<void>((resolve, reject) => {
+        const request = indexedDB.deleteDatabase(databaseName);
+        request.onsuccess = () => resolve();
+        request.onerror = () => reject(request.error);
+        request.onblocked = () => reject(new Error("External cache replacement was blocked"));
+      });
+      await putCloudSettings({ ...settings, installationId: "replacement-installation" });
+      if (discardSync) syncEngine?.discardWorkspaceSync(workspaceId);
+      return createJsonResponse({
+        mode: "pull", entries: [{ entityType: "card", entityId: oldCard.cardId, action: "upsert", payload: oldCard }],
+        bootstrapHotChangeId: 50, observedHotChangeId: 50, remoteIsEmpty: false, nextCursor: null, hasMore: false,
+      });
+    });
+
+    const harness = renderRecoveryHarness([], <WorkspaceSyncHarness />);
+    const recoveryState = harness.getRecoveryState();
+    const presentSyncFailure = vi.fn(() => true);
+    await act(async () => {
+      if (syncEngine === null) throw new Error("Expected workspace sync engine");
+      const sync = syncEngine.requireActiveWorkspaceSync(workspaceId, presentSyncFailure);
+      if (discardSync) {
+        await expect(sync).rejects.toMatchObject({ name: "WorkspaceSyncDiscardedError" });
+      } else {
+        await expect(sync).rejects.toBeInstanceOf(SyncCacheOwnerChangedError);
+        await expect(sync).rejects.toBe(recoveryState.signal.reason);
+      }
+    });
+
+    expect(await loadCardById(workspaceId, oldCard.cardId)).toBeNull();
+    expect(presentSyncFailure).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    if (discardSync) {
+      expect(recoveryState.hasFailed()).toBe(false);
+      expect(observabilityMocks.captureWebExceptionMock).not.toHaveBeenCalled();
+      expect(document.querySelector("[data-testid='app-error-dialog']")).toBeNull();
+      return;
+    }
+
+    act(() => {
+      recoveryState.markFailed(buildRecoveryError("Later IndexedDB open failure", "flashcards"));
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+    });
+    expect(observabilityMocks.captureWebExceptionMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      action: "sync_failed",
+      error: recoveryState.signal.reason,
+      scope: expect.objectContaining({ feature: "sync", userId: session.userId, workspaceId, installationId }),
+    }));
+    expect(container?.querySelector("[data-testid='recovery-child']")).toBeNull();
+    expect(document.querySelector("[data-testid='app-error-dialog-reload']")).not.toBeNull();
+    expect(document.querySelector("[data-testid='app-error-dialog-close']")).toBeNull();
+    expect(document.getElementById("app-error-dialog-message")).toBeNull();
+    expect(document.getElementById("app-error-dialog-guidance")).toBeNull();
   });
 });

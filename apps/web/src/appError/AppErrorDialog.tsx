@@ -66,7 +66,7 @@ export function AppErrorDialog(props: AppErrorDialogProps): ReactElement | null 
       return undefined;
     }
 
-    const isRecoveryPresentation = presentation.kind === "indexeddb-reload-recovery";
+    const isRecoveryPresentation = presentation.kind === "reload-recovery";
     previousFocusRef.current = document.activeElement instanceof HTMLElement
       ? document.activeElement
       : null;
@@ -114,7 +114,7 @@ export function AppErrorDialog(props: AppErrorDialogProps): ReactElement | null 
     if (event.target !== event.currentTarget) {
       return;
     }
-    if (presentation?.kind === "indexeddb-reload-recovery") {
+    if (presentation?.kind === "reload-recovery") {
       event.preventDefault();
       initialFocusButtonRef.current?.focus();
       return;
@@ -129,6 +129,12 @@ export function AppErrorDialog(props: AppErrorDialogProps): ReactElement | null 
     return null;
   }
 
+  const guidance = presentation.kind === "reload-recovery" ? presentation.guidance : null;
+  const descriptionIds = [
+    presentation.message === null ? null : "app-error-dialog-message",
+    guidance === null ? null : "app-error-dialog-guidance",
+  ].filter(Boolean).join(" ");
+
   return createPortal(
     <div className="app-error-dialog-backdrop" onMouseDown={dismissFromBackdrop}>
       <section
@@ -137,18 +143,18 @@ export function AppErrorDialog(props: AppErrorDialogProps): ReactElement | null 
         role="dialog"
         aria-modal="true"
         aria-labelledby="app-error-dialog-title"
-        aria-describedby={presentation.kind === "indexeddb-reload-recovery"
-          ? "app-error-dialog-message app-error-dialog-guidance"
-          : "app-error-dialog-message"}
+        aria-describedby={descriptionIds || undefined}
         tabIndex={-1}
         data-testid="app-error-dialog"
       >
         <div className="cell-stack">
           <h2 id="app-error-dialog-title" className="panel-subtitle">{presentation.title}</h2>
-          <p id="app-error-dialog-message" className="subtitle">{presentation.message}</p>
-          {presentation.kind === "indexeddb-reload-recovery" ? (
-            <p id="app-error-dialog-guidance" className="subtitle">{presentation.guidance}</p>
-          ) : null}
+          {presentation.message === null ? null : (
+            <p id="app-error-dialog-message" className="subtitle">{presentation.message}</p>
+          )}
+          {guidance === null ? null : (
+            <p id="app-error-dialog-guidance" className="subtitle">{guidance}</p>
+          )}
         </div>
 
         <details className="app-error-dialog-details" data-testid="app-error-dialog-details">
@@ -157,7 +163,7 @@ export function AppErrorDialog(props: AppErrorDialogProps): ReactElement | null 
         </details>
 
         <div className="screen-actions">
-          {presentation.kind === "indexeddb-reload-recovery" ? (
+          {presentation.kind === "reload-recovery" ? (
             <button
               ref={initialFocusButtonRef}
               type="button"
