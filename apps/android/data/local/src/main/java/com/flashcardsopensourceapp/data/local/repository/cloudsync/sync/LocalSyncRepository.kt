@@ -161,6 +161,11 @@ class LocalSyncRepository(
                 )
                 throw error
             }
+            if (cloudSettings.cloudState == CloudAccountState.GUEST && reconciliation.restoredGuestSession == null) {
+                val error = IllegalStateException("Finish the pending account sign-in before syncing this workspace.")
+                emitAutoSyncFailure(autoSyncRequest, error)
+                throw error
+            }
             val currentSnapshot = sanitizeInMemorySyncStatus(
                 snapshot = syncStatusState.value,
                 cloudState = cloudSettings.cloudState

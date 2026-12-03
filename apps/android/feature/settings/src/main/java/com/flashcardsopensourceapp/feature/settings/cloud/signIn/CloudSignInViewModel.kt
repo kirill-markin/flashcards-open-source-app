@@ -11,8 +11,12 @@ import com.flashcardsopensourceapp.core.ui.nextAppTechnicalErrorReportId
 import com.flashcardsopensourceapp.core.ui.renderTechnicalErrorDetails
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
+import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudSignInReauthenticationRequiredException
+import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudAccountDeletedException
+import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudSourceRecoveryRequiredException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryRequiredException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeDestinationUnavailableException
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeMode
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSendCodeResult
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceLinkContext
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceLinkSelection
@@ -137,7 +141,7 @@ class CloudSignInViewModel(
             val id = nextAuthAttemptId(draftState.value)
             draftState.update { startCloudVerifyCodeAttempt(it, id) }
             publishVerifiedLinkContext(id, context, false, false)
-            if (selection != null) {
+            if (selection != null && context.guestUpgradeMode != CloudGuestUpgradeMode.BOUND) {
                 draftState.update { it.copy(pendingSelection = selection) }
             } else if (context.unavailableGuestUpgradeWorkspaceId != null) {
                 val retry = CloudPostAuthRetryAction.RefreshGuestUpgradeWorkspaces(id, context)
@@ -238,7 +242,9 @@ class CloudSignInViewModel(
                         preferredWorkspaceId = draft.linkContext?.preferredWorkspaceId,
                         workspaces = draft.linkContext?.workspaces ?: emptyList(),
                         strings = strings,
-                        allowCreateNew = draft.linkContext?.postAuthRoute == CloudWorkspacePostAuthRoute.NONE
+                        allowCreateNew = draft.linkContext?.let {
+                            it.postAuthRoute == CloudWorkspacePostAuthRoute.NONE && it.guestUpgradeMode != CloudGuestUpgradeMode.BOUND
+                        } == true
                     )
                 },
                 pendingWorkspaceTitle = if (isGuestLocalRecovery) {
@@ -264,7 +270,13 @@ class CloudSignInViewModel(
                     strings = strings
                 ),
                 completionToken = draft.completionToken,
-                needsGuestUpgradeReselection = draft.linkContext?.unavailableGuestUpgradeWorkspaceId != null
+                needsGuestUpgradeReselection = draft.linkContext?.unavailableGuestUpgradeWorkspaceId != null,
+                boundSourceRecoveryMessage = draft.linkContext?.boundSourceRecovery?.let {
+                    strings.get(R.string.settings_post_auth_bound_keep_local_workspace)
+                },
+                canOpenLocalCards = draft.linkContext?.guestUpgradeMode == CloudGuestUpgradeMode.BOUND &&
+                    draft.pendingSelection == null && draft.postAuthErrorMessage.isEmpty(),
+                requiresFreshSignIn = draft.retryAction == CloudPostAuthRetryAction.SignInAgain
             )
         },
         initialValue = CloudPostAuthUiState(
@@ -524,14 +536,14 @@ class CloudSignInViewModel(
         analytics.track(AnalyticsEvent.AuthCodeFormShown(AnalyticsAuthMethod.EMAIL, signInStepSurface))
     }
 
-    fun restoreAcceptedPostAuth(attemptId: String) {
+    fun restoreAcceptedPostAuth(attemptId: String?) {
         if (draftState.value.authAttemptId != 0L) return
         viewModelScope.launch {
-            restoreAcceptedPostAuth(CloudPostAuthRetryAction.RestoreAcceptedSocialSignIn(attemptId))
+            restoreAcceptedPostAuth(CloudPostAuthRetryAction.RestoreAcceptedSignIn(attemptId))
         }
     }
 
-    private suspend fun restoreAcceptedPostAuth(retry: CloudPostAuthRetryAction.RestoreAcceptedSocialSignIn) {
+    private suspend fun restoreAcceptedPostAuth(retry: CloudPostAuthRetryAction.RestoreAcceptedSignIn) {
         if (isCloudPostAuthProcessing(draftState.value)) return
         val authAttemptId = nextAuthAttemptId(draftState.value)
         draftState.update { state ->
@@ -568,16 +580,18 @@ class CloudSignInViewModel(
             failPostAuthCancellationIfStillProcessing(authAttemptId, errorMessage)
             throw error
         } catch (error: Exception) {
-            val details = technicalDetailsFor(error)
+            val requiresFreshSignIn = error is BoundCloudSignInReauthenticationRequiredException || error is BoundCloudAccountDeletedException
+            val details = if (requiresFreshSignIn) null else technicalDetailsFor(error)
             draftState.update { state ->
                 failCloudPostAuth(
                     state = state,
                     authAttemptId = authAttemptId,
-                    errorMessage = errorMessage,
+                    errorMessage = if (requiresFreshSignIn) boundSignInAgainMessage(error) else errorMessage,
                     errorTechnicalDetails = details,
-                    errorTechnicalDetailsReportId = technicalDetailsReportIdFor("cloud-post-auth-restore", details),
-                    recoveryErrorBlocked = false,
-                    postAuthResetAllowed = false
+                    errorTechnicalDetailsReportId = details?.let { technicalDetailsReportIdFor("cloud-post-auth-restore", it) },
+                    recoveryErrorBlocked = requiresFreshSignIn,
+                    postAuthResetAllowed = false,
+                    requiresFreshSignIn = requiresFreshSignIn
                 )
             }
         }
@@ -622,8 +636,8 @@ class CloudSignInViewModel(
     suspend fun retryPostAuth() {
         val currentAttemptId = draftState.value.authAttemptId
         when (val retryAction = draftState.value.retryAction) {
-            null -> Unit
-            is CloudPostAuthRetryAction.RestoreAcceptedSocialSignIn -> restoreAcceptedPostAuth(retryAction)
+            null, CloudPostAuthRetryAction.SignInAgain -> Unit
+            is CloudPostAuthRetryAction.RestoreAcceptedSignIn -> restoreAcceptedPostAuth(retryAction)
             is CloudPostAuthRetryAction.CompleteCloudLink -> {
                 if (retryAction.authAttemptId != currentAttemptId) {
                     return
@@ -940,6 +954,10 @@ class CloudSignInViewModel(
                         else -> AnalyticsAuthGuestUpgradeOutcome.SERVER_ERROR
                     }, signInStepSurface))
             }
+            if (error is BoundCloudSourceRecoveryRequiredException) {
+                publishVerifiedLinkContext(authAttemptId, error.linkContext, isSendingCode = false, isVerifyingCode = false)
+                return
+            }
             if (error is CloudGuestUpgradeDestinationUnavailableException) {
                 val retry = CloudPostAuthRetryAction.RefreshGuestUpgradeWorkspaces(
                     authAttemptId = authAttemptId,
@@ -965,7 +983,14 @@ class CloudSignInViewModel(
                 return
             }
             val recoveryError = error as? CloudCredentialRecoveryRequiredException
-            val errorPresentation = if (recoveryError != null) {
+            val requiresFreshSignIn = error is BoundCloudSignInReauthenticationRequiredException || error is BoundCloudAccountDeletedException
+            val errorPresentation = if (requiresFreshSignIn) {
+                CloudPostAuthErrorPresentation(
+                    message = boundSignInAgainMessage(error),
+                    technicalDetails = null,
+                    technicalDetailsReportId = null
+                )
+            } else if (recoveryError != null) {
                 CloudPostAuthErrorPresentation(
                     message = cloudPostAuthRecoveryExceptionMessage(error = recoveryError, strings = strings),
                     technicalDetails = null,
@@ -993,12 +1018,18 @@ class CloudSignInViewModel(
                     errorMessage = errorPresentation.message,
                     errorTechnicalDetails = errorPresentation.technicalDetails,
                     errorTechnicalDetailsReportId = errorPresentation.technicalDetailsReportId,
-                    recoveryErrorBlocked = recoveryError != null,
-                    postAuthResetAllowed = isInvalidCloudCredentialRecovery(error = recoveryError)
+                    recoveryErrorBlocked = recoveryError != null || requiresFreshSignIn,
+                    postAuthResetAllowed = isInvalidCloudCredentialRecovery(error = recoveryError),
+                    requiresFreshSignIn = requiresFreshSignIn
                 )
             }
         }
     }
+
+    private fun boundSignInAgainMessage(error: Exception): String = strings.get(
+        if (error is BoundCloudAccountDeletedException) R.string.settings_post_auth_bound_account_deleted
+        else R.string.settings_post_auth_bound_sign_in_again
+    )
 
     private suspend fun refreshGuestUpgradeWorkspaces(retry: CloudPostAuthRetryAction.RefreshGuestUpgradeWorkspaces) {
         val authAttemptId = retry.authAttemptId
@@ -1023,16 +1054,18 @@ class CloudSignInViewModel(
             failPostAuthCancellationIfStillProcessing(authAttemptId, errorMessage)
             throw error
         } catch (error: Exception) {
-            val details = technicalDetailsFor(error)
+            val requiresFreshSignIn = error is BoundCloudSignInReauthenticationRequiredException || error is BoundCloudAccountDeletedException
+            val details = if (requiresFreshSignIn) null else technicalDetailsFor(error)
             draftState.update { state ->
                 failCloudPostAuth(
                     state = state,
                     authAttemptId = authAttemptId,
-                    errorMessage = errorMessage,
+                    errorMessage = if (requiresFreshSignIn) boundSignInAgainMessage(error) else errorMessage,
                     errorTechnicalDetails = details,
-                    errorTechnicalDetailsReportId = technicalDetailsReportIdFor("cloud-post-auth-workspaces", details),
-                    recoveryErrorBlocked = false,
-                    postAuthResetAllowed = false
+                    errorTechnicalDetailsReportId = details?.let { technicalDetailsReportIdFor("cloud-post-auth-workspaces", it) },
+                    recoveryErrorBlocked = requiresFreshSignIn,
+                    postAuthResetAllowed = false,
+                    requiresFreshSignIn = requiresFreshSignIn
                 )
             }
         }

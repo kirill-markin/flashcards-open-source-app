@@ -3,12 +3,17 @@ package com.flashcardsopensourceapp.data.local.repository.cloudsync.guest
 import com.flashcardsopensourceapp.data.local.cloud.CardAdditionGuidePreference
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.cloud.FirstCardAdditionAccount
+import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
 import com.flashcardsopensourceapp.data.local.cloud.sync.SyncLocalStore
+import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.model.ai.StoredGuestAiSession
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfiguration
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
+import com.flashcardsopensourceapp.data.local.model.media.MediaTransferKind
+import com.flashcardsopensourceapp.data.local.model.media.MediaTransferStatus
+import com.flashcardsopensourceapp.data.local.model.media.managedMediaAssetIdsReferencedByCardText
 import com.flashcardsopensourceapp.data.local.repository.SyncBlockedException
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.isCloudIdentityConflictError
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.CloudSyncSession
@@ -102,4 +107,51 @@ internal suspend fun initializeBoundGuestCardAdditionGuide(
     val preference = remoteService.initializeGuestCardAdditionGuide(account.apiBaseUrl, guestToken, intent)
         ?: CardAdditionGuidePreference(null, null)
     preferencesStore.finishGuestCardAdditionGuideInitialization(account, intent, preference)
+}
+
+internal suspend fun requireReferencedGuestUploadsOnServer(
+    database: AppDatabase,
+    remoteService: CloudRemoteGateway,
+    guestSession: StoredGuestAiSession
+) {
+    val workspaceId = guestSession.workspaceId
+    val unresolvedStatuses = setOf(
+        MediaTransferStatus.QUEUED.wireKey,
+        MediaTransferStatus.IN_PROGRESS.wireKey,
+        MediaTransferStatus.FAILED.wireKey
+    )
+    val unresolvedUploads = database.mediaTransferDao().loadMediaTransfersForWorkspace(workspaceId)
+        .filter { it.kind == MediaTransferKind.UPLOAD.wireKey && it.status in unresolvedStatuses }
+        .groupBy { it.mediaAssetId }
+    if (unresolvedUploads.isEmpty()) return
+
+    val referencedIds = database.cardDao().loadCards(workspaceId)
+        .filter { it.deletedAtMillis == null }
+        .flatMapTo(mutableSetOf()) { managedMediaAssetIdsReferencedByCardText(it.frontText, it.backText) }
+    val localAssets = database.mediaAssetDao().loadMediaAssets(workspaceId).associateBy { it.mediaAssetId }
+    for (assetId in referencedIds.intersect(unresolvedUploads.keys)) {
+        val local = localAssets[assetId]
+        if (local?.deletedAtMillis != null) continue
+        val expectedHashes = local?.let { setOf(it.sha256) }
+            ?: unresolvedUploads.getValue(assetId).mapTo(mutableSetOf()) { it.sha256 }
+        val remote = try {
+            remoteService.loadMediaAssetDownloadUrl(
+                apiBaseUrl = guestSession.apiBaseUrl,
+                authorizationHeader = "Guest ${guestSession.guestToken}",
+                workspaceId = workspaceId,
+                mediaAssetId = assetId
+            ).mediaAsset
+        } catch (error: CloudRemoteException) {
+            if (error.statusCode != 404 || error.errorCode != "MEDIA_ASSET_NOT_FOUND") throw error
+            throw IllegalStateException(
+                "Wait for card images to upload, then retry the guest merge. " +
+                    "Remove or reattach an image if its upload has failed. Pending image: '$assetId'.",
+                error
+            )
+        }
+        check(remote.workspaceId == workspaceId && remote.mediaAssetId == assetId &&
+            remote.deletedAtMillis == null && remote.sha256 in expectedHashes) {
+            "Guest merge requires the uploaded image '$assetId' to match the local attachment. Reattach the image and retry."
+        }
+    }
 }

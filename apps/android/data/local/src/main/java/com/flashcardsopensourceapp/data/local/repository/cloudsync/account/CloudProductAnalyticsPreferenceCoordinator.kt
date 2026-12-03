@@ -167,6 +167,7 @@ internal class CloudProductAnalyticsPreferenceCoordinator(
             return resolveLinkedSessionLocked()
         }
 
+        if (preferencesStore.isGuestUpgradePreparationPending()) return null
         val guestSession: StoredGuestAiSession = loadAnalyticsGuestSessionOrNull() ?: return null
         return AccountContextSession(
             apiBaseUrl = guestSession.apiBaseUrl,

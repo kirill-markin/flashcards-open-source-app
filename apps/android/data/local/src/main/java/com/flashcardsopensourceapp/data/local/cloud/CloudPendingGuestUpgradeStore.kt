@@ -12,6 +12,8 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeMode
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeReconciliation
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfiguration
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfigurationMode
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudSuccessfulSignInHint
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceLinkContext
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceLinkSelection
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
 import com.flashcardsopensourceapp.data.local.model.cloud.StoredCloudCredentials
@@ -26,6 +28,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -40,10 +44,16 @@ internal class CloudPendingGuestUpgradeStore(
         return isGuestUpgradePending.map { pending -> pending ?: hasPendingGuestUpgrade() }
     }
 
-    fun loadPendingGuestUpgrade(): PendingGuestUpgradeState? {
+    fun loadPendingGuestUpgrade(): PendingGuestUpgradeState? = loadCheckpoint() as? PendingGuestUpgradeState
+
+    fun loadPreparation(): PendingGuestUpgradePreparation? = loadCheckpoint() as? PendingGuestUpgradePreparation
+
+    private fun loadCheckpoint(): GuestUpgradeCheckpoint? {
         val rawValue = credentialStore.load().pendingGuestUpgrade ?: return null
         return try {
-            decodePendingGuestUpgrade(rawValue = rawValue)
+            decodeGuestUpgradeCheckpoint(rawValue)
+        } catch (_: SerializationException) {
+            throw pendingGuestUpgradeRecoveryStateCorruptError(IllegalArgumentException("Invalid stored email sign-in hint."))
         } catch (error: JSONException) {
             throw pendingGuestUpgradeRecoveryStateCorruptError(cause = error)
         } catch (error: IllegalArgumentException) {
@@ -51,6 +61,16 @@ internal class CloudPendingGuestUpgradeStore(
         } catch (error: IllegalStateException) {
             throw pendingGuestUpgradeRecoveryStateCorruptError(cause = error)
         }
+    }
+
+    fun savePreparation(preparation: PendingGuestUpgradePreparation) {
+        credentialStore.update { secrets ->
+            check(secrets.pendingGuestUpgrade?.let(::decodeGuestUpgradeCheckpoint) !is PendingGuestUpgradeState) {
+                "Finish the selected guest upgrade before preparing another one."
+            }
+            secrets.copy(pendingGuestUpgrade = encodeGuestUpgradePreparation(preparation).toString())
+        }
+        isGuestUpgradePending.value = true
     }
 
     fun savePendingGuestUpgrade(pendingGuestUpgradeState: PendingGuestUpgradeState) {
@@ -62,11 +82,49 @@ internal class CloudPendingGuestUpgradeStore(
         isGuestUpgradePending.value = true
     }
 
+    fun saveRefreshedBoundGuestUpgrade(previous: PendingGuestUpgradeState, refreshed: PendingGuestUpgradeState) {
+        credentialStore.update { secrets ->
+            check(secrets.pendingGuestUpgrade?.let(::decodeGuestUpgradeCheckpoint) == previous) {
+                "The pending bound sign-in changed during credential refresh."
+            }
+            secrets.copy(
+                pendingGuestUpgrade = encodePendingGuestUpgrade(refreshed).toString(),
+                pendingSocialSignIn = socialAuthStore.refreshBoundGuestUpgradeAttempt(secrets, previous, refreshed.credentials)
+            )
+        }
+    }
+
     fun stagePendingGuestUpgrade(upgrade: PendingGuestUpgradeState, socialAttemptId: String?) {
         credentialStore.update { secrets ->
+            val previous = secrets.pendingGuestUpgrade?.let(::decodeGuestUpgradeCheckpoint)
+            if (previous is PendingGuestUpgradeState && previous.boundCloudLink != null) {
+                val link = requireNotNull(upgrade.boundCloudLink)
+                check(previous.boundCloudLink.selectionReleased && !previous.requiresReauthentication &&
+                    previous.configuration == upgrade.configuration && previous.guestSession == upgrade.guestSession &&
+                    previous.credentials == upgrade.credentials && previous.selectedSocialAttemptId == socialAttemptId &&
+                    previous.boundCloudLink.sourceWorkspaceId == link.sourceWorkspaceId &&
+                    previous.boundCloudLink.installationId == link.installationId) {
+                    "Resume the original verified guest sign-in before selecting its workspace."
+                }
+            }
+            if (previous is PendingGuestUpgradePreparation) {
+                check(previous.configuration == upgrade.configuration && previous.guestSession == upgrade.guestSession &&
+                    previous.credentials == upgrade.credentials && previous.socialAttemptId == socialAttemptId &&
+                    previous.account == PreparedGuestUpgradeAccount(upgrade.accountSnapshot.userId, upgrade.guestUpgradeMode) &&
+                    (upgrade.boundCloudLink == null || upgrade.boundCloudLink.sourceWorkspaceId == previous.sourceWorkspaceId &&
+                        upgrade.boundCloudLink.installationId == previous.installationId)) {
+                    "Guest upgrade selection must match the verified preparation."
+                }
+            }
+            val previousLink = (previous as? PendingGuestUpgradeState)?.boundCloudLink
+            val supersededAttempt = previousLink?.takeIf { it.selectionReleased }?.socialAttemptId
             secrets.copy(
                 pendingGuestUpgrade = encodePendingGuestUpgrade(pendingGuestUpgradeState = upgrade).toString(),
-                pendingSocialSignIn = socialAuthStore.stageGuestUpgradeSelection(secrets, socialAttemptId, upgrade.selection)
+                pendingSocialSignIn = if (socialAttemptId == null && supersededAttempt != null) {
+                    socialAuthStore.withoutGuestUpgradeAttempt(secrets, supersededAttempt)
+                } else {
+                    socialAuthStore.stageGuestUpgradeSelection(secrets, socialAttemptId, upgrade)
+                }
             )
         }
         isGuestUpgradePending.value = true
@@ -76,10 +134,49 @@ internal class CloudPendingGuestUpgradeStore(
         credentialStore.update { secrets ->
             secrets.copy(
                 pendingGuestUpgrade = null,
-                pendingSocialSignIn = socialAuthStore.rejectGuestUpgradeSelection(secrets, upgrade, workspaceId)
+                pendingSocialSignIn = socialAuthStore.releaseGuestUpgradeSelection(secrets, upgrade, workspaceId)
             )
         }
         isGuestUpgradePending.value = false
+    }
+
+    fun releaseBoundGuestUpgradeSelection(upgrade: PendingGuestUpgradeState): PendingGuestUpgradeState {
+        val link = requireNotNull(upgrade.boundCloudLink)
+        val released = upgrade.copy(boundCloudLink = link.copy(sourceConfirmed = false, selectionReleased = true))
+        credentialStore.update { secrets ->
+            secrets.copy(
+                pendingGuestUpgrade = encodePendingGuestUpgrade(released).toString(),
+                pendingSocialSignIn = socialAuthStore.releaseGuestUpgradeSelection(secrets, upgrade, link.sourceWorkspaceId)
+            )
+        }
+        return released
+    }
+
+    fun reauthenticateSelectedGuestUpgrade(
+        previous: PendingGuestUpgradeState,
+        updated: PendingGuestUpgradeState,
+        context: CloudWorkspaceLinkContext,
+        emailSession: PendingCloudEmailSignIn?
+    ) {
+        credentialStore.update { secrets ->
+            check(secrets.pendingGuestUpgrade?.let(::decodeGuestUpgradeCheckpoint) == previous) {
+                "The selected guest upgrade changed during sign-in."
+            }
+            val attemptId = updated.selectedSocialAttemptId
+            val previousAttemptId = previous.selectedSocialAttemptId
+            val socialSignIn = if (attemptId != null) {
+                socialAuthStore.reauthenticateGuestUpgradeAttempt(secrets, attemptId, updated, context)
+            } else if (previousAttemptId != null) {
+                socialAuthStore.withoutGuestUpgradeAttempt(secrets, previousAttemptId)
+            } else {
+                secrets.pendingSocialSignIn
+            }
+            secrets.copy(
+                pendingGuestUpgrade = encodePendingGuestUpgrade(updated).toString(),
+                pendingSocialSignIn = socialSignIn,
+                pendingEmailSignIn = emailSession?.let { Json.encodeToString(it) }
+            )
+        }
     }
 
     fun clearPendingGuestUpgrade() {
@@ -100,6 +197,45 @@ internal class CloudPendingGuestUpgradeStore(
     }
 }
 
+internal data class PendingBoundCloudLink(
+    val installationId: String,
+    val sourceWorkspaceId: String,
+    val socialAttemptId: String?,
+    val sourceConfirmed: Boolean,
+    val selectionReleased: Boolean,
+    val requiresReauthentication: Boolean
+)
+
+internal data class PendingGuestMergeLink(
+    val installationId: String,
+    val sourceWorkspaceId: String,
+    val socialAttemptId: String?,
+    val requiresReauthentication: Boolean
+)
+
+internal sealed interface GuestUpgradeCheckpoint
+
+internal data class PreparedGuestUpgradeAccount(val userId: String, val mode: CloudGuestUpgradeMode)
+
+internal data class PendingGuestUpgradePreparation(
+    val configuration: CloudServiceConfiguration,
+    val installationId: String,
+    val sourceWorkspaceId: String,
+    val guestSession: StoredGuestAiSession,
+    val credentials: StoredCloudCredentials,
+    val socialAttemptId: String?,
+    val emailHint: CloudSuccessfulSignInHint?,
+    val readyToPrepare: Boolean,
+    val account: PreparedGuestUpgradeAccount?,
+    val requiresReauthentication: Boolean
+) : GuestUpgradeCheckpoint {
+    init {
+        require(account == null || readyToPrepare)
+        require(account == null || (account.mode == CloudGuestUpgradeMode.BOUND) == (account.userId == guestSession.userId))
+        require(socialAttemptId == null || emailHint == null)
+    }
+}
+
 internal data class PendingGuestUpgradeState(
     val configuration: CloudServiceConfiguration,
     val credentials: StoredCloudCredentials,
@@ -107,14 +243,70 @@ internal data class PendingGuestUpgradeState(
     val guestSession: StoredGuestAiSession,
     val guestUpgradeMode: CloudGuestUpgradeMode,
     val selection: CloudWorkspaceLinkSelection,
-    val completion: CloudGuestUpgradeCompletion?
-) {
+    val completion: CloudGuestUpgradeCompletion?,
+    val boundCloudLink: PendingBoundCloudLink?,
+    val mergeLink: PendingGuestMergeLink? = null
+) : GuestUpgradeCheckpoint {
+    val requiresReauthentication: Boolean
+        get() = boundCloudLink?.requiresReauthentication == true ||
+            mergeLink?.requiresReauthentication == true
+
+    val selectedSocialAttemptId: String?
+        get() = boundCloudLink?.socialAttemptId ?: mergeLink?.socialAttemptId
+
     init {
+        require(mergeLink == null || guestUpgradeMode == CloudGuestUpgradeMode.MERGE_REQUIRED)
+        if (boundCloudLink != null) {
+            require(guestUpgradeMode == CloudGuestUpgradeMode.BOUND && accountSnapshot.userId == guestSession.userId &&
+                completion != null && completion.reconciliation == null &&
+                boundCloudLink.sourceWorkspaceId == guestSession.workspaceId &&
+                (!boundCloudLink.selectionReleased || !boundCloudLink.sourceConfirmed) &&
+                (boundCloudLink.selectionReleased || (completion.workspace.workspaceId == boundCloudLink.sourceWorkspaceId &&
+                    selection == CloudWorkspaceLinkSelection.Existing(boundCloudLink.sourceWorkspaceId)))) {
+                "Pending bound sign-in requires the verified guest account and its selected workspace."
+            }
+        }
         require(selection !is CloudWorkspaceLinkSelection.Existing || !selection.discardDemoOnly ||
             (guestUpgradeMode == CloudGuestUpgradeMode.MERGE_REQUIRED && selection.workspaceId.isNotBlank())) {
             "Pending demo-only disposal requires a merge-required upgrade with an existing destination."
         }
     }
+}
+
+private fun decodeGuestUpgradeCheckpoint(rawValue: String): GuestUpgradeCheckpoint {
+    val json = JSONObject(rawValue)
+    if (!json.has("preparation")) return decodePendingGuestUpgrade(json)
+    val preparation = json.getJSONObject("preparation")
+    return PendingGuestUpgradePreparation(
+        configuration = decodeConfiguration(preparation.getJSONObject("configuration")),
+        installationId = preparation.getString("installationId"),
+        sourceWorkspaceId = preparation.getString("sourceWorkspaceId"),
+        guestSession = decodeGuestSession(preparation.getJSONObject("guestSession")),
+        credentials = decodeCredentials(preparation.getJSONObject("credentials")),
+        socialAttemptId = preparation.getNullableString("socialAttemptId"),
+        emailHint = preparation.getNullableString("emailHint")?.let { Json.decodeFromString<CloudSuccessfulSignInHint>(it) },
+        readyToPrepare = preparation.getBoolean("readyToPrepare"),
+        account = if (preparation.isNull("account")) null else preparation.getJSONObject("account").let {
+            PreparedGuestUpgradeAccount(it.getString("userId"), CloudGuestUpgradeMode.valueOf(it.getString("mode")))
+        },
+        requiresReauthentication = preparation.getBoolean("requiresReauthentication")
+    )
+}
+
+private fun encodeGuestUpgradePreparation(preparation: PendingGuestUpgradePreparation): JSONObject {
+    return JSONObject().put("preparation", JSONObject()
+        .put("configuration", encodeConfiguration(preparation.configuration))
+        .put("installationId", preparation.installationId)
+        .put("sourceWorkspaceId", preparation.sourceWorkspaceId)
+        .put("guestSession", encodeGuestSession(preparation.guestSession))
+        .put("credentials", encodeCredentials(preparation.credentials))
+        .putNullableString("socialAttemptId", preparation.socialAttemptId)
+        .putNullableString("emailHint", preparation.emailHint?.let { Json.encodeToString(it) })
+        .put("readyToPrepare", preparation.readyToPrepare)
+        .put("account", preparation.account?.let {
+            JSONObject().put("userId", it.userId).put("mode", it.mode.name)
+        } ?: JSONObject.NULL)
+        .put("requiresReauthentication", preparation.requiresReauthentication))
 }
 
 private fun encodePendingGuestUpgrade(pendingGuestUpgradeState: PendingGuestUpgradeState): JSONObject {
@@ -134,11 +326,26 @@ private fun encodePendingGuestUpgrade(pendingGuestUpgradeState: PendingGuestUpgr
             encodeGuestUpgradeCompletion(completion = completion)
         )
     }
+    pendingGuestUpgradeState.boundCloudLink?.let { link ->
+        jsonObject.put("boundCloudLink", JSONObject()
+            .put("installationId", link.installationId)
+            .put("sourceWorkspaceId", link.sourceWorkspaceId)
+            .putNullableString("socialAttemptId", link.socialAttemptId)
+            .put("sourceConfirmed", link.sourceConfirmed)
+            .put("selectionReleased", link.selectionReleased)
+            .put("requiresReauthentication", link.requiresReauthentication))
+    }
+    pendingGuestUpgradeState.mergeLink?.let { link ->
+        jsonObject.put("mergeLink", JSONObject()
+            .put("installationId", link.installationId)
+            .put("sourceWorkspaceId", link.sourceWorkspaceId)
+            .putNullableString("socialAttemptId", link.socialAttemptId)
+            .put("requiresReauthentication", link.requiresReauthentication))
+    }
     return jsonObject
 }
 
-private fun decodePendingGuestUpgrade(rawValue: String): PendingGuestUpgradeState {
-    val jsonObject = JSONObject(rawValue)
+private fun decodePendingGuestUpgrade(jsonObject: JSONObject): PendingGuestUpgradeState {
     return PendingGuestUpgradeState(
         configuration = decodeConfiguration(jsonObject = jsonObject.getJSONObject("configuration")),
         credentials = decodeCredentials(jsonObject = jsonObject.getJSONObject("credentials")),
@@ -146,7 +353,31 @@ private fun decodePendingGuestUpgrade(rawValue: String): PendingGuestUpgradeStat
         guestSession = decodeGuestSession(jsonObject = jsonObject.getJSONObject("guestSession")),
         guestUpgradeMode = CloudGuestUpgradeMode.valueOf(jsonObject.getString("guestUpgradeMode")),
         selection = decodeWorkspaceLinkSelection(jsonObject = jsonObject.getJSONObject("selection")),
-        completion = decodeNullableGuestUpgradeCompletion(jsonObject = jsonObject)
+        completion = decodeNullableGuestUpgradeCompletion(jsonObject = jsonObject),
+        boundCloudLink = if (!jsonObject.has("boundCloudLink")) null else jsonObject.getJSONObject("boundCloudLink").let { link ->
+            val sourceId = link.getString("sourceWorkspaceId")
+            val oldRecovery = link.getNullableString("recovery")
+            val selectedSource = decodeWorkspaceLinkSelection(jsonObject.getJSONObject("selection")) ==
+                CloudWorkspaceLinkSelection.Existing(sourceId)
+            val released = !selectedSource || link.optBoolean("selectionReleased") ||
+                oldRecovery != null && oldRecovery != "REAUTHENTICATE"
+            PendingBoundCloudLink(
+                installationId = link.getString("installationId"),
+                sourceWorkspaceId = sourceId,
+                socialAttemptId = link.getNullableString("socialAttemptId"),
+                sourceConfirmed = !released && (link.optBoolean("sourceConfirmed") || !link.isNull("remoteWorkspaceIsEmpty")),
+                selectionReleased = released,
+                requiresReauthentication = link.optBoolean("requiresReauthentication") || oldRecovery == "REAUTHENTICATE"
+            )
+        },
+        mergeLink = if (!jsonObject.has("mergeLink")) null else jsonObject.getJSONObject("mergeLink").let { link ->
+            PendingGuestMergeLink(
+                installationId = link.getString("installationId"),
+                sourceWorkspaceId = link.getString("sourceWorkspaceId"),
+                socialAttemptId = link.getNullableString("socialAttemptId"),
+                requiresReauthentication = link.getBoolean("requiresReauthentication")
+            )
+        }
     )
 }
 

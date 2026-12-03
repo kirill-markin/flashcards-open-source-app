@@ -6,6 +6,7 @@ import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
 import com.flashcardsopensourceapp.data.local.cloud.sync.SyncLocalStore
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.model.cloud.AccountDeletionState
+import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudSignInReauthenticationRequiredException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeDestinationUnavailableException
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.resumePendingGuestUpgradeRecoveryIfNeeded
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.AuthenticatedCloudSession
@@ -13,6 +14,8 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.Cloud
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudSessionProvider
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.isRemoteAccountDeletedError
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private const val accountDeletionConfirmationTextForCloudApi: String = "delete my account"
 
@@ -38,9 +41,14 @@ internal class CloudAccountDeletionCoordinator(
 
     suspend fun resumePendingAccountDeletionIfNeeded() {
         operationCoordinator.runExclusive {
+            if (withContext(Dispatchers.IO) { preferencesStore.loadPendingGuestUpgrade()?.boundCloudLink != null }) {
+                return@runExclusive
+            }
             try {
                 resumePendingGuestUpgradeIfNeeded()
             } catch (_: CloudGuestUpgradeDestinationUnavailableException) {
+                return@runExclusive
+            } catch (_: BoundCloudSignInReauthenticationRequiredException) {
                 return@runExclusive
             }
             if (preferencesStore.currentAccountDeletionState() == AccountDeletionState.Hidden) {
@@ -126,6 +134,7 @@ internal class CloudAccountDeletionCoordinator(
             remoteService = remoteService,
             syncLocalStore = syncLocalStore,
             guestSessionStore = guestSessionStore,
+            resetCoordinator = resetCoordinator,
             appVersion = appVersion,
             onGuestCompletionStarted = {},
             onGuestCompletionFinished = {}

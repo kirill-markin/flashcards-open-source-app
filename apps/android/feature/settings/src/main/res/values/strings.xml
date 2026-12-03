@@ -731,6 +731,10 @@
     <string name="settings_post_auth_linked_recovery_blocked">Sign in with the original cloud account and workspace to reconnect preserved local data.</string>
     <string name="settings_post_auth_guest_local_recovery_required">Guest credentials are missing on this device. Local data is preserved for recovery in a linked workspace.</string>
     <string name="settings_post_auth_pending_guest_upgrade_recovery_required">Account upgrade recovery is pending. Reopen the app to finish recovery before signing in again.</string>
+    <string name="settings_post_auth_bound_keep_local_workspace">Your original cloud workspace is unavailable. You can still study and edit your cards on this device.</string>
+    <string name="settings_post_auth_bound_account_deleted">Your cloud account was deleted. Your cards are still on this device. Sign in to connect a cloud account.</string>
+    <string name="settings_post_auth_open_local_cards">Open local cards</string>
+    <string name="settings_post_auth_bound_sign_in_again">Go back and sign in again with the same account to finish linking. Your local cards are still available.</string>
     <string name="settings_post_auth_invalid_recovery_state">Cloud recovery data on this device is invalid. Reset cloud identity or sign in again after clearing recovery.</string>
     <string name="settings_post_auth_reset_cloud_identity_button">Reset cloud identity</string>
     <string name="settings_post_auth_invalid_recovery_state_cleared_message">Cloud recovery state was reset. Sign in again to continue.</string>

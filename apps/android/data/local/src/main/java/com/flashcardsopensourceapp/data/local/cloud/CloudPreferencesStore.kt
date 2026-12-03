@@ -12,11 +12,13 @@ import com.flashcardsopensourceapp.data.local.database.entities.CardAdditionGuid
 import com.flashcardsopensourceapp.data.local.database.entities.CardAdditionGuideSettingsAttempt
 import com.flashcardsopensourceapp.data.local.cloud.sync.LocalOutboxWriteGate
 import com.flashcardsopensourceapp.data.local.cloud.sync.LocalOutboxWritesBlockedException
+import com.flashcardsopensourceapp.data.local.cloud.sync.guideCreateRows
 import com.flashcardsopensourceapp.data.local.cloud.wire.putNullableString
 import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudBoolean
 import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudInt
 import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudString
 import com.flashcardsopensourceapp.data.local.model.cloud.AccountDeletionState
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeMode
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCardMaintenanceAttempt
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryReason
@@ -25,6 +27,7 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudEntitlement
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfiguration
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfigurationMode
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceLinkContext
 import com.flashcardsopensourceapp.data.local.model.cloud.StoredCloudCredentials
 import com.flashcardsopensourceapp.data.local.model.cloud.makeCustomCloudServiceConfiguration
 import com.flashcardsopensourceapp.data.local.model.cloud.makeOfficialCloudServiceConfiguration
@@ -128,7 +131,11 @@ class CloudPreferencesStore(
     private val serverConfigurationState = MutableStateFlow(loadServerConfiguration())
     private val cloudCredentialRecoveryStateJson = MutableStateFlow(loadCloudCredentialRecoveryStateJsonFromPreferences())
     private val firstReviewOnboardingDeliveryGate = Mutex()
-    private val localOutboxWriteGate = LocalOutboxWriteGate(hasPendingGuestUpgrade = ::hasPendingGuestUpgrade)
+    private val localOutboxWriteGate = LocalOutboxWriteGate(hasPendingGuestUpgrade = {
+        withContext(Dispatchers.IO) {
+            loadPendingGuestUpgrade()?.let { it.boundCloudLink == null } == true
+        }
+    })
 
     fun observeCloudSettings(): StateFlow<CloudSettings> {
         return cloudSettingsState.asStateFlow()
@@ -353,6 +360,21 @@ class CloudPreferencesStore(
     internal fun ownsPendingCardAddition(owner: String?): Boolean {
         val onboarding = firstCardAdditionStore.current()
         return onboarding.owner == firstCardAdditionOwner() && onboarding.ownsAddition(owner)
+    }
+
+    internal suspend fun hasOfflineCardAdditionGuideEvidence(workspaceId: String): Boolean {
+        val settings = currentCloudSettings()
+        val owner = localGuestCardAdditionOwner(currentServerConfiguration().apiBaseUrl, settings.installationId)
+        val onboarding = firstCardAdditionStore.current()
+        if (settings.cloudState != CloudAccountState.DISCONNECTED || settings.activeWorkspaceId != workspaceId ||
+            onboarding.owner != owner
+        ) return false
+        if (onboarding.offlineIntent != null) return true
+
+        val pendingCreates = database.outboxDao().loadPendingCardAdditions().filter {
+            it.workspaceId == workspaceId
+        }.guideCreateRows(setOf(owner))
+        return pendingCreates.isNotEmpty() && onboarding.completionWithPendingAdditions(pendingCreates, null) == true
     }
 
     @Synchronized
@@ -670,9 +692,28 @@ class CloudPreferencesStore(
         return pendingGuestUpgradeStore.loadPendingGuestUpgrade()
     }
 
+    internal fun loadGuestUpgradePreparation(): PendingGuestUpgradePreparation? =
+        pendingGuestUpgradeStore.loadPreparation()
+
+    suspend fun isGuestUpgradePreparationPending(): Boolean =
+        withContext(Dispatchers.IO) { loadGuestUpgradePreparation() != null }
+
+    internal fun saveGuestUpgradePreparation(preparation: PendingGuestUpgradePreparation) {
+        pendingGuestUpgradeStore.savePreparation(preparation)
+    }
+
+    internal fun shouldPauseGuestNetwork(): Boolean {
+        val preparation = loadGuestUpgradePreparation()
+        return if (preparation != null) preparation.account?.mode != CloudGuestUpgradeMode.MERGE_REQUIRED
+        else loadPendingGuestUpgrade()?.boundCloudLink != null
+    }
+
     internal fun savePendingGuestUpgrade(pendingGuestUpgradeState: PendingGuestUpgradeState) {
         pendingGuestUpgradeStore.savePendingGuestUpgrade(pendingGuestUpgradeState = pendingGuestUpgradeState)
     }
+
+    internal fun saveRefreshedBoundGuestUpgrade(previous: PendingGuestUpgradeState, refreshed: PendingGuestUpgradeState) =
+        pendingGuestUpgradeStore.saveRefreshedBoundGuestUpgrade(previous, refreshed)
 
     internal fun stagePendingGuestUpgrade(upgrade: PendingGuestUpgradeState, socialAttemptId: String?) {
         pendingGuestUpgradeStore.stagePendingGuestUpgrade(upgrade = upgrade, socialAttemptId = socialAttemptId)
@@ -681,6 +722,16 @@ class CloudPreferencesStore(
     internal fun rejectGuestUpgradeDestination(upgrade: PendingGuestUpgradeState, workspaceId: String) {
         pendingGuestUpgradeStore.rejectGuestUpgradeDestination(upgrade = upgrade, workspaceId = workspaceId)
     }
+
+    internal fun reauthenticateSelectedGuestUpgrade(
+        previous: PendingGuestUpgradeState,
+        updated: PendingGuestUpgradeState,
+        context: CloudWorkspaceLinkContext,
+        emailSession: PendingCloudEmailSignIn?
+    ) = pendingGuestUpgradeStore.reauthenticateSelectedGuestUpgrade(previous, updated, context, emailSession)
+
+    internal fun releaseBoundGuestUpgradeSelection(upgrade: PendingGuestUpgradeState): PendingGuestUpgradeState =
+        pendingGuestUpgradeStore.releaseBoundGuestUpgradeSelection(upgrade)
 
     internal fun clearPendingGuestUpgrade() {
         pendingGuestUpgradeStore.clearPendingGuestUpgrade()

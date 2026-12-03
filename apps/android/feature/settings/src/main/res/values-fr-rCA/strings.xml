@@ -22,4 +22,7 @@
     <string name="settings_first_card_addition_completed">Guide de création de la première carte terminé</string>
     <string name="settings_first_card_addition_body">Désactivez cette option pour revoir le guide quand aucune carte ne reste à réviser.</string>
     <string name="settings_first_card_addition_update_failed">Impossible d’enregistrer le réglage du guide de création de la première carte. Réessayez.</string>
+    <string name="settings_post_auth_bound_keep_local_workspace">Votre espace de travail infonuagique d’origine est indisponible. Vous pouvez toujours réviser et modifier vos cartes sur cet appareil.</string>
+    <string name="settings_post_auth_bound_account_deleted">Votre compte infonuagique a été supprimé. Vos cartes sont encore sur cet appareil. Connectez-vous pour associer un compte infonuagique.</string>
+    <string name="settings_post_auth_open_local_cards">Ouvrir les cartes locales</string>
 </resources>

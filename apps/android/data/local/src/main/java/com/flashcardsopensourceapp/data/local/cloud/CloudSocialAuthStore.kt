@@ -1,5 +1,6 @@
 package com.flashcardsopensourceapp.data.local.cloud
 
+import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudSourceRecovery
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAppleBrowserReturn
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAppleBrowserStatus
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudPendingSocialSignIn
@@ -96,6 +97,7 @@ internal data class PendingCloudSocialSignIn(
         val context = requireNotNull(preparedContext)
         return copy(
             workspaceSelection = null,
+            linkingWorkspace = null,
             preparedContext = context.copy(
                 demoOnlyDestinationWorkspaceId = null,
                 unavailableGuestUpgradeWorkspaceId = workspaceId
@@ -153,13 +155,56 @@ internal class CloudSocialAuthStore(private val credentialStore: CloudCredential
         }
     }
 
+    fun refreshBoundGuestUpgradeAttempt(
+        secrets: CloudCredentialSecrets,
+        upgrade: PendingGuestUpgradeState,
+        credentials: StoredCloudCredentials
+    ): String? {
+        val encoded = secrets.pendingSocialSignIn ?: return null
+        val pending = decodePending(encoded)
+        val link = requireNotNull(upgrade.boundCloudLink)
+        if (pending.localId != link.socialAttemptId || pending.acceptedUserId != upgrade.accountSnapshot.userId ||
+            pending.configuration != upgrade.configuration || pending.installationId != link.installationId
+        ) return encoded
+        val accepted = requireNotNull(pending.acceptedSession)
+        val context = requireNotNull(pending.preparedContext)
+        return Json.encodeToString(pending.copy(
+            acceptedSession = accepted.copy(credentials = credentials),
+            preparedContext = context.copy(credentials = credentials)
+        ))
+    }
+
+    fun reauthenticateGuestUpgradeAttempt(
+        secrets: CloudCredentialSecrets,
+        attemptId: String,
+        upgrade: PendingGuestUpgradeState,
+        context: CloudWorkspaceLinkContext
+    ): String {
+        val pending = requireNotNull(secrets.pendingSocialSignIn?.let(::decodePending))
+        val accepted = requireNotNull(pending.acceptedSession)
+        check(pending.localId == attemptId && pending.configuration == upgrade.configuration &&
+            pending.originalReauthenticationBinding == null && accepted.credentials == upgrade.credentials &&
+            (pending.acceptedUserId == null || pending.acceptedUserId == upgrade.accountSnapshot.userId)) {
+            "The selected guest upgrade requires a freshly accepted social sign-in."
+        }
+        return Json.encodeToString(pending.copy(
+            acceptedUserId = upgrade.accountSnapshot.userId,
+            guestBinding = CloudSocialGuestBinding(upgrade.guestSession.userId, upgrade.guestSession.workspaceId),
+            preparedContext = context,
+            workspaceSelection = context.retainedGuestUpgradeSelection,
+            linkingWorkspace = upgrade.boundCloudLink?.takeUnless { it.selectionReleased }
+                ?.let { requireNotNull(upgrade.completion).workspace }
+        ))
+    }
+
     fun retainCompletedGuestUpgrade(
         installationId: String,
         upgrade: PendingGuestUpgradeState,
         workspace: CloudWorkspaceSummary
     ) {
         val pending = loadPending() ?: return
-        if (pending.installationId != installationId || pending.configuration != upgrade.configuration ||
+        if (((upgrade.boundCloudLink != null || upgrade.mergeLink != null) && pending.localId != upgrade.selectedSocialAttemptId) ||
+            pending.installationId != installationId || pending.configuration != upgrade.configuration ||
             pending.acceptedUserId != upgrade.accountSnapshot.userId ||
             pending.guestBinding != CloudSocialGuestBinding(upgrade.guestSession.userId, upgrade.guestSession.workspaceId) ||
             pending.preparedContext?.guestUpgradeMode != upgrade.guestUpgradeMode ||
@@ -174,17 +219,29 @@ internal class CloudSocialAuthStore(private val credentialStore: CloudCredential
     fun stageGuestUpgradeSelection(
         secrets: CloudCredentialSecrets,
         socialAttemptId: String?,
-        selection: CloudWorkspaceLinkSelection
+        upgrade: PendingGuestUpgradeState
     ): String? {
         if (socialAttemptId == null) return secrets.pendingSocialSignIn
         val pending = requireNotNull(secrets.pendingSocialSignIn?.let(::decodePending))
         check(pending.localId == socialAttemptId && pending.acceptedSession != null) {
             "Guest upgrade requires its accepted social sign-in."
         }
-        return Json.encodeToString(pending.copy(workspaceSelection = selection))
+        val boundLink = upgrade.boundCloudLink ?: return Json.encodeToString(pending.copy(workspaceSelection = upgrade.selection))
+        val selected = requireNotNull(upgrade.completion).workspace
+        check(pending.installationId == boundLink.installationId && pending.configuration == upgrade.configuration &&
+            pending.acceptedUserId == upgrade.accountSnapshot.userId &&
+            pending.acceptedSession.credentials == upgrade.credentials &&
+            pending.guestBinding == CloudSocialGuestBinding(upgrade.guestSession.userId, upgrade.guestSession.workspaceId) &&
+            pending.preparedContext?.guestUpgradeMode == upgrade.guestUpgradeMode &&
+            (pending.workspaceSelection == null || pending.workspaceSelection == upgrade.selection) &&
+            (pending.linkingWorkspace == null || pending.linkingWorkspace.workspaceId == selected.workspaceId) &&
+            pending.originalReauthenticationBinding == null) {
+            "Bound sign-in requires the matching accepted social account, guest and workspace."
+        }
+        return Json.encodeToString(pending.copy(workspaceSelection = upgrade.selection, linkingWorkspace = selected))
     }
 
-    fun rejectGuestUpgradeSelection(
+    fun releaseGuestUpgradeSelection(
         secrets: CloudCredentialSecrets,
         upgrade: PendingGuestUpgradeState,
         workspaceId: String
@@ -192,7 +249,10 @@ internal class CloudSocialAuthStore(private val credentialStore: CloudCredential
         val encoded = secrets.pendingSocialSignIn ?: return null
         val pending = decodePending(encoded)
         val context = pending.preparedContext
-        if (pending.configuration != upgrade.configuration ||
+        val boundLink = upgrade.boundCloudLink
+        if ((boundLink != null && (pending.localId != boundLink.socialAttemptId ||
+                pending.installationId != boundLink.installationId || pending.linkingWorkspace?.workspaceId != workspaceId)) ||
+            pending.configuration != upgrade.configuration ||
             pending.acceptedUserId != upgrade.accountSnapshot.userId ||
             pending.guestBinding != CloudSocialGuestBinding(upgrade.guestSession.userId, upgrade.guestSession.workspaceId) ||
             pending.workspaceSelection != upgrade.selection || context?.guestUpgradeMode != upgrade.guestUpgradeMode ||
@@ -200,11 +260,24 @@ internal class CloudSocialAuthStore(private val credentialStore: CloudCredential
             return encoded
         }
         val accepted = requireNotNull(pending.acceptedSession)
-        val reselecting = pending.withRejectedGuestUpgradeDestination(workspaceId)
-        return Json.encodeToString(reselecting.copy(
+        return Json.encodeToString(pending.copy(
+            workspaceSelection = null,
+            linkingWorkspace = null,
             acceptedSession = accepted.copy(credentials = upgrade.credentials),
-            preparedContext = reselecting.preparedContext?.copy(credentials = upgrade.credentials)
+            preparedContext = context.copy(
+                credentials = upgrade.credentials,
+                demoOnlyDestinationWorkspaceId = null,
+                workspaces = if (boundLink != null) emptyList() else context.workspaces,
+                preferredWorkspaceId = if (boundLink != null) null else context.preferredWorkspaceId,
+                unavailableGuestUpgradeWorkspaceId = workspaceId.takeIf { boundLink == null },
+                boundSourceRecovery = BoundCloudSourceRecovery.KEEP_LOCAL_WORKSPACE.takeIf { boundLink != null },
+                retainedGuestUpgradeSelection = null
+            )
         ))
+    }
+
+    fun withoutGuestUpgradeAttempt(secrets: CloudCredentialSecrets, attempt: String): String? {
+        return secrets.pendingSocialSignIn?.takeUnless { decodePending(it).localId == attempt }
     }
 
     fun clearRejectedDemoOnlyUpgrade(upgrade: PendingGuestUpgradeState) {

@@ -12,6 +12,7 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.media.MediaAssetDownloadUrl
 import com.flashcardsopensourceapp.data.local.model.media.normalizeMediaSha256
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.account.CloudIdentityResetCoordinator
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.loadActiveGuestSessionForNetworkOrNull
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.loadActiveGuestSessionOrNull
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.AuthenticatedCloudSession
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudOperationCoordinator
@@ -314,8 +315,25 @@ class CloudReviewMediaAssetDownloadUrlLoader(
 
             CloudAccountState.GUEST -> {
                 val configuration: CloudServiceConfiguration = preferencesStore.currentServerConfiguration()
+                val pending = withContext(Dispatchers.IO) { preferencesStore.loadPendingGuestUpgrade() }
+                pending?.boundCloudLink?.let { boundLink ->
+                    check(boundLink.installationId == cloudSettings.installationId &&
+                        pending.configuration == configuration && boundLink.sourceWorkspaceId == workspaceId &&
+                        pending.guestSession.workspaceId == workspaceId &&
+                        (cloudSettings.linkedWorkspaceId == null || cloudSettings.linkedWorkspaceId == workspaceId) &&
+                        (cloudSettings.linkedUserId == null || cloudSettings.linkedUserId == pending.accountSnapshot.userId)) {
+                        "The local media workspace changed during bound sign-in."
+                    }
+                    check(loadActiveGuestSessionOrNull(preferencesStore, guestSessionStore, configuration) == pending.guestSession) {
+                        "The verified guest session for local media changed during bound sign-in."
+                    }
+                    check(!boundLink.requiresReauthentication) {
+                        "Sign in again before downloading cloud media for this workspace."
+                    }
+                    return ReviewMediaCloudSession(configuration.apiBaseUrl, "Bearer ${pending.credentials.idToken}")
+                }
                 val guestSession: StoredGuestAiSession = requireNotNull(
-                    loadActiveGuestSessionOrNull(
+                    loadActiveGuestSessionForNetworkOrNull(
                         preferencesStore = preferencesStore,
                         guestSessionStore = guestSessionStore,
                         configuration = configuration

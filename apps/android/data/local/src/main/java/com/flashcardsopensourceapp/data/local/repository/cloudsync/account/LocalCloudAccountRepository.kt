@@ -62,6 +62,7 @@ import com.flashcardsopensourceapp.data.local.model.workspace.WorkspacePackageIm
 import com.flashcardsopensourceapp.data.local.model.workspace.WorkspacePackageImportPreview
 import com.flashcardsopensourceapp.data.local.repository.CloudAccountRepository
 import com.flashcardsopensourceapp.data.local.repository.FirstReviewOnboardingPushPendingException
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.CloudGuestSessionCoordinator
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.loadActiveGuestSessionOrNull
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.progress.CloudProgressRemoteReader
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudOperationCoordinator
@@ -86,6 +87,7 @@ class LocalCloudAccountRepository(
     private val operationCoordinator: CloudOperationCoordinator,
     private val resetCoordinator: CloudIdentityResetCoordinator,
     private val guestSessionStore: GuestAiSessionStore,
+    private val guestSessionCoordinator: CloudGuestSessionCoordinator?,
     private val loadReviewMediaAssetFile: suspend (String) -> ReviewMediaAssetFile,
     private val appVersion: String,
     private val analytics: Analytics,
@@ -142,7 +144,9 @@ class LocalCloudAccountRepository(
         syncLocalStore = syncLocalStore,
         operationCoordinator = operationCoordinator,
         guestSessionStore = guestSessionStore,
+        guestSessionCoordinator = guestSessionCoordinator,
         sessionProvider = sessionProvider,
+        resetCoordinator = resetCoordinator,
         appVersion = appVersion
     )
     private val workspaceLinkCoordinator: CloudWorkspaceLinkCoordinator = CloudWorkspaceLinkCoordinator(
@@ -431,7 +435,11 @@ class LocalCloudAccountRepository(
     }
 
     override suspend fun prepareVerifiedSignIn(credentials: StoredCloudCredentials): CloudWorkspaceLinkContext {
-        return signInCoordinator.prepareVerifiedSignIn(credentials = credentials)
+        return signInCoordinator.prepareVerifiedSignIn(credentials)
+    }
+
+    internal suspend fun resumeOfflineGuestActivation() {
+        guestSessionCoordinator?.resumeOfflineGuestActivation()
     }
 
     internal suspend fun socialSignInGuestBinding(): CloudSocialGuestBinding? = operationCoordinator.runExclusive {
@@ -444,9 +452,17 @@ class LocalCloudAccountRepository(
         }
     }
 
-    suspend fun prepareSocialSignIn(credentials: StoredCloudCredentials): CloudWorkspaceLinkContext {
-        return signInCoordinator.prepareSocialSignIn(credentials = credentials)
+    internal suspend fun prepareSocialSignIn(
+        credentials: StoredCloudCredentials,
+        socialAttemptId: String,
+        beforeOfflineGuestActivation: suspend (CloudSocialGuestBinding) -> Unit
+    ): CloudWorkspaceLinkContext {
+        return signInCoordinator.prepareSocialSignIn(credentials, socialAttemptId) { guest ->
+            beforeOfflineGuestActivation(CloudSocialGuestBinding(guest.userId, guest.workspaceId))
+        }
     }
+
+    internal suspend fun resumeEmailGuestUpgrade(): CloudWorkspaceLinkContext? = signInCoordinator.resumeEmailGuestUpgrade()
 
     suspend fun verifyEmailCodeSession(
         challenge: CloudOtpChallenge,
@@ -475,6 +491,7 @@ class LocalCloudAccountRepository(
             linkContext = linkContext,
             selection = selection,
             retainedWorkspace = null,
+            socialAttemptId = null,
             onWorkspaceSelected = {}
         )
     }
@@ -490,6 +507,7 @@ class LocalCloudAccountRepository(
     internal suspend fun completeSocialCloudLink(
         linkContext: CloudWorkspaceLinkContext,
         selection: CloudWorkspaceLinkSelection,
+        attempt: String,
         retainedWorkspace: CloudWorkspaceSummary?,
         onWorkspaceSelected: suspend (CloudWorkspaceSummary) -> Unit
     ): CloudWorkspaceSummary {
@@ -497,6 +515,7 @@ class LocalCloudAccountRepository(
             linkContext = linkContext,
             selection = selection,
             retainedWorkspace = retainedWorkspace,
+            socialAttemptId = attempt,
             onWorkspaceSelected = onWorkspaceSelected
         )
     }
@@ -811,6 +830,7 @@ class LocalCloudAccountRepository(
             }
 
             CloudAccountState.GUEST -> {
+                if (withContext(Dispatchers.IO) { preferencesStore.shouldPauseGuestNetwork() }) return null
                 val guestSession: StoredGuestAiSession = requireNotNull(
                     loadActiveGuestSessionOrNull(
                         preferencesStore = preferencesStore,

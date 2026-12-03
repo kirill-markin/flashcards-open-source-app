@@ -1,6 +1,7 @@
 package com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime
 
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
+import com.flashcardsopensourceapp.data.local.cloud.PendingGuestUpgradePreparation
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfiguration
@@ -11,6 +12,10 @@ import com.flashcardsopensourceapp.data.local.model.cloud.shouldRefreshCloudIdTo
 import com.flashcardsopensourceapp.data.local.model.sync.CloudAccountSnapshot
 import com.flashcardsopensourceapp.data.local.model.sync.preservingLocalAccountIdentity
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.account.CloudIdentityResetCoordinator
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.refreshGuestUpgradePreparation
+import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.isGuestUpgradeSessionRevoked
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.requireGuestUpgradePreparationSignInAgain
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -109,12 +114,13 @@ internal class CloudSessionProvider(
     }
 
     suspend fun authenticatedSession(linkContext: CloudWorkspaceLinkContext): AuthenticatedCloudSession {
-        return authenticatedSession(linkContext, socialAttemptId = null)
+        return authenticatedSession(linkContext, socialAttemptId = null, guestPreparation = null)
     }
 
     suspend fun authenticatedSession(
         linkContext: CloudWorkspaceLinkContext,
-        socialAttemptId: String?
+        socialAttemptId: String?,
+        guestPreparation: PendingGuestUpgradePreparation?
     ): AuthenticatedCloudSession {
         operationCoordinator.requireExclusiveOperation(operationName = "Workspace link session")
         try {
@@ -134,7 +140,9 @@ internal class CloudSessionProvider(
                 ?.takeIf { carried -> carried.linkContextCredentials == linkContext.credentials }
                 ?.refreshedCredentials
                 ?: linkContext.credentials
-            val refreshedCredentials: StoredCloudCredentials = if (
+            val refreshedCredentials: StoredCloudCredentials = if (guestPreparation != null) {
+                refreshGuestUpgradePreparation(guestPreparation, preferencesStore, remoteService).credentials
+            } else if (
                 shouldRefreshCloudIdToken(
                     idTokenExpiresAtMillis = linkCredentials.idTokenExpiresAtMillis,
                     nowMillis = System.currentTimeMillis()
@@ -164,6 +172,14 @@ internal class CloudSessionProvider(
             } else {
                 linkCredentials
             }
+            if (guestPreparation != null && pending != null && pending.acceptedSession?.credentials != refreshedCredentials) {
+                withContext(Dispatchers.IO) {
+                    preferencesStore.socialAuthStore.savePending(pending.copy(
+                        acceptedSession = requireNotNull(pending.acceptedSession).copy(credentials = refreshedCredentials),
+                        preparedContext = requireNotNull(pending.preparedContext).copy(credentials = refreshedCredentials)
+                    ))
+                }
+            }
             val accountSnapshot: CloudAccountSnapshot = fetchCloudAccount(
                 credentials = refreshedCredentials,
                 configuration = configuration
@@ -180,7 +196,13 @@ internal class CloudSessionProvider(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            if (isRemoteAccountDeletedError(error = error)) {
+            if (guestPreparation != null && error is CloudRemoteException && error.isGuestUpgradeSessionRevoked()) {
+                val latestPreparation = withContext(Dispatchers.IO) {
+                    requireNotNull(preferencesStore.loadGuestUpgradePreparation())
+                }
+                requireGuestUpgradePreparationSignInAgain(latestPreparation, preferencesStore, error)
+            }
+            if (guestPreparation == null && isRemoteAccountDeletedError(error = error)) {
                 resetLocalStateForDeletedAccount()
                 throw IllegalStateException("Your account has already been deleted.")
             }

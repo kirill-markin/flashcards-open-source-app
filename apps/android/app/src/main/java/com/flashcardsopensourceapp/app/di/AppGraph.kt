@@ -534,6 +534,7 @@ class AppGraph(
         operationCoordinator = cloudOperationCoordinator,
         resetCoordinator = cloudIdentityResetCoordinator,
         guestSessionStore = guestAiSessionStore,
+        guestSessionCoordinator = cloudGuestSessionCoordinator,
         loadReviewMediaAssetFile = reviewRepository::loadReviewMediaAssetFile,
         appVersion = appPackageInfo.versionName,
         analytics = analytics,

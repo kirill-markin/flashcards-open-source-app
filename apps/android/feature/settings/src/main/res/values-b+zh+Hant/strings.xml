@@ -661,6 +661,9 @@
     <string name="settings_post_auth_choose_workspace_body">請選擇要在此 Android 裝置開啟的已連結工作區，或建立新工作區。</string>
     <string name="settings_post_auth_choose_guest_workspace_body">請選擇要接收這次訪客 AI 資料的已連結工作區，或建立新工作區。</string>
     <string name="settings_post_auth_guest_workspace_unavailable">該工作區已無法使用，您的訪客資料仍保留在此裝置上。請選擇其他工作區或建立新的工作區。</string>
+    <string name="settings_post_auth_bound_keep_local_workspace">你原本的雲端工作區目前無法使用。你仍然可以在這部裝置上複習和編輯卡片。</string>
+    <string name="settings_post_auth_bound_account_deleted">你的雲端帳戶已刪除。你的卡片仍在這部裝置上。請登入以連結雲端帳戶。</string>
+    <string name="settings_post_auth_open_local_cards">開啟本機卡片</string>
     <string name="settings_post_auth_refreshing_workspaces">正在重新整理工作區…</string>
     <string name="settings_post_auth_refresh_workspaces_failed">無法重新整理工作區。請再試一次，以選擇要將訪客資料移至哪個工作區。</string>
     <string name="settings_post_auth_current_workspace_suffix">%1$s（目前）</string>

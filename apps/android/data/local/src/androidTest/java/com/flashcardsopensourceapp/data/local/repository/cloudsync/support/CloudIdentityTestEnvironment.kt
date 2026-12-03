@@ -138,14 +138,27 @@ internal class CloudIdentityTestEnvironment private constructor(
     }
 
     fun close() {
+        closeRuntime()
+        clearCloudAndAiPreferences(context = context)
+    }
+
+    fun closeRuntime() {
         appScope.cancel()
         database.close()
-        clearCloudAndAiPreferences(context = context)
     }
 
     fun createCloudAccountRepository(
         remoteGateway: CloudRemoteGateway,
         onAnalyticsGuestIdentityLinkRequested: () -> Unit = {}
+    ): LocalCloudAccountRepository = createCloudAccountRepository(
+        remoteGateway, onAnalyticsGuestIdentityLinkRequested, guestSessionCoordinator = null
+    )
+
+    fun createCloudAccountRepository(
+        remoteGateway: CloudRemoteGateway,
+        onAnalyticsGuestIdentityLinkRequested: () -> Unit,
+        guestSessionCoordinator: CloudGuestSessionCoordinator?,
+        loadReviewMediaAssetFile: suspend (String) -> ReviewMediaAssetFile = ::unsupportedTestReviewMediaAssetFile
     ): LocalCloudAccountRepository {
         return LocalCloudAccountRepository(
             analytics = com.flashcardsopensourceapp.core.observability.analytics.NoOpAnalytics,
@@ -156,8 +169,9 @@ internal class CloudIdentityTestEnvironment private constructor(
             operationCoordinator = operationCoordinator,
             resetCoordinator = resetCoordinator,
             guestSessionStore = guestAiSessionStore,
+            guestSessionCoordinator = guestSessionCoordinator,
             appVersion = appVersion,
-            loadReviewMediaAssetFile = ::unsupportedTestReviewMediaAssetFile,
+            loadReviewMediaAssetFile = loadReviewMediaAssetFile,
             demoCardDraftProvider = ::testDemoCardDraft,
             onGuestUpgradeDemoCardCleanupFailed = ::throwGuestUpgradeDemoCardCleanupFailure,
             onReviewPromptConfigFetched = {},
@@ -204,6 +218,7 @@ internal class CloudIdentityTestEnvironment private constructor(
             operationCoordinator = restartedOperationCoordinator,
             resetCoordinator = restartedResetCoordinator,
             guestSessionStore = restartedGuestAiSessionStore,
+            guestSessionCoordinator = null,
             appVersion = appVersion,
             loadReviewMediaAssetFile = ::unsupportedTestReviewMediaAssetFile,
             demoCardDraftProvider = ::testDemoCardDraft,
@@ -322,6 +337,14 @@ internal class CloudIdentityTestEnvironment private constructor(
     fun createCloudGuestSessionCoordinatorWithGuestSessionCreator(
         remoteGateway: CloudRemoteGateway,
         guestSessionCreator: GuestCloudSessionCreator
+    ): CloudGuestSessionCoordinator = createCloudGuestSessionCoordinatorWithGuestSessionCreator(
+        remoteGateway, guestSessionCreator, ::unsupportedTestReviewMediaAssetFile
+    )
+
+    fun createCloudGuestSessionCoordinatorWithGuestSessionCreator(
+        remoteGateway: CloudRemoteGateway,
+        guestSessionCreator: GuestCloudSessionCreator,
+        loadReviewMediaAssetFile: suspend (String) -> ReviewMediaAssetFile
     ): CloudGuestSessionCoordinator {
         return CloudGuestSessionCoordinator(
             database = database,
@@ -331,7 +354,7 @@ internal class CloudIdentityTestEnvironment private constructor(
             operationCoordinator = operationCoordinator,
             resetCoordinator = resetCoordinator,
             guestSessionStore = guestAiSessionStore,
-            loadReviewMediaAssetFile = ::unsupportedTestReviewMediaAssetFile,
+            loadReviewMediaAssetFile = loadReviewMediaAssetFile,
             creationCoordinator = GuestCloudSessionCreationCoordinator(
                 guestSessionStore = guestAiSessionStore,
                 guestSessionCreator = guestSessionCreator

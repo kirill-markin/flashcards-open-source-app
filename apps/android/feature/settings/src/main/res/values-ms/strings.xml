@@ -661,6 +661,9 @@
     <string name="settings_post_auth_choose_workspace_body">Pilih ruang kerja yang dipautkan untuk dibuka pada peranti Android ini atau buat ruang kerja baharu.</string>
     <string name="settings_post_auth_choose_guest_workspace_body">Pilih ruang kerja yang dipautkan untuk menerima sesi AI tetamu ini atau buat ruang kerja baharu.</string>
     <string name="settings_post_auth_guest_workspace_unavailable">Ruang kerja itu tidak lagi tersedia. Data tetamu anda masih ada. Pilih ruang kerja lain atau cipta ruang kerja baharu.</string>
+    <string name="settings_post_auth_bound_keep_local_workspace">Ruang kerja awan asal anda tidak tersedia. Anda masih boleh mengulang kaji dan mengedit kad pada peranti ini.</string>
+    <string name="settings_post_auth_bound_account_deleted">Akaun awan anda telah dipadamkan. Kad anda masih ada pada peranti ini. Log masuk untuk menyambungkan akaun awan.</string>
+    <string name="settings_post_auth_open_local_cards">Buka kad setempat</string>
     <string name="settings_post_auth_refreshing_workspaces">Menyegarkan semula ruang kerja…</string>
     <string name="settings_post_auth_refresh_workspaces_failed">Ruang kerja anda tidak dapat disegarkan semula. Cuba lagi untuk memilih tempat memindahkan data tetamu anda.</string>
     <string name="settings_post_auth_current_workspace_suffix">%1$s (Semasa)</string>
