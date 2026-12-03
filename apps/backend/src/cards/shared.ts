@@ -1,5 +1,6 @@
 import type { DatabaseExecutor } from "../database";
-import { normalizeIsoTimestamp } from "../sync/conflicts/lww";
+import { HttpError } from "../shared/errors";
+import { incomingLwwMetadataWins, normalizeIsoTimestamp } from "../sync/conflicts/lww";
 import { insertSyncChange, type HotChangeWriteLock } from "../sync/replication/changes";
 import type {
   Card,
@@ -21,9 +22,7 @@ import type { LegacyEffortLevel } from "../sync/contracts/legacyEffort";
 /**
  * Whether two stored tag lists differ in what they hold rather than in the order they hold it.
  *
- * Shared by the two authoring-edit tests, `card_updated` in ./mutations.ts and `deck_updated` in
- * ../decks/index.ts, so one rule covers both and neither can drift from what ../productAnalytics/
- * catalog.ts states for the pair.
+ * Card and deck authoring analytics share this comparison (`../productAnalytics/catalog.ts`).
  *
  * Order is ignored because a client that stores the same tags in a different order from the one the
  * server happens to hold would otherwise make every push of an untouched entity look like an edit,
@@ -49,6 +48,27 @@ export function authoredTagsChanged(
   const sortedBefore = [...before].sort();
   const sortedAfter = [...after].sort();
   return sortedBefore.some((tag, index) => tag !== sortedAfter[index]);
+}
+
+type CardAuthoredFields = Readonly<{
+  frontText: string;
+  backText: string;
+  tags: ReadonlyArray<string>;
+}>;
+
+/**
+ * Whether a write changed what a person authored on a card.
+ *
+ * Both sides must be values the database held or returned, never a request body: an offline-first
+ * client re-sends every field of a card on every push, so "the request named this field" carries no
+ * information about whether anything changed.
+ */
+export function cardAuthoringFieldsChanged(before: CardAuthoredFields, after: CardAuthoredFields): boolean {
+  if (before.frontText !== after.frontText || before.backText !== after.backText) {
+    return true;
+  }
+
+  return authoredTagsChanged(before.tags, after.tags);
 }
 
 export function orderedTagsChanged(
@@ -109,6 +129,27 @@ export async function loadCardRowForMutation(
   return result.rows[0];
 }
 
+export type CardSnapshotRow = CardMaintenanceRow & Readonly<{
+  status_lww: CardMutationMetadata | null;
+}>;
+
+export async function loadCardSnapshotRowForMutation(
+  executor: DatabaseExecutor,
+  workspaceId: string,
+  cardId: string,
+): Promise<CardSnapshotRow | undefined> {
+  const result = await executor.query<CardSnapshotRow>(
+    [
+      "SELECT", CARD_COLUMNS,
+      ", status_lww, maintenance_revision, maintenance_reset_at, maintenance_tag_removals,",
+      `${ACTIVE_MAINTENANCE_SNAPSHOT_LWW_AT_SQL} AS maintenance_snapshot_lww_at`,
+      "FROM content.cards WHERE workspace_id = $1 AND card_id = $2 FOR UPDATE",
+    ].join(" "),
+    [workspaceId, cardId],
+  );
+  return result.rows[0];
+}
+
 export function toIsoString(value: TimestampValue): string {
   if (value instanceof Date) {
     return value.toISOString();
@@ -137,6 +178,35 @@ export function normalizeCardMutationMetadata(
     lastModifiedByReplicaId: metadata.lastModifiedByReplicaId,
     lastOperationId: metadata.lastOperationId,
   };
+}
+
+export function normalizeRequiredCardText(value: string, fieldName: string): string {
+  const normalizedValue = value.trim();
+  if (normalizedValue === "") {
+    throw new HttpError(400, `${fieldName} must not be empty`);
+  }
+
+  return normalizedValue;
+}
+
+export function normalizeOptionalCardText(value: string): string {
+  return value.trim();
+}
+
+export function dedupeCardTags(tags: ReadonlyArray<string>): ReadonlyArray<string> {
+  const dedupedTags: Array<string> = [];
+  const existingTags = new Set<string>();
+
+  for (const tag of tags) {
+    if (existingTags.has(tag)) {
+      continue;
+    }
+
+    existingTags.add(tag);
+    dedupedTags.push(tag);
+  }
+
+  return dedupedTags;
 }
 
 export function normalizeCardType(cardType: string | undefined): string {
@@ -289,12 +359,20 @@ export function mapReviewHistoryItem(row: ReviewHistoryRow): ReviewHistoryItem {
   };
 }
 
-export function toCardLwwMetadata(card: Card): CardMutationMetadata {
+export function toCardSnapshotLwwMetadata(
+  card: Card,
+  snapshotLwwAt: CardMaintenanceRow["maintenance_snapshot_lww_at"],
+): CardMutationMetadata {
+  // A correction must win on pull without advancing the authored snapshot's LWW position.
   return {
-    clientUpdatedAt: card.clientUpdatedAt,
+    clientUpdatedAt: snapshotLwwAt === null ? card.clientUpdatedAt : toIsoString(snapshotLwwAt),
     lastModifiedByReplicaId: card.lastModifiedByReplicaId,
     lastOperationId: card.lastOperationId,
   };
+}
+
+export function incomingStatusWins(metadata: CardMutationMetadata, row: CardSnapshotRow): boolean {
+  return row.status_lww === null || incomingLwwMetadataWins(metadata, row.status_lww);
 }
 
 export async function recordCardSyncChange(

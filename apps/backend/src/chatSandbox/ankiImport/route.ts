@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Context } from "hono";
-import { insertImportedCardInExecutor } from "../../cards/mutations";
+import { insertImportedCardInExecutor } from "../../cards/snapshotWrites";
 import { getActiveChatRunClientDeviceWithExecutor } from "../../chat/runs";
 import { transactionWithWorkspaceScope, type DatabaseExecutor } from "../../database";
 import { setCardAdditionChatPlatformInExecutor } from "../../productAnalytics/serverFacts/cardAdditions";

@@ -4,7 +4,7 @@ import test from "node:test";
 import pg from "pg";
 import type { DatabaseExecutor, SqlValue } from "../../database";
 import { type PostgresIntegrationFixture, withPostgresIntegrationFixture } from "../../testSupport/postgresIntegration";
-import { upsertCardSnapshotInExecutor } from "../mutations";
+import { upsertCardSnapshotInExecutor } from "../snapshotWrites";
 import type { CardSnapshotInput } from "../types";
 import {
   appendManagedImageToCardSideInExecutor,

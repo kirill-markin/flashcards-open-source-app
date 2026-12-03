@@ -76,9 +76,12 @@ export {
   updateCard,
   updateCards,
   updateCardInExecutor,
+} from "./mutations";
+
+export {
   upsertCardSnapshot,
   upsertCardSnapshotInExecutor,
-} from "./mutations";
+} from "./snapshotWrites";
 
 export {
   getCard,

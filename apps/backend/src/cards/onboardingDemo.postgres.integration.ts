@@ -13,7 +13,8 @@ import {
 import { persistWorkspacePackageImportCards } from "../workspacePackages/import/apply/importCards";
 import { planWorkspacePackageImport } from "../workspacePackages/import/planning/importPlan";
 import { parseWorkspacePackageCardsJsonV1 } from "../workspacePackages/types";
-import { createCardInExecutor, updateCardInExecutor, upsertCardSnapshotInExecutor } from "./mutations";
+import { createCardInExecutor, updateCardInExecutor } from "./mutations";
+import { upsertCardSnapshotInExecutor } from "./snapshotWrites";
 import type { CardMetadata, CardMutationMetadata, CardMutationResult, CardSnapshotInput } from "./types";
 
 async function withRuntimeTransaction<Result>(
