@@ -21,16 +21,16 @@ type TechnicalErrorPresentation = Readonly<{
   action: DismissAppErrorAction;
 }>;
 
-type IndexedDbReloadRecoveryPresentation = Readonly<{
-  kind: "indexeddb-reload-recovery";
+type ReloadRecoveryPresentation = Readonly<{
+  kind: "reload-recovery";
   title: string;
-  message: string;
-  guidance: string;
+  message: string | null;
+  guidance: string | null;
   technicalDetails: string;
   action: ReloadPageAppErrorAction;
 }>;
 
-export type AppErrorPresentation = TechnicalErrorPresentation | IndexedDbReloadRecoveryPresentation;
+export type AppErrorPresentation = TechnicalErrorPresentation | ReloadRecoveryPresentation;
 
 export type AppErrorPresentationLabels = Readonly<{
   name: string;
@@ -133,32 +133,38 @@ function buildTechnicalDetails(error: Error, labels: AppErrorPresentationLabels)
     .join("\n");
 }
 
+export function buildReloadRecoveryPresentation(
+  error: Error,
+  messages: AppErrorPresentationMessages,
+): ReloadRecoveryPresentation {
+  const isOpenFailure = isIndexedDbOpenRecoveryError(error);
+  return {
+    kind: "reload-recovery",
+    title: messages.indexedDbReloadRecovery.title,
+    message: isOpenFailure ? messages.indexedDbReloadRecovery.message : null,
+    guidance: isOpenFailure ? messages.indexedDbReloadRecovery.guidance : null,
+    technicalDetails: buildTechnicalDetails(error, messages.labels),
+    action: {
+      kind: "reload-page",
+      label: messages.indexedDbReloadRecovery.reload,
+    },
+  };
+}
+
 export function buildAppErrorPresentation(
   caughtError: unknown,
   messages: AppErrorPresentationMessages,
 ): AppErrorPresentation {
   const error = normalizeCaughtError(caughtError);
-  const technicalDetails = buildTechnicalDetails(error, messages.labels);
-
   if (isIndexedDbOpenRecoveryError(error)) {
-    return {
-      kind: "indexeddb-reload-recovery",
-      title: messages.indexedDbReloadRecovery.title,
-      message: messages.indexedDbReloadRecovery.message,
-      guidance: messages.indexedDbReloadRecovery.guidance,
-      technicalDetails,
-      action: {
-        kind: "reload-page",
-        label: messages.indexedDbReloadRecovery.reload,
-      },
-    };
+    return buildReloadRecoveryPresentation(error, messages);
   }
 
   return {
     kind: "technical-error",
     title: messages.technicalError.title,
     message: messages.technicalError.message,
-    technicalDetails,
+    technicalDetails: buildTechnicalDetails(error, messages.labels),
     action: {
       kind: "dismiss",
       label: messages.technicalError.close,
