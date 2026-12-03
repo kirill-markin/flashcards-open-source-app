@@ -2,6 +2,7 @@ package com.flashcardsopensourceapp.data.local.cloud.sync
 
 import androidx.room.withTransaction
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
+import com.flashcardsopensourceapp.data.local.cloud.outboxCardAdditionOwnerKey
 import com.flashcardsopensourceapp.data.local.cloud.wire.buildCardOutboxPayloadJson
 import com.flashcardsopensourceapp.data.local.cloud.wire.buildDeckOutboxPayloadJson
 import com.flashcardsopensourceapp.data.local.cloud.wire.buildGuestDemoCleanupPayloadJson
@@ -25,11 +26,14 @@ import com.flashcardsopensourceapp.data.local.model.sync.SyncAction
 import com.flashcardsopensourceapp.data.local.model.sync.SyncEntityType
 import com.flashcardsopensourceapp.data.local.model.sync.SyncOperationPayload
 import com.flashcardsopensourceapp.data.local.model.cloud.formatIsoTimestamp
+import com.flashcardsopensourceapp.data.local.model.cloud.parseIsoTimestamp
 import com.flashcardsopensourceapp.data.local.repository.shared.TimeProvider
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.UUID
+
+internal enum class OutboxPushScope { REGULAR, CARD_REPLAY, DISPATCHED_CARD_REPLAY }
 
 internal const val outboxBatchLimit: Int = 200
 
@@ -41,7 +45,8 @@ private const val guestDemoCleanupReplay = "replay"
 
 internal data class ClaimedOutboxBatch(
     val entries: List<PersistedOutboxEntry>,
-    val firstGuestDemoCleanupOperationIds: Set<String>
+    val firstGuestDemoCleanupOperationIds: Set<String>,
+    val hasDeferredGuideWrites: Boolean
 )
 
 internal class SyncOutboxLocalStore(
@@ -49,13 +54,21 @@ internal class SyncOutboxLocalStore(
     private val preferencesStore: CloudPreferencesStore,
     private val timeProvider: TimeProvider
 ) {
+    suspend fun nextCardMutationTime(card: CardEntity, eventTimeMillis: Long): Long {
+        val queuedVersion = database.outboxDao().loadCardOutboxMutationTimes(card.workspaceId, card.cardId)
+            .maxOfOrNull(::parseIsoTimestamp)
+        val highWaterMark = maxOf(card.createdAtMillis, card.updatedAtMillis, queuedVersion ?: card.updatedAtMillis)
+        return maxOf(eventTimeMillis, highWaterMark + 1)
+    }
+
     suspend fun enqueueCardUpsert(
         card: CardEntity,
         tags: List<String>,
         affectsReviewSchedule: Boolean,
         status: CardStatus?,
         statusOnly: Boolean,
-        reviewScheduleCardDelta: Int?
+        reviewScheduleCardDelta: Int?,
+        cardAdditionOwner: String?
     ) {
         insertOutboxEntry(
             workspaceId = card.workspaceId,
@@ -69,6 +82,14 @@ internal class SyncOutboxLocalStore(
                 status = status,
                 reviewScheduleCardDelta = reviewScheduleCardDelta
             ).apply {
+                cardAdditionOwner?.let { put(outboxCardAdditionOwnerKey, it) }
+                if (card.deletedAtMillis != null && database.outboxDao()
+                        .loadCardOutboxEntries(card.workspaceId, listOf(card.cardId))
+                        .any { JSONObject(it.payloadJson).optBoolean(dispatchedCardCreateKey) }
+                ) {
+                    put(bootstrapCardReplayKey, true)
+                    put(dispatchedCardReplayKey, true)
+                }
                 if (statusOnly) {
                     require(status != null && card.deletedAtMillis == null) {
                         "Status-only outbox operation for card '${card.cardId}' requires an explicit status and a live card."
@@ -143,18 +164,30 @@ internal class SyncOutboxLocalStore(
 
     suspend fun claimOutboxPushBatch(
         workspaceId: String,
-        retainedAcknowledgements: Set<String>
+        retainedAcknowledgements: Set<String>,
+        scope: OutboxPushScope,
+        deferredGuideOwners: Set<String>
     ): ClaimedOutboxBatch {
         return database.withTransaction {
             val outboxDao = database.outboxDao()
             val entries = mutableListOf<PersistedOutboxEntry>()
             val firstCleanupIds = mutableSetOf<String>()
             val excludedIds = retainedAcknowledgements.toMutableSet()
+            val rows = if (deferredGuideOwners.isEmpty()) null else outboxDao.loadAllOutboxEntries(workspaceId)
+            val deferredCards = rows.orEmpty().guideCreateRows(deferredGuideOwners)
+                .mapTo(mutableSetOf(), OutboxEntryEntity::entityId)
+            val eligibleRows = rows?.filterNot { row -> row.referencedCardId() in deferredCards }
             while (entries.size < outboxBatchLimit) {
-                val candidates = outboxDao.loadOutboxEntries(
-                    workspaceId = workspaceId,
-                    limit = outboxBatchLimit - entries.size + excludedIds.size
-                ).filterNot { row -> row.outboxEntryId in excludedIds }
+                val limit = outboxBatchLimit - entries.size + excludedIds.size
+                val candidates = (eligibleRows?.take(limit) ?: when (scope) {
+                    OutboxPushScope.REGULAR -> outboxDao.loadOutboxEntries(workspaceId, limit)
+                    OutboxPushScope.CARD_REPLAY -> outboxDao.loadOutboxReplayPrefix(
+                        workspaceId, limit, "\"$bootstrapCardReplayKey\":true"
+                    )
+                    OutboxPushScope.DISPATCHED_CARD_REPLAY -> outboxDao.loadOutboxReplayPrefix(
+                        workspaceId, limit, "\"$dispatchedCardReplayKey\":true"
+                    )
+                }).filterNot { row -> row.outboxEntryId in excludedIds }
                 if (candidates.isEmpty()) break
 
                 for (row in candidates) {
@@ -183,7 +216,11 @@ internal class SyncOutboxLocalStore(
                     excludedIds.add(entry.operationId)
                 }
             }
-            ClaimedOutboxBatch(entries = entries, firstGuestDemoCleanupOperationIds = firstCleanupIds)
+            ClaimedOutboxBatch(
+                entries = entries,
+                firstGuestDemoCleanupOperationIds = firstCleanupIds,
+                hasDeferredGuideWrites = deferredCards.isNotEmpty()
+            )
         }
     }
 
@@ -294,7 +331,8 @@ private fun OutboxEntryEntity.toPersistedEntry(): PersistedOutboxEntry {
         createdAtMillis = createdAtMillis,
         attemptCount = attemptCount,
         lastError = lastError.orEmpty(),
-        operation = decodeOutboxOperation(entry = this)
+        operation = decodeOutboxOperation(entry = this),
+        cardAdditionOwner = JSONObject(payloadJson).optString(outboxCardAdditionOwnerKey).ifEmpty { null }
     )
 }
 
@@ -315,4 +353,16 @@ internal fun CardEntity.guestDemoCleanupVersion(): SyncOperationPayload.GuestDem
         expectedLastOperationId = operationId,
         expectedClientUpdatedAt = formatIsoTimestamp(updatedAtMillis)
     )
+}
+
+internal fun List<OutboxEntryEntity>.guideCreateRows(owners: Set<String>): List<OutboxEntryEntity> = if (owners.isEmpty()) emptyList() else filter { row ->
+    row.entityType == "card" && row.operationType == "upsert" && JSONObject(row.payloadJson).let { payload ->
+        payload.isNull("deletedAt") && payload.optString(outboxCardAdditionOwnerKey) in owners
+    }
+}
+
+private fun OutboxEntryEntity.referencedCardId(): String? = when (entityType) {
+    "card" -> entityId
+    "review_event" -> JSONObject(payloadJson).getString("cardId")
+    else -> null
 }

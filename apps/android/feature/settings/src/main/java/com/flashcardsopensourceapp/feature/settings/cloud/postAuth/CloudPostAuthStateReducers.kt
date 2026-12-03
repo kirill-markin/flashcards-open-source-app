@@ -108,7 +108,8 @@ internal fun failCloudPostAuth(
     errorTechnicalDetails: String?,
     errorTechnicalDetailsReportId: String?,
     recoveryErrorBlocked: Boolean,
-    postAuthResetAllowed: Boolean
+    postAuthResetAllowed: Boolean,
+    requiresFreshSignIn: Boolean = false
 ): CloudSignInDraftState {
     if (state.authAttemptId != authAttemptId) {
         return state
@@ -121,10 +122,10 @@ internal fun failCloudPostAuth(
         postAuthErrorTechnicalDetailsReportId = errorTechnicalDetailsReportId,
         postAuthRecoveryBlocked = recoveryErrorBlocked,
         postAuthResetAllowed = postAuthResetAllowed,
-        retryAction = if (recoveryErrorBlocked) {
-            null
-        } else {
-            state.retryAction
+        retryAction = when {
+            requiresFreshSignIn -> CloudPostAuthRetryAction.SignInAgain
+            recoveryErrorBlocked -> null
+            else -> state.retryAction
         }
     )
 }

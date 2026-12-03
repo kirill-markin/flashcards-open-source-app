@@ -19,6 +19,7 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.isClo
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.CloudSyncSession
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.CloudWorkspaceForkRecoveryMode
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.androidClientPlatform
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.drainSourceCardReplay
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.runCloudSyncCore
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.syncBlockedExceptionFor
 import kotlinx.coroutines.CancellationException
@@ -49,7 +50,8 @@ internal class CloudLinkedWorkspaceTransitionCoordinator(
         migrateLocalShellToLinkedWorkspace(
             accountSnapshot = accountSnapshot,
             selectedWorkspace = selectedWorkspace,
-            remoteWorkspaceIsEmpty = remoteWorkspaceIsEmpty
+            remoteWorkspaceIsEmpty = remoteWorkspaceIsEmpty,
+            bearerToken = bearerToken
         )
     }
 
@@ -64,7 +66,8 @@ internal class CloudLinkedWorkspaceTransitionCoordinator(
         migrateLocalShellToLinkedWorkspace(
             accountSnapshot = accountSnapshot,
             selectedWorkspace = selectedWorkspace,
-            remoteWorkspaceIsEmpty = true
+            remoteWorkspaceIsEmpty = true,
+            bearerToken = null
         )
     }
 
@@ -80,7 +83,8 @@ internal class CloudLinkedWorkspaceTransitionCoordinator(
         migrateLocalShellToLinkedWorkspace(
             accountSnapshot = accountSnapshot,
             selectedWorkspace = selectedWorkspace,
-            remoteWorkspaceIsEmpty = false
+            remoteWorkspaceIsEmpty = false,
+            bearerToken = null
         )
     }
 
@@ -129,7 +133,7 @@ internal class CloudLinkedWorkspaceTransitionCoordinator(
             linkedEmail = authenticatedSession.accountSnapshot.email,
             activeWorkspaceId = replacementWorkspace.workspaceId
         )
-        preferencesStore.saveAccountPreferences(preferences = authenticatedSession.accountSnapshot.preferences)
+        preferencesStore.saveAccountPreferences(authenticatedSession.accountSnapshot.preferences)
         requireTransitionInvariant(
             stage = "after prefs update for delete",
             expectedWorkspaceId = replacementWorkspace.workspaceId
@@ -170,10 +174,12 @@ internal class CloudLinkedWorkspaceTransitionCoordinator(
                 workspaceId = workspaceId,
                 syncSession = CloudSyncSession(
                     apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
-                    authorizationHeader = "Bearer ${authenticatedSession.credentials.idToken}"
+                    authorizationHeader = "Bearer ${authenticatedSession.credentials.idToken}",
+                    userId = authenticatedSession.accountSnapshot.userId
                 ),
                 appVersion = appVersion,
                 remoteService = remoteService,
+                preferencesStore = preferencesStore,
                 syncLocalStore = syncLocalStore,
                 workspaceForkRecoveryMode = CloudWorkspaceForkRecoveryMode.ENABLED
             )
@@ -277,14 +283,15 @@ internal class CloudLinkedWorkspaceTransitionCoordinator(
             linkedEmail = accountSnapshot.email,
             activeWorkspaceId = settings.activeWorkspaceId
         )
-        preferencesStore.saveAccountPreferences(preferences = accountSnapshot.preferences)
+        preferencesStore.saveAccountPreferences(accountSnapshot.preferences)
         return true
     }
 
     private suspend fun migrateLocalShellToLinkedWorkspace(
         accountSnapshot: CloudAccountSnapshot,
         selectedWorkspace: CloudWorkspaceSummary,
-        remoteWorkspaceIsEmpty: Boolean
+        remoteWorkspaceIsEmpty: Boolean,
+        bearerToken: String?
     ): Unit = preferencesStore.runWithLocalOutboxWritesBlocked(
         reason = "Workspace linking is finishing. Wait for account linking to complete before changing cards."
     ) {
@@ -292,6 +299,19 @@ internal class CloudLinkedWorkspaceTransitionCoordinator(
             database = database,
             preferencesStore = preferencesStore
         )
+        if (sourceWorkspace != null && sourceWorkspace.workspaceId != selectedWorkspace.workspaceId &&
+            syncLocalStore.hasDispatchedCardReplay(sourceWorkspace.workspaceId)
+        ) {
+            val settings = preferencesStore.currentCloudSettings()
+            check(bearerToken != null && settings.cloudState == CloudAccountState.LINKED &&
+                settings.linkedUserId == accountSnapshot.userId
+            ) { "Finish pending card replay in workspace '${sourceWorkspace.workspaceId}' before moving its local data." }
+            drainSourceCardReplay(
+                settings, sourceWorkspace.workspaceId,
+                CloudSyncSession(preferencesStore.currentServerConfiguration().apiBaseUrl, "Bearer $bearerToken", accountSnapshot.userId),
+                appVersion, remoteService, preferencesStore, syncLocalStore
+            )
+        }
         if (remoteWorkspaceIsEmpty && sourceWorkspace != null &&
             sourceWorkspace.workspaceId != selectedWorkspace.workspaceId
         ) {
@@ -325,6 +345,9 @@ internal class CloudLinkedWorkspaceTransitionCoordinator(
                 "Expected='${selectedWorkspace.workspaceId}' Actual='${localLinkedWorkspace.workspaceId}'."
         }
 
+        val wasSameAccount = preferencesStore.currentCloudSettings().let {
+            it.cloudState == CloudAccountState.LINKED && it.linkedUserId == accountSnapshot.userId
+        }
         preferencesStore.updateCloudSettings(
             cloudState = CloudAccountState.LINKED,
             linkedUserId = accountSnapshot.userId,
@@ -332,7 +355,11 @@ internal class CloudLinkedWorkspaceTransitionCoordinator(
             linkedEmail = accountSnapshot.email,
             activeWorkspaceId = selectedWorkspace.workspaceId
         )
-        preferencesStore.saveAccountPreferences(preferences = accountSnapshot.preferences)
+        val newlyBoundGuideAccount = if (wasSameAccount) null else preferencesStore.firstCardAdditionAccount(
+            preferencesStore.currentServerConfiguration().apiBaseUrl, accountSnapshot.userId
+        )
+        preferencesStore.seedNewlyBoundCardAdditionGuide(newlyBoundGuideAccount, accountSnapshot)
+        preferencesStore.saveAccountPreferences(accountSnapshot.preferences)
         val localCurrentWorkspace: WorkspaceEntity = requireCurrentWorkspace(
             database = database,
             preferencesStore = preferencesStore,

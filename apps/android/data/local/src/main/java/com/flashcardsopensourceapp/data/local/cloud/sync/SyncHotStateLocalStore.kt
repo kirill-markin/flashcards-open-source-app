@@ -234,6 +234,11 @@ internal class SyncHotStateLocalStore(
                 ?: existingCard?.status ?: CardStatus.ACTIVE,
             lastSyncedOperationId = payload.optCloudStringOrNull("lastOperationId", "$fieldPath.lastOperationId")
         )
+        // Pull can still contain the earlier live snapshot after the tombstone was acknowledged.
+        if (existingCard?.workspaceId == workspaceId && existingCard.deletedAtMillis != null &&
+            canonicalCard.deletedAtMillis == null && existingCard.updatedAtMillis > canonicalCard.updatedAtMillis
+        ) return
+
         val card = if (pendingStatus != null && canonicalCard.deletedAtMillis == null) {
             canonicalCard.copy(
                 status = pendingStatus,

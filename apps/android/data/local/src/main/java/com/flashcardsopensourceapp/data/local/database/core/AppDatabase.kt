@@ -11,6 +11,7 @@ import com.flashcardsopensourceapp.data.local.database.cards.TagDao
 import com.flashcardsopensourceapp.data.local.database.cards.WorkspaceDao
 import com.flashcardsopensourceapp.data.local.database.cards.WorkspaceSchedulerSettingsDao
 import com.flashcardsopensourceapp.data.local.database.entities.AppLocalSettingsEntity
+import com.flashcardsopensourceapp.data.local.database.entities.CardAdditionGuideRefreshEntity
 import com.flashcardsopensourceapp.data.local.database.entities.CardEntity
 import com.flashcardsopensourceapp.data.local.database.entities.CardTagEntity
 import com.flashcardsopensourceapp.data.local.database.entities.DeckEntity
@@ -61,6 +62,7 @@ private const val appDatabaseName: String = "flashcards-android.db"
         ReviewLogEntity::class,
         OutboxEntryEntity::class,
         SyncStateEntity::class,
+        CardAdditionGuideRefreshEntity::class,
         ProgressSummaryCacheEntity::class,
         ProgressSeriesCacheEntity::class,
         ProgressReviewScheduleCacheEntity::class,
@@ -70,7 +72,7 @@ private const val appDatabaseName: String = "flashcards-android.db"
         ProgressReviewHistoryStateEntity::class,
         ProgressLocalCacheStateEntity::class
     ],
-    version = 33,
+    version = 34,
     exportSchema = false
 )
 @TypeConverters(DatabaseTypeConverters::class)

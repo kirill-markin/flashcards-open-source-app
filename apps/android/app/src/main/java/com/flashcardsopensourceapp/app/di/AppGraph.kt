@@ -245,7 +245,7 @@ class AppGraph(
     val database: AppDatabase = buildAppDatabase(context = context)
     private val paywallStateStore = PaywallStateStore(context)
     internal val premiumPresenter = PremiumPresenter { paywallRepository.currentIdentity() }
-    private val cloudPreferencesStore = CloudPreferencesStore(context = context, database = database)
+    private val cloudPreferencesStore = CloudPreferencesStore(context = context, database = database, appScope = appScope)
     private val clientDeviceTypeProvider: () -> ClientDeviceType = {
         currentClientDeviceType(context = applicationContext)
     }
@@ -534,6 +534,7 @@ class AppGraph(
         operationCoordinator = cloudOperationCoordinator,
         resetCoordinator = cloudIdentityResetCoordinator,
         guestSessionStore = guestAiSessionStore,
+        guestSessionCoordinator = cloudGuestSessionCoordinator,
         loadReviewMediaAssetFile = reviewRepository::loadReviewMediaAssetFile,
         appVersion = appPackageInfo.versionName,
         analytics = analytics,
@@ -718,7 +719,7 @@ class AppGraph(
         remoteService = cloudRemoteService,
         cloudGuestSessionCoordinator = cloudGuestSessionCoordinator,
         operationCoordinator = cloudOperationCoordinator,
-        syncRepository = syncRepository
+        syncRepository = localSyncRepository
     )
     private val paywallRepository = LocalPaywallRepository(
         preferencesStore = cloudPreferencesStore,

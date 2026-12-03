@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -30,6 +31,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.flashcardsopensourceapp.app.navigation.AiDestination
@@ -73,6 +75,7 @@ import com.flashcardsopensourceapp.feature.review.reviewEmptyStateContentTag
 import com.flashcardsopensourceapp.feature.review.reviewEmptyStateTag
 import com.flashcardsopensourceapp.feature.review.reviewEmptyStateTitleTag
 import com.flashcardsopensourceapp.feature.review.reviewFilterButtonTag
+import com.flashcardsopensourceapp.feature.review.reviewFirstCardAdditionOverlayTag
 import com.flashcardsopensourceapp.feature.review.reviewFilterAllCardsOptionTag
 import com.flashcardsopensourceapp.feature.review.reviewFilterSheetTag
 import com.flashcardsopensourceapp.feature.review.reviewFilterTagOptionTag
@@ -237,7 +240,8 @@ class MainActivityTest : FirebaseAppInstrumentationTimeoutTest() {
         waitForCardsEmptyState()
 
         openReviewTabAndAssertEmptyState()
-        composeRule.onNodeWithTag(reviewEmptyCreateWithAiButtonTag).performClick()
+        waitForTagToExist(tag = reviewFirstCardAdditionOverlayTag)
+        composeRule.onNodeWithTag(reviewEmptyCreateWithAiButtonTag).performTouchInput { click() }
         assertAiConsentGateIsVisible()
     }
 

@@ -13,6 +13,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -32,6 +34,7 @@ internal fun ReviewEmptyContent(
     selectedFilterTitle: String,
     onCreateCard: () -> Unit,
     onCreateCardWithAi: () -> Unit,
+    onAiButtonPositioned: (LayoutCoordinates) -> Unit,
     onBrowsePublicDecks: () -> Unit,
     onSwitchToAllCards: () -> Unit,
     modifier: Modifier
@@ -97,23 +100,23 @@ internal fun ReviewEmptyContent(
                     EmptyReviewAction(
                         text = pluralStringResource(R.plurals.review_empty_review_all_cards, dueCount, dueCount),
                         onClick = onSwitchToAllCards,
-                        tag = reviewEmptyReviewAllCardsButtonTag
+                        modifier = Modifier.testTag(reviewEmptyReviewAllCardsButtonTag)
                     )
                 }
                 EmptyReviewAction(
                     text = stringResource(R.string.review_create_cards_with_ai),
                     onClick = onCreateCardWithAi,
-                    tag = reviewEmptyCreateWithAiButtonTag
+                    modifier = Modifier.testTag(reviewEmptyCreateWithAiButtonTag).onGloballyPositioned(onAiButtonPositioned)
                 )
                 EmptyReviewAction(
                     text = stringResource(R.string.review_browse_public_decks),
                     onClick = onBrowsePublicDecks,
-                    tag = reviewEmptyBrowsePublicDecksButtonTag
+                    modifier = Modifier.testTag(reviewEmptyBrowsePublicDecksButtonTag)
                 )
                 EmptyReviewAction(
                     text = stringResource(R.string.review_create_card_manually),
                     onClick = onCreateCard,
-                    tag = reviewEmptyCreateManuallyButtonTag
+                    modifier = Modifier.testTag(reviewEmptyCreateManuallyButtonTag)
                 )
             }
         }
@@ -121,8 +124,8 @@ internal fun ReviewEmptyContent(
 }
 
 @Composable
-private fun EmptyReviewAction(text: String, onClick: () -> Unit, tag: String) {
-    OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth().testTag(tag)) {
+private fun EmptyReviewAction(text: String, onClick: () -> Unit, modifier: Modifier) {
+    OutlinedButton(onClick = onClick, modifier = modifier.fillMaxWidth()) {
         Text(text = text, textAlign = TextAlign.Center)
     }
 }

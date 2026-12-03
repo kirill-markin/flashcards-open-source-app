@@ -14,7 +14,7 @@ import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressSummar
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfiguration
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.ai.StoredGuestAiSession
-import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.loadActiveGuestSessionOrNull
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.loadActiveGuestSessionForNetworkOrNull
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.AuthenticatedCloudSession
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudOperationCoordinator
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudSessionProvider
@@ -139,7 +139,7 @@ internal class CloudProgressRemoteReader(
             CloudAccountState.GUEST -> {
                 val configuration: CloudServiceConfiguration = preferencesStore.currentServerConfiguration()
                 val guestSession: StoredGuestAiSession = requireNotNull(
-                    loadActiveGuestSessionOrNull(
+                    loadActiveGuestSessionForNetworkOrNull(
                         preferencesStore = preferencesStore,
                         guestSessionStore = guestSessionStore,
                         configuration = configuration

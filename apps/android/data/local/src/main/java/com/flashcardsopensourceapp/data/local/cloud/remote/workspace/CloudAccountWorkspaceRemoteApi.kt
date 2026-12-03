@@ -2,6 +2,7 @@ package com.flashcardsopensourceapp.data.local.cloud.remote.workspace
 
 import com.flashcardsopensourceapp.data.local.cloud.remote.transport.CloudJsonHttpClient
 import com.flashcardsopensourceapp.data.local.cloud.remote.transport.buildPaginatedCloudPath
+import com.flashcardsopensourceapp.data.local.cloud.wire.parseFirstCardAdditionReset
 import com.flashcardsopensourceapp.data.local.cloud.wire.optCloudBooleanOrNull
 import com.flashcardsopensourceapp.data.local.cloud.wire.parseReviewPromptConfig
 import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudArray
@@ -109,6 +110,9 @@ internal class CloudAccountWorkspaceRemoteApi(
         }
         update.firstReviewOnboardingCompleted?.let { completed ->
             body.put("firstReviewOnboardingCompleted", completed)
+        }
+        update.firstCardAdditionOnboardingCompleted?.let { completed ->
+            body.put("firstCardAdditionOnboardingCompleted", completed)
         }
         update.locale?.let { locale ->
             body.put("locale", locale)
@@ -407,7 +411,11 @@ internal fun parseAccountPreferences(
         ),
         firstReviewOnboardingCompleted = preferences.requireCloudBoolean(
             "firstReviewOnboardingCompleted", "$fieldPath.firstReviewOnboardingCompleted"
-        )
+        ),
+        firstCardAdditionOnboardingCompleted = preferences.optCloudBooleanOrNull(
+            "firstCardAdditionOnboardingCompleted", "$fieldPath.firstCardAdditionOnboardingCompleted"
+        ),
+        firstCardAdditionOnboardingReset = parseFirstCardAdditionReset(preferences, fieldPath)
     )
 }
 

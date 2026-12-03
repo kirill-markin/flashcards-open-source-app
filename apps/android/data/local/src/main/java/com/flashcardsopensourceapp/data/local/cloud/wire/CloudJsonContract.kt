@@ -1,6 +1,8 @@
 package com.flashcardsopensourceapp.data.local.cloud.wire
 
 import com.flashcardsopensourceapp.data.local.model.cloud.parseIsoTimestamp
+import com.flashcardsopensourceapp.data.local.model.sync.FirstCardAdditionReset
+import java.time.Instant
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
 import org.json.JSONArray
@@ -32,6 +34,19 @@ internal fun JSONObject.requireCloudNullableString(key: String, fieldPath: Strin
             actualValue = value
         )
     }
+}
+
+internal fun parseFirstCardAdditionReset(response: JSONObject, fieldPath: String): FirstCardAdditionReset? {
+    val key = "firstCardAdditionOnboardingResetAt"
+    if (!response.has(key)) return null
+    val value = response.requireCloudNullableString(key, "$fieldPath.$key")
+    return FirstCardAdditionReset(value?.let {
+        try {
+            Instant.parse(it)
+        } catch (_: DateTimeParseException) {
+            throw cloudContractMismatch(fieldPath = "$fieldPath.$key", expected = "ISO timestamp", actualValue = it)
+        }
+    })
 }
 
 internal fun JSONObject.optCloudStringOrNull(key: String, fieldPath: String): String? {
