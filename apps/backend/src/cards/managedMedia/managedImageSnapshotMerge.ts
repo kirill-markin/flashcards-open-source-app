@@ -272,7 +272,7 @@ function restoreReferencesOntoSide(
  * the moment the action is queued, so a device that has not pulled that change sends the text it
  * still holds - text with no reference in it - stamped with the moment of its own action. A review
  * is the ordinary trigger and needs no editing at all. That stamp is newer, so it wins
- * last-write-wins (../../sync/conflicts/lww.ts) and the snapshot UPDATE in ../mutations.ts stores
+ * last-write-wins (../../sync/conflicts/lww.ts) and the snapshot UPDATE in ../snapshotWrites.ts stores
  * text the image is missing from. The image disappears from a card the person only reviewed, and
  * nothing brings it back: the media asset row survives, but the only record of which card it
  * belonged to was the reference that was just overwritten.

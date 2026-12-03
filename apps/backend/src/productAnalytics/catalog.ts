@@ -1417,7 +1417,7 @@ export const productAnalyticsEventCatalog = {
   //    THE SETTLE HALF CARRIES AN UNDER-COUNT, recorded in this bullet rather than in the list
   //    above because the merge is what creates it. A push whose only authored difference from the
   //    stored text was a lifecycle query string the merge actually rewrites now stores that text
-  //    byte for byte, so `cardAuthoringFieldsChanged` (../cards/mutations.ts) sees no change and no
+  //    byte for byte, so `cardAuthoringFieldsChanged` (../cards/shared.ts) sees no change and no
   //    `card_updated` is stored at all, where before the merge that push stored one. The merge does
   //    not rewrite every such push, and a push it skips still stores its row: an asset the stored
   //    card names twice in two different states is ambiguous and left alone, and a reference in one
@@ -1458,7 +1458,7 @@ export const productAnalyticsEventCatalog = {
   //    AI-generated image.
   //  - DROPPING A STORED DUPLICATE TAG COUNTS AS AN EDIT, once per affected card. The snapshot
   //    write path dedupes the tags it stores (`normalizeCardSnapshotInput` in
-  //    ../cards/mutations.ts), so the first push that reaches a row written before that dedupe
+  //    ../cards/snapshotWrites.ts), so the first push that reaches a row written before that dedupe
   //    existed and still holding the same tag twice stores a shorter tag list than it found. The
   //    comparison is multiset-correct on purpose (../cards/shared.ts), so it sees that, correctly
   //    by its own definition and wrongly as a record of authoring. One row per such card, one
