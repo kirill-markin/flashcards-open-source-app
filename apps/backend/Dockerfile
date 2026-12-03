@@ -10,7 +10,7 @@ COPY tsconfig.json ./
 COPY src/ src/
 RUN npx tsc
 
-FROM node:24.23.0-alpine
+FROM node:24.23.0-alpine AS runtime
 
 WORKDIR /app
 
