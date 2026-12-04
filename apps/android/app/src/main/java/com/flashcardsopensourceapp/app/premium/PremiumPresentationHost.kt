@@ -100,7 +100,7 @@ internal fun PremiumPresentationHost(
     val originSurface = remember(presentation, reason) { analyticsSurface }
     var isEditingOwnKey by remember(presentation, reason) { mutableStateOf(false) }
     val cachedUsage = remember(presentation, reason) {
-        appGraph.cachedPremiumAiUsage(workspaceId = cloudSettings.activeWorkspaceId)
+        appGraph.premiumAiUsage.cachedUsage(workspaceId = cloudSettings.activeWorkspaceId)
     }
     var renewalAtMillis: Long? by remember(presentation, reason) {
         mutableStateOf(cachedUsage?.let { usage -> premiumRenewalAtMillis(usage = usage) })
@@ -198,9 +198,9 @@ internal fun PremiumPresentationHost(
         }
         try {
             val usage = if (isTestOfferPreview) {
-                appGraph.loadPremiumPreviewAiUsage()
+                appGraph.premiumAiUsage.loadPreviewUsage()
             } else {
-                appGraph.loadPremiumAiUsage(workspaceId = cloudSettings.activeWorkspaceId)
+                appGraph.premiumAiUsage.loadUsage(workspaceId = cloudSettings.activeWorkspaceId)
             }
             renewalAtMillis = premiumRenewalAtMillis(usage = usage)
             allowance = PremiumAllowanceState.Available(usage.premiumAiMonthlyMessages)
