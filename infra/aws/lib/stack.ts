@@ -639,6 +639,7 @@ export class FlashcardsOpenSourceAppStack extends cdk.Stack {
       globalMetricsVisible,
       globalMetricsSnapshotBucket: globalMetricsResult.snapshotBucket,
       globalMetricsSnapshotObjectKey: globalMetricsResult.snapshotObjectKey,
+      levelOneDashboardObjectKey: globalMetricsResult.levelOneDashboardObjectKey,
       mediaAssetsBucket: mediaAssetsResult.bucket,
       catalogDumpFunction: catalogDumpResult.dumpFunction,
       catalogDumpArtifact: {
@@ -778,6 +779,7 @@ export class FlashcardsOpenSourceAppStack extends cdk.Stack {
 
     outputs(this, {
       baseDomain,
+      publishedApiOrigin: apiBaseUrl ?? `https://api.${baseDomain}`,
       db: dbResult.db,
       dbOwnerSecret: dbResult.dbOwnerSecret,
       backendDbSecret: dbResult.backendDbSecret,

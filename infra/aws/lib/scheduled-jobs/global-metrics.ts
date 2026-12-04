@@ -32,9 +32,11 @@ export interface GlobalMetricsResult {
   snapshotFunction: lambdaNodejs.NodejsFunction;
   snapshotFreshnessCheckerFunction: lambdaNodejs.NodejsFunction;
   snapshotObjectKey: string;
+  levelOneDashboardObjectKey: string;
 }
 
 export const globalMetricsSnapshotObjectKey = "v1/global-snapshot.json";
+const levelOneDashboardObjectKey = "v1/level-1-dashboard.json";
 export const globalMetricsSnapshotFreshnessMetricNamespace = "FlashcardsOpenSourceApp/GlobalMetrics";
 export const globalMetricsSnapshotFreshnessMetricName = "GlobalMetricsSnapshotAgeHours";
 export const globalMetricsSnapshotFreshnessMetricStackDimensionName = "StackName";
@@ -125,6 +127,7 @@ export function globalMetrics(scope: Construct, props: GlobalMetricsProps): Glob
       DB_NAME: "flashcards",
       GLOBAL_METRICS_S3_BUCKET_NAME: snapshotBucket.bucketName,
       GLOBAL_METRICS_S3_OBJECT_KEY: globalMetricsSnapshotObjectKey,
+      LEVEL_ONE_DASHBOARD_S3_OBJECT_KEY: levelOneDashboardObjectKey,
     },
   });
 
@@ -135,7 +138,18 @@ export function globalMetrics(scope: Construct, props: GlobalMetricsProps): Glob
     resources: [
       snapshotBucket.arnForObjects(globalMetricsSnapshotObjectKey),
       snapshotBucket.arnForObjects(`${globalMetricsSnapshotObjectKey}.v3`),
+      snapshotBucket.arnForObjects(levelOneDashboardObjectKey),
     ],
+  }));
+
+  snapshotFunction.addToRolePolicy(new iam.PolicyStatement({
+    actions: ["s3:GetObject"],
+    resources: [snapshotBucket.arnForObjects(levelOneDashboardObjectKey)],
+  }));
+  // S3 distinguishes an unseeded key from denied access only for a principal that can list this bucket.
+  snapshotFunction.addToRolePolicy(new iam.PolicyStatement({
+    actions: ["s3:ListBucket"],
+    resources: [snapshotBucket.bucketArn],
   }));
 
   props.schedulerRole.addToPolicy(new iam.PolicyStatement({
@@ -169,6 +183,7 @@ export function globalMetrics(scope: Construct, props: GlobalMetricsProps): Glob
       environment: {
         GLOBAL_METRICS_S3_BUCKET_NAME: snapshotBucket.bucketName,
         GLOBAL_METRICS_S3_OBJECT_KEY: globalMetricsSnapshotObjectKey,
+        LEVEL_ONE_DASHBOARD_S3_OBJECT_KEY: levelOneDashboardObjectKey,
         GLOBAL_METRICS_FRESHNESS_METRIC_NAMESPACE: globalMetricsSnapshotFreshnessMetricNamespace,
         GLOBAL_METRICS_FRESHNESS_METRIC_NAME: globalMetricsSnapshotFreshnessMetricName,
         GLOBAL_METRICS_FRESHNESS_METRIC_STACK_DIMENSION_NAME:
@@ -209,5 +224,6 @@ export function globalMetrics(scope: Construct, props: GlobalMetricsProps): Glob
     snapshotFunction,
     snapshotFreshnessCheckerFunction,
     snapshotObjectKey: globalMetricsSnapshotObjectKey,
+    levelOneDashboardObjectKey,
   };
 }

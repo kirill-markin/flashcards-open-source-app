@@ -83,6 +83,7 @@ export interface ApiGatewayProps {
   globalMetricsVisible: boolean;
   globalMetricsSnapshotBucket: s3.IBucket;
   globalMetricsSnapshotObjectKey: string;
+  levelOneDashboardObjectKey: string;
   mediaAssetsBucket: s3.IBucket;
   catalogDumpFunction: lambda.IFunction;
   catalogDumpArtifact: CatalogDumpArtifactConfig;
@@ -306,6 +307,7 @@ interface GlobalMetricsConfig {
   visible: boolean;
   snapshotBucket: s3.IBucket;
   snapshotObjectKey: string;
+  levelOneDashboardObjectKey: string;
 }
 
 interface CatalogDumpArtifactConfig {
@@ -584,11 +586,13 @@ function addGlobalMetricsEnvironment(
   fn.addEnvironment("GLOBAL_METRICS_VISIBLE", config.visible ? "true" : "false");
   fn.addEnvironment("GLOBAL_METRICS_S3_BUCKET_NAME", config.snapshotBucket.bucketName);
   fn.addEnvironment("GLOBAL_METRICS_S3_OBJECT_KEY", config.snapshotObjectKey);
+  fn.addEnvironment("LEVEL_ONE_DASHBOARD_S3_OBJECT_KEY", config.levelOneDashboardObjectKey);
   fn.addToRolePolicy(new cdk.aws_iam.PolicyStatement({
     actions: ["s3:GetObject"],
     resources: [
       config.snapshotBucket.arnForObjects(config.snapshotObjectKey),
       config.snapshotBucket.arnForObjects(`${config.snapshotObjectKey}.v3`),
+      config.snapshotBucket.arnForObjects(config.levelOneDashboardObjectKey),
     ],
   }));
 }
@@ -1027,6 +1031,7 @@ export function apiGateway(scope: Construct, props: ApiGatewayProps): ApiGateway
       visible: props.globalMetricsVisible,
       snapshotBucket: props.globalMetricsSnapshotBucket,
       snapshotObjectKey: props.globalMetricsSnapshotObjectKey,
+      levelOneDashboardObjectKey: props.levelOneDashboardObjectKey,
     },
     mediaAssetsBucket: props.mediaAssetsBucket,
     catalogDumpFunction: props.catalogDumpFunction,
@@ -1313,6 +1318,9 @@ export function apiGateway(scope: Construct, props: ApiGatewayProps): ApiGateway
     defaultCorsPreflightOptions: globalMetricsCorsPreflightOptions,
   });
   globalSnapshot.addMethod("GET", integration);
+  global.addResource("level-1-dashboard", {
+    defaultCorsPreflightOptions: globalMetricsCorsPreflightOptions,
+  }).addMethod("GET", integration);
 
   const catalog = restApi.root.addResource("catalog", {
     defaultCorsPreflightOptions: createPublicCatalogCorsPreflightOptions(publicCatalogAllowedOrigins),

@@ -176,6 +176,35 @@ export function buildStoreDeliverySql(): string {
   ].join("\n");
 }
 
+export function buildPublicStoreCoverageSql(range: AnalyticsDateRange, period: ReportPeriod): string {
+  const selectedDayCount = "(buckets.selected_to - buckets.selected_from + 1)";
+  // Imported rows commit with the complete file or instance. Ledger date bounds can span gaps.
+  return `WITH ${buildReportBucketsCteSql(period, range)}, delivered_days AS (
+  SELECT DISTINCT 'discovery' AS source, engagement.report_date
+  FROM store_analytics.apple_discovery_engagement AS engagement
+  WHERE ${buildAppleProductPageViewRowSqlLines("engagement", "unique_counts").join("\n    AND ")}
+    AND ${buildStoreReportDateRangeSqlLines("engagement", range).join("\n    AND ")}
+  UNION ALL
+  SELECT DISTINCT 'preview', preview.report_date
+  FROM store_analytics.apple_web_preview_engagement AS preview
+  WHERE ${buildAppleProductPageViewRowSqlLines("preview", "counts").join("\n    AND ")}
+    AND ${buildStoreReportDateRangeSqlLines("preview", range).join("\n    AND ")}
+  UNION ALL
+  SELECT DISTINCT 'play', performance.report_date
+  FROM store_analytics.play_store_performance_country AS performance
+  WHERE ${buildPlayListingVisitorRowSqlLines("performance").join("\n    AND ")}
+    AND ${buildStoreReportDateRangeSqlLines("performance", range).join("\n    AND ")}
+)
+SELECT ${buildReportBucketColumnsSql("buckets")},
+  COUNT(*) FILTER (WHERE delivered.source = 'discovery') = ${selectedDayCount}
+    AND COUNT(*) FILTER (WHERE delivered.source = 'preview') = ${selectedDayCount} AS app_store_covered,
+  COUNT(*) FILTER (WHERE delivered.source = 'play') = ${selectedDayCount} AS google_play_covered
+FROM report_buckets AS buckets
+LEFT JOIN delivered_days AS delivered ON delivered.report_date BETWEEN buckets.selected_from AND buckets.selected_to
+GROUP BY buckets.bucket_date, buckets.selected_from, buckets.selected_to
+ORDER BY buckets.bucket_date`;
+}
+
 function parseNewestDeliveredDate(value: AdminQueryValue, field: string): string | null {
   return value === null ? null : parseActivityDate(value, storeDeliveryLabel, field);
 }

@@ -24,13 +24,15 @@ ${buildReportBucketsCteSql(period, range)},
 participant_events AS (
   SELECT buckets.bucket_date, event.series, event.user_id
   FROM report_buckets AS buckets
-  JOIN payment_events AS event ON event.provider = 'stripe'
+  JOIN payment_events AS event ON buckets.bucket_date = ANY($1::date[])
+    AND event.provider = 'stripe'
     AND event.series IN (${paymentSeries.map(escapeSqlStringLiteral).join(", ")})
     ${buildPaymentBucketEventTimeSql()}
   UNION ALL
   SELECT buckets.bucket_date, 'cancellations', cancellations.actor_id
   FROM report_buckets AS buckets
-  JOIN cancellations ON cancellations.cancelled_on BETWEEN buckets.selected_from AND buckets.selected_to
+  JOIN cancellations ON buckets.bucket_date = ANY($2::date[])
+    AND cancellations.cancelled_on BETWEEN buckets.selected_from AND buckets.selected_to
 ), supported AS (
   SELECT event.bucket_date, event.series, COUNT(DISTINCT event.user_id) AS participants
   FROM participant_events AS event

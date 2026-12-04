@@ -35,7 +35,7 @@ import { createGoogleBillingRoutes } from "../routes/googleBilling";
 import { createStripeBillingRoutes, isStripeWebhookRequest } from "../routes/stripeBilling";
 import { createRegionalPricingRoutes, regionalOfferPath } from "../routes/regionalPricing";
 import { googleNotificationPath } from "../billing/google/notifications";
-import { createGlobalSnapshotRoutes, globalSnapshotPath } from "../routes/globalSnapshot";
+import { createGlobalSnapshotRoutes, publicGlobalMetricsPaths } from "../routes/globalSnapshot";
 import { createMediaAssetsRoutes } from "../routes/mediaAssets";
 import { createProductAnalyticsRoutes } from "../routes/productAnalytics";
 import { analyticsVisitorPath, createAnalyticsVisitorRoutes } from "../routes/analyticsVisitor";
@@ -377,13 +377,15 @@ function createMountedApp(
 
     await next();
   });
-  app.use(globalSnapshotPath, cors({
-    origin: "*",
-    allowMethods: ["GET", "OPTIONS"],
-    allowHeaders: [...globalSnapshotCorsAllowHeaders],
-    exposeHeaders: ["retry-after"],
-    maxAge: browserCorsPreflightMaxAgeSeconds,
-  }));
+  for (const path of publicGlobalMetricsPaths) {
+    app.use(path, cors({
+      origin: "*",
+      allowMethods: ["GET", "OPTIONS"],
+      allowHeaders: [...globalSnapshotCorsAllowHeaders],
+      exposeHeaders: ["retry-after"],
+      maxAge: browserCorsPreflightMaxAgeSeconds,
+    }));
+  }
   app.use("*", async (context, next) => {
     if (
       isPublicCatalogPath(context.req.path)
