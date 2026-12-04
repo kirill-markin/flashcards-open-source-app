@@ -8,11 +8,23 @@ struct CloudSyncOperationState {
     let task: Task<CloudSyncResult, Error>
 }
 
+struct CloudCredentialOwnership: Equatable {
+    let configuration: CloudServiceConfiguration
+    let revision: UUID
+}
+
+@MainActor
+private struct CloudCredentialLookupState {
+    let id: UUID
+    let task: Task<CloudCredentialSnapshot, Error>
+}
+
 @MainActor
 struct CloudCredentialRefreshState {
-    let id: String
+    let id: UUID
+    let ownership: CloudCredentialOwnership
     let refreshToken: String
-    let task: Task<CloudIdentityToken, Error>
+    let task: Task<CloudCredentialSnapshot, Error>
 }
 
 @MainActor
@@ -35,6 +47,8 @@ final class CloudSessionRuntime {
     private let cloudSyncService: (any CloudSyncServing)?
     private let credentialStore: any CredentialStoring
     @ObservationIgnored private(set) var state: CloudSessionRuntimeState
+    @ObservationIgnored private var credentialOwnershipRevision = UUID()
+    @ObservationIgnored private var activeCloudCredentialLookup: CloudCredentialLookupState?
     private(set) var syncGeneration = UUID()
     private var workspaceSyncTransition: UUID?
     @ObservationIgnored private(set) var workspaceIdPendingDeletion: String? = nil
@@ -124,10 +138,12 @@ final class CloudSessionRuntime {
     }
 
     func saveCredentials(credentials: StoredCloudCredentials) throws {
+        self.invalidateCloudCredentialRefresh()
         try self.credentialStore.saveCredentials(credentials: credentials)
     }
 
     func clearCredentials() throws {
+        self.invalidateCloudCredentialRefresh()
         try self.credentialStore.clearCredentials()
     }
 
@@ -135,131 +151,155 @@ final class CloudSessionRuntime {
         try self.credentialStore.loadCredentials()
     }
 
+    func credentialOwnership(configuration: CloudServiceConfiguration) -> CloudCredentialOwnership {
+        CloudCredentialOwnership(configuration: configuration, revision: self.credentialOwnershipRevision)
+    }
+
+    func checkCredentialOwnership(_ ownership: CloudCredentialOwnership) throws {
+        try Task.checkCancellation()
+        guard self.credentialOwnershipRevision == ownership.revision else {
+            throw CancellationError()
+        }
+    }
+
+    func loadCredentialSnapshot(ownership: CloudCredentialOwnership) async throws -> CloudCredentialSnapshot {
+        try self.checkCredentialOwnership(ownership)
+        while true {
+            let lookup = self.activeCloudCredentialLookup ?? self.startCloudCredentialLookup()
+            let result = await lookup.task.result
+            try self.checkCredentialOwnership(ownership)
+            let snapshot = try result.get()
+            if self.credentialStore.revision == snapshot.revision {
+                return snapshot
+            }
+        }
+    }
+
+    private func startCloudCredentialLookup() -> CloudCredentialLookupState {
+        let id = UUID()
+        let task = Task { @MainActor in
+            defer {
+                if self.activeCloudCredentialLookup?.id == id {
+                    self.activeCloudCredentialLookup = nil
+                }
+            }
+            return try await self.credentialStore.loadCredentialSnapshot()
+        }
+        let lookup = CloudCredentialLookupState(id: id, task: task)
+        self.activeCloudCredentialLookup = lookup
+        return lookup
+    }
+
     func refreshCloudCredentials(
         forceRefresh: Bool,
         configuration: CloudServiceConfiguration,
         now: Date
     ) async throws -> StoredCloudCredentials {
-        try await self.refreshCloudCredentials(
+        guard let credentials = try await self.refreshCloudCredentials(
             forceRefresh: forceRefresh,
-            configuration: configuration,
+            ownership: self.credentialOwnership(configuration: configuration),
             now: now,
             validateContext: {}
-        )
+        ) else {
+            throw LocalStoreError.uninitialized("Cloud credentials are unavailable")
+        }
+        return credentials
     }
 
     func refreshCloudCredentials(
         forceRefresh: Bool,
-        configuration: CloudServiceConfiguration,
+        ownership: CloudCredentialOwnership,
         now: Date,
-        validateContext: () throws -> Void
-    ) async throws -> StoredCloudCredentials {
+        validateContext: @MainActor () throws -> Void
+    ) async throws -> StoredCloudCredentials? {
+        try self.checkCredentialOwnership(ownership)
         try validateContext()
-        guard let storedCredentials = try self.credentialStore.loadCredentials() else {
-            throw LocalStoreError.uninitialized("Cloud credentials are unavailable")
-        }
-
-        if forceRefresh == false
-            && shouldRefreshCloudIdToken(
-                idTokenExpiresAt: storedCredentials.idTokenExpiresAt,
-                now: now
-            ) == false {
-            return storedCredentials
-        }
-
-        let refreshedToken = try await self.refreshIdTokenJoiningActiveRefresh(
-            refreshToken: storedCredentials.refreshToken,
-            authBaseUrl: configuration.authBaseUrl
-        )
-        let updatedCredentials = StoredCloudCredentials(
-            refreshToken: refreshedToken.rotatedRefreshToken ?? storedCredentials.refreshToken,
-            idToken: refreshedToken.idToken,
-            idTokenExpiresAt: refreshedToken.idTokenExpiresAt
-        )
-        // The network refresh above is a suspension an identity abandonment can land in, and this
-        // line writes credentials. Resuming past a cancel would put the abandoned account's
-        // credentials back into the Keychain that the reset around `cancelForAccountDeletion` has
-        // just cleared, so the write has to re-read cancellation rather than trust the await.
-        try Task.checkCancellation()
+        let snapshot = try await self.loadCredentialSnapshot(ownership: ownership)
         try validateContext()
-        try self.credentialStore.saveCredentials(credentials: updatedCredentials)
-
-        if let activeCloudSession = self.state.activeCloudSession {
-            self.state.activeCloudSession = CloudLinkedSession(
-                userId: activeCloudSession.userId,
-                workspaceId: activeCloudSession.workspaceId,
-                email: activeCloudSession.email,
-                configurationMode: activeCloudSession.configurationMode,
-                apiBaseUrl: activeCloudSession.apiBaseUrl,
-                authorization: .bearer(updatedCredentials.idToken)
-            )
+        guard let credentials = snapshot.credentials else {
+            return nil
+        }
+        guard forceRefresh || shouldRefreshCloudIdToken(idTokenExpiresAt: credentials.idTokenExpiresAt, now: now) else {
+            return credentials
         }
 
-        return updatedCredentials
-    }
-
-    /// Returning to the foreground with an expired token wakes many cloud callers at once, so they
-    /// share one refresh request for the same refresh token instead of each sending their own.
-    private func refreshIdTokenJoiningActiveRefresh(
-        refreshToken: String,
-        authBaseUrl: String
-    ) async throws -> CloudIdentityToken {
+        let task: Task<CloudCredentialSnapshot, Error>
         if let activeRefresh = self.state.activeCloudCredentialRefresh,
-           activeRefresh.refreshToken == refreshToken {
-            return try await activeRefresh.task.value
+           activeRefresh.ownership == ownership,
+           activeRefresh.refreshToken == credentials.refreshToken {
+            task = activeRefresh.task
+        } else {
+            task = self.startCloudCredentialRefresh(
+                credentials: credentials,
+                expectedRevision: snapshot.revision,
+                ownership: ownership
+            )
         }
-
-        let cloudAuthService = self.cloudAuthService
-        let refresh = CloudCredentialRefreshState(
-            id: UUID().uuidString.lowercased(),
-            refreshToken: refreshToken,
-            task: Task { @MainActor in
-                let refreshedToken = try await cloudAuthService.refreshIdToken(
-                    refreshToken: refreshToken,
-                    authBaseUrl: authBaseUrl
-                )
-                if let rotatedRefreshToken = refreshedToken.rotatedRefreshToken {
-                    try self.saveRotatedRefreshToken(
-                        rotatedRefreshToken: rotatedRefreshToken,
-                        sentRefreshToken: refreshToken
-                    )
-                }
-                return refreshedToken
-            }
-        )
-        self.state.activeCloudCredentialRefresh = refresh
-
-        do {
-            let refreshedToken = try await refresh.task.value
-            if self.state.activeCloudCredentialRefresh?.id == refresh.id {
-                self.state.activeCloudCredentialRefresh = nil
-            }
-            return refreshedToken
-        } catch {
-            if self.state.activeCloudCredentialRefresh?.id == refresh.id {
-                self.state.activeCloudCredentialRefresh = nil
-            }
-            throw error
+        let result = await task.result
+        try self.checkCredentialOwnership(ownership)
+        try validateContext()
+        let refreshed = try result.get()
+        guard self.credentialStore.revision == refreshed.revision else {
+            throw CancellationError()
         }
+        return refreshed.credentials
     }
 
-    /// Cognito stops accepting the sent refresh token shortly after rotating it, so the rotated one is
-    /// saved as soon as the refresh resolves, ahead of any caller's cancellation check. The save
-    /// happens only while the Keychain still holds the sent token, so an identity abandoned or
-    /// replaced during the refresh keeps its Keychain state.
-    private func saveRotatedRefreshToken(rotatedRefreshToken: String, sentRefreshToken: String) throws {
-        guard let storedCredentials = try self.credentialStore.loadCredentials(),
-              storedCredentials.refreshToken == sentRefreshToken else {
-            return
-        }
+    // The shared task owns durable rotation even if an individual caller stops waiting.
+    private func startCloudCredentialRefresh(
+        credentials: StoredCloudCredentials,
+        expectedRevision: UUID,
+        ownership: CloudCredentialOwnership
+    ) -> Task<CloudCredentialSnapshot, Error> {
+        let id = UUID()
+        let task = Task { @MainActor in
+            defer {
+                if self.state.activeCloudCredentialRefresh?.id == id {
+                    self.state.activeCloudCredentialRefresh = nil
+                }
+            }
 
-        try self.credentialStore.saveCredentials(
-            credentials: StoredCloudCredentials(
-                refreshToken: rotatedRefreshToken,
-                idToken: storedCredentials.idToken,
-                idTokenExpiresAt: storedCredentials.idTokenExpiresAt
+            try self.checkCredentialOwnership(ownership)
+            let refreshedToken = try await self.cloudAuthService.refreshIdToken(
+                refreshToken: credentials.refreshToken,
+                authBaseUrl: ownership.configuration.authBaseUrl
             )
+            try self.checkCredentialOwnership(ownership)
+            let updatedCredentials = StoredCloudCredentials(
+                refreshToken: refreshedToken.rotatedRefreshToken ?? credentials.refreshToken,
+                idToken: refreshedToken.idToken,
+                idTokenExpiresAt: refreshedToken.idTokenExpiresAt
+            )
+            let revision = try await self.credentialStore.replaceCredentialsForRefresh(
+                credentials: updatedCredentials,
+                replacing: credentials,
+                expectedRevision: expectedRevision
+            )
+            try self.checkCredentialOwnership(ownership)
+            if self.credentialStore.revision == revision,
+               let session = self.state.activeCloudSession,
+               session.configurationMode == ownership.configuration.mode,
+               session.apiBaseUrl == ownership.configuration.apiBaseUrl,
+               session.authorization.isGuest == false {
+                _ = try self.sessionWithUpdatedBearerToken(credentials: updatedCredentials)
+            }
+            return CloudCredentialSnapshot(credentials: updatedCredentials, revision: revision)
+        }
+        self.state.activeCloudCredentialRefresh = CloudCredentialRefreshState(
+            id: id,
+            ownership: ownership,
+            refreshToken: credentials.refreshToken,
+            task: task
         )
+        return task
+    }
+
+    private func invalidateCloudCredentialRefresh() {
+        self.credentialOwnershipRevision = UUID()
+        self.activeCloudCredentialLookup?.task.cancel()
+        self.activeCloudCredentialLookup = nil
+        self.state.activeCloudCredentialRefresh?.task.cancel()
+        self.state.activeCloudCredentialRefresh = nil
     }
 
     func prepareAuthenticatedCloudSessionForAI(
@@ -507,6 +547,10 @@ final class CloudSessionRuntime {
     func setActiveCloudSession(linkedSession: CloudLinkedSession) {
         if let current = self.state.activeCloudSession,
            cloudLinkedSessionsMatchStableContext(current, linkedSession) == false {
+            if current.authorization.isGuest == false,
+               cloudLinkedSessionsMatchCredentialContext(current, linkedSession) == false {
+                self.invalidateCloudCredentialRefresh()
+            }
             self.syncGeneration = UUID()
             self.cancelAndClearActiveCloudSyncTask(stage: "clear_active_sync_task_session_changed")
         }
@@ -1097,8 +1141,7 @@ final class CloudSessionRuntime {
         self.state.activeGuestCloudSessionPreparation = nil
         self.state.activeGuestCloudSessionCreation?.task.cancel()
         self.state.activeGuestCloudSessionCreation = nil
-        self.state.activeCloudCredentialRefresh?.task.cancel()
-        self.state.activeCloudCredentialRefresh = nil
+        self.invalidateCloudCredentialRefresh()
         self.state.activeCloudSession = nil
         self.cloudAuthService.resetChallengeSession()
         FlashcardsObservability.setIdentity(nil)
@@ -1113,8 +1156,14 @@ func cloudLinkedSessionsMatchStableContext(
     _ lhs: CloudLinkedSession,
     _ rhs: CloudLinkedSession
 ) -> Bool {
+    lhs.workspaceId == rhs.workspaceId && cloudLinkedSessionsMatchCredentialContext(lhs, rhs)
+}
+
+private func cloudLinkedSessionsMatchCredentialContext(
+    _ lhs: CloudLinkedSession,
+    _ rhs: CloudLinkedSession
+) -> Bool {
     lhs.userId == rhs.userId
-        && lhs.workspaceId == rhs.workspaceId
         && lhs.configurationMode == rhs.configurationMode
         && lhs.apiBaseUrl == rhs.apiBaseUrl
         && lhs.authorization.isGuest == rhs.authorization.isGuest
