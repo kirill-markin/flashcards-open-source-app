@@ -74,13 +74,14 @@ function buildChartNoteTooltipHtml(note: ChartNote): string {
   return `<p class="tooltip-title">${escapeHtml(note.shortText)}</p><p>${escapeHtml(note.longText)}</p>`;
 }
 
-/** Call after the bar hit targets, so a note's hover strip wins over the bar under it. */
+/** Notes can use a plot-wide hit strip or just their tag when adjacent values need the full plot. */
 export function renderChartNotes(
   group: d3.Selection<SVGGElement, unknown, null, undefined>,
   x: d3.ScaleBand<string>,
   innerHeight: number,
   notes: ReadonlyArray<PlacedChartNote>,
   tooltipHandlers: ChartTooltipHandlers,
+  hitArea?: "tag" | "line",
 ): void {
   const drawnNotes = notes.reduce<ReadonlyArray<DrawnChartNote>>((drawn, note) => {
     const bucketX = x(note.bucketKey);
@@ -99,13 +100,15 @@ export function renderChartNotes(
     })
     .on("mouseleave", tooltipHandlers.hideTooltip);
   noteGroups.append("line").attr("x1", (drawn) => drawn.x).attr("x2", (drawn) => drawn.x)
-    .attr("y1", 0).attr("y2", innerHeight).attr("stroke", "currentColor").attr("stroke-dasharray", "6 4");
+    .attr("y1", 0).attr("y2", innerHeight).attr("stroke", "currentColor").attr("stroke-dasharray", "6 4")
+    .attr("pointer-events", "none");
   noteGroups.append("text").attr("class", "chart-note-tag")
     .attr("x", (drawn) => drawn.x).attr("y", (drawn) => chartNoteTagRowBaselines[drawn.row])
     .attr("font-size", chartNoteTagFontSize).attr("text-anchor", "middle").attr("fill", "currentColor").text((drawn) => formatChartNoteNumber(drawn.note.number));
   noteGroups.append("rect").attr("class", "chart-note-hit")
-    .attr("x", (drawn) => drawn.x - chartNoteHitWidth / 2).attr("y", 0)
-    .attr("width", chartNoteHitWidth).attr("height", innerHeight)
+    .attr("x", (drawn) => drawn.x - chartNoteHitWidth / 2)
+    .attr("y", (drawn) => hitArea === "tag" ? chartNoteTagRowBaselines[drawn.row] - 13 : 0)
+    .attr("width", chartNoteHitWidth).attr("height", hitArea === "tag" ? 14 : innerHeight)
     .attr("fill", "transparent").attr("tabindex", 0).attr("role", "img")
     .attr("aria-label", (drawn) => `${drawn.note.shortText}. ${drawn.note.longText}`)
     .on("focus", showFocusedTooltip)

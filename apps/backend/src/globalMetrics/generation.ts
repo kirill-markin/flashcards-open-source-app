@@ -1,8 +1,12 @@
+import { projectLevelOneDashboardSnapshot } from "./levelOneDashboardProjection";
+import type { LevelOneDashboardSnapshot } from "./levelOneDashboardSnapshot";
+import { loadLevelOneDashboardReportInputs } from "./levelOneReportInputs";
 import { generateGlobalMetricsSnapshot } from "./reporting";
 import { generateGlobalMetricsSnapshotV3 } from "./reportingV3";
 import {
   writeGlobalMetricsSnapshotToS3,
   writeGlobalMetricsSnapshotV3ToS3,
+  writeLevelOneDashboardSnapshotToS3,
   type GlobalMetricsSnapshotWriteResult,
 } from "./storage";
 import type { GlobalMetricsSnapshot } from "./snapshot";
@@ -79,4 +83,14 @@ export async function generateAndWriteGlobalMetricsSnapshot(
   }
 
   return v2Result.value;
+}
+
+export async function generateAndWriteLevelOneDashboardSnapshot(
+  observationScope: BackendObservationScope,
+): Promise<GlobalMetricsSnapshotWriteResult<LevelOneDashboardSnapshot>> {
+  const report = await loadLevelOneDashboardReportInputs(null, "week");
+  return writeLevelOneDashboardSnapshotToS3(
+    observationScope,
+    (previous) => projectLevelOneDashboardSnapshot(report, previous),
+  );
 }

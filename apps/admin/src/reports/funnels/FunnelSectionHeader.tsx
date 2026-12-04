@@ -1,6 +1,7 @@
 import { useState, type JSX } from "react";
 import { WarningTip } from "../../explanations/ExplanationTip";
 import { findFunnelDetail, getFunnelDetailsPath } from "../../routing";
+import { LevelOneMetricDetailsButton, type LevelOneMetricDetailsLink } from "../levelOneMetrics/LevelOneMetricDetailsLink";
 import { FunnelsLink } from "./FunnelsLink";
 import type { FunnelWarning } from "./funnelWarnings";
 
@@ -17,6 +18,7 @@ export function FunnelSectionHeader(
     title: string;
     warnings: ReadonlyArray<FunnelWarning>;
     onDetailsNavigate: ((path: string) => void) | null;
+    levelOneDetailsLink?: LevelOneMetricDetailsLink;
   }>,
 ): JSX.Element {
   const funnelDetail = findFunnelDetail(props.funnelId);
@@ -39,6 +41,7 @@ export function FunnelSectionHeader(
           >{warning.text}</WarningTip>
         ))}
       </div>
+      {props.levelOneDetailsLink !== undefined ? <LevelOneMetricDetailsButton link={props.levelOneDetailsLink} /> : null}
       {props.onDetailsNavigate !== null && funnelDetail !== undefined ? (
         <FunnelsLink
           className={detailsButtonClassName}

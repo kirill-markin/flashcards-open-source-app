@@ -929,6 +929,12 @@ export type OperationsBreadcrumbEvent =
   | EventByAction<"agent_sql", AgentSqlDetails>
   | EventByAction<"mcp_request", McpRequestDetails>
   | EventByAction<"global_metrics_snapshot_generated", GlobalMetricsSnapshotGeneratedDetails>
+  | EventByAction<"level_one_dashboard_snapshot_generated", Readonly<{
+    objectKey: string; generatedAtUtc: string; from: string; to: string;
+  }>>
+  | EventByAction<"level_one_dashboard_snapshot_write_conflict", Readonly<{
+    bucketName: string; objectKey: string; attempt: number;
+  }>>
   | EventByAction<"global_metrics_snapshot_version_failed", GlobalMetricsSnapshotVersionFailureDetails>
   | EventByAction<"catalog_dump_generated", CatalogDumpGeneratedDetails>
   | EventByAction<"catalog_browse_index_generated", CatalogBrowseIndexGeneratedDetails>

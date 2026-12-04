@@ -1,4 +1,12 @@
+import type { AdminQueryResponse } from "../../backend/src/admin/queryContract";
 import type { AdminAppConfig } from "./config";
+import { reviewEventPlatforms, type ReviewEventPlatform } from "../../backend/src/levelOneReports/reportFilters";
+export {
+  productEventDeviceTypes,
+  reviewEventPlatforms,
+  type ProductEventDeviceType,
+  type ReviewEventPlatform,
+} from "../../backend/src/levelOneReports/reportFilters";
 
 type AdminAuthTransport = "session" | "none";
 
@@ -9,48 +17,15 @@ export type AdminSession = Readonly<{
   csrfToken: string | null;
 }>;
 
-export type AdminQueryScalar = string | number | boolean | null;
-
-export interface AdminQueryObject {
-  readonly [key: string]: AdminQueryValue;
-}
-
-export interface AdminQueryArray extends ReadonlyArray<AdminQueryValue> {}
-
-export type AdminQueryValue = AdminQueryScalar | AdminQueryArray | AdminQueryObject;
-
-export type AdminQueryRow = Readonly<Record<string, AdminQueryValue>>;
-
-export type AdminQueryResultSet = Readonly<{
-  statementIndex: number;
-  columns: ReadonlyArray<string>;
-  rowCount: number;
-  rows: ReadonlyArray<AdminQueryRow>;
-}>;
-
-export type AdminQueryResponse = Readonly<{
-  executedAtUtc: string;
-  resultSets: ReadonlyArray<AdminQueryResultSet>;
-}>;
-
-// The closed domain of `analytics.product_events.platform`, plus the bucket that stands for "the row
-// carries no platform". The dashboard splits on this and never sums over it.
-//
-// `agent` exists so machine-API activity stays visible as its own series: a scheduled MCP client
-// merged into `web` would read as a person using the site. `unattributed` is where every row whose
-// platform column is NULL lands, which means the row carries no resolved device fact - either the
-// actor behind it is not a device or no device could be resolved for it - so it stays its own bucket
-// and is never guessed at.
-export const reviewEventPlatforms = ["web", "android", "ios", "agent", "unattributed"] as const;
-
-export type ReviewEventPlatform = (typeof reviewEventPlatforms)[number];
-
-// Every stored `analytics.product_events.device_type` (`productAnalyticsDeviceTypes` in
-// `apps/backend/src/productAnalytics/catalog.ts`), plus `unknown` for a NULL one.
-// Selecting all of them means no filter, so it must stay complete.
-export const productEventDeviceTypes = ["phone", "tablet", "desktop", "tv", "watch", "unknown"] as const;
-
-export type ProductEventDeviceType = (typeof productEventDeviceTypes)[number];
+export type {
+  AdminQueryArray,
+  AdminQueryObject,
+  AdminQueryResponse,
+  AdminQueryResultSet,
+  AdminQueryRow,
+  AdminQueryScalar,
+  AdminQueryValue,
+} from "../../backend/src/admin/queryContract";
 
 export const reviewEventCohorts = ["returning", "new"] as const;
 

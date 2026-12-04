@@ -10,6 +10,7 @@ import { Construct } from "constructs";
 
 export interface OutputsProps {
   baseDomain: string;
+  publishedApiOrigin: string;
   db: rds.DatabaseInstance;
   dbOwnerSecret: cdk.aws_secretsmanager.ISecret;
   backendDbSecret: cdk.aws_secretsmanager.Secret;
@@ -66,6 +67,11 @@ export function outputs(scope: Construct, props: OutputsProps): void {
   new cdk.CfnOutput(scope, "ApiPublicBase", {
     value: `https://api.${props.baseDomain}/v1`,
     description: "Expected public API base URL when custom domain is configured",
+  });
+
+  new cdk.CfnOutput(scope, "PublishedApiBase", {
+    value: `${props.publishedApiOrigin}/v1`,
+    description: "API base URL advertised to public consumers",
   });
 
   new cdk.CfnOutput(scope, "ApiGatewayId", {

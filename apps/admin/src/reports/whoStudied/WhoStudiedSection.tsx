@@ -19,6 +19,7 @@ export const whoStudiedReportExplanation = <>
 export function WhoStudiedSection(props: Readonly<{
   config: AdminAppConfig;
   dateRange: AnalyticsDateRange;
+  comparisonDateRange?: AnalyticsDateRange | null;
   period: ReportPeriod;
   eventPlatforms: ReadonlyArray<ReviewEventPlatform>;
   eventDeviceTypes: ReadonlyArray<ProductEventDeviceType>;
@@ -30,6 +31,7 @@ export function WhoStudiedSection(props: Readonly<{
     <DailyNewReturningSection
       config={props.config}
       dateRange={props.dateRange}
+      comparisonDateRange={props.comparisonDateRange}
       period={props.period}
       eventPlatforms={props.eventPlatforms}
       eventDeviceTypes={props.eventDeviceTypes}

@@ -1,12 +1,14 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import type { AppEnv } from "../server/app";
 import { HttpError } from "../shared/errors";
+import type { LevelOneDashboardSnapshot } from "../globalMetrics/levelOneDashboardSnapshot";
 import type { GlobalMetricsSnapshotV3 } from "../globalMetrics/snapshotV3";
 import type { GlobalMetricsSnapshot } from "../globalMetrics/snapshot";
 import {
   isGlobalMetricsVisible,
   loadGlobalMetricsSnapshotFromS3,
   loadGlobalMetricsSnapshotV3FromS3,
+  loadLevelOneDashboardSnapshotFromS3,
 } from "../globalMetrics/storage";
 import {
   captureBackendWarning,
@@ -15,6 +17,8 @@ import {
 } from "../observability/sentry";
 
 export const globalSnapshotPath = "/global/snapshot";
+const levelOneDashboardPath = "/global/level-1-dashboard";
+export const publicGlobalMetricsPaths = [globalSnapshotPath, levelOneDashboardPath] as const;
 const globalMetricsSnapshotUnavailableCode = "GLOBAL_METRICS_SNAPSHOT_UNAVAILABLE";
 const globalMetricsSnapshotUnavailableMessage = "Global metrics snapshot is unavailable.";
 
@@ -49,68 +53,80 @@ export function createGlobalSnapshotRoutes(options: GlobalSnapshotRoutesOptions)
   const loadGlobalMetricsSnapshotV3Fn = options.loadGlobalMetricsSnapshotV3Fn ?? loadGlobalMetricsSnapshotV3FromS3;
   const isGlobalMetricsVisibleFn = options.isGlobalMetricsVisibleFn ?? isGlobalMetricsVisible;
 
-  app.use(globalSnapshotPath, async (context, next) => {
-    context.header("Access-Control-Allow-Origin", "*");
-    context.header("Access-Control-Allow-Methods", "GET, OPTIONS");
-    try {
-      await next();
-    } finally {
-      applyGlobalSnapshotCorsHeaders(context.res);
-    }
-  });
-
-  app.get(globalSnapshotPath, async (context) => {
-    assertGlobalMetricsVisible(isGlobalMetricsVisibleFn());
-    const versions = context.req.queries("schemaVersion");
-    const schemaVersion = versions?.[0];
-    if (
-      (versions !== undefined && versions.length !== 1)
-      || (schemaVersion !== undefined && schemaVersion !== "2" && schemaVersion !== "3")
-    ) {
-      throw new HttpError(400, "schemaVersion must be 2 or 3, specified once.", "INVALID_GLOBAL_METRICS_SCHEMA_VERSION");
-    }
-    const observationScope = createBackendObservationScope(
-      "backend-api",
-      context.get("requestId"),
-      context.req.path,
-      context.req.method,
-      null,
-      null,
-      null,
-      null,
-      null,
-      context.get("clientAppVersion") ?? null,
-      context.get("clientPlatform") ?? null,
-    );
-    try {
-      const snapshot = schemaVersion === "3"
-        ? await loadGlobalMetricsSnapshotV3Fn(observationScope)
-        : await loadGlobalMetricsSnapshotFn(observationScope);
-      const response = context.json(snapshot);
-      return applyGlobalSnapshotCorsHeaders(response);
-    } catch (error) {
-      if (!isGlobalMetricsSnapshotUnavailableError(error)) {
-        throw error;
+  const routes = {
+    [globalSnapshotPath]: async (context: Context<AppEnv>, scope: BackendObservationScope) => {
+      const versions = context.req.queries("schemaVersion");
+      const schemaVersion = versions?.[0];
+      if (
+        (versions !== undefined && versions.length !== 1)
+        || (schemaVersion !== undefined && schemaVersion !== "2" && schemaVersion !== "3")
+      ) {
+        throw new HttpError(400, "schemaVersion must be 2 or 3, specified once.", "INVALID_GLOBAL_METRICS_SCHEMA_VERSION");
       }
+      return schemaVersion === "3" ? loadGlobalMetricsSnapshotV3Fn(scope) : loadGlobalMetricsSnapshotFn(scope);
+    },
+    [levelOneDashboardPath]: async (context: Context<AppEnv>, scope: BackendObservationScope): Promise<LevelOneDashboardSnapshot> => {
+      if (Object.keys(context.req.query()).length > 0) {
+        throw new HttpError(400, "Level 1 dashboard does not accept query parameters.", "INVALID_LEVEL_ONE_DASHBOARD_QUERY");
+      }
+      return loadLevelOneDashboardSnapshotFromS3(scope);
+    },
+  };
 
-      captureBackendWarning({
-        action: "global_snapshot_error",
-        message: "Global metrics snapshot is unavailable.",
-        scope: observationScope,
-        details: {
-          statusCode: error.statusCode,
-          code: error.code,
-          storageErrorMessage: error.message,
-        },
-      });
+  for (const path of publicGlobalMetricsPaths) {
+    app.use(path, async (context, next) => {
+      context.header("Access-Control-Allow-Origin", "*");
+      context.header("Access-Control-Allow-Methods", "GET, OPTIONS");
+      try {
+        await next();
+      } finally {
+        applyGlobalSnapshotCorsHeaders(context.res);
+      }
+    });
 
-      return applyGlobalSnapshotCorsHeaders(context.json({
-        error: globalMetricsSnapshotUnavailableMessage,
-        requestId: context.get("requestId"),
-        code: globalMetricsSnapshotUnavailableCode,
-      }, 503));
-    }
-  });
+    app.get(path, async (context) => {
+      assertGlobalMetricsVisible(isGlobalMetricsVisibleFn());
+      const observationScope = createBackendObservationScope(
+        "backend-api",
+        context.get("requestId"),
+        context.req.path,
+        context.req.method,
+        null,
+        null,
+        null,
+        null,
+        null,
+        context.get("clientAppVersion") ?? null,
+        context.get("clientPlatform") ?? null,
+      );
+      try {
+        const snapshot = await routes[path](context, observationScope);
+        const response = context.json(snapshot);
+        return applyGlobalSnapshotCorsHeaders(response);
+      } catch (error) {
+        if (!isGlobalMetricsSnapshotUnavailableError(error)) {
+          throw error;
+        }
+
+        captureBackendWarning({
+          action: "global_snapshot_error",
+          message: "Global metrics snapshot is unavailable.",
+          scope: observationScope,
+          details: {
+            statusCode: error.statusCode,
+            code: error.code,
+            storageErrorMessage: error.message,
+          },
+        });
+
+        return applyGlobalSnapshotCorsHeaders(context.json({
+          error: globalMetricsSnapshotUnavailableMessage,
+          requestId: context.get("requestId"),
+          code: globalMetricsSnapshotUnavailableCode,
+        }, 503));
+      }
+    });
+  }
 
   return app;
 }
