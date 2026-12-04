@@ -7,6 +7,8 @@ import { parseActivityDate } from "../reportValues";
 export const reportPeriods = ["day", "week", "month"] as const;
 export type ReportPeriod = (typeof reportPeriods)[number];
 
+export const defaultReportPeriod: ReportPeriod = "week";
+
 export const reportPeriodLabels: Readonly<Record<ReportPeriod, string>> = { day: "Days", week: "Weeks", month: "Months" };
 export const reportPeriodColumnLabels: Readonly<Record<ReportPeriod, string>> = { day: "Day", week: "Week", month: "Month" };
 export const reportPeriodAxisLabels: Readonly<Record<ReportPeriod, string>> = {

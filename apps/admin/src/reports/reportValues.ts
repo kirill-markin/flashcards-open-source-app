@@ -48,8 +48,6 @@ export function todayUtcCalendarDate(now: Date): string {
   return formatCalendarDate(now);
 }
 
-export const defaultReportRangeLookbackDays = 30;
-
 /** `to` back `lookbackDays` days, both ends inclusive. */
 export function buildLookbackReportRangeEndingOn(
   to: string,
@@ -66,7 +64,7 @@ export function buildLookbackReportRangeEndingOn(
 // A lookback window anchored on the last day that carries data rather than on today, clamped up to
 // the available first day so the window can never fall outside the range the picker and the range
 // validation allow.
-export function buildLookbackReportRange(
+function buildLookbackReportRange(
   availableRange: Readonly<{ from: string; to: string }>,
   lookbackDays: number,
   reportLabel: string,
@@ -90,23 +88,13 @@ const lastThreeDaysReportRangePreset: ReportRangePreset = {
   lookbackDays: 3,
 };
 
-/** Also the window Level 1 metrics opens on. */
-export const lastSixtyDaysReportRangePreset: LookbackReportRangePreset = {
-  id: "last-60-days",
-  label: "Last 60 days",
+export const defaultReportRangePreset: LookbackReportRangePreset = {
+  id: "last-130-days",
+  label: "Last 130 days",
   kind: "lookback",
-  lookbackDays: 60,
+  lookbackDays: 130,
 };
 
-/** Also the window Journeys opens on. */
-export const lastNinetyDaysReportRangePreset: LookbackReportRangePreset = {
-  id: "last-90-days",
-  label: "Last 90 days",
-  kind: "lookback",
-  lookbackDays: 90,
-};
-
-/** Also the window Study depth opens on. */
 export const allTimeReportRangePreset: ReportRangePreset = { id: "all-time", label: "All time", kind: "all-time" };
 
 // The one-click ranges every time filter offers, in row order.
@@ -114,9 +102,9 @@ export const reportRangePresets: ReadonlyArray<ReportRangePreset> = [
   lastThreeDaysReportRangePreset,
   { id: "last-7-days", label: "Last 7 days", kind: "lookback", lookbackDays: 7 },
   { id: "last-30-days", label: "Last 30 days", kind: "lookback", lookbackDays: 30 },
-  lastSixtyDaysReportRangePreset,
-  lastNinetyDaysReportRangePreset,
-  { id: "last-130-days", label: "Last 130 days", kind: "lookback", lookbackDays: 130 },
+  { id: "last-60-days", label: "Last 60 days", kind: "lookback", lookbackDays: 60 },
+  { id: "last-90-days", label: "Last 90 days", kind: "lookback", lookbackDays: 90 },
+  defaultReportRangePreset,
   { id: "last-360-days", label: "Last 360 days", kind: "lookback", lookbackDays: 360 },
   allTimeReportRangePreset,
 ];

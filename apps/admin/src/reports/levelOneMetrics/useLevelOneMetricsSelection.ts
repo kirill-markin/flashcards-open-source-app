@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { AdminAppConfig } from "../../config";
 import type {
   AnalyticsDateRange,
@@ -17,7 +17,7 @@ import {
 import {
   buildLookbackReportRangeEndingOn,
   buildPresetReportRange,
-  lastSixtyDaysReportRangePreset,
+  defaultReportRangePreset,
   todayUtcCalendarDate,
 } from "../reportValues";
 import {
@@ -52,6 +52,7 @@ export type LevelOneMetricsSelectionState = Readonly<{
 }>;
 
 type ProvisionalLevelOneMetricsSelection = Readonly<{
+  openedSearch: string;
   defaultRange: AnalyticsDateRange;
   selection: LevelOneMetricsSelection;
 }>;
@@ -59,16 +60,18 @@ type ProvisionalLevelOneMetricsSelection = Readonly<{
 // The lookup's default is the same lookback anchored on the available range's last day, which is
 // always today's UTC date, so it matches this one unless the data starts later than the lookback.
 function buildProvisionalSelection(): ProvisionalLevelOneMetricsSelection {
+  const openedSearch = window.location.search;
   const todayUtc = todayUtcCalendarDate(new Date());
   const defaultRange = buildLookbackReportRangeEndingOn(
     todayUtc,
-    lastSixtyDaysReportRangePreset.lookbackDays,
+    defaultReportRangePreset.lookbackDays,
     levelOneMetricsReportLabel,
   );
   return {
+    openedSearch,
     defaultRange,
     selection: parseProvisionalLevelOneMetricsSelection(
-      new URLSearchParams(window.location.search),
+      new URLSearchParams(openedSearch),
       todayUtc,
       defaultRange,
     ),
@@ -112,11 +115,6 @@ function validateRequestedRange(
   return null;
 }
 
-/**
- * The date range, platforms, device classes, app versions, site and App Store filters, App Store listing and Group by every Level 1 page shares. It is read from the URL at once, reconciled
- * with the available range when the lookup returns, and from then on written back with
- * `replaceState`, so Back leaves the page instead of stepping through every change.
- */
 export function useLevelOneMetricsSelection(
   config: AdminAppConfig,
   onTerminalAdminError: (error: unknown, config: AdminAppConfig) => boolean,
@@ -126,6 +124,7 @@ export function useLevelOneMetricsSelection(
   const [rangeLookup, setRangeLookup] = useState<LevelOneMetricsRangeLookup>({ status: "loading" });
   const [rangeLoadRevision, setRangeLoadRevision] = useState<number>(0);
   const [dateRangeError, setDateRangeError] = useState<string>("");
+  const openedSearch = provisional.openedSearch;
 
   useEffect(() => {
     let cancelled = false;
@@ -134,13 +133,13 @@ export function useLevelOneMetricsSelection(
     void loadLevelOneMetricsAvailableRange(config, abortController.signal).then((availableRange) => {
       if (cancelled) return;
       const defaultRange = buildPresetReportRange(
-        lastSixtyDaysReportRangePreset,
+        defaultReportRangePreset,
         availableRange,
         levelOneMetricsReportLabel,
       );
-      // Only the range is reconciled: a period picked meanwhile is not in the URL yet.
+      // Keep an omitted date distinct from the provisional dates written to the address bar.
       const reconciledRange = parseLevelOneMetricsSelection(
-        new URLSearchParams(window.location.search),
+        new URLSearchParams(openedSearch),
         availableRange,
         defaultRange,
       ).dateRange;
@@ -157,17 +156,16 @@ export function useLevelOneMetricsSelection(
       });
     });
     return () => { cancelled = true; abortController.abort(); };
-  }, [config, onTerminalAdminError, rangeLoadRevision]);
+  }, [config, onTerminalAdminError, openedSearch, rangeLoadRevision]);
 
   const defaultRange = rangeLookup.status === "ready" ? rangeLookup.defaultRange : provisional.defaultRange;
   const search = useMemo(
-    () => buildLevelOneMetricsSearch(selection, defaultRange),
-    [selection, defaultRange],
+    () => buildLevelOneMetricsSearch(selection),
+    [selection],
   );
-  const isRangeLookupReady = rangeLookup.status === "ready";
 
-  useEffect(() => {
-    if (isRangeLookupReady === false || search === window.location.search) {
+  useLayoutEffect(() => {
+    if (search === window.location.search) {
       return;
     }
 
@@ -176,7 +174,7 @@ export function useLevelOneMetricsSelection(
       "",
       `${window.location.pathname}${search}${window.location.hash}`,
     );
-  }, [isRangeLookupReady, search]);
+  }, [search]);
 
   const availableRange = rangeLookup.status === "ready" ? rangeLookup.availableRange : null;
 
