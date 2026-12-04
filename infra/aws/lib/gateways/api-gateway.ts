@@ -1318,9 +1318,6 @@ export function apiGateway(scope: Construct, props: ApiGatewayProps): ApiGateway
     defaultCorsPreflightOptions: globalMetricsCorsPreflightOptions,
   });
   globalSnapshot.addMethod("GET", integration);
-  global.addResource("level-1-dashboard", {
-    defaultCorsPreflightOptions: globalMetricsCorsPreflightOptions,
-  }).addMethod("GET", integration);
 
   const catalog = restApi.root.addResource("catalog", {
     defaultCorsPreflightOptions: createPublicCatalogCorsPreflightOptions(publicCatalogAllowedOrigins),
