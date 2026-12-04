@@ -35,7 +35,7 @@ function buildReport(generatedAtUtc: string, lateDelivery: boolean): LevelOneDas
       steps: firstLaunchSteps.map(([id], index) => ({
         id,
         isLowerBound: index >= 4,
-        count: provisional([467, 318, 296, 144, 139, 102, 79, 14][index] + (lateDelivery ? 49 : 0)),
+        count: final([467, 318, 296, 144, 139, 102, 79, 14][index] + (lateDelivery ? 49 : 0)),
       })),
     },
     whoPaidUs: weeks.map((bucket) => {
@@ -163,6 +163,21 @@ test("publishes only approved estimates through the S3-backed public route and p
 
   holdConcurrentSeedReads = true;
   const initialReport = buildReport("2027-01-11T01:00:00Z", false);
+  const sparseFunnel = (isProvisional: boolean) => projectLevelOneDashboardSnapshot({
+    ...initialReport,
+    firstLaunch: {
+      ...initialReport.firstLaunch,
+      isProvisional,
+      steps: initialReport.firstLaunch.steps.map((step, index) => ({
+        ...step,
+        count: {
+          value: isProvisional && index === 0 ? 1 : 0,
+          status: isProvisional ? "provisional" : "final",
+        },
+      })),
+    },
+  }, null).firstLaunch;
+  assert.deepEqual(sparseFunnel(false), sparseFunnel(true));
   const [seed, concurrentSeed] = await Promise.all([publish(initialReport), publish(initialReport)]);
   assert.equal(conflicts, 1);
   assert.equal(revision, 1);
@@ -179,6 +194,7 @@ test("publishes only approved estimates through the S3-backed public route and p
   assert.deepEqual(Object.keys(served).sort(), [
     "firstLaunch", "from", "generatedAtUtc", "period", "schemaVersion", "to", "whoOpenedTheApp", "whoPaidUs", "whoSawUs", "whoStudied",
   ]);
+  assert.equal(served.firstLaunch.isProvisional, true);
   assert.deepEqual(served.firstLaunch.steps[0].count, { status: "provisional", value: 450 });
   assert.deepEqual(served.firstLaunch.steps[7].count, { status: "withheld", value: null });
   const withheld = { status: "withheld", value: null };

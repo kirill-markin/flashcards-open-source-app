@@ -1,3 +1,4 @@
+import { funnelConversionWindowDays } from "../levelOneReports/funnelConversionWindow";
 import type { ReportBucket } from "../levelOneReports/reportPeriod";
 import type { LevelOneDashboardReportInputs } from "./levelOneReportInputs";
 import {
@@ -73,13 +74,18 @@ export function projectLevelOneDashboardSnapshot(
   }
   if (report.period !== "week") throw new Error("Public Level 1 dashboard requires weekly report inputs.");
 
+  // The last possible launch is at the end of the selected UTC day.
+  const observationEnd = new Date(`${range.to}T00:00:00Z`);
+  observationEnd.setUTCDate(observationEnd.getUTCDate() + 1 + funnelConversionWindowDays);
+  const isProvisional = Date.parse(generatedAtUtc) < observationEnd.getTime();
+  const status = isProvisional || range.from < report.firstLaunch.coverageFrom ? "provisional" : "final";
   const firstLaunch = previous?.to === range.to ? previous.firstLaunch : {
     from: range.from,
     to: range.to,
-    isProvisional: report.firstLaunch.isProvisional,
+    isProvisional,
     steps: report.firstLaunch.steps.map(({ id, count }) => ({
       id,
-      count: publishCount(count, levelOneFunnelCountIncrement),
+      count: count.value === null ? unavailable : publishCount({ value: count.value, status }, levelOneFunnelCountIncrement),
     })),
   };
   const keepReleased = (count: LevelOnePublishedCount): boolean => count.status !== "unavailable";
