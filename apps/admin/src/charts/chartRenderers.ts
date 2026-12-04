@@ -804,6 +804,9 @@ export function renderFunnelStepsChart(params: RenderFunnelStepsChartParams): vo
     .attr("role", "button")
     .attr("aria-pressed", (step) => String(hasAnchor && getStepIndex(step.label) === params.anchorIndex))
     .attr("aria-label", (step) => getFunnelStepAriaLabel(step, getStepIndex(step.label), params.anchorIndex))
+    .attr("aria-description", (step) => getStepGroupBars(step.label).map(({ group, step: groupStep }) => (
+      `${group.label}${group.pairedRange === null ? "" : ` ${group.pairedRange.toUpperCase()}`}: ${numberFormatter(groupStep.count)}. ${getFunnelStepAnchorShareText(groupStep, getStepIndex(step.label), params.anchorIndex)}.`
+    )).join(" "))
     .on("click", (_event: MouseEvent, step: FunnelStepBar) => {
       params.onSelectStep(getStepIndex(step.label));
     })
@@ -815,6 +818,18 @@ export function renderFunnelStepsChart(params: RenderFunnelStepsChartParams): vo
       event.preventDefault();
       params.onSelectStep(getStepIndex(step.label));
     });
+
+  if (isGrouped) {
+    stepGroups.on("focus", function(_event: FocusEvent, step: FunnelStepBar) {
+      const bounds = this.getBoundingClientRect();
+      const stepIndex = getStepIndex(step.label);
+      const html = isPaired
+        ? buildFunnelStepPairedTooltipHtml(params.groups, pairKeys, stepIndex, params.anchorIndex)
+        : getStepGroupBars(step.label).map(({ group, step: groupStep }) =>
+          `<div class="tooltip-metric"><span>${escapeHtml(group.label)}</span><strong>${numberFormatter(groupStep.count)}</strong></div>`).join("");
+      params.tooltipHandlers.showTooltip(html, bounds.left, bounds.top);
+    }).on("blur", params.tooltipHandlers.hideTooltip);
+  }
 
   // The full column from the top edge to below the axis labels, drawn first so the bars and labels sit over it.
   // It stops short of the viewBox's top and bottom edges, which clip overflow, so its stroke is drawn whole.

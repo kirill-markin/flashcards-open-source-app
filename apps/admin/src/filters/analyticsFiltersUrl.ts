@@ -408,6 +408,19 @@ export function setDateRangeParams(
   searchParams.set(dateRangeToParamName, dateRange.to);
 }
 
+export function setComparisonDateRangeParams(
+  searchParams: URLSearchParams,
+  range: AnalyticsDateRange | null,
+): void {
+  if (range === null) {
+    searchParams.delete(comparisonDateRangeFromParamName);
+    searchParams.delete(comparisonDateRangeToParamName);
+  } else {
+    searchParams.set(comparisonDateRangeFromParamName, range.from);
+    searchParams.set(comparisonDateRangeToParamName, range.to);
+  }
+}
+
 export function toAnalyticsFilterSearchParams(
   state: AnalyticsFilterState,
 ): URLSearchParams {
@@ -415,10 +428,7 @@ export function toAnalyticsFilterSearchParams(
   const searchParams = new URLSearchParams();
 
   setDateRangeParams(searchParams, state.dateRange);
-  if (state.comparisonDateRange !== null) {
-    searchParams.set(comparisonDateRangeFromParamName, state.comparisonDateRange.from);
-    searchParams.set(comparisonDateRangeToParamName, state.comparisonDateRange.to);
-  }
+  setComparisonDateRangeParams(searchParams, state.comparisonDateRange);
 
   setOpaqueListParam(searchParams, usersParamName, state.users, defaults.users);
   setEnumListParam(
@@ -693,6 +703,26 @@ function clampRequestedDateRangeToAvailableRange(
   return clampedFrom > clampedTo ? null : { from: clampedFrom, to: clampedTo };
 }
 
+export function parseComparisonDateRange(
+  searchParams: URLSearchParams,
+  availableRange: AnalyticsDateRange,
+): AnalyticsDateRange | null {
+  return clampRequestedDateRangeToAvailableRange(
+    readRequestedDateRange(searchParams, comparisonDateRangeFromParamName, comparisonDateRangeToParamName),
+    availableRange,
+  );
+}
+
+export function parseProvisionalComparisonDateRange(
+  searchParams: URLSearchParams,
+  todayUtc: string,
+): AnalyticsDateRange | null {
+  return clampRequestedDateRangeToToday(
+    readRequestedDateRange(searchParams, comparisonDateRangeFromParamName, comparisonDateRangeToParamName),
+    todayUtc,
+  );
+}
+
 export function parseAnalyticsFilterState(
   searchParams: URLSearchParams,
   availableRange: AnalyticsDateRange,
@@ -703,10 +733,7 @@ export function parseAnalyticsFilterState(
   return parseAnalyticsFilterStateOnDateRanges(
     searchParams,
     parseDateRange(searchParams, availableRange, defaultRange),
-    clampRequestedDateRangeToAvailableRange(
-      readRequestedDateRange(searchParams, comparisonDateRangeFromParamName, comparisonDateRangeToParamName),
-      availableRange,
-    ),
+    parseComparisonDateRange(searchParams, availableRange),
   );
 }
 
@@ -719,10 +746,7 @@ export function parseProvisionalAnalyticsFilterState(
   return parseAnalyticsFilterStateOnDateRanges(
     searchParams,
     parseProvisionalDateRange(searchParams, todayUtc) ?? provisionalDefaultRange,
-    clampRequestedDateRangeToToday(
-      readRequestedDateRange(searchParams, comparisonDateRangeFromParamName, comparisonDateRangeToParamName),
-      todayUtc,
-    ),
+    parseProvisionalComparisonDateRange(searchParams, todayUtc),
   );
 }
 

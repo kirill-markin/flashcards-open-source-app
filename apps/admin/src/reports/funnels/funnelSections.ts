@@ -9,10 +9,8 @@ import {
   CatalogInstallFunnelSection,
   catalogInstallFunnelAnchor,
 } from "../catalogInstallFunnel/CatalogInstallFunnelSection";
-import {
-  FirstLaunchFunnelSection,
-  firstLaunchFunnelAnchor,
-} from "../firstLaunchFunnel/FirstLaunchFunnelSection";
+import { FirstLaunchFunnelSection } from "../firstLaunchFunnel/FirstLaunchFunnelSection";
+import { firstLaunchFunnelAnchor } from "../firstLaunchFunnel/firstLaunchFunnelAnchor";
 import {
   PaywallFunnelSection,
   paywallFunnelAnchor,

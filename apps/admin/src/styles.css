@@ -1503,6 +1503,20 @@ h2 {
   font-size: 13px;
 }
 
+.chart-notes-key-expandable {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.chart-notes-key-expandable summary {
+  cursor: pointer;
+}
+
+.chart-notes-key-expandable details p {
+  margin: 4px 0 0;
+}
+
 /* Sized by an inline `aspect-ratio` equal to the chart's viewBox, the ratio its full-width `<svg>`
    renders at, so a loading placeholder and a ready chart are the same height at every width. */
 .chart-area {
@@ -1835,6 +1849,19 @@ h2 {
   fill-opacity: 0.4;
 }
 
+.report-comparison-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  color: var(--muted);
+}
+
+.report-bucket-tooltip-range + .report-bucket-tooltip-range {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid currentColor;
+}
+
 .chart-zero-line {
   stroke: var(--muted-soft);
   stroke-width: 1;
@@ -1924,6 +1951,78 @@ h2 {
 
 .payment-tooltip-table th:first-child {
   text-align: left;
+}
+
+.chart-action-hint {
+  margin: 8px 18px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.activity-chart-hit[role="button"] {
+  cursor: pointer;
+}
+
+.bucket-comparison-dialog {
+  width: min(460px, calc(100vw - 36px));
+  max-height: calc(100dvh - 36px);
+  padding: 16px;
+  border: 1px solid var(--panel-border);
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--text);
+}
+
+.bucket-comparison-dialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
+}
+
+.bucket-comparison-dialog::backdrop {
+  background: rgb(0 0 0 / 60%);
+}
+
+.bucket-comparison-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.bucket-comparison-dialog-header h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.bucket-comparison-dialog-body {
+  overflow: auto;
+  padding: 0 2px 6px;
+}
+
+.bucket-comparison-dialog-body:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+
+.tooltip:has(.payment-comparison-tooltip) {
+  min-width: min(220px, calc(100vw - 36px));
+  max-width: min(320px, calc(100vw - 36px));
+  max-height: calc(100dvh - 36px);
+  overflow: hidden;
+}
+
+.payment-comparison-table {
+  margin-top: 0;
+}
+
+.payment-comparison-table thead th {
+  vertical-align: top;
+}
+
+.payment-comparison-table thead th span {
+  display: block;
+  font-weight: normal;
 }
 
 /* A group's colour beside its name in a paired funnel comparison's tooltip row. */

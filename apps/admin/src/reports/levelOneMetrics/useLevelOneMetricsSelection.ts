@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { AdminAppConfig } from "../../config";
 import type {
   AnalyticsDateRange,
@@ -14,6 +14,8 @@ import {
   normalizeEventPlatforms,
   normalizeSiteVisitorFilterState,
 } from "../../filters/analyticsFiltersUrl";
+import { firstLaunchFunnelAnchor, type FirstLaunchFunnelStepId } from "../firstLaunchFunnel/firstLaunchFunnelAnchor";
+import { parseFunnelAnchorStepId, subscribeToFunnelAnchorChanges } from "../funnels/funnelAnchorUrl";
 import {
   buildLookbackReportRangeEndingOn,
   buildPresetReportRange,
@@ -78,8 +80,12 @@ function buildProvisionalSelection(): ProvisionalLevelOneMetricsSelection {
   };
 }
 
-function isSameDateRange(left: AnalyticsDateRange, right: AnalyticsDateRange): boolean {
-  return left.from === right.from && left.to === right.to;
+function isSameDateRange(left: AnalyticsDateRange | null, right: AnalyticsDateRange | null): boolean {
+  return left?.from === right?.from && left?.to === right?.to;
+}
+
+function readFirstLaunchStep(): FirstLaunchFunnelStepId | null {
+  return parseFunnelAnchorStepId(new URLSearchParams(window.location.search), firstLaunchFunnelAnchor);
 }
 
 function isSameSiteFilters(left: SiteVisitorFilterState, right: SiteVisitorFilterState): boolean {
@@ -138,16 +144,20 @@ export function useLevelOneMetricsSelection(
         levelOneMetricsReportLabel,
       );
       // Keep an omitted date distinct from the provisional dates written to the address bar.
-      const reconciledRange = parseLevelOneMetricsSelection(
+      const reconciled = parseLevelOneMetricsSelection(
         new URLSearchParams(openedSearch),
         availableRange,
         defaultRange,
-      ).dateRange;
+      );
       setRangeLookup({ status: "ready", availableRange, defaultRange });
       // An unchanged range keeps its object, so the charts do not reload.
-      setSelection((currentSelection) => (isSameDateRange(currentSelection.dateRange, reconciledRange)
-        ? currentSelection
-        : { ...currentSelection, dateRange: reconciledRange }));
+      setSelection((current) => ({
+        ...current,
+        dateRange: isSameDateRange(current.dateRange, reconciled.dateRange) ? current.dateRange : reconciled.dateRange,
+        comparisonDateRange: isSameDateRange(current.comparisonDateRange, reconciled.comparisonDateRange)
+          ? current.comparisonDateRange
+          : reconciled.comparisonDateRange,
+      }));
     }).catch((error: unknown) => {
       if (cancelled || onTerminalAdminError(error, config)) return;
       setRangeLookup({
@@ -159,9 +169,10 @@ export function useLevelOneMetricsSelection(
   }, [config, onTerminalAdminError, openedSearch, rangeLoadRevision]);
 
   const defaultRange = rangeLookup.status === "ready" ? rangeLookup.defaultRange : provisional.defaultRange;
+  const firstLaunchStep = useSyncExternalStore(subscribeToFunnelAnchorChanges, readFirstLaunchStep);
   const search = useMemo(
-    () => buildLevelOneMetricsSearch(selection),
-    [selection],
+    () => buildLevelOneMetricsSearch(selection, firstLaunchStep),
+    [selection, firstLaunchStep],
   );
 
   useLayoutEffect(() => {
@@ -178,7 +189,7 @@ export function useLevelOneMetricsSelection(
 
   const availableRange = rangeLookup.status === "ready" ? rangeLookup.availableRange : null;
 
-  const selectedDateRange = selection.dateRange;
+  const { dateRange: selectedDateRange, comparisonDateRange: selectedComparisonRange } = selection;
 
   // Only a new range is judged against the available range, so a platform, device, version, site or App Store filter
   // applies before the lookup returns too.
@@ -194,6 +205,15 @@ export function useLevelOneMetricsSelection(
         return false;
       }
     }
+    if (nextFilters.comparisonDateRange !== null
+      && !isSameDateRange(nextFilters.comparisonDateRange, selectedComparisonRange)) {
+      if (availableRange === null) return false;
+      const validationError = validateRequestedRange(nextFilters.comparisonDateRange, availableRange);
+      if (validationError !== null) {
+        setDateRangeError(`Compare with: ${validationError}`);
+        return false;
+      }
+    }
 
     setDateRangeError("");
     const eventPlatforms = normalizeEventPlatforms(nextFilters.eventPlatforms);
@@ -204,7 +224,12 @@ export function useLevelOneMetricsSelection(
     // An unchanged filter keeps its object, so the charts it cannot change do not reload.
     setSelection((currentSelection) => ({
       ...currentSelection,
-      dateRange: nextFilters.dateRange,
+      dateRange: isSameDateRange(currentSelection.dateRange, nextFilters.dateRange)
+        ? currentSelection.dateRange
+        : nextFilters.dateRange,
+      comparisonDateRange: isSameDateRange(currentSelection.comparisonDateRange, nextFilters.comparisonDateRange)
+        ? currentSelection.comparisonDateRange
+        : nextFilters.comparisonDateRange,
       eventPlatforms: areStringListsEqual(currentSelection.eventPlatforms, eventPlatforms)
         ? currentSelection.eventPlatforms
         : eventPlatforms,
@@ -222,7 +247,7 @@ export function useLevelOneMetricsSelection(
         : appStoreFilters,
     }));
     return true;
-  }, [availableRange, selectedDateRange]);
+  }, [availableRange, selectedComparisonRange, selectedDateRange]);
 
   const setPeriod = useCallback((period: ReportPeriod): void => {
     setSelection((currentSelection) => ({ ...currentSelection, period }));

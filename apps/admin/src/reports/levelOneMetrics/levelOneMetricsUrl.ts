@@ -1,25 +1,32 @@
 import type { ProductEventDeviceType, ReviewEventPlatform } from "../../adminApi";
-import type {
-  AnalyticsDateRange,
-  AppStoreProductPageFilterState,
-  SiteVisitorFilterState,
+import {
+  buildDefaultAnalyticsFilterState,
+  type AnalyticsDateRange,
+  type AnalyticsFilterState,
+  type AppStoreProductPageFilterState,
+  type SiteVisitorFilterState,
 } from "../../filters/analyticsFilters";
 import {
   parseAppStoreProductPageFilterState,
   parseAppVersions,
+  parseComparisonDateRange,
   parseDateRange,
   parseEventDeviceTypes,
   parseEventPlatforms,
+  parseProvisionalComparisonDateRange,
   parseProvisionalDateRange,
   parseSiteVisitorFilterState,
   readSingleParam,
   setAppStoreProductPageFilterParams,
   setAppVersionsParam,
+  setComparisonDateRangeParams,
   setDateRangeParams,
   setEventDeviceTypesParam,
   setEventPlatformsParam,
   setSiteVisitorFilterParams,
 } from "../../filters/analyticsFiltersUrl";
+import { firstLaunchFunnelAnchor, type FirstLaunchFunnelStepId } from "../firstLaunchFunnel/firstLaunchFunnelAnchor";
+import { withFunnelAnchorSearchParams } from "../funnels/funnelAnchorUrl";
 import type { ReportPeriod } from "./reportPeriod";
 import { parseReportPeriodSearchParams, reportPeriodParamName } from "./reportPeriodUrl";
 
@@ -28,6 +35,7 @@ import { parseReportPeriodSearchParams, reportPeriodParamName } from "./reportPe
 
 export type LevelOneMetricsSelection = Readonly<{
   dateRange: AnalyticsDateRange;
+  comparisonDateRange: AnalyticsDateRange | null;
   period: ReportPeriod;
   /** Applied on the main page and the charted Details pages, and carried by the Who saw us dataset pages. */
   eventPlatforms: ReadonlyArray<ReviewEventPlatform>;
@@ -45,6 +53,17 @@ export type LevelOneMetricsSelection = Readonly<{
 
 const appStoreListingParamName = "app-store-listing";
 
+export function buildLevelOneFirstLaunchFilters(selection: LevelOneMetricsSelection): AnalyticsFilterState {
+  const { dateRange, comparisonDateRange, eventPlatforms, eventDeviceTypes, appVersions } = selection;
+  return {
+    ...buildDefaultAnalyticsFilterState(dateRange),
+    comparisonDateRange,
+    eventPlatforms,
+    eventDeviceTypes,
+    appVersions,
+  };
+}
+
 function parseAppStoreListing(searchParams: URLSearchParams): string | null {
   const listing = readSingleParam(searchParams, appStoreListingParamName);
   return listing === undefined || listing === "" ? null : listing;
@@ -57,6 +76,7 @@ export function parseLevelOneMetricsSelection(
 ): LevelOneMetricsSelection {
   return {
     dateRange: parseDateRange(searchParams, availableRange, defaultRange),
+    comparisonDateRange: parseComparisonDateRange(searchParams, availableRange),
     period: parseReportPeriodSearchParams(searchParams),
     eventPlatforms: parseEventPlatforms(searchParams),
     eventDeviceTypes: parseEventDeviceTypes(searchParams),
@@ -75,6 +95,7 @@ export function parseProvisionalLevelOneMetricsSelection(
 ): LevelOneMetricsSelection {
   return {
     dateRange: parseProvisionalDateRange(searchParams, todayUtc) ?? provisionalDefaultRange,
+    comparisonDateRange: parseProvisionalComparisonDateRange(searchParams, todayUtc),
     period: parseReportPeriodSearchParams(searchParams),
     eventPlatforms: parseEventPlatforms(searchParams),
     eventDeviceTypes: parseEventDeviceTypes(searchParams),
@@ -85,9 +106,13 @@ export function parseProvisionalLevelOneMetricsSelection(
   };
 }
 
-export function buildLevelOneMetricsSearch(selection: LevelOneMetricsSelection): string {
+export function buildLevelOneMetricsSearch(
+  selection: LevelOneMetricsSelection,
+  firstLaunchStep: FirstLaunchFunnelStepId | null,
+): string {
   const searchParams = new URLSearchParams();
   setDateRangeParams(searchParams, selection.dateRange);
+  setComparisonDateRangeParams(searchParams, selection.comparisonDateRange);
   setEventPlatformsParam(searchParams, selection.eventPlatforms);
   setEventDeviceTypesParam(searchParams, selection.eventDeviceTypes);
   setAppVersionsParam(searchParams, selection.appVersions);
@@ -97,5 +122,5 @@ export function buildLevelOneMetricsSearch(selection: LevelOneMetricsSelection):
   if (selection.appStoreListing !== null) {
     searchParams.set(appStoreListingParamName, selection.appStoreListing);
   }
-  return `?${searchParams}`;
+  return `?${withFunnelAnchorSearchParams(searchParams, firstLaunchFunnelAnchor, firstLaunchStep)}`;
 }
