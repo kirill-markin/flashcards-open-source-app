@@ -352,15 +352,14 @@ extension FlashcardsStore {
         }
     }
 
-    func enforceCloudCredentialRecoveryGateOutsideIdentityResolution(detectedAt: Date) throws {
+    func enforceCloudCredentialRecoveryGateOutsideIdentityResolution(detectedAt: Date) async throws {
         if self.isCloudIdentityResolutionInProgress {
             return
         }
 
         try self.throwIfCloudCredentialRecoveryRequired()
-        if try self.markCloudCredentialRecoveryForMissingPersistedCredentialsIfNeeded(detectedAt: detectedAt) {
-            try self.throwIfCloudCredentialRecoveryRequired()
-        }
+        _ = try await self.markCloudCredentialRecoveryForMissingPersistedCredentialsIfNeeded(detectedAt: detectedAt)
+        try self.throwIfCloudCredentialRecoveryRequired()
     }
 
     private var isCloudIdentityResolutionInProgress: Bool {
@@ -368,30 +367,21 @@ extension FlashcardsStore {
             || self.cloudRuntime.state.activeWorkspaceCompletionTask != nil
     }
 
-    @discardableResult
-    func markLinkedCredentialRecoveryForMissingCredentialsIfNeeded(
-        detectedAt: Date
-    ) throws -> Bool {
-        guard let cloudSettings = self.cloudSettings, cloudSettings.cloudState == .linked else {
-            return false
-        }
-
-        return try self.markLinkedCredentialRecoveryForMissingCredentialsIfNeeded(
-            cloudSettings: cloudSettings,
-            detectedAt: detectedAt
-        )
-    }
-
-    @discardableResult
     func markLinkedCredentialRecoveryForMissingCredentialsIfNeeded(
         cloudSettings: CloudSettings,
         detectedAt: Date
-    ) throws -> Bool {
-        guard try self.cloudRuntime.loadCredentials() == nil else {
+    ) async throws -> Bool {
+        let configuration = try self.currentCloudServiceConfiguration()
+        let ownership = self.cloudRuntime.credentialOwnership(configuration: configuration)
+        let snapshot = try await self.cloudRuntime.loadCredentialSnapshot(ownership: ownership)
+        guard snapshot.credentials == nil else {
             return false
         }
+        try self.throwIfCloudCredentialRecoveryRequired()
+        guard self.cloudSettings == cloudSettings else {
+            throw CancellationError()
+        }
 
-        let configuration = try self.currentCloudServiceConfiguration()
         try self.markCloudCredentialRecoveryRequired(
             reason: .linkedCredentialsMissing,
             cloudSettings: cloudSettings,
@@ -401,33 +391,45 @@ extension FlashcardsStore {
         return true
     }
 
-    @discardableResult
     func markCloudCredentialRecoveryForMissingPersistedCredentialsIfNeeded(
         detectedAt: Date
-    ) throws -> Bool {
+    ) async throws -> Bool {
         guard let cloudSettings = self.cloudSettings else {
             return false
         }
 
         switch cloudSettings.cloudState {
         case .linked:
-            return try self.markLinkedCredentialRecoveryForMissingCredentialsIfNeeded(detectedAt: detectedAt)
-        case .guest:
-            guard try self.loadUsableGuestSessionForCurrentConfiguration() == nil else {
-                return false
-            }
-
-            let configuration = try self.currentCloudServiceConfiguration()
-            try self.markCloudCredentialRecoveryRequired(
-                reason: .guestSessionMissing,
+            return try await self.markLinkedCredentialRecoveryForMissingCredentialsIfNeeded(
                 cloudSettings: cloudSettings,
-                configuration: configuration,
                 detectedAt: detectedAt
             )
-            return true
+        case .guest:
+            return try self.markGuestCredentialRecoveryForMissingSessionIfNeeded(
+                cloudSettings: cloudSettings,
+                detectedAt: detectedAt
+            )
         case .disconnected, .linkingReady:
             return false
         }
+    }
+
+    func markGuestCredentialRecoveryForMissingSessionIfNeeded(
+        cloudSettings: CloudSettings,
+        detectedAt: Date
+    ) throws -> Bool {
+        guard try self.loadUsableGuestSessionForCurrentConfiguration() == nil else {
+            return false
+        }
+
+        let configuration = try self.currentCloudServiceConfiguration()
+        try self.markCloudCredentialRecoveryRequired(
+            reason: .guestSessionMissing,
+            cloudSettings: cloudSettings,
+            configuration: configuration,
+            detectedAt: detectedAt
+        )
+        return true
     }
 
     func loadUsableGuestSessionForCurrentConfiguration() throws -> StoredGuestCloudSession? {

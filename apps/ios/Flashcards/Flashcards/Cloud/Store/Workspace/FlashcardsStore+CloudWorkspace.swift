@@ -128,22 +128,7 @@ extension FlashcardsStore {
             return
         }
 
-        let activeSession = try await self.withCurrentCloudSession(
-            linkedSession: originalSession,
-            syncGeneration: originalSyncGeneration
-        ) { session in
-            CloudLinkedSession(
-                userId: session.userId,
-                workspaceId: selectedWorkspace.workspaceId,
-                email: session.email,
-                configurationMode: session.configurationMode,
-                apiBaseUrl: session.apiBaseUrl,
-                authorization: session.authorization
-            )
-        }
-
-        try self.cloudRuntime.checkSyncGeneration(originalSyncGeneration)
-        try self.cloudRuntime.checkCurrentLinkedSyncSession(linkedSession: originalSession)
+        let activeSession: CloudLinkedSession
         let transition = self.cloudRuntime.beginWorkspaceSyncTransition()
         do {
             defer { self.cloudRuntime.endWorkspaceSyncTransition(transition) }
@@ -152,6 +137,18 @@ extension FlashcardsStore {
                 transition: transition
             )
             try self.cloudRuntime.checkWorkspaceSyncTransition(transition)
+            try self.cloudRuntime.checkCurrentLinkedSyncSession(linkedSession: originalSession)
+            guard let currentSession = self.cloudRuntime.activeCloudSession() else {
+                throw CancellationError()
+            }
+            activeSession = CloudLinkedSession(
+                userId: currentSession.userId,
+                workspaceId: selectedWorkspace.workspaceId,
+                email: currentSession.email,
+                configurationMode: currentSession.configurationMode,
+                apiBaseUrl: currentSession.apiBaseUrl,
+                authorization: currentSession.authorization
+            )
             let database = try requireLocalDatabase(database: self.database)
             try database.switchActiveWorkspace(
                 workspace: selectedWorkspace,
@@ -165,7 +162,13 @@ extension FlashcardsStore {
         let syncGeneration = self.cloudRuntime.syncGeneration
         self.syncStatus = .syncing
         do {
-            let syncResult = try await self.runLinkedSync(linkedSession: activeSession)
+            let syncResult = try await self.withCurrentCloudSession(
+                linkedSession: activeSession,
+                syncGeneration: syncGeneration
+            ) { refreshedSession in
+                self.cloudRuntime.setActiveCloudSession(linkedSession: refreshedSession)
+                return try await self.runLinkedSync(linkedSession: refreshedSession)
+            }
             try await self.applyCurrentLinkedSyncResult(
                 syncResult: syncResult,
                 linkedSession: activeSession,

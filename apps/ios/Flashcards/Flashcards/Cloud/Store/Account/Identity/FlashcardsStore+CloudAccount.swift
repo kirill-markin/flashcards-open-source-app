@@ -216,9 +216,10 @@ extension FlashcardsStore {
         let configuration = try self.currentCloudServiceConfiguration()
         let existingGuestSession = try self.loadUsableGuestSessionForCurrentConfiguration()
         if existingGuestSession == nil,
-            try self.markCloudCredentialRecoveryForMissingPersistedCredentialsIfNeeded(detectedAt: Date()) {
+            try await self.markCloudCredentialRecoveryForMissingPersistedCredentialsIfNeeded(detectedAt: Date()) {
             try self.throwIfCloudCredentialRecoveryRequired()
         }
+        try self.throwIfCloudCredentialRecoveryRequired()
 
         let storedGuestSession: StoredGuestCloudSession
         if let existingGuestSession {
