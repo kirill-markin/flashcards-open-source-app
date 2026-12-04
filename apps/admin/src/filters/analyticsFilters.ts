@@ -8,6 +8,8 @@ import {
 } from "../adminApi";
 import type { CatalogInstallPlacement } from "../reports/catalogInstallFunnel/query";
 import type { AnalyticsArea } from "../routing";
+import { defaultSiteVisitorFilterState, type AnalyticsDateRange, type SiteVisitorFilterState, type SiteDeviceCategory, type SiteSource } from "../../../backend/src/levelOneReports/reportFilters";
+export { defaultSiteVisitorFilterState, siteDeviceCategories, siteSources, type AnalyticsDateRange, type SiteVisitorFilterState, type SiteDeviceCategory, type SiteSource } from "../../../backend/src/levelOneReports/reportFilters";
 
 // The one filter vocabulary every analytics area shares. It is declarative on purpose: it names the
 // fields, their defaults, where each one applies and how each one reads to a human, and nothing here
@@ -22,20 +24,6 @@ import type { AnalyticsArea } from "../routing";
 // How much of a version UUID the deck-version filter's summary shows to tell two picked versions of
 // one deck apart.
 export const deckVersionDiscriminatorLength = 8;
-
-// The marketing site's acquisition vocabulary, as `productAnalyticsSiteDeviceCategories` and
-// `productAnalyticsSiteSources` in `apps/backend/src/productAnalytics/catalog.ts` declare it. The
-// catalog click fields read it too, off the site's `catalog_install_clicked`.
-export const siteDeviceCategories = ["desktop", "mobile", "tablet", "unknown"] as const;
-export const siteSources = ["direct", "search", "social", "ai_assistant", "referral", "internal", "unknown"] as const;
-
-export type SiteDeviceCategory = (typeof siteDeviceCategories)[number];
-export type SiteSource = (typeof siteSources)[number];
-
-export type AnalyticsDateRange = Readonly<{
-  from: string;
-  to: string;
-}>;
 
 // The event types a per-user threshold can be set on. Each one is a product event every area can
 // count per user, which is what makes a "users with at least N of them" question answerable.
@@ -132,20 +120,6 @@ export type AnalyticsFilterState = Readonly<{
   appStoreDevices: ReadonlyArray<string>;
   appStoreSourceTypes: ReadonlyArray<string>;
 }>;
-
-/** The fields that narrow marketing-site visitors by a value of their first page view. */
-export type SiteVisitorFilterState = Pick<
-  AnalyticsFilterState,
-  "siteDeviceCategories" | "siteSources" | "siteCountries" | "siteBrowserLanguages" | "sitePageKinds"
->;
-
-export const defaultSiteVisitorFilterState: SiteVisitorFilterState = {
-  siteDeviceCategories: [],
-  siteSources: [],
-  siteCountries: [],
-  siteBrowserLanguages: [],
-  sitePageKinds: [],
-};
 
 /** The fields that narrow Apple's detailed App Store product page rows by a value Apple reports on them. */
 export type AppStoreProductPageFilterState = Pick<

@@ -1,3 +1,1 @@
-export function escapeSqlStringLiteral(value: string): string {
-  return `'${value.replaceAll("'", "''")}'`;
-}
+export * from "../../backend/src/levelOneReports/sql";
