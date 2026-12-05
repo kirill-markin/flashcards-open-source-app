@@ -173,6 +173,15 @@ export async function withReportingReadOnlyTransaction<Result>(
   }
 }
 
+export async function readReportingTransactionTimestamp(executor: Pick<pg.PoolClient, "query">): Promise<string> {
+  const result = await executor.query<Readonly<{ generated_at_utc: string }>>(
+    `SELECT to_char(transaction_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS generated_at_utc`,
+  );
+  const generatedAtUtc = result.rows[0]?.generated_at_utc;
+  if (generatedAtUtc === undefined) throw new Error("Could not read the reporting transaction time.");
+  return generatedAtUtc;
+}
+
 export async function withReportingReadOnlyExecutor<Result>(
   run: (executor: DatabaseExecutor) => Promise<Result>,
 ): Promise<Result> {

@@ -1,5 +1,7 @@
 import type { AdminQueryObject, AdminQueryValue } from "../admin/queryContract";
 
+export const defaultReportLookbackDays = 130;
+
 export function parseCalendarDate(date: string, reportLabel: string): Date {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(date);
   if (match === null) {
@@ -33,6 +35,17 @@ export function formatCalendarDate(date: Date): string {
   const month = `${date.getUTCMonth() + 1}`.padStart(2, "0");
   const day = `${date.getUTCDate()}`.padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+/** `to` back `lookbackDays` days, both ends inclusive. */
+export function buildLookbackReportRangeEndingOn(
+  to: string,
+  lookbackDays: number,
+  reportLabel: string,
+): Readonly<{ from: string; to: string }> {
+  const fromDate = parseCalendarDate(to, reportLabel);
+  fromDate.setUTCDate(fromDate.getUTCDate() - lookbackDays);
+  return { from: formatCalendarDate(fromDate), to };
 }
 
 export function assertValidDateRange<Range extends Readonly<{ from: string; to: string }>>(

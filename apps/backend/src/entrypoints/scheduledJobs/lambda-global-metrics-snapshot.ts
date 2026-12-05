@@ -22,6 +22,9 @@ type GlobalMetricsSnapshotResponse = Readonly<{
   levelOneDashboard: Readonly<{ objectKey: string; generatedAtUtc: string; from: string; to: string }>;
 }>;
 
+type AdminFirstLaunchSnapshotResponse = Readonly<{ ok: true }> &
+  Awaited<ReturnType<typeof import("../../admin/firstLaunchSnapshot").publishAdminFirstLaunchSnapshot>>;
+
 type GlobalMetricsSnapshotRuntime = Readonly<{
   generateAndWriteGlobalMetricsSnapshot: typeof import("../../globalMetrics/generation").generateAndWriteGlobalMetricsSnapshot;
   generateAndWriteLevelOneDashboardSnapshot: typeof import("../../globalMetrics/generation").generateAndWriteLevelOneDashboardSnapshot;
@@ -50,18 +53,23 @@ function readOptionalTrimmedEnv(env: NodeJS.ProcessEnv, name: string): string | 
   return value.trim();
 }
 
-function createGlobalMetricsSnapshotFailureDetails(error: Error): GlobalMetricsSnapshotFailureDetails {
+function createGlobalMetricsSnapshotFailureDetails(
+  error: Error,
+  objectKeyEnv: string,
+): GlobalMetricsSnapshotFailureDetails {
   return {
     bucketName: readOptionalTrimmedEnv(process.env, "GLOBAL_METRICS_S3_BUCKET_NAME"),
-    objectKey: readOptionalTrimmedEnv(process.env, "GLOBAL_METRICS_S3_OBJECT_KEY"),
+    objectKey: readOptionalTrimmedEnv(process.env, objectKeyEnv),
     message: error.message,
   };
 }
 
 const globalMetricsSnapshotHandler: Handler<
   unknown,
-  GlobalMetricsSnapshotResponse
-> = async (_event, context) => {
+  GlobalMetricsSnapshotResponse | AdminFirstLaunchSnapshotResponse
+> = async (event, context) => {
+  const isAdminFirstLaunch = typeof event === "object" && event !== null
+    && "kind" in event && event.kind === "admin-first-launch-snapshot";
   const observationScope = createBackendObservationScope(
     "global-metrics-snapshot",
     context.awsRequestId ?? null,
@@ -76,6 +84,13 @@ const globalMetricsSnapshotHandler: Handler<
     null,
   );
   try {
+    if (isAdminFirstLaunch) {
+      const { publishAdminFirstLaunchSnapshot } = await import("../../admin/firstLaunchSnapshot");
+      const result = await publishAdminFirstLaunchSnapshot(observationScope);
+      console.log({ domain: "backend", action: "admin_first_launch_snapshot_generated", ...result });
+      return { ok: true, ...result };
+    }
+
     const runtime = await getGlobalMetricsSnapshotRuntime();
     const result = await runtime.generateAndWriteGlobalMetricsSnapshot(observationScope);
 
@@ -123,7 +138,10 @@ const globalMetricsSnapshotHandler: Handler<
       action: "global_metrics_snapshot_failed",
       error: normalizedError,
       scope: observationScope,
-      details: createGlobalMetricsSnapshotFailureDetails(normalizedError),
+      details: createGlobalMetricsSnapshotFailureDetails(
+        normalizedError,
+        isAdminFirstLaunch ? "ADMIN_FIRST_LAUNCH_S3_OBJECT_KEY" : "GLOBAL_METRICS_S3_OBJECT_KEY",
+      ),
     });
     throw error;
   }

@@ -1,6 +1,6 @@
 import type pg from "pg";
 import type { AdminQueryRow } from "../admin/queryContract";
-import { withReportingReadOnlyTransaction } from "../admin/reportingDb";
+import { readReportingTransactionTimestamp, withReportingReadOnlyTransaction } from "../admin/reportingDb";
 import { appOpenActivitySource } from "../levelOneReports/appOpenActivitySql";
 import { cancellationsTrackedFrom } from "../levelOneReports/cancellationsSql";
 import {
@@ -9,7 +9,7 @@ import {
   type DailyActivitySource,
 } from "../levelOneReports/dailyNewReturning";
 import {
-  buildFirstLaunchFunnelSql,
+  buildDefaultFirstLaunchFunnelSql,
   firstLaunchFunnelStartDate,
   parseFirstLaunchFunnelReport,
 } from "../levelOneReports/firstLaunch";
@@ -101,11 +101,7 @@ export async function loadLevelOneDashboardReportInputsInExecutor(
   requestedPeriod: ReportPeriod,
 ): Promise<LevelOneDashboardReportInputs> {
   const period = parseReportPeriod(requestedPeriod);
-  const clock = await executor.query<Readonly<{ generated_at_utc: string }>>(
-    `SELECT to_char(transaction_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS generated_at_utc`,
-  );
-  const generatedAtUtc = clock.rows[0]?.generated_at_utc;
-  if (generatedAtUtc === undefined) throw new Error("Level 1 dashboard could not read the transaction time.");
+  const generatedAtUtc = await readReportingTransactionTimestamp(executor);
   const range = requestedRange ?? buildLevelOneSnapshotRange(new Date(generatedAtUtc));
   const validatedRange = assertValidDateRange(range, "Level 1 dashboard");
   const today = generatedAtUtc.slice(0, 10);
@@ -138,12 +134,7 @@ export async function loadLevelOneDashboardReportInputsInExecutor(
   }
 
   const firstLaunch = parseFirstLaunchFunnelReport(await runStatements([
-    buildFirstLaunchFunnelSql({
-      dateRange: validatedRange,
-      eventPlatforms: reviewEventPlatforms,
-      connectionCountries: [],
-      appUiLanguages: [],
-    }, null),
+    buildDefaultFirstLaunchFunnelSql(validatedRange),
   ]));
   const launch = firstLaunch.groups[0];
   const launchIsProvisional = launch !== undefined && launch.maturingCount > 0;

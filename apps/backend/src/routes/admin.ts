@@ -1,6 +1,9 @@
 import { Hono } from "hono";
 import { requireAdminRequest, type AdminRequestContext } from "../admin/authz";
 import { executeAdminQuery, type AdminQueryResponse } from "../admin/query";
+import { loadAdminFirstLaunchSnapshotFromS3 } from "../globalMetrics/storage";
+import { adminFirstLaunchSnapshotNotReadyCode } from "../levelOneReports/firstLaunchSnapshot";
+import { createBackendObservationScope } from "../observability/sentry";
 import { HttpError } from "../shared/errors";
 import { getSessionCsrfToken } from "../auth/requestSecurity";
 import type { AppEnv } from "../server/app";
@@ -89,6 +92,28 @@ export function createAdminRoutes(options: AdminRoutesOptions): Hono<AppEnv> {
     });
 
     return context.json(report);
+  });
+
+  app.get("/admin/reports/first-launch-snapshot", async (context) => {
+    context.header("Cache-Control", "private, no-store");
+    await requireAdminRequestFn(context.req.raw, options.allowedOrigins);
+    const snapshot = await loadAdminFirstLaunchSnapshotFromS3(createBackendObservationScope(
+      "backend-api",
+      context.get("requestId") ?? null,
+      context.req.path,
+      context.req.method,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+    ));
+    if (snapshot === null) {
+      throw new HttpError(404, "Admin First launch snapshot has not been generated yet.", adminFirstLaunchSnapshotNotReadyCode);
+    }
+    return context.json(snapshot);
   });
 
   return app;

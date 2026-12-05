@@ -24,7 +24,9 @@ Each area's contract lives beside the code that computes it:
 
 ## Reporting data path
 
-The browser never queries Postgres. Each chart or page sends its own SQL to `POST /v1/admin/reports/query`, so a report needs no backend route; the backend Lambda authenticates the admin session and runs that SQL read-only as `reporting_readonly` through a small dedicated pool inside the VPC ([`query.ts`](../apps/backend/src/admin/query.ts), [`reportingDb.ts`](../apps/backend/src/admin/reportingDb.ts)). Operators use the same role through an SSM tunnel ([analytics-db-access.md](analytics-db-access.md)).
+The browser sends live report SQL to `POST /v1/admin/reports/query`. The backend Lambda authenticates the admin session and runs the SQL through a dedicated `reporting_readonly` pool in the VPC. Operators use the same role through an SSM tunnel. [Admin query](../apps/backend/src/admin/query.ts) · [Reporting pool](../apps/backend/src/admin/reportingDb.ts) · [Operator access](analytics-db-access.md)
+
+The private First launch snapshot serves the exact default report at `GET /v1/admin/reports/first-launch-snapshot` after the active admin check. The release seeds it and the scheduled job recomputes it every ten minutes. Generation failures leave the last successful report available. Before the first success the API returns `ADMIN_FIRST_LAUNCH_SNAPSHOT_NOT_READY`. [Snapshot producer](../apps/backend/src/admin/firstLaunchSnapshot.ts) · [Schedule](../infra/aws/lib/scheduled-jobs/global-metrics.ts)
 
 ## Who counts as a person
 

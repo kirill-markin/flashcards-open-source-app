@@ -1,5 +1,5 @@
 import type { ReportQueryResponse } from "./reportQuery";
-import type { AnalyticsDateRange, ReviewEventPlatform } from "./reportFilters";
+import { reviewEventPlatforms, type AnalyticsDateRange, type ReviewEventPlatform } from "./reportFilters";
 import {
   buildActorAppUiLanguageSql,
   buildActorConnectionCountrySql,
@@ -57,8 +57,7 @@ export type FirstLaunchFunnelReport = Readonly<{
   groups: ReadonlyArray<FirstLaunchFunnelGroup>;
 }>;
 
-/** The one key of the ungrouped funnel. Nothing reads it: with no dimension there is one group. */
-const ungroupedFirstLaunchGroupKey = "all";
+export const ungroupedFirstLaunchGroupKey = "all";
 
 export type FirstLaunchFilters = Readonly<{
   dateRange: AnalyticsDateRange;
@@ -522,6 +521,15 @@ export function buildFirstLaunchFunnelSql(
     ...groupSourceJoinSqlLines,
     "GROUP BY group_key",
   ].join("\n");
+}
+
+export function buildDefaultFirstLaunchFunnelSql(dateRange: AnalyticsDateRange): string {
+  return buildFirstLaunchFunnelSql({
+    dateRange,
+    eventPlatforms: reviewEventPlatforms,
+    connectionCountries: [],
+    appUiLanguages: [],
+  }, null);
 }
 
 export function parseFirstLaunchFunnelReport(response: ReportQueryResponse): FirstLaunchFunnelReport {

@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Generate the global metrics snapshot and seed its freshness metric.
-
 set -euo pipefail
 
 STACK_NAME="FlashcardsOpenSourceApp"
@@ -36,6 +34,7 @@ function resolve_stack_output() {
 function invoke_lambda_and_print_payload() {
   local function_name="$1"
   local success_message="$2"
+  local event_payload="$3"
 
   local response_file
   response_file=$(mktemp)
@@ -45,7 +44,7 @@ function invoke_lambda_and_print_payload() {
     --function-name "$function_name" \
     --cli-read-timeout 900 \
     --cli-binary-format raw-in-base64-out \
-    --payload '{}' \
+    --payload "$event_payload" \
     "$response_file")
 
   python3 - "$response_file" "$invoke_metadata" "$success_message" "$function_name" <<'PY'
@@ -83,5 +82,6 @@ if [[ -z "$FRESHNESS_FUNCTION_NAME" ]]; then
   FRESHNESS_FUNCTION_NAME=$(resolve_stack_output "GlobalMetricsSnapshotFreshnessCheckerFunctionName")
 fi
 
-invoke_lambda_and_print_payload "$SNAPSHOT_FUNCTION_NAME" "Global metrics snapshot generated."
-invoke_lambda_and_print_payload "$FRESHNESS_FUNCTION_NAME" "Global metrics snapshot freshness metric seeded."
+invoke_lambda_and_print_payload "$SNAPSHOT_FUNCTION_NAME" "Global metrics snapshot generated." '{}'
+invoke_lambda_and_print_payload "$FRESHNESS_FUNCTION_NAME" "Global metrics snapshot freshness metric seeded." '{}'
+invoke_lambda_and_print_payload "$SNAPSHOT_FUNCTION_NAME" "Admin First launch snapshot seeded." '{"kind":"admin-first-launch-snapshot"}'

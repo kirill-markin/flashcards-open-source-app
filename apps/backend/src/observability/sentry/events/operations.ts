@@ -478,7 +478,7 @@ export type DatabaseRollbackFailureDetails = Readonly<{
 }>;
 
 export type GlobalMetricsS3RetryDetails = Readonly<{
-  operation: "get_object" | "put_object";
+  operation: "get_object" | "list_objects" | "put_object";
   attempt: number;
   maxAttempts: number;
   bucketName: string;
@@ -932,7 +932,7 @@ export type OperationsBreadcrumbEvent =
   | EventByAction<"level_one_dashboard_snapshot_generated", Readonly<{
     objectKey: string; generatedAtUtc: string; from: string; to: string;
   }>>
-  | EventByAction<"level_one_dashboard_snapshot_write_conflict", Readonly<{
+  | EventByAction<"level_one_dashboard_snapshot_write_conflict" | "admin_first_launch_snapshot_write_conflict", Readonly<{
     bucketName: string; objectKey: string; attempt: number;
   }>>
   | EventByAction<"global_metrics_snapshot_version_failed", GlobalMetricsSnapshotVersionFailureDetails>

@@ -1,4 +1,4 @@
-import { GetObjectCommand, NoSuchKey, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { GetObjectCommand, ListObjectsV2Command, NoSuchKey, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { HttpError } from "../shared/errors";
 import {
   addBackendBreadcrumb,
@@ -7,6 +7,11 @@ import {
 import { parseLevelOneDashboardSnapshotJson, type LevelOneDashboardSnapshot } from "./levelOneDashboardSnapshot";
 import { parseGlobalMetricsSnapshotJson, type GlobalMetricsSnapshot } from "./snapshot";
 import { parseGlobalMetricsSnapshotV3Json, type GlobalMetricsSnapshotV3 } from "./snapshotV3";
+import {
+  adminFirstLaunchSnapshotSchemaVersion,
+  parseAdminFirstLaunchSnapshot,
+  type AdminFirstLaunchSnapshot,
+} from "../levelOneReports/firstLaunchSnapshot";
 
 export type GlobalMetricsStorageConfig = Readonly<{
   bucketName: string;
@@ -94,7 +99,7 @@ function formatS3ErrorSummary(error: unknown): string {
 }
 
 async function runS3OperationWithRetries<Result>(params: Readonly<{
-  operation: "get_object" | "put_object";
+  operation: "get_object" | "list_objects" | "put_object";
   bucketName: string;
   objectKey: string;
   observationScope: BackendObservationScope;
@@ -281,7 +286,23 @@ export async function writeLevelOneDashboardSnapshotToS3(
   observationScope: BackendObservationScope,
   project: (previous: LevelOneDashboardSnapshot | null) => LevelOneDashboardSnapshot,
 ): Promise<GlobalMetricsSnapshotWriteResult<LevelOneDashboardSnapshot>> {
-  const config = getLevelOneDashboardStorageConfig();
+  return writeConditionalSnapshotToS3(observationScope, getLevelOneDashboardStorageConfig(), {
+    parse: parseLevelOneDashboardSnapshotJson,
+    conflictAction: "level_one_dashboard_snapshot_write_conflict",
+    project,
+  });
+}
+
+async function writeConditionalSnapshotToS3<Snapshot>(
+  observationScope: BackendObservationScope,
+  config: GlobalMetricsStorageConfig,
+  options: Readonly<{
+    parse: (body: string) => Snapshot;
+    parsePrevious?: (body: string) => Snapshot | null;
+    conflictAction: "level_one_dashboard_snapshot_write_conflict" | "admin_first_launch_snapshot_write_conflict";
+    project: (previous: Snapshot | null) => Snapshot;
+  }>,
+): Promise<GlobalMetricsSnapshotWriteResult<Snapshot>> {
   const client = getGlobalMetricsS3Client();
   const object = { Bucket: config.bucketName, Key: config.objectKey };
   const maxConditionalWrites = 3;
@@ -301,20 +322,19 @@ export async function writeLevelOneDashboardSnapshotToS3(
       },
     });
 
-    let previous: LevelOneDashboardSnapshot | null = null;
+    let previous: Snapshot | null = null;
     if (current !== null) {
       if (current.Body === undefined || !current.ETag) {
-        throw new Error("S3 returned a Level 1 dashboard snapshot without a body or ETag.");
+        throw new Error(`S3 returned s3://${config.bucketName}/${config.objectKey} without a body or ETag.`);
       }
-      previous = parseLevelOneDashboardSnapshotJson(await current.Body.transformToString());
+      previous = (options.parsePrevious ?? options.parse)(await current.Body.transformToString());
     }
 
-    const snapshot = project(previous);
+    const snapshot = options.project(previous);
     if (snapshot === previous) return { ...config, snapshot };
     const body = JSON.stringify(snapshot);
-    parseLevelOneDashboardSnapshotJson(body);
+    options.parse(body);
 
-    // A concurrent seed or scheduled run may have released counts we must preserve.
     const written = await runS3OperationWithRetries({
       ...config,
       operation: "put_object",
@@ -338,11 +358,139 @@ export async function writeLevelOneDashboardSnapshotToS3(
     if (written) return { ...config, snapshot };
 
     addBackendBreadcrumb({
-      action: "level_one_dashboard_snapshot_write_conflict",
+      action: options.conflictAction,
       scope: observationScope,
       details: { ...config, attempt },
     });
   }
 
   throw new Error(`Concurrent writes prevented publishing s3://${config.bucketName}/${config.objectKey}.`);
+}
+
+function getAdminFirstLaunchStorageConfig(): GlobalMetricsStorageConfig {
+  return {
+    bucketName: getRequiredGlobalMetricsEnv("GLOBAL_METRICS_S3_BUCKET_NAME"),
+    objectKey: getRequiredGlobalMetricsEnv("ADMIN_FIRST_LAUNCH_S3_OBJECT_KEY"),
+  };
+}
+
+function parseAdminFirstLaunchSnapshotJson(body: string): AdminFirstLaunchSnapshot {
+  let value: unknown;
+  try {
+    value = JSON.parse(body);
+  } catch {
+    throw new Error("Admin First launch snapshot is not valid JSON.");
+  }
+  return parseAdminFirstLaunchSnapshot(value);
+}
+
+function parsePreviousAdminFirstLaunchSnapshot(body: string): AdminFirstLaunchSnapshot | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  if (
+    typeof value === "object" && value !== null && "schemaVersion" in value
+    && typeof value.schemaVersion === "number" && value.schemaVersion > adminFirstLaunchSnapshotSchemaVersion
+  ) {
+    throw new Error("The stored Admin First launch snapshot uses a newer schema version.");
+  }
+  try {
+    return parseAdminFirstLaunchSnapshot(value);
+  } catch {
+    // The writer still requires the ETag of this malformed object to replace it.
+    return null;
+  }
+}
+
+async function isAdminFirstLaunchObjectAbsent(
+  observationScope: BackendObservationScope,
+  config: GlobalMetricsStorageConfig,
+  client: S3Client,
+): Promise<boolean> {
+  // S3 can return AccessDenied for a missing object when ListBucket is prefix-scoped.
+  const listed = await runS3OperationWithRetries({
+    ...config,
+    operation: "list_objects",
+    observationScope,
+    run: () => client.send(new ListObjectsV2Command({
+      Bucket: config.bucketName,
+      Prefix: config.objectKey,
+      MaxKeys: 1,
+    })),
+  });
+  if (listed.KeyCount === 0 && listed.IsTruncated === false) return true;
+  const firstKey = listed.Contents?.[0]?.Key;
+  // In this general-purpose bucket the exact key sorts before any longer prefix match.
+  if (listed.KeyCount === 1 && firstKey?.startsWith(config.objectKey)) return firstKey !== config.objectKey;
+  throw new Error("S3 did not confirm whether the Admin First launch snapshot exists.");
+}
+
+export async function loadAdminFirstLaunchSnapshotFromS3(
+  observationScope: BackendObservationScope,
+): Promise<AdminFirstLaunchSnapshot | null> {
+  let operation = "configure snapshot storage";
+  try {
+    const config = getAdminFirstLaunchStorageConfig();
+    const client = getGlobalMetricsS3Client();
+    operation = "read the S3 object";
+    const readObject = () => runS3OperationWithRetries({
+      ...config,
+      operation: "get_object",
+      observationScope,
+      run: async () => {
+        try {
+          return await client.send(new GetObjectCommand({
+            Bucket: config.bucketName,
+            Key: config.objectKey,
+          }));
+        } catch (error) {
+          if (error instanceof NoSuchKey) return null;
+          if (getS3ErrorName(error) === "AccessDenied" && getS3ErrorStatusCode(error) === 403) {
+            return { accessDenied: error };
+          }
+          throw error;
+        }
+      },
+    });
+    let response = await readObject();
+    if (response !== null && "accessDenied" in response) {
+      operation = "check the S3 key";
+      if (await isAdminFirstLaunchObjectAbsent(observationScope, config, client)) return null;
+      operation = "read the S3 object";
+      response = await readObject();
+    }
+    if (response === null) return null;
+    if ("accessDenied" in response) throw response.accessDenied;
+    if (response.Body === undefined) throw new Error("S3 returned an empty Admin First launch snapshot body.");
+    const body = await response.Body.transformToString();
+    operation = "validate the stored snapshot";
+    return parseAdminFirstLaunchSnapshotJson(body);
+  } catch (error) {
+    const s3Status = getS3ErrorStatusCode(error);
+    const status = s3Status === null ? "" : ` (S3 HTTP ${s3Status})`;
+    throw new HttpError(
+      503,
+      `Admin First launch snapshot could not ${operation}${status}. Retry shortly and use requestId if the failure persists.`,
+      "ADMIN_FIRST_LAUNCH_SNAPSHOT_UNAVAILABLE",
+      undefined,
+      error,
+    );
+  }
+}
+
+export async function writeAdminFirstLaunchSnapshotToS3(
+  observationScope: BackendObservationScope,
+  snapshot: AdminFirstLaunchSnapshot,
+): Promise<GlobalMetricsSnapshotWriteResult<AdminFirstLaunchSnapshot>> {
+  return writeConditionalSnapshotToS3(observationScope, getAdminFirstLaunchStorageConfig(), {
+    parse: parseAdminFirstLaunchSnapshotJson,
+    parsePrevious: parsePreviousAdminFirstLaunchSnapshot,
+    conflictAction: "admin_first_launch_snapshot_write_conflict",
+    project: (previous) => previous !== null && previous.report.generatedAtUtc >= snapshot.report.generatedAtUtc
+      ? previous
+      : snapshot,
+  });
 }
