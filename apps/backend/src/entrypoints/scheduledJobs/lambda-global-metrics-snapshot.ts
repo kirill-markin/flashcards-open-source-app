@@ -1,4 +1,5 @@
 import type { Handler } from "aws-lambda";
+import { objectKey as adminFirstLaunchSnapshotObjectKey } from "../../globalMetrics/adminFirstLaunchSnapshotStorage.json";
 import {
   addBackendBreadcrumb,
   captureBackendException,
@@ -55,11 +56,11 @@ function readOptionalTrimmedEnv(env: NodeJS.ProcessEnv, name: string): string | 
 
 function createGlobalMetricsSnapshotFailureDetails(
   error: Error,
-  objectKeyEnv: string,
+  objectKey: string | null,
 ): GlobalMetricsSnapshotFailureDetails {
   return {
     bucketName: readOptionalTrimmedEnv(process.env, "GLOBAL_METRICS_S3_BUCKET_NAME"),
-    objectKey: readOptionalTrimmedEnv(process.env, objectKeyEnv),
+    objectKey,
     message: error.message,
   };
 }
@@ -140,7 +141,7 @@ const globalMetricsSnapshotHandler: Handler<
       scope: observationScope,
       details: createGlobalMetricsSnapshotFailureDetails(
         normalizedError,
-        isAdminFirstLaunch ? "ADMIN_FIRST_LAUNCH_S3_OBJECT_KEY" : "GLOBAL_METRICS_S3_OBJECT_KEY",
+        isAdminFirstLaunch ? adminFirstLaunchSnapshotObjectKey : readOptionalTrimmedEnv(process.env, "GLOBAL_METRICS_S3_OBJECT_KEY"),
       ),
     });
     throw error;

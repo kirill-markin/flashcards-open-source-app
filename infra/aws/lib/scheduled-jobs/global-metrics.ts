@@ -38,7 +38,9 @@ export interface GlobalMetricsResult {
 
 export const globalMetricsSnapshotObjectKey = "v1/global-snapshot.json";
 const levelOneDashboardObjectKey = "v1/level-1-dashboard.json";
-const adminFirstLaunchSnapshotObjectKey = "admin/first-launch-v1.json";
+const { objectKey: adminFirstLaunchSnapshotObjectKey } = require(
+  resolveFromRepoRoot("apps", "backend", "src", "globalMetrics", "adminFirstLaunchSnapshotStorage.json"),
+) as Readonly<{ objectKey: string }>;
 export const globalMetricsSnapshotFreshnessMetricNamespace = "FlashcardsOpenSourceApp/GlobalMetrics";
 export const globalMetricsSnapshotFreshnessMetricName = "GlobalMetricsSnapshotAgeHours";
 export const globalMetricsSnapshotFreshnessMetricStackDimensionName = "StackName";
@@ -130,7 +132,6 @@ export function globalMetrics(scope: Construct, props: GlobalMetricsProps): Glob
       GLOBAL_METRICS_S3_BUCKET_NAME: snapshotBucket.bucketName,
       GLOBAL_METRICS_S3_OBJECT_KEY: globalMetricsSnapshotObjectKey,
       LEVEL_ONE_DASHBOARD_S3_OBJECT_KEY: levelOneDashboardObjectKey,
-      ADMIN_FIRST_LAUNCH_S3_OBJECT_KEY: adminFirstLaunchSnapshotObjectKey,
     },
   });
 
