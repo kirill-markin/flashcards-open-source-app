@@ -1,7 +1,7 @@
 import { projectLevelOneDashboardSnapshot } from "./levelOneDashboardProjection";
 import { projectLevelOneDashboardSnapshotV2 } from "./levelOneDashboardProjectionV2";
 import type { LevelOneDashboardSnapshot, LevelOneDashboardSnapshotV2 } from "./levelOneDashboardSnapshot";
-import { LevelOnePayerSavepointError, loadLevelOneDashboardReportInputs } from "./levelOneReportInputs";
+import { LevelOneDashboardSavepointError, loadLevelOneDashboardReportInputs } from "./levelOneReportInputs";
 import { generateGlobalMetricsSnapshot } from "./reporting";
 import { generateGlobalMetricsSnapshotV3 } from "./reportingV3";
 import {
@@ -123,23 +123,26 @@ export async function generateAndWriteLevelOneDashboardSnapshots(
   v1: GlobalMetricsSnapshotWriteResult<LevelOneDashboardSnapshot>;
   v2: GlobalMetricsSnapshotWriteResult<LevelOneDashboardSnapshotV2>;
 }>> {
-  const { report, payers } = await loadLevelOneDashboardReportInputs(null, "week").catch((error: unknown) => {
-    if (!(error instanceof LevelOnePayerSavepointError)) throw error;
-    const [payerError, rollbackError] = error.errors;
-    const payerFailure = levelOneDashboardFailure("Level 1 dashboard v2 payer query failed", payerError);
-    const rollbackFailure = levelOneDashboardFailure("Level 1 dashboard v2 payer savepoint rollback failed", rollbackError);
-    throw new AggregateError([payerError, rollbackError], `${payerFailure.message}\n${rollbackFailure.message}`);
+  const { v1: v1Inputs, v2: v2Inputs } = await loadLevelOneDashboardReportInputs(null, "week").catch((error: unknown) => {
+    if (!(error instanceof LevelOneDashboardSavepointError)) throw error;
+    const report = error.version === "v1" ? "Level 1 dashboard v1 legacy report" : "Level 1 dashboard v2 payer";
+    const [queryError, cleanupError] = error.errors;
+    const queryFailure = levelOneDashboardFailure(`${report} query failed`, queryError);
+    const cleanupFailure = levelOneDashboardFailure(`${report} savepoint ${error.command} failed`, cleanupError);
+    throw new AggregateError([queryError, cleanupError], `${queryFailure.message}\n${cleanupFailure.message}`);
   });
   const [v1, v2] = await Promise.allSettled([
-    publishLevelOneDashboardVersion(observationScope, "v1", () => writeLevelOneDashboardSnapshotToS3(
-      observationScope,
-      (previous) => projectLevelOneDashboardSnapshot(report, previous),
-    )),
-    payers.status === "failed"
-      ? Promise.reject(levelOneDashboardFailure("Failed to load paying accounts for Level 1 dashboard v2", payers.error))
+    v1Inputs.status === "failed"
+      ? Promise.reject(levelOneDashboardFailure("Failed to load legacy reports for Level 1 dashboard v1", v1Inputs.error))
+      : publishLevelOneDashboardVersion(observationScope, "v1", () => writeLevelOneDashboardSnapshotToS3(
+        observationScope,
+        (previous) => projectLevelOneDashboardSnapshot(v1Inputs.report, previous),
+      )),
+    v2Inputs.status === "failed"
+      ? Promise.reject(levelOneDashboardFailure("Failed to load paying accounts for Level 1 dashboard v2", v2Inputs.error))
       : publishLevelOneDashboardVersion(observationScope, "v2", () => writeLevelOneDashboardSnapshotV2ToS3(
         observationScope,
-        projectLevelOneDashboardSnapshotV2(report, payers.buckets),
+        projectLevelOneDashboardSnapshotV2(v2Inputs.report),
       )),
   ]);
   if (v1.status === "rejected" && v2.status === "rejected") {

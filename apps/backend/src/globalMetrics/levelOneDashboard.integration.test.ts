@@ -6,17 +6,23 @@ import test from "node:test";
 import { createBackendObservationScope } from "../observability/sentry";
 import { createApp } from "../server/app";
 import { projectLevelOneDashboardSnapshot } from "./levelOneDashboardProjection";
-import { projectLevelOneDashboardSnapshotV2, type LevelOneDashboardPayerBucket } from "./levelOneDashboardProjectionV2";
+import { projectLevelOneDashboardSnapshotV2 } from "./levelOneDashboardProjectionV2";
 import { buildLevelOneSnapshotRange } from "./levelOneDashboardSnapshot";
 import { firstLaunchSteps } from "./levelOneFunnelSteps";
-import type { LevelOneDashboardReportInputs } from "./levelOneReportInputs";
+import type { LevelOneDashboardReportInputsV1, LevelOneDashboardReportInputsV2 } from "./levelOneReportInputs";
 import {
   confirmLevelOneDashboardWrites,
   writeLevelOneDashboardSnapshotToS3,
   writeLevelOneDashboardSnapshotV2ToS3,
 } from "./storage";
 
-function buildReport(generatedAtUtc: string, lateDelivery: boolean): LevelOneDashboardReportInputs {
+const final = (value: number) => ({ status: "final", value } as const);
+const provisional = (value: number) => ({ status: "provisional", value } as const);
+
+function buildSharedReport(
+  generatedAtUtc: string,
+  lateDelivery: boolean,
+): Omit<LevelOneDashboardReportInputsV2, "whoPaidUs"> {
   const range = buildLevelOneSnapshotRange(new Date(generatedAtUtc));
   const weeks = Array.from({ length: 19 }, (_, index) => {
     const sunday = new Date(`${range.to}T00:00:00Z`);
@@ -26,8 +32,6 @@ function buildReport(generatedAtUtc: string, lateDelivery: boolean): LevelOneDas
     const key = monday.toISOString().slice(0, 10);
     return { key, from: key < range.from ? range.from : key, to: sunday.toISOString().slice(0, 10) };
   });
-  const final = (value: number) => ({ status: "final", value } as const);
-  const provisional = (value: number) => ({ status: "provisional", value } as const);
   const unavailable = { status: "unavailable", value: null } as const;
   return {
     today: generatedAtUtc.slice(0, 10),
@@ -43,20 +47,6 @@ function buildReport(generatedAtUtc: string, lateDelivery: boolean): LevelOneDas
         count: final([467, 318, 296, 144, 139, 102, 79, 14][index] + (lateDelivery ? 49 : 0)),
       })),
     },
-    whoPaidUs: weeks.map((bucket) => {
-      const sourceCovered = bucket.to !== "2026-12-27" || lateDelivery;
-      return {
-        bucket,
-        counts: {
-          trial: { ...final(21), sourceCovered, distinctParticipantLowerBound: 20 },
-          first: { ...provisional(lateDelivery ? 123 : 79), sourceCovered, distinctParticipantLowerBound: 23 },
-          recurring: { ...final(486), sourceCovered, distinctParticipantLowerBound: lateDelivery ? 23 : null },
-          cancellations: {
-            ...final(90), sourceCovered: true, distinctParticipantLowerBound: bucket.to === "2026-12-27" ? 20 : 19,
-          },
-        },
-      };
-    }),
     whoStudied: weeks.map((bucket) => ({
       bucket, counts: { new: final(lateDelivery ? 118 : 97), returning: final(lateDelivery ? 27 : 0) },
     })),
@@ -70,17 +60,49 @@ function buildReport(generatedAtUtc: string, lateDelivery: boolean): LevelOneDas
           : bucket.to === "2026-10-04" ? final(0)
           : bucket.to === "2026-10-11" ? final(3)
           : provisional(283),
-        "app-store": { ...final(82), storeFreshness: "final", wholeBucketDelivered: bucket.to !== "2026-12-27" || lateDelivery },
+        "app-store": { ...final(82), storeFreshness: "final" },
         "google-play": bucket.to === "2027-01-03" && !lateDelivery
-          ? { ...provisional(189), storeFreshness: "not-final", wholeBucketDelivered: true }
-          : { ...final(189), storeFreshness: "final", wholeBucketDelivered: bucket.to !== "2026-12-27" || lateDelivery },
+          ? { ...provisional(189), storeFreshness: "not-final" }
+          : { ...final(189), storeFreshness: "final" },
       },
     })),
   };
 }
 
-function buildExactReport(generatedAtUtc: string, lateDelivery: boolean): LevelOneDashboardReportInputs {
-  const report = buildReport(generatedAtUtc, lateDelivery);
+function buildLegacyReport(generatedAtUtc: string, lateDelivery: boolean): LevelOneDashboardReportInputsV1 {
+  const report = buildSharedReport(generatedAtUtc, lateDelivery);
+  return {
+    ...report,
+    whoPaidUs: report.whoStudied.map(({ bucket }) => {
+      const sourceCovered = bucket.to !== "2026-12-27" || lateDelivery;
+      return {
+        bucket,
+        counts: {
+          trial: { ...final(21), sourceCovered, distinctParticipantLowerBound: 20 },
+          first: { ...provisional(lateDelivery ? 123 : 79), sourceCovered, distinctParticipantLowerBound: 23 },
+          recurring: { ...final(486), sourceCovered, distinctParticipantLowerBound: lateDelivery ? 23 : null },
+          cancellations: {
+            ...final(90), sourceCovered: true, distinctParticipantLowerBound: bucket.to === "2026-12-27" ? 20 : 19,
+          },
+        },
+      };
+    }),
+    whoSawUs: report.whoSawUs.map(({ bucket, counts }) => {
+      const wholeBucketDelivered = bucket.to !== "2026-12-27" || lateDelivery;
+      return {
+        bucket,
+        counts: {
+          ...counts,
+          "app-store": { ...counts["app-store"], wholeBucketDelivered },
+          "google-play": { ...counts["google-play"], wholeBucketDelivered },
+        },
+      };
+    }),
+  };
+}
+
+function buildExactReport(generatedAtUtc: string, lateDelivery: boolean): LevelOneDashboardReportInputsV2 {
+  const report = buildSharedReport(generatedAtUtc, lateDelivery);
   const appStoreGaps = new Map([
     ["2026-10-25", lateDelivery ? 64 : 61],
     ["2026-11-01", 43],
@@ -88,6 +110,13 @@ function buildExactReport(generatedAtUtc: string, lateDelivery: boolean): LevelO
   ]);
   return {
     ...report,
+    whoPaidUs: report.whoStudied.map(({ bucket }) => {
+      if (bucket.from === report.range.from) return { bucket, payers: 2, coverage: "complete" };
+      if (bucket.to === "2026-10-25") return { bucket, payers: 2, coverage: "partial" };
+      if (bucket.to === "2026-11-01") return { bucket, payers: 0, coverage: "complete" };
+      if (bucket.to === "2026-11-15") return { bucket, payers: null, coverage: "unavailable" };
+      return { bucket, payers: 3, coverage: "complete" };
+    }),
     whoSawUs: report.whoSawUs.map(({ bucket, counts }) => {
       const observed = appStoreGaps.get(bucket.to);
       const appStore = counts["app-store"];
@@ -101,24 +130,14 @@ function buildExactReport(generatedAtUtc: string, lateDelivery: boolean): LevelO
         bucket,
         counts: {
           ...counts,
-          "app-store": { ...counts["app-store"], value: observed, status: "final", wholeBucketDelivered: false },
+          "app-store": { ...counts["app-store"], value: observed, status: "final" },
           "google-play": bucket.to === "2026-11-01"
-            ? { status: "unavailable", value: null, storeFreshness: "final", wholeBucketDelivered: false }
+            ? { status: "unavailable", value: null, storeFreshness: "final" }
             : counts["google-play"],
         },
       };
     }),
   };
-}
-
-function buildPayerBuckets(report: LevelOneDashboardReportInputs): LevelOneDashboardPayerBucket[] {
-  return report.whoStudied.map(({ bucket }) => {
-    if (bucket.from === report.range.from) return { bucket, payers: 2, coverage: "complete" };
-    if (bucket.to === "2026-10-25") return { bucket, payers: 2, coverage: "partial" };
-    if (bucket.to === "2026-11-01") return { bucket, payers: 0, coverage: "complete" };
-    if (bucket.to === "2026-11-15") return { bucket, payers: null, coverage: "unavailable" };
-    return { bucket, payers: 3, coverage: "complete" };
-  });
 }
 
 test("publishes isolated Level 1 snapshots through the S3-backed public route", { timeout: 10_000 }, async (context) => {
@@ -215,7 +234,7 @@ test("publishes isolated Level 1 snapshots through the S3-backed public route", 
   const url = "http://localhost/v1/global/level-1-dashboard";
   const request = { headers: { origin: "https://website.example.test" } };
   const scope = createBackendObservationScope("global-metrics-snapshot", null, null, null, null, null, null, null, null, null, null);
-  const publish = (report: LevelOneDashboardReportInputs) => writeLevelOneDashboardSnapshotToS3(
+  const publish = (report: LevelOneDashboardReportInputsV1) => writeLevelOneDashboardSnapshotToS3(
     scope, (previous) => projectLevelOneDashboardSnapshot(report, previous),
   );
 
@@ -224,7 +243,7 @@ test("publishes isolated Level 1 snapshots through the S3-backed public route", 
   assert.match(await unseeded.text(), /Global metrics snapshot is unavailable/);
 
   holdConcurrentSeedReads = true;
-  const initialReport = buildReport("2027-01-11T01:00:00Z", false);
+  const initialReport = buildLegacyReport("2027-01-11T01:00:00Z", false);
   const sparseFunnel = (isProvisional: boolean) => projectLevelOneDashboardSnapshot({
     ...initialReport,
     firstLaunch: {
@@ -289,7 +308,7 @@ test("publishes isolated Level 1 snapshots through the S3-backed public route", 
   assert.deepEqual(week(first.whoSawUs, "2026-12-27").counts["google-play"], unavailable);
   assert.deepEqual(week(first.whoSawUs, "2027-01-03").counts["google-play"], unavailable);
 
-  const later = (await publish(buildReport("2027-01-17T23:59:59Z", true))).snapshot;
+  const later = (await publish(buildLegacyReport("2027-01-17T23:59:59Z", true))).snapshot;
   assert.equal(later.to, first.to);
   assert.deepEqual(later.firstLaunch, first.firstLaunch);
   assert.deepEqual(week(later.whoPaidUs, "2026-12-20"), week(first.whoPaidUs, "2026-12-20"));
@@ -305,7 +324,7 @@ test("publishes isolated Level 1 snapshots through the S3-backed public route", 
   assert.equal(week(later.whoSawUs, "2026-12-27").counts["google-play"].value, 175);
   assert.equal(week(later.whoSawUs, "2027-01-03").counts["google-play"].value, 175);
 
-  const next = (await publish(buildReport("2027-01-18T00:00:00Z", true))).snapshot;
+  const next = (await publish(buildLegacyReport("2027-01-18T00:00:00Z", true))).snapshot;
   assert.equal(next.to, "2027-01-17");
   assert.deepEqual(week(next.whoPaidUs, "2026-12-20").counts.first, { status: "provisional", value: 75 });
   assert.deepEqual(week(next.whoPaidUs, "2027-01-03"), week(later.whoPaidUs, "2027-01-03"));
@@ -313,7 +332,7 @@ test("publishes isolated Level 1 snapshots through the S3-backed public route", 
   assert.equal(first.whoPaidUs[1].counts.first.value, 75);
   assert.deepEqual(next.whoPaidUs[0].counts, { trial: withheld, first: withheld, recurring: withheld, cancellations: withheld });
   assert.deepEqual(next.whoStudied[0].counts, { new: withheld, returning: withheld });
-  assert.deepEqual((await publish(buildReport("2027-01-17T22:00:00Z", false))).snapshot, next);
+  assert.deepEqual((await publish(buildLegacyReport("2027-01-17T22:00:00Z", false))).snapshot, next);
 
   await context.test("serves exact aggregates, source gaps, and the clipped selection", async () => {
     const exactUrl = `${url}?schemaVersion=2`;
@@ -323,8 +342,7 @@ test("publishes isolated Level 1 snapshots through the S3-backed public route", 
     assert.match(await empty.text(), /Global metrics snapshot is unavailable/);
 
     const report = buildExactReport("2027-01-11T01:00:00Z", false);
-    const payerBuckets = buildPayerBuckets(report);
-    const snapshot = projectLevelOneDashboardSnapshotV2(report, payerBuckets);
+    const snapshot = projectLevelOneDashboardSnapshotV2(report);
     const withMaturingEntrant = projectLevelOneDashboardSnapshotV2({
       ...report,
       firstLaunch: {
@@ -335,7 +353,7 @@ test("publishes isolated Level 1 snapshots through the S3-backed public route", 
           count: step.count.value === null ? step.count : { ...step.count, status: "provisional" },
         })),
       },
-    }, payerBuckets);
+    });
     assert.deepEqual(withMaturingEntrant.firstLaunch, snapshot.firstLaunch);
     const written = await writeLevelOneDashboardSnapshotV2ToS3(scope, snapshot);
     assert.equal(`/${written.bucketName}/${written.objectKey}`, exactKey);
@@ -372,7 +390,7 @@ test("publishes isolated Level 1 snapshots through the S3-backed public route", 
     assert.deepEqual(week(served.whoSawUs, "2027-01-03").counts["google-play"], { status: "provisional", value: 189 });
 
     const newerReport = buildExactReport("2027-01-17T23:59:59Z", true);
-    const newer = projectLevelOneDashboardSnapshotV2(newerReport, buildPayerBuckets(newerReport));
+    const newer = projectLevelOneDashboardSnapshotV2(newerReport);
     assert.equal(newer.to, snapshot.to);
     assert.deepEqual((await writeLevelOneDashboardSnapshotV2ToS3(scope, newer)).snapshot, newer);
     assert.deepEqual((await writeLevelOneDashboardSnapshotV2ToS3(scope, snapshot)).snapshot, newer);
@@ -405,7 +423,7 @@ test("publishes isolated Level 1 snapshots through the S3-backed public route", 
     v2Object.body = JSON.stringify(newer);
 
     const nextReport = buildExactReport("2027-01-18T00:00:00Z", true);
-    const nextExact = projectLevelOneDashboardSnapshotV2(nextReport, buildPayerBuckets(nextReport));
+    const nextExact = projectLevelOneDashboardSnapshotV2(nextReport);
     const writtenExact = await writeLevelOneDashboardSnapshotV2ToS3(scope, nextExact);
     assert.deepEqual(writtenExact.snapshot, nextExact);
     assert.deepEqual((await writeLevelOneDashboardSnapshotV2ToS3(scope, newer)).snapshot, nextExact);
@@ -414,7 +432,7 @@ test("publishes isolated Level 1 snapshots through the S3-backed public route", 
     assert.deepEqual(rolledOver.whoPaidUs[0], {
       from: "2026-09-10", to: "2026-09-13", counts: { payers: { status: "final", value: 2 } },
     });
-    const writtenV1 = await publish(nextReport);
+    const writtenV1 = await publish(buildLegacyReport(nextReport.generatedAtUtc, true));
     await confirmLevelOneDashboardWrites(scope, writtenV1, writtenExact);
     advanceV1DuringV2Check = true;
     await assert.rejects(

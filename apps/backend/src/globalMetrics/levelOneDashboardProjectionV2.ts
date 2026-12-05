@@ -1,15 +1,9 @@
-import type { ReportBucket } from "../levelOneReports/reportPeriod";
+import type { PayingAccountsBucket } from "../levelOneReports/payingAccounts";
 import type { LevelOneDashboardSnapshotV2, LevelOnePublishedExactCount } from "./levelOneDashboardSnapshot";
 import { isPublicFirstLaunchProvisional } from "./levelOneFunnelSteps";
-import type { LevelOneDashboardReportInputs } from "./levelOneReportInputs";
+import type { LevelOneDashboardReportInputsV2 } from "./levelOneReportInputs";
 
-export type LevelOneDashboardPayerBucket = Readonly<{
-  bucket: ReportBucket;
-  payers: number | null;
-  coverage: "complete" | "partial" | "unavailable";
-}>;
-
-type ReportCount = LevelOneDashboardReportInputs["firstLaunch"]["steps"][number]["count"];
+type ReportCount = LevelOneDashboardReportInputsV2["firstLaunch"]["steps"][number]["count"];
 
 function projectCount(count: ReportCount): LevelOnePublishedExactCount {
   return count.value === null
@@ -17,7 +11,7 @@ function projectCount(count: ReportCount): LevelOnePublishedExactCount {
     : { status: count.status, value: count.value };
 }
 
-function projectPayerCount({ bucket, payers, coverage }: LevelOneDashboardPayerBucket): LevelOnePublishedExactCount {
+function projectPayerCount({ bucket, payers, coverage }: PayingAccountsBucket): LevelOnePublishedExactCount {
   if ((payers === null) !== (coverage === "unavailable")) {
     throw new Error(`Level 1 payer count and coverage disagree for bucket ${bucket.key}.`);
   }
@@ -26,7 +20,7 @@ function projectPayerCount({ bucket, payers, coverage }: LevelOneDashboardPayerB
     : { status: coverage === "complete" ? "final" : "provisional", value: payers };
 }
 
-function projectPeopleWeeks(rows: LevelOneDashboardReportInputs["whoStudied"]): LevelOneDashboardSnapshotV2["whoStudied"] {
+function projectPeopleWeeks(rows: LevelOneDashboardReportInputsV2["whoStudied"]): LevelOneDashboardSnapshotV2["whoStudied"] {
   return rows.map(({ bucket: { from, to }, counts }) => ({
     from,
     to,
@@ -35,8 +29,7 @@ function projectPeopleWeeks(rows: LevelOneDashboardReportInputs["whoStudied"]): 
 }
 
 export function projectLevelOneDashboardSnapshotV2(
-  report: LevelOneDashboardReportInputs,
-  payerBuckets: ReadonlyArray<LevelOneDashboardPayerBucket>,
+  report: LevelOneDashboardReportInputsV2,
 ): LevelOneDashboardSnapshotV2 {
   if (report.period !== "week") throw new Error("Public Level 1 dashboard requires weekly report inputs.");
   const { from, to } = report.range;
@@ -58,7 +51,7 @@ export function projectLevelOneDashboardSnapshotV2(
         count: count.value === null ? projectCount(count) : { status: stepStatus, value: count.value },
       })),
     },
-    whoPaidUs: payerBuckets.map((row) => ({
+    whoPaidUs: report.whoPaidUs.map((row) => ({
       from: row.bucket.from,
       to: row.bucket.to,
       counts: { payers: projectPayerCount(row) },

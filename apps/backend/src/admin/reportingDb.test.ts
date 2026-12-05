@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import test from "node:test";
 import pg from "pg";
 import {
@@ -23,7 +24,7 @@ test("withReportingReadOnlyTransaction preserves original error when rollback cl
   const warningRecords: Array<Readonly<Record<string, unknown>>> = [];
   const releaseArguments: Array<Error | boolean | undefined> = [];
 
-  const client = {
+  const client = Object.assign(new EventEmitter(), {
     query: async (statement: string): Promise<pg.QueryResult<pg.QueryResultRow>> => {
       executedStatements.push(statement);
       if (statement === "ROLLBACK") {
@@ -41,7 +42,7 @@ test("withReportingReadOnlyTransaction preserves original error when rollback cl
     release: (error?: Error | boolean): void => {
       releaseArguments.push(error);
     },
-  };
+  });
 
   process.env.REPORTING_DATABASE_URL = "postgresql://user:pass@localhost:5432/reporting";
   delete process.env.REPORTING_DB_SECRET_ARN;

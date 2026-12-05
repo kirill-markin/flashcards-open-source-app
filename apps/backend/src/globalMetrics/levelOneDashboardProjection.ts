@@ -1,7 +1,7 @@
 import type { ReportBucket } from "../levelOneReports/reportPeriod";
 import { webDataStartedAtUtc } from "../levelOneReports/whoSawUs";
 import { isPublicFirstLaunchProvisional } from "./levelOneFunnelSteps";
-import type { LevelOneDashboardReportInputs } from "./levelOneReportInputs";
+import type { LevelOneDashboardReportInputsV1 } from "./levelOneReportInputs";
 import {
   levelOneFunnelCountIncrement,
   levelOneWeeklyCountIncrement,
@@ -15,9 +15,9 @@ const webCoverageDate = webDataStartedAtUtc.slice(0, 10);
 const withheld = { status: "withheld", value: null } as const;
 const unavailable = { status: "unavailable", value: null } as const;
 
-type ExactCount = LevelOneDashboardReportInputs["firstLaunch"]["steps"][number]["count"];
-type PaymentCount = LevelOneDashboardReportInputs["whoPaidUs"][number]["counts"]["trial"];
-type StoreCount = LevelOneDashboardReportInputs["whoSawUs"][number]["counts"]["app-store"];
+type ExactCount = LevelOneDashboardReportInputsV1["firstLaunch"]["steps"][number]["count"];
+type PaymentCount = LevelOneDashboardReportInputsV1["whoPaidUs"][number]["counts"]["trial"];
+type StoreCount = LevelOneDashboardReportInputsV1["whoSawUs"][number]["counts"]["app-store"];
 
 type PublicWeek<Counts> = { from: string; to: string; counts: Counts };
 
@@ -67,7 +67,7 @@ function projectWeeks<ExactCounts, Series extends string>(
 }
 
 export function projectLevelOneDashboardSnapshot(
-  report: LevelOneDashboardReportInputs,
+  report: LevelOneDashboardReportInputsV1,
   previous: LevelOneDashboardSnapshot | null,
 ): LevelOneDashboardSnapshot {
   const { range, generatedAtUtc } = report;
@@ -88,7 +88,7 @@ export function projectLevelOneDashboardSnapshot(
     })),
   };
   const keepReleased = (count: LevelOnePublishedCount): boolean => count.status !== "unavailable";
-  const publishPeople = (counts: LevelOneDashboardReportInputs["whoStudied"][number]["counts"]) => ({
+  const publishPeople = (counts: LevelOneDashboardReportInputsV1["whoStudied"][number]["counts"]) => ({
     new: publishCount(counts.new, levelOneWeeklyCountIncrement),
     returning: publishCount(counts.returning, levelOneWeeklyCountIncrement),
   });
