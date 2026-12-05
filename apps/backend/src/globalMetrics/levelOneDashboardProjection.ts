@@ -1,6 +1,7 @@
-import { funnelConversionWindowDays } from "../levelOneReports/funnelConversionWindow";
 import type { ReportBucket } from "../levelOneReports/reportPeriod";
-import type { LevelOneDashboardReportInputs } from "./levelOneReportInputs";
+import { webDataStartedAtUtc } from "../levelOneReports/whoSawUs";
+import { isPublicFirstLaunchProvisional } from "./levelOneFunnelSteps";
+import type { LevelOneDashboardReportInputsV1 } from "./levelOneReportInputs";
 import {
   levelOneFunnelCountIncrement,
   levelOneWeeklyCountIncrement,
@@ -10,12 +11,13 @@ import {
 } from "./levelOneDashboardSnapshot";
 
 const minimumDistinctPaymentParticipants = 20;
+const webCoverageDate = webDataStartedAtUtc.slice(0, 10);
 const withheld = { status: "withheld", value: null } as const;
 const unavailable = { status: "unavailable", value: null } as const;
 
-type ExactCount = LevelOneDashboardReportInputs["firstLaunch"]["steps"][number]["count"];
-type PaymentCount = LevelOneDashboardReportInputs["whoPaidUs"][number]["counts"]["trial"];
-type StoreCount = LevelOneDashboardReportInputs["whoSawUs"][number]["counts"]["app-store"];
+type ExactCount = LevelOneDashboardReportInputsV1["firstLaunch"]["steps"][number]["count"];
+type PaymentCount = LevelOneDashboardReportInputsV1["whoPaidUs"][number]["counts"]["trial"];
+type StoreCount = LevelOneDashboardReportInputsV1["whoSawUs"][number]["counts"]["app-store"];
 
 type PublicWeek<Counts> = { from: string; to: string; counts: Counts };
 
@@ -65,7 +67,7 @@ function projectWeeks<ExactCounts, Series extends string>(
 }
 
 export function projectLevelOneDashboardSnapshot(
-  report: LevelOneDashboardReportInputs,
+  report: LevelOneDashboardReportInputsV1,
   previous: LevelOneDashboardSnapshot | null,
 ): LevelOneDashboardSnapshot {
   const { range, generatedAtUtc } = report;
@@ -74,10 +76,7 @@ export function projectLevelOneDashboardSnapshot(
   }
   if (report.period !== "week") throw new Error("Public Level 1 dashboard requires weekly report inputs.");
 
-  // The last possible launch is at the end of the selected UTC day.
-  const observationEnd = new Date(`${range.to}T00:00:00Z`);
-  observationEnd.setUTCDate(observationEnd.getUTCDate() + 1 + funnelConversionWindowDays);
-  const isProvisional = Date.parse(generatedAtUtc) < observationEnd.getTime();
+  const isProvisional = isPublicFirstLaunchProvisional(range.to, generatedAtUtc);
   const status = isProvisional || range.from < report.firstLaunch.coverageFrom ? "provisional" : "final";
   const firstLaunch = previous?.to === range.to ? previous.firstLaunch : {
     from: range.from,
@@ -89,7 +88,7 @@ export function projectLevelOneDashboardSnapshot(
     })),
   };
   const keepReleased = (count: LevelOnePublishedCount): boolean => count.status !== "unavailable";
-  const publishPeople = (counts: LevelOneDashboardReportInputs["whoStudied"][number]["counts"]) => ({
+  const publishPeople = (counts: LevelOneDashboardReportInputsV1["whoStudied"][number]["counts"]) => ({
     new: publishCount(counts.new, levelOneWeeklyCountIncrement),
     returning: publishCount(counts.returning, levelOneWeeklyCountIncrement),
   });
@@ -113,8 +112,10 @@ export function projectLevelOneDashboardSnapshot(
       && levelOneWeekMeetsPaymentAge(weekEnd, previous.generatedAtUtc)),
     whoStudied: projectWeeks(report.whoStudied, previous?.whoStudied ?? [], publishPeople, keepReleased),
     whoOpenedTheApp: projectWeeks(report.whoOpenedTheApp, previous?.whoOpenedTheApp ?? [], publishPeople, keepReleased),
-    whoSawUs: projectWeeks(report.whoSawUs, previous?.whoSawUs ?? [], (counts) => ({
-      "web-engaged": publishCount(counts["web-engaged"], levelOneWeeklyCountIncrement),
+    whoSawUs: projectWeeks(report.whoSawUs, previous?.whoSawUs ?? [], (counts, weekEnd) => ({
+      // V1 freezes a covered week without measured traffic as a withheld count.
+      "web-engaged": weekEnd < webCoverageDate ? unavailable : counts["web-engaged"].value === null
+        ? withheld : publishCount(counts["web-engaged"], levelOneWeeklyCountIncrement),
       "app-store": publishStoreCount(counts["app-store"]),
       "google-play": publishStoreCount(counts["google-play"]),
     }), keepReleased),

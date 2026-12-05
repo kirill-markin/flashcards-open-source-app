@@ -311,13 +311,13 @@ check_public_global_metrics_snapshot_preflight() {
     return 1
   fi
 
-  if [[ "$allow_origin" != "$origin" && "$allow_origin" != "*" ]]; then
+  if [[ "$allow_origin" != "*" ]]; then
     echo "ERROR: ${description} preflight did not return a public-safe CORS origin: ${url}" >&2
     cat "$headers_file" >&2 || true
     return 1
   fi
 
-  if [[ -n "$allow_credentials" && "$allow_credentials" != "false" ]]; then
+  if [[ -n "$allow_credentials" ]]; then
     echo "ERROR: ${description} preflight unexpectedly allows credentials: ${url}" >&2
     cat "$headers_file" >&2 || true
     return 1
@@ -454,15 +454,18 @@ PY
 
 validate_level_one_dashboard_payload() {
   local response_file="$1"
+  local schema_version="$2"
 
-  python3 - "$response_file" <<'PYTHON'
+  python3 - "$response_file" "$schema_version" <<'PYTHON'
 import datetime as dt
 import json
 import pathlib
 import sys
 
+schema_version = int(sys.argv[2])
+exact = schema_version == 2
 series = {
-    "whoPaidUs": {"trial", "first", "recurring", "cancellations"},
+    "whoPaidUs": {"payers"} if exact else {"trial", "first", "recurring", "cancellations"},
     "whoStudied": {"new", "returning"},
     "whoOpenedTheApp": {"new", "returning"},
     "whoSawUs": {"web-engaged", "app-store", "google-play"},
@@ -485,19 +488,20 @@ def exact_keys(obj, keys, label):
 def validate_count(count, increment, label, hidden=False):
     exact_keys(count, {"status", "value"}, label)
     status, value = count["status"], count["value"]
-    if status in ("withheld", "unavailable"):
+    if status == "unavailable" or (status == "withheld" and not exact):
         require(value is None, f"exposes a {label} count with a non-visible status")
     else:
         require(status in ("provisional", "final") and not hidden, f"has unexpected {label} visibility")
-        require(type(value) is int and value >= increment and value % increment == 0,
-                f"has a non-coarse {label} count")
+        require(type(value) is int and 0 <= value <= 2**53 - 1, f"has an invalid {label} count")
+        if not exact:
+            require(value >= increment and value % increment == 0, f"has a non-coarse {label} count")
 
 
 try:
     snapshot = json.loads(pathlib.Path(sys.argv[1]).read_text())
     exact_keys(snapshot, {"schemaVersion", "generatedAtUtc", "from", "to", "period", "firstLaunch"} | series.keys(),
                "root")
-    require(type(snapshot["schemaVersion"]) is int and snapshot["schemaVersion"] == 1
+    require(type(snapshot["schemaVersion"]) is int and snapshot["schemaVersion"] == schema_version
             and snapshot["period"] == "week", "has an unexpected version or period")
     start = dt.date.fromisoformat(snapshot["from"])
     end = dt.date.fromisoformat(snapshot["to"])
@@ -520,6 +524,9 @@ funnel = snapshot["firstLaunch"]
 exact_keys(funnel, {"from", "to", "isProvisional", "steps"}, "funnel")
 require(funnel["from"] == snapshot["from"] and funnel["to"] == snapshot["to"]
         and type(funnel["isProvisional"]) is bool, "has inconsistent funnel dates or maturity")
+if exact:
+    require(funnel["isProvisional"] == (generated_at.date() < end + dt.timedelta(days=8)),
+            "has inconsistent seven-day funnel maturity")
 require(isinstance(funnel["steps"], list) and len(funnel["steps"]) == len(step_ids), "has an invalid funnel length")
 for step, step_id in zip(funnel["steps"], step_ids):
     exact_keys(step, {"id", "count"}, "funnel step")
@@ -536,7 +543,8 @@ for name, series_keys in series.items():
         require(row["from"] == day.isoformat() and row["to"] == last_day.isoformat(),
                 f"has inconsistent {name} week boundaries")
         exact_keys(row["counts"], series_keys, name)
-        hidden = day.weekday() != 0 or (name == "whoPaidUs" and (generated_at.date() - last_day).days < 14)
+        hidden = not exact and (day.weekday() != 0
+                               or (name == "whoPaidUs" and (generated_at.date() - last_day).days < 14))
         for count in row["counts"].values():
             validate_count(count, 25, name, hidden)
         day = last_day + dt.timedelta(days=1)
@@ -605,13 +613,13 @@ check_public_global_metrics_snapshot() {
     return 1
   fi
 
-  if [[ "$allow_origin" != "$origin" && "$allow_origin" != "*" ]]; then
+  if [[ "$allow_origin" != "*" ]]; then
     echo "ERROR: ${description} did not return the expected CORS origin header: ${url}" >&2
     cat "$headers_file" >&2 || true
     return 1
   fi
 
-  if [[ -n "$allow_credentials" && "$allow_credentials" != "false" ]]; then
+  if [[ -n "$allow_credentials" ]]; then
     echo "ERROR: ${description} unexpectedly allows credentials: ${url}" >&2
     cat "$headers_file" >&2 || true
     return 1
@@ -628,8 +636,8 @@ check_public_global_metrics_snapshot() {
     return 1
   fi
 
-  if [[ "$schema_version" == "level-1" ]]; then
-    validate_level_one_dashboard_payload "$response_file"
+  if [[ "$schema_version" == level-1-v* ]]; then
+    validate_level_one_dashboard_payload "$response_file" "${schema_version#level-1-v}"
   else
     validate_global_metrics_snapshot_payload "$response_file" "$schema_version"
   fi
@@ -674,13 +682,13 @@ check_hidden_global_metrics_snapshot() {
     return 1
   fi
 
-  if [[ "$allow_origin" != "$origin" && "$allow_origin" != "*" ]]; then
+  if [[ "$allow_origin" != "*" ]]; then
     echo "ERROR: ${description} did not return the expected CORS origin header: ${url}" >&2
     cat "$headers_file" >&2 || true
     return 1
   fi
 
-  if [[ -n "$allow_credentials" && "$allow_credentials" != "false" ]]; then
+  if [[ -n "$allow_credentials" ]]; then
     echo "ERROR: ${description} unexpectedly allows credentials: ${url}" >&2
     cat "$headers_file" >&2 || true
     return 1
@@ -943,8 +951,10 @@ fi
 
 WORKSPACES_URL="${API_PUBLIC_BASE%/}/workspaces"
 ME_URL="${API_PUBLIC_BASE%/}/me"
-GLOBAL_SNAPSHOT_URL="${API_PUBLIC_BASE%/}/global/snapshot"
+GLOBAL_SNAPSHOT_URL="${PUBLISHED_API_BASE%/}/global/snapshot"
 LEVEL_ONE_DASHBOARD_URL="${PUBLISHED_API_BASE%/}/global/level-1-dashboard"
+LEVEL_ONE_DASHBOARD_V2_URL="${LEVEL_ONE_DASHBOARD_URL}?schemaVersion=2"
+ADMIN_FIRST_LAUNCH_SNAPSHOT_URL="${PUBLISHED_API_BASE%/}/admin/reports/first-launch-snapshot"
 LEGACY_GLOBAL_SNAPSHOT_URL="${API_PUBLIC_BASE%/}/public/global/snapshot"
 CATALOG_SNAPSHOT_URL="${API_PUBLIC_BASE%/}/catalog"
 CATALOG_BROWSE_INDEX_URL="${API_PUBLIC_BASE%/}/catalog/browse-index"
@@ -957,6 +967,7 @@ check_api_json_endpoint "$WORKSPACES_URL" "$WEB_PUBLIC_BASE" "public API workspa
 check_api_preflight "$WORKSPACES_URL" "$WEB_PUBLIC_BASE" "GET" "content-type" "public API workspaces endpoint"
 check_public_global_metrics_snapshot_preflight "$GLOBAL_SNAPSHOT_URL" "$WEB_PUBLIC_BASE" "public global metrics snapshot endpoint"
 check_public_global_metrics_snapshot_preflight "$LEVEL_ONE_DASHBOARD_URL" "$WEB_PUBLIC_BASE" "public Level 1 dashboard endpoint"
+check_public_global_metrics_snapshot_preflight "$LEVEL_ONE_DASHBOARD_V2_URL" "$WEB_PUBLIC_BASE" "public Level 1 dashboard v2 endpoint"
 
 if [[ "$GLOBAL_METRICS_VISIBLE" == "true" ]]; then
   check_public_global_metrics_snapshot \
@@ -973,7 +984,15 @@ if [[ "$GLOBAL_METRICS_VISIBLE" == "true" ]]; then
     "$LEVEL_ONE_DASHBOARD_URL" \
     "$WEB_PUBLIC_BASE" \
     "public Level 1 dashboard endpoint" \
-    "level-1"
+    "level-1-v1"
+  check_public_global_metrics_snapshot \
+    "$LEVEL_ONE_DASHBOARD_V2_URL" \
+    "$WEB_PUBLIC_BASE" \
+    "public Level 1 dashboard v2 endpoint" \
+    "level-1-v2"
+  check_url "${LEVEL_ONE_DASHBOARD_URL}?schemaVersion=1" "400" "unsupported Level 1 dashboard schema version"
+  check_url "${LEVEL_ONE_DASHBOARD_V2_URL}&schemaVersion=2" "400" "duplicate Level 1 dashboard schema version"
+  check_url "${LEVEL_ONE_DASHBOARD_V2_URL}&period=day" "400" "unsupported Level 1 dashboard filter"
   check_url "${GLOBAL_SNAPSHOT_URL}?schemaVersion=invalid" "400" "invalid global metrics schema version"
 else
   check_hidden_global_metrics_snapshot \
@@ -988,7 +1007,18 @@ else
     "$LEVEL_ONE_DASHBOARD_URL" \
     "$WEB_PUBLIC_BASE" \
     "hidden Level 1 dashboard endpoint"
+  check_hidden_global_metrics_snapshot \
+    "$LEVEL_ONE_DASHBOARD_V2_URL" \
+    "$WEB_PUBLIC_BASE" \
+    "hidden Level 1 dashboard v2 endpoint"
 fi
+
+admin_snapshot_status=$(curl -sS -o /dev/null -w '%{http_code}' "$ADMIN_FIRST_LAUNCH_SNAPSHOT_URL")
+if [[ "$admin_snapshot_status" != "401" ]]; then
+  echo "ERROR: Private Admin First launch snapshot returned ${admin_snapshot_status} without credentials." >&2
+  exit 1
+fi
+echo "Private Admin First launch snapshot rejected unauthenticated access."
 
 check_api_route_absent "$LEGACY_GLOBAL_SNAPSHOT_URL" "$WEB_PUBLIC_BASE" "legacy public global metrics snapshot endpoint"
 check_catalog_snapshot_redirect "$CATALOG_SNAPSHOT_URL" "public catalog snapshot endpoint"

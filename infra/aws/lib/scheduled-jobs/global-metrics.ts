@@ -8,7 +8,6 @@ import * as rds from "aws-cdk-lib/aws-rds";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as scheduler from "aws-cdk-lib/aws-scheduler";
 import { Construct } from "constructs";
-import * as path from "path";
 import { backendNodejsProjectPaths, infraAwsNodejsProjectPaths, resolveFromRepoRoot } from "../nodejs-project-paths";
 import { backendStructuredLoggingProps } from "../backend-lambda-logging";
 import { createSentrySourceMapInjectionCommand } from "../sentry-source-maps";
@@ -38,6 +37,9 @@ export interface GlobalMetricsResult {
 
 export const globalMetricsSnapshotObjectKey = "v1/global-snapshot.json";
 const levelOneDashboardObjectKey = "v1/level-1-dashboard.json";
+const { v2ObjectKeySuffix: levelOneDashboardV2ObjectKeySuffix } = require(
+  resolveFromRepoRoot("apps", "backend", "src", "globalMetrics", "levelOneDashboardSnapshotStorage.json"),
+) as Readonly<{ v2ObjectKeySuffix: string }>;
 const { objectKey: adminFirstLaunchSnapshotObjectKey } = require(
   resolveFromRepoRoot("apps", "backend", "src", "globalMetrics", "adminFirstLaunchSnapshotStorage.json"),
 ) as Readonly<{ objectKey: string }>;
@@ -137,10 +139,14 @@ export function globalMetrics(scope: Construct, props: GlobalMetricsProps): Glob
 
   props.reportingDbSecret.grantRead(snapshotFunction);
   addOptionalSentryEnvironment(scope, snapshotFunction, props);
+  const levelOneDashboardObjectArns = [
+    snapshotBucket.arnForObjects(levelOneDashboardObjectKey),
+    snapshotBucket.arnForObjects(`${levelOneDashboardObjectKey}${levelOneDashboardV2ObjectKeySuffix}`),
+  ];
   const publicObjectArns = [
     snapshotBucket.arnForObjects(globalMetricsSnapshotObjectKey),
     snapshotBucket.arnForObjects(`${globalMetricsSnapshotObjectKey}.v3`),
-    snapshotBucket.arnForObjects(levelOneDashboardObjectKey),
+    ...levelOneDashboardObjectArns,
   ];
   const adminFirstLaunchSnapshotObjectArn = snapshotBucket.arnForObjects(adminFirstLaunchSnapshotObjectKey);
   snapshotFunction.addToRolePolicy(new iam.PolicyStatement({
@@ -150,7 +156,7 @@ export function globalMetrics(scope: Construct, props: GlobalMetricsProps): Glob
 
   snapshotFunction.addToRolePolicy(new iam.PolicyStatement({
     actions: ["s3:GetObject"],
-    resources: [snapshotBucket.arnForObjects(levelOneDashboardObjectKey), adminFirstLaunchSnapshotObjectArn],
+    resources: [...levelOneDashboardObjectArns, adminFirstLaunchSnapshotObjectArn],
   }));
   // S3 distinguishes an unseeded key from denied access only for a principal that can list this bucket.
   snapshotFunction.addToRolePolicy(new iam.PolicyStatement({
@@ -192,7 +198,7 @@ export function globalMetrics(scope: Construct, props: GlobalMetricsProps): Glob
     scope,
     "GlobalMetricsSnapshotFreshnessCheckerHandler",
     {
-      entry: path.join(__dirname, "../../lambda/global-metrics-snapshot-freshness/index.ts"),
+      entry: resolveFromRepoRoot("infra", "aws", "lambda", "global-metrics-snapshot-freshness", "index.ts"),
       handler: "handler",
       runtime: lambda.Runtime.NODEJS_24_X,
       timeout: cdk.Duration.seconds(30),

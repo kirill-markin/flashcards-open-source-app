@@ -155,6 +155,8 @@ export async function withReportingReadOnlyTransaction<Result>(
   run: (client: pg.PoolClient) => Promise<Result>,
 ): Promise<Result> {
   const client = await connectReportingClient();
+  const onClientError = (error: Error): void => logDatabasePoolError("reporting transaction", error);
+  client.on("error", onClientError);
   try {
     await executeReportingTransactionCommand(client, "BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
     const result = await run(client);
@@ -170,6 +172,7 @@ export async function withReportingReadOnlyTransaction<Result>(
     throw toDatabaseBoundaryError(error);
   } finally {
     client.release(true);
+    client.removeListener("error", onClientError);
   }
 }
 

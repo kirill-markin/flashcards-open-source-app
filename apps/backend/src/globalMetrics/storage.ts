@@ -1,10 +1,16 @@
-import { GetObjectCommand, ListObjectsV2Command, NoSuchKey, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, NoSuchKey, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { HttpError } from "../shared/errors";
 import {
   addBackendBreadcrumb,
   type BackendObservationScope,
 } from "../observability/sentry";
-import { parseLevelOneDashboardSnapshotJson, type LevelOneDashboardSnapshot } from "./levelOneDashboardSnapshot";
+import {
+  parseLevelOneDashboardSnapshotJson,
+  parseLevelOneDashboardSnapshotV2Json,
+  type LevelOneDashboardSnapshot,
+  type LevelOneDashboardSnapshotV2,
+} from "./levelOneDashboardSnapshot";
+import { v2ObjectKeySuffix as levelOneDashboardV2ObjectKeySuffix } from "./levelOneDashboardSnapshotStorage.json";
 import { objectKey as adminFirstLaunchSnapshotObjectKey } from "./adminFirstLaunchSnapshotStorage.json";
 import { parseGlobalMetricsSnapshotJson, type GlobalMetricsSnapshot } from "./snapshot";
 import { parseGlobalMetricsSnapshotV3Json, type GlobalMetricsSnapshotV3 } from "./snapshotV3";
@@ -23,6 +29,10 @@ export type GlobalMetricsSnapshotWriteResult<Snapshot = GlobalMetricsSnapshot> =
   bucketName: string;
   objectKey: string;
   snapshot: Snapshot;
+}>;
+
+export type ConditionalSnapshotWriteResult<Snapshot> = GlobalMetricsSnapshotWriteResult<Snapshot> & Readonly<{
+  eTag: string | null;
 }>;
 
 type LoadGlobalMetricsSnapshotDependencies<Snapshot> = Readonly<{
@@ -100,7 +110,7 @@ function formatS3ErrorSummary(error: unknown): string {
 }
 
 async function runS3OperationWithRetries<Result>(params: Readonly<{
-  operation: "get_object" | "list_objects" | "put_object";
+  operation: "get_object" | "head_object" | "list_objects" | "put_object";
   bucketName: string;
   objectKey: string;
   observationScope: BackendObservationScope;
@@ -286,12 +296,68 @@ export async function loadLevelOneDashboardSnapshotFromS3(
 export async function writeLevelOneDashboardSnapshotToS3(
   observationScope: BackendObservationScope,
   project: (previous: LevelOneDashboardSnapshot | null) => LevelOneDashboardSnapshot,
-): Promise<GlobalMetricsSnapshotWriteResult<LevelOneDashboardSnapshot>> {
+): Promise<ConditionalSnapshotWriteResult<LevelOneDashboardSnapshot>> {
   return writeConditionalSnapshotToS3(observationScope, getLevelOneDashboardStorageConfig(), {
     parse: parseLevelOneDashboardSnapshotJson,
     conflictAction: "level_one_dashboard_snapshot_write_conflict",
     project,
   });
+}
+
+function getLevelOneDashboardV2StorageConfig(): GlobalMetricsStorageConfig {
+  const config = getLevelOneDashboardStorageConfig();
+  return { ...config, objectKey: `${config.objectKey}${levelOneDashboardV2ObjectKeySuffix}` };
+}
+
+export async function loadLevelOneDashboardSnapshotV2FromS3(
+  observationScope: BackendObservationScope,
+): Promise<LevelOneDashboardSnapshotV2> {
+  return loadGlobalMetricsSnapshotFromS3WithDependencies(observationScope, {
+    s3Client: getGlobalMetricsS3Client(),
+    getGlobalMetricsStorageConfigFn: getLevelOneDashboardV2StorageConfig,
+    parseGlobalMetricsSnapshotJsonFn: parseLevelOneDashboardSnapshotV2Json,
+  });
+}
+
+export async function writeLevelOneDashboardSnapshotV2ToS3(
+  observationScope: BackendObservationScope,
+  snapshot: LevelOneDashboardSnapshotV2,
+): Promise<ConditionalSnapshotWriteResult<LevelOneDashboardSnapshotV2>> {
+  return writeConditionalSnapshotToS3(observationScope, getLevelOneDashboardV2StorageConfig(), {
+    parse: parseLevelOneDashboardSnapshotV2Json,
+    conflictAction: "level_one_dashboard_snapshot_write_conflict",
+    project: (previous) => previous !== null && Date.parse(previous.generatedAtUtc) >= Date.parse(snapshot.generatedAtUtc)
+      ? previous
+      : snapshot,
+  });
+}
+
+export async function confirmLevelOneDashboardWrites(
+  observationScope: BackendObservationScope,
+  v1: ConditionalSnapshotWriteResult<LevelOneDashboardSnapshot>,
+  v2: ConditionalSnapshotWriteResult<LevelOneDashboardSnapshotV2>,
+): Promise<void> {
+  const client = getGlobalMetricsS3Client();
+  // Bracket the v2 check so both versions are verified at a point in time, even during overlapping writes.
+  for (const { bucketName, objectKey, eTag } of [v1, v2, v1]) {
+    if (eTag === null) throw new Error(`The stored Level 1 snapshot ${objectKey} has no ETag.`);
+    const matches = await runS3OperationWithRetries({
+      bucketName,
+      objectKey,
+      operation: "head_object",
+      observationScope,
+      run: async () => {
+        try {
+          await client.send(new HeadObjectCommand({ Bucket: bucketName, Key: objectKey, IfMatch: eTag }));
+          return true;
+        } catch (error) {
+          if (getS3ErrorStatusCode(error) === 412) return false;
+          throw error;
+        }
+      },
+    });
+    if (!matches) throw new Error(`Level 1 snapshot ${objectKey} changed during publication. Retry the refresh.`);
+  }
 }
 
 async function writeConditionalSnapshotToS3<Snapshot>(
@@ -303,7 +369,7 @@ async function writeConditionalSnapshotToS3<Snapshot>(
     conflictAction: "level_one_dashboard_snapshot_write_conflict" | "admin_first_launch_snapshot_write_conflict";
     project: (previous: Snapshot | null) => Snapshot;
   }>,
-): Promise<GlobalMetricsSnapshotWriteResult<Snapshot>> {
+): Promise<ConditionalSnapshotWriteResult<Snapshot>> {
   const client = getGlobalMetricsS3Client();
   const object = { Bucket: config.bucketName, Key: config.objectKey };
   const maxConditionalWrites = 3;
@@ -332,7 +398,7 @@ async function writeConditionalSnapshotToS3<Snapshot>(
     }
 
     const snapshot = options.project(previous);
-    if (snapshot === previous) return { ...config, snapshot };
+    if (snapshot === previous) return { ...config, snapshot, eTag: current?.ETag ?? null };
     const body = JSON.stringify(snapshot);
     options.parse(body);
 
@@ -342,21 +408,20 @@ async function writeConditionalSnapshotToS3<Snapshot>(
       observationScope,
       run: async () => {
         try {
-          await client.send(new PutObjectCommand({
+          return await client.send(new PutObjectCommand({
             ...object,
             Body: body,
             ContentType: "application/json; charset=utf-8",
             ...(current === null ? { IfNoneMatch: "*" } : { IfMatch: current.ETag }),
           }));
-          return true;
         } catch (error) {
           const status = getS3ErrorStatusCode(error);
-          if (status === 409 || status === 412) return false;
+          if (status === 409 || status === 412) return null;
           throw error;
         }
       },
     });
-    if (written) return { ...config, snapshot };
+    if (written !== null) return { ...config, snapshot, eTag: written.ETag ?? null };
 
     addBackendBreadcrumb({
       action: options.conflictAction,

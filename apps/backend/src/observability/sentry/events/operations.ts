@@ -478,7 +478,7 @@ export type DatabaseRollbackFailureDetails = Readonly<{
 }>;
 
 export type GlobalMetricsS3RetryDetails = Readonly<{
-  operation: "get_object" | "list_objects" | "put_object";
+  operation: "get_object" | "head_object" | "list_objects" | "put_object";
   attempt: number;
   maxAttempts: number;
   bucketName: string;

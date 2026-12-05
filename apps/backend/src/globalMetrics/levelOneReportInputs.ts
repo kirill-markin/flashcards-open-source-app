@@ -14,6 +14,7 @@ import {
   parseFirstLaunchFunnelReport,
 } from "../levelOneReports/firstLaunch";
 import { reviewActivitySource } from "../levelOneReports/meaningfulActivitySql";
+import { buildPayingAccountsSql, parsePayingAccountsBuckets, type PayingAccountsBucket } from "../levelOneReports/payingAccounts";
 import {
   defaultSiteVisitorFilterState,
   productEventDeviceTypes,
@@ -55,8 +56,9 @@ type ReportInputCount =
 
 type StoreInputCount = ReportInputCount & Readonly<{
   storeFreshness: ReturnType<typeof getStoreBarFreshness>;
-  wholeBucketDelivered: boolean;
 }>;
+
+type LegacyStoreInputCount = StoreInputCount & Readonly<{ wholeBucketDelivered: boolean }>;
 
 type PaymentInputCount = ReportInputCount & Readonly<{
   sourceCovered: boolean;
@@ -70,7 +72,7 @@ type ReportInputBucket<Series extends string, Count extends ReportInputCount> = 
 }>;
 
 /** Exact internal inputs to the snapshot. A separate publication step must apply disclosure rules. */
-export type LevelOneDashboardReportInputs = Readonly<{
+type LevelOneDashboardReportInputs<StoreCount extends StoreInputCount> = Readonly<{
   generatedAtUtc: string;
   today: string;
   range: AnalyticsDateRange;
@@ -80,14 +82,68 @@ export type LevelOneDashboardReportInputs = Readonly<{
     isProvisional: boolean;
     steps: ReadonlyArray<Readonly<{ id: FirstLaunchStepId; count: ReportInputCount; isLowerBound: boolean }>>;
   }>;
-  whoPaidUs: ReadonlyArray<ReportInputBucket<PaymentInputSeries, PaymentInputCount>>;
   whoStudied: ReadonlyArray<ReportInputBucket<PeopleInputSeries, ReportInputCount>>;
   whoOpenedTheApp: ReadonlyArray<ReportInputBucket<PeopleInputSeries, ReportInputCount>>;
   whoSawUs: ReadonlyArray<Readonly<{
     bucket: ReportBucket;
-    counts: Readonly<Record<WhoSawUsStoreSeriesKey, StoreInputCount> & { "web-engaged": ReportInputCount }>;
+    counts: Readonly<Record<WhoSawUsStoreSeriesKey, StoreCount> & { "web-engaged": ReportInputCount }>;
   }>>;
 }>;
+
+export type LevelOneDashboardReportInputsV1 = LevelOneDashboardReportInputs<LegacyStoreInputCount> & Readonly<{
+  whoPaidUs: ReadonlyArray<ReportInputBucket<PaymentInputSeries, PaymentInputCount>>;
+}>;
+
+export type LevelOneDashboardReportInputsV2 = LevelOneDashboardReportInputs<StoreInputCount> & Readonly<{
+  whoPaidUs: ReadonlyArray<PayingAccountsBucket>;
+}>;
+
+type VersionReportResult<Report> =
+  | Readonly<{ status: "loaded"; report: Report }>
+  | Readonly<{ status: "failed"; error: unknown }>;
+
+type LevelOneDashboardReports = Readonly<{
+  v1: VersionReportResult<LevelOneDashboardReportInputsV1>;
+  v2: VersionReportResult<LevelOneDashboardReportInputsV2>;
+}>;
+
+export class LevelOneDashboardSavepointError extends AggregateError {
+  constructor(
+    readonly version: "v1" | "v2",
+    readonly command: "rollback" | "release",
+    queryError: unknown,
+    cleanupError: unknown,
+  ) {
+    super([queryError, cleanupError], `Level 1 dashboard ${version} savepoint ${command} failed.`);
+  }
+}
+
+async function readVersionReport<Report>(
+  executor: Pick<pg.PoolClient, "query">,
+  version: "v1" | "v2",
+  read: () => Promise<Report>,
+): Promise<VersionReportResult<Report>> {
+  const savepoint = version === "v1" ? "level_one_legacy" : "level_one_payers";
+  await executor.query(`SAVEPOINT ${savepoint}`);
+  let result: VersionReportResult<Report>;
+  try {
+    result = { status: "loaded", report: await read() };
+  } catch (error) {
+    try {
+      await executor.query(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+    } catch (rollbackError) {
+      throw new LevelOneDashboardSavepointError(version, "rollback", error, rollbackError);
+    }
+    result = { status: "failed", error };
+  }
+  try {
+    await executor.query(`RELEASE SAVEPOINT ${savepoint}`);
+  } catch (error) {
+    if (result.status === "loaded") throw error;
+    throw new LevelOneDashboardSavepointError(version, "release", result.error, error);
+  }
+  return result;
+}
 
 function buildInputCount(value: number | null, provisional: boolean): ReportInputCount {
   return value === null
@@ -95,11 +151,91 @@ function buildInputCount(value: number | null, provisional: boolean): ReportInpu
     : { value, status: provisional ? "provisional" : "final" };
 }
 
+async function loadLegacyReport(
+  executor: Pick<pg.PoolClient, "query">,
+  runStatements: (statements: ReadonlyArray<string>) => Promise<ReportQueryResponse>,
+  report: LevelOneDashboardReportInputs<StoreInputCount>,
+): Promise<LevelOneDashboardReportInputsV1> {
+  const { range, period, today } = report;
+  const payments = parseWhoPaidUsReport(
+    await runStatements(buildWhoPaidUsStatements(range, period, reviewEventPlatforms)), period, reviewEventPlatforms,
+  );
+  const stripeCoveredBuckets = new Set(payments.buckets
+    .filter(({ bucket, providers }) => bucket.to < today && providers.stripe.complete)
+    .map(({ bucket }) => bucket.key));
+  // Cancellation facts come from the server renewal writer, outside the Stripe catalog scans.
+  const cancellationCoveredBuckets = new Set(payments.buckets
+    .filter(({ bucket }) => bucket.to < today && bucket.from >= cancellationsTrackedFrom)
+    .map(({ bucket }) => bucket.key));
+  const support = await executor.query<AdminQueryRow>(
+    buildLevelOnePaymentSupportSql(range, period),
+    [[...stripeCoveredBuckets], [...cancellationCoveredBuckets]],
+  );
+  const participantSupportByBucket = new Map(
+    support.rows.map((row) => [parseReportBucket(row, "Level 1 payment support").key, row]),
+  );
+  const whoPaidUs = payments.buckets.map((entry) => {
+    const { bucket, cancellations, providers } = entry;
+    const supportRow = participantSupportByBucket.get(bucket.key);
+    if (supportRow === undefined) throw new Error(`Level 1 payment support is missing bucket ${bucket.key}.`);
+    const providerBuckets = Object.values(providers);
+    const incomplete = bucket.to === today || providerBuckets.some((provider) => !provider.complete);
+    const unclassified = providerBuckets.some((provider) => provider.unclassified > 0);
+    const paymentCount = (
+      series: PaymentInputSeries, value: number | null, provisional: boolean, sourceCovered: boolean,
+    ): PaymentInputCount => ({
+      ...buildInputCount(value, provisional),
+      sourceCovered,
+      distinctParticipantLowerBound: sourceCovered
+        ? parseActivityCount(supportRow[series], "Level 1 payment support", series)
+        : null,
+    });
+    const purchaseCount = (series: PaymentSeries): PaymentInputCount => paymentCount(
+      series, getPaymentSeriesTotal(entry, series), incomplete || (series !== "trial" && unclassified),
+      stripeCoveredBuckets.has(bucket.key),
+    );
+    const cancellationCovered = cancellationCoveredBuckets.has(bucket.key);
+    return {
+      bucket,
+      counts: {
+        trial: purchaseCount("trial"),
+        first: purchaseCount("first"),
+        recurring: purchaseCount("recurring"),
+        cancellations: paymentCount("cancellations", cancellations?.total ?? null, !cancellationCovered, cancellationCovered),
+      },
+    };
+  });
+
+  const storeCoverage = await executor.query<AdminQueryRow>(buildPublicStoreCoverageSql(range, period));
+  const storeCoverageByBucket = new Map(storeCoverage.rows.map((row) => {
+    const bucket = parseReportBucket(row, "Level 1 store coverage");
+    if (typeof row.app_store_covered !== "boolean" || typeof row.google_play_covered !== "boolean") {
+      throw new Error(`Level 1 store coverage is invalid for bucket ${bucket.key}.`);
+    }
+    return [bucket.key, { "app-store": row.app_store_covered, "google-play": row.google_play_covered }] as const;
+  }));
+
+  const whoSawUs = report.whoSawUs.map(({ bucket, counts }) => {
+    const coverage = storeCoverageByBucket.get(bucket.key);
+    if (coverage === undefined) throw new Error(`Level 1 store coverage is missing bucket ${bucket.key}.`);
+    return {
+      bucket,
+      counts: {
+        ...counts,
+        "app-store": { ...counts["app-store"], wholeBucketDelivered: coverage["app-store"] },
+        "google-play": { ...counts["google-play"], wholeBucketDelivered: coverage["google-play"] },
+      },
+    };
+  });
+
+  return { ...report, whoPaidUs, whoSawUs };
+}
+
 export async function loadLevelOneDashboardReportInputsInExecutor(
   executor: Pick<pg.PoolClient, "query">,
   requestedRange: AnalyticsDateRange | null,
   requestedPeriod: ReportPeriod,
-): Promise<LevelOneDashboardReportInputs> {
+): Promise<LevelOneDashboardReports> {
   const period = parseReportPeriod(requestedPeriod);
   const generatedAtUtc = await readReportingTransactionTimestamp(executor);
   const range = requestedRange ?? buildLevelOneSnapshotRange(new Date(generatedAtUtc));
@@ -140,55 +276,6 @@ export async function loadLevelOneDashboardReportInputsInExecutor(
   const launchIsProvisional = launch !== undefined && launch.maturingCount > 0;
   if (firstLaunch.groups.length > 1) throw new Error("Level 1 dashboard received grouped First launch counts.");
 
-  const payments = parseWhoPaidUsReport(
-    await runStatements(buildWhoPaidUsStatements(validatedRange, period, reviewEventPlatforms)), period, reviewEventPlatforms,
-  );
-  const stripeCoveredBuckets = new Set(payments.buckets
-    .filter(({ bucket, providers }) => bucket.to < today && providers.stripe.complete)
-    .map(({ bucket }) => bucket.key));
-  // Cancellation facts come from the server renewal writer, outside the Stripe catalog scans.
-  const cancellationCoveredBuckets = new Set(payments.buckets
-    .filter(({ bucket }) => bucket.to < today && bucket.from >= cancellationsTrackedFrom)
-    .map(({ bucket }) => bucket.key));
-  const support = await executor.query<AdminQueryRow>(
-    buildLevelOnePaymentSupportSql(validatedRange, period),
-    [[...stripeCoveredBuckets], [...cancellationCoveredBuckets]],
-  );
-  const participantSupportByBucket = new Map(
-    support.rows.map((row) => [parseReportBucket(row, "Level 1 payment support").key, row]),
-  );
-  const whoPaidUs = payments.buckets.map((entry) => {
-    const { bucket, cancellations, providers } = entry;
-    const supportRow = participantSupportByBucket.get(bucket.key);
-    if (supportRow === undefined) throw new Error(`Level 1 payment support is missing bucket ${bucket.key}.`);
-    const providerBuckets = Object.values(providers);
-    const incomplete = bucket.to === today || providerBuckets.some((provider) => !provider.complete);
-    const unclassified = providerBuckets.some((provider) => provider.unclassified > 0);
-    const paymentCount = (
-      series: PaymentInputSeries, value: number | null, provisional: boolean, sourceCovered: boolean,
-    ): PaymentInputCount => ({
-      ...buildInputCount(value, provisional),
-      sourceCovered,
-      distinctParticipantLowerBound: sourceCovered
-        ? parseActivityCount(supportRow[series], "Level 1 payment support", series)
-        : null,
-    });
-    const purchaseCount = (series: PaymentSeries): PaymentInputCount => paymentCount(
-      series, getPaymentSeriesTotal(entry, series), incomplete || (series !== "trial" && unclassified),
-      stripeCoveredBuckets.has(bucket.key),
-    );
-    const cancellationCovered = cancellationCoveredBuckets.has(bucket.key);
-    return {
-      bucket,
-      counts: {
-        trial: purchaseCount("trial"),
-        first: purchaseCount("first"),
-        recurring: purchaseCount("recurring"),
-        cancellations: paymentCount("cancellations", cancellations?.total ?? null, !cancellationCovered, cancellationCovered),
-      },
-    };
-  });
-
   const whoStudied = await loadPeople(reviewActivitySource, "Who studied report");
   const whoOpenedTheApp = await loadPeople(appOpenActivitySource, "Who opened the app report");
   const storeDelivery = parseStoreDelivery(await runStatements([buildStoreDeliverySql()]));
@@ -196,16 +283,7 @@ export async function loadLevelOneDashboardReportInputsInExecutor(
     await runStatements([buildWhoSawUsSql(validatedRange, period, defaultSiteVisitorFilterState)]),
     validatedRange, period, storeDelivery,
   );
-  const storeCoverage = await executor.query<AdminQueryRow>(buildPublicStoreCoverageSql(validatedRange, period));
-  const storeCoverageByBucket = new Map(storeCoverage.rows.map((row) => {
-    const bucket = parseReportBucket(row, "Level 1 store coverage");
-    if (typeof row.app_store_covered !== "boolean" || typeof row.google_play_covered !== "boolean") {
-      throw new Error(`Level 1 store coverage is invalid for bucket ${bucket.key}.`);
-    }
-    return [bucket.key, { "app-store": row.app_store_covered, "google-play": row.google_play_covered }] as const;
-  }));
-
-  return {
+  const report: LevelOneDashboardReportInputs<StoreInputCount> = {
     generatedAtUtc,
     today,
     range: validatedRange,
@@ -222,25 +300,21 @@ export async function loadLevelOneDashboardReportInputsInExecutor(
         ),
       })),
     },
-    whoPaidUs,
     whoStudied,
     whoOpenedTheApp,
     whoSawUs: visitors.buckets.map(({ bucket, visitorsBySeries }) => {
-      const coverage = storeCoverageByBucket.get(bucket.key);
-      if (coverage === undefined) throw new Error(`Level 1 store coverage is missing bucket ${bucket.key}.`);
       const storeCount = (store: WhoSawUsStoreSeriesKey): StoreInputCount => {
         const storeFreshness = getStoreBarFreshness(store, storeDelivery, bucket);
         return {
           ...buildInputCount(visitorsBySeries[store], bucket.to === today || storeFreshness !== "final"),
           storeFreshness,
-          wholeBucketDelivered: coverage[store],
         };
       };
       return {
         bucket,
         counts: {
           "web-engaged": buildInputCount(
-            bucket.to < webCoverageDate ? null : visitorsBySeries.web ?? 0,
+            visitorsBySeries.web,
             bucket.to === today || bucket.from <= webCoverageDate,
           ),
           "app-store": storeCount("app-store"),
@@ -249,11 +323,17 @@ export async function loadLevelOneDashboardReportInputsInExecutor(
       };
     }),
   };
+  const v1 = await readVersionReport(executor, "v1", () => loadLegacyReport(executor, runStatements, report));
+  const v2 = await readVersionReport(executor, "v2", async (): Promise<LevelOneDashboardReportInputsV2> => {
+    const { rows } = await executor.query<AdminQueryRow>(buildPayingAccountsSql(validatedRange, period, reviewEventPlatforms));
+    return { ...report, whoPaidUs: parsePayingAccountsBuckets({ rows }) };
+  });
+  return { v1, v2 };
 }
 
 export async function loadLevelOneDashboardReportInputs(
   range: AnalyticsDateRange | null,
   period: ReportPeriod,
-): Promise<LevelOneDashboardReportInputs> {
+): Promise<LevelOneDashboardReports> {
   return withReportingReadOnlyTransaction((executor) => loadLevelOneDashboardReportInputsInExecutor(executor, range, period));
 }

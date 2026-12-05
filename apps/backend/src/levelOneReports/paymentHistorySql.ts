@@ -15,6 +15,36 @@ export function buildPaymentProviderPlatformSql(providerSqlExpression: string): 
   return `CASE ${providerSqlExpression} ${branches.join(" ")} END`;
 }
 
+export function buildStripePositiveInvoicePaymentsCteSql(): string {
+  return `stripe_positive_invoice_payments AS (
+  SELECT payment.invoice_id, invoice.subscription_id, payment.subject_id,
+    invoice.invoice_id IS NOT NULL AS invoice_known,
+    payment.native_fields->'payment'->>'type' AS payment_type,
+    to_timestamp((payment.native_fields->'status_transitions'->>'paid_at')::double precision) AS paid_at
+  FROM billing.stripe_payments AS payment
+  LEFT JOIN billing.stripe_invoices AS invoice
+    ON payment.environment = invoice.environment AND payment.invoice_id = invoice.invoice_id
+  WHERE payment.environment = 'production'
+    AND payment.status = 'paid' AND (payment.native_fields->>'amount_paid')::numeric > 0
+    AND payment.native_fields->'status_transitions'->>'paid_at' IS NOT NULL
+    AND (invoice.invoice_id IS NULL OR invoice.subscription_id IS NOT NULL)
+)`;
+}
+
+export function buildGoogleSubscriptionOrdersCteSql(): string {
+  return `google_subscription_orders AS (
+  SELECT orders.order_id, orders.subject_id, orders.native_fields,
+    (orders.native_fields->'orderHistory'->'processedEvent'->>'eventTime')::timestamptz AS paid_at,
+    CASE WHEN orders.native_fields ? 'total' THEN
+      COALESCE((orders.native_fields->'total'->>'units')::numeric, 0)
+        + COALESCE((orders.native_fields->'total'->>'nanos')::numeric, 0) / 1000000000 END AS amount
+  FROM billing.google_orders AS orders
+  WHERE orders.environment = 'production'
+    AND EXISTS (SELECT 1 FROM jsonb_array_elements(orders.native_fields->'lineItems') AS item
+      WHERE item ? 'subscriptionDetails')
+)`;
+}
+
 // Only final events drop excluded people; unlinked payers count, and erasure alone never drops one. Classification uses all retained chronology.
 // Google orders of one subscription are `<root>`, `<root>..0`, `<root>..1`, ...; one is classified only
 // when the root and every earlier suffix are retained with known charge evidence, and after a free-trial
@@ -61,26 +91,19 @@ export function buildPaymentHistoryCtesSql(): string {
     period.native_reason = 'PURCHASE' AS native_purchase
   FROM apple_periods AS period
   WHERE period.price > 0 OR (period.is_trial AND period.price = 0)
-), google_periods AS (
+), ${buildGoogleSubscriptionOrdersCteSql()}, google_periods AS (
   SELECT orders.order_id, orders.subject_id,
     regexp_replace(orders.order_id, '\\.\\.[0-9]+$', '') AS root_id,
     CASE WHEN orders.order_id ~ '\\.\\.[0-9]+$'
       THEN substring(orders.order_id FROM '\\.\\.([0-9]+)$')::bigint ELSE -1 END AS period_index,
-    (orders.native_fields->'orderHistory'->'processedEvent'->>'eventTime')::timestamptz AS paid_at,
-    CASE WHEN orders.native_fields ? 'total' THEN
-      COALESCE((orders.native_fields->'total'->>'units')::numeric, 0)
-        + COALESCE((orders.native_fields->'total'->>'nanos')::numeric, 0) / 1000000000 END AS amount,
-    trial.trial_at
-  FROM billing.google_orders AS orders
+    orders.paid_at, orders.amount, trial.trial_at
+  FROM google_subscription_orders AS orders
   LEFT JOIN LATERAL (
     SELECT MIN((item->'subscriptionDetails'->>'servicePeriodStartTime')::timestamptz) AS trial_at
     FROM jsonb_array_elements(orders.native_fields->'lineItems') AS item
     WHERE item->'subscriptionDetails'->>'offerPhase' = 'FREE_TRIAL'
       OR item->'subscriptionDetails'->'offerPhaseDetails' ? 'freeTrialDetails'
   ) AS trial ON true
-  WHERE orders.environment = 'production'
-    AND EXISTS (SELECT 1 FROM jsonb_array_elements(orders.native_fields->'lineItems') AS item
-      WHERE item ? 'subscriptionDetails')
 ), google_events AS (
   SELECT 'google'::text AS provider, subject_id, trial_at AS event_at, 'trial'::text AS series, false AS native_purchase
   FROM (
@@ -104,17 +127,10 @@ export function buildPaymentHistoryCtesSql(): string {
     ) THEN 'recurring' ELSE 'first' END ELSE 'unclassified' END,
     false
   FROM google_periods AS period WHERE period.amount > 0 AND period.paid_at IS NOT NULL
-), stripe_paid_periods AS (
-  SELECT payment.invoice_id, invoice.subscription_id, payment.subject_id,
-    MIN(to_timestamp((payment.native_fields->'status_transitions'->>'paid_at')::double precision)) AS paid_at
-  FROM billing.stripe_payments AS payment
-  LEFT JOIN billing.stripe_invoices AS invoice
-    ON payment.environment = invoice.environment AND payment.invoice_id = invoice.invoice_id
-  WHERE payment.environment = 'production'
-    AND payment.status = 'paid' AND (payment.native_fields->>'amount_paid')::numeric > 0
-    AND payment.native_fields->'status_transitions'->>'paid_at' IS NOT NULL
-    AND (invoice.invoice_id IS NULL OR invoice.subscription_id IS NOT NULL)
-  GROUP BY payment.invoice_id, invoice.subscription_id, payment.subject_id
+), ${buildStripePositiveInvoicePaymentsCteSql()}, stripe_paid_periods AS (
+  SELECT invoice_id, subscription_id, subject_id, MIN(paid_at) AS paid_at
+  FROM stripe_positive_invoice_payments
+  GROUP BY invoice_id, subscription_id, subject_id
 ), stripe_events AS (
   SELECT 'stripe'::text AS provider, subject_id,
     to_timestamp((native_fields->>'trial_start')::double precision) AS event_at,

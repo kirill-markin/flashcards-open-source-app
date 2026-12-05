@@ -12,6 +12,8 @@ import {
 
 initializeBackendSentry("global-metrics-snapshot");
 
+type LevelOneDashboardPublication = Readonly<{ objectKey: string; generatedAtUtc: string; from: string; to: string }>;
+
 type GlobalMetricsSnapshotResponse = Readonly<{
   ok: true;
   bucketName: string;
@@ -20,7 +22,8 @@ type GlobalMetricsSnapshotResponse = Readonly<{
   asOfUtc: string;
   from: string;
   to: string;
-  levelOneDashboard: Readonly<{ objectKey: string; generatedAtUtc: string; from: string; to: string }>;
+  levelOneDashboard: LevelOneDashboardPublication;
+  levelOneDashboardV2: LevelOneDashboardPublication;
 }>;
 
 type AdminFirstLaunchSnapshotResponse = Readonly<{ ok: true }> &
@@ -28,7 +31,7 @@ type AdminFirstLaunchSnapshotResponse = Readonly<{ ok: true }> &
 
 type GlobalMetricsSnapshotRuntime = Readonly<{
   generateAndWriteGlobalMetricsSnapshot: typeof import("../../globalMetrics/generation").generateAndWriteGlobalMetricsSnapshot;
-  generateAndWriteLevelOneDashboardSnapshot: typeof import("../../globalMetrics/generation").generateAndWriteLevelOneDashboardSnapshot;
+  generateAndWriteLevelOneDashboardSnapshots: typeof import("../../globalMetrics/generation").generateAndWriteLevelOneDashboardSnapshots;
 }>;
 
 let globalMetricsSnapshotRuntimePromise: Promise<GlobalMetricsSnapshotRuntime> | null = null;
@@ -84,6 +87,9 @@ const globalMetricsSnapshotHandler: Handler<
     null,
     null,
   );
+  let failureObjectKey = isAdminFirstLaunch
+    ? adminFirstLaunchSnapshotObjectKey
+    : readOptionalTrimmedEnv(process.env, "GLOBAL_METRICS_S3_OBJECT_KEY");
   try {
     if (isAdminFirstLaunch) {
       const { publishAdminFirstLaunchSnapshot } = await import("../../admin/firstLaunchSnapshot");
@@ -110,18 +116,11 @@ const globalMetricsSnapshotHandler: Handler<
       },
     });
 
-    const levelOne = await runtime.generateAndWriteLevelOneDashboardSnapshot(observationScope);
-    const levelOneDashboard = {
-      objectKey: levelOne.objectKey,
-      generatedAtUtc: levelOne.snapshot.generatedAtUtc,
-      from: levelOne.snapshot.from,
-      to: levelOne.snapshot.to,
-    };
-    addBackendBreadcrumb({
-      action: "level_one_dashboard_snapshot_generated",
-      scope: observationScope,
-      details: levelOneDashboard,
-    });
+    failureObjectKey = null;
+    const { v1, v2 } = await runtime.generateAndWriteLevelOneDashboardSnapshots(observationScope);
+    const [levelOneDashboard, levelOneDashboardV2] = ([v1, v2] as const).map(({ objectKey, snapshot }) => ({
+      objectKey, generatedAtUtc: snapshot.generatedAtUtc, from: snapshot.from, to: snapshot.to,
+    }));
 
     return {
       ok: true,
@@ -132,6 +131,7 @@ const globalMetricsSnapshotHandler: Handler<
       from: result.snapshot.from,
       to: result.snapshot.to,
       levelOneDashboard,
+      levelOneDashboardV2,
     };
   } catch (error) {
     const normalizedError = normalizeCaughtError(error);
@@ -139,10 +139,7 @@ const globalMetricsSnapshotHandler: Handler<
       action: "global_metrics_snapshot_failed",
       error: normalizedError,
       scope: observationScope,
-      details: createGlobalMetricsSnapshotFailureDetails(
-        normalizedError,
-        isAdminFirstLaunch ? adminFirstLaunchSnapshotObjectKey : readOptionalTrimmedEnv(process.env, "GLOBAL_METRICS_S3_OBJECT_KEY"),
-      ),
+      details: createGlobalMetricsSnapshotFailureDetails(normalizedError, failureObjectKey),
     });
     throw error;
   }
