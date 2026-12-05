@@ -186,8 +186,11 @@ extension FlashcardsStore {
             return
         }
         try self.throwIfCloudCredentialRecoveryRequired()
-        if try self.markCloudCredentialRecoveryForMissingPersistedCredentialsIfNeeded(detectedAt: trigger.now) {
-            try self.throwIfCloudCredentialRecoveryRequired()
+        let preflightSyncGeneration = self.cloudRuntime.syncGeneration
+        _ = try await self.markCloudCredentialRecoveryForMissingPersistedCredentialsIfNeeded(detectedAt: trigger.now)
+        try self.throwIfCloudCredentialRecoveryRequired()
+        guard self.cloudRuntime.syncGeneration == preflightSyncGeneration else {
+            throw CancellationError()
         }
         if try await self.cloudRuntime.waitForActiveCloudCompletionIfNeeded() {
             self.addCloudSyncForegroundOperationBreadcrumb(
@@ -781,7 +784,9 @@ extension FlashcardsStore {
         let syncGeneration = self.cloudRuntime.syncGeneration
         try self.cloudRuntime.checkSyncGeneration(syncGeneration)
         try self.cloudRuntime.throwIfWorkspaceDeletionBlocksSync(linkedSession: linkedSession)
-        try self.enforceCloudCredentialRecoveryGateOutsideIdentityResolution(detectedAt: Date())
+        try await self.enforceCloudCredentialRecoveryGateOutsideIdentityResolution(detectedAt: Date())
+        try self.cloudRuntime.checkSyncGeneration(syncGeneration)
+        try self.cloudRuntime.throwIfWorkspaceDeletionBlocksSync(linkedSession: linkedSession)
         try self.throwIfCustomGuestWorkspacePausedDuringSync(linkedSession: linkedSession)
         defer { self.retryPendingFirstCardAdditionOnboardingRefresh(session: linkedSession) }
         do {
@@ -846,7 +851,9 @@ extension FlashcardsStore {
         let syncGeneration = self.cloudRuntime.syncGeneration
         try self.cloudRuntime.checkSyncGeneration(syncGeneration)
         try self.cloudRuntime.throwIfWorkspaceDeletionBlocksSync(linkedSession: linkedSession)
-        try self.enforceCloudCredentialRecoveryGateOutsideIdentityResolution(detectedAt: Date())
+        try await self.enforceCloudCredentialRecoveryGateOutsideIdentityResolution(detectedAt: Date())
+        try self.cloudRuntime.checkSyncGeneration(syncGeneration)
+        try self.cloudRuntime.throwIfWorkspaceDeletionBlocksSync(linkedSession: linkedSession)
         try self.throwIfCustomGuestWorkspacePausedDuringSync(linkedSession: linkedSession)
         defer { self.retryPendingFirstCardAdditionOnboardingRefresh(session: linkedSession) }
         do {

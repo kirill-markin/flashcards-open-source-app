@@ -285,7 +285,8 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
                 reviewReactionLottieConfigurationStore = reviewReactionLottieConfigurationStore,
                 reviewReactionAnimationsEnabled = reviewReactionAnimationsEnabledState.value,
                 firstReviewOnboardingCompleted = accountPreferences.firstReviewOnboardingCompleted,
-                isFirstReviewOnboardingSurfaceAvailable = !appGraph.reviewPaywallScheduler.isStoreReviewInProgress &&
+                firstCardAdditionOnboardingCompleted = accountPreferences.firstCardAdditionOnboardingCompleted,
+                isOnboardingSurfaceAvailable = !appGraph.reviewPaywallScheduler.isStoreReviewInProgress &&
                     appGraph.premiumPresenter.reason == null && !guestReviewPrompt.isVisible && !feedbackPrompt.isVisible && technicalError == null,
                 observability = appGraph.observability,
                 onSelectFilter = reviewViewModel::selectFilterForWorkspaceIfUnchanged,

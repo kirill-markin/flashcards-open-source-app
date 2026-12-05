@@ -23,6 +23,7 @@ import {
 } from "../../../appError/AppErrorContext";
 import {
   loadCloudSettings,
+  SyncCacheOwnerChangedError,
   type SyncCacheOwner,
 } from "../../../localDb/sync/cloudSettings";
 import {
@@ -130,6 +131,7 @@ type UseSyncEngineParams = Readonly<{
   setErrorMessage: Dispatch<SetStateAction<string>>;
   setTechnicalError: Dispatch<SetStateAction<Error | null>>;
   indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState;
+  requireSyncCacheOwnerReload: (error: SyncCacheOwnerChangedError, captureFailure: () => void) => void;
 }>;
 
 type SyncEngine = Readonly<{
@@ -226,6 +228,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     setErrorMessage,
     setTechnicalError,
     indexedDbOpenRecoveryState,
+    requireSyncCacheOwnerReload,
   } = params;
   const activeWorkspaceRef = useRef<WorkspaceSummary | null>(activeWorkspace);
   const availableWorkspacesRef = useRef<ReadonlyArray<WorkspaceSummary>>(availableWorkspaces);
@@ -716,6 +719,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
       let hasUnresolvedMaintenance = false;
       const acknowledgedCreations: Array<string> = [];
       let didCompleteSync = false;
+      let didCacheOwnerChange = false;
       let syncInstallationId: string | null = null;
       const syncRunId = createSyncRunId();
       const requireCurrentWorkspaceSync = function requireCurrentWorkspaceSync(currentWorkspaceId: string): void {
@@ -744,16 +748,19 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
         await waitForRecoveryGuardedSyncPhase(refreshVisibleWorkspaceMetadata(currentWorkspaceId));
         requireCurrentWorkspaceSync(currentWorkspaceId);
       };
-      const observeAndReportSyncFailure = function observeAndReportSyncFailure(error: Error): Error {
+      const observeWorkspaceSyncFailure = function observeWorkspaceSyncFailure(error: Error): boolean {
         Object.assign(error, {
           syncRunId,
         });
-        const wasCaptured = error instanceof WorkspaceMaintenancePendingError ? false : observeSyncFailure({
+        return error instanceof WorkspaceMaintenancePendingError ? false : observeSyncFailure({
           error,
           userId: session.userId,
           workspaceId,
           installationId: syncInstallationId,
         });
+      };
+      const observeAndReportSyncFailure = function observeAndReportSyncFailure(error: Error): Error {
+        const wasCaptured = observeWorkspaceSyncFailure(error);
         const visibleError = hasUnresolvedMaintenance && !(error instanceof WorkspaceMaintenancePendingError)
           ? new WorkspaceMaintenancePendingError(maintenanceOutcomeUnknownMessage, { cause: error })
           : error;
@@ -775,7 +782,9 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
           return "skipped";
         }
 
-        if (cloudSettings?.linkedUserId !== session.userId) throw new Error("Local sync owner differs from the verified session; preserve local data and reload.");
+        if (cloudSettings?.linkedUserId !== session.userId) {
+          throw new SyncCacheOwnerChangedError("Local sync owner differs from the verified session; preserve local data and reload.");
+        }
         const installationId = requireCloudInstallationId(cloudSettings);
         syncInstallationId = installationId;
         const pendingMaintenance = session.browserGuestCapabilities?.isGuest === true
@@ -894,9 +903,19 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
           return "skipped";
         }
 
+        if (normalizedError instanceof SyncCacheOwnerChangedError) {
+          didCacheOwnerChange = true;
+          needsResyncWorkspaceIdsRef.current.clear();
+          requireSyncCacheOwnerReload(normalizedError, () => {
+            observeWorkspaceSyncFailure(normalizedError);
+          });
+          throw normalizedError;
+        }
+
         throw observeAndReportSyncFailure(normalizedError);
       } finally {
-        if ((didCompleteSync || acknowledgedCreations.length > 0) && syncInstallationId !== null && !indexedDbOpenRecoveryState.hasFailed()
+        if (!didCacheOwnerChange && (didCompleteSync || acknowledgedCreations.length > 0)
+          && syncInstallationId !== null && !indexedDbOpenRecoveryState.hasFailed()
           && !syncSignal.aborted && isCurrentWorkspaceSync(workspaceId, syncGeneration, workspaceSyncGeneration)) {
           onCardAdditionSyncSettled({ userId: session.userId, installationId: syncInstallationId }, syncSignal, acknowledgedCreations);
         }
@@ -963,6 +982,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     refreshSyncIndicator,
     refreshVisibleWorkspaceMetadata,
     refreshWorkspaceViewAfterRemoteChanges,
+    requireSyncCacheOwnerReload,
     requireWorkspaceSyncNotDiscarded,
     runMediaUploadTransfersForWorkspace,
     session,

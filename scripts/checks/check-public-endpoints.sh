@@ -308,34 +308,29 @@ check_public_global_metrics_snapshot_preflight() {
   if [[ "$http_status" != "200" && "$http_status" != "204" ]]; then
     echo "ERROR: ${description} preflight returned unexpected status ${http_status}: ${url}" >&2
     cat "$headers_file" >&2 || true
-    cat "$response_file" >&2 || true
     return 1
   fi
 
   if [[ "$allow_origin" != "$origin" && "$allow_origin" != "*" ]]; then
     echo "ERROR: ${description} preflight did not return a public-safe CORS origin: ${url}" >&2
     cat "$headers_file" >&2 || true
-    cat "$response_file" >&2 || true
     return 1
   fi
 
   if [[ -n "$allow_credentials" && "$allow_credentials" != "false" ]]; then
     echo "ERROR: ${description} preflight unexpectedly allows credentials: ${url}" >&2
     cat "$headers_file" >&2 || true
-    cat "$response_file" >&2 || true
     return 1
   fi
 
   if [[ "$allow_methods" != *GET* ]]; then
     echo "ERROR: ${description} preflight does not advertise GET: ${url}" >&2
     cat "$headers_file" >&2 || true
-    cat "$response_file" >&2 || true
     return 1
   fi
 
   if grep -qi 'MissingAuthenticationToken' "$response_file"; then
     echo "ERROR: ${description} preflight still points at an API Gateway tombstone route: ${url}" >&2
-    cat "$response_file" >&2 || true
     return 1
   fi
 
@@ -457,6 +452,98 @@ if schema_version == 3:
 PY
 }
 
+validate_level_one_dashboard_payload() {
+  local response_file="$1"
+
+  python3 - "$response_file" <<'PYTHON'
+import datetime as dt
+import json
+import pathlib
+import sys
+
+series = {
+    "whoPaidUs": {"trial", "first", "recurring", "cancellations"},
+    "whoStudied": {"new", "returning"},
+    "whoOpenedTheApp": {"new", "returning"},
+    "whoSawUs": {"web-engaged", "app-store", "google-play"},
+}
+step_ids = [
+    "first-launch", "review-screen", "revealed", "one-review", "review-and-card-added",
+    "two-reviews", "two-review-days", "engaged-returning",
+]
+
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit(f"ERROR: Public Level 1 dashboard {message}.")
+
+
+def exact_keys(obj, keys, label):
+    require(isinstance(obj, dict) and obj.keys() == keys, f"has unexpected {label} fields")
+
+
+def validate_count(count, increment, label, hidden=False):
+    exact_keys(count, {"status", "value"}, label)
+    status, value = count["status"], count["value"]
+    if status in ("withheld", "unavailable"):
+        require(value is None, f"exposes a {label} count with a non-visible status")
+    else:
+        require(status in ("provisional", "final") and not hidden, f"has unexpected {label} visibility")
+        require(type(value) is int and value >= increment and value % increment == 0,
+                f"has a non-coarse {label} count")
+
+
+try:
+    snapshot = json.loads(pathlib.Path(sys.argv[1]).read_text())
+    exact_keys(snapshot, {"schemaVersion", "generatedAtUtc", "from", "to", "period", "firstLaunch"} | series.keys(),
+               "root")
+    require(type(snapshot["schemaVersion"]) is int and snapshot["schemaVersion"] == 1
+            and snapshot["period"] == "week", "has an unexpected version or period")
+    start = dt.date.fromisoformat(snapshot["from"])
+    end = dt.date.fromisoformat(snapshot["to"])
+    timestamp = snapshot["generatedAtUtc"]
+    require(isinstance(timestamp, str) and timestamp.endswith("Z"), "has an invalid UTC generation timestamp")
+    generated_at = dt.datetime.fromisoformat(timestamp[:-1] + "+00:00")
+except (TypeError, ValueError):
+    raise SystemExit("ERROR: Public Level 1 dashboard has invalid JSON or UTC dates.") from None
+
+age = dt.datetime.now(dt.timezone.utc) - generated_at if generated_at.tzinfo else None
+last_complete_day = generated_at.date() - dt.timedelta(days=1)
+last_complete_sunday = last_complete_day - dt.timedelta(days=(last_complete_day.weekday() + 1) % 7)
+require(start.isoformat() == snapshot["from"] and end.isoformat() == snapshot["to"] and end.weekday() == 6
+        and (end - start).days == 129, "does not cover 130 UTC dates through a Sunday")
+require(age is not None
+        and dt.timedelta(minutes=-5) <= age <= dt.timedelta(hours=30)
+        and end == last_complete_sunday, "has a stale seed or reporting cutoff")
+
+funnel = snapshot["firstLaunch"]
+exact_keys(funnel, {"from", "to", "isProvisional", "steps"}, "funnel")
+require(funnel["from"] == snapshot["from"] and funnel["to"] == snapshot["to"]
+        and type(funnel["isProvisional"]) is bool, "has inconsistent funnel dates or maturity")
+require(isinstance(funnel["steps"], list) and len(funnel["steps"]) == len(step_ids), "has an invalid funnel length")
+for step, step_id in zip(funnel["steps"], step_ids):
+    exact_keys(step, {"id", "count"}, "funnel step")
+    require(step["id"] == step_id, "has unexpected funnel step order")
+    validate_count(step["count"], 50, "funnel")
+
+for name, series_keys in series.items():
+    rows = snapshot[name]
+    require(isinstance(rows, list) and len(rows) == 19, f"has an invalid {name} row count")
+    day = start
+    for row in rows:
+        last_day = min(end, day + dt.timedelta(days=6 - day.weekday()))
+        exact_keys(row, {"from", "to", "counts"}, name)
+        require(row["from"] == day.isoformat() and row["to"] == last_day.isoformat(),
+                f"has inconsistent {name} week boundaries")
+        exact_keys(row["counts"], series_keys, name)
+        hidden = day.weekday() != 0 or (name == "whoPaidUs" and (generated_at.date() - last_day).days < 14)
+        for count in row["counts"].values():
+            validate_count(count, 25, name, hidden)
+        day = last_day + dt.timedelta(days=1)
+    require(day > end, f"is missing a {name} week")
+PYTHON
+}
+
 validate_hidden_global_metrics_snapshot_payload() {
   local response_file="$1"
 
@@ -475,7 +562,7 @@ if (
     or not isinstance(payload.get("requestId"), str)
     or payload["requestId"] == ""
 ):
-    raise SystemExit(f"ERROR: Unexpected hidden global metrics payload: {payload!r}")
+    raise SystemExit("ERROR: Unexpected hidden global metrics payload.")
 PY
 }
 
@@ -509,45 +596,43 @@ check_public_global_metrics_snapshot() {
   if [[ "$http_status" != "200" ]]; then
     echo "ERROR: ${description} returned unexpected status ${http_status}: ${url}" >&2
     cat "$headers_file" >&2 || true
-    cat "$response_file" >&2 || true
     return 1
   fi
 
   if [[ "$content_type" != application/json* ]]; then
     echo "ERROR: ${description} did not return JSON content: ${url}" >&2
     cat "$headers_file" >&2 || true
-    cat "$response_file" >&2 || true
     return 1
   fi
 
   if [[ "$allow_origin" != "$origin" && "$allow_origin" != "*" ]]; then
     echo "ERROR: ${description} did not return the expected CORS origin header: ${url}" >&2
     cat "$headers_file" >&2 || true
-    cat "$response_file" >&2 || true
     return 1
   fi
 
   if [[ -n "$allow_credentials" && "$allow_credentials" != "false" ]]; then
     echo "ERROR: ${description} unexpectedly allows credentials: ${url}" >&2
     cat "$headers_file" >&2 || true
-    cat "$response_file" >&2 || true
     return 1
   fi
 
   if [[ -z "$request_id" ]]; then
     echo "ERROR: ${description} did not return X-Request-Id: ${url}" >&2
     cat "$headers_file" >&2 || true
-    cat "$response_file" >&2 || true
     return 1
   fi
 
   if grep -qi 'MissingAuthenticationToken' "$response_file"; then
     echo "ERROR: ${description} still points at an API Gateway tombstone route: ${url}" >&2
-    cat "$response_file" >&2 || true
     return 1
   fi
 
-  validate_global_metrics_snapshot_payload "$response_file" "$schema_version"
+  if [[ "$schema_version" == "level-1" ]]; then
+    validate_level_one_dashboard_payload "$response_file"
+  else
+    validate_global_metrics_snapshot_payload "$response_file" "$schema_version"
+  fi
   echo "Public global metrics snapshot check passed: ${description} (${url})"
 }
 
@@ -580,41 +665,35 @@ check_hidden_global_metrics_snapshot() {
   if [[ "$http_status" != "404" ]]; then
     echo "ERROR: ${description} returned unexpected status ${http_status}: ${url}" >&2
     cat "$headers_file" >&2 || true
-    cat "$response_file" >&2 || true
     return 1
   fi
 
   if [[ "$content_type" != application/json* ]]; then
     echo "ERROR: ${description} did not return JSON content: ${url}" >&2
     cat "$headers_file" >&2 || true
-    cat "$response_file" >&2 || true
     return 1
   fi
 
   if [[ "$allow_origin" != "$origin" && "$allow_origin" != "*" ]]; then
     echo "ERROR: ${description} did not return the expected CORS origin header: ${url}" >&2
     cat "$headers_file" >&2 || true
-    cat "$response_file" >&2 || true
     return 1
   fi
 
   if [[ -n "$allow_credentials" && "$allow_credentials" != "false" ]]; then
     echo "ERROR: ${description} unexpectedly allows credentials: ${url}" >&2
     cat "$headers_file" >&2 || true
-    cat "$response_file" >&2 || true
     return 1
   fi
 
   if [[ -z "$request_id" ]]; then
     echo "ERROR: ${description} did not return X-Request-Id: ${url}" >&2
     cat "$headers_file" >&2 || true
-    cat "$response_file" >&2 || true
     return 1
   fi
 
   if grep -qi 'MissingAuthenticationToken' "$response_file"; then
     echo "ERROR: ${description} unexpectedly behaves like a missing API Gateway route: ${url}" >&2
-    cat "$response_file" >&2 || true
     return 1
   fi
 
@@ -821,6 +900,7 @@ check_redirect_url() {
 }
 
 API_PUBLIC_BASE=$(get_stack_output "ApiPublicBase")
+PUBLISHED_API_BASE=$(get_stack_output "PublishedApiBase")
 AUTH_PUBLIC_BASE=$(get_stack_output "AuthPublicBase")
 WEB_PUBLIC_BASE=$(get_stack_output "WebPublicBase")
 WEB_PRIMARY_HOST_REDIRECT_TARGET=$(get_stack_output "WebPrimaryHostRedirectTarget")
@@ -830,6 +910,11 @@ BASE_DOMAIN=$(get_stack_parameter "domainName")
 
 if [[ -z "$API_PUBLIC_BASE" || "$API_PUBLIC_BASE" == "None" ]]; then
   echo "ERROR: ApiPublicBase output not found. Deploy the CDK stack first." >&2
+  exit 1
+fi
+
+if [[ -z "$PUBLISHED_API_BASE" || "$PUBLISHED_API_BASE" == "None" ]]; then
+  echo "ERROR: PublishedApiBase output not found. Deploy the CDK stack first." >&2
   exit 1
 fi
 
@@ -859,6 +944,7 @@ fi
 WORKSPACES_URL="${API_PUBLIC_BASE%/}/workspaces"
 ME_URL="${API_PUBLIC_BASE%/}/me"
 GLOBAL_SNAPSHOT_URL="${API_PUBLIC_BASE%/}/global/snapshot"
+LEVEL_ONE_DASHBOARD_URL="${PUBLISHED_API_BASE%/}/global/level-1-dashboard"
 LEGACY_GLOBAL_SNAPSHOT_URL="${API_PUBLIC_BASE%/}/public/global/snapshot"
 CATALOG_SNAPSHOT_URL="${API_PUBLIC_BASE%/}/catalog"
 CATALOG_BROWSE_INDEX_URL="${API_PUBLIC_BASE%/}/catalog/browse-index"
@@ -870,6 +956,7 @@ check_api_json_endpoint "$ME_URL" "$WEB_PUBLIC_BASE" "public API session endpoin
 check_api_json_endpoint "$WORKSPACES_URL" "$WEB_PUBLIC_BASE" "public API workspaces endpoint"
 check_api_preflight "$WORKSPACES_URL" "$WEB_PUBLIC_BASE" "GET" "content-type" "public API workspaces endpoint"
 check_public_global_metrics_snapshot_preflight "$GLOBAL_SNAPSHOT_URL" "$WEB_PUBLIC_BASE" "public global metrics snapshot endpoint"
+check_public_global_metrics_snapshot_preflight "$LEVEL_ONE_DASHBOARD_URL" "$WEB_PUBLIC_BASE" "public Level 1 dashboard endpoint"
 
 if [[ "$GLOBAL_METRICS_VISIBLE" == "true" ]]; then
   check_public_global_metrics_snapshot \
@@ -882,6 +969,11 @@ if [[ "$GLOBAL_METRICS_VISIBLE" == "true" ]]; then
     "$WEB_PUBLIC_BASE" \
     "public global metrics v3 snapshot endpoint" \
     "3"
+  check_public_global_metrics_snapshot \
+    "$LEVEL_ONE_DASHBOARD_URL" \
+    "$WEB_PUBLIC_BASE" \
+    "public Level 1 dashboard endpoint" \
+    "level-1"
   check_url "${GLOBAL_SNAPSHOT_URL}?schemaVersion=invalid" "400" "invalid global metrics schema version"
 else
   check_hidden_global_metrics_snapshot \
@@ -892,6 +984,10 @@ else
     "${GLOBAL_SNAPSHOT_URL}?schemaVersion=3" \
     "$WEB_PUBLIC_BASE" \
     "hidden global metrics v3 snapshot endpoint"
+  check_hidden_global_metrics_snapshot \
+    "$LEVEL_ONE_DASHBOARD_URL" \
+    "$WEB_PUBLIC_BASE" \
+    "hidden Level 1 dashboard endpoint"
 fi
 
 check_api_route_absent "$LEGACY_GLOBAL_SNAPSHOT_URL" "$WEB_PUBLIC_BASE" "legacy public global metrics snapshot endpoint"

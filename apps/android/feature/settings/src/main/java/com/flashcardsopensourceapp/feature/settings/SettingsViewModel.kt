@@ -30,6 +30,8 @@ import com.flashcardsopensourceapp.feature.settings.theme.ThemeChoice
 import com.flashcardsopensourceapp.feature.settings.theme.savedThemeChoice
 import com.flashcardsopensourceapp.feature.settings.workspace.shared.workspaceUpdatedOnAnotherDeviceMessage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -110,6 +112,7 @@ class SettingsViewModel(
                 accountPreferences.preferences.reviewReactionAnimationsEnabled,
             productAnalyticsEnabled = isProductAnalyticsEnabled(preferences = accountPreferences.preferences),
             firstReviewOnboardingCompleted = accountPreferences.preferences.firstReviewOnboardingCompleted,
+            firstCardAdditionOnboardingCompleted = accountPreferences.preferences.firstCardAdditionOnboardingCompleted,
             aiChatComposerSuggestionsEnabled = accountPreferences.canCustomizeStyle.not() ||
                 aiPreferences.composerSuggestionsEnabled,
             ownOpenAiKeyEnabled = aiPreferences.ownOpenAiKeyEnabled,
@@ -133,6 +136,7 @@ class SettingsViewModel(
             reviewReactionAnimationsEnabled = true,
             productAnalyticsEnabled = true,
             firstReviewOnboardingCompleted = null,
+            firstCardAdditionOnboardingCompleted = null,
             aiChatComposerSuggestionsEnabled = true,
             ownOpenAiKeyEnabled = aiChatRepository.currentOwnOpenAiKeySettings().isEnabled,
             canManageAccountPreferences = false,
@@ -167,7 +171,8 @@ class SettingsViewModel(
                         reviewReactionAnimationsEnabled = isEnabled,
                         productAnalyticsEnabled = null,
                         locale = null,
-                        firstReviewOnboardingCompleted = null
+                        firstReviewOnboardingCompleted = null,
+                        firstCardAdditionOnboardingCompleted = null
                     )
                 )
             } catch (error: CancellationException) {
@@ -217,6 +222,24 @@ class SettingsViewModel(
                 messageController.showMessage(message = strings.get(R.string.settings_first_review_onboarding_update_failed))
             } catch (error: Exception) {
                 messageController.showMessage(message = strings.get(R.string.settings_first_review_onboarding_local_save_failed))
+            }
+        }
+    }
+
+    private val firstCardAdditionSaving = MutableStateFlow(false)
+    val isFirstCardAdditionSaving = firstCardAdditionSaving.asStateFlow()
+
+    fun updateFirstCardAdditionOnboardingCompleted(completed: Boolean) {
+        if (!firstCardAdditionSaving.compareAndSet(false, true)) return
+        viewModelScope.launch {
+            try {
+                cloudAccountRepository.updateFirstCardAdditionOnboardingCompleted(completed)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                messageController.showMessage(message = strings.get(R.string.settings_first_card_addition_update_failed))
+            } finally {
+                firstCardAdditionSaving.value = false
             }
         }
     }

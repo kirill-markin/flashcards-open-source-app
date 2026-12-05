@@ -1,1 +1,1 @@
-export const funnelConversionWindowDays = 7;
+export * from "../../../../backend/src/levelOneReports/funnelConversionWindow";

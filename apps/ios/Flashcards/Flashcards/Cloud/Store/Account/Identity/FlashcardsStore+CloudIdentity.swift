@@ -475,17 +475,7 @@ extension FlashcardsStore {
 
     func refreshCloudCredentials(forceRefresh: Bool) async throws -> StoredCloudCredentials {
         let configuration = try self.currentCloudServiceConfiguration()
-        return try await self.refreshCloudCredentials(
-            forceRefresh: forceRefresh,
-            configuration: configuration
-        )
-    }
-
-    private func refreshCloudCredentials(
-        forceRefresh: Bool,
-        configuration: CloudServiceConfiguration
-    ) async throws -> StoredCloudCredentials {
-        try await self.cloudRuntime.refreshCloudCredentials(
+        return try await self.cloudRuntime.refreshCloudCredentials(
             forceRefresh: forceRefresh,
             configuration: configuration,
             now: Date()
@@ -504,45 +494,55 @@ extension FlashcardsStore {
     ) async throws -> Result {
         try validateContext()
         try self.throwIfCloudCredentialRecoveryRequired()
-        if try self.markLinkedCredentialRecoveryForMissingCredentialsIfNeeded(detectedAt: Date()) {
-            try self.throwIfCloudCredentialRecoveryRequired()
-        }
         let configuration = try self.currentCloudServiceConfiguration()
+        let ownership = self.cloudRuntime.credentialOwnership(configuration: configuration)
+
+        func validateCredentialContext() throws {
+            try self.cloudRuntime.checkCredentialOwnership(ownership)
+            try self.throwIfCloudCredentialRecoveryRequired()
+            try validateContext()
+        }
+
+        func performOperation(forceRefresh: Bool) async throws -> Result {
+            do {
+                let credentials = try await self.cloudRuntime.refreshCloudCredentials(
+                    forceRefresh: forceRefresh,
+                    ownership: ownership,
+                    now: Date(),
+                    validateContext: validateCredentialContext
+                )
+                try validateCredentialContext()
+                guard let credentials else {
+                    if let cloudSettings = self.cloudSettings, cloudSettings.cloudState == .linked {
+                        try self.markCloudCredentialRecoveryRequired(
+                            reason: .linkedCredentialsMissing,
+                            cloudSettings: cloudSettings,
+                            configuration: configuration,
+                            detectedAt: Date()
+                        )
+                        try self.throwIfCloudCredentialRecoveryRequired()
+                    }
+                    throw LocalStoreError.uninitialized("Cloud credentials are unavailable")
+                }
+                let result = try await operation(credentials, configuration)
+                try validateContext()
+                return result
+            } catch {
+                if self.isCloudCredentialRecoveryValidation(error) == false {
+                    try validateCredentialContext()
+                }
+                throw error
+            }
+        }
 
         do {
-            let credentials = try await self.cloudRuntime.refreshCloudCredentials(
-                forceRefresh: false,
-                configuration: configuration,
-                now: Date(),
-                validateContext: validateContext
-            )
-            try validateContext()
-            let result = try await operation(credentials, configuration)
-            try validateContext()
-            return result
+            return try await performOperation(forceRefresh: false)
         } catch {
-            if self.isCloudCredentialRecoveryValidation(error) {
-                throw error
-            }
-            try validateContext()
-            // The operation above captures its own failure and rethrows it boxed in
-            // `ObservedTechnicalError`, so the forced-refresh retry only sees a rejected token
-            // through the box.
-            if self.isCloudAuthorizationError(technicalErrorPresentationSource(error: error)) == false {
+            guard self.isCloudAuthorizationError(technicalErrorPresentationSource(error: error)) else {
                 throw error
             }
         }
-
-        let refreshedCredentials = try await self.cloudRuntime.refreshCloudCredentials(
-            forceRefresh: true,
-            configuration: configuration,
-            now: Date(),
-            validateContext: validateContext
-        )
-        try validateContext()
-        let result = try await operation(refreshedCredentials, configuration)
-        try validateContext()
-        return result
+        return try await performOperation(forceRefresh: true)
     }
 
     func restoreLinkedSessionFromCredentials(

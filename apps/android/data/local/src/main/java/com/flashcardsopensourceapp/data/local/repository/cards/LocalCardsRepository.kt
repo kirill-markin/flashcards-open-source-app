@@ -59,21 +59,17 @@ class LocalCardsRepository(
     }
 
     override suspend fun createCard(cardDraft: CardDraft) {
-        val workspace: WorkspaceEntity = requireCurrentWorkspace(
-            database = database,
-            preferencesStore = preferencesStore,
-            missingWorkspaceMessage = "Workspace is required before creating cards."
-        )
-        val card = makeNewCard(
-            workspaceId = workspace.workspaceId,
-            cardDraft = cardDraft,
-            currentTimeMillis = System.currentTimeMillis()
-        )
-
-        runLocalOutboxMutationTransaction(
-            database = database,
-            preferencesStore = preferencesStore
-        ) {
+        runLocalOutboxMutationTransaction(database = database, preferencesStore = preferencesStore) {
+            val workspace: WorkspaceEntity = requireCurrentWorkspace(
+                database = database,
+                preferencesStore = preferencesStore,
+                missingWorkspaceMessage = "Workspace is required before creating cards."
+            )
+            val card = makeNewCard(
+                workspaceId = workspace.workspaceId,
+                cardDraft = cardDraft,
+                currentTimeMillis = System.currentTimeMillis()
+            )
             database.cardDao().insertCard(card = card)
             replaceCardTags(
                 database = database,
@@ -87,7 +83,10 @@ class LocalCardsRepository(
                 affectsReviewSchedule = true,
                 status = card.status,
                 statusOnly = false,
-                reviewScheduleCardDelta = if (card.status == CardStatus.ACTIVE) 1 else 0
+                reviewScheduleCardDelta = if (card.status == CardStatus.ACTIVE) 1 else 0,
+                cardAdditionOwner = preferencesStore.firstCardAdditionOwner().takeIf {
+                    cardDraft.onboardingDemo == null && cardDraft.frontText.isNotBlank() && cardDraft.backText.isNotBlank()
+                }
             )
         }
     }
@@ -116,7 +115,15 @@ class LocalCardsRepository(
                 database.tagDao().insertCardTags(cardTags = resolvedTags.map { tag ->
                     CardTagEntity(cardId = card.cardId, tagId = tag.tagId)
                 })
-                syncLocalStore.enqueueCardUpsert(card = card, tags = tagNames, affectsReviewSchedule = true)
+                syncLocalStore.enqueueCardUpsert(
+                    card = card,
+                    tags = tagNames,
+                    affectsReviewSchedule = true,
+                    status = null,
+                    statusOnly = false,
+                    reviewScheduleCardDelta = null,
+                    cardAdditionOwner = preferencesStore.firstCardAdditionOwner()
+                )
             }
         }
     }
@@ -179,7 +186,7 @@ class LocalCardsRepository(
                     frontText = currentCard.frontText, backText = currentCard.backText,
                     tags = currentTags, cardType = currentCard.cardType, status = currentCard.status, input = updatedDraft
                 )),
-                updatedAtMillis = System.currentTimeMillis()
+                updatedAtMillis = syncLocalStore.nextCardMutationTime(currentCard, System.currentTimeMillis())
             )
 
             database.cardDao().updateCard(card = updatedCard)
@@ -197,7 +204,8 @@ class LocalCardsRepository(
                 affectsReviewSchedule = statusChanged,
                 status = edits.status.takeIf { statusChanged },
                 statusOnly = statusOnly,
-                reviewScheduleCardDelta = if (!statusChanged) null else if (updatedStatus == CardStatus.ACTIVE) 1 else -1
+                reviewScheduleCardDelta = if (!statusChanged) null else if (updatedStatus == CardStatus.ACTIVE) 1 else -1,
+                cardAdditionOwner = null
             )
             updatedDraft
         }
@@ -214,7 +222,7 @@ class LocalCardsRepository(
                 return@runLocalOutboxMutationTransaction
             }
 
-            val deletionTimestampMillis: Long = System.currentTimeMillis()
+            val deletionTimestampMillis = syncLocalStore.nextCardMutationTime(card, System.currentTimeMillis())
             val deletedCard: CardEntity = card.copy(
                 updatedAtMillis = deletionTimestampMillis,
                 deletedAtMillis = deletionTimestampMillis
@@ -231,7 +239,8 @@ class LocalCardsRepository(
                 affectsReviewSchedule = true,
                 status = null,
                 statusOnly = false,
-                reviewScheduleCardDelta = if (card.status == CardStatus.ACTIVE) -1 else 0
+                reviewScheduleCardDelta = if (card.status == CardStatus.ACTIVE) -1 else 0,
+                cardAdditionOwner = null
             )
         }
     }

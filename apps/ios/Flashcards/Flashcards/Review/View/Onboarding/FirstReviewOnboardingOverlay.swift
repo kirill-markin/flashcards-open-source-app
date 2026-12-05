@@ -21,6 +21,7 @@ struct ReviewOnboardingAnchors: PreferenceKey {
 private struct FirstReviewOnboardingDrawingKey: Equatable, Sendable {
     let target: CGRect
     let size: CGSize
+    let arrowTop: CGFloat
     let accent: AccountAccentColor
     let colorScheme: ColorScheme
     let displayScale: CGFloat
@@ -37,13 +38,14 @@ struct ReviewOnboardingOverlay: View {
     @Environment(\.displayScale) private var displayScale
     let target: CGRect
     let size: CGSize
+    let arrowTop: CGFloat
     let accent: AccountAccentColor
     let animates: Bool
     @State private var rendered: (key: FirstReviewOnboardingDrawingKey, drawings: [FirstReviewOnboardingDrawing])?
 
     var body: some View {
         let key = FirstReviewOnboardingDrawingKey(
-            target: self.target, size: self.size, accent: self.accent,
+            target: self.target, size: self.size, arrowTop: self.arrowTop, accent: self.accent,
             colorScheme: self.colorScheme, displayScale: self.displayScale, animates: self.animates
         )
         let rendered = self.rendered
@@ -92,7 +94,7 @@ private func makeFirstReviewOnboardingDrawings(
 private func makeFirstReviewOnboardingImage(
     key: FirstReviewOnboardingDrawingKey, frame: Int
 ) -> FirstReviewOnboardingDrawing? {
-    let marks = makeFirstReviewOnboardingDrawing(target: key.target, size: key.size, frame: frame)
+    let marks = makeFirstReviewOnboardingDrawing(target: key.target, size: key.size, frame: frame, arrowTop: key.arrowTop)
     let drawingBleed: CGFloat = 40
     let bounds = firstReviewPencilMarksBounds(marks).insetBy(dx: -drawingBleed, dy: -drawingBleed).integral
     guard Task.isCancelled == false else {

@@ -12,7 +12,7 @@ import {
   type GlobalMetricsSnapshot,
 } from "../globalMetrics/snapshot";
 import type { BackendObservationScope } from "../observability/sentry";
-import { createGlobalSnapshotRoutes, globalSnapshotPath } from "./globalSnapshot";
+import { createGlobalSnapshotRoutes, globalSnapshotPath, publicGlobalMetricsPaths } from "./globalSnapshot";
 
 function createSnapshotFixture(): GlobalMetricsSnapshot {
   return buildGlobalMetricsSnapshot({
@@ -270,7 +270,7 @@ test("GET /v1/global/snapshot returns public 500 CORS headers on unexpected moun
   });
 });
 
-test("GET /v1/global/snapshot returns public 404 CORS headers on the mounted backend app when hidden", async (context) => {
+test("GET /v1/global/snapshot returns public 404 CORS headers on the Lambda app when hidden", async (context) => {
   const cleanup = createMountedAppTestCleanup();
   const originalGlobalMetricsVisible = process.env.GLOBAL_METRICS_VISIBLE;
   process.env.GLOBAL_METRICS_VISIBLE = "false";
@@ -279,7 +279,7 @@ test("GET /v1/global/snapshot returns public 404 CORS headers on the mounted bac
     cleanup();
   });
 
-  const app = createApp("/v1");
+  const app = createApp("");
   const response = await app.request(
     "http://localhost/v1/global/snapshot",
     createCrossOriginRequestInit(),
@@ -288,6 +288,8 @@ test("GET /v1/global/snapshot returns public 404 CORS headers on the mounted bac
   assert.equal(response.status, 404);
   assert.equal(response.headers.get("access-control-allow-origin"), "*");
   assert.equal(response.headers.get("access-control-allow-credentials"), null);
+  const exposeHeaders = response.headers.get("access-control-expose-headers") ?? "";
+  assert.ok(parseCommaSeparatedHeader(exposeHeaders).includes("x-request-id"));
   assert.deepEqual(await response.json(), {
     error: "Global metrics snapshot is not visible.",
     requestId: response.headers.get("x-request-id"),
@@ -295,32 +297,35 @@ test("GET /v1/global/snapshot returns public 404 CORS headers on the mounted bac
   });
 });
 
-test("OPTIONS /v1/global/snapshot returns public preflight headers on the mounted backend app", async (context) => {
+test("global metrics preflights are credential-free on both Lambda mounts", async (context) => {
   const cleanup = createMountedAppTestCleanup();
   context.after(cleanup);
 
-  const app = createApp("/v1");
-  const response = await app.request("http://localhost/v1/global/snapshot", {
-    method: "OPTIONS",
-    headers: {
-      origin: "https://example.com",
-      "access-control-request-method": "GET",
-      "access-control-request-headers": "content-type,authorization,sentry-trace,baggage",
-    },
-  });
+  const app = createApp("");
+  for (const basePath of ["", "/v1"]) {
+    for (const path of publicGlobalMetricsPaths) {
+      const requestPath = `${basePath}${path}`;
+      const response = await app.request(`http://localhost${requestPath}`, {
+        method: "OPTIONS",
+        headers: {
+          origin: "https://app.flashcards-open-source-app.com",
+          "access-control-request-method": "GET",
+          "access-control-request-headers": "content-type,authorization,sentry-trace,baggage",
+        },
+      });
 
-  assert.equal(response.status, 204);
-  assert.equal(response.headers.get("access-control-allow-origin"), "*");
-  assert.equal(response.headers.get("access-control-allow-methods"), "GET,OPTIONS");
-  const allowHeaders = response.headers.get("access-control-allow-headers");
-  assert.notEqual(allowHeaders, null);
-  if (allowHeaders === null) {
-    throw new Error("Expected access-control-allow-headers on global snapshot preflight response.");
+      assert.equal(response.status, 204, requestPath);
+      assert.equal(response.headers.get("access-control-allow-origin"), "*", requestPath);
+      assert.equal(response.headers.get("access-control-allow-methods"), "GET,OPTIONS", requestPath);
+      const allowHeaders = response.headers.get("access-control-allow-headers");
+      assert.ok(allowHeaders, requestPath);
+      assert.deepEqual(
+        parseCommaSeparatedHeader(allowHeaders),
+        ["content-type", "authorization", "sentry-trace", "baggage"],
+        requestPath,
+      );
+      assert.equal(response.headers.get("access-control-allow-credentials"), null, requestPath);
+      assert.notEqual(response.headers.get("x-request-id"), null, requestPath);
+    }
   }
-  assert.deepEqual(
-    parseCommaSeparatedHeader(allowHeaders),
-    ["content-type", "authorization", "sentry-trace", "baggage"],
-  );
-  assert.equal(response.headers.get("access-control-allow-credentials"), null);
-  assert.notEqual(response.headers.get("x-request-id"), null);
 });

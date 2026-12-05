@@ -1,9 +1,10 @@
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { GetObjectCommand, NoSuchKey, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { HttpError } from "../shared/errors";
 import {
   addBackendBreadcrumb,
   type BackendObservationScope,
 } from "../observability/sentry";
+import { parseLevelOneDashboardSnapshotJson, type LevelOneDashboardSnapshot } from "./levelOneDashboardSnapshot";
 import { parseGlobalMetricsSnapshotJson, type GlobalMetricsSnapshot } from "./snapshot";
 import { parseGlobalMetricsSnapshotV3Json, type GlobalMetricsSnapshotV3 } from "./snapshotV3";
 
@@ -257,4 +258,91 @@ export async function writeGlobalMetricsSnapshotV3ToS3(
     s3Client: getGlobalMetricsS3Client(),
     getGlobalMetricsStorageConfigFn: getGlobalMetricsV3StorageConfig,
   });
+}
+
+function getLevelOneDashboardStorageConfig(): GlobalMetricsStorageConfig {
+  return {
+    bucketName: getRequiredGlobalMetricsEnv("GLOBAL_METRICS_S3_BUCKET_NAME"),
+    objectKey: getRequiredGlobalMetricsEnv("LEVEL_ONE_DASHBOARD_S3_OBJECT_KEY"),
+  };
+}
+
+export async function loadLevelOneDashboardSnapshotFromS3(
+  observationScope: BackendObservationScope,
+): Promise<LevelOneDashboardSnapshot> {
+  return loadGlobalMetricsSnapshotFromS3WithDependencies(observationScope, {
+    s3Client: getGlobalMetricsS3Client(),
+    getGlobalMetricsStorageConfigFn: getLevelOneDashboardStorageConfig,
+    parseGlobalMetricsSnapshotJsonFn: parseLevelOneDashboardSnapshotJson,
+  });
+}
+
+export async function writeLevelOneDashboardSnapshotToS3(
+  observationScope: BackendObservationScope,
+  project: (previous: LevelOneDashboardSnapshot | null) => LevelOneDashboardSnapshot,
+): Promise<GlobalMetricsSnapshotWriteResult<LevelOneDashboardSnapshot>> {
+  const config = getLevelOneDashboardStorageConfig();
+  const client = getGlobalMetricsS3Client();
+  const object = { Bucket: config.bucketName, Key: config.objectKey };
+  const maxConditionalWrites = 3;
+
+  for (let attempt = 1; attempt <= maxConditionalWrites; attempt += 1) {
+    const current = await runS3OperationWithRetries({
+      ...config,
+      operation: "get_object",
+      observationScope,
+      run: async () => {
+        try {
+          return await client.send(new GetObjectCommand(object));
+        } catch (error) {
+          if (error instanceof NoSuchKey) return null;
+          throw error;
+        }
+      },
+    });
+
+    let previous: LevelOneDashboardSnapshot | null = null;
+    if (current !== null) {
+      if (current.Body === undefined || !current.ETag) {
+        throw new Error("S3 returned a Level 1 dashboard snapshot without a body or ETag.");
+      }
+      previous = parseLevelOneDashboardSnapshotJson(await current.Body.transformToString());
+    }
+
+    const snapshot = project(previous);
+    if (snapshot === previous) return { ...config, snapshot };
+    const body = JSON.stringify(snapshot);
+    parseLevelOneDashboardSnapshotJson(body);
+
+    // A concurrent seed or scheduled run may have released counts we must preserve.
+    const written = await runS3OperationWithRetries({
+      ...config,
+      operation: "put_object",
+      observationScope,
+      run: async () => {
+        try {
+          await client.send(new PutObjectCommand({
+            ...object,
+            Body: body,
+            ContentType: "application/json; charset=utf-8",
+            ...(current === null ? { IfNoneMatch: "*" } : { IfMatch: current.ETag }),
+          }));
+          return true;
+        } catch (error) {
+          const status = getS3ErrorStatusCode(error);
+          if (status === 409 || status === 412) return false;
+          throw error;
+        }
+      },
+    });
+    if (written) return { ...config, snapshot };
+
+    addBackendBreadcrumb({
+      action: "level_one_dashboard_snapshot_write_conflict",
+      scope: observationScope,
+      details: { ...config, attempt },
+    });
+  }
+
+  throw new Error(`Concurrent writes prevented publishing s3://${config.bucketName}/${config.objectKey}.`);
 }

@@ -119,6 +119,8 @@ internal class CloudAccountPreferencesStore(
             val resolvedPreferences: AccountPreferences =
                 preferences.copy(
                     productAnalyticsEnabled = resolvedProductAnalyticsEnabled,
+                    firstCardAdditionOnboardingCompleted = null,
+                    firstCardAdditionOnboardingReset = null,
                     firstReviewOnboardingCompleted = onboardingStore.reconcile(preferences.firstReviewOnboardingCompleted)
                 )
             // An answer the server already refused for good is not re-armed: re-issuing the same
@@ -343,6 +345,8 @@ internal class CloudAccountPreferencesStore(
     private fun loadAccountPreferences(): AccountPreferences {
         return AccountPreferences(
             firstReviewOnboardingCompleted = onboardingStore.currentValue(),
+            firstCardAdditionOnboardingCompleted = null,
+            firstCardAdditionOnboardingReset = null,
             accentColor = requireNotNull(metadataPreferences.getString(accentColorKey, defaultAccentColor)),
             theme = parseAccountTheme(
                 wireValue = requireNotNull(metadataPreferences.getString(themeKey, AccountTheme.DARK.wireValue))

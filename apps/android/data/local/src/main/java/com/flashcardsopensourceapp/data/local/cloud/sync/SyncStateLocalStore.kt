@@ -29,10 +29,7 @@ internal class SyncStateLocalStore(
     suspend fun recordSyncAttempt(workspaceId: String) {
         val syncState = ensureSyncState(workspaceId = workspaceId)
         database.syncStateDao().insertSyncState(
-            syncState = syncState.copy(
-                lastSyncAttemptAtMillis = System.currentTimeMillis(),
-                lastSyncError = null
-            )
+            syncState = syncState.copy(lastSyncAttemptAtMillis = System.currentTimeMillis())
         )
     }
 
@@ -79,12 +76,13 @@ internal class SyncStateLocalStore(
         )
     }
 
-    suspend fun markSyncSuccess(
+    suspend fun recordSyncResult(
         workspaceId: String,
         lastSyncCursor: String,
         lastReviewSequenceId: Long,
         hasHydratedHotState: Boolean,
-        hasHydratedReviewHistory: Boolean
+        hasHydratedReviewHistory: Boolean,
+        errorMessage: String?
     ) {
         val syncState = ensureSyncState(workspaceId = workspaceId)
         val nowMillis = System.currentTimeMillis()
@@ -97,8 +95,8 @@ internal class SyncStateLocalStore(
                 hasHydratedReviewHistory = hasHydratedReviewHistory,
                 pendingReviewHistoryImport = syncState.pendingReviewHistoryImport,
                 lastSyncAttemptAtMillis = nowMillis,
-                lastSuccessfulSyncAtMillis = nowMillis,
-                lastSyncError = null,
+                lastSuccessfulSyncAtMillis = if (errorMessage == null) nowMillis else syncState.lastSuccessfulSyncAtMillis,
+                lastSyncError = errorMessage,
                 blockedInstallationId = null
             )
         )

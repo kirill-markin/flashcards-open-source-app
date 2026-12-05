@@ -19,7 +19,7 @@ import { calculatePendingProgressReviewScheduleCardTotalDelta, loadLocalProgress
 import { loadReviewQueueSnapshot, putLocalReview } from "../../../localDb/reviews/reviews";
 import { loadMediaAssetRecord } from "../../../localDb/mediaAssets";
 import { loadMediaBlobCacheRecord, loadMediaTransferQueueRecord, persistLocalMediaUpload } from "../../../localDb/mediaTransfers";
-import { loadCloudSettings, putCloudSettings } from "../../../localDb/sync/cloudSettings";
+import { loadCloudSettings, putCloudSettings, SyncCacheOwnerChangedError } from "../../../localDb/sync/cloudSettings";
 import { loadPendingCardAddition, rememberCardAdditionReset } from "../../../localDb/sync/cardAdditionOnboarding";
 import { listOutboxRecords, listStatusReceipts, putOutboxRecord } from "../../../localDb/sync/outbox";
 import type { Card, MediaAsset, SyncPushOperation } from "../../../types";
@@ -739,7 +739,7 @@ describe("card status hydration and sync", () => {
     });
 
     await expect(pullHotChanges({ ...input, publishCommittedHotChanges: publish }))
-      .rejects.toThrow("Local sync cache ownership changed");
+      .rejects.toBeInstanceOf(SyncCacheOwnerChangedError);
     expect(publish).not.toHaveBeenCalled();
     expect(await loadCardById(workspaceId, oldCard.cardId)).toBeNull();
     expect(await loadCardById(workspaceId, newCard.cardId)).toEqual(newCard);

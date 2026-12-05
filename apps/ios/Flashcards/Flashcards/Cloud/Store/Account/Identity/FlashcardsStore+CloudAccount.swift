@@ -260,11 +260,11 @@ extension FlashcardsStore {
         configuration: CloudServiceConfiguration, marksAnalyticsOnly: Bool
     ) async throws -> StoredGuestCloudSession {
         if let guest = try self.loadUsableGuestSessionForCurrentConfiguration() {
+            try self.throwIfCloudCredentialRecoveryRequired()
             return guest
         }
-        if try self.markCloudCredentialRecoveryForMissingPersistedCredentialsIfNeeded(detectedAt: Date()) {
-            try self.throwIfCloudCredentialRecoveryRequired()
-        }
+        _ = try await self.markCloudCredentialRecoveryForMissingPersistedCredentialsIfNeeded(detectedAt: Date())
+        try self.throwIfCloudCredentialRecoveryRequired()
         return try await self.cloudRuntime.createGuestCloudSession { [weak self] in
             guard let self else {
                 throw LocalStoreError.uninitialized("Flashcards store is unavailable")

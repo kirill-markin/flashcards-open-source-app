@@ -14,6 +14,7 @@ import com.flashcardsopensourceapp.data.local.database.entities.TagEntity
 import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceEntity
 import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceSchedulerSettingsEntity
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
+import com.flashcardsopensourceapp.data.local.cloud.sync.dispatchedCardReplayKey
 import com.flashcardsopensourceapp.data.local.cloud.sync.ReviewHistoryChangePublisher
 import com.flashcardsopensourceapp.data.local.cloud.sync.ReviewHistoryChangedEvent
 import com.flashcardsopensourceapp.data.local.cloud.sync.emptySyncStateEntity
@@ -303,6 +304,11 @@ internal class WorkspaceIdentityLocalStore(
         ) {
             "Cannot fork workspace identity because current local workspace '$currentLocalWorkspaceId' does not exist."
         }
+        check(currentLocalWorkspaceId == destinationWorkspace.workspaceId ||
+            !database.outboxDao().hasBootstrapCardReplay(currentLocalWorkspaceId, "\"$dispatchedCardReplayKey\":true")
+        ) {
+            "Finish pending card replay in workspace '$currentLocalWorkspaceId' before moving its local data."
+        }
         val snapshot = loadWorkspaceForkSnapshot(workspaceId = currentLocalWorkspaceId)
         val forkMappings = buildWorkspaceForkIdMappings(
             sourceWorkspaceId = sourceWorkspaceId,
@@ -505,7 +511,7 @@ internal class WorkspaceIdentityLocalStore(
                 rewrittenEntry
             }
             if (outboxEntriesToInsert.isNotEmpty()) {
-                database.outboxDao().insertOutboxEntries(entries = outboxEntriesToInsert)
+                database.outboxDao().updateOutboxEntries(entries = outboxEntriesToInsert)
             }
         }
 
@@ -681,7 +687,7 @@ internal class WorkspaceIdentityLocalStore(
                 }
             }
         if (rewrittenEntries.isNotEmpty()) {
-            database.outboxDao().insertOutboxEntries(entries = rewrittenEntries)
+            database.outboxDao().updateOutboxEntries(entries = rewrittenEntries)
         }
     }
 

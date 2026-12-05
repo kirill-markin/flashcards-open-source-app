@@ -2,6 +2,7 @@ package com.flashcardsopensourceapp.data.local.repository.cloudsync.account.gues
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
+import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteBootstrapPullResponse
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeMode
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradePreparation
@@ -18,9 +19,12 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.support.creat
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.support.createOtpChallenge
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.support.createStoredGuestAiSession
 import kotlinx.coroutines.runBlocking
+import java.io.IOException
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,9 +44,10 @@ class LocalCloudAccountRepositoryGuestUpgradeVerificationTest {
     }
 
     @Test
-    fun verifyCodeUsesBoundGuestIdentityToCompleteCloudLink() = runBlocking {
+    fun interruptedGuestActivationFinishesAndDrainsBeforeBindingTheAccount() = runBlocking {
         val localWorkspaceId: String = environment.requireLocalWorkspaceId()
-        val guestWorkspaceId: String = "guest-workspace"
+        val guestWorkspaceId = "workspace-guest"
+        environment.seedWorkspaceData(localWorkspaceId)
         val guestWorkspace: CloudWorkspaceSummary = createCloudWorkspaceSummary(
             workspaceId = guestWorkspaceId,
             name = "Guest Workspace",
@@ -79,14 +84,35 @@ class LocalCloudAccountRepositoryGuestUpgradeVerificationTest {
             guestUpgradeReconciliation = null
         )
         val accountEvents: MutableList<String> = mutableListOf()
+        val probeFailure = IOException("The first guest activation probe could not connect.")
+        var failNextProbe = true
         var guestUpgradePrepared: Boolean = false
         val remoteGateway: CloudRemoteGateway = object : CloudRemoteGateway by baseGateway {
+            override suspend fun bootstrapPull(
+                apiBaseUrl: String,
+                authorizationHeader: String,
+                workspaceId: String,
+                body: JSONObject
+            ): RemoteBootstrapPullResponse {
+                assertEquals("Guest guest-token", authorizationHeader)
+                assertEquals(guestWorkspaceId, workspaceId)
+                accountEvents += "guest bootstrap"
+                if (failNextProbe) {
+                    failNextProbe = false
+                    throw probeFailure
+                }
+                return baseGateway.bootstrapPull(apiBaseUrl, authorizationHeader, workspaceId, body)
+            }
+
             override suspend fun prepareGuestUpgrade(
                 apiBaseUrl: String,
                 bearerToken: String,
                 guestToken: String
             ): CloudGuestUpgradePreparation {
                 accountEvents += "prepare"
+                assertEquals(guestWorkspaceId, environment.requireLocalWorkspaceId())
+                assertTrue(baseGateway.syncRequestEvents.contains("bootstrap_push"))
+                assertEquals(0, environment.database.outboxDao().countOutboxEntries())
                 val preparation: CloudGuestUpgradePreparation = baseGateway.prepareGuestUpgrade(
                     apiBaseUrl = apiBaseUrl,
                     bearerToken = bearerToken,
@@ -100,6 +126,10 @@ class LocalCloudAccountRepositoryGuestUpgradeVerificationTest {
                 apiBaseUrl: String,
                 authorizationHeader: String
             ): CloudAccountSnapshot {
+                if (authorizationHeader == "Guest guest-token") {
+                    accountEvents += "guest fetch"
+                    return postBindAccountSnapshot
+                }
                 accountEvents += "fetch"
                 if (!guestUpgradePrepared) {
                     return preBindAccountSnapshot
@@ -110,7 +140,11 @@ class LocalCloudAccountRepositoryGuestUpgradeVerificationTest {
                 )
             }
         }
-        val repository = environment.createCloudAccountRepository(remoteGateway = remoteGateway)
+        val repository = environment.createCloudAccountRepository(
+            remoteGateway = remoteGateway,
+            onAnalyticsGuestIdentityLinkRequested = {},
+            guestSessionCoordinator = environment.createCloudGuestSessionCoordinator(remoteGateway)
+        )
         environment.cloudPreferencesStore.updateCloudSettings(
             cloudState = CloudAccountState.DISCONNECTED,
             linkedUserId = null,
@@ -119,7 +153,7 @@ class LocalCloudAccountRepositoryGuestUpgradeVerificationTest {
             activeWorkspaceId = localWorkspaceId
         )
         environment.guestAiSessionStore.saveSession(
-            localWorkspaceId = guestWorkspaceId,
+            localWorkspaceId = null,
             session = createStoredGuestAiSession(
                 workspaceId = guestWorkspaceId,
                 configurationMode = CloudServiceConfigurationMode.OFFICIAL,
@@ -129,22 +163,33 @@ class LocalCloudAccountRepositoryGuestUpgradeVerificationTest {
             )
         )
 
+        val firstFailure = runCatching {
+            repository.verifyCode(createOtpChallenge(email = "user@example.com"), "123456", onVerified = {})
+        }.exceptionOrNull()
+        assertEquals(probeFailure, firstFailure)
+        assertEquals(localWorkspaceId, environment.requireLocalWorkspaceId())
+        assertEquals(1, environment.database.cardDao().loadCards(localWorkspaceId).size)
+        assertEquals(0, baseGateway.prepareGuestUpgradeCalls)
+        assertNull(environment.cloudPreferencesStore.loadGuestUpgradePreparation())
+
         val linkContext = repository.verifyCode(
             challenge = createOtpChallenge(email = "user@example.com"),
             code = "123456",
             onVerified = { }
         )
 
-        assertEquals(listOf("prepare", "fetch"), accountEvents)
+        assertEquals(listOf("guest fetch", "guest bootstrap"), accountEvents.take(2))
+        assertEquals(listOf("prepare", "fetch"), accountEvents.takeLast(2))
         assertEquals(postBindAccountSnapshot.userId, linkContext.userId)
-        assertEquals(postBindAccountSnapshot.workspaces, linkContext.workspaces)
+        assertEquals(listOf(guestWorkspace), linkContext.workspaces)
         assertEquals(guestWorkspaceId, linkContext.preferredWorkspaceId)
         assertEquals(CloudGuestUpgradeMode.BOUND, linkContext.guestUpgradeMode)
         assertEquals(CloudWorkspacePostAuthRoute.NONE, linkContext.postAuthRoute)
         assertEquals(CloudAccountState.GUEST, environment.cloudPreferencesStore.currentCloudSettings().cloudState)
         assertNull(environment.cloudPreferencesStore.currentCloudSettings().linkedUserId)
         assertNull(environment.cloudPreferencesStore.currentCloudSettings().linkedWorkspaceId)
-        assertEquals(localWorkspaceId, environment.cloudPreferencesStore.currentCloudSettings().activeWorkspaceId)
+        assertEquals(guestWorkspaceId, environment.cloudPreferencesStore.currentCloudSettings().activeWorkspaceId)
+        assertEquals(100L, environment.database.cardDao().loadCards(guestWorkspaceId).single().createdAtMillis)
         assertNull(environment.cloudPreferencesStore.loadCredentials())
         assertEquals(1, baseGateway.prepareGuestUpgradeCalls)
         assertEquals(1, baseGateway.fetchCloudAccountCalls)

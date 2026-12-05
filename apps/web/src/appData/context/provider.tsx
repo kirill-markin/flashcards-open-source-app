@@ -94,7 +94,7 @@ function resolveTechnicalErrorAction(
 export function AppDataProvider(props: Props): ReactElement {
   const { children } = props;
   const { locale, t } = useI18n();
-  const { indexedDbOpenRecoveryState, showCapturedTechnicalError } = useAppErrorDialog();
+  const { indexedDbOpenRecoveryState, requireSyncCacheOwnerReload, showCapturedTechnicalError } = useAppErrorDialog();
   useProgressInvalidationRefresh();
   const [warmStartSnapshot] = useState(loadWarmStartSnapshot);
   const [sessionLoadState, setSessionLoadState] = useState<SessionLoadState>(
@@ -291,6 +291,7 @@ export function AppDataProvider(props: Props): ReactElement {
     setErrorMessage,
     setTechnicalError,
     indexedDbOpenRecoveryState,
+    requireSyncCacheOwnerReload,
   });
 
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;

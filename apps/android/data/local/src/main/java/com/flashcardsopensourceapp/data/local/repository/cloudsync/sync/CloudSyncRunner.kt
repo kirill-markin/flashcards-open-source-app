@@ -1,5 +1,10 @@
 package com.flashcardsopensourceapp.data.local.repository.cloudsync.sync
 
+import android.util.Log
+
+import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
+import com.flashcardsopensourceapp.data.local.cloud.sync.OutboxPushScope
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.initializeBoundGuestCardAdditionGuide
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
 import com.flashcardsopensourceapp.data.local.cloud.sync.PendingLocalHotEntityKey
@@ -18,7 +23,9 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.sync.PersistedOutboxEntry
 import com.flashcardsopensourceapp.data.local.model.sync.SyncEntityType
 import com.flashcardsopensourceapp.data.local.model.sync.SyncOperationPayload
+import com.flashcardsopensourceapp.data.local.model.sync.preservingLocalAccountIdentity
 import com.flashcardsopensourceapp.data.local.cloud.wire.buildLegacySyncDeckFilterDefinitionJsonObject
+import com.flashcardsopensourceapp.data.local.repository.GuestCardChangesPendingException
 import com.flashcardsopensourceapp.data.local.repository.SyncBlockedException
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.isCloudIdentityConflictError
 import kotlinx.coroutines.CancellationException
@@ -38,6 +45,7 @@ internal suspend fun runCloudSyncCore(
     syncSession: CloudSyncSession,
     appVersion: String,
     remoteService: CloudRemoteGateway,
+    preferencesStore: CloudPreferencesStore,
     syncLocalStore: SyncLocalStore,
     workspaceForkRecoveryMode: CloudWorkspaceForkRecoveryMode
 ) {
@@ -50,6 +58,26 @@ internal suspend fun runCloudSyncCore(
     }
     syncLocalStore.recordSyncAttempt(workspaceId)
     try {
+        val guestGuideAccount = if (syncSession.authorizationHeader.startsWith("Guest ")) {
+            preferencesStore.firstCardAdditionAccount(syncSession.apiBaseUrl, syncSession.userId)
+        } else null
+        val guideInitializationError = guestGuideAccount?.let { account ->
+            try {
+                initializeBoundGuestCardAdditionGuide(
+                    preferencesStore, remoteService, account, syncSession.authorizationHeader.removePrefix("Guest ")
+                )
+                null
+            } catch (error: CloudRemoteException) {
+                if (error.errorCode != "GUEST_CARD_ADDITION_ONBOARDING_CLOCK_SKEW" &&
+                    error.errorCode != "GUEST_CARD_ADDITION_ONBOARDING_BUSY"
+                ) throw error
+                Log.w("FirstCardAdditionGuide", "event=guest_guide_activation_deferred", error)
+                error
+            }
+        }
+        val deferredGuideOwners = if (guideInitializationError != null) {
+            preferencesStore.pendingCardAdditionOwners(guestGuideAccount)
+        } else emptySet()
         val pendingMaintenance = syncLocalStore.loadPendingCardMaintenance(workspaceId = workspaceId)
         if (pendingMaintenance != null && pendingMaintenance.affectedCardsCount == null) {
             val isSettled = remoteService.reconcileCardMaintenance(
@@ -65,6 +93,8 @@ internal suspend fun runCloudSyncCore(
 
         var workspaceForkRecoveryState = WorkspaceForkRecoveryState(recoveredConflicts = emptySet())
         syncLoop@ while (true) {
+            val needsHotBootstrap = !syncLocalStore.ensureSyncState(workspaceId).hasHydratedHotState
+            val hasColdCardReplay = needsHotBootstrap && syncLocalStore.hasDispatchedCardReplay(workspaceId)
             val bootstrapState = runBootstrapHydrationWithForkRecovery(
                 cloudSettings = cloudSettings,
                 workspaceId = workspaceId,
@@ -73,111 +103,42 @@ internal suspend fun runCloudSyncCore(
                 remoteService = remoteService,
                 syncLocalStore = syncLocalStore,
                 initialRecoveryState = workspaceForkRecoveryState,
-                workspaceForkRecoveryMode = workspaceForkRecoveryMode
+                workspaceForkRecoveryMode = workspaceForkRecoveryMode,
+                deferredGuideOwners = deferredGuideOwners
             )
             var lastHotCursor = bootstrapState.lastHotCursor
             var lastReviewSequenceId = bootstrapState.lastReviewSequenceId
             var hasHydratedHotState = bootstrapState.hasHydratedHotState
-            val hasHydratedReviewHistory = bootstrapState.hasHydratedReviewHistory
             workspaceForkRecoveryState = bootstrapState.workspaceForkRecoveryState
+            val replayDiscoveredDuringBootstrap =
+                needsHotBootstrap && !hasColdCardReplay && syncLocalStore.hasDispatchedCardReplay(workspaceId)
 
-            val acknowledgedStatusOperations = mutableMapOf<String, MutableSet<String>>()
-            val retainedStatusOperationIds = mutableSetOf<String>()
-            var pushFailure: CloudRemoteException? = null
-            while (true) {
-                val batch = syncLocalStore.claimOutboxPushBatch(workspaceId, retainedStatusOperationIds)
-                val outboxEntries = batch.entries
-                if (outboxEntries.isEmpty()) break
-
-                val pushResponse = try {
-                    remoteService.push(
-                        apiBaseUrl = syncSession.apiBaseUrl,
-                        authorizationHeader = syncSession.authorizationHeader,
-                        workspaceId = workspaceId,
-                        body = buildPushRequest(
-                            installationId = cloudSettings.installationId,
-                            outboxEntries = outboxEntries,
-                            appVersion = appVersion
-                        )
-                    )
-                } catch (error: Exception) {
-                    val refusal = (if (error is CancellationException) error.cause else error) as? CloudRemoteException
-                    if (refusal?.statusCode == 401 && batch.firstGuestDemoCleanupOperationIds.isNotEmpty()) {
-                        syncLocalStore.recordRefusedOutboxPush(
-                            workspaceId = workspaceId,
-                            operationIds = outboxEntries.map(PersistedOutboxEntry::operationId),
-                            firstCleanupIds = batch.firstGuestDemoCleanupOperationIds,
-                            errorMessage = refusal.message ?: "Cloud push was refused with HTTP 401."
-                        )
-                        if (error !is CancellationException) currentCoroutineContext().ensureActive()
-                        throw error
-                    }
-                    if (error is CancellationException) throw error
-
-                    val recoveredState = recoverWorkspaceForkConflictIfNeeded(
-                        workspaceId = workspaceId,
-                        syncLocalStore = syncLocalStore,
-                        error = error,
-                        stage = WorkspaceForkRecoveryStage.ORDINARY_PUSH,
-                        recoveryState = workspaceForkRecoveryState,
-                        workspaceForkRecoveryMode = workspaceForkRecoveryMode
-                    )
-                    if (recoveredState != null) {
-                        workspaceForkRecoveryState = recoveredState
-                        syncLocalStore.recordSyncAttempt(workspaceId = workspaceId)
-                        continue@syncLoop
-                    }
-                    syncLocalStore.markOutboxEntriesFailed(
-                        outboxEntries.map(PersistedOutboxEntry::operationId),
-                        error.message ?: "Cloud push failed."
-                    )
-                    throw error
-                }
-
-                val submittedById = outboxEntries.associateBy(PersistedOutboxEntry::operationId)
-                val acknowledgedIds = pushResponse.operations.mapNotNullTo(mutableSetOf()) { result ->
-                    val submitted = submittedById[result.operationId]?.operation ?: return@mapNotNullTo null
-                    submitted.operationId.takeIf {
-                        result.operationId !in pushResponse.operationFailures &&
-                            (result.entityType == null || result.entityType == submitted.entityType.toRemoteValue()) &&
-                            (result.entityId == null || result.entityId == submitted.entityId)
-                    }
-                }
-                val (acknowledged, unacknowledged) = outboxEntries.partition { entry -> entry.operationId in acknowledgedIds }
-                val (acknowledgedStatuses, acknowledgedOther) = acknowledged.partition { entry ->
-                    (entry.operation.payload as? SyncOperationPayload.Card)?.payload?.status != null
-                }
-                for (entry in acknowledgedStatuses) {
-                    acknowledgedStatusOperations.getOrPut(entry.operation.entityId, ::mutableSetOf).add(entry.operationId)
-                    retainedStatusOperationIds.add(entry.operationId)
-                }
-                syncLocalStore.deleteOutboxEntries(acknowledgedOther.map(PersistedOutboxEntry::operationId))
-                if (unacknowledged.isNotEmpty()) {
-                    val details = unacknowledged.joinToString(" ") { entry ->
-                        val reason = pushResponse.operationFailures[entry.operationId] ?: "No matching acknowledgment."
-                        "Operation '${entry.operationId}' failed. $reason"
-                    }
-                    val message = "Cloud push failed for workspace '$workspaceId'. It still has ${unacknowledged.size} " +
-                        "pending local sync operation(s) from this batch. $details"
-                    syncLocalStore.markOutboxEntriesFailed(unacknowledged.map(PersistedOutboxEntry::operationId), message)
-                    pushFailure = CloudRemoteException(
-                        message = message,
-                        statusCode = 200,
-                        responseBody = null,
-                        errorCode = null,
-                        requestId = null,
-                        syncConflict = null,
-                        androidObservationAlreadyCaptured = false
-                    )
-                    break
-                }
-                if (!bootstrapState.hasSkippedBootstrapHotRows &&
-                    (retainedStatusOperationIds.isEmpty() || outboxEntries.size < outboxBatchLimit)
-                ) {
-                    break
-                }
+            val pushResult = try {
+                pushOutboxBatches(
+                    cloudSettings, workspaceId, syncSession, appVersion, remoteService, preferencesStore, syncLocalStore,
+                    if (bootstrapState.hasSkippedBootstrapHotRows || hasColdCardReplay || replayDiscoveredDuringBootstrap) {
+                        OutboxPushMode.BOOTSTRAP_CATCH_UP
+                    } else {
+                        OutboxPushMode.REGULAR
+                    },
+                    deferredGuideOwners, bootstrapState, workspaceForkRecoveryMode
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: CloudRemoteException) {
+                val recoveredState = recoverWorkspaceForkConflictIfNeeded(
+                    workspaceId, syncLocalStore, error, WorkspaceForkRecoveryStage.ORDINARY_PUSH,
+                    workspaceForkRecoveryState, workspaceForkRecoveryMode
+                ) ?: throw error
+                workspaceForkRecoveryState = recoveredState
+                syncLocalStore.recordSyncAttempt(workspaceId)
+                continue@syncLoop
             }
+            val pushFailure = pushResult.failure
 
+            if (pushFailure != null && deferredGuideOwners.isEmpty() && syncLocalStore.hasPendingBootstrapCardReplay(workspaceId)) {
+                throw pushFailure
+            }
             lastHotCursor = try {
                 pullAndReconcileHotState(
                     cloudSettings = cloudSettings,
@@ -187,8 +148,8 @@ internal suspend fun runCloudSyncCore(
                     remoteService = remoteService,
                     syncLocalStore = syncLocalStore,
                     startingCursor = lastHotCursor,
-                    acknowledgedStatusOperations = acknowledgedStatusOperations,
-                    preservePendingRows = pushFailure != null
+                    acknowledgedStatusOperations = pushResult.acknowledgedStatuses,
+                    preservePendingRows = pushFailure != null || pushResult.stoppedAtReplayBoundary || pushResult.hasDeferredGuideWrites
                 )
             } catch (error: CancellationException) {
                 throw error
@@ -211,16 +172,29 @@ internal suspend fun runCloudSyncCore(
                 startingReviewSequenceId = lastReviewSequenceId
             )
 
-            syncLocalStore.markSyncSuccess(
+            val pendingGuestChanges = guideInitializationError?.takeIf { pushResult.hasDeferredGuideWrites }?.let { error ->
+                val message = if (error.errorCode == "GUEST_CARD_ADDITION_ONBOARDING_CLOCK_SKEW") {
+                    "Some card changes are still pending. Check your device clock, then sync again."
+                } else {
+                    "Some card changes are still pending while guest setup finishes. Sync again shortly."
+                }
+                GuestCardChangesPendingException(message, error)
+            }
+            // Pull skipped changes to held cards again once their local writes can be pushed.
+            val committedHotCursor = if (pendingGuestChanges == null) lastHotCursor else bootstrapState.lastHotCursor
+            syncLocalStore.recordSyncResult(
                 workspaceId = workspaceId,
-                lastSyncCursor = lastHotCursor.toString(),
+                lastSyncCursor = committedHotCursor.toString(),
                 lastReviewSequenceId = lastReviewSequenceId,
                 hasHydratedHotState = hasHydratedHotState,
-                hasHydratedReviewHistory = hasHydratedReviewHistory
+                hasHydratedReviewHistory = pushResult.hasHydratedReviewHistory,
+                errorMessage = pendingGuestChanges?.message
             )
             if (pendingMaintenance != null) {
                 syncLocalStore.finishCardMaintenanceRefresh(workspaceId = workspaceId, attempt = pendingMaintenance)
             }
+            scheduleFirstCardAdditionRefresh(preferencesStore, remoteService, syncSession)
+            pendingGuestChanges?.let { throw it }
             break
         }
     } catch (error: CancellationException) {
@@ -237,6 +211,208 @@ internal suspend fun runCloudSyncCore(
         }
         throw error
     }
+}
+
+private enum class OutboxPushMode { REGULAR, BOOTSTRAP_CATCH_UP, SOURCE_REPLAY }
+
+private data class OutboxPushResult(
+    val acknowledgedStatuses: Map<String, Set<String>>,
+    val failure: CloudRemoteException?,
+    val stoppedAtReplayBoundary: Boolean,
+    val hasDeferredGuideWrites: Boolean,
+    val hasHydratedReviewHistory: Boolean
+)
+
+internal suspend fun drainSourceCardReplay(
+    cloudSettings: CloudSettings,
+    workspaceId: String,
+    syncSession: CloudSyncSession,
+    appVersion: String,
+    remoteService: CloudRemoteGateway,
+    preferencesStore: CloudPreferencesStore,
+    syncLocalStore: SyncLocalStore
+) {
+    if (!syncLocalStore.hasDispatchedCardReplay(workspaceId)) return
+    val syncState = syncLocalStore.ensureSyncState(workspaceId)
+    val bootstrapState = if (!syncState.hasHydratedHotState || syncState.pendingReviewHistoryImport) {
+        runBootstrapHydrationWithForkRecovery(
+            cloudSettings, workspaceId, syncSession, appVersion, remoteService, syncLocalStore,
+            WorkspaceForkRecoveryState(recoveredConflicts = emptySet()), CloudWorkspaceForkRecoveryMode.DISABLED,
+            deferredGuideOwners = emptySet()
+        )
+    } else null
+    val result = pushOutboxBatches(
+        cloudSettings, workspaceId, syncSession, appVersion, remoteService, preferencesStore, syncLocalStore,
+        OutboxPushMode.SOURCE_REPLAY, deferredGuideOwners = emptySet(), bootstrapState = bootstrapState,
+        workspaceForkRecoveryMode = CloudWorkspaceForkRecoveryMode.DISABLED
+    )
+    result.failure?.let { throw it }
+    check(result.hasHydratedReviewHistory && !syncLocalStore.hasDispatchedCardReplay(workspaceId)) {
+        "Cloud sync could not finish pending card and review replay in workspace '$workspaceId'."
+    }
+}
+
+private suspend fun pushOutboxBatches(
+    cloudSettings: CloudSettings,
+    workspaceId: String,
+    syncSession: CloudSyncSession,
+    appVersion: String,
+    remoteService: CloudRemoteGateway,
+    preferencesStore: CloudPreferencesStore,
+    syncLocalStore: SyncLocalStore,
+    mode: OutboxPushMode,
+    deferredGuideOwners: Set<String>,
+    bootstrapState: BootstrapHydrationState?,
+    workspaceForkRecoveryMode: CloudWorkspaceForkRecoveryMode
+): OutboxPushResult {
+    val guideAccount = preferencesStore.firstCardAdditionAccountForSync(syncSession.apiBaseUrl, syncSession.userId)
+        ?.takeIf { it.installationId == cloudSettings.installationId && it.cloudState == cloudSettings.cloudState }
+    var scope = when {
+        mode == OutboxPushMode.SOURCE_REPLAY -> OutboxPushScope.DISPATCHED_CARD_REPLAY
+        deferredGuideOwners.isEmpty() && syncLocalStore.hasPendingBootstrapCardReplay(workspaceId) -> OutboxPushScope.CARD_REPLAY
+        else -> OutboxPushScope.REGULAR
+    }
+    val acknowledgedStatusOperations = mutableMapOf<String, MutableSet<String>>()
+    val retainedStatusOperationIds = mutableSetOf<String>()
+    var pushFailure: CloudRemoteException? = null
+    var hasDeferredGuideWrites = false
+    var pendingHistoryImport = bootstrapState?.pendingHistoryImport
+    val confirmedCardIds = bootstrapState?.takeIf { it.pendingHistoryImport != null }
+        ?.confirmedCardIds.orEmpty().toMutableSet()
+    while (true) {
+        val batch = syncLocalStore.claimOutboxPushBatch(
+            workspaceId, retainedStatusOperationIds, scope, guideAccount, deferredGuideOwners
+        )
+        hasDeferredGuideWrites = hasDeferredGuideWrites || batch.hasDeferredGuideWrites
+        val outboxEntries = batch.entries
+        if (outboxEntries.isEmpty()) break
+
+        val cardAdditionIds = outboxEntries.filter { entry ->
+            guideAccount != null && preferencesStore.ownsPendingCardAddition(entry.cardAdditionOwner)
+        }.mapTo(mutableSetOf(), PersistedOutboxEntry::operationId)
+        val pushResponse = try {
+            remoteService.push(
+                apiBaseUrl = syncSession.apiBaseUrl,
+                authorizationHeader = syncSession.authorizationHeader,
+                workspaceId = workspaceId,
+                body = buildPushRequest(
+                    installationId = cloudSettings.installationId,
+                    outboxEntries = outboxEntries,
+                    cardAdditionIds = cardAdditionIds,
+                    appVersion = appVersion
+                )
+            )
+        } catch (error: Exception) {
+            val refusal = (if (error is CancellationException) error.cause else error) as? CloudRemoteException
+            if (refusal?.statusCode == 401 && batch.firstGuestDemoCleanupOperationIds.isNotEmpty()) {
+                syncLocalStore.recordRefusedOutboxPush(
+                    workspaceId = workspaceId,
+                    operationIds = outboxEntries.map(PersistedOutboxEntry::operationId),
+                    firstCleanupIds = batch.firstGuestDemoCleanupOperationIds,
+                    errorMessage = refusal.message ?: "Cloud push was refused with HTTP 401."
+                )
+                if (error !is CancellationException) currentCoroutineContext().ensureActive()
+                throw error
+            }
+            if (error is CancellationException) throw error
+
+            if (refusal?.errorCode == syncWorkspaceForkRequiredErrorCode) {
+                throw refusal
+            }
+            syncLocalStore.markOutboxEntriesFailed(
+                outboxEntries.map(PersistedOutboxEntry::operationId),
+                error.message ?: "Cloud push failed."
+            )
+            throw error
+        }
+
+        val submittedById = outboxEntries.associateBy(PersistedOutboxEntry::operationId)
+        val acknowledgedIds = pushResponse.operations.mapNotNullTo(mutableSetOf()) { result ->
+            val submitted = submittedById[result.operationId]?.operation ?: return@mapNotNullTo null
+            submitted.operationId.takeIf {
+                result.operationId !in pushResponse.operationFailures &&
+                    (result.entityType == null || result.entityType == submitted.entityType.toRemoteValue()) &&
+                    (result.entityId == null || result.entityId == submitted.entityId)
+            }
+        }
+        val (acknowledged, unacknowledged) = outboxEntries.partition { entry -> entry.operationId in acknowledgedIds }
+        val (acknowledgedStatuses, acknowledgedOther) = acknowledged.partition { entry ->
+            (entry.operation.payload as? SyncOperationPayload.Card)?.payload?.status != null
+        }
+        for (entry in acknowledgedStatuses) {
+            acknowledgedStatusOperations.getOrPut(entry.operation.entityId, ::mutableSetOf).add(entry.operationId)
+            retainedStatusOperationIds.add(entry.operationId)
+        }
+        val historyImport = pendingHistoryImport
+        if (historyImport != null && unacknowledged.isEmpty()) {
+            val confirmedParents = acknowledged.mapNotNull { entry ->
+                val operation = entry.operation
+                val card = operation.payload as? SyncOperationPayload.Card
+                operation.entityId.takeIf {
+                    card != null && !operation.statusOnly && it in historyImport.deferredCardIds
+                }
+            }
+            if (confirmedCardIds.addAll(confirmedParents)) {
+                // Keep the replay prefix retryable if the import fails after the server accepts the cards.
+                val imported = importReviewHistoryWithForkRecovery(
+                    cloudSettings, workspaceId, syncSession, appVersion, remoteService, syncLocalStore,
+                    historyImport.lastReviewSequenceId, historyImport.workspaceForkRecoveryState, workspaceForkRecoveryMode,
+                    deferredGuideOwners, confirmedCardIds, historyImport.deferredCardIds
+                )
+                pendingHistoryImport = imported.takeIf { it.deferredCardIds.isNotEmpty() }
+            }
+        }
+        syncLocalStore.acknowledgeOutboxPush(
+            workspaceId = workspaceId,
+            operationIds = acknowledgedOther.map(PersistedOutboxEntry::operationId),
+            acknowledgedAdditions = acknowledged.filter { it.operationId in cardAdditionIds },
+            acknowledgedStatusOperationIds = acknowledgedStatuses.map(PersistedOutboxEntry::operationId),
+            retainReplayBoundary = unacknowledged.isNotEmpty(),
+            guideAccount = guideAccount
+        )
+        if (unacknowledged.isNotEmpty()) {
+            val details = unacknowledged.joinToString(" ") { entry ->
+                val reason = pushResponse.operationFailures[entry.operationId] ?: "No matching acknowledgment."
+                "Operation '${entry.operationId}' failed. $reason"
+            }
+            val message = "Cloud push failed for workspace '$workspaceId'. It still has ${unacknowledged.size} " +
+                "pending local sync operation(s) from this batch. $details"
+            syncLocalStore.markOutboxEntriesFailed(unacknowledged.map(PersistedOutboxEntry::operationId), message)
+            pushFailure = CloudRemoteException(
+                message = message,
+                statusCode = 200,
+                responseBody = null,
+                errorCode = null,
+                requestId = null,
+                syncConflict = null,
+                androidObservationAlreadyCaptured = false
+            )
+            break
+        }
+        if (mode == OutboxPushMode.SOURCE_REPLAY) {
+            if (syncLocalStore.hasDispatchedCardReplay(workspaceId)) continue
+            break
+        }
+        if (deferredGuideOwners.isEmpty() && syncLocalStore.hasPendingBootstrapCardReplay(workspaceId)) {
+            scope = OutboxPushScope.CARD_REPLAY
+            continue
+        }
+        if (mode == OutboxPushMode.BOOTSTRAP_CATCH_UP) {
+            scope = OutboxPushScope.REGULAR
+            continue
+        }
+        if (scope == OutboxPushScope.CARD_REPLAY ||
+            outboxEntries.size < outboxBatchLimit ||
+            (retainedStatusOperationIds.isEmpty() && deferredGuideOwners.isEmpty())
+        ) break
+    }
+    return OutboxPushResult(
+        acknowledgedStatusOperations,
+        pushFailure,
+        stoppedAtReplayBoundary = scope == OutboxPushScope.CARD_REPLAY,
+        hasDeferredGuideWrites = hasDeferredGuideWrites,
+        hasHydratedReviewHistory = pendingHistoryImport == null
+    )
 }
 
 private suspend fun pullAndReconcileHotState(
@@ -364,8 +540,24 @@ private suspend fun refreshCanonicalHotStateFromBootstrap(
 
 internal data class CloudSyncSession(
     val apiBaseUrl: String,
-    val authorizationHeader: String
+    val authorizationHeader: String,
+    val userId: String
 )
+
+internal fun scheduleFirstCardAdditionRefresh(
+    preferencesStore: CloudPreferencesStore,
+    remoteService: CloudRemoteGateway,
+    session: CloudSyncSession
+) {
+    val account = preferencesStore.firstCardAdditionAccount(session.apiBaseUrl, session.userId) ?: return
+    val settings = preferencesStore.currentCloudSettings()
+    preferencesStore.scheduleFirstCardAdditionRefresh(account) {
+        remoteService.fetchCloudAccount(
+            apiBaseUrl = session.apiBaseUrl,
+            authorizationHeader = session.authorizationHeader
+        ).preservingLocalAccountIdentity(settings)
+    }
+}
 
 internal enum class CloudWorkspaceForkRecoveryMode {
     ENABLED,
@@ -376,13 +568,15 @@ private data class BootstrapHydrationState(
     val lastHotCursor: Long,
     val lastReviewSequenceId: Long,
     val hasHydratedHotState: Boolean,
-    val hasHydratedReviewHistory: Boolean,
+    val pendingHistoryImport: ReviewHistoryImportState?,
+    val confirmedCardIds: Set<String>,
     val hasSkippedBootstrapHotRows: Boolean,
     val workspaceForkRecoveryState: WorkspaceForkRecoveryState
 )
 
 private data class ReviewHistoryImportState(
     val lastReviewSequenceId: Long,
+    val deferredCardIds: Set<String>,
     val workspaceForkRecoveryState: WorkspaceForkRecoveryState
 )
 
@@ -430,7 +624,8 @@ private suspend fun runBootstrapHydrationWithForkRecovery(
     remoteService: CloudRemoteGateway,
     syncLocalStore: SyncLocalStore,
     initialRecoveryState: WorkspaceForkRecoveryState,
-    workspaceForkRecoveryMode: CloudWorkspaceForkRecoveryMode
+    workspaceForkRecoveryMode: CloudWorkspaceForkRecoveryMode,
+    deferredGuideOwners: Set<String>
 ): BootstrapHydrationState {
     var recoveryState = initialRecoveryState
 
@@ -439,7 +634,8 @@ private suspend fun runBootstrapHydrationWithForkRecovery(
         var lastHotCursor = syncState.lastSyncCursor?.toLongOrNull() ?: 0L
         var lastReviewSequenceId = syncState.lastReviewSequenceId
         var hasHydratedHotState = syncState.hasHydratedHotState
-        var hasHydratedReviewHistory = syncState.hasHydratedReviewHistory
+        var pendingHistoryImport: ReviewHistoryImportState? = null
+        val confirmedCardIds = mutableSetOf<String>()
         var hasPendingReviewHistoryImport = syncState.pendingReviewHistoryImport
         var skippedBootstrapHotRows = false
         var bootstrapResponse: RemoteBootstrapPullResponse? = null
@@ -460,11 +656,13 @@ private suspend fun runBootstrapHydrationWithForkRecovery(
                 // Bootstrap entries never carry media assets, so queue the
                 // media-assets uploads the local cards still reference first.
                 syncLocalStore.prepareReferencedMediaAssetUploads(workspaceId = workspaceId)
-                val bootstrapEntries = syncLocalStore.buildBootstrapEntries(workspaceId)
+                val bootstrapBatch = syncLocalStore.buildBootstrapPushBatch(workspaceId, deferredGuideOwners)
+                val bootstrapEntries = bootstrapBatch.entries
                 if (bootstrapEntries.length() > 0) {
                     try {
                         syncLocalStore.markReviewHistoryImportPending(workspaceId = workspaceId)
                         hasPendingReviewHistoryImport = true
+                        syncLocalStore.recordDispatchedBootstrapCreates(workspaceId, bootstrapBatch.createOperationIds)
                         val bootstrapPushResponse = remoteService.bootstrapPush(
                             apiBaseUrl = syncSession.apiBaseUrl,
                             authorizationHeader = syncSession.authorizationHeader,
@@ -478,6 +676,10 @@ private suspend fun runBootstrapHydrationWithForkRecovery(
                                 .put("entries", bootstrapEntries)
                         )
                         lastHotCursor = bootstrapPushResponse.bootstrapHotChangeId ?: lastHotCursor
+                        for (index in 0 until bootstrapEntries.length()) {
+                            val entry = bootstrapEntries.getJSONObject(index)
+                            if (entry.getString("entityType") == "card") confirmedCardIds.add(entry.getString("entityId"))
+                        }
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {
@@ -501,6 +703,10 @@ private suspend fun runBootstrapHydrationWithForkRecovery(
                 val preBootstrapHotCursor = lastHotCursor
                 var latestBootstrapHotCursor = bootstrapResponse.bootstrapHotChangeId
                 val appliedBootstrapHotEntityKeys: MutableSet<PendingLocalHotEntityKey> = mutableSetOf()
+                if (hasPendingReviewHistoryImport) {
+                    bootstrapResponse.entries.filter { it.entityType == SyncEntityType.CARD }
+                        .mapTo(confirmedCardIds) { it.entityId }
+                }
                 val applyResult = syncLocalStore.applyBootstrapEntries(workspaceId, bootstrapResponse.entries)
                 skippedBootstrapHotRows = skippedBootstrapHotRows || applyResult.skippedHotRows
                 appliedBootstrapHotEntityKeys += applyResult.appliedHotEntityKeys
@@ -518,6 +724,10 @@ private suspend fun runBootstrapHydrationWithForkRecovery(
                             limit = bootstrapPageLimit
                         )
                     )
+                    if (hasPendingReviewHistoryImport) {
+                        nextPage.entries.filter { it.entityType == SyncEntityType.CARD }
+                            .mapTo(confirmedCardIds) { it.entityId }
+                    }
                     val nextApplyResult = syncLocalStore.applyBootstrapEntries(workspaceId, nextPage.entries)
                     skippedBootstrapHotRows = skippedBootstrapHotRows || nextApplyResult.skippedHotRows
                     appliedBootstrapHotEntityKeys += nextApplyResult.appliedHotEntityKeys
@@ -543,8 +753,9 @@ private suspend fun runBootstrapHydrationWithForkRecovery(
             hasHydratedHotState = skippedBootstrapHotRows.not()
         }
 
-        if (hasHydratedReviewHistory.not()) {
+        if (!syncState.hasHydratedReviewHistory || hasPendingReviewHistoryImport) {
             if (hasPendingReviewHistoryImport || bootstrapResponse?.remoteIsEmpty == true) {
+                if (!hasPendingReviewHistoryImport) syncLocalStore.markReviewHistoryImportPending(workspaceId)
                 val importState = importReviewHistoryWithForkRecovery(
                     cloudSettings = cloudSettings,
                     workspaceId = workspaceId,
@@ -554,11 +765,14 @@ private suspend fun runBootstrapHydrationWithForkRecovery(
                     syncLocalStore = syncLocalStore,
                     startingReviewSequenceId = lastReviewSequenceId,
                     initialRecoveryState = recoveryState,
-                    workspaceForkRecoveryMode = workspaceForkRecoveryMode
+                    workspaceForkRecoveryMode = workspaceForkRecoveryMode,
+                    deferredGuideOwners = deferredGuideOwners,
+                    confirmedCardIds = confirmedCardIds,
+                    retryCardIds = null
                 )
+                pendingHistoryImport = importState.takeIf { it.deferredCardIds.isNotEmpty() }
                 lastReviewSequenceId = importState.lastReviewSequenceId
                 recoveryState = importState.workspaceForkRecoveryState
-                syncLocalStore.markReviewHistoryImportComplete(workspaceId = workspaceId)
             } else {
                 lastReviewSequenceId = pullAndApplyReviewHistoryBatch(
                     cloudSettings = cloudSettings,
@@ -570,15 +784,14 @@ private suspend fun runBootstrapHydrationWithForkRecovery(
                     startingReviewSequenceId = lastReviewSequenceId
                 )
             }
-
-            hasHydratedReviewHistory = true
         }
 
         return BootstrapHydrationState(
             lastHotCursor = lastHotCursor,
             lastReviewSequenceId = lastReviewSequenceId,
             hasHydratedHotState = hasHydratedHotState,
-            hasHydratedReviewHistory = hasHydratedReviewHistory,
+            pendingHistoryImport = pendingHistoryImport,
+            confirmedCardIds = confirmedCardIds,
             hasSkippedBootstrapHotRows = skippedBootstrapHotRows,
             workspaceForkRecoveryState = recoveryState
         )
@@ -594,36 +807,32 @@ private suspend fun importReviewHistoryWithForkRecovery(
     syncLocalStore: SyncLocalStore,
     startingReviewSequenceId: Long,
     initialRecoveryState: WorkspaceForkRecoveryState,
-    workspaceForkRecoveryMode: CloudWorkspaceForkRecoveryMode
+    workspaceForkRecoveryMode: CloudWorkspaceForkRecoveryMode,
+    deferredGuideOwners: Set<String>,
+    confirmedCardIds: Set<String>,
+    retryCardIds: Set<String>?
 ): ReviewHistoryImportState {
     var lastReviewSequenceId = startingReviewSequenceId
     var recoveryState = initialRecoveryState
 
     while (true) {
-        val reviewEvents = syncLocalStore.buildReviewHistoryImportEvents(workspaceId)
-        if (reviewEvents.length() == 0) {
-            return ReviewHistoryImportState(
-                lastReviewSequenceId = lastReviewSequenceId,
-                workspaceForkRecoveryState = recoveryState
-            )
-        }
-
+        val batch = syncLocalStore.buildReviewHistoryImportBatch(workspaceId, confirmedCardIds, deferredGuideOwners, retryCardIds)
         try {
-            val importResponse = remoteService.importReviewHistory(
-                apiBaseUrl = syncSession.apiBaseUrl,
-                authorizationHeader = syncSession.authorizationHeader,
-                workspaceId = workspaceId,
-                body = JSONObject()
-                    .put("installationId", cloudSettings.installationId)
-                    .put("platform", androidClientPlatform)
-                    .put("appVersion", appVersion)
-                    .put("reviewEvents", reviewEvents)
-            )
-            lastReviewSequenceId = importResponse.nextReviewSequenceId ?: lastReviewSequenceId
-            return ReviewHistoryImportState(
-                lastReviewSequenceId = lastReviewSequenceId,
-                workspaceForkRecoveryState = recoveryState
-            )
+            if (batch.events.length() > 0) {
+                val importResponse = remoteService.importReviewHistory(
+                    apiBaseUrl = syncSession.apiBaseUrl,
+                    authorizationHeader = syncSession.authorizationHeader,
+                    workspaceId = workspaceId,
+                    body = JSONObject()
+                        .put("installationId", cloudSettings.installationId)
+                        .put("platform", androidClientPlatform)
+                        .put("appVersion", appVersion)
+                        .put("reviewEvents", batch.events)
+                )
+                lastReviewSequenceId = importResponse.nextReviewSequenceId ?: lastReviewSequenceId
+            }
+            if (batch.deferredCardIds.isEmpty()) syncLocalStore.markReviewHistoryImportComplete(workspaceId)
+            return ReviewHistoryImportState(lastReviewSequenceId, batch.deferredCardIds, recoveryState)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -850,6 +1059,7 @@ private fun formatSyncConflictForMessage(entityType: SyncEntityType?, entityId: 
 private fun buildPushRequest(
     installationId: String,
     outboxEntries: List<PersistedOutboxEntry>,
+    cardAdditionIds: Set<String>,
     appVersion: String
 ): JSONObject {
     return JSONObject()
@@ -868,14 +1078,14 @@ private fun buildPushRequest(
                             .put("action", entry.operation.action.toRemoteValue())
                             .put("clientUpdatedAt", entry.operation.clientUpdatedAt)
                             .apply { if (entry.operation.statusOnly) put("statusOnly", true) }
-                            .put("payload", buildOperationPayload(entry.operation.payload))
+                            .put("payload", buildOperationPayload(entry.operation.payload, entry.operationId in cardAdditionIds))
                     )
                 }
             }
         )
 }
 
-private fun buildOperationPayload(payload: SyncOperationPayload): JSONObject {
+private fun buildOperationPayload(payload: SyncOperationPayload, isUserAddition: Boolean): JSONObject {
     return when (payload) {
         is SyncOperationPayload.Card -> JSONObject()
             .put("cardId", payload.payload.cardId)
@@ -883,7 +1093,9 @@ private fun buildOperationPayload(payload: SyncOperationPayload): JSONObject {
             .put("frontText", payload.payload.frontText)
             .put("backText", payload.payload.backText)
             .put("cardType", payload.payload.cardType)
-            .put("metadata", buildCardMetadataJsonObject(metadata = payload.payload.metadata))
+            .put("metadata", buildCardMetadataJsonObject(
+                metadata = if (isUserAddition) payload.payload.metadata else payload.payload.metadata.copy(creationKind = null)
+            ))
             .put("tags", JSONArray(payload.payload.tags))
             // TODO: Remove legacy effortLevel once the backend wire contract drops it.
             .put("effortLevel", payload.payload.effortLevel)

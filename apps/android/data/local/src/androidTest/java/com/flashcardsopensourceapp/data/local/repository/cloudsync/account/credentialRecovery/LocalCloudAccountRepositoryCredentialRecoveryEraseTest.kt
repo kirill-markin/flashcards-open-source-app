@@ -89,7 +89,8 @@ class LocalCloudAccountRepositoryCredentialRecoveryEraseTest {
                 guestSession = guestSession,
                 guestUpgradeMode = CloudGuestUpgradeMode.MERGE_REQUIRED,
                 selection = CloudWorkspaceLinkSelection.CreateNew(name = null),
-                completion = null
+                completion = null,
+                boundCloudLink = null
             )
         )
         environment.cloudPreferencesStore.saveCloudCredentialRecoveryState(

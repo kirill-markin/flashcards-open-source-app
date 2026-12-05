@@ -25,9 +25,11 @@ const indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState = {
 
 const syncEngineMocks = vi.hoisted(() => ({
   processDueMediaUploadTransfersForWorkspace: vi.fn(),
+  requireSyncCacheOwnerReload: vi.fn((error: Error): never => { throw error; }),
 }));
 
-vi.mock("../../../localDb/sync/cloudSettings", () => ({
+vi.mock("../../../localDb/sync/cloudSettings", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../localDb/sync/cloudSettings")>(),
   loadCloudSettings: vi.fn(async (): Promise<CloudSettings> => ({
     installationId: "installation-1",
     cloudState: "linked",
@@ -132,6 +134,7 @@ function renderSyncEngineHarness(): Readonly<{
       setErrorMessage,
       setTechnicalError,
       indexedDbOpenRecoveryState,
+      requireSyncCacheOwnerReload: syncEngineMocks.requireSyncCacheOwnerReload,
     });
     return null;
   }

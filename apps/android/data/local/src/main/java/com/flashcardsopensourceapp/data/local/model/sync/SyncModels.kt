@@ -1,5 +1,6 @@
 package com.flashcardsopensourceapp.data.local.model.sync
 
+import java.time.Instant
 import com.flashcardsopensourceapp.data.local.model.cards.DeckFilterDefinition
 import com.flashcardsopensourceapp.data.local.model.cards.CardMetadata
 import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
@@ -68,7 +69,9 @@ data class AccountPreferences(
      */
     val productAnalyticsEnabled: Boolean?,
     /** Null is a legacy cache awaiting initialization; network snapshots require a boolean. */
-    val firstReviewOnboardingCompleted: Boolean?
+    val firstReviewOnboardingCompleted: Boolean?,
+    val firstCardAdditionOnboardingCompleted: Boolean?,
+    val firstCardAdditionOnboardingReset: FirstCardAdditionReset?
 ) {
     init {
         require(Regex("^#[0-9A-F]{6}$").matches(accentColor)) {
@@ -76,6 +79,9 @@ data class AccountPreferences(
         }
     }
 }
+
+// An explicit null cutoff is distinct from a legacy response that omits it.
+data class FirstCardAdditionReset(val at: Instant?)
 
 /**
  * Who asked for the analytics value beside it in one `PATCH /v1/me/preferences`.
@@ -111,7 +117,8 @@ data class AccountPreferencesUpdate(
     val productAnalyticsEnabledOrigin: AnalyticsPreferenceWriteOrigin? = null,
     /** The interface language the app displays, as the BCP 47 tag analytics sends as `uiLocale`. */
     val locale: String?,
-    val firstReviewOnboardingCompleted: Boolean?
+    val firstReviewOnboardingCompleted: Boolean?,
+    val firstCardAdditionOnboardingCompleted: Boolean?
 )
 
 /** The app language this install last saved to `PATCH /v1/me/preferences`, and the user it was saved for. */
@@ -127,7 +134,9 @@ fun defaultAccountPreferences(): AccountPreferences {
         followSystemAppearance = false,
         reviewReactionAnimationsEnabled = true,
         productAnalyticsEnabled = null,
-        firstReviewOnboardingCompleted = false
+        firstReviewOnboardingCompleted = false,
+        firstCardAdditionOnboardingCompleted = null,
+        firstCardAdditionOnboardingReset = null
     )
 }
 
@@ -147,7 +156,10 @@ fun applyAccountPreferencesUpdate(
         reviewReactionAnimationsEnabled = update.reviewReactionAnimationsEnabled
             ?: preferences.reviewReactionAnimationsEnabled,
         productAnalyticsEnabled = update.productAnalyticsEnabled ?: preferences.productAnalyticsEnabled,
-        firstReviewOnboardingCompleted = update.firstReviewOnboardingCompleted ?: preferences.firstReviewOnboardingCompleted
+        firstReviewOnboardingCompleted = update.firstReviewOnboardingCompleted ?: preferences.firstReviewOnboardingCompleted,
+        firstCardAdditionOnboardingCompleted = update.firstCardAdditionOnboardingCompleted
+            ?: preferences.firstCardAdditionOnboardingCompleted,
+        firstCardAdditionOnboardingReset = preferences.firstCardAdditionOnboardingReset
     )
 }
 
@@ -291,7 +303,8 @@ data class PersistedOutboxEntry(
     val createdAtMillis: Long,
     val attemptCount: Int,
     val lastError: String,
-    val operation: SyncOperation
+    val operation: SyncOperation,
+    val cardAdditionOwner: String?
 )
 
 enum class AppMetadataStorage {

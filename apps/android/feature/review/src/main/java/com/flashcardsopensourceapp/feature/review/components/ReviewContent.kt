@@ -118,6 +118,8 @@ internal fun ReviewContent(
     ) -> Unit,
     onCreateCard: () -> Unit,
     onCreateCardWithAi: () -> Unit,
+    cardAdditionGuideClearance: Dp,
+    onAiButtonPositioned: (LayoutCoordinates) -> Unit,
     onBrowsePublicDecks: () -> Unit,
     onSwitchToAllCards: () -> Unit,
     reviewImagePreparer: ReviewImagePreparer,
@@ -188,6 +190,8 @@ internal fun ReviewContent(
             selectedFilterTitle = uiState.selectedFilterTitle,
             onCreateCard = onCreateCard,
             onCreateCardWithAi = onCreateCardWithAi,
+            cardAdditionGuideClearance = cardAdditionGuideClearance,
+            onAiButtonPositioned = onAiButtonPositioned,
             onBrowsePublicDecks = onBrowsePublicDecks,
             onSwitchToAllCards = onSwitchToAllCards,
             modifier = modifier.fillMaxSize().padding(contentPadding)

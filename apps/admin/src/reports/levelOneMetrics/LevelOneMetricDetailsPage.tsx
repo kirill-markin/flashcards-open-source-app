@@ -1,6 +1,9 @@
 import type { JSX, ReactNode } from "react";
 import type { AdminAppConfig } from "../../config";
+import { getAnalyticsFilterFieldExplanation } from "../../filters/analyticsFilters";
 import { getAnalyticsAreaPath, type LevelOneMetricDetail } from "../../routing";
+import { FirstLaunchFunnelDetailsPage } from "../firstLaunchFunnel/FirstLaunchFunnelDetailsPage";
+import { firstLaunchFunnelTitle } from "../firstLaunchFunnel/FirstLaunchFunnelSection";
 import { WhoOpenedTheAppBreakdownSections } from "../whoOpenedTheApp/WhoOpenedTheAppBreakdownSections";
 import { WhoOpenedTheAppSection } from "../whoOpenedTheApp/WhoOpenedTheAppSection";
 import { WhoPaidUsBreakdownSections } from "../whoPaidUs/WhoPaidUsBreakdownSections";
@@ -10,8 +13,14 @@ import { WhoStudiedBreakdownSections } from "../whoStudied/WhoStudiedBreakdownSe
 import { WhoStudiedReviewEventSections } from "../whoStudied/WhoStudiedReviewEventSections";
 import { WhoStudiedThresholdSections } from "../whoStudied/WhoStudiedThresholdSections";
 import { LevelOneMetricDetailsHeader } from "./LevelOneMetricDetailsHeader";
-import { LevelOneMetricsFrame, useLevelOneMetricsFilterBar } from "./LevelOneMetricsFrame";
-import type { LevelOneMetricsSelection } from "./levelOneMetricsUrl";
+import {
+  LevelOneMetricsFrame,
+  levelOneMetricsDateRangeFilterBar,
+  levelOneMetricsDetailFilterFields,
+  useLevelOneMetricsFilterBar,
+  type LevelOneMetricsFilterBar,
+} from "./LevelOneMetricsFrame";
+import { buildLevelOneFirstLaunchFilters, type LevelOneMetricsSelection } from "./levelOneMetricsUrl";
 import { reportPeriods } from "./reportPeriod";
 import { useLevelOneMetricsSelection } from "./useLevelOneMetricsSelection";
 
@@ -19,9 +28,18 @@ import { useLevelOneMetricsSelection } from "./useLevelOneMetricsSelection";
 type ChartedLevelOneMetricDetail = Exclude<LevelOneMetricDetail, "who-saw-us">;
 
 const levelOneMetricDetailLabels: Readonly<Record<ChartedLevelOneMetricDetail, string>> = {
+  "first-launch": firstLaunchFunnelTitle,
   "who-opened-the-app": "Who opened the app",
   "who-studied": "Who studied",
   "who-paid-us": "Who paid us",
+};
+
+const firstLaunchFilterBar: LevelOneMetricsFilterBar = {
+  ...levelOneMetricsDateRangeFilterBar,
+  fields: ["dateRange", "comparisonDateRange", "eventPlatforms"],
+  dateRangeExplanation: getAnalyticsFilterFieldExplanation("journeys", "dateRange"),
+  title: "Filters",
+  resetAllLabel: "Reset the First launch filters",
 };
 
 type LevelOneMetricDetailsPageProps<Metric extends LevelOneMetricDetail> = Readonly<{
@@ -38,6 +56,15 @@ function renderMetricSections(
   selection: LevelOneMetricsSelection,
 ): JSX.Element {
   switch (props.metric) {
+    case "first-launch":
+      return (
+        <FirstLaunchFunnelDetailsPage
+          config={props.config}
+          filters={buildLevelOneFirstLaunchFilters(selection)}
+          isRangeLoading={false}
+          onTerminalAdminError={props.onTerminalAdminError}
+        />
+      );
     case "who-opened-the-app":
       return (
         <>
@@ -124,7 +151,13 @@ function ChartedLevelOneMetricDetailsPage(
   props: LevelOneMetricDetailsPageProps<ChartedLevelOneMetricDetail>,
 ): JSX.Element {
   const selectionState = useLevelOneMetricsSelection(props.config, props.onTerminalAdminError);
-  const filterBar = useLevelOneMetricsFilterBar(props.config, selectionState.selection.dateRange, props.onTerminalAdminError);
+  const filterBar = useLevelOneMetricsFilterBar(
+    props.config,
+    selectionState.selection.dateRange,
+    null,
+    props.metric === "first-launch" ? firstLaunchFilterBar.fields : levelOneMetricsDetailFilterFields,
+    props.onTerminalAdminError,
+  );
 
   return (
     <>
@@ -139,11 +172,13 @@ function ChartedLevelOneMetricDetailsPage(
 
       <LevelOneMetricsFrame
         selectionState={selectionState}
-        filterBar={filterBar}
-        groupByPeriods={reportPeriods}
+        filterBar={props.metric === "first-launch" ? firstLaunchFilterBar : filterBar}
+        groupByPeriods={props.metric === "first-launch" ? null : reportPeriods}
         onNavigate={props.onNavigate}
         renderCharts={(selection) => (
-          <div className="level-1-metrics-grid">{renderMetricSections(props, selection)}</div>
+          props.metric === "first-launch"
+            ? renderMetricSections(props, selection)
+            : <div className="level-1-metrics-grid">{renderMetricSections(props, selection)}</div>
         )}
       />
     </>

@@ -68,7 +68,8 @@ import com.flashcardsopensourceapp.feature.review.reaction.prepareReviewReaction
 import com.flashcardsopensourceapp.feature.review.reaction.reviewReactionMotionModeFromAnimatorSettings
 import com.flashcardsopensourceapp.feature.review.reaction.reviewReactionRatingToPrepare
 import com.flashcardsopensourceapp.feature.review.reaction.stopReviewReactionSlots
-import com.flashcardsopensourceapp.feature.review.onboarding.FirstReviewOnboardingOverlay
+import com.flashcardsopensourceapp.feature.review.onboarding.ReviewOnboardingGuide
+import com.flashcardsopensourceapp.feature.review.onboarding.ReviewOnboardingOverlay
 import com.flashcardsopensourceapp.feature.review.reaction.ReviewReactionMotionMode
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
@@ -84,7 +85,8 @@ fun ReviewRoute(
     reviewReactionLottieConfigurationStore: ReviewReactionLottieConfigurationStore,
     reviewReactionAnimationsEnabled: Boolean,
     firstReviewOnboardingCompleted: Boolean?,
-    isFirstReviewOnboardingSurfaceAvailable: Boolean,
+    firstCardAdditionOnboardingCompleted: Boolean?,
+    isOnboardingSurfaceAvailable: Boolean,
     observability: AppObservability,
     onSelectFilter: (String, ReviewFilter, ReviewFilter) -> Unit,
     onOpenPreview: () -> Unit,
@@ -181,7 +183,26 @@ fun ReviewRoute(
     var guideBounds by remember(workspaceId, uiState.preparedCurrentCard?.card?.cardId, uiState.isAnswerVisible) {
         mutableStateOf<Rect?>(null)
     }
+    var cardAdditionGuideTarget by remember(workspaceId, uiState.selectedFilter, uiState.emptyState != null) {
+        mutableStateOf<LayoutCoordinates?>(null)
+    }
+    var cardAdditionGuideBounds by remember(workspaceId, uiState.selectedFilter, uiState.emptyState != null) {
+        mutableStateOf<Rect?>(null)
+    }
     var guideViewport by remember { mutableStateOf(Size.Zero) }
+
+    fun updateCardAdditionGuideBounds() {
+        val root = guideRoot
+        val target = cardAdditionGuideTarget
+        cardAdditionGuideBounds = if (root != null && target != null && root.isAttached && target.isAttached) {
+            val clipped = root.localBoundingBoxOf(target, clipBounds = true)
+            val bounds = root.localBoundingBoxOf(target, clipBounds = false)
+            bounds.takeIf { it == clipped && it.width > 0f && it.height > 0f }
+        } else {
+            null
+        }
+    }
+
     fun updateGuideBounds() {
         val root = guideRoot
         val target = guideTarget
@@ -531,6 +552,10 @@ fun ReviewRoute(
     val isEmptyFilterPending = uiState.preparedCurrentCard == null &&
         (uiState.isRequestedFilterSessionPending ||
             appliedFilterTitle?.let { isAppliedReviewFilterTitleCurrent(applied = it, uiState = uiState) } == true)
+    val showsCardAdditionGuide = firstCardAdditionOnboardingCompleted == false &&
+        uiState.preparedCurrentCard == null && uiState.emptyState != null && !isEmptyFilterPending &&
+        workspaceId != null && uiState.sessionWorkspaceId == workspaceId
+    val cardAdditionGuideClearance = if (showsCardAdditionGuide && uiState.emptyState?.allCardsDueCount == 0) 56.dp else 0.dp
 
     Scaffold(
         topBar = {
@@ -572,6 +597,7 @@ fun ReviewRoute(
                     guideRoot = coordinates
                     guideViewport = Size(coordinates.size.width.toFloat(), coordinates.size.height.toFloat())
                     updateGuideBounds()
+                    updateCardAdditionGuideBounds()
                 }
                 .pointerInput(Unit) {
                     awaitEachGesture {
@@ -601,6 +627,11 @@ fun ReviewRoute(
                 onOpenCurrentCardWithAi = onOpenCurrentCardWithAi,
                 onCreateCard = onCreateCard,
                 onCreateCardWithAi = onCreateCardWithAi,
+                cardAdditionGuideClearance = cardAdditionGuideClearance,
+                onAiButtonPositioned = { coordinates ->
+                    cardAdditionGuideTarget = coordinates
+                    updateCardAdditionGuideBounds()
+                },
                 onBrowsePublicDecks = onBrowsePublicDecks,
                 onSwitchToAllCards = {
                     uiState.sessionWorkspaceId?.let { openingWorkspaceId ->
@@ -704,20 +735,41 @@ fun ReviewRoute(
                 )
             }
 
-            val targetBounds = guideBounds
-            if (firstReviewOnboardingCompleted == false && !isLoading &&
-                uiState.preparedCurrentCard != null && !isReviewSurfaceBusy &&
-                isFirstReviewOnboardingSurfaceAvailable && hasWindowFocus &&
-                lifecycleState == androidx.lifecycle.Lifecycle.State.RESUMED &&
-                guideTarget?.isAttached == true && targetBounds != null
+            if (!isLoading && !isReviewSurfaceBusy && isOnboardingSurfaceAvailable && hasWindowFocus &&
+                lifecycleState == androidx.lifecycle.Lifecycle.State.RESUMED
             ) {
-                FirstReviewOnboardingOverlay(
-                    target = targetBounds,
-                    viewport = guideViewport,
-                    availableTop = with(LocalDensity.current) { (innerPadding.calculateTopPadding() + 8.dp).toPx() },
-                    animationsEnabled = reviewReactionMotionMode == ReviewReactionMotionMode.STANDARD,
-                    modifier = Modifier.matchParentSize()
-                )
+                val guide = when {
+                    firstReviewOnboardingCompleted == false && uiState.preparedCurrentCard != null &&
+                        guideTarget?.isAttached == true -> ReviewOnboardingGuide.FIRST_REVIEW
+
+                    showsCardAdditionGuide && cardAdditionGuideTarget?.isAttached == true ->
+                        ReviewOnboardingGuide.FIRST_CARD_ADDITION
+
+                    else -> null
+                }
+                val bounds = when (guide) {
+                    ReviewOnboardingGuide.FIRST_REVIEW -> guideBounds
+                    ReviewOnboardingGuide.FIRST_CARD_ADDITION -> cardAdditionGuideBounds
+                    null -> null
+                }
+                if (guide != null && bounds != null) {
+                    val availableTop = with(LocalDensity.current) {
+                        val contentTop = (innerPadding.calculateTopPadding() + 8.dp).toPx()
+                        if (guide == ReviewOnboardingGuide.FIRST_CARD_ADDITION) {
+                            maxOf(contentTop, bounds.top - cardAdditionGuideClearance.toPx())
+                        } else {
+                            contentTop
+                        }
+                    }
+                    ReviewOnboardingOverlay(
+                        guide = guide,
+                        target = bounds,
+                        viewport = guideViewport,
+                        availableTop = availableTop,
+                        animationsEnabled = reviewReactionMotionMode == ReviewReactionMotionMode.STANDARD,
+                        modifier = Modifier.matchParentSize()
+                    )
+                }
             }
 
             ReviewReactionOverlay(

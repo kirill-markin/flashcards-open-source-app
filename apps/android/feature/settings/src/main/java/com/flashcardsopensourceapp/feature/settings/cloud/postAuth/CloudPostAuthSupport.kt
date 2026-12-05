@@ -10,7 +10,8 @@ import com.flashcardsopensourceapp.feature.settings.SettingsStringResolver
 import com.flashcardsopensourceapp.feature.settings.cloud.signIn.CloudSignInDraftState
 
 internal sealed interface CloudPostAuthRetryAction {
-    data class RestoreAcceptedSocialSignIn(val attemptId: String) : CloudPostAuthRetryAction
+    data class RestoreAcceptedSignIn(val attemptId: String?) : CloudPostAuthRetryAction
+    data object SignInAgain : CloudPostAuthRetryAction
 
     data class CompleteCloudLink(
         val authAttemptId: Long,
@@ -53,9 +54,12 @@ internal fun resolveCloudPostAuthFailureAction(
     draft: CloudSignInDraftState
 ): CloudPostAuthFailureAction? {
     return when {
-        draft.retryAction is CloudPostAuthRetryAction.RefreshGuestUpgradeWorkspaces -> null
+        draft.retryAction == CloudPostAuthRetryAction.SignInAgain -> null
+        draft.retryAction is CloudPostAuthRetryAction.RefreshGuestUpgradeWorkspaces ||
+            draft.linkContext?.boundSourceRecovery != null -> null
         draft.postAuthResetAllowed -> CloudPostAuthFailureAction.RESET_INVALID_RECOVERY
         draft.linkContext?.postAuthRoute == CloudWorkspacePostAuthRoute.NONE &&
+            (draft.linkContext.guestUpgradeMode == null || draft.retryAction is CloudPostAuthRetryAction.SyncOnly) &&
             draft.postAuthRecoveryBlocked.not() -> CloudPostAuthFailureAction.LOGOUT
         else -> null
     }

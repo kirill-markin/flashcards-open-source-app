@@ -30,7 +30,15 @@ export function renderMeaningfulActivityFrame(
     .call(d3.axisLeft(y).tickValues(yTickValues).tickFormat((value) => formatValue(Number(value))));
   group.append("g").attr("class", "axis").attr("transform", `translate(0,${innerHeight})`)
     .call(d3.axisBottom(x).tickValues(createTickDates(dates)).tickFormat(formatTick))
-    .call((axis) => axis.selectAll("text").attr("transform", "rotate(-32)").style("text-anchor", "end").attr("dy", "0.3em"));
+    .call((axis) => axis.selectAll<SVGTextElement, string>("text")
+      .attr("transform", "rotate(-32)").style("text-anchor", "end").attr("dy", "0.3em")
+      .each(function(key) {
+        const lines = formatTick(key).split("\n");
+        if (lines.length > 1) {
+          d3.select(this).text("").selectAll("tspan").data(lines).join("tspan")
+            .attr("x", 0).attr("dy", (_line, index) => index === 0 ? 0 : "1.1em").text((line) => line);
+        }
+      }));
   group.append("text").attr("class", "axis-label").attr("transform", "rotate(-90)")
     .attr("x", -innerHeight / 2).attr("y", -48).attr("text-anchor", "middle").text(yLabel);
   group.append("text").attr("class", "axis-label").attr("x", innerWidth / 2)
@@ -44,12 +52,12 @@ export function renderMeaningfulActivityHitTargets(
   getLabel: (date: string) => string,
   getTooltipHtml: (date: string) => string,
   tooltipHandlers: ChartTooltipHandlers,
-): void {
+): d3.Selection<SVGRectElement, string, SVGGElement, unknown> {
   const showFocusedTooltip = function(this: SVGRectElement, _event: FocusEvent, date: string): void {
     const bounds = this.getBoundingClientRect();
     tooltipHandlers.showTooltip(getTooltipHtml(date), bounds.left, bounds.top);
   };
-  frame.group.selectAll<SVGRectElement, string>(".activity-chart-hit").data(dates).join("rect")
+  return frame.group.selectAll<SVGRectElement, string>(".activity-chart-hit").data(dates).join("rect")
     .attr("class", "activity-chart-hit")
     .attr("x", (date) => frame.x(date) ?? 0).attr("y", 0)
     .attr("width", frame.x.bandwidth()).attr("height", frame.innerHeight)

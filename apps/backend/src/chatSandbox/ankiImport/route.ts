@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Context } from "hono";
 import { completeServerCardAdditionOnboardingInExecutor } from "../../cards/additionOnboarding";
-import { insertImportedCardInExecutor } from "../../cards/mutations";
+import { insertImportedCardInExecutor } from "../../cards/snapshotWrites";
 import { getActiveChatRunClientDeviceWithExecutor } from "../../chat/runs";
 import {
   ChatRunClaimBusyError,

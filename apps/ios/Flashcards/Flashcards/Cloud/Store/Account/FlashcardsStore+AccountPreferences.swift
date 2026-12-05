@@ -1219,10 +1219,6 @@ extension FlashcardsStore {
     }
 
     private func linkedCloudSessionForAccountContextRefresh() async throws -> CloudLinkedSession {
-        if try self.markLinkedCredentialRecoveryForMissingCredentialsIfNeeded(detectedAt: Date()) {
-            try self.throwIfCloudCredentialRecoveryRequired()
-        }
-
         return try await self.withStoredAuthenticatedCredentials { credentials, configuration in
             let cloudSettings = try requireCloudSettings(cloudSettings: self.cloudSettings)
             guard cloudSettings.cloudState == .linked else {
@@ -1250,7 +1246,8 @@ extension FlashcardsStore {
     }
 
     private func guestCloudSessionForAccountContextRefresh() throws -> CloudLinkedSession {
-        if try self.markCloudCredentialRecoveryForMissingPersistedCredentialsIfNeeded(detectedAt: Date()) {
+        let cloudSettings = try requireCloudSettings(cloudSettings: self.cloudSettings)
+        if try self.markGuestCredentialRecoveryForMissingSessionIfNeeded(cloudSettings: cloudSettings, detectedAt: Date()) {
             try self.throwIfCloudCredentialRecoveryRequired()
         }
         guard let storedGuestSession = try self.loadUsableGuestSessionForCurrentConfiguration() else {

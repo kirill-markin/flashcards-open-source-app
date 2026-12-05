@@ -308,6 +308,7 @@ struct ReviewView: View {
                        CGRect(origin: .zero, size: geometry.size).contains(target) {
                         ReviewOnboardingOverlay(
                             target: target, size: geometry.size,
+                            arrowTop: guideTarget == .createWithAI ? max(0, target.minY - self.cardAdditionGuideClearance) : 0,
                             accent: self.store.displayedAccountAccentColor(colorScheme: self.colorScheme),
                             animates: self.reduceMotion == false && self.isLowPowerModeEnabled == false
                         )
@@ -1430,6 +1431,10 @@ struct ReviewView: View {
         )
     }
 
+    private var cardAdditionGuideClearance: CGFloat {
+        self.visibleOnboardingTarget == .createWithAI && self.reviewEmptyWorkspaceDueCount == nil ? 60 : 0
+    }
+
     private var emptyStateView: some View {
         ScrollView {
             ContentUnavailableView {
@@ -1487,6 +1492,7 @@ struct ReviewView: View {
                     }
                 }
                 .frame(maxWidth: 360)
+                .padding(.top, self.cardAdditionGuideClearance)
             }
             .frame(maxWidth: .infinity)
             .macToolbarScrollSurface("review")

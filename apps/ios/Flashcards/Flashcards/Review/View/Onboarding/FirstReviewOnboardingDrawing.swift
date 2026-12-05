@@ -124,19 +124,20 @@ private func firstReviewOutlineTransform(
 private let firstReviewArrowInset: CGFloat = 10
 
 private func firstReviewArrowMarks(
-    apex: CGPoint, size: CGSize, wide: Bool, wobble: CGFloat, random: inout FirstReviewPencilRandom
+    apex: CGPoint, size: CGSize, wide: Bool, wobble: CGFloat, arrowInset: CGFloat, scale: CGFloat,
+    random: inout FirstReviewPencilRandom
 ) -> [FirstReviewPencilMark] {
-    let tailY = max(firstReviewArrowInset + 7, apex.y - 94)
-    let tailX = min(size.width - 25, apex.x + (wide ? 53 : 96))
-    let bendX = max(15, apex.x - (wide ? 28 : 16))
+    let tailY = max(arrowInset + 7, apex.y - 94 * scale)
+    let tailX = min(size.width - 25, apex.x + (wide ? 53 : 96) * scale)
+    let bendX = max(15, apex.x - (wide ? 28 : 16) * scale)
     let arrow = sampleFirstReviewCubic(
-        CGPoint(x: tailX, y: tailY+wobble), CGPoint(x: bendX+wobble, y: max(firstReviewArrowInset, tailY-7)),
-        CGPoint(x: apex.x, y: max(firstReviewArrowInset, apex.y-33)), apex
+        CGPoint(x: tailX, y: tailY+wobble), CGPoint(x: bendX+wobble, y: max(arrowInset, tailY-7)),
+        CGPoint(x: apex.x, y: max(arrowInset, apex.y-33*scale)), apex
     )
     var marks = firstReviewPencilMarks(points: arrow, apex: apex, random: &random)
     for side in [CGFloat(-1), CGFloat(1)] {
         let angle: CGFloat = side == -1 ? 0.61 : 0.635
-        let length: CGFloat = side == -1 ? 26 : 26-wobble*0.4
+        let length = (side == -1 ? 26 : 26-wobble*0.4) * scale
         let leg = CGPoint(x: apex.x+side*length*sin(angle), y: apex.y-length*cos(angle))
         marks += firstReviewPencilMarks(points: sampleFirstReviewCubic(leg, leg, apex, apex), apex: apex, random: &random)
     }
@@ -144,7 +145,7 @@ private func firstReviewArrowMarks(
 }
 
 func makeFirstReviewOnboardingDrawing(
-    target: CGRect, size: CGSize, frame: Int
+    target: CGRect, size: CGSize, frame: Int, arrowTop: CGFloat = 0
 ) -> [FirstReviewPencilMark] {
     var random = FirstReviewPencilRandom(bits: frame == 0 ? 7823 : 48191)
     let wobble: CGFloat = frame == 0 ? 0 : 1.5
@@ -163,15 +164,22 @@ func makeFirstReviewOnboardingDrawing(
     let ringDabs = marks.map(firstReviewPencilMarkBounds).filter { $0.minX <= tipX && $0.maxX >= tipX }
     guard let ringDabTop = ringDabs.map(\.minY).min() else { return marks }
     let ringEdge = ringDabTop - firstReviewPencilContrastWidth / 2
+    let arrowInset = arrowTop + firstReviewArrowInset
+    let scale = arrowTop == 0 ? 1 : min(1, (ringEdge - arrowInset) / 55)
+    let minimumArrowHeight = max(18, 26 * scale)
+    guard ringEdge > arrowInset + minimumArrowHeight else { return marks }
     // The tip's dabs and contrast rim reach below the apex; a probe on a copy of the random
     // stream measures that reach so the final tip's visible edge meets the ring's edge.
     var probeRandom = random
     let probe = firstReviewArrowMarks(
-        apex: CGPoint(x: tipX, y: ringEdge), size: size, wide: wide, wobble: wobble, random: &probeRandom
+        apex: CGPoint(x: tipX, y: ringEdge), size: size, wide: wide, wobble: wobble,
+        arrowInset: arrowInset, scale: scale, random: &probeRandom
     )
     let tipReach = firstReviewPencilMarksBounds(probe).maxY + firstReviewPencilContrastWidth / 2 - ringEdge
     let apex = CGPoint(x: tipX, y: ringEdge - tipReach)
-    guard apex.y > firstReviewArrowInset + 26 else { return marks }
-    marks += firstReviewArrowMarks(apex: apex, size: size, wide: wide, wobble: wobble, random: &random)
+    guard apex.y > arrowInset + minimumArrowHeight else { return marks }
+    marks += firstReviewArrowMarks(
+        apex: apex, size: size, wide: wide, wobble: wobble, arrowInset: arrowInset, scale: scale, random: &random
+    )
     return marks
 }

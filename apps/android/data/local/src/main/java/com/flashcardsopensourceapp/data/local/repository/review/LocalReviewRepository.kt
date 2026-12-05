@@ -809,20 +809,19 @@ class LocalReviewRepository(
                     reviewedAtMillis = reviewedAtMillis
                 )
 
-                database.cardDao().updateCard(
-                    card = card.copy(
-                        dueAtMillis = schedule.dueAtMillis,
-                        updatedAtMillis = reviewedAtMillis,
-                        reps = schedule.reps,
-                        lapses = schedule.lapses,
-                        fsrsCardState = schedule.fsrsCardState,
-                        fsrsStepIndex = schedule.fsrsStepIndex,
-                        fsrsStability = schedule.fsrsStability,
-                        fsrsDifficulty = schedule.fsrsDifficulty,
-                        fsrsLastReviewedAtMillis = schedule.fsrsLastReviewedAtMillis,
-                        fsrsScheduledDays = schedule.fsrsScheduledDays
-                    )
+                val reviewedCard = card.copy(
+                    dueAtMillis = schedule.dueAtMillis,
+                    updatedAtMillis = syncLocalStore.nextCardMutationTime(card, reviewedAtMillis),
+                    reps = schedule.reps,
+                    lapses = schedule.lapses,
+                    fsrsCardState = schedule.fsrsCardState,
+                    fsrsStepIndex = schedule.fsrsStepIndex,
+                    fsrsStability = schedule.fsrsStability,
+                    fsrsDifficulty = schedule.fsrsDifficulty,
+                    fsrsLastReviewedAtMillis = schedule.fsrsLastReviewedAtMillis,
+                    fsrsScheduledDays = schedule.fsrsScheduledDays
                 )
+                database.cardDao().updateCard(card = reviewedCard)
                 val reviewLog: ReviewLogEntity = ReviewLogEntity(
                     reviewLogId = UUID.randomUUID().toString(),
                     workspaceId = card.workspaceId,
@@ -841,23 +840,13 @@ class LocalReviewRepository(
                 )
                 syncLocalStore.enqueueReviewEventAppend(reviewLog)
                 syncLocalStore.enqueueCardUpsert(
-                    card = card.copy(
-                        dueAtMillis = schedule.dueAtMillis,
-                        updatedAtMillis = reviewedAtMillis,
-                        reps = schedule.reps,
-                        lapses = schedule.lapses,
-                        fsrsCardState = schedule.fsrsCardState,
-                        fsrsStepIndex = schedule.fsrsStepIndex,
-                        fsrsStability = schedule.fsrsStability,
-                        fsrsDifficulty = schedule.fsrsDifficulty,
-                        fsrsLastReviewedAtMillis = schedule.fsrsLastReviewedAtMillis,
-                        fsrsScheduledDays = schedule.fsrsScheduledDays
-                    ),
+                    card = reviewedCard,
                     tags = cardSummary.tags,
                     affectsReviewSchedule = true,
                     status = null,
                     statusOnly = false,
-                    reviewScheduleCardDelta = 0
+                    reviewScheduleCardDelta = 0,
+                    cardAdditionOwner = null
                 )
                 reviewLog
             }

@@ -8,6 +8,8 @@ import {
 } from "../adminApi";
 import type { CatalogInstallPlacement } from "../reports/catalogInstallFunnel/query";
 import type { AnalyticsArea } from "../routing";
+import { defaultSiteVisitorFilterState, type AnalyticsDateRange, type SiteVisitorFilterState, type SiteDeviceCategory, type SiteSource } from "../../../backend/src/levelOneReports/reportFilters";
+export { defaultSiteVisitorFilterState, siteDeviceCategories, siteSources, type AnalyticsDateRange, type SiteVisitorFilterState, type SiteDeviceCategory, type SiteSource } from "../../../backend/src/levelOneReports/reportFilters";
 
 // The one filter vocabulary every analytics area shares. It is declarative on purpose: it names the
 // fields, their defaults, where each one applies and how each one reads to a human, and nothing here
@@ -22,20 +24,6 @@ import type { AnalyticsArea } from "../routing";
 // How much of a version UUID the deck-version filter's summary shows to tell two picked versions of
 // one deck apart.
 export const deckVersionDiscriminatorLength = 8;
-
-// The marketing site's acquisition vocabulary, as `productAnalyticsSiteDeviceCategories` and
-// `productAnalyticsSiteSources` in `apps/backend/src/productAnalytics/catalog.ts` declare it. The
-// catalog click fields read it too, off the site's `catalog_install_clicked`.
-export const siteDeviceCategories = ["desktop", "mobile", "tablet", "unknown"] as const;
-export const siteSources = ["direct", "search", "social", "ai_assistant", "referral", "internal", "unknown"] as const;
-
-export type SiteDeviceCategory = (typeof siteDeviceCategories)[number];
-export type SiteSource = (typeof siteSources)[number];
-
-export type AnalyticsDateRange = Readonly<{
-  from: string;
-  to: string;
-}>;
 
 // The event types a per-user threshold can be set on. Each one is a product event every area can
 // count per user, which is what makes a "users with at least N of them" question answerable.
@@ -132,20 +120,6 @@ export type AnalyticsFilterState = Readonly<{
   appStoreDevices: ReadonlyArray<string>;
   appStoreSourceTypes: ReadonlyArray<string>;
 }>;
-
-/** The fields that narrow marketing-site visitors by a value of their first page view. */
-export type SiteVisitorFilterState = Pick<
-  AnalyticsFilterState,
-  "siteDeviceCategories" | "siteSources" | "siteCountries" | "siteBrowserLanguages" | "sitePageKinds"
->;
-
-export const defaultSiteVisitorFilterState: SiteVisitorFilterState = {
-  siteDeviceCategories: [],
-  siteSources: [],
-  siteCountries: [],
-  siteBrowserLanguages: [],
-  sitePageKinds: [],
-};
 
 /** The fields that narrow Apple's detailed App Store product page rows by a value Apple reports on them. */
 export type AppStoreProductPageFilterState = Pick<
@@ -321,12 +295,9 @@ const userScopedAnalyticsFilterFields: ReadonlyArray<AnalyticsFilterField> = ana
 // on screen beside its own two controls.
 const aiUsageAnalyticsFilterFields: ReadonlyArray<AnalyticsFilterField> = ["dateRange"];
 
-// `level-1-metrics` offers the date range and the platform, which every chart there can answer, and
-// the device class and app version, which only the app open and study charts can; how each one reads
-// them is the explanation below. The Who saw us dataset pages draw one source that is a platform already, so they
-// offer `whoSawUsDatasetAnalyticsFilterFields` instead, and the Web engaged page
-// `webEngagedAnalyticsFilterFields`.
-const levelOneMetricsAnalyticsFilterFields: ReadonlyArray<AnalyticsFilterField> = ["dateRange", "eventPlatforms", "eventDeviceTypes", "appVersions"];
+const levelOneMetricsAnalyticsFilterFields: ReadonlyArray<AnalyticsFilterField> = [
+  "dateRange", "comparisonDateRange", "eventPlatforms", "eventDeviceTypes", "appVersions",
+];
 
 export const whoSawUsDatasetAnalyticsFilterFields: ReadonlyArray<AnalyticsFilterField> = ["dateRange"];
 
@@ -582,8 +553,10 @@ const levelOneMetricsAnalyticsFilterFieldExplanations: Readonly<
 > = {
   dateRange:
     "Shows only the UTC calendar days inside this range, both ends included. Website days come from page views and store days from the App Store and Google Play daily reports, so All time starts on the earliest day any of them has data.",
+  comparisonDateRange:
+    "Counts a second date range with the same filters. First launch compares matching funnel steps. Time charts pair the first bucket in each range, then the second, and so on. Edge buckets contain only the selected days.",
   eventPlatforms:
-    "Who opened the app and Who studied count a person on a day only for an app open or answered review on a platform you pick, with Unresolved for one that carries no resolved device; new vs returning still reads their first use on any platform. Who paid us keeps the payments and cancellations of the matching stores: Apple for iOS, Google Play for Android and Stripe for web. Who saw us draws Web engaged for web, App Store for iOS and Google Play for Android, and Agent API or Unresolved adds no payment and no Who saw us series.",
+    "First launch uses the platform of the first launch, which can be iOS, Android or web. Who opened the app and Who studied count a person on a day only for an app open or answered review on a platform you pick, with Unresolved for one that carries no resolved device; new vs returning still reads their first use on any platform. Who paid us keeps the payments and cancellations of the matching stores: Apple for iOS, Google Play for Android and Stripe for web. Who saw us draws Web engaged for web, App Store for iOS and Google Play for Android, and Agent API or Unresolved adds no payment and no Who saw us series.",
 };
 
 const analyticsFilterFieldExplanationOverridesByArea: Readonly<

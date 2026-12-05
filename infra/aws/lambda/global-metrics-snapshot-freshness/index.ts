@@ -127,11 +127,8 @@ function calculateSnapshotAgeHours(lastModifiedUtc: Date, nowUtc: Date): number 
 
 export async function handler(): Promise<FreshnessCheckResult> {
   const config = loadFreshnessCheckerConfig();
-  const modifiedTimes = await Promise.all([
-    loadSnapshotLastModifiedUtc(config),
-    loadSnapshotLastModifiedUtc({ ...config, objectKey: `${config.objectKey}.v3` }),
-  ]);
-  // Monitor the older object so a successful write of either version cannot hide the other's failure.
+  const objectKeys = [config.objectKey, `${config.objectKey}.v3`, getRequiredEnv("LEVEL_ONE_DASHBOARD_S3_OBJECT_KEY")];
+  const modifiedTimes = await Promise.all(objectKeys.map((objectKey) => loadSnapshotLastModifiedUtc({ ...config, objectKey })));
   const lastModifiedUtc = new Date(Math.min(...modifiedTimes.map((date) => date.getTime())));
   const snapshotAgeHours = calculateSnapshotAgeHours(lastModifiedUtc, new Date());
 
@@ -142,7 +139,7 @@ export async function handler(): Promise<FreshnessCheckResult> {
     action: "global_metrics_snapshot_freshness_checked",
     bucketName: config.bucketName,
     objectKey: config.objectKey,
-    checkedObjectKeys: [config.objectKey, `${config.objectKey}.v3`],
+    checkedObjectKeys: objectKeys,
     lastModifiedUtc: toIsoTimestamp(lastModifiedUtc),
     snapshotAgeHours,
     maxAgeHours: config.maxAgeHours,

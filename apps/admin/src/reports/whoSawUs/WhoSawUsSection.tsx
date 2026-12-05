@@ -1,15 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
+import { useCallback, useMemo, type JSX, type ReactNode } from "react";
 import * as d3 from "d3";
 import { productEventDeviceTypes, type ProductEventDeviceType, type ReviewEventPlatform } from "../../adminApi";
-import { ChartAreaWithNote } from "../../charts/ChartAreaWithNote";
 import { ChartColorKey } from "../../charts/ChartLegends";
-import { ChartLoadingPlaceholder } from "../../charts/ChartLoadingPlaceholder";
-import { ChartNotesKey } from "../../charts/ChartNotesKey";
-import { ChartTooltip, useChartTooltip } from "../../charts/ChartTooltip";
-import { buildInProgressChartNote, placeChartNotes, type ChartNote, type PlacedChartNote } from "../../charts/chartNotes";
-import { chartWidth, createTickDates, stackedChartHeight, type MatrixChartEntry } from "../../charts/chartPrimitives";
-import { renderWhoSawUsChart } from "../../charts/chartRenderers";
+import { buildInProgressChartNote, placeChartNotes, type ChartNote } from "../../charts/chartNotes";
 import { escapeHtml, formatGeneratedAt } from "../../charts/formatting";
+import type { ReportBucketRange } from "../../charts/reportBucketChart";
 import type { AdminAppConfig } from "../../config";
 import { ExplanationTip } from "../../explanations/ExplanationTip";
 import type { AnalyticsDateRange, SiteVisitorFilterState } from "../../filters/analyticsFilters";
@@ -18,20 +13,15 @@ import {
   LevelOneMetricDetailsButton,
   type LevelOneMetricDetailsLink,
 } from "../levelOneMetrics/LevelOneMetricDetailsLink";
-import {
-  findInProgressBucketKey,
-  formatReportBucketTick,
-  formatReportBucketTitle,
-  reportPeriodAxisLabels,
-  type ReportPeriod,
-} from "../levelOneMetrics/reportPeriod";
+import { ReportBucketChart } from "../levelOneMetrics/ReportBucketChart";
+import type { ReportPeriod } from "../levelOneMetrics/reportPeriod";
+import { useReportRange } from "../levelOneMetrics/useReportRange";
 import { engagedRuleSwitchLabel, pageReadEngagementChartNote } from "./engagedVisitorsQuery";
 import {
   loadWhoSawUsReport,
   webDataStartChartNote,
   whoSawUsSeriesKeys,
   whoSawUsStoreSeriesKeys,
-  type WhoSawUsBucket,
   type WhoSawUsReport,
   type WhoSawUsSeriesKey,
   type WhoSawUsStoreSeriesKey,
@@ -79,76 +69,6 @@ function buildSeriesChartNotes(seriesKey: WhoSawUsSeriesKey, today: string): Rea
 
 const numberFormatter = d3.format(",");
 
-type LoadState =
-  | Readonly<{ status: "loading" }>
-  | Readonly<{ status: "error"; message: string }>
-  | Readonly<{ status: "ready"; report: WhoSawUsReport }>;
-
-type WhoSawUsChartModel = Readonly<{
-  period: ReportPeriod;
-  seriesKeys: ReadonlyArray<WhoSawUsSeriesKey>;
-  keys: ReadonlyArray<string>;
-  tickKeys: ReadonlyArray<string>;
-  matrix: ReadonlyArray<MatrixChartEntry>;
-  bucketByKey: ReadonlyMap<string, WhoSawUsBucket>;
-  peakTotal: number;
-  storeFreshnessByKey: ReadonlyMap<string, StoreFreshness>;
-  inProgressKey: string | null;
-  notes: ReadonlyArray<PlacedChartNote>;
-}>;
-
-type StoreFreshness = Readonly<Record<WhoSawUsStoreSeriesKey, BarFreshness>>;
-
-function findStoreSeriesKey(key: WhoSawUsSeriesKey): WhoSawUsStoreSeriesKey | undefined {
-  return whoSawUsStoreSeriesKeys.find((candidate) => candidate === key);
-}
-
-function getSeriesKey(key: string): WhoSawUsSeriesKey {
-  const seriesKey = whoSawUsSeriesKeys.find((candidate) => candidate === key);
-  if (seriesKey === undefined) {
-    throw new Error(`Unsupported Who saw us series key: ${key}`);
-  }
-
-  return seriesKey;
-}
-
-function getBucketTotal(entry: WhoSawUsBucket, seriesKeys: ReadonlyArray<WhoSawUsSeriesKey>): number {
-  return d3.sum(seriesKeys, (key) => entry.visitorsBySeries[key] ?? 0);
-}
-
-function buildWhoSawUsChartModel(
-  report: WhoSawUsReport,
-  seriesKeys: ReadonlyArray<WhoSawUsSeriesKey>,
-): WhoSawUsChartModel {
-  const keys = report.buckets.map((entry) => entry.bucket.key);
-  const buckets = report.buckets.map((entry) => entry.bucket);
-  const today = report.storeDelivery.today;
-
-  return {
-    period: report.period,
-    seriesKeys,
-    keys,
-    tickKeys: createTickDates(keys),
-    matrix: report.buckets.map((entry) => ({
-      date: entry.bucket.key,
-      valuesByKey: Object.fromEntries(
-        seriesKeys.map((key) => [key, entry.visitorsBySeries[key] ?? 0]),
-      ),
-    })),
-    bucketByKey: new Map(report.buckets.map((entry) => [entry.bucket.key, entry])),
-    peakTotal: d3.max(report.buckets, (entry) => getBucketTotal(entry, seriesKeys)) ?? 0,
-    storeFreshnessByKey: new Map(report.buckets.map((entry) => [entry.bucket.key, {
-      "app-store": getStoreBarFreshness("app-store", report.storeDelivery, entry.bucket),
-      "google-play": getStoreBarFreshness("google-play", report.storeDelivery, entry.bucket),
-    }])),
-    inProgressKey: findInProgressBucketKey(buckets, today),
-    notes: placeChartNotes(
-      [buildInProgressChartNote(today), ...seriesKeys.flatMap((key) => buildSeriesChartNotes(key, today))],
-      buckets,
-    ),
-  };
-}
-
 function formatStoreValue(value: number | null, freshness: BarFreshness): string {
   if (value !== null) return `${numberFormatter(value)} · ${freshness === "final" ? "final" : "not final"}`;
   switch (freshness) {
@@ -161,28 +81,55 @@ function formatStoreValue(value: number | null, freshness: BarFreshness): string
   }
 }
 
-function buildBucketTooltipMetricsHtml(
-  entry: WhoSawUsBucket,
-  storeFreshness: StoreFreshness,
+function buildWhoSawUsChartRange(
+  report: WhoSawUsReport,
   seriesKeys: ReadonlyArray<WhoSawUsSeriesKey>,
-): string {
-  const drawnStoreKeys = whoSawUsStoreSeriesKeys.filter((key) => seriesKeys.includes(key));
-  return [
-    ...seriesKeys.map((key) => {
-      const value = entry.visitorsBySeries[key];
-      const storeKey = findStoreSeriesKey(key);
-      const valueText = storeKey === undefined
-        ? (value === null ? "No data" : numberFormatter(value))
-        : formatStoreValue(value, storeFreshness[storeKey]);
-      return `<div class="tooltip-metric"><span>${escapeHtml(whoSawUsSeriesLabels[key])}</span><strong>${escapeHtml(valueText)}</strong></div>`;
+): ReportBucketRange {
+  const { today } = report.storeDelivery;
+  return {
+    buckets: report.buckets.map(({ bucket, visitorsBySeries }) => {
+      const inProgress = bucket.to === today;
+      const metrics = seriesKeys.map((key) => {
+        const count = visitorsBySeries[key];
+        const storeKey = findStoreSeriesKey(key);
+        const freshness = storeKey === undefined ? "final" : getStoreBarFreshness(storeKey, report.storeDelivery, bucket);
+        return {
+          count,
+          color: whoSawUsSeriesColors[key],
+          notFinal: inProgress || freshness !== "final",
+          label: whoSawUsSeriesLabels[key],
+          valueText: storeKey === undefined ? (count === null ? "No data" : numberFormatter(count)) : formatStoreValue(count, freshness),
+        };
+      });
+      const total = metrics.every((metric) => metric.count === null) ? null : d3.sum(metrics, (metric) => metric.count ?? 0);
+      const rows = metrics.map(({ label, valueText }) => [label, valueText]);
+      if (metrics.length > 1) {
+        const totalLabel = metrics.some((metric) => metric.count === null) ? "Available total" : "Total";
+        rows.push([totalLabel, total === null ? "No data" : numberFormatter(total)]);
+      }
+      const progress = inProgress ? "In progress through today." : "";
+      return {
+        bucket,
+        values: metrics,
+        description: [progress, ...rows.map(([label, value]) => `${label}: ${value}.`)].filter(Boolean).join(" "),
+        tooltipHtml: [
+          inProgress ? `<p class="tooltip-hint">${progress}</p>` : "",
+          ...rows.map(([label, value]) => `<div class="tooltip-metric"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`),
+          !inProgress && metrics.some((metric) => metric.notFinal)
+            ? '<p class="tooltip-hint">Not final: store numbers for these days can still arrive or change.</p>'
+            : "",
+        ].join(""),
+      };
     }),
-    seriesKeys.length > 1
-      ? `<div class="tooltip-metric"><span>Total</span><strong>${numberFormatter(getBucketTotal(entry, seriesKeys))}</strong></div>`
-      : "",
-    drawnStoreKeys.some((key) => storeFreshness[key] !== "final")
-      ? `<p class="tooltip-hint">Not final: store numbers for these days can still arrive or change.</p>`
-      : "",
-  ].join("");
+    notes: placeChartNotes(
+      [buildInProgressChartNote(today), ...seriesKeys.flatMap((key) => buildSeriesChartNotes(key, today))],
+      report.buckets.map((entry) => entry.bucket),
+    ),
+  };
+}
+
+function findStoreSeriesKey(key: WhoSawUsSeriesKey): WhoSawUsStoreSeriesKey | undefined {
+  return whoSawUsStoreSeriesKeys.find((store) => store === key);
 }
 
 const whoSawUsSeriesDescriptions: Readonly<Record<WhoSawUsSeriesKey, ReactNode>> = {
@@ -285,6 +232,7 @@ export function WhoSawUsSection(
   props: Readonly<{
     config: AdminAppConfig;
     dateRange: AnalyticsDateRange;
+    comparisonDateRange?: AnalyticsDateRange | null;
     period: ReportPeriod;
     series: WhoSawUsChartSeries;
     /** Never narrows the chart; a narrowed selection only shows that it does not. */
@@ -297,75 +245,16 @@ export function WhoSawUsSection(
     onTerminalAdminError: (error: unknown, config: AdminAppConfig) => boolean;
   }>,
 ): JSX.Element {
-  const chartRef = useRef<SVGSVGElement | null>(null);
-  const [loadState, setLoadState] = useState<LoadState>({ status: "loading" });
-  const [revision, setRevision] = useState<number>(0);
-  const { tooltipState, tooltipHandlers } = useChartTooltip();
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoadState({ status: "loading" });
-    const abortController = new AbortController();
-    void loadWhoSawUsReport(props.config, props.dateRange, props.period, props.siteFilters, abortController.signal).then((report) => {
-      if (!cancelled) setLoadState({ status: "ready", report });
-    }).catch((error: unknown) => {
-      if (cancelled || props.onTerminalAdminError(error, props.config)) return;
-      setLoadState({ status: "error", message: error instanceof Error ? error.message : "Unexpected Who saw us query error." });
-    });
-    return () => { cancelled = true; abortController.abort(); };
-  }, [props.config, props.dateRange, props.period, props.siteFilters, props.onTerminalAdminError, revision]);
-
+  const { config, dateRange, onTerminalAdminError, period, siteFilters } = props;
+  const comparisonDateRange = props.comparisonDateRange ?? null;
+  const loadRange = useCallback((range: AnalyticsDateRange, signal: AbortSignal) =>
+    loadWhoSawUsReport(config, range, period, siteFilters, signal),
+  [config, period, siteFilters]);
+  const primary = useReportRange(config, dateRange, "Who saw us", loadRange, onTerminalAdminError);
+  const comparison = useReportRange(config, comparisonDateRange, "Who saw us", loadRange, onTerminalAdminError);
   const seriesKeys = useMemo(() => getDrawnSeriesKeys(props.series), [props.series]);
-  const chartModel = useMemo(
-    () => (loadState.status === "ready" ? buildWhoSawUsChartModel(loadState.report, seriesKeys) : null),
-    [loadState, seriesKeys],
-  );
-
-  useEffect(() => {
-    const svgElement = chartRef.current;
-    if (svgElement === null || chartModel === null) {
-      return;
-    }
-
-    const getBucket = (key: string): WhoSawUsBucket => {
-      const entry = chartModel.bucketByKey.get(key);
-      if (entry === undefined) {
-        throw new Error(`Who saw us chart has no bucket for ${key}.`);
-      }
-
-      return entry;
-    };
-    const getStoreFreshness = (key: string): StoreFreshness => {
-      const storeFreshness = chartModel.storeFreshnessByKey.get(key);
-      if (storeFreshness === undefined) {
-        throw new Error(`Who saw us chart has no store freshness for ${key}.`);
-      }
-
-      return storeFreshness;
-    };
-
-    renderWhoSawUsChart({
-      svgElement,
-      dates: chartModel.keys,
-      tickDates: chartModel.tickKeys,
-      matrix: chartModel.matrix,
-      keys: chartModel.seriesKeys,
-      getKeyColor: (key) => whoSawUsSeriesColors[getSeriesKey(key)],
-      getKeyLabel: (key) => whoSawUsSeriesLabels[getSeriesKey(key)],
-      peakDailyTotal: chartModel.peakTotal,
-      xAxisLabel: reportPeriodAxisLabels[chartModel.period],
-      isNotFinalSegment: (key, date) => {
-        if (date === chartModel.inProgressKey) return true;
-        const storeKey = findStoreSeriesKey(getSeriesKey(key));
-        return storeKey !== undefined && getStoreFreshness(date)[storeKey] !== "final";
-      },
-      notes: chartModel.notes,
-      formatTickLabel: (key) => formatReportBucketTick(chartModel.period, key),
-      formatTitleLabel: (key) => `${formatReportBucketTitle(chartModel.period, getBucket(key).bucket)} UTC${key === chartModel.inProgressKey ? " · in progress" : ""}`,
-      buildTooltipMetricsHtml: (entry) => buildBucketTooltipMetricsHtml(getBucket(entry.date), getStoreFreshness(entry.date), chartModel.seriesKeys),
-      tooltipHandlers,
-    });
-  }, [chartModel, tooltipHandlers]);
+  const buildRange = useCallback((report: WhoSawUsReport) => buildWhoSawUsChartRange(report, seriesKeys), [seriesKeys]);
+  const loadState = primary.state;
 
   return (
     <section className="dashboard-section" data-testid="who-saw-us-section">
@@ -394,47 +283,20 @@ export function WhoSawUsSection(
         </p>
       ) : null}
 
-      {loadState.status === "error" ? (
-        <div className="report-state report-state-error">
-          <strong>Who saw us query failed.</strong>
-          <span>{loadState.message}</span>
-          <button className="filter-button" type="button" onClick={() => setRevision((value) => value + 1)}>Retry</button>
-        </div>
-      ) : null}
-
-      {loadState.status === "error" ? null : (
-        <section className="chart-column">
-          <div className="chart-shell">
-            <div className="chart-meta">
-              <span>Visitors per {props.period} · UTC</span>
-              <div className="chart-meta-right">
-                <ChartColorKey
-                  ariaLabel="Who saw us color key"
-                  keys={seriesKeys}
-                  getColor={(key) => whoSawUsSeriesColors[key]}
-                  getLabel={(key) => whoSawUsSeriesLabels[key]}
-                />
-              </div>
-            </div>
-            <div className="chart-scroll">
-              {loadState.status === "ready" ? (
-                <ChartAreaWithNote
-                  viewBoxWidth={chartWidth}
-                  viewBoxHeight={stackedChartHeight}
-                  note={seriesKeys.length === 0 ? noDrawnSeriesNote : null}
-                >
-                  <svg ref={chartRef} />
-                </ChartAreaWithNote>
-              ) : (
-                <ChartLoadingPlaceholder viewBoxWidth={chartWidth} viewBoxHeight={stackedChartHeight} label="Loading Who saw us…" />
-              )}
-            </div>
-            <ChartNotesKey notes={chartModel === null ? null : chartModel.notes} />
-          </div>
-        </section>
-      )}
-
-      <ChartTooltip {...tooltipState} />
+      <ReportBucketChart
+        primary={primary}
+        comparison={comparisonDateRange === null ? null : { primaryDateRange: dateRange, dateRange: comparisonDateRange, load: comparison }}
+        buildRange={buildRange}
+        title="Who saw us"
+        period={period}
+        yLabel="Visitors"
+        metaLabel={`Visitors per ${period} · UTC`}
+        colorKey={<ChartColorKey ariaLabel="Who saw us color key" keys={seriesKeys}
+          getColor={(key) => whoSawUsSeriesColors[key]} getLabel={(key) => whoSawUsSeriesLabels[key]} />}
+        showZeroLine={false}
+        sharedPeak={null}
+        emptyNote={seriesKeys.length === 0 ? noDrawnSeriesNote : null}
+      />
     </section>
   );
 }

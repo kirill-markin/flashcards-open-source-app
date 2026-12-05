@@ -19,19 +19,18 @@ type GlobalMetricsSnapshotResponse = Readonly<{
   asOfUtc: string;
   from: string;
   to: string;
+  levelOneDashboard: Readonly<{ objectKey: string; generatedAtUtc: string; from: string; to: string }>;
 }>;
 
 type GlobalMetricsSnapshotRuntime = Readonly<{
   generateAndWriteGlobalMetricsSnapshot: typeof import("../../globalMetrics/generation").generateAndWriteGlobalMetricsSnapshot;
+  generateAndWriteLevelOneDashboardSnapshot: typeof import("../../globalMetrics/generation").generateAndWriteLevelOneDashboardSnapshot;
 }>;
 
 let globalMetricsSnapshotRuntimePromise: Promise<GlobalMetricsSnapshotRuntime> | null = null;
 
 async function createGlobalMetricsSnapshotRuntime(): Promise<GlobalMetricsSnapshotRuntime> {
-  const { generateAndWriteGlobalMetricsSnapshot } = await import("../../globalMetrics/generation");
-  return {
-    generateAndWriteGlobalMetricsSnapshot,
-  };
+  return import("../../globalMetrics/generation");
 }
 
 function getGlobalMetricsSnapshotRuntime(): Promise<GlobalMetricsSnapshotRuntime> {
@@ -95,6 +94,19 @@ const globalMetricsSnapshotHandler: Handler<
       },
     });
 
+    const levelOne = await runtime.generateAndWriteLevelOneDashboardSnapshot(observationScope);
+    const levelOneDashboard = {
+      objectKey: levelOne.objectKey,
+      generatedAtUtc: levelOne.snapshot.generatedAtUtc,
+      from: levelOne.snapshot.from,
+      to: levelOne.snapshot.to,
+    };
+    addBackendBreadcrumb({
+      action: "level_one_dashboard_snapshot_generated",
+      scope: observationScope,
+      details: levelOneDashboard,
+    });
+
     return {
       ok: true,
       bucketName: result.bucketName,
@@ -103,6 +115,7 @@ const globalMetricsSnapshotHandler: Handler<
       asOfUtc: result.snapshot.asOfUtc,
       from: result.snapshot.from,
       to: result.snapshot.to,
+      levelOneDashboard,
     };
   } catch (error) {
     const normalizedError = normalizeCaughtError(error);

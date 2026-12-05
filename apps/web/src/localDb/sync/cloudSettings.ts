@@ -11,7 +11,9 @@ import {
 
 export type SyncCacheOwner = Readonly<{ userId: string; installationId: string }>;
 
-export class SyncCacheOwnerChangedError extends Error {}
+export class SyncCacheOwnerChangedError extends Error {
+  override readonly name = "SyncCacheOwnerChangedError";
+}
 
 const cloudSettingsKey = "cloud_settings";
 

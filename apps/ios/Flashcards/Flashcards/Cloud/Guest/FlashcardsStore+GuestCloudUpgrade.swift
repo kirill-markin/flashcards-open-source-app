@@ -682,13 +682,13 @@ extension FlashcardsStore {
             )
         }
         if let cloudSettings = self.cloudSettings,
-            try self.markLinkedCredentialRecoveryForMissingCredentialsIfNeeded(
+            try await self.markLinkedCredentialRecoveryForMissingCredentialsIfNeeded(
                 cloudSettings: cloudSettings,
                 detectedAt: detectedAt
             ) {
             try self.throwIfCloudCredentialRecoveryRequired()
         }
-        try self.enforceCloudCredentialRecoveryGateOutsideIdentityResolution(detectedAt: detectedAt)
+        try await self.enforceCloudCredentialRecoveryGateOutsideIdentityResolution(detectedAt: detectedAt)
 
         return try await self.refreshCloudCredentials(forceRefresh: false)
     }
