@@ -4,7 +4,13 @@ import {
   addBackendBreadcrumb,
   type BackendObservationScope,
 } from "../observability/sentry";
-import { parseLevelOneDashboardSnapshotJson, type LevelOneDashboardSnapshot } from "./levelOneDashboardSnapshot";
+import {
+  parseLevelOneDashboardSnapshotJson,
+  parseLevelOneDashboardSnapshotV2Json,
+  type LevelOneDashboardSnapshot,
+  type LevelOneDashboardSnapshotV2,
+} from "./levelOneDashboardSnapshot";
+import { v2ObjectKeySuffix as levelOneDashboardV2ObjectKeySuffix } from "./levelOneDashboardSnapshotStorage.json";
 import { objectKey as adminFirstLaunchSnapshotObjectKey } from "./adminFirstLaunchSnapshotStorage.json";
 import { parseGlobalMetricsSnapshotJson, type GlobalMetricsSnapshot } from "./snapshot";
 import { parseGlobalMetricsSnapshotV3Json, type GlobalMetricsSnapshotV3 } from "./snapshotV3";
@@ -291,6 +297,34 @@ export async function writeLevelOneDashboardSnapshotToS3(
     parse: parseLevelOneDashboardSnapshotJson,
     conflictAction: "level_one_dashboard_snapshot_write_conflict",
     project,
+  });
+}
+
+function getLevelOneDashboardV2StorageConfig(): GlobalMetricsStorageConfig {
+  const config = getLevelOneDashboardStorageConfig();
+  return { ...config, objectKey: `${config.objectKey}${levelOneDashboardV2ObjectKeySuffix}` };
+}
+
+export async function loadLevelOneDashboardSnapshotV2FromS3(
+  observationScope: BackendObservationScope,
+): Promise<LevelOneDashboardSnapshotV2> {
+  return loadGlobalMetricsSnapshotFromS3WithDependencies(observationScope, {
+    s3Client: getGlobalMetricsS3Client(),
+    getGlobalMetricsStorageConfigFn: getLevelOneDashboardV2StorageConfig,
+    parseGlobalMetricsSnapshotJsonFn: parseLevelOneDashboardSnapshotV2Json,
+  });
+}
+
+export async function writeLevelOneDashboardSnapshotV2ToS3(
+  observationScope: BackendObservationScope,
+  snapshot: LevelOneDashboardSnapshotV2,
+): Promise<GlobalMetricsSnapshotWriteResult<LevelOneDashboardSnapshotV2>> {
+  return writeConditionalSnapshotToS3(observationScope, getLevelOneDashboardV2StorageConfig(), {
+    parse: parseLevelOneDashboardSnapshotV2Json,
+    conflictAction: "level_one_dashboard_snapshot_write_conflict",
+    project: (previous) => previous !== null && Date.parse(previous.generatedAtUtc) >= Date.parse(snapshot.generatedAtUtc)
+      ? previous
+      : snapshot,
   });
 }
 

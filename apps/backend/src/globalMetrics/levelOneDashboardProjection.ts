@@ -1,5 +1,5 @@
-import { funnelConversionWindowDays } from "../levelOneReports/funnelConversionWindow";
 import type { ReportBucket } from "../levelOneReports/reportPeriod";
+import { isPublicFirstLaunchProvisional } from "./levelOneFunnelSteps";
 import type { LevelOneDashboardReportInputs } from "./levelOneReportInputs";
 import {
   levelOneFunnelCountIncrement,
@@ -74,10 +74,7 @@ export function projectLevelOneDashboardSnapshot(
   }
   if (report.period !== "week") throw new Error("Public Level 1 dashboard requires weekly report inputs.");
 
-  // The last possible launch is at the end of the selected UTC day.
-  const observationEnd = new Date(`${range.to}T00:00:00Z`);
-  observationEnd.setUTCDate(observationEnd.getUTCDate() + 1 + funnelConversionWindowDays);
-  const isProvisional = Date.parse(generatedAtUtc) < observationEnd.getTime();
+  const isProvisional = isPublicFirstLaunchProvisional(range.to, generatedAtUtc);
   const status = isProvisional || range.from < report.firstLaunch.coverageFrom ? "provisional" : "final";
   const firstLaunch = previous?.to === range.to ? previous.firstLaunch : {
     from: range.from,

@@ -1,7 +1,6 @@
 import { Hono, type Context } from "hono";
 import type { AppEnv } from "../server/app";
 import { HttpError } from "../shared/errors";
-import type { LevelOneDashboardSnapshot } from "../globalMetrics/levelOneDashboardSnapshot";
 import type { GlobalMetricsSnapshotV3 } from "../globalMetrics/snapshotV3";
 import type { GlobalMetricsSnapshot } from "../globalMetrics/snapshot";
 import {
@@ -9,6 +8,7 @@ import {
   loadGlobalMetricsSnapshotFromS3,
   loadGlobalMetricsSnapshotV3FromS3,
   loadLevelOneDashboardSnapshotFromS3,
+  loadLevelOneDashboardSnapshotV2FromS3,
 } from "../globalMetrics/storage";
 import {
   captureBackendWarning,
@@ -65,11 +65,13 @@ export function createGlobalSnapshotRoutes(options: GlobalSnapshotRoutesOptions)
       }
       return schemaVersion === "3" ? loadGlobalMetricsSnapshotV3Fn(scope) : loadGlobalMetricsSnapshotFn(scope);
     },
-    [levelOneDashboardPath]: async (context: Context<AppEnv>, scope: BackendObservationScope): Promise<LevelOneDashboardSnapshot> => {
-      if (Object.keys(context.req.query()).length > 0) {
-        throw new HttpError(400, "Level 1 dashboard does not accept query parameters.", "INVALID_LEVEL_ONE_DASHBOARD_QUERY");
+    [levelOneDashboardPath]: async (context: Context<AppEnv>, scope: BackendObservationScope) => {
+      const query = new URL(context.req.url).searchParams;
+      if (query.size === 0) return loadLevelOneDashboardSnapshotFromS3(scope);
+      if (query.size !== 1 || query.get("schemaVersion") !== "2") {
+        throw new HttpError(400, "Level 1 dashboard accepts only schemaVersion=2, specified once.", "INVALID_LEVEL_ONE_DASHBOARD_QUERY");
       }
-      return loadLevelOneDashboardSnapshotFromS3(scope);
+      return loadLevelOneDashboardSnapshotV2FromS3(scope);
     },
   };
 

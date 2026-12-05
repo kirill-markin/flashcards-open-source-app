@@ -6,10 +6,11 @@ import test from "node:test";
 import { createBackendObservationScope } from "../observability/sentry";
 import { createApp } from "../server/app";
 import { projectLevelOneDashboardSnapshot } from "./levelOneDashboardProjection";
+import { projectLevelOneDashboardSnapshotV2, type LevelOneDashboardPayerBucket } from "./levelOneDashboardProjectionV2";
 import { buildLevelOneSnapshotRange } from "./levelOneDashboardSnapshot";
 import { firstLaunchSteps } from "./levelOneFunnelSteps";
 import type { LevelOneDashboardReportInputs } from "./levelOneReportInputs";
-import { writeLevelOneDashboardSnapshotToS3 } from "./storage";
+import { writeLevelOneDashboardSnapshotToS3, writeLevelOneDashboardSnapshotV2ToS3 } from "./storage";
 
 function buildReport(generatedAtUtc: string, lateDelivery: boolean): LevelOneDashboardReportInputs {
   const range = buildLevelOneSnapshotRange(new Date(generatedAtUtc));
@@ -74,25 +75,70 @@ function buildReport(generatedAtUtc: string, lateDelivery: boolean): LevelOneDas
   };
 }
 
-test("publishes only approved estimates through the S3-backed public route and preserves released bins", { timeout: 10_000 }, async (context) => {
+function buildExactReport(generatedAtUtc: string, lateDelivery: boolean): LevelOneDashboardReportInputs {
+  const report = buildReport(generatedAtUtc, lateDelivery);
+  const appStoreGaps = new Map([
+    ["2026-10-25", lateDelivery ? 64 : 61],
+    ["2026-11-01", 43],
+    ["2026-11-15", 37],
+  ]);
+  return {
+    ...report,
+    whoSawUs: report.whoSawUs.map(({ bucket, counts }) => {
+      const observed = appStoreGaps.get(bucket.to);
+      const appStore = counts["app-store"];
+      if (bucket.to === "2026-12-27" && !lateDelivery && appStore.value !== null) {
+        return {
+          bucket,
+          counts: { ...counts, "app-store": { ...appStore, status: "provisional", storeFreshness: "not-final" } },
+        };
+      }
+      return observed === undefined ? { bucket, counts } : {
+        bucket,
+        counts: {
+          ...counts,
+          "app-store": { ...counts["app-store"], value: observed, status: "final", wholeBucketDelivered: false },
+          "google-play": bucket.to === "2026-11-01"
+            ? { status: "unavailable", value: null, storeFreshness: "final", wholeBucketDelivered: false }
+            : counts["google-play"],
+        },
+      };
+    }),
+  };
+}
+
+function buildPayerBuckets(report: LevelOneDashboardReportInputs): LevelOneDashboardPayerBucket[] {
+  return report.whoStudied.map(({ bucket }) => {
+    if (bucket.from === report.range.from) return { bucket, payers: 2, coverage: "complete" };
+    if (bucket.to === "2026-10-25") return { bucket, payers: 2, coverage: "partial" };
+    if (bucket.to === "2026-11-01") return { bucket, payers: 0, coverage: "complete" };
+    if (bucket.to === "2026-11-15") return { bucket, payers: null, coverage: "unavailable" };
+    return { bucket, payers: 3, coverage: "complete" };
+  });
+}
+
+test("publishes isolated Level 1 snapshots through the S3-backed public route", { timeout: 10_000 }, async (context) => {
   const key = "/snapshot-test/v1/level-1-dashboard.json";
-  let body: string | null = null;
-  let revision = 0;
+  const exactKey = `${key}.v2`;
+  const v1Object = { body: null as string | null, revision: 0 };
+  const v2Object = { body: null as string | null, revision: 0 };
+  const objects = new Map([[key, v1Object], [exactKey, v2Object]]);
   let reads = 0;
   let conflicts = 0;
   let holdConcurrentSeedReads = false;
   let concurrentSeedReads = 0;
   let releaseFirstSeedRead: (() => void) | undefined;
-  const etag = () => `"fixture-${revision}"`;
   const server = createServer(async (request, response) => {
-    if (new URL(request.url ?? "/", "http://localhost").pathname !== key) {
+    const object = objects.get(new URL(request.url ?? "/", "http://localhost").pathname);
+    if (object === undefined) {
       response.writeHead(400).end();
       return;
     }
+    const etag = () => `"fixture-${object.revision}"`;
     if (request.method === "GET") {
       reads += 1;
-      if (body === null) {
-        if (holdConcurrentSeedReads) {
+      if (object.body === null) {
+        if (object === v1Object && holdConcurrentSeedReads) {
           concurrentSeedReads += 1;
           if (concurrentSeedReads === 1) {
             await new Promise<void>((resolve) => { releaseFirstSeedRead = resolve; });
@@ -103,20 +149,20 @@ test("publishes only approved estimates through the S3-backed public route and p
         response.writeHead(404, { "Content-Type": "application/xml" }).end("<Error><Code>NoSuchKey</Code></Error>");
         return;
       }
-      response.writeHead(200, { "Content-Type": "application/json", ETag: etag() }).end(body);
+      response.writeHead(200, { "Content-Type": "application/json", ETag: etag() }).end(object.body);
       return;
     }
 
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk);
-    const expected = body === null ? request.headers["if-none-match"] === "*" : request.headers["if-match"] === etag();
+    const expected = object.body === null ? request.headers["if-none-match"] === "*" : request.headers["if-match"] === etag();
     if (request.method !== "PUT" || !expected) {
       conflicts += 1;
       response.writeHead(412, { "Content-Type": "application/xml" }).end("<Error><Code>PreconditionFailed</Code></Error>");
       return;
     }
-    revision += 1;
-    body = Buffer.concat(chunks).toString("utf8");
+    object.revision += 1;
+    object.body = Buffer.concat(chunks).toString("utf8");
     response.writeHead(200, { ETag: etag() }).end();
   }).listen(0, "127.0.0.1");
   context.after(() => {
@@ -180,7 +226,7 @@ test("publishes only approved estimates through the S3-backed public route and p
   assert.deepEqual(sparseFunnel(false), sparseFunnel(true));
   const [seed, concurrentSeed] = await Promise.all([publish(initialReport), publish(initialReport)]);
   assert.equal(conflicts, 1);
-  assert.equal(revision, 1);
+  assert.equal(v1Object.revision, 1);
   assert.deepEqual(seed.snapshot, concurrentSeed.snapshot);
   const first = seed.snapshot;
   assert.equal(first.to, "2027-01-10");
@@ -252,8 +298,112 @@ test("publishes only approved estimates through the S3-backed public route and p
   assert.deepEqual(next.whoStudied[0].counts, { new: withheld, returning: withheld });
   assert.deepEqual((await publish(buildReport("2027-01-17T22:00:00Z", false))).snapshot, next);
 
+  await context.test("serves exact aggregates, source gaps, and the clipped selection", async () => {
+    const exactUrl = `${url}?schemaVersion=2`;
+    const empty = await app.request(exactUrl, request);
+    assert.equal(empty.status, 503);
+    assert.equal(empty.headers.get("Access-Control-Allow-Origin"), "*");
+    assert.match(await empty.text(), /Global metrics snapshot is unavailable/);
+
+    const report = buildExactReport("2027-01-11T01:00:00Z", false);
+    const payerBuckets = buildPayerBuckets(report);
+    const snapshot = projectLevelOneDashboardSnapshotV2(report, payerBuckets);
+    const withMaturingEntrant = projectLevelOneDashboardSnapshotV2({
+      ...report,
+      firstLaunch: {
+        ...report.firstLaunch,
+        isProvisional: true,
+        steps: report.firstLaunch.steps.map((step) => ({
+          ...step,
+          count: step.count.value === null ? step.count : { ...step.count, status: "provisional" },
+        })),
+      },
+    }, payerBuckets);
+    assert.deepEqual(withMaturingEntrant.firstLaunch, snapshot.firstLaunch);
+    const written = await writeLevelOneDashboardSnapshotV2ToS3(scope, snapshot);
+    assert.equal(`/${written.bucketName}/${written.objectKey}`, exactKey);
+    const response = await app.request(exactUrl, request);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), "*");
+    assert.equal(response.headers.get("Access-Control-Allow-Credentials"), null);
+    const served = await response.json() as typeof snapshot;
+    assert.deepEqual(served, snapshot);
+    assert.deepEqual(Object.keys(served), Object.keys(first));
+    assert.equal(served.generatedAtUtc, report.generatedAtUtc);
+    assert.equal(served.firstLaunch.isProvisional, true);
+    assert.deepEqual(served.firstLaunch.steps, report.firstLaunch.steps.map(({ id, count }) => ({
+      id,
+      count: { status: "provisional", value: count.value },
+    })));
+    assert.deepEqual(served.whoPaidUs[0], {
+      from: "2026-09-03", to: "2026-09-06", counts: { payers: { status: "final", value: 2 } },
+    });
+    assert.equal(served.whoPaidUs.length, 19);
+    assert.deepEqual(week(served.whoPaidUs, "2026-10-25").counts, { payers: { status: "provisional", value: 2 } });
+    assert.deepEqual(week(served.whoPaidUs, "2026-11-01").counts.payers, { status: "final", value: 0 });
+    assert.deepEqual(week(served.whoPaidUs, "2026-11-15").counts.payers, unavailable);
+    assert.deepEqual(served.whoStudied[0].counts, { new: { status: "final", value: 97 }, returning: { status: "final", value: 0 } });
+    assert.deepEqual(served.whoOpenedTheApp[0].counts, report.whoOpenedTheApp[0].counts);
+    for (const [to, value] of [["2026-10-25", 61], ["2026-11-01", 43], ["2026-11-15", 37]] as const) {
+      assert.deepEqual(week(served.whoSawUs, to).counts["app-store"], { status: "final", value });
+    }
+    assert.deepEqual(week(served.whoSawUs, "2026-12-27").counts["app-store"], { status: "provisional", value: 82 });
+    assert.deepEqual(week(served.whoSawUs, "2026-09-20").counts["web-engaged"], unavailable);
+    assert.deepEqual(week(served.whoSawUs, "2026-10-04").counts["web-engaged"], { status: "final", value: 0 });
+    assert.deepEqual(week(served.whoSawUs, "2026-11-01").counts["google-play"], unavailable);
+    assert.deepEqual(week(served.whoSawUs, "2027-01-03").counts["google-play"], { status: "provisional", value: 189 });
+
+    const newerReport = buildExactReport("2027-01-17T23:59:59Z", true);
+    const newer = projectLevelOneDashboardSnapshotV2(newerReport, buildPayerBuckets(newerReport));
+    assert.equal(newer.to, snapshot.to);
+    assert.deepEqual((await writeLevelOneDashboardSnapshotV2ToS3(scope, newer)).snapshot, newer);
+    assert.deepEqual((await writeLevelOneDashboardSnapshotV2ToS3(scope, snapshot)).snapshot, newer);
+    assert.equal(v2Object.revision, 2);
+    const refreshed = await (await app.request(exactUrl, request)).json() as typeof newer;
+    assert.deepEqual(week(refreshed.whoSawUs, "2026-10-25").counts["app-store"], { status: "final", value: 64 });
+    assert.deepEqual(week(refreshed.whoSawUs, "2026-12-27").counts["app-store"], { status: "final", value: 82 });
+    assert.deepEqual(await (await app.request(url, request)).json(), next);
+
+    const wrongBounds = structuredClone(newer);
+    wrongBounds.whoSawUs[0].from = "2026-08-31";
+    await assert.rejects(
+      writeLevelOneDashboardSnapshotV2ToS3(scope, { ...wrongBounds, generatedAtUtc: "2027-01-17T23:59:59.500Z" }),
+      /invalid weekly chart bounds/,
+    );
+    assert.equal(v2Object.revision, 2);
+
+    for (const invalidCount of [withheld, { status: "final", value: -1 }, { status: "final", value: 2 ** 53 }, { status: "final", value: 1.5 }]) {
+      const [row, ...remaining] = newer.whoPaidUs;
+      v2Object.body = JSON.stringify({ ...newer, whoPaidUs: [{ ...row, counts: { payers: invalidCount } }, ...remaining] });
+      assert.equal((await app.request(exactUrl, request)).status, 503);
+    }
+    v2Object.body = JSON.stringify({ ...newer, firstLaunch: { ...newer.firstLaunch, participantIds: ["synthetic-private-input"] } });
+    const rejected = await app.request(exactUrl, request);
+    assert.equal(rejected.status, 503);
+    assert.doesNotMatch(await rejected.text(), /synthetic-private-input|participantIds/);
+
+    v2Object.body = JSON.stringify(next);
+    assert.equal((await app.request(exactUrl, request)).status, 503);
+    v2Object.body = JSON.stringify(newer);
+
+    const nextReport = buildExactReport("2027-01-18T00:00:00Z", true);
+    const nextExact = projectLevelOneDashboardSnapshotV2(nextReport, buildPayerBuckets(nextReport));
+    assert.deepEqual((await writeLevelOneDashboardSnapshotV2ToS3(scope, nextExact)).snapshot, nextExact);
+    assert.deepEqual((await writeLevelOneDashboardSnapshotV2ToS3(scope, newer)).snapshot, nextExact);
+    const rolledOver = await (await app.request(exactUrl, request)).json() as typeof nextExact;
+    assert.equal(rolledOver.to, "2027-01-17");
+    assert.deepEqual(rolledOver.whoPaidUs[0], {
+      from: "2026-09-10", to: "2026-09-13", counts: { payers: { status: "final", value: 2 } },
+    });
+  });
+
   const readsBeforeNonDataRequests = reads;
-  assert.equal((await app.request(`${url}?from=2027-01-01`, request)).status, 400);
+  for (const query of [
+    "from=2027-01-01", "schemaVersion=2&platform=ios", "schemaVersion=2&schemaVersion=2",
+    "schemaVersion=2&schemaVersion=1", "schemaVersion=1", "schemaVersion=3", "schemaVersion=", "__proto__=2",
+  ]) {
+    assert.equal((await app.request(`${url}?${query}`, request)).status, 400, query);
+  }
   const preflight = await app.request(url, {
     method: "OPTIONS",
     headers: { ...request.headers, "Access-Control-Request-Method": "GET" },
@@ -265,16 +415,16 @@ test("publishes only approved estimates through the S3-backed public route and p
   assert.equal(reads, readsBeforeNonDataRequests);
 
   process.env.GLOBAL_METRICS_VISIBLE = "true";
-  body = JSON.stringify({ ...next, participantIds: ["synthetic-private-input"] });
+  v1Object.body = JSON.stringify({ ...next, participantIds: ["synthetic-private-input"] });
   const rejected = await app.request(url, request);
   assert.equal(rejected.status, 503);
   assert.doesNotMatch(await rejected.text(), /synthetic-private-input|participantIds/);
 
   const unsafe = structuredClone(next);
   unsafe.whoPaidUs[18].counts.first = { status: "final", value: 25 };
-  body = JSON.stringify(unsafe);
+  v1Object.body = JSON.stringify(unsafe);
   assert.equal((await app.request(url, request)).status, 503);
 
-  body = JSON.stringify({ ...later, generatedAtUtc: next.generatedAtUtc });
+  v1Object.body = JSON.stringify({ ...later, generatedAtUtc: next.generatedAtUtc });
   assert.equal((await app.request(url, request)).status, 503);
 });

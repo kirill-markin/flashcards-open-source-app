@@ -35,23 +35,32 @@ function countSchema(increment: number) {
   ]);
 }
 
+function firstLaunchSchema<Count extends z.ZodType>(count: Count) {
+  return z.strictObject({
+    from: calendarDate,
+    to: calendarDate,
+    isProvisional: z.boolean(),
+    steps: z.array(z.strictObject({ id: z.enum(funnelStepIds), count })),
+  });
+}
+
+function peopleCountsSchema<Count extends z.ZodType>(count: Count) {
+  return weeklyCountsSchema({ new: count, returning: count });
+}
+
+function visitorCountsSchema<Count extends z.ZodType>(count: Count) {
+  return weeklyCountsSchema({ "web-engaged": count, "app-store": count, "google-play": count });
+}
+
 const weeklyCount = countSchema(levelOneWeeklyCountIncrement);
-const peopleCounts = weeklyCountsSchema({ new: weeklyCount, returning: weeklyCount });
+const peopleCounts = peopleCountsSchema(weeklyCount);
 const levelOneSnapshotSchema = z.strictObject({
   schemaVersion: z.literal(1),
   generatedAtUtc: z.iso.datetime(),
   from: calendarDate,
   to: calendarDate,
   period: z.literal("week"),
-  firstLaunch: z.strictObject({
-    from: calendarDate,
-    to: calendarDate,
-    isProvisional: z.boolean(),
-    steps: z.array(z.strictObject({
-      id: z.enum(funnelStepIds),
-      count: countSchema(levelOneFunnelCountIncrement),
-    })),
-  }),
+  firstLaunch: firstLaunchSchema(countSchema(levelOneFunnelCountIncrement)),
   whoPaidUs: weeklyCountsSchema({
     trial: weeklyCount,
     first: weeklyCount,
@@ -60,15 +69,27 @@ const levelOneSnapshotSchema = z.strictObject({
   }),
   whoStudied: peopleCounts,
   whoOpenedTheApp: peopleCounts,
-  whoSawUs: weeklyCountsSchema({
-    "web-engaged": weeklyCount,
-    "app-store": weeklyCount,
-    "google-play": weeklyCount,
-  }),
+  whoSawUs: visitorCountsSchema(weeklyCount),
+});
+
+const exactCount = z.union([
+  z.strictObject({ status: z.enum(["final", "provisional"]), value: z.int().nonnegative() }),
+  z.strictObject({ status: z.literal("unavailable"), value: z.null() }),
+]);
+const exactPeopleCounts = peopleCountsSchema(exactCount);
+const levelOneSnapshotV2Schema = levelOneSnapshotSchema.extend({
+  schemaVersion: z.literal(2),
+  firstLaunch: firstLaunchSchema(exactCount),
+  whoPaidUs: weeklyCountsSchema({ payers: exactCount }),
+  whoStudied: exactPeopleCounts,
+  whoOpenedTheApp: exactPeopleCounts,
+  whoSawUs: visitorCountsSchema(exactCount),
 });
 
 export type LevelOneDashboardSnapshot = z.infer<typeof levelOneSnapshotSchema>;
 export type LevelOnePublishedCount = z.infer<typeof weeklyCount>;
+export type LevelOneDashboardSnapshotV2 = z.infer<typeof levelOneSnapshotV2Schema>;
+export type LevelOnePublishedExactCount = z.infer<typeof exactCount>;
 
 export function buildLevelOneSnapshotRange(now: Date): AnalyticsDateRange {
   const cutoff = new Date(now.getTime());
@@ -99,7 +120,7 @@ function buildLevelOneWeeks(range: AnalyticsDateRange): AnalyticsDateRange[] {
   return weeks;
 }
 
-function assertSnapshotPolicy(snapshot: LevelOneDashboardSnapshot): void {
+function assertSnapshotBounds(snapshot: LevelOneDashboardSnapshot | LevelOneDashboardSnapshotV2): void {
   const { from, to, generatedAtUtc, firstLaunch, whoPaidUs, whoStudied, whoOpenedTheApp, whoSawUs } = snapshot;
   const lastDate = parseCalendarDate(to, label);
   if (
@@ -120,6 +141,12 @@ function assertSnapshotPolicy(snapshot: LevelOneDashboardSnapshot): void {
     ))) {
       throw new Error("Public Level 1 snapshot has invalid weekly chart bounds.");
     }
+  }
+}
+
+function assertV1DisclosurePolicy(snapshot: LevelOneDashboardSnapshot): void {
+  const { generatedAtUtc, whoPaidUs, whoStudied, whoOpenedTheApp, whoSawUs } = snapshot;
+  for (const chart of [whoPaidUs, whoStudied, whoOpenedTheApp, whoSawUs]) {
     if (Object.values(chart[0].counts).some((count: LevelOnePublishedCount) => count.value !== null)) {
       throw new Error("Public Level 1 snapshot exposes a clipped week.");
     }
@@ -132,17 +159,31 @@ function assertSnapshotPolicy(snapshot: LevelOneDashboardSnapshot): void {
   }
 }
 
-export function parseLevelOneDashboardSnapshotJson(body: string): LevelOneDashboardSnapshot {
+function parseSnapshotJson<Snapshot extends LevelOneDashboardSnapshot | LevelOneDashboardSnapshotV2>(
+  body: string,
+  schema: z.ZodType<Snapshot>,
+  version: 1 | 2,
+): Snapshot {
   let parsed: unknown;
   try {
     parsed = JSON.parse(body);
   } catch {
     throw new Error("Public Level 1 snapshot is not valid JSON.");
   }
-  const result = levelOneSnapshotSchema.safeParse(parsed);
+  const result = schema.safeParse(parsed);
   if (!result.success) {
-    throw new Error("Public Level 1 snapshot does not match the v1 aggregate schema.");
+    throw new Error(`Public Level 1 snapshot does not match the v${version} aggregate schema.`);
   }
-  assertSnapshotPolicy(result.data);
+  assertSnapshotBounds(result.data);
   return result.data;
+}
+
+export function parseLevelOneDashboardSnapshotJson(body: string): LevelOneDashboardSnapshot {
+  const snapshot = parseSnapshotJson(body, levelOneSnapshotSchema, 1);
+  assertV1DisclosurePolicy(snapshot);
+  return snapshot;
+}
+
+export function parseLevelOneDashboardSnapshotV2Json(body: string): LevelOneDashboardSnapshotV2 {
+  return parseSnapshotJson(body, levelOneSnapshotV2Schema, 2);
 }

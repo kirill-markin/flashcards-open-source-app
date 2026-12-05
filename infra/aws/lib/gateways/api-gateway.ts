@@ -31,6 +31,10 @@ import { getLambdaSentryRelease } from "../lambda-sentry-release";
 import { createRdsCaBundleCopyCommand, rdsCaBundlePath } from "../rds-ca-bundle";
 import { workspaceExportsPrefix } from "../media-assets";
 
+const { v2ObjectKeySuffix: levelOneDashboardV2ObjectKeySuffix } = require(
+  resolveFromRepoRoot("apps", "backend", "src", "globalMetrics", "levelOneDashboardSnapshotStorage.json"),
+) as Readonly<{ v2ObjectKeySuffix: string }>;
+
 export interface ApiGatewayProps {
   vpc: ec2.Vpc;
   lambdaSg: ec2.SecurityGroup;
@@ -595,6 +599,7 @@ function addGlobalMetricsEnvironment(
       config.snapshotBucket.arnForObjects(config.snapshotObjectKey),
       config.snapshotBucket.arnForObjects(`${config.snapshotObjectKey}.v3`),
       config.snapshotBucket.arnForObjects(config.levelOneDashboardObjectKey),
+      config.snapshotBucket.arnForObjects(`${config.levelOneDashboardObjectKey}${levelOneDashboardV2ObjectKeySuffix}`),
       config.snapshotBucket.arnForObjects(config.adminFirstLaunchSnapshotObjectKey),
     ],
   }));
