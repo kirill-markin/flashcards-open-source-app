@@ -1,6 +1,9 @@
 import type { JSX } from "react";
+import { productEventDeviceTypes, reviewEventPlatforms } from "../../adminApi";
 import type { AdminAppConfig } from "../../config";
 import { analyticsFilterFieldsByArea, defaultSiteVisitorFilterState } from "../../filters/analyticsFilters";
+import { areStringListsEqual } from "../../filters/analyticsFiltersUrl";
+import { DefaultFirstLaunchFunnelSection } from "../firstLaunchFunnel/DefaultFirstLaunchFunnelSection";
 import { FirstLaunchFunnelSection } from "../firstLaunchFunnel/FirstLaunchFunnelSection";
 import { WhoPaidUsSection } from "../whoPaidUs/WhoPaidUsSection";
 import { WhoStudiedSection } from "../whoStudied/WhoStudiedSection";
@@ -27,6 +30,15 @@ export function LevelOneMetricsArea(
     analyticsFilterFieldsByArea["level-1-metrics"],
     props.onTerminalAdminError,
   );
+  const firstLaunchFilters = buildLevelOneFirstLaunchFilters(selectionState.selection);
+  const { from, to } = firstLaunchFilters.dateRange;
+  const { defaultRange } = selectionState;
+  const isDefaultFirstLaunchSelection = from === defaultRange.from && to === defaultRange.to
+    && firstLaunchFilters.comparisonDateRange === null
+    && areStringListsEqual(firstLaunchFilters.eventPlatforms, reviewEventPlatforms)
+    && areStringListsEqual(firstLaunchFilters.eventDeviceTypes, productEventDeviceTypes)
+    && firstLaunchFilters.appVersions.length === 0;
+  const FirstLaunchSection = isDefaultFirstLaunchSelection ? DefaultFirstLaunchFunnelSection : FirstLaunchFunnelSection;
 
   return (
     <LevelOneMetricsFrame
@@ -40,9 +52,10 @@ export function LevelOneMetricsArea(
       renderCharts={(selection, search) => (
         <div className="level-1-metrics-grid journeys-overview-grid">
           <div className="journeys-first-launch">
-            <FirstLaunchFunnelSection
+            <FirstLaunchSection
+              key={isDefaultFirstLaunchSelection ? `${from}/${to}` : undefined}
               config={props.config}
-              filters={buildLevelOneFirstLaunchFilters(selection)}
+              filters={firstLaunchFilters}
               isRangeLoading={false}
               onTerminalAdminError={props.onTerminalAdminError}
               onDetailsNavigate={null}

@@ -1060,12 +1060,13 @@ h2 {
   font-weight: 800;
 }
 
-.filter-button:disabled {
+.filter-button:disabled,
+.filter-button[aria-disabled="true"] {
   cursor: wait;
   opacity: 0.62;
 }
 
-.filter-button:not(:disabled):hover {
+.filter-button:not(:disabled, [aria-disabled="true"]):hover {
   border-color: rgba(255, 255, 255, 0.24);
   transform: translateY(-1px);
 }
@@ -1634,6 +1635,13 @@ h2 {
 
 .level-1-metrics-grid ul.activity-coverage-note {
   padding-left: 18px;
+}
+
+.first-launch-update-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
 }
 
 /* A Level 1 section's Details button sits at the right end of its heading row. */
