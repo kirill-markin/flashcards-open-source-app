@@ -214,6 +214,11 @@ function isPublicCatalogPath(path: string): boolean {
     || path.startsWith("/v1/catalog/");
 }
 
+// The root mount's catch-all must let the versioned mount handle its public preflights.
+const publicGlobalMetricsRequestPaths: ReadonlySet<string> = new Set(
+  publicGlobalMetricsPaths.flatMap((path) => [path, `/v1${path}`]),
+);
+
 // Both mounts of the credential-free collector, on both base paths the API is served under. The
 // paths come from the route module so this predicate cannot name a path the collector does not
 // answer, or miss one it does.
@@ -391,6 +396,7 @@ function createMountedApp(
       isPublicCatalogPath(context.req.path)
       || isRegionalOfferPath(context.req.path)
       || isAnonymousAnalyticsPath(context.req.path)
+      || (context.req.method === "OPTIONS" && publicGlobalMetricsRequestPaths.has(context.req.path))
       || (context.req.method === "POST"
         && [appleNotificationPath, `/v1${appleNotificationPath}`].includes(context.req.path))
       || (context.req.method === "POST"
