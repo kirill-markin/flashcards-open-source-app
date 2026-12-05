@@ -10,7 +10,8 @@ import { clearAcceptedSignIn, markSessionAcceptedTracked, readAcceptedSignIn, re
 import { readPendingConnection, storePendingConnection } from "../../../screens/settings/account/accountConnectionPending";
 import { getAppConfig } from "../../../config";
 import { projectSessionToLocalOwner } from "../../../api/transport/sessionIdentity";
-import { mergeRefreshedSessionPreferences, readAccountPreferencesWriteVersion } from "../accentColorWrite";
+import { beginAccountPreferenceRead, mergeRefreshedSessionPreferences, readCardAdditionPreferences } from "../accentColorWrite";
+import type { BeginCardAdditionPreferenceRead } from "../firstCardAdditionOnboarding";
 import { clearEntitlementState, readEntitlementIdentityGeneration, setEntitlementIdentity } from "../../../premium/entitlementStore";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -42,7 +43,7 @@ import { clearAnalyticsVisitorCookie, resetAnalyticsSession } from "../../../ana
 import type { IndexedDbOpenRecoveryState } from "../../../appError/AppErrorContext";
 import type { TranslationKey } from "../../../i18n";
 import { isIndexedDbUnavailableError } from "../../../localDb/core/indexedDbAvailability";
-import { loadCloudSettings, putCloudSettings } from "../../../localDb/sync/cloudSettings";
+import { loadCloudSettings, putCloudSettings, type SyncCacheOwner } from "../../../localDb/sync/cloudSettings";
 import { captureAppOperationError } from "../../../observability/appOperationObservation";
 import { normalizeCaughtError, setWebObservabilityUser } from "../../../observability/webObservability";
 import {
@@ -84,6 +85,7 @@ const sessionInitializationInvalidatedMessage = "Session changed during initiali
 type UseWorkspaceLifecycleParams =
   & Readonly<{
     t: (key: TranslationKey) => string;
+    beginCardAdditionPreferenceRead: BeginCardAdditionPreferenceRead;
     runSyncSilently: () => Promise<void>;
     discardAllSyncWork: (action: () => Promise<void>) => Promise<void>;
     resolveInitialWorkspace: (currentSession: SessionInfo) => Promise<void>;
@@ -117,7 +119,9 @@ function runLifecycleTaskInBackground(task: Promise<void>): void {
 }
 
 // Cleanup invalidates the session response that preceded it, including on an account switch.
-async function restoreEntitlementIdentityAfterCleanup(userId: string): Promise<number> {
+async function restoreEntitlementIdentityAfterCleanup(userId: string): Promise<Readonly<{
+  generation: number; preferences: SessionInfo["preferences"];
+}>> {
   const generation = readEntitlementIdentityGeneration();
   const currentSession = await revalidateSessionRequest();
   if (generation !== readEntitlementIdentityGeneration()) {
@@ -129,7 +133,7 @@ async function restoreEntitlementIdentityAfterCleanup(userId: string): Promise<n
   if (setEntitlementIdentity(userId, generation) === false) {
     throw createSessionAccountSwitchError(sessionInitializationInvalidatedMessage);
   }
-  return generation;
+  return { generation, preferences: currentSession.preferences };
 }
 
 function requireBrowserGuestOwnerForInitialization(session: SessionInfo, generation: number | null): void {
@@ -144,6 +148,8 @@ function requireBrowserGuestOwnerForInitialization(session: SessionInfo, generat
 export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): WorkspaceLifecycle {
   const {
     t,
+    beginCardAdditionPreferenceRead,
+    cloudSettings,
     sessionLoadState,
     sessionVerificationState,
     session,
@@ -356,6 +362,7 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
     const storedGuestSession = readStoredWebGuestSession();
     const storedGuestIdentityGeneration = readWebGuestIdentityGeneration();
 
+    let finishCardAdditionRead: ReturnType<BeginCardAdditionPreferenceRead> | null = null;
     try {
       if (hasLoggedOutMarker()) {
         await clearConfirmedUserScopedState("logout_marker");
@@ -384,7 +391,12 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
 
       const wasBrowserReauthRequired = isBrowserReauthRequired();
       let entitlementGeneration = readEntitlementIdentityGeneration();
-      const preferenceWriteVersion = readAccountPreferencesWriteVersion();
+      const preferenceRead = beginAccountPreferenceRead();
+      const initialCloudSettings = await loadCloudSettings();
+      indexedDbOpenRecoveryState.throwIfFailed();
+      const initialOwner = initialCloudSettings?.linkedUserId != null
+        ? { userId: initialCloudSettings.linkedUserId, installationId: initialCloudSettings.installationId } : null;
+      finishCardAdditionRead = beginCardAdditionPreferenceRead(initialOwner);
       let currentSession: SessionInfo;
       try {
         currentSession = await loadBrowserProductSession();
@@ -497,8 +509,12 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
         if (indexedDbOpenRecoveryState.hasFailed()) {
           return;
         }
-        const restoredGeneration = await restoreEntitlementIdentityAfterCleanup(currentSession.userId);
-        entitlementGeneration = restoredGeneration;
+        const restored = await restoreEntitlementIdentityAfterCleanup(currentSession.userId);
+        entitlementGeneration = restored.generation;
+        currentSession = { ...currentSession, preferences: {
+          ...currentSession.preferences,
+          ...readCardAdditionPreferences(restored.preferences),
+        } };
       }
 
       if (currentSession.browserGuestCapabilities?.isGuest === true) {
@@ -521,9 +537,22 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
         throw createSessionAccountSwitchError(sessionInitializationInvalidatedMessage);
       }
       setCloudSettings(linkingReadyCloudSettings);
-      setSession((previousSession): SessionInfo => previousSession === null
-        ? currentSession
-        : mergeRefreshedSessionPreferences(previousSession, currentSession, preferenceWriteVersion));
+      const sameOwner = initialOwner?.userId === currentSession.userId
+        && initialOwner.installationId === linkingReadyCloudSettings.installationId
+        && localDataCleanupReason === null;
+      setSession((previousSession): SessionInfo => {
+        if (!sameOwner) return currentSession;
+        if (previousSession?.userId === currentSession.userId) {
+          return mergeRefreshedSessionPreferences(previousSession, currentSession, preferenceRead);
+        }
+        return { ...currentSession, preferences: {
+          ...currentSession.preferences,
+          firstCardAdditionOnboardingCompleted: null,
+          firstCardAdditionOnboardingResetAt: undefined,
+        } };
+      });
+      finishCardAdditionRead(sameOwner ? currentSession : null);
+      finishCardAdditionRead = null;
       await resolveInitialWorkspace(currentSession);
       if (indexedDbOpenRecoveryState.hasFailed()) {
         return;
@@ -611,8 +640,11 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
       setSessionErrorMessage(nextErrorMessage);
       setSessionTechnicalError(isExpectedError ? null : normalizedError);
       setTechnicalError(null);
+    } finally {
+      finishCardAdditionRead?.(null);
     }
   }, [
+    beginCardAdditionPreferenceRead,
     clearConfirmedUserScopedState,
     discardAllSyncWork,
     indexedDbOpenRecoveryState,
@@ -686,7 +718,12 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
     }
 
     const entitlementGeneration = readEntitlementIdentityGeneration();
-    const preferenceWriteVersion = readAccountPreferencesWriteVersion();
+    const preferenceRead = beginAccountPreferenceRead();
+    const readOwner = cloudSettings?.linkedUserId === session.userId
+      ? { userId: session.userId, installationId: cloudSettings.installationId } : null;
+    const finishCardAdditionRead = beginCardAdditionPreferenceRead(readOwner);
+    let cardAdditionResult: SessionInfo | null = null;
+    let replacementGuideOwner: SyncCacheOwner | undefined;
     try {
       const verifiedSession = await loadBrowserProductSession();
       if (indexedDbOpenRecoveryState.hasFailed()) {
@@ -701,7 +738,7 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
       if (indexedDbOpenRecoveryState.hasFailed()) {
         return false;
       }
-      const currentSession = projectSessionToLocalOwner(verifiedSession, persistedCloudSettings?.linkedUserId ?? null);
+      let currentSession = projectSessionToLocalOwner(verifiedSession, persistedCloudSettings?.linkedUserId ?? null);
       if (currentSession.userId !== session.userId) {
         try {
           setWebObservabilityUser({ id: currentSession.userId });
@@ -710,7 +747,11 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
             return false;
           }
 
-          const restoredGeneration = await restoreEntitlementIdentityAfterCleanup(currentSession.userId);
+          const restored = await restoreEntitlementIdentityAfterCleanup(currentSession.userId);
+          currentSession = { ...currentSession, preferences: {
+            ...currentSession.preferences,
+            ...readCardAdditionPreferences(restored.preferences),
+          } };
           clearBrowserReauthRequired();
           const linkingReadyCloudSettings = buildLinkingReadyCloudSettings(currentSession, null);
           await putCloudSettings(linkingReadyCloudSettings);
@@ -718,7 +759,7 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
             return false;
           }
 
-          if (setEntitlementIdentity(currentSession.userId, restoredGeneration) === false) {
+          if (setEntitlementIdentity(currentSession.userId, restored.generation) === false) {
             throw createSessionAccountSwitchError(sessionInitializationInvalidatedMessage);
           }
           setCloudSettings(linkingReadyCloudSettings);
@@ -762,7 +803,8 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
       // A long-lived tab can lose the persisted cloud settings record after
       // startup (storage eviction, another tab clearing browser data). Restore
       // it here so sync keeps a verified installation id without a reload.
-      if (persistedCloudSettings === null) {
+      let resolvedCloudSettings = persistedCloudSettings;
+      if (resolvedCloudSettings === null) {
         const repairedCloudSettings = activeWorkspaceId === null
           ? buildLinkingReadyCloudSettings(currentSession, null)
           : buildLinkedCloudSettings(currentSession, activeWorkspaceId, null);
@@ -771,15 +813,25 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
           return false;
         }
 
+        resolvedCloudSettings = repairedCloudSettings;
         setCloudSettings(repairedCloudSettings);
       }
 
       if (setEntitlementIdentity(currentSession.userId, entitlementGeneration) === false) {
         return false;
       }
-      setSession((previousSession): SessionInfo | null => previousSession === null
-        ? null
-        : mergeRefreshedSessionPreferences(previousSession, currentSession, preferenceWriteVersion));
+      if (resolvedCloudSettings.linkedUserId === currentSession.userId) {
+        if (readOwner?.installationId === resolvedCloudSettings.installationId) {
+          cardAdditionResult = currentSession;
+        } else {
+          replacementGuideOwner = { userId: currentSession.userId, installationId: resolvedCloudSettings.installationId };
+          if (persistedCloudSettings !== null) setCloudSettings(resolvedCloudSettings);
+        }
+      }
+      setSession((previousSession): SessionInfo | null => previousSession?.userId === currentSession.userId
+        && entitlementGeneration === readEntitlementIdentityGeneration()
+        ? mergeRefreshedSessionPreferences(previousSession, currentSession, preferenceRead)
+        : previousSession);
       clearBrowserReauthRequired();
       setSessionErrorMessage("");
       setErrorMessage("");
@@ -803,9 +855,14 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
       }
 
       throw error;
+    } finally {
+      finishCardAdditionRead(cardAdditionResult, replacementGuideOwner);
     }
   }, [
     activeWorkspaceId,
+    beginCardAdditionPreferenceRead,
+    cloudSettings?.installationId,
+    cloudSettings?.linkedUserId,
     clearConfirmedUserScopedState,
     indexedDbOpenRecoveryState,
     resolveInitialWorkspace,

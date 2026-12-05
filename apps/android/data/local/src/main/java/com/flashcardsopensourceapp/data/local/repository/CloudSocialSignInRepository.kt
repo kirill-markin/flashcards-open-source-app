@@ -22,8 +22,11 @@ interface CloudSocialSignInRepository {
         onVerificationStarted: () -> Unit,
         onVerified: () -> Unit
     ): CloudWorkspaceLinkContext
+    suspend fun resumePendingEmailSignIn(): CloudWorkspaceLinkContext?
     suspend fun completeEmailSignInHint(context: CloudWorkspaceLinkContext)
     suspend fun resumePendingSignIn(): CloudPendingSocialSignIn?
+    suspend fun restoreAcceptedSignIn(attemptId: String): CloudPendingSocialSignIn? =
+        resumePendingSignIn()?.takeIf { it.localId == attemptId }
     // Pending operations use CloudPendingSocialSignIn.localId; Apple may not return a server attempt.
     suspend fun submitGoogleCredential(attempt: String, identityToken: String): CloudPendingSocialSignIn
     suspend fun requestMailboxCode(attempt: String, email: String, onRequested: () -> Unit, onCredentialReceived: () -> Unit)

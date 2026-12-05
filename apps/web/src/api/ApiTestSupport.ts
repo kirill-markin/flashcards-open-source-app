@@ -15,6 +15,8 @@ type SessionResponsePreferences = Readonly<{
   followSystemAppearance: boolean;
   reviewReactionAnimationsEnabled: boolean;
   firstReviewOnboardingCompleted: boolean;
+  firstCardAdditionOnboardingCompleted?: boolean;
+  firstCardAdditionOnboardingResetAt?: string | null;
   analyticsConsent: "granted" | "declined" | null;
   productAnalyticsEnabled: boolean | null;
 }>;

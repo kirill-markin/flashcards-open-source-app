@@ -133,12 +133,13 @@ export function createTextImportPackageFile(
     throw new TypeError("cards must contain at least one valid card");
   }
 
+  const normalizedTags = [...new Set(tags.map((tag) => tag.trim()))].sort();
   const cardsJson = JSON.stringify({
     formatVersion: 1,
     cards: cards.map((card) => ({
       frontText: card.frontText.trim(),
       backText: card.backText.trim(),
-      tags: [...tags],
+      tags: normalizedTags,
       cardType: "basic",
       metadata: {
         version: 1,

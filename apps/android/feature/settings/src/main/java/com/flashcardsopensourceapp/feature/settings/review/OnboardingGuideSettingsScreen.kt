@@ -17,40 +17,67 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.flashcardsopensourceapp.feature.settings.R
 import com.flashcardsopensourceapp.feature.settings.SettingsScreenScaffold
+import com.flashcardsopensourceapp.feature.settings.settingsFirstCardAdditionOnboardingScreenTag
+import com.flashcardsopensourceapp.feature.settings.settingsFirstCardAdditionOnboardingToggleTag
 import com.flashcardsopensourceapp.feature.settings.settingsFirstReviewOnboardingScreenTag
 import com.flashcardsopensourceapp.feature.settings.settingsFirstReviewOnboardingToggleTag
 import com.flashcardsopensourceapp.feature.settings.settingsScreenCardSpacing
 import com.flashcardsopensourceapp.feature.settings.settingsScreenContentPadding
 
+enum class OnboardingGuideSettings(
+    val titleResId: Int,
+    val completedResId: Int,
+    val bodyResId: Int,
+    val screenTag: String,
+    val toggleTag: String
+) {
+    FIRST_REVIEW(
+        R.string.settings_first_review_onboarding_title,
+        R.string.settings_first_review_onboarding_completed,
+        R.string.settings_first_review_onboarding_body,
+        settingsFirstReviewOnboardingScreenTag,
+        settingsFirstReviewOnboardingToggleTag
+    ),
+    FIRST_CARD_ADDITION(
+        R.string.settings_first_card_addition_title,
+        R.string.settings_first_card_addition_completed,
+        R.string.settings_first_card_addition_body,
+        settingsFirstCardAdditionOnboardingScreenTag,
+        settingsFirstCardAdditionOnboardingToggleTag
+    )
+}
+
 @Composable
-fun FirstReviewOnboardingSettingsScreen(
+fun OnboardingGuideSettingsScreen(
+    guide: OnboardingGuideSettings,
     completed: Boolean?,
+    isSaving: Boolean,
     onCompletedChanged: (Boolean) -> Unit,
     onBack: () -> Unit
 ) {
     SettingsScreenScaffold(
-        title = stringResource(R.string.settings_first_review_onboarding_title),
+        title = stringResource(guide.titleResId),
         onBack = onBack,
         isBackEnabled = true
     ) { innerPadding ->
         LazyColumn(
             contentPadding = settingsScreenContentPadding(innerPadding),
             verticalArrangement = Arrangement.spacedBy(settingsScreenCardSpacing),
-            modifier = Modifier.fillMaxSize().testTag(settingsFirstReviewOnboardingScreenTag)
+            modifier = Modifier.fillMaxSize().testTag(guide.screenTag)
         ) {
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     ListItem(
-                        headlineContent = { Text(stringResource(R.string.settings_first_review_onboarding_completed)) },
-                        supportingContent = { Text(stringResource(R.string.settings_first_review_onboarding_body)) },
+                        headlineContent = { Text(stringResource(guide.completedResId)) },
+                        supportingContent = { Text(stringResource(guide.bodyResId)) },
                         trailingContent = {
-                            if (completed == null) {
+                            if (completed == null || isSaving) {
                                 CircularProgressIndicator(modifier = Modifier.size(24.dp))
                             } else {
                                 Switch(
                                     checked = completed,
                                     onCheckedChange = onCompletedChanged,
-                                    modifier = Modifier.testTag(settingsFirstReviewOnboardingToggleTag)
+                                    modifier = Modifier.testTag(guide.toggleTag)
                                 )
                             }
                         }

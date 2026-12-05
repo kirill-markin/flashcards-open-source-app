@@ -31,10 +31,12 @@ import {
 import {
   closeDatabaseAfter,
   closeDatabaseAfterWrite,
+  describeIndexedDbError,
   getAllFromStore,
   runReadonly,
   runReadwrite,
   type ContinueReadwriteRequest,
+  type DatabaseStores,
   type ProgressCacheStateRecord,
   type ProgressDailyCountRecord,
 } from "../core/database";
@@ -60,7 +62,7 @@ type ReviewFilterResolution = Readonly<{
 }>;
 
 type ReviewCardCursorIterator = (
-  database: IDBDatabase,
+  transaction: IDBTransaction,
   workspaceId: string,
   onCard: (card: LocalStoredCard) => boolean | void,
 ) => Promise<void>;
@@ -83,7 +85,7 @@ type ReviewQueueCursorState = Readonly<{
 }>;
 
 async function resolveReviewFilterFromIndexedDb(
-  database: IDBDatabase,
+  transaction: IDBTransaction,
   workspaceId: string,
   reviewFilter: ReviewFilter,
 ): Promise<ReviewFilterResolution> {
@@ -96,7 +98,7 @@ async function resolveReviewFilterFromIndexedDb(
   }
 
   if (reviewFilter.kind === "deck") {
-    const deck = await loadDeckRecord(database, workspaceId, reviewFilter.deckId);
+    const deck = await loadDeckRecord(transaction, workspaceId, reviewFilter.deckId);
     if (deck === null) {
       return {
         resolvedReviewFilter: ALL_CARDS_REVIEW_FILTER,
@@ -120,7 +122,7 @@ async function resolveReviewFilterFromIndexedDb(
     };
   }
 
-  const tagFilterLookup = await loadReviewTagFilterLookupForTags(database, workspaceId, reviewFilter.tags);
+  const tagFilterLookup = await loadReviewTagFilterLookupForTags(transaction, workspaceId, reviewFilter.tags);
   const requestedTagKeys = new Set(
     reviewFilter.tags.map((tag) => normalizeTagKey(tag)).filter((tagKey) => tagKey !== ""),
   );
@@ -163,6 +165,14 @@ function matchesResolvedReviewFilter(
   }
 
   return filterResolution.allowedTagCardIds?.has(card.cardId) ?? false;
+}
+
+function reviewReadStores(reviewFilter: ReviewFilter): Array<DatabaseStores> {
+  if (reviewFilter.kind === "tags") {
+    return ["cards", "cardTags"];
+  }
+
+  return reviewFilter.kind === "deck" ? ["cards", "decks"] : ["cards"];
 }
 
 function isRecentlyReviewed(fsrsLastReviewedAtMillis: number | null, nowTimestamp: number): boolean {
@@ -269,7 +279,7 @@ function toBoundaryCard(card: LocalStoredCard): Card {
 }
 
 async function iterateTimedReviewCardsByDueAtMillis(
-  database: IDBDatabase,
+  transaction: IDBTransaction,
   workspaceId: string,
   nowTimestamp: number,
   cursorIterator: ReviewCardCursorIterator,
@@ -296,7 +306,7 @@ async function iterateTimedReviewCardsByDueAtMillis(
     return true;
   }
 
-  await cursorIterator(database, workspaceId, (card) => {
+  await cursorIterator(transaction, workspaceId, (card) => {
     if (shouldStop) {
       return false;
     }
@@ -344,7 +354,7 @@ async function iterateTimedReviewCardsByDueAtMillis(
 }
 
 async function iterateRecentlyReviewedDueCards(
-  database: IDBDatabase,
+  transaction: IDBTransaction,
   workspaceId: string,
   nowTimestamp: number,
   onCard: (card: LocalStoredCard) => boolean | void,
@@ -353,7 +363,7 @@ async function iterateRecentlyReviewedDueCards(
   const recentCards: Array<LocalStoredCard> = [];
 
   await iterateLocalStoredCardsByFsrsLastReviewedAtMillisBetweenInclusive(
-    database,
+    transaction,
     workspaceId,
     cutoffTimestamp,
     nowTimestamp,
@@ -380,7 +390,7 @@ async function iterateRecentlyReviewedDueCards(
 }
 
 async function iterateNullDueReviewCards(
-  database: IDBDatabase,
+  transaction: IDBTransaction,
   workspaceId: string,
   onCard: (card: LocalStoredCard) => boolean | void,
 ): Promise<boolean> {
@@ -402,7 +412,7 @@ async function iterateNullDueReviewCards(
     return true;
   }
 
-  await iterateLocalStoredCardsByCreatedAtAsc(database, workspaceId, (card) => {
+  await iterateLocalStoredCardsByCreatedAtAsc(transaction, workspaceId, (card) => {
     if (shouldStop) {
       return false;
     }
@@ -439,14 +449,14 @@ async function iterateNullDueReviewCards(
 }
 
 async function iterateMalformedDueAtReviewCards(
-  database: IDBDatabase,
+  transaction: IDBTransaction,
   workspaceId: string,
   nowTimestamp: number,
   onCard: (card: LocalStoredCard) => boolean | void,
 ): Promise<boolean> {
   const malformedCards: Array<LocalStoredCard> = [];
 
-  await iterateLocalStoredCardsByCreatedAtDesc(database, workspaceId, (card) => {
+  await iterateLocalStoredCardsByCreatedAtDesc(transaction, workspaceId, (card) => {
     if (!isCardEligibleForReview(card) || card.dueAt === null) {
       return true;
     }
@@ -471,13 +481,13 @@ async function iterateMalformedDueAtReviewCards(
 }
 
 async function iterateActiveReviewCardsInCanonicalOrder(
-  database: IDBDatabase,
+  transaction: IDBTransaction,
   workspaceId: string,
   nowTimestamp: number,
   onCard: (card: LocalStoredCard) => boolean | void,
 ): Promise<boolean> {
   const didFinishRecentDueCards = await iterateRecentlyReviewedDueCards(
-    database,
+    transaction,
     workspaceId,
     nowTimestamp,
     onCard,
@@ -487,11 +497,11 @@ async function iterateActiveReviewCardsInCanonicalOrder(
   }
 
   const didFinishOldDueCards = await iterateTimedReviewCardsByDueAtMillis(
-    database,
+    transaction,
     workspaceId,
     nowTimestamp,
-    (cursorDatabase, cursorWorkspaceId, cursorOnCard) => iterateLocalStoredCardsByDueAtMillisAscBefore(
-      cursorDatabase,
+    (cursorTransaction, cursorWorkspaceId, cursorOnCard) => iterateLocalStoredCardsByDueAtMillisAscBefore(
+      cursorTransaction,
       cursorWorkspaceId,
       nowTimestamp + 1,
       cursorOnCard,
@@ -503,26 +513,26 @@ async function iterateActiveReviewCardsInCanonicalOrder(
     return false;
   }
 
-  return iterateNullDueReviewCards(database, workspaceId, onCard);
+  return iterateNullDueReviewCards(transaction, workspaceId, onCard);
 }
 
 async function iterateReviewCardsInCanonicalOrder(
-  database: IDBDatabase,
+  transaction: IDBTransaction,
   workspaceId: string,
   nowTimestamp: number,
   onCard: (card: LocalStoredCard) => boolean | void,
 ): Promise<void> {
-  const didFinishActiveCards = await iterateActiveReviewCardsInCanonicalOrder(database, workspaceId, nowTimestamp, onCard);
+  const didFinishActiveCards = await iterateActiveReviewCardsInCanonicalOrder(transaction, workspaceId, nowTimestamp, onCard);
   if (didFinishActiveCards === false) {
     return;
   }
 
   const didFinishFutureCards = await iterateTimedReviewCardsByDueAtMillis(
-    database,
+    transaction,
     workspaceId,
     nowTimestamp,
-    (cursorDatabase, cursorWorkspaceId, cursorOnCard) => iterateLocalStoredCardsByDueAtMillisAscAfter(
-      cursorDatabase,
+    (cursorTransaction, cursorWorkspaceId, cursorOnCard) => iterateLocalStoredCardsByDueAtMillisAscAfter(
+      cursorTransaction,
       cursorWorkspaceId,
       nowTimestamp,
       cursorOnCard,
@@ -534,11 +544,11 @@ async function iterateReviewCardsInCanonicalOrder(
     return;
   }
 
-  await iterateMalformedDueAtReviewCards(database, workspaceId, nowTimestamp, onCard);
+  await iterateMalformedDueAtReviewCards(transaction, workspaceId, nowTimestamp, onCard);
 }
 
 async function loadReviewScheduleSummary(
-  database: IDBDatabase,
+  transaction: IDBTransaction,
   workspaceId: string,
   filterResolution: ReviewFilterResolution,
   nowTimestamp: number,
@@ -547,7 +557,7 @@ async function loadReviewScheduleSummary(
   let totalCount = 0;
   let nextDueAtMillis: number | null = null;
 
-  await iterateLocalStoredCardsByCreatedAtDesc(database, workspaceId, (card) => {
+  await iterateLocalStoredCardsByCreatedAtDesc(transaction, workspaceId, (card) => {
     if (!isCardEligibleForReview(card) || matchesResolvedReviewFilter(card, filterResolution) === false) {
       return true;
     }
@@ -568,7 +578,7 @@ async function loadReviewScheduleSummary(
 }
 
 async function loadActiveReviewQueuePage(
-  database: IDBDatabase,
+  transaction: IDBTransaction,
   workspaceId: string,
   filterResolution: ReviewFilterResolution,
   nowTimestamp: number,
@@ -581,7 +591,7 @@ async function loadActiveReviewQueuePage(
   let pageCards: Array<Card> = [];
   let hasMoreCards = false;
 
-  await iterateActiveReviewCardsInCanonicalOrder(database, workspaceId, nowTimestamp, (card) => {
+  await iterateActiveReviewCardsInCanonicalOrder(transaction, workspaceId, nowTimestamp, (card) => {
     if (matchesResolvedReviewFilter(card, filterResolution) === false) {
       return true;
     }
@@ -692,10 +702,11 @@ export async function loadReviewQueueSnapshot(
 ): Promise<ReviewQueueSnapshot> {
   return closeDatabaseAfter(async (database) => {
     const nowTimestamp = Date.now();
-    const filterResolution = await resolveReviewFilterFromIndexedDb(database, workspaceId, reviewFilter);
+    const transaction = database.transaction(reviewReadStores(reviewFilter), "readonly");
+    const filterResolution = await resolveReviewFilterFromIndexedDb(transaction, workspaceId, reviewFilter);
     const [queuePage, scheduleSummary] = await Promise.all([
       loadActiveReviewQueuePage(
-        database,
+        transaction,
         workspaceId,
         filterResolution,
         nowTimestamp,
@@ -703,7 +714,7 @@ export async function loadReviewQueueSnapshot(
         limit,
         new Set<string>(),
       ),
-      loadReviewScheduleSummary(database, workspaceId, filterResolution, nowTimestamp),
+      loadReviewScheduleSummary(transaction, workspaceId, filterResolution, nowTimestamp),
     ]);
 
     return {
@@ -715,9 +726,70 @@ export async function loadReviewQueueSnapshot(
   });
 }
 
+type LocalReviewSequenceRecord = Readonly<{ key: string; sequence: number }>;
+
+function localReviewSequenceKey(workspaceId: string): string {
+  return `local_review_sequence:${workspaceId}`;
+}
+
+function requestLocalReviewSequence(
+  transaction: IDBTransaction,
+  key: string,
+): IDBRequest<LocalReviewSequenceRecord | undefined> {
+  return transaction.objectStore("meta").get(key) as IDBRequest<LocalReviewSequenceRecord | undefined>;
+}
+
+function readLocalReviewSequence(transaction: IDBTransaction, workspaceId: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const request = requestLocalReviewSequence(transaction, localReviewSequenceKey(workspaceId));
+    request.onsuccess = () => resolve(request.result?.sequence ?? 0);
+    request.onerror = () => reject(describeIndexedDbError("IndexedDB local review sequence read failed", request.error));
+  });
+}
+
+export async function loadLocalReviewSequence(workspaceId: string): Promise<number> {
+  return closeDatabaseAfter((database) => readLocalReviewSequence(database.transaction("meta", "readonly"), workspaceId));
+}
+
+export type ReviewScreenSnapshot = ReviewQueueSnapshot & Readonly<{
+  timelineCards: ReadonlyArray<Card>;
+  localReviewSequence: number;
+}>;
+
+export async function loadReviewScreenSnapshot(
+  workspaceId: string,
+  reviewFilter: ReviewFilter,
+  queueLimit: number,
+  timelineLimit: number,
+): Promise<ReviewScreenSnapshot> {
+  return closeDatabaseAfter(async (database) => {
+    const nowTimestamp = Date.now();
+    const transaction = database.transaction([...reviewReadStores(reviewFilter), "meta"], "readonly");
+    const filterResolution = await resolveReviewFilterFromIndexedDb(transaction, workspaceId, reviewFilter);
+    const [timelinePage, summary, localReviewSequence] = await Promise.all([
+      loadReviewTimelinePageFromTransaction(transaction, workspaceId, filterResolution, nowTimestamp, Math.max(queueLimit, timelineLimit), 0),
+      loadReviewScheduleSummary(transaction, workspaceId, filterResolution, nowTimestamp),
+      readLocalReviewSequence(transaction, workspaceId),
+    ]);
+    const cards = timelinePage.cards.slice(0, Math.min(queueLimit, summary.reviewCounts.dueCount));
+    const lastQueueCard = cards.at(-1);
+    return {
+      resolvedReviewFilter: filterResolution.resolvedReviewFilter,
+      cards,
+      nextCursor: lastQueueCard !== undefined && summary.reviewCounts.dueCount > cards.length
+        ? encodeReviewQueueCursor(lastQueueCard.cardId, nowTimestamp)
+        : null,
+      timelineCards: timelinePage.cards.slice(0, timelineLimit),
+      localReviewSequence,
+      ...summary,
+    };
+  });
+}
+
 export type ReviewDueBadgeSummary = Readonly<{
   dueCount: number;
   nextDueAtMillis: number | null;
+  localReviewSequence: number;
 }>;
 
 export async function loadReviewDueBadgeSummary(
@@ -725,14 +797,14 @@ export async function loadReviewDueBadgeSummary(
   nowTimestamp: number,
 ): Promise<ReviewDueBadgeSummary> {
   return closeDatabaseAfter(async (database) => {
-    const filterResolution = await resolveReviewFilterFromIndexedDb(database, workspaceId, ALL_CARDS_REVIEW_FILTER);
-    const { reviewCounts, nextDueAtMillis } = await loadReviewScheduleSummary(
-      database,
-      workspaceId,
-      filterResolution,
-      nowTimestamp,
-    );
-    return { dueCount: reviewCounts.dueCount, nextDueAtMillis };
+    // A rating writes both stores atomically, so the sequence describes the cards counted here.
+    const transaction = database.transaction(["cards", "meta"], "readonly");
+    const filterResolution = await resolveReviewFilterFromIndexedDb(transaction, workspaceId, ALL_CARDS_REVIEW_FILTER);
+    const [{ reviewCounts, nextDueAtMillis }, localReviewSequence] = await Promise.all([
+      loadReviewScheduleSummary(transaction, workspaceId, filterResolution, nowTimestamp),
+      readLocalReviewSequence(transaction, workspaceId),
+    ]);
+    return { dueCount: reviewCounts.dueCount, nextDueAtMillis, localReviewSequence };
   });
 }
 
@@ -746,9 +818,10 @@ export async function loadReviewQueueChunk(
   return closeDatabaseAfter(async (database) => {
     const cursorState = cursor === null ? null : decodeReviewQueueCursor(cursor);
     const nowTimestamp = cursorState === null ? Date.now() : cursorState.asOfTimestamp;
-    const filterResolution = await resolveReviewFilterFromIndexedDb(database, workspaceId, reviewFilter);
+    const transaction = database.transaction(reviewReadStores(reviewFilter), "readonly");
+    const filterResolution = await resolveReviewFilterFromIndexedDb(transaction, workspaceId, reviewFilter);
     return loadActiveReviewQueuePage(
-      database,
+      transaction,
       workspaceId,
       filterResolution,
       nowTimestamp,
@@ -759,6 +832,37 @@ export async function loadReviewQueueChunk(
   });
 }
 
+async function loadReviewTimelinePageFromTransaction(
+  transaction: IDBTransaction,
+  workspaceId: string,
+  filterResolution: ReviewFilterResolution,
+  nowTimestamp: number,
+  limit: number,
+  offset: number,
+): Promise<ReviewTimelinePage> {
+  let matchingIndex = 0;
+  let pageCards: Array<Card> = [];
+  let hasMoreCards = false;
+
+  await iterateReviewCardsInCanonicalOrder(transaction, workspaceId, nowTimestamp, (card) => {
+    if (matchesResolvedReviewFilter(card, filterResolution) === false) {
+      return true;
+    }
+
+    if (matchingIndex >= offset && pageCards.length < limit) {
+      pageCards = [...pageCards, toBoundaryCard(card)];
+    } else if (matchingIndex >= offset + limit) {
+      hasMoreCards = true;
+      return false;
+    }
+
+    matchingIndex += 1;
+    return true;
+  });
+
+  return { cards: pageCards, hasMoreCards };
+}
+
 export async function loadReviewTimelinePage(
   workspaceId: string,
   reviewFilter: ReviewFilter,
@@ -767,31 +871,9 @@ export async function loadReviewTimelinePage(
 ): Promise<ReviewTimelinePage> {
   return closeDatabaseAfter(async (database) => {
     const nowTimestamp = Date.now();
-    const filterResolution = await resolveReviewFilterFromIndexedDb(database, workspaceId, reviewFilter);
-    let matchingIndex = 0;
-    let pageCards: Array<Card> = [];
-    let hasMoreCards = false;
-
-    await iterateReviewCardsInCanonicalOrder(database, workspaceId, nowTimestamp, (card) => {
-      if (matchesResolvedReviewFilter(card, filterResolution) === false) {
-        return true;
-      }
-
-      if (matchingIndex >= offset && pageCards.length < limit) {
-        pageCards = [...pageCards, toBoundaryCard(card)];
-      } else if (matchingIndex >= offset + limit) {
-        hasMoreCards = true;
-        return false;
-      }
-
-      matchingIndex += 1;
-      return true;
-    });
-
-    return {
-      cards: pageCards,
-      hasMoreCards,
-    };
+    const transaction = database.transaction(reviewReadStores(reviewFilter), "readonly");
+    const filterResolution = await resolveReviewFilterFromIndexedDb(transaction, workspaceId, reviewFilter);
+    return loadReviewTimelinePageFromTransaction(transaction, workspaceId, filterResolution, nowTimestamp, limit, offset);
   });
 }
 
@@ -879,13 +961,15 @@ export type LocalReviewWrite = Readonly<{
   cardOutboxRecord: PersistedOutboxRecord & Readonly<{ affectsReviewSchedule: boolean }>;
 }>;
 
+type CommittedLocalReview = LocalReviewWrite & Readonly<{ localReviewSequence: number }>;
+
 export async function putLocalReview(
   workspaceId: string,
   cardId: string,
   buildReview: (existingCard: Card) => LocalReviewWrite,
-): Promise<LocalReviewWrite> {
+): Promise<CommittedLocalReview> {
   return closeDatabaseAfter(async (database) => {
-    let savedReview: LocalReviewWrite | undefined;
+    let savedReview: CommittedLocalReview | undefined;
     await runReadwrite(
       database,
       [...reviewEventWriteStores, "cards", "cardTags", "outbox"],
@@ -905,7 +989,13 @@ export async function putLocalReview(
           const outbox = transaction.objectStore("outbox");
           outbox.put(review.reviewEventOutboxRecord);
           outbox.put(review.cardOutboxRecord);
-          savedReview = review;
+          const key = localReviewSequenceKey(workspaceId);
+          continueRequest(requestLocalReviewSequence(transaction, key), (record) => {
+            const localReviewSequence = (record?.sequence ?? 0) + 1;
+            const nextRecord: LocalReviewSequenceRecord = { key, sequence: localReviewSequence };
+            transaction.objectStore("meta").put(nextRecord);
+            savedReview = { ...review, localReviewSequence };
+          });
         });
         return null;
       },

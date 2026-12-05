@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "మొదటి పునశ్చరణ పరిచయం పూర్తయింది";
 "settings.firstReviewOnboarding.note" = "కార్డును పునశ్చరణ చేసేటప్పుడు మార్గదర్శిని మళ్లీ చూడటానికి దీన్ని ఆఫ్ చేయండి.";
+"settings.firstCardAdditionOnboarding.title" = "మొదటి కార్డు సృష్టించే మార్గదర్శిని పూర్తయింది";
+"settings.firstCardAdditionOnboarding.note" = "పునశ్చరణకు కార్డులు లేనప్పుడు మార్గదర్శినిని మళ్లీ చూడటానికి దీన్ని ఆఫ్ చేయండి.";
 "settings.subscription.allowanceReset" = "మీ AI సందేశాల పరిమితి ప్రతి నెల మొదటి రోజు 00:00 UTC సమయానికి రీసెట్ అవుతుంది.";

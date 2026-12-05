@@ -1,10 +1,31 @@
 import Foundation
 
 enum LocalDatabaseSchema {
-    static let currentVersion: Int = 29
+    static let currentVersion: Int = 32
     static let cardStatusColumnSQL = "TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended'))"
     static let cardStatusHydrationColumnSQL = "INTEGER NOT NULL DEFAULT 0 CHECK (needs_card_status_hydration IN (0, 1))"
     static let guestDemoCleanupDispatchedColumnSQL = "INTEGER NOT NULL DEFAULT 0 CHECK (guest_demo_cleanup_dispatched IN (0, 1))"
+
+    static let cardAdditionOnboardingTableSQL = """
+        CREATE TABLE IF NOT EXISTS main.first_card_addition_onboarding (
+            settings_id INTEGER PRIMARY KEY CHECK (settings_id = 1),
+            owner_user_id TEXT,
+            completed INTEGER CHECK (completed IN (0, 1)),
+            pending_creation_operation_id TEXT,
+            acknowledged_creation_at TEXT,
+            needs_server_reconciliation INTEGER NOT NULL DEFAULT 0 CHECK (needs_server_reconciliation IN (0, 1)),
+            needs_server_refresh INTEGER NOT NULL DEFAULT 0 CHECK (needs_server_refresh IN (0, 1)),
+            server_supports_preference INTEGER CHECK (server_supports_preference IN (0, 1)),
+            local_reset_at TEXT,
+            guest_adoption_completed INTEGER CHECK (guest_adoption_completed IN (0, 1)),
+            guest_adoption_reset_at TEXT,
+            guest_adoption_clock_skew_at TEXT,
+            guest_adoption_api_base_url TEXT,
+            generation TEXT NOT NULL,
+            snapshot_sequence INTEGER NOT NULL DEFAULT 0,
+            applied_snapshot_sequence INTEGER NOT NULL DEFAULT 0
+        );
+        """
 
     static var baseMigrationSQL: String {
         let defaultEnableFuzzValue: Int = defaultSchedulerSettingsConfig.enableFuzz ? 1 : 0
@@ -190,6 +211,8 @@ enum LocalDatabaseSchema {
             completion_review_tokens_json TEXT NOT NULL DEFAULT '[]'
         );
 
+        \(cardAdditionOnboardingTableSQL)
+
         CREATE TABLE IF NOT EXISTS app_local_settings (
             settings_id INTEGER PRIMARY KEY CHECK (settings_id = 1),
             installation_id TEXT NOT NULL,
@@ -290,6 +313,7 @@ enum LocalDatabaseSchema {
     DROP TABLE IF EXISTS workspace_scheduler_settings;
     DROP TABLE IF EXISTS user_settings;
     DROP TABLE IF EXISTS first_review_onboarding;
+    DROP TABLE IF EXISTS first_card_addition_onboarding;
     DROP TABLE IF EXISTS app_local_settings;
     DROP TABLE IF EXISTS workspaces;
     PRAGMA user_version = 0;

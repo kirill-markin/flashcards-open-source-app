@@ -10,6 +10,7 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.support.FakeC
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.support.createCloudAccountSnapshot
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.support.createCloudWorkspaceSummary
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.support.createStoredGuestAiSession
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
@@ -33,6 +34,24 @@ class AnalyticsGuestIdentityLinkCoordinatorTest {
     @After
     fun tearDown() {
         environment.close()
+    }
+
+    @Test
+    fun analyticsGuestPatchDoesNotOverwriteTheOfflineCardGuide() = runBlocking {
+        val preferences = environment.cloudPreferencesStore
+        preferences.setFirstCardAdditionExplicitly(preferences.firstCardAdditionOwner(), false, 200L)
+        storeAnalyticsOnlyGuestSession(guestToken = "analytics-guest-token")
+        val snapshot = createCloudAccountSnapshot("analytics-guest-user", "analytics@example.com", emptyList())
+        val guestSnapshot = snapshot.copy(preferences = snapshot.preferences.copy(firstCardAdditionOnboardingCompleted = true))
+        val repository = environment.createCloudAccountRepository(FakeCloudRemoteGateway.forAccountSnapshot(guestSnapshot))
+
+        repository.updateProductAnalyticsEnabled(false)
+
+        assertEquals(CloudAccountState.DISCONNECTED, preferences.currentCloudSettings().cloudState)
+        assertEquals(false, preferences.isProductAnalyticsEnabledPendingPush())
+        val saved = preferences.observeAccountPreferences().first()
+        assertEquals(false, saved.productAnalyticsEnabled)
+        assertEquals(false, saved.firstCardAdditionOnboardingCompleted)
     }
 
     @Test

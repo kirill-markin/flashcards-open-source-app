@@ -47,7 +47,7 @@ describe("ReviewScreen loading controls", () => {
     }
 
     expect(speechButton.disabled).toBe(true);
-    expect(getContainer().textContent).not.toContain("No Cards Yet");
+    expect(getContainer().querySelector("[data-testid='review-empty-pane']")).toBeNull();
   });
 
   it("keeps a loading snapshot preview on the unrevealed front card surface", async () => {
@@ -222,6 +222,7 @@ describe("ReviewScreen loading controls", () => {
 
     expect(reviewPane.dataset.reviewPaneState).toBe("empty");
     expect(reviewPane.dataset.reviewPaneEmptyReason).toBe("no-cards");
+    expect(reviewPane.querySelector("[data-testid='review-empty-pane']")).toBeNull();
     expect(getContainer().textContent).not.toContain("Cloud sync failed");
     expect(getContainer().querySelector(".error-banner")?.textContent).toContain("A technical error occurred.");
 

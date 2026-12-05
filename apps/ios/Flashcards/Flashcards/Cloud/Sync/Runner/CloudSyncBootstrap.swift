@@ -20,7 +20,8 @@ extension CloudSyncRunner {
         linkedSession: CloudLinkedSession,
         workspaceId: String,
         installationId: String,
-        syncBasePath: String
+        syncBasePath: String,
+        deferringUserAdditions: Bool
     ) async throws -> InitialHotStateSyncResult {
         let firstPage = try await self.loadHotBootstrapPage(
             linkedSession: linkedSession,
@@ -36,7 +37,8 @@ extension CloudSyncRunner {
                     linkedSession: linkedSession,
                     workspaceId: workspaceId,
                     installationId: installationId,
-                    syncBasePath: syncBasePath
+                    syncBasePath: syncBasePath,
+                    deferringUserAdditions: deferringUserAdditions
                 ),
                 requiresPostPushHotHydration: false
             )
@@ -73,6 +75,9 @@ extension CloudSyncRunner {
             }
             pendingLocalHotEntityKeys.formUnion(latestPendingLocalHotEntityKeys)
 
+            if currentPage.entries.contains(where: { $0.entityType == .card }) {
+                try self.database.recordFirstCardAdditionOnboardingRefreshForPulledCards(userId: linkedSession.userId)
+            }
             for entry in currentPage.entries {
                 let entryKey = self.makePendingLocalHotEntityKey(
                     entityType: entry.entityType,
@@ -329,22 +334,22 @@ extension CloudSyncRunner {
         linkedSession: CloudLinkedSession,
         workspaceId: String,
         installationId: String,
-        syncBasePath: String
+        syncBasePath: String,
+        deferringUserAdditions: Bool
     ) async throws -> CloudSyncResult {
         try self.database.prepareReferencedMediaAssetUploadsForHotBootstrap(workspaceId: workspaceId)
-        let (pendingOutboxEntries, bootstrapEntries, reviewEvents) = try self.database.core.inReadTransaction {
-            let pendingOutboxEntries = try self.database.loadOutboxEntries(workspaceId: workspaceId, limit: Int.max)
-            let bootstrapEntries = try self.database.loadHotBootstrapEntries(workspaceId: workspaceId)
-            let reviewEvents = try self.database.loadReviewEvents(workspaceId: workspaceId)
-            return (pendingOutboxEntries, bootstrapEntries, reviewEvents)
+        let (snapshot, hasReviewHistory) = try self.database.core.inReadTransaction {
+            let snapshot = try self.database.loadHotBootstrapPushSnapshot(
+                workspaceId: workspaceId, installationId: installationId, deferringUserAdditions: deferringUserAdditions
+            )
+            let hasReviewHistory = try !self.database.loadReviewEvents(workspaceId: workspaceId).isEmpty
+            return (snapshot, hasReviewHistory)
         }
-        let pendingOutboxCount = pendingOutboxEntries.count
-        let pendingReviewEventOutboxCount = pendingOutboxEntries.filter { entry in
-            entry.operation.entityType == .reviewEvent
-        }.count
-        let pendingReviewScheduleImpactingOutboxCount = pendingOutboxEntries.filter(\.reviewScheduleImpact).count
+        let coveredOutboxEntries = snapshot.coveredOutboxEntries
+        let coveredReviewEventCount = coveredOutboxEntries.filter { $0.operation.entityType == .reviewEvent }.count
+        let coveredScheduleImpactCount = coveredOutboxEntries.filter(\.reviewScheduleImpact).count
 
-        if reviewEvents.isEmpty == false {
+        if hasReviewHistory {
             try self.database.setPendingReviewHistoryImport(
                 workspaceId: workspaceId,
                 pendingReviewHistoryImport: true
@@ -352,7 +357,7 @@ extension CloudSyncRunner {
         }
 
         var bootstrapHotChangeId: Int64 = 0
-        if bootstrapEntries.isEmpty == false {
+        if snapshot.entries.isEmpty == false {
             let response: RemoteBootstrapPushResponseEnvelope = try await self.transport.request(
                 apiBaseUrl: linkedSession.apiBaseUrl,
                 authorizationHeader: linkedSession.authorization.headerValue,
@@ -368,9 +373,7 @@ extension CloudSyncRunner {
                     isAutomation: AutomationRun.current.isAutomation,
                     isTestDistribution: TestDistribution.isTestDistribution,
                     includeMediaAssets: true,
-                    entries: bootstrapEntries.map { entry in
-                        SyncBootstrapEntryEnvelope(entry: entry)
-                    }
+                    entries: snapshot.entries
                 )
             )
             guard let responseHotChangeId = response.bootstrapHotChangeId else {
@@ -381,8 +384,12 @@ extension CloudSyncRunner {
         }
 
         try self.database.core.inTransaction {
-            try self.database.deleteOutboxEntries(operationIds: pendingOutboxEntries.map(\.operationId))
-            if pendingReviewScheduleImpactingOutboxCount > 0 {
+            let acknowledgedOperationIds = coveredOutboxEntries.map(\.operationId)
+            try self.database.acknowledgeFirstCardAddition(
+                operationIds: acknowledgedOperationIds, userId: linkedSession.userId
+            )
+            try self.database.deleteOutboxEntries(operationIds: acknowledgedOperationIds)
+            if coveredScheduleImpactCount > 0 {
                 try self.database.workspaceSyncStateStore.recordReviewScheduleChange(workspaceId: workspaceId)
             }
             try self.database.setLastAppliedHotChangeId(
@@ -393,8 +400,8 @@ extension CloudSyncRunner {
         }
 
         var changedEntityTypes = Set<SyncEntityType>()
-        if bootstrapEntries.isEmpty == false {
-            changedEntityTypes.formUnion(bootstrapEntries.map(\.entityType))
+        if snapshot.entries.isEmpty == false {
+            changedEntityTypes.formUnion(snapshot.entries.map(\.entry.entityType))
         }
 
         return CloudSyncResult(
@@ -405,9 +412,9 @@ extension CloudSyncRunner {
             acknowledgedOperationCount: 0,
             acknowledgedReviewEventOperationCount: 0,
             acknowledgedReviewScheduleImpactingOperationCount: 0,
-            cleanedUpOperationCount: pendingOutboxCount,
-            cleanedUpReviewEventOperationCount: pendingReviewEventOutboxCount,
-            cleanedUpReviewScheduleImpactingOperationCount: pendingReviewScheduleImpactingOutboxCount,
+            cleanedUpOperationCount: coveredOutboxEntries.count,
+            cleanedUpReviewEventOperationCount: coveredReviewEventCount,
+            cleanedUpReviewScheduleImpactingOperationCount: coveredScheduleImpactCount,
             entitlement: nil
         )
     }

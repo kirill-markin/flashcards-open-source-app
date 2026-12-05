@@ -357,7 +357,9 @@ final class CardStatusSyncIntegrationTests: LocalDatabaseTestCase {
             patch: CardEditorPatch(front: nil, back: nil, tags: nil, status: .suspended),
             mediaAssetIdsReadyForUpload: []
         )
-        let dispatched = try database.outboxStore.claimNextPushBatch(workspaceId: workspaceId, limit: 100)
+        let dispatched = try database.outboxStore.claimNextPushBatch(
+            workspaceId: workspaceId, limit: 100, deferringUserAdditionsForInstallationId: nil
+        )
         XCTAssertFalse(dispatched.contains { $0.operation.action == .deleteGuestDemo })
         XCTAssertFalse(try database.queueGuestUpgradeDemoCleanup(workspaceId: workspaceId, cleanup: captured))
         XCTAssertEqual(try database.loadActiveCard(workspaceId: workspaceId, cardId: demo.cardId).status, .suspended)
@@ -394,7 +396,7 @@ final class CardStatusSyncIntegrationTests: LocalDatabaseTestCase {
         do {
             _ = try await Self.makeRunner(database: database).pushOutboxBatches(
                 linkedSession: Self.session(workspaceId: workspaceId),
-                workspaceId: workspaceId, installationId: installationId, syncBasePath: syncBasePath
+                workspaceId: workspaceId, installationId: installationId, syncBasePath: syncBasePath, deferringUserAdditions: false
             )
             XCTFail("Expected the cleanup response to be lost")
         } catch {
@@ -431,7 +433,7 @@ final class CardStatusSyncIntegrationTests: LocalDatabaseTestCase {
         }
         let result = try await Self.makeRunner(database: reopened).pushOutboxBatches(
             linkedSession: Self.session(workspaceId: workspaceId),
-            workspaceId: workspaceId, installationId: installationId, syncBasePath: syncBasePath
+            workspaceId: workspaceId, installationId: installationId, syncBasePath: syncBasePath, deferringUserAdditions: false
         )
         XCTAssertEqual(result.acknowledgedOperationCount, 2)
         XCTAssertTrue(try reopened.loadOutboxEntries(workspaceId: workspaceId, limit: 2).isEmpty)
@@ -488,7 +490,7 @@ final class CardStatusSyncIntegrationTests: LocalDatabaseTestCase {
         do {
             _ = try await Self.makeRunner(database: database).pushOutboxBatches(
                 linkedSession: Self.session(workspaceId: workspaceId),
-                workspaceId: workspaceId, installationId: installationId, syncBasePath: "/workspaces/\(workspaceId)/sync"
+                workspaceId: workspaceId, installationId: installationId, syncBasePath: "/workspaces/\(workspaceId)/sync", deferringUserAdditions: false
             )
             XCTFail("Expected the second push batch to fail")
         } catch let error as URLError where error.code == .notConnectedToInternet {
@@ -541,7 +543,7 @@ final class CardStatusSyncIntegrationTests: LocalDatabaseTestCase {
                 """)
             }
             let pushResult = try await runner.pushOutboxBatches(
-                linkedSession: session, workspaceId: workspaceId, installationId: installationId, syncBasePath: syncBasePath
+                linkedSession: session, workspaceId: workspaceId, installationId: installationId, syncBasePath: syncBasePath, deferringUserAdditions: false
             )
             XCTAssertEqual(pushResult.acknowledgedOperationCount, 1)
             XCTAssertFalse(syncAppliedRemoteChanges(result: pushResult))
@@ -622,7 +624,7 @@ final class CardStatusSyncIntegrationTests: LocalDatabaseTestCase {
         let runner = Self.makeRunner(database: database)
         let session = Self.session(workspaceId: workspaceId)
         let push = try await runner.pushOutboxBatches(
-            linkedSession: session, workspaceId: workspaceId, installationId: installationId, syncBasePath: syncBasePath
+            linkedSession: session, workspaceId: workspaceId, installationId: installationId, syncBasePath: syncBasePath, deferringUserAdditions: false
         )
         XCTAssertEqual(push.acknowledgedOperationCount, 1)
         let pull = try await runner.pullHotChanges(

@@ -72,9 +72,20 @@ vi.mock("../../../localDb/cards/decks", () => ({
 }));
 
 vi.mock("../../../localDb/reviews/reviews", () => ({
+  loadLocalReviewSequence: async () => 0,
   loadReviewQueueChunk: loadReviewQueueChunkMock,
-  loadReviewQueueSnapshot: loadReviewQueueSnapshotMock,
-  loadReviewTimelinePage: loadReviewTimelinePageMock,
+  loadReviewScreenSnapshot: async (
+    workspaceId: string,
+    filter: AppDataContextValue["selectedReviewFilter"],
+    queueLimit: number,
+    timelineLimit: number,
+  ) => {
+    const [queue, timeline] = await Promise.all([
+      loadReviewQueueSnapshotMock(workspaceId, filter, queueLimit),
+      loadReviewTimelinePageMock(workspaceId, filter, timelineLimit, 0),
+    ]);
+    return { ...queue, timelineCards: timeline.cards, localReviewSequence: 0 };
+  },
 }));
 
 vi.mock("../../../localDb/cards/workspace", () => ({
@@ -274,6 +285,9 @@ function createAppData(state: ReviewScreenTestState): ReviewScreenAppData {
     setAccountPreferences: vi.fn(),
     firstReviewOnboardingCompleted: true,
     setFirstReviewOnboardingCompleted: vi.fn(async (): Promise<void> => undefined),
+    firstCardAdditionOnboardingCompleted: true,
+    reconcileCardAdditionOnboarding: vi.fn(),
+    setFirstCardAdditionOnboardingCompleted: vi.fn(async (): Promise<void> => undefined),
     refreshAccountPreferences: vi.fn(async () => ({
       accentColor: "#FF6719",
       theme: "dark",
@@ -679,7 +693,7 @@ export function setupReviewScreenTest(): ReviewScreenTestHarness {
         <I18nProvider>
           <AppErrorDialogProvider>
             <MemoryRouter>
-              <ReviewScreen />
+              <ReviewScreen workspaceDueCount={createAllCardsStats(state).dueCards} />
             </MemoryRouter>
           </AppErrorDialogProvider>
         </I18nProvider>,
@@ -699,7 +713,7 @@ export function setupReviewScreenTest(): ReviewScreenTestHarness {
           <I18nProvider>
             <AppErrorDialogProvider>
               <MemoryRouter>
-                <ReviewScreen />
+                <ReviewScreen workspaceDueCount={createAllCardsStats(state).dueCards} />
               </MemoryRouter>
             </AppErrorDialogProvider>
           </I18nProvider>

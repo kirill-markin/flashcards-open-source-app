@@ -19,14 +19,16 @@
     <string name="review_hard_answer_reminder_body">Se não souber a resposta, escolha «De novo». Escolha «Difícil» apenas quando sabia a resposta mas teve dificuldade em recordá-la.</string>
     <string name="review_ok">OK</string>
     <string name="review_empty_no_cards_title">Ainda não há cartões</string>
-    <string name="review_empty_no_cards_body">Crie um cartão ou use a IA para começar a estudar.</string>
-    <string name="review_empty_filter_title">Não há cartões neste filtro</string>
-    <string name="review_empty_filter_body">Não há cartões por rever neste filtro neste momento. Volte a todos os cartões ou adicione mais material.</string>
-    <string name="review_empty_complete_title">Sessão concluída</string>
-    <string name="review_empty_complete_body">Por agora, já reviu tudo. Adicione mais material ou volte quando tiver mais cartões para rever.</string>
-    <string name="review_create_card">Criar cartão</string>
-    <string name="review_create_with_ai">Criar com IA</string>
-    <string name="review_switch_to_all_cards">Passar para todos os cartões</string>
+    <string name="review_empty_nothing_due_title">Nada para rever</string>
+    <string name="review_empty_nothing_due_in_filter_title">Nada para rever em %1$s</string>
+    <string name="review_empty_next_due">Próxima revisão: %1$s</string>
+    <string name="review_create_cards_with_ai">Criar cartões com IA</string>
+    <string name="review_browse_public_decks">Explorar baralhos públicos</string>
+    <string name="review_create_card_manually">Criar cartão manualmente</string>
+    <plurals name="review_empty_review_all_cards">
+        <item quantity="one">Rever todos os cartões · %1$d por rever</item>
+        <item quantity="other">Rever todos os cartões · %1$d por rever</item>
+    </plurals>
     <string name="review_leaderboard_shortcut_content_description">Abrir quadro de classificação</string>
     <string name="review_leaderboard_shortcut_rank_content_description">Abrir quadro de classificação. Melhor posição: %1$d.</string>
     <string name="review_progress_badge_reviewed_today">Revisto hoje</string>

@@ -26,5 +26,8 @@ data class CloudPostAuthUiState(
     val canLogout: Boolean,
     val failureActionLabel: String,
     val completionToken: Long?,
-    val needsGuestUpgradeReselection: Boolean
+    val needsGuestUpgradeReselection: Boolean,
+    val boundSourceRecoveryMessage: String? = null,
+    val canOpenLocalCards: Boolean = false,
+    val requiresFreshSignIn: Boolean = false
 )

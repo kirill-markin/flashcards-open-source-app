@@ -1,6 +1,7 @@
 import {
   compareCardsForReviewOrder,
   isCardDue,
+  isCardEligibleForReview,
   isReviewFilterEqual,
   matchesDeckFilterDefinition,
   normalizeTagKey,
@@ -30,6 +31,7 @@ export type ReviewDataRebuildReason =
 
 export const reviewSafetyRebuildInterval: number = 10 * 60 * 1000;
 export const reviewLongAbsenceThreshold: number = 30 * 60 * 1000;
+export const reviewTimelineLimit: number = 200;
 
 type ReviewDataRebuildInputs = Readonly<{
   loadedReviewDataContextKey: string | null;
@@ -165,12 +167,12 @@ export function buildDisplayedReviewTimeline(
 ): ReadonlyArray<Card> {
   const displayedCurrentCard = displayedReviewQueue[0];
   if (displayedCurrentCard === undefined) {
-    return reviewTimeline;
+    return reviewTimeline.slice(0, reviewTimelineLimit);
   }
 
   return [
     displayedCurrentCard,
-    ...reviewTimeline.filter((card) => card.cardId !== displayedCurrentCard.cardId),
+    ...reviewTimeline.filter((card) => card.cardId !== displayedCurrentCard.cardId).slice(0, reviewTimelineLimit - 1),
   ];
 }
 
@@ -223,21 +225,6 @@ export function insertReviewedCardIntoTimeline(
   ];
 }
 
-export type LocallyRatedCard = Readonly<{
-  ratingSequence: number;
-  reviewedCard: Card;
-}>;
-
-/** Cards rated after a load started; that load may have read them before their rating was written. */
-export function collectCardsRatedAfter(
-  locallyRatedCards: ReadonlyMap<string, LocallyRatedCard>,
-  ratingSequence: number,
-): ReadonlyArray<Card> {
-  return [...locallyRatedCards.values()]
-    .filter((locallyRatedCard) => locallyRatedCard.ratingSequence > ratingSequence)
-    .map((locallyRatedCard) => locallyRatedCard.reviewedCard);
-}
-
 export function resolveCanonicalPresentedCard(
   canonicalReviewQueue: ReadonlyArray<Card>,
   previousPresentedCard: Card | null,
@@ -252,11 +239,15 @@ export function resolveCanonicalPresentedCard(
   return canonicalReviewQueue[0] ?? null;
 }
 
-function matchesResolvedReviewFilterForPreservation(
+export function isCardInReviewScope(
   card: Card,
   resolvedReviewFilter: ReviewFilter,
   deckSummaries: ReadonlyArray<DeckSummary>,
 ): boolean {
+  if (isCardEligibleForReview(card) === false) {
+    return false;
+  }
+
   if (resolvedReviewFilter.kind === "allCards") {
     return true;
   }
@@ -280,7 +271,7 @@ export function isPreservablePresentedCard(
   deckSummaries: ReadonlyArray<DeckSummary>,
   nowTimestamp: number,
 ): boolean {
-  return isCardDue(card, nowTimestamp) && matchesResolvedReviewFilterForPreservation(card, resolvedReviewFilter, deckSummaries);
+  return isCardDue(card, nowTimestamp) && isCardInReviewScope(card, resolvedReviewFilter, deckSummaries);
 }
 
 function isStringSetEqual(left: ReadonlyArray<string>, right: ReadonlyArray<string>): boolean {

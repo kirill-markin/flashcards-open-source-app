@@ -214,36 +214,9 @@ extension FlashcardsStore {
         try self.throwIfCloudCredentialRecoveryRequired()
         try self.throwIfCustomGuestWorkspacePaused()
         let configuration = try self.currentCloudServiceConfiguration()
-        let existingGuestSession = try self.loadUsableGuestSessionForCurrentConfiguration()
-        if existingGuestSession == nil,
-            try await self.markCloudCredentialRecoveryForMissingPersistedCredentialsIfNeeded(detectedAt: Date()) {
-            try self.throwIfCloudCredentialRecoveryRequired()
-        }
-        try self.throwIfCloudCredentialRecoveryRequired()
-
-        let storedGuestSession: StoredGuestCloudSession
-        if let existingGuestSession {
-            storedGuestSession = existingGuestSession
-        } else {
-            // After logout/account deletion the stored guest session is gone and
-            // the local installation id has already been regenerated. Creating
-            // a session here intentionally starts a brand new guest identity.
-            //
-            // Through the creation gate, because the analytics credential mint creates guest sessions
-            // too: two creations at once would carry the same idempotency key, and the second would
-            // revoke the token the first one stored. A mint that is already in flight is joined here
-            // rather than duplicated, and its session becomes this install's cloud session below.
-            storedGuestSession = try await self.cloudRuntime.createGuestCloudSession { [weak self] in
-                guard let self else {
-                    throw LocalStoreError.uninitialized("Flashcards store is unavailable")
-                }
-
-                return try await self.createAndStoreGuestCloudSession(
-                    configuration: configuration,
-                    marksAnalyticsOnly: false
-                )
-            }
-        }
+        let storedGuestSession = try await self.loadOrCreateStoredGuestCloudSession(
+            configuration: configuration, marksAnalyticsOnly: false
+        )
 
         // Whatever this install already held becomes its cloud session here, including a credential
         // minted for analytics alone: one install, one guest identity.
@@ -267,6 +240,40 @@ extension FlashcardsStore {
             apiBaseUrl: storedGuestSession.apiBaseUrl,
             authorization: .guest(storedGuestSession.guestToken)
         )
+    }
+
+    func serverSupportsOfflineFirstCardAdditionAdoption(configuration: CloudServiceConfiguration) async throws -> Bool {
+        let guest = try await self.loadOrCreateStoredGuestCloudSession(
+            configuration: configuration, marksAnalyticsOnly: true
+        )
+        let cloudSyncService = try requireCloudSyncService(cloudSyncService: self.dependencies.cloudSyncService)
+        let account = try await cloudSyncService.fetchCloudAccountContext(
+            apiBaseUrl: guest.apiBaseUrl, authorizationHeader: CloudAuthorization.guest(guest.guestToken).headerValue
+        )
+        guard account.userId == guest.userId else {
+            throw LocalStoreError.validation("Guest first card addition onboarding returned a different account")
+        }
+        return account.preferences.firstCardAdditionOnboarding.includesResetAt
+    }
+
+    private func loadOrCreateStoredGuestCloudSession(
+        configuration: CloudServiceConfiguration, marksAnalyticsOnly: Bool
+    ) async throws -> StoredGuestCloudSession {
+        if let guest = try self.loadUsableGuestSessionForCurrentConfiguration() {
+            try self.throwIfCloudCredentialRecoveryRequired()
+            return guest
+        }
+        _ = try await self.markCloudCredentialRecoveryForMissingPersistedCredentialsIfNeeded(detectedAt: Date())
+        try self.throwIfCloudCredentialRecoveryRequired()
+        return try await self.cloudRuntime.createGuestCloudSession { [weak self] in
+            guard let self else {
+                throw LocalStoreError.uninitialized("Flashcards store is unavailable")
+            }
+            return try await self.createAndStoreGuestCloudSession(
+                configuration: configuration,
+                marksAnalyticsOnly: marksAnalyticsOnly
+            )
+        }
     }
 
     /**
@@ -421,6 +428,7 @@ extension FlashcardsStore {
 
         if isAlreadyGuestLinked {
             self.cloudRuntime.setActiveCloudSession(linkedSession: guestSession)
+            self.triggerFirstReviewOnboardingPush()
             switch self.syncStatus {
             case .failed, .localStorageFull:
                 try await self.performSameWorkspaceCloudRestore(linkedSession: guestSession, trigger: trigger)

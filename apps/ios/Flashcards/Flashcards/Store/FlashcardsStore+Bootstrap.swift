@@ -180,6 +180,7 @@ extension FlashcardsStore {
         self.bootstrapLoadStartSequence += 1
         self.publishedBootstrapLoadSequence = self.bootstrapLoadStartSequence
         self.reviewRuntime.invalidateReviewSource()
+        self.reviewDueSourceVersion += 1
         self.workspace = snapshot.workspace
         self.userSettings = snapshot.userSettings
         self.schedulerSettings = snapshot.schedulerSettings
@@ -358,6 +359,9 @@ extension FlashcardsStore {
 
         if reviewSourceChanged {
             self.reviewRuntime.invalidateReviewSource()
+        }
+        if cardsChanged || decksChanged {
+            self.reviewDueSourceVersion += 1
         }
 
         self.workspace = bootstrapSnapshot.workspace

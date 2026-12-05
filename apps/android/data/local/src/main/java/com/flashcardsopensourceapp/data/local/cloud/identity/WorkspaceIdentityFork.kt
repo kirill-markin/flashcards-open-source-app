@@ -1,5 +1,9 @@
 package com.flashcardsopensourceapp.data.local.cloud.identity
 
+import com.flashcardsopensourceapp.data.local.cloud.sync.bootstrapCardReplayKey
+import com.flashcardsopensourceapp.data.local.cloud.sync.dispatchedCardCreateKey
+import com.flashcardsopensourceapp.data.local.cloud.sync.dispatchedCardReplayKey
+
 import com.flashcardsopensourceapp.data.local.database.entities.CardEntity
 import com.flashcardsopensourceapp.data.local.database.entities.DeckEntity
 import com.flashcardsopensourceapp.data.local.database.entities.MediaAssetEntity
@@ -262,6 +266,11 @@ internal fun rewriteOutboxEntryForFork(
             )
             payloadJson.put("workspaceId", destinationWorkspaceId)
         }
+    }
+    if (entry.workspaceId != destinationWorkspaceId) {
+        payloadJson.remove(dispatchedCardCreateKey)
+        payloadJson.remove(dispatchedCardReplayKey)
+        payloadJson.remove(bootstrapCardReplayKey)
     }
     return entry.copy(
         workspaceId = destinationWorkspaceId,

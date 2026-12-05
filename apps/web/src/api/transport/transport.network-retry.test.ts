@@ -17,8 +17,11 @@ import { ApiNetworkError } from "./errors";
 import {
   allowAuthRecovery,
   allowAuthRecoveryWithTransientNetworkRetry,
+  getCachedSessionAccountId,
+  getCachedSessionCsrfToken,
   getSession,
   primeSessionCsrfToken,
+  readAccountSession,
   requestJson,
 } from "./transport";
 import {
@@ -33,6 +36,28 @@ import {
 const TEST_APP_VERSION = "1.0.0";
 
 describe("API transport network retry", () => {
+  it.each([200, 401])("leaves B's session and CSRF intact when A's preference read returns %s", async (status) => {
+    const stale = Promise.withResolvers<Response>();
+    const fetchMock = vi.fn<(...args: Array<unknown>) => Promise<Response>>()
+      .mockResolvedValueOnce(createSessionResponse({ userId: "user-a", csrfToken: "csrf-a" }))
+      .mockReturnValueOnce(stale.promise)
+      .mockResolvedValueOnce(createSessionResponse({ userId: "user-b", csrfToken: "csrf-b" }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await getSession();
+    const read = readAccountSession("user-a", new AbortController().signal);
+    const rejected = expect(read).rejects.toMatchObject({ name: "AbortError" });
+    await waitForFetchCallCount(fetchMock, 2);
+    await getSession();
+    stale.resolve(status === 200
+      ? createSessionResponse({ userId: "user-a", csrfToken: "csrf-a-stale" })
+      : new Response(null, { status }));
+    await rejected;
+    expect(getCachedSessionAccountId()).toBe("user-b");
+    expect(getCachedSessionCsrfToken()).toBe("csrf-b");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
   it("cancels a pending transient network retry wait", async () => {
     vi.spyOn(Math, "random").mockReturnValue(0.5);
     const consoleWarnSpy = vi.spyOn(console, "warn").mockImplementation((): void => {});
@@ -72,6 +97,7 @@ describe("API transport network retry", () => {
     await expect(getSession()).resolves.toMatchObject({
       userId: "user-1",
       selectedWorkspaceId: "workspace-1",
+      preferences: { firstCardAdditionOnboardingCompleted: null },
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(2);

@@ -18,6 +18,8 @@ export type AccountPreferences = Readonly<{
   followSystemAppearance: boolean;
   reviewReactionAnimationsEnabled: boolean;
   firstReviewOnboardingCompleted: boolean;
+  firstCardAdditionOnboardingCompleted?: boolean | null;
+  firstCardAdditionOnboardingResetAt?: string | null;
   analyticsConsent: AnalyticsConsentChoice | null;
   /**
    * Whether this person is measured at all, or null where nobody has answered. Null reads as on:
@@ -46,6 +48,7 @@ export type AccountPreferencesUpdate = Readonly<{
   followSystemAppearance?: true;
   reviewReactionAnimationsEnabled?: boolean;
   firstReviewOnboardingCompleted?: boolean;
+  firstCardAdditionOnboardingCompleted?: boolean;
   analyticsConsent?: AnalyticsConsentChoice;
   productAnalyticsEnabled?: boolean;
   /** The interface language on screen, the same tag analytics events carry as `uiLocale`. */

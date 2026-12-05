@@ -1,7 +1,14 @@
 import { createHash } from "node:crypto";
 import type { Context } from "hono";
+import { completeServerCardAdditionOnboardingInExecutor } from "../../cards/additionOnboarding";
 import { insertImportedCardInExecutor } from "../../cards/snapshotWrites";
 import { getActiveChatRunClientDeviceWithExecutor } from "../../chat/runs";
+import {
+  ChatRunClaimBusyError,
+  InactiveChatRunClaimError,
+  lockActiveChatRunClaimNowaitWithExecutor,
+  readActiveChatRunClaimWithoutRowLocksWithExecutor,
+} from "../../chat/runs/claimFence";
 import { transactionWithWorkspaceScope, type DatabaseExecutor } from "../../database";
 import { setCardAdditionChatPlatformInExecutor } from "../../productAnalytics/serverFacts/cardAdditions";
 import {
@@ -36,12 +43,22 @@ function importedCardId(
 
 type AnkiImportedCard = Readonly<{ sourceCardId: number; cardId: string; created: boolean }>;
 
-async function requireActiveRun(executor: DatabaseExecutor, capability: ChatSandboxSqlCapability) {
+function createInactiveRunError(): HttpError {
+  return new HttpError(403, "The chat run is no longer active", "CHAT_SANDBOX_ANKI_IMPORT_RUN_INACTIVE");
+}
+
+async function requireActiveRun(executor: DatabaseExecutor, capability: ChatSandboxSqlCapability): Promise<void> {
   const device = await getActiveChatRunClientDeviceWithExecutor(executor, capability);
   if (device === null) {
-    throw new HttpError(403, "The chat run is no longer active", "CHAT_SANDBOX_ANKI_IMPORT_RUN_INACTIVE");
+    throw createInactiveRunError();
   }
-  return device;
+}
+
+async function lockAnkiImportReceipts(executor: DatabaseExecutor, runId: string): Promise<void> {
+  // Wait for other attachments in this turn before locking the run or session.
+  await executor.query("SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1, 0))", [
+    `ai.chat_items:ankiImports:${runId}`,
+  ]);
 }
 
 function writeAnkiImportBatch(
@@ -50,8 +67,9 @@ function writeAnkiImportBatch(
 ): Promise<ReadonlyArray<AnkiImportedCard>> {
   const { userId, workspaceId, sessionId } = capability;
   return transactionWithWorkspaceScopeReportingContentWrites({ userId, workspaceId }, async (executor) => {
+    await lockAnkiImportReceipts(executor, capability.runId);
     const replicaId = await ensureAIChatSyncReplicaInExecutor(executor, workspaceId, userId, "web", null);
-    const device = await requireActiveRun(executor, capability);
+    const device = await readActiveChatRunClaimWithoutRowLocksWithExecutor(executor, capability);
     await authorizeAnkiImportInExecutor(executor, capability, input);
     declareContentWriteAiChatClient(executor, device);
     await setCardAdditionChatPlatformInExecutor(executor, device.platform);
@@ -88,6 +106,10 @@ function writeAnkiImportBatch(
       });
       result.push({ sourceCardId, cardId, created });
     }
+    if (result.some((card) => card.created)) {
+      await completeServerCardAdditionOnboardingInExecutor(executor);
+    }
+    await lockActiveChatRunClaimNowaitWithExecutor(executor, capability);
     return result;
   });
 }
@@ -105,11 +127,20 @@ export async function handleAnkiImportRequest(context: Context<AppEnv>): Promise
   const input = parsed.data;
   if (input.operation !== "write") {
     const inspection = await transactionWithWorkspaceScope(capability, async (executor) => {
+      await lockAnkiImportReceipts(executor, capability.runId);
       await requireActiveRun(executor, capability);
       return authorizeAnkiImportInExecutor(executor, capability, input);
     });
     return context.json({ ok: true, ...inspection });
   }
-  const cards = await writeAnkiImportBatch(capability, input);
+  const cards = await writeAnkiImportBatch(capability, input).catch((error: unknown) => {
+    if (error instanceof InactiveChatRunClaimError) {
+      throw createInactiveRunError();
+    }
+    if (error instanceof ChatRunClaimBusyError) {
+      throw new HttpError(409, "The chat session is busy. Retry the same Anki batch when it settles.", "CHAT_SANDBOX_ANKI_IMPORT_CLAIM_BUSY");
+    }
+    throw error;
+  });
   return context.json({ ok: true, cards });
 }

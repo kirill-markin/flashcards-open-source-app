@@ -116,6 +116,42 @@ func parseStrictIsoTimestampEpochMillis(value: String) -> Int64? {
     }
 }
 
+// Backend sync compares card mutation versions at millisecond precision.
+func cardMutationTimestamp(proposed: String, after predecessor: String) throws -> String {
+    guard let proposedMillis = parseStrictIsoTimestampEpochMillis(value: proposed),
+          let previousMillis = parseStrictIsoTimestampEpochMillis(value: predecessor) else {
+        throw LocalStoreError.validation("Invalid card mutation timestamp: \(proposed), previous: \(predecessor)")
+    }
+    guard proposedMillis <= previousMillis else { return proposed }
+    return formatIsoTimestamp(date: Date(timeIntervalSince1970: Double(previousMillis + 1) / 1_000))
+}
+
+/// Orders an original UTC creation against a PostgreSQL reset cutoff without losing fractional digits.
+func cardAdditionTimestampMicros(_ value: String) -> Int64? {
+    guard value.hasSuffix("Z"), value.utf8.count >= 20 else { return nil }
+    let parts = value.dropLast().split(separator: ".", omittingEmptySubsequences: false)
+    guard parts.count <= 2, let whole = parts.first, whole.utf8.count == 19,
+          let second = parseStrictIsoTimestampEpochMillis(value: String(whole) + "Z") else {
+        return nil
+    }
+    guard parts.count == 2 else { return second * 1_000 }
+    let fraction = Array(parts[1].utf8)
+    guard !fraction.isEmpty, fraction.allSatisfy({ asciiDigitValue(byte: $0) != nil }) else { return nil }
+    let digits = min(fraction.count, 6)
+    guard let micros = parseFixedAsciiDigits(bytes: fraction, offset: 0, count: digits) else { return nil }
+    let padded = (digits..<6).reduce(micros) { value, _ in value * 10 }
+    // A submicrosecond remainder is still strictly after an equal six-digit cutoff.
+    let remainder = fraction.dropFirst(digits).contains { $0 != 48 } ? 1 : 0
+    return second * 1_000 + Int64(padded + remainder)
+}
+
+func cardAdditionQualifies(createdAt: String, resetAt: String?) -> Bool {
+    guard let resetAt else { return true }
+    guard let creation = cardAdditionTimestampMicros(createdAt),
+          let cutoff = cardAdditionTimestampMicros(resetAt) else { return false }
+    return creation > cutoff
+}
+
 func canonicalIsoTimestampForSync(cardId: String, dueAt: String?) throws -> String? {
     guard let dueAt else {
         return nil

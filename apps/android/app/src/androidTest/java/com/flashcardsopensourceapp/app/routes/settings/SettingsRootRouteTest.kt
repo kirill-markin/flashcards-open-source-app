@@ -351,6 +351,7 @@ class SettingsRootRouteTest : FirebaseAppInstrumentationTimeoutTest() {
                         reviewReactionAnimationsEnabled = true,
                         productAnalyticsEnabled = true,
                         firstReviewOnboardingCompleted = false,
+                        firstCardAdditionOnboardingCompleted = null,
                         aiChatComposerSuggestionsEnabled = true,
                         ownOpenAiKeyEnabled = false,
                         canManageAccountPreferences = canManageAccountPreferences,
@@ -400,6 +401,7 @@ class SettingsRootRouteTest : FirebaseAppInstrumentationTimeoutTest() {
                         clickedRows += "leaderboard_participation"
                     },
                     onOpenFirstReviewOnboarding = {},
+                    onOpenFirstCardAdditionOnboarding = {},
                     onOpenProductAnalytics = {
                         clickedRows += "product_analytics"
                     },

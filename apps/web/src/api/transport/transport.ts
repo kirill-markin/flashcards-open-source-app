@@ -546,6 +546,24 @@ export async function revalidateSession(): Promise<SessionInfo> {
 }
 
 /**
+ * Reads the current owner's account data without adopting a session or initiating auth recovery.
+ */
+export async function readAccountSession(userId: string, signal: AbortSignal): Promise<SessionInfo> {
+  const binding = bindSessionIdentitySignal(signal);
+  try {
+    binding.signal.throwIfAborted();
+    const account = await loadSessionInfo(skipAuthRecoveryWithTransientNetworkRetry, binding.signal);
+    binding.signal.throwIfAborted();
+    if (account.userId !== userId) {
+      throw new Error("The signed-in account changed during the account read.");
+    }
+    return account;
+  } finally {
+    binding.dispose();
+  }
+}
+
+/**
  * Loads `/me` through the normal request pipeline so the API layer can recover
  * from one expired session token without forcing a full page reload.
  */

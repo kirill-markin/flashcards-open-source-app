@@ -25,7 +25,12 @@ test("accent migration preserves custom colors and accent and appearance persist
       { user_id: "accent-migration-new-selection", accent_color: "#FF6719" },
       { user_id: "accent-migration-old-selection", accent_color: "#FF6719" },
     ]);
+    const backfilled = await ownerPool.query(
+      "SELECT completed FROM org.card_addition_onboarding WHERE user_id = 'accent-migration-default'",
+    );
+    assert.equal(backfilled.rows[0]?.completed, true);
     const profile = await ensureUserProfile(userId, null);
+    assert.equal(profile.preferences.firstCardAdditionOnboardingCompleted, false);
     workspaceId = profile.selectedWorkspaceId;
     assert.equal(profile.preferences.accentColor, "#FF6719");
     assert.equal(profile.preferences.theme, "dark");
@@ -54,6 +59,8 @@ test("accent migration preserves custom colors and accent and appearance persist
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: false,
       firstReviewOnboardingCompleted: false,
+      firstCardAdditionOnboardingCompleted: false,
+      firstCardAdditionOnboardingResetAt: null,
       analyticsConsent: "declined",
       productAnalyticsEnabled: false,
     });
@@ -179,6 +186,20 @@ test("guest HTTP preferences persist accent-only, theme-only and Follow System w
     const loaded = await read.json() as Readonly<{ preferences: AccountPreferences }>;
     assert.deepEqual(loaded.preferences, followResult.preferences);
 
+    for (const completed of [true, false, true]) {
+      const onboardingPatch = await app.request("http://localhost/me/preferences", {
+        method: "PATCH", headers, body: JSON.stringify({ firstCardAdditionOnboardingCompleted: completed }),
+      });
+      assert.equal(onboardingPatch.status, 200);
+      const { preferences } = await onboardingPatch.json() as { preferences: AccountPreferences };
+      assert.equal(preferences.firstCardAdditionOnboardingCompleted, completed);
+      assert.equal(preferences.firstReviewOnboardingCompleted, false);
+    }
+    const invalidOnboardingPatch = await app.request("http://localhost/me/preferences", {
+      method: "PATCH", headers, body: JSON.stringify({ firstCardAdditionOnboardingCompleted: null }),
+    });
+    assert.equal(invalidOnboardingPatch.status, 400);
+
     const oldPatch = await app.request("http://localhost/me/preferences", {
       method: "PATCH", headers, body: JSON.stringify({ reviewReactionAnimationsEnabled: false }),
     });
@@ -187,6 +208,7 @@ test("guest HTTP preferences persist accent-only, theme-only and Follow System w
     assert.equal(oldPatchPreferences.accentColor, "#ABC123");
     assert.equal(oldPatchPreferences.theme, "light");
     assert.equal(oldPatchPreferences.followSystemAppearance, true);
+    assert.equal(oldPatchPreferences.firstCardAdditionOnboardingCompleted, true);
     const persisted = (await ensureUserProfile(guest.userId, null)).preferences;
     assert.equal(persisted.accentColor, "#ABC123");
     assert.equal(persisted.theme, "light");
@@ -284,6 +306,7 @@ test("a reconciliation grant cannot overwrite a stored declined and a stored nul
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
       firstReviewOnboardingCompleted: null,
+      firstCardAdditionOnboardingCompleted: null,
       analyticsConsent: "granted",
       analyticsConsentOrigin: "reconciliation",
       productAnalyticsEnabled: null,
@@ -299,6 +322,7 @@ test("a reconciliation grant cannot overwrite a stored declined and a stored nul
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
       firstReviewOnboardingCompleted: null,
+      firstCardAdditionOnboardingCompleted: null,
       analyticsConsent: "granted",
       analyticsConsentOrigin: "user_action",
       productAnalyticsEnabled: null,
@@ -316,6 +340,7 @@ test("a reconciliation grant cannot overwrite a stored declined and a stored nul
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
       firstReviewOnboardingCompleted: null,
+      firstCardAdditionOnboardingCompleted: null,
       analyticsConsent: "granted",
       analyticsConsentOrigin: "reconciliation",
       productAnalyticsEnabled: null,
@@ -369,6 +394,7 @@ test("a reconciliation cannot switch product analytics back on and a stored null
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
       firstReviewOnboardingCompleted: null,
+      firstCardAdditionOnboardingCompleted: null,
       analyticsConsent: null,
       analyticsConsentOrigin: "user_action",
       productAnalyticsEnabled: true,
@@ -384,6 +410,7 @@ test("a reconciliation cannot switch product analytics back on and a stored null
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
       firstReviewOnboardingCompleted: null,
+      firstCardAdditionOnboardingCompleted: null,
       analyticsConsent: null,
       analyticsConsentOrigin: "user_action",
       productAnalyticsEnabled: true,
@@ -402,6 +429,7 @@ test("a reconciliation cannot switch product analytics back on and a stored null
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
       firstReviewOnboardingCompleted: null,
+      firstCardAdditionOnboardingCompleted: null,
       analyticsConsent: null,
       analyticsConsentOrigin: "user_action",
       productAnalyticsEnabled: true,
@@ -453,6 +481,7 @@ test("a reconciliation still switches product analytics off, and one PATCH carri
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
       firstReviewOnboardingCompleted: null,
+      firstCardAdditionOnboardingCompleted: null,
       analyticsConsent: null,
       analyticsConsentOrigin: "user_action",
       productAnalyticsEnabled: false,
@@ -470,6 +499,7 @@ test("a reconciliation still switches product analytics off, and one PATCH carri
       followSystemAppearance: null,
       reviewReactionAnimationsEnabled: null,
       firstReviewOnboardingCompleted: null,
+      firstCardAdditionOnboardingCompleted: null,
       analyticsConsent: "granted",
       analyticsConsentOrigin: "reconciliation",
       productAnalyticsEnabled: true,

@@ -363,6 +363,7 @@ describe("ReviewScreen filter controls", () => {
     expect(closedEmptyQueueBadge.getAttribute("aria-controls")).toBeNull();
     expect(closedEmptyQueueBadge.getAttribute("aria-expanded")).toBeNull();
     expect(getContainer().querySelector("#review-queue-panel")).toBeNull();
+    expect(getContainer().querySelector("[data-testid='review-empty-all-cards']")).toBeNull();
   });
 
   it("stages accessible multi-select changes and applies the final filter once on dismissal", async () => {
@@ -754,8 +755,20 @@ describe("ReviewScreen filter controls", () => {
     expect(state.appData.selectReviewFilter).toHaveBeenCalledTimes(1);
     expect(state.appData.selectReviewFilter).toHaveBeenCalledWith({ kind: "deck", deckId: "deck-1" });
 
-    state.appData.selectedReviewFilter = { kind: "deck", deckId: "deck-1" };
+    const emptyDeckFilter = { kind: "deck", deckId: "deck-1" } as const;
+    state.appData.selectedReviewFilter = emptyDeckFilter;
+    loadReviewQueueSnapshotMock.mockResolvedValueOnce({
+      resolvedReviewFilter: emptyDeckFilter,
+      cards: [],
+      nextCursor: null,
+      nextDueAtMillis: Date.now() + 120_000,
+      reviewCounts: { dueCount: 0, totalCount: 1 },
+    });
     await rerenderReviewScreen();
+    expect(getContainer().querySelector("[data-testid='review-empty-pane'] h2")?.textContent).toBe("Nothing due in Pointer deck");
+    expect(getContainer().querySelector("[data-testid='review-empty-next-due']")).not.toBeNull();
+    expect(getContainer().querySelector("[data-testid='review-empty-all-cards']")?.textContent).toBe("Review all cards · 1 due");
+
     state.appData.selectReviewFilter.mockClear();
     await openReviewFilterMenu();
     const reopenedListbox = getReviewFilterMenu().querySelector("[role='listbox']");

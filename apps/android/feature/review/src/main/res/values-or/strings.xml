@@ -19,14 +19,16 @@
     <string name="review_hard_answer_reminder_body">ଉତ୍ତର ଜାଣିନଥିଲେ «ପୁଣି» ବାଛନ୍ତୁ। ଉତ୍ତର ଜାଣିଥିଲେ ହେଲେ ମନେ ପକାଇବାରେ କଷ୍ଟ ହେଲେ ହିଁ «କଠିନ» ବାଛନ୍ତୁ।</string>
     <string name="review_ok">ଠିକ୍ ଅଛି</string>
     <string name="review_empty_no_cards_title">ଏଯାଏ କୌଣସି କାର୍ଡ ନାହିଁ</string>
-    <string name="review_empty_no_cards_body">ପ୍ରଥମ ଅଭ୍ୟାସ ଆରମ୍ଭ କରିବାକୁ ଏକ କାର୍ଡ ତିଆରି କରନ୍ତୁ ବା AI ବ୍ୟବହାର କରନ୍ତୁ।</string>
-    <string name="review_empty_filter_title">ଏହି ଫିଲ୍ଟର୍‌ରେ କୌଣସି କାର୍ଡ ନାହିଁ</string>
-    <string name="review_empty_filter_body">ଏହି ଫିଲ୍ଟର୍‌ରେ ଏବେ କୌଣସି କାର୍ଡର ଅଭ୍ୟାସ ବାକି ନାହିଁ। ସବୁ କାର୍ଡକୁ ଫେରନ୍ତୁ ବା ଆଉ କାର୍ଡ ଯୋଡ଼ନ୍ତୁ।</string>
-    <string name="review_empty_complete_title">ଅଭ୍ୟାସ ସରିଲା</string>
-    <string name="review_empty_complete_body">ଏବେ ପାଇଁ ଅଭ୍ୟାସ ସରିଲା। ଆଉ କାର୍ଡ ଯୋଡ଼ନ୍ତୁ ବା ଅଧିକ କାର୍ଡ ଅଭ୍ୟାସ କରିବାର ସମୟ ହେଲେ ଫେରନ୍ତୁ।</string>
-    <string name="review_create_card">କାର୍ଡ ତିଆରି କରନ୍ତୁ</string>
-    <string name="review_create_with_ai">AI ସହ ତିଆରି କରନ୍ତୁ</string>
-    <string name="review_switch_to_all_cards">ସବୁ କାର୍ଡକୁ ଯାଆନ୍ତୁ</string>
+    <string name="review_empty_nothing_due_title">ଏବେ କୌଣସି କାର୍ଡର ଅଭ୍ୟାସ ବାକି ନାହିଁ</string>
+    <string name="review_empty_nothing_due_in_filter_title">%1$s ରେ କୌଣସି କାର୍ଡର ଅଭ୍ୟାସ ବାକି ନାହିଁ</string>
+    <string name="review_empty_next_due">ପରବର୍ତ୍ତୀ ଅଭ୍ୟାସ: %1$s</string>
+    <string name="review_create_cards_with_ai">AI ଦ୍ୱାରା କାର୍ଡ ତିଆରି କରନ୍ତୁ</string>
+    <string name="review_browse_public_decks">ସାର୍ବଜନୀନ ଡେକ୍ ଦେଖନ୍ତୁ</string>
+    <string name="review_create_card_manually">ନିଜେ କାର୍ଡ ତିଆରି କରନ୍ତୁ</string>
+    <plurals name="review_empty_review_all_cards">
+        <item quantity="one">ସବୁ କାର୍ଡ ଅଭ୍ୟାସ କରନ୍ତୁ · %1$dଟି ବାକି</item>
+        <item quantity="other">ସବୁ କାର୍ଡ ଅଭ୍ୟାସ କରନ୍ତୁ · %1$dଟି ବାକି</item>
+    </plurals>
     <string name="review_leaderboard_shortcut_content_description">ରାଙ୍କିଂ ତାଲିକା ଖୋଲନ୍ତୁ</string>
     <string name="review_leaderboard_shortcut_rank_content_description">ରାଙ୍କିଂ ତାଲିକା ଖୋଲନ୍ତୁ। ସର୍ବୋତ୍ତମ ରାଙ୍କ୍ %1$d।</string>
     <string name="review_progress_badge_reviewed_today">ଆଜି ଅଭ୍ୟାସ କରିଛନ୍ତି</string>

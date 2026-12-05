@@ -1114,4 +1114,6 @@
 
 "settings.firstReviewOnboarding.title" = "اكتمل دليل المراجعة الأولى";
 "settings.firstReviewOnboarding.note" = "أوقف هذا الخيار لرؤية الدليل مجددًا عند مراجعة بطاقة.";
+"settings.firstCardAdditionOnboarding.title" = "اكتمل دليل إنشاء أول بطاقة";
+"settings.firstCardAdditionOnboarding.note" = "أوقف هذا الخيار لرؤية الدليل مجددًا عندما لا تكون هناك بطاقات مستحقة للمراجعة.";
 "settings.subscription.allowanceReset" = "يتجدد رصيد رسائل الذكاء الاصطناعي في اليوم الأول من كل شهر عند الساعة 00:00 بالتوقيت العالمي المنسق (UTC).";

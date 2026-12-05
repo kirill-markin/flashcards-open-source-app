@@ -152,7 +152,10 @@ class ReviewViewModel(
                 workspaceId = null,
                 queryInputs = null,
                 snapshot = loadingReviewSessionSnapshot(textProvider = textProvider),
-                countedCardVersions = emptySet()
+                countedCardVersions = emptySet(),
+                workspaceHasCards = false,
+                recoveryDueCount = 0,
+                nextRefreshAtMillis = null
             )
         )
     )
@@ -175,11 +178,6 @@ class ReviewViewModel(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
         initialValue = null
-    )
-    private val appMetadataState = workspaceRepository.observeAppMetadata().stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
-        initialValue = initialReviewAppMetadataSummary(textProvider = textProvider)
     )
     private val progressBadgeInputsState = combine(
         progressRepository.observeSummarySnapshot(),
@@ -237,15 +235,13 @@ class ReviewViewModel(
     val uiState: StateFlow<ReviewUiState> = combine(
         reviewSessionState,
         draftState,
-        appMetadataState,
         progressBadgeInputsState,
         reviewPresentationInputs
-    ) { _, state, appMetadata, progressBadgeInputs, presentationInputs ->
+    ) { _, state, progressBadgeInputs, presentationInputs ->
         mapToReviewUiState(
             // A draft can already have retired commits observed by a newer session emission.
             observedSession = reviewSessionState.value,
             state = state,
-            appMetadata = appMetadata,
             progressSummarySnapshot = progressBadgeInputs.first,
             progressLeaderboardSnapshot = progressBadgeInputs.second,
             mediaAssets = presentationInputs.first,
@@ -1230,7 +1226,7 @@ class ReviewViewModel(
                     return@collect
                 }
                 settleReviewAfterRatingWorkOnSessionEmission()
-                scheduleNextDueRefresh(nextDueAtMillis = sessionSnapshot.nextDueAtMillis)
+                scheduleNextDueRefresh(nextDueAtMillis = observedState.result.nextRefreshAtMillis)
                 val queryInputs = observedState.result.queryInputs ?: return@collect
                 if (observedState.requestedFilter != draftState.value.requestedFilter) {
                     return@collect

@@ -29,5 +29,6 @@ export type WorkspaceRemoteSyncInput = Readonly<{
   requireWorkspaceSyncNotDiscarded: (workspaceId: string) => void;
   publishWorkspaceSettings: (workspaceId: string, settings: WorkspaceSchedulerSettings) => void;
   publishCommittedHotChanges: (workspaceId: string, changes: CardStatusChanges) => Promise<void>;
+  onCardAdditionAcknowledged?: (createdAt: string) => void;
   refreshWorkspaceView: (workspaceId: string) => Promise<void>;
 }>;

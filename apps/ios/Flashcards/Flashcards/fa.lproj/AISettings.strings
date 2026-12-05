@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "راهنمای نخستین مرور تکمیل شد";
 "settings.firstReviewOnboarding.note" = "خاموش کنید تا هنگام مرور کارت، راهنما دوباره نمایش داده شود.";
+"settings.firstCardAdditionOnboarding.title" = "راهنمای ساخت اولین کارت تکمیل شد";
+"settings.firstCardAdditionOnboarding.note" = "این گزینه را خاموش کنید تا وقتی کارتی برای مرور نیست، راهنما را دوباره ببینید.";
 "settings.subscription.allowanceReset" = "سهمیهٔ پیام‌های هوش مصنوعی شما در روز اول هر ماه، ساعت ۰۰:۰۰ به وقت UTC، از نو برقرار می‌شود.";

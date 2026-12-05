@@ -318,6 +318,9 @@ extension FlashcardsStore {
                 now: Date(),
                 trigger: trigger
             )
+            if let error = syncResult.deferredGuestContentFailure {
+                throw error
+            }
             exportContext = try await self.prepareWorkspacePackageExportCloudContext(
                 expectedWorkspaceId: workspaceId,
                 syncGeneration: syncGeneration,
@@ -394,6 +397,9 @@ extension FlashcardsStore {
                         now: Date(),
                         trigger: trigger
                     )
+                    if let error = syncResult.deferredGuestContentFailure {
+                        throw error
+                    }
                     return currentSession
                 }
             }
@@ -472,6 +478,9 @@ extension FlashcardsStore {
                 now: Date(),
                 trigger: trigger
             )
+            if let error = preConfirmSyncResult.guestFirstCardAdditionAdoptionFailure {
+                throw error
+            }
             importContext = try await self.prepareWorkspacePackageImportCloudContext(trigger: trigger)
             self.syncStatus = .syncing
 
@@ -482,6 +491,9 @@ extension FlashcardsStore {
                 packageBytes: packageBytes,
                 options: options
             )
+            if response.summary.cardCount > 0 {
+                self.refreshFirstCardAdditionOnboardingAfterCloudWrite(session: importContext.session)
+            }
             let postConfirmSyncResult = try await self.runLinkedSyncPreservingSessionContext(
                 linkedSession: importContext.session
             )
@@ -682,6 +694,19 @@ extension FlashcardsStore {
             try self.cloudRuntime.checkCurrentLinkedSyncSession(linkedSession: session)
             guard self.workspace?.workspaceId == session.workspaceId else {
                 throw CancellationError()
+            }
+            if session.authorization.isGuest {
+                let database = try requireLocalDatabase(database: self.database)
+                if try database.guestFirstCardAdditionAdoption(session: session) != nil,
+                   try !database.outboxStore.pendingUserAdditions(
+                       workspaceId: session.workspaceId,
+                       installationId: database.workspaceSettingsStore.loadCloudSettings().installationId,
+                       operationIds: nil
+                   ).isEmpty {
+                    throw GuestFirstCardAdditionAdoptionError.requestFailed(
+                        "Sync the cards in this workspace before exporting."
+                    )
+                }
             }
         }
     }

@@ -1114,4 +1114,6 @@
 
 "settings.firstReviewOnboarding.title" = "ପ୍ରଥମ ପୁନରାବୃତ୍ତିର ପରିଚୟ ସମ୍ପୂର୍ଣ୍ଣ";
 "settings.firstReviewOnboarding.note" = "କାର୍ଡ ପୁନରାବୃତ୍ତି କରିବା ବେଳେ ମାର୍ଗଦର୍ଶିକାକୁ ପୁଣି ଦେଖିବାକୁ ଏହା ବନ୍ଦ କରନ୍ତୁ।";
+"settings.firstCardAdditionOnboarding.title" = "ପ୍ରଥମ କାର୍ଡ ତିଆରି କରିବାର ମାର୍ଗଦର୍ଶିକା ସମ୍ପୂର୍ଣ୍ଣ";
+"settings.firstCardAdditionOnboarding.note" = "ଦୋହରାଇବାକୁ କୌଣସି କାର୍ଡ ନଥିଲେ ମାର୍ଗଦର୍ଶିକା ପୁଣି ଦେଖିବାକୁ ଏହାକୁ ବନ୍ଦ କରନ୍ତୁ।";
 "settings.subscription.allowanceReset" = "ପ୍ରତି ମାସର ପ୍ରଥମ ଦିନ 00:00 UTCରେ ଆପଣଙ୍କ AI ବାର୍ତ୍ତା ସୀମା ପୁଣି ନୂଆ ହୁଏ।";

@@ -33,7 +33,7 @@ import com.flashcardsopensourceapp.data.local.network.SignedPutUploadHttpExcepti
 import com.flashcardsopensourceapp.data.local.network.SignedPutUploader
 import com.flashcardsopensourceapp.data.local.network.isRetryableHttpStatusCode
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.account.CloudIdentityResetCoordinator
-import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.loadActiveGuestSessionOrNull
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.loadActiveGuestSessionForNetworkOrNull
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.AuthenticatedCloudSession
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudOperationCoordinator
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudSessionProvider
@@ -428,7 +428,7 @@ class LocalMediaUploadTransferRepository(
 
             CloudAccountState.GUEST -> {
                 val configuration: CloudServiceConfiguration = preferencesStore.currentServerConfiguration()
-                val guestSession: StoredGuestAiSession = loadActiveGuestSessionOrNull(
+                val guestSession: StoredGuestAiSession = loadActiveGuestSessionForNetworkOrNull(
                     preferencesStore = preferencesStore,
                     guestSessionStore = guestSessionStore,
                     configuration = configuration

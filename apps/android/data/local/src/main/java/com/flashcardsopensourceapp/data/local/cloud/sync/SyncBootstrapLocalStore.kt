@@ -2,15 +2,22 @@ package com.flashcardsopensourceapp.data.local.cloud.sync
 
 import android.util.Log
 import androidx.room.withTransaction
+import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
+import com.flashcardsopensourceapp.data.local.cloud.outboxCardAdditionOwnerKey
+import com.flashcardsopensourceapp.data.local.model.cards.CardCreationKind
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
+import com.flashcardsopensourceapp.data.local.database.entities.OutboxEntryEntity
+import com.flashcardsopensourceapp.data.local.database.entities.ReviewLogEntity
 import com.flashcardsopensourceapp.data.local.database.entities.MediaAssetEntity
 import com.flashcardsopensourceapp.data.local.database.entities.MediaBlobCacheEntity
 import com.flashcardsopensourceapp.data.local.database.entities.MediaTransferQueueEntity
 import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteBootstrapEntry
 import com.flashcardsopensourceapp.data.local.cloud.wire.buildCardBootstrapEntryJson
 import com.flashcardsopensourceapp.data.local.cloud.wire.buildDeckBootstrapEntryJson
+import com.flashcardsopensourceapp.data.local.cloud.wire.buildReviewEventOutboxPayloadJson
 import com.flashcardsopensourceapp.data.local.cloud.wire.buildReviewHistoryImportEventJson
 import com.flashcardsopensourceapp.data.local.cloud.wire.buildWorkspaceSchedulerSettingsBootstrapEntryJson
+import com.flashcardsopensourceapp.data.local.cloud.wire.isStatusOnlyCardOutboxPayload
 import com.flashcardsopensourceapp.data.local.cloud.wire.toCardSummary
 import com.flashcardsopensourceapp.data.local.model.media.MediaTransferKind
 import com.flashcardsopensourceapp.data.local.model.media.MediaTransferStatus
@@ -20,6 +27,7 @@ import com.flashcardsopensourceapp.data.local.model.sync.SyncEntityType
 import com.flashcardsopensourceapp.data.local.repository.shared.TimeProvider
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
+import org.json.JSONObject
 import java.util.UUID
 
 private const val bootstrapMediaUploadLogTag: String = "FlashcardsBootstrapMedia"
@@ -47,8 +55,26 @@ internal data class BootstrapApplyResult(
     val appliedHotEntityKeys: Set<PendingLocalHotEntityKey>
 )
 
+internal const val bootstrapCardReplayKey = "_localBootstrapCardReplay"
+internal const val dispatchedCardReplayKey = "_localDispatchedCardReplay"
+internal const val dispatchedCardCreateKey = "_localDispatchedCardCreate"
+
+internal data class BootstrapPushBatch(val entries: JSONArray, val createOperationIds: List<String>)
+
+internal data class ReviewHistoryImportBatch(
+    val events: JSONArray,
+    val deferredCardIds: Set<String>,
+    val replayOperationIds: Set<String>
+)
+
+private data class BootstrapCardAdditions(
+    val pendingCreates: Map<String, String>,
+    val replayTombstones: List<OutboxEntryEntity>
+)
+
 internal class SyncBootstrapLocalStore(
     private val database: AppDatabase,
+    private val preferencesStore: CloudPreferencesStore,
     private val outboxLocalStore: SyncOutboxLocalStore,
     private val hotStateLocalStore: SyncHotStateLocalStore,
     private val timeProvider: TimeProvider
@@ -60,17 +86,35 @@ internal class SyncBootstrapLocalStore(
      * scheduler settings. Mirrors `loadHotBootstrapEntries` in
      * `apps/ios/Flashcards/Flashcards/Database/LocalDatabase/Sync/LocalDatabase+Sync.swift`.
      */
-    suspend fun buildBootstrapEntries(workspaceId: String): JSONArray {
+    suspend fun buildBootstrapPushBatch(workspaceId: String, deferredGuideOwners: Set<String>): BootstrapPushBatch = database.withTransaction {
         val entries = JSONArray()
-        database.cardDao().observeCardsWithRelations().first()
-            .map(::toCardSummary)
+        val cards = database.cardDao().observeCardsWithRelations().first()
+        val rows = database.outboxDao().loadAllOutboxEntries(workspaceId)
+        val deferredCards = rows.guideCreateRows(deferredGuideOwners).mapTo(mutableSetOf(), OutboxEntryEntity::entityId)
+        val additions = findCardAdditions(rows, dispatchedCreateIds = null)
+        val liveCreateOperationIds = mutableListOf<String>()
+        markBootstrapReplayTombstones(additions.replayTombstones)
+        val replayCardIds = additions.replayTombstones.mapTo(mutableSetOf(), OutboxEntryEntity::entityId)
+        cards.map(::toCardSummary)
             .filter { card -> card.workspaceId == workspaceId }
             .forEach { card ->
+                // Inserting a tombstone here would prevent the queued live insert from earning completion.
+                if (card.cardId in deferredCards ||
+                    (card.deletedAtMillis != null && card.cardId in replayCardIds)
+                ) return@forEach
                 entries.put(
                     buildCardBootstrapEntryJson(
                         card = card,
                         lastOperationId = UUID.randomUUID().toString()
-                    )
+                    ).apply {
+                        val createOperationId = additions.pendingCreates[card.cardId]
+                        if (createOperationId != null && card.deletedAtMillis == null &&
+                            card.metadata.creationKind == CardCreationKind.USER_ADDED && card.metadata.onboardingDemo == null
+                        ) {
+                            put("pendingUserAddition", true)
+                            liveCreateOperationIds.add(createOperationId)
+                        }
+                    }
                 )
             }
 
@@ -96,8 +140,14 @@ internal class SyncBootstrapLocalStore(
             )
         }
 
-        return entries
+        BootstrapPushBatch(entries, liveCreateOperationIds)
     }
+
+    suspend fun hasPendingCardReplay(workspaceId: String): Boolean =
+        database.outboxDao().hasBootstrapCardReplay(workspaceId, "\"$bootstrapCardReplayKey\":true")
+
+    suspend fun hasDispatchedCardReplay(workspaceId: String): Boolean =
+        database.outboxDao().hasBootstrapCardReplay(workspaceId, "\"$dispatchedCardReplayKey\":true")
 
     /**
      * Queues a media-assets upload for every asset the workspace's active cards
@@ -191,14 +241,88 @@ internal class SyncBootstrapLocalStore(
         )
     }
 
-    suspend fun buildReviewHistoryImportEvents(workspaceId: String): JSONArray {
-        return JSONArray().apply {
-            database.reviewLogDao().loadReviewLogs()
-                .filter { reviewLog -> reviewLog.workspaceId == workspaceId }
-                .forEach { reviewLog ->
-                    put(buildReviewHistoryImportEventJson(reviewLog = reviewLog))
-                }
+    suspend fun recordDispatchedCardCreates(workspaceId: String, createOperationIds: List<String>) {
+        if (createOperationIds.isEmpty()) return
+        val dao = database.outboxDao()
+        val creates = dao.loadOutboxEntriesByIds(workspaceId, createOperationIds)
+        for (create in creates) {
+            val payload = JSONObject(create.payloadJson)
+            if (!payload.optBoolean(dispatchedCardCreateKey)) {
+                dao.updateOutboxPayload(create.outboxEntryId, payload.put(dispatchedCardCreateKey, true).toString())
+            }
         }
+        // A delete can already be queued when the create is claimed for its first dispatch.
+        val cardRows = dao.loadCardOutboxEntries(workspaceId, creates.map(OutboxEntryEntity::entityId).distinct())
+        val tombstones = findCardAdditions(cardRows, creates.map(OutboxEntryEntity::outboxEntryId).toSet()).replayTombstones
+        for (tombstone in tombstones) {
+            val payload = JSONObject(tombstone.payloadJson)
+            if (!payload.optBoolean(dispatchedCardReplayKey)) {
+                dao.updateOutboxPayload(
+                    tombstone.outboxEntryId,
+                    payload.put(bootstrapCardReplayKey, true).put(dispatchedCardReplayKey, true).toString()
+                )
+            }
+        }
+    }
+
+    private suspend fun markBootstrapReplayTombstones(tombstones: List<OutboxEntryEntity>) {
+        for (tombstone in tombstones) {
+            val payload = JSONObject(tombstone.payloadJson)
+            if (!payload.optBoolean(bootstrapCardReplayKey)) {
+                database.outboxDao().updateOutboxPayload(
+                    tombstone.outboxEntryId, payload.put(bootstrapCardReplayKey, true).toString()
+                )
+            }
+        }
+    }
+
+    private fun findCardAdditions(
+        rows: List<OutboxEntryEntity>, dispatchedCreateIds: Set<String>?
+    ): BootstrapCardAdditions {
+        val pendingCreates = mutableMapOf<String, String>()
+        val replayTombstones = mutableListOf<OutboxEntryEntity>()
+        for (entry in rows) {
+            if (entry.entityType != "card" || entry.operationType != "upsert") continue
+            val payload = JSONObject(entry.payloadJson)
+            if (payload.isNull("deletedAt") &&
+                (dispatchedCreateIds == null || entry.outboxEntryId in dispatchedCreateIds) &&
+                preferencesStore.ownsPendingCardAddition(payload.optString(outboxCardAdditionOwnerKey))
+            ) {
+                pendingCreates.putIfAbsent(entry.entityId, entry.outboxEntryId)
+            } else if (!payload.isNull("deletedAt") &&
+                (entry.entityId in pendingCreates ||
+                    (dispatchedCreateIds == null && payload.optBoolean(bootstrapCardReplayKey)))
+            ) {
+                replayTombstones.add(entry)
+            }
+        }
+        return BootstrapCardAdditions(pendingCreates, replayTombstones)
+    }
+
+    suspend fun buildReviewHistoryImportBatch(
+        workspaceId: String,
+        confirmedCardIds: Set<String>,
+        deferredGuideOwners: Set<String>,
+        retryCardIds: Set<String>?
+    ): ReviewHistoryImportBatch = database.withTransaction {
+        val rows = database.outboxDao().loadAllOutboxEntries(workspaceId)
+        val heldCards = rows.guideCreateRows(deferredGuideOwners).mapTo(mutableSetOf(), OutboxEntryEntity::entityId)
+        val batch = selectReviewHistoryImportBatch(
+            rows, database.reviewLogDao().loadReviewLogs(workspaceId), confirmedCardIds, heldCards, retryCardIds
+        )
+        // The workspace can be replaced as soon as its last replay marker is acknowledged.
+        // Persist ownership before excluding these events from the import.
+        for (row in rows) {
+            if (row.outboxEntryId !in batch.replayOperationIds) continue
+            val payload = JSONObject(row.payloadJson)
+            if (!payload.optBoolean(dispatchedCardReplayKey)) {
+                database.outboxDao().updateOutboxPayload(
+                    row.outboxEntryId,
+                    payload.put(bootstrapCardReplayKey, true).put(dispatchedCardReplayKey, true).toString()
+                )
+            }
+        }
+        batch
     }
 
     suspend fun applyBootstrapEntries(workspaceId: String, entries: List<RemoteBootstrapEntry>): BootstrapApplyResult {
@@ -244,6 +368,71 @@ internal class SyncBootstrapLocalStore(
                 .any { pendingHotEntityKey -> pendingHotEntityKey in appliedHotEntityKeys }
         }
     }
+}
+
+internal fun selectReviewHistoryImportBatch(
+    rows: List<OutboxEntryEntity>,
+    reviewLogs: List<ReviewLogEntity>,
+    confirmedCardIds: Set<String>,
+    heldCards: Set<String>,
+    retryCardIds: Set<String>?
+): ReviewHistoryImportBatch {
+    val pendingCards = mutableMapOf<String, String>()
+    val orderedAppends = mutableMapOf<String, Pair<String, JSONObject>>()
+    val reviewScheduleOperations = mutableMapOf<String, String>()
+    for ((index, row) in rows.withIndex()) {
+        when {
+            row.entityType == "card" && row.operationType == "upsert" -> {
+                if (!isStatusOnlyCardOutboxPayload(JSONObject(row.payloadJson))) {
+                    pendingCards.putIfAbsent(row.entityId, row.outboxEntryId)
+                }
+            }
+            row.entityType == "review_event" && row.operationType == "append" -> {
+                val payload = JSONObject(row.payloadJson)
+                val cardId = payload.getString("cardId")
+                if ((cardId in pendingCards || cardId in confirmedCardIds) &&
+                    row.clientUpdatedAtIso == payload.getString("reviewedAtClient")
+                ) {
+                    orderedAppends[row.entityId] = row.outboxEntryId to payload
+                    // A local rating enqueues its append and updated card consecutively in one transaction.
+                    val schedule = rows.getOrNull(index + 1)
+                    if (schedule != null && schedule.entityType == "card" && schedule.operationType == "upsert" &&
+                        schedule.entityId == cardId && schedule.affectsReviewSchedule &&
+                        JSONObject(schedule.payloadJson).optString("fsrsLastReviewedAt") == row.clientUpdatedAtIso
+                    ) {
+                        reviewScheduleOperations[row.entityId] = schedule.outboxEntryId
+                    }
+                }
+            }
+        }
+    }
+
+    val events = JSONArray()
+    val deferredCardIds = mutableSetOf<String>()
+    val replayOperationIds = mutableSetOf<String>()
+    for (reviewLog in reviewLogs) {
+        val cardId = reviewLog.cardId
+        if (retryCardIds != null && cardId !in retryCardIds) continue
+        val queuedAppend = orderedAppends[reviewLog.reviewLogId]
+        if (queuedAppend != null) {
+            val (operationId, append) = queuedAppend
+            val expected = buildReviewEventOutboxPayloadJson(reviewLog)
+            // Ordinary push owns exact appends and stamps their server receipt time.
+            if (expected.keys().asSequence().all { append.opt(it) == expected.opt(it) }) {
+                replayOperationIds.add(operationId)
+                reviewScheduleOperations[reviewLog.reviewLogId]?.let(replayOperationIds::add)
+                continue
+            }
+        }
+        val needsParent = cardId in heldCards || (cardId in pendingCards && cardId !in confirmedCardIds)
+        if (needsParent) {
+            deferredCardIds.add(cardId)
+            pendingCards[cardId]?.let(replayOperationIds::add)
+        } else {
+            events.put(buildReviewHistoryImportEventJson(reviewLog))
+        }
+    }
+    return ReviewHistoryImportBatch(events, deferredCardIds, replayOperationIds)
 }
 
 private fun logSkippedReferencedMediaAssetUpload(

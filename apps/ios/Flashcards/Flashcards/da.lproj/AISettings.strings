@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "Introduktion til første repetition fuldført";
 "settings.firstReviewOnboarding.note" = "Slå fra for at se guiden igen, når du repeterer et kort.";
+"settings.firstCardAdditionOnboarding.title" = "Vejledningen til at oprette det første kort er gennemført";
+"settings.firstCardAdditionOnboarding.note" = "Slå fra for at se vejledningen igen, når der ikke er nogen kort klar til repetition.";
 "settings.subscription.allowanceReset" = "Din kvote for AI-beskeder nulstilles den første dag i hver måned kl. 00.00 UTC.";

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "fake-indexeddb/auto";
 import { act, type ReactElement } from "react";
 import ReactDOM from "react-dom/client";
 import { MemoryRouter, Navigate, Route, Routes } from "react-router";
@@ -8,6 +9,14 @@ import type { AppDataContextValue } from "../../../../appData";
 import { WorkspaceMaintenancePendingError } from "../../../../appData/sync/engine/workspaceMaintenanceLock";
 import { AppErrorDialogProvider } from "../../../../appError/AppErrorContext";
 import { I18nProvider } from "../../../../i18n";
+import { closeDatabaseAfter, getAllFromStore } from "../../../../localDb/core/database";
+import { clearWebSyncCache } from "../../../../localDb/cache";
+import { putCloudSettings } from "../../../../localDb/sync/cloudSettings";
+import {
+  captureWorkspacePackageImport,
+  retireWorkspacePackageConfirmation,
+  prepareWorkspacePackageConfirmation,
+} from "../../../../localDb/sync/workspacePackageConfirmation";
 import type {
   Card,
   Deck,
@@ -23,6 +32,7 @@ import { aiImportSources } from "./aiImportSources";
 import { WorkspacePackageImportProvider } from "./fileImport/WorkspacePackageImportContext";
 import { WorkspaceAiImport } from "./WorkspaceAiImport";
 import { WorkspaceImportScreen } from "./WorkspaceImportScreen";
+import { createTextImportPackageFile } from "./textImport";
 import { WorkspaceTextImportScreen } from "./WorkspaceTextImportScreen";
 
 const workspaceReplicaId = "ed46c6cc-17c9-5b1c-a82a-169543e8a453";
@@ -39,6 +49,7 @@ const {
     workspaceId: string,
     file: File,
     options: WorkspacePackageImportConfirmOptions,
+    identity: Readonly<{ userId: string; signal: AbortSignal }>,
   ) => Promise<WorkspacePackageImportConfirmResponse>>(),
   loadWorkspaceTagsSummaryMock: vi.fn(),
   previewWorkspacePackageImportMock: vi.fn<(
@@ -76,7 +87,7 @@ type Mutable<Type> = {
 type WorkspaceImportScreenHarness = Readonly<{
   getAppData: () => Mutable<AppDataContextValue>;
   getContainer: () => HTMLDivElement;
-  renderScreen: (screen: ReactElement) => Promise<void>;
+  renderScreen: (screen: ReactElement, tab?: ReactDOM.Root) => Promise<void>;
 }>;
 
 function throwNotUsed(functionName: string): never {
@@ -199,6 +210,9 @@ function createAppData(): Mutable<AppDataContextValue> {
     setAccountPreferences: vi.fn(),
     firstReviewOnboardingCompleted: true,
     setFirstReviewOnboardingCompleted: vi.fn(async (): Promise<void> => undefined),
+    firstCardAdditionOnboardingCompleted: true,
+    reconcileCardAdditionOnboarding: vi.fn(),
+    setFirstCardAdditionOnboardingCompleted: vi.fn(async (): Promise<void> => undefined),
     refreshAccountPreferences: vi.fn(async () => ({ accentColor: "#FF6719", theme: "dark", reviewReactionAnimationsEnabled: true, firstReviewOnboardingCompleted: true })),
     refreshConnectedAccount: vi.fn(async (): Promise<void> => undefined),
     initialize: vi.fn(async (): Promise<void> => undefined),
@@ -231,7 +245,7 @@ function setupWorkspaceImportScreen(): WorkspaceImportScreenHarness {
   let container: HTMLDivElement | null = null;
   let root: ReactDOM.Root | null = null;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     useAppDataMock.mockReset();
     captureAppOperationErrorMock.mockReset();
@@ -247,6 +261,7 @@ function setupWorkspaceImportScreen(): WorkspaceImportScreenHarness {
       totalCards: 4,
     });
     appData = createAppData();
+    if (appData.cloudSettings !== null) await putCloudSettings(appData.cloudSettings);
     useAppDataMock.mockReturnValue(appData);
     previewWorkspacePackageImportMock.mockResolvedValue(createPreviewResponse());
     confirmWorkspacePackageImportMock.mockResolvedValue(createConfirmResponse());
@@ -256,7 +271,7 @@ function setupWorkspaceImportScreen(): WorkspaceImportScreenHarness {
     root = ReactDOM.createRoot(container);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     const currentRoot = root;
     if (currentRoot !== null) {
       act(() => currentRoot.unmount());
@@ -266,6 +281,7 @@ function setupWorkspaceImportScreen(): WorkspaceImportScreenHarness {
     container = null;
     root = null;
     vi.restoreAllMocks();
+    await clearWebSyncCache();
   });
 
   function getAppData(): Mutable<AppDataContextValue> {
@@ -284,8 +300,8 @@ function setupWorkspaceImportScreen(): WorkspaceImportScreenHarness {
     return container;
   }
 
-  async function renderScreen(screen: ReactElement): Promise<void> {
-    const currentRoot = root;
+  async function renderScreen(screen: ReactElement, tab?: ReactDOM.Root): Promise<void> {
+    const currentRoot = tab ?? root;
     if (currentRoot === null) {
       throw new Error("Workspace import test root is not ready");
     }
@@ -319,8 +335,9 @@ const {
 function requireElement<ElementType extends Element>(
   selector: string,
   elementType: new () => ElementType,
+  container?: HTMLDivElement,
 ): ElementType {
-  const element = getContainer().querySelector(selector);
+  const element = (container ?? getContainer()).querySelector(selector);
   if (!(element instanceof elementType)) {
     throw new Error(`Element was not found: ${selector}`);
   }
@@ -363,8 +380,8 @@ async function waitForCondition(description: string, predicate: () => boolean): 
   throw new Error(description);
 }
 
-async function choosePackageFile(file: File): Promise<void> {
-  const input = requireElement("[data-testid='workspace-package-import-file-input']", HTMLInputElement);
+async function choosePackageFile(file: File, container?: HTMLDivElement): Promise<void> {
+  const input = requireElement("[data-testid='workspace-package-import-file-input']", HTMLInputElement, container);
   setInputFiles(input, [file]);
   await act(async () => {
     input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -532,12 +549,48 @@ describe("WorkspaceImportScreen package import", () => {
     const previewFile = previewWorkspacePackageImportMock.mock.calls[0]?.[1];
     const confirmedFile = confirmWorkspacePackageImportMock.mock.calls[0]?.[1];
     expect(previewFile).toBeInstanceOf(File);
-    expect(confirmedFile).toBe(previewFile);
+    expect(await confirmedFile?.arrayBuffer()).toEqual(await previewFile?.arrayBuffer());
     expect(readConfirmOptions()).toEqual(expect.objectContaining({
       addImportTag: true,
       importTag: "import:2026-07-01",
       removeTags: [],
     }));
+  });
+
+  it("replays equivalent pasted cards with the original options and prepares a fresh request after success", async () => {
+    const preview = createPreviewResponse();
+    previewWorkspacePackageImportMock.mockImplementation(async () => ({
+      ...preview,
+      cardCount: 1,
+      defaultOptions: { ...preview.defaultOptions,
+        suggestedImportTag: `import:retry-${previewWorkspacePackageImportMock.mock.calls.length}` },
+    }));
+    confirmWorkspacePackageImportMock.mockRejectedValueOnce(new Error("Confirmation response lost"));
+    await renderScreen(<WorkspaceTextImportScreen />);
+    const input = requireElement("[data-testid='workspace-text-import-input']", HTMLTextAreaElement);
+    const confirmButton = requireElement("[data-testid='workspace-text-import-confirm-button']", HTMLButtonElement);
+    await setTextAreaValue(input, "Canada\tOttawa");
+    await clickElement(confirmButton);
+    await waitForCondition("Lost text confirmation was not surfaced", () =>
+      confirmWorkspacePackageImportMock.mock.calls.length === 1 && !confirmButton.disabled);
+    vi.mocked(crypto.randomUUID).mockReturnValue("22222222-2222-4222-8222-222222222222");
+    await setTextAreaValue(input, " Canada \t Ottawa ");
+    await clickElement(confirmButton);
+    await waitForCondition("Replayed text did not finish", () => input.value === "");
+
+    const [, initialFile, initialOptions] = confirmWorkspacePackageImportMock.mock.calls[0];
+    const [, retryFile, retryOptions] = confirmWorkspacePackageImportMock.mock.calls[1];
+    expect(previewWorkspacePackageImportMock.mock.calls[1][1]).not.toBe(previewWorkspacePackageImportMock.mock.calls[0][1]);
+    expect(await retryFile.arrayBuffer()).toEqual(await initialFile.arrayBuffer());
+    expect(retryOptions).toEqual(initialOptions);
+    expect(getAppData().reconcileCardAdditionOnboarding).toHaveBeenCalledTimes(1);
+
+    await setTextAreaValue(input, "Canada\tOttawa");
+    await clickElement(confirmButton);
+    await waitForCondition("New request was not submitted", () => confirmWorkspacePackageImportMock.mock.calls.length === 3);
+    const freshOptions = confirmWorkspacePackageImportMock.mock.calls[2][2];
+    expect(freshOptions.importId).toBe("22222222-2222-4222-8222-222222222222");
+    expect(freshOptions.importTag).toBe("import:retry-3");
   });
 
   it("clears a confirmed text import and retries only sync after maintenance contention", async () => {
@@ -806,7 +859,7 @@ describe("WorkspaceImportScreen package import", () => {
     await clickElement(requireElement("[data-testid='workspace-package-import-confirm-button']", HTMLButtonElement));
     await waitForConfirm();
 
-    expect(readConfirmOptions().removeTags).toEqual(["temporary", "geography"]);
+    expect(readConfirmOptions().removeTags).toEqual(["geography", "temporary"]);
   });
 
   it("sends the edited import tag when confirming import", async () => {
@@ -890,7 +943,7 @@ describe("WorkspaceImportScreen package import", () => {
     }
     await act(async () => completeConfirm(createConfirmResponse()));
 
-    expect(refreshLocalDataMock).toHaveBeenCalledTimes(2);
+    await waitForCondition("Original destination did not refresh", () => refreshLocalDataMock.mock.calls.length === 2);
     expect(appData.refreshLocalData).not.toHaveBeenCalled();
     expect(document.querySelector("[data-testid='app-error-dialog']")).toBeNull();
     expect(getContainer().querySelector("[data-testid='workspace-import-error']")).toBeNull();
@@ -1026,14 +1079,14 @@ describe("WorkspaceImportScreen package import", () => {
     ));
 
     const options = readConfirmOptions();
-    expect(confirmWorkspacePackageImportMock).toHaveBeenCalledWith("workspace-1", file, expect.objectContaining({
+    expect(confirmWorkspacePackageImportMock).toHaveBeenCalledWith("workspace-1", expect.objectContaining({ name: file.name }), expect.objectContaining({
       addImportTag: true,
       importId: "11111111-1111-4111-8111-111111111111",
       importTag: "import:2026-07-01",
       lastModifiedByReplicaId: workspaceReplicaId,
       operationIdPrefix: "11111111-1111-4111-8111-111111111111",
       removeTags: ["temporary"],
-    }));
+    }), expect.objectContaining({ userId: "user-1" }));
     expect(options.clientUpdatedAt).toBe(options.importedAt);
     expect(Date.parse(options.importedAt)).not.toBeNaN();
     expect(refreshLocalDataMock).toHaveBeenCalledTimes(2);
@@ -1064,7 +1117,7 @@ describe("WorkspaceImportScreen package import", () => {
     await clickElement(requireElement("[data-testid='workspace-import-back']", HTMLAnchorElement));
     expect(getContainer().querySelector("[data-testid='workspace-package-import-card']")).toBeNull();
     await act(async () => pendingConfirm.resolve(createConfirmResponse()));
-    expect(getAppData().refreshLocalData).toHaveBeenCalledTimes(2);
+    await waitForCondition("Committed import did not start its refresh", () => vi.mocked(getAppData().refreshLocalData).mock.calls.length === 2);
 
     await clickElement(requireElement("[data-testid='library-import-nibomo']", HTMLAnchorElement));
     await waitForCondition("Package refresh error was not shown", () => (
@@ -1185,5 +1238,268 @@ describe("WorkspaceImportScreen package import", () => {
     expect(document.body.querySelector("[data-testid='app-error-dialog']")).toBeNull();
     expect(captureAppOperationErrorMock).not.toHaveBeenCalled();
     expect(confirmWorkspacePackageImportMock).toHaveBeenCalledTimes(1);
+
+    vi.mocked(crypto.randomUUID).mockReturnValue("22222222-2222-4222-8222-222222222222");
+    await clickElement(requireElement("[data-testid='workspace-package-import-confirm-button']", HTMLButtonElement));
+    await waitForCondition("Definitively rejected confirmation was not replaced", () => confirmWorkspacePackageImportMock.mock.calls.length === 2);
+    expect(confirmWorkspacePackageImportMock.mock.calls[1][2].operationIdPrefix).toBe("22222222-2222-4222-8222-222222222222");
+  });
+
+  it("replays the original ZIP bytes and confirmation after losing the response and reopening the route", async () => {
+    const file = createZipFile("flashcards.zip");
+    confirmWorkspacePackageImportMock.mockRejectedValueOnce(new Error("Confirmation response lost"));
+
+    await renderScreen(<WorkspaceImportScreen />);
+    await choosePackageFile(file);
+    await waitForPreview();
+    await setTextInputValue(
+      requireElement("[data-testid='workspace-package-import-tag-input']", HTMLInputElement), "custom-import",
+    );
+    await clickElement(requireElement(
+      "[data-testid='workspace-package-remove-tag-checkbox'][data-tag='geography']", HTMLInputElement,
+    ));
+    await clickElement(requireElement("[data-testid='workspace-package-import-confirm-button']", HTMLButtonElement));
+    await waitForCondition("Lost confirmation was not surfaced", () => confirmWorkspacePackageImportMock.mock.calls.length === 1
+      && !requireElement("[data-testid='workspace-package-import-confirm-button']", HTMLButtonElement).disabled);
+    const [firstWorkspace, firstFile, firstOptions] = confirmWorkspacePackageImportMock.mock.calls[0];
+    vi.mocked(crypto.randomUUID).mockReturnValue("22222222-2222-4222-8222-222222222222");
+
+    await renderScreen(<LibraryImportScreen />);
+    await renderScreen(<WorkspaceImportScreen />);
+    const preview = createPreviewResponse();
+    previewWorkspacePackageImportMock.mockResolvedValueOnce({
+      ...preview,
+      defaultOptions: { ...preview.defaultOptions, suggestedImportTag: "import:2026-07-02" },
+    });
+    await choosePackageFile(createZipFile("renamed.zip"));
+    await waitForPreview();
+    expect(requireElement("[data-testid='workspace-package-import-tag-input']", HTMLInputElement).value).toBe("custom-import");
+    expect(requireElement(
+      "[data-testid='workspace-package-remove-tag-checkbox'][data-tag='geography']", HTMLInputElement,
+    ).checked).toBe(true);
+
+    await clickElement(requireElement("[data-testid='workspace-package-import-confirm-button']", HTMLButtonElement));
+    await waitForCondition("Replayed package confirmation did not succeed", () => (
+      getContainer().querySelector("[data-testid='workspace-import-success']") !== null
+    ));
+
+    expect(confirmWorkspacePackageImportMock).toHaveBeenCalledTimes(2);
+    const [retryWorkspace, retryFile, retryOptions] = confirmWorkspacePackageImportMock.mock.calls[1];
+    expect(retryWorkspace).toBe(firstWorkspace);
+    expect(retryFile.name).toBe(firstFile.name);
+    expect(await retryFile.arrayBuffer()).toEqual(await firstFile.arrayBuffer());
+    expect(retryOptions).toEqual(firstOptions);
+  });
+
+  it.each([
+    { name: "ZIP", Form: WorkspaceImportScreen, submitId: "workspace-package-import-confirm-button" },
+    { name: "spreadsheet", Form: WorkspaceTextImportScreen, submitId: "workspace-text-import-confirm-button" },
+  ])("replays a lost $name response in both tabs after one tab has cleaned up", async ({ name, Form, submitId }) => {
+    const refresh = vi.fn(async () => {});
+    getAppData().refreshLocalData = refresh;
+    const committed = new Set<string>();
+    confirmWorkspacePackageImportMock.mockImplementation(async (_workspaceId, _file, options) => {
+      committed.add(options.operationIdPrefix);
+      if (confirmWorkspacePackageImportMock.mock.calls.length === 1) throw new Error("Committed response lost");
+      return createConfirmResponse();
+    });
+    const slowTab = document.createElement("div");
+    document.body.appendChild(slowTab);
+    const slowRoot = ReactDOM.createRoot(slowTab);
+    const releaseRefresh = Promise.withResolvers<void>();
+    const submit = `[data-testid='${submitId}']`;
+    const preview = createPreviewResponse();
+    previewWorkspacePackageImportMock.mockImplementation(async () => ({
+      ...preview,
+      cardCount: 1,
+      defaultOptions: { ...preview.defaultOptions,
+        suggestedImportTag: `import:preview-${previewWorkspacePackageImportMock.mock.calls.length}` },
+    }));
+
+    async function fillForm(container: HTMLDivElement, fileName: string): Promise<HTMLButtonElement> {
+      if (name === "ZIP") await choosePackageFile(createZipFile(fileName), container);
+      else await setTextAreaValue(requireElement("[data-testid='workspace-text-import-input']", HTMLTextAreaElement, container), "Canada\tOttawa");
+      const button = requireElement(submit, HTMLButtonElement, container);
+      await waitForCondition("Import form was not ready", () => !button.disabled);
+      return button;
+    }
+
+    try {
+      await renderScreen(<Form />);
+      await renderScreen(<Form />, slowRoot);
+      const fastButton = await fillForm(getContainer(), "original.zip");
+      const slowButton = await fillForm(slowTab, "other-tab.zip");
+      await clickElement(fastButton);
+      await waitForCondition("Initial lost response did not settle", () => confirmWorkspacePackageImportMock.mock.calls.length === 1 && !fastButton.disabled);
+      vi.mocked(crypto.randomUUID).mockReturnValue("22222222-2222-4222-8222-222222222222");
+
+      refresh.mockClear();
+      refresh.mockReturnValueOnce(releaseRefresh.promise);
+      await clickElement(slowButton);
+      await waitForCondition("Slow retry did not reach its pre-confirm refresh", () => refresh.mock.calls.length === 1);
+      await clickElement(fastButton);
+      await waitForCondition("Fast retry did not finish cleanup and start post-confirm sync", () => refresh.mock.calls.length === 3);
+      expect(confirmWorkspacePackageImportMock).toHaveBeenCalledTimes(2);
+
+      await act(async () => releaseRefresh.resolve());
+      await waitForCondition("Slow retry did not finish cleanup", () => refresh.mock.calls.length === 4);
+      await waitForCondition("Slow retry did not confirm", () => confirmWorkspacePackageImportMock.mock.calls.length === 3);
+      const [[, initialFile, initialOptions], ...retries] = confirmWorkspacePackageImportMock.mock.calls;
+      for (const [, file, options] of retries) {
+        expect(options).toEqual(initialOptions);
+        expect(file.name).toBe(initialFile.name);
+        expect(await file.arrayBuffer()).toEqual(await initialFile.arrayBuffer());
+      }
+      expect(committed.size).toBe(1);
+    } finally {
+      releaseRefresh.resolve();
+      await act(async () => slowRoot.unmount());
+      slowTab.remove();
+    }
+  });
+
+  it("captures the pending import before file hashing and preserves a later explicit import from stale cleanup", async () => {
+    const owner = { userId: "user-1", installationId: "00000000-0000-4000-8000-000000000001" };
+    const workspaceId = "workspace-1";
+    const options = { addImportTag: true, importTag: "import:original", removeTags: ["geography"] };
+    const signal = new AbortController().signal;
+    const original = await captureWorkspacePackageImport(owner, workspaceId, createZipFile("original.zip"), null);
+    const pending = await prepareWorkspacePackageConfirmation(original, options, "suggested", signal);
+    const otherFile = createZipFile("other-tab.zip");
+    const otherBytes = await otherFile.arrayBuffer();
+    const startedFileRead = Promise.withResolvers<void>();
+    const finishFileRead = Promise.withResolvers<ArrayBuffer>();
+    vi.spyOn(otherFile, "arrayBuffer").mockImplementation(() => {
+      startedFileRead.resolve();
+      return finishFileRead.promise;
+    });
+    const slower = captureWorkspacePackageImport(owner, workspaceId, otherFile, null);
+    await startedFileRead.promise;
+    await retireWorkspacePackageConfirmation(original, pending, "confirmed");
+    vi.mocked(crypto.randomUUID).mockReturnValue("22222222-2222-4222-8222-222222222222");
+    const fresh = await captureWorkspacePackageImport(owner, workspaceId, createZipFile("new-import.zip"), null);
+    const freshAttempt = await prepareWorkspacePackageConfirmation(fresh, options, "suggested", signal);
+
+    finishFileRead.resolve(otherBytes);
+    const captured = await slower;
+    const replay = await prepareWorkspacePackageConfirmation(captured, { ...options, importTag: "import:new-preview" }, "suggested", signal);
+    expect(replay).toEqual(pending);
+    expect(freshAttempt.options.importId).not.toBe(replay.options.importId);
+    await retireWorkspacePackageConfirmation(captured, replay, "confirmed");
+    const reopened = await captureWorkspacePackageImport(owner, workspaceId, createZipFile("new-import.zip"), null);
+    expect(await prepareWorkspacePackageConfirmation(reopened, options, "suggested", signal)).toEqual(freshAttempt);
+  });
+  it.each([
+    { name: "ZIP", makeFile: createZipFile },
+    { name: "spreadsheet", makeFile: () => createTextImportPackageFile([
+      { id: "row-1", frontText: "Canada", backText: "Ottawa", isValid: true },
+    ], []) },
+  ])("joins the first $name request when it starts before creation and prepares after retirement", async ({ makeFile }) => {
+    const owner = { userId: "user-1", installationId: "00000000-0000-4000-8000-000000000001" };
+    const workspaceId = "workspace-1";
+    const options = { addImportTag: true, importTag: "import:first-preview", removeTags: [" geography ", "grammar", "grammar"] };
+    const signal = new AbortController().signal;
+    const slowFile = makeFile("delayed.zip");
+    const bytes = await slowFile.arrayBuffer();
+    const startedFileRead = Promise.withResolvers<void>();
+    const finishFileRead = Promise.withResolvers<ArrayBuffer>();
+    vi.spyOn(slowFile, "arrayBuffer").mockImplementation(() => {
+      startedFileRead.resolve();
+      return finishFileRead.promise;
+    });
+
+    const slow = captureWorkspacePackageImport(owner, workspaceId, slowFile, null);
+    await startedFileRead.promise;
+    const peer = await captureWorkspacePackageImport(owner, workspaceId, makeFile("first.zip"), null);
+    const first = await prepareWorkspacePackageConfirmation(peer, options, "suggested", signal);
+    await retireWorkspacePackageConfirmation(peer, first, "confirmed");
+    vi.mocked(crypto.randomUUID).mockReturnValue("22222222-2222-4222-8222-222222222222");
+
+    const next = await captureWorkspacePackageImport(owner, workspaceId, makeFile("fresh.zip"), null);
+    const separate = await prepareWorkspacePackageConfirmation(next, options, "suggested", signal);
+    await retireWorkspacePackageConfirmation(next, separate, "confirmed");
+    expect(separate.options.importId).not.toBe(first.options.importId);
+
+    finishFileRead.resolve(bytes);
+    const unfinished = await slow;
+    const replay = await prepareWorkspacePackageConfirmation(unfinished, {
+      ...options, importTag: "import:later-preview", removeTags: ["grammar", "geography"],
+    }, "suggested", signal);
+    expect(replay).toEqual(first);
+    await retireWorkspacePackageConfirmation(unfinished, replay, "confirmed");
+
+    const records = await closeDatabaseAfter((database) => getAllFromStore<{ key: string }>(database, "meta"));
+    const confirmations = records.filter(({ key }) => key.startsWith("workspace_package_confirmation:"));
+    expect(confirmations).toHaveLength(2);
+    expect(confirmations.every((record) => !("bytes" in record))).toBe(true);
+    await clearWebSyncCache();
+    expect((await closeDatabaseAfter((database) => getAllFromStore(database, "meta")))).toEqual([]);
+  });
+
+  it("rejects a surviving import draft after repairing the same owner's cache", async () => {
+    const settings = getAppData().cloudSettings;
+    if (settings?.linkedUserId == null) throw new Error("Missing test sync cache owner.");
+    const owner = { userId: settings.linkedUserId, installationId: settings.installationId };
+    const workspaceId = "workspace-1";
+    const file = createZipFile("same.zip");
+    const options = { addImportTag: false, importTag: "", removeTags: [] };
+    const signal = new AbortController().signal;
+    const older = await captureWorkspacePackageImport(owner, workspaceId, file, null);
+    const peer = await captureWorkspacePackageImport(owner, workspaceId, file, null);
+    const first = await prepareWorkspacePackageConfirmation(peer, options, "explicit", signal);
+    await retireWorkspacePackageConfirmation(peer, first, "confirmed");
+
+    await clearWebSyncCache();
+    await putCloudSettings(settings);
+    vi.mocked(crypto.randomUUID).mockReturnValue("22222222-2222-4222-8222-222222222222");
+    const retry = await captureWorkspacePackageImport(owner, workspaceId, file, older);
+    await expect(prepareWorkspacePackageConfirmation(retry, options, "explicit", signal))
+      .rejects.toThrow("Local sync cache changed");
+
+    const fresh = await captureWorkspacePackageImport(owner, workspaceId, file, null);
+    const separate = await prepareWorkspacePackageConfirmation(fresh, options, "explicit", signal);
+    expect(separate.options.importId).not.toBe(first.options.importId);
+  });
+
+  it("only sends the new import when the cache is repaired during the old tab's refresh", async () => {
+    const settings = getAppData().cloudSettings;
+    if (settings === null) throw new Error("Missing test sync cache owner.");
+    const releaseRefresh = Promise.withResolvers<void>();
+    const refresh = vi.fn(async () => {}).mockReturnValueOnce(releaseRefresh.promise);
+    getAppData().refreshLocalData = refresh;
+    const freshTab = document.createElement("div");
+    document.body.appendChild(freshTab);
+    const freshRoot = ReactDOM.createRoot(freshTab);
+    const confirmButton = "[data-testid='workspace-package-import-confirm-button']";
+    try {
+      await renderScreen(<WorkspaceImportScreen />);
+      await choosePackageFile(createZipFile("old.zip"));
+      await waitForPreview();
+      await clickElement(requireElement(confirmButton, HTMLButtonElement));
+      await waitForCondition("Original confirmation did not reach refresh", () => refresh.mock.calls.length === 1);
+
+      await clearWebSyncCache();
+      await putCloudSettings(settings);
+      vi.mocked(crypto.randomUUID).mockReturnValue("22222222-2222-4222-8222-222222222222");
+      await renderScreen(<WorkspaceImportScreen />, freshRoot);
+      await choosePackageFile(createZipFile("fresh.zip"), freshTab);
+      const freshButton = requireElement(confirmButton, HTMLButtonElement, freshTab);
+      await waitForCondition("Replacement confirmation is unavailable", () => !freshButton.disabled);
+      await clickElement(freshButton);
+      await waitForCondition("Replacement confirmation did not finish", () => (
+        freshTab.querySelector("[data-testid='workspace-import-success']") !== null
+      ));
+
+      await act(async () => releaseRefresh.resolve());
+      await waitForCondition("Old draft was not rejected", () => (
+        getContainer().querySelector("[data-testid='workspace-import-error']") !== null
+      ));
+      expect(confirmWorkspacePackageImportMock).toHaveBeenCalledTimes(1);
+      expect(confirmWorkspacePackageImportMock.mock.calls[0][1].name).toBe("fresh.zip");
+    } finally {
+      releaseRefresh.resolve();
+      await act(async () => freshRoot.unmount());
+      freshTab.remove();
+    }
   });
 });

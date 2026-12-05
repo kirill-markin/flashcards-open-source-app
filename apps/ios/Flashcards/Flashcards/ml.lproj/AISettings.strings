@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "ആദ്യ ആവർത്തന പരിശീലനത്തിന്റെ ആമുഖം പൂർത്തിയായി";
 "settings.firstReviewOnboarding.note" = "കാർഡ് ആവർത്തിക്കുമ്പോൾ മാർഗ്ഗനിർദ്ദേശം വീണ്ടും കാണാൻ ഇത് ഓഫാക്കുക.";
+"settings.firstCardAdditionOnboarding.title" = "ആദ്യ കാർഡ് സൃഷ്ടിക്കാനുള്ള ഗൈഡ് പൂർത്തിയായി";
+"settings.firstCardAdditionOnboarding.note" = "ആവർത്തിക്കാൻ കാർഡുകളില്ലാത്തപ്പോൾ ഗൈഡ് വീണ്ടും കാണാൻ ഇത് ഓഫ് ചെയ്യുക.";
 "settings.subscription.allowanceReset" = "നിങ്ങളുടെ AI സന്ദേശങ്ങളുടെ പരിധി ഓരോ മാസത്തിന്റെയും ആദ്യ ദിവസം 00:00 UTC-യിൽ പുനഃക്രമീകരിക്കുന്നു.";

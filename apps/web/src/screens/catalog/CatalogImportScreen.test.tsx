@@ -325,6 +325,9 @@ function createAppData(workspaces: ReadonlyArray<WorkspaceSummary>): Mutable<App
     setAccountPreferences: vi.fn(),
     firstReviewOnboardingCompleted: true,
     setFirstReviewOnboardingCompleted: vi.fn(async (): Promise<void> => undefined),
+    firstCardAdditionOnboardingCompleted: true,
+    reconcileCardAdditionOnboarding: vi.fn(),
+    setFirstCardAdditionOnboardingCompleted: vi.fn(async (): Promise<void> => undefined),
     refreshAccountPreferences: vi.fn(async () => ({ accentColor: "#FF6719", theme: "dark", reviewReactionAnimationsEnabled: true, firstReviewOnboardingCompleted: true })),
     refreshConnectedAccount: vi.fn(async (): Promise<void> => undefined),
     initialize: vi.fn(async (): Promise<void> => undefined),
@@ -779,6 +782,9 @@ describe("CatalogImportScreen", () => {
       vi.mocked(appData.refreshLocalData).mock.calls.length === 2
       && container.querySelector("[data-testid='catalog-import-syncing']") !== null
     ));
+    expect(appData.reconcileCardAdditionOnboarding).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: appData.session?.userId, installationId: appData.cloudSettings?.installationId }),
+    );
     await act(async () => queuedSyncDeferred.reject(new Error("Queued sync unavailable")));
     await waitForCondition("Catalog sync failure was not rendered", () => (
       container.querySelector("[data-testid='catalog-import-sync-error']") !== null

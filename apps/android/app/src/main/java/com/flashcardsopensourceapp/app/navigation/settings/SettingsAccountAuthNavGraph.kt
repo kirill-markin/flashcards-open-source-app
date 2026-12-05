@@ -18,7 +18,9 @@ import androidx.navigation.navigation
 import com.flashcardsopensourceapp.app.R
 import com.flashcardsopensourceapp.app.di.AppGraph
 import com.flashcardsopensourceapp.app.CloudSignInEntryContainer
+import com.flashcardsopensourceapp.app.navigation.LibraryDestination
 import com.flashcardsopensourceapp.app.navigation.SettingsDestination
+import com.flashcardsopensourceapp.app.navigation.library.LibraryCardsDestination
 import com.flashcardsopensourceapp.app.navigation.navigateToTopLevelDestination
 import com.flashcardsopensourceapp.app.navigation.rememberRouteBackStackEntry
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
@@ -79,8 +81,12 @@ internal fun NavGraphBuilder.registerSettingsAccountAuthNavGraph(
             CloudSignInEntryContainer(
                 viewModel = signInViewModel,
                 onPostAuth = {
-                    val attemptId = requireNotNull(signInViewModel.acceptedSocialAttemptId)
-                    navController.navigateToSocialPostAuth(attemptId)
+                    val attemptId = signInViewModel.acceptedSocialAttemptId
+                    if (attemptId == null) {
+                        navController.navigate(route = SettingsAccountPostAuthDestination.route)
+                    } else {
+                        navController.navigateToSocialPostAuth(attemptId)
+                    }
                 },
                 onSendCode = {
                     coroutineScope.launch {
@@ -195,9 +201,7 @@ internal fun NavGraphBuilder.registerSettingsAccountAuthNavGraph(
             )
             val socialAttemptId = backStackEntry.savedStateHandle.get<String>(socialPostAuthAttemptKey)
             LaunchedEffect(signInViewModel, socialAttemptId) {
-                if (socialAttemptId != null) {
-                    signInViewModel.restoreAcceptedPostAuth(socialAttemptId)
-                }
+                signInViewModel.restoreAcceptedPostAuth(socialAttemptId)
             }
             val uiState by signInViewModel.postAuthUiState.collectAsStateWithLifecycle()
             // The failure action logs out, and the log out waits for the analytics queue to drain
@@ -264,7 +268,25 @@ internal fun NavGraphBuilder.registerSettingsAccountAuthNavGraph(
                     )
                 },
                 onBack = {
-                    navController.popBackStack()
+                    if (uiState.requiresFreshSignIn) {
+                        signInViewModel.startSignIn()
+                        val returnedToEntry = navController.popBackStack(
+                            route = SettingsAccountSignInEmailDestination.routePattern,
+                            inclusive = false
+                        )
+                        if (!returnedToEntry) {
+                            navController.navigate(SettingsAccountSignInEmailDestination.routePrefix) {
+                                popUpTo(SettingsAccountPostAuthDestination.route) { inclusive = true }
+                            }
+                        }
+                    } else if (uiState.canOpenLocalCards) {
+                        navController.popBackStack(route = SettingsAccountAuthGraph.route, inclusive = true)
+                        navigateToTopLevelDestination(navController, LibraryDestination)
+                        navController.popBackStack(route = LibraryDestination.route, inclusive = false)
+                        navController.navigate(route = LibraryCardsDestination.route) { launchSingleTop = true }
+                    } else {
+                        navController.popBackStack()
+                    }
                 },
                 // Back is closed while either failure action runs, because the flag behind this is
                 // set for both of them in `runPostAuthFailureActionOnOwnScope`. On the sign-out

@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "ההדרכה לחזרה הראשונה הושלמה";
 "settings.firstReviewOnboarding.note" = "כבו כדי לראות שוב את ההדרכה בזמן חזרה על כרטיסייה.";
+"settings.firstCardAdditionOnboarding.title" = "המדריך ליצירת הכרטיסייה הראשונה הושלם";
+"settings.firstCardAdditionOnboarding.note" = "כבו את האפשרות כדי לראות שוב את המדריך כשאין כרטיסיות לחזרה.";
 "settings.subscription.allowanceReset" = "מכסת הודעות ה-AI שלך מתאפסת ביום הראשון של כל חודש בשעה 00:00 UTC.";

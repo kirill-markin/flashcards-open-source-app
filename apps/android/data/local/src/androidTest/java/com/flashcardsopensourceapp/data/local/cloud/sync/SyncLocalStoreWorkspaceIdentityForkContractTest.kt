@@ -443,7 +443,7 @@ class SyncLocalStoreWorkspaceIdentityForkContractTest {
             destinationWorkspaceId = "workspace-2",
             sourceMediaAssetId = cachedMediaAsset.mediaAssetId
         )
-        val bootstrapEntries = syncLocalStore.buildBootstrapEntries(workspaceId = "workspace-2")
+        val bootstrapEntries = syncLocalStore.buildBootstrapPushBatch("workspace-2", deferredGuideOwners = emptySet()).entries
         val bootstrapEntityTypes: List<String> = (0 until bootstrapEntries.length()).map { index ->
             bootstrapEntries.getJSONObject(index).getString("entityType")
         }

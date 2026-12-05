@@ -41,6 +41,7 @@ import { discardGuestDemoOnlyInExecutor, mergeGuestWorkspaceIntoTargetInExecutor
 import {
   carryGuestAccentColorToAccountInExecutor,
   carryGuestAnalyticsConsentToAccountInExecutor,
+  carryGuestCardAdditionOnboardingToAccountInExecutor,
   carryGuestFirstReviewOnboardingToAccountInExecutor,
   carryGuestProductAnalyticsEnabledToAccountInExecutor,
   carryGuestThemeToAccountInExecutor,
@@ -877,6 +878,12 @@ async function completeGuestUpgradeWithAdmissionInExecutor(
     guestSession.userId,
     guestUpgradeMerge.history.upgradeId,
     guestUpgradeMerge.history.sourceGuestSessionSecretHash,
+  );
+
+  await carryGuestCardAdditionOnboardingToAccountInExecutor(
+    executor,
+    guestSession.userId,
+    guestUpgradeResolution.targetUserId,
   );
 
   await cleanupGuestSessionSourceInExecutor(

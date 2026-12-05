@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "Isingeniso sokubuyekeza kokuqala siqediwe";
 "settings.firstReviewOnboarding.note" = "Vala ukuze ubone umhlahlandlela futhi lapho ubuyekeza ikhadi.";
+"settings.firstCardAdditionOnboarding.title" = "Umhlahlandlela wokwenza ikhadi lokuqala uqediwe";
+"settings.firstCardAdditionOnboarding.note" = "Vala ukuze uphinde ubone umhlahlandlela uma kungekho makhadi okuphindaphinda.";
 "settings.subscription.allowanceReset" = "Umkhawulo wakho wemiyalezo ye-AI uqala kabusha ngosuku lokuqala lwenyanga ngayinye ngo-00:00 UTC.";

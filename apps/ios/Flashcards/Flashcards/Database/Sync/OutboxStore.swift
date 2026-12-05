@@ -1,5 +1,11 @@
 import Foundation
 
+struct PendingUserAddition {
+    let operationId: String
+    let cardId: String
+    let createdAt: String
+}
+
 private struct CardOutboxPayload: Codable {
     let cardId: String
     let frontText: String
@@ -111,17 +117,29 @@ struct OutboxStore {
     }
 
     func loadOutboxEntries(workspaceId: String, limit: Int) throws -> [PersistedOutboxEntry] {
+        try self.loadOutboxEntries(workspaceId: workspaceId, limit: limit, excludingCardIds: [])
+    }
+
+    private func loadOutboxEntries(
+        workspaceId: String, limit: Int, excludingCardIds: Set<String>
+    ) throws -> [PersistedOutboxEntry] {
         try self.core.query(
             sql: """
             SELECT operation_id, workspace_id, entity_type, entity_id, operation_type, payload_json, client_updated_at,
                 created_at, attempt_count, last_error, review_schedule_impact, guest_demo_cleanup_dispatched
             FROM outbox
-            WHERE workspace_id = ?
-            ORDER BY created_at ASC, rowid ASC
+            WHERE workspace_id = ? AND NOT EXISTS (
+                SELECT 1 FROM json_each(?) WHERE value = CASE entity_type
+                    WHEN 'card' THEN entity_id
+                    WHEN 'review_event' THEN json_extract(payload_json, '$.cardId')
+                END
+            )
+            ORDER BY rowid ASC
             LIMIT ?
             """,
             values: [
                 .text(workspaceId),
+                .text(try self.core.encodeJsonString(value: excludingCardIds)),
                 .integer(Int64(limit))
             ]
         ) { statement in
@@ -161,10 +179,19 @@ struct OutboxStore {
         }
     }
 
-    func claimNextPushBatch(workspaceId: String, limit: Int) throws -> [PersistedOutboxEntry] {
+    func claimNextPushBatch(
+        workspaceId: String, limit: Int, deferringUserAdditionsForInstallationId: String?
+    ) throws -> [PersistedOutboxEntry] {
         while true {
             let (entries, claimed) = try self.core.inTransaction {
-                let entries = try self.loadOutboxEntries(workspaceId: workspaceId, limit: limit)
+                let deferredCardIds = try deferringUserAdditionsForInstallationId.map { installationId in
+                    Set(try self.pendingUserAdditions(
+                        workspaceId: workspaceId, installationId: installationId, operationIds: nil
+                    ).map(\.cardId))
+                } ?? []
+                let entries = try self.loadOutboxEntries(
+                    workspaceId: workspaceId, limit: limit, excludingCardIds: deferredCardIds
+                )
                 let claimed = try entries.filter { entry in
                     guard case .guestDemoCleanup(let payload) = entry.operation.payload,
                           !entry.guestDemoCleanupDispatched else {
@@ -190,6 +217,70 @@ struct OutboxStore {
             }
             if entries.isEmpty || !claimed.isEmpty {
                 return claimed
+            }
+        }
+    }
+
+    func nextCardMutationTimestamp(card: Card, proposed: String) throws -> String {
+        let lastQueuedVersion = try self.core.query(
+            sql: """
+            SELECT client_updated_at FROM outbox
+            WHERE workspace_id = ? AND entity_type = 'card' AND entity_id = ? AND operation_type = 'upsert'
+            ORDER BY rowid DESC
+            LIMIT 1
+            """,
+            values: [.text(card.workspaceId), .text(card.cardId)]
+        ) { statement in
+            DatabaseCore.columnText(statement: statement, index: 0)
+        }.first
+        let version = try cardMutationTimestamp(proposed: proposed, after: card.clientUpdatedAt)
+        guard let lastQueuedVersion else { return version }
+        return try cardMutationTimestamp(proposed: version, after: lastQueuedVersion)
+    }
+
+    func repairPendingUserAdditionVersions(workspaceId: String, installationId: String) throws {
+        try self.core.inTransaction {
+            let cardIds = try self.pendingUserAdditions(
+                workspaceId: workspaceId, installationId: installationId, operationIds: nil
+            ).map(\.cardId)
+            guard !cardIds.isEmpty else { return }
+            let entries = try self.core.query(
+                sql: """
+                SELECT entity_id, operation_id, client_updated_at FROM outbox
+                WHERE workspace_id = ? AND entity_type = 'card' AND operation_type = 'upsert'
+                    AND entity_id IN (SELECT value FROM json_each(?))
+                ORDER BY rowid ASC
+                """,
+                values: [.text(workspaceId), .text(try self.core.encodeJsonString(value: cardIds))]
+            ) { statement in
+                (
+                    cardId: DatabaseCore.columnText(statement: statement, index: 0),
+                    operationId: DatabaseCore.columnText(statement: statement, index: 1),
+                    version: DatabaseCore.columnText(statement: statement, index: 2)
+                )
+            }
+            // Repair the full chain before a batch or bootstrap can retire its initial create.
+            var lastVersions: [String: String] = [:]
+            for entry in entries {
+                let version = try lastVersions[entry.cardId].map {
+                    try cardMutationTimestamp(proposed: entry.version, after: $0)
+                } ?? entry.version
+                lastVersions[entry.cardId] = version
+                guard version != entry.version else { continue }
+                try self.core.execute(
+                    sql: "UPDATE outbox SET client_updated_at = ? WHERE operation_id = ?",
+                    values: [.text(version), .text(entry.operationId)]
+                )
+                try self.core.execute(
+                    sql: """
+                    UPDATE cards SET client_updated_at = ?
+                    WHERE workspace_id = ? AND card_id = ? AND last_operation_id = ? AND client_updated_at = ?
+                    """,
+                    values: [
+                        .text(version), .text(workspaceId), .text(entry.cardId),
+                        .text(entry.operationId), .text(entry.version)
+                    ]
+                )
             }
         }
     }
@@ -281,7 +372,7 @@ struct OutboxStore {
             FROM outbox
             WHERE workspace_id = ? AND entity_type = 'card' AND entity_id = ? AND operation_type = 'upsert'
                 AND json_extract(payload_json, '$.status') IS NOT NULL
-            ORDER BY created_at DESC, rowid DESC
+            ORDER BY rowid DESC
             LIMIT 1
             """,
             values: [.text(workspaceId), .text(cardId)]
@@ -324,7 +415,7 @@ struct OutboxStore {
                 SELECT operation_id FROM outbox
                 WHERE workspace_id = ? AND entity_type = 'card' AND entity_id = ? AND operation_type = 'upsert'
                     AND review_schedule_impact = 1
-                ORDER BY created_at ASC, rowid ASC
+                ORDER BY rowid ASC
                 LIMIT 1
             )
             """,
@@ -341,13 +432,39 @@ struct OutboxStore {
             LEFT JOIN cards ON cards.workspace_id = outbox.workspace_id AND cards.card_id = outbox.entity_id
             WHERE outbox.workspace_id = ? AND outbox.entity_type = 'card' AND outbox.entity_id = ?
                 AND outbox.operation_type = 'upsert' AND outbox.review_schedule_impact = 1
-            ORDER BY outbox.created_at ASC, outbox.rowid ASC
+            ORDER BY outbox.rowid ASC
             LIMIT 1
             """,
             values: [.text(workspaceId), .text(cardId)]
         ) { statement in
             DatabaseCore.columnInt64(statement: statement, index: 0) != 0
         }.first
+    }
+
+    func pendingUserAdditions(
+        workspaceId: String?, installationId: String, operationIds: [String]?
+    ) throws -> [PendingUserAddition] {
+        let workspace = workspaceId.map(SQLiteValue.text) ?? .null
+        let operations = try operationIds.map { .text(try self.core.encodeJsonString(value: $0)) } ?? SQLiteValue.null
+        return try self.core.query(
+            sql: """
+            SELECT operation_id, entity_id, json_extract(payload_json, '$.createdAt') FROM outbox
+            WHERE installation_id = ? AND (? IS NULL OR workspace_id = ?)
+                AND (? IS NULL OR operation_id IN (SELECT value FROM json_each(?)))
+                AND entity_type = 'card' AND operation_type = 'upsert' AND is_initial_create = 1
+                AND json_extract(payload_json, '$.metadata.creationKind') = 'user_added'
+                AND json_extract(payload_json, '$.metadata.onboardingDemo') IS NULL
+                AND json_extract(payload_json, '$.deletedAt') IS NULL
+            ORDER BY created_at ASC, rowid ASC
+            """,
+            values: [.text(installationId), workspace, workspace, operations, operations]
+        ) { statement in
+            PendingUserAddition(
+                operationId: DatabaseCore.columnText(statement: statement, index: 0),
+                cardId: DatabaseCore.columnText(statement: statement, index: 1),
+                createdAt: DatabaseCore.columnText(statement: statement, index: 2)
+            )
+        }
     }
 
     func loadPendingReviewScheduleCardTotalDelta(
@@ -364,7 +481,7 @@ struct OutboxStore {
                 AND outbox.entity_type = 'card'
                 AND outbox.operation_type = 'upsert'
                 AND outbox.review_schedule_impact = 1
-            ORDER BY outbox.created_at ASC, outbox.rowid ASC
+            ORDER BY outbox.rowid ASC
             """,
             values: [
                 .text(workspaceId),

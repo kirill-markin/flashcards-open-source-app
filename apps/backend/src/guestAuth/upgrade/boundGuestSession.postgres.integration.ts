@@ -4,10 +4,13 @@ import test from "node:test";
 import pg from "pg";
 import { unsafeTransaction } from "../../database/unsafe";
 import { applyWorkspaceDatabaseScopeInExecutor, transactionWithUserScope, transactionWithWorkspaceScope, type DatabaseExecutor, type SqlValue } from "../../database";
-import { getCard, updateCard, upsertCardSnapshotInExecutor, submitReview, type CardSnapshotInput } from "../../cards";
+import { createCards, getCard, updateCard, upsertCardSnapshotInExecutor, submitReview, type CardSnapshotInput } from "../../cards";
+import { parseSyncPushInput } from "../../sync/contracts/input";
 import { ensureWorkspaceReplicaInExecutor } from "../../sync/identity/replica";
+import { processSyncPush } from "../../sync/replication/push";
 import { loadUserProgressSeries, loadUserProgressSummary } from "../../progress";
 import { createBrowserGuestSession, loadBrowserGuestSession } from "../browser/session";
+import { initializeGuestCardAdditionOnboarding } from "../firstCardAdditionOnboarding";
 import { linkProvedCognitoPrincipalInExecutor } from "../../auth/userIdentities";
 import { ensureCognitoUserProfile } from "../../auth/ensureUser";
 import { createWorkspaceInExecutor } from "../../workspaces/create";
@@ -198,7 +201,9 @@ test("a bound guest refuses a second subject and a merge into another account, a
     }
     workspaceIds.push(otherWorkspaceId);
 
-    await updateAccountPreferences(guest.userId, parseAccountPreferencesInput({ accentColor: "#2dd4bf" }));
+    await updateAccountPreferences(guest.userId, parseAccountPreferencesInput({
+      accentColor: "#2dd4bf", firstCardAdditionOnboardingCompleted: true,
+    }));
 
     const preparation = await prepareGuestUpgrade(
       guest.guestToken,
@@ -256,7 +261,9 @@ test("a bound guest refuses a second subject and a merge into another account, a
     );
     assert.equal(completion.targetUserId, guest.userId);
     assert.equal(completion.targetWorkspaceId, guest.workspaceId);
-    assert.equal((await ensureCognitoUserProfile(ownerSubject, null)).preferences.accentColor, "#2DD4BF");
+    const preferences = (await ensureCognitoUserProfile(ownerSubject, null)).preferences;
+    assert.equal(preferences.accentColor, "#2DD4BF");
+    assert.equal(preferences.firstCardAdditionOnboardingCompleted, true);
     assert.equal((await authenticateGuestSession(guest.guestToken)).userId, guest.userId);
   } finally {
     try {
@@ -302,7 +309,9 @@ test("guest merge adopts a guest accent and appearance only for a default destin
       workspaceIds.push(targetWorkspaceId);
       await updateAccountPreferences(
         guest.userId,
-        parseAccountPreferencesInput({ accentColor: "#F472B6", theme: "light", followSystemAppearance: true }),
+        parseAccountPreferencesInput({
+          accentColor: "#F472B6", theme: "light", followSystemAppearance: true, firstCardAdditionOnboardingCompleted: true,
+        }),
       );
       await updateAccountPreferences(
         target.userId,
@@ -316,10 +325,11 @@ test("guest merge adopts a guest accent and appearance only for a default destin
       assert.equal(merged.accentColor, expectedColor);
       assert.equal(merged.theme, expectedTheme);
       assert.equal(merged.followSystemAppearance, expectedFollowSystemAppearance);
+      assert.equal(merged.firstCardAdditionOnboardingCompleted, true);
 
       await updateAccountPreferences(
         target.userId,
-        parseAccountPreferencesInput({ accentColor: "#EAB308", theme: "dark" }),
+        parseAccountPreferencesInput({ accentColor: "#EAB308", theme: "dark", firstCardAdditionOnboardingCompleted: false }),
       );
       const replay = await completeGuestUpgrade(guest.guestToken, subject, selection, UPGRADE_CAPABILITIES);
       assert.equal(replay.outcome, "idempotent_replay");
@@ -327,6 +337,7 @@ test("guest merge adopts a guest accent and appearance only for a default destin
       assert.equal(replayed.accentColor, "#EAB308");
       assert.equal(replayed.theme, "dark");
       assert.equal(replayed.followSystemAppearance, false);
+      assert.equal(replayed.firstCardAdditionOnboardingCompleted, false);
     }
   } finally {
     try {
@@ -521,6 +532,108 @@ async function withGuestUpgradeFixture(
 function withDemoUpgradeFixture(callback: (fixture: DemoUpgradeFixture) => Promise<void>): Promise<void> {
   return withGuestUpgradeFixture(() => createGuestSession("ios", null), callback);
 }
+
+test("guest linking respects the destination reset and carries the latest genuine addition", async (t) => {
+  const cases = [
+    { label: "only an addition before reset", reset: true, additions: [-1_000], expected: false },
+    { label: "an addition after reset followed by an older sync", reset: true, additions: [1_000, -1_000], expected: true },
+    { label: "undated completion after a destination reset", reset: true, additions: [], expected: false },
+    { label: "undated completion on a destination without a reset", reset: false, additions: [], expected: true },
+  ] as const;
+  for (const { label, reset, additions, expected } of cases) {
+    await t.test(label, async () => {
+      await withDemoUpgradeFixture(async ({ ownerPool, guest, subject, targetUserId, targetWorkspaceId, snapshot }) => {
+        const { sessionId } = await authenticateGuestSession(guest.guestToken);
+        assert.deepEqual(await initializeGuestCardAdditionOnboarding(
+          guest.userId, sessionId, guest.guestToken, { completed: true, resetAt: null },
+        ), { firstCardAdditionOnboardingCompleted: true, firstCardAdditionOnboardingResetAt: null });
+        if (reset) {
+          await updateAccountPreferences(
+            targetUserId, parseAccountPreferencesInput({ firstCardAdditionOnboardingCompleted: false }),
+          );
+        }
+        const { rows } = await ownerPool.query<{ reset_at: Date | null }>(
+          "SELECT reset_at FROM org.card_addition_onboarding WHERE user_id = $1", [targetUserId],
+        );
+        const cutoff = rows[0].reset_at;
+        const installationId = randomUUID();
+        for (const offset of additions) {
+          assert.ok(cutoff);
+          const cardId = randomUUID();
+          const result = await processSyncPush(guest.workspaceId, guest.userId, parseSyncPushInput({
+            installationId,
+            platform: "ios",
+            operations: [{
+              operationId: randomUUID(),
+              entityType: "card",
+              entityId: cardId,
+              action: "upsert",
+              clientUpdatedAt: new Date(cutoff.getTime() + 2_000).toISOString(),
+              payload: {
+                ...snapshot,
+                cardId,
+                createdAt: new Date(cutoff.getTime() + offset).toISOString(),
+                metadata: { version: 1, source: null, creationKind: "user_added" },
+              },
+            }],
+          }));
+          assert.equal(result.operations[0]?.status, "applied");
+        }
+        assert.equal((await prepareGuestUpgrade(guest.guestToken, subject, null)).mode, "merge_required");
+        await completeGuestUpgrade(
+          guest.guestToken, subject, { type: "existing", workspaceId: targetWorkspaceId }, UPGRADE_CAPABILITIES,
+        );
+        assert.equal((await ensureCognitoUserProfile(subject, null)).preferences.firstCardAdditionOnboardingCompleted, expected);
+      });
+    });
+  }
+});
+
+test("guest linking carries the qualifying server addition ahead of an ineligible client timestamp", async () => {
+  await withDemoUpgradeFixture(async ({ ownerPool, guest, subject, targetUserId, targetWorkspaceId, replicaId, snapshot }) => {
+    const { sessionId } = await authenticateGuestSession(guest.guestToken);
+    const offlineReset = Date.now() + 120_000;
+    const resetAt = new Date(offlineReset).toISOString();
+    const oldCreation = new Date(offlineReset - 1).toISOString();
+    assert.deepEqual(await initializeGuestCardAdditionOnboarding(
+      guest.userId, sessionId, guest.guestToken, { completed: false, resetAt },
+    ), { firstCardAdditionOnboardingCompleted: false, firstCardAdditionOnboardingResetAt: resetAt.replace("Z", "000Z") });
+    const cardId = randomUUID();
+    const replay = await processSyncPush(guest.workspaceId, guest.userId, parseSyncPushInput({
+      installationId: randomUUID(),
+      platform: "ios",
+      operations: [{
+        operationId: randomUUID(), entityType: "card", entityId: cardId, action: "upsert",
+        clientUpdatedAt: new Date().toISOString(),
+        payload: { ...snapshot, cardId, createdAt: oldCreation, metadata: { version: 1, source: null, creationKind: "user_added" } },
+      }],
+    }));
+    assert.equal(replay.operations[0]?.status, "applied");
+    await createCards(guest.userId, guest.workspaceId, [{
+      input: { frontText: "New server-authored prompt", backText: "Answer", tags: [] },
+      metadata: {
+        lastModifiedByReplicaId: replicaId, clientUpdatedAt: new Date().toISOString(), lastOperationId: randomUUID(),
+      },
+    }], null);
+    await updateAccountPreferences(
+      targetUserId, parseAccountPreferencesInput({ firstCardAdditionOnboardingCompleted: false }),
+    );
+    const { rows } = await ownerPool.query(
+      `SELECT source.completed, source.last_added_at < target.reset_at AS before_target_reset,
+          target.reset_at < $3::timestamptz AS target_precedes_old_creation
+       FROM org.card_addition_onboarding AS source, org.card_addition_onboarding AS target
+       WHERE source.user_id = $1 AND target.user_id = $2`,
+      [guest.userId, targetUserId, oldCreation],
+    );
+    assert.deepEqual(rows[0], { completed: true, before_target_reset: true, target_precedes_old_creation: true });
+
+    assert.equal((await prepareGuestUpgrade(guest.guestToken, subject, null)).mode, "merge_required");
+    await completeGuestUpgrade(
+      guest.guestToken, subject, { type: "existing", workspaceId: targetWorkspaceId }, UPGRADE_CAPABILITIES,
+    );
+    assert.equal((await ensureCognitoUserProfile(subject, null)).preferences.firstCardAdditionOnboardingCompleted, false);
+  });
+});
 
 function createEmptyChatInFixture(fixture: DemoUpgradeFixture): Promise<string> {
   return unsafeTransaction((executor) => createFreshChatSessionWithExecutor(executor, {

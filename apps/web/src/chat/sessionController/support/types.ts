@@ -42,6 +42,7 @@ export type UseChatSessionControllerParams = Readonly<{
   isRemoteReady: boolean;
   uiLocale: Locale;
   onToolRunPostSyncRequested: () => Promise<void>;
+  onPossibleCardAddition: () => void;
   uiMessages: ChatSessionControllerUiMessages;
 }>;
 

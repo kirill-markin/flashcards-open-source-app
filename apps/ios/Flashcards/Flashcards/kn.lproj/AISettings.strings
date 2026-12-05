@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "ಮೊದಲ ಮರುಅಭ್ಯಾಸದ ಪರಿಚಯ ಪೂರ್ಣಗೊಂಡಿದೆ";
 "settings.firstReviewOnboarding.note" = "ಕಾರ್ಡ್ ಮರುಅಭ್ಯಾಸ ಮಾಡುವಾಗ ಮಾರ್ಗದರ್ಶಿಯನ್ನು ಮತ್ತೆ ನೋಡಲು ಇದನ್ನು ಆಫ್ ಮಾಡಿ.";
+"settings.firstCardAdditionOnboarding.title" = "ಮೊದಲ ಕಾರ್ಡ್ ರಚನೆಯ ಮಾರ್ಗದರ್ಶಿ ಪೂರ್ಣಗೊಂಡಿದೆ";
+"settings.firstCardAdditionOnboarding.note" = "ಪುನರಾವರ್ತಿಸಲು ಯಾವುದೇ ಕಾರ್ಡ್ ಬಾಕಿ ಇಲ್ಲದಾಗ ಮಾರ್ಗದರ್ಶಿಯನ್ನು ಮತ್ತೆ ನೋಡಲು ಇದನ್ನು ಆಫ್ ಮಾಡಿ.";
 "settings.subscription.allowanceReset" = "ನಿಮ್ಮ AI ಸಂದೇಶಗಳ ಮಿತಿ ಪ್ರತಿ ತಿಂಗಳ ಮೊದಲ ದಿನ 00:00 UTC ಸಮಯಕ್ಕೆ ಮರುಹೊಂದಿಸಲಾಗುತ್ತದೆ.";
