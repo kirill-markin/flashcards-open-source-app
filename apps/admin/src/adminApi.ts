@@ -1,4 +1,9 @@
 import type { AdminQueryResponse } from "../../backend/src/admin/queryContract";
+import {
+  adminFirstLaunchSnapshotNotReadyCode,
+  parseAdminFirstLaunchSnapshot,
+  type AdminFirstLaunchSnapshot,
+} from "../../backend/src/levelOneReports/firstLaunchSnapshot";
 import type { AdminAppConfig } from "./config";
 import { reviewEventPlatforms, type ReviewEventPlatform } from "../../backend/src/levelOneReports/reportFilters";
 export {
@@ -112,11 +117,13 @@ export type CatalogInstallsReport = Readonly<{
 export class AdminApiError extends Error {
   readonly status: number;
   readonly code: string | null;
+  readonly requestId: string | null;
 
-  constructor(status: number, message: string, code: string | null) {
+  constructor(status: number, message: string, code: string | null, requestId: string | null) {
     super(message);
     this.status = status;
     this.code = code;
+    this.requestId = requestId;
   }
 }
 
@@ -141,12 +148,13 @@ const maxConcurrentAdminQueries = 4;
 let activeAdminQueryCount: number = 0;
 const waitingAdminQueryStarts: Array<() => void> = [];
 
-async function parseApiError(response: Response): Promise<never> {
+async function readApiError(response: Response): Promise<AdminApiError> {
   let message = `Request failed with status ${response.status}`;
   let code: string | null = null;
+  let requestId: string | null = null;
 
   try {
-    const payload = await response.json() as Partial<{ error: string; code: string | null }>;
+    const payload = await response.json() as Partial<{ error: string; code: string | null; requestId: string }>;
     if (typeof payload.error === "string" && payload.error.trim() !== "") {
       message = payload.error;
     }
@@ -154,11 +162,14 @@ async function parseApiError(response: Response): Promise<never> {
     code = typeof payload.code === "string" && payload.code.trim() !== ""
       ? payload.code
       : null;
+    requestId = typeof payload.requestId === "string" && payload.requestId.trim() !== ""
+      ? payload.requestId
+      : null;
   } catch {
     // Keep the status-derived message when the response body is not JSON.
   }
 
-  throw new AdminApiError(response.status, message, code);
+  return new AdminApiError(response.status, message, code, requestId);
 }
 
 function isRecoverableAdminCsrfPayload(value: unknown): boolean {
@@ -255,7 +266,7 @@ async function performAdminFetch(
 
 async function parseAdminSessionResponse(response: Response): Promise<AdminSession> {
   if (!response.ok) {
-    return parseApiError(response);
+    throw await readApiError(response);
   }
 
   const session = await response.json() as AdminSession;
@@ -285,7 +296,7 @@ async function refreshBrowserSession(config: AdminAppConfig): Promise<boolean> {
     return false;
   }
 
-  return parseApiError(response);
+  throw await readApiError(response);
 }
 
 async function loadAdminSessionWithoutRecovery(config: AdminAppConfig): Promise<AdminSession> {
@@ -305,7 +316,7 @@ async function recoverAdminSession(config: AdminAppConfig): Promise<AdminSession
   const recoveryPromise = (async (): Promise<AdminSession> => {
     const refreshed = await refreshBrowserSession(config);
     if (refreshed === false) {
-      throw new AdminApiError(401, "Authentication failed. Sign in again.", null);
+      throw new AdminApiError(401, "Authentication failed. Sign in again.", null, null);
     }
 
     return loadAdminSessionWithoutRecovery(config);
@@ -425,31 +436,73 @@ async function runAdminQueryInSlot(
     body,
   };
 
-  let response = await performAdminFetch(config, "/admin/reports/query", requestInit);
+  const response = await fetchAdminReport(config, "/admin/reports/query", requestInit);
+  if (!response.ok) {
+    throw await readApiError(response);
+  }
+
+  return readAdminReportJson(response, "The Admin report query response is not valid JSON.") as Promise<AdminQueryResponse>;
+}
+
+async function readAdminReportJson(response: Response, errorMessage: string, signal?: AbortSignal): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch {
+    signal?.throwIfAborted();
+    throw new AdminApiError(response.status, errorMessage, null, response.headers.get("X-Request-Id"));
+  }
+}
+
+export async function fetchAdminFirstLaunchSnapshot(
+  config: AdminAppConfig,
+  signal: AbortSignal,
+): Promise<AdminFirstLaunchSnapshot | null> {
+  const response = await fetchAdminReport(config, "/admin/reports/first-launch-snapshot", {
+    method: "GET",
+    cache: "no-store",
+    signal,
+  });
+  if (response.ok) {
+    const payload = await readAdminReportJson(response, "The First launch snapshot response is not valid JSON.", signal);
+    return parseAdminFirstLaunchSnapshot(payload);
+  }
+
+  const error = await readApiError(response);
+  if (error.status === 404 && (error.code === null || error.code === adminFirstLaunchSnapshotNotReadyCode)) {
+    return null;
+  }
+  throw error;
+}
+
+async function fetchAdminReport(
+  config: AdminAppConfig,
+  pathname: string,
+  requestInit: RequestInit,
+): Promise<Response> {
+  let response = await performAdminFetch(config, pathname, requestInit);
 
   let didRecoverSession: boolean = false;
   let didRecoverSessionCsrf: boolean = false;
   while (true) {
+    requestInit.signal?.throwIfAborted();
     if (response.status === 401 && didRecoverSession === false) {
       didRecoverSession = true;
       await recoverAdminSession(config);
-      response = await performAdminFetch(config, "/admin/reports/query", requestInit);
+      requestInit.signal?.throwIfAborted();
+      response = await performAdminFetch(config, pathname, requestInit);
       continue;
     }
 
-    if (didRecoverSessionCsrf === false && await isRecoverableAdminCsrfResponse(response)) {
+    if (didRecoverSessionCsrf === false && isUnsafeMethod(getMethod(requestInit))
+      && await isRecoverableAdminCsrfResponse(response)) {
       didRecoverSessionCsrf = true;
       await recoverAdminSessionCsrf(config);
-      response = await performAdminFetch(config, "/admin/reports/query", requestInit);
+      response = await performAdminFetch(config, pathname, requestInit);
       continue;
     }
 
     break;
   }
 
-  if (!response.ok) {
-    return parseApiError(response);
-  }
-
-  return response.json() as Promise<AdminQueryResponse>;
+  return response;
 }

@@ -7,6 +7,8 @@ import {
   buildFunnelRangeGroups,
   formatFunnelRangeSeriesLabel,
   useFunnelRangeReports,
+  type FunnelRangeReport,
+  type FunnelRangeReportsState,
 } from "../funnels/funnelRangeReports";
 import { FunnelSectionHeader } from "../funnels/FunnelSectionHeader";
 import type { FunnelSectionProps } from "../funnels/funnelSections";
@@ -107,15 +109,27 @@ function sumFunnelGroups(
   });
 }
 
-export function FirstLaunchFunnelSection(props: FunnelSectionProps & Readonly<{
+export type FirstLaunchFunnelSectionProps = FunnelSectionProps & Readonly<{
   levelOneDetailsLink?: LevelOneMetricDetailsLink;
-}>): JSX.Element {
+}>;
+
+export function FirstLaunchFunnelSection(props: FirstLaunchFunnelSectionProps): JSX.Element {
   const filters = useMemo(() => ({
     ...props.filters,
     eventDeviceTypes: productEventDeviceTypes,
     appVersions: [],
   }), [props.filters]);
   const { state: loadState, primary, retry } = useFunnelRangeReports({ ...props, filters }, loadReport, getErrorMessage);
+  return <FirstLaunchFunnelView {...props} loadState={loadState} primary={primary} retry={retry} />;
+}
+
+export function FirstLaunchFunnelView(props: FirstLaunchFunnelSectionProps & Readonly<{
+  loadState: FunnelRangeReportsState<FirstLaunchFunnelReport>;
+  primary: FunnelRangeReport<FirstLaunchFunnelReport> | null;
+  retry: (() => void) | null;
+  reportControls?: JSX.Element;
+}>): JSX.Element {
+  const { loadState, primary, retry } = props;
   const rangeViews = useMemo(
     () => (loadState.status === "ready" ? loadState.ranges : primary === null ? [] : [primary]).map((range) => {
       const totals = sumFunnelGroups(range.report.groups);
@@ -149,6 +163,7 @@ export function FirstLaunchFunnelSection(props: FunnelSectionProps & Readonly<{
         levelOneDetailsLink={props.levelOneDetailsLink}
       />
 
+      {props.reportControls}
       {props.levelOneDetailsLink !== undefined && props.filters.eventDeviceTypes.length !== productEventDeviceTypes.length ? (
         <p className="activity-coverage-note">Not filtered by device.</p>
       ) : null}
@@ -165,7 +180,9 @@ export function FirstLaunchFunnelSection(props: FunnelSectionProps & Readonly<{
         <div className="report-state report-state-error" role="alert">
           <strong>{primary === null ? "Funnel query failed." : "Comparison query failed."}</strong>
           <span>{loadState.message}</span>
-          <button className="filter-button" type="button" onClick={retry}>{primary === null ? "Retry" : "Retry comparison"}</button>
+          {retry === null ? null : (
+            <button className="filter-button" type="button" onClick={retry}>{primary === null ? "Retry" : "Retry comparison"}</button>
+          )}
         </div>
       ) : null}
 

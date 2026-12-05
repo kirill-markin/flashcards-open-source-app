@@ -84,6 +84,7 @@ export interface ApiGatewayProps {
   globalMetricsSnapshotBucket: s3.IBucket;
   globalMetricsSnapshotObjectKey: string;
   levelOneDashboardObjectKey: string;
+  adminFirstLaunchSnapshotObjectKey: string;
   mediaAssetsBucket: s3.IBucket;
   catalogDumpFunction: lambda.IFunction;
   catalogDumpArtifact: CatalogDumpArtifactConfig;
@@ -308,6 +309,7 @@ interface GlobalMetricsConfig {
   snapshotBucket: s3.IBucket;
   snapshotObjectKey: string;
   levelOneDashboardObjectKey: string;
+  adminFirstLaunchSnapshotObjectKey: string;
 }
 
 interface CatalogDumpArtifactConfig {
@@ -587,13 +589,23 @@ function addGlobalMetricsEnvironment(
   fn.addEnvironment("GLOBAL_METRICS_S3_BUCKET_NAME", config.snapshotBucket.bucketName);
   fn.addEnvironment("GLOBAL_METRICS_S3_OBJECT_KEY", config.snapshotObjectKey);
   fn.addEnvironment("LEVEL_ONE_DASHBOARD_S3_OBJECT_KEY", config.levelOneDashboardObjectKey);
+  fn.addEnvironment("ADMIN_FIRST_LAUNCH_S3_OBJECT_KEY", config.adminFirstLaunchSnapshotObjectKey);
   fn.addToRolePolicy(new cdk.aws_iam.PolicyStatement({
     actions: ["s3:GetObject"],
     resources: [
       config.snapshotBucket.arnForObjects(config.snapshotObjectKey),
       config.snapshotBucket.arnForObjects(`${config.snapshotObjectKey}.v3`),
       config.snapshotBucket.arnForObjects(config.levelOneDashboardObjectKey),
+      config.snapshotBucket.arnForObjects(config.adminFirstLaunchSnapshotObjectKey),
     ],
+  }));
+  fn.addToRolePolicy(new cdk.aws_iam.PolicyStatement({
+    actions: ["s3:ListBucket"],
+    resources: [config.snapshotBucket.bucketArn],
+    conditions: {
+      StringEquals: { "s3:prefix": config.adminFirstLaunchSnapshotObjectKey },
+      NumericEquals: { "s3:max-keys": 1 },
+    },
   }));
 }
 
@@ -1032,6 +1044,7 @@ export function apiGateway(scope: Construct, props: ApiGatewayProps): ApiGateway
       snapshotBucket: props.globalMetricsSnapshotBucket,
       snapshotObjectKey: props.globalMetricsSnapshotObjectKey,
       levelOneDashboardObjectKey: props.levelOneDashboardObjectKey,
+      adminFirstLaunchSnapshotObjectKey: props.adminFirstLaunchSnapshotObjectKey,
     },
     mediaAssetsBucket: props.mediaAssetsBucket,
     catalogDumpFunction: props.catalogDumpFunction,

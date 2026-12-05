@@ -3,10 +3,18 @@ import {
   type AdminQueryValue,
   type ReviewEventPlatform,
 } from "../adminApi";
-import { assertIsString, formatCalendarDate, laterCalendarDate, parseCalendarDate } from "../../../backend/src/levelOneReports/reportValues";
+import {
+  assertIsString,
+  buildLookbackReportRangeEndingOn,
+  defaultReportLookbackDays,
+  formatCalendarDate,
+  laterCalendarDate,
+  parseCalendarDate,
+} from "../../../backend/src/levelOneReports/reportValues";
 export {
   assertIsString,
   assertValidDateRange,
+  buildLookbackReportRangeEndingOn,
   formatCalendarDate,
   laterCalendarDate,
   parseActivityCount,
@@ -18,19 +26,6 @@ export {
 /** The UTC calendar date `now` falls on, which is the date every available range ends on. */
 export function todayUtcCalendarDate(now: Date): string {
   return formatCalendarDate(now);
-}
-
-/** `to` back `lookbackDays` days, both ends inclusive. */
-export function buildLookbackReportRangeEndingOn(
-  to: string,
-  lookbackDays: number,
-  reportLabel: string,
-): Readonly<{ from: string; to: string }> {
-  const toDate = parseCalendarDate(to, reportLabel);
-  const fromDate = new Date(toDate);
-  fromDate.setUTCDate(fromDate.getUTCDate() - lookbackDays);
-
-  return { from: formatCalendarDate(fromDate), to: formatCalendarDate(toDate) };
 }
 
 // A lookback window anchored on the last day that carries data rather than on today, clamped up to
@@ -64,7 +59,7 @@ export const defaultReportRangePreset: LookbackReportRangePreset = {
   id: "last-130-days",
   label: "Last 130 days",
   kind: "lookback",
-  lookbackDays: 130,
+  lookbackDays: defaultReportLookbackDays,
 };
 
 export const allTimeReportRangePreset: ReportRangePreset = { id: "all-time", label: "All time", kind: "all-time" };
