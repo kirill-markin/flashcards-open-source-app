@@ -122,7 +122,8 @@ export function getOpenAIClient(): OpenAI {
 /**
  * Builds a client from the person's own key for one chat run or one request. It is never memoized, so the key
  * lives no longer than the run or request that carried it, and the platform's organization and project are
- * never attached to someone else's key.
+ * never attached to someone else's key. It uses the same validated endpoint as the operator client, so a
+ * configured proxy never silently falls back to the default endpoint.
  */
 export function createUserOpenAIClient(userOpenAIApiKey: UserOpenAIApiKey): OpenAI {
   return new OpenAI({

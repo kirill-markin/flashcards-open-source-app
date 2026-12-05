@@ -1,0 +1,10 @@
+# Instance-mode gateway listener: compose.sh adds this file when the instance .env sets
+# NIBOMO_GATEWAY_BIND (an IPv4 address or a bracketed IPv6 address, validated by setup.sh --check).
+# Use it for a second instance or restore on the same host, or behind a TCP forwarder; public
+# certificates still need the hosts' ports 80 and 443 to reach these listeners.
+
+services:
+  gateway:
+    ports: !override
+      - "${NIBOMO_GATEWAY_BIND:?}:${NIBOMO_GATEWAY_HTTP_PORT:-80}:80"
+      - "${NIBOMO_GATEWAY_BIND:?}:${NIBOMO_GATEWAY_PORT:-443}:443"

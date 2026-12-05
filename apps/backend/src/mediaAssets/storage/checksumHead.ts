@@ -6,6 +6,7 @@ import {
 import { createHash } from "node:crypto";
 import { addAbortSignal, Readable } from "node:stream";
 import type { MediaAssetStorageDependencies } from "./contracts";
+import { getS3ErrorStatusCode } from "./errors";
 
 export type MediaObjectChecksumReadSize = Readonly<
   { expectedSizeBytes: number } | { maxSizeBytes: number }
@@ -13,7 +14,9 @@ export type MediaObjectChecksumReadSize = Readonly<
 
 /**
  * Read the bytes and metadata in the same GET when the store cannot prove a full-object checksum.
- * A length mismatch leaves the checksum absent so callers keep their existing object mismatch handling.
+ * The GET is fenced with `If-Match` on the ETag a preceding HEAD observed, so `FULL_OBJECT` is only
+ * reported for that entity; a replacement in between (412 or a different response ETag) or a length
+ * mismatch leaves the checksum absent so callers keep their existing object mismatch handling.
  */
 export async function headMediaObjectWithFullObjectChecksum(
   dependencies: MediaAssetStorageDependencies,
@@ -36,10 +39,42 @@ export async function headMediaObjectWithFullObjectChecksum(
     throw new RangeError(`Invalid checksum read size limit for media object storageKey=${storageKey}: ${sizeLimit}.`);
   }
 
-  const response = await dependencies.s3Client.send(new GetObjectCommand({
+  const head = await dependencies.s3Client.send(new HeadObjectCommand({
     Bucket: bucketName,
     Key: storageKey,
   }), sendOptions);
+  const headMetadata: HeadObjectCommandOutput = {
+    $metadata: head.$metadata,
+    ContentLength: head.ContentLength,
+    ContentType: head.ContentType,
+    ETag: head.ETag,
+    Metadata: head.Metadata,
+  };
+  const observedETag = head.ETag;
+  const headSizeBytes = head.ContentLength;
+  if (
+    typeof observedETag !== "string"
+    || headSizeBytes === undefined
+    || !Number.isSafeInteger(headSizeBytes)
+    || headSizeBytes < 0
+    || headSizeBytes > sizeLimit
+    || ("expectedSizeBytes" in readSize && headSizeBytes !== sizeLimit)
+  ) {
+    return headMetadata;
+  }
+
+  let response;
+  try {
+    response = await dependencies.s3Client.send(new GetObjectCommand({
+      Bucket: bucketName,
+      Key: storageKey,
+      IfMatch: observedETag,
+    }), sendOptions);
+  } catch (error) {
+    // The entity changed after the HEAD: report it unverified instead of retrying onto the replacement.
+    if (getS3ErrorStatusCode(error) === 412) return headMetadata;
+    throw error;
+  }
   const body = response.Body;
   if (!(body instanceof Readable)) {
     throw new Error(`S3 get_object did not return a readable body while hashing media object storageKey=${storageKey}.`);
@@ -53,6 +88,9 @@ export async function headMediaObjectWithFullObjectChecksum(
       ETag: response.ETag,
       Metadata: response.Metadata,
     };
+    if (response.ETag !== observedETag) {
+      return metadata;
+    }
     const declaredSizeBytes = response.ContentLength;
     if (declaredSizeBytes === undefined || !Number.isSafeInteger(declaredSizeBytes) || declaredSizeBytes < 0) {
       return metadata;

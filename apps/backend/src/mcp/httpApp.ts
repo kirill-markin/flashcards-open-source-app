@@ -1,6 +1,8 @@
 /**
  * The MCP Hono app for the dedicated MCP API Gateway on mcp.<domain>, served by
- * the Lambda entry point (../entrypoints/lambda-mcp.ts).
+ * the Lambda entry point (../entrypoints/lambda-mcp.ts), by the standalone server
+ * (../entrypoints/standalone.ts) and, behind the `./standalone` request guard, by
+ * the dedicated MCP Node server (../entrypoints/mcp-node.ts).
  *
  * Serves the OAuth Protected Resource Metadata (PRM) document, a Bearer 401
  * challenge, and the Streamable HTTP `/mcp` transport that exposes the tool
@@ -53,6 +55,7 @@ import {
   normalizeCaughtError,
 } from "../observability/sentry";
 import { hasReportedBackendException } from "../observability/reporting";
+import type { StandaloneMcpGuard } from "./standalone";
 
 const supportedScopes = ["flashcards"] as const;
 
@@ -61,7 +64,7 @@ const supportedScopes = ["flashcards"] as const;
  * is generated per request and read back by `app.onError`, so every response
  * and every observation of the same request carries the same id.
  */
-type McpAppEnv = {
+export type McpAppEnv = {
   Variables: {
     requestId: string;
   };
@@ -466,7 +469,12 @@ function buildMcpRoutes(app: Hono<McpAppEnv>): Hono<McpAppEnv> {
   return app;
 }
 
-export function createMcpApp(): Hono<McpAppEnv> {
+/**
+ * Builds the MCP app. `standalone` is null on Lambda and in the combined standalone server; the
+ * dedicated MCP Node server passes its guard, which refuses unknown Host/Origin before metadata or
+ * transport and holds the per-token and process-wide concurrency slots for the whole request.
+ */
+export function createMcpApp(standalone: StandaloneMcpGuard | null = null): Hono<McpAppEnv> {
   const app = new Hono<McpAppEnv>();
   // Mirrors the HTTP surface (apps/backend/src/server/app.ts): the request id is
   // generated and put on the response before any handler runs, so it survives
@@ -478,6 +486,9 @@ export function createMcpApp(): Hono<McpAppEnv> {
     context.header("X-Request-Id", requestId);
     await next();
   });
+  if (standalone !== null) {
+    app.use("*", standalone.middleware);
+  }
   // Mount at `/` (custom domain root) and `/v1` (execute-api stage path).
   app.route("/", buildMcpRoutes(new Hono<McpAppEnv>()));
   app.route("/", buildMcpRoutes(new Hono<McpAppEnv>().basePath("/v1")));

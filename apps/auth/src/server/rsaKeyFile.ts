@@ -25,9 +25,18 @@ export function readRsaSigningKeyFile(variableName: string): RsaSigningKey {
   const modulusBits = privateKey.asymmetricKeyDetails?.modulusLength ?? 0;
   if (modulusBits < minimumModulusBits) throw invalid(`got ${modulusBits} bits`);
 
-  const jwk = createPublicKey(privateKey).export({ format: "jwk" });
-  if (typeof jwk.n !== "string" || typeof jwk.e !== "string") throw invalid("its public key did not export as an RSA JWK");
+  try {
+    return { privateKey, publicJwk: rsaPublicJwkFromKey(createPublicKey(privateKey)) };
+  } catch (error) {
+    throw invalid(error instanceof Error ? error.message : String(error));
+  }
+}
+
+/** The RS256 JWK of an RSA public key, with the RFC 7638 thumbprint as its `kid`. */
+export function rsaPublicJwkFromKey(publicKey: KeyObject): RsaPublicJwk {
+  const jwk = publicKey.export({ format: "jwk" });
+  if (typeof jwk.n !== "string" || typeof jwk.e !== "string") throw new Error("its public key did not export as an RSA JWK");
   // RFC 7638 thumbprint: the required members in lexicographic order, without whitespace.
   const kid = createHash("sha256").update(JSON.stringify({ e: jwk.e, kty: "RSA", n: jwk.n })).digest("base64url");
-  return { privateKey, publicJwk: { kty: "RSA", n: jwk.n, e: jwk.e, kid, use: "sig", alg: "RS256" } };
+  return { kty: "RSA", n: jwk.n, e: jwk.e, kid, use: "sig", alg: "RS256" };
 }
