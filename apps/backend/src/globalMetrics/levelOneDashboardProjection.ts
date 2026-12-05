@@ -1,4 +1,5 @@
 import type { ReportBucket } from "../levelOneReports/reportPeriod";
+import { webDataStartedAtUtc } from "../levelOneReports/whoSawUs";
 import { isPublicFirstLaunchProvisional } from "./levelOneFunnelSteps";
 import type { LevelOneDashboardReportInputs } from "./levelOneReportInputs";
 import {
@@ -10,6 +11,7 @@ import {
 } from "./levelOneDashboardSnapshot";
 
 const minimumDistinctPaymentParticipants = 20;
+const webCoverageDate = webDataStartedAtUtc.slice(0, 10);
 const withheld = { status: "withheld", value: null } as const;
 const unavailable = { status: "unavailable", value: null } as const;
 
@@ -110,8 +112,10 @@ export function projectLevelOneDashboardSnapshot(
       && levelOneWeekMeetsPaymentAge(weekEnd, previous.generatedAtUtc)),
     whoStudied: projectWeeks(report.whoStudied, previous?.whoStudied ?? [], publishPeople, keepReleased),
     whoOpenedTheApp: projectWeeks(report.whoOpenedTheApp, previous?.whoOpenedTheApp ?? [], publishPeople, keepReleased),
-    whoSawUs: projectWeeks(report.whoSawUs, previous?.whoSawUs ?? [], (counts) => ({
-      "web-engaged": publishCount(counts["web-engaged"], levelOneWeeklyCountIncrement),
+    whoSawUs: projectWeeks(report.whoSawUs, previous?.whoSawUs ?? [], (counts, weekEnd) => ({
+      // V1 freezes a covered week without measured traffic as a withheld count.
+      "web-engaged": weekEnd < webCoverageDate ? unavailable : counts["web-engaged"].value === null
+        ? withheld : publishCount(counts["web-engaged"], levelOneWeeklyCountIncrement),
       "app-store": publishStoreCount(counts["app-store"]),
       "google-play": publishStoreCount(counts["google-play"]),
     }), keepReleased),

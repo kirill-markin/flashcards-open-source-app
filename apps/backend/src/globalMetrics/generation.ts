@@ -1,18 +1,23 @@
 import { projectLevelOneDashboardSnapshot } from "./levelOneDashboardProjection";
-import type { LevelOneDashboardSnapshot } from "./levelOneDashboardSnapshot";
-import { loadLevelOneDashboardReportInputs } from "./levelOneReportInputs";
+import { projectLevelOneDashboardSnapshotV2 } from "./levelOneDashboardProjectionV2";
+import type { LevelOneDashboardSnapshot, LevelOneDashboardSnapshotV2 } from "./levelOneDashboardSnapshot";
+import { LevelOnePayerSavepointError, loadLevelOneDashboardReportInputs } from "./levelOneReportInputs";
 import { generateGlobalMetricsSnapshot } from "./reporting";
 import { generateGlobalMetricsSnapshotV3 } from "./reportingV3";
 import {
+  confirmLevelOneDashboardWrites,
   writeGlobalMetricsSnapshotToS3,
   writeGlobalMetricsSnapshotV3ToS3,
   writeLevelOneDashboardSnapshotToS3,
+  writeLevelOneDashboardSnapshotV2ToS3,
+  type ConditionalSnapshotWriteResult,
   type GlobalMetricsSnapshotWriteResult,
 } from "./storage";
 import type { GlobalMetricsSnapshot } from "./snapshot";
 import { getDatabaseErrorFields } from "../database/transient";
 import {
   addBackendBreadcrumb,
+  normalizeCaughtError,
   type BackendObservationScope,
 } from "../observability/sentry";
 
@@ -85,12 +90,74 @@ export async function generateAndWriteGlobalMetricsSnapshot(
   return v2Result.value;
 }
 
-export async function generateAndWriteLevelOneDashboardSnapshot(
+function levelOneDashboardFailure(operation: string, error: unknown): Error {
+  const { errorClass, sqlState, errorCode, errorMessage } = getDatabaseErrorFields(error);
+  const diagnosticCode = sqlState ?? errorCode;
+  const code = diagnosticCode === null ? "" : ` (${diagnosticCode})`;
+  return new Error(`${operation}: ${errorClass}${code}: ${errorMessage}`, { cause: error });
+}
+
+async function publishLevelOneDashboardVersion<Snapshot extends LevelOneDashboardSnapshot | LevelOneDashboardSnapshotV2>(
   observationScope: BackendObservationScope,
-): Promise<GlobalMetricsSnapshotWriteResult<LevelOneDashboardSnapshot>> {
-  const report = await loadLevelOneDashboardReportInputs(null, "week");
-  return writeLevelOneDashboardSnapshotToS3(
-    observationScope,
-    (previous) => projectLevelOneDashboardSnapshot(report, previous),
-  );
+  version: "v1" | "v2",
+  write: () => Promise<ConditionalSnapshotWriteResult<Snapshot>>,
+): Promise<ConditionalSnapshotWriteResult<Snapshot>> {
+  let publication: ConditionalSnapshotWriteResult<Snapshot>;
+  try {
+    publication = await write();
+  } catch (error) {
+    throw levelOneDashboardFailure(`Failed to publish Level 1 dashboard ${version}`, error);
+  }
+  const { objectKey, snapshot: { generatedAtUtc, from, to } } = publication;
+  addBackendBreadcrumb({
+    action: "level_one_dashboard_snapshot_generated",
+    scope: observationScope,
+    details: { objectKey, generatedAtUtc, from, to },
+  });
+  return publication;
+}
+
+export async function generateAndWriteLevelOneDashboardSnapshots(
+  observationScope: BackendObservationScope,
+): Promise<Readonly<{
+  v1: GlobalMetricsSnapshotWriteResult<LevelOneDashboardSnapshot>;
+  v2: GlobalMetricsSnapshotWriteResult<LevelOneDashboardSnapshotV2>;
+}>> {
+  const { report, payers } = await loadLevelOneDashboardReportInputs(null, "week").catch((error: unknown) => {
+    if (!(error instanceof LevelOnePayerSavepointError)) throw error;
+    const [payerError, rollbackError] = error.errors;
+    const payerFailure = levelOneDashboardFailure("Level 1 dashboard v2 payer query failed", payerError);
+    const rollbackFailure = levelOneDashboardFailure("Level 1 dashboard v2 payer savepoint rollback failed", rollbackError);
+    throw new AggregateError([payerError, rollbackError], `${payerFailure.message}\n${rollbackFailure.message}`);
+  });
+  const [v1, v2] = await Promise.allSettled([
+    publishLevelOneDashboardVersion(observationScope, "v1", () => writeLevelOneDashboardSnapshotToS3(
+      observationScope,
+      (previous) => projectLevelOneDashboardSnapshot(report, previous),
+    )),
+    payers.status === "failed"
+      ? Promise.reject(levelOneDashboardFailure("Failed to load paying accounts for Level 1 dashboard v2", payers.error))
+      : publishLevelOneDashboardVersion(observationScope, "v2", () => writeLevelOneDashboardSnapshotV2ToS3(
+        observationScope,
+        projectLevelOneDashboardSnapshotV2(report, payers.buckets),
+      )),
+  ]);
+  if (v1.status === "rejected" && v2.status === "rejected") {
+    const v1Error = normalizeCaughtError(v1.reason);
+    const v2Error = normalizeCaughtError(v2.reason);
+    throw new AggregateError([v1Error, v2Error], `${v1Error.message}\n${v2Error.message}`);
+  }
+  if (v1.status === "rejected") throw v1.reason;
+  if (v2.status === "rejected") throw v2.reason;
+  const rounded = v1.value.snapshot;
+  const exact = v2.value.snapshot;
+  if (rounded.generatedAtUtc !== exact.generatedAtUtc || rounded.from !== exact.from || rounded.to !== exact.to) {
+    throw new Error(
+      `Level 1 snapshots differ after concurrent publication. Retry the refresh. `
+        + `v1 ${rounded.from} to ${rounded.to} at ${rounded.generatedAtUtc}; `
+        + `v2 ${exact.from} to ${exact.to} at ${exact.generatedAtUtc}.`,
+    );
+  }
+  await confirmLevelOneDashboardWrites(observationScope, v1.value, v2.value);
+  return { v1: v1.value, v2: v2.value };
 }

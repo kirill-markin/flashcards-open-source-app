@@ -14,6 +14,7 @@ import {
   parseFirstLaunchFunnelReport,
 } from "../levelOneReports/firstLaunch";
 import { reviewActivitySource } from "../levelOneReports/meaningfulActivitySql";
+import { buildPayingAccountsSql, parsePayingAccountsBuckets, type PayingAccountsBucket } from "../levelOneReports/payingAccounts";
 import {
   defaultSiteVisitorFilterState,
   productEventDeviceTypes,
@@ -89,6 +90,19 @@ export type LevelOneDashboardReportInputs = Readonly<{
   }>>;
 }>;
 
+type LevelOneDashboardReports = Readonly<{
+  report: LevelOneDashboardReportInputs;
+  payers:
+    | Readonly<{ status: "loaded"; buckets: ReadonlyArray<PayingAccountsBucket> }>
+    | Readonly<{ status: "failed"; error: unknown }>;
+}>;
+
+export class LevelOnePayerSavepointError extends AggregateError {
+  constructor(payerError: unknown, rollbackError: unknown) {
+    super([payerError, rollbackError], "Could not roll back the Level 1 v2 payer savepoint.");
+  }
+}
+
 function buildInputCount(value: number | null, provisional: boolean): ReportInputCount {
   return value === null
     ? { value, status: "unavailable" }
@@ -99,7 +113,7 @@ export async function loadLevelOneDashboardReportInputsInExecutor(
   executor: Pick<pg.PoolClient, "query">,
   requestedRange: AnalyticsDateRange | null,
   requestedPeriod: ReportPeriod,
-): Promise<LevelOneDashboardReportInputs> {
+): Promise<LevelOneDashboardReports> {
   const period = parseReportPeriod(requestedPeriod);
   const generatedAtUtc = await readReportingTransactionTimestamp(executor);
   const range = requestedRange ?? buildLevelOneSnapshotRange(new Date(generatedAtUtc));
@@ -205,7 +219,7 @@ export async function loadLevelOneDashboardReportInputsInExecutor(
     return [bucket.key, { "app-store": row.app_store_covered, "google-play": row.google_play_covered }] as const;
   }));
 
-  return {
+  const report: LevelOneDashboardReportInputs = {
     generatedAtUtc,
     today,
     range: validatedRange,
@@ -240,7 +254,7 @@ export async function loadLevelOneDashboardReportInputsInExecutor(
         bucket,
         counts: {
           "web-engaged": buildInputCount(
-            bucket.to < webCoverageDate ? null : visitorsBySeries.web ?? 0,
+            visitorsBySeries.web,
             bucket.to === today || bucket.from <= webCoverageDate,
           ),
           "app-store": storeCount("app-store"),
@@ -249,11 +263,23 @@ export async function loadLevelOneDashboardReportInputsInExecutor(
       };
     }),
   };
+  await executor.query("SAVEPOINT level_one_payers");
+  try {
+    const { rows } = await executor.query<AdminQueryRow>(buildPayingAccountsSql(validatedRange, period, reviewEventPlatforms));
+    return { report, payers: { status: "loaded", buckets: parsePayingAccountsBuckets({ rows }) } };
+  } catch (error) {
+    try {
+      await executor.query("ROLLBACK TO SAVEPOINT level_one_payers");
+    } catch (rollbackError) {
+      throw new LevelOnePayerSavepointError(error, rollbackError);
+    }
+    return { report, payers: { status: "failed", error } };
+  }
 }
 
 export async function loadLevelOneDashboardReportInputs(
   range: AnalyticsDateRange | null,
   period: ReportPeriod,
-): Promise<LevelOneDashboardReportInputs> {
+): Promise<LevelOneDashboardReports> {
   return withReportingReadOnlyTransaction((executor) => loadLevelOneDashboardReportInputsInExecutor(executor, range, period));
 }

@@ -10,7 +10,11 @@ import { projectLevelOneDashboardSnapshotV2, type LevelOneDashboardPayerBucket }
 import { buildLevelOneSnapshotRange } from "./levelOneDashboardSnapshot";
 import { firstLaunchSteps } from "./levelOneFunnelSteps";
 import type { LevelOneDashboardReportInputs } from "./levelOneReportInputs";
-import { writeLevelOneDashboardSnapshotToS3, writeLevelOneDashboardSnapshotV2ToS3 } from "./storage";
+import {
+  confirmLevelOneDashboardWrites,
+  writeLevelOneDashboardSnapshotToS3,
+  writeLevelOneDashboardSnapshotV2ToS3,
+} from "./storage";
 
 function buildReport(generatedAtUtc: string, lateDelivery: boolean): LevelOneDashboardReportInputs {
   const range = buildLevelOneSnapshotRange(new Date(generatedAtUtc));
@@ -62,7 +66,7 @@ function buildReport(generatedAtUtc: string, lateDelivery: boolean): LevelOneDas
     whoSawUs: weeks.map((bucket) => ({
       bucket,
       counts: {
-        "web-engaged": bucket.to < "2026-09-22" ? unavailable
+        "web-engaged": bucket.to < "2026-09-22" || bucket.to === "2026-10-18" ? unavailable
           : bucket.to === "2026-10-04" ? final(0)
           : bucket.to === "2026-10-11" ? final(3)
           : provisional(283),
@@ -126,6 +130,7 @@ test("publishes isolated Level 1 snapshots through the S3-backed public route", 
   let reads = 0;
   let conflicts = 0;
   let holdConcurrentSeedReads = false;
+  let advanceV1DuringV2Check = false;
   let concurrentSeedReads = 0;
   let releaseFirstSeedRead: (() => void) | undefined;
   const server = createServer(async (request, response) => {
@@ -135,6 +140,17 @@ test("publishes isolated Level 1 snapshots through the S3-backed public route", 
       return;
     }
     const etag = () => `"fixture-${object.revision}"`;
+    if (request.method === "HEAD") {
+      if (request.headers["if-match"] !== etag()) {
+        response.writeHead(412).end();
+        return;
+      }
+      if (object === v2Object && advanceV1DuringV2Check) {
+        v1Object.revision += 1;
+      }
+      response.writeHead(200, { ETag: etag() }).end();
+      return;
+    }
     if (request.method === "GET") {
       reads += 1;
       if (object.body === null) {
@@ -268,6 +284,7 @@ test("publishes isolated Level 1 snapshots through the S3-backed public route", 
   assert.deepEqual(week(first.whoSawUs, "2026-09-20").counts["web-engaged"], unavailable);
   assert.deepEqual(week(first.whoSawUs, "2026-10-04").counts["web-engaged"], withheld);
   assert.deepEqual(week(first.whoSawUs, "2026-10-11").counts["web-engaged"], withheld);
+  assert.deepEqual(week(first.whoSawUs, "2026-10-18").counts["web-engaged"], withheld);
   assert.deepEqual(week(first.whoSawUs, "2026-12-27").counts["app-store"], unavailable);
   assert.deepEqual(week(first.whoSawUs, "2026-12-27").counts["google-play"], unavailable);
   assert.deepEqual(week(first.whoSawUs, "2027-01-03").counts["google-play"], unavailable);
@@ -350,6 +367,7 @@ test("publishes isolated Level 1 snapshots through the S3-backed public route", 
     assert.deepEqual(week(served.whoSawUs, "2026-12-27").counts["app-store"], { status: "provisional", value: 82 });
     assert.deepEqual(week(served.whoSawUs, "2026-09-20").counts["web-engaged"], unavailable);
     assert.deepEqual(week(served.whoSawUs, "2026-10-04").counts["web-engaged"], { status: "final", value: 0 });
+    assert.deepEqual(week(served.whoSawUs, "2026-10-18").counts["web-engaged"], unavailable);
     assert.deepEqual(week(served.whoSawUs, "2026-11-01").counts["google-play"], unavailable);
     assert.deepEqual(week(served.whoSawUs, "2027-01-03").counts["google-play"], { status: "provisional", value: 189 });
 
@@ -388,13 +406,21 @@ test("publishes isolated Level 1 snapshots through the S3-backed public route", 
 
     const nextReport = buildExactReport("2027-01-18T00:00:00Z", true);
     const nextExact = projectLevelOneDashboardSnapshotV2(nextReport, buildPayerBuckets(nextReport));
-    assert.deepEqual((await writeLevelOneDashboardSnapshotV2ToS3(scope, nextExact)).snapshot, nextExact);
+    const writtenExact = await writeLevelOneDashboardSnapshotV2ToS3(scope, nextExact);
+    assert.deepEqual(writtenExact.snapshot, nextExact);
     assert.deepEqual((await writeLevelOneDashboardSnapshotV2ToS3(scope, newer)).snapshot, nextExact);
     const rolledOver = await (await app.request(exactUrl, request)).json() as typeof nextExact;
     assert.equal(rolledOver.to, "2027-01-17");
     assert.deepEqual(rolledOver.whoPaidUs[0], {
       from: "2026-09-10", to: "2026-09-13", counts: { payers: { status: "final", value: 2 } },
     });
+    const writtenV1 = await publish(nextReport);
+    await confirmLevelOneDashboardWrites(scope, writtenV1, writtenExact);
+    advanceV1DuringV2Check = true;
+    await assert.rejects(
+      confirmLevelOneDashboardWrites(scope, writtenV1, writtenExact),
+      /changed during publication. Retry the refresh/,
+    );
   });
 
   const readsBeforeNonDataRequests = reads;
