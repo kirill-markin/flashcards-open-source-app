@@ -589,7 +589,6 @@ function addGlobalMetricsEnvironment(
   fn.addEnvironment("GLOBAL_METRICS_S3_BUCKET_NAME", config.snapshotBucket.bucketName);
   fn.addEnvironment("GLOBAL_METRICS_S3_OBJECT_KEY", config.snapshotObjectKey);
   fn.addEnvironment("LEVEL_ONE_DASHBOARD_S3_OBJECT_KEY", config.levelOneDashboardObjectKey);
-  fn.addEnvironment("ADMIN_FIRST_LAUNCH_S3_OBJECT_KEY", config.adminFirstLaunchSnapshotObjectKey);
   fn.addToRolePolicy(new cdk.aws_iam.PolicyStatement({
     actions: ["s3:GetObject"],
     resources: [

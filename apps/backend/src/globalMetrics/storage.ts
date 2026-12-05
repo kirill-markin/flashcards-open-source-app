@@ -5,6 +5,7 @@ import {
   type BackendObservationScope,
 } from "../observability/sentry";
 import { parseLevelOneDashboardSnapshotJson, type LevelOneDashboardSnapshot } from "./levelOneDashboardSnapshot";
+import { objectKey as adminFirstLaunchSnapshotObjectKey } from "./adminFirstLaunchSnapshotStorage.json";
 import { parseGlobalMetricsSnapshotJson, type GlobalMetricsSnapshot } from "./snapshot";
 import { parseGlobalMetricsSnapshotV3Json, type GlobalMetricsSnapshotV3 } from "./snapshotV3";
 import {
@@ -370,7 +371,7 @@ async function writeConditionalSnapshotToS3<Snapshot>(
 function getAdminFirstLaunchStorageConfig(): GlobalMetricsStorageConfig {
   return {
     bucketName: getRequiredGlobalMetricsEnv("GLOBAL_METRICS_S3_BUCKET_NAME"),
-    objectKey: getRequiredGlobalMetricsEnv("ADMIN_FIRST_LAUNCH_S3_OBJECT_KEY"),
+    objectKey: adminFirstLaunchSnapshotObjectKey,
   };
 }
 

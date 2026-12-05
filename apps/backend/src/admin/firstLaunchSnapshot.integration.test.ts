@@ -93,7 +93,6 @@ test("the private First launch route serves the exact last successful conditiona
     AWS_REGION: "us-east-1",
     AWS_ENDPOINT_URL_S3: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     GLOBAL_METRICS_S3_BUCKET_NAME: bucketName,
-    ADMIN_FIRST_LAUNCH_S3_OBJECT_KEY: objectKey,
     AUTH_MODE: "none",
     ALLOW_INSECURE_LOCAL_AUTH: "true",
     BACKEND_ALLOWED_ORIGINS: adminOrigin,
