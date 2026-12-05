@@ -200,10 +200,12 @@ describe("AppErrorDialogProvider workspace sync recovery", () => {
 
     let syncEngine: ReturnType<typeof useSyncEngine> | null = null;
     const ignoreUpdate = (): void => {};
+    const onCardAdditionSyncSettled = vi.fn();
     function WorkspaceSyncHarness(): null {
       const { indexedDbOpenRecoveryState, requireSyncCacheOwnerReload } = useAppErrorDialog();
       syncEngine = useSyncEngine({
         onReviewSaved: async () => {},
+        onCardAdditionSyncSettled,
         maintenanceSyncFailureMessage: "Retry sync.",
         maintenanceOutcomeUnknownMessage: "Maintenance outcome unknown.",
         sessionLoadState: "ready",
@@ -256,6 +258,7 @@ describe("AppErrorDialogProvider workspace sync recovery", () => {
     });
 
     expect(await loadCardById(workspaceId, oldCard.cardId)).toBeNull();
+    expect(onCardAdditionSyncSettled).not.toHaveBeenCalled();
     expect(presentSyncFailure).not.toHaveBeenCalled();
     expect(fetchMock).toHaveBeenCalledTimes(2);
     if (discardSync) {

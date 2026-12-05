@@ -296,6 +296,9 @@ extension LocalDatabase {
     ) throws -> Card {
         let operationId = UUID().uuidString.lowercased()
         let isInitialCreate = previousCard == nil
+        let version = try previousCard.map {
+            try self.outboxStore.nextCardMutationTimestamp(card: $0, proposed: now)
+        } ?? now
         let statusChange = input.statusChange == previousCard?.status ? nil : input.statusChange
         let persistedCard: Card
         let statusOnly: Bool
@@ -314,6 +317,7 @@ extension LocalDatabase {
                 previousCard: previousCard,
                 installationId: cloudSettings.installationId,
                 operationId: operationId,
+                clientUpdatedAt: version,
                 now: now
             )
         }
@@ -321,7 +325,7 @@ extension LocalDatabase {
             workspaceId: workspaceId,
             installationId: cloudSettings.installationId,
             operationId: operationId,
-            clientUpdatedAt: now,
+            clientUpdatedAt: version,
             card: persistedCard,
             statusChange: statusChange,
             statusOnly: statusOnly,
@@ -329,6 +333,10 @@ extension LocalDatabase {
             isInitialCreate: isInitialCreate,
             reviewScheduleImpact: isInitialCreate || statusChange != nil
         )
+        if isInitialCreate, persistedCard.metadata.creationKind == .userAdded,
+           persistedCard.metadata.onboardingDemo == nil {
+            try self.recordFirstCardAddition(operationId: operationId, createdAt: persistedCard.createdAt)
+        }
         return persistedCard
     }
 
@@ -340,18 +348,20 @@ extension LocalDatabase {
     ) throws -> Card {
         let operationId = UUID().uuidString.lowercased()
         let previousCard = try self.cardStore.loadCard(workspaceId: workspaceId, cardId: cardId)
+        let version = try self.outboxStore.nextCardMutationTimestamp(card: previousCard, proposed: now)
         let deletedCard = try self.cardStore.deleteCard(
             workspaceId: workspaceId,
             cardId: cardId,
             installationId: cloudSettings.installationId,
             operationId: operationId,
+            clientUpdatedAt: version,
             now: now
         )
         try self.outboxStore.enqueueCardUpsertOperation(
             workspaceId: workspaceId,
             installationId: cloudSettings.installationId,
             operationId: operationId,
-            clientUpdatedAt: now,
+            clientUpdatedAt: version,
             card: deletedCard,
             statusChange: nil,
             statusOnly: false,

@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "પહેલી સમીક્ષાનો પરિચય પૂર્ણ થયો";
 "settings.firstReviewOnboarding.note" = "કાર્ડની સમીક્ષા કરતી વખતે માર્ગદર્શિકા ફરી જોવા માટે આ બંધ કરો.";
+"settings.firstCardAdditionOnboarding.title" = "પહેલું કાર્ડ બનાવવાની માર્ગદર્શિકા પૂર્ણ થઈ";
+"settings.firstCardAdditionOnboarding.note" = "સમીક્ષા માટે કોઈ કાર્ડ બાકી ન હોય ત્યારે માર્ગદર્શિકા ફરી જોવા આ બંધ કરો.";
 "settings.subscription.allowanceReset" = "તમારા AI સંદેશાઓની મર્યાદા દર મહિનાના પ્રથમ દિવસે 00:00 UTC વાગ્યે ફરી શરૂ થાય છે.";

@@ -22,6 +22,45 @@ struct SettingsView: View {
 
     @State private var isCloudSignInPresented: Bool = false
     @State private var isFriendInvitePresented: Bool = false
+    @State private var pendingFirstCardAdditionCompletion: Bool?
+
+    private var firstCardAdditionOnboardingToggle: some View {
+        Toggle(isOn: Binding(
+            get: { self.pendingFirstCardAdditionCompletion ?? self.store.firstCardAdditionOnboardingCompleted ?? true },
+            set: { completed in
+                let installationId = self.store.cloudSettings?.installationId
+                let identityKey = self.store.accountPreferencesIdentityKey
+                let serverRevision = self.store.cloudServerIdentityRevision
+                self.pendingFirstCardAdditionCompletion = completed
+                Task { @MainActor in
+                    defer { self.pendingFirstCardAdditionCompletion = nil }
+                    guard self.store.cloudSettings?.installationId == installationId,
+                          self.store.accountPreferencesIdentityKey == identityKey,
+                          self.store.cloudServerIdentityRevision == serverRevision else { return }
+                    do {
+                        try await self.store.updateFirstCardAdditionOnboardingCompleted(completed: completed)
+                    } catch {
+                        if isRequestCancellationError(error: error) == false {
+                            self.store.presentTechnicalError(error)
+                        }
+                    }
+                }
+            }
+        )) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(aiSettingsLocalized("settings.firstCardAdditionOnboarding.title", "First card creation guide completed"))
+                Text(aiSettingsLocalized(
+                    "settings.firstCardAdditionOnboarding.note",
+                    "Turn off to see the guide again when no cards are due."
+                ))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            }
+        }
+        .disabled(self.pendingFirstCardAdditionCompletion != nil || !self.store.canChangeFirstCardAdditionOnboarding)
+        .accessibilityIdentifier(UITestIdentifier.settingsFirstCardAdditionOnboardingToggle)
+        .rememberedListRow(id: UITestIdentifier.settingsFirstCardAdditionOnboardingToggle)
+    }
 
     private var accountStatusValue: String {
         displayCloudAccountStateTitle(cloudState: store.cloudSettings?.cloudState ?? .disconnected)
@@ -309,6 +348,8 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier(UITestIdentifier.settingsFirstReviewOnboardingToggle)
                 .rememberedListRow(id: UITestIdentifier.settingsFirstReviewOnboardingToggle)
+
+                self.firstCardAdditionOnboardingToggle
 
                 NavigationLink(value: SettingsNavigationDestination.ownOpenAIKey) {
                     SettingsNavigationRow(

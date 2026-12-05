@@ -27,6 +27,7 @@ export async function confirmWorkspacePackageImport(
   workspaceId: string,
   file: File,
   options: WorkspacePackageImportConfirmOptions,
+  identity?: Readonly<{ userId: string; signal: AbortSignal; beforeSend?: () => Promise<void> }>,
 ): Promise<WorkspacePackageImportConfirmResponse> {
   const formData = new FormData();
   formData.append("file", file);
@@ -35,5 +36,7 @@ export async function confirmWorkspacePackageImport(
   return parseContractResponse(await requestJson(`/workspaces/${workspaceId}/packages/import`, {
     method: "POST",
     body: formData,
-  }, allowAuthRecovery), `POST /workspaces/${workspaceId}/packages/import`, parseWorkspacePackageImportConfirmResponse);
+    signal: identity?.signal,
+  }, { ...allowAuthRecovery, expectedUserId: identity?.userId ?? null, beforeSend: identity?.beforeSend }),
+  `POST /workspaces/${workspaceId}/packages/import`, parseWorkspacePackageImportConfirmResponse);
 }

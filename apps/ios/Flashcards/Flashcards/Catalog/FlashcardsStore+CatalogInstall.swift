@@ -51,6 +51,16 @@ extension FlashcardsStore {
                     return
                 }
 
+                if refreshedSession.authorization.isGuest,
+                   try requireLocalDatabase(database: self.database)
+                    .guestFirstCardAdditionAdoption(session: refreshedSession) != nil {
+                    let result = try await self.runFreshLinkedSyncAfterActiveSyncSettles(linkedSession: refreshedSession)
+                    try await self.applySyncResultWithoutBlockingReset(syncResult: result, now: Date(), trigger: trigger)
+                    if let error = result.guestFirstCardAdditionAdoptionFailure {
+                        throw error
+                    }
+                    try self.cloudRuntime.checkCurrentLinkedSyncSession(linkedSession: refreshedSession)
+                }
                 let installId = UUID().uuidString.lowercased()
                 let installedAt = formatIsoTimestamp(date: Date())
                 let response = try await withCatalogDeckUnavailableMapping(packageVersionId: packageVersionId) {
@@ -74,6 +84,9 @@ extension FlashcardsStore {
                     throw LocalStoreError.validation(
                         "Catalog install returned install \(response.summary.installId), but the request sent \(installId). packageVersionId=\(packageVersionId)"
                     )
+                }
+                if response.summary.cardCount > 0 {
+                    self.refreshFirstCardAdditionOnboardingAfterCloudWrite(session: refreshedSession)
                 }
             }
 

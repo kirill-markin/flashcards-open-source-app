@@ -1114,4 +1114,6 @@
 
 "settings.firstReviewOnboarding.title" = "初回復習ガイドを完了";
 "settings.firstReviewOnboarding.note" = "オフにすると、カードの復習時にガイドが再び表示されます。";
+"settings.firstCardAdditionOnboarding.title" = "最初のカード作成ガイドを完了";
+"settings.firstCardAdditionOnboarding.note" = "オフにすると、復習するカードがないときにガイドが再表示されます。";
 "settings.subscription.allowanceReset" = "AIメッセージの利用枠は、毎月1日の00:00（UTC）にリセットされます。";

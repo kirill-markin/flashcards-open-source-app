@@ -26,9 +26,13 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
 import com.flashcardsopensourceapp.core.ui.theme.FlashcardsAppearance
 import com.flashcardsopensourceapp.core.ui.theme.LocalFlashcardsAppearance
+import com.flashcardsopensourceapp.feature.review.reviewFirstCardAdditionOverlayTag
 import kotlinx.coroutines.delay
 
-internal const val firstReviewOnboardingOverlayTag = "review_first_review_onboarding_overlay"
+internal enum class ReviewOnboardingGuide(val overlayTag: String, val outlinePadding: Float) {
+    FIRST_REVIEW("review_first_review_onboarding_overlay", 16f),
+    FIRST_CARD_ADDITION(reviewFirstCardAdditionOverlayTag, 5f)
+}
 
 // Dark lifts the pencil off the dark card with a hard shadow and a light outline; Light needs only a soft shadow.
 // `layerAlpha` fades the shadow as one shape, so overlapping marks do not stack it darker.
@@ -56,7 +60,8 @@ private val lightPencilShadowStyle = PencilShadowStyle(
 )
 
 @Composable
-internal fun FirstReviewOnboardingOverlay(
+internal fun ReviewOnboardingOverlay(
+    guide: ReviewOnboardingGuide,
     target: Rect,
     viewport: Size,
     availableTop: Float,
@@ -64,10 +69,10 @@ internal fun FirstReviewOnboardingOverlay(
     modifier: Modifier
 ) {
     val density = LocalDensity.current.density
-    val frames = remember(target, viewport, availableTop, density) {
+    val frames = remember(guide, target, viewport, availableTop, density) {
         val bounds = Rect(target.left / density, target.top / density, target.right / density, target.bottom / density)
         val size = Size(viewport.width / density, viewport.height / density)
-        listOf(0, 1).map { firstReviewOnboardingDrawing(bounds, size, availableTop / density, it) }
+        listOf(0, 1).map { reviewOnboardingDrawing(guide, bounds, size, availableTop / density, it) }
     }
     var frame by remember { mutableIntStateOf(0) }
     LaunchedEffect(animationsEnabled) {
@@ -84,7 +89,7 @@ internal fun FirstReviewOnboardingOverlay(
         FlashcardsAppearance.DARK -> darkPencilShadowStyle
         FlashcardsAppearance.LIGHT -> lightPencilShadowStyle
     }
-    Canvas(modifier.clearAndSetSemantics { hideFromAccessibility() }.testTag(firstReviewOnboardingOverlayTag)) {
+    Canvas(modifier.clearAndSetSemantics { hideFromAccessibility() }.testTag(guide.overlayTag)) {
         scale(density, density, pivot = Offset.Zero) {
             val marks = frames[if (animationsEnabled) frame else 0]
             drawContext.canvas.saveLayer(Rect(Offset.Zero, size), Paint().apply { alpha = shadowStyle.layerAlpha })

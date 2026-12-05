@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "Sprievodca prvým opakovaním dokončený";
 "settings.firstReviewOnboarding.note" = "Vypnite, ak chcete pri opakovaní karty znova zobraziť sprievodcu.";
+"settings.firstCardAdditionOnboarding.title" = "Sprievodca vytvorením prvej kartičky dokončený";
+"settings.firstCardAdditionOnboarding.note" = "Vypnite, ak chcete sprievodcu znova zobraziť, keď nie sú žiadne kartičky na opakovanie.";
 "settings.subscription.allowanceReset" = "Váš limit správ s AI sa obnovuje v prvý deň každého mesiaca o 00:00 UTC.";

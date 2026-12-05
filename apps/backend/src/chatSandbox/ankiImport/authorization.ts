@@ -120,7 +120,6 @@ type AnkiImportInspection = Readonly<{
   replies: ReadonlyArray<string>;
 }>;
 
-/** The caller holds the run claim and session locks through the write, serializing receipts and batches. */
 export async function authorizeAnkiImportInExecutor(
   executor: DatabaseExecutor,
   capability: ChatSandboxSqlCapability,

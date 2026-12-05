@@ -1114,4 +1114,6 @@
 
 "settings.firstReviewOnboarding.title" = "Einführung zur ersten Wiederholung abgeschlossen";
 "settings.firstReviewOnboarding.note" = "Deaktivieren, um die Anleitung beim Wiederholen einer Karte erneut zu sehen.";
+"settings.firstCardAdditionOnboarding.title" = "Anleitung zum Erstellen der ersten Karte abgeschlossen";
+"settings.firstCardAdditionOnboarding.note" = "Deaktivieren, um die Anleitung erneut zu sehen, wenn keine Karten zur Wiederholung anstehen.";
 "settings.subscription.allowanceReset" = "Dein Kontingent für KI-Nachrichten wird am ersten Tag jedes Monats um 00:00 Uhr UTC zurückgesetzt.";

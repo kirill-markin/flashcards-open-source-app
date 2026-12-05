@@ -1114,4 +1114,6 @@
 
 "settings.firstReviewOnboarding.title" = "Guía del primer repaso completada";
 "settings.firstReviewOnboarding.note" = "Desactiva esta opción para volver a ver la guía al repasar una tarjeta.";
+"settings.firstCardAdditionOnboarding.title" = "Guía para crear la primera tarjeta completada";
+"settings.firstCardAdditionOnboarding.note" = "Desactiva esta opción para volver a ver la guía cuando no haya tarjetas pendientes de repaso.";
 "settings.subscription.allowanceReset" = "Tu límite de mensajes de IA se restablece el primer día de cada mes a las 00:00 UTC.";

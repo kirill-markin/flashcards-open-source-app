@@ -132,10 +132,9 @@ fun reviewTextProvider(context: Context): ReviewTextProvider {
 }
 
 /**
- * Names the current filter in the tag-filter dialog. A tags filter is named by its tags as an "or" list,
- * because it matches cards with any of them; its header title is only a count.
+ * A tags filter matches cards with any of its tags, so its label joins their names with "or".
  */
-internal fun reviewTagFilterDialogCurrentFilterLabel(
+internal fun reviewFilterScopeLabel(
     selectedFilter: ReviewFilter,
     selectedFilterTitle: String,
     locale: Locale

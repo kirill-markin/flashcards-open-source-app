@@ -180,6 +180,9 @@ test("catalog install creates logical media assets from existing blobs and rewri
         return createQueryResult([{ change_id: 1 } as unknown as Row]);
       }
 
+      if (text.startsWith("UPDATE org.card_addition_onboarding SET completed = completed OR")) {
+        return createQueryResult([]);
+      }
       if (text.includes("INSERT INTO sync.catalog_package_install_idempotency")) {
         assert.deepEqual(params.slice(0, 10), [
           testWorkspaceId,
@@ -338,6 +341,9 @@ test("catalog install preserves catalog order with millisecond timestamps and on
       }
       if (text.includes("INSERT INTO sync.hot_changes")) {
         return createQueryResult([{ change_id: insertedCards.length } as unknown as Row]);
+      }
+      if (text.startsWith("UPDATE org.card_addition_onboarding SET completed = completed OR")) {
+        return createQueryResult([]);
       }
       if (text.includes("INSERT INTO sync.catalog_package_install_idempotency")) {
         return createQueryResult([]);

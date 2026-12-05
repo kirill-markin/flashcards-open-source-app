@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "Навчання першому повторенню завершено";
 "settings.firstReviewOnboarding.note" = "Вимкніть, щоб знову побачити підказки під час повторення картки.";
+"settings.firstCardAdditionOnboarding.title" = "Навчання створенню першої картки завершено";
+"settings.firstCardAdditionOnboarding.note" = "Вимкніть, щоб знову побачити підказку, коли немає карток для повторення.";
 "settings.subscription.allowanceReset" = "Ліміт повідомлень ШІ оновлюється першого дня кожного місяця о 00:00 UTC.";

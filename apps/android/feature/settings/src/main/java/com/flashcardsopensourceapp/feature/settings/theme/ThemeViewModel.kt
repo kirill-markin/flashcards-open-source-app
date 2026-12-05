@@ -113,7 +113,8 @@ class ThemeViewModel(
                                 reviewReactionAnimationsEnabled = null,
                                 productAnalyticsEnabled = null,
                                 locale = null,
-                                firstReviewOnboardingCompleted = null
+                                firstReviewOnboardingCompleted = null,
+                                firstCardAdditionOnboardingCompleted = null
                             )
                         )
                     }

@@ -46,6 +46,12 @@ export function ChatSessionControllerProvider(props: Props): ReactElement {
       auth: guestGeneration === null ? { kind: "registered" } : { kind: "guest", generation: guestGeneration },
     };
 
+  const installationId = appData.cloudSettings?.linkedUserId === userId ? appData.cloudSettings?.installationId ?? null : null;
+  const reconcileCardAdditionOnboarding = appData.reconcileCardAdditionOnboarding;
+  const handlePossibleCardAddition = useCallback((): void => {
+    if (userId !== null && installationId !== null) reconcileCardAdditionOnboarding({ userId, installationId });
+  }, [installationId, reconcileCardAdditionOnboarding, userId]);
+
   const handleToolRunPostSyncRequested = useCallback(async (): Promise<void> => {
     try {
       indexedDbOpenRecoveryState.throwIfFailed();
@@ -71,6 +77,7 @@ export function ChatSessionControllerProvider(props: Props): ReactElement {
     isRemoteReady: appData.sessionVerificationState === "verified" && (guestUserId === null || guestGeneration !== null),
     uiLocale: locale,
     onToolRunPostSyncRequested: handleToolRunPostSyncRequested,
+    onPossibleCardAddition: handlePossibleCardAddition,
     uiMessages: {
       activeChatChanged: t("workspaceImport.ai.chatChanged"),
       activeRunInProgress: t("chatPanel.errors.activeRunInProgress"),

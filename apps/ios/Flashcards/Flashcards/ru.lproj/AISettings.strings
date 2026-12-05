@@ -1114,4 +1114,6 @@
 
 "settings.firstReviewOnboarding.title" = "Обучение первому повторению завершено";
 "settings.firstReviewOnboarding.note" = "Выключите, чтобы снова увидеть подсказки при повторении карточки.";
+"settings.firstCardAdditionOnboarding.title" = "Обучение созданию первой карточки завершено";
+"settings.firstCardAdditionOnboarding.note" = "Выключите, чтобы снова увидеть подсказку, когда нет карточек к повторению.";
 "settings.subscription.allowanceReset" = "Лимит сообщений ИИ обновляется в первый день каждого месяца в 00:00 UTC.";

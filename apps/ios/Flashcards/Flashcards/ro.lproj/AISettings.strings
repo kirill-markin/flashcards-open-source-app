@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "Ghidul pentru prima recapitulare este finalizat";
 "settings.firstReviewOnboarding.note" = "Dezactivați pentru a vedea din nou ghidul când recapitulați o fișă.";
+"settings.firstCardAdditionOnboarding.title" = "Ghidul pentru crearea primei fișe este finalizat";
+"settings.firstCardAdditionOnboarding.note" = "Dezactivează opțiunea ca să vezi din nou ghidul când nu ai fișe de recapitulat.";
 "settings.subscription.allowanceReset" = "Limita de mesaje AI se resetează în prima zi a fiecărei luni, la 00:00 UTC.";

@@ -97,6 +97,9 @@ extension CloudSyncRunner {
                 )
             }
 
+            if pullEnvelope.changes.contains(where: { $0.entityType == .card }) {
+                try self.database.recordFirstCardAdditionOnboardingRefreshForPulledCards(userId: linkedSession.userId)
+            }
             for change in pullEnvelope.changes {
                 let applyResult = try self.database.applySyncChange(
                     workspaceId: workspaceId,

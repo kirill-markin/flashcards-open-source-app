@@ -184,6 +184,13 @@ test("catalog install atomically replays one request and rejects key or operatio
       installInput,
       installActor,
     );
+    const readOnboarding = async () => (await ownerPool.query(
+      "SELECT completed FROM org.card_addition_onboarding WHERE user_id = $1", [userId],
+    )).rows[0]?.completed;
+    assert.equal(await readOnboarding(), true);
+    await ownerPool.query(
+      "UPDATE org.card_addition_onboarding SET completed = FALSE WHERE user_id = $1", [userId],
+    );
     const replayResult = await installCatalogPackageVersion(
       userId,
       workspaceId,
@@ -192,6 +199,7 @@ test("catalog install atomically replays one request and rejects key or operatio
       installActor,
     );
     assert.deepEqual(replayResult, firstResult);
+    assert.equal(await readOnboarding(), false);
     assert.equal(firstResult.installedCards.length, 1);
     assert.equal(firstResult.installedMediaAssets.length, 1);
     assert.equal(firstResult.summary.importTag, "imported");

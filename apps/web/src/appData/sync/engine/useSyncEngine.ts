@@ -24,6 +24,7 @@ import {
 import {
   loadCloudSettings,
   SyncCacheOwnerChangedError,
+  type SyncCacheOwner,
 } from "../../../localDb/sync/cloudSettings";
 import {
   loadWorkspaceSettings,
@@ -113,6 +114,7 @@ import { hasPendingWorkspaceMaintenance, readWorkspaceMaintenanceRecovery } from
 
 type UseSyncEngineParams = Readonly<{
   onReviewSaved: (userId: string) => Promise<void>;
+  onCardAdditionSyncSettled: (owner: SyncCacheOwner, signal: AbortSignal, acknowledgedCreations: ReadonlyArray<string>) => void;
   maintenanceSyncFailureMessage: string;
   maintenanceOutcomeUnknownMessage: string;
   sessionLoadState: SessionLoadState;
@@ -209,6 +211,7 @@ function isOnlyWorkspaceOfAccount(
 export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
   const {
     onReviewSaved,
+    onCardAdditionSyncSettled,
     maintenanceSyncFailureMessage,
     maintenanceOutcomeUnknownMessage,
     sessionLoadState,
@@ -714,6 +717,9 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     const owner = { userId: session.userId, workspaceId };
     const createSyncTask = async (): Promise<WorkspaceSyncOutcome> => {
       let hasUnresolvedMaintenance = false;
+      const acknowledgedCreations: Array<string> = [];
+      let didCompleteSync = false;
+      let didCacheOwnerChange = false;
       let syncInstallationId: string | null = null;
       const syncRunId = createSyncRunId();
       const requireCurrentWorkspaceSync = function requireCurrentWorkspaceSync(currentWorkspaceId: string): void {
@@ -808,6 +814,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
             && (session.browserGuestCapabilities?.isGuest !== true || allowBrowserGuestInitialSeed(session.userId)),
           requireWorkspaceSyncNotDiscarded: requireCurrentWorkspaceSync,
           publishWorkspaceSettings: publishCurrentWorkspaceSettings,
+          onCardAdditionAcknowledged: (createdAt) => { acknowledgedCreations.push(createdAt); },
           publishCommittedHotChanges: async (currentWorkspaceId, changes) => {
             requireCurrentWorkspaceSync(currentWorkspaceId);
             const progressRefresh: DeferredProgressRefresh = {
@@ -860,6 +867,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
         if (session.browserGuestCapabilities?.isGuest === true) markBrowserGuestHydrated(session.userId);
         runMediaUploadTransfersForWorkspace(workspace);
         pendingMaintenance?.retireAfterSync();
+        didCompleteSync = true;
         return "completed";
       } catch (error) {
         // Set on every failure and discard, never re-read here, so offline ticks never rebuild.
@@ -896,6 +904,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
         }
 
         if (normalizedError instanceof SyncCacheOwnerChangedError) {
+          didCacheOwnerChange = true;
           needsResyncWorkspaceIdsRef.current.clear();
           requireSyncCacheOwnerReload(normalizedError, () => {
             observeWorkspaceSyncFailure(normalizedError);
@@ -904,6 +913,12 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
         }
 
         throw observeAndReportSyncFailure(normalizedError);
+      } finally {
+        if (!didCacheOwnerChange && (didCompleteSync || acknowledgedCreations.length > 0)
+          && syncInstallationId !== null && !indexedDbOpenRecoveryState.hasFailed()
+          && !syncSignal.aborted && isCurrentWorkspaceSync(workspaceId, syncGeneration, workspaceSyncGeneration)) {
+          onCardAdditionSyncSettled({ userId: session.userId, installationId: syncInstallationId }, syncSignal, acknowledgedCreations);
+        }
       }
     };
     const runGuestSyncTask = async (): Promise<WorkspaceSyncOutcome> => {
@@ -962,6 +977,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     isCurrentWorkspaceSync,
     maintenanceOutcomeUnknownMessage,
     markIndexedDbOpenRecoveryFailure,
+    onCardAdditionSyncSettled,
     publishWorkspaceSettings,
     refreshSyncIndicator,
     refreshVisibleWorkspaceMetadata,
@@ -1335,13 +1351,14 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
   }, [localDataOwnerId]);
 
   const createCardItem = useCallback(async function createCardItem(input: CreateCardInput): Promise<Card> {
-    if (activeWorkspaceId === null || activeWorkspace === null) {
+    if (activeWorkspaceId === null || activeWorkspace === null || session === null) {
       throw new Error("Workspace is unavailable");
     }
 
     const mutationResult = await runLocalWorkspaceMutation(() => createCardLocally(
       {
         workspaceId: activeWorkspaceId,
+        userId: session.userId,
         input,
         clientUpdatedAt: nowIso(),
       },
@@ -1359,7 +1376,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     }
     runSyncInBackground(runSyncForWorkspace(activeWorkspace));
     return mutationResult.card;
-  }, [announceLocalWorkspaceChange, activeWorkspace, activeWorkspaceId, bumpLocalReadVersion, indexedDbOpenRecoveryState, runLocalWorkspaceMutation, runSyncForWorkspace]);
+  }, [announceLocalWorkspaceChange, activeWorkspace, activeWorkspaceId, bumpLocalReadVersion, indexedDbOpenRecoveryState, runLocalWorkspaceMutation, runSyncForWorkspace, session]);
 
   const createDeckItem = useCallback(async function createDeckItem(input: CreateDeckInput): Promise<Deck> {
     if (activeWorkspaceId === null || activeWorkspace === null) {
@@ -1516,7 +1533,11 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     // A rating never triggers a whole-workspace reload: docs/fsrs-scheduling-logic.md#non-blocking-review
     setLocalReviewSchedule((currentValue) => ({
       reviewScheduleVersion: currentValue.reviewScheduleVersion + 1,
-      lastLocalReview: { workspaceId: activeWorkspaceId, reviewedCard: mutationResult.card },
+      lastLocalReview: {
+        workspaceId: activeWorkspaceId,
+        reviewedCard: mutationResult.card,
+        localReviewSequence: mutationResult.localReviewSequence,
+      },
     }));
     applyRatingToVisibleProgressBadges();
     scheduleDeferredProgressRefresh(ratingProgressRefresh);

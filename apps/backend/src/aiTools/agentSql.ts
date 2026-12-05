@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { ChatRunClaimFenceParams } from "../chat/runs/claimFence";
 import { cutHeadAtCodePoint } from "../shared/codePointCuts";
 import { HttpError } from "../shared/errors";
 import { logAgentSqlEvent } from "../server/logging";
@@ -373,14 +374,21 @@ export async function runChatSqlExecute(
   context: AgentSqlContext,
   sql: string,
   dependencies: AgentToolOperationDependencies,
+  claim: ChatRunClaimFenceParams,
 ) {
   return withAgentSqlTelemetry(context, sql, async (): Promise<AgentSqlEmission<AgentSqlExecutionResult>> => {
     const statements = parseSqlExecuteBatch(sql);
+    const cardAdditionClaim = statements.some((statement) => statement.type === "insert" && statement.resourceName === "cards")
+      ? claim
+      : undefined;
 
     return {
       result: statements.length === 1
-        ? await executeSqlMutationStatement(dependencies, context, sql, statements[0])
-        : await executeSqlMutationBatch(dependencies, context, sql, statements, toStatementSqls(sql, statements)),
+        ? await executeSqlMutationStatement(dependencies, context, sql, statements[0], cardAdditionClaim)
+        : await executeSqlMutationBatch(
+          dependencies, context, sql, statements, toStatementSqls(sql, statements),
+          cardAdditionClaim === undefined ? undefined : { claim: cardAdditionClaim },
+        ),
       resultChars: null,
     };
   });

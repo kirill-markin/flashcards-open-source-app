@@ -25,6 +25,7 @@ data class SettingsUiState(
     /** The resolved answer the switch shows: an unanswered account reads as on. */
     val productAnalyticsEnabled: Boolean,
     val firstReviewOnboardingCompleted: Boolean?,
+    val firstCardAdditionOnboardingCompleted: Boolean?,
     /** Effective value, gated like [reviewReactionAnimationsEnabled]. */
     val aiChatComposerSuggestionsEnabled: Boolean,
     val ownOpenAiKeyEnabled: Boolean,

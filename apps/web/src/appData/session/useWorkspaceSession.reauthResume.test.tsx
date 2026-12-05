@@ -26,7 +26,9 @@ import {
   isBrowserReauthRequired,
   markBrowserReauthRequired,
 } from "../../accountDeletion";
-import { loadCloudSettings } from "../../localDb/sync/cloudSettings";
+import { createSessionResponse } from "../../api/ApiTestSupport";
+import { INSTALLATION_ID_STORAGE_KEY } from "../../clientIdentity";
+import { clearCloudSettings, loadCloudSettings } from "../../localDb/sync/cloudSettings";
 import type { WorkspaceSummary } from "../../types";
 import { attachSyncFailureObservation } from "../sync/observation/syncErrorObservation";
 import { WARM_START_SNAPSHOT_STORAGE_KEY } from "./activation/warmStart";
@@ -122,6 +124,131 @@ describe("useWorkspaceSession reauth resume", () => {
     expect(latestState?.session?.userId).toBe("user-1");
     expect(latestState?.session?.csrfToken).toBe("csrf-resume");
     expect(isBrowserReauthRequired()).toBe(false);
+  });
+
+  it("keeps the first-card preference behind the peer reset fence during focus revalidation", async () => {
+    seedBrowserStorage();
+    await seedIndexedDbState();
+    const old = Promise.withResolvers<Response>();
+    const reread = Promise.withResolvers<Response>();
+    const cutoff = "2026-03-10T09:00:00.001001Z";
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(createSessionResponse({ preferences: {
+        firstCardAdditionOnboardingCompleted: false, firstCardAdditionOnboardingResetAt: null,
+      } }))
+      .mockResolvedValueOnce(buildWorkspacesResponse([seededWorkspace]))
+      .mockResolvedValueOnce(buildSessionResponse("workspace-1", "csrf-refresh"))
+      .mockReturnValueOnce(old.promise)
+      .mockReturnValueOnce(reread.promise);
+    vi.stubGlobal("fetch", fetchMock);
+    const runSyncSilentlyMock = vi.fn(async (): Promise<void> => {});
+    await act(async () => {
+      root?.render(
+        <TestHarness
+          initialSessionLoadState="ready"
+          initialSessionVerificationState="unverified"
+          initialSession={seededSession}
+          initialActiveWorkspace={seededWorkspace}
+          initialAvailableWorkspaces={[seededWorkspace]}
+          onStateChange={(snapshot): void => { latestState = snapshot; }}
+          refreshWorkspaceViewMock={vi.fn(async () => {})}
+          runSyncMock={vi.fn(async () => {})}
+          runSyncSilentlyMock={runSyncSilentlyMock}
+          runSyncForWorkspaceMock={vi.fn(async () => {})}
+          discardWorkspaceSyncMock={vi.fn(() => {})}
+          discardAllSyncWorkMock={createDiscardAllSyncWorkMock()}
+          resetUserScopedUiStateMock={vi.fn(() => {})}
+          onActionsChange={null}
+        />,
+      );
+    });
+    await waitForBrowserSignInMethodConsumption(1);
+    expect(latestState?.session?.preferences.firstCardAdditionOnboardingCompleted).toBe(false);
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+
+    const installationId = latestState?.cloudSettings?.installationId;
+    if (installationId === undefined) throw new Error("Missing verified installation");
+    const settingsKey = `flashcards-first-card-addition-reconcile:${JSON.stringify(["user-1", installationId])}:settings`;
+    await act(async () => {
+      window.localStorage.setItem(settingsKey, "peer-reset");
+      old.resolve(createSessionResponse({ csrfToken: "csrf-still-refreshed", preferences: {
+        firstCardAdditionOnboardingCompleted: true, firstCardAdditionOnboardingResetAt: null,
+      } }));
+    });
+    await vi.waitFor(() => {
+      expect(runSyncSilentlyMock).toHaveBeenCalledOnce();
+      expect(fetchMock).toHaveBeenCalledTimes(5);
+    });
+    expect(latestState?.session?.csrfToken).toBe("csrf-still-refreshed");
+    expect(latestState?.session?.preferences.firstCardAdditionOnboardingCompleted).toBe(false);
+    await act(async () => reread.resolve(createSessionResponse({ csrfToken: "csrf-read-only", preferences: {
+      firstCardAdditionOnboardingCompleted: false, firstCardAdditionOnboardingResetAt: cutoff,
+    } })));
+    await vi.waitFor(() => expect(latestState?.session?.preferences.firstCardAdditionOnboardingResetAt).toBe(cutoff));
+    expect(latestState?.session?.csrfToken).toBe("csrf-still-refreshed");
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
+
+  it.each(["installation-1", "installation-2"])("restores guide authority after repairing the cache under %s", async (installationId) => {
+    seedBrowserStorage();
+    await seedIndexedDbState();
+    const sameInstallation = installationId === "installation-1";
+    const cutoff = "2026-03-10T09:00:00.001001Z";
+    const freshRead = Promise.withResolvers<Response>();
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(createSessionResponse({ preferences: {
+        firstCardAdditionOnboardingCompleted: true, firstCardAdditionOnboardingResetAt: null,
+      } }))
+      .mockResolvedValueOnce(buildWorkspacesResponse([seededWorkspace]))
+      .mockResolvedValueOnce(buildSessionResponse("workspace-1", "csrf-refresh"))
+      .mockResolvedValueOnce(createSessionResponse({ preferences: {
+        firstCardAdditionOnboardingCompleted: false, firstCardAdditionOnboardingResetAt: cutoff,
+      } }));
+    if (!sameInstallation) fetchMock.mockReturnValueOnce(freshRead.promise);
+    vi.stubGlobal("fetch", fetchMock);
+    const runSyncSilentlyMock = vi.fn(async () => {});
+
+    await act(async () => {
+      root?.render(
+        <TestHarness
+          initialSessionLoadState="ready"
+          initialSessionVerificationState="unverified"
+          initialSession={seededSession}
+          initialActiveWorkspace={seededWorkspace}
+          initialAvailableWorkspaces={[seededWorkspace]}
+          onStateChange={(snapshot: HarnessSnapshot): void => { latestState = snapshot; }}
+          refreshWorkspaceViewMock={vi.fn(async () => {})}
+          runSyncMock={vi.fn(async () => {})}
+          runSyncSilentlyMock={runSyncSilentlyMock}
+          runSyncForWorkspaceMock={vi.fn(async () => {})}
+          discardWorkspaceSyncMock={vi.fn(() => {})}
+          discardAllSyncWorkMock={createDiscardAllSyncWorkMock()}
+          resetUserScopedUiStateMock={vi.fn(() => {})}
+          onActionsChange={null}
+        />,
+      );
+    });
+    await waitForBrowserSignInMethodConsumption(1);
+    expect(latestState?.session?.preferences.firstCardAdditionOnboardingCompleted).toBe(true);
+
+    window.localStorage.setItem(INSTALLATION_ID_STORAGE_KEY, installationId);
+    await clearCloudSettings();
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    await vi.waitFor(() => {
+      expect(runSyncSilentlyMock).toHaveBeenCalledOnce();
+      expect(fetchMock).toHaveBeenCalledTimes(sameInstallation ? 4 : 5);
+    });
+    expect((await loadCloudSettings())?.installationId).toBe(installationId);
+    if (!sameInstallation) {
+      expect(latestState?.session?.preferences.firstCardAdditionOnboardingCompleted).toBe(true);
+      await act(async () => freshRead.resolve(createSessionResponse({ preferences: {
+        firstCardAdditionOnboardingCompleted: false, firstCardAdditionOnboardingResetAt: cutoff,
+      } })));
+    }
+    expect(latestState?.session?.preferences.firstCardAdditionOnboardingCompleted).toBe(false);
+    expect(latestState?.session?.preferences.firstCardAdditionOnboardingResetAt).toBe(cutoff);
+    expect(fetchMock).toHaveBeenCalledTimes(sameInstallation ? 4 : 5);
   });
 
   it.each([

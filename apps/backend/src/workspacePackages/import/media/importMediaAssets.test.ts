@@ -108,7 +108,7 @@ function createIngestionHarness(mediaAssetIds: ReadonlyArray<string>): TestInges
   return {
     calls,
     dependencies: {
-      randomUuidFn: () => {
+      createMediaAssetIdFn: () => {
         const mediaAssetId = mediaAssetIds[mediaAssetIdIndex];
         if (mediaAssetId === undefined) {
           throw new Error(`Missing test media asset id for index ${mediaAssetIdIndex}`);
@@ -259,7 +259,7 @@ test("workspace package import media asset ingestion includes portable path when
   const mediaFile = createMediaFile("media/unsupported.bin", Buffer.from("not an image"));
   const calls: Array<ImageMediaAssetIngestionInput> = [];
   const dependencies: WorkspacePackageImportMediaAssetIngestionDependencies = {
-    randomUuidFn: () => "asset-1",
+    createMediaAssetIdFn: () => "asset-1",
     ingestImageMediaAssetFn: async (input): Promise<ImageMediaAssetIngestionResult> => {
       calls.push(input);
       throw new Error("Unsupported image format");
@@ -285,7 +285,7 @@ test("workspace package import media asset ingestion preserves HttpError context
     ],
   };
   const dependencies: WorkspacePackageImportMediaAssetIngestionDependencies = {
-    randomUuidFn: () => "asset-1",
+    createMediaAssetIdFn: () => "asset-1",
     ingestImageMediaAssetFn: async (): Promise<ImageMediaAssetIngestionResult> => {
       throw new HttpError(413, "Image is too large.", "MEDIA_ASSET_IMAGE_TOO_LARGE", details);
     },

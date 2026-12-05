@@ -99,6 +99,7 @@ const accountPreferenceFieldNames: ReadonlyArray<string> = [
   "followSystemAppearance",
   "reviewReactionAnimationsEnabled",
   "firstReviewOnboardingCompleted",
+  "firstCardAdditionOnboardingCompleted",
   "analyticsConsent",
   "productAnalyticsEnabled",
   "locale",
@@ -187,6 +188,9 @@ export function parseAccountPreferencesInput(body: Record<string, unknown>): Acc
     firstReviewOnboardingCompleted: "firstReviewOnboardingCompleted" in body
       ? expectBoolean(body.firstReviewOnboardingCompleted, "firstReviewOnboardingCompleted")
       : null,
+    firstCardAdditionOnboardingCompleted: "firstCardAdditionOnboardingCompleted" in body
+      ? expectBoolean(body.firstCardAdditionOnboardingCompleted, "firstCardAdditionOnboardingCompleted")
+      : null,
     analyticsConsent: "analyticsConsent" in body
       ? expectAnalyticsConsentChoice(body.analyticsConsent, "analyticsConsent")
       : null,
@@ -216,6 +220,7 @@ export function parseAccountPreferencesInput(body: Record<string, unknown>): Acc
     && update.followSystemAppearance === null
     && update.reviewReactionAnimationsEnabled === null
     && update.firstReviewOnboardingCompleted === null
+    && update.firstCardAdditionOnboardingCompleted === null
     && update.analyticsConsent === null
     && update.productAnalyticsEnabled === null
     && update.locale === null

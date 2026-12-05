@@ -33,6 +33,16 @@ internal suspend fun loadActiveGuestSessionOrNull(
     guestSessionStore.loadAnySession(configuration = configuration)
 }
 
+internal suspend fun loadActiveGuestSessionForNetworkOrNull(
+    preferencesStore: CloudPreferencesStore,
+    guestSessionStore: GuestAiSessionStore,
+    configuration: CloudServiceConfiguration
+): StoredGuestAiSession? = withContext(Dispatchers.IO) {
+    // The guest credential stays in storage to verify the local source of a bound sign-in.
+    if (preferencesStore.shouldPauseGuestNetwork()) return@withContext null
+    loadActiveGuestSessionOrNull(preferencesStore, guestSessionStore, configuration)
+}
+
 /**
  * The one guest credential product analytics uses, resolved in a single place.
  *

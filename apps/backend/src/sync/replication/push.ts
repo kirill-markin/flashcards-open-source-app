@@ -9,6 +9,7 @@ import {
   createCurrentUserPublicProfileResolver,
   type CurrentUserPublicProfileResolver,
 } from "../../community/reviewActivityFacts";
+import { completeCardAdditionOnboardingForSnapshotsInExecutor } from "../../cards/additionOnboarding";
 import { deleteMergedGuestDemoInExecutor } from "../../cards/mutations";
 import { applySyncedReviewAfterResetInExecutor, loadSyncedReviewCardInExecutor } from "../../cards/review/reviews";
 import type { DatabaseExecutor } from "../../database";
@@ -105,7 +106,11 @@ export async function processOperationInExecutor(
   replicaId: string,
   operation: SyncPushOperation,
   resolveReviewedBy: CurrentUserPublicProfileResolver,
-  batch?: Readonly<{ managedImageRestoreLedger: ManagedImageRestoreLedger; hotChangeWriteLock: HotChangeWriteLock }>,
+  batch?: Readonly<{
+    managedImageRestoreLedger: ManagedImageRestoreLedger;
+    hotChangeWriteLock: HotChangeWriteLock;
+    onUserCardInserted: (createdAt: string) => void;
+  }>,
 ): Promise<SyncPushOperationResult> {
   let resultingHotChangeId: number | null = null;
   let status: SyncPushOperationResult["status"] = "applied";
@@ -148,7 +153,10 @@ export async function processOperationInExecutor(
         workspaceId,
         toCardSnapshotInput(operation.payload),
         metadata,
-        { managedImageRestoreLedger: batch?.managedImageRestoreLedger },
+        {
+          managedImageRestoreLedger: batch?.managedImageRestoreLedger,
+          onUserCardInserted: batch?.onUserCardInserted,
+        },
       );
     status = mutation.applied ? "applied" : "ignored";
     resultingHotChangeId = mutation.changeId;
@@ -319,6 +327,7 @@ export async function processSyncPushOperationsInExecutor(
   workspaceId: string,
   replicaId: string,
   operations: ReadonlyArray<SyncPushOperation>,
+  onUserCardInserted: (createdAt: string) => void,
 ): Promise<ReadonlyArray<SyncPushOperationResult>> {
   const hotChangeWriteLock = await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, workspaceId);
   const existingAppliedOperations = await loadExistingAppliedOperations(
@@ -356,7 +365,7 @@ export async function processSyncPushOperationsInExecutor(
       replicaId,
       operation,
       resolveReviewedBy,
-      { managedImageRestoreLedger, hotChangeWriteLock },
+      { managedImageRestoreLedger, hotChangeWriteLock, onUserCardInserted },
     );
     if (result.status === "applied" || result.status === "ignored") {
       existingAppliedOperations.set(result.operationId, result.resultingHotChangeId);
@@ -400,7 +409,13 @@ export async function processSyncPush(
         isTestDistribution: input.isTestDistribution === true,
       });
 
-      return processSyncPushOperationsInExecutor(executor, workspaceId, replicaId, input.operations);
+      const createdAts: Array<string> = [];
+      const results = await processSyncPushOperationsInExecutor(
+        executor, workspaceId, replicaId, input.operations,
+        (createdAt) => { createdAts.push(createdAt); },
+      );
+      await completeCardAdditionOnboardingForSnapshotsInExecutor(executor, createdAts);
+      return results;
     },
   );
 

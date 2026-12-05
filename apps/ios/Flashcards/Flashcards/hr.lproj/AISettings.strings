@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "Uvod u prvo ponavljanje je dovršen";
 "settings.firstReviewOnboarding.note" = "Isključite za ponovni prikaz vodiča pri ponavljanju kartice.";
+"settings.firstCardAdditionOnboarding.title" = "Vodič za izradu prve kartice je dovršen";
+"settings.firstCardAdditionOnboarding.note" = "Isključite ovu opciju da biste ponovno vidjeli vodič kad nema kartica za ponavljanje.";
 "settings.subscription.allowanceReset" = "Vaše ograničenje AI poruka obnavlja se prvog dana svakog mjeseca u 00:00 UTC.";

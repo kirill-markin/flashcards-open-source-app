@@ -1,4 +1,9 @@
 import { randomUUID } from "node:crypto";
+import {
+  lockActiveChatRunClaimNowaitWithExecutor,
+  readActiveChatRunClaimWithoutRowLocksWithExecutor,
+  type ChatRunClaimFenceParams,
+} from "../chat/runs/claimFence";
 import type { DatabaseExecutor } from "../database";
 import { setCardAdditionChatPlatformInExecutor } from "../productAnalytics/serverFacts/cardAdditions";
 import {
@@ -21,6 +26,9 @@ import {
   lockWorkspaceSyncMetadataForHotChangesInExecutor,
   type HotChangeWriteLock,
 } from "../sync/replication/changes";
+import {
+  completeServerCardAdditionOnboardingInExecutor,
+} from "./additionOnboarding";
 import {
   nextAuthoritativeCardSnapshotVersion,
   nextCardCorrectionTimestamp,
@@ -284,7 +292,13 @@ export async function createCard(
 ): Promise<Card> {
   return transactionWithWorkspaceScopeReportingContentWrites(
     { userId, workspaceId },
-    async (executor) => createCardInExecutor(executor, workspaceId, input, metadata),
+    async (executor) => {
+      const card = await createCardInExecutor(executor, workspaceId, input, metadata);
+      if (card.metadata.onboardingDemo === undefined) {
+        await completeServerCardAdditionOnboardingInExecutor(executor);
+      }
+      return card;
+    },
   );
 }
 
@@ -293,10 +307,15 @@ export async function createCards(
   workspaceId: string,
   items: ReadonlyArray<BulkCreateCardItem>,
   aiChatClient: AiChatRunClientDevice | null,
+  chatClaim?: ChatRunClaimFenceParams,
 ): Promise<ReadonlyArray<Card>> {
   validateCardBatchCount(items.length);
 
-  return transactionWithWorkspaceScopeReportingContentWrites({ userId, workspaceId }, async (executor) => {
+  const scope = { userId, workspaceId };
+  return transactionWithWorkspaceScopeReportingContentWrites(scope, async (executor) => {
+    if (chatClaim !== undefined) {
+      await readActiveChatRunClaimWithoutRowLocksWithExecutor(executor, chatClaim, scope);
+    }
     declareContentWriteAiChatClient(executor, aiChatClient);
     await setCardAdditionChatPlatformInExecutor(executor, aiChatClient?.platform ?? null);
     const createdCards: Array<Card> = [];
@@ -304,6 +323,12 @@ export async function createCards(
       createdCards.push(await createCardInExecutor(executor, workspaceId, item.input, item.metadata));
     }
 
+    if (createdCards.some((card) => card.metadata.onboardingDemo === undefined)) {
+      await completeServerCardAdditionOnboardingInExecutor(executor);
+    }
+    if (chatClaim !== undefined) {
+      await lockActiveChatRunClaimNowaitWithExecutor(executor, chatClaim, scope);
+    }
     return createdCards;
   });
 }

@@ -5,11 +5,13 @@ import com.flashcardsopensourceapp.data.local.cloud.CloudAcceptedSocialSession
 import com.flashcardsopensourceapp.data.local.cloud.CloudAppleBrowserBinding
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.cloud.CloudSocialAttemptBinding
+import com.flashcardsopensourceapp.data.local.cloud.CloudSocialGuestBinding
 import com.flashcardsopensourceapp.data.local.cloud.PendingCloudSocialSignIn
 import com.flashcardsopensourceapp.data.local.cloud.PendingCloudEmailSignIn
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
 import com.flashcardsopensourceapp.data.local.cloud.remote.auth.CloudSocialAuthGateway
 import com.flashcardsopensourceapp.data.local.model.cloud.AccountDeletionState
+import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudSignInReauthenticationRequiredException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAppleBrowserLaunch
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAppleBrowserReturn
@@ -32,6 +34,7 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
 import com.flashcardsopensourceapp.data.local.model.cloud.cloudAppleReturnUri
 import com.flashcardsopensourceapp.data.local.model.cloud.shouldRefreshCloudIdToken
 import com.flashcardsopensourceapp.data.local.repository.CloudSocialSignInRepository
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.selectedGuestUpgradeLinkContext
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudOperationCoordinator
 import java.net.URI
 import java.security.MessageDigest
@@ -183,6 +186,20 @@ class LocalCloudSocialSignInRepository(
         context
     }
 
+    override suspend fun resumePendingEmailSignIn(): CloudWorkspaceLinkContext? = operationCoordinator.runExclusive {
+        requireAccountIsNotDeleting()
+        val preparation = withContext(Dispatchers.IO) { preferencesStore.loadGuestUpgradePreparation() }
+        val context = accountRepository.resumeEmailGuestUpgrade() ?: return@runExclusive null
+        if (preparation != null) {
+            withContext(Dispatchers.IO) {
+                preferencesStore.socialAuthStore.stageEmailSession(
+                    PendingCloudEmailSignIn(preparation.configuration, context.userId, preparation.emailHint)
+                )
+            }
+        }
+        context
+    }
+
     override suspend fun completeEmailSignInHint(context: CloudWorkspaceLinkContext) {
         operationCoordinator.runExclusive {
             check(preferencesStore.currentCloudSettings().linkedUserId == context.userId) {
@@ -196,10 +213,19 @@ class LocalCloudSocialSignInRepository(
         }
     }
 
-    override suspend fun resumePendingSignIn(): CloudPendingSocialSignIn? = operationCoordinator.runExclusive {
+    override suspend fun resumePendingSignIn(): CloudPendingSocialSignIn? = resumePendingSignIn(null)
+
+    override suspend fun restoreAcceptedSignIn(attemptId: String): CloudPendingSocialSignIn? = resumePendingSignIn(attemptId)
+
+    private suspend fun resumePendingSignIn(attemptId: String?): CloudPendingSocialSignIn? = operationCoordinator.runExclusive {
         val pending = withContext(Dispatchers.IO) { preferencesStore.socialAuthStore.loadPending() }
             ?: return@runExclusive null
+        if (attemptId != null && pending.localId != attemptId) return@runExclusive null
         requireCurrentBinding(pending)
+        if (requiresGuestUpgradeSignInAgain(pending.localId)) {
+            if (attemptId != null) throw BoundCloudSignInReauthenticationRequiredException(null)
+            return@runExclusive null
+        }
         if (pending.isExpired()) {
             withContext(Dispatchers.IO) { preferencesStore.socialAuthStore.clearPending() }
             return@runExclusive null
@@ -271,7 +297,9 @@ class LocalCloudSocialSignInRepository(
     override suspend fun prepareSignIn(attempt: String, onCredentialReceived: () -> Unit, onSessionAccepted: () -> Unit): CloudWorkspaceLinkContext = operationCoordinator.runExclusive {
         val pending = acceptSession(requirePending(attempt), onCredentialReceived, onSessionAccepted)
         val preparedContext = pending.preparedContext
-        if (preparedContext?.unavailableGuestUpgradeWorkspaceId != null && pending.workspaceSelection == null) {
+        if (preparedContext?.guestUpgradeMode == CloudGuestUpgradeMode.MERGE_REQUIRED &&
+            preparedContext.unavailableGuestUpgradeWorkspaceId != null && pending.workspaceSelection == null
+        ) {
             return@runExclusive preparedContext
         }
         prepareAcceptedSession(pending)
@@ -284,7 +312,7 @@ class LocalCloudSocialSignInRepository(
             require(pending.workspaceSelection == null || pending.workspaceSelection == selection) {
                 "This sign-in already started completing a different workspace selection. Retry the original selection."
             }
-            if (context.guestUpgradeMode != CloudGuestUpgradeMode.MERGE_REQUIRED) {
+            if (context.guestUpgradeMode == null) {
                 savePending(pending.copy(workspaceSelection = selection))
             }
             val workspace = if (pending.completedWorkspace != null &&
@@ -313,6 +341,7 @@ class LocalCloudSocialSignInRepository(
                 val linked = accountRepository.completeSocialCloudLink(
                     linkContext = context,
                     selection = selection,
+                    attempt = attempt,
                     retainedWorkspace = pending.linkingWorkspace,
                     onWorkspaceSelected = { selectedWorkspace ->
                         withContext(NonCancellable + Dispatchers.IO) {
@@ -372,7 +401,9 @@ class LocalCloudSocialSignInRepository(
             withContext(Dispatchers.IO) {
                 val pending = preferencesStore.socialAuthStore.loadPending() ?: return@withContext
                 require(pending.localId == attempt) { "A different social sign-in attempt is active." }
-                preferencesStore.socialAuthStore.clearPending()
+                if (!hasBoundSignInCheckpoint(pending) && !requiresGuestUpgradeSignInAgain(attempt) &&
+                    preferencesStore.loadGuestUpgradePreparation()?.socialAttemptId != attempt
+                ) preferencesStore.socialAuthStore.clearPending()
             }
         }
     }
@@ -403,23 +434,60 @@ class LocalCloudSocialSignInRepository(
         return accepted
     }
 
+    private suspend fun hasBoundSignInCheckpoint(pending: PendingCloudSocialSignIn): Boolean =
+        withContext(Dispatchers.IO) {
+            preferencesStore.loadPendingGuestUpgrade()?.boundCloudLink?.socialAttemptId == pending.localId
+        }
+
+    private suspend fun requiresGuestUpgradeSignInAgain(attemptId: String): Boolean = withContext(Dispatchers.IO) {
+        preferencesStore.loadPendingGuestUpgrade()?.let {
+            it.selectedSocialAttemptId == attemptId && it.requiresReauthentication
+        } == true || preferencesStore.loadGuestUpgradePreparation()?.let {
+            it.socialAttemptId == attemptId && it.requiresReauthentication
+        } == true
+    }
+
     private suspend fun prepareAcceptedSession(pending: PendingCloudSocialSignIn): CloudWorkspaceLinkContext {
+        if (requiresGuestUpgradeSignInAgain(pending.localId)) {
+            throw BoundCloudSignInReauthenticationRequiredException(null)
+        }
+        val boundUpgrade = withContext(Dispatchers.IO) { preferencesStore.loadPendingGuestUpgrade() }
+            ?.takeIf { it.boundCloudLink?.socialAttemptId == pending.localId }
+        if (boundUpgrade != null) return boundUpgrade.selectedGuestUpgradeLinkContext()
+        val prepared = pending.preparedContext
+        if (prepared != null && (prepared.retainedGuestUpgradeSelection != null ||
+                prepared.guestUpgradeMode == CloudGuestUpgradeMode.BOUND && pending.linkingWorkspace != null)) {
+            return prepared
+        }
+        var preparing = pending
         var accepted = requireNotNull(pending.acceptedSession) { "A redeemed Nibomo session is required." }
-        if (shouldRefreshCloudIdToken(accepted.credentials.idTokenExpiresAtMillis, System.currentTimeMillis())) {
+        val preparation = withContext(Dispatchers.IO) { preferencesStore.loadGuestUpgradePreparation() }
+        val canReusePrepared = preparation == null || (
+            preparation.socialAttemptId == pending.localId && !preparation.requiresReauthentication &&
+                preparation.credentials == accepted.credentials &&
+                !shouldRefreshCloudIdToken(accepted.credentials.idTokenExpiresAtMillis, System.currentTimeMillis())
+            )
+        if (preparation == null && shouldRefreshCloudIdToken(accepted.credentials.idTokenExpiresAtMillis, System.currentTimeMillis())) {
             accepted = accepted.copy(credentials = remoteGateway.refreshIdToken(
                 refreshToken = accepted.credentials.refreshToken,
                 authBaseUrl = pending.configuration.authBaseUrl
             ))
-            savePending(pending.copy(acceptedSession = accepted))
+            preparing = preparing.copy(acceptedSession = accepted)
+            savePending(preparing)
         }
-        val context = pending.preparedContext?.copy(credentials = accepted.credentials)
-            ?: accountRepository.prepareSocialSignIn(credentials = accepted.credentials)
+        val context = pending.preparedContext?.takeIf { canReusePrepared }?.copy(credentials = accepted.credentials)
+            ?: accountRepository.prepareSocialSignIn(credentials = accepted.credentials, socialAttemptId = pending.localId) { guest ->
+                // Retry must recognize the guest workspace even if preparation stops after activation.
+                preparing = preparing.copy(guestBinding = guest)
+                savePending(preparing)
+            }
         check(pending.acceptedUserId == null || pending.acceptedUserId == context.userId) {
             "The accepted cloud account changed during sign-in. Start sign-in again."
         }
-        savePending(pending.copy(
+        if (context.retainedGuestUpgradeSelection != null) return context
+        savePending(preparing.copy(
             acceptedUserId = context.userId,
-            acceptedSession = accepted,
+            acceptedSession = accepted.copy(credentials = context.credentials),
             preparedContext = context
         ))
         return context
@@ -444,7 +512,14 @@ class LocalCloudSocialSignInRepository(
         return pending
     }
 
-    private fun requireCurrentBinding(pending: PendingCloudSocialSignIn) {
+    private suspend fun requireCurrentBinding(pending: PendingCloudSocialSignIn) {
+        if (pending.acceptedSession != null && pending.guestBinding != null &&
+            pending.originalReauthenticationBinding == null &&
+            pending.installationId == preferencesStore.currentCloudSettings().installationId &&
+            pending.configuration == preferencesStore.currentServerConfiguration()
+        ) {
+            accountRepository.resumeOfflineGuestActivation()
+        }
         val current = preferencesStore.currentCloudSettings()
         val guest = pending.guestBinding
         val isOrigin = current.linkedUserId == pending.linkedUserId &&
@@ -462,11 +537,16 @@ class LocalCloudSocialSignInRepository(
                 it.selection == pending.workspaceSelection && it.guestUpgradeMode == pending.preparedContext?.guestUpgradeMode
         }?.completion?.workspace
         val completedWorkspace = pending.completedWorkspace ?: pending.linkingWorkspace ?: upgradeWorkspace
+        val preparation = preferencesStore.loadGuestUpgradePreparation()
+        val isOwnPersistedPreparation = preparation != null && pending.acceptedSession != null &&
+            preparation.socialAttemptId == pending.localId && preparation.installationId == current.installationId &&
+            preparation.configuration == pending.configuration && preparation.sourceWorkspaceId == current.activeWorkspaceId &&
+            guest == CloudSocialGuestBinding(preparation.guestSession.userId, preparation.guestSession.workspaceId)
         val isOwnAcceptedIdentity = pending.acceptedUserId != null && completedWorkspace != null &&
             current.cloudState == CloudAccountState.LINKED && current.linkedUserId == pending.acceptedUserId &&
             current.linkedWorkspaceId == completedWorkspace.workspaceId && current.activeWorkspaceId == completedWorkspace.workspaceId
         require(pending.installationId == current.installationId &&
-            (isOrigin || isOwnGuestPreparation || isRestoredGuest || isOwnAcceptedIdentity) &&
+            (isOrigin || isOwnGuestPreparation || isOwnPersistedPreparation || isRestoredGuest || isOwnAcceptedIdentity) &&
             pending.configuration == preferencesStore.currentServerConfiguration()) {
             "The local account, workspace or server changed. Start sign-in again."
         }

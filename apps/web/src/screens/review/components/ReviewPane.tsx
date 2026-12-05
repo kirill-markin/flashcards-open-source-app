@@ -1,15 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from "react";
-import { FirstReviewOnboardingOverlay } from "../onboarding/FirstReviewOnboardingOverlay";
-import { Link } from "react-router";
+import { ReviewOnboardingOverlay } from "../onboarding/FirstReviewOnboardingOverlay";
 import type { ReviewRating } from "../../../../../backend/src/scheduling";
-import { track } from "../../../analytics";
 import { useI18n } from "../../../i18n";
 import {
   discardReviewNextCardVisibleSpan,
   finishReviewNextCardVisibleSpan,
 } from "../../../observability/reviewTimingSpans";
-import { cardsRoute, chatRoute } from "../../../routes";
-import { useWorkspacePath } from "../../../useWorkspacePath";
 import type { Card } from "../../../types";
 import type { ReviewLoadingSnapshot } from "../../shared/loadingSnapshots";
 import type { ReviewCardCopyButtonHandle } from "./card/ReviewCardCopyButton";
@@ -20,6 +16,7 @@ import {
   type ReviewCardShortcutTarget,
 } from "./card/ReviewCardSide";
 import { ReviewCardHeadTags, ReviewCardTagsLink } from "./ReviewCardHeadTags";
+import { ReviewEmptyPane, type ReviewEmptyPaneProps } from "./ReviewEmptyPane";
 import { ReviewShortcutHint } from "./ReviewShortcutHint";
 import { ReviewEyeIcon, ReviewRatingIcon } from "./ReviewIcons";
 import { reviewRatingShortcutKeys } from "../input/reviewShortcutKeys";
@@ -47,7 +44,8 @@ export type ReviewPaneProps = Readonly<{
   showFirstReviewOnboarding: boolean;
   activeSideCopyButtonRef: RefObject<ReviewCardCopyButtonHandle | null>;
   activeSpeechSide: ReviewSpeechSide | null;
-  hasCards: boolean;
+  emptyPaneProps: ReviewEmptyPaneProps;
+  hasLoadedReviewData: boolean;
   isAnswerVisible: boolean;
   isInitialReviewLoad: boolean;
   isSubmitting: boolean;
@@ -61,7 +59,6 @@ export type ReviewPaneProps = Readonly<{
   onRevealAnswer: () => void;
   onReview: (card: Card, rating: ReviewRating) => Promise<void>;
   onShortcutButtonPointerEnter: ReviewShortcutPointerEnterHandler;
-  onSwitchToAllCards: () => void;
   onToggleSpeech: (side: ReviewSpeechSide, sourceText: string) => void;
   reviewButtonErrorMessage: string;
   reviewButtonOptions: ReadonlyArray<ReviewButtonOption>;
@@ -71,7 +68,6 @@ export type ReviewPaneProps = Readonly<{
   selectedBackSpeakableText: string;
   selectedCard: Card | null;
   selectedFrontSpeakableText: string;
-  shouldShowSwitchToAllCardsAction: boolean;
   workspaceId: string | null;
 }>;
 
@@ -82,12 +78,6 @@ type ReviewLoadingPaneProps = Readonly<{
   onRequestTextSelection: (side: ReviewSpeechSide) => void;
   reviewLoadingSnapshot: ReviewLoadingSnapshot | null;
   workspaceId: string | null;
-}>;
-
-type ReviewEmptyPaneProps = Readonly<{
-  hasCards: boolean;
-  onSwitchToAllCards: () => void;
-  shouldShowSwitchToAllCardsAction: boolean;
 }>;
 
 type ReviewActiveCardPaneProps = Readonly<{
@@ -226,48 +216,6 @@ function ReviewLoadingPane(props: ReviewLoadingPaneProps): ReactElement {
         </button>
       </div>
     </>
-  );
-}
-
-function ReviewEmptyPane(props: ReviewEmptyPaneProps): ReactElement {
-  const { hasCards, onSwitchToAllCards, shouldShowSwitchToAllCardsAction } = props;
-  const { t } = useI18n();
-  const workspacePath = useWorkspacePath();
-
-  return (
-    <div className="review-empty">
-      <h2 className="panel-subtitle">{hasCards ? t("reviewScreen.empty.nothingDueTitle") : t("reviewScreen.empty.noCardsTitle")}</h2>
-      <p className="subtitle">
-        {hasCards
-          ? t("reviewScreen.empty.nothingDueBody")
-          : t("reviewScreen.empty.noCardsBody")}
-      </p>
-      <div className="review-empty-actions">
-        <Link
-          className="ghost-btn"
-          to={workspacePath(`${cardsRoute}/new`)}
-          onClick={() => track({ name: "card_create_started", entryPoint: "review" })}
-        >
-          {t("reviewScreen.actions.createCard")}
-        </Link>
-        <p className="review-empty-or">{t("reviewScreen.empty.or")}</p>
-        <Link className="primary-btn" to={workspacePath(chatRoute)}>
-          {t("reviewScreen.actions.createWithAi")}
-        </Link>
-        {shouldShowSwitchToAllCardsAction ? (
-          <>
-            <p className="review-empty-or">{t("reviewScreen.empty.or")}</p>
-            <button
-              type="button"
-              className="ghost-btn"
-              onClick={onSwitchToAllCards}
-            >
-              {t("reviewScreen.actions.switchToAllCards")}
-            </button>
-          </>
-        ) : null}
-      </div>
-    </div>
   );
 }
 
@@ -480,7 +428,7 @@ function ReviewActiveCardPane(props: ReviewActiveCardPaneProps): ReactElement {
         )}
       </div>
       {showFirstReviewOnboarding && !isSubmitting && reviewButtonErrorMessage === "" && reviewRatingErrorMessage === "" ? (
-        <FirstReviewOnboardingOverlay
+        <ReviewOnboardingOverlay
           target={isAnswerVisible ? againButton : revealButton}
           surfaceRef={surfaceRef}
           contentRef={contentRef}
@@ -499,7 +447,8 @@ export function ReviewPane(props: ReviewPaneProps): ReactElement {
     showFirstReviewOnboarding,
     activeSideCopyButtonRef,
     activeSpeechSide,
-    hasCards,
+    emptyPaneProps,
+    hasLoadedReviewData,
     isAnswerVisible,
     isInitialReviewLoad,
     isSubmitting,
@@ -513,7 +462,6 @@ export function ReviewPane(props: ReviewPaneProps): ReactElement {
     onRevealAnswer,
     onReview,
     onShortcutButtonPointerEnter,
-    onSwitchToAllCards,
     onToggleSpeech,
     reviewButtonErrorMessage,
     reviewButtonOptions,
@@ -523,11 +471,10 @@ export function ReviewPane(props: ReviewPaneProps): ReactElement {
     selectedBackSpeakableText,
     selectedCard,
     selectedFrontSpeakableText,
-    shouldShowSwitchToAllCardsAction,
     workspaceId,
   } = props;
   const reviewPaneState = resolveReviewPaneState(isInitialReviewLoad, selectedCard);
-  const reviewPaneEmptyReason = resolveReviewPaneEmptyReason(isInitialReviewLoad, selectedCard, hasCards);
+  const reviewPaneEmptyReason = resolveReviewPaneEmptyReason(isInitialReviewLoad, selectedCard, emptyPaneProps.hasCards);
 
   useEffect(() => {
     if (reviewPaneState === "empty") {
@@ -561,13 +508,7 @@ export function ReviewPane(props: ReviewPaneProps): ReactElement {
           workspaceId={workspaceId}
         />
       ) : null}
-      {reviewPaneState === "empty" ? (
-        <ReviewEmptyPane
-          hasCards={hasCards}
-          onSwitchToAllCards={onSwitchToAllCards}
-          shouldShowSwitchToAllCardsAction={shouldShowSwitchToAllCardsAction}
-        />
-      ) : null}
+      {reviewPaneState === "empty" && hasLoadedReviewData ? <ReviewEmptyPane {...emptyPaneProps} surfaceRef={surfaceRef} /> : null}
       {reviewPaneState === "card" && selectedCard !== null ? (
         <ReviewActiveCardPane
           showFirstReviewOnboarding={showFirstReviewOnboarding}

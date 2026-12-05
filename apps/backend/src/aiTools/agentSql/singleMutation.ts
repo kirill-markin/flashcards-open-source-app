@@ -8,6 +8,7 @@ import {
   type AgentToolOperationDependencies,
 } from "./operations";
 import { executeSqlSelect, type SqlRow } from "../sqlDialect";
+import type { ChatRunClaimFenceParams } from "../../chat/runs/claimFence";
 import {
   MAX_SQL_LIMIT,
   assertSqlMutationRecordLimit,
@@ -58,6 +59,7 @@ export async function executeSqlMutationStatement(
   context: AgentSqlContext,
   sql: string,
   statement: AgentSqlMutationStatement,
+  chatClaim?: ChatRunClaimFenceParams,
 ): Promise<AgentSqlMutationExecutionResult> {
   if (statement.type === "insert" && statement.resourceName === "cards") {
     assertSqlMutationRecordLimit("insert", statement.rows.length);
@@ -67,7 +69,7 @@ export async function executeSqlMutationStatement(
       connectionId: context.connectionId,
       actionName: "create_cards",
       cards: statement.rows.map((row) => buildCreateCardInput(statement.columnNames, row)),
-    });
+    }, chatClaim);
 
     return {
       data: {

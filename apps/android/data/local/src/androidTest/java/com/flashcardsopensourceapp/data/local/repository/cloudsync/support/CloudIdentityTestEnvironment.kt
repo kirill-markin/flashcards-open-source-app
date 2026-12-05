@@ -46,6 +46,11 @@ import com.flashcardsopensourceapp.data.local.review.ReviewPreferencesStore
 import com.flashcardsopensourceapp.data.local.review.SharedPreferencesReviewPreferencesStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 
 private suspend fun unsupportedTestReviewMediaAssetFile(mediaAssetId: String): ReviewMediaAssetFile {
@@ -64,7 +69,8 @@ internal class CloudIdentityTestEnvironment private constructor(
     val guestAiSessionStore: GuestAiSessionStore,
     val operationCoordinator: CloudOperationCoordinator,
     val resetCoordinator: CloudIdentityResetCoordinator,
-    val aiChatRemoteService: AiChatRemoteService
+    val aiChatRemoteService: AiChatRemoteService,
+    private val appScope: CoroutineScope
 ) {
     // Frozen test input — intentionally not the real app version; do not bump on release (see docs/release-current-version.md).
     private val appVersion: String = "1.0.0"
@@ -81,7 +87,8 @@ internal class CloudIdentityTestEnvironment private constructor(
         }
 
         suspend fun open(context: Context, database: AppDatabase): CloudIdentityTestEnvironment {
-            val cloudPreferencesStore = CloudPreferencesStore(context = context, database = database)
+            val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            val cloudPreferencesStore = CloudPreferencesStore(context = context, database = database, appScope = appScope)
             val reviewPreferencesStore = SharedPreferencesReviewPreferencesStore(context = context)
             val aiChatPreferencesStore = AiChatPreferencesStore(context = context)
             val aiChatHistoryStore = AiChatHistoryStore(context = context)
@@ -118,19 +125,40 @@ internal class CloudIdentityTestEnvironment private constructor(
                 guestAiSessionStore = guestAiSessionStore,
                 operationCoordinator = operationCoordinator,
                 resetCoordinator = resetCoordinator,
-                aiChatRemoteService = aiChatRemoteService
+                aiChatRemoteService = aiChatRemoteService,
+                appScope = appScope
             )
         }
     }
 
+    suspend fun awaitGuideRefreshes() {
+        withTimeout(5_000) {
+            requireNotNull(appScope.coroutineContext[Job]).children.toList().joinAll()
+        }
+    }
+
     fun close() {
-        database.close()
+        closeRuntime()
         clearCloudAndAiPreferences(context = context)
+    }
+
+    fun closeRuntime() {
+        appScope.cancel()
+        database.close()
     }
 
     fun createCloudAccountRepository(
         remoteGateway: CloudRemoteGateway,
         onAnalyticsGuestIdentityLinkRequested: () -> Unit = {}
+    ): LocalCloudAccountRepository = createCloudAccountRepository(
+        remoteGateway, onAnalyticsGuestIdentityLinkRequested, guestSessionCoordinator = null
+    )
+
+    fun createCloudAccountRepository(
+        remoteGateway: CloudRemoteGateway,
+        onAnalyticsGuestIdentityLinkRequested: () -> Unit,
+        guestSessionCoordinator: CloudGuestSessionCoordinator?,
+        loadReviewMediaAssetFile: suspend (String) -> ReviewMediaAssetFile = ::unsupportedTestReviewMediaAssetFile
     ): LocalCloudAccountRepository {
         return LocalCloudAccountRepository(
             analytics = com.flashcardsopensourceapp.core.observability.analytics.NoOpAnalytics,
@@ -141,8 +169,9 @@ internal class CloudIdentityTestEnvironment private constructor(
             operationCoordinator = operationCoordinator,
             resetCoordinator = resetCoordinator,
             guestSessionStore = guestAiSessionStore,
+            guestSessionCoordinator = guestSessionCoordinator,
             appVersion = appVersion,
-            loadReviewMediaAssetFile = ::unsupportedTestReviewMediaAssetFile,
+            loadReviewMediaAssetFile = loadReviewMediaAssetFile,
             demoCardDraftProvider = ::testDemoCardDraft,
             onGuestUpgradeDemoCardCleanupFailed = ::throwGuestUpgradeDemoCardCleanupFailure,
             onReviewPromptConfigFetched = {},
@@ -153,7 +182,7 @@ internal class CloudIdentityTestEnvironment private constructor(
     suspend fun createRestartedCloudAccountRuntime(
         remoteGateway: CloudRemoteGateway
     ): RestartedCloudAccountRuntime {
-        val restartedCloudPreferencesStore = CloudPreferencesStore(context = context, database = database)
+        val restartedCloudPreferencesStore = CloudPreferencesStore(context = context, database = database, appScope = appScope)
         restartedCloudPreferencesStore.hydrateCloudSettingsFromDatabase()
         val restartedAiChatPreferencesStore = AiChatPreferencesStore(context = context)
         val restartedAiChatHistoryStore = AiChatHistoryStore(context = context)
@@ -189,6 +218,7 @@ internal class CloudIdentityTestEnvironment private constructor(
             operationCoordinator = restartedOperationCoordinator,
             resetCoordinator = restartedResetCoordinator,
             guestSessionStore = restartedGuestAiSessionStore,
+            guestSessionCoordinator = null,
             appVersion = appVersion,
             loadReviewMediaAssetFile = ::unsupportedTestReviewMediaAssetFile,
             demoCardDraftProvider = ::testDemoCardDraft,
@@ -206,7 +236,7 @@ internal class CloudIdentityTestEnvironment private constructor(
     suspend fun createRestartedCloudGuestSessionRuntime(
         remoteGateway: CloudRemoteGateway
     ): RestartedCloudGuestSessionRuntime {
-        val restartedCloudPreferencesStore = CloudPreferencesStore(context = context, database = database)
+        val restartedCloudPreferencesStore = CloudPreferencesStore(context = context, database = database, appScope = appScope)
         restartedCloudPreferencesStore.hydrateCloudSettingsFromDatabase()
         val restartedAiChatPreferencesStore = AiChatPreferencesStore(context = context)
         val restartedAiChatHistoryStore = AiChatHistoryStore(context = context)
@@ -307,6 +337,14 @@ internal class CloudIdentityTestEnvironment private constructor(
     fun createCloudGuestSessionCoordinatorWithGuestSessionCreator(
         remoteGateway: CloudRemoteGateway,
         guestSessionCreator: GuestCloudSessionCreator
+    ): CloudGuestSessionCoordinator = createCloudGuestSessionCoordinatorWithGuestSessionCreator(
+        remoteGateway, guestSessionCreator, ::unsupportedTestReviewMediaAssetFile
+    )
+
+    fun createCloudGuestSessionCoordinatorWithGuestSessionCreator(
+        remoteGateway: CloudRemoteGateway,
+        guestSessionCreator: GuestCloudSessionCreator,
+        loadReviewMediaAssetFile: suspend (String) -> ReviewMediaAssetFile
     ): CloudGuestSessionCoordinator {
         return CloudGuestSessionCoordinator(
             database = database,
@@ -316,7 +354,7 @@ internal class CloudIdentityTestEnvironment private constructor(
             operationCoordinator = operationCoordinator,
             resetCoordinator = resetCoordinator,
             guestSessionStore = guestAiSessionStore,
-            loadReviewMediaAssetFile = ::unsupportedTestReviewMediaAssetFile,
+            loadReviewMediaAssetFile = loadReviewMediaAssetFile,
             creationCoordinator = GuestCloudSessionCreationCoordinator(
                 guestSessionStore = guestAiSessionStore,
                 guestSessionCreator = guestSessionCreator

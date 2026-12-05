@@ -487,6 +487,126 @@ final class LinkedSyncBootstrapAndRetryTests: LocalWorkspaceSyncTestCase {
         XCTAssertTrue(syncState.hasHydratedHotState)
     }
 
+    func testRejectedGuestGuideAdoptionDefersCreationChainWhileEditsAndPullsContinue() async throws {
+        let database = try self.makeDatabase()
+        let workspaceId = try database.workspaceSettingsStore.loadWorkspace().workspaceId
+        let guest = CloudLinkedSession(
+            userId: "guest-guide", workspaceId: workspaceId, email: nil, configurationMode: .official,
+            apiBaseUrl: "https://api.nibomo.com/v1", authorization: .guest("guest-token")
+        )
+        let existing = try database.saveCard(
+            workspaceId: workspaceId, input: CardEditorInput(frontText: "Existing?", backText: "Answer", tags: []),
+            cardId: nil, mediaAssetIdsReadyForUpload: []
+        )
+        try database.deleteAllOutboxEntries(workspaceId: workspaceId)
+        try database.storeOfflineFirstCardAdditionOnboardingSettings(completed: false)
+        try database.migrateLocalWorkspaceToLinkedWorkspace(
+            localWorkspaceId: workspaceId, linkedSession: guest, remoteWorkspaceIsEmpty: true
+        )
+        try database.setHasHydratedHotState(workspaceId: workspaceId, hasHydratedHotState: true)
+        let initialAdoption = try XCTUnwrap(try database.guestFirstCardAdditionAdoption(session: guest))
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [CloudSyncRunnerTestURLProtocol.self]
+        let runner = CloudSyncRunner(
+            database: database,
+            transport: CloudSyncTransport(session: URLSession(configuration: configuration), decoder: makeFlashcardsRemoteJSONDecoder())
+        )
+        CloudSyncRunnerTestURLProtocol.requestHandler = { request in
+            let url = try XCTUnwrap(request.url)
+            let (status, data): (Int, Data)
+            if url.path.hasSuffix("/guest-auth/first-card-addition-onboarding") {
+                CloudSyncRunnerTestURLProtocol.requestCount += 1
+                status = 400
+                data = Data("""
+                {"error":"Clock skew","code":"GUEST_CARD_ADDITION_ONBOARDING_CLOCK_SKEW"}
+                """.utf8)
+            } else if url.path.hasSuffix("/sync/push") {
+                let body = try LinkedSyncRunnerTestTransportSupport.requestBodyData(request: request)
+                let object = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+                let operations = try XCTUnwrap(object["operations"] as? [[String: Any]])
+                let entityIds = try operations.map { try XCTUnwrap($0["entityId"] as? String) }
+                XCTAssertEqual(entityIds, [existing.cardId])
+                CloudSyncRunnerTestURLProtocol.pushEntityIds.append(contentsOf: entityIds)
+                let results = try operations.map { operation in
+                    [
+                        "operationId": try XCTUnwrap(operation["operationId"] as? String),
+                        "entityType": "card", "entityId": existing.cardId, "status": "applied"
+                    ]
+                }
+                status = 200
+                data = try JSONSerialization.data(withJSONObject: ["operations": results])
+            } else if url.path.hasSuffix("/sync/pull") {
+                let body = try LinkedSyncRunnerTestTransportSupport.requestBodyData(request: request)
+                let object = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+                let cursor = try XCTUnwrap(object["afterHotChangeId"] as? Int64)
+                CloudSyncRunnerTestURLProtocol.pullAfterHotChangeIds.append(cursor)
+                status = 200
+                data = Data("""
+                {"changes":[],"nextHotChangeId":\(cursor + 1),"hasMore":false}
+                """.utf8)
+            } else {
+                XCTAssertTrue(url.path.hasSuffix("/sync/review-history/pull"))
+                status = 200
+                data = Data("""
+                {"reviewEvents":[],"nextReviewSequenceId":0,"hasMore":false}
+                """.utf8)
+            }
+            return (
+                try XCTUnwrap(HTTPURLResponse(
+                    url: url, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"]
+                )),
+                data
+            )
+        }
+
+        _ = try database.saveCard(
+            workspaceId: workspaceId, input: CardEditorInput(frontText: "First edit?", backText: "Answer", tags: []),
+            cardId: existing.cardId, mediaAssetIdsReadyForUpload: []
+        )
+        let editOnly = try await runner.runLinkedSync(linkedSession: guest)
+        XCTAssertEqual(editOnly.guestFirstCardAdditionAdoptionFailure, .clockSkew)
+        XCTAssertNil(editOnly.deferredGuestContentFailure)
+        XCTAssertEqual(editOnly.acknowledgedOperationCount, 1)
+        XCTAssertTrue(try database.loadOutboxEntries(workspaceId: workspaceId, limit: 1).isEmpty)
+
+        let pending = try database.core.inTransaction {
+            try database.persistCardMutation(
+                workspaceId: workspaceId, input: CardEditorInput(frontText: "New?", backText: "Answer", tags: []),
+                initialMetadata: nil, cardId: nil, cloudSettings: database.workspaceSettingsStore.loadCloudSettings(),
+                now: "2099-12-02T03:01:00.999Z"
+            )
+        }
+        let reviewedAt = "2026-12-02T03:00:00.000Z"
+        let rated = try database.submitReview(
+            workspaceId: workspaceId, reviewSubmission: ReviewSubmission(
+                cardId: pending.cardId, rating: .good, reviewedAtClient: reviewedAt, reviewedTimeZone: "UTC"
+            )
+        ).ratedCard
+        let tombstone = try database.deleteCard(workspaceId: workspaceId, cardId: pending.cardId)
+        XCTAssertEqual(rated.clientUpdatedAt, "2099-12-02T03:01:01.000Z")
+        XCTAssertEqual(tombstone.clientUpdatedAt, "2099-12-02T03:01:01.001Z")
+        XCTAssertEqual(tombstone.createdAt, pending.createdAt)
+        XCTAssertEqual(try database.loadReviewEvents(workspaceId: workspaceId).first?.reviewedAtClient, reviewedAt)
+        try database.setPendingReviewHistoryImport(workspaceId: workspaceId, pendingReviewHistoryImport: true)
+        _ = try database.saveCard(
+            workspaceId: workspaceId, input: CardEditorInput(frontText: "Second edit?", backText: "Answer", tags: []),
+            cardId: existing.cardId, mediaAssetIdsReadyForUpload: []
+        )
+        let withCreation = try await runner.runLinkedSync(linkedSession: guest)
+        XCTAssertEqual(withCreation.guestFirstCardAdditionAdoptionFailure, .clockSkew)
+        XCTAssertEqual(withCreation.deferredGuestContentFailure, .clockSkew)
+        XCTAssertTrue(try database.hasPendingReviewHistoryImport(workspaceId: workspaceId))
+        XCTAssertEqual(withCreation.acknowledgedOperationCount, 1)
+        XCTAssertEqual(CloudSyncRunnerTestURLProtocol.pushEntityIds, [existing.cardId, existing.cardId])
+        XCTAssertEqual(CloudSyncRunnerTestURLProtocol.pullAfterHotChangeIds, [0, 1])
+        XCTAssertEqual(CloudSyncRunnerTestURLProtocol.requestCount, 1)
+        XCTAssertEqual(try database.guestFirstCardAdditionAdoption(session: guest)?.payload, initialAdoption.payload)
+        let remaining = try database.loadOutboxEntries(workspaceId: workspaceId, limit: 10)
+        XCTAssertEqual(remaining.first?.operationId, pending.lastOperationId)
+        XCTAssertEqual(remaining.last?.operationId, tombstone.lastOperationId)
+        XCTAssertEqual(remaining.map(\.operation.entityType), [.card, .reviewEvent, .card, .card])
+    }
+
     func testLinkedSyncImportsPendingReviewHistoryWhenHotStateAlreadyHydrated() async throws {
         let database = try self.makeDatabase()
         let workspace = try database.workspaceSettingsStore.loadWorkspace()

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import {
   ingestImageMediaAsset,
   type ImageMediaAssetIngestionInput,
@@ -38,7 +38,7 @@ export type WorkspacePackageImportMediaAssetIngestionResult = Readonly<{
 }>;
 
 export type WorkspacePackageImportMediaAssetIngestionDependencies = Readonly<{
-  randomUuidFn: () => string;
+  createMediaAssetIdFn: (mediaFileIndex: number) => string;
   ingestImageMediaAssetFn: (input: ImageMediaAssetIngestionInput) => Promise<ImageMediaAssetIngestionResult>;
 }>;
 
@@ -131,7 +131,7 @@ export async function ingestWorkspacePackageImportMediaAssetsWithDependencies(
 
   const importedMediaAssets: Array<WorkspacePackageImportedMediaAsset> = [];
   for (const [mediaFileIndex, mediaFile] of input.referencedMediaFiles.entries()) {
-    const mediaAssetId = dependencies.randomUuidFn();
+    const mediaAssetId = dependencies.createMediaAssetIdFn(mediaFileIndex);
 
     try {
       const result = await dependencies.ingestImageMediaAssetFn(
@@ -150,11 +150,29 @@ export async function ingestWorkspacePackageImportMediaAssetsWithDependencies(
   return buildImportMediaAssetIngestionResult(importedMediaAssets);
 }
 
+function createImportMediaAssetId(
+  input: WorkspacePackageImportMediaAssetIngestionInput,
+  fingerprint: string,
+  mediaFileIndex: number,
+): string {
+  const digest = createHash("sha256")
+    .update(JSON.stringify([
+      "workspace-package-import-media-v1", input.workspaceId, input.userId,
+      input.operationIdPrefix, fingerprint, mediaFileIndex,
+    ]))
+    .digest();
+  digest[6] = (digest[6] & 0x0f) | 0x80;
+  digest[8] = (digest[8] & 0x3f) | 0x80;
+  const hex = digest.toString("hex", 0, 16);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 export async function ingestWorkspacePackageImportMediaAssets(
   input: WorkspacePackageImportMediaAssetIngestionInput,
+  fingerprint: string,
 ): Promise<WorkspacePackageImportMediaAssetIngestionResult> {
   return ingestWorkspacePackageImportMediaAssetsWithDependencies(input, {
-    randomUuidFn: randomUUID,
+    createMediaAssetIdFn: (mediaFileIndex) => createImportMediaAssetId(input, fingerprint, mediaFileIndex),
     ingestImageMediaAssetFn: ingestImageMediaAsset,
   });
 }

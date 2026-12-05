@@ -1,5 +1,9 @@
 package com.flashcardsopensourceapp.data.local.cloud.sync
 
+import androidx.room.withTransaction
+import com.flashcardsopensourceapp.data.local.cloud.FirstCardAdditionAccount
+import com.flashcardsopensourceapp.data.local.cloud.recordCardAdditionGuideRefresh
+import java.time.Instant
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.cloud.identity.WorkspaceIdentityLocalStore
 import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteBootstrapEntry
@@ -24,7 +28,7 @@ import com.flashcardsopensourceapp.data.local.repository.progress.cache.LocalPro
 import com.flashcardsopensourceapp.data.local.repository.shared.TimeProvider
 import com.flashcardsopensourceapp.data.local.review.ReviewPreferencesStore
 import kotlinx.coroutines.flow.Flow
-import org.json.JSONArray
+import org.json.JSONObject
 
 /*
  Keep Android bootstrap and sync application aligned with:
@@ -33,7 +37,7 @@ import org.json.JSONArray
  */
 
 class SyncLocalStore(
-    database: AppDatabase,
+    private val database: AppDatabase,
     private val preferencesStore: CloudPreferencesStore,
     reviewPreferencesStore: ReviewPreferencesStore,
     localProgressCacheStore: LocalProgressCacheStore,
@@ -52,6 +56,7 @@ class SyncLocalStore(
     )
     private val bootstrapLocalStore = SyncBootstrapLocalStore(
         database = database,
+        preferencesStore = preferencesStore,
         outboxLocalStore = outboxLocalStore,
         hotStateLocalStore = hotStateLocalStore,
         timeProvider = timeProvider
@@ -85,6 +90,9 @@ class SyncLocalStore(
         reviewHistoryChangePublisher.discardReviewHistoryChangeBatch()
     }
 
+    internal suspend fun nextCardMutationTime(card: CardEntity, eventTimeMillis: Long): Long =
+        outboxLocalStore.nextCardMutationTime(card, eventTimeMillis)
+
     suspend fun enqueueCardUpsert(card: CardEntity, tags: List<String>, affectsReviewSchedule: Boolean) {
         enqueueCardUpsert(
             card = card,
@@ -92,7 +100,8 @@ class SyncLocalStore(
             affectsReviewSchedule = affectsReviewSchedule,
             status = null,
             statusOnly = false,
-            reviewScheduleCardDelta = null
+            reviewScheduleCardDelta = null,
+            cardAdditionOwner = null
         )
     }
 
@@ -102,7 +111,8 @@ class SyncLocalStore(
         affectsReviewSchedule: Boolean,
         status: CardStatus?,
         statusOnly: Boolean,
-        reviewScheduleCardDelta: Int?
+        reviewScheduleCardDelta: Int?,
+        cardAdditionOwner: String?
     ) {
         outboxLocalStore.enqueueCardUpsert(
             card = card,
@@ -110,7 +120,8 @@ class SyncLocalStore(
             affectsReviewSchedule = affectsReviewSchedule,
             status = status,
             statusOnly = statusOnly,
-            reviewScheduleCardDelta = reviewScheduleCardDelta
+            reviewScheduleCardDelta = reviewScheduleCardDelta,
+            cardAdditionOwner = cardAdditionOwner
         )
     }
 
@@ -139,9 +150,49 @@ class SyncLocalStore(
 
     internal suspend fun claimOutboxPushBatch(
         workspaceId: String,
-        retainedAcknowledgements: Set<String>
-    ): ClaimedOutboxBatch {
-        return outboxLocalStore.claimOutboxPushBatch(workspaceId = workspaceId, retainedAcknowledgements = retainedAcknowledgements)
+        retainedAcknowledgements: Set<String>,
+        scope: OutboxPushScope,
+        guideAccount: FirstCardAdditionAccount?,
+        deferredGuideOwners: Set<String>
+    ): ClaimedOutboxBatch = database.withTransaction {
+        val batch = outboxLocalStore.claimOutboxPushBatch(workspaceId, retainedAcknowledgements, scope, deferredGuideOwners)
+        val createIds = batch.entries.filter {
+            guideAccount != null && preferencesStore.ownsPendingCardAddition(it.cardAdditionOwner)
+        }.map(PersistedOutboxEntry::operationId)
+        bootstrapLocalStore.recordDispatchedCardCreates(workspaceId, createIds)
+        batch
+    }
+
+    internal suspend fun acknowledgeOutboxPush(
+        workspaceId: String,
+        operationIds: List<String>,
+        acknowledgedAdditions: List<PersistedOutboxEntry>,
+        acknowledgedStatusOperationIds: List<String>,
+        retainReplayBoundary: Boolean,
+        guideAccount: FirstCardAdditionAccount?
+    ) = database.withTransaction {
+        val latestAddition = acknowledgedAdditions.mapNotNull { (it.operation.payload as? SyncOperationPayload.Card)?.payload?.createdAt }
+            .maxOfOrNull(Instant::parse)
+        if (guideAccount != null && latestAddition != null) {
+            database.recordCardAdditionGuideRefresh(guideAccount.refreshKey, latestAddition, settingsAttempt = null)
+        }
+        val dao = database.outboxDao()
+        val retainedReplayOperations = if (retainReplayBoundary && operationIds.isNotEmpty()) {
+            dao.loadOutboxEntriesByIds(workspaceId, operationIds).filter {
+                JSONObject(it.payloadJson).optBoolean(bootstrapCardReplayKey)
+            }.mapTo(mutableSetOf()) { it.outboxEntryId }
+        } else emptySet()
+        if (!retainReplayBoundary && acknowledgedStatusOperationIds.isNotEmpty()) {
+            // These writes still need local status reconciliation, but their replay is complete.
+            for (row in dao.loadOutboxEntriesByIds(workspaceId, acknowledgedStatusOperationIds)) {
+                val payload = JSONObject(row.payloadJson)
+                if (payload.remove(bootstrapCardReplayKey) != null) {
+                    payload.remove(dispatchedCardReplayKey)
+                    dao.updateOutboxPayload(row.outboxEntryId, payload.toString())
+                }
+            }
+        }
+        outboxLocalStore.deleteOutboxEntries(operationIds.filterNot(retainedReplayOperations::contains))
     }
 
     internal suspend fun recordRefusedOutboxPush(
@@ -208,19 +259,21 @@ class SyncLocalStore(
         syncStateLocalStore.markReviewHistoryImportComplete(workspaceId = workspaceId)
     }
 
-    suspend fun markSyncSuccess(
+    suspend fun recordSyncResult(
         workspaceId: String,
         lastSyncCursor: String,
         lastReviewSequenceId: Long,
         hasHydratedHotState: Boolean,
-        hasHydratedReviewHistory: Boolean
+        hasHydratedReviewHistory: Boolean,
+        errorMessage: String?
     ) {
-        syncStateLocalStore.markSyncSuccess(
+        syncStateLocalStore.recordSyncResult(
             workspaceId = workspaceId,
             lastSyncCursor = lastSyncCursor,
             lastReviewSequenceId = lastReviewSequenceId,
             hasHydratedHotState = hasHydratedHotState,
-            hasHydratedReviewHistory = hasHydratedReviewHistory
+            hasHydratedReviewHistory = hasHydratedReviewHistory,
+            errorMessage = errorMessage
         )
     }
 
@@ -295,12 +348,30 @@ class SyncLocalStore(
         bootstrapLocalStore.prepareReferencedMediaAssetUploads(workspaceId = workspaceId)
     }
 
-    suspend fun buildBootstrapEntries(workspaceId: String): JSONArray {
-        return bootstrapLocalStore.buildBootstrapEntries(workspaceId = workspaceId)
+    internal suspend fun buildBootstrapPushBatch(workspaceId: String, deferredGuideOwners: Set<String>): BootstrapPushBatch =
+        bootstrapLocalStore.buildBootstrapPushBatch(workspaceId, deferredGuideOwners)
+
+    internal suspend fun recordDispatchedBootstrapCreates(workspaceId: String, createOperationIds: List<String>) {
+        database.withTransaction {
+            for (ids in createOperationIds.chunked(outboxBatchLimit)) {
+                bootstrapLocalStore.recordDispatchedCardCreates(workspaceId, ids)
+            }
+        }
     }
 
-    suspend fun buildReviewHistoryImportEvents(workspaceId: String): JSONArray {
-        return bootstrapLocalStore.buildReviewHistoryImportEvents(workspaceId = workspaceId)
+    internal suspend fun hasPendingBootstrapCardReplay(workspaceId: String): Boolean =
+        bootstrapLocalStore.hasPendingCardReplay(workspaceId)
+
+    internal suspend fun hasDispatchedCardReplay(workspaceId: String): Boolean =
+        bootstrapLocalStore.hasDispatchedCardReplay(workspaceId)
+
+    internal suspend fun buildReviewHistoryImportBatch(
+        workspaceId: String,
+        confirmedCardIds: Set<String>,
+        deferredGuideOwners: Set<String>,
+        retryCardIds: Set<String>?
+    ): ReviewHistoryImportBatch {
+        return bootstrapLocalStore.buildReviewHistoryImportBatch(workspaceId, confirmedCardIds, deferredGuideOwners, retryCardIds)
     }
 
     internal suspend fun applyBootstrapEntries(workspaceId: String, entries: List<RemoteBootstrapEntry>): BootstrapApplyResult {

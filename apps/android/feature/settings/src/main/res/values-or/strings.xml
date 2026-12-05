@@ -662,6 +662,9 @@
     <string name="settings_post_auth_choose_workspace_body">ଏହି Android ଡିଭାଇସ୍‌ରେ ଖୋଲିବାକୁ ଯୋଡ଼ା ୱର୍କସ୍ପେସ୍ ବାଛନ୍ତୁ ବା ଏକ ନୂଆ ୱର୍କସ୍ପେସ୍ ତିଆରି କରନ୍ତୁ।</string>
     <string name="settings_post_auth_choose_guest_workspace_body">ଏହି ଅତିଥି AI ସେସନ୍ ଯୋଡ଼ିବାକୁ ଏକ ଯୋଡ଼ା ୱର୍କସ୍ପେସ୍ ବାଛନ୍ତୁ ବା ଏକ ନୂଆ ୱର୍କସ୍ପେସ୍ ତିଆରି କରନ୍ତୁ।</string>
     <string name="settings_post_auth_guest_workspace_unavailable">ସେହି ୱର୍କସ୍ପେସ୍ ଆଉ ଉପଲବ୍ଧ ନାହିଁ। ଆପଣଙ୍କ ଅତିଥି ତଥ୍ୟ ଏଠାରେ ଅଛି। ଅନ୍ୟ ଏକ ୱର୍କସ୍ପେସ୍ ବାଛନ୍ତୁ କିମ୍ବା ନୂଆଟିଏ ତିଆରି କରନ୍ତୁ।</string>
+    <string name="settings_post_auth_bound_keep_local_workspace">ଆପଣଙ୍କ ମୂଳ କ୍ଲାଉଡ୍ ୱର୍କସ୍ପେସ୍ ଉପଲବ୍ଧ ନାହିଁ। ଆପଣ ତଥାପି ଏହି ଡିଭାଇସ୍‌ରେ କାର୍ଡ ଅଭ୍ୟାସ ଓ ସମ୍ପାଦନା କରିପାରିବେ।</string>
+    <string name="settings_post_auth_bound_account_deleted">ଆପଣଙ୍କ କ୍ଲାଉଡ୍ ଆକାଉଣ୍ଟ ବିଲୋପ ହୋଇଛି। ଆପଣଙ୍କ କାର୍ଡଗୁଡ଼ିକ ଏହି ଡିଭାଇସ୍‌ରେ ଅଛି। କ୍ଲାଉଡ୍ ଆକାଉଣ୍ଟ ଯୋଡ଼ିବାକୁ ସାଇନ୍ ଇନ୍ କରନ୍ତୁ।</string>
+    <string name="settings_post_auth_open_local_cards">ସ୍ଥାନୀୟ କାର୍ଡ ଖୋଲନ୍ତୁ</string>
     <string name="settings_post_auth_refreshing_workspaces">ୱର୍କସ୍ପେସ୍ ତାଲିକା ଅପଡେଟ୍ ହେଉଛି…</string>
     <string name="settings_post_auth_refresh_workspaces_failed">ୱର୍କସ୍ପେସ୍ ତାଲିକା ଅପଡେଟ୍ ହୋଇପାରିଲା ନାହିଁ। ଅତିଥି ତଥ୍ୟ କେଉଁଠି ରଖିବେ ତାହା ବାଛିବା ପାଇଁ ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।</string>
     <string name="settings_post_auth_current_workspace_suffix">%1$s (ଏବେର)</string>
@@ -834,6 +837,10 @@
     <string name="settings_first_review_onboarding_save_failed">ଆପଣଙ୍କ ଅଭ୍ୟାସ ସେଭ୍ ହୋଇଛି, ହେଲେ ଏହି ଡିଭାଇସ୍‌ରେ ଗାଇଡ୍ ସେଟିଂ ସେଭ୍ ହୋଇପାରିଲା ନାହିଁ।</string>
     <string name="settings_first_review_onboarding_local_save_failed">ଏହି ଡିଭାଇସ୍‌ରେ ଗାଇଡ୍ ସେଟିଂ ସେଭ୍ ହୋଇପାରିଲା ନାହିଁ। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।</string>
     <string name="settings_first_review_onboarding_update_failed">ଗାଇଡ୍ ସେଟିଂ ଅପଡେଟ୍ ହୋଇପାରିଲା ନାହିଁ। ଅଫଲାଇନ୍ ପରିବର୍ତ୍ତନ ଏହି ଡିଭାଇସ୍‌ରେ ସେଭ୍ ରହେ ଓ ସଂଯୋଗ ହେଲେ ସିଙ୍କ୍ ହେବ।</string>
+    <string name="settings_first_card_addition_title">ପ୍ରଥମ କାର୍ଡ ପାଇଁ ଗାଇଡ୍</string>
+    <string name="settings_first_card_addition_completed">ପ୍ରଥମ କାର୍ଡର ଗାଇଡ୍ ସମ୍ପୂର୍ଣ୍ଣ ହୋଇଛି</string>
+    <string name="settings_first_card_addition_body">ଅଭ୍ୟାସ ପାଇଁ କୌଣସି କାର୍ଡ ନଥିଲେ ଗାଇଡ୍‌ଟି ପୁଣି ଦେଖିବାକୁ ଏହି ବିକଳ୍ପ ବନ୍ଦ କରନ୍ତୁ।</string>
+    <string name="settings_first_card_addition_update_failed">ପ୍ରଥମ କାର୍ଡର ଗାଇଡ୍ ସେଟିଂ ସେଭ୍ ହୋଇପାରିଲା ନାହିଁ। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।</string>
 
     <string name="settings_deck_editor_save_rules_before_reset">ପଢ଼ା ପ୍ରଗତି ରିସେଟ୍ କରିବା ଆଗରୁ ଫିଲ୍ଟର୍‌ର ପରିବର୍ତ୍ତନ ସେଭ୍ କରନ୍ତୁ।</string>
     <string name="settings_tag_detail_total">ମୋଟ</string>

@@ -150,16 +150,6 @@ export type WorkspacePackageImportedFact = Readonly<{
 
 /**
  * Reports one workspace package the person imported, after its cards were committed.
- *
- * The import also produces one `card_created` per card carrying source `package_import`, and
- * `card_count` here is what the persistence returned, so the two are readable against each other
- * except in the one case the key cannot cover.
- *
- * The import id is the client's, and this counts distinct import ids rather than imports, because
- * the import is not idempotent on it: persistWorkspacePackageImportCardsWithDependencies mints
- * fresh card ids on every call, so a client that retries one id writes a second full library of
- * cards and stores no second row here. Enforcing the id is a product change and would be what makes
- * this count imports.
  */
 export async function recordWorkspacePackageImportedAnalytics(
   fact: WorkspacePackageImportedFact,

@@ -167,6 +167,7 @@ function CatalogImportAuthenticatedContent(props: Readonly<{
     isChoosingWorkspace,
     isSessionVerified,
     openReview,
+    reconcileCardAdditionOnboarding,
     refreshLocalData,
     session,
     sessionErrorMessage,
@@ -352,6 +353,7 @@ function CatalogImportAuthenticatedContent(props: Readonly<{
     indexedDbOpenRecoveryState,
     navigate,
     openReview,
+    reconcileCardAdditionOnboarding,
     refreshLocalData,
     showCapturedTechnicalError,
     t,
@@ -754,13 +756,6 @@ function CatalogImportAuthenticatedContent(props: Readonly<{
         catalogContext.packageVersionId,
         requestAttempt.options,
       );
-      indexedDbOpenRecoveryState.throwIfFailed();
-      if (
-        activeInstallRequestRef.current !== requestGeneration
-        || !isSameCatalogWorkspaceIdentity(workspaceIdentityRef.current, requestAttempt.identity)
-      ) {
-        return;
-      }
       if (result.packageVersion.packageVersionId !== catalogContext.packageVersionId) {
         throw new ApiContractError(
           "POST /workspaces/{workspaceId}/catalog/package-versions/{packageVersionId}/install",
@@ -774,6 +769,15 @@ function CatalogImportAuthenticatedContent(props: Readonly<{
           "summary.installId",
           JSON.stringify(requestAttempt.options.installId),
         );
+      }
+
+      if (result.installedCards.length > 0) reconcileCardAdditionOnboarding(requestAttempt.identity);
+      indexedDbOpenRecoveryState.throwIfFailed();
+      if (
+        activeInstallRequestRef.current !== requestGeneration
+        || !isSameCatalogWorkspaceIdentity(workspaceIdentityRef.current, requestAttempt.identity)
+      ) {
+        return;
       }
 
       setPreview(null);

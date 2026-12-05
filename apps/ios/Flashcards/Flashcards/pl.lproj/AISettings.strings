@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "Wprowadzenie do pierwszej powtórki ukończone";
 "settings.firstReviewOnboarding.note" = "Wyłącz, aby ponownie zobaczyć przewodnik podczas powtarzania karty.";
+"settings.firstCardAdditionOnboarding.title" = "Przewodnik tworzenia pierwszej fiszki ukończony";
+"settings.firstCardAdditionOnboarding.note" = "Wyłącz, aby ponownie zobaczyć przewodnik, gdy nie ma fiszek do powtórki.";
 "settings.subscription.allowanceReset" = "Twój limit wiadomości AI odnawia się pierwszego dnia każdego miesiąca o 00:00 UTC.";

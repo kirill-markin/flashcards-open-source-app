@@ -1,5 +1,7 @@
 package com.flashcardsopensourceapp.data.local.cloud.remote
 
+import com.flashcardsopensourceapp.data.local.cloud.CardAdditionGuidePreference
+import com.flashcardsopensourceapp.data.local.cloud.OfflineCardAdditionGuideIntent
 import com.flashcardsopensourceapp.core.observability.AndroidAlreadyObservedThrowable
 import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteBootstrapPullResponse
 import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteBootstrapPushResponse
@@ -112,6 +114,10 @@ interface CloudRemoteGateway {
     }
     suspend fun refreshIdToken(refreshToken: String, authBaseUrl: String): StoredCloudCredentials
     suspend fun deleteGuestSession(apiBaseUrl: String, guestToken: String)
+    suspend fun initializeGuestCardAdditionGuide(
+        apiBaseUrl: String, guestToken: String, intent: OfflineCardAdditionGuideIntent
+    ): CardAdditionGuidePreference? = null
+
     suspend fun fetchCloudAccount(apiBaseUrl: String, authorizationHeader: String): CloudAccountSnapshot
     suspend fun updateAccountPreferences(
         apiBaseUrl: String,

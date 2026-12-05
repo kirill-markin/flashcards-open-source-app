@@ -138,6 +138,9 @@ internal class AppAnalyticsCredentialProvider(
     override suspend fun currentCredential(): AnalyticsCredential? = operationCoordinator.runExclusive {
         val configuration = cloudPreferencesStore.currentServerConfiguration()
         val cloudSettings = cloudPreferencesStore.currentCloudSettings()
+        if (cloudSettings.cloudState != CloudAccountState.LINKED && cloudPreferencesStore.isGuestUpgradePreparationPending()) {
+            return@runExclusive null
+        }
         when (cloudSettings.cloudState) {
             CloudAccountState.LINKED -> withContext(Dispatchers.IO) {
                 bearerCredential(configuration = configuration)

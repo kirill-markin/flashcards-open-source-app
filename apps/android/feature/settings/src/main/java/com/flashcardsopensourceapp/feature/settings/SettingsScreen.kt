@@ -109,6 +109,7 @@ fun SettingsRoute(
     onOpenLeaderboardParticipation: () -> Unit,
     onOpenProductAnalytics: () -> Unit,
     onOpenFirstReviewOnboarding: () -> Unit,
+    onOpenFirstCardAdditionOnboarding: () -> Unit,
     onOpenLanguage: () -> Unit,
     onOpenAccess: () -> Unit,
     onOpenFeedback: () -> Unit,
@@ -405,6 +406,18 @@ fun SettingsRoute(
                     testTag = settingsFirstReviewOnboardingRowTag,
                     onClick = onOpenFirstReviewOnboarding
                 )
+            }
+
+            if (uiState.firstCardAdditionOnboardingCompleted != null) {
+                item {
+                    SettingsRootRow(
+                        title = stringResource(R.string.settings_first_card_addition_title),
+                        summary = stringResource(R.string.settings_first_card_addition_body),
+                        attentionCount = null,
+                        testTag = settingsFirstCardAdditionOnboardingRowTag,
+                        onClick = onOpenFirstCardAdditionOnboarding
+                    )
+                }
             }
 
             item {

@@ -1,3 +1,4 @@
+import { useFirstCardAdditionOnboarding } from "./firstCardAdditionOnboarding";
 import { act, useEffect, useState, type ReactElement } from "react";
 import { expect, vi, type Mock } from "vitest";
 import { setNavigationHandlerForTests, resetApiClientStateForTests } from "../../api";
@@ -304,8 +305,21 @@ export function TestHarness(props: TestHarnessProps): ReactElement {
   const [technicalError, setTechnicalError] = useState<Error | null>(null);
   const [cloudSettings, setCloudSettings] = useState<CloudSettings | null>(null);
 
+  const firstCardAddition = useFirstCardAdditionOnboarding({
+    session, owner: cloudSettings?.linkedUserId != null
+      ? { userId: cloudSettings.linkedUserId, installationId: cloudSettings.installationId } : null,
+    signal: indexedDbOpenRecoveryState.signal, localReadVersion: 0, cachedLegacyOwner: false,
+    verifiedAndReady: sessionLoadState === "ready" && sessionVerificationState === "verified",
+    unavailableMessage: "Unavailable",
+    applyPreferences: (userId, preferences, canApply) => setSession((current) =>
+      current?.userId !== userId || canApply?.() === false ? current : {
+        ...current, preferences: { ...current.preferences, ...preferences },
+      }),
+  });
+
   const actions = useWorkspaceSession({
     t: (key: TranslationKey): string => key,
+    beginCardAdditionPreferenceRead: firstCardAddition.beginPreferenceRead,
     indexedDbOpenRecoveryState,
     sessionLoadState,
     sessionVerificationState,

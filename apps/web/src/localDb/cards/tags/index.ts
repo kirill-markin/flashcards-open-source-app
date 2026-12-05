@@ -123,8 +123,15 @@ export async function iterateAllCardTags(
   workspaceId: string,
   onRecord: (record: CardTagRecord) => boolean | void,
 ): Promise<void> {
+  return iterateCardTagsInTransaction(database.transaction("cardTags", "readonly"), workspaceId, onRecord);
+}
+
+function iterateCardTagsInTransaction(
+  transaction: IDBTransaction,
+  workspaceId: string,
+  onRecord: (record: CardTagRecord) => boolean | void,
+): Promise<void> {
   return new Promise((resolve, reject) => {
-    const transaction = database.transaction(["cardTags"], "readonly");
     const cardTagsStore = transaction.objectStore("cardTags");
     const request = cardTagsStore.index("workspaceId_tag_cardId").openCursor(null, "next");
     let isResolved = false;
@@ -175,11 +182,11 @@ export async function loadAllowedCardIdsForTags(
   workspaceId: string,
   tags: ReadonlyArray<string>,
 ): Promise<ReadonlySet<string>> {
-  return (await loadReviewTagFilterLookupForTags(database, workspaceId, tags)).cardIds;
+  return (await loadReviewTagFilterLookupForTags(database.transaction("cardTags", "readonly"), workspaceId, tags)).cardIds;
 }
 
 export async function loadReviewTagFilterLookupForTags(
-  database: IDBDatabase,
+  transaction: IDBTransaction,
   workspaceId: string,
   tags: ReadonlyArray<string>,
 ): Promise<ReviewTagFilterLookup> {
@@ -187,7 +194,7 @@ export async function loadReviewTagFilterLookupForTags(
   const requestedTagKeys = new Set(tags.map((tag) => normalizeTagKey(tag)).filter((tagKey) => tagKey !== ""));
   const canonicalTagsByKey = new Map<string, string>();
   const availableTagKeys = new Set<string>();
-  await iterateAllCardTags(database, workspaceId, (record) => {
+  await iterateCardTagsInTransaction(transaction, workspaceId, (record) => {
     const tagKey = normalizeTagKey(record.tag);
     if (tagKey !== "") {
       availableTagKeys.add(tagKey);

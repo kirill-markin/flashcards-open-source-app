@@ -195,6 +195,11 @@ interface SyncRepository {
     suspend fun syncNow()
 }
 
+class GuestCardChangesPendingException internal constructor(
+    message: String,
+    cause: Throwable
+) : IllegalStateException(message, cause)
+
 open class SyncBlockedException(
     message: String,
     cause: Throwable?
@@ -282,6 +287,7 @@ interface CloudAccountRepository {
     suspend fun refreshAccountContext()
     suspend fun updateAccountPreferences(update: AccountPreferencesUpdate): AccountPreferences
     suspend fun updateFirstReviewOnboardingCompleted(completed: Boolean)
+    suspend fun updateFirstCardAdditionOnboardingCompleted(completed: Boolean)
 
     /**
      * Saves [locale], the interface language the app displays, unless this install already saved

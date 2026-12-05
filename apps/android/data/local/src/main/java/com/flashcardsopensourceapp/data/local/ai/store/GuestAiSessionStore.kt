@@ -5,12 +5,25 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfigurat
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfigurationMode
 import com.flashcardsopensourceapp.data.local.model.cloud.isSameCloudService
 import com.flashcardsopensourceapp.data.local.model.ai.StoredGuestAiSession
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import org.json.JSONException
 import org.json.JSONObject
 
 private const val guestAiDefaultSessionKey: String = "guest-ai-session"
 private const val guestAiWorkspaceSessionPrefix: String = "guest-ai-session::"
 private const val guestSessionCreationIdempotencyPreferenceKey: String = "guest-session-creation-idempotency-key"
+
+private const val offlineGuestActivationKey: String = "offline-guest-sign-in-activation"
+
+@Serializable
+internal data class PendingOfflineGuestActivation(
+    val installationId: String,
+    val configuration: CloudServiceConfiguration,
+    val sourceWorkspaceId: String,
+    val guestUserId: String,
+    val guestWorkspaceId: String
+)
 
 class GuestAiSessionStore(
     context: Context
@@ -99,6 +112,16 @@ class GuestAiSessionStore(
         }
     }
 
+    internal fun clearMatchingSession(session: StoredGuestAiSession) {
+        synchronized(guestSessionsLock) {
+            val entries = storage.load()
+            val matchingKeys = entries.entries.filter { (key, value) ->
+                isSessionStorageKey(key) && decodeSessionOrNull(value) == session
+            }.map { it.key }
+            if (matchingKeys.isNotEmpty()) storage.save(entries - matchingKeys)
+        }
+    }
+
     // Keep the recovery key until the created session is durably committed, including after restart.
     fun loadPendingCreationIdempotencyKey(): String? = synchronized(guestSessionsLock) {
         storage.load()[guestSessionCreationIdempotencyPreferenceKey]
@@ -116,12 +139,28 @@ class GuestAiSessionStore(
         }
     }
 
+    internal fun loadPendingOfflineActivation(): PendingOfflineGuestActivation? = synchronized(guestSessionsLock) {
+        storage.load()[offlineGuestActivationKey]?.let { Json.decodeFromString<PendingOfflineGuestActivation>(it) }
+    }
+
+    internal fun savePendingOfflineActivation(activation: PendingOfflineGuestActivation) {
+        synchronized(guestSessionsLock) {
+            storage.save(storage.load() + (offlineGuestActivationKey to Json.encodeToString(activation)))
+        }
+    }
+
+    internal fun clearPendingOfflineActivation() {
+        synchronized(guestSessionsLock) {
+            storage.save(storage.load() - offlineGuestActivationKey)
+        }
+    }
+
     fun clearStoredSessions() {
         synchronized(guestSessionsLock) {
             val entries = storage.load()
             val sessionStorageKeys = entries.keys.filter { key -> isSessionStorageKey(storageKey = key) }
-            if (sessionStorageKeys.isNotEmpty()) {
-                storage.save(secrets = entries - sessionStorageKeys)
+            if (sessionStorageKeys.isNotEmpty() || offlineGuestActivationKey in entries) {
+                storage.save(secrets = entries - sessionStorageKeys - offlineGuestActivationKey)
             }
         }
     }

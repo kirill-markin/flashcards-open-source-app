@@ -1,8 +1,9 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import { ApiError, previewWorkspacePackageImport } from "../../../../api";
 import { markIndexedDbOpenRecoveryFailureAndCheckActive } from "../../../../appError/AppErrorContext";
 import { useI18n } from "../../../../i18n";
 import { loadWorkspaceTagsSummary } from "../../../../localDb/cards/workspace";
+import type { WorkspacePackageImportDraft } from "../../../../localDb/sync/workspacePackageConfirmation";
 import type { TagSuggestion, WorkspacePackageImportConfirmResponse } from "../../../../types";
 import { handleRefreshLocalDataError } from "../../../shared/refreshLocalDataError";
 import { WorkspaceImportShell } from "./WorkspaceImportShell";
@@ -21,6 +22,7 @@ export function WorkspaceTextImportScreen(): ReactElement {
     workspaceId,
     installationId,
     technicalErrorMessage,
+    captureWorkspaceImport,
     confirmWorkspaceImport,
     getImportSuccessMessage,
     getImportErrorMessage,
@@ -28,6 +30,7 @@ export function WorkspaceTextImportScreen(): ReactElement {
   const { cloudSettings, isSessionVerified, localReadVersion, refreshLocalData, session } = appData;
   const { indexedDbOpenRecoveryState, showCapturedTechnicalError } = appErrorDialog;
   const { t } = useI18n();
+  const latestDraft = useRef<WorkspacePackageImportDraft | null>(null);
   const [isTextImporting, setIsTextImporting] = useState(false);
   const [textImportSyncState, setTextImportSyncState] = useState<TextImportSyncState | null>(null);
   const [tagSuggestions, setTagSuggestions] = useState<ReadonlyArray<TagSuggestion>>([]);
@@ -125,7 +128,15 @@ export function WorkspaceTextImportScreen(): ReactElement {
     try {
       indexedDbOpenRecoveryState.throwIfFailed();
       const file = createTextImportPackageFile(cards, tags);
-      const preview = await previewWorkspacePackageImport(workspaceId, file);
+      const [captured, previewed] = await Promise.allSettled([
+        captureWorkspaceImport(workspaceId, installationId, file, latestDraft.current),
+        previewWorkspacePackageImport(workspaceId, file),
+      ]);
+      if (captured.status === "rejected") throw captured.reason;
+      const draft = captured.value;
+      latestDraft.current = draft;
+      if (previewed.status === "rejected") throw previewed.reason;
+      const preview = previewed.value;
       indexedDbOpenRecoveryState.throwIfFailed();
       if (preview.cardCount !== cards.length) {
         throw new Error(
@@ -134,11 +145,11 @@ export function WorkspaceTextImportScreen(): ReactElement {
       }
 
       const usesAutomaticImportTag = tags.length === 0;
-      result = await confirmWorkspaceImport(workspaceId, installationId, file, {
+      result = await confirmWorkspaceImport(draft, {
         addImportTag: usesAutomaticImportTag,
         importTag: usesAutomaticImportTag ? preview.defaultOptions.suggestedImportTag : "",
         removeTags: [],
-      });
+      }, usesAutomaticImportTag ? "suggested" : "explicit");
     } catch (error) {
       if (markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error)) {
         return false;
@@ -156,6 +167,7 @@ export function WorkspaceTextImportScreen(): ReactElement {
       }
     }
 
+    latestDraft.current = null;
     setSuccessMessage(getImportSuccessMessage(result.summary));
     void syncImportedTextCards(workspaceId);
     return true;
