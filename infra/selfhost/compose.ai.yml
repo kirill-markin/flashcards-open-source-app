@@ -1,0 +1,24 @@
+# Personal-key sealing overlay. compose.sh adds it, with `--profile ai`, when the instance .env sets
+# NIBOMO_AI_PROVIDER=openai with NIBOMO_AI_PERSONAL_KEYS=sealed, or NIBOMO_AI_PROVIDER=user-key (then
+# with compose.ai-user-key.yml). The API stores each personal key only as ciphertext bound to the run and
+# NIBOMO_INSTANCE_ID under a key derived from secrets/chat_credential_key; the worker opens it once at
+# claim, so both services get the same file and instance id. Without this file personal keys are refused.
+# The operator key itself is OPENAI_API_KEY in the .env (compose.yml's openai_api_key secret).
+
+x-chat-credentials: &chat-credentials
+  NIBOMO_CHAT_CREDENTIAL_KEY_FILE: /run/credentials/chat_credential_key
+  NIBOMO_INSTANCE_ID: ${NIBOMO_INSTANCE_ID:?personal keys need NIBOMO_INSTANCE_ID (setup.sh generates it)}
+
+services:
+  backend:
+    environment:
+      <<: *chat-credentials
+    secrets: [chat_credential_key]
+  worker:
+    environment:
+      <<: *chat-credentials
+    secrets: [chat_credential_key]
+
+secrets:
+  chat_credential_key:
+    file: ${NIBOMO_INSTANCE_DIR:?}/secrets/chat_credential_key

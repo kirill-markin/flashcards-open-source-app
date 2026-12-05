@@ -19,6 +19,7 @@ const awsOnlyVariableNames: ReadonlyArray<string> = [
 const standaloneSecretFileVariableNames: ReadonlyArray<string> = [
   "OIDC_SIGNING_KEY_FILE",
   "LOCAL_AUTH_SIGNING_KEY_FILE",
+  "OIDC_VERIFICATION_KEYS_FILE",
 ];
 
 const minimumSecretFileBytes = 32;

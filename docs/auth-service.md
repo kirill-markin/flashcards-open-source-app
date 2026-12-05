@@ -7,7 +7,23 @@ Human-run acceptance: [browser](browser-sign-in-hints.md#manual-browser-acceptan
 [Android](../apps/android/docs/native-sign-in-acceptance.md). These procedures distinguish source
 and cloud checks from actual provider, signed-device, mailbox and lifecycle results.
 
-- `AUTH_MODE`: `none` (local dev, no auth) or `cognito` (verify JWT from `Authorization: Bearer`)
+- `AUTH_MODE` (backend): `none` (local dev, no auth), `cognito` (verify JWT from
+  `Authorization: Bearer`), or, only with `NIBOMO_DEPLOYMENT=standalone`, `local` (this service's own
+  email sign-in, `AUTH_IDENTITY_PROVIDER=local`) or `guest` (guest sessions only); see
+  [self-hosting](self-hosting.md) and [`apps/backend/src/auth/config.ts`](../apps/backend/src/auth/config.ts).
+- Standalone sessions (`local` only, [`apps/auth/src/server/local/`](../apps/auth/src/server/local/),
+  [migration 0261](../db/migrations/0261_standalone_local_identity.sql)): each sign-in creates one
+  `auth.local_sessions` row whose id is the ID token's `sid`. Auth and backend accept a local ID token
+  only while `auth.local_session_status` reports that session live for its subject; the backend role
+  has no read on `auth.local_*`. Refresh does not rotate the refresh token (it returns
+  `refreshToken: null`, so clients keep the one they hold) and slides the idle expiry within a fixed
+  absolute lifetime; revoking the refresh token ends the session, so its ID tokens stop before `exp`.
+  Review-account (demo) inputs (`DEMO_*`) refuse startup with a local identity provider. MCP OAuth
+  id_tokens are signed with `OIDC_SIGNING_KEY_FILE`, a key distinct from the session key; the optional
+  `OIDC_VERIFICATION_KEYS_FILE` keeps retired public keys in JWKS during rotation
+  ([`oidcFileSigning.ts`](../apps/auth/src/server/oauth/oidcFileSigning.ts)). A database that ran the
+  earlier fork standalone schema (0254/0257) is refused by
+  [`scripts/deploy/migrate.sh`](../scripts/deploy/migrate.sh); there is no in-place upgrade.
 - Account identity: an account's `user_id` is a surrogate identifier the product owns, and
   `auth.user_identities` maps a Cognito subject to it. The two are not required to be equal, and the
   id is not derived from the subject; the column rule lives in

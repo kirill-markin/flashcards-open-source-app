@@ -65,6 +65,16 @@ export function isStandaloneDeployment(): boolean {
 }
 
 /**
+ * Tests only: forget the once-per-process switch and secret files so the next read sees the current
+ * environment. Integration files share one process (`--test-isolation=none`), so a switch resolved by
+ * one file must not decide another file's deployment mode.
+ */
+export function resetStandaloneDeploymentForTests(): void {
+  resolvedStandaloneDeployment = undefined;
+  resolvedSecretFiles.clear();
+}
+
+/**
  * The standalone secret at the path named by `variableName`, read once per process. One trailing
  * newline is dropped so `echo`/`openssl rand` output works; anything else is the secret as written.
  */

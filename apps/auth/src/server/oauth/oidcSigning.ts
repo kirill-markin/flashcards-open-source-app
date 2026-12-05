@@ -2,7 +2,7 @@ import { createHash, createPublicKey } from "node:crypto";
 import { GetPublicKeyCommand, KMSClient, SignCommand } from "@aws-sdk/client-kms";
 import { isStandaloneDeployment } from "../deployment.js";
 import { logWarning } from "../logger.js";
-import { getFileOidcPublicKey, signFileOidcIdToken } from "./oidcFileSigning.js";
+import { getFileOidcPublicKeys, signFileOidcIdToken } from "./oidcFileSigning.js";
 
 const kms = new KMSClient({ maxAttempts: 3 });
 const signingAlgorithm = "RSASSA_PKCS1_V1_5_SHA_256";
@@ -50,10 +50,15 @@ kms.middlewareStack.add((next, context) => async (args) => {
   }
 }, { step: "finalizeRequest", priority: "low", name: "oidcKmsAttemptLogger" });
 
-export async function getOidcPublicKey(): Promise<OidcPublicKey> {
+/** Every key a relying party may verify an ID token with: the active key first, then retired ones. */
+export async function getOidcPublicKeys(): Promise<ReadonlyArray<OidcPublicKey>> {
   if (isStandaloneDeployment()) {
-    return getFileOidcPublicKey();
+    return getFileOidcPublicKeys();
   }
+  return [await getKmsOidcPublicKey()];
+}
+
+async function getKmsOidcPublicKey(): Promise<OidcPublicKey> {
   if (cachedPublicKey !== undefined) {
     return cachedPublicKey;
   }

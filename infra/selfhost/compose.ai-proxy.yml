@@ -1,0 +1,55 @@
+# AI through an operator-run OpenAI-compatible proxy (e.g. CLIProxyAPI) instead of api.openai.com.
+# compose.sh adds this file (with `--profile ai`) only when the instance .env sets
+# NIBOMO_AI_PROXY_BASE_URL; it requires NIBOMO_AI_PROVIDER=openai with personal keys refused, so the only
+# credential the proxy ever sees is OPENAI_API_KEY (the proxy's client key) from the instance .env.
+#
+# Backend and worker lose `egress` and join only `ai`, a project-internal network whose one other member
+# is `ai-relay`. The relay answers there under the proxy's hostname (so URL, Host and TLS name stay the
+# operator's) and forwards raw TCP to that one host on NIBOMO_AI_PROXY_NETWORK, the existing Docker
+# network this project never creates or changes. The relay is the only Nibomo container on it, so the
+# proxy and its neighbours cannot reach backend or worker. compose.sh sets NIBOMO_AI_RELAY_HOST/PORT from
+# the URL and NIBOMO_AI_RELAY_AI_NETWORK=<project>_ai. compose-lib.sh refuses a proxy network that is
+# missing, is this project's own, holds any other container of this project, or has an outbound route
+# unless NIBOMO_AI_PROXY_NETWORK_EGRESS=accepted.
+# Design and commands: docs/self-hosting.md ("AI through an OpenAI-compatible proxy").
+services:
+  ai-relay:
+    build:
+      context: .
+      dockerfile: Dockerfile.ai-relay
+    image: nibomo-selfhost-ai-relay:${NIBOMO_IMAGE_TAG:-local}
+    environment:
+      AI_RELAY_LISTEN_HOST: ${NIBOMO_AI_RELAY_HOST:?set by compose.sh from NIBOMO_AI_PROXY_BASE_URL}
+      AI_RELAY_PORT: ${NIBOMO_AI_RELAY_PORT:?set by compose.sh from NIBOMO_AI_PROXY_BASE_URL}
+      # <name>.<network>: Docker DNS answers only from that network, so neither side can be confused.
+      AI_RELAY_LISTEN_NAME: ${NIBOMO_AI_RELAY_HOST:?}.${NIBOMO_AI_RELAY_AI_NETWORK:?set by compose.sh}
+      AI_RELAY_UPSTREAM_HOST: ${NIBOMO_AI_RELAY_HOST:?}.${NIBOMO_AI_PROXY_NETWORK:?}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks:
+      ai:
+        aliases: ["${NIBOMO_AI_RELAY_HOST:?}"]
+      ai-proxy: {}
+    restart: unless-stopped
+  backend:
+    depends_on:
+      ai-relay:
+        condition: service_started
+    environment:
+      OPENAI_BASE_URL: ${NIBOMO_AI_PROXY_BASE_URL:?}
+    networks: !override [database, storage, app, ai]
+  worker:
+    depends_on:
+      ai-relay:
+        condition: service_started
+    environment:
+      OPENAI_BASE_URL: ${NIBOMO_AI_PROXY_BASE_URL:?}
+    networks: !override [database, storage, ai]
+
+networks:
+  ai:
+    internal: true
+  ai-proxy:
+    external: true
+    name: ${NIBOMO_AI_PROXY_NETWORK:?}

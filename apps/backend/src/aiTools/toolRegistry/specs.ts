@@ -72,7 +72,7 @@ const GET_GUIDE_TOOL_DESCRIPTION =
  * than at the first misdirected write. Zod carries the rule as the object's catchall: `never` for a
  * strict object, absent for a stripping one, `unknown` for a loose one.
  */
-function requireStrictObjectInputSchema(toolName: string, inputSchema: z.ZodType): void {
+export function requireStrictObjectInputSchema(toolName: string, inputSchema: z.ZodType): void {
   const catchall = inputSchema instanceof z.ZodObject ? inputSchema._zod.def.catchall : undefined;
   if (catchall === undefined || catchall._zod.def.type !== "never") {
     throw new Error(

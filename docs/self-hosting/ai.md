@@ -20,9 +20,12 @@ recreate the backend on startup. Allow brief downtime. The data volumes stay in 
 
 ## Guests and attachments
 
-Guests need their own key. In guest-only mode that applies to everyone. Guests
-can set a key on the phone under **Settings → Your OpenAI key**. The web app
-requires sign-in to enter a new key. [Web key settings](../../apps/web/src/screens/settings/OwnOpenAIKeySettingsScreen.tsx)
+The shared key serves signed-in users only. Personal keys (**Settings → Your
+OpenAI key**) work only in an [instance directory](../self-hosting.md#instance-directory-operator-mode)
+with `NIBOMO_AI_PERSONAL_KEYS=sealed` next to `OPENAI_API_KEY`, or with
+`NIBOMO_AI_PROVIDER=user-key`; the server seals each key for the chat worker.
+This checkout setup refuses chat turns sent with a personal key, so guests, and
+everyone in guest-only mode, have no AI chat here. [Personal key rules](../../apps/backend/src/chat/deployment.ts)
 
 The chat code sandbox is off. Bash, PDF rendering, and attachment conversion
 through the sandbox are unavailable. [Sandbox availability](../../apps/backend/src/chatSandbox/availability.ts)
