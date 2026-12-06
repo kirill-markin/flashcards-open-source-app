@@ -1,15 +1,7 @@
-import { useEffect, useState, type JSX } from "react";
-import { reviewEventPlatforms } from "../../adminApi";
+import type { JSX } from "react";
 import { formatGeneratedAt } from "../../charts/formatting";
-import type { AdminAppConfig } from "../../config";
-import type { AnalyticsDateRange } from "../../filters/analyticsFilters";
-import type { ReportPeriod } from "../levelOneMetrics/reportPeriod";
-import { loadWhoPaidUsReport, type PaymentSourceCoverage, type WhoPaidUsReport } from "./query";
-
-type LoadState =
-  | Readonly<{ status: "loading" }>
-  | Readonly<{ status: "error"; message: string }>
-  | Readonly<{ status: "ready"; report: WhoPaidUsReport }>;
+import type { ReportRangeLoad } from "../levelOneMetrics/useReportRange";
+import type { PaymentSourceCoverage, WhoPaidUsReport } from "./query";
 
 const sourceLabels: Readonly<Record<PaymentSourceCoverage["source"], string>> = {
   apple_transactions: "Apple retained notification discovery",
@@ -31,32 +23,16 @@ function formatNullableTime(value: string | null): string {
 
 /** The latest production import attempt of every payment source behind Who paid us, whatever platforms are selected. */
 export function PaymentImportStatusSection(props: Readonly<{
-  config: AdminAppConfig;
-  dateRange: AnalyticsDateRange;
-  period: ReportPeriod;
-  onTerminalAdminError: (error: unknown, config: AdminAppConfig) => boolean;
+  load: ReportRangeLoad<WhoPaidUsReport>;
 }>): JSX.Element {
-  const [state, setState] = useState<LoadState>({ status: "loading" });
-  const [revision, setRevision] = useState<number>(0);
-  useEffect(() => {
-    let cancelled = false;
-    setState({ status: "loading" });
-    const abortController = new AbortController();
-    void loadWhoPaidUsReport(props.config, props.dateRange, props.period, reviewEventPlatforms, abortController.signal).then((report) => {
-      if (!cancelled) setState({ status: "ready", report });
-    }).catch((error: unknown) => {
-      if (cancelled || props.onTerminalAdminError(error, props.config)) return;
-      setState({ status: "error", message: error instanceof Error ? error.message : "Unexpected Payment import status query error." });
-    });
-    return () => { cancelled = true; abortController.abort(); };
-  }, [props.config, props.dateRange, props.period, props.onTerminalAdminError, revision]);
+  const { state, retry } = props.load;
   return (
     <section className="dashboard-section payment-import-status" data-testid="payment-import-status-section">
       <header className="dashboard-section-header"><h2>Payment import status</h2></header>
       {state.status === "loading" ? <p className="report-state" aria-live="polite">Loading Payment import status…</p> : null}
       {state.status === "error" ? <div className="report-state report-state-error">
         <strong>Payment import status query failed.</strong><span>{state.message}</span>
-        <button className="filter-button" type="button" onClick={() => setRevision((value) => value + 1)}>Retry</button>
+        <button className="filter-button" type="button" onClick={retry}>Retry</button>
       </div> : null}
       {state.status === "ready" ? <div className="chart-scroll"><table className="payment-import-status-table">
         <caption>Latest production attempt per source, UTC. Generated {formatGeneratedAt(state.report.generatedAtUtc)}.</caption>

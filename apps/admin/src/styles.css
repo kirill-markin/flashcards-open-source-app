@@ -1085,8 +1085,7 @@ h2 {
 .ai-usage-mode-selected,
 .ai-usage-mode-selected:not(:disabled):hover,
 .study-depth-mode-selected,
-.study-depth-mode-selected:not(:disabled):hover,
-.payment-chart-views .filter-button[aria-pressed="true"] {
+.study-depth-mode-selected:not(:disabled):hover {
   border-color: var(--accent-strong);
   background: var(--accent);
 }
@@ -1636,13 +1635,6 @@ h2 {
 
 .level-1-metrics-grid ul.activity-coverage-note {
   padding-left: 18px;
-}
-
-.payment-chart-views {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 12px 20px;
 }
 
 .first-launch-update-controls {
