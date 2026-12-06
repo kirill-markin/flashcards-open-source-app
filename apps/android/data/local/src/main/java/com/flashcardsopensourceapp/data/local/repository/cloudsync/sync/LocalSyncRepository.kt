@@ -439,11 +439,6 @@ class LocalSyncRepository(
         }
     }
 
-    /**
-     * A workspace deleted from another client vanishes from the account snapshot while the server
-     * has already selected its replacement; syncing the stale id would only repeat
-     * `WORKSPACE_NOT_FOUND`, so the replacement is applied before the regular sync runs.
-     */
     private suspend fun reconcileLinkedWorkspaceWithServer(
         cloudSettings: CloudSettings,
         authenticatedSession: AuthenticatedCloudSession
@@ -454,21 +449,55 @@ class LocalSyncRepository(
             "Cloud sync requires an active linked workspace."
         }
         val workspaces: List<CloudWorkspaceSummary> = authenticatedSession.accountSnapshot.workspaces
-        if (workspaces.any { workspace -> workspace.workspaceId == persistedWorkspaceId }) {
-            return persistedWorkspaceId
+        val listedWorkspaceIds = workspaces.map(CloudWorkspaceSummary::workspaceId)
+        // An older startup may have moved only the active ID after a partially committed replacement.
+        val deletedWorkspaceId = cloudSettings.linkedWorkspaceId?.takeUnless(listedWorkspaceIds::contains)
+            ?: persistedWorkspaceId
+        if (deletedWorkspaceId in listedWorkspaceIds) {
+            return reconcileListedLinkedWorkspace(cloudSettings, authenticatedSession.accountSnapshot, persistedWorkspaceId)
         }
         val replacementWorkspaceId: String = checkNotNull(
             resolvePreferredPostAuthWorkspaceId(workspaces = workspaces)
         ) {
-            "Linked workspace '$persistedWorkspaceId' is no longer listed for this account and " +
+            "Linked workspace '$deletedWorkspaceId' is no longer listed for this account and " +
                 "no single server-selected replacement workspace exists. " +
-                "listedWorkspaceIds=${workspaces.map(CloudWorkspaceSummary::workspaceId)}"
+                "listedWorkspaceIds=$listedWorkspaceIds"
         }
         transitionCoordinator.applyDeletedWorkspaceReplacement(
             authenticatedSession = authenticatedSession,
+            deletedWorkspaceId = deletedWorkspaceId,
             replacementWorkspace = workspaces.first { workspace -> workspace.workspaceId == replacementWorkspaceId }
         )
         return replacementWorkspaceId
+    }
+
+    private suspend fun reconcileListedLinkedWorkspace(
+        cloudSettings: CloudSettings,
+        accountSnapshot: CloudAccountSnapshot,
+        persistedWorkspaceId: String
+    ): String {
+        val localWorkspaceIds = database.workspaceDao().loadWorkspaces().map { workspace -> workspace.workspaceId }
+        val serverSelectedId = accountSnapshot.workspaces.singleOrNull(CloudWorkspaceSummary::isSelected)?.workspaceId
+        val linkedWorkspaceId = cloudSettings.linkedWorkspaceId
+        // An interrupted switch can leave the destination shell committed while the old workspace is still accessible.
+        if (linkedWorkspaceId != null && serverSelectedId != null && serverSelectedId != linkedWorkspaceId &&
+            (persistedWorkspaceId == linkedWorkspaceId || persistedWorkspaceId == serverSelectedId) &&
+            localWorkspaceIds == listOf(serverSelectedId) && cloudSettings.linkedUserId == accountSnapshot.userId
+        ) {
+            preferencesStore.updateCloudSettings(
+                cloudState = CloudAccountState.LINKED,
+                linkedUserId = accountSnapshot.userId,
+                linkedWorkspaceId = serverSelectedId,
+                linkedEmail = accountSnapshot.email,
+                activeWorkspaceId = serverSelectedId
+            )
+            return serverSelectedId
+        }
+        check(persistedWorkspaceId in localWorkspaceIds) {
+            "Linked sync requires local workspace '$persistedWorkspaceId'. " +
+                "Local workspaces=$localWorkspaceIds Server selection=$serverSelectedId"
+        }
+        return persistedWorkspaceId
     }
 
     private suspend fun authenticatedSession(): AuthenticatedCloudSession {

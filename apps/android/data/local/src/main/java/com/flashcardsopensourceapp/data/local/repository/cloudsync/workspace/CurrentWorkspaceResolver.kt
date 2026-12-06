@@ -1,10 +1,12 @@
 package com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace
 
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
+import com.flashcardsopensourceapp.data.local.database.cards.WorkspaceSelectionRow
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceEntity
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /**
  * Android keeps one explicit current local workspace via `activeWorkspaceId`.
@@ -16,25 +18,36 @@ fun observeCurrentWorkspace(
     database: AppDatabase,
     preferencesStore: CloudPreferencesStore
 ): Flow<WorkspaceEntity?> {
-    return combine(
-        database.workspaceDao().observeWorkspaces(),
-        preferencesStore.observeCloudSettings()
-    ) { workspaces, cloudSettings ->
-        resolveObservedCurrentWorkspace(
-            activeWorkspaceId = cloudSettings.activeWorkspaceId,
-            workspaces = workspaces
-        )
-    }
+    return database.invalidationTracker.createFlow("workspaces", "app_local_settings")
+        .map {
+            val selection = loadWorkspaceSelection(database, preferencesStore)
+            resolveObservedCurrentWorkspace(selection.activeWorkspaceId, selection.workspaces)
+        }
+        .distinctUntilChanged()
 }
 
 suspend fun loadCurrentWorkspaceOrNull(
     database: AppDatabase,
     preferencesStore: CloudPreferencesStore
 ): WorkspaceEntity? {
-    return resolveCurrentWorkspace(
-        activeWorkspaceId = preferencesStore.currentCloudSettings().activeWorkspaceId,
-        workspaces = database.workspaceDao().loadWorkspaces()
-    )
+    val selection = loadWorkspaceSelection(database, preferencesStore)
+    return resolveCurrentWorkspace(selection.activeWorkspaceId, selection.workspaces)
+}
+
+private data class WorkspaceSelection(
+    val activeWorkspaceId: String?,
+    val workspaces: List<WorkspaceEntity>
+)
+
+private suspend fun loadWorkspaceSelection(
+    database: AppDatabase,
+    preferencesStore: CloudPreferencesStore
+): WorkspaceSelection {
+    val legacyActiveWorkspaceId = preferencesStore.currentCloudSettings().activeWorkspaceId
+    val rows = database.workspaceDao().loadWorkspaceSelection()
+    val first = rows.firstOrNull()
+    val activeWorkspaceId = if (first?.hasPersistedSettings == true) first.activeWorkspaceId else legacyActiveWorkspaceId
+    return WorkspaceSelection(activeWorkspaceId, rows.map(WorkspaceSelectionRow::workspace))
 }
 
 suspend fun requireCurrentWorkspace(

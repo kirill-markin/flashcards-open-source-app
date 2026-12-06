@@ -20,6 +20,7 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudCardMaintenanceAt
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudEntitlement
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
 import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
+import com.flashcardsopensourceapp.data.local.model.sync.CloudAccountSnapshot
 import com.flashcardsopensourceapp.data.local.model.sync.PersistedOutboxEntry
 import com.flashcardsopensourceapp.data.local.model.sync.ReviewEventSyncPayload
 import com.flashcardsopensourceapp.data.local.model.sync.SyncEntityType
@@ -338,6 +339,28 @@ class SyncLocalStore(
             workspace = workspace,
             remoteWorkspaceIsEmpty = remoteWorkspaceIsEmpty
         )
+    }
+
+    internal suspend fun commitLinkedWorkspaceSwitch(
+        accountSnapshot: CloudAccountSnapshot,
+        workspace: CloudWorkspaceSummary,
+        remoteWorkspaceIsEmpty: Boolean
+    ) {
+        workspaceIdentityLocalStore.commitLinkedWorkspaceSwitch(accountSnapshot, workspace, remoteWorkspaceIsEmpty)
+    }
+
+    internal suspend fun replaceDeletedWorkspaceShellInTransaction(
+        deletedWorkspaceId: String,
+        replacementWorkspace: CloudWorkspaceSummary
+    ): ReviewHistoryChangedEvent? {
+        return workspaceIdentityLocalStore.replaceDeletedWorkspaceShellInTransaction(
+            deletedWorkspaceId = deletedWorkspaceId,
+            replacementWorkspace = replacementWorkspace
+        )
+    }
+
+    internal fun publishReviewHistoryChangedEvent(event: ReviewHistoryChangedEvent) {
+        reviewHistoryChangePublisher.publishReviewHistoryChangedEvent(event)
     }
 
     suspend fun bindGuestUpgradeToLinkedWorkspace(workspace: CloudWorkspaceSummary): WorkspaceEntity {

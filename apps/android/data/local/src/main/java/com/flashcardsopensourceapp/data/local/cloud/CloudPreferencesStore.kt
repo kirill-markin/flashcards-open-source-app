@@ -873,7 +873,40 @@ class CloudPreferencesStore(
             updatedAtMillis = updatedAtMillis
         )
         database.appLocalSettingsDao().insertSettings(updatedSettings)
+        publishUpdatedCloudSettings(currentSettings, updatedSettings)
+    }
+
+    internal suspend fun <Result> commitLinkedWorkspaceSelection(
+        accountSnapshot: CloudAccountSnapshot,
+        workspaceId: String,
+        updateLocalWorkspaceInTransaction: suspend (CloudSettings) -> Result
+    ): Result {
+        val (currentSettings, updatedSettings, result) = database.withTransaction {
+            val current = database.appLocalSettingsDao().loadSettings() ?: currentCloudSettingsEntity()
+            check(current.cloudState == CloudAccountState.LINKED.name && current.linkedUserId == accountSnapshot.userId) {
+                "Committing a workspace selection requires the current linked account."
+            }
+            val result = updateLocalWorkspaceInTransaction(current.toCloudSettings())
+            val updated = current.copy(
+                linkedWorkspaceId = workspaceId,
+                linkedEmail = accountSnapshot.email,
+                activeWorkspaceId = workspaceId,
+                updatedAtMillis = System.currentTimeMillis()
+            )
+            database.appLocalSettingsDao().insertSettings(updated)
+            Triple(current, updated, result)
+        }
+        publishUpdatedCloudSettings(currentSettings, updatedSettings)
+        return result
+    }
+
+    private fun publishUpdatedCloudSettings(
+        currentSettings: AppLocalSettingsEntity,
+        updatedSettings: AppLocalSettingsEntity
+    ) {
         val newSettings = persistInMemoryCloudSettings(settings = updatedSettings)
+        val cloudState = newSettings.cloudState
+        val linkedUserId = newSettings.linkedUserId
         firstCardAdditionStore.bind(
             owner = firstCardAdditionOwner(newSettings),
             isLocalGuest = cloudState == CloudAccountState.DISCONNECTED,
