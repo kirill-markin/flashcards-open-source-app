@@ -37,9 +37,9 @@ export interface GlobalMetricsResult {
 
 export const globalMetricsSnapshotObjectKey = "v1/global-snapshot.json";
 const levelOneDashboardObjectKey = "v1/level-1-dashboard.json";
-const { v2ObjectKeySuffix: levelOneDashboardV2ObjectKeySuffix } = require(
+const { v2ObjectKeySuffix, v3ObjectKeySuffix } = require(
   resolveFromRepoRoot("apps", "backend", "src", "globalMetrics", "levelOneDashboardSnapshotStorage.json"),
-) as Readonly<{ v2ObjectKeySuffix: string }>;
+) as Readonly<{ v2ObjectKeySuffix: string; v3ObjectKeySuffix: string }>;
 const { objectKey: adminFirstLaunchSnapshotObjectKey } = require(
   resolveFromRepoRoot("apps", "backend", "src", "globalMetrics", "adminFirstLaunchSnapshotStorage.json"),
 ) as Readonly<{ objectKey: string }>;
@@ -141,7 +141,8 @@ export function globalMetrics(scope: Construct, props: GlobalMetricsProps): Glob
   addOptionalSentryEnvironment(scope, snapshotFunction, props);
   const levelOneDashboardObjectArns = [
     snapshotBucket.arnForObjects(levelOneDashboardObjectKey),
-    snapshotBucket.arnForObjects(`${levelOneDashboardObjectKey}${levelOneDashboardV2ObjectKeySuffix}`),
+    snapshotBucket.arnForObjects(`${levelOneDashboardObjectKey}${v2ObjectKeySuffix}`),
+    snapshotBucket.arnForObjects(`${levelOneDashboardObjectKey}${v3ObjectKeySuffix}`),
   ];
   const publicObjectArns = [
     snapshotBucket.arnForObjects(globalMetricsSnapshotObjectKey),

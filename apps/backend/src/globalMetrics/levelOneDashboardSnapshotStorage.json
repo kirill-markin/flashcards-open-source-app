@@ -1,3 +1,4 @@
 {
-  "v2ObjectKeySuffix": ".v2"
+  "v2ObjectKeySuffix": ".v2",
+  "v3ObjectKeySuffix": ".v3"
 }

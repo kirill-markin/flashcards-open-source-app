@@ -24,6 +24,7 @@ type GlobalMetricsSnapshotResponse = Readonly<{
   to: string;
   levelOneDashboard: LevelOneDashboardPublication;
   levelOneDashboardV2: LevelOneDashboardPublication;
+  levelOneDashboardV3: LevelOneDashboardPublication;
 }>;
 
 type AdminFirstLaunchSnapshotResponse = Readonly<{ ok: true }> &
@@ -117,8 +118,8 @@ const globalMetricsSnapshotHandler: Handler<
     });
 
     failureObjectKey = null;
-    const { v1, v2 } = await runtime.generateAndWriteLevelOneDashboardSnapshots(observationScope);
-    const [levelOneDashboard, levelOneDashboardV2] = ([v1, v2] as const).map(({ objectKey, snapshot }) => ({
+    const { v1, v2, v3 } = await runtime.generateAndWriteLevelOneDashboardSnapshots(observationScope);
+    const [levelOneDashboard, levelOneDashboardV2, levelOneDashboardV3] = ([v1, v2, v3] as const).map(({ objectKey, snapshot }) => ({
       objectKey, generatedAtUtc: snapshot.generatedAtUtc, from: snapshot.from, to: snapshot.to,
     }));
 
@@ -132,6 +133,7 @@ const globalMetricsSnapshotHandler: Handler<
       to: result.snapshot.to,
       levelOneDashboard,
       levelOneDashboardV2,
+      levelOneDashboardV3,
     };
   } catch (error) {
     const normalizedError = normalizeCaughtError(error);

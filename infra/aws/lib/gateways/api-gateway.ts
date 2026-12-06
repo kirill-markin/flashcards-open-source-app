@@ -31,9 +31,9 @@ import { getLambdaSentryRelease } from "../lambda-sentry-release";
 import { createRdsCaBundleCopyCommand, rdsCaBundlePath } from "../rds-ca-bundle";
 import { workspaceExportsPrefix } from "../media-assets";
 
-const { v2ObjectKeySuffix: levelOneDashboardV2ObjectKeySuffix } = require(
+const { v2ObjectKeySuffix, v3ObjectKeySuffix } = require(
   resolveFromRepoRoot("apps", "backend", "src", "globalMetrics", "levelOneDashboardSnapshotStorage.json"),
-) as Readonly<{ v2ObjectKeySuffix: string }>;
+) as Readonly<{ v2ObjectKeySuffix: string; v3ObjectKeySuffix: string }>;
 
 export interface ApiGatewayProps {
   vpc: ec2.Vpc;
@@ -599,7 +599,8 @@ function addGlobalMetricsEnvironment(
       config.snapshotBucket.arnForObjects(config.snapshotObjectKey),
       config.snapshotBucket.arnForObjects(`${config.snapshotObjectKey}.v3`),
       config.snapshotBucket.arnForObjects(config.levelOneDashboardObjectKey),
-      config.snapshotBucket.arnForObjects(`${config.levelOneDashboardObjectKey}${levelOneDashboardV2ObjectKeySuffix}`),
+      config.snapshotBucket.arnForObjects(`${config.levelOneDashboardObjectKey}${v2ObjectKeySuffix}`),
+      config.snapshotBucket.arnForObjects(`${config.levelOneDashboardObjectKey}${v3ObjectKeySuffix}`),
       config.snapshotBucket.arnForObjects(config.adminFirstLaunchSnapshotObjectKey),
     ],
   }));

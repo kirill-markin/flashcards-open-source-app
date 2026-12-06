@@ -463,9 +463,10 @@ import pathlib
 import sys
 
 schema_version = int(sys.argv[2])
-exact = schema_version == 2
+rounded = schema_version == 1
+numeric = schema_version == 3
 series = {
-    "whoPaidUs": {"payers"} if exact else {"trial", "first", "recurring", "cancellations"},
+    "whoPaidUs": {"payers"} if schema_version == 2 else {"trial", "first", "recurring", "cancellations"},
     "whoStudied": {"new", "returning"},
     "whoOpenedTheApp": {"new", "returning"},
     "whoSawUs": {"web-engaged", "app-store", "google-play"},
@@ -486,14 +487,18 @@ def exact_keys(obj, keys, label):
 
 
 def validate_count(count, increment, label, hidden=False):
+    if numeric:
+        require(count is None or (type(count) is int and 0 <= count <= 2**53 - 1),
+                f"has an invalid {label} count")
+        return
     exact_keys(count, {"status", "value"}, label)
     status, value = count["status"], count["value"]
-    if status == "unavailable" or (status == "withheld" and not exact):
+    if status == "unavailable" or (status == "withheld" and rounded):
         require(value is None, f"exposes a {label} count with a non-visible status")
     else:
         require(status in ("provisional", "final") and not hidden, f"has unexpected {label} visibility")
         require(type(value) is int and 0 <= value <= 2**53 - 1, f"has an invalid {label} count")
-        if not exact:
+        if rounded:
             require(value >= increment and value % increment == 0, f"has a non-coarse {label} count")
 
 
@@ -521,10 +526,12 @@ require(age is not None
         and end == last_complete_sunday, "has a stale seed or reporting cutoff")
 
 funnel = snapshot["firstLaunch"]
-exact_keys(funnel, {"from", "to", "isProvisional", "steps"}, "funnel")
-require(funnel["from"] == snapshot["from"] and funnel["to"] == snapshot["to"]
-        and type(funnel["isProvisional"]) is bool, "has inconsistent funnel dates or maturity")
-if exact:
+funnel_keys = {"from", "to", "steps"}
+exact_keys(funnel, funnel_keys if numeric else funnel_keys | {"isProvisional"}, "funnel")
+require(funnel["from"] == snapshot["from"] and funnel["to"] == snapshot["to"], "has inconsistent funnel dates")
+if not numeric:
+    require(type(funnel["isProvisional"]) is bool, "has invalid funnel maturity")
+if schema_version == 2:
     require(funnel["isProvisional"] == (generated_at.date() < end + dt.timedelta(days=8)),
             "has inconsistent seven-day funnel maturity")
 require(isinstance(funnel["steps"], list) and len(funnel["steps"]) == len(step_ids), "has an invalid funnel length")
@@ -543,8 +550,8 @@ for name, series_keys in series.items():
         require(row["from"] == day.isoformat() and row["to"] == last_day.isoformat(),
                 f"has inconsistent {name} week boundaries")
         exact_keys(row["counts"], series_keys, name)
-        hidden = not exact and (day.weekday() != 0
-                               or (name == "whoPaidUs" and (generated_at.date() - last_day).days < 14))
+        hidden = rounded and (day.weekday() != 0
+                              or (name == "whoPaidUs" and (generated_at.date() - last_day).days < 14))
         for count in row["counts"].values():
             validate_count(count, 25, name, hidden)
         day = last_day + dt.timedelta(days=1)
@@ -954,6 +961,7 @@ ME_URL="${API_PUBLIC_BASE%/}/me"
 GLOBAL_SNAPSHOT_URL="${PUBLISHED_API_BASE%/}/global/snapshot"
 LEVEL_ONE_DASHBOARD_URL="${PUBLISHED_API_BASE%/}/global/level-1-dashboard"
 LEVEL_ONE_DASHBOARD_V2_URL="${LEVEL_ONE_DASHBOARD_URL}?schemaVersion=2"
+LEVEL_ONE_DASHBOARD_V3_URL="${LEVEL_ONE_DASHBOARD_URL}?schemaVersion=3"
 ADMIN_FIRST_LAUNCH_SNAPSHOT_URL="${PUBLISHED_API_BASE%/}/admin/reports/first-launch-snapshot"
 LEGACY_GLOBAL_SNAPSHOT_URL="${API_PUBLIC_BASE%/}/public/global/snapshot"
 CATALOG_SNAPSHOT_URL="${API_PUBLIC_BASE%/}/catalog"
@@ -968,6 +976,7 @@ check_api_preflight "$WORKSPACES_URL" "$WEB_PUBLIC_BASE" "GET" "content-type" "p
 check_public_global_metrics_snapshot_preflight "$GLOBAL_SNAPSHOT_URL" "$WEB_PUBLIC_BASE" "public global metrics snapshot endpoint"
 check_public_global_metrics_snapshot_preflight "$LEVEL_ONE_DASHBOARD_URL" "$WEB_PUBLIC_BASE" "public Level 1 dashboard endpoint"
 check_public_global_metrics_snapshot_preflight "$LEVEL_ONE_DASHBOARD_V2_URL" "$WEB_PUBLIC_BASE" "public Level 1 dashboard v2 endpoint"
+check_public_global_metrics_snapshot_preflight "$LEVEL_ONE_DASHBOARD_V3_URL" "$WEB_PUBLIC_BASE" "public Level 1 dashboard v3 endpoint"
 
 if [[ "$GLOBAL_METRICS_VISIBLE" == "true" ]]; then
   check_public_global_metrics_snapshot \
@@ -990,9 +999,17 @@ if [[ "$GLOBAL_METRICS_VISIBLE" == "true" ]]; then
     "$WEB_PUBLIC_BASE" \
     "public Level 1 dashboard v2 endpoint" \
     "level-1-v2"
+  check_public_global_metrics_snapshot \
+    "$LEVEL_ONE_DASHBOARD_V3_URL" \
+    "$WEB_PUBLIC_BASE" \
+    "public Level 1 dashboard v3 endpoint" \
+    "level-1-v3"
   check_url "${LEVEL_ONE_DASHBOARD_URL}?schemaVersion=1" "400" "unsupported Level 1 dashboard schema version"
+  check_url "${LEVEL_ONE_DASHBOARD_URL}?schemaVersion=4" "400" "unsupported Level 1 dashboard schema version"
   check_url "${LEVEL_ONE_DASHBOARD_V2_URL}&schemaVersion=2" "400" "duplicate Level 1 dashboard schema version"
   check_url "${LEVEL_ONE_DASHBOARD_V2_URL}&period=day" "400" "unsupported Level 1 dashboard filter"
+  check_url "${LEVEL_ONE_DASHBOARD_V3_URL}&schemaVersion=3" "400" "duplicate Level 1 dashboard v3 schema version"
+  check_url "${LEVEL_ONE_DASHBOARD_V3_URL}&period=day" "400" "unsupported Level 1 dashboard v3 filter"
   check_url "${GLOBAL_SNAPSHOT_URL}?schemaVersion=invalid" "400" "invalid global metrics schema version"
 else
   check_hidden_global_metrics_snapshot \
@@ -1011,6 +1028,10 @@ else
     "$LEVEL_ONE_DASHBOARD_V2_URL" \
     "$WEB_PUBLIC_BASE" \
     "hidden Level 1 dashboard v2 endpoint"
+  check_hidden_global_metrics_snapshot \
+    "$LEVEL_ONE_DASHBOARD_V3_URL" \
+    "$WEB_PUBLIC_BASE" \
+    "hidden Level 1 dashboard v3 endpoint"
 fi
 
 admin_snapshot_status=$(curl -sS -o /dev/null -w '%{http_code}' "$ADMIN_FIRST_LAUNCH_SNAPSHOT_URL")

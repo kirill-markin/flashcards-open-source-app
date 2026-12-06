@@ -86,10 +86,28 @@ const levelOneSnapshotV2Schema = levelOneSnapshotSchema.extend({
   whoSawUs: visitorCountsSchema(exactCount),
 });
 
+const numericCount = z.int().nonnegative().nullable();
+const numericPeopleCounts = peopleCountsSchema(numericCount);
+const levelOneSnapshotV3Schema = levelOneSnapshotSchema.extend({
+  schemaVersion: z.literal(3),
+  firstLaunch: firstLaunchSchema(numericCount).omit({ isProvisional: true }),
+  whoPaidUs: weeklyCountsSchema({
+    trial: numericCount,
+    first: numericCount,
+    recurring: numericCount,
+    cancellations: numericCount,
+  }),
+  whoStudied: numericPeopleCounts,
+  whoOpenedTheApp: numericPeopleCounts,
+  whoSawUs: visitorCountsSchema(numericCount),
+});
+
 export type LevelOneDashboardSnapshot = z.infer<typeof levelOneSnapshotSchema>;
 export type LevelOnePublishedCount = z.infer<typeof weeklyCount>;
 export type LevelOneDashboardSnapshotV2 = z.infer<typeof levelOneSnapshotV2Schema>;
 export type LevelOnePublishedExactCount = z.infer<typeof exactCount>;
+export type LevelOneDashboardSnapshotV3 = z.infer<typeof levelOneSnapshotV3Schema>;
+type LevelOneSnapshot = LevelOneDashboardSnapshot | LevelOneDashboardSnapshotV2 | LevelOneDashboardSnapshotV3;
 
 export function buildLevelOneSnapshotRange(now: Date): AnalyticsDateRange {
   const cutoff = new Date(now.getTime());
@@ -120,7 +138,7 @@ function buildLevelOneWeeks(range: AnalyticsDateRange): AnalyticsDateRange[] {
   return weeks;
 }
 
-function assertSnapshotBounds(snapshot: LevelOneDashboardSnapshot | LevelOneDashboardSnapshotV2): void {
+function assertSnapshotBounds(snapshot: LevelOneSnapshot): void {
   const { from, to, generatedAtUtc, firstLaunch, whoPaidUs, whoStudied, whoOpenedTheApp, whoSawUs } = snapshot;
   const lastDate = parseCalendarDate(to, label);
   if (
@@ -159,10 +177,10 @@ function assertV1DisclosurePolicy(snapshot: LevelOneDashboardSnapshot): void {
   }
 }
 
-function parseSnapshotJson<Snapshot extends LevelOneDashboardSnapshot | LevelOneDashboardSnapshotV2>(
+function parseSnapshotJson<Snapshot extends LevelOneSnapshot>(
   body: string,
   schema: z.ZodType<Snapshot>,
-  version: 1 | 2,
+  version: Snapshot["schemaVersion"],
 ): Snapshot {
   let parsed: unknown;
   try {
@@ -186,4 +204,8 @@ export function parseLevelOneDashboardSnapshotJson(body: string): LevelOneDashbo
 
 export function parseLevelOneDashboardSnapshotV2Json(body: string): LevelOneDashboardSnapshotV2 {
   return parseSnapshotJson(body, levelOneSnapshotV2Schema, 2);
+}
+
+export function parseLevelOneDashboardSnapshotV3Json(body: string): LevelOneDashboardSnapshotV3 {
+  return parseSnapshotJson(body, levelOneSnapshotV3Schema, 3);
 }

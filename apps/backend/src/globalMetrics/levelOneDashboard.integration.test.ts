@@ -7,6 +7,7 @@ import { createBackendObservationScope } from "../observability/sentry";
 import { createApp } from "../server/app";
 import { projectLevelOneDashboardSnapshot } from "./levelOneDashboardProjection";
 import { projectLevelOneDashboardSnapshotV2 } from "./levelOneDashboardProjectionV2";
+import { projectLevelOneDashboardSnapshotV3 } from "./levelOneDashboardProjectionV3";
 import { buildLevelOneSnapshotRange } from "./levelOneDashboardSnapshot";
 import { firstLaunchSteps } from "./levelOneFunnelSteps";
 import type { LevelOneDashboardReportInputsV1, LevelOneDashboardReportInputsV2 } from "./levelOneReportInputs";
@@ -14,6 +15,7 @@ import {
   confirmLevelOneDashboardWrites,
   writeLevelOneDashboardSnapshotToS3,
   writeLevelOneDashboardSnapshotV2ToS3,
+  writeLevelOneDashboardSnapshotV3ToS3,
 } from "./storage";
 
 const final = (value: number) => ({ status: "final", value } as const);
@@ -145,7 +147,9 @@ test("publishes isolated Level 1 snapshots through the S3-backed public route", 
   const exactKey = `${key}.v2`;
   const v1Object = { body: null as string | null, revision: 0 };
   const v2Object = { body: null as string | null, revision: 0 };
-  const objects = new Map([[key, v1Object], [exactKey, v2Object]]);
+  const eventsKey = `${key}.v3`;
+  const v3Object = { body: null as string | null, revision: 0 };
+  const objects = new Map([[key, v1Object], [exactKey, v2Object], [eventsKey, v3Object]]);
   let reads = 0;
   let conflicts = 0;
   let holdConcurrentSeedReads = false;
@@ -441,21 +445,97 @@ test("publishes isolated Level 1 snapshots through the S3-backed public route", 
     );
   });
 
+  await context.test("serves only exact numeric subscription event totals and other aggregate counts in v3", async () => {
+    const eventsUrl = `${url}?schemaVersion=3`;
+    const empty = await app.request(eventsUrl, request);
+    assert.equal(empty.status, 503);
+    assert.equal(empty.headers.get("Access-Control-Allow-Origin"), "*");
+    const previousVersions = [v1Object.body, v2Object.body];
+    const buildEvents = (generatedAtUtc: string) => {
+      const report = buildExactReport(generatedAtUtc, false);
+      const unmeasured = {
+        counts: { trial: null, first: null, recurring: null },
+        complete: false,
+        unclassified: 1,
+        nativeRepurchases: 0,
+      };
+      return projectLevelOneDashboardSnapshotV3({
+        ...report,
+        whoPaidUs: report.whoStudied.map(({ bucket }, index) => ({
+          bucket,
+          providers: {
+            apple: { ...unmeasured, counts: { trial: 7, first: 3, recurring: null } },
+            google: { ...unmeasured, counts: { trial: 2, first: null, recurring: 11 } },
+            stripe: unmeasured,
+          },
+          cancellations: index === 0 ? null
+            : index === 1 ? { total: 0, trial: 0, paid: 0, surveyReasons: [] }
+            : { total: 5, trial: 2, paid: 3, surveyReasons: [{ reason: "too_expensive", count: 2 }] },
+        })),
+      });
+    };
+    const snapshot = buildEvents("2027-01-11T01:00:00Z");
+    const written = await writeLevelOneDashboardSnapshotV3ToS3(scope, snapshot);
+    assert.equal(`/${written.bucketName}/${written.objectKey}`, eventsKey);
+    const response = await app.request(eventsUrl, request);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), "*");
+    assert.equal(response.headers.get("Access-Control-Allow-Credentials"), null);
+    const served = await response.json() as typeof snapshot;
+    assert.deepEqual(served, snapshot);
+    assert.deepEqual(Object.keys(served), Object.keys(first));
+    assert.deepEqual(Object.keys(served.firstLaunch), ["from", "to", "steps"]);
+    assert.deepEqual(served.firstLaunch.steps[0], { id: "first-launch", count: 467 });
+    assert.deepEqual(served.whoPaidUs[0], {
+      from: "2026-09-03", to: "2026-09-06", counts: { trial: 9, first: 3, recurring: 11, cancellations: null },
+    });
+    assert.equal(served.whoPaidUs[1].counts.cancellations, 0);
+    assert.equal(served.whoPaidUs[2].counts.cancellations, 5);
+    assert.deepEqual(served.whoStudied[0].counts, { new: 97, returning: 0 });
+    assert.deepEqual(served.whoOpenedTheApp[0].counts, { new: 240, returning: 201 });
+    assert.deepEqual(served.whoSawUs[0].counts, { "web-engaged": null, "app-store": 82, "google-play": 189 });
+    assert.equal(week(served.whoSawUs, "2027-01-03").counts["google-play"], 189);
+    assert.deepEqual([v1Object.body, v2Object.body], previousVersions);
+
+    const newer = buildEvents("2027-01-18T00:00:00Z");
+    await writeLevelOneDashboardSnapshotV3ToS3(scope, newer);
+    assert.deepEqual((await writeLevelOneDashboardSnapshotV3ToS3(scope, snapshot)).snapshot, newer);
+    assert.equal(v3Object.revision, 2);
+
+    const [row, ...remaining] = newer.whoPaidUs;
+    for (const invalidCounts of [
+      { ...row.counts, provider: "synthetic-private-input" },
+      { ...row.counts, cancellations: -1 },
+      { ...row.counts, first: 2 ** 53 },
+      { ...row.counts, trial: 0.5 },
+      { ...row.counts, recurring: { value: 11, status: "final" } },
+    ]) {
+      v3Object.body = JSON.stringify({ ...newer, whoPaidUs: [{ ...row, counts: invalidCounts }, ...remaining] });
+      const rejected = await app.request(eventsUrl, request);
+      assert.equal(rejected.status, 503);
+      assert.doesNotMatch(await rejected.text(), /synthetic-private-input|provider/);
+    }
+    v3Object.body = JSON.stringify(newer);
+  });
+
   const readsBeforeNonDataRequests = reads;
   for (const query of [
     "from=2027-01-01", "schemaVersion=2&platform=ios", "schemaVersion=2&schemaVersion=2",
-    "schemaVersion=2&schemaVersion=1", "schemaVersion=1", "schemaVersion=3", "schemaVersion=", "__proto__=2",
+    "schemaVersion=2&schemaVersion=1", "schemaVersion=1", "schemaVersion=4", "schemaVersion=", "__proto__=2",
+    "schemaVersion=3&schemaVersion=3", "schemaVersion=3&period=day",
   ]) {
     assert.equal((await app.request(`${url}?${query}`, request)).status, 400, query);
   }
-  const preflight = await app.request(url, {
+  const preflight = await app.request(`${url}?schemaVersion=3`, {
     method: "OPTIONS",
     headers: { ...request.headers, "Access-Control-Request-Method": "GET" },
   });
   assert.equal(preflight.status, 204);
   assert.equal(preflight.headers.get("Access-Control-Allow-Origin"), "*");
+  assert.equal(preflight.headers.get("Access-Control-Allow-Credentials"), null);
   process.env.GLOBAL_METRICS_VISIBLE = "false";
   assert.equal((await app.request(url, request)).status, 404);
+  assert.equal((await app.request(`${url}?schemaVersion=3`, request)).status, 404);
   assert.equal(reads, readsBeforeNonDataRequests);
 
   process.env.GLOBAL_METRICS_VISIBLE = "true";

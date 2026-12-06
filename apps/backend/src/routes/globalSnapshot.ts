@@ -9,6 +9,7 @@ import {
   loadGlobalMetricsSnapshotV3FromS3,
   loadLevelOneDashboardSnapshotFromS3,
   loadLevelOneDashboardSnapshotV2FromS3,
+  loadLevelOneDashboardSnapshotV3FromS3,
 } from "../globalMetrics/storage";
 import {
   captureBackendWarning,
@@ -68,10 +69,11 @@ export function createGlobalSnapshotRoutes(options: GlobalSnapshotRoutesOptions)
     [levelOneDashboardPath]: async (context: Context<AppEnv>, scope: BackendObservationScope) => {
       const query = new URL(context.req.url).searchParams;
       if (query.size === 0) return loadLevelOneDashboardSnapshotFromS3(scope);
-      if (query.size !== 1 || query.get("schemaVersion") !== "2") {
-        throw new HttpError(400, "Level 1 dashboard accepts only schemaVersion=2, specified once.", "INVALID_LEVEL_ONE_DASHBOARD_QUERY");
+      const schemaVersion = query.get("schemaVersion");
+      if (query.size !== 1 || (schemaVersion !== "2" && schemaVersion !== "3")) {
+        throw new HttpError(400, "Level 1 dashboard accepts only schemaVersion=2 or 3, specified once.", "INVALID_LEVEL_ONE_DASHBOARD_QUERY");
       }
-      return loadLevelOneDashboardSnapshotV2FromS3(scope);
+      return schemaVersion === "3" ? loadLevelOneDashboardSnapshotV3FromS3(scope) : loadLevelOneDashboardSnapshotV2FromS3(scope);
     },
   };
 
