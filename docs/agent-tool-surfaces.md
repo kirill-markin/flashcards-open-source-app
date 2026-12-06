@@ -63,9 +63,13 @@ surface has them:
   ([`chat/worker/index.ts`](../apps/backend/src/chat/worker/index.ts)) admits.
   Funded browser guests additionally require the persisted trial marker and exact authenticated session
   at the provider boundary; see the [browser trial policy](premium-offer.md#browser-guest-ai-trial).
-  Image generation is chat-only by decision; extending it to MCP and REST is the
-  planned TODO at `generateRunlessCardImage` in
-  [`cardImages/operation.ts`](../apps/backend/src/chat/cardImages/operation.ts).
+  On hosted deployments image generation stays chat-only; REST has no image tool.
+
+MCP has one tool that is not a registry spec either: `card_images`
+([`cardImageTools.ts`](../apps/backend/src/aiTools/toolRegistry/cardImageTools.ts)),
+registered by `mcp/server.ts` only on a self-hosted deployment that opts in. Its
+generation actions are listed only where a job worker runs them. Configuration,
+actions and limits: [MCP card images](mcp-card-images.md#tool-and-configuration).
 
 Two things a spec cannot pin differ by surface: the workspace an omitted
 `workspaceId` falls back to, and the sync replica a review dedupes within. On

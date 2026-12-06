@@ -74,7 +74,7 @@ export function assertProviderRequestKeys(requests, keyClass, keyFp) {
     `all provider calls for this turn must use ${keyClass} key ${keyFp}: ${JSON.stringify(requests)}`);
 }
 
-function createHarness() {
+export function createHarness() {
   const env = (name) => {
     const value = process.env[name] ?? "";
     if (value === "") throw new Error(`${name} is required`);
@@ -103,6 +103,8 @@ function createHarness() {
     },
     funding,
     operatorKey,
+    baseDomain,
+    emailDomain: env("AI_TEST_EMAIL_DOMAIN"),
     allowWorkerStop: process.env.AI_TEST_ALLOW_WORKER_STOP === "yes",
     gateway: new URL(env("AI_TEST_GATEWAY")),
     mailbox: env("AI_TEST_MAILBOX"),

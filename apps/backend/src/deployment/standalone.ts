@@ -38,16 +38,16 @@ const minimumSecretFileBytes = 32;
 let resolvedStandaloneDeployment: boolean | undefined;
 const resolvedSecretFiles = new Map<string, string>();
 
-function findAwsOnlyVariableName(): string | undefined {
-  return Object.keys(process.env).find((name) => (
+function findAwsOnlyVariableName(env: NodeJS.ProcessEnv): string | undefined {
+  return Object.keys(env).find((name) => (
     name.endsWith("_SECRET_ARN") || awsOnlyVariableNames.includes(name)
   ));
 }
 
-function evaluateStandaloneDeployment(): boolean {
-  const value = process.env.NIBOMO_DEPLOYMENT;
+function evaluateStandaloneDeployment(env: NodeJS.ProcessEnv): boolean {
+  const value = env.NIBOMO_DEPLOYMENT;
   if (value === undefined) {
-    const strayVariableName = standaloneOnlyVariableNames.find((name) => process.env[name] !== undefined);
+    const strayVariableName = standaloneOnlyVariableNames.find((name) => env[name] !== undefined);
     if (strayVariableName !== undefined) {
       throw new Error(`${strayVariableName} is read only when NIBOMO_DEPLOYMENT=standalone; unset it or set the switch.`);
     }
@@ -58,16 +58,19 @@ function evaluateStandaloneDeployment(): boolean {
     throw new Error(`NIBOMO_DEPLOYMENT must be unset or exactly "${standaloneDeploymentValue}", got "${value}".`);
   }
 
-  const awsOnlyVariableName = findAwsOnlyVariableName();
+  const awsOnlyVariableName = findAwsOnlyVariableName(env);
   if (awsOnlyVariableName !== undefined) {
     throw new Error(`NIBOMO_DEPLOYMENT=standalone refuses to run with ${awsOnlyVariableName} set; unset it.`);
   }
   return true;
 }
 
-export function isStandaloneDeployment(): boolean {
+export function isStandaloneDeployment(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env !== process.env) {
+    return evaluateStandaloneDeployment(env);
+  }
   if (resolvedStandaloneDeployment === undefined) {
-    resolvedStandaloneDeployment = evaluateStandaloneDeployment();
+    resolvedStandaloneDeployment = evaluateStandaloneDeployment(env);
   }
   return resolvedStandaloneDeployment;
 }
@@ -92,8 +95,8 @@ export function hasOperatorOpenAIApiKey(env: NodeJS.ProcessEnv = process.env): b
 
 export type StandaloneAiFunding = "operator" | "user-key" | "disabled";
 
-export function readStandaloneAiFunding(): StandaloneAiFunding {
-  const value = process.env.NIBOMO_AI_PROVIDER?.trim() ?? "";
+export function readStandaloneAiFunding(env: NodeJS.ProcessEnv = process.env): StandaloneAiFunding {
+  const value = env.NIBOMO_AI_PROVIDER?.trim() ?? "";
   if (value === "" || value === "openai") return "operator";
   if (value === "user-key") return "user-key";
   if (value === "none") return "disabled";

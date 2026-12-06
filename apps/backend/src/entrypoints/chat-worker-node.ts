@@ -37,6 +37,10 @@ const DISPATCH_SCHEMA_PROBE_SQL = `
      AND to_regprocedure('ai.complete_chat_run_dispatch(uuid,uuid)') IS NOT NULL
      AND to_regprocedure('ai.assert_chat_run_dispatch_lease(uuid,uuid,text,uuid,uuid,text)') IS NOT NULL AS ready
 `;
+const CARD_IMAGE_JOB_SCHEMA_PROBE_SQL = `
+  SELECT to_regprocedure('ai.claim_card_image_job_items(text,integer,integer,text,integer,integer)') IS NOT NULL
+     AND to_regprocedure('ai.settle_card_image_job_item(uuid,uuid,text,text,text,uuid,uuid,timestamptz,boolean)') IS NOT NULL AS ready
+`;
 
 function parseHealthPort(raw: string | undefined): number | null {
   const value = raw?.trim() ?? "";
@@ -70,6 +74,15 @@ async function main(): Promise<void> {
       );
     }
   }
+  const cardImages = await import("../aiTools/cardImageJobs/standalone");
+  const cardImageMode = refuseOnConfigError(() => cardImages.readCardImageJobsMode(process.env));
+  const cardImageGenerationRuns = cardImageMode.enabled && cardImageMode.generation.status === "available";
+  // The platform-key image ceilings this worker's provider boundary enforces, for chat images and queued jobs.
+  const { describeGeneratedCardImageGenerationQuotaPolicy, readGeneratedCardImageGenerationQuotaPolicy } =
+    await import("../chat/cardImages/generationQuotaPolicy");
+  const cardImageQuota = describeGeneratedCardImageGenerationQuotaPolicy(
+    refuseOnConfigError(() => readGeneratedCardImageGenerationQuotaPolicy(process.env)),
+  );
   const funding = refuseOnConfigError(readStandaloneAiFunding);
   if (funding !== "operator" || !hasOperatorOpenAIApiKey()) {
     throw new StartupRefusedError(
@@ -86,6 +99,9 @@ async function main(): Promise<void> {
     import("../database/unsafe"),
   ]);
   const config = refuseOnConfigError(() => standalone.readStandaloneChatWorkerConfig());
+  const cardImageConfig = cardImageGenerationRuns
+    ? refuseOnConfigError(() => cardImages.readStandaloneCardImageJobWorkerConfig(process.env, config.shutdownGraceMs))
+    : null;
   const { validateOpenAIProviderSettings } = await import("../chat/openai/client");
   refuseOnConfigError(() => validateOpenAIProviderSettings());
 
@@ -96,11 +112,36 @@ async function main(): Promise<void> {
     );
   }
 
+  if (cardImageConfig !== null) {
+    const cardProbe = await unsafeQuery<Readonly<{ ready: boolean }>>(CARD_IMAGE_JOB_SCHEMA_PROBE_SQL, []);
+    if (cardProbe.rows[0]?.ready !== true) {
+      throw new StartupRefusedError(
+        "The card image job schema is missing: apply db/migrations/0271_card_image_jobs.sql before enabling NIBOMO_MCP_CARD_IMAGES_ENABLED.",
+      );
+    }
+  }
+
   const worker = standalone.createStandaloneChatWorker(config, {
     ...standalone.DEFAULT_STANDALONE_CHAT_WORKER_DEPENDENCIES,
     handleEvent: handleChatWorkerEvent,
     log,
   });
+
+  let cardImageWorker: import("../aiTools/cardImageJobs/standalone").StandaloneCardImageJobWorker | null = null;
+  if (cardImageConfig !== null) {
+    const [{ runCardImageJobBatch }, { createBackendObservationScope }] = await Promise.all([
+      import("../aiTools/cardImageJobs/worker"),
+      import("../observability/sentry"),
+    ]);
+    cardImageWorker = cardImages.createStandaloneCardImageJobWorker(cardImageConfig, {
+      runBatchFn: runCardImageJobBatch,
+      observationScope: createBackendObservationScope(
+        "chat-worker", cardImageConfig.workerId, null, null, null, null, null, null, null, null, null,
+      ),
+      nowFn: Date.now,
+      log,
+    });
+  }
 
   log({
     action: "chat_worker_config",
@@ -115,7 +156,23 @@ async function main(): Promise<void> {
     sandbox: "disabled",
     openaiBaseUrl: process.env.NIBOMO_AI_PROXY_BASE_URL?.trim() || process.env.OPENAI_BASE_URL?.trim() || null,
     openaiModelOverride: process.env.OPENAI_MODEL?.trim() || null,
+    cardImageJobs: !cardImageMode.enabled
+      ? "disabled"
+      : cardImageMode.generation.status === "available" ? "generating" : `refused:${cardImageMode.generation.code}`,
+    cardImageQuota,
   });
+  if (cardImageConfig !== null) {
+    log({
+      action: "card_image_worker_config",
+      workerId: cardImageConfig.workerId,
+      leaseDurationMs: cardImageConfig.leaseDurationMs,
+      maximumItemsPerBatch: cardImageConfig.maximumItemsPerBatch,
+      parallelism: cardImageConfig.parallelism,
+      providerMaxInFlight: cardImageConfig.providerMaxInFlight,
+      batchBudgetMs: cardImageConfig.batchBudgetMs,
+      pollIntervalMs: cardImageConfig.pollIntervalMs,
+    });
+  }
 
   let healthServer: Server | null = null;
   if (healthPort !== null) {
@@ -124,8 +181,10 @@ async function main(): Promise<void> {
     healthServer = createServer((request, response) => {
       const health = worker.health();
       const live = health.started && !health.stopping;
+      const cardHealth = cardImageWorker?.health() ?? null;
       const ready = live && !health.databaseControlFailed && health.lastDatabaseActivityAtMs !== null
-        && Date.now() - health.lastDatabaseActivityAtMs <= readyWindowMs;
+        && Date.now() - health.lastDatabaseActivityAtMs <= readyWindowMs
+        && (cardHealth === null || (cardHealth.started && !cardHealth.lastBatchFailed));
       const path = request.url?.split("?")[0];
       const ok = path === "/health/live" ? live : path === "/health/ready" ? ready : null;
       if (request.method !== "GET" || ok === null) {
@@ -144,16 +203,20 @@ async function main(): Promise<void> {
   const shutdown = (signal: string): void => {
     stopping ??= (async () => {
       log({ action: "chat_worker_stopping", signal });
-      const left = await worker.stop();
+      // Both loops stop claiming at once and share the one grace period.
+      const [left, cardImagesDrained] = await Promise.all([worker.stop(), cardImageWorker?.stop() ?? true]);
       healthServer?.close();
-      // Runs still in flight stop heartbeating; the next worker's recovery interrupts them.
-      process.exit(left === 0 ? 0 : 1);
+      // Runs still in flight stop heartbeating; the next worker's recovery interrupts them. Card image
+      // items still running keep their lease until it expires; the next holder replays the same identity.
+      process.exit(left === 0 && cardImagesDrained ? 0 : 1);
     })();
   };
   process.on("SIGTERM", () => shutdown("SIGTERM"));
   process.on("SIGINT", () => shutdown("SIGINT"));
 
-  await worker.run();
+  // A card image loop that ends on its own (it never should) takes the process down with it, so the
+  // container restarts instead of serving chat while queued images silently stall.
+  await Promise.all([worker.run(), cardImageWorker?.run() ?? Promise.resolve()]);
 }
 
 void main().catch((error: unknown) => {

@@ -16,14 +16,16 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 # shellcheck source=compose-lib.sh
 . "${SCRIPT_DIR}/compose-lib.sh"
 
-INSTANCE_DIR="${1:?usage: ai-acceptance.sh <absolute-test-instance-dir> [--build] [--allow-worker-stop] [--fixture-compose=<absolute-file>]}"
+INSTANCE_DIR="${1:?usage: ai-acceptance.sh <absolute-test-instance-dir> [--build] [--allow-worker-stop] [--card-images] [--fixture-compose=<absolute-file>]}"
 shift
 BUILD=()
 ALLOW_WORKER_STOP=no
+SCENARIO=ai-acceptance.mjs
 for arg in "$@"; do
   case "$arg" in
     --build) BUILD=(--build) ;;
     --allow-worker-stop) ALLOW_WORKER_STOP=yes ;;
+    --card-images) SCENARIO=mcp-card-images-acceptance.mjs ;;
     --fixture-compose=/*)
       [[ -z "${NIBOMO_COMPOSE_NETWORK_FILE:-}" ]] || nb_die "specify only one Compose network file"
       NIBOMO_COMPOSE_NETWORK_FILE="${arg#--fixture-compose=}"
@@ -128,6 +130,12 @@ case "$(get NIBOMO_AI_PROVIDER)" in
   *) nb_die "NIBOMO_AI_PROVIDER must be openai or user-key" ;;
 esac
 
+if [[ "$SCENARIO" == mcp-card-images-acceptance.mjs ]]; then
+  [[ "$FUNDING" == operator ]] || nb_die "the image acceptance fixture needs a synthetic operator key"
+  [[ "$(get NIBOMO_MCP_CARD_IMAGES_ENABLED)" == true ]] || nb_die "NIBOMO_MCP_CARD_IMAGES_ENABLED=true is required"
+  [[ "$EMAIL_DOMAIN" == *.internal || "$EMAIL_DOMAIN" == *.home.arpa ]] || nb_die "use a synthetic sign-in domain"
+fi
+
 # Different invocations cannot use the same project's containers or volumes, even for one instance.
 fixture_digest="$(printf '%s\0%s\0%s\0' "$INSTANCE_DIR" "$NB_PROJECT" "$SNAPSHOT" | sha256sum)"
 NB_PROJECT="nibomo-ai-fixture-${fixture_digest:0:24}"
@@ -159,8 +167,30 @@ fi
 # shellcheck disable=SC2016
 volumes="$(nb_compose config --format json | node -e '
   const config = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
-  const [project, instance] = process.argv.slice(1);
+  const [project, instance, funding] = process.argv.slice(1);
   if (config.name !== project) throw new Error("expected the dedicated fixture project");
+  for (const [service, model] of Object.entries(config.services)) {
+    if (model.privileged || model.network_mode || model.pid || model.ipc || model.cap_add?.length
+        || model.devices?.length || model.volumes?.some((mount) => mount.type === "bind"
+          && (!mount.read_only || mount.source.endsWith(".sock")))) {
+      throw new Error(`${service} has unexpected host access`);
+    }
+    if (model.ports?.length && !["gateway", "mailpit"].includes(service)) {
+      throw new Error(`${service} must stay off published ports`);
+    }
+  }
+  const callers = funding === "operator" ? ["backend", "worker"] : ["backend"];
+  for (const service of ["auth", "ai-test-provider", ...callers]) {
+    const model = config.services[service];
+    if (!model || !Object.keys(model.networks ?? {}).length
+        || Object.keys(model.networks).some((name) => !config.networks[name]?.internal
+          || config.networks[name]?.external)) {
+      throw new Error(`${service} must use private fixture networks`);
+    }
+    if (callers.includes(service) && model.environment.OPENAI_BASE_URL !== "http://ai-test-provider:8080/v1") {
+      throw new Error(`${service} must use the synthetic AI provider`);
+    }
+  }
   for (const service of ["gateway", "mailpit"]) {
     const ports = config.services[service].ports;
     if (!ports?.length || ports.some((port) => port.host_ip !== "127.0.0.1")) {
@@ -174,7 +204,7 @@ volumes="$(nb_compose config --format json | node -e '
     }
     console.log(`${key} ${volume.name}`);
   }
-' "$NB_PROJECT" "$INSTANCE_DIR")"
+' "$NB_PROJECT" "$INSTANCE_DIR" "$FUNDING")"
 [[ -n "$volumes" ]] || nb_die "fixture volumes are missing from the Compose model"
 while read -r key name; do
   listing="$(nb_docker volume ls --filter "name=$name" --format '{{.Name}}')"
@@ -231,4 +261,4 @@ AI_TEST_MAILBOX="http://$MAILBOX" \
 AI_TEST_EMAIL_DOMAIN="$EMAIL_DOMAIN" \
 AI_TEST_OPERATOR_KEY="$OPERATOR_KEY" \
 AI_TEST_ALLOW_WORKER_STOP="$ALLOW_WORKER_STOP" \
-  node "${SCRIPT_DIR}/ai-acceptance.mjs"
+  node "${SCRIPT_DIR}/${SCENARIO}"

@@ -8,10 +8,6 @@ import {
 } from "../deployment/standalone";
 import { HttpError } from "../shared/errors";
 
-export function readChatDeploymentMode(): "aws" | "standalone" {
-  return isStandaloneDeployment() ? "standalone" : "aws";
-}
-
 export const standaloneAiProviderNotConfiguredCode = "AI_PROVIDER_NOT_CONFIGURED";
 export const standaloneOwnOpenAIKeyRequiredCode = "OPENAI_API_KEY_REQUIRED_STANDALONE";
 

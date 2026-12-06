@@ -47,7 +47,8 @@ BEGIN
       '0255_chat_run_standalone_dispatch.sql',
       '0256_multipart_completed_parts_manifests.sql',
       '0257_standalone_local_session_families.sql',
-      '0258_chat_run_dispatch_lease_fence.sql'
+      '0258_chat_run_dispatch_lease_fence.sql',
+      '0259_card_image_jobs.sql'
     ]) AS legacy_file
     WHERE legacy_file = ANY (ledger)
     ORDER BY legacy_file
@@ -70,6 +71,10 @@ BEGIN
   IF pg_catalog.to_regclass('content.media_multipart_completed_parts_manifests') IS NOT NULL
     AND NOT '0268_multipart_completed_parts_manifests.sql' = ANY (ledger) THEN
     found := found || 'table content.media_multipart_completed_parts_manifests without a 0268_multipart_completed_parts_manifests.sql row'::TEXT;
+  END IF;
+  IF pg_catalog.to_regclass('ai.card_image_jobs') IS NOT NULL
+    AND NOT '0271_card_image_jobs.sql' = ANY (ledger) THEN
+    found := found || 'table ai.card_image_jobs without a 0271_card_image_jobs.sql row'::TEXT;
   END IF;
   IF cardinality(found) > 0 THEN
     RAISE EXCEPTION 'database has a previously deployed fork standalone identity/dispatch history; refusing to migrate'

@@ -46,6 +46,7 @@ import {
 } from "./generationBudget";
 import {
   deriveGeneratedCardImageOperationMetadata,
+  deriveQueueItemGeneratedCardImageOperationMetadata,
   deriveRequestContentGeneratedCardImageOperationMetadata,
 } from "./metadata";
 import {
@@ -80,6 +81,7 @@ import type {
   GeneratedCardImageOperationInput,
   GeneratedCardImageOperationMetadata,
   GeneratedCardImageResult,
+  QueuedGeneratedCardImageInput,
   RunlessGeneratedCardImageInput,
 } from "./types";
 import {
@@ -218,19 +220,44 @@ function normalizeRunlessGeneratedCardImageInput(
   };
 }
 
+function normalizeQueuedGeneratedCardImageInput(
+  input: QueuedGeneratedCardImageInput,
+): QueuedGeneratedCardImageInput {
+  if (!Number.isSafeInteger(input.queue.generation) || input.queue.generation < 1) {
+    throw new HttpError(400, "queue.generation must be a positive integer");
+  }
+  return {
+    ...normalizeRunlessGeneratedCardImageInput(input),
+    queue: { ...input.queue, itemId: expectUuidString(input.queue.itemId, "queue.itemId") },
+  };
+}
+
 function isChatRunGeneratedCardImageInput(
   input: GeneratedCardImageOperationInput,
 ): input is GeneratedCardImageInput {
   return "runId" in input;
 }
 
+function isQueuedGeneratedCardImageInput(
+  input: GeneratedCardImageOperationInput,
+): input is QueuedGeneratedCardImageInput {
+  return "queue" in input;
+}
+
 function toGeneratedCardImageOperationReference(
   input: GeneratedCardImageOperationInput,
   operationMetadata: GeneratedCardImageOperationMetadata,
 ): GeneratedCardImageOperationReference {
-  return isChatRunGeneratedCardImageInput(input)
-    ? { identityKind: "chat_run", runId: input.runId, operationKey: input.operationKey }
-    : { identityKind: "request_content", operationId: operationMetadata.operationId };
+  if (isChatRunGeneratedCardImageInput(input)) {
+    return { identityKind: "chat_run", runId: input.runId, operationKey: input.operationKey };
+  }
+  if (isQueuedGeneratedCardImageInput(input)) {
+    return {
+      identityKind: "queue_item", itemId: input.queue.itemId, generation: input.queue.generation,
+      operationId: operationMetadata.operationId,
+    };
+  }
+  return { identityKind: "request_content", operationId: operationMetadata.operationId };
 }
 
 function assertGeneratedCardImageOperationActive(input: GeneratedCardImageOperationInput): void {
@@ -391,14 +418,19 @@ async function prepareStagedGeneratedCardImage(
     );
   }
   input.signal.throwIfAborted();
+  // A queue item gets exactly one provider request per identity: the adapter's own retry loop would
+  // replay a request whose outcome it cannot know, and the queue decides what may be replayed.
+  const queue = isQueuedGeneratedCardImageInput(input) ? input.queue : null;
+  const singleProviderAttempt = input.browserGuestTrial !== undefined || queue !== null;
   const generatedImage = await dependencies.generateProviderImageFn({
     userId: input.userId, imagePrompt: input.imagePrompt,
-    maximumAttempts: input.browserGuestTrial === undefined ? undefined : 1,
-    beforeProviderAttempt: input.browserGuestTrial === undefined ? undefined : async () => {
+    maximumAttempts: singleProviderAttempt ? 1 : undefined,
+    beforeProviderAttempt: singleProviderAttempt ? async () => {
       await withBrowserGuestImageAdmission(input, async (executor, trial) => {
         await startBrowserGuestAiTrialProviderInExecutor(executor, trial, trialOperation);
       });
-    },
+      await queue?.beforeProviderAttempt();
+    } : undefined,
     aiConsentId: input.aiConsentId ?? null,
     observationContext: input.observationContext,
     signal: input.signal, operationDeadlineMs: input.operationDeadlineMs,
@@ -422,6 +454,17 @@ async function prepareStagedGeneratedCardImage(
     imageQuality: generatedCardImageQuality,
     userSuppliedKey: input.userOpenAIApiKey !== null,
   });
+  if (queue !== null) {
+    try {
+      await queue.afterProviderImage({
+        providerRequestId: generatedImage.providerRequestId,
+        usageCounters: generatedImage.usageCounters,
+      });
+    } catch {
+      // The image is paid for: losing the queue's own usage note must not lose the image as well.
+      // The usage fact above is already appended, and the queue reports its own failed write.
+    }
+  }
   input.signal.throwIfAborted();
   const normalizedImage = await dependencies.normalizeImageBytesForCardFn(generatedImage.bytes);
   input.signal.throwIfAborted();
@@ -463,10 +506,13 @@ async function enqueueGeneratedCardImagePromotion(
     sizeBytes: preparedImage.sizeBytes,
     userSuppliedKey: input.userOpenAIApiKey !== null,
   };
-  return isChatRunGeneratedCardImageInput(input)
-    ? dependencies.enqueueGeneratedMediaPromotionJobFn({
+  if (isChatRunGeneratedCardImageInput(input)) {
+    return dependencies.enqueueGeneratedMediaPromotionJobFn({
       ...job, sessionId: input.sessionId, runId: input.runId, claimToken: input.claimToken,
-    })
+    });
+  }
+  return isQueuedGeneratedCardImageInput(input)
+    ? dependencies.enqueueRunlessGeneratedMediaPromotionJobFn(job, input.queue.assertPlacementInExecutor)
     : dependencies.enqueueRunlessGeneratedMediaPromotionJobFn(job);
 }
 
@@ -616,6 +662,23 @@ export async function generateRunlessCardImageWithDependencies(
   }
 }
 
+/**
+ * Entry for a durable queue item. Unlike the request-content entry above, a replay of the same item
+ * and generation is the same operation in any hour and for any wording, and a different item never
+ * collides with it, so the queue alone decides when a new paid generation may start.
+ */
+export async function generateQueuedCardImageWithDependencies(
+  input: QueuedGeneratedCardImageInput,
+  dependencies: GeneratedCardImageOperationDependencies,
+): Promise<GeneratedCardImageResult> {
+  const normalizedInput = normalizeQueuedGeneratedCardImageInput(input);
+  assertGeneratedCardImageOperationActive(normalizedInput);
+  const operationMetadata = deriveQueueItemGeneratedCardImageOperationMetadata(
+    normalizedInput.queue.itemId, normalizedInput.queue.generation,
+  );
+  return runGeneratedCardImageOperation(normalizedInput, operationMetadata, dependencies);
+}
+
 const defaultExternalDependencies: GeneratedCardImageExternalDependencies = {
   assertGenerationBudgetAvailableFn: assertGeneratedCardImageGenerationBudgetAvailable,
   assertOwnKeyGenerationBudgetAvailableFn: assertOwnKeyGeneratedCardImageGenerationBudgetAvailable,
@@ -652,6 +715,15 @@ export async function generateRunlessCardImage(
   input: RunlessGeneratedCardImageInput,
 ): Promise<GeneratedCardImageResult> {
   return generateRunlessCardImageWithDependencies(
+    input,
+    createGeneratedCardImageOperationDependencies(defaultExternalDependencies),
+  );
+}
+
+export async function generateQueuedCardImage(
+  input: QueuedGeneratedCardImageInput,
+): Promise<GeneratedCardImageResult> {
+  return generateQueuedCardImageWithDependencies(
     input,
     createGeneratedCardImageOperationDependencies(defaultExternalDependencies),
   );
