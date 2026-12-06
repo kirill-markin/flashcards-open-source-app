@@ -262,7 +262,7 @@ Check the backend and worker logs after startup. The `backend` start record carr
 first runs a read-only probe for the
 [`0271`](../db/migrations/0271_card_image_jobs.sql) tables and functions it
 uses and refuses to start without them. The worker's `chat_worker_config` record carries
-`cardImageJobs` and the loop's settings. With generation on, the worker also
+`cardImageJobs`. When generation is on, `card_image_worker_config` lists the loop settings. The worker also
 refuses to start without the
 [`0271`](../db/migrations/0271_card_image_jobs.sql) job schema, and its
 `/health/ready` fails while the loop's last batch failed. The backend's

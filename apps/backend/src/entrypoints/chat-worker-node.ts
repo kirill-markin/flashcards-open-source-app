@@ -16,7 +16,6 @@ import { initializeBackendSentry } from "../observability/sentry";
  * Optional health endpoint: CHAT_WORKER_HEALTH_PORT (bind CHAT_WORKER_HEALTH_BIND_HOST, default
  * 127.0.0.1) serves `GET /health/live` (process loop running) and `GET /health/ready` (the last dispatch
  * lease or recovery operation reached Postgres recently and succeeded).
-
  */
 
 function log(record: Readonly<Record<string, unknown>>): void {
@@ -161,7 +160,10 @@ async function main(): Promise<void> {
       ? "disabled"
       : cardImageMode.generation.status === "available" ? "generating" : `refused:${cardImageMode.generation.code}`,
     cardImageQuota,
-    cardImageWorker: cardImageConfig === null ? null : {
+  });
+  if (cardImageConfig !== null) {
+    log({
+      action: "card_image_worker_config",
       workerId: cardImageConfig.workerId,
       leaseDurationMs: cardImageConfig.leaseDurationMs,
       maximumItemsPerBatch: cardImageConfig.maximumItemsPerBatch,
@@ -169,8 +171,8 @@ async function main(): Promise<void> {
       providerMaxInFlight: cardImageConfig.providerMaxInFlight,
       batchBudgetMs: cardImageConfig.batchBudgetMs,
       pollIntervalMs: cardImageConfig.pollIntervalMs,
-    },
-  });
+    });
+  }
 
   let healthServer: Server | null = null;
   if (healthPort !== null) {
