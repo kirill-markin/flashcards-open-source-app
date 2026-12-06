@@ -6,7 +6,6 @@ import {
   type CompletedPart,
   type ListPartsCommandOutput,
 } from "@aws-sdk/client-s3";
-import { createHash } from "node:crypto";
 import { addBackendRuntimeBreadcrumb } from "../../../observability/runtime";
 import { HttpError } from "../../../shared/errors";
 import type { MediaAssetObjectMetadata } from "../../types";
@@ -40,6 +39,8 @@ import {
 } from "../proof";
 import {
   CompletedPartsManifestInvalidError,
+  createCompletedPartsManifest,
+  digestCompletedPartsManifest,
   parseCompletedPartsManifest,
   type CompletedPartsManifestPart,
 } from "./completedPartsManifest";
@@ -394,12 +395,7 @@ function assertBlobFullObject(
 export function createMultipartCompletedPartsFingerprint(
   parts: ReadonlyArray<ListedMultipartPart>,
 ): string {
-  const canonicalParts = [...parts]
-    .sort((left, right) => left.partNumber - right.partNumber)
-    .map((part) => [part.partNumber, part.eTag, part.sha256] as const);
-  return createHash("sha256")
-    .update(JSON.stringify(canonicalParts))
-    .digest("hex");
+  return digestCompletedPartsManifest(createCompletedPartsManifest(parts));
 }
 
 function readListedPart(
@@ -466,22 +462,17 @@ async function loadCompletedPartsManifestParts(
   input.signal.throwIfAborted();
   await input.renewLease();
   input.signal.throwIfAborted();
-  const stored = await store.read(input.completedPartsFingerprint);
+  const manifest = await store.read(input.attemptToken, input.leaseToken);
   input.signal.throwIfAborted();
-  if (stored === null) {
+  if (manifest === null) {
     throw createTerminalStorageError(
       "MULTIPART_PARTS_INVALID",
-      "No completed-parts manifest was recorded for this multipart completion fingerprint.",
+      "No completed-parts manifest is available for this multipart reconciliation attempt.",
     );
   }
   try {
-    if (stored.partCount !== input.partCount) {
-      throw new CompletedPartsManifestInvalidError(
-        "Completed-parts manifest part count differs from the durable completion.",
-      );
-    }
     return parseCompletedPartsManifest(
-      stored.manifest,
+      manifest,
       input.completedPartsFingerprint,
       input.partCount,
     );

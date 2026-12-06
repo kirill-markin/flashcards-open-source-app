@@ -391,6 +391,8 @@ export async function applyClaimedMultipartWithWorkerStorage(
   const deadlineAtMs = Date.now() + 30_000;
   await reconcileMultipartMediaAssetUploadWithDependencies(
     {
+      attemptToken: job.attemptToken,
+      leaseToken: job.leaseToken,
       workspaceId: job.workspaceId,
       mediaAssetId: job.mediaAssetId,
       stagingStorageKey: job.stagingStorageKey,

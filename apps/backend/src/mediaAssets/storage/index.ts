@@ -212,7 +212,6 @@ export async function completeMultipartMediaAssetUpload(
   return completeMultipartMediaAssetUploadWithDependencies(input, {
     s3Client: getMediaAssetsS3Client(),
     getMediaAssetsStorageConfigFn: getMediaAssetsStorageConfig,
-    completedPartsManifestStore: postgresCompletedPartsManifestStore,
   });
 }
 

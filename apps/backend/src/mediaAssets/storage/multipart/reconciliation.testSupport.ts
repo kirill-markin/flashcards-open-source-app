@@ -54,6 +54,8 @@ export function createInput(
   renewLease: () => Promise<void>,
 ): ReconcileMultipartMediaAssetUploadInput {
   return {
+    attemptToken: "7e7b46ce-ff97-4203-9bc5-a858ad11ae00",
+    leaseToken: "d3c6bad2-474f-4f82-a990-0cd0e220c5d1",
     workspaceId: testWorkspaceId,
     mediaAssetId: testMediaAssetId,
     stagingStorageKey: testStagingStorageKey,
