@@ -155,6 +155,11 @@ def compose(args):
                     c["state"] = "running"
         done(rc)
     if sub == "create":
+        replacement = beh.pop("replace_source_dump", None)
+        if replacement is not None:
+            assert os.path.commonpath([os.path.realpath(replacement), os.path.join(SD, "backups")]) == os.path.join(SD, "backups")
+            with open(replacement, "w") as fh:
+                fh.write("other backup\n")
         for key in ("pgdata", "objectdata"):
             name = "%s_%s" % (project, key)
             st["volumes"].setdefault(name, {"labels": {"com.docker.compose.project": project, "com.docker.compose.volume": key}})
@@ -202,6 +207,12 @@ def compose(args):
         if "--stop" not in rest and any(c["state"] == "running" for c in gone):
             fail("fake-docker: cannot remove a running container without --stop")
         st["containers"] = [c for c in st["containers"] if c not in gone]
+        done()
+    if sub == "down":
+        st["containers"] = [c for c in st["containers"] if c not in mine]
+        if "--volumes" in rest and not beh.get("leave_data_volumes"):
+            for key in ("pgdata", "objectdata"):
+                st["volumes"].pop(f"{project}_{key}", None)
         done()
     if sub == "up":
         for c in mine:
@@ -254,6 +265,8 @@ def pg(project, rest, env_file):
             if sys.stdin.read() != f"{password}\n{password}\n":
                 fail("restore did not pass the backend password twice on stdin")
             db["backend_password_set"] = True
+        elif "to_regclass('ai.chat_runs') IS NULL" in sql:
+            print("f")
         elif "json_build_object('runId'" in sql:
             if beh.get("restore_chat_scan_failure"):
                 fail("restore chat candidate scan fixture failed")
@@ -340,8 +353,22 @@ elif cmd == "volume":
             if all(match_label(v.get("labels", {}), f.partition("=")[2]) for f in filters):
                 print(name)
         done()
+    if argv[1] == "create":
+        take(args, "--driver")
+        labels = dict(label.split("=", 1) for label in take(args, "--label"))
+        st["volumes"].setdefault(args[0], {"labels": labels})
+        print(args[0])
+        done()
+    if argv[1] == "rm":
+        for name in args:
+            del st["volumes"][name]
+            print(name)
+        done()
     if argv[1] == "inspect":
-        take(args, "-f")
+        fmt = take(args, "-f")
+        if fmt and args[0] in st["volumes"]:
+            label = re.search(r'"([^"]+)"', fmt[0]).group(1)
+            print(st["volumes"][args[0]]["labels"].get(label, ""))
         done(0 if all(a in st["volumes"] for a in args) else 1)
 elif cmd == "network":
     args = argv[2:]

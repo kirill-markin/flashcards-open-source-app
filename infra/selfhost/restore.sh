@@ -85,12 +85,10 @@ for file in SHA256SUMS "${BACKUP_FILES[@]}"; do
   [[ "$(stat -c %u "$path")" == "$(id -u)" ]] || die "${file} is not owned by you"
   (((8#$(stat -c %a "$path") & 8#077) == 0)) || die "${file} is readable or writable by others; backups are 0600"
 done
-# SHA256SUMS must name every data file exactly once and nothing else.
-sums_names="$(sed -nE 's/^[0-9a-f]{64}  ([A-Za-z0-9._-]+)$/\1/p' "${BACKUP_DIR}/SHA256SUMS" | LC_ALL=C sort)"
-[[ "$(wc -l < "${BACKUP_DIR}/SHA256SUMS")" == "${#BACKUP_FILES[@]}" \
-  && "$sums_names" == "$(printf '%s\n' "${BACKUP_FILES[@]}" | LC_ALL=C sort)" ]] \
-  || die "SHA256SUMS does not list exactly the backup files"
-(cd "$BACKUP_DIR" && sha256sum --quiet --strict -c SHA256SUMS) || die "checksum verification failed"
+SOURCE_BACKUP_DIR="$BACKUP_DIR"
+snapshot_restore_backup "$SOURCE_BACKUP_DIR" SHA256SUMS "${BACKUP_FILES[@]}"
+BACKUP_DIR="$NB_RESTORE_BACKUP"
+verify_backup_checksums "$BACKUP_DIR" "${BACKUP_FILES[@]}"
 
 MANIFEST="${BACKUP_DIR}/manifest.env"
 [[ "$(env_get "$MANIFEST" format)" == "$BACKUP_FORMAT" ]] || die "unsupported backup format (expected ${BACKUP_FORMAT})"
@@ -130,24 +128,12 @@ parent="$(dirname "$INSTANCE_DIR")"
 require_private_dir "$parent"
 parent_real="$(cd "$parent" && pwd -P)"
 case "${parent_real}/" in
-  "${REPO_ROOT}/"* | "${BACKUP_DIR}/"*) die "the instance directory must be outside the source checkout and the backup" ;;
+  "${REPO_ROOT}/"* | "${SOURCE_BACKUP_DIR}/"*) die "the instance directory must be outside the source checkout and the backup" ;;
 esac
-# Every listing is captured first, so a failing Docker call aborts instead of reading as "none".
-label="label=com.docker.compose.project=${PROJECT}"
-found="$(D ps -aq --filter "$label")"
-[[ -z "$found" ]] || die "project ${PROJECT} already has containers"
-found="$(D volume ls -q --filter "$label")"
-[[ -z "$found" ]] || die "project ${PROJECT} already has volumes"
-found="$(D network ls -q --filter "$label")"
-[[ -z "$found" ]] || die "project ${PROJECT} already has networks"
-all_volumes="$(D volume ls -q)"
-for volume in pgdata objectdata; do
-  if grep -qxF "${PROJECT}_${volume}" <<<"$all_volumes"; then die "volume ${PROJECT}_${volume} already exists"; fi
-done
-all_networks="$(D network ls --format '{{.Name}}')"
-for network in "${!NB_NETWORK_INTERNAL[@]}"; do
-  if grep -qxF "${PROJECT}_${network}" <<<"$all_networks"; then die "network ${PROJECT}_${network} already exists"; fi
-done
+nb_lock_project D "$PROJECT" restore
+trap 'finish_restore "$?" true' EXIT
+nb_guard_restore D "$PROJECT" "$INSTANCE_DIR" restore
+require_empty_project D "$PROJECT" "${!NB_NETWORK_INTERNAL[@]}"
 
 # --- Instance directory ---------------------------------------------------------------------------
 echo "Creating ${INSTANCE_DIR}"
@@ -183,6 +169,7 @@ if [[ "$START" == true && "$NB_CONFIG_FILES" != *"/compose.gateway-bind.yml"* ]]
   die "internal: the restored gateway would publish the default ports"
 fi
 nb_check_binding
+nb_create_restore_gate D "$PROJECT" "$INSTANCE_DIR"
 
 # --- Volumes: new and empty -------------------------------------------------------------------------
 echo "Creating project ${PROJECT} data services (not started)"
@@ -216,62 +203,25 @@ echo "Object-store files match the backup ($(wc -l < "${BACKUP_DIR}/objectstore.
 echo "Restoring PostgreSQL"
 C start postgres
 wait_containers running 120 "$pg_container" || die "postgres did not become healthy"
-fresh="$(pg_query "$FRESH_DB_SQL")"
+fresh="$(pg_query C "$FRESH_DB_SQL")"
 [[ "$fresh" == "0|0|0|0" ]] || die "the new cluster is not pristine (schemas|public tables|roles|databases = ${fresh})"
 # The bootstrap owner already exists in the fresh cluster; every other role comes from the backup.
 grep -vx 'CREATE ROLE flashcards_owner;' "${BACKUP_DIR}/roles.sql" \
-  | pg_exec psql -h 127.0.0.1 -U flashcards_owner -d postgres -v ON_ERROR_STOP=1 -q
-pg_exec pg_restore -h 127.0.0.1 -U flashcards_owner -d flashcards --exit-on-error --single-transaction \
+  | pg_exec C psql -h 127.0.0.1 -U flashcards_owner -d postgres -v ON_ERROR_STOP=1 -q
+pg_exec C pg_restore -h 127.0.0.1 -U flashcards_owner -d flashcards --exit-on-error --single-transaction \
   < "${BACKUP_DIR}/database.dump"
 
 echo "Verifying restored rows"
-pg_query "$VERIFY_SQL" > "${INSTANCE_DIR}/restore-verify-counts.txt"
+pg_query C "$VERIFY_SQL" > "${INSTANCE_DIR}/restore-verify-counts.txt"
 if ! diff -u "${BACKUP_DIR}/verify-counts.txt" "${INSTANCE_DIR}/restore-verify-counts.txt"; then
   die "restored row counts differ from the backup; project ${PROJECT} is left as is for inspection"
 fi
 echo "Row counts match the backup."
 
-# Restored chat requests may already have reached the provider on the source.
-restored_chat_runs="$(pg_query "
-  SELECT json_build_object('runId', runs.run_id, 'userId', sessions.user_id, 'workspaceId', sessions.workspace_id)
-  FROM ai.chat_runs AS runs
-  JOIN ai.chat_sessions AS sessions USING (session_id)
-  WHERE runs.status IN ('queued', 'running')
-  ORDER BY runs.run_id;
-")" || die "could not find unfinished chat runs in restored project ${PROJECT}"
-if [[ -n "$restored_chat_runs" ]]; then
-  echo "Settling unfinished chat runs in restored project ${PROJECT}"
-  backend_password="$(cat "${INSTANCE_DIR}/secrets/db_backend_password")" \
-    || die "could not read db_backend_password for restored project ${PROJECT}"
-  [[ "$backend_password" =~ ^[0-9a-f]+$ ]] || die "restored db_backend_password must be nonempty hex"
-  # The role dump omits passwords. psql hashes this password locally before sending it to Postgres.
-  printf '%s\n' "$backend_password" "$backend_password" | pg_query '\password backend_app' \
-    || die "could not set backend_app password for restored project ${PROJECT}"
-  unset backend_password
-  printf '%s\n' "$restored_chat_runs" \
-    | C run --rm --no-deps -T --build backend backend node dist/entrypoints/restore-chat-runs.js \
-    || die "could not settle chat runs in restored project ${PROJECT}"
-fi
-
-# Before workers can lease again, remove the snapshot's dispatches (and dependent credentials).
-pg_query "$(cat <<'SQL'
-DO $$
-BEGIN
-  IF EXISTS (SELECT 1 FROM ai.chat_runs WHERE status IN ('queued', 'running')) THEN
-    RAISE EXCEPTION 'restored database still contains unfinished chat runs';
-  END IF;
-  IF pg_catalog.to_regclass('ai.chat_run_dispatches') IS NOT NULL THEN
-    DELETE FROM ai.chat_run_dispatches;
-  END IF;
-END
-$$;
-SQL
-)" >/dev/null || die "could not verify and clear the restored chat queue in project ${PROJECT}"
-
-rm "$RESTORE_MARKER"
+complete_restore D C "$INSTANCE_DIR" "$PROJECT"
 if [[ "$START" == true ]]; then
   echo "All checks passed; starting project ${PROJECT}"
-  C up -d --build
+  nb_instance_up up -d --build
   C ps
 else
   echo "Data restored and verified; only postgres is running. Review hosts, SMTP, AI and the gateway"

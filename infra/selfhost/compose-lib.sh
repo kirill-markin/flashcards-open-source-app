@@ -413,10 +413,15 @@ nb_remove_inactive_worker() {
   [[ " ${NB_COMPOSE_ARGS[*]} " != *" --profile ai "* ]] || return 0
   local ids
   ids="$(nb_docker ps -aq --filter "label=com.docker.compose.project=${NB_PROJECT}" \
-    --filter "label=com.docker.compose.service=worker" --filter "label=com.docker.compose.oneoff=False")"
+    --filter "label=com.docker.compose.service=worker" --filter "label=com.docker.compose.oneoff=False")" || return
   [[ -n "$ids" ]] || return 0
   echo "AI is off for project ${NB_PROJECT}: stopping and removing its chat worker" >&2
   nb_compose --profile ai rm --stop --force worker
+}
+
+nb_instance_up() {
+  nb_remove_inactive_worker || return
+  nb_compose "$@"
 }
 
 # The proxy network is the operator's: it must exist, not be this project's own, hold no container of

@@ -1,7 +1,7 @@
 # Back up, restore, and upgrade
 
-Run the commands from the repository root in Bash. Define this function in each
-shell where you run the procedures. Keep the Compose settings in
+Run the commands from the repository root in Bash. Define this function before
+verifying a restored attachment. Keep the Compose settings in
 `infra/selfhost/.env` and unset any matching shell exports.
 
 ```bash
@@ -14,26 +14,13 @@ selfhost_compose() {
 
 ## Back up
 
-Allow downtime. The backup stops writes before dumping the database and archiving
-the RustFS volume. PostgreSQL stays up for the dump.
+Allow downtime. The backup verifies project ownership and refuses to run during
+active migration, initialization, or one-off jobs. It stops writes and leaves
+PostgreSQL up for the dump. A completed backup has a `SHA256SUMS` file covering
+the database dump, roles, configuration, object archive, and verification files.
 
 ```bash
-(
-  set -e
-  umask 077
-  backup_dir=$(mktemp -d "$HOME/nibomo-backup.XXXXXXXX")
-  printf 'Backup directory: %s\n' "$backup_dir"
-  selfhost_compose stop gateway backend auth objectstore
-  selfhost_compose exec -T postgres pg_dump -U flashcards_owner -d flashcards -Fc \
-    > "$backup_dir/flashcards.dump"
-  selfhost_compose exec -T postgres pg_dumpall -U flashcards_owner --roles-only --no-role-passwords \
-    > "$backup_dir/roles.sql"
-  docker volume inspect nibomo-selfhost_objectdata >/dev/null
-  docker run --rm --network none --mount type=volume,src=nibomo-selfhost_objectdata,dst=/data,readonly \
-    alpine:3 tar -C /data -czf - . > "$backup_dir/objectdata.tar.gz"
-  tar -C infra/selfhost -czf "$backup_dir/config.tar.gz" .env secrets
-  git rev-parse HEAD > "$backup_dir/revision"
-)
+bash infra/selfhost/checkout-backup.sh "$HOME"
 ```
 
 Keep the files together in protected off-server storage. The config archive
@@ -43,51 +30,39 @@ taking the final backup.
 
 ## Move to a replacement host
 
-Have clients finish syncing. Take a final backup and keep the original server's
-gateway, backend, auth, and object store stopped through cutover. Otherwise
-clients with cached DNS can still write to the original database.
+Have clients finish syncing. Take a final backup and leave the services it
+stopped offline through cutover. Clients with cached DNS can still reach the
+original host.
 
 ## Restore the backup
 
-Use a fresh checkout at the revision in `revision` on a replacement host with
-an empty Docker installation. Use the same domain to preserve client URLs.
+Use a fresh checkout on a replacement host with an empty Docker installation.
+Use the revision in `revision` or a newer revision with this restore procedure.
+Use the same domain to preserve client URLs.
 Replace `/path/to/nibomo-backup` with the absolute path to the copied backup.
 Keep the original host stopped and retain its volumes for recovery. For an
 older backup, read [Recover from an older backup](#recover-from-an-older-backup)
 before reconnecting devices.
 
 ```bash
-(
-  set -euo pipefail
-  umask 077
-  backup_dir=/path/to/nibomo-backup
-  if docker volume inspect nibomo-selfhost_pgdata >/dev/null 2>&1 ||
-     docker volume inspect nibomo-selfhost_objectdata >/dev/null 2>&1; then
-    printf 'Restore requires a target without existing Nibomo data volumes.\n' >&2
-    exit 1
-  fi
-  test ! -e infra/selfhost/.env
-  test ! -e infra/selfhost/secrets
-  tar -C infra/selfhost -xzpf "$backup_dir/config.tar.gz"
-  sh infra/selfhost/setup.sh --check
-  selfhost_compose create postgres objectstore
-  selfhost_compose up --wait --wait-timeout 180 postgres
-  sed '/^CREATE ROLE flashcards_owner;$/d' "$backup_dir/roles.sql" |
-    selfhost_compose exec -T postgres psql -U flashcards_owner -d postgres -v ON_ERROR_STOP=1
-  selfhost_compose exec -T postgres pg_restore -U flashcards_owner -d postgres \
-    --clean --if-exists --create --exit-on-error \
-    < "$backup_dir/flashcards.dump"
-  docker volume inspect nibomo-selfhost_objectdata >/dev/null
-  docker run --rm -i --network none --mount type=volume,src=nibomo-selfhost_objectdata,dst=/data \
-    alpine:3 tar -C /data -xzpf - < "$backup_dir/objectdata.tar.gz"
-)
+bash infra/selfhost/checkout-restore.sh /path/to/nibomo-backup
 ```
 
-PostgreSQL creates `flashcards_owner` when the empty volume starts. The role dump
-supplies the other roles. The restore replaces the empty database and restores
-its privileges and settings. Startup reapplies the app role passwords from the
-saved secrets. If the restore fails partway through, keep that stack offline
-and retry on an empty target.
+Restore copies the backup into a private temporary directory and checks its
+hashes before changing the target. Ensure the temporary filesystem has room
+for the backup, or set `TMPDIR` to a directory on a larger filesystem.
+Restore uses that copy to import roles, the database, and object files,
+compares the restored row counts and object hashes, and settles unfinished AI
+runs before clearing the guard.
+The restore leaves only PostgreSQL running. Startup reapplies the app role
+passwords from the saved secrets.
+
+For a trusted historical checkout backup created without `SHA256SUMS` or the two
+verification files, pass `--allow-unverified-legacy` to the same command. Keep
+that backup's original dump, roles, config, object archive, and revision together.
+This path can check archive structure and successful import. The source hashes
+and row counts are unavailable, so verify sign-in, sync, and attachments after
+startup before sending clients to the replacement host.
 
 After a successful restore, point DNS at the replacement host and run
 `make selfhost-up`. Leave the original stack stopped.
@@ -100,6 +75,38 @@ Run the [attachment check](#verify-a-restored-attachment) on the replacement hos
 - **Guests**. Keep the original installation or browser profile so it retains
   the credential for that workspace. From there, edit a card, submit a review,
   and confirm sync completes.
+
+## Discard a partial restore
+
+Run the matching command from the source checkout. The command confirms the
+restore guard belongs to that configuration and removes the project's containers
+and volumes before clearing the guard. Use the same Docker context or `DOCKER_HOST`
+for checkout mode, or the original instance `.env` and network overlay for instance
+mode.
+
+```bash
+bash infra/selfhost/compose.sh --checkout discard-restore
+bash infra/selfhost/compose.sh /absolute/instance-dir discard-restore
+```
+
+The failed checkout or instance still contains credentials. Keep it private and
+retry with a fresh checkout or instance directory. If restore stopped before it
+could create the Docker restore guard, only the local configuration was written.
+After confirming no restore is running, move the incomplete local configuration
+aside before retrying.
+
+### Clear an interrupted operation lock
+
+Startup, backup, restore, discard, and other supported commands that change the
+Docker project share a volume lock per project on the selected daemon. Wait for the active
+operation to finish. If an interruption left `<project>_operator-lock` behind,
+inspect it on that daemon and verify with every operator who uses it that the
+operation and its Docker commands have stopped. Then remove only the lock with
+`docker volume rm <project>_operator-lock` on that same endpoint. For an instance,
+use `docker --host unix:///path/to/socket volume inspect` or `volume rm` with the
+socket from its `.env` (default `unix:///var/run/docker.sock`). A separate restore
+guard remains until a successful restore or discard. Avoid direct Compose
+mutations and Docker volume pruning during operator operations.
 
 ## Verify a restored attachment
 

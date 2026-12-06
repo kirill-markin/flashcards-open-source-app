@@ -42,6 +42,8 @@ nb_check_shell_env
 odd="$(find "${INSTANCE_DIR}/secrets" -mindepth 1 ! -type f | head -n 5)"
 [[ -z "$odd" ]] || die "secrets/ may hold only regular files; found: ${odd}"
 nb_resolve_instance "$INSTANCE_DIR"
+nb_lock_project nb_docker "$NB_PROJECT" backup
+nb_guard_restore nb_docker "$NB_PROJECT" "$NB_INSTANCE_DIR" backup
 nb_check_binding
 PROJECT="$NB_PROJECT"
 
@@ -52,21 +54,12 @@ case "${BACKUP_PARENT}/" in
   "${REPO_ROOT}/"* | "${INSTANCE_REAL}/secrets/"*) die "backups must not be written inside the source checkout or secrets/" ;;
 esac
 # --- Inventory: decide everything before touching any service -------------------------------------
-inventory="$(D ps -a --filter "label=com.docker.compose.project=${PROJECT}" \
-  --format '{{.ID}}|{{.Label "com.docker.compose.service"}}|{{.State}}|{{.Label "com.docker.compose.oneoff"}}')"
+inventory="$(backup_running_services D "$PROJECT")"
 declare -A service_ids=()
 pg_id="" os_id=""
-while IFS='|' read -r id service state oneoff; do
+while IFS='|' read -r id service; do
   [[ -n "$id" ]] || continue
-  [[ "$service" =~ ^[a-z0-9][a-z0-9_.-]*$ ]] || die "container ${id} has an invalid service label"
-  case "$state" in
-    running | exited | created) ;;
-    *) die "container ${id} (${service}) is ${state}; resolve it before a backup" ;;
-  esac
-  [[ "$state" == running ]] || continue
-  [[ "$oneoff" != True ]] || die "one-off container ${id} (${service}) is running; wait for it or stop it first"
   case "$service" in
-    migrate | objectstore-init) die "job ${service} is running; wait for it to finish" ;;
     postgres)
       [[ -z "$pg_id" ]] || die "more than one postgres container is running"
       pg_id="$id"
@@ -145,12 +138,9 @@ on_exit() {
     echo "ERROR: backup failed; incomplete ${WORK_DIR} is kept for inspection (it holds secrets; delete it when done)" >&2
     [[ "$status" != 0 ]] || status=1
   fi
-  exit "$status"
+  nb_finish_project_lock "$status"
 }
 trap on_exit EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'exit 129' HUP
 
 # --- Quiesce --------------------------------------------------------------------------------------
 if [[ ${#quiesce[@]} -gt 0 ]]; then
@@ -167,28 +157,28 @@ running_now="$(D ps --filter "label=com.docker.compose.project=${PROJECT}" --fil
 echo "Waiting for PostgreSQL client sessions to end"
 clients=""
 for _ in $(seq 1 "$(bounded 30)"); do
-  clients="$(pg_query "$PG_CLIENTS_SQL")"
+  clients="$(pg_query C "$PG_CLIENTS_SQL")"
   [[ "$clients" == 0 ]] && break
   sleep 1
 done
 if [[ "$clients" != 0 ]]; then
   echo "Sessions still connected:" >&2
-  pg_query "$PG_CLIENTS_DETAIL_SQL" >&2 || true
+  pg_query C "$PG_CLIENTS_DETAIL_SQL" >&2 || true
   die "${clients} PostgreSQL client session(s) remain after quiescing; an unknown writer is connected"
 fi
 
 # --- Database -------------------------------------------------------------------------------------
 echo "Dumping PostgreSQL"
-pg_query "$VERIFY_SQL" > "${WORK_DIR}/verify-counts.txt"
-pg_exec pg_dumpall -h 127.0.0.1 -U flashcards_owner --roles-only --no-role-passwords > "${WORK_DIR}/roles.sql"
-pg_exec pg_dump -h 127.0.0.1 -U flashcards_owner -d flashcards --format=custom > "${WORK_DIR}/database.dump"
-pg_query "$VERIFY_SQL" > "${WORK_DIR}/verify-counts.after"
+pg_query C "$VERIFY_SQL" > "${WORK_DIR}/verify-counts.txt"
+pg_exec C pg_dumpall -h 127.0.0.1 -U flashcards_owner --roles-only --no-role-passwords > "${WORK_DIR}/roles.sql"
+pg_exec C pg_dump -h 127.0.0.1 -U flashcards_owner -d flashcards --format=custom > "${WORK_DIR}/database.dump"
+pg_query C "$VERIFY_SQL" > "${WORK_DIR}/verify-counts.after"
 cmp -s "${WORK_DIR}/verify-counts.txt" "${WORK_DIR}/verify-counts.after" \
   || die "row counts changed during the dump; something is still writing"
 rm -f "${WORK_DIR}/verify-counts.after"
-[[ "$(pg_query "$PG_CLIENTS_SQL")" == 0 ]] || die "a PostgreSQL client connected during the dump"
+[[ "$(pg_query C "$PG_CLIENTS_SQL")" == 0 ]] || die "a PostgreSQL client connected during the dump"
 C exec -T postgres pg_restore -l < "${WORK_DIR}/database.dump" > /dev/null || die "the database dump is not readable by pg_restore"
-pg_server_version="$(pg_query 'SHOW server_version')"
+pg_server_version="$(pg_query C 'SHOW server_version')"
 latest_migration="$(latest_migration_in_counts "${WORK_DIR}/verify-counts.txt")"
 [[ "$latest_migration" =~ ^[A-Za-z0-9._-]+\.sql$ ]] || die "unexpected latest migration ${latest_migration}"
 
@@ -258,7 +248,7 @@ image_tag="$(env_get "${INSTANCE_DIR}/.env" NIBOMO_IMAGE_TAG)"
 chmod 0600 "${WORK_DIR}"/*
 
 # --- Self-check before the backup is published ----------------------------------------------------
-(cd "$WORK_DIR" && sha256sum --quiet --strict -c SHA256SUMS) || die "checksum self-check failed"
+verify_backup_checksums "$WORK_DIR" "${BACKUP_FILES[@]}"
 validate_tar_members "${WORK_DIR}/instance.tar" instance
 validate_tar_members "${WORK_DIR}/objectstore.tar" objectstore
 [[ -s "${WORK_DIR}/database.dump" && -s "${WORK_DIR}/roles.sql" && -s "${WORK_DIR}/verify-counts.txt" ]] \

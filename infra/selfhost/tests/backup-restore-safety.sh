@@ -144,6 +144,23 @@ expect "compose: Docker receives normalized funding settings and no caller overr
   jq -se 'length > 0 and all(.[]; .env | (index(\"NIBOMO_AI_PROVIDER\") != null) and (index(\"OPENAI_API_KEY\") != null)
     and all(.[]; . == \"NIBOMO_AI_PROVIDER\" or (test(\"^(NIBOMO_|COMPOSE_|PLANTED_|DOCKER_CONTEXT|DOCKER_CONFIG)\") | not)))' '$T/calls.log' >/dev/null"
 
+: > "$T/calls.log"
+run compose.sh "$INST" --ansi never config
+expect "compose: a command must come before Compose options" \
+  refused_without "command immediately after the instance directory" 'true'
+run compose.sh "$INST" config --file=example.yml
+expect "compose: bound files cannot be replaced by command arguments" \
+  refused_without "project and configuration come from the instance directory" 'true'
+run compose.sh "$INST" config --project-name=other
+expect "compose: a command cannot select a different project" \
+  refused_without "project and configuration come from the instance directory" 'true'
+run compose.sh "$INST" config -pother
+expect "compose: short options cannot select a different project" \
+  refused_without "project and configuration come from the instance directory" 'true'
+run compose.sh "$INST" config --format -- --file=example.yml
+expect "compose: an earlier option cannot hide a binding argument" \
+  refused_without "project and configuration come from the instance directory" 'true'
+
 for bad_env in NIBOMO_INSTANCE_DIR=/elsewhere COMPOSE_PROFILES=ai COMPOSE_FILE=/x.yml DOCKER_CONTEXT=remote DOCKER_CONFIG=/tmp NIBOMO_IMAGE_TAG=other; do
   new_case
   run compose.sh "$bad_env" "$INST" ps
@@ -236,17 +253,17 @@ expect "compose: ... another project's worker is untouched and never addressed" 
 new_case
 run compose.sh "$INST" ps
 expect "compose: AI off, commands other than 'up' leave the worker alone" bash -c "
-  [[ $RC == 0 ]] && ! jq -e 'select(.argv|index(\"rm\"))' '$T/calls.log' >/dev/null && [[ \$(jq -r '.containers[]|select(.project==\"nbsrc\" and .service==\"worker\").state' '$T/state.json') == running ]]"
+  [[ $RC == 0 ]] && ! jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"rm\")))' '$T/calls.log' >/dev/null && [[ \$(jq -r '.containers[]|select(.project==\"nbsrc\" and .service==\"worker\").state' '$T/state.json') == running ]]"
 new_case
 set_state '.containers |= map(select(.service != "worker"))'
 run compose.sh "$INST" up -d
 expect "compose: AI off without a worker container makes no rm call" bash -c "
-  [[ $RC == 0 ]] && ! jq -e 'select(.argv|index(\"rm\"))' '$T/calls.log' >/dev/null"
+  [[ $RC == 0 ]] && ! jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"rm\")))' '$T/calls.log' >/dev/null"
 new_case
 sed -i 's/^NIBOMO_AI_PROVIDER=none$/NIBOMO_AI_PROVIDER=openai/' "$INST/.env"; printf 'OPENAI_API_KEY=%s-openai\n' "$SECRET_VALUE" >> "$INST/.env"
 run compose.sh "$INST" up -d
 expect "compose: AI on keeps the worker and runs 'up' with the ai profile" bash -c "
-  [[ $RC == 0 ]] && ! jq -e 'select(.argv|index(\"rm\"))' '$T/calls.log' >/dev/null \
+  [[ $RC == 0 ]] && ! jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"rm\")))' '$T/calls.log' >/dev/null \
   && jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"up\"))) | .argv | index(\"--profile\")' '$T/calls.log' >/dev/null \
   && ! grep -q '$SECRET_VALUE' '$T/calls.log' '$T/out'"
 
@@ -520,10 +537,19 @@ expect "restore: source project untouched (no stop/start/exec against nbsrc)" ba
   ! jq -e 'select(.argv[0]==\"compose\" and .argv[2]==\"nbsrc\")' '$T/calls.log' >/dev/null"
 expect "restore: no secret value in Docker arguments or output" bash -c "! grep -q '$SECRET_VALUE' '$T/calls.log' '$T/out'"
 
+restore_case
+mkdir "$T/tmp"
+set_state ".behavior.replace_source_dump = \"$BK/database.dump\""
+run restore.sh "TMPDIR=$T/tmp" "$BK" "$NEW" nbnew --docker-host "$SOCK"
+expect "restore: the imported dump stays fixed when the input directory changes" bash -c "
+  [[ $RC == 0 ]] && grep -q 'other backup' '$BK/database.dump' \
+  && grep -q 'Row counts match the backup' '$T/out' && [[ -z \$(ls -A '$T/tmp') ]]"
+
 restore_chat_case
 run restore.sh "$BK" "$NEW" nbnew --docker-host "$SOCK"
 expect "restore: stopped handoff sets only the backend password and settles only the restored queue" bash -c "
   [[ $RC == 0 && ! -e '$NEW/.restore-incomplete' ]] \
+  && jq -e '.volumes | has(\"nbnew_restore-incomplete\") | not' '$T/state.json' \
   && jq -e '.db.nbnew | .backend_password_set and .chat_runs == [] and .dispatches == []' '$T/state.json' \
   && jq -e '.db.nbsrc.chat_runs[0].runId == \"source-run\"' '$T/state.json' \
   && [[ \$(jq -r '[.containers[]|select(.project==\"nbnew\" and .state==\"running\").service]|join(\",\")' '$T/state.json') == postgres ]] \
@@ -557,8 +583,8 @@ expect "restore: unfinished runs after maintenance fail verification and block s
 expect_startup_refused() {
   : > "$T/calls.log"
   run compose.sh "$NEW" "$@"
-  expect "restore: incomplete restore refuses Compose $* before Docker" refused "restore is incomplete"
-  expect "restore: refused Compose $* makes no Docker calls" no_docker_calls
+  expect "restore: incomplete restore refuses Compose $* before a Compose call" \
+    refused_without "restore is incomplete" '.argv[0]=="compose"'
 }
 expect_startup_refused up -d --build
 expect_startup_refused start worker
@@ -568,12 +594,33 @@ expect_startup_refused watch
 run compose.sh "$NEW" ps -a
 expect "restore: incomplete restore permits inspection" bash -c "
   [[ $RC == 0 ]] && jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"ps\")))' '$T/calls.log' >/dev/null"
+set_state '.containers |= map(select(.project != "nbnew")) | del(.networks.nbnew_database, .networks.nbnew_storage)'
+OTHER="$T/other"
+mkdir "$OTHER"
+cp -R "$NEW/secrets" "$OTHER/"
+sed "s|^NIBOMO_INSTANCE_DIR=.*|NIBOMO_INSTANCE_DIR=$OTHER|" "$NEW/.env" > "$OTHER/.env"
+: > "$T/calls.log"
+run compose.sh "$OTHER" up -d
+expect "restore: the project guard still refuses startup from a different instance after down" \
+  refused_without "restore is incomplete for project nbnew" '.argv[0]=="compose"'
+: > "$T/calls.log"
+run compose.sh "$OTHER" down --volumes
+expect "restore: a different instance cannot discard the guarded data volumes" \
+  refused_without "restore is incomplete for project nbnew" '.argv[0]=="compose"'
 run restore.sh "$BK" "$NEW" nbnew --docker-host "$SOCK"
 expect "restore: retry refuses existing partial output and preserves the guard" refused "already exists; restore needs a new instance directory"
 expect "restore: refused retry leaves the guard in place" test -f "$NEW/.restore-incomplete"
-run compose.sh "$NEW" down --volumes
-expect "restore: incomplete restore permits cleanup" bash -c "
-  [[ $RC == 0 ]] && jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"down\")) and (.argv|index(\"--volumes\")))' '$T/calls.log' >/dev/null"
+set_state '.behavior.leave_data_volumes = true'
+run compose.sh "$NEW" discard-restore
+expect "discard: remaining volumes preserve both guards" bash -c "
+  [[ $RC != 0 && -f '$NEW/.restore-incomplete' ]] && grep -q 'volume nbnew_pgdata still exists' '$T/out' \
+  && jq -e '.volumes | has(\"nbnew_restore-incomplete\")' '$T/state.json' >/dev/null"
+set_state '.behavior.leave_data_volumes = false'
+run compose.sh "$NEW" discard-restore
+expect "discard: owning instance removes data before the guard through its resolved endpoint" bash -c "
+  [[ $RC == 0 && ! -e '$NEW/.restore-incomplete' ]] \
+  && jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"down\")) and (.argv|index(\"--volumes\")) and .docker_host==\"$SOCK\")' '$T/calls.log' >/dev/null \
+  && jq -e '.volumes | has(\"nbnew_restore-incomplete\") or has(\"nbnew_operator-lock\") or has(\"nbnew_pgdata\") or has(\"nbnew_objectdata\") | not' '$T/state.json' >/dev/null"
 
 restore_refused() { # <name> <message> [extra restore args]
   local name="$1" msg="$2"; shift 2
@@ -586,6 +633,8 @@ restore_refused "project with containers" "already has containers"
 restore_case; set_state '.volumes.nbnew_pgdata = {"labels": {}}'; restore_refused "unlabelled volume with the project's name" "volume nbnew_pgdata already exists"
 restore_case; set_state '.networks.nbnew_database = {"labels": {}, "internal": true, "subnets": []}'; restore_refused "network with the project's name" "network nbnew_database already exists"
 restore_case; echo x >> "$BK/database.dump"; restore_refused "tampered file" "checksum verification failed"
+restore_case; printf 'incomplete-trailing-line' >> "$BK/SHA256SUMS"
+restore_refused "SHA256SUMS with a malformed trailing line" "does not list exactly"
 restore_case; ( umask 077; echo x > "$BK/extra.txt" ); restore_refused "unexpected extra file" "must contain exactly"
 restore_case; sed -i '/roles.sql/d' "$BK/SHA256SUMS"; restore_refused "SHA256SUMS missing an entry" "does not list exactly"
 restore_case; chmod 0644 "$BK/roles.sql"; restore_refused "group/world-readable backup file" "readable or writable by others"

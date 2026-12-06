@@ -74,6 +74,7 @@ temp/
 !/apps/android/docs/media/**/*.json
 !/apps/android/docs/media/**/*.html
 
-# Standalone host credentials
+# Standalone checkout state
 /infra/selfhost/.env
 /infra/selfhost/secrets/
+/infra/selfhost/.restore-incomplete

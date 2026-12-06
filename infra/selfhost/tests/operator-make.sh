@@ -3,7 +3,7 @@
 # Synthetic test of the root Makefile's selfhost-* targets and the deployment-root Makefile that
 # selfhost-setup installs. It runs real `make` commands against a throwaway copy of the checkout
 # whose setup.sh/compose.sh are recording fakes (the setup case uses the real setup.sh), with a
-# `docker` on PATH that fails if called. No Docker daemon, live instance or secret is touched.
+# fake Docker CLI. No Docker daemon, live instance or secret is touched.
 #
 #   bash infra/selfhost/tests/operator-make.sh <absolute empty scratch directory>
 set -uo pipefail
@@ -44,6 +44,7 @@ make_checkout() {
   mkdir -p "$dst/infra/selfhost"
   cp "$REPO/Makefile" "$dst/Makefile"
   cp "$REPO/infra/selfhost/Makefile.deployment" "$dst/infra/selfhost/"
+  cp "$REPO/infra/selfhost/project-safety.sh" "$dst/infra/selfhost/"
   fake_script "$dst/infra/selfhost/compose.sh"
   if [[ -n "$real_setup" ]]; then
     cp "$REPO/infra/selfhost/setup.sh" "$REPO/infra/selfhost/compose-lib.sh" "$REPO/infra/selfhost/env.example" "$dst/infra/selfhost/"
@@ -131,13 +132,24 @@ CB="$WORK/cbin"; mkdir -p "$CB"
 cat > "$CB/docker" <<EOF
 #!/bin/sh
 echo "docker \$*" >> '$WORK/cdocker.log'
-if [ "\$1" = ps ]; then cat '$WORK/owners'; fi
-exit 0
+case "\$1 \${2:-}" in
+  'volume create')
+    if [ ! -e '$WORK/token' ]; then printf '%s\n' "\${6#*=}" > '$WORK/token'; fi ;;
+  'volume inspect') cat '$WORK/token' ;;
+  'volume rm') rm '$WORK/token' ;;
+  ps\ *) cat '$WORK/owners' ;;
+esac
 EOF
 chmod 0755 "$CB/docker"
 CS="$D/sourc/infra/selfhost"
-cdocker() { : > "$WORK/cdocker.log"; printf '%s\n' "$@" > "$WORK/owners"; }
-crun() { (cd "$D" && PATH="$CB:$PATH" make "$@") > "$WORK/out" 2>&1; rc=$?; }
+cp "$REPO/infra/selfhost/"{compose.sh,checkout-lib.sh} "$CS/"
+touch "$CS/env.example" "$CS/.env"
+cdocker() {
+  : > "$WORK/cdocker.log"
+  : > "$WORK/owners"
+  if [[ -n "$1" ]]; then printf 'aaaa11|%s\n' "$1" > "$WORK/owners"; fi
+}
+crun() { (cd "$D" && PATH="$CB:$PATH" DOCKER_HOST=unix:///fake.sock make "$@") > "$WORK/out" 2>&1; rc=$?; }
 reset; cdocker "/opt/docker/containers/nibomo/.env"; crun -f sourc/Makefile selfhost-up
 check "checkout up refuses a project created from an instance .env, before any compose call" \
   bash -c '[[ $0 == 2 ]] && grep -q "was created with env file /opt/docker/containers/nibomo/.env" "$1" && ! grep -q "docker compose" "$2"' \
@@ -150,8 +162,38 @@ check "checkout up on its own project: AI off removes only its worker, then up" 
   [[ $0 == 0 ]] && grep -q "^docker ps -a --filter label=com.docker.compose.project=nibomo-selfhost " "$1" \
   && [[ "$(grep "docker compose" "$1" | sed -E "s/.* (rm|up) .*/\1/")" == "$(printf "rm\nup")" ]] \
   && grep -q "docker compose --project-name nibomo-selfhost .* rm --stop --force worker$" "$1"' "$rc" "$WORK/cdocker.log"
+reset; cdocker ""
+(
+  export NIBOMO_STANDALONE_GUEST_CHAT_ENABLED=true
+  export NIBOMO_STANDALONE_GUEST_CHAT_MONTHLY_MESSAGES=10
+  export NIBOMO_STANDALONE_GUEST_CHAT_SHARED_DAILY_MESSAGES=20
+  cd "$D" && PATH="$CB:$PATH" DOCKER_HOST=unix:///fake.sock make -f sourc/Makefile selfhost-up
+) > "$WORK/out" 2>&1; rc=$?
+check "checkout ignores guest limits exported by the caller" bash -c '
+  [[ $0 == 0 ]] && grep -q "docker compose.* up " "$1" && ! grep -q "NIBOMO_STANDALONE_GUEST_CHAT_" "$2"
+' "$rc" "$WORK/cdocker.log" "$ENVLOG"
+
 reset; cdocker ""; crun -f sourc/Makefile selfhost-down
 check "checkout down with no containers proceeds" bash -c '[[ $0 == 0 ]] && grep -q "docker compose --project-name nibomo-selfhost .* down" "$1"' "$rc" "$WORK/cdocker.log"
+reset; cdocker ""; touch "$CS/.restore-incomplete"; crun -f sourc/Makefile selfhost-up
+check "checkout up refuses an incomplete restore before setup or Compose" bash -c '
+  [[ $0 == 2 && ! -s $2 ]] && ! grep -q "docker compose" "$3" && grep -q "restore is incomplete" "$1"
+' "$rc" "$WORK/out" "$LOG" "$WORK/cdocker.log"
+rm "$CS/.restore-incomplete"
+
+alias_dir="$D/symlink with spaces"
+ln -s "$CS" "$alias_dir"
+reset; cdocker "$alias_dir/env.example,$CS/.env"; crun -f sourc/Makefile selfhost-down
+check "checkout uses the two canonical label paths, including a symlink with spaces" test "$rc" = 0
+reset; cdocker "$CS/.env,$CS/env.example"; crun -f sourc/Makefile selfhost-down
+check "checkout refuses the same files in the wrong order" test "$rc" = 2
+reset; cdocker "$CS/env.example,$CS/.env,$CS/.env"; crun -f sourc/Makefile selfhost-down
+check "checkout refuses an extra env-file label path" test "$rc" = 2
+reset; cdocker ""; printf 'another-operation\n' > "$WORK/token"; crun -f sourc/Makefile selfhost-up
+check "checkout refuses a held daemon lock before inventory or Compose" bash -c '
+  [[ $0 == 2 && $(cat "$1") == another-operation ]] && ! grep -Eq "docker (ps|compose)" "$2"
+' "$rc" "$WORK/token" "$WORK/cdocker.log"
+rm "$WORK/token"
 
 run "$D/sourc" -n
 check "bare make still prints the upstream dev 'up' recipe" grep -qx 'docker compose -f infra/docker/compose.yml up -d --build' "$WORK/out"
@@ -162,18 +204,15 @@ if [[ -n "$upstream" ]]; then
   check "upstream targets unchanged versus HEAD" cmp -s "$WORK/a" "$WORK/b"
 fi
 
-# Instance mode reaches Docker only through compose.sh; checkout mode (project nibomo-selfhost) calls
-# docker compose itself, always bound to that project, plus one read-only owner listing.
+# Normal operator targets use compose.sh. The disposable smoke project uses Compose directly.
 section="$(sed -n '/^# --- Standalone self-hosting/,$p' "$REPO/Makefile" | grep -v "^\s*#\|^\s*@echo")"
 deployment="$(grep -v "^\s*#" "$REPO/infra/selfhost/Makefile.deployment")"
 check "deployment-root Makefile has no docker/prune/down/force/env include" \
   bash -c '! grep -Eiq "docker|prune|[^a-z-]down|--force|-v |include|sinclude|export NIBOMO|\.env\b[^\"]*=" <<<"$0"' "$deployment"
 check "selfhost Make code has no prune/run/system/volume/network docker call, include or .env export" \
   bash -c '! grep -Eiq "docker (run|rm|system|volume|network|image|exec)|prune|include|sinclude|export NIBOMO|\.env\b[^\"]*=" <<<"$0"' "$section"
-check "every docker compose call is bound to the checkout project (\$(SELFHOST_COMPOSE))" \
+check "the direct Docker Compose calls use the disposable smoke project" \
   bash -c '[[ -z "$(grep -o "docker compose [^ ]*" <<<"$0" | grep -v "docker compose \$(SELFHOST_COMPOSE)")" ]] && grep -q "docker compose" <<<"$0"' "$section"
-check "--force appears only as the checkout worker removal; volumes are dropped only by checkout down -v" \
-  bash -c '[[ "$(grep -o -- "[a-z-]* --force [a-z]*" <<<"$0")" == "--stop --force worker" ]] && [[ "$(grep -c -- "down" <<<"$0")" -le 4 ]] && ! grep -q -- "down -v\|--volumes" <<<"$0"' "$section"
 
 # --- selfhost-setup with the real setup.sh and the deployment-root Makefile ---------------------
 R="$WORK/root"
