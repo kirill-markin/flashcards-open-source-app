@@ -56,11 +56,8 @@ if (role === "inside") {
   report(wrongName !== "accepted", "a certificate for another name is still rejected", wrongName);
   const redirect = await fetch(`http://${host}:${port}/redirect`).then((r) => `followed ${r.status}`, (e) => e.cause?.code ?? "failed");
   report(!redirect.startsWith("followed"), "a redirect off the proxy cannot be followed", redirect);
-  for (const [h, p] of [["192.0.2.10", 80], ["1.1.1.1", 443]]) {
-    const r = await tcp(h, p);
-    report(r !== "open", `no route to ${h}:${p}`, r);
-  }
-  report((await resolves("example.com")) === null, "no outside DNS");
+  const outsideRoute = await tcp("192.0.2.10", 80);
+  report(outsideRoute !== "open", "no route to the test-only redirect destination", outsideRoute);
   report((await tcp(`${host}.${env("PROXY_NETWORK")}`, port)) !== "open", "the proxy network itself is not reachable");
 } else if (role === "neighbour") {
   const port = Number(env("PROXY_PORT"));

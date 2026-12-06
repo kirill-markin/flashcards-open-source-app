@@ -140,8 +140,9 @@ run compose.sh "$INST" ps
 expect "compose: positive call uses exact project, env file, file list and endpoint" bash -c "
   [[ $RC == 0 ]] && jq -e --arg h '$SOCK' --arg e '$INST/.env' --arg f '$SELFHOST/compose.yml' --arg b '$SELFHOST/compose.gateway-bind.yml' \
     'select(.argv[0]==\"compose\") | .docker_host==\$h and .argv[1:9]==[\"-p\",\"nbsrc\",\"--env-file\",\$e,\"-f\",\$f,\"-f\",\$b] and .argv[9]==\"ps\"' '$T/calls.log' >/dev/null"
-expect "compose: Docker runs with a scrubbed environment (no NIBOMO_/COMPOSE_/planted vars)" bash -c "
-  ! jq -r '.env[]' '$T/calls.log' | grep -qE '^(NIBOMO_|COMPOSE_|PLANTED_|DOCKER_CONTEXT|DOCKER_CONFIG)'"
+expect "compose: Docker receives normalized funding settings and no caller overrides" bash -c "
+  jq -se 'length > 0 and all(.[]; .env | (index(\"NIBOMO_AI_PROVIDER\") != null) and (index(\"OPENAI_API_KEY\") != null)
+    and all(.[]; . == \"NIBOMO_AI_PROVIDER\" or (test(\"^(NIBOMO_|COMPOSE_|PLANTED_|DOCKER_CONTEXT|DOCKER_CONFIG)\") | not)))' '$T/calls.log' >/dev/null"
 
 for bad_env in NIBOMO_INSTANCE_DIR=/elsewhere COMPOSE_PROFILES=ai COMPOSE_FILE=/x.yml DOCKER_CONTEXT=remote DOCKER_CONFIG=/tmp NIBOMO_IMAGE_TAG=other; do
   new_case

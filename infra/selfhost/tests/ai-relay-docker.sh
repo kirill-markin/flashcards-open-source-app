@@ -51,12 +51,14 @@ echo "fixture project ${P}"
 
 # --- synthetic instance -----------------------------------------------------------------------------
 bash "${SELFHOST}/setup.sh" "$I" > "$WORK/setup.out" 2>&1 || { cat "$WORK/setup.out"; exit 1; }
-chmod 0644 "$I/secrets/openai_api_key"; printf '%s\n' "$SYNTHETIC_KEY" > "$I/secrets/openai_api_key"
+docker_host="${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host}}')}"
+[[ "$docker_host" == unix:///* && -S "${docker_host#unix://}" ]] \
+  || { echo "relay fixture needs a local Docker Unix socket" >&2; exit 2; }
 set_env() { grep -v "^${1%%=*}=" "$I/.env" > "$I/.env.tmp"; printf '%s\n' "$1" >> "$I/.env.tmp"; mv "$I/.env.tmp" "$I/.env"; }
-for kv in NIBOMO_COMPOSE_PROJECT="$P" NIBOMO_IMAGE_TAG=fixture NIBOMO_AI_PROVIDER=openai \
-    NIBOMO_BASE_DOMAIN=study.example.test NIBOMO_APP_HOST=app.study.example.test NIBOMO_API_HOST=api.study.example.test \
-    NIBOMO_AUTH_HOST=auth.study.example.test NIBOMO_MCP_HOST=mcp.study.example.test NIBOMO_MEDIA_HOST=media.study.example.test \
-    NIBOMO_ALLOWED_EMAIL_DOMAINS=example.test NIBOMO_AI_PROXY_BASE_URL=http://fxproxy:8317/v1 NIBOMO_AI_PROXY_NETWORK="$PROXY_NET"; do
+for kv in NIBOMO_COMPOSE_PROJECT="$P" NIBOMO_IMAGE_TAG="$P" NIBOMO_DOCKER_HOST="$docker_host" \
+    NIBOMO_BASE_DOMAIN=study.example.test AUTH_IDENTITY_PROVIDER=none \
+    NIBOMO_AI_PROVIDER=openai OPENAI_API_KEY="$SYNTHETIC_KEY" \
+    NIBOMO_AI_PROXY_BASE_URL=http://fxproxy:8317/v1 NIBOMO_AI_PROXY_NETWORK="$PROXY_NET"; do
   set_env "$kv"
 done
 printf 'networks:\n  ai:\n    ipam:\n      config:\n        - subnet: %s\n' "$AI_SUBNET" > "$WORK/networks.yml"
