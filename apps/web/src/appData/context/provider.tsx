@@ -61,6 +61,11 @@ function mergeSessionAccountPreferences(
   session: SessionInfo,
   preferences: Partial<AccountPreferences>,
 ): SessionInfo {
+  const keys = Object.keys(preferences) as Array<keyof AccountPreferences>;
+  if (keys.every((key) => preferences[key] === session.preferences[key])) {
+    return session;
+  }
+
   return {
     ...session,
     preferences: { ...session.preferences, ...preferences },
