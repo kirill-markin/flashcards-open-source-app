@@ -8,7 +8,7 @@ import { initializeBackendSentry } from "../observability/sentry";
  *
  * Optional health endpoint: CHAT_WORKER_HEALTH_PORT (bind CHAT_WORKER_HEALTH_BIND_HOST, default
  * 127.0.0.1) serves `GET /health/live` (process loop running) and `GET /health/ready` (the last dispatch
- * poll reached Postgres recently and succeeded).
+ * lease or recovery operation reached Postgres recently and succeeded).
  */
 
 function log(record: Readonly<Record<string, unknown>>): void {
@@ -28,9 +28,7 @@ const DISPATCH_SCHEMA_PROBE_SQL = `
   SELECT to_regprocedure('ai.lease_chat_run_dispatches(text,integer,integer)') IS NOT NULL
      AND to_regprocedure('ai.recover_chat_run_dispatches(text,integer,integer,integer,integer)') IS NOT NULL
      AND to_regprocedure('ai.complete_chat_run_dispatch(uuid,uuid)') IS NOT NULL
-     AND to_regprocedure('ai.assert_chat_run_dispatch_lease(uuid,uuid,text,uuid,uuid,text)') IS NOT NULL
-     AND to_regprocedure('ai.take_chat_run_dispatch_credential(uuid,uuid,text,uuid,uuid,text)') IS NOT NULL
-     AND to_regprocedure('ai.purge_expired_chat_run_dispatch_credentials(integer)') IS NOT NULL AS ready
+     AND to_regprocedure('ai.assert_chat_run_dispatch_lease(uuid,uuid,text,uuid,uuid,text)') IS NOT NULL AS ready
 `;
 
 function parseHealthPort(raw: string | undefined): number | null {
@@ -46,7 +44,6 @@ function parseHealthPort(raw: string | undefined): number | null {
 async function main(): Promise<void> {
   initializeBackendSentry("chat-worker");
   const {
-    assertStandaloneAiFundingConfigured,
     hasOperatorOpenAIApiKey,
     readChatDeploymentMode,
     readStandaloneAiFunding,
@@ -73,15 +70,12 @@ async function main(): Promise<void> {
     }
   }
   const funding = refuseOnConfigError(() => readStandaloneAiFunding());
-  if (funding === "operator" && !hasOperatorOpenAIApiKey()) {
+  if (funding !== "operator" || !hasOperatorOpenAIApiKey()) {
     throw new StartupRefusedError(
-      "AI_PROVIDER_NOT_CONFIGURED: OPENAI_API_KEY is not set, so this worker cannot execute chat runs.",
+      "AI_PROVIDER_NOT_CONFIGURED: the durable chat worker requires operator funding and OPENAI_API_KEY.",
     );
   }
-  // `user-key` funding has no operator allowance: every run is billed to the sealed personal key.
-  const monthlyMessages = funding === "operator"
-    ? refuseOnConfigError(() => readStandaloneAiMonthlyMessages())
-    : null;
+  const monthlyMessages = refuseOnConfigError(() => readStandaloneAiMonthlyMessages());
   const healthPort = parseHealthPort(process.env.CHAT_WORKER_HEALTH_PORT);
 
   const [{ handleChatWorkerEvent }, standalone, { unsafeQuery }] = await Promise.all([
@@ -90,9 +84,6 @@ async function main(): Promise<void> {
     import("../database/unsafe"),
   ]);
   const config = refuseOnConfigError(() => standalone.readStandaloneChatWorkerConfig());
-  // Checked before the database: `user-key` needs the keyring and must not see an operator key.
-  refuseOnConfigError(() => assertStandaloneAiFundingConfigured(config.credentialKeyring != null));
-  // A malformed OPENAI_BASE_URL or OPENAI_MODEL stops the worker before it leases a run.
   const { validateOpenAIProviderSettings } = await import("../chat/openai/client");
   refuseOnConfigError(() => validateOpenAIProviderSettings());
 
@@ -120,23 +111,19 @@ async function main(): Promise<void> {
     aiFunding: funding,
     aiMonthlyMessagesPerPerson: monthlyMessages,
     sandbox: "disabled",
-    // Sealed keys need NIBOMO_CHAT_CREDENTIAL_KEY_FILE on both API and worker; without it they are refused
-    // by the API and any sealed run reaching this worker is interrupted.
-    personalOpenAIKeys: config.credentialKeyring ? "sealed" : "refused",
-    instanceId: config.credentialKeyring?.instanceId ?? null,
-    // Validated to carry no credentials (../chat/openai/client.ts), so both are safe to log.
-    openaiBaseUrl: process.env.OPENAI_BASE_URL?.trim() || null,
+    openaiBaseUrl: process.env.NIBOMO_AI_PROXY_BASE_URL?.trim() || process.env.OPENAI_BASE_URL?.trim() || null,
     openaiModelOverride: process.env.OPENAI_MODEL?.trim() || null,
   });
 
   let healthServer: Server | null = null;
   if (healthPort !== null) {
-    const readyWindowMs = Math.max(3 * config.pollIntervalMs, 15_000);
+    const readyWindowMs = Math.max(config.pollIntervalMs, config.recoveryIntervalMs)
+      + 2 * standalone.CHAT_WORKER_CONTROL_DATABASE_CALL_CAP_MS;
     healthServer = createServer((request, response) => {
       const health = worker.health();
       const live = health.started && !health.stopping;
-      const ready = live && !health.lastPollFailed && health.lastPollSucceededAtMs !== null
-        && Date.now() - health.lastPollSucceededAtMs <= readyWindowMs;
+      const ready = live && !health.databaseControlFailed && health.lastDatabaseActivityAtMs !== null
+        && Date.now() - health.lastDatabaseActivityAtMs <= readyWindowMs;
       const path = request.url?.split("?")[0];
       const ok = path === "/health/live" ? live : path === "/health/ready" ? ready : null;
       if (request.method !== "GET" || ok === null) {

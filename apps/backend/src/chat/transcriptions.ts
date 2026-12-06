@@ -22,9 +22,11 @@ import { createUserOpenAIClient, getOpenAIClient } from "./openai/client";
 import {
   classifyChatTranscriptionFailure,
   getAIProviderFailureMetadata,
+  getSafeOpenAIRetryLogDetails,
   makeChatTranscriptionNotConfiguredError,
   makeOwnOpenAIKeyProviderError,
   readOwnOpenAIKeyProviderErrorText,
+  redactPersonalOpenAIError,
 } from "./providerFailure";
 import { isKeyOwnedProviderFailure } from "./runtime/providerErrors";
 import type { UserOpenAIApiKey } from "./userOpenAIApiKey";
@@ -302,8 +304,9 @@ function throwChatTranscriptionFailure(
   requestContext: ChatTranscriptionRequestContext,
 ): never {
   const userOpenAIApiKey = requestContext.userOpenAIApiKey;
-  const metadata = getAIProviderFailureMetadata(error);
-  const errorDetails = getBackendErrorLogDetails(error);
+  const safeError = redactPersonalOpenAIError(error, userOpenAIApiKey);
+  const metadata = getAIProviderFailureMetadata(safeError);
+  const errorDetails = getBackendErrorLogDetails(safeError);
   const failureDetails: ChatTranscriptionFailureDetails = {
     requestId: requestContext.requestId,
     sessionId: requestContext.sessionId,
@@ -335,7 +338,7 @@ function throwChatTranscriptionFailure(
   }
 
   // OpenAI's answer to a call made with the person's own key is theirs to act on, so it is passed on.
-  const ownKeyProviderErrorText = userOpenAIApiKey === null ? null : readOwnOpenAIKeyProviderErrorText(error);
+  const ownKeyProviderErrorText = userOpenAIApiKey === null ? null : readOwnOpenAIKeyProviderErrorText(safeError);
   if (ownKeyProviderErrorText !== null) {
     throw makeOwnOpenAIKeyProviderError(ownKeyProviderErrorText);
   }
@@ -414,9 +417,7 @@ export async function transcribeChatAudioUploadWithDependencies(
           details: {
             callIndex: attempt,
             userSuppliedKey: userOpenAIApiKey !== null,
-            providerErrorCode: error.code ?? null,
-            providerErrorType: error.type ?? null,
-            providerRequestId: error.requestID ?? null,
+            ...getSafeOpenAIRetryLogDetails(error, userOpenAIApiKey),
             retryDelayMs,
           },
         }, "warning");

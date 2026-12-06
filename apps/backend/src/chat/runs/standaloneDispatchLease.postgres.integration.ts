@@ -7,6 +7,7 @@ import { createStandaloneChatWorker, DEFAULT_STANDALONE_CHAT_WORKER_DEPENDENCIES
 import type { handleChatWorkerEvent } from "../worker";
 import { claimChatRun, interruptAbandonedStandaloneChatRun, prepareChatRun, type ChatRunClaimMode } from "./lifecycleService";
 import {
+  completeStandaloneChatRunDispatch,
   leaseStandaloneChatRunDispatches,
   recoverStandaloneChatRunDispatches,
   type StandaloneChatRunDispatchLease,
@@ -26,21 +27,14 @@ function config(workerId: string): StandaloneChatWorkerConfig {
 }
 
 function leaseClaim(lease: StandaloneChatRunDispatchLease): ChatRunClaimMode {
-  return { mode: "standalone_dispatch_lease", lease, credentialKeyring: null, personalCredentialRequired: false };
+  return { mode: "standalone_dispatch_lease", lease };
 }
 
 async function startTurn(userId: string, workspaceId: string, sessionId: string) {
-  const previous = process.env.NIBOMO_DEPLOYMENT;
-  process.env.NIBOMO_DEPLOYMENT = "standalone";
-  try {
-    return await prepareChatRun(
-      userId, workspaceId, sessionId, [{ type: "text", text: "Make one card about osmosis." }],
-      randomUUID(), "UTC", null, true, null, null, null, async () => undefined,
-    );
-  } finally {
-    if (previous === undefined) delete process.env.NIBOMO_DEPLOYMENT;
-    else process.env.NIBOMO_DEPLOYMENT = previous;
-  }
+  return prepareChatRun(
+    userId, workspaceId, sessionId, [{ type: "text", text: "Make one card about osmosis." }],
+    randomUUID(), "UTC", null, true, null, null, null, async () => undefined, null, undefined, undefined, "operator",
+  );
 }
 
 async function runStatus(owner: pg.Pool, runId: string): Promise<string> {
@@ -125,6 +119,13 @@ test("standalone dispatch lease fence: only the exact current holder claims or i
       const aRuns = await workerA.pollOnce();
       assert.equal(aRuns.length, 1);
       await aReady.promise;
+      assert.equal(workerA.health().inFlight, 1);
+      const previousDatabaseActivity = workerA.health().lastDatabaseActivityAtMs;
+      assert.ok(previousDatabaseActivity !== null);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      await workerA.recoverOnce();
+      assert.ok((workerA.health().lastDatabaseActivityAtMs ?? 0) > previousDatabaseActivity);
+      assert.equal(workerA.health().databaseControlFailed, false);
       await expireLease(owner, contested.runId);
       assert.deepEqual((await workerB.recoverOnce()).map((row) => [row.runId, row.outcome]), [[contested.runId, "requeued"]]);
       await Promise.all(await workerB.pollOnce());
@@ -137,7 +138,7 @@ test("standalone dispatch lease fence: only the exact current holder claims or i
       const remaining = (await owner.query<{ lease_owner: string }>(
         "SELECT lease_owner FROM ai.chat_run_dispatches WHERE run_id = $1", [contested.runId],
       )).rows;
-      assert.deepEqual(remaining, []);
+      assert.deepEqual(remaining, [{ lease_owner: "worker-b" }], "the current lease survives while its run is active");
 
       // 3. Recovery fence: a recoverer whose re-lease was taken over interrupts nothing.
       const abandoned = await startTurn(userId, workspaceId, sessions[2]);
@@ -165,6 +166,9 @@ test("standalone dispatch lease fence: only the exact current holder claims or i
         { leaseHeld: true, foundStatus: "queued", interrupted: true },
       );
       assert.equal(await runStatus(owner, abandoned.runId), "interrupted");
+      assert.ok(first.leaseToken !== null && second.leaseToken !== null);
+      assert.equal(await completeStandaloneChatRunDispatch(abandoned.runId, first.leaseToken), false);
+      assert.equal(await completeStandaloneChatRunDispatch(abandoned.runId, second.leaseToken), true);
 
       // 4. Lock order and expiry at lock time: while a holder has the dispatch row locked, the sweep skips
       //    it; a claim that waited on the lock past its expiry claims nothing.

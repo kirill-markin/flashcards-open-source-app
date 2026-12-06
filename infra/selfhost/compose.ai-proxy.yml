@@ -37,14 +37,14 @@ services:
       ai-relay:
         condition: service_started
     environment:
-      OPENAI_BASE_URL: ${NIBOMO_AI_PROXY_BASE_URL:?}
+      NIBOMO_AI_PROXY_BASE_URL: ${NIBOMO_AI_PROXY_BASE_URL:?}
     networks: !override [database, storage, app, ai]
   worker:
     depends_on:
       ai-relay:
         condition: service_started
     environment:
-      OPENAI_BASE_URL: ${NIBOMO_AI_PROXY_BASE_URL:?}
+      NIBOMO_AI_PROXY_BASE_URL: ${NIBOMO_AI_PROXY_BASE_URL:?}
     networks: !override [database, storage, ai]
 
 networks:

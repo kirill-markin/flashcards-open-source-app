@@ -84,7 +84,7 @@ endif
 SELFHOST_COMPOSE = --project-name $(SELFHOST_PROJECT) --env-file $(SELFHOST_DIR)/env.example -f $(SELFHOST_DIR)/compose.yml
 # Shell settings Compose would prefer over the .env.
 SELFHOST_UNSET = -u COMPOSE_PROFILES -u COMPOSE_FILE -u COMPOSE_PROJECT_NAME -u NIBOMO_INSTANCE_DIR \
-	-u NIBOMO_GATEWAY_BIND -u NIBOMO_GATEWAY_HTTP_PORT -u NIBOMO_GATEWAY_PORT
+	-u NIBOMO_GATEWAY_BIND -u NIBOMO_GATEWAY_HTTP_PORT -u NIBOMO_GATEWAY_PORT -u NIBOMO_AI_PROVIDER
 
 ifeq ($(SELFHOST_SMOKE),1)
 override SELFHOST_PROJECT := nibomo-selfhost-smoke
@@ -161,8 +161,6 @@ selfhost-setup:
 	@$(SELFHOST_GUARD); \
 	if [ -z "$$I" ]; then set -x; sh "$$S/setup.sh"; exit; fi; \
 	case "$$SELFHOST_CHECKOUT" in *[!A-Za-z0-9/._-]*) fail "checkout path $$SELFHOST_CHECKOUT has characters outside A-Z a-z 0-9 / . _ -";; esac; \
-	if [ -e "$$I/.env" ] && ! grep -q '^NIBOMO_INSTANCE_ID=' "$$I/.env"; then \
-	  fail "$$I/.env lacks NIBOMO_INSTANCE_ID and this target never edits an existing .env (docs/self-hosting.md)"; fi; \
 	set -x; sh "$$S/setup.sh" "$$I" || exit 1; { set +x; } 2>/dev/null; \
 	t="$$I/Makefile"; \
 	if [ -e "$$t" ] || [ -L "$$t" ]; then echo "Kept existing $$t"; exit 0; fi; \

@@ -1,7 +1,8 @@
+import { isStandaloneDeployment } from "../deployment/standalone";
 import type { AccountKind } from "../billing/limits";
 import { resolveEntitlementForUserWithoutRefresh, type EntitlementWire } from "../billing/snapshot";
 import {
-  isStandaloneChatDeployment,
+  hasOperatorOpenAIApiKey,
   readStandaloneAiFunding,
   readStandaloneAiMonthlyMessages,
 } from "../chat/deployment";
@@ -108,8 +109,8 @@ export async function loadAiUsageStatus(
  * is no platform key at all, so zero platform-key messages remain (own-key turns never count).
  */
 function resolveReportedMonthlyMessages(hostedMonthlyMessages: number | null): number | null {
-  if (!isStandaloneChatDeployment()) {
+  if (!isStandaloneDeployment()) {
     return hostedMonthlyMessages;
   }
-  return readStandaloneAiFunding() === "user-key" ? 0 : readStandaloneAiMonthlyMessages();
+  return readStandaloneAiFunding() === "operator" && hasOperatorOpenAIApiKey() ? readStandaloneAiMonthlyMessages() : 0;
 }

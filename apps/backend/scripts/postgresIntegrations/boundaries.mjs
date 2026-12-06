@@ -82,8 +82,9 @@ export const boundaryDefinitions = Object.freeze([
   Object.freeze({
     migrationFileName: "0269_chat_run_dispatch_lease_fence.sql",
     expectedMigrationCount: 269,
+    deployment: "standalone",
     testFiles: Object.freeze([
-      "src/chat/runs/standaloneCredential.postgres.integration.ts",
+      "src/chat/runs/standaloneUserKey.postgres.integration.ts",
       "src/chat/runs/standaloneDispatchLease.postgres.integration.ts",
       "src/chat/runs/standaloneDispatch.postgres.integration.ts",
     ]),

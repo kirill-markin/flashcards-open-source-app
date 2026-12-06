@@ -5,6 +5,9 @@
 -- ai.chat_runs claim fence. A run that left 'queued' may already have reached the provider, so recovery
 -- never makes it claimable again; it hands it back for interruption instead.
 
+ALTER TABLE ai.chat_runs
+  ADD COLUMN standalone_funding TEXT CHECK (standalone_funding IN ('operator', 'user-key'));
+
 CREATE TABLE ai.chat_run_dispatches (
   run_id            UUID        PRIMARY KEY REFERENCES ai.chat_runs(run_id) ON DELETE CASCADE,
   session_id        UUID        NOT NULL REFERENCES ai.chat_sessions(session_id) ON DELETE CASCADE,
@@ -51,6 +54,7 @@ CREATE POLICY chat_run_dispatches_scoped_insert_runtime
         AND chat_runs.session_id = chat_run_dispatches.session_id
         AND chat_runs.request_id = chat_run_dispatches.chat_request_id
         AND chat_runs.status = 'queued'
+        AND chat_runs.standalone_funding = 'operator'
         AND chat_sessions.user_id = chat_run_dispatches.user_id
         AND chat_sessions.workspace_id = chat_run_dispatches.workspace_id
         AND chat_sessions.user_id = security.current_user_id()
@@ -116,8 +120,13 @@ SECURITY DEFINER
 SET search_path = pg_catalog
 AS $$
   WITH removed AS (
-    DELETE FROM ai.chat_run_dispatches
-    WHERE run_id = p_run_id AND state = 'leased' AND lease_token = p_lease_token
+    DELETE FROM ai.chat_run_dispatches AS dispatches
+    USING ai.chat_runs AS runs
+    WHERE dispatches.run_id = p_run_id
+      AND dispatches.state = 'leased'
+      AND dispatches.lease_token = p_lease_token
+      AND runs.run_id = dispatches.run_id
+      AND runs.status IN ('completed', 'cancelled', 'failed', 'interrupted')
     RETURNING 1
   )
   SELECT EXISTS (SELECT 1 FROM removed);

@@ -7,9 +7,7 @@
 #   bash sourc/infra/selfhost/compose.sh /opt/docker/containers/nibomo ps
 #   bash sourc/infra/selfhost/compose.sh /opt/docker/containers/nibomo up -d --build
 #
-# AI: NIBOMO_AI_PROVIDER=openai adds the `ai` profile (worker) and requires OPENAI_API_KEY in the .env
-# (NIBOMO_AI_PERSONAL_KEYS=sealed adds compose.ai.yml); user-key adds compose.ai.yml + compose.ai-user-key.yml;
-# `none` (default) leaves chat unavailable with a clear error.
+# AI: openai adds the worker profile, user-key runs in the backend, and none disables AI.
 # NIBOMO_AI_PROXY_BASE_URL (with `openai`) adds compose.ai-proxy.yml: backend/worker lose egress and reach
 # the proxy only through ai-relay, the one container on NIBOMO_AI_PROXY_NETWORK.
 # Development mailbox: NIBOMO_DEV_MAILBOX=true adds compose.devmail.yml, refused for projects nibomo and nibomo-selfhost.

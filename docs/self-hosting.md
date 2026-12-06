@@ -36,16 +36,16 @@ Every Docker call then goes through [compose.sh](../infra/selfhost/compose.sh), 
 project, env file, Docker socket, and Compose file list, and refuses a mismatch. `make selfhost-help`
 lists the targets; [env.example](../infra/selfhost/env.example) lists the settings only this mode reads.
 
-- AI: set `NIBOMO_AI_PROVIDER=openai` with `OPENAI_API_KEY`, or `user-key` for personal keys only. Both
-  start the chat `worker`; `NIBOMO_AI_PERSONAL_KEYS=sealed` accepts personal keys next to the operator
-  key. [compose.ai.yml](../infra/selfhost/compose.ai.yml), [compose.ai-user-key.yml](../infra/selfhost/compose.ai-user-key.yml)
+- AI defaults to `none`. Set `NIBOMO_AI_PROVIDER=openai` with `OPENAI_API_KEY` to enable the shared key
+  and its worker. Select `user-key` for personal keys only. [AI settings](self-hosting/ai.md)
 - An operator-run OpenAI-compatible proxy is reached only through `ai-relay`; set
-  `NIBOMO_AI_PROXY_BASE_URL` and `NIBOMO_AI_PROXY_NETWORK`. [compose.ai-proxy.yml](../infra/selfhost/compose.ai-proxy.yml)
+  `NIBOMO_AI_PROXY_BASE_URL` and `NIBOMO_AI_PROXY_NETWORK`. The relay accepts only operator-funded calls. [compose.ai-proxy.yml](../infra/selfhost/compose.ai-proxy.yml)
 - `NIBOMO_GATEWAY_BIND` (and the two port settings) moves the gateway listener, for example for a second
   instance on one host. [compose.gateway-bind.yml](../infra/selfhost/compose.gateway-bind.yml)
-- Changing the AI mode, the proxy, or the listener changes the Compose file set: run
-  `bash infra/selfhost/compose.sh <dir> down` with the old `.env` first, then `make selfhost-up INSTANCE=<dir>`.
-  Turning AI off keeps the file set; `make selfhost-up` then stops and removes that project's worker.
+- If a settings change adds or removes a Compose overlay, run `bash infra/selfhost/compose.sh <dir> down`
+  with the old `.env` before updating the settings. This applies when enabling or disabling the proxy
+  or switching between the default and custom listener. For a funding change that keeps the same overlays,
+  update `.env` and run `make selfhost-up INSTANCE=<dir>`. It removes the worker when shared funding is disabled.
 - The default project name, `nibomo-selfhost`, is the one this checkout's own stack uses. Give an
   instance on the same host its own `NIBOMO_COMPOSE_PROJECT`; checkout-mode `selfhost-up` and
   `selfhost-down` refuse a project created from an instance `.env`.

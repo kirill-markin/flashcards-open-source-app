@@ -28,6 +28,7 @@ import type {
 import type { UserOpenAIApiKey } from "../../userOpenAIApiKey";
 import { createGeneratedImageOperationKey } from "../../generatedImageOperationIdentity";
 import { GENERATED_IMAGE_TOOL_NAME } from "../tools/generatedImage/contract";
+import { getSafeOpenAIRetryLogDetails } from "../../providerFailure";
 import { isTransientProviderOverloadError } from "../../runtime/providerErrors";
 import { writeCloudWatchRecord } from "../../../observability/cloudWatch";
 import type { BackendObservationScope } from "../../../observability/sentry";
@@ -81,7 +82,7 @@ type RunOneModelCallParams = Readonly<{
   onEvent: OpenAILoopEventSink;
   request: OpenAIResponsesRequest;
   callIndex: number;
-  userSuppliedKey: boolean;
+  userOpenAIApiKey: UserOpenAIApiKey | null;
   observationScope: BackendObservationScope;
 }>;
 
@@ -280,7 +281,7 @@ async function runOneModelCallAttempt(
     signal: params.signal,
     onEvent,
     callIndex: params.callIndex,
-    userSuppliedKey: params.userSuppliedKey,
+    userSuppliedKey: params.userOpenAIApiKey !== null,
   });
 }
 
@@ -314,10 +315,8 @@ function logProviderCallRetried(
     scope: params.observationScope,
     details: {
       callIndex: params.callIndex,
-      userSuppliedKey: params.userSuppliedKey,
-      providerErrorCode: error.code ?? null,
-      providerErrorType: error.type ?? null,
-      providerRequestId: error.requestID ?? null,
+      userSuppliedKey: params.userOpenAIApiKey !== null,
+      ...getSafeOpenAIRetryLogDetails(error, params.userOpenAIApiKey),
       retryDelayMs,
     },
   }, "warning");

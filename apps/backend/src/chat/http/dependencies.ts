@@ -33,10 +33,10 @@ import {
   renameChatSession,
   rolloverToFreshChatSession,
 } from "../store";
-import { dispatchStandaloneChatWorker, invokeChatWorkerOrPersistFailure } from "../worker/invoke";
-import { assertStandaloneAiFundingConfigured, isStandaloneChatDeployment } from "../deployment";
+import { invokeChatWorker, invokeChatWorkerOrPersistFailure } from "../worker/invoke";
+import { assertStandaloneAiFundingConfigured } from "../deployment";
+import { isStandaloneDeployment } from "../../deployment/standalone";
 import { validateOpenAIProviderSettings } from "../openai/client";
-import { readStandaloneCredentialKeyring, type StandaloneCredentialKeyring } from "../runs/standaloneCredential";
 import {
   assertStandaloneAiUsageAllowanceNotReached,
   resolveStandaloneAiUsageAllowance,
@@ -78,8 +78,6 @@ export type ChatRouteDependencies = Readonly<{
   createFreshChatSessionFn: typeof createFreshChatSession;
   getChatSessionIdFn: typeof getChatSessionId;
   prepareChatRunFn: typeof prepareChatRun;
-  /** Standalone personal-key sealing; absent or null = personal keys refused in standalone. */
-  standaloneCredentialKeyring?: StandaloneCredentialKeyring | null;
   recordAiMessageSentAnalyticsFn: typeof recordAiMessageSentAnalytics;
   recordAiLimitReachedAnalyticsFn: typeof recordAiLimitReachedAnalytics;
   interruptPreparedChatRunFn: typeof interruptPreparedChatRun;
@@ -138,17 +136,13 @@ export function createChatRouteDependencies(options: ChatRoutesOptions): ChatRou
       });
 
   // Resolved once at startup, so an invalid NIBOMO_DEPLOYMENT stops the API instead of a chat turn.
-  const standalone = isStandaloneChatDeployment();
-  // Read once: a set but unreadable/short key file or missing NIBOMO_INSTANCE_ID stops the API here.
-  const standaloneCredentialKeyring = standalone ? readStandaloneCredentialKeyring() : null;
-  // `user-key` funding without sealing, or with an operator key beside it, stops the API here too.
-  if (standalone) assertStandaloneAiFundingConfigured(standaloneCredentialKeyring !== null);
+  const standalone = isStandaloneDeployment();
+  if (standalone) assertStandaloneAiFundingConfigured();
   // A malformed OPENAI_BASE_URL or OPENAI_MODEL stops the API here, not on the first chat turn.
   validateOpenAIProviderSettings();
 
   return {
     allowedOrigins: options.allowedOrigins,
-    standaloneCredentialKeyring,
     loadRequestContextFromRequestFn,
     getRecoveredChatSessionFn: options.getRecoveredChatSessionFn ?? getRecoveredChatSession,
     getRecoveredChatSessionSnapshotFn: options.getRecoveredChatSessionSnapshotFn ?? getRecoveredChatSessionSnapshot,
@@ -161,7 +155,7 @@ export function createChatRouteDependencies(options: ChatRoutesOptions): ChatRou
     recordAiLimitReachedAnalyticsFn: options.recordAiLimitReachedAnalyticsFn ?? recordAiLimitReachedAnalytics,
     interruptPreparedChatRunFn: options.interruptPreparedChatRunFn ?? interruptPreparedChatRun,
     invokeChatWorkerFn: options.invokeChatWorkerFn
-      ?? (standalone ? dispatchStandaloneChatWorker : invokeChatWorkerOrPersistFailure),
+      ?? (standalone ? invokeChatWorker : invokeChatWorkerOrPersistFailure),
     requestChatRunCancellationFn: options.requestChatRunCancellationFn ?? requestChatRunCancellation,
     createChatLiveStreamEnvelopeFn: options.createChatLiveStreamEnvelopeFn ?? createChatLiveStreamEnvelope,
     listChatSessionHistoryFn: options.listChatSessionHistoryFn ?? listChatSessionHistory,

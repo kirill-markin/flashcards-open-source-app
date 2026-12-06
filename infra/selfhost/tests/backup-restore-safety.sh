@@ -58,7 +58,7 @@ new_case() {
   for name in db_owner_password db_backend_password db_auth_password db_reporting_password \
     session_encryption_key backend_csrf_secret chat_live_auth_secret objectstore_root_secret_key \
     objectstore_app_secret_key objectstore_root_access_key objectstore_app_access_key oidc_signing_key \
-    local_auth_signing_key local_auth_public_key chat_credential_key; do
+    local_auth_signing_key local_auth_public_key; do
     if [[ "$name" == db_backend_password ]]; then
       printf '%s\n' "$BACKEND_PASSWORD" > "$INST/secrets/$name"
     else
@@ -71,7 +71,6 @@ new_case() {
 NIBOMO_BASE_DOMAIN=study.example.test
 AUTH_IDENTITY_PROVIDER=none
 NIBOMO_INSTANCE_DIR=${INST}
-NIBOMO_INSTANCE_ID=nibomo-fixture
 NIBOMO_COMPOSE_PROJECT=nbsrc
 NIBOMO_DOCKER_HOST=${SOCK}
 NIBOMO_AI_PROVIDER=none

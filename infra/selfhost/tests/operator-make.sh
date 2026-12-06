@@ -212,14 +212,14 @@ mkdir -p "$K"; printf 'mine:\n\techo mine\n' > "$K/Makefile"
 reset; run "$K" -f sourc/Makefile selfhost-setup INSTANCE="$K"
 check "existing root Makefile kept" bash -c '[[ $0 == 0 && "$(cat "$1")" == "$(printf "mine:\n\techo mine")" ]]' "$rc" "$K/Makefile"
 
-# An older .env without NIBOMO_INSTANCE_ID is refused, not appended to.
+# Setup can add the operator Makefile and required secrets alongside an existing .env.
 O="$WORK/old"
 make_checkout "$O/sourc" real
 printf 'NIBOMO_INSTANCE_DIR=%s\n' "$O" > "$O/.env"
 old_sum="$(sha256sum "$O/.env")"
 reset; run "$O" -f sourc/Makefile selfhost-setup INSTANCE="$O"
-check "setup refuses to edit an existing .env" \
-  bash -c '[[ $0 == 2 && "$(sha256sum "$1/.env")" == "$2" && ! -e $1/secrets && ! -e $1/Makefile ]]' "$rc" "$O" "$old_sum"
+check "setup retains an existing .env" \
+  bash -c '[[ $0 == 0 && "$(sha256sum "$1/.env")" == "$2" && -d $1/secrets && -f $1/Makefile ]]' "$rc" "$O" "$old_sum"
 
 check "docker was never called" test ! -e "$WORK/docker.log"
 echo "${passes} passed, ${failures} failed"

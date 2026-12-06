@@ -7,7 +7,7 @@ import { getDatabaseErrorFields } from "../../database/transient";
 import type { AiChatRunClientDevice } from "../../productAnalytics/serverFacts/reviewAnswers";
 import {
   selectChatRunClaimForUpdateWithExecutor,
-  selectSessionForUpdateWithExecutor,
+  findSessionForUpdateWithExecutor,
   type ChatRunClaimRow,
 } from "./repository";
 import type { ChatRunClaimToken } from "./types";
@@ -49,22 +49,19 @@ async function checkChatRunClaimWithExecutor(
     userId: params.userId,
     workspaceId: params.workspaceId,
   };
+  const session = await findSessionForUpdateWithExecutor(executor, scope, params.sessionId);
   const run = await selectChatRunClaimForUpdateWithExecutor(
     executor,
     scope,
     params.runId,
   );
-  if (run === null) {
-    return { state: "ownership_lost" };
-  }
-
-  const session = await selectSessionForUpdateWithExecutor(executor, scope, run.session_id);
   if (
-    run.session_id !== params.sessionId
+    run === null
+    || session?.status !== "running"
+    || session.active_run_id !== params.runId
+    || run.session_id !== params.sessionId
     || run.status !== "running"
     || run.worker_claimed_at !== params.claimToken
-    || session.status !== "running"
-    || session.active_run_id !== run.run_id
   ) {
     return { state: "ownership_lost" };
   }
@@ -100,7 +97,7 @@ function readChatRunClientDevice(run: ChatRunClientDeviceRow): AiChatRunClientDe
 async function readActiveChatRunClaimWithExecutor(
   executor: DatabaseExecutor,
   params: ChatRunClaimFenceParams,
-  lock: "" | "FOR UPDATE OF run, session NOWAIT",
+  lock: "" | "FOR UPDATE OF session, run NOWAIT",
   writeScope: WorkspaceDatabaseScope | undefined,
 ): Promise<AiChatRunClientDevice> {
   const switchesWorkspace = writeScope !== undefined && writeScope.workspaceId !== params.workspaceId;
@@ -142,7 +139,7 @@ export async function lockActiveChatRunClaimNowaitWithExecutor(
 ): Promise<AiChatRunClientDevice> {
   // Image generation and Stop can hold either chat row while this write owns the workspace sync lock.
   try {
-    return await readActiveChatRunClaimWithExecutor(executor, params, "FOR UPDATE OF run, session NOWAIT", writeScope);
+    return await readActiveChatRunClaimWithExecutor(executor, params, "FOR UPDATE OF session, run NOWAIT", writeScope);
   } catch (error) {
     if (getDatabaseErrorFields(error).sqlState === "55P03") {
       throw new ChatRunClaimBusyError(params.runId);

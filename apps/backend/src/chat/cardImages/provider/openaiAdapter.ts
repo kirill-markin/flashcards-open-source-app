@@ -3,6 +3,7 @@ import { assertAiConsentReceiptActive } from "../../../aiConsent";
 import { buildOpenAISafetyIdentifier } from "../../openai/safetyIdentifier";
 import { createUserOpenAIClient, getOpenAIClient } from "../../openai/client";
 import type { UserOpenAIApiKey } from "../../userOpenAIApiKey";
+import { redactPersonalOpenAIError } from "../../providerFailure";
 import {
   addBackendBreadcrumb,
   captureBackendWarning,
@@ -106,6 +107,24 @@ function getOpenAIImageFailureMetadata(error: unknown): OpenAIImageFailureMetada
     moderationStage: readOptionalString(moderationDetails, "moderation_stage"),
     moderationCategories: readModerationCategories(moderationDetails),
     errorClass: getErrorClass(error),
+  };
+}
+
+function redactImageFailureMetadata(
+  metadata: OpenAIImageFailureMetadata,
+  key: UserOpenAIApiKey | null,
+): OpenAIImageFailureMetadata {
+  if (key === null) return metadata;
+  const redact = (value: string | null): string | null => value === null ? null : key.redactFrom(value);
+  return {
+    ...metadata,
+    requestId: redact(metadata.requestId),
+    errorType: redact(metadata.errorType),
+    errorCode: redact(metadata.errorCode),
+    errorParam: redact(metadata.errorParam),
+    moderationStage: redact(metadata.moderationStage),
+    moderationCategories: metadata.moderationCategories.map((category) => key.redactFrom(category)),
+    errorClass: key.redactFrom(metadata.errorClass),
   };
 }
 
@@ -503,9 +522,11 @@ export function decodeGeneratedCardImageBase64(base64Image: string): Buffer {
 
 export class OpenAIGeneratedCardImageProvider {
   readonly #client: OpenAI;
+  readonly #userOpenAIApiKey: UserOpenAIApiKey | null;
 
-  public constructor(client: OpenAI) {
+  public constructor(client: OpenAI, userOpenAIApiKey?: UserOpenAIApiKey) {
     this.#client = client;
+    this.#userOpenAIApiKey = userOpenAIApiKey ?? null;
   }
 
   public async generate(input: OpenAIImageGenerationInput): Promise<GeneratedProviderImage> {
@@ -579,16 +600,17 @@ export class OpenAIGeneratedCardImageProvider {
         };
       } catch (error) {
         if (input.signal.aborted) {
-          throw error;
+          throw redactPersonalOpenAIError(error, this.#userOpenAIApiKey);
         }
 
         const metadata = getOpenAIImageFailureMetadata(error);
+        const safeMetadata = redactImageFailureMetadata(metadata, this.#userOpenAIApiKey);
         if (providerDeadline.controller.signal.aborted) {
           const details = createProviderDetails(
             input.imagePrompt,
             attempt,
             null,
-            metadata,
+            safeMetadata,
             Date.now() - attemptStartedAt,
             requestTimeoutMs,
             false,
@@ -599,10 +621,10 @@ export class OpenAIGeneratedCardImageProvider {
             scope: input.observationContext.scope,
             details,
           });
-          throw new GeneratedCardImageDeadlineExceededError(error);
+          throw new GeneratedCardImageDeadlineExceededError(redactPersonalOpenAIError(error, this.#userOpenAIApiKey));
         }
         if (isExpectedOpenAIImageGenerationFailure(error) === false) {
-          throw error;
+          throw redactPersonalOpenAIError(error, this.#userOpenAIApiKey);
         }
 
         if (
@@ -615,7 +637,7 @@ export class OpenAIGeneratedCardImageProvider {
               input.imagePrompt,
               attempt,
               delayMs,
-              metadata,
+              safeMetadata,
               Date.now() - attemptStartedAt,
               requestTimeoutMs,
               false,
@@ -634,7 +656,7 @@ export class OpenAIGeneratedCardImageProvider {
             input.imagePrompt,
             attempt,
             delayMs,
-            metadata,
+            safeMetadata,
             Date.now() - attemptStartedAt,
             requestTimeoutMs,
             true,
@@ -645,14 +667,14 @@ export class OpenAIGeneratedCardImageProvider {
             scope: input.observationContext.scope,
             details,
           });
-          throw createMappedProviderError(error, metadata);
+          throw createMappedProviderError(redactPersonalOpenAIError(error, this.#userOpenAIApiKey), safeMetadata);
         }
 
         const details = createProviderDetails(
           input.imagePrompt,
           attempt,
           null,
-          metadata,
+          safeMetadata,
           Date.now() - attemptStartedAt,
           requestTimeoutMs,
           false,
@@ -663,7 +685,7 @@ export class OpenAIGeneratedCardImageProvider {
           scope: input.observationContext.scope,
           details,
         });
-        throw createMappedProviderError(error, metadata);
+        throw createMappedProviderError(redactPersonalOpenAIError(error, this.#userOpenAIApiKey), safeMetadata);
       } finally {
         clearTimeout(providerDeadline.timer);
       }
@@ -680,5 +702,5 @@ export function createOpenAIGeneratedCardImageProvider(): OpenAIGeneratedCardIma
 export function createUserOpenAIGeneratedCardImageProvider(
   userOpenAIApiKey: UserOpenAIApiKey,
 ): OpenAIGeneratedCardImageProvider {
-  return new OpenAIGeneratedCardImageProvider(createUserOpenAIClient(userOpenAIApiKey));
+  return new OpenAIGeneratedCardImageProvider(createUserOpenAIClient(userOpenAIApiKey), userOpenAIApiKey);
 }

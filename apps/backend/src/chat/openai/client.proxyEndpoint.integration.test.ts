@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
-import type OpenAI from "openai";
+import OpenAI from "openai";
 import { startOpenAILoopWithDeps } from "./loop/loop";
 import { buildChatCompletionInput, buildChatCompletionInputWithBudget } from "./loop/input";
 import {
@@ -17,7 +17,9 @@ import {
   createParams,
   createResponse,
 } from "./loop/loop.testSupport";
-import { getOpenAIClient, resolveChatModel, setOpenAIBaseUrlForTests, validateOpenAIProviderSettings } from "./client";
+import { createUserOpenAIClient, getOpenAIClient, resolveChatModel, setOpenAIBaseUrlForTests, validateOpenAIProviderSettings } from "./client";
+import { createOwnOpenAIKeyPublicTerminalError } from "../runtime/providerErrors";
+import { UserOpenAIApiKey } from "../userOpenAIApiKey";
 
 const SYNTHETIC_KEY = "sk-synthetic-proxy-client-key-0123456789";
 const PROXY_MODEL = "synthetic-proxy-model";
@@ -106,7 +108,7 @@ test("a chat turn with a tool call streams through the configured proxy with the
   };
   process.env.NIBOMO_DEPLOYMENT = "standalone";
   process.env.OPENAI_API_KEY = SYNTHETIC_KEY;
-  process.env.OPENAI_BASE_URL = baseURL;
+  process.env.NIBOMO_AI_PROXY_BASE_URL = baseURL;
   process.env.OPENAI_MODEL = PROXY_MODEL;
   setOpenAIBaseUrlForTests(null);
   globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
@@ -123,6 +125,11 @@ test("a chat turn with a tool call streams through the configured proxy with the
   const { sink, events } = collectEvents();
   let completion: Awaited<ReturnType<typeof startOpenAILoopWithDeps>>;
   try {
+    assert.throws(
+      () => createUserOpenAIClient(new UserOpenAIApiKey("sk-synthetic-personal")),
+      { code: "OPENAI_API_KEY_NOT_SUPPORTED_STANDALONE" },
+    );
+    assert.equal(fetchedURLs.slice().length, 0);
     completion = await startOpenAILoopWithDeps(createParams({}), sink, {
       ...createDependencies(() => {
         throw new Error("the stub client must not be used");
@@ -138,6 +145,8 @@ test("a chat turn with a tool call streams through the configured proxy with the
       buildChatCompletionInputWithBudget,
     });
   } finally {
+    delete process.env.NIBOMO_AI_PROXY_BASE_URL;
+    setOpenAIBaseUrlForTests(null);
     globalThis.fetch = originalFetch;
     process.stdout.write = originalStdout;
     process.stderr.write = originalStderr;
@@ -199,9 +208,110 @@ test("invalid endpoint settings are refused without echoing the value", () => {
     // A compose service name over plain http is the self-hosted proxy case.
     readSettings("http://cliproxyapi:8317/v1/", PROXY_MODEL);
     assert.equal(resolveChatModel("built-in-model"), PROXY_MODEL);
+    assert.equal(createUserOpenAIClient(new UserOpenAIApiKey("sk-synthetic-personal")).baseURL, "http://cliproxyapi:8317/v1/");
   } finally {
     delete process.env.OPENAI_BASE_URL;
     delete process.env.OPENAI_MODEL;
     setOpenAIBaseUrlForTests(null);
   }
+});
+
+
+function createSyntheticPersonalProviderDependencies(fetch: typeof globalThis.fetch): ReturnType<typeof createDependencies> {
+  const client = new OpenAI({
+    apiKey: SYNTHETIC_KEY,
+    baseURL: "http://127.0.0.1:49154/v1",
+    logLevel: "off",
+    maxRetries: 0,
+    fetch,
+  });
+  return {
+    ...createDependencies(() => {
+      throw new Error("Expected the real SDK client.");
+    }, async () => {
+      throw new Error("Expected the provider to fail before a tool call.");
+    }),
+    createUserOpenAIClient: () => client,
+  };
+}
+
+test("a personal chat keeps the provider error reason with serialized credentials removed", async () => {
+  const dummyCredential = 'fixture"marker\\end';
+  const dependencies = createSyntheticPersonalProviderDependencies(async () => Response.json({
+    error: {
+      code: "unsupported_model",
+      detail: {
+        reason: "This account cannot use the requested model.",
+        credential: dummyCredential,
+        original: JSON.stringify({ credential: dummyCredential }),
+      },
+    },
+  }, { status: 400 }));
+  const { sink } = collectEvents();
+  await assert.rejects(
+    startOpenAILoopWithDeps(createParams({ userOpenAIApiKey: new UserOpenAIApiKey(dummyCredential) }), sink, dependencies),
+    (error: unknown) => {
+      const terminal = createOwnOpenAIKeyPublicTerminalError(error);
+      assert.equal(terminal.code, null);
+      assert.match(terminal.message, /unsupported_model: 400 /u);
+      assert.match(terminal.message, /This account cannot use the requested model/u);
+      assert.doesNotMatch(terminal.message, /fixture/u);
+      const details: unknown = JSON.parse(terminal.message.slice(terminal.message.indexOf("{")));
+      assert.deepEqual(details, {
+        code: "unsupported_model",
+        detail: {
+          reason: "This account cannot use the requested model.",
+          credential: "[redacted]",
+          original: '{"credential":"[redacted]"}',
+        },
+      });
+      return true;
+    },
+  );
+});
+
+test("personal chat retries from the original SDK directive and stops at the receipt retry limit", async () => {
+  const dummyCredential = "true";
+  let calls = 0;
+  let authorizations = 0;
+  const dependencies = createSyntheticPersonalProviderDependencies(async () => {
+    calls += 1;
+    return Response.json({ error: { code: "fixture_error", message: "Synthetic refusal." } }, {
+      status: 400,
+      headers: { "x-should-retry": "true", "retry-after-ms": "0", "x-request-id": "fixture-true" },
+    });
+  });
+  const { sink } = collectEvents();
+  await assert.rejects(startOpenAILoopWithDeps(createParams({
+    userOpenAIApiKey: new UserOpenAIApiKey(dummyCredential),
+    customInstructions: "Fixture instructions.",
+    beforeSendingGuestInstructions: async () => { authorizations += 1; },
+  }), sink, dependencies), { message: "400 Synthetic refusal." });
+  assert.equal(calls, 3);
+  assert.equal(authorizations, 3);
+});
+
+test("personal chat compacts context even when the provider code needs redaction", async () => {
+  const dummyCredential = "context";
+  let calls = 0;
+  let rebuilds = 0;
+  const dependencies = createSyntheticPersonalProviderDependencies(async () => {
+    calls += 1;
+    return Response.json({ error: { code: "context_length_exceeded", message: "The context is too long." } }, { status: 400 });
+  });
+  const { sink } = collectEvents();
+  await assert.rejects(startOpenAILoopWithDeps(createParams({
+    userOpenAIApiKey: new UserOpenAIApiKey(dummyCredential),
+  }), sink, {
+    ...dependencies,
+    buildChatCompletionInputWithBudget: async () => {
+      rebuilds += 1;
+      return [];
+    },
+  }), (error: unknown) => {
+    assert.equal(createOwnOpenAIKeyPublicTerminalError(error).code, "CHAT_CONTEXT_LENGTH_EXCEEDED");
+    return true;
+  });
+  assert.equal(calls, 2);
+  assert.equal(rebuilds, 1);
 });

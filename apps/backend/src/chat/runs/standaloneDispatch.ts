@@ -1,6 +1,6 @@
 import type { DatabaseExecutor, WorkspaceDatabaseScope } from "../../database";
 import { unsafeQuery } from "../../database/unsafe";
-import type { SealedStandaloneCredential, StandaloneCredentialBinding } from "./standaloneCredential";
+import type { StandaloneChatFunding } from "../deployment";
 
 /**
  * Standalone dispatch rows (`ai.chat_run_dispatches`, db/migrations/0267_chat_run_standalone_dispatch.sql).
@@ -34,7 +34,7 @@ export type RecoveredChatRunDispatch = Readonly<{
 
 /**
  * The exact lease a standalone holder acts under. The claim and the recovery interruption assert it in
- * their own transaction (`ai.assert_chat_run_dispatch_lease`, 0269) before touching the run.
+ * their own transaction (`ai.assert_chat_run_dispatch_lease`, 0269) before changing the run.
  */
 export type StandaloneChatRunDispatchLease = Readonly<{
   runId: string;
@@ -57,97 +57,44 @@ type DispatchRow = Readonly<{
 
 type RecoveredDispatchRow = DispatchRow & Readonly<{ outcome: string }>;
 
-const INSERT_CHAT_RUN_DISPATCH_SQL = `
-  INSERT INTO ai.chat_run_dispatches (run_id, session_id, user_id, workspace_id, chat_request_id, requires_user_credential)
-  VALUES ($1, $2, $3, $4, $5, $6)
-`;
+export async function setStandaloneChatRunFundingWithExecutor(
+  executor: DatabaseExecutor,
+  runId: string,
+  funding: StandaloneChatFunding,
+): Promise<void> {
+  const result = await executor.query(
+    "UPDATE ai.chat_runs SET standalone_funding = $2 WHERE run_id = $1 AND standalone_funding IS NULL",
+    [runId, funding],
+  );
+  if (result.rowCount !== 1) throw new Error(`Could not set standalone chat funding for run ${runId}`);
+}
 
-const INSERT_CHAT_RUN_DISPATCH_CREDENTIAL_SQL = `
-  INSERT INTO ai.chat_run_dispatch_credentials
-    (run_id, session_id, user_id, workspace_id, key_id, nonce, ciphertext, expires_at)
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-`;
+export async function readStandaloneChatRunFundingWithExecutor(
+  executor: DatabaseExecutor,
+  runId: string,
+): Promise<StandaloneChatFunding | null> {
+  const result = await executor.query<Readonly<{ standalone_funding: StandaloneChatFunding | null }>>(
+    "SELECT standalone_funding FROM ai.chat_runs WHERE run_id = $1",
+    [runId],
+  );
+  return result.rows[0]?.standalone_funding ?? null;
+}
 
-/**
- * Runs inside the transaction that inserts the queued run, so the run, its dispatch and (for a personal
- * key) the sealed credential commit together. `sealCredential` receives the final binding, because the
- * ciphertext's AAD names the run.
- */
 export async function enqueueStandaloneChatRunDispatchWithExecutor(
   executor: DatabaseExecutor,
   scope: WorkspaceDatabaseScope,
   params: Readonly<{ runId: string; sessionId: string; chatRequestId: string }>,
-  sealCredential: ((binding: StandaloneCredentialBinding) => SealedStandaloneCredential) | null,
 ): Promise<void> {
-  await executor.query(INSERT_CHAT_RUN_DISPATCH_SQL, [
-    params.runId,
-    params.sessionId,
-    scope.userId,
-    scope.workspaceId,
-    params.chatRequestId,
-    sealCredential !== null,
-  ]);
-  if (sealCredential === null) return;
-  const sealed = sealCredential({
-    runId: params.runId, sessionId: params.sessionId, userId: scope.userId, workspaceId: scope.workspaceId,
-  });
-  await executor.query(INSERT_CHAT_RUN_DISPATCH_CREDENTIAL_SQL, [
-    params.runId,
-    params.sessionId,
-    scope.userId,
-    scope.workspaceId,
-    sealed.keyId,
-    // bytea hex input: SqlValue carries no Buffer, and this keeps the parameter a plain string.
-    `\\x${sealed.nonce.toString("hex")}`,
-    `\\x${sealed.ciphertext.toString("hex")}`,
-    sealed.expiresAt.toISOString(),
-  ]);
-}
-
-type TakenCredentialRow = Readonly<{
-  required: boolean;
-  key_id: string | null;
-  nonce: Buffer | null;
-  ciphertext: Buffer | null;
-  expires_at: Date | string | null;
-}>;
-
-/**
- * Inside the claim transaction, after the lease assertion: deletes and returns this run's sealed credential.
- * `required` true with `sealed` null means the person's key was expected but is gone, expired or mis-bound;
- * the caller must not fall back to the operator key. Throws when the lease is not held (SQLSTATE 55000).
- */
-export async function takeStandaloneChatRunDispatchCredentialWithExecutor(
-  executor: DatabaseExecutor,
-  lease: StandaloneChatRunDispatchLease,
-): Promise<Readonly<{ required: boolean; sealed: SealedStandaloneCredential | null }>> {
-  const result = await executor.query<TakenCredentialRow>(
-    `SELECT required, key_id, nonce, ciphertext, expires_at
-     FROM ai.take_chat_run_dispatch_credential($1, $2, $3, $4, $5, $6)`,
-    [lease.runId, lease.sessionId, lease.userId, lease.workspaceId, lease.leaseToken, lease.leaseOwner],
+  await executor.query(
+    `INSERT INTO ai.chat_run_dispatches (run_id, session_id, user_id, workspace_id, chat_request_id)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [params.runId, params.sessionId, scope.userId, scope.workspaceId, params.chatRequestId],
   );
-  const row = result.rows[0];
-  if (row === undefined) throw new Error(`Credential take returned no row: ${lease.runId}`);
-  if (row.key_id === null || row.nonce === null || row.ciphertext === null || row.expires_at === null) {
-    return { required: row.required, sealed: null };
-  }
-  return {
-    required: true,
-    sealed: { keyId: row.key_id, nonce: row.nonce, ciphertext: row.ciphertext, expiresAt: new Date(row.expires_at) },
-  };
-}
-
-export async function purgeExpiredStandaloneChatRunDispatchCredentials(limit: number): Promise<number> {
-  const result = await unsafeQuery<Readonly<{ purged: number }>>(
-    "SELECT ai.purge_expired_chat_run_dispatch_credentials($1) AS purged",
-    [limit],
-  );
-  return result.rows[0]?.purged ?? 0;
 }
 
 /**
- * Locks the dispatch row and reports whether `lease` is still its exact, unexpired holder. Call it first
- * in the transaction that claims or interrupts the run (dispatch row before run row before session row).
+ * Locks the dispatch row after its session and run locks, so the lease is checked after any wait
+ * for those locks. Dispatch-only sweeps read the run without locking it.
  */
 export async function assertStandaloneChatRunDispatchLeaseWithExecutor(
   executor: DatabaseExecutor,
@@ -186,7 +133,7 @@ export async function leaseStandaloneChatRunDispatches(
   });
 }
 
-/** Returns false when the lease was already taken over by recovery or the row was removed. */
+/** Removes a terminal run’s dispatch only for the matching lease token. */
 export async function completeStandaloneChatRunDispatch(runId: string, leaseToken: string): Promise<boolean> {
   const result = await unsafeQuery<Readonly<{ completed: boolean }>>(
     "SELECT ai.complete_chat_run_dispatch($1, $2) AS completed",

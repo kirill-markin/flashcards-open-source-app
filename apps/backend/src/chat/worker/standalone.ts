@@ -10,9 +10,6 @@ import {
   type StandaloneChatRunDispatchLease,
 } from "../runs";
 import { runDatabaseOperationsWithPerCallCap } from "../../database";
-import { purgeExpiredStandaloneChatRunDispatchCredentials } from "../runs/standaloneDispatch";
-import { readStandaloneCredentialKeyring, type StandaloneCredentialKeyring } from "../runs/standaloneCredential";
-import { readStandaloneAiFunding } from "../deployment";
 import { CHAT_RUN_STALE_HEARTBEAT_MS } from "./lease";
 import type { ChatWorkerEvent } from "./index";
 import type { handleChatWorkerEvent } from "./index";
@@ -35,10 +32,6 @@ export type StandaloneChatWorkerConfig = Readonly<{
   recoveryIntervalMs: number;
   runTimeoutMs: number;
   shutdownGraceMs: number;
-  /** From NIBOMO_CHAT_CREDENTIAL_KEY_FILE; absent/null = runs that need a personal key are interrupted. */
-  credentialKeyring?: StandaloneCredentialKeyring | null;
-  /** NIBOMO_STANDALONE_AI_FUNDING=user-key: runs without a sealed personal key end before the provider. */
-  personalCredentialRequired?: boolean;
 }>;
 
 export type StandaloneChatWorkerLogRecord = Readonly<{
@@ -59,7 +52,6 @@ export type StandaloneChatWorkerDependencies = Readonly<{
   leaseDispatches: typeof leaseStandaloneChatRunDispatches;
   completeDispatch: typeof completeStandaloneChatRunDispatch;
   recoverDispatches: typeof recoverStandaloneChatRunDispatches;
-  purgeExpiredCredentials: typeof purgeExpiredStandaloneChatRunDispatchCredentials;
   interruptAbandonedRun: typeof interruptAbandonedStandaloneChatRun;
   handleEvent: typeof handleChatWorkerEvent;
   log: (record: StandaloneChatWorkerLogRecord) => void;
@@ -69,8 +61,8 @@ export type StandaloneChatWorkerHealth = Readonly<{
   started: boolean;
   stopping: boolean;
   inFlight: number;
-  lastPollSucceededAtMs: number | null;
-  lastPollFailed: boolean;
+  lastDatabaseActivityAtMs: number | null;
+  databaseControlFailed: boolean;
 }>;
 
 export type StandaloneChatWorker = Readonly<{
@@ -84,9 +76,8 @@ export type StandaloneChatWorker = Readonly<{
   health: () => StandaloneChatWorkerHealth;
 }>;
 
-const DATABASE_CALL_CAP_MS = 10_000;
+export const CHAT_WORKER_CONTROL_DATABASE_CALL_CAP_MS = 10_000;
 const RECOVERY_BATCH_LIMIT = 50;
-const CREDENTIAL_PURGE_BATCH_LIMIT = 500;
 
 function readBoundedInteger(
   env: NodeJS.ProcessEnv,
@@ -121,8 +112,6 @@ export function readStandaloneChatWorkerConfig(env: NodeJS.ProcessEnv = process.
     // The Lambda worker's own timeout; the runtime reserves its terminal-persistence margins inside it.
     runTimeoutMs: readBoundedInteger(env, "CHAT_WORKER_RUN_TIMEOUT_MS", 900_000, 240_000, 900_000),
     shutdownGraceMs: readBoundedInteger(env, "CHAT_WORKER_SHUTDOWN_GRACE_MS", 30_000, 0, 900_000),
-    credentialKeyring: readStandaloneCredentialKeyring(env),
-    personalCredentialRequired: readStandaloneAiFunding(env) === "user-key",
   };
 }
 
@@ -156,8 +145,9 @@ export function createStandaloneChatWorker(
   const inFlight = new Set<Promise<void>>();
   let started = false;
   let stopping = false;
-  let lastPollSucceededAtMs: number | null = null;
-  let lastPollFailed = false;
+  let lastDatabaseActivityAtMs: number | null = null;
+  let lastLeaseFailed = false;
+  let lastRecoveryFailed = false;
   let nextRecoveryAtMs = 0;
   let wake: (() => void) | null = null;
   let loopDone: Promise<void> | null = null;
@@ -182,7 +172,7 @@ export function createStandaloneChatWorker(
   });
 
   const withCap = <Result>(operation: () => Promise<Result>): Promise<Result> =>
-    runDatabaseOperationsWithPerCallCap(DATABASE_CALL_CAP_MS, operation);
+    runDatabaseOperationsWithPerCallCap(CHAT_WORKER_CONTROL_DATABASE_CALL_CAP_MS, operation);
 
   async function processDispatch(dispatch: LeasedChatRunDispatch): Promise<void> {
     const context = {
@@ -201,8 +191,6 @@ export function createStandaloneChatWorker(
         claimMode: {
           mode: "standalone_dispatch_lease",
           lease: leaseOf(dispatch, dispatch.leaseToken),
-          credentialKeyring: config.credentialKeyring ?? null,
-          personalCredentialRequired: config.personalCredentialRequired === true,
         },
       });
     } catch (error) {
@@ -213,7 +201,7 @@ export function createStandaloneChatWorker(
     }
     try {
       const completed = await withCap(() => dependencies.completeDispatch(dispatch.runId, dispatch.leaseToken));
-      dependencies.log({ action: "chat_worker_dispatch_done", ...context, outcome: completed ? "completed" : "lease_taken_over" });
+      dependencies.log({ action: "chat_worker_dispatch_done", ...context, outcome: completed ? "completed" : "dispatch_retained" });
     } catch (error) {
       dependencies.log({ action: "chat_worker_dispatch_complete_failed", ...context, ...describeError(error) });
     }
@@ -234,10 +222,10 @@ export function createStandaloneChatWorker(
     let leased: ReadonlyArray<LeasedChatRunDispatch>;
     try {
       leased = await withCap(() => dependencies.leaseDispatches(config.workerId, config.leaseDurationMs, free));
-      lastPollSucceededAtMs = Date.now();
-      lastPollFailed = false;
+      lastDatabaseActivityAtMs = Date.now();
+      lastLeaseFailed = false;
     } catch (error) {
-      lastPollFailed = true;
+      lastLeaseFailed = true;
       dependencies.log({ action: "chat_worker_poll_failed", ...describeError(error) });
       return [];
     }
@@ -281,20 +269,27 @@ export function createStandaloneChatWorker(
   }
 
   async function recoverOnce(): Promise<ReadonlyArray<RecoveredChatRunDispatch>> {
-    // Sealed personal keys past their expiry are deleted whether or not their run was ever claimed.
-    const purged = await withCap(() => dependencies.purgeExpiredCredentials(CREDENTIAL_PURGE_BATCH_LIMIT));
-    if (purged > 0) dependencies.log({ action: "chat_worker_credentials_purged", count: purged });
-    const recovered = await withCap(() => dependencies.recoverDispatches({
-      leaseOwner: config.workerId,
-      maxAttempts: config.maxAttempts,
-      staleHeartbeatMs: CHAT_RUN_STALE_HEARTBEAT_MS,
-      leaseDurationMs: config.leaseDurationMs,
-      limit: RECOVERY_BATCH_LIMIT,
-    }));
+    let recovered: ReadonlyArray<RecoveredChatRunDispatch>;
+    try {
+      recovered = await withCap(() => dependencies.recoverDispatches({
+        leaseOwner: config.workerId,
+        maxAttempts: config.maxAttempts,
+        staleHeartbeatMs: CHAT_RUN_STALE_HEARTBEAT_MS,
+        leaseDurationMs: config.leaseDurationMs,
+        limit: RECOVERY_BATCH_LIMIT,
+      }));
+      lastDatabaseActivityAtMs = Date.now();
+      lastRecoveryFailed = false;
+    } catch (error) {
+      lastRecoveryFailed = true;
+      throw error;
+    }
     for (const row of recovered) {
       try {
         await settleRecovered(row);
+        lastDatabaseActivityAtMs = Date.now();
       } catch (error) {
+        lastRecoveryFailed = true;
         // Its new lease expires and the next sweep classifies it again.
         dependencies.log({
           action: "chat_worker_recovery_settle_failed", runId: row.runId, outcome: row.outcome, ...describeError(error),
@@ -317,7 +312,10 @@ export function createStandaloneChatWorker(
       await pollOnce();
       if (stopping) break;
       // A finishing run wakes the loop early (`track`), so a full worker picks up waiting rows at once.
-      const delayMs = config.pollIntervalMs;
+      const recoveryDelayMs = Math.max(0, nextRecoveryAtMs - Date.now());
+      const delayMs = inFlight.size >= config.concurrency
+        ? recoveryDelayMs
+        : Math.min(config.pollIntervalMs, recoveryDelayMs);
       await new Promise<void>((resolve) => {
         const timer = setTimeout(() => {
           wake = null;
@@ -358,8 +356,8 @@ export function createStandaloneChatWorker(
       started,
       stopping,
       inFlight: inFlight.size,
-      lastPollSucceededAtMs,
-      lastPollFailed,
+      lastDatabaseActivityAtMs,
+      databaseControlFailed: lastLeaseFailed || lastRecoveryFailed,
     }),
   };
 }
@@ -368,6 +366,5 @@ export const DEFAULT_STANDALONE_CHAT_WORKER_DEPENDENCIES: Omit<StandaloneChatWor
   leaseDispatches: leaseStandaloneChatRunDispatches,
   completeDispatch: completeStandaloneChatRunDispatch,
   recoverDispatches: recoverStandaloneChatRunDispatches,
-  purgeExpiredCredentials: purgeExpiredStandaloneChatRunDispatchCredentials,
   interruptAbandonedRun: interruptAbandonedStandaloneChatRun,
 };

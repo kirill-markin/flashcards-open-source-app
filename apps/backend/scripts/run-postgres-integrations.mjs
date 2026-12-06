@@ -217,6 +217,7 @@ async function runBoundary(
     );
     await runNodeTests(
       boundaryDefinition.testFiles,
+      boundaryDefinition.deployment,
       runtimeDatabaseUrl,
       ownerDatabaseUrl,
       expectedDatabaseOid,

@@ -246,7 +246,7 @@ test("claimed heartbeat and terminal updates reject stale ownership in the updat
   assert.equal(staleResult, null);
 });
 
-test("assertActiveChatRunClaimWithExecutor locks run then session and accepts the active claim", async () => {
+test("assertActiveChatRunClaimWithExecutor locks session then run and accepts the active claim", async () => {
   const lockOrder: Array<string> = [];
   const executor: DatabaseExecutor = {
     async query<Row extends pg.QueryResultRow>(
@@ -274,7 +274,7 @@ test("assertActiveChatRunClaimWithExecutor locks run then session and accepts th
     claimToken: firstClaimToken,
   });
 
-  assert.deepEqual(lockOrder, ["run", "session"]);
+  assert.deepEqual(lockOrder, ["session", "run"]);
 });
 
 test("assertActiveChatRunClaimWithExecutor rejects every inactive claim state", async () => {

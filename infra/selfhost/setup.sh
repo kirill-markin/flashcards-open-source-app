@@ -48,10 +48,10 @@ check_env() {
     }
     {
       if (key !~ /^(NIBOMO_BASE_DOMAIN|PUBLIC_SITE_BASE_URL|SMTP_URL|SMTP_FROM|LOCAL_AUTH_ALLOWED_EMAILS|LOCAL_AUTH_ALLOWED_EMAIL_DOMAINS|ADMIN_EMAILS|AUTH_IDENTITY_PROVIDER|OPENAI_API_KEY|OPENAI_BASE_URL|OPENAI_MODEL|NIBOMO_STANDALONE_AI_MONTHLY_MESSAGES)$/ &&
-          key !~ /^NIBOMO_(INSTANCE_DIR|INSTANCE_ID|COMPOSE_PROJECT|DOCKER_HOST|GATEWAY_BIND|GATEWAY_HTTP_PORT|GATEWAY_PORT|AI_PROVIDER|AI_PERSONAL_KEYS|AI_PROXY_BASE_URL|AI_PROXY_NETWORK|AI_PROXY_NETWORK_EGRESS|DEV_MAILBOX|DEVMAIL_UI_PORT)$/)
+          key !~ /^NIBOMO_(INSTANCE_DIR|COMPOSE_PROJECT|DOCKER_HOST|GATEWAY_BIND|GATEWAY_HTTP_PORT|GATEWAY_PORT|AI_PROVIDER|AI_PROXY_BASE_URL|AI_PROXY_NETWORK|AI_PROXY_NETWORK_EGRESS|DEV_MAILBOX|DEVMAIL_UI_PORT)$/)
         fail("unknown setting " key " on line " NR ".")
       # Settings only compose.sh reads: an instance directory (make ... INSTANCE=<dir>) is required.
-      if (instance == "" && key ~ /^NIBOMO_(INSTANCE_DIR|INSTANCE_ID|COMPOSE_PROJECT|DOCKER_HOST|GATEWAY_|AI_|DEV_MAILBOX|DEVMAIL_UI_PORT)/)
+      if (instance == "" && key ~ /^NIBOMO_(INSTANCE_DIR|COMPOSE_PROJECT|DOCKER_HOST|GATEWAY_|AI_|DEV_MAILBOX|DEVMAIL_UI_PORT)/)
         fail(key " needs an instance directory (make <target> INSTANCE=<dir>); remove it from this checkout .env.")
     }
     END {
@@ -92,12 +92,9 @@ check_env() {
       ai = key_set
       if (instance != "") {
         if (settings["NIBOMO_INSTANCE_DIR"] != instance) fail("NIBOMO_INSTANCE_DIR must be " instance ".")
-        if (settings["NIBOMO_INSTANCE_ID"] !~ /^[A-Za-z0-9._:-]+$/ || length(settings["NIBOMO_INSTANCE_ID"]) > 200)
-          fail("NIBOMO_INSTANCE_ID must be 1-200 letters, digits, . _ : - (setup.sh generates it).")
         if ("NIBOMO_COMPOSE_PROJECT" in settings && settings["NIBOMO_COMPOSE_PROJECT"] !~ /^[a-z0-9][a-z0-9_-]*$/)
           fail("NIBOMO_COMPOSE_PROJECT is invalid.")
         provider = settings["NIBOMO_AI_PROVIDER"]
-        personal = settings["NIBOMO_AI_PERSONAL_KEYS"]
         if (provider == "" || provider == "none") {
           if (key_set) fail("OPENAI_API_KEY is set but NIBOMO_AI_PROVIDER is none; set it to openai or clear the key.")
           ai = 0
@@ -106,10 +103,8 @@ check_env() {
           ai = 1
         } else if (provider == "user-key") {
           if (key_set) fail("NIBOMO_AI_PROVIDER=user-key must not have an operator OPENAI_API_KEY.")
-          ai = 1
+          ai = 0
         } else fail("NIBOMO_AI_PROVIDER must be none, openai or user-key.")
-        if (personal != "" && !(personal == "sealed" && provider == "openai"))
-          fail("NIBOMO_AI_PERSONAL_KEYS must be empty, or sealed with NIBOMO_AI_PROVIDER=openai.")
       }
       # Sign-in codes travel by SMTP: smtp:// must upgrade with STARTTLS (smtpMailer.ts). Turning that
       # off in SMTP_URL is for the isolated development mailbox only.
@@ -128,7 +123,7 @@ check_secrets() {
   for name in db_owner_password db_backend_password db_auth_password db_reporting_password \
     session_encryption_key backend_csrf_secret chat_live_auth_secret objectstore_root_secret_key \
     objectstore_app_secret_key objectstore_root_access_key objectstore_app_access_key oidc_signing_key \
-    local_auth_signing_key local_auth_public_key chat_credential_key; do
+    local_auth_signing_key local_auth_public_key; do
     if [ -L "secrets/$name" ] || [ ! -f "secrets/$name" ] || [ ! -s "secrets/$name" ]; then
       printf 'MISSING secrets/%s (run make selfhost-setup; it never overwrites)\n' "$name" >&2
       missing=1
@@ -146,7 +141,7 @@ check_ai_proxy() {
   # shellcheck disable=SC2016
   problem=$(bash -c '. "$1/compose-lib.sh"; get() { nb_env_get .env "$1"; }
     project=$(get NIBOMO_COMPOSE_PROJECT)
-    nb_ai_proxy_problem "$(get NIBOMO_AI_PROVIDER)" "$(get NIBOMO_AI_PERSONAL_KEYS)" "${project:-nibomo-selfhost}" \
+    nb_ai_proxy_problem "$(get NIBOMO_AI_PROVIDER)" "${project:-nibomo-selfhost}" \
       "$(get NIBOMO_AI_PROXY_BASE_URL)" "$(get NIBOMO_AI_PROXY_NETWORK)" "$(get NIBOMO_AI_PROXY_NETWORK_EGRESS)" "$(get OPENAI_MODEL)"
     if [ -n "$(get NIBOMO_AI_PROXY_BASE_URL)" ] && [ -n "$(get OPENAI_BASE_URL)" ]; then
       echo "set either NIBOMO_AI_PROXY_BASE_URL or OPENAI_BASE_URL, not both"; fi' check "$selfhost_dir") || return 1
@@ -203,8 +198,7 @@ fi
 if [ ! -e .env ] && [ ! -L .env ]; then
   if [ -n "$instance" ]; then
     (set -C; { cat "$selfhost_dir/env.example"
-      printf '\n# Instance binding, written once by setup.sh.\nNIBOMO_INSTANCE_DIR=%s\nNIBOMO_INSTANCE_ID=nibomo-%s\n' \
-        "$instance" "$(openssl rand -hex 16)"; } > .env)
+      printf '\nNIBOMO_INSTANCE_DIR=%s\n' "$instance"; } > .env)
   else
     (set -C; cat env.example > .env)
   fi
@@ -259,6 +253,4 @@ done
 write_secret oidc_signing_key openssl genrsa 2048
 write_secret local_auth_signing_key openssl genrsa 2048
 write_secret local_auth_public_key openssl pkey -in secrets/local_auth_signing_key -pubout
-# Seals personal OpenAI keys (compose.ai.yml); unused unless an instance enables them.
-write_secret chat_credential_key openssl rand 48
 printf 'Local secrets are ready. Edit %s/.env, then run make selfhost-up.\n' "$PWD"
