@@ -246,8 +246,7 @@ export async function runGeneratedMediaScheduledWorkloads(
   };
 }
 
-/** Shared by the scheduled job and the standalone media-maintenance process. */
-export const generatedMediaScheduledWorkloadDependencies: GeneratedMediaScheduledWorkloadDependencies = {
+const scheduledWorkloadDependencies: GeneratedMediaScheduledWorkloadDependencies = {
   runPromotionFn: runGeneratedMediaPromotionBatch,
   runCleanupFn: runMediaBlobCleanupBatch,
   runChatFileCleanupFn: runChatFileCleanupBatch,
@@ -283,7 +282,7 @@ export async function runGeneratedMediaPromotion(
         observationScope,
         signal,
       },
-      generatedMediaScheduledWorkloadDependencies,
+      scheduledWorkloadDependencies,
     );
     const result = workloadResult.promotion;
     const cleanupResult = workloadResult.cleanup;

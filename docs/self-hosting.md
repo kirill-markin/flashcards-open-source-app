@@ -59,10 +59,8 @@ lists the targets; [env.example](../infra/selfhost/env.example) lists the settin
 
 Instances created by the earlier standalone fork (Compose project `nibomo`, `.env` with
 `NIBOMO_APP_HOST` and `NIBOMO_SMTP_HOST`) have no supported upgrade to this stack. Its database
-migration refuses that schema by design, and `setup.sh --check` rejects that `.env`. Keep such an
-instance pinned to fork commit `fa31c874` and its
-[private tailnet runbook](self-hosting-private-tailnet.md). There is no supported data migration from the fork
-schema. A new instance starts empty; never point this checkout at the old instance directory or volumes.
+migration refuses that schema, and `setup.sh --check` rejects that `.env`. Keep the old instance
+on its existing release. Use a fresh instance directory and volumes for this stack.
 
 ## More
 

@@ -19,8 +19,7 @@ and cloud checks from actual provider, signed-device, mailbox and lifecycle resu
   `refreshToken: null`, so clients keep the one they hold) and slides the idle expiry within a fixed
   absolute lifetime; revoking the refresh token ends the session, so its ID tokens stop before `exp`.
   Review-account (demo) inputs (`DEMO_*`) refuse startup with a local identity provider. MCP OAuth
-  id_tokens are signed with `OIDC_SIGNING_KEY_FILE`, a key distinct from the session key; the optional
-  `OIDC_VERIFICATION_KEYS_FILE` keeps retired public keys in JWKS during rotation
+  ID tokens use the separate signing key configured through `OIDC_SIGNING_KEY_FILE`
   ([`oidcFileSigning.ts`](../apps/auth/src/server/oauth/oidcFileSigning.ts)). A database that ran the
   earlier fork standalone schema (0254/0257) is refused by
   [`scripts/deploy/migrate.sh`](../scripts/deploy/migrate.sh); there is no in-place upgrade.

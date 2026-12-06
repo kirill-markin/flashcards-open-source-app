@@ -212,7 +212,7 @@ export function reportMultipartCompletionReconciliationTerminalFailure(
   addBackendSentryBreadcrumb(event);
 }
 
-export type MultipartCompletionScheduledWorkloadInput = Readonly<{
+type MultipartCompletionScheduledWorkloadInput = Readonly<{
   /** Identifies this run in the lease owners; the scheduled job passes its request id. */
   invocationId: string;
   deadlineAtMs: number;
@@ -222,9 +222,9 @@ export type MultipartCompletionScheduledWorkloadInput = Readonly<{
 
 /**
  * One bounded run: failure reports first, then completion reconciliation. A failure is captured with
- * its partial results and rethrown. Shared by the scheduled job and the standalone media-maintenance process.
+ * its partial results and rethrown.
  */
-export async function runMultipartCompletionScheduledWorkloads(
+async function runMultipartCompletionScheduledWorkloads(
   input: MultipartCompletionScheduledWorkloadInput,
 ): Promise<MultipartCompletionReconciliationBatchResult> {
   let failureReportResult: MultipartCompletionFailureReportBatchResult | null =

@@ -372,7 +372,6 @@ export const optionalBoundaryDefinitions = Object.freeze([
     expectedMigrationCount: 268,
     testFiles: Object.freeze([
       "src/mediaAssets/storage/multipart/rustfsMultipart.postgres.integration.ts",
-      "src/maintenance/standaloneMediaMaintenance.rustfs.postgres.integration.ts",
     ]),
   }),
 ]);

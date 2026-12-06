@@ -6,7 +6,7 @@ import { getLocalIdentityConfig } from "./server/local/localConfig.js";
 import { getMcpResources, getStandalonePublicAppUrl } from "./server/publicUrls.js";
 import { runWithSocialSourceIp } from "./server/social/requestSource.js";
 import { getDemoEmailAccessConfig } from "./server/demoEmailAccess.js";
-import { getFileOidcPublicKeys } from "./server/oauth/oidcFileSigning.js";
+import { getFileOidcPublicKey } from "./server/oauth/oidcFileSigning.js";
 
 const validateEnv = (): void => {
   // Standalone forbids the Cognito variables (./server/deployment.ts) and never trusts the request
@@ -27,11 +27,10 @@ const validateEnv = (): void => {
     throw new Error(`ALLOWED_REDIRECT_URIS must include the PUBLIC_APP_BASE_URL origin ${appOrigin}.`);
   }
   getMcpResources(appOrigin);
-  // Fail startup, not the first sign-in or /authorize, on refused demo inputs or unloadable keys.
   getDemoEmailAccessConfig();
   if (getIdentityProvider() === "local") {
     getLocalIdentityConfig();
-    getFileOidcPublicKeys();
+    getFileOidcPublicKey();
   }
 };
 
