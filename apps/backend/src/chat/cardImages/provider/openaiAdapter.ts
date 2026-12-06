@@ -562,7 +562,10 @@ export class OpenAIGeneratedCardImageProvider {
           },
         );
         const rawProviderResponse = await providerRequest.asResponse();
-        const providerRequestId = rawProviderResponse.headers.get("x-request-id");
+        const rawProviderRequestId = rawProviderResponse.headers.get("x-request-id");
+        const providerRequestId = rawProviderRequestId === null
+          ? null
+          : this.#userOpenAIApiKey?.redactFrom(rawProviderRequestId) ?? rawProviderRequestId;
 
         let imageBytes: Buffer;
         let usageCounters: AiUsageCounters | null;
