@@ -1,4 +1,5 @@
 import { createBrowserGuestChatOperation, reserveNewBrowserGuestTrialOperation, resolveFundedBrowserGuestTrial } from "../../aiUsage/browserGuestTrial/admission";
+import { browserGuestAiTrialQuotaCode } from "../../aiUsage/browserGuestTrial/contract";
 import { isStandaloneDeployment } from "../../deployment/standalone";
 import type { StandaloneChatFunding } from "../deployment";
 import type { Handler } from "hono";
@@ -26,7 +27,9 @@ import type {
 } from "../contract";
 import { writeCloudWatchRecord } from "../../observability/cloudWatch";
 import {
+  captureBackendWarningWithFingerprint,
   createBackendObservationScope,
+  getBackendSentryConfig,
   getBackendTraceCarrier,
   startBackendSpan,
 } from "../../observability/sentry";
@@ -306,6 +309,32 @@ export function createPostChatHandler(dependencies: ChatRouteDependencies): Hand
         standaloneFunding,
       ));
     } catch (error) {
+      const browserGuestQuota = error instanceof HttpError && error.code === browserGuestAiTrialQuotaCode
+        ? error.details?.browserGuestAiTrial
+        : undefined;
+      if (
+        browserGuestQuota?.feature === "chat"
+        && browserGuestQuota.scope === "shared"
+        && browserGuestQuota.resetsAt !== null
+      ) {
+        const { resetsAt } = browserGuestQuota;
+        const action = "browser_guest_chat_shared_daily_limit_reached";
+        try {
+          const sentryConfig = getBackendSentryConfig(process.env);
+          // A first-seen alert only fires once per issue, across environments.
+          captureBackendWarningWithFingerprint({
+            action,
+            message: "The shared daily browser guest chat allowance refused a message.",
+            scope: createBackendObservationScope(
+              "backend-api", null, context.req.path, context.req.method, null, null, null, null, null, null, null,
+            ),
+            details: { resetsAt },
+          }, [action, resetsAt, ...(sentryConfig.enabled ? [sentryConfig.environment] : [])]);
+        } catch {
+          // A reporting failure must not replace the quota refusal.
+        }
+      }
+
       // Recorded here, outside the run transaction, and before the refusal reaches the client unchanged.
       // The cap raises either code only on a resolved allowance that has a limit, which is what narrows
       // the outcome below; the emission never throws.
