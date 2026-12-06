@@ -1,7 +1,11 @@
-import { isStandaloneDeployment, readStandaloneAccountAiMonthlyMessages } from "../deployment/standalone";
+import {
+  hasOperatorOpenAIApiKey,
+  isStandaloneDeployment,
+  readStandaloneAccountAiMonthlyMessages,
+  readStandaloneAiFunding,
+} from "../deployment/standalone";
 import type { AccountKind } from "../billing/limits";
 import { resolveEntitlementForUserWithoutRefresh, type EntitlementWire } from "../billing/snapshot";
-import { hasOperatorOpenAIApiKey, readStandaloneAiFunding } from "../chat/deployment";
 import {
   aiWeightedOutputTokenMultiplier,
   getAiUsageMonthWindow,

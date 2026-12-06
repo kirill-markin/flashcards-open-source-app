@@ -1,8 +1,8 @@
 import { isIP } from "node:net";
 import OpenAI from "openai";
-import { isStandaloneDeployment } from "../../deployment/standalone";
+import { isStandaloneDeployment, readStandaloneAiFunding } from "../../deployment/standalone";
 import { HttpError } from "../../shared/errors";
-import { readStandaloneAiFunding, standaloneAiProviderNotConfiguredCode } from "../deployment";
+import { standaloneAiProviderNotConfiguredCode } from "../deployment";
 import type { UserOpenAIApiKey } from "../userOpenAIApiKey";
 
 const openAIBaseUrlVariableName = "OPENAI_BASE_URL";

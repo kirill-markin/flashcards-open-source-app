@@ -17,9 +17,9 @@ const awsOnlyVariableNames: ReadonlyArray<string> = [
   "COGNITO_CLIENT_ID",
 ];
 
-export const standaloneGuestChatEnabledVariable = "NIBOMO_STANDALONE_GUEST_CHAT_ENABLED";
-export const standaloneGuestChatMonthlyVariable = "NIBOMO_STANDALONE_GUEST_CHAT_MONTHLY_MESSAGES";
-export const standaloneGuestChatDailyVariable = "NIBOMO_STANDALONE_GUEST_CHAT_SHARED_DAILY_MESSAGES";
+const standaloneGuestChatEnabledVariable = "NIBOMO_STANDALONE_GUEST_CHAT_ENABLED";
+const standaloneGuestChatMonthlyVariable = "NIBOMO_STANDALONE_GUEST_CHAT_MONTHLY_MESSAGES";
+const standaloneGuestChatDailyVariable = "NIBOMO_STANDALONE_GUEST_CHAT_SHARED_DAILY_MESSAGES";
 
 /** Read only on standalone; outside it a set one would be ignored, so it is refused. */
 const standaloneOnlyVariableNames: ReadonlyArray<string> = [
@@ -84,6 +84,52 @@ export function readStandaloneAccountAiMonthlyMessages(): number {
     throw new Error(`${standaloneAiMonthlyMessagesVariableName} must be a positive safe integer.`);
   }
   return value;
+}
+
+export function hasOperatorOpenAIApiKey(env: NodeJS.ProcessEnv = process.env): boolean {
+  return (env.OPENAI_API_KEY?.trim() ?? "") !== "";
+}
+
+export type StandaloneAiFunding = "operator" | "user-key" | "disabled";
+
+export function readStandaloneAiFunding(): StandaloneAiFunding {
+  const value = process.env.NIBOMO_AI_PROVIDER?.trim() ?? "";
+  if (value === "" || value === "openai") return "operator";
+  if (value === "user-key") return "user-key";
+  if (value === "none") return "disabled";
+  throw new Error('NIBOMO_AI_PROVIDER must be "none", "openai" or "user-key"');
+}
+
+export type StandaloneGuestChatBudgetLimits = Readonly<{
+  guestMonthlyMessages: number;
+  sharedDailyMessages: number;
+}>;
+
+function readGuestChatMessageLimit(variable: string): number | null {
+  const raw = process.env[variable] ?? "";
+  if (raw === "") return null;
+  const value = Number(raw);
+  if (!/^[1-9][0-9]*$/u.test(raw) || !Number.isInteger(value) || value > 2_147_483_647) {
+    throw new Error(`${variable} must be an integer from 1 to 2147483647`);
+  }
+  return value;
+}
+
+export function readStandaloneGuestChatBudgetLimits(): StandaloneGuestChatBudgetLimits | null {
+  const toggle = process.env[standaloneGuestChatEnabledVariable] ?? "";
+  if (toggle !== "" && toggle !== "false" && toggle !== "true") {
+    throw new Error(`${standaloneGuestChatEnabledVariable} must be true or false`);
+  }
+  const guestMonthlyMessages = readGuestChatMessageLimit(standaloneGuestChatMonthlyVariable);
+  const sharedDailyMessages = readGuestChatMessageLimit(standaloneGuestChatDailyVariable);
+  if (toggle !== "true") return null;
+  if (guestMonthlyMessages === null || sharedDailyMessages === null) {
+    throw new Error(`${standaloneGuestChatEnabledVariable}=true requires ${standaloneGuestChatMonthlyVariable} and ${standaloneGuestChatDailyVariable}`);
+  }
+  if (readStandaloneAiFunding() !== "operator" || !hasOperatorOpenAIApiKey()) {
+    throw new Error(`${standaloneGuestChatEnabledVariable}=true requires operator funding and OPENAI_API_KEY`);
+  }
+  return { guestMonthlyMessages, sharedDailyMessages };
 }
 
 /**

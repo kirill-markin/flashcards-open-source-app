@@ -1,9 +1,6 @@
 import type { DatabaseExecutor } from "../database";
 
-export type StandaloneGuestChatBudgetLimits = Readonly<{
-  guestMonthlyMessages: number;
-  sharedDailyMessages: number;
-}>;
+import type { StandaloneGuestChatBudgetLimits } from "../deployment/standalone";
 
 export type StandaloneGuestChatBudgetState = Readonly<{
   monthlyUsedMessages: number;

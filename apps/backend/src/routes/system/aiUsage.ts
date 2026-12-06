@@ -1,10 +1,9 @@
 import type { Hono } from "hono";
 import { loadBrowserGuestAiTrialStatus } from "../../aiUsage/browserGuestTrial/repository";
 import { readStandaloneGuestChatBudgetInExecutor } from "../../aiUsage/standaloneGuestChatBudget";
-import { readStandaloneGuestChatBudgetLimits } from "../../chat/deployment";
 import { canStandaloneGuestSignInForChat } from "../../chat/standaloneAllowance";
 import { transactionWithUserScopeReadOnly } from "../../database";
-import { isStandaloneDeployment } from "../../deployment/standalone";
+import { isStandaloneDeployment, readStandaloneGuestChatBudgetLimits } from "../../deployment/standalone";
 import { getBrowserGuestCapabilities, readProductGuestSessionId } from "../../guestAuth/webPlatform";
 import type { loadAiUsageStatus } from "../../aiUsage";
 import { resolveEntitlementLimits } from "../../billing/limits";

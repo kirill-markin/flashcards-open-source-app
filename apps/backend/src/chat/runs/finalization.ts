@@ -2,8 +2,7 @@ import type {
   DatabaseExecutor,
   WorkspaceDatabaseScope,
 } from "../../database";
-import { isStandaloneDeployment } from "../../deployment/standalone";
-import { hasOperatorOpenAIApiKey, readStandaloneAiFunding } from "../deployment";
+import { hasOperatorOpenAIApiKey, isStandaloneDeployment, readStandaloneAiFunding } from "../../deployment/standalone";
 import { readStandaloneChatRunFundingWithExecutor } from "./standaloneDispatch";
 import { finalizePendingToolCallContent } from "../history";
 import type { PersistedChatMessageItem } from "../store";

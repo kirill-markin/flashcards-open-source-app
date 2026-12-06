@@ -3,17 +3,19 @@ import {
   loadAiUsageMessagesForMonth,
   type AiUsageAllowance,
 } from "../aiUsage";
-import {
-  reserveStandaloneGuestChatMessageInExecutor,
-  type StandaloneGuestChatBudgetLimits,
-} from "../aiUsage/standaloneGuestChatBudget";
+import { reserveStandaloneGuestChatMessageInExecutor } from "../aiUsage/standaloneGuestChatBudget";
 import { getAuthConfig } from "../auth/config";
 import type { AccountKind } from "../billing/limits";
 import { freeEntitlementTier } from "../billing/tiers";
 import type { DatabaseExecutor } from "../database";
-import { readStandaloneAccountAiMonthlyMessages } from "../deployment/standalone";
+import {
+  hasOperatorOpenAIApiKey,
+  readStandaloneAccountAiMonthlyMessages,
+  readStandaloneAiFunding,
+  readStandaloneGuestChatBudgetLimits,
+  type StandaloneGuestChatBudgetLimits,
+} from "../deployment/standalone";
 import { HttpError, type HttpErrorDetails } from "../shared/errors";
-import { hasOperatorOpenAIApiKey, readStandaloneAiFunding, readStandaloneGuestChatBudgetLimits } from "./deployment";
 
 export const standaloneAiLimitReachedCode = "AI_STANDALONE_LIMIT_REACHED";
 

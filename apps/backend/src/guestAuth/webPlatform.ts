@@ -1,5 +1,5 @@
 import { isBrowserGuestAiTrialEnabled } from "../aiUsage/browserGuestTrial/policy";
-import { readStandaloneGuestChatBudgetLimits } from "../chat/deployment";
+import { readStandaloneGuestChatBudgetLimits } from "../deployment/standalone";
 import { HttpError } from "../shared/errors";
 import type { UserOpenAIApiKey } from "../chat/userOpenAIApiKey";
 import type { AuthTransport } from "../auth";

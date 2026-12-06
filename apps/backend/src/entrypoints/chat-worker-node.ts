@@ -1,5 +1,11 @@
 import { createServer, type Server } from "node:http";
-import { readStandaloneAccountAiMonthlyMessages } from "../deployment/standalone";
+import {
+  hasOperatorOpenAIApiKey,
+  isStandaloneDeployment,
+  readStandaloneAccountAiMonthlyMessages,
+  readStandaloneAiFunding,
+  readStandaloneGuestChatBudgetLimits,
+} from "../deployment/standalone";
 import { initializeBackendSentry } from "../observability/sentry";
 
 /**
@@ -44,12 +50,6 @@ function parseHealthPort(raw: string | undefined): number | null {
 
 async function main(): Promise<void> {
   initializeBackendSentry("chat-worker");
-  const {
-    hasOperatorOpenAIApiKey,
-    readChatDeploymentMode,
-    readStandaloneAiFunding,
-    readStandaloneGuestChatBudgetLimits,
-  } = await import("../chat/deployment");
 
   const refuseOnConfigError = <Value>(read: () => Value): Value => {
     try {
@@ -58,7 +58,7 @@ async function main(): Promise<void> {
       throw new StartupRefusedError(error instanceof Error ? error.message : String(error));
     }
   };
-  if (refuseOnConfigError(() => readChatDeploymentMode()) !== "standalone") {
+  if (!refuseOnConfigError(isStandaloneDeployment)) {
     throw new StartupRefusedError(
       "The standalone chat worker requires NIBOMO_DEPLOYMENT=standalone; AWS deployments dispatch chat runs to Lambda.",
     );
@@ -70,7 +70,7 @@ async function main(): Promise<void> {
       );
     }
   }
-  const funding = refuseOnConfigError(() => readStandaloneAiFunding());
+  const funding = refuseOnConfigError(readStandaloneAiFunding);
   if (funding !== "operator" || !hasOperatorOpenAIApiKey()) {
     throw new StartupRefusedError(
       "AI_PROVIDER_NOT_CONFIGURED: the durable chat worker requires operator funding and OPENAI_API_KEY.",
