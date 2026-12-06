@@ -9,6 +9,7 @@ import {
   TransientDatabaseHttpError,
 } from "../../../database/transient";
 import type {
+  MultipartCompletionFailureReportStage,
   MultipartCompletionReconciliationTerminalFailureDetails,
 } from "../../../observability/sentry";
 import { isLowercaseWorkspaceId } from "../../../workspaces/identity";
@@ -382,12 +383,10 @@ function toFailureReportBatchResult(
 export class MultipartCompletionFailureReportBatchError extends Error {
   constructor(
     readonly partialResult: MultipartCompletionFailureReportBatchResult,
+    readonly stage: MultipartCompletionFailureReportStage,
     cause: unknown,
   ) {
-    super(
-      "Multipart completion failure-report batch failed after processing one or more reports.",
-      { cause },
-    );
+    super("Multipart completion failure-report batch failed.", { cause });
     this.name = "MultipartCompletionFailureReportBatchError";
   }
 }
@@ -397,12 +396,14 @@ export async function runMultipartCompletionFailureReportBatchWithDependencies(
   dependencies: MultipartCompletionFailureReportProcessorDependencies,
 ): Promise<MultipartCompletionFailureReportBatchResult> {
   const results: Array<MultipartCompletionFailureReportResult> = [];
+  let stage: MultipartCompletionFailureReportStage = "run_failure_report_batch";
   try {
     while (
       results.length < input.maximumReports
       && input.signal.aborted === false
       && dependencies.nowFn() + minimumNewReportBudgetMs < input.deadlineAtMs
     ) {
+      stage = "claim_failure_report";
       const claimed = await dependencies.claimReportsFn({
         leaseOwner: input.leaseOwner,
         leaseDurationMs: input.leaseDurationMs,
@@ -411,6 +412,7 @@ export async function runMultipartCompletionFailureReportBatchWithDependencies(
       });
       const report = claimed[0];
       if (report === undefined) break;
+      stage = "process_failure_report";
       results.push(
         await processClaimedMultipartCompletionFailureReportWithDependencies(
           report,
@@ -418,10 +420,12 @@ export async function runMultipartCompletionFailureReportBatchWithDependencies(
           dependencies,
         ),
       );
+      stage = "run_failure_report_batch";
     }
   } catch (error) {
     throw new MultipartCompletionFailureReportBatchError(
       toFailureReportBatchResult(results),
+      stage,
       error,
     );
   }

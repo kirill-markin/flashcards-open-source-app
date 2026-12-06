@@ -12,7 +12,10 @@ import {
   TransientDatabaseHttpError,
 } from "../../../database/transient";
 import { HttpError } from "../../../shared/errors";
-import type { BackendObservationScope } from "../../../observability/sentry";
+import type {
+  BackendObservationScope,
+  MultipartCompletionReconciliationStage,
+} from "../../../observability/sentry";
 import { isLowercaseWorkspaceId } from "../../../workspaces/identity";
 import { mediaBlobCleanupDelayMs } from "../../blobLifecycle";
 import { isValidMediaAssetLastOperationId } from "../../lastOperationId";
@@ -107,6 +110,7 @@ export type MultipartCompletionReconciliationBatchInput = Readonly<{
   deadlineAtMs: number;
   observationScope: BackendObservationScope;
   signal: AbortSignal;
+  onAccountScopeChanged?: (failure: MultipartCompletionReconciliationBatchError) => void;
 }>;
 
 export type MultipartCompletionReconciliationBatchResult = Readonly<{
@@ -971,12 +975,10 @@ function toBatchResult(
 export class MultipartCompletionReconciliationBatchError extends Error {
   constructor(
     readonly partialResult: MultipartCompletionReconciliationBatchResult,
+    readonly stage: MultipartCompletionReconciliationStage,
     cause: unknown,
   ) {
-    super(
-      "Multipart completion reconciliation batch failed after processing one or more jobs.",
-      { cause },
-    );
+    super("Multipart completion reconciliation batch failed.", { cause });
     this.name = "MultipartCompletionReconciliationBatchError";
   }
 }
@@ -986,12 +988,14 @@ export async function runMultipartCompletionReconciliationBatchWithDependencies(
   dependencies: MultipartCompletionReconciliationProcessorDependencies,
 ): Promise<MultipartCompletionReconciliationBatchResult> {
   const results: Array<MultipartCompletionReconciliationJobResult> = [];
+  let stage: MultipartCompletionReconciliationStage = "run_reconciliation_batch";
   try {
     while (
       results.length < input.maximumJobs
       && input.signal.aborted === false
       && dependencies.nowFn() + minimumNewJobBudgetMs < input.deadlineAtMs
     ) {
+      stage = "claim_reconciliation_job";
       const claimed = await dependencies.claimJobsFn({
         leaseOwner: input.leaseOwner,
         leaseDurationMs: input.leaseDurationMs,
@@ -1000,6 +1004,7 @@ export async function runMultipartCompletionReconciliationBatchWithDependencies(
       });
       const job = claimed[0];
       if (job === undefined) break;
+      stage = "process_reconciliation_job";
       const jobResult =
         await processClaimedMultipartCompletionReconciliationWithDependencies(
           job,
@@ -1008,15 +1013,19 @@ export async function runMultipartCompletionReconciliationBatchWithDependencies(
         );
       results.push(jobResult);
       if (jobResult.outcome === "interrupted") break;
+      stage = "run_reconciliation_batch";
     }
   } catch (error) {
-    if (error instanceof HttpError && error.code === "ACCOUNT_SCOPE_CHANGED") {
-      throw error;
-    }
-    throw new MultipartCompletionReconciliationBatchError(
+    const batchFailure = new MultipartCompletionReconciliationBatchError(
       toBatchResult(results),
+      stage,
       error,
     );
+    if (error instanceof HttpError && error.code === "ACCOUNT_SCOPE_CHANGED") {
+      input.onAccountScopeChanged?.(batchFailure);
+      throw error;
+    }
+    throw batchFailure;
   }
   return toBatchResult(results);
 }

@@ -625,6 +625,7 @@ test("preserves completed results when a later batch job throws", async () => {
     ),
     (error: unknown) => {
       assert.ok(error instanceof MultipartCompletionReconciliationBatchError);
+      assert.equal(error.stage, "process_reconciliation_job");
       assert.deepEqual(error.partialResult, {
         claimed: 1,
         applied: 0,
@@ -856,6 +857,7 @@ test("preserves delivered failure reports when a later report claim throws", asy
     ),
     (error: unknown): boolean => {
       assert.ok(error instanceof MultipartCompletionFailureReportBatchError);
+      assert.equal(error.stage, "claim_failure_report");
       assert.deepEqual(error.partialResult, {
         claimed: 1,
         ambiguous: 0,

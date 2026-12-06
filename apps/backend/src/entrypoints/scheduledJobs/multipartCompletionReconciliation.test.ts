@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { TransientDatabaseHttpError } from "../../database/transient";
 import { createBackendObservationScope } from "../../observability/sentry";
 import {
   MultipartCompletionFailureReportBatchError,
@@ -213,11 +214,20 @@ test("multipart completion worker attaches partial results to a batch failure", 
     getMultipartCompletionReconciliationFailureDetails(
       new MultipartCompletionReconciliationBatchError(
         partialResult,
-        new Error("unexpected second job failure"),
+        "process_reconciliation_job",
+        new Error("unexpected second job failure", {
+          cause: Object.assign(new Error("PostgreSQL is starting up"), { code: "57P03" }),
+        }),
       ),
       null,
+      "run_reconciliation_batch",
     ),
     {
+      failedStage: "process_reconciliation_job",
+      sqlState: "57P03",
+      causeErrorCode: "57P03",
+      causeErrorClass: "Error",
+      causeErrorMessage: "PostgreSQL is starting up",
       maximumJobs: multipartCompletionReconciliationMaximumJobs,
       claimed: 1,
       applied: 0,
@@ -262,11 +272,20 @@ test("multipart completion worker attaches partial report delivery results to a 
     getMultipartCompletionReconciliationFailureDetails(
       new MultipartCompletionFailureReportBatchError(
         partialResult,
-        new Error("unexpected second report failure"),
+        "claim_failure_report",
+        new TransientDatabaseHttpError(
+          Object.assign(new Error("connect ECONNRESET"), { code: "ECONNRESET" }),
+        ),
       ),
       null,
+      "run_failure_report_batch",
     ),
     {
+      failedStage: "claim_failure_report",
+      sqlState: null,
+      causeErrorCode: "ECONNRESET",
+      causeErrorClass: "Error",
+      causeErrorMessage: "connect ECONNRESET",
       maximumJobs: multipartCompletionReconciliationMaximumJobs,
       claimed: 0,
       applied: 0,
