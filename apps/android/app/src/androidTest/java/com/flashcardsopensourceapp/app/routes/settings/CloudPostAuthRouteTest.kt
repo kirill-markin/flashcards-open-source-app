@@ -207,20 +207,24 @@ class CloudPostAuthRouteTest : FirebaseAppInstrumentationTimeoutTest() {
     }
 
     @Test
-    fun restoredPostAuthDestinationReopensGuestWorkspacePicker() =
+    fun restoredPostAuthDestinationReopensGuestWorkspacePicker() {
         assertRestoredPostAuth(resumeEmail = false, terminalOnRestore = false)
+    }
 
     @Test
-    fun restoredEmailPostAuthRequiresConfirmationForASingleMergeDestination() =
+    fun restoredEmailPostAuthRequiresConfirmationForASingleMergeDestination() {
         assertRestoredPostAuth(resumeEmail = true, terminalOnRestore = false)
+    }
 
     @Test
-    fun restoredRevokedSocialProofOpensUsableSignInMethods() =
+    fun restoredRevokedSocialProofOpensUsableSignInMethods() {
         assertRestoredPostAuth(resumeEmail = false, terminalOnRestore = true)
+    }
 
     @Test
-    fun restoredRevokedEmailProofSkipsTheOldCodeScreenAndOpensUsableSignInMethods() =
+    fun restoredRevokedEmailProofSkipsTheOldCodeScreenAndOpensUsableSignInMethods() {
         assertRestoredPostAuth(resumeEmail = true, terminalOnRestore = true)
+    }
 
     private fun assertRestoredPostAuth(resumeEmail: Boolean, terminalOnRestore: Boolean) {
         val activity = composeRule.activity
