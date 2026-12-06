@@ -13,12 +13,8 @@ selfhost_dir=$(pwd -P)
 check_env() {
   [ -f .env ] || { printf 'Create %s/.env with make selfhost-setup.\n' "$PWD" >&2; return 1; }
   [ ! -L .env ] || { printf '.env must be a regular file.\n' >&2; return 1; }
-  awk -v instance="$instance" -v print_profiles="$print_profiles" '
-    function fail(message) {
-      print ".env: " message
-      failed = 1
-      exit 1
-    }
+  awk -v instance="$instance" -v print_profiles="$print_profiles" \
+    -f "$selfhost_dir/operator-env.awk" -f - .env <<'AWK' || return 1
     function domain(name, labels, n, i) {
       n = split(name, labels, ".")
       if (n < 2 || length(name) > 247 || name ~ /\.$/) return 0
@@ -50,44 +46,15 @@ check_env() {
       }
       return 0
     }
-    /^[[:space:]]*(#|$)/ { next }
     {
-      line = $0
-      sub(/\r$/, "", line)
-      if (line !~ /^[A-Z][A-Z0-9_]*=/) fail("expected KEY=VALUE on line " NR ".")
-      key = substr(line, 1, index(line, "=") - 1)
       if (key !~ /^(NIBOMO_BASE_DOMAIN|PUBLIC_SITE_BASE_URL|SMTP_URL|SMTP_FROM|LOCAL_AUTH_ALLOWED_EMAILS|LOCAL_AUTH_ALLOWED_EMAIL_DOMAINS|ADMIN_EMAILS|AUTH_IDENTITY_PROVIDER|OPENAI_API_KEY|OPENAI_BASE_URL|OPENAI_MODEL|NIBOMO_STANDALONE_AI_MONTHLY_MESSAGES)$/ &&
-          key !~ /^NIBOMO_(INSTANCE_DIR|INSTANCE_ID|COMPOSE_PROJECT|DOCKER_HOST|GATEWAY_BIND|GATEWAY_HTTP_PORT|GATEWAY_PORT|AI_PROVIDER|AI_PERSONAL_KEYS|AI_PROXY_BASE_URL|AI_PROXY_NETWORK|AI_PROXY_NETWORK_EGRESS|DEV_MAILBOX)$/)
+          key !~ /^NIBOMO_(INSTANCE_DIR|INSTANCE_ID|COMPOSE_PROJECT|DOCKER_HOST|GATEWAY_BIND|GATEWAY_HTTP_PORT|GATEWAY_PORT|AI_PROVIDER|AI_PERSONAL_KEYS|AI_PROXY_BASE_URL|AI_PROXY_NETWORK|AI_PROXY_NETWORK_EGRESS|DEV_MAILBOX|DEVMAIL_UI_PORT)$/)
         fail("unknown setting " key " on line " NR ".")
       # Settings only compose.sh reads: an instance directory (make ... INSTANCE=<dir>) is required.
-      if (instance == "" && key ~ /^NIBOMO_(INSTANCE_DIR|INSTANCE_ID|COMPOSE_PROJECT|DOCKER_HOST|GATEWAY_|AI_|DEV_MAILBOX)/)
+      if (instance == "" && key ~ /^NIBOMO_(INSTANCE_DIR|INSTANCE_ID|COMPOSE_PROJECT|DOCKER_HOST|GATEWAY_|AI_|DEV_MAILBOX|DEVMAIL_UI_PORT)/)
         fail(key " needs an instance directory (make <target> INSTANCE=<dir>); remove it from this checkout .env.")
-      if (key in settings) fail("duplicate setting " key ".")
-      value = substr(line, length(key) + 2)
-      gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
-      single_quote = sprintf("%c", 39)
-      quote = substr(value, 1, 1)
-      if (quote == single_quote || quote == "\"") {
-        tail = substr(value, 2)
-        # Unescaped matching quote ends the setting. The remainder must be a comment or empty.
-        pattern = "^([^" quote "\\\\]|\\\\.)*" quote
-        if (!match(tail, pattern) || substr(tail, RLENGTH + 1) !~ /^[[:space:]]*(#.*)?$/)
-          fail("invalid quoted value on line " NR ".")
-        value = substr(tail, 1, RLENGTH - 1)
-      } else {
-        sub(/ +#.*$/, "", value)
-        sub(/[[:space:]]+$/, "", value)
-      }
-      if (quote != single_quote && index(value, "$") > 0)
-        fail("single-quote " key " to keep dollar signs literal.")
-      if (quote == "\"" && index(value, "\\") > 0)
-        fail("single-quote " key " to keep backslashes literal.")
-      if (quote == single_quote)
-        gsub("\\\\" single_quote, single_quote, value)
-      settings[key] = value
     }
     END {
-      if (failed) exit 1
       base = settings["NIBOMO_BASE_DOMAIN"]
       if (!domain(base) || base == "example.com" || base ~ /(^|\.)[0-9]+$/)
         fail("set NIBOMO_BASE_DOMAIN to your lowercase DNS domain.")
@@ -143,24 +110,14 @@ check_env() {
         } else fail("NIBOMO_AI_PROVIDER must be none, openai or user-key.")
         if (personal != "" && !(personal == "sealed" && provider == "openai"))
           fail("NIBOMO_AI_PERSONAL_KEYS must be empty, or sealed with NIBOMO_AI_PROVIDER=openai.")
-        mailbox = settings["NIBOMO_DEV_MAILBOX"]
-        if (mailbox != "" && mailbox != "true" && mailbox != "false") fail("NIBOMO_DEV_MAILBOX must be true or false.")
-        project = ("NIBOMO_COMPOSE_PROJECT" in settings) ? settings["NIBOMO_COMPOSE_PROJECT"] : ""
-        if (mailbox == "true" && (project == "" || project == "nibomo" || project == "nibomo-selfhost"))
-          fail("NIBOMO_DEV_MAILBOX=true needs its own NIBOMO_COMPOSE_PROJECT.")
-        # The captured mailbox is the mailpit of compose.devmail.yml, reachable from this host only.
-        if (mailbox == "true" && settings["SMTP_URL"] !~ /^smtp:\/\/mailpit:1025([\/?#]|$)/)
-          fail("NIBOMO_DEV_MAILBOX=true needs SMTP_URL=smtp://mailpit:1025/?requireTLS=false (no login, no other host).")
-        if (mailbox == "true" && settings["NIBOMO_GATEWAY_BIND"] != "127.0.0.1")
-          fail("NIBOMO_DEV_MAILBOX=true needs NIBOMO_GATEWAY_BIND=127.0.0.1.")
       }
       # Sign-in codes travel by SMTP: smtp:// must upgrade with STARTTLS (smtpMailer.ts). Turning that
       # off in SMTP_URL is for the isolated development mailbox only.
-      if (mailbox != "true" && smtp_tls_off(settings["SMTP_URL"]))
+      if (settings["NIBOMO_DEV_MAILBOX"] != "true" && smtp_tls_off(settings["SMTP_URL"]))
         fail("SMTP_URL turns off TLS (requireTLS/ignoreTLS); that is for the isolated development mailbox only (NIBOMO_DEV_MAILBOX=true).")
-      if (print_profiles && ai) printf "ai\n" > "/dev/fd/3"
+      if (print_profiles && ai) print "ai"
     }
-  ' .env 3>&1 >&2 || return 1
+AWK
   check_secrets || return 1
   [ -z "$instance" ] || check_ai_proxy
 }

@@ -64,7 +64,24 @@ require_private_dir() {
   (((8#$mode & 8#022) == 0)) || die "$1 is group- or world-writable (mode ${mode})"
 }
 
-env_get() { nb_env_get "$@"; }
+env_get() {
+  if [[ "${1##*/}" == manifest.env ]]; then
+    manifest_get "$@"
+  else
+    nb_env_get "$@"
+  fi
+}
+
+# The backup manifest stores raw values, including lowercase keys.
+manifest_get() {
+  local file="$1" key="$2" matches
+  matches="$(grep -cE "^[[:space:]]*(export[[:space:]]+)?${key}[[:space:]]*=" "$file" || true)"
+  [[ "$matches" -le 1 ]] || nb_die "${key} appears ${matches} times in ${file}; keep exactly one"
+  if [[ "$matches" == 1 ]]; then
+    grep -qE "^${key}=" "$file" || nb_die "${key} in ${file} must be a plain ${key}=value line"
+    grep -E "^${key}=" "$file" | cut -d= -f2-
+  fi
+}
 
 D() { nb_docker "$@"; }
 C() { nb_compose "$@"; }

@@ -18,6 +18,7 @@
 #   address pools are exhausted. See docs/self-hosting.md ("Explicit network subnets").
 
 NB_DEFAULT_DOCKER_HOST="unix:///var/run/docker.sock"
+NB_OPERATOR_ENV_PARSER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/operator-env.awk"
 # Compose network keys and whether each must be an internal (no outbound route) network.
 declare -A NB_NETWORK_INTERNAL=([database]=true [app]=true [storage]=true [edge]=false [egress]=false [ai]=true)
 # Derived settings handed to Compose next to the scrubbed environment (nb_resolve_instance); never read
@@ -47,16 +48,12 @@ nb_check_shell_env() {
   done < <(compgen -e)
 }
 
-# One setting from an env file. Refuses a key that appears more than once or in any form other than
-# a plain KEY=value line (Compose also reads `export KEY=`, spaces and quotes).
 nb_env_get() {
-  local file="$1" key="$2" matches
-  matches="$(grep -cE "^[[:space:]]*(export[[:space:]]+)?${key}[[:space:]]*=" "$file" || true)"
-  [[ "$matches" -le 1 ]] || nb_die "${key} appears ${matches} times in ${file}; keep exactly one"
-  if [[ "$matches" == 1 ]]; then
-    grep -qE "^${key}=" "$file" || nb_die "${key} in ${file} must be a plain ${key}=value line"
-    grep -E "^${key}=" "$file" | cut -d= -f2-
-  fi
+  awk -v wanted="$2" -f "$NB_OPERATOR_ENV_PARSER" -f - "$1" <<'AWK'
+END {
+  if (wanted in settings) print settings[wanted]
+}
+AWK
 }
 
 nb_validate_docker_host() {
@@ -336,12 +333,12 @@ nb_resolve_instance() {
     NB_COMPOSE_ENV=("NIBOMO_AI_RELAY_HOST=$(nb_ai_proxy_host "$NB_AI_PROXY_BASE_URL")"
       "NIBOMO_AI_RELAY_PORT=$(nb_ai_proxy_port "$NB_AI_PROXY_BASE_URL")" "NIBOMO_AI_RELAY_AI_NETWORK=${NB_PROJECT}_ai")
   fi
-  if [[ -n "$(nb_env_get "$NB_ENV_FILE" NIBOMO_GATEWAY_BIND)" ]]; then
+  local env_gateway_bind
+  env_gateway_bind="$(nb_env_get "$NB_ENV_FILE" NIBOMO_GATEWAY_BIND)"
+  if [[ -n "$env_gateway_bind" ]]; then
     files+=("${selfhost_dir}/compose.gateway-bind.yml")
   fi
   if [[ "$env_mailbox" == "true" ]]; then
-    [[ "$NB_PROJECT" != "nibomo" && "$NB_PROJECT" != "nibomo-selfhost" ]] \
-      || nb_die "the development mailbox is for isolated test projects, never project ${NB_PROJECT}"
     files+=("${selfhost_dir}/compose.devmail.yml")
   fi
   NB_NETWORK_FILE="${NIBOMO_COMPOSE_NETWORK_FILE:-}"

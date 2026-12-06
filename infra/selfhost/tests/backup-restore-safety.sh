@@ -160,11 +160,48 @@ expect "compose: TCP endpoint refused" bash -c "[[ $RC != 0 ]] && grep -q 'remot
 new_case
 echo "NIBOMO_COMPOSE_PROJECT=nibomo" >> "$INST/.env"
 run compose.sh "$INST" ps
-expect "compose: duplicate NIBOMO_COMPOSE_PROJECT refused" bash -c "[[ $RC != 0 ]] && grep -q 'appears 2 times' '$T/out' && [[ ! -s '$T/calls.log' ]]"
+expect "compose: duplicate NIBOMO_COMPOSE_PROJECT refused" bash -c "[[ $RC != 0 ]] && grep -q 'duplicate setting NIBOMO_COMPOSE_PROJECT' '$T/out' && [[ ! -s '$T/calls.log' ]]"
 new_case
 sed -i 's|^NIBOMO_COMPOSE_PROJECT=.*|export NIBOMO_COMPOSE_PROJECT=nibomo|' "$INST/.env"
 run compose.sh "$INST" ps
-expect "compose: 'export KEY=' form refused" bash -c "[[ $RC != 0 ]] && grep -q 'plain NIBOMO_COMPOSE_PROJECT=value' '$T/out'"
+expect "compose: 'export KEY=' form refused" bash -c "[[ $RC != 0 ]] && grep -q 'expected KEY=VALUE' '$T/out' && [[ ! -s '$T/calls.log' ]]"
+new_case
+sed -i "s|^NIBOMO_AI_PROVIDER=.*|NIBOMO_AI_PROVIDER=  'none' # comment|" "$INST/.env"
+sed -i "s|^NIBOMO_COMPOSE_PROJECT=.*|NIBOMO_COMPOSE_PROJECT=\"nbsrc\" # comment|" "$INST/.env"
+run compose.sh "$INST" ps
+expect "compose: quoted project and provider select the existing project and overlays" bash -c "
+  [[ $RC == 0 ]] && jq -e 'select(.argv[0]==\"compose\") | .argv[2]==\"nbsrc\" and (.argv | index(\"--profile\") | not)' '$T/calls.log' >/dev/null"
+new_case
+sed -i "s|^NIBOMO_COMPOSE_PROJECT=.*|NIBOMO_COMPOSE_PROJECT=$(printf '\342\200\203')nbsrc|" "$INST/.env"
+run compose.sh "$INST" ps
+expect "compose: leading Unicode whitespace refused" refused "unsupported whitespace before value"
+expect "compose: no Docker call after leading Unicode whitespace" no_docker_calls
+new_case
+# shellcheck disable=SC2016  # Pass the literal placeholder to the dotenv parser.
+printf '%s\n' 'OPENAI_API_KEY=${UNSET_KEY}' >> "$INST/.env"
+run compose.sh "$INST" ps
+expect "compose: ambiguous interpolation refused before any Docker call" refused "single-quote OPENAI_API_KEY"
+expect "compose: no Docker call after invalid .env" no_docker_calls
+new_case
+set_state '.containers = []'
+cat >> "$INST/.env" <<'ENV'
+NIBOMO_DEV_MAILBOX='true'
+SMTP_URL='smtp://mailpit:1025/?requireTLS=false'
+NIBOMO_DEVMAIL_UI_PORT='18026' # alternate loopback port
+ENV
+run compose.sh "$INST" ps
+expect "compose: quoted dev mailbox settings select the Mailpit overlay" bash -c "
+  [[ $RC == 0 ]] && jq -e --arg f '$SELFHOST/compose.devmail.yml' 'select(.argv[0]==\"compose\") | .argv | index(\$f)' '$T/calls.log' >/dev/null"
+: > "$T/calls.log"
+sed -i 's|^SMTP_URL=.*|SMTP_URL=smtp://mailpit:1025/?requireTLS=false\&fixture=true|' "$INST/.env"
+run compose.sh "$INST" ps
+expect "compose: extra mailbox SMTP option refused" refused "no login or extra parameters"
+expect "compose: no Docker call after invalid mailbox SMTP option" no_docker_calls
+sed -i 's|^SMTP_URL=.*|SMTP_URL=smtp://mailpit:1025/?requireTLS=false|' "$INST/.env"
+sed -i "s|^NIBOMO_DEVMAIL_UI_PORT=.*|NIBOMO_DEVMAIL_UI_PORT=65536|" "$INST/.env"
+run compose.sh "$INST" ps
+expect "compose: out-of-range mailbox port refused" refused "must be a TCP port from 1 to 65535"
+expect "compose: no Docker call after invalid mailbox port" no_docker_calls
 new_case
 echo "NIBOMO_COMPOSE_NETWORK_FILE=/x.yml" >> "$INST/.env"
 run compose.sh "$INST" ps
