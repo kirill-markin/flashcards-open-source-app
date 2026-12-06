@@ -13,6 +13,7 @@ WORK="${1:?usage: backup-restore-safety.sh <absolute empty scratch directory>}"
 chmod 0700 "$WORK"
 LATEST="$(find "${SELFHOST}/../../db/migrations" -name '0*.sql' -printf '%f\n' | LC_ALL=C sort | tail -n 1)"
 SECRET_VALUE="s3cr3t-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+BACKEND_PASSWORD="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 passes=0
 failures=0
 
@@ -58,7 +59,11 @@ new_case() {
     session_encryption_key backend_csrf_secret chat_live_auth_secret objectstore_root_secret_key \
     objectstore_app_secret_key objectstore_root_access_key objectstore_app_access_key oidc_signing_key \
     local_auth_signing_key local_auth_public_key chat_credential_key; do
-    printf '%s-%s\n' "$SECRET_VALUE" "$name" > "$INST/secrets/$name"
+    if [[ "$name" == db_backend_password ]]; then
+      printf '%s\n' "$BACKEND_PASSWORD" > "$INST/secrets/$name"
+    else
+      printf '%s-%s\n' "$SECRET_VALUE" "$name" > "$INST/secrets/$name"
+    fi
     chmod 0444 "$INST/secrets/$name"
   done
   # A setup.sh --check-valid instance; SRC_LISTEN=default drops the bind (host ports 80 and 443).
@@ -456,12 +461,19 @@ copy_backup() {
   cp -a "$B1" "$BK"
 }
 restore_case() { new_case; copy_backup; NEW="$T/restored"; }
+restore_chat_case() {
+  restore_case
+  set_state '.db.nbsrc.chat_runs = [{"runId":"source-run","userId":"source-user","workspaceId":"source-workspace"}]
+    | .db.nbnew = {"chat_runs":[{"runId":"restored-run","userId":"restored-user","workspaceId":"restored-workspace"}],
+      "dispatches":["restored-run"]}'
+}
 
 restore_case
 run restore.sh "$BK" "$NEW" nbnew --docker-host "$SOCK"
-expect "restore: positive run verifies objects and rows and starts only postgres" bash -c "
+expect "restore: empty queue verifies objects and rows and starts only postgres without setting a password" bash -c "
   [[ $RC == 0 ]] && grep -q 'Object-store files match the backup (3 files)' '$T/out' && grep -q 'Row counts match the backup' '$T/out' \
   && [[ \$(jq -r '[.containers[]|select(.project==\"nbnew\" and .state==\"running\").service]|join(\",\")' '$T/state.json') == postgres ]] \
+  && jq -e '.db.nbnew | has(\"backend_password_set\") | not' '$T/state.json' >/dev/null \
   && ! jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"up\")))' '$T/calls.log' >/dev/null"
 expect "restore: restored object files are byte-identical" bash -c "diff -r '$B1_OBJECTS' '$T/volumes/nbnew_objectdata'"
 expect "restore: .env rebound to the new instance, project and endpoint; secrets kept private" bash -c "
@@ -470,6 +482,61 @@ expect "restore: .env rebound to the new instance, project and endpoint; secrets
 expect "restore: source project untouched (no stop/start/exec against nbsrc)" bash -c "
   ! jq -e 'select(.argv[0]==\"compose\" and .argv[2]==\"nbsrc\")' '$T/calls.log' >/dev/null"
 expect "restore: no secret value in Docker arguments or output" bash -c "! grep -q '$SECRET_VALUE' '$T/calls.log' '$T/out'"
+
+restore_chat_case
+run restore.sh "$BK" "$NEW" nbnew --docker-host "$SOCK"
+expect "restore: stopped handoff sets only the backend password and settles only the restored queue" bash -c "
+  [[ $RC == 0 && ! -e '$NEW/.restore-incomplete' ]] \
+  && jq -e '.db.nbnew | .backend_password_set and .chat_runs == [] and .dispatches == []' '$T/state.json' \
+  && jq -e '.db.nbsrc.chat_runs[0].runId == \"source-run\"' '$T/state.json' \
+  && [[ \$(jq -r '[.containers[]|select(.project==\"nbnew\" and .state==\"running\").service]|join(\",\")' '$T/state.json') == postgres ]] \
+  && ! jq -e 'select(.argv|index(\"migrate\") or index(\"up\"))' '$T/calls.log' >/dev/null \
+  && ! grep -Eq 'restored-run|restored-user|restored-workspace|$SECRET_VALUE|$BACKEND_PASSWORD' '$T/calls.log' '$T/out'"
+run compose.sh "$NEW" up -d
+expect "restore: successful handoff permits normal Compose startup" bash -c "
+  [[ $RC == 0 ]] && jq -e 'select(.argv|index(\"up\"))' '$T/calls.log' >/dev/null"
+
+restore_chat_case
+set_state '.behavior.restore_chat_scan_failure = true'
+run restore.sh "$BK" "$NEW" nbnew --docker-host "$SOCK" --start --gateway-port 19088 --gateway-http-port 19087
+expect "restore: candidate scan failure keeps the guard and never starts services" bash -c "
+  [[ $RC != 0 && -f '$NEW/.restore-incomplete' ]] && grep -q 'could not find unfinished chat runs' '$T/out' \
+  && ! jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"run\") or index(\"up\")))' '$T/calls.log' >/dev/null"
+
+restore_chat_case
+set_state '.behavior.restore_backend_password_failure = true'
+run restore.sh "$BK" "$NEW" nbnew --docker-host "$SOCK" --start --gateway-port 19088 --gateway-http-port 19087
+expect "restore: backend password failure stops before finalization and startup" bash -c "
+  [[ $RC != 0 && -f '$NEW/.restore-incomplete' ]] && grep -q 'could not set backend_app password' '$T/out' \
+  && ! jq -e 'select(.argv|index(\"dist/entrypoints/restore-chat-runs.js\") or index(\"migrate\") or index(\"up\"))' '$T/calls.log' >/dev/null"
+
+restore_chat_case
+set_state '.behavior.restore_incomplete_chat_finalization = true'
+run restore.sh "$BK" "$NEW" nbnew --docker-host "$SOCK" --start --gateway-port 19088 --gateway-http-port 19087
+expect "restore: unfinished runs after maintenance fail verification and block startup" bash -c "
+  [[ $RC != 0 && -f '$NEW/.restore-incomplete' && -f '$NEW/.env' ]] \
+  && grep -q 'restored database still contains unfinished chat runs' '$T/out' \
+  && ! jq -e 'select(.argv|index(\"up\"))' '$T/calls.log' >/dev/null"
+expect_startup_refused() {
+  : > "$T/calls.log"
+  run compose.sh "$NEW" "$@"
+  expect "restore: incomplete restore refuses Compose $* before Docker" refused "restore is incomplete"
+  expect "restore: refused Compose $* makes no Docker calls" no_docker_calls
+}
+expect_startup_refused up -d --build
+expect_startup_refused start worker
+expect_startup_refused restart worker
+expect_startup_refused run --no-deps worker
+expect_startup_refused watch
+run compose.sh "$NEW" ps -a
+expect "restore: incomplete restore permits inspection" bash -c "
+  [[ $RC == 0 ]] && jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"ps\")))' '$T/calls.log' >/dev/null"
+run restore.sh "$BK" "$NEW" nbnew --docker-host "$SOCK"
+expect "restore: retry refuses existing partial output and preserves the guard" refused "already exists; restore needs a new instance directory"
+expect "restore: refused retry leaves the guard in place" test -f "$NEW/.restore-incomplete"
+run compose.sh "$NEW" down --volumes
+expect "restore: incomplete restore permits cleanup" bash -c "
+  [[ $RC == 0 ]] && jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"down\")) and (.argv|index(\"--volumes\")))' '$T/calls.log' >/dev/null"
 
 restore_refused() { # <name> <message> [extra restore args]
   local name="$1" msg="$2"; shift 2
@@ -550,19 +617,25 @@ set_state '.db.nbnew = {"counts": "", "fresh": "1|0|0|0", "clients": "0"}'
 run restore.sh "$BK" "$NEW" nbnew --docker-host "$SOCK"
 expect "restore: a non-pristine cluster is refused before roles and pg_restore" bash -c "
   [[ $RC != 0 ]] && grep -q 'not pristine' '$T/out' && ! jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"pg_restore\")) and (.argv|index(\"-l\")|not))' '$T/calls.log' >/dev/null"
-restore_case
+restore_chat_case
 set_state '.behavior.restore_counts_mismatch = true'
 run restore.sh "$BK" "$NEW" nbnew --docker-host "$SOCK" --start --gateway-port 19088 --gateway-http-port 19087
-expect "restore: row-count mismatch fails and --start never starts consumers" bash -c "
-  [[ $RC != 0 ]] && grep -q 'row counts differ' '$T/out' && ! jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"up\")))' '$T/calls.log' >/dev/null"
-restore_case
+expect "restore: row-count mismatch stops before chat maintenance and startup" bash -c "
+  [[ $RC != 0 && -f '$NEW/.restore-incomplete' ]] && grep -q 'row counts differ' '$T/out' \
+  && ! jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"run\") or index(\"up\")))' '$T/calls.log' >/dev/null"
+restore_chat_case
 run restore.sh "$BK" "$NEW" nbnew --docker-host "$SOCK" --start --gateway-port 19088 --gateway-http-port 19087
 expect "restore: --start runs 'up' only after every verification, on the new project and ports" bash -c "
-  [[ $RC == 0 ]] && grep -qx 'NIBOMO_GATEWAY_PORT=19088' '$NEW/.env' && grep -qx 'NIBOMO_GATEWAY_HTTP_PORT=19087' '$NEW/.env' \
+  [[ $RC == 0 && ! -e '$NEW/.restore-incomplete' ]] \
+  && grep -qx 'NIBOMO_GATEWAY_PORT=19088' '$NEW/.env' && grep -qx 'NIBOMO_GATEWAY_HTTP_PORT=19087' '$NEW/.env' \
   && grep -qx 'NIBOMO_GATEWAY_BIND=127.0.0.1' '$NEW/.env' && [[ \$(grep -c '^NIBOMO_GATEWAY_' '$NEW/.env') == 3 ]] \
   && jq -e --arg b '$SELFHOST/compose.gateway-bind.yml' 'select(.argv|index(\"up\")) | .argv | index(\$b)' '$T/calls.log' >/dev/null \
-  && T='$T' && last_up=\$(grep -n '\"up\"' '$T/calls.log' | cut -d: -f1) && last_verify=\$(grep -n 'schema_migrations.latest' '$T/calls.log' | tail -n1 | cut -d: -f1) \
-  && [[ -n \$last_up && \$last_up -gt \$last_verify ]] && [[ \$(jq -r 'select(.argv|index(\"up\")) | .argv[2]' '$T/calls.log') == nbnew ]]"
+  && last_up=\$(grep -n '\"up\"' '$T/calls.log' | cut -d: -f1) && raw_verify=\$(grep -n 'schema_migrations.latest' '$T/calls.log' | cut -d: -f1) \
+  && settle=\$(grep -n 'dist/entrypoints/restore-chat-runs.js' '$T/calls.log' | cut -d: -f1) \
+  && verify_queue=\$(grep -n 'restored database still contains unfinished chat runs' '$T/calls.log' | cut -d: -f1) \
+  && [[ -n \$raw_verify && -n \$settle && -n \$verify_queue && -n \$last_up ]] \
+  && ((raw_verify < settle && settle < verify_queue && verify_queue < last_up)) \
+  && [[ \$(jq -r 'select(.argv|index(\"up\")) | .argv[2]' '$T/calls.log') == nbnew ]]"
 expect "restore: ... and the source project's containers were never addressed" bash -c "! jq -e 'select(.argv[0]==\"compose\" and .argv[2]==\"nbsrc\")' '$T/calls.log' >/dev/null"
 
 # A source on the default listener (every address, host ports 80 and 443).

@@ -182,7 +182,20 @@ def compose(args):
                                      "health": "healthy", "mounts": ["%s_%s" % (project, vol)]})
         done()
     if sub == "exec":
-        return pg(project, rest)
+        return pg(project, rest, env_file)
+    if sub == "run":
+        db = st["db"][project]
+        if rest == ["--rm", "--no-deps", "-T", "--build", "backend", "backend", "node",
+                    "dist/entrypoints/restore-chat-runs.js"]:
+            if not db.get("backend_password_set"):
+                fail("runtime role has no password")
+            candidates = [json.loads(line) for line in sys.stdin]
+            if candidates != db.get("chat_runs", []):
+                fail("restore did not pass exactly the candidate identities on stdin")
+            if not beh.get("restore_incomplete_chat_finalization"):
+                db["chat_runs"] = []
+            done()
+        fail("unexpected Compose maintenance command")
     if sub == "rm":
         services = [a for a in rest if not a.startswith("-")]
         gone = [c for c in mine if c["service"] in services]
@@ -197,7 +210,7 @@ def compose(args):
     done()
 
 
-def pg(project, rest):
+def pg(project, rest, env_file):
     assert rest[0] == "-T" and rest[1] == "postgres", rest
     cmd = rest[2:]
     if cmd[:2] == ["sh", "-c"]:
@@ -233,6 +246,23 @@ def pg(project, rest):
             done()
         if "schema_migrations.latest" in sql:
             sys.stdout.write(db["counts"])
+        elif sql == r"\password backend_app":
+            if beh.get("restore_backend_password_failure"):
+                fail("restore backend password fixture failed")
+            with open(os.path.join(os.path.dirname(env_file), "secrets", "db_backend_password")) as fh:
+                password = fh.read().rstrip("\n")
+            if sys.stdin.read() != f"{password}\n{password}\n":
+                fail("restore did not pass the backend password twice on stdin")
+            db["backend_password_set"] = True
+        elif "json_build_object('runId'" in sql:
+            if beh.get("restore_chat_scan_failure"):
+                fail("restore chat candidate scan fixture failed")
+            for candidate in db.get("chat_runs", []):
+                print(json.dumps(candidate))
+        elif "restored database still contains unfinished chat runs" in sql:
+            if db.get("chat_runs"):
+                fail("restored database still contains unfinished chat runs")
+            db["dispatches"] = []
         elif "pg_stat_activity" in sql and "usename" in sql:
             print("backend_app app=fake-writer addr=172.30.0.9")
         elif "pg_stat_activity" in sql:

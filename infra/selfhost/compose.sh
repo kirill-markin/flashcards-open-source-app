@@ -25,6 +25,14 @@ INSTANCE_DIR="${1:?usage: compose.sh <absolute-instance-dir> <docker compose arg
 shift
 nb_check_shell_env
 nb_resolve_instance "$INSTANCE_DIR"
+if [[ -e "${NB_INSTANCE_DIR}/.restore-incomplete" || -L "${NB_INSTANCE_DIR}/.restore-incomplete" ]]; then
+  case "${1:-}" in
+    config | down | events | exec | images | kill | logs | port | ps | rm | stop | top) ;;
+    *)
+      nb_die "restore is incomplete for ${NB_INSTANCE_DIR}. Inspect with ps or logs. To discard the partial restore, run down --volumes before retrying in a fresh instance directory."
+      ;;
+  esac
+fi
 nb_check_binding
 if [[ "${1:-}" == up ]]; then nb_remove_inactive_worker; fi
 nb_compose "$@"

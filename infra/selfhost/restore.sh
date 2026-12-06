@@ -13,8 +13,8 @@
 # Then: copy .env and secrets/ (the same signing key and credentials, so sessions, API keys and media
 # stay valid); `create` only postgres and objectstore; require both new volumes to hold no files;
 # load the object-store archive and compare every file's SHA-256 with the backup; start postgres
-# alone, require a pristine cluster, restore roles and the dump, and compare row counts. No consumer
-# (gateway, auth, backend, worker, ...) is started unless --start is given AND every check passed.
+# alone, require a pristine cluster, restore roles and the dump, and compare row counts. Settle
+# restored chat runs before handoff or startup. Consumer services start only with --start.
 # --start also requires --gateway-port and --gateway-http-port, both different from the source's HTTPS
 # and HTTP ports, and a restored .env that passes setup.sh --check; it is refused together with
 # --allow-source-project-name (recovery under the source name is started by hand after review).
@@ -152,6 +152,8 @@ done
 # --- Instance directory ---------------------------------------------------------------------------
 echo "Creating ${INSTANCE_DIR}"
 mkdir -m 0700 "$INSTANCE_DIR"
+RESTORE_MARKER="${INSTANCE_DIR}/.restore-incomplete"
+: > "$RESTORE_MARKER"
 tar -C "$INSTANCE_DIR" --no-same-owner -xpf "${BACKUP_DIR}/instance.tar"
 ENV_FILE="${INSTANCE_DIR}/.env"
 set_env() {
@@ -229,6 +231,44 @@ if ! diff -u "${BACKUP_DIR}/verify-counts.txt" "${INSTANCE_DIR}/restore-verify-c
 fi
 echo "Row counts match the backup."
 
+# Restored chat requests may already have reached the provider on the source.
+restored_chat_runs="$(pg_query "
+  SELECT json_build_object('runId', runs.run_id, 'userId', sessions.user_id, 'workspaceId', sessions.workspace_id)
+  FROM ai.chat_runs AS runs
+  JOIN ai.chat_sessions AS sessions USING (session_id)
+  WHERE runs.status IN ('queued', 'running')
+  ORDER BY runs.run_id;
+")" || die "could not find unfinished chat runs in restored project ${PROJECT}"
+if [[ -n "$restored_chat_runs" ]]; then
+  echo "Settling unfinished chat runs in restored project ${PROJECT}"
+  backend_password="$(cat "${INSTANCE_DIR}/secrets/db_backend_password")" \
+    || die "could not read db_backend_password for restored project ${PROJECT}"
+  [[ "$backend_password" =~ ^[0-9a-f]+$ ]] || die "restored db_backend_password must be nonempty hex"
+  # The role dump omits passwords. psql hashes this password locally before sending it to Postgres.
+  printf '%s\n' "$backend_password" "$backend_password" | pg_query '\password backend_app' \
+    || die "could not set backend_app password for restored project ${PROJECT}"
+  unset backend_password
+  printf '%s\n' "$restored_chat_runs" \
+    | C run --rm --no-deps -T --build backend backend node dist/entrypoints/restore-chat-runs.js \
+    || die "could not settle chat runs in restored project ${PROJECT}"
+fi
+
+# Before workers can lease again, remove the snapshot's dispatches (and dependent credentials).
+pg_query "$(cat <<'SQL'
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM ai.chat_runs WHERE status IN ('queued', 'running')) THEN
+    RAISE EXCEPTION 'restored database still contains unfinished chat runs';
+  END IF;
+  IF pg_catalog.to_regclass('ai.chat_run_dispatches') IS NOT NULL THEN
+    DELETE FROM ai.chat_run_dispatches;
+  END IF;
+END
+$$;
+SQL
+)" >/dev/null || die "could not verify and clear the restored chat queue in project ${PROJECT}"
+
+rm "$RESTORE_MARKER"
 if [[ "$START" == true ]]; then
   echo "All checks passed; starting project ${PROJECT}"
   C up -d --build
