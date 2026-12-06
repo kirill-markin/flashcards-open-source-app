@@ -73,6 +73,13 @@ export const createdRolesByMigration = new Map([
 // migration contracts retain their original cutoffs.
 export const boundaryDefinitions = Object.freeze([
   Object.freeze({
+    migrationFileName: "0270_standalone_guest_chat_budget.sql",
+    expectedMigrationCount: 270,
+    testFiles: Object.freeze([
+      "src/aiUsage/standaloneGuestChatBudget.postgres.integration.ts",
+    ]),
+  }),
+  Object.freeze({
     migrationFileName: "0269_chat_run_dispatch_lease_fence.sql",
     expectedMigrationCount: 269,
     testFiles: Object.freeze([
