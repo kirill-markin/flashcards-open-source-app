@@ -580,8 +580,11 @@ class LocalCloudAccountRepository(
         return workspaceOperationsCoordinator.loadCurrentWorkspaceDeletePreview()
     }
 
-    override suspend fun deleteCurrentWorkspace(confirmationText: String): CloudWorkspaceDeleteResult {
-        return workspaceOperationsCoordinator.deleteCurrentWorkspace(confirmationText = confirmationText)
+    override suspend fun deleteCurrentWorkspace(expectedWorkspaceId: String, confirmationText: String): CloudWorkspaceDeleteResult {
+        return workspaceOperationsCoordinator.deleteCurrentWorkspace(
+            expectedWorkspaceId = expectedWorkspaceId,
+            confirmationText = confirmationText
+        )
     }
 
     override suspend fun loadCurrentWorkspaceResetProgressPreview(): CloudWorkspaceResetProgressPreview {

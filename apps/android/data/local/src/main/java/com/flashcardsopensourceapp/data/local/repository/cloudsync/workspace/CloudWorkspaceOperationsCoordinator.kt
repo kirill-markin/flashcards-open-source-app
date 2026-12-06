@@ -101,26 +101,39 @@ internal class CloudWorkspaceOperationsCoordinator(
         )
     }
 
-    suspend fun deleteCurrentWorkspace(confirmationText: String): CloudWorkspaceDeleteResult {
+    suspend fun deleteCurrentWorkspace(expectedWorkspaceId: String, confirmationText: String): CloudWorkspaceDeleteResult {
         return operationCoordinator.runExclusive {
-            require(preferencesStore.currentCloudSettings().cloudState == CloudAccountState.LINKED) {
+            val cloudSettings = preferencesStore.currentCloudSettings()
+            require(cloudSettings.cloudState == CloudAccountState.LINKED) {
                 "Workspace deletion is available only for linked cloud workspaces."
             }
-            val authenticatedSession: AuthenticatedCloudSession = sessionProvider.authenticatedSession()
             val currentWorkspaceId: String = requireCurrentWorkspace(
                 database = database,
                 preferencesStore = preferencesStore,
                 missingWorkspaceMessage = "Workspace deletion requires a current local workspace."
             ).workspaceId
+            check(currentWorkspaceId == expectedWorkspaceId) {
+                "Workspace changed from '$expectedWorkspaceId' to '$currentWorkspaceId'. Open a new delete preview."
+            }
+            val authenticatedSession: AuthenticatedCloudSession = sessionProvider.authenticatedSession()
+            check(cloudSettings.linkedUserId == authenticatedSession.accountSnapshot.userId &&
+                (cloudSettings.linkedWorkspaceId == null || cloudSettings.linkedWorkspaceId == currentWorkspaceId)
+            ) {
+                "Sync the current linked account before deleting workspace '$currentWorkspaceId'."
+            }
             val result: CloudWorkspaceDeleteResult = remoteService.deleteWorkspace(
                 apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
                 bearerToken = authenticatedSession.credentials.idToken,
                 workspaceId = currentWorkspaceId,
                 confirmationText = confirmationText
             )
+            check(result.ok && result.deletedWorkspaceId == currentWorkspaceId) {
+                "The server did not confirm deletion of workspace '$currentWorkspaceId'."
+            }
 
             transitionCoordinator.applyDeletedWorkspaceReplacement(
                 authenticatedSession = authenticatedSession,
+                deletedWorkspaceId = currentWorkspaceId,
                 replacementWorkspace = result.workspace
             )
             result

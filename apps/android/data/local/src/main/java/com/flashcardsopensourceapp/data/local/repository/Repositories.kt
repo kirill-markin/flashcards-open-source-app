@@ -341,7 +341,7 @@ interface CloudAccountRepository {
     suspend fun logout()
     suspend fun renameCurrentWorkspace(name: String): CloudWorkspaceSummary
     suspend fun loadCurrentWorkspaceDeletePreview(): CloudWorkspaceDeletePreview
-    suspend fun deleteCurrentWorkspace(confirmationText: String): CloudWorkspaceDeleteResult
+    suspend fun deleteCurrentWorkspace(expectedWorkspaceId: String, confirmationText: String): CloudWorkspaceDeleteResult
     suspend fun loadCurrentWorkspaceResetProgressPreview(): CloudWorkspaceResetProgressPreview
     suspend fun resetCurrentWorkspaceProgress(confirmationText: String): CloudWorkspaceResetProgressResult
     suspend fun previewCardMaintenance(target: CloudCardMaintenanceTarget): CloudCardMaintenancePreview

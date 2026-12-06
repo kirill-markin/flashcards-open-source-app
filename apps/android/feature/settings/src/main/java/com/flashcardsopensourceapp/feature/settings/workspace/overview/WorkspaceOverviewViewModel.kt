@@ -317,10 +317,12 @@ class WorkspaceOverviewViewModel(
     }
 
     suspend fun deleteWorkspace(): Boolean {
-        val deletePreview = requireNotNull(uiState.value.deletePreview) {
+        val state = uiState.value
+        val deletePreview = requireNotNull(state.deletePreview) {
             "Workspace delete preview is required before deletion."
         }
-        if (uiState.value.deleteConfirmationText != deletePreview.confirmationText) {
+        val confirmationText = state.deleteConfirmationText
+        if (confirmationText != deletePreview.confirmationText) {
             draftState.update { state ->
                 state.copy(
                     errorMessage = strings.get(R.string.settings_account_danger_zone_confirmation_required)
@@ -340,7 +342,8 @@ class WorkspaceOverviewViewModel(
 
         return try {
             val result = cloudAccountRepository.deleteCurrentWorkspace(
-                confirmationText = uiState.value.deleteConfirmationText
+                expectedWorkspaceId = deletePreview.workspaceId,
+                confirmationText = confirmationText
             )
             draftState.update { state ->
                 state.copy(

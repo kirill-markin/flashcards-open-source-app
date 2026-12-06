@@ -23,6 +23,8 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.drainSou
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.runCloudSyncCore
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.syncBlockedExceptionFor
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 internal class CloudLinkedWorkspaceTransitionCoordinator(
@@ -93,11 +95,18 @@ internal class CloudLinkedWorkspaceTransitionCoordinator(
         selectedWorkspace: CloudWorkspaceSummary
     ) {
         operationCoordinator.requireExclusiveOperation(operationName = "Linked workspace transition")
-        applyLinkedWorkspace(
-            accountSnapshot = authenticatedSession.accountSnapshot,
-            bearerToken = authenticatedSession.credentials.idToken,
-            selectedWorkspace = selectedWorkspace
-        )
+        val accountSnapshot = authenticatedSession.accountSnapshot
+        if (!retainCurrentLinkedWorkspace(accountSnapshot, selectedWorkspace)) {
+            val bearerToken = authenticatedSession.credentials.idToken
+            val remoteWorkspaceIsEmpty = resolveRemoteWorkspaceEmptiness(bearerToken, selectedWorkspace)
+            preferencesStore.runWithLocalOutboxWritesBlocked(
+                reason = "Workspace switching is finishing. Wait before changing cards."
+            ) {
+                prepareLinkedWorkspaceMigration(accountSnapshot, selectedWorkspace, remoteWorkspaceIsEmpty, bearerToken)
+                syncLocalStore.commitLinkedWorkspaceSwitch(accountSnapshot, selectedWorkspace, remoteWorkspaceIsEmpty)
+                preferencesStore.saveAccountPreferences(accountSnapshot.preferences)
+            }
+        }
         requireTransitionInvariant(
             stage = "after prefs update",
             expectedWorkspaceId = selectedWorkspace.workspaceId
@@ -114,25 +123,43 @@ internal class CloudLinkedWorkspaceTransitionCoordinator(
 
     suspend fun applyDeletedWorkspaceReplacement(
         authenticatedSession: AuthenticatedCloudSession,
+        deletedWorkspaceId: String,
         replacementWorkspace: CloudWorkspaceSummary
     ) {
         operationCoordinator.requireExclusiveOperation(operationName = "Deleted workspace replacement")
-        val localReplacementWorkspace: WorkspaceEntity = syncLocalStore.migrateLocalShellToLinkedWorkspace(
-            workspace = replacementWorkspace,
-            remoteWorkspaceIsEmpty = false
-        )
-        requireLocalWorkspaceSelection(
-            stage = "after local replacement for delete",
-            expectedWorkspaceId = replacementWorkspace.workspaceId,
-            actualWorkspaceId = localReplacementWorkspace.workspaceId
-        )
-        preferencesStore.updateCloudSettings(
-            cloudState = CloudAccountState.LINKED,
-            linkedUserId = authenticatedSession.accountSnapshot.userId,
-            linkedWorkspaceId = replacementWorkspace.workspaceId,
-            linkedEmail = authenticatedSession.accountSnapshot.email,
-            activeWorkspaceId = replacementWorkspace.workspaceId
-        )
+        val replacementWorkspaceId = replacementWorkspace.workspaceId
+        check(replacementWorkspaceId != deletedWorkspaceId) {
+            "The server returned deleted workspace '$deletedWorkspaceId' as its replacement."
+        }
+        withContext(NonCancellable) {
+            val reviewHistoryChange = preferencesStore.commitLinkedWorkspaceSelection(
+                accountSnapshot = authenticatedSession.accountSnapshot,
+                workspaceId = replacementWorkspaceId
+            ) { cloudSettings ->
+                val localWorkspaceIds = database.workspaceDao().loadWorkspaces().map(WorkspaceEntity::workspaceId)
+                val pointsToDeletedWorkspace = cloudSettings.activeWorkspaceId == null ||
+                    cloudSettings.activeWorkspaceId == deletedWorkspaceId
+                val canRepairSelection = localWorkspaceIds == listOf(replacementWorkspaceId) &&
+                    cloudSettings.linkedWorkspaceId == deletedWorkspaceId &&
+                    (pointsToDeletedWorkspace || cloudSettings.activeWorkspaceId == replacementWorkspaceId)
+                if (canRepairSelection) {
+                    return@commitLinkedWorkspaceSelection null
+                }
+                check(pointsToDeletedWorkspace &&
+                    (cloudSettings.linkedWorkspaceId == null || cloudSettings.linkedWorkspaceId == deletedWorkspaceId) &&
+                    (localWorkspaceIds.isEmpty() || localWorkspaceIds == listOf(deletedWorkspaceId))
+                ) {
+                    buildTransitionInvariantMessage(
+                        stage = "before replacing deleted workspace '$deletedWorkspaceId'",
+                        expectedWorkspaceId = replacementWorkspaceId,
+                        localWorkspaceIds = localWorkspaceIds,
+                        cloudSettings = cloudSettings
+                    )
+                }
+                syncLocalStore.replaceDeletedWorkspaceShellInTransaction(deletedWorkspaceId, replacementWorkspace)
+            }
+            reviewHistoryChange?.let(syncLocalStore::publishReviewHistoryChangedEvent)
+        }
         preferencesStore.saveAccountPreferences(authenticatedSession.accountSnapshot.preferences)
         requireTransitionInvariant(
             stage = "after prefs update for delete",
@@ -295,6 +322,25 @@ internal class CloudLinkedWorkspaceTransitionCoordinator(
     ): Unit = preferencesStore.runWithLocalOutboxWritesBlocked(
         reason = "Workspace linking is finishing. Wait for account linking to complete before changing cards."
     ) {
+        prepareLinkedWorkspaceMigration(accountSnapshot, selectedWorkspace, remoteWorkspaceIsEmpty, bearerToken)
+        val localLinkedWorkspace: WorkspaceEntity = syncLocalStore.migrateLocalShellToLinkedWorkspace(
+            workspace = selectedWorkspace,
+            remoteWorkspaceIsEmpty = remoteWorkspaceIsEmpty
+        )
+        finalizeLinkedWorkspaceMigration(
+            accountSnapshot = accountSnapshot,
+            selectedWorkspace = selectedWorkspace,
+            localLinkedWorkspace = localLinkedWorkspace,
+            missingWorkspaceMessage = "Linked workspace is missing locally after cloud link."
+        )
+    }
+
+    private suspend fun prepareLinkedWorkspaceMigration(
+        accountSnapshot: CloudAccountSnapshot,
+        selectedWorkspace: CloudWorkspaceSummary,
+        remoteWorkspaceIsEmpty: Boolean,
+        bearerToken: String?
+    ) {
         val sourceWorkspace: WorkspaceEntity? = loadCurrentWorkspaceOrNull(
             database = database,
             preferencesStore = preferencesStore
@@ -322,16 +368,6 @@ internal class CloudLinkedWorkspaceTransitionCoordinator(
                 loadReviewMediaAssetFile = loadReviewMediaAssetFile
             )
         }
-        val localLinkedWorkspace: WorkspaceEntity = syncLocalStore.migrateLocalShellToLinkedWorkspace(
-            workspace = selectedWorkspace,
-            remoteWorkspaceIsEmpty = remoteWorkspaceIsEmpty
-        )
-        finalizeLinkedWorkspaceMigration(
-            accountSnapshot = accountSnapshot,
-            selectedWorkspace = selectedWorkspace,
-            localLinkedWorkspace = localLinkedWorkspace,
-            missingWorkspaceMessage = "Linked workspace is missing locally after cloud link."
-        )
     }
 
     private suspend fun finalizeLinkedWorkspaceMigration(
@@ -389,25 +425,6 @@ internal class CloudLinkedWorkspaceTransitionCoordinator(
                 .put("limit", 1)
                 .put("includeMediaAssets", true)
         ).remoteIsEmpty
-    }
-
-    private suspend fun requireLocalWorkspaceSelection(
-        stage: String,
-        expectedWorkspaceId: String,
-        actualWorkspaceId: String
-    ) {
-        val localWorkspaceIds: List<String> = database.workspaceDao()
-            .loadWorkspaces()
-            .map(WorkspaceEntity::workspaceId)
-        val cloudSettings: CloudSettings = preferencesStore.currentCloudSettings()
-        require(actualWorkspaceId == expectedWorkspaceId) {
-            buildTransitionInvariantMessage(
-                stage = stage,
-                expectedWorkspaceId = expectedWorkspaceId,
-                localWorkspaceIds = localWorkspaceIds,
-                cloudSettings = cloudSettings
-            ) + " ActualLocalWorkspaceId='$actualWorkspaceId'"
-        }
     }
 }
 

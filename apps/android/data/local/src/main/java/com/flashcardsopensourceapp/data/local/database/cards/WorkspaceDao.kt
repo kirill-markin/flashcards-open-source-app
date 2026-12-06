@@ -1,12 +1,19 @@
 package com.flashcardsopensourceapp.data.local.database.cards
 
 import androidx.room.Dao
+import androidx.room.Embedded
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceEntity
 import kotlinx.coroutines.flow.Flow
+
+data class WorkspaceSelectionRow(
+    @Embedded val workspace: WorkspaceEntity,
+    val activeWorkspaceId: String?,
+    val hasPersistedSettings: Boolean
+)
 
 @Dao
 interface WorkspaceDao {
@@ -21,6 +28,16 @@ interface WorkspaceDao {
 
     @Query("SELECT * FROM workspaces ORDER BY createdAtMillis DESC, workspaceId DESC")
     suspend fun loadWorkspaces(): List<WorkspaceEntity>
+
+    @Query(
+        """
+        SELECT w.*, s.activeWorkspaceId, s.settingsId IS NOT NULL AS hasPersistedSettings
+        FROM workspaces AS w
+        LEFT JOIN app_local_settings AS s ON s.settingsId = 1
+        ORDER BY w.createdAtMillis DESC, w.workspaceId DESC
+        """
+    )
+    suspend fun loadWorkspaceSelection(): List<WorkspaceSelectionRow>
 
     @Query("SELECT * FROM workspaces WHERE workspaceId = :workspaceId LIMIT 1")
     fun observeWorkspaceById(workspaceId: String): Flow<WorkspaceEntity?>
