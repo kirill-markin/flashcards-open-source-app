@@ -3,7 +3,7 @@ import type { AdminAppConfig } from "../../config";
 import { getAnalyticsFilterFieldExplanation } from "../../filters/analyticsFilters";
 import { getAnalyticsAreaPath, type LevelOneMetricDetail } from "../../routing";
 import { FirstLaunchFunnelDetailsPage } from "../firstLaunchFunnel/FirstLaunchFunnelDetailsPage";
-import { firstLaunchFunnelTitle } from "../firstLaunchFunnel/FirstLaunchFunnelSection";
+import { firstLaunchFunnelTitle } from "../firstLaunchFunnel/firstLaunchFunnelTitle";
 import { WhoOpenedTheAppBreakdownSections } from "../whoOpenedTheApp/WhoOpenedTheAppBreakdownSections";
 import { WhoOpenedTheAppSection } from "../whoOpenedTheApp/WhoOpenedTheAppSection";
 import { WhoPaidUsBreakdownSections } from "../whoPaidUs/WhoPaidUsBreakdownSections";
@@ -39,7 +39,7 @@ const firstLaunchFilterBar: LevelOneMetricsFilterBar = {
   fields: ["dateRange", "comparisonDateRange", "eventPlatforms"],
   dateRangeExplanation: getAnalyticsFilterFieldExplanation("journeys", "dateRange"),
   title: "Filters",
-  resetAllLabel: "Reset the First launch filters",
+  resetAllLabel: `Reset the ${firstLaunchFunnelTitle} filters`,
 };
 
 type LevelOneMetricDetailsPageProps<Metric extends LevelOneMetricDetail> = Readonly<{
