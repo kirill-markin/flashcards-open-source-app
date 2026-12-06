@@ -438,6 +438,27 @@ export type MultipartCompletionReconciliationBatchDetails = Readonly<{
   failureReports: MultipartCompletionFailureReportBatchDetails;
 }>;
 
+export type MultipartCompletionFailureReportStage =
+  | "run_failure_report_batch"
+  | "claim_failure_report"
+  | "process_failure_report";
+
+export type MultipartCompletionReconciliationStage =
+  | "run_reconciliation_batch"
+  | "claim_reconciliation_job"
+  | "process_reconciliation_job";
+
+export type MultipartCompletionReconciliationFailureDetails =
+  MultipartCompletionReconciliationBatchDetails & Readonly<{
+    failedStage: MultipartCompletionFailureReportStage
+      | MultipartCompletionReconciliationStage
+      | "report_batch_completion";
+    sqlState: string | null;
+    causeErrorCode: string | null;
+    causeErrorClass: string;
+    causeErrorMessage: string;
+  }>;
+
 export type MultipartCompletionReconciliationTerminalFailureDetails =
   Readonly<{
     failureEventId: string;
@@ -1089,7 +1110,7 @@ export type OperationsExceptionEvent =
   | (EventByAction<"media_blob_cleanup_batch_failed", MediaBlobCleanupBatchDetails> & Readonly<{
     error: Error;
   }>)
-  | (EventByAction<"multipart_completion_reconciliation_batch_failed", MultipartCompletionReconciliationBatchDetails> & Readonly<{
+  | (EventByAction<"multipart_completion_reconciliation_batch_failed", MultipartCompletionReconciliationFailureDetails> & Readonly<{
     error: Error;
   }>)
   | (EventByAction<"migration_failed", MigrationFailureDetails> & Readonly<{ error: Error }>)

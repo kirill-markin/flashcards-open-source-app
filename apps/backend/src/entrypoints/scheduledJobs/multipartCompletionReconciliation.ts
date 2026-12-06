@@ -1,5 +1,10 @@
 import type { ScheduledJobInvocation } from "./invocation";
 import {
+  DatabaseCommitOutcomeUnknownError,
+  getDatabaseErrorFields,
+  TransientDatabaseHttpError,
+} from "../../database/transient";
+import {
   MultipartCompletionFailureReportBatchError,
   runMultipartCompletionFailureReportBatch,
   type MultipartCompletionFailureReportBatchResult,
@@ -18,6 +23,7 @@ import {
   type BackendObservationScope,
   type MultipartCompletionFailureReportBatchDetails,
   type MultipartCompletionReconciliationBatchDetails,
+  type MultipartCompletionReconciliationFailureDetails,
   type MultipartCompletionReconciliationTerminalFailureDetails,
 } from "../../observability/sentry";
 
@@ -127,17 +133,56 @@ function toDetails(
   };
 }
 
+function getFailureCauseFields(
+  error: unknown,
+): ReturnType<typeof getDatabaseErrorFields> {
+  const visited = new Set<unknown>();
+  let cause = error;
+  let codedFields: ReturnType<typeof getDatabaseErrorFields> | null = null;
+  while (true) {
+    visited.add(cause);
+    const fields = getDatabaseErrorFields(cause);
+    if (
+      cause instanceof TransientDatabaseHttpError
+      || cause instanceof DatabaseCommitOutcomeUnknownError
+    ) {
+      // The boundary's HTTP code carries no driver diagnostics when errorCode is null.
+      return { ...fields, errorCode: cause.errorCode };
+    }
+    if (fields.sqlState !== null || fields.errorCode !== null) {
+      codedFields = fields;
+    }
+    const nextCause = cause instanceof Error ? cause.cause : undefined;
+    if (nextCause === undefined || nextCause === null || visited.has(nextCause)) {
+      return codedFields ?? fields;
+    }
+    cause = nextCause;
+  }
+}
+
 export function getMultipartCompletionReconciliationFailureDetails(
   error: unknown,
   completedFailureReports: MultipartCompletionFailureReportBatchResult | null,
-): MultipartCompletionReconciliationBatchDetails {
-  const reports = error instanceof MultipartCompletionFailureReportBatchError
+  fallbackStage: MultipartCompletionReconciliationFailureDetails["failedStage"],
+): MultipartCompletionReconciliationFailureDetails {
+  const reportBatchFailed = error instanceof MultipartCompletionFailureReportBatchError;
+  const reconciliationBatchFailed = error instanceof MultipartCompletionReconciliationBatchError;
+  const reports = reportBatchFailed
     ? toFailureReportDetails(error.partialResult)
     : failureReportDetails(completedFailureReports);
-  if (error instanceof MultipartCompletionReconciliationBatchError) {
-    return toDetails(error.partialResult, reports);
-  }
-  return emptyDetails(reports);
+  const batchDetails = reconciliationBatchFailed
+    ? toDetails(error.partialResult, reports)
+    : emptyDetails(reports);
+  const batchFailure = reportBatchFailed || reconciliationBatchFailed;
+  const causeFields = getFailureCauseFields(batchFailure ? error.cause : error);
+  return {
+    ...batchDetails,
+    failedStage: batchFailure ? error.stage : fallbackStage,
+    sqlState: causeFields.sqlState,
+    causeErrorCode: causeFields.errorCode,
+    causeErrorClass: causeFields.errorClass,
+    causeErrorMessage: causeFields.errorMessage,
+  };
 }
 
 export function reportMultipartCompletionReconciliationBatchCompleted(
@@ -201,6 +246,9 @@ export async function runMultipartCompletionReconciliation(
   );
   let failureReportResult: MultipartCompletionFailureReportBatchResult | null =
     null;
+  let accountScopeBatchFailure: MultipartCompletionReconciliationBatchError | null = null;
+  let stage: MultipartCompletionReconciliationFailureDetails["failedStage"] =
+    "run_failure_report_batch";
   try {
     failureReportResult = await runMultipartCompletionFailureReportBatch({
       leaseOwner:
@@ -215,6 +263,7 @@ export async function runMultipartCompletionReconciliation(
         ),
       signal,
     });
+    stage = "run_reconciliation_batch";
     const result = await runMultipartCompletionReconciliationBatch({
       leaseOwner: `multipart-completion-reconciliation:${context.awsRequestId}`,
       leaseDurationMs: multipartCompletionReconciliationLeaseDurationMs,
@@ -222,7 +271,11 @@ export async function runMultipartCompletionReconciliation(
       deadlineAtMs,
       observationScope,
       signal,
+      onAccountScopeChanged: (failure) => {
+        accountScopeBatchFailure = failure;
+      },
     });
+    stage = "report_batch_completion";
     reportMultipartCompletionReconciliationBatchCompleted(
       result,
       failureReportResult,
@@ -244,8 +297,9 @@ export async function runMultipartCompletionReconciliation(
       error: normalizeCaughtError(error),
       scope: observationScope,
       details: getMultipartCompletionReconciliationFailureDetails(
-        error,
+        accountScopeBatchFailure ?? error,
         failureReportResult,
+        stage,
       ),
     });
     throw error;

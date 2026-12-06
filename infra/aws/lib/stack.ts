@@ -171,6 +171,7 @@ function validateBackendSentryContext(context: BackendSentryContextInput): Backe
 
 export class FlashcardsOpenSourceAppStack extends cdk.Stack {
   readonly monitoringInputs: MonitoringProps;
+  readonly authStageArn: string;
 
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
     super(scope, id, props);
@@ -567,6 +568,7 @@ export class FlashcardsOpenSourceAppStack extends cdk.Stack {
       userPoolClientId: authResult.userPoolClient.userPoolClientId,
       ...sentryContext,
     });
+    this.authStageArn = authApi.restApi.deploymentStage.stageArn;
     const mcpApi = mcpGateway(this, {
       vpc: net.vpc,
       lambdaSg: net.lambdaSg,

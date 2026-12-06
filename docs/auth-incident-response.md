@@ -41,9 +41,9 @@
 
 1. Consider a WAF change only if diagnosis attributes the overload to abusive
    email-code send traffic. Use [AWS infrastructure change handling](aws-infrastructure-changes.md)
-   and the normal CI/CD deployment path. Attach a Regional WAFv2 web ACL in
-   Frankfurt only to the auth REST API's `v1` stage, with default Allow for
-   traffic outside the incident rule. [AWS WAF for REST APIs](https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-control-access-aws-waf.html).
+   and the normal CI/CD deployment path to add the incident rule to the
+   [existing auth web ACL](auth-service.md#unknown-get-observation). Keep its
+   default Allow action.
 2. Start with a rate-based rule in **Count** scoped to `POST` and the exact
    dedicated send paths, `/api/send-code` and `/api/agent/send-code`.
    Confirm the URI as seen by WAF on both hostnames and the execute-api URL if
