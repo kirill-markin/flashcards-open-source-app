@@ -13,6 +13,7 @@ import type {
   MultipartMediaBlobWriterAttemptExactInput,
 } from "../uploadSessions";
 import type { getMediaAssetsStorageConfig } from "./config";
+import type { CompletedPartsManifestStore } from "./multipart/completedPartsManifest";
 
 export type MediaBlobStorageContext = Readonly<{
   workspaceId: string | null;
@@ -146,6 +147,8 @@ export type CompleteMultipartMediaAssetUploadInput = Readonly<{
 }>;
 
 export type ReconcileMultipartMediaAssetUploadInput = Readonly<{
+  attemptToken: string;
+  leaseToken: string;
   workspaceId: string;
   mediaAssetId: string;
   stagingStorageKey: string;
@@ -189,6 +192,8 @@ export type PromoteMediaAssetUploadInput = Readonly<{
   sha256: string;
   lastOperationId: string;
   observationScope: BackendObservationScope;
+  /** When set, the promotion copy is fenced on this verified staging ETag (`CopySourceIfMatch`). */
+  uploadSourceETag?: string;
 }>;
 
 export type MediaAssetStorageOperation =
@@ -212,4 +217,6 @@ export type MediaAssetObjectContentHash = Readonly<{
 export type MediaAssetStorageDependencies = Readonly<{
   s3Client: S3Client;
   getMediaAssetsStorageConfigFn: typeof getMediaAssetsStorageConfig;
+  /** Required for RustFS reconciliation when the upload still has uncommitted parts. */
+  completedPartsManifestStore?: CompletedPartsManifestStore;
 }>;

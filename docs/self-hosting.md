@@ -26,6 +26,42 @@ can derive the service hosts.
 7. On iOS or Android, open **Settings → Server** and apply `https://<domain>` as the custom server.
    Sync any pending changes on your current server before switching.
 
+## Instance directory (operator mode)
+
+To keep the settings and secrets outside the checkout, pass an absolute directory on the make
+command line, for example `make selfhost-setup INSTANCE=/opt/docker/containers/nibomo`, then edit
+`<dir>/.env` and run `make selfhost-up INSTANCE=<dir>`. `selfhost-setup` also writes a `<dir>/Makefile`
+that forwards `selfhost-check`, `selfhost-up`, `selfhost-status`, and `selfhost-logs` to this checkout.
+Every Docker call then goes through [compose.sh](../infra/selfhost/compose.sh), which fixes the
+project, env file, Docker socket, and Compose file list, and refuses a mismatch. `make selfhost-help`
+lists the targets; [env.example](../infra/selfhost/env.example) lists the settings only this mode reads.
+
+- AI defaults to `none`. Set `NIBOMO_AI_PROVIDER=openai` with `OPENAI_API_KEY` to enable the shared key
+  and its worker. Select `user-key` for personal keys only. [AI settings](self-hosting/ai.md)
+- An operator-run OpenAI-compatible proxy is reached only through `ai-relay`; set
+  `NIBOMO_AI_PROXY_BASE_URL` and `NIBOMO_AI_PROXY_NETWORK`. The relay accepts only operator-funded calls. [compose.ai-proxy.yml](../infra/selfhost/compose.ai-proxy.yml)
+- `NIBOMO_GATEWAY_BIND` (and the two port settings) moves the gateway listener, for example for a second
+  instance on one host. [compose.gateway-bind.yml](../infra/selfhost/compose.gateway-bind.yml)
+- If a settings change adds or removes a Compose overlay, run `bash infra/selfhost/compose.sh <dir> down`
+  with the old `.env` before updating the settings. This applies when enabling or disabling the proxy
+  or switching between the default and custom listener. For a funding change that keeps the same overlays,
+  update `.env` and run `make selfhost-up INSTANCE=<dir>`. It removes the worker when shared funding is disabled.
+- The default project name, `nibomo-selfhost`, is the one this checkout's own stack uses. Give an
+  instance on the same host its own `NIBOMO_COMPOSE_PROJECT`; checkout-mode `selfhost-up` and
+  `selfhost-down` refuse a project created from an instance `.env`.
+- [backup.sh](../infra/selfhost/backup.sh) and [restore.sh](../infra/selfhost/restore.sh) take
+  and restore a consistent copy of an instance; their headers list every check. Keep backups private.
+  `restore.sh --start` needs `--gateway-port` and `--gateway-http-port` that differ from the source's.
+- `NIBOMO_COMPOSE_NETWORK_FILE` (shell only) points at an overlay that only assigns private IPv4 subnets
+  to `database`, `app`, `storage`, `edge`, `egress`, or `ai`. [Rules](../infra/selfhost/compose-lib.sh)
+
+## Deployments of the earlier standalone fork
+
+Instances created by the earlier standalone fork (Compose project `nibomo`, `.env` with
+`NIBOMO_APP_HOST` and `NIBOMO_SMTP_HOST`) have no supported upgrade to this stack. Its database
+migration refuses that schema, and `setup.sh --check` rejects that `.env`. Keep the old instance
+on its existing release. Use a fresh instance directory and volumes for this stack.
+
 ## More
 
 - [Optional AI settings](self-hosting/ai.md)

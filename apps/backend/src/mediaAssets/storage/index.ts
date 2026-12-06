@@ -34,6 +34,7 @@ import {
   createMultipartMediaAssetUploadWithDependencies,
 } from "./multipart/multipart";
 import { reconcileMultipartMediaAssetUploadWithDependencies } from "./multipart/reconciliation";
+import { postgresCompletedPartsManifestStore } from "./multipart/completedPartsManifest";
 import {
   assertMediaAssetObjectMatchesWithDependencies,
   loadMediaAssetObjectBytesWithDependencies,
@@ -69,7 +70,7 @@ export type {
 } from "./promotion/generatedPromotion";
 
 export { getMediaAssetsStorageConfig } from "./config";
-export type { MediaAssetsStorageConfig } from "./config";
+export type { MediaAssetsStorageConfig, MediaAssetsStorageProfile } from "./config";
 export type {
   AbortMultipartMediaAssetUploadInput,
   AbortMultipartMediaAssetUploadUntilDeadlineInput,
@@ -238,5 +239,6 @@ export async function reconcileMultipartMediaAssetUpload(
   return reconcileMultipartMediaAssetUploadWithDependencies(input, {
     s3Client: getMediaAssetsS3Client(),
     getMediaAssetsStorageConfigFn: getMediaAssetsStorageConfig,
+    completedPartsManifestStore: postgresCompletedPartsManifestStore,
   });
 }

@@ -9,8 +9,16 @@ import { getS3ErrorStatusCode } from "./errors";
  */
 export type MediaAssetsFullObjectChecksumSource = "store" | "content_read";
 
+/**
+ * `rustfs` exactly when NIBOMO_DEPLOYMENT=standalone: the S3-compatible store, verified against
+ * RustFS 1.0.6. It selects the completed-parts manifest and content-read staging verification for
+ * multipart uploads (multipart/completedPartsManifest.ts); there is no separate profile input.
+ */
+export type MediaAssetsStorageProfile = "aws" | "rustfs";
+
 export type MediaAssetsStorageConfig = Readonly<{
   bucketName: string;
+  profile: MediaAssetsStorageProfile;
   fullObjectChecksumSource: MediaAssetsFullObjectChecksumSource;
   /** The standalone store answers a conditional delete of a missing key with 412, not 404. */
   conditionalDeleteOfMissingKeyFails: boolean;
@@ -174,9 +182,14 @@ export function getMediaAssetsFullObjectChecksumSource(): MediaAssetsFullObjectC
 export function getMediaAssetsStorageConfig(): MediaAssetsStorageConfig {
   return {
     bucketName: getRequiredMediaAssetsEnv("MEDIA_ASSETS_S3_BUCKET_NAME"),
+    profile: getMediaAssetsStorageProfile(),
     fullObjectChecksumSource: getMediaAssetsFullObjectChecksumSource(),
     conditionalDeleteOfMissingKeyFails: isStandaloneDeployment(),
   };
+}
+
+export function getMediaAssetsStorageProfile(): MediaAssetsStorageProfile {
+  return isStandaloneDeployment() ? "rustfs" : "aws";
 }
 
 export function createExpiresAt(expiresSeconds: number): string {

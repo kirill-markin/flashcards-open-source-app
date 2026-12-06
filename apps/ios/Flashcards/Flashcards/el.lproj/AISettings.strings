@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "Μη υποστηριζόμενος τύπος αρχείου";
 "ai.error.attachmentUnsupported.message" = "Αυτός ο τύπος αρχείου δεν υποστηρίζεται στη συνομιλία με την ΤΝ. Αφαιρέστε το αρχείο ή αποθηκεύστε το ως PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC ή εικόνα και δοκιμάστε ξανά.";
 "ai.error.limitReached" = "Εξαντλήσατε το όριο ΤΝ για αυτόν τον μήνα. Επαναφέρεται στην αρχή του επόμενου μήνα.";
+"ai.error.standaloneGuestChat.unavailable" = "Αυτός ο διακομιστής δεν καλύπτει το κόστος της συνομιλίας με ΤΝ για αυτήν την περίοδο σύνδεσης επισκέπτη. Ρωτήστε τον διαχειριστή του διακομιστή για την πρόσβαση επισκεπτών.";
+"ai.error.standaloneGuestChat.dailyLimit" = "Οι επισκέπτες εξάντλησαν το σημερινό κοινό όριο για τη συνομιλία με ΤΝ. Δοκιμάστε ξανά μετά τα μεσάνυχτα UTC.";
+"ai.error.standaloneGuestChat.textOnly" = "Ο διακομιστής καλύπτει μόνο συνομιλίες επισκεπτών με απλό κείμενο. Αφαιρέστε τα συνημμένα και δοκιμάστε ξανά. Αν η συνομιλία περιέχει ήδη συνημμένα, ξεκινήστε νέα συνομιλία μόνο με κείμενο.";
+"ai.error.standaloneGuestChat.signIn" = "Μπορείτε επίσης να συνδεθείτε για να χρησιμοποιήσετε τη συνομιλία με ΤΝ του διακομιστή.";
 "ai.error.summary.couldNotContinue" = "Δεν ήταν δυνατή η συνέχιση της απάντησης ΤΝ";
 "ai.error.summary.invalidResponse" = "Λήφθηκε μη έγκυρη απάντηση ΤΝ";
 "ai.error.summary.configuration" = "Σφάλμα διαμόρφωσης ΤΝ";

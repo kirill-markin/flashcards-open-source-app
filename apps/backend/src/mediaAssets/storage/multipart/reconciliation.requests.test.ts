@@ -86,6 +86,7 @@ test("rejects invalid storage configuration before HEAD", async () => {
         s3Client,
         getMediaAssetsStorageConfigFn: () => ({
           bucketName: " ",
+          profile: "aws",
           fullObjectChecksumSource: "store",
           conditionalDeleteOfMissingKeyFails: false,
         }),

@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type { DatabaseExecutor } from "../../database";
 import { HttpError } from "../../shared/errors";
 import { isLowercaseWorkspaceId } from "../../workspaces/identity";
@@ -30,6 +29,10 @@ import {
   passthroughMediaBlobNormalizationVersion,
 } from "../types";
 import { isValidMediaAssetLastOperationId } from "../lastOperationId";
+import {
+  createCompletedPartsManifest,
+  digestCompletedPartsManifest,
+} from "../storage/multipart/completedPartsManifest";
 import {
   buildMediaBlobStorageKey,
   buildMediaMultipartUploadStagingStorageKey,
@@ -315,12 +318,7 @@ export function requireMediaBlobNormalizationVersion(
 export function createMediaAssetUploadSessionCompletedPartsFingerprint(
   parts: ReadonlyArray<CompleteMediaAssetUploadPartInput>,
 ): string {
-  const canonicalParts = [...parts]
-    .sort((left, right) => left.partNumber - right.partNumber)
-    .map((part) => [part.partNumber, part.eTag, part.sha256] as const);
-  return createHash("sha256")
-    .update(JSON.stringify(canonicalParts), "utf8")
-    .digest("hex");
+  return digestCompletedPartsManifest(createCompletedPartsManifest(parts));
 }
 
 export function snapshotMultipartAttemptInput(

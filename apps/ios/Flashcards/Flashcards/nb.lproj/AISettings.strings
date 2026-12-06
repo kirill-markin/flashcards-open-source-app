@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "Filtypen støttes ikke";
 "ai.error.attachmentUnsupported.message" = "Denne filtypen støttes ikke i AI-chatten. Fjern filen eller lagre den som PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC eller et bilde, og prøv igjen.";
 "ai.error.limitReached" = "AI-grensen din for denne måneden er brukt opp. Den nullstilles i begynnelsen av neste måned.";
+"ai.error.standaloneGuestChat.unavailable" = "Denne serveren dekker ikke AI-chat for denne gjesteøkten. Spør serveroperatøren om gjestetilgang.";
+"ai.error.standaloneGuestChat.dailyLimit" = "Gjestene har brukt opp dagens felles kvote for AI-chat. Prøv igjen etter midnatt UTC.";
+"ai.error.standaloneGuestChat.textOnly" = "Serveren betaler bare for gjestechat med ren tekst. Fjern vedleggene og prøv igjen. Hvis chatten allerede inneholder vedlegg, kan du starte en ny chat med bare tekst.";
+"ai.error.standaloneGuestChat.signIn" = "Du kan også logge inn for å bruke serverens AI-chat.";
 "ai.error.summary.couldNotContinue" = "Kunne ikke fortsette AI-svaret";
 "ai.error.summary.invalidResponse" = "Mottok et ugyldig AI-svar";
 "ai.error.summary.configuration" = "Feil i AI-konfigurasjonen";

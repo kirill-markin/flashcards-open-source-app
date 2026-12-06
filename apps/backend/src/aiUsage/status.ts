@@ -1,3 +1,9 @@
+import {
+  hasOperatorOpenAIApiKey,
+  isStandaloneDeployment,
+  readStandaloneAccountAiMonthlyMessages,
+  readStandaloneAiFunding,
+} from "../deployment/standalone";
 import type { AccountKind } from "../billing/limits";
 import { resolveEntitlementForUserWithoutRefresh, type EntitlementWire } from "../billing/snapshot";
 import {
@@ -77,7 +83,7 @@ export async function loadAiUsageStatus(
   const month = getAiUsageMonthWindow(now);
   const messages = await loadAiUsageMessagesForMonth(userId, month);
   const usedWeightedTokens = await loadAiUsageWeightedTokensForMonth(userId, month);
-  const monthlyMessages = entitlement.limits.aiMonthlyMessages;
+  const monthlyMessages = resolveReportedMonthlyMessages(entitlement.limits.aiMonthlyMessages, accountKind);
 
   return {
     accountKind,
@@ -95,4 +101,20 @@ export async function loadAiUsageStatus(
       weightedOutputTokenMultiplier: aiWeightedOutputTokenMultiplier,
     },
   };
+}
+
+/**
+ * Standalone deployments without a shared key have zero available platform-key messages.
+ */
+function resolveReportedMonthlyMessages(
+  entitlementMonthlyMessages: number | null,
+  accountKind: AccountKind,
+): number | null {
+  if (!isStandaloneDeployment()) {
+    return entitlementMonthlyMessages;
+  }
+  if (readStandaloneAiFunding() !== "operator" || !hasOperatorOpenAIApiKey()) {
+    return 0;
+  }
+  return accountKind === "guest" ? readStandaloneAccountAiMonthlyMessages() : entitlementMonthlyMessages;
 }

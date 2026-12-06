@@ -1,6 +1,6 @@
 /**
- * The MCP Hono app for the dedicated MCP API Gateway on mcp.<domain>, served by
- * the Lambda entry point (../entrypoints/lambda-mcp.ts).
+ * The MCP Hono app on mcp.<domain>, served by the Lambda entrypoint
+ * (../entrypoints/lambda-mcp.ts) and the self-hosted backend (../entrypoints/standalone.ts).
  *
  * Serves the OAuth Protected Resource Metadata (PRM) document, a Bearer 401
  * challenge, and the Streamable HTTP `/mcp` transport that exposes the tool

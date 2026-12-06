@@ -6,6 +6,7 @@ import {
   createBackendObservationScope,
 } from "../../../observability/sentry";
 import { buildOpenAISafetyIdentifier } from "../../openai/safetyIdentifier";
+import { UserOpenAIApiKey } from "../../userOpenAIApiKey";
 import {
   decodeGeneratedCardImageBase64,
   generatedCardImageModel,
@@ -518,6 +519,25 @@ test("provider makes exactly three attempts for transient 5xx failures", async (
       assert.equal(getErrorField(error, "code"), "provider_unavailable");
     },
   );
+});
+
+test("successful personal-key image requests redact provider attribution before logging or returning it", async () => {
+  const fixtureCredential = "fixture-personal-secret-string";
+  const imageBytes = Buffer.from("synthetic image payload");
+  const client = new OpenAI({
+    apiKey: fixtureCredential,
+    fetch: async () => Response.json({ data: [{ b64_json: imageBytes.toString("base64") }] }, {
+      headers: { "x-request-id": `req_${fixtureCredential}_success` },
+    }),
+  });
+  const provider = new OpenAIGeneratedCardImageProvider(client, new UserOpenAIApiKey(fixtureCredential));
+  const { capture, result } = await withProviderTelemetryCapture(() => provider.generate(
+    createProviderInput("Draw a synthetic diagram.", new AbortController().signal),
+  ));
+  assert.deepEqual(result.bytes, imageBytes);
+  assert.equal(result.providerRequestId, "req_[redacted]_success");
+  assert.ok(capture.cloudWatchLogs.some((line) => line.includes("generated_card_image_provider_complete")));
+  assert.equal(JSON.stringify(capture).includes(fixtureCredential), false);
 });
 
 test("native SDK connection timeout retries and preserves terminal timeout classification", async () => {

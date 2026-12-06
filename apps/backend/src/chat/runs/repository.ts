@@ -254,11 +254,22 @@ ${CHAT_RUN_COLUMNS_SQL}
 // which can be megabytes of attachment data. It returns no row unless the run is still running under this claim and
 // is still its session's active run.
 const TOUCH_CLAIMED_CHAT_RUN_HEARTBEAT_SQL = `
-  WITH touched_run AS (
+  WITH locked_session AS (
+    SELECT session_id
+    FROM ai.chat_sessions
+    WHERE active_run_id = $1
+      AND session_id = (
+        SELECT session_id FROM ai.chat_runs
+        WHERE run_id = $1 AND status = 'running' AND worker_claimed_at = $2::timestamptz
+      )
+    FOR UPDATE
+  ),
+  touched_run AS (
     UPDATE ai.chat_runs
     SET worker_heartbeat_at = $3::timestamptz,
         updated_at = now()
     WHERE run_id = $1
+      AND session_id = (SELECT session_id FROM locked_session)
       AND status = 'running'
       AND worker_claimed_at = $2::timestamptz
     RETURNING session_id, cancel_requested_at
@@ -476,15 +487,23 @@ export async function selectChatRunBySessionRequestWithExecutor(
   });
 }
 
+export async function findSessionForUpdateWithExecutor(
+  executor: DatabaseExecutor,
+  scope: WorkspaceDatabaseScope,
+  sessionId: string,
+): Promise<ChatSessionRow | null> {
+  return withScopedExecutor(executor, scope, async () => {
+    const rows = await executeQuery<ChatSessionRow>(executor, SELECT_SESSION_FOR_UPDATE_SQL, [sessionId]);
+    return rows[0] ?? null;
+  });
+}
+
 export async function selectSessionForUpdateWithExecutor(
   executor: DatabaseExecutor,
   scope: WorkspaceDatabaseScope,
   sessionId: string,
 ): Promise<ChatSessionRow> {
-  return withScopedExecutor(executor, scope, async () => {
-    const rows = await executeQuery<ChatSessionRow>(executor, SELECT_SESSION_FOR_UPDATE_SQL, [sessionId]);
-    return requireSessionRow(rows[0], "lock");
-  });
+  return requireSessionRow(await findSessionForUpdateWithExecutor(executor, scope, sessionId) ?? undefined, "lock");
 }
 
 export async function insertChatRunWithExecutor(

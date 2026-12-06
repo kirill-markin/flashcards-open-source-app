@@ -16,7 +16,8 @@ WORKDIR /app
 RUN addgroup --system --gid 1001 nodejs && \
     adduser --system --uid 1001 auth
 
-COPY package.json package-lock.json ./
+# Keep package metadata readable by the runtime user when the checkout has a strict umask.
+COPY --chmod=0444 package.json package-lock.json ./
 RUN npm ci --omit=dev
 
 COPY --from=builder /app/dist/ dist/

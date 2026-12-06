@@ -24,9 +24,14 @@ import {
   type StoredOpenAIReplayItem,
 } from "../replayItems";
 import { buildOpenAIChatTools } from "../tools/tools";
+import { prepareChatFileDerivativesForDeployment } from "./standaloneDerivatives";
 import { resolveChatClientApp, type ChatClientApp } from "../../shared";
 import type { ContentPart } from "../../types";
-import type { ChatProviderIncompleteResponseError } from "../../providerFailure";
+import {
+  CHAT_PROVIDER_TERMINAL_EVENT_ERROR_NAME,
+  redactPersonalOpenAIError,
+  type ChatProviderIncompleteResponseError,
+} from "../../providerFailure";
 import {
   CHAT_HISTORY_REPLAY_TOKEN_BUDGET,
   CHAT_MAX_OUTPUT_TOKENS,
@@ -144,7 +149,7 @@ export type StartOpenAILoopParams = Readonly<{
 }>;
 
 const DEFAULT_OPENAI_LOOP_DEPENDENCIES: OpenAILoopDependencies = {
-  prepareChatFileDerivatives,
+  prepareChatFileDerivatives: prepareChatFileDerivativesForDeployment(prepareChatFileDerivatives),
   buildChatCompletionInput,
   buildChatCompletionInputWithBudget,
   getOpenAIClient,
@@ -313,7 +318,7 @@ async function runModelCallWithOverflowRetry(
       onEvent,
       request: buildRequest(baseInput),
       callIndex,
-      userSuppliedKey: params.userOpenAIApiKey !== null,
+      userOpenAIApiKey: params.userOpenAIApiKey,
       observationScope: createChatLoopObservationScope(params),
       aiConsent: { userId: params.userId, eventId: params.aiConsentId ?? null },
       beforeSendingGuestInstructions: params.beforeSendingGuestInstructions,
@@ -344,7 +349,7 @@ async function runModelCallWithOverflowRetry(
       onEvent,
       request: buildRequest(reducedBaseInput),
       callIndex,
-      userSuppliedKey: params.userOpenAIApiKey !== null,
+      userOpenAIApiKey: params.userOpenAIApiKey,
       observationScope: createChatLoopObservationScope(params),
       aiConsent: { userId: params.userId, eventId: params.aiConsentId ?? null },
       beforeSendingGuestInstructions: params.beforeSendingGuestInstructions,
@@ -613,6 +618,13 @@ export async function startOpenAILoopWithDeps(
     beforeSendingGuestInstructions,
   }, onEvent, dependencies)
     .then((completion) => ({ ...completion, openaiItems: stripViewedContentFromReplayItems(completion.openaiItems) }))
+    .catch((error: unknown) => {
+      if (error instanceof OpenAI.OpenAIError || error instanceof SyntaxError
+        || (error instanceof Error && error.name === CHAT_PROVIDER_TERMINAL_EVENT_ERROR_NAME)) {
+        throw redactPersonalOpenAIError(error, params.userOpenAIApiKey);
+      }
+      throw error;
+    })
     .finally(() => {
       setExecutionPhase(params, "idle");
     });

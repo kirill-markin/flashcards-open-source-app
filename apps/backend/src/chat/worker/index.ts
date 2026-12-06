@@ -1,6 +1,7 @@
 import type { BrowserGuestTrialContext } from "../../aiUsage/browserGuestTrial/policy";
+import { assertPersonalOpenAIKeyAllowed } from "../openai/client";
 import { assertGuestChatInstructionsStillAuthorized } from "../customInstructions";
-import { claimChatRun, failQueuedChatRun, recordAiRunFailedAnalytics } from "../runs";
+import { claimChatRun, failQueuedChatRun, recordAiRunFailedAnalytics, type ChatRunClaimMode } from "../runs";
 import { runPersistedChatSession, type ChatWorkerRunResult } from "../runtime";
 import {
   classifyChatRunFailureCategory,
@@ -52,6 +53,7 @@ const CHAT_WORKER_DATABASE_CALL_CAP_MS = 30_000;
 type ChatWorkerExecutionContext = Readonly<{
   lambdaRequestId: string | null;
   getRemainingTimeInMillis: () => number;
+  claimMode?: ChatRunClaimMode;
 }>;
 
 export async function handleChatWorkerEvent(
@@ -103,6 +105,7 @@ export async function convertLegacyAttachmentsBeforeClaim(
       event.workspaceId,
       event.runId,
       createPublicTerminalError(error),
+      typeof executionContext.claimMode === "object" ? executionContext.claimMode.lease : undefined,
     );
     if (failedRunClientDevice !== null) {
       await recordAiRunFailedAnalytics(
@@ -122,11 +125,18 @@ async function claimAndRunChatWorkerEvent(
   executionContext: ChatWorkerExecutionContext,
 ): Promise<void> {
   const userOpenAIApiKey = wrapWorkerPayloadUserOpenAIApiKey(event.userOpenAIApiKey);
+  const claimMode = executionContext.claimMode;
+  if (claimMode === "standalone_user_key") {
+    if (userOpenAIApiKey === null) throw new Error("Standalone personal chat claim requires a key");
+    assertPersonalOpenAIKeyAllowed();
+  } else if (typeof claimMode === "object" && userOpenAIApiKey !== null) {
+    throw new Error("Standalone operator chat dispatch cannot carry a personal key");
+  }
   const userId = await resolveTrustedChatWorkerOwner(
     event.userId, event.workspaceId, event.runId, event.sessionId ?? null, event.chatRequestId ?? null,
   );
   if (userId !== null) await convertLegacyAttachmentsBeforeClaim(event, userId, executionContext);
-  const claimedRun = await claimChatRun(event.userId, event.workspaceId, event.runId);
+  const claimedRun = await claimChatRun(event.userId, event.workspaceId, event.runId, executionContext.claimMode);
   if (claimedRun === null) {
     logChatWorkerLifecycleEvent("chat_worker_skip", {
       lambdaRequestId: executionContext.lambdaRequestId,

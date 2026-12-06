@@ -1,3 +1,4 @@
+import { isStandaloneDeployment } from "../../deployment/standalone";
 import {
   buildActiveRun,
   buildConversationEnvelopeFromPaginatedSession,
@@ -255,21 +256,23 @@ export async function buildStartConversationEnvelope(
       );
     }
 
-    const runIdToInterrupt = snapshot.activeRunId ?? params.preparedRun.runId;
-    logChatRunInterruptedLiveStreamUnavailable(
-      params.request,
-      params.requestId,
-      params.userId,
-      params.workspaceId,
-      snapshot.sessionId,
-      runIdToInterrupt,
-      error,
-    );
-    await params.interruptPreparedChatRunFn(
-      params.userId,
-      params.workspaceId,
-      runIdToInterrupt,
-    );
+    if (!isStandaloneDeployment()) {
+      const runIdToInterrupt = snapshot.activeRunId ?? params.preparedRun.runId;
+      logChatRunInterruptedLiveStreamUnavailable(
+        params.request,
+        params.requestId,
+        params.userId,
+        params.workspaceId,
+        snapshot.sessionId,
+        runIdToInterrupt,
+        error,
+      );
+      await params.interruptPreparedChatRunFn(
+        params.userId,
+        params.workspaceId,
+        runIdToInterrupt,
+      );
+    }
 
     if (error instanceof HttpError) {
       throw error;

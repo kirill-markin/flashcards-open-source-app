@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "Tipo de archivo no compatible";
 "ai.error.attachmentUnsupported.message" = "Este tipo de archivo no es compatible con el chat de IA. Elimina el archivo o guardalo como PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC o una imagen, y vuelve a intentarlo.";
 "ai.error.limitReached" = "Has agotado tu límite de IA de este mes. Se restablece al principio del mes que viene.";
+"ai.error.standaloneGuestChat.unavailable" = "Este servidor no financia el chat con IA para esta sesión de invitado. Pregunta al administrador del servidor por el acceso de invitados.";
+"ai.error.standaloneGuestChat.dailyLimit" = "Los invitados han agotado la cuota compartida de chat con IA de hoy. Vuelve a intentarlo después de medianoche (UTC).";
+"ai.error.standaloneGuestChat.textOnly" = "El servidor solo financia el chat de texto para invitados. Quita los archivos adjuntos e inténtalo de nuevo. Si el chat ya contiene archivos adjuntos, inicia un chat nuevo solo de texto.";
+"ai.error.standaloneGuestChat.signIn" = "También puedes iniciar sesión para usar el chat con IA del servidor.";
 "ai.error.summary.couldNotContinue" = "No se pudo continuar la respuesta de IA";
 "ai.error.summary.invalidResponse" = "Se recibio una respuesta de IA no valida";
 "ai.error.summary.configuration" = "Error de configuracion de IA";

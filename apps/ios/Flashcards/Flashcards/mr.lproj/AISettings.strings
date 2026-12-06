@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "असमर्थित फाइल प्रकार";
 "ai.error.attachmentUnsupported.message" = "AI चॅटसाठी हा फाइल प्रकार समर्थित नाही. फाइल काढा किंवा ती PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC किंवा प्रतिमा म्हणून जतन करून पुन्हा प्रयत्न करा.";
 "ai.error.limitReached" = "या महिन्याची तुमची AI मर्यादा संपली आहे. ती पुढील महिन्याच्या सुरुवातीला रीसेट होईल.";
+"ai.error.standaloneGuestChat.unavailable" = "हे सर्व्हर या अतिथी सत्रातील AI चॅटचा खर्च उचलत नाही. अतिथी प्रवेशाबद्दल सर्व्हरच्या संचालकाला विचारा.";
+"ai.error.standaloneGuestChat.dailyLimit" = "अतिथींनी आजचा सामायिक AI चॅट कोटा संपवला आहे. UTC नुसार मध्यरात्रीनंतर पुन्हा प्रयत्न करा.";
+"ai.error.standaloneGuestChat.textOnly" = "हे सर्व्हर अतिथींच्या फक्त साध्या मजकूर चॅटचा खर्च उचलते. संलग्नके काढून पुन्हा प्रयत्न करा. चॅटमध्ये आधीच जोडलेल्या फाइल असतील, तर फक्त मजकूर असलेले नवीन चॅट सुरू करा.";
+"ai.error.standaloneGuestChat.signIn" = "सर्व्हरचे AI चॅट वापरण्यासाठी तुम्ही साइन इनही करू शकता.";
 "ai.error.summary.couldNotContinue" = "AI प्रतिसाद पुढे सुरू ठेवता आला नाही";
 "ai.error.summary.invalidResponse" = "अवैध AI प्रतिसाद मिळाला";
 "ai.error.summary.configuration" = "AI संरचना त्रुटी";

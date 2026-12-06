@@ -153,12 +153,7 @@ export async function invokeChatWorkerWithDependencies(
   await dependencies.sendCommand(command);
 }
 
-/**
- * Standalone runs the worker in this process and does not wait for it, as the asynchronous Lambda invoke
- * does not. A run a restart cuts off is ended by stale-run recovery, as a lost Lambda run is.
- */
 async function runChatWorkerInProcess(
-  payload: ChatWorkerDispatch,
   invocation: ChatWorkerInvocation,
   startedAtMs: number,
 ): Promise<void> {
@@ -169,6 +164,7 @@ async function runChatWorkerInProcess(
       "queue.process",
       async () => handleChatWorkerEvent(invocation, {
         lambdaRequestId: null,
+        claimMode: "standalone_user_key",
         getRemainingTimeInMillis: (): number => Math.max(0, inProcessChatWorkerBudgetMs - (Date.now() - startedAtMs)),
       }),
     ));
@@ -192,21 +188,17 @@ async function runChatWorkerInProcess(
       ),
       details: createChatWorkerFailureDetails(invocation, null, workerError, HttpError),
     });
-    // Nothing delivers the run again, as Lambda's retries would, so a run the worker left queued ends now.
-    try {
-      await markQueuedChatRunDispatchFailed(payload.userId, payload.workspaceId, payload.runId);
-    } catch (markError) {
-      const persistenceError = createDispatchPersistenceFailureError(workerError, normalizeCaughtError(markError));
-      captureBackendException(createChatWorkerDispatchFailedEvent(payload, persistenceError, persistenceError.message));
-    }
   }
 }
 
 function startChatWorkerInProcess(payload: ChatWorkerDispatch): void {
   assertTrustedChatWorkerInvocation(payload);
+  if (payload.userOpenAIApiKey === null) {
+    throw new Error("Standalone in-process chat dispatch requires a personal OpenAI API key");
+  }
   const invocation = createChatWorkerInvocation(payload, getBackendTraceCarrier());
   const startedAtMs = Date.now();
-  void runOutsideRequestContext(async () => runChatWorkerInProcess(payload, invocation, startedAtMs));
+  void runOutsideRequestContext(async () => runChatWorkerInProcess(invocation, startedAtMs));
 }
 
 export async function invokeChatWorker(

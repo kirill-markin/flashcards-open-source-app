@@ -5,7 +5,7 @@ import {
   resolveAiUsageAllowanceForEnforcement,
 } from "../../aiUsage";
 import { createChatFileUpload } from "../../chatFiles";
-import { assertGuestRequestSupportsProduct, isBrowserProductGuest } from "../../guestAuth/webPlatform";
+import { assertGuestRequestSupportsProduct, isBrowserProductGuest, readProductGuestSessionId } from "../../guestAuth/webPlatform";
 import { HttpError } from "../../shared/errors";
 import {
   loadRequestContextFromRequest,
@@ -33,7 +33,14 @@ import {
   renameChatSession,
   rolloverToFreshChatSession,
 } from "../store";
-import { invokeChatWorkerOrPersistFailure } from "../worker/invoke";
+import { invokeChatWorker, invokeChatWorkerOrPersistFailure } from "../worker/invoke";
+import { assertStandaloneAiFundingConfigured } from "../deployment";
+import { isStandaloneDeployment } from "../../deployment/standalone";
+import { validateOpenAIProviderSettings } from "../openai/client";
+import {
+  assertStandaloneAiUsageAllowanceNotReached,
+  resolveStandaloneAiUsageAllowance,
+} from "../standaloneAllowance";
 
 export type ChatRoutesOptions = Readonly<{
   allowedOrigins: ReadonlyArray<string>;
@@ -128,6 +135,12 @@ export function createChatRouteDependencies(options: ChatRoutesOptions): ChatRou
         return requestContext.selectedWorkspaceId;
       });
 
+  // Resolved once at startup, so an invalid NIBOMO_DEPLOYMENT stops the API instead of a chat turn.
+  const standalone = isStandaloneDeployment();
+  if (standalone) assertStandaloneAiFundingConfigured();
+  // A malformed OPENAI_BASE_URL or OPENAI_MODEL stops the API here, not on the first chat turn.
+  validateOpenAIProviderSettings();
+
   return {
     allowedOrigins: options.allowedOrigins,
     loadRequestContextFromRequestFn,
@@ -141,7 +154,8 @@ export function createChatRouteDependencies(options: ChatRoutesOptions): ChatRou
     recordAiMessageSentAnalyticsFn: options.recordAiMessageSentAnalyticsFn ?? recordAiMessageSentAnalytics,
     recordAiLimitReachedAnalyticsFn: options.recordAiLimitReachedAnalyticsFn ?? recordAiLimitReachedAnalytics,
     interruptPreparedChatRunFn: options.interruptPreparedChatRunFn ?? interruptPreparedChatRun,
-    invokeChatWorkerFn: options.invokeChatWorkerFn ?? invokeChatWorkerOrPersistFailure,
+    invokeChatWorkerFn: options.invokeChatWorkerFn
+      ?? (standalone ? invokeChatWorker : invokeChatWorkerOrPersistFailure),
     requestChatRunCancellationFn: options.requestChatRunCancellationFn ?? requestChatRunCancellation,
     createChatLiveStreamEnvelopeFn: options.createChatLiveStreamEnvelopeFn ?? createChatLiveStreamEnvelope,
     listChatSessionHistoryFn: options.listChatSessionHistoryFn ?? listChatSessionHistory,
@@ -149,9 +163,9 @@ export function createChatRouteDependencies(options: ChatRoutesOptions): ChatRou
     archiveChatSessionFn: options.archiveChatSessionFn ?? archiveChatSession,
     resolveAccessibleChatWorkspaceIdFn,
     resolveAiUsageAllowanceForEnforcementFn: options.resolveAiUsageAllowanceForEnforcementFn
-      ?? resolveAiUsageAllowanceForEnforcement,
+      ?? (standalone ? resolveStandaloneAiUsageAllowance : resolveAiUsageAllowanceForEnforcement),
     assertAiUsageAllowanceNotReachedFn: options.assertAiUsageAllowanceNotReachedFn
-      ?? assertAiUsageAllowanceNotReached,
+      ?? (standalone ? assertStandaloneAiUsageAllowanceNotReached : assertAiUsageAllowanceNotReached),
     reportHeavyAiUsageWeightedTokensFn: options.reportHeavyAiUsageWeightedTokensFn
       ?? reportHeavyAiUsageWeightedTokens,
     createChatFileUploadFn: options.createChatFileUploadFn ?? createChatFileUpload,
@@ -176,9 +190,7 @@ export async function loadSupportedRequestContext(
 export function readChatGuestCredential(context: RequestContext): ChatGuestCredential | undefined {
   if (context.transport !== "guest") return undefined;
 
-  const native = context.guestCredentialSource === "authorization"
-    && context.guestSessionPurpose === "legacy" && context.guestPlatform !== "web";
-  return { sessionId: native || isBrowserProductGuest(context) ? context.guestSessionId : null };
+  return { sessionId: readProductGuestSessionId(context) };
 }
 
 function assertExpectedAccount(request: Request, context: RequestContext): void {

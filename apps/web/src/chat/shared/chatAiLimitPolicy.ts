@@ -19,6 +19,41 @@ export function isAiLimitReachedError(params: Readonly<{
   return params.code === AI_LIMIT_REACHED_CODE || params.code === GUEST_AI_LIMIT_REACHED_CODE;
 }
 
+export function formatStandaloneGuestChatRefusal(
+  key: TranslationKey,
+  canSignIn: boolean,
+  t: (key: TranslationKey) => string,
+): string {
+  const message = t(key);
+  return canSignIn ? `${message} ${t("chatPanel.alerts.standaloneGuestSignIn")}` : message;
+}
+
+export function localizeStandaloneGuestChatRefusal(
+  error: unknown,
+  t: (key: TranslationKey) => string,
+): string | null {
+  if (!(error instanceof ApiError)) return null;
+
+  let key: TranslationKey;
+  switch (error.code) {
+    case "AI_STANDALONE_GUEST_CHAT_UNAVAILABLE":
+      key = "chatPanel.alerts.standaloneGuestUnavailable";
+      break;
+    case "AI_STANDALONE_GUEST_CHAT_MONTHLY_LIMIT_REACHED":
+      key = "chatPanel.alerts.standaloneGuestMonthlyLimit";
+      break;
+    case "AI_STANDALONE_GUEST_CHAT_DAILY_LIMIT_REACHED":
+      key = "chatPanel.alerts.standaloneGuestDailyLimit";
+      break;
+    case "AI_STANDALONE_GUEST_CHAT_TEXT_ONLY":
+      return t("chatPanel.alerts.standaloneGuestTextOnly");
+    default:
+      return null;
+  }
+
+  return formatStandaloneGuestChatRefusal(key, error.standaloneGuestChatCanSignIn, t);
+}
+
 /**
  * `monthEndsAt` is midnight UTC on the first day of the next month, so the renewal date is formatted
  * in UTC; a local time zone west of UTC would name the last day of the current month instead.
@@ -74,6 +109,7 @@ export function getBrowserGuestAiAdmissionRefusal(
   feature: BrowserGuestAiTrialFeature,
 ): BrowserGuestAiRefusal | null {
   if (capabilities === null) return null;
+  if (feature === "chat" && usage?.standaloneGuestChatBudget !== undefined) return null;
   const trial = usage?.browserGuestAiTrial;
   if (capabilities.platformFundedAi === false || trial?.enabled !== true) {
     return { feature, scope: "sign_in", resetsAt: null };

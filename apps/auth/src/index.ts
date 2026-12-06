@@ -5,6 +5,8 @@ import { getIdentityProvider } from "./server/identity/identityProvider.js";
 import { getLocalIdentityConfig } from "./server/local/localConfig.js";
 import { getMcpResources, getStandalonePublicAppUrl } from "./server/publicUrls.js";
 import { runWithSocialSourceIp } from "./server/social/requestSource.js";
+import { getDemoEmailAccessConfig } from "./server/demoEmailAccess.js";
+import { getFileOidcPublicKey } from "./server/oauth/oidcFileSigning.js";
 
 const validateEnv = (): void => {
   // Standalone forbids the Cognito variables (./server/deployment.ts) and never trusts the request
@@ -25,7 +27,11 @@ const validateEnv = (): void => {
     throw new Error(`ALLOWED_REDIRECT_URIS must include the PUBLIC_APP_BASE_URL origin ${appOrigin}.`);
   }
   getMcpResources(appOrigin);
-  if (getIdentityProvider() === "local") getLocalIdentityConfig();
+  getDemoEmailAccessConfig();
+  if (getIdentityProvider() === "local") {
+    getLocalIdentityConfig();
+    getFileOidcPublicKey();
+  }
 };
 
 if (isStandaloneDeployment() || process.env.NODE_ENV !== "development") {
@@ -37,7 +43,7 @@ const app = createApp("/");
 const port = parseInt(process.env.PORT ?? "8081", 10);
 const standalone = isStandaloneDeployment();
 
-serve({
+const server = serve({
   // Caddy is the only public ingress to this listener and overwrites X-Forwarded-For with one IP.
   fetch: (request, bindings) => runWithSocialSourceIp(
     standalone ? request.headers.get("x-forwarded-for") : bindings.incoming.socket.remoteAddress ?? null,
@@ -46,4 +52,10 @@ serve({
   port,
 }, (info) => {
   console.log(JSON.stringify({ domain: "auth", action: "start", port: info.port }));
+});
+
+// Containers stop with SIGTERM: stop accepting connections and let in-flight requests finish.
+process.once("SIGTERM", () => {
+  console.log(JSON.stringify({ domain: "auth", action: "shutdown" }));
+  server.close(() => process.exit(0));
 });

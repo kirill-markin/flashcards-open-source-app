@@ -1,7 +1,6 @@
 import { isStandaloneDeployment } from "../../deployment/standalone";
 import type { RequestContext } from "../../server/requestContext";
 
-/** A standalone self-host never funds a browser guest's AI with the operator's key. */
 export function isBrowserGuestAiTrialEnabled(): boolean {
   return !isStandaloneDeployment();
 }

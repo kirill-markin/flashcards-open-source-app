@@ -212,6 +212,74 @@ export function reportMultipartCompletionReconciliationTerminalFailure(
   addBackendSentryBreadcrumb(event);
 }
 
+type MultipartCompletionScheduledWorkloadInput = Readonly<{
+  /** Identifies this run in the lease owners; the scheduled job passes its request id. */
+  invocationId: string;
+  deadlineAtMs: number;
+  observationScope: BackendObservationScope;
+  signal: AbortSignal;
+}>;
+
+/**
+ * One bounded run: failure reports first, then completion reconciliation. A failure is captured with
+ * its partial results and rethrown.
+ */
+export async function runMultipartCompletionScheduledWorkloads(
+  input: MultipartCompletionScheduledWorkloadInput,
+): Promise<MultipartCompletionReconciliationBatchResult> {
+  let failureReportResult: MultipartCompletionFailureReportBatchResult | null =
+    null;
+  let accountScopeBatchFailure: MultipartCompletionReconciliationBatchError | null = null;
+  let stage: MultipartCompletionReconciliationFailureDetails["failedStage"] =
+    "run_failure_report_batch";
+  try {
+    failureReportResult = await runMultipartCompletionFailureReportBatch({
+      leaseOwner:
+        `multipart-completion-failure-report:${input.invocationId}`,
+      leaseDurationMs: multipartCompletionReconciliationLeaseDurationMs,
+      maximumReports: multipartCompletionFailureReportMaximumJobs,
+      deadlineAtMs: input.deadlineAtMs,
+      reportTerminalFailure: (details) =>
+        reportMultipartCompletionReconciliationTerminalFailure(
+          details,
+          input.observationScope,
+        ),
+      signal: input.signal,
+    });
+    stage = "run_reconciliation_batch";
+    const result = await runMultipartCompletionReconciliationBatch({
+      leaseOwner: `multipart-completion-reconciliation:${input.invocationId}`,
+      leaseDurationMs: multipartCompletionReconciliationLeaseDurationMs,
+      maximumJobs: multipartCompletionReconciliationMaximumJobs,
+      deadlineAtMs: input.deadlineAtMs,
+      observationScope: input.observationScope,
+      signal: input.signal,
+      onAccountScopeChanged: (failure) => {
+        accountScopeBatchFailure = failure;
+      },
+    });
+    stage = "report_batch_completion";
+    reportMultipartCompletionReconciliationBatchCompleted(
+      result,
+      failureReportResult,
+      input.observationScope,
+    );
+    return result;
+  } catch (error) {
+    captureBackendException({
+      action: "multipart_completion_reconciliation_batch_failed",
+      error: normalizeCaughtError(error),
+      scope: input.observationScope,
+      details: getMultipartCompletionReconciliationFailureDetails(
+        accountScopeBatchFailure ?? error,
+        failureReportResult,
+        stage,
+      ),
+    });
+    throw error;
+  }
+}
+
 export async function runMultipartCompletionReconciliation(
   _event: unknown,
   context: ScheduledJobInvocation,
@@ -244,43 +312,13 @@ export async function runMultipartCompletionReconciliation(
     ),
     Math.max(0, deadlineAtMs - Date.now()),
   );
-  let failureReportResult: MultipartCompletionFailureReportBatchResult | null =
-    null;
-  let accountScopeBatchFailure: MultipartCompletionReconciliationBatchError | null = null;
-  let stage: MultipartCompletionReconciliationFailureDetails["failedStage"] =
-    "run_failure_report_batch";
   try {
-    failureReportResult = await runMultipartCompletionFailureReportBatch({
-      leaseOwner:
-        `multipart-completion-failure-report:${context.awsRequestId}`,
-      leaseDurationMs: multipartCompletionReconciliationLeaseDurationMs,
-      maximumReports: multipartCompletionFailureReportMaximumJobs,
-      deadlineAtMs,
-      reportTerminalFailure: (details) =>
-        reportMultipartCompletionReconciliationTerminalFailure(
-          details,
-          observationScope,
-        ),
-      signal,
-    });
-    stage = "run_reconciliation_batch";
-    const result = await runMultipartCompletionReconciliationBatch({
-      leaseOwner: `multipart-completion-reconciliation:${context.awsRequestId}`,
-      leaseDurationMs: multipartCompletionReconciliationLeaseDurationMs,
-      maximumJobs: multipartCompletionReconciliationMaximumJobs,
+    const result = await runMultipartCompletionScheduledWorkloads({
+      invocationId: context.awsRequestId,
       deadlineAtMs,
       observationScope,
       signal,
-      onAccountScopeChanged: (failure) => {
-        accountScopeBatchFailure = failure;
-      },
     });
-    stage = "report_batch_completion";
-    reportMultipartCompletionReconciliationBatchCompleted(
-      result,
-      failureReportResult,
-      observationScope,
-    );
     return {
       ok: true,
       claimed: result.claimed,
@@ -291,18 +329,6 @@ export async function runMultipartCompletionReconciliation(
       leaseLost: result.leaseLost,
       rescheduled: result.rescheduled,
     };
-  } catch (error) {
-    captureBackendException({
-      action: "multipart_completion_reconciliation_batch_failed",
-      error: normalizeCaughtError(error),
-      scope: observationScope,
-      details: getMultipartCompletionReconciliationFailureDetails(
-        accountScopeBatchFailure ?? error,
-        failureReportResult,
-        stage,
-      ),
-    });
-    throw error;
   } finally {
     clearTimeout(deadlineTimer);
   }

@@ -27,6 +27,7 @@ import {
   MultipartCompletionReconciliationStorageTransientError,
   reconcileMultipartMediaAssetUpload,
 } from "../../storage";
+import { getMediaAssetsStorageProfile } from "../../storage/config";
 import {
   buildMediaBlobStorageKey,
   buildMediaMultipartUploadStagingStorageKey,
@@ -386,13 +387,12 @@ function toClaimedJob(row: ClaimedRow): ClaimedMultipartCompletionReconciliation
   return job;
 }
 
-function validateClaimInput(
-  input: Readonly<{
-    leaseOwner: string;
-    leaseDurationMs: number;
-    limit: number;
-  }>,
-): void {
+type MultipartCompletionReconciliationClaimInput = Pick<
+  MultipartCompletionReconciliationBatchInput,
+  "leaseOwner" | "leaseDurationMs" | "deadlineAtMs"
+>;
+
+function validateClaimLease(input: MultipartCompletionReconciliationClaimInput): void {
   if (
     input.leaseOwner !== input.leaseOwner.trim()
     || input.leaseOwner.length < 1
@@ -410,6 +410,12 @@ function validateClaimInput(
   ) {
     throw new RangeError("leaseDurationMs must be between 1 and 3600000.");
   }
+}
+
+export async function claimMultipartCompletionReconciliations(
+  input: MultipartCompletionReconciliationClaimInput & Readonly<{ limit: number }>,
+): Promise<ReadonlyArray<ClaimedMultipartCompletionReconciliation>> {
+  validateClaimLease(input);
   if (
     Number.isSafeInteger(input.limit) === false
     || input.limit < 1
@@ -417,23 +423,25 @@ function validateClaimInput(
   ) {
     throw new RangeError("limit must be between 1 and 100.");
   }
-}
-
-export async function claimMultipartCompletionReconciliations(
-  input: Readonly<{
-    leaseOwner: string;
-    leaseDurationMs: number;
-    limit: number;
-    deadlineAtMs: number;
-  }>,
-): Promise<ReadonlyArray<ClaimedMultipartCompletionReconciliation>> {
-  validateClaimInput(input);
   const result = await unsafeQueryWithDeadline<ClaimedRow>(
     input.deadlineAtMs,
     "SELECT * FROM content.claim_media_upload_session_completion_reconciliations($1, $2, $3)",
     [input.leaseOwner, input.leaseDurationMs, input.limit],
   );
   return result.rows.map(toClaimedJob);
+}
+
+export async function claimExpiredForegroundMultipartCompletionReconciliation(
+  input: MultipartCompletionReconciliationClaimInput,
+): Promise<ClaimedMultipartCompletionReconciliation | undefined> {
+  validateClaimLease(input);
+  const result = await unsafeQueryWithDeadline<ClaimedRow>(
+    input.deadlineAtMs,
+    "SELECT * FROM content.claim_expired_foreground_multipart_completion_reconciliation($1, $2)",
+    [input.leaseOwner, input.leaseDurationMs],
+  );
+  const row = result.rows[0];
+  return row === undefined ? undefined : toClaimedJob(row);
 }
 
 export async function renewMultipartCompletionReconciliationLease(
@@ -669,6 +677,7 @@ export async function applyMultipartCompletionReconciliation(
 
 export type MultipartCompletionReconciliationProcessorDependencies = Readonly<{
   claimJobsFn: typeof claimMultipartCompletionReconciliations;
+  claimExpiredForegroundJobFn?: typeof claimExpiredForegroundMultipartCompletionReconciliation;
   reconcileStorageFn: typeof reconcileMultipartMediaAssetUpload;
   renewLeaseFn: typeof renewMultipartCompletionReconciliationLease;
   applyJobFn: typeof applyMultipartCompletionReconciliation;
@@ -894,6 +903,8 @@ export async function processClaimedMultipartCompletionReconciliationWithDepende
   try {
     input.signal.throwIfAborted();
     await dependencies.reconcileStorageFn({
+      attemptToken: job.attemptToken,
+      leaseToken: job.leaseToken,
       workspaceId: job.workspaceId,
       mediaAssetId: job.mediaAssetId,
       stagingStorageKey: job.stagingStorageKey,
@@ -986,23 +997,30 @@ export class MultipartCompletionReconciliationBatchError extends Error {
 export async function runMultipartCompletionReconciliationBatchWithDependencies(
   input: MultipartCompletionReconciliationBatchInput,
   dependencies: MultipartCompletionReconciliationProcessorDependencies,
+  foregroundPrioritySlot: 0 | 1 = 0,
 ): Promise<MultipartCompletionReconciliationBatchResult> {
   const results: Array<MultipartCompletionReconciliationJobResult> = [];
+  const canStartJob = () => input.signal.aborted === false
+    && dependencies.nowFn() + minimumNewJobBudgetMs < input.deadlineAtMs;
+  const claimInput = {
+    leaseOwner: input.leaseOwner,
+    leaseDurationMs: input.leaseDurationMs,
+    deadlineAtMs: input.deadlineAtMs,
+  };
+  const claimExpiredForegroundJob = dependencies.claimExpiredForegroundJobFn;
   let stage: MultipartCompletionReconciliationStage = "run_reconciliation_batch";
   try {
-    while (
-      results.length < input.maximumJobs
-      && input.signal.aborted === false
-      && dependencies.nowFn() + minimumNewJobBudgetMs < input.deadlineAtMs
-    ) {
+    while (results.length < input.maximumJobs && canStartJob()) {
       stage = "claim_reconciliation_job";
-      const claimed = await dependencies.claimJobsFn({
-        leaseOwner: input.leaseOwner,
-        leaseDurationMs: input.leaseDurationMs,
-        limit: 1,
-        deadlineAtMs: input.deadlineAtMs,
-      });
-      const job = claimed[0];
+      // Prioritize one slot for foreground recovery and let either queue fill unused slots.
+      const foregroundFirst = results.length === foregroundPrioritySlot && claimExpiredForegroundJob !== undefined;
+      let job = foregroundFirst ? await claimExpiredForegroundJob(claimInput) : undefined;
+      if (job === undefined && (!foregroundFirst || canStartJob())) {
+        [job] = await dependencies.claimJobsFn({ ...claimInput, limit: 1 });
+      }
+      if (job === undefined && !foregroundFirst && claimExpiredForegroundJob !== undefined && canStartJob()) {
+        job = await claimExpiredForegroundJob(claimInput);
+      }
       if (job === undefined) break;
       stage = "process_reconciliation_job";
       const jobResult =
@@ -1041,11 +1059,23 @@ const defaultDependencies: MultipartCompletionReconciliationProcessorDependencie
   nowFn: Date.now,
 };
 
+let nextRustfsForegroundPrioritySlot: 0 | 1 = 0;
+
 export async function runMultipartCompletionReconciliationBatch(
   input: MultipartCompletionReconciliationBatchInput,
 ): Promise<MultipartCompletionReconciliationBatchResult> {
+  if (getMediaAssetsStorageProfile() !== "rustfs") {
+    return runMultipartCompletionReconciliationBatchWithDependencies(input, defaultDependencies);
+  }
+  // A single job can use the entire invocation. Alternate which queue can run before that happens.
+  const foregroundPrioritySlot = nextRustfsForegroundPrioritySlot;
+  nextRustfsForegroundPrioritySlot = foregroundPrioritySlot === 0 ? 1 : 0;
   return runMultipartCompletionReconciliationBatchWithDependencies(
     input,
-    defaultDependencies,
+    {
+      ...defaultDependencies,
+      claimExpiredForegroundJobFn: claimExpiredForegroundMultipartCompletionReconciliation,
+    },
+    foregroundPrioritySlot,
   );
 }

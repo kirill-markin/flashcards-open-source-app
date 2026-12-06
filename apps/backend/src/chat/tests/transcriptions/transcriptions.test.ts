@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import OpenAI from "openai";
 import * as Sentry from "@sentry/aws-serverless";
 import { formatCapturedConsoleMessage } from "../../../observability/consoleCapture.testSupport";
 import { HttpError } from "../../../shared/errors";
-import { transcribeChatAudioUploadWithDependencies } from "../../transcriptions";
+import {
+  ChatTranscriptionEmptyTranscriptError,
+  transcribeChatAudioUploadWithDependencies,
+} from "../../transcriptions";
+import { UserOpenAIApiKey } from "../../userOpenAIApiKey";
 
 type MutableSentryModule = typeof Sentry & {
   addBreadcrumb: (
@@ -211,4 +216,44 @@ test("unexpected chat transcription failures keep safe warning details", async (
   } finally {
     sentryModule.captureMessage = originalCaptureMessage;
   }
+});
+
+test("personal dictation keeps empty transcript usage and redacts provider errors in the log and API response", async () => {
+  const dummyCredential = 'fixture"dictation\\end';
+  let calls = 0;
+  const client = new OpenAI({
+    apiKey: dummyCredential,
+    baseURL: "http://127.0.0.1:49153/v1",
+    logLevel: "off",
+    maxRetries: 0,
+    fetch: async (url) => {
+      if (url === "data:,") return new Response("");
+      assert.equal(String(url), "http://127.0.0.1:49153/v1/audio/transcriptions");
+      calls += 1;
+      if (calls === 1) return Response.json({ text: " ", usage: { type: "duration", seconds: 2 } });
+      return Response.json({ error: {
+        code: "unsupported_model",
+        message: `Synthetic model refusal: ${JSON.stringify({ credential: dummyCredential })}`,
+      } }, { status: 400 });
+    },
+  });
+  const transcribe = () => transcribeChatAudioUploadWithDependencies(
+    { file: new File(["audio"], "transcription.m4a", { type: "audio/m4a" }), source: "web" },
+    { requestId: "request-1", sessionId: "session-1", userOpenAIApiKey: new UserOpenAIApiKey(dummyCredential) },
+    client,
+    { getOpenAIClient: () => client, createUserOpenAIClient: () => client },
+  );
+  const { messages } = await withCapturedConsole("warn", async () => {
+    await assert.rejects(transcribe(), (error: unknown) => {
+      assert.ok(error instanceof ChatTranscriptionEmptyTranscriptError);
+      assert.equal(error.usageCounters?.audioSeconds, 2);
+      return true;
+    });
+    await assert.rejects(transcribe(), {
+      code: "OWN_OPENAI_KEY_PROVIDER_ERROR",
+      message: 'unsupported_model: Synthetic model refusal: {"credential":"[redacted]"}',
+    });
+  });
+  assert.equal(calls, 2);
+  assert.doesNotMatch(messages.join("\n"), /fixture/u);
 });

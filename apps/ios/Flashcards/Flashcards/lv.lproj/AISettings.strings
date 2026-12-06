@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "Neatbalstīts faila tips";
 "ai.error.attachmentUnsupported.message" = "Šis faila tips MI sarunā netiek atbalstīts. Noņemiet failu vai saglabājiet to kā PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC vai attēlu un mēģiniet vēlreiz.";
 "ai.error.limitReached" = "Šī mēneša MI ierobežojums ir izlietots. Tas tiek atjaunots nākamā mēneša sākumā.";
+"ai.error.standaloneGuestChat.unavailable" = "Šis serveris neapmaksā MI tērzēšanu šajā viesa sesijā. Par viesu piekļuvi jautājiet servera administratoram.";
+"ai.error.standaloneGuestChat.dailyLimit" = "Viesi ir izlietojuši šodienas kopējo MI tērzēšanas kvotu. Mēģiniet vēlreiz pēc pusnakts pēc UTC laika.";
+"ai.error.standaloneGuestChat.textOnly" = "Serveris viesiem apmaksā tikai teksta sarunas. Noņemiet pielikumus un mēģiniet vēlreiz. Ja tērzēšanā jau ir pielikumi, sāciet jaunu tērzēšanu tikai ar tekstu.";
+"ai.error.standaloneGuestChat.signIn" = "Varat arī pierakstīties, lai izmantotu servera MI tērzēšanu.";
 "ai.error.summary.couldNotContinue" = "Neizdevās turpināt MI atbildi";
 "ai.error.summary.invalidResponse" = "Saņemta nederīga MI atbilde";
 "ai.error.summary.configuration" = "MI konfigurācijas kļūda";

@@ -85,15 +85,19 @@ internal fun JSONObject.requireCloudLong(key: String, fieldPath: String): Long {
     return parseCloudLong(value = value, fieldPath = fieldPath)
 }
 
-internal fun JSONObject.optCloudLongOrNull(key: String, fieldPath: String): Long? {
-    if (has(key).not()) {
-        return null
-    }
+internal fun JSONObject.requireCloudNullableLong(key: String, fieldPath: String): Long? {
     val value = requireCloudValue(key = key, fieldPath = fieldPath)
     if (value === JSONObject.NULL) {
         return null
     }
     return parseCloudLong(value = value, fieldPath = fieldPath)
+}
+
+internal fun JSONObject.optCloudLongOrNull(key: String, fieldPath: String): Long? {
+    if (has(key).not()) {
+        return null
+    }
+    return requireCloudNullableLong(key = key, fieldPath = fieldPath)
 }
 
 internal fun JSONObject.requireCloudDouble(key: String, fieldPath: String): Double {

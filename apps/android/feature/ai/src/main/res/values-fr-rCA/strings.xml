@@ -31,4 +31,8 @@
     <string name="ai_history_read_only_notice">Lecture seule. Vous ne pouvez pas reprendre les anciens clavardages.</string>
     <string name="ai_history_reader_loading">Chargement du clavardage…</string>
     <string name="ai_history_reader_load_error">Impossible de charger ce clavardage.</string>
+    <string name="ai_standalone_guest_chat_unavailable">Le serveur ne finance pas le clavardage IA pour cette session invitée. Renseignez-vous sur l’accès invité auprès de l’administrateur du serveur.</string>
+    <string name="ai_standalone_guest_chat_monthly_limit">Vous avez épuisé vos messages IA du mois pour les invités. Réessayez le premier du mois prochain (UTC).</string>
+    <string name="ai_standalone_guest_chat_shared_daily_limit">Les invités ont épuisé le quota partagé de messages IA pour aujourd’hui. Réessayez après minuit UTC.</string>
+    <string name="ai_standalone_guest_chat_text_only">Le serveur finance uniquement le clavardage en texte simple pour les invités. Retirez les pièces jointes ou commencez une nouvelle conversation en texte simple.</string>
 </resources>

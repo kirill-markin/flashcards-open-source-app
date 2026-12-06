@@ -1,3 +1,14 @@
+# Nibomo standalone (self-hosted) stack. Operator guide: docs/self-hosting.md.
+#
+# Run it through make (checkout mode: `make selfhost-up`; instance directory: `make selfhost-up
+# INSTANCE=/abs/dir`, which calls compose.sh). Credentials are files under
+# ${NIBOMO_INSTANCE_DIR}/secrets (default ./secrets beside this file), created by setup.sh.
+#
+# The backend serves the API on api.<base> and MCP on mcp.<base> from one process, and runs the
+# scheduled jobs (media promotion, multipart reconciliation, cleanup) in process; do not add a
+# second media scheduler. The chat worker runs only with the `ai` profile, which make and compose.sh
+# enable when an operator key is configured.
+
 x-public-urls: &public-urls
   PUBLIC_APP_BASE_URL: https://app.${NIBOMO_BASE_DOMAIN:?set NIBOMO_BASE_DOMAIN}
   PUBLIC_API_BASE_URL: https://api.${NIBOMO_BASE_DOMAIN}/v1
@@ -6,6 +17,24 @@ x-public-urls: &public-urls
   NIBOMO_DEPLOYMENT: standalone
   NODE_ENV: production
   AUTH_IDENTITY_PROVIDER: ${AUTH_IDENTITY_PROVIDER-local}
+
+x-media-storage: &media-storage
+  MEDIA_ASSETS_S3_BUCKET_NAME: &media-bucket nibomo-media
+  MEDIA_ASSETS_S3_REGION: us-east-1
+  MEDIA_ASSETS_S3_ENDPOINT: http://objectstore:9000
+  MEDIA_ASSETS_S3_PUBLIC_ENDPOINT: https://media.${NIBOMO_BASE_DOMAIN}
+  MEDIA_ASSETS_S3_SECRET_ACCESS_KEY_FILE: /run/credentials/objectstore_app_secret_key
+  # No AWS credential source exists here; a hosted-only SDK path fails instead of probing.
+  AWS_EC2_METADATA_DISABLED: "true"
+
+x-openai: &openai
+  NIBOMO_AI_PROVIDER: ${NIBOMO_AI_PROVIDER:-}
+  OPENAI_BASE_URL:
+  OPENAI_MODEL:
+  NIBOMO_STANDALONE_AI_MONTHLY_MESSAGES:
+  NIBOMO_STANDALONE_GUEST_CHAT_ENABLED:
+  NIBOMO_STANDALONE_GUEST_CHAT_MONTHLY_MESSAGES:
+  NIBOMO_STANDALONE_GUEST_CHAT_SHARED_DAILY_MESSAGES:
 
 x-healthcheck: &healthcheck
   interval: 5s
@@ -75,6 +104,7 @@ services:
     volumes:
       - ./start.sh:/selfhost/start.sh:ro
       - objectdata:/data
+    # Private: only the init job, backend, worker and the gateway's signed-URL route reach it.
     networks: [storage]
     healthcheck:
       <<: *healthcheck
@@ -88,7 +118,7 @@ services:
         condition: service_healthy
     entrypoint: ["/bin/sh", "/selfhost/objectstore-init.sh"]
     environment:
-      MEDIA_BUCKET: &media-bucket nibomo-media
+      MEDIA_BUCKET: *media-bucket
       APP_ORIGIN: https://app.${NIBOMO_BASE_DOMAIN}
     secrets:
       - objectstore_root_access_key
@@ -124,7 +154,8 @@ services:
     secrets: [db_auth_password, session_encryption_key, oidc_signing_key, local_auth_signing_key, smtp_url]
     volumes:
       - ./start.sh:/selfhost/start.sh:ro
-    networks: [database, edge]
+    # egress: outbound SMTP for sign-in codes.
+    networks: [database, app, egress]
     healthcheck:
       <<: *healthcheck
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8081/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
@@ -141,7 +172,7 @@ services:
         condition: service_completed_successfully
     command: ["backend", "node", "dist/entrypoints/standalone.js"]
     environment:
-      <<: *public-urls
+      <<: [*public-urls, *media-storage, *openai]
       PORT: "8080"
       BACKEND_ALLOWED_ORIGINS: https://app.${NIBOMO_BASE_DOMAIN}
       PUBLIC_SITE_BASE_URL: ${PUBLIC_SITE_BASE_URL:-}
@@ -149,16 +180,8 @@ services:
       LOCAL_AUTH_PUBLIC_KEY_FILE: /run/credentials/local_auth_public_key
       BACKEND_CSRF_SECRET_FILE: /run/credentials/backend_csrf_secret
       BACKEND_CHAT_LIVE_AUTH_SECRET_FILE: /run/credentials/chat_live_auth_secret
+      # The one media scheduler: the in-process jobs of entrypoints/standalone.ts.
       MEDIA_BLOB_CLEANUP_ENABLED: "true"
-      MEDIA_ASSETS_S3_BUCKET_NAME: *media-bucket
-      MEDIA_ASSETS_S3_REGION: us-east-1
-      MEDIA_ASSETS_S3_ENDPOINT: http://objectstore:9000
-      MEDIA_ASSETS_S3_PUBLIC_ENDPOINT: https://media.${NIBOMO_BASE_DOMAIN}
-      MEDIA_ASSETS_S3_SECRET_ACCESS_KEY_FILE: /run/credentials/objectstore_app_secret_key
-      OPENAI_BASE_URL:
-      OPENAI_MODEL:
-      NIBOMO_STANDALONE_AI_MONTHLY_MESSAGES:
-      AWS_EC2_METADATA_DISABLED: "true"
     secrets:
       - db_backend_password
       - db_reporting_password
@@ -170,10 +193,46 @@ services:
       - openai_api_key
     volumes:
       - ./start.sh:/selfhost/start.sh:ro
-    networks: [database, storage, edge]
+    # egress: the AI provider (compose.ai-proxy.yml replaces it with the relay network).
+    networks: [database, storage, app, egress]
     healthcheck:
       <<: *healthcheck
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+
+  # Durable chat worker (ai.chat_run_dispatches). It requires operator funding and
+  # runs only with the `ai` profile.
+  worker:
+    <<: *private-start
+    profiles: [ai]
+    build:
+      context: ../../apps/backend
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      objectstore-init:
+        condition: service_completed_successfully
+    command: ["worker", "node", "dist/entrypoints/chat-worker-node.js"]
+    environment:
+      <<: [*media-storage, *openai]
+      NIBOMO_DEPLOYMENT: standalone
+      NODE_ENV: production
+      CHAT_WORKER_HEALTH_PORT: "8090"
+      CHAT_WORKER_HEALTH_BIND_HOST: 127.0.0.1
+    secrets:
+      - db_backend_password
+      - objectstore_app_access_key
+      - objectstore_app_secret_key
+      - openai_api_key
+    volumes:
+      - ./start.sh:/selfhost/start.sh:ro
+    networks: [database, storage, egress]
+    # SIGTERM stops leasing and drains in-flight runs within CHAT_WORKER_SHUTDOWN_GRACE_MS (30 s).
+    stop_grace_period: 45s
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8090/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      start_period: 20s
 
   gateway:
     build:
@@ -188,25 +247,36 @@ services:
     environment:
       NIBOMO_BASE_DOMAIN: ${NIBOMO_BASE_DOMAIN}
       MEDIA_BUCKET: *media-bucket
+    # Instance mode can move these (NIBOMO_GATEWAY_BIND, compose.gateway-bind.yml).
     ports: ["80:80", "443:443"]
     volumes:
       - caddy_data:/data
       - caddy_config:/config
+    # The gateway cannot reach Postgres; storage is only for the signed media route.
     networks:
-      edge:
+      app:
         aliases:
           - api.${NIBOMO_BASE_DOMAIN}
+      edge:
       storage:
     healthcheck:
       <<: *healthcheck
       test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1/__gateway/health"]
 
 networks:
+  # Postgres and its clients. No outbound route.
   database:
     internal: true
+  # RustFS and its clients. No outbound route.
   storage:
     internal: true
+  # Gateway to auth and backend. No outbound route.
+  app:
+    internal: true
+  # Published gateway ports.
   edge:
+  # Outbound route for SMTP (auth) and the AI provider (backend, worker).
+  egress:
 
 volumes:
   pgdata:
@@ -216,33 +286,33 @@ volumes:
 
 secrets:
   db_owner_password:
-    file: ./secrets/db_owner_password
+    file: ${NIBOMO_INSTANCE_DIR:-.}/secrets/db_owner_password
   db_backend_password:
-    file: ./secrets/db_backend_password
+    file: ${NIBOMO_INSTANCE_DIR:-.}/secrets/db_backend_password
   db_auth_password:
-    file: ./secrets/db_auth_password
+    file: ${NIBOMO_INSTANCE_DIR:-.}/secrets/db_auth_password
   db_reporting_password:
-    file: ./secrets/db_reporting_password
+    file: ${NIBOMO_INSTANCE_DIR:-.}/secrets/db_reporting_password
   session_encryption_key:
-    file: ./secrets/session_encryption_key
+    file: ${NIBOMO_INSTANCE_DIR:-.}/secrets/session_encryption_key
   backend_csrf_secret:
-    file: ./secrets/backend_csrf_secret
+    file: ${NIBOMO_INSTANCE_DIR:-.}/secrets/backend_csrf_secret
   chat_live_auth_secret:
-    file: ./secrets/chat_live_auth_secret
+    file: ${NIBOMO_INSTANCE_DIR:-.}/secrets/chat_live_auth_secret
   oidc_signing_key:
-    file: ./secrets/oidc_signing_key
+    file: ${NIBOMO_INSTANCE_DIR:-.}/secrets/oidc_signing_key
   local_auth_signing_key:
-    file: ./secrets/local_auth_signing_key
+    file: ${NIBOMO_INSTANCE_DIR:-.}/secrets/local_auth_signing_key
   local_auth_public_key:
-    file: ./secrets/local_auth_public_key
+    file: ${NIBOMO_INSTANCE_DIR:-.}/secrets/local_auth_public_key
   objectstore_root_access_key:
-    file: ./secrets/objectstore_root_access_key
+    file: ${NIBOMO_INSTANCE_DIR:-.}/secrets/objectstore_root_access_key
   objectstore_root_secret_key:
-    file: ./secrets/objectstore_root_secret_key
+    file: ${NIBOMO_INSTANCE_DIR:-.}/secrets/objectstore_root_secret_key
   objectstore_app_access_key:
-    file: ./secrets/objectstore_app_access_key
+    file: ${NIBOMO_INSTANCE_DIR:-.}/secrets/objectstore_app_access_key
   objectstore_app_secret_key:
-    file: ./secrets/objectstore_app_secret_key
+    file: ${NIBOMO_INSTANCE_DIR:-.}/secrets/objectstore_app_secret_key
   smtp_url:
     environment: SMTP_URL
   openai_api_key:

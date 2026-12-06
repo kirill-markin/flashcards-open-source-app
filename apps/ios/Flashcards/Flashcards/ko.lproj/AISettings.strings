@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "지원하지 않는 파일 형식";
 "ai.error.attachmentUnsupported.message" = "AI 채팅에서 지원하지 않는 파일 형식입니다. 파일을 제거하거나 PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC 또는 이미지로 저장한 후 다시 시도하세요.";
 "ai.error.limitReached" = "이번 달 AI 사용 한도를 모두 사용했습니다. 한도는 다음 달 초에 초기화됩니다.";
+"ai.error.standaloneGuestChat.unavailable" = "이 서버는 현재 게스트 세션의 AI 채팅 비용을 지원하지 않습니다. 게스트 이용에 대해서는 서버 관리자에게 문의하세요.";
+"ai.error.standaloneGuestChat.dailyLimit" = "게스트가 오늘의 공유 AI 채팅 메시지 한도를 모두 사용했습니다. UTC 자정이 지난 후 다시 시도하세요.";
+"ai.error.standaloneGuestChat.textOnly" = "이 서버는 게스트의 일반 텍스트 채팅만 지원합니다. 첨부 파일을 제거한 뒤 다시 시도하세요. 채팅에 이미 첨부 파일이 있다면 텍스트 전용 새 채팅을 시작하세요.";
+"ai.error.standaloneGuestChat.signIn" = "로그인해서 서버의 AI 채팅을 이용할 수도 있습니다.";
 "ai.error.summary.couldNotContinue" = "AI 응답을 이어가지 못함";
 "ai.error.summary.invalidResponse" = "잘못된 AI 응답 수신";
 "ai.error.summary.configuration" = "AI 구성 오류";

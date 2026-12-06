@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "Óstudd skráartegund";
 "ai.error.attachmentUnsupported.message" = "Gervigreindarspjallið styður ekki þessa skráartegund. Fjarlægðu skrána eða vistaðu sem PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC eða mynd og reyndu aftur.";
 "ai.error.limitReached" = "Þú hefur fullnýtt gervigreindarhámarkið þitt fyrir þennan mánuð. Það endurstillist í byrjun næsta mánaðar.";
+"ai.error.standaloneGuestChat.unavailable" = "Þessi þjónn greiðir ekki fyrir gervigreindarspjall í þessari gestalotu. Spurðu umsjónaraðila þjónsins um gestaaðgang.";
+"ai.error.standaloneGuestChat.dailyLimit" = "Gestir hafa notað sameiginlegan kvóta dagsins fyrir gervigreindarspjall. Reyndu aftur eftir miðnætti UTC.";
+"ai.error.standaloneGuestChat.textOnly" = "Þjónninn greiðir aðeins fyrir textaspjall gesta. Fjarlægðu viðhengin og reyndu aftur. Ef viðhengi eru þegar í spjallinu skaltu hefja nýtt spjall með texta eingöngu.";
+"ai.error.standaloneGuestChat.signIn" = "Þú getur líka skráð þig inn til að nota gervigreindarspjall þjónsins.";
 "ai.error.summary.couldNotContinue" = "Ekki tókst að halda áfram með svar gervigreindar";
 "ai.error.summary.invalidResponse" = "Ógilt svar barst frá gervigreind";
 "ai.error.summary.configuration" = "Villa í uppsetningu gervigreindar";

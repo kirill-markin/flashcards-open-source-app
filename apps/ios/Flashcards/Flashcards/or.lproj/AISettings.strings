@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "ଅସମର୍ଥିତ ଫାଇଲ୍ ପ୍ରକାର";
 "ai.error.attachmentUnsupported.message" = "AI ଚାଟ୍‌ରେ ଏହି ପ୍ରକାରର ଫାଇଲ୍ ବ୍ୟବହାର କରିହେବ ନାହିଁ। ଫାଇଲ୍ ହଟାନ୍ତୁ କିମ୍ବା PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC ବା ଛବି ଭାବେ ସେଭ୍ କରି ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।";
 "ai.error.limitReached" = "ଏହି ମାସର AI ସୀମା ସରିଯାଇଛି। ଆସନ୍ତା ମାସ ଆରମ୍ଭରେ ସୀମା ପୁଣି ନୂଆ ହେବ।";
+"ai.error.standaloneGuestChat.unavailable" = "ଏହି ଅତିଥି ଅଧିବେଶନର AI ଚାଟ୍ ପାଇଁ ଏହି ସର୍ଭର ଖର୍ଚ୍ଚ ବହନ କରେ ନାହିଁ। ଅତିଥି ପ୍ରବେଶ ବିଷୟରେ ସର୍ଭର ପରିଚାଳକଙ୍କୁ ପଚାରନ୍ତୁ।";
+"ai.error.standaloneGuestChat.dailyLimit" = "ଅତିଥିମାନେ ଆଜିର ମିଳିତ AI ଚାଟ୍ କୋଟା ସାରିଦେଇଛନ୍ତି। UTC ମଧ୍ୟରାତ୍ରି ପରେ ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।";
+"ai.error.standaloneGuestChat.textOnly" = "ଏହି ସର୍ଭର ଅତିଥିଙ୍କ ପାଇଁ କେବଳ ସାଧା ଟେକ୍ସଟ୍ ଚାଟ୍‌ର ଖର୍ଚ୍ଚ ବହନ କରେ। ସଂଲଗ୍ନକ ହଟାଇ ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ। ଚାଟ୍‌ରେ ଆଗରୁ ସଂଲଗ୍ନକ ଥିଲେ, କେବଳ ଟେକ୍ସଟ୍ ସହ ନୂଆ ଚାଟ୍ ଆରମ୍ଭ କରନ୍ତୁ।";
+"ai.error.standaloneGuestChat.signIn" = "ସର୍ଭରର AI ଚାଟ୍ ବ୍ୟବହାର କରିବାକୁ ଆପଣ ସାଇନ୍ ଇନ୍ ମଧ୍ୟ କରିପାରିବେ।";
 "ai.error.summary.couldNotContinue" = "AI ଉତ୍ତର ଆଗକୁ ବଢ଼ିପାରିଲା ନାହିଁ";
 "ai.error.summary.invalidResponse" = "AI ଠାରୁ ଅବୈଧ ଉତ୍ତର ମିଳିଲା";
 "ai.error.summary.configuration" = "AI ବିନ୍ୟାସରେ ତ୍ରୁଟି";

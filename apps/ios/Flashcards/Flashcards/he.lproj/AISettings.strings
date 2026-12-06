@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "סוג הקובץ אינו נתמך";
 "ai.error.attachmentUnsupported.message" = "סוג הקובץ הזה אינו נתמך בצ׳אט AI. יש להסיר את הקובץ או לשמור אותו כ-PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC או כתמונה, ואז לנסות שוב.";
 "ai.error.limitReached" = "מגבלת ה-AI שלך לחודש הזה נגמרה. היא מתאפסת בתחילת החודש הבא.";
+"ai.error.standaloneGuestChat.unavailable" = "השרת אינו מממן צ׳אט עם AI להפעלת האורח הזו. אפשר לברר אצל מפעיל השרת לגבי גישת אורחים.";
+"ai.error.standaloneGuestChat.dailyLimit" = "האורחים ניצלו את המכסה המשותפת של היום לצ׳אט עם AI. אפשר לנסות שוב אחרי חצות לפי UTC.";
+"ai.error.standaloneGuestChat.textOnly" = "השרת מממן לאורחים צ׳אט בטקסט בלבד. הסירו את הקבצים המצורפים ונסו שוב. אם הצ׳אט כבר מכיל קבצים מצורפים, יש להתחיל צ׳אט חדש עם טקסט בלבד.";
+"ai.error.standaloneGuestChat.signIn" = "אפשר גם להיכנס לחשבון כדי להשתמש בצ׳אט עם AI בשרת.";
 "ai.error.summary.couldNotContinue" = "לא ניתן להמשיך את תשובת AI";
 "ai.error.summary.invalidResponse" = "התקבלה תשובת AI לא תקינה";
 "ai.error.summary.configuration" = "שגיאה בתצורת AI";

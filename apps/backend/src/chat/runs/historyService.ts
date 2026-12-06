@@ -22,7 +22,7 @@ export async function archiveChatSession(
     const session = await lockHistoryChatSessionWithExecutor(executor, scope, sessionId);
     if (session.status === "running") {
       const lockedSession = await selectSessionForUpdateWithExecutor(executor, scope, sessionId);
-      const recovered = await recoverStaleRunWithExecutor(executor, scope, lockedSession);
+      const recovered = await recoverStaleRunWithExecutor(executor, scope, lockedSession, "archive");
       if (!recovered) {
         throw new ChatSessionArchiveActiveRunError(sessionId);
       }

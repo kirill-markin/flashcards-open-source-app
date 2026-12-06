@@ -7,15 +7,9 @@ import {
 } from "../../observability/sentry";
 import type { RequestContext } from "../../server/requestContext";
 import { HttpError } from "../../shared/errors";
-import type {
-  CompleteMediaAssetUploadPartInput,
-  MediaAssetUploadSession,
-} from "../types";
+import type { MediaAssetUploadSession } from "../types";
 import { passthroughMediaBlobNormalizationVersion } from "../types";
-import {
-  createMediaAssetUploadSessionCompletedPartsFingerprint,
-  type MultipartMediaBlobWriterAttemptInput,
-} from "../uploadSessions";
+import type { MultipartMediaBlobWriterAttemptInput } from "../uploadSessions";
 
 export function getRequestContextUserId(requestContext: RequestContext | null): string | null {
   return requestContext === null ? null : requestContext.userId;
@@ -155,7 +149,7 @@ export function toMultipartAttemptInput(
   attemptToken: string,
   userId: string,
   session: MediaAssetUploadSession,
-  parts: ReadonlyArray<CompleteMediaAssetUploadPartInput>,
+  completedPartsFingerprint: string,
 ): MultipartMediaBlobWriterAttemptInput {
   return {
     attemptToken,
@@ -178,8 +172,7 @@ export function toMultipartAttemptInput(
     clientUpdatedAt: session.clientUpdatedAt,
     expiresAt: session.expiresAt,
     normalizationVersion: passthroughMediaBlobNormalizationVersion,
-    completedPartsFingerprint:
-      createMediaAssetUploadSessionCompletedPartsFingerprint(parts),
+    completedPartsFingerprint,
   };
 }
 

@@ -1,17 +1,18 @@
 import { sign } from "node:crypto";
+import { getIdentityProvider } from "../identity/identityProvider.js";
+import { getLocalIdentityConfig } from "../local/localConfig.js";
 import { readRsaSigningKeyFile, type RsaSigningKey } from "../rsaKeyFile.js";
 import type { OidcClaims, OidcPublicKey } from "./oidcSigning.js";
 
-/**
- * Standalone signer for MCP OAuth id_tokens: the RSA private key PEM at OIDC_SIGNING_KEY_FILE.
- * Rotating it invalidates outstanding id_tokens, since JWKS publishes only the current key.
- */
 let material: RsaSigningKey | undefined;
 
 function loadMaterial(): RsaSigningKey {
-  if (material === undefined) {
-    material = readRsaSigningKeyFile("OIDC_SIGNING_KEY_FILE");
+  if (material !== undefined) return material;
+  const active = readRsaSigningKeyFile("OIDC_SIGNING_KEY_FILE");
+  if (getIdentityProvider() === "local" && getLocalIdentityConfig().signingKey.publicJwk.kid === active.publicJwk.kid) {
+    throw new Error("OIDC_SIGNING_KEY_FILE must not reuse the LOCAL_AUTH_SIGNING_KEY_FILE key.");
   }
+  material = active;
   return material;
 }
 

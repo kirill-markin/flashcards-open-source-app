@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "പിന്തുണയ്ക്കാത്ത ഫയൽ തരം";
 "ai.error.attachmentUnsupported.message" = "ഈ ഫയൽ തരം AI ചാറ്റിൽ പിന്തുണയ്ക്കുന്നില്ല. ഫയൽ നീക്കുക അല്ലെങ്കിൽ PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC അല്ലെങ്കിൽ ചിത്രമായി സംരക്ഷിച്ച് വീണ്ടും ശ്രമിക്കുക.";
 "ai.error.limitReached" = "ഈ മാസത്തേക്കുള്ള നിങ്ങളുടെ AI പരിധി തീർന്നു. അടുത്ത മാസത്തിന്റെ തുടക്കത്തിൽ ഇത് പുനഃസജ്ജീകരിക്കും.";
+"ai.error.standaloneGuestChat.unavailable" = "ഈ അതിഥി സെഷനിലെ AI ചാറ്റിന്റെ ചെലവ് ഈ സെർവർ വഹിക്കുന്നില്ല. അതിഥി പ്രവേശനത്തെക്കുറിച്ച് സെർവർ നടത്തിപ്പുകാരനോട് ചോദിക്കുക.";
+"ai.error.standaloneGuestChat.dailyLimit" = "അതിഥികൾ ഇന്നത്തെ പങ്കിട്ട AI ചാറ്റ് ക്വാട്ട തീർത്തു. UTC പ്രകാരം അർധരാത്രിക്കു ശേഷം വീണ്ടും ശ്രമിക്കുക.";
+"ai.error.standaloneGuestChat.textOnly" = "ഈ സെർവർ അതിഥികൾക്ക് ലളിതമായ ടെക്സ്റ്റ് ചാറ്റിന് മാത്രം പണം നൽകുന്നു. അറ്റാച്ച്മെന്റുകൾ നീക്കി വീണ്ടും ശ്രമിക്കുക. ചാറ്റിൽ ഇതിനകം അറ്റാച്ച്മെന്റുകൾ ഉണ്ടെങ്കിൽ, ടെക്സ്റ്റ് മാത്രമുള്ള പുതിയ ചാറ്റ് തുടങ്ങുക.";
+"ai.error.standaloneGuestChat.signIn" = "സെർവറിന്റെ AI ചാറ്റ് ഉപയോഗിക്കാൻ സൈൻ ഇൻ ചെയ്യുകയും ചെയ്യാം.";
 "ai.error.summary.couldNotContinue" = "AI മറുപടി തുടരാനായില്ല";
 "ai.error.summary.invalidResponse" = "അസാധുവായ AI മറുപടി ലഭിച്ചു";
 "ai.error.summary.configuration" = "AI കോൺഫിഗറേഷൻ പിശക്";

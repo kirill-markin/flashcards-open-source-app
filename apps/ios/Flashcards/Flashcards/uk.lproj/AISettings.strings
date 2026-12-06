@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "Непідтримуваний тип файлу";
 "ai.error.attachmentUnsupported.message" = "Цей тип файлу не підтримується в чаті ШІ. Приберіть файл або збережіть його як PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC чи зображення та спробуйте ще раз.";
 "ai.error.limitReached" = "Ваш ліміт ШІ на цей місяць вичерпано. Він оновиться на початку наступного місяця.";
+"ai.error.standaloneGuestChat.unavailable" = "Цей сервер не фінансує чат зі ШІ для цього гостьового сеансу. Запитайте адміністратора сервера про гостьовий доступ.";
+"ai.error.standaloneGuestChat.dailyLimit" = "Гості вичерпали спільний ліміт повідомлень у чаті зі ШІ на сьогодні. Спробуйте ще раз після опівночі за UTC.";
+"ai.error.standaloneGuestChat.textOnly" = "Сервер оплачує гостям лише текстовий чат. Видаліть вкладення й повторіть спробу. Якщо в чаті вже є вкладення, почніть новий чат лише з текстом.";
+"ai.error.standaloneGuestChat.signIn" = "Ви також можете ввійти в обліковий запис, щоб користуватися чатом зі ШІ на цьому сервері.";
 "ai.error.summary.couldNotContinue" = "Не вдалося продовжити відповідь ШІ";
 "ai.error.summary.invalidResponse" = "Отримано недійсну відповідь ШІ";
 "ai.error.summary.configuration" = "Помилка конфігурації ШІ";

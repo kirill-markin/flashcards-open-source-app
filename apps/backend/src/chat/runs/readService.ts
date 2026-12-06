@@ -51,7 +51,7 @@ async function readLockedRecoveredChatSessionSnapshotWithExecutor(
   includeCustomInstructions: boolean,
 ): Promise<ChatSessionSnapshot> {
   const lockedSession = await selectSessionForUpdateWithExecutor(executor, scope, sessionId);
-  await recoverStaleRunWithExecutor(executor, scope, lockedSession);
+  await recoverStaleRunWithExecutor(executor, scope, lockedSession, "reconnect");
   return getChatSessionSnapshotWithExecutor(executor, scope, sessionId, includeCustomInstructions);
 }
 
