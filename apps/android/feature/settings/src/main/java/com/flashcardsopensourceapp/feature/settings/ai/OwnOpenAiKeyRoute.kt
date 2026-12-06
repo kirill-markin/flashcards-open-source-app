@@ -4,24 +4,27 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.material3.Card
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.flashcardsopensourceapp.feature.settings.R
 import com.flashcardsopensourceapp.feature.settings.SettingsScreenScaffold
 import com.flashcardsopensourceapp.feature.settings.settingsOwnOpenAiKeyFieldTag
@@ -34,12 +37,37 @@ import com.flashcardsopensourceapp.feature.settings.settingsScreenContentPadding
 fun OwnOpenAiKeyRoute(
     uiState: OwnOpenAiKeyUiState,
     onUpdateEnabled: (Boolean) -> Unit,
-    onUpdateApiKey: (String) -> Unit,
+    onUpdateApiKey: (String, Long) -> Unit,
     onBack: () -> Unit
 ) {
+    val storageGeneration = uiState.storageGeneration
+    // Keep the draft in memory and restart it when the store invalidates it.
+    val apiKeyDraft = remember(uiState.isEnabled, uiState.isApiKeyFieldEnabled, storageGeneration) {
+        TextFieldState(initialText = uiState.apiKey)
+    }
+    val updateApiKey by rememberUpdatedState(onUpdateApiKey)
+    var lastDeliveredApiKey by remember(apiKeyDraft) { mutableStateOf(uiState.apiKey) }
+
+    fun persistDraft(apiKey: String) {
+        if (apiKey != lastDeliveredApiKey) {
+            lastDeliveredApiKey = apiKey
+            updateApiKey(apiKey, storageGeneration)
+        }
+    }
+
+    LaunchedEffect(apiKeyDraft) {
+        snapshotFlow { apiKeyDraft.text.toString() }.collect(::persistDraft)
+    }
+    DisposableEffect(apiKeyDraft) {
+        onDispose { persistDraft(apiKeyDraft.text.toString()) }
+    }
+
     SettingsScreenScaffold(
         title = stringResource(R.string.settings_own_openai_key_title),
-        onBack = onBack,
+        onBack = {
+            persistDraft(apiKeyDraft.text.toString())
+            onBack()
+        },
         isBackEnabled = true
     ) { innerPadding ->
         LazyColumn(
@@ -50,7 +78,7 @@ fun OwnOpenAiKeyRoute(
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     ListItem(
-                        headlineContent = {
+                        content = {
                             Text(stringResource(R.string.settings_own_openai_key_toggle_title))
                         },
                         supportingContent = {
@@ -59,7 +87,10 @@ fun OwnOpenAiKeyRoute(
                         trailingContent = {
                             Switch(
                                 checked = uiState.isEnabled,
-                                onCheckedChange = onUpdateEnabled,
+                                onCheckedChange = { isEnabled ->
+                                    persistDraft(apiKeyDraft.text.toString())
+                                    onUpdateEnabled(isEnabled)
+                                },
                                 modifier = Modifier.testTag(tag = settingsOwnOpenAiKeyToggleTag)
                             )
                         }
@@ -69,26 +100,13 @@ fun OwnOpenAiKeyRoute(
 
             if (uiState.isEnabled) {
                 item {
-                    // The field owns its text, because text that round-trips through the view model's
-                    // flow arrives a frame late and drops keystrokes. It restarts from the stored key once
-                    // the key is loaded and whenever the storage error appears or clears, because the store
-                    // drops the key on that error. Plain remember keeps the key out of saved instance state.
-                    var apiKeyDraft by remember(uiState.isApiKeyFieldEnabled, uiState.isStoredKeyUnreadable) {
-                        mutableStateOf(value = uiState.apiKey)
-                    }
-                    OutlinedTextField(
-                        value = apiKeyDraft,
-                        onValueChange = { apiKey ->
-                            apiKeyDraft = apiKey
-                            onUpdateApiKey(apiKey)
-                        },
+                    OutlinedSecureTextField(
+                        state = apiKeyDraft,
                         label = {
                             Text(stringResource(R.string.settings_own_openai_key_field_label))
                         },
                         enabled = uiState.isApiKeyFieldEnabled,
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        textObfuscationMode = TextObfuscationMode.Hidden,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag(tag = settingsOwnOpenAiKeyFieldTag)

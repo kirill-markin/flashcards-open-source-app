@@ -73,7 +73,7 @@ fun AccessRoute(
             items(capabilityStates, key = { item -> item.capability.name }) { item ->
                 Card(modifier = Modifier.fillMaxWidth()) {
                     ListItem(
-                        headlineContent = {
+                        content = {
                             Text(item.title)
                         },
                         supportingContent = {

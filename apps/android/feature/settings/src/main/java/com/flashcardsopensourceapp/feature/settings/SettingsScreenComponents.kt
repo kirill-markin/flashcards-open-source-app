@@ -27,7 +27,7 @@ internal fun SettingsLinkItem(
     onClick: () -> Unit
 ) {
     ListItem(
-        headlineContent = {
+        content = {
             Text(title)
         },
         supportingContent = {

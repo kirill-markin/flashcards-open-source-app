@@ -251,7 +251,7 @@ private fun LiveSmokeContext.scrollCurrentWorkspaceListToSelectedWorkspace() {
     if (composeRule.onAllNodesWithTag(currentWorkspaceChangeSheetListTag).fetchSemanticsNodes().isEmpty()) {
         return
     }
-    runCatching {
+    val _ = runCatching {
         composeRule.onNodeWithTag(currentWorkspaceChangeSheetListTag).performScrollToNode(
             matcher = hasTestTag(currentWorkspaceSelectedSummaryTag)
         )

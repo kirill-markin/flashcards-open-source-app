@@ -141,8 +141,8 @@ class LocalAiChatRepository(
         ownOpenAiKeyStore.updateEnabled(isEnabled = isEnabled)
     }
 
-    override fun updateOwnOpenAiKey(apiKey: String) {
-        ownOpenAiKeyStore.updateApiKey(apiKey = apiKey)
+    override fun updateOwnOpenAiKey(apiKey: String, storageGeneration: Long) {
+        ownOpenAiKeyStore.updateApiKey(apiKey = apiKey, storageGeneration = storageGeneration)
     }
 
     override suspend fun loadAiUsage(workspaceId: String?): AiUsageStatus {

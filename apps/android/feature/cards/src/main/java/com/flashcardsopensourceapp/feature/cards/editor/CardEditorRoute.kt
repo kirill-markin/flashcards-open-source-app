@@ -304,7 +304,7 @@ fun CardEditorRoute(
             item {
                 val isSuspended = uiState.status == CardStatus.SUSPENDED
                 ListItem(
-                    headlineContent = { Text(stringResource(CoreUiR.string.card_review_status)) },
+                    content = { Text(stringResource(CoreUiR.string.card_review_status)) },
                     supportingContent = { Text(formatCardStatus(resources = resources, status = uiState.status)) },
                     trailingContent = {
                         Switch(checked = isSuspended, onCheckedChange = null)

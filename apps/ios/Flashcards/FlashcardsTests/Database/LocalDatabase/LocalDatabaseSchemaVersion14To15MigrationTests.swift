@@ -32,7 +32,7 @@ final class LocalDatabaseSchemaVersion14To15MigrationTests: LocalDatabaseTestCas
             maximumIntervalDays: 365,
             enableFuzz: true
         )
-        _ = try database.submitReview(
+        let reviewChange = try database.submitReview(
             workspaceId: workspace.workspaceId,
             reviewSubmission: ReviewSubmission(
                 cardId: card.cardId,
@@ -57,38 +57,36 @@ final class LocalDatabaseSchemaVersion14To15MigrationTests: LocalDatabaseTestCas
                 columnName: "is_initial_create"
             )
         )
-        // The fresh-create card upsert (cards.created_at == client_updated_at)
-        // is backfilled to is_initial_create = 1. MIN catches a regression where
-        // the WHERE clause unexpectedly matches multiple rows of mixed values.
+        // The initial upsert shares the card's creation timestamp.
         XCTAssertEqual(
             1,
             try migratedDatabase.core.scalarInt(
                 sql: """
-                SELECT MIN(is_initial_create)
+                SELECT is_initial_create
                 FROM outbox
                 WHERE workspace_id = ?
                     AND entity_id = ?
                     AND entity_type = 'card'
                     AND operation_type = 'upsert'
-                    AND client_updated_at != '2026-04-18T12:00:00.000Z'
+                    AND client_updated_at = ?
                 """,
-                values: [.text(workspace.workspaceId), .text(card.cardId)]
+                values: [.text(workspace.workspaceId), .text(card.cardId), .text(card.createdAt)]
             )
         )
-        // The review-driven card upsert (different client_updated_at) stays at 0.
+        // The review upsert uses the card mutation version.
         XCTAssertEqual(
             0,
             try migratedDatabase.core.scalarInt(
                 sql: """
-                SELECT COALESCE(SUM(is_initial_create), 0)
+                SELECT is_initial_create
                 FROM outbox
                 WHERE workspace_id = ?
                     AND entity_id = ?
                     AND entity_type = 'card'
                     AND operation_type = 'upsert'
-                    AND client_updated_at = '2026-04-18T12:00:00.000Z'
+                    AND client_updated_at = ?
                 """,
-                values: [.text(workspace.workspaceId), .text(card.cardId)]
+                values: [.text(workspace.workspaceId), .text(card.cardId), .text(reviewChange.ratedCard.clientUpdatedAt)]
             )
         )
         // Non-card entity types are never initial creates.

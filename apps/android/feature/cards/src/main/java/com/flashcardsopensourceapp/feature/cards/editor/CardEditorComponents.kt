@@ -29,7 +29,7 @@ internal fun NavigationSummaryCard(
             .clickable(onClick = onClick)
     ) {
         ListItem(
-            headlineContent = {
+            content = {
                 Text(title)
             },
             supportingContent = {

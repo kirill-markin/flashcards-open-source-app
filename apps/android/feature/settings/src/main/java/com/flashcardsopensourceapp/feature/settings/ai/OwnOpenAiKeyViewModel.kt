@@ -69,8 +69,8 @@ class OwnOpenAiKeyViewModel(
         aiChatRepository.updateOwnOpenAiKeyEnabled(isEnabled = isEnabled)
     }
 
-    fun updateApiKey(apiKey: String) {
-        aiChatRepository.updateOwnOpenAiKey(apiKey = apiKey)
+    fun updateApiKey(apiKey: String, storageGeneration: Long) {
+        aiChatRepository.updateOwnOpenAiKey(apiKey = apiKey, storageGeneration = storageGeneration)
     }
 
     /**
@@ -109,6 +109,7 @@ private fun makeOwnOpenAiKeyUiState(
     return OwnOpenAiKeyUiState(
         isEnabled = settings.isEnabled,
         apiKey = settings.apiKey,
+        storageGeneration = settings.storageGeneration,
         isApiKeyFieldEnabled = settings.storageStatus != OwnOpenAiKeyStorageStatus.NOT_LOADED,
         isStoredKeyUnreadable = settings.storageStatus == OwnOpenAiKeyStorageStatus.UNREADABLE,
         ownKeyMessages = usage.ownKeyMessages,

@@ -5,6 +5,7 @@ import com.flashcardsopensourceapp.data.local.model.ai.redactedOwnOpenAiKey
 data class OwnOpenAiKeyUiState(
     val isEnabled: Boolean,
     val apiKey: String,
+    val storageGeneration: Long,
     /** False until the stored key has been read, so typing never races the read. */
     val isApiKeyFieldEnabled: Boolean,
     /** The stored key could not be read or saved, so it was removed. */

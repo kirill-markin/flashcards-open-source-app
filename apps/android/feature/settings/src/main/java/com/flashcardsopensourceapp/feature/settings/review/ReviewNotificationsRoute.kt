@@ -151,7 +151,7 @@ fun ReviewNotificationsRoute(
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     ListItem(
-                        headlineContent = {
+                        content = {
                             Text(stringResource(R.string.settings_notifications_permission_title))
                         },
                         supportingContent = {
@@ -199,7 +199,7 @@ fun ReviewNotificationsRoute(
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column {
                             ListItem(
-                                headlineContent = {
+                                content = {
                                     Text(stringResource(R.string.settings_notifications_reminders_title))
                                 },
                                 supportingContent = {
@@ -223,7 +223,7 @@ fun ReviewNotificationsRoute(
                                 )
 
                                 ListItem(
-                                    headlineContent = {
+                                    content = {
                                         Text(stringResource(R.string.settings_notifications_daily_title))
                                     },
                                     supportingContent = {
@@ -244,7 +244,7 @@ fun ReviewNotificationsRoute(
                                 )
 
                                 ListItem(
-                                    headlineContent = {
+                                    content = {
                                         Text(stringResource(R.string.settings_notifications_inactivity_title))
                                     },
                                     supportingContent = {
@@ -253,7 +253,7 @@ fun ReviewNotificationsRoute(
                                 )
 
                                 ListItem(
-                                    headlineContent = {
+                                    content = {
                                         Text(stringResource(R.string.settings_notifications_from_title))
                                     },
                                     trailingContent = {
@@ -266,7 +266,7 @@ fun ReviewNotificationsRoute(
                                 )
 
                                 ListItem(
-                                    headlineContent = {
+                                    content = {
                                         Text(stringResource(R.string.settings_notifications_to_title))
                                     },
                                     trailingContent = {
@@ -279,7 +279,7 @@ fun ReviewNotificationsRoute(
                                 )
 
                                 ListItem(
-                                    headlineContent = {
+                                    content = {
                                         Text(stringResource(R.string.settings_notifications_remind_after_title))
                                     },
                                     trailingContent = {
@@ -298,7 +298,7 @@ fun ReviewNotificationsRoute(
                     item {
                         Card(modifier = Modifier.fillMaxWidth()) {
                             ListItem(
-                                headlineContent = {
+                                content = {
                                     Text(stringResource(R.string.settings_notifications_show_app_icon_badge_title))
                                 },
                                 supportingContent = {
@@ -317,7 +317,7 @@ fun ReviewNotificationsRoute(
                     item {
                         Card(modifier = Modifier.fillMaxWidth()) {
                             ListItem(
-                                headlineContent = {
+                                content = {
                                     Text(stringResource(R.string.settings_notifications_strict_reminders_title))
                                 },
                                 supportingContent = {
@@ -336,7 +336,7 @@ fun ReviewNotificationsRoute(
                     item {
                         Card(modifier = Modifier.fillMaxWidth()) {
                             ListItem(
-                                headlineContent = {
+                                content = {
                                     Text(stringResource(R.string.settings_notifications_this_device_title))
                                 },
                                 supportingContent = {

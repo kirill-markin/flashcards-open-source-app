@@ -476,7 +476,7 @@ internal fun AiRouteContent(
                     )
                     if (onCancelCatalogDeckDraft != null) {
                         ListItem(
-                            headlineContent = { Text(stringResource(id = R.string.ai_catalog_deck_prompt_queued)) },
+                            content = { Text(stringResource(id = R.string.ai_catalog_deck_prompt_queued)) },
                             trailingContent = {
                                 TextButton(
                                     onClick = onCancelCatalogDeckDraft,
@@ -492,7 +492,7 @@ internal fun AiRouteContent(
                     }
                     if (uiState.isConsentRequired.not() && pendingImport != null) {
                         ListItem(
-                            headlineContent = { Text(stringResource(id = R.string.ai_import_pending)) },
+                            content = { Text(stringResource(id = R.string.ai_import_pending)) },
                             supportingContent = {
                                 Text(
                                     text = pendingImport.fileNames.joinToString(separator = ", "),

@@ -66,7 +66,7 @@ internal fun CardRow(
             }
     ) {
         ListItem(
-            headlineContent = {
+            content = {
                 MarkdownPreviewText(
                     markdown = card.frontText,
                     style = MaterialTheme.typography.titleMedium,

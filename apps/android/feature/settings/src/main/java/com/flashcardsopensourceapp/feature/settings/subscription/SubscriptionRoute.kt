@@ -51,7 +51,7 @@ fun SubscriptionRoute(
                         overlineContent = {
                             Text(stringResource(R.string.settings_subscription_current_plan_label))
                         },
-                        headlineContent = {
+                        content = {
                             Text(uiState.planName ?: stringResource(R.string.settings_subscription_plan_unknown))
                         },
                         supportingContent = {
@@ -75,7 +75,7 @@ fun SubscriptionRoute(
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     ListItem(
-                        headlineContent = {
+                        content = {
                             Text(stringResource(R.string.settings_subscription_ai_allowance_title))
                         },
                         supportingContent = {

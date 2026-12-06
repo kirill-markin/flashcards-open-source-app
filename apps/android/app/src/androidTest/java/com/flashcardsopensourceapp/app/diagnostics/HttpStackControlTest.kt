@@ -112,7 +112,7 @@ class HttpStackControlTest : FirebaseAppInstrumentationTimeoutTest() {
                 phase = "reading_body"
                 val stream = if (receivedStatus >= 400) openedConnection.errorStream else openedConnection.inputStream
                 if (stream != null) {
-                    stream.use { responseStream -> responseStream.readBytes() }
+                    val _ = stream.use { responseStream -> responseStream.readBytes() }
                 }
                 bodyRead = true
                 if (statusCode != endpoint.expectedStatus) {

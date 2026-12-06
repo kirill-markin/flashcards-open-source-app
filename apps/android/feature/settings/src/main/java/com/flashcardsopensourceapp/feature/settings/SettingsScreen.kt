@@ -592,7 +592,7 @@ private fun SettingsRootRow(
             .clickable(enabled = isEnabled, role = role, onClick = onClick)
     ) {
         ListItem(
-            headlineContent = {
+            content = {
                 Text(title)
             },
             supportingContent = supportingContent,
@@ -601,8 +601,8 @@ private fun SettingsRootRow(
                 colors
             } else {
                 colors.copy(
-                    headlineColor = colors.disabledHeadlineColor,
-                    supportingTextColor = colors.disabledHeadlineColor
+                    contentColor = colors.disabledContentColor,
+                    supportingContentColor = colors.disabledContentColor
                 )
             }
         )
