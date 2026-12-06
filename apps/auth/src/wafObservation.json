@@ -1,0 +1,14 @@
+{
+  "headerName": "nibomo-auth-unknown-get",
+  "candidateMarker": "candidate",
+  "plainPathPattern": "^/[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*$",
+  "excludedPathPatterns": [
+    "^/v1(?:/v1)?$",
+    "(?:^|/)\\.{1,2}(?:/|$)",
+    "^(?:/v1){0,2}/(?:health|login|logout|logout-local|browser-hints|robots\\.txt|authorize(?:/consent)?|userinfo|register|token)$",
+    "^(?:/v1){0,2}/\\.well-known/(?:oauth-authorization-server|openid-configuration|jwks\\.json)$",
+    "^(?:/v1){0,2}/api/(?:auth-methods|auth-fact|send-code|verify-code|refresh-session|refresh-token|revoke-token|agent/(?:send-code|verify-code))$",
+    "^(?:/v1){0,2}/api/account/(?:login-methods|connection(?:/provider-start)?|reauth/email|provider-methods/(?:link|unlink))$",
+    "^(?:/v1){0,2}/api/social/(?:[^/]+/start|google/callback|apple/(?:callback|continue|notifications)|attempt|complete|browser/complete)$"
+  ]
+}

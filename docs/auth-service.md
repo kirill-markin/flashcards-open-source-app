@@ -312,6 +312,30 @@ The production sender is `no-reply@mail.nibomo.com`, DKIM domain `mail.nibomo.co
 Accept both `privaterelay.appleid.com` and `private.icloud.com`
 ([Apple relay domain update](https://developer.apple.com/news/?id=1ptvdtcm)).
 
+## Unknown GET observation
+
+After promotion, confirm both public auth host mappings target the same REST stage and use
+`wafv2 get-web-acl-for-resource` on that stage ARN. Confirm the associated regional ACL has
+default Allow, Count rules and request sampling disabled. Collect evidence after the association
+and rules have propagated. On each host, GET `/health`, the OAuth discovery documents, and
+`/auth-observation-check`. Repeat the health GET with the observation header set to the candidate
+value from [the contract](../apps/auth/src/wafObservation.json), using the `x-amzn-waf-` prefix.
+Health and discovery should succeed, the unknown path should retain its 404, and only the unknown
+requests should produce outcome records. Use the response `X-Request-Id` to check the Lambda log.
+
+Compare the `UnknownAuthGet` rule's `CountedRequests` sum in `AWS/WAFV2` with auth Lambda
+outcomes over the same time window. WAF counts requests that never reach the Lambda as well.
+
+```text
+filter action = "waf_unknown_get_outcome"
+| stats count(*) as responses by statusCode, registeredGetRoute
+```
+
+Before any early 404, require representative observations with no marked registered GET routes,
+including routes that return 404 themselves. Verify email, Google, Apple, refresh, browser preflight
+and legacy-client flows on their applicable domains. Keep [Count](../infra/aws/lib/auth-waf-stack.ts)
+as the immediate rollback action through the usual CI deployment if a later rule starts enforcing.
+
 ## Login facts
 
 [Auth producers](../apps/auth/src/server/analytics/signInFunnel.ts) and the
