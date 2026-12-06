@@ -1,16 +1,12 @@
-# TEST ONLY: replaces the AI provider with the labeled synthetic provider (ai-test-provider.mjs) on a
-# network with no outbound route, and removes egress from backend and worker, so nothing can reach a
-# real provider. Never part of compose.sh; ai-acceptance.sh adds it (after compose.ai.yml or
-# compose.ai-user-key.yml, and compose.devmail.yml) for a disposable project only. It works for both
-# funding modes: the provider gets no key file, only AI_TEST_FUNDING and the SHA-256 of the synthetic
-# operator key (or `none` for user-key funding), both exported by ai-acceptance.sh, and it refuses
-# project nibomo. Its successful answers are labeled simulations, never real generations.
+# Test-only fixture for ai-acceptance.sh. Auth reaches Mailpit over the private app network.
+# Both AI callers reach only the synthetic provider over the internal AI network.
 services:
+  auth:
+    networks: !override [database, app]
   ai-test-provider:
     build:
       context: .
       dockerfile: Dockerfile.ai-test-provider
-    image: nibomo-selfhost-ai-test-provider:${NIBOMO_IMAGE_TAG:-local}
     command: ["node", "/selfhost/ai-test-provider.mjs"]
     user: node
     read_only: true
@@ -20,7 +16,7 @@ services:
       AI_TEST_OPERATOR_KEY_SHA256: ${AI_TEST_OPERATOR_KEY_SHA256:?set by ai-acceptance.sh}
     labels:
       com.nibomo.test: synthetic-ai-provider
-    networks: [ai-test]
+    networks: [ai]
     restart: "no"
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/__test/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
@@ -28,20 +24,37 @@ services:
       timeout: 3s
       retries: 12
   backend:
+    restart: "no"
     depends_on:
       ai-test-provider:
         condition: service_healthy
     environment:
       OPENAI_BASE_URL: http://ai-test-provider:8080/v1
-    networks: !override [database, storage, app, ai-test]
+    networks: !override [database, storage, app, ai]
   worker:
+    restart: "no"
     depends_on:
       ai-test-provider:
         condition: service_healthy
     environment:
       OPENAI_BASE_URL: http://ai-test-provider:8080/v1
-    networks: !override [database, storage, ai-test]
+    networks: !override [database, storage, ai]
 
 networks:
-  ai-test:
+  ai:
     internal: true
+
+volumes:
+  pgdata:
+    name: ${NIBOMO_COMPOSE_PROJECT:?}_ai_fixture_pgdata
+    labels: &fixture-volume-labels
+      com.nibomo.test.instance: ${AI_TEST_INSTANCE_DIR:?set by ai-acceptance.sh}
+  objectdata:
+    name: ${NIBOMO_COMPOSE_PROJECT:?}_ai_fixture_objectdata
+    labels: *fixture-volume-labels
+  caddy_data:
+    name: ${NIBOMO_COMPOSE_PROJECT:?}_ai_fixture_caddy_data
+    labels: *fixture-volume-labels
+  caddy_config:
+    name: ${NIBOMO_COMPOSE_PROJECT:?}_ai_fixture_caddy_config
+    labels: *fixture-volume-labels

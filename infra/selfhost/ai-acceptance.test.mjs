@@ -9,8 +9,8 @@ import { currentWorkerRecords, parseSseFrames, parseWorkerRecords } from "./ai-a
 const line = (record) => format(record);
 const config = (workerId) => ({
   domain: "chat_worker", action: "chat_worker_config", workerId, concurrency: 2, pollIntervalMs: 1000,
-  leaseDurationMs: 60000, maxAttempts: 3, runTimeoutMs: 900000, aiFunding: "user-key", aiMonthlyMessagesPerPerson: null,
-  sandbox: "disabled", personalOpenAIKeys: "sealed", instanceId: "nibomo-0123",
+  leaseDurationMs: 60000, maxAttempts: 3, runTimeoutMs: 900000, aiFunding: "operator", aiMonthlyMessagesPerPerson: 100,
+  sandbox: "disabled", openaiBaseUrl: "http://ai-test-provider:8080/v1", openaiModelOverride: null,
 });
 
 test("parses inspect-format worker records and keeps only the newest process", () => {
@@ -27,14 +27,14 @@ test("parses inspect-format worker records and keeps only the newest process", (
   const all = parseWorkerRecords(text);
   assert.equal(all.length, 4);
   const current = currentWorkerRecords(all);
-  assert.deepEqual([current[0].workerId, current[0].aiFunding, current[0].personalOpenAIKeys], ["a1b2c3:7:1111bbbb", "user-key", "sealed"]);
+  assert.deepEqual([current[0].workerId, current[0].aiFunding], ["a1b2c3:7:1111bbbb", "operator"]);
   assert.deepEqual([current[1].runId, current[1].runStatus, current[1].outcome], [runId, "interrupted", "ambiguous"]);
 });
 
 test("also accepts JSON-encoded records", () => {
   const records = parseWorkerRecords(JSON.stringify(config("x:1:2")));
   assert.equal(records[0].workerId, "x:1:2");
-  assert.equal(records[0].aiFunding, "user-key");
+  assert.equal(records[0].aiFunding, "operator");
 });
 
 test("parses live SSE frames across chunk boundaries, skipping keepalive comments", () => {
