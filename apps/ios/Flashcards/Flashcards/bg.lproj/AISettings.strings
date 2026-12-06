@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "Неподдържан файлов тип";
 "ai.error.attachmentUnsupported.message" = "Този тип файл не се поддържа за ИИ чат. Премахнете файла или го запазете като PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC или изображение, след което опитайте отново.";
 "ai.error.limitReached" = "Изчерпахте лимита си за ИИ за този месец. Той се нулира в началото на следващия месец.";
+"ai.error.standaloneGuestChat.unavailable" = "Този сървър не финансира чат с ИИ за тази гост сесия. Попитайте оператора на сървъра за достъп като гост.";
+"ai.error.standaloneGuestChat.dailyLimit" = "Гостите изчерпаха общия лимит за чат с ИИ за днес. Опитайте отново след полунощ по UTC.";
+"ai.error.standaloneGuestChat.textOnly" = "Сървърът финансира чат за гости само с обикновен текст. Премахнете прикачените файлове и опитайте отново. Ако в чата вече има прикачени файлове, започнете нов чат само с текст.";
+"ai.error.standaloneGuestChat.signIn" = "Можете също да влезете, за да използвате чата с ИИ на сървъра.";
 "ai.error.summary.couldNotContinue" = "Не може да продължи отговорът на ИИ";
 "ai.error.summary.invalidResponse" = "Получен е невалиден ИИ отговор";
 "ai.error.summary.configuration" = "Грешка в конфигурацията на ИИ";
@@ -1086,4 +1090,6 @@
 
 "settings.firstReviewOnboarding.title" = "Въвеждането в първия преговор е завършено";
 "settings.firstReviewOnboarding.note" = "Изключете, за да видите ръководството отново при преговор на карта.";
+"settings.firstCardAdditionOnboarding.title" = "Ръководството за създаване на първа карта е завършено";
+"settings.firstCardAdditionOnboarding.note" = "Изключете, за да видите ръководството отново, когато няма карти за преговор.";
 "settings.subscription.allowanceReset" = "Лимитът ви за съобщения с ИИ се подновява на първия ден от всеки месец в 00:00 UTC.";

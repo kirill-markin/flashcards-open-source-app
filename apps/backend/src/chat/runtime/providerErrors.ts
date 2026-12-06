@@ -12,6 +12,7 @@ import {
   createProviderTerminalEventError,
   getAIProviderFailureMetadata,
   readOwnOpenAIKeyProviderErrorText,
+  isContextLengthExceededError,
 } from "../providerFailure";
 import {
   getErrorLogContext,
@@ -360,13 +361,11 @@ function createBasePublicTerminalError(error: unknown): ChatTerminalError {
   }
   const providerMetadata = getAIProviderFailureMetadata(error);
   const category = classifyProviderErrorCategory(error, providerMetadata.upstreamStatus);
-  const providerErrorCode = readErrorRecordStringField(error, "code");
-
   if (isChatAttachmentRejectedError(error)) {
     return ATTACHMENT_UNSUPPORTED_TYPE_ERROR;
   }
 
-  if (providerErrorCode === "context_length_exceeded") {
+  if (isContextLengthExceededError(error)) {
     return PROVIDER_CONTEXT_LENGTH_ERROR;
   }
 
@@ -493,9 +492,7 @@ function isProviderStreamOverloadError(error: unknown): boolean {
     || readErrorRecordStringField(error, "type") === OPENAI_STREAM_OVERLOAD_ERROR_TYPE;
 }
 
-export function isContextLengthExceededError(error: unknown): boolean {
-  return readErrorRecordStringField(error, "code") === "context_length_exceeded";
-}
+export { isContextLengthExceededError };
 
 export function isChatAttachmentRejectedError(error: unknown): boolean {
   return isChatAttachmentUnsupportedTypeError(error)

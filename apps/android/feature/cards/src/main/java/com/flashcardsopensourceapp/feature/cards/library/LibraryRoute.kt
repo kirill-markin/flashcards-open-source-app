@@ -178,7 +178,7 @@ internal fun LibraryRow(
     val rowHeight = if (count != null) Modifier.height(IntrinsicSize.Min) else Modifier
 
     ListItem(
-        headlineContent = {
+        content = {
             Text(title)
         },
         supportingContent = supportingContent,

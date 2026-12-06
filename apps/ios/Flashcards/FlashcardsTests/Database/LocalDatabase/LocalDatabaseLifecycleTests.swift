@@ -199,7 +199,11 @@ final class LocalDatabaseLifecycleTests: LocalDatabaseTestCase {
         )
         XCTAssertEqual(storedMediaAsset, mediaAsset)
 
-        let bootstrapEntries = try database.loadHotBootstrapEntries(workspaceId: workspace.workspaceId)
+        let bootstrapEntries = try database.loadHotBootstrapPushSnapshot(
+            workspaceId: workspace.workspaceId,
+            installationId: database.workspaceSettingsStore.loadCloudSettings().installationId,
+            deferringUserAdditions: false
+        ).entries.map(\.entry)
         XCTAssertFalse(bootstrapEntries.contains { entry in
             entry.entityType == .mediaAsset && entry.entityId == mediaAsset.mediaAssetId
         })
@@ -359,7 +363,11 @@ final class LocalDatabaseLifecycleTests: LocalDatabaseTestCase {
             )
         )
 
-        let bootstrapEntries = try database.loadHotBootstrapEntries(workspaceId: workspace.workspaceId)
+        let bootstrapEntries = try database.loadHotBootstrapPushSnapshot(
+            workspaceId: workspace.workspaceId,
+            installationId: database.workspaceSettingsStore.loadCloudSettings().installationId,
+            deferringUserAdditions: false
+        ).entries.map(\.entry)
         XCTAssertTrue(bootstrapEntries.contains { entry in
             entry.entityType == .card
         })

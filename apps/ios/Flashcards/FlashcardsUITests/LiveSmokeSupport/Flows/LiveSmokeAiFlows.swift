@@ -147,7 +147,7 @@ extension LiveSmokeTestCase {
                 }
             }
             // A keyboard already gone would let the dismissal pass without the tap doing anything.
-            guard self.app.keyboards.firstMatch.exists else {
+            guard self.softwareKeyboardIsVisible() else {
                 throw LiveSmokeFailure.unexpectedAiConversationState(
                     message: "Expected the software keyboard before tapping the AI transcript to dismiss it.",
                     screen: self.currentScreenSummary(),
@@ -162,7 +162,8 @@ extension LiveSmokeTestCase {
                 dx: (composerFrame.midX - transcriptFrame.minX) / transcriptFrame.width,
                 dy: ((transcriptFrame.minY + visibleTranscriptBottom) / 2 - transcriptFrame.minY) / transcriptFrame.height
             )).tap()
-            guard self.app.keyboards.firstMatch.waitForNonExistence(
+            guard self.waitForSoftwareKeyboardVisibility(
+                false,
                 timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds
             ) else {
                 throw LiveSmokeFailure.unexpectedAiConversationState(
@@ -180,7 +181,7 @@ extension LiveSmokeTestCase {
 
         try self.replaceAiComposerText("Hi", timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
 #if !targetEnvironment(macCatalyst)
-        guard self.softwareKeyboardIsVisible() else {
+        guard self.waitForSoftwareKeyboardVisibility(true, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds) else {
             throw LiveSmokeFailure.unexpectedAiConversationState(
                 message: "Expected the software keyboard to remain visible for the focused AI draft before New.",
                 screen: self.currentScreenSummary(),

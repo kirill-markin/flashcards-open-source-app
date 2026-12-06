@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { setTimeout } from "node:timers/promises";
 import test from "node:test";
 import type pg from "pg";
 import { applyWorkspaceDatabaseScopeInExecutor } from "../../database";
 import { withPostgresIntegrationFixture } from "../../testSupport/postgresIntegration";
-import { resetStandaloneDeploymentForTests } from "../../deployment/standalone";
+import { createDeferredPromise } from "../tests/runtime/testSupport";
 import { createStandaloneChatWorker, DEFAULT_STANDALONE_CHAT_WORKER_DEPENDENCIES, type StandaloneChatWorkerConfig } from "../worker/standalone";
 import type { handleChatWorkerEvent } from "../worker";
 import { claimChatRun, prepareChatRun, requestChatRunCancellation } from "./lifecycleService";
-import { leaseStandaloneChatRunDispatches } from "./standaloneDispatch";
+import { completeStandaloneChatRunDispatch, leaseStandaloneChatRunDispatches } from "./standaloneDispatch";
 
 type DispatchRow = Readonly<{ run_id: string; state: string; attempt_count: number; user_id: string }>;
 
@@ -23,25 +24,10 @@ const workerConfig: StandaloneChatWorkerConfig = {
   shutdownGraceMs: 0,
 };
 
-async function withDeployment<Result>(mode: string | undefined, callback: () => Promise<Result>): Promise<Result> {
-  const previous = process.env.NIBOMO_DEPLOYMENT;
-  if (mode === undefined) delete process.env.NIBOMO_DEPLOYMENT;
-  else process.env.NIBOMO_DEPLOYMENT = mode;
-  // The switch is resolved once per process; re-read it for this mode and leave none behind.
-  resetStandaloneDeploymentForTests();
-  try {
-    return await callback();
-  } finally {
-    if (previous === undefined) delete process.env.NIBOMO_DEPLOYMENT;
-    else process.env.NIBOMO_DEPLOYMENT = previous;
-    resetStandaloneDeploymentForTests();
-  }
-}
-
 async function startTurn(userId: string, workspaceId: string, sessionId: string, requestId: string) {
   return prepareChatRun(
     userId, workspaceId, sessionId, [{ type: "text", text: "Make one card about photosynthesis." }],
-    requestId, "UTC", null, true, null, null, null, async () => undefined,
+    requestId, "UTC", null, true, null, null, null, async () => undefined, null, undefined, undefined, "operator",
   );
 }
 
@@ -74,25 +60,18 @@ test("standalone dispatch: atomic enqueue, least privilege, single claim, bounde
   await withPostgresIntegrationFixture(async (fixture) => {
     const { userId, workspaceId } = fixture;
     const owner = fixture.ownerPool;
-    const sessions = Array.from({ length: 6 }, () => randomUUID());
+    const sessions = Array.from({ length: 5 }, () => randomUUID());
     const foreignUser = `pg-integration-foreign-${randomUUID()}`;
     try {
-      // AWS mode (unset) is unchanged: no dispatch row.
-      const awsRun = await withDeployment(undefined, () => startTurn(userId, workspaceId, sessions[0], randomUUID()));
-      assert.deepEqual(await dispatchRows(owner, [awsRun.runId]), []);
-
-      // Standalone: the row commits with the run; a replayed POST adds nothing.
       const requestId = randomUUID();
-      const crashed = await withDeployment("standalone", () => startTurn(userId, workspaceId, sessions[1], requestId));
-      const replay = await withDeployment("standalone", () => startTurn(userId, workspaceId, sessions[1], requestId));
+      const crashed = await startTurn(userId, workspaceId, sessions[1], requestId);
+      const replay = await startTurn(userId, workspaceId, sessions[1], requestId);
       assert.equal(replay.deduplicated, true);
       assert.equal(replay.runId, crashed.runId);
+      assert.equal(replay.shouldInvokeWorker, false);
       assert.deepEqual(await dispatchRows(owner, [crashed.runId]), [
         { run_id: crashed.runId, state: "pending", attempt_count: 0, user_id: userId },
       ]);
-      await assert.rejects(withDeployment("bogus", () => startTurn(userId, workspaceId, sessions[5], randomUUID())),
-        /NIBOMO_DEPLOYMENT must be/);
-      assert.equal((await owner.query("SELECT 1 FROM ai.chat_sessions WHERE session_id = $1", [sessions[5]])).rowCount, 0);
 
       // The runtime role can neither read nor change the queue, and cannot enqueue for someone else.
       const runtime = await fixture.runtimePool.connect();
@@ -100,10 +79,7 @@ test("standalone dispatch: atomic enqueue, least privilege, single claim, bounde
         await assert.rejects(runtime.query("SELECT * FROM ai.chat_run_dispatches"), { code: "42501" });
         await assert.rejects(runtime.query("DELETE FROM ai.chat_run_dispatches"), { code: "42501" });
         await assert.rejects(runtime.query("UPDATE ai.chat_run_dispatches SET attempt_count = 0"), { code: "42501" });
-        const awsRequestId = (await owner.query<{ request_id: string }>(
-          "SELECT request_id FROM ai.chat_runs WHERE run_id = $1", [awsRun.runId],
-        )).rows[0].request_id;
-        for (const [forgedUser, forgedRequest] of [[foreignUser, awsRequestId], [userId, "forged-request"]]) {
+        for (const [forgedUser, forgedRequest] of [[foreignUser, requestId], [userId, "forged-request"]]) {
           await runtime.query("BEGIN");
           await applyWorkspaceDatabaseScopeInExecutor(
             { query: (text, params) => runtime.query(text, [...params]) },
@@ -111,7 +87,7 @@ test("standalone dispatch: atomic enqueue, least privilege, single claim, bounde
           );
           await assert.rejects(runtime.query(
             "INSERT INTO ai.chat_run_dispatches(run_id, session_id, user_id, workspace_id, chat_request_id) VALUES ($1,$2,$3,$4,$5)",
-            [awsRun.runId, awsRun.sessionId, forgedUser, workspaceId, forgedRequest],
+            [crashed.runId, crashed.sessionId, forgedUser, workspaceId, forgedRequest],
           ), { code: "42501" });
           await runtime.query("ROLLBACK");
         }
@@ -126,6 +102,8 @@ test("standalone dispatch: atomic enqueue, least privilege, single claim, bounde
         leaseStandaloneChatRunDispatches("leaser-b", 60_000, 10),
       ]);
       assert.deepEqual([...first, ...second].map((row) => row.runId), [crashed.runId]);
+      const [queuedLease] = [...first, ...second];
+      assert.equal(await completeStandaloneChatRunDispatch(crashed.runId, queuedLease.leaseToken), false);
       await owner.query(
         "UPDATE ai.chat_run_dispatches SET state='pending', lease_token=NULL, lease_owner=NULL, lease_expires_at=NULL, attempt_count=0 WHERE run_id=$1",
         [crashed.runId],
@@ -158,7 +136,6 @@ test("standalone dispatch: atomic enqueue, least privilege, single claim, bounde
       )).rows[0];
       assert.equal(await claimChatRun(userId, workspaceId, crashed.runId, {
         mode: "standalone_dispatch_lease",
-        credentialKeyring: null, personalCredentialRequired: false,
         lease: {
           runId: crashed.runId, sessionId: crashed.sessionId, userId, workspaceId,
           leaseToken: crashedLease.lease_token, leaseOwner: crashedLease.lease_owner,
@@ -172,7 +149,7 @@ test("standalone dispatch: atomic enqueue, least privilege, single claim, bounde
       assert.equal(providerCalls, 1);
 
       // A failure before the claim is delivered again, bounded by maxAttempts, then interrupted.
-      const flaky = await withDeployment("standalone", () => startTurn(userId, workspaceId, sessions[2], randomUUID()));
+      const flaky = await startTurn(userId, workspaceId, sessions[2], randomUUID());
       let preClaimFailures = 0;
       const failingWorker = createStandaloneChatWorker(workerConfig, {
         ...DEFAULT_STANDALONE_CHAT_WORKER_DEPENDENCIES,
@@ -196,7 +173,7 @@ test("standalone dispatch: atomic enqueue, least privilege, single claim, bounde
       assert.deepEqual(await dispatchRows(owner, [flaky.runId]), []);
 
       // Cancellation before the claim: the worker skips the run and drops the row.
-      const cancelled = await withDeployment("standalone", () => startTurn(userId, workspaceId, sessions[3], randomUUID()));
+      const cancelled = await startTurn(userId, workspaceId, sessions[3], randomUUID());
       await requestChatRunCancellation(userId, workspaceId, cancelled.sessionId, cancelled.runId);
       const cancelWorker = createStandaloneChatWorker(workerConfig, {
         ...DEFAULT_STANDALONE_CHAT_WORKER_DEPENDENCIES,
@@ -210,11 +187,10 @@ test("standalone dispatch: atomic enqueue, least privilege, single claim, bounde
       assert.deepEqual(await dispatchRows(owner, [cancelled.runId]), []);
 
       // A healthy claimed run outlives its dispatch lease untouched; deleting the session cascades the row.
-      const healthy = await withDeployment("standalone", () => startTurn(userId, workspaceId, sessions[4], randomUUID()));
+      const healthy = await startTurn(userId, workspaceId, sessions[4], randomUUID());
       const [healthyLease] = await leaseStandaloneChatRunDispatches("leaser-c", 60_000, 1);
       assert.ok(await claimChatRun(userId, workspaceId, healthy.runId, {
         mode: "standalone_dispatch_lease",
-        credentialKeyring: null, personalCredentialRequired: false,
         lease: {
           runId: healthy.runId, sessionId: healthy.sessionId, userId, workspaceId,
           leaseToken: healthyLease.leaseToken, leaseOwner: "leaser-c",
@@ -228,6 +204,47 @@ test("standalone dispatch: atomic enqueue, least privilege, single claim, bounde
       assert.deepEqual(await dispatchRows(owner, [healthy.runId]), []);
     } finally {
       await owner.query("DELETE FROM ai.chat_sessions WHERE session_id = ANY($1::uuid[])", [sessions]);
+    }
+  });
+});
+
+test("standalone dispatch recovers on schedule while its only worker slot is occupied", { timeout: 10_000 }, async () => {
+  await withPostgresIntegrationFixture(async ({ userId, workspaceId, ownerPool }) => {
+    const sessionId = randomUUID();
+    await startTurn(userId, workspaceId, sessionId, randomUUID());
+    const held = createDeferredPromise<void>();
+    const recoveredWhileBusy = createDeferredPromise<void>();
+    let occupied = false;
+    const worker = createStandaloneChatWorker({
+      ...workerConfig, concurrency: 1, pollIntervalMs: 30_000,
+    }, {
+      ...DEFAULT_STANDALONE_CHAT_WORKER_DEPENDENCIES,
+      handleEvent: async () => {
+        occupied = true;
+        await held.promise;
+      },
+      recoverDispatches: async (params) => {
+        const recovered = await DEFAULT_STANDALONE_CHAT_WORKER_DEPENDENCIES.recoverDispatches(params);
+        if (occupied) recoveredWhileBusy.resolve(undefined);
+        return recovered;
+      },
+      log: () => undefined,
+    });
+    const loop = worker.run();
+    const timeout = new AbortController();
+    try {
+      await Promise.race([
+        recoveredWhileBusy.promise,
+        setTimeout(5_000, undefined, { signal: timeout.signal }).then(() => assert.fail("Recovery waited for the polling interval")),
+      ]);
+      assert.equal(worker.health().inFlight, 1);
+      assert.equal(worker.health().databaseControlFailed, false);
+    } finally {
+      timeout.abort();
+      held.resolve(undefined);
+      await worker.stop();
+      await loop;
+      await ownerPool.query("DELETE FROM ai.chat_sessions WHERE session_id = $1", [sessionId]);
     }
   });
 });

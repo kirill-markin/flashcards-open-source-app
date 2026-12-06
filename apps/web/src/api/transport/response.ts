@@ -196,6 +196,7 @@ export async function parseJsonPayload(
 
   if (!response.ok) {
     const fallbackMessage = typeof payload.value === "string" ? payload.value : `Request failed with status ${response.status}`;
+    const details = isJsonObject(payload.value) ? payload.value.details : null;
     throw new ApiError({
       statusCode: response.status,
       message: getJsonErrorMessage(payload.value, fallbackMessage),
@@ -205,10 +206,11 @@ export async function parseJsonPayload(
       endpoint,
       responseBodyKind: payload.bodyKind,
       browserGuestAiTrialQuota: response.status === 429 && payload.code === "BROWSER_GUEST_AI_TRIAL_QUOTA_REACHED"
-        ? parseBrowserGuestAiTrialQuota(isJsonObject(payload.value) ? payload.value.details : null, endpoint)
+        ? parseBrowserGuestAiTrialQuota(details, endpoint)
         : null,
+      standaloneGuestChatCanSignIn: isJsonObject(details) && details.standaloneGuestChatCanSignIn === true,
       guestBrowserChallengeSiteKey: response.status === 403 && payload.code === "GUEST_BROWSER_CHALLENGE_REQUIRED"
-        ? parseGuestBrowserChallengeSiteKey(isJsonObject(payload.value) ? payload.value.details : null, endpoint)
+        ? parseGuestBrowserChallengeSiteKey(details, endpoint)
         : null,
     });
   }

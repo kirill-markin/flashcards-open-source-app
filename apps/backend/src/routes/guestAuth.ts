@@ -1,6 +1,11 @@
 import { Hono } from "hono";
 import { parseGuestSessionIdempotencyKeyValue } from "../guestAuth/session/idempotencyKey";
-import { authenticateRequest } from "../auth";
+import {
+  initializeGuestCardAdditionOnboarding,
+  parseOfflineCardAdditionOnboarding,
+} from "../guestAuth/firstCardAdditionOnboarding";
+import { assertGuestRequestSupportsProduct } from "../guestAuth/webPlatform";
+import { authenticateRequest, parseAuthorizationHeader } from "../auth";
 import { HttpError } from "../shared/errors";
 import {
   completeGuestUpgrade,
@@ -26,9 +31,10 @@ import {
   type BackendObservationScope,
 } from "../observability/sentry";
 import { reportBackendExceptionOrBreadcrumb } from "../observability/reporting";
-import { extractRequestAuthInputs, toAuthRequest } from "../auth/requestSecurity";
+import { enforceGuestCookieCsrfProtection, extractRequestAuthInputs, toAuthRequest } from "../auth/requestSecurity";
 import { isWorkspaceId } from "../workspaces/identity";
 import type { AppEnv } from "../server/app";
+import { getAllowedBrowserOrigins } from "../server/browserCors";
 
 type GuestSessionEnvelope = Readonly<{
   guestToken: string;
@@ -214,6 +220,37 @@ export function createGuestAuthRoutes(options: GuestAuthRoutesOptions = {}): Hon
       userId: session.userId,
       workspaceId: session.workspaceId,
     } satisfies GuestSessionEnvelope);
+  });
+
+  // Compare client creation times strictly after firstCardAdditionOnboardingResetAt, the original
+  // cutoff returned as a microsecond-precision UTC timestamp or null here, in /me and in
+  // /me/preferences. Only the server-authored cutoff is capped at adoption time.
+  // Retry the same payload on BUSY. On CLOCK_SKEW, keep the original reset for a later retry
+  // when it is within the accepted window.
+  app.post("/guest-auth/first-card-addition-onboarding", async (context) => {
+    context.header("Cache-Control", "no-store");
+    const request = context.req.raw;
+    const requestAuthInputs = extractRequestAuthInputs(request);
+    const auth = await authenticateRequestFn(toAuthRequest(requestAuthInputs));
+    if (auth.transport === "none") {
+      throw new HttpError(401, "Authentication failed. Sign in again.", "AUTH_UNAUTHORIZED");
+    }
+    if (auth.transport !== "guest" || auth.guestSessionId === null) {
+      throw new HttpError(403, "Use a guest session to initialize first card addition onboarding.",
+        "GUEST_CARD_ADDITION_ONBOARDING_GUEST_AUTH_REQUIRED");
+    }
+    assertGuestRequestSupportsProduct(auth);
+    if (auth.guestCredentialSource === "cookie") {
+      await enforceGuestCookieCsrfProtection(request.method, requestAuthInputs, getAllowedBrowserOrigins());
+    }
+    const authorization = parseAuthorizationHeader(requestAuthInputs.authorizationHeader);
+    const guestToken = authorization.scheme === "guest" ? authorization.token : requestAuthInputs.guestSessionToken;
+    if (guestToken === undefined) {
+      throw new HttpError(401, "An active, unbound guest session is required.", "GUEST_AUTH_INVALID");
+    }
+    const input = parseOfflineCardAdditionOnboarding(await parseJsonBody(request));
+    const onboarding = await initializeGuestCardAdditionOnboarding(auth.userId, auth.guestSessionId, guestToken, input);
+    return context.json(onboarding);
   });
 
   // Claims a guest identity's analytics history for the account that just signed in on this browser

@@ -5,6 +5,7 @@ import {
   type CardMutationMetadata,
   type CreateCardInput,
 } from "../../../cards";
+import { completeServerCardAdditionOnboardingInExecutor } from "../../../cards/additionOnboarding";
 import type {
   DatabaseExecutor,
   WorkspaceDatabaseScope,
@@ -228,7 +229,23 @@ export async function persistWorkspacePackageImportCards(
       scope: WorkspaceDatabaseScope,
       callback: (executor: DatabaseExecutor) => Promise<WorkspacePackageImportCardPersistenceResult>,
     ): Promise<WorkspacePackageImportCardPersistenceResult> => (
-      transactionWithWorkspaceScopeReportingContentWrites(scope, callback)
+      transactionWithWorkspaceScopeReportingContentWrites(scope, async (executor) => {
+        const result = await callback(executor);
+        if (result.cards.length > 0) {
+          await completeServerCardAdditionOnboardingInExecutor(executor);
+        }
+        return result;
+      })
     ),
+  });
+}
+
+export function persistWorkspacePackageImportCardsInExecutor(
+  executor: DatabaseExecutor,
+  input: WorkspacePackageImportCardPersistenceInput,
+): Promise<WorkspacePackageImportCardPersistenceResult> {
+  return persistWorkspacePackageImportCardsWithDependencies(input, {
+    createCardInExecutorFn: createCardInExecutor,
+    transactionWithWorkspaceScopeFn: (_scope, callback) => callback(executor),
   });
 }

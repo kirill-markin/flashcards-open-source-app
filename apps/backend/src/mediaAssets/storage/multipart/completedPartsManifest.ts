@@ -1,24 +1,17 @@
 import { createHash } from "node:crypto";
+import type { DatabaseExecutor } from "../../../database";
 import { unsafeQuery } from "../../../database/unsafe";
 import type { CompleteMediaAssetUploadPartInput } from "../../types";
 
 /**
- * RustFS 1.0.6 ListParts carries no part SHA-256, so the immutable completed-parts
- * fingerprint (SHA-256 of this exact JSON) cannot be rebuilt from storage. The JSON is
- * kept content-addressed by that fingerprint in
- * `content.media_multipart_completed_parts_manifests` (migration 0266); reading it back
- * re-checks the digest, so a manifest can only restate the parts the durable writer
- * attempt already committed to.
+ * RustFS ListParts omits part SHA-256. The durable writer keeps the exact JSON
+ * whose digest is its completed-parts fingerprint.
  */
 export type CompletedPartsManifestStore = Readonly<{
-  record: (
-    completedPartsFingerprint: string,
-    partCount: number,
-    manifest: string,
-  ) => Promise<void>;
   read: (
-    completedPartsFingerprint: string,
-  ) => Promise<Readonly<{ partCount: number; manifest: string }> | null>;
+    attemptToken: string,
+    leaseToken: string,
+  ) => Promise<string | null>;
 }>;
 
 export type CompletedPartsManifestPart = CompleteMediaAssetUploadPartInput;
@@ -34,7 +27,6 @@ export class CompletedPartsManifestInvalidError extends Error {
   }
 }
 
-/** Exactly the JSON hashed by `createMediaAssetUploadSessionCompletedPartsFingerprint`. */
 export function createCompletedPartsManifest(
   parts: ReadonlyArray<CompletedPartsManifestPart>,
 ): string {
@@ -49,10 +41,6 @@ export function digestCompletedPartsManifest(manifest: string): string {
   return createHash("sha256").update(manifest, "utf8").digest("hex");
 }
 
-/**
- * Parses a manifest only if it hashes to the fingerprint and lists parts 1..partCount
- * in order, each with a non-empty ETag and a lowercase SHA-256.
- */
 export function parseCompletedPartsManifest(
   manifest: string,
   completedPartsFingerprint: string,
@@ -104,43 +92,30 @@ export function parseCompletedPartsManifest(
   });
 }
 
-/** Rejects anything Postgres could not store byte-identically (the digest must survive). */
-export function assertCompletedPartsManifestStorable(manifest: string): void {
-  if (printableAsciiPattern.test(manifest) === false) {
-    throw new CompletedPartsManifestInvalidError(
-      "Completed-parts manifest must be printable ASCII.",
-    );
-  }
+export async function recordCompletedPartsManifestInExecutor(
+  executor: DatabaseExecutor,
+  attemptToken: string,
+  reservationToken: string,
+  manifest: string,
+): Promise<void> {
+  await executor.query(
+    "SELECT content.record_media_multipart_completed_parts_manifest($1, $2, $3)",
+    [attemptToken, reservationToken, manifest],
+  );
 }
 
-type RecordRow = Readonly<{ status: string }>;
-type ReadRow = Readonly<{ part_count: number; manifest: string }>;
+type ReadRow = Readonly<{ manifest: string }>;
 
 export const postgresCompletedPartsManifestStore: CompletedPartsManifestStore =
   Object.freeze({
-    async record(
-      completedPartsFingerprint: string,
-      partCount: number,
-      manifest: string,
-    ): Promise<void> {
-      assertCompletedPartsManifestStorable(manifest);
-      const result = await unsafeQuery<RecordRow>(
-        `SELECT content.record_media_multipart_completed_parts_manifest($1, $2, $3) AS status`,
-        [completedPartsFingerprint, partCount, manifest],
-      );
-      const status = result.rows[0]?.status;
-      if (status === "recorded" || status === "already_recorded") return;
-      throw new CompletedPartsManifestInvalidError(
-        `PostgreSQL refused the completed-parts manifest. status=${String(status)}`,
-      );
-    },
     async read(
-      completedPartsFingerprint: string,
-    ): Promise<Readonly<{ partCount: number; manifest: string }> | null> {
+      attemptToken: string,
+      leaseToken: string,
+    ): Promise<string | null> {
       const result = await unsafeQuery<ReadRow>(
-        `SELECT part_count, manifest
-         FROM content.read_media_multipart_completed_parts_manifest($1)`,
-        [completedPartsFingerprint],
+        `SELECT manifest
+         FROM content.read_media_multipart_completed_parts_manifest($1, $2)`,
+        [attemptToken, leaseToken],
       );
       if (result.rows.length === 0) return null;
       if (result.rows.length !== 1) {
@@ -148,7 +123,6 @@ export const postgresCompletedPartsManifestStore: CompletedPartsManifestStore =
           "PostgreSQL returned an invalid completed-parts manifest row count.",
         );
       }
-      const row = result.rows[0];
-      return { partCount: row.part_count, manifest: row.manifest };
+      return result.rows[0].manifest;
     },
   });

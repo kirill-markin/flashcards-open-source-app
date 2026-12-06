@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAppErrorDialog } from "../../appError/AppErrorContext";
 import { isIndexedDbUnavailableError } from "../../localDb/core/indexedDbAvailability";
 import { loadReviewDueBadgeSummary, type ReviewDueBadgeSummary } from "../../localDb/reviews/reviews";
@@ -19,8 +19,6 @@ export function useReviewDueBadgeCount(): number {
   const [summary, setSummary] = useState<WorkspaceReviewDueBadgeSummary | null>(null);
   const [refreshVersion, setRefreshVersion] = useState<number>(0);
   const observedLocalReviewRef = useRef<LocalReview | null>(lastLocalReview);
-  // Moves on every local rating; a load that overlapped one may hold a summary from before that rating.
-  const localReviewSequenceRef = useRef<number>(0);
   const isCountsRepairNeededRef = useRef<boolean>(false);
   const countsRepairTimeoutIdRef = useRef<number | null>(null);
   // A past due time whose scan already started; until a scan applies, a dropped scan's repair owns it, so
@@ -82,13 +80,16 @@ export function useReviewDueBadgeCount(): number {
         return;
       }
 
-      const localReviewSequenceAtStart = localReviewSequenceRef.current;
       const nextSummary = await loadReviewDueBadgeSummary(activeWorkspaceId, Date.now());
       if (isCancelled || indexedDbOpenRecoveryState.hasFailed()) {
         return;
       }
       // The in-memory patch keeps the badge right meanwhile: docs/fsrs-scheduling-logic.md#non-blocking-review
-      if (localReviewSequenceRef.current !== localReviewSequenceAtStart) {
+      const observedLocalReview = observedLocalReviewRef.current;
+      if (
+        observedLocalReview?.workspaceId === activeWorkspaceId
+        && nextSummary.localReviewSequence < observedLocalReview.localReviewSequence
+      ) {
         isCountsRepairNeededRef.current = true;
         restartCountsRepairTimer();
         return;
@@ -134,8 +135,8 @@ export function useReviewDueBadgeCount(): number {
     // Every new summary re-arms, so an unchanged due time after a clamped timeout still gets a timer.
   }, [activeSummary]);
 
-  // A local rating patches the badge in memory: docs/fsrs-scheduling-logic.md#non-blocking-review
-  useEffect(() => {
+  // Apply the workspace count before paint so the empty pane cannot offer the card just rated.
+  useLayoutEffect(() => {
     if (lastLocalReview === observedLocalReviewRef.current) {
       return;
     }
@@ -145,19 +146,35 @@ export function useReviewDueBadgeCount(): number {
       return;
     }
 
-    localReviewSequenceRef.current += 1;
+    if (activeSummary !== null && activeSummary.localReviewSequence + 1 < lastLocalReview.localReviewSequence) {
+      isCountsRepairNeededRef.current = true;
+    }
     restartCountsRepairTimer();
     const nowTimestamp = Date.now();
-    setSummary((currentSummary) => currentSummary?.workspaceId !== activeWorkspaceId ? currentSummary : {
-      workspaceId: activeWorkspaceId,
-      dueCount: dueCountAfterLocalReview(currentSummary.dueCount),
-      nextDueAtMillis: nextDueAtMillisAfterLocalReview(
-        currentSummary.nextDueAtMillis,
-        lastLocalReview.reviewedCard,
-        nowTimestamp,
-      ),
+    setSummary((currentSummary) => {
+      if (
+        currentSummary?.workspaceId !== activeWorkspaceId
+        || currentSummary.localReviewSequence >= lastLocalReview.localReviewSequence
+      ) {
+        return currentSummary;
+      }
+
+      if (currentSummary.localReviewSequence + 1 < lastLocalReview.localReviewSequence) {
+        return null;
+      }
+
+      return {
+        workspaceId: activeWorkspaceId,
+        localReviewSequence: lastLocalReview.localReviewSequence,
+        dueCount: dueCountAfterLocalReview(currentSummary.dueCount),
+        nextDueAtMillis: nextDueAtMillisAfterLocalReview(
+          currentSummary.nextDueAtMillis,
+          lastLocalReview.reviewedCard,
+          nowTimestamp,
+        ),
+      };
     });
-  }, [activeWorkspaceId, lastLocalReview]);
+  }, [activeSummary, activeWorkspaceId, lastLocalReview]);
 
   return activeSummary?.dueCount ?? 0;
 }

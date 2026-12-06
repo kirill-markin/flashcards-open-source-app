@@ -221,15 +221,15 @@ test("the gate lists card_images only for an opted-in standalone deployment, gen
   assert.throws(() => resolveMcpCardImageActions({ ...standalone, NIBOMO_DEPLOYMENT: "aws" }, services), /NIBOMO_DEPLOYMENT/u);
 
   for (const funding of [undefined, "none", "user-key"]) {
-    const actions = resolveMcpCardImageActions({ ...standalone, NIBOMO_CARD_IMAGE_GENERATION_FUNDING: funding }, services);
+    const actions = resolveMcpCardImageActions({ ...standalone, NIBOMO_AI_PROVIDER: funding }, services);
     assert.ok(actions !== null, String(funding));
     assert.equal(actions.generation, null, String(funding));
   }
-  const funded = resolveMcpCardImageActions({ ...standalone, NIBOMO_CARD_IMAGE_GENERATION_FUNDING: "operator" }, services);
+  const funded = resolveMcpCardImageActions({ ...standalone, NIBOMO_AI_PROVIDER: "openai", OPENAI_API_KEY: "synthetic" }, services);
   assert.ok(funded !== null && funded.generation !== null);
 
   assert.throws(() => resolveMcpCardImageActions({ ...standalone, NIBOMO_MCP_CARD_IMAGES_ENABLED: "yes" }, services));
-  assert.throws(() => resolveMcpCardImageActions({ ...standalone, NIBOMO_CARD_IMAGE_GENERATION_FUNDING: "free" }, services));
+  assert.throws(() => resolveMcpCardImageActions({ ...standalone, NIBOMO_AI_PROVIDER: "free" }, services));
 });
 
 /**
@@ -249,7 +249,7 @@ test("upload is bound only with the complete standalone media storage inputs; a 
   const services = createServices([]);
   const standalone = { NIBOMO_DEPLOYMENT: "standalone", NIBOMO_MCP_CARD_IMAGES_ENABLED: "true" };
 
-  // Default Compose: mcp has no storage network or credential, so upload is simply not offered.
+  // Without a storage configuration, upload is not offered.
   const withoutStorage = resolveMcpCardImageActions(standalone, services);
   assert.ok(withoutStorage !== null);
   assert.equal(withoutStorage.uploadImage, null);
@@ -277,8 +277,11 @@ test("upload is bound only with the complete standalone media storage inputs; a 
     (error: unknown) => error instanceof Error && error.message.includes("MEDIA_ASSETS_S3_SECRET_ACCESS_KEY_FILE")
       && !error.message.includes("synthetic-secret-access-key"),
   );
-  // Hosted deployments never list the tool, whatever storage settings they carry.
-  assert.equal(resolveMcpCardImageActions({ NIBOMO_MCP_CARD_IMAGES_ENABLED: "true", NIBOMO_CARD_IMAGE_GENERATION_FUNDING: "operator", ...RUSTFS_STORAGE }, services), null);
+  assert.equal(resolveMcpCardImageActions({ NIBOMO_MCP_CARD_IMAGES_ENABLED: "true" }, services), null);
+  assert.throws(
+    () => resolveMcpCardImageActions({ NIBOMO_MCP_CARD_IMAGES_ENABLED: "true", ...RUSTFS_STORAGE }, services),
+    /MEDIA_ASSETS_S3_SECRET_ACCESS_KEY_FILE is read only when NIBOMO_DEPLOYMENT=standalone/u,
+  );
 });
 
 test("the startup summary names what mcp lists, without any setting value", () => {
@@ -286,7 +289,7 @@ test("the startup summary names what mcp lists, without any setting value", () =
   assert.deepEqual(describeMcpCardImageStartup({}), { cardImages: "disabled", cardImageUpload: "disabled" });
   assert.deepEqual(describeMcpCardImageStartup(standalone), { cardImages: "refused:AI_PROVIDER_NOT_CONFIGURED", cardImageUpload: "no_storage" });
   assert.deepEqual(
-    describeMcpCardImageStartup({ ...standalone, ...RUSTFS_STORAGE, NIBOMO_CARD_IMAGE_GENERATION_FUNDING: "operator" }),
+    describeMcpCardImageStartup({ ...standalone, ...RUSTFS_STORAGE, NIBOMO_AI_PROVIDER: "openai", OPENAI_API_KEY: "synthetic" }),
     { cardImages: "generating", cardImageUpload: "rustfs" },
   );
 });
@@ -307,7 +310,7 @@ test("the schema probe is one read-only statement and refuses a database without
 
   await assert.rejects(
     assertMcpCardImageSchemaReady(async () => ({ rows: [{ ready: false }] })),
-    /card image schema is missing: apply db\/migrations\/0268_card_image_jobs\.sql/u,
+    /card image schema is missing: apply db\/migrations\/0271_card_image_jobs\.sql/u,
   );
   await assert.rejects(assertMcpCardImageSchemaReady(async () => ({ rows: [] })), /schema is missing/u);
   await assert.rejects(
@@ -333,7 +336,7 @@ async function listToolNames(server: ReturnType<typeof createMcpServer>): Promis
 const telemetry = { caller: "card-image-adapter-test/1.0.0", recordInvokedTool: () => {}, recordToolOutcome: () => {} };
 
 test("the production server follows the process configuration", async () => {
-  const names = ["NIBOMO_DEPLOYMENT", "NIBOMO_MCP_CARD_IMAGES_ENABLED", "NIBOMO_CARD_IMAGE_GENERATION_FUNDING"] as const;
+  const names = ["NIBOMO_DEPLOYMENT", "NIBOMO_MCP_CARD_IMAGES_ENABLED", "NIBOMO_AI_PROVIDER", "OPENAI_API_KEY"] as const;
   const saved = Object.fromEntries(names.map((name) => [name, process.env[name]]));
   try {
     for (const name of names) delete process.env[name];

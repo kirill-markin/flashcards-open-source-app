@@ -1,3 +1,4 @@
+import { readStandaloneAccountAiMonthlyMessages } from "../deployment/standalone";
 import type { EntitlementTier } from "./tiers";
 
 /**
@@ -64,23 +65,6 @@ export function resolveEntitlementLimits(
   };
 }
 
-/** Outside standalone a set one would be ignored, so apps/backend/src/deployment/standalone.ts refuses it. */
-export const standaloneAiMonthlyMessagesVariableName = "NIBOMO_STANDALONE_AI_MONTHLY_MESSAGES";
-
-/** The operator's optional monthly cap on platform-key chat messages per account; unset means uncapped. */
-function readStandaloneAiMonthlyMessages(): number | null {
-  const value = process.env[standaloneAiMonthlyMessagesVariableName];
-  if (value === undefined) {
-    return null;
-  }
-
-  if (!/^[1-9][0-9]*$/.test(value) || !Number.isSafeInteger(Number(value))) {
-    throw new Error(`${standaloneAiMonthlyMessagesVariableName} must be unset or a positive integer, got "${value}".`);
-  }
-
-  return Number(value);
-}
-
 /**
  * The limits of a standalone self-host, where no tier table applies. A guest gets no platform-key AI
  * messages, so a public server cannot spend the operator's key on anonymous visitors; its own key
@@ -88,7 +72,7 @@ function readStandaloneAiMonthlyMessages(): number | null {
  */
 export function resolveStandaloneEntitlementLimits(accountKind: AccountKind): EntitlementLimits {
   return {
-    aiMonthlyMessages: accountKind === "guest" ? 0 : readStandaloneAiMonthlyMessages(),
+    aiMonthlyMessages: accountKind === "guest" ? 0 : readStandaloneAccountAiMonthlyMessages(),
     aiMonthlyWeightedTokens: null,
   };
 }

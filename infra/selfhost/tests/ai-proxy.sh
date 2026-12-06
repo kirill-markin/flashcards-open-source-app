@@ -56,7 +56,6 @@ configure NIBOMO_AI_PROXY_BASE_URL=http://cliproxyapi:8317/v1; check refuse "pro
 configure NIBOMO_AI_PROXY_NETWORK=nibomo-ai-proxy; check refuse "network without proxy" "need NIBOMO_AI_PROXY_BASE_URL"
 configure "${PROXY[@]}" NIBOMO_AI_PROXY_NETWORK=nibomo-selfhost_database; check refuse "project's own network" "own networks"
 configure "${PROXY[@]}" NIBOMO_AI_PROXY_NETWORK_EGRESS=yes; check refuse "unknown egress value" "empty or accepted"
-configure "${PROXY[@]}" NIBOMO_AI_PERSONAL_KEYS=sealed; check refuse "proxy with personal keys" "personal keys would be sent"
 configure "${PROXY[@]}" NIBOMO_AI_PROVIDER=user-key OPENAI_API_KEY=; check refuse "proxy with user-key funding" "needs NIBOMO_AI_PROVIDER=openai"
 configure "${PROXY[@]}" NIBOMO_AI_PROVIDER=none OPENAI_API_KEY=; check refuse "proxy with AI off" "needs NIBOMO_AI_PROVIDER=openai"
 configure "${PROXY[@]}" NIBOMO_AI_PROXY_BASE_URL=https://cliproxyapi/v1; check ok "https proxy, default port"
@@ -70,7 +69,8 @@ T="$WORK/f"; mkdir -m 0700 "$T" "$T/bin"
 printf '#!/bin/sh\nexec python3 -I %s "$@"\n' "$FAKE" > "$T/bin/docker"; chmod 0755 "$T/bin/docker"
 python3 -I -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])' "$T/docker.sock"
 FI="$T/inst"; mkdir -m 0700 "$FI" "$FI/secrets"
-for name in chat_live_auth_secret chat_credential_key; do printf '%s\n' "$SYNTHETIC_KEY" > "$FI/secrets/$name"; chmod 0444 "$FI/secrets/$name"; done
+printf '%s\n' "$SYNTHETIC_KEY" > "$FI/secrets/chat_live_auth_secret"
+chmod 0444 "$FI/secrets/chat_live_auth_secret"
 fake_env() {
   cat > "$FI/.env" <<ENV
 NIBOMO_INSTANCE_DIR=${FI}
@@ -117,14 +117,13 @@ if jq -e 'select(.argv[0]=="compose") | .argv | index("'"${SELFHOST}/compose.ai-
   ok "wrapper adds compose.ai-proxy.yml with the derived relay settings and makes no network change"
 else bad "wrapper adds compose.ai-proxy.yml with the derived relay settings and makes no network change"; fi
 fake_env NIBOMO_AI_PROXY_NETWORK_EGRESS=accepted; fake_net false "" cliproxyapi; wrap ok "routed network with explicit acceptance"
-fake_env NIBOMO_AI_PERSONAL_KEYS=sealed;          fake_net true "" cliproxyapi; wrap refuse "wrapper refuses personal keys with proxy" "personal keys would be sent"
 
 # --- rendered Compose model (docker compose config: parse only) -----------------------------------
 if docker compose version >/dev/null 2>&1; then
   configure "${PROXY[@]}" OPENAI_MODEL=gpt-5.4 NIBOMO_COMPOSE_PROJECT=nbproxy "NIBOMO_INSTANCE_DIR=$I"
   # The two values compose.sh derives from NIBOMO_AI_PROXY_BASE_URL (nb_resolve_instance).
   env -u DOCKER_HOST NIBOMO_AI_RELAY_HOST=cliproxyapi NIBOMO_AI_RELAY_PORT=8317 NIBOMO_AI_RELAY_AI_NETWORK=nbproxy_ai docker compose -p nbproxy --env-file "$I/.env" \
-    -f "${SELFHOST}/compose.yml" -f "${SELFHOST}/compose.ai.yml" \
+    -f "${SELFHOST}/compose.yml" \
     -f "${SELFHOST}/compose.ai-proxy.yml" --profile ai config --format json > "$WORK/config.json" 2> "$WORK/out"
   # shellcheck disable=SC2016
   if jq -e '
@@ -141,8 +140,8 @@ if docker compose version >/dev/null 2>&1; then
       and ([.services | to_entries[] | select(.key == "backend" or .key == "worker") | select(.value.networks | has("egress"))] | length) == 0
       and .networks.ai.internal == true
       and .networks["ai-proxy"].external == true and .networks["ai-proxy"].name == "nibomo-ai-proxy"
-      and .services.backend.environment.OPENAI_BASE_URL == "http://cliproxyapi:8317/v1"
-      and .services.worker.environment.OPENAI_BASE_URL == "http://cliproxyapi:8317/v1"
+      and .services.backend.environment.NIBOMO_AI_PROXY_BASE_URL == "http://cliproxyapi:8317/v1"
+      and .services.worker.environment.NIBOMO_AI_PROXY_BASE_URL == "http://cliproxyapi:8317/v1"
       and .services.worker.environment.OPENAI_MODEL == "gpt-5.4"
       and ([.services.backend.secrets[].source] | index("openai_api_key")) != null
       and ([.services.worker.secrets[].source] | index("openai_api_key")) != null
@@ -153,7 +152,7 @@ if docker compose version >/dev/null 2>&1; then
   else bad "config: only ai-relay joins ai-proxy; backend/worker reach it on internal ai, lose egress, key stays a secret"; fi
   # Without the proxy overlay the default OpenAI route is unchanged: egress, no base URL.
   configure NIBOMO_COMPOSE_PROJECT=nbproxy "NIBOMO_INSTANCE_DIR=$I"
-  env -u DOCKER_HOST docker compose -p nbproxy --env-file "$I/.env" -f "${SELFHOST}/compose.yml" -f "${SELFHOST}/compose.ai.yml" \
+  env -u DOCKER_HOST docker compose -p nbproxy --env-file "$I/.env" -f "${SELFHOST}/compose.yml" \
     --profile ai config --format json > "$WORK/config0.json" 2> "$WORK/out"
   # A null entry passes nothing through (OPENAI_BASE_URL is unset in this .env).
   if jq -e '(.services.worker.networks | has("egress")) and (.services.worker.environment.OPENAI_BASE_URL // "") == ""

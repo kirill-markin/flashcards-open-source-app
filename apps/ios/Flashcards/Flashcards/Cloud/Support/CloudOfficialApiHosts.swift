@@ -26,13 +26,16 @@ private let officialCloudApiBaseUrls: Set<String> = [
  * where a record cannot be canonicalized on read because the key is how it is found.
  */
 func equivalentStoredCloudApiBaseUrls(configuration: CloudServiceConfiguration) -> [String] {
-    guard configuration.mode == .official,
-        officialCloudApiBaseUrls.contains(configuration.apiBaseUrl) else {
-        return [configuration.apiBaseUrl]
+    equivalentStoredCloudApiBaseUrls(apiBaseUrl: configuration.apiBaseUrl, mode: configuration.mode)
+}
+
+func equivalentStoredCloudApiBaseUrls(apiBaseUrl: String, mode: CloudServiceConfigurationMode) -> [String] {
+    guard mode == .official, officialCloudApiBaseUrls.contains(apiBaseUrl) else {
+        return [apiBaseUrl]
     }
 
-    return [configuration.apiBaseUrl] + officialCloudApiBaseUrls
-        .filter { $0 != configuration.apiBaseUrl }
+    return [apiBaseUrl] + officialCloudApiBaseUrls
+        .filter { $0 != apiBaseUrl }
         .sorted()
 }
 

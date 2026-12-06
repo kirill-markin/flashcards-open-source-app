@@ -3,6 +3,7 @@ package com.flashcardsopensourceapp.data.local.ai.wire
 import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudInt
 import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudIsoTimestampMillis
 import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudNullableInt
+import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudNullableLong
 import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudObject
 import com.flashcardsopensourceapp.data.local.model.ai.AiUsageStatus
 import org.json.JSONObject
@@ -15,10 +16,12 @@ internal fun decodeAiUsageStatus(payload: String): AiUsageStatus {
             key = "monthEndsAt",
             fieldPath = "aiUsage.usage.monthEndsAt"
         ),
-        remainingMessages = usage.requireCloudNullableInt(
+        remainingMessages = usage.requireCloudNullableLong(
             key = "remainingMessages",
             fieldPath = "aiUsage.usage.remainingMessages"
-        ),
+        ).also { value ->
+            require(value == null || value >= 0L) { "aiUsage.usage.remainingMessages must be nonnegative or null." }
+        },
         ownKeyMessages = usage.requireCloudInt(
             key = "ownKeyMessages",
             fieldPath = "aiUsage.usage.ownKeyMessages"

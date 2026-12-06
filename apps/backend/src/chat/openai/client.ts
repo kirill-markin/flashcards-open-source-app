@@ -1,9 +1,12 @@
 import { isIP } from "node:net";
 import OpenAI from "openai";
-import { isStandaloneDeployment } from "../../deployment/standalone";
+import { isStandaloneDeployment, readStandaloneAiFunding } from "../../deployment/standalone";
+import { HttpError } from "../../shared/errors";
+import { standaloneAiProviderNotConfiguredCode } from "../deployment";
 import type { UserOpenAIApiKey } from "../userOpenAIApiKey";
 
 const openAIBaseUrlVariableName = "OPENAI_BASE_URL";
+const operatorRelayUrlVariableName = "NIBOMO_AI_PROXY_BASE_URL";
 const openAIModelVariableName = "OPENAI_MODEL";
 
 /**
@@ -13,6 +16,7 @@ const openAIModelVariableName = "OPENAI_MODEL";
 type OpenAIProviderSettings = Readonly<{
   baseURL: string | undefined;
   modelOverride: string | null;
+  operatorRelay: boolean;
 }>;
 
 let client: OpenAI | null = null;
@@ -43,42 +47,55 @@ function isPrivateHttpHostname(hostname: string): boolean {
 }
 
 // The value is never echoed: a mistyped URL can carry a credential.
-function parseOpenAIBaseUrl(value: string): string {
+function parseOpenAIBaseUrl(value: string, settingName: string): string {
   let url: URL;
   try {
     url = new URL(value);
   } catch {
-    throw new Error(`${openAIBaseUrlVariableName} must be an absolute URL such as https://llm.example.com/v1.`);
+    throw new Error(`${settingName} must be an absolute URL such as https://llm.example.com/v1.`);
   }
 
   if (url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "") {
-    throw new Error(`${openAIBaseUrlVariableName} must not carry credentials, a query or a fragment; the key is OPENAI_API_KEY.`);
+    throw new Error(`${settingName} must not carry credentials, a query or a fragment; the key is OPENAI_API_KEY.`);
   }
   if (url.protocol === "https:" || (url.protocol === "http:" && isPrivateHttpHostname(url.hostname))) {
     return url.href;
   }
 
   throw new Error(
-    `${openAIBaseUrlVariableName} must use https, or http only for localhost, a loopback address or a compose service name.`,
+    `${settingName} must use https, or http only for localhost, a loopback address or a compose service name.`,
   );
 }
 
 function evaluateProviderSettings(): OpenAIProviderSettings {
   const baseUrl = readOptionalSetting(openAIBaseUrlVariableName);
   const model = readOptionalSetting(openAIModelVariableName);
+  const relayUrl = readOptionalSetting(operatorRelayUrlVariableName);
   if (!isStandaloneDeployment()) {
     // The SDK would read OPENAI_BASE_URL on its own, so outside standalone a set one is refused, not followed.
-    const strayVariableName = baseUrl !== null ? openAIBaseUrlVariableName : model !== null ? openAIModelVariableName : null;
-    if (strayVariableName !== null) {
+    const strayVariableName = [
+      [baseUrl, openAIBaseUrlVariableName],
+      [relayUrl, operatorRelayUrlVariableName],
+      [model, openAIModelVariableName],
+    ].find(([value]) => value !== null)?.[1];
+    if (strayVariableName !== undefined) {
       throw new Error(`${strayVariableName} is read only when NIBOMO_DEPLOYMENT=standalone; unset it.`);
     }
-    return { baseURL: undefined, modelOverride: null };
+    return { baseURL: undefined, modelOverride: null, operatorRelay: false };
   }
 
   if (model !== null && /\s/u.test(model)) {
     throw new Error(`${openAIModelVariableName} must be one model name without whitespace.`);
   }
-  return { baseURL: baseUrl === null ? undefined : parseOpenAIBaseUrl(baseUrl), modelOverride: model };
+  if (relayUrl !== null && (baseUrl !== null || readStandaloneAiFunding() !== "operator")) {
+    throw new Error(`${operatorRelayUrlVariableName} requires operator funding and an unset ${openAIBaseUrlVariableName}.`);
+  }
+  return {
+    baseURL: relayUrl !== null ? parseOpenAIBaseUrl(relayUrl, operatorRelayUrlVariableName)
+      : baseUrl !== null ? parseOpenAIBaseUrl(baseUrl, openAIBaseUrlVariableName) : undefined,
+    modelOverride: model,
+    operatorRelay: relayUrl !== null,
+  };
 }
 
 function getProviderSettings(): OpenAIProviderSettings {
@@ -93,7 +110,7 @@ function getProviderSettings(): OpenAIProviderSettings {
  * drops the override and both cached values so the environment is read again.
  */
 export function setOpenAIBaseUrlForTests(baseURL: string | null): void {
-  resolvedProviderSettings = baseURL === null ? undefined : { baseURL, modelOverride: null };
+  resolvedProviderSettings = baseURL === null ? undefined : { baseURL, modelOverride: null, operatorRelay: false };
   client = null;
 }
 
@@ -122,14 +139,28 @@ export function getOpenAIClient(): OpenAI {
 /**
  * Builds a client from the person's own key for one chat run or one request. It is never memoized, so the key
  * lives no longer than the run or request that carried it, and the platform's organization and project are
- * never attached to someone else's key. It uses the same validated endpoint as the operator client, so a
- * configured proxy never silently falls back to the default endpoint.
+ * never attached to someone else's key.
  */
 export function createUserOpenAIClient(userOpenAIApiKey: UserOpenAIApiKey): OpenAI {
+  assertPersonalOpenAIKeyAllowed();
   return new OpenAI({
     apiKey: userOpenAIApiKey.revealRawValue(),
+    logLevel: "off",
     baseURL: getProviderSettings().baseURL,
     organization: null,
     project: null,
   });
+}
+
+export function assertPersonalOpenAIKeyAllowed(): void {
+  if (getProviderSettings().operatorRelay) {
+    throw new HttpError(
+      400,
+      "This self-hosted server uses an operator-only AI relay. Personal OpenAI API keys cannot be used with it.",
+      "OPENAI_API_KEY_NOT_SUPPORTED_STANDALONE",
+    );
+  }
+  if (isStandaloneDeployment() && readStandaloneAiFunding() === "disabled") {
+    throw new HttpError(503, "AI is disabled on this self-hosted server.", standaloneAiProviderNotConfiguredCode);
+  }
 }

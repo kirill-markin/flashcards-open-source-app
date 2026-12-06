@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "Loại tệp không được hỗ trợ";
 "ai.error.attachmentUnsupported.message" = "Trò chuyện AI không hỗ trợ loại tệp này. Xóa tệp hoặc lưu thành PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC hoặc ảnh, rồi thử lại.";
 "ai.error.limitReached" = "Bạn đã dùng hết giới hạn AI cho tháng này. Giới hạn sẽ được đặt lại vào đầu tháng sau.";
+"ai.error.standaloneGuestChat.unavailable" = "Máy chủ này không tài trợ cuộc trò chuyện AI cho phiên khách này. Hãy hỏi người vận hành máy chủ về quyền truy cập dành cho khách.";
+"ai.error.standaloneGuestChat.dailyLimit" = "Khách đã dùng hết hạn mức trò chuyện AI dùng chung hôm nay. Hãy thử lại sau nửa đêm theo giờ UTC.";
+"ai.error.standaloneGuestChat.textOnly" = "Máy chủ chỉ chi trả cho trò chuyện bằng văn bản thuần túy của khách. Hãy gỡ tệp đính kèm và thử lại. Nếu cuộc trò chuyện đã có tệp đính kèm, hãy bắt đầu một cuộc trò chuyện mới chỉ có văn bản.";
+"ai.error.standaloneGuestChat.signIn" = "Bạn cũng có thể đăng nhập để dùng tính năng trò chuyện AI của máy chủ.";
 "ai.error.summary.couldNotContinue" = "Không thể tiếp tục phản hồi AI";
 "ai.error.summary.invalidResponse" = "Nhận được phản hồi AI không hợp lệ";
 "ai.error.summary.configuration" = "Lỗi cấu hình AI";
@@ -1086,4 +1090,6 @@
 
 "settings.firstReviewOnboarding.title" = "Đã hoàn tất hướng dẫn ôn tập đầu tiên";
 "settings.firstReviewOnboarding.note" = "Tắt để xem lại hướng dẫn khi ôn tập một thẻ.";
+"settings.firstCardAdditionOnboarding.title" = "Đã hoàn tất hướng dẫn tạo thẻ đầu tiên";
+"settings.firstCardAdditionOnboarding.note" = "Tắt để xem lại hướng dẫn khi không có thẻ nào đến hạn ôn tập.";
 "settings.subscription.allowanceReset" = "Hạn mức tin nhắn AI của bạn được đặt lại vào ngày đầu tiên mỗi tháng lúc 00:00 UTC.";

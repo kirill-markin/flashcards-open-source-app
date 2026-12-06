@@ -2,14 +2,20 @@
 
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { replaceCards } from "../cards/cards";
-import { replaceDecks } from "../cards/decks";
-import { loadWorkspaceTagsSummary } from "../cards/workspace";
+import { defaultWorkspaceSchedulerConfig } from "../../../../backend/src/scheduling/workspaceConfig";
 import { parsePersistedReviewFilter } from "../../appData/context/reviewFilterPersistence";
+import { submitReviewLocally } from "../../appData/sync/local/syncLocalMutations";
+import type { IndexedDbOpenRecoveryState } from "../../appError/AppErrorContext";
+import { putCard, replaceCards } from "../cards/cards";
+import { replaceDecks } from "../cards/decks";
+import { loadWorkspaceTagsSummary, putWorkspaceSettings } from "../cards/workspace";
+import { putCloudSettings } from "../sync/cloudSettings";
 import {
+  loadLocalReviewSequence,
   loadReviewDueBadgeSummary,
   loadReviewQueueChunk,
   loadReviewQueueSnapshot,
+  loadReviewScreenSnapshot,
   loadReviewTimelinePage,
 } from "./reviews";
 import {
@@ -28,6 +34,99 @@ import {
 describe("localDb reviews", () => {
   beforeEach(async () => {
     await seedCursorFixtures();
+  });
+
+  it("keeps a bounded scoped snapshot consistent across an overlapping rating and retag", async () => {
+    const now = "2026-03-10T12:00:00.000Z";
+    const nextDueAt = "2026-03-10T12:05:00.000Z";
+    const createdAt = "2026-03-10T09:00:00.000Z";
+    const installationId = "review-installation";
+    const reviewFilter = { kind: "tags", tags: ["grammar"] } as const;
+    const ratedCard = makeCard({
+      cardId: "rated-card", frontText: "Question", backText: "Answer", tags: ["grammar"],
+      dueAt: null, createdAt, updatedAt: "2026-03-10T13:00:00.000Z",
+    });
+    const futureCards = Array.from({ length: 200 }, (_, index) => makeCard({
+      cardId: `future-${index}`, frontText: "Question", backText: "Answer", tags: ["grammar"],
+      dueAt: nextDueAt, createdAt,
+    }));
+    const otherCard = makeCard({
+      cardId: "other-card", frontText: "Question", backText: "Answer", tags: ["other"], dueAt: null, createdAt,
+    });
+    await replaceCards(workspaceId, [ratedCard, ...futureCards, otherCard]);
+    await putWorkspaceSettings(workspaceId, {
+      ...defaultWorkspaceSchedulerConfig,
+      updatedAt: createdAt, clientUpdatedAt: createdAt,
+      lastModifiedByReplicaId: installationId, lastOperationId: "scheduler-settings",
+    });
+    await putCloudSettings({
+      installationId, cloudState: "linked", linkedUserId: "user", linkedWorkspaceId: workspaceId,
+      linkedEmail: null, onboardingCompleted: true, updatedAt: createdAt,
+    });
+    const recoveryState: IndexedDbOpenRecoveryState = {
+      hasFailed: () => false,
+      isFailed: false,
+      markFailed: () => "not_recovery",
+      signal: new AbortController().signal,
+      throwIfFailed: () => {},
+    };
+    const snapshotOpened = Promise.withResolvers<void>();
+    const transaction = IDBDatabase.prototype.transaction;
+    const observeTransaction = vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(
+      function (this: IDBDatabase, storeNames, mode, options) {
+        const opened = transaction.call(this, storeNames, mode, options);
+        if (mode === "readonly" && opened.objectStoreNames.contains("cards")) {
+          snapshotOpened.resolve();
+        }
+        return opened;
+      },
+    );
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse(now));
+
+    try {
+      const reading = loadReviewScreenSnapshot(workspaceId, reviewFilter, 8, 200);
+      await snapshotOpened.promise;
+      const committing = submitReviewLocally({
+        workspaceId, cardId: ratedCard.cardId, rating: 0, reviewedAtClient: now, reviewedTimeZone: "UTC",
+      }, recoveryState);
+
+      const [beforeRating, committed] = await Promise.all([reading, committing]);
+      expect(beforeRating).toMatchObject({
+        cards: [ratedCard],
+        localReviewSequence: 0,
+        nextDueAtMillis: Date.parse(nextDueAt),
+      });
+      expect(beforeRating.timelineCards).toHaveLength(200);
+      expect(beforeRating.timelineCards[0]).toEqual(ratedCard);
+      expect(committed.card.clientUpdatedAt).toBe(now);
+
+      const afterRating = await loadReviewScreenSnapshot(workspaceId, reviewFilter, 8, 200);
+      expect(afterRating).toMatchObject({
+        cards: [],
+        localReviewSequence: committed.localReviewSequence,
+        nextDueAtMillis: Date.parse("2026-03-10T12:01:00.000Z"),
+      });
+      expect(afterRating.timelineCards[0]).toEqual(committed.card);
+
+      const laterDueAt = "2026-03-10T12:10:00.000Z";
+      await putCard(workspaceId, { ...committed.card, dueAt: laterDueAt });
+      const afterReschedule = await loadReviewScreenSnapshot(workspaceId, reviewFilter, 8, 200);
+      expect(afterReschedule.nextDueAtMillis).toBe(Date.parse(nextDueAt));
+      expect(afterReschedule.timelineCards).toHaveLength(200);
+      expect(afterReschedule.timelineCards.some((card) => card.cardId === ratedCard.cardId)).toBe(false);
+
+      await putCard(workspaceId, { ...committed.card, tags: ["other"] });
+      const afterRetag = await loadReviewScreenSnapshot(workspaceId, reviewFilter, 8, 200);
+      expect(afterRetag).toMatchObject({
+        reviewCounts: { dueCount: 0, totalCount: 200 },
+        nextDueAtMillis: Date.parse(nextDueAt),
+        localReviewSequence: await loadLocalReviewSequence(workspaceId),
+      });
+      expect(afterRetag.timelineCards).toEqual(afterReschedule.timelineCards);
+    } finally {
+      observeTransaction.mockRestore();
+      clock.mockRestore();
+    }
   });
 
   describe("queue filters", () => {
@@ -566,7 +665,7 @@ describe("localDb reviews", () => {
           dueCount: 5,
           totalCount: 7,
         });
-        expect(workspaceBadgeSummary).toEqual({ dueCount: 5, nextDueAtMillis });
+        expect(workspaceBadgeSummary).toEqual({ dueCount: 5, nextDueAtMillis, localReviewSequence: 0 });
         expect(shortQueueSnapshot.cards).toHaveLength(1);
         expect(shortQueueSnapshot.reviewCounts.dueCount).toBe(4);
         expect(shortQueueSnapshot.nextDueAtMillis).toBe(nextDueAtMillis);

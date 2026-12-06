@@ -1,6 +1,10 @@
 import type { Hono } from "hono";
 import { loadBrowserGuestAiTrialStatus } from "../../aiUsage/browserGuestTrial/repository";
-import { getBrowserGuestCapabilities } from "../../guestAuth/webPlatform";
+import { readStandaloneGuestChatBudgetInExecutor } from "../../aiUsage/standaloneGuestChatBudget";
+import { canStandaloneGuestSignInForChat } from "../../chat/standaloneAllowance";
+import { transactionWithUserScopeReadOnly } from "../../database";
+import { isStandaloneDeployment, readStandaloneGuestChatBudgetLimits } from "../../deployment/standalone";
+import { getBrowserGuestCapabilities, readProductGuestSessionId } from "../../guestAuth/webPlatform";
 import type { loadAiUsageStatus } from "../../aiUsage";
 import { resolveEntitlementLimits } from "../../billing/limits";
 import { resolveAccountKindForTransport } from "../../billing/snapshot";
@@ -38,10 +42,30 @@ export function registerAiUsageRoute(
       new Date(),
     );
     const browserGuestAiTrial = await options.loadBrowserGuestAiTrialStatusFn(requestContext);
+    const standalone = isStandaloneDeployment();
+    const standaloneGuest = standalone && accountKind === "guest";
+    const guestSessionId = readProductGuestSessionId(requestContext);
+    const limits = standaloneGuest ? readStandaloneGuestChatBudgetLimits() : null;
+    const standaloneGuestChatBudget = limits === null || guestSessionId === null ? null : {
+      ...limits,
+      ...await transactionWithUserScopeReadOnly({ userId: requestContext.userId }, (executor) =>
+        readStandaloneGuestChatBudgetInExecutor(executor, guestSessionId, limits)),
+    };
     return context.json({
       browserGuestAiTrial,
       ...status,
-      premiumAiMonthlyMessages: resolveEntitlementLimits("premium", accountKind).aiMonthlyMessages,
+      ...(standaloneGuest ? {
+        standaloneGuestChatBudget,
+        standaloneGuestChatCanSignIn: canStandaloneGuestSignInForChat(),
+        usage: {
+          ...status.usage,
+          usedMessages: standaloneGuestChatBudget?.monthlyUsedMessages ?? 0,
+          remainingMessages: standaloneGuestChatBudget?.monthlyRemainingMessages ?? 0,
+          monthStartsAt: standaloneGuestChatBudget?.monthStartsAt ?? status.usage.monthStartsAt,
+          monthEndsAt: standaloneGuestChatBudget?.monthEndsAt ?? status.usage.monthEndsAt,
+        },
+      } : {}),
+      premiumAiMonthlyMessages: standalone ? null : resolveEntitlementLimits("premium", accountKind).aiMonthlyMessages,
       browserGuestCapabilities: getBrowserGuestCapabilities(requestContext),
     });
   });

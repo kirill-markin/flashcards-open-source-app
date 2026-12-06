@@ -39,13 +39,17 @@ internal fun toWorkspaceSchedulerSettings(
 }
 
 internal fun makeWorkspaceTagsSummary(cards: List<CardSummary>, workspaceId: String?): WorkspaceTagsSummary {
-    // Deleted cards keep their tags locally, so a tag whose cards are all deleted must disappear here.
-    val activeCards: List<CardSummary> = cards.filter { card ->
-        card.deletedAtMillis == null
-    }
-    val counts: Map<String, Int> = activeCards.fold(emptyMap()) { result, card ->
-        card.tags.fold(result) { tagResult, tag ->
-            tagResult + (tag to ((tagResult[tag] ?: 0) + 1))
+    val counts: MutableMap<String, Int> = linkedMapOf()
+    var totalCards: Int = 0
+    for (card in cards) {
+        // Deleted cards keep their tags locally.
+        if (card.deletedAtMillis != null) {
+            continue
+        }
+
+        totalCards += 1
+        for (tag in card.tags) {
+            counts[tag] = (counts[tag] ?: 0) + 1
         }
     }
     val tags: List<WorkspaceTagSummary> = counts.entries.map { entry ->
@@ -64,7 +68,7 @@ internal fun makeWorkspaceTagsSummary(cards: List<CardSummary>, workspaceId: Str
     return WorkspaceTagsSummary(
         workspaceId = workspaceId,
         tags = tags,
-        totalCards = activeCards.size
+        totalCards = totalCards
     )
 }
 

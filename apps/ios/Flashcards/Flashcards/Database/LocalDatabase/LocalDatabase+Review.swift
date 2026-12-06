@@ -29,6 +29,9 @@ extension LocalDatabase {
             let reviewEventId = UUID().uuidString.lowercased()
             let clientEventId = UUID().uuidString.lowercased()
             let reviewedAtServer = nowIsoTimestamp()
+            let cardVersion = try self.outboxStore.nextCardMutationTimestamp(
+                card: card, proposed: reviewSubmission.reviewedAtClient
+            )
 
             let reviewEvent = try self.cardStore.appendReviewEvent(
                 workspaceId: workspaceId,
@@ -45,10 +48,10 @@ extension LocalDatabase {
             let updatedCard = try self.cardStore.applyReviewSchedule(
                 workspaceId: workspaceId,
                 cardId: reviewSubmission.cardId,
-                reviewSubmission: reviewSubmission,
                 schedule: schedule,
                 installationId: cloudSettings.installationId,
                 operationId: cardOperationId,
+                clientUpdatedAt: cardVersion,
                 reviewedAtServer: reviewedAtServer
             )
 
@@ -64,7 +67,7 @@ extension LocalDatabase {
                 workspaceId: workspaceId,
                 installationId: cloudSettings.installationId,
                 operationId: cardOperationId,
-                clientUpdatedAt: reviewSubmission.reviewedAtClient,
+                clientUpdatedAt: cardVersion,
                 card: updatedCard,
                 statusChange: nil,
                 statusOnly: false,

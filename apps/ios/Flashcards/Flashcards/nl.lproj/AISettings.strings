@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "Niet-ondersteund bestandstype";
 "ai.error.attachmentUnsupported.message" = "Dit bestandstype wordt niet ondersteund in de AI-chat. Verwijder het bestand of sla het op als PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC of een afbeelding en probeer het opnieuw.";
 "ai.error.limitReached" = "Je AI-limiet voor deze maand is opgebruikt. De limiet wordt aan het begin van volgende maand opnieuw ingesteld.";
+"ai.error.standaloneGuestChat.unavailable" = "Deze server betaalt in deze gastsessie niet voor AI-chat. Vraag de serverbeheerder naar gasttoegang.";
+"ai.error.standaloneGuestChat.dailyLimit" = "Gasten hebben het gedeelde tegoed voor AI-chat van vandaag verbruikt. Probeer het na middernacht (UTC) opnieuw.";
+"ai.error.standaloneGuestChat.textOnly" = "De server betaalt voor gasten alleen tekstchats. Verwijder de bijlagen en probeer het opnieuw. Als de chat al bijlagen bevat, start je een nieuwe chat met alleen tekst.";
+"ai.error.standaloneGuestChat.signIn" = "Je kunt ook inloggen om de AI-chat van deze server te gebruiken.";
 "ai.error.summary.couldNotContinue" = "AI-antwoord kon niet worden voortgezet";
 "ai.error.summary.invalidResponse" = "Ongeldig AI-antwoord ontvangen";
 "ai.error.summary.configuration" = "AI-configuratiefout";
@@ -1086,4 +1090,6 @@
 
 "settings.firstReviewOnboarding.title" = "Uitleg voor de eerste herhaling voltooid";
 "settings.firstReviewOnboarding.note" = "Schakel uit om de uitleg opnieuw te zien wanneer je een kaart herhaalt.";
+"settings.firstCardAdditionOnboarding.title" = "Uitleg voor het maken van de eerste kaart voltooid";
+"settings.firstCardAdditionOnboarding.note" = "Schakel uit om de uitleg opnieuw te zien wanneer er geen kaarten klaarstaan om te herhalen.";
 "settings.subscription.allowanceReset" = "Je tegoed voor AI-berichten wordt op de eerste dag van elke maand om 00:00 UTC opnieuw ingesteld.";

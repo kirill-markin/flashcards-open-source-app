@@ -12,7 +12,7 @@ import {
   getCardImageJobStatus,
   retryFailedCardImageJobItems,
 } from "../aiTools/cardImageJobs";
-import { assertCardImageWorkerFundingConsistent, readCardImageJobsMode } from "../aiTools/cardImageJobs/standalone";
+import { readCardImageJobsMode } from "../aiTools/cardImageJobs/standalone";
 import type { AgentCardImageActions, CardImageActor } from "../aiTools/toolRegistry/cardImageTools";
 import { CARD_IMAGES_TOOL_NAME } from "../aiTools/toolRegistry/cardImageTools";
 import { createBackendObservationScope } from "../observability/sentry";
@@ -139,7 +139,7 @@ export function describeMcpCardImageStartup(env: NodeJS.ProcessEnv): Readonly<{
   cardImages: string;
   cardImageUpload: "disabled" | "no_storage" | "rustfs";
 }> {
-  const mode = readCardImageJobsMode(env, { requireStandalone: true });
+  const mode = readCardImageJobsMode(env);
   if (!mode.enabled) {
     return { cardImages: "disabled", cardImageUpload: "disabled" };
   }
@@ -150,7 +150,7 @@ export function describeMcpCardImageStartup(env: NodeJS.ProcessEnv): Readonly<{
 }
 
 /**
- * Read-only: the tables and functions the MCP actions use (db/migrations/0268_card_image_jobs.sql).
+ * Read-only: the tables and functions the MCP actions use (db/migrations/0271_card_image_jobs.sql).
  * Asset list/attach/remove use media and card tables that predate it.
  */
 export const MCP_CARD_IMAGE_SCHEMA_PROBE_SQL = `
@@ -171,7 +171,7 @@ export async function assertMcpCardImageSchemaReady(
   }
   if (!ready) {
     throw new Error(
-      "The card image schema is missing: apply db/migrations/0268_card_image_jobs.sql before enabling NIBOMO_MCP_CARD_IMAGES_ENABLED.",
+      "The card image schema is missing: apply db/migrations/0271_card_image_jobs.sql before enabling NIBOMO_MCP_CARD_IMAGES_ENABLED.",
     );
   }
 }
@@ -187,8 +187,8 @@ export function resolveMcpCardImageActions(
   env: NodeJS.ProcessEnv,
   services: McpCardImageServices = DEFAULT_MCP_CARD_IMAGE_SERVICES,
 ): AgentCardImageActions | null {
-  const mode = readCardImageJobsMode(env, { requireStandalone: false });
-  if (!mode.enabled || mode.deployment !== "standalone") {
+  const mode = readCardImageJobsMode(env);
+  if (!mode.enabled) {
     return null;
   }
   return createMcpCardImageActions(services, {
@@ -210,17 +210,8 @@ async function queryWithDatabasePool(sql: string): ReturnType<SchemaProbeQuery> 
   return unsafeQuery<Readonly<{ ready: boolean }>>(sql, []);
 }
 
-/**
- * The startup check every standalone MCP server runs before listening (entrypoints/mcp-node.ts and the
- * combined entrypoints/standalone.ts), so a bad setting refuses startup instead of failing each request:
- * the opt-in and funding declaration, the quota override, the media storage inputs uploads use, and,
- * when enabled, a read-only probe for the card image schema. `providerKeyVisible` is set by a process
- * that also holds the AI provider settings (the combined server): it then refuses an `operator`
- * declaration the worker could not pay for, so no admitted job waits on a worker that never starts.
- * Returns only mode names for the start record.
- */
 export async function prepareMcpCardImageStartup(
-  options: Readonly<{ providerKeyVisible: boolean; query?: SchemaProbeQuery }>,
+  query: SchemaProbeQuery = queryWithDatabasePool,
 ): Promise<McpCardImageStartup> {
   const env = process.env;
   const cardImages = describeMcpCardImageStartup(env);
@@ -229,12 +220,9 @@ export async function prepareMcpCardImageStartup(
   if (cardImages.cardImages === "disabled") {
     return { ...cardImages, cardImageQuota };
   }
-  if (options.providerKeyVisible) {
-    assertCardImageWorkerFundingConsistent(env);
-  }
   if (cardImages.cardImageUpload === "rustfs") {
     assertStandaloneMediaStorageConfigured();
   }
-  await assertMcpCardImageSchemaReady(options.query ?? queryWithDatabasePool);
+  await assertMcpCardImageSchemaReady(query);
   return { ...cardImages, cardImageQuota };
 }

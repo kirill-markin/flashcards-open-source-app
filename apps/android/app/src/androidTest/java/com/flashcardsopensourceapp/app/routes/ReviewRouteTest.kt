@@ -127,7 +127,7 @@ class ReviewRouteTest : FirebaseAppInstrumentationTimeoutTest() {
                         isPreviewLoading = false,
                         previewItems = emptyList(),
                         hasMorePreviewCards = false,
-                        emptyState = ReviewEmptyState.SESSION_COMPLETE,
+                        emptyState = ReviewEmptyState(isWorkspaceEmpty = false, nextDueAtMillis = null, allCardsDueCount = 0),
                         reviewProgressBadge = ReviewProgressBadgeState(
                             streakDays = 120,
                             hasReviewedToday = false,
@@ -145,7 +145,8 @@ class ReviewRouteTest : FirebaseAppInstrumentationTimeoutTest() {
                     reviewReactionLottieConfigurationStore = reviewReactionLottieConfigurationStore,
                     reviewReactionAnimationsEnabled = true,
                     firstReviewOnboardingCompleted = true,
-                    isFirstReviewOnboardingSurfaceAvailable = true,
+                    firstCardAdditionOnboardingCompleted = null,
+                    isOnboardingSurfaceAvailable = true,
                     observability = remember { NoopAppObservability() },
                     onSelectFilter = { _, _, _ -> },
                     onOpenPreview = {
@@ -163,7 +164,7 @@ class ReviewRouteTest : FirebaseAppInstrumentationTimeoutTest() {
                     },
                     onCreateCard = {},
                     onCreateCardWithAi = {},
-                    onSwitchToAllCards = {},
+                    onBrowsePublicDecks = {},
                     onLoadManagedMediaFile = { mediaAssetId ->
                         throw UnsupportedOperationException(
                             "ReviewRouteTest does not load managed media files. mediaAssetId=$mediaAssetId"
@@ -483,7 +484,8 @@ private fun ReviewRouteTestContent(
             reviewReactionLottieConfigurationStore = reviewReactionLottieConfigurationStore,
             reviewReactionAnimationsEnabled = false,
             firstReviewOnboardingCompleted = true,
-            isFirstReviewOnboardingSurfaceAvailable = true,
+            firstCardAdditionOnboardingCompleted = null,
+            isOnboardingSurfaceAvailable = true,
             observability = remember { NoopAppObservability() },
             onSelectFilter = onSelectFilter,
             onOpenPreview = {},
@@ -493,7 +495,7 @@ private fun ReviewRouteTestContent(
             onOpenTagManagement = {},
             onCreateCard = {},
             onCreateCardWithAi = {},
-            onSwitchToAllCards = {},
+            onBrowsePublicDecks = {},
             onLoadManagedMediaFile = { mediaAssetId ->
                 throw UnsupportedOperationException(
                     "ReviewRouteTest does not load managed media files. mediaAssetId=$mediaAssetId"
@@ -563,7 +565,7 @@ private fun reviewRouteUiState(
         isPreviewLoading = false,
         previewItems = emptyList(),
         hasMorePreviewCards = false,
-        emptyState = ReviewEmptyState.SESSION_COMPLETE,
+        emptyState = ReviewEmptyState(isWorkspaceEmpty = false, nextDueAtMillis = null, allCardsDueCount = 0),
         previewErrorMessage = "",
         errorMessage = "",
         isNotificationPermissionPromptVisible = false,

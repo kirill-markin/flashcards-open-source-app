@@ -48,6 +48,7 @@ import {
   type BinaryPendingAttachment,
 } from "../../attachments/FileAttachment";
 import { reportChatAttachmentSendRejection, uploadPendingAttachments } from "../../attachments/chatAttachmentUploads";
+import { isOwnOpenAIKeyActive } from "../../preferences/ownOpenAIKeyStorage";
 import {
   AI_CHAT_MAXIMUM_START_RUN_REQUEST_BYTES,
   CHAT_FILE_UPLOAD_NOT_FOUND_CODE,
@@ -377,6 +378,23 @@ export function useChatSessionActions(
       return createRejectedSendResult(state.currentSessionId);
     }
 
+    const heldUsage = readHeldAiUsage();
+    const standaloneGuestChatBudget = heldUsage?.standaloneGuestChatBudget;
+    if (
+      sendParams.attachments.length > 0
+      && uploadAccount.auth.kind === "guest"
+      && standaloneGuestChatBudget !== undefined
+      && !isOwnOpenAIKeyActive()
+    ) {
+      dispatch({
+        type: "error_shown",
+        message: standaloneGuestChatBudget === null
+          ? uiMessages.standaloneGuestUnavailable(heldUsage?.standaloneGuestChatCanSignIn === true)
+          : uiMessages.standaloneGuestTextOnly,
+      });
+      return createRejectedSendResult(state.currentSessionId);
+    }
+
     const contentParts = buildContentParts(sendParams.text, sendParams.attachments);
     if (contentParts.length === 0) {
       return createRejectedSendResult(state.currentSessionId);
@@ -642,6 +660,13 @@ export function useChatSessionActions(
           type: "error_shown",
           message: uiMessages.activeRunInProgress,
         });
+        return createRejectedSendResult(resultSessionId);
+      }
+
+      const standaloneGuestRefusal = uiMessages.localizeStandaloneGuestChatRefusal(error);
+      if (standaloneGuestRefusal !== null) {
+        dispatch({ type: "error_shown", message: standaloneGuestRefusal });
+        refreshAiUsageInBackground();
         return createRejectedSendResult(resultSessionId);
       }
 

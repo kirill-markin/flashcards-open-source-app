@@ -25,6 +25,7 @@ private struct CloudApiErrorEnvelope: Decodable {
 private struct CloudApiErrorPublicDetails: Decodable {
     let syncConflict: CloudSyncConflictDetails?
     let retryAfterSeconds: Int?
+    let standaloneGuestChatCanSignIn: Bool?
 }
 
 struct CloudSyncConflictDetails: Codable, Hashable {
@@ -42,6 +43,7 @@ struct CloudApiErrorDetails: Hashable {
     let code: String?
     let syncConflict: CloudSyncConflictDetails?
     let retryAfterDelayNanoseconds: UInt64?
+    let standaloneGuestChatCanSignIn: Bool
 
     init(
         message: String,
@@ -49,11 +51,14 @@ struct CloudApiErrorDetails: Hashable {
         code: String?,
         syncConflict: CloudSyncConflictDetails?
     ) {
-        self.message = message
-        self.requestId = requestId
-        self.code = code
-        self.syncConflict = syncConflict
-        self.retryAfterDelayNanoseconds = nil
+        self.init(
+            message: message,
+            requestId: requestId,
+            code: code,
+            syncConflict: syncConflict,
+            retryAfterDelayNanoseconds: nil,
+            standaloneGuestChatCanSignIn: false
+        )
     }
 
     init(
@@ -61,13 +66,15 @@ struct CloudApiErrorDetails: Hashable {
         requestId: String?,
         code: String?,
         syncConflict: CloudSyncConflictDetails?,
-        retryAfterDelayNanoseconds: UInt64?
+        retryAfterDelayNanoseconds: UInt64?,
+        standaloneGuestChatCanSignIn: Bool
     ) {
         self.message = message
         self.requestId = requestId
         self.code = code
         self.syncConflict = syncConflict
         self.retryAfterDelayNanoseconds = retryAfterDelayNanoseconds
+        self.standaloneGuestChatCanSignIn = standaloneGuestChatCanSignIn
     }
 }
 
@@ -96,7 +103,8 @@ func decodeCloudApiErrorDetails(
             requestId: envelope.requestId ?? requestId,
             code: envelope.code,
             syncConflict: envelope.details?.syncConflict,
-            retryAfterDelayNanoseconds: retryAfterDelayNanoseconds ?? bodyRetryAfterDelayNanoseconds
+            retryAfterDelayNanoseconds: retryAfterDelayNanoseconds ?? bodyRetryAfterDelayNanoseconds,
+            standaloneGuestChatCanSignIn: envelope.details?.standaloneGuestChatCanSignIn == true
         )
     }
 
@@ -105,7 +113,8 @@ func decodeCloudApiErrorDetails(
         requestId: requestId,
         code: nil,
         syncConflict: nil,
-        retryAfterDelayNanoseconds: retryAfterDelayNanoseconds
+        retryAfterDelayNanoseconds: retryAfterDelayNanoseconds,
+        standaloneGuestChatCanSignIn: false
     )
 }
 

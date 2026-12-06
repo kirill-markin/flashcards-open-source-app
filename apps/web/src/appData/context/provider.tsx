@@ -36,8 +36,9 @@ import type { AppDataContextValue, LocalReviewSchedule, Props, SessionLoadState 
 import { useProgressInvalidationRefresh } from "../progress/invalidation/progressInvalidation";
 import { isTestSeedBridgeEnabled, type AppDataTestSeedBridge } from "../sync/local/testSeedBridge";
 import { useSyncEngine } from "../sync/engine/useSyncEngine";
-import { mergeRefreshedSessionPreferences, readAccountPreferencesWriteVersion } from "../session/accentColorWrite";
+import { beginAccountPreferenceRead, mergeRefreshedSessionPreferences } from "../session/accentColorWrite";
 import { useFirstReviewOnboarding } from "../session/firstReviewOnboardingWrite";
+import { useFirstCardAdditionOnboarding } from "../session/firstCardAdditionOnboarding";
 import { useAppLanguageSave } from "../session/useAppLanguageSave";
 import { useWorkspaceSession } from "../session/useWorkspaceSession";
 import type { SessionVerificationState } from "../session/workspaceSessionTypes";
@@ -83,22 +84,6 @@ function mergeRefreshedAccountSession(
   };
 }
 
-function mergeRefreshedAccountSessionWithoutPreferences(
-  previousSession: SessionInfo,
-  refreshedSession: SessionInfo,
-): SessionInfo {
-  return {
-    ...previousSession,
-    canonicalAccountId: refreshedSession.canonicalAccountId,
-    linkedAccountIds: refreshedSession.linkedAccountIds,
-    selectedWorkspaceId: refreshedSession.selectedWorkspaceId,
-    authTransport: refreshedSession.authTransport,
-    browserGuestCapabilities: refreshedSession.browserGuestCapabilities,
-    csrfToken: refreshedSession.csrfToken,
-    profile: refreshedSession.profile,
-  };
-}
-
 function resolveTechnicalErrorAction(
   currentError: Error | null,
   nextErrorAction: SetStateAction<Error | null>,
@@ -109,7 +94,7 @@ function resolveTechnicalErrorAction(
 export function AppDataProvider(props: Props): ReactElement {
   const { children } = props;
   const { locale, t } = useI18n();
-  const { indexedDbOpenRecoveryState, showCapturedTechnicalError } = useAppErrorDialog();
+  const { indexedDbOpenRecoveryState, requireSyncCacheOwnerReload, showCapturedTechnicalError } = useAppErrorDialog();
   useProgressInvalidationRefresh();
   const [warmStartSnapshot] = useState(loadWarmStartSnapshot);
   const [sessionLoadState, setSessionLoadState] = useState<SessionLoadState>(
@@ -246,12 +231,13 @@ export function AppDataProvider(props: Props): ReactElement {
   const setAccountPreferences = useCallback(function setAccountPreferences(
     userId: string,
     preferences: Partial<AccountPreferences>,
+    canApply?: () => boolean,
   ): void {
     const generation = readEntitlementIdentityGeneration();
-    accountPreferencesMutationVersionRef.current += 1;
+    if (canApply === undefined) accountPreferencesMutationVersionRef.current += 1;
     setSession((currentSession): SessionInfo | null => {
       if (currentSession === null || currentSession.userId !== userId
-        || generation !== readEntitlementIdentityGeneration()) {
+        || generation !== readEntitlementIdentityGeneration() || canApply?.() === false) {
         return currentSession;
       }
 
@@ -272,8 +258,23 @@ export function AppDataProvider(props: Props): ReactElement {
     applyCompleted: applyOnboardingCompleted,
   });
 
+  const firstCardAddition = useFirstCardAdditionOnboarding({
+    session,
+    verifiedAndReady: sessionLoadState === "ready" && sessionVerificationState === "verified",
+    owner: session !== null && cloudSettings?.linkedUserId === session.userId
+      ? { userId: session.userId, installationId: cloudSettings.installationId }
+      : null,
+    cachedLegacyOwner: warmStartSnapshot !== null && warmStartSnapshot.session.userId === session?.userId
+      && warmStartSnapshot.session.preferences.firstCardAdditionOnboardingCompleted === undefined,
+    localReadVersion,
+    signal: indexedDbOpenRecoveryState.signal,
+    unavailableMessage: t("app.sessionRestoringActionLocked"),
+    applyPreferences: setAccountPreferences,
+  });
+  const beginCardAdditionPreferenceRead = firstCardAddition.beginPreferenceRead;
   const syncEngine = useSyncEngine({
     onReviewSaved: firstReviewOnboarding.completeAfterReview,
+    onCardAdditionSyncSettled: firstCardAddition.onSyncSettled,
     maintenanceSyncFailureMessage: t("cardMaintenance.syncFailed"),
     maintenanceOutcomeUnknownMessage: `${t("cardMaintenance.outcomeUnknown")} ${t("cardMaintenance.syncFailed")}`,
     sessionLoadState,
@@ -290,6 +291,7 @@ export function AppDataProvider(props: Props): ReactElement {
     setErrorMessage,
     setTechnicalError,
     indexedDbOpenRecoveryState,
+    requireSyncCacheOwnerReload,
   });
 
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
@@ -466,28 +468,36 @@ export function AppDataProvider(props: Props): ReactElement {
 
     const generation = readEntitlementIdentityGeneration();
     const refreshStartedAtMutationVersion = accountPreferencesMutationVersionRef.current;
-    const preferenceWriteVersion = readAccountPreferencesWriteVersion();
-    const refreshedSession = await revalidateSession();
-    if (refreshedSession.userId !== sessionUserId || generation !== readEntitlementIdentityGeneration()) {
-      throw new Error(t("app.sessionUnavailable"));
+    const preferenceRead = beginAccountPreferenceRead();
+    const owner = cloudSettings?.linkedUserId === sessionUserId
+      ? { userId: sessionUserId, installationId: cloudSettings.installationId } : null;
+    const finishCardAdditionRead = beginCardAdditionPreferenceRead(owner);
+    let cardAdditionResult: SessionInfo | null = null;
+    try {
+      const refreshedSession = await revalidateSession();
+      if (refreshedSession.userId !== sessionUserId || generation !== readEntitlementIdentityGeneration()) {
+        throw new Error(t("app.sessionUnavailable"));
+      }
+      cardAdditionResult = refreshedSession;
+      setSession((currentSession): SessionInfo | null => {
+        if (currentSession === null || currentSession.userId !== refreshedSession.userId
+          || generation !== readEntitlementIdentityGeneration()) {
+          return currentSession;
+        }
+        const merged = mergeRefreshedSessionPreferences(currentSession, refreshedSession, preferenceRead);
+        return mergeRefreshedAccountSession(currentSession, refreshStartedAtMutationVersion !== accountPreferencesMutationVersionRef.current
+          ? { ...merged, preferences: currentSession.preferences } : merged);
+      });
+      setSessionErrorMessage("");
+      setErrorMessage("");
+      return refreshedSession.preferences;
+    } finally {
+      finishCardAdditionRead(cardAdditionResult);
     }
-
-    setSession((currentSession): SessionInfo | null => {
-      if (currentSession === null || currentSession.userId !== refreshedSession.userId
-        || generation !== readEntitlementIdentityGeneration()) {
-        return currentSession;
-      }
-
-      if (refreshStartedAtMutationVersion !== accountPreferencesMutationVersionRef.current) {
-        return mergeRefreshedAccountSessionWithoutPreferences(currentSession, refreshedSession);
-      }
-
-      return mergeRefreshedAccountSession(currentSession, mergeRefreshedSessionPreferences(currentSession, refreshedSession, preferenceWriteVersion));
-    });
-    setSessionErrorMessage("");
-    setErrorMessage("");
-    return refreshedSession.preferences;
   }, [
+    beginCardAdditionPreferenceRead,
+    cloudSettings?.installationId,
+    cloudSettings?.linkedUserId,
     session?.userId,
     sessionLoadState,
     sessionVerificationState,
@@ -503,31 +513,41 @@ export function AppDataProvider(props: Props): ReactElement {
       throw new Error(t("app.sessionRestoringActionLocked"));
     }
     const generation = readEntitlementIdentityGeneration();
-    const preferenceWriteVersion = readAccountPreferencesWriteVersion();
-    const [freshSession, workspaces] = await Promise.all([revalidateSession(), listWorkspaces()]);
-    indexedDbOpenRecoveryState.throwIfFailed();
-    const retainedWorkspace = workspaces.find((workspace) => workspace.workspaceId === workspaceId);
-    const persisted = await loadCloudSettings();
-    indexedDbOpenRecoveryState.throwIfFailed();
-    if (generation !== readEntitlementIdentityGeneration() || freshSession.userId !== userId
-      || workspaceReviewFilterStateRef.current.activeWorkspace?.workspaceId !== workspaceId
-      || retainedWorkspace === undefined || persisted?.linkedUserId !== userId || persisted.linkedWorkspaceId !== workspaceId) {
-      throw new Error(t("app.sessionUnavailable"));
+    const preferenceRead = beginAccountPreferenceRead();
+    const owner = cloudSettings?.linkedUserId === userId
+      ? { userId, installationId: cloudSettings.installationId } : null;
+    const finishCardAdditionRead = beginCardAdditionPreferenceRead(owner);
+    let cardAdditionResult: SessionInfo | null = null;
+    try {
+      const [freshSession, workspaces] = await Promise.all([revalidateSession(), listWorkspaces()]);
+      indexedDbOpenRecoveryState.throwIfFailed();
+      const retainedWorkspace = workspaces.find((workspace) => workspace.workspaceId === workspaceId);
+      const persisted = await loadCloudSettings();
+      indexedDbOpenRecoveryState.throwIfFailed();
+      if (generation !== readEntitlementIdentityGeneration() || freshSession.userId !== userId
+        || workspaceReviewFilterStateRef.current.activeWorkspace?.workspaceId !== workspaceId
+        || retainedWorkspace === undefined || persisted?.linkedUserId !== userId || persisted.linkedWorkspaceId !== workspaceId) {
+        throw new Error(t("app.sessionUnavailable"));
+      }
+      const retainedSettings = buildLinkedCloudSettings(freshSession, workspaceId, persisted);
+      await putCloudSettings(retainedSettings);
+      indexedDbOpenRecoveryState.throwIfFailed();
+      if (generation !== readEntitlementIdentityGeneration()
+        || workspaceReviewFilterStateRef.current.activeWorkspace?.workspaceId !== workspaceId) {
+        throw new Error(t("app.sessionUnavailable"));
+      }
+      setCloudSettings(retainedSettings);
+      setAvailableWorkspaces(markSelectedWorkspaces(workspaces, workspaceId));
+      setActiveWorkspace({ ...retainedWorkspace, isSelected: true });
+      if (owner?.installationId === retainedSettings.installationId) cardAdditionResult = freshSession;
+      setSession((previous): SessionInfo | null => previous?.userId === userId
+        ? mergeRefreshedSessionPreferences(previous, { ...freshSession, selectedWorkspaceId: workspaceId }, preferenceRead)
+        : previous);
+    } finally {
+      finishCardAdditionRead(cardAdditionResult);
     }
-    const retainedSettings = buildLinkedCloudSettings(freshSession, workspaceId, persisted);
-    await putCloudSettings(retainedSettings);
-    indexedDbOpenRecoveryState.throwIfFailed();
-    if (generation !== readEntitlementIdentityGeneration()
-      || workspaceReviewFilterStateRef.current.activeWorkspace?.workspaceId !== workspaceId) {
-      throw new Error(t("app.sessionUnavailable"));
-    }
-    setCloudSettings(retainedSettings);
-    setAvailableWorkspaces(markSelectedWorkspaces(workspaces, workspaceId));
-    setActiveWorkspace({ ...retainedWorkspace, isSelected: true });
-    setSession((previous): SessionInfo | null => previous?.userId === userId
-      ? mergeRefreshedSessionPreferences(previous, { ...freshSession, selectedWorkspaceId: workspaceId }, preferenceWriteVersion)
-      : previous);
-  }, [activeWorkspace?.workspaceId, indexedDbOpenRecoveryState, session?.userId, sessionLoadState, sessionVerificationState, setActiveWorkspace, t]);
+  }, [activeWorkspace?.workspaceId, beginCardAdditionPreferenceRead, cloudSettings?.installationId, cloudSettings?.linkedUserId,
+    indexedDbOpenRecoveryState, session?.userId, sessionLoadState, sessionVerificationState, setActiveWorkspace, t]);
 
   const {
     initialize,
@@ -539,6 +559,7 @@ export function AppDataProvider(props: Props): ReactElement {
     resetWorkspaceProgress,
   } = useWorkspaceSession({
     t,
+    beginCardAdditionPreferenceRead,
     sessionLoadState,
     sessionVerificationState,
     session,
@@ -569,6 +590,9 @@ export function AppDataProvider(props: Props): ReactElement {
   const value: AppDataContextValue = {
     firstReviewOnboardingCompleted: firstReviewOnboarding.completed,
     setFirstReviewOnboardingCompleted: (completed) => firstReviewOnboarding.setCompleted(completed, "settings"),
+    firstCardAdditionOnboardingCompleted: firstCardAddition.completed,
+    reconcileCardAdditionOnboarding: firstCardAddition.reconcileRemoteAddition,
+    setFirstCardAdditionOnboardingCompleted: firstCardAddition.setCompleted,
     sessionLoadState,
     sessionVerificationState,
     isSessionVerified: sessionVerificationState === "verified",

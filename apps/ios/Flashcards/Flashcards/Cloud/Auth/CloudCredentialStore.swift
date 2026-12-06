@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import os
 
 enum CloudCredentialStoreError: LocalizedError {
     case encodingFailed
@@ -18,12 +19,23 @@ enum CloudCredentialStoreError: LocalizedError {
     }
 }
 
+struct CloudCredentialSnapshot: Sendable {
+    let credentials: StoredCloudCredentials?
+    let revision: UUID
+}
+
 final class CloudCredentialStore: Sendable {
-    @MainActor private(set) var revision = UUID()
+    private let storageQueue = DispatchQueue(label: "cloud-credential-storage", qos: .userInitiated)
+    private let storageRevision = OSAllocatedUnfairLock<UUID?>(initialState: UUID())
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
     private let service: String
     private let account: String
+
+    var revision: UUID {
+        // Discovery must discard a read that sees the store mid-write.
+        self.storageRevision.withLock { $0 } ?? UUID()
+    }
 
     init(
         encoder: JSONEncoder = JSONEncoder(),
@@ -82,9 +94,64 @@ final class CloudCredentialStore: Sendable {
         }
     }
 
+    func loadCredentialSnapshot() async throws -> CloudCredentialSnapshot {
+        try await withCheckedThrowingContinuation { continuation in
+            self.storageQueue.async {
+                continuation.resume(with: Result {
+                    CloudCredentialSnapshot(credentials: try self.loadCredentials(), revision: self.revision)
+                })
+            }
+        }
+    }
+
+    func replaceCredentialsForRefresh(
+        credentials: StoredCloudCredentials,
+        replacing expectedCredentials: StoredCloudCredentials,
+        expectedRevision: UUID
+    ) async throws -> UUID {
+        try await withCheckedThrowingContinuation { continuation in
+            self.storageQueue.async {
+                continuation.resume(with: Result {
+                    guard self.revision == expectedRevision,
+                          try self.loadCredentials() == expectedCredentials else {
+                        throw CancellationError()
+                    }
+
+                    return try self.writeCredentials {
+                        try self.storeCredentials(credentials: credentials)
+                    }
+                })
+            }
+        }
+    }
+
     @MainActor
     func saveCredentials(credentials: StoredCloudCredentials) throws {
-        self.revision = UUID()
+        _ = try self.storageQueue.sync {
+            try self.writeCredentials {
+                try self.storeCredentials(credentials: credentials)
+            }
+        }
+    }
+
+    @MainActor
+    func clearCredentials() throws {
+        _ = try self.storageQueue.sync {
+            try self.writeCredentials {
+                try self.deleteCredentials()
+            }
+        }
+    }
+
+    private func writeCredentials(_ write: () throws -> Void) throws -> UUID {
+        let nextRevision = UUID()
+        self.storageRevision.withLock { $0 = nil }
+        defer { self.storageRevision.withLock { $0 = nextRevision } }
+        try write()
+        return nextRevision
+    }
+
+    private func storeCredentials(credentials: StoredCloudCredentials) throws {
         if self.usesTestFileStorage {
             try self.saveCredentialsToTestFile(credentials: credentials)
             return
@@ -121,9 +188,7 @@ final class CloudCredentialStore: Sendable {
         }
     }
 
-    @MainActor
-    func clearCredentials() throws {
-        self.revision = UUID()
+    private func deleteCredentials() throws {
         if self.usesTestFileStorage {
             try self.clearCredentialsFromTestFile()
             return

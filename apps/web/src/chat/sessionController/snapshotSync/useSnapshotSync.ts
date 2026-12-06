@@ -63,6 +63,7 @@ type UseChatSessionSnapshotSyncParams = Readonly<{
   dispatch: Dispatch<ChatSessionControllerAction>;
   history: ChatHistoryState;
   onToolRunPostSyncRequested: () => Promise<void>;
+  onPossibleCardAddition: () => void;
   initialLastSnapshotUpdatedAt: number | null;
   initialServerSessionId: string | null;
 }>;
@@ -168,6 +169,7 @@ export function useChatSessionSnapshotSync(
     dispatch,
     history,
     onToolRunPostSyncRequested,
+    onPossibleCardAddition,
     initialLastSnapshotUpdatedAt,
     initialServerSessionId,
   } = params;
@@ -207,6 +209,7 @@ export function useChatSessionSnapshotSync(
     hasPendingToolRunPostSync,
     markPendingToolRunPostSync,
     markRunHadToolCallsFromSnapshot,
+    observeToolForCardAddition,
     restoreToolRunPostSync,
     triggerToolRunPostSyncIfNeeded,
   } = useToolRunPostSync({
@@ -214,6 +217,7 @@ export function useChatSessionSnapshotSync(
     pendingToolRunPostSync: state.pendingToolRunPostSync,
     dispatch,
     onToolRunPostSyncRequested,
+    onPossibleCardAddition,
   });
 
   const runtimeRefs: ChatSessionSnapshotRuntimeRefs = {
@@ -330,7 +334,9 @@ export function useChatSessionSnapshotSync(
     if (event.type === "assistant_tool_call") {
       setKnownLiveCursor(event.cursor);
       markPendingToolRunPostSync();
-      upsertAssistantToolCall(toAssistantToolCallContentPart(event), event.itemId, event.cursor);
+      const toolCall = toAssistantToolCallContentPart(event);
+      observeToolForCardAddition(toolCall);
+      upsertAssistantToolCall(toolCall, event.itemId, event.cursor);
       return;
     }
 
@@ -422,6 +428,7 @@ export function useChatSessionSnapshotSync(
     finishAssistantMessage,
     indexedDbOpenRecoveryState,
     markPendingToolRunPostSync,
+    observeToolForCardAddition,
     state.currentSessionId,
     state.mainContentInvalidationVersion,
     scheduleAssistantMessageDoneTerminalReconcile,

@@ -99,10 +99,11 @@ fun ImportFileField(
             )
     ) {
         ListItem(
-            headlineContent = { Text(label) },
             supportingContent = supportingContent,
             trailingContent = trailingContent,
             colors = ListItemDefaults.colors(containerColor = containerColor)
-        )
+        ) {
+            Text(label)
+        }
     }
 }

@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "Tiedostotyyppiä ei tueta";
 "ai.error.attachmentUnsupported.message" = "Tätä tiedostotyyppiä ei tueta tekoälykeskustelussa. Poista tiedosto tai tallenna se muodossa PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC tai kuvana ja yritä uudelleen.";
 "ai.error.limitReached" = "Tämän kuukauden tekoälyraja on käytetty loppuun. Se nollautuu ensi kuun alussa.";
+"ai.error.standaloneGuestChat.unavailable" = "Tämä palvelin ei rahoita tekoälykeskustelua tässä vierasistunnossa. Kysy vieraskäytöstä palvelimen ylläpitäjältä.";
+"ai.error.standaloneGuestChat.dailyLimit" = "Vieraat ovat käyttäneet tämän päivän yhteisen tekoälykeskustelukiintiön. Yritä uudelleen keskiyön jälkeen UTC-ajassa.";
+"ai.error.standaloneGuestChat.textOnly" = "Palvelin maksaa vieraille vain tekstikeskustelut. Poista liitteet ja yritä uudelleen. Jos keskustelussa on jo liitteitä, aloita uusi keskustelu pelkällä tekstillä.";
+"ai.error.standaloneGuestChat.signIn" = "Voit myös kirjautua sisään käyttääksesi palvelimen tekoälykeskustelua.";
 "ai.error.summary.couldNotContinue" = "Tekoälyn vastausta ei voitu jatkaa";
 "ai.error.summary.invalidResponse" = "Saatiin virheellinen tekoälyn vastaus";
 "ai.error.summary.configuration" = "Tekoälyn määritysvirhe";
@@ -1086,4 +1090,6 @@
 
 "settings.firstReviewOnboarding.title" = "Ensimmäisen kertauksen opastus suoritettu";
 "settings.firstReviewOnboarding.note" = "Poista käytöstä, jos haluat nähdä opastuksen uudelleen korttia kerratessasi.";
+"settings.firstCardAdditionOnboarding.title" = "Ensimmäisen kortin luontiopastus suoritettu";
+"settings.firstCardAdditionOnboarding.note" = "Poista käytöstä, jos haluat nähdä opastuksen uudelleen, kun kerrattavia kortteja ei ole.";
 "settings.subscription.allowanceReset" = "Tekoälyviestiesi kiintiö nollautuu kunkin kuukauden ensimmäisenä päivänä kello 00.00 UTC.";

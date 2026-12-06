@@ -19,14 +19,15 @@
     <string name="review_hard_answer_reminder_body">想不起答案時，請選「重來」。只有在想得起答案、但回想起來很吃力時，才選「困難」。</string>
     <string name="review_ok">確定</string>
     <string name="review_empty_no_cards_title">還沒有卡片</string>
-    <string name="review_empty_no_cards_body">建立一張卡片，或請 AI 幫忙製作，即可開始第一次學習。</string>
-    <string name="review_empty_filter_title">此篩選條件下沒有待複習卡片</string>
-    <string name="review_empty_filter_body">目前沒有符合此條件的待複習卡片。你可以切回所有卡片，或加入更多學習內容。</string>
-    <string name="review_empty_complete_title">本次複習完成</string>
-    <string name="review_empty_complete_body">目前的複習已完成。你可以加入更多學習內容，或等其他卡片到期時再回來。</string>
-    <string name="review_create_card">建立卡片</string>
-    <string name="review_create_with_ai">使用 AI 建立</string>
-    <string name="review_switch_to_all_cards">切換至所有卡片</string>
+    <string name="review_empty_nothing_due_title">目前沒有待複習的卡片</string>
+    <string name="review_empty_nothing_due_in_filter_title">%1$s 目前沒有待複習的卡片</string>
+    <string name="review_empty_next_due">下次複習：%1$s</string>
+    <string name="review_create_cards_with_ai">使用 AI 建立卡片</string>
+    <string name="review_browse_public_decks">瀏覽公開牌組</string>
+    <string name="review_create_card_manually">手動建立卡片</string>
+    <plurals name="review_empty_review_all_cards">
+        <item quantity="other">複習所有卡片 · %1$d 張待複習</item>
+    </plurals>
     <string name="review_leaderboard_shortcut_content_description">開啟排行榜</string>
     <string name="review_leaderboard_shortcut_rank_content_description">開啟排行榜。最高排名第 %1$d 名。</string>
     <string name="review_progress_badge_reviewed_today">今天已複習</string>

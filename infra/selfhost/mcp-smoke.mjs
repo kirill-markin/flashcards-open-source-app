@@ -1,19 +1,18 @@
 #!/usr/bin/env node
 // MCP + OAuth acceptance smoke for a standalone test stack, through the gateway and public contracts
-// only: MCP ingress refusals, per-host metadata, OTP sign-in from the development mailbox, DCR,
+// only: MCP ingress, discovery, OTP sign-in from the development mailbox, DCR,
 // authorize/consent/token with PKCE, the id_token signature, the shared MCP study tools with an
-// idempotent review retry, token host binding, concurrency limits, refresh rotation and
+// idempotent review retry, refresh rotation and
 // cross-account isolation. Run it only against a test project that uses compose.devmail.yml; it
 // creates real fixture data. Each run sends three sign-in codes, so the OTP throttles allow only a
 // few runs per address and hour (use a fresh test project).
 //
 //   SMOKE_GATEWAY=https://127.0.0.1:8443 SMOKE_CA_FILE=<test CA PEM> SMOKE_BASE_DOMAIN=study.example.com \
 //   SMOKE_MAILBOX=http://127.0.0.1:18025 SMOKE_EMAIL_DOMAIN=<allowlisted test domain> \
-//   [SMOKE_MCP_ALTERNATE_HOST=<NIBOMO_MCP_ALTERNATE_HOST>] [SMOKE_MCP_ALLOWED_ORIGIN=<one listed origin>] \
 //   node mcp-smoke.mjs
 //
 // SMOKE_GATEWAY is the address dialled, http:// (loopback gateway) or https:// (a TLS front). Over
-// https each request uses its public host (auth./api./mcp. or the alternate MCP host) as SNI and Host,
+// https each request uses its public host (auth./api./mcp.) as SNI and Host,
 // and the certificate must verify for that name against SMOKE_CA_FILE (or the system store when
 // unset); there is no option to skip verification. Output masks tokens, keys, codes and cookies.
 import assert from "node:assert/strict";
@@ -32,8 +31,6 @@ const gateway = env("SMOKE_GATEWAY");
 const mailbox = env("SMOKE_MAILBOX");
 const base = env("SMOKE_BASE_DOMAIN");
 const domain = env("SMOKE_EMAIL_DOMAIN");
-const altHost = process.env.SMOKE_MCP_ALTERNATE_HOST ?? "";
-const listedOrigin = process.env.SMOKE_MCP_ALLOWED_ORIGIN ?? "";
 const authHost = `auth.${base}`;
 const apiHost = `api.${base}`;
 const mcpHost = `mcp.${base}`;
@@ -117,11 +114,11 @@ async function oauthCode(cookie, clientId, challenge) {
 }
 
 let rpcId = 0;
-function mcp(token, method, params, { host = mcpHost, headers = {} } = {}) {
+function mcp(token, method, params) {
   rpcId += 1;
-  return viaGateway("/mcp", host, { method: "POST", headers: {
+  return viaGateway("/mcp", mcpHost, { method: "POST", headers: {
     accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-11-25",
-    ...(token === null ? {} : { authorization: `Bearer ${token}` }), ...headers,
+    ...(token === null ? {} : { authorization: `Bearer ${token}` }),
   }, body: { jsonrpc: "2.0", id: rpcId, method, params } });
 }
 async function tool(token, name, args) {
@@ -137,7 +134,7 @@ async function queryText(token, workspaceId, sql) {
 }
 
 async function main() {
-  step("MCP ingress: unknown host 421, unlisted Origin 403, token-less 401 challenge");
+  step("MCP ingress: unknown host 421, token-less 401 challenge");
   if (secure) {
     // Unknown SNI: the front has no certificate for it, so verification (or the front) refuses.
     const unknownSni = await viaGateway("/mcp", "mcp.unknown.invalid", { method: "POST", body: {} })
@@ -147,8 +144,6 @@ async function main() {
   // Verified connection to the MCP name, unknown Host: the gateway itself must refuse it.
   const unknownHost = await viaGateway("/mcp", "mcp.unknown.invalid", { method: "POST", body: {}, servername: mcpHost });
   assert.equal(unknownHost.status, 421, unknownHost.text);
-  const unlistedOrigin = await mcp(null, "initialize", {}, { headers: { origin: "https://unlisted.example.org" } });
-  assert.equal(unlistedOrigin.status, 403, unlistedOrigin.text);
   const challenge = await mcp(null, "initialize", {});
   assert.equal(challenge.status, 401, challenge.text);
   assert.equal(challenge.headers["www-authenticate"],
@@ -158,10 +153,6 @@ async function main() {
   const prm = await viaGateway("/.well-known/oauth-protected-resource/mcp", mcpHost);
   assert.equal(prm.json.resource, resource);
   assert.deepEqual(prm.json.authorization_servers, [issuer]);
-  if (altHost !== "") {
-    const altPrm = await viaGateway("/.well-known/oauth-protected-resource", altHost);
-    assert.equal(altPrm.json.resource, `https://${altHost}/mcp`);
-  }
   const asMeta = await auth("/.well-known/oauth-authorization-server");
   assert.equal(asMeta.json.issuer, issuer);
   assert.deepEqual(asMeta.json.code_challenge_methods_supported, ["S256"]);
@@ -259,30 +250,6 @@ async function main() {
   assert.notEqual(afterFirst, before, "schedule advanced");
   assert.equal(afterRetry, afterFirst, "retry did not advance the schedule again");
   assert.match(events, /"reviews":1\b/, events);
-
-  if (altHost !== "") {
-    step("token bound to its host: refused on the alternate MCP host");
-    const cross = await mcp(access, "tools/list", {}, { host: altHost });
-    assert.equal(cross.status, 401, cross.text);
-    assert.equal(cross.headers["www-authenticate"],
-      `Bearer resource_metadata="https://${altHost}/.well-known/oauth-protected-resource/mcp"`);
-  }
-  if (listedOrigin !== "") {
-    step("listed Origin allowed with an exact CORS echo");
-    const allowed = await mcp(access, "tools/list", {}, { headers: { origin: listedOrigin } });
-    assert.equal(allowed.status, 200, allowed.text);
-    assert.equal(allowed.headers["access-control-allow-origin"], listedOrigin);
-  }
-
-  step("per-token concurrency: bounded, excess 429 with Retry-After");
-  const burst = await Promise.all(Array.from({ length: 24 }, () =>
-    mcp(access, "tools/call", { name: "sql_query", arguments: { workspaceId: workspaceA, sql: "SELECT count(*) FROM cards" } })));
-  assert.ok(burst.every((response) => response.status === 200 || response.status === 429));
-  assert.ok(burst.some((response) => response.status === 429), "burst exceeded the per-token limit");
-  for (const response of burst.filter((r) => r.status === 429)) {
-    assert.equal(response.headers["retry-after"], "1");
-    assert.equal(response.json.code, "MCP_CLIENT_CONCURRENCY_LIMIT_REACHED");
-  }
 
   step("refresh rotation: new pair works, old refresh and another client refused");
   const refreshGrant = { grant_type: "refresh_token", refresh_token: tokens.json.refresh_token, client_id: clientId };

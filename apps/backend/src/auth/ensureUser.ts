@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
 import {
+  cardAdditionOnboardingPreferenceColumnsSql,
+  toCardAdditionOnboardingPreferences,
+  type CardAdditionOnboardingPreferenceRow,
+  type CardAdditionOnboardingPreferences,
+} from "../cards/additionOnboarding";
+import {
   applyUserDatabaseScopeInExecutor,
   type DatabaseExecutor,
 } from "../database";
@@ -35,7 +41,7 @@ export type AccountPreferences = Readonly<{
   firstReviewOnboardingCompleted: boolean;
   analyticsConsent: AnalyticsConsentChoice | null;
   productAnalyticsEnabled: boolean | null;
-}>;
+}> & CardAdditionOnboardingPreferences;
 
 export type UserProfile = Readonly<{
   userId: string;
@@ -59,7 +65,7 @@ type UserSettingsRow = Readonly<{
   analytics_consent: AnalyticsConsentChoice | null;
   product_analytics_enabled: boolean | null;
   created_at: Date | string;
-}>;
+}> & CardAdditionOnboardingPreferenceRow;
 
 function toIsoString(value: Date | string): string {
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
@@ -90,10 +96,10 @@ export async function ensureUserProfileInExecutor(
     [
       "SELECT workspace_id, email, locale, review_reaction_animations_enabled, analytics_consent,",
       "product_analytics_enabled, accent_color, theme, follow_system_appearance,",
-      "first_review_onboarding_completed, created_at",
-      "FROM org.user_settings",
-      "WHERE user_id = $1",
-      "FOR UPDATE",
+      `first_review_onboarding_completed, ${cardAdditionOnboardingPreferenceColumnsSql}, created_at`,
+      "FROM org.user_settings AS settings JOIN org.card_addition_onboarding AS state USING (user_id)",
+      "WHERE settings.user_id = $1",
+      "FOR UPDATE OF settings",
     ].join(" "),
     [userId],
   );
@@ -121,6 +127,7 @@ export async function ensureUserProfileInExecutor(
       followSystemAppearance: settings.follow_system_appearance,
       reviewReactionAnimationsEnabled: settings.review_reaction_animations_enabled,
       firstReviewOnboardingCompleted: settings.first_review_onboarding_completed,
+      ...toCardAdditionOnboardingPreferences(settings),
       analyticsConsent: settings.analytics_consent,
       productAnalyticsEnabled: settings.product_analytics_enabled,
     },

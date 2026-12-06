@@ -644,6 +644,9 @@
     <string name="settings_post_auth_choose_workspace_body">Escolha um espaço de trabalho associado para abrir neste dispositivo Android ou crie um novo.</string>
     <string name="settings_post_auth_choose_guest_workspace_body">Escolha o espaço de trabalho associado que deve receber esta sessão de IA em modo de convidado ou crie um novo.</string>
     <string name="settings_post_auth_guest_workspace_unavailable">Esse espaço de trabalho já não está disponível. Os seus dados de convidado continuam aqui. Escolha outro espaço de trabalho ou crie um novo.</string>
+    <string name="settings_post_auth_bound_keep_local_workspace">O seu espaço de trabalho original na nuvem está indisponível. Pode continuar a estudar e a editar os cartões neste dispositivo.</string>
+    <string name="settings_post_auth_bound_account_deleted">A sua conta na nuvem foi eliminada. Os seus cartões continuam neste dispositivo. Inicie sessão para associar uma conta na nuvem.</string>
+    <string name="settings_post_auth_open_local_cards">Abrir cartões locais</string>
     <string name="settings_post_auth_refreshing_workspaces">A atualizar os espaços de trabalho…</string>
     <string name="settings_post_auth_refresh_workspaces_failed">Não foi possível atualizar os seus espaços de trabalho. Tente novamente para escolher para onde mover os seus dados de convidado.</string>
     <string name="settings_post_auth_current_workspace_suffix">%1$s (atual)</string>
@@ -825,6 +828,10 @@
     <string name="settings_first_review_onboarding_save_failed">A revisão foi guardada, mas não foi possível guardar a definição do guia neste dispositivo.</string>
     <string name="settings_first_review_onboarding_local_save_failed">Não foi possível guardar a definição do guia neste dispositivo. Tente novamente.</string>
     <string name="settings_first_review_onboarding_update_failed">Não foi possível atualizar a definição do guia. Uma alteração feita offline fica guardada neste dispositivo e é sincronizada quando houver ligação.</string>
+    <string name="settings_first_card_addition_title">Guia do primeiro cartão</string>
+    <string name="settings_first_card_addition_completed">Guia do primeiro cartão concluído</string>
+    <string name="settings_first_card_addition_body">Desative esta opção para voltar a ver o guia quando não houver cartões para rever.</string>
+    <string name="settings_first_card_addition_update_failed">Não foi possível guardar a definição do guia do primeiro cartão. Tente novamente.</string>
 
     <string name="settings_deck_editor_save_rules_before_reset">Guarde as alterações ao filtro antes de repor o progresso de estudo.</string>
     <string name="settings_tag_detail_total">Total</string>

@@ -14,6 +14,11 @@ import {
   abortMultipartMediaAssetUpload,
   completeMultipartMediaAssetUpload,
 } from "../../storage";
+import { getMediaAssetsStorageProfile } from "../../storage/config";
+import {
+  createCompletedPartsManifest,
+  digestCompletedPartsManifest,
+} from "../../storage/multipart/completedPartsManifest";
 import type {
   CompleteMediaAssetUploadPartInput,
   MediaAssetUploadSession,
@@ -298,6 +303,7 @@ async function resolveRecoveredMultipartAttempt(
   userId: string,
   session: MediaAssetUploadSession,
   attemptInput: MultipartMediaBlobWriterAttemptInput,
+  completedPartsManifest: string | undefined,
   writerLeaseTargetAtMs: number,
   observationScope: BackendObservationScope,
   requestDeadline: MultipartCompletionRequestDeadline,
@@ -318,6 +324,7 @@ async function resolveRecoveredMultipartAttempt(
           writerLeaseTargetAtMs,
           writerLeaseTargetAtMs,
           requestDeadline.signal,
+          completedPartsManifest,
         ),
       writerLeaseTargetAtMs - 1,
       requestDeadline,
@@ -485,11 +492,15 @@ export async function completeMultipartUploadSessionAtApplicationBoundary(
     assertMediaAssetUploadSessionCompletionPartsMatch(session, parts);
   }
 
+  const manifest = createCompletedPartsManifest(parts);
+  const completedPartsManifest = getMediaAssetsStorageProfile() === "rustfs"
+    ? manifest
+    : undefined;
   const attemptInput = toMultipartAttemptInput(
     attemptToken,
     userId,
     session,
-    parts,
+    digestCompletedPartsManifest(manifest),
   );
   let attempt: Awaited<
     ReturnType<
@@ -504,6 +515,7 @@ export async function completeMultipartUploadSessionAtApplicationBoundary(
           writerLeaseTargetAtMs,
           operationDeadline.deadlineAtMs,
           operationDeadline.signal,
+          completedPartsManifest,
         ),
     );
   } catch (error) {
@@ -522,6 +534,7 @@ export async function completeMultipartUploadSessionAtApplicationBoundary(
         userId,
         session,
         attemptInput,
+        completedPartsManifest,
         writerLeaseTargetAtMs,
         observationScope,
         requestDeadline,

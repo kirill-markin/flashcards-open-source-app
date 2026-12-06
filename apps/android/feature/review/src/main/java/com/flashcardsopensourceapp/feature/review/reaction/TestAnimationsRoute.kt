@@ -201,7 +201,7 @@ private fun TestAnimationRatingCard(
                 supportingText = supportingText
             )
             ListItem(
-                headlineContent = {
+                content = {
                     Text(
                         text = entry.variant.debugIdentifier,
                         style = MaterialTheme.typography.bodyLarge

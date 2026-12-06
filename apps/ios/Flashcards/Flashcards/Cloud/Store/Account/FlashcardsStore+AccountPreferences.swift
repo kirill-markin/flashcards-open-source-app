@@ -90,6 +90,71 @@ extension FlashcardsStore {
         }
     }
 
+    func updateFirstCardAdditionOnboardingCompleted(completed: Bool) async throws {
+        try self.assertLocalOutboxMutationAllowedDuringPendingGuestUpgrade()
+        let database = try requireLocalDatabase(database: self.database)
+        if self.canPersistAccountPreferences == false {
+            try database.core.inTransaction {
+                try database.storeOfflineFirstCardAdditionOnboardingSettings(completed: completed)
+            }
+            self.reloadFirstCardAdditionOnboardingReportingFailure()
+            return
+        }
+        guard self.serverSupportsFirstCardAdditionOnboarding == true,
+              let identity = self.currentAccountPreferencesIdentity() else {
+            throw LocalStoreError.uninitialized("First card addition onboarding preference is unavailable for this account")
+        }
+        let outcome = AccountPreferencesUpdateOutcome()
+        await self.serializedAccountPreferencesUpdate {
+            do {
+                guard self.currentAccountPreferencesIdentity() == identity, self.database === database else {
+                    throw CancellationError()
+                }
+                try self.assertLocalOutboxMutationAllowedDuringPendingGuestUpgrade()
+                let generation = self.accountPreferencesRefreshGeneration
+                let state = try database.loadFirstCardAdditionOnboarding()
+                guard state.ownerUserId == identity.userId, state.serverSupportsPreference == true else {
+                    throw CancellationError()
+                }
+                // A failed or interrupted reply can leave the cloud decision committed.
+                try database.recordFirstCardAdditionOnboardingRefresh(userId: identity.userId)
+                let result = try await self.updateCloudAccountPreferences(
+                    patch: AccountPreferencesPatchRequest(firstCardAdditionOnboardingCompleted: completed),
+                    validateResolvedSession: { session in
+                        let resolvedIdentity = AccountPreferencesIdentity(
+                            userId: session.userId, configurationMode: session.configurationMode,
+                            apiBaseUrl: session.apiBaseUrl
+                        )
+                        guard resolvedIdentity == identity, self.currentAccountPreferencesIdentity() == identity else {
+                            throw CancellationError()
+                        }
+                    }
+                )
+                guard self.accountPreferencesRefreshGeneration == generation,
+                      self.currentAccountPreferencesIdentity() == identity, self.database === database else {
+                    throw CancellationError()
+                }
+                guard result.preferences.firstCardAdditionOnboarding.completed == completed else {
+                    throw LocalStoreError.validation("Server did not store the first card addition onboarding preference")
+                }
+                guard let snapshot = result.preferences.firstCardAdditionOnboardingSnapshot else {
+                    throw LocalStoreError.validation("First card addition onboarding response is missing its snapshot")
+                }
+                try database.storeCloudFirstCardAdditionOnboardingSettings(
+                    preferences: result.preferences.firstCardAdditionOnboarding, previousState: state, snapshot: snapshot
+                )
+                self.applyCloudAccountPreferences(preferences: result.preferences, identity: identity)
+                self.reloadFirstCardAdditionOnboardingReportingFailure()
+            } catch {
+                outcome.failure = error
+            }
+        }
+        self.triggerCloudAccountContextRefreshIfActive(surfacesGlobalErrorMessage: false)
+        if let failure = outcome.failure {
+            throw failure
+        }
+    }
+
     func refreshCloudAccountContextIfActive() async throws {
         guard self.isAccountPreferencesUpdateInFlight == false else {
             return
@@ -106,6 +171,8 @@ extension FlashcardsStore {
             return
         }
         let refreshGeneration = self.accountPreferencesRefreshGeneration
+        let serverRevision = self.cloudServerIdentityRevision
+        let installationId = self.cloudSettings?.installationId
         let refreshIdentity = AccountPreferencesIdentity(
             userId: session.userId,
             configurationMode: session.configurationMode,
@@ -117,6 +184,8 @@ extension FlashcardsStore {
             apiBaseUrl: session.apiBaseUrl,
             authorizationHeader: session.authorizationHeaderValue
         )
+        guard self.cloudServerIdentityRevision == serverRevision,
+              self.cloudSettings?.installationId == installationId else { return }
         if let reviewPrompts = accountContext.reviewPrompts {
             self.applyRemoteReviewPromptConfig(json: reviewPrompts)
         }
@@ -689,6 +758,9 @@ extension FlashcardsStore {
         }
 
         self.isAccountPreferencesUpdateInFlight = false
+        if let session = self.cloudRuntime.activeCloudSession() {
+            self.retryPendingFirstCardAdditionOnboardingRefresh(session: session)
+        }
     }
 
     /**
@@ -740,7 +812,8 @@ extension FlashcardsStore {
                 accentColor: previousPreferences.accentColor,
                 theme: previousPreferences.theme,
                 followSystemAppearance: previousPreferences.followSystemAppearance,
-                firstReviewOnboardingCompleted: previousPreferences.firstReviewOnboardingCompleted
+                firstReviewOnboardingCompleted: previousPreferences.firstReviewOnboardingCompleted,
+                firstCardAdditionOnboarding: previousPreferences.firstCardAdditionOnboarding
             )
             self.accountPreferences.firstReviewOnboardingSnapshotGeneration = previousPreferences.firstReviewOnboardingSnapshotGeneration
 
@@ -825,7 +898,8 @@ extension FlashcardsStore {
                 accentColor: previousPreferences.accentColor,
                 theme: theme,
                 followSystemAppearance: followSystemAppearance,
-                firstReviewOnboardingCompleted: previousPreferences.firstReviewOnboardingCompleted
+                firstReviewOnboardingCompleted: previousPreferences.firstReviewOnboardingCompleted,
+                firstCardAdditionOnboarding: previousPreferences.firstCardAdditionOnboarding
             )
             self.accountPreferences.firstReviewOnboardingSnapshotGeneration = previousPreferences.firstReviewOnboardingSnapshotGeneration
 
@@ -1007,6 +1081,7 @@ extension FlashcardsStore {
 
     func reloadCachedAccountPreferencesForCurrentIdentity() {
         self.reloadFirstReviewOnboardingReportingFailure()
+        self.reloadFirstCardAdditionOnboardingReportingFailure()
         let previousIdentityKey = self.accountPreferencesIdentityKey
         guard let identity = self.currentAccountPreferencesIdentity() else {
             self.accountPreferencesIdentityKey = nil
@@ -1033,6 +1108,8 @@ extension FlashcardsStore {
         ProductAnalyticsPreference.clearIdentityBindingForCloudIdentityReset(userDefaults: self.userDefaults)
         self.applyStoredProductAnalyticsPreference()
         self.accountPreferencesIdentityKey = nil
+        self.firstCardAdditionOnboardingCompleted = nil
+        self.serverSupportsFirstCardAdditionOnboarding = nil
         self.pendingAccentColor = nil
         self.accountPreferencesRefreshGeneration += 1
         self.isAccountPreferencesUpdateInFlight = false
@@ -1142,10 +1219,6 @@ extension FlashcardsStore {
     }
 
     private func linkedCloudSessionForAccountContextRefresh() async throws -> CloudLinkedSession {
-        if try self.markLinkedCredentialRecoveryForMissingCredentialsIfNeeded(detectedAt: Date()) {
-            try self.throwIfCloudCredentialRecoveryRequired()
-        }
-
         return try await self.withStoredAuthenticatedCredentials { credentials, configuration in
             let cloudSettings = try requireCloudSettings(cloudSettings: self.cloudSettings)
             guard cloudSettings.cloudState == .linked else {
@@ -1173,7 +1246,8 @@ extension FlashcardsStore {
     }
 
     private func guestCloudSessionForAccountContextRefresh() throws -> CloudLinkedSession {
-        if try self.markCloudCredentialRecoveryForMissingPersistedCredentialsIfNeeded(detectedAt: Date()) {
+        let cloudSettings = try requireCloudSettings(cloudSettings: self.cloudSettings)
+        if try self.markGuestCredentialRecoveryForMissingSessionIfNeeded(cloudSettings: cloudSettings, detectedAt: Date()) {
             try self.throwIfCloudCredentialRecoveryRequired()
         }
         guard let storedGuestSession = try self.loadUsableGuestSessionForCurrentConfiguration() else {
@@ -1292,6 +1366,7 @@ extension FlashcardsStore {
     ) {
         let identityKey = identity.storageKey
         self.adoptServerFirstReviewOnboarding(preferences: preferences, userId: identity.userId)
+        self.adoptServerFirstCardAdditionOnboarding(preferences: preferences, userId: identity.userId)
         self.accountPreferences = preferences
         self.accountPreferencesIdentityKey = identityKey
         self.cacheAccountPreferences(preferences: preferences, identityKey: identityKey)

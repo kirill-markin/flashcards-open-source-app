@@ -1,7 +1,7 @@
 /**
  * The person's own OpenAI API key, accepted on `POST /chat` and `POST /chat/transcriptions` only and never
- * stored: not in Postgres, logs, or Sentry. It reaches the chat worker only inside the asynchronous
- * invoke payload (`./worker/invoke.ts`).
+ * logged or stored by the backend. Standalone keeps it in process memory; hosted chat passes it in the
+ * Lambda invocation (`./worker/invoke.ts`).
  */
 import { inspect } from "node:util";
 import { HttpError } from "../shared/errors";
@@ -16,14 +16,26 @@ const redactedUserOpenAIApiKey = "[redacted]";
  */
 export class UserOpenAIApiKey {
   readonly #value: string;
+  readonly #redactionForms: ReadonlyArray<string>;
 
   constructor(value: string) {
     this.#value = value;
+    const escaped = JSON.stringify(value).slice(1, -1);
+    this.#redactionForms = [...new Set([JSON.stringify(escaped).slice(1, -1), escaped, value])];
   }
 
   /** Called only where an OpenAI client is built and where the worker invoke payload is serialized. */
   revealRawValue(): string {
     return this.#value;
+  }
+
+  redactFrom(text: string): string {
+    if (this.#value === "") return text;
+    const redacted = this.#redactionForms.reduce(
+      (result, form) => result.replaceAll(form, redactedUserOpenAIApiKey),
+      text,
+    );
+    return this.#redactionForms.some((form) => redacted.includes(form)) ? "" : redacted;
   }
 
   toJSON(): string {

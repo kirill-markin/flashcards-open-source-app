@@ -62,13 +62,18 @@ extension LocalDatabase {
         remoteWorkspaceIsEmpty: Bool
     ) throws {
         if localWorkspaceId == linkedSession.workspaceId {
-            try self.updateCloudSettings(
-                cloudState: .linked,
-                linkedUserId: linkedSession.userId,
-                linkedWorkspaceId: linkedSession.workspaceId,
-                activeWorkspaceId: linkedSession.workspaceId,
-                linkedEmail: linkedSession.email
-            )
+            try self.core.inTransaction {
+                if remoteWorkspaceIsEmpty || linkedSession.authorization.isGuest {
+                    try self.bindLocalFirstCardAdditionOnboardingToCloudOwner(session: linkedSession)
+                }
+                try self.updateCloudSettings(
+                    cloudState: linkedSession.authorization.isGuest ? .guest : .linked,
+                    linkedUserId: linkedSession.userId,
+                    linkedWorkspaceId: linkedSession.workspaceId,
+                    activeWorkspaceId: linkedSession.workspaceId,
+                    linkedEmail: linkedSession.email
+                )
+            }
             return
         }
 
@@ -87,10 +92,13 @@ extension LocalDatabase {
                 )
             }
 
+            if remoteWorkspaceIsEmpty || linkedSession.authorization.isGuest {
+                try self.bindLocalFirstCardAdditionOnboardingToCloudOwner(session: linkedSession)
+            }
             try shellStore.deleteOtherWorkspaces(exceptWorkspaceId: linkedSession.workspaceId)
             try shellStore.assertSingleWorkspaceInvariant(expectedWorkspaceId: linkedSession.workspaceId)
             try self.workspaceSettingsStore.updateCloudSettings(
-                cloudState: .linked,
+                cloudState: linkedSession.authorization.isGuest ? .guest : .linked,
                 linkedUserId: linkedSession.userId,
                 linkedWorkspaceId: linkedSession.workspaceId,
                 activeWorkspaceId: linkedSession.workspaceId,
@@ -139,6 +147,8 @@ extension LocalDatabase {
                 activeWorkspaceId: workspace.workspaceId,
                 linkedEmail: linkedSession.email
             )
+            _ = try self.loadFirstCardAdditionOnboarding()
+            try self.recordFirstCardAdditionOnboardingRefresh(userId: linkedSession.userId)
         }
     }
 

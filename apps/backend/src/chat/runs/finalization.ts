@@ -2,6 +2,8 @@ import type {
   DatabaseExecutor,
   WorkspaceDatabaseScope,
 } from "../../database";
+import { hasOperatorOpenAIApiKey, isStandaloneDeployment, readStandaloneAiFunding } from "../../deployment/standalone";
+import { readStandaloneChatRunFundingWithExecutor } from "./standaloneDispatch";
 import { finalizePendingToolCallContent } from "../history";
 import type { PersistedChatMessageItem } from "../store";
 import type { ChatSessionRow } from "../store/repository";
@@ -176,12 +178,14 @@ export function getStaleChatSessionRunId(session: ChatSessionRow, now: number): 
 }
 
 /**
- * Repairs a run only after its heartbeat is stale enough that no worker is expected to still own it.
+ * The caller holds the session lock, so the active run and its session heartbeat cannot change
+ * while recovery locks and checks the run.
  */
 export async function recoverStaleRunWithExecutor(
   executor: DatabaseExecutor,
   scope: WorkspaceDatabaseScope,
   session: ChatSessionRow,
+  purpose: "reconnect" | "replace" | "archive",
 ): Promise<boolean> {
   const staleRunId = getStaleChatSessionRunId(session, Date.now());
   if (staleRunId === null) {
@@ -189,6 +193,13 @@ export async function recoverStaleRunWithExecutor(
   }
 
   const run = await selectChatRunForUpdateWithExecutor(executor, scope, staleRunId);
+
+  if (isStandaloneDeployment() && purpose !== "archive" && run?.status === "queued" && run.started_at === null
+    && readStandaloneAiFunding() === "operator" && hasOperatorOpenAIApiKey()
+    && await readStandaloneChatRunFundingWithExecutor(executor, staleRunId) === "operator") {
+    return false;
+  }
+
   if (run === null || (run.status !== "queued" && run.status !== "running")) {
     await updateChatSessionRunStateWithExecutor(executor, scope, session.session_id, "interrupted", null, null);
     await clearActiveChatComposerSuggestionGenerationWithExecutor(

@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "Filtypen stöds inte";
 "ai.error.attachmentUnsupported.message" = "Den här filtypen stöds inte i AI-chatten. Ta bort filen eller spara den som PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC eller en bild och försök igen.";
 "ai.error.limitReached" = "Din AI-gräns för den här månaden är förbrukad. Den återställs i början av nästa månad.";
+"ai.error.standaloneGuestChat.unavailable" = "Den här servern bekostar inte AI-chatten för den här gästsessionen. Fråga serveroperatören om gäståtkomst.";
+"ai.error.standaloneGuestChat.dailyLimit" = "Gästerna har förbrukat dagens gemensamma kvot för AI-chatt. Försök igen efter midnatt UTC.";
+"ai.error.standaloneGuestChat.textOnly" = "Servern betalar bara för gästchatt med ren text. Ta bort bilagorna och försök igen. Om chatten redan innehåller bilagor kan du starta en ny chatt med bara text.";
+"ai.error.standaloneGuestChat.signIn" = "Du kan också logga in för att använda serverns AI-chatt.";
 "ai.error.summary.couldNotContinue" = "AI-svaret kunde inte fortsätta";
 "ai.error.summary.invalidResponse" = "Ett ogiltigt AI-svar togs emot";
 "ai.error.summary.configuration" = "Fel i AI-konfigurationen";
@@ -1086,4 +1090,6 @@
 
 "settings.firstReviewOnboarding.title" = "Introduktion till första repetitionen klar";
 "settings.firstReviewOnboarding.note" = "Stäng av för att se guiden igen när du repeterar ett kort.";
+"settings.firstCardAdditionOnboarding.title" = "Guiden för att skapa det första kortet är klar";
+"settings.firstCardAdditionOnboarding.note" = "Stäng av för att se guiden igen när det inte finns några kort att repetera.";
 "settings.subscription.allowanceReset" = "Din kvot för AI-meddelanden återställs den första dagen i varje månad kl. 00.00 UTC.";

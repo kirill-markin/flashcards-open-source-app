@@ -1060,12 +1060,13 @@ h2 {
   font-weight: 800;
 }
 
-.filter-button:disabled {
+.filter-button:disabled,
+.filter-button[aria-disabled="true"] {
   cursor: wait;
   opacity: 0.62;
 }
 
-.filter-button:not(:disabled):hover {
+.filter-button:not(:disabled, [aria-disabled="true"]):hover {
   border-color: rgba(255, 255, 255, 0.24);
   transform: translateY(-1px);
 }
@@ -1084,7 +1085,8 @@ h2 {
 .ai-usage-mode-selected,
 .ai-usage-mode-selected:not(:disabled):hover,
 .study-depth-mode-selected,
-.study-depth-mode-selected:not(:disabled):hover {
+.study-depth-mode-selected:not(:disabled):hover,
+.payment-chart-views .filter-button[aria-pressed="true"] {
   border-color: var(--accent-strong);
   background: var(--accent);
 }
@@ -1503,6 +1505,20 @@ h2 {
   font-size: 13px;
 }
 
+.chart-notes-key-expandable {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.chart-notes-key-expandable summary {
+  cursor: pointer;
+}
+
+.chart-notes-key-expandable details p {
+  margin: 4px 0 0;
+}
+
 /* Sized by an inline `aspect-ratio` equal to the chart's viewBox, the ratio its full-width `<svg>`
    renders at, so a loading placeholder and a ready chart are the same height at every width. */
 .chart-area {
@@ -1620,6 +1636,20 @@ h2 {
 
 .level-1-metrics-grid ul.activity-coverage-note {
   padding-left: 18px;
+}
+
+.payment-chart-views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 20px;
+}
+
+.first-launch-update-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
 }
 
 /* A Level 1 section's Details button sits at the right end of its heading row. */
@@ -1835,6 +1865,19 @@ h2 {
   fill-opacity: 0.4;
 }
 
+.report-comparison-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  color: var(--muted);
+}
+
+.report-bucket-tooltip-range + .report-bucket-tooltip-range {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid currentColor;
+}
+
 .chart-zero-line {
   stroke: var(--muted-soft);
   stroke-width: 1;
@@ -1924,6 +1967,78 @@ h2 {
 
 .payment-tooltip-table th:first-child {
   text-align: left;
+}
+
+.chart-action-hint {
+  margin: 8px 18px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.activity-chart-hit[role="button"] {
+  cursor: pointer;
+}
+
+.bucket-comparison-dialog {
+  width: min(460px, calc(100vw - 36px));
+  max-height: calc(100dvh - 36px);
+  padding: 16px;
+  border: 1px solid var(--panel-border);
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--text);
+}
+
+.bucket-comparison-dialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
+}
+
+.bucket-comparison-dialog::backdrop {
+  background: rgb(0 0 0 / 60%);
+}
+
+.bucket-comparison-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.bucket-comparison-dialog-header h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.bucket-comparison-dialog-body {
+  overflow: auto;
+  padding: 0 2px 6px;
+}
+
+.bucket-comparison-dialog-body:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+
+.tooltip:has(.payment-comparison-tooltip) {
+  min-width: min(220px, calc(100vw - 36px));
+  max-width: min(320px, calc(100vw - 36px));
+  max-height: calc(100dvh - 36px);
+  overflow: hidden;
+}
+
+.payment-comparison-table {
+  margin-top: 0;
+}
+
+.payment-comparison-table thead th {
+  vertical-align: top;
+}
+
+.payment-comparison-table thead th span {
+  display: block;
+  font-weight: normal;
 }
 
 /* A group's colour beside its name in a paired funnel comparison's tooltip row. */

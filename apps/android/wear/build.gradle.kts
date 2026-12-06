@@ -53,7 +53,9 @@ if (isWearReleaseTaskRequested) {
 
 android {
     namespace = "com.flashcardsopensourceapp.wear"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         // The Wearable Data Layer only connects apps that share the application id and signing key.

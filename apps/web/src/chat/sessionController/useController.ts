@@ -48,6 +48,7 @@ export function useChatSessionController(
     isRemoteReady,
     uiLocale,
     onToolRunPostSyncRequested,
+    onPossibleCardAddition,
     uiMessages,
   } = params;
   const controllerIdRef = useRef<string>(createChatControllerDebugId());
@@ -94,6 +95,7 @@ export function useChatSessionController(
     dispatch,
     history,
     onToolRunPostSyncRequested,
+    onPossibleCardAddition,
     initialLastSnapshotUpdatedAt: initialWarmStartSnapshot !== null && initialWarmStartSnapshotIsStale === false
       ? initialWarmStartSnapshot.updatedAt
       : null,

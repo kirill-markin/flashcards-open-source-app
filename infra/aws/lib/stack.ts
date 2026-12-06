@@ -171,6 +171,7 @@ function validateBackendSentryContext(context: BackendSentryContextInput): Backe
 
 export class FlashcardsOpenSourceAppStack extends cdk.Stack {
   readonly monitoringInputs: MonitoringProps;
+  readonly authStageArn: string;
 
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
     super(scope, id, props);
@@ -567,6 +568,7 @@ export class FlashcardsOpenSourceAppStack extends cdk.Stack {
       userPoolClientId: authResult.userPoolClient.userPoolClientId,
       ...sentryContext,
     });
+    this.authStageArn = authApi.restApi.deploymentStage.stageArn;
     const mcpApi = mcpGateway(this, {
       vpc: net.vpc,
       lambdaSg: net.lambdaSg,
@@ -639,6 +641,8 @@ export class FlashcardsOpenSourceAppStack extends cdk.Stack {
       globalMetricsVisible,
       globalMetricsSnapshotBucket: globalMetricsResult.snapshotBucket,
       globalMetricsSnapshotObjectKey: globalMetricsResult.snapshotObjectKey,
+      levelOneDashboardObjectKey: globalMetricsResult.levelOneDashboardObjectKey,
+      adminFirstLaunchSnapshotObjectKey: globalMetricsResult.adminFirstLaunchSnapshotObjectKey,
       mediaAssetsBucket: mediaAssetsResult.bucket,
       catalogDumpFunction: catalogDumpResult.dumpFunction,
       catalogDumpArtifact: {
@@ -778,6 +782,7 @@ export class FlashcardsOpenSourceAppStack extends cdk.Stack {
 
     outputs(this, {
       baseDomain,
+      publishedApiOrigin: apiBaseUrl ?? `https://api.${baseDomain}`,
       db: dbResult.db,
       dbOwnerSecret: dbResult.dbOwnerSecret,
       backendDbSecret: dbResult.backendDbSecret,

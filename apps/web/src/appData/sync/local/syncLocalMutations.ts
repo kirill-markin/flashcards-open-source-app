@@ -61,6 +61,7 @@ export type CreateCardLocallyInput = Readonly<{
   workspaceId: string;
   input: CreateCardInput;
   clientUpdatedAt: string;
+  userId?: string;
 }>;
 
 export type CreateDeckLocallyInput = Readonly<{
@@ -152,10 +153,15 @@ async function createCardWithMetadataLocally(
   indexedDbOpenRecoveryState.throwIfFailed();
   const normalizedInput = normalizeCreateCardInput(input.input);
   const operationId = createBrowserUuidV4();
-  const installationId = await runRecoveryGuardedSyncLocalOperation(
-    loadRequiredCloudInstallationId,
+  const cloud = await runRecoveryGuardedSyncLocalOperation(
+    loadCloudSettings,
     indexedDbOpenRecoveryState,
   );
+  const installationId = requireCloudInstallationId(cloud);
+  const userId = metadata.creationKind === "user_added" ? input.userId : undefined;
+  if (userId !== undefined && cloud?.linkedUserId !== userId) {
+    throw new Error("Card creation requires the current local workspace owner.");
+  }
   const nextCard = { ...buildInitialCard(normalizedInput, input.clientUpdatedAt, installationId, operationId), metadata };
   const didChangeReviewSchedule = doesCardMutationAffectReviewSchedule(null, nextCard);
   const nextOutboxRecord: PersistedOutboxRecord = {
@@ -164,13 +170,15 @@ async function createCardWithMetadataLocally(
     createdAt: input.clientUpdatedAt,
     attemptCount: 0,
     lastError: "",
+    ...(userId === undefined ? {} : { cardAdditionUserId: userId }),
     affectsReviewSchedule: didChangeReviewSchedule,
     wasReviewEligible: false,
     operation: buildCardUpsertOperation(nextCard, nextCard.status),
   };
 
   await runRecoveryGuardedSyncLocalOperation(
-    () => putCardWithOutboxRecord(nextCard, nextOutboxRecord),
+    () => putCardWithOutboxRecord(nextCard, nextOutboxRecord,
+      userId === undefined ? undefined : { userId, installationId }),
     indexedDbOpenRecoveryState,
   );
   return {
@@ -446,7 +454,7 @@ function buildLocalReview(
 export async function submitReviewLocally(
   input: SubmitReviewLocallyInput,
   indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState,
-): Promise<LocalCardMutationResult> {
+): Promise<LocalCardMutationResult & Readonly<{ localReviewSequence: number }>> {
   const [schedulerSettings, cloudSettings] = await Promise.all([
     runRecoveryGuardedSyncLocalOperation(
       () => loadWorkspaceSettings(input.workspaceId),
@@ -468,6 +476,7 @@ export async function submitReviewLocally(
   );
   return {
     card: review.card,
+    localReviewSequence: review.localReviewSequence,
     didChangeProgressHistory: true,
     didChangeReviewSchedule: review.cardOutboxRecord.affectsReviewSchedule,
   };

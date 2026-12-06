@@ -437,7 +437,8 @@ class CloudGuestSessionCoordinatorTest {
                 completion = CloudGuestUpgradeCompletion(
                     workspace = linkedWorkspace,
                     reconciliation = null
-                )
+                ),
+                boundCloudLink = null
             )
         )
         environment.cloudPreferencesStore.saveCloudCredentialRecoveryState(
@@ -540,7 +541,8 @@ class CloudGuestSessionCoordinatorTest {
                 completion = CloudGuestUpgradeCompletion(
                     workspace = linkedWorkspace,
                     reconciliation = null
-                )
+                ),
+                boundCloudLink = null
             )
         )
         val switchedWorkspace = environment.createSyncLocalStore().migrateLocalShellToLinkedWorkspace(
@@ -637,7 +639,8 @@ class CloudGuestSessionCoordinatorTest {
                 completion = CloudGuestUpgradeCompletion(
                     workspace = linkedWorkspace,
                     reconciliation = null
-                )
+                ),
+                boundCloudLink = null
             )
         )
         environment.cloudPreferencesStore.saveCloudCredentialRecoveryState(

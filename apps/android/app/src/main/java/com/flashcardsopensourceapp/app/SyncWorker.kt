@@ -16,14 +16,14 @@ class SyncWorker(
 
         return try {
             application.appGraph.syncRepository.scheduleSync()
-            runCatching {
+            val _ = runCatching {
                 application.appGraph.syncFailureAnalyticsReporter.reportSuccess()
             }
             Result.success()
         } catch (error: Exception) {
             // WorkManager retries this worker on its own backoff, so the report is gated on the
             // transition into failure: one event per failure episode, not one per attempt.
-            runCatching {
+            val _ = runCatching {
                 application.appGraph.syncFailureAnalyticsReporter.reportFailure(
                     reason = analyticsSyncFailureReason(error = error)
                 )

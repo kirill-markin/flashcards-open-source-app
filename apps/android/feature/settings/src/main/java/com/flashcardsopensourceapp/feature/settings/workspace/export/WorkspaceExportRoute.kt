@@ -753,7 +753,7 @@ private fun WorkspaceAnkiExportAdvancedCard(
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         ListItem(
-            headlineContent = { Text(stringResource(R.string.settings_section_advanced)) },
+            content = { Text(stringResource(R.string.settings_section_advanced)) },
             trailingContent = {
                 Icon(
                     imageVector = if (isExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
@@ -779,7 +779,7 @@ private fun WorkspaceAnkiExportAdvancedCard(
         )
         if (isExpanded) {
             ListItem(
-                headlineContent = { Text(stringResource(R.string.settings_export_anki_include_study_progress)) },
+                content = { Text(stringResource(R.string.settings_export_anki_include_study_progress)) },
                 supportingContent = { Text(stringResource(R.string.settings_export_anki_include_study_progress_body)) },
                 trailingContent = {
                     Switch(
@@ -811,7 +811,7 @@ private fun ToggleListItem(
     onCheckedChange: (Boolean) -> Unit
 ) {
     ListItem(
-        headlineContent = {
+        content = {
             Text(title)
         },
         supportingContent = {
@@ -837,7 +837,7 @@ private fun MetadataListItem(
     value: String
 ) {
     ListItem(
-        headlineContent = {
+        content = {
             Text(label)
         },
         supportingContent = {

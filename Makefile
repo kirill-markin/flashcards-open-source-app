@@ -71,22 +71,24 @@ local-app:
 #   infra/selfhost/compose.sh, which holds the binding guards; works from any directory:
 #   make -f <checkout>/Makefile selfhost-help INSTANCE=/opt/docker/containers/nibomo
 # SELFHOST_SMOKE=1: the disposable CI smoke project, run from the repository root.
-SELFHOST_CHECKOUT := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
+# Keep the root Makefile pathname intact when its checkout directory contains spaces.
+SELFHOST_CHECKOUT := $(shell file='$(subst ','"'"',$(MAKEFILE_LIST))'; \
+  while [ ! -f "$$file" ] && [ "$$file" != "$${file\#* }" ]; do file=$${file\#* }; done; \
+  CDPATH= cd "$$(dirname "$$file")" && pwd -P)
 SELFHOST_TARGETS := selfhost-help selfhost-setup selfhost-check selfhost-up selfhost-status selfhost-logs \
 	selfhost-down selfhost-smoke
 .PHONY: $(SELFHOST_TARGETS)
 
 ifeq ($(SELFHOST_SMOKE),1)
 SELFHOST_DIR = infra/selfhost
-else
-SELFHOST_DIR = $(SELFHOST_CHECKOUT)/infra/selfhost
-endif
 SELFHOST_COMPOSE = --project-name $(SELFHOST_PROJECT) --env-file $(SELFHOST_DIR)/env.example -f $(SELFHOST_DIR)/compose.yml
 # Shell settings Compose would prefer over the .env.
 SELFHOST_UNSET = -u COMPOSE_PROFILES -u COMPOSE_FILE -u COMPOSE_PROJECT_NAME -u NIBOMO_INSTANCE_DIR \
-	-u NIBOMO_GATEWAY_BIND -u NIBOMO_GATEWAY_HTTP_PORT -u NIBOMO_GATEWAY_PORT
+	-u NIBOMO_GATEWAY_BIND -u NIBOMO_GATEWAY_HTTP_PORT -u NIBOMO_GATEWAY_PORT -u NIBOMO_AI_PROVIDER \
+	-u NIBOMO_STANDALONE_GUEST_CHAT_ENABLED -u NIBOMO_STANDALONE_GUEST_CHAT_MONTHLY_MESSAGES \
+	-u NIBOMO_STANDALONE_GUEST_CHAT_SHARED_DAILY_MESSAGES \
+	-u NIBOMO_MCP_CARD_IMAGES_ENABLED -u NIBOMO_CARD_IMAGE_DAILY_GENERATION_LIMIT -u NIBOMO_CARD_IMAGE_MONTHLY_GENERATION_LIMIT
 
-ifeq ($(SELFHOST_SMOKE),1)
 override SELFHOST_PROJECT := nibomo-selfhost-smoke
 SELFHOST_COMPOSE += -f $(SELFHOST_DIR)/compose.smoke.yml
 SELFHOST_COMMAND = env $(SELFHOST_UNSET) -u OPENAI_BASE_URL -u OPENAI_MODEL -u NIBOMO_STANDALONE_AI_MONTHLY_MESSAGES \
@@ -95,11 +97,7 @@ SELFHOST_COMMAND = env $(SELFHOST_UNSET) -u OPENAI_BASE_URL -u OPENAI_MODEL -u N
 	SMTP_FROM=smoke@nibomo.internal LOCAL_AUTH_ALLOWED_EMAILS= LOCAL_AUTH_ALLOWED_EMAIL_DOMAINS=smoke.nibomo.internal \
 	ADMIN_EMAILS= OPENAI_API_KEY= AUTH_IDENTITY_PROVIDER=local
 else
-override SELFHOST_PROJECT := nibomo-selfhost
-SELFHOST_COMPOSE += --env-file $(SELFHOST_DIR)/.env
-SELFHOST_COMMAND = env $(SELFHOST_UNSET) -u NIBOMO_BASE_DOMAIN -u SMTP_URL -u SMTP_FROM -u LOCAL_AUTH_ALLOWED_EMAILS \
-	-u LOCAL_AUTH_ALLOWED_EMAIL_DOMAINS -u ADMIN_EMAILS -u AUTH_IDENTITY_PROVIDER -u OPENAI_API_KEY \
-	-u OPENAI_BASE_URL -u OPENAI_MODEL -u NIBOMO_STANDALONE_AI_MONTHLY_MESSAGES -u PUBLIC_SITE_BASE_URL
+SELFHOST_DIR = $(SELFHOST_CHECKOUT)/infra/selfhost
 endif
 
 ifeq ($(origin INSTANCE),command line)
@@ -132,16 +130,6 @@ SELFHOST_GUARD = fail() { echo "ERROR: $$*" >&2; exit 2; }; \
 	esac
 SELFHOST_LOGS_ARGS = if printf '%s' "$$SELFHOST_SERVICES" | grep -q '[^a-z0-9 _-]'; then fail "SERVICES must be service names separated by spaces"; fi; \
 	case "$$SELFHOST_FOLLOW" in "" | 0) f="";; 1) f="-f";; *) fail "FOLLOW must be 1 or empty";; esac
-# Checkout mode shares the project name nibomo-selfhost with a default instance (compose.sh): refuse
-# to change a project whose containers Compose created with another env file (an instance .env).
-SELFHOST_OWNED = if [ "$$SELFHOST_SMOKE_MODE" != 1 ]; then \
-	  owners="$$($(SELFHOST_COMMAND) docker ps -a --filter label=com.docker.compose.project=$(SELFHOST_PROJECT) \
-	    --format '{{.Label "com.docker.compose.project.environment_file"}}')" || exit 1; \
-	  here="$$(cd "$$S" && pwd -P)"; \
-	  for o in $$owners; do [ "$$o" = "$$S/env.example,$$S/.env" ] || [ "$$o" = "$$here/env.example,$$here/.env" ] || \
-	    fail "project $(SELFHOST_PROJECT) was created with env file $$o, not this checkout; use make ... INSTANCE=<dir> for it"; done; fi
-# Checkout mode: the worker's `ai` profile follows the validated .env (setup.sh --profiles).
-SELFHOST_PROFILES = if [ "$$SELFHOST_SMOKE_MODE" = 1 ]; then p=; else p="$$(sh "$$S/setup.sh" --profiles)" || exit 1; fi
 
 selfhost-help:
 	@echo "Standalone self-hosting (docs/self-hosting.md)."
@@ -161,8 +149,6 @@ selfhost-setup:
 	@$(SELFHOST_GUARD); \
 	if [ -z "$$I" ]; then set -x; sh "$$S/setup.sh"; exit; fi; \
 	case "$$SELFHOST_CHECKOUT" in *[!A-Za-z0-9/._-]*) fail "checkout path $$SELFHOST_CHECKOUT has characters outside A-Z a-z 0-9 / . _ -";; esac; \
-	if [ -e "$$I/.env" ] && ! grep -q '^NIBOMO_INSTANCE_ID=' "$$I/.env"; then \
-	  fail "$$I/.env lacks NIBOMO_INSTANCE_ID and this target never edits an existing .env (docs/self-hosting.md)"; fi; \
 	set -x; sh "$$S/setup.sh" "$$I" || exit 1; { set +x; } 2>/dev/null; \
 	t="$$I/Makefile"; \
 	if [ -e "$$t" ] || [ -L "$$t" ]; then echo "Kept existing $$t"; exit 0; fi; \
@@ -181,19 +167,19 @@ selfhost-up:
 	@$(SELFHOST_GUARD); \
 	if [ -n "$$I" ]; then set -x; sh "$$S/setup.sh" --check "$$I" && \
 	  bash "$$S/compose.sh" "$$I" up -d --build --wait --wait-timeout 180; exit; fi; \
-	if [ "$$SELFHOST_SMOKE_MODE" != 1 ]; then sh "$$S/setup.sh" --check || exit 1; fi; \
-	$(SELFHOST_PROFILES); $(SELFHOST_OWNED); \
-	if [ -z "$$p" ] && [ "$$SELFHOST_SMOKE_MODE" != 1 ]; then $(SELFHOST_COMMAND) COMPOSE_PROFILES=ai docker compose $(SELFHOST_COMPOSE) rm --stop --force worker || exit 1; fi; \
-	set -x; $(SELFHOST_COMMAND) COMPOSE_PROFILES="$$p" docker compose $(SELFHOST_COMPOSE) up --build --wait --wait-timeout 180
+	if [ "$$SELFHOST_SMOKE_MODE" != 1 ]; then exec bash "$$S/compose.sh" --checkout up; fi; \
+	set -x; $(SELFHOST_COMMAND) COMPOSE_PROFILES= docker compose $(SELFHOST_COMPOSE) up --build --wait --wait-timeout 180
 
 selfhost-status:
 	@$(SELFHOST_GUARD); \
 	if [ -n "$$I" ]; then set -x; bash "$$S/compose.sh" "$$I" ps; exit; fi; \
+	if [ "$$SELFHOST_SMOKE_MODE" != 1 ]; then exec bash "$$S/compose.sh" --checkout ps; fi; \
 	set -x; $(SELFHOST_COMMAND) COMPOSE_PROFILES=ai docker compose $(SELFHOST_COMPOSE) ps
 
 selfhost-logs:
 	@$(SELFHOST_GUARD); $(SELFHOST_LOGS_ARGS); \
 	if [ -n "$$I" ]; then set -x; bash "$$S/compose.sh" "$$I" logs --tail=200 $$f $$SELFHOST_SERVICES; exit; fi; \
+	if [ "$$SELFHOST_SMOKE_MODE" != 1 ]; then exec bash "$$S/compose.sh" --checkout logs --tail=200 $$f $$SELFHOST_SERVICES; fi; \
 	set -x; $(SELFHOST_COMMAND) COMPOSE_PROFILES=ai docker compose $(SELFHOST_COMPOSE) logs --tail=200 $$f $$SELFHOST_SERVICES
 
 selfhost-down:
@@ -202,7 +188,7 @@ selfhost-down:
 	if [ -n "$$I" ]; then \
 	  [ -z "$$SELFHOST_DOWN" ] || fail "instance mode never removes volumes; back them up and remove them explicitly"; \
 	  set -x; bash "$$S/compose.sh" "$$I" down; exit; fi; \
-	$(SELFHOST_OWNED); \
+	if [ "$$SELFHOST_SMOKE_MODE" != 1 ]; then exec bash "$$S/compose.sh" --checkout down $$SELFHOST_DOWN; fi; \
 	set -x; $(SELFHOST_COMMAND) COMPOSE_PROFILES=ai docker compose $(SELFHOST_COMPOSE) down $$SELFHOST_DOWN
 
 selfhost-smoke:

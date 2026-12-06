@@ -147,6 +147,8 @@ export type CompleteMultipartMediaAssetUploadInput = Readonly<{
 }>;
 
 export type ReconcileMultipartMediaAssetUploadInput = Readonly<{
+  attemptToken: string;
+  leaseToken: string;
   workspaceId: string;
   mediaAssetId: string;
   stagingStorageKey: string;
@@ -215,6 +217,6 @@ export type MediaAssetObjectContentHash = Readonly<{
 export type MediaAssetStorageDependencies = Readonly<{
   s3Client: S3Client;
   getMediaAssetsStorageConfigFn: typeof getMediaAssetsStorageConfig;
-  /** Required by multipart completion and reconciliation under the `rustfs` profile. */
+  /** Required for RustFS reconciliation when the upload still has uncommitted parts. */
   completedPartsManifestStore?: CompletedPartsManifestStore;
 }>;

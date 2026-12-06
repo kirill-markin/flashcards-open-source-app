@@ -250,34 +250,21 @@ text and the input rules live in
 the binding to the asset and job services, the actor and the replica live in
 [`mcp/cardImages.ts`](../apps/backend/src/mcp/cardImages.ts).
 
-| Setting | Effect |
-| --- | --- |
-| `NIBOMO_DEPLOYMENT=standalone` and `NIBOMO_MCP_CARD_IMAGES_ENABLED=true` | Lists `card_images` with `guide`, `list`, `attach`, `remove`, `status`, `cancel`. Hosted deployments never list it. |
-| All `MEDIA_ASSETS_*` RustFS settings present | Also lists `upload` and its `imageBase64` field. With none, `upload` is not listed and the guide points at the on-demand path: add the image to a card in the app, `list` it for its `mediaAssetId`, `attach` it. A partial set or a non-`rustfs` profile refuses startup. |
-| `NIBOMO_CARD_IMAGE_GENERATION_FUNDING=operator` | Also lists `generate` and `retry`. The same setting starts the job worker loop ([`cardImageJobs/standalone.ts`](../apps/backend/src/aiTools/cardImageJobs/standalone.ts)); any other value lists neither, so nothing is admitted without a worker to run it. |
+Set `NIBOMO_MCP_CARD_IMAGES_ENABLED=true` in the self-hosted `.env` and start
+the stack. The existing MCP endpoint serves image uploads and card operations
+using the backend's RustFS application credential. Generation and retry are
+available when the server is configured to run its operator-funded AI worker.
+A server in personal-key-only mode still serves image uploads and card operations.
 
-Self-hosted, the operator sets only `NIBOMO_MCP_CARD_IMAGES_ENABLED` in `.env`.
-[`compose.yml`](../infra/selfhost/compose.yml) passes it to `backend`, which
-serves MCP on `mcp.<base>` in the same process as the API and already holds the
-bucket-scoped RustFS application user and the internal `storage` network, and
-to `worker`; the flag adds no Compose file, network or credential. Compose sets
-`NIBOMO_DEPLOYMENT` and derives the funding from the operator key: `operator`
-when `OPENAI_API_KEY` is set, `user-key` with `NIBOMO_AI_PROVIDER=user-key`
-([`compose.ai-user-key.yml`](../infra/selfhost/compose.ai-user-key.yml)), none
-otherwise; the `.env` cannot set it. `compose.sh` and `setup.sh --check` refuse
-a malformed flag, and `backend` and `worker` refuse to start on one or on the
-flag without `NIBOMO_DEPLOYMENT=standalone`, instead of failing each request.
-
-Launch: set the flag, run `compose.sh "$PWD" up -d` (backend and worker are
-recreated with it), then check the logs. The `backend` start record carries
+Check the backend and worker logs after startup. The `backend` start record carries
 `cardImages` (`disabled`, `generating`, or `refused:<code>`) and
 `cardImageUpload` (`disabled`, `no_storage` or `rustfs`). Enabled, `backend`
 first runs a read-only probe for the
-[`0268`](../db/migrations/0268_card_image_jobs.sql) tables and functions it
+[`0271`](../db/migrations/0271_card_image_jobs.sql) tables and functions it
 uses and refuses to start without them. The worker's `chat_worker_config` record carries
 `cardImageJobs` and the loop's settings. With generation on, the worker also
 refuses to start without the
-[`0268`](../db/migrations/0268_card_image_jobs.sql) job schema, and its
+[`0271`](../db/migrations/0271_card_image_jobs.sql) job schema, and its
 `/health/ready` fails while the loop's last batch failed. The backend's
 in-process generated-media promotion attaches each finished image.
 

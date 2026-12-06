@@ -71,7 +71,9 @@ data class OwnOpenAiKeySettings(
     val isEnabled: Boolean,
     /** Empty until [storageStatus] leaves [OwnOpenAiKeyStorageStatus.NOT_LOADED]. */
     val apiKey: String,
-    val storageStatus: OwnOpenAiKeyStorageStatus
+    val storageStatus: OwnOpenAiKeyStorageStatus,
+    /** Changes when the stored key is cleared or becomes unreadable. */
+    val storageGeneration: Long = 0L
 ) {
     override fun toString(): String {
         return "OwnOpenAiKeySettings(isEnabled=$isEnabled, apiKey=${redactedOwnOpenAiKey(apiKey = apiKey)}, " +
@@ -102,7 +104,7 @@ data class AiUsageStatus(
     /** When this month's allowance renews. */
     val monthEndsAtMillis: Long,
     /** Null when no monthly AI cap is enforced, never a limit of zero. */
-    val remainingMessages: Int?,
+    val remainingMessages: Long?,
     val ownKeyMessages: Int,
     val premiumAiMonthlyMessages: Int?
 )

@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # Synthetic test of the MCP card image settings: `setup.sh --check`, the compose.sh refusal and file
-# selection against fake-docker.py, then `docker compose config` (renders only; no daemon call that
-# creates, starts or changes anything). The backend serves MCP in process and already holds the media
-# storage the uploads use, so the flag adds no Compose file, network or credential: it only reaches
-# backend and worker, and generation funding follows the operator key (operator when OPENAI_API_KEY is
-# set, user-key only through compose.ai-user-key.yml, none otherwise) and cannot be set from the .env.
+# selection against fake-docker.py, then a read-only Compose render.
 # Synthetic values only; never starts a container or reaches a network.
 #
 #   bash infra/selfhost/tests/mcp-card-images.sh <absolute empty scratch directory>
@@ -93,7 +89,7 @@ fake_env NIBOMO_MCP_CARD_IMAGES_ENABLED=true;   wrap ok "card images true";   fi
 if [[ -n "$files_off" && "$files_on" == "$files_off" ]]; then ok "wrapper: the flag adds no Compose file"
 else bad "wrapper: the flag adds no Compose file (${files_off} vs ${files_on})"; fi
 fake_env NIBOMO_MCP_CARD_IMAGES_ENABLED=yes
-wrap refuse "card images yes" "NIBOMO_MCP_CARD_IMAGES_ENABLED must be true, false or empty"
+wrap refuse "card images yes" "NIBOMO_MCP_CARD_IMAGES_ENABLED must be true or false"
 
 # --- rendered Compose model (docker compose config: parse only) -----------------------------------
 render() { # <output> <compose files...>; scrubbed environment, so only the .env interpolates
@@ -113,7 +109,6 @@ if docker compose version >/dev/null 2>&1; then
   assert_config "unset: off on backend and worker, no funding, built-in quotas" "$WORK/off.json" '
     [.services.backend, .services.worker | .environment] | all(
       (.NIBOMO_MCP_CARD_IMAGES_ENABLED // "") == ""
-      and (.NIBOMO_CARD_IMAGE_GENERATION_FUNDING // "") == ""
       and (.NIBOMO_CARD_IMAGE_DAILY_GENERATION_LIMIT // "") == ""
       and (.NIBOMO_CARD_IMAGE_MONTHLY_GENERATION_LIMIT // "") == "")'
 
@@ -122,7 +117,7 @@ if docker compose version >/dev/null 2>&1; then
   render "$WORK/on.json" compose.yml
   assert_config "operator key: backend admission and worker see the flag, operator funding and the same quotas" "$WORK/on.json" '
     [.services.backend, .services.worker | .environment] | all(
-      .NIBOMO_MCP_CARD_IMAGES_ENABLED == "true" and .NIBOMO_CARD_IMAGE_GENERATION_FUNDING == "operator"
+      .NIBOMO_MCP_CARD_IMAGES_ENABLED == "true" and .NIBOMO_AI_PROVIDER == "openai"
       and .NIBOMO_DEPLOYMENT == "standalone"
       and .NIBOMO_CARD_IMAGE_DAILY_GENERATION_LIMIT == "500" and .NIBOMO_CARD_IMAGE_MONTHLY_GENERATION_LIMIT == "unlimited")'
   if [[ -s "$WORK/off.json" ]] && jq -e --slurpfile off "$WORK/off.json" "$boundary == (\$off[0] | $boundary)" "$WORK/on.json" >/dev/null; then
@@ -131,24 +126,11 @@ if docker compose version >/dev/null 2>&1; then
   assert_config "the operator key never appears as an environment value" "$WORK/on.json" "
     [.services[] | .environment // {} | .[]] | index(\"${SYNTHETIC_KEY}\") == null"
 
-  configure "NIBOMO_INSTANCE_DIR=$I" NIBOMO_MCP_CARD_IMAGES_ENABLED=true NIBOMO_AI_PROVIDER=openai "OPENAI_API_KEY=$SYNTHETIC_KEY" \
-    NIBOMO_AI_PERSONAL_KEYS=sealed
-  render "$WORK/sealed.json" compose.yml compose.ai.yml
-  assert_config "operator key with sealed personal keys: still operator funding" "$WORK/sealed.json" '
-    [.services.backend, .services.worker | .environment.NIBOMO_CARD_IMAGE_GENERATION_FUNDING] | all(. == "operator")'
-
   configure "NIBOMO_INSTANCE_DIR=$I" NIBOMO_MCP_CARD_IMAGES_ENABLED=true NIBOMO_AI_PROVIDER=user-key
-  render "$WORK/user.json" compose.yml compose.ai.yml compose.ai-user-key.yml
-  assert_config "user-key: generation declared user-key (refused) on backend and worker" "$WORK/user.json" '
+  render "$WORK/user.json" compose.yml
+  assert_config "BYOK uses the canonical provider setting" "$WORK/user.json" '
     [.services.backend, .services.worker | .environment] | all(
-      .NIBOMO_CARD_IMAGE_GENERATION_FUNDING == "user-key" and .NIBOMO_STANDALONE_AI_FUNDING == "user-key"
-      and .NIBOMO_MCP_CARD_IMAGES_ENABLED == "true")'
-
-  # Without an operator key a stray .env declaration (setup.sh --check refuses it) still funds nothing.
-  configure "NIBOMO_INSTANCE_DIR=$I" NIBOMO_MCP_CARD_IMAGES_ENABLED=true NIBOMO_CARD_IMAGE_GENERATION_FUNDING=operator
-  render "$WORK/nokey.json" compose.yml
-  assert_config "no operator key: funding stays none even if the .env declares operator" "$WORK/nokey.json" '
-    [.services.backend, .services.worker | .environment.NIBOMO_CARD_IMAGE_GENERATION_FUNDING // ""] | all(. == "")'
+      .NIBOMO_AI_PROVIDER == "user-key" and .NIBOMO_MCP_CARD_IMAGES_ENABLED == "true")'
 else
   echo "SKIP rendered Compose model: docker compose is not installed"
 fi

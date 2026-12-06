@@ -109,6 +109,7 @@ fun SettingsRoute(
     onOpenLeaderboardParticipation: () -> Unit,
     onOpenProductAnalytics: () -> Unit,
     onOpenFirstReviewOnboarding: () -> Unit,
+    onOpenFirstCardAdditionOnboarding: () -> Unit,
     onOpenLanguage: () -> Unit,
     onOpenAccess: () -> Unit,
     onOpenFeedback: () -> Unit,
@@ -407,6 +408,18 @@ fun SettingsRoute(
                 )
             }
 
+            if (uiState.firstCardAdditionOnboardingCompleted != null) {
+                item {
+                    SettingsRootRow(
+                        title = stringResource(R.string.settings_first_card_addition_title),
+                        summary = stringResource(R.string.settings_first_card_addition_body),
+                        attentionCount = null,
+                        testTag = settingsFirstCardAdditionOnboardingRowTag,
+                        onClick = onOpenFirstCardAdditionOnboarding
+                    )
+                }
+            }
+
             item {
                 SettingsRootRow(
                     title = stringResource(R.string.settings_own_openai_key_title),
@@ -579,7 +592,7 @@ private fun SettingsRootRow(
             .clickable(enabled = isEnabled, role = role, onClick = onClick)
     ) {
         ListItem(
-            headlineContent = {
+            content = {
                 Text(title)
             },
             supportingContent = supportingContent,
@@ -588,8 +601,8 @@ private fun SettingsRootRow(
                 colors
             } else {
                 colors.copy(
-                    headlineColor = colors.disabledHeadlineColor,
-                    supportingTextColor = colors.disabledHeadlineColor
+                    contentColor = colors.disabledContentColor,
+                    supportingContentColor = colors.disabledContentColor
                 )
             }
         )

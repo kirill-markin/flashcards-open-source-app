@@ -16,6 +16,7 @@ export type PersistedOutboxRecord = Readonly<{
   createdAt: string;
   attemptCount: number;
   lastError: string;
+  cardAdditionUserId?: string;
   affectsReviewSchedule?: boolean;
   wasReviewEligible?: boolean;
   // The receipt retires transport while the local edit waits for its canonical row.

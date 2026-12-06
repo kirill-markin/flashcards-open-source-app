@@ -51,7 +51,23 @@ sh "$SETUP" "$I" > "$WORK/setup2.out" 2>&1
 check "re-run keeps the CSRF secret" bash -c '[[ "$(sha256sum < "$0")" == "$1" ]]' "$I/secrets/backend_csrf_secret" "$before"
 
 configure;                                  expect ok     "production TLS instance passes"
+configure "NIBOMO_AI_PROVIDER=  'openai' # comment" "OPENAI_API_KEY='fixture\$with\\'quote # literal'"
+expect ok "quoted provider and literal operator key pass"
+configure 'OPENAI_API_KEY="${UNSET_KEY}"'
+expect refuse "double-quoted interpolation is refused" "single-quote OPENAI_API_KEY"
+configure "NIBOMO_AI_PROVIDER='none'garbage"
+expect refuse "junk after a quoted value is refused" "invalid quoted value"
+configure "NIBOMO_BASE_DOMAIN=$(printf '\342\200\203')study.example.test"
+expect refuse "Unicode whitespace before a value is refused" "unsupported whitespace before value"
 configure "${DEV[@]}";                      expect ok     "isolated dev mailbox with cleartext SMTP passes"
+configure "${DEV[@]}" "NIBOMO_DEVMAIL_UI_PORT='65535' # custom port"
+expect ok "isolated dev mailbox accepts a custom port"
+for port in '' 0 65536 127.0.0.1:18025; do
+  configure "${DEV[@]}" "NIBOMO_DEVMAIL_UI_PORT=$port"
+  expect refuse "invalid dev mailbox port: ${port:-empty}" "must be a TCP port from 1 to 65535"
+done
+configure NIBOMO_DEVMAIL_UI_PORT=18026
+expect refuse "custom port requires an isolated dev mailbox" "NIBOMO_DEVMAIL_UI_PORT needs NIBOMO_DEV_MAILBOX=true"
 configure "${DEV[@]}" -NIBOMO_GATEWAY_BIND; expect refuse "dev mailbox with the default (all-address) bind" "NIBOMO_GATEWAY_BIND=127.0.0.1"
 configure 'SMTP_URL=smtp://smtp.example.test:587/?requireTLS=false'; expect refuse "cleartext SMTP without dev mailbox" "isolated development mailbox only"
 configure 'SMTP_URL=smtp://smtp.example.test:587/?ignoreTLS=true'; expect refuse "ignoreTLS without dev mailbox" "isolated development mailbox only"
@@ -62,6 +78,9 @@ configure "${DEV[@]}" NIBOMO_DEV_MAILBOX=false; expect refuse "dev shape but mai
 configure "${DEV[@]}" 'SMTP_URL=smtp://smtp.example.com:1025/?requireTLS=false'; expect refuse "dev mailbox to a real SMTP host" "smtp://mailpit:1025"
 configure "${DEV[@]}" 'SMTP_URL=smtp://mailpit:25/?requireTLS=false'; expect refuse "dev mailbox on another port" "smtp://mailpit:1025"
 configure "${DEV[@]}" 'SMTP_URL=smtp://someone:pw@mailpit:1025/?requireTLS=false'; expect refuse "dev mailbox with SMTP login" "no login"
+configure "${DEV[@]}" 'SMTP_URL=smtp://mailpit:1025'; expect refuse "dev mailbox requires the documented TLS option" "requireTLS=false"
+configure "${DEV[@]}" 'SMTP_URL=smtp://mailpit:1025/?requireTLS=false&fixture=true'
+expect refuse "dev mailbox with an extra SMTP option" "no login or extra parameters"
 configure "${DEV[@]}" -NIBOMO_COMPOSE_PROJECT; expect refuse "dev mailbox in default project" "own NIBOMO_COMPOSE_PROJECT"
 configure "${DEV[@]}" NIBOMO_COMPOSE_PROJECT=nibomo; expect refuse "dev mailbox in project nibomo" "own NIBOMO_COMPOSE_PROJECT"
 configure "${DEV[@]}" NIBOMO_COMPOSE_PROJECT=nibomo-selfhost; expect refuse "dev mailbox in project nibomo-selfhost" "own NIBOMO_COMPOSE_PROJECT"

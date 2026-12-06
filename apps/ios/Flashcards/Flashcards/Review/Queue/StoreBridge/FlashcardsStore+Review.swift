@@ -713,7 +713,7 @@ extension FlashcardsStore {
         let onboardingInstallationId = self.cloudSettings?.installationId
         do {
             try self.assertLocalOutboxMutationAllowedDuringPendingGuestUpgrade()
-            let localReadVersion = self.localReadVersion
+            let reviewDueSourceVersion = self.reviewDueSourceVersion
             self.workspaceReviewDueRatingSavesInFlight += 1
             defer {
                 self.workspaceReviewDueRatingSavesInFlight -= 1
@@ -731,7 +731,7 @@ extension FlashcardsStore {
             self.applyWorkspaceReviewDueRating(
                 previousCard: reviewChange.previousCard,
                 ratedCard: reviewChange.ratedCard,
-                localReadVersion: localReadVersion
+                reviewDueSourceVersion: reviewDueSourceVersion
             )
         } catch {
             await self.handleReviewSubmissionFailure(request: request, submissionError: error)

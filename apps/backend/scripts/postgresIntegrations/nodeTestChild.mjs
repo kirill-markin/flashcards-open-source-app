@@ -511,6 +511,7 @@ if (verificationErrors.length > 0) {
 
 export async function runNodeTests(
   testFiles,
+  deployment,
   runtimeDatabaseUrl,
   ownerDatabaseUrl,
   expectedDatabaseOid,
@@ -523,6 +524,12 @@ export async function runNodeTests(
     ownerDatabaseUrl,
     expectedDatabaseOid,
   );
+  delete childEnvironment.NIBOMO_DEPLOYMENT;
+  if (deployment === "standalone") {
+    childEnvironment.NIBOMO_DEPLOYMENT = "standalone";
+    childEnvironment.NIBOMO_AI_PROVIDER = "openai";
+    childEnvironment.OPENAI_API_KEY = "sk-synthetic-postgres-integration";
+  }
   await runSupervisedNodeChild(
     [
       "--input-type=module",

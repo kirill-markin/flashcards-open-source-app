@@ -17,6 +17,7 @@ import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.core.ui.nextAppTechnicalErrorReportId
 import com.flashcardsopensourceapp.core.ui.renderTechnicalErrorDetails
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
+import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudSignInReauthenticationRequiredException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAuthMethods
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudPendingSocialSignIn
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSocialNonce
@@ -63,7 +64,7 @@ class CloudProviderSignInController internal constructor(
     private val surface: AnalyticsSurface,
     private val origin: AnalyticsSurface?,
     private val strings: SettingsStringResolver,
-    private val onPrepared: (String, AnalyticsAuthMethod, CloudWorkspaceLinkContext, CloudWorkspaceLinkSelection?) -> Unit
+    private val onPrepared: (String?, AnalyticsAuthMethod, CloudWorkspaceLinkContext, CloudWorkspaceLinkSelection?) -> Unit
 ) {
     private val mutableState = MutableStateFlow(CloudProviderSignInUiState(
         methods = null, hint = null, step = CloudSignInEntryStep.METHODS, busy = false,
@@ -76,6 +77,18 @@ class CloudProviderSignInController internal constructor(
     private var loaded: Boolean = false
 
     fun load() = runOperation {
+        if (!loaded) {
+            val restoredEmail = try {
+                restoreAcceptedSignIn(attemptId = null)
+            } catch (_: BoundCloudSignInReauthenticationRequiredException) {
+                false
+            }
+            if (restoredEmail) {
+                loaded = true
+                mutableState.update { it.copy(prepared = true) }
+                return@runOperation
+            }
+        }
         val methods = repository.loadAuthMethods()
         val hint = repository.rememberedSignIn()
         mutableState.update { it.copy(methods = methods, hint = hint) }
@@ -85,9 +98,14 @@ class CloudProviderSignInController internal constructor(
         }
     }
 
-    internal suspend fun restoreAcceptedSignIn(attemptId: String): Boolean {
-        val current = repository.resumePendingSignIn() ?: return false
-        if (current.localId != attemptId || current.phase != CloudSocialSignInPhase.ACCEPTED) return false
+    internal suspend fun restoreAcceptedSignIn(attemptId: String?): Boolean {
+        if (attemptId == null) {
+            val context = repository.resumePendingEmailSignIn() ?: return false
+            onPrepared(null, AnalyticsAuthMethod.EMAIL, context, null)
+            return true
+        }
+        val current = repository.restoreAcceptedSignIn(attemptId) ?: return false
+        if (current.phase != CloudSocialSignInPhase.ACCEPTED) return false
         prepare(current)
         return true
     }
@@ -269,6 +287,7 @@ class CloudProviderSignInController internal constructor(
 
     fun resetEntry() {
         generation += 1
+        loaded = false
         mutableState.update { it.copy(step = CloudSignInEntryStep.METHODS, error = "", code = "",
             email = "", codeRequested = false, requiresRestart = false, cleanupPending = false,
             errorTechnicalDetails = null, errorTechnicalDetailsReportId = null, prepared = false) }

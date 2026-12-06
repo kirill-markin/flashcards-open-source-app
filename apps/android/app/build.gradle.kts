@@ -198,14 +198,16 @@ fun sentryTracesSampleRateLiteral(buildTypeName: String): String {
 
 android {
     namespace = "com.flashcardsopensourceapp.app"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "com.flashcardsopensourceapp.app"
         minSdk = androidMinSdk
         targetSdk = 37
         versionCode = androidVersionCode ?: 1
-        versionName = "1.45.0"
+        versionName = "1.46.0"
         testInstrumentationRunner = "com.flashcardsopensourceapp.app.FlashcardsAndroidTestRunner"
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
         // Every Gradle-driven instrumentation run is automation, so nothing it syncs becomes

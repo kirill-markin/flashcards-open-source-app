@@ -122,7 +122,7 @@ export function handleUserSettingsExecutorQuery<Row extends pg.QueryResultRow>(
   if (
     text.startsWith(
       "SELECT workspace_id, email, locale, review_reaction_animations_enabled, analytics_consent,"
-      + " product_analytics_enabled, accent_color, theme, follow_system_appearance, first_review_onboarding_completed, created_at",
+      + " product_analytics_enabled, accent_color, theme, follow_system_appearance, first_review_onboarding_completed, state.completed,",
     )
     && text.includes("FROM org.user_settings")
     && text.includes("FOR UPDATE")
@@ -139,6 +139,8 @@ export function handleUserSettingsExecutorQuery<Row extends pg.QueryResultRow>(
       follow_system_appearance: row.follow_system_appearance,
       review_reaction_animations_enabled: true,
       first_review_onboarding_completed: row.first_review_onboarding_completed,
+      completed: row.first_card_addition_onboarding_completed,
+      reset_at: null,
       analytics_consent: row.analytics_consent,
       product_analytics_enabled: row.product_analytics_enabled,
       created_at: "2026-04-02T13:00:00.000Z",
@@ -283,6 +285,23 @@ export function handleUserSettingsExecutorQuery<Row extends pg.QueryResultRow>(
       first_review_onboarding_completed: current.first_review_onboarding_completed || guestCompleted,
     });
     return createQueryResult<Row>([{ user_id: userId } as unknown as Row]);
+  }
+
+  if (text.startsWith("SELECT state.completed,") && text.includes("FROM org.card_addition_onboarding AS state")) {
+    const row = state.currentUserId === null ? undefined : state.userSettings.get(state.currentUserId);
+    return createQueryResult<Row>(row === undefined ? [] : [{
+      completed: row.first_card_addition_onboarding_completed,
+      reset_at: null,
+      last_added_at: null,
+    } as unknown as Row]);
+  }
+
+  if (text.startsWith("UPDATE org.card_addition_onboarding SET completed = completed OR")) {
+    const row = state.currentUserId === null ? undefined : state.userSettings.get(state.currentUserId);
+    if (row !== undefined) {
+      state.userSettings.set(row.user_id, { ...row, first_card_addition_onboarding_completed: true });
+    }
+    return createQueryResult<Row>([]);
   }
 
   if (text === "UPDATE org.user_settings SET email = $1 WHERE user_id = $2") {

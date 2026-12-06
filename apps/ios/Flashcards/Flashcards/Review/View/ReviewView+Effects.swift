@@ -141,7 +141,6 @@ extension ReviewView {
                 return
             }
             self.reviewTagSummaries = tagsSummary.tags
-            self.totalCardsCount = tagsSummary.totalCards
             self.screenErrorMessage = ""
         } catch {
             guard Task.isCancelled == false else {

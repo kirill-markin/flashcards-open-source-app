@@ -15,6 +15,7 @@ import {
   isIndexedDbOpenRecoveryError,
   type IndexedDbOpenRecoveryError,
 } from "../localDb/core/indexedDbOpenRecovery";
+import type { SyncCacheOwnerChangedError } from "../localDb/sync/cloudSettings";
 import { captureAppOperationError } from "../observability/appOperationObservation";
 import {
   captureWebException,
@@ -24,6 +25,7 @@ import {
 import { AppErrorDialog } from "./AppErrorDialog";
 import {
   buildAppErrorPresentation,
+  buildReloadRecoveryPresentation,
   type AppErrorAction,
   type AppErrorPresentation,
   type AppErrorPresentationMessages,
@@ -69,6 +71,7 @@ type AppErrorDialogContextValue = Readonly<{
   showTechnicalErrorPreview: () => void;
   dismiss: () => void;
   indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState;
+  requireSyncCacheOwnerReload: (error: SyncCacheOwnerChangedError, captureFailure: () => void) => void;
 }>;
 
 type AppErrorDialogProviderProps = Readonly<{
@@ -145,47 +148,54 @@ export function AppErrorDialogProvider(props: AppErrorDialogProviderProps): Reac
   const { children } = props;
   const { t } = useI18n();
   const [presentation, setPresentation] = useState<AppErrorPresentation | null>(null);
-  const [isIndexedDbOpenRecoveryFailed, setIsIndexedDbOpenRecoveryFailed] = useState<boolean>(false);
-  const [indexedDbOpenRecoveryAbortController] = useState<AbortController>(() => new AbortController());
-  const indexedDbOpenRecoveryRef = useRef<{
-    firstError: Error | null;
-  }>({ firstError: null });
+  const [isReloadRequired, setIsReloadRequired] = useState<boolean>(false);
+  const [reloadRecoveryAbortController] = useState<AbortController>(() => new AbortController());
+  const firstReloadErrorRef = useRef<Error | null>(null);
 
-  useLayoutEffect(() => bindIndexedDbOpenRecoverySignal(indexedDbOpenRecoveryAbortController.signal), [
-    indexedDbOpenRecoveryAbortController,
+  useLayoutEffect(() => bindIndexedDbOpenRecoverySignal(reloadRecoveryAbortController.signal), [
+    reloadRecoveryAbortController,
   ]);
 
-  const hasIndexedDbOpenRecoveryFailed = useCallback((): boolean => indexedDbOpenRecoveryRef.current.firstError !== null, []);
+  const hasReloadFailure = useCallback((): boolean => firstReloadErrorRef.current !== null, []);
 
-  const throwIfIndexedDbOpenRecoveryFailed = useCallback((): void => {
-    const firstError = indexedDbOpenRecoveryRef.current.firstError;
+  const throwIfReloadFailed = useCallback((): void => {
+    const firstError = firstReloadErrorRef.current;
     if (firstError !== null) {
       throw firstError;
     }
   }, []);
+
+  const latchReloadRecovery = useCallback((
+    error: IndexedDbOpenRecoveryError | SyncCacheOwnerChangedError,
+    captureFailure: () => void,
+  ): IndexedDbOpenRecoveryMarkResult => {
+    const firstError = firstReloadErrorRef.current;
+    if (firstError === null) {
+      firstReloadErrorRef.current = error;
+      captureFailure();
+      reloadRecoveryAbortController.abort(error);
+      setIsReloadRequired(true);
+      setPresentation(buildReloadRecoveryPresentation(error, buildPresentationMessages(t)));
+      return "first_failure";
+    }
+
+    return firstError === error ? "first_failure_repeat" : "later_failure";
+  }, [reloadRecoveryAbortController, t]);
 
   const markIndexedDbOpenRecoveryFailed = useCallback((error: unknown): IndexedDbOpenRecoveryMarkResult => {
     if (isIndexedDbOpenRecoveryError(error) === false) {
       return "not_recovery";
     }
 
-    const firstError = indexedDbOpenRecoveryRef.current.firstError;
-    if (firstError === null) {
-      indexedDbOpenRecoveryRef.current = {
-        firstError: error,
-      };
-      captureIndexedDbOpenRecoveryFailure(error);
-      indexedDbOpenRecoveryAbortController.abort(error);
-      setIsIndexedDbOpenRecoveryFailed(true);
-      setPresentation(buildAppErrorPresentation(error, buildPresentationMessages(t)));
-      return "first_failure";
-    }
+    return latchReloadRecovery(error, () => captureIndexedDbOpenRecoveryFailure(error));
+  }, [latchReloadRecovery]);
 
-    return firstError === error ? "first_failure_repeat" : "later_failure";
-  }, [indexedDbOpenRecoveryAbortController, t]);
+  const requireSyncCacheOwnerReload = useCallback((error: SyncCacheOwnerChangedError, captureFailure: () => void): void => {
+    latchReloadRecovery(error, captureFailure);
+  }, [latchReloadRecovery]);
 
   const dismiss = useCallback((): void => {
-    if (indexedDbOpenRecoveryRef.current.firstError !== null) {
+    if (firstReloadErrorRef.current !== null) {
       return;
     }
 
@@ -207,7 +217,7 @@ export function AppErrorDialogProvider(props: AppErrorDialogProviderProps): Reac
       return;
     }
 
-    if (indexedDbOpenRecoveryRef.current.firstError !== null) {
+    if (firstReloadErrorRef.current !== null) {
       return;
     }
 
@@ -216,7 +226,7 @@ export function AppErrorDialogProvider(props: AppErrorDialogProviderProps): Reac
 
   const showTechnicalError = useCallback((error: unknown, context: AppTechnicalErrorContext): boolean => {
     const markResult = markIndexedDbOpenRecoveryFailed(error);
-    if (markResult !== "not_recovery" || indexedDbOpenRecoveryRef.current.firstError !== null) {
+    if (markResult !== "not_recovery" || firstReloadErrorRef.current !== null) {
       return false;
     }
 
@@ -237,7 +247,7 @@ export function AppErrorDialogProvider(props: AppErrorDialogProviderProps): Reac
   }, [markIndexedDbOpenRecoveryFailed, showCapturedTechnicalError]);
 
   const showTechnicalErrorPreview = useCallback((): void => {
-    if (indexedDbOpenRecoveryRef.current.firstError !== null) {
+    if (firstReloadErrorRef.current !== null) {
       return;
     }
 
@@ -245,17 +255,17 @@ export function AppErrorDialogProvider(props: AppErrorDialogProviderProps): Reac
   }, [t]);
 
   const indexedDbOpenRecoveryState = useMemo((): IndexedDbOpenRecoveryState => ({
-    hasFailed: hasIndexedDbOpenRecoveryFailed,
-    isFailed: isIndexedDbOpenRecoveryFailed,
+    hasFailed: hasReloadFailure,
+    isFailed: isReloadRequired,
     markFailed: markIndexedDbOpenRecoveryFailed,
-    signal: indexedDbOpenRecoveryAbortController.signal,
-    throwIfFailed: throwIfIndexedDbOpenRecoveryFailed,
+    signal: reloadRecoveryAbortController.signal,
+    throwIfFailed: throwIfReloadFailed,
   }), [
-    hasIndexedDbOpenRecoveryFailed,
-    isIndexedDbOpenRecoveryFailed,
-    indexedDbOpenRecoveryAbortController,
+    hasReloadFailure,
+    isReloadRequired,
     markIndexedDbOpenRecoveryFailed,
-    throwIfIndexedDbOpenRecoveryFailed,
+    reloadRecoveryAbortController,
+    throwIfReloadFailed,
   ]);
 
   const contextValue = useMemo((): AppErrorDialogContextValue => ({
@@ -264,11 +274,12 @@ export function AppErrorDialogProvider(props: AppErrorDialogProviderProps): Reac
     showTechnicalErrorPreview,
     dismiss,
     indexedDbOpenRecoveryState,
-  }), [dismiss, indexedDbOpenRecoveryState, showCapturedTechnicalError, showTechnicalError, showTechnicalErrorPreview]);
+    requireSyncCacheOwnerReload,
+  }), [dismiss, indexedDbOpenRecoveryState, requireSyncCacheOwnerReload, showCapturedTechnicalError, showTechnicalError, showTechnicalErrorPreview]);
 
   return (
     <AppErrorDialogContext.Provider value={contextValue}>
-      {isIndexedDbOpenRecoveryFailed ? null : children}
+      {isReloadRequired ? null : children}
       <AppErrorDialog presentation={presentation} onAction={performAction} onDismiss={dismiss} />
     </AppErrorDialogContext.Provider>
   );

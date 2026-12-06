@@ -15,6 +15,7 @@ import type {
   WorkspaceSchedulerSettings,
   WorkspaceSummary,
 } from "../../types";
+import type { SyncCacheOwner } from "../../localDb/sync/cloudSettings";
 import type { GuestDemoCapture } from "../session/guest/demoCardCleanup";
 import type { SessionVerificationState } from "../session/workspaceSessionTypes";
 
@@ -24,6 +25,7 @@ export type SessionLoadState = "loading" | "ready" | "redirecting" | "selecting_
 export type LocalReview = Readonly<{
   workspaceId: string;
   reviewedCard: Card;
+  localReviewSequence: number;
 }>;
 
 /** `reviewScheduleVersion` moves once per local review; `localReadVersion` does not move for reviews. */
@@ -34,6 +36,9 @@ export type LocalReviewSchedule = Readonly<{
 
 export type AppDataContextValue = Readonly<{
   firstReviewOnboardingCompleted: boolean | null;
+  firstCardAdditionOnboardingCompleted: boolean | null;
+  reconcileCardAdditionOnboarding: (owner: SyncCacheOwner) => void;
+  setFirstCardAdditionOnboardingCompleted: (completed: boolean) => Promise<void>;
   setFirstReviewOnboardingCompleted: (completed: boolean) => Promise<void>;
   sessionLoadState: SessionLoadState;
   sessionVerificationState: SessionVerificationState;

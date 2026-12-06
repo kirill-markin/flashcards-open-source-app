@@ -14,9 +14,26 @@ struct MeResponse: Decodable {
         let reviewReactionAnimationsEnabled: Bool
         let productAnalyticsEnabled: Bool?
         let firstReviewOnboardingCompleted: Bool
+        let firstCardAdditionOnboarding: FirstCardAdditionOnboardingPreferences
         let accentColor: AccountAccentColor
         let theme: AccountTheme
         let followSystemAppearance: Bool
+
+        private enum CodingKeys: String, CodingKey {
+            case reviewReactionAnimationsEnabled, productAnalyticsEnabled, firstReviewOnboardingCompleted
+            case accentColor, theme, followSystemAppearance
+        }
+
+        init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: CodingKeys.self)
+            self.reviewReactionAnimationsEnabled = try fields.decode(Bool.self, forKey: .reviewReactionAnimationsEnabled)
+            self.productAnalyticsEnabled = try fields.decodeIfPresent(Bool.self, forKey: .productAnalyticsEnabled)
+            self.firstReviewOnboardingCompleted = try fields.decode(Bool.self, forKey: .firstReviewOnboardingCompleted)
+            self.firstCardAdditionOnboarding = try FirstCardAdditionOnboardingPreferences(from: decoder)
+            self.accentColor = try fields.decode(AccountAccentColor.self, forKey: .accentColor)
+            self.theme = try fields.decode(AccountTheme.self, forKey: .theme)
+            self.followSystemAppearance = try fields.decode(Bool.self, forKey: .followSystemAppearance)
+        }
     }
 
     let userId: String
@@ -27,6 +44,21 @@ struct MeResponse: Decodable {
     let preferences: Preferences
     /// Absent on older backends, which keeps the active config.
     let reviewPrompts: ReviewPromptRemoteConfigJSON?
+}
+
+struct GuestFirstCardAdditionAdoptionRequest: Encodable, Hashable, Sendable {
+    let completed: Bool
+    let resetAt: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case completed, resetAt
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(self.completed, forKey: .completed)
+        try fields.encode(self.resetAt, forKey: .resetAt)
+    }
 }
 
 struct WorkspacesResponse: Decodable {

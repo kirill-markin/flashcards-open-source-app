@@ -7,7 +7,6 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeMode
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceLinkContext
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceLinkSelection
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspacePostAuthRoute
-import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
 import com.flashcardsopensourceapp.feature.settings.R
 import com.flashcardsopensourceapp.feature.settings.SettingsStringResolver
 import com.flashcardsopensourceapp.feature.settings.cloud.buildAutomaticWorkspaceSelection
@@ -15,20 +14,24 @@ import com.flashcardsopensourceapp.feature.settings.cloud.buildAutomaticWorkspac
 internal fun buildCloudPostAuthPendingSelection(
     linkContext: CloudWorkspaceLinkContext
 ): CloudWorkspaceLinkSelection? {
-    if (linkContext.unavailableGuestUpgradeWorkspaceId != null) {
+    if (linkContext.unavailableGuestUpgradeWorkspaceId != null || linkContext.boundSourceRecovery != null) {
         return null
+    }
+    linkContext.retainedGuestUpgradeSelection?.let { return it }
+    if (linkContext.guestUpgradeMode == CloudGuestUpgradeMode.BOUND) {
+        return linkContext.preferredWorkspaceId?.takeIf { id ->
+            linkContext.workspaces.any { it.isVisible && it.workspaceId == id }
+        }?.let { CloudWorkspaceLinkSelection.Existing(it) }
     }
     return when (linkContext.postAuthRoute) {
         CloudWorkspacePostAuthRoute.NONE -> linkContext.demoOnlyDestinationWorkspaceId?.let { workspaceId ->
             CloudWorkspaceLinkSelection.Existing(workspaceId = workspaceId, discardDemoOnly = true)
-        } ?: if (linkContext.guestUpgradeMode == CloudGuestUpgradeMode.MERGE_REQUIRED) {
-            buildGuestMergeWorkspaceSelection(workspaces = linkContext.workspaces)
-        } else {
+        } ?: if (linkContext.guestUpgradeMode != CloudGuestUpgradeMode.MERGE_REQUIRED) {
             buildAutomaticWorkspaceSelection(
                 preferredWorkspaceId = linkContext.preferredWorkspaceId,
                 workspaces = linkContext.workspaces
             )
-        }
+        } else null
 
         CloudWorkspacePostAuthRoute.LINKED_CREDENTIAL_RESTORE -> {
             val preferredWorkspaceId = linkContext.preferredWorkspaceId ?: return null
@@ -43,21 +46,6 @@ internal fun buildCloudPostAuthPendingSelection(
 
         CloudWorkspacePostAuthRoute.PENDING_GUEST_UPGRADE_RECOVERY,
         CloudWorkspacePostAuthRoute.INVALID_STORED_STATE -> null
-    }
-}
-
-/**
- * A guest merge never follows the preferred or server-selected workspace unasked:
- * it continues automatically only when the account offers no or exactly one workspace.
- */
-private fun buildGuestMergeWorkspaceSelection(
-    workspaces: List<CloudWorkspaceSummary>
-): CloudWorkspaceLinkSelection? {
-    val visibleWorkspaces = workspaces.filter(CloudWorkspaceSummary::isVisible)
-    return when (visibleWorkspaces.size) {
-        0 -> CloudWorkspaceLinkSelection.CreateNew(name = null)
-        1 -> CloudWorkspaceLinkSelection.Existing(workspaceId = visibleWorkspaces.single().workspaceId)
-        else -> null
     }
 }
 

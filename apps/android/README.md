@@ -16,7 +16,7 @@ We do not want an Android app that imitates iPhone UI. We want a modern Android 
 - UI stack: Jetpack Compose
 - Design system: Material 3
 - Minimum supported Android version: Android 11, `minSdk = 30`
-- Compile target: Android 17, `compileSdk = 37`
+- Compile SDK: Android 17 QPR1 (37.1)
 - Runtime target: Android 17, `targetSdk = 37`
 - Testing focus: Android 17 / API 37 full suite and critical release journeys, with a minimal API 30 release smoke
 - Primary local storage: Room on top of SQLite
@@ -25,7 +25,7 @@ Android 17 / API 37 is the primary design and validation target. One implementat
 
 ## Dependency Version Pin
 
-AndroidX and other dependency versions in `gradle/libs.versions.toml` must stay at the highest stable versions compatible with `compileSdk = 37`, our current stable baseline. Automated dependency-drift updates must not adopt dependencies that require a preview SDK beyond API 37, because API 37 is our chosen stable baseline and moving past it is a deliberate product decision rather than something a drift update makes on its own.
+AndroidX and other dependency versions in `gradle/libs.versions.toml` must stay at the highest stable versions compatible with the supported Android 17 compile SDK. Automated dependency-drift updates must not adopt dependencies that require a preview SDK beyond API 37, because API 37 is our chosen stable baseline and moving past it is a deliberate product decision rather than something a drift update makes on its own.
 
 ## Design Rule
 
@@ -168,7 +168,7 @@ For the current Android Play Store feature graphics, the expected workflow is:
 
 The current local Android app uses:
 
-- `compileSdk = 37`
+- Compile SDK 37.1
 - `targetSdk = 37`
 - `minSdk = 30`
 - Room on top of SQLite for local storage

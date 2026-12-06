@@ -19,6 +19,7 @@ import {
 import { createBackendObservationScope } from "../../../../observability/sentry";
 import { HttpError } from "../../../../shared/errors";
 import { InactiveChatRunClaimError } from "../../../runs";
+import { UserOpenAIApiKey } from "../../../userOpenAIApiKey";
 import {
   buildOpenAIChatTools,
   executeChatToolCallWithDependencies,
@@ -567,6 +568,38 @@ test("caller cancellation replaces a secondary non-abort-aware dependency error"
         && error !== secondaryError,
     );
   }
+});
+
+test("personal image failures send only sanitized provider details to the tool", async () => {
+  const dummyCredential = 'fixture"image\\end';
+  const userOpenAIApiKey = new UserOpenAIApiKey(dummyCredential);
+  const provider = new OpenAIGeneratedCardImageProvider(new OpenAI({
+    apiKey: dummyCredential,
+    logLevel: "off",
+    maxRetries: 0,
+    fetch: async () => Response.json({
+      error: {
+        code: "unsupported_model",
+        detail: { reason: "Synthetic refusal", serialized: JSON.stringify({ credential: dummyCredential }) },
+      },
+    }, { status: 400 }),
+  }), userOpenAIApiKey);
+  const result = await executeImage(validArguments, { ...context, userOpenAIApiKey }, {
+    generateCardImage: async (input) => {
+      await provider.generate({
+        userId: input.userId,
+        imagePrompt: input.imagePrompt,
+        observationContext: input.observationContext,
+        signal: input.signal,
+        operationDeadlineMs: input.operationDeadlineMs,
+      });
+      throw new Error("Expected the OpenAI provider call to fail.");
+    },
+  });
+  assert.equal(result.succeeded, false);
+  assert.match(result.output, /Synthetic refusal/u);
+  assert.match(result.output, /\[redacted\]/u);
+  assert.doesNotMatch(result.output, /fixture/u);
 });
 
 test("generated image tool maps expected failures and rethrows unexpected failures", async () => {

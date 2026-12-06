@@ -46,7 +46,8 @@ extension CloudSyncRunner {
         linkedSession: CloudLinkedSession,
         workspaceId: String,
         installationId: String,
-        syncBasePath: String
+        syncBasePath: String,
+        deferringUserAdditions: Bool
     ) async throws -> CloudSyncResult {
         var acknowledgedOperationCount = 0
         var acknowledgedReviewEventOperationCount = 0
@@ -54,7 +55,10 @@ extension CloudSyncRunner {
 
         while true {
             try Task.checkCancellation()
-            let outboxEntries = try self.database.outboxStore.claimNextPushBatch(workspaceId: workspaceId, limit: 100)
+            let outboxEntries = try self.database.outboxStore.claimNextPushBatch(
+                workspaceId: workspaceId, limit: 100,
+                deferringUserAdditionsForInstallationId: deferringUserAdditions ? installationId : nil
+            )
             if outboxEntries.isEmpty {
                 return CloudSyncResult(
                     appliedPullChangeCount: 0,
@@ -162,6 +166,9 @@ extension CloudSyncRunner {
                     acknowledgedOperationIdSet.contains(entry.operationId) && entry.reviewScheduleImpact
                 }.count
                 try self.database.core.inTransaction {
+                    try self.database.acknowledgeFirstCardAddition(
+                        operationIds: acknowledgedResults.map(\.operationId), userId: linkedSession.userId
+                    )
                     try self.acknowledgePushOperations(
                         workspaceId: workspaceId,
                         entries: outboxEntries,

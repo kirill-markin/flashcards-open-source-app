@@ -4,6 +4,12 @@ import type { AuthLogger } from "./logger.js";
 import type { AuthTraceId } from "./sentry.js";
 
 export type AuthAppEnv = {
+  Bindings: {
+    event?: {
+      httpMethod?: string;
+      requestContext?: { stage?: string };
+    };
+  };
   Variables: {
     requestId: string;
     traceId: AuthTraceId | null;

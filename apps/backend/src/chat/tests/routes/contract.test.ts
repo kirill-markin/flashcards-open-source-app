@@ -51,6 +51,8 @@ function createRequestContext(): RequestContext {
       followSystemAppearance: false,
       reviewReactionAnimationsEnabled: true,
       firstReviewOnboardingCompleted: false,
+      firstCardAdditionOnboardingCompleted: false,
+      firstCardAdditionOnboardingResetAt: null,
       analyticsConsent: null,
       productAnalyticsEnabled: null,
     },

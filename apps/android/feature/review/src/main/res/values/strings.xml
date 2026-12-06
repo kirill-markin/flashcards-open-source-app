@@ -19,14 +19,16 @@
     <string name="review_hard_answer_reminder_body">If you did not know the answer, choose &quot;Again&quot;. &quot;Hard&quot; is only for answers you knew but it was difficult to recall.</string>
     <string name="review_ok">OK</string>
     <string name="review_empty_no_cards_title">No cards yet</string>
-    <string name="review_empty_no_cards_body">Create a card or use AI to start your first study session.</string>
-    <string name="review_empty_filter_title">No cards in this filter</string>
-    <string name="review_empty_filter_body">Nothing is due in this filter right now. Switch back to all cards or add more material.</string>
-    <string name="review_empty_complete_title">Session complete</string>
-    <string name="review_empty_complete_body">You are done for now. Add more material or come back when more cards are due.</string>
-    <string name="review_create_card">Create card</string>
-    <string name="review_create_with_ai">Create with AI</string>
-    <string name="review_switch_to_all_cards">Switch to all cards</string>
+    <string name="review_empty_nothing_due_title">Nothing due</string>
+    <string name="review_empty_nothing_due_in_filter_title">Nothing due in %1$s</string>
+    <string name="review_empty_next_due">Next due: %1$s</string>
+    <string name="review_create_cards_with_ai">Create cards with AI</string>
+    <string name="review_browse_public_decks">Browse public decks</string>
+    <string name="review_create_card_manually">Create card manually</string>
+    <plurals name="review_empty_review_all_cards">
+        <item quantity="one">Review all cards · %1$d due</item>
+        <item quantity="other">Review all cards · %1$d due</item>
+    </plurals>
     <string name="review_leaderboard_shortcut_content_description">Open leaderboard</string>
     <string name="review_leaderboard_shortcut_rank_content_description">Open leaderboard. Best rank %1$d.</string>
     <string name="review_progress_badge_reviewed_today">Reviewed today</string>

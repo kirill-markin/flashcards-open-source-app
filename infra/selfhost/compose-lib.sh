@@ -18,6 +18,7 @@
 #   address pools are exhausted. See docs/self-hosting.md ("Explicit network subnets").
 
 NB_DEFAULT_DOCKER_HOST="unix:///var/run/docker.sock"
+NB_OPERATOR_ENV_PARSER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/operator-env.awk"
 # Compose network keys and whether each must be an internal (no outbound route) network.
 declare -A NB_NETWORK_INTERNAL=([database]=true [app]=true [storage]=true [edge]=false [egress]=false [ai]=true)
 # Derived settings handed to Compose next to the scrubbed environment (nb_resolve_instance); never read
@@ -47,16 +48,12 @@ nb_check_shell_env() {
   done < <(compgen -e)
 }
 
-# One setting from an env file. Refuses a key that appears more than once or in any form other than
-# a plain KEY=value line (Compose also reads `export KEY=`, spaces and quotes).
 nb_env_get() {
-  local file="$1" key="$2" matches
-  matches="$(grep -cE "^[[:space:]]*(export[[:space:]]+)?${key}[[:space:]]*=" "$file" || true)"
-  [[ "$matches" -le 1 ]] || nb_die "${key} appears ${matches} times in ${file}; keep exactly one"
-  if [[ "$matches" == 1 ]]; then
-    grep -qE "^${key}=" "$file" || nb_die "${key} in ${file} must be a plain ${key}=value line"
-    grep -E "^${key}=" "$file" | cut -d= -f2-
-  fi
+  awk -v wanted="$2" -f "$NB_OPERATOR_ENV_PARSER" -f - "$1" <<'AWK'
+END {
+  if (wanted in settings) print settings[wanted]
+}
+AWK
 }
 
 nb_validate_docker_host() {
@@ -212,9 +209,9 @@ nb_load_network_file() {
 
 # Prints the first problem with the AI model/proxy settings, or nothing when they are valid. Shared by
 # compose.sh (enforced on every call) and `setup.sh --check`. The backend re-validates both values at start.
-#   nb_ai_proxy_problem <provider> <personal_keys> <project> <base_url> <network> <egress> <model>
+#   nb_ai_proxy_problem <provider> <project> <base_url> <network> <egress> <model>
 nb_ai_proxy_problem() {
-  local provider="$1" personal="$2" project="$3" url="$4" network="$5" egress="$6" model="$7"
+  local provider="$1" project="$2" url="$3" network="$4" egress="$5" model="$6"
   if [[ -n "$model" && ! "$model" =~ ^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$ ]]; then
     echo "OPENAI_MODEL must be 1-128 letters, digits and . _ : / - starting with a letter or digit"; return
   fi
@@ -225,8 +222,6 @@ nb_ai_proxy_problem() {
   fi
   # A proxy receives every key the API forwards, so it is limited to the operator's own key.
   [[ "$provider" == openai ]] || { echo "NIBOMO_AI_PROXY_BASE_URL needs NIBOMO_AI_PROVIDER=openai"; return; }
-  [[ -z "$personal" ]] \
-    || { echo "NIBOMO_AI_PROXY_BASE_URL needs NIBOMO_AI_PERSONAL_KEYS empty: personal keys would be sent to the proxy"; return; }
   # No credentials, query or fragment: the URL lands in container config and worker logs.
   [[ "$url" =~ ^https?://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*/?$ ]] \
     || { echo "NIBOMO_AI_PROXY_BASE_URL must be http(s)://host[:port][/path] without credentials, query or fragment"; return; }
@@ -271,17 +266,15 @@ nb_resolve_instance() {
   [[ -f "$NB_ENV_FILE" && ! -L "$NB_ENV_FILE" ]] || nb_die "${NB_ENV_FILE} not found (or is a symlink); run setup.sh first"
 
   # Read every setting into a variable first: a refusal inside $(...) must stop the script.
-  local env_instance env_network env_project env_docker_host env_ai env_mailbox env_personal env_model env_key env_cards problem
+  local env_instance env_network env_project env_docker_host env_ai env_mailbox env_model env_key problem
   env_instance="$(nb_env_get "$NB_ENV_FILE" NIBOMO_INSTANCE_DIR)"
   env_network="$(nb_env_get "$NB_ENV_FILE" NIBOMO_COMPOSE_NETWORK_FILE)"
   env_project="$(nb_env_get "$NB_ENV_FILE" NIBOMO_COMPOSE_PROJECT)"
   env_docker_host="$(nb_env_get "$NB_ENV_FILE" NIBOMO_DOCKER_HOST)"
   env_ai="$(nb_env_get "$NB_ENV_FILE" NIBOMO_AI_PROVIDER)"
   env_mailbox="$(nb_env_get "$NB_ENV_FILE" NIBOMO_DEV_MAILBOX)"
-  env_personal="$(nb_env_get "$NB_ENV_FILE" NIBOMO_AI_PERSONAL_KEYS)"
   env_model="$(nb_env_get "$NB_ENV_FILE" OPENAI_MODEL)"
   env_key="$(nb_env_get "$NB_ENV_FILE" OPENAI_API_KEY)"
-  env_cards="$(nb_env_get "$NB_ENV_FILE" NIBOMO_MCP_CARD_IMAGES_ENABLED)"
   NB_AI_PROXY_BASE_URL="$(nb_env_get "$NB_ENV_FILE" NIBOMO_AI_PROXY_BASE_URL)"
   NB_AI_PROXY_NETWORK="$(nb_env_get "$NB_ENV_FILE" NIBOMO_AI_PROXY_NETWORK)"
   NB_AI_PROXY_EGRESS="$(nb_env_get "$NB_ENV_FILE" NIBOMO_AI_PROXY_NETWORK_EGRESS)"
@@ -298,56 +291,44 @@ nb_resolve_instance() {
   [[ -s "${instance_dir}/secrets/chat_live_auth_secret" ]] \
     || nb_die "secrets/chat_live_auth_secret is missing (AI chat live-stream key); run setup.sh"
   local files=("${selfhost_dir}/compose.yml") profiles=()
-  # The worker (profile ai) runs exactly when a funding source exists, so the API never queues a chat
-  # run no worker executes. The operator key is OPENAI_API_KEY in the .env (compose.yml secret).
   case "$env_ai" in
     "" | none)
       [[ -z "$env_key" ]] || nb_die "OPENAI_API_KEY is set but NIBOMO_AI_PROVIDER is none; set it to openai or clear the key"
-      [[ -z "$env_personal" ]] || nb_die "NIBOMO_AI_PERSONAL_KEYS needs NIBOMO_AI_PROVIDER=openai"
       ;;
     openai)
       [[ -n "$env_key" ]] || nb_die "NIBOMO_AI_PROVIDER=openai but OPENAI_API_KEY is empty"
-      case "$env_personal" in
-        "") ;;
-        sealed) files+=("${selfhost_dir}/compose.ai.yml") ;;
-        *) nb_die "NIBOMO_AI_PERSONAL_KEYS must be empty or sealed" ;;
-      esac
       profiles+=(--profile ai)
       ;;
     user-key)
       [[ -z "$env_key" ]] || nb_die "NIBOMO_AI_PROVIDER=user-key must not have an operator OPENAI_API_KEY"
-      files+=("${selfhost_dir}/compose.ai.yml" "${selfhost_dir}/compose.ai-user-key.yml")
-      profiles+=(--profile ai)
       ;;
     *) nb_die "NIBOMO_AI_PROVIDER must be none, openai or user-key" ;;
   esac
-  # MCP card images: backend and worker read the flag and refuse a malformed one; refused here first.
-  case "$env_cards" in
-    "" | false | true) ;;
-    *) nb_die "NIBOMO_MCP_CARD_IMAGES_ENABLED must be true, false or empty" ;;
-  esac
-  if [[ " ${files[*]} " == *"/compose.ai.yml "* ]]; then
-    [[ -s "${instance_dir}/secrets/chat_credential_key" ]] \
-      || nb_die "personal keys need secrets/chat_credential_key; run setup.sh"
-  fi
-  problem="$(nb_ai_proxy_problem "$env_ai" "$env_personal" "$NB_PROJECT" "$NB_AI_PROXY_BASE_URL" \
+  problem="$(nb_ai_proxy_problem "$env_ai" "$NB_PROJECT" "$NB_AI_PROXY_BASE_URL" \
     "$NB_AI_PROXY_NETWORK" "$NB_AI_PROXY_EGRESS" "$env_model")"
   [[ -z "$problem" ]] || nb_die "$problem"
   if [[ -n "$NB_AI_PROXY_BASE_URL" && -n "$(nb_env_get "$NB_ENV_FILE" OPENAI_BASE_URL)" ]]; then
     nb_die "set either NIBOMO_AI_PROXY_BASE_URL or OPENAI_BASE_URL, not both"
   fi
-  NB_COMPOSE_ENV=()
+  local env_card_images
+  env_card_images="$(nb_env_get "$NB_ENV_FILE" NIBOMO_MCP_CARD_IMAGES_ENABLED)"
+  case "$env_card_images" in
+    "" | false | true) ;;
+    *) nb_die "NIBOMO_MCP_CARD_IMAGES_ENABLED must be true or false" ;;
+  esac
+  NB_COMPOSE_ENV=("NIBOMO_AI_PROVIDER=${env_ai:-none}")
+  [[ -n "$env_key" ]] || NB_COMPOSE_ENV+=(OPENAI_API_KEY=)
   if [[ -n "$NB_AI_PROXY_BASE_URL" ]]; then
     files+=("${selfhost_dir}/compose.ai-proxy.yml")
-    NB_COMPOSE_ENV=("NIBOMO_AI_RELAY_HOST=$(nb_ai_proxy_host "$NB_AI_PROXY_BASE_URL")"
+    NB_COMPOSE_ENV+=("NIBOMO_AI_RELAY_HOST=$(nb_ai_proxy_host "$NB_AI_PROXY_BASE_URL")"
       "NIBOMO_AI_RELAY_PORT=$(nb_ai_proxy_port "$NB_AI_PROXY_BASE_URL")" "NIBOMO_AI_RELAY_AI_NETWORK=${NB_PROJECT}_ai")
   fi
-  if [[ -n "$(nb_env_get "$NB_ENV_FILE" NIBOMO_GATEWAY_BIND)" ]]; then
+  local env_gateway_bind
+  env_gateway_bind="$(nb_env_get "$NB_ENV_FILE" NIBOMO_GATEWAY_BIND)"
+  if [[ -n "$env_gateway_bind" ]]; then
     files+=("${selfhost_dir}/compose.gateway-bind.yml")
   fi
   if [[ "$env_mailbox" == "true" ]]; then
-    [[ "$NB_PROJECT" != "nibomo" && "$NB_PROJECT" != "nibomo-selfhost" ]] \
-      || nb_die "the development mailbox is for isolated test projects, never project ${NB_PROJECT}"
     files+=("${selfhost_dir}/compose.devmail.yml")
   fi
   NB_NETWORK_FILE="${NIBOMO_COMPOSE_NETWORK_FILE:-}"
@@ -438,10 +419,15 @@ nb_remove_inactive_worker() {
   [[ " ${NB_COMPOSE_ARGS[*]} " != *" --profile ai "* ]] || return 0
   local ids
   ids="$(nb_docker ps -aq --filter "label=com.docker.compose.project=${NB_PROJECT}" \
-    --filter "label=com.docker.compose.service=worker" --filter "label=com.docker.compose.oneoff=False")"
+    --filter "label=com.docker.compose.service=worker" --filter "label=com.docker.compose.oneoff=False")" || return
   [[ -n "$ids" ]] || return 0
   echo "AI is off for project ${NB_PROJECT}: stopping and removing its chat worker" >&2
   nb_compose --profile ai rm --stop --force worker
+}
+
+nb_instance_up() {
+  nb_remove_inactive_worker || return
+  nb_compose "$@"
 }
 
 # The proxy network is the operator's: it must exist, not be this project's own, hold no container of

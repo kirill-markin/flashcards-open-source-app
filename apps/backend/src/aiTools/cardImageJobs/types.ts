@@ -2,7 +2,7 @@ import type { CardTextSide } from "../../cards";
 
 /**
  * Durable asynchronous card image generation for surfaces without a chat run. The queue lives in
- * `ai.card_image_jobs` / `ai.card_image_job_items` (db/migrations/0268_card_image_jobs.sql); the
+ * `ai.card_image_jobs` / `ai.card_image_job_items` (db/migrations/0271_card_image_jobs.sql); the
  * generation itself is the existing image operation under a queue identity
  * (`generateQueuedCardImage` in apps/backend/src/chat/cardImages/operation.ts), and attaching the
  * image to the card stays the existing promotion job.

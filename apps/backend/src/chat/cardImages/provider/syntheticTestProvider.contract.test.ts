@@ -47,7 +47,7 @@ test("the synthetic provider's marked image passes the real adapter and normaliz
   const logged: Array<string> = [];
   const server = provider.createProviderServer(
     provider.readProviderConfig({
-      AI_TEST_PROJECT: "synthetic-contract",
+      AI_TEST_PROJECT: "nibomo-ai-fixture-0123456789abcdef01234567",
       AI_TEST_FUNDING: "operator",
       AI_TEST_OPERATOR_KEY_SHA256: provider.sha256(operatorKey),
       AI_TEST_PORT: "0",

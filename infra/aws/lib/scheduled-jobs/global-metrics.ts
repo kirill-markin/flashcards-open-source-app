@@ -8,7 +8,6 @@ import * as rds from "aws-cdk-lib/aws-rds";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as scheduler from "aws-cdk-lib/aws-scheduler";
 import { Construct } from "constructs";
-import * as path from "path";
 import { backendNodejsProjectPaths, infraAwsNodejsProjectPaths, resolveFromRepoRoot } from "../nodejs-project-paths";
 import { backendStructuredLoggingProps } from "../backend-lambda-logging";
 import { createSentrySourceMapInjectionCommand } from "../sentry-source-maps";
@@ -32,9 +31,18 @@ export interface GlobalMetricsResult {
   snapshotFunction: lambdaNodejs.NodejsFunction;
   snapshotFreshnessCheckerFunction: lambdaNodejs.NodejsFunction;
   snapshotObjectKey: string;
+  levelOneDashboardObjectKey: string;
+  adminFirstLaunchSnapshotObjectKey: string;
 }
 
 export const globalMetricsSnapshotObjectKey = "v1/global-snapshot.json";
+const levelOneDashboardObjectKey = "v1/level-1-dashboard.json";
+const { v2ObjectKeySuffix, v3ObjectKeySuffix } = require(
+  resolveFromRepoRoot("apps", "backend", "src", "globalMetrics", "levelOneDashboardSnapshotStorage.json"),
+) as Readonly<{ v2ObjectKeySuffix: string; v3ObjectKeySuffix: string }>;
+const { objectKey: adminFirstLaunchSnapshotObjectKey } = require(
+  resolveFromRepoRoot("apps", "backend", "src", "globalMetrics", "adminFirstLaunchSnapshotStorage.json"),
+) as Readonly<{ objectKey: string }>;
 export const globalMetricsSnapshotFreshnessMetricNamespace = "FlashcardsOpenSourceApp/GlobalMetrics";
 export const globalMetricsSnapshotFreshnessMetricName = "GlobalMetricsSnapshotAgeHours";
 export const globalMetricsSnapshotFreshnessMetricStackDimensionName = "StackName";
@@ -125,17 +133,36 @@ export function globalMetrics(scope: Construct, props: GlobalMetricsProps): Glob
       DB_NAME: "flashcards",
       GLOBAL_METRICS_S3_BUCKET_NAME: snapshotBucket.bucketName,
       GLOBAL_METRICS_S3_OBJECT_KEY: globalMetricsSnapshotObjectKey,
+      LEVEL_ONE_DASHBOARD_S3_OBJECT_KEY: levelOneDashboardObjectKey,
     },
   });
 
   props.reportingDbSecret.grantRead(snapshotFunction);
   addOptionalSentryEnvironment(scope, snapshotFunction, props);
+  const levelOneDashboardObjectArns = [
+    snapshotBucket.arnForObjects(levelOneDashboardObjectKey),
+    snapshotBucket.arnForObjects(`${levelOneDashboardObjectKey}${v2ObjectKeySuffix}`),
+    snapshotBucket.arnForObjects(`${levelOneDashboardObjectKey}${v3ObjectKeySuffix}`),
+  ];
+  const publicObjectArns = [
+    snapshotBucket.arnForObjects(globalMetricsSnapshotObjectKey),
+    snapshotBucket.arnForObjects(`${globalMetricsSnapshotObjectKey}.v3`),
+    ...levelOneDashboardObjectArns,
+  ];
+  const adminFirstLaunchSnapshotObjectArn = snapshotBucket.arnForObjects(adminFirstLaunchSnapshotObjectKey);
   snapshotFunction.addToRolePolicy(new iam.PolicyStatement({
     actions: ["s3:PutObject"],
-    resources: [
-      snapshotBucket.arnForObjects(globalMetricsSnapshotObjectKey),
-      snapshotBucket.arnForObjects(`${globalMetricsSnapshotObjectKey}.v3`),
-    ],
+    resources: [...publicObjectArns, adminFirstLaunchSnapshotObjectArn],
+  }));
+
+  snapshotFunction.addToRolePolicy(new iam.PolicyStatement({
+    actions: ["s3:GetObject"],
+    resources: [...levelOneDashboardObjectArns, adminFirstLaunchSnapshotObjectArn],
+  }));
+  // S3 distinguishes an unseeded key from denied access only for a principal that can list this bucket.
+  snapshotFunction.addToRolePolicy(new iam.PolicyStatement({
+    actions: ["s3:ListBucket"],
+    resources: [snapshotBucket.bucketArn],
   }));
 
   props.schedulerRole.addToPolicy(new iam.PolicyStatement({
@@ -156,11 +183,23 @@ export function globalMetrics(scope: Construct, props: GlobalMetricsProps): Glob
     },
   });
 
+  new scheduler.CfnSchedule(scope, "AdminFirstLaunchSnapshotSchedule", {
+    flexibleTimeWindow: { mode: "OFF" },
+    scheduleExpression: "rate(10 minutes)",
+    state: "ENABLED",
+    target: {
+      arn: snapshotFunction.functionArn,
+      input: JSON.stringify({ kind: "admin-first-launch-snapshot" }),
+      roleArn: props.schedulerRole.roleArn,
+      retryPolicy: { maximumEventAgeInSeconds: 300, maximumRetryAttempts: 2 },
+    },
+  });
+
   const snapshotFreshnessCheckerFunction = createCachedNodejsFunction(
     scope,
     "GlobalMetricsSnapshotFreshnessCheckerHandler",
     {
-      entry: path.join(__dirname, "../../lambda/global-metrics-snapshot-freshness/index.ts"),
+      entry: resolveFromRepoRoot("infra", "aws", "lambda", "global-metrics-snapshot-freshness", "index.ts"),
       handler: "handler",
       runtime: lambda.Runtime.NODEJS_24_X,
       timeout: cdk.Duration.seconds(30),
@@ -169,6 +208,7 @@ export function globalMetrics(scope: Construct, props: GlobalMetricsProps): Glob
       environment: {
         GLOBAL_METRICS_S3_BUCKET_NAME: snapshotBucket.bucketName,
         GLOBAL_METRICS_S3_OBJECT_KEY: globalMetricsSnapshotObjectKey,
+        LEVEL_ONE_DASHBOARD_S3_OBJECT_KEY: levelOneDashboardObjectKey,
         GLOBAL_METRICS_FRESHNESS_METRIC_NAMESPACE: globalMetricsSnapshotFreshnessMetricNamespace,
         GLOBAL_METRICS_FRESHNESS_METRIC_NAME: globalMetricsSnapshotFreshnessMetricName,
         GLOBAL_METRICS_FRESHNESS_METRIC_STACK_DIMENSION_NAME:
@@ -180,7 +220,10 @@ export function globalMetrics(scope: Construct, props: GlobalMetricsProps): Glob
     },
   );
 
-  snapshotBucket.grantRead(snapshotFreshnessCheckerFunction);
+  snapshotFreshnessCheckerFunction.addToRolePolicy(new iam.PolicyStatement({
+    actions: ["s3:GetObject"],
+    resources: publicObjectArns,
+  }));
   snapshotFreshnessCheckerFunction.addToRolePolicy(new iam.PolicyStatement({
     actions: ["cloudwatch:PutMetricData"],
     resources: ["*"],
@@ -209,5 +252,7 @@ export function globalMetrics(scope: Construct, props: GlobalMetricsProps): Glob
     snapshotFunction,
     snapshotFreshnessCheckerFunction,
     snapshotObjectKey: globalMetricsSnapshotObjectKey,
+    levelOneDashboardObjectKey,
+    adminFirstLaunchSnapshotObjectKey,
   };
 }

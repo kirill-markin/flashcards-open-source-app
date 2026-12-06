@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "نوع ملف غير مدعوم";
 "ai.error.attachmentUnsupported.message" = "نوع الملف هذا غير مدعوم في دردشة الذكاء الاصطناعي. أزل الملف أو احفظه كـ PDF أو TXT أو CSV أو JSON أو XML أو Markdown أو HTML أو Python أو JavaScript أو TypeScript أو YAML أو XLS/XLSX أو DOCX أو ZIP أو Anki APKG/COLPKG أو Mochi أو Noji OFC أو صورة، ثم حاول مرة أخرى.";
 "ai.error.limitReached" = "لقد استنفدت حد الذكاء الاصطناعي لهذا الشهر. يُعاد ضبطه في بداية الشهر المقبل.";
+"ai.error.standaloneGuestChat.unavailable" = "لا يموّل هذا الخادم دردشة الذكاء الاصطناعي لجلسة الضيف هذه. اسأل مشغّل الخادم عن إمكانية الوصول للضيوف.";
+"ai.error.standaloneGuestChat.dailyLimit" = "استهلك الضيوف الحصة المشتركة لدردشة الذكاء الاصطناعي اليوم. حاول مجددًا بعد منتصف الليل بالتوقيت العالمي المنسق (UTC).";
+"ai.error.standaloneGuestChat.textOnly" = "يموّل هذا الخادم الدردشة للضيوف بالنص العادي فقط. أزل المرفقات وحاول مجددًا. إذا كانت الدردشة تحتوي بالفعل على مرفقات، فابدأ دردشة جديدة نصية فقط.";
+"ai.error.standaloneGuestChat.signIn" = "يمكنك أيضًا تسجيل الدخول لاستخدام دردشة الذكاء الاصطناعي على الخادم.";
 "ai.error.summary.couldNotContinue" = "تعذر متابعة استجابة الذكاء الاصطناعي";
 "ai.error.summary.invalidResponse" = "تم تلقي استجابة AI غير صالحة";
 "ai.error.summary.configuration" = "خطأ في تكوين الذكاء الاصطناعي";
@@ -1114,4 +1118,6 @@
 
 "settings.firstReviewOnboarding.title" = "اكتمل دليل المراجعة الأولى";
 "settings.firstReviewOnboarding.note" = "أوقف هذا الخيار لرؤية الدليل مجددًا عند مراجعة بطاقة.";
+"settings.firstCardAdditionOnboarding.title" = "اكتمل دليل إنشاء أول بطاقة";
+"settings.firstCardAdditionOnboarding.note" = "أوقف هذا الخيار لرؤية الدليل مجددًا عندما لا تكون هناك بطاقات مستحقة للمراجعة.";
 "settings.subscription.allowanceReset" = "يتجدد رصيد رسائل الذكاء الاصطناعي في اليوم الأول من كل شهر عند الساعة 00:00 بالتوقيت العالمي المنسق (UTC).";

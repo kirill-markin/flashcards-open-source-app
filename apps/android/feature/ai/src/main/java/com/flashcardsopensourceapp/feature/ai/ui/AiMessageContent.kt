@@ -346,7 +346,7 @@ private fun AttachmentContentCard(
         tonalElevation = 2.dp
     ) {
         ListItem(
-            headlineContent = {
+            content = {
                 Text(title)
             },
             supportingContent = {

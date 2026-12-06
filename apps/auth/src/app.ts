@@ -6,6 +6,8 @@ import { IssuedSessionValidationError } from "./server/browserSession.js";
 import * as Sentry from "@sentry/aws-serverless";
 import { type Context, Hono } from "hono";
 import type { MiddlewareHandler } from "hono";
+import { matchedRoutes } from "hono/route";
+import wafObservation from "./wafObservation.json" with { type: "json" };
 import health from "./routes/health.js";
 import authMethods from "./routes/social/authMethods.js";
 import loginMethods from "./routes/social/loginMethods.js";
@@ -68,6 +70,7 @@ const apiCorsExposeHeaders = [
 
 // Chrome caps Access-Control-Max-Age at 2 hours; without it a preflight is reused for 5 seconds.
 const corsPreflightMaxAgeSeconds = 7_200;
+const wafObservationHeader = `x-amzn-waf-${wafObservation.headerName}`;
 
 function getMountPaths(basePath: string): ReadonlyArray<string> {
   if (basePath === "/v1") {
@@ -418,6 +421,21 @@ export function createApp(basePath: string): Hono<AuthAppEnv> {
   }
 
   const app = new Hono<AuthAppEnv>();
+  app.use("*", async (c, next) => {
+    await next();
+    const event = c.env?.event;
+    if (event?.httpMethod === "GET"
+      && event.requestContext?.stage === basePath.slice(1)
+      && c.req.header(wafObservationHeader) === wafObservation.candidateMarker) {
+      log({
+        domain: "auth",
+        action: "waf_unknown_get_outcome",
+        requestId: getRequestId(c),
+        statusCode: c.res.status,
+        registeredGetRoute: matchedRoutes(c).some((route) => route.method === "GET"),
+      });
+    }
+  });
   for (const mountPath of mountPaths) {
     app.route("/", createMountedApp(mountPath));
   }

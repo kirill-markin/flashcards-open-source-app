@@ -110,7 +110,8 @@ class AccentColorViewModel(
                                 reviewReactionAnimationsEnabled = null,
                                 productAnalyticsEnabled = null,
                                 locale = null,
-                                firstReviewOnboardingCompleted = null
+                                firstReviewOnboardingCompleted = null,
+                                firstCardAdditionOnboardingCompleted = null
                             )
                         )
                     }

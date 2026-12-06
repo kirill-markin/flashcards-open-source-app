@@ -61,7 +61,6 @@ import {
   storeGeneratedMediaStagingObject,
 } from "./promotion/generatedPromotion";
 import { testObservationScope } from "./testHelpers";
-import { completeMultipartMediaAssetUploadWithCapabilityVerifier } from "./multipart/multipart";
 
 function requiredTestEnv(name: string): string {
   const value = process.env[name];
@@ -288,7 +287,7 @@ test("composite multipart checksums are never upgraded to FULL_OBJECT", async ()
   assert.notEqual(head.ChecksumType, "FULL_OBJECT");
 });
 
-test("multipart create and part presign work; completion without the manifest store fails closed", async () => {
+test("multipart create, part presign, and abort work on RustFS", async () => {
   const mediaAssetId = randomUUID();
   const stagingStorageKey = `media/uploads/multipart/${workspaceId}/${mediaAssetId}/${randomUUID()}`;
   const created = await createMultipartMediaAssetUpload({
@@ -302,28 +301,6 @@ test("multipart create and part presign work; completion without the manifest st
     observationScope: testObservationScope,
   });
   assert.ok(part?.url.startsWith(publicEndpoint));
-  let storageCalls = 0;
-  const client = createMediaAssetsS3Client("private", {});
-  client.middlewareStack.add((next) => async (args) => {
-    storageCalls += 1;
-    return next(args);
-  }, { step: "initialize", name: "count-storage-calls" });
-  const writer = {
-    workspaceId, mediaAssetId, stagingStorageKey, blobStorageKey: buildMediaBlobStorageKey(sha256Hex(Buffer.from("x"))),
-    s3UploadId: created.s3UploadId, mimeType: "video/mp4", sizeBytes: 1, sha256: sha256Hex(Buffer.from("x")),
-    lastOperationId: "op", partCount: 1,
-    completedPartsFingerprint: createHash("sha256").update(JSON.stringify([[1, "\"e\"", sha256Hex(Buffer.from("x"))]])).digest("hex"),
-  };
-  await assert.rejects(completeMultipartMediaAssetUploadWithCapabilityVerifier({
-    ...writer, writer: writer as never, getStorageCapability: async () => ({}) as never,
-    assertStorageMutationAuthorized: noop, signal: new AbortController().signal,
-    parts: [{ partNumber: 1, eTag: "\"e\"", sha256: sha256Hex(Buffer.from("x")) }],
-    observationScope: testObservationScope,
-  }, { s3Client: client, getMediaAssetsStorageConfigFn: getMediaAssetsStorageConfig }, noop),
-  (error) => error instanceof HttpError
-    && error.statusCode === 501
-    && error.code === "MEDIA_ASSET_MULTIPART_UNSUPPORTED_BY_STORAGE");
-  assert.equal(storageCalls, 0);
   await abortMultipartMediaAssetUpload({
     signal: new AbortController().signal, workspaceId, mediaAssetId, stagingStorageKey,
     s3UploadId: created.s3UploadId, observationScope: testObservationScope,

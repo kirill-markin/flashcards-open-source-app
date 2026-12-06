@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "Jenis fail tidak disokong";
 "ai.error.attachmentUnsupported.message" = "Jenis fail ini tidak disokong dalam sembang AI. Alih keluar fail atau simpan sebagai PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC atau imej, kemudian cuba lagi.";
 "ai.error.limitReached" = "Anda telah menghabiskan kuota AI bulan ini. Kuota ditetapkan semula pada awal bulan hadapan.";
+"ai.error.standaloneGuestChat.unavailable" = "Pelayan ini tidak membiayai sembang AI untuk sesi tetamu ini. Tanya pengendali pelayan tentang akses tetamu.";
+"ai.error.standaloneGuestChat.dailyLimit" = "Tetamu telah menggunakan semua mesej sembang AI dalam kuota kongsi hari ini. Cuba lagi selepas tengah malam UTC.";
+"ai.error.standaloneGuestChat.textOnly" = "Pelayan ini hanya membiayai sembang teks biasa untuk tetamu. Buang lampiran dan cuba lagi. Jika sembang sudah mengandungi lampiran, mulakan sembang baharu dengan teks sahaja.";
+"ai.error.standaloneGuestChat.signIn" = "Anda juga boleh daftar masuk untuk menggunakan sembang AI pelayan ini.";
 "ai.error.summary.couldNotContinue" = "Respons AI tidak dapat diteruskan";
 "ai.error.summary.invalidResponse" = "Respons AI yang tidak sah diterima";
 "ai.error.summary.configuration" = "Ralat konfigurasi AI";
@@ -1086,4 +1090,6 @@
 
 "settings.firstReviewOnboarding.title" = "Panduan ulang kaji pertama selesai";
 "settings.firstReviewOnboarding.note" = "Matikan untuk melihat panduan sekali lagi apabila anda mengulang kaji kad.";
+"settings.firstCardAdditionOnboarding.title" = "Panduan mencipta kad pertama selesai";
+"settings.firstCardAdditionOnboarding.note" = "Matikan untuk melihat panduan sekali lagi apabila tiada kad untuk diulang kaji.";
 "settings.subscription.allowanceReset" = "Kuota mesej AI anda ditetapkan semula pada hari pertama setiap bulan pada pukul 00:00 UTC.";

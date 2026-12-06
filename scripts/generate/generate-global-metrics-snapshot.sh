@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Generate the global metrics snapshot and seed its freshness metric.
-
 set -euo pipefail
 
 STACK_NAME="FlashcardsOpenSourceApp"
@@ -33,22 +31,25 @@ function resolve_stack_output() {
   printf '%s\n' "$output_value"
 }
 
-function invoke_lambda_and_print_payload() {
+function invoke_lambda_and_print_payload() (
   local function_name="$1"
   local success_message="$2"
+  local event_payload="$3"
+  shift 3
 
   local response_file
   response_file=$(mktemp)
+  trap 'rm -f "$response_file"' EXIT
 
   local invoke_metadata
   invoke_metadata=$(aws lambda invoke \
     --function-name "$function_name" \
     --cli-read-timeout 900 \
     --cli-binary-format raw-in-base64-out \
-    --payload '{}' \
+    --payload "$event_payload" \
     "$response_file")
 
-  python3 - "$response_file" "$invoke_metadata" "$success_message" "$function_name" <<'PY'
+  python3 - "$response_file" "$invoke_metadata" "$success_message" "$function_name" "$@" <<'PY'
 import json
 import pathlib
 import sys
@@ -65,15 +66,21 @@ if function_error:
         f"ERROR: Lambda {function_name} failed ({function_error}): {json.dumps(payload)}"
     )
 
-if not isinstance(payload, dict):
+if not isinstance(payload, dict) or payload.get("ok") is not True:
     raise SystemExit(f"ERROR: Unexpected Lambda payload from {function_name}: {payload!r}")
+
+for required_publication in sys.argv[5:]:
+    publication = payload.get(required_publication)
+    if not isinstance(publication, dict) or not all(
+        isinstance(publication.get(field), str) and publication[field]
+        for field in ("objectKey", "generatedAtUtc", "from", "to")
+    ):
+        raise SystemExit(f"ERROR: Lambda {function_name} did not confirm {required_publication} publication.")
 
 print(success_message)
 print(json.dumps(payload, indent=2, sort_keys=True))
 PY
-
-  rm -f "$response_file"
-}
+)
 
 if [[ -z "$SNAPSHOT_FUNCTION_NAME" ]]; then
   SNAPSHOT_FUNCTION_NAME=$(resolve_stack_output "GlobalMetricsSnapshotFunctionName")
@@ -83,5 +90,6 @@ if [[ -z "$FRESHNESS_FUNCTION_NAME" ]]; then
   FRESHNESS_FUNCTION_NAME=$(resolve_stack_output "GlobalMetricsSnapshotFreshnessCheckerFunctionName")
 fi
 
-invoke_lambda_and_print_payload "$SNAPSHOT_FUNCTION_NAME" "Global metrics snapshot generated."
-invoke_lambda_and_print_payload "$FRESHNESS_FUNCTION_NAME" "Global metrics snapshot freshness metric seeded."
+invoke_lambda_and_print_payload "$SNAPSHOT_FUNCTION_NAME" "Global metrics snapshots generated." '{}' levelOneDashboardV2 levelOneDashboardV3
+invoke_lambda_and_print_payload "$FRESHNESS_FUNCTION_NAME" "Global metrics snapshot freshness metric seeded." '{}'
+invoke_lambda_and_print_payload "$SNAPSHOT_FUNCTION_NAME" "Admin First launch snapshot seeded." '{"kind":"admin-first-launch-snapshot"}'

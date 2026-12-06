@@ -21,13 +21,11 @@ import {
   type FunnelStage,
 } from "../funnels/FunnelStepsChart";
 import type { FunnelWarning } from "../funnels/funnelWarnings";
+import { buildFirstLaunchFunnelStages } from "./FirstLaunchFunnelSection";
+import { firstLaunchFunnelTitle } from "./firstLaunchFunnelTitle";
+import { firstLaunchFunnelAnchor, type FirstLaunchFunnelStepId } from "./firstLaunchFunnelAnchor";
 import {
-  buildFirstLaunchFunnelStages,
-  firstLaunchFunnelAnchor,
-  firstLaunchFunnelTitle,
-  type FirstLaunchFunnelStepId,
-} from "./FirstLaunchFunnelSection";
-import {
+  firstLaunchFunnelStartDate,
   firstLaunchFunnelGroupByDimensions,
   loadFirstLaunchFunnelReport,
   type FirstLaunchFunnelReport,
@@ -48,11 +46,11 @@ export const firstLaunchFunnelBreakdowns: ReadonlyArray<FirstLaunchFunnelBreakdo
 /** The groups replace the plain funnel's steps, so the chart is given none; one array, so a render is not a change. */
 const noStages: ReadonlyArray<FunnelStage<FirstLaunchFunnelStepId>> = [];
 
-/** The First launch card above names the ranges' caveats once for the whole page. */
+/** The main chart above names the ranges' caveats once for the whole page. */
 const noWarnings: ReadonlyArray<FunnelWarning> = [];
 
 function getErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "Unexpected first launch funnel breakdown error.";
+  return error instanceof Error ? error.message : `Unexpected ${firstLaunchFunnelTitle} breakdown error.`;
 }
 
 function buildGroupCounts(
@@ -67,7 +65,7 @@ function buildGroupCounts(
 }
 
 /**
- * The First launch funnel split by one dimension: the main chart's steps, one bar per group,
+ * The main chart's steps, with one bar per group of the selected dimension,
  * each group measured inside itself. Under a comparison every group draws its A and B bars as a pair.
  */
 export function FirstLaunchFunnelBreakdownSection(
@@ -81,25 +79,28 @@ export function FirstLaunchFunnelBreakdownSection(
       return null;
     }
 
-    const [rangeA, rangeB] = loadState.ranges;
-    if (rangeA === undefined) {
-      throw new Error(`${title} has no range A report.`);
+    const covered = loadState.ranges.filter((range) => range.dateRange.to >= firstLaunchFunnelStartDate);
+    const [firstRange, secondRange] = covered;
+    if (firstRange === undefined) {
+      return { kind: "empty", message: `${firstLaunchFunnelTitle} data is available from ${firstLaunchFunnelStartDate}.` } as const;
+    }
+    if (covered.every((range) => range.report.groups.every((group) => group.firstLaunchCount === 0))) {
+      return { kind: "empty", message: "No first app launches match in the covered dates." } as const;
     }
 
-    const hasEntries = loadState.ranges.some((range) => range.report.groups.some((group) => group.firstLaunchCount > 0));
-    const groupsA = buildGroupCounts(dimension, rangeA.report);
-    const groups: FunnelChartGroups<FirstLaunchFunnelStepId> = rangeB === undefined
-      ? { kind: "groups", groups: foldFunnelGroups(dimension, groupsA) }
+    const firstCounts = buildGroupCounts(dimension, firstRange.report);
+    const groups: FunnelChartGroups<FirstLaunchFunnelStepId> = secondRange === undefined
+      ? { kind: "groups", groups: foldFunnelGroups(dimension, firstCounts) }
       : {
         kind: "range-pairs",
         rangeLabels: {
-          a: formatFunnelRangeSeriesLabel(rangeA.key, rangeA.dateRange),
-          b: formatFunnelRangeSeriesLabel(rangeB.key, rangeB.dateRange),
+          a: formatFunnelRangeSeriesLabel(firstRange.key, firstRange.dateRange),
+          b: formatFunnelRangeSeriesLabel(secondRange.key, secondRange.dateRange),
         },
-        groups: foldComparedFunnelGroups(dimension, groupsA, buildGroupCounts(dimension, rangeB.report)),
+        groups: foldComparedFunnelGroups(dimension, firstCounts, buildGroupCounts(dimension, secondRange.report)),
       };
-    return { hasEntries, groups };
-  }, [dimension, loadState, title]);
+    return { kind: "ready", groups, dateRange: firstRange.dateRange } as const;
+  }, [dimension, loadState]);
 
   return (
     <section className="dashboard-section funnel-report" data-testid={`funnel-first-launch-by-${dimension.id}`}>
@@ -115,22 +116,22 @@ export function FirstLaunchFunnelBreakdownSection(
           label={`Loading ${title.toLowerCase()}…`}
         />
       ) : null}
-      {chart !== null && chart.hasEntries === false ? (
+      {chart?.kind === "empty" ? (
         <FunnelStepsEmptyChart
           countLabel="People"
           dateRange={props.filters.dateRange}
           isGrouped
-          note={<strong>No first app launches match these filters.</strong>}
+          note={<strong>{chart.message}</strong>}
         />
       ) : null}
 
-      {chart !== null && chart.hasEntries ? (
+      {chart?.kind === "ready" ? (
         <FunnelStepsChart
           anchor={firstLaunchFunnelAnchor}
           stages={noStages}
           groups={chart.groups}
           countLabel="People"
-          dateRange={props.filters.dateRange}
+          dateRange={chart.dateRange}
         />
       ) : null}
     </section>

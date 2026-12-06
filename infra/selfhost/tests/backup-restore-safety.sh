@@ -13,6 +13,7 @@ WORK="${1:?usage: backup-restore-safety.sh <absolute empty scratch directory>}"
 chmod 0700 "$WORK"
 LATEST="$(find "${SELFHOST}/../../db/migrations" -name '0*.sql' -printf '%f\n' | LC_ALL=C sort | tail -n 1)"
 SECRET_VALUE="s3cr3t-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+BACKEND_PASSWORD="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 passes=0
 failures=0
 
@@ -57,8 +58,12 @@ new_case() {
   for name in db_owner_password db_backend_password db_auth_password db_reporting_password \
     session_encryption_key backend_csrf_secret chat_live_auth_secret objectstore_root_secret_key \
     objectstore_app_secret_key objectstore_root_access_key objectstore_app_access_key oidc_signing_key \
-    local_auth_signing_key local_auth_public_key chat_credential_key; do
-    printf '%s-%s\n' "$SECRET_VALUE" "$name" > "$INST/secrets/$name"
+    local_auth_signing_key local_auth_public_key; do
+    if [[ "$name" == db_backend_password ]]; then
+      printf '%s\n' "$BACKEND_PASSWORD" > "$INST/secrets/$name"
+    else
+      printf '%s-%s\n' "$SECRET_VALUE" "$name" > "$INST/secrets/$name"
+    fi
     chmod 0444 "$INST/secrets/$name"
   done
   # A setup.sh --check-valid instance; SRC_LISTEN=default drops the bind (host ports 80 and 443).
@@ -66,7 +71,6 @@ new_case() {
 NIBOMO_BASE_DOMAIN=study.example.test
 AUTH_IDENTITY_PROVIDER=none
 NIBOMO_INSTANCE_DIR=${INST}
-NIBOMO_INSTANCE_ID=nibomo-fixture
 NIBOMO_COMPOSE_PROJECT=nbsrc
 NIBOMO_DOCKER_HOST=${SOCK}
 NIBOMO_AI_PROVIDER=none
@@ -136,8 +140,26 @@ run compose.sh "$INST" ps
 expect "compose: positive call uses exact project, env file, file list and endpoint" bash -c "
   [[ $RC == 0 ]] && jq -e --arg h '$SOCK' --arg e '$INST/.env' --arg f '$SELFHOST/compose.yml' --arg b '$SELFHOST/compose.gateway-bind.yml' \
     'select(.argv[0]==\"compose\") | .docker_host==\$h and .argv[1:9]==[\"-p\",\"nbsrc\",\"--env-file\",\$e,\"-f\",\$f,\"-f\",\$b] and .argv[9]==\"ps\"' '$T/calls.log' >/dev/null"
-expect "compose: Docker runs with a scrubbed environment (no NIBOMO_/COMPOSE_/planted vars)" bash -c "
-  ! jq -r '.env[]' '$T/calls.log' | grep -qE '^(NIBOMO_|COMPOSE_|PLANTED_|DOCKER_CONTEXT|DOCKER_CONFIG)'"
+expect "compose: Docker receives normalized funding settings and no caller overrides" bash -c "
+  jq -se 'length > 0 and all(.[]; .env | (index(\"NIBOMO_AI_PROVIDER\") != null) and (index(\"OPENAI_API_KEY\") != null)
+    and all(.[]; . == \"NIBOMO_AI_PROVIDER\" or (test(\"^(NIBOMO_|COMPOSE_|PLANTED_|DOCKER_CONTEXT|DOCKER_CONFIG)\") | not)))' '$T/calls.log' >/dev/null"
+
+: > "$T/calls.log"
+run compose.sh "$INST" --ansi never config
+expect "compose: a command must come before Compose options" \
+  refused_without "command immediately after the instance directory" 'true'
+run compose.sh "$INST" config --file=example.yml
+expect "compose: bound files cannot be replaced by command arguments" \
+  refused_without "project and configuration come from the instance directory" 'true'
+run compose.sh "$INST" config --project-name=other
+expect "compose: a command cannot select a different project" \
+  refused_without "project and configuration come from the instance directory" 'true'
+run compose.sh "$INST" config -pother
+expect "compose: short options cannot select a different project" \
+  refused_without "project and configuration come from the instance directory" 'true'
+run compose.sh "$INST" config --format -- --file=example.yml
+expect "compose: an earlier option cannot hide a binding argument" \
+  refused_without "project and configuration come from the instance directory" 'true'
 
 for bad_env in NIBOMO_INSTANCE_DIR=/elsewhere COMPOSE_PROFILES=ai COMPOSE_FILE=/x.yml DOCKER_CONTEXT=remote DOCKER_CONFIG=/tmp NIBOMO_IMAGE_TAG=other; do
   new_case
@@ -155,11 +177,48 @@ expect "compose: TCP endpoint refused" bash -c "[[ $RC != 0 ]] && grep -q 'remot
 new_case
 echo "NIBOMO_COMPOSE_PROJECT=nibomo" >> "$INST/.env"
 run compose.sh "$INST" ps
-expect "compose: duplicate NIBOMO_COMPOSE_PROJECT refused" bash -c "[[ $RC != 0 ]] && grep -q 'appears 2 times' '$T/out' && [[ ! -s '$T/calls.log' ]]"
+expect "compose: duplicate NIBOMO_COMPOSE_PROJECT refused" bash -c "[[ $RC != 0 ]] && grep -q 'duplicate setting NIBOMO_COMPOSE_PROJECT' '$T/out' && [[ ! -s '$T/calls.log' ]]"
 new_case
 sed -i 's|^NIBOMO_COMPOSE_PROJECT=.*|export NIBOMO_COMPOSE_PROJECT=nibomo|' "$INST/.env"
 run compose.sh "$INST" ps
-expect "compose: 'export KEY=' form refused" bash -c "[[ $RC != 0 ]] && grep -q 'plain NIBOMO_COMPOSE_PROJECT=value' '$T/out'"
+expect "compose: 'export KEY=' form refused" bash -c "[[ $RC != 0 ]] && grep -q 'expected KEY=VALUE' '$T/out' && [[ ! -s '$T/calls.log' ]]"
+new_case
+sed -i "s|^NIBOMO_AI_PROVIDER=.*|NIBOMO_AI_PROVIDER=  'none' # comment|" "$INST/.env"
+sed -i "s|^NIBOMO_COMPOSE_PROJECT=.*|NIBOMO_COMPOSE_PROJECT=\"nbsrc\" # comment|" "$INST/.env"
+run compose.sh "$INST" ps
+expect "compose: quoted project and provider select the existing project and overlays" bash -c "
+  [[ $RC == 0 ]] && jq -e 'select(.argv[0]==\"compose\") | .argv[2]==\"nbsrc\" and (.argv | index(\"--profile\") | not)' '$T/calls.log' >/dev/null"
+new_case
+sed -i "s|^NIBOMO_COMPOSE_PROJECT=.*|NIBOMO_COMPOSE_PROJECT=$(printf '\342\200\203')nbsrc|" "$INST/.env"
+run compose.sh "$INST" ps
+expect "compose: leading Unicode whitespace refused" refused "unsupported whitespace before value"
+expect "compose: no Docker call after leading Unicode whitespace" no_docker_calls
+new_case
+# shellcheck disable=SC2016  # Pass the literal placeholder to the dotenv parser.
+printf '%s\n' 'OPENAI_API_KEY=${UNSET_KEY}' >> "$INST/.env"
+run compose.sh "$INST" ps
+expect "compose: ambiguous interpolation refused before any Docker call" refused "single-quote OPENAI_API_KEY"
+expect "compose: no Docker call after invalid .env" no_docker_calls
+new_case
+set_state '.containers = []'
+cat >> "$INST/.env" <<'ENV'
+NIBOMO_DEV_MAILBOX='true'
+SMTP_URL='smtp://mailpit:1025/?requireTLS=false'
+NIBOMO_DEVMAIL_UI_PORT='18026' # alternate loopback port
+ENV
+run compose.sh "$INST" ps
+expect "compose: quoted dev mailbox settings select the Mailpit overlay" bash -c "
+  [[ $RC == 0 ]] && jq -e --arg f '$SELFHOST/compose.devmail.yml' 'select(.argv[0]==\"compose\") | .argv | index(\$f)' '$T/calls.log' >/dev/null"
+: > "$T/calls.log"
+sed -i 's|^SMTP_URL=.*|SMTP_URL=smtp://mailpit:1025/?requireTLS=false\&fixture=true|' "$INST/.env"
+run compose.sh "$INST" ps
+expect "compose: extra mailbox SMTP option refused" refused "no login or extra parameters"
+expect "compose: no Docker call after invalid mailbox SMTP option" no_docker_calls
+sed -i 's|^SMTP_URL=.*|SMTP_URL=smtp://mailpit:1025/?requireTLS=false|' "$INST/.env"
+sed -i "s|^NIBOMO_DEVMAIL_UI_PORT=.*|NIBOMO_DEVMAIL_UI_PORT=65536|" "$INST/.env"
+run compose.sh "$INST" ps
+expect "compose: out-of-range mailbox port refused" refused "must be a TCP port from 1 to 65535"
+expect "compose: no Docker call after invalid mailbox port" no_docker_calls
 new_case
 echo "NIBOMO_COMPOSE_NETWORK_FILE=/x.yml" >> "$INST/.env"
 run compose.sh "$INST" ps
@@ -194,17 +253,17 @@ expect "compose: ... another project's worker is untouched and never addressed" 
 new_case
 run compose.sh "$INST" ps
 expect "compose: AI off, commands other than 'up' leave the worker alone" bash -c "
-  [[ $RC == 0 ]] && ! jq -e 'select(.argv|index(\"rm\"))' '$T/calls.log' >/dev/null && [[ \$(jq -r '.containers[]|select(.project==\"nbsrc\" and .service==\"worker\").state' '$T/state.json') == running ]]"
+  [[ $RC == 0 ]] && ! jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"rm\")))' '$T/calls.log' >/dev/null && [[ \$(jq -r '.containers[]|select(.project==\"nbsrc\" and .service==\"worker\").state' '$T/state.json') == running ]]"
 new_case
 set_state '.containers |= map(select(.service != "worker"))'
 run compose.sh "$INST" up -d
 expect "compose: AI off without a worker container makes no rm call" bash -c "
-  [[ $RC == 0 ]] && ! jq -e 'select(.argv|index(\"rm\"))' '$T/calls.log' >/dev/null"
+  [[ $RC == 0 ]] && ! jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"rm\")))' '$T/calls.log' >/dev/null"
 new_case
 sed -i 's/^NIBOMO_AI_PROVIDER=none$/NIBOMO_AI_PROVIDER=openai/' "$INST/.env"; printf 'OPENAI_API_KEY=%s-openai\n' "$SECRET_VALUE" >> "$INST/.env"
 run compose.sh "$INST" up -d
 expect "compose: AI on keeps the worker and runs 'up' with the ai profile" bash -c "
-  [[ $RC == 0 ]] && ! jq -e 'select(.argv|index(\"rm\"))' '$T/calls.log' >/dev/null \
+  [[ $RC == 0 ]] && ! jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"rm\")))' '$T/calls.log' >/dev/null \
   && jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"up\"))) | .argv | index(\"--profile\")' '$T/calls.log' >/dev/null \
   && ! grep -q '$SECRET_VALUE' '$T/calls.log' '$T/out'"
 
@@ -456,12 +515,19 @@ copy_backup() {
   cp -a "$B1" "$BK"
 }
 restore_case() { new_case; copy_backup; NEW="$T/restored"; }
+restore_chat_case() {
+  restore_case
+  set_state '.db.nbsrc.chat_runs = [{"runId":"source-run","userId":"source-user","workspaceId":"source-workspace"}]
+    | .db.nbnew = {"chat_runs":[{"runId":"restored-run","userId":"restored-user","workspaceId":"restored-workspace"}],
+      "dispatches":["restored-run"]}'
+}
 
 restore_case
 run restore.sh "$BK" "$NEW" nbnew --docker-host "$SOCK"
-expect "restore: positive run verifies objects and rows and starts only postgres" bash -c "
+expect "restore: empty queue verifies objects and rows and starts only postgres without setting a password" bash -c "
   [[ $RC == 0 ]] && grep -q 'Object-store files match the backup (3 files)' '$T/out' && grep -q 'Row counts match the backup' '$T/out' \
   && [[ \$(jq -r '[.containers[]|select(.project==\"nbnew\" and .state==\"running\").service]|join(\",\")' '$T/state.json') == postgres ]] \
+  && jq -e '.db.nbnew | has(\"backend_password_set\") | not' '$T/state.json' >/dev/null \
   && ! jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"up\")))' '$T/calls.log' >/dev/null"
 expect "restore: restored object files are byte-identical" bash -c "diff -r '$B1_OBJECTS' '$T/volumes/nbnew_objectdata'"
 expect "restore: .env rebound to the new instance, project and endpoint; secrets kept private" bash -c "
@@ -470,6 +536,91 @@ expect "restore: .env rebound to the new instance, project and endpoint; secrets
 expect "restore: source project untouched (no stop/start/exec against nbsrc)" bash -c "
   ! jq -e 'select(.argv[0]==\"compose\" and .argv[2]==\"nbsrc\")' '$T/calls.log' >/dev/null"
 expect "restore: no secret value in Docker arguments or output" bash -c "! grep -q '$SECRET_VALUE' '$T/calls.log' '$T/out'"
+
+restore_case
+mkdir "$T/tmp"
+set_state ".behavior.replace_source_dump = \"$BK/database.dump\""
+run restore.sh "TMPDIR=$T/tmp" "$BK" "$NEW" nbnew --docker-host "$SOCK"
+expect "restore: the imported dump stays fixed when the input directory changes" bash -c "
+  [[ $RC == 0 ]] && grep -q 'other backup' '$BK/database.dump' \
+  && grep -q 'Row counts match the backup' '$T/out' && [[ -z \$(ls -A '$T/tmp') ]]"
+
+restore_chat_case
+run restore.sh "$BK" "$NEW" nbnew --docker-host "$SOCK"
+expect "restore: stopped handoff sets only the backend password and settles only the restored queue" bash -c "
+  [[ $RC == 0 && ! -e '$NEW/.restore-incomplete' ]] \
+  && jq -e '.volumes | has(\"nbnew_restore-incomplete\") | not' '$T/state.json' \
+  && jq -e '.db.nbnew | .backend_password_set and .chat_runs == [] and .dispatches == []' '$T/state.json' \
+  && jq -e '.db.nbsrc.chat_runs[0].runId == \"source-run\"' '$T/state.json' \
+  && [[ \$(jq -r '[.containers[]|select(.project==\"nbnew\" and .state==\"running\").service]|join(\",\")' '$T/state.json') == postgres ]] \
+  && ! jq -e 'select(.argv|index(\"migrate\") or index(\"up\"))' '$T/calls.log' >/dev/null \
+  && ! grep -Eq 'restored-run|restored-user|restored-workspace|$SECRET_VALUE|$BACKEND_PASSWORD' '$T/calls.log' '$T/out'"
+run compose.sh "$NEW" up -d
+expect "restore: successful handoff permits normal Compose startup" bash -c "
+  [[ $RC == 0 ]] && jq -e 'select(.argv|index(\"up\"))' '$T/calls.log' >/dev/null"
+
+restore_chat_case
+set_state '.behavior.restore_chat_scan_failure = true'
+run restore.sh "$BK" "$NEW" nbnew --docker-host "$SOCK" --start --gateway-port 19088 --gateway-http-port 19087
+expect "restore: candidate scan failure keeps the guard and never starts services" bash -c "
+  [[ $RC != 0 && -f '$NEW/.restore-incomplete' ]] && grep -q 'could not find unfinished chat runs' '$T/out' \
+  && ! jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"run\") or index(\"up\")))' '$T/calls.log' >/dev/null"
+
+restore_chat_case
+set_state '.behavior.restore_backend_password_failure = true'
+run restore.sh "$BK" "$NEW" nbnew --docker-host "$SOCK" --start --gateway-port 19088 --gateway-http-port 19087
+expect "restore: backend password failure stops before finalization and startup" bash -c "
+  [[ $RC != 0 && -f '$NEW/.restore-incomplete' ]] && grep -q 'could not set backend_app password' '$T/out' \
+  && ! jq -e 'select(.argv|index(\"dist/entrypoints/restore-chat-runs.js\") or index(\"migrate\") or index(\"up\"))' '$T/calls.log' >/dev/null"
+
+restore_chat_case
+set_state '.behavior.restore_incomplete_chat_finalization = true'
+run restore.sh "$BK" "$NEW" nbnew --docker-host "$SOCK" --start --gateway-port 19088 --gateway-http-port 19087
+expect "restore: unfinished runs after maintenance fail verification and block startup" bash -c "
+  [[ $RC != 0 && -f '$NEW/.restore-incomplete' && -f '$NEW/.env' ]] \
+  && grep -q 'restored database still contains unfinished chat runs' '$T/out' \
+  && ! jq -e 'select(.argv|index(\"up\"))' '$T/calls.log' >/dev/null"
+expect_startup_refused() {
+  : > "$T/calls.log"
+  run compose.sh "$NEW" "$@"
+  expect "restore: incomplete restore refuses Compose $* before a Compose call" \
+    refused_without "restore is incomplete" '.argv[0]=="compose"'
+}
+expect_startup_refused up -d --build
+expect_startup_refused start worker
+expect_startup_refused restart worker
+expect_startup_refused run --no-deps worker
+expect_startup_refused watch
+run compose.sh "$NEW" ps -a
+expect "restore: incomplete restore permits inspection" bash -c "
+  [[ $RC == 0 ]] && jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"ps\")))' '$T/calls.log' >/dev/null"
+set_state '.containers |= map(select(.project != "nbnew")) | del(.networks.nbnew_database, .networks.nbnew_storage)'
+OTHER="$T/other"
+mkdir "$OTHER"
+cp -R "$NEW/secrets" "$OTHER/"
+sed "s|^NIBOMO_INSTANCE_DIR=.*|NIBOMO_INSTANCE_DIR=$OTHER|" "$NEW/.env" > "$OTHER/.env"
+: > "$T/calls.log"
+run compose.sh "$OTHER" up -d
+expect "restore: the project guard still refuses startup from a different instance after down" \
+  refused_without "restore is incomplete for project nbnew" '.argv[0]=="compose"'
+: > "$T/calls.log"
+run compose.sh "$OTHER" down --volumes
+expect "restore: a different instance cannot discard the guarded data volumes" \
+  refused_without "restore is incomplete for project nbnew" '.argv[0]=="compose"'
+run restore.sh "$BK" "$NEW" nbnew --docker-host "$SOCK"
+expect "restore: retry refuses existing partial output and preserves the guard" refused "already exists; restore needs a new instance directory"
+expect "restore: refused retry leaves the guard in place" test -f "$NEW/.restore-incomplete"
+set_state '.behavior.leave_data_volumes = true'
+run compose.sh "$NEW" discard-restore
+expect "discard: remaining volumes preserve both guards" bash -c "
+  [[ $RC != 0 && -f '$NEW/.restore-incomplete' ]] && grep -q 'volume nbnew_pgdata still exists' '$T/out' \
+  && jq -e '.volumes | has(\"nbnew_restore-incomplete\")' '$T/state.json' >/dev/null"
+set_state '.behavior.leave_data_volumes = false'
+run compose.sh "$NEW" discard-restore
+expect "discard: owning instance removes data before the guard through its resolved endpoint" bash -c "
+  [[ $RC == 0 && ! -e '$NEW/.restore-incomplete' ]] \
+  && jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"down\")) and (.argv|index(\"--volumes\")) and .docker_host==\"$SOCK\")' '$T/calls.log' >/dev/null \
+  && jq -e '.volumes | has(\"nbnew_restore-incomplete\") or has(\"nbnew_operator-lock\") or has(\"nbnew_pgdata\") or has(\"nbnew_objectdata\") | not' '$T/state.json' >/dev/null"
 
 restore_refused() { # <name> <message> [extra restore args]
   local name="$1" msg="$2"; shift 2
@@ -482,6 +633,8 @@ restore_refused "project with containers" "already has containers"
 restore_case; set_state '.volumes.nbnew_pgdata = {"labels": {}}'; restore_refused "unlabelled volume with the project's name" "volume nbnew_pgdata already exists"
 restore_case; set_state '.networks.nbnew_database = {"labels": {}, "internal": true, "subnets": []}'; restore_refused "network with the project's name" "network nbnew_database already exists"
 restore_case; echo x >> "$BK/database.dump"; restore_refused "tampered file" "checksum verification failed"
+restore_case; printf 'incomplete-trailing-line' >> "$BK/SHA256SUMS"
+restore_refused "SHA256SUMS with a malformed trailing line" "does not list exactly"
 restore_case; ( umask 077; echo x > "$BK/extra.txt" ); restore_refused "unexpected extra file" "must contain exactly"
 restore_case; sed -i '/roles.sql/d' "$BK/SHA256SUMS"; restore_refused "SHA256SUMS missing an entry" "does not list exactly"
 restore_case; chmod 0644 "$BK/roles.sql"; restore_refused "group/world-readable backup file" "readable or writable by others"
@@ -550,19 +703,25 @@ set_state '.db.nbnew = {"counts": "", "fresh": "1|0|0|0", "clients": "0"}'
 run restore.sh "$BK" "$NEW" nbnew --docker-host "$SOCK"
 expect "restore: a non-pristine cluster is refused before roles and pg_restore" bash -c "
   [[ $RC != 0 ]] && grep -q 'not pristine' '$T/out' && ! jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"pg_restore\")) and (.argv|index(\"-l\")|not))' '$T/calls.log' >/dev/null"
-restore_case
+restore_chat_case
 set_state '.behavior.restore_counts_mismatch = true'
 run restore.sh "$BK" "$NEW" nbnew --docker-host "$SOCK" --start --gateway-port 19088 --gateway-http-port 19087
-expect "restore: row-count mismatch fails and --start never starts consumers" bash -c "
-  [[ $RC != 0 ]] && grep -q 'row counts differ' '$T/out' && ! jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"up\")))' '$T/calls.log' >/dev/null"
-restore_case
+expect "restore: row-count mismatch stops before chat maintenance and startup" bash -c "
+  [[ $RC != 0 && -f '$NEW/.restore-incomplete' ]] && grep -q 'row counts differ' '$T/out' \
+  && ! jq -e 'select(.argv[0]==\"compose\" and (.argv|index(\"run\") or index(\"up\")))' '$T/calls.log' >/dev/null"
+restore_chat_case
 run restore.sh "$BK" "$NEW" nbnew --docker-host "$SOCK" --start --gateway-port 19088 --gateway-http-port 19087
 expect "restore: --start runs 'up' only after every verification, on the new project and ports" bash -c "
-  [[ $RC == 0 ]] && grep -qx 'NIBOMO_GATEWAY_PORT=19088' '$NEW/.env' && grep -qx 'NIBOMO_GATEWAY_HTTP_PORT=19087' '$NEW/.env' \
+  [[ $RC == 0 && ! -e '$NEW/.restore-incomplete' ]] \
+  && grep -qx 'NIBOMO_GATEWAY_PORT=19088' '$NEW/.env' && grep -qx 'NIBOMO_GATEWAY_HTTP_PORT=19087' '$NEW/.env' \
   && grep -qx 'NIBOMO_GATEWAY_BIND=127.0.0.1' '$NEW/.env' && [[ \$(grep -c '^NIBOMO_GATEWAY_' '$NEW/.env') == 3 ]] \
   && jq -e --arg b '$SELFHOST/compose.gateway-bind.yml' 'select(.argv|index(\"up\")) | .argv | index(\$b)' '$T/calls.log' >/dev/null \
-  && T='$T' && last_up=\$(grep -n '\"up\"' '$T/calls.log' | cut -d: -f1) && last_verify=\$(grep -n 'schema_migrations.latest' '$T/calls.log' | tail -n1 | cut -d: -f1) \
-  && [[ -n \$last_up && \$last_up -gt \$last_verify ]] && [[ \$(jq -r 'select(.argv|index(\"up\")) | .argv[2]' '$T/calls.log') == nbnew ]]"
+  && last_up=\$(grep -n '\"up\"' '$T/calls.log' | cut -d: -f1) && raw_verify=\$(grep -n 'schema_migrations.latest' '$T/calls.log' | cut -d: -f1) \
+  && settle=\$(grep -n 'dist/entrypoints/restore-chat-runs.js' '$T/calls.log' | cut -d: -f1) \
+  && verify_queue=\$(grep -n 'restored database still contains unfinished chat runs' '$T/calls.log' | cut -d: -f1) \
+  && [[ -n \$raw_verify && -n \$settle && -n \$verify_queue && -n \$last_up ]] \
+  && ((raw_verify < settle && settle < verify_queue && verify_queue < last_up)) \
+  && [[ \$(jq -r 'select(.argv|index(\"up\")) | .argv[2]' '$T/calls.log') == nbnew ]]"
 expect "restore: ... and the source project's containers were never addressed" bash -c "! jq -e 'select(.argv[0]==\"compose\" and .argv[2]==\"nbsrc\")' '$T/calls.log' >/dev/null"
 
 # A source on the default listener (every address, host ports 80 and 443).

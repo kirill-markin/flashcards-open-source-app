@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "Type de fichier non pris en charge";
 "ai.error.attachmentUnsupported.message" = "Ce type de fichier n’est pas pris en charge dans le chat IA. Retirez le fichier ou enregistrez-le au format PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC ou dans un format d’image, puis réessayez.";
 "ai.error.limitReached" = "Votre limite d’IA pour ce mois est épuisée. Elle est réinitialisée au début du mois prochain.";
+"ai.error.standaloneGuestChat.unavailable" = "Ce serveur ne finance pas le clavardage avec l’IA pour cette session invitée. Demandez à l’exploitant du serveur si l’accès invité est offert.";
+"ai.error.standaloneGuestChat.dailyLimit" = "Les invités ont épuisé le quota commun de messages à l’IA pour aujourd’hui. Réessayez après minuit (UTC).";
+"ai.error.standaloneGuestChat.textOnly" = "Ce serveur finance le clavardage des invités en texte seulement. Retirez les pièces jointes et réessayez. Si la conversation contient déjà des pièces jointes, commencez une nouvelle conversation en texte seulement.";
+"ai.error.standaloneGuestChat.signIn" = "Vous pouvez aussi ouvrir une session pour clavarder avec l’IA du serveur.";
 "ai.error.summary.couldNotContinue" = "Impossible de poursuivre la réponse de l’IA";
 "ai.error.summary.invalidResponse" = "Réponse de l’IA non valide reçue";
 "ai.error.summary.configuration" = "Erreur de configuration de l’IA";
@@ -1114,4 +1118,6 @@
 
 "settings.firstReviewOnboarding.title" = "Guide de la première révision terminé";
 "settings.firstReviewOnboarding.note" = "Désactivez pour revoir le guide lorsque vous révisez une carte.";
+"settings.firstCardAdditionOnboarding.title" = "Guide de création de la première carte terminé";
+"settings.firstCardAdditionOnboarding.note" = "Désactivez cette option pour revoir le guide lorsqu’aucune carte n’est à réviser.";
 "settings.subscription.allowanceReset" = "Votre quota de messages IA est réinitialisé le premier jour de chaque mois à 00:00 UTC.";

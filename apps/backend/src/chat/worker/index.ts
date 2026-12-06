@@ -1,4 +1,5 @@
 import type { BrowserGuestTrialContext } from "../../aiUsage/browserGuestTrial/policy";
+import { assertPersonalOpenAIKeyAllowed } from "../openai/client";
 import { assertGuestChatInstructionsStillAuthorized } from "../customInstructions";
 import { claimChatRun, failQueuedChatRun, recordAiRunFailedAnalytics, type ChatRunClaimMode } from "../runs";
 import { runPersistedChatSession, type ChatWorkerRunResult } from "../runtime";
@@ -52,7 +53,6 @@ const CHAT_WORKER_DATABASE_CALL_CAP_MS = 30_000;
 type ChatWorkerExecutionContext = Readonly<{
   lambdaRequestId: string | null;
   getRemainingTimeInMillis: () => number;
-  /** Absent for Lambda, which keeps `queued_or_stale`; the standalone worker passes its exact dispatch lease. */
   claimMode?: ChatRunClaimMode;
 }>;
 
@@ -105,6 +105,7 @@ export async function convertLegacyAttachmentsBeforeClaim(
       event.workspaceId,
       event.runId,
       createPublicTerminalError(error),
+      typeof executionContext.claimMode === "object" ? executionContext.claimMode.lease : undefined,
     );
     if (failedRunClientDevice !== null) {
       await recordAiRunFailedAnalytics(
@@ -123,7 +124,14 @@ async function claimAndRunChatWorkerEvent(
   event: ChatWorkerEvent,
   executionContext: ChatWorkerExecutionContext,
 ): Promise<void> {
-  const payloadUserOpenAIApiKey = wrapWorkerPayloadUserOpenAIApiKey(event.userOpenAIApiKey);
+  const userOpenAIApiKey = wrapWorkerPayloadUserOpenAIApiKey(event.userOpenAIApiKey);
+  const claimMode = executionContext.claimMode;
+  if (claimMode === "standalone_user_key") {
+    if (userOpenAIApiKey === null) throw new Error("Standalone personal chat claim requires a key");
+    assertPersonalOpenAIKeyAllowed();
+  } else if (typeof claimMode === "object" && userOpenAIApiKey !== null) {
+    throw new Error("Standalone operator chat dispatch cannot carry a personal key");
+  }
   const userId = await resolveTrustedChatWorkerOwner(
     event.userId, event.workspaceId, event.runId, event.sessionId ?? null, event.chatRequestId ?? null,
   );
@@ -156,9 +164,6 @@ async function claimAndRunChatWorkerEvent(
     }, false);
     return;
   }
-
-  // Lambda carries the key in its invoke payload; standalone opens it from the sealed row inside the claim.
-  const userOpenAIApiKey = claimedRun.userOpenAIApiKey ?? payloadUserOpenAIApiKey;
 
   const logContext = {
     lambdaRequestId: executionContext.lambdaRequestId,

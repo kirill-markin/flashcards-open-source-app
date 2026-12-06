@@ -6,7 +6,6 @@ import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,7 +30,6 @@ import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
@@ -41,9 +38,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -70,7 +65,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -83,7 +77,6 @@ import kotlin.math.roundToInt
 
 private val reviewShowAnswerContentBottomPadding = 120.dp
 private val reviewAnswerGridContentBottomPadding = 184.dp
-private val reviewEmptyStateMaxWidth = 420.dp
 // Every card, tagged or not, gets the standard Material chip height so the card never shifts between them.
 private val reviewMetadataLineMinHeight = AssistChipDefaults.Height
 private val reviewTagChipSpacing = 6.dp
@@ -125,6 +118,9 @@ internal fun ReviewContent(
     ) -> Unit,
     onCreateCard: () -> Unit,
     onCreateCardWithAi: () -> Unit,
+    cardAdditionGuideClearance: Dp,
+    onAiButtonPositioned: (LayoutCoordinates) -> Unit,
+    onBrowsePublicDecks: () -> Unit,
     onSwitchToAllCards: () -> Unit,
     reviewImagePreparer: ReviewImagePreparer,
     reviewAudioPlayback: ReviewAudioPlayback,
@@ -188,21 +184,18 @@ internal fun ReviewContent(
     }
 
     if (uiState.isLoading.not() && uiState.preparedCurrentCard == null && uiState.emptyState != null) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = modifier
-                .fillMaxSize()
-                .padding(contentPadding)
-                .testTag(reviewEmptyStateTag)
-        ) {
-            ActionableEmptyReviewState(
-                emptyState = uiState.emptyState,
-                onCreateCard = onCreateCard,
-                onCreateCardWithAi = onCreateCardWithAi,
-                onSwitchToAllCards = onSwitchToAllCards
-            )
-        }
-
+        ReviewEmptyContent(
+            emptyState = uiState.emptyState,
+            selectedFilter = uiState.selectedFilter,
+            selectedFilterTitle = uiState.selectedFilterTitle,
+            onCreateCard = onCreateCard,
+            onCreateCardWithAi = onCreateCardWithAi,
+            cardAdditionGuideClearance = cardAdditionGuideClearance,
+            onAiButtonPositioned = onAiButtonPositioned,
+            onBrowsePublicDecks = onBrowsePublicDecks,
+            onSwitchToAllCards = onSwitchToAllCards,
+            modifier = modifier.fillMaxSize().padding(contentPadding)
+        )
         return
     }
 
@@ -262,15 +255,6 @@ internal fun ReviewContent(
                     )
                 }
 
-                uiState.emptyState != null -> {
-                    ActionableEmptyReviewState(
-                        emptyState = uiState.emptyState,
-                        onCreateCard = onCreateCard,
-                        onCreateCardWithAi = onCreateCardWithAi,
-                        onSwitchToAllCards = onSwitchToAllCards
-                    )
-                }
-
                 else -> Unit
             }
         }
@@ -291,72 +275,6 @@ internal fun ReviewContent(
             },
             onDismiss = { textSelectionSide = null }
         )
-    }
-}
-
-@Composable
-private fun ActionableEmptyReviewState(
-    emptyState: ReviewEmptyState,
-    onCreateCard: () -> Unit,
-    onCreateCardWithAi: () -> Unit,
-    onSwitchToAllCards: () -> Unit
-) {
-    val title = when (emptyState) {
-        ReviewEmptyState.NO_CARDS_YET -> stringResource(id = R.string.review_empty_no_cards_title)
-        ReviewEmptyState.FILTER_EMPTY -> stringResource(id = R.string.review_empty_filter_title)
-        ReviewEmptyState.SESSION_COMPLETE -> stringResource(id = R.string.review_empty_complete_title)
-    }
-    val body = when (emptyState) {
-        ReviewEmptyState.NO_CARDS_YET -> stringResource(id = R.string.review_empty_no_cards_body)
-        ReviewEmptyState.FILTER_EMPTY -> stringResource(id = R.string.review_empty_filter_body)
-        ReviewEmptyState.SESSION_COMPLETE -> stringResource(id = R.string.review_empty_complete_body)
-    }
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        modifier = Modifier
-            .widthIn(max = reviewEmptyStateMaxWidth)
-            .testTag(reviewEmptyStateContentTag)
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineSmall,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.testTag(reviewEmptyStateTitleTag)
-            )
-            Text(
-                text = body,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-        }
-
-        OutlinedButton(
-            onClick = onCreateCard,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(stringResource(id = R.string.review_create_card))
-        }
-        Button(
-            onClick = onCreateCardWithAi,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(stringResource(id = R.string.review_create_with_ai))
-        }
-        if (emptyState == ReviewEmptyState.FILTER_EMPTY) {
-            TextButton(
-                onClick = onSwitchToAllCards
-            ) {
-                Text(stringResource(id = R.string.review_switch_to_all_cards))
-            }
-        }
     }
 }
 

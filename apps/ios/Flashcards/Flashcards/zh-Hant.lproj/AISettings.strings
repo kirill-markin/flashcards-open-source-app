@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "不支援的檔案類型";
 "ai.error.attachmentUnsupported.message" = "AI 聊天不支援此檔案類型。請移除這個檔案，或將其另存為 PDF、TXT、CSV、JSON、XML、Markdown、HTML、Python、JavaScript、TypeScript、YAML、XLS/XLSX、DOCX、ZIP、Anki APKG/COLPKG、Mochi、Noji OFC 或圖片，然後重試。";
 "ai.error.limitReached" = "本月的 AI 使用額度已用完。額度將在下月初重置。";
+"ai.error.standaloneGuestChat.unavailable" = "這部伺服器不為目前的訪客工作階段提供 AI 聊天經費。請洽伺服器管理員詢問訪客存取權限。";
+"ai.error.standaloneGuestChat.dailyLimit" = "訪客已用完今天的共用 AI 聊天額度。請在 UTC 午夜後重試。";
+"ai.error.standaloneGuestChat.textOnly" = "此伺服器僅為訪客提供純文字聊天。請移除附件後再試。若聊天已包含附件，請開啟新的純文字聊天。";
+"ai.error.standaloneGuestChat.signIn" = "你也可以登入以使用這部伺服器的 AI 聊天。";
 "ai.error.summary.couldNotContinue" = "無法繼續 AI 回覆";
 "ai.error.summary.invalidResponse" = "收到無效的 AI 回應";
 "ai.error.summary.configuration" = "AI 設定錯誤";
@@ -1114,4 +1118,6 @@
 
 "settings.firstReviewOnboarding.title" = "已完成首次複習引導";
 "settings.firstReviewOnboarding.note" = "關閉後，複習卡片時將再次顯示引導。";
+"settings.firstCardAdditionOnboarding.title" = "已完成首次建立卡片指南";
+"settings.firstCardAdditionOnboarding.note" = "關閉後，在沒有待複習卡片時會再次顯示指南。";
 "settings.subscription.allowanceReset" = "你的 AI 訊息額度會在每月第一天的 00:00（UTC）重置。";

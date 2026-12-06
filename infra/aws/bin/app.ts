@@ -5,6 +5,7 @@ import * as path from "path";
 import { FlashcardsOpenSourceAppStack } from "../lib/stack";
 import { activatePatchedNodeRuntime } from "../lib/patched-node-runtime";
 import { FlashcardsOpenSourceAppMonitoringStack } from "../lib/monitoring-stack";
+import { AuthWafStack } from "../lib/auth-waf-stack";
 
 const app = new cdk.App();
 
@@ -49,5 +50,11 @@ const monitoringStack = new FlashcardsOpenSourceAppMonitoringStack(app, "Flashca
   monitoringInputs: core.monitoringInputs,
 });
 monitoringStack.addStackDependency(core);
+
+const authWafStack = new AuthWafStack(app, "FlashcardsOpenSourceAppAuthWaf", {
+  env: { account: core.account, region: core.region },
+  authStageArn: core.authStageArn,
+});
+authWafStack.addStackDependency(core);
 
 activatePatchedNodeRuntime(core);

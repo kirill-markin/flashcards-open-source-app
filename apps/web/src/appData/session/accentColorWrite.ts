@@ -9,6 +9,7 @@ type AccountPreferenceWrite = Readonly<{
 let pendingWrites: ReadonlyArray<AccountPreferenceWrite> = [];
 let latestWrites: Partial<Record<keyof AccountPreferences, AccountPreferenceWrite>> = {};
 let writeVersion = 0;
+type AccountPreferenceRead = Readonly<{ generation: number; writeVersion: number }>;
 const writeListeners = new Set<() => void>();
 
 export function subscribeToAccountPreferenceWrites(listener: () => void): () => void {
@@ -20,8 +21,18 @@ function notifyWriteListeners(): void {
   writeListeners.forEach((listener) => listener());
 }
 
-export function readAccountPreferencesWriteVersion(): number {
-  return writeVersion;
+export function beginAccountPreferenceRead(): AccountPreferenceRead {
+  return { generation: readEntitlementIdentityGeneration(), writeVersion };
+}
+
+export function readCardAdditionPreferences(preferences: AccountPreferences): Pick<
+  AccountPreferences, "firstCardAdditionOnboardingCompleted" | "firstCardAdditionOnboardingResetAt"
+> {
+  return {
+    firstCardAdditionOnboardingCompleted: preferences.firstCardAdditionOnboardingCompleted,
+    ...(preferences.firstCardAdditionOnboardingResetAt === undefined ? {}
+      : { firstCardAdditionOnboardingResetAt: preferences.firstCardAdditionOnboardingResetAt }),
+  };
 }
 
 export function hasPendingAccentColorWrite(userId: string | null): boolean {
@@ -53,14 +64,17 @@ export function finishAccountPreferenceWrite(write: AccountPreferenceWrite): voi
 export function mergeRefreshedSessionPreferences(
   previous: SessionInfo,
   refreshed: SessionInfo,
-  startedAtWriteVersion: number,
+  read: AccountPreferenceRead,
 ): SessionInfo {
+  if (previous.userId !== refreshed.userId) return refreshed;
   const hasPendingWrite = pendingWrites.some((write) => write.userId === previous.userId
-    && write.generation === readEntitlementIdentityGeneration());
-  if (previous.userId !== refreshed.userId || (!hasPendingWrite && startedAtWriteVersion === writeVersion)) {
-    return refreshed;
-  }
-  return { ...refreshed, preferences: previous.preferences };
+    && write.generation === read.generation);
+  const preferences = !hasPendingWrite && read.writeVersion === writeVersion ? refreshed.preferences : previous.preferences;
+  return { ...refreshed, preferences: {
+    ...preferences,
+    firstCardAdditionOnboardingCompleted: previous.preferences.firstCardAdditionOnboardingCompleted,
+    firstCardAdditionOnboardingResetAt: previous.preferences.firstCardAdditionOnboardingResetAt,
+  } };
 }
 
 type AccentColorWriter = Readonly<{

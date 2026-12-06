@@ -1,7 +1,9 @@
 package com.flashcardsopensourceapp.data.local.sync
 
+import com.flashcardsopensourceapp.data.local.cloud.CardAdditionGuidePreference
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteBootstrapEntry
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.model.cards.CardCreationKind
 import com.flashcardsopensourceapp.data.local.model.cards.CardDraft
@@ -114,6 +116,10 @@ class LocalSyncOutboxContractTest {
         val retryEntries = runtime.syncLocalStore.loadOutboxEntries(workspaceId = workspaceId)
             .filter { entry -> entry.operationId in operationIds }
         assertEquals(3, retryEntries.size)
+        assertEquals(
+            entries.first().outboxEntryId,
+            retryEntries.single { entry -> entry.cardAdditionOwner != null }.operationId
+        )
         retryEntries.forEach { entry ->
             assertEquals(1, entry.attemptCount)
             val payload = (entry.operation.payload as SyncOperationPayload.Card).payload
@@ -144,17 +150,20 @@ class LocalSyncOutboxContractTest {
             savedTags = emptyList()
         )
 
-        val bootstrap = runtime.syncLocalStore.buildBootstrapEntries(workspaceId = workspaceId)
-        val entries = (0 until bootstrap.length()).map { index -> bootstrap.getJSONObject(index) }
+        val bootstrap = runtime.syncLocalStore.buildBootstrapPushBatch(workspaceId, deferredGuideOwners = emptySet()).entries
+        val cardEntries = (0 until bootstrap.length()).map { index -> bootstrap.getJSONObject(index) }
             .filter { entry -> entry.getString("entityType") == "card" }
-            .map { entry ->
-                RemoteBootstrapEntry(
-                    entityType = SyncEntityType.CARD,
-                    entityId = entry.getString("entityId"),
-                    action = entry.getString("action"),
-                    payload = entry.getJSONObject("payload")
-                )
-            }
+        assertEquals(setOf(manual.frontText, imported.frontText), cardEntries.filter { entry ->
+            entry.optBoolean("pendingUserAddition")
+        }.map { entry -> entry.getJSONObject("payload").getString("frontText") }.toSet())
+        val entries = cardEntries.map { entry ->
+            RemoteBootstrapEntry(
+                entityType = SyncEntityType.CARD,
+                entityId = entry.getString("entityId"),
+                action = entry.getString("action"),
+                payload = entry.getJSONObject("payload")
+            )
+        }
         val addedFronts = setOf(manual.frontText, imported.frontText)
         assertEquals(4, entries.size)
         assertEquals(addedFronts, entries.filter { entry ->
@@ -171,6 +180,8 @@ class LocalSyncOutboxContractTest {
         runtime.syncLocalStore.applyBootstrapEntries(workspaceId = workspaceId, entries = entries)
         val restoredCards = database.cardDao().loadCards(workspaceId = workspaceId)
         assertEquals(4, restoredCards.size)
+        val rebuiltBootstrap = runtime.syncLocalStore.buildBootstrapPushBatch(workspaceId, deferredGuideOwners = emptySet()).entries
+        assertTrue((0 until rebuiltBootstrap.length()).none { index -> rebuiltBootstrap.getJSONObject(index).has("pendingUserAddition") })
         restoredCards.forEach { card ->
             val metadata = JSONObject(card.metadataJson)
             if (card.frontText in addedFronts) {
@@ -179,6 +190,34 @@ class LocalSyncOutboxContractTest {
                 assertFalse(metadata.has("creationKind"))
             }
         }
+    }
+
+    @Test
+    fun pendingRealAdditionsRespectTheLocalResetAndDoNotFollowAnUnrelatedIdentity(): Unit = runBlocking {
+        val workspaceId = bootstrapTestWorkspace(runtime = runtime, currentTimeMillis = 100L)
+        val cardsRepository = createTestCardsRepository(runtime = runtime)
+        val preferencesStore = runtime.preferencesStore
+
+        cardsRepository.createCard(CardDraft.onboardingDemo("Demo prompt", "Demo answer", emptyList()))
+        assertEquals(false, preferencesStore.observeAccountPreferences().first().firstCardAdditionOnboardingCompleted)
+        cardsRepository.createCard(CardDraft(frontText = "Prompt", backText = "Answer", tags = emptyList()))
+        assertEquals(true, preferencesStore.observeAccountPreferences().first().firstCardAdditionOnboardingCompleted)
+
+        val owner = preferencesStore.firstCardAdditionOwner()
+        preferencesStore.setFirstCardAdditionExplicitly(owner, false, System.currentTimeMillis())
+        preferencesStore.updateCloudSettings(CloudAccountState.GUEST, "guest", workspaceId, null, workspaceId)
+        assertEquals(false, preferencesStore.observeAccountPreferences().first().firstCardAdditionOnboardingCompleted)
+        preferencesStore.updateCloudSettings(CloudAccountState.LINKED, "other-account", workspaceId, null, workspaceId)
+        preferencesStore.reconcileFirstCardAddition(
+            preferencesStore.beginFirstCardAdditionRead(
+                preferencesStore.firstCardAdditionAccount(preferencesStore.currentServerConfiguration().apiBaseUrl, "other-account")
+            ),
+            "other-account",
+            CardAdditionGuidePreference(false, null)
+        )
+        assertEquals(false, preferencesStore.observeAccountPreferences().first().firstCardAdditionOnboardingCompleted)
+        val bootstrap = runtime.syncLocalStore.buildBootstrapPushBatch(workspaceId, deferredGuideOwners = emptySet()).entries
+        assertTrue((0 until bootstrap.length()).none { index -> bootstrap.getJSONObject(index).has("pendingUserAddition") })
     }
 
     @Test

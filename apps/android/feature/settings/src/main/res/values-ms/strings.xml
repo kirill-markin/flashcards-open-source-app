@@ -661,6 +661,9 @@
     <string name="settings_post_auth_choose_workspace_body">Pilih ruang kerja yang dipautkan untuk dibuka pada peranti Android ini atau buat ruang kerja baharu.</string>
     <string name="settings_post_auth_choose_guest_workspace_body">Pilih ruang kerja yang dipautkan untuk menerima sesi AI tetamu ini atau buat ruang kerja baharu.</string>
     <string name="settings_post_auth_guest_workspace_unavailable">Ruang kerja itu tidak lagi tersedia. Data tetamu anda masih ada. Pilih ruang kerja lain atau cipta ruang kerja baharu.</string>
+    <string name="settings_post_auth_bound_keep_local_workspace">Ruang kerja awan asal anda tidak tersedia. Anda masih boleh mengulang kaji dan mengedit kad pada peranti ini.</string>
+    <string name="settings_post_auth_bound_account_deleted">Akaun awan anda telah dipadamkan. Kad anda masih ada pada peranti ini. Log masuk untuk menyambungkan akaun awan.</string>
+    <string name="settings_post_auth_open_local_cards">Buka kad setempat</string>
     <string name="settings_post_auth_refreshing_workspaces">Menyegarkan semula ruang kerja…</string>
     <string name="settings_post_auth_refresh_workspaces_failed">Ruang kerja anda tidak dapat disegarkan semula. Cuba lagi untuk memilih tempat memindahkan data tetamu anda.</string>
     <string name="settings_post_auth_current_workspace_suffix">%1$s (Semasa)</string>
@@ -821,6 +824,10 @@
     <string name="settings_first_review_onboarding_save_failed">Ulang kaji anda telah disimpan, tetapi tetapan panduan tidak dapat disimpan pada peranti ini.</string>
     <string name="settings_first_review_onboarding_local_save_failed">Tetapan panduan tidak dapat disimpan pada peranti ini. Cuba lagi.</string>
     <string name="settings_first_review_onboarding_update_failed">Tetapan panduan tidak dapat dikemas kini. Perubahan luar talian disimpan pada peranti ini dan akan disegerakkan apabila sambungan tersedia.</string>
+    <string name="settings_first_card_addition_title">Panduan kad pertama</string>
+    <string name="settings_first_card_addition_completed">Panduan kad pertama selesai</string>
+    <string name="settings_first_card_addition_body">Matikan pilihan ini untuk melihat panduan semula apabila tiada kad untuk diulang kaji.</string>
+    <string name="settings_first_card_addition_update_failed">Tetapan panduan kad pertama tidak dapat disimpan. Cuba lagi.</string>
 
     <string name="settings_deck_editor_save_rules_before_reset">Simpan perubahan penapis sebelum menetapkan semula kemajuan belajar.</string>
     <string name="settings_tag_detail_total">Jumlah</string>

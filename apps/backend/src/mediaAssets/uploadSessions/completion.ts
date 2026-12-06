@@ -25,6 +25,7 @@ import type {
 } from "../types";
 import { mediaBlobNormalizationVersions } from "../types";
 import { isValidMediaAssetLastOperationId } from "../lastOperationId";
+import { recordCompletedPartsManifestInExecutor } from "../storage/multipart/completedPartsManifest";
 import { assertReplicaBelongsToWorkspaceInExecutor } from "../workspaceReplicas";
 import { findMediaAssetFromSessionInExecutor } from "./reads";
 import {
@@ -651,6 +652,7 @@ export async function beginMediaAssetUploadSessionCompletionAttemptWithOwner(
 export async function beginMediaAssetUploadSessionCompletionAttemptAtLeaseTargetWithOwner(
   input: MultipartMediaBlobWriterAttemptInput,
   leaseTargetAtMs: number,
+  completedPartsManifest?: string,
 ): Promise<MultipartMediaBlobWriterAttemptResult> {
   const snapshot = snapshotMultipartAttemptInput(input);
   const nowMs = Date.now();
@@ -699,7 +701,16 @@ export async function beginMediaAssetUploadSessionCompletionAttemptAtLeaseTarget
           "PostgreSQL returned an invalid absolute-target multipart writer attempt row count.",
         );
       }
-      return mapMultipartAttemptBeginRow(result.rows[0], snapshot);
+      const attempt = mapMultipartAttemptBeginRow(result.rows[0], snapshot);
+      if (completedPartsManifest !== undefined && "reservationToken" in attempt) {
+        await recordCompletedPartsManifestInExecutor(
+          executor,
+          snapshot.attemptToken,
+          attempt.reservationToken,
+          completedPartsManifest,
+        );
+      }
+      return attempt;
     },
   );
 }
@@ -792,6 +803,7 @@ export async function beginMediaAssetUploadSessionCompletionAttemptAtLeaseTarget
   leaseTargetAtMs: number,
   requestDeadlineAtMs: number,
   signal: AbortSignal,
+  completedPartsManifest?: string,
 ): Promise<MultipartMediaBlobWriterAttemptResult> {
   const snapshot = snapshotMultipartAttemptInput(input);
   return beginMediaAssetUploadSessionCompletionAttemptUntilSettled(
@@ -801,6 +813,7 @@ export async function beginMediaAssetUploadSessionCompletionAttemptAtLeaseTarget
     () => beginMediaAssetUploadSessionCompletionAttemptAtLeaseTargetWithOwner(
       snapshot,
       leaseTargetAtMs,
+      completedPartsManifest,
     ),
   );
 }

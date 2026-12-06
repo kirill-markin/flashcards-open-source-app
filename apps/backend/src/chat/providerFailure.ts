@@ -1,5 +1,6 @@
-import OpenAI from "openai";
+import OpenAI, { type APIError } from "openai";
 import { HttpError } from "../shared/errors";
+import type { UserOpenAIApiKey } from "./userOpenAIApiKey";
 
 export const CHAT_PROVIDER_TERMINAL_EVENT_ERROR_NAME = "ChatProviderTerminalEventError";
 export const OPENAI_STREAM_OVERLOAD_ERROR_TYPE = "service_unavailable_error";
@@ -148,6 +149,93 @@ function getErrorMessage(error: unknown): string {
   }
 
   return String(error);
+}
+
+const contextLengthExceeded = Symbol("contextLengthExceeded");
+
+export function isContextLengthExceededError(error: unknown): boolean {
+  return (error instanceof Error && contextLengthExceeded in error)
+    || readStringField(asRecord(error), "code") === "context_length_exceeded";
+}
+
+function redactErrorString(value: string | null, key: UserOpenAIApiKey | null): string | null {
+  return value === null || key === null ? value : key.redactFrom(value);
+}
+
+function serializeProviderErrorBody(body: object, key: UserOpenAIApiKey): string {
+  // The SDK's fallback prints the parsed JSON body. Sanitize its string values before serializing,
+  // then redact any credential in a property name as well.
+  return key.redactFrom(JSON.stringify(body, (_field, value: unknown) =>
+    typeof value === "string" ? key.redactFrom(value) : value));
+}
+
+function safeProviderErrorMessage(error: APIError, key: UserOpenAIApiKey): string {
+  const body = asRecord(error.error);
+  if (body === null) return key.redactFrom(error.message);
+
+  const message = body.message;
+  const safeMessage = typeof message === "string" && message !== ""
+    ? key.redactFrom(message)
+    : serializeProviderErrorBody(typeof message === "object" && message !== null ? message : body, key);
+  return error.status === undefined ? safeMessage : `${error.status} ${safeMessage}`;
+}
+
+/** Project provider failures onto the fields consumed by diagnostics and public error formatting. */
+export function redactPersonalOpenAIError(error: unknown, key: UserOpenAIApiKey | null): unknown {
+  if (key === null) return error;
+  if (!(error instanceof Error)) return key.redactFrom(getErrorMessage(error));
+
+  const apiError = error instanceof OpenAI.APIError ? error : null;
+  const record = asRecord(error);
+  const message = apiError === null ? key.redactFrom(error.message) : safeProviderErrorMessage(apiError, key);
+  const safeError = new Error(message);
+  safeError.name = key.redactFrom(error.name);
+  const stack = error.stack;
+  const firstFrame = stack?.indexOf("\n    at ", `${error.name}: ${error.message}`.length) ?? -1;
+  if (stack !== undefined && firstFrame !== -1) {
+    safeError.stack = `${safeError.name}: ${safeError.message}${key.redactFrom(stack.slice(firstFrame))}`;
+  }
+  const body = asRecord(apiError?.error);
+  const diagnostics = asRecord(record?.streamDiagnostics);
+  Object.assign(safeError, {
+    status: readNumberField(record, "status") ?? undefined,
+    statusCode: readNumberField(record, "statusCode") ?? undefined,
+    requestID: redactErrorString(requestIdFromError(error), key),
+    code: redactErrorString(readStringField(record, "code"), key),
+    type: redactErrorString(readStringField(record, "type"), key),
+    param: redactErrorString(readStringField(record, "param"), key),
+    ...(body === null ? {} : {
+      error: {
+        message: redactErrorString(readStringField(body, "message"), key),
+        code: redactErrorString(readStringField(body, "code"), key),
+        type: redactErrorString(readStringField(body, "type"), key),
+      },
+    }),
+    ...(diagnostics === null ? {} : {
+      streamDiagnostics: {
+        streamResponseId: redactErrorString(readStringField(diagnostics, "streamResponseId"), key),
+        streamEventCount: readNumberField(diagnostics, "streamEventCount"),
+        streamLastEventType: redactErrorString(readStringField(diagnostics, "streamLastEventType"), key),
+        streamSawIncompleteEvent: diagnostics.streamSawIncompleteEvent === true,
+        streamSawFailedEvent: diagnostics.streamSawFailedEvent === true,
+        streamedTextLength: readNumberField(diagnostics, "streamedTextLength"),
+      },
+    }),
+    ...(isContextLengthExceededError(error) ? { [contextLengthExceeded]: true } : {}),
+  });
+  return Object.setPrototypeOf(safeError, Object.getPrototypeOf(error));
+}
+
+export function getSafeOpenAIRetryLogDetails(
+  error: APIError,
+  key: UserOpenAIApiKey | null,
+): Readonly<{ providerErrorCode: string | null; providerErrorType: string | null; providerRequestId: string | null }> {
+  const record = asRecord(error);
+  return {
+    providerErrorCode: redactErrorString(readStringField(record, "code"), key),
+    providerErrorType: redactErrorString(readStringField(record, "type"), key),
+    providerRequestId: redactErrorString(requestIdFromError(error), key),
+  };
 }
 
 function statusFromError(error: unknown): number | null {

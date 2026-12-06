@@ -84,6 +84,7 @@ export type AccountPreferencesUpdate = Readonly<{
   followSystemAppearance: boolean | null;
   reviewReactionAnimationsEnabled: boolean | null;
   firstReviewOnboardingCompleted: boolean | null;
+  firstCardAdditionOnboardingCompleted: boolean | null;
   analyticsConsent: AnalyticsConsentChoice | null;
   analyticsConsentOrigin: AnalyticsPreferenceWriteOrigin;
   productAnalyticsEnabled: boolean | null;

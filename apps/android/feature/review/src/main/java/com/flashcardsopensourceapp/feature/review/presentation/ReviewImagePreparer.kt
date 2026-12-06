@@ -102,7 +102,7 @@ internal class ReviewImagePreparer(
             preparationJobsByMemoryCacheKey.remove(memoryCacheKey)?.cancel()
         }
         mediaAssetsByMemoryCacheKey.forEach { (memoryCacheKey, mediaAsset) ->
-            preparationJobsByMemoryCacheKey.getOrPut(memoryCacheKey) {
+            val _ = preparationJobsByMemoryCacheKey.getOrPut(memoryCacheKey) {
                 preparationScope.launch {
                     prepareImage(mediaAsset = mediaAsset)
                 }

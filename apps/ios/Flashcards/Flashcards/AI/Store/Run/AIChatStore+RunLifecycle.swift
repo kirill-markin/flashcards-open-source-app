@@ -243,6 +243,9 @@ extension AIChatStore {
 
         let syncResult = try await self.flashcardsStore.runLinkedSync(linkedSession: linkedSession)
         self.startApplyingLinkedSyncResult(syncResult: syncResult)
+        if let error = syncResult.guestFirstCardAdditionAdoptionFailure {
+            throw error
+        }
         let outboxEntries = try database.loadOutboxEntries(workspaceId: workspaceId, limit: Int.max)
         if outboxEntries.isEmpty == false {
             throw LocalStoreError.validation("AI chat is blocked until all pending sync operations are uploaded.")
@@ -423,6 +426,17 @@ extension AIChatStore {
                 userId: self.flashcardsStore.cloudSettings?.linkedUserId,
                 cloudState: self.flashcardsStore.cloudSettings?.cloudState
             )
+            return
+        }
+
+        if
+            didAcceptRun == false,
+            let serviceError = error as? AIChatServiceError,
+            case .invalidResponse(let errorDetails, _, _) = serviceError,
+            let message = aiChatStandaloneGuestRefusalMessage(errorDetails: errorDetails)
+        {
+            self.refreshAIUsage()
+            self.showGeneralError(message: message)
             return
         }
 

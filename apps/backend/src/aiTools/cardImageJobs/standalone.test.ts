@@ -5,7 +5,6 @@ import test from "node:test";
 import { createBackendObservationScope } from "../../observability/sentry";
 import type { CardImageJobItemSettlement } from "./repository";
 import {
-  assertCardImageWorkerFundingConsistent,
   createStandaloneCardImageJobWorker,
   readCardImageJobsMode,
   readStandaloneCardImageJobWorkerConfig,
@@ -24,60 +23,29 @@ const observationScope = createBackendObservationScope(
   "chat-worker", "card-image-standalone-test", null, null, null, null, null, null, null, null, null,
 );
 
-test("the switch is strict opt-in and fails closed on any malformed or role-less value", () => {
-  assert.deepEqual(readCardImageJobsMode({}, { requireStandalone: true }), { enabled: false });
-  assert.deepEqual(
-    readCardImageJobsMode({ NIBOMO_MCP_CARD_IMAGES_ENABLED: "false" }, { requireStandalone: true }),
-    { enabled: false },
-  );
-  for (const value of ["1", "yes", "TRUE", "on"]) {
-    assert.throws(
-      () => readCardImageJobsMode({ NIBOMO_MCP_CARD_IMAGES_ENABLED: value }, { requireStandalone: false }),
-      /NIBOMO_MCP_CARD_IMAGES_ENABLED must be "true" or "false"/,
-    );
-  }
-  // A self-hosted process enabled without a standalone deployment role refuses to start.
+test("the switch is strict and scoped to standalone", () => {
+  assert.deepEqual(readCardImageJobsMode({}), { enabled: false });
+  assert.deepEqual(readCardImageJobsMode({ NIBOMO_MCP_CARD_IMAGES_ENABLED: "true" }), { enabled: false });
   assert.throws(
-    () => readCardImageJobsMode({ NIBOMO_MCP_CARD_IMAGES_ENABLED: "true" }, { requireStandalone: true }),
-    /requires NIBOMO_DEPLOYMENT=standalone/,
+    () => readCardImageJobsMode({ NIBOMO_MCP_CARD_IMAGES_ENABLED: "yes" }),
+    /NIBOMO_MCP_CARD_IMAGES_ENABLED must be "true" or "false"/,
   );
   assert.throws(
-    () => readCardImageJobsMode(
-      { NIBOMO_MCP_CARD_IMAGES_ENABLED: "true", NIBOMO_DEPLOYMENT: "cloud" }, { requireStandalone: true },
-    ),
+    () => readCardImageJobsMode({ NIBOMO_MCP_CARD_IMAGES_ENABLED: "true", NIBOMO_DEPLOYMENT: "cloud" }),
     /NIBOMO_DEPLOYMENT must be/,
   );
-  // AWS keeps its existing admission-time funding decision.
-  assert.deepEqual(
-    readCardImageJobsMode({ NIBOMO_MCP_CARD_IMAGES_ENABLED: "true" }, { requireStandalone: false }),
-    { enabled: true, deployment: "aws", generation: { status: "available" } },
-  );
 });
 
-test("standalone generation runs only on declared operator funding; other funding keeps asset actions", () => {
+test("standalone generation requires operator funding and an operator key", () => {
   const base = { NIBOMO_MCP_CARD_IMAGES_ENABLED: "true", NIBOMO_DEPLOYMENT: "standalone" };
-  const mode = (extra: Record<string, string>) => readCardImageJobsMode({ ...base, ...extra }, { requireStandalone: true });
-  assert.deepEqual(mode({ NIBOMO_CARD_IMAGE_GENERATION_FUNDING: "operator" }), {
-    enabled: true, deployment: "standalone", generation: { status: "available" },
+  const mode = (extra: Record<string, string>) => readCardImageJobsMode({ ...base, ...extra });
+  assert.deepEqual(mode({ NIBOMO_AI_PROVIDER: "openai", OPENAI_API_KEY: "synthetic" }), {
+    enabled: true, generation: { status: "available" },
   });
-  const absent = mode({});
+  const absent = mode({ NIBOMO_AI_PROVIDER: "openai" });
   assert.equal(absent.enabled && absent.generation.status === "refused" && absent.generation.code, "AI_PROVIDER_NOT_CONFIGURED");
-  const none = mode({ NIBOMO_CARD_IMAGE_GENERATION_FUNDING: "none" });
-  assert.equal(none.enabled && none.generation.status === "refused" && none.generation.code, "AI_PROVIDER_NOT_CONFIGURED");
-  const byok = mode({ NIBOMO_CARD_IMAGE_GENERATION_FUNDING: "user-key" });
+  const byok = mode({ NIBOMO_AI_PROVIDER: "user-key" });
   assert.equal(byok.enabled && byok.generation.status === "refused" && byok.generation.code, "OPENAI_API_KEY_REQUIRED_STANDALONE");
-  assert.throws(() => mode({ NIBOMO_CARD_IMAGE_GENERATION_FUNDING: "platform" }), /must be "none", "operator" or "user-key"/);
-});
-
-test("the worker refuses an operator declaration it cannot pay for", () => {
-  const declared = { NIBOMO_CARD_IMAGE_GENERATION_FUNDING: "operator" };
-  assert.throws(() => assertCardImageWorkerFundingConsistent(declared), /needs the operator's OPENAI_API_KEY/);
-  assert.throws(
-    () => assertCardImageWorkerFundingConsistent({ ...declared, NIBOMO_STANDALONE_AI_FUNDING: "user-key", OPENAI_API_KEY: "sk-test" }),
-    /contradicts NIBOMO_STANDALONE_AI_FUNDING=user-key/,
-  );
-  assertCardImageWorkerFundingConsistent({ ...declared, OPENAI_API_KEY: "sk-test" });
-  assertCardImageWorkerFundingConsistent({ NIBOMO_CARD_IMAGE_GENERATION_FUNDING: "user-key" });
 });
 
 test("worker config stays inside runCardImageJobBatch's own bounds", () => {
@@ -237,20 +205,19 @@ test("chat-worker-node refuses to start on a malformed switch", () => {
   assert.match(result.output, /NIBOMO_MCP_CARD_IMAGES_ENABLED must be/);
 });
 
-test("chat-worker-node refuses an operator declaration without the operator key", () => {
-  const result = startWorkerProcess({
-    NIBOMO_MCP_CARD_IMAGES_ENABLED: "true", NIBOMO_CARD_IMAGE_GENERATION_FUNDING: "operator",
-  });
+test("chat-worker-node requires the operator key with image jobs enabled", () => {
+  const result = startWorkerProcess({ NIBOMO_MCP_CARD_IMAGES_ENABLED: "true", NIBOMO_AI_PROVIDER: "openai" });
   assert.equal(result.status, 78, result.output);
-  assert.match(result.output, /NIBOMO_CARD_IMAGE_GENERATION_FUNDING=operator needs the operator's OPENAI_API_KEY/);
+  assert.match(result.output, /requires operator funding and OPENAI_API_KEY/u);
 });
 
-test("chat-worker-node refuses an operator declaration on BYOK-only chat funding, never touching the key", () => {
+test("chat-worker-node refuses BYOK-only funding without logging the key", () => {
   const result = startWorkerProcess({
-    NIBOMO_MCP_CARD_IMAGES_ENABLED: "true", NIBOMO_CARD_IMAGE_GENERATION_FUNDING: "operator",
-    NIBOMO_STANDALONE_AI_FUNDING: "user-key", OPENAI_API_KEY: "sk-must-not-appear-0123456789",
+    NIBOMO_MCP_CARD_IMAGES_ENABLED: "true",
+    NIBOMO_AI_PROVIDER: "user-key",
+    OPENAI_API_KEY: "sk-must-not-appear-0123456789",
   });
   assert.equal(result.status, 78, result.output);
-  assert.match(result.output, /contradicts NIBOMO_STANDALONE_AI_FUNDING=user-key/);
-  assert.doesNotMatch(result.output, /sk-must-not-appear/);
+  assert.match(result.output, /requires operator funding and OPENAI_API_KEY/u);
+  assert.doesNotMatch(result.output, /sk-must-not-appear/u);
 });

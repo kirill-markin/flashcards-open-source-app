@@ -593,7 +593,7 @@ async function main() {
   assert.equal(pulled.entitlement.tier, "lifetime");
   assert.equal(pulled.entitlement.tierRank, 30);
   assert.equal(pulled.entitlement.status, "active");
-  assert.equal(pulled.entitlement.limits.aiMonthlyMessages, null);
+  assert.equal(pulled.entitlement.limits.aiMonthlyMessages, 100);
   console.log("PASS authenticated sync pull and highest entitlement (lifetime, rank 30, active)");
 
   await verifyMedia(send, apiJson, workspace.workspaceId, installationId, authorization);

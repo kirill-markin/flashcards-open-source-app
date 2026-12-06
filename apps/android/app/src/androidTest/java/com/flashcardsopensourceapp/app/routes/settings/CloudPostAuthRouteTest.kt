@@ -6,8 +6,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -34,6 +36,7 @@ import com.flashcardsopensourceapp.app.FirebaseAppInstrumentationTimeoutTest
 import com.flashcardsopensourceapp.app.FlashcardsApplication
 import com.flashcardsopensourceapp.app.navigation.settings.SettingsAccountAuthGraph
 import com.flashcardsopensourceapp.app.navigation.settings.SettingsAccountPostAuthDestination
+import com.flashcardsopensourceapp.app.navigation.settings.SettingsAccountSignInCodeDestination
 import com.flashcardsopensourceapp.app.navigation.settings.SettingsAccountSignInEmailDestination
 import com.flashcardsopensourceapp.app.navigation.settings.navigateToSocialPostAuth
 import com.flashcardsopensourceapp.app.navigation.settings.registerSettingsAccountAuthNavGraph
@@ -42,6 +45,15 @@ import com.flashcardsopensourceapp.core.observability.analytics.NoOpAnalytics
 import com.flashcardsopensourceapp.core.ui.TransientMessageController
 import com.flashcardsopensourceapp.core.ui.theme.FlashcardsTheme
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
+import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudSignInReauthenticationRequiredException
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudAuthMethods
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudEmailAuthMethod
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudSocialAccountEndpoints
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudSocialAuthEndpoints
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudSocialCompletionContract
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudSocialNonce
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudSocialProviderAvailability
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudSuccessfulSignInHint
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeDestinationUnavailableException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeMode
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudPendingSocialSignIn
@@ -196,6 +208,25 @@ class CloudPostAuthRouteTest : FirebaseAppInstrumentationTimeoutTest() {
 
     @Test
     fun restoredPostAuthDestinationReopensGuestWorkspacePicker() {
+        assertRestoredPostAuth(resumeEmail = false, terminalOnRestore = false)
+    }
+
+    @Test
+    fun restoredEmailPostAuthRequiresConfirmationForASingleMergeDestination() {
+        assertRestoredPostAuth(resumeEmail = true, terminalOnRestore = false)
+    }
+
+    @Test
+    fun restoredRevokedSocialProofOpensUsableSignInMethods() {
+        assertRestoredPostAuth(resumeEmail = false, terminalOnRestore = true)
+    }
+
+    @Test
+    fun restoredRevokedEmailProofSkipsTheOldCodeScreenAndOpensUsableSignInMethods() {
+        assertRestoredPostAuth(resumeEmail = true, terminalOnRestore = true)
+    }
+
+    private fun assertRestoredPostAuth(resumeEmail: Boolean, terminalOnRestore: Boolean) {
         val activity = composeRule.activity
         val appGraph = (activity.application as FlashcardsApplication).appGraph
         val removed = CloudWorkspaceSummary("removed-workspace", "Travel Spanish", 1_790_000_000_000L, false)
@@ -227,10 +258,39 @@ class CloudPostAuthRouteTest : FirebaseAppInstrumentationTimeoutTest() {
         )
         var preparationCalls = 0
         var refreshCalls = 0
+        var emailMergeAttempts = 0
         val socialSignIn = object : CloudSocialSignInRepository by appGraph.cloudSocialSignInRepository {
-            override suspend fun resumePendingSignIn() = pending
+            override suspend fun resumePendingSignIn(): CloudPendingSocialSignIn? =
+                pending.takeUnless { resumeEmail || terminalOnRestore }
 
-            override suspend fun loadAuthMethods(): Nothing = error("The restored screen must not run sign-in entry.")
+            override suspend fun restoreAcceptedSignIn(attemptId: String): CloudPendingSocialSignIn? {
+                check(!resumeEmail) { "Email restoration must use the retained email proof." }
+                if (attemptId != pending.localId) return null
+                if (terminalOnRestore) throw BoundCloudSignInReauthenticationRequiredException(null)
+                return pending
+            }
+
+            override suspend fun resumePendingEmailSignIn(): CloudWorkspaceLinkContext? {
+                if (!resumeEmail) return null
+                if (terminalOnRestore || emailMergeAttempts != 0) throw BoundCloudSignInReauthenticationRequiredException(null)
+                preparationCalls += 1
+                return rejectedContext.copy(
+                    workspaces = listOf(remaining),
+                    preferredWorkspaceId = remaining.workspaceId,
+                    unavailableGuestUpgradeWorkspaceId = null
+                )
+            }
+
+            override suspend fun loadAuthMethods(): CloudAuthMethods = CloudAuthMethods(
+                "android", listOf("https://auth.nibomo.com"), CloudEmailAuthMethod(true, "json"),
+                CloudSocialProviderAvailability.Unavailable,
+                CloudSocialProviderAvailability.Native("test-audience", emptyList(), CloudSocialNonce.RAW),
+                CloudSocialAuthEndpoints("", "", "", "", ""),
+                CloudSocialAccountEndpoints("", "", "", "", "", "", 0, ""),
+                CloudSocialCompletionContract("S256", "json", false)
+            )
+
+            override suspend fun rememberedSignIn(): CloudSuccessfulSignInHint? = null
 
             override suspend fun prepareSignIn(
                 attempt: String,
@@ -251,6 +311,18 @@ class CloudPostAuthRouteTest : FirebaseAppInstrumentationTimeoutTest() {
             ): Nothing = error("Restoration must wait for the user to choose a workspace.")
         }
         val account = object : CloudAccountRepository by appGraph.cloudAccountRepository {
+            override suspend fun completeGuestUpgrade(
+                linkContext: CloudWorkspaceLinkContext,
+                selection: CloudWorkspaceLinkSelection,
+                onGuestCompletionStarted: () -> Unit,
+                onGuestCompletionFinished: () -> Unit
+            ): Nothing {
+                check(resumeEmail) { "Social completion must use its retained attempt." }
+                assertEquals(CloudWorkspaceLinkSelection.Existing(remaining.workspaceId), selection)
+                emailMergeAttempts += 1
+                throw BoundCloudSignInReauthenticationRequiredException(null)
+            }
+
             override suspend fun refreshGuestUpgradeWorkspaces(
                 linkContext: CloudWorkspaceLinkContext,
                 socialAttemptId: String?
@@ -297,49 +369,115 @@ class CloudPostAuthRouteTest : FirebaseAppInstrumentationTimeoutTest() {
             ViewModelProvider.create(authEntry, factory)[CloudSignInViewModel::class]
         }
 
+        val currentController = mutableStateOf<NavHostController?>(null)
+        val originalStore = ViewModelStore()
+        lateinit var originalController: NavHostController
         lateinit var restoredController: NavHostController
+        lateinit var graphScope: CoroutineScope
         lateinit var savedPostAuthEntryId: String
+
+        fun restore(original: NavHostController): NavHostController {
+            savedPostAuthEntryId = checkNotNull(original.currentBackStackEntry).id
+            val savedNavigation = checkNotNull(original.saveState())
+            originalStore.clear()
+            return authController(owner.viewModelStore).apply {
+                restoredController = this
+                restoreState(savedNavigation)
+                graph = authGraph(graphScope)
+                seedRestoredSignInViewModel(this)
+            }
+        }
+
         composeRule.setContent {
             FlashcardsTheme {
-                val scope = rememberCoroutineScope()
-                val controller = remember {
-                    val originalStore = ViewModelStore()
+                graphScope = rememberCoroutineScope()
+                val initial = remember {
                     val original = authController(originalStore)
-                    original.graph = original.authGraph(scope)
+                    originalController = original
+                    original.graph = original.authGraph(graphScope)
                     original.navigate(SettingsAccountSignInEmailDestination.createRoute(AnalyticsSurface.SETTINGS))
-                    original.navigateToSocialPostAuth(attemptId)
-                    savedPostAuthEntryId = checkNotNull(original.currentBackStackEntry).id
-                    val savedNavigation = checkNotNull(original.saveState())
-                    originalStore.clear()
-
-                    val restored = authController(owner.viewModelStore)
-                    restored.restoreState(savedNavigation)
-                    restored.graph = restored.authGraph(scope)
-                    seedRestoredSignInViewModel(restored)
-                    restoredController = restored
-                    restored
+                    when {
+                        !resumeEmail -> original.navigateToSocialPostAuth(attemptId)
+                        terminalOnRestore -> {
+                            original.navigate(SettingsAccountSignInCodeDestination.route)
+                            original.navigate(SettingsAccountPostAuthDestination.route)
+                        }
+                    }
+                    if (resumeEmail && !terminalOnRestore) {
+                        seedRestoredSignInViewModel(original)
+                        original
+                    } else {
+                        restore(original)
+                    }
                 }
+                val controller = currentController.value ?: initial
                 CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
                     NavHost(navController = controller, graph = controller.graph)
                 }
             }
         }
 
+        fun assertSignInAction() {
+            composeRule.waitUntil(timeoutMillis = 5_000L) {
+                composeRule.onAllNodesWithTag("cloud_post_auth_sign_in_again").fetchSemanticsNodes().size == 1
+            }
+            composeRule.onNodeWithTag("cloud_post_auth_failure_action").assertDoesNotExist()
+            composeRule.onNodeWithTag("cloud_post_auth_retry").assertDoesNotExist()
+            composeRule.onNodeWithTag("cloud_post_auth_sign_in_again").assertIsEnabled().performClick()
+            composeRule.waitUntil(timeoutMillis = 5_000L) {
+                composeRule.onAllNodesWithTag("cloud_sign_in_method_email").fetchSemanticsNodes().size == 1
+            }
+            composeRule.onNodeWithTag("cloud_sign_in_code_field").assertDoesNotExist()
+            composeRule.onNodeWithTag("cloud_sign_in_method_google").assertIsEnabled()
+            composeRule.onNodeWithTag("cloud_sign_in_method_email").assertIsEnabled().performClick()
+            composeRule.onNodeWithTag("cloud_social_mailbox_email").assertDoesNotExist()
+            composeRule.onNodeWithTag("cloud_sign_in_email_field").assertIsDisplayed()
+        }
+
+        if (terminalOnRestore) {
+            assertSignInAction()
+            composeRule.runOnIdle { owner.viewModelStore.clear() }
+            return
+        }
+
+        if (resumeEmail) {
+            composeRule.waitUntil(timeoutMillis = 5_000L) {
+                composeRule.onAllNodesWithTag(cloudPostAuthExistingButtonTag(remaining.workspaceId)).fetchSemanticsNodes().size == 1
+            }
+            composeRule.runOnIdle {
+                assertEquals(SettingsAccountPostAuthDestination.route, originalController.currentDestination?.route)
+                assertEquals(1, preparationCalls)
+                currentController.value = restore(originalController)
+            }
+        }
         composeRule.waitUntil(timeoutMillis = 5_000L) {
-            composeRule.onAllNodesWithTag(cloudPostAuthUnavailableWorkspaceNoticeTag)
+            composeRule.onAllNodesWithTag(cloudPostAuthExistingButtonTag(remaining.workspaceId))
                 .fetchSemanticsNodes().size == 1
         }
-        composeRule.onNodeWithTag(cloudPostAuthUnavailableWorkspaceNoticeTag).assertIsDisplayed()
+        val unavailable = composeRule.onNodeWithTag(cloudPostAuthUnavailableWorkspaceNoticeTag)
+        if (resumeEmail) unavailable.assertDoesNotExist() else unavailable.assertIsDisplayed()
         composeRule.onNodeWithTag(cloudPostAuthExistingButtonTag(removed.workspaceId)).assertDoesNotExist()
         composeRule.onNodeWithTag(cloudPostAuthExistingButtonTag(remaining.workspaceId)).assertIsDisplayed()
         composeRule.onNodeWithTag(cloudPostAuthCreateNewButtonTag).assertIsDisplayed()
         composeRule.runOnIdle {
-            assertEquals(1, preparationCalls)
-            assertEquals(1, refreshCalls)
+            assertEquals(if (resumeEmail) 2 else 1, preparationCalls)
+            assertEquals(if (resumeEmail) 0 else 1, refreshCalls)
+            assertEquals(0, emailMergeAttempts)
             assertEquals(SettingsAccountPostAuthDestination.route, restoredController.currentDestination?.route)
             assertEquals(savedPostAuthEntryId, restoredController.currentBackStackEntry?.id)
-            owner.viewModelStore.clear()
         }
+        if (resumeEmail) {
+            composeRule.onNodeWithTag(cloudPostAuthExistingButtonTag(remaining.workspaceId)).performClick()
+            assertSignInAction()
+            composeRule.runOnIdle {
+                assertEquals(1, emailMergeAttempts)
+                assertEquals(
+                    SettingsAccountSignInEmailDestination.routePattern,
+                    restoredController.currentDestination?.route
+                )
+            }
+        }
+        composeRule.runOnIdle { owner.viewModelStore.clear() }
     }
 
     @Test

@@ -17,11 +17,11 @@ data class ReviewLeaderboardBadgeState(
     val isInteractive: Boolean
 )
 
-enum class ReviewEmptyState {
-    NO_CARDS_YET,
-    FILTER_EMPTY,
-    SESSION_COMPLETE
-}
+data class ReviewEmptyState(
+    val isWorkspaceEmpty: Boolean,
+    val nextDueAtMillis: Long?,
+    val allCardsDueCount: Int
+)
 
 enum class ReviewRelocationTarget {
     FRONT,

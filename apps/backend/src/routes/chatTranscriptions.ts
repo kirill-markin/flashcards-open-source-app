@@ -18,6 +18,7 @@ import {
   type ChatTranscriptionResult,
   type ChatTranscriptionUpload,
 } from "../chat/transcriptions";
+import { assertPersonalOpenAIKeyAllowed } from "../chat/openai/client";
 import { readUserOpenAIApiKeyHeader } from "../chat/userOpenAIApiKey";
 import { HttpError } from "../shared/errors";
 import {
@@ -115,6 +116,8 @@ export function createChatTranscriptionsRoutes(options: ChatTranscriptionsRoutes
     const browserGuestTrial = resolveFundedBrowserGuestTrial(requestContext, userOpenAIApiKey !== null);
     if (userOpenAIApiKey === null) {
       assertStandalonePlatformKeyServesAccountKind(resolveAccountKindForTransport(requestContext.transport));
+    } else {
+      assertPersonalOpenAIKeyAllowed();
     }
     const aiConsentId = readAiConsentIdHeader(context.req.raw);
     await assertAiConsentReceiptActive(requestContext.userId, aiConsentId);

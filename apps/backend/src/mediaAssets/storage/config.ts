@@ -1,7 +1,6 @@
 import { S3Client, type S3ClientConfig } from "@aws-sdk/client-s3";
 import { standaloneScheduledJobScope } from "../../deployment/scheduledJobScope";
 import { isStandaloneDeployment, readStandaloneSecretFile } from "../../deployment/standalone";
-import { HttpError } from "../../shared/errors";
 import { getS3ErrorStatusCode } from "./errors";
 
 /**
@@ -218,32 +217,6 @@ export function getMediaAssetsStorageConfig(): MediaAssetsStorageConfig {
 
 export function getMediaAssetsStorageProfile(): MediaAssetsStorageProfile {
   return isStandaloneDeployment() ? "rustfs" : "aws";
-}
-
-/**
- * RustFS 1.0.6 omits per-part checksums from ListParts and keeps a composite checksum after the
- * normalizing self-copy. Multipart completion there is only sound with the content-addressed
- * completed-parts manifest and whole-object read verification, so a `rustfs` completion without the
- * manifest store is refused before any storage call.
- */
-export function assertMultipartCompletionSupportedByStorageProfile(
-  config: MediaAssetsStorageConfig,
-  hasCompletedPartsManifestStore: boolean,
-  workspaceId: string,
-  mediaAssetId: string,
-): void {
-  if (config.profile === "rustfs" && hasCompletedPartsManifestStore === false) {
-    throw new HttpError(
-      501,
-      [
-        "Multipart media upload completion requires the completed-parts manifest store for the configured media storage profile",
-        `profile=${config.profile}`,
-        `workspaceId=${workspaceId}`,
-        `mediaAssetId=${mediaAssetId}`,
-      ].join(" "),
-      "MEDIA_ASSET_MULTIPART_UNSUPPORTED_BY_STORAGE",
-    );
-  }
 }
 
 export function createExpiresAt(expiresSeconds: number): string {

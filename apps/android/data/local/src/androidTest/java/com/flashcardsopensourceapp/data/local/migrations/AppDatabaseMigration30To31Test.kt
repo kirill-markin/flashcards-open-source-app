@@ -58,10 +58,10 @@ class AppDatabaseMigration30To31Test {
                 workspace = WorkspaceEntity(workspaceId = workspaceId, name = "Workspace", createdAtMillis = 1_000L)
             )
             fixture.mediaTransferDao().upsertMediaTransfers(mediaTransfers = recoverable + otherTransfers)
-            // Restore both columns added after version 30 before reopening through Room.
             fixture.openHelper.writableDatabase.execSQL("ALTER TABLE progress_summary_cache DROP COLUMN insightsJson")
             fixture.openHelper.writableDatabase.execSQL("ALTER TABLE cards DROP COLUMN status")
             fixture.openHelper.writableDatabase.execSQL("ALTER TABLE cards DROP COLUMN lastSyncedOperationId")
+            fixture.openHelper.writableDatabase.execSQL("DROP TABLE card_addition_guide_refresh")
             fixture.openHelper.writableDatabase.version = 30
         } finally {
             fixture.close()
@@ -69,7 +69,7 @@ class AppDatabaseMigration30To31Test {
 
         val database = openDatabase(context = context)
         try {
-            assertEquals(33, database.openHelper.writableDatabase.version)
+            assertEquals(34, database.openHelper.writableDatabase.version)
             val transferDao = database.mediaTransferDao()
             val dueUploads = transferDao.loadDueMediaTransfersByKind(
                 workspaceId = workspaceId,

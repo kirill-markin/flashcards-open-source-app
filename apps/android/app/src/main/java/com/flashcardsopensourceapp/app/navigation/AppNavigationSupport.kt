@@ -8,6 +8,7 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import com.flashcardsopensourceapp.app.navigation.cards.CardEditorGraph
+import com.flashcardsopensourceapp.app.navigation.library.LibraryDeckCatalogDestination
 import com.flashcardsopensourceapp.app.navigation.library.LibraryDecksDestination
 import com.flashcardsopensourceapp.app.navigation.library.LibraryTagsDestination
 
@@ -131,6 +132,7 @@ internal val LibraryNavigationTarget.route: String
     get() = when (this) {
         LibraryNavigationTarget.DECKS -> LibraryDecksDestination.route
         LibraryNavigationTarget.TAGS -> LibraryTagsDestination.route
+        LibraryNavigationTarget.CATALOG -> LibraryDeckCatalogDestination.route
     }
 
 internal data class AppPackageInfo(

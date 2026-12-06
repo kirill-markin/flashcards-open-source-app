@@ -8,7 +8,6 @@ import type { CreatedMultipartMediaAssetUpload } from "../../types";
 import { MediaBlobWriterFenceError } from "../../blobLifecycle";
 import { HttpError } from "../../../shared/errors";
 import {
-  assertMultipartCompletionSupportedByStorageProfile,
   createExpiresAt,
   multipartUploadExpiresSeconds,
 } from "../config";
@@ -46,11 +45,6 @@ import {
   type MultipartMediaBlobStorageCapability,
   type MultipartMediaBlobWriterAttemptExactInput,
 } from "../../uploadSessions";
-import {
-  createCompletedPartsManifest,
-  digestCompletedPartsManifest,
-  type CompletedPartsManifestStore,
-} from "./completedPartsManifest";
 import { readMultipartObjectContentUnderETag } from "./rustfsMultipartContent";
 
 type MultipartMediaBlobStorageCapabilityVerifier = (
@@ -190,34 +184,6 @@ async function normalizeMultipartStagingObjectWithDependencies(
 }
 
 /**
- * Persists the canonical parts list whose SHA-256 is the writer's immutable
- * fingerprint before CompleteMultipartUpload, so durable reconciliation can
- * recover the part checksums that RustFS ListParts omits.
- */
-async function recordCompletedPartsManifest(
-  input: CompleteMultipartMediaAssetUploadInput,
-  store: CompletedPartsManifestStore,
-): Promise<void> {
-  const manifest = createCompletedPartsManifest(input.parts);
-  if (
-    input.parts.length !== input.writer.partCount
-    || digestCompletedPartsManifest(manifest)
-      !== input.writer.completedPartsFingerprint
-  ) {
-    throw new MediaBlobWriterFenceError(
-      "verify_multipart_storage_input",
-    );
-  }
-  input.signal.throwIfAborted();
-  await store.record(
-    input.writer.completedPartsFingerprint,
-    input.writer.partCount,
-    manifest,
-  );
-  input.signal.throwIfAborted();
-}
-
-/**
  * RustFS replacement for the normalizing self-copy: the completed object must
  * match its shape and ownership proof on HEAD, and then every byte of that same
  * entity (GET `If-Match` the HEAD ETag) must hash to the session SHA-256 with the
@@ -351,27 +317,12 @@ export async function completeMultipartMediaAssetUploadWithCapabilityVerifier(
 ): Promise<void> {
   await assertMultipartCompletionMutationAuthorized(input, verifyCapability);
   const config = dependencies.getMediaAssetsStorageConfigFn();
-  assertMultipartCompletionSupportedByStorageProfile(
-    config,
-    dependencies.completedPartsManifestStore !== undefined,
-    input.workspaceId,
-    input.mediaAssetId,
-  );
   const context: MediaAssetStorageContext = {
     workspaceId: input.workspaceId,
     mediaAssetId: input.mediaAssetId,
     storageKey: input.stagingStorageKey,
     observationScope: input.observationScope,
   };
-  if (
-    config.profile === "rustfs"
-    && dependencies.completedPartsManifestStore !== undefined
-  ) {
-    await recordCompletedPartsManifest(
-      input,
-      dependencies.completedPartsManifestStore,
-    );
-  }
   const completedParts = [...input.parts]
     .sort((left, right) => left.partNumber - right.partNumber)
     .map((part) => ({

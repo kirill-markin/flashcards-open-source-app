@@ -236,7 +236,7 @@ internal fun CardTagsSelectionRoute(
                 item {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         ListItem(
-                            headlineContent = {
+                            content = {
                                 Text(stringResource(id = R.string.cards_add_custom_tag))
                             },
                             supportingContent = {

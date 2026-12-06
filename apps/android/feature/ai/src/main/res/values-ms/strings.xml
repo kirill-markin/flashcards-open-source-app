@@ -133,6 +133,10 @@
     <string name="ai_chat_error_context_length_exceeded">Perbualan ini terlalu panjang untuk diteruskan oleh AI. Mulakan sembang baharu untuk meneruskan.</string>
     <string name="ai_chat_error_consent_required">Persetujuan AI telah ditarik balik atau digantikan. Semak maklumat penggunaan data dan berikan persetujuan sebelum menghantar mesej lain.</string>
     <string name="ai_chat_error_openai_api_key_invalid">Kunci OpenAI anda tidak berfungsi. Semak kunci itu dalam Tetapan.</string>
+    <string name="ai_standalone_guest_chat_unavailable">Pelayan ini tidak membiayai sembang AI untuk sesi tetamu ini. Tanya pengendali pelayan tentang akses tetamu.</string>
+    <string name="ai_standalone_guest_chat_monthly_limit">Anda telah menggunakan semua mesej sembang AI tetamu untuk bulan ini. Cuba lagi pada hari pertama bulan depan (UTC).</string>
+    <string name="ai_standalone_guest_chat_shared_daily_limit">Tetamu telah menggunakan semua mesej sembang AI dalam kuota bersama hari ini. Cuba lagi selepas tengah malam UTC.</string>
+    <string name="ai_standalone_guest_chat_text_only">Pelayan ini hanya membiayai sembang teks biasa untuk tetamu. Buang lampiran atau mulakan sembang teks yang baharu.</string>
     <string name="ai_own_openai_key_error_prefix">Kunci OpenAI anda sendiri sedang digunakan. OpenAI mengembalikan ralat ini untuk kunci anda. Betulkannya dalam akaun OpenAI anda dan cuba lagi.</string>
     <plurals name="ai_remaining_messages_notice">
         <item quantity="other">Baki %d mesej AI bulan ini</item>

@@ -54,7 +54,7 @@ final class LiveSmokeIPadTests: LiveSmokeTestCase {
         self.app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
         #else
         var draft = "Keep this unsent companion draft"
-        XCTAssertTrue(self.app.keyboards.firstMatch.waitForExistence(timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds))
+        XCTAssertTrue(self.waitForSoftwareKeyboardVisibility(true, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds))
         for character in draft {
             self.app.keys.matching(NSPredicate(format: "label ==[c] %@", character == " " ? "space" : String(character))).firstMatch.tap()
         }
@@ -74,7 +74,7 @@ final class LiveSmokeIPadTests: LiveSmokeTestCase {
             try self.tapTabBarItem(identifier: destination.itemIdentifier, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
             try self.assertScreenVisible(screen: destination.screen, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
             #if !targetEnvironment(macCatalyst)
-            XCTAssertTrue(self.app.keyboards.firstMatch.exists, "A side-chat section switch must keep the software keyboard up.")
+            XCTAssertTrue(self.softwareKeyboardIsVisible(), "A side-chat section switch must keep the software keyboard up.")
             self.app.keys.matching(NSPredicate(format: "label ==[c] %@", "x")).firstMatch.tap()
             draft.append("x")
             #else
@@ -86,9 +86,9 @@ final class LiveSmokeIPadTests: LiveSmokeTestCase {
         let hideKeyboard = self.app.buttons["Hide keyboard"].firstMatch
         XCTAssertTrue(hideKeyboard.waitForExistence(timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds))
         hideKeyboard.tap()
-        XCTAssertTrue(self.app.keyboards.firstMatch.waitForNonExistence(timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds), "The system hide key must dismiss the side-chat keyboard.")
+        XCTAssertTrue(self.waitForSoftwareKeyboardVisibility(false, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds), "The system hide key must dismiss the side-chat keyboard.")
         try self.focusElementForTextInput(composer, identifier: LiveSmokeIdentifier.aiComposerTextField, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
-        XCTAssertTrue(self.app.keyboards.firstMatch.waitForExistence(timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds), "The composer must regain its keyboard after a deliberate dismissal.")
+        XCTAssertTrue(self.waitForSoftwareKeyboardVisibility(true, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds), "The composer must regain its keyboard after a deliberate dismissal.")
         try self.dismissAiComposerKeyboard()
         try self.waitForAiComposerValue(draft, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
         #endif

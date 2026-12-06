@@ -2,14 +2,9 @@ import { resolveAiUsageTierForFacts } from "../../aiUsage";
 import { hasCognitoIdentityMappingForUser } from "../../auth/userIdentities";
 import { resolveAccountKindForSignedInAuth } from "../../billing/snapshot";
 import type { EntitlementTier } from "../../billing/tiers";
-import {
-  hasOperatorOpenAIApiKey,
-  isStandaloneChatDeployment,
-  readStandaloneAiFunding,
-  standaloneAiProviderNotConfiguredCode,
-  standaloneOwnOpenAIKeyRequiredCode,
-} from "../../chat/deployment";
-import { readCardImageGenerationFunding, readCardImageJobsMode } from "./standalone";
+import { standaloneAiProviderNotConfiguredCode, standaloneOwnOpenAIKeyRequiredCode } from "../../chat/deployment";
+import { isStandaloneDeployment } from "../../deployment/standalone";
+import { readCardImageJobsMode } from "./standalone";
 import type { UserOpenAIApiKey } from "../../chat/userOpenAIApiKey";
 import { HttpError } from "../../shared/errors";
 import type { CardImageJobFunding, ClaimedCardImageJobItem } from "./types";
@@ -24,14 +19,7 @@ export const cardImageJobUserKeyUnsupportedCode = "CARD_IMAGE_JOB_USER_KEY_UNSUP
  * Refuses a funding this deployment cannot pay for, before anything is queued.
  *
  * A person's own OpenAI key is never stored (apps/backend/src/chat/userOpenAIApiKey.ts), and a queued
- * job outlives the request that carried it, so `user_key` funding is refused here: accepting it would
- * mean either keeping the key or silently billing the operator instead. The chat's sealed hand-off
- * (apps/backend/src/chat/runs/standaloneCredential.ts) covers one run for ten minutes, not a batch.
- *
- * Standalone admission runs in the MCP process, which never holds the operator key or the chat funding,
- * so it decides from the shared generation declaration alone (`readCardImageJobsMode`, the same value
- * that lists generation and starts the worker loop). Whether the key is really there is the worker's to
- * enforce (`resolveCardImageJobProviderCredential`).
+ * job outlives the request that carried it. The HTTP server and worker use the same operator funding.
  */
 export function assertCardImageJobFundingAdmissible(
   funding: CardImageJobFunding,
@@ -44,10 +32,10 @@ export function assertCardImageJobFundingAdmissible(
       cardImageJobUserKeyUnsupportedCode,
     );
   }
-  if (!isStandaloneChatDeployment(env)) {
+  if (!isStandaloneDeployment(env)) {
     return;
   }
-  const mode = readCardImageJobsMode(env, { requireStandalone: true });
+  const mode = readCardImageJobsMode(env);
   if (!mode.enabled) {
     throw new HttpError(
       503,
@@ -113,11 +101,9 @@ export async function resolveCardImageJobProviderCredential(
       message: "The job was admitted for a personal OpenAI API key that the worker cannot obtain; nothing was billed.",
     };
   }
-  if (isStandaloneChatDeployment(env) && !(
-    readCardImageGenerationFunding(env) === "operator"
-    && readStandaloneAiFunding(env) === "operator"
-    && hasOperatorOpenAIApiKey(env)
-  )) {
+  if (isStandaloneDeployment(env)) {
+    const mode = readCardImageJobsMode(env);
+    if (mode.enabled && mode.generation.status === "available") return { kind: "platform" };
     return {
       kind: "unavailable",
       code: standaloneAiProviderNotConfiguredCode,

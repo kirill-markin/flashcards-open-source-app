@@ -28,9 +28,8 @@ fi
 
 # Refuses, before any write, a database carrying the fork's earlier standalone history: its local
 # identity schema (OTP challenges plus auth.local_refresh_tokens/local_session_families) is not the
-# canonical auth.local_sessions schema of 0261, its dispatch/multipart files ran as 0255/0256/0258
-# before they became 0265-0267, and its card image job file ran as 0259 before it became 0268.
-# No in-place upgrade exists; nothing is converted, renamed or dropped.
+# canonical auth.local_sessions schema of 0261, and its dispatch/multipart files ran as 0255/0256/0258
+# before they became 0267-0269. No in-place upgrade exists; nothing is converted, renamed or dropped.
 read -r -d '' LEGACY_FORK_GUARD <<'SQL' || true
 DO $legacy_guard$
 DECLARE
@@ -66,16 +65,16 @@ BEGIN
     found := found || 'table auth.local_identities without a 0261_standalone_local_identity.sql row'::TEXT;
   END IF;
   IF pg_catalog.to_regclass('ai.chat_run_dispatches') IS NOT NULL
-    AND NOT '0265_chat_run_standalone_dispatch.sql' = ANY (ledger) THEN
-    found := found || 'table ai.chat_run_dispatches without a 0265_chat_run_standalone_dispatch.sql row'::TEXT;
+    AND NOT '0267_chat_run_standalone_dispatch.sql' = ANY (ledger) THEN
+    found := found || 'table ai.chat_run_dispatches without a 0267_chat_run_standalone_dispatch.sql row'::TEXT;
   END IF;
   IF pg_catalog.to_regclass('content.media_multipart_completed_parts_manifests') IS NOT NULL
-    AND NOT '0266_multipart_completed_parts_manifests.sql' = ANY (ledger) THEN
-    found := found || 'table content.media_multipart_completed_parts_manifests without a 0266_multipart_completed_parts_manifests.sql row'::TEXT;
+    AND NOT '0268_multipart_completed_parts_manifests.sql' = ANY (ledger) THEN
+    found := found || 'table content.media_multipart_completed_parts_manifests without a 0268_multipart_completed_parts_manifests.sql row'::TEXT;
   END IF;
   IF pg_catalog.to_regclass('ai.card_image_jobs') IS NOT NULL
-    AND NOT '0268_card_image_jobs.sql' = ANY (ledger) THEN
-    found := found || 'table ai.card_image_jobs without a 0268_card_image_jobs.sql row'::TEXT;
+    AND NOT '0271_card_image_jobs.sql' = ANY (ledger) THEN
+    found := found || 'table ai.card_image_jobs without a 0271_card_image_jobs.sql row'::TEXT;
   END IF;
   IF cardinality(found) > 0 THEN
     RAISE EXCEPTION 'database has a previously deployed fork standalone identity/dispatch history; refusing to migrate'

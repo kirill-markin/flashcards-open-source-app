@@ -1,4 +1,4 @@
-import { readChatDeploymentMode } from "../deployment";
+import { isStandaloneDeployment } from "../../deployment/standalone";
 
 /**
  * The platform-key (operator-paid) generated card image ceilings. Hosted deployments always run the
@@ -55,7 +55,7 @@ export function readGeneratedCardImageGenerationQuotaPolicy(
   const daily = readLimit(env, cardImageDailyGenerationLimitEnv, builtInDailyGenerationLimit);
   const monthly = readLimit(env, cardImageMonthlyGenerationLimitEnv, builtInMonthlyGenerationLimit);
   const configured = daily !== null || monthly !== null;
-  if (configured && readChatDeploymentMode(env) !== "standalone") {
+  if (configured && !isStandaloneDeployment(env)) {
     throw new Error(
       `${cardImageDailyGenerationLimitEnv} and ${cardImageMonthlyGenerationLimitEnv} apply only with NIBOMO_DEPLOYMENT=standalone; unset them here.`,
     );

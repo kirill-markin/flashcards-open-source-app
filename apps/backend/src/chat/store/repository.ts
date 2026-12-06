@@ -558,6 +558,23 @@ export async function listChatItemRowsWithExecutor(
     executeQuery<ChatItemRow>(executor, LIST_CHAT_ITEMS_SQL, [sessionId]));
 }
 
+export async function chatSessionHasNonTextUserContentWithExecutor(
+  executor: DatabaseExecutor,
+  scope: WorkspaceDatabaseScope,
+  sessionId: string,
+): Promise<boolean> {
+  return withScopedExecutor(executor, scope, async () => {
+    const rows = await executeQuery<Readonly<{ found: boolean }>>(executor, `
+      SELECT EXISTS (
+        SELECT 1 FROM ai.chat_items
+        WHERE session_id = $1 AND payload->>'role' = 'user'
+          AND payload @? '$.content[*] ? (@.type != "text")'
+      ) AS found
+    `, [sessionId]);
+    return rows[0]!.found;
+  });
+}
+
 export async function listLatestChatItemRowsWithExecutor(
   executor: DatabaseExecutor,
   scope: WorkspaceDatabaseScope,

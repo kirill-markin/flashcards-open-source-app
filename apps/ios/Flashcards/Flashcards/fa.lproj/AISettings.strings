@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "نوع فایل پشتیبانی‌نشده";
 "ai.error.attachmentUnsupported.message" = "این نوع فایل در گفت‌وگوی هوش مصنوعی پشتیبانی نمی‌شود. فایل را بردارید یا آن را به صورت PDF، TXT، CSV، JSON، XML، Markdown، HTML، Python، JavaScript، TypeScript، YAML، XLS/XLSX، DOCX، ZIP، Anki APKG/COLPKG، Mochi، Noji OFC یا تصویر ذخیره کنید، سپس دوباره امتحان کنید.";
 "ai.error.limitReached" = "سهمیه هوش مصنوعی شما برای این ماه تمام شده است. در ابتدای ماه آینده بازنشانی می‌شود.";
+"ai.error.standaloneGuestChat.unavailable" = "این سرور هزینهٔ گفت‌وگوی هوش مصنوعی را برای این نشست مهمان پرداخت نمی‌کند. دربارهٔ دسترسی مهمان از مدیر سرور بپرسید.";
+"ai.error.standaloneGuestChat.dailyLimit" = "مهمانان سهمیهٔ مشترک امروز گفت‌وگوی هوش مصنوعی را مصرف کرده‌اند. پس از نیمه‌شب به وقت جهانی (UTC) دوباره تلاش کنید.";
+"ai.error.standaloneGuestChat.textOnly" = "این سرور فقط گفت‌وگوی متنی مهمانان را تأمین می‌کند. پیوست‌ها را بردارید و دوباره تلاش کنید. اگر گفت‌وگو از قبل پیوست دارد، گفت‌وگوی جدیدی فقط با متن شروع کنید.";
+"ai.error.standaloneGuestChat.signIn" = "برای استفاده از گفت‌وگوی هوش مصنوعی سرور می‌توانید وارد حساب خود هم بشوید.";
 "ai.error.summary.couldNotContinue" = "ادامهٔ پاسخ هوش مصنوعی ممکن نشد";
 "ai.error.summary.invalidResponse" = "پاسخ نامعتبری از هوش مصنوعی دریافت شد";
 "ai.error.summary.configuration" = "خطای پیکربندی هوش مصنوعی";
@@ -1086,4 +1090,6 @@
 
 "settings.firstReviewOnboarding.title" = "راهنمای نخستین مرور تکمیل شد";
 "settings.firstReviewOnboarding.note" = "خاموش کنید تا هنگام مرور کارت، راهنما دوباره نمایش داده شود.";
+"settings.firstCardAdditionOnboarding.title" = "راهنمای ساخت اولین کارت تکمیل شد";
+"settings.firstCardAdditionOnboarding.note" = "این گزینه را خاموش کنید تا وقتی کارتی برای مرور نیست، راهنما را دوباره ببینید.";
 "settings.subscription.allowanceReset" = "سهمیهٔ پیام‌های هوش مصنوعی شما در روز اول هر ماه، ساعت ۰۰:۰۰ به وقت UTC، از نو برقرار می‌شود.";

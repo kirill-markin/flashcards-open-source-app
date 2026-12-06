@@ -24,7 +24,7 @@ import {
 } from "./types";
 
 /**
- * SQL for the card image job queue (db/migrations/0268_card_image_jobs.sql). The worker half runs
+ * SQL for the card image job queue (db/migrations/0271_card_image_jobs.sql). The worker half runs
  * unscoped through the migration's SECURITY DEFINER functions, each fenced by the item lease; the
  * owner half runs inside the request's workspace scope, where row level security shows a job only to
  * the person who requested it.

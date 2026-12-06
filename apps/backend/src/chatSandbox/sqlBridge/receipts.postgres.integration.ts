@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import test from "node:test";
@@ -7,8 +7,11 @@ import { setTimeout as delay } from "node:timers/promises";
 import { GetSecretValueCommand, SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
 import { getRequestListener } from "@hono/node-server";
 import pg from "pg";
-import { ensureCognitoUserProfile } from "../../auth/ensureUser";
+import { resetAuthConfigForTests } from "../../auth/config";
+import { ensureCognitoUserProfile, ensureUserProfile } from "../../auth/ensureUser";
 import { enqueueGeneratedMediaPromotionJob } from "../../chat/cardImages/promotion/jobs";
+import { executeToolCalls } from "../../chat/openai/loop/modelCall";
+import { runOneToolCall } from "../../chat/openai/tools/toolExecutor";
 import { assertActiveChatRunClaimWithExecutor, InactiveChatRunClaimError } from "../../chat/runs/claimFence";
 import {
   claimChatRun,
@@ -24,17 +27,29 @@ import {
 } from "../../chat/runs/readService";
 import type { ChatSessionSnapshot } from "../../chat/store";
 import { createRoutesWithHttpErrorJson } from "../../chat/tests/routes/testSupport";
+import {
+  finishChatAttachmentDerivativesWithExecutor,
+  insertChatAttachmentFileWithExecutor,
+  insertChatDerivedFileWithExecutor,
+} from "../../chatFiles/repository";
+import { buildChatFileS3Key } from "../../chatFiles/storage";
 import { runDatabaseOperationsWithPerCallCap, transactionWithWorkspaceScope, type WorkspaceDatabaseScope } from "../../database";
+import { createGuestSession } from "../../guestAuth";
 import { buildMediaBlobStorageKey, buildMediaUploadStagingStorageKey } from "../../mediaAssets/storageKeys";
 import { createChatRoutes } from "../../routes/chat";
+import { updateAccountPreferences } from "../../routes/system/account/accountPreferences";
+import { parseAccountPreferencesInput } from "../../routes/system/support";
 import { ensureAIChatSyncReplica } from "../../sync/identity/aiChatIdentity";
 import { lockWorkspaceSyncMetadataForHotChangesInExecutor } from "../../sync/replication/changes";
 import { createWorkspaceForUser } from "../../workspaces";
 import { lockWorkspaceAccessLifecycleInExecutor } from "../../workspaces/accessLocks";
+import type { AnkiImportRequest, AnkiWriteRequest } from "../ankiImport/contract";
+import { chatFileApkgMediaType } from "../contract";
 import { createChatSandboxBridges } from "./capability";
 import { ChatSandboxSqlBridgeClient } from "./sandboxClient";
 
-type KeyedExecute = Readonly<{ sql: string; batchKey: string; workspaceId?: string }>;
+type SqlExecute = Readonly<{ sql: string; batchKey?: string; workspaceId?: string }>;
+type KeyedExecute = SqlExecute & Readonly<{ batchKey: string }>;
 type CardRow = Readonly<{ card_id: string; back_text: string; last_operation_id: string }>;
 
 async function claimRun(scope: WorkspaceDatabaseScope, sessionId: string | undefined) {
@@ -62,7 +77,7 @@ async function createSandboxClient(claim: Awaited<ReturnType<typeof claimRun>>):
   return new ChatSandboxSqlBridgeClient(sqlBridge, claim.sessionId);
 }
 
-async function execute(client: ChatSandboxSqlBridgeClient, args: KeyedExecute): Promise<unknown> {
+async function execute(client: ChatSandboxSqlBridgeClient, args: SqlExecute): Promise<unknown> {
   const output = await client.invokeTool("sql.execute", JSON.stringify(args), AbortSignal.timeout(5_000));
   return JSON.parse(output).data;
 }
@@ -70,6 +85,54 @@ async function execute(client: ChatSandboxSqlBridgeClient, args: KeyedExecute): 
 async function batchStatus(client: ChatSandboxSqlBridgeClient, args: KeyedExecute): Promise<unknown> {
   const output = await client.invokeTool("sql.batchStatus", JSON.stringify(args), AbortSignal.timeout(5_000));
   return JSON.parse(output).data;
+}
+
+async function prepareAnkiInspection(
+  active: Awaited<ReturnType<typeof claimRun>>,
+  attachmentPath: string,
+): Promise<Extract<AnkiImportRequest, { operation: "inspect" }>> {
+  const attachmentId = randomUUID();
+  const collectionId = randomUUID();
+  const collectionPath = attachmentPath + ".d/collection.sqlite";
+  const collectionSha256 = createHash("sha256").update(collectionId).digest("hex");
+  await transactionWithWorkspaceScope(active, async (executor) => {
+    await insertChatAttachmentFileWithExecutor(executor, active, {
+      fileId: attachmentId,
+      sessionId: active.sessionId,
+      path: attachmentPath,
+      mediaType: chatFileApkgMediaType,
+      sizeBytes: 2_048,
+      sha256: createHash("sha256").update(attachmentId).digest("hex"),
+      s3Key: buildChatFileS3Key(active.sessionId, attachmentId),
+    });
+    await insertChatDerivedFileWithExecutor(executor, active, {
+      fileId: collectionId,
+      sessionId: active.sessionId,
+      sourceFileId: attachmentId,
+      path: collectionPath,
+      mediaType: "application/octet-stream",
+      sizeBytes: 4_096,
+      sha256: collectionSha256,
+      s3Key: buildChatFileS3Key(active.sessionId, collectionId),
+    });
+    await finishChatAttachmentDerivativesWithExecutor(executor, active, attachmentId, null);
+  });
+  return { collectionPath, collectionSha256, operation: "inspect", hasStudyProgress: false };
+}
+
+async function prepareAnkiWrite(
+  active: Awaited<ReturnType<typeof claimRun>>,
+  client: ChatSandboxSqlBridgeClient,
+  frontText: string,
+): Promise<AnkiWriteRequest> {
+  const inspection = await prepareAnkiInspection(active, "/files/Cities.apkg");
+  const inspected = await client.callAnkiImport(inspection, AbortSignal.timeout(5_000));
+  assert.deepEqual(JSON.parse(inspected), { ok: true, hasStudyProgress: false, authorizedMode: "fresh", replies: [] });
+  return {
+    collectionPath: inspection.collectionPath, collectionSha256: inspection.collectionSha256,
+    operation: "write", mode: "fresh",
+    cards: [{ sourceCardId: 1, frontText, backText: "Madrid", tags: [], suspended: false, schedule: null }],
+  };
 }
 
 async function waitForDatabaseLockWaiter(owner: pg.Pool, blockerPid: number): Promise<number> {
@@ -160,6 +223,8 @@ test("the sandbox route resumes exact keyed writes, checks lost rollback receipt
     assert.equal(inserted.length, 2);
     assert.ok(inserted.every((row) => row.back_text === "Identical answer"));
     assert.notEqual(inserted[0].card_id, inserted[1].card_id);
+    assert.equal((await ensureUserProfile(userId, null)).preferences.firstCardAdditionOnboardingCompleted, true);
+    await updateAccountPreferences(userId, parseAccountPreferencesInput({ firstCardAdditionOnboardingCompleted: false }));
 
     await interruptPreparedChatRun(userId, workspaceId, first.runId);
     const continued = await claimRun(scope, first.sessionId);
@@ -175,6 +240,7 @@ test("the sandbox route resumes exact keyed writes, checks lost rollback receipt
       assert.deepEqual(await execute(resumed, imported), {
         workspaceId, batchKey: imported.batchKey, affectedCount: 2, replayed: true,
       });
+      assert.equal((await ensureUserProfile(userId, null)).preferences.firstCardAdditionOnboardingCompleted, false);
       assert.deepEqual(await batchStatus(resumed, imported), {
         workspaceId, batchKey: imported.batchKey, status: "committed", affectedCount: 2,
       });
@@ -264,6 +330,25 @@ test("the sandbox route resumes exact keyed writes, checks lost rollback receipt
       /CHAT_SANDBOX_SQL_BATCH_WORKSPACE/);
     await assert.rejects(batchStatus(statusClient, { ...imported, workspaceId: outOfScopeWorkspaceId }),
       /CHAT_SANDBOX_SQL_BATCH_WORKSPACE/);
+    await t.test("unkeyed card inserts can target another workspace and still return rows", async () => {
+      const sql = "INSERT INTO cards (front_text, back_text) VALUES ('Other workspace?', 'Yes') RETURNING front_text";
+      const returnedRows = [{ front_text: "Other workspace?" }];
+      assert.partialDeepStrictEqual(await execute(statusClient, { sql, workspaceId: outOfScopeWorkspaceId }), {
+        workspaceId: outOfScopeWorkspaceId, statementType: "insert", rows: returnedRows, affectedCount: 1,
+      });
+      const batch = await execute(statusClient, { sql: sql + "; " + sql, workspaceId: outOfScopeWorkspaceId });
+      assert.partialDeepStrictEqual(batch, {
+        workspaceId: outOfScopeWorkspaceId,
+        statementType: "batch",
+        affectedCountTotal: 2,
+        statements: [{ rows: returnedRows }, { rows: returnedRows }],
+      });
+      assert.equal((await ownerPool.query(
+        "SELECT 1 FROM content.cards WHERE workspace_id = $1 AND front_text = 'Other workspace?'",
+        [outOfScopeWorkspaceId],
+      )).rowCount, 3);
+    });
+
     const countReceipts = (receiptScope: WorkspaceDatabaseScope, sessionId: string) => transactionWithWorkspaceScope(
       receiptScope,
       async (executor) => (await executor.query(
@@ -371,6 +456,153 @@ test("the sandbox route resumes exact keyed writes, checks lost rollback receipt
         assert.equal(await countReceiptsForSession(active.sessionId), 0);
       });
     }
+
+    await t.test("the Stop endpoint cancels writes waiting on a receipt, the card guide, or sync", async (stopTests) => {
+      const guest = await createGuestSession("ios", null);
+      const oldAuthMode = process.env.AUTH_MODE;
+      process.env.AUTH_MODE = "cognito";
+      resetAuthConfigForTests();
+      try {
+        for (const [wait, completed, path] of [
+          ["receipt", false, "keyed"], ["receipt", true, "keyed"],
+          ["card guide", false, "keyed"], ["card guide", true, "keyed"],
+          ["card guide", false, "unkeyed single"], ["card guide", true, "unkeyed batch"],
+          ["card guide", false, "chat tool single"], ["card guide", false, "chat tool batch"],
+          ["card guide", false, "Anki import"], ["sync", false, "Anki replay"],
+        ] as const) {
+          await stopTests.test(`${path} waiting on ${wait}, guide completed=${completed}`, async () => {
+            await updateAccountPreferences(guest.userId, parseAccountPreferencesInput({
+              firstCardAdditionOnboardingCompleted: completed,
+            }));
+            const active = await claimRun(guest, randomUUID());
+            const client = await createSandboxClient(active);
+            const prompt = "Stop should prevent creation " + randomUUID();
+            const insert = `INSERT INTO cards (front_text, back_text) VALUES ('${prompt}', 'Must roll back')`;
+            const queued = {
+              sql: path.endsWith("batch") ? insert + "; " + insert : insert,
+              batchKey: path === "keyed" ? "stop-queued-card" : undefined,
+            };
+            const guideState = async () => (await ownerPool.query<{ completed: boolean; last_added_at: Date | null }>(
+              "SELECT completed, last_added_at FROM org.card_addition_onboarding WHERE user_id = $1", [guest.userId],
+            )).rows[0];
+            const anki = path === "Anki import" || path === "Anki replay" ? await prepareAnkiWrite(active, client, prompt) : null;
+            const otherInspection = path === "Anki import" ? await prepareAnkiInspection(active, "/files/Countries.apkg") : null;
+            if (path === "Anki replay" && anki !== null) {
+              const created = JSON.parse(await client.callAnkiImport(anki, AbortSignal.timeout(5_000)));
+              assert.partialDeepStrictEqual(created, { ok: true, cards: [{ sourceCardId: 1, created: true }] });
+              await updateAccountPreferences(guest.userId, parseAccountPreferencesInput({
+                firstCardAdditionOnboardingCompleted: false,
+              }));
+              const replayed = JSON.parse(await client.callAnkiImport(anki, AbortSignal.timeout(5_000)));
+              assert.deepEqual(replayed, { ok: true, cards: [{ ...created.cards[0], created: false }] });
+            }
+            const previousGuide = await guideState();
+            assert.equal(previousGuide.completed, completed);
+
+            const blocker = await ownerPool.connect();
+            let pending: Promise<PromiseSettledResult<void>[]> | undefined;
+            let pendingInspection: Promise<PromiseSettledResult<string>[]> | undefined;
+            try {
+              await blocker.query("BEGIN");
+              const { rows } = await blocker.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+              if (wait === "receipt") {
+                await blocker.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+                  `ai.chat_sql_batch_receipts:${active.sessionId}:${queued.batchKey}`,
+                ]);
+              } else if (wait === "sync") {
+                await lockWorkspaceSyncMetadataForHotChangesInExecutor(blocker, guest.workspaceId);
+              } else {
+                assert.equal((await blocker.query(
+                  "SELECT 1 FROM org.card_addition_onboarding WHERE user_id = $1 FOR NO KEY UPDATE",
+                  [guest.userId],
+                )).rowCount, 1);
+              }
+
+              const verifyCancellation = async (): Promise<void> => {
+                if (anki !== null) {
+                  await assert.rejects(client.callAnkiImport(anki, AbortSignal.timeout(5_000)),
+                    /HTTP 403.*CHAT_SANDBOX_ANKI_IMPORT_RUN_INACTIVE/);
+                } else if (path.startsWith("chat tool")) {
+                  const callId = randomUUID();
+                  await assert.rejects(executeToolCalls({
+                    ...active,
+                    functionCalls: [
+                      { type: "function_call", call_id: callId, name: "sql_execute", arguments: JSON.stringify({ sql: queued.sql }) },
+                      { type: "function_call", call_id: randomUUID(), name: "sql_execute", arguments: JSON.stringify({ sql: insert }) },
+                    ],
+                    toolStates: new Map(),
+                    generatedImageOperationCount: 0,
+                    generatedImageEligible: false,
+                    keyedSandboxSql: false,
+                    signal: undefined,
+                    generatedImageOperationDeadlineMs: Date.now() + 5_000,
+                    userOpenAIApiKey: null,
+                    onExecutionPhaseChanged: undefined,
+                    shouldStopBeforeNextStep: undefined,
+                    onEvent: () => {},
+                    runOneToolCall: async (params) => {
+                      assert.equal(params.item.call_id, callId, "the next queued tool must not start");
+                      return runOneToolCall(params);
+                    },
+                  }), InactiveChatRunClaimError);
+                } else {
+                  await assert.rejects(execute(client, queued), /HTTP 403.*CHAT_SANDBOX_SQL_RUN_INACTIVE/);
+                }
+              };
+              pending = Promise.allSettled([verifyCancellation()]);
+              const writerPid = await waitForDatabaseLockWaiter(ownerPool, rows[0].pid);
+              if (otherInspection !== null) {
+                const otherClient = await createSandboxClient(active);
+                pendingInspection = Promise.allSettled([otherClient.callAnkiImport(otherInspection, AbortSignal.timeout(5_000))]);
+                await waitForDatabaseLockWaiter(ownerPool, writerPid);
+              }
+
+              const stop = await runDatabaseOperationsWithPerCallCap(1_500, async () => app.request("http://localhost/chat/stop", {
+                method: "POST",
+                headers: { Authorization: `Guest ${guest.guestToken}`, "Content-Type": "application/json" },
+                body: JSON.stringify({ workspaceId: guest.workspaceId, sessionId: active.sessionId, runId: active.runId }),
+              }));
+              assert.equal(stop.status, 200);
+              assert.equal((await stop.json() as { stopped: boolean }).stopped, true);
+
+              await blocker.query("ROLLBACK");
+              const [result] = await pending;
+              if (result.status === "rejected") throw result.reason;
+              if (pendingInspection !== undefined) {
+                const [inspection] = await pendingInspection;
+                assert.equal(inspection.status, "rejected");
+                assert.match(String(inspection.reason), /HTTP 403.*CHAT_SANDBOX_ANKI_IMPORT_RUN_INACTIVE/);
+              }
+              assert.equal(await countReceiptsForSession(active.sessionId), 0);
+              assert.equal((await ownerPool.query(
+                "SELECT 1 FROM content.cards WHERE workspace_id = $1 AND front_text = $2",
+                [guest.workspaceId, prompt],
+              )).rowCount, path === "Anki replay" ? 1 : 0);
+              assert.deepEqual(await guideState(), previousGuide);
+              if (path === "Anki import") {
+                assert.equal((await ownerPool.query(
+                  `SELECT 1 FROM ai.chat_items AS item
+                   CROSS JOIN LATERAL jsonb_each(item.payload->'ankiImports') AS receipt
+                   WHERE item.session_id = $1 AND item.role = 'user' AND receipt.value->>'mode' IS NOT NULL`,
+                  [active.sessionId],
+                )).rowCount, 0);
+              }
+            } finally {
+              await blocker.query("ROLLBACK");
+              blocker.release();
+              await pending;
+              await pendingInspection;
+            }
+          });
+        }
+      } finally {
+        if (oldAuthMode === undefined) delete process.env.AUTH_MODE;
+        else process.env.AUTH_MODE = oldAuthMode;
+        resetAuthConfigForTests();
+        await ownerPool.query("DELETE FROM org.workspaces WHERE workspace_id = $1", [guest.workspaceId]);
+        await ownerPool.query("DELETE FROM org.user_settings WHERE user_id = $1", [guest.userId]);
+      }
+    });
 
     await t.test("the batch releases sync when another transaction holds the claim", async () => {
       const active = await claimRun(scope, randomUUID());

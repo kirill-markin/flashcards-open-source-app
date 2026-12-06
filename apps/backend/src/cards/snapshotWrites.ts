@@ -16,6 +16,11 @@ import {
   type HotChangeWriteLock,
 } from "../sync/replication/changes";
 import {
+  cardSnapshotAdditionTimestamp,
+  completeCardAdditionOnboardingInExecutor,
+  isUserAddedCardSnapshot,
+} from "./additionOnboarding";
+import {
   mergeManagedImageReferencesIntoCardSnapshot,
   type ManagedImageRestoreLedger,
 } from "./managedMedia/managedImageSnapshotMerge";
@@ -208,6 +213,7 @@ export async function insertImportedCardInExecutor(
 
 export type CardSnapshotUpsertOptions = Readonly<{
   managedImageRestoreLedger?: ManagedImageRestoreLedger;
+  onUserCardInserted?: (createdAt: string) => void;
   transferredVersion?: Readonly<{
     publishedAt: string;
     statusLww: CardMutationMetadata | null;
@@ -250,6 +256,9 @@ export async function upsertCardSnapshotInExecutor(
     } else {
       const insertedCard = mapCard(insertedRow);
       const changeId = await recordCardSyncChange(executor, workspaceId, hotChangeWriteLock, insertedCard);
+      if (options?.onUserCardInserted !== undefined && isUserAddedCardSnapshot(insertedCard)) {
+        options.onUserCardInserted(cardSnapshotAdditionTimestamp(input.createdAt, insertedCard.createdAt));
+      }
       // The insert above is ON CONFLICT DO NOTHING, so a returned row is a genuine creation. The
       // conflict branch below is the one that turns out to be an upsert of a card that already
       // existed, and the LWW-lost branch after it writes nothing at all.
@@ -466,7 +475,14 @@ export async function upsertCardSnapshot(
   input: CardSnapshotInput,
   metadata: CardMutationMetadata,
 ): Promise<CardMutationResult> {
-  return transactionWithWorkspaceScopeReportingContentWrites({ userId, workspaceId }, async (executor) => (
-    upsertCardSnapshotInExecutor(executor, workspaceId, input, metadata)
-  ));
+  return transactionWithWorkspaceScopeReportingContentWrites({ userId, workspaceId }, async (executor) => {
+    let createdAt: string | null = null;
+    const result = await upsertCardSnapshotInExecutor(executor, workspaceId, input, metadata, {
+      onUserCardInserted: (value) => { createdAt = value; },
+    });
+    if (createdAt !== null) {
+      await completeCardAdditionOnboardingInExecutor(executor, createdAt);
+    }
+    return result;
+  });
 }

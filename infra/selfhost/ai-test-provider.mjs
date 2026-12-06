@@ -12,12 +12,14 @@
 //                                            the request carries that call's output, a labeled final text
 //   [nibomo-synthetic-card-retry:<8-32 hex>]  the same, but the first model call of that nonce gets a
 //                                            synthetic server_is_overloaded stream error (runner retry path)
+// A valid operator key with [nibomo-synthetic-stall:<8-32 hex>] holds the stream for lifecycle checks.
 // The instance operator key alone (card image jobs are operator-funded) also gets, on a non-streaming
 //   POST /v1/images/generations with n=1 whose prompt carries [nibomo-synthetic-image:<8-32 hex>],
 //   one labeled synthetic PNG (syntheticPng) as b64_json; nothing else on that route succeeds.
-// Any other request (non-streaming chat, other routes, no marker) is a labeled 4xx. Each request and client
+// Any other request (non-streaming, other routes, no marker) is a labeled 4xx. Each request and client
 // disconnect is one JSON line on stdout with key class and a 12-hex SHA-256 fingerprint, never the key.
 import { createHash } from "node:crypto";
+import { EventEmitter } from "node:events";
 import { createServer } from "node:http";
 import { crc32, deflateSync } from "node:zlib";
 import { pathToFileURL } from "node:url";
@@ -27,6 +29,8 @@ export const SIMULATION_TEXT_PREFIX = "[SYNTHETIC-TEST-PROVIDER SIMULATION - not
 export const SYNTHETIC_CARD_TAG = "nibomo-synthetic";
 const MARKER = /\[nibomo-synthetic-card(-retry)?:([0-9a-f]{8,32})\]/u;
 const IMAGE_MARKER = /\[nibomo-synthetic-image:([0-9a-f]{8,32})\]/u;
+const STALL_MARKER = /\[nibomo-synthetic-stall:([0-9a-f]{8,32})\]/u;
+const RELEASE_PATH = /^\/__test\/release\/([0-9a-f]{8,32})$/u;
 const MAX_BODY_BYTES = 4 << 20;
 const MAX_SCRIPT_CALLS = 3;
 
@@ -36,7 +40,7 @@ export const fingerprint = (key) => sha256(key).slice(0, 12);
 /** Refuses anything but a disposable test project and a coherent funding mode. */
 export function readProviderConfig(env) {
   const project = env.AI_TEST_PROJECT ?? "";
-  if (project === "" || project === "nibomo") {
+  if (!/^nibomo-ai-fixture-[0-9a-f]{24}$/u.test(project)) {
     throw new Error(`refused for Compose project ${JSON.stringify(project)}; test projects only`);
   }
   const funding = env.AI_TEST_FUNDING ?? "";
@@ -69,10 +73,13 @@ const inputItems = (body) => (Array.isArray(body?.input) ? body.input : []);
 const textOf = (content) => (typeof content === "string" ? content
   : Array.isArray(content) ? content.map((part) => (typeof part?.text === "string" ? part.text : "")).join("\n") : "");
 
-/** The marker counts only in the newest user message, so history and system text cannot trigger it. */
-export function findMarker(body) {
+function newestUserText(body) {
   const users = inputItems(body).filter((item) => item?.role === "user" && (item.type === undefined || item.type === "message"));
-  const match = MARKER.exec(textOf(users.at(-1)?.content));
+  return textOf(users.at(-1)?.content);
+}
+
+export function findMarker(body) {
+  const match = MARKER.exec(newestUserText(body));
   return match === null ? null : { nonce: match[2], retry: match[1] !== undefined };
 }
 
@@ -219,6 +226,8 @@ export function scriptedEvents(plan, model, responseId) {
 export function createProviderServer(config, log) {
   const held = new Set();
   const overloadedNonces = new Set();
+  const releasedNonces = new Set();
+  const releases = new EventEmitter();
   const sendError = (res, status, message, code) => {
     res.writeHead(status, { "content-type": "application/json", "x-synthetic-provider": LABEL });
     res.end(JSON.stringify({ error: { message: `${message} (${LABEL})`, type: "invalid_request_error", code, param: null } }));
@@ -228,6 +237,14 @@ export function createProviderServer(config, log) {
     const path = (req.url ?? "").split("?")[0];
     if (path === "/__test/health") {
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, label: LABEL, funding: config.funding }));
+      return;
+    }
+    const release = RELEASE_PATH.exec(path);
+    if (release !== null && req.method === "POST" && req.socket.remoteAddress === "127.0.0.1") {
+      const nonce = release[1];
+      releasedNonces.add(nonce);
+      releases.emit(nonce);
+      res.writeHead(204).end();
       return;
     }
     const who = classify(req.headers.authorization, config);
@@ -249,36 +266,55 @@ export function createProviderServer(config, log) {
         res.end(JSON.stringify(plan.response));
         return;
       }
-      const marker = path === "/v1/responses" && req.method === "POST" && size <= MAX_BODY_BYTES ? findMarker(body) : null;
+      const responsesRequest = path === "/v1/responses" && req.method === "POST" && size <= MAX_BODY_BYTES;
+      const marker = responsesRequest ? findMarker(body) : null;
+      const stall = responsesRequest && body?.stream === true && who.instanceKey
+        ? STALL_MARKER.exec(newestUserText(body))?.[1] ?? null
+        : null;
       // Only streamed turns are scripted: a non-streamed call (e.g. follow-up suggestions, which quote the
       // user's text) gets the labeled 400 below and counts as no simulation.
       const scripted = marker !== null && who.mode === "script" && body?.stream === true;
-      log({ event: "request", method: req.method, path, ...who, stream: body?.stream === true, simulation: scripted ? marker.nonce : null });
+      log({ event: "request", method: req.method, path, ...who, stream: body?.stream === true, simulation: marker?.nonce ?? null, stall });
       if (marker !== null && who.mode === "script" && !scripted) {
         sendError(res, 400, "Synthetic provider simulates only streaming chat turns", "synthetic_stream_only");
         return;
       }
       if (scripted) {
-        const plan = planScriptedTurn(body, marker, overloadedNonces);
-        log({ event: "simulated", path, keyClass: who.keyClass, keyFp: who.keyFp, nonce: marker.nonce, step: plan.kind });
-        if (plan.kind === "error") {
-          sendError(res, plan.status, plan.message, plan.code);
-          return;
+        const respond = () => {
+          const plan = planScriptedTurn(body, marker, overloadedNonces);
+          log({ event: "simulated", path, keyClass: who.keyClass, keyFp: who.keyFp, nonce: marker.nonce, step: plan.kind });
+          if (plan.kind === "error") {
+            sendError(res, plan.status, plan.message, plan.code);
+            return;
+          }
+          res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", "x-synthetic-provider": LABEL });
+          const model = typeof body.model === "string" ? body.model.slice(0, 64) : "synthetic";
+          for (const frame of scriptedEvents(plan, model, `resp_synthetic_${marker.nonce}_${Date.now()}`)) {
+            res.write(`event: ${frame.event}\ndata: ${JSON.stringify(frame.data)}\n\n`);
+          }
+          res.end();
+        };
+        // The smoke runner releases the first response after its real live stream has attached.
+        if (releasedNonces.has(marker.nonce)) {
+          respond();
+        } else {
+          held.add(res);
+          releases.once(marker.nonce, respond);
+          const timer = setTimeout(() => sendError(res, 400, "Live client did not release the simulation", "synthetic_release_timeout"), 60_000);
+          res.once("close", () => {
+            clearTimeout(timer);
+            releases.off(marker.nonce, respond);
+            held.delete(res);
+          });
         }
-        res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", "x-synthetic-provider": LABEL });
-        const model = typeof body.model === "string" ? body.model.slice(0, 64) : "synthetic";
-        for (const frame of scriptedEvents(plan, model, `resp_synthetic_${marker.nonce}_${Date.now()}`)) {
-          res.write(`event: ${frame.event}\ndata: ${JSON.stringify(frame.data)}\n\n`);
-        }
-        res.end();
         return;
       }
-      if (who.mode === "hang") {
+      if (who.mode === "hang" || stall !== null) {
         // Accept and never answer, like a stalled provider; the caller must cancel, stop or time out.
         held.add(res);
         res.on("close", () => {
           held.delete(res);
-          log({ event: "client_closed", path, ...who });
+          log({ event: "client_closed", path, ...who, stall });
         });
         return;
       }

@@ -18,6 +18,7 @@ import type {
   ProductAnalyticsOsName,
   ProductAnalyticsPlatform,
 } from "../../../productAnalytics/catalog";
+import { completeServerCardAdditionOnboardingInExecutor } from "../../../cards/additionOnboarding";
 import { setCardAdditionWriterInExecutor } from "../../../productAnalytics/serverFacts/cardAdditions";
 import {
   toWorkspaceReplicaRowAttribution,
@@ -329,6 +330,9 @@ export async function installCatalogPackageVersionInExecutor(
     requestIdentity,
     result,
   );
+  if (installedCards.length > 0) {
+    await completeServerCardAdditionOnboardingInExecutor(executor);
+  }
   return result;
 }
 

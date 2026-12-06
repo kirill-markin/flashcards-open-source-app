@@ -1,7 +1,0 @@
-# TEST ONLY: mcp-card-images-acceptance.sh adds this last (after compose.ai-test.yml), never compose.sh.
-# Auth loses `egress`: its only SMTP peer is compose.devmail.yml's mailpit on `app`, so a sign-in code
-# can reach no other host. Then only the gateway and mailpit stay on a routed network (`edge`, needed
-# to publish their loopback ports); the harness refuses any service on `egress`.
-services:
-  auth:
-    networks: !override [database, app]

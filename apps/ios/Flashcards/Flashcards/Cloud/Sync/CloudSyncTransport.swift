@@ -291,6 +291,41 @@ struct CloudSyncTransport {
         return eTag
     }
 
+    func initializeGuestFirstCardAdditionOnboarding(
+        session: CloudLinkedSession, payload: GuestFirstCardAdditionAdoptionRequest
+    ) async throws -> FirstCardAdditionOnboardingPreferences? {
+        for attempt in 1...cloudSyncTransportMaxAttempts {
+            do {
+                return try await self.request(
+                    apiBaseUrl: session.apiBaseUrl,
+                    authorizationHeader: session.authorization.headerValue,
+                    path: "/guest-auth/first-card-addition-onboarding",
+                    method: "POST",
+                    body: payload
+                )
+            } catch CloudSyncError.invalidResponse(let details, let statusCode) {
+                if statusCode == 404, details.code == nil || details.code == "NOT_FOUND" {
+                    let account: MeResponse = try await self.request(
+                        apiBaseUrl: session.apiBaseUrl,
+                        authorizationHeader: session.authorization.headerValue,
+                        path: "/me",
+                        method: "GET",
+                        body: Optional<String>.none
+                    )
+                    if !account.preferences.firstCardAdditionOnboarding.includesResetAt {
+                        return nil
+                    }
+                }
+                guard statusCode == 409, details.code == "GUEST_CARD_ADDITION_ONBOARDING_BUSY",
+                      attempt < cloudSyncTransportMaxAttempts else {
+                    throw CloudSyncError.invalidResponse(details, statusCode)
+                }
+                try await Task.sleep(nanoseconds: cloudSyncTransportRetryDelayNanoseconds)
+            }
+        }
+        preconditionFailure("Guest first card addition retry count must be positive")
+    }
+
     func request<Response: Decodable, Body: Encodable>(
         apiBaseUrl: String,
         authorizationHeader: String,
@@ -487,7 +522,8 @@ struct CloudSyncTransport {
         if method == "GET" {
             return true
         }
-        if method == "POST", requestPath == "/billing/apple/transactions" {
+        if method == "POST",
+           requestPath == "/billing/apple/transactions" || requestPath == "/guest-auth/first-card-addition-onboarding" {
             return true
         }
         if method == "POST",

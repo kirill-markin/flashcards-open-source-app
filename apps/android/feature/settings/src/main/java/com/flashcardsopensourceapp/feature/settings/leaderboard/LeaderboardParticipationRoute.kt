@@ -60,7 +60,7 @@ fun LeaderboardParticipationRoute(
                         val leaderboardParticipationEnabled = uiState.leaderboardParticipationEnabled
                         if (leaderboardParticipationEnabled == null) {
                             ListItem(
-                                headlineContent = {
+                                content = {
                                     Text(stringResource(R.string.settings_leaderboard_participation_toggle_title))
                                 },
                                 supportingContent = {
@@ -72,7 +72,7 @@ fun LeaderboardParticipationRoute(
                             )
                         } else {
                             ListItem(
-                                headlineContent = {
+                                content = {
                                     Text(stringResource(R.string.settings_leaderboard_participation_toggle_title))
                                 },
                                 supportingContent = {

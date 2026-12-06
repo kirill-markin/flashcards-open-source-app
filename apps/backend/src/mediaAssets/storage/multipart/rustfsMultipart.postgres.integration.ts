@@ -1,7 +1,5 @@
 /**
- * Multipart completion against a real, isolated RustFS 1.0.6 store
- * (`rustfs/rustfs@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a`)
- * and the real PostgreSQL writer/reconciliation fences, including migration 0266.
+ * Real RustFS multipart completion and PostgreSQL writer fences, including migration 0268.
  * Explicit-only: run through the PostgreSQL integration runner with
  * RUSTFS_IT_ENDPOINT, RUSTFS_IT_PUBLIC_ENDPOINT, RUSTFS_IT_ACCESS_KEY_ID and
  * RUSTFS_IT_SECRET_ACCESS_KEY set; it creates one uniquely named bucket.
@@ -12,6 +10,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { setTimeout as wait } from "node:timers/promises";
 import {
   CreateBucketCommand,
   GetObjectCommand,
@@ -20,7 +19,9 @@ import {
   ListPartsCommand,
   PutObjectCommand,
   S3Client,
+  type GetObjectCommandInput,
 } from "@aws-sdk/client-s3";
+import { runMultipartCompletionScheduledWorkloads } from "../../../entrypoints/scheduledJobs/multipartCompletionReconciliation";
 import { HttpError } from "../../../shared/errors";
 import {
   withPostgresIntegrationFixture,
@@ -28,7 +29,7 @@ import {
 } from "../../../testSupport/postgresIntegration";
 import { buildMediaBlobStorageKey } from "../../storageKeys";
 import {
-  beginMediaAssetUploadSessionCompletionAttemptWithOwner,
+  beginMediaAssetUploadSessionCompletionAttemptAtLeaseTargetWithOwner,
   completeMediaAssetUploadSessionForWorkspace,
   createMediaAssetUploadSessionCompletedPartsFingerprint,
   handoffMediaAssetUploadSessionCompletionAttempt,
@@ -40,15 +41,20 @@ import {
 import type { CompleteMediaAssetUploadPartInput } from "../../types";
 import {
   applyMultipartCompletionReconciliation,
+  claimExpiredForegroundMultipartCompletionReconciliation,
   claimMultipartCompletionReconciliations,
   failMultipartCompletionReconciliation,
   processClaimedMultipartCompletionReconciliationWithDependencies,
   readMultipartCompletionReconciliationOutcome,
   rescheduleMultipartCompletionReconciliation,
   renewMultipartCompletionReconciliationLease,
+  type ClaimedMultipartCompletionReconciliation,
   type MultipartCompletionReconciliationJobResult,
 } from "../../multipart/completion/completionReconciliation";
-import { completeMultipartUploadSessionAtApplicationBoundary } from "../../multipart/completion/completionBoundary";
+import {
+  completeMultipartUploadSessionAtApplicationBoundary,
+  type MultipartCompletionApplicationDependencies,
+} from "../../multipart/completion/completionBoundary";
 import {
   applicationAttemptResolutionDependencies,
   applicationObservationScope,
@@ -59,6 +65,7 @@ import {
 import {
   createMediaAssetsS3Client,
   getMediaAssetsStorageConfig,
+  getMediaAssetsS3Client,
 } from "../config";
 import type { MediaAssetStorageDependencies } from "../contracts";
 import { createPresignedMediaAssetUploadPartsWithDependencies } from "../presigned";
@@ -245,6 +252,10 @@ async function completeThroughApplicationBoundary(
   real: RealSession,
   client: S3Client,
   parts: ReadonlyArray<CompleteMediaAssetUploadPartInput> = real.parts,
+  override?: Pick<
+    MultipartCompletionApplicationDependencies,
+    "beginCompletionAttemptAtLeaseTargetWithOwnerUntilSettledFn"
+  >,
 ) {
   const loaded = await loadMediaAssetUploadSessionForCompletionForWorkspace(
     real.input.userId,
@@ -264,6 +275,7 @@ async function completeThroughApplicationBoundary(
       deadlines.request,
       {
         ...applicationAttemptResolutionDependencies,
+        ...override,
         abortMultipartMediaAssetUploadFn: async () => {},
         completeMultipartMediaAssetUploadFn: (storageInput) =>
           completeMultipartMediaAssetUploadWithDependencies(
@@ -280,10 +292,8 @@ async function completeThroughApplicationBoundary(
   }
 }
 
-/** Acquires a writer attempt, runs storage completion with a client that "dies" at `lostAt`, then hands off. */
-async function loseForegroundProcessAt(
+async function loseForegroundBeforePromotion(
   real: RealSession,
-  lostAt: "CompleteMultipartUploadCommand" | "CopyObjectCommand",
 ): Promise<MultipartMediaBlobWriterAttemptExactInput> {
   const attemptInput: MultipartMediaBlobWriterAttemptInput = {
     ...real.input,
@@ -291,9 +301,10 @@ async function loseForegroundProcessAt(
     completedPartsFingerprint:
       createMediaAssetUploadSessionCompletedPartsFingerprint(real.parts),
   };
-  const attempt = await beginMediaAssetUploadSessionCompletionAttemptWithOwner(
+  const attempt = await beginMediaAssetUploadSessionCompletionAttemptAtLeaseTargetWithOwner(
     attemptInput,
-    60_000,
+    Date.now() + 60_000,
+    createCompletedPartsManifest(real.parts),
   );
   assert.equal(attempt.status, "acquired");
   assert.ok("reservationToken" in attempt);
@@ -318,7 +329,7 @@ async function loseForegroundProcessAt(
     lastOperationId: real.input.lastOperationId,
     parts: real.parts,
     observationScope: applicationObservationScope(real.input),
-  }, storageDependencies(privateClient([lostAt]))));
+  }, storageDependencies(privateClient(["CopyObjectCommand"]))));
   assert.equal(
     await handoffMediaAssetUploadSessionCompletionAttempt(writer),
     "handed_off",
@@ -326,30 +337,82 @@ async function loseForegroundProcessAt(
   return writer;
 }
 
+async function loseForegroundAfterWriterCommit(
+  real: RealSession,
+): Promise<MultipartMediaBlobWriterAttemptExactInput> {
+  const failure = new Error("simulated process loss after writer commit");
+  const acquisition: MultipartMediaBlobWriterAttemptExactInput[] = [];
+  const commands: string[] = [];
+  await assert.rejects(completeThroughApplicationBoundary(
+    real,
+    privateClient([], (name) => commands.push(name)),
+    [...real.parts].reverse(),
+    {
+      async beginCompletionAttemptAtLeaseTargetWithOwnerUntilSettledFn(...args) {
+        const attempt = await applicationAttemptResolutionDependencies
+          .beginCompletionAttemptAtLeaseTargetWithOwnerUntilSettledFn(...args);
+        assert.equal(attempt.status, "acquired");
+        assert.ok("reservationToken" in attempt);
+        acquisition.push({
+          ...args[0],
+          reservationToken: attempt.reservationToken,
+          normalizationVersion: attempt.normalizationVersion,
+        });
+        throw failure;
+      },
+    },
+  ), (error: unknown) => error === failure);
+  assert.deepEqual(commands, []);
+  assert.equal(acquisition.length, 1);
+  return acquisition[0]!;
+}
+
+async function expireForegroundWriter(
+  fixture: PostgresIntegrationFixture,
+  attemptToken: string,
+): Promise<void> {
+  const expired = await fixture.ownerPool.query(
+    `UPDATE content.media_blob_writer_attempts
+     SET lease_expires_at = pg_catalog.clock_timestamp() - interval '1 second'
+     WHERE attempt_token = $1 AND state = 'leased' AND reconciliation_state IS NULL`,
+    [attemptToken],
+  );
+  assert.equal(expired.rowCount, 1);
+}
+
 type WorkerRun = Readonly<{
   result: MultipartCompletionReconciliationJobResult;
   leaseRenewals: number;
   copies: ReadonlyArray<Readonly<Record<string, unknown>>>;
+  stagingGetIfMatches: ReadonlyArray<string | undefined>;
   terminalCode: string | null;
 }>;
 
-async function runReconciliationWorker(attemptToken: string): Promise<WorkerRun> {
-  const deadlineAtMs = Date.now() + 60_000;
-  const jobs = await claimMultipartCompletionReconciliations({
+async function claimReconciliationJob(attemptToken: string): Promise<ClaimedMultipartCompletionReconciliation> {
+  const [job] = await claimMultipartCompletionReconciliations({
     leaseOwner: `rustfs-it-${randomUUID()}`,
     leaseDurationMs: 60_000,
     limit: 1,
-    deadlineAtMs,
+    deadlineAtMs: Date.now() + 10_000,
   });
-  const job = jobs[0];
-  assert.ok(job !== undefined, "a handed-off job must be claimable");
+  assert.ok(job !== undefined, "a recoverable job must be claimable");
   assert.equal(job.attemptToken, attemptToken);
+  return job;
+}
+
+async function runReconciliationWorker(job: ClaimedMultipartCompletionReconciliation): Promise<WorkerRun> {
+  const deadlineAtMs = Date.now() + 60_000;
   let leaseRenewals = 0;
   let terminalCode: string | null = null;
   const copies: Array<Readonly<Record<string, unknown>>> = [];
+  const stagingGetIfMatches: Array<string | undefined> = [];
   const client = privateClient([], (commandName, commandInput) => {
     if (commandName === "CopyObjectCommand") {
       copies.push(commandInput as Readonly<Record<string, unknown>>);
+    }
+    if (commandName === "GetObjectCommand") {
+      const { Key, IfMatch } = commandInput as GetObjectCommandInput;
+      if (Key === job.stagingStorageKey) stagingGetIfMatches.push(IfMatch);
     }
   });
   const result = await processClaimedMultipartCompletionReconciliationWithDependencies(
@@ -391,7 +454,7 @@ async function runReconciliationWorker(attemptToken: string): Promise<WorkerRun>
       nowFn: Date.now,
     },
   );
-  return { result, leaseRenewals, copies, terminalCode };
+  return { result, leaseRenewals, copies, stagingGetIfMatches, terminalCode };
 }
 
 async function sessionState(real: RealSession): Promise<string> {
@@ -406,7 +469,7 @@ test("RustFS multipart: bucket", async () => {
   await raw.send(new CreateBucketCommand({ Bucket: bucketName }));
 });
 
-test("RustFS multipart: foreground completion verifies bytes, records the immutable manifest, promotes once", async () => {
+test("RustFS multipart: foreground completion verifies bytes, promotes once, and discards the manifest", async () => {
   await withPostgresIntegrationFixture(async (fixture) => {
     const real = await createRealSession(fixture);
     const listed = await raw.send(new ListPartsCommand({
@@ -428,15 +491,11 @@ test("RustFS multipart: foreground completion verifies bytes, records the immuta
     assert.equal(copies[0]?.Key, real.input.blobStorageKey);
     assert.equal(typeof copies[0]?.CopySourceIfMatch, "string", "promotion is fenced on the verified staging ETag");
 
-    const fingerprint = createMediaAssetUploadSessionCompletedPartsFingerprint(real.parts);
-    const stored = await fixture.ownerPool.query<{ manifest: string; part_count: number }>(
-      "SELECT manifest, part_count FROM content.media_multipart_completed_parts_manifests WHERE completed_parts_fingerprint = $1",
-      [fingerprint],
+    const stored = await fixture.ownerPool.query(
+      "SELECT 1 FROM content.media_multipart_completed_parts_manifests WHERE media_upload_session_id = $1",
+      [real.input.sessionId],
     );
-    assert.equal(stored.rows.length, 1);
-    assert.equal(stored.rows[0]?.manifest, createCompletedPartsManifest(real.parts));
-    assert.equal(stored.rows[0]?.part_count, 2);
-    assert.equal(sha256Hex(Buffer.from(stored.rows[0]!.manifest, "utf8")), fingerprint);
+    assert.equal(stored.rows.length, 0);
 
     // Replay of the same completion does not copy again.
     const replayCopies: Array<unknown> = [];
@@ -448,58 +507,386 @@ test("RustFS multipart: foreground completion verifies bytes, records the immuta
   });
 });
 
-test("RustFS multipart: recovery after process loss before CompleteMultipartUpload uses the manifest", async () => {
+test("RustFS multipart: scheduled recovery after the writer commit uses the manifest", async () => {
   await withPostgresIntegrationFixture(async (fixture) => {
     const real = await createRealSession(fixture);
-    const writer = await loseForegroundProcessAt(real, "CompleteMultipartUploadCommand");
+    const writer = await loseForegroundAfterWriterCommit(real);
+    const manifest = createCompletedPartsManifest(real.parts);
+    const stored = await fixture.ownerPool.query<{ manifest: string }>(
+      "SELECT manifest FROM content.media_multipart_completed_parts_manifests WHERE attempt_token = $1",
+      [writer.attemptToken],
+    );
+    assert.deepEqual(stored.rows, [{ manifest }]);
+    assert.equal(await postgresCompletedPartsManifestStore.read(writer.attemptToken, writer.reservationToken), null);
+    assert.equal(sha256Hex(Buffer.from(manifest, "utf8")), writer.completedPartsFingerprint);
     assert.equal(await objectExists(real.input.stagingStorageKey), false);
     const open = await raw.send(new ListMultipartUploadsCommand({ Bucket: bucketName }));
     assert.ok(open.Uploads?.some((upload) => upload.UploadId === real.input.s3UploadId));
+    const runScheduled = () => runMultipartCompletionScheduledWorkloads({
+      invocationId: randomUUID(),
+      deadlineAtMs: Date.now() + 30_000,
+      observationScope: applicationObservationScope(real.input),
+      signal: new AbortController().signal,
+    });
+    assert.equal((await runScheduled()).claimed, 0);
+    assert.equal(await sessionState(real), "completing");
+    await expireForegroundWriter(fixture, writer.attemptToken);
 
-    const run = await runReconciliationWorker(writer.attemptToken);
-    assert.equal(run.result.outcome, "applied", JSON.stringify(run.result));
-    assert.ok(run.leaseRenewals > 0, "reconciliation renews its lease");
-    assert.equal(run.copies.length, 1);
+    const run = await runScheduled();
+    assert.equal(run.claimed, 1);
+    assert.equal(run.applied, 1, JSON.stringify(run.results));
+    assert.equal(run.results[0]?.attemptToken, writer.attemptToken);
     assert.equal(await sessionState(real), "completed");
     assert.equal(await readObjectSha256(real.input.blobStorageKey), real.input.sha256);
+    assert.equal((await fixture.ownerPool.query(
+      "SELECT 1 FROM content.media_multipart_completed_parts_manifests WHERE attempt_token = $1",
+      [writer.attemptToken],
+    )).rows.length, 0);
 
-    // A duplicate job is never claimable after apply, and a re-run of storage is a no-op.
-    const again = await claimMultipartCompletionReconciliations({
-      leaseOwner: `rustfs-it-${randomUUID()}`, leaseDurationMs: 60_000, limit: 1, deadlineAtMs: Date.now() + 10_000,
+    assert.equal((await runScheduled()).claimed, 0);
+  });
+});
+
+test("RustFS multipart: scheduled recovery yields to a foreground takeover holding the writer locks", async () => {
+  await withPostgresIntegrationFixture(async (fixture) => {
+    const real = await createRealSession(fixture);
+    const writer = await loseForegroundAfterWriterCommit(real);
+    await expireForegroundWriter(fixture, writer.attemptToken);
+
+    const copies: Array<unknown> = [];
+    const storage = privateClient([], (name, input) => {
+      if (name === "CopyObjectCommand") copies.push(input);
     });
-    assert.equal(again.length, 0);
+    const holder = await fixture.ownerPool.connect();
+    let foreground: ReturnType<typeof completeThroughApplicationBoundary> | undefined;
+    try {
+      const holderPid = (await holder.query<{ pid: number }>("SELECT pg_catalog.pg_backend_pid() AS pid")).rows[0].pid;
+      await holder.query("BEGIN");
+      await holder.query(
+        "SELECT 1 FROM content.media_upload_sessions WHERE media_upload_session_id = $1 FOR UPDATE",
+        [real.input.sessionId],
+      );
+      foreground = completeThroughApplicationBoundary(real, storage);
+      void foreground.catch(noop);
+      const waitDeadlineAtMs = Date.now() + 2_000;
+      let waiting = false;
+      while (!waiting && Date.now() < waitDeadlineAtMs) {
+        const observed = await fixture.ownerPool.query<{ waiting: boolean }>(
+          `SELECT EXISTS (
+             SELECT 1 FROM pg_catalog.pg_stat_activity AS activity
+             WHERE activity.usename = 'backend_app'
+               AND activity.query LIKE '%begin_media_upload_session_completion_attempt_at_lease_target_with_owner%'
+               AND $1 = ANY(pg_catalog.pg_blocking_pids(activity.pid))
+           ) AS waiting`,
+          [holderPid],
+        );
+        waiting = observed.rows[0]?.waiting === true;
+        if (!waiting) await wait(10);
+      }
+      assert.equal(waiting, true, "foreground retry reached the session lock");
+      assert.equal(await claimExpiredForegroundMultipartCompletionReconciliation({
+        leaseOwner: `rustfs-it-${randomUUID()}`,
+        leaseDurationMs: 60_000,
+        deadlineAtMs: Date.now() + 1_000,
+      }), undefined);
+    } finally {
+      try {
+        await holder.query("ROLLBACK");
+      } finally {
+        holder.release();
+      }
+      if (foreground !== undefined) await Promise.allSettled([foreground]);
+    }
+
+    assert.equal((await foreground)?.applied, true);
+    assert.equal(copies.length, 1);
+    assert.equal(await readObjectSha256(real.input.blobStorageKey), real.input.sha256);
+    assert.deepEqual((await fixture.ownerPool.query(
+      `SELECT state, reconciliation_state FROM content.media_blob_writer_attempts
+       WHERE attempt_token = $1`,
+      [writer.attemptToken],
+    )).rows, [{ state: "expired", reconciliation_state: null }]);
+  });
+});
+
+test("RustFS multipart: one scheduled slice serves expired writers and a full ordinary queue", async () => {
+  await withPostgresIntegrationFixture(async (fixture) => {
+    const queued: string[] = [];
+    for (let index = 0; index < 5; index += 1) {
+      const real = await createRealSession(fixture);
+      queued.push((await loseForegroundBeforePromotion(real)).attemptToken);
+    }
+
+    const crashed: Array<{ real: RealSession; writer: MultipartMediaBlobWriterAttemptExactInput }> = [];
+    for (let index = 0; index < 3; index += 1) {
+      const real = await createRealSession(fixture);
+      const writer = await loseForegroundAfterWriterCommit(real);
+      await expireForegroundWriter(fixture, writer.attemptToken);
+      crashed.push({ real, writer });
+    }
+    const runScheduled = () => runMultipartCompletionScheduledWorkloads({
+      invocationId: randomUUID(),
+      deadlineAtMs: Date.now() + 30_000,
+      observationScope: applicationObservationScope(crashed[0]!.real.input),
+      signal: new AbortController().signal,
+    });
+
+    const first = await runScheduled();
+    assert.equal(first.applied, 5, JSON.stringify(first.results));
+    const firstStartedWithForeground = first.results[0]?.attemptToken === crashed[0]!.writer.attemptToken;
+    assert.deepEqual(first.results.map((job) => job.attemptToken), [
+      ...(firstStartedWithForeground
+        ? [crashed[0]!.writer.attemptToken, queued[0]]
+        : [queued[0], crashed[0]!.writer.attemptToken]),
+      ...queued.slice(1, 4),
+    ]);
+
+    const second = await runScheduled();
+    assert.equal(second.applied, 3, JSON.stringify(second.results));
+    assert.deepEqual(second.results.map((job) => job.attemptToken), [
+      ...(firstStartedWithForeground
+        ? [queued[4], crashed[1]!.writer.attemptToken]
+        : [crashed[1]!.writer.attemptToken, queued[4]]),
+      crashed[2]!.writer.attemptToken,
+    ]);
+    for (const { real } of crashed) {
+      assert.equal(await sessionState(real), "completed");
+      assert.equal(await readObjectSha256(real.input.blobStorageKey), real.input.sha256);
+    }
+  });
+});
+
+test("RustFS multipart: the other queue starts after a job uses the entire prior invocation", async () => {
+  await withPostgresIntegrationFixture(async (fixture) => {
+    const queued: string[] = [];
+    const foreground: string[] = [];
+    const expiredSession = await createRealSession(fixture);
+    for (const real of [expiredSession, await createRealSession(fixture)]) {
+      const writer = await loseForegroundAfterWriterCommit(real);
+      await expireForegroundWriter(fixture, writer.attemptToken);
+      foreground.push(writer.attemptToken);
+      const queuedSession = await createRealSession(fixture);
+      queued.push((await loseForegroundBeforePromotion(queuedSession)).attemptToken);
+    }
+    const runScheduled = (signal: AbortSignal) => runMultipartCompletionScheduledWorkloads({
+      invocationId: randomUUID(),
+      deadlineAtMs: Date.now() + 30_000,
+      observationScope: applicationObservationScope(expiredSession.input),
+      signal,
+    });
+    const deadline = new AbortController();
+    const client = getMediaAssetsS3Client();
+    const hook = "multipart-test-invocation-deadline";
+    client.middlewareStack.add(() => async () => {
+      const error = new Error("Scheduled job reached its invocation deadline");
+      deadline.abort(error);
+      throw error;
+    }, { step: "initialize", name: hook });
+    let first: Awaited<ReturnType<typeof runScheduled>>;
+    try {
+      first = await runScheduled(deadline.signal);
+    } finally {
+      client.middlewareStack.remove(hook);
+    }
+    assert.equal(first.claimed, 1);
+    assert.equal(first.interrupted, 1);
+    const firstAttempt = first.results[0]?.attemptToken;
+    assert.ok(firstAttempt === foreground[0] || firstAttempt === queued[0]);
+
+    const second = await runScheduled(new AbortController().signal);
+    assert.equal(second.results[0]?.attemptToken, firstAttempt === foreground[0] ? queued[0] : foreground[0]);
+    assert.equal(second.results[0]?.outcome, "applied");
+  });
+});
+
+test("RustFS multipart: bounded reclaim advances past contention and releases unsuccessful locks", async () => {
+  await withPostgresIntegrationFixture(async (fixture) => {
+    const recoveryCandidates: Array<{ real: RealSession; writer: MultipartMediaBlobWriterAttemptExactInput }> = [];
+    for (let index = 0; index < 9; index += 1) {
+      const real = await createRealSession(fixture);
+      const writer = await loseForegroundAfterWriterCommit(real);
+      recoveryCandidates.push({ real, writer });
+    }
+    await fixture.ownerPool.query(
+      `UPDATE content.media_blob_writer_attempts AS attempts
+       SET lease_expires_at = pg_catalog.statement_timestamp() - interval '1 minute'
+         + candidate.position * interval '1 millisecond'
+       FROM unnest($1::uuid[]) WITH ORDINALITY AS candidate(attempt_token, position)
+       WHERE attempts.attempt_token = candidate.attempt_token`,
+      [recoveryCandidates.map(({ writer }) => writer.attemptToken)],
+    );
+    const first = recoveryCandidates[0]!;
+    const ninth = recoveryCandidates[8]!;
+    const assetLockKey = "pg_catalog.hashtextextended('multipart-asset:' || $1::text || ':' || $2::text, 4::bigint)";
+    const claim = () => claimExpiredForegroundMultipartCompletionReconciliation({
+      leaseOwner: `rustfs-it-${randomUUID()}`,
+      leaseDurationMs: 60_000,
+      deadlineAtMs: Date.now() + 2_000,
+    });
+    const holder = await fixture.ownerPool.connect();
+    try {
+      await holder.query("BEGIN");
+      // The first candidate can lock its session and attempt before the reservation is contended.
+      await holder.query(
+        "SELECT 1 FROM content.media_blob_writer_reservations WHERE reservation_token = $1 FOR UPDATE",
+        [first.writer.reservationToken],
+      );
+      for (const { real } of recoveryCandidates.slice(1, 8)) {
+        await holder.query(`SELECT pg_catalog.pg_advisory_xact_lock(${assetLockKey})`, [
+          real.input.workspaceId, real.input.mediaAssetId,
+        ]);
+      }
+
+      const claimant = await fixture.runtimePool.connect();
+      try {
+        await claimant.query("BEGIN");
+        await claimant.query("SET LOCAL statement_timeout = '2s'");
+        await claimant.query("SET LOCAL lock_timeout = '500ms'");
+        const claimed = await claimant.query(
+          "SELECT attempt_token FROM content.claim_expired_foreground_multipart_completion_reconciliation($1, $2)",
+          [`rustfs-it-${randomUUID()}`, 60_000],
+        );
+        assert.deepEqual(claimed.rows, [], "the first claim attempts at most eight candidates");
+        assert.deepEqual((await claimant.query("SHOW lock_timeout")).rows, [{ lock_timeout: "500ms" }]);
+        const workspaceLock = await fixture.ownerPool.query<{ acquired: boolean }>(
+          "SELECT pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtextextended($1, 0::bigint)) AS acquired",
+          [`${first.real.input.userId}:${first.real.input.workspaceId}`],
+        );
+        assert.equal(workspaceLock.rows[0]?.acquired, true);
+        const assetLock = await fixture.ownerPool.query<{ acquired: boolean }>(
+          `SELECT pg_catalog.pg_try_advisory_xact_lock(${assetLockKey}) AS acquired`,
+          [first.real.input.workspaceId, first.real.input.mediaAssetId],
+        );
+        assert.equal(assetLock.rows[0]?.acquired, true);
+        await fixture.ownerPool.query(
+          "SELECT 1 FROM content.media_upload_sessions WHERE media_upload_session_id = $1 FOR UPDATE NOWAIT",
+          [first.real.input.sessionId],
+        );
+        await fixture.ownerPool.query(
+          "SELECT 1 FROM content.media_blob_writer_attempts WHERE attempt_token = $1 FOR UPDATE NOWAIT",
+          [first.writer.attemptToken],
+        );
+        await claimant.query("COMMIT");
+      } finally {
+        try {
+          await claimant.query("ROLLBACK");
+        } finally {
+          claimant.release();
+        }
+      }
+
+      const job = await claim();
+      assert.equal(job?.attemptToken, ninth.writer.attemptToken);
+      assert.ok(job !== undefined);
+      const run = await runReconciliationWorker(job);
+      assert.equal(run.result.outcome, "applied", JSON.stringify(run.result));
+      assert.equal(run.copies.length, 1);
+      assert.equal(run.stagingGetIfMatches.length, 1, "one staging read after completing the upload");
+      assert.equal(await readObjectSha256(ninth.real.input.blobStorageKey), ninth.real.input.sha256);
+      assert.equal(await sessionState(ninth.real), "completed");
+      assert.equal(await sessionState(first.real), "completing");
+    } finally {
+      try {
+        await holder.query("ROLLBACK");
+      } finally {
+        holder.release();
+      }
+    }
+    assert.equal((await claim())?.attemptToken, first.writer.attemptToken, "the next sweep revisits skipped writers");
   });
 });
 
 test("RustFS multipart: recovery after process loss before promotion verifies the completed object", async () => {
   await withPostgresIntegrationFixture(async (fixture) => {
     const real = await createRealSession(fixture);
-    const writer = await loseForegroundProcessAt(real, "CopyObjectCommand");
+    const writer = await loseForegroundBeforePromotion(real);
     assert.equal(await objectExists(real.input.stagingStorageKey), true);
     assert.equal(await objectExists(real.input.blobStorageKey), false);
-    const run = await runReconciliationWorker(writer.attemptToken);
+    const run = await runReconciliationWorker(await claimReconciliationJob(writer.attemptToken));
     assert.equal(run.result.outcome, "applied", JSON.stringify(run.result));
+    assert.ok(run.leaseRenewals > 0, "reconciliation renews its lease");
     assert.equal(run.copies.length, 1);
     assert.equal(typeof run.copies[0]?.CopySourceIfMatch, "string");
+    assert.deepEqual(run.stagingGetIfMatches, [run.copies[0]?.CopySourceIfMatch]);
     assert.equal(await sessionState(real), "completed");
     assert.equal(await readObjectSha256(real.input.blobStorageKey), real.input.sha256);
+  });
+});
+
+test("RustFS multipart: recovery rejects staging bytes replaced after foreground completion", async () => {
+  await withPostgresIntegrationFixture(async (fixture) => {
+    const real = await createRealSession(fixture);
+    const writer = await loseForegroundBeforePromotion(real);
+    const staged = await raw.send(new HeadObjectCommand({
+      Bucket: bucketName, Key: real.input.stagingStorageKey,
+    }));
+    const replacement = await raw.send(new PutObjectCommand({
+      Bucket: bucketName, Key: real.input.stagingStorageKey,
+      Body: randomBytes(real.bytes.byteLength), ContentType: real.input.mimeType, Metadata: staged.Metadata,
+    }));
+    assert.ok(replacement.ETag);
+    assert.notEqual(replacement.ETag, staged.ETag);
+
+    const run = await runReconciliationWorker(await claimReconciliationJob(writer.attemptToken));
+    assert.equal(run.result.outcome, "failed");
+    assert.equal(run.terminalCode, "MULTIPART_STAGING_OBJECT_MISMATCH");
+    assert.deepEqual(run.stagingGetIfMatches, [replacement.ETag]);
+    assert.equal(run.copies.length, 0);
+    assert.equal(await objectExists(real.input.blobStorageKey), false);
   });
 });
 
 test("RustFS multipart: a part overwritten after the fingerprint is refused, nothing promoted", async () => {
   await withPostgresIntegrationFixture(async (fixture) => {
     const real = await createRealSession(fixture);
-    const writer = await loseForegroundProcessAt(real, "CompleteMultipartUploadCommand");
+    const writer = await loseForegroundAfterWriterCommit(real);
+    await expireForegroundWriter(fixture, writer.attemptToken);
+    const firstJob = await claimExpiredForegroundMultipartCompletionReconciliation({
+      leaseOwner: `rustfs-it-${randomUUID()}`,
+      leaseDurationMs: 60_000,
+      deadlineAtMs: Date.now() + 10_000,
+    });
+    assert.ok(firstJob !== undefined);
+    assert.equal(firstJob.attemptToken, writer.attemptToken);
+    const manifest = createCompletedPartsManifest(real.parts);
+    assert.equal(await postgresCompletedPartsManifestStore.read(writer.attemptToken, firstJob.leaseToken), manifest);
+    assert.equal(await postgresCompletedPartsManifestStore.read(writer.attemptToken, randomUUID()), null);
+
+    const foregroundCommands: Array<string> = [];
+    await assert.rejects(
+      completeThroughApplicationBoundary(real, privateClient([], (name) => foregroundCommands.push(name))),
+      (error: unknown) => error instanceof HttpError
+        && error.code === "MEDIA_ASSET_UPLOAD_SESSION_COMPLETION_IN_PROGRESS",
+    );
+    assert.deepEqual(foregroundCommands, []);
+
+    const expiredLease = await fixture.ownerPool.query(
+      `UPDATE content.media_blob_writer_attempts
+       SET reconciliation_lease_expires_at = pg_catalog.clock_timestamp()
+       WHERE attempt_token = $1 AND reconciliation_lease_token = $2`,
+      [writer.attemptToken, firstJob.leaseToken],
+    );
+    assert.equal(expiredLease.rowCount, 1);
+    assert.equal(await postgresCompletedPartsManifestStore.read(writer.attemptToken, firstJob.leaseToken), null);
+    const job = await claimReconciliationJob(writer.attemptToken);
+    assert.notEqual(job.leaseToken, firstJob.leaseToken);
+    assert.equal(await postgresCompletedPartsManifestStore.read(writer.attemptToken, firstJob.leaseToken), null);
+    assert.equal(await postgresCompletedPartsManifestStore.read(writer.attemptToken, job.leaseToken), manifest);
+
     // Same size, different bytes: a new ETag for part 1 after the manifest was recorded.
     const replaced = await uploadPart(real.input, 1, randomBytes(partSizeBytes));
     assert.notEqual(replaced.eTag, real.parts[0]?.eTag);
-    const run = await runReconciliationWorker(writer.attemptToken);
+    const run = await runReconciliationWorker(job);
     assert.equal(run.result.outcome, "failed");
     assert.equal(run.terminalCode, "MULTIPART_PARTS_FINGERPRINT_MISMATCH");
     assert.equal(run.result.errorCode, "MULTIPART_PARTS_FINGERPRINT_MISMATCH");
     assert.equal(run.copies.length, 0);
     assert.equal(await objectExists(real.input.stagingStorageKey), false);
     assert.equal(await objectExists(real.input.blobStorageKey), false);
+    assert.equal((await fixture.ownerPool.query(
+      "SELECT 1 FROM content.media_multipart_completed_parts_manifests WHERE attempt_token = $1",
+      [writer.attemptToken],
+    )).rows.length, 0);
   });
 });
 
@@ -577,10 +964,8 @@ test("RustFS multipart: a wrong pre-existing blob is never accepted", async () =
       Bucket: bucketName, Key: real.input.blobStorageKey, Body: randomBytes(real.bytes.byteLength),
       ContentType: real.input.mimeType, Metadata: { "flashcards-sha256": real.input.sha256 },
     }));
-    const writer = await loseForegroundProcessAt(real, "CopyObjectCommand").catch(async (error: unknown) => {
-      throw error;
-    });
-    const run = await runReconciliationWorker(writer.attemptToken);
+    const writer = await loseForegroundBeforePromotion(real);
+    const run = await runReconciliationWorker(await claimReconciliationJob(writer.attemptToken));
     assert.equal(run.result.outcome, "failed");
     assert.equal(run.terminalCode, "MULTIPART_BLOB_OBJECT_MISMATCH");
     assert.equal(run.copies.length, 0);
@@ -592,6 +977,8 @@ test("RustFS multipart: absent manifest and absent upload fail closed", async ()
   await withPostgresIntegrationFixture(async (fixture) => {
     const real = await createRealSession(fixture);
     const baseInput = {
+      attemptToken: randomUUID(),
+      leaseToken: randomUUID(),
       workspaceId: real.input.workspaceId,
       mediaAssetId: real.input.mediaAssetId,
       stagingStorageKey: real.input.stagingStorageKey,
@@ -634,12 +1021,14 @@ test("RustFS multipart: absent manifest and absent upload fail closed", async ()
 test("RustFS multipart: cancellation stops verification without promotion", async () => {
   await withPostgresIntegrationFixture(async (fixture) => {
     const real = await createRealSession(fixture);
-    const writer = await loseForegroundProcessAt(real, "CopyObjectCommand");
+    const writer = await loseForegroundBeforePromotion(real);
     const controller = new AbortController();
     const client = privateClient([], (name) => {
       if (name === "GetObjectCommand") controller.abort(new Error("cancelled by test"));
     });
     await assert.rejects(reconcileMultipartMediaAssetUploadWithDependencies({
+      attemptToken: writer.attemptToken,
+      leaseToken: randomUUID(),
       workspaceId: real.input.workspaceId,
       mediaAssetId: real.input.mediaAssetId,
       stagingStorageKey: real.input.stagingStorageKey,
@@ -657,53 +1046,77 @@ test("RustFS multipart: cancellation stops verification without promotion", asyn
     }, storageDependencies(client)));
     assert.equal(await objectExists(real.input.blobStorageKey), false);
     // The durable job is still there and completes afterwards.
-    const run = await runReconciliationWorker(writer.attemptToken);
+    const run = await runReconciliationWorker(await claimReconciliationJob(writer.attemptToken));
     assert.equal(run.result.outcome, "applied", JSON.stringify(run.result));
   });
 });
 
-test("RustFS multipart: manifest table is content-addressed, immutable, and private", async () => {
+test("RustFS multipart: an invalid manifest rolls back acquisition and a replay preserves the valid manifest", async () => {
   await withPostgresIntegrationFixture(async (fixture) => {
-    const parts = [{ partNumber: 1, eTag: "\"a\"", sha256: sha256Hex(Buffer.from("a")) }];
-    const manifest = createCompletedPartsManifest(parts);
-    const fingerprint = createMediaAssetUploadSessionCompletedPartsFingerprint(parts);
-    await postgresCompletedPartsManifestStore.record(fingerprint, 1, manifest);
-    await postgresCompletedPartsManifestStore.record(fingerprint, 1, manifest);
-    assert.deepEqual(await postgresCompletedPartsManifestStore.read(fingerprint), { partCount: 1, manifest });
-    assert.equal(await postgresCompletedPartsManifestStore.read(sha256Hex(randomBytes(8))), null);
+    const real = await createRealSession(fixture);
+    const manifest = createCompletedPartsManifest(real.parts);
+    const attemptInput: MultipartMediaBlobWriterAttemptInput = {
+      ...real.input,
+      attemptToken: randomUUID(),
+      completedPartsFingerprint: createMediaAssetUploadSessionCompletedPartsFingerprint(real.parts),
+    };
+    const readManifest = async () => (await fixture.ownerPool.query<{ manifest: string }>(
+      "SELECT manifest FROM content.media_multipart_completed_parts_manifests WHERE attempt_token = $1",
+      [attemptInput.attemptToken],
+    )).rows;
+    const begin = (manifest: string, completedPartsFingerprint: string) =>
+      beginMediaAssetUploadSessionCompletionAttemptAtLeaseTargetWithOwner(
+        { ...attemptInput, completedPartsFingerprint },
+        Date.now() + 60_000,
+        manifest,
+      );
+    const fingerprint = attemptInput.completedPartsFingerprint;
+    const wrongManifest = createCompletedPartsManifest(
+      real.parts.map((part) => ({ ...part, eTag: '"wrong"' })),
+    );
+    await assert.rejects(begin(wrongManifest, fingerprint), /does not match the writer attempt/u);
+    const repeatedPartNumber = real.parts.map((part) => ({ ...part, partNumber: 2 }));
+    await assert.rejects(
+      begin(
+        createCompletedPartsManifest(repeatedPartNumber),
+        createMediaAssetUploadSessionCompletedPartsFingerprint(repeatedPartNumber),
+      ),
+      /does not match the writer attempt/u,
+    );
+    assert.equal(await sessionState(real), "active");
+    assert.equal((await fixture.ownerPool.query(
+      "SELECT 1 FROM content.media_blob_writer_attempts WHERE attempt_token = $1",
+      [attemptInput.attemptToken],
+    )).rows.length, 0);
+    assert.deepEqual(await readManifest(), []);
 
-    const status = async (fp: string, count: number, text: string): Promise<string> =>
-      (await fixture.runtimePool.query<{ s: string }>(
-        "SELECT content.record_media_multipart_completed_parts_manifest($1,$2,$3) AS s",
-        [fp, count, text],
-      )).rows[0]!.s;
-    const other = createCompletedPartsManifest([{ ...parts[0]!, eTag: "\"b\"" }]);
-    assert.equal(await status(fingerprint, 1, other), "invalid", "a manifest must hash to its key");
-    assert.equal(await status(sha256Hex(Buffer.from("[]")), 0, "[]"), "invalid");
-    const twoParts = JSON.stringify([[2, "\"x\"", sha256Hex(Buffer.from("x"))]]);
-    assert.equal(await status(sha256Hex(Buffer.from(twoParts)), 1, twoParts), "invalid", "parts must start at 1");
-
+    assert.equal((await begin(manifest, fingerprint)).status, "acquired");
+    assert.equal((await begin(manifest, fingerprint)).status, "replayed");
+    await assert.rejects(begin(wrongManifest, fingerprint), /cannot change/u);
+    assert.deepEqual(await readManifest(), [{ manifest }]);
     await assert.rejects(
       fixture.ownerPool.query(
-        "UPDATE content.media_multipart_completed_parts_manifests SET created_at = created_at WHERE completed_parts_fingerprint = $1",
-        [fingerprint],
+        "UPDATE content.media_multipart_completed_parts_manifests SET manifest = manifest WHERE attempt_token = $1",
+        [attemptInput.attemptToken],
       ),
       /immutable/u,
     );
+    assert.equal(await postgresCompletedPartsManifestStore.read(attemptInput.attemptToken, randomUUID()), null);
     await assert.rejects(
       fixture.runtimePool.query("SELECT * FROM content.media_multipart_completed_parts_manifests"),
       /permission denied/u,
     );
     await assert.rejects(
       fixture.runtimePool.query(
-        "INSERT INTO content.media_multipart_completed_parts_manifests (completed_parts_fingerprint, part_count, manifest) VALUES ($1, 1, $2)",
-        [sha256Hex(Buffer.from(other)), other],
+        "INSERT INTO content.media_multipart_completed_parts_manifests (attempt_token, media_upload_session_id, manifest) VALUES ($1, $2, $3)",
+        [randomUUID(), real.input.sessionId, manifest],
       ),
       /permission denied/u,
     );
     await fixture.ownerPool.query(
-      "DELETE FROM content.media_multipart_completed_parts_manifests WHERE completed_parts_fingerprint = $1",
-      [fingerprint],
+      "DELETE FROM content.media_upload_sessions WHERE media_upload_session_id = $1",
+      [real.input.sessionId],
     );
+    assert.deepEqual(await readManifest(), []);
   });
 });

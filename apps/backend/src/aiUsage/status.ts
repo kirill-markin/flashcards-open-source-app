@@ -1,10 +1,11 @@
+import {
+  hasOperatorOpenAIApiKey,
+  isStandaloneDeployment,
+  readStandaloneAccountAiMonthlyMessages,
+  readStandaloneAiFunding,
+} from "../deployment/standalone";
 import type { AccountKind } from "../billing/limits";
 import { resolveEntitlementForUserWithoutRefresh, type EntitlementWire } from "../billing/snapshot";
-import {
-  isStandaloneChatDeployment,
-  readStandaloneAiFunding,
-  readStandaloneAiMonthlyMessages,
-} from "../chat/deployment";
 import {
   aiWeightedOutputTokenMultiplier,
   getAiUsageMonthWindow,
@@ -82,7 +83,7 @@ export async function loadAiUsageStatus(
   const month = getAiUsageMonthWindow(now);
   const messages = await loadAiUsageMessagesForMonth(userId, month);
   const usedWeightedTokens = await loadAiUsageWeightedTokensForMonth(userId, month);
-  const monthlyMessages = resolveReportedMonthlyMessages(entitlement.limits.aiMonthlyMessages);
+  const monthlyMessages = resolveReportedMonthlyMessages(entitlement.limits.aiMonthlyMessages, accountKind);
 
   return {
     accountKind,
@@ -103,13 +104,17 @@ export async function loadAiUsageStatus(
 }
 
 /**
- * The platform-key allowance enforcement actually applies. A standalone server enforces its own operator
- * allowance (`../chat/standaloneAllowance.ts`), not the hosted tier's, and with `user-key` funding there
- * is no platform key at all, so zero platform-key messages remain (own-key turns never count).
+ * Standalone deployments without a shared key have zero available platform-key messages.
  */
-function resolveReportedMonthlyMessages(hostedMonthlyMessages: number | null): number | null {
-  if (!isStandaloneChatDeployment()) {
-    return hostedMonthlyMessages;
+function resolveReportedMonthlyMessages(
+  entitlementMonthlyMessages: number | null,
+  accountKind: AccountKind,
+): number | null {
+  if (!isStandaloneDeployment()) {
+    return entitlementMonthlyMessages;
   }
-  return readStandaloneAiFunding() === "user-key" ? 0 : readStandaloneAiMonthlyMessages();
+  if (readStandaloneAiFunding() !== "operator" || !hasOperatorOpenAIApiKey()) {
+    return 0;
+  }
+  return accountKind === "guest" ? readStandaloneAccountAiMonthlyMessages() : entitlementMonthlyMessages;
 }

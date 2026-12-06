@@ -25,6 +25,8 @@ import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncEvent
 import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncEventRepository
 import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncOutcome
 import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncRequest
+import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncSource
+import com.flashcardsopensourceapp.data.local.repository.GuestCardChangesPendingException
 import com.flashcardsopensourceapp.data.local.repository.SyncBlockedException
 import com.flashcardsopensourceapp.data.local.repository.SyncRepository
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.account.CloudIdentityResetCoordinator
@@ -108,7 +110,7 @@ class LocalSyncRepository(
     }
 
     override suspend fun syncNow() {
-        performSync(autoSyncRequest = null)
+        performSync(autoSyncRequest = null, loadTarget = ::resolveSyncTarget)
     }
 
     override fun observeAutoSyncEvents(): Flow<AutoSyncEvent> {
@@ -116,10 +118,29 @@ class LocalSyncRepository(
     }
 
     override suspend fun runAutoSync(request: AutoSyncRequest) {
-        performSync(autoSyncRequest = request)
+        performSync(autoSyncRequest = request, loadTarget = ::resolveSyncTarget)
     }
 
-    private suspend fun performSync(autoSyncRequest: AutoSyncRequest?) {
+    internal suspend fun prepareCatalogInstallSyncTarget(): CloudSyncTarget {
+        operationCoordinator.requireExclusiveOperation("Catalog install")
+        return resolveSyncTarget(preferencesStore.currentCloudSettings())
+    }
+
+    internal suspend fun syncInstalledCatalogWorkspace(target: CloudSyncTarget) {
+        operationCoordinator.requireExclusiveOperation("Catalog install")
+        performSync(autoSyncRequest = null) { settings ->
+            check((settings.activeWorkspaceId ?: settings.linkedWorkspaceId) == target.workspaceId &&
+                settings.linkedUserId == target.session.userId && settings.installationId == target.installationId &&
+                preferencesStore.currentServerConfiguration().apiBaseUrl == target.session.apiBaseUrl
+            ) { "Cloud workspace changed after the catalog install." }
+            target
+        }
+    }
+
+    private suspend fun performSync(
+        autoSyncRequest: AutoSyncRequest?,
+        loadTarget: suspend (CloudSettings) -> CloudSyncTarget
+    ) {
         operationCoordinator.runExclusive {
             val initialCloudSettings = preferencesStore.currentCloudSettings()
             val previousCloudState = initialCloudSettings.cloudState
@@ -138,6 +159,11 @@ class LocalSyncRepository(
                     autoSyncRequest = autoSyncRequest,
                     error = error
                 )
+                throw error
+            }
+            if (cloudSettings.cloudState == CloudAccountState.GUEST && reconciliation.restoredGuestSession == null) {
+                val error = IllegalStateException("Finish the pending account sign-in before syncing this workspace.")
+                emitAutoSyncFailure(autoSyncRequest, error)
                 throw error
             }
             val currentSnapshot = sanitizeInMemorySyncStatus(
@@ -200,18 +226,23 @@ class LocalSyncRepository(
 
             var syncTarget: CloudSyncTarget? = null
             try {
-                syncTarget = resolveSyncTarget(cloudSettings = cloudSettings)
+                syncTarget = loadTarget(cloudSettings)
                 preferencesStore.pushPendingFirstReviewOnboarding(
                     remoteService = remoteService,
                     apiBaseUrl = syncTarget.session.apiBaseUrl,
                     authorizationHeader = syncTarget.session.authorizationHeader
                 )
+                if (cloudSettings.cloudState == CloudAccountState.GUEST && autoSyncRequest?.source == AutoSyncSource.AI_CHAT_MUTATION) {
+                    preferencesStore.firstCardAdditionAccount(syncTarget.session.apiBaseUrl, syncTarget.session.userId)
+                        ?.let { preferencesStore.markFirstCardAdditionRefreshPending(it) }
+                }
                 runCloudSyncCore(
                     cloudSettings = cloudSettings,
                     workspaceId = syncTarget.workspaceId,
                     syncSession = syncTarget.session,
                     appVersion = appVersion,
                     remoteService = remoteService,
+                    preferencesStore = preferencesStore,
                     syncLocalStore = syncLocalStore,
                     workspaceForkRecoveryMode = CloudWorkspaceForkRecoveryMode.ENABLED
                 )
@@ -282,7 +313,7 @@ class LocalSyncRepository(
                     throw error
                 }
                 val workspaceIdForFailure = syncTarget?.workspaceId ?: failureWorkspaceId
-                if (workspaceIdForFailure != null) {
+                if (workspaceIdForFailure != null && error !is GuestCardChangesPendingException) {
                     syncLocalStore.markSyncFailure(
                         workspaceIdForFailure,
                         error.message ?: "Cloud sync failed."
@@ -359,9 +390,11 @@ class LocalSyncRepository(
                 )
                 CloudSyncTarget(
                     workspaceId = workspaceId,
+                    installationId = cloudSettings.installationId,
                     session = CloudSyncSession(
                         apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
-                        authorizationHeader = "Bearer ${authenticatedSession.credentials.idToken}"
+                        authorizationHeader = "Bearer ${authenticatedSession.credentials.idToken}",
+                        userId = authenticatedSession.accountSnapshot.userId
                     )
                 )
             }
@@ -382,14 +415,20 @@ class LocalSyncRepository(
                 val storedGuestSession = requireNotNull(guestSession) {
                     "Guest AI session is unavailable."
                 }
+                require(!storedGuestSession.isAnalyticsOnly) { "Cloud sync requires a cloud-owned guest session." }
+                require(cloudSettings.linkedUserId == null || storedGuestSession.userId == cloudSettings.linkedUserId) {
+                    "Guest cloud sync requires the current guest identity."
+                }
                 require(storedGuestSession.workspaceId == workspaceId) {
                     "Guest cloud sync requires active workspace '$workspaceId', but the stored guest session points to '${storedGuestSession.workspaceId}'."
                 }
                 CloudSyncTarget(
                     workspaceId = workspaceId,
+                    installationId = cloudSettings.installationId,
                     session = CloudSyncSession(
                         apiBaseUrl = storedGuestSession.apiBaseUrl,
-                        authorizationHeader = "Guest ${storedGuestSession.guestToken}"
+                        authorizationHeader = "Guest ${storedGuestSession.guestToken}",
+                        userId = storedGuestSession.userId
                     )
                 )
             }
@@ -456,14 +495,21 @@ class LocalSyncRepository(
         } else {
             storedCredentials
         }
-        val accountSnapshot = remoteService.fetchCloudAccount(
-            apiBaseUrl = configuration.apiBaseUrl,
-            authorizationHeader = "Bearer ${refreshedCredentials.idToken}"
-        ).preservingLocalAccountIdentity(
-            settings = preferencesStore.currentCloudSettings()
+        val guideAccount = preferencesStore.firstCardAdditionAccount(
+            configuration.apiBaseUrl, preferencesStore.currentCloudSettings().linkedUserId
         )
-        requireFetchedAccountMatchesActiveLinkedIdentity(accountSnapshot = accountSnapshot)
-        preferencesStore.saveAccountPreferences(preferences = accountSnapshot.preferences)
+        val accountSnapshot = preferencesStore.withFirstCardAdditionRead(guideAccount) { guideRead ->
+            val accountSnapshot = remoteService.fetchCloudAccount(
+                apiBaseUrl = configuration.apiBaseUrl,
+                authorizationHeader = "Bearer ${refreshedCredentials.idToken}"
+            ).preservingLocalAccountIdentity(
+                settings = preferencesStore.currentCloudSettings()
+            )
+            requireFetchedAccountMatchesActiveLinkedIdentity(accountSnapshot = accountSnapshot)
+            preferencesStore.saveVerifiedAccountPreferences(guideRead, accountSnapshot)
+            accountSnapshot
+        }
+
         return AuthenticatedCloudSession(
             configuration = configuration,
             credentials = refreshedCredentials,
@@ -516,8 +562,9 @@ private class CloudLinkedAccountMismatchException(
     message: String
 ) : IllegalStateException(message)
 
-private data class CloudSyncTarget(
+internal data class CloudSyncTarget(
     val workspaceId: String,
+    val installationId: String,
     val session: CloudSyncSession
 )
 

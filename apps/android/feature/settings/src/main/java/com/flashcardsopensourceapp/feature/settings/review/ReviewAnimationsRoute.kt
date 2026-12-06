@@ -48,7 +48,7 @@ fun ReviewAnimationsRoute(
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     ListItem(
-                        headlineContent = {
+                        content = {
                             Text(stringResource(R.string.settings_review_animations_toggle_title))
                         },
                         supportingContent = {

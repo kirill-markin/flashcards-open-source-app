@@ -439,8 +439,11 @@ internal class FakeAiChatRepository : AiChatRepository {
         ownOpenAiKeySettings.value = ownOpenAiKeySettings.value.copy(isEnabled = isEnabled)
     }
 
-    override fun updateOwnOpenAiKey(apiKey: String) {
-        ownOpenAiKeySettings.value = ownOpenAiKeySettings.value.copy(apiKey = apiKey)
+    override fun updateOwnOpenAiKey(apiKey: String, storageGeneration: Long) {
+        val settings = ownOpenAiKeySettings.value
+        if (settings.storageGeneration == storageGeneration) {
+            ownOpenAiKeySettings.value = settings.copy(apiKey = apiKey)
+        }
     }
 
     override suspend fun loadAiUsage(workspaceId: String?): AiUsageStatus {

@@ -1,13 +1,7 @@
 import { hostname } from "node:os";
 import { randomUUID } from "node:crypto";
-import {
-  hasOperatorOpenAIApiKey,
-  readChatDeploymentMode,
-  readStandaloneAiFunding,
-  standaloneAiProviderNotConfiguredCode,
-  standaloneOwnOpenAIKeyRequiredCode,
-  type ChatDeploymentMode,
-} from "../../chat/deployment";
+import { standaloneAiProviderNotConfiguredCode, standaloneOwnOpenAIKeyRequiredCode } from "../../chat/deployment";
+import { hasOperatorOpenAIApiKey, isStandaloneDeployment, readStandaloneAiFunding } from "../../deployment/standalone";
 import type { BackendObservationScope } from "../../observability/sentry";
 import { cardImageJobProvider } from "./types";
 import type { CardImageJobBatchResult, CardImageJobWorkerInput } from "./worker";
@@ -15,26 +9,16 @@ import type { CardImageJobBatchResult, CardImageJobWorkerInput } from "./worker"
 /**
  * Self-hosted card image jobs: the opt-in switch every process reads, and the generation loop the
  * standalone chat worker (entrypoints/chat-worker-node.ts) runs beside its chat dispatch loop. The loop
- * only calls `runCardImageJobBatch`; a generated image ends `promotion_pending`, and the media
- * maintenance process attaches it through the existing generated-media promotion job.
+ * only calls `runCardImageJobBatch`; the backend scheduler attaches generated images through the
+ * existing generated-media promotion job.
  */
 
 /** Strict opt-in. Unset or "false" keeps the `card_images` tool and the worker loop off. */
 export const cardImageJobsEnabledEnv = "NIBOMO_MCP_CARD_IMAGES_ENABLED";
-/**
- * Declared by the self-hosted Compose overlays: `operator` only in compose.ai.yml, `user-key` only in
- * compose.ai-user-key.yml, `none` otherwise. A process that never sees the provider key (MCP) decides
- * from this alone; the worker also checks it against the key and funding it actually has.
- */
-export const cardImageGenerationFundingEnv = "NIBOMO_CARD_IMAGE_GENERATION_FUNDING";
-
-export type CardImageGenerationFunding = "none" | "operator" | "user-key";
-
 export type CardImageJobsMode =
   | Readonly<{ enabled: false }>
   | Readonly<{
     enabled: true;
-    deployment: ChatDeploymentMode;
     /**
      * `available`: jobs may be admitted and run on the operator's key. `refused`: generation answers
      * `code`, while the asset actions (list, attach, remove, status, cancel) stay served.
@@ -51,15 +35,6 @@ export function readCardImageJobsEnabled(env: NodeJS.ProcessEnv = process.env): 
   throw new Error(`${cardImageJobsEnabledEnv} must be "true" or "false"; got ${JSON.stringify(value)}`);
 }
 
-export function readCardImageGenerationFunding(env: NodeJS.ProcessEnv = process.env): CardImageGenerationFunding {
-  const value = env[cardImageGenerationFundingEnv]?.trim() ?? "";
-  if (value === "" || value === "none") return "none";
-  if (value === "operator" || value === "user-key") return value;
-  throw new Error(
-    `${cardImageGenerationFundingEnv} must be "none", "operator" or "user-key"; got ${JSON.stringify(value)}`,
-  );
-}
-
 const userKeyRefusal = {
   status: "refused",
   code: standaloneOwnOpenAIKeyRequiredCode,
@@ -72,53 +47,16 @@ const notConfiguredRefusal = {
   message: "Card image generation is not configured on this self-hosted server: the operator has not enabled operator-funded AI.",
 } as const;
 
-/**
- * The mode for one process. Throws (the caller refuses to start) for a malformed value, or for a
- * standalone-only process (`requireStandalone`, i.e. mcp-node and chat-worker-node) that is enabled
- * without NIBOMO_DEPLOYMENT=standalone. On AWS the flag only turns the tool on: funding there stays
- * decided by the existing admission check, unchanged.
- */
-export function readCardImageJobsMode(
-  env: NodeJS.ProcessEnv,
-  options: Readonly<{ requireStandalone: boolean }>,
-): CardImageJobsMode {
-  if (!readCardImageJobsEnabled(env)) return { enabled: false };
-  const deployment = readChatDeploymentMode(env);
-  if (deployment !== "standalone") {
-    if (options.requireStandalone) {
-      throw new Error(
-        `${cardImageJobsEnabledEnv}=true in a self-hosted process requires NIBOMO_DEPLOYMENT=standalone.`,
-      );
-    }
-    return { enabled: true, deployment, generation: { status: "available" } };
+export function readCardImageJobsMode(env: NodeJS.ProcessEnv): CardImageJobsMode {
+  if (!readCardImageJobsEnabled(env) || !isStandaloneDeployment(env)) return { enabled: false };
+  const funding = readStandaloneAiFunding(env);
+  if (funding === "operator" && hasOperatorOpenAIApiKey(env)) {
+    return { enabled: true, generation: { status: "available" } };
   }
-  const funding = readCardImageGenerationFunding(env);
   return {
     enabled: true,
-    deployment,
-    generation: funding === "operator"
-      ? { status: "available" }
-      : funding === "user-key" ? userKeyRefusal : notConfiguredRefusal,
+    generation: funding === "user-key" ? userKeyRefusal : notConfiguredRefusal,
   };
-}
-
-/**
- * The worker's own cross-check of the declared funding against what it can actually pay with. A
- * declaration of `operator` without the operator key, or with `user-key` chat funding, is a
- * configuration error: the worker refuses to start rather than leave admitted jobs to fail.
- */
-export function assertCardImageWorkerFundingConsistent(env: NodeJS.ProcessEnv): void {
-  if (readCardImageGenerationFunding(env) !== "operator") return;
-  if (readStandaloneAiFunding(env) !== "operator") {
-    throw new Error(
-      `${cardImageGenerationFundingEnv}=operator contradicts NIBOMO_STANDALONE_AI_FUNDING=user-key.`,
-    );
-  }
-  if (!hasOperatorOpenAIApiKey(env)) {
-    throw new Error(
-      `${cardImageGenerationFundingEnv}=operator needs the operator's OPENAI_API_KEY on the worker.`,
-    );
-  }
 }
 
 export type StandaloneCardImageJobWorkerConfig = Readonly<{

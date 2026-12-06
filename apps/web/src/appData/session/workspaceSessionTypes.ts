@@ -9,6 +9,7 @@ import type {
   WorkspaceResetProgressPreview,
   WorkspaceSummary,
 } from "../../types";
+import type { BeginCardAdditionPreferenceRead } from "./firstCardAdditionOnboarding";
 import type { SessionLoadState } from "../context/types";
 
 export type SessionVerificationState = "unverified" | "verified";
@@ -52,6 +53,7 @@ export type WorkspaceSessionUiActions = Readonly<{
 export type UseWorkspaceSessionParams =
   & Readonly<{
     t: (key: TranslationKey) => string;
+    beginCardAdditionPreferenceRead: BeginCardAdditionPreferenceRead;
     indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState;
   }>
   & WorkspaceSessionState

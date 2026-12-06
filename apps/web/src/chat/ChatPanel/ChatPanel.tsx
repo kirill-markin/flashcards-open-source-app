@@ -426,12 +426,15 @@ export function ChatPanel(props: Props): ReactElement {
     sendPhase,
   });
   const visibleComposerSuggestions = canShowComposerSuggestions ? composerSuggestions : [];
+  const standaloneGuestChatBudget = aiUsage?.standaloneGuestChatBudget;
+  const isStandaloneDailyBalance = standaloneGuestChatBudget != null
+    && standaloneGuestChatBudget.sharedDailyRemainingMessages < standaloneGuestChatBudget.monthlyRemainingMessages;
   const remainingAiMessages = isBrowserGuest
-    ? aiUsage?.browserGuestAiTrial?.enabled === true && guestCapabilities?.platformFundedAi === true
-      ? aiUsage.browserGuestAiTrial.chat.lifetimeRemaining : null
+    ? standaloneGuestChatBudget != null
+      && Date.parse(isStandaloneDailyBalance ? standaloneGuestChatBudget.dayEndsAt : standaloneGuestChatBudget.monthEndsAt) > Date.now()
+        ? standaloneGuestChatBudget.remainingMessages : null
     : aiUsage !== null && isHeldAiUsageCurrent(aiUsage) ? aiUsage.usage.remainingMessages : null;
   const remainingAiMessagesNotice = remainingAiMessages !== null
-    && isBrowserGuest === false
     && remainingAiMessages <= 3
     && hasOwnOpenAIKey === false
     ? remainingAiMessages
@@ -707,7 +710,7 @@ export function ChatPanel(props: Props): ReactElement {
 
         {remainingAiMessagesNotice !== null ? (
           <p className="chat-ai-usage-notice" data-testid="chat-ai-usage-remaining">
-            {t("chatPanel.aiUsage.remaining", {
+            {t(isStandaloneDailyBalance ? "chatPanel.aiUsage.remainingSharedToday" : "chatPanel.aiUsage.remaining", {
               count: formatCount(remainingAiMessagesNotice, translationMessages.chatPanel.aiUsage.countLabels.aiMessage),
             })}
             {!isBrowserGuest && entitlement !== null && !hasPremiumAccess(entitlement, 20) && presentPremium !== null ? <>{" "}

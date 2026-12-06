@@ -75,19 +75,11 @@ const secretPattern = /synthetic-secret-access-key|synthetic-access-key-id|synth
 
 test("card images on: the combined server checks storage and probes the card image schema before listening", async () => {
   // Operator funding backed by the key the worker pays with; storage is the store's own inputs.
-  const outcome = await startEntrypoint({ NIBOMO_CARD_IMAGE_GENERATION_FUNDING: "operator", OPENAI_API_KEY: "synthetic-openai-key" });
+  const outcome = await startEntrypoint({ NIBOMO_AI_PROVIDER: "openai", OPENAI_API_KEY: "synthetic-openai-key" });
   assert.equal(outcome.started, false, outcome.output);
   assert.equal(outcome.exitCode, 1, outcome.output);
   assert.match(outcome.output, /card image schema probe failed/u);
   assert.doesNotMatch(outcome.output, secretPattern);
-});
-
-test("an operator declaration without the operator key refuses startup: no admitted job may wait on an unfunded worker", async () => {
-  const outcome = await startEntrypoint({ NIBOMO_CARD_IMAGE_GENERATION_FUNDING: "operator" });
-  assert.equal(outcome.started, false, outcome.output);
-  assert.equal(outcome.exitCode, 1, outcome.output);
-  assert.match(outcome.output, /NIBOMO_CARD_IMAGE_GENERATION_FUNDING=operator needs the operator's OPENAI_API_KEY/u);
-  assert.doesNotMatch(outcome.output, /schema probe/u);
 });
 
 test("a malformed card image setting, quota override or storage input refuses startup before the schema probe", async () => {

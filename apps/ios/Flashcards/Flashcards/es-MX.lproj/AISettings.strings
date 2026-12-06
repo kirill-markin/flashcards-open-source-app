@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "Tipo de archivo no compatible";
 "ai.error.attachmentUnsupported.message" = "Este tipo de archivo no es compatible con el chat de IA. Quita el archivo o guardalo como PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC o una imagen, y vuelve a intentarlo.";
 "ai.error.limitReached" = "Agotaste tu límite de IA de este mes. Se restablece al inicio del próximo mes.";
+"ai.error.standaloneGuestChat.unavailable" = "Este servidor no financia el chat con IA para esta sesión de invitado. Pregúntale al administrador del servidor por el acceso para invitados.";
+"ai.error.standaloneGuestChat.dailyLimit" = "Los invitados agotaron la cuota compartida de chat con IA de hoy. Vuelve a intentarlo después de la medianoche (UTC).";
+"ai.error.standaloneGuestChat.textOnly" = "El servidor solo financia el chat de texto para invitados. Quita los archivos adjuntos e inténtalo de nuevo. Si el chat ya tiene archivos adjuntos, inicia un chat nuevo solo de texto.";
+"ai.error.standaloneGuestChat.signIn" = "También puedes iniciar sesión para usar el chat con IA del servidor.";
 "ai.error.summary.couldNotContinue" = "No se pudo continuar la respuesta de IA";
 "ai.error.summary.invalidResponse" = "Se recibio una respuesta de IA no valida";
 "ai.error.summary.configuration" = "Error de configuracion de IA";
@@ -1114,4 +1118,6 @@
 
 "settings.firstReviewOnboarding.title" = "Guía del primer repaso completada";
 "settings.firstReviewOnboarding.note" = "Desactiva esta opción para volver a ver la guía al repasar una tarjeta.";
+"settings.firstCardAdditionOnboarding.title" = "Guía para crear la primera tarjeta completada";
+"settings.firstCardAdditionOnboarding.note" = "Desactiva esta opción para volver a ver la guía cuando no haya tarjetas pendientes de repaso.";
 "settings.subscription.allowanceReset" = "Tu límite de mensajes de IA se restablece el primer día de cada mes a las 00:00 UTC.";

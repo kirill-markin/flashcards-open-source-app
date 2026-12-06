@@ -1,6 +1,8 @@
 package com.flashcardsopensourceapp.data.local.repository.cloudsync.account.credentialRecovery
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
+import com.flashcardsopensourceapp.data.local.model.sync.CloudAccountSnapshot
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryReason
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryRequiredException
@@ -15,7 +17,10 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.support.creat
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.support.createCloudWorkspaceSummary
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.support.createStoredCloudCredentials
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.support.createStoredGuestAiSession
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -104,7 +109,7 @@ class LocalCloudAccountRepositoryLinkedCredentialRecoveryTest {
             apiBaseUrl = "https://api.flashcards-open-source-app.com/v1",
             detectedAtMillis = 500L
         )
-        val remoteGateway = FakeCloudRemoteGateway.forAccountSnapshot(
+        val base = FakeCloudRemoteGateway.forAccountSnapshot(
             accountSnapshot = createCloudAccountSnapshot(
                 userId = "user-1",
                 email = "user@example.com",
@@ -118,25 +123,56 @@ class LocalCloudAccountRepositoryLinkedCredentialRecoveryTest {
                 )
             )
         )
-        val repository = environment.createCloudAccountRepository(remoteGateway = remoteGateway)
-        environment.cloudPreferencesStore.saveCloudCredentialRecoveryState(recoveryState = recoveryState)
+        val preferences = environment.cloudPreferencesStore
+        val refreshEntered = CompletableDeferred<Unit>()
+        val releaseRefresh = CompletableDeferred<Unit>()
+        val gateway = object : CloudRemoteGateway by base {
+            override suspend fun fetchCloudAccount(apiBaseUrl: String, authorizationHeader: String): CloudAccountSnapshot {
+                val snapshot = base.fetchCloudAccount(apiBaseUrl, authorizationHeader)
+                val recovered = preferences.loadCloudCredentialRecoveryState() == null
+                if (recovered) {
+                    refreshEntered.complete(Unit)
+                    releaseRefresh.await()
+                }
+                return snapshot.copy(preferences = snapshot.preferences.copy(firstCardAdditionOnboardingCompleted = recovered))
+            }
+        }
+        val repository = environment.createCloudAccountRepository(remoteGateway = gateway)
+        preferences.saveCloudCredentialRecoveryState(recoveryState = recoveryState)
         val linkContext = repository.prepareVerifiedSignIn(
             credentials = createStoredCloudCredentials(idTokenExpiresAtMillis = Long.MAX_VALUE)
         )
 
-        val selectedWorkspace = repository.completeCloudLink(
-            linkContext = linkContext,
-            selection = CloudWorkspaceLinkSelection.Existing(workspaceId = localWorkspaceId)
+        environment.database.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER reject_guide_refresh BEFORE INSERT ON card_addition_guide_refresh " +
+                "BEGIN SELECT RAISE(ABORT, 'guide debt storage unavailable'); END"
         )
+        val selectedWorkspace = withTimeout(5_000) {
+            repository.completeCloudLink(
+                linkContext = linkContext,
+                selection = CloudWorkspaceLinkSelection.Existing(workspaceId = localWorkspaceId)
+            )
+        }
+        withTimeout(5_000) { refreshEntered.await() }
+        val guideAccount = requireNotNull(
+            preferences.firstCardAdditionAccount(preferences.currentServerConfiguration().apiBaseUrl, "user-1")
+        )
+        assertNull(preferences.loadCloudCredentialRecoveryState())
+        assertNull(environment.database.outboxDao().loadCardAdditionGuideRefresh(guideAccount.refreshKey))
+        assertEquals(true, preferences.hasPendingFirstCardAdditionRefresh(guideAccount))
+        releaseRefresh.complete(Unit)
+        environment.awaitGuideRefreshes()
+        assertEquals(true, preferences.observeAccountPreferences().first().firstCardAdditionOnboardingCompleted)
+        assertEquals(false, preferences.hasPendingFirstCardAdditionRefresh(guideAccount))
 
         assertEquals(CloudWorkspacePostAuthRoute.LINKED_CREDENTIAL_RESTORE, linkContext.postAuthRoute)
         assertEquals(localWorkspaceId, linkContext.preferredWorkspaceId)
         assertEquals(localWorkspaceId, selectedWorkspace.workspaceId)
-        assertEquals(1, remoteGateway.selectWorkspaceCalls)
-        assertEquals(0, remoteGateway.createWorkspaceCalls)
-        assertEquals(listOf(localWorkspaceId), remoteGateway.bootstrapPullWorkspaceIds)
-        assertEquals(true, remoteGateway.bootstrapPushBodies.single().getJSONArray("entries").length() > 0)
-        assertEquals(1, remoteGateway.importReviewHistoryBodies.single().getJSONArray("reviewEvents").length())
+        assertEquals(1, base.selectWorkspaceCalls)
+        assertEquals(0, base.createWorkspaceCalls)
+        assertEquals(listOf(localWorkspaceId), base.bootstrapPullWorkspaceIds)
+        assertEquals(true, base.bootstrapPushBodies.single().getJSONArray("entries").length() > 0)
+        assertEquals(1, base.importReviewHistoryBodies.single().getJSONArray("reviewEvents").length())
         assertNotNull(environment.cloudPreferencesStore.loadCredentials())
         assertNull(environment.cloudPreferencesStore.loadCloudCredentialRecoveryState())
         assertEquals(CloudAccountState.LINKED, environment.cloudPreferencesStore.currentCloudSettings().cloudState)

@@ -1,17 +1,23 @@
-import { createBrowserUuidV4 } from "../../../../browserUuid";
-import { confirmWorkspacePackageImport } from "../../../../api";
+import { ApiError, bindSessionIdentitySignal, confirmWorkspacePackageImport } from "../../../../api";
 import { useAppData } from "../../../../appData";
 import { useAppErrorDialog } from "../../../../appError/AppErrorContext";
 import { useI18n } from "../../../../i18n";
-import { buildClientWorkspaceReplicaId } from "../../../../media/mediaCrypto";
+import {
+  assertWorkspacePackageImportCurrent,
+  captureWorkspacePackageImport,
+  retireWorkspacePackageConfirmation,
+  prepareWorkspacePackageConfirmation,
+  type WorkspaceImportOptions,
+  type WorkspaceImportTagSource,
+  type WorkspacePackageImportDraft,
+} from "../../../../localDb/sync/workspacePackageConfirmation";
 import { captureAppOperationError } from "../../../../observability/appOperationObservation";
 import type {
-  WorkspacePackageImportConfirmOptions,
   WorkspacePackageImportConfirmResponse,
   WorkspacePackageImportConfirmSummary,
 } from "../../../../types";
 
-export type WorkspaceImportOptions = Pick<WorkspacePackageImportConfirmOptions, "addImportTag" | "importTag" | "removeTags">;
+export type { WorkspaceImportOptions };
 
 export function useWorkspaceImportActions() {
   const appData = useAppData();
@@ -25,28 +31,54 @@ export function useWorkspaceImportActions() {
     : null;
   const technicalErrorMessage = t("appError.technicalError.message");
 
-  async function confirmWorkspaceImport(
+  function captureWorkspaceImport(
     workspaceId: string,
     installationId: string,
     file: File,
+    previous: WorkspacePackageImportDraft | null,
+  ): Promise<WorkspacePackageImportDraft> {
+    const userId = session?.userId;
+    if (userId === undefined) throw new Error(t("workspaceImport.workspaceUnavailable"));
+    return captureWorkspacePackageImport({ userId, installationId }, workspaceId, file, previous);
+  }
+
+  async function confirmWorkspaceImport(
+    draft: WorkspacePackageImportDraft,
     importOptions: WorkspaceImportOptions,
+    tagSource: WorkspaceImportTagSource,
   ): Promise<WorkspacePackageImportConfirmResponse> {
-    await refreshLocalData();
-    indexedDbOpenRecoveryState.throwIfFailed();
-    const replicaId = await buildClientWorkspaceReplicaId(workspaceId, installationId);
-    indexedDbOpenRecoveryState.throwIfFailed();
-    const importId = createBrowserUuidV4();
-    const importedAt = new Date().toISOString();
-    return confirmWorkspacePackageImport(workspaceId, file, {
-      addImportTag: importOptions.addImportTag,
-      importTag: importOptions.importTag.trim(),
-      removeTags: importOptions.removeTags,
-      importedAt,
-      importId,
-      clientUpdatedAt: importedAt,
-      lastModifiedByReplicaId: replicaId,
-      operationIdPrefix: importId,
-    });
+    const { owner, workspaceId } = draft;
+    const { userId } = owner;
+    const binding = bindSessionIdentitySignal(indexedDbOpenRecoveryState.signal);
+    try {
+      await refreshLocalData();
+      const request = await prepareWorkspacePackageConfirmation(draft, importOptions, tagSource, binding.signal);
+      binding.signal.throwIfAborted();
+      const originalFile = new File([request.bytes], request.fileName, { type: "application/zip" });
+      let result: WorkspacePackageImportConfirmResponse;
+      try {
+        result = await confirmWorkspacePackageImport(workspaceId, originalFile, request.options, {
+          userId,
+          signal: binding.signal,
+          beforeSend: () => assertWorkspacePackageImportCurrent(draft),
+        });
+      } catch (error) {
+        if (!binding.signal.aborted && error instanceof ApiError && ([400, 413, 415, 422].includes(error.statusCode)
+          || error.code === "WORKSPACE_PACKAGE_IMPORT_OPERATION_CONFLICT")) {
+          await retireWorkspacePackageConfirmation(draft, request, "rejected");
+        }
+        throw error;
+      }
+      if (result.summary.cardCount > 0) appData.reconcileCardAdditionOnboarding(owner);
+      await retireWorkspacePackageConfirmation(draft, request, "confirmed").catch((error: unknown) => {
+        if (!binding.signal.aborted) {
+          console.error("Could not clear the confirmed workspace import", { userId, workspaceId, error });
+        }
+      });
+      return result;
+    } finally {
+      binding.dispose();
+    }
   }
 
   function getImportSuccessMessage(summary: WorkspacePackageImportConfirmSummary): string {
@@ -81,6 +113,7 @@ export function useWorkspaceImportActions() {
     workspaceId,
     installationId,
     technicalErrorMessage,
+    captureWorkspaceImport,
     confirmWorkspaceImport,
     getImportSuccessMessage,
     getImportErrorMessage,

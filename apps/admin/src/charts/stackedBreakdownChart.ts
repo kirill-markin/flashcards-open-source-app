@@ -2,12 +2,11 @@ import * as d3 from "d3";
 import { chartMargin, neutralChartColor, stackedChartHeight, type ChartTooltipHandlers } from "./chartPrimitives";
 import { renderChartNotes, type PlacedChartNote } from "./chartNotes";
 import { renderMeaningfulActivityFrame, renderMeaningfulActivityHitTargets } from "./meaningfulActivityFrame";
+import { breakdownUnknownValue } from "../../../backend/src/levelOneReports/breakdownValueSql";
+export { breakdownUnknownValue } from "../../../backend/src/levelOneReports/breakdownValueSql";
 
 /** The series a breakdown sums every value outside its top values into. */
 export const breakdownOtherValue = "Other";
-
-/** The value a breakdown shows for a NULL or empty one. */
-export const breakdownUnknownValue = "Unknown";
 
 const breakdownUnknownColor = "#bab0ac";
 

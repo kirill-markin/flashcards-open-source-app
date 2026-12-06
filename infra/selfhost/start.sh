@@ -37,11 +37,6 @@ stage_secrets() {
   done
 }
 
-# Personal-key sealing (compose.ai.yml) mounts this key for the API and the worker only.
-sealed_key() {
-  if [ -e /run/secrets/chat_credential_key ]; then printf chat_credential_key; fi
-}
-
 case "$role" in
   auth)
     DATABASE_URL=$(database_url auth_app db_auth_password)
@@ -68,8 +63,7 @@ case "$role" in
       OPENAI_API_KEY=$(read_secret openai_api_key)
       export OPENAI_API_KEY
     fi
-    stage_secrets local_auth_public_key backend_csrf_secret chat_live_auth_secret objectstore_app_secret_key \
-      "$(sealed_key)"
+    stage_secrets local_auth_public_key backend_csrf_secret chat_live_auth_secret objectstore_app_secret_key
     ;;
   worker)
     DATABASE_URL=$(database_url backend_app db_backend_password)
@@ -79,7 +73,7 @@ case "$role" in
       OPENAI_API_KEY=$(read_secret openai_api_key)
       export OPENAI_API_KEY
     fi
-    stage_secrets objectstore_app_secret_key "$(sealed_key)"
+    stage_secrets objectstore_app_secret_key
     ;;
   rustfs)
     stage_secrets objectstore_root_access_key objectstore_root_secret_key

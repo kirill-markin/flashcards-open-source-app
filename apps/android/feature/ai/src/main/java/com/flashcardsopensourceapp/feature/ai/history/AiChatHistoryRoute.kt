@@ -375,7 +375,7 @@ private fun AiChatHistoryRow(
 
     Column(modifier = Modifier.fillMaxWidth()) {
         ListItem(
-            headlineContent = {
+            content = {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically

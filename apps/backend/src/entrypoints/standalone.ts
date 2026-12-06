@@ -104,9 +104,7 @@ async function main(): Promise<void> {
   validateReportingDatabaseUrl();
   await getDatabaseUrl();
   initializeBackendSentry("backend-api");
-  // The MCP host's card image tool: the same startup check as entrypoints/mcp-node.ts. This process
-  // holds the provider key the worker pays with, so an operator declaration it cannot back is refused.
-  const mcpCardImages = await prepareMcpCardImageStartup({ providerKeyVisible: true });
+  const mcpCardImages = await prepareMcpCardImageStartup();
 
   const apiApp = createApp("/v1");
   const mcpApp = createMcpApp();

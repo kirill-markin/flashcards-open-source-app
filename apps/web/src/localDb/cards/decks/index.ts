@@ -15,7 +15,6 @@ import {
   closeDatabaseAfter,
   closeDatabaseAfterWrite,
   describeIndexedDbError,
-  getFromStore,
   runReadwrite,
   type StoredDeck,
 } from "../../core/database";
@@ -83,8 +82,12 @@ async function iterateDecksByCreatedAtDesc(
   });
 }
 
-export async function loadDeckRecord(database: IDBDatabase, workspaceId: string, deckId: string): Promise<Deck | null> {
-  const deck = await getFromStore<StoredDeck>(database, "decks", [workspaceId, deckId]);
+export async function loadDeckRecord(transaction: IDBTransaction, workspaceId: string, deckId: string): Promise<Deck | null> {
+  const deck = await new Promise<StoredDeck | undefined>((resolve, reject) => {
+    const request = transaction.objectStore("decks").get([workspaceId, deckId]);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(describeIndexedDbError("IndexedDB deck read failed", request.error));
+  });
   if (deck === undefined || deck.deletedAt !== null) {
     return null;
   }
@@ -208,7 +211,7 @@ export async function loadDecksListSnapshot(workspaceId: string): Promise<DecksL
 }
 
 export async function loadDeckById(workspaceId: string, deckId: string): Promise<Deck | null> {
-  return closeDatabaseAfter((database) => loadDeckRecord(database, workspaceId, deckId));
+  return closeDatabaseAfter((database) => loadDeckRecord(database.transaction("decks", "readonly"), workspaceId, deckId));
 }
 
 export async function replaceDecks(workspaceId: string, decks: ReadonlyArray<Deck>): Promise<void> {

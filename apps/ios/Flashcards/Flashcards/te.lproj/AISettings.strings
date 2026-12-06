@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "మద్దతు లేని ఫైల్ రకం";
 "ai.error.attachmentUnsupported.message" = "ఈ ఫైల్ రకానికి AI చాట్‌లో మద్దతు లేదు. ఫైల్‌ను తీసివేయండి లేదా PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC లేదా చిత్రంగా సేవ్ చేసి మళ్లీ ప్రయత్నించండి.";
 "ai.error.limitReached" = "ఈ నెలకు మీ AI పరిమితి పూర్తయింది. ఇది వచ్చే నెల ప్రారంభంలో రీసెట్ అవుతుంది.";
+"ai.error.standaloneGuestChat.unavailable" = "ఈ అతిథి సెషన్‌లో AI చాట్ ఖర్చును ఈ సర్వర్ భరించదు. అతిథి యాక్సెస్ గురించి సర్వర్ నిర్వాహకుడిని అడగండి.";
+"ai.error.standaloneGuestChat.dailyLimit" = "అతిథులు నేటి ఉమ్మడి AI చాట్ కోటాను పూర్తిగా వాడేశారు. UTC ప్రకారం అర్ధరాత్రి తర్వాత మళ్లీ ప్రయత్నించండి.";
+"ai.error.standaloneGuestChat.textOnly" = "ఈ సర్వర్ అతిథులకు సాదా వచన చాట్‌కు మాత్రమే ఖర్చు భరిస్తుంది. జోడింపులను తీసివేసి మళ్లీ ప్రయత్నించండి. చాట్‌లో ఇప్పటికే జోడింపులు ఉంటే, టెక్స్ట్ మాత్రమే ఉన్న కొత్త చాట్‌ను ప్రారంభించండి.";
+"ai.error.standaloneGuestChat.signIn" = "సర్వర్ AI చాట్‌ను వాడటానికి మీరు సైన్ ఇన్ కూడా చేయవచ్చు.";
 "ai.error.summary.couldNotContinue" = "AI ప్రతిస్పందనను కొనసాగించలేకపోయాము";
 "ai.error.summary.invalidResponse" = "చెల్లని AI ప్రతిస్పందన వచ్చింది";
 "ai.error.summary.configuration" = "AI కాన్ఫిగరేషన్ లోపం";
@@ -1086,4 +1090,6 @@
 
 "settings.firstReviewOnboarding.title" = "మొదటి పునశ్చరణ పరిచయం పూర్తయింది";
 "settings.firstReviewOnboarding.note" = "కార్డును పునశ్చరణ చేసేటప్పుడు మార్గదర్శిని మళ్లీ చూడటానికి దీన్ని ఆఫ్ చేయండి.";
+"settings.firstCardAdditionOnboarding.title" = "మొదటి కార్డు సృష్టించే మార్గదర్శిని పూర్తయింది";
+"settings.firstCardAdditionOnboarding.note" = "పునశ్చరణకు కార్డులు లేనప్పుడు మార్గదర్శినిని మళ్లీ చూడటానికి దీన్ని ఆఫ్ చేయండి.";
 "settings.subscription.allowanceReset" = "మీ AI సందేశాల పరిమితి ప్రతి నెల మొదటి రోజు 00:00 UTC సమయానికి రీసెట్ అవుతుంది.";

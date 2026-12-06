@@ -1,12 +1,13 @@
 import {
   CompleteMultipartUploadCommand,
   CopyObjectCommand,
+  HeadObjectCommand,
   ListPartsCommand,
   S3ServiceException,
   type CompletedPart,
+  type HeadObjectCommandOutput,
   type ListPartsCommandOutput,
 } from "@aws-sdk/client-s3";
-import { createHash } from "node:crypto";
 import { addBackendRuntimeBreadcrumb } from "../../../observability/runtime";
 import { HttpError } from "../../../shared/errors";
 import type { MediaAssetObjectMetadata } from "../../types";
@@ -40,6 +41,8 @@ import {
 } from "../proof";
 import {
   CompletedPartsManifestInvalidError,
+  createCompletedPartsManifest,
+  digestCompletedPartsManifest,
   parseCompletedPartsManifest,
   type CompletedPartsManifestPart,
 } from "./completedPartsManifest";
@@ -269,22 +272,10 @@ function toObjectMetadata(response: Readonly<{
 
 async function headObject(
   input: ReconcileMultipartMediaAssetUploadInput,
-  storageKey: string,
-  bucketName: string,
-  dependencies: MediaAssetStorageDependencies,
+  read: () => Promise<HeadObjectCommandOutput>,
 ): Promise<MultipartReconciliationObjectMetadata | null> {
   try {
-    const response = await runS3Operation(
-      input,
-      "head_object",
-      async () => headMediaObjectWithFullObjectChecksum(
-        dependencies,
-        bucketName,
-        storageKey,
-        { expectedSizeBytes: input.sizeBytes },
-        input.signal,
-      ),
-    );
+    const response = await runS3Operation(input, "head_object", read);
     return toObjectMetadata(response);
   } catch (error) {
     input.signal.throwIfAborted();
@@ -303,6 +294,36 @@ async function headObject(
       error.s3Error,
     );
   }
+}
+
+function headObjectWithFullChecksum(
+  input: ReconcileMultipartMediaAssetUploadInput,
+  storageKey: string,
+  bucketName: string,
+  dependencies: MediaAssetStorageDependencies,
+): Promise<MultipartReconciliationObjectMetadata | null> {
+  return headObject(input, () => headMediaObjectWithFullObjectChecksum(
+    dependencies,
+    bucketName,
+    storageKey,
+    { expectedSizeBytes: input.sizeBytes },
+    input.signal,
+  ));
+}
+
+function headStagingObject(
+  input: ReconcileMultipartMediaAssetUploadInput,
+  bucketName: string,
+  dependencies: MediaAssetStorageDependencies,
+): Promise<MultipartReconciliationObjectMetadata | null> {
+  if (dependencies.getMediaAssetsStorageConfigFn().profile !== "rustfs") {
+    return headObjectWithFullChecksum(input, input.stagingStorageKey, bucketName, dependencies);
+  }
+  // RustFS staging bytes are verified later by the lease-renewing conditional GET.
+  return headObject(input, () => dependencies.s3Client.send(
+    new HeadObjectCommand({ Bucket: bucketName, Key: input.stagingStorageKey }),
+    { abortSignal: input.signal },
+  ));
 }
 
 function createObjectInput(
@@ -394,12 +415,7 @@ function assertBlobFullObject(
 export function createMultipartCompletedPartsFingerprint(
   parts: ReadonlyArray<ListedMultipartPart>,
 ): string {
-  const canonicalParts = [...parts]
-    .sort((left, right) => left.partNumber - right.partNumber)
-    .map((part) => [part.partNumber, part.eTag, part.sha256] as const);
-  return createHash("sha256")
-    .update(JSON.stringify(canonicalParts))
-    .digest("hex");
+  return digestCompletedPartsManifest(createCompletedPartsManifest(parts));
 }
 
 function readListedPart(
@@ -466,22 +482,17 @@ async function loadCompletedPartsManifestParts(
   input.signal.throwIfAborted();
   await input.renewLease();
   input.signal.throwIfAborted();
-  const stored = await store.read(input.completedPartsFingerprint);
+  const manifest = await store.read(input.attemptToken, input.leaseToken);
   input.signal.throwIfAborted();
-  if (stored === null) {
+  if (manifest === null) {
     throw createTerminalStorageError(
       "MULTIPART_PARTS_INVALID",
-      "No completed-parts manifest was recorded for this multipart completion fingerprint.",
+      "No completed-parts manifest is available for this multipart reconciliation attempt.",
     );
   }
   try {
-    if (stored.partCount !== input.partCount) {
-      throw new CompletedPartsManifestInvalidError(
-        "Completed-parts manifest part count differs from the durable completion.",
-      );
-    }
     return parseCompletedPartsManifest(
-      stored.manifest,
+      manifest,
       input.completedPartsFingerprint,
       input.partCount,
     );
@@ -632,9 +643,8 @@ async function completeMultipartUpload(
       input.signal.throwIfAborted();
       if (isRecognizedS3Error(error) === false) throw error;
       lastError = error;
-      const observed = await headObject(
+      const observed = await headStagingObject(
         input,
-        input.stagingStorageKey,
         bucketName,
         dependencies,
       );
@@ -666,9 +676,8 @@ async function completeMultipartUpload(
       );
     }
 
-    const observed = await headObject(
+    const observed = await headStagingObject(
       input,
-      input.stagingStorageKey,
       bucketName,
       dependencies,
     );
@@ -834,7 +843,7 @@ async function normalizeStagingObject(
       }
     }
 
-    const observed = await headObject(
+    const observed = await headObjectWithFullChecksum(
       input,
       input.stagingStorageKey,
       bucketName,
@@ -862,7 +871,7 @@ async function promoteStagingObject(
   dependencies: MediaAssetStorageDependencies,
   verifiedStagingETag: string | null,
 ): Promise<void> {
-  let existing = await headObject(
+  let existing = await headObjectWithFullChecksum(
     input,
     input.blobStorageKey,
     bucketName,
@@ -926,7 +935,7 @@ async function promoteStagingObject(
       }
     }
 
-    existing = await headObject(
+    existing = await headObjectWithFullChecksum(
       input,
       input.blobStorageKey,
       bucketName,
@@ -963,7 +972,7 @@ export async function reconcileMultipartMediaAssetUploadWithDependencies(
   }
 
   const bucketName = readBucketName(dependencies);
-  const existingBlob = await headObject(
+  const existingBlob = await headObjectWithFullChecksum(
     input,
     input.blobStorageKey,
     bucketName,
@@ -974,9 +983,8 @@ export async function reconcileMultipartMediaAssetUploadWithDependencies(
     return;
   }
 
-  let staging = await headObject(
+  let staging = await headStagingObject(
     input,
-    input.stagingStorageKey,
     bucketName,
     dependencies,
   );
@@ -997,7 +1005,7 @@ export async function reconcileMultipartMediaAssetUploadWithDependencies(
       input.signal.throwIfAborted();
       if (isNoSuchMultipartUploadError(error) === false) throw error;
 
-      const completedBlob = await headObject(
+      const completedBlob = await headObjectWithFullChecksum(
         input,
         input.blobStorageKey,
         bucketName,
@@ -1008,9 +1016,8 @@ export async function reconcileMultipartMediaAssetUploadWithDependencies(
         return;
       }
 
-      staging = await headObject(
+      staging = await headStagingObject(
         input,
-        input.stagingStorageKey,
         bucketName,
         dependencies,
       );

@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "ಬೆಂಬಲವಿಲ್ಲದ ಫೈಲ್ ಪ್ರಕಾರ";
 "ai.error.attachmentUnsupported.message" = "AI ಚಾಟ್ ಈ ಫೈಲ್ ಪ್ರಕಾರ ಬೆಂಬಲಿಸುವುದಿಲ್ಲ. ಫೈಲ್ ತೆಗೆದುಹಾಕಿ ಅಥವಾ PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC ಅಥವಾ ಚಿತ್ರವಾಗಿ ಉಳಿಸಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.";
 "ai.error.limitReached" = "ಈ ತಿಂಗಳ ನಿಮ್ಮ AI ಮಿತಿ ಮುಗಿದಿದೆ. ಮುಂದಿನ ತಿಂಗಳ ಆರಂಭದಲ್ಲಿ ಇದನ್ನು ಮರುಹೊಂದಿಸಲಾಗುತ್ತದೆ.";
+"ai.error.standaloneGuestChat.unavailable" = "ಈ ಅತಿಥಿ ಸೆಷನ್‌ಗೆ ಈ ಸರ್ವರ್ AI ಚಾಟ್‌ನ ವೆಚ್ಚವನ್ನು ಭರಿಸುವುದಿಲ್ಲ. ಅತಿಥಿ ಪ್ರವೇಶದ ಕುರಿತು ಸರ್ವರ್ ನಿರ್ವಾಹಕರನ್ನು ಕೇಳಿ.";
+"ai.error.standaloneGuestChat.dailyLimit" = "ಇಂದಿನ ಹಂಚಿಕೆಯ AI ಚಾಟ್ ಮಿತಿಯನ್ನು ಅತಿಥಿಗಳು ಮುಗಿಸಿದ್ದಾರೆ. UTC ಮಧ್ಯರಾತ್ರಿಯ ಬಳಿಕ ಮತ್ತೊಮ್ಮೆ ಪ್ರಯತ್ನಿಸಿ.";
+"ai.error.standaloneGuestChat.textOnly" = "ಈ ಸರ್ವರ್ ಅತಿಥಿಗಳಿಗೆ ಸರಳ ಪಠ್ಯ ಚಾಟ್‌ಗೆ ಮಾತ್ರ ಹಣ ನೀಡುತ್ತದೆ. ಲಗತ್ತುಗಳನ್ನು ತೆಗೆದು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ. ಚಾಟ್‌ನಲ್ಲಿ ಈಗಾಗಲೇ ಲಗತ್ತುಗಳಿದ್ದರೆ, ಪಠ್ಯ ಮಾತ್ರವಿರುವ ಹೊಸ ಚಾಟ್ ಆರಂಭಿಸಿ.";
+"ai.error.standaloneGuestChat.signIn" = "ಸರ್ವರ್‌ನ AI ಚಾಟ್ ಬಳಸಲು ನೀವು ಸೈನ್ ಇನ್ ಕೂಡ ಮಾಡಬಹುದು.";
 "ai.error.summary.couldNotContinue" = "AI ಉತ್ತರ ಮುಂದುವರಿಸಲಾಗಲಿಲ್ಲ";
 "ai.error.summary.invalidResponse" = "ಅಮಾನ್ಯ AI ಉತ್ತರ ಸ್ವೀಕರಿಸಲಾಗಿದೆ";
 "ai.error.summary.configuration" = "AI ಸಂರಚನಾ ದೋಷ";
@@ -1086,4 +1090,6 @@
 
 "settings.firstReviewOnboarding.title" = "ಮೊದಲ ಮರುಅಭ್ಯಾಸದ ಪರಿಚಯ ಪೂರ್ಣಗೊಂಡಿದೆ";
 "settings.firstReviewOnboarding.note" = "ಕಾರ್ಡ್ ಮರುಅಭ್ಯಾಸ ಮಾಡುವಾಗ ಮಾರ್ಗದರ್ಶಿಯನ್ನು ಮತ್ತೆ ನೋಡಲು ಇದನ್ನು ಆಫ್ ಮಾಡಿ.";
+"settings.firstCardAdditionOnboarding.title" = "ಮೊದಲ ಕಾರ್ಡ್ ರಚನೆಯ ಮಾರ್ಗದರ್ಶಿ ಪೂರ್ಣಗೊಂಡಿದೆ";
+"settings.firstCardAdditionOnboarding.note" = "ಪುನರಾವರ್ತಿಸಲು ಯಾವುದೇ ಕಾರ್ಡ್ ಬಾಕಿ ಇಲ್ಲದಾಗ ಮಾರ್ಗದರ್ಶಿಯನ್ನು ಮತ್ತೆ ನೋಡಲು ಇದನ್ನು ಆಫ್ ಮಾಡಿ.";
 "settings.subscription.allowanceReset" = "ನಿಮ್ಮ AI ಸಂದೇಶಗಳ ಮಿತಿ ಪ್ರತಿ ತಿಂಗಳ ಮೊದಲ ದಿನ 00:00 UTC ಸಮಯಕ್ಕೆ ಮರುಹೊಂದಿಸಲಾಗುತ್ತದೆ.";

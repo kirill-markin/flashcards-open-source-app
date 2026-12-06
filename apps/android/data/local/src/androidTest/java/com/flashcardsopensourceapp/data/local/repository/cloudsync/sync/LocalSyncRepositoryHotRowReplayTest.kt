@@ -240,12 +240,13 @@ class LocalSyncRepositoryHotRowReplayTest {
             val sqlite = database.openHelper.writableDatabase
             sqlite.execSQL("ALTER TABLE cards DROP COLUMN status")
             sqlite.execSQL("ALTER TABLE cards DROP COLUMN lastSyncedOperationId")
+            sqlite.execSQL("DROP TABLE card_addition_guide_refresh")
             sqlite.version = 32
         }
         database.close()
 
         environment = openEnvironment()
-        assertEquals(33, environment.database.openHelper.writableDatabase.version)
+        assertEquals(34, environment.database.openHelper.writableDatabase.version)
         assertEquals(installationId, environment.cloudPreferencesStore.currentCloudSettings().installationId)
         assertEquals(dirtyCard, environment.database.cardDao().loadCard(dirtyCard.cardId))
         assertEquals(legacyOutbox, environment.database.outboxDao().loadAllOutboxEntries(workspaceId))

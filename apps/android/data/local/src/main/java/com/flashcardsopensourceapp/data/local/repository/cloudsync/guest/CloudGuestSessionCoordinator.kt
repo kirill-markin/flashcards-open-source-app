@@ -1,6 +1,7 @@
 package com.flashcardsopensourceapp.data.local.repository.cloudsync.guest
 
 import com.flashcardsopensourceapp.data.local.ai.store.GuestAiSessionStore
+import com.flashcardsopensourceapp.data.local.ai.store.PendingOfflineGuestActivation
 import com.flashcardsopensourceapp.data.local.bootstrap.ensureLocalWorkspaceShell
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
@@ -10,16 +11,21 @@ import com.flashcardsopensourceapp.data.local.cloud.sync.SyncLocalStore
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceEntity
 import com.flashcardsopensourceapp.data.local.model.ai.StoredGuestAiSession
+import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudSignInReauthenticationRequiredException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryReason
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryRequiredException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryState
+import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudAccountDeletedException
+import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudSourceRecoveryRequiredException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeDestinationUnavailableException
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeMode
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.media.ReviewMediaAssetFile
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfiguration
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfigurationMode
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
+import com.flashcardsopensourceapp.data.local.model.cloud.isSameCloudService
 import com.flashcardsopensourceapp.data.local.network.isLikelyTransientNetworkIoException
 import com.flashcardsopensourceapp.data.local.network.isRetryableHttpStatusCode
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.account.CloudIdentityResetCoordinator
@@ -81,7 +87,6 @@ class CloudGuestSessionCoordinator(
         resetCoordinator = resetCoordinator,
         guestSessionStore = guestSessionStore
     )
-
     suspend fun reconcilePersistedCloudStateForStartup() {
         operationCoordinator.runExclusive {
             reconcilePersistedCloudStateLocked(
@@ -98,6 +103,125 @@ class CloudGuestSessionCoordinator(
         return EnsuredGuestCloudSession(
             workspaceId = restoredSession.session.workspaceId
         )
+    }
+
+    internal suspend fun activateOfflineGuestForSignIn(
+        configuration: CloudServiceConfiguration,
+        interruptedCloudGuest: StoredGuestAiSession? = null,
+        beforeActivation: suspend (StoredGuestAiSession) -> Unit
+    ): StoredGuestAiSession? {
+        operationCoordinator.requireExclusiveOperation("Offline guest sign-in")
+        val settings = preferencesStore.currentCloudSettings()
+        val workspaceId = settings.activeWorkspaceId ?: return null
+        if (settings.cloudState != CloudAccountState.DISCONNECTED || settings.linkedUserId != null ||
+            settings.linkedWorkspaceId != null || preferencesStore.loadCloudCredentialRecoveryState() != null ||
+            database.workspaceDao().loadWorkspaceById(workspaceId) == null ||
+            (interruptedCloudGuest == null && !preferencesStore.hasOfflineCardAdditionGuideEvidence(workspaceId)) ||
+            withContext(Dispatchers.IO) { preferencesStore.loadCredentials() != null }
+        ) return null
+
+        fun requireCurrentInstallation() {
+            check(preferencesStore.currentCloudSettings() == settings &&
+                preferencesStore.currentServerConfiguration() == configuration &&
+                preferencesStore.loadCloudCredentialRecoveryState() == null
+            ) { "Local guest or server changed while preparing sign-in." }
+        }
+        requireCurrentInstallation()
+        // Guest /me can advertise support before the verified bearer can provision a new account.
+        val guest = interruptedCloudGuest ?: creationCoordinator.loadOrCreateGuestCloudSession(
+            configuration = configuration,
+            isAnalyticsOnly = true
+        )
+        check(guest.isAnalyticsOnly == (interruptedCloudGuest == null) && isSameCloudService(
+            guest.configurationMode, guest.apiBaseUrl, configuration.mode, configuration.apiBaseUrl
+        )) { "Offline sign-in requires the original guest session for this server." }
+        val account = remoteService.fetchCloudAccount(
+            apiBaseUrl = configuration.apiBaseUrl,
+            authorizationHeader = "Guest ${guest.guestToken}"
+        )
+        requireCurrentInstallation()
+        check(account.userId == guest.userId && account.workspaces.any { it.workspaceId == guest.workspaceId }) {
+            "Guest account or workspace did not match the stored session while preparing sign-in."
+        }
+        if (guest.isAnalyticsOnly && account.preferences.firstCardAdditionOnboardingReset == null) return null
+
+        val probe = loadRequiredGuestBootstrapProbe(guest, settings.installationId)
+        requireCurrentInstallation()
+        check(probe.remoteIsEmpty || workspaceId == guest.workspaceId) {
+            "The guest workspace already contains cloud data. Local cards could not be moved for sign-in."
+        }
+        val source = checkNotNull(database.workspaceDao().loadWorkspaces().singleOrNull()?.takeIf {
+            it.workspaceId == workspaceId
+        }) { "Offline sign-in requires exactly one local workspace." }
+        val activation = PendingOfflineGuestActivation(
+            installationId = settings.installationId,
+            configuration = configuration,
+            sourceWorkspaceId = workspaceId,
+            guestUserId = guest.userId,
+            guestWorkspaceId = guest.workspaceId
+        )
+        val cloudOwnedSession = guest.copy(isAnalyticsOnly = false)
+        return withContext(NonCancellable) {
+            migrateAndPersistGuestCloudLink(cloudOwnedSession, settings, source, probe.remoteIsEmpty) {
+                requireCurrentInstallation()
+                beforeActivation(guest)
+                withContext(Dispatchers.IO) { guestSessionStore.savePendingOfflineActivation(activation) }
+            }
+            withContext(Dispatchers.IO) { guestSessionStore.clearPendingOfflineActivation() }
+            cloudOwnedSession
+        }
+    }
+
+    internal suspend fun resumeOfflineGuestActivation() {
+        operationCoordinator.requireExclusiveOperation("Offline guest sign-in recovery")
+        val settings = preferencesStore.currentCloudSettings()
+        val configuration = preferencesStore.currentServerConfiguration()
+        if (preferencesStore.loadCloudCredentialRecoveryState() != null ||
+            (settings.cloudState != CloudAccountState.DISCONNECTED && settings.cloudState != CloudAccountState.GUEST)
+        ) return
+
+        val activation = withContext(Dispatchers.IO) { guestSessionStore.loadPendingOfflineActivation() } ?: return
+        if (activation.installationId != settings.installationId || activation.configuration != configuration) return
+        val guestWorkspaceId = activation.guestWorkspaceId
+        val isDisconnectedSource = settings.cloudState == CloudAccountState.DISCONNECTED &&
+            settings.linkedUserId == null && settings.linkedWorkspaceId == null &&
+            (settings.activeWorkspaceId == activation.sourceWorkspaceId || settings.activeWorkspaceId == guestWorkspaceId)
+        val isCommittedGuest = settings.cloudState == CloudAccountState.GUEST &&
+            settings.linkedUserId == activation.guestUserId && settings.linkedWorkspaceId == guestWorkspaceId &&
+            settings.activeWorkspaceId == guestWorkspaceId
+        if (!isDisconnectedSource && !isCommittedGuest) return
+
+        val guest = withContext(Dispatchers.IO) {
+            check(preferencesStore.loadCredentials() == null) {
+                "A registered credential cannot resume an offline guest activation."
+            }
+            guestSessionStore.loadSession(guestWorkspaceId, configuration)
+                ?: guestSessionStore.loadSession(null, configuration)
+        }
+        check(guest?.userId == activation.guestUserId && guest.workspaceId == guestWorkspaceId) {
+            "The verified guest credential for offline sign-in is unavailable."
+        }
+        withContext(NonCancellable) {
+            val workspace = database.workspaceDao().loadWorkspaces().singleOrNull()
+            val cloudOwnedSession = guest.copy(isAnalyticsOnly = false)
+            when {
+                workspace?.workspaceId == guestWorkspaceId -> {
+                    if (isCommittedGuest) {
+                        // Room may have committed GUEST before the separate guide-owner write.
+                        preferencesStore.hydrateCloudSettingsFromDatabase()
+                    } else {
+                        persistGuestCloudLink(cloudOwnedSession, activation.sourceWorkspaceId)
+                    }
+                }
+                workspace?.workspaceId == activation.sourceWorkspaceId &&
+                    settings.activeWorkspaceId == activation.sourceWorkspaceId && isDisconnectedSource -> {
+                    // A different target could only be recorded after the empty-workspace probe.
+                    migrateAndPersistGuestCloudLink(cloudOwnedSession, settings, workspace, remoteWorkspaceIsEmpty = true) {}
+                }
+                else -> error("The local workspace changed during offline guest sign-in.")
+            }
+            withContext(Dispatchers.IO) { guestSessionStore.clearPendingOfflineActivation() }
+        }
     }
 
     /**
@@ -132,7 +256,9 @@ class CloudGuestSessionCoordinator(
     }
 
     internal suspend fun loadWorkspaceGuestSession(workspaceId: String): StoredGuestAiSession? = withContext(Dispatchers.IO) {
-        if (preferencesStore.loadCloudCredentialRecoveryState() != null) {
+        if (preferencesStore.loadCloudCredentialRecoveryState() != null ||
+            preferencesStore.shouldPauseGuestNetwork()
+        ) {
             return@withContext null
         }
         guestSessionStore.loadSession(
@@ -168,6 +294,14 @@ class CloudGuestSessionCoordinator(
     private suspend fun reconcilePersistedCloudStateLocked(
         finishGuestCloudLink: GuestCloudLinkFinisher
     ): CloudIdentityReconciliationResult {
+        if (preferencesStore.isGuestUpgradePreparationPending()) {
+            return CloudIdentityReconciliationResult(
+                cloudSettings = preferencesStore.currentCloudSettings(),
+                restoredGuestSession = null,
+                guestRestoreRequiresSync = false,
+                didRunSync = false
+            )
+        }
         val activeRecoveryState = preferencesStore.loadCloudCredentialRecoveryState()
         if (activeRecoveryState == null || activeRecoveryState.isPendingGuestUpgradeRecovery()) {
             val recoveredGuestUpgrade: CloudWorkspaceSummary? = try {
@@ -177,14 +311,33 @@ class CloudGuestSessionCoordinator(
                     remoteService = remoteService,
                     syncLocalStore = syncLocalStore,
                     guestSessionStore = guestSessionStore,
+                    resetCoordinator = resetCoordinator,
                     appVersion = appVersion,
                     onGuestCompletionStarted = {},
                     onGuestCompletionFinished = {}
                 )
             } catch (_: CloudGuestUpgradeDestinationUnavailableException) {
                 null
+            } catch (_: BoundCloudSourceRecoveryRequiredException) {
+                null
+            } catch (_: BoundCloudSignInReauthenticationRequiredException) {
+                null
+            } catch (_: BoundWorkspaceNetworkUnavailableException) {
+                null
+            } catch (_: BoundCloudAccountDeletedException) {
+                return CloudIdentityReconciliationResult(
+                    cloudSettings = preferencesStore.currentCloudSettings(),
+                    restoredGuestSession = null,
+                    guestRestoreRequiresSync = false,
+                    didRunSync = false
+                )
             }
-            if (recoveredGuestUpgrade != null) {
+            val awaitingSignIn = withContext(Dispatchers.IO) {
+                preferencesStore.loadPendingGuestUpgrade()?.let {
+                    it.requiresReauthentication || it.boundCloudLink != null
+                } == true
+            }
+            if (recoveredGuestUpgrade != null || awaitingSignIn) {
                 return CloudIdentityReconciliationResult(
                     cloudSettings = preferencesStore.currentCloudSettings(),
                     restoredGuestSession = null,
@@ -198,6 +351,7 @@ class CloudGuestSessionCoordinator(
             return result
         }
 
+        resumeOfflineGuestActivation()
         var currentCloudSettings = preferencesStore.currentCloudSettings()
         if (hasInvalidActiveWorkspaceId(cloudSettings = currentCloudSettings)) {
             normalizeActiveWorkspaceIdToLocalShell()
@@ -308,6 +462,16 @@ class CloudGuestSessionCoordinator(
         val activeRecoveryState = preferencesStore.loadCloudCredentialRecoveryState()
         if (activeRecoveryState != null) {
             throw CloudCredentialRecoveryRequiredException(recoveryState = activeRecoveryState)
+        }
+
+        withContext(Dispatchers.IO) { preferencesStore.loadGuestUpgradePreparation() }?.let { preparation ->
+            check(preparation.account?.mode == CloudGuestUpgradeMode.MERGE_REQUIRED &&
+                preparation.sourceWorkspaceId == preparation.guestSession.workspaceId &&
+                (workspaceId == null || workspaceId == preparation.sourceWorkspaceId)) {
+                "Finish the pending account sign-in before using cloud features."
+            }
+            requireGuestUpgradePreparationSource(preparation, database, preferencesStore, guestSessionStore)
+            return GuestCloudSessionRestoreResult(session = preparation.guestSession, shouldSync = false)
         }
 
         if (reconciliation.cloudSettings.cloudState == CloudAccountState.GUEST) {
@@ -512,13 +676,7 @@ class CloudGuestSessionCoordinator(
             currentCloudSettings.linkedWorkspaceId == session.workspaceId &&
             currentCloudSettings.activeWorkspaceId == session.workspaceId
         if (isAlreadyGuestLinked) {
-            withContext(Dispatchers.IO) {
-                guestSessionStore.saveSession(
-                    localWorkspaceId = cloudOwnedSession.workspaceId,
-                    session = cloudOwnedSession
-                )
-            }
-            markGuestCloudState(session = cloudOwnedSession)
+            persistGuestCloudLink(cloudOwnedSession, sourceWorkspaceId = null)
             return false
         }
 
@@ -526,6 +684,22 @@ class CloudGuestSessionCoordinator(
             session,
             currentCloudSettings.installationId
         )
+        return migrateAndPersistGuestCloudLink(
+            session = cloudOwnedSession,
+            currentCloudSettings = currentCloudSettings,
+            currentWorkspace = currentWorkspace,
+            remoteWorkspaceIsEmpty = bootstrapProbe.remoteIsEmpty,
+            beforeWorkspaceMigration = {}
+        )
+    }
+
+    private suspend fun migrateAndPersistGuestCloudLink(
+        session: StoredGuestAiSession,
+        currentCloudSettings: CloudSettings,
+        currentWorkspace: WorkspaceEntity?,
+        remoteWorkspaceIsEmpty: Boolean,
+        beforeWorkspaceMigration: suspend () -> Unit
+    ): Boolean {
         val workspaceSummary = guestWorkspaceSummary(
             currentWorkspaceId = currentWorkspace?.workspaceId,
             currentWorkspaceName = currentWorkspace?.name,
@@ -539,7 +713,7 @@ class CloudGuestSessionCoordinator(
                 database = database,
                 preferencesStore = preferencesStore
             )
-            if (bootstrapProbe.remoteIsEmpty && sourceWorkspace != null &&
+            if (remoteWorkspaceIsEmpty && sourceWorkspace != null &&
                 sourceWorkspace.workspaceId != session.workspaceId
             ) {
                 preserveReferencedWorkspaceMediaAssets(
@@ -549,9 +723,10 @@ class CloudGuestSessionCoordinator(
                     loadReviewMediaAssetFile = loadReviewMediaAssetFile
                 )
             }
+            beforeWorkspaceMigration()
             val resultingWorkspace = syncLocalStore.migrateLocalShellToLinkedWorkspace(
                 workspace = workspaceSummary,
-                remoteWorkspaceIsEmpty = bootstrapProbe.remoteIsEmpty
+                remoteWorkspaceIsEmpty = remoteWorkspaceIsEmpty
             )
             require(resultingWorkspace.workspaceId == session.workspaceId) {
                 "Guest workspace restore produced an unexpected local workspace. " +
@@ -560,7 +735,7 @@ class CloudGuestSessionCoordinator(
             if (
                 currentCloudSettings.cloudState == CloudAccountState.DISCONNECTED &&
                 currentCloudSettings.linkedUserId == null &&
-                bootstrapProbe.remoteIsEmpty && sourceWorkspace != null &&
+                remoteWorkspaceIsEmpty && sourceWorkspace != null &&
                 sourceWorkspace.workspaceId != resultingWorkspace.workspaceId
             ) {
                 lastLocalGuestWorkspaceMigration = LocalGuestWorkspaceMigration(
@@ -569,20 +744,19 @@ class CloudGuestSessionCoordinator(
                     guestUserId = session.userId
                 )
             }
-            withContext(Dispatchers.IO) {
-                guestSessionStore.saveSession(
-                    localWorkspaceId = cloudOwnedSession.workspaceId,
-                    session = cloudOwnedSession
-                )
-            }
-            if (currentWorkspace?.workspaceId != null && currentWorkspace.workspaceId != session.workspaceId) {
-                withContext(Dispatchers.IO) {
-                    guestSessionStore.clearSession(localWorkspaceId = currentWorkspace.workspaceId)
-                }
-            }
-            markGuestCloudState(session = cloudOwnedSession)
-            bootstrapProbe.remoteIsEmpty.not()
+            persistGuestCloudLink(session, currentWorkspace?.workspaceId)
+            !remoteWorkspaceIsEmpty
         }
+    }
+
+    private suspend fun persistGuestCloudLink(session: StoredGuestAiSession, sourceWorkspaceId: String?) {
+        withContext(Dispatchers.IO) {
+            guestSessionStore.saveSession(localWorkspaceId = session.workspaceId, session = session)
+            if (sourceWorkspaceId != null && sourceWorkspaceId != session.workspaceId) {
+                guestSessionStore.clearSession(localWorkspaceId = sourceWorkspaceId)
+            }
+        }
+        markGuestCloudState(session = session)
     }
 
     private fun isCloudAuthorizationError(error: Exception): Boolean {

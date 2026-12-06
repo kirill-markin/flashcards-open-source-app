@@ -10,7 +10,7 @@ func makeReviewDueBadgeLabel(dueCount: Int) -> String? {
 
 struct WorkspaceReviewDueState: Equatable, Sendable {
     let workspaceId: String
-    let localReadVersion: Int
+    let reviewDueSourceVersion: Int
     let count: Int
     let countedThrough: Date
     let nextDueAt: Date?
@@ -64,12 +64,18 @@ extension FlashcardsStore {
         }
         do {
             let filter = self.selectedReviewFilter
-            let localReadVersion = self.localReadVersion
+            let reviewDueSourceVersion = self.reviewDueSourceVersion
             let reviewScheduleVersion = self.reviewScheduleVersion
             let resolvedReviewQuery = try database.loadResolvedReviewQuery(
                 workspaceId: workspaceId,
                 reviewFilter: filter
             )
+            guard isMissingDeckReviewFilterFallback(
+                requestedReviewFilter: filter,
+                resolvedReviewFilter: resolvedReviewQuery.reviewFilter
+            ) == false else {
+                return
+            }
             let nextDueAt = try await loadNextReviewDueAtInBackground(
                 databaseURL: database.databaseURL,
                 workspaceId: workspaceId,
@@ -79,7 +85,7 @@ extension FlashcardsStore {
             try Task.checkCancellation()
             guard self.workspace?.workspaceId == workspaceId,
                   self.selectedReviewFilter == filter,
-                  self.localReadVersion == localReadVersion,
+                  self.reviewDueSourceVersion == reviewDueSourceVersion,
                   self.appliedReviewDueCutoff == cutoff,
                   self.appliedReviewLoadState == .settled,
                   self.isReviewHeadLoading == false, self.isReviewCountsLoading == false,
@@ -110,11 +116,12 @@ extension FlashcardsStore {
         return true
     }
 
-    func applyWorkspaceReviewDueRating(previousCard: Card, ratedCard: Card, localReadVersion: Int) {
+    func applyWorkspaceReviewDueRating(previousCard: Card, ratedCard: Card, reviewDueSourceVersion: Int) {
         guard let cached = self.workspaceReviewDue,
               cached.workspaceId == self.workspace?.workspaceId,
               cached.workspaceId == ratedCard.workspaceId,
-              cached.localReadVersion == localReadVersion, self.localReadVersion == localReadVersion else {
+              cached.reviewDueSourceVersion == reviewDueSourceVersion,
+              self.reviewDueSourceVersion == reviewDueSourceVersion else {
             return
         }
 
@@ -126,7 +133,7 @@ extension FlashcardsStore {
         } ?? cached.nextDueAt
         self.workspaceReviewDue = WorkspaceReviewDueState(
             workspaceId: cached.workspaceId,
-            localReadVersion: cached.localReadVersion,
+            reviewDueSourceVersion: cached.reviewDueSourceVersion,
             count: cached.count + (ratedEligibility.isCounted ? 1 : 0) - (previousEligibility.isCounted ? 1 : 0),
             countedThrough: cached.countedThrough,
             nextDueAt: nextDueAt
@@ -137,18 +144,18 @@ extension FlashcardsStore {
         guard let databaseURL = self.localDatabaseURL, let workspaceId = self.workspace?.workspaceId else {
             return
         }
-        let localReadVersion = self.localReadVersion
+        let reviewDueSourceVersion = self.reviewDueSourceVersion
         let ratingVersion = self.workspaceReviewDueRatingVersion
         do {
             while self.workspace?.workspaceId == workspaceId,
-                  self.localReadVersion == localReadVersion,
+                  self.reviewDueSourceVersion == reviewDueSourceVersion,
                   self.workspaceReviewDueRatingVersion == ratingVersion,
                   self.workspaceReviewDueRatingSavesInFlight == 0 {
                 try Task.checkCancellation()
                 let now = Date()
                 let cached = self.workspaceReviewDue
                 let previous = cached.flatMap { state in
-                    state.workspaceId == workspaceId && state.localReadVersion == localReadVersion
+                    state.workspaceId == workspaceId && state.reviewDueSourceVersion == reviewDueSourceVersion
                         && state.countedThrough <= now ? state : nil
                 }
                 if let previous {
@@ -169,7 +176,7 @@ extension FlashcardsStore {
                 // SQLite can see a rating before the store patches its cached count.
                 try Task.checkCancellation()
                 guard self.workspace?.workspaceId == workspaceId,
-                      self.localReadVersion == localReadVersion,
+                      self.reviewDueSourceVersion == reviewDueSourceVersion,
                       self.workspaceReviewDueRatingVersion == ratingVersion,
                       self.workspaceReviewDueRatingSavesInFlight == 0 else {
                     return
@@ -179,7 +186,7 @@ extension FlashcardsStore {
                 }
                 self.workspaceReviewDue = WorkspaceReviewDueState(
                     workspaceId: workspaceId,
-                    localReadVersion: localReadVersion,
+                    reviewDueSourceVersion: reviewDueSourceVersion,
                     count: snapshot.dueCount,
                     countedThrough: now,
                     nextDueAt: snapshot.nextDueAt

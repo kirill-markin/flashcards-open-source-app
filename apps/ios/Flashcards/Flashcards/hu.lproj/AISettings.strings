@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "Nem támogatott fájltípus";
 "ai.error.attachmentUnsupported.message" = "Az AI-csevegés nem támogatja ezt a fájltípust. Távolítsd el, vagy mentsd PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC formátumban vagy képként, majd próbáld újra.";
 "ai.error.limitReached" = "Elhasználtad az AI-korlátodat erre a hónapra. A következő hónap elején áll vissza.";
+"ai.error.standaloneGuestChat.unavailable" = "A szerver ezt a vendégmunkamenetet nem finanszírozza AI-csevegéshez. A vendéghozzáférésről kérdezd a szerver üzemeltetőjét.";
+"ai.error.standaloneGuestChat.dailyLimit" = "A vendégek felhasználták az AI-csevegés mai közös keretét. Próbálkozz újra az UTC szerinti éjfél után.";
+"ai.error.standaloneGuestChat.textOnly" = "A szerver a vendégeknek csak szöveges csevegést finanszíroz. Távolítsd el a mellékleteket, és próbáld újra. Ha a csevegésben már vannak mellékletek, kezdj új, csak szöveges csevegést.";
+"ai.error.standaloneGuestChat.signIn" = "Be is jelentkezhetsz a szerver AI-csevegésének használatához.";
 "ai.error.summary.couldNotContinue" = "Nem sikerült folytatni az AI válaszát";
 "ai.error.summary.invalidResponse" = "Érvénytelen AI-válasz érkezett";
 "ai.error.summary.configuration" = "AI-konfigurációs hiba";
@@ -1086,4 +1090,6 @@
 
 "settings.firstReviewOnboarding.title" = "Az első ismétlés útmutatója befejezve";
 "settings.firstReviewOnboarding.note" = "Kapcsold ki, ha egy kártya ismétlésekor újra látni szeretnéd az útmutatót.";
+"settings.firstCardAdditionOnboarding.title" = "Az első kártya létrehozási útmutatója befejezve";
+"settings.firstCardAdditionOnboarding.note" = "Kapcsold ki, hogy újra megjelenjen az útmutató, amikor nincs esedékes kártya.";
 "settings.subscription.allowanceReset" = "Az AI-üzenetkereted minden hónap első napján 00:00 UTC-kor újul meg.";

@@ -13,8 +13,8 @@
 # Then: copy .env and secrets/ (the same signing key and credentials, so sessions, API keys and media
 # stay valid); `create` only postgres and objectstore; require both new volumes to hold no files;
 # load the object-store archive and compare every file's SHA-256 with the backup; start postgres
-# alone, require a pristine cluster, restore roles and the dump, and compare row counts. No consumer
-# (gateway, auth, backend, worker, ...) is started unless --start is given AND every check passed.
+# alone, require a pristine cluster, restore roles and the dump, and compare row counts. Settle
+# restored chat runs before handoff or startup. Consumer services start only with --start.
 # --start also requires --gateway-port and --gateway-http-port, both different from the source's HTTPS
 # and HTTP ports, and a restored .env that passes setup.sh --check; it is refused together with
 # --allow-source-project-name (recovery under the source name is started by hand after review).
@@ -85,12 +85,10 @@ for file in SHA256SUMS "${BACKUP_FILES[@]}"; do
   [[ "$(stat -c %u "$path")" == "$(id -u)" ]] || die "${file} is not owned by you"
   (((8#$(stat -c %a "$path") & 8#077) == 0)) || die "${file} is readable or writable by others; backups are 0600"
 done
-# SHA256SUMS must name every data file exactly once and nothing else.
-sums_names="$(sed -nE 's/^[0-9a-f]{64}  ([A-Za-z0-9._-]+)$/\1/p' "${BACKUP_DIR}/SHA256SUMS" | LC_ALL=C sort)"
-[[ "$(wc -l < "${BACKUP_DIR}/SHA256SUMS")" == "${#BACKUP_FILES[@]}" \
-  && "$sums_names" == "$(printf '%s\n' "${BACKUP_FILES[@]}" | LC_ALL=C sort)" ]] \
-  || die "SHA256SUMS does not list exactly the backup files"
-(cd "$BACKUP_DIR" && sha256sum --quiet --strict -c SHA256SUMS) || die "checksum verification failed"
+SOURCE_BACKUP_DIR="$BACKUP_DIR"
+snapshot_restore_backup "$SOURCE_BACKUP_DIR" SHA256SUMS "${BACKUP_FILES[@]}"
+BACKUP_DIR="$NB_RESTORE_BACKUP"
+verify_backup_checksums "$BACKUP_DIR" "${BACKUP_FILES[@]}"
 
 MANIFEST="${BACKUP_DIR}/manifest.env"
 [[ "$(env_get "$MANIFEST" format)" == "$BACKUP_FORMAT" ]] || die "unsupported backup format (expected ${BACKUP_FORMAT})"
@@ -130,28 +128,18 @@ parent="$(dirname "$INSTANCE_DIR")"
 require_private_dir "$parent"
 parent_real="$(cd "$parent" && pwd -P)"
 case "${parent_real}/" in
-  "${REPO_ROOT}/"* | "${BACKUP_DIR}/"*) die "the instance directory must be outside the source checkout and the backup" ;;
+  "${REPO_ROOT}/"* | "${SOURCE_BACKUP_DIR}/"*) die "the instance directory must be outside the source checkout and the backup" ;;
 esac
-# Every listing is captured first, so a failing Docker call aborts instead of reading as "none".
-label="label=com.docker.compose.project=${PROJECT}"
-found="$(D ps -aq --filter "$label")"
-[[ -z "$found" ]] || die "project ${PROJECT} already has containers"
-found="$(D volume ls -q --filter "$label")"
-[[ -z "$found" ]] || die "project ${PROJECT} already has volumes"
-found="$(D network ls -q --filter "$label")"
-[[ -z "$found" ]] || die "project ${PROJECT} already has networks"
-all_volumes="$(D volume ls -q)"
-for volume in pgdata objectdata; do
-  if grep -qxF "${PROJECT}_${volume}" <<<"$all_volumes"; then die "volume ${PROJECT}_${volume} already exists"; fi
-done
-all_networks="$(D network ls --format '{{.Name}}')"
-for network in "${!NB_NETWORK_INTERNAL[@]}"; do
-  if grep -qxF "${PROJECT}_${network}" <<<"$all_networks"; then die "network ${PROJECT}_${network} already exists"; fi
-done
+nb_lock_project D "$PROJECT" restore
+trap 'finish_restore "$?" true' EXIT
+nb_guard_restore D "$PROJECT" "$INSTANCE_DIR" restore
+require_empty_project D "$PROJECT" "${!NB_NETWORK_INTERNAL[@]}"
 
 # --- Instance directory ---------------------------------------------------------------------------
 echo "Creating ${INSTANCE_DIR}"
 mkdir -m 0700 "$INSTANCE_DIR"
+RESTORE_MARKER="${INSTANCE_DIR}/.restore-incomplete"
+: > "$RESTORE_MARKER"
 tar -C "$INSTANCE_DIR" --no-same-owner -xpf "${BACKUP_DIR}/instance.tar"
 ENV_FILE="${INSTANCE_DIR}/.env"
 set_env() {
@@ -181,6 +169,7 @@ if [[ "$START" == true && "$NB_CONFIG_FILES" != *"/compose.gateway-bind.yml"* ]]
   die "internal: the restored gateway would publish the default ports"
 fi
 nb_check_binding
+nb_create_restore_gate D "$PROJECT" "$INSTANCE_DIR"
 
 # --- Volumes: new and empty -------------------------------------------------------------------------
 echo "Creating project ${PROJECT} data services (not started)"
@@ -214,24 +203,25 @@ echo "Object-store files match the backup ($(wc -l < "${BACKUP_DIR}/objectstore.
 echo "Restoring PostgreSQL"
 C start postgres
 wait_containers running 120 "$pg_container" || die "postgres did not become healthy"
-fresh="$(pg_query "$FRESH_DB_SQL")"
+fresh="$(pg_query C "$FRESH_DB_SQL")"
 [[ "$fresh" == "0|0|0|0" ]] || die "the new cluster is not pristine (schemas|public tables|roles|databases = ${fresh})"
 # The bootstrap owner already exists in the fresh cluster; every other role comes from the backup.
 grep -vx 'CREATE ROLE flashcards_owner;' "${BACKUP_DIR}/roles.sql" \
-  | pg_exec psql -h 127.0.0.1 -U flashcards_owner -d postgres -v ON_ERROR_STOP=1 -q
-pg_exec pg_restore -h 127.0.0.1 -U flashcards_owner -d flashcards --exit-on-error --single-transaction \
+  | pg_exec C psql -h 127.0.0.1 -U flashcards_owner -d postgres -v ON_ERROR_STOP=1 -q
+pg_exec C pg_restore -h 127.0.0.1 -U flashcards_owner -d flashcards --exit-on-error --single-transaction \
   < "${BACKUP_DIR}/database.dump"
 
 echo "Verifying restored rows"
-pg_query "$VERIFY_SQL" > "${INSTANCE_DIR}/restore-verify-counts.txt"
+pg_query C "$VERIFY_SQL" > "${INSTANCE_DIR}/restore-verify-counts.txt"
 if ! diff -u "${BACKUP_DIR}/verify-counts.txt" "${INSTANCE_DIR}/restore-verify-counts.txt"; then
   die "restored row counts differ from the backup; project ${PROJECT} is left as is for inspection"
 fi
 echo "Row counts match the backup."
 
+complete_restore D C "$INSTANCE_DIR" "$PROJECT"
 if [[ "$START" == true ]]; then
   echo "All checks passed; starting project ${PROJECT}"
-  C up -d --build
+  nb_instance_up up -d --build
   C ps
 else
   echo "Data restored and verified; only postgres is running. Review hosts, SMTP, AI and the gateway"

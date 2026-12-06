@@ -7,7 +7,7 @@
 # The backend serves the API on api.<base> and MCP on mcp.<base> from one process, and runs the
 # scheduled jobs (media promotion, multipart reconciliation, cleanup) in process; do not add a
 # second media scheduler. The chat worker runs only with the `ai` profile, which make and compose.sh
-# enable exactly when AI is configured (the API refuses chat turns no worker could execute).
+# enable when an operator key is configured.
 
 x-public-urls: &public-urls
   PUBLIC_APP_BASE_URL: https://app.${NIBOMO_BASE_DOMAIN:?set NIBOMO_BASE_DOMAIN}
@@ -28,19 +28,16 @@ x-media-storage: &media-storage
   AWS_EC2_METADATA_DISABLED: "true"
 
 x-openai: &openai
+  NIBOMO_AI_PROVIDER: ${NIBOMO_AI_PROVIDER:-}
   OPENAI_BASE_URL:
   OPENAI_MODEL:
   NIBOMO_STANDALONE_AI_MONTHLY_MESSAGES:
+  NIBOMO_STANDALONE_GUEST_CHAT_ENABLED:
+  NIBOMO_STANDALONE_GUEST_CHAT_MONTHLY_MESSAGES:
+  NIBOMO_STANDALONE_GUEST_CHAT_SHARED_DAILY_MESSAGES:
 
-# MCP card images (apps/backend/src/aiTools/cardImageJobs/standalone.ts; docs/mcp-card-images.md): the
-# backend serves the `card_images` tool and admits jobs, the worker generates. Off unless the .env sets
-# NIBOMO_MCP_CARD_IMAGES_ENABLED=true. Generation funding follows the operator key the services get from
-# OPENAI_API_KEY (operator when set, none otherwise); only compose.ai-user-key.yml changes it, to user-key,
-# which refuses generation. The .env cannot set the funding itself.
 x-card-images: &card-images
   NIBOMO_MCP_CARD_IMAGES_ENABLED:
-  NIBOMO_CARD_IMAGE_GENERATION_FUNDING: ${OPENAI_API_KEY:+operator}
-  # Operator-key image ceilings (empty = built-in); admission and the worker read the same values.
   NIBOMO_CARD_IMAGE_DAILY_GENERATION_LIMIT:
   NIBOMO_CARD_IMAGE_MONTHLY_GENERATION_LIMIT:
 
@@ -207,9 +204,7 @@ services:
       <<: *healthcheck
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
 
-  # Durable chat worker (ai.chat_run_dispatches). It refuses to start without a funding source, so it
-  # runs only with the `ai` profile. With card images on and operator funding it also runs the card image
-  # job loop; the backend's in-process media promotion attaches each finished image.
+  # Operator-funded worker for durable chat turns and opted-in card image jobs.
   worker:
     <<: *private-start
     profiles: [ai]

@@ -195,6 +195,11 @@ interface SyncRepository {
     suspend fun syncNow()
 }
 
+class GuestCardChangesPendingException internal constructor(
+    message: String,
+    cause: Throwable
+) : IllegalStateException(message, cause)
+
 open class SyncBlockedException(
     message: String,
     cause: Throwable?
@@ -282,6 +287,7 @@ interface CloudAccountRepository {
     suspend fun refreshAccountContext()
     suspend fun updateAccountPreferences(update: AccountPreferencesUpdate): AccountPreferences
     suspend fun updateFirstReviewOnboardingCompleted(completed: Boolean)
+    suspend fun updateFirstCardAdditionOnboardingCompleted(completed: Boolean)
 
     /**
      * Saves [locale], the interface language the app displays, unless this install already saved
@@ -407,7 +413,7 @@ interface AiChatRepository {
     /** True while chat and dictation requests carry the person's own OpenAI key. */
     fun isOwnOpenAiKeyActive(): Boolean
     fun updateOwnOpenAiKeyEnabled(isEnabled: Boolean)
-    fun updateOwnOpenAiKey(apiKey: String)
+    fun updateOwnOpenAiKey(apiKey: String, storageGeneration: Long)
     suspend fun loadAiUsage(workspaceId: String?): AiUsageStatus
     fun makeExplicitSessionId(): String
     suspend fun prepareSessionForAi(workspaceId: String?): AiChatPreparedRemoteSession

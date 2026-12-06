@@ -9,10 +9,8 @@ import {
 import { catalogInstallPlacements, type CatalogInstallPlacement } from "../reports/catalogInstallFunnel/query";
 import {
   allTimeReportRangePreset,
-  buildLookbackReportRange,
   buildPresetReportRange,
-  defaultReportRangeLookbackDays,
-  lastNinetyDaysReportRangePreset,
+  defaultReportRangePreset,
 } from "../reports/reportValues";
 import type { AnalyticsArea } from "../routing";
 import {
@@ -37,9 +35,9 @@ import {
 // The URL codec for `AnalyticsFilterState`. The selection lives in the query string, so a reload or a
 // shared link reopens the same view, and the two functions here are inverses of each other.
 //
-// Writing omits every field that still holds its default, so a default view carries no filter
-// parameters at all. Reading is tolerant of anything a person can type into an address bar: an
-// unknown, repeated or malformed parameter is ignored and that field keeps its default. A list
+// The main date range is always written so a shared link keeps the same dates as time passes.
+// Other fields at their default are omitted. An unknown, repeated or malformed parameter is ignored
+// and that field keeps its default. A list
 // parameter is never repaired, because dropping one bad entry out of a list would silently hand back
 // a different selection from the one the URL asked for. The date ranges are the exception: each is
 // clamped onto the available data, and only a window that does not overlap it at all falls back, the
@@ -48,9 +46,7 @@ import {
 // Every option field is an unordered multi-select, so both directions put its values back into one
 // canonical order first: the declared option order for the closed enums, plain sorting for the
 // open-ended ones. Without that, re-picking a value the user had just unpicked would reorder the list
-// and write a parameter for a view that is not filtered at all. Both directions also derive the
-// defaults from the same `buildDefaultAnalyticsFilterStateForAvailableRange`, which is what makes the
-// inverse hold rather than depend on a caller building matching defaults by hand.
+// and write a parameter for a view that is not filtered at all.
 
 const analyticsFilterReportLabel = "Analytics filters";
 
@@ -220,15 +216,6 @@ function formatMinimumEventCount(entry: AnalyticsMinimumEventCount): string {
 }
 
 /**
- * The lookback an area opens on. Journeys opens on 90 days, because Retention needs about 65 for W4
- * and D30 to have matured cohorts. Study depth opens on all time, which only the available range can
- * place, so this is its window until that range is known.
- */
-export function getAnalyticsAreaDefaultLookbackDays(area: AnalyticsArea): number {
-  return area === "journeys" ? lastNinetyDaysReportRangePreset.lookbackDays : defaultReportRangeLookbackDays;
-}
-
-/**
  * The window an area opens on. Study depth opens on all time, because its cohort is people by their
  * first review and a recent window would hold only people who started too late to come back.
  */
@@ -236,17 +223,8 @@ export function buildAnalyticsAreaDefaultDateRange(
   area: AnalyticsArea,
   availableRange: AnalyticsDateRange,
 ): AnalyticsDateRange {
-  return area === "study-depth"
-    ? buildPresetReportRange(allTimeReportRangePreset, availableRange, analyticsFilterReportLabel)
-    : buildLookbackReportRange(availableRange, getAnalyticsAreaDefaultLookbackDays(area), analyticsFilterReportLabel);
-}
-
-/** Every filter cleared, on the area's default window of the range the data actually covers. */
-export function buildDefaultAnalyticsFilterStateForAvailableRange(
-  area: AnalyticsArea,
-  availableRange: AnalyticsDateRange,
-): AnalyticsFilterState {
-  return buildDefaultAnalyticsFilterState(buildAnalyticsAreaDefaultDateRange(area, availableRange));
+  const preset = area === "study-depth" ? allTimeReportRangePreset : defaultReportRangePreset;
+  return buildPresetReportRange(preset, availableRange, analyticsFilterReportLabel);
 }
 
 /**
@@ -422,31 +400,35 @@ export function setAppStoreProductPageFilterParams(
   );
 }
 
-/** Writes both ends only when the range differs from `defaultDateRange`; `parseDateRange` reads them back. */
 export function setDateRangeParams(
   searchParams: URLSearchParams,
   dateRange: AnalyticsDateRange,
-  defaultDateRange: AnalyticsDateRange,
 ): void {
-  if (dateRange.from !== defaultDateRange.from || dateRange.to !== defaultDateRange.to) {
-    searchParams.set(dateRangeFromParamName, dateRange.from);
-    searchParams.set(dateRangeToParamName, dateRange.to);
+  searchParams.set(dateRangeFromParamName, dateRange.from);
+  searchParams.set(dateRangeToParamName, dateRange.to);
+}
+
+export function setComparisonDateRangeParams(
+  searchParams: URLSearchParams,
+  range: AnalyticsDateRange | null,
+): void {
+  if (range === null) {
+    searchParams.delete(comparisonDateRangeFromParamName);
+    searchParams.delete(comparisonDateRangeToParamName);
+  } else {
+    searchParams.set(comparisonDateRangeFromParamName, range.from);
+    searchParams.set(comparisonDateRangeToParamName, range.to);
   }
 }
 
 export function toAnalyticsFilterSearchParams(
   state: AnalyticsFilterState,
-  availableRange: AnalyticsDateRange,
-  area: AnalyticsArea,
 ): URLSearchParams {
-  const defaults = buildDefaultAnalyticsFilterStateForAvailableRange(area, availableRange);
+  const defaults = buildDefaultAnalyticsFilterState(state.dateRange);
   const searchParams = new URLSearchParams();
 
-  setDateRangeParams(searchParams, state.dateRange, defaults.dateRange);
-  if (state.comparisonDateRange !== null) {
-    searchParams.set(comparisonDateRangeFromParamName, state.comparisonDateRange.from);
-    searchParams.set(comparisonDateRangeToParamName, state.comparisonDateRange.to);
-  }
+  setDateRangeParams(searchParams, state.dateRange);
+  setComparisonDateRangeParams(searchParams, state.comparisonDateRange);
 
   setOpaqueListParam(searchParams, usersParamName, state.users, defaults.users);
   setEnumListParam(
@@ -721,28 +703,37 @@ function clampRequestedDateRangeToAvailableRange(
   return clampedFrom > clampedTo ? null : { from: clampedFrom, to: clampedTo };
 }
 
-/**
- * The selection a query string asks for, filled in from the defaults for every field it does not
- * carry. `availableRange` is the full range the data covers, and both directions turn it into
- * defaults through the same builder, so this is the exact inverse of `toAnalyticsFilterSearchParams`
- * called with the same `availableRange` and `area` - for every selection whose range lies inside
- * that window, which is every selection the app itself can hold, because a wider one is clamped here
- * on the way in and refused on the way to the reports.
- */
+export function parseComparisonDateRange(
+  searchParams: URLSearchParams,
+  availableRange: AnalyticsDateRange,
+): AnalyticsDateRange | null {
+  return clampRequestedDateRangeToAvailableRange(
+    readRequestedDateRange(searchParams, comparisonDateRangeFromParamName, comparisonDateRangeToParamName),
+    availableRange,
+  );
+}
+
+export function parseProvisionalComparisonDateRange(
+  searchParams: URLSearchParams,
+  todayUtc: string,
+): AnalyticsDateRange | null {
+  return clampRequestedDateRangeToToday(
+    readRequestedDateRange(searchParams, comparisonDateRangeFromParamName, comparisonDateRangeToParamName),
+    todayUtc,
+  );
+}
+
 export function parseAnalyticsFilterState(
   searchParams: URLSearchParams,
   availableRange: AnalyticsDateRange,
   area: AnalyticsArea,
 ): AnalyticsFilterState {
-  const defaults = buildDefaultAnalyticsFilterStateForAvailableRange(area, availableRange);
+  const defaultRange = buildAnalyticsAreaDefaultDateRange(area, availableRange);
 
   return parseAnalyticsFilterStateOnDateRanges(
     searchParams,
-    parseDateRange(searchParams, availableRange, defaults.dateRange),
-    clampRequestedDateRangeToAvailableRange(
-      readRequestedDateRange(searchParams, comparisonDateRangeFromParamName, comparisonDateRangeToParamName),
-      availableRange,
-    ),
+    parseDateRange(searchParams, availableRange, defaultRange),
+    parseComparisonDateRange(searchParams, availableRange),
   );
 }
 
@@ -755,10 +746,7 @@ export function parseProvisionalAnalyticsFilterState(
   return parseAnalyticsFilterStateOnDateRanges(
     searchParams,
     parseProvisionalDateRange(searchParams, todayUtc) ?? provisionalDefaultRange,
-    clampRequestedDateRangeToToday(
-      readRequestedDateRange(searchParams, comparisonDateRangeFromParamName, comparisonDateRangeToParamName),
-      todayUtc,
-    ),
+    parseProvisionalComparisonDateRange(searchParams, todayUtc),
   );
 }
 

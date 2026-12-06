@@ -18,7 +18,7 @@ import {
   type ChatGuestCredential,
 } from "../customInstructions";
 import type { StoredOpenAIReplayItem } from "../openai/replayItems";
-import type { ChatSessionRow } from "../store/repository";
+import { chatSessionHasNonTextUserContentWithExecutor, type ChatSessionRow } from "../store/repository";
 import type { ChatSessionRunState } from "../store";
 import {
   decideChatCostPolicyWithExecutor,
@@ -54,7 +54,6 @@ import { FAILED_TOOL_CALL_OUTPUT } from "../store";
 import type { ContentPart, UnconvertedContentPart } from "../types";
 import {
   CHAT_RUN_INTERRUPTED_ERROR,
-  CHAT_RUN_OWN_OPENAI_KEY_REQUIRED_ERROR,
   type ChatTerminalError,
   type ChatTerminalErrorCode,
 } from "../terminalErrors";
@@ -77,22 +76,20 @@ import { transactionWithChatWorkerOwnerScope } from "./ownerScope";
 import {
   assertStandaloneChatRunDispatchLeaseWithExecutor,
   enqueueStandaloneChatRunDispatchWithExecutor,
-  takeStandaloneChatRunDispatchCredentialWithExecutor,
+  readStandaloneChatRunFundingWithExecutor,
+  setStandaloneChatRunFundingWithExecutor,
   type StandaloneChatRunDispatchLease,
 } from "./standaloneDispatch";
-import {
-  openStandaloneCredential,
-  StandaloneCredentialUnavailableError,
-  type SealedStandaloneCredential,
-  type StandaloneCredentialBinding,
-  type StandaloneCredentialKeyring,
-} from "./standaloneCredential";
-import type { UserOpenAIApiKey } from "../userOpenAIApiKey";
 import { isStandaloneDeployment } from "../../deployment/standalone";
+import { HttpError } from "../../shared/errors";
+import { assertStandaloneChatTurnAdmissible, type StandaloneChatFunding } from "../deployment";
+import { admitStandaloneGuestChatTurn, requireStandaloneGuestChatAdmission } from "../standaloneAllowance";
+import { assertPersonalOpenAIKeyAllowed } from "../openai/client";
 import {
   createDiagnostics,
   finalizeCancelledRunWithExecutor,
   finalizeInterruptedRunWithExecutor,
+  getStaleChatSessionRunId,
   recoverStaleRunWithExecutor,
 } from "./finalization";
 import {
@@ -102,6 +99,7 @@ import {
   mapChatRunStatusToSessionRunState,
   requireRunRow,
   selectChatRunBySessionRequestWithExecutor,
+  findSessionForUpdateWithExecutor,
   selectChatRunForUpdateWithExecutor,
   selectChatRunWithExecutor,
   selectSessionForUpdateWithExecutor,
@@ -198,8 +196,7 @@ export async function prepareChatRun(
   aiConsentId?: string | null,
   browserGuestTrial?: BrowserGuestTrialContext,
   guestCredential?: ChatGuestCredential,
-  /** Standalone only: seals the person's own key for the new run's dispatch (never set in AWS mode). */
-  sealStandaloneUserCredential?: (binding: StandaloneCredentialBinding) => SealedStandaloneCredential,
+  standaloneFunding?: StandaloneChatFunding,
 ): Promise<PreparedChatRun> {
   const observationScope = createBackendObservationScope(
     "backend-api",
@@ -215,10 +212,8 @@ export async function prepareChatRun(
     null,
   );
   let uploadedAttachments: ReadonlyArray<UploadedChatAttachment> = [];
-  // Read before the transaction so a misconfigured deployment fails before anything is written.
-  const enqueueStandaloneDispatch = isStandaloneDeployment();
-  if (sealStandaloneUserCredential !== undefined && !enqueueStandaloneDispatch) {
-    throw new Error("A personal key is persisted (sealed) only for standalone dispatch");
+  if (isStandaloneDeployment() !== (standaloneFunding !== undefined)) {
+    throw new Error("Chat run funding must be explicit in standalone mode");
   }
   const stagedCopyKeys = new Set<string>();
   let readyToCommit = false;
@@ -241,27 +236,70 @@ export async function prepareChatRun(
     );
 
     if (existingRun !== null) {
+      let runState = mapChatRunStatusToSessionRunState(existingRun.status);
+      let shouldInvokeWorker = existingRun.status === "queued";
+      if (standaloneFunding !== undefined && shouldInvokeWorker
+        && lockedSession.active_run_id === existingRun.run_id
+        && await recoverStaleRunWithExecutor(executor, scope, lockedSession, "reconnect")) {
+        runState = "interrupted";
+        shouldInvokeWorker = false;
+      }
+      if (standaloneFunding !== undefined && shouldInvokeWorker) {
+        const originalFunding = await readStandaloneChatRunFundingWithExecutor(executor, existingRun.run_id);
+        if (existingRun.started_at !== null || originalFunding === null) {
+          throw new HttpError(409, "This AI turn cannot be safely resumed. Stop it and start a new turn.", "CHAT_RUN_CANNOT_RESUME");
+        }
+        if (originalFunding !== standaloneFunding) {
+          throw new HttpError(
+            409,
+            originalFunding === "user-key"
+              ? "This AI turn was sent with your own OpenAI API key. Retry with your key or start a new turn."
+              : "This AI turn was sent using the server's OpenAI API key. Retry without your key or start a new turn.",
+            "CHAT_RUN_FUNDING_MISMATCH",
+          );
+        }
+        shouldInvokeWorker = originalFunding === "user-key";
+        if (shouldInvokeWorker) assertPersonalOpenAIKeyAllowed();
+      }
       return {
         sessionId: session.session_id,
         runId: existingRun.run_id,
         clientRequestId: requestId,
-        runState: mapChatRunStatusToSessionRunState(existingRun.status),
+        runState,
         deduplicated: true,
-        shouldInvokeWorker: existingRun.status === "queued",
+        shouldInvokeWorker,
         initiatingAuthIsSignedIn: existingRun.initiating_auth_is_signed_in,
         clientDevice: readChatRunClientDevice(existingRun),
         browserGuestAiTrial: existingRun.browser_guest_ai_trial === true,
       };
     }
 
+    if (standaloneFunding !== undefined) {
+      assertStandaloneChatTurnAdmissible(standaloneFunding);
+      if (standaloneFunding === "user-key") assertPersonalOpenAIKeyAllowed();
+    }
     await assertChatSessionAcceptsNewTurnsWithExecutor(executor, scope, session.session_id, requestId);
-    await assertAiUsageAllowance(executor, session.session_id);
+    const standaloneSponsoredGuest = standaloneFunding === "operator" && !initiatingAuthIsSignedIn;
+    if (!standaloneSponsoredGuest) await assertAiUsageAllowance(executor, session.session_id);
 
     if (lockedSession.status === "running") {
-      const recovered = await recoverStaleRunWithExecutor(executor, scope, lockedSession);
+      const recovered = await recoverStaleRunWithExecutor(executor, scope, lockedSession, "replace");
       if (!recovered) {
         throw new ChatSessionConflictError(session.session_id);
       }
+    }
+
+    if (standaloneSponsoredGuest) {
+      const admission = requireStandaloneGuestChatAdmission(initiatingGuestSessionId);
+      if (content.length === 0 || content.some((part) => part.type !== "text" || part.text.trim() === "")) {
+        throw new HttpError(400, "This server funds guest chat for plain text only. Remove the attachments and send a text message.",
+          "AI_STANDALONE_GUEST_CHAT_TEXT_ONLY");
+      }
+      if (await chatSessionHasNonTextUserContentWithExecutor(executor, scope, session.session_id)) {
+        throw new HttpError(400, "This conversation contains attachments. Start a new conversation to send a text message.",
+          "AI_STANDALONE_GUEST_CHAT_TEXT_ONLY");
+      }
+      await admitStandaloneGuestChatTurn(executor, admission);
     }
 
     const uploads = await uploadTurnChatAttachments(session.session_id, userId, content, observationScope, stagedCopyKeys);
@@ -322,13 +360,15 @@ export async function prepareChatRun(
       run.run_id,
       new Date(),
     );
-    if (enqueueStandaloneDispatch) {
-      // Only the new-run branch enqueues, so a replayed POST never adds a second dispatch.
+    if (standaloneFunding !== undefined) {
+      await setStandaloneChatRunFundingWithExecutor(executor, run.run_id, standaloneFunding);
+    }
+    if (standaloneFunding === "operator") {
       await enqueueStandaloneChatRunDispatchWithExecutor(executor, scope, {
         runId: run.run_id,
         sessionId: session.session_id,
         chatRequestId: requestId,
-      }, sealStandaloneUserCredential ?? null);
+      });
     }
     await clearActiveChatComposerSuggestionGenerationWithExecutor(
       executor,
@@ -344,7 +384,7 @@ export async function prepareChatRun(
       clientRequestId: requestId,
       runState: mapChatRunStatusToSessionRunState(run.status),
       deduplicated: false,
-      shouldInvokeWorker: true,
+      shouldInvokeWorker: standaloneFunding !== "operator",
       initiatingAuthIsSignedIn: run.initiating_auth_is_signed_in,
       clientDevice: readChatRunClientDevice(run),
       browserGuestAiTrial: run.browser_guest_ai_trial === true,
@@ -373,22 +413,12 @@ export async function prepareChatRun(
   });
 }
 
-/**
- * `queued_or_stale` is the Lambda contract: a redelivered event may take over a running run whose
- * heartbeat went stale. `standalone_dispatch_lease` is the standalone contract: only the exact current
- * holder of the run's dispatch lease may claim, only a `queued` run is claimable (one that ever left
- * `queued` may have reached the provider or run a tool, so recovery interrupts it instead), and from the
- * claim on the run's own `worker_claimed_at` fence guards every write.
- */
 export type ChatRunClaimMode =
   | "queued_or_stale"
+  | "standalone_user_key"
   | Readonly<{
     mode: "standalone_dispatch_lease";
     lease: StandaloneChatRunDispatchLease;
-    /** Null when the worker has no credential key: a run that needs a personal key is then interrupted. */
-    credentialKeyring: StandaloneCredentialKeyring | null;
-    /** `user-key` funding: a run without a sealed personal key ends without a provider call. */
-    personalCredentialRequired: boolean;
   }>;
 
 function requireLeaseForRun(
@@ -412,9 +442,11 @@ export async function claimChatRun(
   runId: string,
   claimMode: ChatRunClaimMode = "queued_or_stale",
 ): Promise<ClaimedChatRun | null> {
-  const lease = claimMode === "queued_or_stale" ? null : claimMode.lease;
-  const credentialKeyring = claimMode === "queued_or_stale" ? null : claimMode.credentialKeyring;
-  const personalCredentialRequired = claimMode !== "queued_or_stale" && claimMode.personalCredentialRequired;
+  const lease = typeof claimMode === "object" ? claimMode.lease : null;
+  const standalone = claimMode !== "queued_or_stale";
+  if (standalone !== isStandaloneDeployment()) {
+    throw new Error("Chat worker claim mode does not match the deployment");
+  }
   if (lease !== null) requireLeaseForRun(lease, userId, workspaceId, runId);
   return transactionWithChatWorkerOwnerScope(userId, workspaceId, async (executor, scope) => {
     // Account and credential locks precede domain row locks, as in guest conversion.
@@ -424,19 +456,12 @@ export async function claimChatRun(
     const guestCanReadInstructions = guestSessionId !== null
       && await isEligibleChatGuestInExecutor(executor, scope.userId, { sessionId: guestSessionId });
 
-    // The dispatch row is locked before the run row and stays locked to commit, so recovery cannot
-    // requeue or re-lease it under this claim; a lost or expired lease claims nothing.
-    if (lease !== null && !await assertStandaloneChatRunDispatchLeaseWithExecutor(executor, lease)) {
-      return null;
-    }
+    const session = await findSessionForUpdateWithExecutor(executor, scope, queuedRun.session_id);
+    if (session?.active_run_id !== runId) return null;
 
     const run = await selectChatRunForUpdateWithExecutor(executor, scope, runId);
-    if (run === null) {
-      return null;
-    }
-
-    const session = await selectSessionForUpdateWithExecutor(executor, scope, run.session_id);
-    if (session.active_run_id !== run.run_id) {
+    if (run === null) return null;
+    if (lease !== null && !await assertStandaloneChatRunDispatchLeaseWithExecutor(executor, lease)) {
       return null;
     }
 
@@ -446,7 +471,7 @@ export async function claimChatRun(
     }
 
     if (run.status === "running") {
-      if (lease !== null) {
+      if (standalone) {
         return null;
       }
       const heartbeatAt = run.worker_heartbeat_at === null
@@ -459,24 +484,14 @@ export async function claimChatRun(
       return null;
     }
 
-    // Taken (deleted) under the lease in this transaction: committed with the claim, or kept for the next
-    // holder if the claim rolls back. A run that needs the person's key never falls back to the operator's.
-    let userOpenAIApiKey: UserOpenAIApiKey | null = null;
-    if (lease !== null) {
-      const taken = await takeStandaloneChatRunDispatchCredentialWithExecutor(executor, lease);
-      if (taken.required) {
-        try {
-          userOpenAIApiKey = openStandaloneCredential(credentialKeyring, lease, taken.sealed, new Date());
-        } catch (error) {
-          if (!(error instanceof StandaloneCredentialUnavailableError)) throw error;
-          // Missing, expired, mis-bound, wrong key or no key on this worker: the turn ends interrupted
-          // (the person can resend with the key) and nothing reaches the provider.
-          await finalizeInterruptedRunWithExecutor(executor, scope, run, CHAT_RUN_INTERRUPTED_ERROR);
-          return null;
-        }
-      } else if (personalCredentialRequired) {
-        // No operator key exists to run it on, and none may be borrowed: end it before any provider call.
-        await finalizeInterruptedRunWithExecutor(executor, scope, run, CHAT_RUN_OWN_OPENAI_KEY_REQUIRED_ERROR);
+    if (standalone) {
+      const expectedFunding = lease === null ? "user-key" : "operator";
+      if (run.started_at !== null
+        || await readStandaloneChatRunFundingWithExecutor(executor, run.run_id) !== expectedFunding) {
+        return null;
+      }
+      if (expectedFunding === "user-key" && getStaleChatSessionRunId(session, Date.now()) === run.run_id) {
+        await finalizeInterruptedRunWithExecutor(executor, scope, run, CHAT_RUN_INTERRUPTED_ERROR);
         return null;
       }
     }
@@ -515,7 +530,6 @@ export async function claimChatRun(
     return {
       runId: claimedRun.run_id,
       claimToken,
-      userOpenAIApiKey,
       sessionId: claimedRun.session_id,
       requestId: claimedRun.request_id,
       userId: scope.userId,
@@ -569,6 +583,7 @@ export function assertClaimedRunStillActive(
     run.status !== "running"
     || run.worker_claimed_at !== claimToken
     || session.status !== "running"
+    || session.session_id !== run.session_id
     || session.active_run_id !== run.run_id
   ) {
     throw new ChatRunRowNotFoundError(operation);
@@ -655,11 +670,11 @@ export async function completeClaimedChatRun(
 ): Promise<void> {
   return transactionWithWorkspaceScope({ userId, workspaceId }, async (executor) => {
     const scope = { userId, workspaceId };
+    const session = await selectSessionForUpdateWithExecutor(executor, scope, params.sessionId);
     const run = requireRunRow(
       await selectChatRunForUpdateWithExecutor(executor, scope, params.runId) ?? undefined,
       "complete",
     );
-    const session = await selectSessionForUpdateWithExecutor(executor, scope, run.session_id);
     assertClaimedRunStillActive(run, session, claimToken, "complete");
 
     await updateChatItemWithExecutor(executor, scope, {
@@ -714,11 +729,11 @@ export async function persistClaimedChatRunTerminalError(
 ): Promise<void> {
   return transactionWithWorkspaceScope({ userId, workspaceId }, async (executor) => {
     const scope = { userId, workspaceId };
+    const session = await selectSessionForUpdateWithExecutor(executor, scope, params.sessionId);
     const run = requireRunRow(
       await selectChatRunForUpdateWithExecutor(executor, scope, params.runId) ?? undefined,
       "fail",
     );
-    const session = await selectSessionForUpdateWithExecutor(executor, scope, run.session_id);
     assertClaimedRunStillActive(run, session, claimToken, "fail");
     const finalizedAssistantContent = finalizePendingToolCallContent(
       params.assistantContent,
@@ -800,11 +815,11 @@ export async function persistClaimedChatRunCancelled(
 ): Promise<void> {
   return transactionWithWorkspaceScope({ userId, workspaceId }, async (executor) => {
     const scope = { userId, workspaceId };
+    const session = await selectSessionForUpdateWithExecutor(executor, scope, params.sessionId);
     const run = requireRunRow(
       await selectChatRunForUpdateWithExecutor(executor, scope, params.runId) ?? undefined,
       "cancel",
     );
-    const session = await selectSessionForUpdateWithExecutor(executor, scope, run.session_id);
     assertClaimedRunStillActive(run, session, claimToken, "cancel");
 
     await updateChatItemWithExecutor(executor, scope, {
@@ -839,6 +854,17 @@ export async function persistClaimedChatRunCancelled(
   });
 }
 
+async function lockSessionThenRunWithExecutor(
+  executor: DatabaseExecutor,
+  scope: WorkspaceDatabaseScope,
+  runId: string,
+): Promise<ChatRunRow | null> {
+  const observedRun = await selectChatRunWithExecutor(executor, scope, runId);
+  if (observedRun === null) return null;
+  const session = await findSessionForUpdateWithExecutor(executor, scope, observedRun.session_id);
+  return session === null ? null : selectChatRunForUpdateWithExecutor(executor, scope, runId);
+}
+
 /**
  * Marks a queued run as interrupted when worker dispatch fails before any worker can claim it. The
  * dispatch error stays in the caller's exception capture, never in the chat or on the run row.
@@ -849,7 +875,7 @@ export async function markQueuedChatRunDispatchFailed(
   runId: string,
 ): Promise<void> {
   return transactionWithChatWorkerOwnerScope(userId, workspaceId, async (executor, scope) => {
-    const run = await selectChatRunForUpdateWithExecutor(executor, scope, runId);
+    const run = await lockSessionThenRunWithExecutor(executor, scope, runId);
     if (run === null || run.status !== "queued") {
       return;
     }
@@ -868,13 +894,9 @@ export async function interruptAbandonedStandaloneChatRun(
   lease: StandaloneChatRunDispatchLease,
 ): Promise<Readonly<{ leaseHeld: boolean; foundStatus: ChatRunStatus | null; interrupted: boolean }>> {
   return transactionWithChatWorkerOwnerScope(lease.userId, lease.workspaceId, async (executor, scope) => {
-    // Same lock order as the claim: the recoverer must still hold the exact lease it was handed.
-    if (!await assertStandaloneChatRunDispatchLeaseWithExecutor(executor, lease)) {
+    const run = await lockSessionThenRunWithExecutor(executor, scope, lease.runId);
+    if (run === null || !await assertStandaloneChatRunDispatchLeaseWithExecutor(executor, lease)) {
       return { leaseHeld: false, foundStatus: null, interrupted: false };
-    }
-    const run = await selectChatRunForUpdateWithExecutor(executor, scope, lease.runId);
-    if (run === null) {
-      return { leaseHeld: true, foundStatus: null, interrupted: false };
     }
     if (run.status === "running") {
       const heartbeatAt = run.worker_heartbeat_at === null ? null : new Date(run.worker_heartbeat_at).getTime();
@@ -901,10 +923,13 @@ export async function failQueuedChatRun(
   workspaceId: string,
   runId: string,
   terminalError: ChatTerminalError,
+  dispatchLease?: StandaloneChatRunDispatchLease,
 ): Promise<AiChatRunClientDevice | null> {
   return transactionWithChatWorkerOwnerScope(userId, workspaceId, async (executor, scope) => {
-    const run = await selectChatRunForUpdateWithExecutor(executor, scope, runId);
-    if (run === null || run.status !== "queued") {
+    if (dispatchLease !== undefined && dispatchLease.runId !== runId) return null;
+    const run = await lockSessionThenRunWithExecutor(executor, scope, runId);
+    if (run === null || run.status !== "queued") return null;
+    if (dispatchLease !== undefined && !await assertStandaloneChatRunDispatchLeaseWithExecutor(executor, dispatchLease)) {
       return null;
     }
 
@@ -955,7 +980,7 @@ export async function interruptPreparedChatRun(
 ): Promise<void> {
   return transactionWithWorkspaceScope({ userId, workspaceId }, async (executor) => {
     const scope = { userId, workspaceId };
-    const run = await selectChatRunForUpdateWithExecutor(executor, scope, runId);
+    const run = await lockSessionThenRunWithExecutor(executor, scope, runId);
     if (run === null) {
       return;
     }

@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "ไม่รองรับประเภทไฟล์";
 "ai.error.attachmentUnsupported.message" = "แชต AI ไม่รองรับไฟล์ประเภทนี้ นำไฟล์ออกหรือบันทึกเป็น PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC หรือรูปภาพ แล้วลองอีกครั้ง";
 "ai.error.limitReached" = "คุณใช้ขีดจำกัด AI ของเดือนนี้หมดแล้ว ขีดจำกัดจะรีเซ็ตในต้นเดือนหน้า";
+"ai.error.standaloneGuestChat.unavailable" = "เซิร์ฟเวอร์นี้ไม่ออกค่าใช้จ่ายสำหรับแชท AI ในเซสชันผู้เยี่ยมชมนี้ สอบถามผู้ดูแลเซิร์ฟเวอร์เกี่ยวกับสิทธิ์เข้าถึงของผู้เยี่ยมชม";
+"ai.error.standaloneGuestChat.dailyLimit" = "ผู้เยี่ยมชมใช้โควตาแชท AI ร่วมกันของวันนี้หมดแล้ว ลองใหม่หลังเที่ยงคืนตามเวลา UTC";
+"ai.error.standaloneGuestChat.textOnly" = "เซิร์ฟเวอร์นี้ออกค่าใช้จ่ายให้เฉพาะแชตข้อความธรรมดาของผู้ใช้แบบผู้เยี่ยมชม นำไฟล์แนบออกแล้วลองอีกครั้ง หากแชทมีไฟล์แนบอยู่แล้ว ให้เริ่มแชทใหม่ที่มีเฉพาะข้อความ";
+"ai.error.standaloneGuestChat.signIn" = "คุณยังสามารถลงชื่อเข้าใช้เพื่อใช้แชท AI ของเซิร์ฟเวอร์ได้อีกด้วย";
 "ai.error.summary.couldNotContinue" = "ดำเนินคำตอบ AI ต่อไม่ได้";
 "ai.error.summary.invalidResponse" = "ได้รับคำตอบ AI ที่ไม่ถูกต้อง";
 "ai.error.summary.configuration" = "ข้อผิดพลาดในการกำหนดค่า AI";
@@ -1086,4 +1090,6 @@
 
 "settings.firstReviewOnboarding.title" = "แนะนำการทบทวนครั้งแรกเสร็จแล้ว";
 "settings.firstReviewOnboarding.note" = "ปิดเพื่อดูคำแนะนำอีกครั้งเมื่อทบทวนการ์ด";
+"settings.firstCardAdditionOnboarding.title" = "ดูคำแนะนำการสร้างการ์ดใบแรกแล้ว";
+"settings.firstCardAdditionOnboarding.note" = "ปิดเพื่อดูคำแนะนำอีกครั้งเมื่อไม่มีการ์ดที่ถึงกำหนดทบทวน";
 "settings.subscription.allowanceReset" = "โควตาข้อความ AI ของคุณจะรีเซ็ตในวันแรกของแต่ละเดือน เวลา 00:00 UTC";
