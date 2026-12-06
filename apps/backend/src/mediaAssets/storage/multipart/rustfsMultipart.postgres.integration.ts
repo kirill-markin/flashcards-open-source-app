@@ -19,6 +19,7 @@ import {
   ListPartsCommand,
   PutObjectCommand,
   S3Client,
+  type GetObjectCommandInput,
 } from "@aws-sdk/client-s3";
 import { runMultipartCompletionScheduledWorkloads } from "../../../entrypoints/scheduledJobs/multipartCompletionReconciliation";
 import { HttpError } from "../../../shared/errors";
@@ -383,6 +384,7 @@ type WorkerRun = Readonly<{
   result: MultipartCompletionReconciliationJobResult;
   leaseRenewals: number;
   copies: ReadonlyArray<Readonly<Record<string, unknown>>>;
+  stagingGetIfMatches: ReadonlyArray<string | undefined>;
   terminalCode: string | null;
 }>;
 
@@ -403,9 +405,14 @@ async function runReconciliationWorker(job: ClaimedMultipartCompletionReconcilia
   let leaseRenewals = 0;
   let terminalCode: string | null = null;
   const copies: Array<Readonly<Record<string, unknown>>> = [];
+  const stagingGetIfMatches: Array<string | undefined> = [];
   const client = privateClient([], (commandName, commandInput) => {
     if (commandName === "CopyObjectCommand") {
       copies.push(commandInput as Readonly<Record<string, unknown>>);
+    }
+    if (commandName === "GetObjectCommand") {
+      const { Key, IfMatch } = commandInput as GetObjectCommandInput;
+      if (Key === job.stagingStorageKey) stagingGetIfMatches.push(IfMatch);
     }
   });
   const result = await processClaimedMultipartCompletionReconciliationWithDependencies(
@@ -447,7 +454,7 @@ async function runReconciliationWorker(job: ClaimedMultipartCompletionReconcilia
       nowFn: Date.now,
     },
   );
-  return { result, leaseRenewals, copies, terminalCode };
+  return { result, leaseRenewals, copies, stagingGetIfMatches, terminalCode };
 }
 
 async function sessionState(real: RealSession): Promise<string> {
@@ -774,6 +781,7 @@ test("RustFS multipart: bounded reclaim advances past contention and releases un
       const run = await runReconciliationWorker(job);
       assert.equal(run.result.outcome, "applied", JSON.stringify(run.result));
       assert.equal(run.copies.length, 1);
+      assert.equal(run.stagingGetIfMatches.length, 1, "one staging read after completing the upload");
       assert.equal(await readObjectSha256(ninth.real.input.blobStorageKey), ninth.real.input.sha256);
       assert.equal(await sessionState(ninth.real), "completed");
       assert.equal(await sessionState(first.real), "completing");
@@ -799,8 +807,32 @@ test("RustFS multipart: recovery after process loss before promotion verifies th
     assert.ok(run.leaseRenewals > 0, "reconciliation renews its lease");
     assert.equal(run.copies.length, 1);
     assert.equal(typeof run.copies[0]?.CopySourceIfMatch, "string");
+    assert.deepEqual(run.stagingGetIfMatches, [run.copies[0]?.CopySourceIfMatch]);
     assert.equal(await sessionState(real), "completed");
     assert.equal(await readObjectSha256(real.input.blobStorageKey), real.input.sha256);
+  });
+});
+
+test("RustFS multipart: recovery rejects staging bytes replaced after foreground completion", async () => {
+  await withPostgresIntegrationFixture(async (fixture) => {
+    const real = await createRealSession(fixture);
+    const writer = await loseForegroundBeforePromotion(real);
+    const staged = await raw.send(new HeadObjectCommand({
+      Bucket: bucketName, Key: real.input.stagingStorageKey,
+    }));
+    const replacement = await raw.send(new PutObjectCommand({
+      Bucket: bucketName, Key: real.input.stagingStorageKey,
+      Body: randomBytes(real.bytes.byteLength), ContentType: real.input.mimeType, Metadata: staged.Metadata,
+    }));
+    assert.ok(replacement.ETag);
+    assert.notEqual(replacement.ETag, staged.ETag);
+
+    const run = await runReconciliationWorker(await claimReconciliationJob(writer.attemptToken));
+    assert.equal(run.result.outcome, "failed");
+    assert.equal(run.terminalCode, "MULTIPART_STAGING_OBJECT_MISMATCH");
+    assert.deepEqual(run.stagingGetIfMatches, [replacement.ETag]);
+    assert.equal(run.copies.length, 0);
+    assert.equal(await objectExists(real.input.blobStorageKey), false);
   });
 });
 
