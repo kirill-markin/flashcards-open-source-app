@@ -3,6 +3,7 @@ package com.flashcardsopensourceapp.feature.ai.strings
 import android.content.Context
 import com.flashcardsopensourceapp.core.ui.bidiWrap
 import com.flashcardsopensourceapp.core.ui.currentResourceLocale
+import com.flashcardsopensourceapp.data.local.ai.remote.StandaloneAiChatRefusal
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatAttachmentLimitViolation
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatToolCallStatus
 import com.flashcardsopensourceapp.data.local.model.ai.aiChatAttachmentUnsupportedTypeCode
@@ -119,6 +120,10 @@ data class AiTextProvider(
     private val aiLimitReachedAccountMessageFormat: String,
     /** The account refusal while the renewal day is not known yet. */
     val aiLimitReachedAccountMessageWithoutDate: String,
+    private val standaloneGuestChatUnavailable: String,
+    private val standaloneGuestChatMonthlyLimit: String,
+    private val standaloneGuestChatSharedDailyLimit: String,
+    private val standaloneGuestChatTextOnly: String,
     private val ownOpenAiKeyErrorPrefix: String,
     private val messageWithRequestIdFormat: String,
     private val bidiLocale: Locale
@@ -128,6 +133,17 @@ data class AiTextProvider(
             title = errorTitle,
             message = message,
             technicalError = null
+        )
+    }
+
+    fun standaloneChatRefusalAlert(refusal: StandaloneAiChatRefusal): AiAlertState {
+        return generalError(
+            message = when (refusal) {
+                StandaloneAiChatRefusal.UNAVAILABLE -> standaloneGuestChatUnavailable
+                StandaloneAiChatRefusal.MONTHLY_LIMIT -> standaloneGuestChatMonthlyLimit
+                StandaloneAiChatRefusal.SHARED_DAILY_LIMIT -> standaloneGuestChatSharedDailyLimit
+                StandaloneAiChatRefusal.TEXT_ONLY -> standaloneGuestChatTextOnly
+            }
         )
     }
 
@@ -404,6 +420,10 @@ fun aiTextProvider(context: Context): AiTextProvider {
             R.string.ai_limit_reached_account_message_without_date
         ),
         ownOpenAiKeyErrorPrefix = context.getString(R.string.ai_own_openai_key_error_prefix),
+        standaloneGuestChatUnavailable = context.getString(R.string.ai_standalone_guest_chat_unavailable),
+        standaloneGuestChatMonthlyLimit = context.getString(R.string.ai_standalone_guest_chat_monthly_limit),
+        standaloneGuestChatSharedDailyLimit = context.getString(R.string.ai_standalone_guest_chat_shared_daily_limit),
+        standaloneGuestChatTextOnly = context.getString(R.string.ai_standalone_guest_chat_text_only),
         messageWithRequestIdFormat = context.getString(R.string.ai_message_with_request_id),
         bidiLocale = currentResourceLocale(resources = context.resources)
     )
@@ -512,6 +532,10 @@ fun testAiTextProvider(): AiTextProvider {
         aiLimitReachedAccountMessageFormat = "You've used this month's AI messages. They renew on %1\$s. You can add your own OpenAI key in Settings to keep going.",
         aiLimitReachedAccountMessageWithoutDate = "You've used this month's AI messages. You can add your own OpenAI key in Settings to keep going.",
         ownOpenAiKeyErrorPrefix = "Your own OpenAI key is on. OpenAI returned this error for your key. Fix it in your OpenAI account and try again.",
+        standaloneGuestChatUnavailable = "This server does not fund AI chat for this guest session. Ask the server operator about guest access.",
+        standaloneGuestChatMonthlyLimit = "You’ve used this month’s guest AI chat messages. Try again on the first of next month (UTC).",
+        standaloneGuestChatSharedDailyLimit = "Guests have used today’s shared AI chat messages. Try again after midnight UTC.",
+        standaloneGuestChatTextOnly = "This server funds guest chat for plain text only. Remove the attachments or start a new text-only chat.",
         messageWithRequestIdFormat = "%1\$s Request ID: %2\$s",
         bidiLocale = Locale.ENGLISH
     )

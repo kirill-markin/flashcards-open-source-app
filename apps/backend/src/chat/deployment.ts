@@ -1,4 +1,11 @@
-import { isStandaloneDeployment, readStandaloneAccountAiMonthlyMessages } from "../deployment/standalone";
+import type { StandaloneGuestChatBudgetLimits } from "../aiUsage/standaloneGuestChatBudget";
+import {
+  isStandaloneDeployment,
+  readStandaloneAccountAiMonthlyMessages,
+  standaloneGuestChatDailyVariable,
+  standaloneGuestChatEnabledVariable,
+  standaloneGuestChatMonthlyVariable,
+} from "../deployment/standalone";
 import { HttpError } from "../shared/errors";
 
 export function readChatDeploymentMode(): "aws" | "standalone" {
@@ -28,6 +35,34 @@ export function assertStandaloneAiFundingConfigured(): void {
   if (funding !== "operator" && hasOperatorOpenAIApiKey()) {
     throw new Error("NIBOMO_AI_PROVIDER must be openai or unset when OPENAI_API_KEY is set");
   }
+  readStandaloneGuestChatBudgetLimits();
+}
+
+function readGuestChatMessageLimit(variable: string): number | null {
+  const raw = process.env[variable] ?? "";
+  if (raw === "") return null;
+  const value = Number(raw);
+  if (!/^[1-9][0-9]*$/u.test(raw) || !Number.isInteger(value) || value > 2_147_483_647) {
+    throw new Error(`${variable} must be an integer from 1 to 2147483647`);
+  }
+  return value;
+}
+
+export function readStandaloneGuestChatBudgetLimits(): StandaloneGuestChatBudgetLimits | null {
+  const toggle = process.env[standaloneGuestChatEnabledVariable] ?? "";
+  if (toggle !== "" && toggle !== "false" && toggle !== "true") {
+    throw new Error(`${standaloneGuestChatEnabledVariable} must be true or false`);
+  }
+  const guestMonthlyMessages = readGuestChatMessageLimit(standaloneGuestChatMonthlyVariable);
+  const sharedDailyMessages = readGuestChatMessageLimit(standaloneGuestChatDailyVariable);
+  if (toggle !== "true") return null;
+  if (guestMonthlyMessages === null || sharedDailyMessages === null) {
+    throw new Error(`${standaloneGuestChatEnabledVariable}=true requires ${standaloneGuestChatMonthlyVariable} and ${standaloneGuestChatDailyVariable}`);
+  }
+  if (readStandaloneAiFunding() !== "operator" || !hasOperatorOpenAIApiKey()) {
+    throw new Error(`${standaloneGuestChatEnabledVariable}=true requires operator funding and OPENAI_API_KEY`);
+  }
+  return { guestMonthlyMessages, sharedDailyMessages };
 }
 
 export function assertStandaloneChatTurnAdmissible(funding: StandaloneChatFunding): void {

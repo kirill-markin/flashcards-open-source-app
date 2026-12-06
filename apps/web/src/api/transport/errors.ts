@@ -13,6 +13,7 @@ type ApiErrorParams = Readonly<{
   endpoint: string;
   responseBodyKind: ApiResponseBodyKind;
   browserGuestAiTrialQuota?: BrowserGuestAiTrialQuota | null;
+  standaloneGuestChatCanSignIn?: boolean;
   guestBrowserChallengeSiteKey?: string | null;
 }>;
 
@@ -24,6 +25,7 @@ export class ApiError extends Error {
   readonly endpoint: string;
   readonly responseBodyKind: ApiResponseBodyKind;
   readonly browserGuestAiTrialQuota: BrowserGuestAiTrialQuota | null;
+  readonly standaloneGuestChatCanSignIn: boolean;
   readonly guestBrowserChallengeSiteKey: string | null;
 
   constructor(params: ApiErrorParams) {
@@ -35,6 +37,7 @@ export class ApiError extends Error {
     this.endpoint = params.endpoint;
     this.responseBodyKind = params.responseBodyKind;
     this.browserGuestAiTrialQuota = params.browserGuestAiTrialQuota ?? null;
+    this.standaloneGuestChatCanSignIn = params.standaloneGuestChatCanSignIn === true;
     this.guestBrowserChallengeSiteKey = params.guestBrowserChallengeSiteKey ?? null;
   }
 }

@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "Aina ya faili isiyotumika";
 "ai.error.attachmentUnsupported.message" = "Aina hii ya faili haitumiki kwenye gumzo la AI. Ondoa faili au ihifadhi kama PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC, au picha, kisha ujaribu tena.";
 "ai.error.limitReached" = "Kikomo chako cha AI kwa mwezi huu kimeisha. Kitawekwa upya mwanzoni wa mwezi ujao.";
+"ai.error.standaloneGuestChat.unavailable" = "Seva hii hailipii gumzo la AI kwa kipindi hiki cha mgeni. Muulize msimamizi wa seva kuhusu ufikiaji wa wageni.";
+"ai.error.standaloneGuestChat.dailyLimit" = "Wageni wametumia mgao wa pamoja wa leo wa ujumbe wa gumzo la AI. Jaribu tena baada ya saa sita usiku kwa saa za UTC.";
+"ai.error.standaloneGuestChat.textOnly" = "Seva hii hulipia gumzo la maandishi pekee kwa wageni. Ondoa viambatisho na ujaribu tena. Ikiwa gumzo tayari lina viambatisho, anza gumzo jipya la maandishi pekee.";
+"ai.error.standaloneGuestChat.signIn" = "Unaweza pia kuingia ili kutumia gumzo la AI la seva.";
 "ai.error.summary.couldNotContinue" = "Jibu la AI Halikuweza Kuendelea";
 "ai.error.summary.invalidResponse" = "Jibu Batili la AI Limepokelewa";
 "ai.error.summary.configuration" = "Hitilafu ya Usanidi wa AI";

@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "Неподдерживаемый тип файла";
 "ai.error.attachmentUnsupported.message" = "Этот тип файла не поддерживается в AI-чате. Удалите файл или сохраните его как PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC или изображение, затем попробуйте снова.";
 "ai.error.limitReached" = "Ваш лимит ИИ на этот месяц исчерпан. Он обновится в начале следующего месяца.";
+"ai.error.standaloneGuestChat.unavailable" = "Этот сервер не оплачивает ИИ-чат в текущем гостевом сеансе. Спросите администратора сервера о гостевом доступе.";
+"ai.error.standaloneGuestChat.dailyLimit" = "Гости исчерпали общий лимит сообщений в ИИ-чате на сегодня. Попробуйте снова после полуночи по UTC.";
+"ai.error.standaloneGuestChat.textOnly" = "Сервер оплачивает гостям только текстовые сообщения. Удалите вложения и попробуйте снова. Если в чате уже есть вложения, начните новый чат только с текстом.";
+"ai.error.standaloneGuestChat.signIn" = "Вы также можете войти, чтобы пользоваться ИИ-чатом этого сервера.";
 "ai.error.summary.couldNotContinue" = "Не удалось продолжить ответ ИИ";
 "ai.error.summary.invalidResponse" = "Получен неверный ответ AI";
 "ai.error.summary.configuration" = "Ошибка конфигурации ИИ";

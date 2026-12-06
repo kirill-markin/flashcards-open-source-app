@@ -71,6 +71,7 @@ export type ReviewScheduleErrorDetails = Readonly<{
 
 export type HttpErrorDetails = Readonly<{
   browserGuestAiTrial?: BrowserGuestAiTrialQuotaDetails;
+  standaloneGuestChatCanSignIn?: true;
   guestUpgradeDestinationUnavailable?: true;
   validationIssues?: ReadonlyArray<ValidationIssueSummary>;
   syncConflict?: SyncConflictDetails;
@@ -94,6 +95,7 @@ export type PublicSyncConflictDetails = Readonly<{
 
 export type PublicHttpErrorDetails = Readonly<{
   browserGuestAiTrial?: BrowserGuestAiTrialQuotaDetails;
+  standaloneGuestChatCanSignIn?: true;
   guestUpgradeDestinationUnavailable?: true;
   validationIssues?: ReadonlyArray<ValidationIssueSummary>;
   syncConflict?: PublicSyncConflictDetails;
@@ -119,6 +121,7 @@ export function createPublicHttpErrorDetails(details: HttpErrorDetails | null): 
   }
 
   const browserGuestAiTrial = details.browserGuestAiTrial;
+  const standaloneGuestChatCanSignIn = details.standaloneGuestChatCanSignIn;
   const guestUpgradeDestinationUnavailable = details.guestUpgradeDestinationUnavailable;
   const validationIssues = details.validationIssues;
   const syncConflict = details.syncConflict;
@@ -127,6 +130,7 @@ export function createPublicHttpErrorDetails(details: HttpErrorDetails | null): 
   const turnstileSiteKey = details.turnstileSiteKey;
   if (
     browserGuestAiTrial === undefined
+    && standaloneGuestChatCanSignIn === undefined
     && guestUpgradeDestinationUnavailable === undefined
     && validationIssues === undefined
     && syncConflict === undefined
@@ -139,6 +143,7 @@ export function createPublicHttpErrorDetails(details: HttpErrorDetails | null): 
 
   return {
     ...(browserGuestAiTrial === undefined ? {} : { browserGuestAiTrial }),
+    ...(standaloneGuestChatCanSignIn === undefined ? {} : { standaloneGuestChatCanSignIn }),
     ...(guestUpgradeDestinationUnavailable === undefined ? {} : { guestUpgradeDestinationUnavailable }),
     ...(validationIssues === undefined ? {} : { validationIssues }),
     ...(syncConflict === undefined ? {} : { syncConflict: createPublicSyncConflictDetails(syncConflict) }),

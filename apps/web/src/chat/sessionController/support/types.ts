@@ -17,6 +17,9 @@ export type ChatSessionControllerUiMessages = Readonly<{
   formatAiLimitReached: (aiUsage: AiUsageStatus | null) => string;
   attachmentLimits: ChatAttachmentLimitMessages;
   attachmentUnsupported: string;
+  standaloneGuestUnavailable: (canSignIn: boolean) => string;
+  standaloneGuestTextOnly: string;
+  localizeStandaloneGuestChatRefusal: (error: unknown) => string | null;
   attachmentUploadFailed: string;
   errorFallbacks: ChatErrorFallbackMessages;
   genericChatFailed: string;

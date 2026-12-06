@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "ஆதரிக்கப்படாத கோப்பு வகை";
 "ai.error.attachmentUnsupported.message" = "இந்தக் கோப்பு வகை AI அரட்டையில் ஆதரிக்கப்படவில்லை. கோப்பை அகற்றவும் அல்லது PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC அல்லது படமாகச் சேமித்து மீண்டும் முயலவும்.";
 "ai.error.limitReached" = "இந்த மாதத்திற்கான உங்கள் AI வரம்பு தீர்ந்துவிட்டது. இது அடுத்த மாதத் தொடக்கத்தில் மீட்டமைக்கப்படும்.";
+"ai.error.standaloneGuestChat.unavailable" = "இந்த விருந்தினர் அமர்வுக்கான AI அரட்டையின் செலவை இந்தச் சேவையகம் ஏற்கவில்லை. விருந்தினர் அணுகல் பற்றிச் சேவையக நிர்வாகியிடம் கேளுங்கள்.";
+"ai.error.standaloneGuestChat.dailyLimit" = "விருந்தினர்கள் இன்றைய பகிரப்பட்ட AI அரட்டை ஒதுக்கீட்டை முழுமையாகப் பயன்படுத்திவிட்டனர். UTC நள்ளிரவுக்குப் பிறகு மீண்டும் முயலுங்கள்.";
+"ai.error.standaloneGuestChat.textOnly" = "இந்தச் சேவையகம் விருந்தினர்களின் எளிய உரை அரட்டைக்கு மட்டுமே செலவளிக்கிறது. இணைப்புகளை நீக்கி மீண்டும் முயலுங்கள். அரட்டையில் ஏற்கெனவே இணைப்புகள் இருந்தால், உரை மட்டுமே உள்ள புதிய அரட்டையைத் தொடங்குங்கள்.";
+"ai.error.standaloneGuestChat.signIn" = "சேவையகத்தின் AI அரட்டையைப் பயன்படுத்த உள்நுழையவும் முடியும்.";
 "ai.error.summary.couldNotContinue" = "AI பதிலைத் தொடர முடியவில்லை";
 "ai.error.summary.invalidResponse" = "தவறான AI பதில் கிடைத்தது";
 "ai.error.summary.configuration" = "AI உள்ளமைவுப் பிழை";

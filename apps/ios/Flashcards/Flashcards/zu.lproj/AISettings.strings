@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "Uhlobo lwefayela alusekelwe";
 "ai.error.attachmentUnsupported.message" = "Lolu hlobo lwefayela alusekelwe engxoxweni ye-AI. Susa ifayela noma ulilondoloze njenge-PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC, noma isithombe, bese uzama futhi.";
 "ai.error.limitReached" = "Umkhawulo wakho we-AI walenyanga usuphelile. Uzosethwa kabusha ekuqaleni kwenyanga elandelayo.";
+"ai.error.standaloneGuestChat.unavailable" = "Le seva ayixhasi ingxoxo ye-AI kulesi seshini sesivakashi. Buza umphathi weseva mayelana nokufinyelela kwezivakashi.";
+"ai.error.standaloneGuestChat.dailyLimit" = "Izivakashi zisebenzise wonke umkhawulo wazo ohlanganyelwe wengxoxo ye-AI wanamuhla. Zama futhi ngemva kwamabili ngesikhathi se-UTC.";
+"ai.error.standaloneGuestChat.textOnly" = "Le seva ikhokhela izivakashi ingxoxo yombhalo kuphela. Susa okunamathiselwe bese uzama futhi. Uma ingxoxo isivele inezinamathiselo, qala ingxoxo entsha enombhalo kuphela.";
+"ai.error.standaloneGuestChat.signIn" = "Ungangena futhi ku-akhawunti ukuze usebenzise ingxoxo ye-AI yale seva.";
 "ai.error.summary.couldNotContinue" = "Impendulo ye-AI ayiqhubekanga";
 "ai.error.summary.invalidResponse" = "Kutholwe impendulo ye-AI engavumelekile";
 "ai.error.summary.configuration" = "Iphutha lokumiswa kwe-AI";

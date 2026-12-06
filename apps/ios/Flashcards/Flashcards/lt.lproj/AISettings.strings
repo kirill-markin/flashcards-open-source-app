@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "Nepalaikomas failo tipas";
 "ai.error.attachmentUnsupported.message" = "Šis failo tipas DI pokalbyje nepalaikomas. Pašalinkite failą arba išsaugokite jį kaip PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC ar paveikslėlį ir bandykite dar kartą.";
 "ai.error.limitReached" = "Išnaudojote šio mėnesio DI limitą. Jis atkuriamas kito mėnesio pradžioje.";
+"ai.error.standaloneGuestChat.unavailable" = "Šis serveris nefinansuoja DI pokalbių šiai svečio sesijai. Dėl svečio prieigos kreipkitės į serverio administratorių.";
+"ai.error.standaloneGuestChat.dailyLimit" = "Svečiai išnaudojo šios dienos bendrą DI pokalbių kvotą. Bandykite dar kartą po vidurnakčio UTC laiku.";
+"ai.error.standaloneGuestChat.textOnly" = "Serveris svečiams finansuoja tik tekstinius pokalbius. Pašalinkite priedus ir bandykite dar kartą. Jei pokalbyje jau yra priedų, pradėkite naują pokalbį tik su tekstu.";
+"ai.error.standaloneGuestChat.signIn" = "Taip pat galite prisijungti ir naudotis serverio DI pokalbiais.";
 "ai.error.summary.couldNotContinue" = "Nepavyko tęsti DI atsakymo";
 "ai.error.summary.invalidResponse" = "Gautas netinkamas DI atsakymas";
 "ai.error.summary.configuration" = "DI konfigūracijos klaida";

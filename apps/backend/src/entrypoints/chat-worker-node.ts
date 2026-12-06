@@ -48,6 +48,7 @@ async function main(): Promise<void> {
     hasOperatorOpenAIApiKey,
     readChatDeploymentMode,
     readStandaloneAiFunding,
+    readStandaloneGuestChatBudgetLimits,
   } = await import("../chat/deployment");
 
   const refuseOnConfigError = <Value>(read: () => Value): Value => {
@@ -76,6 +77,7 @@ async function main(): Promise<void> {
     );
   }
   const monthlyMessages = refuseOnConfigError(readStandaloneAccountAiMonthlyMessages);
+  refuseOnConfigError(readStandaloneGuestChatBudgetLimits);
   const healthPort = parseHealthPort(process.env.CHAT_WORKER_HEALTH_PORT);
 
   const [{ handleChatWorkerEvent }, standalone, { unsafeQuery }] = await Promise.all([

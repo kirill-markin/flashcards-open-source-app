@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "Jenis file tidak didukung";
 "ai.error.attachmentUnsupported.message" = "Jenis file ini tidak didukung obrolan AI. Hapus file atau simpan sebagai PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC, atau gambar, lalu coba lagi.";
 "ai.error.limitReached" = "Batas AI Anda untuk bulan ini sudah habis. Batas ini disetel ulang pada awal bulan depan.";
+"ai.error.standaloneGuestChat.unavailable" = "Server ini tidak membiayai chat AI untuk sesi tamu ini. Tanyakan tentang akses tamu kepada pengelola server.";
+"ai.error.standaloneGuestChat.dailyLimit" = "Tamu telah menghabiskan kuota bersama chat AI hari ini. Coba lagi setelah tengah malam UTC.";
+"ai.error.standaloneGuestChat.textOnly" = "Server ini hanya membiayai chat teks biasa untuk tamu. Hapus lampiran dan coba lagi. Jika chat sudah berisi lampiran, mulai chat baru yang hanya berisi teks.";
+"ai.error.standaloneGuestChat.signIn" = "Anda juga bisa masuk untuk memakai chat AI server ini.";
 "ai.error.summary.couldNotContinue" = "Tidak Dapat Melanjutkan Respons AI";
 "ai.error.summary.invalidResponse" = "Menerima Respons AI Tidak Valid";
 "ai.error.summary.configuration" = "Kesalahan Konfigurasi AI";

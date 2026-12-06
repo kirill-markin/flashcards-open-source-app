@@ -24,6 +24,19 @@ import org.json.JSONObject
 private const val chatRequestIdHeaderName: String = "X-Chat-Request-Id"
 private const val requestIdHeaderName: String = "X-Request-Id"
 
+enum class StandaloneAiChatRefusal(val code: String) {
+    UNAVAILABLE("AI_STANDALONE_GUEST_CHAT_UNAVAILABLE"),
+    MONTHLY_LIMIT("AI_STANDALONE_GUEST_CHAT_MONTHLY_LIMIT_REACHED"),
+    SHARED_DAILY_LIMIT("AI_STANDALONE_GUEST_CHAT_DAILY_LIMIT_REACHED"),
+    TEXT_ONLY("AI_STANDALONE_GUEST_CHAT_TEXT_ONLY");
+
+    companion object {
+        fun fromCode(code: String?): StandaloneAiChatRefusal? {
+            return entries.firstOrNull { refusal -> refusal.code == code }
+        }
+    }
+}
+
 private val expectedAiChatHttpFailureCodes: Set<String> = setOf(
     "AI_LIMIT_REACHED",
     "AI_WORKSPACE_REQUIRED",
@@ -339,7 +352,8 @@ private fun isExpectedAiChatHttpFailure(
 
 private fun isExpectedAiChatHttpFailureCode(code: String?): Boolean {
     val normalizedCode = code?.trim()?.uppercase() ?: return false
-    return expectedAiChatHttpFailureCodes.contains(element = normalizedCode)
+    return expectedAiChatHttpFailureCodes.contains(element = normalizedCode) ||
+        StandaloneAiChatRefusal.fromCode(code = normalizedCode) != null
 }
 
 internal fun readAiChatRequestIdHeader(response: Response): String? {

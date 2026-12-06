@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "不支持的文件类型";
 "ai.error.attachmentUnsupported.message" = "AI 聊天不支持此文件类型。请移除该文件，或将其另存为 PDF、TXT、CSV、JSON、XML、Markdown、HTML、Python、JavaScript、TypeScript、YAML、XLS/XLSX、DOCX、ZIP、Anki APKG/COLPKG、Mochi、Noji OFC 或图片，然后重试。";
 "ai.error.limitReached" = "本月的 AI 使用额度已用完。额度将在下月初重置。";
+"ai.error.standaloneGuestChat.unavailable" = "此服务器不为本次访客会话提供 AI 聊天费用。请向服务器管理员咨询访客访问权限。";
+"ai.error.standaloneGuestChat.dailyLimit" = "访客已用完今天共享的 AI 聊天额度。请在 UTC 午夜后重试。";
+"ai.error.standaloneGuestChat.textOnly" = "此服务器仅为访客提供纯文本聊天。请移除附件后重试。如果聊天中已有附件，请开始一段新的纯文本聊天。";
+"ai.error.standaloneGuestChat.signIn" = "你也可以登录后使用服务器的 AI 聊天。";
 "ai.error.summary.couldNotContinue" = "无法继续 AI 回复";
 "ai.error.summary.invalidResponse" = "收到无效的 AI 响应";
 "ai.error.summary.configuration" = "AI配置错误";

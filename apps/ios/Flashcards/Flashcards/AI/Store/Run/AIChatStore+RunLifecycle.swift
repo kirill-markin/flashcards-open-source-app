@@ -433,6 +433,17 @@ extension AIChatStore {
             didAcceptRun == false,
             let serviceError = error as? AIChatServiceError,
             case .invalidResponse(let errorDetails, _, _) = serviceError,
+            let message = aiChatStandaloneGuestRefusalMessage(errorDetails: errorDetails)
+        {
+            self.refreshAIUsage()
+            self.showGeneralError(message: message)
+            return
+        }
+
+        if
+            didAcceptRun == false,
+            let serviceError = error as? AIChatServiceError,
+            case .invalidResponse(let errorDetails, _, _) = serviceError,
             isOwnOpenAIKeyErrorCode(errorDetails.code)
         {
             self.showGeneralError(message: aiChatOwnOpenAIKeyErrorMessage(providerMessage: errorDetails.message))

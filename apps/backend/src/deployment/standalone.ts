@@ -17,6 +17,10 @@ const awsOnlyVariableNames: ReadonlyArray<string> = [
   "COGNITO_CLIENT_ID",
 ];
 
+export const standaloneGuestChatEnabledVariable = "NIBOMO_STANDALONE_GUEST_CHAT_ENABLED";
+export const standaloneGuestChatMonthlyVariable = "NIBOMO_STANDALONE_GUEST_CHAT_MONTHLY_MESSAGES";
+export const standaloneGuestChatDailyVariable = "NIBOMO_STANDALONE_GUEST_CHAT_SHARED_DAILY_MESSAGES";
+
 /** Read only on standalone; outside it a set one would be ignored, so it is refused. */
 const standaloneOnlyVariableNames: ReadonlyArray<string> = [
   "BACKEND_CSRF_SECRET_FILE",
@@ -24,6 +28,9 @@ const standaloneOnlyVariableNames: ReadonlyArray<string> = [
   "MEDIA_ASSETS_S3_SECRET_ACCESS_KEY_FILE",
   "LOCAL_AUTH_PUBLIC_KEY_FILE",
   standaloneAiMonthlyMessagesVariableName,
+  standaloneGuestChatEnabledVariable,
+  standaloneGuestChatMonthlyVariable,
+  standaloneGuestChatDailyVariable,
 ];
 
 const minimumSecretFileBytes = 32;

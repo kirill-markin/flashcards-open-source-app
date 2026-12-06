@@ -6,6 +6,7 @@ import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.data.local.ai.remote.AiChatRemoteException
 import com.flashcardsopensourceapp.data.local.ai.remote.AiChatRequestTooLargeException
+import com.flashcardsopensourceapp.data.local.ai.remote.StandaloneAiChatRefusal
 import com.flashcardsopensourceapp.data.local.ai.remote.isAiChatAttachmentUnsupportedTypeRemoteError
 import com.flashcardsopensourceapp.data.local.ai.remote.isAiChatRequestTooLargeRemoteError
 import com.flashcardsopensourceapp.data.local.ai.remote.isAiChatSessionNotCurrentRemoteError
@@ -551,6 +552,20 @@ internal class AiChatSendCoordinator(
                 draftMessage = draftState.draftMessage,
                 pendingAttachments = draftState.pendingAttachments
             )
+        }
+        val standaloneRefusal = StandaloneAiChatRefusal.fromCode(code = remoteError?.code)
+        if (didAcceptRun.not() && standaloneRefusal != null) {
+            context.refreshAiUsage()
+            context.runtimeStateMutable.update { state ->
+                state.copy(
+                    activeRun = null,
+                    isLiveAttached = false,
+                    composerPhase = AiComposerPhase.IDLE,
+                    activeAlert = context.textProvider.standaloneChatRefusalAlert(refusal = standaloneRefusal),
+                    errorMessage = ""
+                )
+            }
+            return
         }
         if (remoteError?.let(::isAiLimitReachedRemoteError) == true) {
             val message = context.textProvider.aiLimitReachedAccountMessageWithoutDate

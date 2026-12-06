@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "Nepodprta vrsta datoteke";
 "ai.error.attachmentUnsupported.message" = "Ta vrsta datoteke ni podprta v klepetu z UI. Odstranite datoteko ali jo shranite kot PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC ali sliko in poskusite znova.";
 "ai.error.limitReached" = "Porabili ste svojo omejitev UI za ta mesec. Ponastavi se na začetku naslednjega meseca.";
+"ai.error.standaloneGuestChat.unavailable" = "Ta strežnik ne financira klepeta z UI za to sejo za goste. O dostopu za goste vprašajte upravljavca strežnika.";
+"ai.error.standaloneGuestChat.dailyLimit" = "Gostje so porabili današnjo skupno kvoto za klepet z UI. Poskusite znova po polnoči po UTC.";
+"ai.error.standaloneGuestChat.textOnly" = "Strežnik gostom krije samo besedilni klepet. Odstranite priloge in poskusite znova. Če klepet že vsebuje priloge, začnite nov klepet samo z besedilom.";
+"ai.error.standaloneGuestChat.signIn" = "Za uporabo klepeta z UI na strežniku se lahko tudi prijavite.";
 "ai.error.summary.couldNotContinue" = "Odgovora UI ni bilo mogoče nadaljevati";
 "ai.error.summary.invalidResponse" = "Prejet je neveljaven odgovor UI";
 "ai.error.summary.configuration" = "Napaka konfiguracije UI";

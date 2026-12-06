@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "অসমর্থিত ফাইল প্রকার";
 "ai.error.attachmentUnsupported.message" = "এই ফাইল টাইপ এআই চ্যাটের জন্য সমর্থিত নয়। ফাইলটি সরান বা এটিকে PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC হিসাবে সংরক্ষণ করুন, বা একটি চিত্র, তারপর আবার চেষ্টা করুন।";
 "ai.error.limitReached" = "এই মাসের জন্য আপনার এআই সীমা শেষ হয়ে গেছে। এটি পরের মাসের শুরুতে রিসেট হবে।";
+"ai.error.standaloneGuestChat.unavailable" = "এই সার্ভার এই অতিথি সেশনের জন্য এআই চ্যাটের খরচ বহন করে না। অতিথি হিসেবে ব্যবহারের সুযোগ সম্পর্কে সার্ভার পরিচালকের সঙ্গে কথা বলুন।";
+"ai.error.standaloneGuestChat.dailyLimit" = "অতিথিরা আজকের যৌথ এআই চ্যাটের বরাদ্দ শেষ করেছেন। ইউটিসি অনুযায়ী মধ্যরাতের পরে আবার চেষ্টা করুন।";
+"ai.error.standaloneGuestChat.textOnly" = "এই সার্ভার অতিথিদের শুধু সাধারণ টেক্সট চ্যাটের খরচ বহন করে। সংযুক্তিগুলি সরিয়ে আবার চেষ্টা করুন। চ্যাটে আগে থেকেই সংযুক্তি থাকলে শুধু লেখা দিয়ে একটি নতুন চ্যাট শুরু করুন।";
+"ai.error.standaloneGuestChat.signIn" = "সার্ভারের এআই চ্যাট ব্যবহার করতে আপনি সাইন ইনও করতে পারেন।";
 "ai.error.summary.couldNotContinue" = "এআই প্রতিক্রিয়া চালিয়ে যেতে পারেনি";
 "ai.error.summary.invalidResponse" = "একটি অবৈধ এআই প্রতিক্রিয়া গৃহীত হয়েছে।";
 "ai.error.summary.configuration" = "এআই কনফিগারেশন ত্রুটি";

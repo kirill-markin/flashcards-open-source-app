@@ -5,7 +5,7 @@ import {
   resolveAiUsageAllowanceForEnforcement,
 } from "../../aiUsage";
 import { createChatFileUpload } from "../../chatFiles";
-import { assertGuestRequestSupportsProduct, isBrowserProductGuest } from "../../guestAuth/webPlatform";
+import { assertGuestRequestSupportsProduct, isBrowserProductGuest, readProductGuestSessionId } from "../../guestAuth/webPlatform";
 import { HttpError } from "../../shared/errors";
 import {
   loadRequestContextFromRequest,
@@ -190,9 +190,7 @@ export async function loadSupportedRequestContext(
 export function readChatGuestCredential(context: RequestContext): ChatGuestCredential | undefined {
   if (context.transport !== "guest") return undefined;
 
-  const native = context.guestCredentialSource === "authorization"
-    && context.guestSessionPurpose === "legacy" && context.guestPlatform !== "web";
-  return { sessionId: native || isBrowserProductGuest(context) ? context.guestSessionId : null };
+  return { sessionId: readProductGuestSessionId(context) };
 }
 
 function assertExpectedAccount(request: Request, context: RequestContext): void {

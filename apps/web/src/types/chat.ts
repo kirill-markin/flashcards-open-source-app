@@ -41,9 +41,23 @@ export type BrowserGuestAiTrialStatus = Readonly<{
   images: BrowserGuestAiTrialFeatureStatus;
 }>;
 
+export type StandaloneGuestChatBudget = Readonly<{
+  guestMonthlyMessages: number;
+  sharedDailyMessages: number;
+  monthlyUsedMessages: number;
+  monthlyRemainingMessages: number;
+  sharedDailyRemainingMessages: number;
+  remainingMessages: number;
+  monthStartsAt: string;
+  monthEndsAt: string;
+  dayEndsAt: string;
+}>;
+
 export type AiUsageStatus = Readonly<{
   accountKind: AiUsageAccountKind;
   browserGuestAiTrial: BrowserGuestAiTrialStatus | null;
+  standaloneGuestChatBudget?: StandaloneGuestChatBudget | null;
+  standaloneGuestChatCanSignIn?: boolean;
   browserGuestCapabilities?: BrowserGuestCapabilities | null;
   usage: Readonly<{
     monthEndsAt: string;

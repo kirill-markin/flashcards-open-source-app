@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "Desteklenmeyen dosya türü";
 "ai.error.attachmentUnsupported.message" = "Bu dosya türü AI sohbetinde desteklenmiyor. Dosyayı kaldırın veya PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC ya da görsel olarak kaydedip tekrar deneyin.";
 "ai.error.limitReached" = "Bu aya ait AI limitinizi doldurdunuz. Limit, gelecek ayın başında sıfırlanır.";
+"ai.error.standaloneGuestChat.unavailable" = "Bu sunucu, bu misafir oturumunda yapay zekâ sohbetinin ücretini karşılamıyor. Misafir erişimi için sunucu yöneticisine danışın.";
+"ai.error.standaloneGuestChat.dailyLimit" = "Misafirler bugünkü ortak yapay zekâ sohbeti kotasını doldurdu. UTC’ye göre gece yarısından sonra yeniden deneyin.";
+"ai.error.standaloneGuestChat.textOnly" = "Sunucu misafirler için yalnızca düz metin sohbetini karşılar. Ekleri kaldırıp tekrar deneyin. Sohbette zaten ek varsa yalnızca metin içeren yeni bir sohbet başlatın.";
+"ai.error.standaloneGuestChat.signIn" = "Sunucunun yapay zekâ sohbetini kullanmak için giriş de yapabilirsiniz.";
 "ai.error.summary.couldNotContinue" = "AI Yanıtına Devam Edilemedi";
 "ai.error.summary.invalidResponse" = "Geçersiz AI Yanıtı Alındı";
 "ai.error.summary.configuration" = "AI Yapılandırma Hatası";

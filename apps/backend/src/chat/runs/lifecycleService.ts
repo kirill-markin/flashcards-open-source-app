@@ -18,7 +18,7 @@ import {
   type ChatGuestCredential,
 } from "../customInstructions";
 import type { StoredOpenAIReplayItem } from "../openai/replayItems";
-import type { ChatSessionRow } from "../store/repository";
+import { chatSessionHasNonTextUserContentWithExecutor, type ChatSessionRow } from "../store/repository";
 import type { ChatSessionRunState } from "../store";
 import {
   decideChatCostPolicyWithExecutor,
@@ -83,6 +83,7 @@ import {
 import { isStandaloneDeployment } from "../../deployment/standalone";
 import { HttpError } from "../../shared/errors";
 import { assertStandaloneChatTurnAdmissible, type StandaloneChatFunding } from "../deployment";
+import { admitStandaloneGuestChatTurn, requireStandaloneGuestChatAdmission } from "../standaloneAllowance";
 import { assertPersonalOpenAIKeyAllowed } from "../openai/client";
 import {
   createDiagnostics,
@@ -278,13 +279,27 @@ export async function prepareChatRun(
       if (standaloneFunding === "user-key") assertPersonalOpenAIKeyAllowed();
     }
     await assertChatSessionAcceptsNewTurnsWithExecutor(executor, scope, session.session_id, requestId);
-    await assertAiUsageAllowance(executor, session.session_id);
+    const standaloneSponsoredGuest = standaloneFunding === "operator" && !initiatingAuthIsSignedIn;
+    if (!standaloneSponsoredGuest) await assertAiUsageAllowance(executor, session.session_id);
 
     if (lockedSession.status === "running") {
       const recovered = await recoverStaleRunWithExecutor(executor, scope, lockedSession, "replace");
       if (!recovered) {
         throw new ChatSessionConflictError(session.session_id);
       }
+    }
+
+    if (standaloneSponsoredGuest) {
+      const admission = requireStandaloneGuestChatAdmission(initiatingGuestSessionId);
+      if (content.length === 0 || content.some((part) => part.type !== "text" || part.text.trim() === "")) {
+        throw new HttpError(400, "This server funds guest chat for plain text only. Remove the attachments and send a text message.",
+          "AI_STANDALONE_GUEST_CHAT_TEXT_ONLY");
+      }
+      if (await chatSessionHasNonTextUserContentWithExecutor(executor, scope, session.session_id)) {
+        throw new HttpError(400, "This conversation contains attachments. Start a new conversation to send a text message.",
+          "AI_STANDALONE_GUEST_CHAT_TEXT_ONLY");
+      }
+      await admitStandaloneGuestChatTurn(executor, admission);
     }
 
     const uploads = await uploadTurnChatAttachments(session.session_id, userId, content, observationScope, stagedCopyKeys);

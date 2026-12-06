@@ -1,4 +1,5 @@
 import { isBrowserGuestAiTrialEnabled } from "../aiUsage/browserGuestTrial/policy";
+import { readStandaloneGuestChatBudgetLimits } from "../chat/deployment";
 import { HttpError } from "../shared/errors";
 import type { UserOpenAIApiKey } from "../chat/userOpenAIApiKey";
 import type { AuthTransport } from "../auth";
@@ -56,6 +57,15 @@ export function isBrowserProductGuest(context: GuestAccessContext): boolean {
     && context.guestCredentialSource === "cookie";
 }
 
+export function readProductGuestSessionId(context: GuestAccessContext & Readonly<{
+  guestSessionId: string | null;
+}>): string | null {
+  const native = context.transport === "guest"
+    && context.guestCredentialSource === "authorization"
+    && context.guestSessionPurpose === "legacy" && context.guestPlatform !== "web";
+  return native || isBrowserProductGuest(context) ? context.guestSessionId : null;
+}
+
 export function assertGuestRequestSupportsProduct(context: GuestAccessContext): void {
   if (isBrowserProductGuest(context)) {
     return;
@@ -66,7 +76,12 @@ export function assertGuestRequestSupportsProduct(context: GuestAccessContext): 
 
 export function getBrowserGuestCapabilities(context: GuestAccessContext): BrowserGuestCapabilities | null {
   return isBrowserProductGuest(context)
-    ? { isGuest: true, platformFundedAi: isBrowserGuestAiTrialEnabled(), ownKeyAi: true, requiresAccountLinking: true }
+    ? {
+      isGuest: true,
+      platformFundedAi: isBrowserGuestAiTrialEnabled() || readStandaloneGuestChatBudgetLimits() !== null,
+      ownKeyAi: true,
+      requiresAccountLinking: true,
+    }
     : null;
 }
 

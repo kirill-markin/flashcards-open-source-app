@@ -73,6 +73,39 @@ async function verifyBudgetDuringOneUtcDay(): Promise<boolean> {
         reserveStandaloneGuestChatMessageInExecutor(executor, mobileSession, limits)), { code: "42501" });
 
       const rollback = new Error("Synthetic run storage failure");
+      const staleSession = await createGuestSession(browser, "web");
+      await browser.ownerPool.query("UPDATE auth.guest_sessions SET revoked_at = now() WHERE session_id = $1", [staleSession]);
+      await assert.rejects(readBudget(browser, staleSession), { code: "ACCOUNT_SCOPE_CHANGED", statusCode: 409 });
+
+      const profileHolder = await browser.ownerPool.connect();
+      const blockedName = `guest-chat-profile-${randomUUID()}`;
+      let blockedReservation: Promise<PromiseSettledResult<StandaloneGuestChatReservation>[]> | undefined;
+      try {
+        await profileHolder.query("BEGIN");
+        const holder = await profileHolder.query<{ pid: number }>("SELECT pg_catalog.pg_backend_pid() AS pid");
+        await profileHolder.query("SELECT 1 FROM org.user_settings WHERE user_id = $1 FOR UPDATE", [browser.userId]);
+        blockedReservation = Promise.allSettled([transactionWithWorkspaceScope(browser, async (executor) => {
+          await executor.query("SET LOCAL lock_timeout = '8s'", []);
+          await executor.query("SELECT pg_catalog.set_config('application_name', $1, true)", [blockedName]);
+          assert.equal(await reserveStandaloneGuestChatMessageInExecutor(executor, browserSession, limits), "reserved");
+          throw rollback;
+        })]);
+        await assertReservationWaitsFor(browser, blockedName, holder.rows[0].pid);
+        await assert.rejects(transactionWithWorkspaceScope(mobile, async (executor) => {
+          await executor.query("SET LOCAL lock_timeout = '2s'", []);
+          assert.equal(await reserveStandaloneGuestChatMessageInExecutor(executor, mobileSession, limits), "reserved");
+          throw rollback;
+        }), rollback);
+      } finally {
+        try {
+          await profileHolder.query("ROLLBACK");
+        } finally {
+          profileHolder.release();
+          await blockedReservation;
+        }
+      }
+      assert.deepEqual(await blockedReservation, [{ status: "rejected", reason: rollback }]);
+
       await assert.rejects(transactionWithWorkspaceScope(browser, async (executor) => {
         assert.equal(await reserveStandaloneGuestChatMessageInExecutor(executor, browserSession, limits), "reserved");
         const uncommitted = await readStandaloneGuestChatBudgetInExecutor(executor, browserSession, limits);
@@ -104,16 +137,7 @@ async function verifyBudgetDuringOneUtcDay(): Promise<boolean> {
             return reserveStandaloneGuestChatMessageInExecutor(mobileExecutor, mobileSession, raceLimits);
           })]);
 
-          for (let attempt = 0; attempt < 100; attempt += 1) {
-            const blocked = await browser.ownerPool.query(
-              `SELECT 1 FROM pg_catalog.pg_stat_activity
-               WHERE application_name = $1 AND $2 = ANY(pg_catalog.pg_blocking_pids(pid))`,
-              [contenderName, holder.rows[0].pid],
-            );
-            if (blocked.rowCount === 1) return;
-            await delay(20);
-          }
-          assert.fail("Mobile reservation never waited for the browser reservation's daily row lock");
+          await assertReservationWaitsFor(browser, contenderName, holder.rows[0].pid);
         });
       } finally {
         await contender;
@@ -131,6 +155,8 @@ async function verifyBudgetDuringOneUtcDay(): Promise<boolean> {
         assert.equal(state.sharedDailyRemainingMessages, 0);
         assert.equal(state.remainingMessages, 0);
       }
+      assert.equal(await transactionWithWorkspaceScope(browser, (executor) =>
+        reserveStandaloneGuestChatMessageInExecutor(executor, browserSession, raceLimits)), "guest_monthly_limit");
       return true;
     } catch (error) {
       if (await readUtcDay() === utcDay) throw error;
@@ -143,6 +169,23 @@ async function verifyBudgetDuringOneUtcDay(): Promise<boolean> {
       );
     }
   }));
+}
+
+async function assertReservationWaitsFor(
+  fixture: PostgresIntegrationFixture,
+  applicationName: string,
+  holderPid: number,
+): Promise<void> {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const blocked = await fixture.ownerPool.query(
+      `SELECT 1 FROM pg_catalog.pg_stat_activity
+       WHERE application_name = $1 AND $2 = ANY(pg_catalog.pg_blocking_pids(pid))`,
+      [applicationName, holderPid],
+    );
+    if (blocked.rowCount === 1) return;
+    await delay(20);
+  }
+  assert.fail(`Reservation ${applicationName} never waited for transaction ${holderPid}`);
 }
 
 test("standalone guest chat reserves both UTC counters atomically and reports scoped remaining messages", async () => {

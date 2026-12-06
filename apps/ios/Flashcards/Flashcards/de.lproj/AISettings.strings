@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "Nicht unterstützter Dateityp";
 "ai.error.attachmentUnsupported.message" = "Dieser Dateityp wird im KI-Chat nicht unterstützt. Entferne die Datei oder speichere sie als PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC oder Bild und versuche es erneut.";
 "ai.error.limitReached" = "Dein KI-Limit für diesen Monat ist aufgebraucht. Es wird zu Beginn des nächsten Monats zurückgesetzt.";
+"ai.error.standaloneGuestChat.unavailable" = "Dieser Server übernimmt die Kosten für den KI-Chat in dieser Gastsitzung nicht. Frage den Serverbetreiber nach Gastzugang.";
+"ai.error.standaloneGuestChat.dailyLimit" = "Gäste haben das gemeinsame Kontingent für den KI-Chat heute aufgebraucht. Versuche es nach Mitternacht (UTC) erneut.";
+"ai.error.standaloneGuestChat.textOnly" = "Der Server finanziert für Gäste nur Textchats. Entferne die Anhänge und versuche es erneut. Wenn der Chat bereits Anhänge enthält, starte einen neuen Chat nur mit Text.";
+"ai.error.standaloneGuestChat.signIn" = "Du kannst dich auch anmelden, um den KI-Chat des Servers zu nutzen.";
 "ai.error.summary.couldNotContinue" = "KI-Antwort konnte nicht fortgesetzt werden";
 "ai.error.summary.invalidResponse" = "Es wurde eine ungültige KI-Antwort empfangen";
 "ai.error.summary.configuration" = "KI-Konfigurationsfehler";

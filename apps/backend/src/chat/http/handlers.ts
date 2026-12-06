@@ -223,7 +223,9 @@ export function createPostChatHandler(dependencies: ChatRouteDependencies): Hand
       ? (userOpenAIApiKey === null ? "operator" : "user-key")
       : undefined;
     assertGuestRequestSupportsProduct(requestContext);
-    const browserGuestTrial = resolveFundedBrowserGuestTrial(requestContext, userOpenAIApiKey !== null);
+    const browserGuestTrial = standaloneFunding === undefined
+      ? resolveFundedBrowserGuestTrial(requestContext, userOpenAIApiKey !== null)
+      : undefined;
     const aiConsentId = readAiConsentIdHeader(context.req.raw);
     await assertAiConsentReceiptActive(requestContext.userId, aiConsentId);
     const rawBody = await parseJsonBodyWithByteLimit(
@@ -250,7 +252,8 @@ export function createPostChatHandler(dependencies: ChatRouteDependencies): Hand
     // One clock for both halves: the tier this resolves and the month the refusal counts must not come
     // from different UTC months when a turn starts on the boundary.
     const aiUsageNow = new Date();
-    const aiUsageAllowanceOutcome = await resolveAiUsageAllowanceOutcome(
+    const standaloneGuest = standaloneFunding !== undefined && requestContext.transport === "guest";
+    const aiUsageAllowanceOutcome = standaloneGuest ? null : await resolveAiUsageAllowanceOutcome(
       dependencies.resolveAiUsageAllowanceForEnforcementFn,
       requestContext.userId,
       resolveAccountKindForTransport(requestContext.transport),
@@ -284,6 +287,9 @@ export function createPostChatHandler(dependencies: ChatRouteDependencies): Hand
             return;
           }
 
+          if (aiUsageAllowanceOutcome === null) {
+            throw new Error("Standalone guest allowance belongs to chat run admission");
+          }
           if (aiUsageAllowanceOutcome.allowance === undefined) {
             throw aiUsageAllowanceOutcome.error;
           }
@@ -303,7 +309,7 @@ export function createPostChatHandler(dependencies: ChatRouteDependencies): Hand
       // Recorded here, outside the run transaction, and before the refusal reaches the client unchanged.
       // The cap raises either code only on a resolved allowance that has a limit, which is what narrows
       // the outcome below; the emission never throws.
-      const allowance = aiUsageAllowanceOutcome.allowance;
+      const allowance = aiUsageAllowanceOutcome?.allowance;
       if (
         error instanceof HttpError
         && (error.code === aiLimitReachedCode || error.code === guestAiLimitReachedCode)
@@ -373,7 +379,7 @@ export function createPostChatHandler(dependencies: ChatRouteDependencies): Hand
     // Outside the run transaction and after the dispatch, because a signal that refuses nothing must not
     // hold the session lock, delay generation, or fail the turn: it never rejects. A replay was reported
     // when it was first admitted.
-    if (!preparedRun.deduplicated && aiUsageAllowanceOutcome.allowance !== undefined) {
+    if (!preparedRun.deduplicated && aiUsageAllowanceOutcome?.allowance !== undefined) {
       await dependencies.reportHeavyAiUsageWeightedTokensFn(
         aiUsageAllowanceOutcome.allowance,
         requestContext.userId,

@@ -70,7 +70,30 @@ function check_mailbox(mailbox, port, project) {
   }
 }
 
+function check_guest_chat_budget(toggle, enabled, monthly, daily, cap, provider) {
+  enabled = "NIBOMO_STANDALONE_GUEST_CHAT_ENABLED"
+  monthly = "NIBOMO_STANDALONE_GUEST_CHAT_MONTHLY_MESSAGES"
+  daily = "NIBOMO_STANDALONE_GUEST_CHAT_SHARED_DAILY_MESSAGES"
+  toggle = settings[enabled]
+  if (toggle != "" && toggle != "false" && toggle != "true")
+    fail(enabled " must be true or false.")
+  cap = settings[monthly]
+  if (cap != "" && (cap !~ /^[1-9][0-9]*$/ || cap + 0 > 2147483647))
+    fail(monthly " must be an integer from 1 to 2147483647.")
+  cap = settings[daily]
+  if (cap != "" && (cap !~ /^[1-9][0-9]*$/ || cap + 0 > 2147483647))
+    fail(daily " must be an integer from 1 to 2147483647.")
+  if (toggle != "true") return
+  if (settings[monthly] == "" || settings[daily] == "")
+    fail(enabled "=true requires " monthly " and " daily ".")
+  provider = settings["NIBOMO_AI_PROVIDER"]
+  if (settings["OPENAI_API_KEY"] !~ /[^[:space:]]/ ||
+      (provider != "openai" && (provider != "" || "NIBOMO_INSTANCE_DIR" in settings)))
+    fail(enabled "=true requires operator funding and OPENAI_API_KEY.")
+}
+
 END {
   if (failed) exit 2
   check_mailbox()
+  check_guest_chat_budget()
 }

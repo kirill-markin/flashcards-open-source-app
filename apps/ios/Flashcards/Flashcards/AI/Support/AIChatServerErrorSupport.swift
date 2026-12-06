@@ -78,6 +78,40 @@ func isAIChatAvailabilityErrorCode(code: String, surface: AIChatErrorSurface) ->
     }
 }
 
+func aiChatStandaloneGuestRefusalMessage(errorDetails: CloudApiErrorDetails) -> String? {
+    let message: String
+    switch errorDetails.code {
+    case "AI_STANDALONE_GUEST_CHAT_UNAVAILABLE":
+        message = aiSettingsLocalized(
+            "ai.error.standaloneGuestChat.unavailable",
+            "This server does not fund AI chat for this guest session. Ask the server operator about guest access."
+        )
+    case "AI_STANDALONE_GUEST_CHAT_MONTHLY_LIMIT_REACHED":
+        message = aiChatLimitReachedMessage()
+    case "AI_STANDALONE_GUEST_CHAT_DAILY_LIMIT_REACHED":
+        message = aiSettingsLocalized(
+            "ai.error.standaloneGuestChat.dailyLimit",
+            "Guests have used today’s shared AI chat messages. Try again after midnight UTC."
+        )
+    case "AI_STANDALONE_GUEST_CHAT_TEXT_ONLY":
+        return aiSettingsLocalized(
+            "ai.error.standaloneGuestChat.textOnly",
+            "This server funds guest chat for plain text only. Remove the attachments and try again. If the chat already contains attachments, start a new text-only chat."
+        )
+    default:
+        return nil
+    }
+
+    guard errorDetails.standaloneGuestChatCanSignIn else {
+        return message
+    }
+    let signIn = aiSettingsLocalized(
+        "ai.error.standaloneGuestChat.signIn",
+        "You can also sign in to use the server’s AI chat."
+    )
+    return "\(message) \(signIn)"
+}
+
 /**
  Converts backend error payloads into user-facing text while keeping request
  references intact for support and debugging. Known availability codes always

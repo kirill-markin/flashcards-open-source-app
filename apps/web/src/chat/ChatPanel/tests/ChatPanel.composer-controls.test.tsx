@@ -2,6 +2,7 @@
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSessionResponse } from "../../../api/ApiTestSupport";
+import { parseJsonPayload } from "../../../api/transport/response";
 import {
   pauseBrowserGuestSession,
   readBrowserGuestVerificationGeneration,
@@ -46,6 +47,7 @@ import {
 import { createVerifiedWorkspaceAppDataMock } from "./support/ChatPanelTestFixtures";
 import { buildAnalyticsEventProperties } from "../../../analytics/events";
 import { getChatComposerCapabilities } from "../../composer/chatComposerState";
+import type { SessionInfo } from "../../../types";
 
 const {
   clickAddAttachment,
@@ -70,6 +72,25 @@ function createChatConfigWithAttachmentsEnabled(
       attachmentsEnabled,
     },
   };
+}
+
+async function mockVerifiedGuestSession(platformFundedAi: boolean): Promise<SessionInfo> {
+  const baseSession = parseSessionInfoResponse(await createSessionResponse(null).json(), "GET /session");
+  const session = resumeVerifiedBrowserSession({
+    ...baseSession,
+    userId: "user-1",
+    canonicalAccountId: "account-1",
+    selectedWorkspaceId: "workspace-1",
+    authTransport: "guest",
+    browserGuestCapabilities: {
+      isGuest: true,
+      platformFundedAi,
+      ownKeyAi: true,
+      requiresAccountLinking: true,
+    },
+  });
+  useAppDataMock.mockReturnValue({ ...useAppDataMock(), session });
+  return session;
 }
 
 describe("ChatPanel composer controls", () => {
@@ -349,6 +370,102 @@ describe("ChatPanel composer controls", () => {
     expect(trackAnalyticsEventMock.mock.calls.filter(([event]) => event.name.startsWith("chat_"))).toEqual([
       [{ name: "chat_attachment_send_rejected", reason: "images_too_large" }],
     ]);
+  });
+
+  it.each([
+    ["sponsored", true, false, false, "Remove the attachments and try again."],
+    ["unsponsored with sign-in", false, false, true, "This server does not fund AI chat for this guest session."],
+    ["unsponsored without sign-in", false, false, false, "This server does not fund AI chat for this guest session."],
+    ["using their own key", false, true, false, null],
+  ] as const)("handles attachments for a standalone guest who is %s", async (_guest, sponsored, ownKey, canSignIn, refusal) => {
+    const session = await mockVerifiedGuestSession(sponsored);
+    if (ownKey) {
+      window.localStorage.setItem("flashcards-own-openai-key-enabled", "true");
+      window.localStorage.setItem("flashcards-own-openai-key", "test-key");
+    }
+    const monthEndsAt = new Date(Date.now() + 30 * 86_400_000).toISOString();
+    loadAiUsageMock.mockResolvedValue({
+      accountKind: "guest",
+      browserGuestCapabilities: session.browserGuestCapabilities,
+      browserGuestAiTrial: null,
+      standaloneGuestChatCanSignIn: canSignIn,
+      standaloneGuestChatBudget: sponsored ? {
+        guestMonthlyMessages: 10,
+        sharedDailyMessages: 100,
+        monthlyUsedMessages: 2,
+        monthlyRemainingMessages: 8,
+        sharedDailyRemainingMessages: 2,
+        remainingMessages: 2,
+        monthStartsAt: new Date().toISOString(),
+        monthEndsAt,
+        dayEndsAt: new Date(Date.now() + 86_400_000).toISOString(),
+      } : null,
+      usage: { monthEndsAt, remainingMessages: 8, ownKeyMessages: 0 },
+    });
+    prepareAttachmentMock.mockImplementation(async (file: File) => ({
+      type: "binary", fileName: file.name, mediaType: file.type, blob: file,
+    }));
+
+    await renderChatPanel();
+    await flushAsync();
+    if (sponsored) {
+      expect(getContainer().querySelector('[data-testid="chat-ai-usage-remaining"]')?.textContent)
+        .toContain("2 AI messages left in today’s shared allowance");
+    }
+    await selectAttachmentFiles([new File(["notes"], "notes.txt", { type: "text/plain" })]);
+    await sendMessage("draft stays");
+    await flushAsync();
+
+    if (refusal === null) {
+      expect(createChatFileUploadMock).toHaveBeenCalledTimes(1);
+      expect(putChatFileUploadMock).toHaveBeenCalledTimes(1);
+      expect(startChatRunMock).toHaveBeenCalledTimes(1);
+    } else {
+      expect(startChatRunMock).not.toHaveBeenCalled();
+      expect(createChatFileUploadMock).not.toHaveBeenCalled();
+      expect(putChatFileUploadMock).not.toHaveBeenCalled();
+      expect(queryChatComposerInput(getContainer())?.value).toBe("draft stays");
+      expect(getContainer().textContent).toContain("notes.txt");
+      expect(getContainer().textContent).toContain(refusal);
+      expect(getContainer().textContent?.includes("You can also sign in to use the server’s AI chat.")).toBe(canSignIn);
+    }
+  });
+
+  it.each([
+    ["UNAVAILABLE", 403, false, "This server does not fund AI chat for this guest session."],
+    ["MONTHLY_LIMIT_REACHED", 429, true, "Your AI limit for this month is used up. It resets at the start of next month."],
+    ["DAILY_LIMIT_REACHED", 429, false, "Guests have used today’s shared AI chat messages. Try again after midnight UTC."],
+    ["TEXT_ONLY", 400, false, "If the chat already contains attachments, start a new text-only chat."],
+    ["FUTURE_REASON", 429, true, "Chat request failed. Raw server refusal."],
+  ] as const)("presents the standalone guest %s refusal and keeps the text draft", async (reason, status, canSignIn, message) => {
+    const session = await mockVerifiedGuestSession(false);
+    loadAiUsageMock.mockResolvedValue({
+      accountKind: "guest",
+      browserGuestCapabilities: session.browserGuestCapabilities,
+      browserGuestAiTrial: null,
+      standaloneGuestChatBudget: null,
+      usage: { monthEndsAt: "2099-01-01T00:00:00.000Z", remainingMessages: 0, ownKeyMessages: 0 },
+    });
+    const failedResponse = Response.json({
+      code: `AI_STANDALONE_GUEST_CHAT_${reason}`,
+      error: "Raw server refusal.",
+      ...(canSignIn ? { details: { standaloneGuestChatCanSignIn: true } } : {}),
+    }, { status });
+    startChatRunMock.mockImplementationOnce(() => parseJsonPayload(failedResponse, "POST /chat", {
+      attemptCount: 1,
+      endpoint: "POST /chat",
+    }));
+
+    await renderChatPanel();
+    await flushAsync();
+    await sendMessage("draft stays");
+    await flushAsync();
+
+    const dialog = getContainer().querySelector('[role="dialog"][aria-labelledby="chat-error-dialog-title"]');
+    expect(dialog?.textContent).toContain(message);
+    expect(dialog?.textContent?.includes("You can also sign in to use the server’s AI chat.")).toBe(reason === "MONTHLY_LIMIT_REACHED");
+    expect(dialog?.textContent?.includes("Raw server refusal.")).toBe(reason === "FUTURE_REASON");
+    expect(queryChatComposerInput(getContainer())?.value).toBe("draft stays");
   });
 
   it.each(["provider", "transport", "guest verification"])("cancels serial staging when %s invalidates uploads during the first PUT", async (boundary) => {

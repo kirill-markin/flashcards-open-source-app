@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "ਗੈਰ-ਸਮਰਥਿਤ ਫ਼ਾਈਲ ਕਿਸਮ";
 "ai.error.attachmentUnsupported.message" = "AI ਚੈਟ ਵਿੱਚ ਇਹ ਫ਼ਾਈਲ ਕਿਸਮ ਸਮਰਥਿਤ ਨਹੀਂ ਹੈ। ਫ਼ਾਈਲ ਹਟਾਓ ਜਾਂ ਇਸਨੂੰ PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC ਜਾਂ ਚਿੱਤਰ ਵਜੋਂ ਸੰਭਾਲੋ ਅਤੇ ਮੁੜ ਕੋਸ਼ਿਸ਼ ਕਰੋ।";
 "ai.error.limitReached" = "ਇਸ ਮਹੀਨੇ ਲਈ ਤੁਹਾਡੀ AI ਸੀਮਾ ਖਤਮ ਹੋ ਗਈ ਹੈ। ਇਹ ਅਗਲੇ ਮਹੀਨੇ ਦੇ ਸ਼ੁਰੂ ਵਿੱਚ ਰੀਸੈਟ ਹੋ ਜਾਵੇਗੀ।";
+"ai.error.standaloneGuestChat.unavailable" = "ਇਹ ਸਰਵਰ ਇਸ ਮਹਿਮਾਨ ਸੈਸ਼ਨ ਲਈ AI ਚੈਟ ਦਾ ਖਰਚਾ ਨਹੀਂ ਚੁੱਕਦਾ। ਮਹਿਮਾਨ ਪਹੁੰਚ ਬਾਰੇ ਸਰਵਰ ਸੰਚਾਲਕ ਨੂੰ ਪੁੱਛੋ।";
+"ai.error.standaloneGuestChat.dailyLimit" = "ਮਹਿਮਾਨਾਂ ਨੇ ਅੱਜ ਦੀ ਸਾਂਝੀ AI ਚੈਟ ਹੱਦ ਪੂਰੀ ਕਰ ਲਈ ਹੈ। ਅੱਧੀ ਰਾਤ UTC ਤੋਂ ਬਾਅਦ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।";
+"ai.error.standaloneGuestChat.textOnly" = "ਇਹ ਸਰਵਰ ਮਹਿਮਾਨਾਂ ਲਈ ਸਿਰਫ਼ ਸਾਦੀ ਲਿਖਤ ਵਾਲੀ ਚੈਟ ਦਾ ਖ਼ਰਚ ਚੁੱਕਦਾ ਹੈ। ਅਟੈਚਮੈਂਟ ਹਟਾ ਕੇ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ। ਜੇ ਚੈਟ ਵਿੱਚ ਪਹਿਲਾਂ ਹੀ ਅਟੈਚਮੈਂਟ ਹਨ, ਤਾਂ ਸਿਰਫ਼ ਟੈਕਸਟ ਵਾਲੀ ਨਵੀਂ ਚੈਟ ਸ਼ੁਰੂ ਕਰੋ।";
+"ai.error.standaloneGuestChat.signIn" = "ਸਰਵਰ ਦੀ AI ਚੈਟ ਵਰਤਣ ਲਈ ਤੁਸੀਂ ਸਾਈਨ ਇਨ ਵੀ ਕਰ ਸਕਦੇ ਹੋ।";
 "ai.error.summary.couldNotContinue" = "AI ਜਵਾਬ ਜਾਰੀ ਨਹੀਂ ਰਹਿ ਸਕਿਆ";
 "ai.error.summary.invalidResponse" = "ਗਲਤ AI ਜਵਾਬ ਮਿਲਿਆ";
 "ai.error.summary.configuration" = "AI ਸੰਰਚਨਾ ਵਿੱਚ ਗਲਤੀ";

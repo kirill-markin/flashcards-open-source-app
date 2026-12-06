@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "Nepodporovaný typ súboru";
 "ai.error.attachmentUnsupported.message" = "Tento typ súboru nie je v AI chate podporovaný. Odstráňte súbor alebo ho uložte ako PDF, TXT, CSV, JSON, XML, Markdown, HTML, Python, JavaScript, TypeScript, YAML, XLS/XLSX, DOCX, ZIP, Anki APKG/COLPKG, Mochi, Noji OFC alebo obrázok a skúste to znova.";
 "ai.error.limitReached" = "Vyčerpali ste svoj limit AI na tento mesiac. Obnoví sa na začiatku ďalšieho mesiaca.";
+"ai.error.standaloneGuestChat.unavailable" = "Tento server nehradí chat s AI pre túto reláciu hosťa. Na prístup pre hostí sa opýtajte prevádzkovateľa servera.";
+"ai.error.standaloneGuestChat.dailyLimit" = "Hostia vyčerpali dnešný spoločný limit správ v chate s AI. Skúste to znova po polnoci UTC.";
+"ai.error.standaloneGuestChat.textOnly" = "Server hosťom hradí iba textový čet. Odstráňte prílohy a skúste to znova. Ak chat už obsahuje prílohy, začnite nový chat iba s textom.";
+"ai.error.standaloneGuestChat.signIn" = "Môžete sa tiež prihlásiť a používať chat s AI na tomto serveri.";
 "ai.error.summary.couldNotContinue" = "V odpovedi AI sa nepodarilo pokračovať";
 "ai.error.summary.invalidResponse" = "Prijatá neplatná odpoveď AI";
 "ai.error.summary.configuration" = "Chyba konfigurácie AI";

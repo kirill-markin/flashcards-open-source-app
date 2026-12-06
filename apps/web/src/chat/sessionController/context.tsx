@@ -8,7 +8,11 @@ import {
   useAppErrorDialog,
 } from "../../appError/AppErrorContext";
 import { useI18n } from "../../i18n";
-import { formatAiLimitReachedMessageForHeldUsage } from "../shared/chatAiLimitPolicy";
+import {
+  formatAiLimitReachedMessageForHeldUsage,
+  formatStandaloneGuestChatRefusal,
+  localizeStandaloneGuestChatRefusal,
+} from "../shared/chatAiLimitPolicy";
 import { formatChatAttachmentLimitMessages } from "../shared/chatSizePolicy";
 import { localizeChatTerminalError } from "../shared/chatTerminalErrorPolicy";
 import {
@@ -86,6 +90,10 @@ export function ChatSessionControllerProvider(props: Props): ReactElement {
       formatAiLimitReached: (aiUsage) => formatAiLimitReachedMessageForHeldUsage({ aiUsage, t, formatDate }),
       attachmentLimits: formatChatAttachmentLimitMessages({ t, formatNumber }),
       attachmentUnsupported: t("chatPanel.alerts.attachmentUnsupported"),
+      standaloneGuestUnavailable: (canSignIn) =>
+        formatStandaloneGuestChatRefusal("chatPanel.alerts.standaloneGuestUnavailable", canSignIn, t),
+      standaloneGuestTextOnly: t("chatPanel.alerts.standaloneGuestTextOnly"),
+      localizeStandaloneGuestChatRefusal: (error) => localizeStandaloneGuestChatRefusal(error, t),
       attachmentUploadFailed: t("chatPanel.alerts.attachmentUploadFailed"),
       errorFallbacks: {
         emptyBackendResponse: t("chatPanel.errors.emptyBackendResponse"),

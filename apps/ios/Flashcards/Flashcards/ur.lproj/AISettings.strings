@@ -76,6 +76,10 @@
 "ai.error.attachmentUnsupported.title" = "غیر معاون فائل کی قسم";
 "ai.error.attachmentUnsupported.message" = "AI چیٹ اس فائل کی قسم کو معاونت نہیں دیتی۔ فائل ہٹائیں یا اسے PDF، TXT، CSV، JSON، XML، Markdown، HTML، Python، JavaScript، TypeScript، YAML، XLS/XLSX، DOCX، ZIP، Anki APKG/COLPKG، Mochi، Noji OFC یا تصویر کے طور پر محفوظ کر کے دوبارہ کوشش کریں۔";
 "ai.error.limitReached" = "اس ماہ کے لیے آپ کی AI کی حد ختم ہو گئی ہے۔ یہ اگلے ماہ کے آغاز پر ری سیٹ ہو جائے گی۔";
+"ai.error.standaloneGuestChat.unavailable" = "یہ سرور اس مہمان سیشن کے لیے AI چیٹ کا خرچ نہیں اٹھاتا۔ مہمانوں کی رسائی کے بارے میں سرور کے منتظم سے پوچھیں۔";
+"ai.error.standaloneGuestChat.dailyLimit" = "مہمانوں نے آج کی مشترکہ AI چیٹ کی حد پوری کر لی ہے۔ UTC کے مطابق آدھی رات کے بعد دوبارہ کوشش کریں۔";
+"ai.error.standaloneGuestChat.textOnly" = "یہ سرور مہمانوں کے لیے صرف سادہ متن کی چیٹ کا خرچ اٹھاتا ہے۔ منسلکات ہٹا کر دوبارہ کوشش کریں۔ اگر چیٹ میں پہلے سے منسلکات موجود ہیں تو صرف متن والی نئی چیٹ شروع کریں۔";
+"ai.error.standaloneGuestChat.signIn" = "آپ سرور کی AI چیٹ استعمال کرنے کے لیے سائن ان بھی کر سکتے ہیں۔";
 "ai.error.summary.couldNotContinue" = "AI کا جواب جاری نہیں رہ سکا";
 "ai.error.summary.invalidResponse" = "AI کا غلط جواب موصول ہوا";
 "ai.error.summary.configuration" = "AI کی ترتیب میں خرابی";

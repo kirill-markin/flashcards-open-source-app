@@ -3,6 +3,7 @@ package com.flashcardsopensourceapp.feature.ai.runtime
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiComposerPhase
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.makeAssistantStatusMessage
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.makeUserMessage
+import com.flashcardsopensourceapp.feature.ai.runtime.errors.AiAlertState
 import com.flashcardsopensourceapp.data.local.ai.remote.AiChatRemoteException
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatAttachment
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatBootstrapResponse
@@ -21,6 +22,44 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AiChatRuntimeGuestQuotaPromptTest {
+    @Test
+    fun standaloneGuestDailyRefusalRestoresDraftAndRefreshesUsageWithoutUpgradePrompt() = runTest {
+        val repository = FakeAiChatRepository()
+        repository.persistedStates[defaultTestWorkspaceId] = makeDefaultAiChatPersistedState().copy(
+            chatSessionId = "session-1"
+        )
+        repository.bootstrapResponses += makeBootstrapResponse(
+            sessionId = "session-1",
+            activeRun = null
+        )
+        repository.startRunError = AiChatRemoteException(
+            message = "Synthetic server response.",
+            statusCode = 429,
+            code = "AI_STANDALONE_GUEST_CHAT_DAILY_LIMIT_REACHED",
+            stage = null,
+            requestId = "request-1",
+            responseBody = null,
+            androidObservationAlreadyCaptured = false
+        )
+        val runtime = makeRuntime(scope = this, repository = repository)
+        runtime.updateAccessContext(makeAccessContext(workspaceId = defaultTestWorkspaceId))
+        advanceUntilIdle()
+
+        assertEquals(null, runtime.aiUsageState.value?.remainingMessages)
+        repository.aiUsageStatus = repository.aiUsageStatus.copy(remainingMessages = 2)
+        runtime.updateDraftMessage(draftMessage = "keep this")
+        runtime.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals("keep this", runtime.state.value.draftMessage)
+        assertEquals("keep this", repository.draftStates[defaultTestWorkspaceId to "session-1"]?.draftMessage)
+        assertTrue(runtime.state.value.persistedState.messages.isEmpty())
+        assertEquals(AiComposerPhase.IDLE, runtime.state.value.composerPhase)
+        val alert = runtime.state.value.activeAlert as AiAlertState.GeneralError
+        assertTrue(alert.message.contains("Try again after midnight UTC."))
+        assertEquals(2L, runtime.aiUsageState.value?.remainingMessages)
+    }
+
     @Test
     fun guestQuotaSendFailureRestoresDraftAndAttachmentsWhileShowingUpgradePrompt() = runTest {
         val repository = FakeAiChatRepository()
