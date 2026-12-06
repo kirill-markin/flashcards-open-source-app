@@ -32,7 +32,7 @@ export function WhoPaidUsBreakdownSections(props: Readonly<{
         testId="who-paid-us-by-provider-section"
         explanationId="who-paid-us-by-provider-explanation"
         explanation={<>
-          <li>The trial starts, first payments and recurring payments of Who paid us together, under the provider that recorded them, so each bar adds up to that chart’s bar for the same day, week or month.</li>
+          <li>Trial starts, first payments and recurring payments by provider. Each bar adds up to the Subscription events view’s positive counts for the same day, week or month.</li>
           <li>These are events, not unique people, revenue or active paying customers.</li>
           <li>The Platform filter keeps only the providers of the selected platforms: Apple for iOS, Google for Android and Stripe for web.</li>
           <li>The Device filter does not narrow these events, because payments carry no device class.</li>

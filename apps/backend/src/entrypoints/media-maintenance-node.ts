@@ -154,7 +154,7 @@ async function main(): Promise<void> {
     throw new StartupRefusedError(
       `The media maintenance schema is missing or not granted to ${probe.role_name}: `
         + `functions=${probe.missing_functions.join(",") || "ok"} chatFileTombstones=${String(probe.chat_file_tombstones)}. `
-        + "Apply db/migrations through 0266 and connect as backend_app.",
+        + "Apply db/migrations through 0268 and connect as backend_app.",
     );
   }
   if (probe.privileged_role) {

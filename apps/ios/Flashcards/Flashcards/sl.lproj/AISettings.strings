@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "Uvod v prvo ponavljanje je končan";
 "settings.firstReviewOnboarding.note" = "Izklopite, da se pri ponavljanju kartice znova prikaže vodnik.";
+"settings.firstCardAdditionOnboarding.title" = "Vodnik za ustvarjanje prve kartice je zaključen";
+"settings.firstCardAdditionOnboarding.note" = "Izklopite to možnost, da se vodnik znova prikaže, ko ni kartic za ponavljanje.";
 "settings.subscription.allowanceReset" = "Vaša omejitev sporočil z UI se ponastavi prvi dan vsakega meseca ob 00:00 UTC.";

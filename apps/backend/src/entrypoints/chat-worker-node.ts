@@ -99,7 +99,7 @@ async function main(): Promise<void> {
   const probe = await unsafeQuery<Readonly<{ ready: boolean }>>(DISPATCH_SCHEMA_PROBE_SQL, []);
   if (probe.rows[0]?.ready !== true) {
     throw new StartupRefusedError(
-      "The standalone dispatch schema is missing: apply db/migrations/0265_chat_run_standalone_dispatch.sql and 0267_chat_run_dispatch_lease_fence.sql before starting the worker.",
+      "The standalone dispatch schema is missing: apply db/migrations/0267_chat_run_standalone_dispatch.sql and 0269_chat_run_dispatch_lease_fence.sql before starting the worker.",
     );
   }
 

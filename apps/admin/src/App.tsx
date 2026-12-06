@@ -14,7 +14,6 @@ import {
 } from "./filters/analyticsFilters";
 import {
   buildAnalyticsAreaDefaultDateRange,
-  getAnalyticsAreaDefaultLookbackDays,
   normalizeAnalyticsFilterState,
   parseAnalyticsFilterState,
   parseProvisionalAnalyticsFilterState,
@@ -36,9 +35,9 @@ import {
 } from "./reports/funnels/funnelAnchorUrl";
 import { funnelSections } from "./reports/funnels/funnelSections";
 import {
-  parseRetentionDetailsPeriod,
-  withRetentionDetailsPeriodSearchParams,
-} from "./reports/retentionCurve/retentionDetailsUrl";
+  parseReportPeriodSearchParams,
+  withReportPeriodSearchParams,
+} from "./reports/levelOneMetrics/reportPeriodUrl";
 import { reviewPromptFunnels } from "./reports/reviewPrompts/detailsQuery";
 import {
   parseStudyDepthControls,
@@ -46,6 +45,7 @@ import {
 } from "./reports/studyDepth/studyDepthUrl";
 import {
   buildLookbackReportRangeEndingOn,
+  defaultReportRangePreset,
   todayUtcCalendarDate,
 } from "./reports/reportValues";
 import {
@@ -237,14 +237,19 @@ function buildAreaSearchParams(
       filterSearchParams,
     );
     return route.kind === "retentionDetails"
-      ? withRetentionDetailsPeriodSearchParams(anchoredSearchParams, parseRetentionDetailsPeriod(currentSearchParams))
+      ? withReportPeriodSearchParams(anchoredSearchParams, parseReportPeriodSearchParams(currentSearchParams))
       : anchoredSearchParams;
   }
 
   // A review prompt Details page carries its own funnel's anchor; the table has none.
   if (route.kind === "reviewPromptDetails") {
     const anchor = reviewPromptFunnels[route.promptId].anchor;
-    return withFunnelAnchorSearchParams(filterSearchParams, anchor, parseFunnelAnchorStepId(currentSearchParams, anchor));
+    const anchoredSearchParams = withFunnelAnchorSearchParams(
+      filterSearchParams,
+      anchor,
+      parseFunnelAnchorStepId(currentSearchParams, anchor),
+    );
+    return withReportPeriodSearchParams(anchoredSearchParams, parseReportPeriodSearchParams(currentSearchParams));
   }
 
   if (route.kind === "analyticsArea" && route.area === "ai-usage") {
@@ -501,7 +506,7 @@ export default function App(): JSX.Element {
     // lookup unless the data starts later than the lookback or the area is Study depth.
     const defaultRange = buildLookbackReportRangeEndingOn(
       todayUtc,
-      getAnalyticsAreaDefaultLookbackDays(filterArea),
+      defaultReportRangePreset.lookbackDays,
       analyticsDefaultRangeLabel,
     );
     const provisionalFilters = parseProvisionalAnalyticsFilterState(
@@ -528,8 +533,7 @@ export default function App(): JSX.Element {
     hasRequestedAvailableRangeRef.current = true;
     const abortController = new AbortController();
     setRangeLookup({ status: "loading" });
-    // Read from what the area opened with, because switching area before the lookup returns drops the
-    // selection from the address bar until it can be written back.
+    // Keep an omitted date distinct from the provisional dates written to the address bar.
     const openedSearchParams = new URLSearchParams(provisionalSelection.openedSearch);
 
     async function loadAvailableRange(config: AdminAppConfig): Promise<void> {
@@ -539,9 +543,8 @@ export default function App(): JSX.Element {
           loadCatalogInstallFunnelAvailableRange(config, abortController.signal),
         ]);
         const availableRange = buildUnionRange(reviewAvailableRange, funnelAvailableRange);
-        // Only the two ranges are reconciled: every other field reads the same without the
-        // available range, and one changed meanwhile is not in the URL yet. Unchanged ranges keep
-        // the selection object, so nothing reloads.
+        // Keep filter changes made during the lookup. Unchanged ranges keep the selection object
+        // so nothing reloads.
         const currentArea = lastFilterAreaRef.current;
         if (currentArea === null) {
           throw new Error("The analytics range lookup returned before any area with the shared filter bar opened.");
@@ -723,25 +726,21 @@ export default function App(): JSX.Element {
     };
   }, [filterState, isSelectionSettling]);
 
-  // The selection is written back into the URL so a reload or a shared link reopens the same view.
-  // It replaces the current history entry rather than pushing one, so Back leaves the area instead of
-  // stepping through every click, and the single write this does on load is the canonicalization of a
-  // hand-typed query string rather than a filter change of its own. The selection lives above the
-  // areas, so switching area re-writes it onto the new path instead of being read back from it.
-  // Area-specific parameters - the Journeys charts' anchors and group-by fields, the Study-vs-AI
-  // period length and audience, and the Study depth maturity - are carried over by
-  // `buildAreaSearchParams` above, on their own route only. It waits for the range lookup, whose
-  // available range the defaults are derived from.
-  useEffect(() => {
-    if (filterState === null || rangeLookup.status !== "ready" || filterArea === null) {
+  // Keep the shared selection in the current history entry so Back still leaves the area.
+  // Study depth needs the lookup to place its all-time default.
+  useLayoutEffect(() => {
+    if (
+      filterState === null
+      || filterArea === null
+      || (filterArea === "study-depth" && rangeLookup.status !== "ready")
+    ) {
       return;
     }
 
-    const filterSearchParams = toAnalyticsFilterSearchParams(filterState, rangeLookup.availableRange, filterArea);
+    const filterSearchParams = toAnalyticsFilterSearchParams(filterState);
     const currentSearchParams = new URLSearchParams(window.location.search);
     const searchParams = buildAreaSearchParams(route, filterSearchParams, currentSearchParams);
-    const serializedParams = searchParams.toString();
-    const nextSearch = serializedParams === "" ? "" : `?${serializedParams}`;
+    const nextSearch = `?${searchParams}`;
     if (nextSearch === window.location.search) {
       return;
     }

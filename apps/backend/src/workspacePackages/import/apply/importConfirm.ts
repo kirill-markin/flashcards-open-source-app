@@ -1,13 +1,19 @@
 import type { Buffer } from "node:buffer";
-import type { Card } from "../../../cards";
+import { createHash } from "node:crypto";
+import { listCardsByIdsInExecutor, type Card } from "../../../cards";
+import { completeServerCardAdditionOnboardingInExecutor } from "../../../cards/additionOnboarding";
 import {
+  transactionWithWorkspaceScope,
   transactionWithWorkspaceScopeReadOnly,
   type DatabaseExecutor,
   type WorkspaceDatabaseScope,
 } from "../../../database";
 import { assertReplicaBelongsToWorkspaceInExecutor } from "../../../mediaAssets/workspaceReplicas";
 import type { BackendObservationScope } from "../../../observability/sentry";
+import { transactionWithWorkspaceScopeReportingContentWrites } from "../../../productAnalytics/serverFacts/contentWrites";
+import { lockWorkspaceSyncMetadataForHotChangesInExecutor } from "../../../sync/replication/changes";
 import { HttpError } from "../../../shared/errors";
+import { lockWorkspaceAccessLifecycleInExecutor } from "../../../workspaces/accessLocks";
 import {
   ingestWorkspacePackageImportMediaAssets,
   type WorkspacePackageImportedMediaAsset,
@@ -20,7 +26,7 @@ import {
   type WorkspacePackageImportReferencedMediaLoadResult,
 } from "../media/importMedia";
 import {
-  persistWorkspacePackageImportCards,
+  persistWorkspacePackageImportCardsInExecutor,
   type WorkspacePackageImportCardPersistenceInput,
   type WorkspacePackageImportCardPersistenceResult,
 } from "./importCards";
@@ -63,20 +69,31 @@ export type WorkspacePackageImportConfirmResult = Readonly<{
   summary: WorkspacePackageImportConfirmSummary;
 }>;
 
-export type WorkspacePackageImportConfirmDependencies = Readonly<{
+type WorkspacePackageImportReceipt = Omit<WorkspacePackageImportConfirmResult, "cards"> & Readonly<{
+  cardIds: ReadonlyArray<string>;
+}>;
+
+type WorkspacePackageImportPreflightDependencies = Readonly<{
   loadReferencedMediaFn: (
     input: WorkspacePackageImportReferencedMediaInput,
   ) => Promise<WorkspacePackageImportReferencedMediaLoadResult>;
-  ingestMediaAssetsFn: (
-    input: WorkspacePackageImportMediaAssetIngestionInput,
-  ) => Promise<WorkspacePackageImportMediaAssetIngestionResult>;
   assertReplicaBelongsToWorkspaceFn: (
     userId: string,
     workspaceId: string,
     replicaId: string,
   ) => Promise<void>;
   validatePlanPreflightFn: (input: WorkspacePackageImportPlanPreflightInput) => void;
+}>;
+
+type WorkspacePackageImportPreparationDependencies = Readonly<{
+  ingestMediaAssetsFn: (
+    input: WorkspacePackageImportMediaAssetIngestionInput,
+  ) => Promise<WorkspacePackageImportMediaAssetIngestionResult>;
   planImportFn: (input: WorkspacePackageImportPlanInput) => WorkspacePackageImportPlan;
+}>;
+
+export type WorkspacePackageImportConfirmDependencies = WorkspacePackageImportPreflightDependencies
+  & WorkspacePackageImportPreparationDependencies & Readonly<{
   persistCardsFn: (
     input: WorkspacePackageImportCardPersistenceInput,
   ) => Promise<WorkspacePackageImportCardPersistenceResult>;
@@ -216,10 +233,10 @@ async function assertImportReplicaBelongsToWorkspace(
   }
 }
 
-export async function confirmWorkspacePackageImportWithDependencies(
+async function loadValidatedWorkspacePackage(
   input: WorkspacePackageImportConfirmInput,
-  dependencies: WorkspacePackageImportConfirmDependencies,
-): Promise<WorkspacePackageImportConfirmResult> {
+  dependencies: WorkspacePackageImportPreflightDependencies,
+): Promise<WorkspacePackageImportReferencedMediaLoadResult> {
   assertValidWorkspacePackageImportOperationIdPrefix(input.operationIdPrefix);
   await dependencies.assertReplicaBelongsToWorkspaceFn(
     input.userId,
@@ -233,24 +250,156 @@ export async function confirmWorkspacePackageImportWithDependencies(
     createImportPlanPreflightInput(input, mediaLoadResult),
     dependencies.validatePlanPreflightFn,
   );
+  return mediaLoadResult;
+}
+
+async function prepareWorkspacePackageImport(
+  input: WorkspacePackageImportConfirmInput,
+  mediaLoadResult: WorkspacePackageImportReferencedMediaLoadResult,
+  dependencies: WorkspacePackageImportPreparationDependencies,
+): Promise<Readonly<{
+  plan: WorkspacePackageImportPlan;
+  mediaAssetIngestionResult: WorkspacePackageImportMediaAssetIngestionResult;
+}>> {
   const mediaAssetIngestionResult = await dependencies.ingestMediaAssetsFn(
     createMediaAssetIngestionInput(input, mediaLoadResult),
   );
   const plan = dependencies.planImportFn(createImportPlanInput(input, mediaLoadResult, mediaAssetIngestionResult));
+  return { plan, mediaAssetIngestionResult };
+}
+
+export async function confirmWorkspacePackageImportWithDependencies(
+  input: WorkspacePackageImportConfirmInput,
+  dependencies: WorkspacePackageImportConfirmDependencies,
+): Promise<WorkspacePackageImportConfirmResult> {
+  const mediaLoadResult = await loadValidatedWorkspacePackage(input, dependencies);
+  const { plan, mediaAssetIngestionResult } = await prepareWorkspacePackageImport(input, mediaLoadResult, dependencies);
   const cardPersistenceResult = await dependencies.persistCardsFn(createCardPersistenceInput(input, plan));
 
   return createConfirmResult(plan, mediaAssetIngestionResult, cardPersistenceResult);
 }
 
+function fingerprintImportRequest(input: WorkspacePackageImportConfirmInput): string {
+  return createHash("sha256")
+    .update(JSON.stringify([
+      input.options.addImportTag, input.options.importTag, input.options.removeTags, input.options.importedAt,
+      input.options.importId, input.createdAt, input.clientUpdatedAt, input.lastModifiedByReplicaId,
+    ]))
+    .update(input.packageBytes)
+    .digest("hex");
+}
+
+async function loadImportReplay(
+  executor: DatabaseExecutor,
+  input: WorkspacePackageImportConfirmInput,
+  fingerprint: string,
+): Promise<WorkspacePackageImportConfirmResult | null> {
+  const stored = await executor.query<Readonly<{
+    request_fingerprint: string;
+    import_result: WorkspacePackageImportReceipt | null;
+  }>>(
+    [
+      "SELECT request_fingerprint, import_result FROM sync.workspace_package_import_receipts",
+      "WHERE workspace_id = $1 AND user_id = $2 AND operation_id_prefix = $3",
+    ].join(" "),
+    [input.workspaceId, input.userId, input.operationIdPrefix],
+  );
+  const receipt = stored.rows[0];
+  if (receipt === undefined) {
+    return null;
+  }
+  if (receipt.request_fingerprint !== fingerprint) {
+    throw new HttpError(
+      409,
+      "This operationIdPrefix already identifies a different workspace package import. Start a new import with a new operationIdPrefix.",
+      "WORKSPACE_PACKAGE_IMPORT_OPERATION_CONFLICT",
+    );
+  }
+  if (receipt.import_result === null) {
+    return null;
+  }
+  // Replays return the current cards so a receipt cannot retain or bring back deleted card text.
+  const { cardIds, ...result } = receipt.import_result;
+  const cards = cardIds.length === 0 ? [] : await listCardsByIdsInExecutor(executor, input.workspaceId, cardIds);
+  const cardsById = new Map(cards.map((card) => [card.cardId, card]));
+  return {
+    ...result,
+    cards: cardIds.flatMap((cardId) => {
+      const card = cardsById.get(cardId);
+      return card === undefined ? [] : [card];
+    }),
+  };
+}
+
 export async function confirmWorkspacePackageImport(
   input: WorkspacePackageImportConfirmInput,
 ): Promise<WorkspacePackageImportConfirmResult> {
-  return confirmWorkspacePackageImportWithDependencies(input, {
+  assertValidWorkspacePackageImportOperationIdPrefix(input.operationIdPrefix);
+  const scope = { userId: input.userId, workspaceId: input.workspaceId };
+  const fingerprint = fingerprintImportRequest(input);
+  const replay = await transactionWithWorkspaceScopeReadOnly(
+    scope, (executor) => loadImportReplay(executor, input, fingerprint),
+  );
+  if (replay !== null) {
+    return replay;
+  }
+
+  const mediaLoadResult = await loadValidatedWorkspacePackage(input, {
     loadReferencedMediaFn: loadWorkspacePackageImportReferencedMedia,
-    ingestMediaAssetsFn: ingestWorkspacePackageImportMediaAssets,
     assertReplicaBelongsToWorkspaceFn: assertImportReplicaBelongsToWorkspace,
     validatePlanPreflightFn: validateWorkspacePackageImportPlanPreflight,
+  });
+  // Commit the claim before storage work so a matching retry can resume an unfinished import.
+  const claimedReplay = await transactionWithWorkspaceScope(scope, async (executor) => {
+    await lockWorkspaceAccessLifecycleInExecutor(executor, input.userId, input.workspaceId);
+    await executor.query(
+      [
+        "INSERT INTO sync.workspace_package_import_receipts",
+        "(workspace_id, user_id, operation_id_prefix, request_fingerprint)",
+        "VALUES ($1, $2, $3, $4) ON CONFLICT (workspace_id, user_id, operation_id_prefix) DO NOTHING",
+      ].join(" "),
+      [input.workspaceId, input.userId, input.operationIdPrefix, fingerprint],
+    );
+    return loadImportReplay(executor, input, fingerprint);
+  });
+  if (claimedReplay !== null) {
+    return claimedReplay;
+  }
+
+  const { plan, mediaAssetIngestionResult } = await prepareWorkspacePackageImport(input, mediaLoadResult, {
+    ingestMediaAssetsFn: (mediaInput) => ingestWorkspacePackageImportMediaAssets(mediaInput, fingerprint),
     planImportFn: planWorkspacePackageImport,
-    persistCardsFn: persistWorkspacePackageImportCards,
+  });
+
+  return transactionWithWorkspaceScopeReportingContentWrites(scope, async (executor) => {
+    await lockWorkspaceAccessLifecycleInExecutor(executor, input.userId, input.workspaceId);
+    await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, input.workspaceId);
+    const concurrentReplay = await loadImportReplay(executor, input, fingerprint);
+    if (concurrentReplay !== null) {
+      return concurrentReplay;
+    }
+    const cardPersistence = await persistWorkspacePackageImportCardsInExecutor(
+      executor, createCardPersistenceInput(input, plan),
+    );
+    const result = createConfirmResult(plan, mediaAssetIngestionResult, cardPersistence);
+    const receipt: WorkspacePackageImportReceipt = {
+      cardIds: result.cards.map((card) => card.cardId),
+      importedMediaAssets: result.importedMediaAssets,
+      summary: result.summary,
+    };
+    const saved = await executor.query(
+      [
+        "UPDATE sync.workspace_package_import_receipts SET import_result = $4::jsonb",
+        "WHERE workspace_id = $1 AND user_id = $2 AND operation_id_prefix = $3 AND import_result IS NULL",
+      ].join(" "),
+      [input.workspaceId, input.userId, input.operationIdPrefix, JSON.stringify(receipt)],
+    );
+    if (saved.rowCount !== 1) {
+      throw new Error("Workspace package import receipt claim is missing during finalization.");
+    }
+    if (cardPersistence.cards.length > 0) {
+      await completeServerCardAdditionOnboardingInExecutor(executor);
+    }
+    return result;
   });
 }

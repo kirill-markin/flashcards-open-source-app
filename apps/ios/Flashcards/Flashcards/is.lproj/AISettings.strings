@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "Leiðbeiningum fyrir fyrstu upprifjun lokið";
 "settings.firstReviewOnboarding.note" = "Slökktu til að sjá leiðbeiningarnar aftur þegar þú rifjar upp spjald.";
+"settings.firstCardAdditionOnboarding.title" = "Leiðbeiningum um að búa til fyrsta spjaldið lokið";
+"settings.firstCardAdditionOnboarding.note" = "Slökktu á til að sjá leiðbeiningarnar aftur þegar engin spjöld bíða upprifjunar.";
 "settings.subscription.allowanceReset" = "Kvóti þinn fyrir gervigreindarskilaboð endurstillist fyrsta dag hvers mánaðar kl. 00:00 UTC.";

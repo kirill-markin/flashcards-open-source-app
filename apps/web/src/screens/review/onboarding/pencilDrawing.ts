@@ -19,7 +19,7 @@ function sampleCubic(start: Point, controlA: Point, controlB: Point, end: Point)
 function sampleLine(start: Point, end: Point): ReadonlyArray<Point> {
   return sampleCubic(start, start, end, end);
 }
-function oblongOutline(left: number, top: number, width: number, height: number, radius: number, frame: number): ReadonlyArray<Point> {
+function oblongOutline(left: number, top: number, width: number, height: number, radius: number, frame: number, bow: number): ReadonlyArray<Point> {
   const x = left + (frame === 0 ? 0 : -.7);
   const y = top + (frame === 0 ? 0 : .8);
   const right = x + width + (frame === 0 ? 0 : 1.2);
@@ -27,11 +27,11 @@ function oblongOutline(left: number, top: number, width: number, height: number,
   const r = Math.min(radius + 6.5, width * .45, height * .45);
   const k = .55228475;
   return [
-    ...sampleCubic([x + r, y], [x + width * .4, y - 6], [x + width * .7, y - 4], [right - r, y]),
+    ...sampleCubic([x + r, y], [x + width * .4, y - bow * 6], [x + width * .7, y - bow * 4], [right - r, y]),
     ...sampleCubic([right - r, y], [right - r + r * k, y], [right, y + r - r * k], [right, y + r]),
     ...sampleCubic([right, y + r], [right + .7, y + height * .45], [right + .3, y + height * .65], [right, bottom - r]),
     ...sampleCubic([right, bottom - r], [right, bottom - r + r * k], [right - r + r * k, bottom], [right - r, bottom]),
-    ...sampleCubic([right - r, bottom], [x + width * .7, bottom + 4], [x + width * .3, bottom + 6], [x + r, bottom]),
+    ...sampleCubic([right - r, bottom], [x + width * .7, bottom + bow * 4], [x + width * .3, bottom + bow * 6], [x + r, bottom]),
     ...sampleCubic([x + r, bottom], [x + r - r * k, bottom], [x, bottom - r + r * k], [x, bottom - r]),
     ...sampleCubic([x, bottom - r], [x - .7, y + height * .65], [x - .3, y + height * .4], [x, y + r]),
     ...sampleCubic([x, y + r], [x, y + r - r * k], [x + r - r * k, y], [x + r, y]),
@@ -136,11 +136,11 @@ type ArrowRoute = Readonly<{
   inset: number;
 }>;
 
-function arrowFits(route: ArrowRoute, bounds: PencilGuideBounds): boolean {
+function arrowFits(route: ArrowRoute, bounds: PencilGuideBounds, clip: PencilGuideRect): boolean {
   const occupied = [...bounds.contentBounds, ...bounds.controlBounds];
   return [route.shaft, route.legA, route.legB].every((stroke) => stroke.every(([x, y]) =>
-    x >= route.inset && x <= bounds.surfaceWidth - route.inset
-    && y >= route.inset && y <= bounds.surfaceHeight - route.inset
+    x >= clip.left + route.inset && x <= clip.right - route.inset
+    && y >= clip.top + route.inset && y <= clip.bottom - route.inset
     && !occupied.some((rect) => x > rect.left - route.inset && x < rect.right + route.inset
       && y > rect.top - route.inset && y < rect.bottom + route.inset)));
 }
@@ -162,13 +162,14 @@ function standardArrow(apex: Point, direction: number, scale: number, tailOffset
 }
 
 function chooseArrowRoute(bounds: PencilGuideBounds, outline: ReadonlyArray<Point>, tailOffset: number, wobble: number): ArrowRoute | null {
+  const clip = { left: 0, top: 0, right: bounds.surfaceWidth, bottom: bounds.surfaceHeight };
   for (const scale of [1, .8, .6, .45, .3]) {
     for (const fraction of [.63, .28, .78]) {
       const tipX = bounds.left + bounds.width * fraction + wobble;
       const apex: Point = [tipX, ringOuterTop(outline, tipX)];
       for (const direction of [1, -1]) {
         const route = standardArrow(apex, direction, scale, tailOffset, wobble);
-        if (arrowFits(route, bounds)) return route;
+        if (arrowFits(route, bounds, clip)) return route;
       }
     }
   }
@@ -195,7 +196,7 @@ function chooseArrowRoute(bounds: PencilGuideBounds, outline: ReadonlyArray<Poin
         width: 2,
         inset: compactStrokeInset,
       };
-      if (arrowFits(route, bounds)) return route;
+      if (arrowFits(route, bounds, clip)) return route;
     }
   }
   return null;
@@ -213,14 +214,110 @@ export function drawPencilGuide(
   const wobble = frame === 0 ? 0 : 1.5;
   context.fillStyle = accent;
   context.strokeStyle = accent;
-  const outline = centerLoop(oblongOutline(left - padding, top - padding, width + padding * 2, height + padding * 2, radius + padding, frame), bounds);
+  const outline = centerLoop(oblongOutline(left - padding, top - padding, width + padding * 2, height + padding * 2, radius + padding, frame, 1), bounds);
   pencilStroke(context, outline, random, ringStrokeWidth, () => 1);
   const tailOffset = width > height * 2 ? 53 : 96;
   const route = chooseArrowRoute(bounds, outline, tailOffset, wobble);
   if (route === null) return;
+  drawArrow(context, route, random);
+}
+
+function drawArrow(context: CanvasRenderingContext2D, route: ArrowRoute, random: () => number): void {
   const { apex: arrowApex } = route;
   const tipPressure = (point: Point): number => Math.max(.16, Math.min(1, Math.hypot(point[0] - arrowApex[0], point[1] - arrowApex[1]) / 11));
   pencilStroke(context, route.shaft, random, route.width, tipPressure);
   pencilStroke(context, route.legA, random, route.width, tipPressure);
   pencilStroke(context, route.legB, random, route.width, tipPressure);
+}
+
+function cardAdditionArrow(
+  bounds: PencilGuideBounds,
+  clip: PencilGuideRect,
+  outline: ReadonlyArray<Point>,
+  ringWidth: number,
+  wobble: number,
+): ArrowRoute | null {
+  const edges: ReadonlyArray<Point> = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+  const center: Point = [bounds.left + bounds.width / 2, bounds.top + bounds.height / 2];
+  const lengths = [60, 42, 26];
+  const layouts = [
+    ...lengths.map((length) => ({ length, narrow: false })),
+    ...[42, 26].map((length) => ({ length, narrow: true })),
+  ];
+  for (const { length, narrow } of layouts) {
+    for (const [dx, dy] of edges) {
+      if (narrow && dx === 0) continue;
+      for (const offset of [0, .28, -.28]) {
+        const tipLane = offset * (dx === 0 ? bounds.width : bounds.height);
+        const outerEdge = Math.max(...outline.filter(([x, y]) =>
+          Math.abs((x - center[0]) * -dy + (y - center[1]) * dx - tipLane) < 2)
+          .map(([x, y]) => (x - center[0]) * dx + (y - center[1]) * dy));
+        if (!Number.isFinite(outerEdge)) continue;
+        const tipRadius = outerEdge + ringWidth / 2;
+        const point = (distance: number, lane: number): Point => [
+          center[0] + dx * (tipRadius + distance) - dy * (tipLane + lane),
+          center[1] + dy * (tipRadius + distance) + dx * (tipLane + lane),
+        ];
+        const apex = point(0, 0);
+        if (narrow) {
+          const inset = 2.5;
+          const reach = Math.min(4.5, (dx === -1 ? apex[0] - clip.left : clip.right - apex[0]) - inset);
+          if (reach < 2) continue;
+          for (const side of [-1, 1]) {
+            const route = {
+              apex,
+              shaft: sampleCubic(point(reach * .6, side * length + wobble), point(reach, side * length * .7),
+                point(reach * .6, side * length * .25), apex),
+              legA: sampleLine(point(0, side * 12), apex),
+              legB: sampleLine(point(reach, side * 10), apex),
+              width: 2,
+              inset,
+            };
+            if (arrowFits(route, bounds, clip)) return route;
+          }
+        } else {
+          const route = {
+            apex,
+            shaft: sampleCubic(point(length, length * .25 + wobble), point(length * .75, -length * .2),
+              point(length * .28, 0), apex),
+            legA: sampleLine(point(length * .25, -length * .13), apex),
+            legB: sampleLine(point(length * .25, length * .13), apex),
+            width: 3.5,
+            inset: 4,
+          };
+          if (arrowFits(route, bounds, clip)) return route;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+export function drawCardAdditionPencilGuide(
+  context: CanvasRenderingContext2D,
+  bounds: PencilGuideBounds,
+  clip: PencilGuideRect,
+  accent: string,
+  frame: number,
+): void {
+  const { left, top, width, height, radius } = bounds;
+  const right = left + width;
+  const bottom = top + height;
+  const occupied = [...bounds.contentBounds, ...bounds.controlBounds];
+  const horizontal = occupied.filter((rect) => rect.top < bottom + 4 && rect.bottom > top - 4);
+  const vertical = occupied.filter((rect) => rect.left < right + 4 && rect.right > left - 4);
+  const padding = (clearance: number): number => Math.max(0, Math.min(12, (clearance - 2) / 2));
+  const padLeft = padding(Math.min(left - clip.left, ...horizontal.filter((rect) => rect.right <= left).map((rect) => left - rect.right)));
+  const padRight = padding(Math.min(clip.right - right, ...horizontal.filter((rect) => rect.left >= right).map((rect) => rect.left - right)));
+  const padTop = padding(Math.min(top - clip.top, ...vertical.filter((rect) => rect.bottom <= top).map((rect) => top - rect.bottom)));
+  const padBottom = padding(Math.min(clip.bottom - bottom, ...vertical.filter((rect) => rect.top >= bottom).map((rect) => rect.top - bottom)));
+  const ringWidth = 3;
+  const random = seededRandom(frame === 0 ? 7823 : 48191);
+  const outline = oblongOutline(left - padLeft, top - padTop, width + padLeft + padRight,
+    height + padTop + padBottom, radius, frame, .25);
+  context.fillStyle = accent;
+  context.strokeStyle = accent;
+  pencilStroke(context, outline, random, ringWidth, () => 1);
+  const route = cardAdditionArrow(bounds, clip, outline, ringWidth, frame === 0 ? 0 : 1.5);
+  if (route !== null) drawArrow(context, route, random);
 }

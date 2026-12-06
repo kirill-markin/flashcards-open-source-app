@@ -3,6 +3,7 @@ import { ApiError, previewWorkspacePackageImport } from "../../../../../api";
 import { isWorkspaceSyncDiscardedError } from "../../../../../appData/sync/observation/syncErrorObservation";
 import { markIndexedDbOpenRecoveryFailureAndCheckActive } from "../../../../../appError/AppErrorContext";
 import { type TranslationKey, useI18n } from "../../../../../i18n";
+import { loadPendingWorkspacePackageOptions, type WorkspaceImportTagSource, type WorkspacePackageImportDraft } from "../../../../../localDb/sync/workspacePackageConfirmation";
 import type {
   WorkspacePackageImportConfirmResponse,
   WorkspacePackageImportConfirmSummary,
@@ -14,8 +15,15 @@ import { buildWorkspaceImportPreviewModel, type WorkspaceImportPreviewModel } fr
 
 type PackagePreviewState =
   | Readonly<{ stage: "previewing"; file: File }>
-  | Readonly<{ stage: "ready"; file: File; result: WorkspacePackageImportPreviewResponse }>
-  | Readonly<{ stage: "previewFailed"; file: File; canRetry: boolean }>;
+  | Readonly<{
+    stage: "ready";
+    file: File;
+    result: WorkspacePackageImportPreviewResponse;
+    draft: WorkspacePackageImportDraft;
+    initialTag: string;
+    initialTagSource: WorkspaceImportTagSource;
+  }>
+  | Readonly<{ stage: "previewFailed"; file: File; draft: WorkspacePackageImportDraft | null; canRetry: boolean }>;
 
 export type WorkspacePackageImportFormState = Readonly<{
   fileName: string | null;
@@ -80,6 +88,7 @@ export function useWorkspacePackageImportController(actions: ReturnType<typeof u
     appErrorDialog,
     workspaceId,
     installationId,
+    captureWorkspaceImport,
     confirmWorkspaceImport,
     getImportSuccessMessage,
     getImportErrorMessage,
@@ -119,28 +128,39 @@ export function useWorkspacePackageImportController(actions: ReturnType<typeof u
     }
   }
 
-  async function previewFile(workspaceId: string, file: File): Promise<void> {
-    if (indexedDbOpenRecoveryState.hasFailed()) {
+  async function previewFile(workspaceId: string, file: File, previous: WorkspacePackageImportDraft | null): Promise<void> {
+    if (installationId === null || session === null || indexedDbOpenRecoveryState.hasFailed()) {
       return;
     }
 
     setPreviewState({ stage: "previewing", file });
     setErrorMessage("");
     clearImportFeedback();
+    let draft = previous;
     try {
       indexedDbOpenRecoveryState.throwIfFailed();
-      const result = await previewWorkspacePackageImport(workspaceId, file);
+      const [captured, previewed] = await Promise.allSettled([
+        captureWorkspaceImport(workspaceId, installationId, file, previous),
+        previewWorkspacePackageImport(workspaceId, file),
+      ]);
+      if (captured.status === "rejected") throw captured.reason;
+      draft = captured.value;
+      if (previewed.status === "rejected") throw previewed.reason;
+      const result = previewed.value;
+      const pending = await loadPendingWorkspacePackageOptions(draft);
       if (!scopeActiveRef.current) {
         return;
       }
       indexedDbOpenRecoveryState.throwIfFailed();
-      const addImportTag = importTagChoiceBeforePreviewRef.current ?? result.defaultOptions.addImportTag;
+      const addImportTag = importTagChoiceBeforePreviewRef.current ?? pending?.options.addImportTag ?? result.defaultOptions.addImportTag;
+      const initialTag = pending?.options.importTag || result.defaultOptions.suggestedImportTag;
+      const initialTagSource = pending?.options.addImportTag ? pending.tagSource : "suggested";
       importTagChoiceBeforePreviewRef.current = null;
-      setPreviewState({ stage: "ready", file, result });
+      setPreviewState({ stage: "ready", file, result, draft, initialTag, initialTagSource });
       setOptions({
         addImportTag,
-        importTag: result.defaultOptions.suggestedImportTag,
-        removeTags: [...result.defaultOptions.removedTags],
+        importTag: initialTag,
+        removeTags: [...(pending?.options.removeTags ?? result.defaultOptions.removedTags)],
       });
     } catch (error) {
       if (!scopeActiveRef.current || markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error)) {
@@ -148,7 +168,7 @@ export function useWorkspacePackageImportController(actions: ReturnType<typeof u
       }
       const validationMessage = getWorkspacePackageValidationErrorMessage(error, t);
       setErrorMessage(validationMessage ?? getImportErrorMessage(error, showCapturedTechnicalError));
-      setPreviewState({ stage: "previewFailed", file, canRetry: validationMessage === null });
+      setPreviewState({ stage: "previewFailed", file, draft, canRetry: validationMessage === null });
     }
   }
 
@@ -195,7 +215,7 @@ export function useWorkspacePackageImportController(actions: ReturnType<typeof u
       return;
     }
     if (previewState?.stage === "previewFailed" && previewState.canRetry) {
-      await previewFile(workspaceId, previewState.file);
+      await previewFile(workspaceId, previewState.file, previewState.draft);
       return;
     }
 
@@ -212,7 +232,8 @@ export function useWorkspacePackageImportController(actions: ReturnType<typeof u
     updateImportState({ stage: "confirming", fileName: file.name });
     let result: WorkspacePackageImportConfirmResponse;
     try {
-      result = await confirmWorkspaceImport(workspaceId, installationId, file, options);
+      result = await confirmWorkspaceImport(previewState.draft, options,
+        options.importTag.trim() === previewState.initialTag ? previewState.initialTagSource : "explicit");
     } catch (error) {
       updateImportState({ stage: "confirmFailed", message: getPackageMutationErrorMessage(error) });
       return;
@@ -239,7 +260,7 @@ export function useWorkspacePackageImportController(actions: ReturnType<typeof u
       if (previewState !== null) {
         importTagChoiceBeforePreviewRef.current = null;
       }
-      void previewFile(workspaceId, selectedFile);
+      void previewFile(workspaceId, selectedFile, null);
     }
   }
 

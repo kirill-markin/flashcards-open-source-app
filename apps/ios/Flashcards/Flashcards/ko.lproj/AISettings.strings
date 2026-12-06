@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "첫 복습 안내 완료";
 "settings.firstReviewOnboarding.note" = "카드를 복습할 때 안내를 다시 보려면 끄세요.";
+"settings.firstCardAdditionOnboarding.title" = "첫 카드 만들기 안내 완료";
+"settings.firstCardAdditionOnboarding.note" = "복습할 카드가 없을 때 안내를 다시 보려면 끄세요.";
 "settings.subscription.allowanceReset" = "AI 메시지 한도는 매월 1일 00:00 UTC에 초기화됩니다.";

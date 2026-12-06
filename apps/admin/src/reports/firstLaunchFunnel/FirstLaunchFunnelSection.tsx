@@ -1,10 +1,14 @@
 import { useMemo, type JSX } from "react";
 import type { AdminAppConfig } from "../../config";
+import { productEventDeviceTypes } from "../../adminApi";
 import type { AnalyticsFilterState } from "../../filters/analyticsFilters";
-import type { FunnelAnchor } from "../funnels/funnelAnchorUrl";
+import type { LevelOneMetricDetailsLink } from "../levelOneMetrics/LevelOneMetricDetailsLink";
 import {
   buildFunnelRangeGroups,
+  formatFunnelRangeSeriesLabel,
   useFunnelRangeReports,
+  type FunnelRangeReport,
+  type FunnelRangeReportsState,
 } from "../funnels/funnelRangeReports";
 import { FunnelSectionHeader } from "../funnels/FunnelSectionHeader";
 import type { FunnelSectionProps } from "../funnels/funnelSections";
@@ -19,6 +23,8 @@ import {
   buildFunnelMaturingNote,
   buildFunnelRangeWarnings,
 } from "../funnels/funnelWarnings";
+import { firstLaunchFunnelAnchor, type FirstLaunchFunnelStepId } from "./firstLaunchFunnelAnchor";
+import { firstLaunchFunnelTitle } from "./firstLaunchFunnelTitle";
 import {
   firstLaunchDemoCardAllowanceSeconds,
   firstLaunchEngagedReviewThreshold,
@@ -29,28 +35,8 @@ import {
   type FirstLaunchFunnelReport,
 } from "./query";
 
-const funnelStepIds = [
-  "first-launch",
-  "review-screen",
-  "revealed",
-  "one-review",
-  "review-and-card-added",
-  "two-reviews",
-  "two-review-days",
-  "engaged-returning",
-] as const;
-
-export type FirstLaunchFunnelStepId = (typeof funnelStepIds)[number];
-
-export const firstLaunchFunnelAnchor: FunnelAnchor<FirstLaunchFunnelStepId> = {
-  funnelId: "first-launch",
-  stepIds: funnelStepIds,
-};
-
-export const firstLaunchFunnelTitle = "First launch";
-
 function getErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "Unexpected first launch funnel error.";
+  return error instanceof Error ? error.message : `Unexpected ${firstLaunchFunnelTitle} error.`;
 }
 
 function loadReport(
@@ -92,7 +78,7 @@ export function buildFirstLaunchFunnelStages(
     },
   };
 
-  return funnelStepIds.map((id) => ({ id, ...stages[id] }));
+  return firstLaunchFunnelAnchor.stepIds.map((id) => ({ id, ...stages[id] }));
 }
 
 /** The funnel as a whole: the groups are a partition of the cohort, so it is their sum. */
@@ -122,68 +108,129 @@ function sumFunnelGroups(
   });
 }
 
-export function FirstLaunchFunnelSection(props: FunnelSectionProps): JSX.Element {
-  const { state: loadState, retry } = useFunnelRangeReports(props, loadReport, getErrorMessage);
+export type FirstLaunchFunnelSectionProps = FunnelSectionProps & Readonly<{
+  levelOneDetailsLink?: LevelOneMetricDetailsLink;
+}>;
+
+export function FirstLaunchFunnelSection(props: FirstLaunchFunnelSectionProps): JSX.Element {
+  const filters = useMemo(() => ({
+    ...props.filters,
+    eventDeviceTypes: productEventDeviceTypes,
+    appVersions: [],
+  }), [props.filters]);
+  const { state: loadState, primary, retry } = useFunnelRangeReports({ ...props, filters }, loadReport, getErrorMessage);
+  return <FirstLaunchFunnelView {...props} loadState={loadState} primary={primary} retry={retry} />;
+}
+
+export function FirstLaunchFunnelView(props: FirstLaunchFunnelSectionProps & Readonly<{
+  loadState: FunnelRangeReportsState<FirstLaunchFunnelReport>;
+  primary: FunnelRangeReport<FirstLaunchFunnelReport> | null;
+  retry: (() => void) | null;
+  reportControls?: JSX.Element;
+}>): JSX.Element {
+  const { loadState, primary, retry } = props;
   const rangeViews = useMemo(
-    () => (loadState.status === "ready" ? loadState.ranges : []).map((range) => {
+    () => (loadState.status === "ready" ? loadState.ranges : primary === null ? [] : [primary]).map((range) => {
       const totals = sumFunnelGroups(range.report.groups);
       return { ...range, totals, stages: buildFirstLaunchFunnelStages(totals), hasEntries: totals.firstLaunchCount > 0 };
     }),
-    [loadState],
+    [loadState, primary],
   );
-  const groups = useMemo(() => buildFunnelRangeGroups(rangeViews), [rangeViews]);
+  const coveredRanges = useMemo(
+    () => rangeViews.filter((range) => range.dateRange.to >= firstLaunchFunnelStartDate),
+    [rangeViews],
+  );
+  const groups = useMemo(() => buildFunnelRangeGroups(coveredRanges), [coveredRanges]);
   const warnings = useMemo(() => rangeViews.flatMap((range) => buildFunnelRangeWarnings(range, {
     "start-date": buildStartDateNote(range.dateRange),
     maturing: buildFunnelMaturingNote(range.totals.maturingCount, range.totals.firstLaunchCount),
-    empty: buildFunnelEmptyRangeNote(rangeViews, range),
-  })), [rangeViews]);
-  // A, whose figures the explainer shows.
-  const primaryRange = rangeViews[0];
-  const hasEntries = rangeViews.some((range) => range.hasEntries);
-  const isComparing = props.filters.comparisonDateRange !== null;
+    empty: range.dateRange.to >= firstLaunchFunnelStartDate ? buildFunnelEmptyRangeNote(coveredRanges, range) : null,
+  })), [coveredRanges, rangeViews]);
+  const chartRange = coveredRanges[0];
+  const hasEntries = coveredRanges.some((range) => range.hasEntries);
+  const comparisonDateRange = props.filters.comparisonDateRange;
+  const comparisonLabel = comparisonDateRange === null ? null : formatFunnelRangeSeriesLabel("b", comparisonDateRange);
+  const isComparing = comparisonLabel !== null;
 
   return (
-    <section className="dashboard-section funnel-report">
-      <FunnelSectionHeader funnelId={firstLaunchFunnelAnchor.funnelId} title={firstLaunchFunnelTitle} warnings={warnings} onDetailsNavigate={props.onDetailsNavigate} />
+    <section className="dashboard-section funnel-report" data-testid="first-launch-section">
+      <FunnelSectionHeader
+        funnelId={firstLaunchFunnelAnchor.funnelId}
+        title={firstLaunchFunnelTitle}
+        warnings={warnings}
+        onDetailsNavigate={props.onDetailsNavigate}
+        levelOneDetailsLink={props.levelOneDetailsLink}
+      />
 
-      {loadState.status === "error" ? <div className="report-state report-state-error"><strong>Funnel query failed.</strong><span>{loadState.message}</span><button className="filter-button" type="button" onClick={retry}>Retry</button></div> : null}
+      {props.reportControls}
+      {props.levelOneDetailsLink !== undefined && props.filters.eventDeviceTypes.length !== productEventDeviceTypes.length ? (
+        <p className="activity-coverage-note">Not filtered by device.</p>
+      ) : null}
+      {props.levelOneDetailsLink !== undefined && props.filters.appVersions.length > 0 ? (
+        <p className="activity-coverage-note">Not filtered by app version.</p>
+      ) : null}
+      {rangeViews.filter((range) => range.seriesLabel !== null && range.dateRange.to < firstLaunchFunnelStartDate).map((range) => (
+        <p className="activity-coverage-note" key={range.key}>
+          {range.seriesLabel} · No {firstLaunchFunnelTitle} data before {firstLaunchFunnelStartDate}.
+        </p>
+      ))}
 
-      {loadState.status === "loading" ? (
+      {loadState.status === "error" ? (
+        <div className="report-state report-state-error" role="alert">
+          <strong>{primary === null ? "Funnel query failed." : "Comparison query failed."}</strong>
+          <span>{loadState.message}</span>
+          {retry === null ? null : (
+            <button className="filter-button" type="button" onClick={retry}>{primary === null ? "Retry" : "Retry comparison"}</button>
+          )}
+        </div>
+      ) : null}
+
+      {loadState.status === "loading" && !hasEntries ? (
         <FunnelStepsLoadingChart
           countLabel="People"
           dateRange={props.filters.dateRange}
           isGrouped={isComparing}
-          label="Loading first launch funnel…"
+          label={`Loading ${firstLaunchFunnelTitle.toLowerCase()}…`}
         />
+      ) : null}
+      {loadState.status === "loading" && hasEntries && comparisonLabel !== null ? (
+        <p className="activity-coverage-note" role="status">Loading {comparisonLabel}…</p>
       ) : null}
       {loadState.status === "ready" && hasEntries === false ? (
         <FunnelStepsEmptyChart
           countLabel="People"
           dateRange={props.filters.dateRange}
           isGrouped={isComparing}
-          note={<><strong>No first app launches match these filters.</strong><span>Only a person whose first event anywhere is launching the iOS, Android or web app on a selected day enters this funnel; a website visit, a sign-in page and a reconstructed open are not launches.</span></>}
+          note={coveredRanges.length === 0
+            ? <strong>{firstLaunchFunnelTitle} data is available from {firstLaunchFunnelStartDate}.</strong>
+            : <><strong>No first app launches match in the covered dates.</strong><span>Only a person whose first event anywhere is launching the iOS, Android or web app on a selected day enters this funnel; a website visit, a sign-in page and a reconstructed open are not launches.</span></>}
         />
       ) : null}
 
-      {primaryRange !== undefined && hasEntries ? (
+      {chartRange !== undefined && hasEntries ? (
         <>
           <p className="activity-coverage-note" data-testid="first-launch-card-addition-coverage">
             Counts from “1+ review + 1+ card added” onward are lower bounds where older additions cannot be confirmed.
           </p>
           <FunnelStepsChart
             anchor={firstLaunchFunnelAnchor}
-            stages={primaryRange.stages}
+            stages={chartRange.stages}
             groups={groups}
             countLabel="People"
-            dateRange={props.filters.dateRange}
+            dateRange={chartRange.dateRange}
           />
         </>
       ) : null}
 
-      {primaryRange !== undefined ? (
+      {primary !== null ? (
         <details className="funnel-explainer">
           <summary>How it&rsquo;s counted</summary>
-          <div className="funnel-detail-row funnel-explainer-figure"><span>First launches still inside 7-day window</span><strong>{primaryRange.totals.maturingCount.toLocaleString("en-US")}</strong></div>
+          {coveredRanges.map((range) => (
+            <div className="funnel-detail-row funnel-explainer-figure" key={range.key}>
+              <span>{range.seriesLabel === null ? "" : `${range.seriesLabel} · `}First launches still inside 7-day window</span>
+              <strong>{range.totals.maturingCount.toLocaleString("en-US")}</strong>
+            </div>
+          ))}
           <p>Every step counts people: a person adds at most one to each step, and counts at a step only after reaching every step above it.</p>
           <p>One row is one person, anchored at their first app launch on iOS, Android or web in the selected UTC dates, and only when that launch is their first trusted event anywhere. The one exception is a <code>card_created</code> up to {firstLaunchDemoCardAllowanceSeconds} seconds before it, the demo card the app seeds on first launch. A launch is an <code>app_opened</code> or a <code>screen_viewed</code> the app itself sent, whichever came first. The auth service&rsquo;s sign-in page is not the app, so its rows are ignored entirely; a reconstructed <code>app_opened</code> (origin <code>backfill</code>) is never a launch but still counts as earlier activity. First launches count from {firstLaunchFunnelStartDate}, the first UTC day every app reported review screens and answer reveals.</p>
           <p>Every step uses the same seven-day window after launch. The person opens the review screen, reveals an answer, then answers a review. The launch itself can be the review-screen view.</p>

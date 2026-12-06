@@ -20,6 +20,7 @@ import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.sync.SyncStatus
 import com.flashcardsopensourceapp.data.local.repository.CloudAccountRepository
+import com.flashcardsopensourceapp.data.local.repository.GuestCardChangesPendingException
 import com.flashcardsopensourceapp.data.local.repository.SyncBlockedException
 import com.flashcardsopensourceapp.data.local.repository.SyncRepository
 import com.flashcardsopensourceapp.data.local.repository.WorkspaceRepository
@@ -91,7 +92,9 @@ class AccountStatusViewModel(
                 is SyncStatus.Blocked -> strings.get(R.string.settings_account_status_sync_blocked_title)
                 is com.flashcardsopensourceapp.data.local.model.sync.SyncStatus.Failed -> status.message
                 com.flashcardsopensourceapp.data.local.model.sync.SyncStatus.Idle -> when (cloudSettings.cloudState) {
-                    CloudAccountState.GUEST -> strings.get(R.string.settings_cloud_status_guest_ai_session)
+                    CloudAccountState.GUEST -> syncStatus.lastErrorMessage.ifBlank {
+                        strings.get(R.string.settings_cloud_status_guest_ai_session)
+                    }
                     else -> strings.resolveAppMetadataSyncStatusText(status = metadata.syncStatus)
                 }
                 com.flashcardsopensourceapp.data.local.model.sync.SyncStatus.Syncing -> strings.get(R.string.settings_sync_status_syncing)
@@ -173,6 +176,9 @@ class AccountStatusViewModel(
             draftState.update { state -> state.copy(isSubmitting = false, errorMessage = "") }
         } catch (error: CancellationException) {
             throw error
+        } catch (error: GuestCardChangesPendingException) {
+            trackSyncFailed(error = error)
+            draftState.update { state -> state.copy(isSubmitting = false, errorMessage = "") }
         } catch (error: SyncBlockedException) {
             trackSyncFailed(error = error)
             draftState.update { state ->

@@ -1,5 +1,19 @@
 import Foundation
 
+enum GuestFirstCardAdditionAdoptionError: LocalizedError, Hashable, Sendable {
+    case clockSkew
+    case requestFailed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .clockSkew:
+            return "The first card addition guide reset is ahead of the server clock. Check the device time and try again."
+        case .requestFailed(let message):
+            return message
+        }
+    }
+}
+
 /*
  Keep the iOS sync runner flow aligned with:
  - apps/backend/src/sync/replication/bootstrap.ts
@@ -86,16 +100,72 @@ struct CloudSyncRunner {
         }
     }
 
+    func adoptGuestFirstCardAdditionOnboardingIfNeeded(linkedSession: CloudLinkedSession) async throws {
+        guard let adoption = try self.database.guestFirstCardAdditionAdoption(session: linkedSession) else { return }
+        if let rejectedAt = adoption.clockSkewAt.flatMap({ parseIsoTimestamp(value: $0) }) {
+            let timeSinceRejection = Date().timeIntervalSince(rejectedAt)
+            // Allow millisecond rounding. A larger backwards correction can make the cutoff acceptable.
+            if (-1..<60).contains(timeSinceRejection) {
+                throw GuestFirstCardAdditionAdoptionError.clockSkew
+            }
+        }
+        let snapshot = try self.database.beginFirstCardAdditionOnboardingSnapshot()
+        let preferences: FirstCardAdditionOnboardingPreferences?
+        do {
+            preferences = try await self.transport.initializeGuestFirstCardAdditionOnboarding(
+                session: linkedSession, payload: adoption.payload
+            )
+        } catch CloudSyncError.invalidResponse(let details, 400)
+            where details.code == "GUEST_CARD_ADDITION_ONBOARDING_CLOCK_SKEW" {
+            try Task.checkCancellation()
+            try self.database.rememberGuestFirstCardAdditionAdoptionClockSkew(adoption: adoption, session: linkedSession)
+            throw GuestFirstCardAdditionAdoptionError.clockSkew
+        } catch {
+            if isRequestCancellationError(error: error) || [401, 410].contains((error as? CloudSyncError)?.statusCode ?? 0) {
+                throw error
+            }
+            throw GuestFirstCardAdditionAdoptionError.requestFailed(error.localizedDescription)
+        }
+        try Task.checkCancellation()
+        if let preferences {
+            guard preferences.completed != nil, preferences.includesResetAt else {
+                throw GuestFirstCardAdditionAdoptionError.requestFailed(
+                    "The server did not include complete first card guide preferences."
+                )
+            }
+            try self.database.acknowledgeGuestFirstCardAdditionAdoption(
+                adoption: adoption, preferences: preferences, session: linkedSession, snapshot: snapshot
+            )
+        }
+    }
+
     private func runLinkedSyncOnce(
         linkedSession: CloudLinkedSession,
         workspaceId: String,
         installationId: String,
         syncBasePath: String
     ) async throws -> CloudSyncResult {
+        let adoptionFailure: GuestFirstCardAdditionAdoptionError?
+        do {
+            try await self.adoptGuestFirstCardAdditionOnboardingIfNeeded(linkedSession: linkedSession)
+            adoptionFailure = nil
+        } catch let error as GuestFirstCardAdditionAdoptionError {
+            adoptionFailure = error
+            logCloudFlowPhase(
+                phase: .linkedSync, outcome: "failure", workspaceId: workspaceId,
+                installationId: installationId, errorMessage: error.localizedDescription
+            )
+        }
+        try Task.checkCancellation()
         var syncResult = try self.cleanupStaleReviewEventOutboxEntries(
             workspaceId: workspaceId,
             installationId: installationId
         )
+        if adoptionFailure == nil {
+            try self.database.outboxStore.repairPendingUserAdditionVersions(
+                workspaceId: workspaceId, installationId: installationId
+            )
+        }
         let initialHotStateSyncResult: InitialHotStateSyncResult?
 
         if try self.database.hasHydratedHotState(workspaceId: workspaceId) == false {
@@ -103,7 +173,8 @@ struct CloudSyncRunner {
                 linkedSession: linkedSession,
                 workspaceId: workspaceId,
                 installationId: installationId,
-                syncBasePath: syncBasePath
+                syncBasePath: syncBasePath,
+                deferringUserAdditions: adoptionFailure != nil
             )
             syncResult = syncResult.merging(hotStateSyncResult.syncResult)
             initialHotStateSyncResult = hotStateSyncResult
@@ -116,7 +187,8 @@ struct CloudSyncRunner {
                 linkedSession: linkedSession,
                 workspaceId: workspaceId,
                 installationId: installationId,
-                syncBasePath: syncBasePath
+                syncBasePath: syncBasePath,
+                deferringUserAdditions: adoptionFailure != nil
             )
         )
         let hotPullResult: CloudSyncResult
@@ -136,15 +208,17 @@ struct CloudSyncRunner {
             )
         }
         syncResult = syncResult.merging(hotPullResult)
-        let hasHydratedReviewHistory = try self.database.hasHydratedReviewHistory(workspaceId: workspaceId)
-        let hasPendingReviewHistoryImport = try self.database.hasPendingReviewHistoryImport(workspaceId: workspaceId)
-        if hasHydratedReviewHistory == false && hasPendingReviewHistoryImport {
+        if try self.database.hasPendingReviewHistoryImport(workspaceId: workspaceId) {
+            let deferredCardIds: Set<String> = adoptionFailure == nil ? [] : Set(try self.database.outboxStore
+                .pendingUserAdditions(workspaceId: workspaceId, installationId: installationId, operationIds: nil)
+                .map(\.cardId))
             syncResult = syncResult.merging(
                 try await self.importPendingLocalReviewHistory(
                     linkedSession: linkedSession,
                     workspaceId: workspaceId,
                     installationId: installationId,
-                    syncBasePath: syncBasePath
+                    syncBasePath: syncBasePath,
+                    deferredCardIds: deferredCardIds
                 )
             )
         }
@@ -166,6 +240,13 @@ struct CloudSyncRunner {
             )
         )
 
+        syncResult.guestFirstCardAdditionAdoptionFailure = adoptionFailure
+        if let adoptionFailure,
+           try !self.database.outboxStore.pendingUserAdditions(
+                workspaceId: workspaceId, installationId: installationId, operationIds: nil
+           ).isEmpty {
+            syncResult.deferredGuestContentFailure = adoptionFailure
+        }
         return syncResult
     }
 }

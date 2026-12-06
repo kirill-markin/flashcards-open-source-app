@@ -252,7 +252,9 @@ internal fun publishCloudVerifiedLinkContext(
         postAuthErrorTechnicalDetailsReportId = null,
         postAuthRecoveryBlocked = recoveryErrorMessage.isNotEmpty(),
         postAuthResetAllowed = isCloudPostAuthResetAllowed(linkContext = linkContext),
-        retryAction = null,
+        retryAction = linkContext.boundSourceRecovery?.let {
+            CloudPostAuthRetryAction.RefreshGuestUpgradeWorkspaces(authAttemptId, linkContext)
+        },
         completionToken = null
     )
 }

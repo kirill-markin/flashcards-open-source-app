@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "முதல் மீள்பார்வை அறிமுகம் முடிந்தது";
 "settings.firstReviewOnboarding.note" = "அட்டையை மீள்பார்க்கும்போது வழிகாட்டியை மீண்டும் காண இதை அணைக்கவும்.";
+"settings.firstCardAdditionOnboarding.title" = "முதல் அட்டையை உருவாக்கும் வழிகாட்டி முடிந்தது";
+"settings.firstCardAdditionOnboarding.note" = "மீள்பார்க்க அட்டைகள் இல்லாதபோது வழிகாட்டியை மீண்டும் காண இதை அணைக்கவும்.";
 "settings.subscription.allowanceReset" = "உங்கள் AI செய்திகளின் வரம்பு ஒவ்வொரு மாதத்தின் முதல் நாளிலும் 00:00 UTC நேரத்தில் மீட்டமைக்கப்படும்.";

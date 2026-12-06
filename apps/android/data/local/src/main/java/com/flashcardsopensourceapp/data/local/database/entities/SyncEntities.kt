@@ -1,5 +1,6 @@
 package com.flashcardsopensourceapp.data.local.database.entities
 
+import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -44,4 +45,18 @@ data class SyncStateEntity(
     val lastSuccessfulSyncAtMillis: Long?,
     val lastSyncError: String?,
     val blockedInstallationId: String?
+)
+
+@Entity(tableName = "card_addition_guide_refresh")
+data class CardAdditionGuideRefreshEntity(
+    @PrimaryKey val accountKey: String,
+    val revision: String,
+    val latestAdditionAt: String?,
+    @Embedded(prefix = "settings_") val settingsAttempt: CardAdditionGuideSettingsAttempt?
+)
+
+data class CardAdditionGuideSettingsAttempt(
+    val completed: Boolean,
+    val previousCompleted: Boolean?,
+    val previousCutoff: String?
 )

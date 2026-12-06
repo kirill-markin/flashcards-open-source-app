@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "Pirmojo kartojimo vadovas baigtas";
 "settings.firstReviewOnboarding.note" = "Išjunkite, kad kartodami kortelę vėl matytumėte vadovą.";
+"settings.firstCardAdditionOnboarding.title" = "Pirmosios kortelės kūrimo vadovas baigtas";
+"settings.firstCardAdditionOnboarding.note" = "Išjunkite, kad vėl matytumėte vadovą, kai nėra kortelių, kurias reikia kartoti.";
 "settings.subscription.allowanceReset" = "Jūsų DI žinučių limitas atnaujinamas kiekvieno mėnesio pirmą dieną 00:00 UTC.";

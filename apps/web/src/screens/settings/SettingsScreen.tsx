@@ -70,12 +70,61 @@ function formatShareErrorMessage(error: unknown, unavailableMessage: string): st
   return unavailableMessage;
 }
 
+function OnboardingSettingsSwitch({ completed, disabled, title, description, testId, save }: Readonly<{
+  completed: boolean | null;
+  disabled: boolean;
+  title: string;
+  description: string;
+  testId: string;
+  save: (completed: boolean) => Promise<void>;
+}>): ReactElement {
+  const { t } = useI18n();
+  const { session, setErrorMessage } = useAppData();
+  const { indexedDbOpenRecoveryState } = useAppErrorDialog();
+  const [isSaving, setIsSaving] = useState(false);
+
+  async function toggle(): Promise<void> {
+    if (completed === null || indexedDbOpenRecoveryState.hasFailed()) return;
+    setIsSaving(true);
+    try {
+      await save(!completed);
+    } catch (error) {
+      if (!markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error)) {
+        setErrorMessage(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  return (
+    <article className="content-card settings-toggle-card" data-testid={`${testId}-settings-card`}>
+      <div className="settings-nav-card-copy">
+        <strong className="panel-subtitle">{title}</strong>
+        <p className="subtitle">{description}</p>
+      </div>
+      <button className="settings-toggle-control" type="button" role="switch"
+        aria-label={title} aria-checked={completed === true}
+        disabled={isSaving || completed === null || session === null || disabled}
+        data-state={completed === true ? "on" : "off"} data-testid={`${testId}-toggle`}
+        onClick={() => { void toggle(); }}>
+        <span className="settings-toggle-track" aria-hidden="true"><span className="settings-toggle-thumb" /></span>
+        <span className="settings-toggle-value">
+          {completed === null ? t("common.unavailable") : completed ? t("common.on") : t("common.off")}
+        </span>
+      </button>
+    </article>
+  );
+}
+
 export function SettingsScreen(): ReactElement {
   const {
     activeWorkspace,
     cloudSettings,
     firstReviewOnboardingCompleted,
     setFirstReviewOnboardingCompleted,
+    firstCardAdditionOnboardingCompleted,
+    setFirstCardAdditionOnboardingCompleted,
     isSessionVerified,
     refreshAccountPreferences,
     session,
@@ -92,7 +141,6 @@ export function SettingsScreen(): ReactElement {
   const reviewReactionAnimationsEnabled = useEffectiveReviewReactionAnimationsEnabled();
   const { isEnabled: isOwnOpenAIKeyEnabled } = useOwnOpenAIKeySetting();
   const { isTestModeEnabled } = useTestMode();
-  const [isOnboardingSaving, setIsOnboardingSaving] = useState(false);
   const [isInviteDialogOpen, setIsInviteDialogOpen] = useState<boolean>(false);
   const [shareStatusMessage, setShareStatusMessage] = useState<string>("");
   const [shareErrorMessage, setShareErrorMessage] = useState<string>("");
@@ -105,20 +153,6 @@ export function SettingsScreen(): ReactElement {
   const schedulerValue = workspaceSettings === null ? t("common.unavailable") : workspaceSettings.algorithm.toUpperCase();
   const canCreateInvite = canLoadProgressServerBase(sessionVerificationState, cloudSettings);
   const appShareUrl = `${getAppConfig().appBaseUrl}${shareRoute}`;
-
-  async function toggleFirstReviewOnboarding(): Promise<void> {
-    if (firstReviewOnboardingCompleted === null || indexedDbOpenRecoveryState.hasFailed()) return;
-    setIsOnboardingSaving(true);
-    try {
-      await setFirstReviewOnboardingCompleted(!firstReviewOnboardingCompleted);
-    } catch (error) {
-      if (!markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error)) {
-        setErrorMessage(error instanceof Error ? error.message : String(error));
-      }
-    } finally {
-      setIsOnboardingSaving(false);
-    }
-  }
 
   function openInviteDialog(): void {
     if (indexedDbOpenRecoveryState.hasFailed()) {
@@ -382,26 +416,23 @@ export function SettingsScreen(): ReactElement {
 
       <SettingsGroup title={t("settingsHome.groups.advanced")}>
         <div className="settings-nav-list">
-          <article className="content-card settings-toggle-card" data-testid="first-review-onboarding-settings-card">
-            <div className="settings-nav-card-copy">
-              <strong className="panel-subtitle">{t("firstReviewOnboardingSettings.title")}</strong>
-              <p className="subtitle">{t("firstReviewOnboardingSettings.description")}</p>
-            </div>
-            <button className="settings-toggle-control" type="button" role="switch"
-              aria-label={t("firstReviewOnboardingSettings.title")}
-              aria-checked={firstReviewOnboardingCompleted === true}
-              disabled={isOnboardingSaving || firstReviewOnboardingCompleted === null || session === null
-                || (isGuest && !isSessionVerified)}
-              data-state={firstReviewOnboardingCompleted === true ? "on" : "off"}
-              data-testid="first-review-onboarding-toggle"
-              onClick={() => { void toggleFirstReviewOnboarding(); }}>
-              <span className="settings-toggle-track" aria-hidden="true"><span className="settings-toggle-thumb" /></span>
-              <span className="settings-toggle-value">
-                {firstReviewOnboardingCompleted === null ? t("common.unavailable")
-                  : firstReviewOnboardingCompleted ? t("common.on") : t("common.off")}
-              </span>
-            </button>
-          </article>
+          <OnboardingSettingsSwitch
+            completed={firstReviewOnboardingCompleted}
+            disabled={isGuest && !isSessionVerified}
+            title={t("firstReviewOnboardingSettings.title")}
+            description={t("firstReviewOnboardingSettings.description")}
+            testId="first-review-onboarding"
+            save={setFirstReviewOnboardingCompleted}
+          />
+          <OnboardingSettingsSwitch
+            key={session?.userId}
+            completed={firstCardAdditionOnboardingCompleted}
+            disabled={!isSessionVerified}
+            title={t("firstCardAdditionOnboardingSettings.title")}
+            description={t("firstCardAdditionOnboardingSettings.description")}
+            testId="first-card-addition-onboarding"
+            save={setFirstCardAdditionOnboardingCompleted}
+          />
           {!isGuest ? <SettingsNavigationCard
             title={t("ownOpenAIKeySettings.title")}
             description={t("ownOpenAIKeySettings.subtitle")}

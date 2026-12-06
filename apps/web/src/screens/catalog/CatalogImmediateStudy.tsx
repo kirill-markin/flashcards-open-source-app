@@ -103,12 +103,13 @@ export function CatalogImmediateStudy(props: Readonly<{
             throw error;
           });
           if (result === null) return;
-          requireCurrentIdentity();
           if (result.packageVersion.packageVersionId !== catalogContext.packageVersionId
             || result.summary.installId !== attempt.options.installId || result.onboarding === undefined) {
             throw new ApiContractError("catalog immediate install", "result", "matching onboarding install result");
           }
           didCommit = true;
+          if (result.installedCards.length > 0) currentAppData.current.reconcileCardAdditionOnboarding({ userId, installationId });
+          requireCurrentIdentity();
           setPhase("syncing");
           await currentAppData.current.refreshLocalData();
           requireCurrentIdentity();

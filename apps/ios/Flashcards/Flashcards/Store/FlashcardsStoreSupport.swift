@@ -458,6 +458,12 @@ extension CloudSyncServing {
 protocol CredentialStoring: Sendable {
     var revision: UUID { get }
     nonisolated func loadCredentials() throws -> StoredCloudCredentials?
+    func loadCredentialSnapshot() async throws -> CloudCredentialSnapshot
+    func replaceCredentialsForRefresh(
+        credentials: StoredCloudCredentials,
+        replacing expectedCredentials: StoredCloudCredentials,
+        expectedRevision: UUID
+    ) async throws -> UUID
     func saveCredentials(credentials: StoredCloudCredentials) throws
     func clearCredentials() throws
 }

@@ -70,6 +70,13 @@ extension FlashcardsStore {
         try validateContext()
         await self.handleProgressSyncCompletion(now: now, syncResult: syncResult, syncGeneration: syncGeneration)
         try validateContext()
+        if let error = syncResult.deferredGuestContentFailure {
+            self.syncStatus = .failed(message: Flashcards.errorMessage(error: error))
+            if trigger.surfacesGlobalErrorMessage {
+                self.globalErrorMessage = Flashcards.errorMessage(error: error)
+            }
+            return
+        }
         self.lastSuccessfulCloudSyncAt = nowIsoTimestamp()
         self.syncStatus = .idle
         self.globalErrorMessage = ""
@@ -91,6 +98,10 @@ extension FlashcardsStore {
         }
         guard token != nil || self.hasUnrebuiltSyncWrites || syncAppliedRemoteChanges(result: syncResult) else {
             return
+        }
+        // A failed sync can leave committed card changes with no pull counters to describe them.
+        if syncResult.reviewScheduleImpactingPullChangeCount > 0 || (token != nil && syncResult.appliedPullChangeCount == 0) {
+            self.reviewDueSourceVersion += 1
         }
         #if !targetEnvironment(macCatalyst)
         if let database, let workspaceId, let pending = self.remoteCardRefreshAwaitingWidget,

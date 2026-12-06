@@ -1,5 +1,5 @@
 -- Schemas touched/read explicitly: ai, security, pg_catalog.
--- Fences the standalone claim and its recovery on the exact current dispatch lease (0265), and carries a
+-- Fences the standalone claim and its recovery on the exact current dispatch lease (0267), and carries a
 -- standalone person's own provider key to the lease holder as short-lived ciphertext (below). Callers assert
 -- the lease inside the transaction that claims or interrupts the run, before they lock the run row, so the order is
 -- always dispatch row -> run row -> session row. The recovery sweep skips locked rows, so it can neither
@@ -76,7 +76,7 @@ CREATE INDEX idx_chat_run_dispatch_credentials_expiry
 
 ALTER TABLE ai.chat_run_dispatch_credentials ENABLE ROW LEVEL SECURITY;
 
--- Same proof as the dispatch insert (0265): the request's own queued run, under its session's identity.
+-- Same proof as the dispatch insert (0267): the request's own queued run, under its session's identity.
 CREATE POLICY chat_run_dispatch_credentials_scoped_insert_runtime
   ON ai.chat_run_dispatch_credentials FOR INSERT TO backend_app
   WITH CHECK (

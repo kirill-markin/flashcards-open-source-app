@@ -34,7 +34,8 @@ final class CloudSyncContractsEncodingTests: XCTestCase {
                         entityId: card.cardId,
                         action: .upsert,
                         payload: .card(card)
-                    )
+                    ),
+                    pendingUserAddition: false
                 ),
                 SyncBootstrapEntryEnvelope(
                     entry: SyncBootstrapEntry(
@@ -42,7 +43,8 @@ final class CloudSyncContractsEncodingTests: XCTestCase {
                         entityId: deck.deckId,
                         action: .upsert,
                         payload: .deck(deck)
-                    )
+                    ),
+                    pendingUserAddition: false
                 )
             ]
         )
@@ -85,7 +87,8 @@ final class CloudSyncContractsEncodingTests: XCTestCase {
                         entityId: card.cardId,
                         action: .upsert,
                         payload: .card(card)
-                    )
+                    ),
+                    pendingUserAddition: false
                 )
             ]
         )
@@ -329,7 +332,8 @@ final class CloudSyncContractsEncodingTests: XCTestCase {
                         entityId: mediaAsset.mediaAssetId,
                         action: .upsert,
                         payload: .mediaAsset(mediaAsset)
-                    )
+                    ),
+                    pendingUserAddition: false
                 )
             ]
         )

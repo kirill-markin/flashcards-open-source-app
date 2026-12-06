@@ -186,8 +186,11 @@ extension FlashcardsStore {
             return
         }
         try self.throwIfCloudCredentialRecoveryRequired()
-        if try self.markCloudCredentialRecoveryForMissingPersistedCredentialsIfNeeded(detectedAt: trigger.now) {
-            try self.throwIfCloudCredentialRecoveryRequired()
+        let preflightSyncGeneration = self.cloudRuntime.syncGeneration
+        _ = try await self.markCloudCredentialRecoveryForMissingPersistedCredentialsIfNeeded(detectedAt: trigger.now)
+        try self.throwIfCloudCredentialRecoveryRequired()
+        guard self.cloudRuntime.syncGeneration == preflightSyncGeneration else {
+            throw CancellationError()
         }
         if try await self.cloudRuntime.waitForActiveCloudCompletionIfNeeded() {
             self.addCloudSyncForegroundOperationBreadcrumb(
@@ -288,19 +291,19 @@ extension FlashcardsStore {
             )
             try self.cloudRuntime.checkSyncGeneration(syncGeneration)
             try self.cloudRuntime.checkCurrentLinkedSyncSession(linkedSession: activeSession)
-            // Re-arms the failure gate: this attempt is the same unit of work the catch below reports,
-            // so a sync that got through is what ends the episode it opened.
-            Analytics.recordSyncSucceeded()
+            if syncResult.deferredGuestContentFailure == nil {
+                Analytics.recordSyncSucceeded()
+            }
             self.triggerFirstReviewOnboardingPush()
             self.addCloudSyncForegroundOperationBreadcrumb(
                 stage: "sync_now",
-                phase: .success,
+                phase: syncResult.deferredGuestContentFailure == nil ? .success : .failure,
                 trigger: trigger,
                 startedAt: startedAt,
                 immediateStartSkipped: nil,
                 skipReason: nil,
                 syncResult: syncResult,
-                error: nil
+                error: syncResult.deferredGuestContentFailure
             )
         } catch {
             if self.isCloudCredentialRecoveryValidation(error) {
@@ -781,8 +784,11 @@ extension FlashcardsStore {
         let syncGeneration = self.cloudRuntime.syncGeneration
         try self.cloudRuntime.checkSyncGeneration(syncGeneration)
         try self.cloudRuntime.throwIfWorkspaceDeletionBlocksSync(linkedSession: linkedSession)
-        try self.enforceCloudCredentialRecoveryGateOutsideIdentityResolution(detectedAt: Date())
+        try await self.enforceCloudCredentialRecoveryGateOutsideIdentityResolution(detectedAt: Date())
+        try self.cloudRuntime.checkSyncGeneration(syncGeneration)
+        try self.cloudRuntime.throwIfWorkspaceDeletionBlocksSync(linkedSession: linkedSession)
         try self.throwIfCustomGuestWorkspacePausedDuringSync(linkedSession: linkedSession)
+        defer { self.retryPendingFirstCardAdditionOnboardingRefresh(session: linkedSession) }
         do {
             let syncResult: CloudSyncResult
             if try self.shouldRunGuestLocalRecoveryLinkedSync(linkedSession: linkedSession) {
@@ -845,8 +851,11 @@ extension FlashcardsStore {
         let syncGeneration = self.cloudRuntime.syncGeneration
         try self.cloudRuntime.checkSyncGeneration(syncGeneration)
         try self.cloudRuntime.throwIfWorkspaceDeletionBlocksSync(linkedSession: linkedSession)
-        try self.enforceCloudCredentialRecoveryGateOutsideIdentityResolution(detectedAt: Date())
+        try await self.enforceCloudCredentialRecoveryGateOutsideIdentityResolution(detectedAt: Date())
+        try self.cloudRuntime.checkSyncGeneration(syncGeneration)
+        try self.cloudRuntime.throwIfWorkspaceDeletionBlocksSync(linkedSession: linkedSession)
         try self.throwIfCustomGuestWorkspacePausedDuringSync(linkedSession: linkedSession)
+        defer { self.retryPendingFirstCardAdditionOnboardingRefresh(session: linkedSession) }
         do {
             let syncResult: CloudSyncResult
             if try self.shouldRunGuestLocalRecoveryLinkedSync(linkedSession: linkedSession) {

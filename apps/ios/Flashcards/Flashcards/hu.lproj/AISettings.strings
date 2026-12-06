@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "Az első ismétlés útmutatója befejezve";
 "settings.firstReviewOnboarding.note" = "Kapcsold ki, ha egy kártya ismétlésekor újra látni szeretnéd az útmutatót.";
+"settings.firstCardAdditionOnboarding.title" = "Az első kártya létrehozási útmutatója befejezve";
+"settings.firstCardAdditionOnboarding.note" = "Kapcsold ki, hogy újra megjelenjen az útmutató, amikor nincs esedékes kártya.";
 "settings.subscription.allowanceReset" = "Az AI-üzenetkereted minden hónap első napján 00:00 UTC-kor újul meg.";

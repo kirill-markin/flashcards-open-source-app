@@ -1,3 +1,7 @@
+import {
+  completeCardAdditionOnboardingInExecutor,
+  readCardAdditionOnboardingInExecutor,
+} from "../../cards/additionOnboarding";
 import type { AccountTheme } from "../../auth/ensureUser";
 import {
   applyUserDatabaseScopeInExecutor,
@@ -69,7 +73,6 @@ export async function carryGuestThemeToAccountInExecutor(
   }
 }
 
-/** A completed onboarding carries onto the account; a guest who has not completed it never resets the account's. */
 export async function carryGuestFirstReviewOnboardingToAccountInExecutor(
   executor: DatabaseExecutor,
   guestUserId: string,
@@ -97,6 +100,19 @@ export async function carryGuestFirstReviewOnboardingToAccountInExecutor(
   );
   if (targetResult.rows.length === 0) {
     throw new Error(`Cannot transfer first-review onboarding: target user ${targetUserId} has no settings.`);
+  }
+}
+
+export async function carryGuestCardAdditionOnboardingToAccountInExecutor(
+  executor: DatabaseExecutor,
+  guestUserId: string,
+  targetUserId: string,
+): Promise<void> {
+  await applyUserDatabaseScopeInExecutor(executor, { userId: guestUserId });
+  const guestOnboarding = await readCardAdditionOnboardingInExecutor(executor);
+  await applyUserDatabaseScopeInExecutor(executor, { userId: targetUserId });
+  if (guestOnboarding.completed) {
+    await completeCardAdditionOnboardingInExecutor(executor, guestOnboarding.last_added_at);
   }
 }
 

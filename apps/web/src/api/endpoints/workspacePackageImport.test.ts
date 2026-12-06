@@ -8,7 +8,14 @@ import type {
   WorkspacePackageImportConfirmResponse,
   WorkspacePackageImportPreviewResponse,
 } from "../../types";
-import { createJsonResponse } from "../ApiTestSupport";
+import { clearWebSyncCache } from "../../localDb/cache";
+import { putCloudSettings } from "../../localDb/sync/cloudSettings";
+import {
+  assertWorkspacePackageImportCurrent,
+  captureWorkspacePackageImport,
+  prepareWorkspacePackageConfirmation,
+} from "../../localDb/sync/workspacePackageConfirmation";
+import { createJsonResponse, createSessionResponse } from "../ApiTestSupport";
 import { primeSessionCsrfToken } from "../transport/transport";
 import {
   confirmWorkspacePackageImport,
@@ -167,5 +174,99 @@ describe("workspace package import API endpoints", () => {
     expect(requestInit.body.get("file")).toBe(zipFile);
     expect(requestInit.body.get("options")).toBe(JSON.stringify(confirmOptions));
     expect(requestInit.headers.get("Content-Type")).toBeNull();
+  });
+
+  it.each([
+    { rebuild: "before", beforeRecovery: true },
+    { rebuild: "during", beforeRecovery: false },
+  ])("rejects a stale import when its cache is rebuilt $rebuild shared CSRF recovery", async ({ beforeRecovery }) => {
+    const owner = { userId: "user-1", installationId: "00000000-0000-4000-8000-000000000001" };
+    const workspaceId = "workspace-1";
+    const settings = {
+      installationId: owner.installationId,
+      cloudState: "linked" as const,
+      linkedUserId: owner.userId,
+      linkedWorkspaceId: workspaceId,
+      linkedEmail: null,
+      onboardingCompleted: true,
+      updatedAt: confirmOptions.importedAt,
+    };
+    const file = new File([new Uint8Array([80, 75, 3, 4])], "same.zip", { type: "application/zip" });
+    const signal = new AbortController().signal;
+    const firstPostStarted = Promise.withResolvers<void>();
+    const releaseFirstPost = Promise.withResolvers<Response>();
+    const recoveryStarted = Promise.withResolvers<void>();
+    const releaseRecovery = Promise.withResolvers<Response>();
+    const previewRefusalRead = Promise.withResolvers<void>();
+    const csrfRefusal = () => new Response(JSON.stringify({
+      error: "Invalid X-CSRF-Token header",
+      code: "SESSION_CSRF_TOKEN_INVALID",
+    }), { status: 403, headers: { "Content-Type": "application/json" } });
+    const previewRefusal = csrfRefusal();
+    const previewRefusalCopy = previewRefusal.clone();
+    const readRefusalBody = previewRefusalCopy.text.bind(previewRefusalCopy);
+    vi.spyOn(previewRefusal, "clone").mockReturnValue(previewRefusalCopy);
+    vi.spyOn(previewRefusalCopy, "text").mockImplementation(async () => {
+      const body = await readRefusalBody();
+      // The next turn runs after the preview has joined the shared recovery.
+      setTimeout(() => previewRefusalRead.resolve(), 0);
+      return body;
+    });
+    const fetchMock = vi.fn<(...args: Array<unknown>) => Promise<Response>>()
+      .mockResolvedValueOnce(createSessionResponse(null))
+      .mockImplementationOnce(() => {
+        firstPostStarted.resolve();
+        return releaseFirstPost.promise;
+      })
+      .mockImplementationOnce(() => {
+        recoveryStarted.resolve();
+        return releaseRecovery.promise;
+      })
+      .mockResolvedValueOnce(createJsonResponse(confirmResponse))
+      .mockResolvedValueOnce(previewRefusal)
+      .mockResolvedValueOnce(createJsonResponse(previewResponse));
+    vi.stubGlobal("fetch", fetchMock);
+    await clearWebSyncCache();
+    await putCloudSettings(settings);
+
+    const oldDraft = await captureWorkspacePackageImport(owner, workspaceId, file, null);
+    const oldRequest = await prepareWorkspacePackageConfirmation(oldDraft, confirmOptions, "explicit", signal);
+    const stale = confirmWorkspacePackageImport(workspaceId, file, oldRequest.options, {
+      userId: owner.userId, signal, beforeSend: () => assertWorkspacePackageImportCurrent(oldDraft),
+    });
+    const rebuildCache = async (): Promise<void> => {
+      await clearWebSyncCache();
+      await putCloudSettings(settings);
+    };
+    try {
+      await firstPostStarted.promise;
+      if (beforeRecovery) await rebuildCache();
+      releaseFirstPost.resolve(csrfRefusal());
+      await recoveryStarted.promise;
+      if (!beforeRecovery) await rebuildCache();
+      const freshDraft = await captureWorkspacePackageImport(owner, workspaceId, file, null);
+      const freshRequest = await prepareWorkspacePackageConfirmation(freshDraft, confirmOptions, "explicit", signal);
+      expect(freshRequest.options.importId).not.toBe(oldRequest.options.importId);
+
+      await expect(confirmWorkspacePackageImport(workspaceId, file, freshRequest.options, {
+        userId: owner.userId, signal, beforeSend: () => assertWorkspacePackageImportCurrent(freshDraft),
+      })).resolves.toEqual(confirmResponse);
+
+      const preview = previewWorkspacePackageImport(workspaceId, file);
+      await previewRefusalRead.promise;
+      releaseRecovery.resolve(createSessionResponse({ csrfToken: "csrf-token-2" }));
+      await expect(stale).rejects.toThrow("Local sync cache changed");
+      await expect(preview).resolves.toEqual(previewResponse);
+      expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/me"))).toHaveLength(2);
+      const posts = fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/packages/import"));
+      expect(posts).toHaveLength(2);
+      expect(((posts[0][1] as RequestInit).body as FormData).get("options")).toBe(JSON.stringify(oldRequest.options));
+      expect(((posts[1][1] as RequestInit).body as FormData).get("options")).toBe(JSON.stringify(freshRequest.options));
+    } finally {
+      releaseFirstPost.resolve(csrfRefusal());
+      releaseRecovery.resolve(createSessionResponse({ csrfToken: "csrf-token-2" }));
+      await stale.catch(() => undefined);
+      await clearWebSyncCache();
+    }
   });
 });

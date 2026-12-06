@@ -9,20 +9,6 @@ import com.flashcardsopensourceapp.data.local.model.review.ReviewCard
 import com.flashcardsopensourceapp.data.local.model.review.ReviewFilter
 import com.flashcardsopensourceapp.data.local.model.review.ReviewFilterOptions
 import com.flashcardsopensourceapp.data.local.model.review.ReviewSessionSnapshot
-import com.flashcardsopensourceapp.data.local.model.sync.AppMetadataStorage
-import com.flashcardsopensourceapp.data.local.model.sync.AppMetadataSummary
-import com.flashcardsopensourceapp.data.local.model.sync.AppMetadataSyncStatus
-
-internal fun initialReviewAppMetadataSummary(textProvider: ReviewTextProvider): AppMetadataSummary {
-    return AppMetadataSummary(
-        currentWorkspaceName = textProvider.loadingLabel,
-        workspaceName = textProvider.loadingLabel,
-        deckCount = 0,
-        cardCount = 0,
-        localStorage = AppMetadataStorage.ROOM_SQLITE,
-        syncStatus = AppMetadataSyncStatus.Message(text = textProvider.loadingLabel)
-    )
-}
 
 internal fun initialReviewUiState(textProvider: ReviewTextProvider): ReviewUiState {
     return ReviewUiState(
@@ -80,7 +66,6 @@ internal fun loadingReviewSessionSnapshot(textProvider: ReviewTextProvider): Rev
 internal fun mapToReviewUiState(
     observedSession: ObservedReviewSessionState,
     state: ReviewDraftState,
-    appMetadata: AppMetadataSummary,
     progressSummarySnapshot: ProgressSummarySnapshot?,
     progressLeaderboardSnapshot: ProgressLeaderboardSnapshot?,
     mediaAssets: List<MediaAsset>,
@@ -144,12 +129,23 @@ internal fun mapToReviewUiState(
         textProvider = textProvider
     )
     val remainingCount = displayedReviewRemainingCount(observed = observedSession, draft = state)
-    val emptyState = resolveReviewEmptyState(
-        selectedFilter = sessionSnapshot.selectedFilter,
-        remainingCount = remainingCount,
-        totalCount = sessionSnapshot.totalCount,
-        workspaceCardCount = appMetadata.cardCount
-    )
+    val sessionWorkspaceId = observedSession.result.workspaceId
+    val isRequestedFilterSessionPending = observedSession.requestedFilter != state.requestedFilter
+    val isLoading = sessionSnapshot.isLoading
+    val emptyState = if (!isLoading && currentPreparedCard == null && remainingCount <= 0) {
+        val allCardsDueCount = observedSession.result.recoveryDueCount.takeIf {
+            observedSession.isSettledFilteredEmpty(draft = state)
+        } ?: 0
+        ReviewEmptyState(
+            isWorkspaceEmpty = !observedSession.result.workspaceHasCards,
+            nextDueAtMillis = sessionSnapshot.nextDueAtMillis?.takeIf {
+                !isRequestedFilterSessionPending && unreflectedRatings.isEmpty()
+            },
+            allCardsDueCount = allCardsDueCount
+        )
+    } else {
+        null
+    }
 
     // A resolved target outside the old bounded queue is first drawable once the pinned query
     // emits. The request must reach the screen in the same state as the resulting card and side.
@@ -162,11 +158,11 @@ internal fun mapToReviewUiState(
     }
 
     return ReviewUiState(
-        isLoading = sessionSnapshot.isLoading,
+        isLoading = isLoading,
         widgetPresentation = widgetPresentation,
-        sessionWorkspaceId = observedSession.result.workspaceId,
+        sessionWorkspaceId = sessionWorkspaceId,
         requestedFilter = state.requestedFilter,
-        isRequestedFilterSessionPending = observedSession.requestedFilter != state.requestedFilter,
+        isRequestedFilterSessionPending = isRequestedFilterSessionPending,
         selectedFilter = sessionSnapshot.selectedFilter,
         selectedFilterTitle = textProvider.filterTitle(
             selectedFilter = sessionSnapshot.selectedFilter,
@@ -200,31 +196,6 @@ internal fun mapToReviewUiState(
         isNotificationPermissionPromptVisible = state.isNotificationPermissionPromptVisible,
         isHardAnswerReminderVisible = state.isHardAnswerReminderVisible
     )
-}
-
-private fun resolveReviewEmptyState(
-    selectedFilter: ReviewFilter,
-    remainingCount: Int,
-    totalCount: Int,
-    workspaceCardCount: Int
-): ReviewEmptyState? {
-    if (remainingCount > 0) {
-        return null
-    }
-
-    if (totalCount > 0) {
-        return ReviewEmptyState.SESSION_COMPLETE
-    }
-
-    if (workspaceCardCount == 0) {
-        return ReviewEmptyState.NO_CARDS_YET
-    }
-
-    return if (selectedFilter == ReviewFilter.AllCards) {
-        ReviewEmptyState.SESSION_COMPLETE
-    } else {
-        ReviewEmptyState.FILTER_EMPTY
-    }
 }
 
 internal fun resolveDisplayedCurrentCard(

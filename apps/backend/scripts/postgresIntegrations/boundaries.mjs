@@ -73,8 +73,8 @@ export const createdRolesByMigration = new Map([
 // migration contracts retain their original cutoffs.
 export const boundaryDefinitions = Object.freeze([
   Object.freeze({
-    migrationFileName: "0267_chat_run_dispatch_lease_fence.sql",
-    expectedMigrationCount: 267,
+    migrationFileName: "0269_chat_run_dispatch_lease_fence.sql",
+    expectedMigrationCount: 269,
     testFiles: Object.freeze([
       "src/chat/runs/standaloneCredential.postgres.integration.ts",
       "src/chat/runs/standaloneDispatchLease.postgres.integration.ts",
@@ -82,8 +82,8 @@ export const boundaryDefinitions = Object.freeze([
     ]),
   }),
   Object.freeze({
-    migrationFileName: "0264_catalog_version_audience_language_tags.sql",
-    expectedMigrationCount: 264,
+    migrationFileName: "0266_guest_card_addition_onboarding_initialization.sql",
+    expectedMigrationCount: 266,
     testFiles: Object.freeze([
       "src/chatSandbox/sqlBridge/receipts.postgres.integration.ts",
       "src/chat/customInstructions.postgres.integration.ts",
@@ -91,6 +91,7 @@ export const boundaryDefinitions = Object.freeze([
       "src/chat/cardImages/operation.postgres.integration.ts",
       "src/chat/runs/generatedImageAttemptBudget.postgres.integration.ts",
       "src/guestAuth/upgrade/boundGuestSession.postgres.integration.ts",
+      "src/guestAuth/firstCardAdditionOnboarding.postgres.integration.ts",
       "src/aiConsent/consent.postgres.integration.ts",
       "src/auth/accountRetirement.postgres.integration.ts",
       "src/routes/system/account/accountPreferences.postgres.integration.ts",
@@ -115,6 +116,7 @@ export const boundaryDefinitions = Object.freeze([
       "src/cards/managedMedia/managedImageSnapshotMerge.postgres.integration.ts",
       "src/cards/managedMedia/generatedImageAppend.postgres.integration.ts",
       "src/cards/onboardingDemo.postgres.integration.ts",
+      "src/cards/additionOnboarding.postgres.integration.ts",
       "src/productAnalytics/serverFacts/cardAdditions.postgres.integration.ts",
       "src/productAnalytics/cardAdditionRecovery.postgres.integration.ts",
       "src/catalog/distribution/install/install.postgres.integration.ts",
@@ -366,8 +368,8 @@ export const optionalBoundaryDefinitions = Object.freeze([
       "RUSTFS_IT_ACCESS_KEY_ID",
       "RUSTFS_IT_SECRET_ACCESS_KEY",
     ]),
-    migrationFileName: "0266_multipart_completed_parts_manifests.sql",
-    expectedMigrationCount: 266,
+    migrationFileName: "0268_multipart_completed_parts_manifests.sql",
+    expectedMigrationCount: 268,
     testFiles: Object.freeze([
       "src/mediaAssets/storage/multipart/rustfsMultipart.postgres.integration.ts",
       "src/maintenance/standaloneMediaMaintenance.rustfs.postgres.integration.ts",

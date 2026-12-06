@@ -175,6 +175,9 @@ enum class CloudWorkspacePostAuthRoute {
     INVALID_STORED_STATE
 }
 
+class BoundCloudSignInReauthenticationRequiredException(cause: Throwable?) :
+    IllegalStateException("Sign in again with the same account to finish linking this workspace.", cause)
+
 class CloudGuestUpgradeDestinationUnavailableException private constructor(
     val workspaceId: String,
     cause: Throwable?,
@@ -194,10 +197,24 @@ class CloudGuestUpgradeDestinationUnavailableException private constructor(
         return context.copy(
             credentials = recoveryCredentials?.takeIf { recoveryUserId == context.userId } ?: context.credentials,
             demoOnlyDestinationWorkspaceId = null,
-            unavailableGuestUpgradeWorkspaceId = workspaceId
+            unavailableGuestUpgradeWorkspaceId = workspaceId,
+            retainedGuestUpgradeSelection = null
         )
     }
 }
+
+@Serializable
+enum class BoundCloudSourceRecovery {
+    KEEP_LOCAL_WORKSPACE
+}
+
+class BoundCloudSourceRecoveryRequiredException internal constructor(
+    val linkContext: CloudWorkspaceLinkContext,
+    cause: Throwable
+) : IllegalStateException(cause.message, cause)
+
+class BoundCloudAccountDeletedException internal constructor(cause: Throwable) :
+    IllegalStateException("Your cloud account was deleted. Your local cards are still available.", cause)
 
 @Serializable
 data class CloudWorkspaceLinkContext(
@@ -209,7 +226,9 @@ data class CloudWorkspaceLinkContext(
     val guestUpgradeMode: CloudGuestUpgradeMode?,
     val preferredWorkspaceId: String?,
     val demoOnlyDestinationWorkspaceId: String? = null,
-    val unavailableGuestUpgradeWorkspaceId: String? = null
+    val unavailableGuestUpgradeWorkspaceId: String? = null,
+    val boundSourceRecovery: BoundCloudSourceRecovery? = null,
+    val retainedGuestUpgradeSelection: CloudWorkspaceLinkSelection? = null
 ) {
     init {
         require(demoOnlyDestinationWorkspaceId == null ||

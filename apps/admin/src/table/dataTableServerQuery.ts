@@ -1,4 +1,6 @@
-import type { AdminQueryObject, AdminQueryResponse, AdminQueryValue } from "../adminApi";
+import type { AdminQueryResponse, AdminQueryValue } from "../adminApi";
+import { isObjectValue } from "../../../backend/src/levelOneReports/reportValues";
+export { isObjectValue } from "../../../backend/src/levelOneReports/reportValues";
 
 // Query helpers shared by the `DataTable` server-mode lists: the row columns they select and the enum
 // filter options they load.
@@ -18,10 +20,6 @@ export function parsePageTotal(value: AdminQueryValue | undefined, reportLabel: 
 
 export function buildDistinctOptionsSql(valueSql: string): string {
   return `COALESCE(json_agg(DISTINCT ${valueSql} ORDER BY ${valueSql}), '[]'::json)`;
-}
-
-export function isObjectValue(value: AdminQueryValue | undefined): value is AdminQueryObject {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function parseOptionList(value: AdminQueryValue | undefined, columnId: string, reportLabel: string): ReadonlyArray<string> {

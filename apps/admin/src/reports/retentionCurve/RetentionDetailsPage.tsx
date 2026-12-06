@@ -5,7 +5,7 @@ import { WhoCameBackBreakdownSections } from "../whoCameBack/WhoCameBackBreakdow
 import { WhoCameBackSection } from "../whoCameBack/WhoCameBackSection";
 import type { RetentionCurveCohortFilters } from "./query";
 import { AppOpenRetentionCurveSection, StudiedRetentionCurveSection } from "./RetentionCurveSections";
-import { parseRetentionDetailsPeriod, writeRetentionDetailsPeriodToUrl } from "./retentionDetailsUrl";
+import { parseReportPeriodSearchParams, writeReportPeriodToUrl } from "../levelOneMetrics/reportPeriodUrl";
 
 const retentionDetailsGroupByFieldId = "retention-details-group-by";
 
@@ -18,12 +18,12 @@ export function RetentionDetailsPage(
   props: FunnelReportProps & Readonly<{ cohortFilters: RetentionCurveCohortFilters }>,
 ): JSX.Element {
   const [period, setPeriod] = useState<ReportPeriod>(
-    () => parseRetentionDetailsPeriod(new URLSearchParams(window.location.search)),
+    () => parseReportPeriodSearchParams(new URLSearchParams(window.location.search)),
   );
 
   const selectPeriod = useCallback((nextPeriod: ReportPeriod): void => {
     setPeriod(nextPeriod);
-    writeRetentionDetailsPeriodToUrl(nextPeriod);
+    writeReportPeriodToUrl(nextPeriod);
   }, []);
 
   return (

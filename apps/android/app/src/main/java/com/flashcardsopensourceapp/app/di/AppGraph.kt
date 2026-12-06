@@ -7,6 +7,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStoreOwner
+import com.flashcardsopensourceapp.app.premium.PremiumAiUsage
 import com.flashcardsopensourceapp.app.premium.PremiumPresenter
 import com.flashcardsopensourceapp.app.premium.PremiumReviewScheduler
 import com.flashcardsopensourceapp.data.local.cloud.PaywallStateStore
@@ -78,7 +79,6 @@ import com.flashcardsopensourceapp.data.local.appicon.effectiveAppIcon
 import com.flashcardsopensourceapp.data.local.ai.remote.AiCoroutineDispatchers
 import com.flashcardsopensourceapp.data.local.ai.remote.AiChatRemoteService
 import com.flashcardsopensourceapp.data.local.ai.store.GuestAiSessionStore
-import com.flashcardsopensourceapp.data.local.ai.diagnostics.AiChatDiagnosticsLogger
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteService
 import com.flashcardsopensourceapp.data.local.repository.billing.GooglePlayBillingRepository
@@ -94,7 +94,6 @@ import com.flashcardsopensourceapp.data.local.network.OkHttpSignedPutUploader
 import com.flashcardsopensourceapp.data.local.notifications.ReviewNotificationsStore
 import com.flashcardsopensourceapp.data.local.notifications.SharedPreferencesReviewNotificationsStore
 import com.flashcardsopensourceapp.data.local.notifications.StrictRemindersStore
-import com.flashcardsopensourceapp.data.local.model.ai.AiUsageStatus
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
@@ -187,11 +186,6 @@ data class AppGuestCloudSession(
     val workspaceId: String
 )
 
-private data class PremiumAiUsageCacheEntry(
-    val workspaceId: String,
-    val usage: AiUsageStatus
-)
-
 class AppGraph(
     context: Context,
     val observability: AppObservability,
@@ -245,7 +239,7 @@ class AppGraph(
     val database: AppDatabase = buildAppDatabase(context = context)
     private val paywallStateStore = PaywallStateStore(context)
     internal val premiumPresenter = PremiumPresenter { paywallRepository.currentIdentity() }
-    private val cloudPreferencesStore = CloudPreferencesStore(context = context, database = database)
+    private val cloudPreferencesStore = CloudPreferencesStore(context = context, database = database, appScope = appScope)
     private val clientDeviceTypeProvider: () -> ClientDeviceType = {
         currentClientDeviceType(context = applicationContext)
     }
@@ -534,6 +528,7 @@ class AppGraph(
         operationCoordinator = cloudOperationCoordinator,
         resetCoordinator = cloudIdentityResetCoordinator,
         guestSessionStore = guestAiSessionStore,
+        guestSessionCoordinator = cloudGuestSessionCoordinator,
         loadReviewMediaAssetFile = reviewRepository::loadReviewMediaAssetFile,
         appVersion = appPackageInfo.versionName,
         analytics = analytics,
@@ -617,7 +612,6 @@ class AppGraph(
         )
     }
     private var isGooglePlayLifecycleBound = false
-    private val premiumAiUsageCache = MutableStateFlow<PremiumAiUsageCacheEntry?>(null)
     val googlePlaySubscriptionConnector: GooglePlaySubscriptionConnector by googlePlaySubscriptionConnectorDelegate
     val autoSyncEventRepository: AutoSyncEventRepository = localSyncRepository
     val autoSyncController = AutoSyncController(
@@ -718,7 +712,7 @@ class AppGraph(
         remoteService = cloudRemoteService,
         cloudGuestSessionCoordinator = cloudGuestSessionCoordinator,
         operationCoordinator = cloudOperationCoordinator,
-        syncRepository = syncRepository
+        syncRepository = localSyncRepository
     )
     private val paywallRepository = LocalPaywallRepository(
         preferencesStore = cloudPreferencesStore,
@@ -787,6 +781,14 @@ class AppGraph(
         aiChatPreferencesStore = aiChatPreferencesStore,
         ownOpenAiKeyStore = ownOpenAiKeyStore,
         analytics = analytics
+    )
+    internal val premiumAiUsage = PremiumAiUsage(
+        appScope = appScope,
+        aiChatRepository = aiChatRepository,
+        aiChatRemoteService = aiChatRemoteService,
+        cloudPreferencesStore = cloudPreferencesStore,
+        cloudOperationCoordinator = cloudOperationCoordinator,
+        guestAiSessionStore = guestAiSessionStore
     )
     val startupState: StateFlow<AppStartupState> = startupStateMutable.asStateFlow()
 
@@ -1029,7 +1031,7 @@ class AppGraph(
                 // Last, like every other background account call: its request must not hold the
                 // splash, and reconciliation above may still replace the identity it would save for.
                 startAppLocaleSaveObserver()
-                prefetchPremiumAiUsage()
+                premiumAiUsage.prefetch()
                 startupStateMutable.value = AppStartupState.Ready
             } catch (error: CancellationException) {
                 throw error
@@ -1143,77 +1145,6 @@ class AppGraph(
         return AppGuestCloudSession(
             workspaceId = guestSession.workspaceId
         )
-    }
-
-    /** The AI usage last loaded for [workspaceId] in this process, so a paywall opens with its allowance. */
-    internal fun cachedPremiumAiUsage(workspaceId: String?): AiUsageStatus? {
-        return premiumAiUsageCache.value?.takeIf { entry -> entry.workspaceId == workspaceId }?.usage
-    }
-
-    internal suspend fun loadPremiumAiUsage(workspaceId: String?): AiUsageStatus {
-        val usage = aiChatRepository.loadAiUsage(workspaceId = workspaceId)
-        if (workspaceId != null) {
-            premiumAiUsageCache.value = PremiumAiUsageCacheEntry(workspaceId = workspaceId, usage = usage)
-        }
-        return usage
-    }
-
-    // Only for an existing cloud session: loading usage without one would create a guest session.
-    private fun prefetchPremiumAiUsage() {
-        val settings = cloudPreferencesStore.currentCloudSettings()
-        val workspaceId = settings.activeWorkspaceId ?: return
-        if (settings.cloudState != CloudAccountState.GUEST && settings.cloudState != CloudAccountState.LINKED) return
-        appScope.launch {
-            try {
-                loadPremiumAiUsage(workspaceId = workspaceId)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                AiChatDiagnosticsLogger.warn(
-                    event = "premium_ai_usage_prefetch_failed",
-                    fields = listOf(
-                        "workspaceId" to workspaceId,
-                        "errorType" to error::class.java.name
-                    )
-                )
-            }
-        }
-    }
-
-    internal suspend fun loadPremiumPreviewAiUsage(): AiUsageStatus = cloudOperationCoordinator.runExclusive {
-        withContext(Dispatchers.IO) {
-            check(cloudPreferencesStore.loadCloudCredentialRecoveryState() == null) {
-                "Premium preview requires an established cloud session. Restore your session and retry."
-            }
-            val settings = cloudPreferencesStore.currentCloudSettings()
-            val configuration = cloudPreferencesStore.currentServerConfiguration()
-            val authorizationHeader = when (settings.cloudState) {
-                CloudAccountState.LINKED -> {
-                    aiChatRepository.warmUpLinkedSession()
-                    val credentials = checkNotNull(cloudPreferencesStore.loadCredentials()) {
-                        "Premium preview cannot load the current account credentials. Sign in and retry."
-                    }
-                    "Bearer ${credentials.idToken}"
-                }
-                CloudAccountState.GUEST -> {
-                    val workspaceId = checkNotNull(settings.activeWorkspaceId ?: settings.linkedWorkspaceId) {
-                        "Premium preview requires the current guest workspace. Reopen your workspace and retry."
-                    }
-                    val session = checkNotNull(guestAiSessionStore.loadSession(workspaceId, configuration)) {
-                        "Premium preview cannot load the current guest credentials. Restore your session and retry."
-                    }
-                    check(session.userId == settings.linkedUserId && !session.isAnalyticsOnly) {
-                        "Premium preview guest credentials do not match the current account. Restore your session and retry."
-                    }
-                    "Guest ${session.guestToken}"
-                }
-                else -> error("Premium preview requires an established cloud session. Connect your account and retry.")
-            }
-            aiChatRemoteService.loadAiUsage(
-                apiBaseUrl = configuration.apiBaseUrl,
-                authorizationHeader = authorizationHeader
-            )
-        }
     }
 
     suspend fun deleteStoredGuestCloudSessionIfPresent() {

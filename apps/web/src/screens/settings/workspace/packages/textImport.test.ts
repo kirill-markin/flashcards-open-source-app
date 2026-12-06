@@ -107,7 +107,7 @@ describe("text import", () => {
         {
           frontText: "Canada",
           backText: "Ottawa",
-          tags: ["geography", "exam"],
+          tags: ["exam", "geography"],
           cardType: "basic",
           metadata: {
             version: 1,

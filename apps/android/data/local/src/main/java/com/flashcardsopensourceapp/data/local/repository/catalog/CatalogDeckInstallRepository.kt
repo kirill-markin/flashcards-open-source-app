@@ -10,11 +10,11 @@ import com.flashcardsopensourceapp.data.local.model.catalog.CatalogBrowseIndexDe
 import com.flashcardsopensourceapp.data.local.model.catalog.CatalogDeckUnavailableException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.formatIsoTimestamp
-import com.flashcardsopensourceapp.data.local.repository.SyncRepository
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.CloudGuestSessionCoordinator
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.GuestCloudSessionRestoreResult
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudOperationCoordinator
-import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.refreshExpiredStoredCloudCredentials
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.CloudSyncTarget
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.LocalSyncRepository
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.buildClientWorkspaceReplicaId
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.requireCurrentWorkspace
 import java.util.UUID
@@ -31,30 +31,26 @@ interface CatalogDeckInstallRepository {
     suspend fun installDeckIntoCurrentWorkspace(deck: CatalogBrowseIndexDeck)
 }
 
-private data class CatalogInstallSession(
-    val apiBaseUrl: String,
-    val authorizationHeader: String,
-    val workspaceId: String
-)
-
 class CloudCatalogDeckInstallRepository(
     private val database: AppDatabase,
     private val preferencesStore: CloudPreferencesStore,
     private val remoteService: CloudRemoteService,
     private val cloudGuestSessionCoordinator: CloudGuestSessionCoordinator,
     private val operationCoordinator: CloudOperationCoordinator,
-    private val syncRepository: SyncRepository
+    private val syncRepository: LocalSyncRepository
 ) : CatalogDeckInstallRepository {
-    override suspend fun installDeckIntoCurrentWorkspace(deck: CatalogBrowseIndexDeck) {
-        val session = cloudSession()
+    override suspend fun installDeckIntoCurrentWorkspace(deck: CatalogBrowseIndexDeck): Unit = operationCoordinator.runExclusive {
+        val target = prepareSyncTarget()
+        val session = target.session
+        val guideAccount = preferencesStore.firstCardAdditionAccount(session.apiBaseUrl, session.userId)
         try {
             val workspaces = remoteService.loadCatalogPackageInstallContext(
                 apiBaseUrl = session.apiBaseUrl,
                 authorizationHeader = session.authorizationHeader,
                 packageVersionId = deck.packageVersionId
             )
-            val workspace = requireNotNull(workspaces.firstOrNull { candidate -> candidate.workspaceId == session.workspaceId }) {
-                "Catalog install context does not list the current workspace: workspaceId=${session.workspaceId} " +
+            val workspace = requireNotNull(workspaces.firstOrNull { candidate -> candidate.workspaceId == target.workspaceId }) {
+                "Catalog install context does not list the current workspace: workspaceId=${target.workspaceId} " +
                     "packageVersionId=${deck.packageVersionId} listedWorkspaceIds=${workspaces.map { candidate -> candidate.workspaceId }}"
             }
             if (workspace.previousInstallId == null) {
@@ -63,59 +59,43 @@ class CloudCatalogDeckInstallRepository(
                 remoteService.installCatalogPackageVersion(
                     apiBaseUrl = session.apiBaseUrl,
                     authorizationHeader = session.authorizationHeader,
-                    workspaceId = session.workspaceId,
+                    workspaceId = target.workspaceId,
                     packageVersionId = deck.packageVersionId,
                     request = CatalogPackageInstallRequest(
                         installId = installId,
                         installedAt = now,
                         clientUpdatedAt = now,
                         lastModifiedByReplicaId = buildClientWorkspaceReplicaId(
-                            workspaceId = session.workspaceId,
-                            installationId = preferencesStore.currentCloudSettings().installationId
+                            workspaceId = target.workspaceId,
+                            installationId = target.installationId
                         )
                     )
                 )
                 Log.i(
                     catalogDeckInstallLogTag,
                     "event=catalog_deck_installed packageVersionId=${deck.packageVersionId} " +
-                        "workspaceId=${session.workspaceId} installId=$installId"
+                        "workspaceId=${target.workspaceId} installId=$installId"
                 )
             } else {
                 Log.i(
                     catalogDeckInstallLogTag,
                     "event=catalog_deck_install_skipped packageVersionId=${deck.packageVersionId} " +
-                        "workspaceId=${session.workspaceId} previousInstallId=${workspace.previousInstallId}"
+                        "workspaceId=${target.workspaceId} previousInstallId=${workspace.previousInstallId}"
                 )
             }
         } catch (error: CloudRemoteException) {
             throw catalogDeckUnavailableOrSelf(error = error, deck = deck)
         }
-        syncRepository.syncNow()
+        if (guideAccount != null) {
+            preferencesStore.markFirstCardAdditionRefreshPending(guideAccount)
+        }
+        syncRepository.syncInstalledCatalogWorkspace(target)
     }
 
-    /** Linked and guest sessions as they are; a disconnected device becomes a guest. */
-    private suspend fun cloudSession(): CatalogInstallSession {
+    private suspend fun prepareSyncTarget(): CloudSyncTarget {
         val reconciliation = cloudGuestSessionCoordinator.reconcilePersistedCloudState()
-        val configuration = preferencesStore.currentServerConfiguration()
         if (reconciliation.cloudSettings.cloudState == CloudAccountState.LINKED) {
-            val credentials = refreshExpiredStoredCloudCredentials(
-                storedCredentials = requireNotNull(preferencesStore.loadCredentials()) {
-                    "Cloud account is not signed in."
-                },
-                authBaseUrl = configuration.authBaseUrl,
-                preferencesStore = preferencesStore,
-                remoteService = remoteService,
-                operationCoordinator = operationCoordinator
-            )
-            return CatalogInstallSession(
-                apiBaseUrl = configuration.apiBaseUrl,
-                authorizationHeader = "Bearer ${credentials.idToken}",
-                workspaceId = requireCurrentWorkspace(
-                    database = database,
-                    preferencesStore = preferencesStore,
-                    missingWorkspaceMessage = "Catalog deck install requires a current local workspace."
-                ).workspaceId
-            )
+            return syncRepository.prepareCatalogInstallSyncTarget()
         }
 
         val guestSession = when (val cloudState = reconciliation.cloudSettings.cloudState) {
@@ -145,10 +125,6 @@ class CloudCatalogDeckInstallRepository(
         if (guestSession.shouldSync) {
             syncRepository.syncNow()
         }
-        return CatalogInstallSession(
-            apiBaseUrl = guestSession.session.apiBaseUrl,
-            authorizationHeader = "Guest ${guestSession.session.guestToken}",
-            workspaceId = guestSession.session.workspaceId
-        )
+        return syncRepository.prepareCatalogInstallSyncTarget()
     }
 }

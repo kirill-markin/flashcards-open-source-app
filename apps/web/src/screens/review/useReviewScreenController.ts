@@ -64,17 +64,19 @@ export type UseReviewScreenControllerResult = Readonly<{
 
 export type UseReviewScreenControllerParams = Readonly<{
   reviewReactionAnimationsEnabled: boolean;
+  workspaceDueCount: number;
 }>;
 
 export function useReviewScreenController(
   params: UseReviewScreenControllerParams,
 ): UseReviewScreenControllerResult {
-  const { reviewReactionAnimationsEnabled } = params;
+  const { reviewReactionAnimationsEnabled, workspaceDueCount } = params;
   const {
     activeWorkspace,
     availableWorkspaces,
     cloudSettings,
     errorMessage,
+    firstCardAdditionOnboardingCompleted,
     firstReviewOnboardingCompleted,
     isSessionVerified,
     selectedReviewFilter,
@@ -128,6 +130,7 @@ export function useReviewScreenController(
     isInitialReviewLoad,
     isReviewLoading,
     localWorkspaceCardCount,
+    nextDueAtMillis,
     queueCards,
     resolvedReviewFilter,
     reviewCounts,
@@ -272,7 +275,13 @@ export function useReviewScreenController(
   const selectedFrontSpeakableText = selectedCard === null ? "" : makeReviewSpeakableText(selectedCard.frontText);
   const selectedBackSpeakableText = selectedCard === null ? "" : makeReviewSpeakableText(selectedCard.backText);
   const hasCards = localWorkspaceCardCount > 0;
-  const shouldShowSwitchToAllCardsAction = resolvedReviewFilter.kind !== "allCards";
+  const isFiltered = resolvedReviewFilter.kind !== "allCards";
+  const canShowOnboarding = (session?.browserGuestCapabilities?.isGuest !== true || isSessionVerified)
+    && !isEditorPresented && !isFeedbackDialogOpen && !isHardReminderVisible
+    && !isGuestSignInPromptVisible && !isMobileAppPromotionDialogOpen
+    && !isReviewFilterMenuOpen && !isReviewMoreActionsMenuOpen && !isTagFilterDialogOpen && !isTextSelectionDialogOpen
+    && !isReviewQueuePanelOpen && reviewPaywall?.isPresented !== true
+    && !indexedDbOpenRecoveryState.isFailed;
   function resolveLocalizedReviewFilterTitle(reviewFilter: ReviewFilter): string {
     return resolveReviewFilterTitle(
       reviewFilter,
@@ -696,16 +705,21 @@ export function useReviewScreenController(
       reviewSpeechMessage: reviewFeedbackMessage !== "" ? reviewFeedbackMessage : reviewSpeechMessage,
     },
     paneProps: {
-      showFirstReviewOnboarding: firstReviewOnboardingCompleted === false
-        && (session?.browserGuestCapabilities?.isGuest !== true || isSessionVerified)
-        && !isEditorPresented && !isFeedbackDialogOpen && !isHardReminderVisible
-        && !isGuestSignInPromptVisible && !isMobileAppPromotionDialogOpen
-        && !isReviewFilterMenuOpen && !isReviewMoreActionsMenuOpen && !isTagFilterDialogOpen && !isTextSelectionDialogOpen
-        && !isReviewQueuePanelOpen && reviewPaywall?.isPresented !== true
-        && !indexedDbOpenRecoveryState.isFailed,
+      showFirstReviewOnboarding: firstReviewOnboardingCompleted === false && canShowOnboarding,
       activeSideCopyButtonRef,
       activeSpeechSide,
-      hasCards,
+      emptyPaneProps: {
+        allCardsDueCount: hasCards && isFiltered && !isSubmitting && reviewCounts.dueCount === 0 ? workspaceDueCount : 0,
+        filterTitle: isFiltered ? selectedReviewFilterTitle : null,
+        hasCards,
+        nextDueAtMillis,
+        onSwitchToAllCards: handleSwitchToAllCards,
+        showFirstCardAdditionOnboarding: firstCardAdditionOnboardingCompleted === false && canShowOnboarding
+          && isSessionVerified && session !== null && cloudSettings?.linkedUserId === session.userId
+          && !isReviewLoading && !isSubmitting && reviewLoadErrorMessage === ""
+          && errorMessage === "" && reviewRatingErrorMessage === "",
+      },
+      hasLoadedReviewData,
       isAnswerVisible,
       isInitialReviewLoad,
       isSubmitting,
@@ -719,7 +733,6 @@ export function useReviewScreenController(
       onRevealAnswer: handleRevealAnswer,
       onReview: handleReview,
       onShortcutButtonPointerEnter: handleShortcutButtonPointerEnter,
-      onSwitchToAllCards: handleSwitchToAllCards,
       onToggleSpeech: toggleSpeech,
       reviewButtonErrorMessage,
       reviewButtonOptions,
@@ -729,7 +742,6 @@ export function useReviewScreenController(
       selectedBackSpeakableText,
       selectedCard,
       selectedFrontSpeakableText,
-      shouldShowSwitchToAllCardsAction,
       workspaceId: activeWorkspace?.workspaceId ?? null,
     },
     queuePanelProps: {

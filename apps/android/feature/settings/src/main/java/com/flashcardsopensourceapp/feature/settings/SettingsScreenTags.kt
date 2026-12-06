@@ -103,6 +103,9 @@ fun settingsThemeOptionTag(theme: String): String {
     return "settings.theme.option." + theme
 }
 
+const val settingsFirstCardAdditionOnboardingRowTag: String = "settings_row_first_card_addition_onboarding"
+const val settingsFirstCardAdditionOnboardingScreenTag: String = "settings_first_card_addition_onboarding_screen"
+const val settingsFirstCardAdditionOnboardingToggleTag: String = "settings_first_card_addition_onboarding_toggle"
 const val settingsFirstReviewOnboardingRowTag: String = "settings_row_first_review_onboarding"
 const val settingsFirstReviewOnboardingScreenTag: String = "settings_first_review_onboarding_screen"
 const val settingsFirstReviewOnboardingToggleTag: String = "settings_first_review_onboarding_toggle"

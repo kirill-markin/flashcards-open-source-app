@@ -130,31 +130,42 @@ export function useFunnelRangeReports<Report>(
   props: FunnelReportProps,
   loadReport: FunnelReportLoader<Report>,
   getErrorMessage: (error: unknown) => string,
-): Readonly<{ state: FunnelRangeReportsState<Report>; retry: () => void }> {
+): Readonly<{
+  state: FunnelRangeReportsState<Report>;
+  primary: FunnelRangeReport<Report> | null;
+  retry: () => void;
+}> {
   const { filters, isRangeLoading } = props;
   const comparisonDateRange = filters.comparisonDateRange;
-  const [loadRevision, setLoadRevision] = useState<number>(0);
+  const [revisions, setRevisions] = useState({ a: 0, b: 0 });
   const rangeA = useFunnelRangeLoad(
     props,
     buildFunnelRangeRequest(filters, filters.dateRange),
-    loadRevision,
+    revisions.a,
     loadReport,
     getErrorMessage,
   );
   const rangeB = useFunnelRangeLoad(
     props,
     comparisonDateRange === null ? null : buildFunnelRangeRequest(filters, comparisonDateRange),
-    loadRevision,
+    revisions.b,
     loadReport,
     getErrorMessage,
   );
 
+  const failedRange = rangeA?.status === "error" ? "a" : "b";
   const retry = useCallback((): void => {
-    setLoadRevision((revision) => revision + 1);
-  }, []);
+    setRevisions((current) => ({ ...current, [failedRange]: current[failedRange] + 1 }));
+  }, [failedRange]);
+  const primary: FunnelRangeReport<Report> | null = rangeA?.status === "ready" ? {
+    key: "a",
+    seriesLabel: comparisonDateRange === null ? null : formatFunnelRangeSeriesLabel("a", filters.dateRange),
+    dateRange: filters.dateRange,
+    report: rangeA.report,
+  } : null;
 
   if (isRangeLoading || rangeA === null) {
-    return { state: loadingState, retry };
+    return { state: loadingState, primary, retry };
   }
 
   const loads: ReadonlyArray<Readonly<{
@@ -171,14 +182,14 @@ export function useFunnelRangeReports<Report>(
   // A failed range fails the card at once, even while the other is still loading.
   for (const range of loads) {
     if (range.load.status === "error") {
-      return { state: range.load, retry };
+      return { state: range.load, primary, retry };
     }
   }
 
   const ranges: Array<FunnelRangeReport<Report>> = [];
   for (const range of loads) {
     if (range.load.status !== "ready") {
-      return { state: loadingState, retry };
+      return { state: loadingState, primary, retry };
     }
 
     ranges.push({
@@ -189,7 +200,7 @@ export function useFunnelRangeReports<Report>(
     });
   }
 
-  return { state: { status: "ready", ranges }, retry };
+  return { state: { status: "ready", ranges }, primary, retry };
 }
 
 /**

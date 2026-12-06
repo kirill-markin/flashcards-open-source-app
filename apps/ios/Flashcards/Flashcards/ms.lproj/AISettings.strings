@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "Panduan ulang kaji pertama selesai";
 "settings.firstReviewOnboarding.note" = "Matikan untuk melihat panduan sekali lagi apabila anda mengulang kaji kad.";
+"settings.firstCardAdditionOnboarding.title" = "Panduan mencipta kad pertama selesai";
+"settings.firstCardAdditionOnboarding.note" = "Matikan untuk melihat panduan sekali lagi apabila tiada kad untuk diulang kaji.";
 "settings.subscription.allowanceReset" = "Kuota mesej AI anda ditetapkan semula pada hari pertama setiap bulan pada pukul 00:00 UTC.";

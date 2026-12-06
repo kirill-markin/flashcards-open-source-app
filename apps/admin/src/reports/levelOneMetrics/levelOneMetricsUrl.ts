@@ -1,33 +1,41 @@
 import type { ProductEventDeviceType, ReviewEventPlatform } from "../../adminApi";
-import type {
-  AnalyticsDateRange,
-  AppStoreProductPageFilterState,
-  SiteVisitorFilterState,
+import {
+  buildDefaultAnalyticsFilterState,
+  type AnalyticsDateRange,
+  type AnalyticsFilterState,
+  type AppStoreProductPageFilterState,
+  type SiteVisitorFilterState,
 } from "../../filters/analyticsFilters";
 import {
   parseAppStoreProductPageFilterState,
   parseAppVersions,
+  parseComparisonDateRange,
   parseDateRange,
   parseEventDeviceTypes,
   parseEventPlatforms,
+  parseProvisionalComparisonDateRange,
   parseProvisionalDateRange,
   parseSiteVisitorFilterState,
   readSingleParam,
   setAppStoreProductPageFilterParams,
   setAppVersionsParam,
+  setComparisonDateRangeParams,
   setDateRangeParams,
   setEventDeviceTypesParam,
   setEventPlatformsParam,
   setSiteVisitorFilterParams,
 } from "../../filters/analyticsFiltersUrl";
-import { findReportPeriod, type ReportPeriod } from "./reportPeriod";
+import { firstLaunchFunnelAnchor, type FirstLaunchFunnelStepId } from "../firstLaunchFunnel/firstLaunchFunnelAnchor";
+import { withFunnelAnchorSearchParams } from "../funnels/funnelAnchorUrl";
+import type { ReportPeriod } from "./reportPeriod";
+import { parseReportPeriodSearchParams, reportPeriodParamName } from "./reportPeriodUrl";
 
 // The Level 1 main and Details pages carry their selection in the same query string, so a shared
-// link or a move between them keeps it. Like the shared filter codec, writing omits a default and
-// reading falls back to it for a missing or malformed parameter.
+// link or a move between them keeps it.
 
 export type LevelOneMetricsSelection = Readonly<{
   dateRange: AnalyticsDateRange;
+  comparisonDateRange: AnalyticsDateRange | null;
   period: ReportPeriod;
   /** Applied on the main page and the charted Details pages, and carried by the Who saw us dataset pages. */
   eventPlatforms: ReadonlyArray<ReviewEventPlatform>;
@@ -43,15 +51,17 @@ export type LevelOneMetricsSelection = Readonly<{
   appStoreListing: string | null;
 }>;
 
-const periodParamName = "period";
 const appStoreListingParamName = "app-store-listing";
 
-const defaultLevelOneMetricsPeriod: ReportPeriod = "day";
-
-function parsePeriod(searchParams: URLSearchParams): ReportPeriod {
-  const periodParam = readSingleParam(searchParams, periodParamName);
-  const period = periodParam === undefined ? undefined : findReportPeriod(periodParam);
-  return period ?? defaultLevelOneMetricsPeriod;
+export function buildLevelOneFirstLaunchFilters(selection: LevelOneMetricsSelection): AnalyticsFilterState {
+  const { dateRange, comparisonDateRange, eventPlatforms, eventDeviceTypes, appVersions } = selection;
+  return {
+    ...buildDefaultAnalyticsFilterState(dateRange),
+    comparisonDateRange,
+    eventPlatforms,
+    eventDeviceTypes,
+    appVersions,
+  };
 }
 
 function parseAppStoreListing(searchParams: URLSearchParams): string | null {
@@ -66,7 +76,8 @@ export function parseLevelOneMetricsSelection(
 ): LevelOneMetricsSelection {
   return {
     dateRange: parseDateRange(searchParams, availableRange, defaultRange),
-    period: parsePeriod(searchParams),
+    comparisonDateRange: parseComparisonDateRange(searchParams, availableRange),
+    period: parseReportPeriodSearchParams(searchParams),
     eventPlatforms: parseEventPlatforms(searchParams),
     eventDeviceTypes: parseEventDeviceTypes(searchParams),
     appVersions: parseAppVersions(searchParams),
@@ -84,7 +95,8 @@ export function parseProvisionalLevelOneMetricsSelection(
 ): LevelOneMetricsSelection {
   return {
     dateRange: parseProvisionalDateRange(searchParams, todayUtc) ?? provisionalDefaultRange,
-    period: parsePeriod(searchParams),
+    comparisonDateRange: parseProvisionalComparisonDateRange(searchParams, todayUtc),
+    period: parseReportPeriodSearchParams(searchParams),
     eventPlatforms: parseEventPlatforms(searchParams),
     eventDeviceTypes: parseEventDeviceTypes(searchParams),
     appVersions: parseAppVersions(searchParams),
@@ -94,24 +106,21 @@ export function parseProvisionalLevelOneMetricsSelection(
   };
 }
 
-/** The query string of a selection, `""` for the default one. */
 export function buildLevelOneMetricsSearch(
   selection: LevelOneMetricsSelection,
-  defaultRange: AnalyticsDateRange,
+  firstLaunchStep: FirstLaunchFunnelStepId | null,
 ): string {
   const searchParams = new URLSearchParams();
-  setDateRangeParams(searchParams, selection.dateRange, defaultRange);
+  setDateRangeParams(searchParams, selection.dateRange);
+  setComparisonDateRangeParams(searchParams, selection.comparisonDateRange);
   setEventPlatformsParam(searchParams, selection.eventPlatforms);
   setEventDeviceTypesParam(searchParams, selection.eventDeviceTypes);
   setAppVersionsParam(searchParams, selection.appVersions);
   setSiteVisitorFilterParams(searchParams, selection.siteFilters);
   setAppStoreProductPageFilterParams(searchParams, selection.appStoreFilters);
-  if (selection.period !== defaultLevelOneMetricsPeriod) {
-    searchParams.set(periodParamName, selection.period);
-  }
+  searchParams.set(reportPeriodParamName, selection.period);
   if (selection.appStoreListing !== null) {
     searchParams.set(appStoreListingParamName, selection.appStoreListing);
   }
-  const serializedParams = searchParams.toString();
-  return serializedParams === "" ? "" : `?${serializedParams}`;
+  return `?${withFunnelAnchorSearchParams(searchParams, firstLaunchFunnelAnchor, firstLaunchStep)}`;
 }

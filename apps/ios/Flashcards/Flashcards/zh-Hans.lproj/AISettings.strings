@@ -1114,4 +1114,6 @@
 
 "settings.firstReviewOnboarding.title" = "已完成首次复习引导";
 "settings.firstReviewOnboarding.note" = "关闭后，复习卡片时将再次显示引导。";
+"settings.firstCardAdditionOnboarding.title" = "已完成首次创建卡片指南";
+"settings.firstCardAdditionOnboarding.note" = "关闭后，在没有待复习卡片时会再次显示指南。";
 "settings.subscription.allowanceReset" = "你的 AI 消息额度会在每月第一天的 00:00（UTC）重置。";

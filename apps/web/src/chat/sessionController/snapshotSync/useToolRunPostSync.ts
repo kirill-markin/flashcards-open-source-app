@@ -1,18 +1,21 @@
 import { useCallback, useRef, type Dispatch } from "react";
 import type { IndexedDbOpenRecoveryState } from "../../../appError/AppErrorContext";
-import type { ChatActiveRun, ChatSessionHistoryMessage, ContentPart } from "../../../types";
+import type { ChatActiveRun, ChatSessionHistoryMessage, ContentPart, ToolCallContentPart } from "../../../types";
 import { areContentPartsEqual, areMessagesEqual } from "../support/helpers";
 import type { ChatSessionControllerAction } from "../state/state";
+import { toolConfirmedCardAddition } from "./toolCardAddition";
 
 type UseToolRunPostSyncParams = Readonly<{
   indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState;
   pendingToolRunPostSync: boolean;
   dispatch: Dispatch<ChatSessionControllerAction>;
   onToolRunPostSyncRequested: () => Promise<void>;
+  onPossibleCardAddition: () => void;
 }>;
 
 export type ToolRunPostSync = Readonly<{
   hasPendingToolRunPostSync: () => boolean;
+  observeToolForCardAddition: (tool: ToolCallContentPart) => void;
   markPendingToolRunPostSync: () => void;
   markRunHadToolCallsFromSnapshot: (
     activeRun: ChatActiveRun | null,
@@ -209,11 +212,22 @@ export function useToolRunPostSync(
     pendingToolRunPostSync,
     dispatch,
     onToolRunPostSyncRequested,
+    onPossibleCardAddition,
   } = params;
   const pendingToolRunPostSyncRef = useRef<boolean>(pendingToolRunPostSync);
   const activeToolRunPostSyncPromiseRef = useRef<Promise<void> | null>(null);
 
   pendingToolRunPostSyncRef.current = pendingToolRunPostSync;
+  const observedAdditions = useRef(new Set<string>());
+  const observeToolForCardAddition = useCallback((tool: ToolCallContentPart): void => {
+    if (!toolConfirmedCardAddition(tool)) return;
+    const id = tool.id ?? tool.streamPosition?.itemId;
+    if (id !== undefined) {
+      if (observedAdditions.current.has(id)) return;
+      observedAdditions.current.add(id);
+    }
+    onPossibleCardAddition();
+  }, [onPossibleCardAddition]);
 
   const requestToolRunPostSyncIfNeeded = useCallback((): Promise<void> => {
     if (indexedDbOpenRecoveryState.hasFailed() || pendingToolRunPostSyncRef.current === false) {
@@ -283,7 +297,16 @@ export function useToolRunPostSync(
     }
 
     markPendingToolRunPostSync();
-  }, [markPendingToolRunPostSync]);
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index];
+      if (message.role === "user") break;
+      if (message.role === "assistant") {
+        for (const part of message.content) {
+          if (part.type === "tool_call") observeToolForCardAddition(part);
+        }
+      }
+    }
+  }, [markPendingToolRunPostSync, observeToolForCardAddition]);
 
   const restoreToolRunPostSync = useCallback((pending: boolean): void => {
     pendingToolRunPostSyncRef.current = pending;
@@ -294,6 +317,7 @@ export function useToolRunPostSync(
     hasPendingToolRunPostSync,
     markPendingToolRunPostSync,
     markRunHadToolCallsFromSnapshot,
+    observeToolForCardAddition,
     restoreToolRunPostSync,
     triggerToolRunPostSyncIfNeeded,
   };

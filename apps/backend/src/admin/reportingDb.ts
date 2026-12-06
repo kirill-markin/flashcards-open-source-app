@@ -155,6 +155,8 @@ export async function withReportingReadOnlyTransaction<Result>(
   run: (client: pg.PoolClient) => Promise<Result>,
 ): Promise<Result> {
   const client = await connectReportingClient();
+  const onClientError = (error: Error): void => logDatabasePoolError("reporting transaction", error);
+  client.on("error", onClientError);
   try {
     await executeReportingTransactionCommand(client, "BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
     const result = await run(client);
@@ -170,7 +172,17 @@ export async function withReportingReadOnlyTransaction<Result>(
     throw toDatabaseBoundaryError(error);
   } finally {
     client.release(true);
+    client.removeListener("error", onClientError);
   }
+}
+
+export async function readReportingTransactionTimestamp(executor: Pick<pg.PoolClient, "query">): Promise<string> {
+  const result = await executor.query<Readonly<{ generated_at_utc: string }>>(
+    `SELECT to_char(transaction_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS generated_at_utc`,
+  );
+  const generatedAtUtc = result.rows[0]?.generated_at_utc;
+  if (generatedAtUtc === undefined) throw new Error("Could not read the reporting transaction time.");
+  return generatedAtUtc;
 }
 
 export async function withReportingReadOnlyExecutor<Result>(

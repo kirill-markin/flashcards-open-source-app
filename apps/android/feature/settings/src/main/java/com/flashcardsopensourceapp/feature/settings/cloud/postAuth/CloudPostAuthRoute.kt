@@ -72,7 +72,7 @@ fun CloudPostAuthRoute(
     val shouldBlockBack = canNavigateBack.not() ||
         uiState.mode == CloudPostAuthMode.PROCESSING
         || uiState.mode == CloudPostAuthMode.READY_TO_AUTO_LINK
-        || uiState.mode == CloudPostAuthMode.CHOOSE_WORKSPACE
+        || (uiState.mode == CloudPostAuthMode.CHOOSE_WORKSPACE && !uiState.canOpenLocalCards)
     val isBackEnabled = canNavigateBack &&
         uiState.mode != CloudPostAuthMode.PROCESSING &&
         uiState.mode != CloudPostAuthMode.READY_TO_AUTO_LINK
@@ -85,6 +85,11 @@ fun CloudPostAuthRoute(
     var isNameStepVisible by rememberSaveable { mutableStateOf(false) }
     var newWorkspaceName by rememberSaveable { mutableStateOf("") }
     val isNameStepShown = isNameStepVisible && uiState.mode == CloudPostAuthMode.CHOOSE_WORKSPACE
+
+    BackHandler(enabled = isBackEnabled && (uiState.requiresFreshSignIn ||
+        uiState.canOpenLocalCards && uiState.mode == CloudPostAuthMode.CHOOSE_WORKSPACE)) {
+        onBack()
+    }
 
     // Registered after the blocking handler so back from the name step returns to the chooser.
     BackHandler(enabled = isNameStepShown) {
@@ -99,7 +104,7 @@ fun CloudPostAuthRoute(
         },
         onBack = if (isNameStepShown) {
             { isNameStepVisible = false }
-        } else if (uiState.mode == CloudPostAuthMode.CHOOSE_WORKSPACE) {
+        } else if (uiState.mode == CloudPostAuthMode.CHOOSE_WORKSPACE && !uiState.canOpenLocalCards) {
             null
         } else {
             onBack
@@ -180,7 +185,10 @@ fun CloudPostAuthRoute(
                             }
 
                             CloudPostAuthMode.CHOOSE_WORKSPACE -> {
-                                if (uiState.needsGuestUpgradeReselection) {
+                                val sourceRecoveryMessage = uiState.boundSourceRecoveryMessage
+                                if (sourceRecoveryMessage != null) {
+                                    Text(sourceRecoveryMessage)
+                                } else if (uiState.needsGuestUpgradeReselection) {
                                     Text(
                                         text = stringResource(R.string.settings_post_auth_guest_workspace_unavailable),
                                         modifier = Modifier.testTag(tag = cloudPostAuthUnavailableWorkspaceNoticeTag)
@@ -242,6 +250,26 @@ fun CloudPostAuthRoute(
             }
 
             if (uiState.mode == CloudPostAuthMode.CHOOSE_WORKSPACE) {
+                if (uiState.canOpenLocalCards && canNavigateBack) {
+                    item {
+                        OutlinedButton(
+                            onClick = onBack,
+                            modifier = Modifier.fillMaxWidth().testTag("cloud_post_auth_open_local_cards")
+                        ) {
+                            Text(stringResource(R.string.settings_post_auth_open_local_cards))
+                        }
+                    }
+                }
+                if (uiState.boundSourceRecoveryMessage != null && uiState.canRetry) {
+                    item {
+                        OutlinedButton(
+                            onClick = onRetry,
+                            modifier = Modifier.fillMaxWidth().testTag("cloud_post_auth_retry")
+                        ) {
+                            Text(stringResource(R.string.settings_retry))
+                        }
+                    }
+                }
                 items(uiState.workspaces, key = { item -> item.workspaceId }) { workspace ->
                     OutlinedButton(
                         onClick = {
@@ -297,11 +325,15 @@ fun CloudPostAuthRoute(
             if (uiState.mode == CloudPostAuthMode.FAILED) {
                 item {
                     Button(
-                        onClick = onRetry,
-                        enabled = uiState.canRetry && uiState.mode == CloudPostAuthMode.FAILED,
-                        modifier = Modifier.fillMaxWidth()
+                        onClick = if (uiState.requiresFreshSignIn) onBack else onRetry,
+                        enabled = uiState.requiresFreshSignIn || uiState.canRetry,
+                        modifier = Modifier.fillMaxWidth().testTag(
+                            if (uiState.requiresFreshSignIn) "cloud_post_auth_sign_in_again" else "cloud_post_auth_retry"
+                        )
                     ) {
-                        Text(stringResource(R.string.settings_retry))
+                        Text(stringResource(
+                            if (uiState.requiresFreshSignIn) R.string.settings_sign_in_title else R.string.settings_retry
+                        ))
                     }
                 }
                 if (uiState.canLogout) {
@@ -310,7 +342,7 @@ fun CloudPostAuthRoute(
                             onClick = onFailureAction,
                             enabled = uiState.mode == CloudPostAuthMode.FAILED &&
                                 isFailureActionInFlight.not(),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().testTag("cloud_post_auth_failure_action")
                         ) {
                             if (isFailureActionInFlight) {
                                 CircularProgressIndicator(

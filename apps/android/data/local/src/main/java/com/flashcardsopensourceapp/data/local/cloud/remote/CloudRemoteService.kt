@@ -1,5 +1,7 @@
 package com.flashcardsopensourceapp.data.local.cloud.remote
 
+import com.flashcardsopensourceapp.data.local.cloud.CardAdditionGuidePreference
+import com.flashcardsopensourceapp.data.local.cloud.OfflineCardAdditionGuideIntent
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudConnectionAction
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudConnectionResponse
 import java.io.File
@@ -372,6 +374,10 @@ class CloudRemoteService private constructor(
             guestToken = guestToken
         )
     }
+
+    override suspend fun initializeGuestCardAdditionGuide(
+        apiBaseUrl: String, guestToken: String, intent: OfflineCardAdditionGuideIntent
+    ): CardAdditionGuidePreference? = guestUpgradeApi.initializeCardAdditionGuide(apiBaseUrl, guestToken, intent)
 
     override suspend fun prepareGuestUpgrade(
         apiBaseUrl: String,

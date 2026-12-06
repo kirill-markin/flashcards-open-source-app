@@ -8,6 +8,11 @@ private struct ReferencedMediaAssetCacheFileValidation: Hashable {
     let sha256: String
 }
 
+struct HotBootstrapPushSnapshot {
+    let entries: [SyncBootstrapEntryEnvelope]
+    let coveredOutboxEntries: [PersistedOutboxEntry]
+}
+
 extension LocalDatabase {
     /// Loads the next FIFO outbox page for one batched push request.
     func loadOutboxEntries(workspaceId: String, limit: Int) throws -> [PersistedOutboxEntry] {
@@ -187,34 +192,60 @@ extension LocalDatabase {
     }
 
     /// Exports the current mutable workspace winners for empty-remote bootstrap.
-    func loadHotBootstrapEntries(workspaceId: String) throws -> [SyncBootstrapEntry] {
-        let cards = try self.cardStore.loadCardsIncludingDeleted(workspaceId: workspaceId).map { card in
-            SyncBootstrapEntry(
-                entityType: .card,
-                entityId: card.cardId,
-                action: .upsert,
-                payload: .card(card)
+    func loadHotBootstrapPushSnapshot(
+        workspaceId: String, installationId: String, deferringUserAdditions: Bool
+    ) throws -> HotBootstrapPushSnapshot {
+        let pendingUserAdditions = try self.outboxStore.pendingUserAdditions(
+            workspaceId: workspaceId, installationId: installationId, operationIds: nil
+        )
+        let pendingUserAdditionIds = Set(pendingUserAdditions.map(\.cardId))
+        let localCards = try self.cardStore.loadCardsIncludingDeleted(workspaceId: workspaceId)
+        let userAddedCardIds = Set(localCards.filter { card in
+            pendingUserAdditionIds.contains(card.cardId)
+                && card.metadata.creationKind == .userAdded
+                && card.metadata.onboardingDemo == nil
+        }.map(\.cardId))
+        // Inserting a tombstone first would consume the insert that proves the live creation.
+        let replayedCardIds = deferringUserAdditions ? pendingUserAdditionIds : Set(localCards.filter { card in
+            userAddedCardIds.contains(card.cardId) && card.deletedAt != nil
+        }.map(\.cardId))
+        let cards = localCards.filter { !replayedCardIds.contains($0.cardId) }.map { card in
+            SyncBootstrapEntryEnvelope(
+                entry: SyncBootstrapEntry(entityType: .card, entityId: card.cardId, action: .upsert, payload: .card(card)),
+                pendingUserAddition: userAddedCardIds.contains(card.cardId)
             )
         }
         let decks = try self.deckStore.loadDecksIncludingDeleted(workspaceId: workspaceId).map { deck in
-            SyncBootstrapEntry(
-                entityType: .deck,
-                entityId: deck.deckId,
-                action: .upsert,
-                payload: .deck(deck)
+            SyncBootstrapEntryEnvelope(
+                entry: SyncBootstrapEntry(entityType: .deck, entityId: deck.deckId, action: .upsert, payload: .deck(deck)),
+                pendingUserAddition: false
             )
         }
         let schedulerSettings = try self.workspaceSettingsStore.loadWorkspaceSchedulerSettings(workspaceId: workspaceId)
-        let schedulerEntry = SyncBootstrapEntry(
-            entityType: .workspaceSchedulerSettings,
-            entityId: workspaceId,
-            action: .upsert,
-            payload: .workspaceSchedulerSettings(schedulerSettings)
+        let schedulerEntry = SyncBootstrapEntryEnvelope(
+            entry: SyncBootstrapEntry(
+                entityType: .workspaceSchedulerSettings, entityId: workspaceId,
+                action: .upsert, payload: .workspaceSchedulerSettings(schedulerSettings)
+            ),
+            pendingUserAddition: false
         )
+        let coveredOutboxEntries = try self.loadOutboxEntries(workspaceId: workspaceId, limit: Int.max).filter { entry in
+            switch entry.operation.payload {
+            case .card:
+                return !replayedCardIds.contains(entry.operation.entityId)
+            case .reviewEvent(let payload):
+                // Ordinary review pushes must remain available if historical import is deferred.
+                return !deferringUserAdditions && !replayedCardIds.contains(payload.cardId)
+            default:
+                return true
+            }
+        }
 
         // Media assets are registered remotely only through the upload API.
-        // Keep local rows for offline rendering, but never bootstrap-push them.
-        return cards + decks + [schedulerEntry]
+        return HotBootstrapPushSnapshot(
+            entries: cards + decks + [schedulerEntry],
+            coveredOutboxEntries: coveredOutboxEntries
+        )
     }
 
     @discardableResult

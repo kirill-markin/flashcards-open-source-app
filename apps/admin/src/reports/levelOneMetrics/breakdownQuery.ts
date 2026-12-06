@@ -1,6 +1,6 @@
 import * as d3 from "d3";
 import { runAdminQuery, type AdminQueryResponse, type AdminQueryRow } from "../../adminApi";
-import { breakdownOtherValue, breakdownUnknownValue } from "../../charts/stackedBreakdownChart";
+import { breakdownOtherValue } from "../../charts/stackedBreakdownChart";
 import type { AdminAppConfig } from "../../config";
 import { escapeSqlStringLiteral } from "../../sql";
 import { assertIsString, parseActivityCount, parseActivityDate, toInteger } from "../reportValues";
@@ -12,6 +12,8 @@ import {
   type ReportPeriod,
 } from "./reportPeriod";
 
+export { buildBreakdownValueSql } from "../../../../backend/src/levelOneReports/breakdownValueSql";
+
 const keptValueCount = 5;
 
 type BreakdownRow = Readonly<{
@@ -20,11 +22,6 @@ type BreakdownRow = Readonly<{
   /** Null on a bar that counted nothing, and on an unavailable bar. */
   series: Readonly<{ value: string; rank: number; count: number }> | null;
 }>;
-
-/** A breakdown value read through `valueSql`, Unknown when it is NULL or empty. */
-export function buildBreakdownValueSql(valueSql: string): string {
-  return `COALESCE(NULLIF(${valueSql}, ''), ${escapeSqlStringLiteral(breakdownUnknownValue)})`;
-}
 
 /**
  * Two CTEs over the relation `sourceName` with a `dimension_value` column: `value_ranks`, and

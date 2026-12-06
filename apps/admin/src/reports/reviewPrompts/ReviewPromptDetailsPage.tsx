@@ -6,6 +6,8 @@ import { FunnelsLink } from "../funnels/FunnelsLink";
 import type { FunnelReportProps } from "../funnels/funnelSections";
 import { BreakdownSection } from "../levelOneMetrics/BreakdownSection";
 import type { BreakdownReportLoader } from "../levelOneMetrics/breakdownReport";
+import { parseReportPeriod, reportPeriodLabels, reportPeriods, type ReportPeriod } from "../levelOneMetrics/reportPeriod";
+import { parseReportPeriodSearchParams, writeReportPeriodToUrl } from "../levelOneMetrics/reportPeriodUrl";
 import { useReviewPromptCoverage } from "./coverageQuery";
 import { loadReviewPromptOutcomesReport, reviewPromptGroupByDimensions } from "./detailsQuery";
 import { buildReviewPromptsAreaFilters } from "./ReviewPromptsArea";
@@ -39,12 +41,17 @@ function formatOutcome(value: string): string {
   return value;
 }
 
+const outcomePeriodFieldId = "review-prompt-outcomes-group-by";
+
 /**
- * Showings per UTC day by outcome, on range A only. It reloads whenever its loader changes, so it
+ * Showings per UTC calendar bucket by outcome, on range A only. It reloads whenever its loader changes, so it
  * follows the selection only once that settles, and ignores the comparison range it never reads.
  */
 function ReviewPromptOutcomesSection(props: FunnelReportProps & Readonly<{ prompt: ReviewPrompt }>): JSX.Element {
   const { prompt } = props;
+  const [period, setPeriod] = useState<ReportPeriod>(
+    () => parseReportPeriodSearchParams(new URLSearchParams(window.location.search)),
+  );
   const requestKey = JSON.stringify({ ...props.filters, comparisonDateRange: null });
   const [settled, setSettled] = useState<Readonly<{ key: string; filters: AnalyticsFilterState }>>({ key: requestKey, filters: props.filters });
   if (props.isRangeLoading === false && settled.key !== requestKey) {
@@ -58,37 +65,59 @@ function ReviewPromptOutcomesSection(props: FunnelReportProps & Readonly<{ promp
   );
 
   return (
-    <BreakdownSection
-      config={props.config}
-      dateRange={settledFilters.dateRange}
-      period="day"
-      onTerminalAdminError={props.onTerminalAdminError}
-      title={`${prompt.title} showings by outcome`}
-      testId="review-prompt-outcomes-section"
-      explanationId="review-prompt-outcomes-explanation"
-      explanation={<>
-        <li>Every showing on its UTC day, in exactly one outcome, so a bar adds up to that day&rsquo;s showings; a comparison range is not drawn here.</li>
-        {prompt.acted.kind === "rule"
-          ? <li><strong>Acted:</strong> {prompt.acted.rule} within {formatReviewPromptActedWindow(prompt.acted.window)}.</li>
-          : null}
-        <li><strong>Maturing:</strong> not acted yet, while its Gone or Acted window is still open.</li>
-        <li><strong>Gone:</strong> the same person neither opened the app nor answered a card for {reviewPromptGoneWindowDays} days after it.</li>
-        <li><strong>Other:</strong> the person stayed without acting.</li>
-      </>}
-      countLabel="Showings"
-      unavailableBarText="Unavailable."
-      noAvailableBarText="No showings are available in this range."
-      loadReport={loadReport}
-      formatValue={formatOutcome}
-      buildExtraNotes={null}
-      keyLink={null}
-    />
+    <div>
+      <div className="funnel-group-by-row">
+        <div className="funnel-group-by">
+          <label htmlFor={outcomePeriodFieldId}>Group by</label>
+          <select
+            id={outcomePeriodFieldId}
+            className="funnel-group-by-select"
+            data-testid={outcomePeriodFieldId}
+            value={period}
+            onChange={(event) => {
+              const nextPeriod = parseReportPeriod(event.target.value);
+              setPeriod(nextPeriod);
+              writeReportPeriodToUrl(nextPeriod);
+            }}
+          >
+            {reportPeriods.map((option) => (
+              <option key={option} value={option}>{reportPeriodLabels[option]}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <BreakdownSection
+        config={props.config}
+        dateRange={settledFilters.dateRange}
+        period={period}
+        onTerminalAdminError={props.onTerminalAdminError}
+        title={`${prompt.title} showings by outcome`}
+        testId="review-prompt-outcomes-section"
+        explanationId="review-prompt-outcomes-explanation"
+        explanation={<>
+          <li>Each bar shows the selected bucket’s UTC showings, counted once each across its outcomes. This chart shows the primary date range.</li>
+          {prompt.acted.kind === "rule"
+            ? <li><strong>Acted:</strong> {prompt.acted.rule} within {formatReviewPromptActedWindow(prompt.acted.window)}.</li>
+            : null}
+          <li><strong>Maturing:</strong> not acted yet, while its Gone or Acted window is still open.</li>
+          <li><strong>Gone:</strong> the same person neither opened the app nor answered a card for {reviewPromptGoneWindowDays} days after it.</li>
+          <li><strong>Other:</strong> the person stayed without acting.</li>
+        </>}
+        countLabel="Showings"
+        unavailableBarText="Unavailable."
+        noAvailableBarText="No showings are available in this range."
+        loadReport={loadReport}
+        formatValue={formatOutcome}
+        buildExtraNotes={null}
+        keyLink={null}
+      />
+    </div>
   );
 }
 
 /**
  * A prompt's Details page in the Level 1 grid: its funnel of showings, the funnel split by each
- * dimension, then its showings per day by outcome.
+ * dimension, then its showings by outcome.
  */
 export function ReviewPromptDetailsPage(
   props: Readonly<{

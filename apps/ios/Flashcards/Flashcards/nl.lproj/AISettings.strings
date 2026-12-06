@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "Uitleg voor de eerste herhaling voltooid";
 "settings.firstReviewOnboarding.note" = "Schakel uit om de uitleg opnieuw te zien wanneer je een kaart herhaalt.";
+"settings.firstCardAdditionOnboarding.title" = "Uitleg voor het maken van de eerste kaart voltooid";
+"settings.firstCardAdditionOnboarding.note" = "Schakel uit om de uitleg opnieuw te zien wanneer er geen kaarten klaarstaan om te herhalen.";
 "settings.subscription.allowanceReset" = "Je tegoed voor AI-berichten wordt op de eerste dag van elke maand om 00:00 UTC opnieuw ingesteld.";

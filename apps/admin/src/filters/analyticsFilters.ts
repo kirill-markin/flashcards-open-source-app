@@ -7,7 +7,10 @@ import {
   type ReviewEventPlatform,
 } from "../adminApi";
 import type { CatalogInstallPlacement } from "../reports/catalogInstallFunnel/query";
+import { firstLaunchFunnelTitle } from "../reports/firstLaunchFunnel/firstLaunchFunnelTitle";
 import type { AnalyticsArea } from "../routing";
+import { defaultSiteVisitorFilterState, type AnalyticsDateRange, type SiteVisitorFilterState, type SiteDeviceCategory, type SiteSource } from "../../../backend/src/levelOneReports/reportFilters";
+export { defaultSiteVisitorFilterState, siteDeviceCategories, siteSources, type AnalyticsDateRange, type SiteVisitorFilterState, type SiteDeviceCategory, type SiteSource } from "../../../backend/src/levelOneReports/reportFilters";
 
 // The one filter vocabulary every analytics area shares. It is declarative on purpose: it names the
 // fields, their defaults, where each one applies and how each one reads to a human, and nothing here
@@ -22,20 +25,6 @@ import type { AnalyticsArea } from "../routing";
 // How much of a version UUID the deck-version filter's summary shows to tell two picked versions of
 // one deck apart.
 export const deckVersionDiscriminatorLength = 8;
-
-// The marketing site's acquisition vocabulary, as `productAnalyticsSiteDeviceCategories` and
-// `productAnalyticsSiteSources` in `apps/backend/src/productAnalytics/catalog.ts` declare it. The
-// catalog click fields read it too, off the site's `catalog_install_clicked`.
-export const siteDeviceCategories = ["desktop", "mobile", "tablet", "unknown"] as const;
-export const siteSources = ["direct", "search", "social", "ai_assistant", "referral", "internal", "unknown"] as const;
-
-export type SiteDeviceCategory = (typeof siteDeviceCategories)[number];
-export type SiteSource = (typeof siteSources)[number];
-
-export type AnalyticsDateRange = Readonly<{
-  from: string;
-  to: string;
-}>;
 
 // The event types a per-user threshold can be set on. Each one is a product event every area can
 // count per user, which is what makes a "users with at least N of them" question answerable.
@@ -132,20 +121,6 @@ export type AnalyticsFilterState = Readonly<{
   appStoreDevices: ReadonlyArray<string>;
   appStoreSourceTypes: ReadonlyArray<string>;
 }>;
-
-/** The fields that narrow marketing-site visitors by a value of their first page view. */
-export type SiteVisitorFilterState = Pick<
-  AnalyticsFilterState,
-  "siteDeviceCategories" | "siteSources" | "siteCountries" | "siteBrowserLanguages" | "sitePageKinds"
->;
-
-export const defaultSiteVisitorFilterState: SiteVisitorFilterState = {
-  siteDeviceCategories: [],
-  siteSources: [],
-  siteCountries: [],
-  siteBrowserLanguages: [],
-  sitePageKinds: [],
-};
 
 /** The fields that narrow Apple's detailed App Store product page rows by a value Apple reports on them. */
 export type AppStoreProductPageFilterState = Pick<
@@ -321,12 +296,9 @@ const userScopedAnalyticsFilterFields: ReadonlyArray<AnalyticsFilterField> = ana
 // on screen beside its own two controls.
 const aiUsageAnalyticsFilterFields: ReadonlyArray<AnalyticsFilterField> = ["dateRange"];
 
-// `level-1-metrics` offers the date range and the platform, which every chart there can answer, and
-// the device class and app version, which only the app open and study charts can; how each one reads
-// them is the explanation below. The Who saw us dataset pages draw one source that is a platform already, so they
-// offer `whoSawUsDatasetAnalyticsFilterFields` instead, and the Web engaged page
-// `webEngagedAnalyticsFilterFields`.
-const levelOneMetricsAnalyticsFilterFields: ReadonlyArray<AnalyticsFilterField> = ["dateRange", "eventPlatforms", "eventDeviceTypes", "appVersions"];
+const levelOneMetricsAnalyticsFilterFields: ReadonlyArray<AnalyticsFilterField> = [
+  "dateRange", "comparisonDateRange", "eventPlatforms", "eventDeviceTypes", "appVersions",
+];
 
 export const whoSawUsDatasetAnalyticsFilterFields: ReadonlyArray<AnalyticsFilterField> = ["dateRange"];
 
@@ -508,9 +480,9 @@ const funnelsAnalyticsFilterFieldExplanations: Readonly<
   Partial<Record<AnalyticsFilterField, string>>
 > = {
   dateRange:
-    "Selects who enters most funnels by the UTC calendar day of the event that anchors them rather than bounding every event counted here, with the first and the last day both included. Their later steps still count for at least seven days after that anchoring event, so it can have happened past the last selected day, and a range whose last days are less than seven days old is still filling rather than finished. The anchor is a person's first app launch on iOS, Android or web in the first launch funnel, a person's first deck install inside the range for the deck funnel's review steps, their first sign-in method choice in the sign-in funnel, and their first paywall shown in the paywall funnel. The deck funnel's page view, click and install steps count only events inside the range. The blog funnel has no anchor: it counts the people who viewed a blog article inside the selected days, and each later step only inside those same days. On Retention it selects the cohort by day 0, a person's first-ever answered review, or first app launch on the opened-the-app curve, and each day N after it counts even past the last selected day.",
+    `Selects who enters most funnels by the UTC calendar day of the event that anchors them rather than bounding every event counted here, with the first and the last day both included. Their later steps still count for at least seven days after that anchoring event, so it can have happened past the last selected day, and a range whose last days are less than seven days old is still filling rather than finished. The anchor is a person's first app launch on iOS, Android or web in the ${firstLaunchFunnelTitle}, a person's first deck install inside the range for the deck funnel's review steps, their first sign-in method choice in the sign-in funnel, and their first paywall shown in the paywall funnel. The deck funnel's page view, click and install steps count only events inside the range. The blog funnel has no anchor: it counts the people who viewed a blog article inside the selected days, and each later step only inside those same days. On Retention it selects the cohort by day 0, a person's first-ever answered review, or first app launch on the opened-the-app curve, and each day N after it counts even past the last selected day.`,
   eventPlatforms:
-    "In the first launch funnel, keeps only the people whose first app launch was on one of the platforms you pick, so a selection without iOS, Android or web empties it. In the blog funnel, reads the blog article page view, which the site always reports as web, so a selection without web empties it. In the deck funnel, narrows the deck page views and install clicks, which the public collector stamps as web itself, so picking any other platform on its own empties those two steps; a server install carries no platform, so the install and review steps ignore it. On Retention, keeps only the people whose day 0 was on a platform you pick, while their later activity counts on any platform.",
+    `In the ${firstLaunchFunnelTitle}, keeps only the people whose first app launch was on one of the platforms you pick, so a selection without iOS, Android or web empties it. In the blog funnel, reads the blog article page view, which the site always reports as web, so a selection without web empties it. In the deck funnel, narrows the deck page views and install clicks, which the public collector stamps as web itself, so picking any other platform on its own empties those two steps; a server install carries no platform, so the install and review steps ignore it. On Retention, keeps only the people whose day 0 was on a platform you pick, while their later activity counts on any platform.`,
   // Every funnel applies both on the identity it counts, the way General applies them; a
   // cookieless visitor of the deck and blog funnels has no identity and answers both from the row.
   connectionCountries:
@@ -582,8 +554,10 @@ const levelOneMetricsAnalyticsFilterFieldExplanations: Readonly<
 > = {
   dateRange:
     "Shows only the UTC calendar days inside this range, both ends included. Website days come from page views and store days from the App Store and Google Play daily reports, so All time starts on the earliest day any of them has data.",
+  comparisonDateRange:
+    `Counts a second date range with the same filters. The ${firstLaunchFunnelTitle} compares matching steps. Time charts pair the first bucket in each range, then the second, and so on. Edge buckets contain only the selected days.`,
   eventPlatforms:
-    "Who opened the app and Who studied count a person on a day only for an app open or answered review on a platform you pick, with Unresolved for one that carries no resolved device; new vs returning still reads their first use on any platform. Who paid us keeps the payments and cancellations of the matching stores: Apple for iOS, Google Play for Android and Stripe for web. Who saw us draws Web engaged for web, App Store for iOS and Google Play for Android, and Agent API or Unresolved adds no payment and no Who saw us series.",
+    `The ${firstLaunchFunnelTitle} uses the platform of the first app launch, which can be iOS, Android or web. Who opened the app and Who studied count a person on a day only for an app open or answered review on a platform you pick, with Unresolved for one that carries no resolved device; new vs returning still reads their first use on any platform. Who paid us keeps the payments and cancellations of the matching stores: Apple for iOS, Google Play for Android and Stripe for web. Who saw us draws Web engaged for web, App Store for iOS and Google Play for Android, and Agent API or Unresolved adds no payment and no Who saw us series.`,
 };
 
 const analyticsFilterFieldExplanationOverridesByArea: Readonly<

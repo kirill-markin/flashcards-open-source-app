@@ -65,6 +65,17 @@ function parseTheme(value: unknown, endpoint: string, path: string): AppTheme {
   return parseEnum<AppTheme>(value, endpoint, path, ["dark", "light"]);
 }
 
+function parseCardAdditionResetAt(value: unknown, endpoint: string, path: string): string | null {
+  if (value === null) return null;
+  const timestamp = parseString(value, endpoint, path);
+  const milliseconds = Date.parse(timestamp);
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(timestamp)
+    || !Number.isFinite(milliseconds) || new Date(milliseconds).toISOString().slice(0, 23) !== timestamp.slice(0, 23)) {
+    throw new ApiContractError(endpoint, path, "UTC timestamp with six fractional digits or null");
+  }
+  return timestamp;
+}
+
 function parseAccountPreferences(value: unknown, endpoint: string, path: string): AccountPreferences {
   const objectValue = parseObject(value, endpoint, path);
   return {
@@ -79,6 +90,12 @@ function parseAccountPreferences(value: unknown, endpoint: string, path: string)
       parseBoolean,
     ),
     firstReviewOnboardingCompleted: parseRequiredField(objectValue, "firstReviewOnboardingCompleted", endpoint, path, parseBoolean),
+    firstCardAdditionOnboardingCompleted: parseOptionalField(
+      objectValue, "firstCardAdditionOnboardingCompleted", endpoint, path, parseBoolean,
+    ) ?? null,
+    firstCardAdditionOnboardingResetAt: parseOptionalField(
+      objectValue, "firstCardAdditionOnboardingResetAt", endpoint, path, parseCardAdditionResetAt,
+    ),
     analyticsConsent: parseRequiredField(objectValue, "analyticsConsent", endpoint, path, parseAnalyticsConsent),
     productAnalyticsEnabled: parseRequiredField(
       objectValue,

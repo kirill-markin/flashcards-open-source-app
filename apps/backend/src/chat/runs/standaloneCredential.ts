@@ -7,7 +7,7 @@ import { UserOpenAIApiKey } from "../userOpenAIApiKey";
  * A standalone person's own provider key on its way from `POST /chat` to the worker. It is sealed with
  * AES-256-GCM under a key derived (HKDF-SHA256) from an operator-mounted secret file and bound by AAD to
  * the instance, run, session, user, workspace and expiry, then stored in `ai.chat_run_dispatch_credentials`
- * (0267) apart from the dispatch row. The worker can take it only inside the claim transaction, after the
+ * (0269) apart from the dispatch row. The worker can take it only inside the claim transaction, after the
  * exact dispatch lease is proved, and taking deletes it. The plaintext lives in process memory only.
  *
  * `NIBOMO_CHAT_CREDENTIAL_KEY_FILE` unset = personal keys are refused in standalone (fail closed).

@@ -124,6 +124,7 @@ export {
   getSession,
   isAuthRedirectError,
   primeSessionCsrfToken,
+  readAccountSession,
   resetApiClientStateForTests,
   revalidateSession,
   setNavigationHandlerForTests,

@@ -12,7 +12,7 @@ private struct StoreReviewRequestTaskID: Hashable {
 private struct ReviewDueRefreshTaskID: Hashable {
     let workspaceId: String?
     let reviewFilter: ReviewFilter
-    let localReadVersion: Int
+    let reviewDueSourceVersion: Int
     let cutoff: Date?
     let loadState: AppliedReviewLoadState
     let isLoading: Bool
@@ -21,7 +21,7 @@ private struct ReviewDueRefreshTaskID: Hashable {
 
 private struct WorkspaceReviewDueTaskID: Hashable {
     let workspaceId: String?
-    let localReadVersion: Int
+    let reviewDueSourceVersion: Int
     let ratingVersion: Int
     let isSceneActive: Bool
 }
@@ -181,7 +181,7 @@ struct RootTabView: View {
         ReviewDueRefreshTaskID(
             workspaceId: store.workspace?.workspaceId,
             reviewFilter: store.selectedReviewFilter,
-            localReadVersion: store.localReadVersion,
+            reviewDueSourceVersion: store.reviewDueSourceVersion,
             cutoff: store.appliedReviewDueCutoff,
             loadState: store.appliedReviewLoadState,
             isLoading: store.isReviewHeadLoading || store.isReviewCountsLoading,
@@ -192,7 +192,7 @@ struct RootTabView: View {
     private var workspaceReviewDueTaskID: WorkspaceReviewDueTaskID {
         WorkspaceReviewDueTaskID(
             workspaceId: store.workspace?.workspaceId,
-            localReadVersion: store.localReadVersion,
+            reviewDueSourceVersion: store.reviewDueSourceVersion,
             ratingVersion: store.workspaceReviewDueRatingVersion,
             isSceneActive: self.scenePhase == .active
         )

@@ -213,12 +213,14 @@ struct SyncOperationEnvelope: Encodable {
 /// Encodes one `/sync/bootstrap` push entry using the shared backend field names.
 struct SyncBootstrapEntryEnvelope: Encodable {
     let entry: SyncBootstrapEntry
+    let pendingUserAddition: Bool
 
     enum CodingKeys: String, CodingKey {
         case entityType
         case entityId
         case action
         case payload
+        case pendingUserAddition
     }
 
     func encode(to encoder: Encoder) throws {
@@ -230,6 +232,9 @@ struct SyncBootstrapEntryEnvelope: Encodable {
         switch self.entry.payload {
         case .card(let payload):
             try container.encode(BootstrapCardPayload(card: payload), forKey: .payload)
+            if self.pendingUserAddition {
+                try container.encode(true, forKey: .pendingUserAddition)
+            }
         case .deck(let payload):
             try container.encode(BootstrapDeckPayload(deck: payload), forKey: .payload)
         case .mediaAsset(let payload):

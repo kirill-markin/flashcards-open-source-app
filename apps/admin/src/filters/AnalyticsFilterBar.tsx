@@ -511,7 +511,7 @@ export function AnalyticsFilterBar(props: AnalyticsFilterBarProps): JSX.Element 
     }
 
     function handleKeyDown(event: KeyboardEvent): void {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && document.querySelector("dialog:modal") === null) {
         event.preventDefault();
         closeField(fieldToClose, true);
       }

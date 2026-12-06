@@ -1,7 +1,7 @@
 /**
  * Multipart completion against a real, isolated RustFS 1.0.6 store
  * (`rustfs/rustfs@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a`)
- * and the real PostgreSQL writer/reconciliation fences, including migration 0266.
+ * and the real PostgreSQL writer/reconciliation fences, including migration 0268.
  * Explicit-only: run through the PostgreSQL integration runner with
  * RUSTFS_IT_ENDPOINT, RUSTFS_IT_PUBLIC_ENDPOINT, RUSTFS_IT_ACCESS_KEY_ID and
  * RUSTFS_IT_SECRET_ACCESS_KEY set; it creates one uniquely named bucket.

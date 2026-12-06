@@ -57,7 +57,7 @@ components_for_path() {
     # The web client compiles these backend sources into its bundle.
     apps/backend/src/scheduling/*|apps/backend/src/billing/stripe/copy/*)
       echo "platform web" ;;
-    apps/backend/src/reviewMetricsSql.ts)
+    apps/backend/src/reviewMetricsSql.ts|apps/backend/src/levelOneReports/*|apps/backend/src/admin/queryContract.ts)
       echo "platform admin" ;;
     # The web and admin clients both compile these backend sources into their bundles.
     apps/backend/src/reviewPrompts/*)

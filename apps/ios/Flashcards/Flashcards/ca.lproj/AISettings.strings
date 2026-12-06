@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "Guia del primer repàs completada";
 "settings.firstReviewOnboarding.note" = "Desactiva-ho per tornar a veure la guia quan repassis una targeta.";
+"settings.firstCardAdditionOnboarding.title" = "Guia de creació de la primera targeta completada";
+"settings.firstCardAdditionOnboarding.note" = "Desactiva aquesta opció per tornar a veure la guia quan no hi hagi cap targeta per repassar.";
 "settings.subscription.allowanceReset" = "El límit de missatges d’IA es restableix el primer dia de cada mes a les 00:00 UTC.";

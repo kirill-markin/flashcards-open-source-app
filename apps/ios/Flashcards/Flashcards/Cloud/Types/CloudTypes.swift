@@ -66,6 +66,48 @@ enum CloudAuthorization: Hashable, Sendable {
     }
 }
 
+struct FirstCardAdditionOnboardingPreferences: Codable, Hashable, Sendable {
+    let completed: Bool?
+    let resetAt: String?
+    let includesResetAt: Bool
+
+    init(completed: Bool?, resetAt: String?, includesResetAt: Bool) {
+        self.completed = completed
+        self.resetAt = resetAt
+        self.includesResetAt = includesResetAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case completed = "firstCardAdditionOnboardingCompleted"
+        case resetAt = "firstCardAdditionOnboardingResetAt"
+    }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        let resetAt = try fields.decodeIfPresent(String.self, forKey: .resetAt)
+        if let resetAt, cardAdditionTimestampMicros(resetAt) == nil {
+            throw DecodingError.dataCorruptedError(
+                forKey: .resetAt, in: fields, debugDescription: "Invalid first card addition reset timestamp"
+            )
+        }
+        let includesResetAt = fields.contains(.resetAt)
+        let completed = includesResetAt
+            ? try fields.decode(Bool.self, forKey: .completed)
+            : try fields.decodeIfPresent(Bool.self, forKey: .completed)
+        self.init(completed: completed, resetAt: resetAt, includesResetAt: includesResetAt)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encodeIfPresent(self.completed, forKey: .completed)
+        if self.includesResetAt {
+            try fields.encode(self.resetAt, forKey: .resetAt)
+        }
+    }
+
+    static let legacy = Self(completed: nil, resetAt: nil, includesResetAt: false)
+}
+
 struct AccountPreferences: Codable, Hashable, Sendable {
     let reviewReactionAnimationsEnabled: Bool
     /// What this identity's column holds, as the server reports it. Nil is "nobody answered".
@@ -79,17 +121,25 @@ struct AccountPreferences: Codable, Hashable, Sendable {
     let theme: AccountTheme
     let followSystemAppearance: Bool
     let firstReviewOnboardingCompleted: Bool?
+    let firstCardAdditionOnboarding: FirstCardAdditionOnboardingPreferences
     // Local provenance travels with persisted snapshots, never with preference PATCH bodies.
     var firstReviewOnboardingSnapshotGeneration: String?
+    var firstCardAdditionOnboardingSnapshot: FirstCardAdditionOnboardingSnapshot?
 
-    init(reviewReactionAnimationsEnabled: Bool, productAnalyticsEnabled: Bool?, accentColor: AccountAccentColor, theme: AccountTheme, followSystemAppearance: Bool, firstReviewOnboardingCompleted: Bool?) {
+    init(
+        reviewReactionAnimationsEnabled: Bool, productAnalyticsEnabled: Bool?, accentColor: AccountAccentColor,
+        theme: AccountTheme, followSystemAppearance: Bool, firstReviewOnboardingCompleted: Bool?,
+        firstCardAdditionOnboarding: FirstCardAdditionOnboardingPreferences
+    ) {
         self.reviewReactionAnimationsEnabled = reviewReactionAnimationsEnabled
         self.productAnalyticsEnabled = productAnalyticsEnabled
         self.accentColor = accentColor
         self.theme = theme
         self.followSystemAppearance = followSystemAppearance
         self.firstReviewOnboardingCompleted = firstReviewOnboardingCompleted
+        self.firstCardAdditionOnboarding = firstCardAdditionOnboarding
         self.firstReviewOnboardingSnapshotGeneration = nil
+        self.firstCardAdditionOnboardingSnapshot = nil
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -102,12 +152,26 @@ struct AccountPreferences: Codable, Hashable, Sendable {
         self.reviewReactionAnimationsEnabled = try container.decode(Bool.self, forKey: .reviewReactionAnimationsEnabled)
         self.productAnalyticsEnabled = try container.decodeIfPresent(Bool.self, forKey: .productAnalyticsEnabled)
         self.firstReviewOnboardingCompleted = try container.decode(Bool.self, forKey: .firstReviewOnboardingCompleted)
+        self.firstCardAdditionOnboarding = try FirstCardAdditionOnboardingPreferences(from: decoder)
         self.firstReviewOnboardingSnapshotGeneration = nil
+        self.firstCardAdditionOnboardingSnapshot = nil
         self.accentColor = container.contains(.accentColor)
             ? try container.decode(AccountAccentColor.self, forKey: .accentColor)
             : .defaultColor
         self.theme = try container.decode(AccountTheme.self, forKey: .theme)
         self.followSystemAppearance = try container.decode(Bool.self, forKey: .followSystemAppearance)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(self.reviewReactionAnimationsEnabled, forKey: .reviewReactionAnimationsEnabled)
+        try fields.encodeIfPresent(self.productAnalyticsEnabled, forKey: .productAnalyticsEnabled)
+        try fields.encode(self.accentColor, forKey: .accentColor)
+        try fields.encode(self.theme, forKey: .theme)
+        try fields.encode(self.followSystemAppearance, forKey: .followSystemAppearance)
+        try fields.encodeIfPresent(self.firstReviewOnboardingCompleted, forKey: .firstReviewOnboardingCompleted)
+        try fields.encodeIfPresent(self.firstReviewOnboardingSnapshotGeneration, forKey: .firstReviewOnboardingSnapshotGeneration)
+        try self.firstCardAdditionOnboarding.encode(to: encoder)
     }
 }
 
@@ -131,7 +195,8 @@ struct LegacyCachedAccountPreferences: Decodable {
                 ? try fields.decode(AccountTheme.self, forKey: .theme) : .defaultTheme,
             followSystemAppearance: try fields.decodeIfPresent(Bool.self, forKey: .followSystemAppearance) ?? false,
             firstReviewOnboardingCompleted: fields.contains(.firstReviewOnboardingCompleted)
-                ? try fields.decode(Bool.self, forKey: .firstReviewOnboardingCompleted) : nil
+                ? try fields.decode(Bool.self, forKey: .firstReviewOnboardingCompleted) : nil,
+            firstCardAdditionOnboarding: try FirstCardAdditionOnboardingPreferences(from: decoder)
         )
         self.preferences.firstReviewOnboardingSnapshotGeneration = try fields.decodeIfPresent(
             String.self, forKey: .firstReviewOnboardingSnapshotGeneration
@@ -140,7 +205,11 @@ struct LegacyCachedAccountPreferences: Decodable {
 }
 
 func makeDefaultAccountPreferences() -> AccountPreferences {
-    AccountPreferences(reviewReactionAnimationsEnabled: true, productAnalyticsEnabled: nil, accentColor: .defaultColor, theme: .defaultTheme, followSystemAppearance: false, firstReviewOnboardingCompleted: nil)
+    AccountPreferences(
+        reviewReactionAnimationsEnabled: true, productAnalyticsEnabled: nil, accentColor: .defaultColor,
+        theme: .defaultTheme, followSystemAppearance: false, firstReviewOnboardingCompleted: nil,
+        firstCardAdditionOnboarding: .legacy
+    )
 }
 
 /**
@@ -164,6 +233,7 @@ enum AnalyticsPreferenceWriteOrigin: String, Encodable, Hashable, Sendable {
 /// One PATCH /me/preferences body. A nil field is left out of the JSON and keeps its stored value.
 struct AccountPreferencesPatchRequest: Encodable, Hashable, Sendable {
     var firstReviewOnboardingCompleted: Bool?
+    var firstCardAdditionOnboardingCompleted: Bool?
     var accentColor: AccountAccentColor?
     var theme: AccountTheme?
     var followSystemAppearance: Bool?

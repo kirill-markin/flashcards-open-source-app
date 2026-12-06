@@ -68,6 +68,8 @@ final class FlashcardsStore {
     var preservedGuestWorkspaceLink: PreservedGuestWorkspaceLink? = nil
     var cloudServerIdentityRevision: UUID = UUID()
     var firstReviewOnboardingCompleted: Bool? = nil
+    var firstCardAdditionOnboardingCompleted: Bool? = nil
+    var serverSupportsFirstCardAdditionOnboarding: Bool? = nil
     var accountPreferences: AccountPreferences
     var pendingAccentColor: PendingAccountAccentColor? = nil
     @ObservationIgnored var isAccentColorSaveScheduled: Bool = false
@@ -186,13 +188,15 @@ final class FlashcardsStore {
     var pendingStoreReviewRequestAttempt: StoreReviewRequestAttempt?
     var uiTestLaunchPreparationStatus: FlashcardsUITestLaunchPreparationStatus
     var localReadVersion: Int
+    /// Card and deck snapshots can publish before the rest of the committed sync refresh finishes.
+    var reviewDueSourceVersion: Int = 0
     /// Bumped when a rating or elapsed time changes due data; screens showing due data listen to it and
     /// `localReadVersion`, other screens only to `localReadVersion`.
     var reviewScheduleVersion: Int = 0
     @ObservationIgnored var activeReviewDataRebuildTask: Task<Void, Never>? = nil
     @ObservationIgnored var reviewDataLeftForegroundAt: Date? = nil
     @ObservationIgnored var nextDueRefreshTask: Task<Void, Never>? = nil
-    @ObservationIgnored var nextDueRefreshAt: Date? = nil
+    var scheduledReviewDueRefresh: ScheduledReviewDueRefresh? = nil
     @ObservationIgnored var appliedReviewDueReconcileState: AppliedReviewDueReconcileState = .idle
     /// The database holds sync writes Review has not rebuilt from yet: set as soon as a sync applied remote
     /// changes, or failed after possibly applying pulled pages, and cleared by the sync rebuild in

@@ -122,6 +122,15 @@ struct LocalDatabaseMigrator {
             case 28:
                 try self.migrateSchemaVersion28To29()
                 schemaVersion = 29
+            case 29:
+                try self.migrateSchemaVersion29To30()
+                schemaVersion = 30
+            case 30:
+                try self.migrateSchemaVersion30To31()
+                schemaVersion = 31
+            case 31:
+                try self.migrateSchemaVersion31To32()
+                schemaVersion = 32
             default:
                 throw LocalStoreError.database("Unsupported local schema version: \(schemaVersion)")
             }
@@ -148,6 +157,62 @@ struct LocalDatabaseMigrator {
             sql: LocalDatabaseSchema.baseMigrationSQL,
             errorContext: "Failed to run local migrations"
         )
+    }
+
+    private func migrateSchemaVersion29To30() throws {
+        try self.core.inTransaction {
+            try self.core.executeScript(
+                sql: LocalDatabaseSchema.cardAdditionOnboardingTableSQL,
+                errorContext: "Failed to create first card addition onboarding"
+            )
+            try self.core.execute(
+                sql: """
+                INSERT OR IGNORE INTO main.first_card_addition_onboarding
+                    (settings_id, owner_user_id, completed, generation)
+                SELECT 1, linked_user_id,
+                    CASE WHEN cloud_state IN ('disconnected', 'linking-ready') AND linked_user_id IS NULL THEN 1 END,
+                    lower(hex(randomblob(16)))
+                FROM main.app_local_settings WHERE settings_id = 1
+                """,
+                values: []
+            )
+        }
+    }
+
+    private func migrateSchemaVersion30To31() throws {
+        try self.core.inTransaction {
+            let columns = [
+                "guest_adoption_completed": "INTEGER CHECK (guest_adoption_completed IN (0, 1))",
+                "guest_adoption_reset_at": "TEXT",
+                "guest_adoption_clock_skew_at": "TEXT",
+                "guest_adoption_api_base_url": "TEXT"
+            ]
+            for (name, definition) in columns {
+                if try !self.core.columnExists(tableName: "first_card_addition_onboarding", columnName: name) {
+                    try self.core.execute(
+                        sql: "ALTER TABLE main.first_card_addition_onboarding ADD COLUMN \(name) \(definition)",
+                        values: []
+                    )
+                }
+            }
+            try self.core.execute(
+                sql: """
+                UPDATE main.first_card_addition_onboarding
+                SET guest_adoption_completed = COALESCE(completed, 0), guest_adoption_reset_at = local_reset_at
+                WHERE owner_user_id IS NULL AND (completed = 1 OR local_reset_at IS NOT NULL)
+                """,
+                values: []
+            )
+        }
+    }
+
+    private func migrateSchemaVersion31To32() throws {
+        if try !self.core.columnExists(tableName: "first_card_addition_onboarding", columnName: "acknowledged_creation_at") {
+            try self.core.execute(
+                sql: "ALTER TABLE main.first_card_addition_onboarding ADD COLUMN acknowledged_creation_at TEXT",
+                values: []
+            )
+        }
     }
 
     private func migrateSchemaVersion4To5() throws {

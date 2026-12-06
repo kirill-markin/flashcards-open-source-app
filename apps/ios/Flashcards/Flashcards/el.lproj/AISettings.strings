@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "Η εισαγωγή στην πρώτη επανάληψη ολοκληρώθηκε";
 "settings.firstReviewOnboarding.note" = "Απενεργοποιήστε για να δείτε ξανά τον οδηγό όταν επαναλαμβάνετε μια κάρτα.";
+"settings.firstCardAdditionOnboarding.title" = "Ο οδηγός δημιουργίας της πρώτης κάρτας ολοκληρώθηκε";
+"settings.firstCardAdditionOnboarding.note" = "Απενεργοποιήστε αυτή την επιλογή για να δείτε ξανά τον οδηγό όταν δεν υπάρχουν κάρτες για επανάληψη.";
 "settings.subscription.allowanceReset" = "Το όριο μηνυμάτων AI ανανεώνεται την πρώτη ημέρα κάθε μήνα στις 00:00 UTC.";

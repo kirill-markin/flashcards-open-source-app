@@ -1,11 +1,29 @@
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, NoSuchKey, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { HttpError } from "../shared/errors";
 import {
   addBackendBreadcrumb,
   type BackendObservationScope,
 } from "../observability/sentry";
+import {
+  parseLevelOneDashboardSnapshotJson,
+  parseLevelOneDashboardSnapshotV2Json,
+  parseLevelOneDashboardSnapshotV3Json,
+  type LevelOneDashboardSnapshot,
+  type LevelOneDashboardSnapshotV2,
+  type LevelOneDashboardSnapshotV3,
+} from "./levelOneDashboardSnapshot";
+import {
+  v2ObjectKeySuffix as levelOneDashboardV2ObjectKeySuffix,
+  v3ObjectKeySuffix as levelOneDashboardV3ObjectKeySuffix,
+} from "./levelOneDashboardSnapshotStorage.json";
+import { objectKey as adminFirstLaunchSnapshotObjectKey } from "./adminFirstLaunchSnapshotStorage.json";
 import { parseGlobalMetricsSnapshotJson, type GlobalMetricsSnapshot } from "./snapshot";
 import { parseGlobalMetricsSnapshotV3Json, type GlobalMetricsSnapshotV3 } from "./snapshotV3";
+import {
+  adminFirstLaunchSnapshotSchemaVersion,
+  parseAdminFirstLaunchSnapshot,
+  type AdminFirstLaunchSnapshot,
+} from "../levelOneReports/firstLaunchSnapshot";
 
 export type GlobalMetricsStorageConfig = Readonly<{
   bucketName: string;
@@ -16,6 +34,10 @@ export type GlobalMetricsSnapshotWriteResult<Snapshot = GlobalMetricsSnapshot> =
   bucketName: string;
   objectKey: string;
   snapshot: Snapshot;
+}>;
+
+export type ConditionalSnapshotWriteResult<Snapshot> = GlobalMetricsSnapshotWriteResult<Snapshot> & Readonly<{
+  eTag: string | null;
 }>;
 
 type LoadGlobalMetricsSnapshotDependencies<Snapshot> = Readonly<{
@@ -93,7 +115,7 @@ function formatS3ErrorSummary(error: unknown): string {
 }
 
 async function runS3OperationWithRetries<Result>(params: Readonly<{
-  operation: "get_object" | "put_object";
+  operation: "get_object" | "head_object" | "list_objects" | "put_object";
   bucketName: string;
   objectKey: string;
   observationScope: BackendObservationScope;
@@ -256,5 +278,318 @@ export async function writeGlobalMetricsSnapshotV3ToS3(
   return writeGlobalMetricsSnapshotToS3WithDependencies(observationScope, snapshot, {
     s3Client: getGlobalMetricsS3Client(),
     getGlobalMetricsStorageConfigFn: getGlobalMetricsV3StorageConfig,
+  });
+}
+
+function getLevelOneDashboardStorageConfig(): GlobalMetricsStorageConfig {
+  return {
+    bucketName: getRequiredGlobalMetricsEnv("GLOBAL_METRICS_S3_BUCKET_NAME"),
+    objectKey: getRequiredGlobalMetricsEnv("LEVEL_ONE_DASHBOARD_S3_OBJECT_KEY"),
+  };
+}
+
+export async function loadLevelOneDashboardSnapshotFromS3(
+  observationScope: BackendObservationScope,
+): Promise<LevelOneDashboardSnapshot> {
+  return loadGlobalMetricsSnapshotFromS3WithDependencies(observationScope, {
+    s3Client: getGlobalMetricsS3Client(),
+    getGlobalMetricsStorageConfigFn: getLevelOneDashboardStorageConfig,
+    parseGlobalMetricsSnapshotJsonFn: parseLevelOneDashboardSnapshotJson,
+  });
+}
+
+export async function writeLevelOneDashboardSnapshotToS3(
+  observationScope: BackendObservationScope,
+  project: (previous: LevelOneDashboardSnapshot | null) => LevelOneDashboardSnapshot,
+): Promise<ConditionalSnapshotWriteResult<LevelOneDashboardSnapshot>> {
+  return writeConditionalSnapshotToS3(observationScope, getLevelOneDashboardStorageConfig(), {
+    parse: parseLevelOneDashboardSnapshotJson,
+    conflictAction: "level_one_dashboard_snapshot_write_conflict",
+    project,
+  });
+}
+
+function getLevelOneDashboardV2StorageConfig(): GlobalMetricsStorageConfig {
+  const config = getLevelOneDashboardStorageConfig();
+  return { ...config, objectKey: `${config.objectKey}${levelOneDashboardV2ObjectKeySuffix}` };
+}
+
+export async function loadLevelOneDashboardSnapshotV2FromS3(
+  observationScope: BackendObservationScope,
+): Promise<LevelOneDashboardSnapshotV2> {
+  return loadGlobalMetricsSnapshotFromS3WithDependencies(observationScope, {
+    s3Client: getGlobalMetricsS3Client(),
+    getGlobalMetricsStorageConfigFn: getLevelOneDashboardV2StorageConfig,
+    parseGlobalMetricsSnapshotJsonFn: parseLevelOneDashboardSnapshotV2Json,
+  });
+}
+
+export async function writeLevelOneDashboardSnapshotV2ToS3(
+  observationScope: BackendObservationScope,
+  snapshot: LevelOneDashboardSnapshotV2,
+): Promise<ConditionalSnapshotWriteResult<LevelOneDashboardSnapshotV2>> {
+  return writeConditionalSnapshotToS3(observationScope, getLevelOneDashboardV2StorageConfig(), {
+    parse: parseLevelOneDashboardSnapshotV2Json,
+    conflictAction: "level_one_dashboard_snapshot_write_conflict",
+    project: (previous) => previous !== null && Date.parse(previous.generatedAtUtc) >= Date.parse(snapshot.generatedAtUtc)
+      ? previous
+      : snapshot,
+  });
+}
+
+function getLevelOneDashboardV3StorageConfig(): GlobalMetricsStorageConfig {
+  const config = getLevelOneDashboardStorageConfig();
+  return { ...config, objectKey: `${config.objectKey}${levelOneDashboardV3ObjectKeySuffix}` };
+}
+
+export async function loadLevelOneDashboardSnapshotV3FromS3(
+  observationScope: BackendObservationScope,
+): Promise<LevelOneDashboardSnapshotV3> {
+  return loadGlobalMetricsSnapshotFromS3WithDependencies(observationScope, {
+    s3Client: getGlobalMetricsS3Client(),
+    getGlobalMetricsStorageConfigFn: getLevelOneDashboardV3StorageConfig,
+    parseGlobalMetricsSnapshotJsonFn: parseLevelOneDashboardSnapshotV3Json,
+  });
+}
+
+export async function writeLevelOneDashboardSnapshotV3ToS3(
+  observationScope: BackendObservationScope,
+  snapshot: LevelOneDashboardSnapshotV3,
+): Promise<ConditionalSnapshotWriteResult<LevelOneDashboardSnapshotV3>> {
+  return writeConditionalSnapshotToS3(observationScope, getLevelOneDashboardV3StorageConfig(), {
+    parse: parseLevelOneDashboardSnapshotV3Json,
+    conflictAction: "level_one_dashboard_snapshot_write_conflict",
+    project: (previous) => previous !== null && Date.parse(previous.generatedAtUtc) >= Date.parse(snapshot.generatedAtUtc)
+      ? previous
+      : snapshot,
+  });
+}
+
+export async function confirmLevelOneDashboardWrites(
+  observationScope: BackendObservationScope,
+  v1: ConditionalSnapshotWriteResult<LevelOneDashboardSnapshot>,
+  v2: ConditionalSnapshotWriteResult<LevelOneDashboardSnapshotV2>,
+): Promise<void> {
+  const client = getGlobalMetricsS3Client();
+  // Bracket the v2 check so both versions are verified at a point in time, even during overlapping writes.
+  for (const { bucketName, objectKey, eTag } of [v1, v2, v1]) {
+    if (eTag === null) throw new Error(`The stored Level 1 snapshot ${objectKey} has no ETag.`);
+    const matches = await runS3OperationWithRetries({
+      bucketName,
+      objectKey,
+      operation: "head_object",
+      observationScope,
+      run: async () => {
+        try {
+          await client.send(new HeadObjectCommand({ Bucket: bucketName, Key: objectKey, IfMatch: eTag }));
+          return true;
+        } catch (error) {
+          if (getS3ErrorStatusCode(error) === 412) return false;
+          throw error;
+        }
+      },
+    });
+    if (!matches) throw new Error(`Level 1 snapshot ${objectKey} changed during publication. Retry the refresh.`);
+  }
+}
+
+async function writeConditionalSnapshotToS3<Snapshot>(
+  observationScope: BackendObservationScope,
+  config: GlobalMetricsStorageConfig,
+  options: Readonly<{
+    parse: (body: string) => Snapshot;
+    parsePrevious?: (body: string) => Snapshot | null;
+    conflictAction: "level_one_dashboard_snapshot_write_conflict" | "admin_first_launch_snapshot_write_conflict";
+    project: (previous: Snapshot | null) => Snapshot;
+  }>,
+): Promise<ConditionalSnapshotWriteResult<Snapshot>> {
+  const client = getGlobalMetricsS3Client();
+  const object = { Bucket: config.bucketName, Key: config.objectKey };
+  const maxConditionalWrites = 3;
+
+  for (let attempt = 1; attempt <= maxConditionalWrites; attempt += 1) {
+    const current = await runS3OperationWithRetries({
+      ...config,
+      operation: "get_object",
+      observationScope,
+      run: async () => {
+        try {
+          return await client.send(new GetObjectCommand(object));
+        } catch (error) {
+          if (error instanceof NoSuchKey) return null;
+          throw error;
+        }
+      },
+    });
+
+    let previous: Snapshot | null = null;
+    if (current !== null) {
+      if (current.Body === undefined || !current.ETag) {
+        throw new Error(`S3 returned s3://${config.bucketName}/${config.objectKey} without a body or ETag.`);
+      }
+      previous = (options.parsePrevious ?? options.parse)(await current.Body.transformToString());
+    }
+
+    const snapshot = options.project(previous);
+    if (snapshot === previous) return { ...config, snapshot, eTag: current?.ETag ?? null };
+    const body = JSON.stringify(snapshot);
+    options.parse(body);
+
+    const written = await runS3OperationWithRetries({
+      ...config,
+      operation: "put_object",
+      observationScope,
+      run: async () => {
+        try {
+          return await client.send(new PutObjectCommand({
+            ...object,
+            Body: body,
+            ContentType: "application/json; charset=utf-8",
+            ...(current === null ? { IfNoneMatch: "*" } : { IfMatch: current.ETag }),
+          }));
+        } catch (error) {
+          const status = getS3ErrorStatusCode(error);
+          if (status === 409 || status === 412) return null;
+          throw error;
+        }
+      },
+    });
+    if (written !== null) return { ...config, snapshot, eTag: written.ETag ?? null };
+
+    addBackendBreadcrumb({
+      action: options.conflictAction,
+      scope: observationScope,
+      details: { ...config, attempt },
+    });
+  }
+
+  throw new Error(`Concurrent writes prevented publishing s3://${config.bucketName}/${config.objectKey}.`);
+}
+
+function getAdminFirstLaunchStorageConfig(): GlobalMetricsStorageConfig {
+  return {
+    bucketName: getRequiredGlobalMetricsEnv("GLOBAL_METRICS_S3_BUCKET_NAME"),
+    objectKey: adminFirstLaunchSnapshotObjectKey,
+  };
+}
+
+function parseAdminFirstLaunchSnapshotJson(body: string): AdminFirstLaunchSnapshot {
+  let value: unknown;
+  try {
+    value = JSON.parse(body);
+  } catch {
+    throw new Error("Admin First launch snapshot is not valid JSON.");
+  }
+  return parseAdminFirstLaunchSnapshot(value);
+}
+
+function parsePreviousAdminFirstLaunchSnapshot(body: string): AdminFirstLaunchSnapshot | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  if (
+    typeof value === "object" && value !== null && "schemaVersion" in value
+    && typeof value.schemaVersion === "number" && value.schemaVersion > adminFirstLaunchSnapshotSchemaVersion
+  ) {
+    throw new Error("The stored Admin First launch snapshot uses a newer schema version.");
+  }
+  try {
+    return parseAdminFirstLaunchSnapshot(value);
+  } catch {
+    // The writer still requires the ETag of this malformed object to replace it.
+    return null;
+  }
+}
+
+async function isAdminFirstLaunchObjectAbsent(
+  observationScope: BackendObservationScope,
+  config: GlobalMetricsStorageConfig,
+  client: S3Client,
+): Promise<boolean> {
+  // S3 can return AccessDenied for a missing object when ListBucket is prefix-scoped.
+  const listed = await runS3OperationWithRetries({
+    ...config,
+    operation: "list_objects",
+    observationScope,
+    run: () => client.send(new ListObjectsV2Command({
+      Bucket: config.bucketName,
+      Prefix: config.objectKey,
+      MaxKeys: 1,
+    })),
+  });
+  if (listed.KeyCount === 0 && listed.IsTruncated === false) return true;
+  const firstKey = listed.Contents?.[0]?.Key;
+  // In this general-purpose bucket the exact key sorts before any longer prefix match.
+  if (listed.KeyCount === 1 && firstKey?.startsWith(config.objectKey)) return firstKey !== config.objectKey;
+  throw new Error("S3 did not confirm whether the Admin First launch snapshot exists.");
+}
+
+export async function loadAdminFirstLaunchSnapshotFromS3(
+  observationScope: BackendObservationScope,
+): Promise<AdminFirstLaunchSnapshot | null> {
+  let operation = "configure snapshot storage";
+  try {
+    const config = getAdminFirstLaunchStorageConfig();
+    const client = getGlobalMetricsS3Client();
+    operation = "read the S3 object";
+    const readObject = () => runS3OperationWithRetries({
+      ...config,
+      operation: "get_object",
+      observationScope,
+      run: async () => {
+        try {
+          return await client.send(new GetObjectCommand({
+            Bucket: config.bucketName,
+            Key: config.objectKey,
+          }));
+        } catch (error) {
+          if (error instanceof NoSuchKey) return null;
+          if (getS3ErrorName(error) === "AccessDenied" && getS3ErrorStatusCode(error) === 403) {
+            return { accessDenied: error };
+          }
+          throw error;
+        }
+      },
+    });
+    let response = await readObject();
+    if (response !== null && "accessDenied" in response) {
+      operation = "check the S3 key";
+      if (await isAdminFirstLaunchObjectAbsent(observationScope, config, client)) return null;
+      operation = "read the S3 object";
+      response = await readObject();
+    }
+    if (response === null) return null;
+    if ("accessDenied" in response) throw response.accessDenied;
+    if (response.Body === undefined) throw new Error("S3 returned an empty Admin First launch snapshot body.");
+    const body = await response.Body.transformToString();
+    operation = "validate the stored snapshot";
+    return parseAdminFirstLaunchSnapshotJson(body);
+  } catch (error) {
+    const s3Status = getS3ErrorStatusCode(error);
+    const status = s3Status === null ? "" : ` (S3 HTTP ${s3Status})`;
+    throw new HttpError(
+      503,
+      `Admin First launch snapshot could not ${operation}${status}. Retry shortly and use requestId if the failure persists.`,
+      "ADMIN_FIRST_LAUNCH_SNAPSHOT_UNAVAILABLE",
+      undefined,
+      error,
+    );
+  }
+}
+
+export async function writeAdminFirstLaunchSnapshotToS3(
+  observationScope: BackendObservationScope,
+  snapshot: AdminFirstLaunchSnapshot,
+): Promise<GlobalMetricsSnapshotWriteResult<AdminFirstLaunchSnapshot>> {
+  return writeConditionalSnapshotToS3(observationScope, getAdminFirstLaunchStorageConfig(), {
+    parse: parseAdminFirstLaunchSnapshotJson,
+    parsePrevious: parsePreviousAdminFirstLaunchSnapshot,
+    conflictAction: "admin_first_launch_snapshot_write_conflict",
+    project: (previous) => previous !== null && previous.report.generatedAtUtc >= snapshot.report.generatedAtUtc
+      ? previous
+      : snapshot,
   });
 }

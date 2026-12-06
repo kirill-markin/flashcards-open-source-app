@@ -452,6 +452,9 @@ internal class CloudWorkspaceOperationsCoordinator(
                 workspaceId = workspaceId,
                 installationId = cloudSettings.installationId
             )
+            val guideAccount = preferencesStore.firstCardAdditionAccount(
+                authenticatedSession.configuration.apiBaseUrl, authenticatedSession.accountSnapshot.userId
+            )
             val result: WorkspacePackageImportConfirmResult = remoteService.confirmWorkspacePackageImport(
                 apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
                 authorizationHeader = "Bearer ${authenticatedSession.credentials.idToken}",
@@ -461,6 +464,9 @@ internal class CloudWorkspaceOperationsCoordinator(
                 lastModifiedByReplicaId = lastModifiedByReplicaId,
                 options = options
             )
+            if (result.summary.cardCount > 0 && guideAccount != null) {
+                preferencesStore.markFirstCardAdditionRefreshPending(guideAccount)
+            }
             runLinkedWorkspaceSync(
                 authenticatedSession = authenticatedSession,
                 workspaceId = workspaceId,
@@ -488,10 +494,12 @@ internal class CloudWorkspaceOperationsCoordinator(
             workspaceId = workspaceId,
             syncSession = CloudSyncSession(
                 apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
-                authorizationHeader = "Bearer ${authenticatedSession.credentials.idToken}"
+                authorizationHeader = "Bearer ${authenticatedSession.credentials.idToken}",
+                userId = authenticatedSession.accountSnapshot.userId
             ),
             appVersion = appVersion,
             remoteService = remoteService,
+            preferencesStore = preferencesStore,
             syncLocalStore = syncLocalStore,
             workspaceForkRecoveryMode = CloudWorkspaceForkRecoveryMode.ENABLED
         )

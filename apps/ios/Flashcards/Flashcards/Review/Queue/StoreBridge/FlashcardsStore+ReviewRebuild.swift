@@ -12,6 +12,13 @@ import Foundation
 let reviewSafetyRebuildInterval: TimeInterval = 10 * 60
 let reviewLongAbsenceThreshold: TimeInterval = 30 * 60
 
+struct ScheduledReviewDueRefresh: Equatable {
+    let workspaceId: String
+    let reviewFilter: ReviewFilter
+    let reviewDueSourceVersion: Int
+    let dueAt: Date
+}
+
 enum ReviewDataRebuildReason: Hashable {
     case initialLoad
     /// A chosen filter, or the fallback when the selected deck no longer exists.
@@ -135,6 +142,7 @@ extension FlashcardsStore {
                 card.cardId == ratedCard.cardId ? ratedCard : card
             }
         } else {
+            self.reviewDueSourceVersion += 1
             self.cards = self.cards.filter { card in
                 card.cardId != cardId
             }
@@ -158,22 +166,49 @@ extension FlashcardsStore {
         guard let nextDueRefreshTask = self.nextDueRefreshTask, nextDueRefreshTask.isCancelled == false else {
             return nil
         }
-        return self.nextDueRefreshAt
+        return self.nextDueAtForSelectedReviewFilter
+    }
+
+    var nextDueAtForSelectedReviewFilter: Date? {
+        guard let refresh = self.scheduledReviewDueRefresh,
+              refresh.workspaceId == self.workspace?.workspaceId,
+              refresh.reviewFilter == self.selectedReviewFilter,
+              refresh.reviewDueSourceVersion == self.reviewDueSourceVersion else {
+            return nil
+        }
+        return refresh.dueAt
     }
 
     /**
      One timer at the earliest future due time refreshes only the bounded queue window and counts, never a full
-     rebuild, and keeps the shown card and the prepared next card. Re-arming replaces the previous timer.
+     rebuild, and keeps the shown card and the prepared next card.
      */
     func scheduleNextDueRefresh(nextDueAt: Date?) {
+        let refresh: ScheduledReviewDueRefresh?
+        if let nextDueAt, let workspaceId = self.workspace?.workspaceId {
+            refresh = ScheduledReviewDueRefresh(
+                workspaceId: workspaceId,
+                reviewFilter: self.selectedReviewFilter,
+                reviewDueSourceVersion: self.reviewDueSourceVersion,
+                dueAt: nextDueAt
+            )
+        } else {
+            refresh = nil
+        }
+
+        if self.scheduledReviewDueRefresh != refresh {
+            self.scheduledReviewDueRefresh = refresh
+        }
+
         self.nextDueRefreshTask?.cancel()
         self.nextDueRefreshTask = nil
-        self.nextDueRefreshAt = nextDueAt
         self.appliedReviewDueReconcileState = .idle
-        guard let nextDueAt, let workspaceId = self.workspace?.workspaceId else {
+        guard let refresh else {
             return
         }
-        let reviewFilter = self.selectedReviewFilter
+        let nextDueAt = refresh.dueAt
+        let workspaceId = refresh.workspaceId
+        let reviewFilter = refresh.reviewFilter
         self.nextDueRefreshTask = Task { @MainActor in
             do {
                 try await Task.sleep(for: .seconds(max(0, nextDueAt.timeIntervalSinceNow)))
@@ -186,12 +221,13 @@ extension FlashcardsStore {
             defer {
                 if Task.isCancelled == false {
                     self.nextDueRefreshTask = nil
-                    self.nextDueRefreshAt = nil
+                    self.scheduledReviewDueRefresh = nil
                     self.appliedReviewDueReconcileState = .idle
                 }
             }
             for attempt in 0..<2 {
                 guard self.workspace?.workspaceId == workspaceId, self.selectedReviewFilter == reviewFilter,
+                      self.nextDueAtForSelectedReviewFilter == nextDueAt,
                       self.appliedReviewDueCutoff == cutoff,
                       self.isReviewHeadLoading == false, self.isReviewCountsLoading == false else {
                     return
@@ -200,6 +236,7 @@ extension FlashcardsStore {
                     _ = try await self.refreshReviewState(now: Date(), mode: .backgroundReconcileSilently) {
                         try Task.checkCancellation()
                         guard self.workspace?.workspaceId == workspaceId, self.selectedReviewFilter == reviewFilter,
+                              self.nextDueAtForSelectedReviewFilter == nextDueAt,
                               self.appliedReviewDueCutoff == cutoff else {
                             throw CancellationError()
                         }

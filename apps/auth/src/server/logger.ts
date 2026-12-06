@@ -31,6 +31,7 @@ type AuthAction =
   | "database_pool_error"
   | "analytics_ingest_error"
   | "request_error"
+  | "waf_unknown_get_outcome"
   | "apple_revocation_drain"
   | "apple_revocation_wake"
   | "apple_notification"
@@ -60,6 +61,7 @@ export type AuthLogEvent = Readonly<{
   traceId?: AuthTraceId | null;
   route?: string;
   statusCode?: number;
+  registeredGetRoute?: boolean;
   code?: string;
   claimed?: number;
   completed?: number;

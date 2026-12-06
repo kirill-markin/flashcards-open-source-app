@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import {
-  assertActiveChatRunClaimWithoutRowLocksWithExecutor,
+  readActiveChatRunClaimWithoutRowLocksWithExecutor,
   lockActiveChatRunClaimNowaitWithExecutor,
   type ChatRunClaimFenceParams,
 } from "../../chat/runs/claimFence";
@@ -16,8 +16,9 @@ import {
   type AgentSqlMutationStatementPayload,
 } from "./shared";
 
-export type ChatSqlBatchReceipt = Readonly<{
-  claim: ChatRunClaimFenceParams;
+export type ChatSqlWriteClaim = Readonly<{ claim: ChatRunClaimFenceParams }>;
+
+export type ChatSqlBatchReceipt = ChatSqlWriteClaim & Readonly<{
   batchKey: string;
   sqlFingerprint: string;
 }>;
@@ -102,12 +103,12 @@ export async function executeChatSqlBatchWithReceipt(
   const { sessionId, userId, workspaceId } = claim;
   // Read after taking the lock so a concurrent replay sees the first writer's committed receipt.
   await lockChatSqlBatchKey(executor, sessionId, batchKey);
-  await assertActiveChatRunClaimWithoutRowLocksWithExecutor(executor, claim);
+  await readActiveChatRunClaimWithoutRowLocksWithExecutor(executor, claim);
   const saved = await readMatchingChatSqlBatchReceipt(executor, receipt);
   if (saved === undefined) {
     // Workspace deletion takes this lifecycle lock before touching chat rows.
     await lockWorkspaceAccessLifecycleInExecutor(executor, userId, workspaceId);
-    await assertActiveChatRunClaimWithoutRowLocksWithExecutor(executor, claim);
+    await readActiveChatRunClaimWithoutRowLocksWithExecutor(executor, claim);
     const result = await execute(executor);
     // Let Stop win during the batch, then fence its writes and receipt together at commit.
     await lockActiveChatRunClaimNowaitWithExecutor(executor, claim);

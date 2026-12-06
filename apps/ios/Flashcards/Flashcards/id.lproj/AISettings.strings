@@ -1086,4 +1086,6 @@
 
 "settings.firstReviewOnboarding.title" = "Panduan ulasan pertama selesai";
 "settings.firstReviewOnboarding.note" = "Nonaktifkan untuk melihat panduan lagi saat mengulas kartu.";
+"settings.firstCardAdditionOnboarding.title" = "Panduan membuat kartu pertama selesai";
+"settings.firstCardAdditionOnboarding.note" = "Nonaktifkan untuk melihat panduan lagi saat tidak ada kartu yang perlu diulas.";
 "settings.subscription.allowanceReset" = "Kuota pesan AI Anda direset pada hari pertama setiap bulan pukul 00.00 UTC.";

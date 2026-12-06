@@ -107,7 +107,8 @@ data class ReviewWidgetTapHandoffRequest(
 
 enum class LibraryNavigationTarget {
     DECKS,
-    TAGS
+    TAGS,
+    CATALOG
 }
 
 data class LibraryNavigationRequest(

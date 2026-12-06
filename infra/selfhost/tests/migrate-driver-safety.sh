@@ -286,7 +286,7 @@ SQL
 cat > "${ROOT}/db/migrations/0262_standalone_scheduled_job_runs.sql" <<'SQL'
 CREATE SCHEMA standalone;
 SQL
-cat > "${ROOT}/db/migrations/0265_chat_run_standalone_dispatch.sql" <<'SQL'
+cat > "${ROOT}/db/migrations/0267_chat_run_standalone_dispatch.sql" <<'SQL'
 CREATE SCHEMA ai;
 CREATE TABLE ai.chat_run_dispatches (run_id UUID PRIMARY KEY);
 SQL
@@ -306,7 +306,7 @@ DB="$DB_FRESH"
 migrate > "${WORK}/fresh-rerun.log" 2>&1
 rc_fresh=$?
 set -e
-want_fresh="0001_auth.sql,0002_roles.sql,0261_standalone_local_identity.sql,0262_standalone_scheduled_job_runs.sql,0265_chat_run_standalone_dispatch.sql"
+want_fresh="0001_auth.sql,0002_roles.sql,0261_standalone_local_identity.sql,0262_standalone_scheduled_job_runs.sql,0267_chat_run_standalone_dispatch.sql"
 if [[ "$fresh_history" == "$want_fresh" && $rc_fresh -eq 0 && "$(history)" == "$want_fresh" ]]; then
   pass "fresh path applied each file once and reruns cleanly"
 else
@@ -314,7 +314,7 @@ else
 fi
 DB="migsafe_previewdb_${RUN_ID}"
 if [[ $rc_preview -eq 0 && $rc_rerun -eq 0 ]] && grep -q 'Skipping 0261_standalone_local_identity.sql' "${WORK}/preview-1.log" \
-  && grep -q 'Applying 0265_chat_run_standalone_dispatch.sql' "${WORK}/preview-1.log" \
+  && grep -q 'Applying 0267_chat_run_standalone_dispatch.sql' "${WORK}/preview-1.log" \
   && [[ "$(q "SELECT count(*) FROM public.schema_migrations WHERE filename LIKE '026%'")" == "3" ]]; then
   pass "preview database bridged and upgraded (exit $rc_preview, rerun $rc_rerun)"
 else

@@ -10,7 +10,10 @@ import {
   type UpdateCardInput,
 } from "../../cards";
 import { appendLegacyEffortTag } from "../../cards/shared";
-import { assertActiveChatRunClaimWithoutRowLocksWithExecutor } from "../../chat/runs/claimFence";
+import {
+  lockActiveChatRunClaimNowaitWithExecutor,
+  readActiveChatRunClaimWithoutRowLocksWithExecutor,
+} from "../../chat/runs/claimFence";
 import {
   createDeckInExecutor,
   deleteDeckInExecutor,
@@ -21,6 +24,7 @@ import {
   type UpdateDeckInput,
 } from "../../decks";
 import type { DatabaseExecutor } from "../../database";
+import { completeServerCardAdditionOnboardingInExecutor } from "../../cards/additionOnboarding";
 import { setCardAdditionChatPlatformInExecutor } from "../../productAnalytics/serverFacts/cardAdditions";
 import {
   declareContentWriteAiChatClient,
@@ -34,6 +38,7 @@ import { lockWorkspaceSyncMetadataForHotChangesInExecutor } from "../../sync/rep
 import {
   executeChatSqlBatchWithReceipt,
   type ChatSqlBatchReceipt,
+  type ChatSqlWriteClaim,
   type SqlMutationBatchResult,
 } from "./chatBatchReceipt";
 import { findFiniteCardIds } from "./finiteCardIds";
@@ -261,7 +266,7 @@ export async function executeSqlMutationBatch(
   sql: string,
   statements: ReadonlyArray<AgentSqlMutationStatement>,
   statementSqls: ReadonlyArray<string>,
-  chatReceipt?: ChatSqlBatchReceipt,
+  chatWrite?: ChatSqlWriteClaim | ChatSqlBatchReceipt,
 ): Promise<SqlMutationBatchResult> {
   const scope = { userId: context.userId, workspaceId: context.workspaceId };
   const cardIdCandidates = collectBatchCardIdCandidates(statements);
@@ -277,12 +282,13 @@ export async function executeSqlMutationBatch(
         : await listCardsByIdsInExecutor(executor, context.workspaceId, [...cardIdCandidates]);
     let cardsById = new Map(initialCards.map((card) => [card.cardId, card] as const));
     let decks = needsDeckSnapshot ? await listDecksInExecutor(executor, context.workspaceId) : [];
-    if (chatReceipt !== undefined) {
+    if (chatWrite !== undefined) {
       // A batch can wait for sync before its first card or deck mutation.
       await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, scope.workspaceId);
-      await assertActiveChatRunClaimWithoutRowLocksWithExecutor(executor, chatReceipt.claim);
+      await readActiveChatRunClaimWithoutRowLocksWithExecutor(executor, chatWrite.claim, scope);
     }
     const payloads: Array<AgentSqlMutationStatementPayload> = [];
+    let addedCard = false;
     let affectedCountTotal = 0;
 
     for (const [index, statement] of statements.entries()) {
@@ -311,6 +317,7 @@ export async function executeSqlMutationBatch(
               ...cardsById,
             ]);
           }
+          addedCard ||= createdCards.some((card) => card.metadata.onboardingDemo === undefined);
           affectedCountTotal += createdCards.length;
           payloads.push({
             statementType: "insert",
@@ -465,6 +472,9 @@ export async function executeSqlMutationBatch(
       }
     }
 
+    if (addedCard) {
+      await completeServerCardAdditionOnboardingInExecutor(executor);
+    }
     return {
       data: {
         statementType: "batch",
@@ -481,10 +491,10 @@ export async function executeSqlMutationBatch(
     };
   }
 
-  if (chatReceipt !== undefined) {
+  if (chatWrite !== undefined && "batchKey" in chatWrite) {
     return transactionWithWorkspaceScopeReportingContentWrites(
       scope,
-      (executor) => executeChatSqlBatchWithReceipt(executor, chatReceipt, sql, statements, async (batchExecutor) => {
+      (executor) => executeChatSqlBatchWithReceipt(executor, chatWrite, sql, statements, async (batchExecutor) => {
         const replicaId = await ensureAIChatSyncReplicaInExecutor(batchExecutor, scope.workspaceId, scope.userId, "web", null);
         return executeBatch(batchExecutor, replicaId);
       }),
@@ -492,5 +502,11 @@ export async function executeSqlMutationBatch(
   }
 
   const replicaId = await dependencies.ensureAgentSyncReplica(scope.workspaceId, scope.userId, context.connectionId);
-  return transactionWithWorkspaceScopeReportingContentWrites(scope, (executor) => executeBatch(executor, replicaId));
+  return transactionWithWorkspaceScopeReportingContentWrites(scope, async (executor) => {
+    const result = await executeBatch(executor, replicaId);
+    if (chatWrite !== undefined) {
+      await lockActiveChatRunClaimNowaitWithExecutor(executor, chatWrite.claim, scope);
+    }
+    return result;
+  });
 }

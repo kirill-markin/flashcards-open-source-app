@@ -438,6 +438,27 @@ export type MultipartCompletionReconciliationBatchDetails = Readonly<{
   failureReports: MultipartCompletionFailureReportBatchDetails;
 }>;
 
+export type MultipartCompletionFailureReportStage =
+  | "run_failure_report_batch"
+  | "claim_failure_report"
+  | "process_failure_report";
+
+export type MultipartCompletionReconciliationStage =
+  | "run_reconciliation_batch"
+  | "claim_reconciliation_job"
+  | "process_reconciliation_job";
+
+export type MultipartCompletionReconciliationFailureDetails =
+  MultipartCompletionReconciliationBatchDetails & Readonly<{
+    failedStage: MultipartCompletionFailureReportStage
+      | MultipartCompletionReconciliationStage
+      | "report_batch_completion";
+    sqlState: string | null;
+    causeErrorCode: string | null;
+    causeErrorClass: string;
+    causeErrorMessage: string;
+  }>;
+
 export type MultipartCompletionReconciliationTerminalFailureDetails =
   Readonly<{
     failureEventId: string;
@@ -478,7 +499,7 @@ export type DatabaseRollbackFailureDetails = Readonly<{
 }>;
 
 export type GlobalMetricsS3RetryDetails = Readonly<{
-  operation: "get_object" | "put_object";
+  operation: "get_object" | "head_object" | "list_objects" | "put_object";
   attempt: number;
   maxAttempts: number;
   bucketName: string;
@@ -929,6 +950,12 @@ export type OperationsBreadcrumbEvent =
   | EventByAction<"agent_sql", AgentSqlDetails>
   | EventByAction<"mcp_request", McpRequestDetails>
   | EventByAction<"global_metrics_snapshot_generated", GlobalMetricsSnapshotGeneratedDetails>
+  | EventByAction<"level_one_dashboard_snapshot_generated", Readonly<{
+    objectKey: string; generatedAtUtc: string; from: string; to: string;
+  }>>
+  | EventByAction<"level_one_dashboard_snapshot_write_conflict" | "admin_first_launch_snapshot_write_conflict", Readonly<{
+    bucketName: string; objectKey: string; attempt: number;
+  }>>
   | EventByAction<"global_metrics_snapshot_version_failed", GlobalMetricsSnapshotVersionFailureDetails>
   | EventByAction<"catalog_dump_generated", CatalogDumpGeneratedDetails>
   | EventByAction<"catalog_browse_index_generated", CatalogBrowseIndexGeneratedDetails>
@@ -1083,7 +1110,7 @@ export type OperationsExceptionEvent =
   | (EventByAction<"media_blob_cleanup_batch_failed", MediaBlobCleanupBatchDetails> & Readonly<{
     error: Error;
   }>)
-  | (EventByAction<"multipart_completion_reconciliation_batch_failed", MultipartCompletionReconciliationBatchDetails> & Readonly<{
+  | (EventByAction<"multipart_completion_reconciliation_batch_failed", MultipartCompletionReconciliationFailureDetails> & Readonly<{
     error: Error;
   }>)
   | (EventByAction<"migration_failed", MigrationFailureDetails> & Readonly<{ error: Error }>)

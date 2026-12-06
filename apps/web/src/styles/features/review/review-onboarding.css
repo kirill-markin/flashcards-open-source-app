@@ -5,7 +5,8 @@
   pointer-events: none;
 }
 
-.first-review-onboarding[hidden] {
+.first-review-onboarding[hidden],
+body:has(dialog[open], [aria-modal="true"]) .first-review-onboarding[data-onboarding-target="create-with-ai"] {
   display: none;
 }
 
@@ -15,6 +16,10 @@
   width: 100%;
   height: 100%;
   filter: var(--onboarding-pencil-shadow);
+}
+
+[data-onboarding-target="create-with-ai"] .first-review-pencil {
+  filter: none;
 }
 
 .first-review-pencil-a {

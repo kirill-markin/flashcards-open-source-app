@@ -186,6 +186,7 @@ class WearAppGraph(context: Context) {
         operationCoordinator = operationCoordinator,
         resetCoordinator = cloudIdentityResetCoordinator,
         guestSessionStore = guestAiSessionStore,
+        guestSessionCoordinator = null,
         loadReviewMediaAssetFile = reviewRepository::loadReviewMediaAssetFile,
         appVersion = BuildConfig.VERSION_NAME,
         analytics = NoOpAnalytics,
