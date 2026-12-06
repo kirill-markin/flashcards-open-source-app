@@ -1,6 +1,6 @@
 import type { JSX } from "react";
 import { getAnalyticsAreaPath, type FunnelDetail } from "../../routing";
-import { firstLaunchFunnelTitle } from "../firstLaunchFunnel/FirstLaunchFunnelSection";
+import { firstLaunchFunnelTitle } from "../firstLaunchFunnel/firstLaunchFunnelTitle";
 import { studiedRetentionCurveTitle } from "../retentionCurve/RetentionCurveSections";
 import type { JourneysPage } from "./FunnelsArea";
 import { FunnelsLink } from "./FunnelsLink";

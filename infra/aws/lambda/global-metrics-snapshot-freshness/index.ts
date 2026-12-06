@@ -1,8 +1,8 @@
 import { CloudWatchClient, PutMetricDataCommand } from "@aws-sdk/client-cloudwatch";
 import { HeadObjectCommand, S3Client } from "@aws-sdk/client-s3";
 
-const { v2ObjectKeySuffix } = require("../../../../apps/backend/src/globalMetrics/levelOneDashboardSnapshotStorage.json") as
-  Readonly<{ v2ObjectKeySuffix: string }>;
+const { v2ObjectKeySuffix, v3ObjectKeySuffix } = require("../../../../apps/backend/src/globalMetrics/levelOneDashboardSnapshotStorage.json") as
+  Readonly<{ v2ObjectKeySuffix: string; v3ObjectKeySuffix: string }>;
 
 type FreshnessCheckerConfig = Readonly<{
   bucketName: string;
@@ -131,7 +131,13 @@ function calculateSnapshotAgeHours(lastModifiedUtc: Date, nowUtc: Date): number 
 export async function handler(): Promise<FreshnessCheckResult> {
   const config = loadFreshnessCheckerConfig();
   const levelOneObjectKey = getRequiredEnv("LEVEL_ONE_DASHBOARD_S3_OBJECT_KEY");
-  const objectKeys = [config.objectKey, `${config.objectKey}.v3`, levelOneObjectKey, `${levelOneObjectKey}${v2ObjectKeySuffix}`];
+  const objectKeys = [
+    config.objectKey,
+    `${config.objectKey}.v3`,
+    levelOneObjectKey,
+    `${levelOneObjectKey}${v2ObjectKeySuffix}`,
+    `${levelOneObjectKey}${v3ObjectKeySuffix}`,
+  ];
   const modifiedTimes = await Promise.all(objectKeys.map((objectKey) => loadSnapshotLastModifiedUtc({ ...config, objectKey })));
   const lastModifiedUtc = new Date(Math.min(...modifiedTimes.map((date) => date.getTime())));
   const snapshotAgeHours = calculateSnapshotAgeHours(lastModifiedUtc, new Date());

@@ -8,8 +8,9 @@
 | `GET /v1/global/snapshot?schemaVersion=3` | [Canonical v3](../apps/backend/src/globalMetrics/snapshotV3.ts) | [Resolved analytics reviews](../apps/backend/src/globalMetrics/reportingV3.ts) |
 | `GET /v1/global/level-1-dashboard` | [Level 1 dashboard v1](../apps/backend/src/globalMetrics/levelOneDashboardSnapshot.ts) | [Shared Level 1 reports](../apps/backend/src/globalMetrics/levelOneReportInputs.ts) |
 | `GET /v1/global/level-1-dashboard?schemaVersion=2` | [Exact Level 1 dashboard v2](../apps/backend/src/globalMetrics/levelOneDashboardSnapshot.ts) | [Shared Level 1 reports](../apps/backend/src/globalMetrics/levelOneReportInputs.ts) |
+| `GET /v1/global/level-1-dashboard?schemaVersion=3` | [Level 1 dashboard v3](../apps/backend/src/globalMetrics/levelOneDashboardSnapshot.ts) | [Exact projection](../apps/backend/src/globalMetrics/levelOneDashboardProjectionV3.ts) |
 
-Consumers opt into v3 explicitly, and v2 keeps its complete old shape and calculation for the consumers already reading it. V3 counts reviews with the [shared review SQL](../apps/backend/src/reviewMetricsSql.ts), including the [shared exclusion rule](admin-app.md#who-counts-as-a-person); [Reading the numbers](admin-app.md#reading-the-numbers) applies to it.
+Review snapshot consumers opt into v3 explicitly. It counts reviews with the [shared review SQL](../apps/backend/src/reviewMetricsSql.ts), including the [shared exclusion rule](admin-app.md#who-counts-as-a-person). See [Reading the numbers](admin-app.md#reading-the-numbers).
 
 Persisted reviews and analytics are not interchangeable: installation automation is suppressed in analytics, deleted accounts keep anonymized analytics after their persisted rows disappear, historical absent-author reviews may have no analytics row, and best-effort event delivery can leave a gap nothing backfills.
 
@@ -25,12 +26,14 @@ V1 keeps the clipped week hidden. The rounded estimates and suppression in each 
 
 V2 publishes the Admin aggregates for the same selected UTC dates, including the oldest clipped week. An unmeasured Web bucket is unavailable and a measured zero is zero. Store values follow the Admin delivery freshness, which may be final when some dates contributed no qualifying rows. Paying accounts count distinct verified accounts from supported positive charges. A partial numeric count is shown as provisional and is a lower bound. If coverage is incomplete and there are no verified accounts, the count is unavailable. [V2 projection](../apps/backend/src/globalMetrics/levelOneDashboardProjectionV2.ts) · [Payer eligibility](admin-app.md#reading-the-numbers)
 
+V3 publishes the exact counts recorded for each selected UTC period, including observed values from incomplete sources. A missing measurement is `null`. Who paid us uses the Admin Subscription events view. The consumer plots the positive cancellation count below zero. [Subscription event definitions](admin-app.md#reading-the-numbers)
+
 Keep the historical lower-bound caveat for First launch in website copy, including when its cohort has matured. Derive percentages only from published counts.
 
 ## Operator controls
 
 - The GitHub variable `CDK_GLOBAL_METRICS_VISIBLE` exposes all public global metrics snapshots ([check](../apps/backend/src/globalMetrics/storage.ts)). `scripts/setup/setup-github.sh` creates it from `GLOBAL_METRICS_VISIBLE` in root `.env` only when absent, so later changes are made in GitHub, followed by a deploy.
 - [The scheduled job](../infra/aws/lib/scheduled-jobs/global-metrics.ts) generates the snapshots daily, and [AWS/Web Release](../.github/workflows/aws-web-release.yml) seeds them after every platform deployment, hidden or not. [The freshness check](../infra/aws/lambda/global-metrics-snapshot-freshness/index.ts) tracks the oldest object.
-- Before switching the website to v2, confirm the release seed, freshness check, and deployed smoke on the published API. Compare the exact store counts and supported paying accounts against Admin using the same clipped UTC weeks and accounting for arrivals after generation. The private Admin First launch endpoint requires an authenticated Admin session. [Release smoke](../scripts/checks/check-public-endpoints.sh)
+- Before switching the website to v3, confirm the release seed reports `levelOneDashboardV3`, the freshness check includes the dashboard v3 key, and the published API smoke passes. Compare all five charts against unfiltered Admin for the response's exact dates, including the oldest clipped week and at least one populated week for each store. Use Subscription events for Who paid us and include a week with recorded cancellations. Account for arrivals after generation. The private Admin First launch endpoint requires an authenticated Admin session. [Release smoke](../scripts/checks/check-public-endpoints.sh)
 
 Deployment details: [Backend and Web Deployment](./backend-web-deployment.md).

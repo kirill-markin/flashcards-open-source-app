@@ -35,7 +35,7 @@ function invoke_lambda_and_print_payload() (
   local function_name="$1"
   local success_message="$2"
   local event_payload="$3"
-  local required_publication="$4"
+  shift 3
 
   local response_file
   response_file=$(mktemp)
@@ -49,7 +49,7 @@ function invoke_lambda_and_print_payload() (
     --payload "$event_payload" \
     "$response_file")
 
-  python3 - "$response_file" "$invoke_metadata" "$success_message" "$function_name" "$required_publication" <<'PY'
+  python3 - "$response_file" "$invoke_metadata" "$success_message" "$function_name" "$@" <<'PY'
 import json
 import pathlib
 import sys
@@ -58,7 +58,6 @@ response_path = pathlib.Path(sys.argv[1])
 metadata = json.loads(sys.argv[2])
 success_message = sys.argv[3]
 function_name = sys.argv[4]
-required_publication = sys.argv[5]
 payload = json.loads(response_path.read_text())
 
 function_error = metadata.get("FunctionError")
@@ -70,7 +69,7 @@ if function_error:
 if not isinstance(payload, dict) or payload.get("ok") is not True:
     raise SystemExit(f"ERROR: Unexpected Lambda payload from {function_name}: {payload!r}")
 
-if required_publication:
+for required_publication in sys.argv[5:]:
     publication = payload.get(required_publication)
     if not isinstance(publication, dict) or not all(
         isinstance(publication.get(field), str) and publication[field]
@@ -91,6 +90,6 @@ if [[ -z "$FRESHNESS_FUNCTION_NAME" ]]; then
   FRESHNESS_FUNCTION_NAME=$(resolve_stack_output "GlobalMetricsSnapshotFreshnessCheckerFunctionName")
 fi
 
-invoke_lambda_and_print_payload "$SNAPSHOT_FUNCTION_NAME" "Global metrics snapshots generated." '{}' 'levelOneDashboardV2'
-invoke_lambda_and_print_payload "$FRESHNESS_FUNCTION_NAME" "Global metrics snapshot freshness metric seeded." '{}' ''
-invoke_lambda_and_print_payload "$SNAPSHOT_FUNCTION_NAME" "Admin First launch snapshot seeded." '{"kind":"admin-first-launch-snapshot"}' ''
+invoke_lambda_and_print_payload "$SNAPSHOT_FUNCTION_NAME" "Global metrics snapshots generated." '{}' levelOneDashboardV2 levelOneDashboardV3
+invoke_lambda_and_print_payload "$FRESHNESS_FUNCTION_NAME" "Global metrics snapshot freshness metric seeded." '{}'
+invoke_lambda_and_print_payload "$SNAPSHOT_FUNCTION_NAME" "Admin First launch snapshot seeded." '{"kind":"admin-first-launch-snapshot"}'

@@ -5,6 +5,7 @@ import { formatGeneratedAt } from "../../charts/formatting";
 import { buildDefaultAnalyticsFilterState } from "../../filters/analyticsFilters";
 import type { FunnelRangeReport, FunnelRangeReportsState } from "../funnels/funnelRangeReports";
 import { FirstLaunchFunnelView, type FirstLaunchFunnelSectionProps } from "./FirstLaunchFunnelSection";
+import { firstLaunchFunnelTitle } from "./firstLaunchFunnelTitle";
 import { loadFirstLaunchFunnelReport, type FirstLaunchFunnelReport } from "./query";
 
 type FirstLaunchLoad =
@@ -38,7 +39,7 @@ function FirstLaunchLastUpdated({ generatedAtUtc }: Readonly<{ generatedAtUtc: s
 }
 
 function getErrorMessage(error: unknown): string {
-  const message = error instanceof Error ? error.message : "Unexpected First launch request error.";
+  const message = error instanceof Error ? error.message : `Unexpected ${firstLaunchFunnelTitle} request error.`;
   return error instanceof AdminApiError && error.requestId !== null ? `${message} Request ID ${error.requestId}.` : message;
 }
 
@@ -75,7 +76,7 @@ export function DefaultFirstLaunchFunnelSection(props: FirstLaunchFunnelSectionP
         const report = await loadFirstLaunchFunnelReport(config, buildDefaultAnalyticsFilterState({ from, to }), null, signal);
         if (signal.aborted) return;
         if (typeof report.generatedAtUtc !== "string" || !Number.isFinite(Date.parse(report.generatedAtUtc))) {
-          throw new Error("The First launch query returned an invalid execution timestamp.");
+          throw new Error(`The ${firstLaunchFunnelTitle} query returned an invalid execution timestamp.`);
         }
         setLoaded({ revision, status: "ready", report });
       } catch (error) {
@@ -137,13 +138,13 @@ export function DefaultFirstLaunchFunnelSection(props: FirstLaunchFunnelSectionP
           )}
           {snapshotError === null ? null : (
             <div className="report-state report-state-warning" role="alert" data-testid="first-launch-snapshot-error">
-              <strong>First launch snapshot unavailable.</strong>
+              <strong>{firstLaunchFunnelTitle} snapshot unavailable.</strong>
               <span>{snapshotError} Reload the page to check the snapshot again.</span>
             </div>
           )}
           {primary === null || error === null ? null : (
             <div className="report-state report-state-error" role="alert" data-testid="first-launch-refresh-error">
-              <strong>First launch refresh failed. Showing the last result.</strong>
+              <strong>{firstLaunchFunnelTitle} refresh failed. Showing the last result.</strong>
               <span>{error.message} Select Refresh now to retry.</span>
             </div>
           )}

@@ -24,6 +24,7 @@ import {
   buildFunnelRangeWarnings,
 } from "../funnels/funnelWarnings";
 import { firstLaunchFunnelAnchor, type FirstLaunchFunnelStepId } from "./firstLaunchFunnelAnchor";
+import { firstLaunchFunnelTitle } from "./firstLaunchFunnelTitle";
 import {
   firstLaunchDemoCardAllowanceSeconds,
   firstLaunchEngagedReviewThreshold,
@@ -34,10 +35,8 @@ import {
   type FirstLaunchFunnelReport,
 } from "./query";
 
-export const firstLaunchFunnelTitle = "First launch";
-
 function getErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "Unexpected first launch funnel error.";
+  return error instanceof Error ? error.message : `Unexpected ${firstLaunchFunnelTitle} error.`;
 }
 
 function loadReport(
@@ -172,7 +171,7 @@ export function FirstLaunchFunnelView(props: FirstLaunchFunnelSectionProps & Rea
       ) : null}
       {rangeViews.filter((range) => range.seriesLabel !== null && range.dateRange.to < firstLaunchFunnelStartDate).map((range) => (
         <p className="activity-coverage-note" key={range.key}>
-          {range.seriesLabel} · No First launch data before {firstLaunchFunnelStartDate}.
+          {range.seriesLabel} · No {firstLaunchFunnelTitle} data before {firstLaunchFunnelStartDate}.
         </p>
       ))}
 
@@ -191,7 +190,7 @@ export function FirstLaunchFunnelView(props: FirstLaunchFunnelSectionProps & Rea
           countLabel="People"
           dateRange={props.filters.dateRange}
           isGrouped={isComparing}
-          label="Loading first launch funnel…"
+          label={`Loading ${firstLaunchFunnelTitle.toLowerCase()}…`}
         />
       ) : null}
       {loadState.status === "loading" && hasEntries && comparisonLabel !== null ? (
@@ -203,7 +202,7 @@ export function FirstLaunchFunnelView(props: FirstLaunchFunnelSectionProps & Rea
           dateRange={props.filters.dateRange}
           isGrouped={isComparing}
           note={coveredRanges.length === 0
-            ? <strong>First launch data is available from {firstLaunchFunnelStartDate}.</strong>
+            ? <strong>{firstLaunchFunnelTitle} data is available from {firstLaunchFunnelStartDate}.</strong>
             : <><strong>No first app launches match in the covered dates.</strong><span>Only a person whose first event anywhere is launching the iOS, Android or web app on a selected day enters this funnel; a website visit, a sign-in page and a reconstructed open are not launches.</span></>}
         />
       ) : null}

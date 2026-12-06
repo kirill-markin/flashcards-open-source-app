@@ -7,10 +7,15 @@ import {
 import {
   parseLevelOneDashboardSnapshotJson,
   parseLevelOneDashboardSnapshotV2Json,
+  parseLevelOneDashboardSnapshotV3Json,
   type LevelOneDashboardSnapshot,
   type LevelOneDashboardSnapshotV2,
+  type LevelOneDashboardSnapshotV3,
 } from "./levelOneDashboardSnapshot";
-import { v2ObjectKeySuffix as levelOneDashboardV2ObjectKeySuffix } from "./levelOneDashboardSnapshotStorage.json";
+import {
+  v2ObjectKeySuffix as levelOneDashboardV2ObjectKeySuffix,
+  v3ObjectKeySuffix as levelOneDashboardV3ObjectKeySuffix,
+} from "./levelOneDashboardSnapshotStorage.json";
 import { objectKey as adminFirstLaunchSnapshotObjectKey } from "./adminFirstLaunchSnapshotStorage.json";
 import { parseGlobalMetricsSnapshotJson, type GlobalMetricsSnapshot } from "./snapshot";
 import { parseGlobalMetricsSnapshotV3Json, type GlobalMetricsSnapshotV3 } from "./snapshotV3";
@@ -325,6 +330,34 @@ export async function writeLevelOneDashboardSnapshotV2ToS3(
 ): Promise<ConditionalSnapshotWriteResult<LevelOneDashboardSnapshotV2>> {
   return writeConditionalSnapshotToS3(observationScope, getLevelOneDashboardV2StorageConfig(), {
     parse: parseLevelOneDashboardSnapshotV2Json,
+    conflictAction: "level_one_dashboard_snapshot_write_conflict",
+    project: (previous) => previous !== null && Date.parse(previous.generatedAtUtc) >= Date.parse(snapshot.generatedAtUtc)
+      ? previous
+      : snapshot,
+  });
+}
+
+function getLevelOneDashboardV3StorageConfig(): GlobalMetricsStorageConfig {
+  const config = getLevelOneDashboardStorageConfig();
+  return { ...config, objectKey: `${config.objectKey}${levelOneDashboardV3ObjectKeySuffix}` };
+}
+
+export async function loadLevelOneDashboardSnapshotV3FromS3(
+  observationScope: BackendObservationScope,
+): Promise<LevelOneDashboardSnapshotV3> {
+  return loadGlobalMetricsSnapshotFromS3WithDependencies(observationScope, {
+    s3Client: getGlobalMetricsS3Client(),
+    getGlobalMetricsStorageConfigFn: getLevelOneDashboardV3StorageConfig,
+    parseGlobalMetricsSnapshotJsonFn: parseLevelOneDashboardSnapshotV3Json,
+  });
+}
+
+export async function writeLevelOneDashboardSnapshotV3ToS3(
+  observationScope: BackendObservationScope,
+  snapshot: LevelOneDashboardSnapshotV3,
+): Promise<ConditionalSnapshotWriteResult<LevelOneDashboardSnapshotV3>> {
+  return writeConditionalSnapshotToS3(observationScope, getLevelOneDashboardV3StorageConfig(), {
+    parse: parseLevelOneDashboardSnapshotV3Json,
     conflictAction: "level_one_dashboard_snapshot_write_conflict",
     project: (previous) => previous !== null && Date.parse(previous.generatedAtUtc) >= Date.parse(snapshot.generatedAtUtc)
       ? previous

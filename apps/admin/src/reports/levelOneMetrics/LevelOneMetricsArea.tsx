@@ -5,6 +5,7 @@ import { analyticsFilterFieldsByArea, defaultSiteVisitorFilterState } from "../.
 import { areStringListsEqual } from "../../filters/analyticsFiltersUrl";
 import { DefaultFirstLaunchFunnelSection } from "../firstLaunchFunnel/DefaultFirstLaunchFunnelSection";
 import { FirstLaunchFunnelSection } from "../firstLaunchFunnel/FirstLaunchFunnelSection";
+import { firstLaunchFunnelTitle } from "../firstLaunchFunnel/firstLaunchFunnelTitle";
 import { WhoPaidUsSection } from "../whoPaidUs/WhoPaidUsSection";
 import { WhoStudiedSection } from "../whoStudied/WhoStudiedSection";
 import { WhoOpenedTheAppSection } from "../whoOpenedTheApp/WhoOpenedTheAppSection";
@@ -45,7 +46,7 @@ export function LevelOneMetricsArea(
       selectionState={selectionState}
       filterBar={{
         ...filterBar,
-        dateRangeExplanation: "Counts the selected UTC calendar days, both ends included. First launch selects people by their first launch date and follows them for seven days, including after the range ends.",
+        dateRangeExplanation: `Counts the selected UTC calendar days, both ends included. The ${firstLaunchFunnelTitle} selects people by their first launch date and follows them for seven days, including after the range ends.`,
       }}
       groupByPeriods={reportPeriods}
       onNavigate={props.onNavigate}

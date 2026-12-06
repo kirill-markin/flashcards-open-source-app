@@ -30,6 +30,7 @@ import {
   getPaymentSeriesTotal,
   parseWhoPaidUsReport,
   type PaymentSeries,
+  type WhoPaidUsReport,
 } from "../levelOneReports/whoPaidUs";
 import {
   buildPublicStoreCoverageSql,
@@ -98,6 +99,10 @@ export type LevelOneDashboardReportInputsV2 = LevelOneDashboardReportInputs<Stor
   whoPaidUs: ReadonlyArray<PayingAccountsBucket>;
 }>;
 
+export type LevelOneDashboardReportInputsV3 = LevelOneDashboardReportInputs<StoreInputCount> & Readonly<{
+  whoPaidUs: WhoPaidUsReport["buckets"];
+}>;
+
 type VersionReportResult<Report> =
   | Readonly<{ status: "loaded"; report: Report }>
   | Readonly<{ status: "failed"; error: unknown }>;
@@ -105,25 +110,32 @@ type VersionReportResult<Report> =
 type LevelOneDashboardReports = Readonly<{
   v1: VersionReportResult<LevelOneDashboardReportInputsV1>;
   v2: VersionReportResult<LevelOneDashboardReportInputsV2>;
+  v3: VersionReportResult<LevelOneDashboardReportInputsV3>;
 }>;
+
+const reportSavepoints = {
+  "subscription-events": "level_one_subscription_events",
+  v1: "level_one_legacy",
+  v2: "level_one_payers",
+} as const;
 
 export class LevelOneDashboardSavepointError extends AggregateError {
   constructor(
-    readonly version: "v1" | "v2",
+    readonly report: keyof typeof reportSavepoints,
     readonly command: "rollback" | "release",
     queryError: unknown,
     cleanupError: unknown,
   ) {
-    super([queryError, cleanupError], `Level 1 dashboard ${version} savepoint ${command} failed.`);
+    super([queryError, cleanupError], `Level 1 dashboard ${report} savepoint ${command} failed.`);
   }
 }
 
 async function readVersionReport<Report>(
   executor: Pick<pg.PoolClient, "query">,
-  version: "v1" | "v2",
+  report: keyof typeof reportSavepoints,
   read: () => Promise<Report>,
 ): Promise<VersionReportResult<Report>> {
-  const savepoint = version === "v1" ? "level_one_legacy" : "level_one_payers";
+  const savepoint = reportSavepoints[report];
   await executor.query(`SAVEPOINT ${savepoint}`);
   let result: VersionReportResult<Report>;
   try {
@@ -132,7 +144,7 @@ async function readVersionReport<Report>(
     try {
       await executor.query(`ROLLBACK TO SAVEPOINT ${savepoint}`);
     } catch (rollbackError) {
-      throw new LevelOneDashboardSavepointError(version, "rollback", error, rollbackError);
+      throw new LevelOneDashboardSavepointError(report, "rollback", error, rollbackError);
     }
     result = { status: "failed", error };
   }
@@ -140,7 +152,7 @@ async function readVersionReport<Report>(
     await executor.query(`RELEASE SAVEPOINT ${savepoint}`);
   } catch (error) {
     if (result.status === "loaded") throw error;
-    throw new LevelOneDashboardSavepointError(version, "release", result.error, error);
+    throw new LevelOneDashboardSavepointError(report, "release", result.error, error);
   }
   return result;
 }
@@ -153,13 +165,10 @@ function buildInputCount(value: number | null, provisional: boolean): ReportInpu
 
 async function loadLegacyReport(
   executor: Pick<pg.PoolClient, "query">,
-  runStatements: (statements: ReadonlyArray<string>) => Promise<ReportQueryResponse>,
+  payments: WhoPaidUsReport,
   report: LevelOneDashboardReportInputs<StoreInputCount>,
 ): Promise<LevelOneDashboardReportInputsV1> {
   const { range, period, today } = report;
-  const payments = parseWhoPaidUsReport(
-    await runStatements(buildWhoPaidUsStatements(range, period, reviewEventPlatforms)), period, reviewEventPlatforms,
-  );
   const stripeCoveredBuckets = new Set(payments.buckets
     .filter(({ bucket, providers }) => bucket.to < today && providers.stripe.complete)
     .map(({ bucket }) => bucket.key));
@@ -323,12 +332,20 @@ export async function loadLevelOneDashboardReportInputsInExecutor(
       };
     }),
   };
-  const v1 = await readVersionReport(executor, "v1", () => loadLegacyReport(executor, runStatements, report));
+  const payments = await readVersionReport(executor, "subscription-events", async () => parseWhoPaidUsReport(
+    await runStatements(buildWhoPaidUsStatements(validatedRange, period, reviewEventPlatforms)), period, reviewEventPlatforms,
+  ));
+  const v1 = payments.status === "failed"
+    ? payments
+    : await readVersionReport(executor, "v1", () => loadLegacyReport(executor, payments.report, report));
   const v2 = await readVersionReport(executor, "v2", async (): Promise<LevelOneDashboardReportInputsV2> => {
     const { rows } = await executor.query<AdminQueryRow>(buildPayingAccountsSql(validatedRange, period, reviewEventPlatforms));
     return { ...report, whoPaidUs: parsePayingAccountsBuckets({ rows }) };
   });
-  return { v1, v2 };
+  const v3: VersionReportResult<LevelOneDashboardReportInputsV3> = payments.status === "failed"
+    ? payments
+    : { status: "loaded", report: { ...report, whoPaidUs: payments.report.buckets } };
+  return { v1, v2, v3 };
 }
 
 export async function loadLevelOneDashboardReportInputs(
