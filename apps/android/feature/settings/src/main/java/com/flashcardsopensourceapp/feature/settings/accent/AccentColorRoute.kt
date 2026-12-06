@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -118,7 +119,7 @@ fun AccentColorRoute(
                         )
                 ) {
                     ListItem(
-                        headlineContent = { Text(stringResource(preset.label)) },
+                        content = { Text(stringResource(preset.label)) },
                         supportingContent = { Text(preset.color) },
                         leadingContent = { AccentSwatch(color = preset.color) },
                         trailingContent = {
@@ -139,7 +140,7 @@ fun AccentColorRoute(
                         )
                 ) {
                     ListItem(
-                        headlineContent = { Text(stringResource(R.string.settings_accent_custom)) },
+                        content = { Text(stringResource(R.string.settings_accent_custom)) },
                         supportingContent = if (selected) {
                             { Text(effectiveColor) }
                         } else {
@@ -233,9 +234,11 @@ private fun CustomAccentColorDialog(
                 channels.forEach { (label, shift, tag) ->
                     val channel = (rgb shr shift) and 255
                     val channelLabel = stringResource(label)
+                    val sliderState = rememberSliderState(value = channel.toFloat(), steps = 254, trackRange = 0f..255f)
+                    sliderState.value = channel.toFloat()
                     Text(stringResource(R.string.settings_accent_channel_value, channelLabel, channel))
                     Slider(
-                        value = channel.toFloat(),
+                        state = sliderState,
                         onValueChange = { value ->
                             val updatedRgb = (rgb and (255 shl shift).inv()) or
                                 (value.roundToInt() shl shift)
@@ -244,8 +247,6 @@ private fun CustomAccentColorDialog(
                             onSelectColor(updatedHex)
                         },
                         enabled = isEnabled,
-                        valueRange = 0f..255f,
-                        steps = 254,
                         modifier = Modifier.testTag("settings.accent." + tag)
                             .semantics { contentDescription = channelLabel }
                     )

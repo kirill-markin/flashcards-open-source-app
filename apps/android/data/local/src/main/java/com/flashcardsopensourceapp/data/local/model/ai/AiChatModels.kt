@@ -71,7 +71,9 @@ data class OwnOpenAiKeySettings(
     val isEnabled: Boolean,
     /** Empty until [storageStatus] leaves [OwnOpenAiKeyStorageStatus.NOT_LOADED]. */
     val apiKey: String,
-    val storageStatus: OwnOpenAiKeyStorageStatus
+    val storageStatus: OwnOpenAiKeyStorageStatus,
+    /** Changes when the stored key is cleared or becomes unreadable. */
+    val storageGeneration: Long = 0L
 ) {
     override fun toString(): String {
         return "OwnOpenAiKeySettings(isEnabled=$isEnabled, apiKey=${redactedOwnOpenAiKey(apiKey = apiKey)}, " +

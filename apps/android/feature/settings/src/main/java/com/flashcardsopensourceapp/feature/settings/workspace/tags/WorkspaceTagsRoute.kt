@@ -117,7 +117,7 @@ fun WorkspaceTagsRoute(
                             .testTag(tag = workspaceTagRowTag(tag = tagSummary.tag))
                     ) {
                         ListItem(
-                            headlineContent = {
+                            content = {
                                 Text(tagSummary.tag)
                             },
                             supportingContent = {
@@ -140,7 +140,7 @@ fun WorkspaceTagsRoute(
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     ListItem(
-                        headlineContent = {
+                        content = {
                             Text(stringResource(R.string.settings_workspace_tags_total_cards_title))
                         },
                         supportingContent = {

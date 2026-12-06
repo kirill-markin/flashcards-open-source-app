@@ -17,6 +17,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
@@ -176,7 +177,7 @@ fun SpreadsheetImportRoute(
             }
             item {
                 ListItem(
-                    headlineContent = { Text(stringResource(R.string.cards_tags_title)) },
+                    content = { Text(stringResource(R.string.cards_tags_title)) },
                     supportingContent = {
                         Text(
                             if (state.selectedTags.isEmpty()) {

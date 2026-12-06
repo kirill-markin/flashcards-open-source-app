@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +18,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Sort
@@ -39,9 +40,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SearchBar
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalResources
@@ -63,6 +66,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -306,59 +310,54 @@ private fun CatalogAiDeckRow(isOpeningAi: Boolean, onClick: () -> Unit) {
                 }
             }
         },
-        headlineContent = { Text(stringResource(id = R.string.catalog_create_deck_with_ai)) },
+        content = { Text(stringResource(id = R.string.catalog_create_deck_with_ai)) },
         modifier = Modifier
             .clickable(enabled = !isOpeningAi, role = Role.Button, onClick = onClick)
             .testTag(catalogAiDeckRowTag)
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CatalogSearchField(
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
-    // Filters the list below in place, so the bar never expands into its own results view.
-    SearchBar(
-        inputField = {
-            SearchBarDefaults.InputField(
-                query = searchQuery,
-                onQueryChange = onSearchQueryChange,
-                onSearch = {
-                    keyboardController?.hide()
-                },
-                expanded = false,
-                onExpandedChange = {},
-                placeholder = {
-                    Text(stringResource(id = R.string.catalog_search_placeholder))
-                },
-                leadingIcon = {
-                    Icon(imageVector = Icons.Outlined.Search, contentDescription = null)
-                },
-                trailingIcon = if (searchQuery.isEmpty()) {
-                    null
-                } else {
-                    {
-                        IconButton(onClick = { onSearchQueryChange("") }) {
-                            Icon(
-                                imageVector = Icons.Outlined.Close,
-                                contentDescription = stringResource(id = R.string.catalog_clear_search_content_description)
-                            )
-                        }
-                    }
-                },
-                modifier = Modifier.testTag(catalogSearchFieldTag)
-            )
+    val containerColor = SearchBarDefaults.colors().containerColor
+    val searchLabel = stringResource(id = R.string.catalog_search_placeholder)
+    TextField(
+        value = searchQuery,
+        onValueChange = onSearchQueryChange,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
+        placeholder = { Text(searchLabel) },
+        leadingIcon = { Icon(imageVector = Icons.Outlined.Search, contentDescription = null) },
+        trailingIcon = if (searchQuery.isEmpty()) {
+            null
+        } else {
+            {
+                IconButton(onClick = { onSearchQueryChange("") }) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = stringResource(id = R.string.catalog_clear_search_content_description)
+                    )
+                }
+            }
         },
-        expanded = false,
-        onExpandedChange = {},
-        windowInsets = WindowInsets(0, 0, 0, 0),
+        shape = SearchBarDefaults.inputFieldShape,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = containerColor,
+            unfocusedContainerColor = containerColor,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent
+        ),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-    ) {}
+            .testTag(catalogSearchFieldTag)
+            .semantics { contentDescription = searchLabel }
+    )
 }
 
 @Composable
@@ -526,7 +525,7 @@ private fun CatalogDeckRow(
                 )
             }
         },
-        headlineContent = {
+        content = {
             Text(deck.title)
         },
         supportingContent = {

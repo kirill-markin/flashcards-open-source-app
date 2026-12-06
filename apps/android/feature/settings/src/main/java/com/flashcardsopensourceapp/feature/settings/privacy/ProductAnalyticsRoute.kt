@@ -49,7 +49,7 @@ fun ProductAnalyticsRoute(
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     ListItem(
-                        headlineContent = {
+                        content = {
                             Text(stringResource(R.string.settings_product_analytics_toggle_title))
                         },
                         supportingContent = {

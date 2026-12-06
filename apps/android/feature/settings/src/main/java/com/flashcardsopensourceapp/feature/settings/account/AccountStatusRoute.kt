@@ -91,7 +91,7 @@ fun AccountStatusRoute(
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     ListItem(
-                        headlineContent = {
+                        content = {
                             Text(stringResource(R.string.settings_account_status_cloud_status_label))
                         },
                         supportingContent = {

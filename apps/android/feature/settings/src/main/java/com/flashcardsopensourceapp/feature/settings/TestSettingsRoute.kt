@@ -101,7 +101,7 @@ fun TestSettingsRoute(
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     ListItem(
-                        headlineContent = {
+                        content = {
                             Text(stringResource(R.string.settings_test_animations_title))
                         },
                         supportingContent = {
@@ -123,7 +123,7 @@ fun TestSettingsRoute(
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     ListItem(
-                        headlineContent = {
+                        content = {
                             Text(stringResource(R.string.settings_test_technical_error_title))
                         },
                         supportingContent = {
@@ -145,7 +145,7 @@ fun TestSettingsRoute(
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     ListItem(
-                        headlineContent = {
+                        content = {
                             Text(stringResource(R.string.settings_test_notification_diagnostics_title))
                         },
                         supportingContent = {
@@ -167,7 +167,7 @@ fun TestSettingsRoute(
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     ListItem(
-                        headlineContent = {
+                        content = {
                             Text(stringResource(R.string.settings_test_local_sync_diagnostics_title))
                         },
                         supportingContent = {
@@ -204,7 +204,7 @@ fun TestSettingsRoute(
             ) { preview ->
                 Card(modifier = Modifier.fillMaxWidth()) {
                     ListItem(
-                        headlineContent = {
+                        content = {
                             Text(
                                 text = preview.variant?.let { variant -> "${preview.promptId.wireValue} ($variant)" }
                                     ?: preview.promptId.wireValue
@@ -223,7 +223,7 @@ fun TestSettingsRoute(
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     ListItem(
-                        headlineContent = {
+                        content = {
                             Text(stringResource(R.string.settings_test_review_prompts_reset))
                         },
                         leadingContent = {

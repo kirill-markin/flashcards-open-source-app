@@ -112,6 +112,8 @@ class LocalCloudAccountRepositoryLinkedWorkspaceTransitionTest {
                 apiBaseUrl: String, authorizationHeader: String, workspaceId: String, fileName: String,
                 packageBytes: ByteArray, lastModifiedByReplicaId: String, options: WorkspacePackageImportConfirmOptions
             ): WorkspacePackageImportConfirmResult {
+                // Complete pre-import refresh jobs before the test starts tracking post-import retries.
+                environment.awaitGuideRefreshes()
                 confirmationCalls++
                 rejectGuideDebtInsert()
                 return confirmation

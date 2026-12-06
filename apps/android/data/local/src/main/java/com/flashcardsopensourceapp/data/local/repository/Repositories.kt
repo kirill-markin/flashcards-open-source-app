@@ -413,7 +413,7 @@ interface AiChatRepository {
     /** True while chat and dictation requests carry the person's own OpenAI key. */
     fun isOwnOpenAiKeyActive(): Boolean
     fun updateOwnOpenAiKeyEnabled(isEnabled: Boolean)
-    fun updateOwnOpenAiKey(apiKey: String)
+    fun updateOwnOpenAiKey(apiKey: String, storageGeneration: Long)
     suspend fun loadAiUsage(workspaceId: String?): AiUsageStatus
     fun makeExplicitSessionId(): String
     suspend fun prepareSessionForAi(workspaceId: String?): AiChatPreparedRemoteSession

@@ -555,7 +555,7 @@ fun ReviewRoute(
     val showsCardAdditionGuide = firstCardAdditionOnboardingCompleted == false &&
         uiState.preparedCurrentCard == null && uiState.emptyState != null && !isEmptyFilterPending &&
         workspaceId != null && uiState.sessionWorkspaceId == workspaceId
-    val cardAdditionGuideClearance = if (showsCardAdditionGuide && uiState.emptyState?.allCardsDueCount == 0) 56.dp else 0.dp
+    val cardAdditionGuideClearance = if (showsCardAdditionGuide && uiState.emptyState.allCardsDueCount == 0) 56.dp else 0.dp
 
     Scaffold(
         topBar = {

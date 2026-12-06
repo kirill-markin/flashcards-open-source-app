@@ -42,7 +42,7 @@ jobs:
         run: |
           "${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" \
             "platform-tools" \
-            "platforms;android-37.0" \
+            "platforms;android-37.1" \
             "build-tools;37.0.0" \
             "ndk;28.2.13676358"
 
@@ -139,7 +139,7 @@ jobs:
           android --sdk="${ANDROID_SDK_ROOT}" sdk install \
             "platform-tools" \
             "emulator" \
-            "platforms/android-37.0" \
+            "platforms/android-37.1" \
             "build-tools/37.0.0" \
             "system-images/android-37.0/google_apis/x86_64"
 

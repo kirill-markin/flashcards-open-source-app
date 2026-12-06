@@ -41,7 +41,7 @@ internal fun AttachmentSheet(
         ) {
             item {
                 ListItem(
-                    headlineContent = {
+                    content = {
                         Text(stringResource(id = R.string.ai_attachment_take_photo))
                     },
                     leadingContent = {
@@ -67,7 +67,7 @@ internal fun AttachmentSheet(
 
             item {
                 ListItem(
-                    headlineContent = {
+                    content = {
                         Text(stringResource(id = R.string.ai_attachment_choose_photo))
                     },
                     leadingContent = {
@@ -93,7 +93,7 @@ internal fun AttachmentSheet(
 
             item {
                 ListItem(
-                    headlineContent = {
+                    content = {
                         Text(stringResource(id = R.string.ai_attachment_choose_file))
                     },
                     leadingContent = {

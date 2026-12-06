@@ -29,7 +29,7 @@ import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -288,7 +288,7 @@ fun CurrentWorkspaceRoute(
                 item {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         ListItem(
-                            headlineContent = {
+                            content = {
                                 Text(stringResource(R.string.ai_chat_instructions_title))
                             },
                             leadingContent = {
@@ -403,7 +403,8 @@ private fun CurrentWorkspaceChangeSheet(
     var isNameStepVisible by rememberSaveable { mutableStateOf(false) }
     var newWorkspaceName by rememberSaveable { mutableStateOf("") }
     val isSwitching: Boolean by rememberUpdatedState(newValue = uiState.isSwitching)
-    val sheetState: SheetState = rememberModalBottomSheetState(
+    val sheetState: SheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
         confirmValueChange = { nextValue: SheetValue ->
             nextValue != SheetValue.Hidden || isSwitching.not()
         }
@@ -561,7 +562,7 @@ private fun CurrentWorkspaceChangeSheet(
                                         )
                                     ) {
                                         ListItem(
-                                            headlineContent = {
+                                            content = {
                                                 Text(
                                                     text = if (workspace.isSelected) {
                                                         stringResource(

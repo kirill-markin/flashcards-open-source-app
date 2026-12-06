@@ -2,6 +2,8 @@ package com.flashcardsopensourceapp.app
 
 import android.app.Application
 import android.os.Build
+import androidx.compose.material3.ComposeMaterial3Flags
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -164,7 +166,10 @@ class FlashcardsApplication : Application(), Configuration.Provider {
 
     private var appGraphHolder: AppGraph? = null
 
+    @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate() {
+        // Keep the partial anchor only when the sheet is tall enough to expand further.
+        ComposeMaterial3Flags.isBottomSheetPartiallyExpandedDeterministicEnabled = false
         super.onCreate()
         observabilityStartup = startAndroidObservability(application = this)
         publishAppGraph(appGraph = createAppGraph())
