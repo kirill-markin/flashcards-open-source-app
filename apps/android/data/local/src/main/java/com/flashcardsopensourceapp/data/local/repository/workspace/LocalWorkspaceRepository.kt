@@ -43,11 +43,13 @@ import com.flashcardsopensourceapp.data.local.repository.cards.toCardSummary
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.observeCurrentWorkspace
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.requireCurrentWorkspace
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.runLocalOutboxMutationTransaction
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
 private const val localSyncDiagnosticsProblemLimit: Int = 5
@@ -147,10 +149,9 @@ class LocalWorkspaceRepository(
                 card.workspaceId == workspace.workspaceId && card.deletedAtMillis == null
             }
             val nowMillis: Long = System.currentTimeMillis()
-            val tagsSummary: WorkspaceTagsSummary = makeWorkspaceTagsSummary(
-                cards = currentWorkspaceCards,
-                workspaceId = workspace.workspaceId
-            )
+            val tagsCount: Int = currentWorkspaceCards.flatMapTo(destination = hashSetOf<String>()) { card ->
+                card.tags
+            }.size
 
             WorkspaceOverviewSummary(
                 workspaceId = workspace.workspaceId,
@@ -159,7 +160,7 @@ class LocalWorkspaceRepository(
                 deckCount = decks.count { deck ->
                     deck.workspaceId == workspace.workspaceId && deck.deletedAtMillis == null
                 },
-                tagsCount = tagsSummary.tags.size,
+                tagsCount = tagsCount,
                 dueCount = currentWorkspaceCards.count { card ->
                     isCardDue(card = card, nowMillis = nowMillis)
                 },
@@ -170,7 +171,7 @@ class LocalWorkspaceRepository(
                     isReviewedCard(card)
                 }
             )
-        }
+        }.flowOn(Dispatchers.Default)
     }
 
     override fun observeWorkspaceSchedulerSettings(): Flow<WorkspaceSchedulerSettings?> {
@@ -211,7 +212,7 @@ class LocalWorkspaceRepository(
                 },
                 workspaceId = workspace.workspaceId
             )
-        }
+        }.flowOn(Dispatchers.Default)
     }
 
     override fun observeDeviceDiagnostics(): Flow<DeviceDiagnosticsSummary?> {
