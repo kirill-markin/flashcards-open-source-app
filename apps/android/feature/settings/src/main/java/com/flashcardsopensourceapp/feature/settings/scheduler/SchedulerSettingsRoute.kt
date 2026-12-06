@@ -149,7 +149,7 @@ fun SchedulerSettingsRoute(
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     ListItem(
-                        headlineContent = {
+                        content = {
                             Text(stringResource(R.string.settings_scheduler_enable_fuzz_title))
                         },
                         supportingContent = {

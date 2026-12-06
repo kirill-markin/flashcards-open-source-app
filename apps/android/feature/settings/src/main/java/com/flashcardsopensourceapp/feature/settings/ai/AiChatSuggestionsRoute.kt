@@ -47,7 +47,7 @@ fun AiChatSuggestionsRoute(
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     ListItem(
-                        headlineContent = {
+                        content = {
                             Text(stringResource(R.string.settings_ai_chat_suggestions_toggle_title))
                         },
                         supportingContent = {

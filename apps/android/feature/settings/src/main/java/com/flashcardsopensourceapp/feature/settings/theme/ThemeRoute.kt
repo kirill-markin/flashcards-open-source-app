@@ -85,7 +85,7 @@ fun ThemeRoute(
                         )
                 ) {
                     ListItem(
-                        headlineContent = { Text(stringResource(themeChoiceLabel(theme = theme))) },
+                        content = { Text(stringResource(themeChoiceLabel(theme = theme))) },
                         trailingContent = {
                             RadioButton(selected = selected, onClick = null, enabled = isEnabled)
                         }

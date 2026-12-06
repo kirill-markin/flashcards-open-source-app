@@ -655,7 +655,7 @@ class LocalReviewRepository(
     }
 
     override fun observeReviewTimelineInvalidations(): Flow<Unit> {
-        return database.invalidationTracker.createFlow("cards", "card_tags", "tags", "decks").map { Unit }
+        return database.invalidationTracker.createFlow("cards", "card_tags", "tags", "decks").map { }
     }
 
     override suspend fun loadReviewTimelinePage(

@@ -441,7 +441,7 @@ internal suspend fun preserveReferencedWorkspaceMediaAssets(
         .sorted()
     for (mediaAssetId in mediaAssetIds) {
         try {
-            loadReviewMediaAssetFile(mediaAssetId)
+            val _ = loadReviewMediaAssetFile(mediaAssetId)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {

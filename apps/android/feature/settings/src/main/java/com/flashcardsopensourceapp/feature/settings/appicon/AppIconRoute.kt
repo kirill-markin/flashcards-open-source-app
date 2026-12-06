@@ -74,7 +74,7 @@ fun AppIconRoute(
                         )
                 ) {
                     ListItem(
-                        headlineContent = { Text(stringResource(appIconLabel(appIcon = appIcon))) },
+                        content = { Text(stringResource(appIconLabel(appIcon = appIcon))) },
                         trailingContent = {
                             RadioButton(selected = selected, onClick = null)
                         }

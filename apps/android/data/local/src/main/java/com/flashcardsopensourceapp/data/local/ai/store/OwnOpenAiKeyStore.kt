@@ -12,12 +12,12 @@ import com.flashcardsopensourceapp.data.local.model.ai.hasActiveOwnOpenAiKey
 import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.ProviderException
-import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -47,11 +47,10 @@ class OwnOpenAiKeyStore(
         ownOpenAiKeySwitchPreferencesName,
         Context.MODE_PRIVATE
     )
+    private val switchLock = Any()
     private val encryptedStorageMutex = Mutex()
     /** Guarded by [encryptedStorageMutex]. */
     private var encryptedPreferences: SharedPreferences? = null
-    /** Bumped by [clear], so a key write queued before it never lands after it. */
-    private val clearGeneration = AtomicLong(0L)
     private val settingsState = MutableStateFlow(
         value = OwnOpenAiKeySettings(
             isEnabled = switchPreferences.getBoolean(ownOpenAiKeyEnabledKey, false),
@@ -84,31 +83,37 @@ class OwnOpenAiKeyStore(
     }
 
     fun updateEnabled(isEnabled: Boolean) {
-        switchPreferences.edit {
-            putBoolean(ownOpenAiKeyEnabledKey, isEnabled)
-        }
-        settingsState.update { settings ->
-            settings.copy(isEnabled = isEnabled)
+        synchronized(switchLock) {
+            switchPreferences.edit {
+                putBoolean(ownOpenAiKeyEnabledKey, isEnabled)
+            }
+            settingsState.update { settings ->
+                settings.copy(isEnabled = isEnabled)
+            }
         }
         loadApiKeyInBackgroundIfNeeded()
     }
 
     /** Shows the new key at once and writes the encrypted file in the background. */
-    fun updateApiKey(apiKey: String) {
+    fun updateApiKey(apiKey: String, storageGeneration: Long) {
         val headerSafeApiKey = headerSafeOwnOpenAiKey(apiKey = apiKey)
-        settingsState.update { settings ->
-            settings.copy(apiKey = headerSafeApiKey)
+        val previous = settingsState.getAndUpdate { settings ->
+            if (settings.acceptsDraft(storageGeneration)) {
+                settings.copy(apiKey = headerSafeApiKey)
+            } else {
+                settings
+            }
         }
-        val generation = clearGeneration.get()
+        if (previous.acceptsDraft(storageGeneration).not()) return
         scope.launch {
             encryptedStorageMutex.withLock {
-                if (generation != clearGeneration.get()) {
+                if (settingsState.value.storageGeneration != storageGeneration) {
                     return@withLock
                 }
                 withContext(Dispatchers.IO) {
                     // The latest typed key, so writes that finish out of order still end on it.
                     val latestApiKey = settingsState.value.apiKey
-                    runEncryptedStorageOperationLocked { preferences ->
+                    runEncryptedStorageOperationLocked(storageGeneration) { preferences ->
                         val isCommitted = preferences.edit()
                             .putString(ownOpenAiKeyApiKeyKey, latestApiKey)
                             .commit()
@@ -117,7 +122,11 @@ class OwnOpenAiKeyStore(
                         }
                     } ?: return@withContext
                     settingsState.update { settings ->
-                        settings.copy(storageStatus = OwnOpenAiKeyStorageStatus.LOADED)
+                        if (settings.storageGeneration == storageGeneration) {
+                            settings.copy(storageStatus = OwnOpenAiKeyStorageStatus.LOADED)
+                        } else {
+                            settings
+                        }
                     }
                 }
             }
@@ -126,18 +135,22 @@ class OwnOpenAiKeyStore(
 
     /** Removes the switch and the key, so the next person on this install never runs on this key. */
     suspend fun clear() {
-        clearGeneration.incrementAndGet()
         encryptedStorageMutex.withLock {
             withContext(Dispatchers.IO) {
-                switchPreferences.edit(commit = true) {
-                    remove(ownOpenAiKeyEnabledKey)
+                synchronized(switchLock) {
+                    switchPreferences.edit(commit = true) {
+                        remove(ownOpenAiKeyEnabledKey)
+                    }
+                    settingsState.update { settings ->
+                        OwnOpenAiKeySettings(
+                            isEnabled = false,
+                            apiKey = "",
+                            storageStatus = OwnOpenAiKeyStorageStatus.NOT_LOADED,
+                            storageGeneration = settings.storageGeneration + 1
+                        )
+                    }
                 }
                 deleteEncryptedPreferencesLocked()
-                settingsState.value = OwnOpenAiKeySettings(
-                    isEnabled = false,
-                    apiKey = "",
-                    storageStatus = OwnOpenAiKeyStorageStatus.NOT_LOADED
-                )
             }
         }
     }
@@ -156,18 +169,23 @@ class OwnOpenAiKeyStore(
             return
         }
         encryptedStorageMutex.withLock {
-            if (needsApiKeyLoad(settings = settingsState.value).not()) {
+            val before = settingsState.value
+            if (needsApiKeyLoad(settings = before).not()) {
                 return@withLock
             }
             withContext(Dispatchers.IO) {
-                val storedApiKey = runEncryptedStorageOperationLocked { preferences ->
+                val storedApiKey = runEncryptedStorageOperationLocked(before.storageGeneration) { preferences ->
                     preferences.getString(ownOpenAiKeyApiKeyKey, null).orEmpty()
                 } ?: return@withContext
                 settingsState.update { settings ->
-                    settings.copy(
-                        apiKey = storedApiKey,
-                        storageStatus = OwnOpenAiKeyStorageStatus.LOADED
-                    )
+                    if (settings.storageGeneration == before.storageGeneration) {
+                        settings.copy(
+                            apiKey = storedApiKey,
+                            storageStatus = OwnOpenAiKeyStorageStatus.LOADED
+                        )
+                    } else {
+                        settings
+                    }
                 }
             }
         }
@@ -177,7 +195,10 @@ class OwnOpenAiKeyStore(
      * Runs [operation] on the encrypted file. Returns null when the file or its Keystore key cannot be
      * used; the file is then deleted and the key counts as absent, which the key screen reports.
      */
-    private fun <T> runEncryptedStorageOperationLocked(operation: (SharedPreferences) -> T): T? {
+    private fun <T> runEncryptedStorageOperationLocked(
+        storageGeneration: Long,
+        operation: (SharedPreferences) -> T
+    ): T? {
         val failure: Exception = try {
             return operation(encryptedPreferencesLocked())
         } catch (error: GeneralSecurityException) {
@@ -198,10 +219,15 @@ class OwnOpenAiKeyStore(
         )
         deleteEncryptedPreferencesLocked()
         settingsState.update { settings ->
-            settings.copy(
-                apiKey = "",
-                storageStatus = OwnOpenAiKeyStorageStatus.UNREADABLE
-            )
+            if (settings.storageGeneration == storageGeneration) {
+                settings.copy(
+                    apiKey = "",
+                    storageStatus = OwnOpenAiKeyStorageStatus.UNREADABLE,
+                    storageGeneration = storageGeneration + 1
+                )
+            } else {
+                settings
+            }
         }
         return null
     }
@@ -225,6 +251,10 @@ class OwnOpenAiKeyStore(
 
 private fun needsApiKeyLoad(settings: OwnOpenAiKeySettings): Boolean {
     return settings.isEnabled && settings.storageStatus == OwnOpenAiKeyStorageStatus.NOT_LOADED
+}
+
+private fun OwnOpenAiKeySettings.acceptsDraft(storageGeneration: Long): Boolean {
+    return this.storageGeneration == storageGeneration && storageStatus != OwnOpenAiKeyStorageStatus.NOT_LOADED
 }
 
 /**

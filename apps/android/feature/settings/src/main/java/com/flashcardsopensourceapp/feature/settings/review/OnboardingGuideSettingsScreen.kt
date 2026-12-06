@@ -68,7 +68,7 @@ fun OnboardingGuideSettingsScreen(
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     ListItem(
-                        headlineContent = { Text(stringResource(guide.completedResId)) },
+                        content = { Text(stringResource(guide.completedResId)) },
                         supportingContent = { Text(stringResource(guide.bodyResId)) },
                         trailingContent = {
                             if (completed == null || isSaving) {

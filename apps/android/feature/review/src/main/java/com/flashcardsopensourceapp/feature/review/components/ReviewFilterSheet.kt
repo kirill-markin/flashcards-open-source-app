@@ -15,9 +15,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,7 +64,7 @@ internal fun ReviewFilterSheet(
         )
     }
     val selectedTagKeys: Set<String> = selectedReviewTagKeys(selectedFilter = selectedFilter)
-    val sheetState = rememberModalBottomSheetState()
+    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
     val coroutineScope = rememberCoroutineScope()
 
     // All cards and decks are a single choice: it applies at once and the sheet hides with its own animation.
@@ -107,7 +108,7 @@ internal fun ReviewFilterSheet(
             if (areFilterOptionsLoaded.not()) {
                 item {
                     ListItem(
-                        headlineContent = {
+                        content = {
                             Text(stringResource(id = R.string.review_loading))
                         },
                         leadingContent = {
@@ -213,7 +214,7 @@ private fun ReviewFilterOptionRow(
     onClick: () -> Unit
 ) {
     ListItem(
-        headlineContent = {
+        content = {
             Text(title)
         },
         supportingContent = {

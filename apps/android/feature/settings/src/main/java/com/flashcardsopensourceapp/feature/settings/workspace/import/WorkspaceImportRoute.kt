@@ -337,7 +337,7 @@ private fun WorkspaceImportAdvancedOptions(
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         ListItem(
-            headlineContent = { Text(stringResource(R.string.settings_import_advanced)) },
+            content = { Text(stringResource(R.string.settings_import_advanced)) },
             trailingContent = {
                 Icon(
                     imageVector = if (isExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
@@ -476,7 +476,7 @@ private fun ToggleListItem(
     onCheckedChange: (Boolean) -> Unit
 ) {
     ListItem(
-        headlineContent = {
+        content = {
             Text(title)
         },
         supportingContent = {
@@ -502,7 +502,7 @@ private fun MetadataListItem(
     value: String
 ) {
     ListItem(
-        headlineContent = {
+        content = {
             Text(label)
         },
         supportingContent = {

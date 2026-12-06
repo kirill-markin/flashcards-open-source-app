@@ -154,7 +154,9 @@ class LocalCloudAccountRepositoryLinkedCredentialRecoveryTest {
             )
         }
         withTimeout(5_000) { refreshEntered.await() }
-        val guideAccount = requireNotNull(preferences.firstCardAdditionAccount(recoveryState.apiBaseUrl, "user-1"))
+        val guideAccount = requireNotNull(
+            preferences.firstCardAdditionAccount(preferences.currentServerConfiguration().apiBaseUrl, "user-1")
+        )
         assertNull(preferences.loadCloudCredentialRecoveryState())
         assertNull(environment.database.outboxDao().loadCardAdditionGuideRefresh(guideAccount.refreshKey))
         assertEquals(true, preferences.hasPendingFirstCardAdditionRefresh(guideAccount))

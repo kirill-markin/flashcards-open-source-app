@@ -16,6 +16,7 @@ import com.flashcardsopensourceapp.app.MainHostActivity
 import com.flashcardsopensourceapp.app.navigation.SettingsDestination
 import com.flashcardsopensourceapp.app.support.AppStateResetRule
 import com.flashcardsopensourceapp.data.local.ai.store.OwnOpenAiKeyStore
+import com.flashcardsopensourceapp.data.local.model.ai.OwnOpenAiKeyStorageStatus
 import com.flashcardsopensourceapp.feature.settings.settingsOwnOpenAiKeyFieldTag
 import com.flashcardsopensourceapp.feature.settings.settingsOwnOpenAiKeyRowTag
 import com.flashcardsopensourceapp.feature.settings.settingsOwnOpenAiKeyToggleTag
@@ -65,13 +66,21 @@ class OwnOpenAiKeySmokeTest {
                     OwnOpenAiKeyStore(context = application, scope = scope).activeApiKeyOrNull() == testKey
                 }
             }
+            val repository = application.appGraph.aiChatRepository
+            val staleGeneration = repository.currentOwnOpenAiKeySettings().storageGeneration
             runBlocking { application.appGraph.cloudAccountRepository.logout() }
+            assertFalse(repository.currentOwnOpenAiKeySettings().isEnabled)
+            repository.updateOwnOpenAiKeyEnabled(isEnabled = true)
+            composeRule.waitUntil(timeoutMillis = 10_000L) {
+                repository.currentOwnOpenAiKeySettings().storageStatus == OwnOpenAiKeyStorageStatus.LOADED
+            }
+            repository.updateOwnOpenAiKey(apiKey = testKey, storageGeneration = staleGeneration)
+            assertEquals("", repository.currentOwnOpenAiKeySettings().apiKey)
             val clearedStore = OwnOpenAiKeyStore(context = application, scope = scope)
-            assertFalse(clearedStore.observeSettings().value.isEnabled)
             assertNull(runBlocking { clearedStore.activeApiKeyOrNull() })
-            clearedStore.updateEnabled(isEnabled = true)
-            assertNull(runBlocking { clearedStore.activeApiKeyOrNull() })
+            assertEquals(OwnOpenAiKeyStorageStatus.LOADED, clearedStore.observeSettings().value.storageStatus)
             assertEquals("", clearedStore.observeSettings().value.apiKey)
+            repository.updateOwnOpenAiKeyEnabled(isEnabled = false)
             runBlocking { clearedStore.clear() }
         } finally {
             scope.cancel()

@@ -305,7 +305,18 @@ extension LiveSmokeTestCase {
 
     @MainActor
     func softwareKeyboardIsVisible() -> Bool {
-        self.app.keyboards.firstMatch.exists
+        let keyboard = self.app.keyboards.firstMatch
+        // XCTest can retain the keyboard and its keys below the window after dismissal.
+        return keyboard.exists && !keyboard.frame.intersection(self.app.frame).isEmpty
+    }
+
+    @MainActor
+    func waitForSoftwareKeyboardVisibility(_ isVisible: Bool, timeout: TimeInterval) -> Bool {
+        let expectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in self.softwareKeyboardIsVisible() == isVisible },
+            object: nil
+        )
+        return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
     }
 
     @MainActor
