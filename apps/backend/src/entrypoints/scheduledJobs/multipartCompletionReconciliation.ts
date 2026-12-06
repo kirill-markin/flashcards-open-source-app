@@ -224,7 +224,7 @@ type MultipartCompletionScheduledWorkloadInput = Readonly<{
  * One bounded run: failure reports first, then completion reconciliation. A failure is captured with
  * its partial results and rethrown.
  */
-async function runMultipartCompletionScheduledWorkloads(
+export async function runMultipartCompletionScheduledWorkloads(
   input: MultipartCompletionScheduledWorkloadInput,
 ): Promise<MultipartCompletionReconciliationBatchResult> {
   let failureReportResult: MultipartCompletionFailureReportBatchResult | null =
