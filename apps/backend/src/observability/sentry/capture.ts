@@ -62,7 +62,8 @@ function captureBackendWarningImpl(
   fingerprint: BackendWarningFingerprint,
 ): void {
   writeCloudWatchRecord(event, "warning");
-  Sentry.withScope((scope) => {
+  const isQuotaAlert = event.action === "browser_guest_chat_shared_daily_limit_reached";
+  const capture = (): void => Sentry.withScope((scope) => {
     setSentryScope(scope, event.scope);
     scope.setContext(
       "backend.details",
@@ -71,8 +72,32 @@ function captureBackendWarningImpl(
     scope.setTag(manualBackendWarningCaptureTagName, manualBackendCaptureTagValue);
     scope.setTag(backendActionTagName, event.action);
     scope.setFingerprint([...fingerprint]);
+    if (isQuotaAlert) {
+      // Keep the aggregate alert independent of the request that encountered the cap.
+      scope.addEventProcessor((captured) => ({
+        ...captured,
+        breadcrumbs: undefined,
+        user: undefined,
+        request: undefined,
+        extra: undefined,
+        contexts: {
+          backend: captured.contexts?.backend,
+          "backend.details": captured.contexts?.["backend.details"],
+        },
+        tags: {
+          "backend.service": event.scope.service,
+          [manualBackendWarningCaptureTagName]: manualBackendCaptureTagValue,
+          [backendActionTagName]: event.action,
+        },
+      }));
+    }
     Sentry.captureMessage(event.action, "warning");
   });
+  if (isQuotaAlert) {
+    Sentry.startNewTrace(capture);
+    return;
+  }
+  capture();
 }
 
 export function captureBackendWarning(event: BackendWarningEvent): void {

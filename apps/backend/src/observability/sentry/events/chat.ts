@@ -507,6 +507,9 @@ export type ChatBreadcrumbEvent =
   | EventByAction<"generated_card_image_provider_complete", GeneratedCardImageProviderDetails>;
 
 export type ChatWarningEvent =
+  | (EventByAction<"browser_guest_chat_shared_daily_limit_reached", Readonly<{ resetsAt: string }>> & Readonly<{
+    message: string;
+  }>)
   | (EventByAction<"chat_live_backlog_failed", ChatLiveLifecycleDetails> & Readonly<{ message: string }>)
   | (EventByAction<"chat_live_write_failed", ChatLiveLifecycleDetails> & Readonly<{ message: string }>)
   | (EventByAction<"chat_worker_terminal_state_persisted", ChatWorkerTerminalStateDetails> & Readonly<{ message: string }>)
