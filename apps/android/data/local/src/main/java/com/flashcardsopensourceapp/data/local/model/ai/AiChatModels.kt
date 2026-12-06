@@ -104,7 +104,7 @@ data class AiUsageStatus(
     /** When this month's allowance renews. */
     val monthEndsAtMillis: Long,
     /** Null when no monthly AI cap is enforced, never a limit of zero. */
-    val remainingMessages: Int?,
+    val remainingMessages: Long?,
     val ownKeyMessages: Int,
     val premiumAiMonthlyMessages: Int?
 )

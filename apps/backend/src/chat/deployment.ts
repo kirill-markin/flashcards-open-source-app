@@ -1,31 +1,8 @@
-import { isStandaloneDeployment } from "../deployment/standalone";
+import { isStandaloneDeployment, readStandaloneAccountAiMonthlyMessages } from "../deployment/standalone";
 import { HttpError } from "../shared/errors";
 
 export function readChatDeploymentMode(): "aws" | "standalone" {
   return isStandaloneDeployment() ? "standalone" : "aws";
-}
-
-/** Each person's monthly platform-key chat turns when the operator sets no other bound. */
-export const STANDALONE_AI_MONTHLY_MESSAGES_DEFAULT = 100;
-export const STANDALONE_AI_MONTHLY_MESSAGES_MAXIMUM = 100_000;
-
-/**
- * The operator-funded allowance of a standalone deployment: every person gets the same explicit,
- * bounded number of chat turns a month on the operator's key, whatever their billing tier. No Stripe or
- * store subscription is consulted or implied; "uncapped" is not expressible here on purpose.
- */
-export function readStandaloneAiMonthlyMessages(env: NodeJS.ProcessEnv = process.env): number {
-  const raw = env.NIBOMO_STANDALONE_AI_MONTHLY_MESSAGES?.trim() ?? "";
-  if (raw === "") {
-    return STANDALONE_AI_MONTHLY_MESSAGES_DEFAULT;
-  }
-  const value = /^[0-9]+$/u.test(raw) ? Number.parseInt(raw, 10) : Number.NaN;
-  if (!Number.isSafeInteger(value) || value < 1 || value > STANDALONE_AI_MONTHLY_MESSAGES_MAXIMUM) {
-    throw new Error(
-      `NIBOMO_STANDALONE_AI_MONTHLY_MESSAGES must be an integer from 1 to ${STANDALONE_AI_MONTHLY_MESSAGES_MAXIMUM}`,
-    );
-  }
-  return value;
 }
 
 export function hasOperatorOpenAIApiKey(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -73,7 +50,7 @@ export function assertStandaloneChatTurnAdmissible(funding: StandaloneChatFundin
       standaloneAiProviderNotConfiguredCode,
     );
   }
-  readStandaloneAiMonthlyMessages();
+  readStandaloneAccountAiMonthlyMessages();
 }
 
 /**

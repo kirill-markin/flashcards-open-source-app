@@ -168,8 +168,8 @@ internal fun mapToAiUiState(
         repairStatus = runtimeState.repairStatus,
         // The monthly limit does not apply to requests on the person's own key.
         remainingAiMessagesNotice = aiUsage?.remainingMessages?.takeIf { remainingMessages ->
-            isOwnOpenAiKeyActive.not() && remainingMessages <= aiRemainingMessagesNoticeThreshold
-        },
+            isOwnOpenAiKeyActive.not() && remainingMessages in 0L..aiRemainingMessagesNoticeThreshold.toLong()
+        }?.toInt(),
         activeAlert = runtimeState.activeAlert,
         errorMessage = runtimeState.errorMessage
     )

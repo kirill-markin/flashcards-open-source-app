@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
-import { standaloneAiMonthlyMessagesVariableName } from "../billing/limits";
 
 /**
  * `NIBOMO_DEPLOYMENT=standalone` switches this backend into the single-server self-host mode. The
  * same contract lives in apps/auth/src/server/deployment.ts; the apps share no package.
  */
 const standaloneDeploymentValue = "standalone";
+const standaloneAiMonthlyMessagesVariableName = "NIBOMO_STANDALONE_AI_MONTHLY_MESSAGES";
+const standaloneAiMonthlyMessagesDefault = 100;
 
 /** Each of these proves an AWS runtime or AWS configuration, which standalone must never run beside. */
 const awsOnlyVariableNames: ReadonlyArray<string> = [
@@ -62,6 +63,20 @@ export function isStandaloneDeployment(): boolean {
     resolvedStandaloneDeployment = evaluateStandaloneDeployment();
   }
   return resolvedStandaloneDeployment;
+}
+
+/** Monthly platform-key chat turns per signed-in account. */
+export function readStandaloneAccountAiMonthlyMessages(): number {
+  const raw = process.env[standaloneAiMonthlyMessagesVariableName];
+  if (raw === undefined) {
+    return standaloneAiMonthlyMessagesDefault;
+  }
+
+  const value = Number(raw);
+  if (!/^[1-9][0-9]*$/u.test(raw) || !Number.isSafeInteger(value)) {
+    throw new Error(`${standaloneAiMonthlyMessagesVariableName} must be a positive safe integer.`);
+  }
+  return value;
 }
 
 /**

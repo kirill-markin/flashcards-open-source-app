@@ -5,14 +5,13 @@ import {
 } from "../aiUsage";
 import type { AccountKind } from "../billing/limits";
 import { freeEntitlementTier } from "../billing/tiers";
+import { readStandaloneAccountAiMonthlyMessages } from "../deployment/standalone";
 import { HttpError } from "../shared/errors";
-import { readStandaloneAiMonthlyMessages } from "./deployment";
 
 export const standaloneAiLimitReachedCode = "AI_STANDALONE_LIMIT_REACHED";
 
 /**
- * The standalone allowance (see `readStandaloneAiMonthlyMessages`). The tier is only the label usage
- * facts carry; it is the tier everybody holds without a purchase, so no paid subscription is implied.
+ * The tier labels usage facts without implying a paid subscription.
  */
 export async function resolveStandaloneAiUsageAllowance(
   _userId: string,
@@ -22,7 +21,7 @@ export async function resolveStandaloneAiUsageAllowance(
   return {
     tier: freeEntitlementTier,
     accountKind,
-    monthlyMessages: readStandaloneAiMonthlyMessages(),
+    monthlyMessages: readStandaloneAccountAiMonthlyMessages(),
   };
 }
 

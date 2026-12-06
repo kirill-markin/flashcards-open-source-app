@@ -1,4 +1,5 @@
 import { createServer, type Server } from "node:http";
+import { readStandaloneAccountAiMonthlyMessages } from "../deployment/standalone";
 import { initializeBackendSentry } from "../observability/sentry";
 
 /**
@@ -47,7 +48,6 @@ async function main(): Promise<void> {
     hasOperatorOpenAIApiKey,
     readChatDeploymentMode,
     readStandaloneAiFunding,
-    readStandaloneAiMonthlyMessages,
   } = await import("../chat/deployment");
 
   const refuseOnConfigError = <Value>(read: () => Value): Value => {
@@ -75,7 +75,7 @@ async function main(): Promise<void> {
       "AI_PROVIDER_NOT_CONFIGURED: the durable chat worker requires operator funding and OPENAI_API_KEY.",
     );
   }
-  const monthlyMessages = refuseOnConfigError(() => readStandaloneAiMonthlyMessages());
+  const monthlyMessages = refuseOnConfigError(readStandaloneAccountAiMonthlyMessages);
   const healthPort = parseHealthPort(process.env.CHAT_WORKER_HEALTH_PORT);
 
   const [{ handleChatWorkerEvent }, standalone, { unsafeQuery }] = await Promise.all([
