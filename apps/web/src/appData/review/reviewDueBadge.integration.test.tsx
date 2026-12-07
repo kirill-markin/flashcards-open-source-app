@@ -7,9 +7,10 @@ import type { IndexedDbOpenRecoveryState } from "../../appError/AppErrorContext"
 import { replaceCards } from "../../localDb/cards/cards";
 import { putWorkspaceSettings } from "../../localDb/cards/workspace";
 import { clearWebSyncCache } from "../../localDb/core/cache";
-import { makeCard, workspaceId } from "../../localDb/core/testSupport";
+import { beforeFakeIndexedDbCursorContinuation, makeCard, workspaceId } from "../../localDb/core/testSupport";
 import * as reviews from "../../localDb/reviews/reviews";
 import { putCloudSettings } from "../../localDb/sync/cloudSettings";
+import * as appOperationObservation from "../../observability/appOperationObservation";
 import type { AppDataContextValue, LocalReview } from "../context/types";
 import { submitReviewLocally } from "../sync/local/syncLocalMutations";
 import { useReviewDueBadgeCount } from "./reviewDueBadge";
@@ -34,6 +35,70 @@ const indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState = {
 function Badge() {
   return <output>{useReviewDueBadgeCount()}</output>;
 }
+
+it("keeps the previous badge count and reports a cursor lost again after reopening IndexedDB", async () => {
+  await clearWebSyncCache();
+  const createdAt = "2026-03-10T09:00:00.000Z";
+  const cards = ["first", "second"].map((cardId) => makeCard({
+    cardId, frontText: "Question", backText: "Answer", tags: [], dueAt: null, createdAt,
+  }));
+  await replaceCards(workspaceId, cards);
+
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const loadSummary = vi.spyOn(reviews, "loadReviewDueBadgeSummary");
+  const capture = vi.spyOn(appOperationObservation, "captureAppOperationError");
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+
+  async function renderBadge(localReadVersion: number): Promise<void> {
+    useAppData.mockReturnValue({
+      activeWorkspace: { workspaceId, name: "Workspace", createdAt, isSelected: true },
+      lastLocalReview: null,
+      localReadVersion,
+    });
+    await act(async () => root.render(<Badge />));
+  }
+
+  try {
+    await renderBadge(0);
+    await act(async () => { await loadSummary.mock.results[0].value; });
+    expect(container.textContent).toBe("2");
+
+    await replaceCards(workspaceId, cards.slice(0, 1));
+    const connections = new Set<IDBDatabase>();
+    const error = new DOMException("Attempt to iterate a cursor that doesn't exist", "UnknownError");
+    const restoreCursor = beforeFakeIndexedDbCursorContinuation(({ source }) => {
+      if (source instanceof IDBIndex && source.name === "workspaceId_createdAt_cardId") {
+        connections.add(source.objectStore.transaction.db);
+        throw error;
+      }
+    });
+
+    try {
+      await renderBadge(1);
+      await act(async () => {
+        await expect(loadSummary.mock.results[1].value).rejects.toMatchObject({ cause: error });
+      });
+      expect(connections.size).toBe(2);
+      expect(container.textContent).toBe("2");
+      expect(capture).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ cause: error }),
+        expect.objectContaining({ operation: "review_due_badge_refresh", workspaceId }),
+      );
+    } finally {
+      restoreCursor();
+    }
+
+    await renderBadge(2);
+    await act(async () => { await loadSummary.mock.results[2].value; });
+    expect(container.textContent).toBe("1");
+  } finally {
+    await act(async () => root.unmount());
+    loadSummary.mockRestore();
+    capture.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
 
 it.each(["before", "after", "gap"] as const)("reconciles workspace badge reads at the rating boundary (%s)", async (readOrder) => {
   await clearWebSyncCache();

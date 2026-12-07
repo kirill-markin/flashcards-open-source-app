@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAppErrorDialog } from "../../appError/AppErrorContext";
+import { isIndexedDbCursorLostError } from "../../localDb/core/database";
 import { isIndexedDbUnavailableError } from "../../localDb/core/indexedDbAvailability";
 import { loadReviewDueBadgeSummary, type ReviewDueBadgeSummary } from "../../localDb/reviews/reviews";
+import { captureAppOperationError } from "../../observability/appOperationObservation";
 import { useAppData } from "../context/provider";
 import type { LocalReview } from "../context/types";
 import {
@@ -105,6 +107,18 @@ export function useReviewDueBadgeCount(): number {
       indexedDbOpenRecoveryState.markFailed(error);
       // A missing IndexedDB factory already shows the storage-unavailable screen, as for the local card count.
       if (indexedDbOpenRecoveryState.hasFailed() || isIndexedDbUnavailableError(error)) {
+        return;
+      }
+
+      if (isIndexedDbCursorLostError(error)) {
+        captureAppOperationError(error, {
+          feature: "review",
+          operation: "review_due_badge_refresh",
+          userId: null,
+          workspaceId: activeWorkspaceId,
+          installationId: null,
+          entityId: null,
+        });
         return;
       }
 

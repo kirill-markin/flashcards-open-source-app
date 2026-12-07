@@ -15,6 +15,7 @@ import {
   closeDatabaseAfterWrite,
   describeIndexedDbError,
   getFromStore,
+  retryReadonlyOnLostCursor,
   runReadonly,
   runReadwrite,
   type CanonicalCardStatus,
@@ -186,8 +187,10 @@ async function iterateCardsByIndex<CardValue extends Card>(
       reject(describeIndexedDbError("IndexedDB cursor iteration failed", request.error));
     };
 
-    transaction.onerror = () => {
-      reject(describeIndexedDbError("IndexedDB transaction failed", transaction.error));
+    transaction.onerror = (event) => {
+      // Parallel scans see the request error before IndexedDB sets transaction.error on abort.
+      const requestError = event.target instanceof IDBRequest ? event.target.error : transaction.error;
+      reject(describeIndexedDbError("IndexedDB transaction failed", requestError));
     };
 
     request.onsuccess = (event) => {
@@ -727,7 +730,10 @@ export async function loadActiveCardsForSqlWithDatabase(database: IDBDatabase, w
 }
 
 export async function loadActiveCardCount(workspaceId: string): Promise<number> {
-  return closeDatabaseAfter((database) => loadActiveCardCountWithDatabase(database, workspaceId));
+  return retryReadonlyOnLostCursor(
+    "active_card_count_refresh",
+    (database) => loadActiveCardCountWithDatabase(database, workspaceId),
+  );
 }
 
 export async function loadCardsIncludingDeleted(workspaceId: string): Promise<ReadonlyArray<Card>> {

@@ -1,3 +1,4 @@
+import { vi } from "vitest";
 import {
   compareCardsForReviewOrder,
   makeDefaultCardMetadata,
@@ -339,4 +340,19 @@ export async function seedCursorFixtures(): Promise<void> {
   await clearWebSyncCache();
   await replaceDecks(workspaceId, [deckFastGrammar, deckLongCode]);
   await replaceCards(workspaceId, sampleCards);
+}
+
+export function beforeFakeIndexedDbCursorContinuation(callback: (cursor: IDBCursor) => void): () => void {
+  // The fake operation runs under IndexedDB's request error dispatch and abort handling.
+  const cursor = IDBCursor.prototype as IDBCursor & {
+    _iterate(key: IDBValidKey | undefined, primaryKey: IDBValidKey | undefined): IDBCursor | null;
+  };
+  const iterate = cursor._iterate;
+  const spy = vi.spyOn(cursor, "_iterate").mockImplementation(function (this: IDBCursor, key, primaryKey) {
+    if (this.key !== undefined) {
+      callback(this);
+    }
+    return iterate.call(this, key, primaryKey);
+  });
+  return () => spy.mockRestore();
 }
