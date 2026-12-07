@@ -28,6 +28,8 @@ The browser sends live report SQL to `POST /v1/admin/reports/query`. The backend
 
 The private First launch snapshot serves the exact default report at `GET /v1/admin/reports/first-launch-snapshot` after the active admin check. The release seeds it and the scheduled job recomputes it every ten minutes. Generation failures leave the last successful report available. Before the first success the API returns `ADMIN_FIRST_LAUNCH_SNAPSHOT_NOT_READY`. [Snapshot producer](../apps/backend/src/admin/firstLaunchSnapshot.ts) · [Schedule](../infra/aws/lib/scheduled-jobs/global-metrics.ts)
 
+Use **Chart annotations** to manage UTC notes for selected reports in the current instance. The editor writes through the authenticated admin API, so exercise its write actions against the [writable local stack](../apps/admin/README.md#local-development).
+
 ## Who counts as a person
 
 - One exclusion rule, [`buildExcludedActorSqlLines`](../apps/backend/src/reviewMetricsSql.ts), drops test accounts, admins, listed exclusions, actors with an automated-client verdict, guests on an automation install, anyone on a [test-distribution install](analytics-audience.md#test-distribution-installations), anyone with a sandbox `entitlement_changed` fact, probable Android test bursts and the probable scraper fleet from every usage chart and filter option list; the public v3 snapshot shares it, and [compatibility v2](global-metrics.md) keeps its own.
@@ -66,7 +68,13 @@ Run it locally with `make local-admin` on `http://localhost:3001` before merge; 
 
 - `https://admin.<domain>` returns `200`; signed out, it redirects to login; a signed-in non-admin sees the access-denied page.
 - As an admin, open `/`: it lands on `/analytics/level-1-metrics`, and Back does not return to `/`.
-- Network traces show `POST /v1/admin/reports/query` for every chart; backend logs show no writes through the reporting path.
+- Network traces show `POST /v1/admin/reports/query` for report SQL and one annotation list request across report navigation and range changes. Backend logs show no writes through the reporting path.
+
+### Chart annotations
+
+- On a writable local instance with no annotations, open **Chart annotations** and check the empty state. Add a note with a UTC timestamp including milliseconds, an optional HTTP(S) source URL, and two chart targets.
+- Open a matching chart, check the marker and key, and select a range that excludes the timestamp. On the combined **Who saw us** chart, a note with several visible targets appears once and disappears when none of its targets are selected.
+- Edit the label and targets, leaving the timestamp field untouched. Reopen the form to verify precision, check the new assignments, then cancel and confirm deletion in separate attempts. Reload the page to verify the deletion persisted.
 
 ### Level 1 metrics ([area](../apps/admin/src/reports/levelOneMetrics/LevelOneMetricsArea.tsx), [periods](../apps/admin/src/reports/levelOneMetrics/reportPeriod.ts))
 
@@ -77,7 +85,7 @@ Run it locally with `make local-admin` on `http://localhost:3001` before merge; 
 - In the `Who studied by device` data table, compare each device column with the number of distinct people who answered reviews on that device category in the same bucket with the same filters. A person who studied on two device categories in that bucket counts once in each device column and once in the headline. In the `Review events by device` data table, compare against the number of answered reviews on each device category.
 - On both Details pages, each device chart follows its platform chart in reading order at wide and narrow widths. With only Web selected in Platform, the device charts and tables show only Web device categories. Browser history with missing or unsupported device class appears under Web · Unknown device. Native records with missing or unsupported device details appear under Unknown.
 - `Who saw us` `Details` opens a picker of `Web engaged`, `App Store` and `Google Play` beside an inactive `MCP`; each opens a page with only that series' chart and its own breakdowns, every country, territory, source type, landing page type, device, traffic source, browser language, browser locale, referrer site and UTM campaign breakdown bar sums to that chart's bar for the same bucket, and both its back link and the `Level 1 metrics` tab keep the range and `Group by`.
-- On the `Web engaged` page, each by-page bar sums to its type's visitors in `Web engaged visitors by landing page type`, inside Other when that type is outside the chart's top five, and the dashed `2026-10-19 21:06 UTC` engaged-rule marker shows on every chart of the page when the range includes it, under every `Group by`.
+- On the `Web engaged` page, each by-page bar sums to its type's visitors in `Web engaged visitors by landing page type`, inside Other when that type is outside the chart's top five. With the historical annotations imported, the dashed `2026-10-19 21:06 UTC` engaged-rule marker shows on every chart of the page when the range includes it, under every `Group by`.
 - On the `Web engaged` page, the `Device`, `Traffic source`, `Country`, `Browser language` and `Landing page type` filters narrow every chart and table; with `Device` = mobile, every bar of the page's `Who saw us` chart equals the mobile segment of `Web engaged visitors by device` for the same bucket, and the filters survive a reload.
 - At the bottom of the `Web engaged` page, under `Engaged vs all web traffic` ([query](../apps/admin/src/reports/whoSawUs/webTrafficCategoriesQuery.ts)), every bar's four segments sum to its tooltip `Total`, `Engaged` equals the `Web engaged` chart's bar for the same bucket, and `Engaged` + `Not engaged` is at most the `Total`.
 - In the same group, every point of both `Engaged share` lines is between 0% and 100% and equals that bucket's `Engaged` ÷ its denominator in `Web visitors by traffic category`, and `Of visitors after filters` is at least `Of all traffic`.

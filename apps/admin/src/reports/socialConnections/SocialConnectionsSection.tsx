@@ -5,6 +5,7 @@ import { ChartGeneratedAt } from "../../charts/ChartGeneratedAt";
 import { ChartLoadingPlaceholder } from "../../charts/ChartLoadingPlaceholder";
 import { ChartNotesKey } from "../../charts/ChartNotesKey";
 import { ChartTooltip, useChartTooltip } from "../../charts/ChartTooltip";
+import { useChartAnnotationNotes } from "../../chartAnnotations/useChartAnnotations";
 import { buildInProgressChartNote, placeChartNotes } from "../../charts/chartNotes";
 import { chartWidth, createTickDates, simpleChartHeight } from "../../charts/chartPrimitives";
 import {
@@ -60,10 +61,11 @@ export function SocialConnectionsSection(
     [readyReport],
   );
   const today = todayUtcCalendarDate(new Date());
+  const annotationNotes = useChartAnnotationNotes("social-connections");
   const chartNotes = useMemo(() => chartModel === null ? null : placeChartNotes(
-    [buildInProgressChartNote(today)],
+    [buildInProgressChartNote(today), ...annotationNotes],
     chartModel.dates.map((date) => ({ key: date, from: date, to: date })),
-  ), [chartModel, today]);
+  ), [chartModel, today, annotationNotes]);
 
   useEffect(() => {
     if (chartModel === null || chartNotes === null) {

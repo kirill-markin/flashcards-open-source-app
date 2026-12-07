@@ -1,6 +1,6 @@
 import * as d3 from "d3";
 import type { DailyNewReturningReport, NewReturningBucket } from "../reports/dailyNewReturning/query";
-import { buildInProgressChartNote, placeChartNotes } from "./chartNotes";
+import { buildInProgressChartNote, placeChartNotes, type ChartNote } from "./chartNotes";
 import { uniqueUserCohortColors } from "./chartPrimitives";
 import { escapeHtml } from "./formatting";
 import type { ReportBucketRange } from "./reportBucketChart";
@@ -11,7 +11,10 @@ export function getNewReturningChartPeak(buckets: ReadonlyArray<NewReturningBuck
   return d3.max(buckets, (entry) => (entry.newUsers ?? 0) + (entry.returningUsers ?? 0)) ?? 0;
 }
 
-export function buildNewReturningChartRange(report: DailyNewReturningReport): ReportBucketRange {
+export function buildNewReturningChartRange(
+  report: DailyNewReturningReport,
+  annotationNotes: ReadonlyArray<ChartNote>,
+): ReportBucketRange {
   return {
     buckets: report.buckets.map(({ bucket, newUsers, returningUsers }) => {
       const notFinal = bucket.to === report.today;
@@ -28,6 +31,6 @@ export function buildNewReturningChartRange(report: DailyNewReturningReport): Re
         tooltipHtml: `<p>${escapeHtml(description)}</p>`,
       };
     }),
-    notes: placeChartNotes([buildInProgressChartNote(report.today)], report.buckets.map((entry) => entry.bucket)),
+    notes: placeChartNotes([buildInProgressChartNote(report.today), ...annotationNotes], report.buckets.map((entry) => entry.bucket)),
   };
 }

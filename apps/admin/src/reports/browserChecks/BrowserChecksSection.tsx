@@ -5,6 +5,7 @@ import { ChartGeneratedAt } from "../../charts/ChartGeneratedAt";
 import { ChartLoadingPlaceholder } from "../../charts/ChartLoadingPlaceholder";
 import { ChartNotesKey } from "../../charts/ChartNotesKey";
 import { ChartTooltip, useChartTooltip } from "../../charts/ChartTooltip";
+import { useChartAnnotationNotes } from "../../chartAnnotations/useChartAnnotations";
 import { buildInProgressChartNote, placeChartNotes } from "../../charts/chartNotes";
 import { chartWidth, neutralChartColor, stackedChartHeight } from "../../charts/chartPrimitives";
 import { escapeHtml, formatCompactDateLabel, formatDateRangeLabel } from "../../charts/formatting";
@@ -175,13 +176,14 @@ export function BrowserChecksSection(
     [readyReport],
   );
   const today = todayUtcCalendarDate(new Date());
-  const inProgressNotes = useMemo(() => chartModel === null ? null : placeChartNotes(
-    [buildInProgressChartNote(today)],
+  const annotationNotes = useChartAnnotationNotes("browser-checks");
+  const chartNotes = useMemo(() => chartModel === null ? null : placeChartNotes(
+    [buildInProgressChartNote(today), ...annotationNotes],
     chartModel.dates.map((date) => ({ key: date, from: date, to: date })),
-  ), [chartModel, today]);
+  ), [chartModel, today, annotationNotes]);
 
   useEffect(() => {
-    if (chartModel === null || inProgressNotes === null) {
+    if (chartModel === null || chartNotes === null) {
       tooltipHandlers.hideTooltip();
       return;
     }
@@ -215,7 +217,7 @@ export function BrowserChecksSection(
       })),
       values: chartModel.flagSetValues,
       getValueColor: (value) => getMapColor(chartModel.flagSetColors, value),
-      notes: inProgressNotes,
+      notes: chartNotes,
       yLabel: "Checks required",
       xLabel: "Date",
       formatTick: formatCompactDateLabel,
@@ -233,7 +235,7 @@ export function BrowserChecksSection(
       })),
       values: letThroughAndFailedOutcomes,
       getValueColor: getOutcomeColor,
-      notes: inProgressNotes,
+      notes: chartNotes,
       yLabel: "Requests",
       xLabel: "Date",
       formatTick: formatCompactDateLabel,
@@ -241,7 +243,7 @@ export function BrowserChecksSection(
       getTooltipHtml: (date) => buildMetricsTooltipHtml(formatTitle(date), describeOutcomes(date)),
       tooltipHandlers,
     });
-  }, [chartModel, inProgressNotes, today, tooltipHandlers]);
+  }, [chartModel, chartNotes, today, tooltipHandlers]);
 
   return (
     <section className="dashboard-section">
@@ -315,7 +317,7 @@ export function BrowserChecksSection(
               <ChartLoadingPlaceholder viewBoxWidth={chartWidth} viewBoxHeight={stackedChartHeight} label="Loading…" />
             ) : <svg ref={requiredChartRef} />}
           </div>
-          <ChartNotesKey notes={inProgressNotes} />
+          <ChartNotesKey notes={chartNotes} />
         </div>
 
         <div className="chart-shell">
@@ -335,7 +337,7 @@ export function BrowserChecksSection(
               <ChartLoadingPlaceholder viewBoxWidth={chartWidth} viewBoxHeight={stackedChartHeight} label="Loading…" />
             ) : <svg ref={outcomesChartRef} />}
           </div>
-          <ChartNotesKey notes={inProgressNotes} />
+          <ChartNotesKey notes={chartNotes} />
         </div>
 
         <div className="chart-shell">

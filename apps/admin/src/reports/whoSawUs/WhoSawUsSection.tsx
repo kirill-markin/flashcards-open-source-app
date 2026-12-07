@@ -1,5 +1,6 @@
 import { useCallback, useMemo, type JSX, type ReactNode } from "react";
 import * as d3 from "d3";
+import type { ChartAnnotationTargetKey } from "../../../../backend/src/admin/chartAnnotationContract";
 import { productEventDeviceTypes, type ProductEventDeviceType, type ReviewEventPlatform } from "../../adminApi";
 import { ChartColorKey } from "../../charts/ChartLegends";
 import { buildInProgressChartNote, placeChartNotes, type ChartNote } from "../../charts/chartNotes";
@@ -16,7 +17,7 @@ import {
 import { ReportBucketChart } from "../levelOneMetrics/ReportBucketChart";
 import type { ReportPeriod } from "../levelOneMetrics/reportPeriod";
 import { useReportRange } from "../levelOneMetrics/useReportRange";
-import { engagedRuleSwitchLabel, webEngagedChartNotes } from "./engagedVisitorsQuery";
+import { engagedRuleSwitchLabel } from "./engagedVisitorsQuery";
 import {
   loadWhoSawUsReport,
   whoSawUsSeriesKeys,
@@ -60,10 +61,8 @@ function getDrawnSeriesKeys(series: WhoSawUsChartSeries): ReadonlyArray<WhoSawUs
 
 const noDrawnSeriesNote = "No Who saw us series exists for the selected platforms: Web engaged is web, App Store is iOS and Google Play is Android.";
 
-function buildSeriesChartNotes(seriesKey: WhoSawUsSeriesKey, today: string): ReadonlyArray<ChartNote> {
-  return seriesKey === "web"
-    ? webEngagedChartNotes
-    : [buildStoreNotFinalChartNote(seriesKey, today)];
+export function chartAnnotationTargetForSeries(seriesKey: WhoSawUsSeriesKey): ChartAnnotationTargetKey {
+  return seriesKey === "web" ? "web-engaged" : seriesKey;
 }
 
 const numberFormatter = d3.format(",");
@@ -83,6 +82,7 @@ function formatStoreValue(value: number | null, freshness: BarFreshness): string
 function buildWhoSawUsChartRange(
   report: WhoSawUsReport,
   seriesKeys: ReadonlyArray<WhoSawUsSeriesKey>,
+  annotationNotes: ReadonlyArray<ChartNote>,
 ): ReportBucketRange {
   const { today } = report.storeDelivery;
   return {
@@ -121,7 +121,11 @@ function buildWhoSawUsChartRange(
       };
     }),
     notes: placeChartNotes(
-      [buildInProgressChartNote(today), ...seriesKeys.flatMap((key) => buildSeriesChartNotes(key, today))],
+      [
+        buildInProgressChartNote(today),
+        ...seriesKeys.flatMap((key) => key === "web" ? [] : [buildStoreNotFinalChartNote(key, today)]),
+        ...annotationNotes,
+      ],
       report.buckets.map((entry) => entry.bucket),
     ),
   };
@@ -138,7 +142,7 @@ const whoSawUsSeriesDescriptions: Readonly<Record<WhoSawUsSeriesKey, ReactNode>>
       <li>So an admin browsing without consent still counts</li>
       <li>Engaged on a day = 2+ page views, or 1+ page view and 1+ site action, such as a page read (10+ seconds on one page with a scroll, click or key press), a click, a deck install click, a catalog search, a copy, an answered language suggestion or a cookie consent grant</li>
       <li>Impressions are not actions: an app button, store QR code, language suggestion or cookie banner shown, a declined banner, or collection switched on or off</li>
-      <li>Before {engagedRuleSwitchLabel}, the dashed marker, the site did not send page reads yet, so 1+ page view and 1+ other site event counts, impressions included</li>
+      <li>Before {engagedRuleSwitchLabel}, the site did not send page reads yet, so 1+ page view and 1+ other site event counts, impressions included</li>
       <li>A bar with site visitors but no engaged one is 0; no site visitor at all is No data</li>
     </ul>
   </>,
@@ -252,7 +256,8 @@ export function WhoSawUsSection(
   const primary = useReportRange(config, dateRange, "Who saw us", loadRange, onTerminalAdminError);
   const comparison = useReportRange(config, comparisonDateRange, "Who saw us", loadRange, onTerminalAdminError);
   const seriesKeys = useMemo(() => getDrawnSeriesKeys(props.series), [props.series]);
-  const buildRange = useCallback((report: WhoSawUsReport) => buildWhoSawUsChartRange(report, seriesKeys), [seriesKeys]);
+  const buildRange = useCallback((report: WhoSawUsReport, annotationNotes: ReadonlyArray<ChartNote>) =>
+    buildWhoSawUsChartRange(report, seriesKeys, annotationNotes), [seriesKeys]);
   const loadState = primary.state;
 
   return (
@@ -286,6 +291,7 @@ export function WhoSawUsSection(
         primary={primary}
         comparison={comparisonDateRange === null ? null : { primaryDateRange: dateRange, dateRange: comparisonDateRange, load: comparison }}
         buildRange={buildRange}
+        annotationTargets={seriesKeys.map(chartAnnotationTargetForSeries)}
         title="Who saw us"
         period={period}
         yLabel="Visitors"

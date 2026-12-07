@@ -70,6 +70,7 @@ export function placeComparedReportNotes(
       if (key === undefined) throw new Error(`Range ${range} chart note has no bucket at ${note.bucketKey}.`);
       return {
         ...note,
+        comparisonSide: range,
         bucketKey: key,
         fraction: ((range === "a" ? 0 : 1) + note.fraction) / 2,
         shortText: `${range.toUpperCase()} · ${note.shortText}`,

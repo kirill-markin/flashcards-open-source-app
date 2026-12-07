@@ -94,6 +94,7 @@ export function DailyNewReturningChartSection(props: DailyNewReturningChartProps
         primary={{ state, retry: props.retry }}
         comparison={comparison}
         buildRange={buildNewReturningChartRange}
+        annotationTargets={["new-and-returning"]}
         title={props.title}
         period={props.period}
         yLabel="Unique people"

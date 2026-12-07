@@ -4,12 +4,23 @@ import type { ChartTooltipHandlers } from "./chartPrimitives";
 import { escapeHtml } from "./formatting";
 
 /** A remark on a time chart; `at` is an approximate ISO UTC instant, and a bare date means that day's start. */
-export type ChartNote = Readonly<{ at: string; shortText: string; longText: string; sourceUrl?: string }>;
+export type ChartNote = Readonly<{
+  id?: string;
+  at: string;
+  shortText: string;
+  longText: string;
+  sourceUrl?: string | null;
+}>;
 
 /** A note inside a drawn bucket, `fraction` (0–1) of the way across that bucket's selected days. */
-export type PlacedChartNote = ChartNote & Readonly<{ number: number; bucketKey: string; fraction: number }>;
+export type PlacedChartNote = ChartNote & Readonly<{
+  number: number;
+  bucketKey: string;
+  fraction: number;
+  comparisonSide?: "a" | "b";
+}>;
 
-type DrawnChartNote = Readonly<{ note: PlacedChartNote; x: number; row: 0 | 1 }>;
+type DrawnChartNote = Readonly<{ note: PlacedChartNote; x: number; row: 0 | 1; tagHitOnly: boolean }>;
 
 const dayMilliseconds = 86_400_000;
 const chartNoteInstantPattern = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z)?$/u;
@@ -20,6 +31,7 @@ const chartNoteTagFontSize = 16;
 const chartNoteTagRowBaselines = [-1, -15] as const;
 const chartNoteTagWidth = 20;
 const chartNoteHitWidth = 10;
+export const lastCircledChartNoteNumber = 20;
 
 export function buildInProgressChartNote(today: string): ChartNote {
   return { at: today, shortText: "In progress", longText: "Today in UTC: this bar is still filling." };
@@ -51,27 +63,22 @@ export function placeChartNotes(
 }
 
 export function formatChartNoteNumber(number: number): string {
-  if (!Number.isInteger(number) || number < 1 || number > 20) {
-    throw new Error(`A chart note number needs a circled digit, which exists only for 1–20, got: ${number}`);
+  if (!Number.isInteger(number) || number < 1) {
+    throw new Error(`A chart note number must be a positive integer, got: ${number}`);
   }
-  return String.fromCodePoint(0x2460 + number - 1);
+  return number <= lastCircledChartNoteNumber ? String.fromCodePoint(0x2460 + number - 1) : `(${number})`;
 }
 
 /** The first row whose last tag is a tag width away, else the row whose last tag is farther. */
-function chooseChartNoteTagRow(drawn: ReadonlyArray<DrawnChartNote>, noteX: number): 0 | 1 {
-  const distanceFromRow = (row: 0 | 1): number => {
-    const inRow = drawn.filter((candidate) => candidate.row === row);
-    const last = inRow[inRow.length - 1];
-    return last === undefined ? Number.POSITIVE_INFINITY : noteX - last.x;
-  };
-  const distances = [distanceFromRow(0), distanceFromRow(1)] as const;
-  if (distances[0] >= chartNoteTagWidth) return 0;
-  if (distances[1] >= chartNoteTagWidth) return 1;
-  return distances[1] > distances[0] ? 1 : 0;
+function chooseChartNoteTagRow(lastX: readonly [number, number], noteX: number, tagWidth: number): 0 | 1 {
+  if (noteX - lastX[0] >= tagWidth) return 0;
+  if (noteX - lastX[1] >= tagWidth) return 1;
+  return lastX[1] < lastX[0] ? 1 : 0;
 }
 
 function buildChartNoteTooltipHtml(note: ChartNote): string {
-  return `<p class="tooltip-title">${escapeHtml(note.shortText)}</p><p>${escapeHtml(note.longText)}</p>`;
+  return `<p class="tooltip-title chart-note-tooltip-text">${escapeHtml(note.shortText)}</p>
+    <p class="chart-note-tooltip-text">${escapeHtml(note.longText)}</p>`;
 }
 
 /** Notes can use a plot-wide hit strip or just their tag when adjacent values need the full plot. */
@@ -83,12 +90,16 @@ export function renderChartNotes(
   tooltipHandlers: ChartTooltipHandlers,
   hitArea?: "tag" | "line",
 ): void {
-  const drawnNotes = notes.reduce<ReadonlyArray<DrawnChartNote>>((drawn, note) => {
+  const lastX: [number, number] = [Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
+  const drawnNotes = notes.map((note): DrawnChartNote => {
     const bucketX = x(note.bucketKey);
     if (bucketX === undefined) throw new Error(`Chart note "${note.shortText}" falls in bucket ${note.bucketKey}, which the chart does not draw.`);
     const noteX = bucketX + note.fraction * x.bandwidth();
-    return [...drawn, { note, x: noteX, row: chooseChartNoteTagRow(drawn, noteX) }];
-  }, []);
+    const tagWidth = note.number <= lastCircledChartNoteNumber ? chartNoteTagWidth : formatChartNoteNumber(note.number).length * 9;
+    const row = chooseChartNoteTagRow(lastX, noteX, tagWidth);
+    lastX[row] = noteX;
+    return { note, x: noteX, row, tagHitOnly: hitArea === "tag" || note.id !== undefined };
+  });
   const showFocusedTooltip = function(this: SVGRectElement, _event: FocusEvent, drawn: DrawnChartNote): void {
     const bounds = this.getBoundingClientRect();
     tooltipHandlers.showTooltip(buildChartNoteTooltipHtml(drawn.note), bounds.left, bounds.top);
@@ -107,8 +118,8 @@ export function renderChartNotes(
     .attr("font-size", chartNoteTagFontSize).attr("text-anchor", "middle").attr("fill", "currentColor").text((drawn) => formatChartNoteNumber(drawn.note.number));
   noteGroups.append("rect").attr("class", "chart-note-hit")
     .attr("x", (drawn) => drawn.x - chartNoteHitWidth / 2)
-    .attr("y", (drawn) => hitArea === "tag" ? chartNoteTagRowBaselines[drawn.row] - 13 : 0)
-    .attr("width", chartNoteHitWidth).attr("height", hitArea === "tag" ? 14 : innerHeight)
+    .attr("y", (drawn) => drawn.tagHitOnly ? chartNoteTagRowBaselines[drawn.row] - 13 : 0)
+    .attr("width", chartNoteHitWidth).attr("height", (drawn) => drawn.tagHitOnly ? 14 : innerHeight)
     .attr("fill", "transparent").attr("tabindex", 0).attr("role", "img")
     .attr("aria-label", (drawn) => `${drawn.note.shortText}. ${drawn.note.longText}`)
     .on("focus", showFocusedTooltip)

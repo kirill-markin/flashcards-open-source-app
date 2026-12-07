@@ -403,6 +403,8 @@ export function AdminDashboard(
     dateRangeError: string;
     onReportRetry: () => void;
     onRangeLookupRetry: () => void;
+    chartAnnotationsError: string | null;
+    onChartAnnotationsRetry: () => void;
     onFiltersChange: (filters: AnalyticsFilterState) => boolean;
     onTerminalAdminError: (error: unknown, config: AdminAppConfig) => boolean;
   }>,
@@ -437,6 +439,13 @@ export function AdminDashboard(
           <span className="hero-badge">All dates and times in UTC</span>
         </div>
       </section>
+
+      {props.chartAnnotationsError === null ? null : (
+        <div className="report-state report-state-error" role="alert">
+          <strong>Chart annotations failed to load.</strong><span>{props.chartAnnotationsError}</span>
+          <button type="button" className="filter-button" onClick={props.onChartAnnotationsRetry}>Retry annotations</button>
+        </div>
+      )}
 
       {/*
         A Details, Who saw us dataset or Product pages page renders the tab row itself, because only it knows the

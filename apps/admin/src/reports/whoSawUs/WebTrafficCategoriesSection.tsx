@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type JSX } from "react";
 import * as d3 from "d3";
+import { useChartAnnotationNotes } from "../../chartAnnotations/useChartAnnotations";
 import { ChartAreaWithNote } from "../../charts/ChartAreaWithNote";
 import { ChartColorKey } from "../../charts/ChartLegends";
 import { ChartLoadingPlaceholder } from "../../charts/ChartLoadingPlaceholder";
 import { ChartNotesKey } from "../../charts/ChartNotesKey";
 import { ChartTooltip, useChartTooltip } from "../../charts/ChartTooltip";
-import { buildInProgressChartNote, placeChartNotes, type PlacedChartNote } from "../../charts/chartNotes";
+import { buildInProgressChartNote, placeChartNotes, type ChartNote, type PlacedChartNote } from "../../charts/chartNotes";
 import { chartWidth, createTickDates, stackedChartHeight, type MatrixChartEntry } from "../../charts/chartPrimitives";
 import { renderWhoSawUsChart } from "../../charts/chartRenderers";
 import { escapeHtml, formatGeneratedAt } from "../../charts/formatting";
@@ -19,7 +20,6 @@ import {
   reportPeriodAxisLabels,
   type ReportPeriod,
 } from "../levelOneMetrics/reportPeriod";
-import { webEngagedChartNotes } from "./engagedVisitorsQuery";
 import {
   loadWebTrafficCategoriesReport,
   webTrafficCategoryKeys,
@@ -78,7 +78,7 @@ export function getCategoriesTotal(counts: Readonly<Record<WebTrafficCategoryKey
   return d3.sum(webTrafficCategoryKeys, (key) => counts[key]);
 }
 
-function buildChartModel(report: WebTrafficCategoriesReport): WebTrafficCategoriesChartModel {
+function buildChartModel(report: WebTrafficCategoriesReport, annotationNotes: ReadonlyArray<ChartNote>): WebTrafficCategoriesChartModel {
   const keys = report.buckets.map((entry) => entry.bucket.key);
   const buckets = report.buckets.map((entry) => entry.bucket);
 
@@ -96,7 +96,7 @@ function buildChartModel(report: WebTrafficCategoriesReport): WebTrafficCategori
     peakTotal: d3.max(report.buckets, (entry) => (entry.visitorsByCategory === null ? 0 : getCategoriesTotal(entry.visitorsByCategory))) ?? 0,
     inProgressKey: findInProgressBucketKey(buckets, report.today),
     notes: placeChartNotes(
-      [buildInProgressChartNote(report.today), ...webEngagedChartNotes],
+      [buildInProgressChartNote(report.today), ...annotationNotes],
       buckets,
     ),
   };
@@ -132,6 +132,7 @@ export function WebTrafficCategoriesSection(props: Readonly<{
   const [loadState, setLoadState] = useState<LoadState>({ status: "loading" });
   const [revision, setRevision] = useState<number>(0);
   const { tooltipState, tooltipHandlers } = useChartTooltip();
+  const annotationNotes = useChartAnnotationNotes("web-engaged");
 
   useEffect(() => {
     let cancelled = false;
@@ -147,8 +148,8 @@ export function WebTrafficCategoriesSection(props: Readonly<{
   }, [props.config, props.dateRange, props.period, props.siteFilters, props.onTerminalAdminError, revision]);
 
   const chartModel = useMemo(
-    () => (loadState.status === "ready" ? buildChartModel(loadState.report) : null),
-    [loadState],
+    () => (loadState.status === "ready" ? buildChartModel(loadState.report, annotationNotes) : null),
+    [loadState, annotationNotes],
   );
 
   useEffect(() => {
