@@ -17,6 +17,7 @@ import type {
   ProductAnalyticsDeviceType,
   ProductAnalyticsOsName,
 } from "../../productAnalytics/catalog";
+import type { AiChatRunClientDevice } from "../../productAnalytics/serverFacts/reviewAnswers";
 import type { ChatSessionRunState } from "../store";
 import type { ChatSessionRow } from "../store/repository";
 import type { ContentPart } from "../types";
@@ -68,6 +69,8 @@ export type ChatRunClaimRow = Readonly<{
   client_os_name: ProductAnalyticsOsName | null;
   client_device_type: ProductAnalyticsDeviceType | null;
 }>;
+
+export type ChatRunClientDeviceRow = Pick<ChatRunClaimRow, "client_platform" | "client_os_name" | "client_device_type">;
 
 export type ChatRunHeartbeatRow = Readonly<{
   cancel_requested_at: string | null;
@@ -377,6 +380,14 @@ export function requireRunRow(row: ChatRunRow | undefined, operation: string): C
   }
 
   return row;
+}
+
+export function readChatRunClientDevice(run: ChatRunClientDeviceRow): AiChatRunClientDevice {
+  return {
+    platform: run.client_platform,
+    osName: run.client_os_name,
+    deviceType: run.client_device_type,
+  };
 }
 
 export function mapChatRunStatusToSessionRunState(status: ChatRunStatus): ChatSessionRunState {

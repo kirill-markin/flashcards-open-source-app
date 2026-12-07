@@ -432,7 +432,7 @@ export async function resolveAiUsageTierForFacts(
  * them is inside a transaction: resolving reads the billing tables and can refresh the derived
  * `billing.entitlement_snapshots` row in a transaction of its own, which must not sit inside somebody
  * else's, while the refusal is a read of already-appended facts and belongs wherever the decision does
- * (`prepareChatRun` in apps/backend/src/chat/runs/lifecycleService.ts).
+ * (`prepareChatRun` in apps/backend/src/chat/runs/prepareService.ts).
  *
  * When the fallback tier leaves this account kind uncapped, a failed read is a warning and the call
  * proceeds uncapped on that tier: failing it would protect nothing, because the fallback could never
