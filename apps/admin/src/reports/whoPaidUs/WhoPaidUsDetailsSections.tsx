@@ -57,6 +57,7 @@ export function WhoPaidUsDetailsSections(props: WhoPaidUsSelection): JSX.Element
         load={{ state: providerState, retry }}
         formatValue={formatPaymentProvider}
         buildExtraNotes={null}
+        annotationTarget="who-paid-us"
         keyLink={null}
       />
       <PayingAccountsSection period={period} load={payingAccounts} />
@@ -92,6 +93,7 @@ function PayingAccountsSection(props: Readonly<{
         primary={load}
         comparison={null}
         buildRange={buildPayingAccountsChartRange}
+        annotationTargets={["who-paid-us"]}
         title="Paying accounts"
         period={period}
         yLabel="Paying accounts"

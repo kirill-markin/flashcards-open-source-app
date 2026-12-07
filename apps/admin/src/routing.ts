@@ -67,6 +67,7 @@ export type AdminRoute =
   | Readonly<{ kind: "userChat"; userId: string; sessionId: string }>
   | Readonly<{ kind: "events" }>
   | Readonly<{ kind: "event"; eventId: string }>
+  | Readonly<{ kind: "chartAnnotations" }>
   | Readonly<{ kind: "notFound"; pathname: string }>;
 
 const rootPath = "/";
@@ -76,6 +77,8 @@ const analyticsIndexPath = "/analytics";
 export const usersPath = "/users";
 
 export const eventsPath = "/events";
+
+export const chartAnnotationsPath = "/chart-annotations";
 
 export function getAnalyticsAreaPath(area: AnalyticsArea): string {
   return `${analyticsIndexPath}/${area}`;
@@ -150,6 +153,8 @@ export function getAdminRoutePath(route: AdminRoute): string {
       return eventsPath;
     case "event":
       return getEventPath(route.eventId);
+    case "chartAnnotations":
+      return chartAnnotationsPath;
     case "notFound":
       return route.pathname;
   }
@@ -241,6 +246,10 @@ export function parseAdminRoute(pathname: string): AdminRoute {
   const eventRoute = parseEventRoute(normalizedPathname);
   if (eventRoute !== null) {
     return eventRoute;
+  }
+
+  if (normalizedPathname === chartAnnotationsPath) {
+    return { kind: "chartAnnotations" };
   }
 
   const area = analyticsAreas.find(

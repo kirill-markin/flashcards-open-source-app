@@ -101,6 +101,7 @@ export function SubscriptionEventsSection(props: Readonly<{
         primary={primary}
         comparison={comparison}
         buildRange={buildWhoPaidUsChartRange}
+        annotationTargets={["who-paid-us"]}
         buildComparisonPresentation={buildWhoPaidUsComparisonPresentation}
         title={title}
         period={period}

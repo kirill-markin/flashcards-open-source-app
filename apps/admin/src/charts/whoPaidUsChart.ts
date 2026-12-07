@@ -6,7 +6,7 @@ import {
   type PayingAccountsReport, type WhoPaidUsReport,
 } from "../reports/whoPaidUs/query";
 import type { PayingAccountsBucket } from "../../../backend/src/levelOneReports/payingAccounts";
-import { buildInProgressChartNote, placeChartNotes } from "./chartNotes";
+import { buildInProgressChartNote, placeChartNotes, type ChartNote } from "./chartNotes";
 import { escapeHtml } from "./formatting";
 import type { ChartedReportBucket, ReportBucketComparisonPresenter, ReportBucketRange } from "./reportBucketChart";
 
@@ -72,7 +72,10 @@ function formatNullableCount(count: number | null): string {
   return count === null ? "—" : formatCount(count);
 }
 
-export function buildWhoPaidUsChartRange(report: WhoPaidUsReport): ReportBucketRange {
+export function buildWhoPaidUsChartRange(
+  report: WhoPaidUsReport,
+  annotationNotes: ReadonlyArray<ChartNote>,
+): ReportBucketRange {
   return {
     buckets: report.buckets.map((entry) => {
       const notFinal = entry.bucket.to === report.today;
@@ -93,7 +96,7 @@ export function buildWhoPaidUsChartRange(report: WhoPaidUsReport): ReportBucketR
           <p class="payment-tooltip-note">Partial history; — means unavailable.</p>`,
       };
     }),
-    notes: placeChartNotes([buildInProgressChartNote(report.today)], report.buckets.map((entry) => entry.bucket)),
+    notes: placeChartNotes([buildInProgressChartNote(report.today), ...annotationNotes], report.buckets.map((entry) => entry.bucket)),
   };
 }
 
@@ -166,7 +169,10 @@ function describePayingAccountsCoverage(entry: PayingAccountsBucket): string {
   return "Complete coverage";
 }
 
-export function buildPayingAccountsChartRange(report: PayingAccountsReport): ReportBucketRange {
+export function buildPayingAccountsChartRange(
+  report: PayingAccountsReport,
+  annotationNotes: ReadonlyArray<ChartNote>,
+): ReportBucketRange {
   const buckets = report.payingAccounts.map((entry) => {
     const notFinal = entry.bucket.to === report.today;
     const count = formatNullableCount(entry.payers);
@@ -178,5 +184,5 @@ export function buildPayingAccountsChartRange(report: PayingAccountsReport): Rep
       tooltipHtml: `<p>Paying accounts <strong>${count}</strong></p><p class="payment-tooltip-note">${coverage}.${notFinal ? " In progress through today." : ""}</p>`,
     };
   });
-  return { buckets, notes: placeChartNotes([buildInProgressChartNote(report.today)], buckets.map(({ bucket }) => bucket)) };
+  return { buckets, notes: placeChartNotes([buildInProgressChartNote(report.today), ...annotationNotes], buckets.map(({ bucket }) => bucket)) };
 }

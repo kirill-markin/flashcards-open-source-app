@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, type JSX, type ReactNode } from "react";
 import * as d3 from "d3";
+import type { ChartAnnotationTargetKey } from "../../../../backend/src/admin/chartAnnotationContract";
+import { useChartAnnotationNotes } from "../../chartAnnotations/useChartAnnotations";
 import { ChartAreaWithNote } from "../../charts/ChartAreaWithNote";
 import { ChartColorKey, ChartColorKeyPlaceholder, type ChartColorKeyLink } from "../../charts/ChartLegends";
 import { ChartLoadingPlaceholder } from "../../charts/ChartLoadingPlaceholder";
@@ -138,6 +140,7 @@ type BreakdownChartSectionProps = Readonly<{
   formatValue: (value: string) => string;
   /** The notes besides In progress, from the report's today; null for none. */
   buildExtraNotes: ((today: string) => ReadonlyArray<ChartNote>) | null;
+  annotationTarget?: ChartAnnotationTargetKey;
   /** Where the color key's entries link; null for a plain key. */
   keyLink: ChartColorKeyLink<string> | null;
   chartStyle?: "grouped";
@@ -150,6 +153,7 @@ export function BreakdownChartSection(props: BreakdownChartSectionProps & Readon
   const chartRef = useRef<SVGSVGElement | null>(null);
   const { state, retry } = props.load;
   const { tooltipState, tooltipHandlers } = useChartTooltip();
+  const annotationNotes = useChartAnnotationNotes(props.annotationTarget);
   const model = useMemo<BreakdownChartModel | null>(() => (state.status === "ready" ? {
     report: state.report,
     bucketsByKey: new Map(state.report.buckets.map((entry) => [entry.bucket.key, entry])),
@@ -157,10 +161,10 @@ export function BreakdownChartSection(props: BreakdownChartSectionProps & Readon
     formatValue: (value) => state.report.valueLabels?.get(value) ?? props.formatValue(value),
     inProgressKey: findInProgressBucketKey(state.report.buckets.map((entry) => entry.bucket), state.report.today),
     notes: placeChartNotes(
-      [buildInProgressChartNote(state.report.today), ...(props.buildExtraNotes === null ? [] : props.buildExtraNotes(state.report.today))],
+      [buildInProgressChartNote(state.report.today), ...(props.buildExtraNotes?.(state.report.today) ?? []), ...annotationNotes],
       state.report.buckets.map((entry) => entry.bucket),
     ),
-  } : null), [state, props.buildExtraNotes, props.formatValue]);
+  } : null), [state, props.buildExtraNotes, props.formatValue, annotationNotes]);
   useEffect(() => {
     tooltipHandlers.hideTooltip();
     if (chartRef.current === null || model === null) return;

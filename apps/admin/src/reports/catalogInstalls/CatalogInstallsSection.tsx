@@ -5,6 +5,7 @@ import { ChartGeneratedAt } from "../../charts/ChartGeneratedAt";
 import { ChartLoadingPlaceholder } from "../../charts/ChartLoadingPlaceholder";
 import { ChartNotesKey } from "../../charts/ChartNotesKey";
 import { ChartTooltip, useChartTooltip } from "../../charts/ChartTooltip";
+import { useChartAnnotationNotes } from "../../chartAnnotations/useChartAnnotations";
 import { buildInProgressChartNote, placeChartNotes } from "../../charts/chartNotes";
 import {
   chartWidth,
@@ -110,10 +111,11 @@ export function CatalogInstallsSection(
   const readyReport = props.filteredReport.status === "ready" ? props.filteredReport.report : null;
   const readyChartModel = readyReport === null ? null : chartModel;
   const today = todayUtcCalendarDate(new Date());
+  const annotationNotes = useChartAnnotationNotes("catalog-installs");
   const chartNotes = useMemo(() => readyChartModel === null ? null : placeChartNotes(
-    [buildInProgressChartNote(today)],
+    [buildInProgressChartNote(today), ...annotationNotes],
     readyChartModel.dates.map((date) => ({ key: date, from: date, to: date })),
-  ), [readyChartModel, today]);
+  ), [readyChartModel, today, annotationNotes]);
 
   useEffect(() => {
     if (readyChartModel === null || chartNotes === null) {

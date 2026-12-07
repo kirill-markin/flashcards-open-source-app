@@ -130,6 +130,7 @@ h2 {
 
 .analytics-navigation {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: 4px;
   padding: 4px;
   border: 1px solid var(--panel-border);
@@ -189,6 +190,94 @@ h2 {
 .report-state .filter-button {
   justify-self: start;
   margin-top: 6px;
+}
+
+.chart-annotation-list {
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chart-annotation-list li {
+  padding: 14px 0;
+  border-top: 1px solid var(--panel-border);
+  overflow-wrap: anywhere;
+}
+
+.chart-annotation-text {
+  white-space: pre-wrap;
+}
+
+.chart-annotation-notice:empty {
+  margin: 0;
+}
+
+.chart-annotation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.chart-annotation-dialog {
+  width: min(520px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  padding: 20px;
+  border: 1px solid var(--panel-border);
+  border-radius: 18px;
+  background: var(--panel);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.chart-annotation-dialog::backdrop {
+  background: rgb(0 0 0 / 65%);
+}
+
+.chart-annotation-fields {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 16px 0;
+  padding: 0;
+  border: 0;
+}
+
+.chart-annotation-fields > label {
+  display: grid;
+  gap: 4px;
+}
+
+.chart-annotation-fields input:not([type="checkbox"]),
+.chart-annotation-fields textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.chart-annotation-fields textarea {
+  resize: vertical;
+}
+
+.chart-annotation-targets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+}
+
+.chart-annotation-targets label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /* A General reload that failed while numbers were already on screen. It sticks to the top of the
@@ -1512,6 +1601,8 @@ h2 {
   display: flex;
   flex-wrap: wrap;
   gap: 8px 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .chart-notes-key-expandable summary {
@@ -1916,6 +2007,11 @@ h2 {
   margin-bottom: 4px;
   font-size: 14px;
   font-weight: 700;
+}
+
+.chart-note-tooltip-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .tooltip-subtitle {

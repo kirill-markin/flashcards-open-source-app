@@ -17,9 +17,9 @@ import {
   type ValueVisitors,
   type WhoSawUsBreakdownDimension,
 } from "./breakdownQuery";
-import { webEngagedChartNotes } from "./engagedVisitorsQuery";
 import type { WhoSawUsSeriesKey } from "./query";
 import { buildStoreNotFinalChartNote, storeNotFinalDayCounts } from "./storeDataFreshness";
+import { chartAnnotationTargetForSeries } from "./WhoSawUsSection";
 
 type RowsLoader<Row> = (
   config: AdminAppConfig,
@@ -179,13 +179,8 @@ function buildWhoSawUsBreakdownsByGroup(
   };
 }
 
-/** The notes of every Web engaged breakdown besides In progress. */
-export function buildWebEngagedBreakdownChartNotes(): ReadonlyArray<ChartNote> {
-  return webEngagedChartNotes;
-}
-
-const buildBreakdownChartNotesByGroup: Readonly<Record<WhoSawUsSeriesKey, (today: string) => ReadonlyArray<ChartNote>>> = {
-  web: buildWebEngagedBreakdownChartNotes,
+const buildBreakdownChartNotesByGroup: Readonly<Record<WhoSawUsSeriesKey, ((today: string) => ReadonlyArray<ChartNote>) | null>> = {
+  web: null,
   "app-store": (today) => [buildStoreNotFinalChartNote("app-store", today)],
   "google-play": (today) => [buildStoreNotFinalChartNote("google-play", today)],
 };
@@ -203,8 +198,7 @@ export function WhoSawUsBreakdownSection(props: Readonly<{
   explanation: ReactNode;
   /** Must be stable, as `BreakdownSection` requires. */
   loadReport: BreakdownReportLoader;
-  /** Must be stable, as `BreakdownSection` requires. */
-  buildExtraNotes: (today: string) => ReadonlyArray<ChartNote>;
+  group: WhoSawUsSeriesKey;
 }>): JSX.Element {
   return (
     <BreakdownSection
@@ -225,7 +219,8 @@ export function WhoSawUsBreakdownSection(props: Readonly<{
       noAvailableBarText="No data: the source has no row in this range."
       loadReport={props.loadReport}
       formatValue={showValue}
-      buildExtraNotes={props.buildExtraNotes}
+      buildExtraNotes={buildBreakdownChartNotesByGroup[props.group]}
+      annotationTarget={chartAnnotationTargetForSeries(props.group)}
       keyLink={null}
     />
   );
@@ -399,7 +394,7 @@ export function WhoSawUsBreakdownSections(props: Readonly<{
             explanationId={`who-saw-us-by-${breakdown.dimension}-explanation`}
             explanation={breakdown.explanation}
             loadReport={breakdown.loadReport}
-            buildExtraNotes={buildBreakdownChartNotesByGroup[props.group]}
+            group={props.group}
           />
           {breakdown.topValues?.kind === "values" ? (
             <TopValuesTable

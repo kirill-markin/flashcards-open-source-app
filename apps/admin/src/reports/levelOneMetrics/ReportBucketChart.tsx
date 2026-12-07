@@ -1,8 +1,11 @@
 import { useId, useLayoutEffect, useMemo, useRef, type JSX, type ReactNode } from "react";
+import type { ChartAnnotationTargetKey } from "../../../../backend/src/admin/chartAnnotationContract";
+import { selectChartAnnotations, useChartAnnotations } from "../../chartAnnotations/useChartAnnotations";
 import { ChartAreaWithNote } from "../../charts/ChartAreaWithNote";
 import { ChartLoadingPlaceholder } from "../../charts/ChartLoadingPlaceholder";
 import { ChartNotesKey } from "../../charts/ChartNotesKey";
 import { ChartTooltip, useChartTooltip } from "../../charts/ChartTooltip";
+import type { ChartNote } from "../../charts/chartNotes";
 import { chartWidth, stackedChartHeight } from "../../charts/chartPrimitives";
 import {
   pairReportBuckets, placeComparedReportNotes, renderReportBucketChart,
@@ -22,7 +25,8 @@ export type ReportComparison<Report> = Readonly<{
 export function ReportBucketChart<Report>(props: Readonly<{
   primary: ReportRangeLoad<Report>;
   comparison: ReportComparison<Report> | null;
-  buildRange: (report: Report) => ReportBucketRange;
+  buildRange: (report: Report, annotationNotes: ReadonlyArray<ChartNote>) => ReportBucketRange;
+  annotationTargets: ReadonlyArray<ChartAnnotationTargetKey>;
   buildComparisonPresentation?: ReportBucketComparisonPresenter<Report>;
   title: string;
   period: ReportPeriod;
@@ -38,11 +42,13 @@ export function ReportBucketChart<Report>(props: Readonly<{
   const detailsRef = useRef<HTMLDivElement | null>(null);
   const dialogTitleId = useId();
   const { tooltipState, tooltipHandlers } = useChartTooltip();
-  const { primary, comparison, buildRange, buildComparisonPresentation, period, yLabel, showZeroLine, sharedPeak } = props;
+  const { primary, comparison, buildRange, annotationTargets, buildComparisonPresentation, period, yLabel, showZeroLine, sharedPeak } = props;
   const primaryState = primary.state;
   const comparisonState = comparison?.load.state;
-  const rangeA = useMemo(() => primaryState.status === "ready" ? buildRange(primaryState.report) : null, [primaryState, buildRange]);
-  const rangeB = useMemo(() => comparisonState?.status === "ready" ? buildRange(comparisonState.report) : null, [comparisonState, buildRange]);
+  const annotations = useChartAnnotations();
+  const annotationNotes = useMemo(() => selectChartAnnotations(annotations, annotationTargets), [annotations, annotationTargets]);
+  const rangeA = useMemo(() => primaryState.status === "ready" ? buildRange(primaryState.report, annotationNotes) : null, [primaryState, buildRange, annotationNotes]);
+  const rangeB = useMemo(() => comparisonState?.status === "ready" ? buildRange(comparisonState.report, annotationNotes) : null, [comparisonState, buildRange, annotationNotes]);
   const presentComparison = useMemo(() =>
     buildComparisonPresentation !== undefined && primaryState.status === "ready" && comparisonState?.status === "ready"
       ? buildComparisonPresentation(primaryState.report, comparisonState.report)
