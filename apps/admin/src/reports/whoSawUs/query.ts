@@ -1,5 +1,4 @@
 import { runAdminQuery } from "../../adminApi";
-import type { ChartNote } from "../../charts/chartNotes";
 import type { AdminAppConfig } from "../../config";
 import type { AnalyticsDateRange, SiteVisitorFilterState } from "../../filters/analyticsFilters";
 import type { ReportPeriod } from "../levelOneMetrics/reportPeriod";
@@ -11,19 +10,11 @@ import {
   getSingleResultSet,
   parseStoreDelivery,
   parseWhoSawUsReport,
-  webDataStartedAtUtc,
   whoSawUsReportLabel as reportLabel,
   type StoreDelivery,
   type WhoSawUsReport,
 } from "../../../../backend/src/levelOneReports/whoSawUs";
 export * from "../../../../backend/src/levelOneReports/whoSawUs";
-
-export const webDataStartChartNote: ChartNote = {
-  // Approximate: production's first `site_page_viewed` is 2026-09-22 15:43:57 UTC, read on 2026-10-20.
-  at: webDataStartedAtUtc,
-  shortText: "Web data starts",
-  longText: "We started collecting website visits in our analytics around 15:44 UTC on 2026-09-22. That day is partial, and there is no web data before it.",
-};
 
 export async function loadStoreDelivery(config: AdminAppConfig, signal: AbortSignal): Promise<StoreDelivery> {
   const response = await runAdminQuery(config, buildStoreDeliverySql(), signal);

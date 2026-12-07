@@ -4,7 +4,7 @@ import type { ChartTooltipHandlers } from "./chartPrimitives";
 import { escapeHtml } from "./formatting";
 
 /** A remark on a time chart; `at` is an approximate ISO UTC instant, and a bare date means that day's start. */
-export type ChartNote = Readonly<{ at: string; shortText: string; longText: string }>;
+export type ChartNote = Readonly<{ at: string; shortText: string; longText: string; sourceUrl?: string }>;
 
 /** A note inside a drawn bucket, `fraction` (0–1) of the way across that bucket's selected days. */
 export type PlacedChartNote = ChartNote & Readonly<{ number: number; bucketKey: string; fraction: number }>;

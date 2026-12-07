@@ -16,10 +16,9 @@ import {
 import { ReportBucketChart } from "../levelOneMetrics/ReportBucketChart";
 import type { ReportPeriod } from "../levelOneMetrics/reportPeriod";
 import { useReportRange } from "../levelOneMetrics/useReportRange";
-import { engagedRuleSwitchLabel, pageReadEngagementChartNote } from "./engagedVisitorsQuery";
+import { engagedRuleSwitchLabel, webEngagedChartNotes } from "./engagedVisitorsQuery";
 import {
   loadWhoSawUsReport,
-  webDataStartChartNote,
   whoSawUsSeriesKeys,
   whoSawUsStoreSeriesKeys,
   type WhoSawUsReport,
@@ -63,7 +62,7 @@ const noDrawnSeriesNote = "No Who saw us series exists for the selected platform
 
 function buildSeriesChartNotes(seriesKey: WhoSawUsSeriesKey, today: string): ReadonlyArray<ChartNote> {
   return seriesKey === "web"
-    ? [webDataStartChartNote, pageReadEngagementChartNote]
+    ? webEngagedChartNotes
     : [buildStoreNotFinalChartNote(seriesKey, today)];
 }
 

@@ -17,8 +17,8 @@ import {
   type ValueVisitors,
   type WhoSawUsBreakdownDimension,
 } from "./breakdownQuery";
-import { pageReadEngagementChartNote } from "./engagedVisitorsQuery";
-import { webDataStartChartNote, type WhoSawUsSeriesKey } from "./query";
+import { webEngagedChartNotes } from "./engagedVisitorsQuery";
+import type { WhoSawUsSeriesKey } from "./query";
 import { buildStoreNotFinalChartNote, storeNotFinalDayCounts } from "./storeDataFreshness";
 
 type RowsLoader<Row> = (
@@ -181,7 +181,7 @@ function buildWhoSawUsBreakdownsByGroup(
 
 /** The notes of every Web engaged breakdown besides In progress. */
 export function buildWebEngagedBreakdownChartNotes(): ReadonlyArray<ChartNote> {
-  return [webDataStartChartNote, pageReadEngagementChartNote];
+  return webEngagedChartNotes;
 }
 
 const buildBreakdownChartNotesByGroup: Readonly<Record<WhoSawUsSeriesKey, (today: string) => ReadonlyArray<ChartNote>>> = {
