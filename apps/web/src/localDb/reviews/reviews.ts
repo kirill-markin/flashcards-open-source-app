@@ -33,6 +33,7 @@ import {
   closeDatabaseAfterWrite,
   describeIndexedDbError,
   getAllFromStore,
+  retryReadonlyOnLostCursor,
   runReadonly,
   runReadwrite,
   type ContinueReadwriteRequest,
@@ -762,7 +763,7 @@ export async function loadReviewScreenSnapshot(
   queueLimit: number,
   timelineLimit: number,
 ): Promise<ReviewScreenSnapshot> {
-  return closeDatabaseAfter(async (database) => {
+  return retryReadonlyOnLostCursor("review_screen_snapshot", async (database) => {
     const nowTimestamp = Date.now();
     const transaction = database.transaction([...reviewReadStores(reviewFilter), "meta"], "readonly");
     const filterResolution = await resolveReviewFilterFromIndexedDb(transaction, workspaceId, reviewFilter);
@@ -796,7 +797,7 @@ export async function loadReviewDueBadgeSummary(
   workspaceId: string,
   nowTimestamp: number,
 ): Promise<ReviewDueBadgeSummary> {
-  return closeDatabaseAfter(async (database) => {
+  return retryReadonlyOnLostCursor("review_due_badge_refresh", async (database) => {
     // A rating writes both stores atomically, so the sequence describes the cards counted here.
     const transaction = database.transaction(["cards", "meta"], "readonly");
     const filterResolution = await resolveReviewFilterFromIndexedDb(transaction, workspaceId, ALL_CARDS_REVIEW_FILTER);

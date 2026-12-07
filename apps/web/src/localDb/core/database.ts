@@ -8,6 +8,7 @@ import type {
 } from "../../types";
 import {
   addWebBreadcrumb,
+  type IndexedDbCursorReadOperation,
   type IndexedDbOperation,
   type WebObservationScope,
 } from "../../observability/webObservability";
@@ -141,6 +142,14 @@ export function describeIndexedDbError(prefix: string, error: unknown): Error {
   }
 
   return new Error(`${prefix}: unknown error`, { cause: error });
+}
+
+export function isIndexedDbCursorLostError(error: unknown): boolean {
+  const cause: unknown = error instanceof Error ? error.cause : null;
+  return cause instanceof DOMException
+    && cause.name === "UnknownError"
+    && cause.message === "Attempt to iterate a cursor that doesn't exist"
+    && isIndexedDbOpenRecoveryError(error) === false;
 }
 
 function attachIndexedDbOperationMetadata(
@@ -408,16 +417,43 @@ export async function getFromStore<RecordType>(
   return result;
 }
 
+async function withDatabaseConnection<ResultType>(
+  callback: (database: IDBDatabase) => Promise<ResultType>,
+): Promise<ResultType> {
+  const database = await openDatabase();
+  try {
+    return await callback(database);
+  } finally {
+    database.close();
+  }
+}
+
 export async function closeDatabaseAfter<ResultType>(
   callback: (database: IDBDatabase) => Promise<ResultType>,
 ): Promise<ResultType> {
+  return trackDatabaseOperation(() => withDatabaseConnection(callback));
+}
+
+export async function retryReadonlyOnLostCursor<ResultType>(
+  operation: IndexedDbCursorReadOperation,
+  read: (database: IDBDatabase) => Promise<ResultType>,
+): Promise<ResultType> {
   return trackDatabaseOperation(async () => {
-    const database = await openDatabase();
     try {
-      return await callback(database);
-    } finally {
-      database.close();
+      return await withDatabaseConnection(read);
+    } catch (error) {
+      if (isIndexedDbCursorLostError(error) === false) {
+        throw error;
+      }
     }
+
+    const result = await withDatabaseConnection(read);
+    addWebBreadcrumb({
+      action: "indexed_db_operation",
+      scope: buildIndexedDbObservationScope(),
+      details: { eventName: "indexed_db_cursor_read_recovered", operation, databaseName, databaseVersion },
+    });
+    return result;
   });
 }
 

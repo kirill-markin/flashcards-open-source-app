@@ -6,6 +6,7 @@ import { defaultWorkspaceSchedulerConfig } from "../../../../backend/src/schedul
 import { parsePersistedReviewFilter } from "../../appData/context/reviewFilterPersistence";
 import { submitReviewLocally } from "../../appData/sync/local/syncLocalMutations";
 import type { IndexedDbOpenRecoveryState } from "../../appError/AppErrorContext";
+import * as webObservability from "../../observability/webObservability";
 import { putCard, replaceCards } from "../cards/cards";
 import { replaceDecks } from "../cards/decks";
 import { loadWorkspaceTagsSummary, putWorkspaceSettings } from "../cards/workspace";
@@ -19,6 +20,7 @@ import {
   loadReviewTimelinePage,
 } from "./reviews";
 import {
+  beforeFakeIndexedDbCursorContinuation,
   deckFastGrammar,
   deckLongCode,
   isCardDueForTest,
@@ -34,6 +36,47 @@ import {
 describe("localDb reviews", () => {
   beforeEach(async () => {
     await seedCursorFixtures();
+  });
+
+  it("restarts the full Review snapshot when its timeline cursor is lost", async () => {
+    await replaceCards(workspaceId, sampleCards.map((card) => card.cardId === "due-other"
+      ? { ...card, dueAt: "2025-01-07T23:59:30.000Z", fsrsLastReviewedAt: "2025-01-07T23:59:00.000Z" }
+      : card));
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2025-01-08T00:00:00.000Z"));
+    const loadSnapshot = () => loadReviewScreenSnapshot(workspaceId, { kind: "allCards" }, 2, 8);
+    const breadcrumb = vi.spyOn(webObservability, "addWebBreadcrumb");
+
+    try {
+      const expectedSnapshot = await loadSnapshot();
+      const transactions = new Set<IDBTransaction>();
+      const restoreCursor = beforeFakeIndexedDbCursorContinuation(({ source }) => {
+        if (!(source instanceof IDBIndex) || source.name !== "workspaceId_fsrsLastReviewedAtMillis_dueAtMillis_cardId") {
+          return;
+        }
+        transactions.add(source.objectStore.transaction);
+        if (transactions.size === 1) {
+          throw new DOMException("Attempt to iterate a cursor that doesn't exist", "UnknownError");
+        }
+      });
+
+      try {
+        await expect(loadSnapshot()).resolves.toEqual(expectedSnapshot);
+        expect(transactions.size).toBe(2);
+        expect(new Set([...transactions].map((transaction) => transaction.db)).size).toBe(2);
+        expect(breadcrumb).toHaveBeenCalledWith(expect.objectContaining({
+          action: "indexed_db_operation",
+          details: expect.objectContaining({
+            eventName: "indexed_db_cursor_read_recovered",
+            operation: "review_screen_snapshot",
+          }),
+        }));
+      } finally {
+        restoreCursor();
+      }
+    } finally {
+      breadcrumb.mockRestore();
+      clock.mockRestore();
+    }
   });
 
   it("keeps a bounded scoped snapshot consistent across an overlapping rating and retag", async () => {
