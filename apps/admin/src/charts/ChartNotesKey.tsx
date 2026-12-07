@@ -17,7 +17,10 @@ export function ChartNotesKey(props: Readonly<{
         {props.notes.map((note) => (
           <details key={note.number}>
             <summary>{formatChartNoteNumber(note.number)} {note.shortText}</summary>
-            <p>{note.longText}</p>
+            <p>
+              {note.longText}
+              {note.sourceUrl === undefined ? null : <> <a href={note.sourceUrl} target="_blank" rel="noreferrer">Source</a></>}
+            </p>
           </details>
         ))}
       </div>
@@ -26,7 +29,12 @@ export function ChartNotesKey(props: Readonly<{
   return (
     <p className="chart-notes-key">
       {props.notes.map((note, index) => (
-        <span key={note.number}>{index === 0 ? "" : " · "}{formatChartNoteNumber(note.number)} {note.shortText}</span>
+        <span key={note.number}>
+          {index === 0 ? "" : " · "}{formatChartNoteNumber(note.number)}{" "}
+          {note.sourceUrl === undefined ? note.shortText : (
+            <a href={note.sourceUrl} target="_blank" rel="noreferrer">{note.shortText}</a>
+          )}
+        </span>
       ))}
     </p>
   );

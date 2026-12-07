@@ -1504,6 +1504,10 @@ h2 {
   font-size: 13px;
 }
 
+.chart-notes-key a {
+  color: var(--accent-strong);
+}
+
 .chart-notes-key-expandable {
   display: flex;
   flex-wrap: wrap;

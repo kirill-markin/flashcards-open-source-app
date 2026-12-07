@@ -19,8 +19,7 @@ import {
   reportPeriodAxisLabels,
   type ReportPeriod,
 } from "../levelOneMetrics/reportPeriod";
-import { pageReadEngagementChartNote } from "./engagedVisitorsQuery";
-import { webDataStartChartNote } from "./query";
+import { webEngagedChartNotes } from "./engagedVisitorsQuery";
 import {
   loadWebTrafficCategoriesReport,
   webTrafficCategoryKeys,
@@ -97,7 +96,7 @@ function buildChartModel(report: WebTrafficCategoriesReport): WebTrafficCategori
     peakTotal: d3.max(report.buckets, (entry) => (entry.visitorsByCategory === null ? 0 : getCategoriesTotal(entry.visitorsByCategory))) ?? 0,
     inProgressKey: findInProgressBucketKey(buckets, report.today),
     notes: placeChartNotes(
-      [buildInProgressChartNote(report.today), webDataStartChartNote, pageReadEngagementChartNote],
+      [buildInProgressChartNote(report.today), ...webEngagedChartNotes],
       buckets,
     ),
   };

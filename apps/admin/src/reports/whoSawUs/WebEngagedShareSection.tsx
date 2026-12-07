@@ -19,8 +19,7 @@ import {
   reportPeriodAxisLabels,
   type ReportPeriod,
 } from "../levelOneMetrics/reportPeriod";
-import { pageReadEngagementChartNote } from "./engagedVisitorsQuery";
-import { webDataStartChartNote } from "./query";
+import { webEngagedChartNotes } from "./engagedVisitorsQuery";
 import {
   loadWebTrafficCategoriesReport,
   type WebTrafficCategoriesBucket,
@@ -90,7 +89,7 @@ function buildChartModel(report: WebTrafficCategoriesReport): EngagedShareChartM
     bucketByKey: new Map(report.buckets.map((entry) => [entry.bucket.key, entry])),
     inProgressKey: findInProgressBucketKey(buckets, report.today),
     notes: placeChartNotes(
-      [buildInProgressChartNote(report.today), webDataStartChartNote, pageReadEngagementChartNote],
+      [buildInProgressChartNote(report.today), ...webEngagedChartNotes],
       buckets,
     ),
   };
