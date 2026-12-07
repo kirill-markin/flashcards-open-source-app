@@ -32,6 +32,7 @@ The private First launch snapshot serves the exact default report at `GET /v1/ad
 
 - One exclusion rule, [`buildExcludedActorSqlLines`](../apps/backend/src/reviewMetricsSql.ts), drops test accounts, admins, listed exclusions, actors with an automated-client verdict, guests on an automation install, anyone on a [test-distribution install](analytics-audience.md#test-distribution-installations), anyone with a sandbox `entitlement_changed` fact, probable Android test bursts and the probable scraper fleet from every usage chart and filter option list; the public v3 snapshot shares it, and [compatibility v2](global-metrics.md) keeps its own.
 - The people counts of General, Audience and Level 1 drop the credential-free collector's rows. The site and deck funnels and the `Who saw us` `Web engaged` series count the visitor identities those rows carry ([`buildTrustedActorRowsFilterSql`](../apps/backend/src/levelOneReports/filterSql.ts), [Anonymous client analytics](anonymous-client-analytics.md)).
+- Keep qualifying visits in `Web engaged` when their pattern also fits ordinary browsing. Add a bot exclusion only when corroborating signals support a narrow rule with a low risk of hiding real readers.
 - Ad-hoc SQL over `analytics.product_events` or `analytics.product_events_resolved` gets none of this; read the resolved view and compose `buildExcludedActorSqlLines` on `actor_id::text`.
 
 ## Reading the numbers
