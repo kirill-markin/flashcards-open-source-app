@@ -1,5 +1,7 @@
 import { Hono } from "hono";
 import { requireAdminRequest, type AdminRequestContext } from "../admin/authz";
+import { parseChartAnnotationFilters, parseChartAnnotationId, readChartAnnotationInput } from "../admin/chartAnnotationInput";
+import { createChartAnnotation, deleteChartAnnotation, listChartAnnotations, updateChartAnnotation } from "../admin/chartAnnotations";
 import { executeAdminQuery, type AdminQueryResponse } from "../admin/query";
 import { loadAdminFirstLaunchSnapshotFromS3 } from "../globalMetrics/storage";
 import { adminFirstLaunchSnapshotNotReadyCode } from "../levelOneReports/firstLaunchSnapshot";
@@ -25,6 +27,8 @@ type AdminRoutesOptions = Readonly<{
 }>;
 
 const defaultMaxAdminQueryBodyBytes = 100_000;
+const chartAnnotationsPath = "/admin/chart-annotations";
+const chartAnnotationPath = `${chartAnnotationsPath}/:annotationId` as const;
 
 async function parseAdminQueryRequestBody(
   request: Request,
@@ -114,6 +118,37 @@ export function createAdminRoutes(options: AdminRoutesOptions): Hono<AppEnv> {
       throw new HttpError(404, "Admin First launch snapshot has not been generated yet.", adminFirstLaunchSnapshotNotReadyCode);
     }
     return context.json(snapshot);
+  });
+
+  app.use(`${chartAnnotationsPath}/*`, async (context, next) => {
+    context.header("Cache-Control", "private, no-store");
+    await next();
+  });
+
+  app.get(chartAnnotationsPath, async (context) => {
+    await requireAdminRequestFn(context.req.raw, options.allowedOrigins);
+    const filters = parseChartAnnotationFilters(context.req.query());
+    return context.json(await listChartAnnotations(filters));
+  });
+
+  app.post(chartAnnotationsPath, async (context) => {
+    const adminContext = await requireAdminRequestFn(context.req.raw, options.allowedOrigins);
+    const input = await readChartAnnotationInput(context.req.raw);
+    return context.json(await createChartAnnotation(input, adminContext.email), 201);
+  });
+
+  app.put(chartAnnotationPath, async (context) => {
+    const adminContext = await requireAdminRequestFn(context.req.raw, options.allowedOrigins);
+    const id = parseChartAnnotationId(context.req.param("annotationId"));
+    const input = await readChartAnnotationInput(context.req.raw);
+    return context.json(await updateChartAnnotation(id, input, adminContext.email));
+  });
+
+  app.post(`${chartAnnotationPath}/delete`, async (context) => {
+    await requireAdminRequestFn(context.req.raw, options.allowedOrigins);
+    const id = parseChartAnnotationId(context.req.param("annotationId"));
+    await deleteChartAnnotation(id);
+    return context.body(null, 204);
   });
 
   return app;
