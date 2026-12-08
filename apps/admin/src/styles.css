@@ -384,6 +384,74 @@ h2 {
   gap: 2px;
 }
 
+/* Keep the absolutely positioned unavailable labels within the scrollable area. */
+.funnel-dropoff-scroll {
+  position: relative;
+  margin: 0 12px 16px;
+  overflow-x: auto;
+}
+
+.funnel-dropoff-scroll:focus-visible {
+  outline: 2px solid var(--accent-strong);
+}
+
+.funnel-dropoff-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.funnel-dropoff-table caption {
+  padding: 8px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.funnel-dropoff-table th,
+.funnel-dropoff-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--panel-border);
+  line-height: 1.35;
+  text-align: center;
+}
+
+.funnel-dropoff-table thead th {
+  min-width: 6rem;
+  color: var(--muted);
+  vertical-align: bottom;
+}
+
+.funnel-dropoff-table th:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  width: clamp(7rem, 27vw, 13rem);
+  max-width: clamp(7rem, 27vw, 13rem);
+  border-inline-end: 1px solid var(--panel-border);
+  background: var(--panel);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.funnel-dropoff-group {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.funnel-dropoff-range {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.funnel-dropoff-range,
+.funnel-dropoff-unavailable {
+  color: var(--muted);
+}
+
 /* Holds a loading or empty funnel's note over its scroller, so the note stays in view at any width. */
 .funnel-chart-area {
   position: relative;
