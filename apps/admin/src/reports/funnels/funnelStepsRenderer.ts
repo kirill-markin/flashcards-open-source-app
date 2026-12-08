@@ -26,6 +26,7 @@ export type FunnelStepGroupBars = Readonly<{
   /** The range the bar draws in a paired comparison, or `null` outside one. */
   pairedRange: FunnelStepPairedRange | null;
   steps: ReadonlyArray<FunnelStepBar>;
+  unavailable?: boolean;
 }>;
 
 type FunnelStepPairedRange = "a" | "b";
@@ -40,6 +41,7 @@ type RenderFunnelStepsChartParams = Readonly<{
    * its key rather than pass for the plain funnel.
    */
   isGrouped: boolean;
+  hasDropoffHeatmap: boolean;
   /** What one counted row is, plural; the tooltip names the number with it. */
   countLabel: string;
   /** The step every later share is measured from; 0 is the default view. */
@@ -224,9 +226,10 @@ export function renderFunnelStepsChart(params: RenderFunnelStepsChartParams): vo
   const steps = firstGroup.steps;
   const innerWidth = chartWidth - funnelChartMargin.left - funnelChartMargin.right;
   const innerHeight = funnelChartHeight - funnelChartMargin.top - funnelChartMargin.bottom;
-  const peakCount = Math.max(1, ...params.groups.flatMap((group) => group.steps.map((step) => step.count)));
+  const measuredGroups = params.groups.filter((group) => !group.unavailable);
+  const peakCount = Math.max(1, ...measuredGroups.flatMap((group) => group.steps.map((step) => step.count)));
   const hasAnchor = params.anchorIndex > 0;
-  const groupAnchorCounts = params.groups.map((group) => group.steps[params.anchorIndex]?.count ?? 0);
+  const groupAnchorCounts = params.groups.map((group) => group.unavailable ? 0 : (group.steps[params.anchorIndex]?.count ?? 0));
   // An anchor no group has anybody at has nothing to scale to, so the chart keeps the visitor scale.
   const isRebased = hasAnchor && Math.max(...groupAnchorCounts) > 0;
   const x = d3.scaleBand<string>()
@@ -372,6 +375,9 @@ export function renderFunnelStepsChart(params: RenderFunnelStepsChartParams): vo
     .attr("text-anchor", "middle")
     .text(isRebased ? "% of selected" : "Visitors");
 
+  const heatmapStepSummary = !isPaired && params.hasDropoffHeatmap && params.groups.length > 8
+    ? "See the heatmap for counts by group."
+    : null;
   const stepGroups = group.selectAll<SVGGElement, FunnelStepBar>("g.funnel-step")
     .data(steps)
     .join("g")
@@ -389,7 +395,9 @@ export function renderFunnelStepsChart(params: RenderFunnelStepsChartParams): vo
     .attr("aria-pressed", (step) => String(hasAnchor && getStepIndex(step.label) === params.anchorIndex))
     .attr("aria-label", (step) => getFunnelStepAriaLabel(step, getStepIndex(step.label), params.anchorIndex))
     .attr("aria-description", (step) => getStepGroupBars(step.label).map(({ group, step: groupStep }) => (
-      `${group.label}${group.pairedRange === null ? "" : ` ${group.pairedRange.toUpperCase()}`}: ${numberFormatter(groupStep.count)}. ${getFunnelStepAnchorShareText(groupStep, getStepIndex(step.label), params.anchorIndex)}.`
+      group.unavailable
+        ? `${group.label}.`
+        : `${group.label}${group.pairedRange === null ? "" : ` ${group.pairedRange.toUpperCase()}`}: ${numberFormatter(groupStep.count)}. ${getFunnelStepAnchorShareText(groupStep, getStepIndex(step.label), params.anchorIndex)}.`
     )).join(" "))
     .on("click", (_event: MouseEvent, step: FunnelStepBar) => {
       params.onSelectStep(getStepIndex(step.label));
@@ -406,11 +414,20 @@ export function renderFunnelStepsChart(params: RenderFunnelStepsChartParams): vo
   if (isGrouped) {
     stepGroups.on("focus", function(_event: FocusEvent, step: FunnelStepBar) {
       const bounds = this.getBoundingClientRect();
+      if (heatmapStepSummary !== null) {
+        const html = `<p class="tooltip-title">${escapeHtml(step.label)}</p><p class="tooltip-subtitle">${heatmapStepSummary}</p>`;
+        params.tooltipHandlers.showTooltip(html, bounds.left, bounds.top);
+        return;
+      }
+
       const stepIndex = getStepIndex(step.label);
       const html = isPaired
         ? buildFunnelStepPairedTooltipHtml(params.groups, pairKeys, stepIndex, params.anchorIndex)
-        : getStepGroupBars(step.label).map(({ group, step: groupStep }) =>
-          `<div class="tooltip-metric"><span>${escapeHtml(group.label)}</span><strong>${numberFormatter(groupStep.count)}</strong></div>`).join("");
+        : getStepGroupBars(step.label).map(({ group, step: groupStep }) => (
+          group.unavailable
+            ? `<div class="tooltip-metric"><span>${escapeHtml(group.label)}</span></div>`
+            : `<div class="tooltip-metric"><span>${escapeHtml(group.label)}</span><strong>${numberFormatter(groupStep.count)}</strong></div>`
+        )).join("");
       params.tooltipHandlers.showTooltip(html, bounds.left, bounds.top);
     }).on("blur", params.tooltipHandlers.hideTooltip);
   }
@@ -436,7 +453,7 @@ export function renderFunnelStepsChart(params: RenderFunnelStepsChartParams): vo
 
   const groupBandWidth = pairX.bandwidth() / barsPerPair;
   const barGroups = stepGroups.selectAll<SVGGElement, FunnelStepGroupBar>("g.funnel-step-group")
-    .data((step) => getStepGroupBars(step.label))
+    .data((step) => getStepGroupBars(step.label).filter(({ group }) => !group.unavailable))
     .join("g")
     .attr("class", "funnel-step-group")
     .attr("transform", (bar) => `translate(${barOffsetByGroupKey.get(bar.group.key) ?? 0},0)`);
