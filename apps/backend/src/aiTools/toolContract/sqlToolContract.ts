@@ -11,8 +11,11 @@ export const SQL_EXECUTE_TOOL_NAME = "sql_execute";
  * Flashcard side contract, mandatory across all clients and APIs: `front_text`
  * is only a recall prompt, never the answer, and `back_text` holds the answer.
  */
-export const FRONT_BACK_CONTRACT =
-  "Card side contract: front_text is a short recall prompt and never contains the answer: a term for vocabulary and definitions, a question for concepts, facts and procedures. back_text holds the answer and may be long. One fact per card. Write a longer front only when the user asks or similar cards in the same deck or tag already use long fronts.";
+export const FRONT_BACK_CONTRACT = [
+  "Card side contract: front_text is a short recall prompt and never contains the answer: a term for vocabulary and definitions, a question for concepts, facts and procedures. back_text holds the answer and may be long. One fact per card. Write a longer front only when the user asks or similar cards in the same deck or tag already use long fronts.",
+  "- When the user wants to study the same material in both directions, offer two separate cards, one per direction. If asked to create them, keep existing cards and add only missing directions.",
+  "- Briefly explain that the directions test different recall skills, such as recognizing a word and recalling it from its meaning. Each card has its own review schedule, so the two directions can come due at different intervals.",
+].join("\n");
 
 /**
  * Canonical Markdown and LaTeX authoring contract for every agent surface.
