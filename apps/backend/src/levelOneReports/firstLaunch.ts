@@ -9,6 +9,7 @@ import {
   buildTrustedActorRowsFilterSql,
 } from "./filterSql";
 import { buildExcludedActorSqlLines } from "../reviewMetricsSql";
+import { buildEventDeviceSql } from "./eventDeviceSql";
 import { escapeSqlStringLiteral } from "./sql";
 import { funnelConversionWindowDays } from "./funnelConversionWindow";
 import { assertIsString, assertValidDateRange, laterCalendarDate, toInteger } from "./reportValues";
@@ -110,7 +111,8 @@ function buildAnchorLaunchJoinSqlLines(
 ): ReadonlyArray<string> {
   return [
     "LEFT JOIN (",
-    "  SELECT DISTINCT ON (launch.actor_id) launch.actor_id, launch.trust_level, launch.app_version",
+    "  SELECT DISTINCT ON (launch.actor_id) launch.actor_id, launch.trust_level, launch.app_version,",
+    `    ${buildEventDeviceSql("launch", "launch.device_model")} AS device`,
     "  FROM analytics.product_events_resolved AS launch",
     "  INNER JOIN actor_first_events AS history",
     "    ON history.actor_id = launch.actor_id",
@@ -166,6 +168,10 @@ const firstLaunchGroupByDimensions = {
       buildActorAppUiLanguageSql(filters.dateRange, null),
       ") AS actor_language ON actor_language.actor_id = cohort.actor_id",
     ],
+  },
+  device: {
+    keySql: "anchor_launch.device",
+    buildSourceJoinSqlLines: buildAnchorLaunchJoinSqlLines,
   },
   "sign-in-state": {
     keySql: [
