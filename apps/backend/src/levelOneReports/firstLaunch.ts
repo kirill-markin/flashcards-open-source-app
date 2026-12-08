@@ -66,18 +66,6 @@ export type FirstLaunchFilters = Readonly<{
   appUiLanguages: ReadonlyArray<string>;
 }>;
 
-type FirstLaunchGrouping = Readonly<{ id: string; keySql: string; unresolvedKey: string }>;
-
-/**
- * The dimensions whose key is not on the cohort row but in a source joined beside it. The ids are
- * named here because the dimension that declares one and the join that supplies it have to agree,
- * and they are written in two places.
- */
-export const connectionCountryGroupByDimensionId = "country";
-export const appUiLanguageGroupByDimensionId = "language";
-export const signInStateGroupByDimensionId = "sign-in-state";
-export const appVersionGroupByDimensionId = "app-version";
-
 /**
  * How long before the first app launch a `card_created` may be and still not count as earlier activity.
  *
@@ -111,73 +99,93 @@ function buildNonAuthOriginRowSql(rowAlias: string): string {
 }
 
 /**
- * The source the selected dimension's key expression reads, joined to the cohort, or no lines for a
- * dimension whose key is already on the cohort row.
- *
- * ONE SOURCE, NEVER TWO. Each is a scan of its own - the country one cross-joins the retained
- * connection samples to their endpoints and hash-joins the view again, the language one is another
- * full pass over the range, the first launch's row is another pass over the range's launch rows -
- * and this query is shaped around the 30 s statement timeout, so a join whose alias the group key
- * never mentions is paid for nothing. `platform` reads the cohort's per-platform first launches and
- * needs none, and it is both the cheapest dimension and the likeliest first pick. The alias each case
- * supplies is the one the matching dimension's `buildGroupKeySql` names, which is why the two are
- * written against the same id constants.
+ * Join to unfiltered history to avoid a small cohort estimate that can trigger a view scan per
+ * actor. Apply the cohort's launch rules so only an eligible launch can supply the group key.
+ * Break ties in the platform dimension's order, then prefer an open to a screen view.
  */
-function buildGroupSourceJoinSqlLines(
-  dimensionId: string | null,
+function buildAnchorLaunchJoinSqlLines(
   filters: FirstLaunchFilters,
   rangeStartSql: string,
   rangeEndSql: string,
 ): ReadonlyArray<string> {
-  if (dimensionId === connectionCountryGroupByDimensionId) {
-    return [
+  return [
+    "LEFT JOIN (",
+    "  SELECT DISTINCT ON (launch.actor_id) launch.actor_id, launch.trust_level, launch.app_version",
+    "  FROM analytics.product_events_resolved AS launch",
+    "  INNER JOIN actor_first_events AS history",
+    "    ON history.actor_id = launch.actor_id",
+    "    AND launch.occurred_at = history.first_launch_at",
+    `  WHERE ${buildLaunchEventSql("launch")}`,
+    "    AND launch.platform IN ('ios', 'android', 'web')",
+    `    AND ${buildEventPlatformsFilterSql("launch.platform", filters.eventPlatforms)}`,
+    `    AND ${buildTrustedActorRowsFilterSql("launch.trust_level")}`,
+    `    AND ${buildNonAuthOriginRowSql("launch")}`,
+    `    AND launch.occurred_at >= ${rangeStartSql}`,
+    `    AND launch.occurred_at < ${rangeEndSql}`,
+    "  ORDER BY",
+    "    launch.actor_id,",
+    "    CASE launch.platform WHEN 'ios' THEN 0 WHEN 'android' THEN 1 ELSE 2 END,",
+    "    launch.event_name,",
+    "    launch.event_id",
+    ") AS anchor_launch ON anchor_launch.actor_id = cohort.actor_id",
+  ];
+}
+
+type FirstLaunchGroupByDimension = Readonly<{
+  keySql: string;
+  buildSourceJoinSqlLines: ((
+    filters: FirstLaunchFilters,
+    rangeStartSql: string,
+    rangeEndSql: string,
+  ) => ReadonlyArray<string>) | null;
+}>;
+
+const firstLaunchGroupByDimensions = {
+  platform: {
+    keySql: [
+      "CASE",
+      "  WHEN cohort.first_ios_launch_at = cohort.first_launch_at THEN 'ios'",
+      "  WHEN cohort.first_android_launch_at = cohort.first_launch_at THEN 'android'",
+      "  ELSE 'web'",
+      "END",
+    ].join("\n"),
+    buildSourceJoinSqlLines: null,
+  },
+  country: {
+    keySql: "actor_country.country",
+    buildSourceJoinSqlLines: (filters) => [
       "LEFT JOIN (",
       buildActorConnectionCountrySql(filters.dateRange, null),
       ") AS actor_country ON actor_country.actor_id = cohort.actor_id",
-    ];
-  }
-
-  if (dimensionId === appUiLanguageGroupByDimensionId) {
-    return [
+    ],
+  },
+  language: {
+    keySql: "actor_language.ui_locale",
+    buildSourceJoinSqlLines: (filters) => [
       "LEFT JOIN (",
       buildActorAppUiLanguageSql(filters.dateRange, null),
       ") AS actor_language ON actor_language.actor_id = cohort.actor_id",
-    ];
-  }
+    ],
+  },
+  "sign-in-state": {
+    keySql: [
+      "CASE anchor_launch.trust_level",
+      "  WHEN 'guest_client' THEN 'Guest'",
+      "  WHEN 'authenticated_client' THEN 'Signed in'",
+      "  ELSE anchor_launch.trust_level",
+      "END",
+    ].join("\n"),
+    buildSourceJoinSqlLines: buildAnchorLaunchJoinSqlLines,
+  },
+  "app-version": {
+    keySql: "NULLIF(anchor_launch.app_version, '')",
+    buildSourceJoinSqlLines: buildAnchorLaunchJoinSqlLines,
+  },
+} satisfies Readonly<Record<string, FirstLaunchGroupByDimension>>;
 
-  // Join to unfiltered history to avoid a small cohort estimate that can trigger a view scan per
-  // actor. Apply the cohort's launch rules so only an eligible launch can supply the group key.
-  // Break ties in the platform dimension's order, then prefer an open to a screen view.
-  if (
-    dimensionId === signInStateGroupByDimensionId
-    || dimensionId === appVersionGroupByDimensionId
-  ) {
-    return [
-      "LEFT JOIN (",
-      "  SELECT DISTINCT ON (launch.actor_id) launch.actor_id, launch.trust_level, launch.app_version",
-      "  FROM analytics.product_events_resolved AS launch",
-      "  INNER JOIN actor_first_events AS history",
-      "    ON history.actor_id = launch.actor_id",
-      "    AND launch.occurred_at = history.first_launch_at",
-      `  WHERE ${buildLaunchEventSql("launch")}`,
-      "    AND launch.platform IN ('ios', 'android', 'web')",
-      `    AND ${buildEventPlatformsFilterSql("launch.platform", filters.eventPlatforms)}`,
-      `    AND ${buildTrustedActorRowsFilterSql("launch.trust_level")}`,
-      `    AND ${buildNonAuthOriginRowSql("launch")}`,
-      `    AND launch.occurred_at >= ${rangeStartSql}`,
-      `    AND launch.occurred_at < ${rangeEndSql}`,
-      "  ORDER BY",
-      "    launch.actor_id,",
-      "    CASE launch.platform WHEN 'ios' THEN 0 WHEN 'android' THEN 1 ELSE 2 END,",
-      "    launch.event_name,",
-      "    launch.event_id",
-      ") AS anchor_launch ON anchor_launch.actor_id = cohort.actor_id",
-    ];
-  }
+export type FirstLaunchGroupByDimensionId = keyof typeof firstLaunchGroupByDimensions;
 
-  // `None` and `platform` both land here: neither reads anything outside the cohort row.
-  return [];
-}
+type FirstLaunchGrouping = Readonly<{ id: FirstLaunchGroupByDimensionId; unresolvedKey: string }>;
 
 /**
  * One row per person whose first-ever trusted event is an app launch on iOS, Android or web on a
@@ -204,9 +212,6 @@ function buildGroupSourceJoinSqlLines(
  *   nothing else is. The allowance is not simply "any `card_created`": a person whose first activity
  *   was creating cards through the agent API or MCP must not pass as new. Trusted is `buildTrustedActorRowsFilterSql`,
  *   so a marketing-site visit sent through the credential-free collector is not an earlier event.
- * - A sign-in state or app version reads the first launch's own row from launch rows joined
- *   to `actor_first_events`, and only while that dimension is selected
- *   (`buildGroupSourceJoinSqlLines`).
  *
  * A person can add their first card before or after their first accepted review. The engagement
  * aggregate starts at that first review, but stays empty until the person reviews again after
@@ -226,15 +231,17 @@ export function buildFirstLaunchFunnelSql(
   const rangeEndSql = `(${escapeSqlStringLiteral(to)}::date + INTERVAL '1 day')::timestamp AT TIME ZONE 'UTC'`;
   const stepWindowEndSql = `(${escapeSqlStringLiteral(to)}::date + INTERVAL '${funnelConversionWindowDays + 1} days')::timestamp AT TIME ZONE 'UTC'`;
   const windowSql = `INTERVAL '${funnelConversionWindowDays} days'`;
-  // Every count is grouped, always: with no dimension the key is one literal, so the shape of the
-  // query is the same whichever way the field is set and `None` is simply one group of everybody.
+  const dimension = grouping === null ? null : {
+    ...firstLaunchGroupByDimensions[grouping.id],
+    unresolvedKey: grouping.unresolvedKey,
+  };
   // `::text` on both branches, deliberately rather than by default: the key is also the `GROUP BY`
   // target and is read back as a string, so nothing here depends on how Postgres resolves the type
   // of a bare literal or of a `COALESCE` over one.
-  const groupKeySql = grouping === null
+  const groupKeySql = dimension === null
     ? `${escapeSqlStringLiteral(ungroupedFirstLaunchGroupKey)}::text`
-    : `COALESCE(${grouping.keySql}, ${escapeSqlStringLiteral(grouping.unresolvedKey)})::text`;
-  const groupSourceJoinSqlLines = buildGroupSourceJoinSqlLines(grouping?.id ?? null, filters, rangeStartSql, rangeEndSql);
+    : `COALESCE(${dimension.keySql}, ${escapeSqlStringLiteral(dimension.unresolvedKey)})::text`;
+  const groupSourceJoinSqlLines = dimension?.buildSourceJoinSqlLines?.(filters, rangeStartSql, rangeEndSql) ?? [];
   const launchEventSql = buildLaunchEventSql("resolved");
   const liveCardCreationSql = "(step_event.event_name = 'card_created' AND step_event.origin = 'server')";
   const cardAdditionSourceSql = "step_event.event_properties->>'source' IN ('ai_chat', 'agent', 'package_import')";

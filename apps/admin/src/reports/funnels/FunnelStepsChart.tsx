@@ -3,12 +3,6 @@ import { ChartAreaWithNote } from "../../charts/ChartAreaWithNote";
 import { ChartColorKeyPlaceholder } from "../../charts/ChartLegends";
 import { ChartTooltip, useChartTooltip } from "../../charts/ChartTooltip";
 import { buildFunnelComparisonTint, chartWidth, neutralChartColor } from "../../charts/chartPrimitives";
-import {
-  funnelChartHeight,
-  renderFunnelStepsChart,
-  type FunnelStepBar,
-  type FunnelStepGroupBars,
-} from "../../charts/chartRenderers";
 import type { AnalyticsDateRange } from "../../filters/analyticsFilters";
 import {
   parseFunnelAnchorStepId,
@@ -17,6 +11,12 @@ import {
   type FunnelAnchor,
 } from "./funnelAnchorUrl";
 import type { FunnelComparedGroup, FunnelGroup } from "./funnelGroupBy";
+import {
+  funnelChartHeight,
+  renderFunnelStepsChart,
+  type FunnelStepBar,
+  type FunnelStepGroupBars,
+} from "./funnelStepsRenderer";
 
 /** A main-path step; its `id` is what the URL stores as the anchor, so a label can change freely. */
 export type FunnelStage<StepId extends string> = Readonly<{

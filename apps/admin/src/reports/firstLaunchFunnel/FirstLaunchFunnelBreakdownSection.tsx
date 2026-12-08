@@ -3,7 +3,7 @@ import {
   buildFunnelGroupLabel,
   foldComparedFunnelGroups,
   foldFunnelGroups,
-  type FunnelGroupByDimension,
+  type FunnelGroupByField,
   type FunnelGroupCounts,
 } from "../funnels/funnelGroupBy";
 import {
@@ -28,11 +28,12 @@ import {
   firstLaunchFunnelStartDate,
   firstLaunchFunnelGroupByDimensions,
   loadFirstLaunchFunnelReport,
+  type FirstLaunchFunnelDimension,
   type FirstLaunchFunnelReport,
 } from "./query";
 
 type FirstLaunchFunnelBreakdown = Readonly<{
-  dimension: FunnelGroupByDimension;
+  dimension: FirstLaunchFunnelDimension;
   loadReport: FunnelReportLoader<FirstLaunchFunnelReport>;
 }>;
 
@@ -40,7 +41,7 @@ type FirstLaunchFunnelBreakdown = Readonly<{
 export const firstLaunchFunnelBreakdowns: ReadonlyArray<FirstLaunchFunnelBreakdown> = firstLaunchFunnelGroupByDimensions
   .map((dimension): FirstLaunchFunnelBreakdown => ({
     dimension,
-    loadReport: (config, filters, signal) => loadFirstLaunchFunnelReport(config, filters, dimension, signal),
+    loadReport: (config, filters, signal) => loadFirstLaunchFunnelReport(config, filters, dimension.id, signal),
   }));
 
 /** The groups replace the plain funnel's steps, so the chart is given none; one array, so a render is not a change. */
@@ -54,7 +55,7 @@ function getErrorMessage(error: unknown): string {
 }
 
 function buildGroupCounts(
-  dimension: FunnelGroupByDimension,
+  dimension: FunnelGroupByField,
   report: FirstLaunchFunnelReport,
 ): ReadonlyArray<FunnelGroupCounts<FirstLaunchFunnelStepId>> {
   return report.groups.map((group) => ({
@@ -64,10 +65,6 @@ function buildGroupCounts(
   }));
 }
 
-/**
- * The main chart's steps, with one bar per group of the selected dimension,
- * each group measured inside itself. Under a comparison every group draws its A and B bars as a pair.
- */
 export function FirstLaunchFunnelBreakdownSection(
   props: FunnelReportProps & Readonly<{ breakdown: FirstLaunchFunnelBreakdown }>,
 ): JSX.Element {
