@@ -29,6 +29,7 @@ import {
 import {
   applyAssistantDelta,
   persistToolCallProgress,
+  reconcileInterruptedModelCall,
   updateAssistantInProgress,
   upsertAssistantReasoningSummaryContent,
   upsertAssistantToolCallContent,
@@ -138,6 +139,8 @@ export async function runPersistedChatSessionWithDeps(
 ): Promise<ChatWorkerRunResult> {
   const logContext = createWorkerLogContext(params);
   let assistantContent: ReadonlyArray<ContentPart> = [];
+  const retiredModelOutput = new Set<ContentPart>();
+  let failedModelCallReplay: ReadonlyArray<StoredOpenAIReplayItem> | undefined;
   let isFinalized = false;
   let runtimeResult: ChatWorkerRunResult | null = null;
   const seenInvalidationVersions = new Map<string, number>();
@@ -172,7 +175,7 @@ export async function runPersistedChatSessionWithDeps(
     dependencies,
     logContext,
     startedAt,
-    assistantContent,
+    assistantContent: assistantContent.filter((part) => !retiredModelOutput.has(part)),
     readLifecycleState: () => ({
       abortReason: control.getAbortReason(),
       signalAborted: control.abortController.signal.aborted,
@@ -263,6 +266,32 @@ export async function runPersistedChatSessionWithDeps(
       assistantOpenAIItems,
     }),
   );
+
+  const beforeResendingModelCall = async (
+    interruptedResponseIndex: number | null,
+    guestInstructionsSessionId: string | null,
+  ): Promise<void> => {
+    const progress = interruptedResponseIndex === null
+      ? null : reconcileInterruptedModelCall(assistantContent, interruptedResponseIndex);
+    await dependencies.reconcileChatModelRetry({
+      userId: params.userId,
+      workspaceId: params.workspaceId,
+      runId: params.runId,
+      sessionId: params.sessionId,
+      claimToken: params.claimToken,
+      aiConsentId: params.aiConsentId ?? null,
+      guestInstructionsSessionId,
+      assistantItemId: params.assistantItemId,
+      content: progress?.content ?? null,
+    });
+    if (progress !== null) {
+      // Keep interrupted parts in the live snapshot so a poll can close them in place.
+      assistantContent = progress.content;
+      for (const part of progress.retiredParts) {
+        retiredModelOutput.add(part);
+      }
+    }
+  };
 
   const persistStreamEvent = async (event: ChatStreamEvent): Promise<void> => {
     if (event.type === "delta") {
@@ -370,7 +399,8 @@ export async function runPersistedChatSessionWithDeps(
           generatedImageEligible: params.generatedImageEligible,
           keyedSandboxSql: params.keyedSandboxSql,
           customInstructions: params.customInstructions,
-          beforeSendingGuestInstructions: params.beforeSendingGuestInstructions,
+          guestInstructionsAuthorization: params.guestInstructionsAuthorization,
+          beforeResendingModelCall,
           generatedImageOperationDeadlineMs,
           clientPlatform: params.clientPlatform,
           clientOsName: params.clientOsName,
@@ -430,6 +460,11 @@ export async function runPersistedChatSessionWithDeps(
       if (control.getStopRequestedByUser()) {
         runtimeResult = await persistCancelled(control.getAbortReason() ?? "user_cancelled");
         return;
+      }
+
+      if (completion.terminationReason === "model_call_failed") {
+        failedModelCallReplay = completion.openaiItems;
+        throw completion.error;
       }
 
       if (completion.terminationReason === "provider_incomplete") {
@@ -495,7 +530,7 @@ export async function runPersistedChatSessionWithDeps(
       try {
         inactiveOutcome = await reconcileInactiveRun();
       } catch (reconciliationError) {
-        return persistFailed(reconciliationError).catch(rethrowTerminalPersistenceError);
+        return persistFailed(reconciliationError, failedModelCallReplay).catch(rethrowTerminalPersistenceError);
       }
       if (inactiveOutcome === "user_cancelled") {
         return persistCancelled("user_cancelled").catch(rethrowTerminalPersistenceError);
@@ -531,7 +566,7 @@ export async function runPersistedChatSessionWithDeps(
       if (abortReason === "deadline_reached") {
         return persistInterrupted(
           DEADLINE_REACHED_ERROR,
-          undefined,
+          failedModelCallReplay,
         ).catch(rethrowTerminalPersistenceError);
       }
 
@@ -565,12 +600,12 @@ export async function runPersistedChatSessionWithDeps(
       if (control.getAbortReason() === "deadline_reached") {
         return persistInterrupted(
           DEADLINE_REACHED_ERROR,
-          undefined,
+          failedModelCallReplay,
         ).catch(rethrowTerminalPersistenceError);
       }
     }
 
-    return persistFailed(error).catch(rethrowTerminalPersistenceError);
+    return persistFailed(error, failedModelCallReplay).catch(rethrowTerminalPersistenceError);
   } finally {
     control.clearTimers();
     await dependencies.endTaskProtection();

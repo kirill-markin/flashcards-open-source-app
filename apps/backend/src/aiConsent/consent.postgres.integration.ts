@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { Hono } from "hono";
 import pg from "pg";
 import { ensureCognitoUserProfile } from "../auth/ensureUser";
@@ -15,12 +16,16 @@ import {
   prepareGuestUpgrade,
 } from "../guestAuth";
 import { claimChatRun, persistClaimedChatRunCancelled, prepareChatRun } from "../chat/runs";
+import { withProviderTestServer } from "../chat/cardImages/provider/providerTestServer.testSupport";
+import { saveWorkspaceChatInstructionsForUser } from "../chat/customInstructions";
+import { setOpenAIBaseUrlForTests } from "../chat/openai/client";
+import { handleChatWorkerEvent } from "../chat/worker";
 import { createAiConsentRoutes } from "../routes/aiConsent";
 import { createChatRoutes } from "../routes/chat";
 import { createChatTranscriptionsRoutes } from "../routes/chatTranscriptions";
 import type { AppEnv } from "../server/app";
 import { HttpError } from "../shared/errors";
-import { assertAiConsentReceiptActive, recordAiConsent } from ".";
+import { assertAiConsentReceiptActive, assertAiConsentReceiptActiveInExecutor, recordAiConsent } from ".";
 import { currentAiDisclosureVersion, parseAiConsentInput, type AiConsentReceipt } from "./input";
 
 function requireOwnerDatabaseUrl(): string {
@@ -44,6 +49,116 @@ function createIntegrationApp(): Hono<AppEnv> {
   app.route("/v1", createChatTranscriptionsRoutes({ allowedOrigins: [] }));
   return app;
 }
+
+async function waitForPostgresCheck(check: () => Promise<boolean>, message: string): Promise<void> {
+  const deadlineAtMs = Date.now() + 5_000;
+  while (Date.now() < deadlineAtMs) {
+    if (await check()) return;
+    await delay(20);
+  }
+  assert.fail(message);
+}
+
+test("the chat worker refuses a provider resend when consent is withdrawn during claim admission", { timeout: 20_000 }, async (t) => {
+  const previousProviderKey = process.env.OPENAI_API_KEY;
+  process.env.OPENAI_API_KEY = "consent-retry-test-key";
+  t.after(() => {
+    if (previousProviderKey === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = previousProviderKey;
+    setOpenAIBaseUrlForTests(null);
+  });
+
+  const ownerPool = new pg.Pool({ connectionString: requireOwnerDatabaseUrl(), statement_timeout: 5_000 });
+  const { guestToken, userId, workspaceId } = await createGuestSession("ios", null);
+  t.after(async () => {
+    try {
+      await ownerPool.query("DELETE FROM org.workspaces WHERE workspace_id = $1", [workspaceId]);
+      await ownerPool.query("DELETE FROM org.user_settings WHERE user_id = $1", [userId]);
+    } finally {
+      await ownerPool.end();
+    }
+  });
+  const guestSessionId = (await authenticateGuestSession(guestToken)).sessionId;
+  const grant = parseAiConsentInput({
+    eventId: randomUUID(), installationId: randomUUID(), action: "grant", decisionSequence: 1,
+    occurredAt: "2026-10-12T09:00:00.000Z", disclosureVersion: currentAiDisclosureVersion,
+    locale: "en", disclosureText: "Nibomo sends selected content to OpenAI for AI features.",
+    appVersion: "1.33.0", appBuild: "133", platform: "ios",
+  });
+  await recordAiConsent(userId, grant, guestSessionId);
+  const instructions = "Give short answers about this workspace.";
+  await saveWorkspaceChatInstructionsForUser(userId, workspaceId, instructions, { sessionId: guestSessionId });
+  const requestId = randomUUID();
+  const { runId, sessionId } = await prepareChatRun(
+    userId, workspaceId, randomUUID(), [{ type: "text", text: "Help me study." }], requestId,
+    "UTC", "en", false, "ios", "ios", "phone",
+    (executor) => assertAiConsentReceiptActiveInExecutor(executor, grant.eventId),
+    grant.eventId, undefined, { sessionId: guestSessionId },
+  );
+  const summary = "Checking the available material.";
+  await withProviderTestServer(async (request, requestNumber, response) => {
+    assert.equal(requestNumber, 1, "The provider received the denied resend.");
+    assert.ok(JSON.stringify(request.body).includes(instructions));
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    response.write(`data: ${JSON.stringify({
+      type: "response.reasoning_summary_text.delta", item_id: "reasoning-1", output_index: 0,
+      delta: summary, sequence_number: 1,
+    })}\n\n`);
+    await waitForPostgresCheck(async () => {
+      const { rows } = await ownerPool.query<{ published: boolean }>(
+        `SELECT item.payload->'content' @> $2::jsonb AS published
+         FROM ai.chat_runs AS run JOIN ai.chat_items AS item ON item.item_id = run.assistant_item_id
+         WHERE run.run_id = $1`,
+        [runId, JSON.stringify([{ type: "reasoning_summary", summary }])],
+      );
+      return rows[0]?.published === true;
+    }, "The worker never persisted the first provider response's reasoning.");
+
+    const locker = await ownerPool.connect();
+    try {
+      await locker.query("BEGIN");
+      const { rows } = await locker.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+      const blockerPid = rows[0]?.pid;
+      assert.ok(blockerPid);
+      await locker.query("SELECT 1 FROM ai.chat_sessions WHERE session_id = $1 FOR UPDATE", [sessionId]);
+      response.destroy();
+      await waitForPostgresCheck(async () => {
+        const { rows: waiters } = await ownerPool.query<{ blocked: boolean }>(
+          `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+           WHERE datname = current_database() AND $1 = ANY(pg_blocking_pids(pid))
+             AND query LIKE '%FOR UPDATE OF chat_sessions%') AS blocked`,
+          [blockerPid],
+        );
+        return waiters[0]?.blocked === true;
+      }, "The worker never waited for the retry admission chat lock.");
+      await assert.rejects(ownerPool.query(
+        "SELECT 1 FROM auth.guest_sessions WHERE session_id = $1 FOR UPDATE NOWAIT", [guestSessionId],
+      ), { code: "55P03" });
+      await recordAiConsent(userId, {
+        ...grant, eventId: randomUUID(), action: "withdraw", decisionSequence: 2,
+      }, guestSessionId);
+    } finally {
+      try {
+        await locker.query("ROLLBACK");
+      } finally {
+        locker.release();
+      }
+    }
+  }, async (provider) => {
+    setOpenAIBaseUrlForTests(provider.baseURL);
+    await handleChatWorkerEvent({ userId, workspaceId, sessionId, runId, chatRequestId: requestId }, {
+      lambdaRequestId: null, getRemainingTimeInMillis: () => 300_000,
+    });
+    assert.equal(provider.requests.length, 1);
+    const { rows } = await ownerPool.query<{ status: string; error_code: string }>(
+      `SELECT run.status, item.payload->>'errorCode' AS error_code
+       FROM ai.chat_runs AS run JOIN ai.chat_items AS item ON item.session_id = run.session_id AND item.state = 'error'
+       WHERE run.run_id = $1`,
+      [runId],
+    );
+    assert.deepEqual(rows, [{ status: "failed", error_code: "AI_CONSENT_REQUIRED" }]);
+  });
+});
 
 test("real consent HTTP and PostgreSQL lifecycle preserves decisions through replay, withdrawal, guest upgrade, and deletion", async () => {
   const previousAuthMode = process.env.AUTH_MODE;

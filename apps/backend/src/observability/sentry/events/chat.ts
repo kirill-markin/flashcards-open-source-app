@@ -105,6 +105,7 @@ export type ChatWorkerLifecycleDetails = Readonly<{
   // Shape of the provider event stream that produced a terminal failure. Counts,
   // lengths and enum-like strings only, so a truncated stream stays diagnosable
   // without ever carrying provider text, prompt text or attachment content.
+  streamCallIndex?: number | null;
   streamResponseId?: string | null;
   streamEventCount?: number | null;
   streamLastEventType?: string | null;
@@ -125,7 +126,6 @@ export type ChatWorkerTerminalStateDetails = ChatWorkerLifecycleDetails & Readon
   userSuppliedKey: boolean;
 }>;
 
-/** A model call OpenAI overloaded mid-stream before any output reached the client, about to be retried. */
 export type ChatWorkerProviderCallRetriedDetails = Readonly<{
   callIndex: number;
   userSuppliedKey: boolean;
@@ -514,7 +514,12 @@ export type ChatWarningEvent =
   | (EventByAction<"chat_live_write_failed", ChatLiveLifecycleDetails> & Readonly<{ message: string }>)
   | (EventByAction<"chat_worker_terminal_state_persisted", ChatWorkerTerminalStateDetails> & Readonly<{ message: string }>)
   | (EventByAction<"chat_worker_composer_suggestions_failed", ChatWorkerLifecycleDetails> & Readonly<{ message: string }>)
-  | (EventByAction<"chat_worker_provider_call_retried", ChatWorkerProviderCallRetriedDetails> & Readonly<{
+  | (EventByAction<"chat_worker_provider_call_retried", ChatWorkerProviderCallRetriedDetails & Readonly<{
+    attempt: number;
+    failureStage: "request_creation" | "stream_read";
+    providerErrorClass: string;
+    streamedTextLength: number;
+  }>> & Readonly<{
     message: string;
   }>)
   | (EventByAction<"chat_transcription_provider_call_retried", ChatWorkerProviderCallRetriedDetails> & Readonly<{

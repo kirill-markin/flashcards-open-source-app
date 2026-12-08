@@ -81,6 +81,7 @@ export type ToolCallContentPart = Readonly<{
 export type ReasoningSummaryContentPart = Readonly<{
   type: "reasoning_summary";
   summary: string;
+  streamStatus?: "completed" | "interrupted";
   streamPosition: StreamPosition;
 }>;
 
@@ -135,6 +136,7 @@ export type ChatStreamEvent =
     outputIndex: number;
     sequenceNumber: number | null;
     summary: string;
+    streamStatus?: "completed";
   }>
   | Readonly<{ type: "done" }>
   | Readonly<{ type: "error"; message: string }>;

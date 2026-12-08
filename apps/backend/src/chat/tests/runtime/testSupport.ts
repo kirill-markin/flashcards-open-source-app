@@ -120,6 +120,7 @@ export function createParams(): StartPersistedChatRunParams {
 export function createDependencies(overrides: DependencyOverrides): ChatRuntimeDependencies {
   const dependencies: ChatRuntimeDependencies = {
     startOpenAILoop: async (_params, _onEvent) => createCompletedLoopCompletion(),
+    reconcileChatModelRetry: async () => undefined,
     generateFollowUpChatComposerSuggestions: async () => [],
     completeChatRun: async () => undefined,
     persistAssistantCancelled: async () => undefined,
