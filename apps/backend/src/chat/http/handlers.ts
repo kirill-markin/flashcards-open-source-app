@@ -307,6 +307,7 @@ export function createPostChatHandler(dependencies: ChatRouteDependencies): Hand
         browserGuestTrial,
         readChatGuestCredential(requestContext),
         standaloneFunding,
+        body.allowNonCurrentSession,
       ));
     } catch (error) {
       const browserGuestQuota = error instanceof HttpError && error.code === browserGuestAiTrialQuotaCode
