@@ -29,6 +29,7 @@ import { resolveChatClientApp, type ChatClientApp } from "../../shared";
 import type { ContentPart } from "../../types";
 import {
   CHAT_PROVIDER_TERMINAL_EVENT_ERROR_NAME,
+  ChatProviderStreamTransportError,
   redactPersonalOpenAIError,
   type ChatProviderIncompleteResponseError,
 } from "../../providerFailure";
@@ -620,6 +621,7 @@ export async function startOpenAILoopWithDeps(
     .then((completion) => ({ ...completion, openaiItems: stripViewedContentFromReplayItems(completion.openaiItems) }))
     .catch((error: unknown) => {
       if (error instanceof OpenAI.OpenAIError || error instanceof SyntaxError
+        || error instanceof ChatProviderStreamTransportError
         || (error instanceof Error && error.name === CHAT_PROVIDER_TERMINAL_EVENT_ERROR_NAME)) {
         throw redactPersonalOpenAIError(error, params.userOpenAIApiKey);
       }

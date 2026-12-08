@@ -11,7 +11,9 @@ import { toStoredOpenAIReplayItem, type StoredOpenAIReplayItem } from "../replay
 import type { ChatStreamEvent } from "../../types";
 import {
   ChatProviderIncompleteResponseError,
+  ChatProviderStreamTransportError,
   createProviderTerminalEventError,
+  readProviderStreamTransportCode,
   type ChatProviderStreamDiagnostics,
 } from "../../providerFailure";
 
@@ -349,7 +351,36 @@ export async function collectResponseStream(
   let streamedText = "";
   let streamCounters = EMPTY_RESPONSE_STREAM_COUNTERS;
 
-  for await (const event of params.stream) {
+  const providerIterator = params.stream[Symbol.asyncIterator]();
+  const stream: AsyncIterable<OpenAI.Responses.ResponseStreamEvent> = {
+    [Symbol.asyncIterator]: () => ({
+      next: async () => {
+        try {
+          return await providerIterator.next();
+        } catch (error) {
+          if (!(error instanceof TypeError) || params.signal?.aborted === true) {
+            throw error;
+          }
+          const code = readProviderStreamTransportCode(error);
+          if (code === null) {
+            throw error;
+          }
+          if (completedResponse !== null) {
+            return { done: true, value: undefined };
+          }
+          throw new ChatProviderStreamTransportError(
+            code,
+            params.callIndex,
+            toStreamDiagnostics(streamCounters, streamedText.length),
+            error,
+          );
+        }
+      },
+      return: providerIterator.return?.bind(providerIterator),
+    }),
+  };
+
+  for await (const event of stream) {
     streamCounters = accumulateResponseStreamCounters(streamCounters, event);
     if ("output_index" in event && !sequenceByOutputIndex.has(event.output_index)) {
       sequenceByOutputIndex.set(event.output_index, event.sequence_number);
