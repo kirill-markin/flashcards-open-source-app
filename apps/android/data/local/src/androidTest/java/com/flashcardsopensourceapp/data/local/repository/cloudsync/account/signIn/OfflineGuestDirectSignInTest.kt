@@ -18,7 +18,13 @@ import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteBootstrapP
 import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteBootstrapPushResponse
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.MediaAssetEntity
+import com.flashcardsopensourceapp.data.local.model.ai.AiChatContentPart
+import com.flashcardsopensourceapp.data.local.model.ai.AiChatGuestSignInPendingException
+import com.flashcardsopensourceapp.data.local.model.ai.AiChatMessage
+import com.flashcardsopensourceapp.data.local.model.ai.AiChatRole
 import com.flashcardsopensourceapp.data.local.model.ai.StoredGuestAiSession
+import com.flashcardsopensourceapp.data.local.model.ai.makeDefaultAiChatDraftState
+import com.flashcardsopensourceapp.data.local.model.ai.makeDefaultAiChatPersistedState
 import com.flashcardsopensourceapp.data.local.model.cards.CardDraft
 import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudAccountDeletedException
 import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudSignInReauthenticationRequiredException
@@ -97,7 +103,9 @@ import java.time.Instant
 import java.util.Base64
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -162,6 +170,13 @@ class OfflineGuestDirectSignInTest {
         assertEquals(scenario.guest, preparation.guestSession)
         reopenWithoutGuestProbe(scenario)
         assertEquals(beforeRestart, scenario.requests)
+
+        val chat = environment.createAiChatRepository(scenario.remote)
+        val chatFailure = runCatching { chat.loadCurrentBootstrap(workspaceId = scenario.guest.workspaceId, limit = 10) }
+        assertTrue(chatFailure.exceptionOrNull() is AiChatGuestSignInPendingException)
+        assertEquals(preparation, preferences.loadGuestUpgradePreparation())
+        assertEquals(beforeRestart, scenario.requests)
+
         val resumed = requireNotNull(scenario.createSocialRepository().resumePendingEmailSignIn())
         assertEquals(context, resumed)
         assertEquals(beforeRestart + listOf("prepare", "registered account"), scenario.requests)
@@ -500,6 +515,50 @@ class OfflineGuestDirectSignInTest {
         val selected = requireNotNull(preferences.loadPendingGuestUpgrade())
         assertEquals(selection, selected.selection)
         assertNull(selected.completion)
+
+        val message = AiChatMessage(
+            messageId = "guest-message",
+            role = AiChatRole.USER,
+            content = listOf(AiChatContentPart.Text("Previously saved guest message")),
+            timestampMillis = createdAt.toEpochMilli(),
+            isError = false,
+            errorCode = null,
+            isStopped = false,
+            cursor = null,
+            itemId = null,
+            completedAtMillis = null
+        )
+        val history = makeDefaultAiChatPersistedState().copy(
+            chatSessionId = "saved-guest-chat",
+            messages = listOf(message)
+        )
+        val draft = makeDefaultAiChatDraftState().copy(draftMessage = "Previously saved guest draft")
+        val guestChat = environment.createAiChatRepository(remote)
+        guestChat.savePersistedState(workspaceId = source, state = history, importRequest = null)
+        assertTrue(guestChat.saveDraftState(workspaceId = source, sessionId = history.chatSessionId, state = draft))
+        val savedHistory = guestChat.loadPersistedState(workspaceId = source)
+        assertEquals(history.chatSessionId, savedHistory.chatSessionId)
+        val savedMessage = savedHistory.messages.single()
+        assertEquals(message.messageId, savedMessage.messageId)
+        assertEquals(message.content.single(), savedMessage.content.single())
+        environment.closeRuntime()
+        reopenActivationDatabase()
+
+        val beforeChat = scenario.requests.toList()
+        val beforeChatSettings = preferences.currentCloudSettings()
+        val chat = environment.createAiChatRepository(remote)
+        val chatFailure = runCatching { chat.loadCurrentBootstrap(workspaceId = source, limit = 10) }
+        assertTrue(chatFailure.exceptionOrNull() is AiChatGuestSignInPendingException)
+        assertEquals(0, revokedReplays)
+        assertEquals(0, refreshes)
+        assertEquals(selected, preferences.loadPendingGuestUpgrade())
+        assertEquals(scenario.guest, scenario.storedGuest())
+        assertEquals(beforeChatSettings, preferences.currentCloudSettings())
+        assertNull(preferences.loadCredentials())
+        assertEquals(beforeChat, scenario.requests)
+        assertEquals(savedHistory, chat.loadPersistedState(workspaceId = source))
+        assertEquals(draft, chat.loadDraftState(workspaceId = source, sessionId = history.chatSessionId))
+
         if (expireBeforeReplay) {
             preferences.savePendingGuestUpgrade(selected.copy(credentials = originalCredentials.copy(idTokenExpiresAtMillis = 0)))
         }
@@ -513,6 +572,15 @@ class OfflineGuestDirectSignInTest {
         assertEquals(if (expireBeforeReplay) 1 else 0, refreshes)
         val suspended = requireNotNull(preferences.loadPendingGuestUpgrade())
         assertTrue(suspended.requiresReauthentication)
+        val resumedChat = environment.createAiChatRepository(remote)
+        val resumeFailure = runCatching { resumedChat.loadCurrentBootstrap(workspaceId = source, limit = 10) }
+        assertTrue(resumeFailure.exceptionOrNull() is BoundCloudSignInReauthenticationRequiredException)
+        assertEquals(suspended, preferences.loadPendingGuestUpgrade())
+        assertEquals(beforeChat, scenario.requests)
+        assertEquals(if (expireBeforeReplay) 0 else 1, revokedReplays)
+        assertEquals(if (expireBeforeReplay) 1 else 0, refreshes)
+        assertEquals(savedHistory, resumedChat.loadPersistedState(workspaceId = source))
+        assertEquals(draft, resumedChat.loadDraftState(workspaceId = source, sessionId = history.chatSessionId))
         assertEquals(selection, suspended.selection)
         assertNull(suspended.completion)
         assertEquals(CloudAccountState.GUEST, preferences.currentCloudSettings().cloudState)
@@ -605,6 +673,21 @@ class OfflineGuestDirectSignInTest {
 
         reopenWithBoundRecovery(remote)
         assertEquals(pending, preferences.loadPendingGuestUpgrade())
+        val linkedSettings = preferences.currentCloudSettings()
+        val workspaceId = completion.workspace.workspaceId
+        assertEquals(CloudAccountState.LINKED, linkedSettings.cloudState)
+        assertEquals(workspaceId, environment.requireLocalWorkspaceId())
+        val chat = environment.createAiChatRepository(remote)
+        val chatFailure = runCatching { chat.prepareSessionForAi(workspaceId = workspaceId) }
+        assertTrue(chatFailure.exceptionOrNull() is BoundCloudSignInReauthenticationRequiredException)
+        val resumedChat = async(start = CoroutineStart.UNDISPATCHED) {
+            withTimeout(10_000) {
+                chat.awaitPendingGuestUpgradeClear()
+                chat.prepareSessionForAi(workspaceId = workspaceId)
+            }
+        }
+        assertFalse(resumedChat.isCompleted)
+
         val restarted = scenario.createRepository(remote)
         val social = LocalCloudSocialSignInRepository(
             preferences, nativeSignInGateway(scenario.requests, CloudSocialProvider.GOOGLE, fresh),
@@ -620,6 +703,15 @@ class OfflineGuestDirectSignInTest {
         assertEquals(1, freshHydrations)
         assertEquals(fresh, preferences.loadCredentials())
         assertNull(preferences.loadPendingGuestUpgrade())
+        val resumedSettings = preferences.currentCloudSettings()
+        assertEquals(linkedSettings.cloudState, resumedSettings.cloudState)
+        assertEquals(linkedSettings.linkedUserId, resumedSettings.linkedUserId)
+        assertEquals(linkedSettings.activeWorkspaceId, resumedSettings.activeWorkspaceId)
+        assertEquals(workspaceId, environment.requireLocalWorkspaceId())
+        withTimeout(5_000) { chat.awaitPendingGuestUpgradeClear() }
+        val preparedChat = resumedChat.await()
+        assertEquals(workspaceId, preparedChat.workspaceId)
+        assertEquals("Bearer ${fresh.idToken}", preparedChat.authorizationHeader)
     }
 
     private fun nativeTestCredentials(subject: String, proof: String): StoredCloudCredentials {

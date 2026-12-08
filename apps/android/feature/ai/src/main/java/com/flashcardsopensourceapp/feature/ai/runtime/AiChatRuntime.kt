@@ -35,6 +35,7 @@ import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canEditAiDraf
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canManageAiDraftAttachments
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canOpenFreshAiCatalogDeckDraft
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canPrepareAiDraftInComposerPhase
+import com.flashcardsopensourceapp.feature.ai.runtime.conversation.isPausedForGuestSignIn
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.runtimeKey
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.shouldBootstrapConversation
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.shouldPrepareGuestAccess
@@ -180,6 +181,10 @@ internal class AiChatRuntime(
 
     val state: StateFlow<AiChatRuntimeState> = context.state
     val aiUsageState: StateFlow<AiUsageStatus?> = context.aiUsageStateMutable.asStateFlow()
+
+    suspend fun observeGuestSignInRecovery() {
+        lifecycleCoordinator.observeGuestSignInRecovery()
+    }
 
     fun updateAccessContext(accessContext: AiAccessContext) {
         val previousAccessContext = context.activeAccessContext
@@ -665,7 +670,7 @@ internal class AiChatRuntime(
             return
         }
         val currentState = runtimeStateMutable.value
-        if (currentState.workspaceId == null) {
+        if (currentState.workspaceId == null || currentState.isPausedForGuestSignIn()) {
             return
         }
 

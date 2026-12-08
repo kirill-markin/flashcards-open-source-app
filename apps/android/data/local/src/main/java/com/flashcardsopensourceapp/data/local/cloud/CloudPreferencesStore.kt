@@ -688,6 +688,13 @@ class CloudPreferencesStore(
         return pendingGuestUpgradeStore.observePendingGuestUpgrade()
     }
 
+    internal suspend fun awaitPendingGuestUpgradeClear() {
+        pendingGuestUpgradeStore.awaitPendingGuestUpgradeClear()
+    }
+
+    internal suspend fun loadGuestUpgradeCheckpoint(): GuestUpgradeCheckpoint? =
+        withContext(Dispatchers.IO) { pendingGuestUpgradeStore.loadCheckpoint() }
+
     internal fun loadPendingGuestUpgrade(): PendingGuestUpgradeState? {
         return pendingGuestUpgradeStore.loadPendingGuestUpgrade()
     }

@@ -399,6 +399,8 @@ internal class FakeAiChatRepository : AiChatRepository {
         customInstructions = null
     )
 
+    override suspend fun awaitPendingGuestUpgradeClear() = Unit
+
     override fun observeConsent(): Flow<Boolean> {
         return consent
     }

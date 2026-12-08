@@ -867,7 +867,8 @@ class AiRouteTest : FirebaseAppInstrumentationTimeoutTest() {
                     uiState = makeAiUiState(
                         conversationErrorPresentation = AiBootstrapErrorPresentation(
                             message = accountStatusMessage,
-                            technicalDetails = "Cloud sync is blocked for this installation."
+                            technicalDetails = "Cloud sync is blocked for this installation.",
+                            requiresAccountStatus = false
                         ),
                         isConversationReady = false,
                         canRetryConversationLoad = false,
@@ -1010,7 +1011,8 @@ private fun makeAiUiState(
     isCardHandoffReady: Boolean = true,
     conversationErrorPresentation: AiBootstrapErrorPresentation = AiBootstrapErrorPresentation(
         message = "",
-        technicalDetails = null
+        technicalDetails = null,
+        requiresAccountStatus = false
     ),
     canRetryConversationLoad: Boolean = true,
     showOpenAccountStatusForConversationError: Boolean = false,

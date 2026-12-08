@@ -58,6 +58,12 @@ internal fun AiAccessContext.runtimeKey(): AiAccessContextRuntimeKey {
     )
 }
 
+internal fun AiChatRuntimeState.isPausedForGuestSignIn(): Boolean {
+    return (conversationBootstrapState == AiConversationBootstrapState.FAILED &&
+        conversationBootstrapErrorPresentation.requiresAccountStatus) ||
+        guestAccessPreparationError?.requiresAccountStatus == true
+}
+
 internal fun shouldBootstrapConversation(
     accessContext: AiAccessContext?,
     hasConsent: Boolean

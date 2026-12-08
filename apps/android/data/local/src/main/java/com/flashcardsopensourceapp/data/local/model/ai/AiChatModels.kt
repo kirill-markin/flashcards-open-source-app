@@ -221,6 +221,9 @@ data class AiChatCustomInstructionsScope(
     val configuration: CloudServiceConfiguration
 )
 
+class AiChatGuestSignInPendingException :
+    IllegalStateException("Open account status to finish signing in before using AI chat.")
+
 class AiChatCustomInstructionsScopeChangedException : IllegalStateException(
     "The active account, workspace, or server changed while accessing chat instructions."
 )

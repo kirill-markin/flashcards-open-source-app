@@ -67,7 +67,6 @@ internal fun mapToAiUiState(
     val hasMessages = runtimeState.persistedState.messages.isNotEmpty()
     val hasDraftText = runtimeState.draftMessage.trim().isNotEmpty()
     val hasSendableAttachments = runtimeState.pendingAttachments.any(::isSendableAiChatAttachment)
-    val isConversationReady = runtimeState.conversationBootstrapState == AiConversationBootstrapState.READY
     val isConversationLoading = runtimeState.conversationBootstrapState == AiConversationBootstrapState.LOADING
         || runtimeState.conversationBootstrapState == AiConversationBootstrapState.RESETTING
     val chatConfig = effectiveAiChatServerConfig(runtimeState.persistedState.lastKnownChatConfig)
@@ -80,6 +79,13 @@ internal fun mapToAiUiState(
         ),
         hasConsent = hasConsent
     )
+    val guestAccountStatusError = runtimeState.guestAccessPreparationError?.takeIf {
+        needsGuestAccessPreparation && it.requiresAccountStatus
+    }
+    val isConversationReady = guestAccountStatusError == null &&
+        runtimeState.conversationBootstrapState == AiConversationBootstrapState.READY
+    val conversationErrorPresentation = guestAccountStatusError ?: runtimeState.conversationBootstrapErrorPresentation
+    val requiresAccountStatus = isCloudIdentityBlocked || conversationErrorPresentation.requiresAccountStatus
     val isCardHandoffReady = hasConsent &&
         runtimeState.workspaceId != null &&
         isConversationReady &&
@@ -131,11 +137,11 @@ internal fun mapToAiUiState(
         canOpenCatalogDeckDraft = hasConsent &&
             needsGuestAccessPreparation.not() &&
             canOpenFreshAiCatalogDeckDraft(state = runtimeState),
-        conversationErrorPresentation = runtimeState.conversationBootstrapErrorPresentation,
+        conversationErrorPresentation = conversationErrorPresentation,
         needsGuestAccessPreparation = needsGuestAccessPreparation,
         guestAccessPreparationError = runtimeState.guestAccessPreparationError,
-        canRetryConversationLoad = isCloudIdentityBlocked.not(),
-        showOpenAccountStatusForConversationError = isCloudIdentityBlocked,
+        canRetryConversationLoad = requiresAccountStatus.not(),
+        showOpenAccountStatusForConversationError = requiresAccountStatus,
         isComposerBusy = isComposerBusy,
         isStreaming = isStreaming,
         canStopStreaming = hasActiveRun && runtimeState.composerPhase != AiComposerPhase.STOPPING,

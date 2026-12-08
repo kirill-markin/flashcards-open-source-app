@@ -96,7 +96,8 @@ internal class AiChatRuntimeContext(
     var pendingWarmUpAfterWorkspaceSwitch: Boolean = false
     var lastBootstrapFailureRetryable: Boolean = false
     var activeAccessContext: AiAccessContext? = null
-    var isScreenVisible: Boolean = false
+    val screenVisibility = MutableStateFlow(false)
+    val isScreenVisible: Boolean get() = screenVisibility.value
     var nextResumeAttemptId: Long = 0L
     val state: StateFlow<AiChatRuntimeState> = runtimeStateMutable.asStateFlow()
     val aiUsageStateMutable = MutableStateFlow<AiUsageStatus?>(value = null)

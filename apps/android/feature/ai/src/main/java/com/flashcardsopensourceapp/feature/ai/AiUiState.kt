@@ -10,13 +10,15 @@ import com.flashcardsopensourceapp.feature.ai.runtime.errors.AiAlertState
 
 data class AiBootstrapErrorPresentation(
     val message: String,
-    val technicalDetails: String?
+    val technicalDetails: String?,
+    val requiresAccountStatus: Boolean
 )
 
 fun emptyAiBootstrapErrorPresentation(): AiBootstrapErrorPresentation {
     return AiBootstrapErrorPresentation(
         message = "",
-        technicalDetails = null
+        technicalDetails = null,
+        requiresAccountStatus = false
     )
 }
 

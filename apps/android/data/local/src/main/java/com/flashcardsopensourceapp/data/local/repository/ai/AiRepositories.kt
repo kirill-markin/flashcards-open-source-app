@@ -22,6 +22,7 @@ import com.flashcardsopensourceapp.data.local.model.ai.AiChatBootstrapResponse
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatCustomInstructions
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatCustomInstructionsScope
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatDraftState
+import com.flashcardsopensourceapp.data.local.model.ai.AiChatGuestSignInPendingException
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatPersistedState
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatLiveEvent
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatLiveStreamEnvelope
@@ -39,6 +40,7 @@ import com.flashcardsopensourceapp.data.local.model.ai.AiChatTranscriptionResult
 import com.flashcardsopensourceapp.data.local.model.ai.AiUsageStatus
 import com.flashcardsopensourceapp.data.local.model.ai.OwnOpenAiKeySettings
 import com.flashcardsopensourceapp.data.local.model.ai.aiChatSessionsPageLimit
+import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudSignInReauthenticationRequiredException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.StoredCloudCredentials
 import com.flashcardsopensourceapp.data.local.model.cloud.isSameCloudService
@@ -100,6 +102,10 @@ class LocalAiChatRepository(
         aiChatRemoteService = aiChatRemoteService,
         loadLinkedSession = ::loadLinkedAiChatSession
     )
+
+    override suspend fun awaitPendingGuestUpgradeClear() {
+        preferencesStore.awaitPendingGuestUpgradeClear()
+    }
 
     override fun observeConsent(): Flow<Boolean> {
         return aiChatPreferencesStore.observeConsent()
@@ -818,6 +824,12 @@ class LocalAiChatRepository(
     ): AuthorizedAiChatSession = operationCoordinator.runExclusive {
         if (importTarget != null) {
             requireCurrentImportTarget(target = importTarget)
+        }
+        preferencesStore.loadGuestUpgradeCheckpoint()?.let { checkpoint ->
+            if (checkpoint.requiresReauthentication) {
+                throw BoundCloudSignInReauthenticationRequiredException(null)
+            }
+            throw AiChatGuestSignInPendingException()
         }
         val reconciliation = cloudGuestSessionCoordinator.reconcilePersistedCloudState()
         if (importTarget != null) {

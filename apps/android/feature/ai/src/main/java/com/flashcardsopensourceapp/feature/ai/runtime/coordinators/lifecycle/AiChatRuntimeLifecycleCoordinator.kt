@@ -12,6 +12,7 @@ import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiConversatio
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canReplaceAiDraft
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.forSession
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.isAiChatConversationStale
+import com.flashcardsopensourceapp.feature.ai.runtime.conversation.isPausedForGuestSignIn
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.makeAiDraftState
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.normalizeAiChatPersistedStateForWorkspace
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.resolveAiChatSessionIdForWorkspace
@@ -35,6 +36,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -176,13 +180,43 @@ internal class AiChatRuntimeLifecycleCoordinator(
         }
     }
 
+    suspend fun observeGuestSignInRecovery() {
+        combine(context.state, context.screenVisibility) { state, isVisible ->
+            state.loadedAccessKey.takeIf { isVisible && state.isPausedForGuestSignIn() }
+        }.distinctUntilChanged().collectLatest { pausedAccessKey ->
+            if (pausedAccessKey == null) {
+                return@collectLatest
+            }
+            context.activeBootstrapJob?.join()
+            context.activeWarmUpJob?.join()
+            context.activeFreshSessionJob?.join()
+            // Clearance is retained even if sign-in finished before chat published the pause.
+            context.aiChatRepository.awaitPendingGuestUpgradeClear()
+
+            val accessContext = context.activeAccessContext ?: return@collectLatest
+            val state = context.runtimeStateMutable.value
+            if (context.isScreenVisible.not() || state.isPausedForGuestSignIn().not() ||
+                state.loadedAccessKey != pausedAccessKey || accessContext.runtimeKey() != pausedAccessKey
+            ) {
+                return@collectLatest
+            }
+            val hasConsent = context.hasConsent()
+            if (shouldBootstrapConversation(accessContext = accessContext, hasConsent = hasConsent)) {
+                startConversationBootstrap(false, context.nextResumeDiagnostics())
+            } else if (shouldPrepareGuestAccess(accessContext = accessContext, hasConsent = hasConsent)) {
+                context.runtimeStateMutable.update { it.copy(guestAccessPreparationError = null) }
+                prepareGuestAccessIfNeeded(accessContext = accessContext)
+            }
+        }
+    }
+
     fun onScreenVisible() {
-        context.isScreenVisible = true
+        context.screenVisibility.value = true
         warmUpLinkedSessionIfNeeded(resumeDiagnostics = context.nextResumeDiagnostics())
     }
 
     fun onScreenHidden() {
-        context.isScreenVisible = false
+        context.screenVisibility.value = false
         detachLiveStream("AI live stream detached because the screen is no longer visible.")
     }
 
@@ -214,7 +248,9 @@ internal class AiChatRuntimeLifecycleCoordinator(
         if (accessContext.cloudState == CloudAccountState.LINKING_READY) {
             return
         }
-        if (context.activeWarmUpJob != null || context.activeFreshSessionJob != null) {
+        if (currentState.isPausedForGuestSignIn() ||
+            context.activeWarmUpJob != null || context.activeBootstrapJob != null || context.activeFreshSessionJob != null
+        ) {
             return
         }
         if (
