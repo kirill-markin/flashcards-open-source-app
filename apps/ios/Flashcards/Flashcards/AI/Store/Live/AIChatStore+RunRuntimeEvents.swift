@@ -21,14 +21,12 @@ extension AIChatStore {
 
             if reconciliation == .preserveOptimisticMessages {
                 self.applyAcceptedEnvelopeMetadata(response.envelope)
-                self.markRunHadToolCallsFromSnapshot(
-                    activeRun: response.activeRun,
-                    messages: response.envelope.conversation.messages
-                )
             } else if reconciliation == .reloadCanonicalConversation {
                 self.reconcileStaleAcceptedTerminalEnvelope(response.envelope)
             } else {
                 self.applyEnvelope(response.envelope)
+            }
+            if reconciliation != .reloadCanonicalConversation {
                 self.markRunHadToolCallsFromSnapshot(
                     activeRun: response.activeRun,
                     messages: response.envelope.conversation.messages

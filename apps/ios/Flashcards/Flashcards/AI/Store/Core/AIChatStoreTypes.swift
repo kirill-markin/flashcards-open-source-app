@@ -78,9 +78,20 @@ enum AIChatAttachmentSettingsSource: String, Equatable {
     }
 }
 
-struct AIChatSessionScope: Equatable {
+struct AIChatHistorySelection: Equatable {
+    let workspaceId: String
+    let sessionId: String
+}
+
+struct AIChatSessionScope: Hashable, Sendable {
     let workspaceId: String?
     let sessionId: String
+}
+
+struct AIChatDraftHistoryEntry: Identifiable {
+    let id: String
+    let draft: AIChatComposerDraft
+    let requiresRemoteSessionProvisioning: Bool
 }
 
 enum AIChatAlert: Identifiable, Equatable {

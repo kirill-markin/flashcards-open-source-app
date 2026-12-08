@@ -11,7 +11,20 @@ extension AIChatStore {
         return try await self.ensureRemoteSessionIfNeeded(session: session)
     }
 
+    func validateSelectedHistoryWorkspace(session: CloudLinkedSession) throws {
+        if let selection = self.selectedHistorySession, selection.workspaceId != session.workspaceId {
+            throw LocalStoreError.validation(
+                "Selected chat \(selection.sessionId) belongs to workspace \(selection.workspaceId), received \(session.workspaceId)."
+            )
+        }
+    }
+
     func ensureRemoteSessionIfNeeded(session: CloudLinkedSession) async throws -> String {
+        try Task.checkCancellation()
+        try self.validateSelectedHistoryWorkspace(session: session)
+        if let selection = self.selectedHistorySession, self.requiresRemoteSessionProvisioning == false {
+            return selection.sessionId
+        }
         let resolvedSessionId = aiChatResolvedSessionId(
             workspaceId: self.historyWorkspaceId(),
             sessionId: self.chatSessionId
@@ -84,7 +97,7 @@ extension AIChatStore {
 
         do {
             let response = try await task.value
-            if self.activeRemoteSessionProvisionRequest?.sessionId == sessionId {
+            if self.activeRemoteSessionProvisionRequest?.task == task {
                 self.activeRemoteSessionProvisionRequest = nil
             }
             try self.applyProvisionedRemoteSession(
@@ -93,11 +106,8 @@ extension AIChatStore {
             )
             return sessionId
         } catch {
-            if self.activeRemoteSessionProvisionRequest?.sessionId == sessionId {
+            if self.activeRemoteSessionProvisionRequest?.task == task {
                 self.activeRemoteSessionProvisionRequest = nil
-            }
-            if self.chatSessionId == sessionId {
-                self.requiresRemoteSessionProvisioning = true
             }
             throw error
         }
@@ -113,12 +123,21 @@ extension AIChatStore {
             )
         }
 
+        try Task.checkCancellation()
         self.applyCustomInstructionsReading(response.customInstructions)
         guard self.chatSessionId == expectedSessionId else {
             return
         }
 
         self.requiresRemoteSessionProvisioning = false
+        if self.selectedHistorySession != nil {
+            let workspaceId = self.historyWorkspaceId()
+            self.historyStore.setDraftHistoryProvisioning(
+                workspaceId: workspaceId,
+                sessionId: expectedSessionId,
+                requiresProvisioning: false
+            )
+        }
         self.serverChatConfig = response.chatConfig
         if self.messages.isEmpty && self.activeRunId == nil {
             self.applyComposerSuggestions(response.composerSuggestions)

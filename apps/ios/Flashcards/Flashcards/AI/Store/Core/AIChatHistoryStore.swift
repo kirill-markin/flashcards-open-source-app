@@ -4,6 +4,8 @@ let aiChatHistoryStorageKey: String = "ai-chat-history"
 let aiChatHistoryStorageKeyPrefix: String = "ai-chat-history::"
 let aiChatDraftStorageKeyPrefix: String = "ai-chat-draft::"
 let aiChatDraftRestoreSuppressionKeyPrefix: String = "ai-chat-draft-restore-suppression::"
+private let aiChatDraftHistoryKeyPrefix = "ai-chat-draft-history::"
+private let aiChatDraftHistoryMigrationKeyPrefix = "ai-chat-draft-history-migrated::"
 private let aiChatMaxMessages: Int = 200
 private let aiChatHistoryMigrationCleanupVersionKey: String = "ai-chat-history-cleanup-version"
 private let aiChatHistoryMigrationCleanupVersion: Int = 2
@@ -50,6 +52,14 @@ func clearStoredAIChatHistories(userDefaults: UserDefaults) {
         userDefaults.removeObject(forKey: key)
     }
 
+    for key in userDefaults.dictionaryRepresentation().keys where key.hasPrefix(aiChatDraftHistoryKeyPrefix) {
+        userDefaults.removeObject(forKey: key)
+    }
+
+    for key in userDefaults.dictionaryRepresentation().keys where key.hasPrefix(aiChatDraftHistoryMigrationKeyPrefix) {
+        userDefaults.removeObject(forKey: key)
+    }
+
     aiChatRemoveAllAttachmentFiles()
 }
 
@@ -89,6 +99,7 @@ func storeAIChatHistoryStateSynchronously(
         lastKnownChatFeatures: state.lastKnownChatFeatures,
         composerSuggestions: state.composerSuggestions,
         pendingToolRunPostSync: state.pendingToolRunPostSync,
+        pendingToolRunPostSyncIdentity: state.pendingToolRunPostSyncIdentity,
         requiresRemoteSessionProvisioning: state.requiresRemoteSessionProvisioning,
         suppressDraftRestore: state.suppressDraftRestore
     )
@@ -110,6 +121,12 @@ func storeAIChatDraftSynchronously(
     let key = aiChatDraftStorageKeyForWorkspace(workspaceId: workspaceId, sessionId: normalizedSessionId)
     if draft.isEmpty {
         userDefaults.removeObject(forKey: key)
+        storeAIChatDraftHistoryProvisioning(
+            userDefaults: userDefaults,
+            workspaceId: workspaceId,
+            sessionId: normalizedSessionId,
+            requiresProvisioning: nil
+        )
         return
     }
 
@@ -166,6 +183,7 @@ final class AIChatHistoryStore: AIChatHistoryStoring, @unchecked Sendable {
 
     func activateWorkspace(workspaceId: String?) {
         self.currentWorkspaceId = workspaceId
+        self.indexLegacyDraftsIfNeeded(workspaceId: workspaceId)
     }
 
     func loadState() -> AIChatPersistedState {
@@ -202,6 +220,7 @@ final class AIChatHistoryStore: AIChatHistoryStoring, @unchecked Sendable {
                 lastKnownChatFeatures: state.lastKnownChatFeatures,
                 composerSuggestions: state.composerSuggestions,
                 pendingToolRunPostSync: state.pendingToolRunPostSync,
+                pendingToolRunPostSyncIdentity: state.pendingToolRunPostSyncIdentity,
                 requiresRemoteSessionProvisioning: state.requiresRemoteSessionProvisioning,
                 suppressDraftRestore: state.suppressDraftRestore
             )
@@ -254,9 +273,56 @@ final class AIChatHistoryStore: AIChatHistoryStoring, @unchecked Sendable {
 
     func clearState() async {
         self.userDefaults.removeObject(forKey: self.storageKey())
+        self.userDefaults.removeObject(forKey: aiChatDraftHistoryKey(workspaceId: self.currentWorkspaceId))
         removeStoredAIChatDrafts(
             userDefaults: self.userDefaults,
             workspaceId: self.currentWorkspaceId
+        )
+    }
+
+    func loadDraftHistory(workspaceId: String?) -> [AIChatDraftHistoryEntry] {
+        guard let workspaceId, workspaceId.isEmpty == false else { return [] }
+        self.indexLegacyDraftsIfNeeded(workspaceId: workspaceId)
+        let provisioning = self.userDefaults.dictionary(forKey: aiChatDraftHistoryKey(workspaceId: workspaceId)) as? [String: Bool] ?? [:]
+        return provisioning.keys.sorted().compactMap { sessionId in
+            let draft = self.loadDraft(workspaceId: workspaceId, sessionId: sessionId)
+            guard draft.isEmpty == false,
+                  let requiresProvisioning = provisioning[sessionId] else { return nil }
+            return AIChatDraftHistoryEntry(id: sessionId, draft: draft, requiresRemoteSessionProvisioning: requiresProvisioning)
+        }
+    }
+
+    private func indexLegacyDraftsIfNeeded(workspaceId: String?) {
+        guard let workspaceId, workspaceId.isEmpty == false else { return }
+        runAIChatHistoryMigrationCleanupIfNeeded(userDefaults: self.userDefaults)
+        let migrationKey = "\(aiChatDraftHistoryMigrationKeyPrefix)\(workspaceId)"
+        guard self.userDefaults.bool(forKey: migrationKey) == false else { return }
+
+        let indexKey = aiChatDraftHistoryKey(workspaceId: workspaceId)
+        var provisioning = self.userDefaults.dictionary(forKey: indexKey) as? [String: Bool] ?? [:]
+        let prefix = aiChatDraftStorageKeyForWorkspace(workspaceId: workspaceId, sessionId: "")
+        for key in self.userDefaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) {
+            let sessionId = String(key.dropFirst(prefix.count))
+            guard UUID(uuidString: sessionId) != nil,
+                  provisioning[sessionId] == nil,
+                  self.loadDraftRestoreSuppression(workspaceId: workspaceId, sessionId: sessionId) == false,
+                  self.loadDraft(workspaceId: workspaceId, sessionId: sessionId).isEmpty == false else { continue }
+            // The old record only proves a draft exists. Defer remote provisioning until a send.
+            provisioning[sessionId] = true
+        }
+        if provisioning.isEmpty == false {
+            self.userDefaults.set(provisioning, forKey: indexKey)
+        }
+        self.userDefaults.set(true, forKey: migrationKey)
+    }
+
+    func setDraftHistoryProvisioning(workspaceId: String?, sessionId: String, requiresProvisioning: Bool?) {
+        self.indexLegacyDraftsIfNeeded(workspaceId: workspaceId)
+        storeAIChatDraftHistoryProvisioning(
+            userDefaults: self.userDefaults,
+            workspaceId: workspaceId,
+            sessionId: sessionId,
+            requiresProvisioning: requiresProvisioning
         )
     }
 
@@ -382,6 +448,27 @@ final class AIChatHistoryStore: AIChatHistoryStoring, @unchecked Sendable {
             backendCode: nil,
             requestId: nil
         )
+    }
+}
+
+private func aiChatDraftHistoryKey(workspaceId: String?) -> String {
+    "\(aiChatDraftHistoryKeyPrefix)\(workspaceId ?? "")"
+}
+
+private func storeAIChatDraftHistoryProvisioning(
+    userDefaults: UserDefaults,
+    workspaceId: String?,
+    sessionId: String,
+    requiresProvisioning: Bool?
+) {
+    let key = aiChatDraftHistoryKey(workspaceId: workspaceId)
+    var provisioning = userDefaults.dictionary(forKey: key) as? [String: Bool] ?? [:]
+    guard provisioning[sessionId] != requiresProvisioning else { return }
+    provisioning[sessionId] = requiresProvisioning
+    if provisioning.isEmpty {
+        userDefaults.removeObject(forKey: key)
+    } else {
+        userDefaults.set(provisioning, forKey: key)
     }
 }
 

@@ -83,6 +83,8 @@ protocol AIChatHistoryStoring: Sendable {
     func saveState(workspaceId: String?, state: AIChatPersistedState) async
     func clearState() async
     func loadDraft(workspaceId: String?, sessionId: String?) -> AIChatComposerDraft
+    func loadDraftHistory(workspaceId: String?) -> [AIChatDraftHistoryEntry]
+    func setDraftHistoryProvisioning(workspaceId: String?, sessionId: String, requiresProvisioning: Bool?)
     func loadDraftRestoreSuppression(workspaceId: String?, sessionId: String?) -> Bool
     func saveDraftSynchronously(workspaceId: String?, sessionId: String?, draft: AIChatComposerDraft)
     func saveDraftRestoreSuppressionSynchronously(

@@ -49,9 +49,20 @@ extension AIChatStore {
             return
         }
 
+        self.detachLiveStream()
+    }
+
+    func detachLiveStream() {
+        let generation = self.beginLiveAttachment(resumeAttemptDiagnostics: nil)
         Task {
-            await self.runtime.detach()
+            await self.runtime.detach(generation: generation)
         }
+    }
+
+    private func beginLiveAttachment(resumeAttemptDiagnostics: AIChatResumeAttemptDiagnostics?) -> Int {
+        self.liveAttachmentGeneration += 1
+        self.activeLiveResumeAttemptSequence = resumeAttemptDiagnostics?.sequence
+        return self.liveAttachmentGeneration
     }
 
     func applyBootstrap(_ response: AIChatBootstrapResponse) {
@@ -77,57 +88,29 @@ extension AIChatStore {
         session: CloudLinkedSession,
         resumeAttemptDiagnostics: AIChatResumeAttemptDiagnostics?
     ) {
-        guard self.canApplyBootstrapResponse(response) else {
-            self.activeLiveResumeAttemptSequence = nil
-            Task {
-                await self.runtime.detach()
-            }
-            return
-        }
-        guard self.shouldKeepLiveAttached else {
-            self.activeLiveResumeAttemptSequence = nil
-            Task {
-                await self.runtime.detach()
-            }
-            return
-        }
-        guard let activeRun = response.activeRun else {
-            self.activeLiveResumeAttemptSequence = nil
-            Task {
-                await self.runtime.detach()
-            }
+        guard self.canApplyBootstrapResponse(response) else { return }
+        guard self.shouldKeepLiveAttached, let activeRun = response.activeRun else {
+            self.detachLiveStream()
             return
         }
 
         let scope = self.currentSessionScope()
-        self.activeLiveResumeAttemptSequence = resumeAttemptDiagnostics?.sequence
+        let generation = self.beginLiveAttachment(resumeAttemptDiagnostics: resumeAttemptDiagnostics)
         Task { [self] in
-            await self.runtime.detach()
-            await self.runtime.attachLive(
+            await self.attachLiveStream(
+                generation: generation,
+                scope: scope,
                 liveStream: activeRun.live.stream,
-                sessionId: response.sessionId,
                 runId: activeRun.runId,
                 afterCursor: activeRun.live.cursor,
                 configurationMode: session.configurationMode,
-                resumeAttemptDiagnostics: resumeAttemptDiagnostics,
-                eventHandler: { [weak self] event in
-                    await self?.handleLiveEvent(event)
-                },
-                completionHandler: { [weak self] termination in
-                    await self?.handleLiveStreamTermination(termination, scope: scope, runId: activeRun.runId)
-                }
+                resumeAttemptDiagnostics: resumeAttemptDiagnostics
             )
         }
     }
 
     func attachActiveLiveStreamIfPossible() {
-        guard self.shouldKeepLiveAttached else {
-            Task {
-                await self.runtime.detach()
-            }
-            return
-        }
-        guard self.composerPhase == .running else {
+        guard self.shouldKeepLiveAttached, self.composerPhase == .running else {
             return
         }
         guard let activeRunId = self.activeRunId, activeRunId.isEmpty == false else {
@@ -148,36 +131,57 @@ extension AIChatStore {
 
         let scope = self.currentSessionScope()
         let afterCursor = self.liveCursor
-        self.activeLiveResumeAttemptSequence = nil
+        let generation = self.beginLiveAttachment(resumeAttemptDiagnostics: nil)
         Task { [self] in
             do {
                 let session = try await self.flashcardsStore.cloudSessionForAI()
-                guard self.shouldKeepLiveAttached else {
-                    await self.runtime.detach()
-                    return
-                }
-                guard scope == self.currentSessionScope(), self.activeRunId == activeRunId else {
-                    return
-                }
-                await self.runtime.detach()
-                await self.runtime.attachLive(
+                guard self.isCurrentLiveAttachment(generation: generation, scope: scope, runId: activeRunId) else { return }
+                try self.validateSelectedHistoryWorkspace(session: session)
+                await self.attachLiveStream(
+                    generation: generation,
+                    scope: scope,
                     liveStream: liveStream,
-                    sessionId: scope.sessionId,
                     runId: activeRunId,
                     afterCursor: afterCursor,
                     configurationMode: session.configurationMode,
-                    resumeAttemptDiagnostics: nil,
-                    eventHandler: { [weak self] event in
-                        await self?.handleLiveEvent(event)
-                    },
-                    completionHandler: { [weak self] termination in
-                        await self?.handleLiveStreamTermination(termination, scope: scope, runId: activeRunId)
-                    }
+                    resumeAttemptDiagnostics: nil
                 )
             } catch {
-                self.recordLiveReconciliationFailure(error, scope: scope, runId: activeRunId)
+                self.recordLiveReconciliationFailure(error, generation: generation, scope: scope, runId: activeRunId)
             }
         }
+    }
+
+    private func attachLiveStream(
+        generation: Int,
+        scope: AIChatSessionScope,
+        liveStream: AIChatLiveStreamEnvelope,
+        runId: String,
+        afterCursor: String?,
+        configurationMode: CloudServiceConfigurationMode,
+        resumeAttemptDiagnostics: AIChatResumeAttemptDiagnostics?
+    ) async {
+        guard self.isCurrentLiveAttachment(generation: generation, scope: scope, runId: runId) else { return }
+        await self.runtime.attachLive(
+            generation: generation,
+            liveStream: liveStream,
+            sessionId: scope.sessionId,
+            runId: runId,
+            afterCursor: afterCursor,
+            configurationMode: configurationMode,
+            resumeAttemptDiagnostics: resumeAttemptDiagnostics,
+            eventHandler: { [weak self] event in
+                await MainActor.run {
+                    guard let self, self.isCurrentLiveAttachment(generation: generation, scope: scope, runId: runId) else {
+                        return
+                    }
+                    self.handleLiveEvent(event)
+                }
+            },
+            completionHandler: { [weak self] termination in
+                await self?.handleLiveStreamTermination(termination, generation: generation, scope: scope, runId: runId)
+            }
+        )
     }
 
     func nextResumeAttemptDiagnostics() -> AIChatResumeAttemptDiagnostics {
@@ -213,6 +217,9 @@ extension AIChatStore {
             return
         }
         guard self.activeNewSessionTask == nil else {
+            return
+        }
+        guard self.selectedHistorySession == nil || self.requiresRemoteSessionProvisioning == false else {
             return
         }
         let cloudState = self.flashcardsStore.cloudSettings?.cloudState
@@ -262,12 +269,14 @@ extension AIChatStore {
         resumeAttemptDiagnostics: AIChatResumeAttemptDiagnostics?
     ) {
         guard self.hasExternalProviderConsent, self.activeBootstrapTask == nil,
+              self.composerPhase != .stopping,
               let scope = self.pendingLiveReconciliationScope,
               scope == self.currentSessionScope() else {
             return
         }
 
         self.invalidateActivePassiveSnapshotRefreshTask()
+        self.detachLiveStream()
         let requestSequence = self.beginBootstrapRequestSequence()
         let runId = self.activeRunId
         self.activeBootstrapTask = Task {
@@ -284,10 +293,9 @@ extension AIChatStore {
                     return
                 }
                 try self.flashcardsStore.cloudRuntime.checkCurrentLinkedSyncSession(linkedSession: session)
-                let response = try await self.chatService.loadBootstrap(
+                let response = try await self.loadConversationSnapshot(
                     session: session,
                     sessionId: scope.sessionId,
-                    limit: aiChatBootstrapPageLimit,
                     resumeAttemptDiagnostics: resumeAttemptDiagnostics
                 )
                 guard self.isCurrentBootstrapRequest(sequence: requestSequence),
@@ -322,10 +330,11 @@ extension AIChatStore {
 
     func handleLiveStreamTermination(
         _ termination: AIChatLiveAttachTermination,
+        generation: Int,
         scope: AIChatSessionScope,
         runId: String
     ) async {
-        guard self.canReconcileLiveStream(scope: scope, runId: runId) else {
+        guard self.isCurrentLiveAttachment(generation: generation, scope: scope, runId: runId) else {
             return
         }
         switch termination {
@@ -357,16 +366,17 @@ extension AIChatStore {
         guard scope.sessionId == sessionId, let runId = self.activeRunId else {
             return
         }
+        let generation = self.liveAttachmentGeneration
         let fallbackAnchor = self.currentFailedLiveOptimisticFallbackAnchor()
         do {
             let session = try await self.flashcardsStore.cloudSessionForAI()
-            let response = try await self.chatService.loadBootstrap(
+            guard self.isCurrentLiveAttachment(generation: generation, scope: scope, runId: runId) else { return }
+            let response = try await self.loadConversationSnapshot(
                 session: session,
                 sessionId: sessionId,
-                limit: aiChatBootstrapPageLimit,
                 resumeAttemptDiagnostics: nil
             )
-            guard self.canReconcileLiveStream(scope: scope, runId: runId) else {
+            guard self.isCurrentLiveAttachment(generation: generation, scope: scope, runId: runId) else {
                 return
             }
             if let fallbackAnchor {
@@ -426,7 +436,7 @@ extension AIChatStore {
             self.applyBootstrap(response)
             self.transitionToIdle()
         } catch {
-            self.recordLiveReconciliationFailure(error, scope: scope, runId: runId)
+            self.recordLiveReconciliationFailure(error, generation: generation, scope: scope, runId: runId)
         }
     }
 
@@ -439,15 +449,16 @@ extension AIChatStore {
         guard scope.sessionId == sessionId, let runId = self.activeRunId else {
             return
         }
+        let generation = self.liveAttachmentGeneration
         do {
             let session = try await self.flashcardsStore.cloudSessionForAI()
-            let response = try await self.chatService.loadBootstrap(
+            guard self.isCurrentLiveAttachment(generation: generation, scope: scope, runId: runId) else { return }
+            let response = try await self.loadConversationSnapshot(
                 session: session,
                 sessionId: sessionId,
-                limit: aiChatBootstrapPageLimit,
                 resumeAttemptDiagnostics: nil
             )
-            guard self.canReconcileLiveStream(scope: scope, runId: runId) else {
+            guard self.isCurrentLiveAttachment(generation: generation, scope: scope, runId: runId) else {
                 return
             }
             try validateAIChatBootstrapSessionContract(
@@ -476,17 +487,23 @@ extension AIChatStore {
                 )
             }
         } catch {
-            self.recordLiveReconciliationFailure(error, scope: scope, runId: runId)
+            self.recordLiveReconciliationFailure(error, generation: generation, scope: scope, runId: runId)
         }
     }
 
-    private func canReconcileLiveStream(scope: AIChatSessionScope, runId: String) -> Bool {
+    private func isCurrentLiveAttachment(generation: Int, scope: AIChatSessionScope, runId: String) -> Bool {
         Task.isCancelled == false && self.shouldKeepLiveAttached
+            && generation == self.liveAttachmentGeneration
             && scope == self.currentSessionScope() && runId == self.activeRunId
     }
 
-    private func recordLiveReconciliationFailure(_ error: Error, scope: AIChatSessionScope, runId: String) {
-        guard self.canReconcileLiveStream(scope: scope, runId: runId),
+    private func recordLiveReconciliationFailure(
+        _ error: Error,
+        generation: Int,
+        scope: AIChatSessionScope,
+        runId: String
+    ) {
+        guard self.isCurrentLiveAttachment(generation: generation, scope: scope, runId: runId),
               isAIChatRequestCancellationError(error: error) == false else {
             return
         }

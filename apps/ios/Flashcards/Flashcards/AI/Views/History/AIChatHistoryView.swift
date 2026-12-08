@@ -4,6 +4,16 @@ func aiChatHistoryUntitledChatTitle() -> String {
     aiSettingsLocalized("ai.history.untitledChat", "Untitled chat")
 }
 
+func aiChatHistoryDraftTitle(draft: AIChatComposerDraft) -> String {
+    let text = draft.inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+    if text.isEmpty == false { return text }
+    switch draft.pendingAttachments.first?.payload {
+    case .localFile(let fileName, _, _): return fileName
+    case .card(let card): return aiChatCardAttachmentLabel(card: card)
+    case .unknown, nil: return aiChatHistoryUntitledChatTitle()
+    }
+}
+
 @MainActor
 func aiChatHistoryScope(flashcardsStore: FlashcardsStore) -> [String?] {
     [
@@ -25,7 +35,6 @@ func isPreservedGuestHistoryBootstrap(
 }
 
 extension View {
-    /// The history pages of the AI tab's stack, declared at its root, so an old chat opens from a pushed history page.
     func aiChatHistoryDestinations(chatStore: AIChatStore) -> some View {
         self
             .navigationDestination(for: AIChatHistoryListRoute.self) { route in
@@ -35,17 +44,6 @@ extension View {
                     .environment(\.macToolbarOwnerTab, .ai)
                     #endif
             }
-            .navigationDestination(for: AIChatHistoryReaderRoute.self) { route in
-                AIChatHistoryReaderView(
-                    chatStore: chatStore,
-                    summary: route.summary,
-                    model: route.list.makeReaderModel(sessionId: route.summary.sessionId)
-                )
-                .aiCompanionColumnPage()
-                #if targetEnvironment(macCatalyst)
-                .environment(\.macToolbarOwnerTab, .ai)
-                #endif
-            }
     }
 }
 
@@ -54,9 +52,9 @@ struct AIChatHistoryView: View {
     @Environment(\.aiCompanionHostTab) private var companionHostTab
     @Environment(\.aiCompanionPaneSharesSectionBar) private var sharesSectionBar
     @Environment(\.aiCompanionPageIsTop) private var isOnTopPage
-    private var isInPane: Bool { self.companionHostTab != nil }
     let chatStore: AIChatStore
     @Bindable private var model: AIChatHistoryListModel
+    @State private var isPresented = false
     @State private var isSearchPresented = false
     @State private var renameTarget: AIChatSessionHistorySummary?
     @State private var renameDraft: String
@@ -94,12 +92,23 @@ struct AIChatHistoryView: View {
                     self.isSearchPresented = false
                 }
             }
+            .onAppear { self.isPresented = true }
             .onDisappear {
+                self.isPresented = false
                 self.isSearchPresented = false
             }
             .task(id: self.isVisible ? self.model.searchQuery : nil) {
                 guard self.isVisible else { return }
                 await self.model.handleSearchQueryChange()
+            }
+            .onChange(of: aiChatHistoryScope(flashcardsStore: self.chatStore.flashcardsStore)) { previousScope, nextScope in
+                if isPreservedGuestHistoryBootstrap(
+                    previousScope: previousScope,
+                    nextScope: nextScope,
+                    link: self.chatStore.flashcardsStore.preservedGuestWorkspaceLink
+                ) {
+                    self.model.reloadAfterPreservedGuestLink()
+                }
             }
             .onChange(of: self.model.searchQuery) { _, query in
                 let limitedQuery = aiChatHistoryLimitedText(
@@ -233,7 +242,22 @@ struct AIChatHistoryView: View {
             sessions: self.model.sessions,
             currentSessionId: self.currentSessionId
         ) : []
+        let draftEntries = self.model.draftEntries
         return List {
+            ForEach(draftEntries) { entry in
+                Button {
+                    if self.model.selectDraft(sessionId: entry.id) {
+                        self.isSearchPresented = false
+                        self.navigation.popAIToLiveChat()
+                    }
+                } label: {
+                    Label(aiChatHistoryDraftTitle(draft: entry.draft), systemImage: "square.and.pencil")
+                        .lineLimit(1)
+                }
+                .tint(Color.primary)
+                .disabled(self.chatStore.canSwitchChat == false)
+                .aiCompanionScrollRow(id: entry.id)
+            }
             switch phase {
             case .loading:
                 ProgressView(aiSettingsLocalized("ai.history.loading", "Loading chats..."))
@@ -269,7 +293,7 @@ struct AIChatHistoryView: View {
 
                 if self.model.nextCursor != nil {
                     self.loadMoreRow
-                } else if sessions.isEmpty {
+                } else if sessions.isEmpty && draftEntries.isEmpty {
                     self.emptyState
                         .listRowSeparator(.hidden)
                 }
@@ -279,7 +303,7 @@ struct AIChatHistoryView: View {
         .refreshable {
             await self.model.refresh()
         }
-        .aiCompanionPageScroll(rowIDs: sessions.map(\.sessionId))
+        .aiCompanionPageScroll(rowIDs: draftEntries.map(\.id) + sessions.map(\.sessionId))
         .accessibilityIdentifier(UITestIdentifier.aiHistoryList)
     }
 
@@ -337,38 +361,22 @@ struct AIChatHistoryView: View {
             errorMessage: self.model.rowErrors[summary.sessionId]
         )
 
-        Group {
-            if isCurrent {
-                Button {
-                    self.navigation.popAIToLiveChat()
-                } label: {
-                    rowContent
-                }
-                .accessibilityIdentifier(UITestIdentifier.aiHistoryCurrentSessionRow)
-            } else if self.isInPane {
-                Button {
-                    self.isSearchPresented = false
-                    let route = AICompanionHistoryReaderRoute(
-                        summary: summary,
-                        model: self.model.makeReaderModel(sessionId: summary.sessionId)
-                    )
-                    self.navigation.aiCompanionPath.append(.reader(route))
-                } label: {
-                    rowContent
-                }
-                .tint(Color.primary)
-                .accessibilityIdentifier(UITestIdentifier.aiHistorySessionRow)
-            } else {
-                NavigationLink(value: AIChatHistoryReaderRoute(summary: summary, list: self.model)) {
-                    rowContent
-                }
-                .accessibilityIdentifier(UITestIdentifier.aiHistorySessionRow)
+        Button {
+            if self.model.select(summary: summary) {
+                self.isSearchPresented = false
+                self.navigation.popAIToLiveChat()
             }
+        } label: {
+            rowContent
         }
+        .tint(Color.primary)
+        .accessibilityIdentifier(isCurrent
+            ? UITestIdentifier.aiHistoryCurrentSessionRow
+            : UITestIdentifier.aiHistorySessionRow)
         .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
         .alignmentGuide(.listRowSeparatorLeading) { dimensions in dimensions[.leading] }
         .alignmentGuide(.listRowSeparatorTrailing) { dimensions in dimensions[.trailing] }
-        .disabled(rowAction == .archiving)
+        .disabled(rowAction == .archiving || self.chatStore.canSwitchChat == false)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button {
                 self.archiveTarget = summary
@@ -442,16 +450,11 @@ struct AIChatHistoryView: View {
         self.renameTarget = summary
     }
 
-    /// Archiving the live chat ends it the way New does, then returns to the fresh chat.
     private func archive(summary: AIChatSessionHistorySummary) {
         Task {
-            let didArchive = await self.model.archive(summary: summary)
-            guard didArchive, summary.sessionId == self.chatStore.chatSessionId else {
-                return
+            if await self.model.archive(summary: summary), self.isPresented, self.isVisible {
+                self.navigation.popAIToLiveChat()
             }
-
-            self.chatStore.clearHistory()
-            self.navigation.popAIToLiveChat()
         }
     }
 }

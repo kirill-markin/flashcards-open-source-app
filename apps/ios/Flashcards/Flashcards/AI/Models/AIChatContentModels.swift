@@ -750,12 +750,20 @@ struct AIChatMessage: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+enum AIChatToolRunPostSyncIdentity: Codable, Hashable, Sendable {
+    case run(String)
+    case assistantItem(String)
+    case assistantCursor(String)
+    case assistantMessage(id: String, timestamp: String)
+}
+
 struct AIChatPersistedState: Codable, Hashable, Sendable {
     let messages: [AIChatMessage]
     let chatSessionId: String
     let lastKnownChatFeatures: AIChatFeatureFlags?
     let composerSuggestions: [AIChatComposerSuggestion]
     let pendingToolRunPostSync: Bool
+    let pendingToolRunPostSyncIdentity: AIChatToolRunPostSyncIdentity?
     let requiresRemoteSessionProvisioning: Bool
     let suppressDraftRestore: Bool
 
@@ -766,6 +774,7 @@ struct AIChatPersistedState: Codable, Hashable, Sendable {
         case lastKnownChatConfig
         case composerSuggestions
         case pendingToolRunPostSync
+        case pendingToolRunPostSyncIdentity
         case requiresRemoteSessionProvisioning
         case suppressDraftRestore
     }
@@ -783,6 +792,7 @@ struct AIChatPersistedState: Codable, Hashable, Sendable {
             lastKnownChatFeatures: lastKnownChatFeatures,
             composerSuggestions: composerSuggestions,
             pendingToolRunPostSync: pendingToolRunPostSync,
+            pendingToolRunPostSyncIdentity: nil,
             requiresRemoteSessionProvisioning: false,
             suppressDraftRestore: false
         )
@@ -794,6 +804,7 @@ struct AIChatPersistedState: Codable, Hashable, Sendable {
         lastKnownChatFeatures: AIChatFeatureFlags?,
         composerSuggestions: [AIChatComposerSuggestion],
         pendingToolRunPostSync: Bool,
+        pendingToolRunPostSyncIdentity: AIChatToolRunPostSyncIdentity?,
         requiresRemoteSessionProvisioning: Bool,
         suppressDraftRestore: Bool
     ) {
@@ -802,6 +813,7 @@ struct AIChatPersistedState: Codable, Hashable, Sendable {
         self.lastKnownChatFeatures = lastKnownChatFeatures
         self.composerSuggestions = composerSuggestions
         self.pendingToolRunPostSync = pendingToolRunPostSync
+        self.pendingToolRunPostSyncIdentity = pendingToolRunPostSyncIdentity
         self.requiresRemoteSessionProvisioning = requiresRemoteSessionProvisioning
         self.suppressDraftRestore = suppressDraftRestore
     }
@@ -820,6 +832,7 @@ struct AIChatPersistedState: Codable, Hashable, Sendable {
             lastKnownChatFeatures: lastKnownChatFeatures,
             composerSuggestions: composerSuggestions,
             pendingToolRunPostSync: pendingToolRunPostSync,
+            pendingToolRunPostSyncIdentity: nil,
             requiresRemoteSessionProvisioning: false,
             suppressDraftRestore: suppressDraftRestore
         )
@@ -858,6 +871,10 @@ struct AIChatPersistedState: Codable, Hashable, Sendable {
             Bool.self,
             forKey: .pendingToolRunPostSync
         ) ?? false
+        self.pendingToolRunPostSyncIdentity = try container.decodeIfPresent(
+            AIChatToolRunPostSyncIdentity.self,
+            forKey: .pendingToolRunPostSyncIdentity
+        )
         self.requiresRemoteSessionProvisioning = try container.decodeIfPresent(
             Bool.self,
             forKey: .requiresRemoteSessionProvisioning
@@ -875,6 +892,7 @@ struct AIChatPersistedState: Codable, Hashable, Sendable {
         try container.encodeIfPresent(self.lastKnownChatFeatures, forKey: .lastKnownChatFeatures)
         try container.encode(self.composerSuggestions, forKey: .composerSuggestions)
         try container.encode(self.pendingToolRunPostSync, forKey: .pendingToolRunPostSync)
+        try container.encodeIfPresent(self.pendingToolRunPostSyncIdentity, forKey: .pendingToolRunPostSyncIdentity)
         try container.encode(
             self.requiresRemoteSessionProvisioning,
             forKey: .requiresRemoteSessionProvisioning

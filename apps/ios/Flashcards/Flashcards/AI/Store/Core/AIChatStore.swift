@@ -183,6 +183,9 @@ final class AIChatStore {
     @ObservationIgnored let voiceRecorder: any AIChatVoiceRecording
     @ObservationIgnored let audioTranscriber: any AIChatAudioTranscribing
     @ObservationIgnored let runtime: AIChatSessionRuntime
+    // The workspace cache tracks the default chat across launches. History selection lasts for this process.
+    var selectedHistorySession: AIChatHistorySelection?
+    @ObservationIgnored var detachedToolRunPostSync: [AIChatSessionScope: AIChatToolRunPostSyncWork] = [:]
     @ObservationIgnored var chatSessionId: String
     @ObservationIgnored var conversationScopeId: String
     @ObservationIgnored var activeSendTask: Task<Void, Never>?
@@ -205,12 +208,16 @@ final class AIChatStore {
     @ObservationIgnored var runHadToolCalls: Bool
     var pendingToolRunPostSync: Bool
     var activeToolRunPostSyncTask: Task<Void, Never>?
+    @ObservationIgnored var pendingToolRunPostSyncIdentity: AIChatToolRunPostSyncIdentity?
+    @ObservationIgnored var activeToolRunPostSyncWork: AIChatToolRunPostSyncWork?
+    @ObservationIgnored var queuedToolRunPostSync: [AIChatToolRunPostSyncWork] = []
     @ObservationIgnored var nextResumeAttemptSequence: Int
     @ObservationIgnored var nextBootstrapRequestSequence: Int
     @ObservationIgnored var nextPassiveSnapshotRefreshSequence: Int
     @ObservationIgnored var nextNewSessionRequestSequence: Int
     @ObservationIgnored var activeResumeErrorAttemptSequence: Int?
     @ObservationIgnored var activeLiveResumeAttemptSequence: Int?
+    @ObservationIgnored var liveAttachmentGeneration = 0
     @ObservationIgnored var requiresRemoteSessionProvisioning: Bool
     @ObservationIgnored var lastBootstrapFailureWasRetryable: Bool
     @ObservationIgnored var suppressDraftRestore: Bool
@@ -447,6 +454,7 @@ final class AIChatStore {
     }
 
     func persistStateSynchronously(state: AIChatPersistedState) {
+        guard self.selectedHistorySession == nil else { return }
         let workspaceId = self.historyWorkspaceId()
         let key = AIChatStatePersistKey(workspaceId: workspaceId)
         self.pendingPersistStates.removeValue(forKey: key)
@@ -462,6 +470,7 @@ final class AIChatStore {
     }
 
     func schedulePersistCurrentState() {
+        guard self.selectedHistorySession == nil else { return }
         self.schedulePersistState(state: self.currentPersistedState())
     }
 
@@ -544,6 +553,7 @@ final class AIChatStore {
             lastKnownChatFeatures: self.serverChatConfig.features,
             composerSuggestions: self.composerSuggestions,
             pendingToolRunPostSync: self.pendingToolRunPostSync,
+            pendingToolRunPostSyncIdentity: self.pendingToolRunPostSyncIdentity,
             requiresRemoteSessionProvisioning: self.requiresRemoteSessionProvisioning,
             suppressDraftRestore: self.suppressDraftRestore
         )
@@ -715,6 +725,7 @@ final class AIChatStore {
         self.activeStreamingItemId = nil
         self.runHadToolCalls = persistedState.pendingToolRunPostSync
         self.pendingToolRunPostSync = persistedState.pendingToolRunPostSync
+        self.pendingToolRunPostSyncIdentity = persistedState.pendingToolRunPostSyncIdentity
         self.suppressDraftRestore = shouldSuppressInitialDraftRestore
         self.activeToolRunPostSyncTask = nil
         self.nextResumeAttemptSequence = 0

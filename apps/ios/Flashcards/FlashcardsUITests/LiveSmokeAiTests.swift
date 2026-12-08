@@ -26,8 +26,8 @@ final class LiveSmokeAiTests: LiveSmokeTestCase {
             try self.startNewAiChatAndAssertConversationReset()
         }
 
-        try self.step("open the previous chat read-only from chat history") {
-            try self.openPreviousAiChatFromHistoryAndAssertReadOnly()
+        try self.step("verify a follow-up stays in the previous chat") {
+            try self.continuePreviousAiChatFromHistory()
         }
     }
 }

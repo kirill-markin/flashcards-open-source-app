@@ -53,6 +53,7 @@ extension AIChatStore {
         self.isChatInteractive
             && self.hasExternalProviderConsent
             && self.serverChatConfig.features.dictationEnabled
+            && (self.selectedHistorySession == nil || self.requiresRemoteSessionProvisioning == false)
             && self.dictationState == .idle
             && self.currentComposerDraft().aiImportRequestId == nil
             && aiChatComposerPhaseAllowsDraftPreparation(self.composerPhase)
@@ -74,19 +75,30 @@ extension AIChatStore {
             && (self.composerPhase == .startingRun || self.composerPhase == .running)
     }
 
+    var canSwitchChat: Bool {
+        guard self.dictationState == .idle, self.activeAttachmentTransferCount == 0 else {
+            return false
+        }
+        switch self.composerPhase {
+        case .idle: return true
+        case .running, .stopping: return self.activeRunId != nil
+        case .preparingSend, .startingRun: return false
+        }
+    }
+
     var canStartNewChat: Bool {
-        guard self.isChatInteractive, self.hasExternalProviderConsent else {
+        guard self.hasExternalProviderConsent, self.canSwitchChat else {
             return false
         }
-        guard self.dictationState == .idle,
-              self.isLiveReconciliationPending == false,
-              self.activeAttachmentTransferCount == 0 else {
-            return false
+        if self.selectedHistorySession != nil && self.bootstrapFailurePresentation != nil {
+            return true
         }
-        return self.messages.isEmpty == false
-            || self.pendingAttachments.isEmpty == false
-            || self.trimmedInputText().isEmpty == false
-            || self.isStreaming
+        return self.isChatInteractive && (
+            self.messages.isEmpty == false
+                || self.pendingAttachments.isEmpty == false
+                || self.trimmedInputText().isEmpty == false
+                || self.activeRunId != nil
+        )
     }
 
     var shouldShowComposerAccessory: Bool {

@@ -461,7 +461,8 @@ final class AIChatService: AIChatSessionServicing, @unchecked Sendable {
             content: request.content,
             timezone: request.timezone,
             uiLocale: request.uiLocale,
-            workspaceId: session.workspaceId
+            workspaceId: session.workspaceId,
+            allowNonCurrentSession: request.allowNonCurrentSession
         )
         let encodedBody = try encodeAIChatStartRunRequestBody(
             request: requestBody,

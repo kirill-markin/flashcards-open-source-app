@@ -11,6 +11,7 @@ actor AIChatSessionRuntime {
     private let contextLoader: any AIChatContextLoading
     private let liveStreamClient: AIChatLiveStreamClient
     private var activeLiveTask: Task<Void, Never>?
+    private var liveAttachmentGeneration = 0
 
     init(
         chatService: any AIChatSessionServicing,
@@ -36,6 +37,26 @@ actor AIChatSessionRuntime {
         outgoingContent: [AIChatStartRunContentPart],
         eventHandler: @escaping @Sendable (AIChatRuntimeEvent) async -> Void
     ) async throws {
+        try await self.run(
+            session: session,
+            sessionId: sessionId,
+            afterCursor: afterCursor,
+            aiImportRequestId: aiImportRequestId,
+            outgoingContent: outgoingContent,
+            historySelection: nil,
+            eventHandler: eventHandler
+        )
+    }
+
+    func run(
+        session: CloudLinkedSession,
+        sessionId: String,
+        afterCursor: String?,
+        aiImportRequestId: String?,
+        outgoingContent: [AIChatStartRunContentPart],
+        historySelection: AIChatHistorySelection?,
+        eventHandler: @escaping @Sendable (AIChatRuntimeEvent) async -> Void
+    ) async throws {
         _ = self.contextLoader
         logAIChatRuntimeEvent(
             action: "ai_run_start",
@@ -51,6 +72,14 @@ actor AIChatSessionRuntime {
                 throw LocalStoreError.validation("AI chat session orchestration started without a provisioned session id.")
             }
 
+            try Task.checkCancellation()
+            if let historySelection {
+                guard historySelection.sessionId == effectiveSessionId,
+                      historySelection.workspaceId == session.workspaceId else {
+                    throw LocalStoreError.validation("AI chat send context changed for selected chat \(historySelection.sessionId).")
+                }
+            }
+
             let startResponse = try await self.chatService.startRun(
                 session: session,
                 request: AIChatStartRunRequestBody(
@@ -58,18 +87,23 @@ actor AIChatSessionRuntime {
                     clientRequestId: aiImportRequestId ?? makeAIChatClientRequestId(),
                     content: outgoingContent,
                     timezone: TimeZone.current.identifier,
-                    uiLocale: currentAIChatUILocaleIdentifier()
+                    uiLocale: currentAIChatUILocaleIdentifier(),
+                    workspaceId: session.workspaceId,
+                    allowNonCurrentSession: historySelection == nil ? nil : true
                 )
             )
             if let aiImportRequestId {
                 guard startResponse.accepted else {
                     throw LocalStoreError.validation("The start response did not confirm AI import request \(aiImportRequestId).")
                 }
+            }
+            if aiImportRequestId != nil || historySelection != nil {
                 try validateAIChatBootstrapSessionContract(
                     response: startResponse.envelope,
                     requestedSessionId: effectiveSessionId
                 )
             }
+            try Task.checkCancellation()
             await eventHandler(.accepted(startResponse))
             logAIChatRuntimeEvent(
                 action: "ai_run_started",
@@ -99,6 +133,7 @@ actor AIChatSessionRuntime {
      * have a trusted snapshot/bootstrap cursor to resume from.
      */
     func attachLive(
+        generation: Int,
         liveStream: AIChatLiveStreamEnvelope,
         sessionId: String,
         runId: String,
@@ -108,7 +143,7 @@ actor AIChatSessionRuntime {
         eventHandler: @escaping @Sendable (AIChatLiveEvent) async -> Void,
         completionHandler: @escaping @Sendable (AIChatLiveAttachTermination) async -> Void
     ) {
-        detach()
+        guard self.replaceLiveAttachment(generation: generation) else { return }
         activeLiveTask = Task {
             // The retry budget belongs to this attach only, so a cancelled previous attach that
             // resumes late cannot spend or reset it.
@@ -186,9 +221,16 @@ actor AIChatSessionRuntime {
         }
     }
 
-    func detach() {
-        activeLiveTask?.cancel()
-        activeLiveTask = nil
+    func detach(generation: Int) {
+        _ = self.replaceLiveAttachment(generation: generation)
+    }
+
+    private func replaceLiveAttachment(generation: Int) -> Bool {
+        guard generation > self.liveAttachmentGeneration else { return false }
+        self.liveAttachmentGeneration = generation
+        self.activeLiveTask?.cancel()
+        self.activeLiveTask = nil
+        return true
     }
 
     var isLiveAttached: Bool {
