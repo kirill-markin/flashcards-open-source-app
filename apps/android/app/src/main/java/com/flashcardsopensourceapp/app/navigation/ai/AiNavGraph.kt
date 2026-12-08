@@ -20,6 +20,7 @@ import com.flashcardsopensourceapp.feature.ai.runtime.errors.AiAlertState
 import com.flashcardsopensourceapp.app.navigation.AiDestination
 import com.flashcardsopensourceapp.app.navigation.rememberRouteBackStackEntry
 import com.flashcardsopensourceapp.app.navigation.settings.SettingsAccountSignInEmailDestination
+import com.flashcardsopensourceapp.app.navigation.settings.SettingsAccountStatusDestination
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallEntryPoint
 import com.flashcardsopensourceapp.data.local.model.cloud.hasPremiumAccess
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
@@ -283,9 +284,7 @@ internal fun NavGraphBuilder.registerAiNavGraph(
                 }
             },
             onOpenAccountStatus = {
-                navController.navigate(
-                    route = SettingsAccountSignInEmailDestination.createRoute(origin = AnalyticsSurface.AI)
-                )
+                navController.navigate(route = SettingsAccountStatusDestination.route)
             },
             onViewPremium = if (premiumPresenter.entitlement != null &&
                 !hasPremiumAccess(premiumPresenter.entitlement)

@@ -2,6 +2,8 @@ package com.flashcardsopensourceapp.feature.ai.runtime.coordinators.bootstrap
 
 import com.flashcardsopensourceapp.data.local.ai.remote.AiChatRemoteException
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
+import com.flashcardsopensourceapp.data.local.model.ai.AiChatGuestSignInPendingException
+import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudSignInReauthenticationRequiredException
 import com.flashcardsopensourceapp.data.local.network.isLikelyTransientNetworkIoException
 import com.flashcardsopensourceapp.data.local.network.isRetryableHttpStatusCode
 import java.io.IOException
@@ -20,8 +22,12 @@ internal fun shouldRetryBootstrap(error: Exception, retryCount: Int): Boolean {
     return isRetryableBootstrapFailure(error = error)
 }
 
+internal fun isAiChatGuestSignInFailure(error: Exception): Boolean =
+    error is AiChatGuestSignInPendingException ||
+        error is BoundCloudSignInReauthenticationRequiredException
+
 internal fun isRetryableBootstrapFailure(error: Exception): Boolean {
-    if (error is CancellationException) {
+    if (error is CancellationException || isAiChatGuestSignInFailure(error = error)) {
         return false
     }
     val remoteError = error as? AiChatRemoteException

@@ -186,6 +186,9 @@ class AiViewModel(
 
     init {
         viewModelScope.launch {
+            chatRuntime.observeGuestSignInRecovery()
+        }
+        viewModelScope.launch {
             accessContextFlow.collect { accessContext ->
                 chatRuntime.updateAccessContext(accessContext = accessContext)
             }

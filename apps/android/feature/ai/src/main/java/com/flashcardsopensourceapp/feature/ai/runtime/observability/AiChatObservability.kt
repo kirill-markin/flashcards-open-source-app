@@ -15,6 +15,7 @@ import com.flashcardsopensourceapp.data.local.ai.remote.isExpectedAiChatRemoteUs
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatContentPart
 import com.flashcardsopensourceapp.data.local.network.isLikelyTransientNetworkIoException
 import com.flashcardsopensourceapp.feature.ai.runtime.coordinators.bootstrap.AiChatBootstrapBlockedException
+import com.flashcardsopensourceapp.feature.ai.runtime.coordinators.bootstrap.isAiChatGuestSignInFailure
 import java.io.IOException
 
 internal data class AiChatContentPartCounts(
@@ -293,7 +294,7 @@ internal fun aiChatFailureIssueDisposition(error: Exception): AiChatFailureIssue
             AiChatFailureIssueDisposition.WARNING
         }
     }
-    if (error is AiChatBootstrapBlockedException) {
+    if (error is AiChatBootstrapBlockedException || isAiChatGuestSignInFailure(error = error)) {
         return AiChatFailureIssueDisposition.NONE
     }
 

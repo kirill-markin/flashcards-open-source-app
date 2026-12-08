@@ -402,6 +402,7 @@ data class AiChatPreparedImport(
 )
 
 interface AiChatRepository {
+    suspend fun awaitPendingGuestUpgradeClear()
     fun observeConsent(): Flow<Boolean>
     fun hasConsent(): Boolean
     fun updateConsent(hasConsent: Boolean)
