@@ -204,12 +204,13 @@ async function claimAndRunChatWorkerEvent(
   );
 
   const { authorizedGuestInstructionsSessionId } = claimedRun;
-  const beforeSendingGuestInstructions = authorizedGuestInstructionsSessionId !== null
-    ? () => assertGuestChatInstructionsStillAuthorized(
+  const guestInstructionsAuthorization = authorizedGuestInstructionsSessionId === null ? undefined : {
+    sessionId: authorizedGuestInstructionsSessionId,
+    beforeSend: () => assertGuestChatInstructionsStillAuthorized(
       { userId: claimedRun.userId, workspaceId: claimedRun.workspaceId },
       authorizedGuestInstructionsSessionId,
-    )
-    : undefined;
+    ),
+  };
   const result: ChatWorkerRunResult = await runPersistedChatSession({
     aiConsentId: claimedRun.aiConsentId ?? null,
     lambdaRequestId: executionContext.lambdaRequestId,
@@ -238,7 +239,7 @@ async function claimAndRunChatWorkerEvent(
     ),
     keyedSandboxSql: event.keyedSandboxSql === true,
     customInstructions: claimedRun.customInstructions,
-    beforeSendingGuestInstructions,
+    guestInstructionsAuthorization,
     userOpenAIApiKey,
     clientPlatform: claimedRun.clientPlatform,
     clientOsName: claimedRun.clientOsName,

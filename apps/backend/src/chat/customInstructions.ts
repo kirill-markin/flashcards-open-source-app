@@ -21,6 +21,11 @@ export type WorkspaceChatInstructionsResponse = Readonly<{
 
 export type ChatGuestCredential = Readonly<{ sessionId: string | null }>;
 
+export type GuestChatInstructionsAuthorization = Readonly<{
+  sessionId: string;
+  beforeSend: () => Promise<void>;
+}>;
+
 export async function isEligibleChatGuestInExecutor(
   executor: DatabaseExecutor,
   userId: string,
@@ -67,13 +72,22 @@ export async function assertGuestChatInstructionsStillAuthorized(
   guestSessionId: string,
 ): Promise<void> {
   await transactionWithWorkspaceScope(scope, async (executor) => {
-    await assertChatInstructionsCredentialInExecutor(executor, scope.userId, { sessionId: guestSessionId });
-    const result = await executor.query<Readonly<{ allowed: boolean }>>(
-      "SELECT security.current_workspace_access_allowed($1) AS allowed",
-      [scope.workspaceId],
-    );
-    if (result.rows[0]?.allowed !== true) throw createChatGuestCredentialError();
+    const guestEligible = await isEligibleChatGuestInExecutor(executor, scope.userId, { sessionId: guestSessionId });
+    await assertGuestChatInstructionsAccessInExecutor(executor, scope.workspaceId, guestEligible);
   });
+}
+
+export async function assertGuestChatInstructionsAccessInExecutor(
+  executor: DatabaseExecutor,
+  workspaceId: string,
+  guestEligible: boolean,
+): Promise<void> {
+  if (!guestEligible) throw createChatGuestCredentialError();
+  const result = await executor.query<Readonly<{ allowed: boolean }>>(
+    "SELECT security.current_workspace_access_allowed($1) AS allowed",
+    [workspaceId],
+  );
+  if (result.rows[0]?.allowed !== true) throw createChatGuestCredentialError();
 }
 
 const loneSurrogatePattern = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;

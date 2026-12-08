@@ -227,15 +227,14 @@ function createProvider(replies: ReadonlyArray<ProviderReply>) {
 function makeChat(
   replies: ReadonlyArray<ProviderReply>,
   overrides: DependencyOverrides,
-  authorizeSend?: (ordinal: number) => Promise<void>,
 ) {
   const provider = createProvider(replies);
   const params = {
     ...createRuntimeParams(),
     customInstructions: "Test instruction requiring the guest provider gate.",
-    beforeSendingGuestInstructions: async () => {
-      await provider.authorizeSend();
-      await authorizeSend?.(provider.requests.length + 1);
+    guestInstructionsAuthorization: {
+      sessionId: "test-guest-session",
+      beforeSend: provider.authorizeSend,
     },
   };
   const updates: Array<PersistedChatMessageItem> = [];
@@ -288,8 +287,10 @@ function makeChat(
     reconcileChatModelRetry: async (retry) => {
       assert.equal(retry.runId, params.runId);
       assert.equal(retry.claimToken, params.claimToken);
+      assert.equal(retry.guestInstructionsSessionId, params.guestInstructionsAuthorization.sessionId);
       await overrides.reconcileChatModelRetry?.(retry);
       if (retry.content !== null) persistContent(retry.content, "in_progress");
+      await provider.authorizeSend();
     },
     completeChatRun: async (_userId, _workspaceId, completion) => {
       completions.push(completion);
@@ -579,65 +580,22 @@ test("a stopped or reclaimed run never resends its disconnected SDK request", { 
   }
 });
 
-test("a stop committed during guest authorization prevents an SDK resend before the heartbeat sees it", { timeout: 5000 }, async () => {
-  let stopCommitted = false;
-  let claimChecks = 0;
+test("a denied retry admission prevents the SDK resend and preserves completed tool replay", { timeout: 5000 }, async () => {
   const chat = makeChat([completedTool(1, null), disconnectedTool(2)], {
-    reconcileChatModelRetry: async ({ runId }) => {
-      claimChecks += 1;
-      if (stopCommitted) throw new InactiveChatRunClaimError(runId);
+    reconcileChatModelRetry: async () => {
+      throw new HttpError(403, "AI consent was withdrawn", "AI_CONSENT_REQUIRED");
     },
-    reconcileInactiveChatRun: async () => "user_cancelled",
-  }, async (ordinal) => {
-    if (ordinal === 3) {
-      await Promise.resolve();
-      stopCommitted = true;
-    }
   });
 
-  assert.equal((await chat.run()).outcome, "cancelled");
-  assert.equal(stopCommitted, true);
-  assert.equal(claimChecks, 1);
+  assert.equal((await chat.run()).outcome, "failed");
   assert.equal(chat.requests.length, 2);
-  assert.equal(chat.cancellations.length, 1);
-  assert.equal(chat.failures.length, 0);
-});
-
-test("rejected retry authorization checks the claim without updating assistant progress", { timeout: 8000 }, async () => {
-  for (const shouldStop of [true, false]) {
-    let stopCommitted = false;
-    let claimChecks = 0;
-    const chat = makeChat([completedTool(1, null), disconnectedTool(2)], {
-      reconcileChatModelRetry: async ({ runId, content }) => {
-        claimChecks += 1;
-        assert.equal(content, null);
-        if (stopCommitted) throw new InactiveChatRunClaimError(runId);
-      },
-      reconcileInactiveChatRun: async () => {
-        assert(stopCommitted);
-        return "user_cancelled";
-      },
-    }, async (ordinal) => {
-      if (ordinal === 3) {
-        stopCommitted = shouldStop;
-        throw new HttpError(403, "AI consent was withdrawn", "AI_CONSENT_REQUIRED");
-      }
-    });
-
-    assert.equal((await chat.run()).outcome, shouldStop ? "cancelled" : "failed");
-    assert.equal(claimChecks, 1);
-    assert.equal(chat.requests.length, 2);
-    assert.deepEqual(chat.executedTools, ["call-1"]);
-    assert.equal(chat.cancellations.length, shouldStop ? 1 : 0);
-    assert.equal(chat.failures.length, shouldStop ? 0 : 1);
-    if (!shouldStop) {
-      const failure = chat.failures[0];
-      assert.equal(failure?.errorCode, "AI_CONSENT_REQUIRED");
-      assert.deepEqual(failure.assistantOpenAIItems?.map((item) => item.type), [
-        "function_call", "function_call_output",
-      ]);
-    }
-  }
+  assert.deepEqual(chat.executedTools, ["call-1"]);
+  assert.equal(chat.cancellations.length, 0);
+  assert.equal(chat.failures.length, 1);
+  assert.equal(chat.failures[0]?.errorCode, "AI_CONSENT_REQUIRED");
+  assert.deepEqual(chat.failures[0]?.assistantOpenAIItems?.map((item) => item.type), [
+    "function_call", "function_call_output",
+  ]);
 });
 
 test("a user stop aborts the SDK retry backoff before the claim check or resend", { timeout: 5000 }, async (t) => {

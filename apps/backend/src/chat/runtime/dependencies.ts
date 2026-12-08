@@ -14,7 +14,9 @@ import {
   touchClaimedChatRunHeartbeat,
 } from "../runs";
 import type { ChatRunClaimFenceParams } from "../runs/claimFence";
+import { assertAiConsentReceiptActiveInExecutor } from "../../aiConsent";
 import { transactionWithWorkspaceScope } from "../../database";
+import { assertGuestChatInstructionsAccessInExecutor, isEligibleChatGuestInExecutor } from "../customInstructions";
 import {
   updateChatItemWithExecutor,
   updateAssistantMessageItem,
@@ -24,11 +26,16 @@ import type { ContentPart } from "../types";
 
 async function reconcileChatModelRetry(
   params: ChatRunClaimFenceParams & Readonly<{
+    aiConsentId: string | null;
+    guestInstructionsSessionId: string | null;
     assistantItemId: string;
     content: ReadonlyArray<ContentPart> | null;
   }>,
 ): Promise<void> {
   await transactionWithWorkspaceScope(params, async (executor) => {
+    // Guest conversion takes account and credential locks before reaching chat rows.
+    const guestEligible = params.guestInstructionsSessionId === null ? null
+      : await isEligibleChatGuestInExecutor(executor, params.userId, { sessionId: params.guestInstructionsSessionId });
     await assertActiveChatRunClaimWithExecutor(executor, params);
     if (params.content !== null) {
       await updateChatItemWithExecutor(executor, params, {
@@ -36,6 +43,13 @@ async function reconcileChatModelRetry(
         content: params.content,
         state: "in_progress",
       });
+    }
+    if (guestEligible !== null) {
+      await assertGuestChatInstructionsAccessInExecutor(executor, params.workspaceId, guestEligible);
+    }
+    // A withdrawal can commit while admission waits on chat rows.
+    if (params.aiConsentId !== null) {
+      await assertAiConsentReceiptActiveInExecutor(executor, params.aiConsentId);
     }
   });
 }

@@ -7,6 +7,7 @@ import type {
   ChatRuntimeReasoningEffort,
 } from "../config";
 import type { ChatCostPolicyMode } from "../costPolicy";
+import type { GuestChatInstructionsAuthorization } from "../customInstructions";
 import type {
   ProductAnalyticsClientReportablePlatform,
   ProductAnalyticsDeviceType,
@@ -56,7 +57,7 @@ export type StartPersistedChatRunParams = Readonly<{
   generatedImageEligible: boolean;
   keyedSandboxSql: boolean;
   customInstructions: string | null;
-  beforeSendingGuestInstructions?: () => Promise<void>;
+  guestInstructionsAuthorization?: GuestChatInstructionsAuthorization;
   clientPlatform: ProductAnalyticsClientReportablePlatform | null;
   clientOsName: ProductAnalyticsOsName | null;
   clientDeviceType: ProductAnalyticsDeviceType | null;

@@ -14,6 +14,7 @@ import {
 import { prepareChatFileDerivatives, type ChatFileDerivativeIndex } from "../../../chatFiles";
 import { isDatabaseDeadlineExpiry } from "../../../database";
 import { isContextLengthExceededError } from "../../runtime/providerErrors";
+import type { GuestChatInstructionsAuthorization } from "../../customInstructions";
 import { runOneToolCall } from "../tools/toolExecutor";
 import {
   filterEncryptedHistoryForKey,
@@ -134,8 +135,8 @@ export type StartOpenAILoopParams = Readonly<{
   keyedSandboxSql: boolean;
   /** The workspace's chat custom instructions, read when the run was claimed. */
   customInstructions: string | null;
-  beforeSendingGuestInstructions?: () => Promise<void>;
-  beforeResendingModelCall?: (interruptedResponseIndex: number | null) => Promise<void>;
+  guestInstructionsAuthorization?: GuestChatInstructionsAuthorization;
+  beforeResendingModelCall?: (interruptedResponseIndex: number | null, guestInstructionsSessionId: string | null) => Promise<void>;
   generatedImageOperationDeadlineMs: number;
   clientPlatform: ProductAnalyticsClientReportablePlatform | null;
   clientOsName: ProductAnalyticsOsName | null;
@@ -370,9 +371,10 @@ async function runModelCallWithOverflowRetry(
       userOpenAIApiKey: params.userOpenAIApiKey,
       observationScope: createChatLoopObservationScope(params),
       aiConsent: { userId: params.userId, eventId: params.aiConsentId ?? null },
-      beforeSendingGuestInstructions: params.beforeSendingGuestInstructions,
-      validateRetryClaim: (attempt, interruptedResponseIndex) =>
-        attempt > 1 || retriedTransport ? params.beforeResendingModelCall?.(interruptedResponseIndex) : undefined,
+      beforeSendingGuestInstructions: params.guestInstructionsAuthorization?.beforeSend,
+      admitRetry: (attempt, interruptedResponseIndex) => attempt > 1 || retriedTransport
+        ? params.beforeResendingModelCall?.(interruptedResponseIndex, params.guestInstructionsAuthorization?.sessionId ?? null)
+        : undefined,
       onTransportRetry: () => { retriedTransport = true; },
     });
     await recordModelCallUsage(params, dependencies, modelCall);
@@ -645,7 +647,7 @@ export async function startOpenAILoopWithDeps(
   setExecutionPhase(params, "idle");
   const userSuppliedKey = params.userOpenAIApiKey !== null;
   // Opaque history may still contain instructions from an earlier turn.
-  const canReplayEncryptedHistory = params.initiatingAuthIsSignedIn || params.beforeSendingGuestInstructions !== undefined;
+  const canReplayEncryptedHistory = params.initiatingAuthIsSignedIn || params.guestInstructionsAuthorization !== undefined;
   const history = filterEncryptedHistoryForKey(params.localMessages, canReplayEncryptedHistory ? userSuppliedKey : null);
   if (history.droppedReasoningItems > 0 || history.droppedCompactionItems > 0) {
     addBackendBreadcrumb({
@@ -658,13 +660,13 @@ export async function startOpenAILoopWithDeps(
       },
     });
   }
-  const beforeSendingGuestInstructions = params.customInstructions !== null || history.hasEncryptedItems
-    ? params.beforeSendingGuestInstructions
+  const guestInstructionsAuthorization = params.customInstructions !== null || history.hasEncryptedItems
+    ? params.guestInstructionsAuthorization
     : undefined;
   return runLoopWithDeps({
     ...params,
     localMessages: history.messages,
-    beforeSendingGuestInstructions,
+    guestInstructionsAuthorization,
   }, onEvent, dependencies)
     .then((completion) => ({ ...completion, openaiItems: stripViewedContentFromReplayItems(completion.openaiItems) }))
     .catch((error: unknown) => {

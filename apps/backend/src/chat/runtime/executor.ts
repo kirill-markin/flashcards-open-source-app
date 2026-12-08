@@ -267,7 +267,10 @@ export async function runPersistedChatSessionWithDeps(
     }),
   );
 
-  const beforeResendingModelCall = async (interruptedResponseIndex: number | null): Promise<void> => {
+  const beforeResendingModelCall = async (
+    interruptedResponseIndex: number | null,
+    guestInstructionsSessionId: string | null,
+  ): Promise<void> => {
     const progress = interruptedResponseIndex === null
       ? null : reconcileInterruptedModelCall(assistantContent, interruptedResponseIndex);
     await dependencies.reconcileChatModelRetry({
@@ -276,6 +279,8 @@ export async function runPersistedChatSessionWithDeps(
       runId: params.runId,
       sessionId: params.sessionId,
       claimToken: params.claimToken,
+      aiConsentId: params.aiConsentId ?? null,
+      guestInstructionsSessionId,
       assistantItemId: params.assistantItemId,
       content: progress?.content ?? null,
     });
@@ -394,7 +399,7 @@ export async function runPersistedChatSessionWithDeps(
           generatedImageEligible: params.generatedImageEligible,
           keyedSandboxSql: params.keyedSandboxSql,
           customInstructions: params.customInstructions,
-          beforeSendingGuestInstructions: params.beforeSendingGuestInstructions,
+          guestInstructionsAuthorization: params.guestInstructionsAuthorization,
           beforeResendingModelCall,
           generatedImageOperationDeadlineMs,
           clientPlatform: params.clientPlatform,

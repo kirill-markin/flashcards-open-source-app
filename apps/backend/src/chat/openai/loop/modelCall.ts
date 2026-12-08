@@ -83,7 +83,7 @@ type BuildOpenAIResponsesRequestParams = Readonly<{
 type RunOneModelCallParams = Readonly<{
   aiConsent?: Readonly<{ userId: string; eventId: string | null }>;
   beforeSendingGuestInstructions?: () => Promise<void>;
-  validateRetryClaim: (attempt: number, interruptedResponseIndex: number | null) => Promise<void> | undefined;
+  admitRetry: (attempt: number, interruptedResponseIndex: number | null) => Promise<void> | undefined;
   onTransportRetry: () => void;
   client: OpenAI;
   signal: AbortSignal | undefined;
@@ -320,22 +320,16 @@ export async function runOneModelCallWithPhase(
     let interruptedResponseIndex: number | null = null;
     for (let attempt = 1; ; attempt += 1) {
       assertCanSendModelRequest(params);
-      // Stop can commit during authorization before the next heartbeat sees it.
-      try {
+      const retryAdmission = params.admitRetry(attempt, interruptedResponseIndex);
+      if (retryAdmission === undefined) {
         if (params.aiConsent !== undefined) {
           await assertAiConsentReceiptActive(params.aiConsent.userId, params.aiConsent.eventId);
         }
         await params.beforeSendingGuestInstructions?.();
-      } catch (error) {
-        await params.validateRetryClaim(attempt, null);
-        throw error;
+      } else {
+        await retryAdmission;
       }
       assertCanSendModelRequest(params);
-      const retryClaim = params.validateRetryClaim(attempt, interruptedResponseIndex);
-      if (retryClaim !== undefined) {
-        await retryClaim;
-        assertCanSendModelRequest(params);
-      }
       interruptedResponseIndex = null;
 
       let readingStream = false;
