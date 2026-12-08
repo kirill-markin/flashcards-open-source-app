@@ -93,7 +93,7 @@ export function useChatSessionHydrationLifecycle(
     }
 
     if (!shouldRecoverCurrentCatalogChat && !warmStartSnapshot.pendingToolRunPostSync
-      && isChatSessionStale(warmStartSnapshot.messages, Date.now())) {
+      && isChatSessionStale(warmStartSnapshot.latestUserMessageTimestamp, Date.now())) {
       const nextSessionId = createClientChatSessionId();
       detachLiveStream(null, null);
       replaceMessages([]);

@@ -1,7 +1,10 @@
 import { parseChatSessionSnapshotResponse } from "../../../apiContracts/chat";
 import type { ChatConfig, ChatSessionSnapshot } from "../../../types";
+import { getLatestLocalUserMessage } from "./freshness";
 
 const CHAT_SESSION_WARM_START_STORAGE_KEY = "flashcards-chat-session-snapshot";
+const CHAT_SESSION_HISTORY_ACTIVITY_STORAGE_KEY = "flashcards-chat-session-history-activity";
+export const CHAT_SESSION_WARM_START_GENERATION_STORAGE_KEY = "flashcards-chat-session-warm-start-generation";
 const CHAT_SESSION_WARM_START_VERSION = 4;
 
 type PersistedChatSessionWarmStartSnapshot = Readonly<{
@@ -21,6 +24,7 @@ export type WarmStartChatSessionSnapshot = Readonly<{
   mainContentInvalidationVersion: number;
   chatConfig: ChatConfig;
   messages: ChatSessionSnapshot["conversation"]["messages"];
+  latestUserMessageTimestamp: number | null;
   pendingToolRunPostSync: boolean;
   isSessionOnServer: boolean;
 }>;
@@ -114,17 +118,39 @@ function parsePersistedChatSessionWarmStartSnapshot(
 
 function toWarmStartChatSessionSnapshot(
   persistedSnapshot: PersistedChatSessionWarmStartSnapshot,
+  historyActivity: number | null,
 ): WarmStartChatSessionSnapshot {
+  const messages = persistedSnapshot.snapshot.conversation.messages;
+  const latestUserMessageTimestamp = getLatestLocalUserMessage(messages)?.timestamp ?? null;
   return {
     workspaceId: persistedSnapshot.workspaceId,
     sessionId: persistedSnapshot.snapshot.sessionId,
     updatedAt: persistedSnapshot.snapshot.conversation.updatedAt,
     mainContentInvalidationVersion: persistedSnapshot.snapshot.conversation.mainContentInvalidationVersion,
     chatConfig: persistedSnapshot.snapshot.chatConfig,
-    messages: persistedSnapshot.snapshot.conversation.messages,
+    messages,
+    latestUserMessageTimestamp: latestUserMessageTimestamp === null || historyActivity === null
+      ? latestUserMessageTimestamp ?? historyActivity
+      : Math.max(latestUserMessageTimestamp, historyActivity),
     pendingToolRunPostSync: persistedSnapshot.pendingToolRunPostSync === true,
     isSessionOnServer: persistedSnapshot.isSessionOnServer === true,
   };
+}
+
+function loadHistoryActivity(storage: Storage, workspaceId: string, sessionId: string): number | null {
+  const rawActivity = storage.getItem(CHAT_SESSION_HISTORY_ACTIVITY_STORAGE_KEY);
+  if (rawActivity === null) return null;
+
+  try {
+    const activity: unknown = JSON.parse(rawActivity);
+    if (isRecord(activity) && activity.workspaceId === workspaceId && activity.sessionId === sessionId
+      && typeof activity.timestamp === "number" && Number.isFinite(activity.timestamp)) {
+      return activity.timestamp;
+    }
+  } catch {
+    return null;
+  }
+  return null;
 }
 
 export function loadChatSessionWarmStartSnapshot(
@@ -146,7 +172,43 @@ export function loadChatSessionWarmStartSnapshot(
     return null;
   }
 
-  return toWarmStartChatSessionSnapshot(persistedSnapshot);
+  return toWarmStartChatSessionSnapshot(
+    persistedSnapshot,
+    loadHistoryActivity(browserStorage, workspaceId, persistedSnapshot.snapshot.sessionId),
+  );
+}
+
+export function readChatSessionWarmStartGeneration(): string | null {
+  return getBrowserStorage()?.getItem(CHAT_SESSION_WARM_START_GENERATION_STORAGE_KEY) ?? null;
+}
+
+export async function withChatSessionWarmStartLock<Result>(action: () => Result): Promise<Result> {
+  if (typeof navigator.locks?.request !== "function") return action();
+  return navigator.locks.request(CHAT_SESSION_HISTORY_ACTIVITY_STORAGE_KEY, action);
+}
+
+export async function refreshChatSessionWarmStartActivity(
+  workspaceId: string,
+  sessionId: string,
+  timestamp: number,
+): Promise<void> {
+  if (typeof navigator.locks?.request !== "function") return;
+
+  // History may only advance the clock. The default writer owns the transcript and pending sync.
+  try {
+    await withChatSessionWarmStartLock(() => {
+      const storage = getBrowserStorage();
+      if (storage === null) return;
+
+      const saved = loadChatSessionWarmStartSnapshot(workspaceId);
+      if (saved?.sessionId === sessionId
+        && (saved.latestUserMessageTimestamp === null || timestamp > saved.latestUserMessageTimestamp)) {
+        storage.setItem(CHAT_SESSION_HISTORY_ACTIVITY_STORAGE_KEY, JSON.stringify({ workspaceId, sessionId, timestamp }));
+      }
+    });
+  } catch (error) {
+    console.error("Could not save chat History activity", { workspaceId, sessionId, error });
+  }
 }
 
 export function storeChatSessionWarmStartSnapshot(
@@ -154,12 +216,8 @@ export function storeChatSessionWarmStartSnapshot(
   snapshot: ChatSessionSnapshot,
   pendingToolRunPostSync: boolean,
   isSessionOnServer: boolean,
-): void {
-  const browserStorage = getBrowserStorage();
-  if (browserStorage === null) {
-    return;
-  }
-
+  canStore?: () => boolean,
+): Promise<void> {
   const persistedSnapshot: PersistedChatSessionWarmStartSnapshot = {
     version: 4,
     workspaceId,
@@ -178,22 +236,17 @@ export function storeChatSessionWarmStartSnapshot(
   };
 
   const serializedSnapshot = JSON.stringify(persistedSnapshot);
-  try {
-    browserStorage.setItem(CHAT_SESSION_WARM_START_STORAGE_KEY, serializedSnapshot);
-  } catch (error) {
-    if (isQuotaExceededError(error) === false) {
-      throw error;
+  return withChatSessionWarmStartLock(() => {
+    if (canStore?.() === false) return;
+    const browserStorage = getBrowserStorage();
+    if (browserStorage === null) return;
+
+    try {
+      browserStorage.setItem(CHAT_SESSION_WARM_START_STORAGE_KEY, serializedSnapshot);
+    } catch (error) {
+      if (isQuotaExceededError(error) === false) throw error;
+      browserStorage.removeItem(CHAT_SESSION_WARM_START_STORAGE_KEY);
+      browserStorage.removeItem(CHAT_SESSION_HISTORY_ACTIVITY_STORAGE_KEY);
     }
-
-    browserStorage.removeItem(CHAT_SESSION_WARM_START_STORAGE_KEY);
-  }
-}
-
-export function clearChatSessionWarmStartSnapshot(): void {
-  const browserStorage = getBrowserStorage();
-  if (browserStorage === null) {
-    return;
-  }
-
-  browserStorage.removeItem(CHAT_SESSION_WARM_START_STORAGE_KEY);
+  });
 }

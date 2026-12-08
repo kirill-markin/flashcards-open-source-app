@@ -464,6 +464,7 @@ extension AIChatStore {
         )
         self.chatSessionId = resolvedSessionId
         self.conversationScopeId = resolvedSessionId
+        self.restoreHistoryActivity(state: persistedState)
         let persistedDraft = self.historyStore.loadDraft(
             workspaceId: self.historyWorkspaceId(),
             sessionId: resolvedSessionId.isEmpty ? nil : resolvedSessionId
@@ -480,18 +481,18 @@ extension AIChatStore {
         self.applyComposerSuggestions(persistedState.composerSuggestions)
         self.suppressDraftRestore = false
         if shouldSuppressDraftRestore {
-            self.persistStateSynchronously(
-                state: AIChatPersistedState(
-                    messages: persistedState.messages,
-                    chatSessionId: resolvedSessionId,
-                    lastKnownChatFeatures: persistedState.lastKnownChatFeatures,
-                    composerSuggestions: persistedState.composerSuggestions,
-                    pendingToolRunPostSync: persistedState.pendingToolRunPostSync,
-                    pendingToolRunPostSyncIdentity: persistedState.pendingToolRunPostSyncIdentity,
-                    requiresRemoteSessionProvisioning: persistedState.requiresRemoteSessionProvisioning,
-                    suppressDraftRestore: false
-                )
+            var state = AIChatPersistedState(
+                messages: persistedState.messages,
+                chatSessionId: resolvedSessionId,
+                lastKnownChatFeatures: persistedState.lastKnownChatFeatures,
+                composerSuggestions: persistedState.composerSuggestions,
+                pendingToolRunPostSync: persistedState.pendingToolRunPostSync,
+                pendingToolRunPostSyncIdentity: persistedState.pendingToolRunPostSyncIdentity,
+                requiresRemoteSessionProvisioning: persistedState.requiresRemoteSessionProvisioning,
+                suppressDraftRestore: false
             )
+            state.historyActivityAt = persistedState.historyActivityAt
+            self.persistStateSynchronously(state: state)
         }
         self.persistDraftRestoreSuppressionSynchronously(
             workspaceId: self.historyWorkspaceId(),
@@ -543,7 +544,7 @@ extension AIChatStore {
             return false
         }
 
-        return aiChatShouldOpenFreshLocalSession(messages: persistedState.messages, now: Date())
+        return aiChatShouldOpenFreshLocalSession(lastUserActivityAt: persistedState.lastUserActivityAt, now: Date())
     }
 
     func beginNewSessionRequestSequence() -> Int {

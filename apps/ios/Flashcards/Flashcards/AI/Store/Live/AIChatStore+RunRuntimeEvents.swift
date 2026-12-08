@@ -8,6 +8,11 @@ extension AIChatStore {
 
         switch event {
         case .accepted(let response):
+            if response.accepted, response.deduplicated != true,
+               self.preSendSnapshot(conversationId: conversationId)?.persistedState.chatSessionId == response.sessionId,
+               let user = self.currentOptimisticOutgoingTurn()?.userMessage {
+                self.rememberAcceptedHistoryTurn(sessionId: response.sessionId, user: user)
+            }
             self.suppressDraftRestore = false
             self.persistDraftRestoreSuppressionSynchronously(
                 workspaceId: self.historyWorkspaceId(),

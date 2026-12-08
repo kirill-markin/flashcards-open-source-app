@@ -6,9 +6,20 @@ fileprivate struct AIChatStatePersistKey: Hashable, Sendable {
     let workspaceId: String?
 }
 
+fileprivate enum AIChatStateWrite: Sendable {
+    case replaceDefault(AIChatPersistedState)
+    case refreshDefault(AIChatPersistedState)
+}
+
+fileprivate struct AIChatAcceptedHistoryTurn {
+    let scope: AIChatSessionScope
+    let userMessageId: String
+    let timestamp: Date
+}
+
 fileprivate struct AIChatQueuedPersistedState: Sendable {
     let version: Int
-    let state: AIChatPersistedState
+    let write: AIChatStateWrite
 }
 
 fileprivate final class AIChatStatePersistCoordinator: @unchecked Sendable {
@@ -183,8 +194,17 @@ final class AIChatStore {
     @ObservationIgnored let voiceRecorder: any AIChatVoiceRecording
     @ObservationIgnored let audioTranscriber: any AIChatAudioTranscribing
     @ObservationIgnored let runtime: AIChatSessionRuntime
-    // The workspace cache tracks the default chat across launches. History selection lasts for this process.
-    var selectedHistorySession: AIChatHistorySelection?
+    var selectedHistorySession: AIChatHistorySelection? {
+        didSet {
+            self.acceptedHistoryTurn = nil
+            self.selectedHistoryCacheKey = self.selectedHistorySession.map { _ in
+                AIChatStatePersistKey(workspaceId: self.historyWorkspaceId())
+            }
+        }
+    }
+    @ObservationIgnored private var selectedHistoryCacheKey: AIChatStatePersistKey?
+    @ObservationIgnored private var acceptedHistoryTurn: AIChatAcceptedHistoryTurn?
+    @ObservationIgnored private var restoredHistoryActivity: (scope: AIChatSessionScope, timestamp: Date)?
     @ObservationIgnored var detachedToolRunPostSync: [AIChatSessionScope: AIChatToolRunPostSyncWork] = [:]
     @ObservationIgnored var chatSessionId: String
     @ObservationIgnored var conversationScopeId: String
@@ -386,92 +406,98 @@ final class AIChatStore {
             return
         }
 
-        self.activePersistTask = Task { [weak self] in
+        self.activePersistTask = Task { @MainActor [weak self] in
             while let self {
                 await Task.yield()
-                let nextPersistState = await MainActor.run { () -> (AIChatStatePersistKey, AIChatQueuedPersistedState)? in
-                    guard let nextKey = self.pendingPersistStates.keys.first,
-                          let nextState = self.pendingPersistStates.removeValue(forKey: nextKey)
-                    else {
-                        return nil
-                    }
-
-                    self.activeStatePersistKey = nextKey
-                    return (nextKey, nextState)
-                }
-                guard let nextPersistState else {
+                guard let nextKey = self.pendingPersistStates.keys.first,
+                      let nextQueuedState = self.pendingPersistStates.removeValue(forKey: nextKey) else {
                     break
                 }
 
-                let (nextKey, nextQueuedState) = nextPersistState
+                self.activeStatePersistKey = nextKey
                 _ = self.statePersistCoordinator.saveIfCurrent(
                     for: nextKey,
                     version: nextQueuedState.version,
                     operation: {
-                        self.historyStore.saveStateSynchronously(
-                            workspaceId: nextKey.workspaceId,
-                            state: nextQueuedState.state
-                        )
+                        self.savePersistedState(nextQueuedState.write, key: nextKey)
                     }
                 )
-                await MainActor.run { [weak self] in
-                    if self?.activeStatePersistKey == nextKey {
-                        self?.activeStatePersistKey = nil
-                    }
-                }
-            }
-
-            let shouldRestart = await MainActor.run { () -> Bool in
-                guard let self else {
-                    return false
-                }
-
                 self.activeStatePersistKey = nil
-                self.activePersistTask = nil
-                return self.pendingPersistStates.isEmpty == false
             }
 
-            if shouldRestart {
-                await MainActor.run { [weak self] in
-                    self?.startPersistTaskIfNeeded()
-                }
-            }
+            self?.activePersistTask = nil
         }
     }
 
-    func schedulePersistState(
-        workspaceId: String?,
-        state: AIChatPersistedState
-    ) {
-        let key = AIChatStatePersistKey(workspaceId: workspaceId)
+    func schedulePersistState(state: AIChatPersistedState) {
+        let key = AIChatStatePersistKey(workspaceId: self.historyWorkspaceId())
+        guard let write = self.persistedStateWrite(state: state, key: key) else { return }
         let version = self.statePersistCoordinator.reserveNextVersion(for: key)
-        self.pendingPersistStates[key] = AIChatQueuedPersistedState(version: version, state: state)
+        self.pendingPersistStates[key] = AIChatQueuedPersistedState(version: version, write: write)
         self.startPersistTaskIfNeeded()
     }
 
-    func schedulePersistState(state: AIChatPersistedState) {
-        self.schedulePersistState(workspaceId: self.historyWorkspaceId(), state: state)
-    }
-
     func persistStateSynchronously(state: AIChatPersistedState) {
-        guard self.selectedHistorySession == nil else { return }
-        let workspaceId = self.historyWorkspaceId()
-        let key = AIChatStatePersistKey(workspaceId: workspaceId)
+        let key = AIChatStatePersistKey(workspaceId: self.historyWorkspaceId())
+        guard let write = self.persistedStateWrite(state: state, key: key) else { return }
         self.pendingPersistStates.removeValue(forKey: key)
         self.statePersistCoordinator.saveImmediately(
             for: key,
             operation: {
-                self.historyStore.saveStateSynchronously(
-                    workspaceId: workspaceId,
-                    state: state
-                )
+                self.savePersistedState(write, key: key)
             }
         )
     }
 
     func schedulePersistCurrentState() {
-        guard self.selectedHistorySession == nil else { return }
         self.schedulePersistState(state: self.currentPersistedState())
+    }
+
+    func rememberAcceptedHistoryTurn(sessionId: String, user: AIChatMessage) {
+        let scope = self.currentSessionScope()
+        guard self.selectedHistorySession?.sessionId == sessionId,
+              scope.sessionId == sessionId,
+              self.selectedHistoryCacheKey == AIChatStatePersistKey(workspaceId: scope.workspaceId),
+              let timestamp = parseIsoTimestamp(value: user.timestamp) else { return }
+        self.acceptedHistoryTurn = AIChatAcceptedHistoryTurn(scope: scope, userMessageId: user.id, timestamp: timestamp)
+    }
+
+    func restoreHistoryActivity(state: AIChatPersistedState) {
+        let scope = self.currentSessionScope()
+        self.restoredHistoryActivity = state.historyActivityAt.map { (scope, $0) }
+    }
+
+    private func persistedStateWrite(
+        state: AIChatPersistedState,
+        key: AIChatStatePersistKey
+    ) -> AIChatStateWrite? {
+        guard let selection = self.selectedHistorySession else { return .replaceDefault(state) }
+        let scope = AIChatSessionScope(workspaceId: key.workspaceId, sessionId: state.chatSessionId)
+        let accepted = self.acceptedHistoryTurn?.scope == scope ? self.acceptedHistoryTurn : nil
+        guard self.selectedHistoryCacheKey == key,
+              selection.sessionId == state.chatSessionId,
+              let latestUser = state.messages.last(where: { $0.role == .user }),
+              latestUser.itemId != nil || latestUser.cursor != nil || latestUser.id == accepted?.userMessageId,
+              let timestamp = parseIsoTimestamp(value: latestUser.timestamp) else { return nil }
+        // A History refresh must leave a queued default change intact.
+        if case .replaceDefault = self.pendingPersistStates[key]?.write { return nil }
+        var refresh = state
+        refresh.historyActivityAt = max(timestamp, accepted?.timestamp ?? timestamp)
+        return .refreshDefault(refresh)
+    }
+
+    private func savePersistedState(_ write: AIChatStateWrite, key: AIChatStatePersistKey) {
+        switch write {
+        case .replaceDefault(let state):
+            self.historyStore.saveStateSynchronously(workspaceId: key.workspaceId, state: state)
+        case .refreshDefault(let state):
+            let saved = self.historyStore.loadState(workspaceId: key.workspaceId)
+            guard saved.chatSessionId == state.chatSessionId, let activity = state.historyActivityAt else { return }
+            var refresh = state.historyTranscriptPrecedes(saved) ? saved : state
+            refresh.historyActivityAt = max(activity, saved.lastUserActivityAt ?? activity)
+            guard refresh != saved else { return }
+            self.historyStore.saveStateSynchronously(workspaceId: key.workspaceId, state: refresh)
+        }
     }
 
     func schedulePersistCurrentDraftState() {
@@ -547,7 +573,7 @@ final class AIChatStore {
     }
 
     func currentPersistedState() -> AIChatPersistedState {
-        return AIChatPersistedState(
+        var state = AIChatPersistedState(
             messages: self.messages,
             chatSessionId: self.chatSessionId,
             lastKnownChatFeatures: self.serverChatConfig.features,
@@ -557,6 +583,10 @@ final class AIChatStore {
             requiresRemoteSessionProvisioning: self.requiresRemoteSessionProvisioning,
             suppressDraftRestore: self.suppressDraftRestore
         )
+        if self.restoredHistoryActivity?.scope == self.currentSessionScope() {
+            state.historyActivityAt = self.restoredHistoryActivity?.timestamp
+        }
+        return state
     }
 
     func currentComposerDraft() -> AIChatComposerDraft {

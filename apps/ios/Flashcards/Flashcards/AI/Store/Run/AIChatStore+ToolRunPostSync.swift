@@ -101,19 +101,18 @@ extension AIChatStore {
             return
         }
 
-        self.historyStore.saveStateSynchronously(
-            workspaceId: work.scope.workspaceId,
-            state: AIChatPersistedState(
-                messages: persistedState.messages,
-                chatSessionId: persistedState.chatSessionId,
-                lastKnownChatFeatures: persistedState.lastKnownChatFeatures,
-                composerSuggestions: persistedState.composerSuggestions,
-                pendingToolRunPostSync: false,
-                pendingToolRunPostSyncIdentity: nil,
-                requiresRemoteSessionProvisioning: persistedState.requiresRemoteSessionProvisioning,
-                suppressDraftRestore: persistedState.suppressDraftRestore
-            )
+        var synchronizedState = AIChatPersistedState(
+            messages: persistedState.messages,
+            chatSessionId: persistedState.chatSessionId,
+            lastKnownChatFeatures: persistedState.lastKnownChatFeatures,
+            composerSuggestions: persistedState.composerSuggestions,
+            pendingToolRunPostSync: false,
+            pendingToolRunPostSyncIdentity: nil,
+            requiresRemoteSessionProvisioning: persistedState.requiresRemoteSessionProvisioning,
+            suppressDraftRestore: persistedState.suppressDraftRestore
         )
+        synchronizedState.historyActivityAt = persistedState.historyActivityAt
+        self.historyStore.saveStateSynchronously(workspaceId: work.scope.workspaceId, state: synchronizedState)
     }
 
     func syncLinkedDataAfterTerminalRunIfNeeded() {

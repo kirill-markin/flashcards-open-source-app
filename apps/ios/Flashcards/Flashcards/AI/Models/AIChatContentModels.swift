@@ -51,11 +51,15 @@ func aiChatShouldOpenFreshLocalSession(
     messages: [AIChatMessage],
     now: Date
 ) -> Bool {
-    guard let lastUserMessageTimestamp = aiChatLastLocalUserMessageTimestamp(messages: messages) else {
-        return false
-    }
+    aiChatShouldOpenFreshLocalSession(
+        lastUserActivityAt: aiChatLastLocalUserMessageTimestamp(messages: messages),
+        now: now
+    )
+}
 
-    return now.timeIntervalSince(lastUserMessageTimestamp) > aiChatLocalSessionStalenessThreshold
+func aiChatShouldOpenFreshLocalSession(lastUserActivityAt: Date?, now: Date) -> Bool {
+    guard let lastUserActivityAt else { return false }
+    return now.timeIntervalSince(lastUserActivityAt) > aiChatLocalSessionStalenessThreshold
 }
 
 func makeAIChatClientRequestId() -> String {
@@ -766,6 +770,29 @@ struct AIChatPersistedState: Codable, Hashable, Sendable {
     let pendingToolRunPostSyncIdentity: AIChatToolRunPostSyncIdentity?
     let requiresRemoteSessionProvisioning: Bool
     let suppressDraftRestore: Bool
+    var historyActivityAt: Date?
+
+    var lastUserActivityAt: Date? {
+        let transcriptActivity = aiChatLastLocalUserMessageTimestamp(messages: self.messages)
+        guard let historyActivityAt, let transcriptActivity else {
+            return self.historyActivityAt ?? transcriptActivity
+        }
+        return max(historyActivityAt, transcriptActivity)
+    }
+
+    func historyTranscriptPrecedes(_ saved: AIChatPersistedState) -> Bool {
+        // Server cursors represent item order within the session.
+        if let position = self.latestServerItemOrder, let savedPosition = saved.latestServerItemOrder,
+           position < savedPosition { return true }
+
+        guard let latestUser = self.messages.last(where: { $0.role == .user }),
+              latestUser.id != saved.messages.last(where: { $0.role == .user })?.id else { return false }
+        return saved.messages.contains { $0.id == latestUser.id }
+    }
+
+    private var latestServerItemOrder: Int64? {
+        self.messages.reversed().lazy.compactMap { $0.cursor.flatMap(Int64.init) }.first
+    }
 
     private enum CodingKeys: String, CodingKey {
         case messages
@@ -777,6 +804,7 @@ struct AIChatPersistedState: Codable, Hashable, Sendable {
         case pendingToolRunPostSyncIdentity
         case requiresRemoteSessionProvisioning
         case suppressDraftRestore
+        case historyActivityAt
     }
 
     init(
@@ -883,6 +911,7 @@ struct AIChatPersistedState: Codable, Hashable, Sendable {
             Bool.self,
             forKey: .suppressDraftRestore
         ) ?? false
+        self.historyActivityAt = try container.decodeIfPresent(Date.self, forKey: .historyActivityAt)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -898,6 +927,7 @@ struct AIChatPersistedState: Codable, Hashable, Sendable {
             forKey: .requiresRemoteSessionProvisioning
         )
         try container.encode(self.suppressDraftRestore, forKey: .suppressDraftRestore)
+        try container.encodeIfPresent(self.historyActivityAt, forKey: .historyActivityAt)
     }
 }
 

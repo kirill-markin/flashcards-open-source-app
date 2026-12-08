@@ -93,7 +93,7 @@ func storeAIChatHistoryStateSynchronously(
     state: AIChatPersistedState
 ) throws {
     runAIChatHistoryMigrationCleanupIfNeeded(userDefaults: userDefaults)
-    let trimmedState = AIChatPersistedState(
+    var trimmedState = AIChatPersistedState(
         messages: Array(state.messages.suffix(aiChatMaxMessages)),
         chatSessionId: state.chatSessionId,
         lastKnownChatFeatures: state.lastKnownChatFeatures,
@@ -103,6 +103,7 @@ func storeAIChatHistoryStateSynchronously(
         requiresRemoteSessionProvisioning: state.requiresRemoteSessionProvisioning,
         suppressDraftRestore: state.suppressDraftRestore
     )
+    trimmedState.historyActivityAt = state.historyActivityAt
     let data = try encoder.encode(trimmedState)
     userDefaults.set(data, forKey: aiChatHistoryStorageKeyForWorkspace(workspaceId: workspaceId))
 }
@@ -214,7 +215,7 @@ final class AIChatHistoryStore: AIChatHistoryStoring, @unchecked Sendable {
                     source: "local_history"
                 )
             }
-            return AIChatPersistedState(
+            var trimmedState = AIChatPersistedState(
                 messages: trimmedMessages,
                 chatSessionId: state.chatSessionId,
                 lastKnownChatFeatures: state.lastKnownChatFeatures,
@@ -224,6 +225,8 @@ final class AIChatHistoryStore: AIChatHistoryStoring, @unchecked Sendable {
                 requiresRemoteSessionProvisioning: state.requiresRemoteSessionProvisioning,
                 suppressDraftRestore: state.suppressDraftRestore
             )
+            trimmedState.historyActivityAt = state.historyActivityAt
+            return trimmedState
         } catch {
             self.captureAIChatPersistenceSilentFailure(
                 error: error,

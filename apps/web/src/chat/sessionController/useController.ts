@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useReducer, useRef } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef } from "react";
 import {
   createChatControllerDebugId,
   createClientChatSessionId,
@@ -12,7 +12,7 @@ import {
   selectIsAssistantRunActive,
 } from "./state/state";
 import { isChatRunActive } from "./state/runState";
-import { isChatSessionStale } from "./lifecycle/freshness";
+import { getLatestLocalUserMessage, isChatSessionStale } from "./lifecycle/freshness";
 import type {
   ChatSessionController,
   SendChatMessageParams,
@@ -21,6 +21,8 @@ import type {
 } from "./support/types";
 import {
   loadChatSessionWarmStartSnapshot,
+  readChatSessionWarmStartGeneration,
+  refreshChatSessionWarmStartActivity,
   storeChatSessionWarmStartSnapshot,
 } from "./lifecycle/warmStart";
 import { readCatalogChatHandoff } from "../handoff/catalogChatHandoff";
@@ -66,7 +68,7 @@ export function useChatSessionController(
   const shouldRecoverCurrentCatalogChat = catalogHandoff?.topic != null || catalogHandoff?.transfer?.destinationWorkspaceId != null;
   const initialWarmStartSnapshotIsStale = initialWarmStartSnapshot !== null
     && !shouldRecoverCurrentCatalogChat && !initialWarmStartSnapshot.pendingToolRunPostSync
-    && isChatSessionStale(initialWarmStartSnapshot.messages, Date.now());
+    && isChatSessionStale(initialWarmStartSnapshot.latestUserMessageTimestamp, Date.now());
   const initialFreshSessionIdRef = useRef<string>(createClientChatSessionId());
   const initialFreshSessionId = initialFreshSessionIdRef.current;
   const bootstrapRef = useRef(createInitialChatSessionControllerBootstrap(
@@ -159,9 +161,36 @@ export function useChatSessionController(
     }
   }, [refreshAiUsageInBackground, state.runState]);
 
+  const selectedHistorySessionId = snapshotSync.getSelectedHistorySessionId();
+  const latestUser = selectedHistorySessionId !== null
+    && selectedHistorySessionId === state.currentSessionId
+    && selectedHistorySessionId === actions.getDefaultConversationSessionId()
+    ? getLatestLocalUserMessage(history.messages) : null;
+  const historyActivity = latestUser !== null && (latestUser.cursor !== null || latestUser.itemId !== null)
+    ? latestUser.timestamp : null;
+  const { currentSessionIdRef } = snapshotSync.runtimeRefs;
+  useEffect(() => {
+    if (indexedDbOpenRecoveryState.hasFailed() || workspaceId === null || selectedHistorySessionId === null
+      || selectedHistorySessionId !== currentSessionIdRef.current || !state.isHistoryLoaded || historyActivity === null) {
+      return;
+    }
+
+    void refreshChatSessionWarmStartActivity(workspaceId, selectedHistorySessionId, historyActivity);
+  }, [currentSessionIdRef, historyActivity, indexedDbOpenRecoveryState, selectedHistorySessionId, state.isHistoryLoaded, workspaceId]);
+
+  const warmStartGeneration = useMemo(() => readChatSessionWarmStartGeneration(), [accountId]);
+  const warmStartScopeRef = useRef<symbol | null>(null);
+  useLayoutEffect(() => {
+    warmStartScopeRef.current = Symbol();
+    return () => { warmStartScopeRef.current = null; };
+  }, [accountId, workspaceId]);
+
   const persistWarmStartSnapshot = useEffectEvent((): void => {
+    const scope = warmStartScopeRef.current;
     if (
-      indexedDbOpenRecoveryState.hasFailed()
+      scope === null
+      || accountId === null
+      || indexedDbOpenRecoveryState.hasFailed()
       || workspaceId === null
       || state.currentSessionId === null
       || snapshotSync.getSelectedHistorySessionId() !== null
@@ -171,25 +200,37 @@ export function useChatSessionController(
       return;
     }
 
-    storeChatSessionWarmStartSnapshot(workspaceId, {
-      sessionId: state.currentSessionId,
-      conversationScopeId: state.currentSessionId,
-      conversation: {
-        updatedAt: snapshotSync.runtimeRefs.lastSnapshotUpdatedAtRef.current ?? Date.now(),
-        mainContentInvalidationVersion: state.mainContentInvalidationVersion,
-        messages: history.messages,
+    const sessionId = state.currentSessionId;
+    void storeChatSessionWarmStartSnapshot(
+      workspaceId,
+      {
+        sessionId,
+        conversationScopeId: sessionId,
+        conversation: {
+          updatedAt: snapshotSync.runtimeRefs.lastSnapshotUpdatedAtRef.current ?? Date.now(),
+          mainContentInvalidationVersion: state.mainContentInvalidationVersion,
+          messages: history.messages,
+        },
+        composerSuggestions: [],
+        chatConfig: state.chatConfig,
+        activeRun: null,
+        // Custom instructions stay in memory only.
+        customInstructions: null,
       },
-      composerSuggestions: [],
-      chatConfig: state.chatConfig,
-      activeRun: null,
-      // Custom instructions stay in memory only.
-      customInstructions: null,
-    }, state.pendingToolRunPostSync, snapshotSync.runtimeRefs.serverSessionIdRef.current === state.currentSessionId);
+      state.pendingToolRunPostSync,
+      snapshotSync.runtimeRefs.serverSessionIdRef.current === sessionId,
+      () => warmStartScopeRef.current === scope
+        && !indexedDbOpenRecoveryState.hasFailed()
+        && readChatSessionWarmStartGeneration() === warmStartGeneration,
+    ).catch((error: unknown) => {
+      console.error("Could not save chat warm start snapshot", { workspaceId, sessionId, error });
+    });
   });
 
   useEffect(() => {
     persistWarmStartSnapshot();
   }, [
+    accountId,
     history.messages,
     persistWarmStartSnapshot,
     state.chatConfig,
@@ -272,7 +313,7 @@ export function useChatSessionController(
     runState: state.runState,
     isHistoryLoaded: state.isHistoryLoaded,
     hasHistoryLoadFailed: state.hasHistoryLoadFailed,
-    isHistorySessionSelected: snapshotSync.getSelectedHistorySessionId() !== null,
+    isHistorySessionSelected: selectedHistorySessionId !== null,
     isAssistantRunActive: selectIsAssistantRunActive(state),
     isLiveStreamConnected: snapshotSync.isLiveStreamConnected,
     isStopping: state.isStopping,

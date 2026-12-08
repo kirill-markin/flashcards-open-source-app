@@ -21,6 +21,8 @@ import type {
   StartChatRunRequestBody,
   StartChatRunResponse,
 } from "../../../types";
+import { getLatestLocalUserMessage } from "../lifecycle/freshness";
+import { loadChatSessionWarmStartSnapshot, refreshChatSessionWarmStartActivity } from "../lifecycle/warmStart";
 import { captureChatRunRequestError } from "../support/apiObservation";
 import { loadStoredChatConfig, storeChatConfig } from "../support/config";
 import {
@@ -67,7 +69,11 @@ import { useRemoteSessionProvisioning } from "./useRemoteSessionProvisioning";
 
 type FreshSessionErrorPresentation = "new_chat" | "refresh" | "silent";
 
-type DefaultConversation = Readonly<{ sessionId: string | null; isOnServer: boolean }>;
+type DefaultConversation = Readonly<{
+  sessionId: string | null;
+  isOnServer: boolean;
+  pendingToolRunPostSync: boolean;
+}>;
 
 type ConversationNavigation = {
   defaultConversation: DefaultConversation | null;
@@ -108,6 +114,7 @@ type ChatSessionActions = Readonly<{
   clearConversation: (prepareDraft: ((sessionId: string) => void) | null) => string | null;
   openHistorySession: (sessionId: string) => void;
   retryOpenConversation: (sessionId: string) => Promise<void>;
+  getDefaultConversationSessionId: () => string | null;
   canReturnToDefaultConversation: boolean;
   returnToDefaultConversation: () => void;
   isCurrentSessionStartPending: boolean;
@@ -154,12 +161,14 @@ export function useChatSessionActions(
     applyRecoveredSnapshot,
     getSelectedHistorySessionId,
     hasActiveLiveConnection,
+    hasPendingToolRunPostSync,
     invalidatePendingSnapshotRequests,
     isDocumentVisibleRef,
     loadOpenedConversation,
     markRunHadToolCallsFromSnapshot,
     reconcileTerminalSnapshot,
     resetSnapshotTracking,
+    restoreToolRunPostSync,
     runtimeRefs,
     setKnownActiveRunId,
     setKnownLiveCursor,
@@ -458,6 +467,7 @@ export function useChatSessionActions(
       return createRejectedSendResult(state.currentSessionId);
     }
 
+    const sentAt = Date.now();
     const requestSequence = getActiveRequestSequence();
     const sourceSessionId = runtimeRefs.currentSessionIdRef.current;
     const historySessionId = getSelectedHistorySessionId();
@@ -1019,6 +1029,16 @@ export function useChatSessionActions(
     const acceptedResult: SendChatMessageResult = { status: "accepted", accepted: true, sessionId: response.sessionId };
     if (!isRequestSequenceCurrent(requestSequence)) return acceptedResult;
 
+    if (historySessionId === response.sessionId && navigation.defaultConversation?.sessionId === historySessionId) {
+      const latestUser = getLatestLocalUserMessage(response.conversation.messages);
+      const canonicalTimestamp = latestUser !== null && (latestUser.cursor !== null || latestUser.itemId !== null)
+        ? latestUser.timestamp : null;
+      // The exact-session POST confirms a fresh send even when the start snapshot omits its user item.
+      const timestamp = response.deduplicated === true
+        ? canonicalTimestamp : Math.max(sentAt, canonicalTimestamp ?? sentAt);
+      if (timestamp !== null) void refreshChatSessionWarmStartActivity(workspaceId, historySessionId, timestamp);
+    }
+
     invalidatePendingSnapshotRequests();
 
     const isSessionBoundReplay = requiredSessionId !== null && response.deduplicated === true;
@@ -1217,13 +1237,14 @@ export function useChatSessionActions(
         sessionId: currentSessionId,
         isOnServer: currentSessionId !== null && (runtimeRefs.serverSessionIdRef.current === currentSessionId
           || pendingStarts.has(pendingStartKey(workspaceId, currentSessionId))),
+        pendingToolRunPostSync: hasPendingToolRunPostSync(),
       };
     }
 
     resetConversation(sessionId, sessionId);
     dispatch({ type: "conversation_open_requested", sessionId });
     void loadOpenedConversation(sessionId, null);
-  }, [dispatch, getSelectedHistorySessionId, indexedDbOpenRecoveryState, isRemoteReady, loadOpenedConversation, navigation, pendingStarts, resetConversation, runtimeRefs, workspaceId]);
+  }, [dispatch, getSelectedHistorySessionId, hasPendingToolRunPostSync, indexedDbOpenRecoveryState, isRemoteReady, loadOpenedConversation, navigation, pendingStarts, resetConversation, runtimeRefs, workspaceId]);
 
   const returnToDefaultConversation = useCallback((): void => {
     const defaultConversation = navigation.defaultConversation;
@@ -1232,16 +1253,23 @@ export function useChatSessionActions(
     navigation.defaultConversation = null;
     const sessionId = defaultConversation.sessionId ?? createClientChatSessionId();
     resetConversation(sessionId, null);
-    if (defaultConversation.isOnServer) {
+    const saved = loadChatSessionWarmStartSnapshot(workspaceId);
+    const pendingToolRunPostSync = defaultConversation.pendingToolRunPostSync
+      || (saved?.sessionId === sessionId && saved.pendingToolRunPostSync);
+    if (defaultConversation.isOnServer || pendingToolRunPostSync) {
       runtimeRefs.serverSessionIdRef.current = sessionId;
       dispatch({ type: "conversation_open_requested", sessionId });
+      if (pendingToolRunPostSync) {
+        restoreToolRunPostSync(true);
+        dispatch({ type: "tool_run_post_sync_marked" });
+      }
       void loadOpenedConversation(sessionId, null);
       return;
     }
 
     dispatch({ type: "fresh_session_requested", sessionId, chatConfig: loadStoredChatConfig() });
     ensureFreshSession(sessionId, requestSequenceRef.current, "refresh");
-  }, [dispatch, ensureFreshSession, indexedDbOpenRecoveryState, isRemoteReady, loadOpenedConversation, navigation, resetConversation, runtimeRefs]);
+  }, [dispatch, ensureFreshSession, indexedDbOpenRecoveryState, isRemoteReady, loadOpenedConversation, navigation, resetConversation, restoreToolRunPostSync, runtimeRefs, workspaceId]);
 
   const clearConversation = useCallback((prepareDraft: ((sessionId: string) => void) | null): string | null => {
     if (indexedDbOpenRecoveryState.hasFailed()) {
@@ -1316,6 +1344,7 @@ export function useChatSessionActions(
     clearConversation,
     openHistorySession,
     retryOpenConversation: (sessionId) => loadOpenedConversation(sessionId, null),
+    getDefaultConversationSessionId: () => navigation.defaultConversation?.sessionId ?? null,
     canReturnToDefaultConversation: getSelectedHistorySessionId() !== null && navigation.defaultConversation !== null,
     returnToDefaultConversation,
     isCurrentSessionStartPending: state.currentSessionId !== null && pendingStarts.has(pendingStartKey(workspaceId, state.currentSessionId)),
