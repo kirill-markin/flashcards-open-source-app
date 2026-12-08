@@ -84,9 +84,59 @@ private struct DisplayedAccountAccent: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme: ColorScheme
 
     func body(content: Content) -> some View {
-        content.appAccent(self.store.displayedAccountAccentColor(colorScheme: self.colorScheme).color)
+        let color = self.store.displayedAccountAccentColor(colorScheme: self.colorScheme).color
+        content
+            .appAccent(color)
+            #if targetEnvironment(macCatalyst)
+            .background {
+                MacWindowAccent(color: UIColor(color))
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            #endif
     }
 }
+
+#if targetEnvironment(macCatalyst)
+/// UIKit's native focus effect inherits the window tint.
+private struct MacWindowAccent: UIViewRepresentable {
+    let color: UIColor
+
+    func makeUIView(context: Context) -> WindowView {
+        WindowView(accentColor: self.color)
+    }
+
+    func updateUIView(_ view: WindowView, context: Context) {
+        view.accentColor = self.color
+    }
+
+    final class WindowView: UIView {
+        var accentColor: UIColor {
+            didSet { self.applyAccentToWindow() }
+        }
+
+        init(accentColor: UIColor) {
+            self.accentColor = accentColor
+            super.init(frame: .zero)
+            self.isUserInteractionEnabled = false
+        }
+
+        required init?(coder: NSCoder) {
+            fatalError("WindowView is created in code")
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            self.applyAccentToWindow()
+        }
+
+        private func applyAccentToWindow() {
+            guard let window = self.window, window.tintColor != self.accentColor else { return }
+            window.tintColor = self.accentColor
+        }
+    }
+}
+#endif
 
 @main
 struct FlashcardsApp: App {
