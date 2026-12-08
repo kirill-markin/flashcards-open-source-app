@@ -7,12 +7,10 @@ import { MAX_SQL_BATCH_STATEMENT_COUNT, MAX_SQL_RECORD_LIMIT } from "./sqlToolLi
 export const SQL_QUERY_TOOL_NAME = "sql_query";
 export const SQL_EXECUTE_TOOL_NAME = "sql_execute";
 
-/**
- * Flashcard side contract, mandatory across all clients and APIs: `front_text`
- * is only a recall prompt, never the answer, and `back_text` holds the answer.
- */
 export const FRONT_BACK_CONTRACT = [
-  "Card side contract: front_text is a short recall prompt and never contains the answer: a term for vocabulary and definitions, a question for concepts, facts and procedures. back_text holds the answer and may be long. One fact per card. Write a longer front only when the user asks or similar cards in the same deck or tag already use long fronts.",
+  "Card side contract. front_text is a recall prompt that never reveals the correct answer. Use a term for vocabulary and definitions or a question for concepts, facts and procedures. back_text holds the answer and may be long. One fact per card.",
+  "- For a source question with answer choices, keep the question and all original choices on the front, preserving their wording, labels and order without marking the correct choice. Start the back with the text of each correct choice and its original label, if present. Change the question format only if the user asks.",
+  "- Keep other fronts short. Write a longer front only when the user asks or similar cards in the same deck or tag already use long fronts.",
   "- When the user wants to study the same material in both directions, offer two separate cards, one per direction. If asked to create them, keep existing cards and add only missing directions.",
   "- Briefly explain that the directions test different recall skills, such as recognizing a word and recalling it from its meaning. Each card has its own review schedule, so the two directions can come due at different intervals.",
 ].join("\n");
@@ -328,7 +326,7 @@ export const SQL_QUERY_TOOL_DESCRIPTION = [
 
 export const SQL_EXECUTE_TOOL_DESCRIPTION = [
   "Creates, updates or deletes cards and decks with Nibomo SQL INSERT, UPDATE or DELETE, not full PostgreSQL; cannot write review_events or FSRS state.",
-  "New cards: front_text is a recall prompt, never the answer; at least one tag.",
+  "front_text prompts recall without revealing the correct answer. New cards need at least one tag.",
   `One call is an atomic batch of up to ${MAX_SQL_BATCH_STATEMENT_COUNT} semicolon-separated writes, ${MAX_SQL_RECORD_LIMIT} affected rows each.`,
   "Arrays: ('a', 'b'), or () to clear; filter UPDATE and DELETE by tag with tags OVERLAP ('tag'); RETURNING col1, col2 returns affected rows.",
   "Before saving source-based cards, get missing rules from get_guide(card_authoring). After saving, give the count and link to the card as the guide shows or use data.reviewUrl for many. Offer to study.",
