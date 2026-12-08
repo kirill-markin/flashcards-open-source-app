@@ -61,7 +61,8 @@ class CloudIdentityResetCoordinatorTest {
                 chatSessionId = "session-1",
                 lastKnownChatConfig = null,
                 pendingToolRunPostSync = false,
-                requiresRemoteSessionProvisioning = false
+                requiresRemoteSessionProvisioning = false,
+                isRemoteSessionProvisioningUnknown = false
             ),
             importRequest = null
         )

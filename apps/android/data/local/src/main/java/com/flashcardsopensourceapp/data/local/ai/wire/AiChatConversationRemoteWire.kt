@@ -186,11 +186,6 @@ internal fun decodeAiChatStartRunResponse(payload: String): AiChatStartRunRespon
     return wire.asAcceptedConversationEnvelope()
 }
 
-internal fun decodeAiChatSessionSnapshot(payload: String): AiChatSessionSnapshot {
-    val wire = decodeAiChatWire<AiChatConversationEnvelopeWire>(payload = payload, context = "chat.snapshot")
-    return wire.asConversationEnvelope()
-}
-
 internal fun decodeAiChatBootstrapResponse(payload: String): AiChatBootstrapResponse {
     val wire = decodeAiChatWire<AiChatConversationEnvelopeWire>(payload = payload, context = "chat.bootstrap")
     return wire.asConversationEnvelope()

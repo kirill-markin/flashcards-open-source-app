@@ -198,6 +198,10 @@
     <string name="ai_entry_prefill_create_catalog_deck">Ajuda-me a criar um baralho de cartões sobre %1$s.</string>
     <string name="ai_catalog_deck_prompt_queued">O pedido para criar um baralho será aberto quando a conversa atual estiver pronta.</string>
     <string name="ai_history_content_description">Histórico</string>
+    <string name="ai_load_older_messages">Carregar mensagens anteriores</string>
+    <string name="ai_history_draft">Rascunho</string>
+    <string name="ai_recover_draft_in_new_chat">Recuperar rascunho numa nova conversa</string>
+    <string name="ai_draft_recovery_failed">Não foi possível mover o rascunho. Tente novamente.</string>
     <string name="ai_history_title">Histórico de conversas</string>
     <string name="ai_history_back_content_description">Voltar</string>
     <string name="ai_history_search_placeholder">Pesquisar conversas</string>
@@ -217,8 +221,5 @@
     <string name="ai_history_archive_error">Não foi possível arquivar esta conversa. Tente novamente.</string>
     <string name="ai_history_archive_active_run_error">Pare a resposta atual antes de arquivar esta conversa.</string>
     <string name="ai_history_unavailable">Esta conversa já não está disponível.</string>
-    <string name="ai_history_read_only_notice">Só de leitura: não é possível continuar conversas antigas.</string>
-    <string name="ai_history_reader_loading">A carregar conversa…</string>
-    <string name="ai_history_reader_load_error">Não foi possível carregar esta conversa.</string>
     <string name="ai_view_premium">Ver Premium</string>
 </resources>

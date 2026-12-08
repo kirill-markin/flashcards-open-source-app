@@ -1,5 +1,6 @@
 package com.flashcardsopensourceapp.feature.ai.runtime.coordinators.session
 
+import com.flashcardsopensourceapp.data.local.ai.diagnostics.AiChatDiagnosticsLogger
 import com.flashcardsopensourceapp.data.local.ai.remote.AiChatRemoteException
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatImportRequest
 import com.flashcardsopensourceapp.data.local.model.ai.AiImportTarget
@@ -7,6 +8,7 @@ import com.flashcardsopensourceapp.data.local.model.ai.AiChatAttachment
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatComposerSuggestion
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatDraftState
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatDictationState
+import com.flashcardsopensourceapp.data.local.model.ai.AiChatPersistedState
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatSessionProvisioningResult
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatSessionSnapshot
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
@@ -18,6 +20,9 @@ import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiChatRuntime
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiComposerPhase
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiConversationBootstrapState
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.makeAiChatSessionId
+import com.flashcardsopensourceapp.feature.ai.runtime.conversation.makeAiDraftState
+import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canLeaveAiChat
+import com.flashcardsopensourceapp.feature.ai.runtime.conversation.runtimeKey
 import com.flashcardsopensourceapp.feature.ai.runtime.coordinators.bootstrap.isRetryableBootstrapFailure
 import com.flashcardsopensourceapp.feature.ai.runtime.observability.AiChatBreadcrumb
 import com.flashcardsopensourceapp.feature.ai.runtime.observability.AiChatExceptionEvent
@@ -42,17 +47,42 @@ internal class AiChatSessionCoordinator(
     private val detachLiveStream: (String) -> Unit,
     private val cancelActiveDictation: (String) -> Unit
 ) {
+    fun selectHistorySession(sessionId: String, isKnownRemote: Boolean) {
+        val source = context.runtimeStateMutable.value
+        val hasRemoteProof = isKnownRemote || (source.persistedState.chatSessionId == sessionId &&
+            source.persistedState.remoteSessionProvisioningStatus == false)
+        cancelPreviousConversationJobs(reason = "a history chat was selected")
+        context.runtimeStateMutable.value = makeAiDraftState(
+            workspaceId = source.workspaceId,
+            persistedState = source.persistedState.copy(
+                chatSessionId = sessionId,
+                messages = emptyList(),
+                pendingToolRunPostSync = false,
+                requiresRemoteSessionProvisioning = false,
+                isRemoteSessionProvisioningUnknown = !hasRemoteProof,
+                composerSuggestions = emptyList()
+            )
+        ).copy(
+            loadedAccessKey = source.loadedAccessKey,
+            isHistorySelection = true,
+            unlistedRunSessionIds = source.unlistedRunSessionIds,
+            unavailableSessionIds = source.unavailableSessionIds,
+            conversationScopeId = sessionId,
+            conversationBootstrapState = AiConversationBootstrapState.LOADING
+        )
+    }
+
     fun startFreshConversation(
         draftMessage: String,
         pendingAttachments: List<AiChatAttachment>,
         shouldFocusComposer: Boolean
     ) {
         val workspaceId = context.runtimeStateMutable.value.workspaceId
-        val targetSessionId = prepareFreshConversation(
-            draftMessage = draftMessage,
-            pendingAttachments = pendingAttachments,
-            shouldFocusComposer = shouldFocusComposer,
-            importTarget = null
+        val targetSessionId = makeAiChatSessionId()
+        prepareFreshConversation(
+            targetSessionId = targetSessionId,
+            draft = AiChatDraftState(draftMessage = draftMessage, pendingAttachments = pendingAttachments),
+            shouldFocusComposer = shouldFocusComposer
         )
         initializeFreshConversation(workspaceId = workspaceId, targetSessionId = targetSessionId)
     }
@@ -62,52 +92,112 @@ internal class AiChatSessionCoordinator(
         pendingAttachments: List<AiChatAttachment>,
         target: AiImportTarget
     ) {
+        val targetSessionId = makeAiChatSessionId()
         prepareFreshConversation(
-            draftMessage = draftMessage,
-            pendingAttachments = pendingAttachments,
-            shouldFocusComposer = false,
-            importTarget = target
+            targetSessionId = targetSessionId,
+            draft = AiChatDraftState(
+                draftMessage = draftMessage,
+                pendingAttachments = pendingAttachments,
+                importRequest = AiChatImportRequest(
+                    target = target,
+                    sessionId = targetSessionId,
+                    clientRequestId = UUID.randomUUID().toString().lowercase(),
+                    draftMessage = draftMessage,
+                    attachmentIds = pendingAttachments.map { attachment -> attachment.id }
+                )
+            ),
+            shouldFocusComposer = false
         )
     }
 
+    fun recoverUnavailableDraft() {
+        val origin = context.runtimeStateMutable.value
+        val workspaceId = origin.workspaceId ?: return
+        if (origin.loadedAccessKey != context.activeAccessContext?.runtimeKey() ||
+            origin.conversationBootstrapState != AiConversationBootstrapState.UNAVAILABLE ||
+            !canLeaveAiChat(state = origin) ||
+            (origin.draftMessage.isBlank() && origin.pendingAttachments.isEmpty())
+        ) {
+            return
+        }
+        val targetSessionId = makeAiChatSessionId()
+        val targetDraft = AiChatDraftState(
+            draftMessage = origin.draftMessage,
+            pendingAttachments = origin.pendingAttachments,
+            importRequest = origin.importRequest?.copy(
+                sessionId = targetSessionId,
+                clientRequestId = UUID.randomUUID().toString().lowercase()
+            ),
+            requiresRemoteSessionProvisioning = true
+        )
+        context.runtimeStateMutable.value = origin.copy(isRecoveringDraft = true)
+        context.scope.launch {
+            try {
+                context.moveUnavailableDraft(
+                    origin = origin,
+                    workspaceId = workspaceId,
+                    targetState = origin.freshChatState(sessionId = targetSessionId),
+                    targetDraft = targetDraft
+                )
+                if (context.isRecoveringDraft(origin = origin)) {
+                    prepareFreshConversation(
+                        targetSessionId = targetSessionId,
+                        draft = targetDraft,
+                        shouldFocusComposer = false
+                    )
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                AiChatDiagnosticsLogger.error(
+                    event = "ai_chat_draft_recovery_failed",
+                    fields = listOf("workspaceId" to workspaceId, "sessionId" to origin.persistedState.chatSessionId),
+                    throwable = error
+                )
+                if (context.isRecoveringDraft(origin = origin)) {
+                    context.runtimeStateMutable.update { state ->
+                        state.copy(activeAlert = context.textProvider.generalError(
+                            message = context.textProvider.draftRecoveryFailed
+                        ))
+                    }
+                }
+            } finally {
+                if (context.isRecoveringDraft(origin = origin)) {
+                    context.runtimeStateMutable.update { state -> state.copy(isRecoveringDraft = false) }
+                }
+            }
+        }
+    }
+
     private fun prepareFreshConversation(
-        draftMessage: String,
-        pendingAttachments: List<AiChatAttachment>,
-        shouldFocusComposer: Boolean,
-        importTarget: AiImportTarget?
-    ): String {
+        targetSessionId: String,
+        draft: AiChatDraftState,
+        shouldFocusComposer: Boolean
+    ) {
         cancelActiveDictation("AI dictation cancelled because a new chat was requested.")
         val currentState = context.runtimeStateMutable.value
-        context.persistDraft(snapshot = currentState)
-        val targetSessionId = makeAiChatSessionId()
-        val importRequest = importTarget?.let { target ->
-            AiChatImportRequest(
-                target = target,
-                sessionId = targetSessionId,
-                clientRequestId = UUID.randomUUID().toString().lowercase(),
-                draftMessage = draftMessage,
-                attachmentIds = pendingAttachments.map { attachment -> attachment.id }
-            )
+        if (currentState.conversationBootstrapState == AiConversationBootstrapState.READY ||
+            (!currentState.isHistorySelection && currentState.conversationBootstrapState != AiConversationBootstrapState.UNAVAILABLE)
+        ) {
+            context.persistDraft(snapshot = currentState)
         }
         val composerFocusRequestVersion = if (shouldFocusComposer) context.nextComposerFocusRequestVersion() else null
         context.lastBootstrapFailureRetryable = false
         context.runtimeStateMutable.update { state ->
             state.copy(
-                persistedState = state.persistedState.copy(
-                    messages = emptyList(),
-                    chatSessionId = targetSessionId,
-                    pendingToolRunPostSync = false,
-                    requiresRemoteSessionProvisioning = true
-                ),
+                persistedState = state.freshChatState(sessionId = targetSessionId),
+                isHistorySelection = false,
+                isRecoveringDraft = false,
                 conversationScopeId = targetSessionId,
                 hasOlder = false,
                 oldestCursor = null,
+                isLoadingOlderMessages = false,
                 activeRun = null,
                 runHadToolCalls = false,
                 isLiveAttached = false,
-                draftMessage = draftMessage,
-                pendingAttachments = pendingAttachments,
-                importRequest = importRequest,
+                draftMessage = draft.draftMessage,
+                pendingAttachments = draft.pendingAttachments,
+                importRequest = draft.importRequest,
                 pendingComposerFocusRequestVersion = composerFocusRequestVersion,
                 serverComposerSuggestions = state.serverComposerSuggestions,
                 composerPhase = AiComposerPhase.IDLE,
@@ -120,8 +210,7 @@ internal class AiChatSessionCoordinator(
             )
         }
         context.persistCurrentState()
-        cancelPreviousConversationJobs()
-        return targetSessionId
+        cancelPreviousConversationJobs(reason = "a new chat was requested")
     }
 
     fun canApplySessionScopedResult(targetSessionId: String): Boolean {
@@ -188,7 +277,8 @@ internal class AiChatSessionCoordinator(
                     state = state.copy(
                         persistedState = state.persistedState.copy(
                             lastKnownChatConfig = snapshot.chatConfig,
-                            requiresRemoteSessionProvisioning = false
+                            requiresRemoteSessionProvisioning = false,
+                            isRemoteSessionProvisioningUnknown = false
                         ),
                         conversationScopeId = snapshot.conversationScopeId,
                         activeAlert = null,
@@ -237,7 +327,8 @@ internal class AiChatSessionCoordinator(
                         persistedState = state.persistedState.copy(
                             chatSessionId = ensuredSession.sessionId,
                             lastKnownChatConfig = ensuredSnapshot.chatConfig,
-                            requiresRemoteSessionProvisioning = false
+                            requiresRemoteSessionProvisioning = false,
+                            isRemoteSessionProvisioningUnknown = false
                         ),
                         conversationScopeId = ensuredSnapshot.conversationScopeId,
                         activeAlert = null,
@@ -296,7 +387,8 @@ internal class AiChatSessionCoordinator(
                     persistedState = state.persistedState.copy(
                         chatSessionId = ensuredSessionId,
                         lastKnownChatConfig = snapshot.chatConfig,
-                        requiresRemoteSessionProvisioning = false
+                        requiresRemoteSessionProvisioning = false,
+                        isRemoteSessionProvisioningUnknown = false
                     ),
                     conversationScopeId = snapshot.conversationScopeId,
                     activeAlert = null,
@@ -343,25 +435,29 @@ internal class AiChatSessionCoordinator(
         context.activeFreshSessionTargetSessionId = null
     }
 
-    private fun cancelPreviousConversationJobs() {
+    private fun cancelPreviousConversationJobs(reason: String) {
+        context.activeStopJob?.cancel()
+        context.activeStopJob = null
+        context.activeOlderMessagesJob?.cancel()
+        context.activeOlderMessagesJob = null
         context.activeFreshSessionJob?.cancel(
-            cause = CancellationException("AI fresh session creation cancelled because a newer reset was requested.")
+            cause = CancellationException("AI fresh session creation cancelled because $reason.")
         )
         context.activeFreshSessionJob = null
         context.activeFreshSessionTargetSessionId = null
         context.activeSendJob?.cancel(
-            cause = CancellationException("AI send cancelled because a new chat was requested.")
+            cause = CancellationException("AI send cancelled because $reason.")
         )
         context.activeSendJob = null
         context.activeBootstrapJob?.cancel(
-            cause = CancellationException("AI bootstrap cancelled because a new chat was requested.")
+            cause = CancellationException("AI bootstrap cancelled because $reason.")
         )
         context.activeBootstrapJob = null
         context.activeWarmUpJob?.cancel(
-            cause = CancellationException("AI warm-up cancelled because a new chat was requested.")
+            cause = CancellationException("AI warm-up cancelled because $reason.")
         )
         context.activeWarmUpJob = null
-        detachLiveStream("AI live stream detached because a new chat was requested.")
+        detachLiveStream("AI live stream detached because $reason.")
     }
 
     private fun initializeFreshConversation(workspaceId: String?, targetSessionId: String) {
@@ -391,7 +487,8 @@ internal class AiChatSessionCoordinator(
                             workspaceId = workspaceId,
                             persistedState = state.persistedState.copy(
                                 lastKnownChatConfig = snapshot.chatConfig,
-                                requiresRemoteSessionProvisioning = false
+                                requiresRemoteSessionProvisioning = false,
+                                isRemoteSessionProvisioningUnknown = false
                             ),
                             conversationScopeId = snapshot.conversationScopeId,
                             activeAlert = null,
@@ -504,3 +601,13 @@ internal class AiChatSessionCoordinator(
         return state.copy(serverComposerSuggestions = nextSuggestions)
     }
 }
+
+private fun AiChatRuntimeState.freshChatState(sessionId: String): AiChatPersistedState =
+    persistedState.copy(
+        messages = emptyList(),
+        chatSessionId = sessionId,
+        pendingToolRunPostSync = false,
+        requiresRemoteSessionProvisioning = true,
+        isRemoteSessionProvisioningUnknown = false,
+        composerSuggestions = serverComposerSuggestions
+    )

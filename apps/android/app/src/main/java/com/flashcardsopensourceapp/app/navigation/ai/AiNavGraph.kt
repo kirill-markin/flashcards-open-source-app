@@ -9,17 +9,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
-import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.navArgument
 import com.flashcardsopensourceapp.app.analytics.analyticsMediaUploadFailureReason
 import com.flashcardsopensourceapp.app.di.AppGraph
 import com.flashcardsopensourceapp.app.premium.PremiumPresenter
 import com.flashcardsopensourceapp.feature.ai.runtime.errors.AiAlertState
 import com.flashcardsopensourceapp.app.navigation.AiDestination
 import com.flashcardsopensourceapp.app.navigation.rememberRouteBackStackEntry
-import com.flashcardsopensourceapp.app.navigation.settings.SettingsAccountSignInEmailDestination
 import com.flashcardsopensourceapp.app.navigation.settings.SettingsAccountStatusDestination
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPaywallEntryPoint
 import com.flashcardsopensourceapp.data.local.model.cloud.hasPremiumAccess
@@ -34,8 +31,7 @@ import com.flashcardsopensourceapp.feature.ai.AiPendingImport
 import com.flashcardsopensourceapp.feature.ai.AiRoute
 import com.flashcardsopensourceapp.feature.ai.AiViewModel
 import com.flashcardsopensourceapp.feature.ai.createAiViewModelFactory
-import com.flashcardsopensourceapp.feature.ai.history.AiChatHistoryReaderRoute
-import com.flashcardsopensourceapp.feature.ai.history.AiChatHistoryReaderState
+import com.flashcardsopensourceapp.feature.ai.history.AiChatHistoryListState
 import com.flashcardsopensourceapp.feature.ai.history.AiChatHistoryRoute
 import com.flashcardsopensourceapp.feature.ai.history.AiChatHistoryViewModel
 import com.flashcardsopensourceapp.feature.ai.history.createAiChatHistoryViewModelFactory
@@ -46,16 +42,6 @@ import com.flashcardsopensourceapp.feature.settings.ai.createAiChatCustomInstruc
 
 internal data object AiChatHistoryDestination {
     const val route: String = "ai/history"
-}
-
-internal data object AiChatHistoryReaderDestination {
-    const val routePrefix: String = "ai/history/chat"
-    const val routeArgument: String = "sessionId"
-    const val routePattern: String = "$routePrefix/{$routeArgument}"
-
-    fun createRoute(sessionId: String): String {
-        return "$routePrefix/$sessionId"
-    }
 }
 
 /** One editor screen, reachable from the AI tab and from Settings, so each entry keeps its own tab selected. */
@@ -271,6 +257,7 @@ internal fun NavGraphBuilder.registerAiNavGraph(
             onSendMessage = aiViewModel::sendMessage,
             onCancelStreaming = aiViewModel::cancelStreaming,
             onNewChat = aiViewModel::clearConversation,
+            onRecoverDraft = aiViewModel::recoverUnavailableDraft,
             onOpenHistory = {
                 navController.navigate(route = AiChatHistoryDestination.route) {
                     launchSingleTop = true
@@ -344,13 +331,14 @@ internal fun NavGraphBuilder.registerAiNavGraph(
             onScreenHidden = aiViewModel::onScreenHidden,
             onWarmUpSessionIfNeeded = aiViewModel::warmUpLinkedSessionIfNeeded,
             onRetryConversationLoad = aiViewModel::retryConversationBootstrap,
+            onLoadOlderMessages = aiViewModel::loadOlderMessages,
             onShowAlert = aiViewModel::showAlert,
             onShowErrorMessage = aiViewModel::showErrorMessage,
             technicalErrorController = appGraph.appMessageBus
         )
     }
 
-    registerAiChatHistoryDestinations(
+    registerAiChatHistoryDestination(
         appGraph = appGraph,
         navController = navController
     )
@@ -361,7 +349,7 @@ internal fun NavGraphBuilder.registerAiNavGraph(
     )
 }
 
-private fun NavGraphBuilder.registerAiChatHistoryDestinations(
+private fun NavGraphBuilder.registerAiChatHistoryDestination(
     appGraph: AppGraph,
     navController: NavHostController
 ) {
@@ -380,103 +368,52 @@ private fun NavGraphBuilder.registerAiChatHistoryDestinations(
         val historyViewModel = aiChatHistoryViewModel(
             appGraph = appGraph,
             viewModelStoreOwner = backStackEntry,
+            archiveHistorySession = aiViewModel::archiveHistorySession,
+            listDraftSessions = aiViewModel::listDraftSessions,
             workspaceId = workspaceId
         )
         val historyUiState by historyViewModel.uiState.collectAsStateWithLifecycle()
 
-        // Archiving the live chat continues exactly like New chat, back in the live chat.
-        LaunchedEffect(historyUiState.archivedCurrentSessionId) {
-            if (historyUiState.archivedCurrentSessionId == null) {
-                return@LaunchedEffect
+        val listedSessions = (historyUiState.listState as? AiChatHistoryListState.Loaded)?.sessions.orEmpty()
+        LaunchedEffect(listedSessions, aiUiState.unlistedRunSessionIds) {
+            if (aiUiState.unlistedRunSessionIds.isNotEmpty()) {
+                aiViewModel.acknowledgeListedHistorySessions(
+                    workspaceId = workspaceId,
+                    sessionIds = listedSessions.map { summary -> summary.sessionId }.toSet()
+                )
             }
-            historyViewModel.consumeArchivedCurrentChat()
-            aiViewModel.clearConversation()
-            navController.popBackStack(route = AiDestination.route, inclusive = false)
+        }
+
+        LaunchedEffect(historyUiState.archivedSessionIds) {
+            val archivedSessionIds = historyUiState.archivedSessionIds
+            if (archivedSessionIds.isEmpty()) return@LaunchedEffect
+            historyViewModel.consumeArchivedChats(sessionIds = archivedSessionIds)
+            if (navController.currentBackStackEntry == backStackEntry &&
+                archivedSessionIds.any { sessionId ->
+                    aiViewModel.isSelectedChatUnavailable(workspaceId = workspaceId, sessionId = sessionId)
+                }
+            ) {
+                navController.popBackStack(route = AiDestination.route, inclusive = false)
+            }
         }
 
         AiChatHistoryRoute(
             uiState = historyUiState,
             currentSessionId = aiUiState.chatSessionId,
             isCurrentChatArchiveDisabled = aiUiState.isStreaming,
+            unlistedRunSessionIds = aiUiState.unlistedRunSessionIds,
+            unavailableSessionIds = aiUiState.unavailableSessionIds,
             onSearchQueryChange = historyViewModel::updateSearchQuery,
             onRefresh = historyViewModel::refresh,
             onRetry = historyViewModel::retry,
             onLoadMore = historyViewModel::loadMore,
-            onOpenSession = { summary ->
-                if (summary.sessionId == aiUiState.chatSessionId) {
+            onOpenSession = { sessionId, isKnownRemote ->
+                if (aiViewModel.selectHistorySession(workspaceId = workspaceId, sessionId = sessionId, isKnownRemote = isKnownRemote)) {
                     navController.popBackStack(route = AiDestination.route, inclusive = false)
-                } else {
-                    navController.navigate(
-                        route = AiChatHistoryReaderDestination.createRoute(sessionId = summary.sessionId)
-                    ) {
-                        launchSingleTop = true
-                    }
                 }
             },
             onRenameSession = historyViewModel::renameSession,
-            onArchiveSession = { summary ->
-                historyViewModel.archiveSession(
-                    summary = summary,
-                    currentSessionId = aiUiState.chatSessionId
-                )
-            },
-            onBack = {
-                navController.popBackStack()
-            }
-        )
-    }
-
-    composable(
-        route = AiChatHistoryReaderDestination.routePattern,
-        arguments = listOf(navArgument(name = AiChatHistoryReaderDestination.routeArgument) {
-            type = NavType.StringType
-        })
-    ) { backStackEntry ->
-        val sessionId = requireNotNull(
-            backStackEntry.arguments?.getString(AiChatHistoryReaderDestination.routeArgument)
-        ) {
-            "AI chat history reader route requires sessionId."
-        }
-        val historyBackStackEntry = rememberRouteBackStackEntry(
-            navController = navController,
-            currentBackStackEntry = backStackEntry,
-            route = AiChatHistoryDestination.route
-        ) ?: return@composable
-        val aiBackStackEntry = rememberRouteBackStackEntry(
-            navController = navController,
-            currentBackStackEntry = backStackEntry,
-            route = AiDestination.route
-        ) ?: return@composable
-        val aiViewModel = sharedAiViewModel(
-            appGraph = appGraph,
-            viewModelStoreOwner = aiBackStackEntry
-        )
-        val aiUiState by aiViewModel.uiState.collectAsStateWithLifecycle()
-        val workspaceId = aiUiState.workspaceId ?: return@composable
-        val historyViewModel = aiChatHistoryViewModel(
-            appGraph = appGraph,
-            viewModelStoreOwner = historyBackStackEntry,
-            workspaceId = workspaceId
-        )
-        val historyUiState by historyViewModel.uiState.collectAsStateWithLifecycle()
-        val reader = historyUiState.reader?.takeIf { openedReader -> openedReader.sessionId == sessionId }
-
-        LaunchedEffect(sessionId) {
-            historyViewModel.openReader(sessionId = sessionId)
-        }
-
-        AiChatHistoryReaderRoute(
-            summary = reader?.summary,
-            // The effect above opens this route's reader after the first frame.
-            readerState = reader?.state ?: AiChatHistoryReaderState.Loading,
-            onRetry = {
-                historyViewModel.openReader(sessionId = sessionId)
-            },
-            onOpenAccountStatus = {
-                navController.navigate(
-                    route = SettingsAccountSignInEmailDestination.createRoute(origin = AnalyticsSurface.AI)
-                )
-            },
+            onArchiveSession = historyViewModel::archiveSession,
             onBack = {
                 navController.popBackStack()
             }
@@ -510,6 +447,8 @@ private fun sharedAiViewModel(
 private fun aiChatHistoryViewModel(
     appGraph: AppGraph,
     viewModelStoreOwner: ViewModelStoreOwner,
+    archiveHistorySession: suspend (String, String) -> Unit,
+    listDraftSessions: suspend (String) -> Map<String, String?>,
     workspaceId: String
 ): AiChatHistoryViewModel {
     return viewModel(
@@ -517,6 +456,8 @@ private fun aiChatHistoryViewModel(
         key = "ai_chat_history_$workspaceId",
         factory = createAiChatHistoryViewModelFactory(
             aiChatRepository = appGraph.aiChatRepository,
+            archiveHistorySession = archiveHistorySession,
+            listDraftSessions = listDraftSessions,
             workspaceId = workspaceId
         )
     )

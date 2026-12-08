@@ -197,6 +197,10 @@
     <string name="ai_entry_prefill_create_catalog_deck">%1$s ବିଷୟରେ ଏକ ଫ୍ଲାସ୍‌କାର୍ଡ ଡେକ୍ ତିଆରି କରିବାରେ ମୋତେ ସାହାଯ୍ୟ କରନ୍ତୁ।</string>
     <string name="ai_catalog_deck_prompt_queued">ଆପଣଙ୍କର ବର୍ତ୍ତମାନର ଚାଟ୍ ପ୍ରସ୍ତୁତ ହେଲେ ଡେକ୍‌ର ପ୍ରମ୍ପ୍ଟ ଖୋଲିବ।</string>
     <string name="ai_history_content_description">ଇତିହାସ</string>
+    <string name="ai_load_older_messages">ପୁରୁଣା ବାର୍ତ୍ତା ଲୋଡ୍ କରନ୍ତୁ</string>
+    <string name="ai_history_draft">ଡ୍ରାଫ୍ଟ</string>
+    <string name="ai_recover_draft_in_new_chat">ନୂଆ ଚାଟ୍‌ରେ ଡ୍ରାଫ୍ଟ ଫେରାନ୍ତୁ</string>
+    <string name="ai_draft_recovery_failed">ଡ୍ରାଫ୍ଟ ସ୍ଥାନାନ୍ତର କରିହେଲା ନାହିଁ। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।</string>
     <string name="ai_history_title">ଚାଟ୍ ଇତିହାସ</string>
     <string name="ai_history_back_content_description">ପଛକୁ</string>
     <string name="ai_history_search_placeholder">ଚାଟ୍ ଖୋଜନ୍ତୁ</string>
@@ -216,8 +220,5 @@
     <string name="ai_history_archive_error">ଏହି ଚାଟ୍ ଆର୍କାଇଭ୍ ହୋଇପାରିଲା ନାହିଁ। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।</string>
     <string name="ai_history_archive_active_run_error">ଏହି ଚାଟ୍ ଆର୍କାଇଭ୍ କରିବା ଆଗରୁ ତିଆରି ହେଉଥିବା ଉତ୍ତରକୁ ଅଟକାନ୍ତୁ।</string>
     <string name="ai_history_unavailable">ଏହି ଚାଟ୍ ଆଉ ଉପଲବ୍ଧ ନାହିଁ।</string>
-    <string name="ai_history_read_only_notice">କେବଳ ପଢ଼ିପାରିବେ। ପୁରୁଣା ଚାଟ୍‌କୁ ଆଗକୁ ବଢ଼ାଇହେବ ନାହିଁ।</string>
-    <string name="ai_history_reader_loading">ଚାଟ୍ ଲୋଡ୍ ହେଉଛି…</string>
-    <string name="ai_history_reader_load_error">ଏହି ଚାଟ୍ ଲୋଡ୍ ହୋଇପାରିଲା ନାହିଁ।</string>
     <string name="ai_view_premium">ପ୍ରିମିୟମ୍ ଦେଖନ୍ତୁ</string>
 </resources>

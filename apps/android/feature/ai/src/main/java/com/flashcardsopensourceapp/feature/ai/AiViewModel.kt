@@ -264,6 +264,30 @@ class AiViewModel(
         )
     }
 
+    fun selectHistorySession(workspaceId: String, sessionId: String, isKnownRemote: Boolean): Boolean =
+        chatRuntime.selectHistorySession(workspaceId = workspaceId, sessionId = sessionId, isKnownRemote = isKnownRemote)
+
+    suspend fun listDraftSessions(workspaceId: String): Map<String, String?> =
+        chatRuntime.listDraftSessions(workspaceId = workspaceId)
+
+    fun loadOlderMessages() {
+        chatRuntime.loadOlderMessages()
+    }
+
+    fun acknowledgeListedHistorySessions(workspaceId: String, sessionIds: Set<String>) {
+        chatRuntime.acknowledgeListedHistorySessions(workspaceId = workspaceId, sessionIds = sessionIds)
+    }
+
+    suspend fun archiveHistorySession(workspaceId: String, sessionId: String) =
+        chatRuntime.archiveHistorySession(workspaceId = workspaceId, sessionId = sessionId)
+
+    fun isSelectedChatUnavailable(workspaceId: String, sessionId: String): Boolean =
+        chatRuntime.isSelectedChatUnavailable(workspaceId = workspaceId, sessionId = sessionId)
+
+    fun recoverUnavailableDraft() {
+        chatRuntime.recoverUnavailableDraft()
+    }
+
     fun clearConversation() {
         chatRuntime.clearConversation()
     }

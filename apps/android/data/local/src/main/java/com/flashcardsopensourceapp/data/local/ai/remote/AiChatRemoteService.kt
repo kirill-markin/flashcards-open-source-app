@@ -10,7 +10,6 @@ import com.flashcardsopensourceapp.data.local.ai.wire.decodeAiChatGuestSession
 import com.flashcardsopensourceapp.data.local.ai.wire.decodeAiChatNewSession
 import com.flashcardsopensourceapp.data.local.ai.wire.decodeAiChatRenamedSession
 import com.flashcardsopensourceapp.data.local.ai.wire.decodeAiChatSessionHistoryPage
-import com.flashcardsopensourceapp.data.local.ai.wire.decodeAiChatSessionSnapshot
 import com.flashcardsopensourceapp.data.local.ai.wire.decodeAiChatStartRunResponse
 import com.flashcardsopensourceapp.data.local.ai.wire.decodeAiChatStopRunResponse
 import com.flashcardsopensourceapp.data.local.ai.wire.decodeAiChatTranscription
@@ -90,7 +89,6 @@ private val officialAiApiHosts: Set<String> = setOf(
 )
 private const val officialAiApiPathPrefix: String = "/v1"
 private val aiJsonMediaType = "application/json".toMediaType()
-/** History reads a 404 on a session as the chat having been archived elsewhere, a normal outcome rather than a failure. */
 private val aiChatHistorySessionUnavailableStatusCodes: Set<Int> = setOf(404)
 
 class AiChatRequestTooLargeException(
@@ -136,6 +134,9 @@ private fun encodeAiChatStartRunRequestPayload(request: AiChatStartRunRequest): 
         .put("clientRequestId", request.clientRequestId)
         .put("content", JSONArray(request.content.map(::encodeAiChatWireContentPart)))
         .put("timezone", request.timezone)
+    if (request.allowNonCurrentSession) {
+        payload.put("allowNonCurrentSession", true)
+    }
 
     return putOptionalAiChatUiLocale(
         payload = putOptionalAiChatWorkspaceId(
@@ -336,29 +337,6 @@ class AiChatRemoteService private constructor(
         return@withContext decodeAiChatFileUpload(payload = responseBody)
     }
 
-    suspend fun loadSnapshot(
-        apiBaseUrl: String,
-        authorizationHeader: String,
-        sessionId: String?,
-        workspaceId: String?
-    ): AiChatSessionSnapshot = withContext(dispatchers.io) {
-        val responseBody = readResponseBody(
-            request = buildRequest(
-                apiBaseUrl = apiBaseUrl,
-                path = buildSnapshotPath(
-                    sessionId = sessionId,
-                    workspaceId = workspaceId
-                ),
-                method = "GET",
-                authorizationHeader = authorizationHeader,
-                requestBody = null,
-                extraHeaders = emptyMap()
-            ),
-            expectedStatusCodes = aiChatHistorySessionUnavailableStatusCodes
-        )
-        return@withContext decodeAiChatSessionSnapshot(responseBody)
-    }
-
     /** A null [sessionId] loads the current chat: the latest non-archived one in the workspace. */
     suspend fun loadBootstrap(
         apiBaseUrl: String,
@@ -411,6 +389,9 @@ class AiChatRemoteService private constructor(
             expectedStatusCodes = emptySet()
         )
         val bootstrap = decodeAiChatBootstrapResponse(responseBody)
+        require(bootstrap.sessionId == sessionId) {
+            "Older chat messages returned a mismatched session. workspaceId=$workspaceId sessionId=$sessionId responseSessionId=${bootstrap.sessionId}"
+        }
         return@withContext AiChatOlderMessagesResponse(
             messages = bootstrap.conversation.messages,
             hasOlder = bootstrap.conversation.hasOlder,
@@ -870,20 +851,6 @@ class AiChatRemoteService private constructor(
         )
         outputStream.write(fieldValue.toByteArray(StandardCharsets.UTF_8))
         outputStream.write("\r\n".toByteArray(StandardCharsets.UTF_8))
-    }
-
-    private fun buildSnapshotPath(
-        sessionId: String?,
-        workspaceId: String?
-    ): String {
-        val queryParameters = mutableListOf<String>()
-        sessionId?.takeIf { value -> value.isNotBlank() }?.let { resolvedSessionId ->
-            queryParameters.add("sessionId=${encodeQueryValue(value = resolvedSessionId)}")
-        }
-        workspaceId?.takeIf { value -> value.isNotBlank() }?.let { resolvedWorkspaceId ->
-            queryParameters.add("workspaceId=${encodeQueryValue(value = resolvedWorkspaceId)}")
-        }
-        return buildChatPath(queryParameters = queryParameters)
     }
 
     private fun buildBootstrapPath(

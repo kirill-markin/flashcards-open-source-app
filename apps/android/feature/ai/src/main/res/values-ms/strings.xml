@@ -196,6 +196,10 @@
     <string name="ai_entry_prefill_create_catalog_deck">Bantu saya cipta dek kad imbas tentang %1$s.</string>
     <string name="ai_catalog_deck_prompt_queued">Gesaan dek akan dibuka apabila sembang semasa anda sedia.</string>
     <string name="ai_history_content_description">Sejarah</string>
+    <string name="ai_load_older_messages">Muatkan mesej terdahulu</string>
+    <string name="ai_history_draft">Draf</string>
+    <string name="ai_recover_draft_in_new_chat">Pulihkan draf dalam sembang baharu</string>
+    <string name="ai_draft_recovery_failed">Draf tidak dapat dialihkan. Cuba lagi.</string>
     <string name="ai_history_title">Sejarah sembang</string>
     <string name="ai_history_back_content_description">Kembali</string>
     <string name="ai_history_search_placeholder">Cari sembang</string>
@@ -215,8 +219,5 @@
     <string name="ai_history_archive_error">Sembang ini tidak dapat diarkibkan. Cuba lagi.</string>
     <string name="ai_history_archive_active_run_error">Hentikan respons semasa sebelum mengarkibkan sembang ini.</string>
     <string name="ai_history_unavailable">Sembang ini tidak lagi tersedia.</string>
-    <string name="ai_history_read_only_notice">Baca sahaja: sembang lama tidak boleh diteruskan.</string>
-    <string name="ai_history_reader_loading">Memuatkan sembang…</string>
-    <string name="ai_history_reader_load_error">Sembang ini tidak dapat dimuatkan.</string>
     <string name="ai_view_premium">Lihat Premium</string>
 </resources>

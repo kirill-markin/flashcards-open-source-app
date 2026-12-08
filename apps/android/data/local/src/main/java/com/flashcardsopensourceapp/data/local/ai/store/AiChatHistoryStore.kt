@@ -33,6 +33,7 @@ import kotlinx.serialization.json.Json
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.IOException
 import java.util.UUID
 
 private const val aiChatHistoryPreferencesName: String = "flashcards-ai-chat-history"
@@ -108,9 +109,26 @@ class AiChatHistoryStore(
         workspaceId: String?,
         state: AiChatPersistedState,
         importRequest: AiChatImportRequest?
+    ) = saveState(workspaceId = workspaceId, state = state, importRequest = importRequest, expectedSessionId = null)
+
+    suspend fun refreshDefaultChatCache(
+        workspaceId: String?,
+        state: AiChatPersistedState,
+        importRequest: AiChatImportRequest?
+    ) = saveState(workspaceId = workspaceId, state = state, importRequest = importRequest, expectedSessionId = state.chatSessionId)
+
+    private suspend fun saveState(
+        workspaceId: String?,
+        state: AiChatPersistedState,
+        importRequest: AiChatImportRequest?,
+        expectedSessionId: String?
     ) = withContext(Dispatchers.IO) {
         val sessionId = normalizeSessionId(sessionId = state.chatSessionId)
         synchronized(preferences) {
+            val currentSessionId = currentState(workspaceId).chatSessionId
+            if (expectedSessionId != null && currentSessionId != expectedSessionId) {
+                return@synchronized
+            }
             val storedRequestId = sessionId?.let { id ->
                 importRequestId(rawDraft = preferences.getString(draftStorageKey(workspaceId, id), null))
             }
@@ -120,7 +138,7 @@ class AiChatHistoryStore(
             // Only the checked write can establish or move the pointer for a pending import.
             if (
                 importRequest != null &&
-                (sessionId != importRequest.sessionId || currentState(workspaceId).chatSessionId != sessionId)
+                (sessionId != importRequest.sessionId || currentSessionId != sessionId)
             ) {
                 return@synchronized
             }
@@ -143,11 +161,12 @@ class AiChatHistoryStore(
             check(storedRequestId == null || storedRequestId == request.clientRequestId) {
                 "Import session already has a different pending request."
             }
-            val committed = preferences.edit()
-                .putString(storageKey(workspaceId = workspaceId), encodeStoredState(state = state))
+            val editor = preferences.edit()
                 .putString(draftKey, encodeDraftState(draftState = draftState).toString())
-                .commit()
-            if (committed.not()) {
+            if (storedRequestId == null || currentState(workspaceId = workspaceId).chatSessionId == request.sessionId) {
+                editor.putString(storageKey(workspaceId = workspaceId), encodeStoredState(state = state))
+            }
+            if (editor.commit().not()) {
                 throw AiImportPersistenceException("Could not save the pending import for chat ${request.sessionId}.")
             }
         }
@@ -197,7 +216,15 @@ class AiChatHistoryStore(
         val rawValue = preferences.getString(draftKey, null)
         if (rawValue != null) {
             return@withContext try {
-                decodeDraftState(rawValue = rawValue)
+                val draftState = decodeDraftState(rawValue = rawValue)
+                val cachedProvisioning = currentState(workspaceId = workspaceId)
+                    .takeIf { it.chatSessionId == resolvedSessionId }?.remoteSessionProvisioningStatus
+                val draftProvisioning = draftState.requiresRemoteSessionProvisioning
+                draftState.copy(
+                    requiresRemoteSessionProvisioning = if (cachedProvisioning == false) false else {
+                        draftProvisioning ?: cachedProvisioning
+                    }
+                )
             } catch (error: Exception) {
                 AiChatDiagnosticsLogger.error(
                     event = "ai_chat_draft_load_failed",
@@ -240,6 +267,62 @@ class AiChatHistoryStore(
             }
             editor.commit()
         }
+    }
+
+    suspend fun moveDraft(
+        workspaceId: String,
+        sourceSessionId: String,
+        sourceDraft: AiChatDraftState,
+        targetState: AiChatPersistedState,
+        targetDraft: AiChatDraftState
+    ) = withContext(Dispatchers.IO) {
+        val sourceKey = draftStorageKey(workspaceId = workspaceId, sessionId = sourceSessionId)
+        val targetKey = draftStorageKey(workspaceId = workspaceId, sessionId = targetState.chatSessionId)
+        val historyKey = storageKey(workspaceId = workspaceId)
+        require(targetDraft.importRequest?.sessionId?.let { it == targetState.chatSessionId } != false)
+        synchronized(preferences) {
+            val previous = preferences.getString(sourceKey, null)
+            check(previous != null && !preferences.contains(targetKey)) {
+                "AI draft recovery requires an existing draft and an unused chat id. sessionId=$sourceSessionId"
+            }
+            val stored = decodeDraftState(rawValue = previous)
+            check(stored.copy(requiresRemoteSessionProvisioning = sourceDraft.requiresRemoteSessionProvisioning) == sourceDraft) {
+                "AI draft changed before recovery. sessionId=$sourceSessionId"
+            }
+            val previousHistory = preferences.getString(historyKey, null)
+            val committed = preferences.edit()
+                .remove(sourceKey)
+                .putString(targetKey, encodeDraftState(targetDraft).toString())
+                .putString(historyKey, encodeStoredState(targetState))
+                .commit()
+            if (!committed) {
+                preferences.edit {
+                    putString(sourceKey, previous)
+                    remove(targetKey)
+                    putString(historyKey, previousHistory)
+                }
+                throw IOException("Could not move the saved AI draft for chat $sourceSessionId.")
+            }
+        }
+    }
+
+    suspend fun listDraftSessions(workspaceId: String): Map<String, String?> = withContext(Dispatchers.IO) {
+        val prefix = draftStorageKey(workspaceId = workspaceId, sessionId = "")
+        preferences.all.keys.mapNotNull { key ->
+            val sessionId = key.removePrefix(prefix)
+            sessionId.takeIf { key.startsWith(prefix) && it.isNotBlank() && "::" !in it }
+        }.mapNotNull { sessionId ->
+            val draft = loadDraftState(workspaceId = workspaceId, sessionId = sessionId)
+            if (draft.isEmpty()) {
+                null
+            } else {
+                val preview = draft.draftMessage.trim().ifBlank {
+                    draft.pendingAttachments.filterIsInstance<AiChatAttachment.Binary>()
+                        .joinToString(separator = ", ") { attachment -> attachment.fileName }
+                }
+                sessionId to preview.take(120).ifBlank { null }
+            }
+        }.toMap()
     }
 
     suspend fun clearDraftState(workspaceId: String?, sessionId: String?) = withContext(Dispatchers.IO) {
@@ -321,7 +404,7 @@ class AiChatHistoryStore(
             .put("chatSessionId", state.chatSessionId)
             .put("lastKnownChatConfig", state.lastKnownChatConfig?.let(::encodeChatConfig))
             .put("pendingToolRunPostSync", state.pendingToolRunPostSync)
-            .put("requiresRemoteSessionProvisioning", state.requiresRemoteSessionProvisioning)
+            .put("requiresRemoteSessionProvisioning", state.remoteSessionProvisioningStatus)
     }
 
     private fun decodeState(rawValue: String): AiChatPersistedState {
@@ -348,7 +431,8 @@ class AiChatHistoryStore(
             chatSessionId = chatSessionId,
             lastKnownChatConfig = lastKnownChatConfig,
             pendingToolRunPostSync = jsonObject.optBoolean("pendingToolRunPostSync", false),
-            requiresRemoteSessionProvisioning = jsonObject.optBoolean("requiresRemoteSessionProvisioning", false)
+            requiresRemoteSessionProvisioning = jsonObject.optBoolean("requiresRemoteSessionProvisioning", false),
+            isRemoteSessionProvisioningUnknown = jsonObject.isNull("requiresRemoteSessionProvisioning")
         )
     }
 
@@ -591,6 +675,7 @@ class AiChatHistoryStore(
     private fun encodeDraftState(draftState: AiChatDraftState): JSONObject {
         return JSONObject()
             .put("draftMessage", draftState.draftMessage)
+            .put("requiresRemoteSessionProvisioning", draftState.requiresRemoteSessionProvisioning)
             .put("pendingAttachments", JSONArray(draftState.pendingAttachments.map(::encodeAttachment)))
             .put(aiChatDraftImportRequestKey, draftState.importRequest?.let { request ->
                 JSONObject(Json.encodeToString(request))
@@ -609,6 +694,11 @@ class AiChatHistoryStore(
             pendingAttachments = pendingAttachments,
             importRequest = if (jsonObject.has(aiChatDraftImportRequestKey)) {
                 Json.decodeFromString<AiChatImportRequest>(jsonObject.getJSONObject(aiChatDraftImportRequestKey).toString())
+            } else {
+                null
+            },
+            requiresRemoteSessionProvisioning = if (jsonObject.has("requiresRemoteSessionProvisioning")) {
+                jsonObject.getBoolean("requiresRemoteSessionProvisioning")
             } else {
                 null
             }
