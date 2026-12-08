@@ -1,3 +1,4 @@
+import type { AdminQueryRow } from "../admin/queryContract";
 import type { ReportQueryResponse } from "./reportQuery";
 import { reviewEventPlatforms, type AnalyticsDateRange, type ReviewEventPlatform } from "./reportFilters";
 import {
@@ -12,6 +13,13 @@ import { buildExcludedActorSqlLines } from "../reviewMetricsSql";
 import { buildEventDeviceSql } from "./eventDeviceSql";
 import { escapeSqlStringLiteral } from "./sql";
 import { funnelConversionWindowDays } from "./funnelConversionWindow";
+import {
+  buildReportBucketColumnsSql,
+  buildReportBucketSql,
+  buildReportBucketsCteSql,
+  parseReportBucket,
+  type ReportBucket,
+} from "./reportPeriod";
 import { assertIsString, assertValidDateRange, laterCalendarDate, toInteger } from "./reportValues";
 
 export const firstLaunchFunnelReportLabel = "First launch funnel";
@@ -48,14 +56,19 @@ export type FirstLaunchFunnelCounts = Readonly<{
 export type FirstLaunchFunnelGroup = FirstLaunchFunnelCounts & Readonly<{ key: string }>;
 
 /**
- * One entry per group, and exactly one while no dimension is selected.
- *
- * EVERY COUNT IS GROUPED, so a range nobody entered returns no groups at all rather than a row of
- * zeros; the section sums the groups it did get, which is zero people and its own empty state.
+ * A range nobody entered returns no groups. Otherwise there is one group without a dimension.
  */
 export type FirstLaunchFunnelReport = Readonly<{
   generatedAtUtc: string;
   groups: ReadonlyArray<FirstLaunchFunnelGroup>;
+}>;
+
+export type FirstLaunchCohortReport = Readonly<{
+  generatedAtUtc: string;
+  weeks: ReadonlyArray<FirstLaunchFunnelCounts & Readonly<{
+    bucket: ReportBucket;
+    coveredRange: AnalyticsDateRange | null;
+  }>>;
 }>;
 
 export const ungroupedFirstLaunchGroupKey = "all";
@@ -230,14 +243,27 @@ export function buildFirstLaunchFunnelSql(
   filters: FirstLaunchFilters,
   grouping: FirstLaunchGrouping | null,
 ): string {
-  const { from: selectedFrom, to } = assertValidDateRange(filters.dateRange, firstLaunchFunnelReportLabel);
+  return buildFirstLaunchReportSql(filters, grouping);
+}
+
+export function buildFirstLaunchCohortSql(filters: FirstLaunchFilters): string {
+  return buildFirstLaunchReportSql(filters, "cohort-week");
+}
+
+function buildFirstLaunchReportSql(
+  filters: FirstLaunchFilters,
+  grouping: FirstLaunchGrouping | "cohort-week" | null,
+): string {
+  const selectedRange = assertValidDateRange(filters.dateRange, firstLaunchFunnelReportLabel);
+  const { from: selectedFrom, to } = selectedRange;
   // A range ending before the start date leaves `from` after `to`, so nobody enters.
   const from = laterCalendarDate(selectedFrom, firstLaunchFunnelStartDate);
   const rangeStartSql = `(${escapeSqlStringLiteral(from)}::date)::timestamp AT TIME ZONE 'UTC'`;
   const rangeEndSql = `(${escapeSqlStringLiteral(to)}::date + INTERVAL '1 day')::timestamp AT TIME ZONE 'UTC'`;
   const stepWindowEndSql = `(${escapeSqlStringLiteral(to)}::date + INTERVAL '${funnelConversionWindowDays + 1} days')::timestamp AT TIME ZONE 'UTC'`;
   const windowSql = `INTERVAL '${funnelConversionWindowDays} days'`;
-  const dimension = grouping === null ? null : {
+  const isWeeklyCohort = grouping === "cohort-week";
+  const dimension = grouping === null || isWeeklyCohort ? null : {
     ...firstLaunchGroupByDimensions[grouping.id],
     unresolvedKey: grouping.unresolvedKey,
   };
@@ -248,12 +274,13 @@ export function buildFirstLaunchFunnelSql(
     ? `${escapeSqlStringLiteral(ungroupedFirstLaunchGroupKey)}::text`
     : `COALESCE(${dimension.keySql}, ${escapeSqlStringLiteral(dimension.unresolvedKey)})::text`;
   const groupSourceJoinSqlLines = dimension?.buildSourceJoinSqlLines?.(filters, rangeStartSql, rangeEndSql) ?? [];
+  const reportBucketsSql = isWeeklyCohort ? `${buildReportBucketsCteSql("week", selectedRange)}, ` : "";
   const launchEventSql = buildLaunchEventSql("resolved");
   const liveCardCreationSql = "(step_event.event_name = 'card_created' AND step_event.origin = 'server')";
   const cardAdditionSourceSql = "step_event.event_properties->>'source' IN ('ai_chat', 'agent', 'package_import')";
 
   return [
-    "WITH actor_first_events AS MATERIALIZED (",
+    `WITH ${reportBucketsSql}actor_first_events AS MATERIALIZED (`,
     "  SELECT",
     "    resolved.actor_id,",
     `    MIN(resolved.occurred_at) FILTER (WHERE ${launchEventSql}) AS first_launch_at,`,
@@ -274,6 +301,7 @@ export function buildFirstLaunchFunnelSql(
     "    MIN(resolved.occurred_at) FILTER (WHERE resolved.event_name <> 'card_created') AS first_other_event_at",
     "  FROM analytics.product_events_resolved AS resolved",
     "  WHERE resolved.actor_id IS NOT NULL",
+    ...(isWeeklyCohort && to < firstLaunchFunnelStartDate ? ["    AND FALSE"] : []),
     `    AND ${buildTrustedActorRowsFilterSql("resolved.trust_level")}`,
     `    AND ${buildNonAuthOriginRowSql("resolved")}`,
     // Durable addition facts can be dated before launch by a device snapshot. They change the
@@ -510,8 +538,8 @@ export function buildFirstLaunchFunnelSql(
     "  HAVING BOOL_OR(review.step_at > activation.review_after)",
     ")",
     "SELECT",
-    `  ${groupKeySql} AS group_key,`,
-    "  COUNT(*)::int AS first_launch_count,",
+    isWeeklyCohort ? `  ${buildReportBucketColumnsSql("report_buckets")},` : `  ${groupKeySql} AS group_key,`,
+    `  COUNT(${isWeeklyCohort ? "cohort.actor_id" : "*"})::int AS first_launch_count,`,
     "  COUNT(review_screen.review_screen_at)::int AS review_screen_count,",
     "  COUNT(revealed.revealed_at)::int AS revealed_count,",
     "  COUNT(first_review.first_review_at)::int AS one_review_count,",
@@ -525,14 +553,20 @@ export function buildFirstLaunchFunnelSql(
     "  (COUNT(*) FILTER (",
     `    WHERE cohort.first_launch_at + ${windowSql} > now()`,
     "  ))::int AS maturing_count",
-    "FROM cohort",
+    ...(isWeeklyCohort ? [
+      "FROM report_buckets",
+      `LEFT JOIN cohort ON report_buckets.bucket_date = ${buildReportBucketSql("week", "cohort.first_launch_at AT TIME ZONE 'UTC'")}`,
+    ] : ["FROM cohort"]),
     "LEFT JOIN review_screens AS review_screen ON review_screen.actor_id = cohort.actor_id",
     "LEFT JOIN reveals AS revealed ON revealed.actor_id = cohort.actor_id",
     "LEFT JOIN first_reviews AS first_review ON first_review.actor_id = cohort.actor_id",
     "LEFT JOIN activations AS activation ON activation.actor_id = cohort.actor_id",
     "LEFT JOIN person_engagement AS engagement ON engagement.actor_id = cohort.actor_id",
     ...groupSourceJoinSqlLines,
-    "GROUP BY group_key",
+    ...(isWeeklyCohort ? [
+      "GROUP BY report_buckets.bucket_date, report_buckets.selected_from, report_buckets.selected_to",
+      "ORDER BY report_buckets.bucket_date",
+    ] : ["GROUP BY group_key"]),
   ].join("\n");
 }
 
@@ -545,34 +579,54 @@ export function buildDefaultFirstLaunchFunnelSql(dateRange: AnalyticsDateRange):
   }, null);
 }
 
-export function parseFirstLaunchFunnelReport(response: ReportQueryResponse): FirstLaunchFunnelReport {
+function getFirstLaunchReportRows(response: ReportQueryResponse): ReadonlyArray<AdminQueryRow> {
   if (response.resultSets.length !== 1) {
     throw new Error(
       `${firstLaunchFunnelReportLabel} must return exactly one result set. Got ${response.resultSets.length}.`,
     );
   }
 
-  // No row is a legal answer and means nobody entered the funnel, because every count is grouped.
-  const rows = response.resultSets[0]?.rows ?? [];
+  return response.resultSets[0]?.rows ?? [];
+}
 
+function parseFirstLaunchFunnelCounts(row: AdminQueryRow): FirstLaunchFunnelCounts {
+  const count = (fieldName: string): number => (
+    toInteger(row[fieldName] ?? null, firstLaunchFunnelReportLabel, fieldName)
+  );
+  return {
+    firstLaunchCount: count("first_launch_count"),
+    reviewScreenCount: count("review_screen_count"),
+    revealedCount: count("revealed_count"),
+    oneReviewCount: count("one_review_count"),
+    reviewAndCardAddedCount: count("review_and_card_added_count"),
+    twoReviewsCount: count("two_reviews_count"),
+    twoReviewDaysCount: count("two_review_days_count"),
+    engagedReturningCount: count("engaged_returning_count"),
+    maturingCount: count("maturing_count"),
+  };
+}
+
+export function parseFirstLaunchFunnelReport(response: ReportQueryResponse): FirstLaunchFunnelReport {
   return {
     generatedAtUtc: response.executedAtUtc,
-    groups: rows.map((row) => {
-      const count = (fieldName: string): number => (
-        toInteger(row[fieldName] ?? null, firstLaunchFunnelReportLabel, fieldName)
-      );
+    groups: getFirstLaunchReportRows(response).map((row) => ({
+      key: assertIsString(row.group_key ?? null, firstLaunchFunnelReportLabel, "group_key"),
+      ...parseFirstLaunchFunnelCounts(row),
+    })),
+  };
+}
 
+export function parseFirstLaunchCohortReport(response: ReportQueryResponse): FirstLaunchCohortReport {
+  return {
+    generatedAtUtc: response.executedAtUtc,
+    weeks: getFirstLaunchReportRows(response).map((row) => {
+      const bucket = parseReportBucket(row, firstLaunchFunnelReportLabel);
       return {
-        key: assertIsString(row.group_key ?? null, firstLaunchFunnelReportLabel, "group_key"),
-        firstLaunchCount: count("first_launch_count"),
-        reviewScreenCount: count("review_screen_count"),
-        revealedCount: count("revealed_count"),
-        oneReviewCount: count("one_review_count"),
-        reviewAndCardAddedCount: count("review_and_card_added_count"),
-        twoReviewsCount: count("two_reviews_count"),
-        twoReviewDaysCount: count("two_review_days_count"),
-        engagedReturningCount: count("engaged_returning_count"),
-        maturingCount: count("maturing_count"),
+        bucket,
+        coveredRange: bucket.to < firstLaunchFunnelStartDate
+          ? null
+          : { from: laterCalendarDate(bucket.from, firstLaunchFunnelStartDate), to: bucket.to },
+        ...parseFirstLaunchFunnelCounts(row),
       };
     }),
   };

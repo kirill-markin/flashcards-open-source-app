@@ -3,6 +3,7 @@ import type { FunnelReportProps } from "../funnels/funnelSections";
 import {
   FirstLaunchFunnelBreakdownSection,
   buildFirstLaunchFunnelBreakdowns,
+  firstLaunchCohortBreakdown,
   type FirstLaunchFunnelBreakdown,
 } from "./FirstLaunchFunnelBreakdownSection";
 import { FirstLaunchFunnelSection } from "./FirstLaunchFunnelSection";
@@ -10,9 +11,10 @@ import { FirstLaunchFunnelSection } from "./FirstLaunchFunnelSection";
 const journeysBreakdowns = buildFirstLaunchFunnelBreakdowns([
   "platform", "country", "language", "sign-in-state", "app-version",
 ]);
-const levelOneBreakdowns = buildFirstLaunchFunnelBreakdowns([
-  "platform", "device", "app-version", "country", "language", "sign-in-state",
-]);
+const levelOneBreakdowns = [
+  firstLaunchCohortBreakdown,
+  ...buildFirstLaunchFunnelBreakdowns(["platform", "device", "app-version", "country", "language", "sign-in-state"]),
+];
 
 function FirstLaunchFunnelDetailsCharts({
   className,

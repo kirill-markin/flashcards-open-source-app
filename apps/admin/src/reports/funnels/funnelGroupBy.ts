@@ -84,6 +84,7 @@ export type FunnelGroup<StepId extends string> = Readonly<{
   label: string;
   color: string;
   stages: ReadonlyArray<FunnelStage<StepId>>;
+  unavailable?: boolean;
 }>;
 
 /**

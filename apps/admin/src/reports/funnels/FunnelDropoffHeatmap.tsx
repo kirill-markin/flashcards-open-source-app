@@ -23,7 +23,7 @@ function formatConversion(conversion: number): string {
   return label;
 }
 
-function revealFocusedStep(event: FocusEvent<HTMLButtonElement>): void {
+function revealFocusedSortButton(event: FocusEvent<HTMLButtonElement>): void {
   const button = event.currentTarget;
   if (!button.matches(":focus-visible")) {
     return;
@@ -37,7 +37,9 @@ function revealFocusedStep(event: FocusEvent<HTMLButtonElement>): void {
 
   const { left, right } = button.getBoundingClientRect();
   const bounds = scroller.getBoundingClientRect();
-  const visibleLeft = Math.max(bounds.left, stickyHeader.getBoundingClientRect().right);
+  const visibleLeft = stickyHeader.contains(button)
+    ? bounds.left
+    : Math.max(bounds.left, stickyHeader.getBoundingClientRect().right);
   if (left < visibleLeft + 2 || right > bounds.right - 2) {
     button.scrollIntoView({ block: "nearest", inline: "center" });
   }
@@ -58,7 +60,8 @@ export function FunnelDropoffHeatmap(props: Readonly<{
     cells: group.steps.map((step, index) => {
       const previousStep = group.steps[index - 1];
       const previousCount = previousStep?.count ?? step.count;
-      return { step, previousStep, conversion: previousCount > 0 ? step.count / previousCount : null };
+      const conversion = !group.unavailable && previousCount > 0 ? step.count / previousCount : null;
+      return { step, previousStep, conversion };
     }),
   })).sort((a, b) => groupLabelCollator.compare(a.label, b.label));
   const conversionRanges = steps.map((_, index) => extent(rows, (row) => row.cells[index].conversion ?? undefined));
@@ -94,6 +97,7 @@ export function FunnelDropoffHeatmap(props: Readonly<{
                 className="funnel-dropoff-sort-button"
                 type="button"
                 data-testid="funnel-dropoff-sort-group"
+                onFocus={revealFocusedSortButton}
                 onClick={() => setStepSort(null)}
               >
                 Group <span className="funnel-dropoff-sort-direction" aria-hidden="true">{stepSort === null ? "▲" : ""}</span>
@@ -114,7 +118,7 @@ export function FunnelDropoffHeatmap(props: Readonly<{
                     className="funnel-dropoff-sort-button"
                     type="button"
                     data-testid={`funnel-dropoff-sort-step-${index}`}
-                    onFocus={revealFocusedStep}
+                    onFocus={revealFocusedSortButton}
                     onClick={() => setStepSort((current) => ({
                       stepIndex: index,
                       direction: current?.stepIndex === index && current.direction === "descending"
@@ -154,9 +158,9 @@ export function FunnelDropoffHeatmap(props: Readonly<{
                   </span>
                 </th>
                 {cells.map(({ step, previousStep, conversion }, index) => {
-                  const countLabel = countFormatter.format(step.count);
-                  const stepCountDetail = `${step.label}: ${countLabel}`;
-                  const title = previousStep === undefined
+                  const countLabel = group.unavailable ? null : countFormatter.format(step.count);
+                  const stepCountDetail = countLabel === null ? "Data unavailable" : `${step.label}: ${countLabel}`;
+                  const title = countLabel === null || previousStep === undefined
                     ? stepCountDetail
                     : `${stepCountDetail}\n${previousStep.label}: ${countFormatter.format(previousStep.count)}`;
                   const [minimum, maximum] = conversionRanges[index];
@@ -173,7 +177,11 @@ export function FunnelDropoffHeatmap(props: Readonly<{
                           <><span aria-hidden="true">—</span><span className="visually-hidden">Conversion unavailable</span></>
                         ) : formatConversion(conversion)}
                       </td>
-                      <td style={style} title={title}>{countLabel}</td>
+                      <td className={countLabel === null ? "funnel-dropoff-unavailable" : undefined} style={style} title={title}>
+                        {countLabel === null ? (
+                          <><span aria-hidden="true">—</span><span className="visually-hidden">Count unavailable</span></>
+                        ) : countLabel}
+                      </td>
                     </Fragment>
                   );
                 })}
