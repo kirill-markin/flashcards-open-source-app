@@ -1,28 +1,51 @@
 import type { JSX } from "react";
 import type { FunnelReportProps } from "../funnels/funnelSections";
-import { FirstLaunchFunnelBreakdownSection, firstLaunchFunnelBreakdowns } from "./FirstLaunchFunnelBreakdownSection";
+import {
+  FirstLaunchFunnelBreakdownSection,
+  buildFirstLaunchFunnelBreakdowns,
+  type FirstLaunchFunnelBreakdown,
+} from "./FirstLaunchFunnelBreakdownSection";
 import { FirstLaunchFunnelSection } from "./FirstLaunchFunnelSection";
 
-export function FirstLaunchFunnelDetailsPage(props: FunnelReportProps): JSX.Element {
+const journeysBreakdowns = buildFirstLaunchFunnelBreakdowns([
+  "platform", "country", "language", "sign-in-state", "app-version",
+]);
+const levelOneBreakdowns = buildFirstLaunchFunnelBreakdowns([
+  "platform", "device", "app-version", "country", "language", "sign-in-state",
+]);
+
+function FirstLaunchFunnelDetailsCharts({
+  className,
+  breakdowns,
+  ...reportProps
+}: FunnelReportProps & Readonly<{
+  className: string;
+  breakdowns: ReadonlyArray<FirstLaunchFunnelBreakdown>;
+}>): JSX.Element {
   return (
-    <div className="level-1-metrics-grid">
-      <FirstLaunchFunnelSection
-        config={props.config}
-        filters={props.filters}
-        isRangeLoading={props.isRangeLoading}
-        onTerminalAdminError={props.onTerminalAdminError}
-        onDetailsNavigate={null}
-      />
-      {firstLaunchFunnelBreakdowns.map((breakdown) => (
+    <div className={className}>
+      <FirstLaunchFunnelSection {...reportProps} onDetailsNavigate={null} />
+      {breakdowns.map((breakdown) => (
         <FirstLaunchFunnelBreakdownSection
           key={breakdown.dimension.id}
-          config={props.config}
-          filters={props.filters}
-          isRangeLoading={props.isRangeLoading}
-          onTerminalAdminError={props.onTerminalAdminError}
+          {...reportProps}
           breakdown={breakdown}
         />
       ))}
     </div>
+  );
+}
+
+export function FirstLaunchFunnelDetailsPage(props: FunnelReportProps): JSX.Element {
+  return <FirstLaunchFunnelDetailsCharts {...props} className="level-1-metrics-grid" breakdowns={journeysBreakdowns} />;
+}
+
+export function LevelOneFirstLaunchFunnelDetailsPage(props: FunnelReportProps): JSX.Element {
+  return (
+    <FirstLaunchFunnelDetailsCharts
+      {...props}
+      className="level-1-metrics-grid level-1-first-launch-details"
+      breakdowns={levelOneBreakdowns}
+    />
   );
 }

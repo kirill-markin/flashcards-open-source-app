@@ -2,7 +2,7 @@ import type { JSX, ReactNode } from "react";
 import type { AdminAppConfig } from "../../config";
 import { getAnalyticsFilterFieldExplanation } from "../../filters/analyticsFilters";
 import { getAnalyticsAreaPath, type LevelOneMetricDetail } from "../../routing";
-import { FirstLaunchFunnelDetailsPage } from "../firstLaunchFunnel/FirstLaunchFunnelDetailsPage";
+import { LevelOneFirstLaunchFunnelDetailsPage } from "../firstLaunchFunnel/FirstLaunchFunnelDetailsPage";
 import { firstLaunchFunnelTitle } from "../firstLaunchFunnel/firstLaunchFunnelTitle";
 import { WhoOpenedTheAppBreakdownSections } from "../whoOpenedTheApp/WhoOpenedTheAppBreakdownSections";
 import { WhoOpenedTheAppSection } from "../whoOpenedTheApp/WhoOpenedTheAppSection";
@@ -57,7 +57,7 @@ function renderMetricSections(
   switch (props.metric) {
     case "first-launch":
       return (
-        <FirstLaunchFunnelDetailsPage
+        <LevelOneFirstLaunchFunnelDetailsPage
           config={props.config}
           filters={buildLevelOneFirstLaunchFilters(selection)}
           isRangeLoading={false}

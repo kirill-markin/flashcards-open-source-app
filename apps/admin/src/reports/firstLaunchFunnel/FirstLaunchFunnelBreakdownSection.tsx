@@ -1,8 +1,11 @@
 import { useMemo, type JSX } from "react";
+import { unknownEventDeviceLabels } from "../../../../backend/src/levelOneReports/eventDeviceSql";
+import type { FirstLaunchGroupByDimensionId } from "../../../../backend/src/levelOneReports/firstLaunch";
 import {
   buildFunnelGroupLabel,
   foldComparedFunnelGroups,
   foldFunnelGroups,
+  platformFunnelGroupByDimensionId,
   type FunnelGroupByField,
   type FunnelGroupCounts,
 } from "../funnels/funnelGroupBy";
@@ -26,23 +29,33 @@ import { firstLaunchFunnelTitle } from "./firstLaunchFunnelTitle";
 import { firstLaunchFunnelAnchor, type FirstLaunchFunnelStepId } from "./firstLaunchFunnelAnchor";
 import {
   firstLaunchFunnelStartDate,
-  firstLaunchFunnelGroupByDimensions,
   loadFirstLaunchFunnelReport,
-  type FirstLaunchFunnelDimension,
   type FirstLaunchFunnelReport,
 } from "./query";
 
-type FirstLaunchFunnelBreakdown = Readonly<{
-  dimension: FirstLaunchFunnelDimension;
+const firstLaunchBreakdownFields: Readonly<Record<FirstLaunchGroupByDimensionId, Omit<FunnelGroupByField, "id">>> = {
+  [platformFunnelGroupByDimensionId]: { label: "Platform" },
+  device: { label: "Device", pinnedGroupKeys: unknownEventDeviceLabels },
+  "app-version": { label: "App version" },
+  country: { label: "Connection country" },
+  language: { label: "App interface language" },
+  "sign-in-state": { label: "Sign-in state" },
+};
+
+export type FirstLaunchFunnelBreakdown = Readonly<{
+  dimension: FunnelGroupByField;
   loadReport: FunnelReportLoader<FirstLaunchFunnelReport>;
 }>;
 
-/** One card per dimension, in picker order; built once here, because a card reloads whenever its loader changes. */
-export const firstLaunchFunnelBreakdowns: ReadonlyArray<FirstLaunchFunnelBreakdown> = firstLaunchFunnelGroupByDimensions
-  .map((dimension): FirstLaunchFunnelBreakdown => ({
-    dimension,
-    loadReport: (config, filters, signal) => loadFirstLaunchFunnelReport(config, filters, dimension.id, signal),
+/** Call once per page definition because a card reloads whenever its loader changes. */
+export function buildFirstLaunchFunnelBreakdowns(
+  dimensionIds: ReadonlyArray<FirstLaunchGroupByDimensionId>,
+): ReadonlyArray<FirstLaunchFunnelBreakdown> {
+  return dimensionIds.map((id) => ({
+    dimension: { id, ...firstLaunchBreakdownFields[id] },
+    loadReport: (config, filters, signal) => loadFirstLaunchFunnelReport(config, filters, id, signal),
   }));
+}
 
 /** The groups replace the plain funnel's steps, so the chart is given none; one array, so a render is not a change. */
 const noStages: ReadonlyArray<FunnelStage<FirstLaunchFunnelStepId>> = [];
