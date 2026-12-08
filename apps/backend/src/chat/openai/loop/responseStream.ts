@@ -11,7 +11,9 @@ import { toStoredOpenAIReplayItem, type StoredOpenAIReplayItem } from "../replay
 import type { ChatStreamEvent } from "../../types";
 import {
   ChatProviderIncompleteResponseError,
+  ChatProviderStreamTransportError,
   createProviderTerminalEventError,
+  readProviderStreamTransportCode,
   type ChatProviderStreamDiagnostics,
 } from "../../providerFailure";
 
@@ -31,6 +33,7 @@ export type ResponseStreamWithOptionalFinalResponse = AsyncIterable<OpenAI.Respo
 }>;
 
 export type ModelCallResult = Readonly<{
+  responseIndex: number;
   finalResponse: OpenAI.Responses.Response;
   functionCalls: ReadonlyArray<ParsedFunctionToolCall>;
   replayItems: ReadonlyArray<StoredOpenAIReplayItem>;
@@ -46,6 +49,7 @@ type CollectResponseStreamParams = Readonly<{
   signal: AbortSignal | undefined;
   onEvent: OpenAILoopEventSink;
   callIndex: number;
+  responseIndex: number;
   userSuppliedKey: boolean;
 }>;
 
@@ -314,6 +318,7 @@ function createIncompleteModelCallResult(
   streamedText: string,
   toolStates: ModelCallResult["toolStates"],
   streamDiagnostics: ChatProviderStreamDiagnostics,
+  responseIndex: number,
 ): ModelCallResult {
   const reason = response.incomplete_details?.reason;
   // A capped answer can be replayed without its unfinished tool calls. Other terminal payloads
@@ -328,6 +333,7 @@ function createIncompleteModelCallResult(
     : [];
 
   return {
+    responseIndex,
     finalResponse: response,
     functionCalls: [],
     replayItems,
@@ -349,7 +355,36 @@ export async function collectResponseStream(
   let streamedText = "";
   let streamCounters = EMPTY_RESPONSE_STREAM_COUNTERS;
 
-  for await (const event of params.stream) {
+  const providerIterator = params.stream[Symbol.asyncIterator]();
+  const stream: AsyncIterable<OpenAI.Responses.ResponseStreamEvent> = {
+    [Symbol.asyncIterator]: () => ({
+      next: async () => {
+        try {
+          return await providerIterator.next();
+        } catch (error) {
+          if (!(error instanceof TypeError) || params.signal?.aborted === true) {
+            throw error;
+          }
+          const code = readProviderStreamTransportCode(error);
+          if (code === null) {
+            throw error;
+          }
+          if (completedResponse !== null) {
+            return { done: true, value: undefined };
+          }
+          throw new ChatProviderStreamTransportError(
+            code,
+            params.callIndex,
+            toStreamDiagnostics(streamCounters, streamedText.length),
+            error,
+          );
+        }
+      },
+      return: providerIterator.return?.bind(providerIterator),
+    }),
+  };
+
+  for await (const event of stream) {
     streamCounters = accumulateResponseStreamCounters(streamCounters, event);
     if ("output_index" in event && !sequenceByOutputIndex.has(event.output_index)) {
       sequenceByOutputIndex.set(event.output_index, event.sequence_number);
@@ -388,7 +423,7 @@ export async function collectResponseStream(
         type: "delta",
         text: event.delta,
         itemId: event.item_id,
-        responseIndex: params.callIndex - 1,
+        responseIndex: params.responseIndex,
         outputIndex: event.output_index,
         contentIndex: event.content_index,
         sequenceNumber: event.sequence_number,
@@ -400,7 +435,7 @@ export async function collectResponseStream(
       const update = applyToolCallStarted(
         toolStates,
         toFunctionToolCallRawItem(event.item),
-        createToolCallPosition(event, params.callIndex - 1),
+        createToolCallPosition(event, params.responseIndex),
         Date.now(),
       );
       toolStates = update.toolStates;
@@ -438,6 +473,26 @@ export async function collectResponseStream(
       continue;
     }
 
+    if (
+      event.type === "response.output_item.done"
+      && event.item.type === "reasoning"
+      && (event.item.status === undefined || event.item.status === "completed")
+    ) {
+      const summary = reasoningSummaries.get(event.item.id);
+      if (summary !== undefined) {
+        await params.onEvent({
+          type: "reasoning_summary",
+          itemId: event.item.id,
+          responseIndex: params.responseIndex,
+          outputIndex: event.output_index,
+          sequenceNumber: event.sequence_number,
+          summary,
+          streamStatus: "completed",
+        });
+      }
+      continue;
+    }
+
     if (isReasoningSummaryStarted(event)) {
       if (!reasoningSummaries.has(event.item_id)) {
         reasoningOrder.push(event.item_id);
@@ -453,7 +508,7 @@ export async function collectResponseStream(
       await params.onEvent({
         type: "reasoning_summary",
         itemId: event.item_id,
-        responseIndex: params.callIndex - 1,
+        responseIndex: params.responseIndex,
         outputIndex: event.output_index,
         sequenceNumber: event.sequence_number,
         summary: reasoningSummaries.get(event.item_id) ?? "",
@@ -477,7 +532,7 @@ export async function collectResponseStream(
       await params.onEvent({
         type: "reasoning_summary",
         itemId: event.item_id,
-        responseIndex: params.callIndex - 1,
+        responseIndex: params.responseIndex,
         outputIndex: event.output_index,
         sequenceNumber: event.sequence_number,
         summary: nextSummary,
@@ -506,13 +561,13 @@ export async function collectResponseStream(
             await params.onEvent({
               type: "delta",
               ...part,
-              responseIndex: params.callIndex - 1,
+              responseIndex: params.responseIndex,
               sequenceNumber: getRecoveredSequenceNumber(part.outputIndex, sequenceByOutputIndex),
             });
           }
         }
       }
-      return createIncompleteModelCallResult(response, streamedText, toolStates, streamDiagnostics);
+      return createIncompleteModelCallResult(response, streamedText, toolStates, streamDiagnostics, params.responseIndex);
     }
 
     if (reason !== "max_output_tokens" || streamedText.length === 0) {
@@ -526,6 +581,7 @@ export async function collectResponseStream(
 
   const finalResponse = normalizeFinalResponse(response);
   return {
+    responseIndex: params.responseIndex,
     finalResponse,
     functionCalls: isIncomplete ? [] : finalResponse.output
       .filter((item) => item.type === "function_call")
