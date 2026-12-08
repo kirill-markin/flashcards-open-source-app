@@ -337,10 +337,6 @@
   background: var(--bg);
 }
 
-.chat-history-panel[hidden] {
-  display: none;
-}
-
 .chat-history-search {
   padding: 12px 14px;
   flex-shrink: 0;

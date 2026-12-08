@@ -70,10 +70,12 @@ export function useChatSessionHydrationLifecycle(
   const {
     canRequestLatestSession,
     detachLiveStream,
+    getSelectedHistorySessionId,
     invalidatePendingSnapshotRequests,
     isDocumentVisibleRef,
     loadAndApplyLatestSnapshot,
     loadAndApplySnapshot,
+    loadOpenedConversation,
     resetSnapshotTracking,
     restoreToolRunPostSync,
     runtimeRefs,
@@ -139,6 +141,13 @@ export function useChatSessionHydrationLifecycle(
     const isLocaleTransition = isWorkspaceTransition === false
       && workspaceId !== null
       && hydratedUiLocaleRef.current !== uiLocale;
+    const selectedSessionId = getSelectedHistorySessionId();
+    if (selectedSessionId !== null) {
+      hydratedUiLocaleRef.current = uiLocale;
+      if (!isLocaleTransition) void loadOpenedConversation(selectedSessionId, null);
+      return;
+    }
+
     if (workspaceId === null) {
       invalidatePendingSnapshotRequests();
       detachLiveStream(null, null);
@@ -221,6 +230,7 @@ export function useChatSessionHydrationLifecycle(
     }
 
     const initialHydrationSessionId = resolveInitialHydrationSessionId(workspaceId, runtimeRefs.currentSessionIdRef.current) ?? null;
+    const requestSequence = getFreshSessionRequestSequence();
     void (async (): Promise<void> => {
       try {
         let snapshot;
@@ -231,7 +241,7 @@ export function useChatSessionHydrationLifecycle(
           snapshot = await loadAndApplyLatestSnapshot(initialHydrationSessionId, "catalog_hydration", null);
         } else {
           const ensuredSessionId = initialHydrationSessionId ?? await ensureRemoteSessionForHydration();
-          if (isDisposedRef.current || indexedDbOpenRecoveryState.hasFailed()) return;
+          if (isDisposedRef.current || indexedDbOpenRecoveryState.hasFailed() || requestSequence !== getFreshSessionRequestSequence()) return;
           snapshot = canRequestLatestSession(ensuredSessionId)
             ? await loadAndApplyLatestSnapshot(ensuredSessionId, "initial_hydration", null)
             : await loadAndApplySnapshot(ensuredSessionId, true, "initial_hydration", null);
@@ -250,7 +260,8 @@ export function useChatSessionHydrationLifecycle(
           return;
         }
 
-        if (isDisposedRef.current || error instanceof BrowserGuestSessionInvalidatedError) {
+        if (isDisposedRef.current || requestSequence !== getFreshSessionRequestSequence()
+          || error instanceof BrowserGuestSessionInvalidatedError) {
           return;
         }
 
@@ -263,7 +274,8 @@ export function useChatSessionHydrationLifecycle(
           message: `${uiMessages.refreshFailedPrefix} ${toErrorMessage(error, uiMessages.errorFallbacks)}`,
         });
       } finally {
-        if (isDisposedRef.current === false && indexedDbOpenRecoveryState.hasFailed() === false) {
+        if (!isDisposedRef.current && !indexedDbOpenRecoveryState.hasFailed()
+          && requestSequence === getFreshSessionRequestSequence()) {
           dispatch({
             type: "set_history_loaded",
             isHistoryLoaded: true,

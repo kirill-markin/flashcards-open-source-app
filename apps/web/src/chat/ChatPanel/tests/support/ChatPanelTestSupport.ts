@@ -38,6 +38,8 @@ const {
   useAppDataMock,
   getChatSnapshotMock,
   getCurrentChatSnapshotMock,
+  listChatSessionsMock,
+  archiveChatSessionMock,
   startChatRunMock,
   createNewChatSessionMock,
   stopChatRunMock,
@@ -188,6 +190,8 @@ const {
   useAppDataMock: vi.fn(),
   getChatSnapshotMock: vi.fn(),
   getCurrentChatSnapshotMock: vi.fn(),
+  listChatSessionsMock: vi.fn(),
+  archiveChatSessionMock: vi.fn(),
   startChatRunMock: vi.fn(),
   createNewChatSessionMock: vi.fn(),
   stopChatRunMock: vi.fn(),
@@ -238,6 +242,8 @@ vi.mock("../../../../api", () => ({
   getChatSnapshotWithResumeDiagnostics: getChatSnapshotMock,
   getCurrentChatSnapshot: getCurrentChatSnapshotMock,
   getCurrentChatSnapshotWithResumeDiagnostics: getCurrentChatSnapshotMock,
+  listChatSessions: listChatSessionsMock,
+  archiveChatSession: archiveChatSessionMock,
   startChatRun: startChatRunMock,
   createNewChatSession: createNewChatSessionMock,
   stopChatRun: stopChatRunMock,
@@ -351,6 +357,8 @@ export {
   checkFileSizeMock,
   getChatSnapshotMock,
   getCurrentChatSnapshotMock,
+  listChatSessionsMock,
+  archiveChatSessionMock,
   listOutboxRecordsMock,
   prepareAttachmentMock,
   recompressImageAttachmentMock,
@@ -623,6 +631,8 @@ export function setupChatPanelTest(): ChatPanelTestHarness {
     setWebObservabilityUserMock.mockReset();
     getChatSnapshotMock.mockReset();
     getCurrentChatSnapshotMock.mockReset();
+    listChatSessionsMock.mockReset();
+    archiveChatSessionMock.mockReset();
     startChatRunMock.mockReset();
     createNewChatSessionMock.mockReset();
     stopChatRunMock.mockReset();

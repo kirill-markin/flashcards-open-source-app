@@ -74,7 +74,7 @@ export function useOpenAiImportChat(): OpenAiImportChat {
         return;
       }
 
-      draftContext.suppressNextSessionDraftCarryover(sourceSessionId);
+      draftContext.preserveDraftOnSessionSwitch(sourceSessionId);
       const sessionId = await session.clearConversation();
       indexedDbOpenRecoveryState.throwIfFailed();
       if (sessionId === null || sessionId === sourceSessionId) {

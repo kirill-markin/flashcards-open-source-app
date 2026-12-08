@@ -67,6 +67,8 @@ export type ChatSessionController = Readonly<{
   messages: ReadonlyArray<StoredMessage>;
   runState: ChatRunState;
   isHistoryLoaded: boolean;
+  hasHistoryLoadFailed: boolean;
+  isHistorySessionSelected: boolean;
   isAssistantRunActive: boolean;
   isLiveStreamConnected: boolean;
   isStopping: boolean;
@@ -90,4 +92,12 @@ export type ChatSessionController = Readonly<{
   canStartCatalogConversation: boolean;
   startCatalogConversation: (prepareDraft: (sessionId: string) => void) => string | null;
   clearConversation: () => Promise<string | null>;
+  openHistorySession: (sessionId: string) => void;
+  retryOpenConversation: (sessionId: string) => Promise<void>;
+  canReturnToDefaultConversation: boolean;
+  returnToDefaultConversation: () => void;
+  isCurrentSessionStartPending: boolean;
+  isCurrentSessionArchiving: boolean;
+  archivedSessionIds: ReadonlySet<string>;
+  archiveConversation: (sessionId: string, prepareSwitch: (sessionId: string) => void) => Promise<boolean>;
 }>;

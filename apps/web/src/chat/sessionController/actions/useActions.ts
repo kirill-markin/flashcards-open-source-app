@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, type Dispatch } from "react";
+import { useCallback, useLayoutEffect, useMemo, useReducer, useRef, type Dispatch } from "react";
 import type { ChatFileUploadAccount } from "../../../api/endpoints/chatFileUploads";
 import { BrowserGuestSessionInvalidatedError } from "../../../api/transport/transport";
 import { usePremiumPresenter } from "../../../premium/PremiumProvider";
@@ -7,6 +7,7 @@ import {
   type IndexedDbOpenRecoveryState,
 } from "../../../appError/AppErrorContext";
 import {
+  archiveChatSession,
   bindSessionIdentitySignal,
   getCurrentChatSnapshot,
   startChatRun,
@@ -66,6 +67,25 @@ import { useRemoteSessionProvisioning } from "./useRemoteSessionProvisioning";
 
 type FreshSessionErrorPresentation = "new_chat" | "refresh" | "silent";
 
+type DefaultConversation = Readonly<{ sessionId: string | null; isOnServer: boolean }>;
+
+type ConversationNavigation = {
+  defaultConversation: DefaultConversation | null;
+  archivingSessions: Set<string>;
+  archivedSessionIds: Set<string>;
+};
+
+type ConversationVisit = Readonly<{
+  navigation: ConversationNavigation;
+  pendingStarts: Set<string>;
+  workspaceId: string | null;
+  loadOpenedConversation: ChatSessionSnapshotSync["loadOpenedConversation"];
+}>;
+
+function pendingStartKey(workspaceId: string | null, sessionId: string): string {
+  return JSON.stringify([workspaceId, sessionId]);
+}
+
 type UseChatSessionActionsParams = Readonly<{
   indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState;
   workspaceId: string | null;
@@ -86,6 +106,14 @@ type ChatSessionActions = Readonly<{
   sendMessage: (params: SendChatMessageParams) => Promise<SendChatMessageResult>;
   stopMessage: () => Promise<void>;
   clearConversation: (prepareDraft: ((sessionId: string) => void) | null) => string | null;
+  openHistorySession: (sessionId: string) => void;
+  retryOpenConversation: (sessionId: string) => Promise<void>;
+  canReturnToDefaultConversation: boolean;
+  returnToDefaultConversation: () => void;
+  isCurrentSessionStartPending: boolean;
+  isCurrentSessionArchiving: boolean;
+  archivedSessionIds: ReadonlySet<string>;
+  archiveConversation: (sessionId: string, prepareSwitch: (sessionId: string) => void) => Promise<boolean>;
   ensureRemoteSession: () => Promise<string>;
   ensureRemoteSessionForHydration: () => Promise<string>;
   ensureFreshSessionInBackground: (sessionId: string, requestSequence: number) => void;
@@ -124,10 +152,11 @@ export function useChatSessionActions(
   } = history;
   const {
     applyRecoveredSnapshot,
-    detachLiveStream,
+    getSelectedHistorySessionId,
     hasActiveLiveConnection,
     invalidatePendingSnapshotRequests,
     isDocumentVisibleRef,
+    loadOpenedConversation,
     markRunHadToolCallsFromSnapshot,
     reconcileTerminalSnapshot,
     resetSnapshotTracking,
@@ -135,7 +164,21 @@ export function useChatSessionActions(
     setKnownActiveRunId,
     setKnownLiveCursor,
     startActiveRunLiveStream,
+    switchConversation,
   } = snapshotSync;
+  const navigation = useMemo<ConversationNavigation>(() => ({
+    defaultConversation: null,
+    archivingSessions: new Set<string>(),
+    archivedSessionIds: new Set<string>(),
+  }), [accountId, workspaceId]);
+  const pendingStarts = useMemo(() => new Set<string>(), [accountId]);
+  const activeVisitRef = useRef<ConversationVisit | null>(null);
+  const [, updateNavigation] = useReducer((version: number) => version + 1, 0);
+  useLayoutEffect(() => {
+    activeVisitRef.current = { navigation, pendingStarts, workspaceId, loadOpenedConversation };
+    return () => { activeVisitRef.current = null; };
+  }, [loadOpenedConversation, navigation, pendingStarts, workspaceId]);
+
   const requestSequenceRef = useRef<number>(0);
   const attachmentUploadControllerRef = useRef<AbortController | null>(null);
   const uploadUserId = uploadAccount?.userId;
@@ -187,9 +230,10 @@ export function useChatSessionActions(
 
   const isRequestSequenceCurrent = useCallback((requestSequence: number): boolean => {
     return requestSequenceRef.current === requestSequence
+      && activeVisitRef.current?.navigation === navigation
       && currentAccountIdRef.current === accountId
       && runtimeRefs.currentWorkspaceIdRef.current === workspaceId;
-  }, [accountId, runtimeRefs, workspaceId]);
+  }, [accountId, navigation, runtimeRefs, workspaceId]);
 
   const canRecoverFromSessionIdConflict = useCallback((
     requestSequence: number,
@@ -197,6 +241,7 @@ export function useChatSessionActions(
   ): boolean => {
     if (
       workspaceId === null
+      || getSelectedHistorySessionId() !== null
       || isRequestSequenceCurrent(requestSequence) === false
       || runtimeRefs.currentSessionIdRef.current !== sourceSessionId
     ) {
@@ -205,7 +250,7 @@ export function useChatSessionActions(
 
     return runtimeRefs.messagesRef.current.length === 0
       && runtimeRefs.runStateRef.current === "idle";
-  }, [isRequestSequenceCurrent, runtimeRefs, workspaceId]);
+  }, [getSelectedHistorySessionId, isRequestSequenceCurrent, runtimeRefs, workspaceId]);
 
   const recoverFromSessionIdConflict = useCallback(async (
     requestSequence: number,
@@ -332,11 +377,12 @@ export function useChatSessionActions(
   }, [ensureFreshSession]);
 
   const ensureRemoteSession = useCallback(async (): Promise<string> => {
+    const requestSequence = getActiveRequestSequence();
     const resolution = await resolveCurrentOrNewSession(runtimeRefs.currentSessionIdRef.current);
     indexedDbOpenRecoveryState.throwIfFailed();
     if (
       resolution.provisionedResponse !== null
-      && runtimeRefs.currentWorkspaceIdRef.current === workspaceId
+      && isRequestSequenceCurrent(requestSequence)
       && runtimeRefs.currentSessionIdRef.current === null
     ) {
       runtimeRefs.serverSessionIdRef.current = resolution.provisionedResponse.sessionId;
@@ -350,7 +396,7 @@ export function useChatSessionActions(
     }
 
     return resolution.sessionId;
-  }, [dispatch, indexedDbOpenRecoveryState, resolveCurrentOrNewSession, runtimeRefs, workspaceId]);
+  }, [dispatch, getActiveRequestSequence, indexedDbOpenRecoveryState, isRequestSequenceCurrent, resolveCurrentOrNewSession, runtimeRefs]);
 
   const ensureRemoteSessionForHydration = useCallback(async (): Promise<string> => {
     const resolution = await resolveCurrentOrNewSession(runtimeRefs.currentSessionIdRef.current);
@@ -374,6 +420,8 @@ export function useChatSessionActions(
       || state.isHistoryLoaded === false
       || state.runState === "running"
       || state.isStopping
+      || (state.currentSessionId !== null && (pendingStarts.has(pendingStartKey(workspaceId, state.currentSessionId))
+        || navigation.archivingSessions.has(state.currentSessionId)))
     ) {
       return createRejectedSendResult(state.currentSessionId);
     }
@@ -412,6 +460,7 @@ export function useChatSessionActions(
 
     const requestSequence = getActiveRequestSequence();
     const sourceSessionId = runtimeRefs.currentSessionIdRef.current;
+    const historySessionId = getSelectedHistorySessionId();
     const { requiredSessionId } = sendParams;
     if (requiredSessionId !== null && sourceSessionId !== requiredSessionId) {
       dispatch({
@@ -457,6 +506,9 @@ export function useChatSessionActions(
 
       if (requiredSessionId !== null && targetSessionId !== requiredSessionId) {
         throw createChatSessionActionError(uiMessages.activeChatChanged);
+      }
+      if (historySessionId !== null && targetSessionId !== historySessionId) {
+        throw createChatSessionActionError(uiMessages.unexpectedSessionId);
       }
 
       if (preparedDraftSessionId === targetSessionId) {
@@ -563,6 +615,7 @@ export function useChatSessionActions(
     ): StartChatRunRequestBody => ({
       sessionId: requestSessionId,
       workspaceId,
+      ...(historySessionId === null ? {} : { allowNonCurrentSession: true as const }),
       clientRequestId: sendParams.clientRequestId,
       content,
       timezone,
@@ -584,9 +637,37 @@ export function useChatSessionActions(
         return null;
       }
 
-      const startRunResponse = await startChatRun(requestBody, accountId);
-      indexedDbOpenRecoveryState.throwIfFailed();
-      return startRunResponse;
+      const startKey = pendingStartKey(workspaceId, requestSessionId);
+      if (pendingStarts.has(startKey) || navigation.archivingSessions.has(requestSessionId)) {
+        return null;
+      }
+
+      pendingStarts.add(startKey);
+      updateNavigation();
+      let acceptedSnapshot: StartChatRunResponse | null = null;
+      try {
+        const startRunResponse = await startChatRun(requestBody, accountId);
+        indexedDbOpenRecoveryState.throwIfFailed();
+        if (historySessionId !== null && startRunResponse.sessionId !== historySessionId) {
+          throw createChatSessionActionError(uiMessages.unexpectedSessionId);
+        }
+        acceptedSnapshot = startRunResponse;
+        return startRunResponse;
+      } finally {
+        try {
+          const visit = activeVisitRef.current;
+          if (visit?.pendingStarts === pendingStarts && visit.workspaceId === workspaceId
+            && !isRequestSequenceCurrent(requestSequence)
+            && runtimeRefs.currentSessionIdRef.current === requestSessionId) {
+            // A snapshot taken on return might have preceded the start request's commit.
+            await visit.loadOpenedConversation(requestSessionId, acceptedSnapshot);
+          }
+        } finally {
+          pendingStarts.delete(startKey);
+          if (activeVisitRef.current?.pendingStarts === pendingStarts
+            && activeVisitRef.current.workspaceId === workspaceId) updateNavigation();
+        }
+      }
     };
 
     const showAttachmentUploadFailure = (
@@ -656,6 +737,7 @@ export function useChatSessionActions(
       }
 
       if (isChatApiError(error) && error.code === "CHAT_ACTIVE_RUN_IN_PROGRESS") {
+        if (historySessionId !== null) void loadOpenedConversation(historySessionId, null);
         dispatch({
           type: "error_shown",
           message: uiMessages.activeRunInProgress,
@@ -875,7 +957,7 @@ export function useChatSessionActions(
         return finishStaleRequest();
       }
 
-      if (isChatApiError(error) && error.statusCode === 409 && error.code === "CHAT_SESSION_NOT_CURRENT") {
+      if (historySessionId === null && isChatApiError(error) && error.statusCode === 409 && error.code === "CHAT_SESSION_NOT_CURRENT") {
         return recoverCurrentSession(sessionId);
       }
 
@@ -934,9 +1016,8 @@ export function useChatSessionActions(
       return createRejectedSendResult(state.currentSessionId);
     }
 
-    if (isRequestSequenceCurrent(requestSequence) === false) {
-      return finishStaleRequest();
-    }
+    const acceptedResult: SendChatMessageResult = { status: "accepted", accepted: true, sessionId: response.sessionId };
+    if (!isRequestSequenceCurrent(requestSequence)) return acceptedResult;
 
     invalidatePendingSnapshotRequests();
 
@@ -973,11 +1054,7 @@ export function useChatSessionActions(
       startActiveRunLiveStream(response.sessionId, response.activeRun, null);
     }
 
-    return {
-      status: "accepted",
-      accepted: true,
-      sessionId: response.sessionId,
-    };
+    return acceptedResult;
   }, [
     accountId,
     uploadAccount,
@@ -985,12 +1062,16 @@ export function useChatSessionActions(
     appendUserMessage,
     dispatch,
     getActiveRequestSequence,
+    getSelectedHistorySessionId,
     indexedDbOpenRecoveryState,
     invalidatePendingSnapshotRequests,
     isDocumentVisibleRef,
     isRemoteReady,
     isRequestSequenceCurrent,
+    loadOpenedConversation,
     markRunHadToolCallsFromSnapshot,
+    navigation,
+    pendingStarts,
     readHeldAiUsage,
     presentPremium,
     reconcileTerminalSnapshot,
@@ -1021,8 +1102,10 @@ export function useChatSessionActions(
     const requestSessionId = state.currentSessionId;
     const requestWorkspaceId = workspaceId;
     const requestActiveRunId = runtimeRefs.activeRunIdRef.current;
+    const requestSequence = getActiveRequestSequence();
     const isStopRequestSessionCurrent = (): boolean => {
       return requestWorkspaceId !== null
+        && isRequestSequenceCurrent(requestSequence)
         && runtimeRefs.currentSessionIdRef.current === requestSessionId
         && runtimeRefs.currentWorkspaceIdRef.current === requestWorkspaceId;
     };
@@ -1098,8 +1181,10 @@ export function useChatSessionActions(
     }
   }, [
     dispatch,
+    getActiveRequestSequence,
     hasActiveLiveConnection,
     indexedDbOpenRecoveryState,
+    isRequestSequenceCurrent,
     reconcileTerminalSnapshot,
     runtimeRefs.runStateRef,
     runtimeRefs.activeRunIdRef,
@@ -1113,17 +1198,59 @@ export function useChatSessionActions(
     workspaceId,
   ]);
 
+  const resetConversation = useCallback((sessionId: string | null, historySessionId: string | null): void => {
+    invalidatePendingActions();
+    switchConversation(historySessionId);
+    runtimeRefs.currentSessionIdRef.current = sessionId;
+    runtimeRefs.messagesRef.current = [];
+    runtimeRefs.runStateRef.current = "idle";
+    clearHistory();
+  }, [clearHistory, invalidatePendingActions, runtimeRefs, switchConversation]);
+
+  const openHistorySession = useCallback((sessionId: string): void => {
+    if (indexedDbOpenRecoveryState.hasFailed() || !isRemoteReady || workspaceId === null
+      || navigation.archivedSessionIds.has(sessionId)) return;
+
+    if (getSelectedHistorySessionId() === null) {
+      const currentSessionId = runtimeRefs.currentSessionIdRef.current;
+      navigation.defaultConversation = {
+        sessionId: currentSessionId,
+        isOnServer: currentSessionId !== null && (runtimeRefs.serverSessionIdRef.current === currentSessionId
+          || pendingStarts.has(pendingStartKey(workspaceId, currentSessionId))),
+      };
+    }
+
+    resetConversation(sessionId, sessionId);
+    dispatch({ type: "conversation_open_requested", sessionId });
+    void loadOpenedConversation(sessionId, null);
+  }, [dispatch, getSelectedHistorySessionId, indexedDbOpenRecoveryState, isRemoteReady, loadOpenedConversation, navigation, pendingStarts, resetConversation, runtimeRefs, workspaceId]);
+
+  const returnToDefaultConversation = useCallback((): void => {
+    const defaultConversation = navigation.defaultConversation;
+    if (defaultConversation === null || indexedDbOpenRecoveryState.hasFailed() || !isRemoteReady) return;
+
+    navigation.defaultConversation = null;
+    const sessionId = defaultConversation.sessionId ?? createClientChatSessionId();
+    resetConversation(sessionId, null);
+    if (defaultConversation.isOnServer) {
+      runtimeRefs.serverSessionIdRef.current = sessionId;
+      dispatch({ type: "conversation_open_requested", sessionId });
+      void loadOpenedConversation(sessionId, null);
+      return;
+    }
+
+    dispatch({ type: "fresh_session_requested", sessionId, chatConfig: loadStoredChatConfig() });
+    ensureFreshSession(sessionId, requestSequenceRef.current, "refresh");
+  }, [dispatch, ensureFreshSession, indexedDbOpenRecoveryState, isRemoteReady, loadOpenedConversation, navigation, resetConversation, runtimeRefs]);
+
   const clearConversation = useCallback((prepareDraft: ((sessionId: string) => void) | null): string | null => {
     if (indexedDbOpenRecoveryState.hasFailed()) {
       return null;
     }
 
+    navigation.defaultConversation = null;
     if (workspaceId === null) {
-      invalidatePendingActions();
-      detachLiveStream(null, null);
-      invalidatePendingSnapshotRequests();
-      clearHistory();
-      resetSnapshotTracking(null);
+      resetConversation(null, null);
       dispatch({ type: "workspace_cleared" });
       return null;
     }
@@ -1131,11 +1258,7 @@ export function useChatSessionActions(
     const nextSessionId = createClientChatSessionId();
     const chatConfig = loadStoredChatConfig();
     prepareDraft?.(nextSessionId);
-    invalidatePendingActions();
-    detachLiveStream(null, null);
-    invalidatePendingSnapshotRequests();
-    clearHistory();
-    resetSnapshotTracking(null);
+    resetConversation(nextSessionId, null);
     dispatch({
       type: "fresh_session_requested",
       sessionId: nextSessionId,
@@ -1144,21 +1267,61 @@ export function useChatSessionActions(
     ensureFreshSession(nextSessionId, requestSequenceRef.current, "new_chat");
     return nextSessionId;
   }, [
-    invalidatePendingActions,
-    clearHistory,
-    detachLiveStream,
     dispatch,
     ensureFreshSession,
     indexedDbOpenRecoveryState,
-    invalidatePendingSnapshotRequests,
-    resetSnapshotTracking,
+    navigation,
+    resetConversation,
     workspaceId,
   ]);
+
+  const archiveConversation = useCallback(async (
+    sessionId: string,
+    prepareSwitch: (sessionId: string) => void,
+  ): Promise<boolean> => {
+    if (workspaceId === null || !isRemoteReady || navigation.archivingSessions.has(sessionId)) return false;
+
+    navigation.archivingSessions.add(sessionId);
+    updateNavigation();
+    try {
+      try {
+        await archiveChatSession(sessionId, workspaceId, accountId);
+      } catch (error) {
+        if (!isChatApiError(error) || error.statusCode !== 404) throw error;
+      }
+
+      if (activeVisitRef.current?.navigation !== navigation || indexedDbOpenRecoveryState.hasFailed()) return false;
+      navigation.archivedSessionIds.add(sessionId);
+      if (navigation.defaultConversation?.sessionId === sessionId) {
+        navigation.defaultConversation = null;
+      }
+      if (runtimeRefs.currentSessionIdRef.current !== sessionId) return false;
+
+      prepareSwitch(sessionId);
+      if (navigation.defaultConversation !== null) {
+        returnToDefaultConversation();
+      } else {
+        clearConversation(null);
+      }
+      return true;
+    } finally {
+      navigation.archivingSessions.delete(sessionId);
+      if (activeVisitRef.current?.navigation === navigation) updateNavigation();
+    }
+  }, [accountId, clearConversation, indexedDbOpenRecoveryState, isRemoteReady, navigation, returnToDefaultConversation, runtimeRefs, workspaceId]);
 
   return {
     sendMessage,
     stopMessage,
     clearConversation,
+    openHistorySession,
+    retryOpenConversation: (sessionId) => loadOpenedConversation(sessionId, null),
+    canReturnToDefaultConversation: getSelectedHistorySessionId() !== null && navigation.defaultConversation !== null,
+    returnToDefaultConversation,
+    isCurrentSessionStartPending: state.currentSessionId !== null && pendingStarts.has(pendingStartKey(workspaceId, state.currentSessionId)),
+    isCurrentSessionArchiving: state.currentSessionId !== null && navigation.archivingSessions.has(state.currentSessionId),
+    archivedSessionIds: navigation.archivedSessionIds,
+    archiveConversation,
     ensureRemoteSession,
     ensureRemoteSessionForHydration,
     ensureFreshSessionInBackground,

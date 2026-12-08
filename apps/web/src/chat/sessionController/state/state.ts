@@ -7,6 +7,7 @@ import type { WarmStartChatSessionSnapshot } from "../lifecycle/warmStart";
 export type ChatSessionControllerState = Readonly<{
   currentSessionId: string | null;
   isHistoryLoaded: boolean;
+  hasHistoryLoadFailed: boolean;
   runState: ChatRunState;
   isStopping: boolean;
   stoppingRunId: string | null;
@@ -25,6 +26,8 @@ export type ChatSessionControllerAction =
   | Readonly<{ type: "error_shown"; message: string }>
   | Readonly<{ type: "fresh_session_ready"; sessionId: string; composerSuggestions: ReadonlyArray<ChatComposerSuggestion>; chatConfig: ChatConfig }>
   | Readonly<{ type: "fresh_session_requested"; sessionId: string; chatConfig: ChatConfig }>
+  | Readonly<{ type: "conversation_open_requested"; sessionId: string }>
+  | Readonly<{ type: "opened_conversation_load_failed" }>
   | Readonly<{ type: "live_attach_connected" }>
   | Readonly<{ type: "run_completed" }>
   | Readonly<{ type: "run_interrupted"; message: string }>
@@ -65,6 +68,7 @@ function createEmptyConversationState(
     ...state,
     currentSessionId,
     isHistoryLoaded,
+    hasHistoryLoadFailed: false,
     runState: "idle",
     isStopping: false,
     stoppingRunId: null,
@@ -89,6 +93,7 @@ export function createInitialChatSessionControllerBootstrap(
         ? initialFreshSessionId
         : initialWarmStartSnapshot.sessionId,
     isHistoryLoaded: workspaceId === null || initialWarmStartSnapshot !== null,
+    hasHistoryLoadFailed: false,
     runState: "idle",
     isStopping: false,
     stoppingRunId: null,
@@ -153,18 +158,13 @@ export function chatSessionControllerReducer(
       };
     case "fresh_session_requested":
       return {
-        ...state,
-        currentSessionId: action.sessionId,
-        isHistoryLoaded: true,
-        runState: "idle",
-        isStopping: false,
-        stoppingRunId: null,
-        pendingToolRunPostSync: false,
-        mainContentInvalidationVersion: 0,
+        ...createEmptyConversationState(state, action.sessionId, true),
         chatConfig: action.chatConfig,
-        composerSuggestions: [],
-        ...clearUiState(state),
       };
+    case "conversation_open_requested":
+      return createEmptyConversationState(state, action.sessionId, false);
+    case "opened_conversation_load_failed":
+      return { ...state, isHistoryLoaded: false, hasHistoryLoadFailed: true };
     case "live_attach_connected":
       return state.errorDialogMessage === null
         ? state
@@ -203,6 +203,7 @@ export function chatSessionControllerReducer(
       return {
         ...state,
         isHistoryLoaded: action.isHistoryLoaded,
+        hasHistoryLoadFailed: false,
       };
     case "snapshot_applied": {
       const shouldClearStaleStop = state.isStopping

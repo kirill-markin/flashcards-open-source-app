@@ -1,10 +1,11 @@
-import { createContext, useContext, useEffect, useRef, useState, type MutableRefObject, type ReactElement, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { createBrowserUuidV4 } from "../../../browserUuid";
 import { useAppData } from "../../../appData";
 import type { PendingAttachment } from "../../attachments/FileAttachment";
 import {
   areChatDraftContentsEqual,
   buildChatDraftSessionKey,
+  clearStoredChatDraftForSessionIfUnchanged,
   createChatDraftContent,
   loadChatDraftWorkspaceState,
   readStoredChatDraftForSession,
@@ -57,6 +58,10 @@ type ChatDraftContextValue = Readonly<{
   replaceComposerSendPhase: (nextSendPhase: ChatComposerSendPhase) => void;
   requestComposerFocus: () => void;
   suppressNextSessionDraftCarryover: (sourceSessionId: string | null) => void;
+  preserveDraftOnSessionSwitch: (sourceSessionId: string | null) => void;
+  clearSentDraftIfUnchanged: (
+    sessionId: string | null, expectedDraft: ChatDraftContent, expectedUpdatedAt: number | null,
+  ) => void;
   clearDraft: () => void;
   clearDraftForSession: (sessionId: string | null) => void;
 }>;
@@ -95,21 +100,29 @@ export function ChatDraftProvider(props: Props): ReactElement {
   const { children } = props;
   const appData = useAppData();
   const activeWorkspaceId = appData.activeWorkspace?.workspaceId ?? null;
+  const accountId = appData.session?.canonicalAccountId ?? appData.session?.userId ?? null;
+  const accountScope = useMemo(() => ({ accountId }), [accountId]);
+  const draftScopeRef = useRef({ accountScope, workspaceId: activeWorkspaceId });
+  useLayoutEffect(() => {
+    draftScopeRef.current = { accountScope, workspaceId: activeWorkspaceId };
+  }, [accountScope, activeWorkspaceId]);
   const session = useOptionalChatSession();
   const activeSessionId = session?.currentSessionId ?? null;
+  const isHistorySessionSelected = session?.isHistorySessionSelected === true;
   const [draftsBySessionId, setDraftsBySessionId] = useState<Record<string, StoredChatDraft>>(() =>
     loadChatDraftWorkspaceState(activeWorkspaceId));
   const draftsBySessionIdRef = useRef<Readonly<Record<string, StoredChatDraft>>>(draftsBySessionId);
-  const importDraft = useSessionBoundImportDraft(activeWorkspaceId, activeSessionId);
+  const importDraft = useSessionBoundImportDraft(accountId, activeWorkspaceId, activeSessionId);
   const isHistoryLoaded = session?.isHistoryLoaded === true;
   const [transientDraft, setTransientDraft] = useState<TransientChatDraft | null>(null);
+  const activeTransientDraft = isHistorySessionSelected ? null : transientDraft;
   const [composerSendPhase, setComposerSendPhase] = useState<ChatComposerSendPhase>("idle");
   const [focusComposerRequestVersion, setFocusComposerRequestVersion] = useState<number>(0);
   const previousDraftTargetRef = useRef<DraftTarget>({
     workspaceId: activeWorkspaceId,
     sessionId: activeSessionId,
   });
-  const suppressedDraftCarryoverRef = useRef<DraftTarget | null>(null);
+  const suppressedDraftCarryoverRef = useRef<(DraftTarget & { reason: "reset" | "navigate" }) | null>(null);
 
   useEffect(() => {
     const nextDraftsBySessionId = loadChatDraftWorkspaceState(activeWorkspaceId);
@@ -139,30 +152,29 @@ export function ChatDraftProvider(props: Props): ReactElement {
   }, [activeWorkspaceId]);
 
   useEffect(() => {
-    if (activeWorkspaceId === null || activeSessionId === null || transientDraft === null) {
+    if (activeWorkspaceId === null || activeSessionId === null || activeTransientDraft === null) {
       return;
     }
 
-    if (transientDraft.workspaceId !== activeWorkspaceId) {
+    if (activeTransientDraft.workspaceId !== activeWorkspaceId) {
       return;
     }
 
     const nextDraftsBySessionId = replaceChatDraftForSession(
       draftsBySessionIdRef.current,
       activeSessionId,
-      transientDraft.draft,
+      activeTransientDraft.draft,
     );
     draftsBySessionIdRef.current = nextDraftsBySessionId;
     storeChatDraftWorkspaceState(activeWorkspaceId, nextDraftsBySessionId);
     setDraftsBySessionId(nextDraftsBySessionId);
     setTransientDraft(null);
-  }, [activeSessionId, activeWorkspaceId, transientDraft]);
+  }, [activeSessionId, activeWorkspaceId, activeTransientDraft]);
 
   useEffect(() => {
     const previousDraftTarget = previousDraftTargetRef.current;
 
     if (previousDraftTarget.workspaceId !== activeWorkspaceId) {
-      importDraft.discardOutsideWorkspace();
       previousDraftTargetRef.current = {
         workspaceId: activeWorkspaceId,
         sessionId: activeSessionId,
@@ -172,8 +184,10 @@ export function ChatDraftProvider(props: Props): ReactElement {
     }
 
     if (previousDraftTarget.sessionId !== activeSessionId) {
-      if (consumeSuppressedDraftCarryover(suppressedDraftCarryoverRef, previousDraftTarget)) {
-        importDraft.discardAfterSuppressedCarryover(previousDraftTarget.sessionId);
+      const suppression = suppressedDraftCarryoverRef.current;
+      suppressedDraftCarryoverRef.current = null;
+      if (suppression?.workspaceId === previousDraftTarget.workspaceId && suppression.sessionId === previousDraftTarget.sessionId) {
+        if (suppression.reason === "reset") importDraft.discardAfterSuppressedCarryover(previousDraftTarget.sessionId);
       } else if (activeWorkspaceId !== null && activeSessionId !== null) {
         carryDraftToSession(previousDraftTarget.sessionId, activeSessionId);
       }
@@ -189,11 +203,11 @@ export function ChatDraftProvider(props: Props): ReactElement {
     }
   }, [activeSessionId, activeWorkspaceId, isHistoryLoaded, transientDraft]);
 
-  const draft = getActiveDraft(activeWorkspaceId, activeSessionId, draftsBySessionId, transientDraft, importDraft.activeDraft);
+  const draft = getActiveDraft(activeWorkspaceId, activeSessionId, draftsBySessionId, activeTransientDraft, importDraft.activeDraft);
 
   function readActiveDraft(): ChatDraft {
     const activeDraft = getActiveDraft(activeWorkspaceId, activeSessionId, draftsBySessionIdRef.current,
-      transientDraft, importDraft.activeDraft);
+      activeTransientDraft, importDraft.activeDraft);
     const previousTarget = previousDraftTargetRef.current;
     if (hasChatDraftContent(activeDraft.inputText, activeDraft.pendingAttachments)
       || previousTarget.workspaceId !== activeWorkspaceId || previousTarget.sessionId === activeSessionId
@@ -258,7 +272,7 @@ export function ChatDraftProvider(props: Props): ReactElement {
       return;
     }
 
-    if (transientDraft !== null && transientDraft.workspaceId === activeWorkspaceId) {
+    if (activeTransientDraft !== null && activeTransientDraft.workspaceId === activeWorkspaceId) {
       setTransientDraft(null);
     }
 
@@ -375,6 +389,34 @@ export function ChatDraftProvider(props: Props): ReactElement {
     return targetDraft?.updatedAt ?? null;
   }
 
+  function clearSentDraftIfUnchanged(
+    sessionId: string | null,
+    expectedDraft: ChatDraftContent,
+    expectedUpdatedAt: number | null,
+  ): void {
+    const scope = draftScopeRef.current;
+    if (scope.accountScope !== accountScope) return;
+
+    if (scope.workspaceId === activeWorkspaceId) {
+      if (sessionId === null) {
+        setTransientDraft((current) => current?.workspaceId === activeWorkspaceId
+          && areChatDraftContentsEqual(current.draft, expectedDraft) ? null : current);
+      } else {
+        const memoryDraft = readStoredChatDraftForSession(draftsBySessionIdRef.current, sessionId);
+        if (memoryDraft !== null && memoryDraft.updatedAt === expectedUpdatedAt
+          && areChatDraftContentsEqual(memoryDraft, expectedDraft)) {
+          const nextDrafts = replaceChatDraftForSession(
+            draftsBySessionIdRef.current, sessionId, createChatDraftContent("", []),
+          );
+          draftsBySessionIdRef.current = nextDrafts;
+          setDraftsBySessionId(nextDrafts);
+        }
+      }
+    }
+
+    clearStoredChatDraftForSessionIfUnchanged(activeWorkspaceId, sessionId, expectedDraft, expectedUpdatedAt);
+  }
+
   function clearDraftForSession(sessionId: string | null): void {
     if (sessionId === null) {
       setTransientDraft(null);
@@ -427,7 +469,17 @@ export function ChatDraftProvider(props: Props): ReactElement {
     suppressedDraftCarryoverRef.current = {
       workspaceId: activeWorkspaceId,
       sessionId: sourceSessionId,
+      reason: "reset",
     };
+  }
+
+  function preserveDraftOnSessionSwitch(sourceSessionId: string | null): void {
+    suppressedDraftCarryoverRef.current = {
+      workspaceId: activeWorkspaceId,
+      sessionId: sourceSessionId,
+      reason: "navigate",
+    };
+    importDraft.pauseForNavigation(sourceSessionId);
   }
 
   return (
@@ -454,6 +506,8 @@ export function ChatDraftProvider(props: Props): ReactElement {
         replaceComposerSendPhase,
         requestComposerFocus,
         suppressNextSessionDraftCarryover,
+        preserveDraftOnSessionSwitch,
+        clearSentDraftIfUnchanged,
         clearDraft,
         clearDraftForSession,
       }}
@@ -522,20 +576,6 @@ function getActiveDraft(
   }
 
   return createEmptyChatDraft(workspaceId);
-}
-
-function consumeSuppressedDraftCarryover(
-  suppressedDraftCarryoverRef: MutableRefObject<DraftTarget | null>,
-  previousDraftTarget: DraftTarget,
-): boolean {
-  const suppressedDraftCarryover = suppressedDraftCarryoverRef.current;
-  if (suppressedDraftCarryover === null) {
-    return false;
-  }
-
-  suppressedDraftCarryoverRef.current = null;
-  return suppressedDraftCarryover.workspaceId === previousDraftTarget.workspaceId
-    && suppressedDraftCarryover.sessionId === previousDraftTarget.sessionId;
 }
 
 function readDraftContentForCarryover(

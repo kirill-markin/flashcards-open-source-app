@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ApiError,
-  archiveChatSession,
   listChatSessions,
   renameChatSession,
 } from "../../api";
@@ -15,24 +14,18 @@ import {
   type LoadMoreState,
   type RowAction,
 } from "./ChatHistoryList";
-import { ChatHistoryReader } from "./ChatHistoryReader";
 import { isChatUnavailableError, type ReportHistoryError } from "./chatHistoryShared";
 
 const SEARCH_DEBOUNCE_MS = 300;
 const archiveActiveRunErrorCode = "CHAT_SESSION_ARCHIVE_ACTIVE_RUN";
 
-type HistoryView =
-  | Readonly<{ kind: "list" }>
-  | Readonly<{ kind: "reading"; summary: ChatSessionHistorySummary }>;
-
 export type ChatHistoryPanelProps = Readonly<{
   workspaceId: string;
-  accountId: string | null;
   currentSessionId: string | null;
   isCurrentChatArchiveDisabled: boolean;
-  onCurrentChatArchived: () => void;
-  onMessageTechnicalError: (error: unknown) => boolean;
-  canStartMessageAction: () => boolean;
+  archivedSessionIds: ReadonlySet<string>;
+  onArchive: (sessionId: string) => Promise<boolean>;
+  onOpen: (sessionId: string) => void;
   onClose: () => void;
 }>;
 
@@ -66,19 +59,17 @@ function withoutEntry<Value>(
 export function ChatHistoryPanel(props: ChatHistoryPanelProps): React.JSX.Element {
   const {
     workspaceId,
-    accountId,
     currentSessionId,
     isCurrentChatArchiveDisabled,
-    onCurrentChatArchived,
-    onMessageTechnicalError,
-    canStartMessageAction,
+    archivedSessionIds,
+    onArchive,
+    onOpen,
     onClose,
   } = props;
   const appData = useAppData();
   const { t } = useI18n();
   const userId = appData.session?.userId ?? null;
   const installationId = appData.cloudSettings?.installationId ?? null;
-  const [view, setView] = useState<HistoryView>({ kind: "list" });
   const [searchQuery, setSearchQuery] = useState("");
   const [searchText, setSearchText] = useState<string | null>(null);
   const [listState, setListState] = useState<ListState>({ status: "loading" });
@@ -89,6 +80,12 @@ export function ChatHistoryPanel(props: ChatHistoryPanelProps): React.JSX.Elemen
   const [listNotice, setListNotice] = useState<string | null>(null);
   // The signal of the first-page request that produced the visible list; aborted when it is replaced.
   const listSignalRef = useRef<AbortSignal | null>(null);
+  const isMountedRef = useRef(false);
+
+  useLayoutEffect(() => {
+    isMountedRef.current = true;
+    return () => { isMountedRef.current = false; };
+  }, []);
 
   const reportHistoryError = useCallback<ReportHistoryError>((error, operation, sessionId) => {
     captureAppOperationError(error, {
@@ -208,75 +205,46 @@ export function ChatHistoryPanel(props: ChatHistoryPanelProps): React.JSX.Elemen
   }
 
   async function handleArchive(summary: ChatSessionHistorySummary): Promise<void> {
-    const isCurrent = summary.sessionId === currentSessionId;
     setRowErrors((current) => withoutEntry(current, summary.sessionId));
     setRowActions((current) => withEntry(current, summary.sessionId, "archiving"));
     try {
-      await archiveChatSession(summary.sessionId, workspaceId);
+      const wasCurrent = await onArchive(summary.sessionId);
+      if (isMountedRef.current && wasCurrent) onClose();
     } catch (error) {
-      // A 404 means the chat is already archived, which is the outcome this action wants.
-      if (isChatUnavailableError(error) === false) {
-        setRowActions((current) => withoutEntry(current, summary.sessionId));
-        const isActiveRun = isArchiveActiveRunError(error);
-        if (isActiveRun === false) {
-          reportHistoryError(error, "chat_history_archive", summary.sessionId);
-        }
+      const isActiveRun = isArchiveActiveRunError(error);
+      if (!isActiveRun) reportHistoryError(error, "chat_history_archive", summary.sessionId);
+      if (isMountedRef.current) {
         setRowErrors((current) => withEntry(
           current,
           summary.sessionId,
           isActiveRun ? t("chatPanel.history.archiveActiveRunError") : t("chatPanel.history.archiveError"),
         ));
-        return;
       }
-    }
-
-    setRowActions((current) => withoutEntry(current, summary.sessionId));
-    removeSession(summary.sessionId);
-    if (isCurrent) {
-      onCurrentChatArchived();
+    } finally {
+      if (isMountedRef.current) setRowActions((current) => withoutEntry(current, summary.sessionId));
     }
   }
 
-  // The list stays mounted while reading so Back returns to the same scroll position and row state.
   return (
-    <>
-      <ChatHistoryList
-        hidden={view.kind === "reading"}
-        listState={listState}
-        loadMoreState={loadMoreState}
-        currentSessionId={currentSessionId}
-        isCurrentChatArchiveDisabled={isCurrentChatArchiveDisabled}
-        searchQuery={searchQuery}
-        isSearchActive={searchText !== null}
-        onSearchQueryChange={setSearchQuery}
-        rowActions={rowActions}
-        rowErrors={rowErrors}
-        listNotice={listNotice}
-        onRename={(summary, title) => void handleRename(summary, title)}
-        onArchive={(summary) => void handleArchive(summary)}
-        onOpen={(summary) => {
-          if (summary.sessionId === currentSessionId) {
-            onClose();
-            return;
-          }
-          setView({ kind: "reading", summary });
-        }}
-        onRetry={() => setListReloadVersion((version) => version + 1)}
-        onLoadMore={() => void handleLoadMore()}
-        onClose={onClose}
-      />
-      {view.kind === "reading" ? (
-        <ChatHistoryReader
-          workspaceId={workspaceId}
-          accountId={accountId}
-          summary={view.summary}
-          reportHistoryError={reportHistoryError}
-          onMessageTechnicalError={onMessageTechnicalError}
-          canStartMessageAction={canStartMessageAction}
-          onUnavailable={removeUnavailableSession}
-          onBack={() => setView({ kind: "list" })}
-        />
-      ) : null}
-    </>
+    <ChatHistoryList
+      listState={listState.status === "loaded" && archivedSessionIds.size > 0
+        ? { ...listState, sessions: listState.sessions.filter(({ sessionId }) => !archivedSessionIds.has(sessionId)) }
+        : listState}
+      loadMoreState={loadMoreState}
+      currentSessionId={currentSessionId}
+      isCurrentChatArchiveDisabled={isCurrentChatArchiveDisabled}
+      searchQuery={searchQuery}
+      isSearchActive={searchText !== null}
+      onSearchQueryChange={setSearchQuery}
+      rowActions={rowActions}
+      rowErrors={rowErrors}
+      listNotice={listNotice}
+      onRename={(summary, title) => void handleRename(summary, title)}
+      onArchive={(summary) => void handleArchive(summary)}
+      onOpen={(summary) => onOpen(summary.sessionId)}
+      onRetry={() => setListReloadVersion((version) => version + 1)}
+      onLoadMore={() => void handleLoadMore()}
+      onClose={onClose}
+    />
   );
 }

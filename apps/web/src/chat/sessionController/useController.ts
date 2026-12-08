@@ -164,6 +164,7 @@ export function useChatSessionController(
       indexedDbOpenRecoveryState.hasFailed()
       || workspaceId === null
       || state.currentSessionId === null
+      || snapshotSync.getSelectedHistorySessionId() !== null
       || state.currentSessionId !== snapshotSync.runtimeRefs.currentSessionIdRef.current
       || state.isHistoryLoaded === false
     ) {
@@ -270,6 +271,8 @@ export function useChatSessionController(
     messages: history.messages,
     runState: state.runState,
     isHistoryLoaded: state.isHistoryLoaded,
+    hasHistoryLoadFailed: state.hasHistoryLoadFailed,
+    isHistorySessionSelected: snapshotSync.getSelectedHistorySessionId() !== null,
     isAssistantRunActive: selectIsAssistantRunActive(state),
     isLiveStreamConnected: snapshotSync.isLiveStreamConnected,
     isStopping: state.isStopping,
@@ -292,5 +295,13 @@ export function useChatSessionController(
     canStartCatalogConversation,
     startCatalogConversation,
     clearConversation,
+    openHistorySession: actions.openHistorySession,
+    retryOpenConversation: actions.retryOpenConversation,
+    canReturnToDefaultConversation: actions.canReturnToDefaultConversation,
+    returnToDefaultConversation: actions.returnToDefaultConversation,
+    isCurrentSessionStartPending: actions.isCurrentSessionStartPending,
+    isCurrentSessionArchiving: actions.isCurrentSessionArchiving,
+    archivedSessionIds: actions.archivedSessionIds,
+    archiveConversation: actions.archiveConversation,
   };
 }
