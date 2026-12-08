@@ -387,6 +387,7 @@ h2 {
 /* Keep the absolutely positioned unavailable labels within the scrollable area. */
 .funnel-dropoff-scroll {
   position: relative;
+  container-type: inline-size;
   margin: 0 12px 16px;
   overflow-x: auto;
 }
@@ -404,6 +405,7 @@ h2 {
 }
 
 .funnel-dropoff-table caption {
+  max-inline-size: 100cqi;
   padding: 8px;
   font-weight: 700;
   text-align: left;
@@ -421,6 +423,10 @@ h2 {
   min-width: 6rem;
   color: var(--muted);
   vertical-align: bottom;
+}
+
+.funnel-dropoff-table td {
+  white-space: nowrap;
 }
 
 .funnel-dropoff-table th:first-child {

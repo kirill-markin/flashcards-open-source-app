@@ -1,7 +1,17 @@
 import type { JSX } from "react";
 import type { FunnelStepGroupBars } from "./funnelStepsRenderer";
 
-const dropoffFormatter = new Intl.NumberFormat("en-US", { style: "percent", maximumSignificantDigits: 3 });
+const conversionFormatter = new Intl.NumberFormat("en-US", { style: "percent", maximumSignificantDigits: 3 });
+const countFormatter = new Intl.NumberFormat("en-US");
+
+function formatConversion(count: number, previousCount: number): string {
+  const label = conversionFormatter.format(count / previousCount);
+  if (label === "100%" && count !== previousCount) {
+    return count < previousCount ? "<100%" : ">100%";
+  }
+
+  return label;
+}
 
 export function FunnelDropoffHeatmap(props: Readonly<{
   chartTitle: string;
@@ -16,19 +26,26 @@ export function FunnelDropoffHeatmap(props: Readonly<{
     <div
       className="funnel-dropoff-scroll"
       role="region"
-      aria-label={`${props.chartTitle} drop-off from previous step`}
+      aria-label={`${props.chartTitle} step conversion and people reached`}
       tabIndex={0}
     >
       <table className="funnel-dropoff-table" data-testid="funnel-dropoff-heatmap">
-        <caption>Drop-off from previous step</caption>
+        <caption>Percent of previous step, with people reached in parentheses. Stronger shading shows more drop-off.</caption>
         <thead>
           <tr>
             <th scope="col">Group</th>
-            {steps.slice(1).map((step, index) => (
-              <th key={step.label} scope="col" aria-label={`${steps[index].label} to ${step.label}`}>
-                {step.label}
-              </th>
-            ))}
+            {steps.map((step, index) => {
+              const previousStep = steps[index - 1];
+              return (
+                <th
+                  key={step.label}
+                  scope="col"
+                  aria-label={previousStep === undefined ? `${step.label}, cohort start` : `${previousStep.label} to ${step.label}`}
+                >
+                  {step.label}
+                </th>
+              );
+            })}
           </tr>
         </thead>
         <tbody>
@@ -45,22 +62,26 @@ export function FunnelDropoffHeatmap(props: Readonly<{
                     </span>
                   </span>
                 </th>
-                {group.steps.slice(1).map((step, index) => {
-                  const previousCount = group.steps[index].count;
-                  if (previousCount === 0) {
-                    return (
-                      <td key={step.label} className="funnel-dropoff-unavailable">
-                        <span aria-hidden="true">—</span><span className="visually-hidden">Unavailable</span>
-                      </td>
-                    );
-                  }
-
-                  const dropoff = (previousCount - step.count) / previousCount;
-                  const tint = Math.max(0, dropoff) * 50;
-                  const label = dropoffFormatter.format(dropoff);
+                {group.steps.map((step, index) => {
+                  const previousStep = group.steps[index - 1];
+                  const previousCount = previousStep?.count ?? step.count;
+                  const countLabel = countFormatter.format(step.count);
+                  const stepCountDetail = `${step.label}: ${countLabel}`;
+                  const title = previousStep === undefined
+                    ? stepCountDetail
+                    : `${stepCountDetail}\n${previousStep.label}: ${countFormatter.format(previousCount)}`;
+                  const hasConversion = previousCount > 0;
+                  const tint = hasConversion ? Math.max(0, (previousCount - step.count) / previousCount) * 50 : 0;
                   return (
-                    <td key={step.label} style={{ backgroundColor: `color-mix(in srgb, var(--accent) ${tint}%, var(--panel))` }}>
-                      {label === "100%" && step.count > 0 ? ">99.9%" : label}
+                    <td
+                      key={step.label}
+                      className={hasConversion ? undefined : "funnel-dropoff-unavailable"}
+                      style={tint > 0 ? { backgroundColor: `color-mix(in srgb, var(--accent) ${tint}%, var(--panel))` } : undefined}
+                      title={title}
+                    >
+                      {hasConversion ? formatConversion(step.count, previousCount) : (
+                        <><span aria-hidden="true">—</span><span className="visually-hidden">Conversion unavailable</span></>
+                      )} ({countLabel})
                     </td>
                   );
                 })}
