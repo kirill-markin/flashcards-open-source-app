@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   reviewPromptConfig,
   type ReviewPromptSettings,
@@ -11,21 +11,26 @@ import {
   trackScreenViewedOnDismiss,
 } from "../../analytics";
 import {
-  loadFeedbackState,
+  cancelFeedbackPromptClaim,
+  claimMobileAppPromo,
   loadReviewPlatformSummary,
   recordFeedbackPromptEvent,
+  releaseMobileAppPromoClaim,
   submitFeedback,
+  type FeedbackPromptAccount,
 } from "../../api";
+import {
+  getCachedSessionAccountId,
+  getCachedSessionAuthKind,
+  readBrowserGuestVerificationGeneration,
+} from "../../api/transport/transport";
 import {
   markIndexedDbOpenRecoveryFailureAndCheckActive,
   type IndexedDbOpenRecoveryState,
 } from "../../appError/AppErrorContext";
 import { readPendingGuestConversion } from "../../appData/session/guest/browserGuestStorage";
 import { webReviewMobilePromptStoreLinks } from "../../appPlatformLinks";
-import {
-  isAutomaticFeedbackPromptEligible,
-  shouldRequestAutomaticFeedbackState,
-} from "../../feedback/automaticFeedbackPrompt";
+import { isAutomaticFeedbackPromptEligible } from "../../feedback/automaticFeedbackPrompt";
 import type { FeedbackDialogProps } from "../../feedback/FeedbackDialog";
 import {
   buildFeedbackPromptEventRequest,
@@ -37,14 +42,11 @@ import { type Locale, useI18n } from "../../i18n";
 import {
   buildFeedbackPromptIdentityKey,
   loadFeedbackPromptState,
-  restoreAutomaticFeedbackPromptShownIfCurrent,
   storeAutomaticFeedbackPromptShownAt,
   storeFeedbackSubmittedAt,
   storeFetchedFeedbackState,
-  type FeedbackPromptState,
 } from "../../localDb/feedback/feedback";
 import {
-  clearMobileAppPromotionPromptShownIfCurrent,
   loadMobileAppPromotionState,
   storeKnownMobileReviewEvent,
   storeMobileAppPromotionPromptShown,
@@ -58,7 +60,7 @@ import {
   type ReviewPaywallPromptId,
 } from "../../premium/reviewPaywall/schedule";
 import { captureAppOperationError } from "../../observability/appOperationObservation";
-import type { FeedbackPromptEventType, FeedbackSubmissionRequest, ReviewPlatformSummary } from "../../types";
+import type { FeedbackPromptEventRequest, FeedbackSubmissionRequest, ReviewPlatformSummary } from "../../types";
 import type { GuestSignInAfterReviewPromptProps } from "./guest/GuestSignInAfterReviewPrompt";
 import {
   loadGuestSignInAfterReviewLastShownAt,
@@ -71,6 +73,10 @@ import {
   shouldShowReviewHardReminder,
 } from "./hardReminder/reviewHardReminder";
 import { evaluateMobileAppPromotionEligibility } from "./mobileAppPromo/mobileAppPromotionEligibility";
+import {
+  isGuestMobileAppPromotionCoolingDown,
+  recordGuestMobileAppPromotionShown,
+} from "./mobileAppPromo/guestMobileAppPromotionCooldown";
 import type { MobileAppPromotionDialogProps } from "./mobileAppPromo/MobileAppPromotionDialog";
 import { loadReviewPromptCounters } from "./prompts/reviewPromptCounters";
 import {
@@ -96,10 +102,20 @@ type PostReviewPromptUiState = Readonly<{
 }>;
 
 type PostReviewPromptContext = Readonly<{
+  accountId: string | null;
   generation: number;
   identityKey: string;
+  isGuest: boolean;
   isMounted: boolean;
+  isSessionVerified: boolean;
   workspaceId: string | null;
+}>;
+
+type AutomaticFeedbackPresentation = Readonly<{
+  account: FeedbackPromptAccount;
+  claim: FeedbackPromptEventRequest;
+  cancel: () => void;
+  context: PostReviewPromptContext;
 }>;
 
 // `skipped` moves on to the next prompt in the config order; `opened` and `cancelled` end the walk.
@@ -112,7 +128,13 @@ type MobileAppPromotionInFlightCheck = Readonly<{
   promise: Promise<ReviewPromptDecision>;
 }>;
 
+type MobileAppPromotionPresentation = Readonly<{
+  context: PostReviewPromptContext;
+  finish: (shownAt: string | null) => void;
+}>;
+
 export type UsePostReviewPromptsParams = Readonly<{
+  accountId: string | null;
   indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState;
   installationId: string | null;
   isEditorPresented: boolean;
@@ -145,6 +167,7 @@ export type UsePostReviewPromptsResult = Readonly<{
 
 export function usePostReviewPrompts(params: UsePostReviewPromptsParams): UsePostReviewPromptsResult {
   const {
+    accountId,
     indexedDbOpenRecoveryState,
     installationId,
     isEditorPresented,
@@ -163,11 +186,17 @@ export function usePostReviewPrompts(params: UsePostReviewPromptsParams): UsePos
   } = params;
   const { t } = useI18n();
   const reviewPaywall = useReviewPaywallPresenter();
-  const [isFeedbackDialogOpen, setIsFeedbackDialogOpen] = useState<boolean>(false);
+  const [feedbackPresentation, setFeedbackPresentation] = useState<AutomaticFeedbackPresentation | null>(null);
+  const pendingFeedbackPresentationRef = useRef<AutomaticFeedbackPresentation | null>(null);
+  const feedbackSessionRef = useRef({ accountId, userId, isGuest, isSessionVerified });
+  const isFeedbackDialogOpen = feedbackPresentation !== null;
   const [feedbackMessage, setFeedbackMessage] = useState<string>("");
   const [feedbackErrorMessage, setFeedbackErrorMessage] = useState<string>("");
   const [isFeedbackSubmitting, setIsFeedbackSubmitting] = useState<boolean>(false);
-  const [isMobileAppPromotionDialogOpen, setIsMobileAppPromotionDialogOpen] = useState<boolean>(false);
+  const [mobileAppPromotionPresentation, setMobileAppPromotionPresentation] = useState<MobileAppPromotionPresentation | null>(null);
+  const pendingMobileAppPromotionRef = useRef<MobileAppPromotionPresentation | null>(null);
+  const mobileAppPromotionDialogRef = useRef<HTMLElement | null>(null);
+  const isMobileAppPromotionDialogOpen = mobileAppPromotionPresentation !== null;
   const [isHardReminderVisible, setIsHardReminderVisible] = useState<boolean>(false);
   const [isGuestSignInPromptOpen, setIsGuestSignInPromptOpen] = useState<boolean>(false);
   // The prompt asks a verified guest to sign in; it hides once the person is no longer one.
@@ -189,9 +218,12 @@ export function usePostReviewPrompts(params: UsePostReviewPromptsParams): UsePos
     isTextSelectionDialogOpen: false,
   });
   const promptContextRef = useRef<PostReviewPromptContext>({
+    accountId,
     generation: 0,
     identityKey: "",
-    isMounted: true,
+    isGuest,
+    isMounted: false,
+    isSessionVerified,
     workspaceId: null,
   });
   const mobileAppPromotionCheckInFlightRef = useRef<MobileAppPromotionInFlightCheck | null>(null);
@@ -202,6 +234,7 @@ export function usePostReviewPrompts(params: UsePostReviewPromptsParams): UsePos
     linkedUserId,
   });
 
+  feedbackSessionRef.current = { accountId, userId, isGuest, isSessionVerified };
   promptUiStateRef.current = {
     isEditorPresented,
     isFeedbackDialogOpen,
@@ -214,17 +247,24 @@ export function usePostReviewPrompts(params: UsePostReviewPromptsParams): UsePos
     isTextSelectionDialogOpen,
   };
 
-  const isUiBlocked = isReviewPromptUiBlocked();
+  // Each presenting prompt retains its review opportunity while it confirms its own dialog.
+  const isUiBlocked = isOtherReviewPromptUiBlocked();
   const currentPromptContext = promptContextRef.current;
   if (
     currentPromptContext.workspaceId !== workspaceId
     || currentPromptContext.identityKey !== feedbackPromptIdentityKey
+    || currentPromptContext.isGuest !== isGuest
+    || currentPromptContext.isSessionVerified !== isSessionVerified
+    || currentPromptContext.accountId !== accountId
     || (isUiBlocked && !wasUiBlockedRef.current)
   ) {
     promptContextRef.current = {
+      ...currentPromptContext,
+      accountId,
       generation: currentPromptContext.generation + 1,
       identityKey: feedbackPromptIdentityKey,
-      isMounted: true,
+      isGuest,
+      isSessionVerified,
       workspaceId,
     };
   }
@@ -255,7 +295,9 @@ export function usePostReviewPrompts(params: UsePostReviewPromptsParams): UsePos
     operation:
       | "mobile_app_promo_state_load"
       | "mobile_app_promo_status_load"
-      | "mobile_app_promo_state_save",
+      | "mobile_app_promo_state_save"
+      | "mobile_app_promo_claim"
+      | "mobile_app_promo_claim_release",
     entityId: string | null,
   ): void {
     captureAppOperationError(error, {
@@ -284,12 +326,16 @@ export function usePostReviewPrompts(params: UsePostReviewPromptsParams): UsePos
   }
 
   function isReviewPromptUiBlocked(): boolean {
+    return promptUiStateRef.current.isFeedbackDialogOpen
+      || promptUiStateRef.current.isMobileAppPromotionDialogOpen
+      || isOtherReviewPromptUiBlocked();
+  }
+
+  function isOtherReviewPromptUiBlocked(): boolean {
     const uiState = promptUiStateRef.current;
     return uiState.isEditorPresented
-      || uiState.isFeedbackDialogOpen
       || uiState.isGuestSignInPromptVisible
       || uiState.isHardReminderVisible
-      || uiState.isMobileAppPromotionDialogOpen
       || uiState.isReviewFilterMenuOpen
       || uiState.isReviewMoreActionsMenuOpen
       || uiState.isTagFilterDialogOpen
@@ -314,126 +360,186 @@ export function usePostReviewPrompts(params: UsePostReviewPromptsParams): UsePos
       && leftContext.identityKey === rightContext.identityKey;
   }
 
+  function isMobileAppPromotionContextCurrent(context: PostReviewPromptContext): boolean {
+    return document.visibilityState === "visible" && isPromptContextCurrent(context);
+  }
+
   function buildSkippedMobileAppPromotionDecision(
     promptContext: PostReviewPromptContext,
   ): ReviewPromptDecision {
-    return isPromptContextCurrent(promptContext)
+    return isMobileAppPromotionContextCurrent(promptContext)
       ? { kind: "skipped" }
       : { kind: "cancelled" };
   }
 
-  async function postAutomaticFeedbackPromptEvent(eventType: FeedbackPromptEventType): Promise<void> {
+  async function postAutomaticFeedbackPromptEvent(
+    request: FeedbackPromptEventRequest,
+    presentation: AutomaticFeedbackPresentation,
+  ): Promise<void> {
     try {
       indexedDbOpenRecoveryState.throwIfFailed();
-      const now = new Date();
-      const feedbackState = await recordFeedbackPromptEvent(buildFeedbackPromptEventRequest({
-        workspaceId,
-        locale,
-        eventType,
-        now,
-      }));
+      const feedbackState = await recordFeedbackPromptEvent(request, presentation.account, indexedDbOpenRecoveryState.signal);
       indexedDbOpenRecoveryState.throwIfFailed();
       await storeFetchedFeedbackState({
-        identityKey: feedbackPromptIdentityKey,
+        identityKey: presentation.context.identityKey,
         feedbackState,
-        fetchedAt: now.toISOString(),
+        fetchedAt: request.createdAtClient,
       }, indexedDbOpenRecoveryState.throwIfFailed);
       indexedDbOpenRecoveryState.throwIfFailed();
     } catch (error) {
       if (markIndexedDbOpenRecoveryFailure(error)) {
         return;
       }
-      captureFeedbackOperationError(error, "feedback_prompt_event", eventType);
+      captureFeedbackOperationError(error, "feedback_prompt_event", request.eventType);
     }
+  }
+
+  function canPresentAutomaticFeedback(context: PostReviewPromptContext, account: FeedbackPromptAccount): boolean {
+    const currentSession = feedbackSessionRef.current;
+    return document.visibilityState === "visible"
+      && document.querySelector(".app-error-dialog[aria-modal='true']") === null
+      && currentSession.isSessionVerified
+      && currentSession.userId === account.userId
+      && currentSession.accountId === account.accountId
+      && currentSession.isGuest === (account.auth.kind === "guest")
+      && getCachedSessionAccountId() === account.accountId
+      && getCachedSessionAuthKind() === account.auth.kind
+      && (account.auth.kind === "registered"
+        || readBrowserGuestVerificationGeneration(account.userId) === account.auth.generation)
+      && !indexedDbOpenRecoveryState.hasFailed()
+      && isPromptContextCurrent(context)
+      && !promptUiStateRef.current.isMobileAppPromotionDialogOpen
+      && !isOtherReviewPromptUiBlocked();
+  }
+
+  function cancelAutomaticFeedbackClaim(claim: FeedbackPromptEventRequest, account: FeedbackPromptAccount): void {
+    void cancelFeedbackPromptClaim(claim, account).catch(
+      (error: unknown) => captureFeedbackOperationError(error, "feedback_prompt_event", "automatic_prompt_claim_cancelled"),
+    );
+  }
+
+  function releasePendingFeedbackPresentation(): void {
+    const presentation = pendingFeedbackPresentationRef.current;
+    if (presentation !== null) {
+      pendingFeedbackPresentationRef.current = null;
+      presentation.cancel();
+    }
+  }
+
+  function confirmAutomaticFeedbackPresentation(presentation: AutomaticFeedbackPresentation): void {
+    if (pendingFeedbackPresentationRef.current !== presentation) {
+      return;
+    }
+    if (!canPresentAutomaticFeedback(presentation.context, presentation.account)) {
+      closeFeedbackDialog();
+      return;
+    }
+
+    pendingFeedbackPresentationRef.current = null;
+    const shownAt = new Date().toISOString();
+    void postAutomaticFeedbackPromptEvent({
+      ...presentation.claim,
+      eventType: "automatic_prompt_shown",
+      createdAtClient: shownAt,
+    }, presentation);
+    void storeAutomaticFeedbackPromptShownAt({
+      identityKey: presentation.context.identityKey,
+      shownAt,
+    }, indexedDbOpenRecoveryState.throwIfFailed).catch((error: unknown) => {
+      if (!markIndexedDbOpenRecoveryFailure(error)) {
+        captureFeedbackOperationError(error, "feedback_prompt_event", "automatic_prompt_shown");
+      }
+    });
   }
 
   async function maybeOpenAutomaticFeedbackPrompt(
     settings: ReviewPromptSettings,
     promptContext: PostReviewPromptContext,
   ): Promise<ReviewPromptDecision> {
-    if (workspaceId === null) {
+    if (workspaceId === null || userId === null || accountId === null) {
       return { kind: "skipped" };
     }
+    const guestGeneration = isGuest ? readBrowserGuestVerificationGeneration(userId) : null;
+    if (isGuest && guestGeneration === null) {
+      return { kind: "cancelled" };
+    }
+    const account: FeedbackPromptAccount = {
+      accountId,
+      userId,
+      auth: guestGeneration === null ? { kind: "registered" } : { kind: "guest", generation: guestGeneration },
+    };
 
+    let pendingClaim: FeedbackPromptEventRequest | null = null;
     try {
       indexedDbOpenRecoveryState.throwIfFailed();
-      let promptState: FeedbackPromptState;
-      try {
-        promptState = await loadFeedbackPromptState(feedbackPromptIdentityKey);
-        indexedDbOpenRecoveryState.throwIfFailed();
-      } catch (error) {
-        if (markIndexedDbOpenRecoveryFailure(error)) {
-          return { kind: "cancelled" };
-        }
-        captureFeedbackOperationError(error, "feedback_state_load", null);
-        return { kind: "cancelled" };
-      }
-
-      let eligibilityInput = {
+      const promptState = await loadFeedbackPromptState(feedbackPromptIdentityKey);
+      indexedDbOpenRecoveryState.throwIfFailed();
+      if (isAutomaticFeedbackPromptEligible({
         settings,
         promptState,
         nowMillis: Date.now(),
-      };
-      if (shouldRequestAutomaticFeedbackState(eligibilityInput)) {
-        try {
-          const feedbackState = await loadFeedbackState();
-          indexedDbOpenRecoveryState.throwIfFailed();
-          promptState = await storeFetchedFeedbackState({
-            identityKey: feedbackPromptIdentityKey,
-            feedbackState,
-            fetchedAt: new Date().toISOString(),
-          }, indexedDbOpenRecoveryState.throwIfFailed);
-          indexedDbOpenRecoveryState.throwIfFailed();
-          eligibilityInput = {
-            settings,
-            promptState,
-            nowMillis: Date.now(),
-          };
-        } catch (error) {
-          if (markIndexedDbOpenRecoveryFailure(error)) {
-            return { kind: "cancelled" };
-          }
-          captureFeedbackOperationError(error, "feedback_state_load", null);
-          return { kind: "cancelled" };
-        }
-      }
-
-      if (isAutomaticFeedbackPromptEligible(eligibilityInput) === false) {
+      }) === false) {
         return { kind: "skipped" };
       }
 
-      if (isReviewPromptUiBlocked() || !isPromptContextCurrent(promptContext)) {
+      if (isReviewPromptUiBlocked() || !canPresentAutomaticFeedback(promptContext, account)) {
         return { kind: "cancelled" };
       }
 
-      const shownChange = await storeAutomaticFeedbackPromptShownAt({
-        identityKey: feedbackPromptIdentityKey,
-        shownAt: new Date().toISOString(),
-        // Eligibility reads only the shown time; null leaves the stored next-prompt time unchanged.
-        nextAutomaticFeedbackPromptAt: null,
-      }, indexedDbOpenRecoveryState.throwIfFailed);
-      indexedDbOpenRecoveryState.throwIfFailed();
-      if (isReviewPromptUiBlocked() || !isPromptContextCurrent(promptContext)) {
-        await restoreAutomaticFeedbackPromptShownIfCurrent(
-          feedbackPromptIdentityKey,
-          shownChange,
-          indexedDbOpenRecoveryState.throwIfFailed,
-        );
-        indexedDbOpenRecoveryState.throwIfFailed();
+      const claim = buildFeedbackPromptEventRequest({
+        workspaceId,
+        locale,
+        eventType: "automatic_prompt_claimed",
+        now: new Date(),
+      });
+      pendingClaim = claim;
+      const state = await recordFeedbackPromptEvent(claim, account, indexedDbOpenRecoveryState.signal);
+      if (state.automaticPromptClaimGranted === undefined) {
+        throw new Error("Feedback prompt claim response is missing its decision.");
+      }
+      if (!state.automaticPromptClaimGranted) {
+        pendingClaim = null;
+        if (!canPresentAutomaticFeedback(promptContext, account)) {
+          return { kind: "cancelled" };
+        }
+        await storeFetchedFeedbackState({
+          identityKey: feedbackPromptIdentityKey,
+          feedbackState: state,
+          fetchedAt: new Date().toISOString(),
+        }, indexedDbOpenRecoveryState.throwIfFailed);
+        return { kind: "skipped" };
+      }
+      if (isReviewPromptUiBlocked() || !canPresentAutomaticFeedback(promptContext, account)) {
         return { kind: "cancelled" };
       }
+
+      const presentation: AutomaticFeedbackPresentation = {
+        account,
+        claim,
+        cancel: () => cancelAutomaticFeedbackClaim(claim, account),
+        context: promptContext,
+      };
+      pendingFeedbackPresentationRef.current = presentation;
+      pendingClaim = null;
       setFeedbackMessage("");
       setFeedbackErrorMessage("");
       setIsFeedbackSubmitting(false);
-      setIsFeedbackDialogOpen(true);
-      void postAutomaticFeedbackPromptEvent("automatic_prompt_shown");
+      setFeedbackPresentation(presentation);
       return { kind: "opened" };
     } catch (error) {
       if (markIndexedDbOpenRecoveryFailure(error)) {
         return { kind: "cancelled" };
       }
-      captureFeedbackOperationError(error, "feedback_state_load", null);
+      captureFeedbackOperationError(
+        error,
+        pendingClaim === null ? "feedback_state_load" : "feedback_prompt_event",
+        pendingClaim?.eventType ?? null,
+      );
       return { kind: "cancelled" };
+    } finally {
+      if (pendingClaim !== null) {
+        cancelAutomaticFeedbackClaim(pendingClaim, account);
+      }
     }
   }
 
@@ -441,14 +547,25 @@ export function usePostReviewPrompts(params: UsePostReviewPromptsParams): UsePos
     settings: ReviewPromptSettings,
     promptContext: PostReviewPromptContext,
   ): Promise<ReviewPromptDecision> {
-    if (promptContext.workspaceId === null || isReviewPromptUiBlocked()) {
+    const accountId = promptContext.isGuest ? null : promptContext.accountId;
+    if (
+      promptContext.workspaceId === null
+      || !promptContext.isSessionVerified
+      || (!promptContext.isGuest && accountId === null)
+      || isReviewPromptUiBlocked()
+    ) {
       return { kind: "skipped" };
     }
 
-    if (isPromptContextCurrent(promptContext) === false) {
+    if (isMobileAppPromotionContextCurrent(promptContext) === false) {
       return { kind: "cancelled" };
     }
 
+    if (promptContext.isGuest && isGuestMobileAppPromotionCoolingDown(settings, promptContext.identityKey)) {
+      return { kind: "skipped" };
+    }
+
+    let unshownClaimId: string | null = null;
     try {
       indexedDbOpenRecoveryState.throwIfFailed();
       let promptState: MobileAppPromotionState;
@@ -463,7 +580,7 @@ export function usePostReviewPrompts(params: UsePostReviewPromptsParams): UsePos
         return buildSkippedMobileAppPromotionDecision(promptContext);
       }
 
-      if (isPromptContextCurrent(promptContext) === false) {
+      if (isMobileAppPromotionContextCurrent(promptContext) === false) {
         return { kind: "cancelled" };
       }
 
@@ -474,23 +591,33 @@ export function usePostReviewPrompts(params: UsePostReviewPromptsParams): UsePos
         hasAgentReviewEvent: false,
         nowMillis: Date.now(),
       });
-      if (localEligibility.isEligible === false) {
+      if (localEligibility.isEligible === false || isReviewPromptUiBlocked()) {
         return { kind: "skipped" };
       }
 
       let reviewPlatformSummary: ReviewPlatformSummary;
       try {
-        reviewPlatformSummary = await loadReviewPlatformSummary();
+        if (accountId === null) {
+          reviewPlatformSummary = await loadReviewPlatformSummary();
+        } else {
+          const claim = await claimMobileAppPromo(accountId);
+          reviewPlatformSummary = claim;
+          unshownClaimId = claim.claimId;
+        }
         indexedDbOpenRecoveryState.throwIfFailed();
       } catch (error) {
         if (markIndexedDbOpenRecoveryFailure(error)) {
           return { kind: "cancelled" };
         }
-        captureMobileAppPromotionOperationError(error, "mobile_app_promo_status_load", null);
+        captureMobileAppPromotionOperationError(
+          error,
+          accountId === null ? "mobile_app_promo_status_load" : "mobile_app_promo_claim",
+          null,
+        );
         return buildSkippedMobileAppPromotionDecision(promptContext);
       }
 
-      if (isPromptContextCurrent(promptContext) === false) {
+      if (isMobileAppPromotionContextCurrent(promptContext) === false) {
         return { kind: "cancelled" };
       }
 
@@ -509,71 +636,62 @@ export function usePostReviewPrompts(params: UsePostReviewPromptsParams): UsePos
         return buildSkippedMobileAppPromotionDecision(promptContext);
       }
 
-      try {
-        promptState = await loadMobileAppPromotionState(promptContext.identityKey);
-        indexedDbOpenRecoveryState.throwIfFailed();
-      } catch (error) {
-        if (markIndexedDbOpenRecoveryFailure(error)) {
-          return { kind: "cancelled" };
-        }
-        captureMobileAppPromotionOperationError(error, "mobile_app_promo_state_load", null);
-        return buildSkippedMobileAppPromotionDecision(promptContext);
-      }
-
-      if (isPromptContextCurrent(promptContext) === false) {
-        return { kind: "cancelled" };
-      }
-
-      const remoteEligibility = evaluateMobileAppPromotionEligibility({
-        settings,
-        promptState,
-        hasMobileReviewEvent: reviewPlatformSummary.hasMobileReviewEvent,
-        hasAgentReviewEvent: reviewPlatformSummary.hasAgentReviewEvent,
-        nowMillis: Date.now(),
-      });
-      if (remoteEligibility.isEligible === false || isReviewPromptUiBlocked()) {
+      if ((accountId !== null && unshownClaimId === null) || isReviewPromptUiBlocked()) {
         return { kind: "skipped" };
       }
 
-      if (isPromptContextCurrent(promptContext) === false) {
-        return { kind: "cancelled" };
-      }
-
-      const shownAtIso = new Date().toISOString();
-      try {
-        await storeMobileAppPromotionPromptShown({
-          identityKey: promptContext.identityKey,
-          shownAt: shownAtIso,
-        }, indexedDbOpenRecoveryState.throwIfFailed);
-        indexedDbOpenRecoveryState.throwIfFailed();
-      } catch (error) {
-        if (markIndexedDbOpenRecoveryFailure(error)) {
-          return { kind: "cancelled" };
-        }
-        captureMobileAppPromotionOperationError(error, "mobile_app_promo_state_save", null);
-        return buildSkippedMobileAppPromotionDecision(promptContext);
-      }
-
-      const isStaleAfterSave = isPromptContextCurrent(promptContext) === false;
-      if (isReviewPromptUiBlocked() || isStaleAfterSave) {
+      if (promptContext.isGuest) {
         try {
-          await clearMobileAppPromotionPromptShownIfCurrent({
-            identityKey: promptContext.identityKey,
-            shownAt: shownAtIso,
-          }, indexedDbOpenRecoveryState.throwIfFailed);
+          promptState = await loadMobileAppPromotionState(promptContext.identityKey);
           indexedDbOpenRecoveryState.throwIfFailed();
         } catch (error) {
           if (markIndexedDbOpenRecoveryFailure(error)) {
             return { kind: "cancelled" };
           }
-          captureMobileAppPromotionOperationError(error, "mobile_app_promo_state_save", null);
+          captureMobileAppPromotionOperationError(error, "mobile_app_promo_state_load", null);
+          return buildSkippedMobileAppPromotionDecision(promptContext);
         }
-        return buildSkippedMobileAppPromotionDecision(promptContext);
+
+        if (isMobileAppPromotionContextCurrent(promptContext) === false) {
+          return { kind: "cancelled" };
+        }
+
+        const remoteEligibility = evaluateMobileAppPromotionEligibility({
+          settings,
+          promptState,
+          hasMobileReviewEvent: reviewPlatformSummary.hasMobileReviewEvent,
+          hasAgentReviewEvent: reviewPlatformSummary.hasAgentReviewEvent,
+          nowMillis: Date.now(),
+        });
+        if (
+          remoteEligibility.isEligible === false
+          || isReviewPromptUiBlocked()
+          || isGuestMobileAppPromotionCoolingDown(settings, promptContext.identityKey)
+        ) {
+          return { kind: "skipped" };
+        }
       }
 
-      isMobileAppPromotionAnsweredRef.current = false;
-      trackReviewPromptScreenViewed("mobile_app_prompt", reviewPromptConfig.version);
-      setIsMobileAppPromotionDialogOpen(true);
+      const shownAt = await new Promise<string | null>((finish) => {
+        const presentation: MobileAppPromotionPresentation = { context: promptContext, finish };
+        pendingMobileAppPromotionRef.current = presentation;
+        setMobileAppPromotionPresentation(presentation);
+      });
+      if (shownAt === null) {
+        return { kind: "cancelled" };
+      }
+
+      unshownClaimId = null;
+      try {
+        await storeMobileAppPromotionPromptShown({
+          identityKey: promptContext.identityKey,
+          shownAt,
+        }, indexedDbOpenRecoveryState.throwIfFailed);
+      } catch (error) {
+        if (!markIndexedDbOpenRecoveryFailure(error)) {
+          captureMobileAppPromotionOperationError(error, "mobile_app_promo_state_save", null);
+        }
+      }
       return { kind: "opened" };
     } catch (error) {
       if (markIndexedDbOpenRecoveryFailure(error)) {
@@ -581,6 +699,12 @@ export function usePostReviewPrompts(params: UsePostReviewPromptsParams): UsePos
       }
       captureMobileAppPromotionOperationError(error, "mobile_app_promo_state_load", null);
       return buildSkippedMobileAppPromotionDecision(promptContext);
+    } finally {
+      if (accountId !== null && unshownClaimId !== null) {
+        void releaseMobileAppPromoClaim(accountId, unshownClaimId).catch((error: unknown) => {
+          captureMobileAppPromotionOperationError(error, "mobile_app_promo_claim_release", null);
+        });
+      }
     }
   }
 
@@ -772,14 +896,24 @@ export function usePostReviewPrompts(params: UsePostReviewPromptsParams): UsePos
   }
 
   function closeFeedbackDialog(): void {
-    setIsFeedbackDialogOpen(false);
+    releasePendingFeedbackPresentation();
+    setFeedbackPresentation(null);
     setFeedbackMessage("");
     setFeedbackErrorMessage("");
   }
 
   function dismissAutomaticFeedbackDialog(): void {
+    const wasPresented = pendingFeedbackPresentationRef.current === null;
     closeFeedbackDialog();
-    void postAutomaticFeedbackPromptEvent("automatic_prompt_dismissed");
+    if (!wasPresented || feedbackPresentation === null) {
+      return;
+    }
+    void postAutomaticFeedbackPromptEvent(buildFeedbackPromptEventRequest({
+      workspaceId: feedbackPresentation.claim.workspaceId,
+      locale,
+      eventType: "automatic_prompt_dismissed",
+      now: new Date(),
+    }), feedbackPresentation);
   }
 
   function answerMobileAppPromotion(outcome: "accepted" | "dismissed"): void {
@@ -797,8 +931,12 @@ export function usePostReviewPrompts(params: UsePostReviewPromptsParams): UsePos
 
   function dismissMobileAppPromotionDialog(): void {
     answerMobileAppPromotion("dismissed");
+    closeMobileAppPromotionDialog();
+  }
+
+  function closeMobileAppPromotionDialog(): void {
     trackScreenViewedOnDismiss({ dismissed: "mobile_app_prompt", restored: "review" });
-    setIsMobileAppPromotionDialogOpen(false);
+    setMobileAppPromotionPresentation(null);
   }
 
   function dismissHardReminder(): void {
@@ -898,12 +1036,8 @@ export function usePostReviewPrompts(params: UsePostReviewPromptsParams): UsePos
   }, [indexedDbOpenRecoveryState.isFailed]);
 
   useEffect(() => {
-    setIsFeedbackDialogOpen(false);
-    setFeedbackMessage("");
-    setFeedbackErrorMessage("");
+    closeFeedbackDialog();
     setIsFeedbackSubmitting(false);
-    trackScreenViewedOnDismiss({ dismissed: "mobile_app_prompt", restored: "review" });
-    setIsMobileAppPromotionDialogOpen(false);
     trackScreenViewedOnDismiss({ dismissed: "review_hard_reminder", restored: "review" });
     setIsHardReminderVisible(false);
     trackScreenViewedOnDismiss({ dismissed: "signin_after_review_prompt", restored: "review" });
@@ -921,6 +1055,22 @@ export function usePostReviewPrompts(params: UsePostReviewPromptsParams): UsePos
   }, [isGuest, isGuestSignInPromptOpen, isSessionVerified]);
 
   useEffect(() => {
+    const presentation = pendingFeedbackPresentationRef.current;
+    if (presentation === null) {
+      return;
+    }
+    const discardUnavailablePresentation = (): void => {
+      if (pendingFeedbackPresentationRef.current === presentation && !canPresentAutomaticFeedback(presentation.context, presentation.account)) {
+        closeFeedbackDialog();
+      }
+    };
+    discardUnavailablePresentation();
+    document.addEventListener("visibilitychange", discardUnavailablePresentation);
+    return () => document.removeEventListener("visibilitychange", discardUnavailablePresentation);
+  });
+
+  useLayoutEffect(() => {
+    promptContextRef.current = { ...promptContextRef.current, isMounted: true };
     return () => {
       const currentContext = promptContextRef.current;
       promptContextRef.current = {
@@ -928,8 +1078,53 @@ export function usePostReviewPrompts(params: UsePostReviewPromptsParams): UsePos
         generation: currentContext.generation + 1,
         isMounted: false,
       };
+      releasePendingFeedbackPresentation();
+      pendingMobileAppPromotionRef.current?.finish(null);
+      pendingMobileAppPromotionRef.current = null;
     };
   }, []);
+
+  useLayoutEffect(() => {
+    const presentation = mobileAppPromotionPresentation;
+    if (presentation === null) {
+      return;
+    }
+
+    if (pendingMobileAppPromotionRef.current === presentation) {
+      pendingMobileAppPromotionRef.current = null;
+      const shown = isMobileAppPromotionContextCurrent(presentation.context)
+        && !promptUiStateRef.current.isFeedbackDialogOpen
+        && !isOtherReviewPromptUiBlocked()
+        && !indexedDbOpenRecoveryState.hasFailed()
+        && mobileAppPromotionDialogRef.current?.isConnected === true;
+      if (!shown) {
+        presentation.finish(null);
+        setMobileAppPromotionPresentation(null);
+        return;
+      }
+
+      const shownAt = new Date();
+      if (presentation.context.isGuest) {
+        recordGuestMobileAppPromotionShown(presentation.context.identityKey, shownAt.getTime());
+      }
+      presentation.finish(shownAt.toISOString());
+      isMobileAppPromotionAnsweredRef.current = false;
+      trackReviewPromptScreenViewed("mobile_app_prompt", reviewPromptConfig.version);
+      return;
+    }
+
+    const { context } = presentation;
+    if (
+      context.workspaceId !== workspaceId
+      || context.identityKey !== feedbackPromptIdentityKey
+      || context.accountId !== accountId
+      || context.isGuest !== isGuest
+      || !isSessionVerified
+      || indexedDbOpenRecoveryState.hasFailed()
+    ) {
+      closeMobileAppPromotionDialog();
+    }
+  });
 
   return {
     beginSavedReviewPromptOpportunity,
@@ -941,6 +1136,9 @@ export function usePostReviewPrompts(params: UsePostReviewPromptsParams): UsePos
       onMessageChange: setFeedbackMessage,
       onSubmit: submitAutomaticFeedback,
       onDismiss: dismissAutomaticFeedbackDialog,
+      onPresented: feedbackPresentation === null
+        ? undefined
+        : () => confirmAutomaticFeedbackPresentation(feedbackPresentation),
     },
     guestSignInPromptProps: {
       isOpen: isGuestSignInPromptVisible,
@@ -957,6 +1155,7 @@ export function usePostReviewPrompts(params: UsePostReviewPromptsParams): UsePos
     isMobileAppPromotionDialogOpen,
     maybeOpenPostReviewPrompt,
     mobileAppPromotionDialogProps: {
+      dialogRef: mobileAppPromotionDialogRef,
       isOpen: isMobileAppPromotionDialogOpen,
       onDismiss: dismissMobileAppPromotionDialog,
       onStoreLinkClick: acceptMobileAppPromotion,

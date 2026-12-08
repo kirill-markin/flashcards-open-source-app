@@ -1,7 +1,9 @@
 package com.flashcardsopensourceapp.data.local.cloud.remote.feedback
 
 import com.flashcardsopensourceapp.data.local.cloud.remote.transport.CloudJsonHttpClient
+import com.flashcardsopensourceapp.data.local.cloud.remote.transport.buildFeedbackPromptEventCloudPath
 import com.flashcardsopensourceapp.data.local.cloud.wire.putNullableString
+import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudBoolean
 import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudInt
 import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudNullableIsoTimestampMillis
 import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudObject
@@ -20,7 +22,7 @@ internal class CloudFeedbackRemoteApi(
     ): CloudFeedbackState {
         val response = httpClient.postJson(
             baseUrl = apiBaseUrl,
-            path = "/feedback/prompt-events",
+            path = buildFeedbackPromptEventCloudPath(expectedAccountId = request.expectedAccountId),
             authorizationHeader = authorizationHeader,
             body = encodeFeedbackPromptEventRequest(request = request)
         )
@@ -69,7 +71,12 @@ private fun parseCloudFeedbackStateResponse(
         nextAutomaticPromptAtMillis = feedbackState.requireCloudNullableIsoTimestampMillis(
             key = "nextAutomaticPromptAt",
             fieldPath = "$fieldPath.feedbackState.nextAutomaticPromptAt"
-        )
+        ),
+        automaticPromptClaimGranted = if (feedbackState.has("automaticPromptClaimGranted")) {
+            feedbackState.requireCloudBoolean("automaticPromptClaimGranted", "$fieldPath.feedbackState.automaticPromptClaimGranted")
+        } else {
+            null
+        }
     )
 }
 

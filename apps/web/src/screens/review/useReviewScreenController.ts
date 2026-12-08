@@ -255,6 +255,7 @@ export function useReviewScreenController(
     maybeOpenPostReviewPrompt,
     mobileAppPromotionDialogProps,
   } = usePostReviewPrompts({
+    accountId: session?.canonicalAccountId ?? session?.userId ?? null,
     indexedDbOpenRecoveryState,
     installationId: cloudSettings?.installationId ?? null,
     isEditorPresented,

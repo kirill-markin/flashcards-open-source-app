@@ -9,6 +9,8 @@ enum FeedbackTrigger: String, Codable, Hashable, Sendable {
 
 enum FeedbackPromptEventType: String, Codable, Hashable, Sendable {
     case automaticPromptShown = "automatic_prompt_shown"
+    case automaticPromptClaimed = "automatic_prompt_claimed"
+    case automaticPromptClaimCancelled = "automatic_prompt_claim_cancelled"
 }
 
 struct FeedbackState: Codable, Hashable, Sendable {
@@ -16,6 +18,7 @@ struct FeedbackState: Codable, Hashable, Sendable {
     let lastAutomaticPromptShownAt: String?
     let lastFeedbackSubmittedAt: String?
     let nextAutomaticPromptAt: String?
+    let automaticPromptClaimGranted: Bool?
 }
 
 struct FeedbackStateEnvelope: Codable, Hashable, Sendable {
@@ -189,13 +192,14 @@ func isFeedbackSendEnabled(message: String, isSubmitting: Bool) -> Bool {
 
 @MainActor
 func makeFeedbackPromptEventRequest(
+    feedbackPromptEventId: String,
     workspaceId: String?,
     installationId: String?,
     eventType: FeedbackPromptEventType,
     now: Date
 ) -> FeedbackPromptEventRequest {
     FeedbackPromptEventRequest(
-        feedbackPromptEventId: UUID().uuidString.lowercased(),
+        feedbackPromptEventId: feedbackPromptEventId,
         workspaceId: workspaceId,
         installationId: installationId,
         platform: "ios",

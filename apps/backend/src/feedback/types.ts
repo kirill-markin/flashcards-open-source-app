@@ -8,7 +8,11 @@ export const feedbackMessageMaxCharacters = 5000;
 export const feedbackNotificationRecipientEmail = "kirill+flashcards@kirill-markin.com";
 
 export type FeedbackPlatform = "ios" | "android" | "web";
-export type FeedbackPromptEventType = "automatic_prompt_shown" | "automatic_prompt_dismissed";
+export type FeedbackPromptEventType =
+  | "automatic_prompt_shown"
+  | "automatic_prompt_dismissed"
+  | "automatic_prompt_claimed"
+  | "automatic_prompt_claim_cancelled";
 export type FeedbackSubmissionTrigger = "automatic" | "settings";
 export type FeedbackEmailNotificationStatus = "pending" | "sent" | "failed";
 
@@ -17,6 +21,7 @@ export type FeedbackState = Readonly<{
   lastAutomaticPromptShownAt: string | null;
   lastFeedbackSubmittedAt: string | null;
   nextAutomaticPromptAt: string | null;
+  automaticPromptClaimGranted?: boolean;
 }>;
 
 export type FeedbackStateEnvelope = Readonly<{

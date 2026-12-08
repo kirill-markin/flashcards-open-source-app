@@ -34,7 +34,12 @@ const nullableWorkspaceIdStringSchema = workspaceIdStringSchema.nullable();
 const platformSchema = z.enum(["ios", "android", "web"]);
 const osNameSchema = z.enum(productAnalyticsOsNames).nullable().optional();
 const deviceTypeSchema = z.enum(productAnalyticsDeviceTypes).nullable().optional();
-const promptEventTypeSchema = z.enum(["automatic_prompt_shown", "automatic_prompt_dismissed"]);
+const promptEventTypeSchema = z.enum([
+  "automatic_prompt_shown",
+  "automatic_prompt_dismissed",
+  "automatic_prompt_claimed",
+  "automatic_prompt_claim_cancelled",
+]);
 const submissionTriggerSchema = z.enum(["automatic", "settings"]);
 const requiredNullableTextSchema = z.string().trim().min(1).nullable();
 const isoTimestampSchema = z.string().datetime().transform((value) => new Date(value).toISOString());

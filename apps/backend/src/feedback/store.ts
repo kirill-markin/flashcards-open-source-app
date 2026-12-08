@@ -1,6 +1,7 @@
 import { queryWithUserScope, transactionWithUserScope, type DatabaseExecutor } from "../database";
 import { HttpError } from "../shared/errors";
 import { getDirectRequestCountryLookup } from "../geolocation/requestCountry";
+import { reviewPromptConfig } from "../reviewPrompts/reviewPromptConfig";
 import {
   feedbackAutomaticPromptCooldownDays,
   type FeedbackEmailNotificationStatus,
@@ -19,6 +20,12 @@ type FeedbackStateRow = Readonly<{
 
 type ExistingFeedbackRow = Readonly<{
   id: string;
+}>;
+
+type FeedbackPromptCooldownRow = Readonly<{
+  claim_id: string | null;
+  is_claim_current: boolean | null;
+  has_recent_showing: boolean;
 }>;
 
 type StoredFeedbackSubmissionRow = Readonly<{
@@ -259,44 +266,118 @@ export async function recordFeedbackPromptEventForUser(
   input: FeedbackPromptEventInput,
 ): Promise<FeedbackState> {
   return transactionWithUserScope({ userId }, async (executor) => {
-    const existingRow = await loadExistingPromptEventInExecutor(executor, userId, input.feedbackPromptEventId);
-    if (existingRow !== null) {
+    if (input.eventType !== "automatic_prompt_dismissed") {
+      await executor.query("SELECT user_id FROM org.user_settings WHERE user_id = $1 FOR UPDATE", [userId]);
+    }
+
+    if (input.eventType === "automatic_prompt_claim_cancelled") {
+      await deleteAutomaticPromptClaim(executor, userId, input.feedbackPromptEventId);
       return loadFeedbackStateInExecutor(executor, userId);
     }
 
-    await assertFeedbackReferencesInExecutor(executor, userId, input.workspaceId, input.installationId);
-
-    const insertResult = await executor.query<ExistingFeedbackRow>(
-      [
-        "INSERT INTO support.feedback_prompt_events (",
-        "feedback_prompt_event_id, user_id, workspace_id, installation_id, platform,",
-        "app_version, locale, timezone, event_type, created_at_client, os_name, device_type",
-        ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
-        "ON CONFLICT (feedback_prompt_event_id) DO NOTHING",
-        "RETURNING feedback_prompt_event_id AS id",
-      ].join(" "),
-      [
-        input.feedbackPromptEventId,
-        userId,
-        input.workspaceId,
-        input.installationId,
-        input.platform,
-        input.appVersion,
-        input.locale,
-        input.timezone,
-        input.eventType,
-        input.createdAtClient,
-        input.osName ?? null,
-        input.deviceType ?? null,
-      ],
-    );
-
-    if (insertResult.rows.length === 0) {
-      await assertExistingPromptEventIsVisibleInExecutor(executor, userId, input.feedbackPromptEventId);
+    const existingRow = await loadExistingPromptEventInExecutor(executor, userId, input.feedbackPromptEventId);
+    if (input.eventType === "automatic_prompt_claimed") {
+      return claimAutomaticPrompt(executor, userId, input, existingRow);
     }
 
+    if (existingRow === null) {
+      await assertFeedbackReferencesInExecutor(executor, userId, input.workspaceId, input.installationId);
+      await insertFeedbackPromptEvent(executor, userId, input);
+      if (input.eventType === "automatic_prompt_shown") {
+        await deleteAutomaticPromptClaim(executor, userId, input.feedbackPromptEventId);
+      }
+    }
     return loadFeedbackStateInExecutor(executor, userId);
   });
+}
+
+async function deleteAutomaticPromptClaim(
+  executor: DatabaseExecutor,
+  userId: string,
+  feedbackPromptEventId: string,
+): Promise<void> {
+  await executor.query(
+    `DELETE FROM support.feedback_prompt_claims WHERE user_id = $1 AND feedback_prompt_event_id = $2`,
+    [userId, feedbackPromptEventId],
+  );
+}
+
+async function claimAutomaticPrompt(
+  executor: DatabaseExecutor,
+  userId: string,
+  input: FeedbackPromptEventInput,
+  existingRow: ExistingFeedbackRow | null,
+): Promise<FeedbackState> {
+  const settings = reviewPromptConfig.prompts["automatic-feedback"];
+  const state = await loadFeedbackStateInExecutor(executor, userId);
+  if (!settings.enabled || existingRow !== null) {
+    return { ...state, automaticPromptClaimGranted: false };
+  }
+
+  const result = await executor.query<FeedbackPromptCooldownRow>(
+    `WITH cooldown AS (
+       SELECT statement_timestamp() - $2::integer * INTERVAL '24 hours' AS cutoff
+     )
+     SELECT claims.feedback_prompt_event_id AS claim_id,
+            claims.claimed_at > cooldown.cutoff AS is_claim_current,
+            EXISTS (
+              SELECT 1 FROM support.feedback_prompt_events
+              WHERE user_id = $1 AND event_type = 'automatic_prompt_shown' AND created_at_server > cooldown.cutoff
+            ) AS has_recent_showing
+     FROM cooldown
+     LEFT JOIN support.feedback_prompt_claims AS claims ON claims.user_id = $1`,
+    [userId, settings.cooldownDays ?? 0],
+  );
+  const cooldown = result.rows[0];
+  if (cooldown.has_recent_showing || cooldown.is_claim_current || cooldown.claim_id === input.feedbackPromptEventId) {
+    return {
+      ...state,
+      automaticPromptClaimGranted: !cooldown.has_recent_showing
+        && cooldown.is_claim_current === true && cooldown.claim_id === input.feedbackPromptEventId,
+    };
+  }
+
+  await assertFeedbackReferencesInExecutor(executor, userId, input.workspaceId, input.installationId);
+  if (cooldown.claim_id !== null) {
+    await deleteAutomaticPromptClaim(executor, userId, cooldown.claim_id);
+  }
+  await executor.query(
+    `INSERT INTO support.feedback_prompt_claims (user_id, feedback_prompt_event_id) VALUES ($1, $2)`,
+    [userId, input.feedbackPromptEventId],
+  );
+  return { ...state, automaticPromptClaimGranted: true };
+}
+
+async function insertFeedbackPromptEvent(
+  executor: DatabaseExecutor,
+  userId: string,
+  input: FeedbackPromptEventInput,
+): Promise<void> {
+  const insertResult = await executor.query<ExistingFeedbackRow>(
+    `INSERT INTO support.feedback_prompt_events (
+       feedback_prompt_event_id, user_id, workspace_id, installation_id, platform,
+       app_version, locale, timezone, event_type, created_at_client, os_name, device_type
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+     ON CONFLICT (feedback_prompt_event_id) DO NOTHING
+     RETURNING feedback_prompt_event_id AS id`,
+    [
+      input.feedbackPromptEventId,
+      userId,
+      input.workspaceId,
+      input.installationId,
+      input.platform,
+      input.appVersion,
+      input.locale,
+      input.timezone,
+      input.eventType,
+      input.createdAtClient,
+      input.osName ?? null,
+      input.deviceType ?? null,
+    ],
+  );
+  if (insertResult.rows.length === 0) {
+    await assertExistingPromptEventIsVisibleInExecutor(executor, userId, input.feedbackPromptEventId);
+  }
 }
 
 export async function storeFeedbackSubmissionForUser(

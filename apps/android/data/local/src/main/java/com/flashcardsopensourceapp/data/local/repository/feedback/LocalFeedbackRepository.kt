@@ -9,11 +9,13 @@ import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceEntity
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.feedback.CloudFeedbackPromptEventRequest
 import com.flashcardsopensourceapp.data.local.model.feedback.CloudFeedbackPromptEventType
+import com.flashcardsopensourceapp.data.local.model.feedback.CloudFeedbackPromptOwner
 import com.flashcardsopensourceapp.data.local.model.feedback.CloudFeedbackState
 import com.flashcardsopensourceapp.data.local.model.feedback.CloudFeedbackSubmissionRequest
 import com.flashcardsopensourceapp.data.local.model.feedback.CloudFeedbackTrigger
 import com.flashcardsopensourceapp.data.local.model.cloud.StoredCloudCredentials
 import com.flashcardsopensourceapp.data.local.model.feedback.cloudFeedbackMessageMaximumLength
+import com.flashcardsopensourceapp.data.local.model.feedback.toFeedbackPromptOwner
 import com.flashcardsopensourceapp.data.local.model.cloud.formatIsoTimestamp
 import com.flashcardsopensourceapp.data.local.repository.FeedbackRepository
 import com.flashcardsopensourceapp.data.local.repository.SyncRepository
@@ -44,14 +46,26 @@ class LocalFeedbackRepository(
     private val currentUiLocaleTag: () -> String,
     private val currentClientDeviceType: () -> ClientDeviceType
 ) : FeedbackRepository {
-    override suspend fun recordAutomaticPromptShownForExistingCloudSession(): CloudFeedbackState? {
+    override suspend fun recordAutomaticPromptEvent(
+        owner: CloudFeedbackPromptOwner,
+        feedbackPromptEventId: String,
+        eventType: CloudFeedbackPromptEventType,
+        nowMillis: Long
+    ): CloudFeedbackState? {
         val uiLocale: String = currentUiLocaleTag()
-        val session = authorizedSession(createGuestSessionIfMissing = false) ?: return null
+        val session = operationCoordinator.runExclusive {
+            requireCurrentPromptOwner(owner)
+            val session = authorizedSession(createGuestSessionIfMissing = false)
+            requireCurrentPromptOwner(owner)
+            session
+        } ?: return null
+        val expectedAccountId = checkNotNull(owner.userId) { "A cloud feedback prompt requires an account owner." }
         return remoteService.recordFeedbackPromptEvent(
             apiBaseUrl = session.apiBaseUrl,
             authorizationHeader = session.authorizationHeader,
             request = CloudFeedbackPromptEventRequest(
-                feedbackPromptEventId = makeFeedbackClientId(),
+                feedbackPromptEventId = feedbackPromptEventId,
+                expectedAccountId = expectedAccountId,
                 workspaceId = session.workspaceId,
                 installationId = session.installationId,
                 platform = androidClientPlatform,
@@ -60,10 +74,16 @@ class LocalFeedbackRepository(
                 appVersion = appVersion,
                 locale = uiLocale,
                 timezone = currentTimeZoneId(),
-                eventType = CloudFeedbackPromptEventType.AUTOMATIC_PROMPT_SHOWN,
-                createdAtClient = formatIsoTimestamp(timestampMillis = System.currentTimeMillis())
+                eventType = eventType,
+                createdAtClient = formatIsoTimestamp(timestampMillis = nowMillis)
             )
         )
+    }
+
+    private fun requireCurrentPromptOwner(owner: CloudFeedbackPromptOwner) {
+        check(preferencesStore.currentCloudSettings().toFeedbackPromptOwner() == owner) {
+            "The cloud account changed before the automatic feedback prompt event could be recorded."
+        }
     }
 
     override suspend fun submitFeedback(

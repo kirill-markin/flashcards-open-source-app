@@ -407,6 +407,8 @@ export type WebAppOperation =
   | "mobile_app_promo_state_load"
   | "mobile_app_promo_status_load"
   | "mobile_app_promo_state_save"
+  | "mobile_app_promo_claim"
+  | "mobile_app_promo_claim_release"
   | "friend_invitation_accept"
   | "friend_invitation_copy"
   | "friend_invitation_create"

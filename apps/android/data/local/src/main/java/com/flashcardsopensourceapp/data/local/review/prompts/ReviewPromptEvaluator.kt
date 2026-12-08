@@ -23,7 +23,7 @@ data class ReviewPromptHandler(
     /** The only clock the prompt's `cooldownDays` counts from; the three review paywalls share one. */
     val loadLastShownAtMillis: suspend () -> Long?,
     /** Applies the prompt's fixed rules and shows it; false when they do not pass. */
-    val tryShow: suspend (reviewPromptConfigVersion: String) -> Boolean
+    val tryShow: suspend (reviewPromptConfigVersion: String, canPresent: () -> Boolean) -> Boolean
 )
 
 /** The counters' day runs from this local hour to the same hour next day, so a late-night session stays one day. */
@@ -89,7 +89,7 @@ suspend fun showFirstEligibleReviewPrompt(
         ) {
             continue
         }
-        if (handler.tryShow(config.version)) {
+        if (handler.tryShow(config.version, canPresent)) {
             return
         }
     }

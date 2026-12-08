@@ -11,6 +11,7 @@ import {
   type FeedbackSubmissionInput,
 } from "../feedback";
 import { parseFeedbackPromptEventInput, parseFeedbackSubmissionInput } from "../feedback/input";
+import { isBrowserProductGuest } from "../guestAuth/webPlatform";
 import { HttpError } from "../shared/errors";
 import { loadRequestContextFromRequest, type RequestContext } from "../server/requestContext";
 import { expectRecord, parseJsonBodyWithByteLimit } from "../server/requestParsing";
@@ -69,6 +70,25 @@ function assertFeedbackTransport(requestContext: RequestContext): void {
       "This endpoint requires Guest, Bearer, or Session authentication.",
       "FEEDBACK_HUMAN_AUTH_REQUIRED",
     );
+  }
+}
+
+function assertExpectedFeedbackAccount(request: Request, context: RequestContext, input: FeedbackPromptEventInput): void {
+  const params = new URL(request.url).searchParams;
+  const expectedAccountId = params.get("expectedAccountId");
+  const expectedAuthKind = params.get("expectedAuthKind");
+  if (expectedAccountId === null && input.platform !== "ios"
+      && (input.eventType === "automatic_prompt_claimed" || input.eventType === "automatic_prompt_claim_cancelled")) {
+    throw new HttpError(400, "expectedAccountId is required for this feedback prompt event.", "FEEDBACK_EXPECTED_ACCOUNT_REQUIRED");
+  }
+
+  const browserAuthKind = isBrowserProductGuest(context) ? "guest"
+    : context.transport === "session" || context.transport === "none" ? "registered" : null;
+  const isExpectedAccount = expectedAccountId === null
+    || expectedAccountId === context.userId
+    || (context.transport === "bearer" && context.clientAccountIdentity?.linkedAccountIds.includes(expectedAccountId) === true);
+  if (!isExpectedAccount || (expectedAuthKind !== null && expectedAuthKind !== browserAuthKind)) {
+    throw new HttpError(409, "Account ownership changed. Reload the account and retry the request.", "ACCOUNT_SCOPE_CHANGED");
   }
 }
 
@@ -184,6 +204,7 @@ export function createFeedbackRoutes(options: FeedbackRoutesOptions): Hono<AppEn
         ),
       );
       input = parseFeedbackPromptEventInput(await parseFeedbackJsonBody(context.req.raw));
+      assertExpectedFeedbackAccount(context.req.raw, loadedContext.requestContext, input);
 
       const state = await recordFeedbackPromptEventForRequest(
         toFeedbackRequestUser(loadedContext.requestContext),

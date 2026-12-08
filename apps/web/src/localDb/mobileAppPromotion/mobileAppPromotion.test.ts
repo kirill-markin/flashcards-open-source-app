@@ -3,7 +3,6 @@ import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { clearWebSyncCache } from "../core/cache";
 import {
-  clearMobileAppPromotionPromptShownIfCurrent,
   emptyMobileAppPromotionState,
   loadMobileAppPromotionState,
   putMobileAppPromotionState,
@@ -53,36 +52,6 @@ describe("local mobile app promotion state", () => {
     await expect(loadMobileAppPromotionState("user:user-1")).resolves.toEqual({
       ...emptyMobileAppPromotionState,
       lastPromptShownAt: "2026-03-11T08:00:00.000Z",
-    });
-  });
-
-  it("clears the prompt shown marker only when it still matches the current write", async () => {
-    await putMobileAppPromotionState("user:user-1", {
-      lastPromptShownAt: "2026-03-11T08:00:00.000Z",
-      knownHasMobileReviewEvent: true,
-    });
-
-    await expect(clearMobileAppPromotionPromptShownIfCurrent({
-      identityKey: "user:user-1",
-      shownAt: "2026-03-11T08:00:00.000Z",
-    }, ignoreIndexedDbOpenRecoveryFailure)).resolves.toEqual({
-      lastPromptShownAt: null,
-      knownHasMobileReviewEvent: true,
-    });
-  });
-
-  it("does not clear a newer prompt shown marker", async () => {
-    await putMobileAppPromotionState("user:user-1", {
-      ...emptyMobileAppPromotionState,
-      lastPromptShownAt: "2026-03-12T08:00:00.000Z",
-    });
-
-    await expect(clearMobileAppPromotionPromptShownIfCurrent({
-      identityKey: "user:user-1",
-      shownAt: "2026-03-11T08:00:00.000Z",
-    }, ignoreIndexedDbOpenRecoveryFailure)).resolves.toEqual({
-      ...emptyMobileAppPromotionState,
-      lastPromptShownAt: "2026-03-12T08:00:00.000Z",
     });
   });
 });

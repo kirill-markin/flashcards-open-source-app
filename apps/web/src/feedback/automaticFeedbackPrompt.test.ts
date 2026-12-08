@@ -1,15 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { emptyFeedbackPromptState } from "../localDb/feedback/feedback";
-import {
-  shouldRequestAutomaticFeedbackState,
-} from "./automaticFeedbackPrompt";
+import { isAutomaticFeedbackPromptEligible } from "./automaticFeedbackPrompt";
 
 const nowMillis = new Date("2026-04-18T09:00:00.000Z").getTime();
 const settings = { enabled: true, minReviewsToday: 5, minReviewDays: 3, cooldownDays: 30 };
 
 describe("automatic feedback prompt eligibility", () => {
-  it("does not request backend state while the last automatic showing is within the cooldown", () => {
-    expect(shouldRequestAutomaticFeedbackState({
+  it("is ineligible while the last automatic showing is within the cooldown", () => {
+    expect(isAutomaticFeedbackPromptEligible({
       settings,
       promptState: {
         ...emptyFeedbackPromptState,
@@ -19,8 +17,8 @@ describe("automatic feedback prompt eligibility", () => {
     })).toBe(false);
   });
 
-  it("requests backend state when the prompt is due and the local copy was never fetched", () => {
-    expect(shouldRequestAutomaticFeedbackState({
+  it("is locally eligible when there is a submission but no recorded showing", () => {
+    expect(isAutomaticFeedbackPromptEligible({
       settings,
       promptState: {
         ...emptyFeedbackPromptState,

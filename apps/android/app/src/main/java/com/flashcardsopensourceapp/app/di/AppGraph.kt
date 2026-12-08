@@ -22,7 +22,6 @@ import com.flashcardsopensourceapp.app.ProgressContextRefreshController
 import com.flashcardsopensourceapp.app.observability.renderSanitizedThrowableLogFields
 import com.flashcardsopensourceapp.app.prompts.feedback.FeedbackPromptController
 import com.flashcardsopensourceapp.app.prompts.feedback.SharedPreferencesFeedbackPromptStore
-import com.flashcardsopensourceapp.app.prompts.feedback.feedbackPromptIdentityKey
 import com.flashcardsopensourceapp.app.prompts.guestreview.GuestSignInAfterReviewPromptController
 import com.flashcardsopensourceapp.app.prompts.guestreview.SharedPreferencesGuestSignInAfterReviewPromptStore
 import com.flashcardsopensourceapp.app.store.StoreReviewActivityProvider
@@ -742,9 +741,7 @@ class AppGraph(
         observability = observability,
         appVersion = appPackageInfo.versionName,
         versionCode = appPackageInfo.longVersionCode.toInt(),
-        feedbackPromptIdentityKeyProvider = {
-            feedbackPromptIdentityKey(cloudSettings = cloudPreferencesStore.currentCloudSettings())
-        }
+        cloudSettingsProvider = cloudPreferencesStore::currentCloudSettings
     )
     val progressRepository: ProgressRepository = LocalProgressRepository(
         appScope = appScope,

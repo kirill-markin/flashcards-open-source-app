@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactElement } from "react";
+import { useEffect, useRef, type ReactElement, type RefObject } from "react";
 import {
   AppPlatformLinksGrid,
   buildAppPlatformOptions,
@@ -9,6 +9,7 @@ import { useI18n } from "../../../i18n";
 import { trapFocusInsideDialog } from "../reviewDialogFocus";
 
 export type MobileAppPromotionDialogProps = Readonly<{
+  dialogRef?: RefObject<HTMLElement | null>;
   isOpen: boolean;
   onDismiss: () => void;
   onStoreLinkClick: (() => void) | null;
@@ -19,7 +20,8 @@ export function MobileAppPromotionDialog(props: MobileAppPromotionDialogProps): 
   const { isOpen, onDismiss, onStoreLinkClick, storeLinks } = props;
   const { t } = useI18n();
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
-  const dialogRef = useRef<HTMLElement | null>(null);
+  const localDialogRef = useRef<HTMLElement | null>(null);
+  const dialogRef = props.dialogRef ?? localDialogRef;
   const onDismissRef = useRef(onDismiss);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -57,7 +59,7 @@ export function MobileAppPromotionDialog(props: MobileAppPromotionDialogProps): 
       }
       previousFocusRef.current = null;
     };
-  }, [isOpen]);
+  }, [dialogRef, isOpen]);
 
   if (isOpen === false) {
     return null;

@@ -1,5 +1,11 @@
 import Foundation
 
+struct PendingAutomaticFeedbackClaim {
+    let request: FeedbackPromptEventRequest
+    let service: any CloudSyncServing
+    let session: CloudLinkedSession
+}
+
 @MainActor
 extension FlashcardsStore {
     var isAutomaticFeedbackPromptBlockedByModal: Bool {
@@ -17,15 +23,24 @@ extension FlashcardsStore {
     }
 
     func presentFeedbackSheet(trigger: FeedbackTrigger) {
+        self.releasePendingAutomaticFeedbackClaim()
         self.feedbackPresentation = makeFeedbackPresentation(trigger: trigger, isTestPreview: false)
     }
 
     func presentAutomaticFeedbackPromptTestPreview() {
+        self.releasePendingAutomaticFeedbackClaim()
         self.feedbackPresentation = makeFeedbackPresentation(trigger: .automatic, isTestPreview: true)
     }
 
     func dismissFeedbackSheet() {
         self.feedbackPresentation = nil
+        self.releasePendingAutomaticFeedbackClaim()
+    }
+
+    private func releasePendingAutomaticFeedbackClaim() {
+        guard let claim = self.pendingAutomaticFeedbackClaim else { return }
+        self.pendingAutomaticFeedbackClaim = nil
+        self.cancelAutomaticFeedbackPromptClaim(claim: claim)
     }
 
     func loadFeedbackDraftMessage() -> String {
@@ -87,12 +102,12 @@ extension FlashcardsStore {
         self.enqueueTransientBanner(banner: makeFeedbackSentBanner())
     }
 
-    /// The cooldown counts only from the last automatic showing.
     func presentAutomaticFeedbackPromptIfDue(
         settings: ReviewPromptSettings,
         counters: ReviewPromptCounters,
-        now: Date
-    ) -> Bool {
+        now: Date,
+        canPresent: () -> Bool
+    ) async -> Bool {
         guard self.isAutomaticFeedbackPromptBlockedByModal == false,
               reviewPromptConfigAllows(
                 settings: settings,
@@ -103,12 +118,94 @@ extension FlashcardsStore {
             return false
         }
 
-        self.presentFeedbackSheet(trigger: .automatic)
-        return true
+        let presentation = makeFeedbackPresentation(trigger: .automatic, isTestPreview: false)
+        guard self.cloudSettings?.cloudState == .linked else {
+            self.feedbackPresentation = presentation
+            return true
+        }
+
+        let identityKey = self.feedbackPromptIdentityKey
+        let request = makeFeedbackPromptEventRequest(
+            feedbackPromptEventId: presentation.id,
+            workspaceId: self.workspace?.workspaceId,
+            installationId: self.cloudSettings?.installationId,
+            eventType: .automaticPromptClaimed,
+            now: now
+        )
+        do {
+            return try await self.withFeedbackCloudSession { service, session in
+                guard self.feedbackPromptIdentityKey == identityKey, canPresent(), !Task.isCancelled else {
+                    return false
+                }
+                let claim = PendingAutomaticFeedbackClaim(request: request, service: service, session: session)
+                do {
+                    let state = try await service.recordFeedbackPromptEvent(
+                        apiBaseUrl: session.apiBaseUrl,
+                        authorizationHeader: session.authorizationHeaderValue,
+                        request: request
+                    )
+                    guard let granted = state.automaticPromptClaimGranted else {
+                        throw LocalStoreError.validation("Feedback prompt claim response is missing its decision.")
+                    }
+                    guard granted else {
+                        if self.feedbackPromptIdentityKey == identityKey, let timestamp = state.lastAutomaticPromptShownAt {
+                            guard let shownAt = parseIsoTimestamp(value: timestamp) else {
+                                throw LocalStoreError.validation("Feedback prompt claim returned an invalid showing date.")
+                            }
+                            self.updateFeedbackPromptState(
+                                state: PersistedFeedbackPromptState(lastAutomaticPromptShownAt: shownAt)
+                            )
+                        }
+                        return false
+                    }
+                    guard self.feedbackPromptIdentityKey == identityKey, canPresent(), !Task.isCancelled,
+                          !self.isAutomaticFeedbackPromptBlockedByModal else {
+                        self.cancelAutomaticFeedbackPromptClaim(claim: claim)
+                        return false
+                    }
+                    self.pendingAutomaticFeedbackClaim = claim
+                    self.feedbackPresentation = presentation
+                    return true
+                } catch {
+                    self.cancelAutomaticFeedbackPromptClaim(claim: claim)
+                    throw error
+                }
+            }
+        } catch is CancellationError {
+            return false
+        } catch {
+            self.captureFeedbackSilentFailure(
+                error: error, action: "automatic_feedback_prompt_check", stage: "claim_prompt"
+            )
+            return false
+        }
+    }
+
+    private func cancelAutomaticFeedbackPromptClaim(claim: PendingAutomaticFeedbackClaim) {
+        let cancellation = makeFeedbackPromptEventRequest(
+            feedbackPromptEventId: claim.request.feedbackPromptEventId,
+            workspaceId: claim.request.workspaceId,
+            installationId: claim.request.installationId,
+            eventType: .automaticPromptClaimCancelled,
+            now: Date()
+        )
+        Task { @MainActor [weak self] in
+            do {
+                _ = try await claim.service.recordFeedbackPromptEvent(
+                    apiBaseUrl: claim.session.apiBaseUrl,
+                    authorizationHeader: claim.session.authorizationHeaderValue,
+                    request: cancellation
+                )
+            } catch {
+                self?.captureFeedbackSilentFailure(
+                    error: error, action: "automatic_feedback_prompt_check", stage: "cancel_prompt_claim"
+                )
+            }
+        }
     }
 
     func clearFeedbackPromptState() {
-        self.feedbackPresentation = nil
+        self.dismissFeedbackSheet()
         self.feedbackPromptState = makeDefaultFeedbackPromptState()
         clearFeedbackPromptPersistence(
             identityKey: self.feedbackPromptIdentityKey,
@@ -131,18 +228,30 @@ extension FlashcardsStore {
     func recordAutomaticFeedbackPromptShownAfterPresentation(presentation: FeedbackPresentation) {
         guard presentation.trigger == .automatic, presentation.isTestPreview == false,
               self.feedbackPresentation?.id == presentation.id else { return }
+        let claim = self.pendingAutomaticFeedbackClaim
+        self.pendingAutomaticFeedbackClaim = nil
         let shownAt = Date()
         let identityKey = self.feedbackPromptIdentityKey
         self.updateFeedbackPromptState(state: PersistedFeedbackPromptState(lastAutomaticPromptShownAt: shownAt))
         let request = makeFeedbackPromptEventRequest(
-            workspaceId: self.workspace?.workspaceId,
-            installationId: self.cloudSettings?.installationId,
+            feedbackPromptEventId: presentation.id,
+            workspaceId: claim == nil ? self.workspace?.workspaceId : claim?.request.workspaceId,
+            installationId: claim == nil ? self.cloudSettings?.installationId : claim?.request.installationId,
             eventType: .automaticPromptShown,
             now: shownAt
         )
         Task { @MainActor [weak self] in
-            guard let self, self.feedbackPromptIdentityKey == identityKey else { return }
+            guard let self else { return }
             do {
+                if let claim {
+                    _ = try await claim.service.recordFeedbackPromptEvent(
+                        apiBaseUrl: claim.session.apiBaseUrl,
+                        authorizationHeader: claim.session.authorizationHeaderValue,
+                        request: request
+                    )
+                    return
+                }
+                guard self.feedbackPromptIdentityKey == identityKey else { return }
                 _ = try await self.withFeedbackCloudSession { cloudSyncService, session in
                     guard self.feedbackPromptIdentityKey == identityKey else { throw CancellationError() }
                     return try await cloudSyncService.recordFeedbackPromptEvent(

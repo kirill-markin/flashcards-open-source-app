@@ -52,6 +52,8 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceResetPro
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceResetProgressResult
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceLinkSelection
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
+import com.flashcardsopensourceapp.data.local.model.feedback.CloudFeedbackPromptEventType
+import com.flashcardsopensourceapp.data.local.model.feedback.CloudFeedbackPromptOwner
 import com.flashcardsopensourceapp.data.local.model.feedback.CloudFeedbackState
 import com.flashcardsopensourceapp.data.local.model.feedback.CloudFeedbackTrigger
 import com.flashcardsopensourceapp.data.local.model.media.MediaAsset
@@ -267,7 +269,12 @@ interface ProgressRepository {
 }
 
 interface FeedbackRepository {
-    suspend fun recordAutomaticPromptShownForExistingCloudSession(): CloudFeedbackState?
+    suspend fun recordAutomaticPromptEvent(
+        owner: CloudFeedbackPromptOwner,
+        feedbackPromptEventId: String,
+        eventType: CloudFeedbackPromptEventType,
+        nowMillis: Long
+    ): CloudFeedbackState?
     suspend fun submitFeedback(trigger: CloudFeedbackTrigger, message: String): CloudFeedbackState
 }
 

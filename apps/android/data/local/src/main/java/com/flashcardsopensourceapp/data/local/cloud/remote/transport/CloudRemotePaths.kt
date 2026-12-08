@@ -155,6 +155,11 @@ internal fun buildWorkspacePackageExportCloudPath(workspaceId: String): String {
     return "/workspaces/${encodeCloudPathSegment(value = workspaceId)}/packages/export"
 }
 
+internal fun buildFeedbackPromptEventCloudPath(expectedAccountId: String): String {
+    val accountId = encodeCloudQueryValue(expectedAccountId)
+    return "/feedback/prompt-events?expectedAccountId=$accountId"
+}
+
 private fun encodeCloudQueryValue(value: String): String {
     return URLEncoder.encode(value, StandardCharsets.UTF_8.name())
 }

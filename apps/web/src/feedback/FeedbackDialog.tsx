@@ -1,4 +1,4 @@
-import type { FormEvent, ReactElement } from "react";
+import { useEffect, useEffectEvent, useRef, type FormEvent, type ReactElement } from "react";
 import { useI18n } from "../i18n";
 import {
   feedbackMaximumMessageLength,
@@ -14,6 +14,7 @@ export type FeedbackDialogProps = Readonly<{
   onMessageChange: (message: string) => void;
   onSubmit: () => Promise<void>;
   onDismiss: () => void;
+  onPresented?: () => void;
 }>;
 
 export function FeedbackDialog(props: FeedbackDialogProps): ReactElement | null {
@@ -24,10 +25,28 @@ export function FeedbackDialog(props: FeedbackDialogProps): ReactElement | null 
     message,
     onDismiss,
     onMessageChange,
+    onPresented,
     onSubmit,
   } = props;
   const { t } = useI18n();
   const isSubmitDisabled = isSubmitting || isFeedbackMessageSubmittable(message) === false;
+
+  const dialogRef = useRef<HTMLFormElement>(null);
+  const hasPresentationCallback = onPresented !== undefined;
+  const reportPresentation = useEffectEvent(() => onPresented?.());
+
+  useEffect(() => {
+    if (!isOpen || !hasPresentationCallback || document.visibilityState !== "visible") {
+      return;
+    }
+    const dialog = dialogRef.current;
+    const frame = window.requestAnimationFrame(() => {
+      if (dialog?.isConnected && document.visibilityState === "visible") {
+        reportPresentation();
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [isOpen, hasPresentationCallback]);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
@@ -45,6 +64,7 @@ export function FeedbackDialog(props: FeedbackDialogProps): ReactElement | null 
   return (
     <div className="feedback-dialog-overlay">
       <form
+        ref={dialogRef}
         className="panel feedback-dialog"
         role="dialog"
         aria-modal="true"
