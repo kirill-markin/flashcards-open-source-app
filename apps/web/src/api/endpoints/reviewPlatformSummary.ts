@@ -36,7 +36,7 @@ export async function claimMobileAppPromo(accountId: string): Promise<MobileAppP
 
 export async function releaseMobileAppPromoClaim(accountId: string, claimId: string): Promise<void> {
   await requestAccountCleanup(
-    `${mobileAppPromoClaimPath}/${encodeURIComponent(claimId)}/release`,
+    `/me/mobile-app-promo-claim/${encodeURIComponent(claimId)}/release`,
     accountId,
     { kind: "registered" },
     undefined,
