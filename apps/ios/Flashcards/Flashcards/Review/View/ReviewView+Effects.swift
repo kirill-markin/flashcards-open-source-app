@@ -80,7 +80,10 @@ extension ReviewView {
                 settings: settings, counters: counters, configVersion: configVersion, now: now
             )
         case .automaticFeedback:
-            return self.store.presentAutomaticFeedbackPromptIfDue(settings: settings, counters: counters, now: now)
+            return await self.store.presentAutomaticFeedbackPromptIfDue(
+                settings: settings, counters: counters, now: now,
+                canPresent: { self.isSavedReviewPromptOpportunityCurrent(opportunity) }
+            )
         }
     }
 

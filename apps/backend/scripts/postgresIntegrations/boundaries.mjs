@@ -73,6 +73,11 @@ export const createdRolesByMigration = new Map([
 // migration contracts retain their original cutoffs.
 export const boundaryDefinitions = Object.freeze([
   Object.freeze({
+    migrationFileName: "0272_feedback_prompt_claims.sql",
+    expectedMigrationCount: 272,
+    testFiles: Object.freeze(["src/feedback/feedbackPromptClaims.postgres.integration.ts"]),
+  }),
+  Object.freeze({
     migrationFileName: "0271_chart_annotations.sql",
     expectedMigrationCount: 271,
     testFiles: Object.freeze([

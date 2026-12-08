@@ -110,12 +110,13 @@ internal fun TestReviewPromptPreviewDialogs(
             uiState = FeedbackPromptUiState(
                 isVisible = true,
                 trigger = CloudFeedbackTrigger.AUTOMATIC,
+                automaticPromptEventId = null,
                 message = feedbackMessage,
                 isSubmitting = false,
                 errorMessage = null
             ),
             onMessageChange = { message -> feedbackMessage = message },
-            onShown = {},
+            onShown = { _ -> },
             onSubmit = onDismiss,
             onDismiss = onDismiss
         )

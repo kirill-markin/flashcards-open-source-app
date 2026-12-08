@@ -381,6 +381,38 @@ test("POST /feedback/prompt-events records automatic prompt state idempotently",
   assert.equal(state.promptEvents.size, 1);
 });
 
+test("POST /feedback/prompt-events rejects a replacement account or browser credential", async () => {
+  const state = createEmptyStoreState(null);
+  const app = createFeedbackTestApp({ transport: "session", state, loadRequestContextError: null });
+
+  for (const eventType of ["automatic_prompt_claimed", "automatic_prompt_shown", "automatic_prompt_claim_cancelled"] as const) {
+    for (const query of ["expectedAccountId=prior-user", "expectedAccountId=user-1&expectedAuthKind=guest"]) {
+      const response = await postJson(app, `/feedback/prompt-events?${query}`, {
+        ...createPromptEventBody(),
+        eventType,
+        platform: "web",
+      });
+      assert.equal(response.status, 409);
+      assert.partialDeepStrictEqual(await response.json(), { code: "ACCOUNT_SCOPE_CHANGED" });
+    }
+  }
+  const missingScope = await postJson(app, "/feedback/prompt-events", {
+    ...createPromptEventBody(),
+    eventType: "automatic_prompt_claimed",
+    platform: "web",
+  });
+  assert.equal(missingScope.status, 400);
+  assert.partialDeepStrictEqual(await missingScope.json(), { code: "FEEDBACK_EXPECTED_ACCOUNT_REQUIRED" });
+  assert.equal(state.promptEvents.size, 0);
+
+  const response = await postJson(app, "/feedback/prompt-events?expectedAccountId=user-1&expectedAuthKind=registered", {
+    ...createPromptEventBody(),
+    platform: "web",
+  });
+  assert.equal(response.status, 200);
+  assert.equal(state.promptEvents.get(promptEventId)?.userId, "user-1");
+});
+
 test("POST /feedback/submissions records submission state and does not duplicate email on replay", async () => {
   const state = createEmptyStoreState(null);
   const app = createFeedbackTestApp({

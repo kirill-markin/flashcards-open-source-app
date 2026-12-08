@@ -158,6 +158,7 @@ final class FlashcardsStore {
     var guestSignInAfterReviewPromptState: GuestSignInAfterReviewPromptState
     var isGuestSignInAfterReviewPromptPresented: Bool
     var feedbackPresentation: FeedbackPresentation?
+    @ObservationIgnored var pendingAutomaticFeedbackClaim: PendingAutomaticFeedbackClaim?
     private(set) var presentedTechnicalError: TechnicalErrorPresentation?
     var feedbackPromptState: PersistedFeedbackPromptState
     var activeCloudSignInSheetCount: Int

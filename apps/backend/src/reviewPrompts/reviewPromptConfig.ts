@@ -47,7 +47,8 @@
 // - web-mobile-app-promo (web): only until the person has a review from a mobile device or an
 //   external agent connection (MCP or the agent API); in-app AI chat reviews do not count.
 // - guest-sign-in: guests only; it stops only when the person is no longer a guest.
-// - automatic-feedback: feedback submissions do not affect its cooldown.
+// - automatic-feedback: the server reserves the next showing for the signed-in account before
+//   presentation. Feedback submissions do not affect its cooldown.
 
 export type ReviewPromptId =
   | "hard-reminder"

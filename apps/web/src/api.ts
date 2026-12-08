@@ -65,9 +65,11 @@ export {
   putChatFileUpload,
 } from "./api/endpoints/chatFileUploads";
 export {
+  cancelFeedbackPromptClaim,
   loadFeedbackState,
   recordFeedbackPromptEvent,
   submitFeedback,
+  type FeedbackPromptAccount,
 } from "./api/endpoints/feedback";
 export {
   acceptFriendInvitation,

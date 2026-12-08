@@ -1,16 +1,29 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import "./endpointsTestSupport";
-import { createJsonResponse } from "../ApiTestSupport";
-import { primeSessionCsrfToken } from "../transport/transport";
+import { createJsonResponse, createSessionResponse } from "../ApiTestSupport";
+import { parseSessionInfoResponse } from "../../apiContracts/account";
+import { primeSessionCsrfToken, resumeVerifiedBrowserSession } from "../transport/transport";
 import {
   loadFeedbackState,
   recordFeedbackPromptEvent,
   submitFeedback,
+  type FeedbackPromptAccount,
 } from "./feedback";
 
 // Frozen test input — intentionally not the real app version; do not bump on release (see docs/release-current-version.md).
 const TEST_APP_VERSION = "1.0.0";
+
+const account: FeedbackPromptAccount = {
+  accountId: "canonical-account-1",
+  userId: "user-1",
+  auth: { kind: "registered" },
+};
+
+async function verifyFeedbackAccount(): Promise<void> {
+  const session = parseSessionInfoResponse(await createSessionResponse({ userId: account.userId }).json(), "feedback session test");
+  resumeVerifiedBrowserSession({ ...session, canonicalAccountId: account.accountId });
+}
 
 describe("feedback API endpoints", () => {
   const emptyFeedbackState = {
@@ -43,7 +56,7 @@ describe("feedback API endpoints", () => {
   });
 
   it("sends automatic prompt event payloads and accepts ok envelopes", async () => {
-    primeSessionCsrfToken("csrf-token-1");
+    await verifyFeedbackAccount();
     const fetchMock = vi.fn<(...args: Array<unknown>) => Promise<Response>>()
       .mockResolvedValueOnce(createJsonResponse({
         ok: true,
@@ -63,10 +76,12 @@ describe("feedback API endpoints", () => {
       createdAtClient: "2026-04-18T09:00:00.000Z",
     };
 
-    await expect(recordFeedbackPromptEvent(promptEventPayload)).resolves.toEqual(nextFeedbackState);
+    await expect(recordFeedbackPromptEvent(promptEventPayload, account, new AbortController().signal)).resolves.toEqual(nextFeedbackState);
 
     const requestInit = fetchMock.mock.calls[0]?.[1] as RequestInit | undefined;
-    expect(fetchMock.mock.calls[0]?.[0]).toBe("http://localhost:8080/v1/feedback/prompt-events");
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "http://localhost:8080/v1/feedback/prompt-events?expectedAccountId=canonical-account-1&expectedAuthKind=registered",
+    );
     expect(requestInit?.method).toBe("POST");
     expect(requestInit?.body).toBe(JSON.stringify(promptEventPayload));
   });
@@ -101,7 +116,7 @@ describe("feedback API endpoints", () => {
   });
 
   it("rejects feedback POST responses with non-true ok values", async () => {
-    primeSessionCsrfToken("csrf-token-1");
+    await verifyFeedbackAccount();
     const fetchMock = vi.fn<(...args: Array<unknown>) => Promise<Response>>()
       .mockResolvedValueOnce(createJsonResponse({
         ok: false,
@@ -119,6 +134,6 @@ describe("feedback API endpoints", () => {
       timezone: "Europe/Madrid",
       eventType: "automatic_prompt_dismissed",
       createdAtClient: "2026-04-18T09:00:00.000Z",
-    })).rejects.toThrow("Invalid API response for POST /feedback/prompt-events: ok must be true");
+    }, account, new AbortController().signal)).rejects.toThrow("Invalid API response for POST /feedback/prompt-events: ok must be true");
   });
 });

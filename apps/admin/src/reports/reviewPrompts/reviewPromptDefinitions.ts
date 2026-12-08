@@ -160,7 +160,7 @@ const reviewPromptMetadata: Readonly<Record<ReviewPromptId, ReviewPromptMetadata
   },
   "automatic-feedback": {
     title: "Automatic feedback",
-    fixedRule: "Regardless of feedback sent",
+    fixedRule: "Cooldown shared across signed-in devices, regardless of feedback sent",
     platforms: allPlatforms,
     unreleasedPlatforms: [],
     acted: { kind: "rule", rule: "Feedback submitted from the prompt", window: automaticFeedbackReplyWindow },

@@ -28,11 +28,12 @@ import {
   type RequestOptions,
   type SessionRefusalHooks,
 } from "./sessionRecovery";
-import { waitForTransportDelay } from "./transportSignals";
+import { readAbortError, waitForTransportDelay } from "./transportSignals";
 import { resetLastApiResponseForTests } from "./lastApiResponse";
 import { captureApiFetchFailure, startApiFetchAttempt, type ApiFetchDiagnostics } from "./fetchDiagnostics";
 
 type NavigateToUrl = (url: string) => void;
+type CheckRequestAbort = (signal: AbortSignal | null) => void;
 type NetworkRequestAttempt<Result> = (attemptCount: number) => Promise<Result>;
 export type BlobResponsePayload = Readonly<{
   blob: Blob;
@@ -254,6 +255,7 @@ async function performFetch(
   init: RequestInit,
   credentials: RequestCredentials,
   attemptCount: number,
+  checkRequestAbort: CheckRequestAbort,
 ): Promise<Response> {
   const config = getAppConfig();
   const headers = createHeaders(init);
@@ -266,7 +268,7 @@ async function performFetch(
       headers,
     });
   } catch (error) {
-    sessionRecovery.throwIfRequestAborted(init.signal ?? null);
+    checkRequestAbort(init.signal ?? null);
     throw createFetchApiNetworkError(pathname, init, error, attemptCount, captureApiFetchFailure(attempt));
   }
 }
@@ -328,18 +330,19 @@ async function performWithNetworkRetry<Result>(
   endpoint: string,
   init: RequestInit,
   options: RequestOptions,
+  checkRequestAbort: CheckRequestAbort,
   performAttempt: NetworkRequestAttempt<Result>,
 ): Promise<Result> {
   let attemptCount = 1;
 
   while (true) {
-    sessionRecovery.throwIfRequestAborted(init.signal ?? null);
+    checkRequestAbort(init.signal ?? null);
     try {
       const result = await performAttempt(attemptCount);
-      sessionRecovery.throwIfRequestAborted(init.signal ?? null);
+      checkRequestAbort(init.signal ?? null);
       return result;
     } catch (error) {
-      sessionRecovery.throwIfRequestAborted(init.signal ?? null);
+      checkRequestAbort(init.signal ?? null);
       if (
         error instanceof ApiNetworkError === false
         || error.endpoint !== endpoint
@@ -372,7 +375,7 @@ async function requestResponse(
     requestSignal,
     options,
     attemptCount,
-    (): Promise<Response> => performFetch(pathname, init, "include", attemptCount),
+    (): Promise<Response> => performFetch(pathname, init, "include", attemptCount, sessionRecovery.throwIfRequestAborted),
     sessionRefusalHooks,
   );
 }
@@ -392,7 +395,7 @@ export async function requestJson(
   };
   try {
     const endpoint = buildSanitizedRequestEndpoint(pathname, requestInit);
-    return await performWithNetworkRetry(endpoint, requestInit, options, async (attemptCount: number) => {
+    return await performWithNetworkRetry(endpoint, requestInit, options, sessionRecovery.throwIfRequestAborted, async (attemptCount: number) => {
       const response = await requestResponse(pathname, requestInit, options, attemptCount, sessionRefusalHooks);
       return parseJsonPayload(
         response,
@@ -408,6 +411,38 @@ export async function requestJson(
   }
 }
 
+function checkAccountCleanupAbort(signal: AbortSignal | null): void {
+  if (signal?.aborted === true) {
+    throw readAbortError(signal);
+  }
+}
+
+export async function requestAccountCleanup(
+  path: "/feedback/prompt-events",
+  accountId: string,
+  auth: ExpectedAuth,
+  body: string,
+): Promise<void> {
+  const { signal, dispose } = sessionRecovery.bindAccountCleanupSignal(accountId, auth);
+  const pathname = withExpectedIdentity(path, accountId, auth);
+  const init: RequestInit = { method: "POST", body, signal, keepalive: true };
+  const endpoint = buildSanitizedRequestEndpoint(pathname, init);
+  try {
+    await performWithNetworkRetry(
+      endpoint,
+      init,
+      skipAuthRecoveryWithTransientNetworkRetry,
+      checkAccountCleanupAbort,
+      async (attemptCount): Promise<void> => {
+        const response = await performFetch(pathname, init, "include", attemptCount, checkAccountCleanupAbort);
+        await parseJsonPayload(response, buildRequestEndpoint(pathname, init), { attemptCount, endpoint });
+      },
+    );
+  } finally {
+    dispose();
+  }
+}
+
 /**
  * Loads public JSON without sending browser credentials. Public API routes use
  * credential-free CORS and intentionally do not participate in auth recovery.
@@ -417,8 +452,8 @@ export async function requestPublicJson(pathname: string): Promise<ParsedRespons
   try {
     const options = skipAuthRecoveryWithTransientNetworkRetry;
     const endpoint = buildSanitizedRequestEndpoint(pathname, requestInit);
-    return await performWithNetworkRetry(endpoint, requestInit, options, async (attemptCount: number) => {
-      const response = await performFetch(pathname, requestInit, "omit", attemptCount);
+    return await performWithNetworkRetry(endpoint, requestInit, options, sessionRecovery.throwIfRequestAborted, async (attemptCount: number) => {
+      const response = await performFetch(pathname, requestInit, "omit", attemptCount, sessionRecovery.throwIfRequestAborted);
       return parseJsonPayload(
         response,
         buildRequestEndpoint(pathname, requestInit),
@@ -449,7 +484,7 @@ export async function requestCredentialFreeJson(
   const { requestInit, dispose: disposeRequestSignal } = sessionRecovery.attachRecoverySignal(init);
   try {
     const endpoint = buildSanitizedRequestEndpoint(pathname, requestInit);
-    return await performWithNetworkRetry(endpoint, requestInit, options, async (attemptCount: number) => {
+    return await performWithNetworkRetry(endpoint, requestInit, options, sessionRecovery.throwIfRequestAborted, async (attemptCount: number) => {
       const response = await performCredentialFreeFetch(pathname, requestInit, attemptCount);
       return parseJsonPayload(
         response,
@@ -476,7 +511,7 @@ export async function requestBrowserCookieJson(
   const { requestInit, dispose: disposeRequestSignal } = sessionRecovery.attachRecoverySignal(init);
   try {
     const endpoint = buildSanitizedRequestEndpoint(pathname, requestInit);
-    return await performWithNetworkRetry(endpoint, requestInit, options, async (attemptCount: number) => {
+    return await performWithNetworkRetry(endpoint, requestInit, options, sessionRecovery.throwIfRequestAborted, async (attemptCount: number) => {
       const response = await performBrowserCookieFetch(pathname, requestInit, attemptCount);
       return parseJsonPayload(
         response,
@@ -501,7 +536,7 @@ export async function requestBlob(
   try {
     const endpoint = buildRequestEndpoint(pathname, requestInit);
     const sanitizedEndpoint = buildSanitizedRequestEndpoint(pathname, requestInit);
-    return await performWithNetworkRetry(sanitizedEndpoint, requestInit, options, async (attemptCount: number) => {
+    return await performWithNetworkRetry(sanitizedEndpoint, requestInit, options, sessionRecovery.throwIfRequestAborted, async (attemptCount: number) => {
       const response = await requestResponse(pathname, requestInit, options, attemptCount);
       if (!response.ok) {
         await parseJsonPayload(response, endpoint, {

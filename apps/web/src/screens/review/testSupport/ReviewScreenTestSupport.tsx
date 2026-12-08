@@ -96,7 +96,6 @@ vi.mock("../../../localDb/cards/workspace", () => ({
 vi.mock("../../../localDb/feedback/feedback", () => ({
   buildFeedbackPromptIdentityKey: buildFeedbackPromptIdentityKeyMock,
   loadFeedbackPromptState: loadFeedbackPromptStateMock,
-  restoreAutomaticFeedbackPromptShownIfCurrent: vi.fn().mockResolvedValue(undefined),
   storeAutomaticFeedbackPromptShownAt: storeAutomaticFeedbackPromptShownAtMock,
   storeFeedbackSubmittedAt: storeFeedbackSubmittedAtMock,
   storeFetchedFeedbackState: storeFetchedFeedbackStateMock,

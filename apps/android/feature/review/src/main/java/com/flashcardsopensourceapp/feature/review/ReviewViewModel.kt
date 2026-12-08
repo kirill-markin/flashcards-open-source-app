@@ -975,6 +975,9 @@ class ReviewViewModel(
      * which would roll the card back and invite a duplicate review log. It skips this review's prompts.
      */
     private suspend fun showFirstEligibleReviewPromptAfterSavedReview(savedRating: ReviewRating, nowMillis: Long) {
+        val promptContext = captureReviewSubmissionSessionContext()
+        val promptWorkspaceGeneration = workspaceGeneration
+        val ratingRevision = draftState.value.ratingRevision
         try {
             showFirstEligibleReviewPrompt(
                 config = reviewPromptConfigStore.loadActiveConfig(),
@@ -987,7 +990,15 @@ class ReviewViewModel(
                     savedRating = savedRating,
                     nowMillis = nowMillis
                 ),
-                canPresent = ::canPresentReviewPrompt
+                canPresent = {
+                    workspaceGeneration == promptWorkspaceGeneration &&
+                        draftState.value.ratingRevision == ratingRevision &&
+                        isCurrentReviewSubmissionContext(
+                            submittedContext = promptContext,
+                            currentContext = captureReviewSubmissionSessionContext()
+                        ) &&
+                        canPresentReviewPrompt()
+                }
             )
         } catch (error: CancellationException) {
             throw error
@@ -1010,7 +1021,7 @@ class ReviewViewModel(
         return mapOf(
             ReviewPromptId.HARD_REMINDER to ReviewPromptHandler(
                 loadLastShownAtMillis = { reviewPreferencesStore.loadHardAnswerReminderLastShownAt() },
-                tryShow = { reviewPromptConfigVersion ->
+                tryShow = { reviewPromptConfigVersion, _ ->
                     tryShowHardAnswerReminder(
                         savedRating = savedRating,
                         nowMillis = nowMillis,
@@ -1020,7 +1031,7 @@ class ReviewViewModel(
             ),
             ReviewPromptId.NOTIFICATIONS_PRE_PROMPT to ReviewPromptHandler(
                 loadLastShownAtMillis = { reviewNotificationsStore.loadPromptState().lastShownAtMillis },
-                tryShow = { reviewPromptConfigVersion ->
+                tryShow = { reviewPromptConfigVersion, _ ->
                     tryShowNotificationPermissionPrompt(
                         nowMillis = nowMillis,
                         reviewPromptConfigVersion = reviewPromptConfigVersion

@@ -29,15 +29,11 @@ const val feedbackPromptDismissButtonTag: String = "feedback_prompt_dismiss_butt
 internal fun FeedbackPromptDialog(
     uiState: FeedbackPromptUiState,
     onMessageChange: (String) -> Unit,
-    onShown: () -> Unit,
+    onShown: (String) -> Unit,
     onSubmit: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val trimmedMessage = uiState.message.trim()
-    LaunchedEffect(uiState.trigger) {
-        onShown()
-    }
-
     AlertDialog(
         onDismissRequest = {
             if (uiState.isSubmitting.not()) {
@@ -80,6 +76,12 @@ internal fun FeedbackPromptDialog(
             Text(text = stringResource(id = R.string.feedback_prompt_title))
         },
         text = {
+            val eventId = uiState.automaticPromptEventId
+            if (eventId != null) {
+                LaunchedEffect(eventId) {
+                    onShown(eventId)
+                }
+            }
             Column(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
