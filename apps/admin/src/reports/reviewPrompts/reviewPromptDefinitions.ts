@@ -144,7 +144,7 @@ const reviewPromptMetadata: Readonly<Record<ReviewPromptId, ReviewPromptMetadata
   },
   "web-mobile-app-promo": {
     title: "Web mobile-app promo",
-    fixedRule: "Until the person reviews on mobile or through an AI agent",
+    fixedRule: "Until the person reviews on mobile or through an AI agent. The cooldown is shared across signed-in browsers and local to each guest browser.",
     platforms: ["web"],
     unreleasedPlatforms: [],
     acted: { kind: "rule", rule: "A store link clicked", window: { amount: 1, unit: "hour" } },

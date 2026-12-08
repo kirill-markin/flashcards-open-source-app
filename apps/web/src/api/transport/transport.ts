@@ -418,10 +418,10 @@ function checkAccountCleanupAbort(signal: AbortSignal | null): void {
 }
 
 export async function requestAccountCleanup(
-  path: "/feedback/prompt-events",
+  path: "/feedback/prompt-events" | `/me/mobile-app-promo-claim/${string}/release`,
   accountId: string,
   auth: ExpectedAuth,
-  body: string,
+  body: string | undefined,
 ): Promise<void> {
   const { signal, dispose } = sessionRecovery.bindAccountCleanupSignal(accountId, auth);
   const pathname = withExpectedIdentity(path, accountId, auth);

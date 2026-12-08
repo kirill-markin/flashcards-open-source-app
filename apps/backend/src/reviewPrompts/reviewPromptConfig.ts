@@ -46,6 +46,8 @@
 // - rating-request (mobile): at most once per app version.
 // - web-mobile-app-promo (web): only until the person has a review from a mobile device or an
 //   external agent connection (MCP or the agent API); in-app AI chat reviews do not count.
+//   The server reserves each signed-in showing for one cooldown across the account. The browser
+//   also checks its local timer, which is the only timer for guests.
 // - guest-sign-in: guests only; it stops only when the person is no longer a guest.
 // - automatic-feedback: the server reserves the next showing for the signed-in account before
 //   presentation. Feedback submissions do not affect its cooldown.

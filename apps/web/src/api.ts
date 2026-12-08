@@ -85,7 +85,9 @@ export {
   loadProgressSummary,
 } from "./api/endpoints/progress";
 export {
+  claimMobileAppPromo,
   loadReviewPlatformSummary,
+  releaseMobileAppPromoClaim,
 } from "./api/endpoints/reviewPlatformSummary";
 export {
   abortMediaAssetUploadSession,
