@@ -1,7 +1,11 @@
 import type { BrowserGuestTrialContext } from "../../../aiUsage/browserGuestTrial/policy";
 import OpenAI from "openai";
 import { assertAiConsentReceiptActive } from "../../../aiConsent";
-import { getReceiptProviderRetryDelayMs, waitForReceiptProviderRetry } from "../receiptRetry";
+import {
+  getReceiptProviderRetryDelayMs,
+  OPENAI_REQUEST_MAX_ATTEMPTS,
+  waitForReceiptProviderRetry,
+} from "../receiptRetry";
 import { applyToolCallOutput, type ToolCallStateMap } from "../tools/toolCalls";
 import {
   toOpenAIResponseInputItem,
@@ -28,7 +32,11 @@ import type {
 import type { UserOpenAIApiKey } from "../../userOpenAIApiKey";
 import { createGeneratedImageOperationKey } from "../../generatedImageOperationIdentity";
 import { GENERATED_IMAGE_TOOL_NAME } from "../tools/generatedImage/contract";
-import { getSafeOpenAIRetryLogDetails } from "../../providerFailure";
+import {
+  ChatProviderStreamTransportError,
+  getSafeOpenAIRetryLogDetails,
+  readOpenAIConnectionErrorCode,
+} from "../../providerFailure";
 import { isTransientProviderOverloadError } from "../../runtime/providerErrors";
 import { writeCloudWatchRecord } from "../../../observability/cloudWatch";
 import type { BackendObservationScope } from "../../../observability/sentry";
@@ -37,13 +45,12 @@ import {
   type ModelCallResult,
   type OpenAILoopEventSink,
   type ParsedFunctionToolCall,
-  type ResponseStreamWithOptionalFinalResponse,
 } from "./responseStream";
 
 export const CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS = 30;
 const TOOL_LIMIT_FALLBACK_ITEM_ID = "tool-limit-summary";
-const PROVIDER_OVERLOAD_RETRY_BASE_DELAY_MS = 1_000;
-const PROVIDER_OVERLOAD_RETRY_JITTER_MS = 1_000;
+const PROVIDER_STREAM_RETRY_BASE_DELAY_MS = 1_000;
+const PROVIDER_STREAM_RETRY_JITTER_MS = 1_000;
 
 export type OpenAIResponsesRequest = Readonly<{
   model: string;
@@ -76,12 +83,16 @@ type BuildOpenAIResponsesRequestParams = Readonly<{
 type RunOneModelCallParams = Readonly<{
   aiConsent?: Readonly<{ userId: string; eventId: string | null }>;
   beforeSendingGuestInstructions?: () => Promise<void>;
+  validateRetryClaim: (attempt: number, interruptedResponseIndex: number | null) => Promise<void> | undefined;
+  onTransportRetry: () => void;
   client: OpenAI;
   signal: AbortSignal | undefined;
   onExecutionPhaseChanged: ((phase: "idle" | "model" | "tool", toolName: string | null) => void) | undefined;
+  shouldStopBeforeNextStep: (() => boolean) | undefined;
   onEvent: OpenAILoopEventSink;
   request: OpenAIResponsesRequest;
   callIndex: number;
+  getNextResponseIndex: (callIndex: number) => number;
   userOpenAIApiKey: UserOpenAIApiKey | null;
   observationScope: BackendObservationScope;
 }>;
@@ -249,66 +260,38 @@ export function buildOpenAIResponsesRequest(
   };
 }
 
-async function runOneModelCallAttempt(
-  params: RunOneModelCallParams,
-  onEvent: OpenAILoopEventSink,
-): Promise<ModelCallResult> {
-  const receipt = params.aiConsent;
-  const needsReauthorization = receipt?.eventId != null || params.beforeSendingGuestInstructions !== undefined;
-  let stream: ResponseStreamWithOptionalFinalResponse;
-  for (let attempt = 1; ; attempt += 1) {
-    if (receipt !== undefined) {
-      await assertAiConsentReceiptActive(receipt.userId, receipt.eventId);
-    }
-    await params.beforeSendingGuestInstructions?.();
-    params.signal?.throwIfAborted();
-    try {
-      stream = await params.client.responses.create(
-        { ...params.request, stream: true },
-        { signal: params.signal, ...(needsReauthorization ? { maxRetries: 0 } : {}) },
-      );
-      break;
-    } catch (error) {
-      const retryDelayMs = !needsReauthorization || params.signal?.aborted
-        ? null : getReceiptProviderRetryDelayMs(error, attempt);
-      if (retryDelayMs === null || !(error instanceof OpenAI.APIError)) throw error;
-      logProviderCallRetried(params, error, retryDelayMs);
-      await waitForReceiptProviderRetry(retryDelayMs, params.signal);
-    }
+function assertCanSendModelRequest(params: RunOneModelCallParams): void {
+  if (shouldStopBeforeNextStep(params.shouldStopBeforeNextStep) || params.signal?.aborted === true) {
+    throw new OpenAI.APIUserAbortError();
   }
-  return collectResponseStream({
-    stream,
-    signal: params.signal,
-    onEvent,
-    callIndex: params.callIndex,
-    userSuppliedKey: params.userOpenAIApiKey !== null,
-  });
 }
 
-/** Rejects with the SDK's own abort error, so an abort during the wait reads like an aborted request. */
-function waitForProviderOverloadRetry(
-  delayMs: number,
-  signal: AbortSignal | undefined,
-): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    const timeout = setTimeout(() => {
-      signal?.removeEventListener("abort", handleAbort);
-      resolve();
-    }, delayMs);
-    const handleAbort = (): void => {
-      clearTimeout(timeout);
-      reject(new OpenAI.APIUserAbortError());
-    };
-
-    signal?.addEventListener("abort", handleAbort, { once: true });
-  });
+function getRetryProviderErrorClass(
+  error: InstanceType<typeof OpenAI.APIError> | ChatProviderStreamTransportError,
+): string {
+  if (error instanceof ChatProviderStreamTransportError) return "ChatProviderStreamTransportError";
+  if (error instanceof OpenAI.APIConnectionTimeoutError) return "APIConnectionTimeoutError";
+  if (error instanceof OpenAI.APIConnectionError) return "APIConnectionError";
+  if (error instanceof OpenAI.BadRequestError) return "BadRequestError";
+  if (error instanceof OpenAI.AuthenticationError) return "AuthenticationError";
+  if (error instanceof OpenAI.PermissionDeniedError) return "PermissionDeniedError";
+  if (error instanceof OpenAI.NotFoundError) return "NotFoundError";
+  if (error instanceof OpenAI.ConflictError) return "ConflictError";
+  if (error instanceof OpenAI.UnprocessableEntityError) return "UnprocessableEntityError";
+  if (error instanceof OpenAI.RateLimitError) return "RateLimitError";
+  if (error instanceof OpenAI.InternalServerError) return "InternalServerError";
+  return "APIError";
 }
 
 function logProviderCallRetried(
   params: RunOneModelCallParams,
-  error: InstanceType<typeof OpenAI.APIError>,
+  error: InstanceType<typeof OpenAI.APIError> | ChatProviderStreamTransportError,
+  failureStage: "request_creation" | "stream_read",
+  attempt: number,
   retryDelayMs: number,
 ): void {
+  const details = getSafeOpenAIRetryLogDetails(error, params.userOpenAIApiKey);
+  const connectionCode = error instanceof OpenAI.APIConnectionError ? readOpenAIConnectionErrorCode(error) : null;
   writeCloudWatchRecord({
     action: "chat_worker_provider_call_retried",
     message: "OpenAI chat model call will retry after a provider failure.",
@@ -316,42 +299,97 @@ function logProviderCallRetried(
     details: {
       callIndex: params.callIndex,
       userSuppliedKey: params.userOpenAIApiKey !== null,
-      ...getSafeOpenAIRetryLogDetails(error, params.userOpenAIApiKey),
+      ...details,
+      providerErrorCode: details.providerErrorCode ?? connectionCode,
+      failureStage,
+      providerErrorClass: getRetryProviderErrorClass(error),
+      attempt,
+      streamedTextLength: error instanceof ChatProviderStreamTransportError
+        ? error.streamDiagnostics.streamedTextLength : 0,
       retryDelayMs,
     },
   }, "warning");
 }
 
-/**
- * Retries once, after a jittered backoff, an attempt OpenAI overloaded mid-stream before it emitted
- * anything; a second failure, or one after emitted output, rethrows to the terminal failure path.
- */
 export async function runOneModelCallWithPhase(
   params: RunOneModelCallParams,
 ): Promise<ModelCallResult> {
   params.onExecutionPhaseChanged?.("model", null);
   try {
-    let firstAttemptEmittedEvent = false;
-    const onFirstAttemptEvent: OpenAILoopEventSink = (event) => {
-      firstAttemptEmittedEvent = true;
-      return params.onEvent(event);
-    };
-    try {
-      return await runOneModelCallAttempt(params, onFirstAttemptEvent);
-    } catch (error) {
-      if (
-        firstAttemptEmittedEvent
-        || params.signal?.aborted === true
-        || !isTransientProviderOverloadError(error)
-      ) {
+    let hasRetriedStream: boolean = false;
+    let interruptedResponseIndex: number | null = null;
+    for (let attempt = 1; ; attempt += 1) {
+      assertCanSendModelRequest(params);
+      // Stop can commit during authorization before the next heartbeat sees it.
+      try {
+        if (params.aiConsent !== undefined) {
+          await assertAiConsentReceiptActive(params.aiConsent.userId, params.aiConsent.eventId);
+        }
+        await params.beforeSendingGuestInstructions?.();
+      } catch (error) {
+        await params.validateRetryClaim(attempt, null);
         throw error;
       }
+      assertCanSendModelRequest(params);
+      const retryClaim = params.validateRetryClaim(attempt, interruptedResponseIndex);
+      if (retryClaim !== undefined) {
+        await retryClaim;
+        assertCanSendModelRequest(params);
+      }
+      interruptedResponseIndex = null;
 
-      const retryDelayMs = PROVIDER_OVERLOAD_RETRY_BASE_DELAY_MS
-        + Math.floor(Math.random() * PROVIDER_OVERLOAD_RETRY_JITTER_MS);
-      logProviderCallRetried(params, error, retryDelayMs);
-      await waitForProviderOverloadRetry(retryDelayMs, params.signal);
-      return await runOneModelCallAttempt(params, params.onEvent);
+      let readingStream = false;
+      let emittedEvent = false;
+      const responseIndex = params.getNextResponseIndex(params.callIndex);
+      try {
+        const stream = await params.client.responses.create(
+          { ...params.request, stream: true },
+          { signal: params.signal, maxRetries: 0 },
+        );
+        readingStream = true;
+        return await collectResponseStream({
+          stream,
+          signal: params.signal,
+          callIndex: params.callIndex,
+          responseIndex,
+          userSuppliedKey: params.userOpenAIApiKey !== null,
+          onEvent: (event) => {
+            emittedEvent = true;
+            return params.onEvent(event);
+          },
+        });
+      } catch (error) {
+        const streamDisconnected = error instanceof ChatProviderStreamTransportError;
+        if (streamDisconnected) {
+          assertCanSendModelRequest(params);
+        }
+        if (
+          params.signal?.aborted === true
+          || attempt >= OPENAI_REQUEST_MAX_ATTEMPTS
+          || !(streamDisconnected || error instanceof OpenAI.APIError)
+        ) {
+          throw error;
+        }
+
+        // Released clients append live text deltas. An emitted answer cannot be safely replaced in place.
+        const canRetryStream: boolean = !hasRetriedStream && (streamDisconnected
+          ? error.streamDiagnostics.streamedTextLength === 0
+          : !emittedEvent && isTransientProviderOverloadError(error));
+        const delayMs = canRetryStream
+          ? PROVIDER_STREAM_RETRY_BASE_DELAY_MS + Math.floor(Math.random() * PROVIDER_STREAM_RETRY_JITTER_MS)
+          : readingStream ? null : getReceiptProviderRetryDelayMs(error, attempt);
+        if (delayMs === null) {
+          throw error;
+        }
+
+        hasRetriedStream ||= canRetryStream;
+        if (streamDisconnected) {
+          params.onTransportRetry();
+          interruptedResponseIndex = emittedEvent ? responseIndex : null;
+        }
+        logProviderCallRetried(params, error, readingStream ? "stream_read" : "request_creation", attempt + 1, delayMs);
+        await waitForReceiptProviderRetry(delayMs, params.signal);
+      }
     }
   } finally {
     params.onExecutionPhaseChanged?.("idle", null);
@@ -513,7 +551,6 @@ export async function completeToolLimitSummaryTurn(
   onEvent: OpenAILoopEventSink,
   continuationItems: ReadonlyArray<StoredOpenAIReplayItem>,
 ): Promise<ReadonlyArray<StoredOpenAIReplayItem>> {
-  const summaryCallIndex = CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS + 1;
   const finalResponseText = summaryCall.finalResponse.output_text.trim();
   const finalAssistantText = finalResponseText.length > 0
     ? finalResponseText
@@ -524,7 +561,7 @@ export async function completeToolLimitSummaryTurn(
       ? pruneUnpairedToolReplayItems(summaryCall.replayItems)
       : summaryCall.replayItems;
     if (summaryCall.streamedText.length === 0) {
-      await emitSyntheticAssistantDelta(onEvent, finalAssistantText, summaryCallIndex - 1);
+      await emitSyntheticAssistantDelta(onEvent, finalAssistantText, summaryCall.responseIndex);
     }
     await onEvent({ type: "done" });
     return [...continuationItems, ...summaryReplayItems];
@@ -532,7 +569,7 @@ export async function completeToolLimitSummaryTurn(
 
   const fallbackText = buildToolLimitFallbackText();
   if (summaryCall.streamedText.length === 0) {
-    await emitSyntheticAssistantDelta(onEvent, fallbackText, summaryCallIndex - 1);
+    await emitSyntheticAssistantDelta(onEvent, fallbackText, summaryCall.responseIndex);
   }
   await onEvent({ type: "done" });
   return [...continuationItems, createAssistantReplayMessage(fallbackText)];

@@ -46,6 +46,7 @@ export function createReasoningSummaryContentPart(
   return {
     type: "reasoning_summary",
     summary: event.summary,
+    ...(event.streamStatus === undefined ? {} : { streamStatus: event.streamStatus }),
     streamPosition: {
       itemId: event.itemId,
       responseIndex: event.responseIndex,
@@ -145,6 +146,46 @@ export function upsertAssistantReasoningSummaryContent(
     content,
     createReasoningSummaryContentPart(event),
   );
+}
+
+export function reconcileInterruptedModelCall(
+  content: ReadonlyArray<ContentPart>,
+  responseIndex: number,
+): Readonly<{
+  content: ReadonlyArray<ContentPart>;
+  retiredParts: ReadonlyArray<ContentPart>;
+}> {
+  const retiredParts: Array<ContentPart> = [];
+  const nextContent = content.map((part): ContentPart => {
+    if (
+      (part.type !== "reasoning_summary" && part.type !== "text" && part.type !== "tool_call")
+      || part.streamPosition?.responseIndex !== responseIndex
+    ) {
+      return part;
+    }
+
+    if (part.type === "reasoning_summary" && part.streamStatus === undefined) {
+      const interrupted: ReasoningSummaryContentPart = { ...part, streamStatus: "interrupted" };
+      retiredParts.push(interrupted);
+      return interrupted;
+    }
+    if (part.type === "text" && part.text === "") {
+      retiredParts.push(part);
+    }
+    if (part.type !== "tool_call" || part.status !== "started") {
+      return part;
+    }
+
+    const interrupted: ToolCallContentPart = {
+      ...part,
+      status: "completed",
+      providerStatus: INCOMPLETE_TOOL_CALL_PROVIDER_STATUS,
+      output: "Interrupted before the tool was run.",
+    };
+    retiredParts.push(interrupted);
+    return interrupted;
+  });
+  return { content: nextContent, retiredParts };
 }
 
 export function finalizeAssistantToolCalls(

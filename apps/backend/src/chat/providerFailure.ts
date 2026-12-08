@@ -130,9 +130,19 @@ function asRecord(value: unknown): ErrorRecord | null {
   return value as ErrorRecord;
 }
 
-export function readProviderStreamTransportCode(error: TypeError): ChatProviderStreamTransportCode | null {
-  const code = asRecord(error.cause)?.code;
+function readTransportCode(cause: unknown): ChatProviderStreamTransportCode | null {
+  const code = asRecord(cause)?.code;
   return code === "ECONNRESET" || code === "UND_ERR_SOCKET" ? code : null;
+}
+
+export function readProviderStreamTransportCode(error: TypeError): ChatProviderStreamTransportCode | null {
+  return readTransportCode(error.cause);
+}
+
+export function readOpenAIConnectionErrorCode(
+  error: InstanceType<typeof OpenAI.APIConnectionError>,
+): ChatProviderStreamTransportCode | null {
+  return readTransportCode(error.cause) ?? readTransportCode(asRecord(error.cause)?.cause);
 }
 
 function readStringField(record: ErrorRecord | null, fieldName: string): string | null {
@@ -250,7 +260,7 @@ export function redactPersonalOpenAIError(error: unknown, key: UserOpenAIApiKey 
 }
 
 export function getSafeOpenAIRetryLogDetails(
-  error: APIError,
+  error: Error,
   key: UserOpenAIApiKey | null,
 ): Readonly<{ providerErrorCode: string | null; providerErrorType: string | null; providerRequestId: string | null }> {
   const record = asRecord(error);

@@ -72,6 +72,7 @@ test("the SDK stream classifies an early socket close with the emitted response 
     signal: undefined,
     onEvent: disconnect,
     callIndex: 2,
+    responseIndex: 1,
     userSuppliedKey: false,
   }), (error: unknown) => {
     assert(error instanceof ChatProviderStreamTransportError);
@@ -119,6 +120,7 @@ test("the SDK stream preserves a confirmed completion when the socket closes aft
     signal: undefined,
     onEvent: () => undefined,
     callIndex: 1,
+    responseIndex: 0,
     userSuppliedKey: false,
   });
   assert.deepEqual(result.finalResponse, finalResponse);
@@ -133,6 +135,7 @@ test("a transport-shaped callback error stays on the application error path", { 
     signal: undefined,
     onEvent: () => { throw callbackError; },
     callIndex: 1,
+    responseIndex: 0,
     userSuppliedKey: false,
   }), (error: unknown) => {
     assert.equal(error, callbackError);

@@ -301,6 +301,7 @@ export const upsertReasoningSummaryContent = (
     const updatedPart: ReasoningSummaryContentPart = {
       ...existing,
       summary: reasoningSummary.summary,
+      ...(reasoningSummary.streamStatus === undefined ? {} : { streamStatus: reasoningSummary.streamStatus }),
       streamPosition: mergeChronologyPosition(existing.streamPosition, reasoningSummary.streamPosition),
     };
 

@@ -29,22 +29,19 @@ function getReasoningOutputIndex(part: Extract<ContentPart, { type: "reasoning_s
   return part.streamPosition.outputIndex;
 }
 
-function hasLaterAssistantPart(
+export function isReasoningSummaryClosed(
   content: ReadonlyArray<ContentPart>,
   currentIndex: number,
 ): boolean {
-  for (let index = currentIndex + 1; index < content.length; index += 1) {
-    const nextPart = content[index];
-    if (
-      nextPart?.type === "text"
-      || nextPart?.type === "tool_call"
-      || nextPart?.type === "reasoning_summary"
-    ) {
-      return true;
-    }
+  const part = content[currentIndex];
+  if (part?.type !== "reasoning_summary") {
+    return false;
   }
-
-  return false;
+  return part.streamStatus !== undefined || content.slice(currentIndex + 1).some((nextPart) =>
+    nextPart.type === "text"
+    || (nextPart.type === "tool_call" && nextPart.providerStatus !== "incomplete")
+    || (nextPart.type === "reasoning_summary" && nextPart.streamStatus !== "interrupted"),
+  );
 }
 
 /**
@@ -63,7 +60,13 @@ export function diffAssistantContent(
     const currentPart = current[i]!;
 
     if (currentPart.type === "text") {
-      const previousPart = previous[i];
+      const position = currentPart.streamPosition;
+      const previousPart = position === undefined ? previous[i] : previous.find((part) =>
+        part.type === "text"
+        && part.streamPosition?.itemId === position.itemId
+        && part.streamPosition.contentIndex === position.contentIndex
+        && part.streamPosition.responseIndex === position.responseIndex,
+      );
       const previousText = previousPart !== undefined && previousPart.type === "text"
         ? previousPart.text
         : "";
@@ -132,21 +135,14 @@ export function diffAssistantContent(
     if (currentPart.type === "reasoning_summary") {
       const reasoningId = getReasoningId(currentPart);
       const outputIndex = getReasoningOutputIndex(currentPart);
-      const previousPart = previous.find((part) =>
-        part.type === "reasoning_summary"
-        && getReasoningId(part) === reasoningId,
-      );
-      const previousSummary = previousPart?.type === "reasoning_summary"
-        ? previousPart.summary
-        : null;
-      const currentCompleted = hasLaterAssistantPart(current, i);
       const previousIndex = previous.findIndex((part) =>
         part.type === "reasoning_summary"
         && getReasoningId(part) === reasoningId,
       );
-      const previousCompleted = previousIndex >= 0
-        ? hasLaterAssistantPart(previous, previousIndex)
-        : false;
+      const previousPart = previous[previousIndex];
+      const previousSummary = previousPart?.type === "reasoning_summary"
+        ? previousPart.summary
+        : null;
 
       if (previousPart === undefined) {
         events.push({
@@ -169,7 +165,7 @@ export function diffAssistantContent(
         });
       }
 
-      if (currentCompleted && !previousCompleted) {
+      if (isReasoningSummaryClosed(current, i) && !isReasoningSummaryClosed(previous, previousIndex)) {
         events.push({
           type: "assistant_reasoning_done",
           reasoningId,

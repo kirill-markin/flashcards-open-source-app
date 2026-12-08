@@ -1,8 +1,10 @@
 import OpenAI from "openai";
 
-// Receipt-bearing calls replace the pinned SDK's two retries so every send can reauthorize.
+export const OPENAI_REQUEST_MAX_ATTEMPTS = 3;
+
+// Explicit retries mirror the pinned SDK's retry policy and reauthorize every send.
 export function getReceiptProviderRetryDelayMs(error: unknown, attempt: number): number | null {
-  if (attempt >= 3 || !(error instanceof OpenAI.APIError) || error instanceof OpenAI.APIUserAbortError) {
+  if (attempt >= OPENAI_REQUEST_MAX_ATTEMPTS || !(error instanceof OpenAI.APIError) || error instanceof OpenAI.APIUserAbortError) {
     return null;
   }
   if (!(error instanceof OpenAI.APIConnectionError)) {
