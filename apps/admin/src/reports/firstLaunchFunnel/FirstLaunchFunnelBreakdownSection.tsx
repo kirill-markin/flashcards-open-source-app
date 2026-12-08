@@ -79,7 +79,7 @@ function buildGroupCounts(
 }
 
 export function FirstLaunchFunnelBreakdownSection(
-  props: FunnelReportProps & Readonly<{ breakdown: FirstLaunchFunnelBreakdown }>,
+  props: FunnelReportProps & Readonly<{ breakdown: FirstLaunchFunnelBreakdown; showDropoffHeatmap?: boolean }>,
 ): JSX.Element {
   const dimension = props.breakdown.dimension;
   const title = `${firstLaunchFunnelTitle} by ${dimension.label.toLowerCase()}`;
@@ -109,7 +109,12 @@ export function FirstLaunchFunnelBreakdownSection(
         },
         groups: foldComparedFunnelGroups(dimension, firstCounts, buildGroupCounts(dimension, secondRange.report)),
       };
-    return { kind: "ready", groups, dateRange: firstRange.dateRange } as const;
+    return {
+      kind: "ready",
+      groups,
+      dateRange: firstRange.dateRange,
+      singleRangeLabel: secondRange === undefined ? firstRange.seriesLabel : null,
+    } as const;
   }, [dimension, loadState]);
 
   return (
@@ -142,6 +147,7 @@ export function FirstLaunchFunnelBreakdownSection(
           groups={chart.groups}
           countLabel="People"
           dateRange={chart.dateRange}
+          dropoffHeatmap={props.showDropoffHeatmap ? { chartTitle: title, singleRangeLabel: chart.singleRangeLabel } : undefined}
         />
       ) : null}
     </section>

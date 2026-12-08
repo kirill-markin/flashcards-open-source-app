@@ -17,19 +17,22 @@ const levelOneBreakdowns = buildFirstLaunchFunnelBreakdowns([
 function FirstLaunchFunnelDetailsCharts({
   className,
   breakdowns,
+  showDropoffHeatmap,
   ...reportProps
 }: FunnelReportProps & Readonly<{
   className: string;
   breakdowns: ReadonlyArray<FirstLaunchFunnelBreakdown>;
+  showDropoffHeatmap?: boolean;
 }>): JSX.Element {
   return (
     <div className={className}>
-      <FirstLaunchFunnelSection {...reportProps} onDetailsNavigate={null} />
+      <FirstLaunchFunnelSection {...reportProps} onDetailsNavigate={null} showDropoffHeatmap={showDropoffHeatmap} />
       {breakdowns.map((breakdown) => (
         <FirstLaunchFunnelBreakdownSection
           key={breakdown.dimension.id}
           {...reportProps}
           breakdown={breakdown}
+          showDropoffHeatmap={showDropoffHeatmap}
         />
       ))}
     </div>
@@ -46,6 +49,7 @@ export function LevelOneFirstLaunchFunnelDetailsPage(props: FunnelReportProps): 
       {...props}
       className="level-1-metrics-grid level-1-first-launch-details"
       breakdowns={levelOneBreakdowns}
+      showDropoffHeatmap
     />
   );
 }

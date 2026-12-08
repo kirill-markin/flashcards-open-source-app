@@ -10,6 +10,7 @@ import {
   writeFunnelAnchorToUrl,
   type FunnelAnchor,
 } from "./funnelAnchorUrl";
+import { FunnelDropoffHeatmap } from "./FunnelDropoffHeatmap";
 import type { FunnelComparedGroup, FunnelGroup } from "./funnelGroupBy";
 import {
   funnelChartHeight,
@@ -191,6 +192,7 @@ export function FunnelStepsChart<StepId extends string>(
     /** What one counted row is, plural: the chart heading. */
     countLabel: string;
     dateRange: AnalyticsDateRange;
+    dropoffHeatmap?: Readonly<{ chartTitle: string; singleRangeLabel: string | null }>;
   }>,
 ): JSX.Element {
   const anchorStepId = useSyncExternalStore(
@@ -216,7 +218,6 @@ export function FunnelStepsChart<StepId extends string>(
       return [{
         key: ungroupedFunnelGroupKey,
         label: props.countLabel,
-        // The single bar takes its accent fill from the stylesheet, so no colour is read off this group.
         color: "var(--accent)",
         pairKey: ungroupedFunnelGroupKey,
         pairedRange: null,
@@ -328,6 +329,14 @@ export function FunnelStepsChart<StepId extends string>(
             </ChartAreaWithNote>
           </div>
         </div>
+        {props.dropoffHeatmap === undefined ? null : (
+          <FunnelDropoffHeatmap
+            {...props.dropoffHeatmap}
+            groups={groupBars}
+            isGrouped={isGrouped}
+            rangeLabels={propsGroups?.kind === "range-pairs" ? propsGroups.rangeLabels : undefined}
+          />
+        )}
       </div>
       <ChartTooltip {...tooltipState} />
     </section>
