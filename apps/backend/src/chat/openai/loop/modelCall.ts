@@ -40,7 +40,7 @@ import {
   type ResponseStreamWithOptionalFinalResponse,
 } from "./responseStream";
 
-export const CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS = 30;
+export const CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS = 50;
 const TOOL_LIMIT_FALLBACK_ITEM_ID = "tool-limit-summary";
 const PROVIDER_OVERLOAD_RETRY_BASE_DELAY_MS = 1_000;
 const PROVIDER_OVERLOAD_RETRY_JITTER_MS = 1_000;

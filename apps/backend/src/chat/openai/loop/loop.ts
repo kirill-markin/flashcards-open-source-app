@@ -53,6 +53,7 @@ import type { EntitlementTier } from "../../../billing/tiers";
 import type { UserOpenAIApiKey } from "../../userOpenAIApiKey";
 import {
   addBackendBreadcrumb,
+  captureBackendWarning,
   createBackendObservationScope,
   type BackendObservationScope,
 } from "../../../observability/sentry";
@@ -568,6 +569,20 @@ async function runLoopWithDeps(
       sliceReplayItemsFromLatestCompaction(continuationItems) ?? continuationItems,
     ) > MAX_WITHIN_RUN_REPLAY_TOKENS;
     if (reachedToolCallLimit || exceededWithinRunReplayBudget) {
+      if (reachedToolCallLimit) {
+        // Sentry's local deduplication uses the message, while the action groups runs in Sentry.
+        captureBackendWarning({
+          action: "chat_worker_tool_enabled_model_call_limit_reached",
+          message: "Chat run reached the tool-enabled model call limit.",
+          scope: createChatLoopObservationScope(params),
+          details: {
+            modelId: resolveChatModel(params.modelId),
+            toolEnabledModelCallLimit: CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS,
+            userSuppliedKey: params.userOpenAIApiKey !== null,
+          },
+        }, `Chat run ${params.runId} reached the tool-enabled model call limit.`);
+      }
+
       return runToolLimitSummaryTurn(
         params,
         onEvent,

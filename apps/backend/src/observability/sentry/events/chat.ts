@@ -513,6 +513,11 @@ export type ChatWarningEvent =
   | (EventByAction<"chat_live_backlog_failed", ChatLiveLifecycleDetails> & Readonly<{ message: string }>)
   | (EventByAction<"chat_live_write_failed", ChatLiveLifecycleDetails> & Readonly<{ message: string }>)
   | (EventByAction<"chat_worker_terminal_state_persisted", ChatWorkerTerminalStateDetails> & Readonly<{ message: string }>)
+  | (EventByAction<"chat_worker_tool_enabled_model_call_limit_reached", Readonly<{
+    modelId: string;
+    toolEnabledModelCallLimit: number;
+    userSuppliedKey: boolean;
+  }>> & Readonly<{ message: string }>)
   | (EventByAction<"chat_worker_composer_suggestions_failed", ChatWorkerLifecycleDetails> & Readonly<{ message: string }>)
   | (EventByAction<"chat_worker_provider_call_retried", ChatWorkerProviderCallRetriedDetails> & Readonly<{
     message: string;
