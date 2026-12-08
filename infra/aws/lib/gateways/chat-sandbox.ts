@@ -8,6 +8,10 @@ import { backendStructuredLoggingProps } from "../backend-lambda-logging";
 import { createCachedNodejsFunction, sentryRuntimeInjectionModule } from "../lambda-input-cache";
 import { backendNodejsProjectPaths, resolveFromRepoRoot } from "../nodejs-project-paths";
 
+const { lambdaTimeoutSeconds } = require(
+  resolveFromRepoRoot("apps", "backend", "src", "chatSandbox", "timeouts.json"),
+) as Readonly<{ lambdaTimeoutSeconds: number }>;
+
 // A chat run waits for each sandbox call, so the chat worker's own reservation bounds normal use; the
 // rest absorbs invocations a transport retry left running.
 const chatSandboxReservedConcurrency = 10;
@@ -34,7 +38,7 @@ export function createChatSandboxFunction(scope: Construct): lambdaNodejs.Nodejs
     handler: "handler",
     runtime: lambda.Runtime.NODEJS_24_X,
     architecture: lambda.Architecture.ARM_64,
-    timeout: cdk.Duration.minutes(2),
+    timeout: cdk.Duration.seconds(lambdaTimeoutSeconds),
     // A 20 MB CSV peaks near 1.5 GB in the Python runtime; memory also sets the CPU share.
     memorySize: 3008,
     reservedConcurrentExecutions: chatSandboxReservedConcurrency,

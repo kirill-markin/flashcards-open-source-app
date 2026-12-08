@@ -34,6 +34,7 @@ export function createParams(
     generatedImageEligible: false,
     keyedSandboxSql: false,
     customInstructions: null,
+    workerDeadlineAtMs: Date.now() + 780_000,
     generatedImageOperationDeadlineMs: Date.now() + 600_000,
     clientPlatform: null,
     clientOsName: null,

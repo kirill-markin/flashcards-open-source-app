@@ -154,12 +154,17 @@ export async function getBackendCsrfSecretWithAbortSignal(
   return loadBackendCsrfSecret(secretArn, abortSignal);
 }
 
-export async function getBackendChatLiveAuthSecret(secretArn: string): Promise<string> {
+export async function getBackendChatLiveAuthSecret(secretArn: string, abortSignal: AbortSignal | null): Promise<string> {
+  abortSignal?.throwIfAborted();
   if (resolvedBackendChatLiveAuthSecret !== undefined) {
     return resolvedBackendChatLiveAuthSecret;
   }
 
-  const response = await secretsClient.send(new GetSecretValueCommand({ SecretId: secretArn }));
+  const command = new GetSecretValueCommand({ SecretId: secretArn });
+  const response = abortSignal === null
+    ? await secretsClient.send(command)
+    : await secretsClient.send(command, { abortSignal });
+  abortSignal?.throwIfAborted();
   if (!response.SecretString) {
     throw new Error(`Secret ${secretArn} does not contain SecretString`);
   }

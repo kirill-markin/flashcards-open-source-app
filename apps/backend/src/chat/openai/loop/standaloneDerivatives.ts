@@ -29,8 +29,8 @@ export const prepareChatFileDerivativesWithoutSandbox: typeof prepareChatFileDer
 
 export const prepareChatFileDerivativesForDeployment = (
   prepareWithSandbox: typeof prepareChatFileDerivatives,
-): typeof prepareChatFileDerivatives => async (scope, sessionId, signal, observationScope) => (
+): typeof prepareChatFileDerivatives => async (scope, sessionId, sandboxDeadlineAtMs, signal, observationScope) => (
   isChatSandboxAvailable()
-    ? prepareWithSandbox(scope, sessionId, signal, observationScope)
-    : prepareChatFileDerivativesWithoutSandbox(scope, sessionId, signal, observationScope)
+    ? prepareWithSandbox(scope, sessionId, sandboxDeadlineAtMs, signal, observationScope)
+    : prepareChatFileDerivativesWithoutSandbox(scope, sessionId, sandboxDeadlineAtMs, signal, observationScope)
 );

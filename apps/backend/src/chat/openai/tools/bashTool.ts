@@ -10,7 +10,10 @@ import {
 } from "../../../chatFiles";
 import {
   answerLostErrorType,
+  chatSandboxWorkerFinalizationReserveMs,
   ChatSandboxUnansweredError,
+  ChatSandboxWorkerDeadlineError,
+  type ChatSandboxFunctionError,
   invokeChatSandbox,
   type ChatSandboxInvocation,
 } from "../../../chatSandbox/client";
@@ -23,6 +26,7 @@ import {
 } from "../../../chatSandbox/contract";
 import { chatSandboxUnavailableReason, isChatSandboxAvailable } from "../../../chatSandbox/availability";
 import { createChatSandboxBridges } from "../../../chatSandbox/sqlBridge/capability";
+import { lambdaTimeoutSeconds } from "../../../chatSandbox/timeouts.json";
 import { writeCloudWatchRecord } from "../../../observability/cloudWatch";
 import { cutHeadAtCodePoint } from "../../../shared/codePointCuts";
 import { toJsonbSafeText } from "../../../shared/jsonbSafeText";
@@ -32,6 +36,7 @@ import type { ExecutedChatToolCall, OpenAIToolContext } from "./tools";
 
 /** Fresh keys one command may fill; each is one pre-signed URL in the request. */
 const writeSlotCount = 100;
+const workFileCommitReserveMs = 30_000;
 const maximumPathListChars = 2_000;
 const maximumSandboxErrorChars = 2_000;
 /** Room kept out of the stream budget for the headers, the path lists and two truncation markers. */
@@ -122,36 +127,45 @@ async function invokeSandbox(command: string, context: OpenAIToolContext): Promi
     context.sessionId,
   );
   let slots: ReadonlyMap<string, ChatFileWriteSlot> = new Map();
-  const prepareRequest = async (): Promise<ChatSandboxBashRequest> => {
+  const prepareRequest = async (signal: AbortSignal): Promise<ChatSandboxBashRequest> => {
     const attemptSlots = createChatFileWriteSlots(context.sessionId, writeSlotCount);
+    const bridges = await createChatSandboxBridges({
+      runId: context.runId,
+      sessionId: context.sessionId,
+      userId: context.userId,
+      workspaceId: context.workspaceId,
+      claimToken: context.claimToken,
+    }, signal);
+    const files = await Promise.all(sessionFiles.map(async (file) => ({
+      path: file.path,
+      sizeBytes: file.sizeBytes,
+      getUrl: await createChatFileDownloadUrl(file.s3Key),
+    })));
+    signal.throwIfAborted();
     const request: ChatSandboxBashRequest = {
       operation: "bash",
       sessionId: context.sessionId,
       command,
       ...(context.keyedSandboxSql ? { keyedSandboxSql: true } : {}),
-      files: await Promise.all(sessionFiles.map(async (file) => ({
-        path: file.path,
-        sizeBytes: file.sizeBytes,
-        getUrl: await createChatFileDownloadUrl(file.s3Key),
-      }))),
+      files,
       writeSlots: await signChatFileWriteSlots(attemptSlots),
-      ...await createChatSandboxBridges({
-        runId: context.runId,
-        sessionId: context.sessionId,
-        userId: context.userId,
-        workspaceId: context.workspaceId,
-        claimToken: context.claimToken,
-      }),
+      ...bridges,
     };
     slots = attemptSlots;
     return request;
   };
-  const invocation = await invokeChatSandbox({
-    prepare: prepareRequest,
-    abandon: (error) => {
-      logOrphanedChatFileUploads(observationScope, [...slots.values()], "sandbox_unconfirmed", error);
+  const invocation = await invokeChatSandbox(
+    {
+      prepare: prepareRequest,
+      abandon: (error) => {
+        logOrphanedChatFileUploads(observationScope, [...slots.values()], "sandbox_unconfirmed", error);
+      },
     },
-  }, chatSandboxBashResponseSchema, context.signal, observationScope);
+    chatSandboxBashResponseSchema,
+    context.workerDeadlineAtMs - chatSandboxWorkerFinalizationReserveMs - workFileCommitReserveMs,
+    context.signal,
+    observationScope,
+  );
   return {
     invocation,
     slots,
@@ -183,10 +197,17 @@ async function recordSandboxAnswer(
   }
 
   await recordChatWorkFileChanges(
-    { userId: context.userId, workspaceId: context.workspaceId },
-    context.sessionId,
+    {
+      userId: context.userId,
+      workspaceId: context.workspaceId,
+      sessionId: context.sessionId,
+      runId: context.runId,
+      claimToken: context.claimToken,
+    },
     savedFiles,
     invocation.response.deletedPaths,
+    context.workerDeadlineAtMs - chatSandboxWorkerFinalizationReserveMs,
+    context.signal,
     observationScope,
   );
   return savedFiles;
@@ -292,6 +313,27 @@ function logSandboxCommand(context: OpenAIToolContext, log: SandboxCommandLog): 
   }, "breadcrumb");
 }
 
+function createBashSandboxFailure(
+  error: ChatSandboxFunctionError,
+  keyedSandboxSql: boolean,
+): ExecutedChatToolCall {
+  return createBashToolResult(
+    `Error: the sandbox call failed (${error.errorType}): `
+      + `${cutHeadAtCodePoint(error.sandboxErrorMessage, maximumSandboxErrorChars)}\n`
+      + "No change this command made under /work was saved. "
+      + (error.errorType === answerLostErrorType
+        ? `Its writes may keep landing for up to about ${lambdaTimeoutSeconds / 60} minutes. Wait for the original command to stop before continuing. `
+        : "Its writes may have been applied. ")
+      + (keyedSandboxSql ? `For keyed SQL writes: ${chatKeyedSqlRecovery} ` : "")
+      + "For unkeyed SQL writes, read back with sql_query before sending them again. "
+      + "For Anki cards, repeat any unconfirmed batch with the same source card ids and mode.",
+    false,
+    false,
+    true,
+    error.errorType,
+  );
+}
+
 /**
  * The output is plain text, like a terminal's. A command that fails is still a completed call; only a
  * sandbox that did not answer, such as one that ran out of time or memory, is a failed one.
@@ -355,6 +397,18 @@ export async function executeBashToolCall(
       outputTruncated: false,
       errorClass: failure instanceof Error ? failure.name : "UnknownError",
     });
+    if (error instanceof ChatSandboxWorkerDeadlineError) {
+      return error.lostBashAnswer === null
+        ? {
+          ...createBashToolResult(error.message, false, false, false, error.name),
+          stopReason: "deadline_reached",
+        }
+        : {
+          ...createBashSandboxFailure(error.lostBashAnswer, context.keyedSandboxSql),
+          stopReason: "deadline_reached",
+          persistOutputOnStop: true,
+        };
+    }
     throw error;
   }
 
@@ -369,21 +423,7 @@ export async function executeBashToolCall(
       outputTruncated: false,
       errorClass: invocation.error.errorType,
     });
-    return createBashToolResult(
-      `Error: the sandbox call failed (${invocation.error.errorType}): `
-        + `${cutHeadAtCodePoint(invocation.error.sandboxErrorMessage, maximumSandboxErrorChars)}\n`
-        + "No change this command made under /work was saved. "
-        + (invocation.error.errorType === answerLostErrorType
-          ? "Its writes may keep landing for up to about 2 minutes. Wait for the original command to stop before continuing. "
-          : "Its writes may have been applied. ")
-        + (context.keyedSandboxSql ? `For keyed SQL writes: ${chatKeyedSqlRecovery} ` : "")
-        + "For unkeyed SQL writes, read back with sql_query before sending them again. "
-        + "For Anki cards, repeat any unconfirmed batch with the same source card ids and mode.",
-      false,
-      false,
-      true,
-      invocation.error.errorType,
-    );
+    return createBashSandboxFailure(invocation.error, context.keyedSandboxSql);
   }
 
   const rendered = renderCompletedCommand(invocation.response, savedFiles);

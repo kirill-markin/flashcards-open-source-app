@@ -99,6 +99,7 @@ export type RunOneToolCall = (params: Readonly<{
   userId: string;
   workspaceId: string;
   signal: AbortSignal | null;
+  workerDeadlineAtMs: number;
   generatedImageOperationDeadlineMs: number;
   clientPlatform: ProductAnalyticsClientReportablePlatform | null;
   clientOsName: ProductAnalyticsOsName | null;
@@ -122,6 +123,7 @@ type ExecuteToolCallsParams = Readonly<{
   userId: string;
   workspaceId: string;
   signal: AbortSignal | undefined;
+  workerDeadlineAtMs: number;
   generatedImageOperationDeadlineMs: number;
   clientPlatform: ProductAnalyticsClientReportablePlatform | null;
   clientOsName: ProductAnalyticsOsName | null;
@@ -411,6 +413,7 @@ export async function executeToolCalls(
         userId: params.userId,
         workspaceId: params.workspaceId,
         signal: params.signal ?? null,
+        workerDeadlineAtMs: params.workerDeadlineAtMs,
         generatedImageOperationDeadlineMs: params.generatedImageOperationDeadlineMs,
         clientPlatform: params.clientPlatform,
         clientOsName: params.clientOsName,
@@ -419,6 +422,32 @@ export async function executeToolCalls(
         userOpenAIApiKey: params.userOpenAIApiKey,
         aiConsentId: params.aiConsentId ?? null,
       });
+      if (output.stopReason === null || output.persistOutputOnStop === true) {
+        hasVerifiedWorkspaceWrite ||= output.verifiedWorkspaceWrite === true;
+        const update = applyToolCallOutput(
+          toolStates,
+          {
+            type: "function_call_output",
+            callId: functionCall.call_id,
+            id: functionCall.id,
+            name: functionCall.name,
+          },
+          output.output,
+          Date.now(),
+          output.shouldInvalidateMainContent,
+        );
+        toolStates = update.toolStates;
+        if (update.event !== null) {
+          await params.onEvent(update.event);
+        }
+        replayItems.push(toStoredOpenAIReplayItem(
+          toFunctionCallOutputInputItem(
+            functionCall.call_id,
+            output.modelContent === null ? output.output : [...output.modelContent],
+          ),
+          params.userOpenAIApiKey !== null,
+        ));
+      }
       if (output.stopReason !== null) {
         return {
           replayItems,
@@ -428,30 +457,6 @@ export async function executeToolCalls(
             ? "run_inactive" : "stopped_before_next_step",
         };
       }
-      hasVerifiedWorkspaceWrite ||= output.verifiedWorkspaceWrite === true;
-      const update = applyToolCallOutput(
-        toolStates,
-        {
-          type: "function_call_output",
-          callId: functionCall.call_id,
-          id: functionCall.id,
-          name: functionCall.name,
-        },
-        output.output,
-        Date.now(),
-        output.shouldInvalidateMainContent,
-      );
-      toolStates = update.toolStates;
-      if (update.event !== null) {
-        await params.onEvent(update.event);
-      }
-      replayItems.push(toStoredOpenAIReplayItem(
-        toFunctionCallOutputInputItem(
-          functionCall.call_id,
-          output.modelContent === null ? output.output : [...output.modelContent],
-        ),
-        params.userOpenAIApiKey !== null,
-      ));
     } finally {
       params.onExecutionPhaseChanged?.("idle", null);
     }

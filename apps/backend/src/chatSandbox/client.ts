@@ -5,11 +5,13 @@ import {
   TooManyRequestsException,
   type InvokeCommandOutput,
 } from "@aws-sdk/client-lambda";
+import { addAbortListener } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 import { writeCloudWatchRecord } from "../observability/cloudWatch";
 import type { BackendObservationScope } from "../observability/sentry";
 import type { ChatSandboxRequest } from "./contract";
+import { invokeTimeoutSeconds } from "./timeouts.json";
 
 /**
  * What Lambda returns for a call the sandbox did not answer: a thrown error, a timeout, running out of
@@ -20,6 +22,8 @@ const sandboxFunctionErrorSchema = z.object({
   errorMessage: z.string(),
 });
 const invokeRetryDelaysMs: ReadonlyArray<number> = [1_000, 2_000, 4_000];
+const invokeTimeoutMs = invokeTimeoutSeconds * 1_000;
+export const chatSandboxWorkerFinalizationReserveMs = 30_000;
 /** Node's codes for a connection that never opened, so the request never reached Lambda. */
 const unsentInvokeErrorCodes: ReadonlySet<string> = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"]);
 export const answerLostErrorType = "Invoke.AnswerLost";
@@ -56,6 +60,13 @@ export class ChatSandboxUnansweredError extends Error {
   }
 }
 
+export class ChatSandboxWorkerDeadlineError extends Error {
+  public constructor(public readonly lostBashAnswer: ChatSandboxFunctionError | null) {
+    super("The chat worker reached its sandbox deadline.");
+    this.name = "ChatSandboxWorkerDeadlineError";
+  }
+}
+
 export type ChatSandboxInvocation<Response> =
   | Readonly<{
     status: "completed";
@@ -73,18 +84,21 @@ export type ChatSandboxInvocation<Response> =
  * of its own, with write slots and URLs no other attempt has.
  */
 export type ChatSandboxAttempts<Request extends ChatSandboxRequest> = Readonly<{
-  prepare: () => Promise<Request>;
+  prepare: (signal: AbortSignal) => Promise<Request>;
   /** Called once for each prepared attempt that was not throttled and for which no invocation is returned. */
   abandon: (error: unknown) => void;
 }>;
 
 let lambdaClient: LambdaClient | null = null;
 
-/** Retries are decided below; the request timeout outlives the sandbox's own 2-minute timeout. */
 function getLambdaClient(): LambdaClient {
   lambdaClient ??= new LambdaClient({
     maxAttempts: 1,
-    requestHandler: { connectionTimeout: 2_000, requestTimeout: 150_000 },
+    requestHandler: {
+      connectionTimeout: 2_000,
+      requestTimeout: invokeTimeoutMs,
+      throwOnRequestTimeout: true,
+    },
   });
   return lambdaClient;
 }
@@ -116,23 +130,14 @@ function isRefusedInvokeError(error: unknown): boolean {
 }
 
 /**
- * A transport error that is no refusal has no HTTP status because no answer arrived, though the sandbox
- * may have run the call.
+ * The sandbox may have run if no HTTP status arrived or if collecting the HTTP 200 body failed.
  */
 function isAnswerLostInvokeError(error: unknown): boolean {
   const metadata = typeof error === "object" && error !== null && "$metadata" in error ? error.$metadata : null;
   const statusCode = typeof metadata === "object" && metadata !== null && "httpStatusCode" in metadata
     ? metadata.httpStatusCode
     : undefined;
-  return statusCode === undefined && !isRefusedInvokeError(error);
-}
-
-/**
- * A run whose answer was lost left only uploads no row names, so it runs again, unless it is a command,
- * whose code may have sent SQL writes, which must not land twice.
- */
-function mayRunAgainAfterLostAnswer(request: ChatSandboxRequest): boolean {
-  return request.operation !== "bash";
+  return (statusCode === undefined || statusCode === 200) && !isRefusedInvokeError(error);
 }
 
 /** The name and code only: a network error's message can carry the host, and this one reaches the model. */
@@ -185,26 +190,80 @@ function readInvocationOutput<Response>(
   return { status: "completed", response: responseSchema.parse(payload), sandboxRequestId };
 }
 
+async function prepareSandboxRequest<Request extends ChatSandboxRequest>(
+  attempts: ChatSandboxAttempts<Request>,
+  signal: AbortSignal,
+): Promise<Request> {
+  signal.throwIfAborted();
+  // S3 presigning does not accept an abort signal. A late signature can never reach an invoke.
+  let listener: Disposable | undefined;
+  const aborted = new Promise<never>((_resolve, reject) => {
+    listener = addAbortListener(signal, () => reject(signal.reason));
+  });
+  try {
+    return await Promise.race([attempts.prepare(signal), aborted]);
+  } finally {
+    listener?.[Symbol.dispose]();
+  }
+}
+
 export async function invokeChatSandbox<Request extends ChatSandboxRequest, Response>(
   attempts: ChatSandboxAttempts<Request>,
   responseSchema: z.ZodType<Response>,
+  deadlineAtMs: number,
   signal: AbortSignal | null,
   observationScope: BackendObservationScope,
 ): Promise<ChatSandboxInvocation<Response>> {
+  signal?.throwIfAborted();
+  const workerBudgetMs = deadlineAtMs - Date.now();
+  if (workerBudgetMs <= 0) {
+    throw new ChatSandboxWorkerDeadlineError(null);
+  }
+
   const functionName = getChatSandboxFunctionName();
+  const workerDeadline = AbortSignal.timeout(workerBudgetMs);
+  const preparationSignal = signal === null ? workerDeadline : AbortSignal.any([signal, workerDeadline]);
   for (let attempt = 1; ; attempt += 1) {
-    const request = await attempts.prepare();
+    signal?.throwIfAborted();
+    if (Date.now() >= deadlineAtMs) {
+      throw new ChatSandboxWorkerDeadlineError(null);
+    }
+
+    let request: Request;
+    try {
+      request = await prepareSandboxRequest(attempts, preparationSignal);
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (workerDeadline.aborted && error === workerDeadline.reason) {
+        throw new ChatSandboxWorkerDeadlineError(null);
+      }
+      throw error;
+    }
+
     const command = new InvokeCommand({
       FunctionName: functionName,
       InvocationType: "RequestResponse",
       Payload: Buffer.from(JSON.stringify(request)),
     });
+    signal?.throwIfAborted();
+    if (workerDeadline.aborted || Date.now() >= deadlineAtMs) {
+      throw new ChatSandboxWorkerDeadlineError(null);
+    }
+
+    // Smithy's request timeout ends at the response headers. Aborting also closes a stalled body.
+    const attemptTimeout = AbortSignal.timeout(invokeTimeoutMs);
+    const abortSignal = AbortSignal.any([preparationSignal, attemptTimeout]);
     let output: InvokeCommandOutput;
     try {
-      output = await getLambdaClient().send(command, signal === null ? {} : { abortSignal: signal });
+      output = await getLambdaClient().send(command, { abortSignal });
+      signal?.throwIfAborted();
     } catch (error) {
-      if (signal?.aborted !== true && isAnswerLostInvokeError(error) && !mayRunAgainAfterLostAnswer(request)) {
-        return { status: "failed", error: createAnswerLostError(error), sandboxRequestId: null };
+      const answerLost = isAnswerLostInvokeError(error);
+      const workerCutoff = answerLost && workerDeadline.aborted && abortSignal.reason === workerDeadline.reason;
+      // Bash may have sent writes outside the filesystem, so it cannot be retried after a lost answer.
+      const lostBashAnswer = answerLost && request.operation === "bash" ? createAnswerLostError(error) : null;
+      if (signal?.aborted !== true && !workerCutoff && lostBashAnswer !== null) {
+        return { status: "failed", error: lostBashAnswer, sandboxRequestId: null };
       }
 
       if (!(error instanceof TooManyRequestsException)) {
@@ -212,7 +271,10 @@ export async function invokeChatSandbox<Request extends ChatSandboxRequest, Resp
       }
 
       signal?.throwIfAborted();
-      const isRetried = isRefusedInvokeError(error) || isAnswerLostInvokeError(error);
+      if (workerCutoff) {
+        throw new ChatSandboxWorkerDeadlineError(lostBashAnswer);
+      }
+      const isRetried = isRefusedInvokeError(error) || answerLost;
       if (!isRetried && !(error instanceof ServiceException)) {
         throw error;
       }
@@ -220,6 +282,9 @@ export async function invokeChatSandbox<Request extends ChatSandboxRequest, Resp
       const retryDelayMs = invokeRetryDelaysMs[attempt - 1];
       if (!isRetried || retryDelayMs === undefined) {
         throw createUnansweredError(error, attempt);
+      }
+      if (Date.now() + retryDelayMs >= deadlineAtMs) {
+        throw new ChatSandboxWorkerDeadlineError(null);
       }
 
       writeCloudWatchRecord({

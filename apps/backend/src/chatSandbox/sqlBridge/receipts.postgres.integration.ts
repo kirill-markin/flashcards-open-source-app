@@ -73,7 +73,7 @@ async function claimRun(scope: WorkspaceDatabaseScope, sessionId: string | undef
 }
 
 async function createSandboxClient(claim: Awaited<ReturnType<typeof claimRun>>): Promise<ChatSandboxSqlBridgeClient> {
-  const { sqlBridge } = await createChatSandboxBridges(claim);
+  const { sqlBridge } = await createChatSandboxBridges(claim, null);
   return new ChatSandboxSqlBridgeClient(sqlBridge, claim.sessionId);
 }
 
@@ -535,6 +535,7 @@ test("the sandbox route resumes exact keyed writes, checks lost rollback receipt
                     generatedImageEligible: false,
                     keyedSandboxSql: false,
                     signal: undefined,
+                    workerDeadlineAtMs: Date.now() + 185_000,
                     generatedImageOperationDeadlineMs: Date.now() + 5_000,
                     userOpenAIApiKey: null,
                     onExecutionPhaseChanged: undefined,

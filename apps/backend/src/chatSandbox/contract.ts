@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { cutHeadAtCodePoint, cutTailAtCodePoint } from "../shared/codePointCuts";
+import { commandTimeoutSeconds } from "./timeouts.json";
 
 /**
  * What the chat worker and the sandbox Lambda exchange. The worker alone decides which objects the
@@ -12,8 +13,7 @@ import { cutHeadAtCodePoint, cutTailAtCodePoint } from "../shared/codePointCuts"
  * 6 MB synchronous payload limit even when every character is escaped in JSON.
  */
 export const maximumTransportedStreamChars = 64_000;
-/** The time limit of one command, inside the sandbox Lambda's 2-minute timeout. */
-export const maximumBashCommandSeconds = 90;
+export const maximumBashCommandSeconds = commandTimeoutSeconds;
 /** Keeps a path far below the btree row limit of the unique (session_id, path) index. */
 export const maximumChatFilePathBytes = 1_024;
 /** The files one ZIP extracts or the sheets one XLSX exports. */

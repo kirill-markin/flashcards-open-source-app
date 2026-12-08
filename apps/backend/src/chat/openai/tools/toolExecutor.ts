@@ -29,6 +29,7 @@ export async function runOneToolCall(
     userId: string;
     workspaceId: string;
     signal: AbortSignal | null;
+    workerDeadlineAtMs: number;
     generatedImageOperationDeadlineMs: number;
     clientPlatform: ProductAnalyticsClientReportablePlatform | null;
     clientOsName: ProductAnalyticsOsName | null;
@@ -54,6 +55,7 @@ export async function runOneToolCall(
       aiConsentId: params.aiConsentId ?? null,
       claimToken: params.claimToken,
       signal: params.signal,
+      workerDeadlineAtMs: params.workerDeadlineAtMs,
       generatedImageOperationDeadlineMs: params.generatedImageOperationDeadlineMs,
       clientPlatform: params.clientPlatform,
       clientOsName: params.clientOsName,

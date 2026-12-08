@@ -12,6 +12,7 @@ import {
   resolveChatModel,
 } from "../client";
 import { prepareChatFileDerivatives, type ChatFileDerivativeIndex } from "../../../chatFiles";
+import { ChatSandboxWorkerDeadlineError } from "../../../chatSandbox/client";
 import { isDatabaseDeadlineExpiry } from "../../../database";
 import { isContextLengthExceededError } from "../../runtime/providerErrors";
 import { runOneToolCall } from "../tools/toolExecutor";
@@ -24,6 +25,7 @@ import {
   type StoredOpenAIReplayItem,
 } from "../replayItems";
 import { buildOpenAIChatTools } from "../tools/tools";
+import { CHAT_WORKER_PRE_TIMEOUT_BUFFER_MS } from "../../runtime/control";
 import { prepareChatFileDerivativesForDeployment } from "./standaloneDerivatives";
 import { resolveChatClientApp, type ChatClientApp } from "../../shared";
 import type { ContentPart } from "../../types";
@@ -132,6 +134,7 @@ export type StartOpenAILoopParams = Readonly<{
   /** The workspace's chat custom instructions, read when the run was claimed. */
   customInstructions: string | null;
   beforeSendingGuestInstructions?: () => Promise<void>;
+  workerDeadlineAtMs: number;
   generatedImageOperationDeadlineMs: number;
   clientPlatform: ProductAnalyticsClientReportablePlatform | null;
   clientOsName: ProductAnalyticsOsName | null;
@@ -423,12 +426,21 @@ async function runLoopWithDeps(
     ? dependencies.getOpenAIClient()
     : dependencies.createUserOpenAIClient(params.userOpenAIApiKey);
   // The attachment lines of the history name what was derived from each attachment.
-  const fileDerivatives = await dependencies.prepareChatFileDerivatives(
-    { userId: params.userId, workspaceId: params.workspaceId },
-    params.sessionId,
-    params.signal ?? null,
-    createChatLoopObservationScope(params),
-  );
+  let fileDerivatives: ChatFileDerivativeIndex;
+  try {
+    fileDerivatives = await dependencies.prepareChatFileDerivatives(
+      { userId: params.userId, workspaceId: params.workspaceId },
+      params.sessionId,
+      params.workerDeadlineAtMs - CHAT_WORKER_PRE_TIMEOUT_BUFFER_MS,
+      params.signal ?? null,
+      createChatLoopObservationScope(params),
+    );
+  } catch (error) {
+    if (error instanceof ChatSandboxWorkerDeadlineError) {
+      return createStoppedBeforeNextStepCompletion([]);
+    }
+    throw error;
+  }
   let baseInput = await dependencies.buildChatCompletionInput(
     params.localMessages,
     params.turnInput,
@@ -535,6 +547,7 @@ async function runLoopWithDeps(
         userId: params.userId,
         workspaceId: params.workspaceId,
         signal: params.signal,
+        workerDeadlineAtMs: params.workerDeadlineAtMs,
         generatedImageOperationDeadlineMs: params.generatedImageOperationDeadlineMs,
         clientPlatform: params.clientPlatform,
         clientOsName: params.clientOsName,
