@@ -386,10 +386,12 @@ h2 {
 
 /* Keep the absolutely positioned unavailable labels within the scrollable area. */
 .funnel-dropoff-scroll {
+  --funnel-dropoff-group-width: clamp(7rem, 27vw, 13rem);
   position: relative;
   container-type: inline-size;
   margin: 0 12px 16px;
   overflow-x: auto;
+  scroll-padding-inline: calc(var(--funnel-dropoff-group-width) + 2px) 2px;
 }
 
 .funnel-dropoff-scroll:focus-visible {
@@ -416,29 +418,77 @@ h2 {
   padding: 6px 8px;
   border-bottom: 1px solid var(--panel-border);
   line-height: 1.35;
-  text-align: center;
+  text-align: right;
 }
 
 .funnel-dropoff-table thead th {
-  min-width: 6rem;
   color: var(--muted);
   vertical-align: bottom;
+}
+
+.funnel-dropoff-table th[scope="colgroup"] {
+  min-width: 6rem;
+  text-align: center;
+}
+
+.funnel-dropoff-table th[scope="colgroup"]:not(:last-child),
+.funnel-dropoff-table thead tr:nth-child(2) th:nth-child(even):not(:last-child),
+.funnel-dropoff-table td:nth-of-type(even):not(:last-child) {
+  border-inline-end: 1px solid var(--panel-border);
 }
 
 .funnel-dropoff-table td {
   white-space: nowrap;
 }
 
-.funnel-dropoff-table th:first-child {
+.funnel-dropoff-table th[rowspan],
+.funnel-dropoff-table th[scope="row"] {
   position: sticky;
   inset-inline-start: 0;
   z-index: 1;
-  width: clamp(7rem, 27vw, 13rem);
-  max-width: clamp(7rem, 27vw, 13rem);
+  width: var(--funnel-dropoff-group-width);
+  min-width: var(--funnel-dropoff-group-width);
+  max-width: var(--funnel-dropoff-group-width);
   border-inline-end: 1px solid var(--panel-border);
   background: var(--panel);
   text-align: left;
   overflow-wrap: anywhere;
+}
+
+@media (max-width: 22em) {
+  .funnel-dropoff-scroll {
+    scroll-padding-inline-start: 2px;
+  }
+
+  .funnel-dropoff-table th[rowspan],
+  .funnel-dropoff-table th[scope="row"] {
+    position: static;
+  }
+}
+
+.funnel-dropoff-sort-button {
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: inherit;
+}
+
+.funnel-dropoff-sort-button:hover,
+.funnel-dropoff-table th[aria-sort] .funnel-dropoff-sort-button {
+  color: var(--text);
+}
+
+.funnel-dropoff-sort-button:focus-visible {
+  outline: 2px solid var(--accent-strong);
+}
+
+.funnel-dropoff-sort-direction {
+  display: inline-block;
+  width: 1em;
 }
 
 .funnel-dropoff-group {

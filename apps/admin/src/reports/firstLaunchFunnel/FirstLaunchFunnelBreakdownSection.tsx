@@ -1,6 +1,7 @@
 import { useMemo, type JSX } from "react";
 import { unknownEventDeviceLabels } from "../../../../backend/src/levelOneReports/eventDeviceSql";
 import type { FirstLaunchGroupByDimensionId } from "../../../../backend/src/levelOneReports/firstLaunch";
+import { buildFunnelComparisonTint, getFunnelGroupColorScale } from "../../charts/chartPrimitives";
 import {
   buildFunnelGroupLabel,
   foldComparedFunnelGroups,
@@ -12,6 +13,7 @@ import {
 import {
   formatFunnelRangeSeriesLabel,
   useFunnelRangeReports,
+  type FunnelRangeReport,
   type FunnelReportLoader,
 } from "../funnels/funnelRangeReports";
 import { FunnelSectionHeader } from "../funnels/FunnelSectionHeader";
@@ -29,7 +31,9 @@ import { firstLaunchFunnelTitle } from "./firstLaunchFunnelTitle";
 import { firstLaunchFunnelAnchor, type FirstLaunchFunnelStepId } from "./firstLaunchFunnelAnchor";
 import {
   firstLaunchFunnelStartDate,
+  loadFirstLaunchCohortReport,
   loadFirstLaunchFunnelReport,
+  type FirstLaunchBreakdownReport,
   type FirstLaunchFunnelReport,
 } from "./query";
 
@@ -44,8 +48,15 @@ const firstLaunchBreakdownFields: Readonly<Record<FirstLaunchGroupByDimensionId,
 
 export type FirstLaunchFunnelBreakdown = Readonly<{
   dimension: FunnelGroupByField;
-  loadReport: FunnelReportLoader<FirstLaunchFunnelReport>;
+  loadReport: FunnelReportLoader<FirstLaunchBreakdownReport>;
 }>;
+
+const firstLaunchCohortDimensionId = "cohort-week";
+
+export const firstLaunchCohortBreakdown: FirstLaunchFunnelBreakdown = {
+  dimension: { id: firstLaunchCohortDimensionId, label: "Cohort" },
+  loadReport: loadFirstLaunchCohortReport,
+};
 
 /** Call once per page definition because a card reloads whenever its loader changes. */
 export function buildFirstLaunchFunnelBreakdowns(
@@ -78,11 +89,43 @@ function buildGroupCounts(
   }));
 }
 
+function buildCohortChartGroups(
+  ranges: ReadonlyArray<FunnelRangeReport<FirstLaunchBreakdownReport>>,
+): FunnelChartGroups<FirstLaunchFunnelStepId> {
+  const [firstRange, secondRange] = ranges;
+  const getColor = getFunnelGroupColorScale(ranges.flatMap(({ report }) => report.groups.map(({ key }) => key)));
+  const groups = ranges.flatMap((range) => range.report.groups.map((group) => {
+    const color = getColor(group.key);
+    const coverage = group.cohort?.coveredRange;
+    const label = ranges.length === 1 ? group.key : `${group.key} · ${range.key.toUpperCase()}`;
+    return {
+      key: `${range.key}:${group.key}`,
+      label: coverage === null
+        ? `${label} · Unavailable`
+        : coverage !== undefined && coverage.from !== group.cohort?.bucket.from
+          ? `${label} · Measured ${coverage.from} – ${coverage.to}`
+          : label,
+      color: range.key === "b" ? buildFunnelComparisonTint(color) : color,
+      stages: buildFirstLaunchFunnelStages(group),
+      unavailable: coverage === null,
+    };
+  }));
+  return {
+    kind: "groups",
+    groups: groups.sort((left, right) => left.label.localeCompare(right.label)),
+    rangeLabels: secondRange === undefined ? undefined : {
+      a: formatFunnelRangeSeriesLabel(firstRange.key, firstRange.dateRange),
+      b: formatFunnelRangeSeriesLabel(secondRange.key, secondRange.dateRange),
+    },
+  };
+}
+
 export function FirstLaunchFunnelBreakdownSection(
   props: FunnelReportProps & Readonly<{ breakdown: FirstLaunchFunnelBreakdown; showDropoffHeatmap?: boolean }>,
 ): JSX.Element {
   const dimension = props.breakdown.dimension;
-  const title = `${firstLaunchFunnelTitle} by ${dimension.label.toLowerCase()}`;
+  const isCohort = dimension.id === firstLaunchCohortDimensionId;
+  const title = isCohort ? "Cohort funnel" : `${firstLaunchFunnelTitle} by ${dimension.label.toLowerCase()}`;
   const { state: loadState, retry } = useFunnelRangeReports(props, props.breakdown.loadReport, getErrorMessage);
   const chart = useMemo(() => {
     if (loadState.status !== "ready") {
@@ -90,12 +133,30 @@ export function FirstLaunchFunnelBreakdownSection(
     }
 
     const covered = loadState.ranges.filter((range) => range.dateRange.to >= firstLaunchFunnelStartDate);
-    const [firstRange, secondRange] = covered;
+    const ranges = isCohort ? loadState.ranges : covered;
+    const [firstRange, secondRange] = ranges;
+    const noCoverageMessage = `${firstLaunchFunnelTitle} data is available from ${firstLaunchFunnelStartDate}.`;
     if (firstRange === undefined) {
-      return { kind: "empty", message: `${firstLaunchFunnelTitle} data is available from ${firstLaunchFunnelStartDate}.` } as const;
+      return { kind: "empty", message: noCoverageMessage } as const;
     }
-    if (covered.every((range) => range.report.groups.every((group) => group.firstLaunchCount === 0))) {
-      return { kind: "empty", message: "No first app launches match in the covered dates." } as const;
+
+    const emptyMessage = covered.length === 0
+      ? noCoverageMessage
+      : covered.every((range) => range.report.groups.every((group) => group.firstLaunchCount === 0))
+        ? "No first app launches match in the covered dates."
+        : null;
+    if (isCohort) {
+      return {
+        kind: "ready",
+        groups: buildCohortChartGroups(ranges),
+        dateRange: firstRange.dateRange,
+        singleRangeLabel: null,
+        note: emptyMessage,
+      } as const;
+    }
+
+    if (emptyMessage !== null) {
+      return { kind: "empty", message: emptyMessage } as const;
     }
 
     const firstCounts = buildGroupCounts(dimension, firstRange.report);
@@ -114,8 +175,9 @@ export function FirstLaunchFunnelBreakdownSection(
       groups,
       dateRange: firstRange.dateRange,
       singleRangeLabel: secondRange === undefined ? firstRange.seriesLabel : null,
+      note: null,
     } as const;
-  }, [dimension, loadState]);
+  }, [dimension, isCohort, loadState]);
 
   return (
     <section className="dashboard-section funnel-report" data-testid={`funnel-first-launch-by-${dimension.id}`}>
@@ -140,6 +202,9 @@ export function FirstLaunchFunnelBreakdownSection(
         />
       ) : null}
 
+      {chart?.kind === "ready" && chart.note !== null ? (
+        <p className="activity-coverage-note">{chart.note}</p>
+      ) : null}
       {chart?.kind === "ready" ? (
         <FunnelStepsChart
           anchor={firstLaunchFunnelAnchor}
