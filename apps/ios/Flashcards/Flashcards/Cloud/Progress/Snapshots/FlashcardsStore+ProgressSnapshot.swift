@@ -2,6 +2,13 @@ import Foundation
 
 @MainActor
 extension FlashcardsStore {
+    private struct ProgressSummaryRenderInputs {
+        let scopeKey: ProgressSummaryScopeKey
+        let localFallbackSummary: ProgressSummary
+        let mergedActiveReviewDates: Set<String>
+        let pendingLocalOverlayState: ProgressPendingLocalOverlayState
+    }
+
     func prepareProgressScope(now: Date) throws -> ProgressScopeKey {
         let scopeKey = try self.currentProgressScopeKey(now: now)
         let previousScopeKey = self.progressObservedScopeKey
@@ -142,13 +149,10 @@ extension FlashcardsStore {
         self.progressSnapshotPublishedClientRevision = self.progressReviewedAtClientRevision
     }
 
-    private func makeProgressRenderedSummaryAndSeries(
+    private func makeProgressSummaryRenderInputs(
         scopeKey: ProgressScopeKey,
         reviewedAtClientSources: ProgressReviewedAtClientSources
-    ) throws -> (
-        renderedSummary: ProgressRenderedSummary,
-        renderedSeries: ProgressRenderedSeries
-    ) {
+    ) throws -> ProgressSummaryRenderInputs {
         let summaryScopeKey = progressSummaryScopeKey(seriesScopeKey: scopeKey)
         let localFallbackActiveDates = try progressActiveDatesFromReviewEvents(
             reviewEvents: reviewedAtClientSources.canonicalReviewEvents,
@@ -167,6 +171,36 @@ extension FlashcardsStore {
                 timeZoneIdentifier: summaryScopeKey.timeZone
             )
         )
+
+        return ProgressSummaryRenderInputs(
+            scopeKey: summaryScopeKey,
+            localFallbackSummary: localFallbackSummary,
+            mergedActiveReviewDates: mergedActiveReviewDates,
+            pendingLocalOverlayState: reviewedAtClientSources.pendingLocalOverlayState
+        )
+    }
+
+    private func renderProgressSummary(inputs: ProgressSummaryRenderInputs) throws -> ProgressRenderedSummary {
+        try makeProgressRenderedSummary(
+            serverBase: self.progressSummaryServerBaseCache,
+            scopeKey: inputs.scopeKey,
+            localFallbackSummary: inputs.localFallbackSummary,
+            localFallbackActiveDates: inputs.mergedActiveReviewDates,
+            pendingLocalOverlayState: inputs.pendingLocalOverlayState
+        )
+    }
+
+    private func makeProgressRenderedSummaryAndSeries(
+        scopeKey: ProgressScopeKey,
+        reviewedAtClientSources: ProgressReviewedAtClientSources
+    ) throws -> (
+        renderedSummary: ProgressRenderedSummary,
+        renderedSeries: ProgressRenderedSeries
+    ) {
+        let summaryInputs = try self.makeProgressSummaryRenderInputs(
+            scopeKey: scopeKey,
+            reviewedAtClientSources: reviewedAtClientSources
+        )
         let localFallbackSeries = try makeProgressSeriesFromReviewEvents(
             reviewEvents: reviewedAtClientSources.canonicalReviewEvents,
             requestRange: progressRequestRange(scopeKey: scopeKey)
@@ -180,18 +214,11 @@ extension FlashcardsStore {
             scopeKey: scopeKey,
             localFallbackSeries: localFallbackSeries,
             pendingLocalOverlaySeries: pendingLocalOverlaySeries,
-            mergedActiveReviewDates: mergedActiveReviewDates
-        )
-        let renderedSummary = try makeProgressRenderedSummary(
-            serverBase: self.progressSummaryServerBaseCache,
-            scopeKey: summaryScopeKey,
-            localFallbackSummary: localFallbackSummary,
-            localFallbackActiveDates: mergedActiveReviewDates,
-            pendingLocalOverlayState: reviewedAtClientSources.pendingLocalOverlayState
+            mergedActiveReviewDates: summaryInputs.mergedActiveReviewDates
         )
 
         return (
-            renderedSummary: renderedSummary,
+            renderedSummary: try self.renderProgressSummary(inputs: summaryInputs),
             renderedSeries: renderedSeries
         )
     }
@@ -568,19 +595,21 @@ extension FlashcardsStore {
     /// docs/fsrs-scheduling-logic.md#non-blocking-review.
     func publishReviewProgressBadgeState(scopeKey: ProgressScopeKey) throws {
         let reviewedAtClientSources = try self.loadProgressReviewedAtClientSources()
-        let renderedProgress = try self.makeProgressRenderedSummaryAndSeries(
+        let summaryInputs = try self.makeProgressSummaryRenderInputs(
             scopeKey: scopeKey,
             reviewedAtClientSources: reviewedAtClientSources
         )
 
         self.applyReviewProgressBadgeSummary(
-            summary: renderedProgress.renderedSummary.summary,
+            summary: try self.renderProgressSummary(inputs: summaryInputs).summary,
             scopeKey: scopeKey
         )
     }
 
-    /// Publishes the Review streak badge and, on iOS and iPadOS, the widgets' Progress history from the same render.
     func publishReviewProgressBadgeAndWidgetProgressState(scopeKey: ProgressScopeKey) throws {
+        #if targetEnvironment(macCatalyst)
+        try self.publishReviewProgressBadgeState(scopeKey: scopeKey)
+        #else
         let reviewedAtClientSources = try self.loadProgressReviewedAtClientSources()
         let renderedProgress = try self.makeProgressRenderedSummaryAndSeries(
             scopeKey: scopeKey,
@@ -591,7 +620,6 @@ extension FlashcardsStore {
             summary: renderedProgress.renderedSummary.summary,
             scopeKey: scopeKey
         )
-        #if !targetEnvironment(macCatalyst)
         self.publishWidgetProgressSnapshotIsolatingErrors(
             summary: renderedProgress.renderedSummary,
             series: renderedProgress.renderedSeries,
