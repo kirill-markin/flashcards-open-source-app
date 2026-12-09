@@ -3,7 +3,7 @@ import type { ReportQueryResponse } from "./reportQuery";
 import { reviewEventPlatforms, type AnalyticsDateRange, type ReviewEventPlatform } from "./reportFilters";
 import {
   buildActorAppUiLanguageSql,
-  buildActorConnectionCountrySql,
+  buildActorConnectionCountryFromMaterializedEventsSql,
   buildAppUiLanguagesFilterSql,
   buildConnectionCountriesFilterSql,
   buildEventPlatformsFilterSql,
@@ -170,7 +170,7 @@ const firstLaunchGroupByDimensions = {
     keySql: "actor_country.country",
     buildSourceJoinSqlLines: (filters) => [
       "LEFT JOIN (",
-      buildActorConnectionCountrySql(filters.dateRange, null),
+      buildActorConnectionCountryFromMaterializedEventsSql(filters.dateRange),
       ") AS actor_country ON actor_country.actor_id = cohort.actor_id",
     ],
   },
