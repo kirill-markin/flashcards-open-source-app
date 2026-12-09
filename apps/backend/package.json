@@ -16,39 +16,39 @@
   },
   "dependencies": {
     "@apple/app-store-server-library": "3.1.0",
-    "@aws-sdk/client-cloudwatch-logs": "^3.1183.0",
-    "@aws-sdk/client-cognito-identity-provider": "^3.1183.0",
-    "@aws-sdk/client-dynamodb": "^3.1183.0",
-    "@aws-sdk/client-lambda": "^3.1183.0",
-    "@aws-sdk/client-s3": "^3.1183.0",
-    "@aws-sdk/client-secrets-manager": "^3.1183.0",
-    "@aws-sdk/s3-request-presigner": "^3.1183.0",
+    "@aws-sdk/client-cloudwatch-logs": "^3.1187.0",
+    "@aws-sdk/client-cognito-identity-provider": "^3.1187.0",
+    "@aws-sdk/client-dynamodb": "^3.1187.0",
+    "@aws-sdk/client-lambda": "^3.1187.0",
+    "@aws-sdk/client-s3": "^3.1187.0",
+    "@aws-sdk/client-secrets-manager": "^3.1187.0",
+    "@aws-sdk/s3-request-presigner": "^3.1187.0",
     "@hono/node-server": "^2.1.11",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@opentelemetry/instrumentation": "^0.301.2",
-    "@sentry/aws-serverless": "^11.22.0",
-    "@sentry/server-runtime-injection": "11.22.0",
+    "@opentelemetry/instrumentation": "^0.302.0",
+    "@sentry/aws-serverless": "^11.24.0",
+    "@sentry/server-runtime-injection": "11.24.0",
     "aws-jwt-verify": "^5.2.1",
-    "fflate": "^0.8.3",
-    "google-auth-library": "11.3.4",
-    "hono": "^4.13.23",
-    "just-bash": "3.6.1",
-    "mammoth": "^1.13.0",
+    "fflate": "^0.8.4",
+    "google-auth-library": "11.4.0",
+    "hono": "^4.13.24",
+    "just-bash": "3.6.2",
+    "mammoth": "^1.13.1",
     "markdown-it": "15.0.3",
     "maxmind": "^5.1.1",
-    "openai": "^7.68.0",
+    "openai": "^7.71.0",
     "papaparse": "^5.7.1",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "6.5.438",
     "pg": "^8.23.1",
-    "read-excel-file": "^9.3.20",
+    "read-excel-file": "^9.3.25",
     "sharp": "^0.35.6",
-    "stripe": "23.2.0",
+    "stripe": "23.3.0",
     "yauzl": "^3.4.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@sentry/cli": "^3.8.2",
+    "@sentry/cli": "^3.8.4",
     "@types/aws-lambda": "^8.10.164",
     "@types/node": "^24.19.4",
     "@types/papaparse": "^5.5.2",
@@ -57,16 +57,16 @@
     "js-tiktoken": "^1.0.21",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "undici": "6.29.1"
+    "undici": "6.29.2"
   },
   "overrides": {
     "protobufjs": "^8.8.1",
-    "undici": "6.29.1",
+    "undici": "6.29.2",
     "guarded-fetch": {
-      "undici": "7.30.2"
+      "undici": "7.30.5"
     },
     "@sentry/bundler-plugins": {
-      "glob": "14.0.6"
+      "glob": "14.0.9"
     }
   },
   "engines": {
@@ -74,7 +74,7 @@
   },
   "allowScripts": {
     "@mongodb-js/zstd@7.0.0": true,
-    "@sentry/cli@3.8.2": true,
+    "@sentry/cli@3.8.4": true,
     "esbuild@0.28.2": true
   }
 }

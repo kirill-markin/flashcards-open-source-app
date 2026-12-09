@@ -6,7 +6,7 @@
 # the mailbox API on loopback only.
 services:
   mailpit:
-    image: axllent/mailpit:v1.29.0
+    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
     networks: [app, edge]
     ports:
       - "127.0.0.1:${NIBOMO_DEVMAIL_UI_PORT:-18025}:8025"
