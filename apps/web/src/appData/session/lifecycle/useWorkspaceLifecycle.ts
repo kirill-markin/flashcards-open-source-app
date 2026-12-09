@@ -183,7 +183,9 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
   // The owner whose sign-in method is reported or known absent on this page load.
   const settledSignInUserIdRef = useRef<string | null>(null);
   const initializePromiseRef = useRef<Promise<void> | null>(null);
-  const resumePromiseRef = useRef<Promise<void> | null>(null);
+  const initializationGenerationRef = useRef(0);
+  const revalidationPromiseRef = useRef<Promise<boolean> | null>(null);
+  const resumePromiseRef = useRef<Readonly<{ initializationGeneration: number; promise: Promise<void> }> | null>(null);
   const analyticsReadyRef = useRef<Readonly<{ userId: string; ready: Promise<void> }> | null>(null);
 
   const showCachedGuestRecovery = useCallback(async (error: Error): Promise<boolean> => {
@@ -327,7 +329,7 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
     indexedDbOpenRecoveryState.throwIfFailed();
   }, [clearConfirmedUserScopedState, indexedDbOpenRecoveryState]);
 
-  const initializeSession = useCallback(async function initializeSession(): Promise<void> {
+  const initializeSession = useCallback(async function initializeSession(cachedEntitlementGeneration: number): Promise<void> {
     if (indexedDbOpenRecoveryState.hasFailed()) {
       return;
     }
@@ -344,7 +346,8 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
       setAvailableWorkspaces([]);
     }
 
-    setEntitlementIdentity(session?.userId ?? null, readEntitlementIdentityGeneration());
+    // A revalidation that just finished may have cleared the cached owner's entitlement.
+    setEntitlementIdentity(session?.userId ?? null, cachedEntitlementGeneration);
     setSessionVerificationState("unverified");
     setSessionErrorMessage("");
     setErrorMessage("");
@@ -671,9 +674,13 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
 
   const initialize = useCallback(function initialize(): Promise<void> {
     if (initializePromiseRef.current !== null) return initializePromiseRef.current;
-    const initializing = initializeSession().finally(() => {
-      if (initializePromiseRef.current === initializing) initializePromiseRef.current = null;
-    });
+    initializationGenerationRef.current += 1;
+    const cachedEntitlementGeneration = readEntitlementIdentityGeneration();
+    // Resume sync can trigger initialization itself. Wait only for ownership verification.
+    const initializing = Promise.resolve(revalidationPromiseRef.current).catch(() => undefined)
+      .then(() => initializeSession(cachedEntitlementGeneration)).finally(() => {
+        initializePromiseRef.current = null;
+      });
     initializePromiseRef.current = initializing;
     return initializing;
   }, [initializeSession]);
@@ -880,29 +887,16 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
     showCachedGuestRecovery,
   ]);
 
-  const runResumeAttempt = useCallback(async function runResumeAttempt(): Promise<void> {
-    const isSessionValid = await revalidateActiveSession();
-    if (!isSessionValid) return;
-    await runSyncSilently();
-
-    if (indexedDbOpenRecoveryState.hasFailed()) {
-      return;
-    }
-
-    setSessionErrorMessage("");
-    setErrorMessage("");
-    setSessionTechnicalError(null);
-    setTechnicalError(null);
-  }, [indexedDbOpenRecoveryState, revalidateActiveSession, runSyncSilently, setErrorMessage, setSessionErrorMessage, setSessionTechnicalError, setTechnicalError]);
-
-  const resumeInBackground = useCallback(async function resumeInBackground(): Promise<void> {
-    if (indexedDbOpenRecoveryState.hasFailed()) {
-      return;
-    }
+  const resumeInBackground = useCallback(async function resumeInBackground(initializationGeneration: number): Promise<void> {
+    // Initialization schedules its own workspace sync. A focus handler from before that
+    // initialization cannot resume with the previous session or its pending retry.
+    const isCurrent = (): boolean => initializationGeneration === initializationGenerationRef.current
+      && initializePromiseRef.current === null && indexedDbOpenRecoveryState.hasFailed() === false;
+    if (!isCurrent()) return;
 
     const activeResume = resumePromiseRef.current;
-    if (activeResume !== null) {
-      return activeResume;
+    if (activeResume?.initializationGeneration === initializationGeneration) {
+      return activeResume.promise;
     }
 
     let trackedResumePromise: Promise<void>;
@@ -912,11 +906,23 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
 
       while (attemptNumber <= resumeRetryCount) {
         try {
-          await runResumeAttempt();
+          const revalidating = revalidateActiveSession().finally(() => {
+            revalidationPromiseRef.current = null;
+          });
+          revalidationPromiseRef.current = revalidating;
+          const isSessionValid = await revalidating;
+          if (!isSessionValid || !isCurrent()) return;
+
+          await runSyncSilently();
+          if (!isCurrent()) return;
+          setSessionErrorMessage("");
+          setErrorMessage("");
+          setSessionTechnicalError(null);
+          setTechnicalError(null);
           return;
         } catch (error) {
           indexedDbOpenRecoveryState.markFailed(error);
-          if (indexedDbOpenRecoveryState.hasFailed()) {
+          if (!isCurrent()) {
             return;
           }
 
@@ -938,7 +944,7 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
           }
 
           await waitForDelay(resumeRetryDelayMs);
-          if (indexedDbOpenRecoveryState.hasFailed()) {
+          if (!isCurrent()) {
             return;
           }
           attemptNumber += 1;
@@ -965,14 +971,14 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
       setTechnicalError(didCaptureResumeError ? normalizedError : null);
       throw normalizedError;
     })().finally(() => {
-      if (resumePromiseRef.current === trackedResumePromise) {
+      if (resumePromiseRef.current?.promise === trackedResumePromise) {
         resumePromiseRef.current = null;
       }
     });
 
-    resumePromiseRef.current = trackedResumePromise;
+    resumePromiseRef.current = { initializationGeneration, promise: trackedResumePromise };
     return trackedResumePromise;
-  }, [activeWorkspace?.workspaceId, indexedDbOpenRecoveryState, runResumeAttempt, session?.userId, setErrorMessage, setTechnicalError]);
+  }, [activeWorkspaceId, indexedDbOpenRecoveryState, revalidateActiveSession, runSyncSilently, session?.userId, setErrorMessage, setSessionErrorMessage, setSessionTechnicalError, setTechnicalError]);
 
   useEffect(() => {
     if (
@@ -984,14 +990,15 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
       return;
     }
 
+    const initializationGeneration = initializationGenerationRef.current;
     const intervalId = window.setInterval(() => {
       if (document.visibilityState === "visible") {
-        runLifecycleTaskInBackground(resumeInBackground());
+        runLifecycleTaskInBackground(resumeInBackground(initializationGeneration));
       }
     }, 60_000);
 
     const handleResume = (): void => {
-      runLifecycleTaskInBackground(resumeInBackground());
+      runLifecycleTaskInBackground(resumeInBackground(initializationGeneration));
     };
 
     const handleFocus = (): void => {
