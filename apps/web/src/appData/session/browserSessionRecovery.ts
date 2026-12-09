@@ -4,6 +4,10 @@ import { isAccountDeletionAttemptStorageKey } from "../../accountDeletion/accoun
 import { analyticsEnabledStorageKey, productAnalyticsCollectionStorageKey } from "../../analytics/identity";
 import { clearCatalogChatHandoff } from "../../chat/handoff/catalogChatHandoff";
 import { AI_CHAT_COMPOSER_SUGGESTIONS_STORAGE_KEY } from "../../chat/preferences/aiChatPreferencesStorage";
+import {
+  CHAT_SESSION_WARM_START_GENERATION_STORAGE_KEY,
+  withChatSessionWarmStartLock,
+} from "../../chat/sessionController/lifecycle/warmStart";
 import { INSTALLATION_ID_STORAGE_KEY } from "../../clientIdentity";
 import { LOCALE_PREFERENCE_STORAGE_KEY } from "../../i18n/runtime";
 import { clearWebSyncCacheForLocalBrowserDataCleanup } from "../../localDb/cache";
@@ -30,6 +34,7 @@ const PRESERVED_BROWSER_LOCAL_STORAGE_KEYS: ReadonlyArray<string> = [
   INSTALLATION_ID_STORAGE_KEY,
   LOCALE_PREFERENCE_STORAGE_KEY,
   AI_CHAT_COMPOSER_SUGGESTIONS_STORAGE_KEY,
+  CHAT_SESSION_WARM_START_GENERATION_STORAGE_KEY,
   TEST_MODE_STORAGE_KEY,
   analyticsEnabledStorageKey,
   productAnalyticsCollectionStorageKey,
@@ -290,7 +295,13 @@ export async function clearAllLocalBrowserData(
         && shouldRemoveBaseStorageKey(storageKey)
       )
       : shouldRemoveBaseStorageKey;
-    localStorageCleared = clearUserScopedBrowserStorage(browserStorage, shouldRemoveStorageKey);
+    localStorageCleared = await withChatSessionWarmStartLock(() => {
+      throwIfIndexedDbOpenRecoveryFailed();
+      const generation = Number(readStoredValue(browserStorage, CHAT_SESSION_WARM_START_GENERATION_STORAGE_KEY)) || 0;
+      const cleared = clearUserScopedBrowserStorage(browserStorage, shouldRemoveStorageKey);
+      const advanced = writeStoredValue(browserStorage, CHAT_SESSION_WARM_START_GENERATION_STORAGE_KEY, String(generation + 1));
+      return cleared && advanced;
+    });
   }
 
   if (indexedDbError !== null) {

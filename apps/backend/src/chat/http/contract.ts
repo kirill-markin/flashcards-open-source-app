@@ -12,6 +12,7 @@ import {
 } from "../attachmentPolicy";
 import { assertChatUploadCountPerTurn } from "../../chatFiles";
 import {
+  expectBoolean,
   expectNonEmptyString,
   expectRecord,
   expectUuidString,
@@ -57,6 +58,7 @@ export type ChatRequestBody = Readonly<{
   // sessionId on /chat. Keep this optional only for released clients at 1.5.0
   // and older, and remove the session-less path in a future legacy chat cleanup.
   sessionId?: string;
+  allowNonCurrentSession?: boolean;
   clientRequestId: string;
   content: ReadonlyArray<ChatContentPart>;
   timezone: string;
@@ -325,9 +327,16 @@ export function parseChatRequestBody(value: unknown): ChatRequestBody {
   const sessionId = body.sessionId === undefined
     ? undefined
     : expectUuidString(body.sessionId, "sessionId");
+  const allowNonCurrentSession = body.allowNonCurrentSession === undefined
+    ? undefined
+    : expectBoolean(body.allowNonCurrentSession, "allowNonCurrentSession");
+  if (allowNonCurrentSession === true && sessionId === undefined) {
+    throw new HttpError(400, "sessionId is required when allowNonCurrentSession is true");
+  }
 
   return {
     sessionId,
+    allowNonCurrentSession,
     clientRequestId: expectNonEmptyString(body.clientRequestId, "clientRequestId"),
     content: parseChatContentParts(body.content, "content"),
     timezone: expectNonEmptyString(body.timezone, "timezone"),

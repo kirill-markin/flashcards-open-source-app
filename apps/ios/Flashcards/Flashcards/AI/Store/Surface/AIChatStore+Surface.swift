@@ -26,6 +26,51 @@ extension AIChatStore {
         )
     }
 
+    func selectHistorySession(_ selection: AIChatHistorySelection) {
+        let draft = self.historyStore.loadDraft(workspaceId: self.historyWorkspaceId(), sessionId: selection.sessionId)
+        self.openHistorySession(sessionId: selection.sessionId, selection: selection, draft: draft)
+        self.requiresRemoteSessionProvisioning = false
+        self.startLinkedBootstrap(forceReloadState: false, resumeAttemptDiagnostics: nil)
+    }
+
+    func selectHistoryDraft(_ entry: AIChatDraftHistoryEntry, workspaceId: String) {
+        let selection = AIChatHistorySelection(workspaceId: workspaceId, sessionId: entry.id)
+        if entry.requiresRemoteSessionProvisioning == false {
+            self.selectHistorySession(selection)
+            return
+        }
+
+        let cloudState = self.currentAccessContext().cloudState
+        let hasCloudWorkspace = cloudState == .guest || cloudState == .linked
+        self.openHistorySession(sessionId: entry.id, selection: hasCloudWorkspace ? selection : nil, draft: entry.draft)
+        self.requiresRemoteSessionProvisioning = true
+        self.bootstrapPhase = .ready
+        self.persistStateSynchronously(state: self.currentPersistedState())
+    }
+
+    private func openHistorySession(sessionId: String, selection: AIChatHistorySelection?, draft: AIChatComposerDraft) {
+        self.persistDraftBeforeChangingChat()
+        self.persistStateSynchronously(state: self.currentPersistedState())
+        self.invalidatePendingNewSessionRequest()
+        self.selectedHistorySession = selection
+        self.resetConversation(sessionId: sessionId, draft: draft)
+        self.restoreDetachedToolRunPostSync()
+    }
+
+    func finishArchivingHistorySession(scope: AIChatSessionScope) -> Bool {
+        guard self.historyWorkspaceId() == scope.workspaceId else { return false }
+        let exitsCurrentChat = self.currentSessionScope() == scope
+        if exitsCurrentChat {
+            self.startFreshLocalSession(inputText: "", pendingAttachments: [])
+        }
+        self.historyStore.setDraftHistoryProvisioning(
+            workspaceId: scope.workspaceId,
+            sessionId: scope.sessionId,
+            requiresProvisioning: nil
+        )
+        return exitsCurrentChat
+    }
+
     func prepareCardHandoff(card: AIChatCardReference) -> Bool {
         guard self.canAttachCardToDraft else {
             return false
@@ -339,11 +384,19 @@ extension AIChatStore {
     }
 
     func activateAccessContext(force: Bool, nextAccessContext: AIChatAccessContext) {
-        if force == false, self.surfaceState.activeAccessContext == nextAccessContext {
+        if self.surfaceState.activeAccessContext == nextAccessContext,
+           force == false || self.selectedHistorySession != nil {
             return
         }
 
-        if self.shouldPreserveActiveGuestSendDuringAccessContextChange(nextAccessContext: nextAccessContext) {
+        let preservesActiveGuestSend = self.shouldPreserveActiveGuestSendDuringAccessContextChange(
+            nextAccessContext: nextAccessContext
+        )
+        self.preserveDraftsForFirstGuestLink(
+            nextAccessContext: nextAccessContext,
+            activeSendSessionId: preservesActiveGuestSend ? self.chatSessionId : nil
+        )
+        if preservesActiveGuestSend {
             self.surfaceState.activeAccessContext = nextAccessContext
             self.invalidateActivePassiveSnapshotRefreshTask()
             self.historyStore.activateWorkspace(workspaceId: self.historyWorkspaceId())
@@ -360,6 +413,8 @@ extension AIChatStore {
         self.cancelDictation()
         self.historyStore.activateWorkspace(workspaceId: self.historyWorkspaceId())
         let persistedState = self.historyStore.loadState()
+        self.selectedHistorySession = nil
+        self.detachedToolRunPostSync.removeAll()
         self.restorePersistedState(persistedState)
 
         guard self.hasExternalProviderConsent else {
@@ -409,6 +464,7 @@ extension AIChatStore {
         )
         self.chatSessionId = resolvedSessionId
         self.conversationScopeId = resolvedSessionId
+        self.restoreHistoryActivity(state: persistedState)
         let persistedDraft = self.historyStore.loadDraft(
             workspaceId: self.historyWorkspaceId(),
             sessionId: resolvedSessionId.isEmpty ? nil : resolvedSessionId
@@ -425,17 +481,18 @@ extension AIChatStore {
         self.applyComposerSuggestions(persistedState.composerSuggestions)
         self.suppressDraftRestore = false
         if shouldSuppressDraftRestore {
-            self.persistStateSynchronously(
-                state: AIChatPersistedState(
-                    messages: persistedState.messages,
-                    chatSessionId: resolvedSessionId,
-                    lastKnownChatFeatures: persistedState.lastKnownChatFeatures,
-                    composerSuggestions: persistedState.composerSuggestions,
-                    pendingToolRunPostSync: persistedState.pendingToolRunPostSync,
-                    requiresRemoteSessionProvisioning: persistedState.requiresRemoteSessionProvisioning,
-                    suppressDraftRestore: false
-                )
+            var state = AIChatPersistedState(
+                messages: persistedState.messages,
+                chatSessionId: resolvedSessionId,
+                lastKnownChatFeatures: persistedState.lastKnownChatFeatures,
+                composerSuggestions: persistedState.composerSuggestions,
+                pendingToolRunPostSync: persistedState.pendingToolRunPostSync,
+                pendingToolRunPostSyncIdentity: persistedState.pendingToolRunPostSyncIdentity,
+                requiresRemoteSessionProvisioning: persistedState.requiresRemoteSessionProvisioning,
+                suppressDraftRestore: false
             )
+            state.historyActivityAt = persistedState.historyActivityAt
+            self.persistStateSynchronously(state: state)
         }
         self.persistDraftRestoreSuppressionSynchronously(
             workspaceId: self.historyWorkspaceId(),
@@ -462,6 +519,7 @@ extension AIChatStore {
         )
         self.runHadToolCalls = persistedState.pendingToolRunPostSync
         self.pendingToolRunPostSync = persistedState.pendingToolRunPostSync
+        self.pendingToolRunPostSyncIdentity = persistedState.pendingToolRunPostSyncIdentity
         self.activeResumeErrorAttemptSequence = nil
         self.activeLiveResumeAttemptSequence = nil
         self.requiresRemoteSessionProvisioning = persistedState.requiresRemoteSessionProvisioning
@@ -481,11 +539,12 @@ extension AIChatStore {
 
     func shouldAutoStartFreshLocalSession(persistedState: AIChatPersistedState) -> Bool {
         let draft = self.currentComposerDraft()
-        guard self.canAutoStartFreshLocalSession(), draft.isEmpty, draft.origin != .aiImport else {
+        guard self.selectedHistorySession == nil, self.canAutoStartFreshLocalSession(),
+              draft.isEmpty, draft.origin != .aiImport else {
             return false
         }
 
-        return aiChatShouldOpenFreshLocalSession(messages: persistedState.messages, now: Date())
+        return aiChatShouldOpenFreshLocalSession(lastUserActivityAt: persistedState.lastUserActivityAt, now: Date())
     }
 
     func beginNewSessionRequestSequence() -> Int {
@@ -606,6 +665,8 @@ extension AIChatStore {
     }
 
     private func resetLocalHistoryStateAfterStreamingStopped() {
+        self.selectedHistorySession = nil
+        self.detachedToolRunPostSync.removeAll()
         self.cancelDictation()
         let resolvedSessionId = aiChatResolvedSessionId(
             workspaceId: self.historyWorkspaceId(),
@@ -646,6 +707,14 @@ extension AIChatStore {
     }
 
     private func resetConversationForNewSession(sessionId: String, draft: AIChatComposerDraft) {
+        self.persistDraftBeforeChangingChat()
+        self.selectedHistorySession = nil
+        self.resetConversation(sessionId: sessionId, draft: draft)
+        self.requiresRemoteSessionProvisioning = true
+        self.schedulePersistCurrentState()
+    }
+
+    private func resetConversation(sessionId: String, draft: AIChatComposerDraft) {
         self.invalidateActiveBootstrapTask()
         self.invalidateActivePassiveSnapshotRefreshTask()
         self.activeWarmUpTask?.cancel()
@@ -653,9 +722,7 @@ extension AIChatStore {
         self.activeSendTask?.cancel()
         self.activeSendTask = nil
         self.invalidatePendingRemoteSessionProvisionRequest()
-        Task {
-            await self.runtime.detach()
-        }
+        self.detachLiveStream()
         self.cancelDictation()
         self.chatSessionId = sessionId
         self.conversationScopeId = sessionId
@@ -676,9 +743,9 @@ extension AIChatStore {
         self.resetRunToolCallTracking()
         self.activeResumeErrorAttemptSequence = nil
         self.activeLiveResumeAttemptSequence = nil
-        self.requiresRemoteSessionProvisioning = true
+        self.pendingLiveReconciliationScope = nil
+        self.suppressDraftRestore = false
         self.lastBootstrapFailureWasRetryable = false
-        self.schedulePersistCurrentState()
     }
 
     func isConversationDirtyForPresentation() -> Bool {
@@ -688,27 +755,81 @@ extension AIChatStore {
             || self.composerPhase != .idle
     }
 
-    private func startNewSession(sessionId: String, draft: AIChatComposerDraft) {
-        let requestSequence = self.beginNewSessionRequestSequence()
-        let requestedAccessContext = self.surfaceState.activeAccessContext ?? self.currentAccessContext()
-        let previousSessionId = self.chatSessionId.isEmpty ? nil : self.chatSessionId
-        let previousWorkspaceId = self.historyWorkspaceId()
+    private func persistDraftBeforeChangingChat() {
+        self.rememberDetachedToolRunPostSync()
+        self.preserveDepartingDraft(workspaceId: self.historyWorkspaceId())
+    }
+
+    private func preserveDepartingDraft(workspaceId: String?) {
         let previousDraft = self.currentComposerDraft()
+        let isUnassigned = self.chatSessionId.isEmpty
+        let sessionId = isUnassigned && previousDraft.isEmpty == false ? makeAIChatSessionId() : self.chatSessionId
         // An unconfirmed AI import send can have an empty composer while its retry draft remains on disk.
         if previousDraft.isEmpty == false || self.historyStore.loadDraft(
-            workspaceId: previousWorkspaceId,
-            sessionId: previousSessionId
+            workspaceId: workspaceId,
+            sessionId: sessionId
         ).aiImportRequestId == nil {
             self.schedulePersistDraftState(
-                workspaceId: previousWorkspaceId,
-                sessionId: previousSessionId,
+                workspaceId: workspaceId,
+                sessionId: sessionId,
                 draft: previousDraft
             )
         }
-        self.resetConversationForNewSession(
-            sessionId: sessionId,
-            draft: draft
-        )
+        let hasServerMessages = self.hasOlderMessages || self.messages.contains { message in
+            message.itemId != nil || message.cursor != nil
+        }
+        if previousDraft.isEmpty == false && hasServerMessages == false {
+            self.historyStore.setDraftHistoryProvisioning(
+                workspaceId: workspaceId,
+                sessionId: sessionId,
+                requiresProvisioning: isUnassigned || self.requiresRemoteSessionProvisioning
+            )
+        }
+    }
+
+    private func preserveDraftsForFirstGuestLink(
+        nextAccessContext: AIChatAccessContext,
+        activeSendSessionId: String?
+    ) {
+        guard let link = self.flashcardsStore.preservedGuestWorkspaceLink,
+              let previous = self.surfaceState.activeAccessContext,
+              previous.workspaceId == link.sourceWorkspaceId,
+              previous.linkedUserId == nil,
+              nextAccessContext.cloudState == .guest,
+              nextAccessContext.workspaceId == link.targetWorkspaceId,
+              nextAccessContext.linkedUserId == link.userId else { return }
+        let source = makeAIChatHistoryScopedWorkspaceId(workspaceId: link.sourceWorkspaceId, cloudSettings: nil)
+        let destination = self.historyWorkspaceId()
+        if activeSendSessionId == nil {
+            self.preserveDepartingDraft(workspaceId: source)
+        }
+        for entry in self.historyStore.loadDraftHistory(workspaceId: source) where entry.id != activeSendSessionId {
+            let destinationDraft = self.historyStore.loadDraft(workspaceId: destination, sessionId: entry.id)
+            if destinationDraft.isEmpty {
+                self.persistDraftStateImmediately(workspaceId: destination, sessionId: entry.id, draft: entry.draft)
+                guard self.historyStore.loadDraft(workspaceId: destination, sessionId: entry.id) == entry.draft else {
+                    continue
+                }
+                self.historyStore.setDraftHistoryProvisioning(
+                    workspaceId: destination,
+                    sessionId: entry.id,
+                    requiresProvisioning: true
+                )
+            } else if destinationDraft != entry.draft {
+                continue
+            }
+            self.persistDraftStateImmediately(
+                workspaceId: source,
+                sessionId: entry.id,
+                draft: AIChatComposerDraft(inputText: "", pendingAttachments: [])
+            )
+        }
+    }
+
+    private func startNewSession(sessionId: String, draft: AIChatComposerDraft) {
+        let requestSequence = self.beginNewSessionRequestSequence()
+        let requestedAccessContext = self.surfaceState.activeAccessContext ?? self.currentAccessContext()
+        self.resetConversationForNewSession(sessionId: sessionId, draft: draft)
 
         let task = Task {
             defer {
@@ -867,10 +988,9 @@ extension AIChatStore {
                 }
 
                 let refreshedBaselineState = self.currentPersistedState()
-                let bootstrap = try await self.chatService.loadBootstrap(
+                let bootstrap = try await self.loadConversationSnapshot(
                     session: session,
                     sessionId: sessionId,
-                    limit: aiChatBootstrapPageLimit,
                     resumeAttemptDiagnostics: nil
                 )
                 guard self.isCurrentPassiveSnapshotRefreshRequest(

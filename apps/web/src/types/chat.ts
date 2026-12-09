@@ -142,6 +142,7 @@ export type StartChatRunRequestBody = Readonly<{
   // Optional on the wire until the minimum supported backend and first-party AI
   // client versions are greater than 1.5.0.
   workspaceId?: string;
+  allowNonCurrentSession?: true;
   clientRequestId: string;
   content: ReadonlyArray<StartChatRunContentPart>;
   timezone: string;

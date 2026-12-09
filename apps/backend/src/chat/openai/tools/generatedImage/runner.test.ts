@@ -63,6 +63,7 @@ const context: OpenAIToolContext = {
   generatedImageEligible: true,
   keyedSandboxSql: false,
   signal: new AbortController().signal,
+  workerDeadlineAtMs: Date.now() + 300_000,
   generatedImageOperationDeadlineMs: Date.now() + 120_000,
   clientPlatform: null,
   clientOsName: null,

@@ -422,7 +422,6 @@ export type WebAppOperation =
   | "chat_dictation_transcribe"
   | "chat_history_archive"
   | "chat_history_list"
-  | "chat_history_read"
   | "chat_history_rename"
   | "chat_send_prepare"
   | "chat_tool_call_copy"

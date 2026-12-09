@@ -253,6 +253,7 @@ async function prepareAttachmentDerivatives(
   scope: WorkspaceDatabaseScope,
   sessionId: string,
   pending: PendingAttachment,
+  sandboxDeadlineAtMs: number,
   signal: AbortSignal | null,
   observationScope: BackendObservationScope,
 ): Promise<string | null> {
@@ -265,8 +266,10 @@ async function prepareAttachmentDerivatives(
   let unansweredErrorClass: string | null = null;
   try {
     invocation = await invokeChatSandbox({
-      prepare: async (): Promise<ChatSandboxPrepareRequest> => {
+      prepare: async (preparationSignal): Promise<ChatSandboxPrepareRequest> => {
         const attemptSlots = createChatFileWriteSlots(sessionId, countDerivativeWriteSlots(kind));
+        const getUrl = await createChatFileDownloadUrl(file.s3Key);
+        preparationSignal.throwIfAborted();
         const request: ChatSandboxPrepareRequest = {
           operation: "prepare",
           sessionId,
@@ -274,7 +277,7 @@ async function prepareAttachmentDerivatives(
             path: file.path,
             mediaType: file.mediaType,
             sizeBytes: file.sizeBytes,
-            getUrl: await createChatFileDownloadUrl(file.s3Key),
+            getUrl,
           },
           writeSlots: await signChatFileWriteSlots(attemptSlots),
         };
@@ -284,7 +287,7 @@ async function prepareAttachmentDerivatives(
       abandon: (error) => {
         logOrphanedChatFileUploads(observationScope, [...slots.values()], "sandbox_unconfirmed", error);
       },
-    }, chatSandboxPrepareResponseSchema, signal, observationScope);
+    }, chatSandboxPrepareResponseSchema, sandboxDeadlineAtMs, signal, observationScope);
     preparation = readPreparation(file, invocation, slots);
     recorded = preparation.outcome === "transient"
       ? { outcome: "transient" }
@@ -420,6 +423,7 @@ function buildChatFileDerivativeIndex(files: ReadonlyArray<ChatSessionFile>): Ch
 export async function prepareChatFileDerivatives(
   scope: WorkspaceDatabaseScope,
   sessionId: string,
+  sandboxDeadlineAtMs: number,
   signal: AbortSignal | null,
   observationScope: BackendObservationScope,
 ): Promise<ChatFileDerivativeIndex> {
@@ -440,6 +444,7 @@ export async function prepareChatFileDerivatives(
       scope,
       sessionId,
       pending,
+      sandboxDeadlineAtMs,
       signal,
       observationScope,
     );

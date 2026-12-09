@@ -205,6 +205,7 @@ test("generated-image dependency races surface cancellation to the runtime termi
                 generatedImageEligible: true,
                 keyedSandboxSql: false,
                 signal: params.signal ?? null,
+                workerDeadlineAtMs: params.workerDeadlineAtMs,
                 generatedImageOperationDeadlineMs:
                   params.generatedImageOperationDeadlineMs,
                 clientPlatform: params.clientPlatform,

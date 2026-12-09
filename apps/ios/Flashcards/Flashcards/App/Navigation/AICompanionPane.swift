@@ -3,31 +3,15 @@ import UIKit
 
 enum AICompanionPaneRoute: Hashable {
     case history(AIChatHistoryListRoute)
-    case reader(AICompanionHistoryReaderRoute)
     case fullResponse(AIChatFullResponseRoute)
 
     @MainActor var readingPosition: AICompanionReadingPosition {
         switch self {
         case .history(let route):
             route.model.readingPosition
-        case .reader(let route):
-            route.model.readingPosition
         case .fullResponse(let route):
             route.readingPosition
         }
-    }
-}
-
-struct AICompanionHistoryReaderRoute: Hashable {
-    let summary: AIChatSessionHistorySummary
-    let model: AIChatHistoryReaderModel
-
-    static func == (lhs: AICompanionHistoryReaderRoute, rhs: AICompanionHistoryReaderRoute) -> Bool {
-        lhs.model === rhs.model
-    }
-
-    func hash(into hasher: inout Hasher) {
-        hasher.combine(ObjectIdentifier(self.model))
     }
 }
 
@@ -136,12 +120,6 @@ struct AICompanionPane<RootToolbar: ToolbarContent, LiveChat: View>: View {
         switch route {
         case .history(let route):
             AIChatHistoryView(chatStore: self.store.aiChatStore, model: route.model)
-        case .reader(let route):
-            AIChatHistoryReaderView(
-                chatStore: self.store.aiChatStore,
-                summary: route.summary,
-                model: route.model
-            )
         case .fullResponse(let route):
             AIChatFullResponsePage(route: route)
         }
@@ -154,8 +132,6 @@ extension AICompanionPaneRoute {
         switch self {
         case .history:
             aiSettingsLocalized("ai.history.title", "Chat history")
-        case .reader(let route):
-            route.summary.title ?? aiChatHistoryUntitledChatTitle()
         case .fullResponse:
             aiSettingsLocalized("ai.message.fullResponse.title", "Full response")
         }

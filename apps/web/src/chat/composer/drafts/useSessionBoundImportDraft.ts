@@ -1,5 +1,5 @@
 import { createBrowserUuidV4 } from "../../../browserUuid";
-import { useRef, useState } from "react";
+import { useMemo, useReducer } from "react";
 import { hasChatDraftContent } from "../chatComposerState";
 import {
   areChatDraftContentsEqual,
@@ -11,7 +11,6 @@ import {
 
 export type SessionBoundDraft = Readonly<{
   id: symbol;
-  workspaceId: string;
   sessionId: string;
   originalContent: ChatDraftContent;
   autoSendDraftUpdatedAt: number | null;
@@ -26,22 +25,38 @@ export type AiImportSendReadiness = Readonly<{
   canSendPendingMessage: boolean;
 }>;
 
-export function useSessionBoundImportDraft(activeWorkspaceId: string | null, activeSessionId: string | null) {
-  const [sessionBoundDraft, setSessionBoundDraft] = useState<SessionBoundDraft | null>(null);
-  const sessionBoundDraftRef = useRef<SessionBoundDraft | null>(null);
-  const [restartWorkspaceId, setRestartWorkspaceId] = useState<string | null>(null);
+type ImportDraftScope = {
+  draftsBySessionId: Map<string, SessionBoundDraft>;
+  unparkedSessionId: string | null;
+  isRestartRequired: boolean;
+};
 
-  const activeDraft = sessionBoundDraft?.workspaceId === activeWorkspaceId
-    && sessionBoundDraft.sessionId === activeSessionId ? sessionBoundDraft : null;
+export function useSessionBoundImportDraft(
+  accountId: string | null,
+  activeWorkspaceId: string | null,
+  activeSessionId: string | null,
+) {
+  const scope = useMemo<ImportDraftScope>(() => ({
+    draftsBySessionId: new Map(),
+    unparkedSessionId: null,
+    isRestartRequired: false,
+  }), [accountId, activeWorkspaceId]);
+  const [, update] = useReducer((version: number) => version + 1, 0);
+  const activeDraft = readForSession(activeSessionId);
+  const unparkedDraft = readForSession(scope.unparkedSessionId);
 
-  function updateDraft(nextDraft: SessionBoundDraft | null): void {
-    sessionBoundDraftRef.current = nextDraft;
-    setSessionBoundDraft(nextDraft);
+  function storeDraft(nextDraft: SessionBoundDraft): void {
+    scope.draftsBySessionId.set(nextDraft.sessionId, nextDraft);
+    update();
+  }
+
+  function removeDraft(sessionId: string): void {
+    if (scope.unparkedSessionId === sessionId) scope.unparkedSessionId = null;
+    if (scope.draftsBySessionId.delete(sessionId)) update();
   }
 
   function readForSession(sessionId: string | null): SessionBoundDraft | null {
-    const currentDraft = sessionBoundDraftRef.current;
-    return currentDraft?.workspaceId === activeWorkspaceId && currentDraft.sessionId === sessionId ? currentDraft : null;
+    return sessionId === null ? null : scope.draftsBySessionId.get(sessionId) ?? null;
   }
 
   function stage(sessionId: string, content: ChatDraftContent): boolean {
@@ -50,9 +65,10 @@ export function useSessionBoundImportDraft(activeWorkspaceId: string | null, act
     }
 
     const draft = createUpdatedChatDraft(content);
-    updateDraft({
+    pauseForNavigation(scope.unparkedSessionId);
+    scope.unparkedSessionId = sessionId;
+    storeDraft({
       id: Symbol(),
-      workspaceId: activeWorkspaceId,
       sessionId,
       originalContent: createChatDraftContent(content.inputText.trim(), content.pendingAttachments),
       autoSendDraftUpdatedAt: draft.updatedAt,
@@ -70,42 +86,42 @@ export function useSessionBoundImportDraft(activeWorkspaceId: string | null, act
     }
 
     if (!hasChatDraftContent(content.inputText, content.pendingAttachments)) {
-      updateDraft(null);
+      removeDraft(sessionId);
       return true;
     }
 
     const hasImportAttachments = content.pendingAttachments.some((attachment) =>
       currentDraft.originalContent.pendingAttachments.includes(attachment));
     if (hasImportAttachments || content.inputText.trim() === currentDraft.originalContent.inputText) {
-      updateDraft({ ...currentDraft, draft: createUpdatedChatDraft(content) });
+      storeDraft({ ...currentDraft, draft: createUpdatedChatDraft(content) });
       return true;
     }
 
-    updateDraft(null);
+    removeDraft(sessionId);
     return false;
   }
 
   function claimAutoSend(readiness: AiImportSendReadiness): string | null {
-    const currentDraft = sessionBoundDraftRef.current;
+    const currentDraft = readForSession(scope.unparkedSessionId);
     if (!readiness.isHistoryLoaded || currentDraft === null || currentDraft.autoSendDraftUpdatedAt === null
-      || currentDraft.id !== sessionBoundDraft?.id) {
+      || currentDraft.id !== unparkedDraft?.id) {
       return null;
     }
 
-    const isTargetCurrent = readiness.workspaceId === currentDraft.workspaceId
+    const isTargetCurrent = readiness.workspaceId === activeWorkspaceId
       && readiness.sessionId === currentDraft.sessionId;
     const isUnedited = currentDraft.draft.updatedAt === currentDraft.autoSendDraftUpdatedAt;
     if (!isTargetCurrent) {
-      if (readiness.workspaceId === currentDraft.workspaceId && isUnedited) {
+      if (readiness.workspaceId === activeWorkspaceId && isUnedited) {
         requireRestart(currentDraft);
       } else {
-        updateDraft({ ...currentDraft, autoSendDraftUpdatedAt: null });
+        storeDraft({ ...currentDraft, autoSendDraftUpdatedAt: null });
       }
       return null;
     }
 
     if (!isUnedited || activeDraft?.draft.updatedAt !== currentDraft.autoSendDraftUpdatedAt) {
-      updateDraft({ ...currentDraft, autoSendDraftUpdatedAt: null });
+      storeDraft({ ...currentDraft, autoSendDraftUpdatedAt: null });
       return null;
     }
 
@@ -113,7 +129,7 @@ export function useSessionBoundImportDraft(activeWorkspaceId: string | null, act
       return null;
     }
 
-    updateDraft({ ...currentDraft, autoSendDraftUpdatedAt: null });
+    storeDraft({ ...currentDraft, autoSendDraftUpdatedAt: null });
     return currentDraft.sessionId;
   }
 
@@ -130,49 +146,49 @@ export function useSessionBoundImportDraft(activeWorkspaceId: string | null, act
     }
 
     const requestId = createBrowserUuidV4();
-    updateDraft({ ...currentDraft, lastRequest: { id: requestId, content: requestContent } });
+    storeDraft({ ...currentDraft, lastRequest: { id: requestId, content: requestContent } });
     return requestId;
   }
 
   function clearIfUnchanged(sessionId: string | null, expectedUpdatedAt: number | null): void {
-    if (readForSession(sessionId)?.draft.updatedAt === expectedUpdatedAt) {
-      updateDraft(null);
+    if (sessionId !== null && readForSession(sessionId)?.draft.updatedAt === expectedUpdatedAt) {
+      removeDraft(sessionId);
     }
   }
 
   function requireRestart(draft: SessionBoundDraft): void {
-    updateDraft(null);
-    setRestartWorkspaceId(draft.workspaceId);
+    scope.isRestartRequired = true;
+    removeDraft(draft.sessionId);
   }
 
   function dismissRestart(): void {
-    setRestartWorkspaceId(null);
-  }
-
-  function discardOutsideWorkspace(): void {
-    if (sessionBoundDraftRef.current?.workspaceId !== activeWorkspaceId) {
-      updateDraft(null);
-    }
+    if (!scope.isRestartRequired) return;
+    scope.isRestartRequired = false;
+    update();
   }
 
   function discardAfterSuppressedCarryover(sourceSessionId: string | null): void {
-    if (readForSession(sourceSessionId) !== null) {
-      updateDraft(null);
-    }
+    if (sourceSessionId !== null && scope.unparkedSessionId === sourceSessionId) removeDraft(sourceSessionId);
     dismissRestart();
   }
 
-  function requireRestartIfSessionChanged(): void {
-    const currentDraft = sessionBoundDraftRef.current;
-    if (currentDraft?.workspaceId === activeWorkspaceId && currentDraft.sessionId !== activeSessionId) {
-      requireRestart(currentDraft);
+  function pauseForNavigation(sessionId: string | null): void {
+    const currentDraft = readForSession(sessionId);
+    if (currentDraft !== null && scope.unparkedSessionId === currentDraft.sessionId) {
+      scope.unparkedSessionId = null;
+      storeDraft({ ...currentDraft, autoSendDraftUpdatedAt: null });
     }
+  }
+
+  function requireRestartIfSessionChanged(): void {
+    const currentDraft = readForSession(scope.unparkedSessionId);
+    if (currentDraft !== null && currentDraft.sessionId !== activeSessionId) requireRestart(currentDraft);
   }
 
   return {
     activeDraft,
     isAutoSendPending: activeDraft !== null && activeDraft.autoSendDraftUpdatedAt !== null,
-    isRestartRequired: activeWorkspaceId !== null && restartWorkspaceId === activeWorkspaceId,
+    isRestartRequired: scope.isRestartRequired,
     stage,
     readForSession,
     replaceForSession,
@@ -180,8 +196,8 @@ export function useSessionBoundImportDraft(activeWorkspaceId: string | null, act
     getRequestIdForSend,
     clearIfUnchanged,
     dismissRestart,
-    discardOutsideWorkspace,
     discardAfterSuppressedCarryover,
+    pauseForNavigation,
     requireRestartIfSessionChanged,
   };
 }

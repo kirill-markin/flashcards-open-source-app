@@ -71,6 +71,7 @@ type UseChatSessionSnapshotSyncParams = Readonly<{
 type SnapshotRequestTrigger =
   | "catalog_hydration"
   | "current_session_recovery"
+  | "history_selection"
   | "initial_hydration"
   | "stream_transport_error"
   | "terminal_reconcile"
@@ -83,11 +84,19 @@ type ChatSnapshotRequest = (workspaceId: string, signal: AbortSignal) => Promise
 type ChatSnapshotApplication = (snapshot: ChatSessionSnapshot) => boolean;
 
 type ChatWorkspaceScope = Readonly<{ workspaceId: string | null; accountId: string | null }>;
+type HistorySelection = ChatWorkspaceScope & Readonly<{ sessionId: string }>;
 
 type CurrentSessionRecovery = Readonly<{
   workspaceId: string;
   sessionId: string;
   requestVersion: number;
+}>;
+
+type StreamTransportRecovery = ChatWorkspaceScope & Readonly<{
+  sessionId: string;
+  runId: string;
+  requestVersion: number;
+  promise: Promise<void>;
 }>;
 
 export type ChatSessionSnapshotRuntimeRefs = Readonly<{
@@ -113,6 +122,9 @@ export type ChatSessionSnapshotSync = Readonly<{
   isDocumentVisibleRef: MutableRefObject<boolean>;
   hasActiveLiveConnection: () => boolean;
   detachLiveStream: (sessionId: string | null, runId: string | null) => void;
+  switchConversation: (historySessionId: string | null) => void;
+  getSelectedHistorySessionId: () => string | null;
+  loadOpenedConversation: (sessionId: string, acceptedSnapshot: ChatSessionSnapshot | null) => Promise<void>;
   invalidatePendingSnapshotRequests: () => void;
   loadAndApplySnapshot: (
     sessionId: string,
@@ -183,6 +195,7 @@ export function useChatSessionSnapshotSync(
     finishAssistantMessage,
   } = history;
   const currentWorkspaceIdRef = useRef<string | null>(workspaceId);
+  const currentAccountIdRef = useRef<string | null>(accountId);
   const currentSessionIdRef = useRef<string | null>(state.currentSessionId);
   const runStateRef = useRef<ChatSessionControllerState["runState"]>(state.runState);
   const activeRunIdRef = useRef<string | null>(null);
@@ -190,6 +203,8 @@ export function useChatSessionSnapshotSync(
   const chatConfigRef = useRef<ChatSessionControllerState["chatConfig"]>(state.chatConfig);
   const lastSnapshotUpdatedAtRef = useRef<number | null>(initialLastSnapshotUpdatedAt);
   const snapshotRequestVersionRef = useRef<number>(0);
+  const historySelectionRef = useRef<HistorySelection | null>(null);
+  const detachedRunSessionsRef = useRef(new Set<string>());
   const currentSessionRecoveryRef = useRef<CurrentSessionRecovery | null>(null);
   const activeSnapshotAbortControllersRef = useRef(new Map<number, AbortController>());
   const [reconciledScope, setReconciledScope] = useState<ChatWorkspaceScope | null>(null);
@@ -198,8 +213,9 @@ export function useChatSessionSnapshotSync(
   const isWorkspaceRunReconciled = reconciledScope !== null && reconciledScope.workspaceId === workspaceId
     && reconciledScope.accountId === accountId;
   const visibilityResumePromiseRef = useRef<Promise<void> | null>(null);
-  const streamTransportRecoveryPromiseRef = useRef<Promise<void> | null>(null);
+  const streamTransportRecoveryRef = useRef<StreamTransportRecovery | null>(null);
   const liveCursorRef = useRef<string | null>(null);
+  const liveProgressRunIdRef = useRef<string | null>(null);
   const serverSessionIdRef = useRef<string | null>(initialServerSessionId);
   const composerSendCountRef = useRef<number>(0);
   const resumeAttemptCounterRef = useRef<number>(0);
@@ -236,6 +252,12 @@ export function useChatSessionSnapshotSync(
   };
 
   currentWorkspaceIdRef.current = workspaceId;
+  currentAccountIdRef.current = accountId;
+  const historySelection = historySelectionRef.current;
+  if (historySelection !== null && (historySelection.workspaceId !== workspaceId
+    || (accountId !== null && historySelection.accountId !== accountId))) {
+    historySelectionRef.current = null;
+  }
   currentSessionIdRef.current = state.currentSessionId;
   runStateRef.current = state.runState;
   messagesRef.current = messages;
@@ -300,19 +322,22 @@ export function useChatSessionSnapshotSync(
     lastSnapshotUpdatedAtRef.current = updatedAt;
     activeRunIdRef.current = null;
     liveCursorRef.current = null;
+    liveProgressRunIdRef.current = null;
   }, [clearAssistantMessageDoneTerminalReconcileTimer]);
 
-  /**
-   * The server's latest chat is its newest unarchived one, so it replaces the shown chat without moving the
-   * user backwards only once the shown chat is known to exist there: a chat created here whose `/chat/new`
-   * has not answered loses to an older chat. A running turn resumes in its own chat, and a send in flight
-   * finishes or recovers in the chat it started from.
-   */
+  const getSelectedHistorySessionId = useCallback((): string | null => {
+    const selection = historySelectionRef.current;
+    return selection?.workspaceId === workspaceId && (accountId === null || selection.accountId === accountId)
+      ? selection.sessionId : null;
+  }, [accountId, workspaceId]);
+
+  // An unconfirmed /chat/new can lose to an older chat if we ask for the server's latest chat.
   const canRequestLatestSession = useCallback((shownSessionId: string): boolean => {
-    return serverSessionIdRef.current === shownSessionId
+    return getSelectedHistorySessionId() === null
+      && serverSessionIdRef.current === shownSessionId
       && runStateRef.current !== "running"
       && composerSendCountRef.current === 0;
-  }, []);
+  }, [getSelectedHistorySessionId]);
 
   const nextResumeAttemptId = useCallback((): number => {
     const nextAttemptId = resumeAttemptCounterRef.current + 1;
@@ -323,6 +348,11 @@ export function useChatSessionSnapshotSync(
   const applyLiveEvent = useCallback((event: ChatLiveEvent): void => {
     if (indexedDbOpenRecoveryState.hasFailed()) {
       return;
+    }
+
+    if (event.type !== "composer_suggestions_updated" && event.type !== "repair_status"
+      && !(event.type === "run_terminal" && event.outcome === "reset_required")) {
+      liveProgressRunIdRef.current = event.runId;
     }
 
     if (event.type === "assistant_delta") {
@@ -453,7 +483,8 @@ export function useChatSessionSnapshotSync(
 
   const resumeVisibleChat = useEffectEvent((): void => {
     const currentSessionId = currentSessionIdRef.current;
-    const shouldRecoverCatalogSnapshot = shouldRecoverCurrentCatalogChat && !isWorkspaceRunReconciled;
+    const shouldRecoverCatalogSnapshot = getSelectedHistorySessionId() === null
+      && shouldRecoverCurrentCatalogChat && !isWorkspaceRunReconciled;
     const canRecoverCatalogSession = shouldRecoverCatalogSnapshot
       && runStateRef.current !== "running" && composerSendCountRef.current === 0;
     const loadSnapshot = canRecoverCatalogSession
@@ -548,8 +579,8 @@ export function useChatSessionSnapshotSync(
     },
     indexedDbOpenRecoveryState,
     onVisibleResumeRequested: () => resumeVisibleChat(),
-    onRecoverableStreamError: (sessionId) => {
-      if (indexedDbOpenRecoveryState.hasFailed() || streamTransportRecoveryPromiseRef.current !== null) {
+    onRecoverableStreamError: (sessionId, runId) => {
+      if (indexedDbOpenRecoveryState.hasFailed() || streamTransportRecoveryRef.current !== null) {
         return;
       }
 
@@ -601,13 +632,15 @@ export function useChatSessionSnapshotSync(
             message: `${uiMessages.refreshFailedPrefix} ${toErrorMessage(error, uiMessages.errorFallbacks)}`,
           });
         } finally {
-          if (streamTransportRecoveryPromiseRef.current === recoveryPromise) {
-            streamTransportRecoveryPromiseRef.current = null;
+          if (streamTransportRecoveryRef.current?.promise === recoveryPromise) {
+            streamTransportRecoveryRef.current = null;
           }
         }
       })();
 
-      streamTransportRecoveryPromiseRef.current = recoveryPromise;
+      streamTransportRecoveryRef.current = {
+        workspaceId, accountId, sessionId, runId, requestVersion: snapshotRequestVersionRef.current, promise: recoveryPromise,
+      };
     },
     onLiveAttachConnected: () => {
       if (indexedDbOpenRecoveryState.hasFailed() === false) {
@@ -669,6 +702,31 @@ export function useChatSessionSnapshotSync(
     },
   });
 
+  const switchConversation = useCallback((historySessionId: string | null): void => {
+    const previousSessionId = currentSessionIdRef.current;
+    if (previousSessionId !== null && activeRunIdRef.current !== null) {
+      detachedRunSessionsRef.current.add(previousSessionId);
+    }
+
+    historySelectionRef.current = historySessionId === null ? null : { workspaceId, accountId, sessionId: historySessionId };
+    invalidatePendingSnapshotRequests();
+    abortPendingSnapshotRequests();
+    visibilityResumePromiseRef.current = null;
+    streamTransportRecoveryRef.current = null;
+    detachLiveStream(null, null);
+    resetSnapshotTracking(null);
+    restoreToolRunPostSync(false);
+    serverSessionIdRef.current = null;
+  }, [
+    abortPendingSnapshotRequests,
+    accountId,
+    detachLiveStream,
+    invalidatePendingSnapshotRequests,
+    resetSnapshotTracking,
+    restoreToolRunPostSync,
+    workspaceId,
+  ]);
+
   useEffect(() => {
     if (indexedDbOpenRecoveryState.isFailed === false) {
       return;
@@ -678,7 +736,7 @@ export function useChatSessionSnapshotSync(
     abortPendingSnapshotRequests();
     clearAssistantMessageDoneTerminalReconcileTimer();
     visibilityResumePromiseRef.current = null;
-    streamTransportRecoveryPromiseRef.current = null;
+    streamTransportRecoveryRef.current = null;
     restoreToolRunPostSync(false);
   }, [
     abortPendingSnapshotRequests,
@@ -699,8 +757,9 @@ export function useChatSessionSnapshotSync(
       && areMessagesEqual(messagesRef.current, snapshot.conversation.messages) === false;
     const shouldUpdateChatConfig = areChatConfigsEqual(chatConfigRef.current, snapshot.chatConfig) === false;
     const didRunBecomeTerminal = runStateRef.current === "running" && nextRunState === "idle";
+    const didDetachedRunBecomeTerminal = nextRunState === "idle" && detachedRunSessionsRef.current.delete(snapshot.sessionId);
     const snapshotBelongsToCurrentRun = snapshot.activeRun !== null
-      || didRunBecomeTerminal
+      || didRunBecomeTerminal || didDetachedRunBecomeTerminal
       || trigger === "terminal_reconcile";
     if (snapshotBelongsToCurrentRun) {
       markRunHadToolCallsFromSnapshot(
@@ -786,6 +845,9 @@ export function useChatSessionSnapshotSync(
     const requestVersion = snapshotRequestVersionRef.current + 1;
     snapshotRequestVersionRef.current = requestVersion;
     const abortController = new AbortController();
+    const isCurrentRequest = (): boolean => requestVersion === snapshotRequestVersionRef.current
+      && workspaceId === currentWorkspaceIdRef.current
+      && accountId === currentAccountIdRef.current;
     activeSnapshotAbortControllersRef.current.set(requestVersion, abortController);
     setReconciledScope(null);
 
@@ -805,7 +867,7 @@ export function useChatSessionSnapshotSync(
 
       const snapshot = await requestSnapshot(workspaceId, abortController.signal);
       indexedDbOpenRecoveryState.throwIfFailed();
-      if (requestVersion !== snapshotRequestVersionRef.current) {
+      if (!isCurrentRequest()) {
         return null;
       }
 
@@ -831,7 +893,7 @@ export function useChatSessionSnapshotSync(
         return null;
       }
 
-      if (requestVersion !== snapshotRequestVersionRef.current || abortController.signal.aborted
+      if (!isCurrentRequest() || abortController.signal.aborted
         || error instanceof BrowserGuestSessionInvalidatedError) {
         return null;
       }
@@ -850,8 +912,8 @@ export function useChatSessionSnapshotSync(
       notifyCatalogReconnectOfSettlement();
     }
   }, [
+    accountId,
     debugLog,
-    dispatch,
     clearAssistantMessageDoneTerminalReconcileTimer,
     indexedDbOpenRecoveryState,
     isRemoteReady,
@@ -905,6 +967,7 @@ export function useChatSessionSnapshotSync(
       return shown.activeRun === null ? latest : shown;
     },
     (snapshot) => {
+      if (getSelectedHistorySessionId() !== null) return false;
       if (snapshot.sessionId === shownSessionId) {
         applySnapshot(snapshot, true, trigger);
         return true;
@@ -920,7 +983,7 @@ export function useChatSessionSnapshotSync(
       applyRecoveredSnapshot(snapshot);
       return true;
     },
-  ), [accountId, applyRecoveredSnapshot, applySnapshot, canRequestLatestSession, requestAndApplySnapshot]);
+  ), [accountId, applyRecoveredSnapshot, applySnapshot, canRequestLatestSession, getSelectedHistorySessionId, requestAndApplySnapshot]);
 
   const startActiveRunLiveStream = useCallback((
     sessionId: string,
@@ -954,6 +1017,58 @@ export function useChatSessionSnapshotSync(
 
     startActiveRunLiveStream(snapshot.sessionId, snapshot.activeRun, resumeAttemptId);
   }, [detachLiveStream, indexedDbOpenRecoveryState, startActiveRunLiveStream]);
+
+  const loadOpenedConversation = useCallback(async (
+    sessionId: string,
+    acceptedSnapshot: ChatSessionSnapshot | null,
+  ): Promise<void> => {
+    if (!isRemoteReady || currentSessionIdRef.current !== sessionId) return;
+
+    const recovery = streamTransportRecoveryRef.current;
+    if (recovery?.sessionId === sessionId && recovery.runId === acceptedSnapshot?.activeRun?.runId
+      && recovery.workspaceId === workspaceId && recovery.accountId === accountId
+      && recovery.requestVersion === snapshotRequestVersionRef.current) {
+      return recovery.promise;
+    }
+
+    const request = loadAndApplySnapshot(sessionId, true, "history_selection", null);
+    const requestVersion = snapshotRequestVersionRef.current;
+    const isCurrent = (): boolean => requestVersion === snapshotRequestVersionRef.current
+      && currentSessionIdRef.current === sessionId
+      && workspaceId === currentWorkspaceIdRef.current
+      && accountId === currentAccountIdRef.current;
+
+    try {
+      const snapshot = await request;
+      if (snapshot === null || !isCurrent() || indexedDbOpenRecoveryState.hasFailed()) return;
+
+      dispatch({ type: "set_history_loaded", isHistoryLoaded: true });
+      if (isDocumentVisibleRef.current) startSnapshotLiveStream(snapshot, null);
+    } catch (error) {
+      if (markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error) || !isCurrent()) return;
+
+      if (acceptedSnapshot?.sessionId !== sessionId) {
+        dispatch({ type: "opened_conversation_load_failed" });
+        return;
+      }
+
+      const hasAcceptedRunConnection = acceptedSnapshot.activeRun !== null
+        && activeRunIdRef.current === acceptedSnapshot.activeRun.runId && hasActiveLiveConnection();
+      const hasAcceptedRunProgress = acceptedSnapshot.activeRun?.runId === liveProgressRunIdRef.current;
+      const lastUpdatedAt = lastSnapshotUpdatedAtRef.current;
+      const acceptedUpdatedAt = acceptedSnapshot.conversation.updatedAt;
+      const snapshotPredatesAcceptance = lastUpdatedAt === null || lastUpdatedAt < acceptedUpdatedAt
+        || (lastUpdatedAt === acceptedUpdatedAt && activeRunIdRef.current === null
+          && messagesRef.current.length < acceptedSnapshot.conversation.messages.length);
+      if (!hasAcceptedRunConnection && !hasAcceptedRunProgress && snapshotPredatesAcceptance) {
+        applySnapshot(acceptedSnapshot, true, "history_selection");
+        if (isDocumentVisibleRef.current) startSnapshotLiveStream(acceptedSnapshot, null);
+      } else {
+        setReconciledScope({ workspaceId, accountId });
+      }
+      dispatch({ type: "set_history_loaded", isHistoryLoaded: true });
+    }
+  }, [accountId, applySnapshot, dispatch, hasActiveLiveConnection, indexedDbOpenRecoveryState, isDocumentVisibleRef, isRemoteReady, loadAndApplySnapshot, startSnapshotLiveStream, workspaceId]);
 
   const reconcileTerminalSnapshot = useCallback((sessionId: string | null): void => {
     if (
@@ -1012,7 +1127,7 @@ export function useChatSessionSnapshotSync(
   }, [reconcileTerminalSnapshot]);
 
   const resumeCatalogChatAfterReconnect = useEffectEvent((): void => {
-    if (!shouldRecoverCurrentCatalogChat || workspaceId === null || !isRemoteReady) return;
+    if (getSelectedHistorySessionId() !== null || !shouldRecoverCurrentCatalogChat || workspaceId === null || !isRemoteReady) return;
     if (!state.isHistoryLoaded || hasPendingSnapshotRefresh()) {
       pendingCatalogReconnectScopeRef.current = { workspaceId, accountId };
       return;
@@ -1030,7 +1145,7 @@ export function useChatSessionSnapshotSync(
   useEffect(() => {
     const pending = pendingCatalogReconnectScopeRef.current;
     if (pending === null) return;
-    if (pending.workspaceId !== workspaceId || pending.accountId !== accountId
+    if (getSelectedHistorySessionId() !== null || pending.workspaceId !== workspaceId || pending.accountId !== accountId
       || !isRemoteReady || !shouldRecoverCurrentCatalogChat) {
       pendingCatalogReconnectScopeRef.current = null;
       return;
@@ -1041,6 +1156,7 @@ export function useChatSessionSnapshotSync(
   }, [
     accountId,
     catalogReconnectSettlement,
+    getSelectedHistorySessionId,
     hasPendingSnapshotRefresh,
     isRemoteReady,
     isWorkspaceRunReconciled,
@@ -1077,6 +1193,9 @@ export function useChatSessionSnapshotSync(
     isDocumentVisibleRef,
     hasActiveLiveConnection,
     detachLiveStream,
+    switchConversation,
+    getSelectedHistorySessionId,
+    loadOpenedConversation,
     invalidatePendingSnapshotRequests,
     loadAndApplySnapshot,
     loadAndApplyLatestSnapshot,

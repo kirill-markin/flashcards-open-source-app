@@ -574,6 +574,7 @@ test("direct chat SQL verifies committed deck edits even when affected counts al
       generatedImageEligible: false,
       keyedSandboxSql: false,
       signal: null,
+      workerDeadlineAtMs: 0,
       generatedImageOperationDeadlineMs: 0,
       userOpenAIApiKey: null,
       clientPlatform: "web",

@@ -18,6 +18,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -45,6 +47,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.flashcardsopensourceapp.feature.ai.R
+import com.flashcardsopensourceapp.feature.ai.aiConversationLoadOlderTag
 import com.flashcardsopensourceapp.feature.ai.aiConversationSurfaceTag
 import com.flashcardsopensourceapp.feature.ai.aiEmptyStateContentTag
 import com.flashcardsopensourceapp.feature.ai.aiEmptyStateCustomInstructionsButtonTag
@@ -62,6 +65,9 @@ private val aiCustomInstructionsButtonMaxWidth = 280.dp
 internal fun AiConversation(
     conversationScrollStateKey: String,
     messages: List<AiChatMessage>,
+    canLoadOlderMessages: Boolean,
+    isLoadingOlderMessages: Boolean,
+    onLoadOlderMessages: () -> Unit,
     currentWorkspaceName: String,
     customInstructions: String?,
     onOpenCustomInstructions: (() -> Unit)?,
@@ -74,6 +80,9 @@ internal fun AiConversation(
     key(conversationScrollStateKey) {
         AiConversationStatefulContent(
             messages = messages,
+            canLoadOlderMessages = canLoadOlderMessages,
+            isLoadingOlderMessages = isLoadingOlderMessages,
+            onLoadOlderMessages = onLoadOlderMessages,
             currentWorkspaceName = currentWorkspaceName,
             customInstructions = customInstructions,
             onOpenCustomInstructions = onOpenCustomInstructions,
@@ -89,6 +98,9 @@ internal fun AiConversation(
 @Composable
 private fun AiConversationStatefulContent(
     messages: List<AiChatMessage>,
+    canLoadOlderMessages: Boolean,
+    isLoadingOlderMessages: Boolean,
+    onLoadOlderMessages: () -> Unit,
     currentWorkspaceName: String,
     customInstructions: String?,
     onOpenCustomInstructions: (() -> Unit)?,
@@ -108,6 +120,8 @@ private fun AiConversationStatefulContent(
     }
     val currentMessages by rememberUpdatedState(messages)
     val currentStreamingState by rememberUpdatedState(isStreaming)
+    val hasOlderMessagesControl = canLoadOlderMessages && messages.isNotEmpty()
+    val currentHasOlderMessagesControl by rememberUpdatedState(hasOlderMessagesControl)
     val interactionSource = remember { MutableInteractionSource() }
     var isDetachedFromBottom by rememberSaveable {
         mutableStateOf(false)
@@ -148,10 +162,11 @@ private fun AiConversationStatefulContent(
             return
         }
 
+        val lastIndex = if (currentHasOlderMessagesControl) messagesSnapshot.size else messagesSnapshot.lastIndex
         if (isAnimated) {
-            listState.animateScrollToItem(index = conversationLastItemIndex(messages = messagesSnapshot))
+            listState.animateScrollToItem(index = lastIndex)
         } else {
-            listState.scrollToItem(index = conversationLastItemIndex(messages = messagesSnapshot))
+            listState.scrollToItem(index = lastIndex)
         }
     }
 
@@ -210,6 +225,29 @@ private fun AiConversationStatefulContent(
                     .fillMaxSize()
                     .nestedScroll(scrollConnection)
             ) {
+                if (hasOlderMessagesControl) {
+                    item(key = "load_older_messages") {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.fillParentMaxWidth()
+                        ) {
+                            TextButton(
+                                enabled = !isLoadingOlderMessages,
+                                onClick = {
+                                    isDetachedFromBottom = true
+                                    onLoadOlderMessages()
+                                },
+                                modifier = Modifier.testTag(aiConversationLoadOlderTag)
+                            ) {
+                                if (isLoadingOlderMessages) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                }
+                                Text(stringResource(id = R.string.ai_load_older_messages))
+                            }
+                        }
+                    }
+                }
                 items(items = messages, key = { message -> message.messageId }) { message ->
                     MessageRow(
                         message = message,
@@ -301,12 +339,4 @@ private fun AiCustomInstructionsButton(
             }
         }
     }
-}
-
-private fun conversationLastItemIndex(messages: List<AiChatMessage>): Int {
-    if (messages.isEmpty()) {
-        throw IllegalArgumentException("Conversation list requires at least one message.")
-    }
-
-    return messages.lastIndex
 }

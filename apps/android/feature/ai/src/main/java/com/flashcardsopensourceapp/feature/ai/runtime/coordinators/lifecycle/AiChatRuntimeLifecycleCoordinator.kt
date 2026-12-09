@@ -67,6 +67,8 @@ internal class AiChatRuntimeLifecycleCoordinator(
         accessContextLoadGeneration += 1L
         val loadGeneration: Long = accessContextLoadGeneration
         cancelActiveDictation("AI dictation cancelled because access context changed.")
+        context.activeStopJob?.cancel()
+        context.activeStopJob = null
         context.activeAttachmentImportJob?.cancel(
             cause = CancellationException("AI attachment import cancelled because access context changed.")
         )
@@ -78,6 +80,8 @@ internal class AiChatRuntimeLifecycleCoordinator(
             cause = CancellationException("AI live attach cancelled because access context changed.")
         )
         context.activeLiveJob = null
+        context.activeOlderMessagesJob?.cancel()
+        context.activeOlderMessagesJob = null
         if (context.activeBootstrapJob != null) {
             context.activeBootstrapJob?.cancel(
                 cause = CancellationException("AI bootstrap cancelled because access context changed.")
@@ -124,24 +128,24 @@ internal class AiChatRuntimeLifecycleCoordinator(
                 return@launch
             }
             val draftState = storedDraft.forSession(workspaceId = accessContext.workspaceId, sessionId = persistedSessionId)
+            val loadedAccessKey = context.activeAccessContext?.runtimeKey()
+            val unavailableSessionIds = context.unavailableSessions(accessKey = loadedAccessKey)
             val nextState = makeAiDraftState(
                 workspaceId = accessContext.workspaceId,
                 persistedState = persistedState
             ).copy(
-                loadedAccessKey = context.activeAccessContext?.runtimeKey(),
+                loadedAccessKey = loadedAccessKey,
+                unavailableSessionIds = unavailableSessionIds,
                 draftMessage = draftState.draftMessage,
                 pendingAttachments = draftState.pendingAttachments,
                 importRequest = draftState.importRequest,
-                conversationBootstrapState = if (accessContext.workspaceId == null) {
-                    AiConversationBootstrapState.LOADING
-                } else if (shouldBootstrapConversation(
+                conversationBootstrapState = when {
+                    persistedSessionId in unavailableSessionIds -> AiConversationBootstrapState.UNAVAILABLE
+                    accessContext.workspaceId == null || shouldBootstrapConversation(
                         accessContext = accessContext,
                         hasConsent = context.hasConsent()
-                    )
-                ) {
-                    AiConversationBootstrapState.LOADING
-                } else {
-                    AiConversationBootstrapState.READY
+                    ) -> AiConversationBootstrapState.LOADING
+                    else -> AiConversationBootstrapState.READY
                 }
             )
 
@@ -149,7 +153,7 @@ internal class AiChatRuntimeLifecycleCoordinator(
             if (storedDraft.importRequest == null || draftState.importRequest != null) {
                 context.persistCurrentState()
             }
-            if (accessContext.workspaceId == null) {
+            if (accessContext.workspaceId == null || persistedSessionId in unavailableSessionIds) {
                 return@launch
             }
             if (
@@ -248,8 +252,9 @@ internal class AiChatRuntimeLifecycleCoordinator(
         if (accessContext.cloudState == CloudAccountState.LINKING_READY) {
             return
         }
-        if (currentState.isPausedForGuestSignIn() ||
-            context.activeWarmUpJob != null || context.activeBootstrapJob != null || context.activeFreshSessionJob != null
+        if (currentState.isPausedForGuestSignIn() || context.activeStopJob != null ||
+            context.activeWarmUpJob != null || context.activeBootstrapJob != null || context.activeFreshSessionJob != null ||
+            (currentState.activeRun != null && context.activeLiveJob?.isActive == true)
         ) {
             return
         }
@@ -424,7 +429,7 @@ internal class AiChatRuntimeLifecycleCoordinator(
         if (canUseAi.not()) {
             return false
         }
-        if (context.activeFreshSessionJob != null || canReplaceAiDraft(state = state).not()) {
+        if (state.isHistorySelection || context.activeFreshSessionJob != null || !canReplaceAiDraft(state = state)) {
             return false
         }
 

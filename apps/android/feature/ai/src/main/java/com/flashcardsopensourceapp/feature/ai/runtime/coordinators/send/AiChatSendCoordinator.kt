@@ -10,6 +10,7 @@ import com.flashcardsopensourceapp.data.local.ai.remote.StandaloneAiChatRefusal
 import com.flashcardsopensourceapp.data.local.ai.remote.isAiChatAttachmentUnsupportedTypeRemoteError
 import com.flashcardsopensourceapp.data.local.ai.remote.isAiChatRequestTooLargeRemoteError
 import com.flashcardsopensourceapp.data.local.ai.remote.isAiChatSessionNotCurrentRemoteError
+import com.flashcardsopensourceapp.data.local.ai.remote.AiChatUnavailableSessionException
 import com.flashcardsopensourceapp.data.local.ai.remote.isAiLimitReachedRemoteError
 import com.flashcardsopensourceapp.data.local.ai.remote.requireAiChatStartRunRequestSize
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatImportRequest
@@ -45,6 +46,7 @@ import com.flashcardsopensourceapp.feature.ai.runtime.conversation.makeUserConte
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.makeUserMessage
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.setPendingToolRunPostSync
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.snapshotRunHasToolCalls
+import com.flashcardsopensourceapp.feature.ai.runtime.conversation.withRecentMessages
 import com.flashcardsopensourceapp.feature.ai.runtime.coordinators.live.AiChatLiveStreamCoordinator
 import com.flashcardsopensourceapp.feature.ai.runtime.coordinators.session.AiChatSessionCoordinator
 import com.flashcardsopensourceapp.feature.ai.runtime.errors.AiAlertState
@@ -64,6 +66,7 @@ import com.flashcardsopensourceapp.feature.ai.runtime.observability.recordAiChat
 import com.flashcardsopensourceapp.feature.ai.runtime.observability.recordAiChatException
 import com.flashcardsopensourceapp.feature.ai.runtime.observability.recordAiChatWarning
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -74,6 +77,7 @@ internal class AiChatSendCoordinator(
     private val context: AiChatRuntimeContext,
     private val liveStreamCoordinator: AiChatLiveStreamCoordinator,
     private val sessionCoordinator: AiChatSessionCoordinator,
+    private val recoverSelectedConversation: () -> Unit,
     private val applyActiveBootstrap: suspend (AiChatBootstrapResponse, String) -> Unit
 ) {
     fun sendMessage() {
@@ -93,6 +97,7 @@ internal class AiChatSendCoordinator(
         }
 
         val importRequest = currentState.importRequest
+        val workspaceId = importRequest?.target?.workspaceId ?: currentState.workspaceId
         if (importRequest != null && canRetryImport(state = currentState, request = importRequest).not()) {
             context.runtimeStateMutable.update { state ->
                 state.copy(
@@ -208,13 +213,13 @@ internal class AiChatSendCoordinator(
                     context.persistImportNow(snapshot = currentState)
                 } else if (currentCloudState() == CloudAccountState.DISCONNECTED) {
                     preparedSession = context.aiChatRepository.prepareSessionForAi(
-                        workspaceId = context.runtimeStateMutable.value.workspaceId
+                        workspaceId = workspaceId
                     )
                 }
                 // AI send is blocked on a direct sync so the backend run never starts
                 // from stale local writes that are still sitting in the outbox.
                 context.aiChatRepository.ensureReadyForSend(
-                    workspaceId = importRequest?.target?.workspaceId ?: context.runtimeStateMutable.value.workspaceId
+                    workspaceId = workspaceId
                 )
                 val preparedImport = importRequest?.let { request ->
                     context.aiChatRepository.prepareImportSession(request = request)
@@ -227,6 +232,13 @@ internal class AiChatSendCoordinator(
                     preparedSession = preparedImport?.remoteSession ?: preparedSession
                 )
                 requestSessionId = ensuredSession.sessionId
+                if (
+                    currentState.isHistorySelection &&
+                    (requestSessionId != currentState.persistedState.chatSessionId ||
+                        context.runtimeStateMutable.value.workspaceId != workspaceId)
+                ) {
+                    throw CancellationException("AI history send was superseded.")
+                }
                 if (importRequest != null) {
                     if (context.isImportOriginCurrent(request = importRequest).not()) {
                         throw AiImportTargetChangedException()
@@ -265,12 +277,13 @@ internal class AiChatSendCoordinator(
                 didAppendOptimisticMessages = true
 
                 val response = context.aiChatRepository.startRun(
-                    workspaceId = importRequest?.target?.workspaceId ?: context.runtimeStateMutable.value.workspaceId,
+                    workspaceId = workspaceId,
                     state = nextPersistedState,
                     draftMessage = draftMessageBackup,
                     pendingAttachments = pendingAttachmentsBackup,
                     uiLocale = context.currentUiLocaleTag(),
-                    preparedImport = preparedImport
+                    preparedImport = preparedImport,
+                    allowNonCurrentSession = currentState.isHistorySelection
                 )
                 didAcceptRun = true
                 if (importRequest == null) {
@@ -322,7 +335,8 @@ internal class AiChatSendCoordinator(
                 context.runtimeStateMutable.update { state ->
                     state.copy(
                         composerPhase = when (state.composerPhase) {
-                            AiComposerPhase.RUNNING, AiComposerPhase.STOPPING -> state.composerPhase
+                            AiComposerPhase.RUNNING, AiComposerPhase.STOPPING ->
+                                if (state.activeRun == null) AiComposerPhase.IDLE else state.composerPhase
                             else -> AiComposerPhase.IDLE
                         },
                         isLiveAttached = if (state.composerPhase == AiComposerPhase.RUNNING || state.composerPhase == AiComposerPhase.STOPPING) {
@@ -344,7 +358,7 @@ internal class AiChatSendCoordinator(
 
     fun stopStreaming() {
         val currentState: AiChatRuntimeState = context.runtimeStateMutable.value
-        if (currentState.composerPhase != AiComposerPhase.RUNNING) {
+        if (currentState.composerPhase != AiComposerPhase.RUNNING || context.activeStopJob != null) {
             return
         }
 
@@ -362,7 +376,17 @@ internal class AiChatSendCoordinator(
         }
         context.persistCurrentState()
 
-        context.scope.launch {
+        lateinit var stopJob: Job
+        fun ownsStopRequest(): Boolean {
+            val state = context.runtimeStateMutable.value
+            return context.activeStopJob === stopJob &&
+                state.loadedAccessKey == currentState.loadedAccessKey &&
+                state.workspaceId == workspaceId &&
+                state.persistedState.chatSessionId == sessionId &&
+                state.activeRun?.runId == runId
+        }
+
+        stopJob = context.scope.launch(start = CoroutineStart.LAZY) {
             try {
                 if (sessionId.isNotBlank()) {
                     val response = context.aiChatRepository.stopRun(
@@ -370,30 +394,57 @@ internal class AiChatSendCoordinator(
                         sessionId = sessionId,
                         runId = runId
                     )
+                    if (!ownsStopRequest()) {
+                        return@launch
+                    }
+                    context.activeStopJob = null
                     if (response.stopped.not()) {
                         liveStreamCoordinator.reconcileConversationAfterStopNoop()
                         return@launch
                     }
-                    if (response.stopped && response.stillRunning.not()) {
+                    if (!response.stillRunning) {
                         liveStreamCoordinator.finalizeStoppedConversation()
-                        return@launch
-                    }
-                    if (
-                        context.activeSendJob?.isActive != true
-                        && context.activeLiveJob?.isActive != true
-                        && context.runtimeStateMutable.value.activeRun == null
-                    ) {
-                        liveStreamCoordinator.finalizeStoppedConversation()
+                    } else {
+                        context.runtimeStateMutable.update { state ->
+                            state.copy(composerPhase = AiComposerPhase.STOPPING, activeAlert = null, errorMessage = "")
+                        }
+                        liveStreamCoordinator.reattachAfterStopIfNeeded()
                     }
                     return@launch
                 }
                 liveStreamCoordinator.finalizeStoppedConversation()
-            } catch (_: CancellationException) {
-                throw CancellationException("Stop run cancelled.")
-            } catch (_: Exception) {
-                liveStreamCoordinator.finalizeStoppedConversation()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (ownsStopRequest()) {
+                    val presentation = makeAiUserFacingErrorPresentation(
+                        error = error,
+                        surface = AiErrorSurface.CHAT,
+                        configuration = currentServerConfiguration(),
+                        textProvider = context.textProvider
+                    )
+                    context.runtimeStateMutable.update { state ->
+                        state.copy(
+                            composerPhase = AiComposerPhase.RUNNING,
+                            activeAlert = makeAiErrorAlert(
+                                presentation = presentation,
+                                technicalErrorAlreadyObserved = false,
+                                textProvider = context.textProvider
+                            )
+                        )
+                    }
+                    context.persistCurrentState()
+                    context.activeStopJob = null
+                    liveStreamCoordinator.reattachAfterStopIfNeeded()
+                }
+            } finally {
+                if (context.activeStopJob === stopJob) {
+                    context.activeStopJob = null
+                }
             }
         }
+        context.activeStopJob = stopJob
+        stopJob.start()
     }
 
     private fun canRetryImport(state: AiChatRuntimeState, request: AiChatImportRequest): Boolean {
@@ -444,25 +495,33 @@ internal class AiChatSendCoordinator(
             messages = response.conversation.messages
         )
         val applyResponse: (AiChatRuntimeState) -> AiChatRuntimeState = { state ->
+            val updatedWindow = state.withRecentMessages(sessionId = response.sessionId, conversation = response.conversation)
             updateComposerSuggestions(
-                state = state.copy(
-                    persistedState = state.persistedState.copy(
-                        messages = response.conversation.messages,
+                state = updatedWindow.copy(
+                    persistedState = updatedWindow.persistedState.copy(
                         chatSessionId = response.sessionId,
                         lastKnownChatConfig = response.chatConfig,
+                        isRemoteSessionProvisioningUnknown = false,
                         pendingToolRunPostSync = state.persistedState.pendingToolRunPostSync
                             || runHadToolCalls
                     ),
                     conversationScopeId = response.conversationScopeId,
-                    hasOlder = response.conversation.hasOlder,
-                    oldestCursor = response.conversation.oldestCursor,
-                    activeRun = response.activeRun,
+                    unlistedRunSessionIds = if (response.activeRun != null && rollbackPersistedState.messages.isEmpty()) {
+                        state.unlistedRunSessionIds + response.sessionId
+                    } else {
+                        state.unlistedRunSessionIds
+                    },
+                    activeRun = response.activeRun.takeUnless {
+                        state.conversationBootstrapState == AiConversationBootstrapState.UNAVAILABLE
+                    },
                     runHadToolCalls = runHadToolCalls,
                     isLiveAttached = false,
                     draftMessage = "",
                     pendingAttachments = emptyList(),
                     importRequest = null,
-                    composerPhase = if (response.activeRun != null) {
+                    composerPhase = if (response.activeRun != null &&
+                        state.conversationBootstrapState != AiConversationBootstrapState.UNAVAILABLE
+                    ) {
                         AiComposerPhase.RUNNING
                     } else {
                         AiComposerPhase.IDLE
@@ -487,7 +546,9 @@ internal class AiChatSendCoordinator(
                 return
             }
         }
-        if (response.activeRun != null) {
+        if (response.activeRun != null &&
+            context.runtimeStateMutable.value.conversationBootstrapState != AiConversationBootstrapState.UNAVAILABLE
+        ) {
             liveStreamCoordinator.attachAcceptedLiveStreamIfNeeded(
                 workspaceId = context.runtimeStateMutable.value.workspaceId,
                 response = response
@@ -535,7 +596,10 @@ internal class AiChatSendCoordinator(
             return
         }
         val remoteError = failure as? AiChatRemoteException
-        if (didAcceptRun.not() && remoteError?.let(::isAiChatSessionNotCurrentRemoteError) == true) {
+        if (
+            !context.runtimeStateMutable.value.isHistorySelection && !didAcceptRun &&
+            remoteError?.let(::isAiChatSessionNotCurrentRemoteError) == true
+        ) {
             switchToCurrentChatAfterNotCurrentRefusal(
                 staleSessionId = targetSessionId,
                 didAppendOptimisticMessages = didAppendOptimisticMessages,
@@ -552,6 +616,10 @@ internal class AiChatSendCoordinator(
                 draftMessage = draftState.draftMessage,
                 pendingAttachments = draftState.pendingAttachments
             )
+        }
+        if (!didAcceptRun && failure is AiChatUnavailableSessionException) {
+            context.markSelectedSessionUnavailable()
+            return
         }
         val standaloneRefusal = StandaloneAiChatRefusal.fromCode(code = remoteError?.code)
         if (didAcceptRun.not() && standaloneRefusal != null) {
@@ -628,6 +696,10 @@ internal class AiChatSendCoordinator(
         }
 
         if (didAcceptRun.not() && remoteError?.code == "CHAT_ACTIVE_RUN_IN_PROGRESS") {
+            if (context.runtimeStateMutable.value.isHistorySelection) {
+                recoverSelectedConversation()
+                return
+            }
             context.runtimeStateMutable.update { state ->
                 state.copy(
                     activeRun = null,
@@ -879,7 +951,8 @@ internal class AiChatSendCoordinator(
                 uploadIdsByAttachmentId = standInUploadIdsByAttachmentId
             ),
             timezone = TimeZone.getDefault().id,
-            uiLocale = context.currentUiLocaleTag()
+            uiLocale = context.currentUiLocaleTag(),
+            allowNonCurrentSession = state.isHistorySelection
         )
 
         return try {

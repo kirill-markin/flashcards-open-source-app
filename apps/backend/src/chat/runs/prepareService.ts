@@ -37,6 +37,7 @@ import {
   clearActiveChatComposerSuggestionGenerationWithExecutor,
   getLatestChatSessionIdWithExecutor,
   insertChatItemWithExecutor,
+  lockHistoryChatSessionWithExecutor,
   resolveLatestOrCreateChatSessionWithExecutor,
   resolveRequestedOrCreateChatSessionWithExecutor,
   updateChatSessionRunStateWithExecutor,
@@ -59,11 +60,7 @@ import {
 } from "./standaloneDispatch";
 import type { PreparedChatRun } from "./types";
 
-/**
- * Only the current (latest) chat session accepts new turns; older sessions are read-only.
- * Removing the single call in `prepareChatRun` allows continuing old chats.
- */
-async function assertChatSessionAcceptsNewTurnsWithExecutor(
+async function assertCurrentChatSessionWithExecutor(
   executor: DatabaseExecutor,
   scope: WorkspaceDatabaseScope,
   sessionId: string,
@@ -130,7 +127,11 @@ export async function prepareChatRun(
   browserGuestTrial?: BrowserGuestTrialContext,
   guestCredential?: ChatGuestCredential,
   standaloneFunding?: StandaloneChatFunding,
+  allowNonCurrentSession?: boolean,
 ): Promise<PreparedChatRun> {
+  if (allowNonCurrentSession === true && requestedSessionId === undefined) {
+    throw new Error("Preparing a non-current chat run requires an explicit session ID");
+  }
   const observationScope = createBackendObservationScope(
     "backend-api",
     null,
@@ -159,7 +160,9 @@ export async function prepareChatRun(
     const scope = { userId, workspaceId };
     const session = requestedSessionId === undefined
       ? await resolveLatestOrCreateChatSessionWithExecutor(executor, scope)
-      : await resolveRequestedOrCreateChatSessionWithExecutor(executor, scope, requestedSessionId);
+      : allowNonCurrentSession === true
+        ? await lockHistoryChatSessionWithExecutor(executor, scope, requestedSessionId)
+        : await resolveRequestedOrCreateChatSessionWithExecutor(executor, scope, requestedSessionId);
     const lockedSession = await selectSessionForUpdateWithExecutor(executor, scope, session.session_id);
     const existingRun = await selectChatRunBySessionRequestWithExecutor(
       executor,
@@ -211,7 +214,9 @@ export async function prepareChatRun(
       assertStandaloneChatTurnAdmissible(standaloneFunding);
       if (standaloneFunding === "user-key") assertPersonalOpenAIKeyAllowed();
     }
-    await assertChatSessionAcceptsNewTurnsWithExecutor(executor, scope, session.session_id, requestId);
+    if (allowNonCurrentSession !== true) {
+      await assertCurrentChatSessionWithExecutor(executor, scope, session.session_id, requestId);
+    }
     const standaloneSponsoredGuest = standaloneFunding === "operator" && !initiatingAuthIsSignedIn;
     if (!standaloneSponsoredGuest) await assertAiUsageAllowance(executor, session.session_id);
 

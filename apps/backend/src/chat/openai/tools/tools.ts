@@ -78,6 +78,7 @@ import {
 export type OpenAIToolContext = GeneratedImageToolContext & Readonly<{
   toolCallId: string;
   keyedSandboxSql: boolean;
+  workerDeadlineAtMs: number;
   clientPlatform: ProductAnalyticsClientReportablePlatform | null;
   clientOsName: ProductAnalyticsOsName | null;
   clientDeviceType: ProductAnalyticsDeviceType | null;
@@ -109,6 +110,7 @@ export type ExecutedChatToolCall = Readonly<{
   verifiedWorkspaceWrite?: true;
   shouldInvalidateMainContent: boolean;
   stopReason: "deadline_reached" | "run_inactive" | null;
+  persistOutputOnStop?: true;
   sqlTelemetry: SqlToolTelemetry | null;
   toolErrorClass: string | null;
   /**

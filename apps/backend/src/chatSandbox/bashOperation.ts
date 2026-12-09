@@ -24,11 +24,12 @@ const mebibyte = 1024 * 1024;
 const maximumWorkBytes = 512 * mebibyte;
 /** Every kept file costs one pre-signed URL in each later request, whose payload Lambda caps at 6 MB. */
 const maximumWorkFiles = 500;
+const commandTimeoutMs = maximumBashCommandSeconds * 1_000;
 
 /**
  * The hardened profile with work, size and time limits raised until a 20 MB CSV goes through grep, rg,
- * awk, sort, xan, sed and python3 over stdin in about 1.5 GB, with the time limit leaving room for the
- * uploads inside the Lambda's 2-minute timeout. A command over a limit fails with just-bash's own error.
+ * awk, sort, xan, sed and python3 over stdin in about 1.5 GB. The Lambda has additional time to upload
+ * the command's changed files.
  */
 const executionLimits: NonNullable<BashOptions["executionLimits"]> = {
   maxCommandCount: 1_000_000,
@@ -49,11 +50,10 @@ const executionLimits: NonNullable<BashOptions["executionLimits"]> = {
   maxDatabaseBytes: 512 * mebibyte,
   maxDatabaseResultBytes: 128 * mebibyte,
   maxWorkerMessageBytes: 128 * mebibyte,
-  maxExecutionTimeMs: maximumBashCommandSeconds * 1_000,
-  maxPythonTimeoutMs: 60_000,
-  maxSqliteTimeoutMs: 60_000,
-  // A js-exec script spends most of its time waiting on SQL bridge calls.
-  maxJsTimeoutMs: maximumBashCommandSeconds * 1_000,
+  maxExecutionTimeMs: commandTimeoutMs,
+  maxPythonTimeoutMs: commandTimeoutMs,
+  maxSqliteTimeoutMs: commandTimeoutMs,
+  maxJsTimeoutMs: commandTimeoutMs,
 };
 
 /** Thrown by a `/work` file's loader when the change scan reads it at the path it was seeded at. */

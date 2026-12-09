@@ -2,13 +2,13 @@ import type { StoredMessage } from "../../history/useChatHistory";
 
 export const CHAT_SESSION_STALE_AFTER_MS = 6 * 60 * 60 * 1000;
 
-export function getLatestLocalUserMessageTimestamp(
+export function getLatestLocalUserMessage(
   messages: ReadonlyArray<StoredMessage>,
-): number | null {
+): StoredMessage | null {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
     if (message?.role === "user") {
-      return message.timestamp;
+      return message;
     }
   }
 
@@ -16,10 +16,9 @@ export function getLatestLocalUserMessageTimestamp(
 }
 
 export function isChatSessionStale(
-  messages: ReadonlyArray<StoredMessage>,
+  latestUserMessageTimestamp: number | null,
   nowMillis: number,
 ): boolean {
-  const latestUserMessageTimestamp = getLatestLocalUserMessageTimestamp(messages);
   if (latestUserMessageTimestamp === null) {
     return false;
   }

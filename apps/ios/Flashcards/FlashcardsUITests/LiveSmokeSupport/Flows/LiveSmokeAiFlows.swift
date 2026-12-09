@@ -239,59 +239,49 @@ extension LiveSmokeTestCase {
         }
     }
 
-    /// Runs after New, so the chat created before the reset is the newest history row and the empty
-    /// current chat is not listed.
     @MainActor
-    func openPreviousAiChatFromHistoryAndAssertReadOnly() throws {
-        try self.tapButton(
-            identifier: LiveSmokeIdentifier.aiHistoryButton,
-            timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds
-        )
-        try self.assertElementExists(
-            identifier: LiveSmokeIdentifier.aiHistoryList,
-            timeout: LiveSmokeConfiguration.longUiTimeoutSeconds
-        )
-        try self.tapButton(
-            identifier: LiveSmokeIdentifier.aiHistorySessionRow,
-            timeout: LiveSmokeConfiguration.longUiTimeoutSeconds
-        )
-        try self.assertElementExists(
-            identifier: LiveSmokeIdentifier.aiHistoryReader,
-            timeout: LiveSmokeConfiguration.longUiTimeoutSeconds
-        )
-        try self.assertAiHistoryReaderUserMessageVisible(
-            text: aiResetPromptText,
-            timeout: LiveSmokeConfiguration.longUiTimeoutSeconds
-        )
-        try self.assertElementDoesNotExist(
-            identifier: LiveSmokeIdentifier.aiComposerTextField,
-            timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds
-        )
+    func continuePreviousAiChatFromHistory() throws {
+        let timeout = LiveSmokeConfiguration.longUiTimeoutSeconds
+        let currentChatPrompt = "Reply with exactly: current chat ok"
+        let followUp = "Reply with exactly: history follow-up ok"
+        try self.sendAiHistoryTestMessage(currentChatPrompt, timeout: timeout)
+        try self.selectAiChatFromHistory(rowIdentifier: LiveSmokeIdentifier.aiHistorySessionRow, timeout: timeout)
+        try self.assertAiTranscriptUserMessageVisible(text: aiResetPromptText, timeout: timeout)
+        try self.sendAiHistoryTestMessage(followUp, timeout: timeout)
 
-        try self.tapFirstNavigationBackButton()
-        try self.assertElementExists(
-            identifier: LiveSmokeIdentifier.aiHistoryList,
-            timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds
-        )
-        try self.tapFirstNavigationBackButton()
-        try self.assertElementExists(
-            identifier: LiveSmokeIdentifier.aiComposerTextField,
-            timeout: LiveSmokeConfiguration.longUiTimeoutSeconds
+        try self.selectAiChatFromHistory(rowIdentifier: LiveSmokeIdentifier.aiHistoryCurrentSessionRow, timeout: timeout)
+        try self.assertAiTranscriptUserMessageVisible(text: aiResetPromptText, timeout: timeout)
+        try self.assertAiTranscriptUserMessageVisible(text: followUp, timeout: timeout)
+
+        try self.selectAiChatFromHistory(rowIdentifier: LiveSmokeIdentifier.aiHistorySessionRow, timeout: timeout)
+        try self.assertAiTranscriptUserMessageVisible(text: currentChatPrompt, timeout: timeout)
+        XCTAssertFalse(self.aiTranscriptUserMessageElement(text: followUp).exists)
+    }
+
+    @MainActor
+    private func sendAiHistoryTestMessage(_ text: String, timeout: TimeInterval) throws {
+        try self.replaceAiComposerText(text, timeout: timeout)
+        try self.assertElementEnabled(identifier: LiveSmokeIdentifier.aiComposerSendButton, timeout: timeout)
+        let assistantCount = self.visibleMeaningfulAssistantTextMessages().count
+        try self.tapButton(identifier: LiveSmokeIdentifier.aiComposerSendButton, timeout: timeout)
+        try self.waitForCompletedAiTextResponse(
+            assistantTextCountBeforeSend: assistantCount,
+            timeout: aiCreateRunCompletionTimeoutSeconds
         )
     }
 
     @MainActor
-    func assertAiHistoryReaderUserMessageVisible(text: String, timeout: TimeInterval) throws {
-        try self.runWithInlineRawScreenStateOnFailure(action: "assert_ai_history_reader_user_message") {
-            let element = self.app.descendants(matching: .any)
-                .matching(
-                    NSPredicate(
-                        format: "identifier == %@ AND label CONTAINS %@",
-                        LiveSmokeIdentifier.aiMessageRow,
-                        text
-                    )
-                )
-                .firstMatch
+    private func selectAiChatFromHistory(rowIdentifier: String, timeout: TimeInterval) throws {
+        try self.tapButton(identifier: LiveSmokeIdentifier.aiHistoryButton, timeout: timeout)
+        try self.assertElementExists(identifier: LiveSmokeIdentifier.aiHistoryList, timeout: timeout)
+        try self.tapButton(identifier: rowIdentifier, timeout: timeout)
+        _ = try self.waitForAiComposerUsable(timeout: timeout)
+    }
+
+    @MainActor
+    private func assertAiTranscriptUserMessageVisible(text: String, timeout: TimeInterval) throws {
+        try self.runWithInlineRawScreenStateOnFailure(action: "assert_ai_transcript_user_message") {
+            let element = self.aiTranscriptUserMessageElement(text: text)
             if self.waitForOptionalElement(
                 element,
                 identifier: LiveSmokeIdentifier.aiMessageRow,
@@ -301,12 +291,23 @@ extension LiveSmokeTestCase {
             }
 
             throw LiveSmokeFailure.unexpectedAiConversationState(
-                message: "Expected the chat history reader to show the user message '\(text)' within "
+                message: "Expected the chat transcript to show the user message '\(text)' within "
                     + "\(formatDuration(seconds: timeout)).",
                 screen: self.currentScreenSummary(),
                 step: self.currentStepTitle
             )
         }
+    }
+
+    @MainActor
+    private func aiTranscriptUserMessageElement(text: String) -> XCUIElement {
+        self.app.descendants(matching: .any)
+            .matching(NSPredicate(
+                format: "identifier == %@ AND label CONTAINS %@",
+                LiveSmokeIdentifier.aiMessageRow,
+                text
+            ))
+            .firstMatch
     }
 
     // Both waits after 'New chat' can fail for very different reasons, and the composer wait fails

@@ -369,6 +369,7 @@ export async function runPersistedChatSessionWithDeps(
       return afterInitialHeartbeatDeadlineResult;
     }
 
+    const workerDeadlineAtMs = turnDatabaseDeadlineAtMs + CHAT_WORKER_PRE_TIMEOUT_BUFFER_MS;
     const generatedImageOperationDeadlineMs = Date.now()
       + Math.max(0, params.getRemainingTimeInMillis() - CHAT_WORKER_PRE_TIMEOUT_BUFFER_MS);
 
@@ -401,6 +402,7 @@ export async function runPersistedChatSessionWithDeps(
           customInstructions: params.customInstructions,
           guestInstructionsAuthorization: params.guestInstructionsAuthorization,
           beforeResendingModelCall,
+          workerDeadlineAtMs,
           generatedImageOperationDeadlineMs,
           clientPlatform: params.clientPlatform,
           clientOsName: params.clientOsName,
@@ -439,11 +441,27 @@ export async function runPersistedChatSessionWithDeps(
 
       if (completion.terminationReason === "run_inactive") {
         const inactiveOutcome = await reconcileInactiveRun();
-        if (inactiveOutcome === "user_cancelled") {
+        if (inactiveOutcome === "user_cancelled" && !control.getOwnershipLost()) {
           runtimeResult = await persistCancelled("user_cancelled");
           return;
         }
         throw new ChatRunOwnershipLostError(params.runId);
+      }
+
+      if (control.getStopRequestedByUser()) {
+        runtimeResult = await persistCancelled(control.getAbortReason() ?? "user_cancelled");
+        return;
+      }
+
+      if (
+        completion.terminationReason === "model_call_failed"
+        && (
+          completion.error instanceof InactiveChatRunClaimError
+          || control.getAbortReason() !== "deadline_reached"
+        )
+      ) {
+        failedModelCallReplay = completion.openaiItems;
+        throw completion.error;
       }
 
       if (
@@ -455,16 +473,6 @@ export async function runPersistedChatSessionWithDeps(
           completion.openaiItems,
         );
         return;
-      }
-
-      if (control.getStopRequestedByUser()) {
-        runtimeResult = await persistCancelled(control.getAbortReason() ?? "user_cancelled");
-        return;
-      }
-
-      if (completion.terminationReason === "model_call_failed") {
-        failedModelCallReplay = completion.openaiItems;
-        throw completion.error;
       }
 
       if (completion.terminationReason === "provider_incomplete") {
@@ -523,16 +531,24 @@ export async function runPersistedChatSessionWithDeps(
       throw error.originalError;
     }
 
-    if (error instanceof InactiveChatRunClaimError) {
+    if (error instanceof InactiveChatRunClaimError && !control.getOwnershipLost()) {
       let inactiveOutcome: Awaited<
         ReturnType<ChatRuntimeDependencies["reconcileInactiveChatRun"]>
       >;
       try {
         inactiveOutcome = await reconcileInactiveRun();
       } catch (reconciliationError) {
+        if (control.getOwnershipLost()) {
+          return {
+            outcome: "ownership_lost",
+            abortReason: "ownership_lost",
+            runStatus: null,
+            sessionState: null,
+          };
+        }
         return persistFailed(reconciliationError, failedModelCallReplay).catch(rethrowTerminalPersistenceError);
       }
-      if (inactiveOutcome === "user_cancelled") {
+      if (inactiveOutcome === "user_cancelled" && !control.getOwnershipLost()) {
         return persistCancelled("user_cancelled").catch(rethrowTerminalPersistenceError);
       }
       return {
@@ -573,22 +589,21 @@ export async function runPersistedChatSessionWithDeps(
       return persistCancelled(abortReason).catch(rethrowTerminalPersistenceError);
     }
 
-    if (control.getOwnershipLost() || error instanceof ChatRunOwnershipLostError) {
-      return {
-        outcome: "ownership_lost",
-        abortReason: control.getAbortReason() ?? "ownership_lost",
-        runStatus: null,
-        sessionState: null,
-      };
-    }
-
-    if (isChatStorageEntityNotFoundError(error)) {
+    if (
+      control.getOwnershipLost()
+      || error instanceof ChatRunOwnershipLostError
+      || isChatStorageEntityNotFoundError(error)
+    ) {
       return {
         outcome: "ownership_lost",
         abortReason: "ownership_lost",
         runStatus: null,
         sessionState: null,
       };
+    }
+
+    if (control.getStopRequestedByUser()) {
+      return persistCancelled(abortReason ?? "user_cancelled").catch(rethrowTerminalPersistenceError);
     }
 
     if (

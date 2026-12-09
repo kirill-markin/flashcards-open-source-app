@@ -16,8 +16,8 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -101,7 +101,8 @@ class AiChatRuntimeLiveAttachmentTest {
 
         val alert = runtime.state.value.activeAlert as AiAlertState.GeneralError
         assertEquals("AI live stream ended before message completion.", alert.message)
-        assertNull(runtime.state.value.activeRun)
+        assertEquals("run-1", runtime.state.value.activeRun?.runId)
+        assertEquals("6", runtime.state.value.activeRun?.live?.cursor)
         assertFalse(runtime.state.value.isLiveAttached)
         assertEquals(2, repository.loadBootstrapCalls)
     }

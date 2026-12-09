@@ -14,7 +14,6 @@ import type { ChatSandboxMediaBridge, ChatSandboxSqlBridge } from "../contract";
 
 const capabilityVersion = 1;
 const signingKeyLabel = "chat-sandbox-sql-v1";
-/** One command and its uploads fit the sandbox Lambda's 2-minute timeout, with room for the invoke to queue. */
 const capabilityTtlMs = 5 * 60 * 1000;
 const authorizationScheme = "ChatSandbox ";
 
@@ -45,8 +44,8 @@ function createInvalidCapabilityError(reason: string): HttpError {
   return new HttpError(401, `The chat sandbox bridge capability ${reason}.`, "CHAT_SANDBOX_SQL_AUTH_INVALID");
 }
 
-async function loadSigningKey(): Promise<Buffer> {
-  const secret = await loadChatLiveAuthSecret();
+async function loadSigningKey(signal: AbortSignal | null): Promise<Buffer> {
+  const secret = await loadChatLiveAuthSecret(signal);
   return createHmac("sha256", secret).update(signingKeyLabel).digest();
 }
 
@@ -78,7 +77,12 @@ export type ChatSandboxBridges = Readonly<{
 }>;
 
 /** Minted by the chat worker for every sandbox attempt of a `bash` call; both bridges carry the one capability. */
-export async function createChatSandboxBridges(capability: ChatSandboxSqlCapability): Promise<ChatSandboxBridges> {
+export async function createChatSandboxBridges(
+  capability: ChatSandboxSqlCapability,
+  signal: AbortSignal | null,
+): Promise<ChatSandboxBridges> {
+  const key = await loadSigningKey(signal);
+  signal?.throwIfAborted();
   const payload: CapabilityPayload = {
     version: capabilityVersion,
     runId: capability.runId,
@@ -89,7 +93,7 @@ export async function createChatSandboxBridges(capability: ChatSandboxSqlCapabil
     expiresAt: Date.now() + capabilityTtlMs,
   };
   const encodedPayload = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
-  const signature = signPayload(encodedPayload, await loadSigningKey()).toString("base64url");
+  const signature = signPayload(encodedPayload, key).toString("base64url");
   const authorization = `${authorizationScheme}${encodedPayload}.${signature}`;
   return {
     sqlBridge: { url: getBridgeUrl(chatSandboxSqlRoutePath), authorization },
@@ -110,7 +114,7 @@ export async function verifyChatSandboxSqlAuthorization(
   }
 
   const [encodedPayload, providedSignature] = parts;
-  const expectedSignature = signPayload(encodedPayload, await loadSigningKey());
+  const expectedSignature = signPayload(encodedPayload, await loadSigningKey(null));
   const providedSignatureBytes = Buffer.from(providedSignature, "base64url");
   if (
     providedSignatureBytes.length !== expectedSignature.length

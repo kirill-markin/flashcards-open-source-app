@@ -368,23 +368,17 @@ private func removingOptimisticAIChatStatus(
 }
 
 func aiChatCurrentRunHasAssistantToolCalls(messages: [AIChatMessage]) -> Bool {
+    aiChatCurrentRunAssistantToolCallMessage(messages: messages) != nil
+}
+
+private func aiChatCurrentRunAssistantToolCallMessage(messages: [AIChatMessage]) -> AIChatMessage? {
     guard let latestUserMessageIndex = messages.lastIndex(where: { $0.role == .user }) else {
-        return false
+        return nil
     }
 
     let currentRunMessages = messages.suffix(from: messages.index(after: latestUserMessageIndex))
-    return currentRunMessages.contains { message in
-        guard message.role == .assistant else {
-            return false
-        }
-
-        return message.content.contains { part in
-            if case .toolCall = part {
-                return true
-            }
-
-            return false
-        }
+    return currentRunMessages.last { message in
+        message.role == .assistant && message.content.contains(where: aiChatContentPartIsToolCall(part:))
     }
 }
 
@@ -406,15 +400,19 @@ func aiChatActiveRunTailHasToolCalls(messages: [AIChatMessage]) -> Bool {
 }
 
 func aiChatTerminalRunHasToolCalls(messages: [AIChatMessage]) -> Bool {
-    if aiChatCurrentRunHasAssistantToolCalls(messages: messages) {
-        return true
+    aiChatTerminalRunAssistantToolCallMessage(messages: messages) != nil
+}
+
+func aiChatTerminalRunAssistantToolCallMessage(messages: [AIChatMessage]) -> AIChatMessage? {
+    if let message = aiChatCurrentRunAssistantToolCallMessage(messages: messages) {
+        return message
     }
 
     var trailingAssistantItemId: String?
     var sawTrailingAssistantMessage = false
     for message in messages.reversed() {
         if message.role == .user {
-            return false
+            return nil
         }
 
         if message.role == .assistant {
@@ -422,16 +420,16 @@ func aiChatTerminalRunHasToolCalls(messages: [AIChatMessage]) -> Bool {
                 trailingAssistantItemId = message.itemId
                 sawTrailingAssistantMessage = true
             } else if message.itemId != trailingAssistantItemId {
-                return false
+                return nil
             }
 
             if message.content.contains(where: aiChatContentPartIsToolCall(part:)) {
-                return true
+                return message
             }
         }
     }
 
-    return false
+    return nil
 }
 
 func aiChatSnapshotRunHasToolCalls(

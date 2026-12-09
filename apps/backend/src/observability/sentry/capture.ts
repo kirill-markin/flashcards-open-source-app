@@ -60,6 +60,7 @@ type BackendWarningFingerprint = readonly [string, ...ReadonlyArray<string>];
 function captureBackendWarningImpl(
   event: BackendWarningEvent,
   fingerprint: BackendWarningFingerprint,
+  sentryMessage: string = event.action,
 ): void {
   writeCloudWatchRecord(event, "warning");
   const isQuotaAlert = event.action === "browser_guest_chat_shared_daily_limit_reached";
@@ -91,7 +92,7 @@ function captureBackendWarningImpl(
         },
       }));
     }
-    Sentry.captureMessage(event.action, "warning");
+    Sentry.captureMessage(sentryMessage, "warning");
   });
   if (isQuotaAlert) {
     Sentry.startNewTrace(capture);
@@ -100,8 +101,8 @@ function captureBackendWarningImpl(
   capture();
 }
 
-export function captureBackendWarning(event: BackendWarningEvent): void {
-  captureBackendWarningImpl(event, [event.action]);
+export function captureBackendWarning(event: BackendWarningEvent, sentryMessage?: string): void {
+  captureBackendWarningImpl(event, [event.action], sentryMessage);
 }
 
 export function captureBackendWarningWithFingerprint(

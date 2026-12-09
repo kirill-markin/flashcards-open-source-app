@@ -12,6 +12,7 @@ import {
   resolveChatModel,
 } from "../client";
 import { prepareChatFileDerivatives, type ChatFileDerivativeIndex } from "../../../chatFiles";
+import { ChatSandboxWorkerDeadlineError } from "../../../chatSandbox/client";
 import { isDatabaseDeadlineExpiry } from "../../../database";
 import { isContextLengthExceededError } from "../../runtime/providerErrors";
 import type { GuestChatInstructionsAuthorization } from "../../customInstructions";
@@ -25,6 +26,7 @@ import {
   type StoredOpenAIReplayItem,
 } from "../replayItems";
 import { buildOpenAIChatTools } from "../tools/tools";
+import { CHAT_WORKER_PRE_TIMEOUT_BUFFER_MS } from "../../runtime/control";
 import { prepareChatFileDerivativesForDeployment } from "./standaloneDerivatives";
 import { resolveChatClientApp, type ChatClientApp } from "../../shared";
 import type { ContentPart } from "../../types";
@@ -55,6 +57,7 @@ import type { EntitlementTier } from "../../../billing/tiers";
 import type { UserOpenAIApiKey } from "../../userOpenAIApiKey";
 import {
   addBackendBreadcrumb,
+  captureBackendWarning,
   createBackendObservationScope,
   type BackendObservationScope,
 } from "../../../observability/sentry";
@@ -137,6 +140,7 @@ export type StartOpenAILoopParams = Readonly<{
   customInstructions: string | null;
   guestInstructionsAuthorization?: GuestChatInstructionsAuthorization;
   beforeResendingModelCall?: (interruptedResponseIndex: number | null, guestInstructionsSessionId: string | null) => Promise<void>;
+  workerDeadlineAtMs: number;
   generatedImageOperationDeadlineMs: number;
   clientPlatform: ProductAnalyticsClientReportablePlatform | null;
   clientOsName: ProductAnalyticsOsName | null;
@@ -466,12 +470,21 @@ async function runLoopWithDeps(
     ? dependencies.getOpenAIClient()
     : dependencies.createUserOpenAIClient(params.userOpenAIApiKey);
   // The attachment lines of the history name what was derived from each attachment.
-  const fileDerivatives = await dependencies.prepareChatFileDerivatives(
-    { userId: params.userId, workspaceId: params.workspaceId },
-    params.sessionId,
-    params.signal ?? null,
-    createChatLoopObservationScope(params),
-  );
+  let fileDerivatives: ChatFileDerivativeIndex;
+  try {
+    fileDerivatives = await dependencies.prepareChatFileDerivatives(
+      { userId: params.userId, workspaceId: params.workspaceId },
+      params.sessionId,
+      params.workerDeadlineAtMs - CHAT_WORKER_PRE_TIMEOUT_BUFFER_MS,
+      params.signal ?? null,
+      createChatLoopObservationScope(params),
+    );
+  } catch (error) {
+    if (error instanceof ChatSandboxWorkerDeadlineError) {
+      return createStoppedBeforeNextStepCompletion([]);
+    }
+    throw error;
+  }
   let baseInput = await dependencies.buildChatCompletionInput(
     params.localMessages,
     params.turnInput,
@@ -584,6 +597,7 @@ async function runLoopWithDeps(
         userId: params.userId,
         workspaceId: params.workspaceId,
         signal: params.signal,
+        workerDeadlineAtMs: params.workerDeadlineAtMs,
         generatedImageOperationDeadlineMs: params.generatedImageOperationDeadlineMs,
         clientPlatform: params.clientPlatform,
         clientOsName: params.clientOsName,
@@ -618,6 +632,24 @@ async function runLoopWithDeps(
       sliceReplayItemsFromLatestCompaction(continuationItems) ?? continuationItems,
     ) > MAX_WITHIN_RUN_REPLAY_TOKENS;
     if (reachedToolCallLimit || exceededWithinRunReplayBudget) {
+      if (shouldStopBeforeNextStep(params) || params.signal?.aborted === true) {
+        return createStoppedBeforeNextStepCompletion(continuationItems);
+      }
+
+      if (reachedToolCallLimit) {
+        // Sentry's local deduplication uses the message, while the action groups runs in Sentry.
+        captureBackendWarning({
+          action: "chat_worker_tool_enabled_model_call_limit_reached",
+          message: "Chat run reached the tool-enabled model call limit.",
+          scope: createChatLoopObservationScope(params),
+          details: {
+            modelId: resolveChatModel(params.modelId),
+            toolEnabledModelCallLimit: CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS,
+            userSuppliedKey: params.userOpenAIApiKey !== null,
+          },
+        }, `Chat run ${params.runId} reached the tool-enabled model call limit.`);
+      }
+
       return runToolLimitSummaryTurn(
         params,
         onEvent,

@@ -130,6 +130,9 @@ class AiChatRemoteException(
     override val androidObservationAlreadyCaptured: Boolean
 ) : Exception(message), AndroidAlreadyObservedThrowable
 
+class AiChatUnavailableSessionException(cause: AiChatRemoteException) :
+    IllegalStateException(cause.message, cause)
+
 fun isAiChatRequestTooLargeRemoteError(error: AiChatRemoteException): Boolean {
     if (error.statusCode == 413) {
         return true
@@ -161,7 +164,7 @@ fun isAiChatSessionNotCurrentRemoteError(error: AiChatRemoteException): Boolean 
 
 /** The chat was archived, deleted, or never belonged to this workspace. */
 fun isAiChatSessionUnavailableRemoteError(error: AiChatRemoteException): Boolean {
-    return error.statusCode == 404
+    return error.statusCode == 404 && error.message?.startsWith("Chat session not found: ") == true
 }
 
 fun isAiChatSessionArchiveActiveRunRemoteError(error: AiChatRemoteException): Boolean {

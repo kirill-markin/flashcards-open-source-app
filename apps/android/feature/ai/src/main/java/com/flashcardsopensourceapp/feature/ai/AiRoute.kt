@@ -25,6 +25,7 @@ fun AiRoute(
     onSendMessage: () -> Unit,
     onCancelStreaming: () -> Unit,
     onNewChat: () -> Unit,
+    onRecoverDraft: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenCustomInstructions: (() -> Unit)?,
     onOpenAccountStatus: () -> Unit,
@@ -48,6 +49,7 @@ fun AiRoute(
     onScreenHidden: () -> Unit,
     onWarmUpSessionIfNeeded: () -> Unit,
     onRetryConversationLoad: () -> Unit,
+    onLoadOlderMessages: () -> Unit,
     onShowAlert: (AiAlertState) -> Unit,
     onShowErrorMessage: (String) -> Unit,
     technicalErrorController: AppTechnicalErrorController
@@ -63,6 +65,7 @@ fun AiRoute(
         onSendMessage = onSendMessage,
         onCancelStreaming = onCancelStreaming,
         onNewChat = onNewChat,
+        onRecoverDraft = onRecoverDraft,
         onOpenHistory = onOpenHistory,
         onOpenCustomInstructions = onOpenCustomInstructions,
         onOpenAccountStatus = onOpenAccountStatus,
@@ -86,6 +89,7 @@ fun AiRoute(
         onScreenHidden = onScreenHidden,
         onWarmUpSessionIfNeeded = onWarmUpSessionIfNeeded,
         onRetryConversationLoad = onRetryConversationLoad,
+        onLoadOlderMessages = onLoadOlderMessages,
         onShowAlert = onShowAlert,
         onShowErrorMessage = onShowErrorMessage,
         technicalErrorController = technicalErrorController

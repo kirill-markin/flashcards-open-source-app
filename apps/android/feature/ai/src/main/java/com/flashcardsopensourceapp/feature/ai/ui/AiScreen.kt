@@ -76,6 +76,7 @@ import com.flashcardsopensourceapp.feature.ai.aiConversationLoadingTag
 import com.flashcardsopensourceapp.feature.ai.aiConversationRetryTag
 import com.flashcardsopensourceapp.feature.ai.aiHistoryButtonTag
 import com.flashcardsopensourceapp.feature.ai.aiNewChatButtonTag
+import com.flashcardsopensourceapp.feature.ai.aiRecoverDraftButtonTag
 import com.flashcardsopensourceapp.feature.ai.input.AiCapabilityPresentationResult
 import com.flashcardsopensourceapp.feature.ai.input.AiComposer
 import com.flashcardsopensourceapp.feature.ai.input.AndroidAiChatDictationRecorder
@@ -116,6 +117,7 @@ internal fun AiRouteContent(
     onSendMessage: () -> Unit,
     onCancelStreaming: () -> Unit,
     onNewChat: () -> Unit,
+    onRecoverDraft: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenCustomInstructions: (() -> Unit)?,
     onOpenAccountStatus: () -> Unit,
@@ -150,6 +152,7 @@ internal fun AiRouteContent(
     onScreenHidden: () -> Unit,
     onWarmUpSessionIfNeeded: () -> Unit,
     onRetryConversationLoad: () -> Unit,
+    onLoadOlderMessages: () -> Unit,
     onShowAlert: (AiAlertState) -> Unit,
     onShowErrorMessage: (String) -> Unit,
     technicalErrorController: AppTechnicalErrorController
@@ -170,6 +173,7 @@ internal fun AiRouteContent(
     var pendingCameraCaptureUri by rememberSaveable { mutableStateOf<String?>(value = null) }
     val currentConsentRequired by rememberUpdatedState(uiState.isConsentRequired)
     val currentDictationState by rememberUpdatedState(uiState.dictationState)
+    val currentChatUnavailable by rememberUpdatedState(uiState.isSelectedChatUnavailable)
     val currentWarmUpAction by rememberUpdatedState(onWarmUpSessionIfNeeded)
     val currentCancelDictationAction by rememberUpdatedState(onCancelDictation)
     val currentScreenVisibleAction by rememberUpdatedState(onScreenVisible)
@@ -317,6 +321,7 @@ internal fun AiRouteContent(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         onMicrophonePermissionResult(isGranted)
+        if (currentChatUnavailable) return@rememberLauncherForActivityResult
         if (activity == null) {
             currentDictationFailedAction(AnalyticsDictationFailureReason.SERVER_ERROR)
             currentCancelDictationAction()
@@ -375,6 +380,16 @@ internal fun AiRouteContent(
 
     LaunchedEffect(Unit) {
         currentScreenVisibleAction()
+    }
+
+    LaunchedEffect(uiState.isSelectedChatUnavailable) {
+        if (uiState.isSelectedChatUnavailable && currentDictationState != AiChatDictationState.IDLE) {
+            if (currentDictationState == AiChatDictationState.RECORDING) {
+                currentDictationFailedAction(AnalyticsDictationFailureReason.CANCELLED)
+                dictationRecorder.cancelRecording()
+            }
+            currentCancelDictationAction()
+        }
     }
 
     DisposableEffect(lifecycleOwner, dictationRecorder) {
@@ -525,6 +540,25 @@ internal fun AiRouteContent(
                     onAcceptConsent = onAcceptConsent,
                     modifier = contentModifier
                 )
+            } else if (uiState.isSelectedChatUnavailable) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = contentModifier.padding(24.dp)
+                ) {
+                    Text(stringResource(id = R.string.ai_history_unavailable))
+                    if (uiState.draftMessage.isNotBlank() || uiState.pendingAttachments.isNotEmpty()) {
+                        Button(
+                            onClick = onRecoverDraft,
+                            enabled = uiState.canOpenChatHistory,
+                            modifier = Modifier.testTag(aiRecoverDraftButtonTag)
+                        ) {
+                            Text(stringResource(id = R.string.ai_recover_draft_in_new_chat))
+                        }
+                    }
+                    Button(onClick = onOpenHistory, enabled = uiState.canOpenChatHistory) {
+                        Text(stringResource(id = R.string.ai_history_title))
+                    }
+                }
             } else if (showConversation.not() && conversationLoadError != null) {
                 Box(
                     modifier = contentModifier
@@ -563,6 +597,9 @@ internal fun AiRouteContent(
                     AiConversation(
                         conversationScrollStateKey = uiState.conversationScrollStateKey,
                         messages = uiState.messages,
+                        canLoadOlderMessages = uiState.canLoadOlderMessages,
+                        isLoadingOlderMessages = uiState.isLoadingOlderMessages,
+                        onLoadOlderMessages = onLoadOlderMessages,
                         currentWorkspaceName = uiState.currentWorkspaceName,
                         customInstructions = uiState.customInstructions,
                         onOpenCustomInstructions = onOpenCustomInstructions

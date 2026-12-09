@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useI18n } from "../../i18n";
 import { MathText } from "../../components/MathText";
 import type { ChatSessionHistorySummary } from "../../types";
@@ -32,7 +32,6 @@ function orderCurrentChatFirst(
 }
 
 export function ChatHistoryList(props: {
-  hidden: boolean;
   listState: ListState;
   loadMoreState: LoadMoreState;
   currentSessionId: string | null;
@@ -51,7 +50,6 @@ export function ChatHistoryList(props: {
   onClose: () => void;
 }): React.JSX.Element {
   const {
-    hidden,
     listState,
     loadMoreState,
     currentSessionId,
@@ -73,35 +71,6 @@ export function ChatHistoryList(props: {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
   const [archiveConfirmId, setArchiveConfirmId] = useState<string | null>(null);
-  // Hidden via display:none, Firefox drops the scroller's offset, so the list restores its own.
-  const listRef = useRef<HTMLDivElement>(null);
-  const savedScrollTopRef = useRef(0);
-  const searchInputRef = useRef<HTMLInputElement>(null);
-  // The row whose reader is open; hiding the list drops focus, so Back returns it there.
-  const openedSessionIdRef = useRef<string | null>(null);
-
-  // Only a new first-page request sets "loading"; its result set must not inherit the old offset.
-  useLayoutEffect(() => {
-    if (listState.status === "loading") {
-      savedScrollTopRef.current = 0;
-    }
-  }, [listState.status]);
-
-  useLayoutEffect(() => {
-    if (hidden || listRef.current === null) {
-      return;
-    }
-    listRef.current.scrollTop = savedScrollTopRef.current;
-    const openedSessionId = openedSessionIdRef.current;
-    if (openedSessionId === null) {
-      return;
-    }
-    openedSessionIdRef.current = null;
-    const openButton = listRef.current.querySelector<HTMLButtonElement>(
-      `[data-chat-session-id="${CSS.escape(openedSessionId)}"] .chat-history-item-main`,
-    );
-    (openButton ?? searchInputRef.current)?.focus();
-  }, [hidden]);
 
   function renderSessions(
     sessions: ReadonlyArray<ChatSessionHistorySummary>,
@@ -172,10 +141,7 @@ export function ChatHistoryList(props: {
                   <button
                     type="button"
                     className="chat-history-item-main"
-                    onClick={() => {
-                      openedSessionIdRef.current = summary.sessionId;
-                      onOpen(summary);
-                    }}
+                    onClick={() => onOpen(summary)}
                     disabled={rowAction === "archiving"}
                     data-testid="chat-history-open"
                   >
@@ -288,7 +254,7 @@ export function ChatHistoryList(props: {
   }
 
   return (
-    <div className="chat-history-panel" hidden={hidden} data-testid="chat-history-panel">
+    <div className="chat-history-panel" data-testid="chat-history-panel">
       <div className="chat-header">
         <div>
           <span className="chat-header-title">{t("chatPanel.history.title")}</span>
@@ -307,7 +273,6 @@ export function ChatHistoryList(props: {
       </div>
       <div className="chat-history-search">
         <input
-          ref={searchInputRef}
           type="search"
           value={searchQuery}
           maxLength={MAX_SEARCH_LENGTH}
@@ -317,18 +282,7 @@ export function ChatHistoryList(props: {
           data-testid="chat-history-search"
         />
       </div>
-      <div
-        ref={listRef}
-        className="chat-history-list"
-        onScroll={(event) => {
-          // A scroll still in flight when the list hides lands here reading 0.
-          if (hidden) {
-            return;
-          }
-          savedScrollTopRef.current = event.currentTarget.scrollTop;
-        }}
-        data-testid="chat-history-list"
-      >
+      <div className="chat-history-list" data-testid="chat-history-list">
         {listNotice !== null ? (
           <p className="chat-history-item-error" role="alert" data-testid="chat-history-notice">{listNotice}</p>
         ) : null}

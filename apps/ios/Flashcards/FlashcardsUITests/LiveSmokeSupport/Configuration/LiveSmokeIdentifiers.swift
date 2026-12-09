@@ -180,7 +180,6 @@ enum LiveSmokeIdentifier {
     static let settingsThemeRow: String = "settings.themeRow"
     static let aiHistorySessionRow: String = "ai.history.sessionRow"
     static let aiHistoryCurrentSessionRow: String = "ai.history.currentSessionRow"
-    static let aiHistoryReader: String = "ai.history.reader"
     static let aiMessageRow: String = "ai.messageRow"
     static let aiComposerTextField: String = "ai.composerTextField"
     static let aiComposerSendButton: String = "ai.composerSendButton"

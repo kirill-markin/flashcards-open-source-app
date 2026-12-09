@@ -8,6 +8,11 @@ extension AIChatStore {
 
         switch event {
         case .accepted(let response):
+            if response.accepted, response.deduplicated != true,
+               self.preSendSnapshot(conversationId: conversationId)?.persistedState.chatSessionId == response.sessionId,
+               let user = self.currentOptimisticOutgoingTurn()?.userMessage {
+                self.rememberAcceptedHistoryTurn(sessionId: response.sessionId, user: user)
+            }
             self.suppressDraftRestore = false
             self.persistDraftRestoreSuppressionSynchronously(
                 workspaceId: self.historyWorkspaceId(),
@@ -21,14 +26,12 @@ extension AIChatStore {
 
             if reconciliation == .preserveOptimisticMessages {
                 self.applyAcceptedEnvelopeMetadata(response.envelope)
-                self.markRunHadToolCallsFromSnapshot(
-                    activeRun: response.activeRun,
-                    messages: response.envelope.conversation.messages
-                )
             } else if reconciliation == .reloadCanonicalConversation {
                 self.reconcileStaleAcceptedTerminalEnvelope(response.envelope)
             } else {
                 self.applyEnvelope(response.envelope)
+            }
+            if reconciliation != .reloadCanonicalConversation {
                 self.markRunHadToolCallsFromSnapshot(
                     activeRun: response.activeRun,
                     messages: response.envelope.conversation.messages

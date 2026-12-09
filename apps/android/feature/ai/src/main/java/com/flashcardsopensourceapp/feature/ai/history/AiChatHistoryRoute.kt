@@ -75,11 +75,13 @@ fun AiChatHistoryRoute(
     uiState: AiChatHistoryUiState,
     currentSessionId: String?,
     isCurrentChatArchiveDisabled: Boolean,
+    unlistedRunSessionIds: Set<String>,
+    unavailableSessionIds: Set<String>,
     onSearchQueryChange: (String) -> Unit,
     onRefresh: () -> Unit,
     onRetry: () -> Unit,
     onLoadMore: () -> Unit,
-    onOpenSession: (AiChatSessionHistorySummary) -> Unit,
+    onOpenSession: (String, Boolean) -> Unit,
     onRenameSession: (AiChatSessionHistorySummary, String) -> Unit,
     onArchiveSession: (AiChatSessionHistorySummary) -> Unit,
     onBack: () -> Unit
@@ -144,6 +146,8 @@ fun AiChatHistoryRoute(
                     uiState = uiState,
                     currentSessionId = currentSessionId,
                     isCurrentChatArchiveDisabled = isCurrentChatArchiveDisabled,
+                    unlistedRunSessionIds = unlistedRunSessionIds,
+                    unavailableSessionIds = unavailableSessionIds,
                     onRetry = onRetry,
                     onLoadMore = onLoadMore,
                     onOpenSession = onOpenSession,
@@ -198,14 +202,24 @@ private fun AiChatHistoryList(
     uiState: AiChatHistoryUiState,
     currentSessionId: String?,
     isCurrentChatArchiveDisabled: Boolean,
+    unlistedRunSessionIds: Set<String>,
+    unavailableSessionIds: Set<String>,
     onRetry: () -> Unit,
     onLoadMore: () -> Unit,
-    onOpenSession: (AiChatSessionHistorySummary) -> Unit,
+    onOpenSession: (String, Boolean) -> Unit,
     onRequestRename: (AiChatSessionHistorySummary) -> Unit,
     onRequestArchive: (AiChatSessionHistorySummary) -> Unit
 ) {
     val lazyListState = rememberLazyListState()
     val listState = uiState.listState
+    val serverSessions = (listState as? AiChatHistoryListState.Loaded)?.sessions.orEmpty()
+        .filterNot { summary -> summary.sessionId in unavailableSessionIds }
+    val serverSessionIds = serverSessions.map { summary -> summary.sessionId }.toSet()
+    val unlistedSessionIds = if (uiState.searchQuery.isBlank()) {
+        (uiState.draftSessions.keys + (unlistedRunSessionIds - unavailableSessionIds)) - serverSessionIds
+    } else {
+        emptySet()
+    }
     AiChatHistoryLoadMoreEffect(
         lazyListState = lazyListState,
         canLoadMore = listState is AiChatHistoryListState.Loaded && listState.nextCursor != null,
@@ -230,6 +244,27 @@ private fun AiChatHistoryList(
             }
         }
 
+        items(
+            items = unlistedSessionIds.toList(),
+            key = { sessionId -> sessionId }
+        ) { sessionId ->
+            val isDraft = sessionId in uiState.draftSessions
+            val preview = uiState.draftSessions[sessionId]
+            ListItem(
+                content = {
+                    Text(
+                        stringResource(id = if (isDraft) R.string.ai_history_draft else R.string.ai_history_untitled_chat)
+                    )
+                },
+                supportingContent = preview?.let { text ->
+                    { Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                },
+                modifier = Modifier
+                    .clickable { onOpenSession(sessionId, sessionId in unlistedRunSessionIds) }
+                    .testTag(aiChatHistoryRowTag(sessionId = sessionId))
+            )
+            HorizontalDivider()
+        }
         when (listState) {
             AiChatHistoryListState.Loading -> {
                 item(key = "loading") {
@@ -256,7 +291,7 @@ private fun AiChatHistoryList(
 
             is AiChatHistoryListState.Loaded -> {
                 // Archiving every loaded row empties the list while older pages remain to load.
-                if (listState.sessions.isEmpty() && listState.nextCursor == null) {
+                if (serverSessions.isEmpty() && unlistedSessionIds.isEmpty() && listState.nextCursor == null) {
                     item(key = "empty") {
                         AiChatHistoryStatus(modifier = Modifier.fillParentMaxSize()) {
                             Text(
@@ -273,7 +308,7 @@ private fun AiChatHistoryList(
 
                 items(
                     items = orderCurrentAiChatFirst(
-                        sessions = listState.sessions,
+                        sessions = serverSessions,
                         currentSessionId = currentSessionId
                     ),
                     key = { summary -> summary.sessionId }
@@ -285,7 +320,7 @@ private fun AiChatHistoryList(
                         rowAction = uiState.rowActions[summary.sessionId],
                         rowError = uiState.rowErrors[summary.sessionId],
                         canArchive = isCurrent.not() || isCurrentChatArchiveDisabled.not(),
-                        onOpen = { onOpenSession(summary) },
+                        onOpen = { onOpenSession(summary.sessionId, true) },
                         onRequestRename = { onRequestRename(summary) },
                         onRequestArchive = { onRequestArchive(summary) }
                     )
