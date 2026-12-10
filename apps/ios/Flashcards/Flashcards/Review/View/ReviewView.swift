@@ -154,6 +154,19 @@ struct ReviewView: View {
             && self.tabBarPlacement == .topBar
     }
 
+    private var usesEarlyIOS26CardLayoutWorkaround: Bool {
+        #if !targetEnvironment(macCatalyst)
+        if #available(iOS 26.1, *) {
+            return false
+        }
+        // iOS 26.0.x can hang while laying out the card during a tab switch.
+        if #available(iOS 26.0, *), UIDevice.current.userInterfaceIdiom == .phone {
+            return true
+        }
+        #endif
+        return false
+    }
+
     private var nativeReviewContent: some View {
         ZStack {
             Group {
@@ -764,11 +777,28 @@ struct ReviewView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private func initialCardScrollPosition(cardId: String) -> ScrollPosition? {
+        guard self.usesEarlyIOS26CardLayoutWorkaround, self.reviewScreen.widgetAnswerScrollRequest == nil else {
+            return nil
+        }
+
+        // Seed the position before the first layout so mounting the card does not request a second scroll.
+        if let offset = self.reviewScreen.cardScrollOffset, offset.cardId == cardId {
+            if offset.y > 0 {
+                return ScrollPosition(idType: ReviewCardScrollTarget.self, y: offset.y)
+            }
+        } else if self.reviewScreen.isAnswerVisible {
+            return ScrollPosition(id: ReviewCardScrollTarget.back, anchor: .top)
+        }
+        return ScrollPosition(idType: ReviewCardScrollTarget.self)
+    }
+
     private func activeCardView(card: Card, preparedRevealState: PreparedReviewRevealState) -> some View {
         ReviewCardScrollView(
             cardId: card.cardId,
             isAnswerVisible: self.reviewScreen.isAnswerVisible,
-            widgetAnswerScrollRequest: self.reviewScreen.widgetAnswerScrollRequest
+            widgetAnswerScrollRequest: self.reviewScreen.widgetAnswerScrollRequest,
+            initialPosition: self.initialCardScrollPosition(cardId: card.cardId)
         ) { measureWidgetAnswerFrame in
             ReadableContentLayout(
                 maxWidth: flashcardsReadableContentMaxWidth,

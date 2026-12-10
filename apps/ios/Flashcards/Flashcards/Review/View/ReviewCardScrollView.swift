@@ -19,6 +19,7 @@ struct ReviewCardScrollView<Content: View>: View {
     let isAnswerVisible: Bool
     let widgetAnswerScrollRequest: UUID?
     @ViewBuilder let content: (@escaping (ReviewWidgetAnswerFrame?) -> Void) -> Content
+    private let requestsInitialScroll: Bool
 
     @Environment(ReviewScreenModel.self) private var reviewScreen: ReviewScreenModel
     @State private var position: ScrollPosition
@@ -29,15 +30,18 @@ struct ReviewCardScrollView<Content: View>: View {
         cardId: String,
         isAnswerVisible: Bool,
         widgetAnswerScrollRequest: UUID?,
+        initialPosition: ScrollPosition?,
         @ViewBuilder content: @escaping (@escaping (ReviewWidgetAnswerFrame?) -> Void) -> Content
     ) {
         self.cardId = cardId
         self.isAnswerVisible = isAnswerVisible
         self.widgetAnswerScrollRequest = widgetAnswerScrollRequest
         self.content = content
-        self._position = State(initialValue: widgetAnswerScrollRequest == nil
+        self.requestsInitialScroll = initialPosition == nil
+        let defaultPosition: ScrollPosition = widgetAnswerScrollRequest == nil
             ? ScrollPosition(idType: ReviewCardScrollTarget.self, edge: .top)
-            : ScrollPosition(id: ReviewCardScrollTarget.back, anchor: .top))
+            : ScrollPosition(id: ReviewCardScrollTarget.back, anchor: .top)
+        self._position = State(initialValue: initialPosition ?? defaultPosition)
     }
 
     var body: some View {
@@ -66,7 +70,7 @@ struct ReviewCardScrollView<Content: View>: View {
                     self.reviewScreen.cardScrollOffset = ReviewCardScrollOffset(cardId: presentation.cardId, y: viewport.offsetY)
                 }
             }
-            .onChange(of: presentation, initial: true) { previous, current in
+            .onChange(of: presentation, initial: self.requestsInitialScroll) { previous, current in
                 if current.widgetAnswerScrollRequest != nil {
                     self.position.scrollTo(id: ReviewCardScrollTarget.back, anchor: .top)
                 } else if previous == current {
