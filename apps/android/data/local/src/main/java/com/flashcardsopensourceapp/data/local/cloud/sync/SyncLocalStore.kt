@@ -279,16 +279,16 @@ class SyncLocalStore(
     }
 
     internal fun loadPendingCardMaintenance(workspaceId: String): CloudCardMaintenanceAttempt? {
-        return preferencesStore.loadCardMaintenanceAttempt(workspaceId = workspaceId)
+        return preferencesStore.cardMaintenanceAttemptStore.load(workspaceId = workspaceId)
             ?.takeUnless { attempt -> attempt.isRefreshComplete }
     }
 
     internal suspend fun finishCardMaintenanceRefresh(workspaceId: String, attempt: CloudCardMaintenanceAttempt) {
         if (attempt.affectedCardsCount == null) {
-            preferencesStore.clearCardMaintenanceAttempt(workspaceId = workspaceId)
+            preferencesStore.cardMaintenanceAttemptStore.clear(workspaceId = workspaceId)
         } else {
             // Keep the acknowledged result available to the restored confirmation screen after sync.
-            preferencesStore.saveCardMaintenanceAttempt(
+            preferencesStore.cardMaintenanceAttemptStore.save(
                 workspaceId = workspaceId,
                 attempt = attempt.copy(isRefreshComplete = true)
             )

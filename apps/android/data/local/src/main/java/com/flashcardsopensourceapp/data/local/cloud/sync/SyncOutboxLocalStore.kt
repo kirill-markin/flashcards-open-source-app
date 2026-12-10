@@ -303,7 +303,7 @@ internal class SyncOutboxLocalStore(
         affectsReviewSchedule: Boolean
     ) {
         preferencesStore.runWithLocalOutboxWritesAllowed {
-            preferencesStore.requireCardMaintenanceRefreshComplete(workspaceId = workspaceId)
+            preferencesStore.cardMaintenanceAttemptStore.requireRefreshComplete(workspaceId = workspaceId)
             database.outboxDao().insertOutboxEntry(
                 OutboxEntryEntity(
                     outboxEntryId = UUID.randomUUID().toString(),
