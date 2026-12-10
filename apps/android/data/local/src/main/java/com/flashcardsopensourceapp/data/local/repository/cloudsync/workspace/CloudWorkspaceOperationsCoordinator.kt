@@ -230,7 +230,7 @@ internal class CloudWorkspaceOperationsCoordinator(
                         affectedCardsCount = null,
                         isRefreshComplete = false
                     )
-                    preferencesStore.saveCardMaintenanceAttempt(workspaceId = workspaceId, attempt = attempt)
+                    preferencesStore.cardMaintenanceAttemptStore.save(workspaceId = workspaceId, attempt = attempt)
                     val affectedCardsCount = try {
                         remoteService.executeCardMaintenance(
                             apiBaseUrl = session.configuration.apiBaseUrl,
@@ -239,12 +239,12 @@ internal class CloudWorkspaceOperationsCoordinator(
                         )
                     } catch (error: CloudRemoteException) {
                         if (error.statusCode in setOf(400, 401, 403, 404, 409)) {
-                            preferencesStore.clearCardMaintenanceAttempt(workspaceId = workspaceId)
+                            preferencesStore.cardMaintenanceAttemptStore.clear(workspaceId = workspaceId)
                         }
                         throw error
                     }
                     try {
-                        preferencesStore.saveCardMaintenanceAttempt(
+                        preferencesStore.cardMaintenanceAttemptStore.save(
                             workspaceId = workspaceId,
                             attempt = attempt.copy(affectedCardsCount = affectedCardsCount)
                         )
@@ -266,12 +266,12 @@ internal class CloudWorkspaceOperationsCoordinator(
     }
 
     fun loadCardMaintenanceAttempt(workspaceId: String, attemptId: String): CloudCardMaintenanceAttempt? {
-        return preferencesStore.loadCardMaintenanceAttempt(workspaceId = workspaceId)
+        return preferencesStore.cardMaintenanceAttemptStore.load(workspaceId = workspaceId)
             ?.takeIf { attempt -> attempt.attemptId == attemptId }
     }
 
     fun observeCardMaintenanceAttempt(workspaceId: String, attemptId: String): Flow<CloudCardMaintenanceAttempt?> {
-        return preferencesStore.observeCardMaintenanceAttempt(workspaceId = workspaceId).map { attempt ->
+        return preferencesStore.cardMaintenanceAttemptStore.observe(workspaceId = workspaceId).map { attempt ->
             attempt?.takeIf { it.attemptId == attemptId }
         }
     }
