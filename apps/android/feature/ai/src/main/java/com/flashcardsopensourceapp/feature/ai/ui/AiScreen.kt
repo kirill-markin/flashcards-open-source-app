@@ -597,6 +597,8 @@ internal fun AiRouteContent(
                     AiConversation(
                         conversationScrollStateKey = uiState.conversationScrollStateKey,
                         messages = uiState.messages,
+                        composerSuggestions = uiState.composerSuggestions,
+                        onApplyComposerSuggestion = onApplyComposerSuggestion,
                         canLoadOlderMessages = uiState.canLoadOlderMessages,
                         isLoadingOlderMessages = uiState.isLoadingOlderMessages,
                         onLoadOlderMessages = onLoadOlderMessages,

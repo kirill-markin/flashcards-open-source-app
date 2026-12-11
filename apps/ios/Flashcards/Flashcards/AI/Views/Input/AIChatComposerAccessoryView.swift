@@ -191,33 +191,11 @@ extension AIChatView {
                     .aiChatComposerNoticeBackground()
                 }
 
-                if self.chatStore.visibleComposerSuggestions.isEmpty == false {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(Array(self.chatStore.visibleComposerSuggestions.enumerated()), id: \.element.id) { index, suggestion in
-                                Button {
-                                    self.chatStore.editorDiagnosticPresentation = self.composerDiagnosticPresentation
-                                    self.chatStore.applyComposerSuggestion(suggestion)
-                                    self.isComposerFocused = true
-                                } label: {
-                                    #if targetEnvironment(macCatalyst)
-                                    MathContentText(text: suggestion.text, textStyle: .footnote)
-                                    #else
-                                    MathContentText(text: suggestion.text, textStyle: .subheadline)
-                                    #endif
-                                }
-                                .buttonStyle(.bordered)
-                                .buttonBorderShape(.capsule)
-                                #if !targetEnvironment(macCatalyst)
-                                .controlSize(.small)
-                                .frame(minWidth: appMinimumTouchTarget, minHeight: appMinimumTouchTarget)
-                                .contentShape(Rectangle())
-                                #endif
-                                .accessibilityIdentifier("\(UITestIdentifier.aiComposerSuggestionPrefix)\(index)")
-                            }
-                        }
+                if self.chatStore.messages.isEmpty {
+                    let suggestions = self.chatStore.visibleComposerSuggestions
+                    if suggestions.isEmpty == false {
+                        self.composerSuggestionRow(suggestions: suggestions, followUpTapTargets: nil)
                     }
-                    .accessibilityIdentifier(UITestIdentifier.aiComposerSuggestionRow)
                 }
 
                 if let remainingMessagesNotice = self.remainingMessagesNotice {
@@ -257,6 +235,47 @@ extension AIChatView {
             .padding(.top, aiChatComposerTopPadding)
             .padding(.bottom, UIDevice.current.userInterfaceIdiom == .pad ? 8 : 16)
         }
+    }
+
+    func composerSuggestionRow(
+        suggestions: [AIChatComposerSuggestion],
+        followUpTapTargets: AIChatFollowUpTapTargets?
+    ) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Array(suggestions.enumerated()), id: \.element.id) { index, suggestion in
+                    Button {
+                        self.chatStore.editorDiagnosticPresentation = self.composerDiagnosticPresentation
+                        self.chatStore.applyComposerSuggestion(suggestion)
+                        self.isComposerFocused = true
+                    } label: {
+                        #if targetEnvironment(macCatalyst)
+                        MathContentText(text: suggestion.text, textStyle: .footnote)
+                        #else
+                        MathContentText(text: suggestion.text, textStyle: .subheadline)
+                        #endif
+                    }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    #if !targetEnvironment(macCatalyst)
+                    .controlSize(.small)
+                    .frame(minWidth: appMinimumTouchTarget, minHeight: appMinimumTouchTarget)
+                    .contentShape(Rectangle())
+                    #endif
+                    #if !targetEnvironment(macCatalyst)
+                    .background {
+                        if self.isCompanion, let followUpTapTargets {
+                            AIChatFollowUpTapAnchor(targets: followUpTapTargets)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    #endif
+                    .accessibilityIdentifier("\(UITestIdentifier.aiComposerSuggestionPrefix)\(index)")
+                }
+            }
+        }
+        .accessibilityIdentifier(UITestIdentifier.aiComposerSuggestionRow)
     }
 
     #if targetEnvironment(macCatalyst)

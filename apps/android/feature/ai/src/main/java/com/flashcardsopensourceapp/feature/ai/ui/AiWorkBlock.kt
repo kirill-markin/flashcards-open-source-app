@@ -106,6 +106,7 @@ internal fun AiWorkBlock(
     sections: AiAssistantMessageSections,
     isRunActive: Boolean,
     workPartContent: @Composable (AiChatContentPart) -> Unit,
+    onDisclosureExpansionChanged: (Boolean) -> Unit,
     modifier: Modifier
 ) {
     val autoExpanded = isWorkBlockAutoExpanded(
@@ -123,7 +124,11 @@ internal fun AiWorkBlock(
     LaunchedEffect(autoExpanded) {
         if (appliedAutoExpanded != autoExpanded) {
             appliedAutoExpanded = autoExpanded
+            val wasExpanded = isExpanded
             isExpanded = autoExpanded
+            if (wasExpanded && !autoExpanded) {
+                onDisclosureExpansionChanged(false)
+            }
         }
     }
 
@@ -139,6 +144,7 @@ internal fun AiWorkBlock(
                 isExpanded = isExpanded,
                 onToggle = {
                     isExpanded = isExpanded.not()
+                    onDisclosureExpansionChanged(isExpanded)
                 }
             )
             HorizontalDivider()
