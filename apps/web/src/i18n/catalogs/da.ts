@@ -1520,6 +1520,7 @@ const daCatalog: TranslationCatalog = {
     targetMissing: "Det valgte kort, kortsæt eller tag findes ikke længere.",
   },
   tagsScreen: {
+    newBadge: "Nyt",
     counts: {
       total: "{{count}} i alt",
     },

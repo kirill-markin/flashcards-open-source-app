@@ -5,4 +5,5 @@
     <string name="card_review_status">ରିଭ୍ୟୁ ସ୍ଥିତି</string>
     <string name="card_review_status_active">ସକ୍ରିୟ</string>
     <string name="card_review_status_suspended">ସ୍ଥଗିତ</string>
+    <string name="tag_recent_badge">ନୂଆ</string>
 </resources>

@@ -1530,6 +1530,7 @@ const roCatalog: TranslationCatalog = {
     targetMissing: "Cardul, pachetul sau eticheta selectată nu mai există.",
   },
   tagsScreen: {
+    newBadge: "Nouă",
     counts: {
       total: "Total: {{count}}",
     },

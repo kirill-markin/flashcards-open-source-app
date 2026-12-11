@@ -33,6 +33,7 @@ import type { ChatSessionSnapshot } from "../state/snapshot";
 import type { ChatSessionControllerUiMessages } from "../support/types";
 import { useChatLiveSession } from "./useLiveSession";
 import { useToolRunPostSync } from "./useToolRunPostSync";
+import type { ChatTagBadgeRun } from "./toolCardAddition";
 import type { ChatHistoryState } from "../../history/useChatHistory";
 import type { ChatLiveEvent } from "../../streaming/liveStream";
 import { formatChatRunFailureMessage } from "../../shared/chatOwnOpenAIKeyErrorPolicy";
@@ -62,7 +63,7 @@ type UseChatSessionSnapshotSyncParams = Readonly<{
   state: ChatSessionControllerState;
   dispatch: Dispatch<ChatSessionControllerAction>;
   history: ChatHistoryState;
-  onToolRunPostSyncRequested: () => Promise<void>;
+  onToolRunPostSyncRequested: (badgeRuns: ReadonlyArray<ChatTagBadgeRun>) => Promise<void>;
   onPossibleCardAddition: () => void;
   initialLastSnapshotUpdatedAt: number | null;
   initialServerSessionId: string | null;
@@ -142,6 +143,7 @@ export type ChatSessionSnapshotSync = Readonly<{
   resetSnapshotTracking: (updatedAt: number | null) => void;
   restoreToolRunPostSync: (pending: boolean) => void;
   runtimeRefs: ChatSessionSnapshotRuntimeRefs;
+  rememberInitiatingTagBadgeRun: (run: ChatTagBadgeRun) => void;
   setKnownActiveRunId: (runId: string | null) => void;
   setKnownLiveCursor: (cursor: string | null) => void;
   startActiveRunLiveStream: (
@@ -199,6 +201,17 @@ export function useChatSessionSnapshotSync(
   const currentSessionIdRef = useRef<string | null>(state.currentSessionId);
   const runStateRef = useRef<ChatSessionControllerState["runState"]>(state.runState);
   const activeRunIdRef = useRef<string | null>(null);
+  const recentTagBadgeRun = useRef<ChatTagBadgeRun | null>(null);
+  const rememberInitiatingTagBadgeRun = useCallback((run: ChatTagBadgeRun): void => {
+    recentTagBadgeRun.current = run;
+  }, []);
+  const takeInitiatingTagBadgeRun = useCallback((sessionId: string, terminalRunId?: string): ChatTagBadgeRun | null => {
+    const run = recentTagBadgeRun.current;
+    if (run === null || run.sessionId !== sessionId || run.workspaceId !== workspaceId
+      || (terminalRunId !== undefined && run.runId !== terminalRunId)) return null;
+    recentTagBadgeRun.current = null;
+    return run.outputs.size === 0 ? null : run;
+  }, [workspaceId]);
   const messagesRef = useRef<ChatHistoryState["messages"]>(messages);
   const chatConfigRef = useRef<ChatSessionControllerState["chatConfig"]>(state.chatConfig);
   const lastSnapshotUpdatedAtRef = useRef<number | null>(initialLastSnapshotUpdatedAt);
@@ -231,6 +244,8 @@ export function useChatSessionSnapshotSync(
   } = useToolRunPostSync({
     indexedDbOpenRecoveryState,
     pendingToolRunPostSync: state.pendingToolRunPostSync,
+    workspaceId,
+    accountId,
     dispatch,
     onToolRunPostSyncRequested,
     onPossibleCardAddition,
@@ -251,6 +266,9 @@ export function useChatSessionSnapshotSync(
     composerSendCountRef,
   };
 
+  if (currentWorkspaceIdRef.current !== workspaceId || currentAccountIdRef.current !== accountId || !isRemoteReady) {
+    recentTagBadgeRun.current = null;
+  }
   currentWorkspaceIdRef.current = workspaceId;
   currentAccountIdRef.current = accountId;
   const historySelection = historySelectionRef.current;
@@ -321,6 +339,7 @@ export function useChatSessionSnapshotSync(
     clearAssistantMessageDoneTerminalReconcileTimer();
     lastSnapshotUpdatedAtRef.current = updatedAt;
     activeRunIdRef.current = null;
+    recentTagBadgeRun.current = null;
     liveCursorRef.current = null;
     liveProgressRunIdRef.current = null;
   }, [clearAssistantMessageDoneTerminalReconcileTimer]);
@@ -366,6 +385,12 @@ export function useChatSessionSnapshotSync(
       markPendingToolRunPostSync();
       const toolCall = toAssistantToolCallContentPart(event);
       observeToolForCardAddition(toolCall);
+      const run = recentTagBadgeRun.current;
+      if (run?.runId === event.runId && run.sessionId === event.sessionId && run.workspaceId === workspaceId
+        && event.name === "sql_execute" && event.status === "completed" && event.output !== null
+        && !run.outputs.has(event.toolCallId)) {
+        run.outputs.set(event.toolCallId, { json: event.output, confirmedAtMs: Date.now() });
+      }
       upsertAssistantToolCall(toolCall, event.itemId, event.cursor);
       return;
     }
@@ -435,13 +460,14 @@ export function useChatSessionSnapshotSync(
       return;
     }
 
+    const tagBadgeRun = takeInitiatingTagBadgeRun(event.sessionId, event.runId);
     if (event.outcome === "completed" || event.outcome === "stopped") {
-      triggerToolRunPostSyncIfNeeded();
+      triggerToolRunPostSyncIfNeeded(tagBadgeRun);
       dispatch({ type: "run_completed" });
       return;
     }
 
-    triggerToolRunPostSyncIfNeeded();
+    triggerToolRunPostSyncIfNeeded(tagBadgeRun);
     dispatch({
       type: "run_interrupted",
       message: formatRunFailureMessage(
@@ -462,7 +488,9 @@ export function useChatSessionSnapshotSync(
     state.currentSessionId,
     state.mainContentInvalidationVersion,
     scheduleAssistantMessageDoneTerminalReconcile,
+    takeInitiatingTagBadgeRun,
     triggerToolRunPostSyncIfNeeded,
+    workspaceId,
     uiMessages,
     setKnownActiveRunId,
     setKnownLiveCursor,
@@ -757,6 +785,9 @@ export function useChatSessionSnapshotSync(
       && areMessagesEqual(messagesRef.current, snapshot.conversation.messages) === false;
     const shouldUpdateChatConfig = areChatConfigsEqual(chatConfigRef.current, snapshot.chatConfig) === false;
     const didRunBecomeTerminal = runStateRef.current === "running" && nextRunState === "idle";
+    const tagBadgeRun = nextRunState === "idle"
+      ? takeInitiatingTagBadgeRun(snapshot.sessionId)
+      : null;
     const didDetachedRunBecomeTerminal = nextRunState === "idle" && detachedRunSessionsRef.current.delete(snapshot.sessionId);
     const snapshotBelongsToCurrentRun = snapshot.activeRun !== null
       || didRunBecomeTerminal || didDetachedRunBecomeTerminal
@@ -788,7 +819,7 @@ export function useChatSessionSnapshotSync(
     }
 
     if (nextRunState === "idle") {
-      triggerToolRunPostSyncIfNeeded();
+      triggerToolRunPostSyncIfNeeded(tagBadgeRun);
     }
 
     if (shouldReplaceVisibleMessages) {
@@ -806,6 +837,7 @@ export function useChatSessionSnapshotSync(
     replaceMessages,
     setKnownActiveRunId,
     setKnownLiveCursor,
+    takeInitiatingTagBadgeRun,
     triggerToolRunPostSyncIfNeeded,
     workspaceId,
   ]);
@@ -1204,6 +1236,7 @@ export function useChatSessionSnapshotSync(
     resetSnapshotTracking,
     restoreToolRunPostSync,
     runtimeRefs,
+    rememberInitiatingTagBadgeRun,
     setKnownActiveRunId,
     setKnownLiveCursor,
     startActiveRunLiveStream,

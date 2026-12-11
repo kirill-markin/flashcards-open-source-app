@@ -1520,6 +1520,7 @@ const bgCatalog: TranslationCatalog = {
     targetMissing: "Избраната карта, тесте или етикет вече не съществува.",
   },
   tagsScreen: {
+    newBadge: "Нов",
     counts: {
       total: "Общо: {{count}}",
     },

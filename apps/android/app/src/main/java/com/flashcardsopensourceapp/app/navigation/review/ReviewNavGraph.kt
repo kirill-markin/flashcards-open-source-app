@@ -9,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.SideEffect
@@ -47,6 +48,7 @@ import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.data.local.ai.diagnostics.AiChatDiagnosticsLogger
 import com.flashcardsopensourceapp.data.local.notifications.ReviewNotificationsReconcileTrigger
 import com.flashcardsopensourceapp.data.local.notifications.StrictRemindersReconcileTrigger
+import com.flashcardsopensourceapp.feature.review.LocalReviewRecentTagBadges
 import com.flashcardsopensourceapp.feature.review.NotificationPermissionPromptContinueAction
 import com.flashcardsopensourceapp.feature.review.ReviewPreviewRoute
 import com.flashcardsopensourceapp.feature.review.ReviewRoute
@@ -272,140 +274,142 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
                 }
             }
 
-            ReviewRoute(
-                uiState = uiState,
-                widgetRevealRequestId = widgetRevealRequestId,
-                isCurrentWidgetRevealRequest = ::isCurrentWidgetTap,
-                onWidgetAnswerPositioned = { requestId ->
-                    if (isCurrentWidgetTap(requestId = requestId)) {
-                        reviewViewModel.completeWidgetAnswerPosition(requestId = requestId)
-                    }
-                },
-                workspaceId = workspaceId,
-                reviewReactionLottieConfigurationStore = reviewReactionLottieConfigurationStore,
-                reviewReactionAnimationsEnabled = reviewReactionAnimationsEnabledState.value,
-                firstReviewOnboardingCompleted = accountPreferences.firstReviewOnboardingCompleted,
-                firstCardAdditionOnboardingCompleted = accountPreferences.firstCardAdditionOnboardingCompleted,
-                isOnboardingSurfaceAvailable = !appGraph.reviewPaywallScheduler.isStoreReviewInProgress &&
-                    appGraph.premiumPresenter.reason == null && !guestReviewPrompt.isVisible && !feedbackPrompt.isVisible && technicalError == null,
-                observability = appGraph.observability,
-                onSelectFilter = reviewViewModel::selectFilterForWorkspaceIfUnchanged,
-                onOpenPreview = {
-                    reviewViewModel.preparePreview()
-                    navController.navigate(route = ReviewPreviewDestination.route)
-                },
-                onOpenCurrentCard = { cardId ->
-                    appGraph.appHandoffCoordinator.requestCardEditor(cardId = cardId)
-                },
-                onOpenCurrentCardWithAi = { cardId, frontText, backText, tags ->
-                    AiChatDiagnosticsLogger.info(
-                        event = "review_ai_handoff_requested",
-                        fields = listOf(
-                            "cardId" to cardId,
-                            "frontText" to frontText,
-                            "backTextLength" to backText.length.toString(),
-                            "tagsCount" to tags.size.toString()
+            CompositionLocalProvider(LocalReviewRecentTagBadges provides appGraph.recentTagBadges) {
+                ReviewRoute(
+                    uiState = uiState,
+                    widgetRevealRequestId = widgetRevealRequestId,
+                    isCurrentWidgetRevealRequest = ::isCurrentWidgetTap,
+                    onWidgetAnswerPositioned = { requestId ->
+                        if (isCurrentWidgetTap(requestId = requestId)) {
+                            reviewViewModel.completeWidgetAnswerPosition(requestId = requestId)
+                        }
+                    },
+                    workspaceId = workspaceId,
+                    reviewReactionLottieConfigurationStore = reviewReactionLottieConfigurationStore,
+                    reviewReactionAnimationsEnabled = reviewReactionAnimationsEnabledState.value,
+                    firstReviewOnboardingCompleted = accountPreferences.firstReviewOnboardingCompleted,
+                    firstCardAdditionOnboardingCompleted = accountPreferences.firstCardAdditionOnboardingCompleted,
+                    isOnboardingSurfaceAvailable = !appGraph.reviewPaywallScheduler.isStoreReviewInProgress &&
+                        appGraph.premiumPresenter.reason == null && !guestReviewPrompt.isVisible && !feedbackPrompt.isVisible && technicalError == null,
+                    observability = appGraph.observability,
+                    onSelectFilter = reviewViewModel::selectFilterForWorkspaceIfUnchanged,
+                    onOpenPreview = {
+                        reviewViewModel.preparePreview()
+                        navController.navigate(route = ReviewPreviewDestination.route)
+                    },
+                    onOpenCurrentCard = { cardId ->
+                        appGraph.appHandoffCoordinator.requestCardEditor(cardId = cardId)
+                    },
+                    onOpenCurrentCardWithAi = { cardId, frontText, backText, tags ->
+                        AiChatDiagnosticsLogger.info(
+                            event = "review_ai_handoff_requested",
+                            fields = listOf(
+                                "cardId" to cardId,
+                                "frontText" to frontText,
+                                "backTextLength" to backText.length.toString(),
+                                "tagsCount" to tags.size.toString()
+                            )
                         )
-                    )
-                    appGraph.appHandoffCoordinator.requestAiCardHandoff(
-                        cardId = cardId,
-                        frontText = frontText,
-                        backText = backText,
-                        tags = tags
-                    )
-                    navigateToAiChat(navController = navController)
-                },
-                onOpenDeckManagement = {
-                    appGraph.appHandoffCoordinator.requestLibraryNavigation(
-                        target = LibraryNavigationTarget.DECKS
-                    )
-                },
-                onOpenTagManagement = {
-                    appGraph.appHandoffCoordinator.requestLibraryNavigation(
-                        target = LibraryNavigationTarget.TAGS
-                    )
-                },
-                onCreateCard = {
-                    appGraph.analytics.track(
-                        event = AnalyticsEvent.CardCreateStarted(
-                            entryPoint = AnalyticsCardCreateEntryPoint.REVIEW,
-                            screen = AnalyticsSurface.REVIEW
+                        appGraph.appHandoffCoordinator.requestAiCardHandoff(
+                            cardId = cardId,
+                            frontText = frontText,
+                            backText = backText,
+                            tags = tags
                         )
-                    )
-                    appGraph.appHandoffCoordinator.requestCardEditor(cardId = null)
-                },
-                onCreateCardWithAi = {
-                    appGraph.analytics.track(
-                        event = AnalyticsEvent.CardCreateStarted(
-                            entryPoint = AnalyticsCardCreateEntryPoint.AI,
-                            screen = AnalyticsSurface.REVIEW
+                        navigateToAiChat(navController = navController)
+                    },
+                    onOpenDeckManagement = {
+                        appGraph.appHandoffCoordinator.requestLibraryNavigation(
+                            target = LibraryNavigationTarget.DECKS
                         )
-                    )
-                    appGraph.appHandoffCoordinator.requestCreateCardPrefill()
-                    navigateToAiChat(navController = navController)
-                },
-                onBrowsePublicDecks = {
-                    appGraph.appHandoffCoordinator.requestLibraryNavigation(
-                        target = LibraryNavigationTarget.CATALOG
-                    )
-                },
-                onLoadManagedMediaFile = reviewViewModel::loadManagedMediaFile,
-                onLoadManagedMediaDownloadUrl = reviewViewModel::loadManagedMediaDownloadUrl,
-                onConsumeRelocationTarget = reviewViewModel::consumeReviewRelocationTarget,
-                onRevealAnswer = reviewViewModel::revealAnswer,
-                onRateAgain = { reactionPlayed -> reviewViewModel.rateCard(rating = com.flashcardsopensourceapp.data.local.model.review.ReviewRating.AGAIN, reactionPlayed = reactionPlayed) },
-                onRateHard = { reactionPlayed -> reviewViewModel.rateCard(rating = com.flashcardsopensourceapp.data.local.model.review.ReviewRating.HARD, reactionPlayed = reactionPlayed) },
-                onRateGood = { reactionPlayed -> reviewViewModel.rateCard(rating = com.flashcardsopensourceapp.data.local.model.review.ReviewRating.GOOD, reactionPlayed = reactionPlayed) },
-                onRateEasy = { reactionPlayed -> reviewViewModel.rateCard(rating = com.flashcardsopensourceapp.data.local.model.review.ReviewRating.EASY, reactionPlayed = reactionPlayed) },
-                onDismissHardAnswerReminder = reviewViewModel::dismissHardAnswerReminder,
-                onDismissErrorMessage = reviewViewModel::dismissErrorMessage,
-                notificationPermissionPromptContinueAction = notificationPermissionPromptContinueAction,
-                onDismissNotificationPermissionPrompt = reviewViewModel::dismissNotificationPermissionPrompt,
-                onContinueNotificationPermissionPrompt = {
-                    reviewViewModel.continueNotificationPermissionPrompt()
-                    when (notificationPermissionPromptContinueAction) {
-                        NotificationPermissionPromptContinueAction.REQUEST_PERMISSION -> {
-                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                                throw IllegalStateException(
-                                    "The notifications permission dialog requires API 33, but the device runs API ${Build.VERSION.SDK_INT}."
+                    },
+                    onOpenTagManagement = {
+                        appGraph.appHandoffCoordinator.requestLibraryNavigation(
+                            target = LibraryNavigationTarget.TAGS
+                        )
+                    },
+                    onCreateCard = {
+                        appGraph.analytics.track(
+                            event = AnalyticsEvent.CardCreateStarted(
+                                entryPoint = AnalyticsCardCreateEntryPoint.REVIEW,
+                                screen = AnalyticsSurface.REVIEW
+                            )
+                        )
+                        appGraph.appHandoffCoordinator.requestCardEditor(cardId = null)
+                    },
+                    onCreateCardWithAi = {
+                        appGraph.analytics.track(
+                            event = AnalyticsEvent.CardCreateStarted(
+                                entryPoint = AnalyticsCardCreateEntryPoint.AI,
+                                screen = AnalyticsSurface.REVIEW
+                            )
+                        )
+                        appGraph.appHandoffCoordinator.requestCreateCardPrefill()
+                        navigateToAiChat(navController = navController)
+                    },
+                    onBrowsePublicDecks = {
+                        appGraph.appHandoffCoordinator.requestLibraryNavigation(
+                            target = LibraryNavigationTarget.CATALOG
+                        )
+                    },
+                    onLoadManagedMediaFile = reviewViewModel::loadManagedMediaFile,
+                    onLoadManagedMediaDownloadUrl = reviewViewModel::loadManagedMediaDownloadUrl,
+                    onConsumeRelocationTarget = reviewViewModel::consumeReviewRelocationTarget,
+                    onRevealAnswer = reviewViewModel::revealAnswer,
+                    onRateAgain = { reactionPlayed -> reviewViewModel.rateCard(rating = com.flashcardsopensourceapp.data.local.model.review.ReviewRating.AGAIN, reactionPlayed = reactionPlayed) },
+                    onRateHard = { reactionPlayed -> reviewViewModel.rateCard(rating = com.flashcardsopensourceapp.data.local.model.review.ReviewRating.HARD, reactionPlayed = reactionPlayed) },
+                    onRateGood = { reactionPlayed -> reviewViewModel.rateCard(rating = com.flashcardsopensourceapp.data.local.model.review.ReviewRating.GOOD, reactionPlayed = reactionPlayed) },
+                    onRateEasy = { reactionPlayed -> reviewViewModel.rateCard(rating = com.flashcardsopensourceapp.data.local.model.review.ReviewRating.EASY, reactionPlayed = reactionPlayed) },
+                    onDismissHardAnswerReminder = reviewViewModel::dismissHardAnswerReminder,
+                    onDismissErrorMessage = reviewViewModel::dismissErrorMessage,
+                    notificationPermissionPromptContinueAction = notificationPermissionPromptContinueAction,
+                    onDismissNotificationPermissionPrompt = reviewViewModel::dismissNotificationPermissionPrompt,
+                    onContinueNotificationPermissionPrompt = {
+                        reviewViewModel.continueNotificationPermissionPrompt()
+                        when (notificationPermissionPromptContinueAction) {
+                            NotificationPermissionPromptContinueAction.REQUEST_PERMISSION -> {
+                                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                                    throw IllegalStateException(
+                                        "The notifications permission dialog requires API 33, but the device runs API ${Build.VERSION.SDK_INT}."
+                                    )
+                                }
+                                reviewViewModel.markSystemNotificationPermissionRequested()
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                            NotificationPermissionPromptContinueAction.OPEN_NOTIFICATION_SETTINGS -> {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                                 )
                             }
-                            reviewViewModel.markSystemNotificationPermissionRequested()
-                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }
-                        NotificationPermissionPromptContinueAction.OPEN_NOTIFICATION_SETTINGS -> {
-                            context.startActivity(
-                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                            )
-                        }
-                    }
-                },
-                onOpenLeaderboard = {
-                    appGraph.appHandoffCoordinator.requestProgressNavigation(
-                        target = ProgressNavigationTarget.LEADERBOARD
-                    )
-                    navigateToTopLevelDestination(
-                        navController = navController,
-                        destination = ProgressDestination
-                    )
-                },
-                onOpenProgress = {
-                    appGraph.appHandoffCoordinator.requestProgressNavigation(
-                        target = ProgressNavigationTarget.STREAK
-                    )
-                    navigateToTopLevelDestination(
-                        navController = navController,
-                        destination = ProgressDestination
-                    )
-                },
-                onScreenVisible = reviewViewModel::onScreenVisible,
-                onReviewSurfaceBusyChanged = { isBusy ->
-                    reviewViewModel.updateReviewSurfaceBusy(isBusy)
-                    appGraph.reviewPaywallScheduler.isReviewSurfaceBusy = isBusy
-                },
-                onFilterSheetVisibilityChanged = reviewViewModel::updateFilterSheetVisibility
-            )
+                    },
+                    onOpenLeaderboard = {
+                        appGraph.appHandoffCoordinator.requestProgressNavigation(
+                            target = ProgressNavigationTarget.LEADERBOARD
+                        )
+                        navigateToTopLevelDestination(
+                            navController = navController,
+                            destination = ProgressDestination
+                        )
+                    },
+                    onOpenProgress = {
+                        appGraph.appHandoffCoordinator.requestProgressNavigation(
+                            target = ProgressNavigationTarget.STREAK
+                        )
+                        navigateToTopLevelDestination(
+                            navController = navController,
+                            destination = ProgressDestination
+                        )
+                    },
+                    onScreenVisible = reviewViewModel::onScreenVisible,
+                    onReviewSurfaceBusyChanged = { isBusy ->
+                        reviewViewModel.updateReviewSurfaceBusy(isBusy)
+                        appGraph.reviewPaywallScheduler.isReviewSurfaceBusy = isBusy
+                    },
+                    onFilterSheetVisibilityChanged = reviewViewModel::updateFilterSheetVisibility
+                )
+            }
         }
 
         composable(route = ReviewPreviewDestination.route) { backStackEntry ->

@@ -1530,6 +1530,7 @@ const hrCatalog: TranslationCatalog = {
     targetMissing: "Odabrana kartica, špil ili oznaka više ne postoji.",
   },
   tagsScreen: {
+    newBadge: "Nova",
     counts: {
       total: "Ukupno: {{count}}",
     },

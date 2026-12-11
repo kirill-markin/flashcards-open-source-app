@@ -1520,6 +1520,7 @@ const isCatalog: TranslationCatalog = {
     targetMissing: "Valið spjald, stokkur eða merki er ekki lengur til.",
   },
   tagsScreen: {
+    newBadge: "Nýtt",
     counts: {
       total: "Alls: {{count}}",
     },

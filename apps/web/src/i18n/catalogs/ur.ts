@@ -1520,6 +1520,7 @@ const urCatalog: TranslationCatalog = {
     targetMissing: "منتخب کارڈ، ڈیک یا ٹیگ اب موجود نہیں ہے۔",
   },
   tagsScreen: {
+    newBadge: "نیا",
     counts: {
       total: "{{count}} کل",
     },

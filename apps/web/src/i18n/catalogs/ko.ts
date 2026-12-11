@@ -1520,6 +1520,7 @@ const koCatalog: TranslationCatalog = {
     targetMissing: "선택한 카드, 덱 또는 태그가 더 이상 존재하지 않습니다.",
   },
   tagsScreen: {
+    newBadge: "신규",
     counts: {
       total: "전체 {{count}}",
     },

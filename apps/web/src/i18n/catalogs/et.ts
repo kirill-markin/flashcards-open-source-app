@@ -1520,6 +1520,7 @@ const etCatalog: TranslationCatalog = {
     targetMissing: "Valitud kaarti, kaardipakki või silti pole enam olemas.",
   },
   tagsScreen: {
+    newBadge: "Uus",
     counts: {
       total: "Kokku: {{count}}",
     },

@@ -182,6 +182,10 @@ extension AIChatStore {
                 }
                 self.resetRunToolCallTracking()
                 self.transitionToStartingRun()
+                let tagBadgeContext = self.flashcardsStore.recentTagBadgeContext.flatMap { context in
+                    context.scope.workspaceId == session.workspaceId && context.scope.accountId == session.userId
+                        ? context : nil
+                }
                 try await self.runtime.run(
                     session: session,
                     sessionId: explicitSessionId,
@@ -190,7 +194,7 @@ extension AIChatStore {
                     outgoingContent: startRunContent,
                     historySelection: historySelection,
                     eventHandler: { [weak self] event in
-                        await self?.handleRuntimeEvent(event, conversationId: conversationId)
+                        await self?.handleRuntimeEvent(event, conversationId: conversationId, tagBadgeContext: tagBadgeContext)
                     }
                 )
                 if draft.origin != .aiImport || self.activeConversationId == conversationId {

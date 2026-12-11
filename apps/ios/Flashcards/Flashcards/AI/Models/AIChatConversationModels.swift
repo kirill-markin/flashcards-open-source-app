@@ -191,6 +191,7 @@ struct AIChatStartRunResponse: Hashable, Sendable {
     let chatConfig: AIChatServerConfig
     let activeRun: AIChatActiveRun?
     let deduplicated: Bool?
+    var acceptedRunId: String? = nil
     var customInstructions: AIChatCustomInstructionsReading? = nil
 
     var envelope: AIChatConversationEnvelope {

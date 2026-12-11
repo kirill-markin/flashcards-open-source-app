@@ -153,6 +153,7 @@ export type StartChatRunRequestBody = Readonly<{
 
 export type StartChatRunResponse = ChatSessionSnapshot & Readonly<{
   accepted: true;
+  acceptedRunId?: string;
   deduplicated?: boolean;
 }>;
 

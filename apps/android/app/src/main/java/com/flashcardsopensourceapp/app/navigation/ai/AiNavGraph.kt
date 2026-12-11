@@ -433,6 +433,7 @@ private fun sharedAiViewModel(
             aiChatRepository = appGraph.aiChatRepository,
             syncRepository = appGraph.syncRepository,
             autoSyncEventRepository = appGraph.autoSyncEventRepository,
+            recentTagBadges = appGraph.recentTagBadges,
             workspaceRepository = appGraph.workspaceRepository,
             cloudAccountRepository = appGraph.cloudAccountRepository,
             appVersion = appGraph.appPackageInfo.versionName,

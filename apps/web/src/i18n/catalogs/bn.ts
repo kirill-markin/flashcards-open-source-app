@@ -1520,6 +1520,7 @@ const bnCatalog: TranslationCatalog = {
     targetMissing: "নির্বাচিত কার্ড, ডেক বা ট্যাগটি আর নেই।",
   },
   tagsScreen: {
+    newBadge: "নতুন",
     counts: {
       total: "মোট {{count}}",
     },

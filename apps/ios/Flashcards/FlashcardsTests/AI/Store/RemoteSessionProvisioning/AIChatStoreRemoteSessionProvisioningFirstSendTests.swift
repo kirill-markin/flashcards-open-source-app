@@ -149,7 +149,8 @@ final class AIChatStoreRemoteSessionProvisioningFirstSendTests: XCTestCase {
                     userText: expectedDraft.inputText
                 )
             ),
-            conversationId: "conversation-1"
+            conversationId: "conversation-1",
+            tagBadgeContext: nil
         )
         await store.waitForPendingStatePersistence()
 

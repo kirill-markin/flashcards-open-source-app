@@ -396,7 +396,8 @@ final class AIChatStoreRunStartTests: XCTestCase {
                     deduplicated: nil
                 )
             ),
-            conversationId: "conversation-1"
+            conversationId: "conversation-1",
+            tagBadgeContext: nil
         )
         await store.waitForPendingStatePersistence()
 
@@ -489,7 +490,8 @@ final class AIChatStoreRunStartTests: XCTestCase {
                     userText: "Pending draft"
                 )
             ),
-            conversationId: "conversation-1"
+            conversationId: "conversation-1",
+            tagBadgeContext: nil
         )
         await releaseOlderSaveTask.value
 

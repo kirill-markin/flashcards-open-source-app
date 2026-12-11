@@ -1,5 +1,6 @@
 import { useId, type ReactElement } from "react";
 import { Link } from "react-router";
+import { useRecentTagBadges } from "../../../appData/context/recentTagBadges";
 import { AnchoredFloatingOverlay } from "../../../floating";
 import { useI18n } from "../../../i18n";
 import type { ReviewFilter } from "../../../types";
@@ -147,6 +148,7 @@ export function ReviewFilterMenu(props: ReviewFilterMenuProps): ReactElement {
     visibleReviewTagFilterMenuItems,
   } = props;
   const { t } = useI18n();
+  const recentTagKeys = useRecentTagBadges(isReviewFilterMenuOpen);
   const scopeTitleId = useId();
   const dueBadgeId = useId();
 
@@ -255,25 +257,36 @@ export function ReviewFilterMenu(props: ReviewFilterMenuProps): ReactElement {
           {visibleReviewDeckFilterMenuItems.length > 0 && visibleReviewTagFilterMenuItems.length > 0 ? (
             <div className="review-filter-menu-divider" aria-hidden="true" />
           ) : null}
-          {visibleReviewTagFilterMenuItems.map((tagItem) => (
-            <div
-              key={tagItem.key}
-              id={getReviewFilterOptionId(tagItem.key)}
-              className={reviewFilterChoiceClassName(tagItem, activeReviewFilterOptionKey)}
-              role="option"
-              aria-selected={tagItem.isSelected}
-              data-review-filter-key={tagItem.key}
-              onPointerDown={preventReviewFilterOptionPointerFocus}
-              onClick={() => handleReviewFilterSelect(tagItem.key, tagItem.reviewFilter)}
-            >
-              <span className="review-filter-menu-item-slot" aria-hidden="true">
-                <span className={`review-filter-menu-item-check${tagItem.isSelected ? " review-filter-menu-item-check-visible" : ""}`}>
-                  <ReviewFilterCheckIcon />
+          {visibleReviewTagFilterMenuItems.map((tagItem) => {
+            const optionId = getReviewFilterOptionId(tagItem.key);
+            const recentBadgeId = recentTagKeys.has(tagItem.key.slice("tag:".length))
+              ? `${reviewFilterListboxId}-recent-tag-badge-${encodeURIComponent(tagItem.key)}`
+              : undefined;
+            return (
+              <div
+                key={tagItem.key}
+                id={optionId}
+                className={reviewFilterChoiceClassName(tagItem, activeReviewFilterOptionKey)}
+                role="option"
+                aria-selected={tagItem.isSelected}
+                aria-label={tagItem.label}
+                aria-describedby={recentBadgeId}
+                data-review-filter-key={tagItem.key}
+                onPointerDown={preventReviewFilterOptionPointerFocus}
+                onClick={() => handleReviewFilterSelect(tagItem.key, tagItem.reviewFilter)}
+              >
+                <span className="review-filter-menu-item-slot" aria-hidden="true">
+                  <span className={`review-filter-menu-item-check${tagItem.isSelected ? " review-filter-menu-item-check-visible" : ""}`}>
+                    <ReviewFilterCheckIcon />
+                  </span>
                 </span>
-              </span>
-              <span className="review-filter-menu-item-label">{tagItem.label}</span>
-            </div>
-          ))}
+                <span className="review-filter-menu-item-label">{tagItem.label}</span>
+                {recentBadgeId === undefined ? null : (
+                  <span id={recentBadgeId} className="badge recent-tag-badge">{t("tagsScreen.newBadge")}</span>
+                )}
+              </div>
+            );
+          })}
         </div>
         {reviewFilterMenuItems.length > 0 && hasVisibleReviewFilterChoices ? (
           <div className="review-filter-menu-divider" aria-hidden="true" />

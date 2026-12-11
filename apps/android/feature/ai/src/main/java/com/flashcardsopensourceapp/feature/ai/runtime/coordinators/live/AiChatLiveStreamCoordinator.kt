@@ -418,6 +418,7 @@ internal class AiChatLiveStreamCoordinator(
             }
 
             is AiChatLiveEvent.AssistantToolCall -> {
+                context.observeTagBadgeToolResult(event = event)
                 context.runtimeStateMutable.update { state ->
                     state.copy(
                         persistedState = setPendingToolRunPostSync(
@@ -559,13 +560,17 @@ internal class AiChatLiveStreamCoordinator(
                         )
                     }
                     context.refreshAiUsage()
-                    context.triggerToolRunPostSyncIfNeeded(reason = "run_terminal_completed")
+                    context.triggerTerminalToolRunPostSyncIfNeeded(
+                        reason = "run_terminal_completed", sessionId = event.metadata.sessionId, runId = event.metadata.runId
+                    )
                 }
 
                 AiChatRunTerminalOutcome.STOPPED -> {
                     finalizeStoppedConversation()
                     context.refreshAiUsage()
-                    context.triggerToolRunPostSyncIfNeeded(reason = "run_terminal_stopped")
+                    context.triggerTerminalToolRunPostSyncIfNeeded(
+                        reason = "run_terminal_stopped", sessionId = event.metadata.sessionId, runId = event.metadata.runId
+                    )
                     return
                 }
 
@@ -593,7 +598,9 @@ internal class AiChatLiveStreamCoordinator(
                         )
                     }
                     context.refreshAiUsage()
-                    context.triggerToolRunPostSyncIfNeeded(reason = "run_terminal_error")
+                    context.triggerTerminalToolRunPostSyncIfNeeded(
+                        reason = "run_terminal_error", sessionId = event.metadata.sessionId, runId = event.metadata.runId
+                    )
                 }
             }
         }

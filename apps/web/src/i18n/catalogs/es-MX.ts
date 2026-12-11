@@ -1520,6 +1520,7 @@ const esMxCatalog: TranslationCatalog = {
     targetMissing: "La tarjeta, el mazo o la etiqueta seleccionada ya no existe.",
   },
   tagsScreen: {
+    newBadge: "Nueva",
     counts: {
       total: "{{count}} total",
     },
