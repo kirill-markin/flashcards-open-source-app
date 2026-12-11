@@ -302,20 +302,21 @@ export function createRunWebSearchTool(run: WebSearchRun): RunWebSearchTool {
     if (!imageSearch) return renderPageSearch(result, queryAdmission.rememberSource);
 
     const candidates = result.imageCandidates
-      .slice(0, Math.min(args.maxImages, remainingImages))
+      .slice(0, remainingImages)
       .map((candidate) => ({ candidate, source: describeSource(candidate.sourcePageUrl, candidate.title) }));
     const sources = takeRowsWithinBudget(candidates.map(({ source }) => source), IMAGE_LINKS_OUTPUT_BUDGET);
     const selectedSources = new Set(sources);
     const selected = candidates.filter(({ source }) => selectedSources.has(source));
-    attemptedImages += selected.length;
     const outcomes = await stageWebImages({
       candidates: selected.map(({ candidate }) => candidate),
+      maxStagedImages: args.maxImages,
       operationId,
       claim: run.claim,
       deadlineAtMs: run.deadlineAtMs,
       signal: run.signal ?? null,
       observationScope: run.observationScope,
     });
+    attemptedImages += outcomes.length;
     run.signal?.throwIfAborted();
     const images = outcomes.map((outcome, index) => ({
       source: selected[index].source,

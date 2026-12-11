@@ -53,7 +53,7 @@ export type OpenAIWebSearchResult = OpenAIWebSearchAccounting & Readonly<{
 
 export class OpenAIWebSearchResponseError extends Error {
   constructor(
-    public readonly code: "failed" | "incomplete" | "invalid_response" | "no_search",
+    public readonly code: "failed" | "incomplete" | "invalid_response" | "no_search" | "refused",
     message: string,
     public readonly accounting: OpenAIWebSearchAccounting,
     public readonly requestId: string | null,
@@ -136,6 +136,10 @@ function readSearchResult(
     const detail = reason === null ? "" : ` (${reason})`;
     throw new OpenAIWebSearchResponseError("incomplete", `OpenAI web search did not complete${detail}.`, accounting, requestId);
   }
+  const messages = output.filter((item) => item.type === "message" && item.role === "assistant");
+  if (messages.some((item) => readObjects(item.content).some((part) => part.type === "refusal"))) {
+    throw new OpenAIWebSearchResponseError("refused", "OpenAI declined the web search request.", accounting, requestId);
+  }
   if (completedCalls.length === 0) {
     throw new OpenAIWebSearchResponseError("no_search", "OpenAI returned without completing a web search call.", accounting, requestId);
   }
@@ -157,8 +161,8 @@ function readSearchResult(
     return source;
   };
 
-  for (const item of output) {
-    if (item.type !== "message" || item.role !== "assistant" || item.status !== "completed") continue;
+  for (const item of messages) {
+    if (item.status !== "completed") continue;
     for (const part of readObjects(item.content)) {
       if (part.type !== "output_text" || typeof part.text !== "string" || textParts.has(part.text)) continue;
       const separator = text === "" ? "" : "\n\n";

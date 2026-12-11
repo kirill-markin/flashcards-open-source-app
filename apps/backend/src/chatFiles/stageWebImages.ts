@@ -38,6 +38,7 @@ export type WebImageCandidate = Readonly<{
 
 export type StageWebImagesInput = Readonly<{
   candidates: ReadonlyArray<WebImageCandidate>;
+  maxStagedImages?: number;
   operationId: string;
   claim: ChatRunClaimFenceParams;
   deadlineAtMs: number;
@@ -228,8 +229,8 @@ function describeFailure(error: unknown, input: StageWebImagesInput): Readonly<{
 }
 
 /**
- * Returns outcomes in candidate order. A retry in the same run with the same operation ID and image
- * URL reuses the saved path while it exists.
+ * Returns outcomes for the candidates attempted in order. A retry in the same run with the same
+ * operation ID and image URL reuses the saved path while it exists.
  */
 export async function stageWebImages(input: StageWebImagesInput): Promise<ReadonlyArray<StageWebImageOutcome>> {
   if (input.operationId.trim() === "" || !Number.isSafeInteger(input.deadlineAtMs)) {
@@ -237,7 +238,10 @@ export async function stageWebImages(input: StageWebImagesInput): Promise<Readon
   }
   const outcomes: Array<StageWebImageOutcome> = [];
   const outcomesByImageUrl = new Map<string, StageWebImageOutcome>();
+  const maxStagedImages = input.maxStagedImages ?? input.candidates.length;
+  let stagedCount = 0;
   for (const [candidateIndex, candidate] of input.candidates.entries()) {
+    if (stagedCount >= maxStagedImages || input.signal?.aborted || Date.now() >= input.deadlineAtMs) break;
     const previous = outcomesByImageUrl.get(candidate.imageUrl);
     if (previous !== undefined) {
       outcomes.push({ ...previous, candidate });
@@ -266,6 +270,8 @@ export async function stageWebImages(input: StageWebImagesInput): Promise<Readon
     }
     outcomesByImageUrl.set(candidate.imageUrl, outcome);
     outcomes.push(outcome);
+    if (outcome.status === "staged") stagedCount += 1;
+    if (outcome.status === "failed" && outcome.reason === "inactive_claim") break;
   }
   return outcomes;
 }

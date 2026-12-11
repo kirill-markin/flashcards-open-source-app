@@ -18,6 +18,7 @@ const uuidPathToken = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu;
 const jwtPathToken = /^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/u;
 const base64PathToken = /^[A-Za-z0-9_-]{22,}$/u;
 const descriptivePathSlug = /^(?:[0-9]{4}[_-])?\p{Lu}?\p{Ll}{2,}(?:[_-]\p{Lu}?\p{Ll}{2,}){2,}$/u;
+const wikiTitleSlug = /^(?:[0-9]{4}[_-])?(?:\p{Lu}\p{Ll}*|\p{Ll}+)(?:[_-](?:\p{Lu}\p{Ll}*|\p{Ll}+)){2,}$/u;
 const publicFileExtension = /\.(?:html?|pdf|avif|bmp|gif|jpe?g|png|svg|tiff?|webp)$/iu;
 const dnsName = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$/u;
 const localDomain = /(?:^|\.)(?:localhost|localdomain|local|internal|test|invalid|example|home\.arpa|onion|lan|corp|intranet|alt)$/u;
@@ -27,11 +28,16 @@ function containsCredential(value: string): boolean {
   return credentialLiteral.test(value) || secretTextMaskPatterns.some(({ pattern }) => value.search(pattern) >= 0);
 }
 
-function isOpaquePathSegment(segment: string): boolean {
+function isSupportedWikiPage(host: string, path: string): boolean {
+  return (/^[a-z][a-z0-9-]*\.wikipedia\.org$/u.test(host) && /^\/wiki\/[^/:]+$/u.test(path))
+    || (host === "commons.wikimedia.org" && /^\/wiki\/File:[^/:]+$/u.test(path));
+}
+
+function isOpaquePathSegment(segment: string, descriptiveSlug: RegExp): boolean {
   const name = segment.replace(/^File:/u, "");
   const stem = name.replace(publicFileExtension, "");
   return uuidPathToken.test(stem) || jwtPathToken.test(name) || jwtPathToken.test(stem)
-    || (base64PathToken.test(stem) && !descriptivePathSlug.test(stem));
+    || (base64PathToken.test(stem) && !descriptiveSlug.test(stem));
 }
 
 function readPublicHttpsPage(value: string): Readonly<{ url: URL; host: string; path: string }> | null {
@@ -51,10 +57,11 @@ function readPublicHttpsPage(value: string): Readonly<{ url: URL; host: string; 
     if (error instanceof URIError) return null;
     throw error;
   }
+  const descriptiveSlug = isSupportedWikiPage(host, path) ? wikiTitleSlug : descriptivePathSlug;
   return /[\p{C}\\<>?@#%;=]/u.test(path)
     || containsCredential(path)
     || credentialRoute.test(path)
-    || path.split("/").some(isOpaquePathSegment)
+    || path.split("/").some((segment) => isOpaquePathSegment(segment, descriptiveSlug))
     ? null
     : { url, host, path };
 }
@@ -66,8 +73,7 @@ export function readPublicSearchPageUrl(value: string): string | null {
   // An exact open forwards the entire path to the provider. Only open routes known to serve public pages.
   const { host, path } = page;
   const isPublicPage = (host === "www.moma.org" && /^\/(?:collection\/works|artists)\/[0-9]+\/?$/u.test(path))
-    || (/^[a-z][a-z0-9-]*\.wikipedia\.org$/u.test(host) && /^\/wiki\/[^/:]+$/u.test(path))
-    || (host === "commons.wikimedia.org" && /^\/wiki\/File:[^/:]+$/u.test(path));
+    || isSupportedWikiPage(host, path);
   return isPublicPage ? page.url.href : null;
 }
 
