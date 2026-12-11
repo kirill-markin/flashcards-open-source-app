@@ -1,5 +1,6 @@
 import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { createHash } from "node:crypto";
+import { addAbortSignal, Readable } from "node:stream";
 import { HttpError } from "../../shared/errors";
 import type { MediaAssetObjectMetadata } from "../types";
 import { headMediaObjectWithFullObjectChecksum } from "./checksumHead";
@@ -215,6 +216,22 @@ export async function loadMediaAssetObjectBytesWithDependencies(
   input: LoadMediaAssetObjectBytesInput,
   dependencies: MediaAssetStorageDependencies,
 ): Promise<LoadedMediaAssetObjectBytes> {
+  return readMediaAssetObjectBytes(input, null, dependencies);
+}
+
+export async function loadMediaAssetObjectBytesWithAbortSignalAndDependencies(
+  input: LoadMediaAssetObjectBytesInput,
+  signal: AbortSignal,
+  dependencies: MediaAssetStorageDependencies,
+): Promise<LoadedMediaAssetObjectBytes> {
+  return readMediaAssetObjectBytes(input, signal, dependencies);
+}
+
+async function readMediaAssetObjectBytes(
+  input: LoadMediaAssetObjectBytesInput,
+  signal: AbortSignal | null,
+  dependencies: MediaAssetStorageDependencies,
+): Promise<LoadedMediaAssetObjectBytes> {
   assertMediaAssetObjectBytesLoadInput(input);
   if (input.sizeBytes !== null) {
     assertMediaAssetObjectBytesWithinLimit(input, input.sizeBytes);
@@ -229,35 +246,39 @@ export async function loadMediaAssetObjectBytesWithDependencies(
   };
 
   try {
-    const response = await runMediaAssetStorageOperationWithRetries(
-      context,
-      "get_object",
-      async () => dependencies.s3Client.send(new GetObjectCommand({
+    const getObject = () => dependencies.s3Client.send(
+      new GetObjectCommand({
         Bucket: config.bucketName,
         Key: input.storageKey,
-      })),
+      }),
+      signal === null ? {} : { abortSignal: signal },
     );
-
-    if (typeof response.ContentLength === "number") {
-      assertMediaAssetObjectBytesWithinLimit(input, response.ContentLength);
-    }
-
+    const response = signal === null
+      ? await runMediaAssetStorageOperationWithRetries(context, "get_object", getObject)
+      : await runMediaAssetStorageOperationWithRetriesAndAbortSignal(context, "get_object", signal, getObject);
     const body = response.Body;
-    if (isMediaAssetObjectBody(body) === false) {
+    if (!(body instanceof Readable)) {
       throw new Error(
         `S3 get_object did not return a readable body for workspaceId=${input.workspaceId} mediaAssetId=${input.mediaAssetId}.`,
       );
     }
-
     const hash = createHash("sha256");
     const chunks: Array<Uint8Array> = [];
     let sizeBytes = 0;
-    for await (const chunk of body) {
-      const bytes = toMediaAssetObjectBodyChunkBytes(chunk);
-      sizeBytes += bytes.byteLength;
-      assertMediaAssetObjectBytesWithinLimit(input, sizeBytes);
-      chunks.push(bytes);
-      hash.update(bytes);
+    try {
+      if (typeof response.ContentLength === "number") {
+        assertMediaAssetObjectBytesWithinLimit(input, response.ContentLength);
+      }
+      if (signal !== null) addAbortSignal(signal, body);
+      for await (const chunk of body as MediaAssetObjectBody) {
+        const bytes = toMediaAssetObjectBodyChunkBytes(chunk);
+        sizeBytes += bytes.byteLength;
+        assertMediaAssetObjectBytesWithinLimit(input, sizeBytes);
+        chunks.push(bytes);
+        hash.update(bytes);
+      }
+    } finally {
+      body.destroy();
     }
 
     const objectBytes: LoadedMediaAssetObjectBytes = {
@@ -270,6 +291,7 @@ export async function loadMediaAssetObjectBytesWithDependencies(
 
     return objectBytes;
   } catch (error) {
+    if (signal !== null) rethrowMediaAssetStorageAbortReason(signal);
     if (error instanceof HttpError) {
       throw error;
     }

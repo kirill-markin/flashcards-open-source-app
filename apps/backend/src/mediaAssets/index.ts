@@ -202,6 +202,8 @@ type DirectWriterApplyStatus =
   | DirectMediaBlobWriterAttemptFenceStatus
   | DirectMediaBlobWriterAttemptFinishStatus;
 
+export type DirectMediaAssetApplyHook = (executor: DatabaseExecutor, mediaAsset: MediaAsset) => Promise<void>;
+
 async function loadReplayedDirectMediaAssetInExecutor(
   executor: DatabaseExecutor,
   workspaceId: string,
@@ -247,6 +249,7 @@ export async function applyMediaAssetWithDirectWriterForWorkspace(
   input: CompleteMediaAssetUploadInput,
   writer: DirectMediaBlobWriterAttemptExactInput,
   operationDeadlineAt: string,
+  onApply?: DirectMediaAssetApplyHook,
 ): Promise<MediaAssetMutationResult> {
   if (workspaceId !== writer.workspaceId) {
     throw new MediaBlobWriterFenceError("direct_apply_scope");
@@ -307,6 +310,8 @@ export async function applyMediaAssetWithDirectWriterForWorkspace(
         );
       }
       if (finish !== "live_applied") throwDirectWriterAttemptStatus(finish);
+      // The upload receipt and the published asset must commit together.
+      await onApply?.(executor, result.mediaAsset);
       return { mediaAsset: result.mediaAsset, applied: true };
     },
   );

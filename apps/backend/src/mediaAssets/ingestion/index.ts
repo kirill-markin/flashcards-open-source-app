@@ -4,6 +4,7 @@ import {
   applyMediaAssetWithDirectWriterForWorkspace,
   loadReusableMediaBlobForWorkspace,
   replayDirectMediaAssetForWorkspace,
+  type DirectMediaAssetApplyHook,
 } from "..";
 import { DatabaseCommitOutcomeUnknownError } from "../../database/transient";
 import type { BackendObservationScope } from "../../observability/sentry/events";
@@ -37,7 +38,9 @@ import {
 } from "../types";
 import {
   normalizeImageBytesForCardUntilDeadline,
+  normalizeImageBytesForCardWithExpectedMimeType,
   type NormalizedImageBytes,
+  type SupportedImageIngestionMimeType,
 } from "./imageNormalization";
 import { assertMp3Audio } from "./mp3";
 import {
@@ -81,6 +84,7 @@ type DirectMediaAssetIngestionInput = Readonly<{
   workspaceId: string;
   metadata: MediaAssetIngestionMetadataInput;
   observationScope: BackendObservationScope;
+  onApply?: DirectMediaAssetApplyHook;
 }>;
 
 export type ImageMediaAssetIngestionInput = DirectMediaAssetIngestionInput & Readonly<{ imageBytes: Buffer }>;
@@ -720,6 +724,7 @@ async function ingestDirectMediaAsset(
           uploadInput,
           writer,
           deadline.operationDeadlineAt,
+          input.onApply,
         ),
         deadline.requestDeadlineAtMs,
         dependencies.nowFn,
@@ -793,6 +798,18 @@ export function ingestImageMediaAssetWithRequestDeadline(
   return ingestImageMediaAssetWithDependencies(input, requestDeadline, {
     ...directMediaAssetIngestionDependencies,
     normalizeImageBytesForCardFn: normalizeImageBytesForCardUntilDeadline,
+  });
+}
+
+export function ingestImageMediaAssetWithExpectedMimeType(
+  input: ImageMediaAssetIngestionInput,
+  expectedMimeType: SupportedImageIngestionMimeType,
+  requestDeadline: DirectImageIngestionRequestDeadline,
+): Promise<ImageMediaAssetIngestionResult> {
+  return ingestImageMediaAssetWithDependencies(input, requestDeadline, {
+    ...directMediaAssetIngestionDependencies,
+    normalizeImageBytesForCardFn: (bytes, deadlineAtMs, signal) =>
+      normalizeImageBytesForCardWithExpectedMimeType(bytes, expectedMimeType, deadlineAtMs, signal),
   });
 }
 

@@ -37,6 +37,7 @@ import { reconcileMultipartMediaAssetUploadWithDependencies } from "./multipart/
 import { postgresCompletedPartsManifestStore } from "./multipart/completedPartsManifest";
 import {
   assertMediaAssetObjectMatchesWithDependencies,
+  loadMediaAssetObjectBytesWithAbortSignalAndDependencies,
   loadMediaAssetObjectBytesWithDependencies,
   loadMediaAssetObjectMetadataWithDependencies,
 } from "./objects";
@@ -192,6 +193,16 @@ export async function loadMediaAssetObjectBytes(
   input: LoadMediaAssetObjectBytesInput,
 ): Promise<LoadedMediaAssetObjectBytes> {
   return loadMediaAssetObjectBytesWithDependencies(input, {
+    s3Client: getMediaAssetsS3Client(),
+    getMediaAssetsStorageConfigFn: getMediaAssetsStorageConfig,
+  });
+}
+
+export function loadMediaAssetObjectBytesWithAbortSignal(
+  input: LoadMediaAssetObjectBytesInput,
+  signal: AbortSignal,
+): Promise<LoadedMediaAssetObjectBytes> {
+  return loadMediaAssetObjectBytesWithAbortSignalAndDependencies(input, signal, {
     s3Client: getMediaAssetsS3Client(),
     getMediaAssetsStorageConfigFn: getMediaAssetsStorageConfig,
   });
