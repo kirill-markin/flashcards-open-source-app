@@ -534,6 +534,19 @@ export type ChatWarningEvent =
     message: string;
   }>)
   | (EventByAction<"chat_file_upload_orphaned", ChatFileUploadOrphanedDetails> & Readonly<{ message: string }>)
+  | EventByAction<"chat_web_image_download_retry", Readonly<{
+    imageHost: string;
+    reason: string;
+    errorMessage: string;
+  }>>
+  | EventByAction<"chat_web_image_staging_failed", Readonly<{
+    operationId: string;
+    candidateIndex: number;
+    imageHost: string | null;
+    reason: string;
+    errorClass: string;
+    errorMessage: string;
+  }>>
   | (EventByAction<"chat_file_cleanup_retry", ChatFileCleanupRetryDetails> & Readonly<{ message: string }>)
   | (EventByAction<"chat_sandbox_invoke_retried", ChatSandboxInvokeRetriedDetails> & Readonly<{ message: string }>)
   | (EventByAction<"chat_file_derivatives_prepared", ChatFileDerivativesPreparedDetails> & Readonly<{

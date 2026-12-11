@@ -7,6 +7,7 @@ import {
   maximumBashCommandSeconds,
   maximumChatFilePathBytes,
   maximumTransportedStreamChars,
+  maximumWorkFiles,
   type ChatSandboxBashRequest,
   type ChatSandboxBashResponse,
 } from "./contract";
@@ -22,8 +23,6 @@ const workMountPoint = "/work";
 const mebibyte = 1024 * 1024;
 /** Bytes `/work` may hold in memory during one call, which also bounds what one command saves. */
 const maximumWorkBytes = 512 * mebibyte;
-/** Every kept file costs one pre-signed URL in each later request, whose payload Lambda caps at 6 MB. */
-const maximumWorkFiles = 500;
 const commandTimeoutMs = maximumBashCommandSeconds * 1_000;
 
 /**
