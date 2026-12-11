@@ -1,6 +1,6 @@
 import { createBrowserUuidV4 } from "../../browserUuid";
-import { useEffect, useRef, useState, type ReactElement } from "react";
-import { useNavigate } from "react-router";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
+import { useLocation, useNavigate } from "react-router";
 import { ApiContractError, ApiError, confirmCatalogPackageInstall } from "../../api";
 import { reportCatalogInstallFailure, toCatalogInstallFailureReason, trackCatalogDeckInstallStarted } from "../../analytics";
 import { useAppData } from "../../appData";
@@ -25,10 +25,12 @@ export function CatalogImmediateStudy(props: Readonly<{
   const appData = useAppData();
   const currentAppData = useRef(appData);
   currentAppData.current = appData;
+  const mountedWorkspaceIdRef = useRef<string | null>(null);
   const onNotEligibleRef = useRef(props.onNotEligible);
   onNotEligibleRef.current = props.onNotEligible;
   const { indexedDbOpenRecoveryState, showTechnicalError } = useAppErrorDialog();
   const { t } = useI18n();
+  const { pathname } = useLocation();
   const navigate = useNavigate();
   const [retryRevision, setRetryRevision] = useState(0);
   const [phase, setPhase] = useState<"installing" | "syncing" | "error">("installing");
@@ -38,15 +40,23 @@ export function CatalogImmediateStudy(props: Readonly<{
     ? `${session.userId}:${activeWorkspace?.workspaceId ?? ""}:${cloudSettings.installationId}`
     : null;
 
+  useLayoutEffect(() => {
+    mountedWorkspaceIdRef.current = workspaceId;
+    return () => { mountedWorkspaceIdRef.current = null; };
+  }, [workspaceId]);
+
   useEffect(() => {
     if (identityKey === null || session === null || cloudSettings === null) return;
     let isCurrent = true;
     const userId = session.userId;
     const installationId = cloudSettings.installationId;
+    const isCurrentScope = (): boolean => isCurrent
+      && mountedWorkspaceIdRef.current === workspaceId
+      && window.location.pathname === pathname;
     const requireCurrentIdentity = (): void => {
       indexedDbOpenRecoveryState.throwIfFailed();
       const current = currentAppData.current;
-      if (!isCurrent || !current.isSessionVerified || current.session?.userId !== userId
+      if (!isCurrentScope() || !current.isSessionVerified || current.session?.userId !== userId
         || current.activeWorkspace?.workspaceId !== workspaceId
         || current.cloudSettings?.linkedWorkspaceId !== workspaceId
         || current.cloudSettings.linkedUserId !== userId
@@ -94,10 +104,13 @@ export function CatalogImmediateStudy(props: Readonly<{
           }
           requireCurrentIdentity();
           const requestAttempt = attempt;
-          const result = await confirmCatalogPackageInstall(workspaceId, catalogContext.packageVersionId, requestAttempt.options).catch((error: unknown) => {
+          const result = await confirmCatalogPackageInstall(
+            workspaceId, catalogContext.packageVersionId, requestAttempt.options,
+            { userId, beforeSend: async () => { requireCurrentIdentity(); } },
+          ).catch((error: unknown) => {
             if (error instanceof ApiError && error.code === "CATALOG_PACKAGE_INSTALL_ONBOARDING_NOT_ELIGIBLE") {
               discardRejectedCatalogImmediateAttempt(requestAttempt);
-              if (isCurrent) onNotEligibleRef.current();
+              if (isCurrentScope()) onNotEligibleRef.current();
               return null;
             }
             throw error;
@@ -143,7 +156,7 @@ export function CatalogImmediateStudy(props: Readonly<{
           navigate(buildWorkspaceRoute(workspaceId, reviewRoute), { replace: true });
         });
       } catch (error) {
-        if (!isCurrent) return;
+        if (!isCurrentScope()) return;
         reportCatalogInstallFailure(catalogContext.packageVersionId, didCommit ? "postinstall_sync" : "install", toCatalogInstallFailureReason(error));
         showTechnicalError(error, {
           feature: "settings", operation: "catalog_import", userId, workspaceId,
@@ -155,7 +168,7 @@ export function CatalogImmediateStudy(props: Readonly<{
       }
     })();
     return () => { isCurrent = false; };
-  }, [catalogContext.packageSlug, catalogContext.packageVersionId, identityKey, indexedDbOpenRecoveryState, navigate, retryRevision, showTechnicalError, t, workspaceId]);
+  }, [catalogContext.packageSlug, catalogContext.packageVersionId, identityKey, indexedDbOpenRecoveryState, navigate, pathname, retryRevision, showTechnicalError, t, workspaceId]);
 
   return <CatalogImportStatePanel
     testId={phase === "error" ? "catalog-immediate-error" : "catalog-immediate-loading"}

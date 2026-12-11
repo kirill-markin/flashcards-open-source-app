@@ -14,6 +14,7 @@ import type {
 import { parseContractResponse } from "../transport/response";
 import {
   allowAuthRecovery,
+  allowAuthRecoveryWithTransientNetworkRetry,
   requestJson,
   requestPublicJson,
 } from "../transport/transport";
@@ -52,6 +53,7 @@ export async function confirmCatalogPackageInstall(
   workspaceId: string,
   packageVersionId: string,
   options: CatalogPackageInstallConfirmOptions,
+  identity: Readonly<{ userId: string; beforeSend: () => Promise<void> }>,
 ): Promise<CatalogPackageInstallConfirmResponse> {
   const encodedWorkspaceId = encodePathSegment(workspaceId);
   const encodedPackageVersionId = encodePathSegment(packageVersionId);
@@ -60,7 +62,11 @@ export async function confirmCatalogPackageInstall(
     await requestJson(pathname, {
       method: "POST",
       body: JSON.stringify(options),
-    }, allowAuthRecovery),
+    }, {
+      ...allowAuthRecoveryWithTransientNetworkRetry,
+      expectedUserId: identity.userId,
+      beforeSend: identity.beforeSend,
+    }),
     `POST ${pathname}`,
     parseCatalogPackageInstallConfirmResponse,
   );
