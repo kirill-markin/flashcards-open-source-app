@@ -165,10 +165,9 @@ already runs." `COMMENT ON TABLE analytics.excluded_actors`, the copy now living
 and the privilege is what the later erasure step needs rather than a description of one that already
 runs. Until that step is written, a deleted account keeps whatever row here still names it."
 
-That step is written. `eraseAnalyticsExclusionsInExecutor`
-(`apps/backend/src/auth/accountDeletion.ts`) deletes every row whose `actor_id` matches one of the
-person-wide ids, folded to the normalization the column stores under, and its own comment records
-that migration's "does not exist yet" as superseded. It is exactly the caller the migration granted
+That step is written. [`eraseAnalyticsExclusionsInExecutor`](../../apps/backend/src/productAnalytics/accountDeletion.ts)
+deletes every row whose `actor_id` matches one of the person-wide ids, folded to the normalization
+the column stores under. It is exactly the caller the migration granted
 `DELETE` for and wrote `excluded_actors_restore_survives_live_account` around.
 
 The rest of that header still holds, and is what keeps the call safe: `DELETE` is granted for that
@@ -244,8 +243,8 @@ append-only and account deletion stays the erasure path." Each splits the same w
 about the switch is true. What they say about account deletion is not: nothing erases those events,
 and account deletion least of all.
 
-`anonymizeProductAnalyticsInExecutor` (`apps/backend/src/auth/accountDeletion.ts`) rewrites them in
-place. It deletes `analytics.installation_profiles` rows matched three ways: the person's own
+[`anonymizeProductAnalyticsInExecutor`](../../apps/backend/src/productAnalytics/accountDeletion.ts) rewrites
+them in place. It deletes `analytics.installation_profiles` rows matched three ways: the person's own
 `user_id`, every `(anonymous_id, platform)` pair their events carry, and every `anonymous_id` an
 `authenticated_client` link names, so a device they shared loses its profile in full, because its
 first country and sparse history may predate the latest owner. It then `UPDATE`s every
