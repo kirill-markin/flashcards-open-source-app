@@ -474,7 +474,6 @@ async function runLoopWithDeps(
     client,
     model: resolveChatModel(params.modelId),
     reasoningEffort: params.reasoningEffort,
-    turnInput: params.turnInput,
     claim: {
       userId: params.userId,
       workspaceId: params.workspaceId,

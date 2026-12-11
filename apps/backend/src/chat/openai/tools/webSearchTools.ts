@@ -13,15 +13,14 @@ import {
   readActiveChatRunClaimWithoutRowLocksWithExecutor,
   type ChatRunClaimFenceParams,
 } from "../../runs/claimFence";
-import type { ContentPart } from "../../types";
 import type { UserOpenAIApiKey } from "../../userOpenAIApiKey";
 import { buildOpenAISafetyIdentifier } from "../safetyIdentifier";
 import { OpenAIWebSearchResponseError, searchOpenAIWeb, type OpenAIWebSearchResult } from "../webSearch";
 import {
-  createPublicWebQueryAdmission,
   maskSearchResultLinks,
   MAX_PUBLIC_WEB_QUERY_CHARS,
   readPublicSearchPageUrl,
+  readPublicSearchQuery,
   readPublicSourceDisplayUrl,
 } from "./publicWebSearchInput";
 import { createToolErrorResult, createToolSuccessResult, MAX_TOOL_OUTPUT_CHARS } from "./toolResults";
@@ -42,14 +41,14 @@ const imageArguments = searchArguments.extend({
 });
 const publicQueryParameter = {
   type: "string",
-  description: "Use the single public topic or supported HTTPS page URL quoted by the user in a standalone lookup. For a lookup with other context, use the public topic or URL quoted after 🔎 on its own first line. After a search, use a verbatim phrase from a returned source title or source.url when source.lookupEligible is true. Exact URL lookups support MoMA collection and artist pages, Wikipedia articles, and Wikimedia Commons file pages. URLs must have no credentials, query string or fragment.",
+  description: "A focused query containing only public information, or one public HTTPS page URL without credentials, a query string, or a fragment.",
 };
 
 export const OPENAI_WEB_SEARCH_TOOLS: ReadonlyArray<OpenAI.Responses.FunctionTool> = [
   {
     type: "function",
     name: WEB_SEARCH_TOOL_NAME,
-    description: "Search the public web or read a supported public page. Returns findings, sources and evidence of which pages were opened.",
+    description: "Search the public web or read a public page. Returns findings, sources and evidence of which pages were opened.",
     strict: true,
     parameters: {
       type: "object",
@@ -91,7 +90,6 @@ type WebSearchRun = Readonly<{
   client: OpenAI;
   model: string;
   reasoningEffort: ChatRuntimeReasoningEffort;
-  turnInput: ReadonlyArray<ContentPart>;
   claim: ChatRunClaimFenceParams;
   aiConsentId: string | null;
   beforeSendingGuestInstructions: (() => Promise<void>) | undefined;
@@ -191,10 +189,7 @@ function describeSource(rawUrl: string, title: string | null): Readonly<{
   };
 }
 
-function renderPageSearch(
-  result: OpenAIWebSearchResult,
-  rememberSource: ReturnType<typeof createPublicWebQueryAdmission>["rememberSource"],
-): ExecutedChatToolCall {
+function renderPageSearch(result: OpenAIWebSearchResult): ExecutedChatToolCall {
   const sourcesByUrl = new Map(result.sources.map((source) => [source.url, source]));
   const opened = new Set(result.openedPageUrls);
   const urls = new Set([...opened, ...sourcesByUrl.keys()]);
@@ -206,7 +201,6 @@ function renderPageSearch(
   }));
   const text = maskSearchResultLinks(result.text);
   const sources = takeRowsWithinBudget(rows, MAX_TOOL_OUTPUT_CHARS - JSON.stringify(text).length - 512);
-  for (const source of sources) rememberSource(source.label, source.url);
   return toolSuccess(WEB_SEARCH_TOOL_NAME, {
     status: sources.length === 0 ? "empty" : sources.length < rows.length ? "partial" : result.status,
     text: sources.length === 0 ? "" : text,
@@ -215,7 +209,6 @@ function renderPageSearch(
 }
 
 export function createRunWebSearchTool(run: WebSearchRun): RunWebSearchTool {
-  const queryAdmission = createPublicWebQueryAdmission(run.turnInput);
   const safetyIdentifier = buildOpenAISafetyIdentifier(run.claim.userId);
   let providerSends = 0;
   let attemptedImages = 0;
@@ -242,9 +235,9 @@ export function createRunWebSearchTool(run: WebSearchRun): RunWebSearchTool {
     if (args === null) {
       return toolFailure(name, "invalid_arguments", "Provide a focused public query and follow the tool's argument schema.", null);
     }
-    const query = queryAdmission.resolve(args.query);
+    const query = readPublicSearchQuery(args.query);
     if (query === null) {
-      return toolFailure(name, "unverified_public_query", 'Use a single quoted public topic or supported page URL from the user, a phrase from a returned source title, or source.url when source.lookupEligible is true. If none is eligible, ask the user in their language to put 🔎 "public topic" or 🔎 "public page title" on its own first line.', null);
+      return toolFailure(name, "unverified_public_query", "Use a focused query containing only public information or a public HTTPS page URL without credentials, a query string, or a fragment.", null);
     }
     const imageSearch = name === WEB_IMAGE_TOOL_NAME;
     const remainingImages = MAX_IMAGE_ATTEMPTS_PER_RUN - attemptedImages;
@@ -299,7 +292,7 @@ export function createRunWebSearchTool(run: WebSearchRun): RunWebSearchTool {
     }
     await run.recordUsage(result.usage);
     run.signal?.throwIfAborted();
-    if (!imageSearch) return renderPageSearch(result, queryAdmission.rememberSource);
+    if (!imageSearch) return renderPageSearch(result);
 
     const candidates = result.imageCandidates
       .slice(0, remainingImages)
@@ -324,7 +317,6 @@ export function createRunWebSearchTool(run: WebSearchRun): RunWebSearchTool {
         ? { path: outcome.path }
         : { reason: outcome.reason, message: outcome.message.slice(0, 300) }),
     }));
-    for (const { source } of images) queryAdmission.rememberSource(source.label, source.url);
     const stagedCount = outcomes.filter((outcome) => outcome.status === "staged").length;
     const stopReason = outcomes.some((outcome) => outcome.status === "failed" && outcome.reason === "inactive_claim")
       ? "run_inactive" : Date.now() >= run.deadlineAtMs ? "deadline_reached" : null;
