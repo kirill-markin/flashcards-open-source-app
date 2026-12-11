@@ -12,6 +12,7 @@ import {
   resolveChatModel,
 } from "../client";
 import { prepareChatFileDerivatives, type ChatFileDerivativeIndex } from "../../../chatFiles";
+import { isChatSandboxAvailable } from "../../../chatSandbox/availability";
 import { ChatSandboxWorkerDeadlineError } from "../../../chatSandbox/client";
 import { isDatabaseDeadlineExpiry } from "../../../database";
 import { isContextLengthExceededError } from "../../runtime/providerErrors";
@@ -26,6 +27,7 @@ import {
   type StoredOpenAIReplayItem,
 } from "../replayItems";
 import { buildOpenAIChatTools } from "../tools/tools";
+import { createRunWebSearchTool } from "../tools/webSearchTools";
 import { CHAT_WORKER_PRE_TIMEOUT_BUFFER_MS } from "../../runtime/control";
 import { prepareChatFileDerivativesForDeployment } from "./standaloneDerivatives";
 import { resolveChatClientApp, type ChatClientApp } from "../../shared";
@@ -53,6 +55,7 @@ import {
   appendAiUsageEvent,
   toOpenAIResponsesUsageCounters,
 } from "../../../aiUsage";
+import type { OpenAIResponsesUsage } from "../../../aiUsage/openaiUsage";
 import type { EntitlementTier } from "../../../billing/tiers";
 import type { UserOpenAIApiKey } from "../../userOpenAIApiKey";
 import {
@@ -169,15 +172,12 @@ const DEFAULT_OPENAI_LOOP_DEPENDENCIES: OpenAILoopDependencies = {
 };
 
 /**
- * One usage fact per model call the provider answered, which is what the tool loop makes many of: a
- * single turn runs up to `CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS` tool-enabled calls, a summary call, and one
- * more call for every context overflow it retried. A call that threw has no response and therefore no
- * usage to append.
+ * The main model and web search share attribution because they use the same client and run.
  */
 async function recordModelCallUsage(
   params: StartOpenAILoopParams,
   dependencies: OpenAILoopDependencies,
-  modelCall: ModelCallResult,
+  usage: OpenAIResponsesUsage | null | undefined,
 ): Promise<void> {
   await dependencies.appendAiUsageEvent({
     userId: params.userId,
@@ -188,7 +188,7 @@ async function recordModelCallUsage(
     modelId: resolveChatModel(params.modelId),
     requestId: params.requestId,
     tierAtCall: params.tierAtCall,
-    counters: toOpenAIResponsesUsageCounters(modelCall.finalResponse.usage),
+    counters: toOpenAIResponsesUsageCounters(usage),
     imageCount: null,
     imageSize: null,
     imageQuality: null,
@@ -381,7 +381,7 @@ async function runModelCallWithOverflowRetry(
         : undefined,
       onTransportRetry: () => { retriedTransport = true; },
     });
-    await recordModelCallUsage(params, dependencies, modelCall);
+    await recordModelCallUsage(params, dependencies, modelCall.finalResponse.usage);
     return modelCall;
   };
 
@@ -469,13 +469,34 @@ async function runLoopWithDeps(
   const client = params.userOpenAIApiKey === null
     ? dependencies.getOpenAIClient()
     : dependencies.createUserOpenAIClient(params.userOpenAIApiKey);
+  const toolDeadlineAtMs = params.workerDeadlineAtMs - CHAT_WORKER_PRE_TIMEOUT_BUFFER_MS;
+  const runWebSearchTool = isChatSandboxAvailable() ? createRunWebSearchTool({
+    client,
+    model: resolveChatModel(params.modelId),
+    reasoningEffort: params.reasoningEffort,
+    turnInput: params.turnInput,
+    claim: {
+      userId: params.userId,
+      workspaceId: params.workspaceId,
+      sessionId: params.sessionId,
+      runId: params.runId,
+      claimToken: params.claimToken,
+    },
+    aiConsentId: params.aiConsentId ?? null,
+    beforeSendingGuestInstructions: params.guestInstructionsAuthorization?.beforeSend,
+    deadlineAtMs: toolDeadlineAtMs,
+    signal: params.signal,
+    observationScope: createChatLoopObservationScope(params),
+    userOpenAIApiKey: params.userOpenAIApiKey,
+    recordUsage: (usage) => recordModelCallUsage(params, dependencies, usage),
+  }) : undefined;
   // The attachment lines of the history name what was derived from each attachment.
   let fileDerivatives: ChatFileDerivativeIndex;
   try {
     fileDerivatives = await dependencies.prepareChatFileDerivatives(
       { userId: params.userId, workspaceId: params.workspaceId },
       params.sessionId,
-      params.workerDeadlineAtMs - CHAT_WORKER_PRE_TIMEOUT_BUFFER_MS,
+      toolDeadlineAtMs,
       params.signal ?? null,
       createChatLoopObservationScope(params),
     );
@@ -587,6 +608,7 @@ async function runLoopWithDeps(
         functionCalls: modelCall.functionCalls,
         toolStates: modelCall.toolStates,
         generatedImageOperationCount,
+        runWebSearchTool,
         requestId: params.requestId,
         runId: params.runId,
         sessionId: params.sessionId,

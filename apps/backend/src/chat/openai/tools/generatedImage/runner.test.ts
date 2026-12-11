@@ -237,7 +237,7 @@ test("generated image tool schema is strict and signed-in-only", () => {
     [
       "sql_query", "sql_execute", "list_workspaces", "get_guide",
       "next_review_card", "reveal_answer", "submit_review", "get_usage_limits",
-      "bash", "view_file",
+      "bash", "view_file", "search_web", "find_web_images",
     ],
   );
   assert.deepEqual(
@@ -245,7 +245,7 @@ test("generated image tool schema is strict and signed-in-only", () => {
     [
       "sql_query", "sql_execute", "list_workspaces", "get_guide",
       "next_review_card", "reveal_answer", "submit_review", "get_usage_limits",
-      "bash", "view_file", "add_generated_image_to_card",
+      "bash", "view_file", "search_web", "find_web_images", "add_generated_image_to_card",
     ],
   );
 });

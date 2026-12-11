@@ -16,6 +16,8 @@ export const maximumTransportedStreamChars = 64_000;
 export const maximumBashCommandSeconds = commandTimeoutSeconds;
 /** Keeps a path far below the btree row limit of the unique (session_id, path) index. */
 export const maximumChatFilePathBytes = 1_024;
+/** Every kept file costs one pre-signed URL in each later request, whose payload Lambda caps at 6 MiB. */
+export const maximumWorkFiles = 500;
 /** The files one ZIP extracts or the sheets one XLSX exports. */
 export const maximumDerivedFileCount = 2_000;
 /**
@@ -26,12 +28,11 @@ export const maximumDerivedFileCount = 2_000;
 export const sessionFileRequestBytes = 2_048;
 /**
  * What a chat's /files may add to every bash request, whose payload Lambda caps at 6 MiB. The rest is kept
- * for /work at its fullest (`maximumWorkFiles` = 500 files with `maximumChatFilePathBytes` paths), the
- * command's `writeSlotCount` = 100 PUT URLs, and 256 KiB for the command and the bridges. A ZIP of
- * `maximumDerivedFileCount` files with 60-byte paths takes 4.2 MB of the 4.29 MB.
+ * for a full /work, the command's `writeSlotCount` = 100 PUT URLs, and 256 KiB for the command and
+ * the bridges. A ZIP of `maximumDerivedFileCount` files with 60-byte paths takes 4.2 MB of the 4.29 MB.
  */
 export const maximumSessionFilesRequestBytes = 6 * 1024 * 1024
-  - 500 * (sessionFileRequestBytes + maximumChatFilePathBytes)
+  - maximumWorkFiles * (sessionFileRequestBytes + maximumChatFilePathBytes)
   - 100 * sessionFileRequestBytes
   - 256 * 1024;
 /** A one-page PDF, or an encrypted PDF shown whole, travels base64-encoded, which keeps it below Lambda's 6 MB response limit. */
