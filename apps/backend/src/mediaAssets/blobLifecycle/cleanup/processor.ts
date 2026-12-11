@@ -313,7 +313,7 @@ function resolveFailurePhase(
   currentPhase: MediaBlobCleanupFailurePhase,
 ): MediaBlobCleanupFailurePhase {
   if (isMediaBlobCleanupStorageError(error)) {
-    return error.operation;
+    return error.operation === "list_objects" ? "head_object" : error.operation;
   }
   return currentPhase;
 }
