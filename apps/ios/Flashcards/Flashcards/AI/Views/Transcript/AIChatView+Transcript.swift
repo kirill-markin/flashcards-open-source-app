@@ -32,6 +32,13 @@ extension AIChatView {
                     self.scrollToBottomIfNeeded(proxy: proxy, isAnimated: false)
                 }
                 .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    geometry.contentSize.height
+                } action: { previousHeight, height in
+                    guard height > previousHeight, self.hasActiveUserScrollGesture == false else { return }
+                    // Message updates can request a scroll before List has measured its growing rows.
+                    self.scrollToBottomIfNeeded(proxy: proxy, isAnimated: false)
+                }
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
                     geometry.contentOffset.y
                 } action: { _, _ in
                     // The place stays current while the reader scrolls, so switching sections mid-flick keeps it.
