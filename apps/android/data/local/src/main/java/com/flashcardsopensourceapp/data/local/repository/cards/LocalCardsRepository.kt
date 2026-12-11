@@ -33,6 +33,7 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.loa
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.requireCurrentWorkspace
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.runLocalOutboxMutationTransaction
 import com.flashcardsopensourceapp.data.local.review.RecentTagAdditions
+import com.flashcardsopensourceapp.data.local.review.RecentTagCardAddition
 import com.flashcardsopensourceapp.data.local.review.RecentTagBadgeStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -245,8 +246,7 @@ class LocalCardsRepository(
         val scope = recentTagBadges?.currentScope()?.takeIf { it.workspaceId == card.workspaceId } ?: return null
         return RecentTagAdditions(
             scope = scope,
-            confirmedAtMillis = savedAtMillis,
-            addedTagKeysByCardId = mapOf(card.cardId to tagKeys)
+            additionsByCardId = mapOf(card.cardId to RecentTagCardAddition(tagKeys, savedAtMillis))
         )
     }
 

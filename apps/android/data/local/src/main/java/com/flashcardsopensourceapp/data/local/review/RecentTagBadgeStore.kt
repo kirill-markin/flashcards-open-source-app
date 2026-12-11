@@ -3,6 +3,7 @@ package com.flashcardsopensourceapp.data.local.review
 import android.util.AtomicFile
 import android.util.Log
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
+import com.flashcardsopensourceapp.data.local.database.cards.CardDao
 import com.flashcardsopensourceapp.data.local.database.cards.TagDao
 import com.flashcardsopensourceapp.data.local.database.entities.TagEntity
 import com.flashcardsopensourceapp.data.local.model.cards.normalizeTagKey
@@ -19,12 +20,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 private const val recentTagLifetimeMillis = 10 * 60 * 1_000L
 private const val tagIdBatchSize = 500
@@ -32,6 +37,7 @@ private const val pendingBatchCapacity = 8
 // One SQL batch can change 100 cards per statement across up to 50 statements.
 private const val maximumCardsPerBatch = 5_000
 private const val maximumCardTagPairsPerBatch = 50_000
+private val chatInsertedCardIdPattern = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", RegexOption.IGNORE_CASE)
 private const val recentTagBadgeLogTag = "RecentTagBadgeStore"
 
 @Serializable
@@ -42,11 +48,16 @@ data class RecentTagBadgeScope(
     val userId: String?
 )
 
+data class RecentTagCardAddition(val tagKeys: Set<String>, val confirmedAtMillis: Long)
+
 data class RecentTagAdditions(
     val scope: RecentTagBadgeScope,
-    val confirmedAtMillis: Long,
-    val addedTagKeysByCardId: Map<String, Set<String>>
+    val additionsByCardId: Map<String, RecentTagCardAddition>
 )
+
+data class RecentTagBadgeToolResult(val output: String, val confirmedAtMillis: Long) {
+    fun isUnexpired(now: Long): Boolean = confirmedAtMillis + recentTagLifetimeMillis > now
+}
 
 @ConsistentCopyVisibility
 data class RecentTagBadgeSnapshot internal constructor(
@@ -65,8 +76,9 @@ private data class RecentTagDeadline(
 class RecentTagBadgeStore(
     cacheDirectory: File,
     private val tagDao: TagDao,
+    private val cardDao: CardDao,
     private val preferencesStore: CloudPreferencesStore,
-    appScope: CoroutineScope,
+    private val appScope: CoroutineScope,
     private val reportFailure: (Throwable) -> Unit
 ) {
     private val file = AtomicFile(File(cacheDirectory, "recent-tag-badges.json"))
@@ -130,7 +142,7 @@ class RecentTagBadgeStore(
         snapshot?.takeIf { it.scope?.workspaceId == workspaceId && it.scope == currentScope() }?.tagKeys.orEmpty()
 
     fun submitConfirmedAdditions(additions: RecentTagAdditions) {
-        val cardCount = additions.addedTagKeysByCardId.size
+        val cardCount = additions.additionsByCardId.size
         if (cardCount > maximumCardsPerBatch) {
             Log.w(
                 recentTagBadgeLogTag,
@@ -139,7 +151,7 @@ class RecentTagBadgeStore(
             return
         }
 
-        val pairCount = additions.addedTagKeysByCardId.values.sumOf { it.size.toLong() }
+        val pairCount = additions.additionsByCardId.values.sumOf { it.tagKeys.size.toLong() }
         if (pairCount == 0L) return
         if (pairCount > maximumCardTagPairsPerBatch) {
             Log.w(
@@ -159,19 +171,81 @@ class RecentTagBadgeStore(
         }
     }
 
-    private suspend fun recordConfirmedAdditions(additions: RecentTagAdditions) {
-        val expiresAt = additions.confirmedAtMillis + recentTagLifetimeMillis
-        if (additions.scope != currentScope() || expiresAt <= System.currentTimeMillis()) return
+    fun submitConfirmedChatInserts(
+        scope: RecentTagBadgeScope,
+        results: List<RecentTagBadgeToolResult>
+    ) {
+        if (scope != currentScope()) return
+        appScope.launch {
+            val now = System.currentTimeMillis()
+            if (scope != currentScope() || results.none { it.isUnexpired(now) }) return@launch
+            try {
+                recordChatInserts(scope = scope, results = results)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                reportFailure(error)
+            }
+        }
+    }
 
-        val freshKeys = loadFirstUseTagKeys(additions)
+    private suspend fun recordChatInserts(scope: RecentTagBadgeScope, results: List<RecentTagBadgeToolResult>) {
+        val confirmationByCardId = mutableMapOf<String, Long>()
+        for (result in results) {
+            val insertedIds = try {
+                confirmedChatInsertedCardIds(output = result.output, workspaceId = scope.workspaceId)
+            } catch (error: IllegalArgumentException) {
+                reportFailure(error)
+                continue
+            }
+            for (id in insertedIds) {
+                confirmationByCardId[id] = minOf(confirmationByCardId[id] ?: Long.MAX_VALUE, result.confirmedAtMillis)
+            }
+        }
+        if (confirmationByCardId.size > maximumCardsPerBatch) {
+            reportFailure(IllegalArgumentException("AI tag badge attribution exceeds $maximumCardsPerBatch cards."))
+            return
+        }
+        val additionsByCardId = buildMap {
+            for (ids in confirmationByCardId.keys.chunked(tagIdBatchSize)) {
+                if (scope != currentScope()) return
+                val cards = cardDao.observeCardsWithRelationsByWorkspaceAndIds(
+                    workspaceId = scope.workspaceId,
+                    cardIds = ids
+                ).first()
+                for ((card, tags) in cards) {
+                    if (card.deletedAtMillis != null || card.createdAtMillis != card.updatedAtMillis) continue
+                    val tagKeys = tags.filter { it.workspaceId == scope.workspaceId }
+                        .mapTo(mutableSetOf()) { normalizeTagKey(it.name) }
+                    val confirmedAtMillis = minOf(confirmationByCardId.getValue(card.cardId), card.createdAtMillis)
+                    put(card.cardId, RecentTagCardAddition(tagKeys, confirmedAtMillis))
+                }
+            }
+        }
+        if (scope == currentScope()) {
+            submitConfirmedAdditions(RecentTagAdditions(scope, additionsByCardId))
+        }
+    }
+
+    private suspend fun recordConfirmedAdditions(additions: RecentTagAdditions) {
+        val startedAt = System.currentTimeMillis()
+        if (additions.scope != currentScope() ||
+            additions.additionsByCardId.values.none { it.confirmedAtMillis + recentTagLifetimeMillis > startedAt }
+        ) return
+
+        val firstUseExpiries = loadFirstUseTagExpiries(additions)
         val now = System.currentTimeMillis()
-        if (additions.scope != currentScope() || expiresAt <= now) return
+        if (additions.scope != currentScope()) return
 
         val active = deadlines.value.filter { entry -> entry.expiresAtMillis > now }
         val alreadyMarked = active.filter { entry -> entry.scope == additions.scope }
             .mapTo(mutableSetOf(), RecentTagDeadline::tagKey)
-        val next = active + (freshKeys - alreadyMarked).map { tagKey ->
-            RecentTagDeadline(scope = additions.scope, tagKey = tagKey, expiresAtMillis = expiresAt)
+        val next = active + firstUseExpiries.mapNotNull { (tagKey, expiresAt) ->
+            if (expiresAt > now && tagKey !in alreadyMarked) {
+                RecentTagDeadline(scope = additions.scope, tagKey = tagKey, expiresAtMillis = expiresAt)
+            } else {
+                null
+            }
         }
         if (next != deadlines.value) {
             deadlines.value = next
@@ -179,20 +253,23 @@ class RecentTagBadgeStore(
         }
     }
 
-    private suspend fun loadFirstUseTagKeys(additions: RecentTagAdditions): Set<String> {
+    private suspend fun loadFirstUseTagExpiries(additions: RecentTagAdditions): Map<String, Long> {
         val attributedCardsByTag = mutableMapOf<String, MutableSet<String>>()
-        for ((cardId, tagKeys) in additions.addedTagKeysByCardId) {
-            for (tagKey in tagKeys) {
+        val expiryByTag = mutableMapOf<String, Long>()
+        for ((cardId, addition) in additions.additionsByCardId) {
+            val expiry = addition.confirmedAtMillis + recentTagLifetimeMillis
+            for (tagKey in addition.tagKeys) {
                 attributedCardsByTag.getOrPut(tagKey) { mutableSetOf() }.add(cardId)
+                expiryByTag[tagKey] = minOf(expiryByTag[tagKey] ?: Long.MAX_VALUE, expiry)
             }
         }
-        if (attributedCardsByTag.isEmpty()) return emptySet()
+        if (attributedCardsByTag.isEmpty()) return emptyMap()
 
         val workspaceId = additions.scope.workspaceId
         // SQLite's LOWER cannot match the Unicode and NFC rules used by normalizeTagKey.
         val tagIdsByKey = tagDao.loadTagsForWorkspace(workspaceId = workspaceId)
             .groupBy(keySelector = { tag -> normalizeTagKey(tag.name) }, valueTransform = TagEntity::tagId)
-        return attributedCardsByTag.keys.filterTo(mutableSetOf()) { tagKey ->
+        return expiryByTag.filterKeys { tagKey ->
             val attributedCards = attributedCardsByTag.getValue(tagKey)
             var hasAttributedMember = false
             for (tagIds in tagIdsByKey[tagKey].orEmpty().chunked(tagIdBatchSize)) {
@@ -201,7 +278,7 @@ class RecentTagBadgeStore(
                     tagIds = tagIds,
                     limit = attributedCards.size + 1
                 )
-                if (members.any { cardId -> cardId !in attributedCards }) return@filterTo false
+                if (members.any { cardId -> cardId !in attributedCards }) return@filterKeys false
                 hasAttributedMember = hasAttributedMember || members.isNotEmpty()
             }
             hasAttributedMember
@@ -254,3 +331,29 @@ private fun CloudSettings.recentTagBadgeScope(apiBaseUrl: String): RecentTagBadg
             userId = linkedUserId
         )
     }
+
+private fun confirmedChatInsertedCardIds(output: String, workspaceId: String): Set<String> {
+    if (output == "Interrupted before output was captured.") return emptySet()
+    val result = Json.parseToJsonElement(output) as? JsonObject ?: return emptySet()
+    if (result["ok"] != JsonPrimitive(true) || result["tool"] != JsonPrimitive("sql_execute")) return emptySet()
+    val payload = result["data"] as? JsonObject ?: return emptySet()
+    if (payload["workspaceId"] != JsonPrimitive(workspaceId) || payload["rowsOmitted"] == JsonPrimitive(true)) {
+        return emptySet()
+    }
+    val statements = if (payload["statementType"] == JsonPrimitive("batch")) {
+        (payload["statements"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+    } else {
+        listOf(payload)
+    }
+    return buildSet {
+        for (statement in statements) {
+            if (statement["statementType"] != JsonPrimitive("insert") || statement["resource"] != JsonPrimitive("cards") ||
+                statement["rowsOmitted"] == JsonPrimitive(true)
+            ) continue
+            for (row in (statement["rows"] as? JsonArray).orEmpty()) {
+                val cardId = ((row as? JsonObject)?.get("card_id") as? JsonPrimitive)?.takeIf { it.isString }?.content
+                if (cardId != null && chatInsertedCardIdPattern.matches(cardId)) add(cardId.lowercase())
+            }
+        }
+    }
+}

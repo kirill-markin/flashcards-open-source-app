@@ -1,3 +1,4 @@
+import type { ChatTagBadgeRun } from "../snapshotSync/toolCardAddition";
 import type { ChatFileUploadAccount } from "../../../api/endpoints/chatFileUploads";
 import type { Locale } from "../../../i18n/types";
 import type { AiUsageStatus, BrowserGuestAiRefusal, ChatConfig, ChatComposerSuggestion } from "../../../types";
@@ -44,7 +45,7 @@ export type UseChatSessionControllerParams = Readonly<{
   uploadAccount: ChatFileUploadAccount | null;
   isRemoteReady: boolean;
   uiLocale: Locale;
-  onToolRunPostSyncRequested: () => Promise<void>;
+  onToolRunPostSyncRequested: (badgeRuns: ReadonlyArray<ChatTagBadgeRun>) => Promise<void>;
   onPossibleCardAddition: () => void;
   uiMessages: ChatSessionControllerUiMessages;
 }>;

@@ -34,6 +34,7 @@ import com.flashcardsopensourceapp.data.local.model.ai.isSendableAiChatAttachmen
 import com.flashcardsopensourceapp.data.local.repository.AiChatPreparedRemoteSession
 import com.flashcardsopensourceapp.feature.ai.input.deleteAiChatAttachmentStagedFiles
 import com.flashcardsopensourceapp.feature.ai.input.isAiChatAttachmentStaged
+import com.flashcardsopensourceapp.data.local.review.RecentTagBadgeScope
 import com.flashcardsopensourceapp.feature.ai.runtime.AiChatRuntimeContext
 import com.flashcardsopensourceapp.feature.ai.runtime.aiChatBootstrapPageLimit
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiChatRuntimeState
@@ -276,6 +277,7 @@ internal class AiChatSendCoordinator(
                 }
                 didAppendOptimisticMessages = true
 
+                val tagBadgeScope = context.recentTagBadges?.currentScope()?.takeIf { it.workspaceId == workspaceId }
                 val response = context.aiChatRepository.startRun(
                     workspaceId = workspaceId,
                     state = nextPersistedState,
@@ -292,6 +294,7 @@ internal class AiChatSendCoordinator(
                 applyAcceptedRunResponse(
                     response = response,
                     targetSessionId = requestSessionId,
+                    tagBadgeScope = tagBadgeScope,
                     rollbackPersistedState = rollbackPersistedState,
                     draftState = durableDraftState
                 )
@@ -404,6 +407,13 @@ internal class AiChatSendCoordinator(
                     }
                     if (!response.stillRunning) {
                         liveStreamCoordinator.finalizeStoppedConversation()
+                        if (runId != null) {
+                            context.triggerTerminalToolRunPostSyncIfNeeded(
+                                reason = "stop_response_terminal", sessionId = sessionId, runId = runId
+                            )
+                        } else {
+                            context.triggerToolRunPostSyncIfNeeded(reason = "stop_response_terminal")
+                        }
                     } else {
                         context.runtimeStateMutable.update { state ->
                             state.copy(composerPhase = AiComposerPhase.STOPPING, activeAlert = null, errorMessage = "")
@@ -479,6 +489,7 @@ internal class AiChatSendCoordinator(
     private suspend fun applyAcceptedRunResponse(
         response: AiChatStartRunResponse,
         targetSessionId: String,
+        tagBadgeScope: RecentTagBadgeScope?,
         rollbackPersistedState: AiChatPersistedState,
         draftState: AiChatDraftState
     ) {
@@ -546,6 +557,7 @@ internal class AiChatSendCoordinator(
                 return
             }
         }
+        context.rememberAcceptedTagBadgeRun(response = response, scope = tagBadgeScope)
         if (response.activeRun != null &&
             context.runtimeStateMutable.value.conversationBootstrapState != AiConversationBootstrapState.UNAVAILABLE
         ) {

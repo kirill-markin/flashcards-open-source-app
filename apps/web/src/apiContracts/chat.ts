@@ -303,6 +303,7 @@ export function parseStartChatRunResponse(value: unknown, endpoint: string): Sta
     chatConfig: parseRequiredField(objectValue, "chatConfig", endpoint, "", parseChatConfig),
     activeRun: parseRequiredField(objectValue, "activeRun", endpoint, "", parseNullableChatActiveRun),
     customInstructions: parseOptionalCustomInstructions(objectValue, endpoint),
+    acceptedRunId: typeof objectValue.acceptedRunId === "string" ? objectValue.acceptedRunId : undefined,
     deduplicated: parseOptionalField(objectValue, "deduplicated", endpoint, "", parseBoolean),
   };
 }

@@ -229,6 +229,11 @@ vi.mock("../../../../appData", () => ({
   useAppData: useAppDataMock,
 }));
 
+vi.mock("../../../../appData/context/recentTagBadges", () => {
+  const recordRecentTagBadges = vi.fn();
+  return { useRecordRecentTagBadges: () => recordRecentTagBadges };
+});
+
 vi.mock("../../../layout/ChatLayoutContext", () => ({
   useChatLayout: useChatLayoutMock,
 }));

@@ -2,10 +2,16 @@ import SwiftUI
 
 // The membership query reserves two SQLite parameters for workspace and tag.
 let recentTagBadgeCardLimit: Int = 999 - 2
+let recentTagBadgeLifetimeMinutes: Int = 10
 
 enum RecentTagBadgeCandidate: Sendable {
     case createdCard
     case addedTagKeys(Set<String>)
+}
+
+struct ConfirmedRecentTagBadgeCandidate: Sendable {
+    let candidate: RecentTagBadgeCandidate
+    let confirmedAt: Date
 }
 
 struct RecentTagBadgeScope: Codable, Hashable, Sendable {
@@ -99,7 +105,7 @@ private actor RecentTagBadgeCache {
     }
 }
 
-private func reportRecentTagBadgeFailure(error: Error, workspaceId: String, accountId: String?, stage: String) {
+func reportRecentTagBadgeFailure(error: Error, workspaceId: String, accountId: String?, stage: String) {
     FlashcardsObservability.captureSilentFailure(
         error: error,
         scope: IOSObservationScope(
@@ -176,16 +182,17 @@ extension FlashcardsStore {
     // The caller must establish the additions and capture the initiating scope before post-action sync.
     func submitRecentTagBadgeCandidates(
         context: RecentTagBadgeContext,
-        confirmedAt: Date,
-        candidates: [String: RecentTagBadgeCandidate]
+        candidates: [String: ConfirmedRecentTagBadgeCandidate]
     ) {
-        let expiry = dateByAddingMinutes(date: confirmedAt, minutes: 10)
-        guard candidates.isEmpty == false, context == self.recentTagBadgeContext, expiry > Date() else {
+        let now = Date()
+        guard context == self.recentTagBadgeContext, candidates.values.contains(where: {
+            dateByAddingMinutes(date: $0.confirmedAt, minutes: recentTagBadgeLifetimeMinutes) > now
+        }) else {
             return
         }
         Task(priority: .utility) { [weak self] in
             do {
-                let firstUseKeys = try await Task.detached(priority: .utility) {
+                let firstUseConfirmations = try await Task.detached(priority: .utility) {
                     guard candidates.count <= recentTagBadgeCardLimit else {
                         throw LocalStoreError.validation(
                             "Recent tag badge attribution exceeds \(recentTagBadgeCardLimit) cards."
@@ -193,7 +200,7 @@ extension FlashcardsStore {
                     }
                     let core = try DatabaseCore(readOnlyDatabaseURL: context.databaseURL)
                     let keys = try core.inReadTransaction {
-                        try CardStore(core: core).loadFirstUseTagKeys(
+                        try CardStore(core: core).loadFirstUseTagConfirmations(
                             workspaceId: context.scope.workspaceId,
                             candidates: candidates
                         )
@@ -201,11 +208,13 @@ extension FlashcardsStore {
                     try core.close()
                     return keys
                 }.value
-                guard let self, self.recentTagBadgeContext == context,
-                      firstUseKeys.isEmpty == false, expiry > Date() else {
-                    return
+                guard let self, self.recentTagBadgeContext == context else { return }
+                let now = Date()
+                let expiries = firstUseConfirmations.compactMapValues { confirmedAt -> Date? in
+                    let expiry = dateByAddingMinutes(date: confirmedAt, minutes: recentTagBadgeLifetimeMinutes)
+                    return expiry > now ? expiry : nil
                 }
-                let expiries = Dictionary(uniqueKeysWithValues: firstUseKeys.map { ($0, expiry) })
+                guard !expiries.isEmpty else { return }
                 let snapshot = await RecentTagBadgeCache.shared.update(context: context, newExpiries: expiries)
                 self.publishRecentTagBadgeSnapshot(snapshot)
             } catch {

@@ -167,6 +167,7 @@ export function useChatSessionActions(
     loadOpenedConversation,
     markRunHadToolCallsFromSnapshot,
     reconcileTerminalSnapshot,
+    rememberInitiatingTagBadgeRun,
     resetSnapshotTracking,
     restoreToolRunPostSync,
     runtimeRefs,
@@ -1041,6 +1042,18 @@ export function useChatSessionActions(
 
     invalidatePendingSnapshotRequests();
 
+    if (response.deduplicated !== true && response.acceptedRunId !== undefined
+      && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(response.acceptedRunId)
+      && response.activeRun?.runId === response.acceptedRunId && uploadAccount !== null) {
+      rememberInitiatingTagBadgeRun({
+        account: uploadAccount,
+        workspaceId,
+        sessionId: response.sessionId,
+        runId: response.acceptedRunId,
+        outputs: new Map(),
+      });
+    }
+
     const isSessionBoundReplay = requiredSessionId !== null && response.deduplicated === true;
     // A fresh acceptance can already include tool calls. Compare it against local history
     // so older messages do not get mistaken for the new run.
@@ -1095,6 +1108,7 @@ export function useChatSessionActions(
     readHeldAiUsage,
     presentPremium,
     reconcileTerminalSnapshot,
+    rememberInitiatingTagBadgeRun,
     recoverFromSessionIdConflict,
     refreshAiUsageInBackground,
     replaceMessages,

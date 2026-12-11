@@ -631,6 +631,7 @@ class AppGraph(
     internal val recentTagBadges = RecentTagBadgeStore(
         cacheDirectory = applicationContext.cacheDir,
         tagDao = database.tagDao(),
+        cardDao = database.cardDao(),
         preferencesStore = cloudPreferencesStore,
         appScope = appScope,
         reportFailure = ::reportAppScopeException

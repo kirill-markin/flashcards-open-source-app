@@ -85,8 +85,9 @@ extension FlashcardsStore {
         }
         self.submitRecentTagBadgeCandidates(
             context: context,
-            confirmedAt: Date(),
-            candidates: [cardId: .addedTagKeys(addedTagKeys)]
+            candidates: [cardId: ConfirmedRecentTagBadgeCandidate(
+                candidate: .addedTagKeys(addedTagKeys), confirmedAt: Date()
+            )]
         )
     }
 

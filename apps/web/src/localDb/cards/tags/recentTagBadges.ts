@@ -2,7 +2,7 @@ import { normalizeTagKey } from "../../../appData/domain";
 import { closeDatabaseAfter, describeIndexedDbError, getFromStore, runReadwrite } from "../../core/database";
 import { runSyncCacheWrite, type SyncCacheOwner } from "../../sync/cloudSettings";
 
-const recentTagDurationMs = 10 * 60 * 1_000;
+export const recentTagDurationMs = 10 * 60 * 1_000;
 const tagLookupPageSize = 64;
 
 type TagIndexKey = [workspaceId: string, tag: string, cardId: string];
@@ -13,6 +13,7 @@ export type RecentTagBadgeScope = Readonly<{ userId: string; workspaceId: string
 export type CommittedTagChange = Readonly<{
   cardId: string;
   addedTagKeys: ReadonlyArray<string>;
+  confirmedAtMs?: number | undefined;
 }>;
 
 export type RecentTagBadgeBatch = RecentTagBadgeScope & Readonly<{
@@ -82,18 +83,21 @@ export async function loadRecentTagBadges(scope: RecentTagBadgeScope, signal: Ab
   });
 }
 
-async function findFirstUseTagKeys(
+async function findFirstUseTagExpiries(
   database: IDBDatabase,
   batch: RecentTagBadgeBatch,
   expiresAt: number,
   signal: AbortSignal,
-): Promise<ReadonlySet<string>> {
+): Promise<TagExpiries> {
   const attributedCardsByTag = new Map<string, Set<string>>();
-  for (const { cardId, addedTagKeys } of batch.cards) {
+  const expiryByTag = new Map<string, number>();
+  for (const { cardId, addedTagKeys, confirmedAtMs } of batch.cards) {
+    const cardExpiry = (confirmedAtMs ?? batch.confirmedAtMs) + recentTagDurationMs;
     for (const tagKey of addedTagKeys) {
       const cardIds = attributedCardsByTag.get(tagKey) ?? new Set<string>();
       cardIds.add(cardId);
       attributedCardsByTag.set(tagKey, cardIds);
+      expiryByTag.set(tagKey, Math.min(expiryByTag.get(tagKey) ?? Infinity, cardExpiry));
     }
   }
 
@@ -152,9 +156,11 @@ async function findFirstUseTagKeys(
     after = await scanPage(after);
     // Let queued writers and workspace invalidation messages run before taking another snapshot or publishing.
     await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
-    if (after === null) return shouldStopLookup() ? new Set() : seenOnAttributedCard;
+    if (after === null) {
+      return shouldStopLookup() ? new Map() : new Map([...expiryByTag].filter(([key]) => seenOnAttributedCard.has(key)));
+    }
   }
-  return new Set();
+  return new Map();
 }
 
 export async function storeRecentTagBadges(
@@ -166,8 +172,8 @@ export async function storeRecentTagBadges(
   if (signal.aborted || expiresAt <= Date.now()) return false;
 
   return closeDatabaseAfter(async (database) => {
-    const firstUseTagKeys = await findFirstUseTagKeys(database, batch, expiresAt, signal);
-    if (firstUseTagKeys.size === 0 || signal.aborted || expiresAt <= Date.now()) return false;
+    const firstUseExpiries = await findFirstUseTagExpiries(database, batch, expiresAt, signal);
+    if (firstUseExpiries.size === 0 || signal.aborted || expiresAt <= Date.now()) return false;
 
     const key = getRecentTagBadgeCacheKey(batch);
     let addedBadge = false;
@@ -179,9 +185,9 @@ export async function storeRecentTagBadges(
         const stored = readTagExpiries(record, key);
         const active = pruneTagExpiries(stored, now);
         const needsPruning = active.size !== stored.size;
-        for (const tagKey of firstUseTagKeys) {
-          if (active.has(tagKey) === false) {
-            active.set(tagKey, expiresAt);
+        for (const [tagKey, tagExpiry] of firstUseExpiries) {
+          if (tagExpiry > now && active.has(tagKey) === false) {
+            active.set(tagKey, tagExpiry);
             addedBadge = true;
           }
         }

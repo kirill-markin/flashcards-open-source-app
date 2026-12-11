@@ -55,6 +55,7 @@ export type ChatConversationEnvelope = Readonly<{
 
 export type ChatAcceptedConversationEnvelope = ChatConversationEnvelope & Readonly<{
   accepted: true;
+  acceptedRunId: string;
   deduplicated?: boolean;
 }>;
 

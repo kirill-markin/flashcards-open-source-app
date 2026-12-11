@@ -772,49 +772,61 @@ extension CardStore {
     }
 
     #if !os(watchOS)
-    func loadFirstUseTagKeys(
+    func loadFirstUseTagConfirmations(
         workspaceId: String,
-        candidates: [String: RecentTagBadgeCandidate]
-    ) throws -> Set<String> {
+        candidates: [String: ConfirmedRecentTagBadgeCandidate]
+    ) throws -> [String: Date] {
         let cardPlaceholders = candidates.keys.map { _ in "?" }.joined(separator: ", ")
         let attributedTags = try self.core.query(
             sql: """
-            SELECT card_id, tag
-            FROM card_tags
-            WHERE workspace_id = ? AND card_id IN (\(cardPlaceholders))
+            SELECT card_tags.card_id, card_tags.tag,
+                CASE WHEN cards.created_at = cards.client_updated_at THEN cards.created_at END
+            FROM card_tags JOIN cards
+                ON cards.workspace_id = card_tags.workspace_id AND cards.card_id = card_tags.card_id
+            WHERE card_tags.workspace_id = ? AND card_tags.card_id IN (\(cardPlaceholders))
+                AND cards.deleted_at IS NULL
             """,
             values: [.text(workspaceId)] + candidates.keys.map(SQLiteValue.text)
         ) { statement in
-            StoredCardTag(
+            (
                 cardId: DatabaseCore.columnText(statement: statement, index: 0),
-                tag: DatabaseCore.columnText(statement: statement, index: 1)
+                tag: DatabaseCore.columnText(statement: statement, index: 1),
+                creationSnapshotTimestamp: DatabaseCore.columnOptionalText(statement: statement, index: 2)
             )
         }
         var attributedCardIdsByTagKey: [String: Set<String>] = [:]
+        var firstUseConfirmations: [String: Date] = [:]
         for tag in attributedTags {
             let key = normalizeTagKey(tag: tag.tag)
             guard key.isEmpty == false, let candidate = candidates[tag.cardId] else {
                 continue
             }
-            switch candidate {
+            let confirmedAt: Date
+            switch candidate.candidate {
             case .createdCard:
-                break
+                // After a newer snapshot, the insert receipt can no longer identify these tags.
+                guard let timestamp = tag.creationSnapshotTimestamp else { continue }
+                guard let createdAt = parseIsoTimestamp(value: timestamp) else {
+                    throw LocalStoreError.database(
+                        "Invalid creation timestamp for chat-inserted card \(tag.cardId): \(timestamp)"
+                    )
+                }
+                confirmedAt = min(candidate.confirmedAt, createdAt)
             case .addedTagKeys(let keys):
                 guard keys.contains(key) else {
                     continue
                 }
+                confirmedAt = candidate.confirmedAt
             }
             attributedCardIdsByTagKey[key, default: []].insert(tag.cardId)
+            firstUseConfirmations[key] = min(firstUseConfirmations[key] ?? confirmedAt, confirmedAt)
         }
 
         // SQLite's NOCASE misses spellings that the app's Unicode normalization treats as equal.
-        var firstUseKeys = Set(attributedCardIdsByTagKey.keys)
-        guard firstUseKeys.isEmpty == false else {
-            return []
-        }
+        guard !firstUseConfirmations.isEmpty else { return [:] }
         for storedTag in try self.loadStoredTagNames(workspaceId: workspaceId) {
             let key = normalizeTagKey(tag: storedTag)
-            guard firstUseKeys.contains(key), let attributedCardIds = attributedCardIdsByTagKey[key] else {
+            guard firstUseConfirmations[key] != nil, let attributedCardIds = attributedCardIdsByTagKey[key] else {
                 continue
             }
             let attributedPlaceholders = attributedCardIds.map { _ in "?" }.joined(separator: ", ")
@@ -828,10 +840,10 @@ extension CardStore {
                 values: [.text(workspaceId), .text(storedTag)] + attributedCardIds.map(SQLiteValue.text)
             ) { _ in true }
             if otherCard.isEmpty == false {
-                firstUseKeys.remove(key)
+                firstUseConfirmations[key] = nil
             }
         }
-        return firstUseKeys
+        return firstUseConfirmations
     }
     #endif
 

@@ -466,6 +466,7 @@ data class AiChatAcceptedConversationEnvelope(
     val chatConfig: AiChatServerConfig,
     val activeRun: AiChatActiveRun?,
     val deduplicated: Boolean?,
+    val acceptedRunId: String?,
     val customInstructions: String?
 )
 
