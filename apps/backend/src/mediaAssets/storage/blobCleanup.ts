@@ -1,8 +1,10 @@
 import {
   DeleteObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   S3ServiceException,
 } from "@aws-sdk/client-s3";
+import { XMLParser } from "fast-xml-parser";
 import { setTimeout as wait } from "node:timers/promises";
 import { addBackendRuntimeBreadcrumb } from "../../observability/runtime";
 import { buildMediaBlobStorageKey } from "../storageKeys";
@@ -14,9 +16,25 @@ import { getS3ErrorStatusCode } from "./errors";
 
 const maximumAttemptCount = 3;
 const retryBaseDelayMs = 50;
+const cleanupListXmlParser = new XMLParser({
+  ignoreAttributes: false,
+  ignoreDeclaration: true,
+  ignorePiTags: true,
+  parseTagValue: false,
+  processEntities: false,
+  trimValues: false,
+});
+const emptyCleanupListFields: ReadonlySet<string> = new Set([
+  "Name",
+  "Prefix",
+  "MaxKeys",
+  "KeyCount",
+  "IsTruncated",
+]);
 
 export type PermanentMediaBlobDeleteOutcome = "deleted" | "not_found";
-type CleanupStorageOperation = "head_object" | "delete_object";
+type CleanupStorageReadOperation = "head_object" | "list_objects";
+type CleanupStorageOperation = CleanupStorageReadOperation | "delete_object";
 
 type S3ErrorFields = Readonly<{
   $retryable?: unknown;
@@ -133,16 +151,16 @@ function isMissingObjectError(error: unknown): boolean {
     );
 }
 
-function isTransientS3Error(error: unknown): boolean {
-  if (!isRecognizedS3Error(error)) return false;
-  const statusCode = getS3ErrorStatusCode(error);
+function isRetryableS3Status(statusCode: number | null): boolean {
+  return statusCode !== null
+    && ([408, 409, 425, 429].includes(statusCode) || statusCode >= 500);
+}
+
+function isTransientS3Error(error: unknown, statusCode: number | null): boolean {
   const fields = readS3ErrorFields(error);
   return fields?.$retryable !== undefined
     || isS3TransportError(error)
-    || (
-      statusCode !== null
-      && ([408, 409, 425, 429].includes(statusCode) || statusCode >= 500)
-    );
+    || isRetryableS3Status(statusCode);
 }
 
 function isConditionalDeleteConflict(error: unknown): boolean {
@@ -181,7 +199,10 @@ function assertExactETag(
 }
 
 function assertCleanupInput(input: DeletePermanentMediaBlobInput): void {
-  if (input.storageKey !== buildMediaBlobStorageKey(input.sha256)) {
+  if (
+    !/^[0-9a-f]{64}$/iu.test(input.sha256)
+    || input.storageKey !== buildMediaBlobStorageKey(input.sha256)
+  ) {
     throw new TypeError(
       "Permanent media-blob cleanup requires the exact content-addressed storage key.",
     );
@@ -241,49 +262,175 @@ async function waitBeforeRetry(
   );
 }
 
-async function loadObjectETag(
+async function runCleanupStorageReadWithRetries<Result>(
   input: DeletePermanentMediaBlobInput,
-  bucketName: string,
-  dependencies: MediaAssetStorageDependencies,
-): Promise<string | null> {
+  operation: CleanupStorageReadOperation,
+  run: () => Promise<Result>,
+): Promise<Result> {
   let lastError: unknown = null;
   for (let attempt = 1; attempt <= maximumAttemptCount; attempt += 1) {
     input.signal.throwIfAborted();
+    // Both reads use the database's pre-delete lease phase.
     await input.renewLease("head_object");
     input.signal.throwIfAborted();
     try {
-      const response = await dependencies.s3Client.send(
-        new HeadObjectCommand({
-          Bucket: bucketName,
-          Key: input.storageKey,
-        }),
-        { abortSignal: input.signal },
-      );
-      return assertExactETag(response.ETag, input.storageKey);
+      const result = await run();
+      input.signal.throwIfAborted();
+      return result;
     } catch (error) {
       input.signal.throwIfAborted();
-      if (isMissingObjectError(error)) return null;
-      if (error instanceof MediaBlobCleanupStorageTerminalError) throw error;
-      if (!isRecognizedS3Error(error)) throw error;
-      if (!isTransientS3Error(error)) {
+      const statusCode = getS3ErrorStatusCode(error);
+      // LIST can return a retryable HTTP response the SDK fails to deserialize.
+      if (!isRecognizedS3Error(error) && !(operation === "list_objects" && isRetryableS3Status(statusCode))) {
+        throw error;
+      }
+      if (isMissingObjectError(error) || !isTransientS3Error(error, statusCode)) {
         throw new MediaBlobCleanupStorageTerminalError(
-          "head_object",
-          getS3ErrorStatusCode(error),
+          operation,
+          statusCode,
           input.storageKey,
           error,
         );
       }
       lastError = error;
       if (attempt === maximumAttemptCount) break;
-      addRetryBreadcrumb(input, "head_object", attempt, error);
+      addRetryBreadcrumb(input, operation, attempt, error);
       await waitBeforeRetry(input, attempt);
     }
   }
   throw new MediaBlobCleanupStorageTransientError(
-    "head_object",
+    operation,
     getS3ErrorStatusCode(lastError),
     lastError,
   );
+}
+
+function assertCompleteListResponseXml(bytes: Uint8Array): void {
+  const xml = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  const document: Readonly<{
+    ListBucketResult?: Readonly<{
+      Name?: unknown;
+      Prefix?: unknown;
+      MaxKeys?: unknown;
+      KeyCount?: unknown;
+      IsTruncated?: unknown;
+    }>;
+  }> = cleanupListXmlParser.parse(xml, true);
+  const list = document.ListBucketResult;
+  if (
+    Object.keys(document).length !== 1
+    || typeof list?.Name !== "string"
+    || typeof list.Prefix !== "string"
+    || list.MaxKeys !== "1"
+    || (list.KeyCount !== "0" && list.KeyCount !== "1")
+    || (list.IsTruncated !== "true" && list.IsTruncated !== "false")
+    || (list.KeyCount === "0" && (
+      list.IsTruncated !== "false"
+      || Object.keys(list).some((key) => key !== "@_xmlns" && !emptyCleanupListFields.has(key))
+    ))
+    // The SDK can let XML attributes overwrite elements of the same name.
+    || Object.keys(list).some((key) => key.startsWith("@_") && !/^@_xmlns(?::|$)/u.test(key))
+  ) {
+    throw new TypeError("S3 ListObjectsV2 XML did not contain valid Name, Prefix, MaxKeys, KeyCount, and IsTruncated elements.");
+  }
+}
+
+async function isExactObjectAbsent(
+  input: DeletePermanentMediaBlobInput,
+  bucketName: string,
+  dependencies: MediaAssetStorageDependencies,
+): Promise<boolean> {
+  const command = new ListObjectsV2Command({ Bucket: bucketName, Prefix: input.storageKey, MaxKeys: 1 });
+  const validateListResponse: Parameters<typeof command.middlewareStack.add>[0] = (next) => async (args) => {
+    const result = await next(args);
+    const { response } = result;
+    if (
+      typeof response !== "object"
+      || response === null
+      || !("statusCode" in response)
+      || response.statusCode !== 200
+      || !("body" in response)
+    ) {
+      return result;
+    }
+
+    const body = response.body ?? new Uint8Array();
+    const bytes = body instanceof Uint8Array
+      ? body
+      : await dependencies.s3Client.config.streamCollector(body);
+    try {
+      assertCompleteListResponseXml(bytes);
+    } catch (error) {
+      throw new MediaBlobCleanupStorageTerminalError("list_objects", response.statusCode, input.storageKey, error);
+    }
+    response.body = bytes;
+    return result;
+  };
+  command.middlewareStack.addRelativeTo(validateListResponse, {
+    name: "validateCleanupListResponseXml",
+    // Let the SDK classify embedded errors before inspecting successful XML.
+    relation: "before",
+    toMiddleware: "throw200ExceptionsMiddleware",
+  });
+  const listed = await runCleanupStorageReadWithRetries(input, "list_objects", () =>
+    dependencies.s3Client.send(command, { abortSignal: input.signal }),
+  );
+  const { Contents: contents = [], IsTruncated: truncated, NextContinuationToken: nextToken } = listed;
+  const statusCode = getS3ErrorStatusCode(listed);
+  if (
+    statusCode === 200
+    && listed.Name === bucketName
+    && listed.Prefix === input.storageKey
+    && listed.MaxKeys === 1
+    && listed.Delimiter === undefined
+    && listed.ContinuationToken === undefined
+    && listed.StartAfter === undefined
+    && (listed.CommonPrefixes?.length ?? 0) === 0
+    && (
+      (truncated === false && nextToken === undefined)
+      || (truncated === true && typeof nextToken === "string" && nextToken.length > 0)
+    )
+  ) {
+    if (listed.KeyCount === 0 && contents.length === 0 && truncated === false) return true;
+    if (listed.KeyCount === 1 && contents.length === 1 && contents[0]?.Key?.startsWith(input.storageKey)) {
+      return false;
+    }
+  }
+  throw new MediaBlobCleanupStorageTerminalError(
+    "list_objects",
+    statusCode,
+    input.storageKey,
+    new TypeError("S3 ListObjectsV2 did not confirm whether the exact cleanup key exists."),
+  );
+}
+
+async function loadObjectETag(
+  input: DeletePermanentMediaBlobInput,
+  bucketName: string,
+  dependencies: MediaAssetStorageDependencies,
+): Promise<string | null> {
+  try {
+    const response = await runCleanupStorageReadWithRetries(input, "head_object", () =>
+      dependencies.s3Client.send(
+        new HeadObjectCommand({ Bucket: bucketName, Key: input.storageKey }),
+        { abortSignal: input.signal },
+      ),
+    );
+    return assertExactETag(response.ETag, input.storageKey);
+  } catch (error) {
+    if (error instanceof MediaBlobCleanupStorageTerminalError) {
+      if (isMissingObjectError(error.cause)) return null;
+      // Prefix-scoped ListBucket access can leave HEAD returning 403 for a missing object.
+      if (
+        error.statusCode === 403
+        && dependencies.getMediaAssetsStorageConfigFn().profile === "aws"
+        && await isExactObjectAbsent(input, bucketName, dependencies)
+      ) {
+        return null;
+      }
+    }
+    throw error;
+  }
 }
 
 async function deleteExistingObject(

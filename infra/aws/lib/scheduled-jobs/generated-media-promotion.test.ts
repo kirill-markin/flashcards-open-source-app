@@ -78,6 +78,11 @@ test("shared worker has exact permanent-prefix access and no public route", () =
     3,
   );
   assert.doesNotMatch(scheduleSource, /arnForObjects\("media\/blobs\/\*"\)/u);
+  const listGrant = scheduleSource.match(/actions: \["s3:ListBucket"\],[\s\S]+?\n  \}\)\);/u)?.[0];
+  assert.ok(listGrant);
+  assert.match(listGrant, /resources: \[props\.mediaAssetsBucket\.bucketArn\]/u);
+  assert.ok(listGrant.includes('StringLike: { "s3:prefix": `media/blobs/sha256/??/??/${"?".repeat(64)}` }'));
+  assert.match(listGrant, /NumericEquals: \{ "s3:max-keys": 1 \}/u);
   assert.match(
     scheduleSource,
     /actions: \["s3:GetObject"\],[\s\S]{0,100}media\/uploads\/\*/u,
