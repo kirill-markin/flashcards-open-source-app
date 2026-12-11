@@ -534,6 +534,13 @@ export type ChatWarningEvent =
     message: string;
   }>)
   | (EventByAction<"chat_file_upload_orphaned", ChatFileUploadOrphanedDetails> & Readonly<{ message: string }>)
+  | EventByAction<"chat_web_search_failed", Readonly<{
+    tool: string;
+    providerStatus: number | null;
+    providerErrorCode: string | null;
+    providerErrorType: string | null;
+    providerRequestId: string | null;
+  }>>
   | EventByAction<"chat_web_image_download_retry", Readonly<{
     imageHost: string;
     reason: string;

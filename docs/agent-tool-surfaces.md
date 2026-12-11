@@ -49,8 +49,7 @@ on MCP, [`tools.ts`](../apps/backend/src/chat/openai/tools/tools.ts) and
 [`toolResults.ts`](../apps/backend/src/chat/openai/tools/toolResults.ts) on the
 chat.
 
-The chat also sends three tools that are not registry specs, so no other
-surface has them:
+The chat also sends tools outside the shared registry:
 
 - `bash` and `view_file`: [`bashToolContract.ts`](../apps/backend/src/chat/openai/tools/bashToolContract.ts)
   and [`viewFileToolContract.ts`](../apps/backend/src/chat/openai/tools/viewFileToolContract.ts)
@@ -66,6 +65,10 @@ surface has them:
   Image generation is chat-only by decision; extending it to MCP and REST is the
   planned TODO at `generateRunlessCardImage` in
   [`cardImages/operation.ts`](../apps/backend/src/chat/cardImages/operation.ts).
+- [Public web search and image staging](../apps/backend/src/chat/openai/tools/webSearchTools.ts)
+  use the hosted chat's OpenAI client and sandbox work files. Topic searches can
+  cover the public web. Exact URL lookups use
+  [recognized public page routes](../apps/backend/src/chat/openai/tools/publicWebSearchInput.ts).
 
 Two things a spec cannot pin differ by surface: the workspace an omitted
 `workspaceId` falls back to, and the sync replica a review dedupes within. On

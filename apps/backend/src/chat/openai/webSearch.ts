@@ -15,6 +15,7 @@ export type OpenAIWebSearchParams = Readonly<{
   client: OpenAI;
   model: string;
   reasoningEffort: ChatRuntimeReasoningEffort;
+  safetyIdentifier: string;
   mode: "text" | "image";
   publicQuery: string;
   maxToolCalls: number;
@@ -231,6 +232,7 @@ export async function searchOpenAIWeb(params: OpenAIWebSearchParams): Promise<Op
     model: params.model,
     reasoning: { effort: params.reasoningEffort },
     store: false,
+    safety_identifier: params.safetyIdentifier,
     input: publicQuery,
     instructions: params.mode === "image"
       ? "Use web search to find existing images for this public query. Briefly summarize and cite useful supporting text sources."
