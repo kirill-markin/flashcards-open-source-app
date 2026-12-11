@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { Link } from "react-router";
 import { useAppData } from "../../../appData";
+import { useRecentTagBadges } from "../../../appData/context/recentTagBadges";
+import { normalizeTagKey } from "../../../appData/domain";
 import {
   markIndexedDbOpenRecoveryFailureAndCheckActive,
   useAppErrorDialog,
@@ -26,6 +28,7 @@ export function TagsScreen(): ReactElement {
   const [tagsSummary, setTagsSummary] = useState<WorkspaceTagsSummary>(emptyTagsSummary);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [errorMessage, setErrorMessage] = useState<string>("");
+  const recentTagKeys = useRecentTagBadges(!isLoading && errorMessage === "");
   const observationIdentityRef = useRef<Readonly<{
     userId: string | null;
     installationId: string | null;
@@ -178,7 +181,12 @@ export function TagsScreen(): ReactElement {
               to={workspacePath(buildLibraryTagDetailRoute(tagSummary.tag))}
             >
               <div className="tags-summary-card-head">
-                <strong className="panel-subtitle"><bdi>{tagSummary.tag}</bdi></strong>
+                <div className="tags-summary-card-title">
+                  <strong className="panel-subtitle"><bdi>{tagSummary.tag}</bdi></strong>
+                  {recentTagKeys.has(normalizeTagKey(tagSummary.tag)) ? (
+                    <span className="badge recent-tag-badge">{t("tagsScreen.newBadge")}</span>
+                  ) : null}
+                </div>
                 <span className="badge">{formatCount(tagSummary.cardsCount, messages.common.countLabels.card)}</span>
               </div>
             </Link>

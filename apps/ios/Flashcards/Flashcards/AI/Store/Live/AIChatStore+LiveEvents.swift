@@ -98,6 +98,13 @@ extension AIChatStore {
                 completedAt: message.completedAt
             )
             self.markRunHadToolCalls()
+            if toolCall.name == "sql_execute", toolCall.status == .completed, let output = toolCall.output,
+               self.recentTagBadgeRun?.runId == metadata.runId,
+               self.recentTagBadgeRun?.sessionId == metadata.sessionId,
+               self.recentTagBadgeRun?.context == self.flashcardsStore.recentTagBadgeContext,
+               self.recentTagBadgeRun?.outputs[toolCall.id] == nil {
+                self.recentTagBadgeRun?.outputs[toolCall.id] = (output, Date())
+            }
             logAIChatStoreEvent(
                 action: "ai_live_event_handle_applied",
                 metadata: self.metadataForAppliedStreamingEvent(
@@ -451,7 +458,7 @@ extension AIChatStore {
             if outcome != .resetRequired {
                 let identity = terminalAssistantItemId.map(AIChatToolRunPostSyncIdentity.assistantItem)
                     ?? .run(metadata.runId)
-                self.enqueueToolRunPostSyncAfterTerminal(identity: identity)
+                self.enqueueToolRunPostSyncAfterTerminal(identity: identity, terminalRunId: metadata.runId)
             }
             if shouldPersistCurrentState {
                 self.schedulePersistCurrentState()

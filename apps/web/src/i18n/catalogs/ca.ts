@@ -1520,6 +1520,7 @@ const caCatalog: TranslationCatalog = {
     targetMissing: "La targeta, la baralla o l’etiqueta seleccionada ja no existeix.",
   },
   tagsScreen: {
+    newBadge: "Nova",
     counts: {
       total: "{{count}} en total",
     },

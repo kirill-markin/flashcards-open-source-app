@@ -1520,6 +1520,7 @@ export const zhHansCatalog = {
     targetMissing: "所选的卡片、卡组或标签已不存在。",
   },
   tagsScreen: {
+    newBadge: "新",
     counts: {
       total: "共 {{count}} 条",
     },

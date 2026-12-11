@@ -1520,6 +1520,7 @@ const thCatalog: TranslationCatalog = {
     targetMissing: "ไม่พบการ์ด สำรับ หรือแท็กที่เลือกอีกต่อไป",
   },
   tagsScreen: {
+    newBadge: "ใหม่",
     counts: {
       total: "ทั้งหมด {{count}}",
     },

@@ -1520,6 +1520,7 @@ const zuCatalog: TranslationCatalog = {
     targetMissing: "Ikhadi, idekhi noma umaka okhethiwe awusekho.",
   },
   tagsScreen: {
+    newBadge: "Okusha",
     counts: {
       total: "Sekukonke: {{count}}",
     },

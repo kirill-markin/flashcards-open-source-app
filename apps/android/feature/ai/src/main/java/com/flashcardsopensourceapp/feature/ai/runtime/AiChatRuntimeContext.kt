@@ -11,6 +11,9 @@ import com.flashcardsopensourceapp.data.local.model.ai.AiChatAttachment
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatDraftState
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatPersistedState
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatResumeDiagnostics
+import com.flashcardsopensourceapp.data.local.model.ai.AiChatLiveEvent
+import com.flashcardsopensourceapp.data.local.model.ai.AiChatStartRunResponse
+import com.flashcardsopensourceapp.data.local.model.ai.AiChatToolCallStatus
 import com.flashcardsopensourceapp.data.local.model.ai.AiUsageStatus
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfiguration
@@ -18,6 +21,9 @@ import com.flashcardsopensourceapp.data.local.model.sync.SyncStatus
 import com.flashcardsopensourceapp.data.local.network.isLikelyTransientNetworkIoException
 import com.flashcardsopensourceapp.data.local.network.isRetryableHttpStatusCode
 import com.flashcardsopensourceapp.data.local.repository.AiChatRepository
+import com.flashcardsopensourceapp.data.local.review.RecentTagBadgeScope
+import com.flashcardsopensourceapp.data.local.review.RecentTagBadgeStore
+import com.flashcardsopensourceapp.data.local.review.RecentTagBadgeToolResult
 import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncEventRepository
 import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncRequest
 import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncSource
@@ -58,6 +64,7 @@ internal class AiChatRuntimeContext(
     val scope: CoroutineScope,
     val aiChatRepository: AiChatRepository,
     val autoSyncEventRepository: AutoSyncEventRepository,
+    val recentTagBadges: RecentTagBadgeStore?,
     appVersion: String,
     versionCode: Int,
     val textProvider: AiTextProvider,
@@ -82,6 +89,15 @@ internal class AiChatRuntimeContext(
     )
 
     private val unavailableSessionsByAccess = mutableMapOf<AiAccessContextRuntimeKey, Set<String>>()
+    private data class TagBadgeRun(
+        val sessionId: String,
+        val runId: String,
+        val scope: RecentTagBadgeScope,
+        val results: MutableMap<String, RecentTagBadgeToolResult>
+    )
+
+    private var recentTagBadgeRun: TagBadgeRun? = null
+    private val pendingTagBadgeRuns = mutableMapOf<String, TagBadgeRun>()
     private val toolRunPostSyncMutex = Mutex()
     private val persistedStateWriteMutex = Mutex()
     private val persistedStateWriteRequestVersion = AtomicLong(0L)
@@ -454,25 +470,76 @@ internal class AiChatRuntimeContext(
         }
     }
 
+    fun clearTagBadgeRuns() {
+        recentTagBadgeRun = null
+        pendingTagBadgeRuns.clear()
+    }
+
+    fun rememberAcceptedTagBadgeRun(response: AiChatStartRunResponse, scope: RecentTagBadgeScope?) {
+        recentTagBadgeRun = null
+        val runId = response.acceptedRunId ?: return
+        if (!response.accepted || response.deduplicated == true || response.activeRun?.runId != runId ||
+            !chatRunIdPattern.matches(runId) || scope == null || scope != recentTagBadges?.currentScope()
+        ) return
+        recentTagBadgeRun = TagBadgeRun(response.sessionId, runId, scope, mutableMapOf())
+    }
+
+    fun observeTagBadgeToolResult(event: AiChatLiveEvent.AssistantToolCall) {
+        val run = recentTagBadgeRun ?: return
+        if (run.runId != event.metadata.runId || run.sessionId != event.metadata.sessionId ||
+            run.scope != recentTagBadges?.currentScope()
+        ) return
+        val toolCall = event.toolCall
+        val output = toolCall.output ?: return
+        if (toolCall.name == "sql_execute" && toolCall.status == AiChatToolCallStatus.COMPLETED) {
+            run.results.putIfAbsent(toolCall.toolCallId, RecentTagBadgeToolResult(output, System.currentTimeMillis()))
+        }
+    }
+
+    suspend fun triggerTerminalToolRunPostSyncIfNeeded(reason: String, sessionId: String, runId: String) {
+        val current = runtimeStateMutable.value
+        if (current.persistedState.chatSessionId != sessionId) return
+        triggerToolRunPostSyncIfNeeded(reason = reason, terminalRunId = runId)
+    }
+
     suspend fun triggerToolRunPostSyncIfNeeded(reason: String) {
-        val origin = toolRunPostSyncMutex.withLock {
+        triggerToolRunPostSyncIfNeeded(reason = reason, terminalRunId = null)
+    }
+
+    private suspend fun triggerToolRunPostSyncIfNeeded(reason: String, terminalRunId: String?) {
+        val pendingSync = toolRunPostSyncMutex.withLock {
             val currentState = runtimeStateMutable.value
             if (currentState.persistedState.pendingToolRunPostSync.not()) {
                 return@withLock null
             }
+            val sessionId = currentState.persistedState.chatSessionId
+            val badgeScope = recentTagBadges?.currentScope()
+            val now = System.currentTimeMillis()
+            pendingTagBadgeRuns.values.removeAll { run ->
+                run.scope != badgeScope || run.results.values.none { it.isUnexpired(now) }
+            }
+            val run = recentTagBadgeRun
+            if (run != null && run.sessionId == sessionId &&
+                (run.runId == terminalRunId || (terminalRunId == null && currentState.activeRun == null))
+            ) {
+                recentTagBadgeRun = null
+                if (run.scope == badgeScope && run.results.values.any { it.isUnexpired(now) }) {
+                    pendingTagBadgeRuns[run.runId] = run
+                }
+            }
+
             if (isToolRunPostSyncInFlight) {
                 return@withLock null
             }
 
             isToolRunPostSyncInFlight = true
-            ToolRunPostSyncOrigin(
-                workspaceId = currentState.workspaceId,
-                sessionId = currentState.persistedState.chatSessionId
-            )
-        }
-        if (origin == null) {
-            return
-        }
+            val origin = ToolRunPostSyncOrigin(workspaceId = currentState.workspaceId, sessionId = sessionId)
+            val badges = pendingTagBadgeRuns.values.filter {
+                it.scope.workspaceId == origin.workspaceId && it.sessionId == origin.sessionId
+            }
+            origin to badges
+        } ?: return
+        val (origin, badgeRuns) = pendingSync
 
         val request = AutoSyncRequest(
             requestId = UUID.randomUUID().toString(),
@@ -486,6 +553,13 @@ internal class AiChatRuntimeContext(
             // AI tool-backed post-run sync goes through the normal auto-sync event pipeline so
             // review and other surfaces reconcile from the same completion signal.
             autoSyncEventRepository.runAutoSync(request = request)
+            toolRunPostSyncMutex.withLock {
+                for (run in badgeRuns) {
+                    if (pendingTagBadgeRuns.remove(run.runId, run)) {
+                        recentTagBadges?.submitConfirmedChatInserts(scope = run.scope, results = run.results.values.toList())
+                    }
+                }
+            }
             clearPendingToolRunPostSyncAfterSuccessfulAutoSync(
                 origin = origin,
                 reason = reason
@@ -514,6 +588,11 @@ internal class AiChatRuntimeContext(
     ) {
         toolRunPostSyncMutex.withLock {
             try {
+                val now = System.currentTimeMillis()
+                if (pendingTagBadgeRuns.values.any { run ->
+                    run.sessionId == origin.sessionId && run.scope.workspaceId == origin.workspaceId &&
+                        run.results.values.any { it.isUnexpired(now) }
+                }) return@withLock
                 val currentState = runtimeStateMutable.value
                 if (
                     currentState.workspaceId == origin.workspaceId
@@ -588,6 +667,8 @@ internal class AiChatRuntimeContext(
         }
     }
 }
+
+private val chatRunIdPattern = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", RegexOption.IGNORE_CASE)
 
 private fun isExpectedTransientToolRunPostSyncFailure(error: Throwable): Boolean {
     var currentError: Throwable? = error

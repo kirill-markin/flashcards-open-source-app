@@ -305,6 +305,7 @@ struct ReviewView: View {
                             reviewFilter: self.$reviewFilterEditSession.draft,
                             decks: store.decks,
                             tagSummaries: self.reviewTagSummaries,
+                            store: self.store,
                             onEditDecks: self.dismissReviewFilterPopoverAndOpenDecks,
                             onSingleChoice: self.dismissReviewFilterPopover
                         )
@@ -441,6 +442,7 @@ struct ReviewView: View {
                     ReviewFilterPopover(
                         reviewFilter: self.$reviewFilterEditSession.draft, decks: self.store.decks,
                         tagSummaries: self.reviewTagSummaries,
+                        store: self.store,
                         onEditDecks: self.dismissReviewFilterPopoverAndOpenDecks,
                         onSingleChoice: self.dismissReviewFilterPopover
                     )

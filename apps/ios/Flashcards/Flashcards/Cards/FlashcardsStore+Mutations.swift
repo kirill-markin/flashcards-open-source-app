@@ -56,6 +56,7 @@ extension FlashcardsStore {
             cardId: nil,
             mediaAssetIdsReadyForUpload: mediaAssetIdsReadyForUpload
         )
+        self.submitManualTagBadgeCandidates(cardId: card.cardId, addedTagKeys: Set(card.tags.map(normalizeTagKey)))
         self.reloadFirstCardAdditionOnboardingReportingFailure()
         Analytics.track(.manualCardSaved)
         try self.finishCardSave(card: card, isCreate: true, changesReviewEligibility: true)
@@ -65,16 +66,29 @@ extension FlashcardsStore {
     @discardableResult
     func editCard(cardId: String, patch: CardEditorPatch, mediaAssetIdsReadyForUpload: Set<String>) throws -> Card {
         let context = try self.requireLocalOutboxMutationContext()
-        let card = try context.database.editCard(
+        let (card, addedTagKeys) = try context.database.editCardWithTagAdditions(
             workspaceId: context.workspaceId,
             cardId: cardId,
             patch: patch,
             mediaAssetIdsReadyForUpload: mediaAssetIdsReadyForUpload
         )
+        self.submitManualTagBadgeCandidates(cardId: card.cardId, addedTagKeys: addedTagKeys)
         if patch.isEmpty == false {
             try self.finishCardSave(card: card, isCreate: false, changesReviewEligibility: patch.status != nil)
         }
         return card
+    }
+
+    private func submitManualTagBadgeCandidates(cardId: String, addedTagKeys: Set<String>) {
+        guard addedTagKeys.isEmpty == false, let context = self.recentTagBadgeContext else {
+            return
+        }
+        self.submitRecentTagBadgeCandidates(
+            context: context,
+            candidates: [cardId: ConfirmedRecentTagBadgeCandidate(
+                candidate: .addedTagKeys(addedTagKeys), confirmedAt: Date()
+            )]
+        )
     }
 
     private func finishCardSave(card: Card, isCreate: Bool, changesReviewEligibility: Bool) throws {

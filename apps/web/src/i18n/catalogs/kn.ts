@@ -1520,6 +1520,7 @@ const knCatalog: TranslationCatalog = {
     targetMissing: "ಆಯ್ಕೆಮಾಡಿದ ಕಾರ್ಡ್, ಡೆಕ್ ಅಥವಾ ಟ್ಯಾಗ್ ಇನ್ನು ಅಸ್ತಿತ್ವದಲ್ಲಿಲ್ಲ.",
   },
   tagsScreen: {
+    newBadge: "ಹೊಸ",
     counts: {
       total: "ಒಟ್ಟು {{count}}",
     },

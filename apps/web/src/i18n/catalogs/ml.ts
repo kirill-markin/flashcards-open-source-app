@@ -1520,6 +1520,7 @@ const mlCatalog: TranslationCatalog = {
     targetMissing: "തിരഞ്ഞെടുത്ത കാർഡ്, ഡെക്ക് അല്ലെങ്കിൽ ടാഗ് ഇനി നിലവിലില്ല.",
   },
   tagsScreen: {
+    newBadge: "പുതിയത്",
     counts: {
       total: "ആകെ {{count}}",
     },

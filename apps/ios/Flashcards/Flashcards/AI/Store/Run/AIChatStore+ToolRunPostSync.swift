@@ -1,8 +1,44 @@
 import Foundation
 
-struct AIChatToolRunPostSyncWork: Equatable, Sendable {
+struct AIChatToolRunPostSyncWork: Hashable, Sendable {
     let scope: AIChatSessionScope
     let identity: AIChatToolRunPostSyncIdentity?
+}
+
+struct AIChatTagBadgeRun: Sendable {
+    let runId: String
+    let sessionId: String
+    let context: RecentTagBadgeContext
+    var outputs: [String: (json: String, confirmedAt: Date)]
+
+    func hasUnexpiredOutputs(now: Date) -> Bool {
+        self.outputs.values.contains {
+            dateByAddingMinutes(date: $0.confirmedAt, minutes: recentTagBadgeLifetimeMinutes) > now
+        }
+    }
+}
+
+private struct AIChatTagBadgeInsertResult: Decodable {
+    struct Payload: Decodable {
+        struct Row: Decodable {
+            let cardId: String?
+
+            enum CodingKeys: String, CodingKey {
+                case cardId = "card_id"
+            }
+        }
+
+        let workspaceId: String?
+        let rowsOmitted: Bool?
+        let statementType: String?
+        let resource: String?
+        let rows: [Row]?
+        let statements: [Payload]?
+    }
+
+    let ok: Bool
+    let tool: String?
+    let data: Payload?
 }
 
 extension AIChatStore {
@@ -116,18 +152,32 @@ extension AIChatStore {
     }
 
     func syncLinkedDataAfterTerminalRunIfNeeded() {
-        self.enqueueToolRunPostSyncAfterTerminal(identity: nil)
+        guard self.activeRunId == nil else { return }
+        self.enqueueToolRunPostSyncAfterTerminal(identity: nil, terminalRunId: nil)
     }
 
     /// Enqueue only after a terminal event or a snapshot with no active run.
-    func enqueueToolRunPostSyncAfterTerminal(identity: AIChatToolRunPostSyncIdentity?) {
+    func enqueueToolRunPostSyncAfterTerminal(identity: AIChatToolRunPostSyncIdentity?, terminalRunId: String?) {
         guard self.isLiveReconciliationPending == false, self.hasPendingToolRunPostSync() else {
             return
         }
 
+        let scope = self.currentSessionScope()
+        let context = self.flashcardsStore.recentTagBadgeContext
+        let now = Date()
+        self.pendingTagBadgeRuns = self.pendingTagBadgeRuns.filter { _, run in
+            run.context == context && run.hasUnexpiredOutputs(now: now)
+        }
         self.pendingToolRunPostSyncIdentity = identity ?? self.pendingToolRunPostSyncIdentity
+        if let run = self.recentTagBadgeRun, run.sessionId == scope.sessionId,
+           run.context == context, terminalRunId == nil || terminalRunId == run.runId {
+            self.recentTagBadgeRun = nil
+            if run.hasUnexpiredOutputs(now: now), let work = self.currentToolRunPostSyncWork() {
+                self.pendingTagBadgeRuns[work] = run
+            }
+        }
         guard let work = self.currentToolRunPostSyncWork(),
-              work != self.activeToolRunPostSyncWork, self.queuedToolRunPostSync.contains(work) == false else {
+              work != self.activeToolRunPostSyncWork, !self.queuedToolRunPostSync.contains(work) else {
             return
         }
 
@@ -142,6 +192,7 @@ extension AIChatStore {
         guard self.queuedToolRunPostSync.isEmpty == false else { return }
 
         let work = self.queuedToolRunPostSync.removeFirst()
+        let pendingBadges = self.pendingTagBadgeRuns.filter { $0.key.scope == work.scope }
         self.activeToolRunPostSyncWork = work
         self.activeToolRunPostSyncTask = Task { @MainActor in
             defer {
@@ -166,6 +217,12 @@ extension AIChatStore {
                 try self.flashcardsStore.cloudRuntime.checkSyncGeneration(syncGeneration)
                 try self.flashcardsStore.cloudRuntime.checkCurrentLinkedSyncSession(linkedSession: linkedSession)
                 self.startApplyingLinkedSyncResult(syncResult: syncResult)
+                for (badgeWork, run) in pendingBadges where self.pendingTagBadgeRuns[badgeWork]?.runId == run.runId {
+                    self.pendingTagBadgeRuns[badgeWork] = nil
+                    if run.context == self.flashcardsStore.recentTagBadgeContext {
+                        self.recordRecentTagBadgesAfterSync(run: run)
+                    }
+                }
             } catch {
                 guard isRequestCancellationError(error: error) == false,
                       self.historyWorkspaceId() == work.scope.workspaceId else { return }
@@ -174,6 +231,44 @@ extension AIChatStore {
                 }
                 self.flashcardsStore.globalErrorMessage = Flashcards.errorMessage(error: error)
             }
+        }
+    }
+
+    private func recordRecentTagBadgesAfterSync(run: AIChatTagBadgeRun) {
+        guard run.hasUnexpiredOutputs(now: Date()) else { return }
+        let store = self.flashcardsStore
+        Task(priority: .utility) {
+            let candidates = await Task.detached(priority: .utility) {
+                var candidates: [String: ConfirmedRecentTagBadgeCandidate] = [:]
+                let decoder = JSONDecoder()
+                for output in run.outputs.values {
+                    if output.json == "Interrupted before output was captured." { continue }
+                    do {
+                        let data = Data(output.json.utf8)
+                        let result = try decoder.decode(AIChatTagBadgeInsertResult.self, from: data)
+                        guard result.ok, result.tool == "sql_execute",
+                              let payload = result.data, payload.workspaceId == run.context.scope.workspaceId,
+                              payload.rowsOmitted != true else { continue }
+                        let statements = payload.statementType == "batch" ? payload.statements ?? [] : [payload]
+                        for statement in statements where statement.statementType == "insert"
+                            && statement.resource == "cards" && statement.rowsOmitted != true {
+                            for row in statement.rows ?? [] {
+                                guard let cardId = row.cardId, UUID(uuidString: cardId) != nil else { continue }
+                                let key = cardId.lowercased()
+                                let confirmedAt = min(candidates[key]?.confirmedAt ?? output.confirmedAt, output.confirmedAt)
+                                candidates[key] = ConfirmedRecentTagBadgeCandidate(candidate: .createdCard, confirmedAt: confirmedAt)
+                            }
+                        }
+                    } catch {
+                        reportRecentTagBadgeFailure(
+                            error: error, workspaceId: run.context.scope.workspaceId,
+                            accountId: run.context.scope.accountId, stage: "decode_chat_insert_result"
+                        )
+                    }
+                }
+                return candidates
+            }.value
+            store.submitRecentTagBadgeCandidates(context: run.context, candidates: candidates)
         }
     }
 }

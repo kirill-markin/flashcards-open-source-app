@@ -1520,6 +1520,7 @@ const lvCatalog: TranslationCatalog = {
     targetMissing: "Atlasītā kartīte, kava vai birka vairs nepastāv.",
   },
   tagsScreen: {
+    newBadge: "Jauna",
     counts: {
       total: "Kopā: {{count}}",
     },

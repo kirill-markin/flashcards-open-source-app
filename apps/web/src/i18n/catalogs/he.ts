@@ -1520,6 +1520,7 @@ const heCatalog: TranslationCatalog = {
     targetMissing: "הכרטיס, החפיסה או התג שנבחרו כבר אינם קיימים.",
   },
   tagsScreen: {
+    newBadge: "חדשה",
     counts: {
       total: "{{count}} בסך הכול",
     },

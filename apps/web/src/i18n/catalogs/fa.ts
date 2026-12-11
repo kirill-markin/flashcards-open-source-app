@@ -1520,6 +1520,7 @@ const faCatalog: TranslationCatalog = {
     targetMissing: "کارت، دسته یا برچسب انتخاب‌شده دیگر وجود ندارد.",
   },
   tagsScreen: {
+    newBadge: "جدید",
     counts: {
       total: "{{count}} در کل",
     },

@@ -1520,6 +1520,7 @@ const paCatalog: TranslationCatalog = {
     targetMissing: "ਚੁਣਿਆ ਕਾਰਡ, ਡੈਕ ਜਾਂ ਟੈਗ ਹੁਣ ਮੌਜੂਦ ਨਹੀਂ ਹੈ।",
   },
   tagsScreen: {
+    newBadge: "ਨਵਾਂ",
     counts: {
       total: "ਕੁੱਲ {{count}}",
     },

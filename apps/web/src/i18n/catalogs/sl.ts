@@ -1540,6 +1540,7 @@ const slCatalog: TranslationCatalog = {
     targetMissing: "Izbrana kartica, komplet ali oznaka ne obstaja več.",
   },
   tagsScreen: {
+    newBadge: "Nova",
     counts: {
       total: "Skupaj: {{count}}",
     },

@@ -1530,6 +1530,7 @@ const ltCatalog: TranslationCatalog = {
     targetMissing: "Pasirinktos kortelės, rinkinio ar žymos nebėra.",
   },
   tagsScreen: {
+    newBadge: "Nauja",
     counts: {
       total: "Iš viso: {{count}}",
     },

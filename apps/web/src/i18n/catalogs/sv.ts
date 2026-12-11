@@ -1520,6 +1520,7 @@ const svCatalog: TranslationCatalog = {
     targetMissing: "Det valda kortet, kortleken eller taggen finns inte längre.",
   },
   tagsScreen: {
+    newBadge: "Ny",
     counts: {
       total: "{{count}} totalt",
     },

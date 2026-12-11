@@ -96,6 +96,7 @@ internal fun makeRuntimeContextWithObservability(
 ): AiChatRuntimeContext {
     return AiChatRuntimeContext(
         scope = scope,
+        recentTagBadges = null,
         aiChatRepository = repository,
         autoSyncEventRepository = autoSyncEventRepository,
         appVersion = testAppVersion,
@@ -132,6 +133,7 @@ internal fun makeRuntimeWithCloudState(
 ): AiChatRuntime {
     return AiChatRuntime(
         scope = scope,
+        recentTagBadges = null,
         aiChatRepository = repository,
         autoSyncEventRepository = autoSyncEventRepository,
         appVersion = testAppVersion,
@@ -154,6 +156,7 @@ internal fun makeRuntimeWithObservability(
 ): AiChatRuntime {
     return AiChatRuntime(
         scope = scope,
+        recentTagBadges = null,
         aiChatRepository = repository,
         autoSyncEventRepository = FakeAutoSyncEventRepository(),
         appVersion = testAppVersion,
@@ -298,6 +301,7 @@ internal fun makeAcceptedStartRunResponse(
         chatConfig = defaultAiChatServerConfig,
         activeRun = activeRun,
         deduplicated = false,
+        acceptedRunId = null,
         customInstructions = null
     )
 }
@@ -398,6 +402,7 @@ internal class FakeAiChatRepository : AiChatRepository {
         chatConfig = defaultAiChatServerConfig,
         activeRun = null,
         deduplicated = false,
+        acceptedRunId = null,
         customInstructions = null
     )
 

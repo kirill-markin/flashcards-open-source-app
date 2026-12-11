@@ -17,6 +17,7 @@ import com.flashcardsopensourceapp.data.local.model.cloud.canUseLocalPremiumFeat
 import com.flashcardsopensourceapp.data.local.model.sync.SyncStatus
 import com.flashcardsopensourceapp.data.local.model.cloud.makeOfficialCloudServiceConfiguration
 import com.flashcardsopensourceapp.data.local.repository.AiChatRepository
+import com.flashcardsopensourceapp.data.local.review.RecentTagBadgeStore
 import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncEventRepository
 import com.flashcardsopensourceapp.data.local.repository.CloudAccountRepository
 import com.flashcardsopensourceapp.data.local.repository.SyncRepository
@@ -47,6 +48,7 @@ class AiViewModel(
     private val aiChatRepository: AiChatRepository,
     private val syncRepository: SyncRepository,
     private val autoSyncEventRepository: AutoSyncEventRepository,
+    recentTagBadges: RecentTagBadgeStore,
     workspaceRepository: WorkspaceRepository,
     cloudAccountRepository: CloudAccountRepository,
     appVersion: String,
@@ -124,6 +126,7 @@ class AiViewModel(
         scope = viewModelScope,
         aiChatRepository = aiChatRepository,
         autoSyncEventRepository = autoSyncEventRepository,
+        recentTagBadges = recentTagBadges,
         appVersion = appVersion,
         versionCode = versionCode,
         textProvider = textProvider,
@@ -367,6 +370,7 @@ fun createAiViewModelFactory(
     aiChatRepository: AiChatRepository,
     syncRepository: SyncRepository,
     autoSyncEventRepository: AutoSyncEventRepository,
+    recentTagBadges: RecentTagBadgeStore,
     workspaceRepository: WorkspaceRepository,
     cloudAccountRepository: CloudAccountRepository,
     appVersion: String,
@@ -381,6 +385,7 @@ fun createAiViewModelFactory(
                 aiChatRepository = aiChatRepository,
                 syncRepository = syncRepository,
                 autoSyncEventRepository = autoSyncEventRepository,
+                recentTagBadges = recentTagBadges,
                 workspaceRepository = workspaceRepository,
                 cloudAccountRepository = cloudAccountRepository,
                 appVersion = appVersion,

@@ -19,6 +19,7 @@ import com.flashcardsopensourceapp.data.local.model.sync.SyncStatus
 import com.flashcardsopensourceapp.data.local.model.ai.effectiveAiChatServerConfig
 import com.flashcardsopensourceapp.data.local.model.ai.makeAiChatCardAttachment
 import com.flashcardsopensourceapp.data.local.repository.AiChatRepository
+import com.flashcardsopensourceapp.data.local.review.RecentTagBadgeStore
 import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncEventRepository
 import com.flashcardsopensourceapp.feature.ai.AiCardHandoffResult
 import com.flashcardsopensourceapp.feature.ai.AiEntryPrefill
@@ -73,6 +74,7 @@ internal class AiChatRuntime(
     scope: CoroutineScope,
     aiChatRepository: AiChatRepository,
     autoSyncEventRepository: AutoSyncEventRepository,
+    recentTagBadges: RecentTagBadgeStore?,
     appVersion: String,
     versionCode: Int,
     textProvider: AiTextProvider,
@@ -88,6 +90,7 @@ internal class AiChatRuntime(
         scope = scope,
         aiChatRepository = aiChatRepository,
         autoSyncEventRepository = autoSyncEventRepository,
+        recentTagBadges = recentTagBadges,
         appVersion = appVersion,
         versionCode = versionCode,
         textProvider = textProvider,

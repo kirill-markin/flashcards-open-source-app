@@ -1,7 +1,14 @@
-import { createContext, useCallback, useContext, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
 import { isBrowserGuestSessionVerified, readBrowserGuestVerificationGeneration, subscribeToBrowserGuestVerification } from "../../api/transport/transport";
 import type { ChatFileUploadAccount } from "../../api/endpoints/chatFileUploads";
 import { useAppData } from "../../appData";
+import { useRecordRecentTagBadges } from "../../appData/context/recentTagBadges";
+import { normalizeTagKey } from "../../appData/domain";
+import { loadCardsByIds } from "../../localDb/cards/cards";
+import type { CommittedTagChange } from "../../localDb/cards/tags/recentTagBadges";
+import { captureAppOperationError } from "../../observability/appOperationObservation";
+import { bindSessionIdentitySignal } from "../../api";
+import { hasUnexpiredChatTagBadgeOutputs, readConfirmedCardInserts, type ChatTagBadgeRun } from "./snapshotSync/toolCardAddition";
 import { isSyncFailurePresentedByCaller } from "../../appData/sync/observation/syncErrorObservation";
 import {
   markIndexedDbOpenRecoveryFailureAndCheckActive,
@@ -25,6 +32,77 @@ type Props = Readonly<{
 }>;
 
 const ChatSessionControllerContext = createContext<ChatSessionController | null>(null);
+const chatTagBadgeCardPageSize = 32;
+
+function scheduleTagBadges(
+  tagBadgeRun: ChatTagBadgeRun,
+  installationId: string,
+  lifetime: AbortSignal,
+  recordRecentTagBadges: ReturnType<typeof useRecordRecentTagBadges>,
+): void {
+  const binding = bindSessionIdentitySignal(lifetime);
+  const reportBadgeFailure = (error: unknown): void => {
+    if (binding.signal.aborted) return;
+    captureAppOperationError(error, {
+      feature: "settings",
+      operation: "tags_load",
+      userId: tagBadgeRun.account.userId,
+      workspaceId: tagBadgeRun.workspaceId,
+      installationId,
+      entityId: null,
+    });
+  };
+  void (async () => {
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+    if (binding.signal.aborted || !hasUnexpiredChatTagBadgeOutputs(tagBadgeRun)) return;
+    const confirmationByCardId = new Map<string, number>();
+    for (const output of tagBadgeRun.outputs.values()) {
+      try {
+        const ids = readConfirmedCardInserts(output.json, tagBadgeRun.workspaceId);
+        for (const cardId of ids) {
+          confirmationByCardId.set(cardId, Math.min(confirmationByCardId.get(cardId) ?? Infinity, output.confirmedAtMs));
+        }
+      } catch (error) {
+        reportBadgeFailure(error);
+      }
+    }
+    const cardIds = [...confirmationByCardId.keys()];
+    const additions: Array<CommittedTagChange> = [];
+    let latestConfirmationMs = -Infinity;
+    for (let offset = 0; offset < cardIds.length; offset += chatTagBadgeCardPageSize) {
+      // Give waiting saves, ratings, and session changes a task boundary between transactions.
+      if (offset > 0) {
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+      }
+      if (binding.signal.aborted || !hasUnexpiredChatTagBadgeOutputs(tagBadgeRun)) return;
+      const cards = await loadCardsByIds(
+        tagBadgeRun.workspaceId,
+        cardIds.slice(offset, offset + chatTagBadgeCardPageSize),
+      );
+      if (binding.signal.aborted) return;
+      for (const card of cards.values()) {
+        // Creation timestamps match until a newer card snapshot is applied.
+        const observedAtMs = confirmationByCardId.get(card.cardId);
+        if (observedAtMs === undefined || card.createdAt !== card.clientUpdatedAt) continue;
+        const createdAtMs = Date.parse(card.createdAt);
+        if (!Number.isFinite(createdAtMs)) {
+          reportBadgeFailure(new Error(`Invalid creation timestamp for chat-inserted card ${card.cardId}: ${card.createdAt}`));
+          continue;
+        }
+        const confirmedAtMs = Math.min(observedAtMs, createdAtMs);
+        latestConfirmationMs = Math.max(latestConfirmationMs, confirmedAtMs);
+        additions.push({ cardId: card.cardId, addedTagKeys: card.tags.map(normalizeTagKey), confirmedAtMs });
+      }
+    }
+    if (additions.length === 0 || binding.signal.aborted || !hasUnexpiredChatTagBadgeOutputs(tagBadgeRun)) return;
+    recordRecentTagBadges({
+      userId: tagBadgeRun.account.userId,
+      workspaceId: tagBadgeRun.workspaceId,
+      confirmedAtMs: latestConfirmationMs,
+      cards: additions,
+    });
+  })().catch(reportBadgeFailure).finally(binding.dispose);
+}
 
 export function ChatSessionControllerProvider(props: Props): ReactElement {
   const { children } = props;
@@ -36,6 +114,7 @@ export function ChatSessionControllerProvider(props: Props): ReactElement {
     ? appData.session?.canonicalAccountId ?? appData.session?.userId ?? null
     : null;
   const runSync = appData.runSync;
+  const recordRecentTagBadges = useRecordRecentTagBadges();
   const setAppErrorMessage = appData.setErrorMessage;
   const guestUserId = appData.session?.browserGuestCapabilities?.isGuest === true ? appData.session.userId : null;
   const readGuestGeneration = useCallback((): number | null => guestUserId === null
@@ -51,12 +130,20 @@ export function ChatSessionControllerProvider(props: Props): ReactElement {
     };
 
   const installationId = appData.cloudSettings?.linkedUserId === userId ? appData.cloudSettings?.installationId ?? null : null;
+  const badgeLifetime = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    const lifetime = new AbortController();
+    badgeLifetime.current = lifetime;
+    return () => lifetime.abort();
+  }, [accountId, activeWorkspaceId, guestGeneration, installationId, userId]);
+
   const reconcileCardAdditionOnboarding = appData.reconcileCardAdditionOnboarding;
   const handlePossibleCardAddition = useCallback((): void => {
     if (userId !== null && installationId !== null) reconcileCardAdditionOnboarding({ userId, installationId });
   }, [installationId, reconcileCardAdditionOnboarding, userId]);
 
-  const handleToolRunPostSyncRequested = useCallback(async (): Promise<void> => {
+  const handleToolRunPostSyncRequested = useCallback(async (badgeRuns: ReadonlyArray<ChatTagBadgeRun>): Promise<void> => {
+    const lifetime = badgeLifetime.current?.signal;
     try {
       indexedDbOpenRecoveryState.throwIfFailed();
       await runSync();
@@ -71,7 +158,15 @@ export function ChatSessionControllerProvider(props: Props): ReactElement {
       }
       throw error;
     }
-  }, [indexedDbOpenRecoveryState, runSync, setAppErrorMessage]);
+
+    if (installationId === null || lifetime === undefined || lifetime.aborted) return;
+    for (const run of badgeRuns) {
+      if (run.account.userId !== userId || run.workspaceId !== activeWorkspaceId || run.account.accountId !== accountId
+        || (run.account.auth.kind === "guest" ? run.account.auth.generation !== guestGeneration : guestGeneration !== null)) continue;
+      scheduleTagBadges(run, installationId, lifetime, recordRecentTagBadges);
+    }
+  }, [accountId, activeWorkspaceId, guestGeneration, indexedDbOpenRecoveryState, installationId, recordRecentTagBadges,
+    runSync, setAppErrorMessage, userId]);
 
   const controller = useChatSessionController({
     indexedDbOpenRecoveryState,

@@ -12,6 +12,7 @@ struct TagsScreen: View {
     @Environment(FlashcardsStore.self) private var store: FlashcardsStore
     @Environment(AppNavigationModel.self) private var navigation: AppNavigationModel
     @Environment(SettingsScrollModel.self) private var settingsScroll: SettingsScrollModel
+    @Environment(\.locale) private var locale
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     @State private var loadedWorkspaceId: String?
@@ -28,6 +29,12 @@ struct TagsScreen: View {
     }
 
     var body: some View {
+        RecentTagBadgeList(store: self.store) { recentTagKeys in
+            self.tagsList(recentTagKeys: recentTagKeys)
+        }
+    }
+
+    private func tagsList(recentTagKeys: Set<String>) -> some View {
         List {
             Section {
                 Text(
@@ -64,7 +71,12 @@ struct TagsScreen: View {
                                 Text(formatCardsCount(tagSummary.cardsCount))
                                     .font(.subheadline.monospacedDigit())
                                     .foregroundStyle(.secondary)
+
+                                if recentTagKeys.contains(normalizeTagKey(tag: tagSummary.tag)) {
+                                    RecentTagBadgeLabel(title: recentTagBadgeTitle(locale: self.locale))
+                                }
                             }
+                            .accessibilityElement(children: .combine)
                             #if targetEnvironment(macCatalyst)
                             .frame(minHeight: appMinimumTouchTarget)
                             #endif

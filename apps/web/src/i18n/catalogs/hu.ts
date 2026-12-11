@@ -1520,6 +1520,7 @@ const huCatalog: TranslationCatalog = {
     targetMissing: "A kiválasztott kártya, pakli vagy címke már nem létezik.",
   },
   tagsScreen: {
+    newBadge: "Új",
     counts: {
       total: "összesen {{count}}",
     },

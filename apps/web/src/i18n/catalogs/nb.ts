@@ -1520,6 +1520,7 @@ const nbCatalog: TranslationCatalog = {
     targetMissing: "Det valgte kortet, kortstokken eller taggen finnes ikke lenger.",
   },
   tagsScreen: {
+    newBadge: "Ny",
     counts: {
       total: "{{count}} totalt",
     },

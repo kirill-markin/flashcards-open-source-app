@@ -1520,6 +1520,7 @@ const hiCatalog: TranslationCatalog = {
     targetMissing: "चुना गया कार्ड, डेक या टैग अब मौजूद नहीं है।",
   },
   tagsScreen: {
+    newBadge: "नया",
     counts: {
       total: "{{count}} कुल",
     },
