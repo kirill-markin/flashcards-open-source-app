@@ -66,9 +66,8 @@ The chat also sends tools outside the shared registry:
   planned TODO at `generateRunlessCardImage` in
   [`cardImages/operation.ts`](../apps/backend/src/chat/cardImages/operation.ts).
 - [Public web search and image staging](../apps/backend/src/chat/openai/tools/webSearchTools.ts)
-  use the hosted chat's OpenAI client and sandbox work files. Topic searches can
-  cover the public web. Exact URL lookups use
-  [recognized public page routes](../apps/backend/src/chat/openai/tools/publicWebSearchInput.ts).
+  use the hosted chat's OpenAI client and sandbox work files. Exact URL lookups
+  accept [clean public HTTPS URLs](../apps/backend/src/chat/openai/tools/publicWebSearchInput.ts).
 
 Two things a spec cannot pin differ by surface: the workspace an omitted
 `workspaceId` falls back to, and the sync replica a review dedupes within. On
