@@ -771,6 +771,70 @@ extension CardStore {
         return WorkspaceTagsSummary(tags: tags, totalCards: totalCards)
     }
 
+    #if !os(watchOS)
+    func loadFirstUseTagKeys(
+        workspaceId: String,
+        candidates: [String: RecentTagBadgeCandidate]
+    ) throws -> Set<String> {
+        let cardPlaceholders = candidates.keys.map { _ in "?" }.joined(separator: ", ")
+        let attributedTags = try self.core.query(
+            sql: """
+            SELECT card_id, tag
+            FROM card_tags
+            WHERE workspace_id = ? AND card_id IN (\(cardPlaceholders))
+            """,
+            values: [.text(workspaceId)] + candidates.keys.map(SQLiteValue.text)
+        ) { statement in
+            StoredCardTag(
+                cardId: DatabaseCore.columnText(statement: statement, index: 0),
+                tag: DatabaseCore.columnText(statement: statement, index: 1)
+            )
+        }
+        var attributedCardIdsByTagKey: [String: Set<String>] = [:]
+        for tag in attributedTags {
+            let key = normalizeTagKey(tag: tag.tag)
+            guard key.isEmpty == false, let candidate = candidates[tag.cardId] else {
+                continue
+            }
+            switch candidate {
+            case .createdCard:
+                break
+            case .addedTagKeys(let keys):
+                guard keys.contains(key) else {
+                    continue
+                }
+            }
+            attributedCardIdsByTagKey[key, default: []].insert(tag.cardId)
+        }
+
+        // SQLite's NOCASE misses spellings that the app's Unicode normalization treats as equal.
+        var firstUseKeys = Set(attributedCardIdsByTagKey.keys)
+        guard firstUseKeys.isEmpty == false else {
+            return []
+        }
+        for storedTag in try self.loadStoredTagNames(workspaceId: workspaceId) {
+            let key = normalizeTagKey(tag: storedTag)
+            guard firstUseKeys.contains(key), let attributedCardIds = attributedCardIdsByTagKey[key] else {
+                continue
+            }
+            let attributedPlaceholders = attributedCardIds.map { _ in "?" }.joined(separator: ", ")
+            let otherCard = try self.core.query(
+                sql: """
+                SELECT 1
+                FROM card_tags
+                WHERE workspace_id = ? AND tag = ? AND card_id NOT IN (\(attributedPlaceholders))
+                LIMIT 1
+                """,
+                values: [.text(workspaceId), .text(storedTag)] + attributedCardIds.map(SQLiteValue.text)
+            ) { _ in true }
+            if otherCard.isEmpty == false {
+                firstUseKeys.remove(key)
+            }
+        }
+        return firstUseKeys
+    }
+    #endif
+
     func loadWorkspaceTagCount(workspaceId: String) throws -> Int {
         let storedTagNames = try self.loadStoredTagNames(workspaceId: workspaceId)
         let tagKeys = storedTagNames.lazy.map(normalizeTagKey).filter { $0.isEmpty == false }
