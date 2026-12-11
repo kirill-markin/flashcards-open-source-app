@@ -3,7 +3,7 @@ package com.flashcardsopensourceapp.data.local.review
 import android.util.AtomicFile
 import android.util.Log
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
-import com.flashcardsopensourceapp.data.local.database.cards.CardDao
+import com.flashcardsopensourceapp.data.local.database.cards.RecentTagBadgeCardTag
 import com.flashcardsopensourceapp.data.local.database.cards.TagDao
 import com.flashcardsopensourceapp.data.local.database.entities.TagEntity
 import com.flashcardsopensourceapp.data.local.model.cards.normalizeTagKey
@@ -20,7 +20,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.transformLatest
@@ -76,7 +75,6 @@ private data class RecentTagDeadline(
 class RecentTagBadgeStore(
     cacheDirectory: File,
     private val tagDao: TagDao,
-    private val cardDao: CardDao,
     private val preferencesStore: CloudPreferencesStore,
     private val appScope: CoroutineScope,
     private val reportFailure: (Throwable) -> Unit
@@ -209,16 +207,14 @@ class RecentTagBadgeStore(
         val additionsByCardId = buildMap {
             for (ids in confirmationByCardId.keys.chunked(tagIdBatchSize)) {
                 if (scope != currentScope()) return
-                val cards = cardDao.observeCardsWithRelationsByWorkspaceAndIds(
+                val cardTags = tagDao.loadChatInsertedCardTags(
                     workspaceId = scope.workspaceId,
                     cardIds = ids
-                ).first()
-                for ((card, tags) in cards) {
-                    if (card.deletedAtMillis != null || card.createdAtMillis != card.updatedAtMillis) continue
-                    val tagKeys = tags.filter { it.workspaceId == scope.workspaceId }
-                        .mapTo(mutableSetOf()) { normalizeTagKey(it.name) }
-                    val confirmedAtMillis = minOf(confirmationByCardId.getValue(card.cardId), card.createdAtMillis)
-                    put(card.cardId, RecentTagCardAddition(tagKeys, confirmedAtMillis))
+                )
+                for ((cardId, tags) in cardTags.groupBy(RecentTagBadgeCardTag::cardId)) {
+                    val tagKeys = tags.mapTo(mutableSetOf()) { normalizeTagKey(it.tagName) }
+                    val confirmedAtMillis = minOf(confirmationByCardId.getValue(cardId), tags.first().createdAtMillis)
+                    put(cardId, RecentTagCardAddition(tagKeys, confirmedAtMillis))
                 }
             }
         }

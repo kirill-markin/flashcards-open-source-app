@@ -5,6 +5,7 @@ import { useAppData } from "../../appData";
 import { useRecordRecentTagBadges } from "../../appData/context/recentTagBadges";
 import { normalizeTagKey } from "../../appData/domain";
 import { loadCardsByIds } from "../../localDb/cards/cards";
+import type { CommittedTagChange } from "../../localDb/cards/tags/recentTagBadges";
 import { captureAppOperationError } from "../../observability/appOperationObservation";
 import { bindSessionIdentitySignal } from "../../api";
 import { hasUnexpiredChatTagBadgeOutputs, readConfirmedCardInserts, type ChatTagBadgeRun } from "./snapshotSync/toolCardAddition";
@@ -31,6 +32,7 @@ type Props = Readonly<{
 }>;
 
 const ChatSessionControllerContext = createContext<ChatSessionController | null>(null);
+const chatTagBadgeCardPageSize = 32;
 
 function scheduleTagBadges(
   tagBadgeRun: ChatTagBadgeRun,
@@ -64,24 +66,35 @@ function scheduleTagBadges(
         reportBadgeFailure(error);
       }
     }
-    if (confirmationByCardId.size === 0) return;
-    const cards = await loadCardsByIds(tagBadgeRun.workspaceId, [...confirmationByCardId.keys()]);
-    if (binding.signal.aborted) return;
+    const cardIds = [...confirmationByCardId.keys()];
+    const additions: Array<CommittedTagChange> = [];
     let latestConfirmationMs = -Infinity;
-    const additions = [...cards.values()].flatMap((card) => {
-      // Creation timestamps match until a newer card snapshot is applied.
-      const observedAtMs = confirmationByCardId.get(card.cardId);
-      if (observedAtMs === undefined || card.createdAt !== card.clientUpdatedAt) return [];
-      const createdAtMs = Date.parse(card.createdAt);
-      if (!Number.isFinite(createdAtMs)) {
-        reportBadgeFailure(new Error(`Invalid creation timestamp for chat-inserted card ${card.cardId}: ${card.createdAt}`));
-        return [];
+    for (let offset = 0; offset < cardIds.length; offset += chatTagBadgeCardPageSize) {
+      // Give waiting saves, ratings, and session changes a task boundary between transactions.
+      if (offset > 0) {
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
       }
-      const confirmedAtMs = Math.min(observedAtMs, createdAtMs);
-      latestConfirmationMs = Math.max(latestConfirmationMs, confirmedAtMs);
-      return [{ cardId: card.cardId, addedTagKeys: card.tags.map(normalizeTagKey), confirmedAtMs }];
-    });
-    if (additions.length === 0) return;
+      if (binding.signal.aborted || !hasUnexpiredChatTagBadgeOutputs(tagBadgeRun)) return;
+      const cards = await loadCardsByIds(
+        tagBadgeRun.workspaceId,
+        cardIds.slice(offset, offset + chatTagBadgeCardPageSize),
+      );
+      if (binding.signal.aborted) return;
+      for (const card of cards.values()) {
+        // Creation timestamps match until a newer card snapshot is applied.
+        const observedAtMs = confirmationByCardId.get(card.cardId);
+        if (observedAtMs === undefined || card.createdAt !== card.clientUpdatedAt) continue;
+        const createdAtMs = Date.parse(card.createdAt);
+        if (!Number.isFinite(createdAtMs)) {
+          reportBadgeFailure(new Error(`Invalid creation timestamp for chat-inserted card ${card.cardId}: ${card.createdAt}`));
+          continue;
+        }
+        const confirmedAtMs = Math.min(observedAtMs, createdAtMs);
+        latestConfirmationMs = Math.max(latestConfirmationMs, confirmedAtMs);
+        additions.push({ cardId: card.cardId, addedTagKeys: card.tags.map(normalizeTagKey), confirmedAtMs });
+      }
+    }
+    if (additions.length === 0 || binding.signal.aborted || !hasUnexpiredChatTagBadgeOutputs(tagBadgeRun)) return;
     recordRecentTagBadges({
       userId: tagBadgeRun.account.userId,
       workspaceId: tagBadgeRun.workspaceId,
