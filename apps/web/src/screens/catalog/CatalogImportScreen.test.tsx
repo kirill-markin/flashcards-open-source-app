@@ -16,7 +16,6 @@ import { makeCard } from "../../localDb/core/testSupport";
 import { loadReviewQueueSnapshot } from "../../localDb/reviews/reviews";
 import type {
   Card,
-  CatalogPackageInstallConfirmOptions,
   CatalogPackageInstallConfirmResponse,
   CatalogPackageInstallContext,
   CatalogPackageInstallPreviewResponse,
@@ -42,11 +41,7 @@ const {
   previewCatalogPackageInstallMock,
   useAppDataMock,
 } = vi.hoisted(() => ({
-  confirmCatalogPackageInstallMock: vi.fn<(
-    workspaceId: string,
-    requestedPackageVersionId: string,
-    options: CatalogPackageInstallConfirmOptions,
-  ) => Promise<CatalogPackageInstallConfirmResponse>>(),
+  confirmCatalogPackageInstallMock: vi.fn<typeof import("../../api").confirmCatalogPackageInstall>(),
   loadCatalogPackageInstallContextMock: vi.fn<(
     requestedPackageVersionId: string,
   ) => Promise<CatalogPackageInstallContext>>(),
@@ -621,6 +616,13 @@ describe("CatalogImportScreen", () => {
     await waitForCondition("Catalog install did not start", () => (
       confirmCatalogPackageInstallMock.mock.calls.length === 1
     ));
+    const [, , , identity] = confirmCatalogPackageInstallMock.mock.calls[0];
+    await expect(identity.beforeSend()).resolves.toBeUndefined();
+
+    const catalogUrl = window.location.href;
+    window.history.replaceState(null, "", "/");
+    await expect(identity.beforeSend()).rejects.toMatchObject({ name: "AbortError" });
+    window.history.replaceState(null, "", catalogUrl);
 
     appData = createAppData([
       createWorkspace("workspace-1", "Primary", false),
@@ -628,6 +630,7 @@ describe("CatalogImportScreen", () => {
     ]);
     await renderRoute(`/catalog/import/${packageVersionId}`);
     await waitForCondition("The new workspace confirmation was not ready", isConfirmationReady);
+    await expect(identity.beforeSend()).rejects.toMatchObject({ name: "AbortError" });
 
     await act(async () => installDeferred.resolve(createInstallResult(
       "44444444-4444-4444-8444-444444444444",
@@ -694,6 +697,7 @@ describe("CatalogImportScreen", () => {
         operationIdPrefix: "44444444-4444-4444-8444-444444444444",
         lastModifiedByReplicaId: workspaceReplicaId,
       }),
+      { userId: appData.session?.userId, beforeSend: expect.any(Function) },
     );
     expect(appData.refreshLocalData).toHaveBeenCalledTimes(2);
     const expectedFilter: ReviewFilter = {

@@ -1,6 +1,6 @@
 import { createBrowserUuidV4 } from "../../browserUuid";
-import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
-import { useNavigate } from "react-router";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
+import { useLocation, useNavigate } from "react-router";
 import {
   createCatalogInstallReportScope,
   reportCatalogInstallFailure,
@@ -156,6 +156,7 @@ function CatalogImportAuthenticatedContent(props: Readonly<{
   installContextLoader?: CatalogPackageInstallContextLoader;
 }>): ReactElement {
   const { catalogContext, installContextLoader } = props;
+  const { pathname } = useLocation();
   const navigate = useNavigate();
   const {
     activeWorkspace,
@@ -475,6 +476,10 @@ function CatalogImportAuthenticatedContent(props: Readonly<{
     technicalErrorMessage,
   ]);
 
+  useLayoutEffect(() => () => {
+    activeInstallRequestRef.current = null;
+  }, [isImportAvailable, workspaceIdentityKey]);
+
   useEffect(() => {
     previewRequestGenerationRef.current += 1;
     installRequestGenerationRef.current += 1;
@@ -495,7 +500,6 @@ function CatalogImportAuthenticatedContent(props: Readonly<{
     setErrorMessage("");
     return () => {
       activePreviewRequestRef.current = null;
-      activeInstallRequestRef.current = null;
       activeSyncRequestRef.current = null;
       activeStudyRequestRef.current = null;
     };
@@ -688,6 +692,9 @@ function CatalogImportAuthenticatedContent(props: Readonly<{
     const requestGeneration = installRequestGenerationRef.current + 1;
     installRequestGenerationRef.current = requestGeneration;
     activeInstallRequestRef.current = requestGeneration;
+    const isCurrentInstallRequest = (): boolean => activeInstallRequestRef.current === requestGeneration
+      && isSameCatalogWorkspaceIdentity(workspaceIdentityRef.current, requestIdentity)
+      && window.location.pathname === pathname;
     setIsInstalling(true);
     setErrorMessage("");
     trackCatalogDeckInstallStarted(
@@ -713,19 +720,13 @@ function CatalogImportAuthenticatedContent(props: Readonly<{
 
         await refreshLocalData();
         indexedDbOpenRecoveryState.throwIfFailed();
-        if (
-          activeInstallRequestRef.current !== requestGeneration
-          || !isSameCatalogWorkspaceIdentity(workspaceIdentityRef.current, requestIdentity)
-        ) {
+        if (!isCurrentInstallRequest()) {
           return;
         }
 
         const replicaId = await buildClientWorkspaceReplicaId(requestIdentity.workspaceId, installationId);
         indexedDbOpenRecoveryState.throwIfFailed();
-        if (
-          activeInstallRequestRef.current !== requestGeneration
-          || !isSameCatalogWorkspaceIdentity(workspaceIdentityRef.current, requestIdentity)
-        ) {
+        if (!isCurrentInstallRequest()) {
           return;
         }
 
@@ -755,6 +756,15 @@ function CatalogImportAuthenticatedContent(props: Readonly<{
         requestAttempt.identity.workspaceId,
         catalogContext.packageVersionId,
         requestAttempt.options,
+        {
+          userId: requestAttempt.identity.userId,
+          beforeSend: async () => {
+            indexedDbOpenRecoveryState.throwIfFailed();
+            if (!isCurrentInstallRequest()) {
+              throw new DOMException("Catalog install is no longer current.", "AbortError");
+            }
+          },
+        },
       );
       if (result.packageVersion.packageVersionId !== catalogContext.packageVersionId) {
         throw new ApiContractError(
@@ -773,10 +783,7 @@ function CatalogImportAuthenticatedContent(props: Readonly<{
 
       if (result.installedCards.length > 0) reconcileCardAdditionOnboarding(requestAttempt.identity);
       indexedDbOpenRecoveryState.throwIfFailed();
-      if (
-        activeInstallRequestRef.current !== requestGeneration
-        || !isSameCatalogWorkspaceIdentity(workspaceIdentityRef.current, requestAttempt.identity)
-      ) {
+      if (!isCurrentInstallRequest()) {
         return;
       }
 
@@ -800,10 +807,7 @@ function CatalogImportAuthenticatedContent(props: Readonly<{
         indexedDbOpenRecoveryState,
         error,
       );
-      if (
-        activeInstallRequestRef.current !== requestGeneration
-        || !isSameCatalogWorkspaceIdentity(workspaceIdentityRef.current, requestIdentity)
-      ) {
+      if (!isCurrentInstallRequest()) {
         return;
       }
       reportCatalogInstallFailure(
