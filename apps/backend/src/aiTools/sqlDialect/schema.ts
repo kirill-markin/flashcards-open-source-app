@@ -17,6 +17,15 @@ const cardColumnDescriptors: ReadonlyArray<SqlColumnDescriptor> = Object.freeze(
     description: "Card identifier.",
   },
   {
+    columnName: "card_version",
+    type: "string",
+    nullable: false,
+    readOnly: true,
+    filterable: true,
+    sortable: false,
+    description: "Opaque card version for an exact card UPDATE guard.",
+  },
+  {
     columnName: "front_text",
     type: "string",
     nullable: false,

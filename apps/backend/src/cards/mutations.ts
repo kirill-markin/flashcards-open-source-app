@@ -41,6 +41,7 @@ import {
   cardAuthoringFieldsChanged,
   createDefaultCardMetadata,
   dedupeCardTags,
+  getCardWriteVersion,
   incomingStatusWins,
   loadCardSnapshotRowForMutation,
   mapCard,
@@ -339,6 +340,7 @@ export async function updateCardInExecutor(
   cardId: string,
   input: UpdateCardInput,
   metadata: CardMutationMetadata,
+  sqlWrite?: Readonly<{ expectedVersion: string | null }>,
 ): Promise<Card> {
   const hotChangeWriteLock = await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, workspaceId);
   const normalizedInput = normalizeUpdateCardInput(input);
@@ -351,10 +353,18 @@ export async function updateCardInExecutor(
   }
 
   const existingRow = await loadCardSnapshotRowForMutation(executor, workspaceId, cardId);
-  if (existingRow === undefined || existingRow.deleted_at !== null) {
+  const existingCard = existingRow === undefined || existingRow.deleted_at !== null ? null : mapCard(existingRow);
+  const expectedVersion = sqlWrite?.expectedVersion ?? null;
+  if (expectedVersion !== null && (existingCard === null || getCardWriteVersion(existingCard) !== expectedVersion)) {
+    throw new HttpError(
+      409,
+      `Card ${cardId} changed or was removed. Re-read it with sql_query before retrying the edit.`,
+      "CARD_VERSION_CONFLICT",
+    );
+  }
+  if (existingRow === undefined || existingCard === null) {
     throw new HttpError(404, "Card not found");
   }
-  const existingCard = mapCard(existingRow);
   const statusMetadata = requestedStatus === undefined || existingRow.status_lww === null
     ? normalizedMetadata
     : {
@@ -496,7 +506,9 @@ export async function updateCards(
     const updatedCards: Array<Card> = [];
     for (const item of items) {
       updatedCards.push(
-        await updateCardInExecutor(executor, workspaceId, item.cardId, item.input, item.metadata),
+        await updateCardInExecutor(executor, workspaceId, item.cardId, item.input, item.metadata, {
+          expectedVersion: item.expectedVersion,
+        }),
       );
     }
 

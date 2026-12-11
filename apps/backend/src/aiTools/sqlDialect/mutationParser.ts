@@ -18,6 +18,7 @@ import type {
   SqlDeleteStatement,
   SqlFromSource,
   SqlInsertStatement,
+  SqlPredicateExpression,
   SqlReturningClause,
   SqlUpdateStatement,
 } from "./types";
@@ -181,6 +182,44 @@ function parseAssignments(resourceName: "cards" | "decks", value: string): SqlUp
   });
 }
 
+function containsCardVersion(expression: SqlPredicateExpression | null): boolean {
+  if (expression === null) {
+    return false;
+  }
+  if (expression.type === "predicate") {
+    return "columnName" in expression.predicate && expression.predicate.columnName === "card_version";
+  }
+  return expression.operands.some(containsCardVersion);
+}
+
+function parseCardVersionGuard(predicate: SqlPredicateExpression | null): SqlUpdateStatement["cardVersionGuard"] {
+  if (predicate === null || !containsCardVersion(predicate)) {
+    return null;
+  }
+
+  if (predicate.type === "and" && predicate.operands.length === 2) {
+    const equalities = predicate.operands.flatMap((operand) => (
+      operand.type === "predicate" && operand.predicate.type === "comparison" && operand.predicate.operator === "="
+        ? [operand.predicate]
+        : []
+    ));
+    const cardId = equalities.find((equality) => equality.columnName === "card_id")?.value;
+    const expectedVersion = equalities.find((equality) => equality.columnName === "card_version")?.value;
+    if (
+      typeof cardId === "string" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(cardId)
+      && typeof expectedVersion === "string" && expectedVersion.length > 0
+    ) {
+      return { cardId, expectedVersion };
+    }
+  }
+
+  throw new SqlDialectError(
+    "Use WHERE card_id = '<card_id>' AND card_version = '<card_version>' with both values from sql_query.",
+    "invalid_clause",
+    "card_version",
+  );
+}
+
 export function parseUpdateStatement(normalizedSql: string): SqlUpdateStatement {
   const match = normalizedSql.match(/^UPDATE\s+([a-z_][a-z0-9_]*)([\s\S]*)$/i);
   if (match === null) {
@@ -213,11 +252,14 @@ export function parseUpdateStatement(normalizedSql: string): SqlUpdateStatement 
     throw new SqlDialectError("Unsupported UPDATE statement", "unsupported_statement", "UPDATE");
   }
 
+  const assignments = parseAssignments(resourceName, assignmentsValue);
+  const predicate = parseWherePredicate(source, predicateValue);
   return {
     type: "update",
     resourceName,
-    assignments: parseAssignments(resourceName, assignmentsValue),
-    predicate: parseWherePredicate(source, predicateValue),
+    assignments,
+    predicate,
+    cardVersionGuard: parseCardVersionGuard(predicate),
     returning: returningValue === undefined ? null : parseReturningClause(resourceName, returningValue),
     normalizedSql,
   };
@@ -253,10 +295,15 @@ export function parseDeleteStatement(normalizedSql: string): SqlDeleteStatement 
     throw new SqlDialectError("Unsupported DELETE statement", "unsupported_statement", "DELETE");
   }
 
+  const predicate = parseWherePredicate(source, predicateValue);
+  if (containsCardVersion(predicate)) {
+    throw new SqlDialectError("card_version guards are supported only on UPDATE cards.", "invalid_clause", "card_version");
+  }
+
   return {
     type: "delete",
     resourceName,
-    predicate: parseWherePredicate(source, predicateValue),
+    predicate,
     returning: returningValue === undefined ? null : parseReturningClause(resourceName, returningValue),
     normalizedSql,
   };

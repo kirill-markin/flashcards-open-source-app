@@ -228,7 +228,9 @@ function validatePredicate(source: SqlFromSource, predicate: SqlPredicate): void
 function rowMatchesPredicate(row: SqlRow, predicate: SqlPredicate): boolean {
   if (predicate.type === "match") {
     const normalizedQuery = predicate.query.trim().toLowerCase();
-    return Object.values(row).some((value) => normalizeSearchableText(value).includes(normalizedQuery));
+    return Object.entries(row).some(([columnName, value]) => (
+      columnName !== "card_version" && normalizeSearchableText(value).includes(normalizedQuery)
+    ));
   }
 
   if (predicate.type === "like") {

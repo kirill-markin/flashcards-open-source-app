@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { DatabaseExecutor } from "../database";
 import { HttpError } from "../shared/errors";
 import { incomingLwwMetadataWins, normalizeIsoTimestamp } from "../sync/conflicts/lww";
@@ -369,6 +370,15 @@ export function toCardSnapshotLwwMetadata(
     lastModifiedByReplicaId: card.lastModifiedByReplicaId,
     lastOperationId: card.lastOperationId,
   };
+}
+
+export function getCardWriteVersion(card: Card): string {
+  return createHash("sha256").update(JSON.stringify([
+    card.cardId,
+    card.clientUpdatedAt,
+    card.lastModifiedByReplicaId,
+    card.lastOperationId,
+  ])).digest("hex");
 }
 
 export function incomingStatusWins(metadata: CardMutationMetadata, row: CardSnapshotRow): boolean {
