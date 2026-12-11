@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
-  createCardInExecutor,
+  createSqlCardInExecutor,
   deleteCardInExecutor,
   listCardsByIdsInExecutor,
   listCardsInExecutor,
@@ -299,7 +299,7 @@ export async function executeSqlMutationBatch(
           assertSqlMutationRecordLimit("insert", statement.rows.length);
           const createdCards: Array<Card> = [];
           for (const row of statement.rows) {
-            const createdCard = await createCardInExecutor(
+            const createdCard = await createSqlCardInExecutor(
               executor,
               context.workspaceId,
               buildCreateCardInput(statement.columnNames, row),

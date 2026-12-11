@@ -24,6 +24,7 @@ import {
   assertMediaBlobMatchesMetadata,
   findMediaAssetRowForUpdateInExecutor,
   findMediaBlobRowBySha256InExecutor,
+  LIVE_MEDIA_ASSET_LOOKUP_SQL,
   MEDIA_ASSET_COLUMNS,
   MEDIA_ASSET_JOIN_CLAUSE,
   mapMediaAssetRow,
@@ -363,16 +364,7 @@ export async function loadMediaAssetForWorkspace(
 ): Promise<MediaAsset> {
   const result = await queryWithWorkspaceScopeReadOnly<MediaAssetRow>(
     { userId, workspaceId },
-    [
-      "SELECT",
-      MEDIA_ASSET_COLUMNS,
-      "FROM",
-      MEDIA_ASSET_JOIN_CLAUSE,
-      "WHERE media_assets.workspace_id = $1",
-      "AND media_assets.media_asset_id = $2",
-      "AND media_assets.deleted_at IS NULL",
-      "LIMIT 1",
-    ].join(" "),
+    `${LIVE_MEDIA_ASSET_LOOKUP_SQL} AND media_assets.media_asset_id = $2 LIMIT 1`,
     [workspaceId, mediaAssetId],
   );
 
@@ -391,16 +383,7 @@ export async function loadMediaAssetWithBlobForWorkspace(
 ): Promise<MediaAssetWithBlob> {
   const result = await queryWithWorkspaceScopeReadOnly<MediaAssetRow>(
     { userId, workspaceId },
-    [
-      "SELECT",
-      MEDIA_ASSET_COLUMNS,
-      "FROM",
-      MEDIA_ASSET_JOIN_CLAUSE,
-      "WHERE media_assets.workspace_id = $1",
-      "AND media_assets.media_asset_id = $2",
-      "AND media_assets.deleted_at IS NULL",
-      "LIMIT 1",
-    ].join(" "),
+    `${LIVE_MEDIA_ASSET_LOOKUP_SQL} AND media_assets.media_asset_id = $2 LIMIT 1`,
     [workspaceId, mediaAssetId],
   );
 

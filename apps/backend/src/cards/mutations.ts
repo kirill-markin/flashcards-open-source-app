@@ -34,6 +34,7 @@ import {
   nextCardCorrectionTimestamp,
   nextCardWriteTimestamp,
 } from "./maintenanceSync";
+import { assertSqlCardImagesInExecutor } from "./managedMedia/sqlCardImages";
 import { establishOnboardingDemoMetadata, mergeCardMetadata } from "./onboardingDemo";
 import type { CardStatus } from "./status";
 import {
@@ -223,14 +224,13 @@ export async function applyCardStatusInExecutor(
   return { applied: true, changeId };
 }
 
-export async function createCardInExecutor(
+async function insertCardInExecutor(
   executor: DatabaseExecutor,
-  workspaceId: string,
-  input: CreateCardInput,
+  hotChangeWriteLock: HotChangeWriteLock,
+  normalizedInput: CreateCardInput,
   metadata: CardMutationMetadata,
 ): Promise<Card> {
-  const hotChangeWriteLock = await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, workspaceId);
-  const normalizedInput = normalizeCreateCardInput(input);
+  const { workspaceId } = hotChangeWriteLock;
   const normalizedMetadata = normalizeCardMutationMetadata(metadata);
   const createdAt = normalizeIsoTimestamp(normalizedMetadata.clientUpdatedAt, "clientUpdatedAt");
   const status = normalizedInput.status ?? "active";
@@ -285,6 +285,28 @@ export async function createCardInExecutor(
   return card;
 }
 
+export async function createCardInExecutor(
+  executor: DatabaseExecutor,
+  workspaceId: string,
+  input: CreateCardInput,
+  metadata: CardMutationMetadata,
+): Promise<Card> {
+  const hotChangeWriteLock = await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, workspaceId);
+  return insertCardInExecutor(executor, hotChangeWriteLock, normalizeCreateCardInput(input), metadata);
+}
+
+export async function createSqlCardInExecutor(
+  executor: DatabaseExecutor,
+  workspaceId: string,
+  input: CreateCardInput,
+  metadata: CardMutationMetadata,
+): Promise<Card> {
+  const hotChangeWriteLock = await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, workspaceId);
+  const normalizedInput = normalizeCreateCardInput(input);
+  await assertSqlCardImagesInExecutor(executor, hotChangeWriteLock, null, normalizedInput, null);
+  return insertCardInExecutor(executor, hotChangeWriteLock, normalizedInput, metadata);
+}
+
 export async function createCard(
   userId: string,
   workspaceId: string,
@@ -321,7 +343,7 @@ export async function createCards(
     await setCardAdditionChatPlatformInExecutor(executor, aiChatClient?.platform ?? null);
     const createdCards: Array<Card> = [];
     for (const item of items) {
-      createdCards.push(await createCardInExecutor(executor, workspaceId, item.input, item.metadata));
+      createdCards.push(await createSqlCardInExecutor(executor, workspaceId, item.input, item.metadata));
     }
 
     if (createdCards.some((card) => card.metadata.onboardingDemo === undefined)) {
@@ -364,6 +386,12 @@ export async function updateCardInExecutor(
   }
   if (existingRow === undefined || existingCard === null) {
     throw new HttpError(404, "Card not found");
+  }
+  if (sqlWrite !== undefined) {
+    await assertSqlCardImagesInExecutor(executor, hotChangeWriteLock, existingCard, {
+      frontText: edits.frontText ?? existingCard.frontText,
+      backText: edits.backText ?? existingCard.backText,
+    }, expectedVersion);
   }
   const statusMetadata = requestedStatus === undefined || existingRow.status_lww === null
     ? normalizedMetadata

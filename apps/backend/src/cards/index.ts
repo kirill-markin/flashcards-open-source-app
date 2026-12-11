@@ -70,6 +70,7 @@ export {
   createCard,
   createCards,
   createCardInExecutor,
+  createSqlCardInExecutor,
   deleteCard,
   deleteCards,
   deleteCardInExecutor,
