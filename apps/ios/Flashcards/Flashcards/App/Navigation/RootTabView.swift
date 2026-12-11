@@ -695,14 +695,11 @@ struct RootTabView: View {
         case .decks: self.store.decks.count
         case .deckCatalog, .importData, .exportData: nil
         }
-        let row = LibraryRowLabel(
-            title: section.localizedTitle,
-            subtitle: section.localizedWorkspaceSubtitle,
-            systemImage: section.systemImage
-        )
-        .badge(count.map { Text($0.formatted()) })
-        .accessibilityIdentifier(librarySidebarItemIdentifier(section))
-        .macSidebarIconColumn(MacSidebarRowMetrics(size: self.sidebarRowSize))
+        let row = Label(section.localizedTitle, systemImage: section.systemImage)
+            .lineLimit(1)
+            .badge(count.map { Text($0.formatted()) })
+            .accessibilityIdentifier(librarySidebarItemIdentifier(section))
+            .macSidebarIconColumn(MacSidebarRowMetrics(size: self.sidebarRowSize))
         return Group {
             if section == .cards {
                 row.macSidebarShortcutHelp(title: section.localizedTitle, key: MacNavigationShortcut.cards.key)
