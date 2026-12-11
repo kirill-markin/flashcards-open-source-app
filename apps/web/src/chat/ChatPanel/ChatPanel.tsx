@@ -441,7 +441,37 @@ export function ChatPanel(props: Props): ReactElement {
     pendingAttachmentCount: pendingAttachments.length,
     sendPhase,
   });
-  const visibleComposerSuggestions = canShowComposerSuggestions ? composerSuggestions : [];
+  const composerSuggestionsRow = canShowComposerSuggestions ? (
+    <div
+      className="chat-composer-suggestions"
+      aria-label={t("chatPanel.suggestedReplies")}
+      data-testid="chat-composer-suggestions"
+      data-suggestion-count={composerSuggestions.length}
+    >
+      {composerSuggestions.map((suggestion, index) => (
+        <button
+          key={suggestion.id}
+          type="button"
+          className="chat-composer-suggestion"
+          data-testid="chat-composer-suggestion"
+          data-suggestion-id={suggestion.id}
+          data-suggestion-index={index}
+          onClick={() => {
+            if (indexedDbOpenRecoveryState.hasFailed()) {
+              return;
+            }
+            updateInputText((currentText) =>
+              currentText.length === 0
+                ? suggestion.text
+                : `${currentText}${currentText.endsWith(" ") ? "" : " "}${suggestion.text}`);
+            requestComposerFocusRestore();
+          }}
+        >
+          <MathText text={suggestion.text} />
+        </button>
+      ))}
+    </div>
+  ) : null;
   const standaloneGuestChatBudget = aiUsage?.standaloneGuestChatBudget;
   const isStandaloneDailyBalance = standaloneGuestChatBudget != null
     && standaloneGuestChatBudget.sharedDailyRemainingMessages < standaloneGuestChatBudget.monthlyRemainingMessages;
@@ -710,6 +740,7 @@ export function ChatPanel(props: Props): ReactElement {
               </div>
             );
           })}
+          {isNewChatEmpty ? null : composerSuggestionsRow}
           {isBrowserGuest && visibleGuestAiRefusal !== null ? (
             <section className="chat-guest-sign-in" role="status" data-testid="guest-ai-sign-in" data-feature={visibleGuestAiRefusal.feature} data-scope={visibleGuestAiRefusal.scope}>
               <p>{formatBrowserGuestAiRefusal(visibleGuestAiRefusal, t)}</p>
@@ -793,37 +824,7 @@ export function ChatPanel(props: Props): ReactElement {
           </div>
         ) : null}
 
-        {visibleComposerSuggestions.length > 0 ? (
-          <div
-            className="chat-composer-suggestions"
-            aria-label={t("chatPanel.suggestedReplies")}
-            data-testid="chat-composer-suggestions"
-            data-suggestion-count={visibleComposerSuggestions.length}
-          >
-            {visibleComposerSuggestions.map((suggestion, index) => (
-              <button
-                key={suggestion.id}
-                type="button"
-                className="chat-composer-suggestion"
-                data-testid="chat-composer-suggestion"
-                data-suggestion-id={suggestion.id}
-                data-suggestion-index={index}
-                onClick={() => {
-                  if (indexedDbOpenRecoveryState.hasFailed()) {
-                    return;
-                  }
-                  updateInputText((currentText) =>
-                    currentText.length === 0
-                      ? suggestion.text
-                      : `${currentText}${currentText.endsWith(" ") ? "" : " "}${suggestion.text}`);
-                  requestComposerFocusRestore();
-                }}
-              >
-                <MathText text={suggestion.text} />
-              </button>
-            ))}
-          </div>
-        ) : null}
+        {isNewChatEmpty ? composerSuggestionsRow : null}
 
         {isDictationVisible ? (
           <div className={`chat-dictation-surface chat-dictation-surface-${dictationState}`} aria-live="polite">
