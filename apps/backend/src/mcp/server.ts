@@ -7,6 +7,7 @@ import {
   submitAgentReview,
 } from "../agent/reviews";
 import { runSqlExecute, runSqlQuery } from "../aiTools/agentSql";
+import { ensureAgentSyncReplicaWithDeadline } from "../agent/syncIdentity";
 import type { AgentSqlResultMeasure } from "../aiTools/agentSql/resultBudget";
 import type { AgentSqlContext, AgentSqlExecutionResult } from "../aiTools/agentSql/shared";
 import {
@@ -23,6 +24,7 @@ import { USAGE_LIMITS_TOOL_NAME } from "../aiTools/toolContract/usageToolContrac
 import { loadAiUsageStatus } from "../aiUsage";
 import {
   buildAgentSqlToolPayload,
+  getAgentToolInputSchema,
   listAgentToolSpecsForSurface,
   GET_GUIDE_TOOL_NAME,
   LIST_WORKSPACES_TOOL_NAME,
@@ -31,6 +33,8 @@ import {
   SUBMIT_REVIEW_TOOL_NAME,
 } from "../aiTools/toolRegistry/specs";
 import type { AgentToolContext } from "../aiTools/toolRegistry/types";
+import { executeUploadMedia, UPLOAD_MEDIA_TOOL_NAME, type UploadMediaRequestTiming } from "../aiTools/toolRegistry/uploadMedia";
+import { directImageIngestionRequestBudgetMs, directImageIngestionResponseMarginMs } from "../server/mediaRequests/directImageIngestionRequestTiming";
 import {
   resolveAccessibleAgentWorkspaceId,
   type WorkspaceRequestContext,
@@ -80,6 +84,7 @@ type McpToolPresentation = Readonly<{
   title: string;
   annotations: ToolAnnotations;
   maxResultSizeChars: number | null;
+  fileParams?: ReadonlyArray<string>;
 }>;
 
 const MCP_TOOL_PRESENTATION: Readonly<Record<string, McpToolPresentation | undefined>> = {
@@ -140,6 +145,12 @@ const MCP_TOOL_PRESENTATION: Readonly<Record<string, McpToolPresentation | undef
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },
     maxResultSizeChars: null,
   },
+  [UPLOAD_MEDIA_TOOL_NAME]: {
+    title: "Upload image to Nibomo",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true, idempotentHint: false },
+    maxResultSizeChars: null,
+    fileParams: ["file"],
+  },
 };
 
 function requireMcpToolPresentation(toolName: string): McpToolPresentation {
@@ -176,6 +187,7 @@ export type McpServerDependencies = Readonly<{
     selectedWorkspaceId: string | null,
   ) => Promise<ReadonlyArray<WorkspaceSummaryWithStats>>;
   loadAiUsageStatus: typeof loadAiUsageStatus;
+  uploadMedia: typeof executeUploadMedia;
 }>;
 
 const DEFAULT_MCP_SERVER_DEPENDENCIES: McpServerDependencies = {
@@ -187,6 +199,7 @@ const DEFAULT_MCP_SERVER_DEPENDENCIES: McpServerDependencies = {
   runSqlExecute,
   listUserWorkspacesWithStatsForSelectedWorkspace,
   loadAiUsageStatus,
+  uploadMedia: executeUploadMedia,
 };
 
 /**
@@ -204,7 +217,7 @@ const DEFAULT_MCP_SERVER_DEPENDENCIES: McpServerDependencies = {
  * transport record names the invoked tool whatever the client's protocol
  * revision is: the `Mcp-Name` header only becomes REQUIRED in MCP revision
  * 2026-07-28 and most live callers are older. It also reports the call's
- * serialized arguments, null for the SQL tools. A batched request reports each
+ * serialized arguments, null for SQL and image uploads. A batched request reports each
  * tool it runs, and the entrypoint keeps the last one so it still emits exactly
  * one record.
  *
@@ -226,13 +239,15 @@ export type McpToolOutcome = Readonly<
 >;
 
 /**
- * Tools whose arguments the `mcp_request` record never carries: their SQL text must not reach the
- * MCP log group, which never expires.
+ * The MCP log group never expires. Keep SQL text and signed image URLs out of it.
  */
 const TOOLS_WITHOUT_RECORDED_ARGUMENTS: ReadonlySet<string> = new Set([
   SQL_QUERY_TOOL_NAME,
   SQL_EXECUTE_TOOL_NAME,
+  UPLOAD_MEDIA_TOOL_NAME,
 ]);
+
+type McpMediaRequest = UploadMediaRequestTiming & Readonly<{ signal: AbortSignal }>;
 
 /** The `error.code` a failed tool call's envelope sends to the client. */
 function getToolErrorCode(error: unknown): string {
@@ -338,7 +353,7 @@ async function buildWorkspaceSelectionDetails(
  * When the error is `WORKSPACE_SELECTION_REQUIRED`, the caller's accessible
  * workspaces (with stats) are embedded under `error.details.workspaces` so the
  * model can pick a `workspaceId` and retry the failed tool without a separate
- * list_workspaces round-trip.
+ * list_workspaces round-trip. Upload skips that secondary lookup to preserve its response budget.
  *
  * `code` is `getToolErrorCode(error)`, taken once by the handler so the
  * envelope and the `mcp_request` record cannot disagree.
@@ -403,7 +418,7 @@ async function buildToolErrorResult(
     const details = createPublicHttpErrorDetails(error.details) ?? undefined;
     const errorEnvelope = createToolErrorEnvelope(code, message, details);
 
-    if (error.code === "WORKSPACE_SELECTION_REQUIRED") {
+    if (error.code === "WORKSPACE_SELECTION_REQUIRED" && toolName !== UPLOAD_MEDIA_TOOL_NAME) {
       // Best-effort enrichment: embed the caller's accessible workspaces so the
       // model can retry without a list_workspaces round-trip. If this secondary
       // lookup fails (transient DB error, pool exhaustion, a per-workspace
@@ -522,6 +537,7 @@ export function createMcpServer(
   websiteUrl: string,
   iconUrl: string,
   telemetry: McpRequestTelemetryChannel,
+  mediaRequest?: McpMediaRequest,
 ): McpServer {
   return createMcpServerWithDependencies(
     connection,
@@ -529,6 +545,7 @@ export function createMcpServer(
     iconUrl,
     telemetry,
     DEFAULT_MCP_SERVER_DEPENDENCIES,
+    mediaRequest,
   );
 }
 
@@ -538,6 +555,7 @@ export function createMcpServerWithDependencies(
   iconUrl: string,
   telemetry: McpRequestTelemetryChannel,
   dependencies: McpServerDependencies,
+  mediaRequest?: McpMediaRequest,
 ): McpServer {
   const caller = telemetry.caller;
   const server = new McpServer(
@@ -554,7 +572,7 @@ export function createMcpServerWithDependencies(
     },
   );
 
-  const toolContext: AgentToolContext = {
+  const buildToolContext = (signal: AbortSignal): AgentToolContext => ({
     userId: connection.userId,
     selectedWorkspaceId: connection.selectedWorkspaceId,
     connectionId: connection.connectionId,
@@ -597,26 +615,42 @@ export function createMcpServerWithDependencies(
         "account",
         now,
       ),
+      uploadMedia: async (resolveScope, operation) => {
+        const now = Date.now();
+        return dependencies.uploadMedia(resolveScope, operation, {
+          deadlineAtMs: mediaRequest?.deadlineAtMs ?? now + directImageIngestionRequestBudgetMs,
+          getRemainingInvocationTimeMs: mediaRequest?.getRemainingInvocationTimeMs
+            ?? (() => now + directImageIngestionRequestBudgetMs + directImageIngestionResponseMarginMs - Date.now()),
+          signal,
+          observationScope: (scope) => createBackendObservationScope(
+            "backend-api", getMcpRequestId(), "mcp/upload_media", "POST",
+            scope.userId, scope.workspaceId, null, null, null, null, null,
+          ),
+          resolveReplicaId: (scope, deadlineAtMs, signal) =>
+            ensureAgentSyncReplicaWithDeadline(scope.workspaceId, scope.userId, scope.connectionId, deadlineAtMs, signal),
+        });
+      },
     },
-  };
+  });
 
   for (const spec of listAgentToolSpecsForSurface("mcp")) {
     const presentation = requireMcpToolPresentation(spec.name);
+    const meta = {
+      ...(presentation.maxResultSizeChars === null ? {} : { "anthropic/maxResultSizeChars": presentation.maxResultSizeChars }),
+      ...(presentation.fileParams === undefined ? {} : { "openai/fileParams": presentation.fileParams }),
+    };
     server.registerTool(
       spec.name,
       {
         title: presentation.title,
         description: spec.description,
-        _meta: presentation.maxResultSizeChars === null
-          ? undefined
-          : { "anthropic/maxResultSizeChars": presentation.maxResultSizeChars },
-        inputSchema: spec.inputSchema,
+        _meta: Object.keys(meta).length === 0 ? undefined : meta,
+        inputSchema: getAgentToolInputSchema(spec, "mcp"),
         outputSchema: requireMcpToolOutputSchema(spec.name),
         annotations: { ...presentation.annotations, title: presentation.title },
       },
-      // The SDK hands the handler its own parse of the arguments with `spec.inputSchema`, so this is
-      // the validated, normalized input rather than the request body.
-      async (validatedInput: unknown): Promise<CallToolResult> => {
+      // The SDK validates the MCP input before invoking this callback.
+      async (validatedInput: unknown, extra): Promise<CallToolResult> => {
         telemetry.recordInvokedTool(
           spec.name,
           TOOLS_WITHOUT_RECORDED_ARGUMENTS.has(spec.name)
@@ -624,7 +658,8 @@ export function createMcpServerWithDependencies(
             : serializeMcpToolCallArguments(validatedInput),
         );
         try {
-          const result = await spec.execute(toolContext, validatedInput);
+          const signal = mediaRequest === undefined ? extra.signal : AbortSignal.any([extra.signal, mediaRequest.signal]);
+          const result = await spec.execute(buildToolContext(signal), validatedInput);
           const toolResult: CallToolResult = {
             ...buildToolResult(createToolSuccessEnvelope(result.data)),
             structuredContent: { data: result.data },

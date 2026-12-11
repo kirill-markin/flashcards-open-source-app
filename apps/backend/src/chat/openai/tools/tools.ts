@@ -29,6 +29,7 @@ import { GUIDE_TOPICS } from "../../../aiTools/toolContract/sqlToolContract";
 import {
   buildAgentSqlToolPayload,
   findAgentToolSpecForSurface,
+  getAgentToolInputSchema,
   listAgentToolSpecsForSurface,
   GET_GUIDE_TOOL_SPEC,
   GET_USAGE_LIMITS_TOOL_SPEC,
@@ -40,9 +41,11 @@ import {
   SQL_QUERY_TOOL_INPUT_SCHEMA,
   SQL_QUERY_TOOL_SPEC,
   SUBMIT_REVIEW_TOOL_SPEC,
+  UPLOAD_MEDIA_SPEC,
   type AgentReviewPayload,
 } from "../../../aiTools/toolRegistry/specs";
 import type { AgentToolContext, AgentToolSpec } from "../../../aiTools/toolRegistry/types";
+import { executeUploadMedia } from "../../../aiTools/toolRegistry/uploadMedia";
 import { chatKeyedSqlRecovery } from "../../../chatSandbox/sqlBridge/batchKey";
 import { generateCardImage } from "../../cardImages";
 import { ChatRunClaimBusyError, InactiveChatRunClaimError, type ChatRunClaimFenceParams } from "../../runs/claimFence";
@@ -80,6 +83,7 @@ import {
   createWholeSqlToolSuccessResult,
   type ToolErrorPayload,
 } from "./toolResults";
+import { bindChatUploadMedia } from "./uploadMediaAction";
 
 export type OpenAIToolContext = GeneratedImageToolContext & Readonly<{
   toolCallId: string;
@@ -139,6 +143,7 @@ export type OpenAIToolDependencies = GeneratedImageToolDependencies & Readonly<{
   revealAnswer: typeof revealAnswer;
   submitAgentReview: typeof submitAgentReview;
   loadAiUsageStatus: typeof loadAiUsageStatus;
+  uploadMedia: typeof executeUploadMedia;
 }>;
 
 /** There is no agent connection behind the chat, so its SQL runs under this fixed label. */
@@ -417,6 +422,22 @@ const CHAT_FUNCTION_TOOLS: Readonly<Record<string, OpenAI.Responses.FunctionTool
   [REVEAL_ANSWER_TOOL_SPEC.name]: OPENAI_REVEAL_ANSWER_TOOL,
   [SUBMIT_REVIEW_TOOL_SPEC.name]: OPENAI_SUBMIT_REVIEW_TOOL,
   [GET_USAGE_LIMITS_TOOL_SPEC.name]: OPENAI_GET_USAGE_LIMITS_TOOL,
+  [UPLOAD_MEDIA_SPEC.name]: {
+    type: "function",
+    name: UPLOAD_MEDIA_SPEC.name,
+    description: UPLOAD_MEDIA_SPEC.description,
+    strict: false,
+    parameters: {
+      type: "object",
+      properties: {
+        workspaceId: { type: "string" },
+        url: { type: "string", description: "HTTPS link to download image bytes." },
+        attachmentPath: { type: "string", description: "Image attachment path in this conversation." },
+      },
+      required: [],
+      additionalProperties: false,
+    },
+  },
 };
 
 function readAdvertisedSchemaKeys(
@@ -440,7 +461,7 @@ function readAdvertisedSchemaKeys(
 function readSpecSchemaKeys(
   spec: AgentToolSpec,
 ): Readonly<{ properties: ReadonlyArray<string>; required: ReadonlyArray<string> }> {
-  const inputSchema = spec.inputSchema;
+  const inputSchema = getAgentToolInputSchema(spec, "chat");
   if (!(inputSchema instanceof z.ZodObject)) {
     throw new Error(
       `Tool ${spec.name} is listed for the chat surface but does not declare an object input schema.`,
@@ -516,6 +537,7 @@ const DEFAULT_OPENAI_TOOL_DEPENDENCIES: OpenAIToolDependencies = {
   revealAnswer,
   submitAgentReview,
   loadAiUsageStatus,
+  uploadMedia: executeUploadMedia,
 };
 
 export function buildOpenAIChatTools(
@@ -603,6 +625,7 @@ function buildChatAgentToolContext(
         resolveAccountKindForSignedInAuth(context.initiatingAuthIsSignedIn),
         now,
       ),
+      uploadMedia: bindChatUploadMedia(context, dependencies),
     },
   };
 }
@@ -988,6 +1011,45 @@ function createChatGuideToolSpec(keyedSandboxSql: boolean): typeof GET_GUIDE_TOO
   };
 }
 
+async function executeUploadMediaChatToolCall(
+  rawArguments: string,
+  context: OpenAIToolContext,
+  dependencies: OpenAIToolDependencies,
+): Promise<ExecutedChatToolCall> {
+  const toolName = UPLOAD_MEDIA_SPEC.name;
+  const call = {
+    isMutating: true,
+    shouldInvalidateMainContent: false,
+    stopReason: null,
+    sqlTelemetry: null,
+    modelContent: null,
+  };
+  try {
+    const parsed = getAgentToolInputSchema(UPLOAD_MEDIA_SPEC, "chat").parse(JSON.parse(rawArguments));
+    const result = await UPLOAD_MEDIA_SPEC.execute(buildChatAgentToolContext(context, dependencies), parsed);
+    return {
+      ...call,
+      output: createToolSuccessResult(toolName, result.data),
+      succeeded: true,
+      toolErrorClass: null,
+    };
+  } catch (error) {
+    context.signal?.throwIfAborted();
+    const failure = error instanceof SyntaxError || error instanceof z.ZodError
+      ? new HttpError(400, "Provide one image URL or attachment path and an optional workspaceId.", "UPLOAD_MEDIA_ARGUMENTS_INVALID")
+      : error instanceof ChatRunClaimBusyError
+        ? new HttpError(409, "The conversation is busy. Retry the upload once the conversation is available.", "CHAT_RUN_CLAIM_BUSY")
+        : error;
+    if (!(failure instanceof HttpError)) throw failure;
+    return {
+      ...call,
+      output: createToolErrorResult(toolName, createChatToolErrorPayload(toolName, failure)),
+      succeeded: false,
+      toolErrorClass: failure.name,
+    };
+  }
+}
+
 type ChatToolRunner = (
   rawArguments: string,
   context: OpenAIToolContext,
@@ -1026,6 +1088,7 @@ const CHAT_TOOL_RUNNERS: Readonly<Record<string, ChatToolRunner | undefined>> = 
     executeReviewChatToolCall(SUBMIT_REVIEW_TOOL_SPEC, rawArguments, context, dependencies),
   [GET_USAGE_LIMITS_TOOL_SPEC.name]: (rawArguments, context, dependencies) =>
     executeReadOnlyChatToolCall(GET_USAGE_LIMITS_TOOL_SPEC, rawArguments, context, dependencies),
+  [UPLOAD_MEDIA_SPEC.name]: executeUploadMediaChatToolCall,
 };
 
 function requireChatToolRunner(toolName: string): ChatToolRunner {

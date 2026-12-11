@@ -1,3 +1,4 @@
+import type { DatabaseExecutor } from "../../database";
 import {
   mediaBlobNormalizationVersions,
   type MediaAsset,
@@ -34,6 +35,30 @@ export const MEDIA_ASSET_JOIN_CLAUSE = [
   "INNER JOIN content.media_blobs AS media_blobs",
   "ON media_blobs.media_blob_id = media_assets.media_blob_id",
 ].join(" ");
+
+export const LIVE_MEDIA_ASSET_LOOKUP_SQL = [
+  "SELECT", MEDIA_ASSET_COLUMNS,
+  "FROM", MEDIA_ASSET_JOIN_CLAUSE,
+  "WHERE media_assets.workspace_id = $1",
+  "AND media_assets.deleted_at IS NULL",
+].join(" ");
+
+export async function listReadyImageAssetIdsInExecutor(
+  executor: DatabaseExecutor,
+  workspaceId: string,
+  mediaAssetIds: ReadonlyArray<string>,
+): Promise<ReadonlySet<string>> {
+  const result = await executor.query<MediaAssetRow>(
+    [
+      LIVE_MEDIA_ASSET_LOOKUP_SQL,
+      "AND media_assets.media_asset_id = ANY($2::uuid[])",
+      "AND media_blobs.mime_type LIKE 'image/%'",
+      "FOR SHARE OF media_assets",
+    ].join(" "),
+    [workspaceId, mediaAssetIds],
+  );
+  return new Set(result.rows.map((row) => row.media_asset_id));
+}
 
 export const MEDIA_BLOB_COLUMNS = [
   "media_blob_id",

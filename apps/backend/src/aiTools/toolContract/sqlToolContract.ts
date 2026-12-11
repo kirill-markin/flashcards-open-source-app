@@ -1,5 +1,6 @@
 import { REVIEW_FLOW_INSTRUCTIONS } from "../../agent/reviewContract";
 import { supportedChatFileExtensions, supportedChatImageMediaTypes } from "../../chat/attachmentPolicy";
+import { maximumImageIngestionOriginalBytes } from "../../mediaAssets/validators";
 import { getConfiguredPublicAppOrigin } from "../../shared/publicUrls";
 import { NIBOMO_APP_CLAUSE } from "./assistantContract";
 import { MAX_SQL_BATCH_STATEMENT_COUNT, MAX_SQL_RECORD_LIMIT } from "./sqlToolLimits";
@@ -108,13 +109,10 @@ export const CARD_STYLE_ALIGNMENT_RULE_LINES = Object.freeze([
  * The last line repeats, in its general form, the rule the chat's
  * generated-image policy states for its own surface: the reference lives in
  * card text and never in a reply.
- *
- * Deliberately left unhandled: a re-read inside the settlement window can copy a
- * `?state=pending` marker back over an already settled reference.
  */
 export const CARD_MANAGED_IMAGE_RULE_LINES = Object.freeze([
   "- The server writes generated images straight into front_text and back_text as Markdown image nodes whose destination starts with fcasset:, and it can do so seconds after the image tool has already answered, so a card you read a moment ago may already carry one you have not seen.",
-  "- Before rewriting front_text or back_text on a card that may carry one, SELECT that card's current text immediately before the write, and reproduce every fcasset: destination exactly as you just read it, character for character.",
+  "- Before rewriting front_text or back_text on a card that may carry one, SELECT the current text and explicitly name card_version. Guard the UPDATE with card_id and card_version, and reproduce each fcasset: destination exactly.",
   "- Reproduce each reference in the shape you found it: one written as a Markdown image in ordinary body text stays exactly that, and one the person already turned into a link or moved into a code fence stays that way too, because they wrote it that way on purpose.",
   "- Changing that shape is never a safe edit: a settled reference stops rendering as an image on the card, and a reference the server has not finished attaching yet is lost for good, because the server comes back looking for the Markdown image it wrote and gives up when it is gone.",
   "- Dropping an fcasset: reference deletes that image from the card, and nothing records which card it belonged to, so it cannot be put back.",
@@ -470,8 +468,9 @@ export const CARD_AUTHORING_GUIDE = [
   ...CARD_DUPLICATE_CHECK_RULE_LINES,
   "Card style alignment:",
   ...CARD_STYLE_ALIGNMENT_RULE_LINES,
-  "Generated images already in card text:",
+  "Managed images already in card text:",
   ...CARD_MANAGED_IMAGE_RULE_LINES,
+  "Read the card_images guide to add an image or use a guarded update.",
   "Markdown and LaTeX:",
   CARD_AUTHORING_CONTRACT,
   `Example: ${CARD_AUTHORING_TOOL_CALL_EXAMPLE}`,
@@ -568,6 +567,26 @@ export const STUDY_GUIDE = [
 /** The review loop is already one canonical block, so the guide is that block. */
 export const REVIEW_FLOW_GUIDE = REVIEW_FLOW_INSTRUCTIONS;
 
+export const CARD_IMAGES_GUIDE_TOPIC = "card_images";
+
+const CARD_IMAGES_GUIDE = [
+  "Save an image and attach it to a card.",
+  `Choose the target workspace before saving the image. Use the same workspace for the SQL write. Image inputs are JPEG, PNG or WebP up to ${maximumImageIngestionOriginalBytes} bytes. A ready result gives mediaAssetId, stored mimeType and stored sizeBytes.`,
+  "Use upload_media with one source or phase per call:",
+  "- ChatGPT over MCP: pass the actual host-provided file object as file. It carries a temporary download_url and file_id, with optional mime_type and file_name. If the link expires, ask the host for a fresh file reference.",
+  "- MCP or built-in chat: pass url to import an image from a public HTTPS download URL. Use the direct image URL and preserve its query if it is signed. Nibomo fetches it without browser credentials.",
+  "- MCP with a local file: call with begin containing mimeType, sizeBytes, and the 64-character hexadecimal SHA-256 of the exact file. PUT the raw file to upload.url with every upload.headers entry before upload.expiresAt. Use this signed URL only as an upload target. After PUT succeeds, pass the returned sessionId as complete. To close an unused session, pass its sessionId as abort.",
+  "- Built-in chat: pass attachmentPath with the image's /files/ path from this conversation. The server reads the existing attachment directly.",
+  "Treat both signed PUT targets and temporary source URLs as credentials. Keep them out of card text and replies. Agent REST clients can use the existing direct image ingestion route from discovery and use its returned mediaAssetId in the same SQL flow.",
+  "Signed upload recovery: use the same connection, workspace and sessionId for completion retries. For IMAGE_UPLOAD_SESSION_PUT_REQUIRED, send the PUT if it was never attempted. If the PUT succeeded or may have reached storage, retry complete with the same session first. Report a repeated refusal after a confirmed PUT. On a transient or unconfirmed completion, retry complete without sending the file again. Begin a new session if the original expires before completion or was aborted. A committed completion can be replayed to retrieve its result.",
+  "For a source download failure, use a fresh working HTTPS link or the original image. If the server cannot confirm whether a direct import committed, report the uncertainty before importing it again.",
+  "In card text, use ![Description](fcasset:<mediaAssetId>) with the ready image ID and descriptive alt text. The app renders that Markdown image on the card side where you write it.",
+  "New card: INSERT INTO cards (front_text, back_text, tags) VALUES ('What are the stages of the water cycle?', '![Water cycle diagram](fcasset:<mediaAssetId>)', ('existing-tag')) RETURNING card_id, card_version",
+  "Existing card: first SELECT card_id, card_version, front_text, back_text FROM cards WHERE card_id = '<card_id>'. Merge the image into the current side and preserve existing content and managed image markers.",
+  "Guard the exact card and version: UPDATE cards SET back_text = '<merged Markdown>' WHERE card_id = '<card_id>' AND card_version = '<card_version>' RETURNING card_id, card_version. SELECT and RETURNING wildcards omit card_version. Name it explicitly.",
+  "On CARD_VERSION_REQUIRED, read card_version and guard the update. On CARD_VERSION_CONFLICT, reread and merge again before retrying. On CARD_IMAGE_NOT_READY, use a ready image from the same workspace. On CARD_PENDING_IMAGE_CONFLICT, wait for the pending image to settle and reread the side before editing.",
+].join("\n");
+
 export const PRODUCT_CAPABILITIES_GUIDE_TOPIC = "product_capabilities";
 
 const PRODUCT_CAPABILITIES_GUIDE = [
@@ -586,6 +605,7 @@ export const GUIDE_TOPICS = Object.freeze([
   "card_authoring",
   "bulk_authoring",
   "review_flow",
+  CARD_IMAGES_GUIDE_TOPIC,
   PRODUCT_CAPABILITIES_GUIDE_TOPIC,
 ] as const);
 
@@ -597,6 +617,7 @@ export const GUIDE_BODIES: Readonly<Record<GuideTopic, string>> = Object.freeze(
   card_authoring: CARD_AUTHORING_GUIDE,
   bulk_authoring: BULK_AUTHORING_GUIDE,
   review_flow: REVIEW_FLOW_GUIDE,
+  [CARD_IMAGES_GUIDE_TOPIC]: CARD_IMAGES_GUIDE,
   [PRODUCT_CAPABILITIES_GUIDE_TOPIC]: PRODUCT_CAPABILITIES_GUIDE,
 });
 
@@ -613,6 +634,7 @@ export const GUIDE_TOPIC_DESCRIPTIONS: Readonly<Record<GuideTopic, string>> = Ob
   card_authoring: "the card side contract, tags, duplicate checks, matching the user's existing card style, preserving images already in card text, Markdown and LaTeX formatting, and where a card lives on the web",
   bulk_authoring: "splitting and verifying a large write job",
   review_flow: "the review and rating loop",
+  [CARD_IMAGES_GUIDE_TOPIC]: "uploading images and using them on cards",
   [PRODUCT_CAPABILITIES_GUIDE_TOPIC]: "Nibomo feature availability, setup and navigation",
 });
 

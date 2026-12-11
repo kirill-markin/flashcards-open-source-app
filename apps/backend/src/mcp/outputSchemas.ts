@@ -12,10 +12,14 @@ import {
   REVEAL_ANSWER_TOOL_NAME,
   SUBMIT_REVIEW_TOOL_NAME,
 } from "../aiTools/toolRegistry/specs";
+import { UPLOAD_MEDIA_TOOL_NAME } from "../aiTools/toolRegistry/uploadMedia";
 
 const count = z.number();
-// SELECT projections and RETURNING choose column names at runtime; nested JSON is valid SQL data.
-const sqlRows = z.array(z.record(z.string(), z.json()));
+// SQL chooses its column names and JSON cell shapes at runtime.
+const sqlRow = z.record(z.string(), z.json());
+const sqlRows = z.array(z.looseObject({})
+  .refine((row) => sqlRow.safeParse(row).success)
+  .meta({ properties: undefined, additionalProperties: undefined }));
 const sqlReadStatement = z.looseObject({
   statementType: z.enum(["show_tables", "describe", "select"]),
   resource: z.enum(["workspace", "cards", "decks", "review_events"]).nullable(),
@@ -81,6 +85,23 @@ const outputSchemas: Readonly<Record<string, z.ZodObject | undefined>> = {
       lastActivityAt: z.string().nullable(),
     })),
   })),
+  [UPLOAD_MEDIA_TOOL_NAME]: envelope(z.union([
+    z.strictObject({
+      mediaAssetId: z.string(),
+      mimeType: z.literal("image/jpeg"),
+      sizeBytes: count,
+    }),
+    z.strictObject({
+      sessionId: z.string(),
+      upload: z.strictObject({
+        method: z.literal("PUT"),
+        url: z.string(),
+        expiresAt: z.string(),
+        headers: z.record(z.string(), z.string()),
+      }),
+    }),
+    z.strictObject({ sessionId: z.string(), status: z.literal("aborted") }),
+  ])),
   [GET_GUIDE_TOOL_NAME]: envelope(z.object({
     topic: z.enum(GUIDE_TOPICS),
     guide: z.string(),

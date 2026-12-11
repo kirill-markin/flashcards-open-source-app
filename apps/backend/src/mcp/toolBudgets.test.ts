@@ -69,6 +69,9 @@ const UNREACHED_DEPENDENCIES: McpServerDependencies = {
   loadAiUsageStatus: async () => {
     throw new Error("Unexpected dependency call during a metadata-only listing");
   },
+  uploadMedia: async () => {
+    throw new Error("Unexpected dependency call during a metadata-only listing");
+  },
 };
 
 const UNREACHED_TELEMETRY: McpRequestTelemetryChannel = {

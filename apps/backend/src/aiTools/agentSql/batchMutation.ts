@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
-  createCardInExecutor,
+  createSqlCardInExecutor,
   deleteCardInExecutor,
   listCardsByIdsInExecutor,
   listCardsInExecutor,
@@ -132,7 +132,7 @@ function applyUpdatedDeckToState(
 }
 
 function buildCardUpdatePatch(
-  existingCard: Card,
+  existingTags: ReadonlyArray<string>,
   assignments: ReadonlyArray<AgentSqlMutationAssignment>,
 ): UpdateCardInput {
   let frontText: string | undefined;
@@ -192,7 +192,7 @@ function buildCardUpdatePatch(
     status,
     tags: legacyEffortLevel === undefined
       ? tags
-      : appendLegacyEffortTag(tags ?? existingCard.tags, legacyEffortLevel),
+      : appendLegacyEffortTag(tags ?? existingTags, legacyEffortLevel),
   };
 }
 
@@ -299,7 +299,7 @@ export async function executeSqlMutationBatch(
           assertSqlMutationRecordLimit("insert", statement.rows.length);
           const createdCards: Array<Card> = [];
           for (const row of statement.rows) {
-            const createdCard = await createCardInExecutor(
+            const createdCard = await createSqlCardInExecutor(
               executor,
               context.workspaceId,
               buildCreateCardInput(statement.columnNames, row),
@@ -365,17 +365,20 @@ export async function executeSqlMutationBatch(
           throw new HttpError(400, "Unsupported SQL mutation", "QUERY_UNSUPPORTED_SYNTAX");
         }
 
-        const matchedRows = selectMutationRows(statement, statement.resourceName === "cards"
-          ? Array.from(cardsById.values(), toCardRow)
-          : decks.map(toDeckRow));
-        const targetIds = requireSqlMutationTargetIds(statement.resourceName, matchedRows);
+        const guard = statement.type === "update" ? statement.cardVersionGuard : null;
+        const matchedRows = guard === null
+          ? selectMutationRows(statement, statement.resourceName === "cards"
+            ? Array.from(cardsById.values(), toCardRow)
+            : decks.map(toDeckRow))
+          : [];
+        const targetIds = guard === null ? requireSqlMutationTargetIds(statement.resourceName, matchedRows) : [guard.cardId];
         assertSqlMutationRecordLimit(statement.type, targetIds.length);
 
         if (statement.type === "update" && statement.resourceName === "cards") {
           const updatedCards: Array<Card> = [];
           for (const cardId of targetIds) {
             const existingCard = cardsById.get(cardId);
-            if (existingCard === undefined) {
+            if (existingCard === undefined && guard === null) {
               throw new HttpError(404, `Card not found: ${cardId}`, "QUERY_INVALID_SQL");
             }
 
@@ -383,8 +386,9 @@ export async function executeSqlMutationBatch(
               executor,
               context.workspaceId,
               cardId,
-              buildCardUpdatePatch(existingCard, statement.assignments),
+              buildCardUpdatePatch(existingCard?.tags ?? [], statement.assignments),
               buildMutationMetadata(replicaId),
+              { expectedVersion: guard?.expectedVersion ?? null },
             );
             updatedCards.push(updatedCard);
             cardsById.set(cardId, updatedCard);

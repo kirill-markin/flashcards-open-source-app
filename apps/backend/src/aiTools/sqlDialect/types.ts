@@ -192,6 +192,7 @@ export type SqlUpdateStatement = Readonly<{
     value: SqlLiteral | ReadonlyArray<string>;
   }>>;
   predicate: SqlPredicateExpression | null;
+  cardVersionGuard: Readonly<{ cardId: string; expectedVersion: string }> | null;
   returning: SqlReturningClause | null;
   normalizedSql: string;
 }>;
