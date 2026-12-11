@@ -57,11 +57,13 @@ export async function createPresignedMediaAssetUploadWithDependencies(
   const uploadProofHeaders = createUploadProofHeaders(uploadProofMetadata);
   const requiredUploadHeaders = {
     "content-type": input.mimeType,
+    ...(input.sizeBytes === undefined ? {} : { "content-length": String(input.sizeBytes) }),
     "if-none-match": "*",
     "x-amz-checksum-sha256": checksumSha256,
     ...uploadProofHeaders,
   };
   const requiredUploadHeaderNames = Object.keys(requiredUploadHeaders);
+  const signingDate = new Date(Math.floor(Date.now() / 1_000) * 1_000);
 
   try {
     const url = await runMediaAssetStorageOperationWithRetries(
@@ -73,12 +75,14 @@ export async function createPresignedMediaAssetUploadWithDependencies(
           Bucket: config.bucketName,
           Key: input.storageKey,
           ContentType: input.mimeType,
+          ContentLength: input.sizeBytes,
           ChecksumSHA256: checksumSha256,
           Metadata: uploadProofMetadata,
           IfNoneMatch: "*",
         }),
         {
           expiresIn: uploadUrlExpiresSeconds,
+          signingDate,
           signableHeaders: new Set(requiredUploadHeaderNames),
           unhoistableHeaders: new Set([
             "x-amz-checksum-sha256",
@@ -91,7 +95,7 @@ export async function createPresignedMediaAssetUploadWithDependencies(
     return {
       method: "PUT",
       url,
-      expiresAt: createExpiresAt(uploadUrlExpiresSeconds),
+      expiresAt: new Date(signingDate.getTime() + uploadUrlExpiresSeconds * 1_000).toISOString(),
       headers: requiredUploadHeaders,
     };
   } catch (error) {

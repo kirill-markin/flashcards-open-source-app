@@ -20,6 +20,7 @@ import {
   buildBatchReadInstructions,
   buildReadInstructions,
   makeBatchNormalizedSql,
+  projectWildcardRow,
   toCardRow,
   toDeckRow,
   toReviewEventRow,
@@ -227,11 +228,14 @@ async function executeReadStatementPayload(
   const rows = candidateCards?.map(toCardRow)
     ?? await loadSelectRows(dependencies, context, statement.source.resourceName);
   const result = executeSqlSelect(statement, rows, MAX_SQL_LIMIT);
+  const isCardWildcard = statement.source.resourceName === "cards"
+    && statement.source.unnestAlias !== "card_version"
+    && statement.selectItems[0]?.type === "wildcard";
   return {
     data: {
       statementType: "select",
       resource: statement.source.resourceName,
-      rows: result.rows,
+      rows: isCardWildcard ? result.rows.map(projectWildcardRow) : result.rows,
       rowCount: result.rowCount,
       totalRowCount: result.totalRowCount,
       rowsTruncated: false,
