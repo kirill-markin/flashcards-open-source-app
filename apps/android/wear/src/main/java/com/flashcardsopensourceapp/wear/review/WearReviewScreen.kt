@@ -323,6 +323,7 @@ private fun TransformingLazyColumnItemScope.WearReviewCardSide(
                 text = sideText.text,
                 color = Color.Unspecified,
                 style = textStyle,
+                textAlign = if (sideText.isShortPlain) TextAlign.Center else TextAlign.Start,
                 restingListCoordinates = restingListCoordinates,
                 listViewportHeightPx = listViewportHeightPx
             )
@@ -332,6 +333,7 @@ private fun TransformingLazyColumnItemScope.WearReviewCardSide(
                 text = stringResource(R.string.wear_review_open_on_phone),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Start,
                 restingListCoordinates = restingListCoordinates,
                 listViewportHeightPx = listViewportHeightPx
             )
@@ -345,6 +347,7 @@ private fun WearReviewCardText(
     text: String,
     color: Color,
     style: TextStyle,
+    textAlign: TextAlign,
     restingListCoordinates: LayoutCoordinates?,
     listViewportHeightPx: Int
 ) {
@@ -377,6 +380,7 @@ private fun WearReviewCardText(
             },
         color = color,
         style = style,
+        textAlign = textAlign,
         onTextLayout = { layout -> textLayout = layout }
     )
 }
