@@ -174,7 +174,7 @@ export async function validateChatFileUpload(
   buffer: Buffer,
 ): Promise<ValidatedChatFileUpload> {
   const bytes = buffer.subarray(0, upload.sizeBytes);
-  const eTag = await readChatFileObjectInto(upload.s3Key, bytes);
+  const eTag = await readChatFileObjectInto(upload.s3Key, bytes, null);
   assertChatUploadAttachmentBytes(upload.attachmentType, bytes);
   return { ...upload, eTag, sha256: createHash("sha256").update(bytes).digest("hex") };
 }
