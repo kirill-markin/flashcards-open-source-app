@@ -23,7 +23,7 @@ const cardColumnDescriptors: ReadonlyArray<SqlColumnDescriptor> = Object.freeze(
     readOnly: true,
     filterable: true,
     sortable: false,
-    description: "Opaque card version for an exact card UPDATE guard.",
+    description: "Opaque version for a single-card UPDATE guard. Name card_version explicitly in SELECT and RETURNING; wildcards omit it.",
   },
   {
     columnName: "front_text",

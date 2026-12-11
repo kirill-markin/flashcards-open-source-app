@@ -472,13 +472,21 @@ assert payload["id"] == 2
 assert "error" not in payload
 tools = payload["result"]["tools"]
 tool_names = {tool["name"] for tool in tools}
-assert tool_names == {"list_workspaces", "sql_query", "sql_execute", "get_guide", "next_review_card", "reveal_answer", "submit_review", "get_usage_limits"}, sorted(tool_names)
+assert tool_names == {"list_workspaces", "sql_query", "sql_execute", "get_guide", "next_review_card", "reveal_answer", "submit_review", "get_usage_limits", "upload_media"}, sorted(tool_names)
 assert "media_assets" not in tool_names
 assert all(not tool["name"].startswith("media") for tool in tools)
 for tool in tools:
     title = tool["title"]
     assert isinstance(title, str) and title.strip(), tool["name"]
     assert tool["annotations"]["title"] == title, tool["name"]
+media = next(tool for tool in tools if tool["name"] == "upload_media")
+assert media["_meta"]["openai/fileParams"] == ["file"]
+schema = media["inputSchema"]
+assert "file" not in schema.get("required", [])
+assert "attachmentPath" not in schema["properties"]
+file = schema["properties"]["file"]
+assert set(file["properties"]) == {"file_id", "download_url", "mime_type", "file_name"}
+assert set(file["required"]) == {"file_id", "download_url"}
 PY
 
 request_mcp_jsonrpc '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_workspaces","arguments":{}}}'
@@ -561,6 +569,108 @@ assert agent_payload["error"]["details"]["validationIssues"] == [{
 assert "Fix the sql string" in message
 assert "server-side error" not in message
 PY
+
+IMAGE_FILE="${TMP_DIR}/diagram.png"
+IMAGE_BEGIN_REQUEST="$(
+  python3 - "${IMAGE_FILE}" "${WORKSPACE_ID}" <<'PY'
+import hashlib
+import json
+import struct
+import sys
+import zlib
+
+def chunk(name, data):
+    return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+
+png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+png += chunk(b"IDAT", zlib.compress(b"\x00\x60\x90\xc0")) + chunk(b"IEND", b"")
+with open(sys.argv[1], "wb") as file:
+    file.write(png)
+print(json.dumps({
+    "jsonrpc": "2.0", "id": 12, "method": "tools/call", "params": {
+        "name": "upload_media",
+        "arguments": {
+            "workspaceId": sys.argv[2],
+            "begin": {"mimeType": "image/png", "sizeBytes": len(png), "sha256": hashlib.sha256(png).hexdigest()},
+        },
+    },
+}))
+PY
+)"
+request_mcp_jsonrpc "${IMAGE_BEGIN_REQUEST}"
+# The successful response contains a signed URL. Keep the body and curl configuration out of logs.
+if [[ "${LAST_STATUS}" != "200" ]]; then
+  echo "ERROR: MCP upload_media begin returned HTTP ${LAST_STATUS}" >&2
+  exit 1
+fi
+IMAGE_BEGIN_BODY="${LAST_BODY_FILE}"
+IMAGE_SESSION_ID="$(
+  python3 - "${IMAGE_BEGIN_BODY}" <<'PY'
+import json
+import sys
+import uuid
+
+result = json.load(open(sys.argv[1], encoding="utf-8"))["result"]
+assert not result.get("isError"), "Opening the image upload session failed"
+data = result["structuredContent"]["data"]
+assert data["upload"]["method"] == "PUT"
+print(uuid.UUID(data["sessionId"]))
+PY
+)"
+
+IMAGE_COMPLETE_REQUEST="{\"jsonrpc\":\"2.0\",\"id\":13,\"method\":\"tools/call\",\"params\":{\"name\":\"upload_media\",\"arguments\":{\"workspaceId\":\"${WORKSPACE_ID}\",\"complete\":\"${IMAGE_SESSION_ID}\"}}}"
+request_mcp_jsonrpc "${IMAGE_COMPLETE_REQUEST}"
+assert_status "200" "MCP upload_media complete before PUT"
+python3 - "${LAST_BODY_FILE}" <<'PY'
+import json
+import sys
+
+result = json.load(open(sys.argv[1], encoding="utf-8"))["result"]
+assert result["isError"] is True
+envelope = json.loads(result["content"][0]["text"])
+assert envelope["error"]["code"] == "IMAGE_UPLOAD_SESSION_PUT_REQUIRED", envelope["error"]["code"]
+PY
+
+if ! python3 - "${IMAGE_BEGIN_BODY}" <<'PY' | curl --disable --config - --silent --fail --max-time 20 --upload-file "${IMAGE_FILE}" --output /dev/null
+import json
+import sys
+
+result = json.load(open(sys.argv[1], encoding="utf-8"))["result"]
+upload = result["structuredContent"]["data"]["upload"]
+assert upload["url"].startswith("https://")
+print("url =", json.dumps(upload["url"]))
+for name, value in upload["headers"].items():
+    print("header =", json.dumps(f"{name}: {value}"))
+PY
+then
+  echo "ERROR: MCP signed image PUT failed" >&2
+  exit 1
+fi
+
+request_mcp_jsonrpc "${IMAGE_COMPLETE_REQUEST}"
+assert_status "200" "MCP upload_media complete after PUT"
+IMAGE_COMPLETE_BODY="${LAST_BODY_FILE}"
+request_mcp_jsonrpc "${IMAGE_COMPLETE_REQUEST}"
+assert_status "200" "MCP upload_media complete replay"
+MEDIA_ASSET_ID="$(
+  python3 - "${IMAGE_COMPLETE_BODY}" "${LAST_BODY_FILE}" <<'PY'
+import json
+import sys
+import uuid
+
+def ready(path):
+    result = json.load(open(path, encoding="utf-8"))["result"]
+    assert not result.get("isError"), json.loads(result["content"][0]["text"])["error"]["code"]
+    return result["structuredContent"]["data"]
+
+data = ready(sys.argv[1])
+assert ready(sys.argv[2]) == data
+assert set(data) == {"mediaAssetId", "mimeType", "sizeBytes"}
+assert data["mimeType"] == "image/jpeg" and data["sizeBytes"] > 0
+print(uuid.UUID(data["mediaAssetId"]))
+PY
+)"
+CARD_BACK_TEXT="${CARD_BACK_TEXT} ![Synthetic diagram](fcasset:${MEDIA_ASSET_ID})"
 
 request_mcp_jsonrpc "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"sql_execute\",\"arguments\":{\"sql\":\"INSERT INTO cards (front_text, back_text, tags, effort_level) VALUES ('${CARD_FRONT_TEXT}', '${CARD_BACK_TEXT}', ('${CARD_TAG}'), 'medium')\",\"workspaceId\":\"${WORKSPACE_ID}\"}}}"
 assert_status "200" "MCP tools/call sql_execute INSERT"

@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
+import { resolveAmbientDatabaseCallDeadline } from "../../database/core";
 import type { BackendObservationScope } from "../../observability/sentry/events";
 import { HttpError } from "../../shared/errors";
 import {
+  DirectImageIngestionDeadlineError,
   ingestImageMediaAssetWithExpectedMimeType,
+  matchesLocalMediaDatabaseDeadlineExpiry,
   type DirectImageIngestionRequestDeadline,
 } from "../ingestion";
 import { isSupportedImageIngestionMimeType } from "../ingestion/imageNormalization";
@@ -102,8 +105,29 @@ export async function completeImageUploadSession(
   input: CompleteImageUploadSessionInput,
 ): Promise<CompleteImageUploadSessionResult> {
   const sessionId = parseMediaAssetUploadSessionIdParam(input.sessionId);
-  const readSession = () => withImageUploadSessionScope(input, input.requestDeadline, (executor) =>
-    readImageUploadSessionInExecutor(executor, input, sessionId));
+  const { requestDeadlineAtMs, requestSignal } = input.requestDeadline;
+  const readSession = async () => {
+    const ambientDeadlineAtMs = resolveAmbientDatabaseCallDeadline();
+    try {
+      return await withImageUploadSessionScope(input, input.requestDeadline, (executor) =>
+        readImageUploadSessionInExecutor(executor, input, sessionId));
+    } catch (error) {
+      const requestExpired = requestSignal.reason instanceof DirectImageIngestionDeadlineError;
+      if (
+        !(requestExpired && error === requestSignal.reason)
+        && !matchesLocalMediaDatabaseDeadlineExpiry(error, requestDeadlineAtMs, ambientDeadlineAtMs)
+      ) {
+        throw error;
+      }
+      if (!requestExpired) requestSignal.throwIfAborted();
+      throw new HttpError(
+        503,
+        "The upload session could not be read before the deadline. Completion may have already committed.",
+        "IMAGE_UPLOAD_SESSION_READ_DEADLINE_EXCEEDED",
+        { retryAfterSeconds: 1 },
+      );
+    }
+  };
   const session = await readSession();
   if (session.stored_mime_type !== null && session.stored_size_bytes !== null) {
     return {
@@ -131,7 +155,7 @@ export async function completeImageUploadSession(
     if (error.code === "MEDIA_ASSET_UPLOAD_NOT_FOUND" || storageError?.s3ErrorClass === "AccessDenied") {
       throw new HttpError(
         409,
-        "Staged image is unavailable. Send the signed PUT and retry completion with this session ID.",
+        "Staged image is unavailable for this upload session.",
         "IMAGE_UPLOAD_SESSION_PUT_REQUIRED",
       );
     }
@@ -152,7 +176,11 @@ export async function completeImageUploadSession(
       lastModifiedByReplicaId: session.replica_id,
       lastOperationId: session.operation_id,
     },
-    onApply: (executor, asset) => recordCompletedImageUploadSessionInExecutor(executor, input, sessionId, asset),
+    onApply: async (executor, asset) => {
+      input.requestDeadline.requestSignal.throwIfAborted();
+      await recordCompletedImageUploadSessionInExecutor(executor, input, sessionId, asset);
+      input.requestDeadline.requestSignal.throwIfAborted();
+    },
   }, session.expected_mime_type, input.requestDeadline);
 
   const committed = await readSession();

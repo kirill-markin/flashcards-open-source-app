@@ -1,12 +1,14 @@
 import type { z } from "zod";
 import type { BoundAgentReviewSubmit, nextReviewCard, revealAnswer } from "../../agent/reviews";
 import type { AiUsageStatus } from "../../aiUsage";
+import type { ImageUploadSessionScope } from "../../mediaAssets/imageUploadSessions";
 import type { WorkspaceSummaryWithStats } from "../../workspaces";
 import type {
   AgentSqlContext,
   AgentSqlExecutionResult,
   AgentSqlSurface,
 } from "../agentSql/shared";
+import type { UploadMediaOperation, UploadMediaResult } from "./uploadMedia";
 
 /**
  * Which agent surfaces expose a tool. Membership only: a spec never branches on it, it declares
@@ -47,6 +49,10 @@ export type AgentToolActions = Readonly<{
    * surface knows whether a guest or an account is calling it.
    */
   loadAiUsageStatus: (userId: string, now: Date) => Promise<AiUsageStatus>;
+  uploadMedia: (
+    resolveScope: () => Promise<ImageUploadSessionScope>,
+    operation: UploadMediaOperation,
+  ) => Promise<UploadMediaResult>;
 }>;
 
 /**
@@ -87,5 +93,6 @@ export type AgentToolSpec<Data = unknown> = Readonly<{
    * statement against the selected workspace.
    */
   inputSchema: z.ZodType;
+  surfaceInputSchemas?: Readonly<Partial<Record<AgentToolSurface, z.ZodObject>>>;
   execute: (context: AgentToolContext, rawInput: unknown) => Promise<AgentToolResult<Data>>;
 }>;

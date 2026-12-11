@@ -22,6 +22,7 @@
  * `/v1` stage name in the request path.
  */
 import { type Context, Hono } from "hono";
+import type { ApiGatewayRequestContext, ApiGatewayRequestContextV2, LambdaContext } from "hono/aws-lambda";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { getAuthConfig } from "../auth/config";
@@ -53,8 +54,11 @@ import {
   normalizeCaughtError,
 } from "../observability/sentry";
 import { hasReportedBackendException } from "../observability/reporting";
+import type { UploadMediaRequestTiming } from "../aiTools/toolRegistry/uploadMedia";
+import { directImageIngestionResponseMarginMs } from "../server/mediaRequests/directImageIngestionRequestTiming";
 
 const supportedScopes = ["flashcards"] as const;
+const mcpGatewayTimeoutMs = 29_000;
 
 /**
  * Per-request context, mirroring apps/backend/src/server/app.ts: one request id
@@ -62,10 +66,37 @@ const supportedScopes = ["flashcards"] as const;
  * and every observation of the same request carries the same id.
  */
 type McpAppEnv = {
+  Bindings: {
+    requestContext?: ApiGatewayRequestContext | ApiGatewayRequestContextV2;
+    lambdaContext?: LambdaContext;
+  };
   Variables: {
     requestId: string;
+    mediaRequestTiming: UploadMediaRequestTiming;
   };
 };
+
+function getMediaRequestTiming(context: Context<McpAppEnv>, enteredAtMs: number): UploadMediaRequestTiming {
+  const gateway = context.env?.requestContext;
+  const lambda = context.env?.lambdaContext;
+  const ingressAtMs = gateway !== undefined && "requestTimeEpoch" in gateway
+    ? gateway.requestTimeEpoch
+    : gateway?.timeEpoch;
+  const gatewayDeadlineAtMs = typeof ingressAtMs === "number" && Number.isSafeInteger(ingressAtMs) && ingressAtMs > 0
+    ? ingressAtMs + mcpGatewayTimeoutMs
+    : lambda === undefined ? enteredAtMs + mcpGatewayTimeoutMs : enteredAtMs;
+  const getRemainingInvocationTimeMs = lambda === undefined
+    ? () => enteredAtMs + mcpGatewayTimeoutMs - Date.now()
+    : () => lambda.getRemainingTimeInMillis();
+  return {
+    deadlineAtMs: Math.min(
+      enteredAtMs + mcpGatewayTimeoutMs,
+      gatewayDeadlineAtMs,
+      enteredAtMs + getRemainingInvocationTimeMs(),
+    ) - directImageIngestionResponseMarginMs,
+    getRemainingInvocationTimeMs,
+  };
+}
 
 /**
  * The optional second public MCP host this deployment also answers as, set by
@@ -280,6 +311,7 @@ async function handleMcpTransportRequest(
   baseDomain: string,
   requestId: string,
   startedAtMs: number,
+  mediaRequestTiming: UploadMediaRequestTiming,
 ): Promise<Response> {
   const caller = normalizeMcpTelemetryValue(request.headers.get("user-agent"));
   const headerToolName = normalizeMcpTelemetryValue(request.headers.get("mcp-name"));
@@ -305,6 +337,7 @@ async function handleMcpTransportRequest(
         toolOutcomes.push(outcome);
       },
     },
+    { ...mediaRequestTiming, signal: request.signal },
   );
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
@@ -460,6 +493,7 @@ function buildMcpRoutes(app: Hono<McpAppEnv>): Hono<McpAppEnv> {
       baseDomain,
       requestId,
       startedAtMs,
+      c.get("mediaRequestTiming"),
     );
   });
 
@@ -473,6 +507,7 @@ export function createMcpApp(): Hono<McpAppEnv> {
   // onto the error responses `app.onError` builds below and not only onto the
   // successful transport response.
   app.use("*", async (context, next) => {
+    context.set("mediaRequestTiming", getMediaRequestTiming(context, Date.now()));
     const requestId = crypto.randomUUID();
     context.set("requestId", requestId);
     context.header("X-Request-Id", requestId);

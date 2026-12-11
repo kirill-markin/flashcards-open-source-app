@@ -3,6 +3,7 @@
  * These helpers merge provider deltas into stable tool-call events that can be persisted and replayed.
  */
 import type { ChatStreamEvent } from "../../types";
+import { UPLOAD_MEDIA_TOOL_NAME } from "../../../aiTools/toolRegistry/uploadMedia";
 
 export const INTERRUPTED_TOOL_CALL_OUTPUT = "Interrupted before output was captured.";
 
@@ -284,7 +285,7 @@ function buildFunctionToolCallEvent(
     position.outputIndex,
     position.sequenceNumber,
     providerStatus,
-    rawItem.arguments ?? null,
+    rawItem.name === UPLOAD_MEDIA_TOOL_NAME ? null : rawItem.arguments ?? null,
     null,
     false,
   );
@@ -415,7 +416,7 @@ export function applyFunctionCallArgumentsDelta(
   deltaEvent: FunctionCallArgumentsDeltaEvent,
 ): ToolCallUpdate {
   const previousState = findToolStateByItemId(toolStates, deltaEvent.itemId);
-  if (previousState === null) {
+  if (previousState === null || previousState.snapshot.name === UPLOAD_MEDIA_TOOL_NAME) {
     return {
       toolStates,
       event: null,
@@ -449,7 +450,7 @@ export function applyFunctionCallArgumentsDone(
   doneEvent: FunctionCallArgumentsDoneEvent,
 ): ToolCallUpdate {
   const previousState = findToolStateByItemId(toolStates, doneEvent.itemId);
-  if (previousState === null) {
+  if (previousState === null || previousState.snapshot.name === UPLOAD_MEDIA_TOOL_NAME) {
     return {
       toolStates,
       event: null,
