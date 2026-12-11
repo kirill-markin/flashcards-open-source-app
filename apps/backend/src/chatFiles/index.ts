@@ -22,12 +22,6 @@ export {
 } from "./derivatives";
 export { convertLegacyChatSessionAttachments } from "./legacyConversion";
 export {
-  stageWebImages,
-  type StageWebImageOutcome,
-  type StageWebImagesInput,
-  type WebImageCandidate,
-} from "./stageWebImages";
-export {
   buildChatFileS3Key,
   createChatFileDownloadUrl,
   getChatFileObjectBytes,
