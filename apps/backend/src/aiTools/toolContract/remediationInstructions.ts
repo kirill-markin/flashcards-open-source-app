@@ -540,7 +540,10 @@ function renderMcpInstructions(
     return wording.shared;
   }
 
-  if (context.operation === "native_image_upload_reentry" && context.statusCode >= 500) {
+  if (
+    context.operation === "native_image_upload_reentry"
+    && (context.statusCode >= 500 || code === "MEDIA_ASSET_WRITER_BUSY")
+  ) {
     return RETRY_NATIVE_IMAGE_UPLOAD;
   }
 

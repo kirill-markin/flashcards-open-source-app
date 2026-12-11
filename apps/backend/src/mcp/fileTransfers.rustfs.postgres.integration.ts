@@ -218,6 +218,11 @@ test("native image upload uses the OAuth connection, modern protocol and verifie
       assert.match(signed.searchParams.get("X-Amz-SignedHeaders") ?? "", /(?:^|;)content-length(?:;|$)/u);
       assert.equal(upload.headers["content-length"], undefined);
       assert.equal(upload.headers["if-none-match"], "*");
+      const abortNative = async () => {
+        const response = resultOf(await call(pilot, legacy, { abort: requestState }, undefined, {}), toolError);
+        assert.equal(toolErrorEnvelope.parse(JSON.parse(response.content[0].text)).error.code, "IMAGE_UPLOAD_SESSION_NOT_FOUND");
+      };
+      await abortNative();
       const nativeMissingPut = resultOf(await call(pilot, modern, args, requestState, ack), toolError).content[0].text;
       const nativeRecovery = toolErrorEnvelope.parse(JSON.parse(nativeMissingPut)).error;
       assert.equal(nativeRecovery.code, "IMAGE_UPLOAD_SESSION_PUT_REQUIRED");
@@ -271,6 +276,7 @@ test("native image upload uses the OAuth connection, modern protocol and verifie
       const reordered = { file: { size: file.size, digest, mimeType: file.mimeType, name: file.name, id: file.id } };
       const completed = resultOf(await call(pilot, modern, reordered, requestState, ack), receiptResult);
       assert.notEqual(completed.structuredContent.data.mediaAssetId, legacyReceipt.structuredContent.data.mediaAssetId);
+      await abortNative();
       const stagingKey = decodeURIComponent(signed.pathname).slice(bucketName.length + 2);
       await s3.send(new DeleteObjectCommand({ Bucket: bucketName, Key: stagingKey }));
       assert.deepEqual(resultOf(await call(pilot, modern, args, requestState, ack), receiptResult), completed);

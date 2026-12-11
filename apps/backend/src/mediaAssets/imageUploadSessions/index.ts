@@ -18,7 +18,7 @@ import {
   abortImageUploadSessionInExecutor,
   assertImageUploadSessionCanComplete,
   insertImageUploadSessionInExecutor,
-  readImageUploadSessionForCompletionInExecutor,
+  readImageUploadSessionInExecutor,
   recordCompletedImageUploadSessionInExecutor,
   withImageUploadSessionScope,
   type ImageUploadSessionScope,
@@ -139,7 +139,7 @@ export async function completeImageUploadSession(
     const ambientDeadlineAtMs = resolveAmbientDatabaseCallDeadline();
     try {
       return await withImageUploadSessionScope(input, input.requestDeadline, (executor) =>
-        readImageUploadSessionForCompletionInExecutor(executor, completionScope, sessionId));
+        readImageUploadSessionInExecutor(executor, completionScope, sessionId));
     } catch (error) {
       const requestExpired = requestSignal.reason instanceof DirectImageIngestionDeadlineError;
       if (

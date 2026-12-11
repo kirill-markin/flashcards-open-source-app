@@ -11,7 +11,7 @@ export type ImageUploadSessionScope = Readonly<{
   connectionId: string;
 }>;
 
-type ImageUploadSessionCompletionScope = ImageUploadSessionScope & Readonly<{
+type ImageUploadSessionRequestScope = ImageUploadSessionScope & Readonly<{
   mcpRequestSha256: string | null;
 }>;
 
@@ -34,7 +34,6 @@ type ImageUploadSessionRow = Readonly<{
   expected_mime_type: SupportedImageIngestionMimeType;
   expected_size_bytes: number;
   expected_sha256: string;
-  mcp_request_sha256: string | null;
   created_at: TimestampValue;
   expired: boolean;
   aborted: boolean;
@@ -90,37 +89,25 @@ function imageUploadSessionNotFound(): HttpError {
   return new HttpError(404, "Image upload session not found.", "IMAGE_UPLOAD_SESSION_NOT_FOUND");
 }
 
-async function readImageUploadSessionInExecutor(
+export async function readImageUploadSessionInExecutor(
   executor: DatabaseExecutor,
-  scope: ImageUploadSessionScope,
+  scope: ImageUploadSessionRequestScope,
   sessionId: string,
 ): Promise<ImageUploadSessionRow> {
   const result = await executor.query<ImageUploadSessionRow>(
     `SELECT media_asset_id, operation_id, replica_id, expected_mime_type, expected_size_bytes, expected_sha256,
-         mcp_request_sha256,
          created_at, expires_at <= clock_timestamp() AS expired, aborted_at IS NOT NULL AS aborted,
          stored_mime_type, stored_size_bytes
      FROM content.image_upload_sessions
-     WHERE session_id = $1 AND workspace_id = $2 AND user_id = $3 AND connection_id = $4`,
-    [sessionId, scope.workspaceId, scope.userId, scope.connectionId],
+     WHERE session_id = $1 AND workspace_id = $2 AND user_id = $3 AND connection_id = $4
+       AND mcp_request_sha256 IS NOT DISTINCT FROM $5`,
+    [sessionId, scope.workspaceId, scope.userId, scope.connectionId, scope.mcpRequestSha256],
   );
   const row = result.rows[0];
   if (row === undefined) {
     throw imageUploadSessionNotFound();
   }
   return row;
-}
-
-export async function readImageUploadSessionForCompletionInExecutor(
-  executor: DatabaseExecutor,
-  scope: ImageUploadSessionCompletionScope,
-  sessionId: string,
-): Promise<ImageUploadSessionRow> {
-  const session = await readImageUploadSessionInExecutor(executor, scope, sessionId);
-  if (session.mcp_request_sha256 !== scope.mcpRequestSha256) {
-    throw imageUploadSessionNotFound();
-  }
-  return session;
 }
 
 export function assertImageUploadSessionCanComplete(session: ImageUploadSessionRow): void {
@@ -134,7 +121,7 @@ export function assertImageUploadSessionCanComplete(session: ImageUploadSessionR
 
 export async function recordCompletedImageUploadSessionInExecutor(
   executor: DatabaseExecutor,
-  scope: ImageUploadSessionCompletionScope,
+  scope: ImageUploadSessionRequestScope,
   sessionId: string,
   asset: MediaAsset,
 ): Promise<void> {
@@ -150,7 +137,7 @@ export async function recordCompletedImageUploadSessionInExecutor(
     ],
   );
   if (result.rowCount !== 1) {
-    const session = await readImageUploadSessionForCompletionInExecutor(executor, scope, sessionId);
+    const session = await readImageUploadSessionInExecutor(executor, scope, sessionId);
     assertImageUploadSessionCanComplete(session);
     throw new Error("Image upload completion could not record its asset in the active session.");
   }
@@ -165,11 +152,12 @@ export async function abortImageUploadSessionInExecutor(
     `UPDATE content.image_upload_sessions
      SET aborted_at = clock_timestamp()
      WHERE session_id = $1 AND workspace_id = $2 AND user_id = $3 AND connection_id = $4
+       AND mcp_request_sha256 IS NULL
        AND completed_at IS NULL AND aborted_at IS NULL`,
     [sessionId, scope.workspaceId, scope.userId, scope.connectionId],
   );
   if (result.rowCount === 1) return;
-  const session = await readImageUploadSessionInExecutor(executor, scope, sessionId);
+  const session = await readImageUploadSessionInExecutor(executor, { ...scope, mcpRequestSha256: null }, sessionId);
   if (session.aborted) return;
   throw new HttpError(409, "Image upload session already committed its media asset.", "IMAGE_UPLOAD_SESSION_COMPLETED");
 }
