@@ -74,6 +74,13 @@ struct ReviewCardSideView: View {
         self.copyRequest = copyRequest
     }
 
+    private var textFrameAlignment: Alignment {
+        if case .shortPlain = self.content {
+            return .center
+        }
+        return .leading
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 12) {
@@ -120,7 +127,7 @@ struct ReviewCardSideView: View {
             )
             .accessibilityIdentifier(self.surfaceStyle == .front
                 ? UITestIdentifier.reviewFrontSelectableText : UITestIdentifier.reviewBackSelectableText)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: self.textFrameAlignment)
 
             self.cardActions
         }
