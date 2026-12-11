@@ -1,5 +1,5 @@
 import type { Card, CreateCardInput, ReviewHistoryItem } from "../../cards";
-import { appendLegacyEffortTag } from "../../cards/shared";
+import { appendLegacyEffortTag, getCardWriteVersion } from "../../cards/shared";
 import { cardStatusSchema, type CardStatus } from "../../cards/status";
 import type { Deck } from "../../decks";
 import { HttpError } from "../../shared/errors";
@@ -221,6 +221,7 @@ export type AgentSqlMutationAssignment = Readonly<{
 export function toCardRow(card: Card): SqlRow {
   return {
     card_id: card.cardId,
+    card_version: getCardWriteVersion(card),
     front_text: card.frontText,
     back_text: card.backText,
     card_type: card.cardType,
@@ -239,6 +240,11 @@ export function toCardRow(card: Card): SqlRow {
     fsrs_last_reviewed_at: card.fsrsLastReviewedAt,
     fsrs_scheduled_days: card.fsrsScheduledDays,
   };
+}
+
+export function projectWildcardRow(row: SqlRow): SqlRow {
+  const { card_version: _cardVersion, ...columns } = row;
+  return columns;
 }
 
 export function toDeckRow(deck: Deck): SqlRow {
@@ -273,7 +279,7 @@ function expectLegacyEffortLevel(value: unknown, columnName: string): LegacyEffo
 
 function projectReturningRow(returning: SqlReturningClause, row: SqlRow): SqlRow {
   if (returning.type === "all") {
-    return row;
+    return projectWildcardRow(row);
   }
 
   return Object.fromEntries(

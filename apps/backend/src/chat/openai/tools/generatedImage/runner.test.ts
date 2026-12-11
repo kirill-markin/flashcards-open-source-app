@@ -116,6 +116,9 @@ const invalidRawAltTexts = [
 ] as const;
 
 const dependencies: OpenAIToolDependencies = {
+  uploadMedia: async () => {
+    throw new Error("An upload was not expected.");
+  },
   runChatSqlQuery: async () => {
     throw new Error("SQL was not expected.");
   },
@@ -236,7 +239,7 @@ test("generated image tool schema is strict and signed-in-only", () => {
     buildOpenAIChatTools(false).map((tool) => tool.name),
     [
       "sql_query", "sql_execute", "list_workspaces", "get_guide",
-      "next_review_card", "reveal_answer", "submit_review", "get_usage_limits",
+      "next_review_card", "reveal_answer", "submit_review", "get_usage_limits", "upload_media",
       "bash", "view_file", "search_web", "find_web_images",
     ],
   );
@@ -244,7 +247,7 @@ test("generated image tool schema is strict and signed-in-only", () => {
     buildOpenAIChatTools(true).map((tool) => tool.name),
     [
       "sql_query", "sql_execute", "list_workspaces", "get_guide",
-      "next_review_card", "reveal_answer", "submit_review", "get_usage_limits",
+      "next_review_card", "reveal_answer", "submit_review", "get_usage_limits", "upload_media",
       "bash", "view_file", "search_web", "find_web_images", "add_generated_image_to_card",
     ],
   );

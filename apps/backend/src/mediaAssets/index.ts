@@ -24,6 +24,7 @@ import {
   assertMediaBlobMatchesMetadata,
   findMediaAssetRowForUpdateInExecutor,
   findMediaBlobRowBySha256InExecutor,
+  LIVE_MEDIA_ASSET_LOOKUP_SQL,
   MEDIA_ASSET_COLUMNS,
   MEDIA_ASSET_JOIN_CLAUSE,
   mapMediaAssetRow,
@@ -202,6 +203,8 @@ type DirectWriterApplyStatus =
   | DirectMediaBlobWriterAttemptFenceStatus
   | DirectMediaBlobWriterAttemptFinishStatus;
 
+export type DirectMediaAssetApplyHook = (executor: DatabaseExecutor, mediaAsset: MediaAsset) => Promise<void>;
+
 async function loadReplayedDirectMediaAssetInExecutor(
   executor: DatabaseExecutor,
   workspaceId: string,
@@ -247,6 +250,7 @@ export async function applyMediaAssetWithDirectWriterForWorkspace(
   input: CompleteMediaAssetUploadInput,
   writer: DirectMediaBlobWriterAttemptExactInput,
   operationDeadlineAt: string,
+  onApply?: DirectMediaAssetApplyHook,
 ): Promise<MediaAssetMutationResult> {
   if (workspaceId !== writer.workspaceId) {
     throw new MediaBlobWriterFenceError("direct_apply_scope");
@@ -307,6 +311,8 @@ export async function applyMediaAssetWithDirectWriterForWorkspace(
         );
       }
       if (finish !== "live_applied") throwDirectWriterAttemptStatus(finish);
+      // The upload receipt and the published asset must commit together.
+      await onApply?.(executor, result.mediaAsset);
       return { mediaAsset: result.mediaAsset, applied: true };
     },
   );
@@ -358,16 +364,7 @@ export async function loadMediaAssetForWorkspace(
 ): Promise<MediaAsset> {
   const result = await queryWithWorkspaceScopeReadOnly<MediaAssetRow>(
     { userId, workspaceId },
-    [
-      "SELECT",
-      MEDIA_ASSET_COLUMNS,
-      "FROM",
-      MEDIA_ASSET_JOIN_CLAUSE,
-      "WHERE media_assets.workspace_id = $1",
-      "AND media_assets.media_asset_id = $2",
-      "AND media_assets.deleted_at IS NULL",
-      "LIMIT 1",
-    ].join(" "),
+    `${LIVE_MEDIA_ASSET_LOOKUP_SQL} AND media_assets.media_asset_id = $2 LIMIT 1`,
     [workspaceId, mediaAssetId],
   );
 
@@ -386,16 +383,7 @@ export async function loadMediaAssetWithBlobForWorkspace(
 ): Promise<MediaAssetWithBlob> {
   const result = await queryWithWorkspaceScopeReadOnly<MediaAssetRow>(
     { userId, workspaceId },
-    [
-      "SELECT",
-      MEDIA_ASSET_COLUMNS,
-      "FROM",
-      MEDIA_ASSET_JOIN_CLAUSE,
-      "WHERE media_assets.workspace_id = $1",
-      "AND media_assets.media_asset_id = $2",
-      "AND media_assets.deleted_at IS NULL",
-      "LIMIT 1",
-    ].join(" "),
+    `${LIVE_MEDIA_ASSET_LOOKUP_SQL} AND media_assets.media_asset_id = $2 LIMIT 1`,
     [workspaceId, mediaAssetId],
   );
 

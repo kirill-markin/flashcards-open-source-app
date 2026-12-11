@@ -69,7 +69,7 @@ test("startOpenAILoopWithDeps sends a hashed safety identifier on the initial mo
     (tool) => tool.type === "function" ? [tool.name] : [],
   ), [
     "sql_query", "sql_execute", "list_workspaces", "get_guide",
-    "next_review_card", "reveal_answer", "submit_review", "get_usage_limits",
+    "next_review_card", "reveal_answer", "submit_review", "get_usage_limits", "upload_media",
     "bash", "view_file", "search_web", "find_web_images", "add_generated_image_to_card",
   ]);
   assert.equal(requests[0].parallel_tool_calls, false);
@@ -109,7 +109,7 @@ test("startOpenAILoopWithDeps uses the persisted runtime model and reasoning eff
     (tool) => tool.type === "function" ? [tool.name] : [],
   ), [
     "sql_query", "sql_execute", "list_workspaces", "get_guide",
-    "next_review_card", "reveal_answer", "submit_review", "get_usage_limits",
+    "next_review_card", "reveal_answer", "submit_review", "get_usage_limits", "upload_media",
     "bash", "view_file", "search_web", "find_web_images",
   ]);
   assert.equal(Object.hasOwn(requests[0], "parallel_tool_calls"), false);

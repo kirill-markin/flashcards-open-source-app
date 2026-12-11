@@ -39,7 +39,17 @@ export type ImageNormalizationProcessDependencies = Readonly<{
   ) => ChildProcessWithoutNullStreams;
 }>;
 
-const supportedInputFormats = ["jpeg", "png", "webp"] as const;
+const imageFormatByMimeType = {
+  "image/jpeg": "jpeg",
+  "image/png": "png",
+  "image/webp": "webp",
+} as const;
+const supportedInputFormats = Object.values(imageFormatByMimeType);
+export type SupportedImageIngestionMimeType = keyof typeof imageFormatByMimeType;
+
+export function isSupportedImageIngestionMimeType(mimeType: string): mimeType is SupportedImageIngestionMimeType {
+  return Object.hasOwn(imageFormatByMimeType, mimeType);
+}
 const heifCompatibleBrands = ["heic", "heix", "hevc", "hevx", "heif", "mif1", "msf1"] as const;
 const minimumImageNormalizationProcessBudgetMs = 1_000;
 const standaloneImageNormalizationBudgetMs = 60_000;
@@ -50,6 +60,7 @@ type ImageNormalizationWorkerErrorKind =
   | "decode"
   | "dimensions_invalid"
   | "dimensions_too_large"
+  | "format_mismatch"
   | "unsupported";
 
 type ImageNormalizationWorkerError = Readonly<{
@@ -64,6 +75,7 @@ function createImageNormalizationWorkerScript(
   return String.raw`
 "use strict";
 const sharp = require(process.argv[1]);
+const expectedFormat = process.argv[2];
 const maximumDecodedPixels = ${imageJpegCardMaximumDecodedPixels};
 const supportedFormats = ${JSON.stringify(supportedInputFormats)};
 const background = ${JSON.stringify(imageJpegCardTransparentPixelLightCardGray)};
@@ -75,6 +87,9 @@ function fail(kind, detail) {
 function validateMetadata(metadata) {
   if (!supportedFormats.includes(metadata.format)) {
     fail("unsupported", metadata.format ?? "unknown");
+  }
+  if (expectedFormat !== undefined && metadata.format !== expectedFormat) {
+    fail("format_mismatch", "declared=" + expectedFormat + " detected=" + metadata.format);
   }
   const pageCount = metadata.pages ?? 1;
   const frameDelays = metadata.delay ?? [];
@@ -223,6 +238,12 @@ function mapWorkerError(error: ImageNormalizationWorkerError): HttpError {
         `Decoded image dimensions must be at most ${imageJpegCardMaximumDecodedPixels} pixels`,
         "MEDIA_ASSET_IMAGE_DIMENSIONS_TOO_LARGE",
       );
+    case "format_mismatch":
+      return new HttpError(
+        415,
+        `Image bytes do not match the declared format. ${error.detail}`,
+        "MEDIA_ASSET_IMAGE_FORMAT_MISMATCH",
+      );
     case "unsupported":
       return createUnsupportedImageFormatError(error.detail);
   }
@@ -263,6 +284,7 @@ function parseWorkerError(errorBytes: Buffer): ImageNormalizationWorkerError {
       && parsed.kind !== "decode"
       && parsed.kind !== "dimensions_invalid"
       && parsed.kind !== "dimensions_too_large"
+      && parsed.kind !== "format_mismatch"
       && parsed.kind !== "unsupported"
     )
   ) {
@@ -570,6 +592,18 @@ export async function normalizeImageBytesForCardUntilDeadline(
     abortSignal,
     productionCardImageNormalizationWorker,
   );
+}
+
+export function normalizeImageBytesForCardWithExpectedMimeType(
+  inputBytes: Buffer,
+  expectedMimeType: SupportedImageIngestionMimeType,
+  deadlineAtMs: number,
+  abortSignal: AbortSignal,
+): Promise<NormalizedImageBytes> {
+  return normalizeImageBytes(inputBytes, deadlineAtMs, abortSignal, {
+    ...productionCardImageNormalizationWorker,
+    arguments: [...productionCardImageNormalizationWorker.arguments, imageFormatByMimeType[expectedMimeType]],
+  });
 }
 
 export async function normalizeImageBytesForCatalogCover(

@@ -64,6 +64,7 @@ type SharedAiToolName =
 
 type AgentToolUpdateCardBody = Readonly<{
   cardId: string;
+  expectedVersion: string | null;
   frontText: string | null;
   backText: string | null;
   cardType: string | null;
@@ -562,6 +563,7 @@ export async function updateAgentCardsOperation(
   const metadata = await buildAgentMutationMetadata(dependencies, input, input.updates.length);
   const items: ReadonlyArray<BulkUpdateCardItem> = input.updates.map((update, index) => ({
     cardId: update.cardId,
+    expectedVersion: update.expectedVersion,
     input: toUpdateCardInput(update),
     metadata: metadata[index],
   }));
