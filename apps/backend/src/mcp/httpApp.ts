@@ -29,6 +29,7 @@ import { getAuthConfig } from "../auth/config";
 import { authenticateMcpBearerToken } from "../auth/mcpTokens";
 import { createMcpServer, getMcpServerInfo, type McpToolOutcome } from "./server";
 import { handleModernMcpRequest, usesModernMcpTransport, type ModernMcpAdapter } from "./modernTransport";
+import { nativeImageUploadAdapter } from "./nativeImageUpload";
 import { MAX_MCP_REQUEST_BODY_BYTES } from "./requestLimits";
 import {
   inspectMcpRequestBody,
@@ -517,7 +518,7 @@ function reportMcpRequestFailure(error: unknown, requestId: string, method: stri
 }
 
 export function createMcpApp(adapter?: ModernMcpAdapter): Hono<McpAppEnv> {
-  return createMcpAppWithAuthenticator(authenticateMcpBearerToken, adapter);
+  return createMcpAppWithAuthenticator(authenticateMcpBearerToken, adapter ?? nativeImageUploadAdapter);
 }
 
 export function createMcpAppWithAuthenticator(

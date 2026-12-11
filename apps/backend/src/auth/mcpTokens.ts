@@ -15,6 +15,7 @@ export type AuthenticatedMcpAccessToken = Readonly<{
   userId: string;
   connectionId: string;
   selectedWorkspaceId: string | null;
+  mcpFileTransferEnabled?: true;
 }>;
 
 type McpAccessTokenRow = Readonly<{
@@ -25,6 +26,7 @@ type McpAccessTokenRow = Readonly<{
   resource: string;
   scope: string | null;
   connection_revoked_at: Date | string | null;
+  mcp_file_transfer_enabled: boolean;
 }>;
 
 const MCP_TOKEN_INVALID_CODE = "MCP_ACCESS_TOKEN_INVALID";
@@ -103,7 +105,8 @@ export async function authenticateMcpAccessToken(
       "  t.expires_at AS expires_at,",
       "  t.resource AS resource,",
       "  t.scope AS scope,",
-      "  c.revoked_at AS connection_revoked_at",
+      "  c.revoked_at AS connection_revoked_at,",
+      "  c.mcp_file_transfer_enabled",
       "FROM auth.oauth_access_tokens t",
       "JOIN auth.oauth_connections c ON c.connection_id = t.connection_id",
       "WHERE t.token_hash = $1",
@@ -143,6 +146,7 @@ export async function authenticateMcpAccessToken(
     userId: row.user_id,
     connectionId: row.connection_id,
     selectedWorkspaceId,
+    ...(row.mcp_file_transfer_enabled === true ? { mcpFileTransferEnabled: true } : {}),
   };
 }
 

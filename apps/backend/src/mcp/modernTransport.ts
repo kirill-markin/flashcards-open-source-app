@@ -180,7 +180,11 @@ export async function handleModernMcpRequest(
       const signal = AbortSignal.any([mcpReq.signal, mediaRequest.signal]);
       let result: McpToolResult | ModernMcpUploadRequired;
       if (params.name === UPLOAD_MEDIA_TOOL_NAME && nativeUpload) {
-        result = await registry.runTool(params.name, args, async () => {
+        result = await registry.runTool({
+          surface: "mcp",
+          toolName: params.name,
+          fileUploadPhase: requestState === undefined ? "initial" : "reentry",
+        }, args, async () => {
           const outcome = await nativeUpload.call({
             arguments: args,
             requestState,

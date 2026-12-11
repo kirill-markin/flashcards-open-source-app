@@ -26,6 +26,10 @@ import {
 
 export type { ImageUploadSessionScope } from "./persistence";
 
+// MCP File Transfers requires the target to live at least 20 minutes and expire before request state.
+const mcpUploadUrlLifetimeSeconds = 25 * 60;
+const mcpRequestStateLifetimeSeconds = 60 * 60;
+
 type ImageUploadSessionRequest = ImageUploadSessionScope & Readonly<{
   requestDeadline: DirectImageIngestionRequestDeadline;
 }>;
@@ -105,13 +109,17 @@ export async function beginImageUploadSession(
     mimeType,
     sizeBytes,
     sha256,
+    expiresInSeconds: mcpRequestSha256 === null ? undefined : mcpUploadUrlLifetimeSeconds,
     lastOperationId: operationId,
     observationScope: input.observationScope,
   });
+  const expiresAt = mcpRequestSha256 === null ? upload.expiresAt : new Date(
+    Date.parse(upload.expiresAt) + (mcpRequestStateLifetimeSeconds - mcpUploadUrlLifetimeSeconds) * 1_000,
+  ).toISOString();
   await withImageUploadSessionScope(input, input.requestDeadline, (executor) =>
     insertImageUploadSessionInExecutor(executor, input, {
       sessionId, mediaAssetId, operationId, replicaId: input.lastModifiedByReplicaId,
-      mimeType, sizeBytes, sha256, mcpRequestSha256, expiresAt: upload.expiresAt,
+      mimeType, sizeBytes, sha256, mcpRequestSha256, expiresAt,
     }));
   return { sessionId, upload };
 }
@@ -151,6 +159,7 @@ export async function completeImageUploadSession(
   };
   const session = await readSession();
   if (session.stored_mime_type !== null && session.stored_size_bytes !== null) {
+    if (completionScope.mcpRequestSha256 !== null) assertImageUploadSessionCanComplete(session);
     return {
       mediaAssetId: session.media_asset_id,
       mimeType: session.stored_mime_type,

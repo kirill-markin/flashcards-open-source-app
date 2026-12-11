@@ -53,7 +53,7 @@ export const SUBMIT_REVIEW_TOOL_NAME = "submit_review";
 
 const workspaceIdStringSchema = z.string().trim().check(z.guid()).toLowerCase();
 
-const optionalWorkspaceIdArgument = workspaceIdStringSchema
+export const optionalWorkspaceIdArgument = workspaceIdStringSchema
   .optional()
   .describe(
     "Workspace UUID from list_workspaces; omit for the selected default.",

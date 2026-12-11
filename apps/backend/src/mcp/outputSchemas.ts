@@ -57,6 +57,13 @@ function envelope<Data extends z.ZodType>(data: Data): z.ZodObject<{ data: Data 
   return z.object({ data });
 }
 
+const uploadedImage = z.strictObject({
+  mediaAssetId: z.string(),
+  mimeType: z.literal("image/jpeg"),
+  sizeBytes: count,
+});
+export const nativeImageUploadOutputSchema = envelope(uploadedImage);
+
 const outputSchemas: Readonly<Record<string, z.ZodObject | undefined>> = {
   [SQL_QUERY_TOOL_NAME]: envelope(z.intersection(z.looseObject(submittedSql), z.union([
     sqlReadStatement,
@@ -86,11 +93,7 @@ const outputSchemas: Readonly<Record<string, z.ZodObject | undefined>> = {
     })),
   })),
   [UPLOAD_MEDIA_TOOL_NAME]: envelope(z.union([
-    z.strictObject({
-      mediaAssetId: z.string(),
-      mimeType: z.literal("image/jpeg"),
-      sizeBytes: count,
-    }),
+    uploadedImage,
     z.strictObject({
       sessionId: z.string(),
       upload: z.strictObject({

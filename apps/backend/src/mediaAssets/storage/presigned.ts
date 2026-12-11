@@ -64,6 +64,7 @@ export async function createPresignedMediaAssetUploadWithDependencies(
   };
   const requiredUploadHeaderNames = Object.keys(requiredUploadHeaders);
   const signingDate = new Date(Math.floor(Date.now() / 1_000) * 1_000);
+  const expiresIn = input.expiresInSeconds ?? uploadUrlExpiresSeconds;
 
   try {
     const url = await runMediaAssetStorageOperationWithRetries(
@@ -81,7 +82,7 @@ export async function createPresignedMediaAssetUploadWithDependencies(
           IfNoneMatch: "*",
         }),
         {
-          expiresIn: uploadUrlExpiresSeconds,
+          expiresIn,
           signingDate,
           signableHeaders: new Set(requiredUploadHeaderNames),
           unhoistableHeaders: new Set([
@@ -95,7 +96,7 @@ export async function createPresignedMediaAssetUploadWithDependencies(
     return {
       method: "PUT",
       url,
-      expiresAt: new Date(signingDate.getTime() + uploadUrlExpiresSeconds * 1_000).toISOString(),
+      expiresAt: new Date(signingDate.getTime() + expiresIn * 1_000).toISOString(),
       headers: requiredUploadHeaders,
     };
   } catch (error) {

@@ -16,7 +16,7 @@ import {
   ASSISTANT_BEHAVIOUR_RULE_LINES,
   ASSISTANT_PRODUCT_DESCRIPTION,
 } from "../aiTools/toolContract/assistantContract";
-import { createAgentToolErrorMessage } from "../aiTools/toolContract/remediationInstructions";
+import { createAgentToolErrorMessage, type McpRemediationCall } from "../aiTools/toolContract/remediationInstructions";
 import {
   SQL_EXECUTE_TOOL_NAME,
   SQL_QUERY_TOOL_NAME,
@@ -370,9 +370,10 @@ async function buildToolErrorResult(
   error: unknown,
   code: string,
   connection: AuthenticatedMcpAccessToken,
-  toolName: string,
+  call: McpRemediationCall,
   dependencies: McpServerDependencies,
 ): Promise<McpToolResult> {
+  const { toolName } = call;
   const userId = connection.userId;
   // A failing tool call is the frequent failure on this surface, so it carries
   // the id of the MCP transport request it ran in and joins to that request's
@@ -421,7 +422,7 @@ async function buildToolErrorResult(
       error.message,
       error.code,
       error.statusCode,
-      { surface: "mcp", toolName },
+      call,
     );
     const details = createPublicHttpErrorDetails(error.details) ?? undefined;
     const errorEnvelope = createToolErrorEnvelope(code, message, details);
@@ -520,7 +521,7 @@ async function buildToolErrorResult(
     isError: true,
     content: buildToolResult(createToolErrorEnvelope(
       code,
-      createAgentToolErrorMessage("Internal error executing tool", "INTERNAL_ERROR", 500, { surface: "mcp", toolName }),
+      createAgentToolErrorMessage("Internal error executing tool", "INTERNAL_ERROR", 500, call),
       undefined,
     )).content,
   };
@@ -610,7 +611,7 @@ type McpRegisteredTool = Readonly<{
 type McpToolRegistry = Readonly<{
   tools: ReadonlyMap<string, McpRegisteredTool>;
   runTool: <Result extends McpToolResult>(
-    toolName: string,
+    call: McpRemediationCall,
     input: unknown,
     operation: () => Promise<Result>,
   ) => Promise<Result | McpToolResult>;
@@ -687,10 +688,11 @@ export function createMcpToolRegistry(
   });
 
   const runTool = async <Result extends McpToolResult>(
-    toolName: string,
+    call: McpRemediationCall,
     input: unknown,
     operation: () => Promise<Result>,
   ): Promise<Result | McpToolResult> => {
+    const { toolName } = call;
     telemetry.recordInvokedTool(
       toolName,
       TOOLS_WITHOUT_RECORDED_ARGUMENTS.has(toolName) ? null : serializeMcpToolCallArguments(input),
@@ -706,7 +708,7 @@ export function createMcpToolRegistry(
       }
       const errorCode = getToolErrorCode(error);
       telemetry.recordToolOutcome({ isError: true, errorCode });
-      return buildToolErrorResult(error, errorCode, connection, toolName, dependencies);
+      return buildToolErrorResult(error, errorCode, connection, call, dependencies);
     }
   };
 
@@ -726,7 +728,7 @@ export function createMcpToolRegistry(
         outputSchema: requireMcpToolOutputSchema(spec.name),
         annotations: { ...presentation.annotations, title: presentation.title },
       },
-      execute: (validatedInput, signal) => runTool(spec.name, validatedInput, async () =>
+      execute: (validatedInput, signal) => runTool({ surface: "mcp", toolName: spec.name }, validatedInput, async () =>
         buildMcpToolSuccessResult(await spec.execute(buildToolContext(signal), validatedInput))),
     });
   }
