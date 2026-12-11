@@ -9,6 +9,7 @@ import * as rds from "aws-cdk-lib/aws-rds";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as lambdaNodejs from "aws-cdk-lib/aws-lambda-nodejs";
 import * as logs from "aws-cdk-lib/aws-logs";
+import * as s3 from "aws-cdk-lib/aws-s3";
 import { Construct } from "constructs";
 import {
   createSafeApiGatewayAccessLogFormat,
@@ -32,6 +33,7 @@ export interface McpGatewayProps {
   lambdaSg: ec2.SecurityGroup;
   db: rds.DatabaseInstance;
   backendDbSecret: cdk.aws_secretsmanager.Secret;
+  mediaAssetsBucket: s3.IBucket;
   baseDomain: string;
   siteBaseUrl: string | undefined;
   // Where backend-generated links to the web app point, resolved once by the
@@ -93,19 +95,6 @@ const mcpHttpApiMappings: ReadonlyArray<McpHttpApiMapping> = [
     apiMappingKey: ".well-known/oauth-protected-resource/mcp",
   },
 ];
-
-const lambdaBundling: lambdaNodejs.BundlingOptions = {
-  minify: true,
-  sourceMap: true,
-  commandHooks: {
-    beforeBundling: () => [],
-    beforeInstall: () => [],
-    afterBundling: (_inputDir: string, outputDir: string) => [
-      createRdsCaBundleCopyCommand(outputDir, rdsCaBundlePath),
-      createSentrySourceMapInjectionCommand(outputDir),
-    ],
-  },
-};
 
 function hasConfiguredValue(value: string | undefined): value is string {
   return value !== undefined && value !== "";
@@ -255,8 +244,10 @@ export function mcpGateway(scope: Construct, props: McpGatewayProps): McpGateway
     entry: resolveFromRepoRoot("apps", "backend", "src", "entrypoints", "lambda-mcp.ts"),
     handler: "handler",
     runtime: lambda.Runtime.NODEJS_24_X,
+    // The dispatcher invokes $LATEST while CloudFormation updates the architecture and layer separately.
+    architecture: lambda.Architecture.X86_64,
     timeout: cdk.Duration.seconds(30),
-    memorySize: 256,
+    memorySize: 1024,
     // Share of the Postgres connection budget documented in ../lambda-database-capacity.ts.
     reservedConcurrentExecutions: mcpHandlerReservedConcurrency,
     ...backendStructuredLoggingProps,
@@ -265,12 +256,31 @@ export function mcpGateway(scope: Construct, props: McpGatewayProps): McpGateway
     securityGroups: [props.lambdaSg],
     ...backendNodejsProjectPaths,
     copiedAssetPaths: [rdsCaBundlePath],
-    bundling: lambdaBundling,
+    bundling: {
+      minify: true,
+      sourceMap: true,
+      nodeModules: ["sharp"],
+      environment: {
+        // CI synth runs on ARM64, so npm must select the worker's prebuilt binaries explicitly.
+        npm_config_os: "linux",
+        npm_config_cpu: "x64",
+        npm_config_libc: "glibc",
+      },
+      commandHooks: {
+        beforeBundling: () => [],
+        beforeInstall: () => [],
+        afterBundling: (_inputDir: string, outputDir: string) => [
+          createRdsCaBundleCopyCommand(outputDir, rdsCaBundlePath),
+          createSentrySourceMapInjectionCommand(outputDir),
+        ],
+      },
+    },
     environment: {
       NODE_EXTRA_CA_CERTS: "/var/task/rds-global-bundle.pem",
       DB_SECRET_ARN: props.backendDbSecret.secretArn,
       DB_HOST: props.db.dbInstanceEndpointAddress,
       DB_NAME: "flashcards",
+      MEDIA_ASSETS_S3_BUCKET_NAME: props.mediaAssetsBucket.bucketName,
       [databasePoolMaxConnectionsEnvName]: databasePoolMaxConnectionsEnvValue,
       ...mcpHostEnvironment,
       // The MCP sql_query and sql_execute tools return the shared agent
@@ -288,6 +298,13 @@ export function mcpGateway(scope: Construct, props: McpGatewayProps): McpGateway
   });
 
   props.backendDbSecret.grantRead(mcpFn);
+  mcpFn.addToRolePolicy(new cdk.aws_iam.PolicyStatement({
+    actions: ["s3:GetObject", "s3:PutObject"],
+    resources: [
+      props.mediaAssetsBucket.arnForObjects("media/uploads/workspaces/*/assets/*/operations/*"),
+      props.mediaAssetsBucket.arnForObjects("media/blobs/sha256/*"),
+    ],
+  }));
   addOptionalSentryEnvironment(scope, mcpFn, props);
 
   // Ephemeral per-token in-flight leases; every item expires within a minute.

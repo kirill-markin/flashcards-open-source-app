@@ -4,7 +4,10 @@ import {
   applyMediaAssetWithDirectWriterForWorkspace,
   loadReusableMediaBlobForWorkspace,
   replayDirectMediaAssetForWorkspace,
+  type DirectMediaAssetApplyHook,
 } from "..";
+import { DatabaseDeadlineExceededError, matchesDatabaseDeadlineExpiry } from "../../database";
+import { resolveAmbientDatabaseCallDeadline } from "../../database/core";
 import { DatabaseCommitOutcomeUnknownError } from "../../database/transient";
 import type { BackendObservationScope } from "../../observability/sentry/events";
 import { HttpError } from "../../shared/errors";
@@ -37,7 +40,9 @@ import {
 } from "../types";
 import {
   normalizeImageBytesForCardUntilDeadline,
+  normalizeImageBytesForCardWithExpectedMimeType,
   type NormalizedImageBytes,
+  type SupportedImageIngestionMimeType,
 } from "./imageNormalization";
 import { assertMp3Audio } from "./mp3";
 import {
@@ -81,6 +86,7 @@ type DirectMediaAssetIngestionInput = Readonly<{
   workspaceId: string;
   metadata: MediaAssetIngestionMetadataInput;
   observationScope: BackendObservationScope;
+  onApply?: DirectMediaAssetApplyHook;
 }>;
 
 export type ImageMediaAssetIngestionInput = DirectMediaAssetIngestionInput & Readonly<{ imageBytes: Buffer }>;
@@ -170,13 +176,30 @@ function toCompleteMediaAssetUploadInput(
   };
 }
 
+export function matchesLocalMediaDatabaseDeadlineExpiry(
+  error: unknown,
+  deadlineAtMs: number,
+  ambientDeadlineAtMs: number | undefined,
+): boolean {
+  return (ambientDeadlineAtMs === undefined || ambientDeadlineAtMs > deadlineAtMs)
+    && !(error instanceof DatabaseCommitOutcomeUnknownError)
+    && matchesDatabaseDeadlineExpiry(error)
+    && (!(error instanceof DatabaseDeadlineExceededError) || error.deadlineAtMs === deadlineAtMs);
+}
+
+export class DirectImageIngestionDeadlineError extends HttpError {
+  constructor(phase: string) {
+    super(
+      503,
+      `Media ingestion cannot safely finish within its request deadline. phase=${phase}`,
+      "MEDIA_ASSET_INGESTION_DEADLINE_EXCEEDED",
+      { retryAfterSeconds: 1 },
+    );
+  }
+}
+
 export function createDirectImageIngestionDeadlineError(phase: string): HttpError {
-  return new HttpError(
-    503,
-    `Media ingestion cannot safely finish within its request deadline. phase=${phase}`,
-    "MEDIA_ASSET_INGESTION_DEADLINE_EXCEEDED",
-    { retryAfterSeconds: 1 },
-  );
+  return new DirectImageIngestionDeadlineError(phase);
 }
 
 function createDirectImageIngestionAbortHandle(
@@ -204,7 +227,10 @@ function createDirectImageIngestionAbortHandle(
 }
 
 export function createDirectImageIngestionRequestDeadline(
-  timing: DirectImageIngestionRequestTiming,
+  timing: Pick<
+    DirectImageIngestionRequestTiming,
+    "requestDeadlineAtMs" | "preprocessingDeadlineAtMs" | "getRemainingInvocationTimeMs"
+  >,
 ): DirectImageIngestionRequestDeadline {
   const requestDeadlineAtMs = timing.requestDeadlineAtMs;
   const preprocessingDeadlineAtMs = timing.preprocessingDeadlineAtMs;
@@ -260,7 +286,7 @@ function createDirectImageIngestionDeadline(
     operationDeadlineAt: new Date(operationDeadlineAtMs).toISOString(),
     leaseTargetAtMs,
     requestSignal: requestDeadline.requestSignal,
-    storageSignal: operationAbort.signal,
+    storageSignal: AbortSignal.any([operationAbort.signal, requestDeadline.requestSignal]),
     getRemainingInvocationTimeMs:
       requestDeadline.getRemainingInvocationTimeMs,
     dispose: operationAbort.dispose,
@@ -296,21 +322,28 @@ async function replayCommitUnknown<Result>(
   requestDeadlineAtMs: number,
   nowFn: () => number,
   getRemainingInvocationTimeMs: () => number,
+  options?: Readonly<{ preserveUnconfirmedCommit: true }>,
 ): Promise<Result> {
+  let unconfirmedCommit: DatabaseCommitOutcomeUnknownError | undefined;
   for (;;) {
     try {
       return await operation();
     } catch (error) {
       if (!(error instanceof DatabaseCommitOutcomeUnknownError)) {
-        throw error;
+        throw unconfirmedCommit ?? error;
       }
-      assertRemainingBudget(
-        requestDeadlineAtMs,
-        directImageIngestionMinimumTerminalizationBudgetMs,
-        nowFn(),
-        "database_commit_replay",
-        getRemainingInvocationTimeMs,
-      );
+      if (options?.preserveUnconfirmedCommit) unconfirmedCommit ??= error;
+      try {
+        assertRemainingBudget(
+          requestDeadlineAtMs,
+          directImageIngestionMinimumTerminalizationBudgetMs,
+          nowFn(),
+          "database_commit_replay",
+          getRemainingInvocationTimeMs,
+        );
+      } catch (budgetError) {
+        throw unconfirmedCommit ?? budgetError;
+      }
     }
   }
 }
@@ -329,18 +362,20 @@ async function beginDirectWriter(
       deadline.getRemainingInvocationTimeMs,
     );
     return await replayCommitUnknown(
-      () => dependencies.beginDirectMediaBlobWriterAttemptWithOwnerFn(
-        input,
-        {
+      async () => {
+        deadline.requestSignal.throwIfAborted();
+        return dependencies.beginDirectMediaBlobWriterAttemptWithOwnerFn(input, {
           leaseTargetAt: new Date(deadline.leaseTargetAtMs).toISOString(),
           operationDeadlineAt: deadline.operationDeadlineAt,
-        },
-      ),
+        });
+      },
       deadline.requestDeadlineAtMs,
       dependencies.nowFn,
       deadline.getRemainingInvocationTimeMs,
+      { preserveUnconfirmedCommit: true },
     );
   } catch (error) {
+    if (error instanceof DatabaseCommitOutcomeUnknownError) throw error;
     if (error instanceof MediaBlobWriterLeaseDeadlineError) {
       throw createDirectImageIngestionDeadlineError("writer_lease");
     }
@@ -605,6 +640,7 @@ async function ingestDirectMediaAsset(
     const media = await prepareMedia();
     requestDeadline.disposePreprocessing();
     const uploadInput = toCompleteMediaAssetUploadInput(input.metadata, media);
+    deadline.requestSignal.throwIfAborted();
     assertRemainingBudget(
       deadline.requestDeadlineAtMs,
       directImageIngestionMinimumAcquisitionBudgetMs,
@@ -628,11 +664,16 @@ async function ingestDirectMediaAsset(
       assetCreatedAt: uploadInput.createdAt,
       clientUpdatedAt: uploadInput.clientUpdatedAt,
     };
+    const ambientDeadlineAtMs = resolveAmbientDatabaseCallDeadline();
     let attempt: DirectMediaBlobWriterAttemptResult;
     try {
       attempt = await beginDirectWriter(attemptInput, deadline, dependencies);
     } catch (error) {
-      if (error instanceof MediaBlobWriterOperationDeadlineExpiredError) {
+      if (
+        error instanceof MediaBlobWriterOperationDeadlineExpiredError
+        || matchesLocalMediaDatabaseDeadlineExpiry(error, deadline.operationDeadlineAtMs, ambientDeadlineAtMs)
+      ) {
+        deadline.requestSignal.throwIfAborted();
         throw createDirectImageIngestionDeadlineError("acquisition");
       }
       throw error;
@@ -706,6 +747,7 @@ async function ingestDirectMediaAsset(
         deadline,
         dependencies,
       );
+      deadline.requestSignal.throwIfAborted();
       assertRemainingBudget(
         deadline.operationDeadlineAtMs,
         directImageIngestionMinimumApplyBudgetMs,
@@ -720,10 +762,12 @@ async function ingestDirectMediaAsset(
           uploadInput,
           writer,
           deadline.operationDeadlineAt,
+          input.onApply,
         ),
         deadline.requestDeadlineAtMs,
         dependencies.nowFn,
         deadline.getRemainingInvocationTimeMs,
+        { preserveUnconfirmedCommit: true },
       );
     } catch (error) {
       if (hasSqlState(error, "P0A01") || hasSqlState(error, "ACCOUNT_SCOPE_CHANGED")) {
@@ -738,6 +782,9 @@ async function ingestDirectMediaAsset(
           dependencies,
         );
       } catch (resolutionError) {
+        if (error instanceof DatabaseCommitOutcomeUnknownError) {
+          throw error;
+        }
         if (resolutionError instanceof HttpError) {
           throw resolutionError;
         }
@@ -753,6 +800,18 @@ async function ingestDirectMediaAsset(
           uploadInput,
           resolution,
           deadline.requestDeadlineAtMs,
+        ).catch((replayError: unknown) => {
+          throw error instanceof DatabaseCommitOutcomeUnknownError ? error : replayError;
+        });
+      }
+      if (error instanceof DatabaseCommitOutcomeUnknownError) {
+        if (resolution !== "unreferenced") throw error;
+        throw new HttpError(
+          503,
+          "The upload did not save the file. Retry after a short delay.",
+          "SERVICE_UNAVAILABLE",
+          undefined,
+          error,
         );
       }
       if (resolution !== "unreferenced") {
@@ -793,6 +852,18 @@ export function ingestImageMediaAssetWithRequestDeadline(
   return ingestImageMediaAssetWithDependencies(input, requestDeadline, {
     ...directMediaAssetIngestionDependencies,
     normalizeImageBytesForCardFn: normalizeImageBytesForCardUntilDeadline,
+  });
+}
+
+export function ingestImageMediaAssetWithExpectedMimeType(
+  input: ImageMediaAssetIngestionInput,
+  expectedMimeType: SupportedImageIngestionMimeType,
+  requestDeadline: DirectImageIngestionRequestDeadline,
+): Promise<ImageMediaAssetIngestionResult> {
+  return ingestImageMediaAssetWithDependencies(input, requestDeadline, {
+    ...directMediaAssetIngestionDependencies,
+    normalizeImageBytesForCardFn: (bytes, deadlineAtMs, signal) =>
+      normalizeImageBytesForCardWithExpectedMimeType(bytes, expectedMimeType, deadlineAtMs, signal),
   });
 }
 

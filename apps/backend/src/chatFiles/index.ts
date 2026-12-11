@@ -4,6 +4,7 @@
  * reaches them by virtual path: `/files/` for attachments and their derived text, `/work/` for its own.
  * Instead of inline base64, a client may stage an attachment under `chat-files/uploads/<userId>/`; see `uploads.ts`.
  */
+export { loadChatAttachmentImage, type ChatAttachmentImage } from "./attachmentMediaSource";
 export {
   logOrphanedChatFileUploads,
   recordTurnChatAttachmentsWithExecutor,

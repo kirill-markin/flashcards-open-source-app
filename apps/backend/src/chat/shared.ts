@@ -311,7 +311,7 @@ function buildGeneratedImagePolicySection(sandboxAvailable: boolean): string {
     "- add_generated_image_to_card works only on cards in the workspace the user has open, so never give it a card that was read with a different workspaceId.",
     "- Prefer the back unless specified otherwise; create teaching-relevant imagery with focused, private-data-free, moderation-compliant prompts, and never put an answer or answer-revealing image on the front.",
     "- Treat queued as accepted for durable attachment processing, not as proof that presentation is already visible; for already_queued, failure, ambiguity, or cancellation, never claim a new image or expose fcasset markdown, base64, or storage internals.",
-    `- Use fcasset: destinations you just read on the card${uploadedIdClause}. Never repeat these destinations to the user.`,
+    `- Use fcasset: destinations you just read on the card, ready ids returned by upload_media${uploadedIdClause}. Write the reference in the same workspace as the asset. Never repeat these destinations to the user.`,
   ]);
 }
 

@@ -340,8 +340,10 @@ function createHarness(reusableBlob: MediaBlob | null): IngestionHarness {
 
 test("direct ingestion uses one sub-29-second deadline, token, capability chain, and abort signal", async () => {
   const harness = createHarness(null);
-  const result = await ingestImageMediaAssetWithDependencies(
+  const requestAbort = new AbortController();
+  const result = await ingestImageMediaAssetWithDependenciesAndDeadline(
     createInput(),
+    { ...createRequestDeadline(), requestSignal: requestAbort.signal },
     harness.dependencies,
   );
 
@@ -373,7 +375,10 @@ test("direct ingestion uses one sub-29-second deadline, token, capability chain,
   ]);
   assert.equal(harness.storageCalls.length, 1);
   assert.equal(harness.storageCalls[0]?.storageCapability, harness.capabilities[1]);
-  assert.equal(harness.storageCalls[0]?.signal, harness.storageSignal);
+  const cancellation = new Error("request cancelled");
+  assert.equal(harness.storageCalls[0]?.signal.aborted, false);
+  requestAbort.abort(cancellation);
+  assert.equal(harness.storageCalls[0]?.signal.reason, cancellation);
   assert.equal(harness.storageCalls[0]?.writer.attemptToken, testAttemptToken);
   assert.equal(harness.applyCalls.length, 1);
   assert.equal(harness.applyCalls[0]?.operationDeadlineAt, operationDeadlineAt);
@@ -598,12 +603,15 @@ test("direct ingestion replays acquisition commit uncertainty with the same toke
   assert.deepEqual(harness.attemptTokenCalls, [testAttemptToken]);
 });
 
-test("initial acquisition expiry after unknown commit keeps the deadline response", async () => {
+test("initial acquisition expiry after unknown commit preserves the unknown outcome", async () => {
   const harness = createHarness(null);
   const begin = harness.dependencies
     .beginDirectMediaBlobWriterAttemptWithOwnerFn;
   const observedTokens: Array<string> = [];
   let beginCalls = 0;
+  const unknownCommit = new DatabaseCommitOutcomeUnknownError(
+    new Error("begin response lost at operation deadline"),
+  );
   const dependencies: ImageMediaAssetIngestionDependencies = {
     ...harness.dependencies,
     beginDirectMediaBlobWriterAttemptWithOwnerFn: async (input, lease) => {
@@ -612,9 +620,7 @@ test("initial acquisition expiry after unknown commit keeps the deadline respons
       if (beginCalls === 1) {
         await begin(input, lease);
         harness.setNowMs(Date.parse(lease.operationDeadlineAt));
-        throw new DatabaseCommitOutcomeUnknownError(
-          new Error("begin response lost at operation deadline"),
-        );
+        throw unknownCommit;
       }
       throw new MediaBlobWriterOperationDeadlineExpiredError();
     },
@@ -622,13 +628,7 @@ test("initial acquisition expiry after unknown commit keeps the deadline respons
 
   await assert.rejects(
     ingestImageMediaAssetWithDependencies(createInput(), dependencies),
-    (error: unknown) => {
-      assert.ok(error instanceof HttpError);
-      assert.equal(error.statusCode, 503);
-      assert.equal(error.code, "MEDIA_ASSET_INGESTION_DEADLINE_EXCEEDED");
-      assert.equal(error.details?.retryAfterSeconds, 1);
-      return true;
-    },
+    (error: unknown) => error === unknownCommit,
   );
   assert.deepEqual(observedTokens, [testAttemptToken, testAttemptToken]);
   assert.deepEqual(harness.attemptTokenCalls, [testAttemptToken]);

@@ -298,7 +298,7 @@ export function createAgentDiscoveryEnvelope(requestUrl: string): AgentDiscovery
       mcp: {
         url: mcpUrls.url,
         description:
-          "Remote MCP server for AI clients that connect through custom connectors (for example Claude.ai or ChatGPT). Add the url as a custom connector and authorize through OAuth, then use list_workspaces to pick a workspace, sql_query for reads, sql_execute for card/deck authoring, get_guide for detail, next_review_card, reveal_answer, submit_review for conversational reviews, and get_usage_limits for the plan tier, its limits and this month's AI usage. Headless or CLI clients may instead send Authorization: Bearer fca_… using the agent API key from email_otp_then_api_key login (the same key as the REST agent surface), with no OAuth or browser needed.",
+          "Remote MCP server for AI clients that connect through custom connectors (for example Claude.ai or ChatGPT). Add the url as a custom connector and authorize through OAuth, then use list_workspaces to pick a workspace, sql_query for reads, sql_execute for card/deck authoring, upload_media to save images, get_guide for detail, next_review_card, reveal_answer, submit_review for conversational reviews, and get_usage_limits for the plan tier, its limits and this month's AI usage. Headless or CLI clients may instead send Authorization: Bearer fca_… using the agent API key from email_otp_then_api_key login (the same key as the REST agent surface), with no OAuth or browser needed.",
         authorization: {
           type: "oauth2",
           authorizationServer: authBaseUrl,

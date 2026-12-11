@@ -2,7 +2,7 @@ import { z } from "zod";
 import { validateIanaTimeZone } from "../progress/timeZone";
 import { HttpError } from "../shared/errors";
 
-const identifier = z.string().trim().check(z.guid()).toLowerCase();
+const identifier = z.string().trim().check(z.guid()).toLowerCase().meta({ pattern: undefined });
 export const reviewWorkspaceSchema = z.strictObject({
   workspaceId: identifier
     .optional()

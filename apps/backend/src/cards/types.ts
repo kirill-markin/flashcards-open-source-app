@@ -226,6 +226,7 @@ export type BulkUpdateCardItem = Readonly<{
   cardId: string;
   input: UpdateCardInput;
   metadata: CardMutationMetadata;
+  expectedVersion: string | null;
 }>;
 
 export type BulkDeleteCardItem = Readonly<{

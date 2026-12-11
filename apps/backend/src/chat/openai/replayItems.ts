@@ -4,6 +4,7 @@
  */
 import type OpenAI from "openai";
 import type { ChatMessage } from "../types";
+import { UPLOAD_MEDIA_TOOL_NAME } from "../../aiTools/toolRegistry/uploadMedia";
 
 export type StoredOpenAIReplayReasoningItem = Readonly<{
   type: "reasoning";
@@ -127,7 +128,8 @@ export function toStoredOpenAIReplayItem(
       type: "function_call",
       call_id: item.call_id,
       name: item.name,
-      arguments: item.arguments,
+      // Keep the call paired with its output without persisting an upload source URL.
+      arguments: item.name === UPLOAD_MEDIA_TOOL_NAME ? "{}" : item.arguments,
       ...(item.status !== undefined ? { status: item.status } : {}),
     };
   }
