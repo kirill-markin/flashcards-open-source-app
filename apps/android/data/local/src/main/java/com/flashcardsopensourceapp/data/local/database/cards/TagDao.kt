@@ -47,6 +47,21 @@ interface TagDao {
 
     @Query(
         """
+        SELECT DISTINCT cards.cardId
+        FROM card_tags
+        INNER JOIN tags ON tags.tagId = card_tags.tagId
+        INNER JOIN cards ON cards.cardId = card_tags.cardId
+        WHERE card_tags.tagId IN (:tagIds)
+            AND tags.workspaceId = :workspaceId
+            AND cards.workspaceId = tags.workspaceId
+            AND cards.deletedAtMillis IS NULL
+        LIMIT :limit
+        """
+    )
+    suspend fun loadLiveTagMemberCardIds(workspaceId: String, tagIds: List<String>, limit: Int): List<String>
+
+    @Query(
+        """
         SELECT DISTINCT tags.name
         FROM tags
         INNER JOIN card_tags ON card_tags.tagId = tags.tagId

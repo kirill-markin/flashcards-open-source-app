@@ -1,5 +1,6 @@
 package com.flashcardsopensourceapp.feature.settings.workspace.tags
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,7 +13,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material3.Badge
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -23,12 +26,21 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.flashcardsopensourceapp.core.ui.R as CoreUiR
 import com.flashcardsopensourceapp.data.local.model.cards.normalizeTagKey
+import com.flashcardsopensourceapp.data.local.review.RecentTagBadgeSnapshot
+import com.flashcardsopensourceapp.data.local.review.RecentTagBadgeStore
 import com.flashcardsopensourceapp.feature.settings.R
 
 const val workspaceTagsSearchFieldTag: String = "workspace_tags_search_field"
@@ -45,10 +57,26 @@ fun workspaceTagCardsCountTag(tag: String): String {
 @Composable
 fun WorkspaceTagsRoute(
     uiState: WorkspaceTagsUiState,
+    recentTagBadges: RecentTagBadgeStore,
     onSearchQueryChange: (String) -> Unit,
     onOpenTag: (String) -> Unit,
     onBack: () -> Unit
 ) {
+    val workspaceId = uiState.workspaceId
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val badgeSnapshot by produceState<RecentTagBadgeSnapshot?>(null, recentTagBadges, workspaceId, lifecycleOwner) {
+        if (workspaceId == null) return@produceState
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            try {
+                recentTagBadges.observeRecentTagBadges().collect { value = it }
+            } finally {
+                value = null
+            }
+        }
+    }
+
+    val recentTagKeys = recentTagBadges.recentTagKeysForWorkspace(snapshot = badgeSnapshot, workspaceId = workspaceId)
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -108,32 +136,42 @@ fun WorkspaceTagsRoute(
                 }
             } else {
                 items(uiState.tags, key = { tag -> tag.tag }) { tagSummary ->
-                    Card(
-                        onClick = {
-                            onOpenTag(tagSummary.tag)
+                    ListItem(
+                        content = {
+                            Text(tagSummary.tag)
+                        },
+                        supportingContent = {
+                            Text(
+                                pluralStringResource(
+                                    R.plurals.settings_tag_cards_count,
+                                    tagSummary.cardsCount,
+                                    tagSummary.cardsCount
+                                ),
+                                modifier = Modifier.testTag(
+                                    tag = workspaceTagCardsCountTag(tag = tagSummary.tag)
+                                )
+                            )
+                        },
+                        trailingContent = if (normalizeTagKey(tagSummary.tag) in recentTagKeys) {
+                            {
+                                Badge(
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                ) {
+                                    Text(stringResource(CoreUiR.string.tag_recent_badge))
+                                }
+                            }
+                        } else {
+                            null
                         },
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clip(CardDefaults.shape)
                             .testTag(tag = workspaceTagRowTag(tag = tagSummary.tag))
-                    ) {
-                        ListItem(
-                            content = {
-                                Text(tagSummary.tag)
-                            },
-                            supportingContent = {
-                                Text(
-                                    pluralStringResource(
-                                        R.plurals.settings_tag_cards_count,
-                                        tagSummary.cardsCount,
-                                        tagSummary.cardsCount
-                                    ),
-                                    modifier = Modifier.testTag(
-                                        tag = workspaceTagCardsCountTag(tag = tagSummary.tag)
-                                    )
-                                )
+                            .clickable {
+                                onOpenTag(tagSummary.tag)
                             }
-                        )
-                    }
+                    )
                 }
             }
 

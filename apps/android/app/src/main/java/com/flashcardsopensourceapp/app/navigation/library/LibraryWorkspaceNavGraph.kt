@@ -275,6 +275,7 @@ internal fun NavGraphBuilder.registerLibraryWorkspaceDestinations(
 
         WorkspaceTagsRoute(
             uiState = uiState,
+            recentTagBadges = appGraph.recentTagBadges,
             onSearchQueryChange = workspaceTagsViewModel::updateSearchQuery,
             onOpenTag = { tag ->
                 val workspaceId = requireNotNull(uiState.workspaceId)
