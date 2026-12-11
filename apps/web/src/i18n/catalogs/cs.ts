@@ -1530,6 +1530,7 @@ const csCatalog: TranslationCatalog = {
     targetMissing: "Vybraná karta, balíček nebo štítek už neexistuje.",
   },
   tagsScreen: {
+    newBadge: "Nový",
     counts: {
       total: "{{count}} celkem",
     },

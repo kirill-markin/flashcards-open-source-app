@@ -8,6 +8,8 @@ import com.flashcardsopensourceapp.data.local.database.entities.CardTagEntity
 import com.flashcardsopensourceapp.data.local.database.entities.TagEntity
 import kotlinx.coroutines.flow.Flow
 
+data class RecentTagBadgeCardTag(val cardId: String, val tagName: String, val createdAtMillis: Long)
+
 @Dao
 interface TagDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
@@ -44,6 +46,37 @@ interface TagDao {
         """
     )
     suspend fun loadReviewTagNames(workspaceId: String): List<String>
+
+    @Query(
+        """
+        SELECT DISTINCT cards.cardId
+        FROM card_tags
+        INNER JOIN tags ON tags.tagId = card_tags.tagId
+        INNER JOIN cards ON cards.cardId = card_tags.cardId
+        WHERE card_tags.tagId IN (:tagIds)
+            AND tags.workspaceId = :workspaceId
+            AND cards.workspaceId = tags.workspaceId
+            AND cards.deletedAtMillis IS NULL
+        LIMIT :limit
+        """
+    )
+    suspend fun loadLiveTagMemberCardIds(workspaceId: String, tagIds: List<String>, limit: Int): List<String>
+
+    // Keep SQLite's join order anchored to the requested card IDs.
+    @Query(
+        """
+        SELECT cards.cardId, tags.name AS tagName, cards.createdAtMillis
+        FROM card_tags
+        CROSS JOIN cards ON cards.cardId = card_tags.cardId
+        CROSS JOIN tags ON tags.tagId = card_tags.tagId
+        WHERE card_tags.cardId IN (:cardIds)
+            AND cards.workspaceId = :workspaceId
+            AND tags.workspaceId = cards.workspaceId
+            AND cards.deletedAtMillis IS NULL
+            AND cards.createdAtMillis = cards.updatedAtMillis
+        """
+    )
+    suspend fun loadChatInsertedCardTags(workspaceId: String, cardIds: List<String>): List<RecentTagBadgeCardTag>
 
     @Query(
         """

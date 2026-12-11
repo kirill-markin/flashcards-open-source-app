@@ -1528,6 +1528,7 @@ const ptPtCatalog: TranslationCatalog = {
     targetMissing: "O cartão, baralho ou etiqueta que selecionou já não existe.",
   },
   tagsScreen: {
+    newBadge: "Nova",
     counts: {
       total: "{{count}} no total",
     },

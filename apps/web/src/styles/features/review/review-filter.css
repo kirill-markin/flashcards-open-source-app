@@ -134,6 +134,10 @@
   cursor: pointer;
 }
 
+.review-filter-menu-entry:has(> .recent-tag-badge) {
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+}
+
 .review-filter-menu-entry:hover {
   color: var(--text);
   background: var(--surface-hover);

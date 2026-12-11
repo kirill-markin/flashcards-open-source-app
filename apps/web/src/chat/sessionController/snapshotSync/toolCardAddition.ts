@@ -1,3 +1,5 @@
+import { recentTagDurationMs } from "../../../localDb/cards/tags/recentTagBadges";
+import type { ChatFileUploadAccount } from "../../../api/endpoints/chatFileUploads";
 import type { ToolCallContentPart } from "../../../types";
 
 type SqlToolResult = Readonly<{
@@ -16,4 +18,50 @@ export function toolConfirmedCardAddition(tool: ToolCallContentPart): boolean {
     if (error instanceof SyntaxError) return false;
     throw error;
   }
+}
+
+export type ChatTagBadgeRun = Readonly<{
+  account: ChatFileUploadAccount;
+  workspaceId: string;
+  sessionId: string;
+  runId: string;
+  outputs: Map<string, Readonly<{ json: string; confirmedAtMs: number }>>;
+}>;
+
+export function hasUnexpiredChatTagBadgeOutputs(run: ChatTagBadgeRun): boolean {
+  const now = Date.now();
+  return [...run.outputs.values()].some((output) => output.confirmedAtMs + recentTagDurationMs > now);
+}
+
+const cardIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function readConfirmedCardInserts(
+  output: string,
+  workspaceId: string,
+): ReadonlySet<string> {
+  const cardIds = new Set<string>();
+  if (output === "Interrupted before output was captured.") return cardIds;
+  const result: unknown = JSON.parse(output);
+  if (!isRecord(result) || result.ok !== true || result.tool !== "sql_execute" || !isRecord(result.data)) {
+    return cardIds;
+  }
+  const payload = result.data;
+  if (payload.workspaceId !== workspaceId || payload.rowsOmitted === true) return cardIds;
+  const statements: ReadonlyArray<unknown> = payload.statementType === "batch"
+    ? Array.isArray(payload.statements) ? payload.statements : []
+    : [payload];
+  for (const statement of statements) {
+    if (!isRecord(statement) || statement.statementType !== "insert" || statement.resource !== "cards" || statement.rowsOmitted === true
+      || !Array.isArray(statement.rows)) continue;
+    for (const row of statement.rows as ReadonlyArray<unknown>) {
+      if (isRecord(row) && typeof row.card_id === "string" && cardIdPattern.test(row.card_id)) {
+        cardIds.add(row.card_id.toLowerCase());
+      }
+    }
+  }
+  return cardIds;
 }

@@ -1520,6 +1520,7 @@ const swCatalog: TranslationCatalog = {
     targetMissing: "Kadi, deki au lebo iliyochaguliwa haipo tena.",
   },
   tagsScreen: {
+    newBadge: "Mpya",
     counts: {
       total: "{{count}} jumla",
     },

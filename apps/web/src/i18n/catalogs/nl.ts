@@ -1520,6 +1520,7 @@ const nlCatalog: TranslationCatalog = {
     targetMissing: "De geselecteerde kaart, kaartenset of tag bestaat niet meer.",
   },
   tagsScreen: {
+    newBadge: "Nieuw",
     counts: {
       total: "{{count}} totaal",
     },

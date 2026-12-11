@@ -64,6 +64,7 @@ internal class AiChatRuntimeLifecycleCoordinator(
             retryBootstrapIfLoadingWithoutOwner(accessContext = accessContext)
             return
         }
+        context.clearTagBadgeRuns()
         accessContextLoadGeneration += 1L
         val loadGeneration: Long = accessContextLoadGeneration
         cancelActiveDictation("AI dictation cancelled because access context changed.")

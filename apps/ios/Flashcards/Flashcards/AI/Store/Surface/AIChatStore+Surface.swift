@@ -235,6 +235,8 @@ extension AIChatStore {
     }
 
     func prepareForWorkspaceChange() async {
+        self.recentTagBadgeRun = nil
+        self.pendingTagBadgeRuns.removeAll()
         self.invalidatePendingNewSessionRequest()
         self.prepareLocalHistoryStateReset()
         await self.stopStreamingForWorkspaceChange()
@@ -389,6 +391,13 @@ extension AIChatStore {
             return
         }
 
+        if self.surfaceState.activeAccessContext != nextAccessContext {
+            let context = self.flashcardsStore.recentTagBadgeContext
+            if self.recentTagBadgeRun?.context != context {
+                self.recentTagBadgeRun = nil
+            }
+            self.pendingTagBadgeRuns = self.pendingTagBadgeRuns.filter { $0.value.context == context }
+        }
         let preservesActiveGuestSend = self.shouldPreserveActiveGuestSendDuringAccessContextChange(
             nextAccessContext: nextAccessContext
         )

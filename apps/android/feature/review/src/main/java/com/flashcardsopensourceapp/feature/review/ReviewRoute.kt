@@ -22,11 +22,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -42,9 +44,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import coil3.SingletonImageLoader
 import com.flashcardsopensourceapp.core.observability.AndroidReviewReactionStage
 import com.flashcardsopensourceapp.core.observability.AppObservability
@@ -56,6 +60,8 @@ import com.flashcardsopensourceapp.data.local.model.media.ReviewMediaAssetFile
 import com.flashcardsopensourceapp.data.local.model.review.ReviewFilter
 import com.flashcardsopensourceapp.data.local.model.review.ReviewRating
 import com.flashcardsopensourceapp.data.local.model.review.makeReviewTagFilter
+import com.flashcardsopensourceapp.data.local.review.RecentTagBadgeSnapshot
+import com.flashcardsopensourceapp.data.local.review.RecentTagBadgeStore
 import com.flashcardsopensourceapp.feature.review.reaction.ReviewReactionLottieConfigurationStore
 import com.flashcardsopensourceapp.feature.review.reaction.ReviewReactionOverlay
 import com.flashcardsopensourceapp.feature.review.reaction.ReviewReactionEvent
@@ -73,6 +79,8 @@ import com.flashcardsopensourceapp.feature.review.onboarding.ReviewOnboardingOve
 import com.flashcardsopensourceapp.feature.review.reaction.ReviewReactionMotionMode
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+
+val LocalReviewRecentTagBadges = staticCompositionLocalOf<RecentTagBadgeStore?> { null }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -793,10 +801,23 @@ fun ReviewRoute(
         && isFilterSheetVisible
         && filterSheetTransaction.workspaceId == workspaceId
     ) {
+        val badgeStore = LocalReviewRecentTagBadges.current
+        val badgeSnapshot by produceState<RecentTagBadgeSnapshot?>(null, badgeStore, workspaceId, lifecycleOwner) {
+            if (badgeStore == null) return@produceState
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                try {
+                    badgeStore.observeRecentTagBadges().collect { value = it }
+                } finally {
+                    value = null
+                }
+            }
+        }
         ReviewFilterSheet(
             selectedFilter = filterSheetTransaction.draftSelection,
             availableDeckFilters = uiState.availableDeckFilters,
             availableTagFilters = uiState.availableTagFilters,
+            recentTagKeys = badgeStore?.recentTagKeysForWorkspace(snapshot = badgeSnapshot, workspaceId = workspaceId)
+                .orEmpty(),
             areFilterOptionsLoaded = uiState.areFilterOptionsLoaded,
             onDismiss = ::finalizeFilterSheetSelection,
             onApplyFilter = ::applyFilterSheetSelection,

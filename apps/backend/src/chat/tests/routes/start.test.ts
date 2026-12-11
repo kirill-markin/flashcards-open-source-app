@@ -138,6 +138,7 @@ test("POST /chat can return an active run before the current turn appears in mes
   assert.equal(response.headers.get("X-Chat-Request-Id"), "client-request-1");
   assert.deepEqual(await response.json(), {
     accepted: true,
+    acceptedRunId: "run-1",
     sessionId: SESSION_ONE,
     conversationScopeId: SESSION_ONE,
     conversation: {
@@ -529,6 +530,10 @@ test("POST /chat without uiLocale preserves the legacy request contract", async 
   assert.equal(response.status, 200);
   assert.equal(preparedUiLocale, null);
   assert.equal(response.headers.get("X-Chat-Request-Id"), "legacy-client-request");
+  assert.partialDeepStrictEqual(await response.json(), {
+    acceptedRunId: "run-legacy",
+    activeRun: { runId: "run-1" },
+  });
 });
 
 

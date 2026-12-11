@@ -58,6 +58,20 @@ extension LocalDatabase {
         patch: CardEditorPatch,
         mediaAssetIdsReadyForUpload: Set<String>
     ) throws -> Card {
+        try self.editCardWithTagAdditions(
+            workspaceId: workspaceId,
+            cardId: cardId,
+            patch: patch,
+            mediaAssetIdsReadyForUpload: mediaAssetIdsReadyForUpload
+        ).card
+    }
+
+    func editCardWithTagAdditions(
+        workspaceId: String,
+        cardId: String,
+        patch: CardEditorPatch,
+        mediaAssetIdsReadyForUpload: Set<String>
+    ) throws -> (card: Card, addedTagKeys: Set<String>) {
         try self.core.inTransaction {
             let currentCard = try self.cardStore.loadCard(workspaceId: workspaceId, cardId: cardId)
             let input = CardEditorInput(
@@ -75,7 +89,7 @@ extension LocalDatabase {
                     || input.backText != currentCard.backText
                     || input.tags != currentCard.tags
                     || (patch.status.map { $0 != currentCard.status } ?? false) else {
-                return currentCard
+                return (currentCard, [])
             }
 
             let now = nowIsoTimestamp()
@@ -93,7 +107,14 @@ extension LocalDatabase {
                 mediaAssetIdsReadyForUpload: mediaAssetIdsReadyForUpload,
                 createdAt: now
             )
-            return persistedCard
+            let addedTagKeys: Set<String>
+            if patch.tags != nil && persistedCard.tags != currentCard.tags {
+                addedTagKeys = Set(persistedCard.tags.map(normalizeTagKey))
+                    .subtracting(currentCard.tags.map(normalizeTagKey))
+            } else {
+                addedTagKeys = []
+            }
+            return (persistedCard, addedTagKeys)
         }
     }
 

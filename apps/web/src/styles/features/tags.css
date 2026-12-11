@@ -191,8 +191,22 @@
   align-content: start;
 }
 
-.tags-summary-card-head > .panel-subtitle {
+.tags-summary-card-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
   overflow-wrap: anywhere;
+}
+
+.badge.recent-tag-badge {
+  min-height: 20px;
+  padding-inline: 6px;
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent-tint-text);
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 .tag-detail-panel {

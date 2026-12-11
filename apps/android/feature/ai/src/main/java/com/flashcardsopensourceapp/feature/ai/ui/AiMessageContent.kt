@@ -89,7 +89,8 @@ internal fun MessageRow(
     message: AiChatMessage,
     isStreaming: Boolean,
     isLastMessage: Boolean,
-    onOpenAccountStatus: () -> Unit
+    onOpenAccountStatus: () -> Unit,
+    onDisclosureExpansionChanged: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val textProvider = remember(context) { aiTextProvider(context = context) }
@@ -123,6 +124,7 @@ internal fun MessageRow(
                         showsStreamingIndicator = showsStreamingIndicator,
                         isRunActive = isRunActive,
                         onOpenAccountStatus = onOpenAccountStatus,
+                        onDisclosureExpansionChanged = onDisclosureExpansionChanged,
                         textProvider = textProvider,
                         modifier = Modifier.padding(all = 16.dp)
                     )
@@ -134,6 +136,7 @@ internal fun MessageRow(
                 showsStreamingIndicator = showsStreamingIndicator,
                 isRunActive = isRunActive,
                 onOpenAccountStatus = onOpenAccountStatus,
+                onDisclosureExpansionChanged = onDisclosureExpansionChanged,
                 textProvider = textProvider,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -150,6 +153,7 @@ private fun MessageBubbleContent(
     showsStreamingIndicator: Boolean,
     isRunActive: Boolean,
     onOpenAccountStatus: () -> Unit,
+    onDisclosureExpansionChanged: (Boolean) -> Unit,
     textProvider: AiTextProvider,
     modifier: Modifier
 ) {
@@ -164,6 +168,7 @@ private fun MessageBubbleContent(
             message = message,
             showsStreamingIndicator = showsStreamingIndicator,
             onOpenAccountStatus = onOpenAccountStatus,
+            onDisclosureExpansionChanged = onDisclosureExpansionChanged,
             textProvider = textProvider
         )
     }
@@ -180,6 +185,7 @@ private fun MessageBubbleContent(
                 sections = sections,
                 isRunActive = isRunActive,
                 workPartContent = contentPartRow,
+                onDisclosureExpansionChanged = onDisclosureExpansionChanged,
                 modifier = Modifier
             )
             sections.answerParts.forEach { contentPart -> contentPartRow(contentPart) }
@@ -200,6 +206,7 @@ private fun MessageContentPart(
     message: AiChatMessage,
     showsStreamingIndicator: Boolean,
     onOpenAccountStatus: () -> Unit,
+    onDisclosureExpansionChanged: (Boolean) -> Unit,
     textProvider: AiTextProvider
 ) {
     val context = LocalContext.current
@@ -230,7 +237,10 @@ private fun MessageContentPart(
         }
 
         is AiChatContentPart.ReasoningSummary -> {
-            ReasoningSummaryRow(reasoningSummary = contentPart.reasoningSummary)
+            ReasoningSummaryRow(
+                reasoningSummary = contentPart.reasoningSummary,
+                onDisclosureExpansionChanged = onDisclosureExpansionChanged
+            )
         }
 
         is AiChatContentPart.Image -> {
@@ -254,12 +264,16 @@ private fun MessageContentPart(
                 cardId = contentPart.cardId,
                 frontText = contentPart.frontText,
                 backText = contentPart.backText,
-                tags = contentPart.tags
+                tags = contentPart.tags,
+                onDisclosureExpansionChanged = onDisclosureExpansionChanged
             )
         }
 
         is AiChatContentPart.ToolCall -> {
-            ToolCallCard(toolCall = contentPart.toolCall)
+            ToolCallCard(
+                toolCall = contentPart.toolCall,
+                onDisclosureExpansionChanged = onDisclosureExpansionChanged
+            )
         }
 
         is AiChatContentPart.AccountUpgradePrompt -> {
@@ -287,7 +301,10 @@ private fun MessageContentPart(
 }
 
 @Composable
-private fun ReasoningSummaryRow(reasoningSummary: AiChatReasoningSummary) {
+private fun ReasoningSummaryRow(
+    reasoningSummary: AiChatReasoningSummary,
+    onDisclosureExpansionChanged: (Boolean) -> Unit
+) {
     var isExpanded by rememberSaveable(reasoningSummary.reasoningId) {
         mutableStateOf(value = false)
     }
@@ -304,6 +321,7 @@ private fun ReasoningSummaryRow(reasoningSummary: AiChatReasoningSummary) {
             onClickLabel = null,
             onToggle = {
                 isExpanded = isExpanded.not()
+                onDisclosureExpansionChanged(isExpanded)
             },
             labelModifier = Modifier,
             statusModifier = Modifier,
@@ -364,11 +382,12 @@ private fun CardContextContentCard(
     cardId: String,
     frontText: String,
     backText: String,
-    tags: List<String>
+    tags: List<String>,
+    onDisclosureExpansionChanged: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val locale = currentResourceLocale(resources = context.resources)
-    var isPromptContextVisible by remember { mutableStateOf(value = false) }
+    var isPromptContextVisible by rememberSaveable(cardId) { mutableStateOf(value = false) }
     val promptContextXml = buildAiChatCardContextXml(
         cardId = cardId,
         frontText = frontText,
@@ -437,6 +456,7 @@ private fun CardContextContentCard(
             TextButton(
                 onClick = {
                     isPromptContextVisible = isPromptContextVisible.not()
+                    onDisclosureExpansionChanged(isPromptContextVisible)
                 }
             ) {
                 Text(

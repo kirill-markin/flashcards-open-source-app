@@ -240,6 +240,7 @@ export async function buildStartConversationEnvelope(
     // tool usage from historical messages alone.
     return {
       accepted: true,
+      acceptedRunId: params.preparedRun.runId,
       ...envelope,
       ...(params.preparedRun.deduplicated ? { deduplicated: true } : {}),
     };

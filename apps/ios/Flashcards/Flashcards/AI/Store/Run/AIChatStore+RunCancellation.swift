@@ -300,17 +300,21 @@ extension AIChatStore {
             receivedStopResponse = true
             if stopResponse.stopped == false {
                 self.transitionToIdle()
+                if stopResponse.stillRunning == false {
+                    self.enqueueToolRunPostSyncAfterTerminal(identity: nil, terminalRunId: target.runId)
+                }
                 if shouldRefreshVisibleConversation, self.isLiveReconciliationPending == false {
                     self.startLinkedBootstrap(forceReloadState: true, resumeAttemptDiagnostics: nil)
                 }
                 return
             }
-            if stopResponse.stopped, stopResponse.stillRunning == false {
+            if stopResponse.stillRunning == false {
                 self.finalizeStoppedAssistantMessageIfNeeded()
                 self.activeStreamingMessageId = nil
                 self.activeStreamingItemId = nil
                 self.transitionToIdle()
                 self.repairStatus = nil
+                self.enqueueToolRunPostSyncAfterTerminal(identity: nil, terminalRunId: target.runId)
             }
         } catch {
             if isExpectedStaleAIChatStopFailure(error: error) {

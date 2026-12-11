@@ -98,10 +98,12 @@ import {
 } from "../local/syncSeed";
 import type { TestSeedRequest, TestSeedResult } from "../local/testSeedBridge";
 import type { LocalReviewSchedule, SessionLoadState } from "../../context/types";
+import { useRecentTagBadgeSource } from "../../context/recentTagBadges";
 import type { SessionVerificationState } from "../../session/workspaceSessionTypes";
 import {
   announceWorkspaceLocalDataChangeToOtherTabs,
   subscribeToWorkspaceLocalDataChangesFromOtherTabs,
+  type WorkspaceLocalDataChange,
 } from "./otherTabWorkspaceChanges";
 import { useMediaUploadLifecycle } from "./useMediaUploadLifecycle";
 import {
@@ -135,6 +137,7 @@ type UseSyncEngineParams = Readonly<{
 }>;
 
 type SyncEngine = Readonly<{
+  recentTagBadges: ReturnType<typeof useRecentTagBadgeSource>;
   runSync: (signal?: AbortSignal) => Promise<void>;
   requireActiveWorkspaceSync: (workspaceId: string, presentSyncFailure: () => boolean) => Promise<void>;
   drainGuestWorkspace: () => Promise<void>;
@@ -185,13 +188,15 @@ function runSyncInBackground(syncTask: Promise<void>): void {
   void syncTask.catch((): void => undefined);
 }
 
-const noProgressRefresh: DeferredProgressRefresh = {
+const deckProgressRefresh: WorkspaceLocalDataChange = {
+  didChangeCardTags: false,
   didChangeLocalProgress: false,
   didChangeReviewSchedule: false,
   didChangeServerProgress: false,
 };
 
-const ratingProgressRefresh: DeferredProgressRefresh = {
+const ratingProgressRefresh: WorkspaceLocalDataChange = {
+  didChangeCardTags: false,
   didChangeLocalProgress: true,
   didChangeReviewSchedule: true,
   didChangeServerProgress: false,
@@ -250,6 +255,12 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
   const discardAllSyncWorkPromiseRef = useRef<Promise<void> | null>(null);
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
   const localDataOwnerId = session?.userId ?? null;
+  const recentTagBadges = useRecentTagBadgeSource(
+    sessionLoadState === "ready" ? localDataOwnerId : null,
+    activeWorkspaceId,
+    indexedDbOpenRecoveryState.signal,
+  );
+  const { recordRecentTagBadges } = recentTagBadges;
   // Mirrored during render, not in an effect: workspace activation publishes the new
   // workspace list and starts the sync run for the new workspace in the same tick, and the
   // run must not decide "only workspace of the account" from the pre-creation list.
@@ -1344,7 +1355,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     refreshSyncIndicator();
   }), [abortAllWorkspaceRemoteSyncs, refreshSyncIndicator, session]);
 
-  const announceLocalWorkspaceChange = useCallback((workspaceId: string, progressRefresh: DeferredProgressRefresh): void => {
+  const announceLocalWorkspaceChange = useCallback((workspaceId: string, progressRefresh: WorkspaceLocalDataChange): void => {
     if (localDataOwnerId !== null) {
       announceWorkspaceLocalDataChangeToOtherTabs(localDataOwnerId, workspaceId, progressRefresh);
     }
@@ -1375,8 +1386,11 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
       invalidateLocalReviewSchedule();
     }
     runSyncInBackground(runSyncForWorkspace(activeWorkspace));
+    if (mutationResult.recentTagSave !== null) {
+      recordRecentTagBadges({ ...mutationResult.recentTagSave, userId: session.userId });
+    }
     return mutationResult.card;
-  }, [announceLocalWorkspaceChange, activeWorkspace, activeWorkspaceId, bumpLocalReadVersion, indexedDbOpenRecoveryState, runLocalWorkspaceMutation, runSyncForWorkspace, session]);
+  }, [announceLocalWorkspaceChange, activeWorkspace, activeWorkspaceId, bumpLocalReadVersion, indexedDbOpenRecoveryState, recordRecentTagBadges, runLocalWorkspaceMutation, runSyncForWorkspace, session]);
 
   const createDeckItem = useCallback(async function createDeckItem(input: CreateDeckInput): Promise<Deck> {
     if (activeWorkspaceId === null || activeWorkspace === null) {
@@ -1393,13 +1407,13 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     ));
     indexedDbOpenRecoveryState.throwIfFailed();
     bumpLocalReadVersion();
-    announceLocalWorkspaceChange(activeWorkspaceId, noProgressRefresh);
+    announceLocalWorkspaceChange(activeWorkspaceId, deckProgressRefresh);
     runSyncInBackground(runSyncForWorkspace(activeWorkspace));
     return mutationResult.deck;
   }, [announceLocalWorkspaceChange, activeWorkspace, activeWorkspaceId, bumpLocalReadVersion, indexedDbOpenRecoveryState, runLocalWorkspaceMutation, runSyncForWorkspace]);
 
   const updateCardItem = useCallback(async function updateCardItem(cardId: string, input: UpdateCardInput): Promise<Card> {
-    if (activeWorkspaceId === null || activeWorkspace === null) {
+    if (activeWorkspaceId === null || activeWorkspace === null || session === null) {
       throw new Error("Workspace is unavailable");
     }
 
@@ -1423,8 +1437,11 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
       invalidateLocalReviewSchedule();
     }
     runSyncInBackground(runSyncForWorkspace(activeWorkspace));
+    if (mutationResult.recentTagSave !== null) {
+      recordRecentTagBadges({ ...mutationResult.recentTagSave, userId: session.userId });
+    }
     return mutationResult.card;
-  }, [announceLocalWorkspaceChange, activeWorkspace, activeWorkspaceId, bumpLocalReadVersion, indexedDbOpenRecoveryState, runLocalWorkspaceMutation, runSyncForWorkspace]);
+  }, [announceLocalWorkspaceChange, activeWorkspace, activeWorkspaceId, bumpLocalReadVersion, indexedDbOpenRecoveryState, recordRecentTagBadges, runLocalWorkspaceMutation, runSyncForWorkspace, session]);
 
   const updateDeckItem = useCallback(async function updateDeckItem(deckId: string, input: UpdateDeckInput): Promise<Deck> {
     if (activeWorkspaceId === null || activeWorkspace === null) {
@@ -1442,7 +1459,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     ));
     indexedDbOpenRecoveryState.throwIfFailed();
     bumpLocalReadVersion();
-    announceLocalWorkspaceChange(activeWorkspaceId, noProgressRefresh);
+    announceLocalWorkspaceChange(activeWorkspaceId, deckProgressRefresh);
     runSyncInBackground(runSyncForWorkspace(activeWorkspace));
     return mutationResult.deck;
   }, [announceLocalWorkspaceChange, activeWorkspace, activeWorkspaceId, bumpLocalReadVersion, indexedDbOpenRecoveryState, runLocalWorkspaceMutation, runSyncForWorkspace]);
@@ -1500,7 +1517,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     ));
     indexedDbOpenRecoveryState.throwIfFailed();
     bumpLocalReadVersion();
-    announceLocalWorkspaceChange(activeWorkspaceId, noProgressRefresh);
+    announceLocalWorkspaceChange(activeWorkspaceId, deckProgressRefresh);
     runSyncInBackground(runSyncForWorkspace(activeWorkspace));
     return mutationResult.deck;
   }, [announceLocalWorkspaceChange, activeWorkspace, activeWorkspaceId, bumpLocalReadVersion, indexedDbOpenRecoveryState, runLocalWorkspaceMutation, runSyncForWorkspace]);
@@ -1612,6 +1629,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
   ]);
 
   return {
+    recentTagBadges,
     runSync,
     requireActiveWorkspaceSync,
     drainGuestWorkspace,

@@ -1,6 +1,7 @@
 package com.flashcardsopensourceapp.feature.ai.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,9 +31,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
@@ -45,6 +46,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.flashcardsopensourceapp.feature.ai.R
 import com.flashcardsopensourceapp.feature.ai.aiConversationLoadOlderTag
@@ -55,8 +57,9 @@ import com.flashcardsopensourceapp.feature.ai.aiEmptyStateTag
 import com.flashcardsopensourceapp.feature.settings.R as SettingsR
 import com.flashcardsopensourceapp.core.ui.bidiWrap
 import com.flashcardsopensourceapp.core.ui.currentResourceLocale
+import com.flashcardsopensourceapp.data.local.model.ai.AiChatComposerSuggestion
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatMessage
-import kotlinx.coroutines.delay
+import com.flashcardsopensourceapp.feature.ai.input.AiComposerSuggestionRow
 
 private val aiEmptyStateMaxWidth = 420.dp
 private val aiCustomInstructionsButtonMaxWidth = 280.dp
@@ -65,6 +68,8 @@ private val aiCustomInstructionsButtonMaxWidth = 280.dp
 internal fun AiConversation(
     conversationScrollStateKey: String,
     messages: List<AiChatMessage>,
+    composerSuggestions: List<AiChatComposerSuggestion>,
+    onApplyComposerSuggestion: (AiChatComposerSuggestion) -> Unit,
     canLoadOlderMessages: Boolean,
     isLoadingOlderMessages: Boolean,
     onLoadOlderMessages: () -> Unit,
@@ -80,6 +85,8 @@ internal fun AiConversation(
     key(conversationScrollStateKey) {
         AiConversationStatefulContent(
             messages = messages,
+            composerSuggestions = composerSuggestions,
+            onApplyComposerSuggestion = onApplyComposerSuggestion,
             canLoadOlderMessages = canLoadOlderMessages,
             isLoadingOlderMessages = isLoadingOlderMessages,
             onLoadOlderMessages = onLoadOlderMessages,
@@ -98,6 +105,8 @@ internal fun AiConversation(
 @Composable
 private fun AiConversationStatefulContent(
     messages: List<AiChatMessage>,
+    composerSuggestions: List<AiChatComposerSuggestion>,
+    onApplyComposerSuggestion: (AiChatComposerSuggestion) -> Unit,
     canLoadOlderMessages: Boolean,
     isLoadingOlderMessages: Boolean,
     onLoadOlderMessages: () -> Unit,
@@ -118,14 +127,12 @@ private fun AiConversationStatefulContent(
             firstVisibleItemScrollOffset = 0
         )
     }
-    val currentMessages by rememberUpdatedState(messages)
-    val currentStreamingState by rememberUpdatedState(isStreaming)
     val hasOlderMessagesControl = canLoadOlderMessages && messages.isNotEmpty()
-    val currentHasOlderMessagesControl by rememberUpdatedState(hasOlderMessagesControl)
     val interactionSource = remember { MutableInteractionSource() }
     var isDetachedFromBottom by rememberSaveable {
         mutableStateOf(false)
     }
+    var pausedDisclosureMessageId by rememberSaveable { mutableStateOf<String?>(null) }
     val scrollConnection = remember(listState) {
         object : NestedScrollConnection {
             override fun onPostScroll(
@@ -134,59 +141,33 @@ private fun AiConversationStatefulContent(
                 source: NestedScrollSource
             ): Offset {
                 if (source == NestedScrollSource.UserInput) {
-                    // Only user-driven scrolling should toggle the detach latch.
-                    isDetachedFromBottom = aiConversationScrollState(
-                        layoutInfo = listState.layoutInfo,
-                        bottomThresholdPx = aiConversationAutoScrollBottomThresholdPx
-                    ).isNearBottom.not()
+                    updateUserScrollPosition(consumedY = consumed.y, availableY = available.y)
                 }
 
                 return Offset.Zero
             }
-        }
-    }
 
-    suspend fun scrollLatestContentIfNeeded(
-        messagesSnapshot: List<AiChatMessage>,
-        isAnimated: Boolean
-    ) {
-        if (messagesSnapshot.isEmpty() || isDetachedFromBottom) {
-            return
-        }
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                updateUserScrollPosition(consumedY = consumed.y, availableY = available.y)
+                return Velocity.Zero
+            }
 
-        val scrollState = aiConversationScrollState(
-            layoutInfo = listState.layoutInfo,
-            bottomThresholdPx = aiConversationAutoScrollBottomThresholdPx
-        )
-        if (scrollState.isNearBottom) {
-            return
-        }
+            private fun updateUserScrollPosition(consumedY: Float, availableY: Float) {
+                val requestedY = consumedY + availableY
+                if (requestedY == 0f) {
+                    return
+                }
 
-        val lastIndex = if (currentHasOlderMessagesControl) messagesSnapshot.size else messagesSnapshot.lastIndex
-        if (isAnimated) {
-            listState.animateScrollToItem(index = lastIndex)
-        } else {
-            listState.scrollToItem(index = lastIndex)
-        }
-    }
-
-    LaunchedEffect(messages, isDetachedFromBottom) {
-        if (messages.isNotEmpty()) {
-            scrollLatestContentIfNeeded(
-                messagesSnapshot = messages,
-                isAnimated = isStreaming.not()
-            )
-        }
-    }
-
-    LaunchedEffect(isStreaming, messages.isEmpty()) {
-        if (messages.isNotEmpty()) {
-            while (currentStreamingState) {
-                delay(250L)
-                scrollLatestContentIfNeeded(
-                    messagesSnapshot = currentMessages,
-                    isAnimated = true
-                )
+                val distanceToBottom = aiConversationDistanceToBottomPx(layoutInfo = listState.layoutInfo)
+                val isNearBottom = distanceToBottom != null &&
+                    distanceToBottom <= aiConversationAutoScrollBottomThresholdPx
+                when {
+                    consumedY > 0f && !isNearBottom -> isDetachedFromBottom = true
+                    requestedY < 0f && isNearBottom -> {
+                        isDetachedFromBottom = false
+                        pausedDisclosureMessageId = null
+                    }
+                }
             }
         }
     }
@@ -217,6 +198,37 @@ private fun AiConversationStatefulContent(
                 )
             }
         } else {
+            val lastMessage = messages.last()
+            val disclosureOwner = pausedDisclosureMessageId
+            if (disclosureOwner != null && messages.none { it.messageId == disclosureOwner }) {
+                LaunchedEffect(disclosureOwner) {
+                    if (pausedDisclosureMessageId == disclosureOwner) {
+                        pausedDisclosureMessageId = null
+                    }
+                }
+            }
+
+            LaunchedEffect(listState) {
+                snapshotFlow {
+                    listState.layoutInfo.takeIf {
+                        !listState.isScrollInProgress && !isDetachedFromBottom &&
+                            pausedDisclosureMessageId == null && listState.canScrollForward
+                    }
+                }.collect { layoutInfo ->
+                    if (layoutInfo == null) {
+                        return@collect
+                    }
+
+                    if (aiConversationDistanceToBottomPx(layoutInfo = layoutInfo) == null) {
+                        listState.scrollToItem(index = layoutInfo.totalItemsCount - 1)
+                    }
+                    val distanceToBottom = aiConversationDistanceToBottomPx(layoutInfo = listState.layoutInfo)
+                    if (distanceToBottom != null && distanceToBottom > 0) {
+                        listState.scrollBy(value = distanceToBottom.toFloat())
+                    }
+                }
+            }
+
             LazyColumn(
                 state = listState,
                 contentPadding = contentPadding,
@@ -252,9 +264,26 @@ private fun AiConversationStatefulContent(
                     MessageRow(
                         message = message,
                         isStreaming = isStreaming,
-                        isLastMessage = messages.lastOrNull()?.messageId == message.messageId,
-                        onOpenAccountStatus = onOpenAccountStatus
+                        isLastMessage = lastMessage.messageId == message.messageId,
+                        onOpenAccountStatus = onOpenAccountStatus,
+                        onDisclosureExpansionChanged = { isExpanded ->
+                            if (isExpanded) {
+                                pausedDisclosureMessageId = message.messageId
+                            } else if (pausedDisclosureMessageId == message.messageId) {
+                                pausedDisclosureMessageId = null
+                            }
+                        }
                     )
+                }
+                if (composerSuggestions.isNotEmpty()) {
+                    item(key = "composer_suggestions") {
+                        key(composerSuggestions) {
+                            AiComposerSuggestionRow(
+                                suggestions = composerSuggestions,
+                                onApplySuggestion = onApplyComposerSuggestion
+                            )
+                        }
+                    }
                 }
             }
         }

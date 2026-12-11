@@ -4,4 +4,5 @@
     <string name="card_review_status">Status ulang kaji</string>
     <string name="card_review_status_active">Aktif</string>
     <string name="card_review_status_suspended">Ditangguhkan</string>
+    <string name="tag_recent_badge">Baharu</string>
 </resources>

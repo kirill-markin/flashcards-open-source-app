@@ -1530,6 +1530,7 @@ const ukCatalog: TranslationCatalog = {
     targetMissing: "Вибраної картки, колоди або тегу більше немає.",
   },
   tagsScreen: {
+    newBadge: "Новий",
     counts: {
       total: "{{count}} усього",
     },

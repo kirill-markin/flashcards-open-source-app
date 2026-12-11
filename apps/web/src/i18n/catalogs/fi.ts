@@ -1520,6 +1520,7 @@ const fiCatalog: TranslationCatalog = {
     targetMissing: "Valittua korttia, pakkaa tai tunnistetta ei enää ole.",
   },
   tagsScreen: {
+    newBadge: "Uusi",
     counts: {
       total: "{{count}} yhteensä",
     },

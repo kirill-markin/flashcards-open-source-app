@@ -1520,6 +1520,7 @@ export const jaCatalog = {
     targetMissing: "選択したカード、デッキ、またはタグは存在しません。",
   },
   tagsScreen: {
+    newBadge: "新規",
     counts: {
       total: "合計 {{count}} 件",
     },

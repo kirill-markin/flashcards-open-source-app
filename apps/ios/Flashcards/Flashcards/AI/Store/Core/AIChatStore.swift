@@ -231,6 +231,8 @@ final class AIChatStore {
     @ObservationIgnored var pendingToolRunPostSyncIdentity: AIChatToolRunPostSyncIdentity?
     @ObservationIgnored var activeToolRunPostSyncWork: AIChatToolRunPostSyncWork?
     @ObservationIgnored var queuedToolRunPostSync: [AIChatToolRunPostSyncWork] = []
+    @ObservationIgnored var pendingTagBadgeRuns: [AIChatToolRunPostSyncWork: AIChatTagBadgeRun] = [:]
+    @ObservationIgnored var recentTagBadgeRun: AIChatTagBadgeRun?
     @ObservationIgnored var nextResumeAttemptSequence: Int
     @ObservationIgnored var nextBootstrapRequestSequence: Int
     @ObservationIgnored var nextPassiveSnapshotRefreshSequence: Int

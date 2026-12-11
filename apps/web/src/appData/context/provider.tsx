@@ -35,6 +35,7 @@ import type {
 } from "../../types";
 import { ALL_CARDS_REVIEW_FILTER, isReviewFilterEqual, markSelectedWorkspaces, normalizeReviewFilter } from "../domain";
 import type { AppDataContextValue, LocalReviewSchedule, Props, SessionLoadState } from "./types";
+import { RecentTagBadgeContext } from "./recentTagBadges";
 import { useProgressInvalidationRefresh } from "../progress/invalidation/progressInvalidation";
 import { isTestSeedBridgeEnabled, type AppDataTestSeedBridge } from "../sync/local/testSeedBridge";
 import { useSyncEngine } from "../sync/engine/useSyncEngine";
@@ -662,7 +663,9 @@ export function AppDataProvider(props: Props): ReactElement {
 
   return (
     <AppDataContext.Provider value={value}>
-      {children}
+      <RecentTagBadgeContext.Provider value={syncEngine.recentTagBadges}>
+        {children}
+      </RecentTagBadgeContext.Provider>
     </AppDataContext.Provider>
   );
 }

@@ -1528,6 +1528,7 @@ const orCatalog: TranslationCatalog = {
     targetMissing: "ବଛା ହୋଇଥିବା କାର୍ଡ, ଡେକ୍ କିମ୍ବା ଟ୍ୟାଗ୍ ଆଉ ନାହିଁ।",
   },
   tagsScreen: {
+    newBadge: "ନୂଆ",
     counts: {
       total: "ମୋଟ {{count}}",
     },

@@ -281,7 +281,8 @@ final class AIChatStoreRunToolCallTrackingPostSyncTests: XCTestCase {
                     deduplicated: nil
                 )
             ),
-            conversationId: "conversation-1"
+            conversationId: "conversation-1",
+            tagBadgeContext: nil
         )
 
         await self.fulfillment(of: [syncExpectation], timeout: 1.0)
@@ -339,7 +340,8 @@ final class AIChatStoreRunToolCallTrackingPostSyncTests: XCTestCase {
                     deduplicated: nil
                 )
             ),
-            conversationId: "conversation-1"
+            conversationId: "conversation-1",
+            tagBadgeContext: nil
         )
 
         await AIChatStoreTestSupport.waitForBackgroundTasks(store: store)
@@ -453,7 +455,8 @@ final class AIChatStoreRunToolCallTrackingPostSyncTests: XCTestCase {
                     deduplicated: nil
                 )
             ),
-            conversationId: "conversation-1"
+            conversationId: "conversation-1",
+            tagBadgeContext: nil
         )
 
         await store.waitForPendingStatePersistence()
@@ -501,7 +504,8 @@ final class AIChatStoreRunToolCallTrackingPostSyncTests: XCTestCase {
                     deduplicated: nil
                 )
             ),
-            conversationId: "conversation-1"
+            conversationId: "conversation-1",
+            tagBadgeContext: nil
         )
 
         await self.fulfillment(of: [syncExpectation], timeout: 1.0)
@@ -553,7 +557,8 @@ final class AIChatStoreRunToolCallTrackingPostSyncTests: XCTestCase {
                     deduplicated: nil
                 )
             ),
-            conversationId: "conversation-1"
+            conversationId: "conversation-1",
+            tagBadgeContext: nil
         )
 
         await self.fulfillment(of: [syncExpectation], timeout: 1.0)

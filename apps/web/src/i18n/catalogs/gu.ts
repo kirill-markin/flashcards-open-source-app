@@ -1520,6 +1520,7 @@ const guCatalog: TranslationCatalog = {
     targetMissing: "પસંદ કરેલું કાર્ડ, ડેક અથવા ટૅગ હવે અસ્તિત્વમાં નથી.",
   },
   tagsScreen: {
+    newBadge: "નવું",
     counts: {
       total: "કુલ {{count}}",
     },

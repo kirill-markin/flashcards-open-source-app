@@ -136,6 +136,7 @@ struct AIChatAcceptedConversationEnvelopeWire: Decodable, Hashable, Sendable {
     let chatConfig: AIChatServerConfig
     let activeRun: AIChatActiveRunWire?
     let deduplicated: Bool?
+    let acceptedRunId: String?
     let customInstructions: String?
 
     private enum CodingKeys: String, CodingKey {
@@ -147,6 +148,7 @@ struct AIChatAcceptedConversationEnvelopeWire: Decodable, Hashable, Sendable {
         case chatConfig
         case activeRun
         case deduplicated
+        case acceptedRunId
         case customInstructions
     }
 
@@ -163,6 +165,7 @@ struct AIChatAcceptedConversationEnvelopeWire: Decodable, Hashable, Sendable {
         self.chatConfig = try container.decode(AIChatServerConfig.self, forKey: .chatConfig)
         self.activeRun = try container.decodeIfPresent(AIChatActiveRunWire.self, forKey: .activeRun)
         self.deduplicated = try container.decodeIfPresent(Bool.self, forKey: .deduplicated)
+        self.acceptedRunId = try? container.decode(String.self, forKey: .acceptedRunId)
         self.customInstructions = try container.decodeIfPresent(String.self, forKey: .customInstructions)
     }
 }
@@ -215,7 +218,8 @@ func mapAcceptedConversationEnvelope(
         composerSuggestions: payload.composerSuggestions,
         chatConfig: payload.chatConfig,
         activeRun: payload.activeRun.map(mapActiveRun),
-        deduplicated: payload.deduplicated
+        deduplicated: payload.deduplicated,
+        acceptedRunId: payload.acceptedRunId
     )
 }
 
