@@ -21,9 +21,15 @@ import { getAuthConfig } from "../../auth/config";
 import { isStandaloneDeployment } from "../../deployment/standalone";
 
 /** How a surface identifies the call that failed: REST by its request URL, tool surfaces by tool. */
+export type McpRemediationCall = Readonly<{
+  surface: "mcp";
+  toolName: string;
+  fileUploadPhase?: "initial" | "reentry";
+}>;
+
 export type AgentRemediationCall =
   | Readonly<{ surface: "rest"; requestUrl: string }>
-  | Readonly<{ surface: "mcp"; toolName: string }>
+  | McpRemediationCall
   | Readonly<{ surface: "chat"; toolName: string }>;
 
 /**
@@ -42,6 +48,8 @@ const UPLOAD_MEDIA_TOOL_NAME = "upload_media";
 type FailingOperation =
   | "review_submission"
   | "image_upload"
+  | "native_image_upload_initial"
+  | "native_image_upload_reentry"
   | "multipart_completion"
   | "multipart_abort"
   | "other";
@@ -71,6 +79,10 @@ function resolveRestOperation(requestUrl: string): FailingOperation {
 function resolveFailingOperation(call: AgentRemediationCall): FailingOperation {
   if (call.surface === "rest") {
     return resolveRestOperation(call.requestUrl);
+  }
+
+  if (call.surface === "mcp" && call.fileUploadPhase !== undefined) {
+    return call.fileUploadPhase === "reentry" ? "native_image_upload_reentry" : "native_image_upload_initial";
   }
 
   if (call.toolName === UPLOAD_MEDIA_TOOL_NAME) return "image_upload";
@@ -169,6 +181,8 @@ const FIX_SQL_PREFIX = "Fix the sql string using error.message and any error.det
 const FIX_REQUEST_PREFIX = "Fix the request using error.message and any error.details.validationIssues, then ";
 const CHAT_FIX_SQL_PREFIX = "Fix the sql string using error.message and any details.validationIssues, then ";
 const CHAT_FIX_REQUEST_PREFIX = "Fix the arguments using error.message and any details.validationIssues, then ";
+const REPLAY_NATIVE_IMAGE_UPLOAD = "Have the client host replay upload_media with the original arguments and requestState on the same connection.";
+const RETRY_NATIVE_IMAGE_UPLOAD = `After a short delay, reuse the existing upload. ${REPLAY_NATIVE_IMAGE_UPLOAD}`;
 
 const MEANING_WORDING: Readonly<Record<RemediationMeaning, MeaningWording>> = {
   sql_rejected: {
@@ -234,7 +248,9 @@ const MEANING_WORDING: Readonly<Record<RemediationMeaning, MeaningWording>> = {
     chat: () => "Use the /files/ path shown for an image attached to this conversation, or ask the user to attach the image again.",
   },
   signed_image_put_required: {
-    mcp: () => "Send the signed PUT if it was never attempted. If it succeeded or its outcome is uncertain, retry complete with the same sessionId first. Report a repeated refusal after a confirmed PUT.",
+    mcp: ({ operation }) => operation === "native_image_upload_reentry"
+      ? `Have the client host send the prescribed PUT first if it knows the PUT was never sent. If the PUT succeeded or may have reached storage, reuse the existing upload. ${REPLAY_NATIVE_IMAGE_UPLOAD} Report a repeated refusal after a confirmed PUT.`
+      : "Send the signed PUT if it was never attempted. If it succeeded or its outcome is uncertain, retry complete with the same sessionId first. Report a repeated refusal after a confirmed PUT.",
   },
   signed_image_session_missing: {
     mcp: () => "Use the sessionId, connection and workspace from begin.",
@@ -246,7 +262,9 @@ const MEANING_WORDING: Readonly<Record<RemediationMeaning, MeaningWording>> = {
     mcp: () => "Replay complete with the same sessionId to recover the ready asset.",
   },
   signed_image_session_read_deadline: {
-    mcp: () => "Retry complete with the same sessionId, connection and workspace to recover the ready asset. Reuse the existing upload.",
+    mcp: ({ operation }) => operation === "native_image_upload_reentry"
+      ? `${REPLAY_NATIVE_IMAGE_UPLOAD} Reuse the existing upload.`
+      : "Retry complete with the same sessionId, connection and workspace to recover the ready asset. Reuse the existing upload.",
   },
   commit_outcome_unknown: {
     rest: ({ operation }) => {
@@ -264,9 +282,19 @@ const MEANING_WORDING: Readonly<Record<RemediationMeaning, MeaningWording>> = {
 
       return "Do not blindly replay the same request. Reload and check the current state first, then retry only if the requested change is confirmed absent. Use requestId when debugging.";
     },
-    mcp: ({ toolName, operation }) => operation === "image_upload"
-      ? "For a signed completion, retry complete with the same sessionId to recover its state. For a signed abort, retry the same abort. For a direct import, report the uncertainty before importing the image again."
-      : renderToolCommitOutcomeUnknown(toolName, operation),
+    mcp: ({ toolName, operation }) => {
+      if (operation === "native_image_upload_reentry") {
+        return `${REPLAY_NATIVE_IMAGE_UPLOAD} The replay recovers the committed result or resumes completion using the existing upload.`;
+      }
+
+      if (operation === "native_image_upload_initial") {
+        return "The upload session may have been created. This call returned no upload target or requestState. Report the uncertainty before starting another file transfer.";
+      }
+
+      return operation === "image_upload"
+        ? "For a signed completion, retry complete with the same sessionId to recover its state. For a signed abort, retry the same abort. For a direct import, report the uncertainty before importing the image again."
+        : renderToolCommitOutcomeUnknown(toolName, operation);
+    },
     chat: ({ toolName, operation }) => operation === "image_upload"
       ? "The image import may have committed. Tell the user the outcome is uncertain before importing the image again."
       : renderToolCommitOutcomeUnknown(toolName, operation),
@@ -283,7 +311,9 @@ const MEANING_WORDING: Readonly<Record<RemediationMeaning, MeaningWording>> = {
 
       return "Retry the same request after the Retry-After delay. If it fails again, treat it as a server-side error and stop changing the request. Use requestId when debugging.";
     },
-    mcp: ({ toolName }) => `The service is temporarily unavailable. Retry the same ${toolName} tool call after a short delay without changing the request.`,
+    mcp: ({ toolName, operation }) => operation === "native_image_upload_reentry"
+      ? RETRY_NATIVE_IMAGE_UPLOAD
+      : `The service is temporarily unavailable. Retry the same ${toolName} tool call after a short delay without changing the request.`,
     chat: ({ toolName }) => `The service is temporarily unavailable. Retry the same ${toolName} tool call once after a short delay without changing the request, and tell the user if it fails again.`,
   },
 };
@@ -508,6 +538,13 @@ function renderMcpInstructions(
 
   if (wording?.shared !== undefined) {
     return wording.shared;
+  }
+
+  if (
+    context.operation === "native_image_upload_reentry"
+    && (context.statusCode >= 500 || code === "MEDIA_ASSET_WRITER_BUSY")
+  ) {
+    return RETRY_NATIVE_IMAGE_UPLOAD;
   }
 
   return context.statusCode >= 500

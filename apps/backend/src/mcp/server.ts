@@ -1,5 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
+import { ProtocolError } from "@modelcontextprotocol/server";
+import type { Implementation, ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
+import type { z } from "zod";
 import {
   nextReviewCard,
   resolveAgentConnectionReviewReplica,
@@ -14,7 +16,7 @@ import {
   ASSISTANT_BEHAVIOUR_RULE_LINES,
   ASSISTANT_PRODUCT_DESCRIPTION,
 } from "../aiTools/toolContract/assistantContract";
-import { createAgentToolErrorMessage } from "../aiTools/toolContract/remediationInstructions";
+import { createAgentToolErrorMessage, type McpRemediationCall } from "../aiTools/toolContract/remediationInstructions";
 import {
   SQL_EXECUTE_TOOL_NAME,
   SQL_QUERY_TOOL_NAME,
@@ -32,7 +34,7 @@ import {
   REVEAL_ANSWER_TOOL_NAME,
   SUBMIT_REVIEW_TOOL_NAME,
 } from "../aiTools/toolRegistry/specs";
-import type { AgentToolContext } from "../aiTools/toolRegistry/types";
+import type { AgentToolContext, AgentToolResult } from "../aiTools/toolRegistry/types";
 import { executeUploadMedia, UPLOAD_MEDIA_TOOL_NAME, type UploadMediaRequestTiming } from "../aiTools/toolRegistry/uploadMedia";
 import { directImageIngestionRequestBudgetMs, directImageIngestionResponseMarginMs } from "../server/mediaRequests/directImageIngestionRequestTiming";
 import {
@@ -63,7 +65,7 @@ const SERVER_VERSION = "v1";
  * Server instructions carry only what every conversation needs; SQL detail lives in the SQL tool
  * descriptions and everything else in `get_guide` topics.
  */
-const SERVER_INSTRUCTIONS = [
+export const SERVER_INSTRUCTIONS = [
   ASSISTANT_PRODUCT_DESCRIPTION,
   ...ASSISTANT_BEHAVIOUR_RULE_LINES,
   "Call list_workspaces to pick a workspaceId, or omit it for the selected default.",
@@ -190,7 +192,7 @@ export type McpServerDependencies = Readonly<{
   uploadMedia: typeof executeUploadMedia;
 }>;
 
-const DEFAULT_MCP_SERVER_DEPENDENCIES: McpServerDependencies = {
+export const DEFAULT_MCP_SERVER_DEPENDENCIES: McpServerDependencies = {
   nextReviewCard,
   revealAnswer,
   submitAgentReview,
@@ -247,7 +249,7 @@ const TOOLS_WITHOUT_RECORDED_ARGUMENTS: ReadonlySet<string> = new Set([
   UPLOAD_MEDIA_TOOL_NAME,
 ]);
 
-type McpMediaRequest = UploadMediaRequestTiming & Readonly<{ signal: AbortSignal }>;
+export type McpMediaRequest = UploadMediaRequestTiming & Readonly<{ signal: AbortSignal }>;
 
 /** The `error.code` a failed tool call's envelope sends to the client. */
 function getToolErrorCode(error: unknown): string {
@@ -264,7 +266,13 @@ function buildToolResultText(payload: unknown): string {
   return JSON.stringify(payload);
 }
 
-function buildToolResult(payload: Readonly<Record<string, unknown>>): CallToolResult {
+export type McpToolResult = {
+  content: Array<{ type: "text"; text: string }>;
+  structuredContent?: Record<string, unknown>;
+  isError?: true;
+};
+
+function buildToolResult(payload: Readonly<Record<string, unknown>>): McpToolResult {
   return {
     content: [
       {
@@ -362,9 +370,10 @@ async function buildToolErrorResult(
   error: unknown,
   code: string,
   connection: AuthenticatedMcpAccessToken,
-  toolName: string,
+  call: McpRemediationCall,
   dependencies: McpServerDependencies,
-): Promise<CallToolResult> {
+): Promise<McpToolResult> {
+  const { toolName } = call;
   const userId = connection.userId;
   // A failing tool call is the frequent failure on this surface, so it carries
   // the id of the MCP transport request it ran in and joins to that request's
@@ -413,7 +422,7 @@ async function buildToolErrorResult(
       error.message,
       error.code,
       error.statusCode,
-      { surface: "mcp", toolName },
+      call,
     );
     const details = createPublicHttpErrorDetails(error.details) ?? undefined;
     const errorEnvelope = createToolErrorEnvelope(code, message, details);
@@ -512,7 +521,7 @@ async function buildToolErrorResult(
     isError: true,
     content: buildToolResult(createToolErrorEnvelope(
       code,
-      createAgentToolErrorMessage("Internal error executing tool", "INTERNAL_ERROR", 500, { surface: "mcp", toolName }),
+      createAgentToolErrorMessage("Internal error executing tool", "INTERNAL_ERROR", 500, call),
       undefined,
     )).content,
   };
@@ -557,21 +566,65 @@ export function createMcpServerWithDependencies(
   dependencies: McpServerDependencies,
   mediaRequest?: McpMediaRequest,
 ): McpServer {
-  const caller = telemetry.caller;
   const server = new McpServer(
-    {
-      name: SERVER_NAME,
-      version: SERVER_VERSION,
-      title: "Nibomo Flashcards",
-      websiteUrl,
-      icons: [{ src: iconUrl, mimeType: "image/svg+xml", sizes: ["any"] }],
-    },
+    getMcpServerInfo(websiteUrl, iconUrl),
     {
       instructions: SERVER_INSTRUCTIONS,
       maxToolInputElements: MAX_MCP_TOOL_INPUT_ELEMENTS,
     },
   );
 
+  const registry = createMcpToolRegistry(connection, telemetry, dependencies, mediaRequest);
+  for (const [name, tool] of registry.tools) {
+    server.registerTool(
+      name,
+      tool.config,
+      (validatedInput: unknown, extra) => tool.execute(validatedInput, extra.signal),
+    );
+  }
+
+  return server;
+}
+
+export function getMcpServerInfo(websiteUrl: string, iconUrl: string): Implementation {
+  return {
+    name: SERVER_NAME,
+    version: SERVER_VERSION,
+    title: "Nibomo Flashcards",
+    websiteUrl,
+    icons: [{ src: iconUrl, mimeType: "image/svg+xml", sizes: ["any"] }],
+  };
+}
+
+type McpRegisteredTool = Readonly<{
+  config: Readonly<{
+    title: string;
+    description: string;
+    _meta: Record<string, unknown> | undefined;
+    inputSchema: z.ZodType;
+    outputSchema: z.ZodObject;
+    annotations: ToolAnnotations;
+  }>;
+  execute: (validatedInput: unknown, signal: AbortSignal) => Promise<McpToolResult>;
+}>;
+
+type McpToolRegistry = Readonly<{
+  tools: ReadonlyMap<string, McpRegisteredTool>;
+  runTool: <Result extends McpToolResult>(
+    call: McpRemediationCall,
+    input: unknown,
+    operation: () => Promise<Result>,
+  ) => Promise<Result | McpToolResult>;
+  buildToolContext: (signal: AbortSignal) => AgentToolContext;
+}>;
+
+export function createMcpToolRegistry(
+  connection: AuthenticatedMcpAccessToken,
+  telemetry: McpRequestTelemetryChannel,
+  dependencies: McpServerDependencies,
+  mediaRequest: McpMediaRequest | undefined,
+): McpToolRegistry {
+  const caller = telemetry.caller;
   const buildToolContext = (signal: AbortSignal): AgentToolContext => ({
     userId: connection.userId,
     selectedWorkspaceId: connection.selectedWorkspaceId,
@@ -617,11 +670,12 @@ export function createMcpServerWithDependencies(
       ),
       uploadMedia: async (resolveScope, operation) => {
         const now = Date.now();
+        const uploadSignal = mediaRequest === undefined ? signal : AbortSignal.any([signal, mediaRequest.signal]);
         return dependencies.uploadMedia(resolveScope, operation, {
           deadlineAtMs: mediaRequest?.deadlineAtMs ?? now + directImageIngestionRequestBudgetMs,
           getRemainingInvocationTimeMs: mediaRequest?.getRemainingInvocationTimeMs
             ?? (() => now + directImageIngestionRequestBudgetMs + directImageIngestionResponseMarginMs - Date.now()),
-          signal,
+          signal: uploadSignal,
           observationScope: (scope) => createBackendObservationScope(
             "backend-api", getMcpRequestId(), "mcp/upload_media", "POST",
             scope.userId, scope.workspaceId, null, null, null, null, null,
@@ -633,15 +687,40 @@ export function createMcpServerWithDependencies(
     },
   });
 
+  const runTool = async <Result extends McpToolResult>(
+    call: McpRemediationCall,
+    input: unknown,
+    operation: () => Promise<Result>,
+  ): Promise<Result | McpToolResult> => {
+    const { toolName } = call;
+    telemetry.recordInvokedTool(
+      toolName,
+      TOOLS_WITHOUT_RECORDED_ARGUMENTS.has(toolName) ? null : serializeMcpToolCallArguments(input),
+    );
+    try {
+      const result = await operation();
+      telemetry.recordToolOutcome({ isError: false, errorCode: null });
+      return result;
+    } catch (error) {
+      if (error instanceof ProtocolError) {
+        telemetry.recordToolOutcome({ isError: true, errorCode: String(error.code) });
+        throw error;
+      }
+      const errorCode = getToolErrorCode(error);
+      telemetry.recordToolOutcome({ isError: true, errorCode });
+      return buildToolErrorResult(error, errorCode, connection, call, dependencies);
+    }
+  };
+
+  const tools = new Map<string, McpRegisteredTool>();
   for (const spec of listAgentToolSpecsForSurface("mcp")) {
     const presentation = requireMcpToolPresentation(spec.name);
     const meta = {
       ...(presentation.maxResultSizeChars === null ? {} : { "anthropic/maxResultSizeChars": presentation.maxResultSizeChars }),
       ...(presentation.fileParams === undefined ? {} : { "openai/fileParams": presentation.fileParams }),
     };
-    server.registerTool(
-      spec.name,
-      {
+    tools.set(spec.name, {
+      config: {
         title: presentation.title,
         description: spec.description,
         _meta: Object.keys(meta).length === 0 ? undefined : meta,
@@ -649,37 +728,17 @@ export function createMcpServerWithDependencies(
         outputSchema: requireMcpToolOutputSchema(spec.name),
         annotations: { ...presentation.annotations, title: presentation.title },
       },
-      // The SDK validates the MCP input before invoking this callback.
-      async (validatedInput: unknown, extra): Promise<CallToolResult> => {
-        telemetry.recordInvokedTool(
-          spec.name,
-          TOOLS_WITHOUT_RECORDED_ARGUMENTS.has(spec.name)
-            ? null
-            : serializeMcpToolCallArguments(validatedInput),
-        );
-        try {
-          const signal = mediaRequest === undefined ? extra.signal : AbortSignal.any([extra.signal, mediaRequest.signal]);
-          const result = await spec.execute(buildToolContext(signal), validatedInput);
-          const toolResult: CallToolResult = {
-            ...buildToolResult(createToolSuccessEnvelope(result.data)),
-            structuredContent: { data: result.data },
-          };
-          telemetry.recordToolOutcome({ isError: false, errorCode: null });
-          return toolResult;
-        } catch (error) {
-          const errorCode = getToolErrorCode(error);
-          telemetry.recordToolOutcome({ isError: true, errorCode });
-          return buildToolErrorResult(
-            error,
-            errorCode,
-            connection,
-            spec.name,
-            dependencies,
-          );
-        }
-      },
-    );
+      execute: (validatedInput, signal) => runTool({ surface: "mcp", toolName: spec.name }, validatedInput, async () =>
+        buildMcpToolSuccessResult(await spec.execute(buildToolContext(signal), validatedInput))),
+    });
   }
 
-  return server;
+  return { tools, runTool, buildToolContext };
+}
+
+export function buildMcpToolSuccessResult(result: AgentToolResult): McpToolResult {
+  return {
+    ...buildToolResult(createToolSuccessEnvelope(result.data)),
+    structuredContent: { data: result.data },
+  };
 }

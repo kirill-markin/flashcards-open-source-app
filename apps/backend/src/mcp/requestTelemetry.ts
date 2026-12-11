@@ -68,38 +68,30 @@ function readCallToolName(payload: unknown): string | null {
   return normalizeMcpTelemetryValue(typeof toolName === "string" ? toolName : null);
 }
 
-/**
- * The tool a `tools/call` body names, so a call the SDK refuses before any
- * handler runs -- an unknown tool, or arguments its input schema rejects -- is
- * still recorded as an attempt on that tool rather than as a nameless request.
- * Only `params.name` is read; the handler records the validated arguments of
- * non-SQL tools. A batch reports its last `tools/call`, the rule the in-process
- * tool name already follows.
- *
- * Purely observational, like the normalizer above: a body this cannot read is
- * null and never an error, and it reads a clone, so the body the transport
- * consumes afterwards is untouched.
- */
-export async function readCallToolNameFromRequestBody(request: Request): Promise<string | null> {
-  try {
-    // Telemetry runs before the transport, so its clone needs the same byte ceiling.
-    const body = await readRequestBody(request.clone(), MAX_MCP_REQUEST_BODY_BYTES);
-    if (body.tooLarge) {
-      return null;
-    }
-    const payload: unknown = JSON.parse(body.text);
-    if (Array.isArray(payload)) {
-      const messages: ReadonlyArray<unknown> = payload;
-      return messages.reduce<string | null>(
-        (lastToolName, message) => readCallToolName(message) ?? lastToolName,
-        null,
-      );
-    }
-
-    return readCallToolName(payload);
-  } catch {
-    return null;
+export function readCallToolNameFromPayload(payload: unknown): string | null {
+  if (Array.isArray(payload)) {
+    const messages: ReadonlyArray<unknown> = payload;
+    return messages.reduce<string | null>(
+      (lastToolName, message) => readCallToolName(message) ?? lastToolName,
+      null,
+    );
   }
+
+  return readCallToolName(payload);
+}
+
+export async function inspectMcpRequestBody(request: Request): Promise<unknown> {
+  try {
+    const body = await readRequestBody(request.clone(), MAX_MCP_REQUEST_BODY_BYTES);
+    return body.tooLarge ? undefined : JSON.parse(body.text);
+  } catch {
+    // Preserve the transport's own errors for unreadable, malformed and oversized bodies.
+    return undefined;
+  }
+}
+
+export async function readCallToolNameFromRequestBody(request: Request): Promise<string | null> {
+  return readCallToolNameFromPayload(await inspectMcpRequestBody(request));
 }
 
 /**

@@ -27,11 +27,14 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { getAuthConfig } from "../auth/config";
 import { authenticateMcpBearerToken } from "../auth/mcpTokens";
-import { createMcpServer, type McpToolOutcome } from "./server";
+import { createMcpServer, getMcpServerInfo, type McpToolOutcome } from "./server";
+import { handleModernMcpRequest, usesModernMcpTransport, type ModernMcpAdapter } from "./modernTransport";
+import { nativeImageUploadAdapter } from "./nativeImageUpload";
 import { MAX_MCP_REQUEST_BODY_BYTES } from "./requestLimits";
 import {
+  inspectMcpRequestBody,
   normalizeMcpTelemetryValue,
-  readCallToolNameFromRequestBody,
+  readCallToolNameFromPayload,
   runWithMcpRequestId,
 } from "./requestTelemetry";
 import { HttpError } from "../shared/errors";
@@ -154,9 +157,7 @@ function buildBearerChallenge(c: Context, mcpHost: string): Response {
 
 /**
  * Character length of the response body, measured without disturbing the
- * response the client receives. The transport runs with `enableJsonResponse`,
- * so a buffered JSON body can be read from a clone; anything else is left
- * unmeasured rather than risk consuming a stream the client needs.
+ * response the client receives. Limit the measurement to buffered JSON.
  */
 async function measureResponseBodyChars(response: Response): Promise<number | null> {
   if (response.body === null) {
@@ -193,7 +194,8 @@ async function resolveResponseBodyChars(response: Response | null): Promise<numb
  * The authenticated connection (user + selected workspace) a `/mcp` request
  * runs under, resolved from the request's OAuth Bearer token.
  */
-type AuthenticatedMcpConnection = Awaited<ReturnType<typeof authenticateMcpBearerToken>>;
+type McpBearerAuthenticator = typeof authenticateMcpBearerToken;
+type AuthenticatedMcpConnection = Awaited<ReturnType<McpBearerAuthenticator>>;
 
 type McpRequestRecordInput = Readonly<{
   request: Request;
@@ -223,11 +225,8 @@ type McpRequestRecordInput = Readonly<{
  * `toolExecuted` the caller resolved, which prefer the tool the handlers report
  * in process and the one the `tools/call` body names over the `Mcp-Name`
  * header, because that header is only REQUIRED from MCP revision 2026-07-28 and
- * most live clients are older. Header values are client-controlled, so they are
- * normalized for telemetry and never validated: a missing or surprising header
- * must not change how a request that works today is served. Of the JSON-RPC
- * body the transport owns, only a `tools/call` tool name is ever read (see
- * `readCallToolNameFromRequestBody`).
+ * most live clients are older. This record normalizes headers for telemetry
+ * independently of the transport's protocol validation.
  *
  * Reading the response body and writing the record are purely observational, so
  * both are fenced, in two phases that keep the invariant above unconditional.
@@ -275,77 +274,30 @@ async function emitMcpRequestRecord(input: McpRequestRecordInput): Promise<void>
   }
 }
 
-/**
- * Runs one stateless MCP request: a fresh server + Web Standard Streamable HTTP
- * transport per call, with `enableJsonResponse` so the buffered API Gateway
- * Lambda integration returns a single JSON-RPC response instead of an SSE
- * stream. The transport is closed after the response is produced.
- *
- * DNS-rebinding protection is enabled with the configured MCP hosts on the
- * allowlist (MCP spec recommendation for Streamable HTTP servers): the canonical
- * `mcp.<domain>` and, when configured, the alternate host. Real client traffic
- * arrives on one of those custom domains (API Gateway forwards the custom-domain
- * Host to the Lambda); the non-canonical execute-api host is not used by real
- * clients because issued tokens bind to a custom-domain `resource` and would 401
- * on any other host.
- *
- * Exactly one `mcp_request` telemetry record is emitted per request through the
- * shared `emitMcpRequestRecord` above, on the response path and on the
- * transport-fault path alike. The record names the tool the handlers report in
- * process; when no handler ran it falls back to the tool the `tools/call` body
- * names and then to the `Mcp-Name` header, and marks the record `toolExecuted:
- * false` when a tool was named and `null` when none was, so a call the SDK
- * refused before execution is countable instead of being indistinguishable
- * from a request that named no tool at all.
- *
- * The request id is the one the `X-Request-Id` middleware below generated for
- * this request, so it is on every response of this surface including the ones
- * `app.onError` builds. It is published for the duration of the transport call,
- * so the `agent_sql` records the SQL tools emit underneath it and the Sentry
- * captures the tool layer makes both carry it and join to this record.
- */
 async function handleMcpTransportRequest(
   request: Request,
   connection: AuthenticatedMcpConnection,
-  mcpHost: string,
   baseDomain: string,
   requestId: string,
   startedAtMs: number,
   mediaRequestTiming: UploadMediaRequestTiming,
+  adapter: ModernMcpAdapter | undefined,
 ): Promise<Response> {
   const caller = normalizeMcpTelemetryValue(request.headers.get("user-agent"));
   const headerToolName = normalizeMcpTelemetryValue(request.headers.get("mcp-name"));
-  const bodyToolName = await readCallToolNameFromRequestBody(request);
-  // Every tool the request runs, in call order, with its serialized arguments.
-  // The last one is what the record names, so a batched request still produces
-  // exactly one record.
+  const parsedBody = await inspectMcpRequestBody(request);
+  const bodyToolName = readCallToolNameFromPayload(parsedBody);
   const invokedTools: Array<Readonly<{ toolName: string; toolCallArguments: string | null }>> = [];
-  // Every outcome a handler reports, kept and chosen the same way.
   const toolOutcomes: Array<McpToolOutcome> = [];
-  const websiteUrl = getWebsiteUrl(baseDomain);
-  const iconOrigin = isStandaloneDeployment() ? getPublicAppOriginForGeneratedLinks() : websiteUrl;
-  const server = createMcpServer(
-    connection,
-    websiteUrl,
-    `${iconOrigin}/icon.svg`,
-    {
-      caller,
-      recordInvokedTool: (toolName, toolCallArguments) => {
-        invokedTools.push({ toolName, toolCallArguments });
-      },
-      recordToolOutcome: (outcome) => {
-        toolOutcomes.push(outcome);
-      },
+  const telemetry = {
+    caller,
+    recordInvokedTool: (toolName: string, toolCallArguments: string | null) => {
+      invokedTools.push({ toolName, toolCallArguments });
     },
-    { ...mediaRequestTiming, signal: request.signal },
-  );
-  const transport = new WebStandardStreamableHTTPServerTransport({
-    sessionIdGenerator: undefined,
-    enableJsonResponse: true,
-    maxRequestBodySize: MAX_MCP_REQUEST_BODY_BYTES,
-    enableDnsRebindingProtection: true,
-    allowedHosts: [...getAllowedMcpHosts(baseDomain, getAlternateMcpHost())],
-  });
+    recordToolOutcome: (outcome: McpToolOutcome) => {
+      toolOutcomes.push(outcome);
+    },
+  };
   const emitRequestRecord = (statusCode: number, response: Response | null): Promise<void> => {
     const invokedTool = invokedTools.at(-1) ?? null;
     const invokedToolName = invokedTool === null ? null : invokedTool.toolName;
@@ -367,8 +319,41 @@ async function handleMcpTransportRequest(
   };
 
   try {
-    await server.connect(transport);
-    const response = await runWithMcpRequestId(requestId, () => transport.handleRequest(request));
+    const websiteUrl = getWebsiteUrl(baseDomain);
+    const iconOrigin = isStandaloneDeployment() ? getPublicAppOriginForGeneratedLinks() : websiteUrl;
+    const iconUrl = `${iconOrigin}/icon.svg`;
+    const mediaRequest = { ...mediaRequestTiming, signal: request.signal };
+    const response = await runWithMcpRequestId(requestId, async () => {
+      if (usesModernMcpTransport(request, parsedBody)) {
+        return handleModernMcpRequest(
+          request,
+          parsedBody,
+          getAllowedMcpHosts(baseDomain, getAlternateMcpHost()),
+          getMcpServerInfo(websiteUrl, iconUrl),
+          connection,
+          telemetry,
+          mediaRequest,
+          adapter,
+          (error) => reportMcpRequestFailure(error, requestId, request.method, 500),
+        );
+      }
+
+      const server = createMcpServer(connection, websiteUrl, iconUrl, telemetry, mediaRequest);
+      const transport = new WebStandardStreamableHTTPServerTransport({
+        sessionIdGenerator: undefined,
+        enableJsonResponse: true,
+        maxRequestBodySize: MAX_MCP_REQUEST_BODY_BYTES,
+        enableDnsRebindingProtection: true,
+        allowedHosts: [...getAllowedMcpHosts(baseDomain, getAlternateMcpHost())],
+      });
+      try {
+        await server.connect(transport);
+        return await transport.handleRequest(request, { parsedBody });
+      } finally {
+        await transport.close();
+        await server.close();
+      }
+    });
     // The transport builds its own Response rather than one built through the
     // Hono context, so the middleware's request id is carried over onto it.
     response.headers.set("X-Request-Id", requestId);
@@ -381,13 +366,14 @@ async function handleMcpTransportRequest(
     await emitRequestRecord(error instanceof HttpError ? error.statusCode : 500, null);
 
     throw error;
-  } finally {
-    await transport.close();
-    await server.close();
   }
 }
 
-function buildMcpRoutes(app: Hono<McpAppEnv>): Hono<McpAppEnv> {
+function buildMcpRoutes(
+  app: Hono<McpAppEnv>,
+  authenticateMcpBearerToken: McpBearerAuthenticator,
+  adapter: ModernMcpAdapter | undefined,
+): Hono<McpAppEnv> {
   app.get("/health", (c) => c.json({ status: "ok" }));
   app.get("/.well-known/openai-apps-challenge", (c) => {
     // This public ownership proof belongs only to the Nibomo submission, never to self-hosters.
@@ -489,18 +475,56 @@ function buildMcpRoutes(app: Hono<McpAppEnv>): Hono<McpAppEnv> {
     return handleMcpTransportRequest(
       c.req.raw,
       connection,
-      mcpHost,
       baseDomain,
       requestId,
       startedAtMs,
       c.get("mediaRequestTiming"),
+      adapter,
     );
   });
 
   return app;
 }
 
-export function createMcpApp(): Hono<McpAppEnv> {
+function reportMcpRequestFailure(error: unknown, requestId: string, method: string, statusCode: number): void {
+  if (statusCode < 500) return;
+
+  const normalizedError = normalizeCaughtError(error);
+  if (hasReportedBackendException(normalizedError)) return;
+
+  captureBackendException({
+    action: "request_failed",
+    error: normalizedError,
+    scope: createBackendObservationScope(
+      "backend-api",
+      requestId,
+      "mcp",
+      method,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+    ),
+    details: {
+      statusCode,
+      code: error instanceof HttpError ? (error.code ?? "INTERNAL_ERROR") : "INTERNAL_ERROR",
+      message: normalizedError.message,
+      validationIssues: [],
+    },
+  });
+}
+
+export function createMcpApp(adapter?: ModernMcpAdapter): Hono<McpAppEnv> {
+  return createMcpAppWithAuthenticator(authenticateMcpBearerToken, adapter ?? nativeImageUploadAdapter);
+}
+
+export function createMcpAppWithAuthenticator(
+  authenticate: McpBearerAuthenticator,
+  adapter: ModernMcpAdapter | undefined,
+): Hono<McpAppEnv> {
   const app = new Hono<McpAppEnv>();
   // Mirrors the HTTP surface (apps/backend/src/server/app.ts): the request id is
   // generated and put on the response before any handler runs, so it survives
@@ -514,8 +538,8 @@ export function createMcpApp(): Hono<McpAppEnv> {
     await next();
   });
   // Mount at `/` (custom domain root) and `/v1` (execute-api stage path).
-  app.route("/", buildMcpRoutes(new Hono<McpAppEnv>()));
-  app.route("/", buildMcpRoutes(new Hono<McpAppEnv>().basePath("/v1")));
+  app.route("/", buildMcpRoutes(new Hono<McpAppEnv>(), authenticate, adapter));
+  app.route("/", buildMcpRoutes(new Hono<McpAppEnv>().basePath("/v1"), authenticate, adapter));
 
   // Mirror the HTTP agent surface (apps/backend/src/server/app.ts `app.onError`):
   // errors that escape the tool try/catch -- transport-layer faults
@@ -530,39 +554,8 @@ export function createMcpApp(): Hono<McpAppEnv> {
   // sanitized 500 (no driver/stack internals). The 401 Bearer challenge and
   // tool-layer error handling are unchanged.
   app.onError((error, context) => {
-    const normalizedError = normalizeCaughtError(error);
-    // Mirror the HTTP surface's shouldCaptureRequestFailureException core rule
-    // (apps/backend/src/server/app.ts): only report unexpected/5xx errors. A
-    // future 4xx HttpError thrown from a /mcp PRM/transport path stays unreported,
-    // matching the HTTP agent surface. The benign-code exclusions there
-    // (AuthError, CHAT_LIVE_RESUME_CONTRACT_VIOLATION, ...) are not reachable on
-    // the MCP transport, so they are not replicated.
-    const shouldCapture = error instanceof HttpError ? error.statusCode >= 500 : true;
-    if (shouldCapture && hasReportedBackendException(normalizedError) === false) {
-      captureBackendException({
-        action: "request_failed",
-        error: normalizedError,
-        scope: createBackendObservationScope(
-          "backend-api",
-          context.get("requestId"),
-          "mcp",
-          context.req.method,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-        ),
-        details: {
-          statusCode: error instanceof HttpError ? error.statusCode : 500,
-          code: error instanceof HttpError ? (error.code ?? "INTERNAL_ERROR") : "INTERNAL_ERROR",
-          message: error instanceof Error ? error.message : String(error),
-          validationIssues: [],
-        },
-      });
-    }
+    const statusCode = error instanceof HttpError ? error.statusCode : 500;
+    reportMcpRequestFailure(error, context.get("requestId"), context.req.method, statusCode);
 
     if (error instanceof HttpError) {
       context.status(error.statusCode as ContentfulStatusCode);

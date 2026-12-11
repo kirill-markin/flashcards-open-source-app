@@ -52,8 +52,9 @@ type UploadMediaSourceFields = z.output<z.ZodObject<typeof uploadMediaSourceArgu
 export type UploadMediaOperation =
   | Readonly<{ kind: "url"; url: string }>
   | Readonly<{ kind: "attachment"; path: string }>
-  | Readonly<{ kind: "begin"; input: z.output<typeof begin> }>
-  | Readonly<{ kind: "complete" | "abort"; sessionId: string }>;
+  | Readonly<{ kind: "begin"; input: z.output<typeof begin>; mcpRequestSha256?: string }>
+  | Readonly<{ kind: "complete"; sessionId: string; mcpRequestSha256?: string }>
+  | Readonly<{ kind: "abort"; sessionId: string }>;
 
 export function readUploadMediaOperation(input: UploadMediaSourceFields): UploadMediaOperation {
   const { url, file, begin, complete, abort, attachmentPath } = input;
@@ -229,6 +230,7 @@ export async function executeUploadMedia(
       return await beginImageUploadSession({
         ...request,
         ...operation.input,
+        mcpRequestSha256: operation.mcpRequestSha256,
         lastModifiedByReplicaId: replicaId,
         observationScope: runtime.observationScope(scope),
       });
@@ -239,6 +241,7 @@ export async function executeUploadMedia(
     return await completeImageUploadSession({
       ...request,
       sessionId: operation.sessionId,
+      mcpRequestSha256: operation.mcpRequestSha256,
       observationScope: runtime.observationScope(scope),
     });
   } finally {

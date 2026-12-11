@@ -11,6 +11,10 @@ export type ImageUploadSessionScope = Readonly<{
   connectionId: string;
 }>;
 
+type ImageUploadSessionRequestScope = ImageUploadSessionScope & Readonly<{
+  mcpRequestSha256: string | null;
+}>;
+
 export type ImageUploadSessionMetadata = Readonly<{
   sessionId: string;
   mediaAssetId: string;
@@ -19,6 +23,7 @@ export type ImageUploadSessionMetadata = Readonly<{
   mimeType: SupportedImageIngestionMimeType;
   sizeBytes: number;
   sha256: string;
+  mcpRequestSha256: string | null;
   expiresAt: string;
 }>;
 
@@ -64,15 +69,15 @@ export async function insertImageUploadSessionInExecutor(
   const result = await executor.query(
     `INSERT INTO content.image_upload_sessions (
        session_id, workspace_id, user_id, connection_id, media_asset_id, operation_id, replica_id,
-       expected_mime_type, expected_size_bytes, expected_sha256, expires_at
+       expected_mime_type, expected_size_bytes, expected_sha256, expires_at, mcp_request_sha256
      )
-     SELECT $1, $2, $3, $4, $5, $6, replicas.replica_id, $8, $9, $10, $11
+     SELECT $1, $2, $3, $4, $5, $6, replicas.replica_id, $8, $9, $10, $11, $12
      FROM sync.workspace_replicas AS replicas
      WHERE replicas.workspace_id = $2 AND replicas.user_id = $3 AND replicas.replica_id = $7`,
     [
       metadata.sessionId, scope.workspaceId, scope.userId, scope.connectionId,
       metadata.mediaAssetId, metadata.operationId, metadata.replicaId,
-      metadata.mimeType, metadata.sizeBytes, metadata.sha256, metadata.expiresAt,
+      metadata.mimeType, metadata.sizeBytes, metadata.sha256, metadata.expiresAt, metadata.mcpRequestSha256,
     ],
   );
   if (result.rowCount !== 1) {
@@ -80,9 +85,13 @@ export async function insertImageUploadSessionInExecutor(
   }
 }
 
+function imageUploadSessionNotFound(): HttpError {
+  return new HttpError(404, "Image upload session not found.", "IMAGE_UPLOAD_SESSION_NOT_FOUND");
+}
+
 export async function readImageUploadSessionInExecutor(
   executor: DatabaseExecutor,
-  scope: ImageUploadSessionScope,
+  scope: ImageUploadSessionRequestScope,
   sessionId: string,
 ): Promise<ImageUploadSessionRow> {
   const result = await executor.query<ImageUploadSessionRow>(
@@ -90,12 +99,13 @@ export async function readImageUploadSessionInExecutor(
          created_at, expires_at <= clock_timestamp() AS expired, aborted_at IS NOT NULL AS aborted,
          stored_mime_type, stored_size_bytes
      FROM content.image_upload_sessions
-     WHERE session_id = $1 AND workspace_id = $2 AND user_id = $3 AND connection_id = $4`,
-    [sessionId, scope.workspaceId, scope.userId, scope.connectionId],
+     WHERE session_id = $1 AND workspace_id = $2 AND user_id = $3 AND connection_id = $4
+       AND mcp_request_sha256 IS NOT DISTINCT FROM $5`,
+    [sessionId, scope.workspaceId, scope.userId, scope.connectionId, scope.mcpRequestSha256],
   );
   const row = result.rows[0];
   if (row === undefined) {
-    throw new HttpError(404, "Image upload session not found.", "IMAGE_UPLOAD_SESSION_NOT_FOUND");
+    throw imageUploadSessionNotFound();
   }
   return row;
 }
@@ -111,7 +121,7 @@ export function assertImageUploadSessionCanComplete(session: ImageUploadSessionR
 
 export async function recordCompletedImageUploadSessionInExecutor(
   executor: DatabaseExecutor,
-  scope: ImageUploadSessionScope,
+  scope: ImageUploadSessionRequestScope,
   sessionId: string,
   asset: MediaAsset,
 ): Promise<void> {
@@ -119,8 +129,12 @@ export async function recordCompletedImageUploadSessionInExecutor(
     `UPDATE content.image_upload_sessions
      SET completed_at = clock_timestamp(), stored_mime_type = $6, stored_size_bytes = $7
      WHERE session_id = $1 AND workspace_id = $2 AND user_id = $3 AND connection_id = $4 AND media_asset_id = $5
+       AND mcp_request_sha256 IS NOT DISTINCT FROM $8
        AND completed_at IS NULL AND aborted_at IS NULL AND expires_at > clock_timestamp()`,
-    [sessionId, scope.workspaceId, scope.userId, scope.connectionId, asset.mediaAssetId, asset.mimeType, asset.sizeBytes],
+    [
+      sessionId, scope.workspaceId, scope.userId, scope.connectionId,
+      asset.mediaAssetId, asset.mimeType, asset.sizeBytes, scope.mcpRequestSha256,
+    ],
   );
   if (result.rowCount !== 1) {
     const session = await readImageUploadSessionInExecutor(executor, scope, sessionId);
@@ -138,11 +152,12 @@ export async function abortImageUploadSessionInExecutor(
     `UPDATE content.image_upload_sessions
      SET aborted_at = clock_timestamp()
      WHERE session_id = $1 AND workspace_id = $2 AND user_id = $3 AND connection_id = $4
+       AND mcp_request_sha256 IS NULL
        AND completed_at IS NULL AND aborted_at IS NULL`,
     [sessionId, scope.workspaceId, scope.userId, scope.connectionId],
   );
   if (result.rowCount === 1) return;
-  const session = await readImageUploadSessionInExecutor(executor, scope, sessionId);
+  const session = await readImageUploadSessionInExecutor(executor, { ...scope, mcpRequestSha256: null }, sessionId);
   if (session.aborted) return;
   throw new HttpError(409, "Image upload session already committed its media asset.", "IMAGE_UPLOAD_SESSION_COMPLETED");
 }

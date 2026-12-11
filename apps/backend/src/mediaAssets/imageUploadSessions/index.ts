@@ -26,6 +26,10 @@ import {
 
 export type { ImageUploadSessionScope } from "./persistence";
 
+// MCP File Transfers requires the target to live at least 20 minutes and expire before request state.
+const mcpUploadUrlLifetimeSeconds = 25 * 60;
+const mcpRequestStateLifetimeSeconds = 60 * 60;
+
 type ImageUploadSessionRequest = ImageUploadSessionScope & Readonly<{
   requestDeadline: DirectImageIngestionRequestDeadline;
 }>;
@@ -34,6 +38,7 @@ export type BeginImageUploadSessionInput = ImageUploadSessionRequest & Readonly<
   mimeType: string;
   sizeBytes: number;
   sha256: string;
+  mcpRequestSha256?: string | null;
   lastModifiedByReplicaId: string;
   observationScope: BackendObservationScope;
 }>;
@@ -48,6 +53,7 @@ export type AbortImageUploadSessionInput = ImageUploadSessionRequest & Readonly<
 }>;
 
 export type CompleteImageUploadSessionInput = AbortImageUploadSessionInput & Readonly<{
+  mcpRequestSha256?: string | null;
   observationScope: BackendObservationScope;
 }>;
 
@@ -56,6 +62,18 @@ export type CompleteImageUploadSessionResult = Readonly<{
   mimeType: string;
   sizeBytes: number;
 }>;
+
+function normalizeMcpRequestSha256(value: string | null | undefined): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string" || !/^[0-9a-f]{64}$/i.test(value)) {
+    throw new HttpError(
+      400,
+      "mcpRequestSha256 must be the 64-character hex SHA-256 of the validated MCP request.",
+      "IMAGE_UPLOAD_SESSION_MCP_REQUEST_SHA256_INVALID",
+    );
+  }
+  return value.toLowerCase();
+}
 
 export async function beginImageUploadSession(
   input: BeginImageUploadSessionInput,
@@ -79,6 +97,7 @@ export async function beginImageUploadSession(
     throw new HttpError(400, "sha256 must be the 64-character hex SHA-256 of the file.", "IMAGE_UPLOAD_SESSION_SHA256_INVALID");
   }
   const sha256 = input.sha256.toLowerCase();
+  const mcpRequestSha256 = normalizeMcpRequestSha256(input.mcpRequestSha256);
   const sessionId = randomUUID();
   const mediaAssetId = randomUUID();
   const operationId = randomUUID();
@@ -90,13 +109,17 @@ export async function beginImageUploadSession(
     mimeType,
     sizeBytes,
     sha256,
+    expiresInSeconds: mcpRequestSha256 === null ? undefined : mcpUploadUrlLifetimeSeconds,
     lastOperationId: operationId,
     observationScope: input.observationScope,
   });
+  const expiresAt = mcpRequestSha256 === null ? upload.expiresAt : new Date(
+    Date.parse(upload.expiresAt) + (mcpRequestStateLifetimeSeconds - mcpUploadUrlLifetimeSeconds) * 1_000,
+  ).toISOString();
   await withImageUploadSessionScope(input, input.requestDeadline, (executor) =>
     insertImageUploadSessionInExecutor(executor, input, {
       sessionId, mediaAssetId, operationId, replicaId: input.lastModifiedByReplicaId,
-      mimeType, sizeBytes, sha256, expiresAt: upload.expiresAt,
+      mimeType, sizeBytes, sha256, mcpRequestSha256, expiresAt,
     }));
   return { sessionId, upload };
 }
@@ -105,12 +128,18 @@ export async function completeImageUploadSession(
   input: CompleteImageUploadSessionInput,
 ): Promise<CompleteImageUploadSessionResult> {
   const sessionId = parseMediaAssetUploadSessionIdParam(input.sessionId);
+  const completionScope = {
+    userId: input.userId,
+    workspaceId: input.workspaceId,
+    connectionId: input.connectionId,
+    mcpRequestSha256: normalizeMcpRequestSha256(input.mcpRequestSha256),
+  };
   const { requestDeadlineAtMs, requestSignal } = input.requestDeadline;
   const readSession = async () => {
     const ambientDeadlineAtMs = resolveAmbientDatabaseCallDeadline();
     try {
       return await withImageUploadSessionScope(input, input.requestDeadline, (executor) =>
-        readImageUploadSessionInExecutor(executor, input, sessionId));
+        readImageUploadSessionInExecutor(executor, completionScope, sessionId));
     } catch (error) {
       const requestExpired = requestSignal.reason instanceof DirectImageIngestionDeadlineError;
       if (
@@ -130,6 +159,7 @@ export async function completeImageUploadSession(
   };
   const session = await readSession();
   if (session.stored_mime_type !== null && session.stored_size_bytes !== null) {
+    if (completionScope.mcpRequestSha256 !== null) assertImageUploadSessionCanComplete(session);
     return {
       mediaAssetId: session.media_asset_id,
       mimeType: session.stored_mime_type,
@@ -178,7 +208,7 @@ export async function completeImageUploadSession(
     },
     onApply: async (executor, asset) => {
       input.requestDeadline.requestSignal.throwIfAborted();
-      await recordCompletedImageUploadSessionInExecutor(executor, input, sessionId, asset);
+      await recordCompletedImageUploadSessionInExecutor(executor, completionScope, sessionId, asset);
       input.requestDeadline.requestSignal.throwIfAborted();
     },
   }, session.expected_mime_type, input.requestDeadline);
