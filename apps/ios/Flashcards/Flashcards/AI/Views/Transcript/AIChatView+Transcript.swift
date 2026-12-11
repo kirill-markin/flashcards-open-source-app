@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum AIChatTranscriptScrollTarget: Hashable {
     case bottom
@@ -6,12 +7,14 @@ enum AIChatTranscriptScrollTarget: Hashable {
 
 extension AIChatView {
     var chatScrollSurface: some View {
-        ScrollViewReader { proxy in
+        let followUpSuggestions = self.transcriptFollowUpSuggestions
+
+        return ScrollViewReader { proxy in
             ReadableContentLayout(
                 maxWidth: flashcardsReadableContentMaxWidth,
                 horizontalPadding: 0
             ) {
-                self.chatScrollContent
+                self.chatScrollContent(followUpSuggestions: followUpSuggestions)
             }
                 .defaultScrollAnchor(.bottom, for: .initialOffset)
                 .defaultScrollAnchor(.bottom, for: .alignment)
@@ -124,7 +127,8 @@ extension AIChatView {
                         return
                     }
 
-                    guard self.isAutoFollowEnabled, self.isPresentationActive else {
+                    guard self.isAutoFollowEnabled, self.isPresentationActive,
+                          self.hasActiveUserScrollGesture == false else {
                         return
                     }
                     let didAppendTail: Bool = aiChatMessageListUpdateAppendsTail(
@@ -146,7 +150,14 @@ extension AIChatView {
                     )
                 }
                 .onChange(of: self.chatStore.isStreaming) { _, isStreaming in
-                    guard isStreaming == false else {
+                    guard isStreaming == false, self.hasActiveUserScrollGesture == false else {
+                        return
+                    }
+
+                    self.scrollToBottomIfNeeded(proxy: proxy, isAnimated: true)
+                }
+                .onChange(of: followUpSuggestions) { _, suggestions in
+                    guard suggestions.isEmpty == false, self.hasActiveUserScrollGesture == false else {
                         return
                     }
 
@@ -155,9 +166,23 @@ extension AIChatView {
         }
     }
 
-    @ViewBuilder
-    var chatScrollContent: some View {
-        List {
+    private var transcriptFollowUpSuggestions: [AIChatComposerSuggestion] {
+        guard self.frozenTranscriptMessages == nil, self.chatStore.messages.isEmpty == false else {
+            return []
+        }
+
+        return self.chatStore.visibleComposerSuggestions
+    }
+
+    private func chatScrollContent(followUpSuggestions: [AIChatComposerSuggestion]) -> some View {
+        let rowInsets = EdgeInsets(
+            top: 0,
+            leading: self.chatContentHorizontalPadding,
+            bottom: 0,
+            trailing: self.chatContentHorizontalPadding
+        )
+
+        return List {
             Section {
                 let messages = self.frozenTranscriptMessages ?? self.chatStore.messages
                 if messages.isEmpty == false {
@@ -198,15 +223,21 @@ extension AIChatView {
                         ))
                         .macToolbarScrollSurface("chat")
                         .id(message.id)
-                        .listRowInsets(EdgeInsets(
-                            top: 0,
-                            leading: self.chatContentHorizontalPadding,
-                            bottom: 0,
-                            trailing: self.chatContentHorizontalPadding
-                        ))
+                        .listRowInsets(rowInsets)
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
                     }
+                }
+
+                if followUpSuggestions.isEmpty == false {
+                    self.composerSuggestionRow(
+                        suggestions: followUpSuggestions,
+                        followUpTapTargets: self.followUpTapTargets
+                    )
+                        .macToolbarScrollSurface("chat")
+                        .listRowInsets(rowInsets)
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
                 }
 
                 // Keep the transcript section mounted while its dynamic rows mutate.
@@ -238,6 +269,51 @@ extension AIChatView {
         .environment(\.defaultMinListRowHeight, 0)
         .scrollContentBackground(.hidden)
         .modifier(AIChatTranscriptTopEdgeEffect())
+    }
+}
+
+@MainActor
+final class AIChatFollowUpTapTargets {
+    fileprivate let anchors = NSHashTable<UIView>.weakObjects()
+
+    func contains(_ touch: UITouch) -> Bool {
+        guard let hitView = touch.view, let window = touch.window else { return false }
+        return self.anchors.allObjects.contains { anchor in
+            guard anchor.window === window, anchor.bounds.contains(touch.location(in: anchor)) else { return false }
+
+            // Offscreen pills can still have views in the horizontal scroller or the transcript list.
+            var ancestor = anchor.superview
+            while let view = ancestor {
+                guard view.isHidden == false, view.alpha > 0.01 else { return false }
+                if view is UIScrollView {
+                    guard hitView.isDescendant(of: view),
+                          view.bounds.contains(touch.location(in: view)) else { return false }
+                }
+                ancestor = view.superview
+            }
+            return true
+        }
+    }
+}
+
+struct AIChatFollowUpTapAnchor: UIViewRepresentable {
+    let targets: AIChatFollowUpTapTargets
+
+    func makeCoordinator() -> AIChatFollowUpTapTargets {
+        self.targets
+    }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        context.coordinator.anchors.add(view)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {}
+
+    static func dismantleUIView(_ view: UIView, coordinator: AIChatFollowUpTapTargets) {
+        coordinator.anchors.remove(view)
     }
 }
 

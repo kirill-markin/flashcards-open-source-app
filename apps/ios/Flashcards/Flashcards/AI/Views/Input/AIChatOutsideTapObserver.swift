@@ -6,6 +6,7 @@ import UIKit
 /// accessory, while a non-cancelling window tap also reaches controls and empty space in the other column.
 struct AIChatOutsideTapObserver: UIViewRepresentable {
     let isEnabled: Bool
+    let followUpTapTargets: AIChatFollowUpTapTargets
     let onDismiss: () -> Void
 
     func makeUIView(context: Context) -> AIChatOutsideTapView {
@@ -16,6 +17,7 @@ struct AIChatOutsideTapObserver: UIViewRepresentable {
     }
 
     func updateUIView(_ view: AIChatOutsideTapView, context: Context) {
+        view.followUpTapTargets = self.followUpTapTargets
         view.onDismiss = self.onDismiss
         view.outsideTap.isEnabled = self.isEnabled
     }
@@ -27,6 +29,7 @@ struct AIChatOutsideTapObserver: UIViewRepresentable {
 }
 
 final class AIChatOutsideTapView: UIView, UIGestureRecognizerDelegate {
+    weak var followUpTapTargets: AIChatFollowUpTapTargets?
     var onDismiss: (() -> Void)?
     lazy var outsideTap: UITapGestureRecognizer = {
         let tap = UITapGestureRecognizer(target: self, action: #selector(self.dismissComposer))
@@ -51,7 +54,8 @@ final class AIChatOutsideTapView: UIView, UIGestureRecognizerDelegate {
         guard let window = self.window, isActiveKeyboardWindow(window),
               keyboardFirstResponderView(in: window) is AIChatComposerUITextView,
               window.rootViewController.map({ hasCoveringPresentation($0) }) == false,
-              self.bounds.contains(touch.location(in: self)) == false else { return false }
+              self.bounds.contains(touch.location(in: self)) == false,
+              self.followUpTapTargets?.contains(touch) != true else { return false }
         // Section and navigation-bar controls keep the keyboard, as UIKit bars do. Removing this condition opts the bars into dismissal.
         if let view = touch.view, Self.isSectionBarControl(view) { return false }
         // Another text input takes the keyboard over directly; resigning the composer first would hide and reshow it.
