@@ -1520,6 +1520,7 @@ const arCatalog: TranslationCatalog = {
     targetMissing: "لم تعد البطاقة أو المجموعة أو الوسم المحدد موجودًا.",
   },
   tagsScreen: {
+    newBadge: "جديد",
     counts: {
       total: "{{count}} إجمالًا",
     },

@@ -1520,6 +1520,7 @@ const itCatalog: TranslationCatalog = {
     targetMissing: "La carta, il mazzo o il tag selezionato non esiste più.",
   },
   tagsScreen: {
+    newBadge: "Nuovo",
     counts: {
       total: "{{count}} in totale",
     },

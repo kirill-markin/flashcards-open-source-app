@@ -1520,6 +1520,7 @@ const trCatalog: TranslationCatalog = {
     targetMissing: "Seçilen kart, deste veya etiket artık yok.",
   },
   tagsScreen: {
+    newBadge: "Yeni",
     counts: {
       total: "{{count}} toplam",
     },

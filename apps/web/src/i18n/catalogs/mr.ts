@@ -1520,6 +1520,7 @@ const mrCatalog: TranslationCatalog = {
     targetMissing: "निवडलेले कार्ड, डेक किंवा टॅग आता अस्तित्वात नाही.",
   },
   tagsScreen: {
+    newBadge: "नवीन",
     counts: {
       total: "एकूण {{count}}",
     },

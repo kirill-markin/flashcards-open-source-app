@@ -1528,6 +1528,7 @@ const msCatalog: TranslationCatalog = {
     targetMissing: "Kad, dek atau tag yang dipilih tidak lagi wujud.",
   },
   tagsScreen: {
+    newBadge: "Baharu",
     counts: {
       total: "{{count}} keseluruhan",
     },

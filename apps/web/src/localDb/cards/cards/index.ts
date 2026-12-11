@@ -1040,9 +1040,9 @@ export async function updateCardWithOutboxRecord(
   workspaceId: string,
   cardId: string,
   buildWrite: (existingCard: Card) => CardEditWrite,
-): Promise<CardEditWrite> {
+): Promise<CardEditWrite & Readonly<{ previousTags: Card["tags"] }>> {
   return closeDatabaseAfter(async (database) => {
-    let savedWrite: CardEditWrite | undefined;
+    let savedWrite: (CardEditWrite & Readonly<{ previousTags: Card["tags"] }>) | undefined;
     await runReadwrite(database, ["cards", "cardTags", "outbox"], (transaction, continueRequest) => {
       continueRequest(requestStoredCard(transaction.objectStore("cards"), workspaceId, cardId), (storedCard) => {
         const existingCard = readNonDeletedStoredCard(storedCard);
@@ -1055,7 +1055,7 @@ export async function updateCardWithOutboxRecord(
         const status = record.operation.payload.status ?? storedCard.status;
         putCardInTransaction(transaction, workspaceId, card, status, storedCard.canonicalStatus, continueRequest);
         transaction.objectStore("outbox").put(record);
-        savedWrite = write;
+        savedWrite = { ...write, previousTags: existingCard.tags };
       });
       return null;
     });

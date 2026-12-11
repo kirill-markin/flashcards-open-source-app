@@ -1528,6 +1528,7 @@ export const zhHantCatalog = {
     targetMissing: "選取的卡片、牌組或標籤已不存在。",
   },
   tagsScreen: {
+    newBadge: "新",
     counts: {
       total: "共 {{count}} 個標籤",
     },

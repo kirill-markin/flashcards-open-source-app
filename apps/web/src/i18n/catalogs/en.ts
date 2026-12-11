@@ -1519,6 +1519,7 @@ const enCatalog = {
     targetMissing: "The selected card, deck, or tag no longer exists.",
   },
   tagsScreen: {
+    newBadge: "New",
     counts: {
       total: "{{count}} total",
     },

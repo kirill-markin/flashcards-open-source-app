@@ -1520,6 +1520,7 @@ const viCatalog: TranslationCatalog = {
     targetMissing: "Thẻ học, bộ thẻ hoặc thẻ phân loại đã chọn không còn tồn tại.",
   },
   tagsScreen: {
+    newBadge: "Mới",
     counts: {
       total: "Tổng {{count}}",
     },

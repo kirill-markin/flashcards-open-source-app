@@ -1530,6 +1530,7 @@ export const ruCatalog = {
     targetMissing: "Выбранная карточка, колода или тег больше не существует.",
   },
   tagsScreen: {
+    newBadge: "Новый",
     counts: {
       total: "{{count}} всего",
     },

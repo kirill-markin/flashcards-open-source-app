@@ -1520,6 +1520,7 @@ const idCatalog: TranslationCatalog = {
     targetMissing: "Kartu, dek, atau tag yang dipilih sudah tidak ada.",
   },
   tagsScreen: {
+    newBadge: "Baru",
     counts: {
       total: "{{count}} total",
     },

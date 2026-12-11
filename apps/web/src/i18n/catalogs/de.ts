@@ -1520,6 +1520,7 @@ const deCatalog: TranslationCatalog = {
     targetMissing: "Die ausgewählte Karte, der Stapel oder der Tag existiert nicht mehr.",
   },
   tagsScreen: {
+    newBadge: "Neu",
     counts: {
       total: "{{count}} insgesamt",
     },

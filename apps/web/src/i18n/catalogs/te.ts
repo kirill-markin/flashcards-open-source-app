@@ -1520,6 +1520,7 @@ const teCatalog: TranslationCatalog = {
     targetMissing: "ఎంచుకున్న కార్డ్, డెక్ లేదా ట్యాగ్ ఇకపై లేదు.",
   },
   tagsScreen: {
+    newBadge: "కొత్తది",
     counts: {
       total: "మొత్తం {{count}}",
     },

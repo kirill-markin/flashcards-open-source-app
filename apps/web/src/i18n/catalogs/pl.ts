@@ -1530,6 +1530,7 @@ const plCatalog: TranslationCatalog = {
     targetMissing: "Wybrana karta, talia lub tag już nie istnieje.",
   },
   tagsScreen: {
+    newBadge: "Nowy",
     counts: {
       total: "łącznie: {{count}}",
     },

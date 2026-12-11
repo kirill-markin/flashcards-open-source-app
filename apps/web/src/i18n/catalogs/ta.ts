@@ -1520,6 +1520,7 @@ const taCatalog: TranslationCatalog = {
     targetMissing: "தேர்ந்தெடுத்த அட்டை, தொகுப்பு அல்லது குறிச்சொல் இனி இல்லை.",
   },
   tagsScreen: {
+    newBadge: "புதியது",
     counts: {
       total: "மொத்தம் {{count}}",
     },

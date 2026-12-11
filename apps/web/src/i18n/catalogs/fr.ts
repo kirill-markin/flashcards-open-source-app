@@ -1520,6 +1520,7 @@ const frCatalog: TranslationCatalog = {
     targetMissing: "La carte, le paquet ou l’étiquette sélectionnée n’existe plus.",
   },
   tagsScreen: {
+    newBadge: "Nouvelle",
     counts: {
       total: "{{count}} au total",
     },

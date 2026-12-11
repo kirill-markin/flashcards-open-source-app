@@ -1520,6 +1520,7 @@ const elCatalog: TranslationCatalog = {
     targetMissing: "Η επιλεγμένη κάρτα, τράπουλα ή ετικέτα δεν υπάρχει πλέον.",
   },
   tagsScreen: {
+    newBadge: "Νέα",
     counts: {
       total: "{{count}} συνολικά",
     },
