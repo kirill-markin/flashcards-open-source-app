@@ -236,6 +236,7 @@
 				Review/View/ReviewAnswerSupport.swift,
 				Review/View/Content/ReviewContentRegularExpression.swift,
 				Review/View/Content/ReviewMathBlocks.swift,
+				Review/View/Content/ReviewShortPlainText.swift,
 				Review/Scheduling/FsrsScheduler.swift,
 				Review/Scheduling/FsrsTypes.swift,
 				Review/Scheduling/SchedulerSettingsSupport.swift,

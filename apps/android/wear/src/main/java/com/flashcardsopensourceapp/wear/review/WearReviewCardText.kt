@@ -1,15 +1,18 @@
 package com.flashcardsopensourceapp.wear.review
 
 import com.flashcardsopensourceapp.core.ui.content.MathBlock
+import com.flashcardsopensourceapp.core.ui.content.MathBlockExtraction
 import com.flashcardsopensourceapp.core.ui.content.extractMathBlocks
+import com.flashcardsopensourceapp.core.ui.content.hasPlainReviewMarkdownStructure
+import com.flashcardsopensourceapp.core.ui.content.hasShortReviewTextShape
 import com.flashcardsopensourceapp.core.ui.content.isMarkdownFenceClosingLine
 import com.flashcardsopensourceapp.core.ui.content.markdownFenceMarker
 import com.flashcardsopensourceapp.data.local.model.media.parseManagedMediaReference
 
-/** A card side as the watch shows it: plain text, plus whether an image or formula was left out. */
 data class WearReviewCardSideText(
     val text: String,
-    val hasOmittedContent: Boolean
+    val hasOmittedContent: Boolean,
+    val isShortPlain: Boolean
 )
 
 private data class WearPlainText(
@@ -32,17 +35,22 @@ private val inlineCodePlaceholderRegex = Regex(pattern = """\uE002(\d+)\uE003"""
  * on the phone. Formulas are the ones the phone renders, so code, escaped `\$` and prices stay text.
  */
 fun makeWearReviewCardSideText(markdown: String): WearReviewCardSideText {
-    val blocks: List<MathBlock> = extractMathBlocks(markdown = markdown).blocks
-    val formulaFreeMarkdown: String = blocks.joinToString(separator = "") { block ->
+    val extraction: MathBlockExtraction = extractMathBlocks(markdown = markdown)
+    val isShortPlain: Boolean = hasShortReviewTextShape(text = markdown) &&
+        hasPlainReviewMarkdownStructure(markdown = markdown)
+    val formulaFreeMarkdown: String = extraction.blocks.joinToString(separator = "") { block ->
         when (block) {
             is MathBlock.Markdown -> block.markdown
             is MathBlock.Formula -> ""
         }
     }
     val plainText: WearPlainText = makeWearPlainText(markdown = formulaFreeMarkdown)
+    val hasOmittedContent: Boolean = extraction.blocks.any { block -> block is MathBlock.Formula } ||
+        plainText.hasOmittedImage
     return WearReviewCardSideText(
         text = plainText.text.trim(),
-        hasOmittedContent = blocks.any { block -> block is MathBlock.Formula } || plainText.hasOmittedImage
+        hasOmittedContent = hasOmittedContent,
+        isShortPlain = isShortPlain && !hasOmittedContent
     )
 }
 

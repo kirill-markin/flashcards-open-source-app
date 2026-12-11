@@ -77,8 +77,6 @@ struct ReviewManagedMediaReference: Hashable {
 }
 
 private let reviewCardsStringsTableName: String = "ReviewCards"
-private let reviewShortPlainWordLimit: Int = 4
-private let reviewShortPlainVisibleCharacterLimit: Int = 48
 private let reviewContentMarkdownExpressions: [NSRegularExpression] = [
     makeReviewContentRegularExpression(pattern: #"^\s{0,3}#{1,6}\s+\S"#),
     makeReviewContentRegularExpression(pattern: #"^\s{0,3}>\s+\S"#),
@@ -117,24 +115,7 @@ func classifyReviewContentPresentation(text: String) -> ReviewContentPresentatio
         break
     }
 
-    if trimmedText.isEmpty {
-        return .paragraphPlain
-    }
-
-    if trimmedText.contains("\n") || trimmedText.contains("\r") {
-        return .paragraphPlain
-    }
-
-    let wordCount = trimmedText.split(whereSeparator: \.isWhitespace).count
-    if wordCount < 1 || wordCount > reviewShortPlainWordLimit {
-        return .paragraphPlain
-    }
-
-    if trimmedText.count > reviewShortPlainVisibleCharacterLimit {
-        return .paragraphPlain
-    }
-
-    return .shortPlain
+    return fitsReviewShortPlainLayout(trimmedText: trimmedText) ? .shortPlain : .paragraphPlain
 }
 
 func makeReviewMarkdownContent(text: String) -> MarkdownContent {

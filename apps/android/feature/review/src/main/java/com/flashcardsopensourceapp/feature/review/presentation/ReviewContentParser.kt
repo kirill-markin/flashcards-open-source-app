@@ -5,12 +5,14 @@ import com.flashcardsopensourceapp.core.ui.content.MathBlock
 import com.flashcardsopensourceapp.core.ui.content.MathBlockExtraction
 import com.flashcardsopensourceapp.core.ui.content.countInlineMathMarkers
 import com.flashcardsopensourceapp.core.ui.content.extractMathBlocks
+import com.flashcardsopensourceapp.core.ui.content.hasShortReviewTextShape
 import com.flashcardsopensourceapp.core.ui.content.inlineMathMarker
 import com.flashcardsopensourceapp.core.ui.content.inlineMathTag
 import com.flashcardsopensourceapp.core.ui.content.isMarkdownFenceClosingLine
 import com.flashcardsopensourceapp.core.ui.content.markdownFenceMarker
 import com.flashcardsopensourceapp.core.ui.content.markdownHorizontalRuleRegex
 import com.flashcardsopensourceapp.core.ui.content.markdownTableDelimiterRegex
+import com.flashcardsopensourceapp.core.ui.content.parseReviewMarkdownTree
 import com.flashcardsopensourceapp.core.ui.content.removeInlineMathMarkers
 import com.flashcardsopensourceapp.data.local.model.media.ManagedMediaReference
 import com.flashcardsopensourceapp.data.local.model.media.MediaAsset
@@ -19,18 +21,12 @@ import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.ast.ASTNode
 import org.intellij.markdown.flavours.gfm.GFMElementTypes
-import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
-import org.intellij.markdown.parser.CancellationToken
-import org.intellij.markdown.parser.MarkdownParser
 
 /*
  Keep review content presentation heuristics aligned with:
  - apps/web/src/screens/review/components/card/reviewContentPresentation.ts
  - apps/ios/Flashcards/Flashcards/Review/View/Content/ReviewContentPresentation.swift
  */
-
-private const val reviewShortPlainWordLimit: Int = 4
-private const val reviewShortPlainVisibleCharacterLimit: Int = 48
 
 internal val reviewHeadingRegex: Regex = Regex(pattern = """^\s{0,3}(#{1,6})\s+(.+?)\s*$""")
 internal val reviewQuoteRegex: Regex = Regex(pattern = """^\s{0,3}>\s?(.*)$""")
@@ -60,22 +56,11 @@ fun classifyReviewContentPresentation(text: String): ReviewContentPresentationMo
     if (hasStrongRichCue(text = trimmedText) || hasInlineMarkdownFormatting(text = trimmedText)) {
         return ReviewContentPresentationMode.RICH
     }
-    if (trimmedText.isEmpty()) {
-        return ReviewContentPresentationMode.PARAGRAPH_PLAIN
+    return if (hasShortReviewTextShape(text = trimmedText)) {
+        ReviewContentPresentationMode.SHORT_PLAIN
+    } else {
+        ReviewContentPresentationMode.PARAGRAPH_PLAIN
     }
-    if (trimmedText.contains('\n') || trimmedText.contains('\r')) {
-        return ReviewContentPresentationMode.PARAGRAPH_PLAIN
-    }
-
-    val wordCount: Int = trimmedText.split(Regex("""\s+""")).count()
-    if (wordCount < 1 || wordCount > reviewShortPlainWordLimit) {
-        return ReviewContentPresentationMode.PARAGRAPH_PLAIN
-    }
-    if (trimmedText.length > reviewShortPlainVisibleCharacterLimit) {
-        return ReviewContentPresentationMode.PARAGRAPH_PLAIN
-    }
-
-    return ReviewContentPresentationMode.SHORT_PLAIN
 }
 
 internal fun prepareReviewContent(
@@ -248,14 +233,6 @@ private fun hasInlineMarkdownFormatting(text: String): Boolean {
     }
 
     return hasInlineMarkdownFormattingNode(node = parseReviewMarkdownTree(markdown = text))
-}
-
-private fun parseReviewMarkdownTree(markdown: CharSequence): ASTNode {
-    return MarkdownParser(
-        flavour = GFMFlavourDescriptor(),
-        assertionsEnabled = true,
-        cancellationToken = CancellationToken.NonCancellable
-    ).buildMarkdownTreeFromString(markdown)
 }
 
 private fun hasInlineMarkdownFormattingNode(node: ASTNode): Boolean {
