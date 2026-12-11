@@ -62,7 +62,7 @@ const canonicalImageMediaTypeByAlias: Readonly<Record<string, string>> = {
 export const supportedChatFileExtensions = Object.freeze(Object.keys(canonicalFileMediaTypeByExtension));
 export const supportedChatImageMediaTypes = Object.freeze([...new Set(Object.values(canonicalImageMediaTypeByAlias))]);
 
-const strictStandardBase64Pattern = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+const strictStandardBase64Pattern = /^[A-Za-z0-9+/]+={0,2}$/;
 const pdfEndMarker = Buffer.from("%%EOF", "ascii");
 const zipLocalFileHeaderSignature = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
 const zipEndOfCentralDirectorySignature = Buffer.from([0x50, 0x4b, 0x05, 0x06]);
@@ -169,6 +169,7 @@ function decodeStrictStandardBase64(base64Data: string): DecodedAttachmentData {
   if (
     trimmedBase64Data === ""
     || isDataUrlBase64Payload(trimmedBase64Data)
+    || trimmedBase64Data.length % 4 !== 0
     || !strictStandardBase64Pattern.test(trimmedBase64Data)
   ) {
     throwUnsupportedChatAttachmentType();

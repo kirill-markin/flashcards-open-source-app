@@ -1,44 +1,10 @@
-import type { BrowserGuestTrialContext } from "../../../aiUsage/browserGuestTrial/policy";
-import type OpenAI from "openai";
 import {
   createBackendObservationScope,
 } from "../../../observability/sentry";
-import {
-  executeChatToolCall,
-  type ExecutedChatToolCall,
-} from "./tools";
-import type { ChatRunClaimToken } from "../../runs";
-import type {
-  ProductAnalyticsClientReportablePlatform,
-  ProductAnalyticsDeviceType,
-  ProductAnalyticsOsName,
-} from "../../../productAnalytics/catalog";
-import type { UserOpenAIApiKey } from "../../userOpenAIApiKey";
+import type { RunOneToolCall } from "../loop/modelCall";
+import { executeChatToolCall } from "./tools";
 
-export async function runOneToolCall(
-  params: Readonly<{
-    item: OpenAI.Responses.ResponseFunctionToolCall;
-    requestId: string;
-    runId: string;
-    sessionId: string;
-    operationKey: string;
-    browserGuestTrial?: BrowserGuestTrialContext;
-    generatedImageEligible: boolean;
-    keyedSandboxSql: boolean;
-    claimToken: ChatRunClaimToken;
-    userId: string;
-    workspaceId: string;
-    signal: AbortSignal | null;
-    workerDeadlineAtMs: number;
-    generatedImageOperationDeadlineMs: number;
-    clientPlatform: ProductAnalyticsClientReportablePlatform | null;
-    clientOsName: ProductAnalyticsOsName | null;
-    clientDeviceType: ProductAnalyticsDeviceType | null;
-    initiatingAuthIsSignedIn: boolean;
-    userOpenAIApiKey: UserOpenAIApiKey | null;
-    aiConsentId?: string | null;
-  }>,
-): Promise<ExecutedChatToolCall> {
+export const runOneToolCall: RunOneToolCall = async (params) => {
   return executeChatToolCall(
     params.item.name,
     params.item.arguments,
@@ -47,6 +13,7 @@ export async function runOneToolCall(
       sessionId: params.sessionId,
       toolCallId: params.item.call_id,
       operationKey: params.operationKey,
+      runWebSearchTool: params.runWebSearchTool,
       browserGuestTrial: params.browserGuestTrial,
       generatedImageEligible: params.generatedImageEligible,
       keyedSandboxSql: params.keyedSandboxSql,
@@ -70,4 +37,4 @@ export async function runOneToolCall(
       },
     },
   );
-}
+};

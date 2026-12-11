@@ -63,6 +63,12 @@ import { executeViewFileToolCall } from "./viewFileTool";
 import { OPENAI_VIEW_FILE_TOOL, OPENAI_VIEW_FILE_TOOL_WITHOUT_SANDBOX, VIEW_FILE_TOOL_NAME } from "./viewFileToolContract";
 import { isChatSandboxAvailable } from "../../../chatSandbox/availability";
 import {
+  isWebSearchToolName,
+  OPENAI_WEB_SEARCH_TOOLS,
+  unavailableWebSearchTool,
+  type RunWebSearchTool,
+} from "./webSearchTools";
+import {
   loadAiUsageStatus,
   resolveAiUsageTierForFacts,
 } from "../../../aiUsage";
@@ -77,6 +83,7 @@ import {
 
 export type OpenAIToolContext = GeneratedImageToolContext & Readonly<{
   toolCallId: string;
+  runWebSearchTool?: RunWebSearchTool;
   keyedSandboxSql: boolean;
   workerDeadlineAtMs: number;
   clientPlatform: ProductAnalyticsClientReportablePlatform | null;
@@ -514,12 +521,12 @@ const DEFAULT_OPENAI_TOOL_DEPENDENCIES: OpenAIToolDependencies = {
 export function buildOpenAIChatTools(
   generatedImageEligible: boolean,
 ): ReadonlyArray<OpenAI.Responses.FunctionTool> {
-  const fileTools = isChatSandboxAvailable()
-    ? [OPENAI_BASH_TOOL, OPENAI_VIEW_FILE_TOOL]
+  const hostedTools = isChatSandboxAvailable()
+    ? [OPENAI_BASH_TOOL, OPENAI_VIEW_FILE_TOOL, ...OPENAI_WEB_SEARCH_TOOLS]
     : [OPENAI_VIEW_FILE_TOOL_WITHOUT_SANDBOX];
   return generatedImageEligible
-    ? [...OPENAI_CHAT_TOOLS, ...fileTools, OPENAI_GENERATED_IMAGE_TOOL]
-    : [...OPENAI_CHAT_TOOLS, ...fileTools];
+    ? [...OPENAI_CHAT_TOOLS, ...hostedTools, OPENAI_GENERATED_IMAGE_TOOL]
+    : [...OPENAI_CHAT_TOOLS, ...hostedTools];
 }
 
 /**
@@ -1051,6 +1058,12 @@ export async function executeChatToolCallWithDependencies(
 
   if (toolName === VIEW_FILE_TOOL_NAME) {
     return executeViewFileToolCall(rawArguments, context);
+  }
+
+  if (isWebSearchToolName(toolName)) {
+    return context.runWebSearchTool !== undefined && isChatSandboxAvailable()
+      ? context.runWebSearchTool(toolName, rawArguments, context.toolCallId)
+      : unavailableWebSearchTool(toolName);
   }
 
   return requireChatToolRunner(toolName)(rawArguments, context, dependencies);

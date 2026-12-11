@@ -14,6 +14,7 @@ import {
   type StoredOpenAIReplayMessage,
 } from "../replayItems";
 import type { ExecutedChatToolCall } from "../tools/tools";
+import type { RunWebSearchTool } from "../tools/webSearchTools";
 import { buildOpenAISafetyIdentifier } from "../safetyIdentifier";
 import { resolveChatModel } from "../client";
 import {
@@ -103,6 +104,7 @@ export type RunOneToolCall = (params: Readonly<{
   runId: string;
   sessionId: string;
   operationKey: string;
+  runWebSearchTool?: RunWebSearchTool;
   browserGuestTrial?: BrowserGuestTrialContext;
   generatedImageEligible: boolean;
   keyedSandboxSql: boolean;
@@ -124,6 +126,7 @@ type ExecuteToolCallsParams = Readonly<{
   functionCalls: ReadonlyArray<ParsedFunctionToolCall>;
   toolStates: ToolCallStateMap;
   generatedImageOperationCount: number;
+  runWebSearchTool?: RunWebSearchTool;
   requestId: string;
   runId: string;
   sessionId: string;
@@ -438,6 +441,7 @@ export async function executeToolCalls(
         runId: params.runId,
         sessionId: params.sessionId,
         operationKey,
+        runWebSearchTool: params.runWebSearchTool,
         browserGuestTrial: params.browserGuestTrial,
         generatedImageEligible: params.generatedImageEligible,
         keyedSandboxSql: params.keyedSandboxSql,

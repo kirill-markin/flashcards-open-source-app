@@ -47,14 +47,19 @@ export function buildChatFileUploadS3Key(userId: string, uploadId: string): stri
 }
 
 /** The client's default retry policy retries transient S3 failures before this throws. */
-export async function putChatFileObject(s3Key: string, bytes: Buffer, mediaType: string): Promise<void> {
+export async function putChatFileObject(
+  s3Key: string,
+  bytes: Buffer,
+  mediaType: string,
+  abortSignal?: AbortSignal,
+): Promise<void> {
   try {
     await getMediaAssetsS3Client().send(new PutObjectCommand({
       Bucket: getMediaAssetsStorageConfig().bucketName,
       Key: s3Key,
       Body: bytes,
       ContentType: mediaType,
-    }));
+    }), { abortSignal });
   } catch (error) {
     throw new ChatFileStorageError("put", s3Key, error);
   }
