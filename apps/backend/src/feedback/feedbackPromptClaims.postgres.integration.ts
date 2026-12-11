@@ -3,10 +3,10 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { setTimeout } from "node:timers/promises";
 import pg from "pg";
-import { queryWithUserScope } from "../database";
+import { queryWithUserScope, runDatabaseOperationsWithDeadline } from "../database";
 import { withPostgresIntegrationFixture } from "../testSupport/postgresIntegration";
 import { recordFeedbackPromptEventForUser, storeFeedbackSubmissionForUser } from "./store";
-import type { FeedbackPromptEventInput } from "./types";
+import type { FeedbackPromptEventInput, FeedbackSubmissionInput } from "./types";
 
 function makeEvent(
   installationId: string | null,
@@ -22,6 +22,21 @@ function makeEvent(
     timezone: null,
     eventType: "automatic_prompt_claimed",
     createdAtClient: new Date().toISOString(),
+  };
+}
+
+function makeReply(): FeedbackSubmissionInput {
+  return {
+    feedbackSubmissionId: randomUUID(),
+    workspaceId: null,
+    installationId: null,
+    platform: "web",
+    appVersion: null,
+    locale: null,
+    timezone: null,
+    createdAtClient: new Date().toISOString(),
+    trigger: "automatic",
+    message: "Feedback on the prompt",
   };
 }
 
@@ -148,18 +163,51 @@ test("private feedback claims serialize installations and stay out of account tr
   }
 });
 
-async function waitForBlockedQuery(owner: pg.Pool, queryPrefix: string): Promise<void> {
+test("feedback claims, showings and replies can proceed while a review insert holds the account foreign-key lock", async () => {
+  await withPostgresIntegrationFixture(async ({ ownerPool, userId, workspaceId, cardId, replicaId }) => {
+    const review = await ownerPool.connect();
+    try {
+      await review.query("BEGIN");
+      const eventId = randomUUID();
+      await review.query(
+        `INSERT INTO content.review_events (
+           review_event_id, workspace_id, card_id, replica_id, client_event_id, rating,
+           reviewed_at_client, reviewed_by_user_id
+         ) VALUES ($1::uuid, $2, $3, $4, $1::uuid::text, 2, now(), $5)`,
+        [eventId, workspaceId, cardId, replicaId, userId],
+      );
+
+      const claim = makeEvent(null, "web");
+      await runDatabaseOperationsWithDeadline(Date.now() + 3_000, async () => {
+        assert.equal((await recordFeedbackPromptEventForUser(userId, claim)).automaticPromptClaimGranted, true);
+        const shown = await recordFeedbackPromptEventForUser(userId, { ...claim, eventType: "automatic_prompt_shown" });
+        assert.ok(shown.lastAutomaticPromptShownAt);
+        const submitted = await storeFeedbackSubmissionForUser(userId, null, makeReply());
+        assert.equal(submitted.emailNotificationRequired, true);
+      });
+    } finally {
+      try {
+        await review.query("ROLLBACK");
+      } finally {
+        review.release();
+      }
+    }
+  });
+});
+
+async function waitForBlockedAccountLock(owner: pg.Pool, blockerPid: number): Promise<number> {
   const deadline = Date.now() + 3_000;
   do {
-    const { rows } = await owner.query(
+    const { rows } = await owner.query<{ pid: number }>(
       `SELECT pid FROM pg_stat_activity
-       WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE $1`,
-      [`${queryPrefix}%`],
+       WHERE datname = current_database() AND query LIKE 'SELECT user_id FROM org.user_settings%'
+         AND $1 = ANY(pg_blocking_pids(pid))`,
+      [blockerPid],
     );
-    if (rows.length > 0) return;
+    if (rows[0] !== undefined) return rows[0].pid;
     await setTimeout(20);
   } while (Date.now() < deadline);
-  throw new Error(`Timed out observing the blocked feedback query: ${queryPrefix}`);
+  throw new Error(`Timed out waiting for a feedback account lock blocked by PostgreSQL PID ${blockerPid}.`);
 }
 
 test("a reply started while a showing is waiting for the account lock follows the showing", async () => {
@@ -170,32 +218,37 @@ test("a reply started while a showing is waiting for the account lock follows th
     const operations: Array<Promise<object>> = [];
     try {
       await owner.query("BEGIN");
-      await owner.query("SELECT user_id FROM org.user_settings WHERE user_id = $1 FOR UPDATE", [userId]);
+      const { rows: [{ pid: ownerPid }] } = await owner.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+      await owner.query("SELECT user_id FROM org.user_settings WHERE user_id = $1 FOR NO KEY UPDATE", [userId]);
+
       const showing = recordFeedbackPromptEventForUser(userId, { ...claim, eventType: "automatic_prompt_shown" });
       operations.push(showing);
-      await waitForBlockedQuery(ownerPool, "SELECT user_id FROM org.user_settings");
-      const reply = storeFeedbackSubmissionForUser(userId, null, {
-        feedbackSubmissionId: randomUUID(),
-        workspaceId: null,
-        installationId: null,
-        platform: "web",
-        appVersion: null,
-        locale: null,
-        timezone: null,
-        createdAtClient: new Date().toISOString(),
-        trigger: "automatic",
-        message: "Feedback on the prompt",
-      });
+      const showingPid = await Promise.race([
+        waitForBlockedAccountLock(ownerPool, ownerPid),
+        showing.then(() => null),
+      ]);
+      assert.ok(showingPid, "The showing must wait for the account lock.");
+
+      const reply = storeFeedbackSubmissionForUser(userId, null, makeReply());
       operations.push(reply);
-      await waitForBlockedQuery(ownerPool, "INSERT INTO support.feedback_submissions");
+      const replyPid = await Promise.race([
+        waitForBlockedAccountLock(ownerPool, showingPid),
+        reply.then(() => null),
+      ]);
+      assert.ok(replyPid, "The reply must wait behind the showing on the account lock.");
+
       await owner.query("COMMIT");
       const [confirmed, submitted] = await Promise.all([showing, reply]);
       assert.ok(confirmed.lastAutomaticPromptShownAt);
+      assert.equal(confirmed.lastFeedbackSubmittedAt, null);
       assert.ok(confirmed.lastAutomaticPromptShownAt <= submitted.createdAtServer);
     } finally {
-      await owner.query("ROLLBACK");
-      owner.release();
-      await Promise.allSettled(operations);
+      try {
+        await owner.query("ROLLBACK");
+      } finally {
+        owner.release();
+        await Promise.allSettled(operations);
+      }
     }
   });
 });

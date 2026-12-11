@@ -261,13 +261,18 @@ export async function loadFeedbackStateForUser(userId: string): Promise<Feedback
   });
 }
 
+async function lockFeedbackAccount(executor: DatabaseExecutor, userId: string): Promise<void> {
+  // Serialize feedback writes while allowing foreign-key checks from review inserts.
+  await executor.query("SELECT user_id FROM org.user_settings WHERE user_id = $1 FOR NO KEY UPDATE", [userId]);
+}
+
 export async function recordFeedbackPromptEventForUser(
   userId: string,
   input: FeedbackPromptEventInput,
 ): Promise<FeedbackState> {
   return transactionWithUserScope({ userId }, async (executor) => {
     if (input.eventType !== "automatic_prompt_dismissed") {
-      await executor.query("SELECT user_id FROM org.user_settings WHERE user_id = $1 FOR UPDATE", [userId]);
+      await lockFeedbackAccount(executor, userId);
     }
 
     if (input.eventType === "automatic_prompt_claim_cancelled") {
@@ -402,6 +407,7 @@ export async function storeFeedbackSubmissionForUser(
 
     const countryLookup = getDirectRequestCountryLookup();
     const country = countryLookup === null ? null : await countryLookup();
+    await lockFeedbackAccount(executor, userId);
     const insertResult = await executor.query<StoredFeedbackSubmissionRow>(
       [
         "INSERT INTO support.feedback_submissions (",
