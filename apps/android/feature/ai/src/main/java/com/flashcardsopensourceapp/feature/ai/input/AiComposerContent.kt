@@ -67,6 +67,7 @@ import com.flashcardsopensourceapp.core.ui.bidiWrap
 import com.flashcardsopensourceapp.core.ui.content.MarkdownPreviewText
 import com.flashcardsopensourceapp.core.ui.currentResourceLocale
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatAttachment
+import com.flashcardsopensourceapp.data.local.model.ai.AiChatComposerSuggestion
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatDictationState
 import com.flashcardsopensourceapp.feature.ai.AiUiState
 import com.flashcardsopensourceapp.feature.ai.R
@@ -92,7 +93,7 @@ internal fun AiComposer(
     onViewPremium: (() -> Unit)?,
     onDraftMessageChange: (String) -> Unit,
     onComposerFocusApplied: (Long) -> Unit,
-    onApplyComposerSuggestion: (com.flashcardsopensourceapp.data.local.model.ai.AiChatComposerSuggestion) -> Unit,
+    onApplyComposerSuggestion: (AiChatComposerSuggestion) -> Unit,
     onSendMessage: () -> Unit,
     onCancelStreaming: () -> Unit,
     onRemovePendingAttachment: (String) -> Unit,
@@ -258,30 +259,11 @@ internal fun AiComposer(
                 }
             }
 
-            if (uiState.composerSuggestions.isNotEmpty()) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(state = rememberScrollState())
-                        .testTag(tag = aiComposerSuggestionRowTag)
-                ) {
-                    uiState.composerSuggestions.forEachIndexed { index, suggestion ->
-                        AssistChip(
-                            onClick = {
-                                onApplyComposerSuggestion(suggestion)
-                            },
-                            label = {
-                                Text(
-                                    text = suggestion.text,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            modifier = Modifier.testTag(tag = "$aiComposerSuggestionPrefixTag$index")
-                        )
-                    }
-                }
+            if (uiState.messages.isEmpty() && uiState.composerSuggestions.isNotEmpty()) {
+                AiComposerSuggestionRow(
+                    suggestions = uiState.composerSuggestions,
+                    onApplySuggestion = onApplyComposerSuggestion
+                )
             }
 
             uiState.repairStatus?.let { status ->
@@ -447,6 +429,34 @@ internal fun AiComposer(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun AiComposerSuggestionRow(
+    suggestions: List<AiChatComposerSuggestion>,
+    onApplySuggestion: (AiChatComposerSuggestion) -> Unit
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(state = rememberScrollState())
+            .testTag(tag = aiComposerSuggestionRowTag)
+    ) {
+        suggestions.forEachIndexed { index, suggestion ->
+            AssistChip(
+                onClick = { onApplySuggestion(suggestion) },
+                label = {
+                    Text(
+                        text = suggestion.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                modifier = Modifier.testTag(tag = "$aiComposerSuggestionPrefixTag$index")
+            )
         }
     }
 }

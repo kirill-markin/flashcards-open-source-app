@@ -230,6 +230,7 @@ internal class AiChatRuntime(
         if (canApplyAiComposerSuggestion(state = runtimeStateMutable.value).not()) {
             return
         }
+        val composerFocusRequestVersion = context.nextComposerFocusRequestVersion()
         runtimeStateMutable.update { state ->
             val separator = if (state.draftMessage.isBlank() || state.draftMessage.endsWith(" ")) {
                 ""
@@ -238,6 +239,7 @@ internal class AiChatRuntime(
             }
             state.copy(
                 draftMessage = state.draftMessage + separator + suggestion.text,
+                pendingComposerFocusRequestVersion = composerFocusRequestVersion,
                 activeAlert = null,
                 errorMessage = ""
             )
