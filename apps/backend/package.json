@@ -31,6 +31,7 @@
     "aws-jwt-verify": "^5.2.1",
     "fflate": "^0.8.4",
     "google-auth-library": "11.4.0",
+    "guarded-fetch": "0.2.0",
     "hono": "^4.13.24",
     "just-bash": "3.6.2",
     "mammoth": "^1.13.1",
