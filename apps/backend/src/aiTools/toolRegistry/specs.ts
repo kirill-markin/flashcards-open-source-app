@@ -21,6 +21,7 @@ import {
   USAGE_LIMITS_TOOL_NAME,
 } from "../toolContract/usageToolContract";
 import {
+  APP_HELP_GUIDE_TOPIC,
   buildWorkspaceReviewUrl,
   CARD_IMAGES_GUIDE_TOPIC,
   GUIDE_BODIES,
@@ -69,7 +70,7 @@ const LIST_WORKSPACES_TOOL_DESCRIPTION =
  * `apps/backend/src/aiTools/toolContract/sqlToolContract.ts`.
  */
 const GET_GUIDE_TOOL_DESCRIPTION =
-  `Guide topics: study (studying, nothing due), card_authoring (card rules, formatting, links), ${CARD_IMAGES_GUIDE_TOPIC} (${GUIDE_TOPIC_DESCRIPTIONS[CARD_IMAGES_GUIDE_TOPIC]}), bulk_authoring (bulk writes), review_flow (grading), sql_dialect (syntax, limits), ${PRODUCT_CAPABILITIES_GUIDE_TOPIC} (${GUIDE_TOPIC_DESCRIPTIONS[PRODUCT_CAPABILITIES_GUIDE_TOPIC]}).`;
+  `Guide topics: study (studying, nothing due), card_authoring (card rules, formatting, links), ${CARD_IMAGES_GUIDE_TOPIC} (${GUIDE_TOPIC_DESCRIPTIONS[CARD_IMAGES_GUIDE_TOPIC]}), bulk_authoring (bulk writes), review_flow (grading), sql_dialect (syntax, limits), ${PRODUCT_CAPABILITIES_GUIDE_TOPIC} (${GUIDE_TOPIC_DESCRIPTIONS[PRODUCT_CAPABILITIES_GUIDE_TOPIC]}), ${APP_HELP_GUIDE_TOPIC} (${GUIDE_TOPIC_DESCRIPTIONS[APP_HELP_GUIDE_TOPIC]}).`;
 
 /**
  * Pins the registry's strictness policy where a spec is declared. A plain `z.object` strips an
