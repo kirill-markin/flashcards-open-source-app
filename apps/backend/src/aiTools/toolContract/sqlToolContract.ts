@@ -597,7 +597,7 @@ const PRODUCT_CAPABILITIES_GUIDE = [
   "On the web, the chat attachment picker converts HEIC and HEIF images to JPEG before upload.",
   "For unsupported PowerPoint slides (.ppt or .pptx), tell the user to export the slides as a PDF and attach the PDF to Nibomo chat.",
   `If custom MCP connectors are available in ChatGPT or another assistant, add https://mcp.nibomo.com/mcp as a custom connector for hosted Nibomo. When prompted, sign in to Nibomo and authorize access in the browser. Link to the official setup guide at ${NIBOMO_MCP_SETUP_URL}.`,
-  `For scripts, GET https://api.nibomo.com/v1/ for Agent REST API discovery. Request and verify a one-time email code to obtain a long-lived Nibomo API key. Link to the official authentication steps at ${NIBOMO_API_REFERENCE_URL}#authentication-bootstrap and keep codes and keys out of chat.`,
+  `For scripts, GET https://api.nibomo.com/v1/ for Agent REST API discovery. Request and verify a one-time email code to obtain a long-lived Nibomo API key. Link to the official authentication steps at ${NIBOMO_API_REFERENCE_URL}#authentication-bootstrap and keep the API key out of chat.`,
   "To hear card text on iPhone, iPad, Mac, Android or web, open Review and tap or click the speaker on the card side you want to hear. Reveal the answer first to hear the back. Playback depends on the voices available on the device or browser.",
   "For requests to hear card text in Nibomo AI chat or receive an audio file, point to the Review speaker for playback.",
 ].join("\n");
