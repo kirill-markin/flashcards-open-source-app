@@ -169,6 +169,7 @@ export const SQL_EXECUTE_TOOL_PROMPT_EXAMPLE_LINES = Object.freeze([
 ]);
 
 const NIBOMO_MCP_SETUP_URL = "https://nibomo.com/docs/mcp-connector/";
+const NIBOMO_API_REFERENCE_URL = "https://nibomo.com/docs/api/";
 
 /**
  * Shared dialect description fragment. `SQL_DIALECT_GUIDE` is its only
@@ -182,7 +183,7 @@ const SQL_DIALECT_DESCRIPTION_LINES = Object.freeze([
   CARD_AUTHORING_CONTRACT,
   "Cards, decks, review_events, and workspace are already scoped to the selected workspace.",
   "Use one JSON object: {\"sql\": \"...\"}.",
-  `Public docs: ${NIBOMO_MCP_SETUP_URL} and https://nibomo.com/docs/api/.`,
+  `Public docs: ${NIBOMO_MCP_SETUP_URL} and ${NIBOMO_API_REFERENCE_URL}.`,
   "Published resources: workspace, cards, decks, review_events.",
   "Resource semantics: cards have no deck_id column and no deck membership.",
   "A deck is a saved tag filter whose tags column defines the filter, so the only association between a card and a deck is matching tags.",
@@ -596,6 +597,7 @@ const PRODUCT_CAPABILITIES_GUIDE = [
   "On the web, the chat attachment picker converts HEIC and HEIF images to JPEG before upload.",
   "For unsupported PowerPoint slides (.ppt or .pptx), tell the user to export the slides as a PDF and attach the PDF to Nibomo chat.",
   `If custom MCP connectors are available in ChatGPT or another assistant, add https://mcp.nibomo.com/mcp as a custom connector for hosted Nibomo. When prompted, sign in to Nibomo and authorize access in the browser. Link to the official setup guide at ${NIBOMO_MCP_SETUP_URL}.`,
+  `For scripts, GET https://api.nibomo.com/v1/ for Agent REST API discovery. Request and verify a one-time email code to obtain a long-lived Nibomo API key. Link to the official authentication steps at ${NIBOMO_API_REFERENCE_URL}#authentication-bootstrap and keep the API key out of chat.`,
   "To hear card text on iPhone, iPad, Mac, Android or web, open Review and tap or click the speaker on the card side you want to hear. Reveal the answer first to hear the back. Playback depends on the voices available on the device or browser.",
   "For requests to hear card text in Nibomo AI chat or receive an audio file, point to the Review speaker for playback.",
 ].join("\n");
@@ -650,7 +652,7 @@ export const GUIDE_TOPIC_DESCRIPTIONS: Readonly<Record<GuideTopic, string>> = Ob
   bulk_authoring: "splitting and verifying a large write job",
   review_flow: "the review and rating loop",
   [CARD_IMAGES_GUIDE_TOPIC]: "uploading images and using them on cards",
-  [PRODUCT_CAPABILITIES_GUIDE_TOPIC]: "attachment support, card audio and MCP setup",
+  [PRODUCT_CAPABILITIES_GUIDE_TOPIC]: "attachment support, card audio, MCP setup and Agent API keys",
   [APP_HELP_GUIDE_TOPIC]: "Nibomo navigation, settings and manual progress resets",
 });
 

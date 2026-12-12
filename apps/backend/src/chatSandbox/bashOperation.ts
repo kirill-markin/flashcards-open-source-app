@@ -12,6 +12,7 @@ import {
   type ChatSandboxBashResponse,
 } from "./contract";
 import { createMagickCommand } from "./magick/command";
+import { createPdfRenderCommand } from "./pdfRenderCommand";
 import { PresignedObjectReader, PresignedReadOnlyFs, type PresignedFile } from "./presignedFs";
 import { sha256Hex, uploadToWriteSlots, type SlotFile } from "./slotUploads";
 import { ChatSandboxMediaBridgeClient } from "./mediaBridge/sandboxClient";
@@ -296,6 +297,7 @@ export async function runChatSandboxBash(request: ChatSandboxBashRequest): Promi
     customCommands: [
       ...countFailures([...sqlBridge.createCommands(decodeBytesToUtf8), ...mediaBridge.createCommands(), ankiImport], bridgeFailures),
       createMagickCommand(),
+      createPdfRenderCommand(runTrustedAsync),
       createZstdCommand(),
     ],
     executionLimitProfile: "hardened",
