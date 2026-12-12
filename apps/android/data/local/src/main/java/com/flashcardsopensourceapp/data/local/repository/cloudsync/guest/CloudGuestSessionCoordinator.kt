@@ -42,6 +42,7 @@ import kotlinx.coroutines.withContext
 internal data class CloudIdentityReconciliationResult(
     val cloudSettings: CloudSettings,
     val restoredGuestSession: StoredGuestAiSession?,
+    val isGuestSignInPending: Boolean,
     val guestRestoreRequiresSync: Boolean,
     val didRunSync: Boolean
 )
@@ -298,6 +299,7 @@ class CloudGuestSessionCoordinator(
             return CloudIdentityReconciliationResult(
                 cloudSettings = preferencesStore.currentCloudSettings(),
                 restoredGuestSession = null,
+                isGuestSignInPending = true,
                 guestRestoreRequiresSync = false,
                 didRunSync = false
             )
@@ -328,6 +330,7 @@ class CloudGuestSessionCoordinator(
                 return CloudIdentityReconciliationResult(
                     cloudSettings = preferencesStore.currentCloudSettings(),
                     restoredGuestSession = null,
+                    isGuestSignInPending = false,
                     guestRestoreRequiresSync = false,
                     didRunSync = false
                 )
@@ -341,6 +344,7 @@ class CloudGuestSessionCoordinator(
                 return CloudIdentityReconciliationResult(
                     cloudSettings = preferencesStore.currentCloudSettings(),
                     restoredGuestSession = null,
+                    isGuestSignInPending = awaitingSignIn,
                     guestRestoreRequiresSync = false,
                     didRunSync = false
                 )
@@ -387,6 +391,7 @@ class CloudGuestSessionCoordinator(
             return CloudIdentityReconciliationResult(
                 cloudSettings = preferencesStore.currentCloudSettings(),
                 restoredGuestSession = null,
+                isGuestSignInPending = false,
                 guestRestoreRequiresSync = false,
                 didRunSync = false
             )
@@ -403,6 +408,7 @@ class CloudGuestSessionCoordinator(
                     CloudIdentityReconciliationResult(
                         cloudSettings = preferencesStore.currentCloudSettings(),
                         restoredGuestSession = null,
+                        isGuestSignInPending = false,
                         guestRestoreRequiresSync = false,
                         didRunSync = false
                     )
@@ -411,6 +417,7 @@ class CloudGuestSessionCoordinator(
                     CloudIdentityReconciliationResult(
                         cloudSettings = reconciledCloudSettings,
                         restoredGuestSession = null,
+                        isGuestSignInPending = false,
                         guestRestoreRequiresSync = false,
                         didRunSync = false
                     )
@@ -427,6 +434,7 @@ class CloudGuestSessionCoordinator(
                     CloudIdentityReconciliationResult(
                         cloudSettings = preferencesStore.currentCloudSettings(),
                         restoredGuestSession = null,
+                        isGuestSignInPending = false,
                         guestRestoreRequiresSync = false,
                         didRunSync = false
                     )
@@ -436,6 +444,7 @@ class CloudGuestSessionCoordinator(
                     CloudIdentityReconciliationResult(
                         cloudSettings = preferencesStore.currentCloudSettings(),
                         restoredGuestSession = storedGuestSession,
+                        isGuestSignInPending = false,
                         guestRestoreRequiresSync = shouldSync,
                         didRunSync = false
                     )
@@ -446,6 +455,7 @@ class CloudGuestSessionCoordinator(
                 CloudIdentityReconciliationResult(
                     cloudSettings = reconciledCloudSettings,
                     restoredGuestSession = null,
+                    isGuestSignInPending = false,
                     guestRestoreRequiresSync = false,
                     didRunSync = false
                 )
@@ -554,6 +564,7 @@ class CloudGuestSessionCoordinator(
         return CloudIdentityReconciliationResult(
             cloudSettings = preferencesStore.currentCloudSettings(),
             restoredGuestSession = null,
+            isGuestSignInPending = false,
             guestRestoreRequiresSync = false,
             didRunSync = false
         )

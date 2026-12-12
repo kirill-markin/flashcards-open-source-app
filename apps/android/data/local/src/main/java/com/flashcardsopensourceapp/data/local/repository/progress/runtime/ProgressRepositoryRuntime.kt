@@ -16,13 +16,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-internal enum class ProgressRefreshReason {
-    MISSING_SERVER_BASE,
-    LOCAL_CONTEXT_CHANGED,
-    SYNC_COMPLETED_WITH_REVIEW_HISTORY_CHANGE,
-    MANUAL
-}
-
 internal data class ProgressObservationVersions(
     val appVersion: String?,
     val clientVersion: String?,
@@ -364,12 +357,14 @@ private fun progressFieldValue(
     return fields.firstOrNull { field -> field.first == fieldName }?.second
 }
 
-internal fun createProgressRemoteRefreshSyncMode(
-    refreshReason: ProgressRefreshReason
-): ProgressRemoteRefreshSyncMode {
-    return if (refreshReason == ProgressRefreshReason.SYNC_COMPLETED_WITH_REVIEW_HISTORY_CHANGE) {
-        ProgressRemoteRefreshSyncMode.SKIP_SYNC
-    } else {
+internal fun <ScopeKey> createProgressInvalidationSyncMode(
+    currentScopeKey: ScopeKey,
+    publishedScopeKey: ScopeKey?,
+    hasServerBase: Boolean
+): ProgressRemoteRefreshSyncMode? {
+    return if (hasServerBase.not() || (publishedScopeKey != null && publishedScopeKey != currentScopeKey)) {
         ProgressRemoteRefreshSyncMode.SYNC_BEFORE_REMOTE_LOAD
+    } else {
+        null
     }
 }

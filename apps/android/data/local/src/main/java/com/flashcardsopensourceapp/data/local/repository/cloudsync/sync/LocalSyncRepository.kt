@@ -14,6 +14,7 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryRequiredException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
+import com.flashcardsopensourceapp.data.local.model.cloud.GuestSignInPendingException
 import com.flashcardsopensourceapp.data.local.model.media.ReviewMediaAssetFile
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
 import com.flashcardsopensourceapp.data.local.model.sync.SyncStatus
@@ -162,7 +163,12 @@ class LocalSyncRepository(
                 throw error
             }
             if (cloudSettings.cloudState == CloudAccountState.GUEST && reconciliation.restoredGuestSession == null) {
-                val error = IllegalStateException("Finish the pending account sign-in before syncing this workspace.")
+                val message = "Finish the pending account sign-in before syncing this workspace."
+                val error = if (reconciliation.isGuestSignInPending) {
+                    GuestSignInPendingException(message)
+                } else {
+                    IllegalStateException(message)
+                }
                 emitAutoSyncFailure(autoSyncRequest, error)
                 throw error
             }
