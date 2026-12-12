@@ -3,6 +3,7 @@ package com.flashcardsopensourceapp.data.local.repository.progress.orchestration
 import com.flashcardsopensourceapp.core.observability.AppObservability
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceEntity
+import com.flashcardsopensourceapp.data.local.model.cloud.GuestSignInPendingException
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressReviewScheduleSnapshot
 import com.flashcardsopensourceapp.data.local.repository.CloudAccountRepository
 import com.flashcardsopensourceapp.data.local.repository.SyncRepository
@@ -16,9 +17,8 @@ import com.flashcardsopensourceapp.data.local.repository.progress.inputs.hasPend
 import com.flashcardsopensourceapp.data.local.repository.progress.runtime.ProgressBackgroundLauncher
 import com.flashcardsopensourceapp.data.local.repository.progress.runtime.ProgressObservationVersions
 import com.flashcardsopensourceapp.data.local.repository.progress.runtime.ProgressRefreshCoordinator
-import com.flashcardsopensourceapp.data.local.repository.progress.runtime.ProgressRefreshReason
 import com.flashcardsopensourceapp.data.local.repository.progress.runtime.ProgressRemoteRefreshSyncMode
-import com.flashcardsopensourceapp.data.local.repository.progress.runtime.createProgressRemoteRefreshSyncMode
+import com.flashcardsopensourceapp.data.local.repository.progress.runtime.createProgressInvalidationSyncMode
 import com.flashcardsopensourceapp.data.local.repository.progress.runtime.logProgressRefreshWarning
 import com.flashcardsopensourceapp.data.local.repository.progress.runtime.logProgressRemoteLoadFailure
 import com.flashcardsopensourceapp.data.local.repository.progress.runtime.logProgressSyncBeforeRemoteLoadFailure
@@ -128,7 +128,7 @@ internal class ProgressReviewScheduleOrchestration(
         ) {
             refreshFromStoreState(
                 storeState = currentStoreState,
-                refreshReason = ProgressRefreshReason.SYNC_COMPLETED_WITH_REVIEW_HISTORY_CHANGE
+                requestedSyncMode = ProgressRemoteRefreshSyncMode.SKIP_SYNC
             )
         }
     }
@@ -136,27 +136,20 @@ internal class ProgressReviewScheduleOrchestration(
     suspend fun refreshIfInvalidated() {
         val storeState = currentStoreState() ?: return
         val snapshot = storeState.snapshot
-        val existingSnapshot = snapshotMutable.value
-        val refreshReason = when {
-            supportsServerRefresh(cloudState = storeState.cloudState).not() -> null
-            existingSnapshot == null -> {
-                if (snapshot.serverBase == null) {
-                    ProgressRefreshReason.MISSING_SERVER_BASE
-                } else {
-                    null
-                }
-            }
-            existingSnapshot.scopeKey != storeState.scopeKey -> ProgressRefreshReason.LOCAL_CONTEXT_CHANGED
-            snapshot.serverBase == null -> ProgressRefreshReason.MISSING_SERVER_BASE
-            else -> null
-        }
+        val publishedScopeKey = snapshotMutable.value?.scopeKey
         publishSnapshotIfChanged(snapshot = snapshot)
-        val resolvedRefreshReason = refreshReason ?: return
+        if (supportsServerRefresh(cloudState = storeState.cloudState).not()) {
+            return
+        }
 
-        refreshFromStoreState(
-            storeState = storeState,
-            refreshReason = resolvedRefreshReason
-        )
+        val syncMode = refreshCoordinator.deferredGuestSignInSyncMode(
+            scopeKey = serializeProgressReviewScheduleScopeKey(scopeKey = storeState.scopeKey)
+        ) ?: createProgressInvalidationSyncMode(
+            currentScopeKey = storeState.scopeKey,
+            publishedScopeKey = publishedScopeKey,
+            hasServerBase = snapshot.serverBase != null
+        ) ?: return
+        refreshFromStoreState(storeState = storeState, requestedSyncMode = syncMode)
     }
 
     suspend fun refreshManually() {
@@ -168,20 +161,20 @@ internal class ProgressReviewScheduleOrchestration(
 
         refreshFromStoreState(
             storeState = storeState,
-            refreshReason = ProgressRefreshReason.MANUAL
+            requestedSyncMode = ProgressRemoteRefreshSyncMode.SYNC_BEFORE_REMOTE_LOAD
         )
     }
 
     private suspend fun refreshFromStoreState(
         storeState: ProgressReviewScheduleStoreState,
-        refreshReason: ProgressRefreshReason
+        requestedSyncMode: ProgressRemoteRefreshSyncMode
     ) {
         if (supportsServerRefresh(cloudState = storeState.cloudState).not()) {
             return
         }
 
         val serializedScopeKey = serializeProgressReviewScheduleScopeKey(scopeKey = storeState.scopeKey)
-        var syncMode = createProgressRemoteRefreshSyncMode(refreshReason = refreshReason)
+        var syncMode = requestedSyncMode
         if (
             refreshCoordinator.beginRefresh(
                 scopeKey = serializedScopeKey,
@@ -193,20 +186,16 @@ internal class ProgressReviewScheduleOrchestration(
 
         var refreshStoreState = storeState
         while (true) {
-            try {
+            val queuedSyncMode = refreshCoordinator.runRefreshIteration(
+                scopeKey = serializedScopeKey,
+                isCurrentScope = { currentStoreState()?.scopeKey == storeState.scopeKey }
+            ) {
                 performRefresh(
                     refreshStoreState = refreshStoreState,
-                    initialStoreState = storeState,
-                    syncMode = syncMode
+                    syncMode = syncMode,
+                    serializedScopeKey = serializedScopeKey
                 )
-            } catch (error: Throwable) {
-                refreshCoordinator.endRefresh(scopeKey = serializedScopeKey)
-                throw error
-            }
-
-            val queuedSyncMode = refreshCoordinator.completeRefreshIteration(
-                scopeKey = serializedScopeKey
-            ) ?: return
+            } ?: return
             val latestStoreState = currentStoreState()
             if (latestStoreState == null) {
                 refreshCoordinator.endRefresh(scopeKey = serializedScopeKey)
@@ -227,13 +216,15 @@ internal class ProgressReviewScheduleOrchestration(
 
     private suspend fun performRefresh(
         refreshStoreState: ProgressReviewScheduleStoreState,
-        initialStoreState: ProgressReviewScheduleStoreState,
-        syncMode: ProgressRemoteRefreshSyncMode
-    ) {
+        syncMode: ProgressRemoteRefreshSyncMode,
+        serializedScopeKey: String
+    ): ProgressRemoteRefreshSyncMode? {
         var resolvedRefreshStoreState = refreshStoreState
         if (syncMode == ProgressRemoteRefreshSyncMode.SYNC_BEFORE_REMOTE_LOAD) {
             try {
                 syncRepository.syncNow()
+            } catch (_: GuestSignInPendingException) {
+                return ProgressRemoteRefreshSyncMode.SYNC_BEFORE_REMOTE_LOAD
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -251,14 +242,14 @@ internal class ProgressReviewScheduleOrchestration(
                     ),
                     error = error
                 )
-                return
+                return null
             }
-            resolvedRefreshStoreState = currentStoreState() ?: return
-            if (resolvedRefreshStoreState.scopeKey != initialStoreState.scopeKey) {
-                return
+            resolvedRefreshStoreState = currentStoreState() ?: return null
+            if (resolvedRefreshStoreState.scopeKey != refreshStoreState.scopeKey) {
+                return null
             }
             if (supportsServerRefresh(cloudState = resolvedRefreshStoreState.cloudState).not()) {
-                return
+                return null
             }
         }
 
@@ -266,6 +257,8 @@ internal class ProgressReviewScheduleOrchestration(
             cloudAccountRepository.loadProgressReviewSchedule(
                 timeZone = resolvedRefreshStoreState.scopeKey.timeZone
             )
+        } catch (_: GuestSignInPendingException) {
+            return ProgressRemoteRefreshSyncMode.SKIP_SYNC
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -275,7 +268,7 @@ internal class ProgressReviewScheduleOrchestration(
                     refreshStoreState = resolvedRefreshStoreState
                 )
             ) {
-                return
+                return null
             }
             logProgressRemoteLoadFailure(
                 observability = observability,
@@ -291,7 +284,7 @@ internal class ProgressReviewScheduleOrchestration(
                 ),
                 error = error
             )
-            return
+            return null
         }
         try {
             validateProgressReviewScheduleResponseTimeZone(
@@ -318,20 +311,23 @@ internal class ProgressReviewScheduleOrchestration(
                 ),
                 error = error
             )
-            return
+            return null
         }
 
-        val latestStoreState = currentStoreState() ?: return
+        val latestStoreState = currentStoreState() ?: return null
         if (latestStoreState.scopeKey != resolvedRefreshStoreState.scopeKey) {
-            return
+            return null
         }
 
-        database.progressRemoteCacheDao().insertProgressReviewScheduleCache(
-            entry = remoteSchedule.toCacheEntity(
-                scopeKey = latestStoreState.scopeKey,
-                updatedAtMillis = timeProvider.currentTimeMillis()
+        refreshCoordinator.persistRemoteRefresh(scopeKey = serializedScopeKey) {
+            database.progressRemoteCacheDao().insertProgressReviewScheduleCache(
+                entry = remoteSchedule.toCacheEntity(
+                    scopeKey = latestStoreState.scopeKey,
+                    updatedAtMillis = timeProvider.currentTimeMillis()
+                )
             )
-        )
+        }
+        return null
     }
 
     private fun publishSnapshotIfChanged(

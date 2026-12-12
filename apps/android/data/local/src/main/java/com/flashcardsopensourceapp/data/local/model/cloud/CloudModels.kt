@@ -279,6 +279,8 @@ class CloudCredentialRecoveryRequiredException(
     cloudCredentialRecoveryRequiredMessage
 )
 
+internal class GuestSignInPendingException(message: String) : IllegalStateException(message)
+
 sealed interface AccountDeletionState {
     data object Hidden : AccountDeletionState
 
