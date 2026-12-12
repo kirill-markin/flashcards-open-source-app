@@ -1530,6 +1530,7 @@ const hrCatalog: TranslationCatalog = {
     targetMissing: "Odabrana kartica, špil ili oznaka više ne postoji.",
   },
   tagsScreen: {
+    newBadge: "Nova",
     counts: {
       total: "Ukupno: {{count}}",
     },
@@ -1637,7 +1638,6 @@ const hrCatalog: TranslationCatalog = {
       archiveActiveRunError: "Zaustavite trenutačni odgovor prije arhiviranja ovog razgovora.",
       archiveConfirm: "Arhivirati?",
       archiveError: "Arhiviranje ovog razgovora nije uspjelo. Pokušajte ponovno.",
-      back: "Natrag",
       cancel: "Odustani",
       close: "Zatvori",
       current: "Trenutačni",
@@ -1653,9 +1653,7 @@ const hrCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "Nijedan razgovor ne odgovara vašoj pretrazi.",
-      readOnlyNotice: "Samo za čitanje: stari razgovori ne mogu se nastaviti.",
       readerLoadError: "Učitavanje ovog razgovora nije uspjelo.",
-      readerLoading: "Učitavanje razgovora...",
       rename: "Preimenuj",
       renameError: "Preimenovanje ovog razgovora nije uspjelo. Pokušajte ponovno.",
       save: "Spremi",

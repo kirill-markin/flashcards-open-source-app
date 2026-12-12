@@ -3,13 +3,15 @@ import type { IndexedDbOpenRecoveryState } from "../../../appError/AppErrorConte
 import type { ChatActiveRun, ChatSessionHistoryMessage, ContentPart, ToolCallContentPart } from "../../../types";
 import { areContentPartsEqual, areMessagesEqual } from "../support/helpers";
 import type { ChatSessionControllerAction } from "../state/state";
-import { toolConfirmedCardAddition } from "./toolCardAddition";
+import { hasUnexpiredChatTagBadgeOutputs, toolConfirmedCardAddition, type ChatTagBadgeRun } from "./toolCardAddition";
 
 type UseToolRunPostSyncParams = Readonly<{
   indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState;
   pendingToolRunPostSync: boolean;
+  workspaceId: string | null;
+  accountId: string | null;
   dispatch: Dispatch<ChatSessionControllerAction>;
-  onToolRunPostSyncRequested: () => Promise<void>;
+  onToolRunPostSyncRequested: (badgeRuns: ReadonlyArray<ChatTagBadgeRun>) => Promise<void>;
   onPossibleCardAddition: () => void;
 }>;
 
@@ -24,7 +26,7 @@ export type ToolRunPostSync = Readonly<{
     currentTurnContent: ReadonlyArray<ContentPart> | null,
   ) => void;
   restoreToolRunPostSync: (pending: boolean) => void;
-  triggerToolRunPostSyncIfNeeded: () => void;
+  triggerToolRunPostSyncIfNeeded: (tagBadgeRun: ChatTagBadgeRun | null) => void;
 }>;
 
 /**
@@ -210,6 +212,8 @@ export function useToolRunPostSync(
   const {
     indexedDbOpenRecoveryState,
     pendingToolRunPostSync,
+    workspaceId,
+    accountId,
     dispatch,
     onToolRunPostSyncRequested,
     onPossibleCardAddition,
@@ -217,6 +221,12 @@ export function useToolRunPostSync(
   const pendingToolRunPostSyncRef = useRef<boolean>(pendingToolRunPostSync);
   const activeToolRunPostSyncPromiseRef = useRef<Promise<void> | null>(null);
 
+  const pendingBadgeRuns = useRef(new Map<string, ChatTagBadgeRun>());
+  const scope = useRef({ workspaceId, accountId });
+  if (scope.current.workspaceId !== workspaceId || scope.current.accountId !== accountId) {
+    scope.current = { workspaceId, accountId };
+    pendingBadgeRuns.current.clear();
+  }
   pendingToolRunPostSyncRef.current = pendingToolRunPostSync;
   const observedAdditions = useRef(new Set<string>());
   const observeToolForCardAddition = useCallback((tool: ToolCallContentPart): void => {
@@ -229,11 +239,16 @@ export function useToolRunPostSync(
     onPossibleCardAddition();
   }, [onPossibleCardAddition]);
 
-  const requestToolRunPostSyncIfNeeded = useCallback((): Promise<void> => {
+  const requestToolRunPostSyncIfNeeded = useCallback((tagBadgeRun: ChatTagBadgeRun | null): Promise<void> => {
     if (indexedDbOpenRecoveryState.hasFailed() || pendingToolRunPostSyncRef.current === false) {
       return Promise.resolve();
     }
 
+    if (tagBadgeRun !== null) pendingBadgeRuns.current.set(tagBadgeRun.runId, tagBadgeRun);
+    for (const [runId, run] of pendingBadgeRuns.current) {
+      if (!hasUnexpiredChatTagBadgeOutputs(run)) pendingBadgeRuns.current.delete(runId);
+    }
+    const badgeRuns = [...pendingBadgeRuns.current.values()];
     const activePostSyncRequest = activeToolRunPostSyncPromiseRef.current;
     if (activePostSyncRequest !== null) {
       return activePostSyncRequest;
@@ -246,9 +261,12 @@ export function useToolRunPostSync(
     postSyncRequestPromise = (async (): Promise<void> => {
       try {
         indexedDbOpenRecoveryState.throwIfFailed();
-        await onToolRunPostSyncRequested();
+        await onToolRunPostSyncRequested(badgeRuns);
+        for (const run of badgeRuns) {
+          if (pendingBadgeRuns.current.get(run.runId) === run) pendingBadgeRuns.current.delete(run.runId);
+        }
         indexedDbOpenRecoveryState.throwIfFailed();
-        if (activeToolRunPostSyncPromiseRef.current === postSyncRequestPromise) {
+        if (activeToolRunPostSyncPromiseRef.current === postSyncRequestPromise && pendingBadgeRuns.current.size === 0) {
           pendingToolRunPostSyncRef.current = false;
           dispatch({ type: "tool_run_post_sync_consumed" });
         }
@@ -263,11 +281,11 @@ export function useToolRunPostSync(
     return postSyncRequestPromise;
   }, [dispatch, indexedDbOpenRecoveryState, onToolRunPostSyncRequested]);
 
-  const triggerToolRunPostSyncIfNeeded = useCallback((): void => {
+  const triggerToolRunPostSyncIfNeeded = useCallback((tagBadgeRun: ChatTagBadgeRun | null): void => {
     if (indexedDbOpenRecoveryState.hasFailed()) {
       return;
     }
-    void requestToolRunPostSyncIfNeeded().catch(() => undefined);
+    void requestToolRunPostSyncIfNeeded(tagBadgeRun).catch(() => undefined);
   }, [indexedDbOpenRecoveryState, requestToolRunPostSyncIfNeeded]);
 
   const hasPendingToolRunPostSync = useCallback((): boolean => pendingToolRunPostSyncRef.current, []);

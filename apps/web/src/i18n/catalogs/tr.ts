@@ -1520,6 +1520,7 @@ const trCatalog: TranslationCatalog = {
     targetMissing: "Seçilen kart, deste veya etiket artık yok.",
   },
   tagsScreen: {
+    newBadge: "Yeni",
     counts: {
       total: "{{count}} toplam",
     },
@@ -1626,7 +1627,6 @@ const trCatalog: TranslationCatalog = {
       archiveActiveRunError: "Bu sohbeti arşivlemeden önce devam eden yanıtı durdurun.",
       archiveConfirm: "Arşivlensin mi?",
       archiveError: "Bu sohbet arşivlenemedi. Tekrar deneyin.",
-      back: "Geri",
       cancel: "Vazgeç",
       close: "Kapat",
       current: "Geçerli",
@@ -1641,9 +1641,7 @@ const trCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "Aramanızla eşleşen sohbet yok.",
-      readOnlyNotice: "Salt okunur: eski sohbetlere devam edilemez.",
       readerLoadError: "Bu sohbet yüklenemedi.",
-      readerLoading: "Sohbet yükleniyor...",
       rename: "Yeniden adlandır",
       renameError: "Bu sohbet yeniden adlandırılamadı. Tekrar deneyin.",
       save: "Kaydet",

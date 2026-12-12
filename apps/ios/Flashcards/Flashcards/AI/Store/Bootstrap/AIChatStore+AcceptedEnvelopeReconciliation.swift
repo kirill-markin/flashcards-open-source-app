@@ -135,6 +135,7 @@ extension AIChatStore {
         self.requiresRemoteSessionProvisioning = preSendSnapshot.requiresRemoteSessionProvisioning
         self.runHadToolCalls = preSendState.pendingToolRunPostSync
         self.pendingToolRunPostSync = preSendState.pendingToolRunPostSync
+        self.pendingToolRunPostSyncIdentity = preSendState.pendingToolRunPostSyncIdentity
         let resolvedSessionId = aiChatResolvedSessionId(
             workspaceId: self.historyWorkspaceId(),
             sessionId: preSendState.chatSessionId

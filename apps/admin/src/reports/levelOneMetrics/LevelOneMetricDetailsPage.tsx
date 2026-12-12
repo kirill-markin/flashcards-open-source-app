@@ -2,12 +2,11 @@ import type { JSX, ReactNode } from "react";
 import type { AdminAppConfig } from "../../config";
 import { getAnalyticsFilterFieldExplanation } from "../../filters/analyticsFilters";
 import { getAnalyticsAreaPath, type LevelOneMetricDetail } from "../../routing";
-import { FirstLaunchFunnelDetailsPage } from "../firstLaunchFunnel/FirstLaunchFunnelDetailsPage";
+import { LevelOneFirstLaunchFunnelDetailsPage } from "../firstLaunchFunnel/FirstLaunchFunnelDetailsPage";
 import { firstLaunchFunnelTitle } from "../firstLaunchFunnel/firstLaunchFunnelTitle";
 import { WhoOpenedTheAppBreakdownSections } from "../whoOpenedTheApp/WhoOpenedTheAppBreakdownSections";
 import { WhoOpenedTheAppSection } from "../whoOpenedTheApp/WhoOpenedTheAppSection";
-import { WhoPaidUsBreakdownSections } from "../whoPaidUs/WhoPaidUsBreakdownSections";
-import { WhoPaidUsSection } from "../whoPaidUs/WhoPaidUsSection";
+import { WhoPaidUsDetailsSections } from "../whoPaidUs/WhoPaidUsDetailsSections";
 import { WhoSawUsDatasetPicker } from "../whoSawUs/WhoSawUsDatasetPicker";
 import { WhoStudiedBreakdownSections } from "../whoStudied/WhoStudiedBreakdownSections";
 import { WhoStudiedReviewEventSections } from "../whoStudied/WhoStudiedReviewEventSections";
@@ -58,7 +57,7 @@ function renderMetricSections(
   switch (props.metric) {
     case "first-launch":
       return (
-        <FirstLaunchFunnelDetailsPage
+        <LevelOneFirstLaunchFunnelDetailsPage
           config={props.config}
           filters={buildLevelOneFirstLaunchFilters(selection)}
           isRangeLoading={false}
@@ -124,25 +123,15 @@ function renderMetricSections(
       );
     case "who-paid-us":
       return (
-        <>
-          <WhoPaidUsSection
-            config={props.config}
-            dateRange={selection.dateRange}
-            period={selection.period}
-            eventPlatforms={selection.eventPlatforms}
-            eventDeviceTypes={selection.eventDeviceTypes}
-            appVersions={selection.appVersions}
-            detailsLink={null}
-            onTerminalAdminError={props.onTerminalAdminError}
-          />
-          <WhoPaidUsBreakdownSections
-            config={props.config}
-            dateRange={selection.dateRange}
-            period={selection.period}
-            eventPlatforms={selection.eventPlatforms}
-            onTerminalAdminError={props.onTerminalAdminError}
-          />
-        </>
+        <WhoPaidUsDetailsSections
+          config={props.config}
+          dateRange={selection.dateRange}
+          period={selection.period}
+          eventPlatforms={selection.eventPlatforms}
+          eventDeviceTypes={selection.eventDeviceTypes}
+          appVersions={selection.appVersions}
+          onTerminalAdminError={props.onTerminalAdminError}
+        />
       );
   }
 }

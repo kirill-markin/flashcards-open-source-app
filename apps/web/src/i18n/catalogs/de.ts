@@ -1520,6 +1520,7 @@ const deCatalog: TranslationCatalog = {
     targetMissing: "Die ausgewählte Karte, der Stapel oder der Tag existiert nicht mehr.",
   },
   tagsScreen: {
+    newBadge: "Neu",
     counts: {
       total: "{{count}} insgesamt",
     },
@@ -1626,7 +1627,6 @@ const deCatalog: TranslationCatalog = {
       archiveActiveRunError: "Stoppe die aktuelle Antwort, bevor du diesen Chat archivierst.",
       archiveConfirm: "Archivieren?",
       archiveError: "Dieser Chat konnte nicht archiviert werden. Versuche es erneut.",
-      back: "Zurück",
       cancel: "Abbrechen",
       close: "Schließen",
       current: "Aktuell",
@@ -1641,9 +1641,7 @@ const deCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "Keine Chats passen zu deiner Suche.",
-      readOnlyNotice: "Nur lesen: Alte Chats können nicht fortgesetzt werden.",
       readerLoadError: "Dieser Chat konnte nicht geladen werden.",
-      readerLoading: "Chat wird geladen...",
       rename: "Umbenennen",
       renameError: "Dieser Chat konnte nicht umbenannt werden. Versuche es erneut.",
       save: "Speichern",

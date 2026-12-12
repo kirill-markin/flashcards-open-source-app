@@ -14,21 +14,6 @@ struct AIChatHistoryListRoute: Hashable {
     }
 }
 
-/// The full AI tab's value-based link identifies its chat and owning list.
-struct AIChatHistoryReaderRoute: Hashable {
-    let summary: AIChatSessionHistorySummary
-    let list: AIChatHistoryListModel
-
-    static func == (lhs: AIChatHistoryReaderRoute, rhs: AIChatHistoryReaderRoute) -> Bool {
-        lhs.summary == rhs.summary && lhs.list === rhs.list
-    }
-
-    func hash(into hasher: inout Hasher) {
-        hasher.combine(self.summary)
-        hasher.combine(ObjectIdentifier(self.list))
-    }
-}
-
 enum AIChatHistoryListPhase: Equatable {
     case loading
     case failed(message: String)
@@ -126,7 +111,6 @@ private func aiChatHistoryRowErrorMessage(localizedMessage: String, error: Error
     "\(localizedMessage)\n\(errorMessage(error: error))"
 }
 
-/// Server-side chat history for the AI tab's workspace; nothing here is persisted on the device.
 @MainActor
 @Observable
 final class AIChatHistoryListModel {
@@ -142,6 +126,8 @@ final class AIChatHistoryListModel {
 
     @ObservationIgnored let readingPosition = AICompanionReadingPosition()
     @ObservationIgnored private let chatStore: AIChatStore
+    private var workspaceId: String?
+    private var scopedWorkspaceId: String?
     @ObservationIgnored private var hasStartedLoading: Bool
     // A first-page load bumps it, so responses for a replaced query or an older refresh are dropped.
     @ObservationIgnored private var listGeneration: Int
@@ -189,6 +175,36 @@ final class AIChatHistoryListModel {
         self.startFirstPageLoad()
     }
 
+    func reloadAfterPreservedGuestLink() {
+        guard self.hasStartedLoading, self.scopedWorkspaceId != self.chatStore.historyWorkspaceId() else { return }
+        self.rowActions = [:]
+        self.rowErrors = [:]
+        self.reload(searchText: aiChatHistorySearchText(query: self.searchQuery))
+    }
+
+    var draftEntries: [AIChatDraftHistoryEntry] {
+        let visibleSessionIds = Set(self.sessions.map(\.sessionId))
+        let search = aiChatHistorySearchText(query: self.searchQuery)
+        return self.chatStore.historyStore.loadDraftHistory(workspaceId: self.chatStore.historyWorkspaceId())
+            .filter { entry in
+                entry.id != self.chatStore.chatSessionId
+                    && visibleSessionIds.contains(entry.id) == false
+                    && self.rowActions[entry.id] != .archiving
+                    && (search.map { aiChatHistoryDraftTitle(draft: entry.draft).localizedStandardContains($0) } ?? true)
+            }
+            .sorted {
+                aiChatHistoryDraftTitle(draft: $0.draft).localizedStandardCompare(aiChatHistoryDraftTitle(draft: $1.draft)) == .orderedAscending
+            }
+    }
+
+    func selectDraft(sessionId: String) -> Bool {
+        let context = self.chatStore.currentAccessContext()
+        guard self.chatStore.canSwitchChat, let workspaceId = context.activeWorkspaceId ?? context.workspaceId,
+              let entry = self.draftEntries.first(where: { $0.id == sessionId }) else { return false }
+        self.chatStore.selectHistoryDraft(entry, workspaceId: workspaceId)
+        return true
+    }
+
     /// Keeps the visible rows until the fresh first page arrives.
     func refresh() async {
         self.startFirstPageLoad()
@@ -205,8 +221,9 @@ final class AIChatHistoryListModel {
         self.loadMorePhase = .loading
         self.activeNextPageTask = Task {
             do {
-                let page = try await self.loadPage(cursor: cursor, searchText: searchText)
-                guard generation == self.listGeneration else {
+                let (workspaceId, scopedWorkspaceId, page) = try await self.loadPage(cursor: cursor, searchText: searchText)
+                guard generation == self.listGeneration, workspaceId == self.workspaceId,
+                      scopedWorkspaceId == self.scopedWorkspaceId else {
                     return
                 }
                 self.sessions = aiChatHistoryAppendingNewSessions(sessions: self.sessions, nextSessions: page.sessions)
@@ -278,17 +295,33 @@ final class AIChatHistoryListModel {
         self.rowActions[sessionId] = nil
     }
 
-    /// Returns whether the chat is gone from the server; a 404 means it was already archived.
+    /// Returns whether archiving ended the current composer session.
     func archive(summary: AIChatSessionHistorySummary) async -> Bool {
         let sessionId = summary.sessionId
+        let scope = AIChatSessionScope(workspaceId: self.scopedWorkspaceId, sessionId: sessionId)
+        let store = self.chatStore.flashcardsStore
+        guard let workspaceId = self.workspaceId, scope.workspaceId == self.chatStore.historyWorkspaceId() else {
+            return false
+        }
         self.rowErrors[sessionId] = nil
         self.rowActions[sessionId] = .archiving
+        defer { self.rowActions[sessionId] = nil }
         do {
-            let session = try await self.chatStore.flashcardsStore.cloudSessionForAI()
-            _ = try await self.chatStore.chatService.archiveChatSession(session: session, sessionId: sessionId)
+            let session = try await store.cloudSessionForAI()
+            guard session.workspaceId == workspaceId, scope.workspaceId == self.chatStore.historyWorkspaceId() else {
+                return false
+            }
+            try store.cloudRuntime.checkCurrentLinkedSyncSession(linkedSession: session)
+            let generation = store.cloudRuntime.syncGeneration
+            do {
+                _ = try await self.chatStore.chatService.archiveChatSession(session: session, sessionId: sessionId)
+            } catch where isAIChatSessionUnavailableError(error: error) {
+                // The server already removed the chat from History.
+            }
+            try store.cloudRuntime.checkSyncGeneration(generation)
         } catch {
-            if isAIChatSessionUnavailableError(error: error) == false {
-                self.rowActions[sessionId] = nil
+            if isRequestCancellationError(error: error) == false,
+               scope.workspaceId == self.chatStore.historyWorkspaceId() {
                 captureAIChatHistoryFailure(
                     error: error,
                     flashcardsStore: self.chatStore.flashcardsStore,
@@ -307,13 +340,12 @@ final class AIChatHistoryListModel {
                         ),
                         error: error
                     )
-                return false
             }
+            return false
         }
 
-        self.rowActions[sessionId] = nil
         self.removeSession(sessionId: sessionId)
-        return true
+        return self.chatStore.finishArchivingHistorySession(scope: scope)
     }
 
     func removeUnavailableSession(sessionId: String) {
@@ -321,12 +353,16 @@ final class AIChatHistoryListModel {
         self.notice = aiSettingsLocalized("ai.history.unavailable", "This chat is no longer available.")
     }
 
-    func makeReaderModel(sessionId: String) -> AIChatHistoryReaderModel {
-        AIChatHistoryReaderModel(
-            chatStore: self.chatStore,
-            sessionId: sessionId,
-            onUnavailable: { [weak self] in self?.removeUnavailableSession(sessionId: sessionId) }
+    func select(summary: AIChatSessionHistorySummary) -> Bool {
+        guard let workspaceId = self.workspaceId, self.scopedWorkspaceId == self.chatStore.historyWorkspaceId(),
+              self.chatStore.canSwitchChat,
+              self.sessions.contains(where: { $0.sessionId == summary.sessionId }) else {
+            return false
+        }
+        self.chatStore.selectHistorySession(
+            AIChatHistorySelection(workspaceId: workspaceId, sessionId: summary.sessionId)
         )
+        return true
     }
 
     private func reload(searchText: String?) {
@@ -349,10 +385,12 @@ final class AIChatHistoryListModel {
         self.notice = nil
         self.activeFirstPageTask = Task {
             do {
-                let page = try await self.loadPage(cursor: nil, searchText: searchText)
+                let (workspaceId, scopedWorkspaceId, page) = try await self.loadPage(cursor: nil, searchText: searchText)
                 guard generation == self.listGeneration else {
                     return
                 }
+                self.workspaceId = workspaceId
+                self.scopedWorkspaceId = scopedWorkspaceId
                 self.sessions = page.sessions
                 self.nextCursor = page.nextCursor
                 self.phase = .loaded
@@ -371,13 +409,22 @@ final class AIChatHistoryListModel {
         }
     }
 
-    private func loadPage(cursor: String?, searchText: String?) async throws -> AIChatSessionHistoryPage {
-        let session = try await self.chatStore.flashcardsStore.cloudSessionForAI()
-        return try await self.chatStore.chatService.listChatSessions(
+    private func loadPage(
+        cursor: String?,
+        searchText: String?
+    ) async throws -> (workspaceId: String, scopedWorkspaceId: String?, page: AIChatSessionHistoryPage) {
+        let store = self.chatStore.flashcardsStore
+        let session = try await store.cloudSessionForAI()
+        try store.cloudRuntime.checkCurrentLinkedSyncSession(linkedSession: session)
+        let scopedWorkspaceId = self.chatStore.historyWorkspaceId()
+        let page = try await self.chatStore.chatService.listChatSessions(
             session: session,
             cursor: cursor,
             searchText: searchText
         )
+        try store.cloudRuntime.checkCurrentLinkedSyncSession(linkedSession: session)
+        guard scopedWorkspaceId == self.chatStore.historyWorkspaceId() else { throw CancellationError() }
+        return (session.workspaceId, scopedWorkspaceId, page)
     }
 
     private func replaceSession(summary: AIChatSessionHistorySummary) {

@@ -44,7 +44,7 @@ import {
 } from "./progress/progress";
 import {
   loadReviewPlatformSummary,
-  registerMobileReviewStatusRoute,
+  registerMobileReviewStatusRoutes,
 } from "./mobileReviewStatus";
 import type { SystemRoutesOptions } from "./types";
 
@@ -155,7 +155,7 @@ export function createSystemRoutes(options: SystemRoutesOptions): Hono<AppEnv> {
     loadProgressLeaderboardFn,
     loadStreakLeaderboardFn,
   });
-  registerMobileReviewStatusRoute(app, {
+  registerMobileReviewStatusRoutes(app, {
     allowedOrigins: options.allowedOrigins,
     loadRequestContextFromRequestFn,
     loadReviewPlatformSummaryFn,

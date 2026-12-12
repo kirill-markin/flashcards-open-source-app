@@ -10,13 +10,15 @@ import com.flashcardsopensourceapp.feature.ai.runtime.errors.AiAlertState
 
 data class AiBootstrapErrorPresentation(
     val message: String,
-    val technicalDetails: String?
+    val technicalDetails: String?,
+    val requiresAccountStatus: Boolean
 )
 
 fun emptyAiBootstrapErrorPresentation(): AiBootstrapErrorPresentation {
     return AiBootstrapErrorPresentation(
         message = "",
-        technicalDetails = null
+        technicalDetails = null,
+        requiresAccountStatus = false
     )
 }
 
@@ -24,6 +26,11 @@ data class AiUiState(
     val currentWorkspaceName: String,
     val conversationScrollStateKey: String,
     val messages: List<AiChatMessage>,
+    val canLoadOlderMessages: Boolean,
+    val isLoadingOlderMessages: Boolean,
+    val isSelectedChatUnavailable: Boolean,
+    val unlistedRunSessionIds: Set<String>,
+    val unavailableSessionIds: Set<String>,
     val pendingAttachments: List<AiChatAttachment>,
     val isImportingAttachment: Boolean,
     val draftMessage: String,

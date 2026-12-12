@@ -1520,6 +1520,7 @@ const huCatalog: TranslationCatalog = {
     targetMissing: "A kiválasztott kártya, pakli vagy címke már nem létezik.",
   },
   tagsScreen: {
+    newBadge: "Új",
     counts: {
       total: "összesen {{count}}",
     },
@@ -1626,7 +1627,6 @@ const huCatalog: TranslationCatalog = {
       archiveActiveRunError: "A csevegés archiválása előtt állítsd le az aktuális választ.",
       archiveConfirm: "Archiválod?",
       archiveError: "Nem sikerült archiválni ezt a csevegést. Próbáld újra.",
-      back: "Vissza",
       cancel: "Mégse",
       close: "Bezárás",
       current: "Aktuális",
@@ -1641,9 +1641,7 @@ const huCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "Nincs a keresésnek megfelelő csevegés.",
-      readOnlyNotice: "Csak olvasható: a korábbi csevegések nem folytathatók.",
       readerLoadError: "Nem sikerült betölteni ezt a csevegést.",
-      readerLoading: "Csevegés betöltése...",
       rename: "Átnevezés",
       renameError: "Nem sikerült átnevezni ezt a csevegést. Próbáld újra.",
       save: "Mentés",

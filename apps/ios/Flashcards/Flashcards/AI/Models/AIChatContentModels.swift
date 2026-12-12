@@ -51,11 +51,15 @@ func aiChatShouldOpenFreshLocalSession(
     messages: [AIChatMessage],
     now: Date
 ) -> Bool {
-    guard let lastUserMessageTimestamp = aiChatLastLocalUserMessageTimestamp(messages: messages) else {
-        return false
-    }
+    aiChatShouldOpenFreshLocalSession(
+        lastUserActivityAt: aiChatLastLocalUserMessageTimestamp(messages: messages),
+        now: now
+    )
+}
 
-    return now.timeIntervalSince(lastUserMessageTimestamp) > aiChatLocalSessionStalenessThreshold
+func aiChatShouldOpenFreshLocalSession(lastUserActivityAt: Date?, now: Date) -> Bool {
+    guard let lastUserActivityAt else { return false }
+    return now.timeIntervalSince(lastUserActivityAt) > aiChatLocalSessionStalenessThreshold
 }
 
 func makeAIChatClientRequestId() -> String {
@@ -750,14 +754,45 @@ struct AIChatMessage: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+enum AIChatToolRunPostSyncIdentity: Codable, Hashable, Sendable {
+    case run(String)
+    case assistantItem(String)
+    case assistantCursor(String)
+    case assistantMessage(id: String, timestamp: String)
+}
+
 struct AIChatPersistedState: Codable, Hashable, Sendable {
     let messages: [AIChatMessage]
     let chatSessionId: String
     let lastKnownChatFeatures: AIChatFeatureFlags?
     let composerSuggestions: [AIChatComposerSuggestion]
     let pendingToolRunPostSync: Bool
+    let pendingToolRunPostSyncIdentity: AIChatToolRunPostSyncIdentity?
     let requiresRemoteSessionProvisioning: Bool
     let suppressDraftRestore: Bool
+    var historyActivityAt: Date?
+
+    var lastUserActivityAt: Date? {
+        let transcriptActivity = aiChatLastLocalUserMessageTimestamp(messages: self.messages)
+        guard let historyActivityAt, let transcriptActivity else {
+            return self.historyActivityAt ?? transcriptActivity
+        }
+        return max(historyActivityAt, transcriptActivity)
+    }
+
+    func historyTranscriptPrecedes(_ saved: AIChatPersistedState) -> Bool {
+        // Server cursors represent item order within the session.
+        if let position = self.latestServerItemOrder, let savedPosition = saved.latestServerItemOrder,
+           position < savedPosition { return true }
+
+        guard let latestUser = self.messages.last(where: { $0.role == .user }),
+              latestUser.id != saved.messages.last(where: { $0.role == .user })?.id else { return false }
+        return saved.messages.contains { $0.id == latestUser.id }
+    }
+
+    private var latestServerItemOrder: Int64? {
+        self.messages.reversed().lazy.compactMap { $0.cursor.flatMap(Int64.init) }.first
+    }
 
     private enum CodingKeys: String, CodingKey {
         case messages
@@ -766,8 +801,10 @@ struct AIChatPersistedState: Codable, Hashable, Sendable {
         case lastKnownChatConfig
         case composerSuggestions
         case pendingToolRunPostSync
+        case pendingToolRunPostSyncIdentity
         case requiresRemoteSessionProvisioning
         case suppressDraftRestore
+        case historyActivityAt
     }
 
     init(
@@ -783,6 +820,7 @@ struct AIChatPersistedState: Codable, Hashable, Sendable {
             lastKnownChatFeatures: lastKnownChatFeatures,
             composerSuggestions: composerSuggestions,
             pendingToolRunPostSync: pendingToolRunPostSync,
+            pendingToolRunPostSyncIdentity: nil,
             requiresRemoteSessionProvisioning: false,
             suppressDraftRestore: false
         )
@@ -794,6 +832,7 @@ struct AIChatPersistedState: Codable, Hashable, Sendable {
         lastKnownChatFeatures: AIChatFeatureFlags?,
         composerSuggestions: [AIChatComposerSuggestion],
         pendingToolRunPostSync: Bool,
+        pendingToolRunPostSyncIdentity: AIChatToolRunPostSyncIdentity?,
         requiresRemoteSessionProvisioning: Bool,
         suppressDraftRestore: Bool
     ) {
@@ -802,6 +841,7 @@ struct AIChatPersistedState: Codable, Hashable, Sendable {
         self.lastKnownChatFeatures = lastKnownChatFeatures
         self.composerSuggestions = composerSuggestions
         self.pendingToolRunPostSync = pendingToolRunPostSync
+        self.pendingToolRunPostSyncIdentity = pendingToolRunPostSyncIdentity
         self.requiresRemoteSessionProvisioning = requiresRemoteSessionProvisioning
         self.suppressDraftRestore = suppressDraftRestore
     }
@@ -820,6 +860,7 @@ struct AIChatPersistedState: Codable, Hashable, Sendable {
             lastKnownChatFeatures: lastKnownChatFeatures,
             composerSuggestions: composerSuggestions,
             pendingToolRunPostSync: pendingToolRunPostSync,
+            pendingToolRunPostSyncIdentity: nil,
             requiresRemoteSessionProvisioning: false,
             suppressDraftRestore: suppressDraftRestore
         )
@@ -858,6 +899,10 @@ struct AIChatPersistedState: Codable, Hashable, Sendable {
             Bool.self,
             forKey: .pendingToolRunPostSync
         ) ?? false
+        self.pendingToolRunPostSyncIdentity = try container.decodeIfPresent(
+            AIChatToolRunPostSyncIdentity.self,
+            forKey: .pendingToolRunPostSyncIdentity
+        )
         self.requiresRemoteSessionProvisioning = try container.decodeIfPresent(
             Bool.self,
             forKey: .requiresRemoteSessionProvisioning
@@ -866,6 +911,7 @@ struct AIChatPersistedState: Codable, Hashable, Sendable {
             Bool.self,
             forKey: .suppressDraftRestore
         ) ?? false
+        self.historyActivityAt = try container.decodeIfPresent(Date.self, forKey: .historyActivityAt)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -875,11 +921,13 @@ struct AIChatPersistedState: Codable, Hashable, Sendable {
         try container.encodeIfPresent(self.lastKnownChatFeatures, forKey: .lastKnownChatFeatures)
         try container.encode(self.composerSuggestions, forKey: .composerSuggestions)
         try container.encode(self.pendingToolRunPostSync, forKey: .pendingToolRunPostSync)
+        try container.encodeIfPresent(self.pendingToolRunPostSyncIdentity, forKey: .pendingToolRunPostSyncIdentity)
         try container.encode(
             self.requiresRemoteSessionProvisioning,
             forKey: .requiresRemoteSessionProvisioning
         )
         try container.encode(self.suppressDraftRestore, forKey: .suppressDraftRestore)
+        try container.encodeIfPresent(self.historyActivityAt, forKey: .historyActivityAt)
     }
 }
 

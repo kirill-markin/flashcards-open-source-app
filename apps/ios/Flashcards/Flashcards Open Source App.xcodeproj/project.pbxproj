@@ -236,6 +236,7 @@
 				Review/View/ReviewAnswerSupport.swift,
 				Review/View/Content/ReviewContentRegularExpression.swift,
 				Review/View/Content/ReviewMathBlocks.swift,
+				Review/View/Content/ReviewShortPlainText.swift,
 				Review/Scheduling/FsrsScheduler.swift,
 				Review/Scheduling/FsrsTypes.swift,
 				Review/Scheduling/SchedulerSettingsSupport.swift,
@@ -1146,7 +1147,7 @@
 			repositoryURL = "https://github.com/getsentry/sentry-cocoa.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 9.36.0;
+				minimumVersion = 9.36.1;
 			};
 			traits = (
 			);

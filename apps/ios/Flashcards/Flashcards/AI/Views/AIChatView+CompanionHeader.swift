@@ -111,7 +111,7 @@ extension AIChatView {
                 .nativeToolbarIconLabel()
         }
         .accessibilityIdentifier(UITestIdentifier.aiNewChatButton)
-        .disabled(self.isNewChatDisabled || self.chatStore.isChatInteractive == false)
+        .disabled(self.isNewChatDisabled)
         .tint(Color.primary)
     }
 }

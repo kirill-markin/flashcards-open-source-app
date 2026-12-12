@@ -1520,6 +1520,7 @@ const esMxCatalog: TranslationCatalog = {
     targetMissing: "La tarjeta, el mazo o la etiqueta seleccionada ya no existe.",
   },
   tagsScreen: {
+    newBadge: "Nueva",
     counts: {
       total: "{{count}} total",
     },
@@ -1626,7 +1627,6 @@ const esMxCatalog: TranslationCatalog = {
       archiveActiveRunError: "Detén la respuesta actual antes de archivar este chat.",
       archiveConfirm: "¿Archivar?",
       archiveError: "No se pudo archivar este chat. Inténtalo de nuevo.",
-      back: "Atrás",
       cancel: "Cancelar",
       close: "Cerrar",
       current: "Actual",
@@ -1641,9 +1641,7 @@ const esMxCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "Ningún chat coincide con tu búsqueda.",
-      readOnlyNotice: "Solo lectura: los chats anteriores no se pueden continuar.",
       readerLoadError: "No se pudo cargar este chat.",
-      readerLoading: "Cargando chat...",
       rename: "Cambiar nombre",
       renameError: "No se pudo cambiar el nombre de este chat. Inténtalo de nuevo.",
       save: "Guardar",

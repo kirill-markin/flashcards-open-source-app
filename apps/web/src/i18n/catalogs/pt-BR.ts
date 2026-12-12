@@ -1520,6 +1520,7 @@ const ptBrCatalog: TranslationCatalog = {
     targetMissing: "O cartão, o baralho ou a etiqueta selecionada não existe mais.",
   },
   tagsScreen: {
+    newBadge: "Nova",
     counts: {
       total: "{{count}} no total",
     },
@@ -1626,7 +1627,6 @@ const ptBrCatalog: TranslationCatalog = {
       archiveActiveRunError: "Interrompa a resposta atual antes de arquivar este chat.",
       archiveConfirm: "Arquivar?",
       archiveError: "Não foi possível arquivar este chat. Tente novamente.",
-      back: "Voltar",
       cancel: "Cancelar",
       close: "Fechar",
       current: "Atual",
@@ -1641,9 +1641,7 @@ const ptBrCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "Nenhum chat corresponde à sua busca.",
-      readOnlyNotice: "Somente leitura: chats antigos não podem ser continuados.",
       readerLoadError: "Não foi possível carregar este chat.",
-      readerLoading: "Carregando chat...",
       rename: "Renomear",
       renameError: "Não foi possível renomear este chat. Tente novamente.",
       save: "Salvar",

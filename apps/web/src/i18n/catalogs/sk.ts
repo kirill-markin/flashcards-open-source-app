@@ -1530,6 +1530,7 @@ const skCatalog: TranslationCatalog = {
     targetMissing: "Vybraná karta, balíček alebo štítok už neexistuje.",
   },
   tagsScreen: {
+    newBadge: "Nová",
     counts: {
       total: "Celkom: {{count}}",
     },
@@ -1637,7 +1638,6 @@ const skCatalog: TranslationCatalog = {
       archiveActiveRunError: "Pred archiváciou tohto chatu zastavte aktuálnu odpoveď.",
       archiveConfirm: "Archivovať?",
       archiveError: "Tento chat sa nepodarilo archivovať. Skúste to znova.",
-      back: "Späť",
       cancel: "Zrušiť",
       close: "Zavrieť",
       current: "Aktuálny",
@@ -1653,9 +1653,7 @@ const skCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "Vášmu hľadaniu nezodpovedajú žiadne chaty.",
-      readOnlyNotice: "Iba na čítanie: v starých chatoch nemožno pokračovať.",
       readerLoadError: "Tento chat sa nepodarilo načítať.",
-      readerLoading: "Načítava sa chat...",
       rename: "Premenovať",
       renameError: "Tento chat sa nepodarilo premenovať. Skúste to znova.",
       save: "Uložiť",

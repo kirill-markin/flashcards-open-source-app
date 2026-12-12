@@ -65,7 +65,7 @@ class AiChatRemoteTransportRequestTest {
     }
 
     @Test
-    fun startRunIncludesUiLocaleWhenPresent() = runBlocking {
+    fun startRunIncludesHistoryOptInOnlyForAnExplicitSelection() = runBlocking {
         val requestBodyRef = AtomicReference("")
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/chat") { exchange ->
@@ -76,24 +76,32 @@ class AiChatRemoteTransportRequestTest {
 
         try {
             val service = makeAiChatTestRemoteService()
-            service.startRun(
-                apiBaseUrl = "http://127.0.0.1:${server.address.port}",
-                authorizationHeader = "Bearer token-1",
-                ownOpenAiKey = null,
-                request = AiChatStartRunRequest(
-                    sessionId = "session-1",
-                    workspaceId = AI_CHAT_TEST_WORKSPACE_ID,
-                    clientRequestId = "request-1",
-                    content = listOf(AiChatWireContentPart.Text(text = "Hello")),
-                    timezone = "Europe/Madrid",
-                    uiLocale = AI_CHAT_TEST_UI_LOCALE
+            for (isHistorySelection in listOf(false, true)) {
+                service.startRun(
+                    apiBaseUrl = "http://127.0.0.1:${server.address.port}",
+                    authorizationHeader = "Bearer token-1",
+                    ownOpenAiKey = null,
+                    request = AiChatStartRunRequest(
+                        sessionId = "session-1",
+                        workspaceId = AI_CHAT_TEST_WORKSPACE_ID,
+                        clientRequestId = "request-1",
+                        content = listOf(AiChatWireContentPart.Text(text = "Hello")),
+                        timezone = "Europe/Madrid",
+                        uiLocale = AI_CHAT_TEST_UI_LOCALE,
+                        allowNonCurrentSession = isHistorySelection
+                    )
                 )
-            )
 
-            val requestBody = JSONObject(requestBodyRef.get())
-            assertEquals("session-1", requestBody.getString("sessionId"))
-            assertEquals(AI_CHAT_TEST_WORKSPACE_ID, requestBody.getString("workspaceId"))
-            assertEquals(AI_CHAT_TEST_UI_LOCALE, requestBody.getString("uiLocale"))
+                val requestBody = JSONObject(requestBodyRef.get())
+                assertEquals("session-1", requestBody.getString("sessionId"))
+                assertEquals(AI_CHAT_TEST_WORKSPACE_ID, requestBody.getString("workspaceId"))
+                assertEquals(AI_CHAT_TEST_UI_LOCALE, requestBody.getString("uiLocale"))
+                if (isHistorySelection) {
+                    assertTrue(requestBody.getBoolean("allowNonCurrentSession"))
+                } else {
+                    assertFalse(requestBody.has("allowNonCurrentSession"))
+                }
+            }
         } finally {
             server.stop(0)
         }
@@ -125,7 +133,8 @@ class AiChatRemoteTransportRequestTest {
                             AiChatWireContentPart.Text(text = "a".repeat(aiChatMaximumStartRunRequestBytes))
                         ),
                         timezone = "Europe/Madrid",
-                        uiLocale = AI_CHAT_TEST_UI_LOCALE
+                        uiLocale = AI_CHAT_TEST_UI_LOCALE,
+                        allowNonCurrentSession = false
                     )
                 )
             } catch (error: AiChatRequestTooLargeException) {
@@ -196,32 +205,6 @@ class AiChatRemoteTransportRequestTest {
             assertEquals("session-1", requestBody.getString("sessionId"))
             assertEquals(AI_CHAT_TEST_WORKSPACE_ID, requestBody.getString("workspaceId"))
             assertFalse(requestBody.has("uiLocale"))
-        } finally {
-            server.stop(0)
-        }
-    }
-
-    @Test
-    fun loadSnapshotIncludesWorkspaceIdQueryParameter() = runBlocking {
-        val queryParametersRef = AtomicReference<Map<String, String>>(emptyMap())
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/chat") { exchange ->
-            queryParametersRef.set(parseAiChatTestQueryParameters(rawQuery = exchange.requestURI.rawQuery))
-            writeAiChatTestJsonResponse(exchange = exchange, body = conversationEnvelopeJson())
-        }
-        server.start()
-
-        try {
-            val service = makeAiChatTestRemoteService()
-            service.loadSnapshot(
-                apiBaseUrl = "http://127.0.0.1:${server.address.port}",
-                authorizationHeader = "Bearer token-1",
-                sessionId = "session-1",
-                workspaceId = AI_CHAT_TEST_WORKSPACE_ID
-            )
-
-            assertEquals("session-1", queryParametersRef.get()["sessionId"])
-            assertEquals(AI_CHAT_TEST_WORKSPACE_ID, queryParametersRef.get()["workspaceId"])
         } finally {
             server.stop(0)
         }

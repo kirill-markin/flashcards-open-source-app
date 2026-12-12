@@ -7,6 +7,7 @@ import type {
   ChatRuntimeReasoningEffort,
 } from "../config";
 import type { ChatCostPolicyMode } from "../costPolicy";
+import type { GuestChatInstructionsAuthorization } from "../customInstructions";
 import type {
   ProductAnalyticsClientReportablePlatform,
   ProductAnalyticsDeviceType,
@@ -56,14 +57,13 @@ export type StartPersistedChatRunParams = Readonly<{
   generatedImageEligible: boolean;
   keyedSandboxSql: boolean;
   customInstructions: string | null;
-  beforeSendingGuestInstructions?: () => Promise<void>;
+  guestInstructionsAuthorization?: GuestChatInstructionsAuthorization;
   clientPlatform: ProductAnalyticsClientReportablePlatform | null;
   clientOsName: ProductAnalyticsOsName | null;
   clientDeviceType: ProductAnalyticsDeviceType | null;
   /**
    * The tier every usage fact this run appends is attributed to, resolved once when the run was claimed.
-   * It is carried rather than re-resolved because one turn makes up to thirty model calls plus a
-   * composer-suggestion call, and a tier that changes mid-run is not worth a billing read per call.
+   * Holding the tier for the run avoids a billing read for each model call or composer suggestion.
    */
   tierAtCall: EntitlementTier;
   /**

@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
 import * as d3 from "d3";
+import { useChartAnnotationNotes } from "../../chartAnnotations/useChartAnnotations";
 import { ChartAreaWithNote } from "../../charts/ChartAreaWithNote";
 import { ChartLoadingPlaceholder } from "../../charts/ChartLoadingPlaceholder";
+import { ChartNotesKey } from "../../charts/ChartNotesKey";
 import { ChartTooltip, useChartTooltip } from "../../charts/ChartTooltip";
+import { placeChartNotes, type PlacedChartNote } from "../../charts/chartNotes";
 import type { ChartTooltipHandlers } from "../../charts/chartPrimitives";
 import { chartWidth, stackedChartHeight } from "../../charts/chartPrimitives";
 import { escapeHtml, formatGeneratedAt } from "../../charts/formatting";
@@ -180,6 +183,7 @@ function ProductPageLineChartSection(props: Readonly<{
   testId: string;
   explanation: ReactNode;
   note: string | null;
+  chartNotes: ReadonlyArray<PlacedChartNote>;
   loadState: LoadState;
   getValue: (row: AppStoreProductPagePeriodRow) => number | null;
   color: string;
@@ -188,13 +192,13 @@ function ProductPageLineChartSection(props: Readonly<{
   const chartRef = useRef<SVGSVGElement | null>(null);
   const { tooltipState, tooltipHandlers } = useChartTooltip();
   const report = props.loadState.status === "ready" ? props.loadState.report : null;
-  const { getValue, renderChart, color, title } = props;
+  const { getValue, renderChart, color, title, chartNotes } = props;
 
   useEffect(() => {
     const svgElement = chartRef.current;
     if (svgElement === null || report === null) return;
-    renderProductPageChart(svgElement, report, title, color, getValue, renderChart, tooltipHandlers);
-  }, [report, title, color, getValue, renderChart, tooltipHandlers]);
+    renderProductPageChart(svgElement, report, title, color, getValue, renderChart, tooltipHandlers, chartNotes);
+  }, [report, title, color, getValue, renderChart, tooltipHandlers, chartNotes]);
 
   return (
     <section className="dashboard-section" data-testid={props.testId}>
@@ -221,6 +225,7 @@ function ProductPageLineChartSection(props: Readonly<{
               </ChartAreaWithNote>
             )}
           </div>
+          <ChartNotesKey notes={chartNotes} />
         </div>
       </section>
       <ChartTooltip {...tooltipState} />
@@ -236,6 +241,7 @@ function renderProductPageChart(
   getValue: (row: AppStoreProductPagePeriodRow) => number | null,
   renderChart: LineChartRenderer,
   tooltipHandlers: ChartTooltipHandlers,
+  notes: ReadonlyArray<PlacedChartNote>,
 ): void {
   const rowByStart = new Map(report.periods.map((row) => [row.start, row]));
   const getRow = (key: string): AppStoreProductPagePeriodRow => {
@@ -250,7 +256,7 @@ function renderProductPageChart(
     inProgressKey: null,
     yLabel: title,
     xLabel: reportPeriodAxisLabels[report.period],
-    notes: [],
+    notes,
     formatTick: (key) => formatReportBucketTick(report.period, key),
     getLabel: (key) => {
       const row = getRow(key);
@@ -308,6 +314,12 @@ export function AppStoreProductPagesSections(props: Readonly<{
   }, [props.config, props.dateRange, props.period, props.listing, props.filters, props.onTerminalAdminError, revision]);
 
   const tableColumns = useMemo(() => buildTableColumns(props.period), [props.period]);
+  const report = loadState.status === "ready" ? loadState.report : null;
+  const annotationNotes = useChartAnnotationNotes("app-store");
+  const chartNotes = useMemo(() => report === null ? [] : placeChartNotes(
+    annotationNotes,
+    report.periods.map(({ start, end }) => ({ key: start, from: start, to: end })),
+  ), [report, annotationNotes]);
 
   if (loadState.status === "error") {
     return (
@@ -319,7 +331,6 @@ export function AppStoreProductPagesSections(props: Readonly<{
     );
   }
 
-  const report = loadState.status === "ready" ? loadState.report : null;
   const periodPlural = periodPluralNames[props.period];
   const firstPeriod = report?.periods[0];
   const lastPeriod = report?.periods[report.periods.length - 1];
@@ -356,6 +367,7 @@ export function AppStoreProductPagesSections(props: Readonly<{
               {missingCellItem}
             </>}
             note={null}
+            chartNotes={chartNotes}
             loadState={loadState}
             getValue={readListingViews}
             color={viewsColor}
@@ -369,6 +381,7 @@ export function AppStoreProductPagesSections(props: Readonly<{
               {missingCellItem}
             </>}
             note={null}
+            chartNotes={chartNotes}
             loadState={loadState}
             getValue={readListingDownloads}
             color={downloadsColor}
@@ -382,6 +395,7 @@ export function AppStoreProductPagesSections(props: Readonly<{
               <li>No point where either number is missing or no view was reported</li>
             </>}
             note="An estimate from Apple's published counts: Apple suppresses each cell on its own, and unique counts summed across segments can count one person more than once."
+            chartNotes={chartNotes}
             loadState={loadState}
             getValue={getConversion}
             color={conversionColor}

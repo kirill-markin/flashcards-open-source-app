@@ -1540,6 +1540,7 @@ const slCatalog: TranslationCatalog = {
     targetMissing: "Izbrana kartica, komplet ali oznaka ne obstaja več.",
   },
   tagsScreen: {
+    newBadge: "Nova",
     counts: {
       total: "Skupaj: {{count}}",
     },
@@ -1648,7 +1649,6 @@ const slCatalog: TranslationCatalog = {
       archiveActiveRunError: "Pred arhiviranjem tega klepeta ustavite trenutni odgovor.",
       archiveConfirm: "Arhiviraj?",
       archiveError: "Tega klepeta ni bilo mogoče arhivirati. Poskusite znova.",
-      back: "Nazaj",
       cancel: "Prekliči",
       close: "Zapri",
       current: "Trenutni",
@@ -1665,9 +1665,7 @@ const slCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "Iskanju ne ustreza noben klepet.",
-      readOnlyNotice: "Samo za branje: starih klepetov ni mogoče nadaljevati.",
       readerLoadError: "Tega klepeta ni bilo mogoče naložiti.",
-      readerLoading: "Nalaganje klepeta ...",
       rename: "Preimenuj",
       renameError: "Tega klepeta ni bilo mogoče preimenovati. Poskusite znova.",
       save: "Shrani",

@@ -4,4 +4,5 @@
     <string name="card_review_status">Estado da revisão</string>
     <string name="card_review_status_active">Ativo</string>
     <string name="card_review_status_suspended">Suspenso</string>
+    <string name="tag_recent_badge">Nova</string>
 </resources>

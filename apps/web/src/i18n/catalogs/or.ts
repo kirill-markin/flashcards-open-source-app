@@ -1528,6 +1528,7 @@ const orCatalog: TranslationCatalog = {
     targetMissing: "ବଛା ହୋଇଥିବା କାର୍ଡ, ଡେକ୍ କିମ୍ବା ଟ୍ୟାଗ୍ ଆଉ ନାହିଁ।",
   },
   tagsScreen: {
+    newBadge: "ନୂଆ",
     counts: {
       total: "ମୋଟ {{count}}",
     },
@@ -1634,7 +1635,6 @@ const orCatalog: TranslationCatalog = {
       archiveActiveRunError: "ଏହି ଚାଟ୍ ଆର୍କାଇଭ୍ କରିବା ପୂର୍ବରୁ ଚାଲୁଥିବା ଉତ୍ତର ବନ୍ଦ କରନ୍ତୁ।",
       archiveConfirm: "ଆର୍କାଇଭ୍ କରିବେ?",
       archiveError: "ଏହି ଚାଟ୍ ଆର୍କାଇଭ୍ ହୋଇପାରିଲା ନାହିଁ। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।",
-      back: "ପଛକୁ",
       cancel: "ବାତିଲ୍ କରନ୍ତୁ",
       close: "ବନ୍ଦ କରନ୍ତୁ",
       current: "ବର୍ତ୍ତମାନର",
@@ -1649,9 +1649,7 @@ const orCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "ଆପଣଙ୍କ ଖୋଜ ସହ କୌଣସି ଚାଟ୍ ମେଳ ଖାଉ ନାହିଁ।",
-      readOnlyNotice: "କେବଳ ପଢ଼ିହେବ। ପୁରୁଣା ଚାଟ୍ ଆଗକୁ ବଢ଼ାଇହେବ ନାହିଁ।",
       readerLoadError: "ଏହି ଚାଟ୍ ଲୋଡ୍ ହୋଇପାରିଲା ନାହିଁ।",
-      readerLoading: "ଚାଟ୍ ଲୋଡ୍ ହେଉଛି...",
       rename: "ନାମ ବଦଳାନ୍ତୁ",
       renameError: "ଏହି ଚାଟ୍‌ର ନାମ ବଦଳାଇହେଲା ନାହିଁ। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।",
       save: "ସଞ୍ଚୟ କରନ୍ତୁ",

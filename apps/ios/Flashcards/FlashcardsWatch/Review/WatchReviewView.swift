@@ -141,6 +141,8 @@ private struct WatchReviewCardSideView: View {
         if self.sideText.text.isEmpty == false {
             Text(self.sideText.text)
                 .font(self.font)
+                .multilineTextAlignment(self.sideText.isShortPlain ? .center : .leading)
+                .frame(maxWidth: self.sideText.isShortPlain ? .infinity : nil)
         }
         if self.sideText.hasOmittedContent {
             Label(

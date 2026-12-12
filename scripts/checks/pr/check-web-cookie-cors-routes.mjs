@@ -12,7 +12,7 @@ const TRANSPORT_FILE = join(REPO_ROOT, "apps", "web", "src", "api", "transport",
 const ENDPOINTS_DIR = join(REPO_ROOT, "apps", "web", "src", "api", "endpoints");
 
 // Every exported request helper of transport.ts, classified by whether it sends browser credentials.
-const COOKIE_HELPERS = new Set(["requestJson", "requestBlob", "requestBrowserCookieJson"]);
+const COOKIE_HELPERS = new Set(["requestJson", "requestBlob", "requestBrowserCookieJson", "requestAccountCleanup"]);
 const COOKIE_FREE_HELPERS = new Set(["requestPublicJson", "requestCredentialFreeJson"]);
 
 const DYNAMIC_SEGMENT_MARKER = "\u0000";

@@ -33,10 +33,7 @@ import com.flashcardsopensourceapp.data.local.model.ai.AiChatToolCallStatus
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.feature.ai.aiAssistantMessageBubbleTag
 import com.flashcardsopensourceapp.feature.ai.aiAssistantTextPartTag
-import com.flashcardsopensourceapp.feature.ai.aiChatHistoryBackButtonTag
 import com.flashcardsopensourceapp.feature.ai.aiChatHistoryListTag
-import com.flashcardsopensourceapp.feature.ai.aiChatHistoryReaderBackButtonTag
-import com.flashcardsopensourceapp.feature.ai.aiChatHistoryReaderTag
 import com.flashcardsopensourceapp.feature.ai.aiChatHistoryRowTag
 import com.flashcardsopensourceapp.feature.ai.aiComposerMessageFieldTag
 import com.flashcardsopensourceapp.feature.ai.aiComposerSendButtonTag
@@ -196,11 +193,11 @@ internal fun LiveSmokeContext.startNewChatAndAssertConversationReset() {
             error
         )
     }
-    openPreviousChatFromHistoryAndReturn(previousSessionId = previousPersistedState.chatSessionId)
+    openPreviousChatFromHistory(previousSessionId = previousPersistedState.chatSessionId)
 }
 
-/** Reads the chat New chat replaced through History, read-only, without any extra AI run. */
-private fun LiveSmokeContext.openPreviousChatFromHistoryAndReturn(previousSessionId: String) {
+/** Opens the previous chat from History and verifies its composer without starting an AI run. */
+private fun LiveSmokeContext.openPreviousChatFromHistory(previousSessionId: String) {
     val previousRowTag = aiChatHistoryRowTag(sessionId = previousSessionId)
     try {
         waitForEnabledTag(
@@ -215,41 +212,27 @@ private fun LiveSmokeContext.openPreviousChatFromHistoryAndReturn(previousSessio
             context = "while waiting for the previous chat in History"
         )
         clickTag(tag = previousRowTag, label = "Previous chat in History")
-        waitForTagToExist(
-            tag = aiChatHistoryReaderTag,
+        waitForTagToDisappear(
+            tag = aiChatHistoryListTag,
             timeoutMillis = internalUiTimeoutMillis,
-            context = "while waiting for the read-only chat reader"
+            context = "while waiting for History to close after selecting the previous chat"
         )
         waitForTagToExist(
             tag = aiUserMessageBubbleTag,
             timeoutMillis = externalUiTimeoutMillis,
-            context = "while waiting for the previous chat's user message in the reader"
+            context = "while waiting for the previous chat's user message"
         )
-        waitForTagToDisappear(
-            tag = aiComposerMessageFieldTag,
-            timeoutMillis = internalUiTimeoutMillis,
-            context = "while asserting the read-only chat reader has no composer"
-        )
-        clickTag(tag = aiChatHistoryReaderBackButtonTag, label = "Back from the chat reader")
-        waitForTagToExist(
-            tag = aiChatHistoryListTag,
-            timeoutMillis = internalUiTimeoutMillis,
-            context = "while waiting for History after leaving the chat reader"
-        )
-        clickTag(tag = aiChatHistoryBackButtonTag, label = "Back from History")
-        waitForTagToExist(
-            tag = aiEmptyStateTag,
-            timeoutMillis = internalUiTimeoutMillis,
-            context = "while waiting for the live AI chat after leaving History"
+        waitForAiComposerInitialState(
+            expectedLabel = aiSendLabel(),
+            context = "after opening the previous chat"
         )
     } catch (error: Throwable) {
         throw AssertionError(
-            "History did not open the previous chat read-only and return to the live chat. " +
+            "History did not open the previous chat with a writable composer. " +
                 "PreviousSessionId=$previousSessionId " +
                 "HistoryButtons=${countNodesWithTagInAnySemanticsTree(tag = aiHistoryButtonTag)} " +
                 "HistoryLists=${countNodesWithTagInAnySemanticsTree(tag = aiChatHistoryListTag)} " +
                 "PreviousRows=${countNodesWithTagInAnySemanticsTree(tag = previousRowTag)} " +
-                "Readers=${countNodesWithTagInAnySemanticsTree(tag = aiChatHistoryReaderTag)} " +
                 "UserMessages=${countNodesWithTagInAnySemanticsTree(tag = aiUserMessageBubbleTag)} " +
                 "ComposerFields=${countNodesWithTagInAnySemanticsTree(tag = aiComposerMessageFieldTag)} " +
                 "EmptyStates=${countNodesWithTagInAnySemanticsTree(tag = aiEmptyStateTag)} " +

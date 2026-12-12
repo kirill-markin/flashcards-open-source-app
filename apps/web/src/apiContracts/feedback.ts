@@ -16,6 +16,9 @@ import {
 
 function parseFeedbackState(value: unknown, endpoint: string, path: string): FeedbackState {
   const objectValue = parseObject(value, endpoint, path);
+  const automaticPromptClaimGranted = parseOptionalField(
+    objectValue, "automaticPromptClaimGranted", endpoint, path, parseBoolean,
+  );
 
   return {
     automaticPromptCooldownDays: parseRequiredField(
@@ -40,6 +43,7 @@ function parseFeedbackState(value: unknown, endpoint: string, path: string): Fee
       parseNullableString,
     ),
     nextAutomaticPromptAt: parseRequiredField(objectValue, "nextAutomaticPromptAt", endpoint, path, parseNullableString),
+    ...(automaticPromptClaimGranted === undefined ? {} : { automaticPromptClaimGranted }),
   };
 }
 

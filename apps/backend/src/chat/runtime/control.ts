@@ -79,7 +79,11 @@ export function createChatRuntimeControl(
     ownershipLostState: boolean,
     abortSignal: boolean,
   ): void => {
-    if (abortReason !== null) {
+    if (
+      abortReason !== null
+      && abortReason !== "deadline_reached"
+      && (reason !== "ownership_lost" || abortReason === "ownership_lost")
+    ) {
       return;
     }
 

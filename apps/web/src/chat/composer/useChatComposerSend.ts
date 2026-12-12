@@ -8,7 +8,6 @@ import {
 import { listOutboxRecords } from "../../localDb/sync/outbox";
 import type { ChatComposerSendPhase } from "./drafts/ChatDraftContext";
 import {
-  clearStoredChatDraftForSessionIfUnchanged,
   createChatDraftContent,
   type ChatDraftContent,
 } from "./drafts/chatDraftStorage";
@@ -31,6 +30,9 @@ type UseChatComposerSendParams = Readonly<{
   activeWorkspaceId: string | null;
   attachmentLimitMessages: ChatAttachmentLimitMessages;
   clearDraftForSession: (sessionId: string | null) => void;
+  clearSentDraftIfUnchanged: (
+    sessionId: string | null, expectedDraft: ChatDraftContent, expectedUpdatedAt: number | null,
+  ) => void;
   clearSessionBoundDraftIfUnchanged: (sessionId: string | null, expectedUpdatedAt: number | null) => void;
   clearTrackedDraftSelection: () => void;
   composerAction: ChatComposerAction;
@@ -66,7 +68,7 @@ export type ChatComposerSend = Readonly<{
   pendingAttachmentsRef: MutableRefObject<ReadonlyArray<PendingAttachment>>;
   sendPendingMessage: (requiredSessionId: string | null) => Promise<void>;
   setPendingAttachmentsState: (nextAttachments: ReadonlyArray<PendingAttachment>) => boolean;
-  startNewConversationComposerReset: (sourceSessionId: string | null) => void;
+  resetComposerForSessionChange: () => void;
 }>;
 
 export function useChatComposerSend(params: UseChatComposerSendParams): ChatComposerSend {
@@ -75,6 +77,7 @@ export function useChatComposerSend(params: UseChatComposerSendParams): ChatComp
     activeWorkspaceId,
     attachmentLimitMessages,
     clearDraftForSession,
+    clearSentDraftIfUnchanged,
     clearSessionBoundDraftIfUnchanged,
     clearTrackedDraftSelection,
     composerAction,
@@ -217,36 +220,31 @@ export function useChatComposerSend(params: UseChatComposerSendParams): ChatComp
     );
   }
 
-  function finalizeAcceptedSend(sourceDraftUpdatedAt: number | null): void {
-    if (sourceDraftUpdatedAt === null) {
-      clearDraftForSession(null);
-    }
-    pendingAttachmentsRef.current = [];
+  function finalizeAcceptedSend(): void {
+    pendingAttachmentsRef.current = draftPendingAttachmentsRef.current;
     clearTrackedDraftSelection();
     setIsDraftOptimisticallyClearedForSend(false);
     requestComposerFocusRestore();
   }
 
-  function clearAcceptedSendStoredDrafts(
+  function clearAcceptedSendDrafts(
     sourceSessionId: string | null,
     resultSessionId: string | null,
     acceptedDraft: ChatDraftContent,
     sourceDraftUpdatedAt: number | null,
     resultDraftUpdatedAt: number | null,
   ): void {
-    clearStoredChatDraftForSessionIfUnchanged(activeWorkspaceId, sourceSessionId, acceptedDraft, sourceDraftUpdatedAt);
+    clearSentDraftIfUnchanged(sourceSessionId, acceptedDraft, sourceDraftUpdatedAt);
     if (resultSessionId !== null && resultSessionId !== sourceSessionId) {
-      clearStoredChatDraftForSessionIfUnchanged(activeWorkspaceId, resultSessionId, acceptedDraft, resultDraftUpdatedAt);
+      clearSentDraftIfUnchanged(resultSessionId, acceptedDraft, resultDraftUpdatedAt);
     }
   }
 
-  function startNewConversationComposerReset(sourceSessionId: string | null): void {
+  function resetComposerForSessionChange(): void {
     invalidateSendLifecycleRequests();
     setIsDraftOptimisticallyClearedForSend(false);
+    clearTrackedDraftSelection();
     setSendPhase("idle");
-    if (sourceSessionId === null) {
-      clearDraftForSession(null);
-    }
   }
 
   function finishNewConversationComposerReset(nextSessionId: string | null): void {
@@ -409,11 +407,10 @@ export function useChatComposerSend(params: UseChatComposerSendParams): ChatComp
         return;
       }
 
-      // Accepted sends clear their stored draft even after navigation within the account.
       if (result.accepted && isDraftSessionBound) {
         clearSessionBoundDraftIfUnchanged(sourceSessionId, sourceDraftUpdatedAt);
       } else if (result.accepted) {
-        clearAcceptedSendStoredDrafts(
+        clearAcceptedSendDrafts(
           sourceSessionId,
           result.sessionId,
           createChatDraftContent(nextText, nextAttachments),
@@ -436,7 +433,7 @@ export function useChatComposerSend(params: UseChatComposerSendParams): ChatComp
       }
 
       if (result.accepted) {
-        finalizeAcceptedSend(sourceDraftUpdatedAt);
+        finalizeAcceptedSend();
       } else if (isDraftSessionBound) {
         restoreComposerAfterPendingSend(draftPendingAttachmentsRef.current);
       } else {
@@ -470,6 +467,6 @@ export function useChatComposerSend(params: UseChatComposerSendParams): ChatComp
     pendingAttachmentsRef,
     sendPendingMessage,
     setPendingAttachmentsState,
-    startNewConversationComposerReset,
+    resetComposerForSessionChange,
   };
 }

@@ -1520,6 +1520,7 @@ const urCatalog: TranslationCatalog = {
     targetMissing: "منتخب کارڈ، ڈیک یا ٹیگ اب موجود نہیں ہے۔",
   },
   tagsScreen: {
+    newBadge: "نیا",
     counts: {
       total: "{{count}} کل",
     },
@@ -1626,7 +1627,6 @@ const urCatalog: TranslationCatalog = {
       archiveActiveRunError: "اس چیٹ کو آرکائیو کرنے سے پہلے موجودہ جواب روک دیں۔",
       archiveConfirm: "آرکائیو کریں؟",
       archiveError: "یہ چیٹ آرکائیو نہیں ہو سکی۔ دوبارہ کوشش کریں۔",
-      back: "واپس",
       cancel: "منسوخ کریں",
       close: "بند کریں",
       current: "موجودہ",
@@ -1641,9 +1641,7 @@ const urCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "آپ کی تلاش سے مماثل کوئی چیٹ نہیں۔",
-      readOnlyNotice: "صرف پڑھنے کے لیے: پرانی چیٹس جاری نہیں رکھی جا سکتیں۔",
       readerLoadError: "یہ چیٹ لوڈ نہیں ہو سکی۔",
-      readerLoading: "چیٹ لوڈ ہو رہی ہے...",
       rename: "نام تبدیل کریں",
       renameError: "اس چیٹ کا نام تبدیل نہیں ہو سکا۔ دوبارہ کوشش کریں۔",
       save: "محفوظ کریں",

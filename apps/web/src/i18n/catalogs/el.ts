@@ -1520,6 +1520,7 @@ const elCatalog: TranslationCatalog = {
     targetMissing: "Η επιλεγμένη κάρτα, τράπουλα ή ετικέτα δεν υπάρχει πλέον.",
   },
   tagsScreen: {
+    newBadge: "Νέα",
     counts: {
       total: "{{count}} συνολικά",
     },
@@ -1626,7 +1627,6 @@ const elCatalog: TranslationCatalog = {
       archiveActiveRunError: "Σταματήστε την τρέχουσα απάντηση πριν αρχειοθετήσετε αυτή τη συνομιλία.",
       archiveConfirm: "Αρχειοθέτηση;",
       archiveError: "Δεν ήταν δυνατή η αρχειοθέτηση της συνομιλίας. Δοκιμάστε ξανά.",
-      back: "Πίσω",
       cancel: "Ακύρωση",
       close: "Κλείσιμο",
       current: "Τρέχουσα",
@@ -1641,9 +1641,7 @@ const elCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "Καμία συνομιλία δεν ταιριάζει με την αναζήτησή σας.",
-      readOnlyNotice: "Μόνο ανάγνωση: οι παλιές συνομιλίες δεν μπορούν να συνεχιστούν.",
       readerLoadError: "Δεν ήταν δυνατή η φόρτωση αυτής της συνομιλίας.",
-      readerLoading: "Φόρτωση συνομιλίας...",
       rename: "Μετονομασία",
       renameError: "Δεν ήταν δυνατή η μετονομασία της συνομιλίας. Δοκιμάστε ξανά.",
       save: "Αποθήκευση",

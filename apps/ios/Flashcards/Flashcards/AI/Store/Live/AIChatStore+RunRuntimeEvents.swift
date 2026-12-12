@@ -1,13 +1,22 @@
 import Foundation
 
 extension AIChatStore {
-    func handleRuntimeEvent(_ event: AIChatRuntimeEvent, conversationId: String) async {
+    func handleRuntimeEvent(
+        _ event: AIChatRuntimeEvent,
+        conversationId: String,
+        tagBadgeContext: RecentTagBadgeContext?
+    ) async {
         guard self.activeConversationId == conversationId else {
             return
         }
 
         switch event {
         case .accepted(let response):
+            if response.accepted, response.deduplicated != true,
+               self.preSendSnapshot(conversationId: conversationId)?.persistedState.chatSessionId == response.sessionId,
+               let user = self.currentOptimisticOutgoingTurn()?.userMessage {
+                self.rememberAcceptedHistoryTurn(sessionId: response.sessionId, user: user)
+            }
             self.suppressDraftRestore = false
             self.persistDraftRestoreSuppressionSynchronously(
                 workspaceId: self.historyWorkspaceId(),
@@ -21,14 +30,12 @@ extension AIChatStore {
 
             if reconciliation == .preserveOptimisticMessages {
                 self.applyAcceptedEnvelopeMetadata(response.envelope)
-                self.markRunHadToolCallsFromSnapshot(
-                    activeRun: response.activeRun,
-                    messages: response.envelope.conversation.messages
-                )
             } else if reconciliation == .reloadCanonicalConversation {
                 self.reconcileStaleAcceptedTerminalEnvelope(response.envelope)
             } else {
                 self.applyEnvelope(response.envelope)
+            }
+            if reconciliation != .reloadCanonicalConversation {
                 self.markRunHadToolCallsFromSnapshot(
                     activeRun: response.activeRun,
                     messages: response.envelope.conversation.messages
@@ -38,6 +45,15 @@ extension AIChatStore {
             self.schedulePersistCurrentDraftState()
             self.persistStateSynchronously(state: self.currentPersistedState())
             self.repairStatus = nil
+            self.recentTagBadgeRun = nil
+            if response.accepted, response.deduplicated != true,
+               let runId = response.acceptedRunId, UUID(uuidString: runId) != nil,
+               response.activeRun?.runId == runId,
+               let tagBadgeContext, tagBadgeContext == self.flashcardsStore.recentTagBadgeContext {
+                self.recentTagBadgeRun = AIChatTagBadgeRun(
+                    runId: runId, sessionId: response.sessionId, context: tagBadgeContext, outputs: [:]
+                )
+            }
             if response.activeRun != nil {
                 self.attachActiveLiveStreamIfPossible()
             } else if reconciliation == .reloadCanonicalConversation {

@@ -1520,6 +1520,7 @@ const thCatalog: TranslationCatalog = {
     targetMissing: "ไม่พบการ์ด สำรับ หรือแท็กที่เลือกอีกต่อไป",
   },
   tagsScreen: {
+    newBadge: "ใหม่",
     counts: {
       total: "ทั้งหมด {{count}}",
     },
@@ -1626,7 +1627,6 @@ const thCatalog: TranslationCatalog = {
       archiveActiveRunError: "หยุดคำตอบที่กำลังสร้างก่อนเก็บถาวรแชทนี้",
       archiveConfirm: "เก็บถาวรไหม",
       archiveError: "เก็บถาวรแชทนี้ไม่สำเร็จ ลองใหม่",
-      back: "ย้อนกลับ",
       cancel: "ยกเลิก",
       close: "ปิด",
       current: "ปัจจุบัน",
@@ -1641,9 +1641,7 @@ const thCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "ไม่พบแชทที่ตรงกับการค้นหา",
-      readOnlyNotice: "อ่านอย่างเดียว: คุยต่อในแชทเก่าไม่ได้",
       readerLoadError: "โหลดแชทนี้ไม่สำเร็จ",
-      readerLoading: "กำลังโหลดแชท...",
       rename: "เปลี่ยนชื่อ",
       renameError: "เปลี่ยนชื่อแชทนี้ไม่สำเร็จ ลองใหม่",
       save: "บันทึก",

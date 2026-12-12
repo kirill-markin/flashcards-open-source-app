@@ -21,9 +21,15 @@ import { getAuthConfig } from "../../auth/config";
 import { isStandaloneDeployment } from "../../deployment/standalone";
 
 /** How a surface identifies the call that failed: REST by its request URL, tool surfaces by tool. */
+export type McpRemediationCall = Readonly<{
+  surface: "mcp";
+  toolName: string;
+  fileUploadPhase?: "initial" | "reentry";
+}>;
+
 export type AgentRemediationCall =
   | Readonly<{ surface: "rest"; requestUrl: string }>
-  | Readonly<{ surface: "mcp"; toolName: string }>
+  | McpRemediationCall
   | Readonly<{ surface: "chat"; toolName: string }>;
 
 /**
@@ -32,6 +38,7 @@ export type AgentRemediationCall =
  * from the slim direct-image-ingestion entrypoint, which must not load the whole tool registry.
  */
 const SUBMIT_REVIEW_TOOL_NAME = "submit_review";
+const UPLOAD_MEDIA_TOOL_NAME = "upload_media";
 
 /**
  * What the failing call was doing, in terms no surface owns: remediation differs between
@@ -40,6 +47,9 @@ const SUBMIT_REVIEW_TOOL_NAME = "submit_review";
  */
 type FailingOperation =
   | "review_submission"
+  | "image_upload"
+  | "native_image_upload_initial"
+  | "native_image_upload_reentry"
   | "multipart_completion"
   | "multipart_abort"
   | "other";
@@ -71,6 +81,11 @@ function resolveFailingOperation(call: AgentRemediationCall): FailingOperation {
     return resolveRestOperation(call.requestUrl);
   }
 
+  if (call.surface === "mcp" && call.fileUploadPhase !== undefined) {
+    return call.fileUploadPhase === "reentry" ? "native_image_upload_reentry" : "native_image_upload_initial";
+  }
+
+  if (call.toolName === UPLOAD_MEDIA_TOOL_NAME) return "image_upload";
   return call.toolName === SUBMIT_REVIEW_TOOL_NAME ? "review_submission" : "other";
 }
 
@@ -101,6 +116,18 @@ type RemediationMeaning =
   | "review_card_suspended"
   | "review_already_recorded"
   | "review_id_reused_on_another_card"
+  | "card_version_required"
+  | "card_version_conflict"
+  | "card_image_not_ready"
+  | "card_pending_image_conflict"
+  | "image_source_url"
+  | "image_source_bytes"
+  | "chat_image_attachment_missing"
+  | "signed_image_put_required"
+  | "signed_image_session_missing"
+  | "signed_image_session_closed"
+  | "signed_image_session_completed"
+  | "signed_image_session_read_deadline"
   | "commit_outcome_unknown"
   | "service_temporarily_unavailable";
 
@@ -113,6 +140,23 @@ const MEANING_BY_CODE: Readonly<Record<string, RemediationMeaning | undefined>> 
   CARD_SUSPENDED: "review_card_suspended",
   REVIEW_EVENT_CONFLICT: "review_already_recorded",
   REVIEW_ID_CARD_MISMATCH: "review_id_reused_on_another_card",
+  CARD_VERSION_REQUIRED: "card_version_required",
+  CARD_VERSION_CONFLICT: "card_version_conflict",
+  CARD_IMAGE_NOT_READY: "card_image_not_ready",
+  CARD_PENDING_IMAGE_CONFLICT: "card_pending_image_conflict",
+  MEDIA_ASSET_IMAGE_SOURCE_UNSAFE: "image_source_url",
+  MEDIA_ASSET_IMAGE_SOURCE_REFUSED: "image_source_url",
+  MEDIA_ASSET_IMAGE_SOURCE_UNAVAILABLE: "image_source_url",
+  MEDIA_ASSET_IMAGE_SOURCE_TIMEOUT: "image_source_url",
+  MEDIA_ASSET_IMAGE_BYTES_TOO_LARGE: "image_source_bytes",
+  MEDIA_ASSET_IMAGE_EMPTY: "image_source_bytes",
+  CHAT_ATTACHMENT_NOT_FOUND: "chat_image_attachment_missing",
+  IMAGE_UPLOAD_SESSION_PUT_REQUIRED: "signed_image_put_required",
+  IMAGE_UPLOAD_SESSION_NOT_FOUND: "signed_image_session_missing",
+  IMAGE_UPLOAD_SESSION_ABORTED: "signed_image_session_closed",
+  IMAGE_UPLOAD_SESSION_EXPIRED: "signed_image_session_closed",
+  IMAGE_UPLOAD_SESSION_COMPLETED: "signed_image_session_completed",
+  IMAGE_UPLOAD_SESSION_READ_DEADLINE_EXCEEDED: "signed_image_session_read_deadline",
   DATABASE_COMMIT_OUTCOME_UNKNOWN: "commit_outcome_unknown",
   SERVICE_UNAVAILABLE: "service_temporarily_unavailable",
 };
@@ -137,6 +181,8 @@ const FIX_SQL_PREFIX = "Fix the sql string using error.message and any error.det
 const FIX_REQUEST_PREFIX = "Fix the request using error.message and any error.details.validationIssues, then ";
 const CHAT_FIX_SQL_PREFIX = "Fix the sql string using error.message and any details.validationIssues, then ";
 const CHAT_FIX_REQUEST_PREFIX = "Fix the arguments using error.message and any details.validationIssues, then ";
+const REPLAY_NATIVE_IMAGE_UPLOAD = "Have the client host replay upload_media with the original arguments and requestState on the same connection.";
+const RETRY_NATIVE_IMAGE_UPLOAD = `After a short delay, reuse the existing upload. ${REPLAY_NATIVE_IMAGE_UPLOAD}`;
 
 const MEANING_WORDING: Readonly<Record<RemediationMeaning, MeaningWording>> = {
   sql_rejected: {
@@ -179,6 +225,47 @@ const MEANING_WORDING: Readonly<Record<RemediationMeaning, MeaningWording>> = {
   review_id_reused_on_another_card: {
     shared: "This reviewId already identifies a recorded review of a different card, so nothing was stored for the card you submitted and no schedule advanced. Generate a new reviewId for this review and submit it again; reuse a reviewId only to retry the same card's submission.",
   },
+  card_version_required: {
+    shared: "Explicitly select card_version with the card's current text and include both card_id and card_version in the UPDATE guard.",
+  },
+  card_version_conflict: {
+    shared: "Reread the card's text and card_version, then merge the requested edit into the current text before retrying.",
+  },
+  card_image_not_ready: {
+    shared: "Use a ready mediaAssetId from the target workspace before writing its fcasset: reference.",
+  },
+  card_pending_image_conflict: {
+    shared: "Wait for the pending image to settle, then reread the side and card_version before retrying.",
+  },
+  image_source_url: {
+    mcp: () => "Use a fresh direct HTTPS image link or the signed file upload flow in get_guide(card_images).",
+    chat: () => "Use a fresh direct HTTPS image link or ask the user to attach the image to this conversation.",
+  },
+  image_source_bytes: {
+    shared: "Provide a nonempty JPEG, PNG or WebP within the image size limit before retrying.",
+  },
+  chat_image_attachment_missing: {
+    chat: () => "Use the /files/ path shown for an image attached to this conversation, or ask the user to attach the image again.",
+  },
+  signed_image_put_required: {
+    mcp: ({ operation }) => operation === "native_image_upload_reentry"
+      ? `Have the client host send the prescribed PUT first if it knows the PUT was never sent. If the PUT succeeded or may have reached storage, reuse the existing upload. ${REPLAY_NATIVE_IMAGE_UPLOAD} Report a repeated refusal after a confirmed PUT.`
+      : "Send the signed PUT if it was never attempted. If it succeeded or its outcome is uncertain, retry complete with the same sessionId first. Report a repeated refusal after a confirmed PUT.",
+  },
+  signed_image_session_missing: {
+    mcp: () => "Use the sessionId, connection and workspace from begin.",
+  },
+  signed_image_session_closed: {
+    mcp: () => "Begin a fresh signed upload if the image is still needed.",
+  },
+  signed_image_session_completed: {
+    mcp: () => "Replay complete with the same sessionId to recover the ready asset.",
+  },
+  signed_image_session_read_deadline: {
+    mcp: ({ operation }) => operation === "native_image_upload_reentry"
+      ? `${REPLAY_NATIVE_IMAGE_UPLOAD} Reuse the existing upload.`
+      : "Retry complete with the same sessionId, connection and workspace to recover the ready asset. Reuse the existing upload.",
+  },
   commit_outcome_unknown: {
     rest: ({ operation }) => {
       if (operation === "review_submission") {
@@ -195,12 +282,22 @@ const MEANING_WORDING: Readonly<Record<RemediationMeaning, MeaningWording>> = {
 
       return "Do not blindly replay the same request. Reload and check the current state first, then retry only if the requested change is confirmed absent. Use requestId when debugging.";
     },
-    mcp: ({ toolName, operation }) => (operation === "review_submission"
-      ? "Retry submit_review with the identical workspaceId, reviewId, rating, and cardId. Do not advance until the result is confirmed."
-      : `The previous mutation's outcome could not be confirmed. Do not blindly re-run it: first call sql_query with a SELECT to check whether the change already applied, and only call the ${toolName} tool again if the change is confirmed absent.`),
-    chat: ({ toolName, operation }) => (operation === "review_submission"
-      ? "Retry submit_review with the identical workspaceId, reviewId, rating, and cardId. Do not advance until the result is confirmed."
-      : `The previous mutation's outcome could not be confirmed. Do not blindly re-run it: first call sql_query with a SELECT to check whether the change already applied, and only call the ${toolName} tool again if the change is confirmed absent.`),
+    mcp: ({ toolName, operation }) => {
+      if (operation === "native_image_upload_reentry") {
+        return `${REPLAY_NATIVE_IMAGE_UPLOAD} The replay recovers the committed result or resumes completion using the existing upload.`;
+      }
+
+      if (operation === "native_image_upload_initial") {
+        return "The upload session may have been created. This call returned no upload target or requestState. Report the uncertainty before starting another file transfer.";
+      }
+
+      return operation === "image_upload"
+        ? "For a signed completion, retry complete with the same sessionId to recover its state. For a signed abort, retry the same abort. For a direct import, report the uncertainty before importing the image again."
+        : renderToolCommitOutcomeUnknown(toolName, operation);
+    },
+    chat: ({ toolName, operation }) => operation === "image_upload"
+      ? "The image import may have committed. Tell the user the outcome is uncertain before importing the image again."
+      : renderToolCommitOutcomeUnknown(toolName, operation),
   },
   service_temporarily_unavailable: {
     rest: ({ operation }) => {
@@ -214,10 +311,18 @@ const MEANING_WORDING: Readonly<Record<RemediationMeaning, MeaningWording>> = {
 
       return "Retry the same request after the Retry-After delay. If it fails again, treat it as a server-side error and stop changing the request. Use requestId when debugging.";
     },
-    mcp: ({ toolName }) => `The service is temporarily unavailable. Retry the same ${toolName} tool call after a short delay without changing the request.`,
+    mcp: ({ toolName, operation }) => operation === "native_image_upload_reentry"
+      ? RETRY_NATIVE_IMAGE_UPLOAD
+      : `The service is temporarily unavailable. Retry the same ${toolName} tool call after a short delay without changing the request.`,
     chat: ({ toolName }) => `The service is temporarily unavailable. Retry the same ${toolName} tool call once after a short delay without changing the request, and tell the user if it fails again.`,
   },
 };
+
+function renderToolCommitOutcomeUnknown(toolName: string, operation: FailingOperation): string {
+  return operation === "review_submission"
+    ? "Retry submit_review with the identical workspaceId, reviewId, rating, and cardId. Do not advance until the result is confirmed."
+    : `The previous mutation's outcome could not be confirmed. Do not blindly re-run it: first call sql_query with a SELECT to check whether the change already applied, and only call the ${toolName} tool again if the change is confirmed absent.`;
+}
 
 const RETRY_UNCHANGED_REST_REQUEST = "Retry the unchanged request after the Retry-After delay. If it fails again, stop and use requestId when debugging.";
 const RELOAD_REST_UPLOAD_STATE_AFTER_MISMATCH = "Reload the upload session and media asset before taking another action. Do not blindly replay the mismatched completion or assume rollback; if no completed asset exists, close the stale session as allowed and create a fresh upload with the correct bytes and metadata.";
@@ -433,6 +538,13 @@ function renderMcpInstructions(
 
   if (wording?.shared !== undefined) {
     return wording.shared;
+  }
+
+  if (
+    context.operation === "native_image_upload_reentry"
+    && (context.statusCode >= 500 || code === "MEDIA_ASSET_WRITER_BUSY")
+  ) {
+    return RETRY_NATIVE_IMAGE_UPLOAD;
   }
 
   return context.statusCode >= 500

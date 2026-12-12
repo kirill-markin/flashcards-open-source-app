@@ -33,7 +33,7 @@ import {
   listChatMessagesLatest,
   type PersistedChatMessageItem,
 } from "../store";
-import { diffAssistantContent } from "./diff";
+import { diffAssistantContent, isReasoningSummaryClosed } from "./diff";
 import type { LiveStreamParams } from "./request";
 import {
   createLiveConnectionState,
@@ -268,33 +268,42 @@ function buildReasoningDonePayloads(
 ): ReadonlyArray<AssistantReasoningDonePayload> {
   const payloads: AssistantReasoningDonePayload[] = [];
 
-  for (let index = 0; index < content.length; index += 1) {
-    const part = content[index];
-    if (part?.type !== "reasoning_summary") {
+  const currentReasoningIds = new Set<string>();
+  for (const [index, part] of content.entries()) {
+    if (part.type !== "reasoning_summary") {
       continue;
     }
-
+    const reasoningId = part.streamPosition.itemId;
+    currentReasoningIds.add(reasoningId);
     const previousIndex = previousContent.findIndex((previousPart) =>
       previousPart.type === "reasoning_summary"
-      && previousPart.streamPosition.itemId === part.streamPosition.itemId,
+      && previousPart.streamPosition.itemId === reasoningId,
     );
-    const wasAlreadyClosed = previousIndex >= 0
-      && previousContent.slice(previousIndex + 1).some((nextPart) =>
-        nextPart.type === "text"
-        || nextPart.type === "tool_call"
-        || nextPart.type === "reasoning_summary",
-      );
-    if (wasAlreadyClosed) {
-      continue;
+    if (!isReasoningSummaryClosed(content, index) && !isReasoningSummaryClosed(previousContent, previousIndex)) {
+      payloads.push({
+        type: "assistant_reasoning_done",
+        reasoningId,
+        cursor,
+        itemId,
+        outputIndex: part.streamPosition.outputIndex,
+      });
     }
+  }
 
-    payloads.push({
-      type: "assistant_reasoning_done",
-      reasoningId: part.streamPosition.itemId,
-      cursor,
-      itemId,
-      outputIndex: part.streamPosition.outputIndex,
-    });
+  for (const [index, part] of previousContent.entries()) {
+    if (
+      part.type === "reasoning_summary"
+      && !currentReasoningIds.has(part.streamPosition.itemId)
+      && !isReasoningSummaryClosed(previousContent, index)
+    ) {
+      payloads.push({
+        type: "assistant_reasoning_done",
+        reasoningId: part.streamPosition.itemId,
+        cursor,
+        itemId,
+        outputIndex: part.streamPosition.outputIndex,
+      });
+    }
   }
 
   return payloads;

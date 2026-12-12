@@ -11,16 +11,11 @@ import com.flashcardsopensourceapp.data.local.database.entities.AppLocalSettings
 import com.flashcardsopensourceapp.data.local.database.entities.CardAdditionGuideRefreshEntity
 import com.flashcardsopensourceapp.data.local.database.entities.CardAdditionGuideSettingsAttempt
 import com.flashcardsopensourceapp.data.local.cloud.sync.LocalOutboxWriteGate
-import com.flashcardsopensourceapp.data.local.cloud.sync.LocalOutboxWritesBlockedException
 import com.flashcardsopensourceapp.data.local.cloud.sync.guideCreateRows
 import com.flashcardsopensourceapp.data.local.cloud.wire.putNullableString
-import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudBoolean
-import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudInt
-import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudString
 import com.flashcardsopensourceapp.data.local.model.cloud.AccountDeletionState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeMode
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
-import com.flashcardsopensourceapp.data.local.model.cloud.CloudCardMaintenanceAttempt
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryReason
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudEntitlement
@@ -43,12 +38,10 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -129,6 +122,10 @@ class CloudPreferencesStore(
     private val entitlementStore = CloudEntitlementStore(metadataPreferences = metadataPreferences)
     private val accountDeletionState = MutableStateFlow(loadAccountDeletionState())
     private val serverConfigurationState = MutableStateFlow(loadServerConfiguration())
+    internal val cardMaintenanceAttemptStore = CloudCardMaintenanceAttemptStore(
+        metadataPreferences = metadataPreferences,
+        currentApiBaseUrl = { currentServerConfiguration().apiBaseUrl }
+    )
     private val cloudCredentialRecoveryStateJson = MutableStateFlow(loadCloudCredentialRecoveryStateJsonFromPreferences())
     private val firstReviewOnboardingDeliveryGate = Mutex()
     private val localOutboxWriteGate = LocalOutboxWriteGate(hasPendingGuestUpgrade = {
@@ -688,6 +685,13 @@ class CloudPreferencesStore(
         return pendingGuestUpgradeStore.observePendingGuestUpgrade()
     }
 
+    internal suspend fun awaitPendingGuestUpgradeClear() {
+        pendingGuestUpgradeStore.awaitPendingGuestUpgradeClear()
+    }
+
+    internal suspend fun loadGuestUpgradeCheckpoint(): GuestUpgradeCheckpoint? =
+        withContext(Dispatchers.IO) { pendingGuestUpgradeStore.loadCheckpoint() }
+
     internal fun loadPendingGuestUpgrade(): PendingGuestUpgradeState? {
         return pendingGuestUpgradeStore.loadPendingGuestUpgrade()
     }
@@ -752,78 +756,6 @@ class CloudPreferencesStore(
         return localOutboxWriteGate.runWithLocalOutboxWritesAllowed(block = block)
     }
 
-    internal fun requireCardMaintenanceRefreshComplete(workspaceId: String) {
-        val attempt = loadCardMaintenanceAttempt(workspaceId = workspaceId)
-        if (attempt != null && !attempt.isRefreshComplete) {
-            throw LocalOutboxWritesBlockedException(
-                "Sync workspace '$workspaceId' to finish applying card maintenance before making changes."
-            )
-        }
-    }
-
-    internal fun loadCardMaintenanceAttempt(workspaceId: String): CloudCardMaintenanceAttempt? {
-        return readCardMaintenanceAttempt(key = cardMaintenanceAttemptKey(workspaceId = workspaceId))
-    }
-
-    internal fun observeCardMaintenanceAttempt(workspaceId: String): Flow<CloudCardMaintenanceAttempt?> {
-        val key = cardMaintenanceAttemptKey(workspaceId = workspaceId)
-        return callbackFlow {
-            val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, changedKey ->
-                if (changedKey == null || changedKey == key) trySend(Unit)
-            }
-            metadataPreferences.registerOnSharedPreferenceChangeListener(listener)
-            trySend(Unit)
-            awaitClose {
-                metadataPreferences.unregisterOnSharedPreferenceChangeListener(listener)
-            }
-        }.map { readCardMaintenanceAttempt(key = key) }
-    }
-
-    private fun readCardMaintenanceAttempt(key: String): CloudCardMaintenanceAttempt? {
-        val value = metadataPreferences.getString(key, null) ?: return null
-        val attempt = JSONObject(value)
-        return CloudCardMaintenanceAttempt(
-            attemptId = attempt.requireCloudString("attemptId", "cardMaintenanceAttempt.attemptId"),
-            previewFingerprint = attempt.requireCloudString("previewFingerprint", "cardMaintenanceAttempt.previewFingerprint"),
-            affectedCardsCount = if (attempt.has("affectedCardsCount")) {
-                attempt.requireCloudInt("affectedCardsCount", "cardMaintenanceAttempt.affectedCardsCount")
-            } else {
-                null
-            },
-            isRefreshComplete = attempt.requireCloudBoolean("isRefreshComplete", "cardMaintenanceAttempt.isRefreshComplete")
-        )
-    }
-
-    internal suspend fun saveCardMaintenanceAttempt(workspaceId: String, attempt: CloudCardMaintenanceAttempt) {
-        val key = cardMaintenanceAttemptKey(workspaceId = workspaceId)
-        val value = JSONObject()
-            .put("attemptId", attempt.attemptId)
-            .put("previewFingerprint", attempt.previewFingerprint)
-            .put("affectedCardsCount", attempt.affectedCardsCount)
-            .put("isRefreshComplete", attempt.isRefreshComplete)
-            .toString()
-        withContext(Dispatchers.IO) {
-            check(metadataPreferences.edit().putString(key, value).commit()) {
-                "Could not persist the card maintenance attempt for workspace '$workspaceId'."
-            }
-        }
-    }
-
-    internal suspend fun clearCardMaintenanceAttempt(workspaceId: String) {
-        val key = cardMaintenanceAttemptKey(workspaceId = workspaceId)
-        if (metadataPreferences.contains(key)) {
-            withContext(Dispatchers.IO) {
-                check(metadataPreferences.edit().remove(key).commit()) {
-                    "Could not clear the card maintenance attempt for workspace '$workspaceId'."
-                }
-            }
-        }
-    }
-
-    private fun cardMaintenanceAttemptKey(workspaceId: String): String {
-        return "card-maintenance-attempt:${currentServerConfiguration().apiBaseUrl}:$workspaceId"
-    }
-
     internal suspend fun hasPendingGuestUpgrade(): Boolean {
         return pendingGuestUpgradeStore.hasPendingGuestUpgrade()
     }
@@ -873,7 +805,40 @@ class CloudPreferencesStore(
             updatedAtMillis = updatedAtMillis
         )
         database.appLocalSettingsDao().insertSettings(updatedSettings)
+        publishUpdatedCloudSettings(currentSettings, updatedSettings)
+    }
+
+    internal suspend fun <Result> commitLinkedWorkspaceSelection(
+        accountSnapshot: CloudAccountSnapshot,
+        workspaceId: String,
+        updateLocalWorkspaceInTransaction: suspend (CloudSettings) -> Result
+    ): Result {
+        val (currentSettings, updatedSettings, result) = database.withTransaction {
+            val current = database.appLocalSettingsDao().loadSettings() ?: currentCloudSettingsEntity()
+            check(current.cloudState == CloudAccountState.LINKED.name && current.linkedUserId == accountSnapshot.userId) {
+                "Committing a workspace selection requires the current linked account."
+            }
+            val result = updateLocalWorkspaceInTransaction(current.toCloudSettings())
+            val updated = current.copy(
+                linkedWorkspaceId = workspaceId,
+                linkedEmail = accountSnapshot.email,
+                activeWorkspaceId = workspaceId,
+                updatedAtMillis = System.currentTimeMillis()
+            )
+            database.appLocalSettingsDao().insertSettings(updated)
+            Triple(current, updated, result)
+        }
+        publishUpdatedCloudSettings(currentSettings, updatedSettings)
+        return result
+    }
+
+    private fun publishUpdatedCloudSettings(
+        currentSettings: AppLocalSettingsEntity,
+        updatedSettings: AppLocalSettingsEntity
+    ) {
         val newSettings = persistInMemoryCloudSettings(settings = updatedSettings)
+        val cloudState = newSettings.cloudState
+        val linkedUserId = newSettings.linkedUserId
         firstCardAdditionStore.bind(
             owner = firstCardAdditionOwner(newSettings),
             isLocalGuest = cloudState == CloudAccountState.DISCONNECTED,

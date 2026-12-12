@@ -147,6 +147,12 @@ export type PersistentStorageBreadcrumbDetails = Readonly<{
 
 export type IndexedDbOperation = "open" | "clear";
 
+export type IndexedDbCursorReadOperation =
+  | "review_screen_snapshot"
+  | "workspace_tags_summary"
+  | "review_due_badge_refresh"
+  | "active_card_count_refresh";
+
 export type IndexedDbOperationFailedBreadcrumbDetails = Readonly<{
   eventName: "indexed_db_operation_failed";
   indexedDbOperation: IndexedDbOperation;
@@ -195,7 +201,13 @@ export type IndexedDbDeleteLifecycleBreadcrumbDetails = Readonly<{
 export type IndexedDbOperationBreadcrumbDetails =
   | IndexedDbOperationFailedBreadcrumbDetails
   | IndexedDbOpenLifecycleBreadcrumbDetails
-  | IndexedDbDeleteLifecycleBreadcrumbDetails;
+  | IndexedDbDeleteLifecycleBreadcrumbDetails
+  | Readonly<{
+    eventName: "indexed_db_cursor_read_recovered";
+    operation: IndexedDbCursorReadOperation;
+    databaseName: string;
+    databaseVersion: number;
+  }>;
 
 export type WebBreadcrumbEvent =
   | Readonly<{
@@ -371,6 +383,8 @@ export type WebAppOperation =
   | "cards_list_load"
   | "cards_page_load"
   | "review_data_load"
+  | "review_due_badge_refresh"
+  | "active_card_count_refresh"
   | "review_submit"
   | "review_rollback_lookup"
   | "review_replenish"
@@ -393,6 +407,8 @@ export type WebAppOperation =
   | "mobile_app_promo_state_load"
   | "mobile_app_promo_status_load"
   | "mobile_app_promo_state_save"
+  | "mobile_app_promo_claim"
+  | "mobile_app_promo_claim_release"
   | "friend_invitation_accept"
   | "friend_invitation_copy"
   | "friend_invitation_create"
@@ -406,7 +422,6 @@ export type WebAppOperation =
   | "chat_dictation_transcribe"
   | "chat_history_archive"
   | "chat_history_list"
-  | "chat_history_read"
   | "chat_history_rename"
   | "chat_send_prepare"
   | "chat_tool_call_copy"

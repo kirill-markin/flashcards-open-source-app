@@ -23,7 +23,9 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfigurat
 import com.flashcardsopensourceapp.data.local.model.ai.StoredGuestAiSession
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 @Serializable
 private enum class AiChatRoleWire {
@@ -101,6 +103,7 @@ private data class AiChatAcceptedConversationEnvelopeWire(
     val chatConfig: AiChatServerConfigWire,
     val activeRun: AiChatActiveRunWire? = null,
     val deduplicated: StrictRemoteBoolean? = null,
+    val acceptedRunId: JsonElement? = null,
     val customInstructions: StrictRemoteString? = null
 )
 
@@ -184,11 +187,6 @@ internal fun decodeAiChatGuestSession(
 internal fun decodeAiChatStartRunResponse(payload: String): AiChatStartRunResponse {
     val wire = decodeAiChatWire<AiChatAcceptedConversationEnvelopeWire>(payload = payload, context = "chat.start")
     return wire.asAcceptedConversationEnvelope()
-}
-
-internal fun decodeAiChatSessionSnapshot(payload: String): AiChatSessionSnapshot {
-    val wire = decodeAiChatWire<AiChatConversationEnvelopeWire>(payload = payload, context = "chat.snapshot")
-    return wire.asConversationEnvelope()
 }
 
 internal fun decodeAiChatBootstrapResponse(payload: String): AiChatBootstrapResponse {
@@ -362,6 +360,7 @@ private fun AiChatAcceptedConversationEnvelopeWire.asAcceptedConversationEnvelop
         chatConfig = this.chatConfig.asDomain(),
         activeRun = this.activeRun?.asDomain(),
         deduplicated = this.deduplicated?.value,
+        acceptedRunId = (this.acceptedRunId as? JsonPrimitive)?.takeIf { it.isString }?.content,
         customInstructions = this.customInstructions?.value
     )
 }

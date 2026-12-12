@@ -44,7 +44,10 @@ import com.flashcardsopensourceapp.feature.ai.aiToolCallSummaryTag
 import com.flashcardsopensourceapp.feature.ai.strings.aiTextProvider
 
 @Composable
-internal fun ToolCallCard(toolCall: AiChatToolCall) {
+internal fun ToolCallCard(
+    toolCall: AiChatToolCall,
+    onDisclosureExpansionChanged: (Boolean) -> Unit
+) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val textProvider = remember(context) { aiTextProvider(context = context) }
@@ -78,6 +81,7 @@ internal fun ToolCallCard(toolCall: AiChatToolCall) {
             },
             onToggle = {
                 isExpanded = isExpanded.not()
+                onDisclosureExpansionChanged(isExpanded)
             },
             labelModifier = Modifier.testTag(tag = aiToolCallSummaryTag),
             statusModifier = Modifier.testTag(tag = aiToolCallStatusTag),

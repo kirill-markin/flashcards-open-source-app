@@ -251,32 +251,23 @@ the binding to the asset and job services, the actor and the replica live in
 [`mcp/cardImages.ts`](../apps/backend/src/mcp/cardImages.ts).
 
 Set `NIBOMO_MCP_CARD_IMAGES_ENABLED=true` in the self-hosted `.env` and start
-the stack. The existing MCP endpoint serves image uploads and card operations
-using the backend's RustFS application credential. Generation and retry are
-available when the server is configured to run its operator-funded AI worker.
-A server in personal-key-only mode still serves image uploads and card operations.
+the stack. Generation and retry require an operator-funded AI worker. A
+server in personal-key-only mode still serves card operations.
 
 Check the backend and worker logs after startup. The `backend` start record carries
-`cardImages` (`disabled`, `generating`, or `refused:<code>`) and
-`cardImageUpload` (`disabled`, `no_storage` or `rustfs`). Enabled, `backend`
+`cardImages` (`disabled`, `generating`, or `refused:<code>`). With the flag enabled, `backend`
 first runs a read-only probe for the
-[`0271`](../db/migrations/0271_card_image_jobs.sql) tables and functions it
+[`0277`](../db/migrations/0277_card_image_jobs.sql) tables and functions it
 uses and refuses to start without them. The worker's `chat_worker_config` record carries
 `cardImageJobs`. When generation is on, `card_image_worker_config` lists the loop settings. The worker also
 refuses to start without the
-[`0271`](../db/migrations/0271_card_image_jobs.sql) job schema, and its
+[`0277`](../db/migrations/0277_card_image_jobs.sql) job schema, and its
 `/health/ready` fails while the loop's last batch failed. The backend's
 in-process generated-media promotion attaches each finished image.
 
-- Upload: `upload` takes the image inline as base64 (or a `data:` URL),
-  at most `MAX_MCP_CARD_IMAGE_UPLOAD_BYTES` decoded bytes
-  ([`requestLimits.ts`](../apps/backend/src/mcp/requestLimits.ts)), so the MCP
-  body limit is unchanged. The existing image ingestion decodes it, accepts only
-  still JPEG, PNG or WebP, and stores a normalized JPEG. The server never
-  fetches a URL, and MCP does not offer the presigned upload, which stores
-  bytes without decoding them.
-- Writes (`upload`, `attach`, `remove`) carry the connection's own sync replica,
-  the same one its SQL writes and reviews carry.
+- Use `upload_media` to save a new image and pass its `mediaAssetId` to
+  `attach`. See `get_guide(card_images)` for the shared upload contract.
+- Card changes (`attach`, `remove`) carry the connection's sync replica.
 - Generation is paid by the operator only. A personal OpenAI key cannot fund a
   queued job, so the tool offers no funding choice. Cost is `null` unless the
   server has an image price; then `maxUsd` is refused and `maxImages` is the cap.

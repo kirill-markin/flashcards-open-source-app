@@ -12,6 +12,7 @@ import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiConversatio
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canReplaceAiDraft
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.forSession
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.isAiChatConversationStale
+import com.flashcardsopensourceapp.feature.ai.runtime.conversation.isPausedForGuestSignIn
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.makeAiDraftState
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.normalizeAiChatPersistedStateForWorkspace
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.resolveAiChatSessionIdForWorkspace
@@ -35,6 +36,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -60,9 +64,12 @@ internal class AiChatRuntimeLifecycleCoordinator(
             retryBootstrapIfLoadingWithoutOwner(accessContext = accessContext)
             return
         }
+        context.clearTagBadgeRuns()
         accessContextLoadGeneration += 1L
         val loadGeneration: Long = accessContextLoadGeneration
         cancelActiveDictation("AI dictation cancelled because access context changed.")
+        context.activeStopJob?.cancel()
+        context.activeStopJob = null
         context.activeAttachmentImportJob?.cancel(
             cause = CancellationException("AI attachment import cancelled because access context changed.")
         )
@@ -74,6 +81,8 @@ internal class AiChatRuntimeLifecycleCoordinator(
             cause = CancellationException("AI live attach cancelled because access context changed.")
         )
         context.activeLiveJob = null
+        context.activeOlderMessagesJob?.cancel()
+        context.activeOlderMessagesJob = null
         if (context.activeBootstrapJob != null) {
             context.activeBootstrapJob?.cancel(
                 cause = CancellationException("AI bootstrap cancelled because access context changed.")
@@ -120,24 +129,24 @@ internal class AiChatRuntimeLifecycleCoordinator(
                 return@launch
             }
             val draftState = storedDraft.forSession(workspaceId = accessContext.workspaceId, sessionId = persistedSessionId)
+            val loadedAccessKey = context.activeAccessContext?.runtimeKey()
+            val unavailableSessionIds = context.unavailableSessions(accessKey = loadedAccessKey)
             val nextState = makeAiDraftState(
                 workspaceId = accessContext.workspaceId,
                 persistedState = persistedState
             ).copy(
-                loadedAccessKey = context.activeAccessContext?.runtimeKey(),
+                loadedAccessKey = loadedAccessKey,
+                unavailableSessionIds = unavailableSessionIds,
                 draftMessage = draftState.draftMessage,
                 pendingAttachments = draftState.pendingAttachments,
                 importRequest = draftState.importRequest,
-                conversationBootstrapState = if (accessContext.workspaceId == null) {
-                    AiConversationBootstrapState.LOADING
-                } else if (shouldBootstrapConversation(
+                conversationBootstrapState = when {
+                    persistedSessionId in unavailableSessionIds -> AiConversationBootstrapState.UNAVAILABLE
+                    accessContext.workspaceId == null || shouldBootstrapConversation(
                         accessContext = accessContext,
                         hasConsent = context.hasConsent()
-                    )
-                ) {
-                    AiConversationBootstrapState.LOADING
-                } else {
-                    AiConversationBootstrapState.READY
+                    ) -> AiConversationBootstrapState.LOADING
+                    else -> AiConversationBootstrapState.READY
                 }
             )
 
@@ -145,7 +154,7 @@ internal class AiChatRuntimeLifecycleCoordinator(
             if (storedDraft.importRequest == null || draftState.importRequest != null) {
                 context.persistCurrentState()
             }
-            if (accessContext.workspaceId == null) {
+            if (accessContext.workspaceId == null || persistedSessionId in unavailableSessionIds) {
                 return@launch
             }
             if (
@@ -176,13 +185,43 @@ internal class AiChatRuntimeLifecycleCoordinator(
         }
     }
 
+    suspend fun observeGuestSignInRecovery() {
+        combine(context.state, context.screenVisibility) { state, isVisible ->
+            state.loadedAccessKey.takeIf { isVisible && state.isPausedForGuestSignIn() }
+        }.distinctUntilChanged().collectLatest { pausedAccessKey ->
+            if (pausedAccessKey == null) {
+                return@collectLatest
+            }
+            context.activeBootstrapJob?.join()
+            context.activeWarmUpJob?.join()
+            context.activeFreshSessionJob?.join()
+            // Clearance is retained even if sign-in finished before chat published the pause.
+            context.aiChatRepository.awaitPendingGuestUpgradeClear()
+
+            val accessContext = context.activeAccessContext ?: return@collectLatest
+            val state = context.runtimeStateMutable.value
+            if (context.isScreenVisible.not() || state.isPausedForGuestSignIn().not() ||
+                state.loadedAccessKey != pausedAccessKey || accessContext.runtimeKey() != pausedAccessKey
+            ) {
+                return@collectLatest
+            }
+            val hasConsent = context.hasConsent()
+            if (shouldBootstrapConversation(accessContext = accessContext, hasConsent = hasConsent)) {
+                startConversationBootstrap(false, context.nextResumeDiagnostics())
+            } else if (shouldPrepareGuestAccess(accessContext = accessContext, hasConsent = hasConsent)) {
+                context.runtimeStateMutable.update { it.copy(guestAccessPreparationError = null) }
+                prepareGuestAccessIfNeeded(accessContext = accessContext)
+            }
+        }
+    }
+
     fun onScreenVisible() {
-        context.isScreenVisible = true
+        context.screenVisibility.value = true
         warmUpLinkedSessionIfNeeded(resumeDiagnostics = context.nextResumeDiagnostics())
     }
 
     fun onScreenHidden() {
-        context.isScreenVisible = false
+        context.screenVisibility.value = false
         detachLiveStream("AI live stream detached because the screen is no longer visible.")
     }
 
@@ -214,7 +253,10 @@ internal class AiChatRuntimeLifecycleCoordinator(
         if (accessContext.cloudState == CloudAccountState.LINKING_READY) {
             return
         }
-        if (context.activeWarmUpJob != null || context.activeFreshSessionJob != null) {
+        if (currentState.isPausedForGuestSignIn() || context.activeStopJob != null ||
+            context.activeWarmUpJob != null || context.activeBootstrapJob != null || context.activeFreshSessionJob != null ||
+            (currentState.activeRun != null && context.activeLiveJob?.isActive == true)
+        ) {
             return
         }
         if (
@@ -388,7 +430,7 @@ internal class AiChatRuntimeLifecycleCoordinator(
         if (canUseAi.not()) {
             return false
         }
-        if (context.activeFreshSessionJob != null || canReplaceAiDraft(state = state).not()) {
+        if (state.isHistorySelection || context.activeFreshSessionJob != null || !canReplaceAiDraft(state = state)) {
             return false
         }
 

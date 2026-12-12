@@ -1520,6 +1520,7 @@ const etCatalog: TranslationCatalog = {
     targetMissing: "Valitud kaarti, kaardipakki või silti pole enam olemas.",
   },
   tagsScreen: {
+    newBadge: "Uus",
     counts: {
       total: "Kokku: {{count}}",
     },
@@ -1626,7 +1627,6 @@ const etCatalog: TranslationCatalog = {
       archiveActiveRunError: "Enne selle vestluse arhiveerimist peata praegune vastus.",
       archiveConfirm: "Arhiveerida?",
       archiveError: "Vestlust ei õnnestunud arhiveerida. Proovi uuesti.",
-      back: "Tagasi",
       cancel: "Tühista",
       close: "Sulge",
       current: "Praegune",
@@ -1641,9 +1641,7 @@ const etCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "Otsingule ei vasta ükski vestlus.",
-      readOnlyNotice: "Ainult lugemiseks: vanu vestlusi ei saa jätkata.",
       readerLoadError: "Vestlust ei õnnestunud laadida.",
-      readerLoading: "Vestluse laadimine...",
       rename: "Nimeta ümber",
       renameError: "Vestlust ei õnnestunud ümber nimetada. Proovi uuesti.",
       save: "Salvesta",

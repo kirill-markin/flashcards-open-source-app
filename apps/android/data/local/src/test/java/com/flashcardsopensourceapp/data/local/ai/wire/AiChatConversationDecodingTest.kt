@@ -94,7 +94,7 @@ class AiChatConversationDecodingTest {
 
     @Test
     fun decodeSnapshotEnvelopeWithoutActiveRun() {
-        val snapshot = decodeAiChatSessionSnapshot(
+        val snapshot = decodeAiChatBootstrapResponse(
             payload = """
             {
               "sessionId": "session-1",
@@ -127,7 +127,7 @@ class AiChatConversationDecodingTest {
 
     @Test
     fun decodeSnapshotEnvelopeWithUnknownContentFallsBackToUnknownPart() {
-        val snapshot = decodeAiChatSessionSnapshot(
+        val snapshot = decodeAiChatBootstrapResponse(
             payload = """
             {
               "sessionId": "session-1",
@@ -175,7 +175,7 @@ class AiChatConversationDecodingTest {
 
     @Test
     fun decodeSnapshotEnvelopeWithoutComposerSuggestionsDefaultsToEmptyList() {
-        val snapshot = decodeAiChatSessionSnapshot(
+        val snapshot = decodeAiChatBootstrapResponse(
             payload = """
             {
               "sessionId": "session-1",
@@ -297,8 +297,8 @@ class AiChatConversationDecodingTest {
     }
 
     @Test
-    fun decodeAiChatSessionSnapshotMapsToolCallWithoutSyncField() {
-        val snapshot = decodeAiChatSessionSnapshot(
+    fun decodeAiChatBootstrapResponseMapsToolCallWithoutSyncField() {
+        val snapshot = decodeAiChatBootstrapResponse(
             payload = """
             {
               "sessionId": "session-1",

@@ -353,7 +353,10 @@ class CloudGuestSessionCoordinator(
 
         resumeOfflineGuestActivation()
         var currentCloudSettings = preferencesStore.currentCloudSettings()
-        if (hasInvalidActiveWorkspaceId(cloudSettings = currentCloudSettings)) {
+        // Linked sync verifies the server selection before repairing an interrupted workspace transition.
+        if (currentCloudSettings.cloudState != CloudAccountState.LINKED &&
+            hasInvalidActiveWorkspaceId(cloudSettings = currentCloudSettings)
+        ) {
             normalizeActiveWorkspaceIdToLocalShell()
             currentCloudSettings = preferencesStore.currentCloudSettings()
         }

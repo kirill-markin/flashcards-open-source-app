@@ -52,6 +52,7 @@ struct AIChatStartRunRequestBody: Encodable, Hashable, Sendable {
     let uiLocale: String?
     // Keep optional until minimum supported backend and first-party AI client versions are greater than 1.5.0.
     let workspaceId: String?
+    let allowNonCurrentSession: Bool?
 }
 
 /// File and image bytes never travel in `POST /chat`: each is staged through `POST /chat/files/uploads` and named by an `upload` part.
@@ -190,6 +191,7 @@ struct AIChatStartRunResponse: Hashable, Sendable {
     let chatConfig: AIChatServerConfig
     let activeRun: AIChatActiveRun?
     let deduplicated: Bool?
+    var acceptedRunId: String? = nil
     var customInstructions: AIChatCustomInstructionsReading? = nil
 
     var envelope: AIChatConversationEnvelope {
@@ -278,6 +280,25 @@ extension AIChatStartRunRequestBody {
             timezone: timezone,
             uiLocale: uiLocale,
             workspaceId: nil
+        )
+    }
+
+    init(
+        sessionId: String?,
+        clientRequestId: String,
+        content: [AIChatStartRunContentPart],
+        timezone: String,
+        uiLocale: String?,
+        workspaceId: String?
+    ) {
+        self.init(
+            sessionId: sessionId,
+            clientRequestId: clientRequestId,
+            content: content,
+            timezone: timezone,
+            uiLocale: uiLocale,
+            workspaceId: workspaceId,
+            allowNonCurrentSession: nil
         )
     }
 }

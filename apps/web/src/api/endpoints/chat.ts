@@ -8,6 +8,7 @@ import {
   parseStartChatRunResponse,
   parseStopChatRunResponse,
 } from "../../apiContracts/chat";
+import { ApiContractError } from "../../apiContracts/core";
 import {
   OWN_OPENAI_KEY_HEADER_NAME,
   readActiveOwnOpenAIKey,
@@ -79,6 +80,17 @@ function buildChatSnapshotPath(sessionId: string, workspaceId: string): string {
   return `/chat?${searchParams.toString()}`;
 }
 
+function requireRequestedChatSession<Response extends Readonly<{ sessionId: string }>>(
+  response: Response,
+  sessionId: string,
+  endpoint: string,
+): Response {
+  if (response.sessionId !== sessionId) {
+    throw new ApiContractError(endpoint, "sessionId", `requested session ${sessionId}`);
+  }
+  return response;
+}
+
 export async function getCurrentChatSnapshot(
   workspaceId: string,
   signal: AbortSignal,
@@ -100,7 +112,8 @@ export async function getChatSnapshot(
   return recordingCustomInstructions(workspaceId, expectedAccountId, async (options) => parseContractResponse(await requestJson(buildChatSnapshotPath(sessionId, workspaceId), {
     method: "GET",
     signal,
-  }, options, expectedAccountId), "GET /chat", parseChatSessionSnapshotResponse));
+  }, options, expectedAccountId), "GET /chat", (value, endpoint) =>
+    requireRequestedChatSession(parseChatSessionSnapshotResponse(value, endpoint), sessionId, endpoint)));
 }
 
 function buildChatResumeDiagnosticsHeaders(diagnostics: ChatResumeRequestDiagnostics): Record<string, string> {
@@ -122,7 +135,8 @@ export async function getChatSnapshotWithResumeDiagnostics(
     method: "GET",
     headers: buildChatResumeDiagnosticsHeaders(diagnostics),
     signal,
-  }, options, expectedAccountId), "GET /chat", parseChatSessionSnapshotResponse));
+  }, options, expectedAccountId), "GET /chat", (value, endpoint) =>
+    requireRequestedChatSession(parseChatSessionSnapshotResponse(value, endpoint), sessionId, endpoint)));
 }
 
 export async function getCurrentChatSnapshotWithResumeDiagnostics(
@@ -186,10 +200,11 @@ export async function renameChatSession(
 export async function archiveChatSession(
   sessionId: string,
   workspaceId: string,
+  expectedAccountId: string | null,
 ): Promise<ChatSessionArchiveResponse> {
   return parseContractResponse(await requestJson(buildChatSessionActionPath(sessionId, workspaceId, "archive"), {
     method: "POST",
-  }, allowAuthRecovery), "POST /chat/sessions/:sessionId/archive", parseChatSessionArchiveResponse);
+  }, allowAuthRecovery, expectedAccountId), "POST /chat/sessions/:sessionId/archive", parseChatSessionArchiveResponse);
 }
 
 async function requestStartChatRun(
@@ -204,7 +219,12 @@ async function requestStartChatRun(
       ...buildOwnOpenAIKeyHeaders(),
     },
     body: JSON.stringify(body),
-  }, options, expectedAccountId), "POST /chat", parseStartChatRunResponse);
+  }, options, expectedAccountId), "POST /chat", (value, endpoint) => {
+    const response = parseStartChatRunResponse(value, endpoint);
+    return body.allowNonCurrentSession === true
+      ? requireRequestedChatSession(response, body.sessionId, endpoint)
+      : response;
+  });
 }
 
 /**

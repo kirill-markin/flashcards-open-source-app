@@ -3,10 +3,10 @@ import { cancellationsTrackedFrom } from "../reports/whoPaidUs/cancellationsSql"
 import {
   cancellationSurveyReasonLabels, getPaymentSeriesTotal, paymentProviderLabels, paymentProviders, paymentSeries,
   paymentSeriesLabels, type CancellationsBucket, type PaymentProvider, type PaymentSeries, type WhoPaidUsBucket,
-  type WhoPaidUsChartReport, type WhoPaidUsReport,
+  type PayingAccountsReport, type WhoPaidUsReport,
 } from "../reports/whoPaidUs/query";
 import type { PayingAccountsBucket } from "../../../backend/src/levelOneReports/payingAccounts";
-import { buildInProgressChartNote, placeChartNotes } from "./chartNotes";
+import { buildInProgressChartNote, placeChartNotes, type ChartNote } from "./chartNotes";
 import { escapeHtml } from "./formatting";
 import type { ChartedReportBucket, ReportBucketComparisonPresenter, ReportBucketRange } from "./reportBucketChart";
 
@@ -72,7 +72,10 @@ function formatNullableCount(count: number | null): string {
   return count === null ? "—" : formatCount(count);
 }
 
-export function buildWhoPaidUsChartRange(report: WhoPaidUsReport): ReportBucketRange {
+export function buildWhoPaidUsChartRange(
+  report: WhoPaidUsReport,
+  annotationNotes: ReadonlyArray<ChartNote>,
+): ReportBucketRange {
   return {
     buckets: report.buckets.map((entry) => {
       const notFinal = entry.bucket.to === report.today;
@@ -93,21 +96,21 @@ export function buildWhoPaidUsChartRange(report: WhoPaidUsReport): ReportBucketR
           <p class="payment-tooltip-note">Partial history; — means unavailable.</p>`,
       };
     }),
-    notes: placeChartNotes([buildInProgressChartNote(report.today)], report.buckets.map((entry) => entry.bucket)),
+    notes: placeChartNotes([buildInProgressChartNote(report.today), ...annotationNotes], report.buckets.map((entry) => entry.bucket)),
   };
 }
 
-function getComparisonBucket<Entry>(
-  bucketsByKey: ReadonlyMap<string, Entry>,
+function getComparisonBucket(
+  bucketsByKey: ReadonlyMap<string, WhoPaidUsBucket>,
   charted: ChartedReportBucket | null,
-): Entry | null {
+): WhoPaidUsBucket | null {
   if (charted === null) return null;
   const entry = bucketsByKey.get(charted.bucket.key);
   if (entry === undefined) throw new Error(`Payment comparison has no data for bucket ${charted.bucket.key}.`);
   return entry;
 }
 
-function buildPaymentComparisonHeading(range: string, entry: Pick<WhoPaidUsBucket, "bucket"> | null, today: string): string {
+function buildPaymentComparisonHeading(range: string, entry: WhoPaidUsBucket | null, today: string): string {
   if (entry === null) return `<th scope="col">${range}<span>Outside selected range</span></th>`;
   const { from, to } = entry.bucket;
   const dates = from === to ? escapeHtml(from) : `${escapeHtml(from)}<br>– ${escapeHtml(to)}`;
@@ -166,7 +169,10 @@ function describePayingAccountsCoverage(entry: PayingAccountsBucket): string {
   return "Complete coverage";
 }
 
-export function buildPayingAccountsChartRange(report: WhoPaidUsChartReport): ReportBucketRange {
+export function buildPayingAccountsChartRange(
+  report: PayingAccountsReport,
+  annotationNotes: ReadonlyArray<ChartNote>,
+): ReportBucketRange {
   const buckets = report.payingAccounts.map((entry) => {
     const notFinal = entry.bucket.to === report.today;
     const count = formatNullableCount(entry.payers);
@@ -178,22 +184,5 @@ export function buildPayingAccountsChartRange(report: WhoPaidUsChartReport): Rep
       tooltipHtml: `<p>Paying accounts <strong>${count}</strong></p><p class="payment-tooltip-note">${coverage}.${notFinal ? " In progress through today." : ""}</p>`,
     };
   });
-  return { buckets, notes: placeChartNotes([buildInProgressChartNote(report.today)], buckets.map(({ bucket }) => bucket)) };
+  return { buckets, notes: placeChartNotes([buildInProgressChartNote(report.today), ...annotationNotes], buckets.map(({ bucket }) => bucket)) };
 }
-
-export const buildPayingAccountsComparisonPresentation: ReportBucketComparisonPresenter<WhoPaidUsChartReport> = (reportA, reportB) => {
-  const bucketsA = new Map(reportA.payingAccounts.map((entry) => [entry.bucket.key, entry]));
-  const bucketsB = new Map(reportB.payingAccounts.map((entry) => [entry.bucket.key, entry]));
-  return (pair) => {
-    const a = getComparisonBucket(bucketsA, pair.a);
-    const b = getComparisonBucket(bucketsB, pair.b);
-    const headers = buildPaymentComparisonHeading("A", a, reportA.today) + buildPaymentComparisonHeading("B", b, reportB.today);
-    const coverage = (entry: PayingAccountsBucket | null): string => entry === null ? "—" : describePayingAccountsCoverage(entry);
-    const table = `<table class="payment-tooltip-table payment-comparison-table">
-      <thead><tr><th scope="col">Accounts</th>${headers}</tr></thead><tbody>
-      ${buildPaymentComparisonRow("Paying accounts", a?.payers ?? null, b?.payers ?? null)}
-      <tr><th scope="row">Coverage</th><td>${coverage(a)}</td><td>${coverage(b)}</td></tr>
-      </tbody></table>`;
-    return { summaryHtml: `<div class="payment-comparison-tooltip" aria-hidden="true">${table}</div>`, detailsHtml: table };
-  };
-};

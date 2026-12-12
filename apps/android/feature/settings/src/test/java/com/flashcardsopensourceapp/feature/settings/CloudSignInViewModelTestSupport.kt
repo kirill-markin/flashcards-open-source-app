@@ -374,7 +374,7 @@ internal class FakeCloudAccountRepository : CloudAccountRepository {
         throw UnsupportedOperationException()
     }
 
-    override suspend fun deleteCurrentWorkspace(confirmationText: String): CloudWorkspaceDeleteResult {
+    override suspend fun deleteCurrentWorkspace(expectedWorkspaceId: String, confirmationText: String): CloudWorkspaceDeleteResult {
         throw UnsupportedOperationException()
     }
 

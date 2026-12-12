@@ -1520,6 +1520,7 @@ const nbCatalog: TranslationCatalog = {
     targetMissing: "Det valgte kortet, kortstokken eller taggen finnes ikke lenger.",
   },
   tagsScreen: {
+    newBadge: "Ny",
     counts: {
       total: "{{count}} totalt",
     },
@@ -1626,7 +1627,6 @@ const nbCatalog: TranslationCatalog = {
       archiveActiveRunError: "Stopp det pågående svaret før du arkiverer denne chatten.",
       archiveConfirm: "Arkivere?",
       archiveError: "Kunne ikke arkivere denne chatten. Prøv igjen.",
-      back: "Tilbake",
       cancel: "Avbryt",
       close: "Lukk",
       current: "Nåværende",
@@ -1641,9 +1641,7 @@ const nbCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "Ingen chatter samsvarer med søket ditt.",
-      readOnlyNotice: "Skrivebeskyttet: gamle chatter kan ikke fortsettes.",
       readerLoadError: "Kunne ikke laste inn denne chatten.",
-      readerLoading: "Laster inn chatten...",
       rename: "Gi nytt navn",
       renameError: "Kunne ikke gi denne chatten nytt navn. Prøv igjen.",
       save: "Lagre",

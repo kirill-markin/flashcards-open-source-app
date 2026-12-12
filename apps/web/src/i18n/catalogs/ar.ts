@@ -1520,6 +1520,7 @@ const arCatalog: TranslationCatalog = {
     targetMissing: "لم تعد البطاقة أو المجموعة أو الوسم المحدد موجودًا.",
   },
   tagsScreen: {
+    newBadge: "جديد",
     counts: {
       total: "{{count}} إجمالًا",
     },
@@ -1626,7 +1627,6 @@ const arCatalog: TranslationCatalog = {
       archiveActiveRunError: "أوقف الاستجابة الحالية قبل أرشفة هذه الدردشة.",
       archiveConfirm: "أرشفة؟",
       archiveError: "تعذّرت أرشفة هذه الدردشة. حاول مرة أخرى.",
-      back: "رجوع",
       cancel: "إلغاء",
       close: "إغلاق",
       current: "الحالية",
@@ -1641,9 +1641,7 @@ const arCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "لا توجد دردشات تطابق بحثك.",
-      readOnlyNotice: "للقراءة فقط: لا يمكن متابعة الدردشات القديمة.",
       readerLoadError: "تعذّر تحميل هذه الدردشة.",
-      readerLoading: "جارٍ تحميل الدردشة...",
       rename: "إعادة تسمية",
       renameError: "تعذّرت إعادة تسمية هذه الدردشة. حاول مرة أخرى.",
       save: "حفظ",

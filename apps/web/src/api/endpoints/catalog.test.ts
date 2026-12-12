@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import "./endpointsTestSupport";
-import { createJsonResponse } from "../ApiTestSupport";
+import { createJsonResponse, createSessionResponse } from "../ApiTestSupport";
 import type {
   CatalogPackageInstallConfirmOptions,
   CatalogPackageInstallPackageVersion,
 } from "../../types";
-import { primeSessionCsrfToken } from "../transport/transport";
+import { getSession, primeSessionCsrfToken } from "../transport/transport";
 import {
   confirmCatalogPackageInstall,
   loadPublicCatalogPackageVersion,
@@ -17,6 +17,18 @@ const workspaceId = "11111111-1111-4111-8111-111111111111";
 const packageVersionId = "22222222-2222-4222-8222-222222222222";
 const packageId = "33333333-3333-4333-8333-333333333333";
 const authorId = "44444444-4444-4444-8444-444444444444";
+const userId = "user-1";
+const installUrl = `http://localhost:8080/v1/workspaces/${workspaceId}/catalog/package-versions/${packageVersionId}/install`;
+const options: CatalogPackageInstallConfirmOptions = {
+  addImportTag: true,
+  importTag: "import:2026-08-02",
+  removeTags: [],
+  installId: "77777777-7777-4777-8777-777777777777",
+  installedAt: "2026-08-02T10:00:00.000Z",
+  clientUpdatedAt: "2026-08-02T10:00:00.000Z",
+  lastModifiedByReplicaId: "88888888-8888-4888-8888-888888888888",
+  operationIdPrefix: "77777777-7777-4777-8777-777777777777",
+};
 
 function createPackageVersion(): CatalogPackageInstallPackageVersion {
   return {
@@ -43,7 +55,9 @@ function createPackageVersion(): CatalogPackageInstallPackageVersion {
 }
 
 describe("catalog API endpoints", () => {
-  it("validates the public package version lookup and exact-version preview and confirm responses", async () => {
+  it("validates catalog responses and replays the exact install body after a dropped response", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    vi.spyOn(console, "warn").mockImplementation((): void => {});
     const catalogPackageVersion = {
       packageVersionId,
       packageId,
@@ -100,24 +114,17 @@ describe("catalog API endpoints", () => {
         },
       }))
       .mockResolvedValueOnce(createJsonResponse(previewResponse))
+      .mockResolvedValueOnce(createSessionResponse({ userId }))
+      .mockRejectedValueOnce(new TypeError("Load failed"))
       .mockResolvedValueOnce(createJsonResponse(confirmResponse));
     vi.stubGlobal("fetch", fetchMock);
     primeSessionCsrfToken("csrf-token-1");
 
-    const options: CatalogPackageInstallConfirmOptions = {
-      addImportTag: true,
-      importTag: "import:2026-08-02",
-      removeTags: [],
-      installId: "77777777-7777-4777-8777-777777777777",
-      installedAt: "2026-08-02T10:00:00.000Z",
-      clientUpdatedAt: "2026-08-02T10:00:00.000Z",
-      lastModifiedByReplicaId: "88888888-8888-4888-8888-888888888888",
-      operationIdPrefix: "77777777-7777-4777-8777-777777777777",
-    };
-
     await expect(loadPublicCatalogPackageVersion(packageVersionId)).resolves.toEqual(catalogPackageVersion);
     await expect(previewCatalogPackageInstall(workspaceId, packageVersionId)).resolves.toEqual(previewResponse);
-    await expect(confirmCatalogPackageInstall(workspaceId, packageVersionId, options)).resolves.toEqual(confirmResponse);
+    const beforeSend = vi.fn(async (): Promise<void> => {});
+    await expect(confirmCatalogPackageInstall(workspaceId, packageVersionId, options, { userId, beforeSend }))
+      .resolves.toEqual(confirmResponse);
 
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
@@ -135,15 +142,43 @@ describe("catalog API endpoints", () => {
         method: "POST",
       }),
     );
-    expect(fetchMock).toHaveBeenNthCalledWith(
-      3,
-      `http://localhost:8080/v1/workspaces/${workspaceId}/catalog/package-versions/${packageVersionId}/install`,
+    const installRequest = [
+      installUrl,
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify(options),
         credentials: "include",
       }),
-    );
+    ];
+    expect(fetchMock.mock.calls.slice(3)).toEqual([installRequest, installRequest]);
+    expect(beforeSend).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    { changed: "caller scope", expectedError: { name: "AbortError" } },
+    { changed: "transport user", expectedError: { code: "SESSION_ACCOUNT_CHANGED" } },
+  ])("stops a network retry after the $changed changes", async ({ changed, expectedError }) => {
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    vi.spyOn(console, "warn").mockImplementation((): void => {});
+    let isCurrent = true;
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(createSessionResponse({ userId }))
+      .mockImplementationOnce(async () => {
+        if (changed === "transport user") await getSession();
+        else isCurrent = false;
+        throw new TypeError("Load failed");
+      })
+      .mockResolvedValueOnce(createSessionResponse({ userId: "user-2" }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(confirmCatalogPackageInstall(workspaceId, packageVersionId, options, {
+      userId,
+      beforeSend: async () => {
+        if (!isCurrent) throw new DOMException("Catalog install is no longer current.", "AbortError");
+      },
+    })).rejects.toMatchObject(expectedError);
+
+    expect(fetchMock.mock.calls.filter(([url]) => url === installUrl)).toHaveLength(1);
   });
 
   it("preserves public catalog errors and request IDs without auth recovery", async () => {

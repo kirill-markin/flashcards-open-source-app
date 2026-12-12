@@ -15,6 +15,7 @@ import {
   closeDatabaseAfterWrite,
   describeIndexedDbError,
   getFromStore,
+  retryReadonlyOnLostCursor,
   runReadonly,
   runReadwrite,
   type CanonicalCardStatus,
@@ -186,8 +187,10 @@ async function iterateCardsByIndex<CardValue extends Card>(
       reject(describeIndexedDbError("IndexedDB cursor iteration failed", request.error));
     };
 
-    transaction.onerror = () => {
-      reject(describeIndexedDbError("IndexedDB transaction failed", transaction.error));
+    transaction.onerror = (event) => {
+      // Parallel scans see the request error before IndexedDB sets transaction.error on abort.
+      const requestError = event.target instanceof IDBRequest ? event.target.error : transaction.error;
+      reject(describeIndexedDbError("IndexedDB transaction failed", requestError));
     };
 
     request.onsuccess = (event) => {
@@ -727,7 +730,10 @@ export async function loadActiveCardsForSqlWithDatabase(database: IDBDatabase, w
 }
 
 export async function loadActiveCardCount(workspaceId: string): Promise<number> {
-  return closeDatabaseAfter((database) => loadActiveCardCountWithDatabase(database, workspaceId));
+  return retryReadonlyOnLostCursor(
+    "active_card_count_refresh",
+    (database) => loadActiveCardCountWithDatabase(database, workspaceId),
+  );
 }
 
 export async function loadCardsIncludingDeleted(workspaceId: string): Promise<ReadonlyArray<Card>> {
@@ -1034,9 +1040,9 @@ export async function updateCardWithOutboxRecord(
   workspaceId: string,
   cardId: string,
   buildWrite: (existingCard: Card) => CardEditWrite,
-): Promise<CardEditWrite> {
+): Promise<CardEditWrite & Readonly<{ previousTags: Card["tags"] }>> {
   return closeDatabaseAfter(async (database) => {
-    let savedWrite: CardEditWrite | undefined;
+    let savedWrite: (CardEditWrite & Readonly<{ previousTags: Card["tags"] }>) | undefined;
     await runReadwrite(database, ["cards", "cardTags", "outbox"], (transaction, continueRequest) => {
       continueRequest(requestStoredCard(transaction.objectStore("cards"), workspaceId, cardId), (storedCard) => {
         const existingCard = readNonDeletedStoredCard(storedCard);
@@ -1049,7 +1055,7 @@ export async function updateCardWithOutboxRecord(
         const status = record.operation.payload.status ?? storedCard.status;
         putCardInTransaction(transaction, workspaceId, card, status, storedCard.canonicalStatus, continueRequest);
         transaction.objectStore("outbox").put(record);
-        savedWrite = write;
+        savedWrite = { ...write, previousTags: existingCard.tags };
       });
       return null;
     });

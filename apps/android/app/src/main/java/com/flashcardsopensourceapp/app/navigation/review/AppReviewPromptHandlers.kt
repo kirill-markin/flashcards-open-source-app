@@ -40,7 +40,7 @@ internal fun makeAppReviewPromptHandlers(appGraph: AppGraph): Map<ReviewPromptId
         ),
         ReviewPromptId.RATING_REQUEST to ReviewPromptHandler(
             loadLastShownAtMillis = { appGraph.storeReviewRequestManager.lastRequestedAtMillis() },
-            tryShow = { reviewPromptConfigVersion ->
+            tryShow = { reviewPromptConfigVersion, _ ->
                 val activity = appGraph.storeReviewActivityProvider.currentActivity()
                 if (activity == null) {
                     false
@@ -60,7 +60,7 @@ internal fun makeAppReviewPromptHandlers(appGraph: AppGraph): Map<ReviewPromptId
         ),
         ReviewPromptId.GUEST_SIGN_IN to ReviewPromptHandler(
             loadLastShownAtMillis = { appGraph.guestSignInAfterReviewPromptController.lastShownAtMillis() },
-            tryShow = { reviewPromptConfigVersion ->
+            tryShow = { reviewPromptConfigVersion, _ ->
                 appGraph.guestSignInAfterReviewPromptController.tryShowAfterReview(
                     canPresent = canPresent,
                     reviewPromptConfigVersion = reviewPromptConfigVersion
@@ -69,8 +69,10 @@ internal fun makeAppReviewPromptHandlers(appGraph: AppGraph): Map<ReviewPromptId
         ),
         ReviewPromptId.AUTOMATIC_FEEDBACK to ReviewPromptHandler(
             loadLastShownAtMillis = { appGraph.feedbackPromptController.lastAutomaticPromptShownAtMillis() },
-            tryShow = { _ ->
-                appGraph.feedbackPromptController.tryShowAutomaticPrompt(canPresent = canPresent)
+            tryShow = { _, canPresentAfterReview ->
+                appGraph.feedbackPromptController.tryShowAutomaticPrompt(
+                    canPresent = { canPresent() && canPresentAfterReview() }
+                )
             }
         )
     )
@@ -83,7 +85,7 @@ private fun makeReviewPaywallHandler(
 ): ReviewPromptHandler {
     return ReviewPromptHandler(
         loadLastShownAtMillis = { appGraph.reviewPaywallScheduler.lastShownAt()?.toEpochMilli() },
-        tryShow = { reviewPromptConfigVersion ->
+        tryShow = { reviewPromptConfigVersion, _ ->
             appGraph.reviewPaywallScheduler.tryShowReviewOffer(
                 trigger = trigger,
                 reviewPromptConfigVersion = reviewPromptConfigVersion,

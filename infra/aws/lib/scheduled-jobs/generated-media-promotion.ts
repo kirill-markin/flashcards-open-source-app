@@ -45,7 +45,7 @@ export function generatedMediaPromotion(
       ...backendNodejsProjectPaths,
       copiedAssetPaths: [rdsCaBundlePath],
       bundling: {
-        minify: true, sourceMap: true,
+        minify: true, sourceMap: true, bundleAwsSDK: true,
         commandHooks: {
           beforeBundling: () => [], beforeInstall: () => [],
           afterBundling: (_inputDir: string, outputDir: string) => [
@@ -77,6 +77,14 @@ export function generatedMediaPromotion(
   promotionFunction.addToRolePolicy(new iam.PolicyStatement({
     actions: ["s3:GetObject"],
     resources: [props.mediaAssetsBucket.arnForObjects("media/blobs/sha256/*")],
+  }));
+  promotionFunction.addToRolePolicy(new iam.PolicyStatement({
+    actions: ["s3:ListBucket"],
+    resources: [props.mediaAssetsBucket.bucketArn],
+    conditions: {
+      StringLike: { "s3:prefix": `media/blobs/sha256/??/??/${"?".repeat(64)}` },
+      NumericEquals: { "s3:max-keys": 1 },
+    },
   }));
   promotionFunction.addToRolePolicy(new iam.PolicyStatement({
     actions: ["s3:PutObject"],

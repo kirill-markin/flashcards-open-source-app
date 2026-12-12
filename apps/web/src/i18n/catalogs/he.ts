@@ -1520,6 +1520,7 @@ const heCatalog: TranslationCatalog = {
     targetMissing: "הכרטיס, החפיסה או התג שנבחרו כבר אינם קיימים.",
   },
   tagsScreen: {
+    newBadge: "חדשה",
     counts: {
       total: "{{count}} בסך הכול",
     },
@@ -1626,7 +1627,6 @@ const heCatalog: TranslationCatalog = {
       archiveActiveRunError: "עצור את התשובה הנוכחית לפני העברת הצ'אט הזה לארכיון.",
       archiveConfirm: "להעביר לארכיון?",
       archiveError: "לא ניתן היה להעביר את הצ'אט הזה לארכיון. נסה שוב.",
-      back: "חזרה",
       cancel: "ביטול",
       close: "סגירה",
       current: "נוכחי",
@@ -1641,9 +1641,7 @@ const heCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "אין צ'אטים שתואמים לחיפוש שלך.",
-      readOnlyNotice: "לקריאה בלבד: אי אפשר להמשיך צ'אטים ישנים.",
       readerLoadError: "לא ניתן היה לטעון את הצ'אט הזה.",
-      readerLoading: "טוען צ'אט...",
       rename: "שינוי שם",
       renameError: "לא ניתן היה לשנות את שם הצ'אט הזה. נסה שוב.",
       save: "שמירה",

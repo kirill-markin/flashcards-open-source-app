@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type JSX } from "react";
 import * as d3 from "d3";
+import { useChartAnnotationNotes } from "../../chartAnnotations/useChartAnnotations";
 import { ChartAreaWithNote } from "../../charts/ChartAreaWithNote";
 import { ChartColorKey } from "../../charts/ChartLegends";
 import { ChartLoadingPlaceholder } from "../../charts/ChartLoadingPlaceholder";
 import { ChartNotesKey } from "../../charts/ChartNotesKey";
 import { ChartTooltip, useChartTooltip } from "../../charts/ChartTooltip";
-import { buildInProgressChartNote, placeChartNotes, type PlacedChartNote } from "../../charts/chartNotes";
+import { buildInProgressChartNote, placeChartNotes, type ChartNote, type PlacedChartNote } from "../../charts/chartNotes";
 import { chartWidth, stackedChartHeight } from "../../charts/chartPrimitives";
 import { escapeHtml, formatGeneratedAt } from "../../charts/formatting";
 import { renderRateLineChart } from "../../charts/rateLineChart";
@@ -19,8 +20,6 @@ import {
   reportPeriodAxisLabels,
   type ReportPeriod,
 } from "../levelOneMetrics/reportPeriod";
-import { pageReadEngagementChartNote } from "./engagedVisitorsQuery";
-import { webDataStartChartNote } from "./query";
 import {
   loadWebTrafficCategoriesReport,
   type WebTrafficCategoriesBucket,
@@ -81,7 +80,7 @@ function formatEngagedShare(share: number | null): string {
   return share === null ? "No share" : shareFormatter(share);
 }
 
-function buildChartModel(report: WebTrafficCategoriesReport): EngagedShareChartModel {
+function buildChartModel(report: WebTrafficCategoriesReport, annotationNotes: ReadonlyArray<ChartNote>): EngagedShareChartModel {
   const buckets = report.buckets.map((entry) => entry.bucket);
 
   return {
@@ -90,7 +89,7 @@ function buildChartModel(report: WebTrafficCategoriesReport): EngagedShareChartM
     bucketByKey: new Map(report.buckets.map((entry) => [entry.bucket.key, entry])),
     inProgressKey: findInProgressBucketKey(buckets, report.today),
     notes: placeChartNotes(
-      [buildInProgressChartNote(report.today), webDataStartChartNote, pageReadEngagementChartNote],
+      [buildInProgressChartNote(report.today), ...annotationNotes],
       buckets,
     ),
   };
@@ -124,6 +123,7 @@ export function WebEngagedShareSection(props: Readonly<{
   const [loadState, setLoadState] = useState<LoadState>({ status: "loading" });
   const [revision, setRevision] = useState<number>(0);
   const { tooltipState, tooltipHandlers } = useChartTooltip();
+  const annotationNotes = useChartAnnotationNotes("web-engaged");
 
   useEffect(() => {
     let cancelled = false;
@@ -139,8 +139,8 @@ export function WebEngagedShareSection(props: Readonly<{
   }, [props.config, props.dateRange, props.period, props.siteFilters, props.onTerminalAdminError, revision]);
 
   const chartModel = useMemo(
-    () => (loadState.status === "ready" ? buildChartModel(loadState.report) : null),
-    [loadState],
+    () => (loadState.status === "ready" ? buildChartModel(loadState.report, annotationNotes) : null),
+    [loadState, annotationNotes],
   );
 
   useEffect(() => {

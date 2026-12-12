@@ -1528,6 +1528,7 @@ export const zhHantCatalog = {
     targetMissing: "選取的卡片、牌組或標籤已不存在。",
   },
   tagsScreen: {
+    newBadge: "新",
     counts: {
       total: "共 {{count}} 個標籤",
     },
@@ -1634,7 +1635,6 @@ export const zhHantCatalog = {
       archiveActiveRunError: "請先停止目前的回覆，再封存這段聊天。",
       archiveConfirm: "要封存這段聊天嗎？",
       archiveError: "無法封存此聊天。請重試。",
-      back: "返回",
       cancel: "取消",
       close: "關閉",
       current: "目前",
@@ -1649,9 +1649,7 @@ export const zhHantCatalog = {
         },
       },
       noSearchResults: "找不到符合搜尋條件的聊天。",
-      readOnlyNotice: "過往聊天僅供查看，無法繼續對話。",
       readerLoadError: "無法載入此聊天。",
-      readerLoading: "正在載入聊天…",
       rename: "重新命名",
       renameError: "無法重新命名此聊天。請重試。",
       save: "儲存",

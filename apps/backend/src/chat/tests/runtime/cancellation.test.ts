@@ -143,6 +143,9 @@ test("generated-image dependency races surface cancellation to the runtime termi
             params: StartOpenAILoopParams,
           ): Promise<OpenAILoopCompletion> => {
             const toolDependencies: OpenAIToolDependencies = {
+              uploadMedia: async () => {
+                throw new Error("An upload was not expected.");
+              },
               runChatSqlQuery: async () => {
                 throw new Error("SQL was not expected.");
               },
@@ -205,6 +208,7 @@ test("generated-image dependency races surface cancellation to the runtime termi
                 generatedImageEligible: true,
                 keyedSandboxSql: false,
                 signal: params.signal ?? null,
+                workerDeadlineAtMs: params.workerDeadlineAtMs,
                 generatedImageOperationDeadlineMs:
                   params.generatedImageOperationDeadlineMs,
                 clientPlatform: params.clientPlatform,

@@ -1,5 +1,10 @@
 import type { AdminQueryResponse } from "../../backend/src/admin/queryContract";
 import {
+  chartAnnotationTargetKeys,
+  type AdminChartAnnotation,
+  type AdminChartAnnotationInput,
+} from "../../backend/src/admin/chartAnnotationContract";
+import {
   adminFirstLaunchSnapshotNotReadyCode,
   parseAdminFirstLaunchSnapshot,
   type AdminFirstLaunchSnapshot,
@@ -436,15 +441,15 @@ async function runAdminQueryInSlot(
     body,
   };
 
-  const response = await fetchAdminReport(config, "/admin/reports/query", requestInit);
+  const response = await fetchAuthenticatedAdmin(config, "/admin/reports/query", requestInit);
   if (!response.ok) {
     throw await readApiError(response);
   }
 
-  return readAdminReportJson(response, "The Admin report query response is not valid JSON.") as Promise<AdminQueryResponse>;
+  return readAdminResponseJson(response, "The Admin report query response is not valid JSON.") as Promise<AdminQueryResponse>;
 }
 
-async function readAdminReportJson(response: Response, errorMessage: string, signal?: AbortSignal): Promise<unknown> {
+async function readAdminResponseJson(response: Response, errorMessage: string, signal?: AbortSignal): Promise<unknown> {
   try {
     return await response.json();
   } catch {
@@ -457,13 +462,13 @@ export async function fetchAdminFirstLaunchSnapshot(
   config: AdminAppConfig,
   signal: AbortSignal,
 ): Promise<AdminFirstLaunchSnapshot | null> {
-  const response = await fetchAdminReport(config, "/admin/reports/first-launch-snapshot", {
+  const response = await fetchAuthenticatedAdmin(config, "/admin/reports/first-launch-snapshot", {
     method: "GET",
     cache: "no-store",
     signal,
   });
   if (response.ok) {
-    const payload = await readAdminReportJson(response, "The First launch snapshot response is not valid JSON.", signal);
+    const payload = await readAdminResponseJson(response, "The First launch snapshot response is not valid JSON.", signal);
     return parseAdminFirstLaunchSnapshot(payload);
   }
 
@@ -474,7 +479,86 @@ export async function fetchAdminFirstLaunchSnapshot(
   throw error;
 }
 
-async function fetchAdminReport(
+const chartAnnotationsPath = "/admin/chart-annotations";
+const utcAnnotationTimestampPattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u;
+
+function isUtcAnnotationTimestamp(value: unknown): value is string {
+  return typeof value === "string" && utcAnnotationTimestampPattern.test(value)
+    && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString() === value;
+}
+
+function isAbsoluteHttpUrl(value: unknown): value is string {
+  if (typeof value !== "string" || !/^https?:\/\/[^/?#]/iu.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function isAdminChartAnnotation(value: unknown): value is AdminChartAnnotation {
+  if (typeof value !== "object" || value === null) return false;
+  const record = value as Record<string, unknown>;
+  return typeof record.id === "string" && record.id !== ""
+    && isUtcAnnotationTimestamp(record.at) && isUtcAnnotationTimestamp(record.createdAt)
+    && isUtcAnnotationTimestamp(record.updatedAt)
+    && typeof record.shortText === "string" && typeof record.longText === "string"
+    && typeof record.createdBy === "string" && typeof record.updatedBy === "string"
+    && (record.sourceUrl === null || isAbsoluteHttpUrl(record.sourceUrl))
+    && Array.isArray(record.targetKeys) && record.targetKeys.length > 0
+    && record.targetKeys.every((key: unknown) => chartAnnotationTargetKeys.some((target) => target === key));
+}
+
+export async function fetchAdminChartAnnotations(
+  config: AdminAppConfig,
+  signal: AbortSignal,
+): Promise<ReadonlyArray<AdminChartAnnotation>> {
+  const response = await fetchAuthenticatedAdmin(config, chartAnnotationsPath, { method: "GET", cache: "no-store", signal });
+  if (!response.ok) throw await readApiError(response);
+  const payload = await readAdminResponseJson(response, "The chart annotation list is not valid JSON.", signal);
+  const annotations = typeof payload === "object" && payload !== null && "annotations" in payload ? payload.annotations : null;
+  if (!Array.isArray(annotations) || !annotations.every(isAdminChartAnnotation)) {
+    throw new AdminApiError(response.status, "The chart annotation list contains invalid data.", null, response.headers.get("X-Request-Id"));
+  }
+  return annotations;
+}
+
+async function writeAdminChartAnnotation(
+  config: AdminAppConfig,
+  path: string,
+  method: "POST" | "PUT",
+  input: AdminChartAnnotationInput,
+): Promise<AdminChartAnnotation> {
+  await ensureAdminSessionLoaded(config);
+  const response = await fetchAuthenticatedAdmin(config, path, { method, body: JSON.stringify(input) });
+  if (!response.ok) throw await readApiError(response);
+  const annotation = await readAdminResponseJson(response, "The saved chart annotation is not valid JSON.");
+  if (!isAdminChartAnnotation(annotation)) {
+    throw new AdminApiError(response.status, "The saved chart annotation contains invalid data. Reload the page before trying again.", null, response.headers.get("X-Request-Id"));
+  }
+  return annotation;
+}
+
+export function createAdminChartAnnotation(config: AdminAppConfig, input: AdminChartAnnotationInput): Promise<AdminChartAnnotation> {
+  return writeAdminChartAnnotation(config, chartAnnotationsPath, "POST", input);
+}
+
+export function updateAdminChartAnnotation(
+  config: AdminAppConfig,
+  id: string,
+  input: AdminChartAnnotationInput,
+): Promise<AdminChartAnnotation> {
+  return writeAdminChartAnnotation(config, `${chartAnnotationsPath}/${encodeURIComponent(id)}`, "PUT", input);
+}
+
+export async function deleteAdminChartAnnotation(config: AdminAppConfig, id: string): Promise<void> {
+  await ensureAdminSessionLoaded(config);
+  const response = await fetchAuthenticatedAdmin(config, `${chartAnnotationsPath}/${encodeURIComponent(id)}/delete`, { method: "POST" });
+  if (!response.ok) throw await readApiError(response);
+}
+
+async function fetchAuthenticatedAdmin(
   config: AdminAppConfig,
   pathname: string,
   requestInit: RequestInit,

@@ -1520,6 +1520,7 @@ const bgCatalog: TranslationCatalog = {
     targetMissing: "Избраната карта, тесте или етикет вече не съществува.",
   },
   tagsScreen: {
+    newBadge: "Нов",
     counts: {
       total: "Общо: {{count}}",
     },
@@ -1626,7 +1627,6 @@ const bgCatalog: TranslationCatalog = {
       archiveActiveRunError: "Спрете текущия отговор, преди да архивирате този чат.",
       archiveConfirm: "Архивиране?",
       archiveError: "Чатът не можа да бъде архивиран. Опитайте отново.",
-      back: "Назад",
       cancel: "Отказ",
       close: "Затваряне",
       current: "Текущ",
@@ -1641,9 +1641,7 @@ const bgCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "Няма чатове, които да отговарят на търсенето ви.",
-      readOnlyNotice: "Само за четене: старите чатове не могат да бъдат продължени.",
       readerLoadError: "Този чат не можа да бъде зареден.",
-      readerLoading: "Зареждане на чата...",
       rename: "Преименуване",
       renameError: "Чатът не можа да бъде преименуван. Опитайте отново.",
       save: "Запазване",

@@ -1520,6 +1520,7 @@ const fiCatalog: TranslationCatalog = {
     targetMissing: "Valittua korttia, pakkaa tai tunnistetta ei enää ole.",
   },
   tagsScreen: {
+    newBadge: "Uusi",
     counts: {
       total: "{{count}} yhteensä",
     },
@@ -1626,7 +1627,6 @@ const fiCatalog: TranslationCatalog = {
       archiveActiveRunError: "Pysäytä nykyinen vastaus ennen tämän keskustelun arkistointia.",
       archiveConfirm: "Arkistoidaanko?",
       archiveError: "Keskustelun arkistointi epäonnistui. Yritä uudelleen.",
-      back: "Takaisin",
       cancel: "Peruuta",
       close: "Sulje",
       current: "Nykyinen",
@@ -1641,9 +1641,7 @@ const fiCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "Haullasi ei löytynyt keskusteluja.",
-      readOnlyNotice: "Vain luku: vanhoja keskusteluja ei voi jatkaa.",
       readerLoadError: "Keskustelun lataus epäonnistui.",
-      readerLoading: "Ladataan keskustelua...",
       rename: "Nimeä uudelleen",
       renameError: "Keskustelun uudelleennimeäminen epäonnistui. Yritä uudelleen.",
       save: "Tallenna",

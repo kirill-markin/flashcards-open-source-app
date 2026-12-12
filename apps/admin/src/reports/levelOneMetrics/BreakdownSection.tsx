@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, type JSX, type ReactNode } from "react";
 import * as d3 from "d3";
+import type { ChartAnnotationTargetKey } from "../../../../backend/src/admin/chartAnnotationContract";
+import { useChartAnnotationNotes } from "../../chartAnnotations/useChartAnnotations";
 import { ChartAreaWithNote } from "../../charts/ChartAreaWithNote";
 import { ChartColorKey, ChartColorKeyPlaceholder, type ChartColorKeyLink } from "../../charts/ChartLegends";
 import { ChartLoadingPlaceholder } from "../../charts/ChartLoadingPlaceholder";
@@ -26,11 +28,7 @@ import {
   reportPeriodAxisLabels,
   type ReportPeriod,
 } from "./reportPeriod";
-
-type LoadState =
-  | Readonly<{ status: "loading" }>
-  | Readonly<{ status: "error"; message: string }>
-  | Readonly<{ status: "ready"; report: BreakdownReport }>;
+import { useReportRange, type ReportRangeLoad } from "./useReportRange";
 
 type BreakdownChartModel = Readonly<{
   report: BreakdownReport;
@@ -112,14 +110,21 @@ export function BreakdownLoadingChart(props: Readonly<{
   );
 }
 
-/**
- * `loadReport`, `formatValue` and `buildExtraNotes` must be stable.
- */
-export function BreakdownSection(props: Readonly<{
+export function BreakdownSection(props: BreakdownChartSectionProps & Readonly<{
   config: AdminAppConfig;
   dateRange: AnalyticsDateRange;
-  period: ReportPeriod;
   onTerminalAdminError: (error: unknown, config: AdminAppConfig) => boolean;
+  loadReport: BreakdownReportLoader;
+}>): JSX.Element {
+  const { config, dateRange, period, title, onTerminalAdminError, loadReport, ...chartProps } = props;
+  const loadRange = useCallback((range: AnalyticsDateRange, signal: AbortSignal) =>
+    loadReport(config, range, period, signal), [config, loadReport, period]);
+  const load = useReportRange(config, dateRange, title, loadRange, onTerminalAdminError);
+  return <BreakdownChartSection {...chartProps} period={period} title={title} load={load} />;
+}
+
+type BreakdownChartSectionProps = Readonly<{
+  period: ReportPeriod;
   title: string;
   testId: string;
   explanationId: string;
@@ -131,33 +136,24 @@ export function BreakdownSection(props: Readonly<{
   unavailableBarText: string;
   /** Shown over the chart when every bar is unavailable. */
   noAvailableBarText: string;
-  loadReport: BreakdownReportLoader;
   /** A value's name on screen. */
   formatValue: (value: string) => string;
   /** The notes besides In progress, from the report's today; null for none. */
   buildExtraNotes: ((today: string) => ReadonlyArray<ChartNote>) | null;
+  annotationTarget?: ChartAnnotationTargetKey;
   /** Where the color key's entries link; null for a plain key. */
   keyLink: ChartColorKeyLink<string> | null;
   chartStyle?: "grouped";
   showDataTable?: boolean;
+}>;
+
+export function BreakdownChartSection(props: BreakdownChartSectionProps & Readonly<{
+  load: ReportRangeLoad<BreakdownReport>;
 }>): JSX.Element {
   const chartRef = useRef<SVGSVGElement | null>(null);
-  const [state, setState] = useState<LoadState>({ status: "loading" });
-  const [revision, setRevision] = useState<number>(0);
+  const { state, retry } = props.load;
   const { tooltipState, tooltipHandlers } = useChartTooltip();
-  useEffect(() => {
-    let cancelled = false;
-    tooltipHandlers.hideTooltip();
-    setState({ status: "loading" });
-    const abortController = new AbortController();
-    void props.loadReport(props.config, props.dateRange, props.period, abortController.signal).then((report) => {
-      if (!cancelled) setState({ status: "ready", report });
-    }).catch((error: unknown) => {
-      if (cancelled || props.onTerminalAdminError(error, props.config)) return;
-      setState({ status: "error", message: error instanceof Error ? error.message : `Unexpected ${props.title} query error.` });
-    });
-    return () => { cancelled = true; abortController.abort(); };
-  }, [props.config, props.dateRange, props.period, props.onTerminalAdminError, props.loadReport, props.title, revision, tooltipHandlers]);
+  const annotationNotes = useChartAnnotationNotes(props.annotationTarget);
   const model = useMemo<BreakdownChartModel | null>(() => (state.status === "ready" ? {
     report: state.report,
     bucketsByKey: new Map(state.report.buckets.map((entry) => [entry.bucket.key, entry])),
@@ -165,11 +161,12 @@ export function BreakdownSection(props: Readonly<{
     formatValue: (value) => state.report.valueLabels?.get(value) ?? props.formatValue(value),
     inProgressKey: findInProgressBucketKey(state.report.buckets.map((entry) => entry.bucket), state.report.today),
     notes: placeChartNotes(
-      [buildInProgressChartNote(state.report.today), ...(props.buildExtraNotes === null ? [] : props.buildExtraNotes(state.report.today))],
+      [buildInProgressChartNote(state.report.today), ...(props.buildExtraNotes?.(state.report.today) ?? []), ...annotationNotes],
       state.report.buckets.map((entry) => entry.bucket),
     ),
-  } : null), [state, props.buildExtraNotes, props.formatValue]);
+  } : null), [state, props.buildExtraNotes, props.formatValue, annotationNotes]);
   useEffect(() => {
+    tooltipHandlers.hideTooltip();
     if (chartRef.current === null || model === null) return;
     const report = model.report;
     const grouped = props.chartStyle === "grouped";
@@ -237,7 +234,7 @@ export function BreakdownSection(props: Readonly<{
       {state.status === "error" ? (
         <div className="report-state report-state-error">
           <strong>{props.title} query failed.</strong><span>{state.message}</span>
-          <button className="filter-button" type="button" onClick={() => setRevision((value) => value + 1)}>Retry</button>
+          <button className="filter-button" type="button" onClick={retry}>Retry</button>
         </div>
       ) : null}
       {state.status === "loading" ? <BreakdownLoadingChart countLabel={props.countLabel} period={props.period} label={`Loading ${props.title}…`} /> : null}

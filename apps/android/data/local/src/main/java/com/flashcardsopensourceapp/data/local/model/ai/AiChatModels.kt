@@ -221,6 +221,9 @@ data class AiChatCustomInstructionsScope(
     val configuration: CloudServiceConfiguration
 )
 
+class AiChatGuestSignInPendingException :
+    IllegalStateException("Open account status to finish signing in before using AI chat.")
+
 class AiChatCustomInstructionsScopeChangedException : IllegalStateException(
     "The active account, workspace, or server changed while accessing chat instructions."
 )
@@ -364,8 +367,13 @@ data class AiChatPersistedState(
     val chatSessionId: String,
     val lastKnownChatConfig: AiChatServerConfig?,
     val pendingToolRunPostSync: Boolean,
-    val requiresRemoteSessionProvisioning: Boolean
-)
+    val requiresRemoteSessionProvisioning: Boolean,
+    val isRemoteSessionProvisioningUnknown: Boolean
+) {
+    // A legacy cache can keep the default bootstrap behavior without proving the session exists remotely.
+    val remoteSessionProvisioningStatus: Boolean?
+        get() = requiresRemoteSessionProvisioning.takeUnless { isRemoteSessionProvisioningUnknown }
+}
 
 data class AiChatSessionProvisioningResult(
     val sessionId: String,
@@ -375,10 +383,14 @@ data class AiChatSessionProvisioningResult(
 data class AiChatDraftState(
     val draftMessage: String,
     val pendingAttachments: List<AiChatAttachment>,
-    val importRequest: AiChatImportRequest?
+    val importRequest: AiChatImportRequest?,
+    val requiresRemoteSessionProvisioning: Boolean?
 ) {
+    constructor(draftMessage: String, pendingAttachments: List<AiChatAttachment>, importRequest: AiChatImportRequest?) :
+        this(draftMessage, pendingAttachments, importRequest, false)
+
     constructor(draftMessage: String, pendingAttachments: List<AiChatAttachment>) :
-        this(draftMessage = draftMessage, pendingAttachments = pendingAttachments, importRequest = null)
+        this(draftMessage, pendingAttachments, null)
 }
 
 sealed interface AiChatWireContentPart {
@@ -415,6 +427,7 @@ data class AiChatStartRunRequest(
     val content: List<AiChatWireContentPart>,
     val timezone: String,
     val uiLocale: String?,
+    val allowNonCurrentSession: Boolean
 )
 
 data class AiChatNewSessionRequest(
@@ -453,6 +466,7 @@ data class AiChatAcceptedConversationEnvelope(
     val chatConfig: AiChatServerConfig,
     val activeRun: AiChatActiveRun?,
     val deduplicated: Boolean?,
+    val acceptedRunId: String?,
     val customInstructions: String?
 )
 
@@ -495,7 +509,8 @@ fun makeDefaultAiChatPersistedState(): AiChatPersistedState {
         chatSessionId = "",
         lastKnownChatConfig = null,
         pendingToolRunPostSync = false,
-        requiresRemoteSessionProvisioning = false
+        requiresRemoteSessionProvisioning = false,
+        isRemoteSessionProvisioningUnknown = false
     )
 }
 

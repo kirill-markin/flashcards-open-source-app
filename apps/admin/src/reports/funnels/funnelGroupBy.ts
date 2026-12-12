@@ -29,6 +29,7 @@ import type { FunnelStage } from "./FunnelStepsChart";
 export type FunnelGroupByField = Readonly<{
   id: string;
   label: string;
+  pinnedGroupKeys?: ReadonlyArray<string>;
 }>;
 
 /**
@@ -68,15 +69,7 @@ const unresolvedFunnelGroupLabel = "Unresolved";
  */
 export const otherFunnelGroupKey = "__other__";
 
-/**
- * The most value groups a chart draws before the rest are folded into one.
- *
- * Five plus the remainder plus `Unresolved` is seven bars inside one step band, which is what the
- * step column still reads as at the chart's width; more than that and neither the bars nor the legend
- * can be told apart. `Unresolved` never takes one of these slots, because dropping it into the
- * remainder would hide the coverage of the dimension itself behind a bar that means something else.
- */
-const maxFunnelValueGroupCount = 5;
+const maxUnpinnedFunnelGroupCount = 5;
 
 /** One loaded group, before folding: the funnel's full step list for the people in that group. */
 export type FunnelGroupCounts<StepId extends string> = Readonly<{
@@ -91,6 +84,7 @@ export type FunnelGroup<StepId extends string> = Readonly<{
   label: string;
   color: string;
   stages: ReadonlyArray<FunnelStage<StepId>>;
+  unavailable?: boolean;
 }>;
 
 /**
@@ -102,10 +96,7 @@ export type FunnelGroup<StepId extends string> = Readonly<{
  * catalog decks' are. Build it from the keys that survive folding rather than from every key the
  * report returned: a dimension like the connection country returns far more keys over a wide range
  * than the palette has colours, so a scale over all of them gives two of the drawn groups one colour
- * whenever their sorted positions are a palette apart, and the legend stops telling them apart. At
- * most five keys reach this scale, so that can never happen; the price is that a sixth group
- * appearing recolours the ones sorted after it, which is the cheaper loss with the legend beside the
- * chart.
+ * whenever their sorted positions are a palette apart, and the legend stops telling them apart.
  */
 export function buildFunnelGroupColor(
   dimension: FunnelGroupByField,
@@ -175,9 +166,8 @@ function sumFunnelStages<StepId extends string>(
  *
  * Value groups are ranked by how many people entered them - their own first step - and the top five
  * are kept; everything below is summed into one grey `Other`, which keeps the chart readable without
- * hiding those people from the funnel's totals. `Unresolved` is pinned beside them: it is never
- * folded and never competes for one of the five, because how much of the cohort a dimension cannot
- * place is a fact about the dimension that the reader has to see next to the values.
+ * hiding those people from the funnel's totals. `Unresolved` and any keys a dimension pins
+ * keep their own bars without competing for the five slots.
  */
 export function foldFunnelGroups<StepId extends string>(
   dimension: FunnelGroupByField,
@@ -189,8 +179,13 @@ export function foldFunnelGroups<StepId extends string>(
     (rightGroup.stages[0]?.count ?? 0) - (leftGroup.stages[0]?.count ?? 0)
       || leftGroup.label.localeCompare(rightGroup.label)
   ));
-  const drawnGroups = rankedGroups.slice(0, maxFunnelValueGroupCount);
-  const foldedGroups = rankedGroups.slice(maxFunnelValueGroupCount);
+  const pinnedKeys = new Set(dimension.pinnedGroupKeys);
+  const rankedUnpinnedGroups = rankedGroups.filter((group) => pinnedKeys.has(group.key) === false);
+  const drawnGroups = [
+    ...rankedUnpinnedGroups.slice(0, maxUnpinnedFunnelGroupCount),
+    ...rankedGroups.filter((group) => pinnedKeys.has(group.key)),
+  ];
+  const foldedGroups = rankedUnpinnedGroups.slice(maxUnpinnedFunnelGroupCount);
   const getGroupColor = buildFunnelGroupColor(dimension, drawnGroups.map((group) => group.key));
 
   return [

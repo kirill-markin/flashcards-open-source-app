@@ -13,6 +13,7 @@ struct ReviewFilterPopover: View {
     @Binding var reviewFilter: ReviewFilter
     let decks: [Deck]
     let tagSummaries: [WorkspaceTagSummary]
+    let store: FlashcardsStore
     let onEditDecks: () -> Void
     /// All cards and deck rows are a single choice, so they apply and close at once; tag rows keep it open.
     let onSingleChoice: () -> Void
@@ -50,6 +51,12 @@ struct ReviewFilterPopover: View {
     }
 
     var body: some View {
+        RecentTagBadgeList(store: self.store) { recentTagKeys in
+            self.filterList(recentTagKeys: recentTagKeys)
+        }
+    }
+
+    private func filterList(recentTagKeys: Set<String>) -> some View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 self.allCardsButton
@@ -67,7 +74,7 @@ struct ReviewFilterPopover: View {
                     .padding(.vertical, 4)
 
                 ForEach(self.tagSummaries, id: \.tag) { tagSummary in
-                    self.tagButton(tagSummary: tagSummary)
+                    self.tagButton(tagSummary: tagSummary, recentTagKeys: recentTagKeys)
                         .id("tag:\(normalizeTagKey(tag: tagSummary.tag))")
                 }
             }
@@ -83,6 +90,7 @@ struct ReviewFilterPopover: View {
         return self.selectionButton(
             title: localizedAllCardsLabel(),
             isSelected: isSelected,
+            badgeTitle: nil,
             accessibilityIdentifier: UITestIdentifier.reviewFilterAllCardsAction,
             action: {
                 self.reviewFilter = .allCards
@@ -97,6 +105,7 @@ struct ReviewFilterPopover: View {
         return self.selectionButton(
             title: deck.name,
             isSelected: isSelected,
+            badgeTitle: nil,
             accessibilityIdentifier: UITestIdentifier.reviewFilterDeckActionPrefix + deck.deckId,
             action: {
                 self.reviewFilter = isSelected ? .allCards : deckFilter
@@ -123,11 +132,12 @@ struct ReviewFilterPopover: View {
         .buttonStyle(.plain)
     }
 
-    private func tagButton(tagSummary: WorkspaceTagSummary) -> some View {
+    private func tagButton(tagSummary: WorkspaceTagSummary, recentTagKeys: Set<String>) -> some View {
         let tagKey = normalizeTagKey(tag: tagSummary.tag)
         return self.selectionButton(
             title: "\(tagSummary.tag) (\(tagSummary.cardsCount.formatted()))",
             isSelected: self.selectedTagKeys.contains(tagKey),
+            badgeTitle: recentTagKeys.contains(tagKey) ? recentTagBadgeTitle(locale: self.locale) : nil,
             accessibilityIdentifier: UITestIdentifier.reviewFilterTagTogglePrefix + tagSummary.tag,
             action: {
                 self.toggleTag(tag: tagSummary.tag)
@@ -138,6 +148,7 @@ struct ReviewFilterPopover: View {
     private func selectionButton(
         title: String,
         isSelected: Bool,
+        badgeTitle: String?,
         accessibilityIdentifier: String,
         action: @escaping () -> Void
     ) -> some View {
@@ -152,6 +163,9 @@ struct ReviewFilterPopover: View {
                 Text(title)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
+                if let badgeTitle {
+                    RecentTagBadgeLabel(title: badgeTitle)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, reviewFilterRowHorizontalPadding)
@@ -160,7 +174,7 @@ struct ReviewFilterPopover: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(title)
+        .accessibilityLabel(badgeTitle.map { "\(title), \($0)" } ?? title)
         .accessibilityValue(isSelected ? "1" : "0")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier(accessibilityIdentifier)

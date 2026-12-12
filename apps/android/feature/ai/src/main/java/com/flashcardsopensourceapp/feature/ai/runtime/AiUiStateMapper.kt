@@ -20,6 +20,7 @@ import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiComposerPha
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiConversationBootstrapState
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canEditAiDraft
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canEditAiDraftText
+import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canLeaveAiChat
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canManageAiDraftAttachments
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canOpenFreshAiCatalogDeckDraft
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canPrepareAiDraftInComposerPhase
@@ -67,7 +68,6 @@ internal fun mapToAiUiState(
     val hasMessages = runtimeState.persistedState.messages.isNotEmpty()
     val hasDraftText = runtimeState.draftMessage.trim().isNotEmpty()
     val hasSendableAttachments = runtimeState.pendingAttachments.any(::isSendableAiChatAttachment)
-    val isConversationReady = runtimeState.conversationBootstrapState == AiConversationBootstrapState.READY
     val isConversationLoading = runtimeState.conversationBootstrapState == AiConversationBootstrapState.LOADING
         || runtimeState.conversationBootstrapState == AiConversationBootstrapState.RESETTING
     val chatConfig = effectiveAiChatServerConfig(runtimeState.persistedState.lastKnownChatConfig)
@@ -80,6 +80,13 @@ internal fun mapToAiUiState(
         ),
         hasConsent = hasConsent
     )
+    val guestAccountStatusError = runtimeState.guestAccessPreparationError?.takeIf {
+        needsGuestAccessPreparation && it.requiresAccountStatus
+    }
+    val isConversationReady = guestAccountStatusError == null &&
+        runtimeState.conversationBootstrapState == AiConversationBootstrapState.READY
+    val conversationErrorPresentation = guestAccountStatusError ?: runtimeState.conversationBootstrapErrorPresentation
+    val requiresAccountStatus = isCloudIdentityBlocked || conversationErrorPresentation.requiresAccountStatus
     val isCardHandoffReady = hasConsent &&
         runtimeState.workspaceId != null &&
         isConversationReady &&
@@ -89,10 +96,10 @@ internal fun mapToAiUiState(
     val hasActiveRun = runtimeState.activeRun != null
     val isStreaming = hasActiveRun || runtimeState.composerPhase == AiComposerPhase.STOPPING
     val isComposerBusy = runtimeState.composerPhase != AiComposerPhase.IDLE || isConversationLoading || hasActiveRun
-    val canEditConversation = isComposerBusy.not()
-        && isConversationReady
-        && runtimeState.dictationState == AiChatDictationState.IDLE
-        && runtimeState.isImportingAttachment.not()
+    val isSelectedChatUnavailable = runtimeState.conversationBootstrapState == AiConversationBootstrapState.UNAVAILABLE
+    val canSwitchConversation = canLeaveAiChat(state = runtimeState) &&
+        (isConversationReady || isSelectedChatUnavailable ||
+            (runtimeState.isHistorySelection && runtimeState.conversationBootstrapState == AiConversationBootstrapState.FAILED))
     val isSendingImport = runtimeState.importRequest != null &&
         (runtimeState.composerPhase == AiComposerPhase.PREPARING_SEND || runtimeState.composerPhase == AiComposerPhase.STARTING_RUN)
     val canEditDraftText = canEditAiDraftText(state = runtimeState)
@@ -117,6 +124,11 @@ internal fun mapToAiUiState(
         currentWorkspaceName = metadata.currentWorkspaceName ?: textProvider.unavailableLabel,
         conversationScrollStateKey = aiConversationScrollStateKey(runtimeState = runtimeState),
         messages = runtimeState.persistedState.messages,
+        canLoadOlderMessages = isConversationReady && runtimeState.hasOlder && runtimeState.oldestCursor != null,
+        isLoadingOlderMessages = runtimeState.isLoadingOlderMessages,
+        isSelectedChatUnavailable = isSelectedChatUnavailable,
+        unlistedRunSessionIds = runtimeState.unlistedRunSessionIds,
+        unavailableSessionIds = runtimeState.unavailableSessionIds,
         pendingAttachments = if (isSendingImport) emptyList() else runtimeState.pendingAttachments,
         isImportingAttachment = runtimeState.isImportingAttachment,
         draftMessage = if (isSendingImport) "" else runtimeState.draftMessage,
@@ -131,11 +143,11 @@ internal fun mapToAiUiState(
         canOpenCatalogDeckDraft = hasConsent &&
             needsGuestAccessPreparation.not() &&
             canOpenFreshAiCatalogDeckDraft(state = runtimeState),
-        conversationErrorPresentation = runtimeState.conversationBootstrapErrorPresentation,
+        conversationErrorPresentation = conversationErrorPresentation,
         needsGuestAccessPreparation = needsGuestAccessPreparation,
         guestAccessPreparationError = runtimeState.guestAccessPreparationError,
-        canRetryConversationLoad = isCloudIdentityBlocked.not(),
-        showOpenAccountStatusForConversationError = isCloudIdentityBlocked,
+        canRetryConversationLoad = !requiresAccountStatus && !isSelectedChatUnavailable,
+        showOpenAccountStatusForConversationError = requiresAccountStatus,
         isComposerBusy = isComposerBusy,
         isStreaming = isStreaming,
         canStopStreaming = hasActiveRun && runtimeState.composerPhase != AiComposerPhase.STOPPING,
@@ -157,11 +169,12 @@ internal fun mapToAiUiState(
             && runtimeState.dictationState == AiChatDictationState.IDLE
             && runtimeState.isImportingAttachment.not()
             && (hasDraftText || hasSendableAttachments),
-        canStartNewChat = canEditConversation
-            && (hasMessages || hasDraftText || runtimeState.pendingAttachments.isNotEmpty()),
+        canStartNewChat = canSwitchConversation
+            && (runtimeState.isHistorySelection || isSelectedChatUnavailable || hasActiveRun || hasMessages || hasDraftText ||
+                runtimeState.pendingAttachments.isNotEmpty()),
         canOpenChatHistory = hasConsent
             && runtimeState.workspaceId != null
-            && canEditConversation,
+            && canSwitchConversation,
         chatSessionId = runtimeState.persistedState.chatSessionId.trim().ifEmpty { null },
         workspaceId = runtimeState.workspaceId,
         customInstructions = customInstructions,
@@ -180,6 +193,11 @@ internal fun makeInitialAiUiState(hasConsent: Boolean, textProvider: AiTextProvi
         currentWorkspaceName = textProvider.loadingLabel,
         conversationScrollStateKey = emptyAiConversationScrollStateKey(),
         messages = emptyList(),
+        canLoadOlderMessages = false,
+        isLoadingOlderMessages = false,
+        isSelectedChatUnavailable = false,
+        unlistedRunSessionIds = emptySet(),
+        unavailableSessionIds = emptySet(),
         pendingAttachments = emptyList(),
         isImportingAttachment = false,
         draftMessage = "",

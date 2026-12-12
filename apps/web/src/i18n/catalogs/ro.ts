@@ -1530,6 +1530,7 @@ const roCatalog: TranslationCatalog = {
     targetMissing: "Cardul, pachetul sau eticheta selectată nu mai există.",
   },
   tagsScreen: {
+    newBadge: "Nouă",
     counts: {
       total: "Total: {{count}}",
     },
@@ -1637,7 +1638,6 @@ const roCatalog: TranslationCatalog = {
       archiveActiveRunError: "Oprește răspunsul curent înainte de a arhiva acest chat.",
       archiveConfirm: "Arhivezi?",
       archiveError: "Acest chat nu a putut fi arhivat. Încearcă din nou.",
-      back: "Înapoi",
       cancel: "Anulează",
       close: "Închide",
       current: "Curent",
@@ -1653,9 +1653,7 @@ const roCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "Niciun chat nu corespunde căutării.",
-      readOnlyNotice: "Doar citire: chaturile vechi nu pot fi continuate.",
       readerLoadError: "Acest chat nu a putut fi încărcat.",
-      readerLoading: "Se încarcă chatul...",
       rename: "Redenumește",
       renameError: "Acest chat nu a putut fi redenumit. Încearcă din nou.",
       save: "Salvează",

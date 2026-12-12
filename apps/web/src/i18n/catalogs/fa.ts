@@ -1520,6 +1520,7 @@ const faCatalog: TranslationCatalog = {
     targetMissing: "کارت، دسته یا برچسب انتخاب‌شده دیگر وجود ندارد.",
   },
   tagsScreen: {
+    newBadge: "جدید",
     counts: {
       total: "{{count}} در کل",
     },
@@ -1626,7 +1627,6 @@ const faCatalog: TranslationCatalog = {
       archiveActiveRunError: "پیش از بایگانی این گفت‌وگو، پاسخ فعلی را متوقف کنید.",
       archiveConfirm: "بایگانی شود؟",
       archiveError: "بایگانی این گفت‌وگو ناموفق بود. دوباره امتحان کنید.",
-      back: "بازگشت",
       cancel: "لغو",
       close: "بستن",
       current: "فعلی",
@@ -1641,9 +1641,7 @@ const faCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "هیچ گفت‌وگویی با جست‌وجوی شما مطابقت ندارد.",
-      readOnlyNotice: "فقط‌خواندنی: گفت‌وگوهای قدیمی را نمی‌توان ادامه داد.",
       readerLoadError: "بارگیری این گفت‌وگو ناموفق بود.",
-      readerLoading: "در حال بارگیری گفت‌وگو...",
       rename: "تغییر نام",
       renameError: "تغییر نام این گفت‌وگو ناموفق بود. دوباره امتحان کنید.",
       save: "ذخیره",

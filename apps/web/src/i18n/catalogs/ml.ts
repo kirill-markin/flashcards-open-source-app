@@ -1520,6 +1520,7 @@ const mlCatalog: TranslationCatalog = {
     targetMissing: "തിരഞ്ഞെടുത്ത കാർഡ്, ഡെക്ക് അല്ലെങ്കിൽ ടാഗ് ഇനി നിലവിലില്ല.",
   },
   tagsScreen: {
+    newBadge: "പുതിയത്",
     counts: {
       total: "ആകെ {{count}}",
     },
@@ -1626,7 +1627,6 @@ const mlCatalog: TranslationCatalog = {
       archiveActiveRunError: "ഈ ചാറ്റ് ആർക്കൈവ് ചെയ്യുന്നതിന് മുമ്പ് നിലവിലെ മറുപടി നിർത്തുക.",
       archiveConfirm: "ആർക്കൈവ് ചെയ്യണോ?",
       archiveError: "ഈ ചാറ്റ് ആർക്കൈവ് ചെയ്യാനായില്ല. വീണ്ടും ശ്രമിക്കുക.",
-      back: "തിരികെ",
       cancel: "റദ്ദാക്കുക",
       close: "അടയ്ക്കുക",
       current: "നിലവിലുള്ളത്",
@@ -1641,9 +1641,7 @@ const mlCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "നിങ്ങളുടെ തിരയലുമായി പൊരുത്തപ്പെടുന്ന ചാറ്റുകളൊന്നുമില്ല.",
-      readOnlyNotice: "വായിക്കാൻ മാത്രം: പഴയ ചാറ്റുകൾ തുടരാനാവില്ല.",
       readerLoadError: "ഈ ചാറ്റ് ലോഡ് ചെയ്യാനായില്ല.",
-      readerLoading: "ചാറ്റ് ലോഡ് ചെയ്യുന്നു...",
       rename: "പേരുമാറ്റുക",
       renameError: "ഈ ചാറ്റിന്റെ പേരുമാറ്റാനായില്ല. വീണ്ടും ശ്രമിക്കുക.",
       save: "സംരക്ഷിക്കുക",

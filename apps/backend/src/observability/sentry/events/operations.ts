@@ -392,6 +392,7 @@ export type MediaBlobCleanupRetryDetails = Readonly<{
     | "authorize"
     | "renew"
     | "head_object"
+    | "list_objects"
     | "delete_object"
     | "complete"
     | "record_failure";

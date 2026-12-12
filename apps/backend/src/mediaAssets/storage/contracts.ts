@@ -43,7 +43,9 @@ export type PresignMediaAssetUploadInput = Readonly<{
   mediaAssetId: string;
   storageKey: string;
   mimeType: string;
+  sizeBytes?: number;
   sha256: string;
+  expiresInSeconds?: number;
   lastOperationId: string;
   observationScope: BackendObservationScope;
 }>;

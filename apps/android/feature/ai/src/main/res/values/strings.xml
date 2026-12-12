@@ -197,6 +197,10 @@
     <string name="ai_entry_prefill_create_catalog_deck">Help me create a flashcard deck about %1$s.</string>
     <string name="ai_catalog_deck_prompt_queued">The deck prompt will open when your current chat is ready.</string>
     <string name="ai_history_content_description">History</string>
+    <string name="ai_load_older_messages">Load older messages</string>
+    <string name="ai_history_draft">Draft</string>
+    <string name="ai_recover_draft_in_new_chat">Recover draft in new chat</string>
+    <string name="ai_draft_recovery_failed">Could not move the draft. Try again.</string>
     <string name="ai_history_title">Chat history</string>
     <string name="ai_history_back_content_description">Back</string>
     <string name="ai_history_search_placeholder">Search chats</string>
@@ -216,8 +220,5 @@
     <string name="ai_history_archive_error">Couldn\'t archive this chat. Try again.</string>
     <string name="ai_history_archive_active_run_error">Stop the current response before archiving this chat.</string>
     <string name="ai_history_unavailable">This chat is no longer available.</string>
-    <string name="ai_history_read_only_notice">Read-only: old chats can\'t be continued.</string>
-    <string name="ai_history_reader_loading">Loading chat...</string>
-    <string name="ai_history_reader_load_error">Couldn\'t load this chat.</string>
     <string name="ai_view_premium">View Premium</string>
 </resources>

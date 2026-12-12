@@ -1520,6 +1520,7 @@ const svCatalog: TranslationCatalog = {
     targetMissing: "Det valda kortet, kortleken eller taggen finns inte längre.",
   },
   tagsScreen: {
+    newBadge: "Ny",
     counts: {
       total: "{{count}} totalt",
     },
@@ -1626,7 +1627,6 @@ const svCatalog: TranslationCatalog = {
       archiveActiveRunError: "Stoppa det pågående svaret innan du arkiverar chatten.",
       archiveConfirm: "Arkivera?",
       archiveError: "Det gick inte att arkivera chatten. Försök igen.",
-      back: "Tillbaka",
       cancel: "Avbryt",
       close: "Stäng",
       current: "Aktuell",
@@ -1641,9 +1641,7 @@ const svCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "Inga chattar matchar sökningen.",
-      readOnlyNotice: "Skrivskyddad: gamla chattar kan inte fortsättas.",
       readerLoadError: "Det gick inte att läsa in chatten.",
-      readerLoading: "Läser in chatten...",
       rename: "Byt namn",
       renameError: "Det gick inte att byta namn på chatten. Försök igen.",
       save: "Spara",

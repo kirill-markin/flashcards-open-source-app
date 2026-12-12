@@ -1520,6 +1520,7 @@ const guCatalog: TranslationCatalog = {
     targetMissing: "પસંદ કરેલું કાર્ડ, ડેક અથવા ટૅગ હવે અસ્તિત્વમાં નથી.",
   },
   tagsScreen: {
+    newBadge: "નવું",
     counts: {
       total: "કુલ {{count}}",
     },
@@ -1626,7 +1627,6 @@ const guCatalog: TranslationCatalog = {
       archiveActiveRunError: "આ ચૅટ આર્કાઇવ કરતાં પહેલાં હાલનો જવાબ રોકો.",
       archiveConfirm: "આર્કાઇવ કરીએ?",
       archiveError: "આ ચૅટ આર્કાઇવ થઈ શકી નહીં. ફરી પ્રયાસ કરો.",
-      back: "પાછા",
       cancel: "રદ કરો",
       close: "બંધ કરો",
       current: "વર્તમાન",
@@ -1641,9 +1641,7 @@ const guCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "તમારી શોધ સાથે મેળ ખાતી કોઈ ચૅટ નથી.",
-      readOnlyNotice: "ફક્ત વાંચવા માટે: જૂની ચૅટ આગળ ચાલુ રાખી શકાતી નથી.",
       readerLoadError: "આ ચૅટ લોડ થઈ શકી નહીં.",
-      readerLoading: "ચૅટ લોડ થઈ રહી છે...",
       rename: "નામ બદલો",
       renameError: "આ ચૅટનું નામ બદલી શકાયું નહીં. ફરી પ્રયાસ કરો.",
       save: "સાચવો",

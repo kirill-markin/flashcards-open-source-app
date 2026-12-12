@@ -49,8 +49,7 @@ on MCP, [`tools.ts`](../apps/backend/src/chat/openai/tools/tools.ts) and
 [`toolResults.ts`](../apps/backend/src/chat/openai/tools/toolResults.ts) on the
 chat.
 
-The chat also sends three tools that are not registry specs, so no other
-surface has them:
+The chat also sends tools outside the shared registry:
 
 - `bash` and `view_file`: [`bashToolContract.ts`](../apps/backend/src/chat/openai/tools/bashToolContract.ts)
   and [`viewFileToolContract.ts`](../apps/backend/src/chat/openai/tools/viewFileToolContract.ts)
@@ -63,7 +62,10 @@ surface has them:
   ([`chat/worker/index.ts`](../apps/backend/src/chat/worker/index.ts)) admits.
   Funded browser guests additionally require the persisted trial marker and exact authenticated session
   at the provider boundary; see the [browser trial policy](premium-offer.md#browser-guest-ai-trial).
-  On hosted deployments image generation stays chat-only; REST has no image tool.
+  Hosted image generation is available in chat.
+- [Public web search and image staging](../apps/backend/src/chat/openai/tools/webSearchTools.ts)
+  use the hosted chat's OpenAI client and sandbox work files. Exact URL lookups
+  accept [clean public HTTPS URLs](../apps/backend/src/chat/openai/tools/publicWebSearchInput.ts).
 
 MCP has one tool that is not a registry spec either: `card_images`
 ([`cardImageTools.ts`](../apps/backend/src/aiTools/toolRegistry/cardImageTools.ts)),

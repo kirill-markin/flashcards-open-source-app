@@ -11,6 +11,8 @@ import com.flashcardsopensourceapp.data.local.ai.store.OwnOpenAiKeyStore
 import com.flashcardsopensourceapp.data.local.ai.remote.AiChatAttachmentFileMissingException
 import com.flashcardsopensourceapp.data.local.ai.remote.AiChatAttachmentUploadException
 import com.flashcardsopensourceapp.data.local.ai.remote.AiChatRemoteException
+import com.flashcardsopensourceapp.data.local.ai.remote.AiChatUnavailableSessionException
+import com.flashcardsopensourceapp.data.local.ai.remote.isAiChatSessionUnavailableRemoteError
 import com.flashcardsopensourceapp.data.local.ai.remote.AiChatRemoteService
 import com.flashcardsopensourceapp.data.local.ai.store.makeAiChatHistoryScopedWorkspaceId
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
@@ -22,6 +24,8 @@ import com.flashcardsopensourceapp.data.local.model.ai.AiChatBootstrapResponse
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatCustomInstructions
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatCustomInstructionsScope
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatDraftState
+import com.flashcardsopensourceapp.data.local.model.ai.AiChatGuestSignInPendingException
+import com.flashcardsopensourceapp.data.local.model.ai.AiChatOlderMessagesResponse
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatPersistedState
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatLiveEvent
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatLiveStreamEnvelope
@@ -39,6 +43,7 @@ import com.flashcardsopensourceapp.data.local.model.ai.AiChatTranscriptionResult
 import com.flashcardsopensourceapp.data.local.model.ai.AiUsageStatus
 import com.flashcardsopensourceapp.data.local.model.ai.OwnOpenAiKeySettings
 import com.flashcardsopensourceapp.data.local.model.ai.aiChatSessionsPageLimit
+import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudSignInReauthenticationRequiredException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.StoredCloudCredentials
 import com.flashcardsopensourceapp.data.local.model.cloud.isSameCloudService
@@ -100,6 +105,10 @@ class LocalAiChatRepository(
         aiChatRemoteService = aiChatRemoteService,
         loadLinkedSession = ::loadLinkedAiChatSession
     )
+
+    override suspend fun awaitPendingGuestUpgradeClear() {
+        preferencesStore.awaitPendingGuestUpgradeClear()
+    }
 
     override fun observeConsent(): Flow<Boolean> {
         return aiChatPreferencesStore.observeConsent()
@@ -218,6 +227,38 @@ class LocalAiChatRepository(
         )
     }
 
+    override suspend fun refreshDefaultChatCache(
+        workspaceId: String?,
+        state: AiChatPersistedState,
+        importRequest: AiChatImportRequest?
+    ) {
+        historyStore.refreshDefaultChatCache(
+            workspaceId = historyScopeId(workspaceId = workspaceId, importTarget = importRequest?.target),
+            state = state,
+            importRequest = importRequest
+        )
+    }
+
+    override suspend fun moveDraft(
+        workspaceId: String,
+        sourceSessionId: String,
+        sourceDraft: AiChatDraftState,
+        targetState: AiChatPersistedState,
+        targetDraft: AiChatDraftState
+    ) {
+        historyStore.moveDraft(
+            workspaceId = historyScopeId(workspaceId = workspaceId),
+            sourceSessionId = sourceSessionId,
+            sourceDraft = sourceDraft,
+            targetState = targetState,
+            targetDraft = targetDraft
+        )
+    }
+
+    override suspend fun listDraftSessions(workspaceId: String): Map<String, String?> {
+        return historyStore.listDraftSessions(workspaceId = historyScopeId(workspaceId = workspaceId))
+    }
+
     override suspend fun clearPersistedState(workspaceId: String?) {
         historyStore.clearState(workspaceId = historyScopeId(workspaceId = workspaceId))
     }
@@ -264,55 +305,6 @@ class LocalAiChatRepository(
             request = request,
             state = state
         )
-    }
-
-    override suspend fun loadChatSnapshot(workspaceId: String?, sessionId: String?): AiChatSessionSnapshot? {
-        val preparedSession = prepareSessionForAi(workspaceId = workspaceId)
-        return try {
-            customInstructions.recordScopedRead(
-                scope = preparedSession.instructionsScope,
-                request = { session ->
-                    aiChatRemoteService.loadSnapshot(
-                        apiBaseUrl = session.apiBaseUrl,
-                        authorizationHeader = session.authorizationHeader,
-                        sessionId = sessionId,
-                        workspaceId = preparedSession.workspaceId
-                    )
-                },
-                customInstructions = AiChatSessionSnapshot::customInstructions
-            )
-        } catch (error: AiChatRemoteException) {
-            if (error.statusCode == 404) {
-                AiChatDiagnosticsLogger.warn(
-                    event = "load_snapshot_missing_session",
-                    fields = listOf(
-                        "workspaceId" to workspaceId,
-                        "sessionId" to sessionId,
-                        "apiBaseUrl" to preparedSession.apiBaseUrl,
-                        "requestId" to error.requestId,
-                        "statusCode" to error.statusCode.toString(),
-                        "code" to error.code,
-                        "stage" to error.stage
-                    )
-                )
-                null
-            } else {
-                AiChatDiagnosticsLogger.error(
-                    event = "load_snapshot_failed",
-                    fields = listOf(
-                        "workspaceId" to workspaceId,
-                        "sessionId" to sessionId,
-                        "apiBaseUrl" to preparedSession.apiBaseUrl,
-                        "requestId" to error.requestId,
-                        "statusCode" to error.statusCode?.toString(),
-                        "code" to error.code,
-                        "stage" to error.stage
-                    ),
-                    throwable = error
-                )
-                throw error
-            }
-        }
     }
 
     override suspend fun ensureSessionId(
@@ -390,6 +382,23 @@ class LocalAiChatRepository(
             sessionId = null,
             limit = limit,
             resumeDiagnostics = null
+        )
+    }
+
+    override suspend fun loadOlderMessages(
+        workspaceId: String,
+        sessionId: String,
+        beforeCursor: String,
+        limit: Int
+    ): AiChatOlderMessagesResponse {
+        val session = authorizedSession(workspaceId = workspaceId)
+        return aiChatRemoteService.loadOlderMessages(
+            apiBaseUrl = session.apiBaseUrl,
+            authorizationHeader = session.authorizationHeader,
+            sessionId = sessionId,
+            beforeCursor = beforeCursor,
+            limit = limit,
+            workspaceId = workspaceId
         )
     }
 
@@ -471,7 +480,8 @@ class LocalAiChatRepository(
         draftMessage: String,
         pendingAttachments: List<AiChatAttachment>,
         uiLocale: String?,
-        preparedImport: AiChatPreparedImport?
+        preparedImport: AiChatPreparedImport?,
+        allowNonCurrentSession: Boolean
     ): AiChatStartRunResponse {
         val importRequest = preparedImport?.request
         val importTarget = importRequest?.target
@@ -508,6 +518,7 @@ class LocalAiChatRepository(
             ),
             timezone = TimeZone.getDefault().id,
             uiLocale = uiLocale,
+            allowNonCurrentSession = allowNonCurrentSession
         )
 
         AiChatDiagnosticsLogger.info(
@@ -537,6 +548,11 @@ class LocalAiChatRepository(
             if (importRequest != null && response.sessionId != importRequest.sessionId) {
                 throw AiImportTargetChangedException()
             }
+            if (allowNonCurrentSession) {
+                check(response.sessionId == resolvedSessionId && response.conversationScopeId == resolvedSessionId) {
+                    "AI start returned a mismatched history session. workspaceId=$remoteWorkspaceId requestedSessionId=$resolvedSessionId responseSessionId=${response.sessionId} conversationScopeId=${response.conversationScopeId}"
+                }
+            }
             response
         } catch (error: AiChatRemoteException) {
             AiChatDiagnosticsLogger.error(
@@ -554,6 +570,9 @@ class LocalAiChatRepository(
                 ),
                 throwable = error
             )
+            if (allowNonCurrentSession && isAiChatSessionUnavailableRemoteError(error = error)) {
+                throw AiChatUnavailableSessionException(cause = error)
+            }
             throw error
         }
     }
@@ -818,6 +837,12 @@ class LocalAiChatRepository(
     ): AuthorizedAiChatSession = operationCoordinator.runExclusive {
         if (importTarget != null) {
             requireCurrentImportTarget(target = importTarget)
+        }
+        preferencesStore.loadGuestUpgradeCheckpoint()?.let { checkpoint ->
+            if (checkpoint.requiresReauthentication) {
+                throw BoundCloudSignInReauthenticationRequiredException(null)
+            }
+            throw AiChatGuestSignInPendingException()
         }
         val reconciliation = cloudGuestSessionCoordinator.reconcilePersistedCloudState()
         if (importTarget != null) {

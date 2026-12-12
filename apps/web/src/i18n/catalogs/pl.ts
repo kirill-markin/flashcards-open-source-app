@@ -1530,6 +1530,7 @@ const plCatalog: TranslationCatalog = {
     targetMissing: "Wybrana karta, talia lub tag już nie istnieje.",
   },
   tagsScreen: {
+    newBadge: "Nowy",
     counts: {
       total: "łącznie: {{count}}",
     },
@@ -1637,7 +1638,6 @@ const plCatalog: TranslationCatalog = {
       archiveActiveRunError: "Zatrzymaj bieżącą odpowiedź, zanim zarchiwizujesz ten czat.",
       archiveConfirm: "Zarchiwizować?",
       archiveError: "Nie udało się zarchiwizować tego czatu. Spróbuj ponownie.",
-      back: "Wstecz",
       cancel: "Anuluj",
       close: "Zamknij",
       current: "Bieżący",
@@ -1653,9 +1653,7 @@ const plCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "Brak czatów pasujących do wyszukiwania.",
-      readOnlyNotice: "Tylko do odczytu: starych czatów nie można kontynuować.",
       readerLoadError: "Nie udało się załadować tego czatu.",
-      readerLoading: "Ładowanie czatu...",
       rename: "Zmień nazwę",
       renameError: "Nie udało się zmienić nazwy tego czatu. Spróbuj ponownie.",
       save: "Zapisz",

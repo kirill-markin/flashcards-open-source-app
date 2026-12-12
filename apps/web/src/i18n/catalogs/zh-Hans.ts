@@ -1520,6 +1520,7 @@ export const zhHansCatalog = {
     targetMissing: "所选的卡片、卡组或标签已不存在。",
   },
   tagsScreen: {
+    newBadge: "新",
     counts: {
       total: "共 {{count}} 条",
     },
@@ -1626,7 +1627,6 @@ export const zhHansCatalog = {
       archiveActiveRunError: "请先停止当前响应，再归档此聊天。",
       archiveConfirm: "确认归档？",
       archiveError: "无法归档此聊天。请重试。",
-      back: "返回",
       cancel: "取消",
       close: "关闭",
       current: "当前",
@@ -1641,9 +1641,7 @@ export const zhHansCatalog = {
         },
       },
       noSearchResults: "没有与搜索匹配的聊天。",
-      readOnlyNotice: "只读：旧聊天无法继续。",
       readerLoadError: "无法加载此聊天。",
-      readerLoading: "正在加载聊天...",
       rename: "重命名",
       renameError: "无法重命名此聊天。请重试。",
       save: "保存",

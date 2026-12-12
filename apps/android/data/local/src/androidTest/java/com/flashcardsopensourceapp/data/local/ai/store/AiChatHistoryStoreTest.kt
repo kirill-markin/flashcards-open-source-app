@@ -207,7 +207,8 @@ class AiChatHistoryStoreTest {
             chatSessionId = "session-1",
             lastKnownChatConfig = null,
             pendingToolRunPostSync = true,
-            requiresRemoteSessionProvisioning = true
+            requiresRemoteSessionProvisioning = true,
+            isRemoteSessionProvisioningUnknown = false
         )
 
         store.saveState(workspaceId = "workspace-1", state = state, importRequest = null)
@@ -224,7 +225,8 @@ class AiChatHistoryStoreTest {
             chatSessionId = "session-1",
             lastKnownChatConfig = defaultAiChatServerConfig,
             pendingToolRunPostSync = false,
-            requiresRemoteSessionProvisioning = false
+            requiresRemoteSessionProvisioning = false,
+            isRemoteSessionProvisioningUnknown = false
         )
 
         store.saveState(workspaceId = "workspace-1", state = state, importRequest = null)

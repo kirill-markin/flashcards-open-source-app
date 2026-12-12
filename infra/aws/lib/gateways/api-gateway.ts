@@ -144,6 +144,7 @@ interface BackendFunctionProps {
   catalogDumpArtifactConfig: CatalogDumpArtifactConfig | undefined;
   memorySize: number;
   architecture: lambda.Architecture;
+  timeout: cdk.Duration;
   bundling: lambdaNodejs.BundlingOptions;
   // Required, not defaulted: each caller states its own share of the Postgres connection budget
   // defined in ../lambda-database-capacity.ts rather than silently inheriting one.
@@ -756,7 +757,7 @@ function createBackendFunction(scope: Construct, props: BackendFunctionProps): l
     handler: "handler",
     runtime: lambda.Runtime.NODEJS_24_X,
     architecture: props.architecture,
-    timeout: cdk.Duration.minutes(15),
+    timeout: props.timeout,
     memorySize: props.memorySize,
     reservedConcurrentExecutions: props.reservedConcurrentExecutions,
     ...backendStructuredLoggingProps,
@@ -1056,6 +1057,7 @@ export function apiGateway(scope: Construct, props: ApiGatewayProps): ApiGateway
     catalogDumpArtifactConfig: props.catalogDumpArtifact,
     memorySize: 2048,
     architecture: lambda.Architecture.ARM_64,
+    timeout: cdk.Duration.minutes(15),
     reservedConcurrentExecutions: backendHandlerReservedConcurrency,
     bundling: createLambdaBundling({
       nodeModules: ["sharp"],
@@ -1166,6 +1168,7 @@ export function apiGateway(scope: Construct, props: ApiGatewayProps): ApiGateway
     catalogDumpArtifactConfig: undefined,
     memorySize: 1024,
     architecture: lambda.Architecture.ARM_64,
+    timeout: cdk.Duration.minutes(30),
     reservedConcurrentExecutions: chatRunWorkerHandlerReservedConcurrency,
     bundling: createLambdaBundling({
       nodeModules: ["sharp"],
@@ -1208,6 +1211,7 @@ export function apiGateway(scope: Construct, props: ApiGatewayProps): ApiGateway
     catalogDumpArtifactConfig: undefined,
     memorySize: 256,
     architecture: lambda.Architecture.X86_64,
+    timeout: cdk.Duration.minutes(15),
     reservedConcurrentExecutions: chatLiveHandlerReservedConcurrency,
     bundling: createLambdaBundling({
       nodeModules: [],

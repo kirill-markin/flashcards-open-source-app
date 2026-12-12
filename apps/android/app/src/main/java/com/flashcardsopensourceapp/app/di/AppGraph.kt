@@ -22,7 +22,6 @@ import com.flashcardsopensourceapp.app.ProgressContextRefreshController
 import com.flashcardsopensourceapp.app.observability.renderSanitizedThrowableLogFields
 import com.flashcardsopensourceapp.app.prompts.feedback.FeedbackPromptController
 import com.flashcardsopensourceapp.app.prompts.feedback.SharedPreferencesFeedbackPromptStore
-import com.flashcardsopensourceapp.app.prompts.feedback.feedbackPromptIdentityKey
 import com.flashcardsopensourceapp.app.prompts.guestreview.GuestSignInAfterReviewPromptController
 import com.flashcardsopensourceapp.app.prompts.guestreview.SharedPreferencesGuestSignInAfterReviewPromptStore
 import com.flashcardsopensourceapp.app.store.StoreReviewActivityProvider
@@ -130,6 +129,7 @@ import com.flashcardsopensourceapp.data.local.repository.CloudAccountMethodsRepo
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.account.LocalCloudAccountMethodsRepository
 import com.flashcardsopensourceapp.data.local.repository.CloudSocialSignInRepository
 import com.flashcardsopensourceapp.data.local.repository.cards.LocalCardsRepository
+import com.flashcardsopensourceapp.data.local.review.RecentTagBadgeStore
 import com.flashcardsopensourceapp.data.local.repository.decks.LocalDecksRepository
 import com.flashcardsopensourceapp.data.local.repository.feedback.LocalFeedbackRepository
 import com.flashcardsopensourceapp.data.local.repository.media.LocalManagedMediaAuthoringRepository
@@ -198,6 +198,10 @@ class AppGraph(
     // process never crashes on a missed try/catch. Coroutine machinery filters
     // CancellationException out before it reaches this handler.
     private val appScopeExceptionHandler = CoroutineExceptionHandler { _, error ->
+        reportAppScopeException(error)
+    }
+
+    private fun reportAppScopeException(error: Throwable) {
         observability.captureException(
             event = AndroidExceptionIssueEvent.AppScopeUncaughtException(
                 throwable = error,
@@ -624,10 +628,18 @@ class AppGraph(
         },
         reportSyncSucceeded = syncFailureAnalyticsReporter::reportSuccess
     )
+    internal val recentTagBadges = RecentTagBadgeStore(
+        cacheDirectory = applicationContext.cacheDir,
+        tagDao = database.tagDao(),
+        preferencesStore = cloudPreferencesStore,
+        appScope = appScope,
+        reportFailure = ::reportAppScopeException
+    )
     val cardsRepository: CardsRepository = LocalCardsRepository(
         database = database,
         preferencesStore = cloudPreferencesStore,
-        syncLocalStore = syncLocalStore
+        syncLocalStore = syncLocalStore,
+        recentTagBadges = recentTagBadges
     )
     val decksRepository: DecksRepository = LocalDecksRepository(
         database = database,
@@ -742,9 +754,7 @@ class AppGraph(
         observability = observability,
         appVersion = appPackageInfo.versionName,
         versionCode = appPackageInfo.longVersionCode.toInt(),
-        feedbackPromptIdentityKeyProvider = {
-            feedbackPromptIdentityKey(cloudSettings = cloudPreferencesStore.currentCloudSettings())
-        }
+        cloudSettingsProvider = cloudPreferencesStore::currentCloudSettings
     )
     val progressRepository: ProgressRepository = LocalProgressRepository(
         appScope = appScope,

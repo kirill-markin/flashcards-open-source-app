@@ -22,6 +22,7 @@ import com.flashcardsopensourceapp.data.local.model.ai.AiChatLiveEvent
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatLiveEventMetadata
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatLiveStreamEnvelope
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatMessage
+import com.flashcardsopensourceapp.data.local.model.ai.AiChatOlderMessagesResponse
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatPersistedState
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatResumeDiagnostics
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatRunTerminalOutcome
@@ -95,6 +96,7 @@ internal fun makeRuntimeContextWithObservability(
 ): AiChatRuntimeContext {
     return AiChatRuntimeContext(
         scope = scope,
+        recentTagBadges = null,
         aiChatRepository = repository,
         autoSyncEventRepository = autoSyncEventRepository,
         appVersion = testAppVersion,
@@ -131,6 +133,7 @@ internal fun makeRuntimeWithCloudState(
 ): AiChatRuntime {
     return AiChatRuntime(
         scope = scope,
+        recentTagBadges = null,
         aiChatRepository = repository,
         autoSyncEventRepository = autoSyncEventRepository,
         appVersion = testAppVersion,
@@ -153,6 +156,7 @@ internal fun makeRuntimeWithObservability(
 ): AiChatRuntime {
     return AiChatRuntime(
         scope = scope,
+        recentTagBadges = null,
         aiChatRepository = repository,
         autoSyncEventRepository = FakeAutoSyncEventRepository(),
         appVersion = testAppVersion,
@@ -297,6 +301,7 @@ internal fun makeAcceptedStartRunResponse(
         chatConfig = defaultAiChatServerConfig,
         activeRun = activeRun,
         deduplicated = false,
+        acceptedRunId = null,
         customInstructions = null
     )
 }
@@ -343,6 +348,7 @@ internal class FakeAiChatRepository : AiChatRepository {
     val loadBootstrapNonCancellableGates: ArrayDeque<CompletableDeferred<Unit>> = ArrayDeque()
     val liveFlows: MutableMap<String, Flow<AiChatLiveEvent>> = mutableMapOf()
     val attachRunIds: MutableList<String> = mutableListOf()
+    val attachedCursors: MutableList<String?> = mutableListOf()
     val remoteCallEvents: MutableList<String> = mutableListOf()
     val loadBootstrapSessionIds: MutableList<String?> = mutableListOf()
     val createNewSessionRequests: MutableList<String> = mutableListOf()
@@ -396,8 +402,11 @@ internal class FakeAiChatRepository : AiChatRepository {
         chatConfig = defaultAiChatServerConfig,
         activeRun = null,
         deduplicated = false,
+        acceptedRunId = null,
         customInstructions = null
     )
+
+    override suspend fun awaitPendingGuestUpgradeClear() = Unit
 
     override fun observeConsent(): Flow<Boolean> {
         return consent
@@ -513,6 +522,42 @@ internal class FakeAiChatRepository : AiChatRepository {
         persistedStates[workspaceId] = state
     }
 
+    override suspend fun refreshDefaultChatCache(
+        workspaceId: String?,
+        state: AiChatPersistedState,
+        importRequest: AiChatImportRequest?
+    ) {
+        if (persistedStates[workspaceId]?.chatSessionId == state.chatSessionId) {
+            savePersistedState(workspaceId = workspaceId, state = state, importRequest = importRequest)
+        }
+    }
+
+    override suspend fun moveDraft(
+        workspaceId: String,
+        sourceSessionId: String,
+        sourceDraft: AiChatDraftState,
+        targetState: AiChatPersistedState,
+        targetDraft: AiChatDraftState
+    ) {
+        check(draftStates[workspaceId to sourceSessionId]?.importRequest == sourceDraft.importRequest)
+        check(!draftStates.containsKey(workspaceId to targetState.chatSessionId))
+        draftStates.remove(workspaceId to sourceSessionId)
+        draftStates[workspaceId to targetState.chatSessionId] = targetDraft
+        persistedStates[workspaceId] = targetState
+    }
+
+    override suspend fun listDraftSessions(workspaceId: String): Map<String, String?> =
+        draftStates.entries.mapNotNull { (key, draft) ->
+            key.second?.takeIf { key.first == workspaceId }?.let { it to draft.draftMessage }
+        }.toMap()
+
+    override suspend fun loadOlderMessages(
+        workspaceId: String,
+        sessionId: String,
+        beforeCursor: String,
+        limit: Int
+    ): AiChatOlderMessagesResponse = error("No older page configured for chat $sessionId.")
+
     override suspend fun clearPersistedState(workspaceId: String?) {
         persistedStates[workspaceId] = makeDefaultAiChatPersistedState()
     }
@@ -553,8 +598,11 @@ internal class FakeAiChatRepository : AiChatRepository {
 
     override suspend fun saveImportState(state: AiChatPersistedState, draftState: AiChatDraftState) {
         val request = requireNotNull(draftState.importRequest)
-        recordPersistedState(workspaceId = request.target.workspaceId, state = state)
-        draftStates[request.target.workspaceId to request.sessionId] = draftState
+        val key = request.target.workspaceId to request.sessionId
+        if (draftStates[key]?.importRequest == null || persistedStates[key.first]?.chatSessionId == request.sessionId) {
+            recordPersistedState(workspaceId = key.first, state = state)
+        }
+        draftStates[key] = draftState
     }
 
     override suspend fun finishImport(request: AiChatImportRequest, state: AiChatPersistedState?): Boolean {
@@ -568,10 +616,6 @@ internal class FakeAiChatRepository : AiChatRepository {
         }
         draftStates.remove(key)
         return true
-    }
-
-    override suspend fun loadChatSnapshot(workspaceId: String?, sessionId: String?): AiChatSessionSnapshot? {
-        return null
     }
 
     override suspend fun ensureSessionId(
@@ -723,7 +767,8 @@ internal class FakeAiChatRepository : AiChatRepository {
         draftMessage: String,
         pendingAttachments: List<AiChatAttachment>,
         uiLocale: String?,
-        preparedImport: AiChatPreparedImport?
+        preparedImport: AiChatPreparedImport?,
+        allowNonCurrentSession: Boolean
     ): AiChatStartRunResponse {
         startRunCalls += 1
         remoteCallEvents += "startRun:${state.chatSessionId}"
@@ -748,6 +793,7 @@ internal class FakeAiChatRepository : AiChatRepository {
         resumeDiagnostics: AiChatResumeDiagnostics?
     ): Flow<AiChatLiveEvent> {
         attachRunIds += runId
+        attachedCursors += afterCursor
         return liveFlows[runId] ?: emptyFlow()
     }
 

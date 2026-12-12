@@ -9,7 +9,7 @@ import {
   type ChatSessionSnapshot,
 } from "./store";
 import type { ChatComposerSuggestion } from "./composerSuggestions";
-import type { ContentPart, FileContentPart, ImageContentPart } from "./types";
+import type { ContentPart, FileContentPart, ImageContentPart, ReasoningSummaryContentPart } from "./types";
 
 type ChatConversationMessage = Readonly<{
   role: "user" | "assistant";
@@ -55,6 +55,7 @@ export type ChatConversationEnvelope = Readonly<{
 
 export type ChatAcceptedConversationEnvelope = ChatConversationEnvelope & Readonly<{
   accepted: true;
+  acceptedRunId: string;
   deduplicated?: boolean;
 }>;
 
@@ -235,7 +236,8 @@ type ChatWireAttachmentContentPart =
   | Readonly<{ type: "file"; mediaType: string; base64Data: ""; fileName: string }>;
 
 export type ChatWireContentPart =
-  | Exclude<ContentPart, ImageContentPart | FileContentPart>
+  | Exclude<ContentPart, ImageContentPart | FileContentPart | ReasoningSummaryContentPart>
+  | Omit<ReasoningSummaryContentPart, "streamStatus">
   | ChatWireAttachmentContentPart
   | (Extract<ContentPart, Readonly<{ type: "card" }>> & Readonly<{ effortLevel: "fast" }>);
 
@@ -271,6 +273,11 @@ function toLegacyChatWireContentPart(part: ContentPart): ChatWireContentPart {
       base64Data: "",
       fileName: part.fileName,
     };
+  }
+
+  if (part.type === "reasoning_summary") {
+    const { streamStatus: _streamStatus, ...wirePart } = part;
+    return wirePart;
   }
 
   return part;

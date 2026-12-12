@@ -124,7 +124,9 @@ enum class AndroidAnalyticsObservationName(
 enum class AndroidFeedbackPromptAction(
     val tagValue: String
 ) {
-    AUTOMATIC_PROMPT_SHOWN_RECORD_FAILED(tagValue = "automatic_prompt_shown_record_failed")
+    AUTOMATIC_PROMPT_SHOWN_RECORD_FAILED(tagValue = "automatic_prompt_shown_record_failed"),
+    AUTOMATIC_PROMPT_CLAIM_FAILED(tagValue = "automatic_prompt_claim_failed"),
+    AUTOMATIC_PROMPT_CLAIM_CANCEL_FAILED(tagValue = "automatic_prompt_claim_cancel_failed")
 }
 
 enum class AndroidFeedbackPromptTrigger(

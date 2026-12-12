@@ -10,6 +10,7 @@ import com.flashcardsopensourceapp.data.local.model.ai.AiChatBootstrapResponse
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatLiveEvent
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatLiveStreamEnvelope
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatDraftState
+import com.flashcardsopensourceapp.data.local.model.ai.AiChatOlderMessagesResponse
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatPersistedState
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatResumeDiagnostics
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatSessionHistoryPage
@@ -52,6 +53,8 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceResetPro
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceResetProgressResult
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceLinkSelection
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
+import com.flashcardsopensourceapp.data.local.model.feedback.CloudFeedbackPromptEventType
+import com.flashcardsopensourceapp.data.local.model.feedback.CloudFeedbackPromptOwner
 import com.flashcardsopensourceapp.data.local.model.feedback.CloudFeedbackState
 import com.flashcardsopensourceapp.data.local.model.feedback.CloudFeedbackTrigger
 import com.flashcardsopensourceapp.data.local.model.media.MediaAsset
@@ -267,7 +270,12 @@ interface ProgressRepository {
 }
 
 interface FeedbackRepository {
-    suspend fun recordAutomaticPromptShownForExistingCloudSession(): CloudFeedbackState?
+    suspend fun recordAutomaticPromptEvent(
+        owner: CloudFeedbackPromptOwner,
+        feedbackPromptEventId: String,
+        eventType: CloudFeedbackPromptEventType,
+        nowMillis: Long
+    ): CloudFeedbackState?
     suspend fun submitFeedback(trigger: CloudFeedbackTrigger, message: String): CloudFeedbackState
 }
 
@@ -341,7 +349,7 @@ interface CloudAccountRepository {
     suspend fun logout()
     suspend fun renameCurrentWorkspace(name: String): CloudWorkspaceSummary
     suspend fun loadCurrentWorkspaceDeletePreview(): CloudWorkspaceDeletePreview
-    suspend fun deleteCurrentWorkspace(confirmationText: String): CloudWorkspaceDeleteResult
+    suspend fun deleteCurrentWorkspace(expectedWorkspaceId: String, confirmationText: String): CloudWorkspaceDeleteResult
     suspend fun loadCurrentWorkspaceResetProgressPreview(): CloudWorkspaceResetProgressPreview
     suspend fun resetCurrentWorkspaceProgress(confirmationText: String): CloudWorkspaceResetProgressResult
     suspend fun previewCardMaintenance(target: CloudCardMaintenanceTarget): CloudCardMaintenancePreview
@@ -402,6 +410,7 @@ data class AiChatPreparedImport(
 )
 
 interface AiChatRepository {
+    suspend fun awaitPendingGuestUpgradeClear()
     fun observeConsent(): Flow<Boolean>
     fun hasConsent(): Boolean
     fun updateConsent(hasConsent: Boolean)
@@ -425,6 +434,19 @@ interface AiChatRepository {
         state: AiChatPersistedState,
         importRequest: AiChatImportRequest?
     )
+    suspend fun refreshDefaultChatCache(
+        workspaceId: String?,
+        state: AiChatPersistedState,
+        importRequest: AiChatImportRequest?
+    )
+    suspend fun moveDraft(
+        workspaceId: String,
+        sourceSessionId: String,
+        sourceDraft: AiChatDraftState,
+        targetState: AiChatPersistedState,
+        targetDraft: AiChatDraftState
+    )
+    suspend fun listDraftSessions(workspaceId: String): Map<String, String?>
     suspend fun clearPersistedState(workspaceId: String?)
     suspend fun loadDraftState(workspaceId: String?, sessionId: String?): AiChatDraftState
     suspend fun saveDraftState(
@@ -435,7 +457,6 @@ interface AiChatRepository {
     suspend fun clearDraftState(workspaceId: String?, sessionId: String?)
     suspend fun saveImportState(state: AiChatPersistedState, draftState: AiChatDraftState)
     suspend fun finishImport(request: AiChatImportRequest, state: AiChatPersistedState?): Boolean
-    suspend fun loadChatSnapshot(workspaceId: String?, sessionId: String?): AiChatSessionSnapshot?
     suspend fun ensureSessionId(
         workspaceId: String?,
         persistedState: AiChatPersistedState,
@@ -454,8 +475,14 @@ interface AiChatRepository {
         limit: Int,
         resumeDiagnostics: AiChatResumeDiagnostics?
     ): AiChatBootstrapResponse
-    /** Loads the current chat: the latest non-archived one, the only chat that accepts new turns. */
+    /** Loads the workspace's latest non-archived chat. */
     suspend fun loadCurrentBootstrap(workspaceId: String?, limit: Int): AiChatBootstrapResponse
+    suspend fun loadOlderMessages(
+        workspaceId: String,
+        sessionId: String,
+        beforeCursor: String,
+        limit: Int
+    ): AiChatOlderMessagesResponse
     suspend fun createNewSession(
         workspaceId: String?,
         sessionId: String,
@@ -481,7 +508,8 @@ interface AiChatRepository {
         draftMessage: String,
         pendingAttachments: List<AiChatAttachment>,
         uiLocale: String?,
-        preparedImport: AiChatPreparedImport?
+        preparedImport: AiChatPreparedImport?,
+        allowNonCurrentSession: Boolean
     ): AiChatStartRunResponse
     fun attachLiveRun(
         workspaceId: String?,

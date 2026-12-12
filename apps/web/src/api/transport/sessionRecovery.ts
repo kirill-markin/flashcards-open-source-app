@@ -53,6 +53,7 @@ export type SessionRefusalHooks = Readonly<{
 }>;
 export type SessionRecovery = Readonly<{
   attachRecoverySignal: (init: RequestInit) => RequestInitBinding;
+  bindAccountCleanupSignal: (accountId: string, auth: ExpectedAuth) => CombinedAbortSignal;
   bindIndexedDbOpenRecoverySignal: (signal: AbortSignal) => () => void;
   bindSessionIdentitySignal: (signal: AbortSignal) => CombinedAbortSignal;
   createSessionHeaders: (headers: Headers, method: string) => Headers;
@@ -370,6 +371,21 @@ export function createSessionRecovery(loadSessionInfo: LoadSessionInfo): Session
     sessionCsrfToken = null;
     verifiedBrowserGuestOwner = null;
     setSessionIdentity(null, null, "unknown");
+  }
+
+  function bindAccountCleanupSignal(accountId: string, auth: ExpectedAuth): CombinedAbortSignal {
+    requireBrowserGuestSessionNotPaused();
+    if ((sessionCanonicalAccountId ?? sessionUserId) !== accountId || getCachedSessionAuthKind() !== auth.kind) {
+      throw new Error("Cannot cancel an unshown prompt after the browser account changed.");
+    }
+    if (auth.kind === "guest") {
+      if (readBrowserGuestVerificationGeneration(accountId) !== auth.generation) {
+        throw new BrowserGuestSessionInvalidatedError("Cannot cancel an unshown prompt after browser guest verification changed.");
+      }
+      requireBrowserGuestSyncReady(accountId);
+    }
+    // A verified same-account cancellation needs no local database or authentication recovery.
+    return combineAbortSignals([accountIdentityController.signal, identityController.signal]);
   }
 
   function requireBrowserGuestSessionNotPaused(): void {
@@ -914,6 +930,7 @@ export function createSessionRecovery(loadSessionInfo: LoadSessionInfo): Session
       }
       return session;
     },
+    bindAccountCleanupSignal,
     bindIndexedDbOpenRecoverySignal,
     bindSessionIdentitySignal: (signal): CombinedAbortSignal => {
       // Detached work (like a presigned PUT) must stop as soon as transport learns the account

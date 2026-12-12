@@ -1,8 +1,8 @@
 import type { JSX } from "react";
-import { analyticsAreaLabels, analyticsAreas, eventsPath, getAnalyticsAreaPath, usersPath, type AnalyticsArea } from "../routing";
+import { analyticsAreaLabels, analyticsAreas, chartAnnotationsPath, eventsPath, getAnalyticsAreaPath, usersPath, type AnalyticsArea } from "../routing";
 import { AdminLink } from "./AdminLink";
 
-export type AdminNavigationPage = AnalyticsArea | "users" | "events";
+export type AdminNavigationPage = AnalyticsArea | "users" | "events" | "chart-annotations";
 
 const analyticsAreaTestIds: Readonly<Record<AnalyticsArea, string | undefined>> = {
   "level-1-metrics": "analytics-level-1-metrics-tab",
@@ -14,7 +14,7 @@ const analyticsAreaTestIds: Readonly<Record<AnalyticsArea, string | undefined>> 
   "ai-usage": "analytics-ai-usage-tab",
 };
 
-/** The tab row shared by every analytics area and the Users and Events pages. */
+/** The tab row shared by admin pages. */
 export function AdminNavigation(props: Readonly<{
   activePage: AdminNavigationPage;
   /** Appended to the Level 1 metrics tab's link: a Details page's selection, or empty. */
@@ -47,6 +47,13 @@ export function AdminNavigation(props: Readonly<{
         ariaCurrent={props.activePage === "events" ? "page" : undefined}
         onNavigate={props.onNavigate}
       >Events</AdminLink>
+      <AdminLink
+        testId="admin-chart-annotations-tab"
+        className={props.activePage === "chart-annotations" ? "active" : ""}
+        path={chartAnnotationsPath}
+        ariaCurrent={props.activePage === "chart-annotations" ? "page" : undefined}
+        onNavigate={props.onNavigate}
+      >Chart annotations</AdminLink>
     </nav>
   );
 }

@@ -1530,6 +1530,7 @@ const ltCatalog: TranslationCatalog = {
     targetMissing: "Pasirinktos kortelės, rinkinio ar žymos nebėra.",
   },
   tagsScreen: {
+    newBadge: "Nauja",
     counts: {
       total: "Iš viso: {{count}}",
     },
@@ -1637,7 +1638,6 @@ const ltCatalog: TranslationCatalog = {
       archiveActiveRunError: "Prieš archyvuodami šį pokalbį, sustabdykite dabartinį atsakymą.",
       archiveConfirm: "Archyvuoti?",
       archiveError: "Nepavyko archyvuoti šio pokalbio. Bandykite dar kartą.",
-      back: "Atgal",
       cancel: "Atšaukti",
       close: "Uždaryti",
       current: "Dabartinis",
@@ -1653,9 +1653,7 @@ const ltCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "Paieškos neatitinka nė vienas pokalbis.",
-      readOnlyNotice: "Tik skaityti: senų pokalbių tęsti negalima.",
       readerLoadError: "Nepavyko įkelti šio pokalbio.",
-      readerLoading: "Įkeliamas pokalbis...",
       rename: "Pervadinti",
       renameError: "Nepavyko pervadinti šio pokalbio. Bandykite dar kartą.",
       save: "Išsaugoti",

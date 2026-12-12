@@ -1520,6 +1520,7 @@ const paCatalog: TranslationCatalog = {
     targetMissing: "ਚੁਣਿਆ ਕਾਰਡ, ਡੈਕ ਜਾਂ ਟੈਗ ਹੁਣ ਮੌਜੂਦ ਨਹੀਂ ਹੈ।",
   },
   tagsScreen: {
+    newBadge: "ਨਵਾਂ",
     counts: {
       total: "ਕੁੱਲ {{count}}",
     },
@@ -1626,7 +1627,6 @@ const paCatalog: TranslationCatalog = {
       archiveActiveRunError: "ਇਸ ਚੈਟ ਨੂੰ ਆਰਕਾਈਵ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਮੌਜੂਦਾ ਜਵਾਬ ਰੋਕੋ.",
       archiveConfirm: "ਆਰਕਾਈਵ ਕਰੀਏ?",
       archiveError: "ਇਸ ਚੈਟ ਨੂੰ ਆਰਕਾਈਵ ਨਹੀਂ ਕੀਤਾ ਜਾ ਸਕਿਆ. ਮੁੜ ਕੋਸ਼ਿਸ਼ ਕਰੋ.",
-      back: "ਵਾਪਸ",
       cancel: "ਰੱਦ ਕਰੋ",
       close: "ਬੰਦ ਕਰੋ",
       current: "ਮੌਜੂਦਾ",
@@ -1641,9 +1641,7 @@ const paCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "ਤੁਹਾਡੀ ਖੋਜ ਨਾਲ ਕੋਈ ਚੈਟ ਮੇਲ ਨਹੀਂ ਖਾਂਦੀ.",
-      readOnlyNotice: "ਸਿਰਫ਼ ਪੜ੍ਹਨ ਲਈ: ਪੁਰਾਣੀਆਂ ਚੈਟਾਂ ਜਾਰੀ ਨਹੀਂ ਰੱਖੀਆਂ ਜਾ ਸਕਦੀਆਂ.",
       readerLoadError: "ਇਹ ਚੈਟ ਲੋਡ ਨਹੀਂ ਹੋ ਸਕੀ.",
-      readerLoading: "ਚੈਟ ਲੋਡ ਹੋ ਰਹੀ ਹੈ...",
       rename: "ਨਾਮ ਬਦਲੋ",
       renameError: "ਇਸ ਚੈਟ ਦਾ ਨਾਮ ਨਹੀਂ ਬਦਲਿਆ ਜਾ ਸਕਿਆ. ਮੁੜ ਕੋਸ਼ਿਸ਼ ਕਰੋ.",
       save: "ਸੰਭਾਲੋ",

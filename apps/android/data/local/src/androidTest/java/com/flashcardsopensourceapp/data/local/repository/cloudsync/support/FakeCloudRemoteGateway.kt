@@ -984,7 +984,8 @@ internal class FakeCloudRemoteGateway private constructor(
             automaticPromptCooldownDays = 30,
             lastAutomaticPromptShownAtMillis = null,
             lastFeedbackSubmittedAtMillis = null,
-            nextAutomaticPromptAtMillis = null
+            nextAutomaticPromptAtMillis = null,
+            automaticPromptClaimGranted = null
         )
     }
 }

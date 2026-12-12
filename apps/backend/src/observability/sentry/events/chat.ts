@@ -105,6 +105,7 @@ export type ChatWorkerLifecycleDetails = Readonly<{
   // Shape of the provider event stream that produced a terminal failure. Counts,
   // lengths and enum-like strings only, so a truncated stream stays diagnosable
   // without ever carrying provider text, prompt text or attachment content.
+  streamCallIndex?: number | null;
   streamResponseId?: string | null;
   streamEventCount?: number | null;
   streamLastEventType?: string | null;
@@ -125,7 +126,6 @@ export type ChatWorkerTerminalStateDetails = ChatWorkerLifecycleDetails & Readon
   userSuppliedKey: boolean;
 }>;
 
-/** A model call OpenAI overloaded mid-stream before any output reached the client, about to be retried. */
 export type ChatWorkerProviderCallRetriedDetails = Readonly<{
   callIndex: number;
   userSuppliedKey: boolean;
@@ -507,11 +507,24 @@ export type ChatBreadcrumbEvent =
   | EventByAction<"generated_card_image_provider_complete", GeneratedCardImageProviderDetails>;
 
 export type ChatWarningEvent =
+  | (EventByAction<"browser_guest_chat_shared_daily_limit_reached", Readonly<{ resetsAt: string }>> & Readonly<{
+    message: string;
+  }>)
   | (EventByAction<"chat_live_backlog_failed", ChatLiveLifecycleDetails> & Readonly<{ message: string }>)
   | (EventByAction<"chat_live_write_failed", ChatLiveLifecycleDetails> & Readonly<{ message: string }>)
   | (EventByAction<"chat_worker_terminal_state_persisted", ChatWorkerTerminalStateDetails> & Readonly<{ message: string }>)
+  | (EventByAction<"chat_worker_tool_enabled_model_call_limit_reached", Readonly<{
+    modelId: string;
+    toolEnabledModelCallLimit: number;
+    userSuppliedKey: boolean;
+  }>> & Readonly<{ message: string }>)
   | (EventByAction<"chat_worker_composer_suggestions_failed", ChatWorkerLifecycleDetails> & Readonly<{ message: string }>)
-  | (EventByAction<"chat_worker_provider_call_retried", ChatWorkerProviderCallRetriedDetails> & Readonly<{
+  | (EventByAction<"chat_worker_provider_call_retried", ChatWorkerProviderCallRetriedDetails & Readonly<{
+    attempt: number;
+    failureStage: "request_creation" | "stream_read";
+    providerErrorClass: string;
+    streamedTextLength: number;
+  }>> & Readonly<{
     message: string;
   }>)
   | (EventByAction<"chat_transcription_provider_call_retried", ChatWorkerProviderCallRetriedDetails> & Readonly<{
@@ -521,6 +534,26 @@ export type ChatWarningEvent =
     message: string;
   }>)
   | (EventByAction<"chat_file_upload_orphaned", ChatFileUploadOrphanedDetails> & Readonly<{ message: string }>)
+  | EventByAction<"chat_web_search_failed", Readonly<{
+    tool: string;
+    providerStatus: number | null;
+    providerErrorCode: string | null;
+    providerErrorType: string | null;
+    providerRequestId: string | null;
+  }>>
+  | EventByAction<"chat_web_image_download_retry", Readonly<{
+    imageHost: string;
+    reason: string;
+    errorMessage: string;
+  }>>
+  | EventByAction<"chat_web_image_staging_failed", Readonly<{
+    operationId: string;
+    candidateIndex: number;
+    imageHost: string | null;
+    reason: string;
+    errorClass: string;
+    errorMessage: string;
+  }>>
   | (EventByAction<"chat_file_cleanup_retry", ChatFileCleanupRetryDetails> & Readonly<{ message: string }>)
   | (EventByAction<"chat_sandbox_invoke_retried", ChatSandboxInvokeRetriedDetails> & Readonly<{ message: string }>)
   | (EventByAction<"chat_file_derivatives_prepared", ChatFileDerivativesPreparedDetails> & Readonly<{

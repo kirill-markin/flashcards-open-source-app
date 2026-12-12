@@ -9,6 +9,7 @@ import {
   CHAT_PROVIDER_TERMINAL_EVENT_ERROR_NAME,
   OPENAI_STREAM_OVERLOAD_ERROR_TYPE,
   ChatProviderIncompleteResponseError,
+  ChatProviderStreamTransportError,
   createProviderTerminalEventError,
   getAIProviderFailureMetadata,
   readOwnOpenAIKeyProviderErrorText,
@@ -78,16 +79,11 @@ type SafeProviderErrorDetails = Pick<
   | "providerErrorParam"
   | "providerErrorCategory"
   | "providerRequestId"
-  | "streamResponseId"
-  | "streamEventCount"
-  | "streamLastEventType"
-  | "streamSawIncompleteEvent"
-  | "streamSawFailedEvent"
-  | "streamedTextLength"
->;
+> & SafeProviderStreamDiagnostics;
 
 type SafeProviderStreamDiagnostics = Pick<
   ChatWorkerLifecycleDetails,
+  | "streamCallIndex"
   | "streamResponseId"
   | "streamEventCount"
   | "streamLastEventType"
@@ -97,6 +93,7 @@ type SafeProviderStreamDiagnostics = Pick<
 >;
 
 const MISSING_STREAM_DIAGNOSTICS: SafeProviderStreamDiagnostics = {
+  streamCallIndex: null,
   streamResponseId: null,
   streamEventCount: null,
   streamLastEventType: null,
@@ -212,6 +209,10 @@ function createSafeProviderStreamDiagnostics(error: unknown | null): SafeProvide
   }
 
   return {
+    streamCallIndex: error instanceof ChatProviderStreamTransportError
+      && Number.isSafeInteger(error.callIndex) && error.callIndex > 0
+      ? error.callIndex
+      : null,
     streamResponseId: readStreamEnumLikeField(record, "streamResponseId"),
     streamEventCount: readStreamCountField(record, "streamEventCount"),
     streamLastEventType: readStreamEnumLikeField(record, "streamLastEventType"),
@@ -256,6 +257,10 @@ function classifyProviderErrorCategory(
 ): ChatProviderErrorCategory | null {
   if (error instanceof OpenAI.APIUserAbortError || (error instanceof Error && error.name === "AbortError")) {
     return "provider_abort";
+  }
+
+  if (error instanceof ChatProviderStreamTransportError) {
+    return "provider_unavailable";
   }
 
   if (error instanceof Error && error.name === CHAT_PROVIDER_TERMINAL_EVENT_ERROR_NAME) {

@@ -22,7 +22,9 @@ import {
 import { useI18n } from "../../i18n";
 import { readEntitlementIdentityGeneration } from "../../premium/entitlementStore";
 import { loadActiveCardCount } from "../../localDb/cards/cards";
+import { isIndexedDbCursorLostError } from "../../localDb/core/database";
 import { isIndexedDbUnavailableError } from "../../localDb/core/indexedDbAvailability";
+import { captureAppOperationError } from "../../observability/appOperationObservation";
 import type {
   AccountPreferences,
   CloudSettings,
@@ -33,6 +35,7 @@ import type {
 } from "../../types";
 import { ALL_CARDS_REVIEW_FILTER, isReviewFilterEqual, markSelectedWorkspaces, normalizeReviewFilter } from "../domain";
 import type { AppDataContextValue, LocalReviewSchedule, Props, SessionLoadState } from "./types";
+import { RecentTagBadgeContext } from "./recentTagBadges";
 import { useProgressInvalidationRefresh } from "../progress/invalidation/progressInvalidation";
 import { isTestSeedBridgeEnabled, type AppDataTestSeedBridge } from "../sync/local/testSeedBridge";
 import { useSyncEngine } from "../sync/engine/useSyncEngine";
@@ -61,6 +64,11 @@ function mergeSessionAccountPreferences(
   session: SessionInfo,
   preferences: Partial<AccountPreferences>,
 ): SessionInfo {
+  const keys = Object.keys(preferences) as Array<keyof AccountPreferences>;
+  if (keys.every((key) => preferences[key] === session.preferences[key])) {
+    return session;
+  }
+
   return {
     ...session,
     preferences: { ...session.preferences, ...preferences },
@@ -365,11 +373,20 @@ export function AppDataProvider(props: Props): ReactElement {
         return;
       }
 
-      // A browser that exposes no IndexedDB factory is already shown the storage-unavailable
-      // screen by the session bootstrap, and no retry changes it. `markFailed` latches only the
-      // reload-recovery class, so rethrowing here would report that same permanent condition again
-      // as an unhandled rejection. Every other error still surfaces.
+      // Session bootstrap already presents a missing IndexedDB factory.
       if (isIndexedDbUnavailableError(error)) {
+        return;
+      }
+
+      if (isIndexedDbCursorLostError(error)) {
+        captureAppOperationError(error, {
+          feature: "cards",
+          operation: "active_card_count_refresh",
+          userId: null,
+          workspaceId: activeWorkspace?.workspaceId ?? null,
+          installationId: null,
+          entityId: null,
+        });
         return;
       }
 
@@ -646,7 +663,9 @@ export function AppDataProvider(props: Props): ReactElement {
 
   return (
     <AppDataContext.Provider value={value}>
-      {children}
+      <RecentTagBadgeContext.Provider value={syncEngine.recentTagBadges}>
+        {children}
+      </RecentTagBadgeContext.Provider>
     </AppDataContext.Provider>
   );
 }

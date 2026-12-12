@@ -15,12 +15,10 @@ import test from "node:test";
 const fixtureDirectory = mkdtempSync(path.join(process.env.TMPDIR ?? tmpdir(), "standalone-entrypoint-"));
 const publicKeyFile = path.join(fixtureDirectory, "local-auth-public.pem");
 writeFileSync(publicKeyFile, generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey.export({ type: "spki", format: "pem" }));
-const secretAccessKeyFile = path.join(fixtureDirectory, "objectstore-app-secret-key");
-writeFileSync(secretAccessKeyFile, "synthetic-secret-access-key-0123456789abcdef\n");
 
 const ENTRYPOINT = path.resolve(process.cwd(), "src/entrypoints/standalone.ts");
 
-/** The shape infra/selfhost/compose.yml gives the backend, storage inputs included. */
+/** The shape infra/selfhost/compose.yml gives the backend. */
 const BASE_ENV: Readonly<Record<string, string>> = {
   NIBOMO_DEPLOYMENT: "standalone",
   AUTH_MODE: "local",
@@ -31,12 +29,6 @@ const BASE_ENV: Readonly<Record<string, string>> = {
   CHAT_LIVE_URL: "https://api.example.test/v1/chat/live",
   DATABASE_URL: "postgresql://probe:probe@127.0.0.1:1/flashcards",
   REPORTING_DATABASE_URL: "postgresql://probe:probe@127.0.0.1:1/flashcards",
-  MEDIA_ASSETS_S3_BUCKET_NAME: "nibomo-media",
-  MEDIA_ASSETS_S3_ENDPOINT: "http://objectstore:9000",
-  MEDIA_ASSETS_S3_PUBLIC_ENDPOINT: "https://media.example.test",
-  MEDIA_ASSETS_S3_REGION: "us-east-1",
-  MEDIA_ASSETS_S3_ACCESS_KEY_ID: "synthetic-access-key-id",
-  MEDIA_ASSETS_S3_SECRET_ACCESS_KEY_FILE: secretAccessKeyFile,
   NIBOMO_MCP_CARD_IMAGES_ENABLED: "true",
   PORT: "0",
   BACKEND_BIND_HOST: "127.0.0.1",
@@ -71,10 +63,10 @@ function startEntrypoint(extraEnv: Readonly<Record<string, string>>): Promise<St
   });
 }
 
-const secretPattern = /synthetic-secret-access-key|synthetic-access-key-id|synthetic-openai-key|probe:probe/u;
+const secretPattern = /synthetic-openai-key|probe:probe/u;
 
-test("card images on: the combined server checks storage and probes the card image schema before listening", async () => {
-  // Operator funding backed by the key the worker pays with; storage is the store's own inputs.
+test("card images on: the combined server probes the card image schema before listening", async () => {
+  // Operator funding backed by the key the worker pays with.
   const outcome = await startEntrypoint({ NIBOMO_AI_PROVIDER: "openai", OPENAI_API_KEY: "synthetic-openai-key" });
   assert.equal(outcome.started, false, outcome.output);
   assert.equal(outcome.exitCode, 1, outcome.output);
@@ -82,12 +74,10 @@ test("card images on: the combined server checks storage and probes the card ima
   assert.doesNotMatch(outcome.output, secretPattern);
 });
 
-test("a malformed card image setting, quota override or storage input refuses startup before the schema probe", async () => {
+test("a malformed card image setting, or quota override refuses startup before the schema probe", async () => {
   const broken: ReadonlyArray<Readonly<[Readonly<Record<string, string>>, RegExp]>> = [
     [{ NIBOMO_MCP_CARD_IMAGES_ENABLED: "yes" }, /NIBOMO_MCP_CARD_IMAGES_ENABLED/u],
     [{ NIBOMO_CARD_IMAGE_DAILY_GENERATION_LIMIT: "lots" }, /NIBOMO_CARD_IMAGE_DAILY_GENERATION_LIMIT/u],
-    [{ MEDIA_ASSETS_S3_REGION: "" }, /MEDIA_ASSETS_S3_REGION/u],
-    [{ MEDIA_ASSETS_S3_SECRET_ACCESS_KEY_FILE: path.join(fixtureDirectory, "missing-secret") }, /MEDIA_ASSETS_S3_SECRET_ACCESS_KEY_FILE/u],
   ];
   for (const [override, expected] of broken) {
     const outcome = await startEntrypoint(override);

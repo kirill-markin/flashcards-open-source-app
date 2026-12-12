@@ -99,7 +99,8 @@ final class AIChatStoreRunAcceptedReconciliationTests: XCTestCase {
                     deduplicated: nil
                 )
             ),
-            conversationId: "conversation-1"
+            conversationId: "conversation-1",
+            tagBadgeContext: nil
         )
         await store.waitForPendingStatePersistence()
 
@@ -213,7 +214,8 @@ final class AIChatStoreRunAcceptedReconciliationTests: XCTestCase {
                     deduplicated: nil
                 )
             ),
-            conversationId: "conversation-1"
+            conversationId: "conversation-1",
+            tagBadgeContext: nil
         )
         await store.waitForPendingStatePersistence()
 
@@ -336,7 +338,8 @@ final class AIChatStoreRunAcceptedReconciliationTests: XCTestCase {
                     deduplicated: nil
                 )
             ),
-            conversationId: "conversation-1"
+            conversationId: "conversation-1",
+            tagBadgeContext: nil
         )
         await store.waitForPendingStatePersistence()
 
@@ -471,7 +474,8 @@ final class AIChatStoreRunAcceptedReconciliationTests: XCTestCase {
                     deduplicated: nil
                 )
             ),
-            conversationId: "conversation-1"
+            conversationId: "conversation-1",
+            tagBadgeContext: nil
         )
         await store.waitForPendingStatePersistence()
 
@@ -601,7 +605,8 @@ final class AIChatStoreRunAcceptedReconciliationTests: XCTestCase {
                     deduplicated: nil
                 )
             ),
-            conversationId: "conversation-1"
+            conversationId: "conversation-1",
+            tagBadgeContext: nil
         )
         await AIChatStoreTestSupport.waitForBootstrapToSettle(store: store)
         await store.waitForPendingStatePersistence()

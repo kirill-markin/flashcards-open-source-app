@@ -2,10 +2,6 @@ import Foundation
 
 extension AIChatStore {
     func handleLiveEvent(_ event: AIChatLiveEvent) {
-        self.clearStaleResumeErrorIfNeeded(
-            connectedResumeAttemptSequence: self.activeLiveResumeAttemptSequence
-        )
-        self.activeLiveResumeAttemptSequence = nil
         logAIChatStoreEvent(
             action: "ai_live_event_handle_start",
             metadata: self.metadataForLiveEvent(event)
@@ -19,6 +15,10 @@ extension AIChatStore {
             )
             return
         }
+        self.clearStaleResumeErrorIfNeeded(
+            connectedResumeAttemptSequence: self.activeLiveResumeAttemptSequence
+        )
+        self.activeLiveResumeAttemptSequence = nil
         self.recordLiveMetadata(metadata: metadata)
 
         switch event {
@@ -98,6 +98,13 @@ extension AIChatStore {
                 completedAt: message.completedAt
             )
             self.markRunHadToolCalls()
+            if toolCall.name == "sql_execute", toolCall.status == .completed, let output = toolCall.output,
+               self.recentTagBadgeRun?.runId == metadata.runId,
+               self.recentTagBadgeRun?.sessionId == metadata.sessionId,
+               self.recentTagBadgeRun?.context == self.flashcardsStore.recentTagBadgeContext,
+               self.recentTagBadgeRun?.outputs[toolCall.id] == nil {
+                self.recentTagBadgeRun?.outputs[toolCall.id] = (output, Date())
+            }
             logAIChatStoreEvent(
                 action: "ai_live_event_handle_applied",
                 metadata: self.metadataForAppliedStreamingEvent(
@@ -400,6 +407,13 @@ extension AIChatStore {
             isError: let isError,
             isStopped: let isStopped
         ):
+            if outcome == .error && assistantItemId == nil {
+                // A failed live poll can report an error before the worker finishes.
+                self.pendingLiveReconciliationScope = self.currentSessionScope()
+                self.detachLiveStream()
+                return
+            }
+            let terminalAssistantItemId = assistantItemId ?? self.activeStreamingItemId
             var shouldPersistCurrentState = true
             switch outcome {
             case .completed:
@@ -409,14 +423,12 @@ extension AIChatStore {
                 } else {
                     self.clearActiveRunTracking(resetComposer: true)
                 }
-                self.syncLinkedDataAfterTerminalRunIfNeeded()
             case .stopped:
                 if let cursor = metadata.cursor, let assistantItemId {
                     _ = self.resolveTerminalAssistantMessageIndex(itemId: assistantItemId, cursor: cursor)
                 }
                 self.finalizeStoppedAssistantMessageIfNeeded()
                 self.clearActiveRunTracking(resetComposer: true)
-                self.syncLinkedDataAfterTerminalRunIfNeeded()
             case .error:
                 if let cursor = metadata.cursor, let assistantItemId {
                     _ = self.resolveTerminalAssistantMessageIndex(itemId: assistantItemId, cursor: cursor)
@@ -439,11 +451,15 @@ extension AIChatStore {
                     isStopped: isStopped
                 )
                 self.clearActiveRunTracking(resetComposer: true)
-                self.syncLinkedDataAfterTerminalRunIfNeeded()
             case .resetRequired:
                 self.reloadConversationFromBootstrap()
             }
 
+            if outcome != .resetRequired {
+                let identity = terminalAssistantItemId.map(AIChatToolRunPostSyncIdentity.assistantItem)
+                    ?? .run(metadata.runId)
+                self.enqueueToolRunPostSyncAfterTerminal(identity: identity, terminalRunId: metadata.runId)
+            }
             if shouldPersistCurrentState {
                 self.schedulePersistCurrentState()
             }
@@ -714,7 +730,7 @@ extension AIChatStore {
     }
 
     func shouldIgnoreLiveEvent(metadata: AIChatLiveEventMetadata) -> Bool {
-        if self.shouldKeepLiveAttached == false {
+        if Task.isCancelled || self.shouldKeepLiveAttached == false {
             return true
         }
         if self.chatSessionId.isEmpty || metadata.sessionId != self.chatSessionId {

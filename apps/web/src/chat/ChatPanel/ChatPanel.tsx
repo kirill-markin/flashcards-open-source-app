@@ -39,6 +39,7 @@ import {
 } from "../composer/chatComposerState";
 import { renderStoredMessageContent } from "../history/chatMessageContent";
 import { ChatHistoryPanel } from "../history/ChatHistoryPanel";
+import { ChatHistoryLoadError } from "../history/chatHistoryShared";
 import { useChatAutoScroll } from "../history/useChatAutoScroll";
 import { useAIChatPreferences } from "../preferences/AIChatPreferencesContext";
 import { useChatSession } from "../sessionController";
@@ -76,15 +77,17 @@ export function ChatPanel(props: Props): ReactElement {
     moveDraftToSession,
     replacePendingAttachments,
     clearDraftForSession,
+    clearSentDraftIfUnchanged,
     clearSessionBoundDraftIfUnchanged,
     getSessionBoundRequestIdForSend,
     isAiImportRestartRequired,
     isAiImportAutoSendPending,
     claimAiImportAutoSend,
     dismissAiImportRestart,
-    composerSendPhase: sendPhase,
+    composerSendPhase: localSendPhase,
     replaceComposerSendPhase: setSendPhase,
     suppressNextSessionDraftCarryover,
+    preserveDraftOnSessionSwitch,
   } = useChatDraft();
   const { setIsOpen, chatWidth, setChatWidth } = useChatLayout();
   const draftInputText = draft.inputText;
@@ -95,6 +98,7 @@ export function ChatPanel(props: Props): ReactElement {
     runState,
     messages,
     isHistoryLoaded,
+    hasHistoryLoadFailed,
     isAssistantRunActive,
     isStopping,
     currentSessionId,
@@ -112,7 +116,17 @@ export function ChatPanel(props: Props): ReactElement {
     sendMessage: sendChatMessage,
     stopMessage,
     clearConversation,
+    openHistorySession,
+    retryOpenConversation,
+    canReturnToDefaultConversation,
+    returnToDefaultConversation,
+    isCurrentSessionStartPending,
+    isCurrentSessionArchiving,
+    archivedSessionIds,
+    archiveConversation,
   } = useChatSession();
+  const sendPhase = localSendPhase === "idle" && isCurrentSessionStartPending && !isAssistantRunActive
+    ? "startingRun" : localSendPhase;
 
   useEffect(() => {
     refreshAiUsage();
@@ -194,7 +208,7 @@ export function ChatPanel(props: Props): ReactElement {
     messagesContentRef,
     scrollKey: currentSessionId,
   });
-  const isInitialHistoryLoading = !isHistoryLoaded && messages.length === 0;
+  const isInitialHistoryLoading = !isHistoryLoaded && !hasHistoryLoadFailed && messages.length === 0;
   const location = useLocation();
   const workspacePath = useWorkspacePath();
   const accountId = appData.sessionVerificationState === "verified"
@@ -255,12 +269,13 @@ export function ChatPanel(props: Props): ReactElement {
     pendingAttachmentsRef,
     sendPendingMessage: sendPreparedMessage,
     setPendingAttachmentsState,
-    startNewConversationComposerReset,
+    resetComposerForSessionChange,
   } = useChatComposerSend({
     accountId,
     activeWorkspaceId,
     attachmentLimitMessages,
     clearDraftForSession,
+    clearSentDraftIfUnchanged,
     clearSessionBoundDraftIfUnchanged,
     clearTrackedDraftSelection,
     composerAction,
@@ -297,7 +312,7 @@ export function ChatPanel(props: Props): ReactElement {
   const rootClassName = mode === "sidebar" ? "chat-sidebar" : "chat-sidebar-fullscreen";
   const isDictationVisible = dictationState !== "idle";
   const isChatActionLocked = appData.isSessionVerified === false || indexedDbOpenRecoveryState.hasFailed();
-  const isAiActionLocked = isChatActionLocked || isGuestUsageUnavailable;
+  const isAiActionLocked = isChatActionLocked || isGuestUsageUnavailable || isCurrentSessionArchiving;
   const isAiImportAutoSendActive = mode === "fullscreen" && isAiImportAutoSendPending;
   const aiImportRestartMessage = isAiImportRestartRequired ? t("workspaceImport.ai.chatChanged") : null;
   const visibleErrorDialogMessage = errorDialogMessage ?? aiImportRestartMessage;
@@ -359,6 +374,7 @@ export function ChatPanel(props: Props): ReactElement {
     attachmentLimitMessages,
     attachmentUnsupportedMessage,
     canAttachDraftFiles: canDropDraftFiles,
+    sessionId: currentSessionId,
     indexedDbOpenRecoveryState,
     onTechnicalError: (error) => {
       if (markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error)) {
@@ -425,7 +441,37 @@ export function ChatPanel(props: Props): ReactElement {
     pendingAttachmentCount: pendingAttachments.length,
     sendPhase,
   });
-  const visibleComposerSuggestions = canShowComposerSuggestions ? composerSuggestions : [];
+  const composerSuggestionsRow = canShowComposerSuggestions ? (
+    <div
+      className="chat-composer-suggestions"
+      aria-label={t("chatPanel.suggestedReplies")}
+      data-testid="chat-composer-suggestions"
+      data-suggestion-count={composerSuggestions.length}
+    >
+      {composerSuggestions.map((suggestion, index) => (
+        <button
+          key={suggestion.id}
+          type="button"
+          className="chat-composer-suggestion"
+          data-testid="chat-composer-suggestion"
+          data-suggestion-id={suggestion.id}
+          data-suggestion-index={index}
+          onClick={() => {
+            if (indexedDbOpenRecoveryState.hasFailed()) {
+              return;
+            }
+            updateInputText((currentText) =>
+              currentText.length === 0
+                ? suggestion.text
+                : `${currentText}${currentText.endsWith(" ") ? "" : " "}${suggestion.text}`);
+            requestComposerFocusRestore();
+          }}
+        >
+          <MathText text={suggestion.text} />
+        </button>
+      ))}
+    </div>
+  ) : null;
   const standaloneGuestChatBudget = aiUsage?.standaloneGuestChatBudget;
   const isStandaloneDailyBalance = standaloneGuestChatBudget != null
     && standaloneGuestChatBudget.sharedDailyRemainingMessages < standaloneGuestChatBudget.monthlyRemainingMessages;
@@ -454,7 +500,8 @@ export function ChatPanel(props: Props): ReactElement {
     try {
       indexedDbOpenRecoveryState.throwIfFailed();
       suppressNextSessionDraftCarryover(currentSessionId);
-      startNewConversationComposerReset(currentSessionId);
+      resetComposerForSessionChange();
+      clearDraftForSession(null);
       discardDictation();
       clearSessionBoundDraftIfUnchanged(currentSessionId, draft.updatedAt);
       dismissAiImportRestart();
@@ -467,6 +514,22 @@ export function ChatPanel(props: Props): ReactElement {
       }
       throw error;
     }
+  }
+
+  function handleOpenHistorySession(sessionId: string): void {
+    if (isChatActionLocked) return;
+    if (sessionId !== currentSessionId) preserveDraftOnSessionSwitch(currentSessionId);
+    resetComposerForSessionChange();
+    openHistorySession(sessionId);
+    setIsHistoryOpen(false);
+  }
+
+  function handleReturnToDefaultConversation(): void {
+    if (isChatActionLocked) return;
+    preserveDraftOnSessionSwitch(currentSessionId);
+    resetComposerForSessionChange();
+    returnToDefaultConversation();
+    setIsHistoryOpen(false);
   }
 
   function handleMessageTechnicalError(error: unknown): boolean {
@@ -526,6 +589,17 @@ export function ChatPanel(props: Props): ReactElement {
           <span className="chat-header-title">{t("chatPanel.providerTitle")}</span>
         </div>
         <div className="chat-header-actions">
+          {canReturnToDefaultConversation ? (
+            <button
+              type="button"
+              className="chat-close-btn"
+              onClick={handleReturnToDefaultConversation}
+              disabled={isChatActionLocked || isDictationVisible}
+              data-testid="chat-return-to-default"
+            >
+              {t("deckDetail.actions.back")}
+            </button>
+          ) : null}
           <button
             type="button"
             className="chat-close-btn chat-icon-btn"
@@ -585,15 +659,11 @@ export function ChatPanel(props: Props): ReactElement {
         <ChatHistoryPanel
           key={`${accountId ?? ""}:${activeWorkspaceId}`}
           workspaceId={activeWorkspaceId}
-          accountId={accountId}
           currentSessionId={currentSessionId}
-          isCurrentChatArchiveDisabled={isAssistantRunActive || isStopping || isSendButtonBusy || isChatActionLocked}
-          onCurrentChatArchived={() => {
-            setIsHistoryOpen(false);
-            void handleStartNewConversation();
-          }}
-          onMessageTechnicalError={handleMessageTechnicalError}
-          canStartMessageAction={canStartMessageAction}
+          isCurrentChatArchiveDisabled={isAssistantRunActive || isStopping || isSendButtonBusy || isChatActionLocked || isCurrentSessionArchiving}
+          archivedSessionIds={archivedSessionIds}
+          onArchive={(sessionId) => archiveConversation(sessionId, preserveDraftOnSessionSwitch)}
+          onOpen={handleOpenHistorySession}
           onClose={() => setIsHistoryOpen(false)}
         />
       ) : (
@@ -610,6 +680,13 @@ export function ChatPanel(props: Props): ReactElement {
                 <span className="chat-loading-line chat-loading-line-short" />
               </div>
             </div>
+          ) : null}
+          {hasHistoryLoadFailed && currentSessionId !== null ? (
+            <ChatHistoryLoadError
+              message={t("chatPanel.history.readerLoadError")}
+              onRetry={() => void retryOpenConversation(currentSessionId)}
+              testId="chat-history-open-error"
+            />
           ) : null}
 
           {isNewChatEmpty && instructionsScope !== null ? (
@@ -663,6 +740,7 @@ export function ChatPanel(props: Props): ReactElement {
               </div>
             );
           })}
+          {isNewChatEmpty ? null : composerSuggestionsRow}
           {isBrowserGuest && visibleGuestAiRefusal !== null ? (
             <section className="chat-guest-sign-in" role="status" data-testid="guest-ai-sign-in" data-feature={visibleGuestAiRefusal.feature} data-scope={visibleGuestAiRefusal.scope}>
               <p>{formatBrowserGuestAiRefusal(visibleGuestAiRefusal, t)}</p>
@@ -746,37 +824,7 @@ export function ChatPanel(props: Props): ReactElement {
           </div>
         ) : null}
 
-        {visibleComposerSuggestions.length > 0 ? (
-          <div
-            className="chat-composer-suggestions"
-            aria-label={t("chatPanel.suggestedReplies")}
-            data-testid="chat-composer-suggestions"
-            data-suggestion-count={visibleComposerSuggestions.length}
-          >
-            {visibleComposerSuggestions.map((suggestion, index) => (
-              <button
-                key={suggestion.id}
-                type="button"
-                className="chat-composer-suggestion"
-                data-testid="chat-composer-suggestion"
-                data-suggestion-id={suggestion.id}
-                data-suggestion-index={index}
-                onClick={() => {
-                  if (indexedDbOpenRecoveryState.hasFailed()) {
-                    return;
-                  }
-                  updateInputText((currentText) =>
-                    currentText.length === 0
-                      ? suggestion.text
-                      : `${currentText}${currentText.endsWith(" ") ? "" : " "}${suggestion.text}`);
-                  requestComposerFocusRestore();
-                }}
-              >
-                <MathText text={suggestion.text} />
-              </button>
-            ))}
-          </div>
-        ) : null}
+        {isNewChatEmpty ? composerSuggestionsRow : null}
 
         {isDictationVisible ? (
           <div className={`chat-dictation-surface chat-dictation-surface-${dictationState}`} aria-live="polite">

@@ -1520,6 +1520,7 @@ const isCatalog: TranslationCatalog = {
     targetMissing: "Valið spjald, stokkur eða merki er ekki lengur til.",
   },
   tagsScreen: {
+    newBadge: "Nýtt",
     counts: {
       total: "Alls: {{count}}",
     },
@@ -1626,7 +1627,6 @@ const isCatalog: TranslationCatalog = {
       archiveActiveRunError: "Stöðvaðu núverandi svar áður en þú setur þetta spjall í geymslu.",
       archiveConfirm: "Setja í geymslu?",
       archiveError: "Ekki tókst að setja þetta spjall í geymslu. Reyndu aftur.",
-      back: "Til baka",
       cancel: "Hætta við",
       close: "Loka",
       current: "Núverandi",
@@ -1641,9 +1641,7 @@ const isCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "Engin spjöll passa við leitina.",
-      readOnlyNotice: "Aðeins lestur: ekki er hægt að halda áfram með eldri spjöll.",
       readerLoadError: "Ekki tókst að hlaða þessu spjalli.",
-      readerLoading: "Hleð spjalli...",
       rename: "Endurnefna",
       renameError: "Ekki tókst að endurnefna þetta spjall. Reyndu aftur.",
       save: "Vista",

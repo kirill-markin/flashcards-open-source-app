@@ -116,7 +116,7 @@ async function main(): Promise<void> {
     const cardProbe = await unsafeQuery<Readonly<{ ready: boolean }>>(CARD_IMAGE_JOB_SCHEMA_PROBE_SQL, []);
     if (cardProbe.rows[0]?.ready !== true) {
       throw new StartupRefusedError(
-        "The card image job schema is missing: apply db/migrations/0271_card_image_jobs.sql before enabling NIBOMO_MCP_CARD_IMAGES_ENABLED.",
+        "The card image job schema is missing: apply db/migrations/0277_card_image_jobs.sql before enabling NIBOMO_MCP_CARD_IMAGES_ENABLED.",
       );
     }
   }

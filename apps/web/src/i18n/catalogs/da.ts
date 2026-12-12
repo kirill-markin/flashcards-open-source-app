@@ -1520,6 +1520,7 @@ const daCatalog: TranslationCatalog = {
     targetMissing: "Det valgte kort, kortsæt eller tag findes ikke længere.",
   },
   tagsScreen: {
+    newBadge: "Nyt",
     counts: {
       total: "{{count}} i alt",
     },
@@ -1626,7 +1627,6 @@ const daCatalog: TranslationCatalog = {
       archiveActiveRunError: "Stop det aktuelle svar, før du arkiverer denne chat.",
       archiveConfirm: "Arkivér?",
       archiveError: "Chatten kunne ikke arkiveres. Prøv igen.",
-      back: "Tilbage",
       cancel: "Annuller",
       close: "Luk",
       current: "Aktuel",
@@ -1641,9 +1641,7 @@ const daCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "Ingen chats matcher din søgning.",
-      readOnlyNotice: "Skrivebeskyttet: gamle chats kan ikke fortsættes.",
       readerLoadError: "Chatten kunne ikke indlæses.",
-      readerLoading: "Indlæser chat...",
       rename: "Omdøb",
       renameError: "Chatten kunne ikke omdøbes. Prøv igen.",
       save: "Gem",

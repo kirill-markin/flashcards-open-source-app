@@ -1520,6 +1520,7 @@ const viCatalog: TranslationCatalog = {
     targetMissing: "Thẻ học, bộ thẻ hoặc thẻ phân loại đã chọn không còn tồn tại.",
   },
   tagsScreen: {
+    newBadge: "Mới",
     counts: {
       total: "Tổng {{count}}",
     },
@@ -1626,7 +1627,6 @@ const viCatalog: TranslationCatalog = {
       archiveActiveRunError: "Hãy dừng phản hồi hiện tại trước khi lưu trữ cuộc trò chuyện này.",
       archiveConfirm: "Lưu trữ?",
       archiveError: "Không lưu trữ được cuộc trò chuyện này. Hãy thử lại.",
-      back: "Quay lại",
       cancel: "Hủy",
       close: "Đóng",
       current: "Hiện tại",
@@ -1641,9 +1641,7 @@ const viCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "Không có cuộc trò chuyện nào khớp với tìm kiếm.",
-      readOnlyNotice: "Chỉ đọc: không thể tiếp tục các cuộc trò chuyện cũ.",
       readerLoadError: "Không tải được cuộc trò chuyện này.",
-      readerLoading: "Đang tải cuộc trò chuyện...",
       rename: "Đổi tên",
       renameError: "Không đổi tên được cuộc trò chuyện này. Hãy thử lại.",
       save: "Lưu",

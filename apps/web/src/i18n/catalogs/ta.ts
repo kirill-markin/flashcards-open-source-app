@@ -1520,6 +1520,7 @@ const taCatalog: TranslationCatalog = {
     targetMissing: "தேர்ந்தெடுத்த அட்டை, தொகுப்பு அல்லது குறிச்சொல் இனி இல்லை.",
   },
   tagsScreen: {
+    newBadge: "புதியது",
     counts: {
       total: "மொத்தம் {{count}}",
     },
@@ -1626,7 +1627,6 @@ const taCatalog: TranslationCatalog = {
       archiveActiveRunError: "இந்த அரட்டையைக் காப்பகப்படுத்தும் முன் தற்போதைய பதிலை நிறுத்தவும்.",
       archiveConfirm: "காப்பகப்படுத்தவா?",
       archiveError: "இந்த அரட்டையைக் காப்பகப்படுத்த முடியவில்லை. மீண்டும் முயலவும்.",
-      back: "பின்செல்",
       cancel: "ரத்துசெய்",
       close: "மூடு",
       current: "தற்போதையது",
@@ -1641,9 +1641,7 @@ const taCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "உங்கள் தேடலுக்குப் பொருந்தும் அரட்டைகள் இல்லை.",
-      readOnlyNotice: "படிக்க மட்டும்: பழைய அரட்டைகளைத் தொடர முடியாது.",
       readerLoadError: "இந்த அரட்டையை ஏற்ற முடியவில்லை.",
-      readerLoading: "அரட்டையை ஏற்றுகிறது...",
       rename: "மறுபெயரிடு",
       renameError: "இந்த அரட்டைக்கு மறுபெயரிட முடியவில்லை. மீண்டும் முயலவும்.",
       save: "சேமி",

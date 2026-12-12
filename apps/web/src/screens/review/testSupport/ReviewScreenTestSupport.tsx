@@ -95,8 +95,8 @@ vi.mock("../../../localDb/cards/workspace", () => ({
 
 vi.mock("../../../localDb/feedback/feedback", () => ({
   buildFeedbackPromptIdentityKey: buildFeedbackPromptIdentityKeyMock,
+  deleteAllFeedbackPromptStates: async () => {},
   loadFeedbackPromptState: loadFeedbackPromptStateMock,
-  restoreAutomaticFeedbackPromptShownIfCurrent: vi.fn().mockResolvedValue(undefined),
   storeAutomaticFeedbackPromptShownAt: storeAutomaticFeedbackPromptShownAtMock,
   storeFeedbackSubmittedAt: storeFeedbackSubmittedAtMock,
   storeFetchedFeedbackState: storeFetchedFeedbackStateMock,
@@ -139,7 +139,7 @@ type ReviewScreenTestHarness = Readonly<{
   getState: () => ReviewScreenTestState;
   openReviewQueue: () => Promise<void>;
   openReviewFilterMenu: () => Promise<void>;
-  renderReviewScreen: () => Promise<void>;
+  renderReviewScreen: (wrap?: (reviewScreen: ReactElement) => ReactElement) => Promise<void>;
   renderReviewScreenStrictMode: () => Promise<void>;
   rerenderReviewScreen: () => Promise<void>;
   revealAnswer: () => Promise<void>;
@@ -682,19 +682,18 @@ export function setupReviewScreenTest(): ReviewScreenTestHarness {
     return container;
   }
 
-  async function renderReviewScreen(): Promise<void> {
+  async function renderReviewScreen(wrap?: (reviewScreen: ReactElement) => ReactElement): Promise<void> {
     const currentRoot = root;
     if (currentRoot === null) {
       throw new Error("ReviewScreen test root is not ready");
     }
 
+    const reviewScreen = <ReviewScreen workspaceDueCount={createAllCardsStats(state).dueCards} />;
     await act(async () => {
       currentRoot.render(
         <I18nProvider>
           <AppErrorDialogProvider>
-            <MemoryRouter>
-              <ReviewScreen workspaceDueCount={createAllCardsStats(state).dueCards} />
-            </MemoryRouter>
+            <MemoryRouter>{wrap === undefined ? reviewScreen : wrap(reviewScreen)}</MemoryRouter>
           </AppErrorDialogProvider>
         </I18nProvider>,
       );

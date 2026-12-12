@@ -1520,6 +1520,7 @@ const idCatalog: TranslationCatalog = {
     targetMissing: "Kartu, dek, atau tag yang dipilih sudah tidak ada.",
   },
   tagsScreen: {
+    newBadge: "Baru",
     counts: {
       total: "{{count}} total",
     },
@@ -1626,7 +1627,6 @@ const idCatalog: TranslationCatalog = {
       archiveActiveRunError: "Hentikan respons saat ini sebelum mengarsipkan obrolan ini.",
       archiveConfirm: "Arsipkan?",
       archiveError: "Tidak dapat mengarsipkan obrolan ini. Coba lagi.",
-      back: "Kembali",
       cancel: "Batal",
       close: "Tutup",
       current: "Saat ini",
@@ -1641,9 +1641,7 @@ const idCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "Tidak ada obrolan yang cocok dengan pencarian Anda.",
-      readOnlyNotice: "Hanya baca: obrolan lama tidak dapat dilanjutkan.",
       readerLoadError: "Tidak dapat memuat obrolan ini.",
-      readerLoading: "Memuat obrolan...",
       rename: "Ganti nama",
       renameError: "Tidak dapat mengganti nama obrolan ini. Coba lagi.",
       save: "Simpan",

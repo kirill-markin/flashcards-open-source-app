@@ -1,3 +1,5 @@
+import { listCardsByIdsInExecutor } from "../../cards";
+import { transactionWithWorkspaceScopeReadOnly } from "../../database";
 import {
   createAgentCardsOperation,
   createAgentDecksOperation,
@@ -52,6 +54,20 @@ function selectTargetRows(
     offset: 0,
     normalizedSql: statement.normalizedSql,
   }, rows, Number.MAX_SAFE_INTEGER).rows;
+}
+
+async function loadGuardedCardTarget(
+  context: AgentSqlContext,
+  statement: Extract<AgentSqlMutationStatement, Readonly<{ type: "update" }>>,
+  cardId: string,
+): Promise<SqlRow> {
+  if (!statement.assignments.some((assignment) => assignment.columnName === "effort_level")) {
+    return { card_id: cardId };
+  }
+  const [card] = await transactionWithWorkspaceScopeReadOnly(context, (executor) => (
+    listCardsByIdsInExecutor(executor, context.workspaceId, [cardId])
+  ));
+  return { card_id: cardId, tags: card?.tags ?? [] };
 }
 
 export async function executeSqlMutationStatement(
@@ -115,8 +131,11 @@ export async function executeSqlMutationStatement(
     throw new HttpError(400, "Unsupported SQL mutation", "QUERY_UNSUPPORTED_SYNTAX");
   }
 
-  const currentRows = await loadSelectRows(dependencies, context, statement.resourceName);
-  const matchedRows = selectTargetRows(statement, currentRows);
+  const guard = statement.type === "update" ? statement.cardVersionGuard : null;
+  // The card writer checks the guard after locking the live row.
+  const matchedRows = guard !== null && statement.type === "update"
+    ? [await loadGuardedCardTarget(context, statement, guard.cardId)]
+    : selectTargetRows(statement, await loadSelectRows(dependencies, context, statement.resourceName));
   const targetIds = requireSqlMutationTargetIds(statement.resourceName, matchedRows);
   assertSqlMutationRecordLimit(statement.type, targetIds.length);
 
@@ -126,7 +145,10 @@ export async function executeSqlMutationStatement(
       userId: context.userId,
       connectionId: context.connectionId,
       actionName: "update_cards",
-      updates: matchedRows.map((row) => buildCardUpdateInput(row, statement.assignments)),
+      updates: matchedRows.map((row) => ({
+        ...buildCardUpdateInput(row, statement.assignments),
+        expectedVersion: guard?.expectedVersion ?? null,
+      })),
     });
 
     return {

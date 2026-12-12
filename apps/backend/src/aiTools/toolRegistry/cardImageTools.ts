@@ -1,5 +1,4 @@
 import { z } from "zod";
-import type { CardImageAssetSummary, UploadCardImageFromBase64Input } from "../cardImageAssets/upload";
 import type {
   AttachCardImageInput,
   AttachCardImageResult,
@@ -42,22 +41,13 @@ import type { AgentToolResult, AgentToolSurface } from "./types";
  * stays a flat strict object because hosts reject a top-level `anyOf`; the per-action rules are a
  * refinement, so the SDK refuses a misplaced field before any handler runs.
  *
- * Request and result shapes are the services' own (`cardImageAssets/service.ts`, `upload.ts`,
- * `cardImageJobs/types.ts`); this file only maps arguments onto them. The one argument that carries
- * bytes is `upload`'s bounded `imageBase64`, which the surface sizes below its own request body
- * limit; the content itself is decoded and normalized by the existing image ingestion.
- *
- * Generation is listed only where the surface binds `generation`: a surface whose deployment runs no
- * job consumer never shows `generate` or `retry`, so it never admits work nothing would run. Likewise
- * `upload` (and its byte field) is listed only where the surface binds `uploadImage`, i.e. where it has
- * media storage; without it the guide points at images already added in the app.
+ * Generation is listed only where a job consumer can run it.
  */
 export const CARD_IMAGES_TOOL_NAME = "card_images";
 
 export const CARD_IMAGE_ACTIONS = Object.freeze([
   "guide",
   "list",
-  "upload",
   "attach",
   "remove",
   "generate",
@@ -72,9 +62,6 @@ export const CARD_IMAGE_GENERATION_ACTIONS: ReadonlyArray<CardImageAction> = Obj
 
 /** The services' actor, completed from trusted surface state only. */
 export type CardImageActor = CardImageJobActor;
-
-/** Per-call request state the surface owns; never read from arguments. */
-export type CardImageCallContext = Readonly<{ signal: AbortSignal }>;
 
 /** Paid work: present only where a job consumer runs admitted jobs. */
 export type AgentCardImageGenerationActions = Readonly<{
@@ -91,12 +78,6 @@ export type AgentCardImageGenerationActions = Readonly<{
  */
 export type AgentCardImageActions = Readonly<{
   listImages: (actor: CardImageActor, input: ListCardImagesInput) => Promise<ListCardImagesResult>;
-  /** Null where the surface has no media storage; `upload` is then not listed. */
-  uploadImage: ((
-    actor: CardImageActor,
-    input: UploadCardImageFromBase64Input,
-    call: CardImageCallContext,
-  ) => Promise<CardImageAssetSummary>) | null;
   attachImage: (actor: CardImageActor, input: AttachCardImageInput) => Promise<AttachCardImageResult>;
   removeImage: (actor: CardImageActor, input: RemoveCardImageInput) => Promise<RemoveCardImageResult>;
   readJob: (actor: CardImageActor, query: CardImageJobStatusQuery) => Promise<CardImageJobStatusPage>;
@@ -125,17 +106,12 @@ export type CardImageToolSpec = Readonly<{
   execute: (
     context: CardImageToolContext,
     rawInput: unknown,
-    call: CardImageCallContext,
   ) => Promise<AgentToolResult<CardImageToolData>>;
 }>;
 
 /** What a surface can actually serve; the listing, the guide and the accepted actions follow it. */
 export type CardImageToolOptions = Readonly<{
   generation: boolean;
-  /** Whether the surface binds `uploadImage` (it has media storage). */
-  upload: boolean;
-  /** Decoded-byte ceiling of `upload`, chosen by the surface below its own request body limit. */
-  maximumUploadBytes: number;
 }>;
 
 /** The guide for exactly the actions a surface serves. */
@@ -155,9 +131,7 @@ export function buildCardImagesGuide(options: CardImageToolOptions): string {
     "",
     "- guide: this text.",
     "- list {cardId, side?}: managed images with side, position (1-based per side), mediaAssetId, altText, status.",
-    options.upload
-      ? `- upload {imageBase64}: stores your own still JPEG, PNG or WebP (base64 or a data: URL, at most ${options.maximumUploadBytes} bytes) as a normalized JPEG and returns its mediaAssetId; attach it next. Locations are refused: this server never fetches a URL.`
-      : "This server has no image storage for MCP uploads. To use the user's own image, ask them to add it to a card in the Nibomo app; list that card for its mediaAssetId, then attach it to any card in the same workspace.",
+    "To bring in a new image, use upload_media in the same workspace and pass its mediaAssetId to attach.",
     "- attach {cardId, mediaAssetId, altText, side?, placement?, position?, expectedMediaAssetId?, expectedRevision?}: places a managed image already in the workspace. placement is append (default), prepend or replace; replace needs position and expectedMediaAssetId from list. applied=false means it was already shown.",
     "- remove {cardId, position, expectedMediaAssetId, side?, expectedRevision?}: detaches that occurrence; the asset is kept.",
     ...generationLines,
@@ -207,31 +181,12 @@ const cardPromptSchema = z.strictObject({
 });
 const itemStatusSet: ReadonlySet<string> = new Set(cardImageJobItemStatuses);
 
-/**
- * `imageBase64` is bounded by length here so an oversized body is refused before any handler runs;
- * what the characters decode to is checked by `decodeBoundedCardImageBase64` and the image ingestion.
- * The allowance covers the longest accepted `data:image/…;base64,` prefix.
- */
-const dataUrlPrefixAllowance = "data:image/jpeg;base64,".length;
-
 function buildInputShape(options: CardImageToolOptions) {
-  const actions = CARD_IMAGE_ACTIONS.filter((action) => (options.generation || !CARD_IMAGE_GENERATION_ACTIONS.includes(action))
-    && (options.upload || action !== "upload"));
-  const maximumBase64Characters = Math.ceil(options.maximumUploadBytes / 3) * 4 + dataUrlPrefixAllowance;
-  const shape = {
+  const actions = CARD_IMAGE_ACTIONS.filter((action) => options.generation || !CARD_IMAGE_GENERATION_ACTIONS.includes(action));
+  return {
     action: z.enum(actions as [CardImageAction, ...Array<CardImageAction>]),
-    imageBase64: z.string()
-      .refine((value) => value.length >= 1 && value.length <= maximumBase64Characters, "is empty or over the upload limit")
-      .optional(),
     ...cardImagesFieldShape,
   };
-  if (options.upload) {
-    return shape;
-  }
-  // Without storage no byte-carrying field is listed; the strict object then refuses one outright.
-  // Typed as the full shape only so the per-action table below stays one static type.
-  const { imageBase64: _unlisted, ...withoutUpload } = shape;
-  return withoutUpload as typeof shape;
 }
 
 const cardImagesFieldShape = {
@@ -279,7 +234,6 @@ const ACTION_FIELDS: Readonly<Record<CardImageAction, Readonly<{
 }>>> = {
   guide: { required: [], optional: [] },
   list: { required: ["cardId"], optional: ["side"] },
-  upload: { required: ["imageBase64"], optional: [] },
   attach: {
     required: ["cardId", "mediaAssetId", "altText"],
     optional: ["side", "placement", "position", "expectedMediaAssetId", "expectedRevision"],
@@ -411,14 +365,6 @@ async function resolveActor(context: CardImageToolContext, workspaceId: string |
   };
 }
 
-function requireUpload(actions: AgentCardImageActions): NonNullable<AgentCardImageActions["uploadImage"]> {
-  if (actions.uploadImage === null) {
-    // The listing omits upload without `uploadImage`, so the SDK refuses it before this runs.
-    throw new Error("card_images: upload passed validation on a surface without media storage.");
-  }
-  return actions.uploadImage;
-}
-
 function requireGeneration(actions: AgentCardImageActions): AgentCardImageGenerationActions {
   if (actions.generation === null) {
     // The listing omits these actions without `generation`, so the SDK refuses them before this runs.
@@ -430,7 +376,6 @@ function requireGeneration(actions: AgentCardImageActions): AgentCardImageGenera
 async function runCardImageAction(
   context: CardImageToolContext,
   input: CardImagesInput,
-  call: CardImageCallContext,
   guide: string,
 ): Promise<Readonly<Record<string, unknown>>> {
   if (input.action === "guide") {
@@ -440,8 +385,6 @@ async function runCardImageAction(
   const actor = await resolveActor(context, input.workspaceId);
   const actions = context.actions;
   switch (input.action) {
-    case "upload":
-      return requireUpload(actions)(actor, { imageBase64: present(input.imageBase64, "imageBase64") }, call);
     case "list":
       return actions.listImages(actor, { cardId: present(input.cardId, "cardId"), ...definedOnly({ side: input.side }) });
     case "attach":
@@ -493,26 +436,20 @@ async function runCardImageAction(
  * the surface binds it.
  */
 export function createCardImagesToolSpec(options: CardImageToolOptions): CardImageToolSpec {
-  if (!Number.isSafeInteger(options.maximumUploadBytes) || options.maximumUploadBytes < 1) {
-    throw new RangeError("card_images: maximumUploadBytes must be a positive integer.");
-  }
   const inputSchema = buildInputSchema(options);
   requireStrictObjectInputSchema(CARD_IMAGES_TOOL_NAME, inputSchema);
   const guide = buildCardImagesGuide(options);
   return {
     name: CARD_IMAGES_TOOL_NAME,
     surfaces: ["mcp"],
-    description: `Card images: ${options.upload ? "upload, " : ""}list, attach${options.generation ? ", remove, and priced batch generation jobs" : " and remove"}. Call action=guide first for fields and rules. Prefer the back; a front image or its alt text must never reveal the answer.`,
+    description: `Manage card images${options.generation ? " and paid generation jobs" : ""}. Read action=guide first. Front images and alt text must not reveal the answer.`,
     inputSchema,
-    execute: async (context, rawInput, call) => {
+    execute: async (context, rawInput) => {
       if ((context.actions.generation !== null) !== options.generation) {
         throw new Error("card_images: the bound actions do not match the listed generation capability.");
       }
-      if ((context.actions.uploadImage !== null) !== options.upload) {
-        throw new Error("card_images: the bound actions do not match the listed upload capability.");
-      }
       const input = inputSchema.parse(rawInput);
-      return { data: { action: input.action, ...(await runCardImageAction(context, input, call, guide)) } };
+      return { data: { action: input.action, ...(await runCardImageAction(context, input, guide)) } };
     },
   };
 }

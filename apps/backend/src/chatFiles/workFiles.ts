@@ -4,6 +4,11 @@ import {
   transactionWithWorkspaceScopeReadOnly,
   type WorkspaceDatabaseScope,
 } from "../database";
+import { unsafeRunDatabaseOperationsWithIndependentDeadline } from "../database/unsafe";
+import {
+  assertActiveChatRunClaimWithExecutor,
+  type ChatRunClaimFenceParams,
+} from "../chat/runs/claimFence";
 import type { BackendObservationScope } from "../observability/sentry";
 import {
   isChatAttachmentUnsupportedTypeError,
@@ -69,10 +74,11 @@ export async function listChatSessionFiles(
  * deleting the file does.
  */
 export async function recordChatWorkFileChanges(
-  scope: WorkspaceDatabaseScope,
-  sessionId: string,
+  claim: ChatRunClaimFenceParams,
   savedFiles: ReadonlyArray<SavedChatWorkFile>,
   deletedPaths: ReadonlyArray<string>,
+  deadlineAtMs: number,
+  signal: AbortSignal | null,
   observationScope: BackendObservationScope,
 ): Promise<void> {
   if (savedFiles.length === 0 && deletedPaths.length === 0) {
@@ -80,23 +86,30 @@ export async function recordChatWorkFileChanges(
   }
 
   try {
-    await transactionWithWorkspaceScope(scope, async (executor) => {
-      await deleteChatWorkFilesWithExecutor(executor, scope, sessionId, [
-        ...deletedPaths,
-        ...savedFiles.map((file) => file.path),
-      ]);
-      for (const file of savedFiles) {
-        await insertChatWorkFileWithExecutor(executor, scope, {
-          fileId: file.fileId,
-          sessionId,
-          path: file.path,
-          mediaType: resolveChatFileMediaTypeFromPath(file.path),
-          sizeBytes: file.sizeBytes,
-          sha256: file.sha256,
-          s3Key: file.s3Key,
-        });
-      }
-    });
+    signal?.throwIfAborted();
+    // A confirmed upload can arrive after the soft stop. Finish recording it within the worker's reserve.
+    await unsafeRunDatabaseOperationsWithIndependentDeadline(deadlineAtMs, () =>
+      transactionWithWorkspaceScope(claim, async (executor) => {
+        signal?.throwIfAborted();
+        await assertActiveChatRunClaimWithExecutor(executor, claim);
+        await deleteChatWorkFilesWithExecutor(executor, claim, claim.sessionId, [
+          ...deletedPaths,
+          ...savedFiles.map((file) => file.path),
+        ]);
+        for (const file of savedFiles) {
+          await insertChatWorkFileWithExecutor(executor, claim, {
+            fileId: file.fileId,
+            sessionId: claim.sessionId,
+            path: file.path,
+            mediaType: resolveChatFileMediaTypeFromPath(file.path),
+            sizeBytes: file.sizeBytes,
+            sha256: file.sha256,
+            s3Key: file.s3Key,
+          });
+        }
+        signal?.throwIfAborted();
+      }),
+    );
   } catch (error) {
     logOrphanedChatFileUploads(observationScope, savedFiles, "write_failed", error);
     throw error;

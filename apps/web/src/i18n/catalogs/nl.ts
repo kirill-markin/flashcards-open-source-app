@@ -1520,6 +1520,7 @@ const nlCatalog: TranslationCatalog = {
     targetMissing: "De geselecteerde kaart, kaartenset of tag bestaat niet meer.",
   },
   tagsScreen: {
+    newBadge: "Nieuw",
     counts: {
       total: "{{count}} totaal",
     },
@@ -1626,7 +1627,6 @@ const nlCatalog: TranslationCatalog = {
       archiveActiveRunError: "Stop het huidige antwoord voordat je deze chat archiveert.",
       archiveConfirm: "Archiveren?",
       archiveError: "Kan deze chat niet archiveren. Probeer het opnieuw.",
-      back: "Terug",
       cancel: "Annuleren",
       close: "Sluiten",
       current: "Huidig",
@@ -1641,9 +1641,7 @@ const nlCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "Geen chats gevonden voor je zoekopdracht.",
-      readOnlyNotice: "Alleen-lezen: oude chats kun je niet voortzetten.",
       readerLoadError: "Kan deze chat niet laden.",
-      readerLoading: "Chat laden...",
       rename: "Hernoemen",
       renameError: "Kan deze chat niet hernoemen. Probeer het opnieuw.",
       save: "Opslaan",

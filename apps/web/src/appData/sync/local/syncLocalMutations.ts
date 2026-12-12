@@ -2,6 +2,7 @@ import { createBrowserUuidV4 } from "../../../browserUuid";
 import { makeDefaultCardMetadata } from "../../domain/cardMetadata";
 import { computeReviewSchedule, type ReviewRating } from "../../../../../backend/src/scheduling";
 import { loadCardById, putCardWithOutboxRecord, updateCardWithOutboxRecord } from "../../../localDb/cards/cards";
+import type { RecentTagBadgeBatch } from "../../../localDb/cards/tags/recentTagBadges";
 import { loadCloudSettings } from "../../../localDb/sync/cloudSettings";
 import { loadDeckById, putDeck } from "../../../localDb/cards/decks";
 import { putOutboxRecord, type PersistedOutboxRecord } from "../../../localDb/sync/outbox";
@@ -35,6 +36,7 @@ import {
   isCardEligibleForReview,
   normalizeCreateDeckInput,
   normalizeCreateCardInput,
+  normalizeTagKey,
   normalizeUpdateCardInput,
   normalizeUpdateDeckInput,
   toReviewableCardState,
@@ -52,6 +54,31 @@ export type LocalCardMutationResult = Readonly<{
   didChangeProgressHistory: boolean;
   didChangeReviewSchedule: boolean;
 }>;
+
+type LocalCardSaveResult = LocalCardMutationResult & Readonly<{
+  recentTagSave: Omit<RecentTagBadgeBatch, "userId"> | null;
+}>;
+
+function withCommittedTagChange(
+  workspaceId: string,
+  result: LocalCardMutationResult,
+  previousTags: Card["tags"],
+): LocalCardSaveResult {
+  const confirmedAtMs = Date.now();
+  const { card } = result;
+  if (card.tags === previousTags || card.tags.length === 0) {
+    return { ...result, recentTagSave: null };
+  }
+  const previousKeys = new Set(previousTags.map(normalizeTagKey));
+  const addedTagKeys = [...new Set(card.tags.map(normalizeTagKey))]
+    .filter((key) => key !== "" && previousKeys.has(key) === false);
+  return {
+    ...result,
+    recentTagSave: addedTagKeys.length === 0
+      ? null
+      : { workspaceId, confirmedAtMs, cards: [{ cardId: card.cardId, addedTagKeys }] },
+  };
+}
 
 export type LocalDeckMutationResult = Readonly<{
   deck: Deck;
@@ -120,12 +147,13 @@ export async function requireDeck(workspaceId: string, deckId: string): Promise<
 export async function createCardLocally(
   input: CreateCardLocallyInput,
   indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState,
-): Promise<LocalCardMutationResult> {
-  return createCardWithMetadataLocally(
+): Promise<LocalCardSaveResult> {
+  const result = await createCardWithMetadataLocally(
     input,
     { ...makeDefaultCardMetadata(input.clientUpdatedAt), creationKind: "user_added" },
     indexedDbOpenRecoveryState,
   );
+  return withCommittedTagChange(input.workspaceId, result, []);
 }
 
 export async function createOnboardingDemoCardLocally(
@@ -228,14 +256,14 @@ export async function createDeckLocally(
 export async function updateCardLocally(
   input: UpdateCardLocallyInput,
   indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState,
-): Promise<LocalCardMutationResult> {
+): Promise<LocalCardSaveResult> {
   indexedDbOpenRecoveryState.throwIfFailed();
   const normalizedInput = normalizeUpdateCardInput(input.input);
   const { frontText, backText, status, tagEdit } = normalizedInput;
   const buildOperation = status !== undefined && frontText === undefined && backText === undefined && tagEdit === undefined
     ? buildCardStatusUpsertOperation
     : (card: Card) => buildCardUpsertOperation(card, status);
-  return mutateExistingCardLocally(
+  const { previousTags, ...result } = await mutateExistingCardLocally(
     input,
     (card, installationId, operationId) => buildUpdatedCard(
       card, normalizedInput, input.clientUpdatedAt, installationId, operationId,
@@ -243,6 +271,7 @@ export async function updateCardLocally(
     buildOperation,
     indexedDbOpenRecoveryState,
   );
+  return withCommittedTagChange(input.workspaceId, result, previousTags);
 }
 
 async function mutateExistingCardLocally(
@@ -250,13 +279,13 @@ async function mutateExistingCardLocally(
   buildCard: (card: Card, installationId: string, operationId: string) => Card,
   buildOperation: (card: Card) => CardUpsertOperation,
   indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState,
-): Promise<LocalCardMutationResult> {
+): Promise<LocalCardMutationResult & Readonly<{ previousTags: Card["tags"] }>> {
   const operationId = createBrowserUuidV4();
   const installationId = await runRecoveryGuardedSyncLocalOperation(
     loadRequiredCloudInstallationId,
     indexedDbOpenRecoveryState,
   );
-  const { card, record } = await runRecoveryGuardedSyncLocalOperation(
+  const { card, record, previousTags } = await runRecoveryGuardedSyncLocalOperation(
     () => updateCardWithOutboxRecord(input.workspaceId, input.cardId, (existingCard) => {
       const nextCard = buildCard(existingCard, installationId, operationId);
       return {
@@ -277,6 +306,7 @@ async function mutateExistingCardLocally(
   );
   return {
     card,
+    previousTags,
     didChangeProgressHistory: false,
     didChangeReviewSchedule: record.affectsReviewSchedule,
   };

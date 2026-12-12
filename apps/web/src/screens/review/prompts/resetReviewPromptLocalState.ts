@@ -2,6 +2,7 @@ import { deleteAllFeedbackPromptStates } from "../../../localDb/feedback/feedbac
 import { deleteAllMobileAppPromotionStates } from "../../../localDb/mobileAppPromotion/mobileAppPromotion";
 import { clearAllGuestSignInAfterReviewLastShownAt } from "../guest/guestSignInAfterReviewStorage";
 import { clearReviewHardReminderLastShownAt } from "../hardReminder/reviewHardReminder";
+import { clearGuestMobileAppPromotionCooldowns } from "../mobileAppPromo/guestMobileAppPromotionCooldown";
 
 /**
  * Clears this browser's state of every web after-review prompt, for every identity it holds.
@@ -11,6 +12,7 @@ export async function resetReviewPromptLocalState(throwIfIndexedDbOpenRecoveryFa
   clearReviewHardReminderLastShownAt();
   clearAllGuestSignInAfterReviewLastShownAt();
   await deleteAllMobileAppPromotionStates();
+  clearGuestMobileAppPromotionCooldowns();
   throwIfIndexedDbOpenRecoveryFailed();
   await deleteAllFeedbackPromptStates();
   throwIfIndexedDbOpenRecoveryFailed();

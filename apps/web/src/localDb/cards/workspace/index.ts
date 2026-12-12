@@ -15,6 +15,7 @@ import {
   type DatabaseStores,
   getFromStore,
   type HotSnapshotStamp,
+  retryReadonlyOnLostCursor,
   runReadwrite,
   type StoredCard,
   type StoredDeck,
@@ -183,7 +184,7 @@ export async function hasHydratedReviewHistory(workspaceId: string): Promise<boo
 }
 
 export async function loadWorkspaceTagsSummary(workspaceId: string): Promise<WorkspaceTagsSummary> {
-  return closeDatabaseAfter(async (database) => {
+  return retryReadonlyOnLostCursor("workspace_tags_summary", async (database) => {
     const tagStatsByKey = new Map<string, Readonly<{
       tag: string;
       cardIds: Set<string>;

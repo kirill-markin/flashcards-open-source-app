@@ -1,6 +1,7 @@
 import {
   useRef,
   useState,
+  useMemo,
   type ClipboardEvent,
   type DragEvent,
   type MutableRefObject,
@@ -63,6 +64,7 @@ type UseChatAttachmentsParams = Readonly<{
   attachmentLimitMessages: ChatAttachmentLimitMessages;
   attachmentUnsupportedMessage: string;
   canAttachDraftFiles: boolean;
+  sessionId: string | null;
   indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState;
   onTechnicalError: (error: unknown) => void;
   pastedFileIconOnlyMessage: string;
@@ -151,6 +153,7 @@ export function useChatAttachments(params: UseChatAttachmentsParams): ChatAttach
     attachmentLimitMessages,
     attachmentUnsupportedMessage,
     canAttachDraftFiles,
+    sessionId,
     indexedDbOpenRecoveryState,
     onTechnicalError,
     pastedFileIconOnlyMessage,
@@ -161,9 +164,17 @@ export function useChatAttachments(params: UseChatAttachmentsParams): ChatAttach
   const dragCounterRef = useRef<number>(0);
   const canAttachDraftFilesRef = useRef<boolean>(false);
   canAttachDraftFilesRef.current = canAttachDraftFiles;
+  const attachmentScope = useMemo(() => ({ sessionId }), [sessionId]);
+  const attachmentScopeRef = useRef(attachmentScope);
+  attachmentScopeRef.current = attachmentScope;
+
+  function canCompleteAttachment(): boolean {
+    return !indexedDbOpenRecoveryState.hasFailed() && canAttachDraftFilesRef.current
+      && attachmentScopeRef.current === attachmentScope;
+  }
 
   async function handleAttach(attachment: PendingAttachment): Promise<ChatAttachOutcome> {
-    if (indexedDbOpenRecoveryState.hasFailed() || !canAttachDraftFilesRef.current) {
+    if (!canCompleteAttachment()) {
       return { kind: "abandoned" };
     }
 
@@ -184,7 +195,7 @@ export function useChatAttachments(params: UseChatAttachmentsParams): ChatAttach
         );
         indexedDbOpenRecoveryState.throwIfFailed();
       } catch (error) {
-        if (markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error)) {
+        if (markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error) || !canCompleteAttachment()) {
           return { kind: "abandoned" };
         }
         onTechnicalError(error);
@@ -195,7 +206,7 @@ export function useChatAttachments(params: UseChatAttachmentsParams): ChatAttach
       limitViolation = findPendingAttachmentLimitViolation(candidateAttachments);
     }
 
-    if (indexedDbOpenRecoveryState.hasFailed() || !canAttachDraftFilesRef.current) {
+    if (!canCompleteAttachment()) {
       return { kind: "abandoned" };
     }
 
@@ -222,7 +233,7 @@ export function useChatAttachments(params: UseChatAttachmentsParams): ChatAttach
       : null;
 
     for (const file of files) {
-      if (indexedDbOpenRecoveryState.hasFailed()) {
+      if (!canCompleteAttachment()) {
         return;
       }
 
@@ -267,7 +278,7 @@ export function useChatAttachments(params: UseChatAttachmentsParams): ChatAttach
           }
         }
       } catch (error) {
-        if (markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error)) {
+        if (markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error) || !canCompleteAttachment()) {
           return;
         }
 

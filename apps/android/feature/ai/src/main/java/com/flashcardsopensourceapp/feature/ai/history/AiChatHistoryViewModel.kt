@@ -9,7 +9,6 @@ import com.flashcardsopensourceapp.data.local.ai.diagnostics.AiChatDiagnosticsLo
 import com.flashcardsopensourceapp.data.local.ai.remote.AiChatRemoteException
 import com.flashcardsopensourceapp.data.local.ai.remote.isAiChatSessionArchiveActiveRunRemoteError
 import com.flashcardsopensourceapp.data.local.ai.remote.isAiChatSessionUnavailableRemoteError
-import com.flashcardsopensourceapp.data.local.model.ai.AiChatMessage
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatSessionHistorySummary
 import com.flashcardsopensourceapp.data.local.model.ai.aiChatSessionsSearchMaximumLength
 import com.flashcardsopensourceapp.data.local.repository.AiChatRepository
@@ -56,22 +55,9 @@ enum class AiChatHistoryRowError {
     ARCHIVE_ACTIVE_RUN
 }
 
-sealed interface AiChatHistoryReaderState {
-    data object Loading : AiChatHistoryReaderState
-    data object Unavailable : AiChatHistoryReaderState
-    data object Failed : AiChatHistoryReaderState
-    data class Loaded(val messages: List<AiChatMessage>) : AiChatHistoryReaderState
-}
-
-data class AiChatHistoryReader(
-    val sessionId: String,
-    /** The list row the chat was opened from, kept after the row leaves the list; null if never listed. */
-    val summary: AiChatSessionHistorySummary?,
-    val state: AiChatHistoryReaderState
-)
-
 data class AiChatHistoryUiState(
     val searchQuery: String,
+    val draftSessions: Map<String, String?>,
     val listState: AiChatHistoryListState,
     val loadMoreState: AiChatHistoryLoadMoreState,
     val isRefreshing: Boolean,
@@ -79,9 +65,7 @@ data class AiChatHistoryUiState(
     val rowErrors: Map<String, AiChatHistoryRowError>,
     /** A row vanished because the server no longer has that chat. */
     val showsUnavailableNotice: Boolean,
-    val reader: AiChatHistoryReader?,
-    /** The live chat archived from here; the live chat must start a fresh chat and take over. */
-    val archivedCurrentSessionId: String?
+    val archivedSessionIds: Set<String>
 )
 
 private data class AiChatHistoryFirstPageRequest(
@@ -94,19 +78,21 @@ private data class AiChatHistoryFirstPageRequest(
 @OptIn(FlowPreview::class)
 class AiChatHistoryViewModel(
     private val aiChatRepository: AiChatRepository,
+    private val archiveHistorySession: suspend (String, String) -> Unit,
+    private val listDraftSessions: suspend (String) -> Map<String, String?>,
     private val workspaceId: String
 ) : ViewModel() {
     private val uiStateMutable = MutableStateFlow(
         value = AiChatHistoryUiState(
             searchQuery = "",
+            draftSessions = emptyMap(),
             listState = AiChatHistoryListState.Loading,
             loadMoreState = AiChatHistoryLoadMoreState.IDLE,
             isRefreshing = false,
             rowActions = emptyMap(),
             rowErrors = emptyMap(),
             showsUnavailableNotice = false,
-            reader = null,
-            archivedCurrentSessionId = null
+            archivedSessionIds = emptySet()
         )
     )
     val uiState: StateFlow<AiChatHistoryUiState> = uiStateMutable.asStateFlow()
@@ -120,7 +106,6 @@ class AiChatHistoryViewModel(
         )
     )
     private var loadMoreJob: Job? = null
-    private var readerJob: Job? = null
 
     init {
         // collectLatest cancels the request a newer search or reload replaces, so a stale page never lands.
@@ -267,7 +252,7 @@ class AiChatHistoryViewModel(
         }
     }
 
-    fun archiveSession(summary: AiChatSessionHistorySummary, currentSessionId: String?) {
+    fun archiveSession(summary: AiChatSessionHistorySummary) {
         uiStateMutable.update { state ->
             state.copy(
                 rowActions = state.rowActions + (summary.sessionId to AiChatHistoryRowAction.ARCHIVING),
@@ -276,46 +261,36 @@ class AiChatHistoryViewModel(
         }
         viewModelScope.launch {
             try {
-                aiChatRepository.archiveChatSession(
-                    workspaceId = workspaceId,
-                    sessionId = summary.sessionId
-                )
+                archiveHistorySession(workspaceId, summary.sessionId)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                // A 404 means the chat is already archived, which is the outcome this action wants.
-                if (error !is AiChatRemoteException || isAiChatSessionUnavailableRemoteError(error = error).not()) {
-                    val rowError = if (
-                        error is AiChatRemoteException && isAiChatSessionArchiveActiveRunRemoteError(error = error)
-                    ) {
-                        AiChatHistoryRowError.ARCHIVE_ACTIVE_RUN
-                    } else {
-                        logAiChatHistoryFailure(
-                            event = "ai_chat_history_archive_failed",
-                            sessionId = summary.sessionId,
-                            error = error
-                        )
-                        AiChatHistoryRowError.ARCHIVE_FAILED
-                    }
-                    uiStateMutable.update { state ->
-                        state.copy(
-                            rowActions = state.rowActions - summary.sessionId,
-                            rowErrors = state.rowErrors + (summary.sessionId to rowError)
-                        )
-                    }
-                    return@launch
+                val rowError = if (
+                    error is AiChatRemoteException && isAiChatSessionArchiveActiveRunRemoteError(error = error)
+                ) {
+                    AiChatHistoryRowError.ARCHIVE_ACTIVE_RUN
+                } else {
+                    logAiChatHistoryFailure(
+                        event = "ai_chat_history_archive_failed",
+                        sessionId = summary.sessionId,
+                        error = error
+                    )
+                    AiChatHistoryRowError.ARCHIVE_FAILED
                 }
+                uiStateMutable.update { state ->
+                    state.copy(
+                        rowActions = state.rowActions - summary.sessionId,
+                        rowErrors = state.rowErrors + (summary.sessionId to rowError)
+                    )
+                }
+                return@launch
             }
 
             uiStateMutable.update { state ->
                 removeAiChatSession(
                     state = state.copy(
                         rowActions = state.rowActions - summary.sessionId,
-                        archivedCurrentSessionId = if (summary.sessionId == currentSessionId) {
-                            summary.sessionId
-                        } else {
-                            state.archivedCurrentSessionId
-                        }
+                        archivedSessionIds = state.archivedSessionIds + summary.sessionId
                     ),
                     sessionId = summary.sessionId
                 )
@@ -323,68 +298,8 @@ class AiChatHistoryViewModel(
         }
     }
 
-    fun consumeArchivedCurrentChat() {
-        uiStateMutable.update { state ->
-            state.copy(archivedCurrentSessionId = null)
-        }
-    }
-
-    /** Loads the chat once per session; a failed load reloads, which is also how the reader retries. */
-    fun openReader(sessionId: String) {
-        val reader = uiStateMutable.value.reader
-        if (reader != null && reader.sessionId == sessionId && reader.state != AiChatHistoryReaderState.Failed) {
-            return
-        }
-
-        readerJob?.cancel()
-        uiStateMutable.update { state ->
-            val listedSummary = (state.listState as? AiChatHistoryListState.Loaded)
-                ?.sessions
-                ?.firstOrNull { session -> session.sessionId == sessionId }
-            state.copy(
-                reader = AiChatHistoryReader(
-                    sessionId = sessionId,
-                    summary = listedSummary ?: reader?.takeIf { previous -> previous.sessionId == sessionId }?.summary,
-                    state = AiChatHistoryReaderState.Loading
-                )
-            )
-        }
-        readerJob = viewModelScope.launch {
-            try {
-                val snapshot = aiChatRepository.loadChatSnapshot(
-                    workspaceId = workspaceId,
-                    sessionId = sessionId
-                )
-                if (snapshot == null) {
-                    uiStateMutable.update { state ->
-                        removeUnavailableAiChatSession(
-                            state = state.copy(
-                                reader = state.reader?.copy(state = AiChatHistoryReaderState.Unavailable)
-                            ),
-                            sessionId = sessionId
-                        )
-                    }
-                    return@launch
-                }
-
-                uiStateMutable.update { state ->
-                    state.copy(
-                        reader = state.reader?.copy(
-                            state = AiChatHistoryReaderState.Loaded(messages = snapshot.conversation.messages)
-                        )
-                    )
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                logAiChatHistoryFailure(event = "ai_chat_history_read_failed", sessionId = sessionId, error = error)
-                uiStateMutable.update { state ->
-                    state.copy(
-                        reader = state.reader?.copy(state = AiChatHistoryReaderState.Failed)
-                    )
-                }
-            }
-        }
+    fun consumeArchivedChats(sessionIds: Set<String>) {
+        uiStateMutable.update { state -> state.copy(archivedSessionIds = state.archivedSessionIds - sessionIds) }
     }
 
     private suspend fun loadFirstPage(request: AiChatHistoryFirstPageRequest) {
@@ -399,6 +314,8 @@ class AiChatHistoryViewModel(
             )
         }
         try {
+            val drafts = listDraftSessions(workspaceId)
+            uiStateMutable.update { state -> state.copy(draftSessions = drafts) }
             val page = aiChatRepository.listChatSessions(
                 workspaceId = workspaceId,
                 cursor = null,
@@ -445,12 +362,16 @@ class AiChatHistoryViewModel(
 
 fun createAiChatHistoryViewModelFactory(
     aiChatRepository: AiChatRepository,
+    archiveHistorySession: suspend (String, String) -> Unit,
+    listDraftSessions: suspend (String) -> Map<String, String?>,
     workspaceId: String
 ): ViewModelProvider.Factory {
     return viewModelFactory {
         initializer {
             AiChatHistoryViewModel(
                 aiChatRepository = aiChatRepository,
+                archiveHistorySession = archiveHistorySession,
+                listDraftSessions = listDraftSessions,
                 workspaceId = workspaceId
             )
         }

@@ -114,7 +114,7 @@ extension AIChatStore {
             Task {
                 await self.performRemoteAIChatStop(
                     target: stopTarget,
-                    shouldReloadBootstrapWhenStopRejected: true
+                    shouldRefreshVisibleConversation: true
                 )
             }
             return
@@ -125,7 +125,7 @@ extension AIChatStore {
                 let stopTarget = try await self.makeResolvedAIChatStopTarget(context: stopContext)
                 await self.performRemoteAIChatStop(
                     target: stopTarget,
-                    shouldReloadBootstrapWhenStopRejected: true
+                    shouldRefreshVisibleConversation: true
                 )
             } catch {
                 self.finishFailedAIChatStopPreparation(error: error, context: stopContext)
@@ -148,7 +148,7 @@ extension AIChatStore {
 
         await self.performRemoteAIChatStop(
             target: stopTarget,
-            shouldReloadBootstrapWhenStopRejected: false
+            shouldRefreshVisibleConversation: false
         )
     }
 
@@ -163,10 +163,11 @@ extension AIChatStore {
         )
         self.activeSendTask?.cancel()
         self.activeSendTask = nil
-        Task {
-            await self.runtime.detach()
-        }
+        self.detachLiveStream()
         if shouldAttemptRemoteStop {
+            if self.isLiveReconciliationPending {
+                self.invalidateActiveBootstrapTask()
+            }
             self.transitionToStopping(runId: stopRunId)
         } else {
             self.transitionToIdle()
@@ -247,10 +248,10 @@ extension AIChatStore {
     }
 
     private func finishFailedAIChatStopPreparation(error: Error, context: AIChatStopRequestContext) {
-        if self.composerPhase == .stopping {
+        if self.chatSessionId == context.sessionId, self.composerPhase == .stopping {
             self.transitionToIdle()
+            self.schedulePersistCurrentState()
         }
-        self.schedulePersistCurrentState()
         logAIChatStoreEvent(
             action: "ai_stop_failed",
             metadata: makeAIChatStopFailureMetadata(
@@ -266,13 +267,20 @@ extension AIChatStore {
 
     private func performRemoteAIChatStop(
         target: AIChatStopTarget,
-        shouldReloadBootstrapWhenStopRejected: Bool
+        shouldRefreshVisibleConversation: Bool
     ) async {
+        let scope = self.currentSessionScope()
+        var receivedStopResponse = false
         defer {
-            if self.composerPhase == .stopping {
-                self.transitionToIdle()
+            if self.currentSessionScope() == scope, self.chatSessionId == target.sessionId {
+                if self.composerPhase == .stopping {
+                    self.transitionToIdle()
+                }
+                self.schedulePersistCurrentState()
+                if receivedStopResponse, shouldRefreshVisibleConversation, self.isLiveReconciliationPending {
+                    self.retryLiveConversationReconciliation()
+                }
             }
-            self.schedulePersistCurrentState()
         }
 
         do {
@@ -285,26 +293,28 @@ extension AIChatStore {
                     runId: target.runId
                 )
             }
-            // The cancel-cleanup branches below mutate state for the run we
-            // were stopping. If composerPhase moved off .stopping (e.g. a
-            // new run started or transitionToIdle already ran) the
-            // response is stale and must not clobber the new state.
-            guard self.composerPhase == .stopping else {
+            guard self.currentSessionScope() == scope, self.chatSessionId == target.sessionId,
+                  self.composerPhase == .stopping else {
                 return
             }
+            receivedStopResponse = true
             if stopResponse.stopped == false {
                 self.transitionToIdle()
-                if shouldReloadBootstrapWhenStopRejected {
+                if stopResponse.stillRunning == false {
+                    self.enqueueToolRunPostSyncAfterTerminal(identity: nil, terminalRunId: target.runId)
+                }
+                if shouldRefreshVisibleConversation, self.isLiveReconciliationPending == false {
                     self.startLinkedBootstrap(forceReloadState: true, resumeAttemptDiagnostics: nil)
                 }
                 return
             }
-            if stopResponse.stopped, stopResponse.stillRunning == false {
+            if stopResponse.stillRunning == false {
                 self.finalizeStoppedAssistantMessageIfNeeded()
                 self.activeStreamingMessageId = nil
                 self.activeStreamingItemId = nil
                 self.transitionToIdle()
                 self.repairStatus = nil
+                self.enqueueToolRunPostSyncAfterTerminal(identity: nil, terminalRunId: target.runId)
             }
         } catch {
             if isExpectedStaleAIChatStopFailure(error: error) {

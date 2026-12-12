@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Badge
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,6 +30,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.flashcardsopensourceapp.core.ui.R as CoreUiR
 import com.flashcardsopensourceapp.core.ui.bidiWrap
 import com.flashcardsopensourceapp.core.ui.currentResourceLocale
 import com.flashcardsopensourceapp.core.ui.deckNameComparator
@@ -45,6 +47,7 @@ internal fun ReviewFilterSheet(
     selectedFilter: ReviewFilter,
     availableDeckFilters: List<ReviewDeckFilterOption>,
     availableTagFilters: List<ReviewTagFilterOption>,
+    recentTagKeys: Set<String>,
     areFilterOptionsLoaded: Boolean,
     onDismiss: () -> Unit,
     onApplyFilter: (ReviewFilter) -> Unit,
@@ -98,6 +101,7 @@ internal fun ReviewFilterSheet(
                     title = stringResource(id = R.string.review_all_cards),
                     subtitle = stringResource(id = R.string.review_scope_subtitle_all_cards),
                     selected = selectedFilter == ReviewFilter.AllCards,
+                    isRecentTag = false,
                     testTag = reviewFilterAllCardsOptionTag,
                     onClick = {
                         applyFilterAndHide(filter = ReviewFilter.AllCards)
@@ -144,6 +148,7 @@ internal fun ReviewFilterSheet(
                         ),
                         subtitle = stringResource(id = R.string.review_filtered_deck_subtitle),
                         selected = isSelected,
+                        isRecentTag = false,
                         testTag = reviewFilterDeckOptionTag(deckId = deck.deckId),
                         onClick = {
                             val nextFilter: ReviewFilter = if (isSelected) {
@@ -168,6 +173,7 @@ internal fun ReviewFilterSheet(
 
                 items(availableTagFilters.size) { index ->
                     val tag = availableTagFilters[index]
+                    val tagKey = normalizeTagKey(tag = tag.tag)
                     ReviewFilterOptionRow(
                         title = stringResource(
                             id = R.string.review_filter_title_with_count,
@@ -178,7 +184,8 @@ internal fun ReviewFilterSheet(
                             tag.totalCount
                         ),
                         subtitle = stringResource(id = R.string.review_workspace_tag_subtitle),
-                        selected = selectedTagKeys.contains(normalizeTagKey(tag = tag.tag)),
+                        selected = tagKey in selectedTagKeys,
+                        isRecentTag = tagKey in recentTagKeys,
                         testTag = reviewFilterTagOptionTag(tag = tag.tag),
                         onClick = {
                             onToggleTag(tag.tag)
@@ -210,6 +217,7 @@ private fun ReviewFilterOptionRow(
     title: String,
     subtitle: String,
     selected: Boolean,
+    isRecentTag: Boolean,
     testTag: String,
     onClick: () -> Unit
 ) {
@@ -225,6 +233,18 @@ private fun ReviewFilterOptionRow(
                 checked = selected,
                 onCheckedChange = null
             )
+        },
+        trailingContent = if (isRecentTag) {
+            {
+                Badge(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                ) {
+                    Text(stringResource(CoreUiR.string.tag_recent_badge))
+                }
+            }
+        } else {
+            null
         },
         modifier = Modifier
             .testTag(testTag)

@@ -1520,6 +1520,7 @@ const zuCatalog: TranslationCatalog = {
     targetMissing: "Ikhadi, idekhi noma umaka okhethiwe awusekho.",
   },
   tagsScreen: {
+    newBadge: "Okusha",
     counts: {
       total: "Sekukonke: {{count}}",
     },
@@ -1626,7 +1627,6 @@ const zuCatalog: TranslationCatalog = {
       archiveActiveRunError: "Misa impendulo yamanje ngaphambi kokufaka le ngxoxo kungobo yomlando.",
       archiveConfirm: "Faka kungobo yomlando?",
       archiveError: "Akukwazekanga ukufaka le ngxoxo kungobo yomlando. Zama futhi.",
-      back: "Emuva",
       cancel: "Khansela",
       close: "Vala",
       current: "Yamanje",
@@ -1641,9 +1641,7 @@ const zuCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "Azikho izingxoxo ezihambisana nosesho lwakho.",
-      readOnlyNotice: "Ukufunda kuphela: izingxoxo ezindala azikwazi ukuqhubeka.",
       readerLoadError: "Le ngxoxo ayilayishekanga.",
-      readerLoading: "Kulayishwa ingxoxo...",
       rename: "Qamba kabusha",
       renameError: "Akukwazekanga ukuqamba kabusha le ngxoxo. Zama futhi.",
       save: "Londoloza",

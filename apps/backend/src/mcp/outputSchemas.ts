@@ -13,13 +13,14 @@ import {
   REVEAL_ANSWER_TOOL_NAME,
   SUBMIT_REVIEW_TOOL_NAME,
 } from "../aiTools/toolRegistry/specs";
+import { UPLOAD_MEDIA_TOOL_NAME } from "../aiTools/toolRegistry/uploadMedia";
 
 const count = z.number();
-// SELECT projections and RETURNING choose column names at runtime; nested JSON is valid SQL data.
-// Declared as an open object rather than `z.record(z.string(), z.json())`: structured content is
-// JSON on the wire, so both admit exactly the same rows, and this one does not list a recursive
-// JSON-value definition inside the `tools/list` budget.
-const sqlRows = z.array(z.looseObject({}));
+// SQL chooses its column names and JSON cell shapes at runtime.
+const sqlRow = z.record(z.string(), z.json());
+const sqlRows = z.array(z.looseObject({})
+  .refine((row) => sqlRow.safeParse(row).success)
+  .meta({ properties: undefined, additionalProperties: undefined }));
 const sqlReadStatement = z.looseObject({
   statementType: z.enum(["show_tables", "describe", "select"]),
   resource: z.enum(["workspace", "cards", "decks", "review_events"]).nullable(),
@@ -58,6 +59,13 @@ function envelope<Data extends z.ZodType>(data: Data): z.ZodObject<{ data: Data 
   return z.object({ data });
 }
 
+const uploadedImage = z.strictObject({
+  mediaAssetId: z.string(),
+  mimeType: z.literal("image/jpeg"),
+  sizeBytes: count,
+});
+export const nativeImageUploadOutputSchema = envelope(uploadedImage);
+
 const outputSchemas: Readonly<Record<string, z.ZodObject | undefined>> = {
   // Every action returns a different service result, so only the echoed action is declared; the
   // result types named by `AgentCardImageActions` in `cardImageTools.ts` own the shapes.
@@ -94,6 +102,19 @@ const outputSchemas: Readonly<Record<string, z.ZodObject | undefined>> = {
       lastActivityAt: z.string().nullable(),
     })),
   })),
+  [UPLOAD_MEDIA_TOOL_NAME]: envelope(z.union([
+    uploadedImage,
+    z.strictObject({
+      sessionId: z.string(),
+      upload: z.strictObject({
+        method: z.literal("PUT"),
+        url: z.string(),
+        expiresAt: z.string(),
+        headers: z.record(z.string(), z.string()),
+      }),
+    }),
+    z.strictObject({ sessionId: z.string(), status: z.literal("aborted") }),
+  ])),
   [GET_GUIDE_TOOL_NAME]: envelope(z.object({
     topic: z.enum(GUIDE_TOPICS),
     guide: z.string(),

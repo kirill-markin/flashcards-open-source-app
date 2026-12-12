@@ -1520,6 +1520,7 @@ const mrCatalog: TranslationCatalog = {
     targetMissing: "निवडलेले कार्ड, डेक किंवा टॅग आता अस्तित्वात नाही.",
   },
   tagsScreen: {
+    newBadge: "नवीन",
     counts: {
       total: "एकूण {{count}}",
     },
@@ -1626,7 +1627,6 @@ const mrCatalog: TranslationCatalog = {
       archiveActiveRunError: "हे चॅट संग्रहित करण्यापूर्वी सध्याचा प्रतिसाद थांबवा.",
       archiveConfirm: "संग्रहित करायचे?",
       archiveError: "हे चॅट संग्रहित करता आले नाही. पुन्हा प्रयत्न करा.",
-      back: "मागे",
       cancel: "रद्द करा",
       close: "बंद करा",
       current: "सध्याचे",
@@ -1641,9 +1641,7 @@ const mrCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "तुमच्या शोधाशी जुळणारे कोणतेही चॅट नाहीत.",
-      readOnlyNotice: "फक्त वाचण्यासाठी: जुने चॅट पुढे सुरू ठेवता येत नाहीत.",
       readerLoadError: "हे चॅट लोड करता आले नाही.",
-      readerLoading: "चॅट लोड करत आहे...",
       rename: "नाव बदला",
       renameError: "या चॅटचे नाव बदलता आले नाही. पुन्हा प्रयत्न करा.",
       save: "जतन करा",

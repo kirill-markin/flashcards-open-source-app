@@ -22,6 +22,7 @@ import {
 } from "../toolContract/usageToolContract";
 import {
   buildWorkspaceReviewUrl,
+  CARD_IMAGES_GUIDE_TOPIC,
   GUIDE_BODIES,
   GUIDE_TOPIC_DESCRIPTIONS,
   GUIDE_TOPICS,
@@ -38,6 +39,11 @@ import type {
   AgentToolSpec,
   AgentToolSurface,
 } from "./types";
+import {
+  readUploadMediaOperation,
+  uploadMediaSourceArguments,
+  UPLOAD_MEDIA_TOOL_NAME,
+} from "./uploadMedia";
 
 export const LIST_WORKSPACES_TOOL_NAME = "list_workspaces";
 export const GET_GUIDE_TOOL_NAME = "get_guide";
@@ -47,14 +53,14 @@ export const SUBMIT_REVIEW_TOOL_NAME = "submit_review";
 
 const workspaceIdStringSchema = z.string().trim().check(z.guid()).toLowerCase();
 
-const optionalWorkspaceIdArgument = workspaceIdStringSchema
+export const optionalWorkspaceIdArgument = workspaceIdStringSchema
   .optional()
   .describe(
-    "Workspace UUID from list_workspaces; omit for the selected default.",
+    "Workspace UUID from list_workspaces. Omit for default.",
   );
 
 const LIST_WORKSPACES_TOOL_DESCRIPTION =
-  "Lists the user's workspaces; isSelected marks the default used when workspaceId is omitted.";
+  "List workspaces. isSelected marks the default.";
 
 /**
  * `get_guide` is the on-demand home for instructions a client only needs at one
@@ -63,7 +69,7 @@ const LIST_WORKSPACES_TOOL_DESCRIPTION =
  * `apps/backend/src/aiTools/toolContract/sqlToolContract.ts`.
  */
 const GET_GUIDE_TOOL_DESCRIPTION =
-  `Guide topics: study (studying, nothing due), card_authoring (card rules, formatting, links), bulk_authoring (bulk writes), review_flow (grading), sql_dialect (syntax, limits), ${PRODUCT_CAPABILITIES_GUIDE_TOPIC} (${GUIDE_TOPIC_DESCRIPTIONS[PRODUCT_CAPABILITIES_GUIDE_TOPIC]}).`;
+  `Read a guide for studying, authoring, review or SQL. ${CARD_IMAGES_GUIDE_TOPIC}: ${GUIDE_TOPIC_DESCRIPTIONS[CARD_IMAGES_GUIDE_TOPIC]} ${PRODUCT_CAPABILITIES_GUIDE_TOPIC}: ${GUIDE_TOPIC_DESCRIPTIONS[PRODUCT_CAPABILITIES_GUIDE_TOPIC]}`;
 
 /**
  * Pins the registry's strictness policy where a spec is declared. A plain `z.object` strips an
@@ -94,19 +100,28 @@ function defineAgentTool<Schema extends z.ZodType, Data>(
     surfaces: ReadonlyArray<AgentToolSurface>;
     description: string;
     inputSchema: Schema;
+    surfaceInputSchemas?: AgentToolSpec["surfaceInputSchemas"];
     execute: (context: AgentToolContext, input: z.output<Schema>) => Promise<AgentToolResult<Data>>;
   }>,
 ): AgentToolSpec<Data> {
   requireStrictObjectInputSchema(definition.name, definition.inputSchema);
+  for (const schema of Object.values(definition.surfaceInputSchemas ?? {})) {
+    requireStrictObjectInputSchema(definition.name, schema);
+  }
 
   return {
     name: definition.name,
     surfaces: definition.surfaces,
     description: definition.description,
     inputSchema: definition.inputSchema,
+    surfaceInputSchemas: definition.surfaceInputSchemas,
     execute: async (context, rawInput) =>
       definition.execute(context, definition.inputSchema.parse(rawInput)),
   };
+}
+
+export function getAgentToolInputSchema(spec: AgentToolSpec, surface: AgentToolSurface): z.ZodType {
+  return spec.surfaceInputSchemas?.[surface] ?? spec.inputSchema;
 }
 
 function buildAgentSqlContext(context: AgentToolContext, workspaceId: string): AgentSqlContext {
@@ -198,6 +213,31 @@ export const SQL_EXECUTE_TOOL_SPEC = defineAgentTool({
       input.sql,
     );
     return { data: buildAgentSqlToolPayload(result.data, workspaceId) };
+  },
+});
+
+const uploadMediaInputSchema = z.strictObject({
+  workspaceId: optionalWorkspaceIdArgument.meta({ pattern: undefined }),
+  ...uploadMediaSourceArguments,
+});
+
+export const UPLOAD_MEDIA_SPEC = defineAgentTool({
+  name: UPLOAD_MEDIA_TOOL_NAME,
+  surfaces: ["mcp", "chat"],
+  description: `Save a JPEG, PNG or WebP as reusable card media. Provide exactly one source or upload phase. Read get_guide(${CARD_IMAGES_GUIDE_TOPIC}) for upload and card editing steps.`,
+  inputSchema: uploadMediaInputSchema,
+  surfaceInputSchemas: {
+    mcp: uploadMediaInputSchema.omit({ attachmentPath: true }),
+    chat: uploadMediaInputSchema.pick({ workspaceId: true, url: true, attachmentPath: true }),
+  },
+  execute: async (context, input) => {
+    const operation = readUploadMediaOperation(input);
+    const data = await context.actions.uploadMedia(async () => ({
+      userId: context.userId,
+      workspaceId: await context.resolveWorkspaceId(input.workspaceId),
+      connectionId: context.connectionId,
+    }), operation);
+    return { data };
   },
 });
 
@@ -335,6 +375,7 @@ export const AGENT_TOOL_SPECS: ReadonlyArray<AgentToolSpec> = Object.freeze([
   REVEAL_ANSWER_TOOL_SPEC,
   SUBMIT_REVIEW_TOOL_SPEC,
   GET_USAGE_LIMITS_TOOL_SPEC,
+  UPLOAD_MEDIA_SPEC,
 ]);
 
 export function listAgentToolSpecsForSurface(

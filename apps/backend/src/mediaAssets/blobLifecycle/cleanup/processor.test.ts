@@ -547,7 +547,7 @@ test("cleanup schedules exhausted transient failure and continues unrelated clai
   let failureRecordCalls = 0;
   const completedGenerations: Array<number> = [];
   const transientError = new MediaBlobCleanupStorageTransientError(
-    "head_object",
+    "list_objects",
     503,
     new Error("SlowDown"),
   );

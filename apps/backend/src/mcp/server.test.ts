@@ -163,6 +163,7 @@ function createFakeDependencies(
     revealAnswer: async () => { throw new Error("Unexpected answer read"); },
     submitAgentReview: async () => { throw new Error("Unexpected review write"); },
     loadAiUsageStatus: async () => { throw new Error("Unexpected usage read"); },
+    uploadMedia: async () => { throw new Error("Unexpected media upload"); },
     resolveAccessibleAgentWorkspaceId: async (
       requestContext: WorkspaceRequestContext,
       explicitWorkspaceId: string | undefined,
@@ -290,6 +291,7 @@ test("MCP server exposes workspace and SQL tools through the protocol path", asy
       SQL_EXECUTE_TOOL_NAME,
       SQL_QUERY_TOOL_NAME,
       "submit_review",
+      "upload_media",
     ]);
     assert.equal(toolNames.some((toolName) => toolName.includes("media_assets")), false);
     for (const tool of toolList.tools) {

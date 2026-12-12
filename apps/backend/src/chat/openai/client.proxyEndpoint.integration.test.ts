@@ -285,7 +285,10 @@ test("personal chat retries from the original SDK directive and stops at the rec
   await assert.rejects(startOpenAILoopWithDeps(createParams({
     userOpenAIApiKey: new UserOpenAIApiKey(dummyCredential),
     customInstructions: "Fixture instructions.",
-    beforeSendingGuestInstructions: async () => { authorizations += 1; },
+    guestInstructionsAuthorization: {
+      sessionId: "fixture-guest-session",
+      beforeSend: async () => { authorizations += 1; },
+    },
   }), sink, dependencies), { message: "400 Synthetic refusal." });
   assert.equal(calls, 3);
   assert.equal(authorizations, 3);

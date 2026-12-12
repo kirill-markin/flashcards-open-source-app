@@ -1,0 +1,5 @@
+{
+  "commandTimeoutSeconds": 180,
+  "lambdaTimeoutSeconds": 240,
+  "invokeTimeoutSeconds": 270
+}

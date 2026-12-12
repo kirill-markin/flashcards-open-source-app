@@ -32,6 +32,9 @@ import com.flashcardsopensourceapp.data.local.repository.CardsRepository
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.loadCurrentWorkspaceOrNull
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.requireCurrentWorkspace
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.runLocalOutboxMutationTransaction
+import com.flashcardsopensourceapp.data.local.review.RecentTagAdditions
+import com.flashcardsopensourceapp.data.local.review.RecentTagCardAddition
+import com.flashcardsopensourceapp.data.local.review.RecentTagBadgeStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -40,8 +43,15 @@ import java.util.UUID
 class LocalCardsRepository(
     private val database: AppDatabase,
     private val preferencesStore: CloudPreferencesStore,
-    private val syncLocalStore: SyncLocalStore
+    private val syncLocalStore: SyncLocalStore,
+    private val recentTagBadges: RecentTagBadgeStore?
 ) : CardsRepository {
+    constructor(
+        database: AppDatabase,
+        preferencesStore: CloudPreferencesStore,
+        syncLocalStore: SyncLocalStore
+    ) : this(database, preferencesStore, syncLocalStore, null)
+
     override fun observeCards(searchQuery: String, filter: CardFilter): Flow<List<CardSummary>> {
         return database.cardDao().observeCardsWithRelations().map { cards ->
             queryCards(
@@ -59,16 +69,17 @@ class LocalCardsRepository(
     }
 
     override suspend fun createCard(cardDraft: CardDraft) {
-        runLocalOutboxMutationTransaction(database = database, preferencesStore = preferencesStore) {
+        val tagAdditions = runLocalOutboxMutationTransaction(database = database, preferencesStore = preferencesStore) {
             val workspace: WorkspaceEntity = requireCurrentWorkspace(
                 database = database,
                 preferencesStore = preferencesStore,
                 missingWorkspaceMessage = "Workspace is required before creating cards."
             )
+            val savedAtMillis = System.currentTimeMillis()
             val card = makeNewCard(
                 workspaceId = workspace.workspaceId,
                 cardDraft = cardDraft,
-                currentTimeMillis = System.currentTimeMillis()
+                currentTimeMillis = savedAtMillis
             )
             database.cardDao().insertCard(card = card)
             replaceCardTags(
@@ -88,7 +99,17 @@ class LocalCardsRepository(
                     cardDraft.onboardingDemo == null && cardDraft.frontText.isNotBlank() && cardDraft.backText.isNotBlank()
                 }
             )
+            if (cardDraft.onboardingDemo == null) {
+                recentTagAdditions(
+                    card = card,
+                    tagKeys = cardDraft.tags.map(::normalizeTagKey).filter(String::isNotEmpty).toSet(),
+                    savedAtMillis = savedAtMillis
+                )
+            } else {
+                null
+            }
         }
+        tagAdditions?.let { recentTagBadges?.submitConfirmedAdditions(it) }
     }
 
     override suspend fun importSpreadsheetCards(workspaceId: String, rows: List<CardImportText>, tags: List<String>) {
@@ -144,7 +165,7 @@ class LocalCardsRepository(
     }
 
     override suspend fun applyCardEdits(cardId: String, edits: CardEdits): CardDraft {
-        return runLocalOutboxMutationTransaction(
+        val (draft, tagAdditions) = runLocalOutboxMutationTransaction(
             database = database,
             preferencesStore = preferencesStore
         ) {
@@ -172,11 +193,14 @@ class LocalCardsRepository(
                 status = updatedStatus
             )
             val textChanged = updatedDraft.frontText != currentCard.frontText || updatedDraft.backText != currentCard.backText
-            val tagsChanged = updatedDraft.tags.map(::normalizeTagKey).toSet() != currentTags.map(::normalizeTagKey).toSet()
+            val currentTagKeys = currentTags.map(::normalizeTagKey).toSet()
+            val updatedTagKeys = updatedDraft.tags.map(::normalizeTagKey).toSet()
+            val tagsChanged = updatedTagKeys != currentTagKeys
             if (!statusChanged && !textChanged && !tagsChanged) {
-                return@runLocalOutboxMutationTransaction updatedDraft
+                return@runLocalOutboxMutationTransaction updatedDraft to null
             }
             val statusOnly = statusChanged && !textChanged && !tagsChanged
+            val savedAtMillis = System.currentTimeMillis()
             val updatedCard: CardEntity = currentCard.copy(
                 frontText = updatedDraft.frontText,
                 backText = updatedDraft.backText,
@@ -186,7 +210,7 @@ class LocalCardsRepository(
                     frontText = currentCard.frontText, backText = currentCard.backText,
                     tags = currentTags, cardType = currentCard.cardType, status = currentCard.status, input = updatedDraft
                 )),
-                updatedAtMillis = syncLocalStore.nextCardMutationTime(currentCard, System.currentTimeMillis())
+                updatedAtMillis = syncLocalStore.nextCardMutationTime(currentCard, savedAtMillis)
             )
 
             database.cardDao().updateCard(card = updatedCard)
@@ -207,8 +231,23 @@ class LocalCardsRepository(
                 reviewScheduleCardDelta = if (!statusChanged) null else if (updatedStatus == CardStatus.ACTIVE) 1 else -1,
                 cardAdditionOwner = null
             )
-            updatedDraft
+            updatedDraft to recentTagAdditions(
+                card = updatedCard,
+                tagKeys = updatedTagKeys - currentTagKeys,
+                savedAtMillis = savedAtMillis
+            )
         }
+        tagAdditions?.let { recentTagBadges?.submitConfirmedAdditions(it) }
+        return draft
+    }
+
+    private fun recentTagAdditions(card: CardEntity, tagKeys: Set<String>, savedAtMillis: Long): RecentTagAdditions? {
+        if (tagKeys.isEmpty()) return null
+        val scope = recentTagBadges?.currentScope()?.takeIf { it.workspaceId == card.workspaceId } ?: return null
+        return RecentTagAdditions(
+            scope = scope,
+            additionsByCardId = mapOf(card.cardId to RecentTagCardAddition(tagKeys, savedAtMillis))
+        )
     }
 
     override suspend fun deleteCard(cardId: String) {

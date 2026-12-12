@@ -1,12 +1,33 @@
 import Foundation
 
 extension AIChatStore {
+    func loadConversationSnapshot(
+        session: CloudLinkedSession,
+        sessionId: String?,
+        resumeAttemptDiagnostics: AIChatResumeAttemptDiagnostics?
+    ) async throws -> AIChatBootstrapResponse {
+        if let selection = self.selectedHistorySession {
+            try self.validateSelectedHistoryWorkspace(session: session)
+            guard sessionId == selection.sessionId else {
+                throw LocalStoreError.validation("AI chat snapshot requested a different session than \(selection.sessionId).")
+            }
+            return try await self.chatService.loadSnapshot(session: session, sessionId: selection.sessionId)
+        }
+
+        return try await self.chatService.loadBootstrap(
+            session: session,
+            sessionId: sessionId,
+            limit: aiChatBootstrapPageLimit,
+            resumeAttemptDiagnostics: resumeAttemptDiagnostics
+        )
+    }
+
     func startLinkedBootstrap(
         forceReloadState: Bool,
         resumeAttemptDiagnostics: AIChatResumeAttemptDiagnostics?
     ) {
         let requestSequence = self.beginBootstrapRequestSequence()
-        if forceReloadState {
+        if forceReloadState && self.selectedHistorySession == nil {
             self.historyStore.activateWorkspace(workspaceId: self.historyWorkspaceId())
             self.restorePersistedState(self.historyStore.loadState())
         }
@@ -111,10 +132,9 @@ extension AIChatStore {
             do {
                 let session = try await self.flashcardsStore.cloudSessionForAI()
                 let requestedSessionId = try await self.ensureRemoteSessionIfNeeded(session: session)
-                let response = try await self.chatService.loadBootstrap(
+                let response = try await self.loadConversationSnapshot(
                     session: session,
                     sessionId: requestedSessionId,
-                    limit: aiChatBootstrapPageLimit,
                     resumeAttemptDiagnostics: nil
                 )
                 guard self.isCurrentBootstrapRequest(sequence: requestSequence),
@@ -146,8 +166,6 @@ extension AIChatStore {
         }
     }
 
-    /// Loads the user's current chat without the refused session id and moves the unsent draft into it.
-    /// A failed switch keeps the refused chat and its draft, so the next send retries the switch.
     func switchToCurrentChatAfterSessionNotCurrent(
         staleSessionId: String,
         draft: AIChatComposerDraft
@@ -164,10 +182,9 @@ extension AIChatStore {
 
             do {
                 let session = try await self.flashcardsStore.cloudSessionForAI()
-                let response = try await self.chatService.loadBootstrap(
+                let response = try await self.loadConversationSnapshot(
                     session: session,
                     sessionId: nil,
-                    limit: aiChatBootstrapPageLimit,
                     resumeAttemptDiagnostics: nil
                 )
                 guard self.isCurrentLinkedBootstrapRequest(
@@ -248,7 +265,8 @@ extension AIChatStore {
     /// and a forced reload, such as after a rejected Stop, reloads the chat it was started for.
     private func shouldBootstrapCurrentChat(forceReloadState: Bool) -> Bool {
         let draft = self.currentComposerDraft()
-        return forceReloadState == false
+        return self.selectedHistorySession == nil
+            && forceReloadState == false
             && self.chatSessionId.isEmpty == false
             && self.requiresRemoteSessionProvisioning == false
             && self.composerPhase == .idle
@@ -262,7 +280,7 @@ extension AIChatStore {
 
     private func shouldPreservePendingLocalSessionDraftOnBootstrapFailure() -> Bool {
         let draft = self.currentComposerDraft()
-        if draft.origin == .aiImport {
+        if self.selectedHistorySession != nil || draft.origin == .aiImport {
             return true
         }
         return self.chatSessionId.isEmpty == false
@@ -279,16 +297,16 @@ extension AIChatStore {
         while true {
             do {
                 let session = try await self.flashcardsStore.cloudSessionForAI()
+                try Task.checkCancellation()
                 let requestedSessionId: String?
                 if loadsCurrentChat {
                     requestedSessionId = nil
                 } else {
                     requestedSessionId = try await self.ensureRemoteSessionIfNeeded(session: session)
                 }
-                let bootstrap = try await self.chatService.loadBootstrap(
+                let bootstrap = try await self.loadConversationSnapshot(
                     session: session,
                     sessionId: requestedSessionId,
-                    limit: aiChatBootstrapPageLimit,
                     resumeAttemptDiagnostics: resumeAttemptDiagnostics
                 )
                 try validateAIChatBootstrapSessionContract(

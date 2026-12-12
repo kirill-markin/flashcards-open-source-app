@@ -20,6 +20,22 @@ export type ChatProviderStreamDiagnostics = Readonly<{
   streamedTextLength: number;
 }>;
 
+type ChatProviderStreamTransportCode = "ECONNRESET" | "UND_ERR_SOCKET";
+
+export class ChatProviderStreamTransportError extends Error {
+  declare readonly cause: TypeError;
+
+  constructor(
+    public readonly code: ChatProviderStreamTransportCode,
+    public readonly callIndex: number,
+    public readonly streamDiagnostics: ChatProviderStreamDiagnostics,
+    cause: TypeError,
+  ) {
+    super("Connection to the chat provider closed while reading the response stream", { cause });
+    this.name = "ChatProviderStreamTransportError";
+  }
+}
+
 export type ChatProviderTerminalEventDetail = Readonly<{
   code?: string | null;
   message?: string | null;
@@ -114,6 +130,21 @@ function asRecord(value: unknown): ErrorRecord | null {
   return value as ErrorRecord;
 }
 
+function readTransportCode(cause: unknown): ChatProviderStreamTransportCode | null {
+  const code = asRecord(cause)?.code;
+  return code === "ECONNRESET" || code === "UND_ERR_SOCKET" ? code : null;
+}
+
+export function readProviderStreamTransportCode(error: TypeError): ChatProviderStreamTransportCode | null {
+  return readTransportCode(error.cause);
+}
+
+export function readOpenAIConnectionErrorCode(
+  error: InstanceType<typeof OpenAI.APIConnectionError>,
+): ChatProviderStreamTransportCode | null {
+  return readTransportCode(error.cause) ?? readTransportCode(asRecord(error.cause)?.cause);
+}
+
 function readStringField(record: ErrorRecord | null, fieldName: string): string | null {
   if (record === null) {
     return null;
@@ -186,9 +217,10 @@ export function redactPersonalOpenAIError(error: unknown, key: UserOpenAIApiKey 
   if (!(error instanceof Error)) return key.redactFrom(getErrorMessage(error));
 
   const apiError = error instanceof OpenAI.APIError ? error : null;
+  const transportError = error instanceof ChatProviderStreamTransportError ? error : null;
   const record = asRecord(error);
   const message = apiError === null ? key.redactFrom(error.message) : safeProviderErrorMessage(apiError, key);
-  const safeError = new Error(message);
+  const safeError = new Error(message, transportError === null ? undefined : { cause: transportError.cause });
   safeError.name = key.redactFrom(error.name);
   const stack = error.stack;
   const firstFrame = stack?.indexOf("\n    at ", `${error.name}: ${error.message}`.length) ?? -1;
@@ -201,7 +233,7 @@ export function redactPersonalOpenAIError(error: unknown, key: UserOpenAIApiKey 
     status: readNumberField(record, "status") ?? undefined,
     statusCode: readNumberField(record, "statusCode") ?? undefined,
     requestID: redactErrorString(requestIdFromError(error), key),
-    code: redactErrorString(readStringField(record, "code"), key),
+    code: transportError?.code ?? redactErrorString(readStringField(record, "code"), key),
     type: redactErrorString(readStringField(record, "type"), key),
     param: redactErrorString(readStringField(record, "param"), key),
     ...(body === null ? {} : {
@@ -221,13 +253,14 @@ export function redactPersonalOpenAIError(error: unknown, key: UserOpenAIApiKey 
         streamedTextLength: readNumberField(diagnostics, "streamedTextLength"),
       },
     }),
+    ...(transportError === null ? {} : { callIndex: transportError.callIndex }),
     ...(isContextLengthExceededError(error) ? { [contextLengthExceeded]: true } : {}),
   });
   return Object.setPrototypeOf(safeError, Object.getPrototypeOf(error));
 }
 
 export function getSafeOpenAIRetryLogDetails(
-  error: APIError,
+  error: Error,
   key: UserOpenAIApiKey | null,
 ): Readonly<{ providerErrorCode: string | null; providerErrorType: string | null; providerRequestId: string | null }> {
   const record = asRecord(error);

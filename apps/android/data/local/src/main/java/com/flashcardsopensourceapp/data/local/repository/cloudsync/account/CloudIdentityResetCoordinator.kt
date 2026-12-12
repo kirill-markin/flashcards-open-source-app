@@ -181,7 +181,7 @@ class CloudIdentityResetCoordinator(
         withContext(Dispatchers.IO) {
             resetMutex.withLock {
                 database.workspaceDao().loadWorkspaces().forEach { workspace ->
-                    cloudPreferencesStore.clearCardMaintenanceAttempt(workspaceId = workspace.workspaceId)
+                    cloudPreferencesStore.cardMaintenanceAttemptStore.clear(workspaceId = workspace.workspaceId)
                 }
                 disconnectCloudIdentityPreservingLocalStateLocked()
                 cloudPreferencesStore.clearAccountPreferences()

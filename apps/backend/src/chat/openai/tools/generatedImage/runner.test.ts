@@ -63,6 +63,7 @@ const context: OpenAIToolContext = {
   generatedImageEligible: true,
   keyedSandboxSql: false,
   signal: new AbortController().signal,
+  workerDeadlineAtMs: Date.now() + 300_000,
   generatedImageOperationDeadlineMs: Date.now() + 120_000,
   clientPlatform: null,
   clientOsName: null,
@@ -115,6 +116,9 @@ const invalidRawAltTexts = [
 ] as const;
 
 const dependencies: OpenAIToolDependencies = {
+  uploadMedia: async () => {
+    throw new Error("An upload was not expected.");
+  },
   runChatSqlQuery: async () => {
     throw new Error("SQL was not expected.");
   },
@@ -235,16 +239,16 @@ test("generated image tool schema is strict and signed-in-only", () => {
     buildOpenAIChatTools(false).map((tool) => tool.name),
     [
       "sql_query", "sql_execute", "list_workspaces", "get_guide",
-      "next_review_card", "reveal_answer", "submit_review", "get_usage_limits",
-      "bash", "view_file",
+      "next_review_card", "reveal_answer", "submit_review", "get_usage_limits", "upload_media",
+      "bash", "view_file", "search_web", "find_web_images",
     ],
   );
   assert.deepEqual(
     buildOpenAIChatTools(true).map((tool) => tool.name),
     [
       "sql_query", "sql_execute", "list_workspaces", "get_guide",
-      "next_review_card", "reveal_answer", "submit_review", "get_usage_limits",
-      "bash", "view_file", "add_generated_image_to_card",
+      "next_review_card", "reveal_answer", "submit_review", "get_usage_limits", "upload_media",
+      "bash", "view_file", "search_web", "find_web_images", "add_generated_image_to_card",
     ],
   );
 });

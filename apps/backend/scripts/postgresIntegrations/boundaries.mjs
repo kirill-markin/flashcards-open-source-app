@@ -73,16 +73,25 @@ export const createdRolesByMigration = new Map([
 // migration contracts retain their original cutoffs.
 export const boundaryDefinitions = Object.freeze([
   Object.freeze({
-    migrationFileName: "0271_card_image_jobs.sql",
-    expectedMigrationCount: 271,
+    migrationFileName: "0277_card_image_jobs.sql",
+    expectedMigrationCount: 277,
     testFiles: Object.freeze([
       "src/aiTools/cardImageJobs/cardImageJobs.postgres.integration.ts",
     ]),
   }),
   Object.freeze({
-    migrationFileName: "0270_standalone_guest_chat_budget.sql",
-    expectedMigrationCount: 270,
+    migrationFileName: "0276_mcp_file_transfer_connection_opt_in.sql",
+    expectedMigrationCount: 276,
     testFiles: Object.freeze([
+      "src/feedback/feedbackPromptClaims.postgres.integration.ts",
+      "src/auth/stableClientAccountIdentity.postgres.integration.ts",
+    ]),
+  }),
+  Object.freeze({
+    migrationFileName: "0271_chart_annotations.sql",
+    expectedMigrationCount: 271,
+    testFiles: Object.freeze([
+      "src/admin/chartAnnotations.postgres.integration.ts",
       "src/aiUsage/standaloneGuestChatBudget.postgres.integration.ts",
     ]),
   }),
@@ -103,6 +112,7 @@ export const boundaryDefinitions = Object.freeze([
       "src/chatSandbox/sqlBridge/receipts.postgres.integration.ts",
       "src/chat/customInstructions.postgres.integration.ts",
       "src/chat/runs/canonicalOwner.postgres.integration.ts",
+      "src/chat/runs/historyStart.postgres.integration.ts",
       "src/chat/cardImages/operation.postgres.integration.ts",
       "src/chat/runs/generatedImageAttemptBudget.postgres.integration.ts",
       "src/guestAuth/upgrade/boundGuestSession.postgres.integration.ts",
@@ -111,7 +121,6 @@ export const boundaryDefinitions = Object.freeze([
       "src/auth/accountRetirement.postgres.integration.ts",
       "src/routes/system/account/accountPreferences.postgres.integration.ts",
       "src/aiUsage/browserGuestTrial/budget.postgres.integration.ts",
-      "src/auth/stableClientAccountIdentity.postgres.integration.ts",
       "src/auth/appleLifecycle.postgres.integration.ts",
       "src/auth/surrogateUserId.postgres.integration.ts",
       "src/auth/provedAccountUnion.postgres.integration.ts",
@@ -374,15 +383,23 @@ export const boundaryDefinitions = Object.freeze([
 // Boundaries whose tests need a service beyond PostgreSQL. Each runs only when its opt-in variable
 // is exactly "1"; then every required variable must be set, or the run fails before any database
 // work. Unset, the standard run (including AWS release CI) is unchanged.
+const rustfsEnvironmentVariableNames = Object.freeze([
+  "RUSTFS_IT_ENDPOINT",
+  "RUSTFS_IT_PUBLIC_ENDPOINT",
+  "RUSTFS_IT_ACCESS_KEY_ID",
+  "RUSTFS_IT_SECRET_ACCESS_KEY",
+]);
 export const optionalBoundaryDefinitions = Object.freeze([
   Object.freeze({
     optInEnvironmentVariableName: "POSTGRES_INTEGRATION_RUSTFS",
-    requiredEnvironmentVariableNames: Object.freeze([
-      "RUSTFS_IT_ENDPOINT",
-      "RUSTFS_IT_PUBLIC_ENDPOINT",
-      "RUSTFS_IT_ACCESS_KEY_ID",
-      "RUSTFS_IT_SECRET_ACCESS_KEY",
-    ]),
+    requiredEnvironmentVariableNames: rustfsEnvironmentVariableNames,
+    migrationFileName: "0276_mcp_file_transfer_connection_opt_in.sql",
+    expectedMigrationCount: 276,
+    testFiles: Object.freeze(["src/mcp/fileTransfers.rustfs.postgres.integration.ts"]),
+  }),
+  Object.freeze({
+    optInEnvironmentVariableName: "POSTGRES_INTEGRATION_RUSTFS",
+    requiredEnvironmentVariableNames: rustfsEnvironmentVariableNames,
     migrationFileName: "0268_multipart_completed_parts_manifests.sql",
     expectedMigrationCount: 268,
     testFiles: Object.freeze([

@@ -1,8 +1,3 @@
-/**
- * Card image assets for agent surfaces: bring a caller's image into the workspace, put it on a card,
- * see what a card shows, and take a reference off again. Nothing here is registered as a tool; a
- * surface binds these to its own tool specs and passes the actor it authenticated.
- */
 export {
   attachCardImage,
   computeCardImageRevision,
@@ -26,29 +21,6 @@ export type {
   RemoveCardImageInput,
   RemoveCardImageResult,
 } from "./service";
-
-export {
-  beginCardImageUpload,
-  cardImageUploadMimeTypes,
-  completeCardImageUpload,
-  decodeBoundedCardImageBase64,
-  DEFAULT_CARD_IMAGE_UPLOAD_DEPENDENCIES,
-  maximumCardImageUploadBytes,
-  uploadCardImageFromBase64,
-} from "./upload";
-export type {
-  BeginCardImageUploadInput,
-  BeginCardImageUploadResult,
-  CardImageAssetSummary,
-  CardImageUploadDependencies,
-  CardImageUploadInstruction,
-  CardImageUploadPartPresignRequest,
-  CardImageUploadRequestContext,
-  CardImageUploadSessionCompleteRequest,
-  CardImageUploadSessionCreateRequest,
-  CompleteCardImageUploadInput,
-  UploadCardImageFromBase64Input,
-} from "./upload";
 
 export {
   attachManagedImageToCardText,

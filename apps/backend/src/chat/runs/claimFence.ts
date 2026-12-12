@@ -8,7 +8,9 @@ import type { AiChatRunClientDevice } from "../../productAnalytics/serverFacts/r
 import {
   selectChatRunClaimForUpdateWithExecutor,
   findSessionForUpdateWithExecutor,
+  readChatRunClientDevice,
   type ChatRunClaimRow,
+  type ChatRunClientDeviceRow,
 } from "./repository";
 import type { ChatRunClaimToken } from "./types";
 
@@ -82,16 +84,6 @@ export async function getActiveChatRunClientDeviceWithExecutor(
 ): Promise<AiChatRunClientDevice | null> {
   const check = await checkChatRunClaimWithExecutor(executor, params);
   return check.state === "active" ? readChatRunClientDevice(check.run) : null;
-}
-
-type ChatRunClientDeviceRow = Pick<ChatRunClaimRow, "client_platform" | "client_os_name" | "client_device_type">;
-
-function readChatRunClientDevice(run: ChatRunClientDeviceRow): AiChatRunClientDevice {
-  return {
-    platform: run.client_platform,
-    osName: run.client_os_name,
-    deviceType: run.client_device_type,
-  };
 }
 
 async function readActiveChatRunClaimWithExecutor(

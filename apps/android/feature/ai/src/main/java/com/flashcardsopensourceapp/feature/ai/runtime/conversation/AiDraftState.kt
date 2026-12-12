@@ -5,6 +5,7 @@ import com.flashcardsopensourceapp.data.local.model.ai.AiChatDraftState
 import com.flashcardsopensourceapp.data.local.model.ai.makeDefaultAiChatDraftState
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatAttachment
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatActiveRun
+import com.flashcardsopensourceapp.data.local.model.ai.AiChatConversation
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatDictationState
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatComposerSuggestion
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatPersistedState
@@ -28,7 +29,8 @@ internal enum class AiConversationBootstrapState {
     READY,
     LOADING,
     RESETTING,
-    FAILED
+    FAILED,
+    UNAVAILABLE
 }
 
 internal data class AiAccessContextRuntimeKey(
@@ -58,6 +60,12 @@ internal fun AiAccessContext.runtimeKey(): AiAccessContextRuntimeKey {
     )
 }
 
+internal fun AiChatRuntimeState.isPausedForGuestSignIn(): Boolean {
+    return (conversationBootstrapState == AiConversationBootstrapState.FAILED &&
+        conversationBootstrapErrorPresentation.requiresAccountStatus) ||
+        guestAccessPreparationError?.requiresAccountStatus == true
+}
+
 internal fun shouldBootstrapConversation(
     accessContext: AiAccessContext?,
     hasConsent: Boolean
@@ -85,9 +93,14 @@ internal data class AiDraftState(
     val workspaceId: String?,
     val loadedAccessKey: AiAccessContextRuntimeKey?,
     val persistedState: AiChatPersistedState,
+    val isHistorySelection: Boolean,
+    val isRecoveringDraft: Boolean,
     val conversationScopeId: String?,
     val hasOlder: Boolean,
     val oldestCursor: String?,
+    val isLoadingOlderMessages: Boolean,
+    val unlistedRunSessionIds: Set<String>,
+    val unavailableSessionIds: Set<String>,
     val activeRun: AiChatActiveRun?,
     val runHadToolCalls: Boolean,
     val isLiveAttached: Boolean,
@@ -134,6 +147,16 @@ internal fun canEditAiDraft(state: AiChatRuntimeState): Boolean {
         return false
     }
     return true
+}
+
+internal fun canLeaveAiChat(state: AiChatRuntimeState): Boolean {
+    return !state.isRecoveringDraft && state.dictationState == AiChatDictationState.IDLE &&
+        state.isImportingAttachment.not() &&
+        when (state.composerPhase) {
+            AiComposerPhase.IDLE -> state.activeRun == null
+            AiComposerPhase.RUNNING -> state.activeRun != null
+            else -> false
+        }
 }
 
 internal fun canOpenFreshAiCatalogDeckDraft(state: AiChatRuntimeState): Boolean {
@@ -191,9 +214,14 @@ internal fun makeDefaultAiDraftState(): AiDraftState {
         workspaceId = null,
         loadedAccessKey = null,
         persistedState = makeDefaultAiChatPersistedState(),
+        isHistorySelection = false,
+        isRecoveringDraft = false,
         conversationScopeId = null,
         hasOlder = false,
         oldestCursor = null,
+        isLoadingOlderMessages = false,
+        unlistedRunSessionIds = emptySet(),
+        unavailableSessionIds = emptySet(),
         activeRun = null,
         runHadToolCalls = false,
         isLiveAttached = false,
@@ -226,9 +254,14 @@ internal fun makeAiDraftState(
         workspaceId = workspaceId,
         loadedAccessKey = null,
         persistedState = normalizedPersistedState,
+        isHistorySelection = false,
+        isRecoveringDraft = false,
         conversationScopeId = null,
         hasOlder = false,
         oldestCursor = null,
+        isLoadingOlderMessages = false,
+        unlistedRunSessionIds = emptySet(),
+        unavailableSessionIds = emptySet(),
         activeRun = null,
         runHadToolCalls = normalizedPersistedState.pendingToolRunPostSync,
         isLiveAttached = false,
@@ -286,4 +319,25 @@ internal fun AiChatDraftState.forSession(workspaceId: String?, sessionId: String
     } else {
         makeDefaultAiChatDraftState()
     }
+}
+
+internal fun AiChatRuntimeState.withRecentMessages(
+    sessionId: String,
+    conversation: AiChatConversation
+): AiChatRuntimeState {
+    val existing = persistedState.messages
+    val isSameSession = sessionId == persistedState.chatSessionId
+    val firstCursor = conversation.messages.firstOrNull()?.cursor
+    val overlapIndex = if (isSameSession && firstCursor != null) {
+        existing.indexOfFirst { message -> message.cursor == firstCursor }
+    } else {
+        -1
+    }
+    val prefix = if (overlapIndex > 0) existing.take(overlapIndex) else emptyList()
+    return copy(
+        persistedState = persistedState.copy(messages = prefix + conversation.messages),
+        hasOlder = if (prefix.isEmpty()) conversation.hasOlder else hasOlder,
+        oldestCursor = if (prefix.isEmpty()) conversation.oldestCursor else oldestCursor,
+        isLoadingOlderMessages = isSameSession && isLoadingOlderMessages
+    )
 }

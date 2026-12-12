@@ -1520,6 +1520,7 @@ const koCatalog: TranslationCatalog = {
     targetMissing: "선택한 카드, 덱 또는 태그가 더 이상 존재하지 않습니다.",
   },
   tagsScreen: {
+    newBadge: "신규",
     counts: {
       total: "전체 {{count}}",
     },
@@ -1626,7 +1627,6 @@ const koCatalog: TranslationCatalog = {
       archiveActiveRunError: "이 채팅을 보관하기 전에 현재 응답을 중지하세요.",
       archiveConfirm: "보관할까요?",
       archiveError: "이 채팅을 보관하지 못했습니다. 다시 시도해 주세요.",
-      back: "뒤로",
       cancel: "취소",
       close: "닫기",
       current: "현재",
@@ -1641,9 +1641,7 @@ const koCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "검색과 일치하는 채팅이 없습니다.",
-      readOnlyNotice: "읽기 전용: 이전 채팅은 이어서 할 수 없습니다.",
       readerLoadError: "이 채팅을 불러오지 못했습니다.",
-      readerLoading: "채팅을 불러오는 중...",
       rename: "이름 변경",
       renameError: "이 채팅의 이름을 변경하지 못했습니다. 다시 시도해 주세요.",
       save: "저장",

@@ -2,12 +2,14 @@ package com.flashcardsopensourceapp.feature.ai.runtime.coordinators.bootstrap
 
 import com.flashcardsopensourceapp.data.local.ai.diagnostics.AiChatDiagnosticsLogger
 import com.flashcardsopensourceapp.data.local.ai.remote.AiChatRemoteException
+import com.flashcardsopensourceapp.data.local.ai.remote.isAiChatSessionUnavailableRemoteError
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatBootstrapResponse
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatComposerSuggestion
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatDraftState
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatPersistedState
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatResumeDiagnostics
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatSessionProvisioningResult
+import com.flashcardsopensourceapp.data.local.model.ai.isEmpty
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.sync.SyncStatus
 import com.flashcardsopensourceapp.feature.ai.emptyAiBootstrapErrorPresentation
@@ -22,6 +24,7 @@ import com.flashcardsopensourceapp.feature.ai.runtime.conversation.normalizeAiCh
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.resolveAiChatSessionIdForWorkspace
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.runtimeKey
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.snapshotRunHasToolCalls
+import com.flashcardsopensourceapp.feature.ai.runtime.conversation.withRecentMessages
 import com.flashcardsopensourceapp.feature.ai.runtime.coordinators.session.resolveRemoteBootstrapSession
 import com.flashcardsopensourceapp.feature.ai.runtime.observability.AiChatBreadcrumb
 import com.flashcardsopensourceapp.feature.ai.runtime.observability.AiChatExceptionEvent
@@ -38,7 +41,9 @@ import com.flashcardsopensourceapp.feature.ai.runtime.observability.remoteErrorF
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -84,11 +89,93 @@ internal class AiChatBootstrapCoordinator(
         return currentSessionId.isBlank() || currentSessionId == sessionId
     }
 
+    fun loadOlderMessages() {
+        val origin = context.runtimeStateMutable.value
+        val workspaceId = origin.workspaceId ?: return
+        val sessionId = origin.persistedState.chatSessionId
+        val cursor = origin.oldestCursor ?: return
+        if (!origin.hasOlder || origin.isLoadingOlderMessages || sessionId.isBlank() ||
+            origin.conversationBootstrapState != AiConversationBootstrapState.READY ||
+            origin.loadedAccessKey != context.activeAccessContext?.runtimeKey()
+        ) {
+            return
+        }
+        lateinit var job: Job
+        fun appliesTo(state: AiChatRuntimeState): Boolean {
+            return context.activeOlderMessagesJob === job &&
+                state.workspaceId == workspaceId &&
+                state.loadedAccessKey == origin.loadedAccessKey &&
+                state.persistedState.chatSessionId == sessionId
+        }
+        fun canApplyPage(state: AiChatRuntimeState): Boolean {
+            return appliesTo(state) && state.oldestCursor == cursor &&
+                state.conversationBootstrapState == AiConversationBootstrapState.READY &&
+                state.composerPhase != AiComposerPhase.PREPARING_SEND &&
+                state.composerPhase != AiComposerPhase.STARTING_RUN
+        }
+        job = context.scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val page = context.aiChatRepository.loadOlderMessages(
+                    workspaceId = workspaceId,
+                    sessionId = sessionId,
+                    beforeCursor = cursor,
+                    limit = aiChatBootstrapPageLimit
+                )
+                require(!page.hasOlder || (page.oldestCursor != null && page.oldestCursor != cursor)) {
+                    "Older chat messages did not advance pagination. workspaceId=$workspaceId sessionId=$sessionId cursor=$cursor"
+                }
+                context.runtimeStateMutable.update { state ->
+                    if (!canApplyPage(state)) {
+                        return@update state
+                    }
+                    val currentIds = state.persistedState.messages.map { message -> message.messageId }.toSet()
+                    state.copy(
+                        persistedState = state.persistedState.copy(
+                            messages = page.messages.filterNot { message -> message.messageId in currentIds } +
+                                state.persistedState.messages
+                        ),
+                        hasOlder = page.hasOlder,
+                        oldestCursor = page.oldestCursor
+                    )
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (canApplyPage(context.runtimeStateMutable.value)) {
+                    if (origin.isHistorySelection && error is AiChatRemoteException &&
+                        isAiChatSessionUnavailableRemoteError(error = error)
+                    ) {
+                        context.markSelectedSessionUnavailable()
+                    } else {
+                        val presentation = makeAiBootstrapErrorPresentation(
+                            error = error,
+                            configuration = context.currentServerConfiguration(),
+                            textProvider = context.textProvider
+                        )
+                        context.runtimeStateMutable.update { state ->
+                            state.copy(activeAlert = context.textProvider.generalError(message = presentation.message))
+                        }
+                    }
+                }
+            } finally {
+                context.runtimeStateMutable.update { state ->
+                    if (appliesTo(state)) state.copy(isLoadingOlderMessages = false) else state
+                }
+                if (context.activeOlderMessagesJob === job) {
+                    context.activeOlderMessagesJob = null
+                }
+            }
+        }
+        context.runtimeStateMutable.update { state -> state.copy(isLoadingOlderMessages = true) }
+        context.activeOlderMessagesJob = job
+        job.start()
+    }
+
     fun startConversationBootstrap(
         forceReloadState: Boolean,
         resumeDiagnostics: AiChatResumeDiagnostics?
     ) {
-        if (context.activeFreshSessionJob != null) {
+        if (context.activeFreshSessionJob != null || context.activeStopJob != null) {
             return
         }
         val accessContext = context.activeAccessContext ?: return
@@ -98,6 +185,15 @@ internal class AiChatBootstrapCoordinator(
         }
 
         val currentState = context.runtimeStateMutable.value
+        if (currentState.isHistorySelection && currentState.loadedAccessKey != accessContext.runtimeKey()) {
+            return
+        }
+        if (currentState.conversationBootstrapState == AiConversationBootstrapState.UNAVAILABLE ||
+            (currentState.isHistorySelection && currentState.persistedState.requiresRemoteSessionProvisioning &&
+                currentState.conversationBootstrapState == AiConversationBootstrapState.READY)
+        ) {
+            return
+        }
         if (currentState.importRequest != null && currentState.persistedState.requiresRemoteSessionProvisioning) {
             // Leave provisioning to the import send, which verifies the original account and server.
             context.runtimeStateMutable.update { state ->
@@ -112,10 +208,14 @@ internal class AiChatBootstrapCoordinator(
         )
         var bootstrapJob: Job? = null
         bootstrapJob = context.scope.launch(start = CoroutineStart.LAZY) {
-            var persistedState = normalizeAiChatPersistedStateForWorkspace(
-                workspaceId = workspaceId,
-                persistedState = context.aiChatRepository.loadPersistedState(workspaceId = workspaceId)
-            )
+            val persistedState = if (currentState.isHistorySelection) {
+                currentState.persistedState
+            } else {
+                normalizeAiChatPersistedStateForWorkspace(
+                    workspaceId = workspaceId,
+                    persistedState = context.aiChatRepository.loadPersistedState(workspaceId = workspaceId)
+                )
+            }
             if (
                 isCurrentBootstrapRequest(
                     expectedContext = accessContext,
@@ -139,12 +239,53 @@ internal class AiChatBootstrapCoordinator(
             var didProvisionInitialRemoteSession: Boolean = false
             var provisionedRemoteSessionId: String? = null
             var switchTargetSessionId: String? = null
-            val preBootstrapState = context.runtimeStateMutable.value
+            var preBootstrapState = context.runtimeStateMutable.value
             try {
+                if (preBootstrapState.isHistorySelection &&
+                    preBootstrapState.conversationBootstrapState != AiConversationBootstrapState.READY
+                ) {
+                    val sessionId = persistedState.chatSessionId
+                    val draft = context.loadDraftState(workspaceId = workspaceId, sessionId = sessionId)
+                        .forSession(workspaceId = workspaceId, sessionId = sessionId)
+                    if (!isCurrentBootstrapRequest(accessContext, bootstrapRequestToken, bootstrapJob)) {
+                        return@launch
+                    }
+                    val isUnavailable = sessionId in context.runtimeStateMutable.value.unavailableSessionIds
+                    val provisioningStatus = if (persistedState.remoteSessionProvisioningStatus == false) {
+                        false
+                    } else {
+                        draft.takeUnless { it.isEmpty() }?.requiresRemoteSessionProvisioning
+                    }
+                    val openLocally = provisioningStatus != false
+                    context.runtimeStateMutable.update { state ->
+                        state.copy(
+                            persistedState = state.persistedState.copy(
+                                requiresRemoteSessionProvisioning = openLocally,
+                                isRemoteSessionProvisioningUnknown = provisioningStatus == null
+                            ),
+                            draftMessage = draft.draftMessage,
+                            pendingAttachments = draft.pendingAttachments,
+                            importRequest = draft.importRequest,
+                            conversationBootstrapState = when {
+                                isUnavailable -> AiConversationBootstrapState.UNAVAILABLE
+                                openLocally -> AiConversationBootstrapState.READY
+                                else -> state.conversationBootstrapState
+                            }
+                        )
+                    }
+                    if (isUnavailable || openLocally) {
+                        return@launch
+                    }
+                    preBootstrapState = context.runtimeStateMutable.value
+                }
+                if (preBootstrapState.conversationBootstrapState == AiConversationBootstrapState.UNAVAILABLE) {
+                    return@launch
+                }
                 val livePersistedState = preBootstrapState.persistedState
                 // Fresh provisioning updates the shown chat before its queued storage write finishes.
                 if (
-                    forceReloadState.not()
+                    !preBootstrapState.isHistorySelection
+                    && forceReloadState.not()
                     && preBootstrapState.workspaceId == workspaceId
                     && preBootstrapState.loadedAccessKey?.matchesCurrentAccess(current = accessContext.runtimeKey()) == true
                     && livePersistedState.chatSessionId.isNotBlank()
@@ -160,13 +301,14 @@ internal class AiChatBootstrapCoordinator(
                 }
                 context.lastBootstrapFailureRetryable = false
                 val canPreserveLocalComposerState =
-                    forceReloadState.not()
-                        && context.runtimeStateMutable.value.composerPhase == AiComposerPhase.IDLE
-                        && context.runtimeStateMutable.value.conversationBootstrapState == AiConversationBootstrapState.READY
+                    preBootstrapState.conversationBootstrapState == AiConversationBootstrapState.READY &&
+                        (preBootstrapState.isHistorySelection ||
+                            (forceReloadState.not() && preBootstrapState.composerPhase == AiComposerPhase.IDLE))
                 // Forced reloads recover a run or a failure in the shown chat, so only an idle reload
                 // follows the current chat.
                 val canLoadCurrentChat =
-                    forceReloadState.not()
+                    preBootstrapState.isHistorySelection.not()
+                        && forceReloadState.not()
                         && preBootstrapState.activeRun == null
                         && preBootstrapState.importRequest == null
                         && preBootstrapState.composerPhase == AiComposerPhase.IDLE
@@ -174,7 +316,7 @@ internal class AiChatBootstrapCoordinator(
                     cause = CancellationException("AI live attach cancelled because bootstrap restarted.")
                 )
                 context.activeLiveJob = null
-                if (forceReloadState) {
+                if (forceReloadState && !preBootstrapState.isHistorySelection) {
                     context.runtimeStateMutable.update { state ->
                         state.copy(
                             workspaceId = workspaceId,
@@ -202,7 +344,11 @@ internal class AiChatBootstrapCoordinator(
                         state.copy(
                             activeRun = state.activeRun,
                             isLiveAttached = false,
-                            composerPhase = AiComposerPhase.IDLE,
+                            composerPhase = if (state.composerPhase == AiComposerPhase.STOPPING) {
+                                AiComposerPhase.STOPPING
+                            } else {
+                                AiComposerPhase.IDLE
+                            },
                             dictationState = com.flashcardsopensourceapp.data.local.model.ai.AiChatDictationState.IDLE,
                             conversationBootstrapState = AiConversationBootstrapState.LOADING,
                             conversationBootstrapErrorPresentation = emptyAiBootstrapErrorPresentation(),
@@ -236,6 +382,9 @@ internal class AiChatBootstrapCoordinator(
                         provisionedRemoteSessionId = sessionId
                     }
                 ) ?: return@launch
+                if (context.runtimeStateMutable.value.conversationBootstrapState == AiConversationBootstrapState.UNAVAILABLE) {
+                    return@launch
+                }
                 val ensuredSession = remoteBootstrap.ensuredSession
                 if (canApplyBootstrapResult(workspaceId = workspaceId, sessionId = ensuredSession.sessionId).not()) {
                     return@launch
@@ -250,7 +399,8 @@ internal class AiChatBootstrapCoordinator(
                             persistedState = state.persistedState.copy(
                                 chatSessionId = ensuredSession.sessionId,
                                 lastKnownChatConfig = ensuredSnapshot.chatConfig,
-                                requiresRemoteSessionProvisioning = false
+                                requiresRemoteSessionProvisioning = false,
+                                isRemoteSessionProvisioningUnknown = false
                             )
                         )
                     }
@@ -298,10 +448,33 @@ internal class AiChatBootstrapCoordinator(
                                     workspaceId = workspaceId,
                                     sessionId = currentChatSessionId
                                 )
-                            )
+                            ) && context.runtimeStateMutable.value.let { state ->
+                                state.conversationBootstrapState != AiConversationBootstrapState.UNAVAILABLE &&
+                                    currentChatSessionId !in state.unavailableSessionIds
+                            }
                     }
                 )
                 if (didApplyBootstrap.not()) {
+                    context.runtimeStateMutable.update { state ->
+                        if (state.conversationBootstrapState != AiConversationBootstrapState.LOADING ||
+                            currentChatSessionId !in state.unavailableSessionIds ||
+                            !isCurrentBootstrapRequest(accessContext, bootstrapRequestToken, bootstrapJob)
+                        ) {
+                            return@update state
+                        }
+                        if (preBootstrapState.conversationBootstrapState == AiConversationBootstrapState.READY) {
+                            state.copy(conversationBootstrapState = AiConversationBootstrapState.READY)
+                        } else {
+                            state.copy(
+                                conversationBootstrapState = AiConversationBootstrapState.FAILED,
+                                conversationBootstrapErrorPresentation = makeAiBootstrapErrorPresentation(
+                                    error = IllegalStateException("AI chat was archived while its conversation was loading."),
+                                    configuration = context.currentServerConfiguration(),
+                                    textProvider = context.textProvider
+                                )
+                            )
+                        }
+                    }
                     return@launch
                 }
                 context.lastBootstrapFailureRetryable = false
@@ -350,6 +523,16 @@ internal class AiChatBootstrapCoordinator(
                         expectedContext = accessContext,
                         stage = "failure"
                     )
+                    return@launch
+                }
+
+                if (context.runtimeStateMutable.value.conversationBootstrapState == AiConversationBootstrapState.UNAVAILABLE) {
+                    return@launch
+                }
+                if (preBootstrapState.isHistorySelection && error is AiChatRemoteException &&
+                    isAiChatSessionUnavailableRemoteError(error = error)
+                ) {
+                    context.markSelectedSessionUnavailable()
                     return@launch
                 }
 
@@ -420,13 +603,14 @@ internal class AiChatBootstrapCoordinator(
                 // Once the switch landed, the pre-bootstrap state is an older chat; restoring it would move back.
                 val didSwitchChat = switchTargetSessionId != null && currentSessionId == switchTargetSessionId
                 val shouldPreserveConversationState = didSwitchChat.not()
-                    && (preBootstrapState.importRequest != null || shouldPreserveConversationStateOnBootstrapFailure(
-                        error = error,
-                        forceReloadState = forceReloadState,
-                        preBootstrapState = preBootstrapState,
-                        workspaceId = workspaceId,
-                        persistedState = persistedState
-                    ))
+                    && (preBootstrapState.isHistorySelection || preBootstrapState.importRequest != null ||
+                        shouldPreserveConversationStateOnBootstrapFailure(
+                            error = error,
+                            forceReloadState = forceReloadState,
+                            preBootstrapState = preBootstrapState,
+                            workspaceId = workspaceId,
+                            persistedState = persistedState
+                        ))
                 val failureSessionId = failedProvisionalSessionId
                     ?: currentSessionId
                     ?: persistedState.chatSessionId
@@ -479,7 +663,9 @@ internal class AiChatBootstrapCoordinator(
                         persistedState = state.persistedState.copy(
                             messages = emptyList(),
                             chatSessionId = failureSessionId,
-                            requiresRemoteSessionProvisioning = requiresRemoteSessionProvisioning
+                            requiresRemoteSessionProvisioning = requiresRemoteSessionProvisioning,
+                            isRemoteSessionProvisioningUnknown = failedProvisionalSessionId == null &&
+                                !didProvisionFailureSession && state.persistedState.isRemoteSessionProvisioningUnknown
                         ),
                         conversationScopeId = null,
                         hasOlder = false,
@@ -687,12 +873,21 @@ internal class AiChatBootstrapCoordinator(
     }
 
     suspend fun applyActiveBootstrap(response: AiChatBootstrapResponse, expectedSessionId: String) {
+        val origin = context.runtimeStateMutable.value
+        val caller = currentCoroutineContext()
         applyBootstrap(
             response = response,
             expectedSessionId = expectedSessionId,
-            preserveLocalComposerState = false,
+            preserveLocalComposerState = origin.persistedState.chatSessionId == expectedSessionId,
             draftMove = null,
-            canApplyBootstrap = { true }
+            canApplyBootstrap = {
+                caller.ensureActive()
+                val state = context.runtimeStateMutable.value
+                state.loadedAccessKey == origin.loadedAccessKey &&
+                    expectedSessionId !in state.unavailableSessionIds &&
+                    (state.persistedState.chatSessionId == origin.persistedState.chatSessionId ||
+                        state.persistedState.chatSessionId == expectedSessionId)
+            }
         )
     }
 
@@ -712,9 +907,10 @@ internal class AiChatBootstrapCoordinator(
             expectedSessionId = expectedSessionId,
             response = response
         )
+        val activeRun = response.activeRun
         val previousState = context.runtimeStateMutable.value
         val recoveredActiveRunHadToolCalls = snapshotRunHasToolCalls(
-            activeRun = response.activeRun,
+            activeRun = activeRun,
             messages = response.conversation.messages
         )
         val shouldPersistPendingToolRunPostSync =
@@ -730,13 +926,14 @@ internal class AiChatBootstrapCoordinator(
         val draftState = if (preserveLocalComposerState) {
             null
         } else {
-            context.aiChatRepository.loadDraftState(
-                workspaceId = workspaceId,
-                sessionId = resolvedSessionId
-            )
+            context.loadDraftState(workspaceId = workspaceId, sessionId = resolvedSessionId)
         }
         if (canApplyBootstrap().not()) {
             return false
+        }
+        if (context.runtimeStateMutable.value.persistedState.chatSessionId != resolvedSessionId) {
+            context.activeOlderMessagesJob?.cancel()
+            context.activeOlderMessagesJob = null
         }
         var didApplyBootstrap: Boolean = false
         var didMoveDraft: Boolean = false
@@ -763,18 +960,23 @@ internal class AiChatBootstrapCoordinator(
                 sourceStateToPreserve = state
             }
             val composerDraft = movedDraft ?: draftState?.forSession(workspaceId = workspaceId, sessionId = resolvedSessionId)
+            val updatedWindow = state.withRecentMessages(sessionId = resolvedSessionId, conversation = response.conversation)
             updateComposerSuggestions(
-                state = state.copy(
-                    persistedState = state.persistedState.copy(
-                        messages = response.conversation.messages,
+                state = updatedWindow.copy(
+                    persistedState = updatedWindow.persistedState.copy(
                         chatSessionId = resolvedSessionId,
+                        requiresRemoteSessionProvisioning = false,
+                        isRemoteSessionProvisioningUnknown = false,
                         lastKnownChatConfig = response.chatConfig,
                         pendingToolRunPostSync = shouldPersistPendingToolRunPostSync
                     ),
                     conversationScopeId = resolvedConversationScopeId,
-                    hasOlder = response.conversation.hasOlder,
-                    oldestCursor = response.conversation.oldestCursor,
-                    activeRun = response.activeRun,
+                    unlistedRunSessionIds = if (activeRun != null && response.conversation.messages.isEmpty()) {
+                        state.unlistedRunSessionIds + resolvedSessionId
+                    } else {
+                        state.unlistedRunSessionIds
+                    },
+                    activeRun = activeRun,
                     runHadToolCalls = state.runHadToolCalls || recoveredActiveRunHadToolCalls,
                     isLiveAttached = false,
                     draftMessage = if (preserveLocalComposerState) {
@@ -792,10 +994,12 @@ internal class AiChatBootstrapCoordinator(
                     } else {
                         composerDraft?.importRequest
                     },
-                    composerPhase = if (response.activeRun != null) {
-                        AiComposerPhase.RUNNING
-                    } else {
-                        AiComposerPhase.IDLE
+                    composerPhase = when {
+                        activeRun == null -> AiComposerPhase.IDLE
+                        state.activeRun?.runId == activeRun.runId &&
+                            state.composerPhase == AiComposerPhase.STOPPING &&
+                            context.activeStopJob == null -> AiComposerPhase.STOPPING
+                        else -> AiComposerPhase.RUNNING
                     },
                     dictationState = if (preserveLocalComposerState) {
                         state.dictationState
@@ -823,7 +1027,7 @@ internal class AiChatBootstrapCoordinator(
             )
         }
         sourceStateToPreserve?.let(context::persistDraft)
-        if (response.activeRun == null && shouldPersistPendingToolRunPostSync) {
+        if (activeRun == null && shouldPersistPendingToolRunPostSync) {
             context.triggerToolRunPostSyncIfNeeded(reason = "bootstrap_terminal")
         }
         if (canApplyBootstrap().not()) {

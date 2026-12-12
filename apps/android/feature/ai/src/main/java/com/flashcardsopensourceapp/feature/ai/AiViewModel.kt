@@ -17,6 +17,7 @@ import com.flashcardsopensourceapp.data.local.model.cloud.canUseLocalPremiumFeat
 import com.flashcardsopensourceapp.data.local.model.sync.SyncStatus
 import com.flashcardsopensourceapp.data.local.model.cloud.makeOfficialCloudServiceConfiguration
 import com.flashcardsopensourceapp.data.local.repository.AiChatRepository
+import com.flashcardsopensourceapp.data.local.review.RecentTagBadgeStore
 import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncEventRepository
 import com.flashcardsopensourceapp.data.local.repository.CloudAccountRepository
 import com.flashcardsopensourceapp.data.local.repository.SyncRepository
@@ -47,6 +48,7 @@ class AiViewModel(
     private val aiChatRepository: AiChatRepository,
     private val syncRepository: SyncRepository,
     private val autoSyncEventRepository: AutoSyncEventRepository,
+    recentTagBadges: RecentTagBadgeStore,
     workspaceRepository: WorkspaceRepository,
     cloudAccountRepository: CloudAccountRepository,
     appVersion: String,
@@ -124,6 +126,7 @@ class AiViewModel(
         scope = viewModelScope,
         aiChatRepository = aiChatRepository,
         autoSyncEventRepository = autoSyncEventRepository,
+        recentTagBadges = recentTagBadges,
         appVersion = appVersion,
         versionCode = versionCode,
         textProvider = textProvider,
@@ -185,6 +188,9 @@ class AiViewModel(
     )
 
     init {
+        viewModelScope.launch {
+            chatRuntime.observeGuestSignInRecovery()
+        }
         viewModelScope.launch {
             accessContextFlow.collect { accessContext ->
                 chatRuntime.updateAccessContext(accessContext = accessContext)
@@ -259,6 +265,30 @@ class AiViewModel(
             mediaType = mediaType,
             audioBytes = audioBytes
         )
+    }
+
+    fun selectHistorySession(workspaceId: String, sessionId: String, isKnownRemote: Boolean): Boolean =
+        chatRuntime.selectHistorySession(workspaceId = workspaceId, sessionId = sessionId, isKnownRemote = isKnownRemote)
+
+    suspend fun listDraftSessions(workspaceId: String): Map<String, String?> =
+        chatRuntime.listDraftSessions(workspaceId = workspaceId)
+
+    fun loadOlderMessages() {
+        chatRuntime.loadOlderMessages()
+    }
+
+    fun acknowledgeListedHistorySessions(workspaceId: String, sessionIds: Set<String>) {
+        chatRuntime.acknowledgeListedHistorySessions(workspaceId = workspaceId, sessionIds = sessionIds)
+    }
+
+    suspend fun archiveHistorySession(workspaceId: String, sessionId: String) =
+        chatRuntime.archiveHistorySession(workspaceId = workspaceId, sessionId = sessionId)
+
+    fun isSelectedChatUnavailable(workspaceId: String, sessionId: String): Boolean =
+        chatRuntime.isSelectedChatUnavailable(workspaceId = workspaceId, sessionId = sessionId)
+
+    fun recoverUnavailableDraft() {
+        chatRuntime.recoverUnavailableDraft()
     }
 
     fun clearConversation() {
@@ -340,6 +370,7 @@ fun createAiViewModelFactory(
     aiChatRepository: AiChatRepository,
     syncRepository: SyncRepository,
     autoSyncEventRepository: AutoSyncEventRepository,
+    recentTagBadges: RecentTagBadgeStore,
     workspaceRepository: WorkspaceRepository,
     cloudAccountRepository: CloudAccountRepository,
     appVersion: String,
@@ -354,6 +385,7 @@ fun createAiViewModelFactory(
                 aiChatRepository = aiChatRepository,
                 syncRepository = syncRepository,
                 autoSyncEventRepository = autoSyncEventRepository,
+                recentTagBadges = recentTagBadges,
                 workspaceRepository = workspaceRepository,
                 cloudAccountRepository = cloudAccountRepository,
                 appVersion = appVersion,

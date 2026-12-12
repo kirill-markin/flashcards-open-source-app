@@ -166,7 +166,7 @@ async function run(h) {
   assert.equal(verified.status, 200, verified.text);
   const key = verified.json.data.apiKey;
 
-  step("MCP lists card_images with upload and generate");
+  step("MCP lists upload_media and the card_images generation actions");
   const init = await mcp(key, "initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "card-images-acceptance", version: "1" } });
   assert.equal(init.status, 200, init.text);
   const listed = await mcp(key, "tools/list", {});
@@ -174,7 +174,9 @@ async function run(h) {
   const cardImagesTool = listed.json.result.tools.find((entry) => entry.name === "card_images");
   assert.ok(cardImagesTool, "card_images is listed");
   const actions = cardImagesTool.inputSchema?.properties?.action?.enum ?? [];
-  for (const action of ["upload", "attach", "list", "remove", "generate", "status"]) assert.ok(actions.includes(action), `action ${action}`);
+  assert.ok(listed.json.result.tools.some((entry) => entry.name === "upload_media"), "upload_media is listed");
+  assert.ok(!actions.includes("upload"), "card_images has no duplicate upload");
+  for (const action of ["attach", "list", "remove", "generate", "status"]) assert.ok(actions.includes(action), `action ${action}`);
   const workspaces = await call(key, "list_workspaces", {});
   const workspaceId = uuid((workspaces.workspaces ?? [])[0]?.workspaceId, "workspace");
 
@@ -183,9 +185,16 @@ async function run(h) {
   const front = `SYNTHETIC card images ${nonce}: what does this fixture card test?`;
   const cardId = uuid(insertedCardId(await call(key, "sql_execute", { workspaceId, sql: syntheticCardInsertSql(front) }), workspaceId), "card id");
 
-  step("upload a tiny synthetic PNG inline; it is stored as a normalized object in RustFS");
+  step("upload a synthetic PNG via upload_media and verify the normalized object in RustFS");
   const png = syntheticPng(`upload-${nonce}`);
-  const uploaded = await call(key, "card_images", { action: "upload", workspaceId, imageBase64: png.toString("base64") });
+  const { sessionId, upload } = await call(key, "upload_media", {
+    workspaceId,
+    begin: { mimeType: "image/png", sizeBytes: png.length, sha256: sha256(png) },
+  });
+  assert.equal(new URL(upload.url).origin, `https://media.${h.baseDomain}`, "signed upload stays in the fixture");
+  const put = await request(upload.url, { method: "PUT", headers: upload.headers, raw: png });
+  assert.equal(put.status, 200, put.text);
+  const uploaded = await call(key, "upload_media", { workspaceId, complete: uuid(sessionId, "upload session") });
   const uploadedId = uuid(uploaded.mediaAssetId, `upload result ${JSON.stringify(uploaded)}`);
   assert.equal(uploaded.mimeType, "image/jpeg", "ingestion normalizes to JPEG");
   const uploadedKey = assertStoredObject(uploadedId, "upload");

@@ -13,6 +13,7 @@ import com.flashcardsopensourceapp.feature.ai.AiBootstrapErrorPresentation
 import com.flashcardsopensourceapp.feature.ai.runtime.errors.AiAlertState
 import com.flashcardsopensourceapp.feature.ai.runtime.coordinators.bootstrap.AiChatBootstrapBlockedException
 import com.flashcardsopensourceapp.feature.ai.runtime.coordinators.bootstrap.AiChatBootstrapSessionMismatchException
+import com.flashcardsopensourceapp.feature.ai.runtime.coordinators.bootstrap.isAiChatGuestSignInFailure
 import com.flashcardsopensourceapp.feature.ai.runtime.errors.AiErrorSurface
 import com.flashcardsopensourceapp.feature.ai.runtime.errors.AiUserFacingErrorPresentation
 import com.flashcardsopensourceapp.feature.ai.runtime.errors.aiChatAvailabilityMessage
@@ -91,8 +92,10 @@ internal fun makeAiBootstrapErrorPresentation(
     textProvider: AiTextProvider
 ): AiBootstrapErrorPresentation {
     val remoteError = error as? AiChatRemoteException
+    val requiresAccountStatus = isAiChatGuestSignInFailure(error = error)
     val message = when {
-        error is AiChatBootstrapBlockedException -> textProvider.bootstrapAccountStatusErrorMessage
+        requiresAccountStatus || error is AiChatBootstrapBlockedException ->
+            textProvider.bootstrapAccountStatusErrorMessage
         error is IOException -> textProvider.bootstrapNetworkErrorMessage
         remoteError != null -> remoteErrorPrimaryMessage(
             error = remoteError,
@@ -113,7 +116,8 @@ internal fun makeAiBootstrapErrorPresentation(
             null
         } else {
             errorTechnicalDetails(error = error)
-        }
+        },
+        requiresAccountStatus = requiresAccountStatus
     )
 }
 
@@ -124,7 +128,7 @@ private fun shouldSuppressExpectedAiTechnicalPresentation(
     if (remoteError != null && isExpectedAiChatRemoteUserError(error = remoteError)) {
         return true
     }
-    if (error is AiChatBootstrapBlockedException) {
+    if (error is AiChatBootstrapBlockedException || isAiChatGuestSignInFailure(error = error)) {
         return true
     }
     if (error is IOException) {

@@ -771,6 +771,82 @@ extension CardStore {
         return WorkspaceTagsSummary(tags: tags, totalCards: totalCards)
     }
 
+    #if !os(watchOS)
+    func loadFirstUseTagConfirmations(
+        workspaceId: String,
+        candidates: [String: ConfirmedRecentTagBadgeCandidate]
+    ) throws -> [String: Date] {
+        let cardPlaceholders = candidates.keys.map { _ in "?" }.joined(separator: ", ")
+        let attributedTags = try self.core.query(
+            sql: """
+            SELECT card_tags.card_id, card_tags.tag,
+                CASE WHEN cards.created_at = cards.client_updated_at THEN cards.created_at END
+            FROM card_tags JOIN cards
+                ON cards.workspace_id = card_tags.workspace_id AND cards.card_id = card_tags.card_id
+            WHERE card_tags.workspace_id = ? AND card_tags.card_id IN (\(cardPlaceholders))
+                AND cards.deleted_at IS NULL
+            """,
+            values: [.text(workspaceId)] + candidates.keys.map(SQLiteValue.text)
+        ) { statement in
+            (
+                cardId: DatabaseCore.columnText(statement: statement, index: 0),
+                tag: DatabaseCore.columnText(statement: statement, index: 1),
+                creationSnapshotTimestamp: DatabaseCore.columnOptionalText(statement: statement, index: 2)
+            )
+        }
+        var attributedCardIdsByTagKey: [String: Set<String>] = [:]
+        var firstUseConfirmations: [String: Date] = [:]
+        for tag in attributedTags {
+            let key = normalizeTagKey(tag: tag.tag)
+            guard key.isEmpty == false, let candidate = candidates[tag.cardId] else {
+                continue
+            }
+            let confirmedAt: Date
+            switch candidate.candidate {
+            case .createdCard:
+                // After a newer snapshot, the insert receipt can no longer identify these tags.
+                guard let timestamp = tag.creationSnapshotTimestamp else { continue }
+                guard let createdAt = parseIsoTimestamp(value: timestamp) else {
+                    throw LocalStoreError.database(
+                        "Invalid creation timestamp for chat-inserted card \(tag.cardId): \(timestamp)"
+                    )
+                }
+                confirmedAt = min(candidate.confirmedAt, createdAt)
+            case .addedTagKeys(let keys):
+                guard keys.contains(key) else {
+                    continue
+                }
+                confirmedAt = candidate.confirmedAt
+            }
+            attributedCardIdsByTagKey[key, default: []].insert(tag.cardId)
+            firstUseConfirmations[key] = min(firstUseConfirmations[key] ?? confirmedAt, confirmedAt)
+        }
+
+        // SQLite's NOCASE misses spellings that the app's Unicode normalization treats as equal.
+        guard !firstUseConfirmations.isEmpty else { return [:] }
+        for storedTag in try self.loadStoredTagNames(workspaceId: workspaceId) {
+            let key = normalizeTagKey(tag: storedTag)
+            guard firstUseConfirmations[key] != nil, let attributedCardIds = attributedCardIdsByTagKey[key] else {
+                continue
+            }
+            let attributedPlaceholders = attributedCardIds.map { _ in "?" }.joined(separator: ", ")
+            let otherCard = try self.core.query(
+                sql: """
+                SELECT 1
+                FROM card_tags
+                WHERE workspace_id = ? AND tag = ? AND card_id NOT IN (\(attributedPlaceholders))
+                LIMIT 1
+                """,
+                values: [.text(workspaceId), .text(storedTag)] + attributedCardIds.map(SQLiteValue.text)
+            ) { _ in true }
+            if otherCard.isEmpty == false {
+                firstUseConfirmations[key] = nil
+            }
+        }
+        return firstUseConfirmations
+    }
+    #endif
+
     func loadWorkspaceTagCount(workspaceId: String) throws -> Int {
         let storedTagNames = try self.loadStoredTagNames(workspaceId: workspaceId)
         let tagKeys = storedTagNames.lazy.map(normalizeTagKey).filter { $0.isEmpty == false }

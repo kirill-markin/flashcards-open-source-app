@@ -26,6 +26,7 @@ import com.flashcardsopensourceapp.data.local.model.sync.parseAccountTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
@@ -44,11 +45,15 @@ internal class CloudPendingGuestUpgradeStore(
         return isGuestUpgradePending.map { pending -> pending ?: hasPendingGuestUpgrade() }
     }
 
+    suspend fun awaitPendingGuestUpgradeClear() {
+        isGuestUpgradePending.first { pending -> pending == false }
+    }
+
     fun loadPendingGuestUpgrade(): PendingGuestUpgradeState? = loadCheckpoint() as? PendingGuestUpgradeState
 
     fun loadPreparation(): PendingGuestUpgradePreparation? = loadCheckpoint() as? PendingGuestUpgradePreparation
 
-    private fun loadCheckpoint(): GuestUpgradeCheckpoint? {
+    fun loadCheckpoint(): GuestUpgradeCheckpoint? {
         val rawValue = credentialStore.load().pendingGuestUpgrade ?: return null
         return try {
             decodeGuestUpgradeCheckpoint(rawValue)
@@ -213,7 +218,9 @@ internal data class PendingGuestMergeLink(
     val requiresReauthentication: Boolean
 )
 
-internal sealed interface GuestUpgradeCheckpoint
+internal sealed interface GuestUpgradeCheckpoint {
+    val requiresReauthentication: Boolean
+}
 
 internal data class PreparedGuestUpgradeAccount(val userId: String, val mode: CloudGuestUpgradeMode)
 
@@ -227,7 +234,7 @@ internal data class PendingGuestUpgradePreparation(
     val emailHint: CloudSuccessfulSignInHint?,
     val readyToPrepare: Boolean,
     val account: PreparedGuestUpgradeAccount?,
-    val requiresReauthentication: Boolean
+    override val requiresReauthentication: Boolean
 ) : GuestUpgradeCheckpoint {
     init {
         require(account == null || readyToPrepare)
@@ -247,7 +254,7 @@ internal data class PendingGuestUpgradeState(
     val boundCloudLink: PendingBoundCloudLink?,
     val mergeLink: PendingGuestMergeLink? = null
 ) : GuestUpgradeCheckpoint {
-    val requiresReauthentication: Boolean
+    override val requiresReauthentication: Boolean
         get() = boundCloudLink?.requiresReauthentication == true ||
             mergeLink?.requiresReauthentication == true
 

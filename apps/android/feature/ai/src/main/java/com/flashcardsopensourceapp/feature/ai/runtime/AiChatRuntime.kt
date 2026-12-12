@@ -6,6 +6,8 @@ import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsChatFil
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.feature.ai.input.AiChatDocumentSelectionException
+import com.flashcardsopensourceapp.data.local.ai.remote.AiChatRemoteException
+import com.flashcardsopensourceapp.data.local.ai.remote.isAiChatSessionUnavailableRemoteError
 import com.flashcardsopensourceapp.data.local.model.ai.AiImportTarget
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatAttachment
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatComposerSuggestion
@@ -17,6 +19,7 @@ import com.flashcardsopensourceapp.data.local.model.sync.SyncStatus
 import com.flashcardsopensourceapp.data.local.model.ai.effectiveAiChatServerConfig
 import com.flashcardsopensourceapp.data.local.model.ai.makeAiChatCardAttachment
 import com.flashcardsopensourceapp.data.local.repository.AiChatRepository
+import com.flashcardsopensourceapp.data.local.review.RecentTagBadgeStore
 import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncEventRepository
 import com.flashcardsopensourceapp.feature.ai.AiCardHandoffResult
 import com.flashcardsopensourceapp.feature.ai.AiEntryPrefill
@@ -32,9 +35,11 @@ import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiConversatio
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canApplyAiComposerSuggestion
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canEditAiDraft
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canEditAiDraftText
+import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canLeaveAiChat
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canManageAiDraftAttachments
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canOpenFreshAiCatalogDeckDraft
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.canPrepareAiDraftInComposerPhase
+import com.flashcardsopensourceapp.feature.ai.runtime.conversation.isPausedForGuestSignIn
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.runtimeKey
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.shouldBootstrapConversation
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.shouldPrepareGuestAccess
@@ -63,11 +68,13 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
 
 internal class AiChatRuntime(
     scope: CoroutineScope,
     aiChatRepository: AiChatRepository,
     autoSyncEventRepository: AutoSyncEventRepository,
+    recentTagBadges: RecentTagBadgeStore?,
     appVersion: String,
     versionCode: Int,
     textProvider: AiTextProvider,
@@ -83,6 +90,7 @@ internal class AiChatRuntime(
         scope = scope,
         aiChatRepository = aiChatRepository,
         autoSyncEventRepository = autoSyncEventRepository,
+        recentTagBadges = recentTagBadges,
         appVersion = appVersion,
         versionCode = versionCode,
         textProvider = textProvider,
@@ -162,6 +170,9 @@ internal class AiChatRuntime(
             context = context,
             liveStreamCoordinator = liveStreamCoordinator,
             sessionCoordinator = sessionCoordinator,
+            recoverSelectedConversation = {
+                bootstrapCoordinator.startConversationBootstrap(forceReloadState = true, resumeDiagnostics = null)
+            },
             applyActiveBootstrap = { response, expectedSessionId ->
                 bootstrapCoordinator.applyActiveBootstrap(
                     response = response,
@@ -180,6 +191,10 @@ internal class AiChatRuntime(
 
     val state: StateFlow<AiChatRuntimeState> = context.state
     val aiUsageState: StateFlow<AiUsageStatus?> = context.aiUsageStateMutable.asStateFlow()
+
+    suspend fun observeGuestSignInRecovery() {
+        lifecycleCoordinator.observeGuestSignInRecovery()
+    }
 
     fun updateAccessContext(accessContext: AiAccessContext) {
         val previousAccessContext = context.activeAccessContext
@@ -218,6 +233,7 @@ internal class AiChatRuntime(
         if (canApplyAiComposerSuggestion(state = runtimeStateMutable.value).not()) {
             return
         }
+        val composerFocusRequestVersion = context.nextComposerFocusRequestVersion()
         runtimeStateMutable.update { state ->
             val separator = if (state.draftMessage.isBlank() || state.draftMessage.endsWith(" ")) {
                 ""
@@ -226,6 +242,7 @@ internal class AiChatRuntime(
             }
             state.copy(
                 draftMessage = state.draftMessage + separator + suggestion.text,
+                pendingComposerFocusRequestVersion = composerFocusRequestVersion,
                 activeAlert = null,
                 errorMessage = ""
             )
@@ -379,9 +396,76 @@ internal class AiChatRuntime(
         )
     }
 
-    fun clearConversation() {
+    fun selectHistorySession(workspaceId: String, sessionId: String, isKnownRemote: Boolean): Boolean {
         val currentState = runtimeStateMutable.value
-        if (canClearConversation(state = currentState).not()) {
+        val accessContext = context.activeAccessContext ?: return false
+        if (
+            currentState.workspaceId != workspaceId ||
+            currentState.loadedAccessKey != accessContext.runtimeKey() ||
+            sessionId.isBlank() ||
+            !shouldBootstrapConversation(accessContext = accessContext, hasConsent = hasConsent()) ||
+            !canLeaveAiChat(state = currentState)
+        ) {
+            return false
+        }
+        sessionCoordinator.selectHistorySession(sessionId = sessionId, isKnownRemote = isKnownRemote)
+        bootstrapCoordinator.startConversationBootstrap(forceReloadState = false, resumeDiagnostics = null)
+        return true
+    }
+
+    suspend fun listDraftSessions(workspaceId: String): Map<String, String?> =
+        context.listDraftSessions(workspaceId = workspaceId)
+
+    fun loadOlderMessages() {
+        bootstrapCoordinator.loadOlderMessages()
+    }
+
+    fun acknowledgeListedHistorySessions(workspaceId: String, sessionIds: Set<String>) {
+        val currentAccessKey = context.activeAccessContext?.runtimeKey()
+        runtimeStateMutable.update { state ->
+            if (state.workspaceId == workspaceId && state.loadedAccessKey == currentAccessKey) {
+                state.copy(unlistedRunSessionIds = state.unlistedRunSessionIds - sessionIds)
+            } else {
+                state
+            }
+        }
+    }
+
+    suspend fun archiveHistorySession(workspaceId: String, sessionId: String) {
+        val accessKey = context.activeAccessContext?.runtimeKey()
+        check(accessKey != null && accessKey.workspaceId == workspaceId &&
+            runtimeStateMutable.value.loadedAccessKey == accessKey
+        ) { "AI chat access changed before archiving session $sessionId." }
+        // The archive can finish after the History destination is popped.
+        context.scope.async {
+            try {
+                context.aiChatRepository.archiveChatSession(workspaceId = workspaceId, sessionId = sessionId)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (error !is AiChatRemoteException || !isAiChatSessionUnavailableRemoteError(error = error)) {
+                    return@async Result.failure(error)
+                }
+            }
+            context.recordUnavailableSession(accessKey = accessKey, sessionId = sessionId)
+            Result.success(Unit)
+        }.await().getOrThrow()
+    }
+
+    fun isSelectedChatUnavailable(workspaceId: String, sessionId: String): Boolean {
+        val state = runtimeStateMutable.value
+        return state.workspaceId == workspaceId &&
+            state.loadedAccessKey == context.activeAccessContext?.runtimeKey() &&
+            state.persistedState.chatSessionId == sessionId &&
+            state.conversationBootstrapState == AiConversationBootstrapState.UNAVAILABLE
+    }
+
+    fun recoverUnavailableDraft() {
+        sessionCoordinator.recoverUnavailableDraft()
+    }
+
+    fun clearConversation() {
+        if (canLeaveAiChat(state = runtimeStateMutable.value).not()) {
             return
         }
 
@@ -472,7 +556,7 @@ internal class AiChatRuntime(
             accessContext.cloudState != workspace.cloudState || accessContext.linkedUserId != workspace.linkedUserId ||
             shouldBootstrapConversation(accessContext = accessContext, hasConsent = hasConsent()).not() ||
             state.conversationBootstrapState != AiConversationBootstrapState.READY ||
-            canClearConversation(state = state).not() || state.isImportingAttachment
+            state.composerPhase != AiComposerPhase.IDLE || state.activeRun != null || !canLeaveAiChat(state = state)
         ) {
             return false
         }
@@ -665,7 +749,7 @@ internal class AiChatRuntime(
             return
         }
         val currentState = runtimeStateMutable.value
-        if (currentState.workspaceId == null) {
+        if (currentState.workspaceId == null || currentState.isPausedForGuestSignIn()) {
             return
         }
 
@@ -723,19 +807,21 @@ internal class AiChatRuntime(
      * access-context change cancels the import instead.
      */
     private suspend fun landImportedAttachment(attachment: AiChatAttachment): Boolean {
+        fun canLandAttachment(state: AiChatRuntimeState): Boolean =
+            canManageAiDraftAttachments(state = state) ||
+                state.conversationBootstrapState == AiConversationBootstrapState.UNAVAILABLE
+
         var didLand = false
         while (didLand.not()) {
-            val readyState = runtimeStateMutable.first { state ->
-                canManageAiDraftAttachments(state = state)
-            }
+            val readyState = runtimeStateMutable.first(::canLandAttachment)
             if (
-                canAddPendingAttachment(state = readyState).not()
-                || isAiChatAttachmentStaged(attachment = attachment).not()
+                !effectiveAiChatServerConfig(readyState.persistedState.lastKnownChatConfig).features.attachmentsEnabled ||
+                !isAiChatAttachmentStaged(attachment = attachment)
             ) {
                 return false
             }
             runtimeStateMutable.update { state ->
-                didLand = canManageAiDraftAttachments(state = state)
+                didLand = canLandAttachment(state = state)
                 if (didLand.not()) {
                     return@update state
                 }
@@ -764,19 +850,6 @@ internal class AiChatRuntime(
         return isConversationDirty(state = state)
             || state.activeRun != null
             || state.composerPhase != AiComposerPhase.IDLE
-    }
-
-    private fun canClearConversation(state: AiChatRuntimeState): Boolean {
-        if (state.activeRun != null) {
-            return false
-        }
-        if (state.composerPhase != AiComposerPhase.IDLE) {
-            return false
-        }
-        if (state.dictationState != AiChatDictationState.IDLE) {
-            return false
-        }
-        return true
     }
 
     private fun startFreshConversation(

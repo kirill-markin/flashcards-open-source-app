@@ -110,6 +110,7 @@ function sumFunnelGroups(
 
 export type FirstLaunchFunnelSectionProps = FunnelSectionProps & Readonly<{
   levelOneDetailsLink?: LevelOneMetricDetailsLink;
+  showDropoffHeatmap?: boolean;
 }>;
 
 export function FirstLaunchFunnelSection(props: FirstLaunchFunnelSectionProps): JSX.Element {
@@ -218,6 +219,7 @@ export function FirstLaunchFunnelView(props: FirstLaunchFunnelSectionProps & Rea
             groups={groups}
             countLabel="People"
             dateRange={chartRange.dateRange}
+            dropoffHeatmap={props.showDropoffHeatmap ? { chartTitle: firstLaunchFunnelTitle, singleRangeLabel: null } : undefined}
           />
         </>
       ) : null}

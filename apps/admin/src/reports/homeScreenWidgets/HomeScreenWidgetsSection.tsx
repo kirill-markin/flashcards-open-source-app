@@ -5,7 +5,8 @@ import { ChartGeneratedAt } from "../../charts/ChartGeneratedAt";
 import { ChartLoadingPlaceholder } from "../../charts/ChartLoadingPlaceholder";
 import { ChartNotesKey } from "../../charts/ChartNotesKey";
 import { ChartTooltip, useChartTooltip } from "../../charts/ChartTooltip";
-import { buildInProgressChartNote, placeChartNotes, type PlacedChartNote } from "../../charts/chartNotes";
+import { useChartAnnotationNotes } from "../../chartAnnotations/useChartAnnotations";
+import { buildInProgressChartNote, placeChartNotes } from "../../charts/chartNotes";
 import {
   chartWidth,
   dailyTotalBarColor,
@@ -191,14 +192,18 @@ export function HomeScreenWidgetsSection(
     [readyReport],
   );
   const today = todayUtcCalendarDate(new Date());
-  const inProgressNotes = useMemo(() => chartModel === null ? null : placeChartNotes(
-    [buildInProgressChartNote(today)],
-    chartModel.dates.map((date) => ({ key: date, from: date, to: date })),
-  ), [chartModel, today]);
-  const noNotes: ReadonlyArray<PlacedChartNote> | null = chartModel === null ? null : [];
+  const annotationNotes = useChartAnnotationNotes("home-screen-widgets");
+  const chartNotes = useMemo(() => {
+    if (chartModel === null) return null;
+    const buckets = chartModel.dates.map((date) => ({ key: date, from: date, to: date }));
+    return {
+      activity: placeChartNotes([buildInProgressChartNote(today), ...annotationNotes], buckets),
+      returns: placeChartNotes(annotationNotes, buckets),
+    };
+  }, [chartModel, today, annotationNotes]);
 
   useEffect(() => {
-    if (chartModel === null || inProgressNotes === null) {
+    if (chartModel === null || chartNotes === null) {
       tooltipHandlers.hideTooltip();
       return;
     }
@@ -237,7 +242,7 @@ export function HomeScreenWidgetsSection(
       })),
       values: widgetPlatforms,
       getValueColor: getPlatformColor,
-      notes: inProgressNotes,
+      notes: chartNotes.activity,
       yLabel: "People",
       xLabel: "Date",
       formatTick: formatCompactDateLabel,
@@ -254,7 +259,7 @@ export function HomeScreenWidgetsSection(
       })),
       values: widgetSizes,
       getValueColor: getWidgetSizeColor,
-      notes: inProgressNotes,
+      notes: chartNotes.activity,
       yLabel: "Taps",
       xLabel: "Date",
       formatTick: formatCompactDateLabel,
@@ -272,13 +277,13 @@ export function HomeScreenWidgetsSection(
       inProgressKey: null,
       yLabel: `${widgetReturnWindowDays}-day return`,
       xLabel: "App open date",
-      notes: [],
+      notes: chartNotes.returns,
       formatTick: formatCompactDateLabel,
       getLabel: (date) => buildMetricsLabel(formatTitle(date), describeReturnDay(date)),
       getTooltipHtml: (date) => buildMetricsTooltipHtml(formatTitle(date), describeReturnDay(date)),
       tooltipHandlers,
     });
-  }, [chartModel, inProgressNotes, today, tooltipHandlers]);
+  }, [chartModel, chartNotes, today, tooltipHandlers]);
 
   return (
     <section className="dashboard-section">
@@ -342,7 +347,7 @@ export function HomeScreenWidgetsSection(
               <ChartLoadingPlaceholder viewBoxWidth={chartWidth} viewBoxHeight={stackedChartHeight} label="Loading…" />
             ) : <svg ref={peopleChartRef} />}
           </div>
-          <ChartNotesKey notes={inProgressNotes} />
+          <ChartNotesKey notes={chartNotes?.activity ?? null} />
         </div>
 
         <div className="chart-shell">
@@ -362,7 +367,7 @@ export function HomeScreenWidgetsSection(
               <ChartLoadingPlaceholder viewBoxWidth={chartWidth} viewBoxHeight={stackedChartHeight} label="Loading…" />
             ) : <svg ref={tapsChartRef} />}
           </div>
-          <ChartNotesKey notes={inProgressNotes} />
+          <ChartNotesKey notes={chartNotes?.activity ?? null} />
         </div>
 
         <div className="chart-shell">
@@ -382,7 +387,7 @@ export function HomeScreenWidgetsSection(
               <ChartLoadingPlaceholder viewBoxWidth={chartWidth} viewBoxHeight={stackedChartHeight} label="Loading…" />
             ) : <svg ref={returnChartRef} />}
           </div>
-          <ChartNotesKey notes={noNotes} />
+          <ChartNotesKey notes={chartNotes?.returns ?? null} />
         </div>
 
         <div className="chart-shell">

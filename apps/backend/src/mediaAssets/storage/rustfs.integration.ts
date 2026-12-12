@@ -5,6 +5,8 @@
  * RUSTFS_IT_ENDPOINT=<private origin> RUSTFS_IT_PUBLIC_ENDPOINT=<second origin to the same store>
  * RUSTFS_IT_ACCESS_KEY_ID=... RUSTFS_IT_SECRET_ACCESS_KEY=<at least 32 bytes>
  * node --test --import tsx src/mediaAssets/storage/rustfs.integration.ts
+ * Set DATABASE_URL (backend_app) and TEST_DATABASE_ADMIN_URL for signed image sessions
+ * against a disposable migrated Postgres database.
  */
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
@@ -24,13 +26,23 @@ import {
   S3Client,
   UploadPartCommand,
 } from "@aws-sdk/client-s3";
+import sharp from "sharp";
+import { createStandaloneDirectImageIngestionRequestTiming } from "../../server/mediaRequests/directImageIngestionRequestTiming";
 import { HttpError } from "../../shared/errors";
+import { withPostgresIntegrationFixture } from "../../testSupport/postgresIntegration";
 import {
   createChatFileUploadPutUrl,
   getChatFileObjectBytes,
   headChatFileObjectSize,
   putChatFileObject,
 } from "../../chatFiles/storage";
+import {
+  abortImageUploadSession,
+  beginImageUploadSession,
+  completeImageUploadSession,
+  type ImageUploadSessionScope,
+} from "../imageUploadSessions";
+import { createDirectImageIngestionRequestDeadline } from "../ingestion";
 import { buildMediaBlobStorageKey, buildMediaUploadStagingStorageKey } from "../storageKeys";
 import {
   createMediaAssetsS3Client,
@@ -228,6 +240,137 @@ test("presigned direct upload is verified by full read, and its proof still bind
 
   const loaded = await loadMediaAssetObjectBytes({ ...input, maxByteSize: 1_000_000 });
   assert.equal(loaded.sha256, input.sha256);
+});
+
+test("signed image sessions verify staging and commit exactly one replayable asset", {
+  skip: process.env.DATABASE_URL === undefined && process.env.TEST_DATABASE_ADMIN_URL === undefined,
+  timeout: 30_000,
+}, async () => {
+  await withPostgresIntegrationFixture(async (fixture) => {
+    const scope = {
+      userId: fixture.userId,
+      workspaceId: fixture.workspaceId,
+      connectionId: randomUUID(),
+    };
+    const png = await sharp({ create: { width: 3, height: 3, channels: 3, background: "#2c7da0" } }).png().toBuffer();
+    const withDeadline = async <Result>(
+      run: (deadline: ReturnType<typeof createDirectImageIngestionRequestDeadline>) => Promise<Result>,
+    ): Promise<Result> => {
+      const deadline = createDirectImageIngestionRequestDeadline(createStandaloneDirectImageIngestionRequestTiming(Date.now()));
+      try {
+        return await run(deadline);
+      } finally {
+        deadline.dispose();
+      }
+    };
+    const begin = (mimeType: string, bytes: Buffer) => withDeadline((requestDeadline) => beginImageUploadSession({
+      ...scope, mimeType, sizeBytes: bytes.byteLength, sha256: sha256Hex(bytes),
+      lastModifiedByReplicaId: fixture.replicaId, requestDeadline, observationScope: testObservationScope,
+    }));
+    const complete = (sessionId: string, actor: ImageUploadSessionScope) =>
+      withDeadline((requestDeadline) => completeImageUploadSession({
+        ...actor, sessionId, requestDeadline, observationScope: testObservationScope,
+      }));
+    const abort = (sessionId: string, actor: ImageUploadSessionScope) =>
+      withDeadline((requestDeadline) => abortImageUploadSession({ ...actor, sessionId, requestDeadline }));
+    const hasCode = (code: string) => (error: unknown) => error instanceof HttpError && error.code === code;
+    const put = async (target: Awaited<ReturnType<typeof begin>>, bytes: Buffer, headers: Readonly<Record<string, string>>) => {
+      const response = await fetch(target.upload.url, { method: target.upload.method, headers, body: bytes });
+      return { status: response.status, text: await response.text() };
+    };
+    const keyOf = (target: Awaited<ReturnType<typeof begin>>) =>
+      decodeURIComponent(new URL(target.upload.url).pathname).slice(bucketName.length + 2);
+
+    const target = await begin("image/png", png);
+    assert.match(keyOf(target), /^media\/uploads\/workspaces\//);
+    assert.equal(new URL(target.upload.url).origin, new URL(publicEndpoint).origin);
+    await assert.rejects(complete(target.sessionId, scope), hasCode("IMAGE_UPLOAD_SESSION_PUT_REQUIRED"));
+    const differentConnection = { ...scope, connectionId: randomUUID() };
+    await assert.rejects(complete(target.sessionId, differentConnection), hasCode("IMAGE_UPLOAD_SESSION_NOT_FOUND"));
+    await assert.rejects(abort(target.sessionId, differentConnection), hasCode("IMAGE_UPLOAD_SESSION_NOT_FOUND"));
+    await withPostgresIntegrationFixture(async (other) => {
+      await fixture.ownerPool.query(
+        "INSERT INTO org.workspace_memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner'), ($3, $4, 'owner')",
+        [other.workspaceId, scope.userId, scope.workspaceId, other.userId],
+      );
+      await assert.rejects(complete(target.sessionId, { ...scope, workspaceId: other.workspaceId }),
+        hasCode("IMAGE_UPLOAD_SESSION_NOT_FOUND"));
+      await assert.rejects(abort(target.sessionId, { ...scope, userId: other.userId }),
+        hasCode("IMAGE_UPLOAD_SESSION_NOT_FOUND"));
+    });
+
+    const tooLong = Buffer.concat([png, Buffer.from([0])]);
+    const wrongLengthPut = await put(target, tooLong, { ...target.upload.headers, "content-length": String(tooLong.length) });
+    assert.equal(wrongLengthPut.status, 403, wrongLengthPut.text);
+    const validPut = await put(target, png, target.upload.headers);
+    assert.equal(validPut.status, 200, validPut.text);
+    const repeatPut = await put(target, png, target.upload.headers);
+    assert.equal(repeatPut.status, 412, repeatPut.text);
+    const receipt = await complete(target.sessionId, scope);
+    assert.equal(receipt.mimeType, "image/jpeg");
+    await raw.send(new DeleteObjectCommand({ Bucket: bucketName, Key: keyOf(target) }));
+    assert.deepEqual(await complete(target.sessionId, scope), receipt);
+    await assert.rejects(abort(target.sessionId, scope), hasCode("IMAGE_UPLOAD_SESSION_COMPLETED"));
+
+    const wrongBytesTarget = await begin("image/png", png);
+    const wrongBytes = Buffer.from(png);
+    wrongBytes[0] ^= 1;
+    const wrongBytesPut = await put(wrongBytesTarget, wrongBytes, wrongBytesTarget.upload.headers);
+    assert.equal(wrongBytesPut.status, 400, wrongBytesPut.text);
+    await raw.send(new PutObjectCommand({
+      Bucket: bucketName, Key: keyOf(wrongBytesTarget), Body: wrongBytes, ContentType: "image/png",
+    }));
+    await assert.rejects(complete(wrongBytesTarget.sessionId, scope), hasCode("MEDIA_ASSET_OBJECT_BYTES_MISMATCH"));
+
+    const wrongFormatTarget = await begin("image/webp", png);
+    const wrongFormatPut = await put(wrongFormatTarget, png, wrongFormatTarget.upload.headers);
+    assert.equal(wrongFormatPut.status, 200, wrongFormatPut.text);
+    await assert.rejects(complete(wrongFormatTarget.sessionId, scope), hasCode("MEDIA_ASSET_IMAGE_FORMAT_MISMATCH"));
+
+    const aborted = await begin("image/png", png);
+    assert.deepEqual(await abort(aborted.sessionId, scope), { sessionId: aborted.sessionId, status: "aborted" });
+    assert.deepEqual(await abort(aborted.sessionId, scope), { sessionId: aborted.sessionId, status: "aborted" });
+    const latePut = await put(aborted, png, aborted.upload.headers);
+    assert.equal(latePut.status, 200, latePut.text);
+    await assert.rejects(complete(aborted.sessionId, scope), hasCode("IMAGE_UPLOAD_SESSION_ABORTED"));
+
+    const racing = await begin("image/png", png);
+    const racingPut = await put(racing, png, racing.upload.headers);
+    assert.equal(racingPut.status, 200, racingPut.text);
+    interceptOnce(getMediaAssetsS3Client(), "GetObjectCommand", async () => {
+      await abort(racing.sessionId, scope);
+    });
+    await assert.rejects(complete(racing.sessionId, scope), hasCode("IMAGE_UPLOAD_SESSION_ABORTED"));
+
+    const assets = await fixture.ownerPool.query<{ media_asset_id: string; storage_key: string }>(
+      `SELECT assets.media_asset_id, blobs.storage_key
+       FROM content.media_assets AS assets
+       JOIN content.media_blobs AS blobs USING (media_blob_id)
+       WHERE assets.workspace_id = $1`,
+      [scope.workspaceId],
+    );
+    assert.equal(assets.rowCount, 1);
+    assert.equal(assets.rows[0]?.media_asset_id, receipt.mediaAssetId);
+    const stored = await raw.send(new GetObjectCommand({ Bucket: bucketName, Key: assets.rows[0]?.storage_key }));
+    assert.equal(stored.ContentType, receipt.mimeType);
+    assert.equal(stored.ContentLength, receipt.sizeBytes);
+    await stored.Body?.transformToByteArray();
+
+    for (const format of ["jpeg", "webp"] as const) {
+      const source = await sharp(png).toFormat(format).toBuffer();
+      const otherFormat = await begin(`image/${format}`, source);
+      const otherPut = await put(otherFormat, source, otherFormat.upload.headers);
+      assert.equal(otherPut.status, 200, otherPut.text);
+      assert.equal((await complete(otherFormat.sessionId, scope)).mimeType, "image/jpeg");
+    }
+
+    await fixture.ownerPool.query(
+      "DELETE FROM org.workspace_memberships WHERE workspace_id = $1 AND user_id = $2",
+      [scope.workspaceId, scope.userId],
+    );
+    await assert.rejects(complete(target.sessionId, scope), hasCode("WORKSPACE_ACCESS_DENIED"));
+    await assert.rejects(abort(target.sessionId, scope), hasCode("WORKSPACE_ACCESS_DENIED"));
+  });
 });
 
 test("full-object verification is tied to the observed ETag entity", async () => {

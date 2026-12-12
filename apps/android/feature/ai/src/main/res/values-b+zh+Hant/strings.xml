@@ -196,6 +196,10 @@
     <string name="ai_entry_prefill_create_catalog_deck">請幫我建立一副關於「%1$s」的學習卡牌組。</string>
     <string name="ai_catalog_deck_prompt_queued">目前的對話準備好後，就會開啟牌組提示。</string>
     <string name="ai_history_content_description">紀錄</string>
+    <string name="ai_load_older_messages">載入較早的訊息</string>
+    <string name="ai_history_draft">草稿</string>
+    <string name="ai_recover_draft_in_new_chat">在新對話中復原草稿</string>
+    <string name="ai_draft_recovery_failed">無法移動草稿，請再試一次。</string>
     <string name="ai_history_title">對話紀錄</string>
     <string name="ai_history_back_content_description">返回</string>
     <string name="ai_history_search_placeholder">搜尋對話</string>
@@ -215,8 +219,5 @@
     <string name="ai_history_archive_error">無法封存這個對話。請再試一次。</string>
     <string name="ai_history_archive_active_run_error">請先停止目前的回覆，再封存這個對話。</string>
     <string name="ai_history_unavailable">此對話已無法開啟。</string>
-    <string name="ai_history_read_only_notice">唯讀：舊對話無法繼續傳送訊息。</string>
-    <string name="ai_history_reader_loading">正在載入對話…</string>
-    <string name="ai_history_reader_load_error">無法載入此對話。</string>
     <string name="ai_view_premium">查看 Premium</string>
 </resources>

@@ -23,6 +23,7 @@ import com.flashcardsopensourceapp.data.local.model.cards.cardMaintenanceRevisio
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
 import com.flashcardsopensourceapp.data.local.model.media.rewriteManagedMediaAssetReferences
 import com.flashcardsopensourceapp.data.local.model.sync.SyncAction
+import com.flashcardsopensourceapp.data.local.model.sync.CloudAccountSnapshot
 import com.flashcardsopensourceapp.data.local.model.sync.SyncEntityType
 import com.flashcardsopensourceapp.data.local.model.scheduling.encodeSchedulerStepListJson
 import com.flashcardsopensourceapp.data.local.model.scheduling.makeDefaultWorkspaceSchedulerSettings
@@ -30,6 +31,8 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.loa
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.LocalProgressCacheStore
 import com.flashcardsopensourceapp.data.local.review.ReviewPreferencesStore
 import java.util.UUID
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 private const val cloudMigrationLogTag: String = "FlashcardsCloudMigration"
@@ -49,6 +52,13 @@ private data class WorkspaceForkSnapshot(
     val mediaTransfers: List<MediaTransferQueueEntity>,
     val outboxEntries: List<OutboxEntryEntity>,
     val schedulerSettings: WorkspaceSchedulerSettingsEntity?
+)
+
+private data class LinkedWorkspaceShellMigration(
+    val workspace: WorkspaceEntity,
+    val previousWorkspaceId: String?,
+    val migrationKind: String,
+    val reviewHistoryChange: ReviewHistoryChangedEvent?
 )
 
 internal class WorkspaceIdentityLocalStore(
@@ -130,16 +140,34 @@ internal class WorkspaceIdentityLocalStore(
         }
     }
 
-    /**
-     * Linked-workspace switching must not publish a new active workspace id
-     * until Android has verified that the local shell really points at that
-     * workspace. This method is the single local migration entrypoint and
-     * returns the actual resulting local workspace row after the migration.
-     */
     suspend fun migrateLocalShellToLinkedWorkspace(
         workspace: CloudWorkspaceSummary,
         remoteWorkspaceIsEmpty: Boolean
     ): WorkspaceEntity {
+        val migration = database.withTransaction {
+            migrateLocalShellToLinkedWorkspaceInTransaction(workspace, remoteWorkspaceIsEmpty)
+        }
+        publishLinkedWorkspaceShellMigration(migration, remoteWorkspaceIsEmpty)
+        return migration.workspace
+    }
+
+    suspend fun commitLinkedWorkspaceSwitch(
+        accountSnapshot: CloudAccountSnapshot,
+        workspace: CloudWorkspaceSummary,
+        remoteWorkspaceIsEmpty: Boolean
+    ) {
+        withContext(NonCancellable) {
+            val migration = preferencesStore.commitLinkedWorkspaceSelection(accountSnapshot, workspace.workspaceId) {
+                migrateLocalShellToLinkedWorkspaceInTransaction(workspace, remoteWorkspaceIsEmpty)
+            }
+            publishLinkedWorkspaceShellMigration(migration, remoteWorkspaceIsEmpty)
+        }
+    }
+
+    private suspend fun migrateLocalShellToLinkedWorkspaceInTransaction(
+        workspace: CloudWorkspaceSummary,
+        remoteWorkspaceIsEmpty: Boolean
+    ): LinkedWorkspaceShellMigration {
         val currentWorkspaceId = currentWorkspaceIdOrNull()
         val reusesCurrentWorkspace = currentWorkspaceId == workspace.workspaceId
         val didDeleteReviewHistory = reusesCurrentWorkspace.not() &&
@@ -159,49 +187,49 @@ internal class WorkspaceIdentityLocalStore(
             remoteWorkspaceIsEmpty = remoteWorkspaceIsEmpty,
             migrationKind = migrationKind
         )
-        database.withTransaction {
-            if (reusesCurrentWorkspace) {
-                refreshCurrentWorkspaceShellInTransaction(workspace = workspace)
-            } else if (remoteWorkspaceIsEmpty) {
-                val sourceWorkspaceId = requireNotNull(currentWorkspaceId) {
-                    "Workspace is required before linking to cloud."
-                }
-                forkWorkspaceIdentityInTransaction(
-                    currentLocalWorkspaceId = sourceWorkspaceId,
-                    sourceWorkspaceId = sourceWorkspaceId,
-                    destinationWorkspace = workspace
-                )
-            } else {
-                replaceLocalShellForNonEmptyRemoteWorkspaceInTransaction(workspace = workspace)
+        if (reusesCurrentWorkspace) {
+            refreshCurrentWorkspaceShellInTransaction(workspace = workspace)
+        } else if (remoteWorkspaceIsEmpty) {
+            val sourceWorkspaceId = requireNotNull(currentWorkspaceId) {
+                "Workspace is required before linking to cloud."
             }
-        }
-        if (didDeleteReviewHistory && currentWorkspaceId != null) {
-            reviewHistoryChangePublisher.publishReviewHistoryChangedEvent(
-                ReviewHistoryChangedEvent(
-                    workspaceIds = setOf(currentWorkspaceId),
-                    latestReviewedAtMillis = null
-                )
+            forkWorkspaceIdentityInTransaction(
+                currentLocalWorkspaceId = sourceWorkspaceId,
+                sourceWorkspaceId = sourceWorkspaceId,
+                destinationWorkspace = workspace
             )
+        } else {
+            replaceLocalShellForNonEmptyRemoteWorkspaceInTransaction(workspace = workspace)
         }
-
         val localWorkspaces = database.workspaceDao().loadWorkspaces()
         check(localWorkspaces.size == 1) {
             "Linked workspace migration must leave exactly one local workspace. " +
                 "Local workspaces=${localWorkspaces.map(WorkspaceEntity::workspaceId)}"
         }
-        val resultingWorkspace = requireNotNull(
-            database.workspaceDao().loadWorkspaceById(workspaceId = workspace.workspaceId)
-        ) {
+        val resultingWorkspace = localWorkspaces.single()
+        check(resultingWorkspace.workspaceId == workspace.workspaceId) {
             "Linked workspace migration did not create the expected local workspace '${workspace.workspaceId}'."
         }
+        val reviewHistoryChange = if (didDeleteReviewHistory && currentWorkspaceId != null) {
+            ReviewHistoryChangedEvent(workspaceIds = setOf(currentWorkspaceId), latestReviewedAtMillis = null)
+        } else {
+            null
+        }
+        return LinkedWorkspaceShellMigration(resultingWorkspace, currentWorkspaceId, migrationKind, reviewHistoryChange)
+    }
+
+    private fun publishLinkedWorkspaceShellMigration(
+        migration: LinkedWorkspaceShellMigration,
+        remoteWorkspaceIsEmpty: Boolean
+    ) {
+        migration.reviewHistoryChange?.let(reviewHistoryChangePublisher::publishReviewHistoryChangedEvent)
         logLinkedWorkspaceMigration(
             outcome = "success",
-            fromWorkspaceId = currentWorkspaceId,
-            toWorkspaceId = workspace.workspaceId,
+            fromWorkspaceId = migration.previousWorkspaceId,
+            toWorkspaceId = migration.workspace.workspaceId,
             remoteWorkspaceIsEmpty = remoteWorkspaceIsEmpty,
-            migrationKind = migrationKind
+            migrationKind = migration.migrationKind
         )
-        return resultingWorkspace
     }
 
     /**
@@ -230,6 +258,19 @@ internal class WorkspaceIdentityLocalStore(
             database.workspaceDao().loadWorkspaceById(workspaceId = workspace.workspaceId)
         ) {
             "Bound guest upgrade did not keep the expected local workspace '${workspace.workspaceId}'."
+        }
+    }
+
+    suspend fun replaceDeletedWorkspaceShellInTransaction(
+        deletedWorkspaceId: String,
+        replacementWorkspace: CloudWorkspaceSummary
+    ): ReviewHistoryChangedEvent? {
+        val hadReviewHistory = database.reviewLogDao().countReviewLogs() > 0
+        replaceLocalShellForNonEmptyRemoteWorkspaceInTransaction(workspace = replacementWorkspace)
+        return if (hadReviewHistory) {
+            ReviewHistoryChangedEvent(workspaceIds = setOf(deletedWorkspaceId), latestReviewedAtMillis = null)
+        } else {
+            null
         }
     }
 

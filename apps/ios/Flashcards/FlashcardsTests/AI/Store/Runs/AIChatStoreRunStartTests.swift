@@ -90,6 +90,14 @@ private final class BlockingAIChatHistoryStore: AIChatHistoryStoring, @unchecked
         self.base.loadDraft(workspaceId: workspaceId, sessionId: sessionId)
     }
 
+    func loadDraftHistory(workspaceId: String?) -> [AIChatDraftHistoryEntry] {
+        self.base.loadDraftHistory(workspaceId: workspaceId)
+    }
+
+    func setDraftHistoryProvisioning(workspaceId: String?, sessionId: String, requiresProvisioning: Bool?) {
+        self.base.setDraftHistoryProvisioning(workspaceId: workspaceId, sessionId: sessionId, requiresProvisioning: requiresProvisioning)
+    }
+
     func loadDraftRestoreSuppression(workspaceId: String?, sessionId: String?) -> Bool {
         self.base.loadDraftRestoreSuppression(workspaceId: workspaceId, sessionId: sessionId)
     }
@@ -388,7 +396,8 @@ final class AIChatStoreRunStartTests: XCTestCase {
                     deduplicated: nil
                 )
             ),
-            conversationId: "conversation-1"
+            conversationId: "conversation-1",
+            tagBadgeContext: nil
         )
         await store.waitForPendingStatePersistence()
 
@@ -481,7 +490,8 @@ final class AIChatStoreRunStartTests: XCTestCase {
                     userText: "Pending draft"
                 )
             ),
-            conversationId: "conversation-1"
+            conversationId: "conversation-1",
+            tagBadgeContext: nil
         )
         await releaseOlderSaveTask.value
 

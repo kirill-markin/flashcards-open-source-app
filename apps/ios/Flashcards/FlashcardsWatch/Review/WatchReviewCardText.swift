@@ -1,9 +1,9 @@
 import Foundation
 
-/// A card side as the watch shows it: plain text, plus whether an image or formula was left out.
 struct WatchReviewCardSideText: Hashable {
     let text: String
     let hasOmittedContent: Bool
+    let isShortPlain: Bool
 }
 
 private struct WatchPlainText {
@@ -30,10 +30,29 @@ func makeWatchReviewCardSideText(markdown: String) -> WatchReviewCardSideText {
     }
 
     let plainText = makeWatchPlainText(markdown: formulaFreeMarkdown)
+    let hasOmittedContent = hasFormula || plainText.hasOmittedImage
     return WatchReviewCardSideText(
         text: plainText.text.trimmingCharacters(in: .whitespacesAndNewlines),
-        hasOmittedContent: hasFormula || plainText.hasOmittedImage
+        hasOmittedContent: hasOmittedContent,
+        isShortPlain: hasOmittedContent == false && isWatchReviewShortPlainText(markdown: markdown)
     )
+}
+
+private func isWatchReviewShortPlainText(markdown: String) -> Bool {
+    // The preview strips Markdown, so check the source's block and inline structure.
+    guard markdown.rangeOfCharacter(from: .newlines) == nil,
+          fitsReviewShortPlainLayout(trimmedText: markdown.trimmingCharacters(in: .whitespacesAndNewlines)),
+          let parsed = try? AttributedString(markdown: markdown),
+          parsed.characters.isEmpty == false else {
+        return false
+    }
+
+    return parsed.runs.allSatisfy { run in
+        run.presentationIntent?.components.map(\.kind) == [.paragraph]
+            && run.inlinePresentationIntent == nil
+            && run.link == nil
+            && run.imageURL == nil
+    }
 }
 
 /// Code fences keep their lines verbatim; other lines lose heading and quote markers and inline formatting.

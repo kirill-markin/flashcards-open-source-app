@@ -1530,6 +1530,7 @@ const csCatalog: TranslationCatalog = {
     targetMissing: "Vybraná karta, balíček nebo štítek už neexistuje.",
   },
   tagsScreen: {
+    newBadge: "Nový",
     counts: {
       total: "{{count}} celkem",
     },
@@ -1637,7 +1638,6 @@ const csCatalog: TranslationCatalog = {
       archiveActiveRunError: "Před archivací tohoto chatu zastavte aktuální odpověď.",
       archiveConfirm: "Archivovat?",
       archiveError: "Chat se nepodařilo archivovat. Zkuste to znovu.",
-      back: "Zpět",
       cancel: "Zrušit",
       close: "Zavřít",
       current: "Aktuální",
@@ -1653,9 +1653,7 @@ const csCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "Vašemu hledání neodpovídají žádné chaty.",
-      readOnlyNotice: "Jen ke čtení: ve starých chatech nelze pokračovat.",
       readerLoadError: "Tento chat se nepodařilo načíst.",
-      readerLoading: "Načítání chatu...",
       rename: "Přejmenovat",
       renameError: "Chat se nepodařilo přejmenovat. Zkuste to znovu.",
       save: "Uložit",

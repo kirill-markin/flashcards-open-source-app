@@ -65,9 +65,11 @@ export {
   putChatFileUpload,
 } from "./api/endpoints/chatFileUploads";
 export {
+  cancelFeedbackPromptClaim,
   loadFeedbackState,
   recordFeedbackPromptEvent,
   submitFeedback,
+  type FeedbackPromptAccount,
 } from "./api/endpoints/feedback";
 export {
   acceptFriendInvitation,
@@ -83,7 +85,9 @@ export {
   loadProgressSummary,
 } from "./api/endpoints/progress";
 export {
+  claimMobileAppPromo,
   loadReviewPlatformSummary,
+  releaseMobileAppPromoClaim,
 } from "./api/endpoints/reviewPlatformSummary";
 export {
   abortMediaAssetUploadSession,

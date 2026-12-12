@@ -420,6 +420,7 @@ fun FlashcardsApp(
                 initialValue = FeedbackPromptUiState(
                     isVisible = false,
                     trigger = CloudFeedbackTrigger.SETTINGS,
+                    automaticPromptEventId = null,
                     message = "",
                     isSubmitting = false,
                     errorMessage = null

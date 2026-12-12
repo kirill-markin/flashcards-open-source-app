@@ -121,6 +121,8 @@ export type ReviewPlatformSummary = Readonly<{
   hasAgentReviewEvent: boolean;
 }>;
 
+export type MobileAppPromoClaim = ReviewPlatformSummary & Readonly<{ claimId: string | null }>;
+
 export type ReviewQueueSnapshot = Readonly<{
   resolvedReviewFilter: ReviewFilter;
   cards: ReadonlyArray<Card>;

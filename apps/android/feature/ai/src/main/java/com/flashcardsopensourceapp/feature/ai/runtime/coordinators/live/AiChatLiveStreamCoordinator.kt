@@ -19,6 +19,7 @@ import com.flashcardsopensourceapp.data.local.model.ai.AiChatToolCallStatus
 import com.flashcardsopensourceapp.feature.ai.runtime.AiChatRuntimeContext
 import com.flashcardsopensourceapp.feature.ai.runtime.aiChatBootstrapPageLimit
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiComposerPhase
+import com.flashcardsopensourceapp.feature.ai.runtime.conversation.AiConversationBootstrapState
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.clearOptimisticAssistantStatusIfNeeded
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.completeAssistantReasoningSummary
 import com.flashcardsopensourceapp.feature.ai.runtime.conversation.finalizeAssistantMessage
@@ -34,6 +35,7 @@ import com.flashcardsopensourceapp.feature.ai.runtime.observability.aiChatFailur
 import com.flashcardsopensourceapp.feature.ai.runtime.observability.makeAiErrorAlert
 import com.flashcardsopensourceapp.feature.ai.runtime.observability.makeAiUserFacingErrorPresentation
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
@@ -121,6 +123,23 @@ internal class AiChatLiveStreamCoordinator(
         )
     }
 
+    fun reattachAfterStopIfNeeded() {
+        val state = context.runtimeStateMutable.value
+        val activeRun = state.activeRun ?: return
+        if (state.isLiveAttached && context.activeLiveJob?.isActive == true) {
+            return
+        }
+        attachLiveStream(
+            workspaceId = state.workspaceId,
+            sessionId = state.persistedState.chatSessionId,
+            runId = activeRun.runId,
+            liveStream = activeRun.live.stream,
+            afterCursor = activeRun.live.cursor,
+            resumeDiagnostics = null,
+            cancellationMessage = "AI live attach restarted after a Stop request."
+        )
+    }
+
     fun detachLiveStream(reason: String) {
         context.activeLiveJob?.cancel(
             cause = CancellationException(reason)
@@ -129,10 +148,16 @@ internal class AiChatLiveStreamCoordinator(
         context.runtimeStateMutable.update { state ->
             state.copy(isLiveAttached = false)
         }
-        context.persistCurrentState()
+        if (context.runtimeStateMutable.value.conversationBootstrapState == AiConversationBootstrapState.READY) {
+            context.persistCurrentState()
+        }
     }
 
     fun finalizeStoppedConversation() {
+        if (!context.runtimeStateMutable.value.isLiveAttached) {
+            context.activeLiveJob?.cancel()
+            context.activeLiveJob = null
+        }
         context.runtimeStateMutable.update { state ->
             state.copy(
                 persistedState = clearOptimisticAssistantStatusIfNeeded(state = state.persistedState),
@@ -141,7 +166,9 @@ internal class AiChatLiveStreamCoordinator(
                 isLiveAttached = false,
                 serverComposerSuggestions = emptyList(),
                 composerPhase = AiComposerPhase.IDLE,
-                repairStatus = null
+                repairStatus = null,
+                activeAlert = null,
+                errorMessage = ""
             )
         }
         context.persistCurrentState()
@@ -174,11 +201,12 @@ internal class AiChatLiveStreamCoordinator(
         resumeDiagnostics: AiChatResumeDiagnostics?,
         cancellationMessage: String
     ) {
-        context.activeLiveJob?.cancel(
-            cause = CancellationException(cancellationMessage)
-        )
-        var liveJob: Job? = null
-        liveJob = context.scope.launch {
+        if (!context.isScreenVisible) {
+            return
+        }
+        val previousLiveJob = context.activeLiveJob
+        lateinit var liveJob: Job
+        liveJob = context.scope.launch(start = CoroutineStart.LAZY) {
             var liveAttachDisposition = AiLiveAttachDisposition.PENDING
             var throttleAttemptCount = 0
             context.runtimeStateMutable.update { state ->
@@ -208,7 +236,8 @@ internal class AiChatLiveStreamCoordinator(
                         ) {
                             reconcileUnexpectedLiveStreamDetach(
                                 workspaceId = workspaceId,
-                                sessionId = sessionId
+                                sessionId = sessionId,
+                                runId = runId
                             )
                         }
                         break
@@ -253,7 +282,8 @@ internal class AiChatLiveStreamCoordinator(
                             if (context.isScreenVisible) {
                                 reconcileUnexpectedLiveStreamDetach(
                                     workspaceId = workspaceId,
-                                    sessionId = sessionId
+                                    sessionId = sessionId,
+                                    runId = runId
                                 )
                             }
                             break
@@ -275,9 +305,7 @@ internal class AiChatLiveStreamCoordinator(
                         )
                         context.runtimeStateMutable.update { state ->
                             state.copy(
-                                activeRun = null,
                                 isLiveAttached = false,
-                                composerPhase = AiComposerPhase.IDLE,
                                 repairStatus = null,
                                 activeAlert = makeAiErrorAlert(
                                     presentation = presentation,
@@ -294,18 +322,32 @@ internal class AiChatLiveStreamCoordinator(
             } finally {
                 if (context.activeLiveJob === liveJob) {
                     context.activeLiveJob = null
-                }
-                context.runtimeStateMutable.update { state ->
-                    if (isLiveAiComposerPhase(composerPhase = state.composerPhase)) {
-                        state
-                    } else {
-                        state.copy(isLiveAttached = false)
+                    context.runtimeStateMutable.update { state ->
+                        val stillStopping = state.workspaceId == workspaceId &&
+                            state.persistedState.chatSessionId == sessionId &&
+                            state.activeRun?.runId == runId &&
+                            state.composerPhase == AiComposerPhase.STOPPING
+                        if (stillStopping && context.activeStopJob == null) {
+                            state.copy(
+                                isLiveAttached = false,
+                                composerPhase = AiComposerPhase.RUNNING,
+                                activeAlert = state.activeAlert ?: context.textProvider.generalError(
+                                    message = context.textProvider.liveStreamEndedBeforeCompletion
+                                )
+                            )
+                        } else {
+                            state.copy(isLiveAttached = false)
+                        }
                     }
+                    context.persistCurrentState()
                 }
-                context.persistCurrentState()
             }
         }
         context.activeLiveJob = liveJob
+        previousLiveJob?.cancel(
+            cause = CancellationException(cancellationMessage)
+        )
+        liveJob.start()
     }
 
     private fun captureLiveStreamCrashIfNeeded(
@@ -376,6 +418,7 @@ internal class AiChatLiveStreamCoordinator(
             }
 
             is AiChatLiveEvent.AssistantToolCall -> {
+                context.observeTagBadgeToolResult(event = event)
                 context.runtimeStateMutable.update { state ->
                     state.copy(
                         persistedState = setPendingToolRunPostSync(
@@ -517,13 +560,17 @@ internal class AiChatLiveStreamCoordinator(
                         )
                     }
                     context.refreshAiUsage()
-                    context.triggerToolRunPostSyncIfNeeded(reason = "run_terminal_completed")
+                    context.triggerTerminalToolRunPostSyncIfNeeded(
+                        reason = "run_terminal_completed", sessionId = event.metadata.sessionId, runId = event.metadata.runId
+                    )
                 }
 
                 AiChatRunTerminalOutcome.STOPPED -> {
                     finalizeStoppedConversation()
                     context.refreshAiUsage()
-                    context.triggerToolRunPostSyncIfNeeded(reason = "run_terminal_stopped")
+                    context.triggerTerminalToolRunPostSyncIfNeeded(
+                        reason = "run_terminal_stopped", sessionId = event.metadata.sessionId, runId = event.metadata.runId
+                    )
                     return
                 }
 
@@ -551,7 +598,9 @@ internal class AiChatLiveStreamCoordinator(
                         )
                     }
                     context.refreshAiUsage()
-                    context.triggerToolRunPostSyncIfNeeded(reason = "run_terminal_error")
+                    context.triggerTerminalToolRunPostSyncIfNeeded(
+                        reason = "run_terminal_error", sessionId = event.metadata.sessionId, runId = event.metadata.runId
+                    )
                 }
             }
         }
@@ -560,8 +609,13 @@ internal class AiChatLiveStreamCoordinator(
 
     private suspend fun reconcileUnexpectedLiveStreamDetach(
         workspaceId: String?,
-        sessionId: String
+        sessionId: String,
+        runId: String
     ) {
+        context.runtimeStateMutable.update { state -> state.copy(isLiveAttached = false) }
+        if (context.activeStopJob != null || context.runtimeStateMutable.value.activeRun?.runId != runId) {
+            return
+        }
         try {
             val bootstrap = context.aiChatRepository.loadBootstrap(
                 workspaceId = workspaceId,
@@ -573,7 +627,7 @@ internal class AiChatLiveStreamCoordinator(
 
             val latestError = latestAssistantError(messages = bootstrap.conversation.messages)
             val errorMessage = latestError?.text
-            if (latestError != null && errorMessage != null) {
+            if (bootstrap.activeRun == null && latestError != null && errorMessage != null) {
                 context.runtimeStateMutable.update { state ->
                     state.copy(
                         activeRun = null,
@@ -594,9 +648,7 @@ internal class AiChatLiveStreamCoordinator(
             if (bootstrap.activeRun != null) {
                 context.runtimeStateMutable.update { state ->
                     state.copy(
-                        activeRun = null,
                         isLiveAttached = false,
-                        composerPhase = AiComposerPhase.IDLE,
                         repairStatus = null,
                         activeAlert = context.textProvider.generalError(
                             message = context.textProvider.liveStreamEndedBeforeCompletion
@@ -617,9 +669,7 @@ internal class AiChatLiveStreamCoordinator(
             )
             context.runtimeStateMutable.update { state ->
                 state.copy(
-                    activeRun = null,
                     isLiveAttached = false,
-                    composerPhase = AiComposerPhase.IDLE,
                     repairStatus = null,
                     activeAlert = makeAiErrorAlert(
                         presentation = presentation,

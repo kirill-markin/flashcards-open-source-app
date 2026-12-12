@@ -1520,6 +1520,7 @@ const teCatalog: TranslationCatalog = {
     targetMissing: "ఎంచుకున్న కార్డ్, డెక్ లేదా ట్యాగ్ ఇకపై లేదు.",
   },
   tagsScreen: {
+    newBadge: "కొత్తది",
     counts: {
       total: "మొత్తం {{count}}",
     },
@@ -1626,7 +1627,6 @@ const teCatalog: TranslationCatalog = {
       archiveActiveRunError: "ఈ చాట్‌ను ఆర్కైవ్ చేసే ముందు ప్రస్తుత ప్రతిస్పందనను ఆపండి.",
       archiveConfirm: "ఆర్కైవ్ చేయాలా?",
       archiveError: "ఈ చాట్‌ను ఆర్కైవ్ చేయలేకపోయాము. మళ్లీ ప్రయత్నించండి.",
-      back: "వెనక్కి",
       cancel: "రద్దు చేయి",
       close: "మూసివేయి",
       current: "ప్రస్తుతం",
@@ -1641,9 +1641,7 @@ const teCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "మీ శోధనకు సరిపోలే చాట్‌లు లేవు.",
-      readOnlyNotice: "చదవడానికి మాత్రమే: పాత చాట్‌లను కొనసాగించలేరు.",
       readerLoadError: "ఈ చాట్‌ను లోడ్ చేయలేకపోయాము.",
-      readerLoading: "చాట్ లోడ్ అవుతోంది...",
       rename: "పేరు మార్చు",
       renameError: "ఈ చాట్ పేరును మార్చలేకపోయాము. మళ్లీ ప్రయత్నించండి.",
       save: "సేవ్ చేయి",

@@ -1528,6 +1528,7 @@ const msCatalog: TranslationCatalog = {
     targetMissing: "Kad, dek atau tag yang dipilih tidak lagi wujud.",
   },
   tagsScreen: {
+    newBadge: "Baharu",
     counts: {
       total: "{{count}} keseluruhan",
     },
@@ -1634,7 +1635,6 @@ const msCatalog: TranslationCatalog = {
       archiveActiveRunError: "Hentikan balasan semasa sebelum mengarkibkan sembang ini.",
       archiveConfirm: "Arkibkan?",
       archiveError: "Sembang ini tidak dapat diarkibkan. Cuba lagi.",
-      back: "Kembali",
       cancel: "Batal",
       close: "Tutup",
       current: "Semasa",
@@ -1649,9 +1649,7 @@ const msCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "Tiada sembang yang sepadan dengan carian anda.",
-      readOnlyNotice: "Baca sahaja: sembang lama tidak boleh diteruskan.",
       readerLoadError: "Sembang ini tidak dapat dimuatkan.",
-      readerLoading: "Memuatkan sembang...",
       rename: "Namakan semula",
       renameError: "Nama sembang ini tidak dapat ditukar. Cuba lagi.",
       save: "Simpan",

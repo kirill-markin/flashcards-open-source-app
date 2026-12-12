@@ -3,7 +3,6 @@
 // retained Lambda environments also draw from the database.
 //
 // The db.t4g.small instance has 181 connections, with 3 reserved for superusers: 178 usable.
-// Main-pool allocation: (18 + 6 + 16 + 10 + 3 + 2 + 2 + 1 + 1) x 3 = 177, leaving 1 for additional draw.
 // Every budgeted function receives DB_POOL_MAX_CONNECTIONS from here; the backend and auth pool
 // constructors enforce it in apps/backend/src/database/core.ts and apps/auth/src/db.ts.
 //
@@ -39,8 +38,8 @@ export const nativeProofChallengeReservedConcurrency = 2;
 export const nativeProofGateReservedConcurrency = 1;
 export const mcpHandlerReservedConcurrency = 16;
 // SSE holds a container for the whole stream, so concurrency depends on session duration.
-export const chatLiveHandlerReservedConcurrency = 10;
-export const chatRunWorkerHandlerReservedConcurrency = 3;
+export const chatLiveHandlerReservedConcurrency = 8;
+export const chatRunWorkerHandlerReservedConcurrency = 5;
 export const directImageIngestionHandlerReservedConcurrency = 2;
 export const cardAdditionReconciliationReservedConcurrency = 1;
 

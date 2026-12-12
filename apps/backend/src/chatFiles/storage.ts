@@ -1,4 +1,4 @@
-import { Readable } from "node:stream";
+import { addAbortSignal, Readable } from "node:stream";
 import {
   CopyObjectCommand,
   GetObjectCommand,
@@ -47,14 +47,19 @@ export function buildChatFileUploadS3Key(userId: string, uploadId: string): stri
 }
 
 /** The client's default retry policy retries transient S3 failures before this throws. */
-export async function putChatFileObject(s3Key: string, bytes: Buffer, mediaType: string): Promise<void> {
+export async function putChatFileObject(
+  s3Key: string,
+  bytes: Buffer,
+  mediaType: string,
+  abortSignal?: AbortSignal,
+): Promise<void> {
   try {
     await getMediaAssetsS3Client().send(new PutObjectCommand({
       Bucket: getMediaAssetsStorageConfig().bucketName,
       Key: s3Key,
       Body: bytes,
       ContentType: mediaType,
-    }));
+    }), { abortSignal });
   } catch (error) {
     throw new ChatFileStorageError("put", s3Key, error);
   }
@@ -76,12 +81,16 @@ export async function getChatFileObjectBytes(s3Key: string): Promise<Buffer> {
   }
 }
 
-export async function readChatFileObjectInto(s3Key: string, bytes: Buffer): Promise<string> {
+export async function readChatFileObjectInto(
+  s3Key: string,
+  bytes: Buffer,
+  signal: AbortSignal | null,
+): Promise<string> {
   try {
     const response = await getMediaAssetsS3Client().send(new GetObjectCommand({
       Bucket: getMediaAssetsStorageConfig().bucketName,
       Key: s3Key,
-    }));
+    }), signal === null ? undefined : { abortSignal: signal });
     const body = response.Body;
     if (!(body instanceof Readable)) {
       throw new Error("S3 returned no readable body");
@@ -96,6 +105,7 @@ export async function readChatFileObjectInto(s3Key: string, bytes: Buffer): Prom
       throw new Error(`S3 object length changed: expected ${bytes.length}, received ${response.ContentLength}`);
     }
 
+    if (signal !== null) addAbortSignal(signal, body);
     let offset = 0;
     for await (const chunk of body) {
       if (!(chunk instanceof Uint8Array) || chunk.length > bytes.length - offset) {
@@ -107,8 +117,10 @@ export async function readChatFileObjectInto(s3Key: string, bytes: Buffer): Prom
     if (offset !== bytes.length) {
       throw new Error(`S3 object body is incomplete: expected ${bytes.length}, received ${offset}`);
     }
+    signal?.throwIfAborted();
     return eTag;
   } catch (error) {
+    signal?.throwIfAborted();
     throw new ChatFileStorageError("get", s3Key, error);
   }
 }

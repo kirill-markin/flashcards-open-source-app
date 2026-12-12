@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type JSX } from "react";
 import { AdminApiError, fetchAdminSession, type AdminSession } from "./adminApi";
+import { ChartAnnotationsPage } from "./chartAnnotations/ChartAnnotationsPage";
+import { ChartAnnotationsContext, useAdminChartAnnotations } from "./chartAnnotations/useChartAnnotations";
 import { getAdminAppConfig, type AdminAppConfig } from "./config";
 import {
   AdminDashboard,
@@ -490,6 +492,7 @@ export default function App(): JSX.Element {
   }, [handleTerminalAdminError]);
 
   const sessionConfig = appState.status === "ready" ? appState.config : null;
+  const chartAnnotations = useAdminChartAnnotations(sessionConfig, handleTerminalAdminError);
   const filterArea = getAnalyticsFilterArea(route);
   const usesAnalyticsFilters = filterArea !== null;
 
@@ -901,24 +904,40 @@ export default function App(): JSX.Element {
     );
   }
 
+  if (route.kind === "chartAnnotations") {
+    return (
+      <ChartAnnotationsPage
+        config={appState.config}
+        adminEmail={appState.session.email}
+        annotations={chartAnnotations}
+        onNavigate={navigateToPath}
+        onTerminalAdminError={handleTerminalAdminError}
+      />
+    );
+  }
+
   return (
-    <AdminDashboard
-      route={route}
-      onNavigate={navigateToPath}
-      config={appState.config}
-      adminEmail={appState.session.email}
-      reportState={reportState}
-      rangeLookup={rangeLookup}
-      defaultRange={rangeLookup.status === "ready" && filterArea !== null
-        ? buildAnalyticsAreaDefaultDateRange(filterArea, rangeLookup.availableRange)
-        : provisionalSelection?.defaultRange ?? null}
-      filters={filterState}
-      isSelectionSettling={isSelectionSettling}
-      dateRangeError={dateRangeError}
-      onReportRetry={retryReportLoad}
-      onRangeLookupRetry={retryRangeLookup}
-      onFiltersChange={applyFilters}
-      onTerminalAdminError={handleTerminalAdminError}
-    />
+    <ChartAnnotationsContext.Provider value={chartAnnotations.state}>
+      <AdminDashboard
+        route={route}
+        onNavigate={navigateToPath}
+        config={appState.config}
+        adminEmail={appState.session.email}
+        reportState={reportState}
+        rangeLookup={rangeLookup}
+        defaultRange={rangeLookup.status === "ready" && filterArea !== null
+          ? buildAnalyticsAreaDefaultDateRange(filterArea, rangeLookup.availableRange)
+          : provisionalSelection?.defaultRange ?? null}
+        filters={filterState}
+        isSelectionSettling={isSelectionSettling}
+        dateRangeError={dateRangeError}
+        onReportRetry={retryReportLoad}
+        onRangeLookupRetry={retryRangeLookup}
+        chartAnnotationsError={chartAnnotations.state.status === "error" ? chartAnnotations.state.message : null}
+        onChartAnnotationsRetry={chartAnnotations.retry}
+        onFiltersChange={applyFilters}
+        onTerminalAdminError={handleTerminalAdminError}
+      />
+    </ChartAnnotationsContext.Provider>
   );
 }

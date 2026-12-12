@@ -425,17 +425,14 @@ extension LiveSmokeTestCase {
 
     @MainActor
     private func iOS18AIHistoryBackButton() throws -> XCUIElement? {
-        let reader = self.app.collectionViews[LiveSmokeIdentifier.aiHistoryReader].firstMatch
         let historyList = self.app.collectionViews[LiveSmokeIdentifier.aiHistoryList].firstMatch
-        let isReaderVisible = reader.exists && reader.isHittable
         let isListVisible = historyList.exists && historyList.isHittable
-        guard isReaderVisible || isListVisible else {
+        guard isListVisible else {
             return nil
         }
 
         let navigationBars = self.elements(query: self.app.navigationBars).filter(\.isHittable)
         guard self.currentLaunchLocalization == .english,
-              isReaderVisible != isListVisible,
               self.app.alerts.count == 0,
               self.app.sheets.count == 0,
               navigationBars.count == 1 else {
@@ -447,7 +444,7 @@ extension LiveSmokeTestCase {
         }
 
         let navigationBar = navigationBars[0]
-        guard isReaderVisible || navigationBar.identifier == "Chat history" else {
+        guard navigationBar.identifier == "Chat history" else {
             throw LiveSmokeFailure.unexpectedAiConversationState(
                 message: "Expected Chat history navigation bar before returning to AI; found \(navigationBar.identifier).",
                 screen: self.currentScreenSummary(),
@@ -456,7 +453,7 @@ extension LiveSmokeTestCase {
         }
 
         // iOS 18 exposes native Back by its parent title without the BackButton identifier.
-        let parentTitle = isReaderVisible ? "Chat history" : LiveSmokeSelectedTab.ai.localizedTitle(localization: self.currentLaunchLocalization)
+        let parentTitle = LiveSmokeSelectedTab.ai.localizedTitle(localization: self.currentLaunchLocalization)
         let buttons = navigationBar.buttons.matching(NSPredicate(format: "label == %@", parentTitle))
         guard buttons.count <= 1 else {
             throw LiveSmokeFailure.unexpectedAiConversationState(

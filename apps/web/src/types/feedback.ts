@@ -4,13 +4,18 @@ export type FeedbackTrigger = "settings" | "automatic";
 
 export type FeedbackPlatform = "web";
 
-export type FeedbackPromptEventType = "automatic_prompt_shown" | "automatic_prompt_dismissed";
+export type FeedbackPromptEventType =
+  | "automatic_prompt_shown"
+  | "automatic_prompt_dismissed"
+  | "automatic_prompt_claimed"
+  | "automatic_prompt_claim_cancelled";
 
 export type FeedbackState = Readonly<{
   automaticPromptCooldownDays: number;
   lastAutomaticPromptShownAt: string | null;
   lastFeedbackSubmittedAt: string | null;
   nextAutomaticPromptAt: string | null;
+  automaticPromptClaimGranted?: boolean;
 }>;
 
 export type FeedbackStateEnvelope = Readonly<{

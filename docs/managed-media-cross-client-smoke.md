@@ -171,7 +171,8 @@ Use one production account, one test workspace, and one live MCP client.
    Confirm the client gets a job or image ID and status, and that the card shows
    one pending marker while the job runs.
 3. Separately render a simple labeled diagram locally to an accepted raster
-   format and upload and attach it to the same back side as a second image.
+   format, upload it with `upload_media`, and attach the resulting media asset to
+   the same back side.
 4. Sync Web, iOS, macOS, and Android. On each, confirm both images render on
    the back, the gallery layout follows
    [image galleries](review-markdown-rendering.md#image-galleries), alt text is

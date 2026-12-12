@@ -1520,6 +1520,7 @@ const frCatalog: TranslationCatalog = {
     targetMissing: "La carte, le paquet ou l’étiquette sélectionnée n’existe plus.",
   },
   tagsScreen: {
+    newBadge: "Nouvelle",
     counts: {
       total: "{{count}} au total",
     },
@@ -1626,7 +1627,6 @@ const frCatalog: TranslationCatalog = {
       archiveActiveRunError: "Arrêtez la réponse en cours avant d'archiver ce chat.",
       archiveConfirm: "Archiver ?",
       archiveError: "Impossible d'archiver ce chat. Réessayez.",
-      back: "Retour",
       cancel: "Annuler",
       close: "Fermer",
       current: "Actuel",
@@ -1641,9 +1641,7 @@ const frCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "Aucun chat ne correspond à votre recherche.",
-      readOnlyNotice: "Lecture seule : les anciens chats ne peuvent pas être poursuivis.",
       readerLoadError: "Impossible de charger ce chat.",
-      readerLoading: "Chargement du chat...",
       rename: "Renommer",
       renameError: "Impossible de renommer ce chat. Réessayez.",
       save: "Enregistrer",

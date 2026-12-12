@@ -1530,6 +1530,7 @@ const ukCatalog: TranslationCatalog = {
     targetMissing: "Вибраної картки, колоди або тегу більше немає.",
   },
   tagsScreen: {
+    newBadge: "Новий",
     counts: {
       total: "{{count}} усього",
     },
@@ -1637,7 +1638,6 @@ const ukCatalog: TranslationCatalog = {
       archiveActiveRunError: "Зупиніть поточну відповідь, перш ніж архівувати цей чат.",
       archiveConfirm: "Архівувати?",
       archiveError: "Не вдалося архівувати цей чат. Спробуйте ще раз.",
-      back: "Назад",
       cancel: "Скасувати",
       close: "Закрити",
       current: "Поточний",
@@ -1653,9 +1653,7 @@ const ukCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "Немає чатів, що відповідають пошуку.",
-      readOnlyNotice: "Лише читання: старі чати не можна продовжити.",
       readerLoadError: "Не вдалося завантажити цей чат.",
-      readerLoading: "Завантаження чату...",
       rename: "Перейменувати",
       renameError: "Не вдалося перейменувати цей чат. Спробуйте ще раз.",
       save: "Зберегти",

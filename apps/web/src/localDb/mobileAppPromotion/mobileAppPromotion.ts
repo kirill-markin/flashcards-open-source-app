@@ -170,29 +170,6 @@ export async function storeMobileAppPromotionPromptShown(
   return nextState;
 }
 
-export async function clearMobileAppPromotionPromptShownIfCurrent(
-  input: MobileAppPromotionPromptShownInput,
-  throwIfIndexedDbOpenRecoveryFailed: () => void,
-): Promise<MobileAppPromotionState> {
-  validateIsoTimestamp(input.shownAt, "lastPromptShownAt");
-
-  throwIfIndexedDbOpenRecoveryFailed();
-  const currentState = await loadMobileAppPromotionState(input.identityKey);
-  throwIfIndexedDbOpenRecoveryFailed();
-  if (currentState.lastPromptShownAt !== input.shownAt) {
-    return currentState;
-  }
-
-  const nextState: MobileAppPromotionState = {
-    ...currentState,
-    lastPromptShownAt: null,
-  };
-  throwIfIndexedDbOpenRecoveryFailed();
-  await putMobileAppPromotionState(input.identityKey, nextState);
-  throwIfIndexedDbOpenRecoveryFailed();
-  return nextState;
-}
-
 export async function storeKnownMobileReviewEvent(
   input: MobileReviewEventKnownInput,
   throwIfIndexedDbOpenRecoveryFailed: () => void,

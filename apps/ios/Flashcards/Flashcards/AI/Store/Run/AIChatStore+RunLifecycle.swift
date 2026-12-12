@@ -107,6 +107,7 @@ extension AIChatStore {
         }
         var preparedDraft = self.currentComposerDraft()
         let isAIImportRetry = preparedDraft.aiImportRequestId != nil
+        let historySelection = self.selectedHistorySession
         let initialHistoryWorkspaceId = self.historyWorkspaceId()
         if preparedDraft.origin == .aiImport {
             preparedDraft.aiImportRequestId = preparedDraft.aiImportRequestId ?? makeAIChatClientRequestId()
@@ -148,11 +149,11 @@ extension AIChatStore {
                     attachments: draft.pendingAttachments,
                     text: outgoingText
                 )
+                try Task.checkCancellation()
                 if isAIImportRetry {
-                    let response = try await self.chatService.loadBootstrap(
+                    let response = try await self.loadConversationSnapshot(
                         session: session,
                         sessionId: explicitSessionId,
-                        limit: aiChatBootstrapPageLimit,
                         resumeAttemptDiagnostics: nil
                     )
                     try Task.checkCancellation()
@@ -181,14 +182,19 @@ extension AIChatStore {
                 }
                 self.resetRunToolCallTracking()
                 self.transitionToStartingRun()
+                let tagBadgeContext = self.flashcardsStore.recentTagBadgeContext.flatMap { context in
+                    context.scope.workspaceId == session.workspaceId && context.scope.accountId == session.userId
+                        ? context : nil
+                }
                 try await self.runtime.run(
                     session: session,
                     sessionId: explicitSessionId,
                     afterCursor: self.liveCursor,
                     aiImportRequestId: draft.aiImportRequestId,
                     outgoingContent: startRunContent,
+                    historySelection: historySelection,
                     eventHandler: { [weak self] event in
-                        await self?.handleRuntimeEvent(event, conversationId: conversationId)
+                        await self?.handleRuntimeEvent(event, conversationId: conversationId, tagBadgeContext: tagBadgeContext)
                     }
                 )
                 if draft.origin != .aiImport || self.activeConversationId == conversationId {
@@ -409,7 +415,7 @@ extension AIChatStore {
             self.schedulePersistCurrentState()
         }
 
-        if didAcceptRun == false && isAIChatSessionNotCurrentError(error: error) {
+        if didAcceptRun == false && self.selectedHistorySession == nil && isAIChatSessionNotCurrentError(error: error) {
             let staleSessionId = self.chatSessionId
             if draft.origin == .aiImport {
                 // The server checks for the original request before refusing a stale session.
@@ -461,6 +467,9 @@ extension AIChatStore {
             case .invalidResponse(let errorDetails, _, _) = serviceError,
             errorDetails.code == "CHAT_ACTIVE_RUN_IN_PROGRESS"
         {
+            if self.selectedHistorySession != nil {
+                self.reloadConversationFromBootstrap()
+            }
             self.showGeneralError(
                 message: aiSettingsLocalized(
                     "ai.run.error.activeRunInProgress",

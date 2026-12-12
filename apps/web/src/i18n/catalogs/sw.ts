@@ -1520,6 +1520,7 @@ const swCatalog: TranslationCatalog = {
     targetMissing: "Kadi, deki au lebo iliyochaguliwa haipo tena.",
   },
   tagsScreen: {
+    newBadge: "Mpya",
     counts: {
       total: "{{count}} jumla",
     },
@@ -1626,7 +1627,6 @@ const swCatalog: TranslationCatalog = {
       archiveActiveRunError: "Simamisha jibu la sasa kabla ya kuweka gumzo hili kwenye kumbukumbu.",
       archiveConfirm: "Weka kwenye kumbukumbu?",
       archiveError: "Imeshindwa kuweka gumzo hili kwenye kumbukumbu. Jaribu tena.",
-      back: "Rudi",
       cancel: "Ghairi",
       close: "Funga",
       current: "La sasa",
@@ -1641,9 +1641,7 @@ const swCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "Hakuna gumzo linalolingana na utafutaji wako.",
-      readOnlyNotice: "Kusoma tu: magumzo ya zamani hayawezi kuendelezwa.",
       readerLoadError: "Imeshindwa kupakia gumzo hili.",
-      readerLoading: "Inapakia gumzo...",
       rename: "Badilisha jina",
       renameError: "Imeshindwa kubadilisha jina la gumzo hili. Jaribu tena.",
       save: "Hifadhi",

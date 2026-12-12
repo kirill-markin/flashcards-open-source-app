@@ -1519,6 +1519,7 @@ const enCatalog = {
     targetMissing: "The selected card, deck, or tag no longer exists.",
   },
   tagsScreen: {
+    newBadge: "New",
     counts: {
       total: "{{count}} total",
     },
@@ -1625,7 +1626,6 @@ const enCatalog = {
       archiveActiveRunError: "Stop the current response before archiving this chat.",
       archiveConfirm: "Archive?",
       archiveError: "Couldn't archive this chat. Try again.",
-      back: "Back",
       cancel: "Cancel",
       close: "Close",
       current: "Current",
@@ -1640,9 +1640,7 @@ const enCatalog = {
         },
       },
       noSearchResults: "No chats match your search.",
-      readOnlyNotice: "Read-only: old chats can't be continued.",
       readerLoadError: "Couldn't load this chat.",
-      readerLoading: "Loading chat...",
       rename: "Rename",
       renameError: "Couldn't rename this chat. Try again.",
       save: "Save",

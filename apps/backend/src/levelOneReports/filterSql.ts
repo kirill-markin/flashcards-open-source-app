@@ -122,11 +122,12 @@ export function buildAppVersionsNarrowingSql(
   return appVersions.length === 0 ? "" : `AND ${buildInPredicateSql(appVersionSqlExpression, appVersions)}`;
 }
 
+const resolvedCountrySampleEventsSourceSql = "analytics.product_events_resolved AS sample_events";
+
 /**
  * The retained connection samples of one range, as one row per (actor, sampled country, event UI
- * locale). The audience report's country and pair dimensions, the country option list, the country
- * filter below and the per-actor country a funnel groups by all read this one fragment, so a country
- * always means the same evidence.
+ * locale). Audience dimensions, country options and filters, and per-actor placement all use the
+ * same event predicates and endpoint matching.
  *
  * `eventPlatforms` narrows the samples to a platform selection, and `null` is every platform. The
  * filter and the option list both pass `null`, because a person's connection country is not a
@@ -152,6 +153,16 @@ export function buildConnectionCountrySamplesSql(
   dateRange: AnalyticsDateRange,
   eventPlatforms: ReadonlyArray<ReviewEventPlatform> | null,
 ): string {
+  return [
+    buildConnectionCountrySampleJoinSql(dateRange, resolvedCountrySampleEventsSourceSql),
+    buildConnectionCountrySampleEventFiltersSql(dateRange, eventPlatforms),
+  ].join("\n");
+}
+
+function buildConnectionCountrySampleJoinSql(
+  dateRange: AnalyticsDateRange,
+  sampleEventsSourceSql: string,
+): string {
   const rangeStartSql = buildRangeStartSql(dateRange);
   const rangeEndSql = buildRangeEndSql(dateRange);
   const retainedSinceSql = "now() - INTERVAL '90 days'";
@@ -172,18 +183,26 @@ export function buildConnectionCountrySamplesSql(
     `    AND endpoint.sample_time >= ${rangeStartSql}`,
     `    AND endpoint.sample_time < ${rangeEndSql}`,
     ") AS sample_endpoints",
-    "JOIN analytics.product_events_resolved AS sample_events",
+    `JOIN ${sampleEventsSourceSql}`,
     "  ON sample_events.anonymous_id = sample_endpoints.anonymous_id",
     "  AND sample_events.platform = sample_endpoints.platform",
     "  AND sample_events.server_received_at = sample_endpoints.sample_time",
+  ].join("\n");
+}
+
+function buildConnectionCountrySampleEventFiltersSql(
+  dateRange: AnalyticsDateRange,
+  eventPlatforms: ReadonlyArray<ReviewEventPlatform> | null,
+): string {
+  return [
     "WHERE sample_events.origin = 'client'",
     // A sample nobody can be resolved behind names no person to keep or to offer.
     "  AND sample_events.actor_id IS NOT NULL",
     // `origin = 'client'` above is exactly what a credential-free collector row carries, and every
     // reader of this fragment puts a person in a country. See `buildTrustedActorRowsFilterSql`.
     `  AND ${buildTrustedActorRowsFilterSql("sample_events.trust_level")}`,
-    `  AND sample_events.occurred_at >= ${rangeStartSql}`,
-    `  AND sample_events.occurred_at < ${rangeEndSql}`,
+    `  AND sample_events.occurred_at >= ${buildRangeStartSql(dateRange)}`,
+    `  AND sample_events.occurred_at < ${buildRangeEndSql(dateRange)}`,
     ...(eventPlatforms === null ? [] : [
       `  AND ${buildEventPlatformsFilterSql("COALESCE(sample_events.platform, 'unattributed')", eventPlatforms)}`,
     ]),
@@ -251,10 +270,28 @@ export function buildConnectionCountriesActorIdsSqlLines(
  * or `null` places everybody.
  */
 export function buildActorConnectionCountrySql(dateRange: AnalyticsDateRange, actorIdsSql: string | null): string {
+  return buildActorConnectionCountryFromSamplesSql(buildConnectionCountrySamplesSql(dateRange, null), actorIdsSql);
+}
+
+export function buildActorConnectionCountryFromMaterializedEventsSql(dateRange: AnalyticsDateRange): string {
+  // Keep the First Launch country breakdown from repeatedly scanning resolved events for sample endpoints.
+  const samplesSql = [
+    "WITH sample_events AS MATERIALIZED (",
+    "SELECT sample_events.actor_id, sample_events.anonymous_id, sample_events.platform,",
+    "       sample_events.server_received_at, sample_events.ui_locale",
+    `FROM ${resolvedCountrySampleEventsSourceSql}`,
+    buildConnectionCountrySampleEventFiltersSql(dateRange, null),
+    ")",
+    buildConnectionCountrySampleJoinSql(dateRange, "sample_events"),
+  ].join("\n");
+  return buildActorConnectionCountryFromSamplesSql(samplesSql, null);
+}
+
+function buildActorConnectionCountryFromSamplesSql(samplesSql: string, actorIdsSql: string | null): string {
   return [
     "SELECT country_samples.actor_id, MIN(country_samples.country) AS country",
     "FROM (",
-    buildConnectionCountrySamplesSql(dateRange, null),
+    samplesSql,
     ") AS country_samples",
     ...(actorIdsSql === null ? [] : [`WHERE ${buildSubqueryMembershipSql("country_samples.actor_id", [actorIdsSql])}`]),
     "GROUP BY country_samples.actor_id",

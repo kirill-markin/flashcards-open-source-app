@@ -43,6 +43,7 @@ struct AIChatView: View {
     @State var transcriptLayout: AIChatScrollRowLayout = AIChatScrollRowLayout()
     @State var transcriptRestore: AIChatScrollAnchor? = nil
     @State var composerWindowScene: AIChatComposerWindowScene = AIChatComposerWindowScene()
+    @State var followUpTapTargets = AIChatFollowUpTapTargets()
     /// The transcript a chat off screen keeps showing. Every section mounts its own side chat beside the AI tab's, so
     /// without this each one would diff and lay out every streamed token.
     @State var frozenTranscriptMessages: [AIChatMessage]? = nil
@@ -254,7 +255,7 @@ struct AIChatView: View {
             actions.append(MacToolbarAction(
                 identifier: UITestIdentifier.aiNewChatButton, symbol: "square.and.pencil",
                 label: aiSettingsLocalized("ai.newChat", "New"),
-                isEnabled: self.isNewChatDisabled == false && self.chatStore.isChatInteractive,
+                isEnabled: self.isNewChatDisabled == false,
                 perform: { _ in self.startNewChat() }
             ))
         }
@@ -291,6 +292,7 @@ struct AIChatView: View {
                     .background {
                         AIChatOutsideTapObserver(
                             isEnabled: self.isCompanion && self.isPresentationActive && self.isComposerFocused,
+                            followUpTapTargets: self.followUpTapTargets,
                             onDismiss: self.dismissComposerFocus
                         )
                     }
@@ -602,8 +604,6 @@ struct AIChatView: View {
         self.historyButton(usesToolbarIconLabel: false)
     }
 
-    /// History reads past chats without continuing them, so iOS shows a past-time symbol rather than a list of equal
-    /// chats to move between; the Mac keeps its list symbol.
     var historySymbol: String {
         #if targetEnvironment(macCatalyst)
         "list.bullet"
@@ -647,7 +647,7 @@ struct AIChatView: View {
             Label(aiSettingsLocalized("ai.newChat", "New"), systemImage: "square.and.pencil")
         }
         .accessibilityIdentifier(UITestIdentifier.aiNewChatButton)
-        .disabled(self.isNewChatDisabled || self.chatStore.isChatInteractive == false)
+        .disabled(self.isNewChatDisabled)
     }
 
     var consentGate: some View {
@@ -1068,8 +1068,7 @@ struct AIChatView: View {
     func startNewChat() {
         guard self.isPresentationActive,
               self.accessState == .ready,
-              self.isNewChatDisabled == false,
-              self.chatStore.isChatInteractive else {
+              self.isNewChatDisabled == false else {
             return
         }
         self.dismissComposerFocus()

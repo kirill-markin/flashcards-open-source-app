@@ -1520,6 +1520,7 @@ const hiCatalog: TranslationCatalog = {
     targetMissing: "चुना गया कार्ड, डेक या टैग अब मौजूद नहीं है।",
   },
   tagsScreen: {
+    newBadge: "नया",
     counts: {
       total: "{{count}} कुल",
     },
@@ -1626,7 +1627,6 @@ const hiCatalog: TranslationCatalog = {
       archiveActiveRunError: "इस चैट को आर्काइव करने से पहले मौजूदा प्रतिक्रिया रोकें।",
       archiveConfirm: "आर्काइव करें?",
       archiveError: "यह चैट आर्काइव नहीं हो सकी। फिर से कोशिश करें।",
-      back: "वापस",
       cancel: "रद्द करें",
       close: "बंद करें",
       current: "मौजूदा",
@@ -1641,9 +1641,7 @@ const hiCatalog: TranslationCatalog = {
         },
       },
       noSearchResults: "आपकी खोज से कोई चैट मेल नहीं खाती।",
-      readOnlyNotice: "केवल पढ़ें: पुरानी चैट जारी नहीं रखी जा सकतीं।",
       readerLoadError: "यह चैट लोड नहीं हो सकी।",
-      readerLoading: "चैट लोड हो रही है...",
       rename: "नाम बदलें",
       renameError: "इस चैट का नाम नहीं बदला जा सका। फिर से कोशिश करें।",
       save: "सहेजें",

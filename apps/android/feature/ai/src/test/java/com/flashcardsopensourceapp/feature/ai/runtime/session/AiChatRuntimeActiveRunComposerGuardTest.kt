@@ -12,13 +12,14 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AiChatRuntimeActiveRunComposerGuardTest {
     @Test
-    fun acceptedRunningRunAllowsNextDraftPreparationButBlocksSecondSend() = runTest {
+    fun switchingAwayFromActiveRunKeepsItsDraftAndReattachesWithTheExactChatCursor() = runTest {
         val repository = FakeAiChatRepository()
         val liveEvents = MutableSharedFlow<AiChatLiveEvent>()
         repository.nextEnsureSessionId = "session-1"
@@ -61,10 +62,33 @@ class AiChatRuntimeActiveRunComposerGuardTest {
         runtime.addPendingAttachment(attachment = nextAttachment)
         runtime.sendMessage()
         advanceUntilIdle()
-        runtime.removePendingAttachment(attachmentId = nextAttachment.id)
+        assertEquals(1, repository.startRunCalls)
 
-        assertEquals("Next draft", runtime.state.value.draftMessage)
+        runtime.clearConversation()
+        advanceUntilIdle()
+        assertTrue(runtime.state.value.draftMessage.isEmpty())
         assertTrue(runtime.state.value.pendingAttachments.isEmpty())
+        assertFalse(runtime.state.value.isLiveAttached)
+        val newSessionId = repository.createNewSessionRequests.last()
+        assertEquals(newSessionId, runtime.state.value.persistedState.chatSessionId)
+        runtime.updateDraftMessage(draftMessage = "New chat draft")
+
+        repository.bootstrapResponses += makeBootstrapResponse(
+            sessionId = "session-1",
+            activeRun = makeActiveRun(runId = "run-1", cursor = "6")
+        )
+        assertTrue(runtime.selectHistorySession(workspaceId = defaultTestWorkspaceId, sessionId = "session-1", isKnownRemote = true))
+        advanceUntilIdle()
+
+        assertEquals("session-1", repository.loadBootstrapSessionIds.last())
+        assertEquals("6", repository.attachedCursors.last())
+        assertEquals("session-1", runtime.state.value.persistedState.chatSessionId)
+        assertEquals("Next draft", runtime.state.value.draftMessage)
+        assertEquals(listOf(nextAttachment), runtime.state.value.pendingAttachments)
+        assertEquals("New chat draft", repository.draftStates[defaultTestWorkspaceId to newSessionId]?.draftMessage)
+        assertEquals(newSessionId, repository.persistedStates[defaultTestWorkspaceId]?.chatSessionId)
+        assertTrue(repository.stopRunIds.isEmpty())
+        runtime.sendMessage()
         assertEquals(1, repository.startRunCalls)
 
         runtime.onScreenHidden()

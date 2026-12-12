@@ -6,7 +6,7 @@ import { areStringListsEqual } from "../../filters/analyticsFiltersUrl";
 import { DefaultFirstLaunchFunnelSection } from "../firstLaunchFunnel/DefaultFirstLaunchFunnelSection";
 import { FirstLaunchFunnelSection } from "../firstLaunchFunnel/FirstLaunchFunnelSection";
 import { firstLaunchFunnelTitle } from "../firstLaunchFunnel/firstLaunchFunnelTitle";
-import { WhoPaidUsSection } from "../whoPaidUs/WhoPaidUsSection";
+import { WhoPaidUsOverviewSection } from "../whoPaidUs/WhoPaidUsSection";
 import { WhoStudiedSection } from "../whoStudied/WhoStudiedSection";
 import { WhoOpenedTheAppSection } from "../whoOpenedTheApp/WhoOpenedTheAppSection";
 import { WhoSawUsSection } from "../whoSawUs/WhoSawUsSection";
@@ -63,7 +63,7 @@ export function LevelOneMetricsArea(
               levelOneDetailsLink={buildLevelOneMetricDetailsLink("first-launch", search, props.onNavigate)}
             />
           </div>
-          <WhoPaidUsSection
+          <WhoPaidUsOverviewSection
             config={props.config}
             dateRange={selection.dateRange}
             comparisonDateRange={selection.comparisonDateRange}

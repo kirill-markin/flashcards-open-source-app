@@ -26,7 +26,7 @@ import { validateIanaTimeZone } from "../progress/timeZone";
 // The raw browser values on web `app_opened` and `site_page_viewed` are the third, taken knowingly
 // by the owner: `webgl_renderer` is bounded only to printable ASCII and a length, and together they
 // describe one device closely. Account deletion removes them from event_properties on the rows of
-// the account and the guests linked to it (../auth/accountDeletion.ts). A credential-free site row
+// the account and the guests linked to it (./accountDeletion.ts). A credential-free site row
 // carries no account, so it keeps its raw values, the way it keeps its country.
 //
 // schema_version stamps the catalog generation a stored row was accepted under, and it stayed 1

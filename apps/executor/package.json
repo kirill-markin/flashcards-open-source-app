@@ -10,7 +10,7 @@
     "directory": "apps/executor"
   },
   "dependencies": {
-    "apps": "0.0.1-beta.22",
+    "apps": "0.0.1-beta.89",
     "@modelcontextprotocol/sdk": "1.32.2"
   },
   "devDependencies": {

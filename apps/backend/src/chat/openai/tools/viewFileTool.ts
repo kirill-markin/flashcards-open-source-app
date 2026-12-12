@@ -3,7 +3,12 @@ import type OpenAI from "openai";
 import type { z } from "zod";
 import { createChatFileDownloadUrl, getChatFileObjectBytes, listChatSessionFiles } from "../../../chatFiles";
 import { chatSandboxUnavailableReason, isChatSandboxAvailable } from "../../../chatSandbox/availability";
-import { ChatSandboxUnansweredError, invokeChatSandbox } from "../../../chatSandbox/client";
+import {
+  chatSandboxWorkerFinalizationReserveMs,
+  ChatSandboxUnansweredError,
+  ChatSandboxWorkerDeadlineError,
+  invokeChatSandbox,
+} from "../../../chatSandbox/client";
 import { chatSandboxPdfPageResponseSchema, type ChatSandboxPdfPageRequest } from "../../../chatSandbox/contract";
 import { writeCloudWatchRecord } from "../../../observability/cloudWatch";
 import { cutHeadAtCodePoint } from "../../../shared/codePointCuts";
@@ -117,16 +122,22 @@ async function viewPdfPage(
   page: number,
   context: OpenAIToolContext,
 ): Promise<Readonly<{ result: ExecutedChatToolCall; sandboxRequestId: string | null }>> {
-  const invocation = await invokeChatSandbox({
-    prepare: async (): Promise<ChatSandboxPdfPageRequest> => ({
-      operation: "pdf_page",
-      sessionId: context.sessionId,
-      file: { path: file.path, sizeBytes: file.sizeBytes, getUrl: await createChatFileDownloadUrl(file.s3Key) },
-      page,
-    }),
-    // Cutting a page uploads nothing, so a lost answer leaves nothing behind.
-    abandon: () => undefined,
-  }, chatSandboxPdfPageResponseSchema, context.signal, context.generatedImageObservationContext.scope);
+  const invocation = await invokeChatSandbox(
+    {
+      prepare: async (): Promise<ChatSandboxPdfPageRequest> => ({
+        operation: "pdf_page",
+        sessionId: context.sessionId,
+        file: { path: file.path, sizeBytes: file.sizeBytes, getUrl: await createChatFileDownloadUrl(file.s3Key) },
+        page,
+      }),
+      // Cutting a page uploads nothing, so a lost answer leaves nothing behind.
+      abandon: () => undefined,
+    },
+    chatSandboxPdfPageResponseSchema,
+    context.workerDeadlineAtMs - chatSandboxWorkerFinalizationReserveMs,
+    context.signal,
+    context.generatedImageObservationContext.scope,
+  );
   if (invocation.status === "failed") {
     return {
       result: createViewFileFailure(
@@ -278,6 +289,9 @@ export async function executeViewFileToolCall(
       sandboxRequestId: null,
       errorClass: failure instanceof Error ? failure.name : "UnknownError",
     });
+    if (error instanceof ChatSandboxWorkerDeadlineError) {
+      return { ...createViewFileFailure(error.name, error.message), stopReason: "deadline_reached" };
+    }
     throw error;
   }
 

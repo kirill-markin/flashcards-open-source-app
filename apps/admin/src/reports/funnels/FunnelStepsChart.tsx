@@ -3,12 +3,6 @@ import { ChartAreaWithNote } from "../../charts/ChartAreaWithNote";
 import { ChartColorKeyPlaceholder } from "../../charts/ChartLegends";
 import { ChartTooltip, useChartTooltip } from "../../charts/ChartTooltip";
 import { buildFunnelComparisonTint, chartWidth, neutralChartColor } from "../../charts/chartPrimitives";
-import {
-  funnelChartHeight,
-  renderFunnelStepsChart,
-  type FunnelStepBar,
-  type FunnelStepGroupBars,
-} from "../../charts/chartRenderers";
 import type { AnalyticsDateRange } from "../../filters/analyticsFilters";
 import {
   parseFunnelAnchorStepId,
@@ -16,7 +10,14 @@ import {
   writeFunnelAnchorToUrl,
   type FunnelAnchor,
 } from "./funnelAnchorUrl";
+import { FunnelDropoffHeatmap } from "./FunnelDropoffHeatmap";
 import type { FunnelComparedGroup, FunnelGroup } from "./funnelGroupBy";
+import {
+  funnelChartHeight,
+  renderFunnelStepsChart,
+  type FunnelStepBar,
+  type FunnelStepGroupBars,
+} from "./funnelStepsRenderer";
 
 /** A main-path step; its `id` is what the URL stores as the anchor, so a label can change freely. */
 export type FunnelStage<StepId extends string> = Readonly<{
@@ -25,16 +26,22 @@ export type FunnelStage<StepId extends string> = Readonly<{
   count: number;
 }>;
 
+type FunnelComparisonLabels = Readonly<{ a: string; b: string }>;
+
 /**
  * What a grouped chart draws: one coloured series per group, such as the A/B date range comparison,
  * or a date range comparison of groups, each drawn as a pair of bars in its own colour, range A solid
  * and range B a lighter tint of it, named by `rangeLabels` in the key.
  */
 export type FunnelChartGroups<StepId extends string> =
-  | Readonly<{ kind: "groups"; groups: ReadonlyArray<FunnelGroup<StepId>> }>
+  | Readonly<{
+    kind: "groups";
+    groups: ReadonlyArray<FunnelGroup<StepId>>;
+    rangeLabels?: FunnelComparisonLabels;
+  }>
   | Readonly<{
     kind: "range-pairs";
-    rangeLabels: Readonly<{ a: string; b: string }>;
+    rangeLabels: FunnelComparisonLabels;
     groups: ReadonlyArray<FunnelComparedGroup<StepId>>;
   }>;
 
@@ -78,6 +85,7 @@ function FunnelChartMeta(
   props: Readonly<{
     countLabel: string;
     dateRange: AnalyticsDateRange;
+    rangeLabels?: FunnelComparisonLabels;
   }>,
 ): JSX.Element {
   return (
@@ -87,7 +95,9 @@ function FunnelChartMeta(
         <span>Click a step to measure from it</span>
       </div>
       <div className="chart-meta-right">
-        <span>{props.dateRange.from} to {props.dateRange.to}, inclusive</span>
+        {props.rangeLabels === undefined
+          ? <span>{props.dateRange.from} to {props.dateRange.to}, inclusive</span>
+          : <><span>{props.rangeLabels.a}</span><span>{props.rangeLabels.b}</span></>}
       </div>
     </div>
   );
@@ -191,6 +201,7 @@ export function FunnelStepsChart<StepId extends string>(
     /** What one counted row is, plural: the chart heading. */
     countLabel: string;
     dateRange: AnalyticsDateRange;
+    dropoffHeatmap?: Readonly<{ chartTitle: string; singleRangeLabel: string | null }>;
   }>,
 ): JSX.Element {
   const anchorStepId = useSyncExternalStore(
@@ -199,6 +210,7 @@ export function FunnelStepsChart<StepId extends string>(
   );
   const { tooltipState, tooltipHandlers } = useChartTooltip();
   const propsGroups = props.groups;
+  const hasDropoffHeatmap = props.dropoffHeatmap !== undefined;
   // PASSED GROUPS ARE WHAT MAKE THE CHART GROUPED, not how many there are: a passed series is always
   // drawn in its own colour and named in the key, so it can never read as the plain funnel.
   const isGrouped = propsGroups !== undefined;
@@ -216,7 +228,6 @@ export function FunnelStepsChart<StepId extends string>(
       return [{
         key: ungroupedFunnelGroupKey,
         label: props.countLabel,
-        // The single bar takes its accent fill from the stylesheet, so no colour is read off this group.
         color: "var(--accent)",
         pairKey: ungroupedFunnelGroupKey,
         pairedRange: null,
@@ -232,6 +243,7 @@ export function FunnelStepsChart<StepId extends string>(
         pairKey: group.key,
         pairedRange: null,
         steps: buildFunnelStepBars(group.stages, anchorIndex),
+        unavailable: group.unavailable,
       }));
     }
 
@@ -273,17 +285,22 @@ export function FunnelStepsChart<StepId extends string>(
       svgElement,
       groups: groupBars,
       isGrouped,
+      hasDropoffHeatmap,
       countLabel: props.countLabel,
       anchorIndex,
       onSelectStep: selectAnchorStep,
       tooltipHandlers,
     });
-  }, [anchorIndex, groupBars, isGrouped, props.countLabel, selectAnchorStep, tooltipHandlers]);
+  }, [anchorIndex, groupBars, hasDropoffHeatmap, isGrouped, props.countLabel, selectAnchorStep, tooltipHandlers]);
 
   return (
     <section className="chart-column funnel-chart-column">
       <div className="chart-shell">
-        <FunnelChartMeta countLabel={props.countLabel} dateRange={props.dateRange} />
+        <FunnelChartMeta
+          countLabel={props.countLabel}
+          dateRange={props.dateRange}
+          rangeLabels={propsGroups?.kind === "groups" ? propsGroups.rangeLabels : undefined}
+        />
         {/* The same key markup the platform charts use, so a colour key reads the same everywhere. */}
         {propsGroups?.kind === "groups" ? (
           <div className="platform-key funnel-group-key" aria-label="Funnel group color key">
@@ -328,6 +345,14 @@ export function FunnelStepsChart<StepId extends string>(
             </ChartAreaWithNote>
           </div>
         </div>
+        {props.dropoffHeatmap === undefined ? null : (
+          <FunnelDropoffHeatmap
+            {...props.dropoffHeatmap}
+            groups={groupBars}
+            isGrouped={isGrouped}
+            rangeLabels={propsGroups?.kind === "range-pairs" ? propsGroups.rangeLabels : undefined}
+          />
+        )}
       </div>
       <ChartTooltip {...tooltipState} />
     </section>

@@ -12,8 +12,11 @@ import {
   resolveChatModel,
 } from "../client";
 import { prepareChatFileDerivatives, type ChatFileDerivativeIndex } from "../../../chatFiles";
+import { isChatSandboxAvailable } from "../../../chatSandbox/availability";
+import { ChatSandboxWorkerDeadlineError } from "../../../chatSandbox/client";
 import { isDatabaseDeadlineExpiry } from "../../../database";
 import { isContextLengthExceededError } from "../../runtime/providerErrors";
+import type { GuestChatInstructionsAuthorization } from "../../customInstructions";
 import { runOneToolCall } from "../tools/toolExecutor";
 import {
   filterEncryptedHistoryForKey,
@@ -24,11 +27,14 @@ import {
   type StoredOpenAIReplayItem,
 } from "../replayItems";
 import { buildOpenAIChatTools } from "../tools/tools";
+import { createRunWebSearchTool } from "../tools/webSearchTools";
+import { CHAT_WORKER_PRE_TIMEOUT_BUFFER_MS } from "../../runtime/control";
 import { prepareChatFileDerivativesForDeployment } from "./standaloneDerivatives";
 import { resolveChatClientApp, type ChatClientApp } from "../../shared";
 import type { ContentPart } from "../../types";
 import {
   CHAT_PROVIDER_TERMINAL_EVENT_ERROR_NAME,
+  ChatProviderStreamTransportError,
   redactPersonalOpenAIError,
   type ChatProviderIncompleteResponseError,
 } from "../../providerFailure";
@@ -49,10 +55,12 @@ import {
   appendAiUsageEvent,
   toOpenAIResponsesUsageCounters,
 } from "../../../aiUsage";
+import type { OpenAIResponsesUsage } from "../../../aiUsage/openaiUsage";
 import type { EntitlementTier } from "../../../billing/tiers";
 import type { UserOpenAIApiKey } from "../../userOpenAIApiKey";
 import {
   addBackendBreadcrumb,
+  captureBackendWarning,
   createBackendObservationScope,
   type BackendObservationScope,
 } from "../../../observability/sentry";
@@ -115,6 +123,9 @@ export type OpenAILoopCompletion = Readonly<{
   terminationReason: "provider_incomplete";
   error: ChatProviderIncompleteResponseError;
   hasVerifiedWorkspaceWrite: boolean;
+}> | Readonly<{
+  terminationReason: "model_call_failed";
+  error: unknown;
 }>);
 
 export type StartOpenAILoopParams = Readonly<{
@@ -130,7 +141,9 @@ export type StartOpenAILoopParams = Readonly<{
   keyedSandboxSql: boolean;
   /** The workspace's chat custom instructions, read when the run was claimed. */
   customInstructions: string | null;
-  beforeSendingGuestInstructions?: () => Promise<void>;
+  guestInstructionsAuthorization?: GuestChatInstructionsAuthorization;
+  beforeResendingModelCall?: (interruptedResponseIndex: number | null, guestInstructionsSessionId: string | null) => Promise<void>;
+  workerDeadlineAtMs: number;
   generatedImageOperationDeadlineMs: number;
   clientPlatform: ProductAnalyticsClientReportablePlatform | null;
   clientOsName: ProductAnalyticsOsName | null;
@@ -159,15 +172,12 @@ const DEFAULT_OPENAI_LOOP_DEPENDENCIES: OpenAILoopDependencies = {
 };
 
 /**
- * One usage fact per model call the provider answered, which is what the tool loop makes many of: a
- * single turn runs up to `CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS` tool-enabled calls, a summary call, and one
- * more call for every context overflow it retried. A call that threw has no response and therefore no
- * usage to append.
+ * The main model and web search share attribution because they use the same client and run.
  */
 async function recordModelCallUsage(
   params: StartOpenAILoopParams,
   dependencies: OpenAILoopDependencies,
-  modelCall: ModelCallResult,
+  usage: OpenAIResponsesUsage | null | undefined,
 ): Promise<void> {
   await dependencies.appendAiUsageEvent({
     userId: params.userId,
@@ -178,7 +188,7 @@ async function recordModelCallUsage(
     modelId: resolveChatModel(params.modelId),
     requestId: params.requestId,
     tierAtCall: params.tierAtCall,
-    counters: toOpenAIResponsesUsageCounters(modelCall.finalResponse.usage),
+    counters: toOpenAIResponsesUsageCounters(usage),
     imageCount: null,
     imageSize: null,
     imageQuality: null,
@@ -235,6 +245,37 @@ function createStoppedBeforeNextStepCompletion(
   };
 }
 
+function redactModelCallError(error: unknown, key: UserOpenAIApiKey | null): unknown {
+  if (
+    error instanceof OpenAI.OpenAIError
+    || error instanceof SyntaxError
+    || error instanceof ChatProviderStreamTransportError
+    || (error instanceof Error && error.name === CHAT_PROVIDER_TERMINAL_EVENT_ERROR_NAME)
+  ) {
+    return redactPersonalOpenAIError(error, key);
+  }
+  return error;
+}
+
+function finishFailedModelCall(
+  params: StartOpenAILoopParams,
+  failure: ModelCallFailure,
+  continuationItems: ReadonlyArray<StoredOpenAIReplayItem>,
+): OpenAILoopCompletion {
+  const { error, retriedTransport } = failure;
+  if (shouldStopForInterruptedStep(params, error)) {
+    return createStoppedBeforeNextStepCompletion(continuationItems);
+  }
+  if (retriedTransport || error instanceof ChatProviderStreamTransportError) {
+    return {
+      openaiItems: pruneUnpairedToolReplayItems(continuationItems),
+      terminationReason: "model_call_failed",
+      error: redactModelCallError(error, params.userOpenAIApiKey),
+    };
+  }
+  throw error;
+}
+
 function getIncompleteResponseCompletion(
   modelCall: ModelCallResult,
   continuationItems: ReadonlyArray<StoredOpenAIReplayItem>,
@@ -252,10 +293,17 @@ function getIncompleteResponseCompletion(
   };
 }
 
+type ModelCallFailure = Readonly<{
+  error: unknown;
+  retriedTransport: boolean;
+}>;
+
 type ModelCallWithOverflowRetryResult = Readonly<{
   baseInput: ReadonlyArray<OpenAI.Responses.ResponseInputItem>;
   modelCall: ModelCallResult;
-}>;
+}> | ModelCallFailure;
+
+type GetNextResponseIndex = (callIndex: number) => number;
 
 type BuildModelCallRequest = (
   baseInput: ReadonlyArray<OpenAI.Responses.ResponseInputItem>,
@@ -309,27 +357,43 @@ async function runModelCallWithOverflowRetry(
   baseInput: ReadonlyArray<OpenAI.Responses.ResponseInputItem>,
   buildRequest: BuildModelCallRequest,
   callIndex: number,
+  getNextResponseIndex: GetNextResponseIndex,
 ): Promise<ModelCallWithOverflowRetryResult> {
-  try {
+  let retriedTransport = false;
+  const callModel = async (
+    input: ReadonlyArray<OpenAI.Responses.ResponseInputItem>,
+  ): Promise<ModelCallResult> => {
     const modelCall = await runOneModelCallWithPhase({
       client,
       signal: params.signal,
+      shouldStopBeforeNextStep: params.shouldStopBeforeNextStep,
       onExecutionPhaseChanged: params.onExecutionPhaseChanged,
       onEvent,
-      request: buildRequest(baseInput),
+      request: buildRequest(input),
       callIndex,
+      getNextResponseIndex,
       userOpenAIApiKey: params.userOpenAIApiKey,
       observationScope: createChatLoopObservationScope(params),
       aiConsent: { userId: params.userId, eventId: params.aiConsentId ?? null },
-      beforeSendingGuestInstructions: params.beforeSendingGuestInstructions,
+      beforeSendingGuestInstructions: params.guestInstructionsAuthorization?.beforeSend,
+      admitRetry: (attempt, interruptedResponseIndex) => attempt > 1 || retriedTransport
+        ? params.beforeResendingModelCall?.(interruptedResponseIndex, params.guestInstructionsAuthorization?.sessionId ?? null)
+        : undefined,
+      onTransportRetry: () => { retriedTransport = true; },
     });
-    await recordModelCallUsage(params, dependencies, modelCall);
-    return { baseInput, modelCall };
+    await recordModelCallUsage(params, dependencies, modelCall.finalResponse.usage);
+    return modelCall;
+  };
+
+  try {
+    return { baseInput, modelCall: await callModel(baseInput) };
   } catch (error) {
     if (!isContextLengthExceededError(error)) {
-      throw error;
+      return { error, retriedTransport };
     }
+  }
 
+  try {
     const reducedBaseInput = await dependencies.buildChatCompletionInputWithBudget(
       params.localMessages,
       params.turnInput,
@@ -342,20 +406,9 @@ async function runModelCallWithOverflowRetry(
       fileDerivatives,
       REDUCED_HISTORY_REPLAY_TOKEN_BUDGET,
     );
-    const retriedModelCall = await runOneModelCallWithPhase({
-      client,
-      signal: params.signal,
-      onExecutionPhaseChanged: params.onExecutionPhaseChanged,
-      onEvent,
-      request: buildRequest(reducedBaseInput),
-      callIndex,
-      userOpenAIApiKey: params.userOpenAIApiKey,
-      observationScope: createChatLoopObservationScope(params),
-      aiConsent: { userId: params.userId, eventId: params.aiConsentId ?? null },
-      beforeSendingGuestInstructions: params.beforeSendingGuestInstructions,
-    });
-    await recordModelCallUsage(params, dependencies, retriedModelCall);
-    return { baseInput: reducedBaseInput, modelCall: retriedModelCall };
+    return { baseInput: reducedBaseInput, modelCall: await callModel(reducedBaseInput) };
+  } catch (error) {
+    return { error, retriedTransport };
   }
 }
 
@@ -368,10 +421,122 @@ async function runToolLimitSummaryTurn(
   baseInput: ReadonlyArray<OpenAI.Responses.ResponseInputItem>,
   continuationItems: ReadonlyArray<StoredOpenAIReplayItem>,
   hasVerifiedWorkspaceWrite: boolean,
+  getNextResponseIndex: GetNextResponseIndex,
 ): Promise<OpenAILoopCompletion> {
   const summaryCallIndex = CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS + 1;
-  let summaryCall: ModelCallResult;
+  const call = await runModelCallWithOverflowRetry(
+    client,
+    params,
+    onEvent,
+    dependencies,
+    fileDerivatives,
+    baseInput,
+    (input) => buildOpenAIResponsesRequest({
+      ...selectModelCallInputFromLatestCompaction(
+        input,
+        continuationItems,
+        params.generatedImageEligible,
+        params.keyedSandboxSql,
+        resolveRunClientApp(params),
+        params.customInstructions,
+      ),
+      userId: params.userId,
+      sessionId: params.sessionId,
+      modelId: params.modelId,
+      reasoningEffort: params.reasoningEffort,
+      extraInput: [buildToolLimitSummaryInstruction(CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS)],
+      tools: [],
+    }),
+    summaryCallIndex,
+    getNextResponseIndex,
+  );
+  if ("error" in call) {
+    return finishFailedModelCall(params, call, continuationItems);
+  }
+  const summaryCall = call.modelCall;
+  return getIncompleteResponseCompletion(summaryCall, continuationItems, hasVerifiedWorkspaceWrite) ?? {
+    openaiItems: await completeToolLimitSummaryTurn(summaryCall, onEvent, continuationItems),
+    terminationReason: "completed",
+  };
+}
+
+async function runLoopWithDeps(
+  params: StartOpenAILoopParams,
+  eventSink: OpenAILoopEventSink,
+  dependencies: OpenAILoopDependencies,
+): Promise<OpenAILoopCompletion> {
+  // One client for every model call of the run, built from the person's own key when the turn carried one.
+  const client = params.userOpenAIApiKey === null
+    ? dependencies.getOpenAIClient()
+    : dependencies.createUserOpenAIClient(params.userOpenAIApiKey);
+  const toolDeadlineAtMs = params.workerDeadlineAtMs - CHAT_WORKER_PRE_TIMEOUT_BUFFER_MS;
+  const runWebSearchTool = isChatSandboxAvailable() ? createRunWebSearchTool({
+    client,
+    model: resolveChatModel(params.modelId),
+    reasoningEffort: params.reasoningEffort,
+    claim: {
+      userId: params.userId,
+      workspaceId: params.workspaceId,
+      sessionId: params.sessionId,
+      runId: params.runId,
+      claimToken: params.claimToken,
+    },
+    aiConsentId: params.aiConsentId ?? null,
+    beforeSendingGuestInstructions: params.guestInstructionsAuthorization?.beforeSend,
+    deadlineAtMs: toolDeadlineAtMs,
+    signal: params.signal,
+    observationScope: createChatLoopObservationScope(params),
+    userOpenAIApiKey: params.userOpenAIApiKey,
+    recordUsage: (usage) => recordModelCallUsage(params, dependencies, usage),
+  }) : undefined;
+  // The attachment lines of the history name what was derived from each attachment.
+  let fileDerivatives: ChatFileDerivativeIndex;
   try {
+    fileDerivatives = await dependencies.prepareChatFileDerivatives(
+      { userId: params.userId, workspaceId: params.workspaceId },
+      params.sessionId,
+      toolDeadlineAtMs,
+      params.signal ?? null,
+      createChatLoopObservationScope(params),
+    );
+  } catch (error) {
+    if (error instanceof ChatSandboxWorkerDeadlineError) {
+      return createStoppedBeforeNextStepCompletion([]);
+    }
+    throw error;
+  }
+  let baseInput = await dependencies.buildChatCompletionInput(
+    params.localMessages,
+    params.turnInput,
+    params.sessionId,
+    params.timezone,
+    params.generatedImageEligible,
+    params.keyedSandboxSql,
+    resolveRunClientApp(params),
+    params.customInstructions,
+    fileDerivatives,
+  );
+  const continuationItems: Array<StoredOpenAIReplayItem> = [];
+  const tools = buildOpenAIChatTools(params.generatedImageEligible);
+  let generatedImageOperationCount = 0;
+  let hasVerifiedWorkspaceWrite = false;
+
+  // Order retained parts before the next attempt even when the provider restarts its sequence numbers.
+  let lastResponseIndex = -1;
+  const getNextResponseIndex: GetNextResponseIndex = (callIndex) =>
+    Math.max(callIndex - 1, lastResponseIndex + 1);
+  const onEvent: OpenAILoopEventSink = (event) => {
+    if ("responseIndex" in event && event.responseIndex !== undefined) {
+      lastResponseIndex = event.responseIndex;
+    }
+    return eventSink(event);
+  };
+
+  for (let callIndex = 1; callIndex <= CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS; callIndex += 1) {
+    if (shouldStopBeforeNextStep(params)) {
+      return createStoppedBeforeNextStepCompletion(continuationItems);
+    }
+
     const call = await runModelCallWithOverflowRetry(
       client,
       params,
@@ -392,99 +557,17 @@ async function runToolLimitSummaryTurn(
         sessionId: params.sessionId,
         modelId: params.modelId,
         reasoningEffort: params.reasoningEffort,
-        extraInput: [buildToolLimitSummaryInstruction(CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS)],
-        tools: [],
+        extraInput: [],
+        tools,
       }),
-      summaryCallIndex,
+      callIndex,
+      getNextResponseIndex,
     );
-    summaryCall = call.modelCall;
-  } catch (error) {
-    if (shouldStopForInterruptedStep(params, error)) {
-      return createStoppedBeforeNextStepCompletion(continuationItems);
+    if ("error" in call) {
+      return finishFailedModelCall(params, call, continuationItems);
     }
-
-    throw error;
-  }
-
-  return getIncompleteResponseCompletion(summaryCall, continuationItems, hasVerifiedWorkspaceWrite) ?? {
-    openaiItems: await completeToolLimitSummaryTurn(summaryCall, onEvent, continuationItems),
-    terminationReason: "completed",
-  };
-}
-
-async function runLoopWithDeps(
-  params: StartOpenAILoopParams,
-  onEvent: OpenAILoopEventSink,
-  dependencies: OpenAILoopDependencies,
-): Promise<OpenAILoopCompletion> {
-  // One client for every model call of the run, built from the person's own key when the turn carried one.
-  const client = params.userOpenAIApiKey === null
-    ? dependencies.getOpenAIClient()
-    : dependencies.createUserOpenAIClient(params.userOpenAIApiKey);
-  // The attachment lines of the history name what was derived from each attachment.
-  const fileDerivatives = await dependencies.prepareChatFileDerivatives(
-    { userId: params.userId, workspaceId: params.workspaceId },
-    params.sessionId,
-    params.signal ?? null,
-    createChatLoopObservationScope(params),
-  );
-  let baseInput = await dependencies.buildChatCompletionInput(
-    params.localMessages,
-    params.turnInput,
-    params.sessionId,
-    params.timezone,
-    params.generatedImageEligible,
-    params.keyedSandboxSql,
-    resolveRunClientApp(params),
-    params.customInstructions,
-    fileDerivatives,
-  );
-  const continuationItems: Array<StoredOpenAIReplayItem> = [];
-  const tools = buildOpenAIChatTools(params.generatedImageEligible);
-  let generatedImageOperationCount = 0;
-  let hasVerifiedWorkspaceWrite = false;
-
-  for (let callIndex = 1; callIndex <= CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS; callIndex += 1) {
-    if (shouldStopBeforeNextStep(params)) {
-      return createStoppedBeforeNextStepCompletion(continuationItems);
-    }
-
-    let modelCall: ModelCallResult;
-    try {
-      const call = await runModelCallWithOverflowRetry(
-        client,
-        params,
-        onEvent,
-        dependencies,
-        fileDerivatives,
-        baseInput,
-        (input) => buildOpenAIResponsesRequest({
-          ...selectModelCallInputFromLatestCompaction(
-            input,
-            continuationItems,
-            params.generatedImageEligible,
-            params.keyedSandboxSql,
-            resolveRunClientApp(params),
-            params.customInstructions,
-          ),
-          userId: params.userId,
-          sessionId: params.sessionId,
-          modelId: params.modelId,
-          reasoningEffort: params.reasoningEffort,
-          extraInput: [],
-          tools,
-        }),
-        callIndex,
-      );
-      baseInput = call.baseInput;
-      modelCall = call.modelCall;
-    } catch (error) {
-      if (shouldStopForInterruptedStep(params, error)) {
-        return createStoppedBeforeNextStepCompletion(continuationItems);
-      }
-
-      throw error;
-    }
+    baseInput = call.baseInput;
+    const modelCall = call.modelCall;
 
     const incompleteResponse = getIncompleteResponseCompletion(
       modelCall,
@@ -524,6 +607,7 @@ async function runLoopWithDeps(
         functionCalls: modelCall.functionCalls,
         toolStates: modelCall.toolStates,
         generatedImageOperationCount,
+        runWebSearchTool,
         requestId: params.requestId,
         runId: params.runId,
         sessionId: params.sessionId,
@@ -534,6 +618,7 @@ async function runLoopWithDeps(
         userId: params.userId,
         workspaceId: params.workspaceId,
         signal: params.signal,
+        workerDeadlineAtMs: params.workerDeadlineAtMs,
         generatedImageOperationDeadlineMs: params.generatedImageOperationDeadlineMs,
         clientPlatform: params.clientPlatform,
         clientOsName: params.clientOsName,
@@ -568,6 +653,24 @@ async function runLoopWithDeps(
       sliceReplayItemsFromLatestCompaction(continuationItems) ?? continuationItems,
     ) > MAX_WITHIN_RUN_REPLAY_TOKENS;
     if (reachedToolCallLimit || exceededWithinRunReplayBudget) {
+      if (shouldStopBeforeNextStep(params) || params.signal?.aborted === true) {
+        return createStoppedBeforeNextStepCompletion(continuationItems);
+      }
+
+      if (reachedToolCallLimit) {
+        // Sentry's local deduplication uses the message, while the action groups runs in Sentry.
+        captureBackendWarning({
+          action: "chat_worker_tool_enabled_model_call_limit_reached",
+          message: "Chat run reached the tool-enabled model call limit.",
+          scope: createChatLoopObservationScope(params),
+          details: {
+            modelId: resolveChatModel(params.modelId),
+            toolEnabledModelCallLimit: CHAT_RUN_MAX_TOOL_CALL_MODEL_CALLS,
+            userSuppliedKey: params.userOpenAIApiKey !== null,
+          },
+        }, `Chat run ${params.runId} reached the tool-enabled model call limit.`);
+      }
+
       return runToolLimitSummaryTurn(
         params,
         onEvent,
@@ -577,6 +680,7 @@ async function runLoopWithDeps(
         baseInput,
         continuationItems,
         hasVerifiedWorkspaceWrite,
+        getNextResponseIndex,
       );
     }
   }
@@ -596,7 +700,7 @@ export async function startOpenAILoopWithDeps(
   setExecutionPhase(params, "idle");
   const userSuppliedKey = params.userOpenAIApiKey !== null;
   // Opaque history may still contain instructions from an earlier turn.
-  const canReplayEncryptedHistory = params.initiatingAuthIsSignedIn || params.beforeSendingGuestInstructions !== undefined;
+  const canReplayEncryptedHistory = params.initiatingAuthIsSignedIn || params.guestInstructionsAuthorization !== undefined;
   const history = filterEncryptedHistoryForKey(params.localMessages, canReplayEncryptedHistory ? userSuppliedKey : null);
   if (history.droppedReasoningItems > 0 || history.droppedCompactionItems > 0) {
     addBackendBreadcrumb({
@@ -609,21 +713,17 @@ export async function startOpenAILoopWithDeps(
       },
     });
   }
-  const beforeSendingGuestInstructions = params.customInstructions !== null || history.hasEncryptedItems
-    ? params.beforeSendingGuestInstructions
+  const guestInstructionsAuthorization = params.customInstructions !== null || history.hasEncryptedItems
+    ? params.guestInstructionsAuthorization
     : undefined;
   return runLoopWithDeps({
     ...params,
     localMessages: history.messages,
-    beforeSendingGuestInstructions,
+    guestInstructionsAuthorization,
   }, onEvent, dependencies)
     .then((completion) => ({ ...completion, openaiItems: stripViewedContentFromReplayItems(completion.openaiItems) }))
     .catch((error: unknown) => {
-      if (error instanceof OpenAI.OpenAIError || error instanceof SyntaxError
-        || (error instanceof Error && error.name === CHAT_PROVIDER_TERMINAL_EVENT_ERROR_NAME)) {
-        throw redactPersonalOpenAIError(error, params.userOpenAIApiKey);
-      }
-      throw error;
+      throw redactModelCallError(error, params.userOpenAIApiKey);
     })
     .finally(() => {
       setExecutionPhase(params, "idle");

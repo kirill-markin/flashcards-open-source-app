@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, useState, type ReactElement } from "react";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { describe, expect, it } from "vitest";
 import { buildWorkspaceRoute, chatRoute } from "../../../../routes";
 import type { ChatSessionSnapshot, StartChatRunRequestBody } from "../../../../types";
@@ -10,6 +10,7 @@ import {
   createChatFileUploadMock,
   createNewChatSessionMock,
   getChatSnapshotMock,
+  listChatSessionsMock,
   queryChatComposerInput,
   queryChatSendButton,
   readStoredDraftInputText,
@@ -43,6 +44,16 @@ function ImportChatWithSidebar(): ReactElement {
   );
 }
 
+function ImportChatWithReturn(): ReactElement {
+  const navigate = useNavigate();
+  return (
+    <>
+      <button data-testid="start-another-import" type="button" onClick={() => void navigate(importRoute)}>Start another import</button>
+      <ChatPanel mode="fullscreen" />
+    </>
+  );
+}
+
 async function renderImport(sourceId: AiImportSource["id"], destination: ReactElement): Promise<void> {
   await renderChatPanelShell(
     <MemoryRouter initialEntries={[importRoute]}>
@@ -62,12 +73,12 @@ async function click(selector: string): Promise<void> {
 }
 
 describe("ChatPanel AI import handoff", () => {
-  it("waits for history and retries an unchanged pasted import with the same request ID", async () => {
+  it.each(["after visiting History", "directly"] as const)("retries both imports with their original request IDs when starting the second import %s", async (switchMode) => {
     const history = Promise.withResolvers<ChatSessionSnapshot>();
     getChatSnapshotMock.mockReturnValueOnce(history.promise);
     startChatRunMock.mockRejectedValueOnce(new ApiErrorMock(503, "Run start response lost"));
 
-    await renderImport("quizlet", <ChatPanel mode="fullscreen" />);
+    await renderImport("quizlet", <ImportChatWithReturn />);
 
     const textInput = getContainer().querySelector<HTMLTextAreaElement>('[data-testid="workspace-ai-import-text-input"]');
     expect(textInput).not.toBeNull();
@@ -99,15 +110,66 @@ describe("ChatPanel AI import handoff", () => {
     expect(readStoredDraftInputText("workspace-1", targetSessionId)).toBeNull();
     expect(queryChatSendButton(getContainer())?.disabled).toBe(false);
 
+    const draftText = queryChatComposerInput(getContainer())?.value;
+    const timestamp = Date.now();
+    listChatSessionsMock.mockResolvedValue({
+      sessions: [{
+        sessionId: "saved-chat", title: "Saved chat", hasCustomTitle: true, preview: null, messageCount: 1,
+        createdAt: timestamp, lastActivityAt: timestamp,
+      }, {
+        sessionId: targetSessionId, title: "First import", hasCustomTitle: true, preview: null, messageCount: 1,
+        createdAt: timestamp, lastActivityAt: timestamp,
+      }],
+      nextCursor: null,
+    });
+    if (switchMode === "after visiting History") {
+      await click('[data-testid="chat-history-button"]');
+      await click('[data-chat-session-id="saved-chat"] [data-testid="chat-history-open"]');
+      expect(queryChatComposerInput(getContainer())?.value).toBe("");
+      expect(getContainer().textContent).not.toContain("quizlet.txt");
+
+      await click('[data-testid="chat-return-to-default"]');
+      await flushAsync();
+    }
+    expect(startChatRunMock).toHaveBeenCalledTimes(1);
+    expect(queryChatComposerInput(getContainer())?.value).toBe(draftText);
+    expect(getContainer().textContent).toContain("quizlet.txt");
+    expect(queryChatSendButton(getContainer())?.disabled).toBe(false);
+
+    startChatRunMock.mockRejectedValueOnce(new ApiErrorMock(503, "Second run start response lost"));
+    await click('[data-testid="start-another-import"]');
+    const secondInput = getContainer().querySelector<HTMLTextAreaElement>('[data-testid="workspace-ai-import-text-input"]')!;
+    await act(async () => setTextareaValue(secondInput, "adios\tGoodbye"));
+    await click('[data-testid="workspace-ai-import-start"]');
+    await flushAsync();
+    expect(startChatRunMock).toHaveBeenCalledTimes(2);
+    const secondRequest = startChatRunMock.mock.calls[1][0] as StartChatRunRequestBody;
+    expect(secondRequest.sessionId).not.toBe(targetSessionId);
+
+    await click('[data-testid="chat-history-button"]');
+    await click(`[data-chat-session-id="${targetSessionId}"] [data-testid="chat-history-open"]`);
+    expect(startChatRunMock).toHaveBeenCalledTimes(2);
+    expect(queryChatComposerInput(getContainer())?.value).toBe(draftText);
+    expect(getContainer().textContent).toContain("quizlet.txt");
     await click('[data-testid="chat-send-button"]');
     await flushAsync();
 
-    expect(startChatRunMock).toHaveBeenCalledTimes(2);
-    const retryRequest = startChatRunMock.mock.calls[1][0] as StartChatRunRequestBody;
-    expect(retryRequest.sessionId).toBe(targetSessionId);
+    expect(startChatRunMock).toHaveBeenCalledTimes(3);
+    const retryRequest = startChatRunMock.mock.calls[2][0] as StartChatRunRequestBody;
+    expect(retryRequest).toMatchObject({ sessionId: targetSessionId, allowNonCurrentSession: true });
     expect(retryRequest.clientRequestId).toBe(firstRequest.clientRequestId);
     expect(retryRequest.content).toEqual(firstRequest.content);
     expect(queryChatComposerInput(getContainer())?.value).toBe("");
+
+    await click('[data-testid="chat-return-to-default"]');
+    await flushAsync();
+    expect(startChatRunMock).toHaveBeenCalledTimes(3);
+    expect(getContainer().textContent).toContain("quizlet.txt");
+    await click('[data-testid="chat-send-button"]');
+    expect(startChatRunMock).toHaveBeenCalledTimes(4);
+    expect(startChatRunMock.mock.lastCall?.[0]).toMatchObject({
+      sessionId: secondRequest.sessionId, clientRequestId: secondRequest.clientRequestId,
+    });
   });
 
   it("keeps an edited file import for manual send when fullscreen chat opens", async () => {
