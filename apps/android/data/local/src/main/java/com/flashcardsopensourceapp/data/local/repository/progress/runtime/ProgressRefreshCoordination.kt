@@ -11,9 +11,15 @@ internal enum class ProgressRemoteRefreshSyncMode {
     SYNC_BEFORE_REMOTE_LOAD
 }
 
+private data class ProgressGuestSignInDeferral(
+    val scopeKey: String,
+    val syncMode: ProgressRemoteRefreshSyncMode
+)
+
 internal class ProgressRefreshCoordinator {
     private val refreshScopesMutex = Mutex()
     private val refreshingScopeKeys = mutableSetOf<String>()
+    private var guestSignInDeferral: ProgressGuestSignInDeferral? = null
     private val queuedRefreshSyncModes = mutableMapOf<String, ProgressRemoteRefreshSyncMode>()
 
     suspend fun beginRefresh(
@@ -31,6 +37,56 @@ internal class ProgressRefreshCoordinator {
                 second = syncMode
             )
             false
+        }
+    }
+
+    suspend fun deferredGuestSignInSyncMode(scopeKey: String): ProgressRemoteRefreshSyncMode? {
+        return refreshScopesMutex.withLock {
+            guestSignInDeferral?.takeIf { it.scopeKey == scopeKey }?.syncMode
+        }
+    }
+
+    suspend fun persistRemoteRefresh(scopeKey: String, persist: suspend () -> Unit) {
+        refreshScopesMutex.withLock {
+            val deferral = guestSignInDeferral
+            if (deferral?.scopeKey == scopeKey) {
+                // A failed cache write can retry the remote read without repeating sync.
+                guestSignInDeferral = deferral.copy(syncMode = ProgressRemoteRefreshSyncMode.SKIP_SYNC)
+            }
+        }
+        persist()
+        refreshScopesMutex.withLock {
+            if (guestSignInDeferral?.scopeKey == scopeKey) {
+                guestSignInDeferral = null
+            }
+        }
+    }
+
+    suspend fun runRefreshIteration(
+        scopeKey: String,
+        isCurrentScope: () -> Boolean,
+        refreshOrDefer: suspend () -> ProgressRemoteRefreshSyncMode?
+    ): ProgressRemoteRefreshSyncMode? {
+        try {
+            val deferredSyncMode = refreshOrDefer()
+            if (deferredSyncMode != null) {
+                refreshScopesMutex.withLock {
+                    val deferral = guestSignInDeferral
+                    // Guest reads may resume while sync is still paused.
+                    val hasDeferredRemoteRead = deferral?.scopeKey == scopeKey &&
+                        deferral.syncMode == ProgressRemoteRefreshSyncMode.SKIP_SYNC
+                    if (hasDeferredRemoteRead.not() && isCurrentScope()) {
+                        guestSignInDeferral = ProgressGuestSignInDeferral(
+                            scopeKey = scopeKey,
+                            syncMode = deferredSyncMode
+                        )
+                    }
+                }
+            }
+            return completeRefreshIteration(scopeKey)
+        } catch (error: Throwable) {
+            withContext(NonCancellable) { endRefresh(scopeKey) }
+            throw error
         }
     }
 

@@ -33,14 +33,34 @@ internal suspend fun loadActiveGuestSessionOrNull(
     guestSessionStore.loadAnySession(configuration = configuration)
 }
 
+internal sealed interface GuestNetworkSessionLookup {
+    data object PausedForSignIn : GuestNetworkSessionLookup
+    data class Allowed(val session: StoredGuestAiSession?) : GuestNetworkSessionLookup
+}
+
+internal suspend fun loadActiveGuestSessionForNetwork(
+    preferencesStore: CloudPreferencesStore,
+    guestSessionStore: GuestAiSessionStore,
+    configuration: CloudServiceConfiguration
+): GuestNetworkSessionLookup = withContext(Dispatchers.IO) {
+    // The guest credential stays in storage to verify the local source of a bound sign-in.
+    if (preferencesStore.shouldPauseGuestNetwork()) {
+        return@withContext GuestNetworkSessionLookup.PausedForSignIn
+    }
+    GuestNetworkSessionLookup.Allowed(
+        session = loadActiveGuestSessionOrNull(preferencesStore, guestSessionStore, configuration)
+    )
+}
+
 internal suspend fun loadActiveGuestSessionForNetworkOrNull(
     preferencesStore: CloudPreferencesStore,
     guestSessionStore: GuestAiSessionStore,
     configuration: CloudServiceConfiguration
-): StoredGuestAiSession? = withContext(Dispatchers.IO) {
-    // The guest credential stays in storage to verify the local source of a bound sign-in.
-    if (preferencesStore.shouldPauseGuestNetwork()) return@withContext null
-    loadActiveGuestSessionOrNull(preferencesStore, guestSessionStore, configuration)
+): StoredGuestAiSession? {
+    return when (val lookup = loadActiveGuestSessionForNetwork(preferencesStore, guestSessionStore, configuration)) {
+        GuestNetworkSessionLookup.PausedForSignIn -> null
+        is GuestNetworkSessionLookup.Allowed -> lookup.session
+    }
 }
 
 /**
