@@ -220,8 +220,10 @@ kirill-markin/nibomo-plugins, root path, tracked main and connector pairing.
 Follow the [publication settings and source safeguards](release/versioning.md#release-closeout-and-development).
 
 Compare target SHA/version with **Versions** and validation/security results after
-each source change. The webhook handles detection; **Check for new commits** is for
-detection failure/retry. Require applicable scans and [workflow checks](#real-workflow-verification).
+each source change. The webhook handles detection; **Settings → Check this repository**
+is for detection failure/retry. Require applicable scans and [workflow checks](#real-workflow-verification).
+Validation notes about the ignored root plugin.json, unrecognized listing-only
+URL fields and the unloaded root CLAUDE.md are expected.
 Inspect saved settings, **Overview → Auto-publish** reviewer policy and actual
 version status. For a changed payload with a passing scan, complete the offered
 **Publish** / **Publish update** or reviewer request. If disabled, follow the

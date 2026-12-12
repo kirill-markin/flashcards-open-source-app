@@ -129,12 +129,15 @@ and verify applicable new or reused tags, Releases and assets. Follow the
 review, propagation and manual publication follow-up separately from live state.
 
 Keep Anthropic's GitHub push webhook enabled for scans. Before merging to
-tracked `main`, verify **Settings → Publish new versions automatically** is
-off and confirm the applied policy in **Overview → Auto-publish**. Use the
+tracked `main`, read the applied policy in **Overview → Auto-publish**. While a
+reviewer publishes each version, auto-publish does not apply. When it applies,
+a passing version goes live by itself, so treat each merge to tracked `main` as
+a publication. Either way, use the
 [Anthropic procedure](mcp-and-plugins.md#anthropic-connector-and-plugin) to
 request publication for a changed Claude payload during an authorized release.
-Preserve accepted pending requests and their source commits; changing the tracked
-ref can cancel a pending request, so do not use it to bypass review. If
+Preserve accepted pending requests and their source commits until a newer
+request replaces them; changing the tracked ref can cancel a pending request,
+so do not use it to bypass review. If
 preservation is blocked, stop the affected merge and report it.
 
 Also establish and verify the companion's stable Gemini install/update source
@@ -187,6 +190,14 @@ For a qualifying companion release, align these files in the separate
 - `plugin.json` — portable plugin `version`.
 - `gemini-extension.json` — shared extension `version` required by packaging CI.
 - Versioned archive names in `README.md`, when present.
+
+Compare `name`, `displayName` and `author` in `.claude-plugin/plugin.json` with
+the live version, shown in the public listing's **Files** tab. The directory
+refuses a version that changes any of them. For an intended change, select
+**Review → Appeal this decision** (once per version), record it as external
+follow-up and merge nothing to tracked `main` until Anthropic decides: a new
+commit voids the appeal.
+Otherwise restore the live values in a new version.
 
 Archive versions and Antigravity metadata are derived from the manifests.
 
