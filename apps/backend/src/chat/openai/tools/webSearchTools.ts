@@ -29,7 +29,7 @@ import type { ExecutedChatToolCall } from "./tools";
 const WEB_SEARCH_TOOL_NAME = "search_web";
 const WEB_IMAGE_TOOL_NAME = "find_web_images";
 const MAX_IMAGES_PER_SEARCH = 10;
-const MAX_PROVIDER_SENDS_PER_RUN = 8;
+const MAX_PROVIDER_SENDS_PER_RUN = 15;
 const MAX_NATIVE_CALLS_PER_SEND = 3;
 const MAX_IMAGE_ATTEMPTS_PER_RUN = 24;
 const IMAGE_LINKS_OUTPUT_BUDGET = 16_000;
