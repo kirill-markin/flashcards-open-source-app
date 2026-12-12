@@ -174,7 +174,9 @@ class AiChatHistoryStoreTest {
                         backText = "Back",
                         tags = listOf("tag", "long")
                     )
-                )
+                ),
+                importRequest = null,
+                requiresRemoteSessionProvisioning = null
             ),
             loadedDraftState
         )
