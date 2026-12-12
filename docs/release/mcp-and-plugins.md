@@ -213,15 +213,21 @@ tracked on `main`. Update these listings; do not create duplicate submissions.
 4. **Plugin update:** when the Claude changes for the selected companion release
    reach `kirill-markin/nibomo-plugins` `main`, the connected GitHub push webhook
    notifies Anthropic and triggers validation/security scans automatically.
-   Confirm the new version and source commit in the existing submission,
-   inspect scan results, and fix blocking findings. **Check for new commits**
+   A push only adds a scanned version; nothing goes live without the portal
+   action below. Confirm the new version and source commit in **Versions**,
+   inspect scan results, and fix blocking findings. **Settings → Check this repository**
    is only needed if delivery/detection failed or to retry after fixes.
    Follow [Update a published plugin](https://claude.com/docs/plugins/submit#update-a-published-plugin)
    and [Publish a passing version](https://claude.com/docs/plugins/submit#publish-a-passing-version).
-   For the changed, passing version, select **Publish** / **Publish update** and verify
+   For the changed, passing version, select **Publish update** on its **Versions** row and verify
    whether it went live or created a reviewer request; do not assume every
-   version requires reviewer approval. If reviewer policy disables the action,
-   follow [Reviewer-Disabled Plugin Publication](#reviewer-disabled-plugin-publication).
+   version requires reviewer approval. An older pending request is no reason
+   to skip it; letting the newer request replace it is acceptable. If reviewer
+   policy disables the action, follow
+   [Reviewer-Disabled Plugin Publication](#reviewer-disabled-plugin-publication).
+   If **Directory policy** refuses it with *A name or listing text that can't
+   be accepted automatically*, follow the
+   [identity comparison](versioning.md#anthropic-plugin-version-sources).
    Reuse an already submitted or published matching version on resume.
 5. **Publication evidence:** record plugin version, source commit, CI and scan
    results, publication policy, request/status, and public listing link when
@@ -238,7 +244,8 @@ A scan or private package upload alone is insufficient; complete the available
 **Publish** action. Record a resulting reviewer request or propagation delay
 as external follow-up under the [common completion rule](README.md#release-inventory-and-completion);
 do not wait for public/install propagation or label pending updates live.
-For a disabled action, preserve the distinct pending outcome below; it does not
+A submitted appeal of the exact version's directory-policy refusal counts as
+its request. For a disabled action, preserve the distinct pending outcome below; it does not
 meet the accepted-request boundary.
 
 ### Reviewer-Disabled Plugin Publication
