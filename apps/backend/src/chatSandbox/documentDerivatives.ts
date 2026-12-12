@@ -1,15 +1,10 @@
-import { dirname, join } from "node:path";
 import mammoth from "mammoth";
 import { unparse } from "papaparse";
 import readXlsxFile from "read-excel-file/node";
 import { maximumDerivedFileCount } from "./contract";
 import { DerivativeRefusal } from "./derivativeRefusal";
+import { resolvePdfjsDataUrl } from "./pdfjsAssets";
 import type { SlotFile } from "./slotUploads";
-
-/** pdf.js reads font metrics and character maps from its own package directory. */
-function resolvePdfjsDataUrl(directoryName: "cmaps" | "standard_fonts"): string {
-  return `${join(dirname(require.resolve("pdfjs-dist/package.json")), directoryName)}/`;
-}
 
 function toBuffer(bytes: Uint8Array): Buffer {
   return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);

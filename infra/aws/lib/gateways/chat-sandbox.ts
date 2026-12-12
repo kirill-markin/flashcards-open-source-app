@@ -15,6 +15,7 @@ const { lambdaTimeoutSeconds } = require(
 // A chat run waits for each sandbox call, so the chat worker's own reservation bounds normal use; the
 // rest absorbs invocations a transport retry left running.
 const chatSandboxReservedConcurrency = 10;
+const pdfRenderWorkerPath = "src/chatSandbox/pdfRenderWorker.mjs";
 const chatSandboxNodeModules = ["just-bash", "pdfjs-dist", "sharp", sentryRuntimeInjectionModule] as const;
 
 /**
@@ -47,6 +48,7 @@ export function createChatSandboxFunction(scope: Construct): lambdaNodejs.Nodejs
     ...backendStructuredLoggingProps,
     ...backendNodejsProjectPaths,
     copiedAssetPaths: [
+      resolveFromRepoRoot("apps", "backend", pdfRenderWorkerPath),
       resolveFromRepoRoot("apps", "backend", "scripts", "install-lambda-node-modules.mts"),
       resolveFromRepoRoot("apps", "backend", "scripts", "patch-just-bash.mts"),
     ],
@@ -62,6 +64,7 @@ export function createChatSandboxFunction(scope: Construct): lambdaNodejs.Nodejs
         beforeInstall: () => [],
         // CDK's nodeModules manifest drops npm overrides before installing the locked graph.
         afterBundling: (inputDir: string, outputDir: string) => [
+          `cp "${inputDir}/${pdfRenderWorkerPath}" "${outputDir}/"`,
           `node "${inputDir}/scripts/install-lambda-node-modules.mts" "${inputDir}" "${outputDir}" ${chatSandboxNodeModules.join(" ")}`,
           `node "${inputDir}/scripts/patch-just-bash.mts" "${outputDir}/node_modules"`,
         ],
