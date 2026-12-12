@@ -7,14 +7,19 @@ export type GeneratedCardImageObservationContext = Readonly<{
 
 export type GeneratedCardImageOperationReference =
   | Readonly<{ identityKind: "chat_run"; runId: string; operationKey: string }>
-  | Readonly<{ identityKind: "request_content"; operationId: string }>;
+  | Readonly<{ identityKind: "request_content"; operationId: string }>
+  | Readonly<{ identityKind: "queue_item"; itemId: string; generation: number; operationId: string }>;
 
 export function formatGeneratedCardImageOperationReference(
   operation: GeneratedCardImageOperationReference,
 ): string {
-  return operation.identityKind === "chat_run"
-    ? `runId=${operation.runId}; operationKey=${operation.operationKey}`
-    : `operationId=${operation.operationId}`;
+  if (operation.identityKind === "chat_run") {
+    return `runId=${operation.runId}; operationKey=${operation.operationKey}`;
+  }
+  if (operation.identityKind === "queue_item") {
+    return `queueItemId=${operation.itemId}; generation=${String(operation.generation)}; operationId=${operation.operationId}`;
+  }
+  return `operationId=${operation.operationId}`;
 }
 
 export class GeneratedCardImageDeadlineExceededError extends Error {

@@ -5,6 +5,7 @@ import {
   SQL_QUERY_TOOL_NAME,
 } from "../aiTools/toolContract/sqlToolContract";
 import { USAGE_LIMITS_TOOL_NAME } from "../aiTools/toolContract/usageToolContract";
+import { CARD_IMAGES_TOOL_NAME } from "../aiTools/toolRegistry/cardImageTools";
 import {
   GET_GUIDE_TOOL_NAME,
   LIST_WORKSPACES_TOOL_NAME,
@@ -30,13 +31,15 @@ const sqlReadStatement = z.looseObject({
   limit: count.nullable(),
   offset: count.nullable(),
   hasMore: z.boolean(),
-});
+// The `id` lists each statement schema once under `definitions` and references it from both the
+// single-statement branch and the batch items, instead of inlining it twice in `tools/list`.
+}).meta({ id: "sqlReadStatement" });
 const sqlMutationStatement = z.looseObject({
   statementType: z.enum(["insert", "update", "delete"]),
   resource: z.enum(["cards", "decks"]),
   rows: sqlRows,
   affectedCount: count,
-});
+}).meta({ id: "sqlMutationStatement" });
 const submittedSql = {
   sql: z.string(),
   normalizedSql: z.string(),
@@ -46,12 +49,11 @@ const sqlOmissions = {
   rowsOmitted: z.boolean(),
   sqlOmitted: z.boolean(),
 };
-const sqlBatch = z.looseObject({
-  ...sqlOmissions,
+const sqlBatch = {
   statementType: z.literal("batch"),
   resource: z.null(),
   statementCount: count,
-});
+};
 
 function envelope<Data extends z.ZodType>(data: Data): z.ZodObject<{ data: Data }> {
   return z.object({ data });
@@ -65,19 +67,27 @@ const uploadedImage = z.strictObject({
 export const nativeImageUploadOutputSchema = envelope(uploadedImage);
 
 const outputSchemas: Readonly<Record<string, z.ZodObject | undefined>> = {
+  // Every action returns a different service result, so only the echoed action is declared; the
+  // result types named by `AgentCardImageActions` in `cardImageTools.ts` own the shapes.
+  [CARD_IMAGES_TOOL_NAME]: envelope(z.looseObject({ action: z.string() })),
   [SQL_QUERY_TOOL_NAME]: envelope(z.intersection(z.looseObject(submittedSql), z.union([
     sqlReadStatement,
-    sqlBatch.extend({
+    z.looseObject({
+      ...sqlOmissions,
+      ...sqlBatch,
       statements: z.array(sqlReadStatement),
       affectedCountTotal: z.null(),
     }),
   ]))),
+  // Both execute branches carry the omission flags, so they sit beside the submitted SQL once.
   [SQL_EXECUTE_TOOL_NAME]: envelope(z.intersection(z.looseObject({
     ...submittedSql,
+    ...sqlOmissions,
     reviewUrl: z.string().optional(),
   }), z.union([
-    sqlMutationStatement.extend(sqlOmissions),
-    sqlBatch.extend({
+    sqlMutationStatement,
+    z.looseObject({
+      ...sqlBatch,
       statements: z.array(sqlMutationStatement),
       affectedCountTotal: count,
     }),

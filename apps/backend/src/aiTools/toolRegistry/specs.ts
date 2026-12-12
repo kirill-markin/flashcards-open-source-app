@@ -56,11 +56,11 @@ const workspaceIdStringSchema = z.string().trim().check(z.guid()).toLowerCase();
 export const optionalWorkspaceIdArgument = workspaceIdStringSchema
   .optional()
   .describe(
-    "Workspace UUID from list_workspaces; omit for the selected default.",
+    "Workspace UUID from list_workspaces. Omit for default.",
   );
 
 const LIST_WORKSPACES_TOOL_DESCRIPTION =
-  "Lists the user's workspaces; isSelected marks the default used when workspaceId is omitted.";
+  "List workspaces. isSelected marks the default.";
 
 /**
  * `get_guide` is the on-demand home for instructions a client only needs at one
@@ -69,7 +69,7 @@ const LIST_WORKSPACES_TOOL_DESCRIPTION =
  * `apps/backend/src/aiTools/toolContract/sqlToolContract.ts`.
  */
 const GET_GUIDE_TOOL_DESCRIPTION =
-  `Guide topics: study (studying, nothing due), card_authoring (card rules, formatting, links), ${CARD_IMAGES_GUIDE_TOPIC} (${GUIDE_TOPIC_DESCRIPTIONS[CARD_IMAGES_GUIDE_TOPIC]}), bulk_authoring (bulk writes), review_flow (grading), sql_dialect (syntax, limits), ${PRODUCT_CAPABILITIES_GUIDE_TOPIC} (${GUIDE_TOPIC_DESCRIPTIONS[PRODUCT_CAPABILITIES_GUIDE_TOPIC]}).`;
+  `Read a guide for studying, authoring, review or SQL. ${CARD_IMAGES_GUIDE_TOPIC}: ${GUIDE_TOPIC_DESCRIPTIONS[CARD_IMAGES_GUIDE_TOPIC]} ${PRODUCT_CAPABILITIES_GUIDE_TOPIC}: ${GUIDE_TOPIC_DESCRIPTIONS[PRODUCT_CAPABILITIES_GUIDE_TOPIC]}`;
 
 /**
  * Pins the registry's strictness policy where a spec is declared. A plain `z.object` strips an
@@ -78,7 +78,7 @@ const GET_GUIDE_TOOL_DESCRIPTION =
  * than at the first misdirected write. Zod carries the rule as the object's catchall: `never` for a
  * strict object, absent for a stripping one, `unknown` for a loose one.
  */
-function requireStrictObjectInputSchema(toolName: string, inputSchema: z.ZodType): void {
+export function requireStrictObjectInputSchema(toolName: string, inputSchema: z.ZodType): void {
   const catchall = inputSchema instanceof z.ZodObject ? inputSchema._zod.def.catchall : undefined;
   if (catchall === undefined || catchall._zod.def.type !== "never") {
     throw new Error(

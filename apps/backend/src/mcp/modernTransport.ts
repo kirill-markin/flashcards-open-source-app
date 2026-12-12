@@ -20,7 +20,7 @@ import { MAX_MCP_REQUEST_BODY_BYTES, MAX_MCP_TOOL_INPUT_ELEMENTS } from "./reque
 import {
   buildMcpToolSuccessResult,
   createMcpToolRegistry,
-  DEFAULT_MCP_SERVER_DEPENDENCIES,
+  getMcpServerDependencies,
   type McpMediaRequest,
   type McpRequestTelemetryChannel,
   type McpToolResult,
@@ -138,7 +138,7 @@ export async function handleModernMcpRequest(
   };
 
   const handler = createMcpHandler(() => {
-    const registry = createMcpToolRegistry(connection, telemetry, DEFAULT_MCP_SERVER_DEPENDENCIES, mediaRequest);
+    const registry = createMcpToolRegistry(connection, telemetry, getMcpServerDependencies(), mediaRequest);
     const server = new Server(serverInfo, {
       capabilities: { tools: {}, extensions: adapter?.extensions },
       instructions: SERVER_INSTRUCTIONS,

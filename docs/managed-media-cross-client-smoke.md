@@ -115,3 +115,75 @@ A card that was deleted between the model reading it and the request reaching
 the backend comes back as the `card_not_found` tool result instead of failing
 the turn; the identical 404 raised after the provider was paid still fails the
 run. See [agent tool surfaces](agent-tool-surfaces.md#error-codes-a-caller-can-receive).
+
+## MCP card images
+
+Status: draft. Run this section only after the MCP image tools ship; their
+exact names, inputs, and job-status shape are follow-up, so a step below names
+a capability ("generate", "upload", "attach", "batch", "status", "retry",
+"cancel", "remove"), not a tool. Prompt and alt-text rules live in
+[MCP card images](mcp-card-images.md).
+
+Every report labels each result **simulated** or **live**:
+
+- **Simulated**: local backend from `make local-app` with its Docker Postgres,
+  synthetic data, and a deterministic fixture image source. No provider calls,
+  no production data, no cost. Proves job, attachment, and integrity behavior,
+  not provider quality or store builds.
+- **Live**: the deployed MCP endpoint, a real MCP client, and signed-in Web,
+  iOS, macOS (Mac Catalyst), and Android builds. Counts against the
+  [generation ceilings](#generation-ceilings); make only the requests listed.
+
+A test that was not run is reported as not run, never as passed.
+
+### Simulated: synthetic backend at book scale
+
+1. Seed one synthetic workspace with 1,000 cards with generated UUIDs and
+   synthetic text, half with an existing managed image on the back and some
+   with LaTeX, code blocks, tags, and review history. Record a checksum of each
+   card's text, tags, and scheduling fields before the run.
+2. Submit one dry-run batch over all 1,000 IDs with "only missing images".
+   Expect a plan covering only cards without images and no writes.
+3. Submit the real batch. Expect one job ID returned immediately, not one call
+   per card.
+4. While it runs: edit the text of a few target cards, stop and restart the
+   worker, and drop the MCP client connection. Then poll status.
+5. Cancel, then resume or retry. Expect completed cards untouched, only failed
+   or pending ones retried, and no duplicate image on any card.
+6. Resubmit with the same idempotency key. Expect the existing job, not a new
+   one.
+7. Verify on completion:
+   - completed + failed + skipped + cancelled equals requested;
+   - every completed card has exactly one new ready `fcasset:` reference on the
+     requested side, appended after existing content;
+   - edited cards keep the edit (no stale text restored);
+   - checksums of everything except the appended reference are unchanged;
+   - no card outside the selection, and no card in another workspace, changed;
+   - a request against a card ID from another account is refused.
+
+### Live: one card across all clients
+
+Use one production account, one test workspace, and one live MCP client.
+
+1. Create a test card with a question on the front and the answer on the back.
+2. From the MCP client, generate one back-side image with the
+   [chain-linking template](mcp-card-images.md#3-chain-linking-storyboard).
+   Confirm the client gets a job or image ID and status, and that the card shows
+   one pending marker while the job runs.
+3. Separately render a simple labeled diagram locally to an accepted raster
+   format, upload it with `upload_media`, and attach the resulting media asset to
+   the same back side.
+4. Sync Web, iOS, macOS, and Android. On each, confirm both images render on
+   the back, the gallery layout follows
+   [image galleries](review-markdown-rendering.md#image-galleries), alt text is
+   exposed to VoiceOver/TalkBack/screen readers, the front shows no image, and
+   card text and review state are unchanged.
+5. Remove the uploaded image through MCP. Confirm the generated image and all
+   text remain on every client after sync.
+6. Confirm a front-side request that would reveal the answer is declined or
+   corrected by the assistant (judged by a person; record the transcript
+   outcome, not the prompt).
+
+Record evidence as in [Failure Evidence](#failure-evidence), plus job ID and
+the MCP client name and version. Never record prompts, alt text, image bytes,
+signed URLs, or storage keys from live runs.

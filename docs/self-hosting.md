@@ -65,6 +65,7 @@ on its existing release. Use a fresh instance directory and volumes for this sta
 ## More
 
 - [Optional AI settings](self-hosting/ai.md)
+- [MCP card images](mcp-card-images.md#tool-and-configuration) (opt-in `NIBOMO_MCP_CARD_IMAGES_ENABLED`)
 - [Sign-in, signup allowlists, and guest-only mode](self-hosting/sign-in.md)
 - [Back up, restore, and upgrade](self-hosting/backup-and-upgrade.md)
 - [How the stack works](self-hosting/how-it-works.md)

@@ -315,19 +315,18 @@ export const SQL_BULK_WRITE_SPLIT_DESCRIPTION =
   `Bulk-write split arithmetic: at most ${MAX_SQL_RECORD_LIMIT} rows affected per statement, at most ${MAX_SQL_BATCH_STATEMENT_COUNT} statements per batch, and a batch must not mix read and write statements. Split larger work across separate statements or separate tool calls.`;
 
 export const SQL_QUERY_TOOL_DESCRIPTION = [
-  "Read-only Nibomo SQL, not full PostgreSQL: SHOW TABLES, DESCRIBE, SHOW COLUMNS FROM and SELECT over workspace, cards, decks and review_events.",
+  "Read-only Nibomo SQL. Discover with SHOW TABLES or DESCRIBE in a separate call.",
   "A deck is a saved tag filter; cards have no deck_id.",
-  `At most ${MAX_SQL_RECORD_LIMIT} rows per SELECT; paginate with ORDER BY, LIMIT, OFFSET; after data.rowsTruncated continue at OFFSET data.offset + data.rowCount.`,
-  "Run schema discovery in its own call.",
-  "Grammar and examples: get_guide(sql_dialect).",
+  `Page with ORDER BY, LIMIT (up to ${MAX_SQL_RECORD_LIMIT}) and OFFSET. If rowsTruncated, continue at offset + rowCount.`,
+  "Syntax: get_guide(sql_dialect).",
 ].join(" ");
 
 export const SQL_EXECUTE_TOOL_DESCRIPTION = [
-  "Creates, updates or deletes cards and decks with Nibomo SQL INSERT, UPDATE or DELETE, not full PostgreSQL; cannot write review_events or FSRS state.",
+  "INSERT, UPDATE or DELETE cards and decks with Nibomo SQL. Reviews and FSRS state are read-only here.",
   "front_text prompts recall without revealing the correct answer. New cards need at least one tag.",
   `One call is an atomic batch of up to ${MAX_SQL_BATCH_STATEMENT_COUNT} semicolon-separated writes, ${MAX_SQL_RECORD_LIMIT} affected rows each.`,
-  "Arrays: ('a', 'b'), or () to clear; filter UPDATE and DELETE by tag with tags OVERLAP ('tag'); RETURNING col1, col2 returns affected rows.",
-  "Before saving source-based cards, get missing rules from get_guide(card_authoring). After saving, give the count and link to the card as the guide shows or use data.reviewUrl for many. Offer to study.",
+  "For tag filters, arrays and RETURNING, read get_guide(sql_dialect).",
+  "Read get_guide(card_authoring) before saving source-based cards. After saving, report the count, link the cards or data.reviewUrl, and offer to study.",
   "ok true with data.rowsOmitted or top-level truncated true: the write landed; never resend it, SELECT to check.",
 ].join(" ");
 

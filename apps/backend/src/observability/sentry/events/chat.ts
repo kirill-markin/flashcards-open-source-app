@@ -441,7 +441,7 @@ export type GeneratedCardImageProviderDetails = Readonly<{
 }>;
 
 export type GeneratedCardImageProviderOutcomeUnknownDetails = Readonly<{
-  identityKind: "chat_run" | "request_content";
+  identityKind: "chat_run" | "request_content" | "queue_item";
   runId: string | null;
   operationKey: string | null;
   operationId: string;

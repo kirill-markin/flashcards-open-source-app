@@ -234,6 +234,7 @@ function createFakeDependencies(
       calls.listWorkspaces.push({ userId, selectedWorkspaceId });
       return workspaces;
     },
+    cardImages: null,
   };
 }
 

@@ -8,6 +8,7 @@ import { getDatabaseUrl } from "../database/config";
 import { closeDatabasePool } from "../database/core";
 import { isStandaloneDeployment } from "../deployment/standalone";
 import { startStandaloneScheduler, type StandaloneScheduler } from "../deployment/standaloneScheduler";
+import { prepareMcpCardImageStartup } from "../mcp/cardImages";
 import { getConfiguredPrimaryMcpHost, getConfiguredStandaloneAuthOrigin } from "../mcp/config";
 import { createMcpApp } from "../mcp/httpApp";
 import { getBackendErrorLogDetails } from "../observability/cloudWatch";
@@ -103,6 +104,7 @@ async function main(): Promise<void> {
   validateReportingDatabaseUrl();
   await getDatabaseUrl();
   initializeBackendSentry("backend-api");
+  const mcpCardImages = await prepareMcpCardImageStartup();
 
   const apiApp = createApp("/v1");
   const mcpApp = createMcpApp();
@@ -129,7 +131,7 @@ async function main(): Promise<void> {
     port,
     hostname,
   }, (info) => {
-    console.log({ domain: "backend", action: "start", port: info.port });
+    console.log({ domain: "backend", action: "start", port: info.port, mcp: mcpCardImages });
   });
   if (!(server instanceof Server)) {
     throw new Error("The standalone server requires an HTTP listener behind its TLS gateway.");

@@ -49,6 +49,7 @@ check_env() {
     {
       if (key !~ /^(NIBOMO_BASE_DOMAIN|PUBLIC_SITE_BASE_URL|SMTP_URL|SMTP_FROM|LOCAL_AUTH_ALLOWED_EMAILS|LOCAL_AUTH_ALLOWED_EMAIL_DOMAINS|ADMIN_EMAILS|AUTH_IDENTITY_PROVIDER|OPENAI_API_KEY|OPENAI_BASE_URL|OPENAI_MODEL|NIBOMO_STANDALONE_AI_MONTHLY_MESSAGES)$/ &&
           key !~ /^NIBOMO_STANDALONE_GUEST_CHAT_(ENABLED|MONTHLY_MESSAGES|SHARED_DAILY_MESSAGES)$/ &&
+          key !~ /^NIBOMO_(MCP_CARD_IMAGES_ENABLED|CARD_IMAGE_(DAILY|MONTHLY)_GENERATION_LIMIT)$/ &&
           key !~ /^NIBOMO_(INSTANCE_DIR|COMPOSE_PROJECT|DOCKER_HOST|GATEWAY_BIND|GATEWAY_HTTP_PORT|GATEWAY_PORT|AI_PROVIDER|AI_PROXY_BASE_URL|AI_PROXY_NETWORK|AI_PROXY_NETWORK_EGRESS|DEV_MAILBOX|DEVMAIL_UI_PORT)$/)
         fail("unknown setting " key " on line " NR ".")
       # Settings only compose.sh reads: an instance directory (make ... INSTANCE=<dir>) is required.
@@ -78,6 +79,15 @@ check_env() {
       cap = "NIBOMO_STANDALONE_AI_MONTHLY_MESSAGES"
       if (cap in settings && (settings[cap] !~ /^[1-9][0-9]*$/ || settings[cap] + 0 > 9007199254740991))
         fail(cap " must be a positive safe integer.")
+      cards = settings["NIBOMO_MCP_CARD_IMAGES_ENABLED"]
+      if (cards != "" && cards != "true" && cards != "false")
+        fail("NIBOMO_MCP_CARD_IMAGES_ENABLED must be true or false.")
+      split("NIBOMO_CARD_IMAGE_DAILY_GENERATION_LIMIT NIBOMO_CARD_IMAGE_MONTHLY_GENERATION_LIMIT", quotas, " ")
+      for (i in quotas) {
+        quota = settings[quotas[i]]
+        if (quota != "" && quota != "unlimited" && (quota !~ /^[0-9]+$/ || length(quota) > 6 || quota + 0 < 1 || quota + 0 > 100000))
+          fail(quotas[i] " must be empty, 1-100000 or unlimited.")
+      }
       if ("OPENAI_BASE_URL" in settings && settings["OPENAI_BASE_URL"] !~ /^https?:\/\/[^@\/?#[:space:]]+(\/[^?#[:space:]]*)?$/)
         fail("OPENAI_BASE_URL must be an http:// or https:// URL.")
       if ("OPENAI_MODEL" in settings && settings["OPENAI_MODEL"] !~ /^[^[:space:]]+$/) fail("OPENAI_MODEL must be one model name.")

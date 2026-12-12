@@ -85,3 +85,18 @@ export function deriveRequestContentGeneratedCardImageOperationMetadata(
     Math.floor(request.requestedAtMs / generatedCardImageRequestBucketMs),
   ]);
 }
+
+/**
+ * Identity for one generation of a durable queue item. A replay of the same item and generation is
+ * the same operation whoever runs it, which is what lets a restarted worker find the staged bytes or
+ * the recorded provider start instead of paying again.
+ */
+export function deriveQueueItemGeneratedCardImageOperationMetadata(
+  itemId: string,
+  generation: number,
+): GeneratedCardImageOperationMetadata {
+  if (!Number.isSafeInteger(generation) || generation < 1) {
+    throw new RangeError("Generated card image queue generation must be a positive safe integer.");
+  }
+  return deriveOperationMetadataFromIdentity(["queue-item", itemId.toLowerCase(), generation]);
+}

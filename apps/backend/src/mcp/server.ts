@@ -34,6 +34,11 @@ import {
   REVEAL_ANSWER_TOOL_NAME,
   SUBMIT_REVIEW_TOOL_NAME,
 } from "../aiTools/toolRegistry/specs";
+import {
+  CARD_IMAGES_TOOL_NAME,
+  createCardImagesToolSpec,
+  type AgentCardImageActions,
+} from "../aiTools/toolRegistry/cardImageTools";
 import type { AgentToolContext, AgentToolResult } from "../aiTools/toolRegistry/types";
 import { executeUploadMedia, UPLOAD_MEDIA_TOOL_NAME, type UploadMediaRequestTiming } from "../aiTools/toolRegistry/uploadMedia";
 import { directImageIngestionRequestBudgetMs, directImageIngestionResponseMarginMs } from "../server/mediaRequests/directImageIngestionRequestTiming";
@@ -42,6 +47,7 @@ import {
   type WorkspaceRequestContext,
 } from "../server/requestContext";
 import { getMcpRequestId, serializeMcpToolCallArguments } from "./requestTelemetry";
+import { resolveMcpCardImageActions } from "./cardImages";
 import { MAX_MCP_TOOL_INPUT_ELEMENTS } from "./requestLimits";
 import { requireMcpToolOutputSchema } from "./outputSchemas";
 import { createPublicHttpErrorDetails, HttpError, type PublicHttpErrorDetails } from "../shared/errors";
@@ -153,6 +159,13 @@ const MCP_TOOL_PRESENTATION: Readonly<Record<string, McpToolPresentation | undef
     maxResultSizeChars: null,
     fileParams: ["file"],
   },
+  // One tool for every card image action. destructiveHint is true because remove and replace drop
+  // an occurrence from card text; idempotentHint stays false because generate spends budget per call.
+  [CARD_IMAGES_TOOL_NAME]: {
+    title: "Flashcard images",
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false, idempotentHint: false },
+    maxResultSizeChars: null,
+  },
 };
 
 function requireMcpToolPresentation(toolName: string): McpToolPresentation {
@@ -189,6 +202,11 @@ export type McpServerDependencies = Readonly<{
     selectedWorkspaceId: string | null,
   ) => Promise<ReadonlyArray<WorkspaceSummaryWithStats>>;
   loadAiUsageStatus: typeof loadAiUsageStatus;
+  /**
+   * The card image services for this deployment (./cardImages.ts), or null where it serves none; while
+   * null `card_images` is not registered at all. Generation is listed only when it binds `generation`.
+   */
+  cardImages: AgentCardImageActions | null;
   uploadMedia: typeof executeUploadMedia;
 }>;
 
@@ -201,6 +219,7 @@ export const DEFAULT_MCP_SERVER_DEPENDENCIES: McpServerDependencies = {
   runSqlExecute,
   listUserWorkspacesWithStatsForSelectedWorkspace,
   loadAiUsageStatus,
+  cardImages: null,
   uploadMedia: executeUploadMedia,
 };
 
@@ -240,14 +259,17 @@ export type McpToolOutcome = Readonly<
   | { isError: true; errorCode: string }
 >;
 
-/**
- * The MCP log group never expires. Keep SQL text and signed image URLs out of it.
- */
+// Keep SQL, signed upload URLs and image prompts out of the MCP log group.
 const TOOLS_WITHOUT_RECORDED_ARGUMENTS: ReadonlySet<string> = new Set([
   SQL_QUERY_TOOL_NAME,
   SQL_EXECUTE_TOOL_NAME,
+  CARD_IMAGES_TOOL_NAME,
   UPLOAD_MEDIA_TOOL_NAME,
 ]);
+
+export function getMcpServerDependencies(): McpServerDependencies {
+  return { ...DEFAULT_MCP_SERVER_DEPENDENCIES, cardImages: resolveMcpCardImageActions(process.env) };
+}
 
 export type McpMediaRequest = UploadMediaRequestTiming & Readonly<{ signal: AbortSignal }>;
 
@@ -553,7 +575,7 @@ export function createMcpServer(
     websiteUrl,
     iconUrl,
     telemetry,
-    DEFAULT_MCP_SERVER_DEPENDENCIES,
+    getMcpServerDependencies(),
     mediaRequest,
   );
 }
@@ -576,11 +598,13 @@ export function createMcpServerWithDependencies(
 
   const registry = createMcpToolRegistry(connection, telemetry, dependencies, mediaRequest);
   for (const [name, tool] of registry.tools) {
-    server.registerTool(
+    const registeredTool = server.registerTool(
       name,
       tool.config,
       (validatedInput: unknown, extra) => tool.execute(validatedInput, extra.signal),
     );
+    // The legacy protocol defaults to forbidden when execution metadata is absent.
+    registeredTool.execution = undefined;
   }
 
   return server;
@@ -730,6 +754,31 @@ export function createMcpToolRegistry(
       },
       execute: (validatedInput, signal) => runTool({ surface: "mcp", toolName: spec.name }, validatedInput, async () =>
         buildMcpToolSuccessResult(await spec.execute(buildToolContext(signal), validatedInput))),
+    });
+  }
+
+  const cardImages = dependencies.cardImages;
+  if (cardImages !== null) {
+    const spec = createCardImagesToolSpec({ generation: cardImages.generation !== null });
+    const presentation = requireMcpToolPresentation(spec.name);
+    tools.set(spec.name, {
+      config: {
+        title: presentation.title,
+        description: spec.description,
+        _meta: undefined,
+        inputSchema: spec.inputSchema,
+        outputSchema: requireMcpToolOutputSchema(spec.name),
+        annotations: { ...presentation.annotations, title: presentation.title },
+      },
+      execute: (validatedInput, signal) => runTool({ surface: "mcp", toolName: spec.name }, validatedInput, async () =>
+        buildMcpToolSuccessResult(await spec.execute({
+          userId: connection.userId,
+          connectionId: connection.connectionId,
+          accountKind: "account",
+          surface: "mcp",
+          resolveWorkspaceId: buildToolContext(signal).resolveWorkspaceId,
+          actions: cardImages,
+        }, validatedInput))),
     });
   }
 

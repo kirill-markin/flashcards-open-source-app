@@ -310,6 +310,12 @@ nb_resolve_instance() {
   if [[ -n "$NB_AI_PROXY_BASE_URL" && -n "$(nb_env_get "$NB_ENV_FILE" OPENAI_BASE_URL)" ]]; then
     nb_die "set either NIBOMO_AI_PROXY_BASE_URL or OPENAI_BASE_URL, not both"
   fi
+  local env_card_images
+  env_card_images="$(nb_env_get "$NB_ENV_FILE" NIBOMO_MCP_CARD_IMAGES_ENABLED)"
+  case "$env_card_images" in
+    "" | false | true) ;;
+    *) nb_die "NIBOMO_MCP_CARD_IMAGES_ENABLED must be true or false" ;;
+  esac
   NB_COMPOSE_ENV=("NIBOMO_AI_PROVIDER=${env_ai:-none}")
   [[ -n "$env_key" ]] || NB_COMPOSE_ENV+=(OPENAI_API_KEY=)
   if [[ -n "$NB_AI_PROXY_BASE_URL" ]]; then

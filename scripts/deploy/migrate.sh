@@ -47,7 +47,8 @@ BEGIN
       '0255_chat_run_standalone_dispatch.sql',
       '0256_multipart_completed_parts_manifests.sql',
       '0257_standalone_local_session_families.sql',
-      '0258_chat_run_dispatch_lease_fence.sql'
+      '0258_chat_run_dispatch_lease_fence.sql',
+      '0259_card_image_jobs.sql'
     ]) AS legacy_file
     WHERE legacy_file = ANY (ledger)
     ORDER BY legacy_file
@@ -70,6 +71,11 @@ BEGIN
   IF pg_catalog.to_regclass('content.media_multipart_completed_parts_manifests') IS NOT NULL
     AND NOT '0268_multipart_completed_parts_manifests.sql' = ANY (ledger) THEN
     found := found || 'table content.media_multipart_completed_parts_manifests without a 0268_multipart_completed_parts_manifests.sql row'::TEXT;
+  END IF;
+  IF pg_catalog.to_regclass('ai.card_image_jobs') IS NOT NULL
+    AND NOT ('0277_card_image_jobs.sql' = ANY (ledger)
+      OR '0271_card_image_jobs.sql' = ANY (ledger)) THEN
+    found := found || 'table ai.card_image_jobs without a 0277_card_image_jobs.sql row'::TEXT;
   END IF;
   IF cardinality(found) > 0 THEN
     RAISE EXCEPTION 'database has a previously deployed fork standalone identity/dispatch history; refusing to migrate'
@@ -103,12 +109,13 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
   applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- The public self-hosting preview used these filenames before the main merge.
+-- Preserve the ledger for the self-hosting previews that applied the same SQL.
 INSERT INTO schema_migrations (filename, applied_at)
 SELECT renamed.current_filename, applied.applied_at
 FROM (VALUES
   ('0255_standalone_local_identity.sql', '0261_standalone_local_identity.sql'),
-  ('0256_standalone_scheduled_job_runs.sql', '0262_standalone_scheduled_job_runs.sql')
+  ('0256_standalone_scheduled_job_runs.sql', '0262_standalone_scheduled_job_runs.sql'),
+  ('0271_card_image_jobs.sql', '0277_card_image_jobs.sql')
 ) AS renamed(preview_filename, current_filename)
 JOIN schema_migrations AS applied ON applied.filename = renamed.preview_filename
 ON CONFLICT (filename) DO NOTHING;
