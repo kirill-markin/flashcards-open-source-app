@@ -600,6 +600,18 @@ const PRODUCT_CAPABILITIES_GUIDE = [
   "For requests to hear card text in Nibomo AI chat or receive an audio file, point to the Review speaker for playback.",
 ].join("\n");
 
+export const APP_HELP_GUIDE_TOPIC = "app_help";
+
+const APP_HELP_GUIDE = [
+  "Library groups Cards, Tags and Decks, which may also appear in the sidebar. Use Review to study, Progress for study stats, AI (AI chat on web) to chat and Settings for app and workspace controls.",
+  "To reset progress, sign in and use a linked cloud workspace you own as its only member. Find Reset study progress on the screen for the intended scope.",
+  "- One card — Library → Cards → open the card editor.",
+  "- One tag — Library → Tags → select the tag.",
+  "- One deck — Library → Decks → edit the saved deck. Save any changes to its rules first.",
+  "- Current workspace — Settings → Reset study progress.",
+  "The user must reset progress in the app. Tell them to check the affected cards and follow the on-screen confirmation. The cards stay in the workspace, and their study progress resets wherever those cards appear. Never delete or recreate cards as a workaround.",
+].join("\n");
+
 export const GUIDE_TOPICS = Object.freeze([
   "study",
   "sql_dialect",
@@ -608,6 +620,7 @@ export const GUIDE_TOPICS = Object.freeze([
   "review_flow",
   CARD_IMAGES_GUIDE_TOPIC,
   PRODUCT_CAPABILITIES_GUIDE_TOPIC,
+  APP_HELP_GUIDE_TOPIC,
 ] as const);
 
 export type GuideTopic = (typeof GUIDE_TOPICS)[number];
@@ -620,6 +633,7 @@ export const GUIDE_BODIES: Readonly<Record<GuideTopic, string>> = Object.freeze(
   review_flow: REVIEW_FLOW_GUIDE,
   [CARD_IMAGES_GUIDE_TOPIC]: CARD_IMAGES_GUIDE,
   [PRODUCT_CAPABILITIES_GUIDE_TOPIC]: PRODUCT_CAPABILITIES_GUIDE,
+  [APP_HELP_GUIDE_TOPIC]: APP_HELP_GUIDE,
 });
 
 /**
@@ -636,7 +650,8 @@ export const GUIDE_TOPIC_DESCRIPTIONS: Readonly<Record<GuideTopic, string>> = Ob
   bulk_authoring: "splitting and verifying a large write job",
   review_flow: "the review and rating loop",
   [CARD_IMAGES_GUIDE_TOPIC]: "uploading images and using them on cards",
-  [PRODUCT_CAPABILITIES_GUIDE_TOPIC]: "Nibomo feature availability, setup and navigation",
+  [PRODUCT_CAPABILITIES_GUIDE_TOPIC]: "attachment support, card audio and MCP setup",
+  [APP_HELP_GUIDE_TOPIC]: "Nibomo navigation, settings and manual progress resets",
 });
 
 /** How the REST guide route in `apps/backend/src/routes/agent.ts` frames a returned guide body. */
