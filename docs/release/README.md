@@ -37,6 +37,13 @@ as unchanged. If the intended changes are still unpublished, recover a matching
 rejected or withdrawn submission under provider rules and reuse its artifact
 when allowed.
 
+When preflight, version preparation, or a recovery fix changes any shipped input,
+recheck every destination that consumes it. Compare each affected destination's
+final prepared payload with the exact last successfully published artifact or
+deployment before reusing its publication. Update any earlier scope decision in
+the ledger. For example, a shared skill or reference can change every plugin ZIP
+that includes it, even when the change was made for one provider.
+
 Select the binary, package or runtime changes and the separate listing or
 subscription metadata changes that each destination needs. When the provider
 allows metadata-only publication, use its metadata review and publication
@@ -84,7 +91,6 @@ and exception or legacy procedures when applicable.
 1. [Select release scope](#select-release-scope) in the ledger and identify
    matching pending work to resume.
 2. Complete [early preflight](#early-preflight) for the remaining work.
-   Recheck scope if preflight changes shared inputs.
 3. [Choose and verify versions](versioning.md#release-preparation) where new
    versions are needed. Pin release sources and prepare the applicable
    [store notes and GitHub changelog](release-notes.md).
@@ -100,7 +106,8 @@ and exception or legacy procedures when applicable.
    [artifact reuse](evidence.md#resume-and-artifact-reuse) or
    [targeted recovery](evidence.md#targeted-recovery). Update the pinned SHA
    and notes as applicable. Ask the user when a fix affects a published artifact.
-6. Complete each selected channel at its [boundary](#release-inventory-and-completion).
+6. Confirm the final [scope](#select-release-scope) after all shipped inputs are pinned.
+   Complete each selected channel at its [boundary](#release-inventory-and-completion).
    Preserve and verify app/companion [tags, Releases and package assets](versioning.md#github-tag-and-release)
    when required by a channel or at closeout. Apply the
    [development safeguards](versioning.md#release-closeout-and-development).

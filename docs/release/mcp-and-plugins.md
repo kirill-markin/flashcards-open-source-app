@@ -156,8 +156,10 @@ Record the hosted MCP and package decisions separately in the
   `initialize.serverInfo.version` is the server identity, not the package version
   or evidence of the deployed app SHA.
 - **Package:** apply the [release decision](versioning.md#mcp-and-plugin-release-decisions)
-  to the last submitted OpenAI package. For a changed package, use the complete
-  exact-source OpenAI CI ZIP from the companion's
+  to the last published OpenAI package, and compare any active submission
+  separately for reuse. After an MCP tool addition or change, compare the final
+  ZIP and listing metadata, including any bundled guidance for that tool. For a
+  changed package, use the complete exact-source OpenAI CI ZIP from the companion's
   [durable package procedure](../plugin-publishing.md#release-source-and-durable-packages),
   with successful `packages` and **Executor typecheck** for that SHA; retain its
   version, run and digest. Inspect selected draft, required metadata/skill scans,
