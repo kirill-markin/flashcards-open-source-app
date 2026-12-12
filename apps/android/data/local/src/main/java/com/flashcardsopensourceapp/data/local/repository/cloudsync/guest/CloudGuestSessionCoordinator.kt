@@ -400,9 +400,15 @@ class CloudGuestSessionCoordinator(
         return when (reconciledCloudSettings.cloudState) {
             CloudAccountState.LINKED -> {
                 if (storedCredentials == null) {
+                    // A missing local selection cannot be verified without a credential.
+                    val recoverySettings = if (hasInvalidActiveWorkspaceId(reconciledCloudSettings)) {
+                        reconciledCloudSettings.copy(activeWorkspaceId = reconciledCloudSettings.linkedWorkspaceId)
+                    } else {
+                        reconciledCloudSettings
+                    }
                     markCloudCredentialRecoveryRequired(
                         reason = CloudCredentialRecoveryReason.LINKED_CREDENTIALS_MISSING,
-                        cloudSettings = reconciledCloudSettings
+                        cloudSettings = recoverySettings
                     )
                     resetCoordinator.disconnectCloudIdentityPreservingLocalState()
                     CloudIdentityReconciliationResult(
