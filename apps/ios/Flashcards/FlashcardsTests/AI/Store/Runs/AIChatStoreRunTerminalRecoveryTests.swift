@@ -442,6 +442,7 @@ final class AIChatStoreRunTerminalRecoveryTests: XCTestCase {
 
         try context.configureLinkedCloudSession()
         let store = context.makeStore()
+        try context.acknowledgeExternalProviderConsent()
         let bootstrapGate = AIChatStoreTestSupport.AsyncGate()
         context.chatService.loadBootstrapGate = bootstrapGate
 
