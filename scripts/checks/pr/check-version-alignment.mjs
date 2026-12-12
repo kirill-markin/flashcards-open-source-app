@@ -129,8 +129,9 @@ function collectNodePackageSurfaces(packageDirectory) {
   ];
 }
 
+const packageSurfaces = NODE_PACKAGE_DIRECTORIES.map(collectNodePackageSurfaces);
 const surfaces = [
-  ...NODE_PACKAGE_DIRECTORIES.flatMap(collectNodePackageSurfaces),
+  ...packageSurfaces.flat(),
   {
     file: ANDROID_GRADLE_FILE,
     field: "versionName",
@@ -172,39 +173,23 @@ if (invalidSurfaces.length > 0) {
   process.exit(1);
 }
 
-const surfacesByVersion = new Map();
+const misalignedPackages = packageSurfaces.filter(
+  ([manifest, ...lockVersions]) => lockVersions.some((lock) => lock.value !== manifest.value),
+);
 
-for (const surface of surfaces) {
-  const knownSurfaces = surfacesByVersion.get(surface.value);
-
-  if (knownSurfaces === undefined) {
-    surfacesByVersion.set(surface.value, [describeSurface(surface)]);
-    continue;
-  }
-
-  knownSurfaces.push(describeSurface(surface));
-}
-
-const reportedVersions = [...surfacesByVersion.keys()].sort();
-
-if (reportedVersions.length > 1) {
-  console.error("Release version surfaces disagree.", {
-    reportedVersions,
-    surfaceCount: surfaces.length,
+if (misalignedPackages.length > 0) {
+  console.error("Package versions disagree with their lockfiles.", {
+    misalignedPackageCount: misalignedPackages.length,
     documentation: DOCUMENTATION_PATH,
   });
 
-  for (const reportedVersion of reportedVersions) {
-    console.error("Surfaces reporting this version.", {
-      version: reportedVersion,
-      surfaces: surfacesByVersion.get(reportedVersion),
-    });
+  for (const surface of misalignedPackages.flat()) {
+    console.error("Package version surface.", { surface: describeSurface(surface), value: surface.value });
   }
 
   process.exit(1);
 }
 
-console.log("All release version surfaces report the same version.", {
-  version: reportedVersions[0],
+console.log("Release versions are valid and package lockfiles match.", {
   surfaceCount: surfaces.length,
 });
