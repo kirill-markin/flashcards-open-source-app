@@ -413,7 +413,7 @@ class GooglePlaySubscriptionConnector(
     private suspend fun processPurchaseUpdates(purchases: List<Purchase>) {
         val identity = repository.currentIdentity() ?: throw GoogleBillingIdentityChangedException()
         val stored = loadPending()
-        for (purchase in purchases.filter { item -> item.products.contains(googlePlayPremiumProductId) }) {
+        for (purchase in purchases.filter(Purchase::includesNibomoPremium)) {
             val launch = launchedAccount?.takeIf { account ->
                 account.obfuscatedAccountId == purchase.accountIdentifiers?.obfuscatedAccountId
             }
@@ -527,7 +527,7 @@ class GooglePlaySubscriptionConnector(
             QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build()
         )
         requireBillingSuccess(result.billingResult)
-        return result.purchasesList.filter { purchase -> purchase.products.contains(googlePlayPremiumProductId) }
+        return result.purchasesList.filter(Purchase::includesNibomoPremium)
     }
 
     private suspend fun connect() {
@@ -578,9 +578,12 @@ class GooglePlaySubscriptionConnector(
     private suspend fun savePending(state: GooglePlayPendingState) = withContext(Dispatchers.IO) { pendingStore.save(state) }
 }
 
+private fun Purchase.includesNibomoPremium(): Boolean =
+    productsList.any { product -> product.productId == googlePlayPremiumProductId }
+
 private fun purchaseResult(responseCode: Int, purchases: List<Purchase>): GooglePlayPurchaseResult {
     val premiumStates = purchases
-        .filter { purchase -> purchase.products.contains(googlePlayPremiumProductId) }
+        .filter(Purchase::includesNibomoPremium)
         .map { purchase -> purchase.purchaseState }
     return when {
         responseCode == BillingResponseCode.USER_CANCELED -> GooglePlayPurchaseResult(AnalyticsPurchaseOutcome.CANCELLED, null)
