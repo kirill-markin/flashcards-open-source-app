@@ -31,6 +31,7 @@ import {
   mapMediaAssetWithBlobRow,
   mapMediaBlobRow,
   normalizeMediaAssetSnapshotInput,
+  toIsoString,
   upsertMediaAssetSnapshotInExecutor,
   upsertMediaAssetSnapshotWithBlobNormalizationInExecutor,
 } from "./persistence";
@@ -43,7 +44,6 @@ import type {
   CompleteMediaAssetUploadInput,
   MediaAsset,
   MediaAssetWithBlob,
-  MediaBlob,
   MediaAssetMutationMetadata,
   MediaAssetMutationResult,
   MediaAssetRow,
@@ -153,26 +153,19 @@ export async function assertImageMediaAssetIngestionPreconditionsForWorkspace(
   });
 }
 
-export async function loadReusableMediaBlobForWorkspace(
+export async function assertExistingMediaBlobMatchesForWorkspace(
   userId: string,
   workspaceId: string,
   input: CompleteMediaAssetUploadInput,
   deadlineAtMs: number,
-): Promise<MediaBlob | null> {
+): Promise<void> {
   const normalizedInput = normalizeMediaAssetSnapshotInput(toLiveMediaAssetSnapshotInput(input));
-  return unsafeTransactionWithDeadline(deadlineAtMs, async (executor) => {
+  await unsafeTransactionWithDeadline(deadlineAtMs, async (executor) => {
     await applyDirectMediaBlobWriterScopeInExecutor(executor, { userId, workspaceId });
     const row = await findMediaBlobRowBySha256InExecutor(executor, normalizedInput.sha256);
-    if (row === null) {
-      return null;
+    if (row !== null) {
+      assertMediaBlobMatchesMetadata(row, normalizedInput);
     }
-
-    assertMediaBlobMatchesMetadata(row, {
-      mimeType: normalizedInput.mimeType,
-      sizeBytes: normalizedInput.sizeBytes,
-      sha256: normalizedInput.sha256,
-    });
-    return mapMediaBlobRow(row);
   });
 }
 
@@ -205,6 +198,17 @@ type DirectWriterApplyStatus =
 
 export type DirectMediaAssetApplyHook = (executor: DatabaseExecutor, mediaAsset: MediaAsset) => Promise<void>;
 
+export class DirectMediaAssetReplayUnconfirmedError extends HttpError {
+  constructor() {
+    super(
+      409,
+      "Could not confirm that this upload operation applied to the media asset.",
+      "MEDIA_ASSET_ID_CONFLICT",
+    );
+    this.name = "DirectMediaAssetReplayUnconfirmedError";
+  }
+}
+
 async function loadReplayedDirectMediaAssetInExecutor(
   executor: DatabaseExecutor,
   workspaceId: string,
@@ -217,6 +221,7 @@ async function loadReplayedDirectMediaAssetInExecutor(
     input.mediaAssetId,
   );
   if (row === null) {
+    if (status === "referenced") throw new DirectMediaAssetReplayUnconfirmedError();
     const conflictWorkspaceId = await findSyncConflictWorkspaceIdInExecutor(
       executor,
       { entityType: "media_asset", entityId: input.mediaAssetId },
@@ -230,11 +235,22 @@ async function loadReplayedDirectMediaAssetInExecutor(
       "MEDIA_ASSET_ID_CONFLICT",
     );
   }
-  if (
-    row.sha256 !== input.sha256
-    || row.mime_type !== input.mimeType
-    || Number(row.size_bytes) !== input.sizeBytes
-  ) {
+  const matchesFileMetadata = row.sha256 === input.sha256
+    && row.mime_type === input.mimeType
+    && Number(row.size_bytes) === input.sizeBytes;
+  // A referenced blob can belong to a prior operation on the same asset.
+  if (status === "referenced" && (
+    !matchesFileMetadata
+    || row.deleted_at !== null
+    || row.last_operation_id !== input.lastOperationId
+    || row.last_modified_by_replica_id !== input.lastModifiedByReplicaId
+    || toIsoString(row.client_updated_at) !== toIsoString(input.clientUpdatedAt)
+    || toIsoString(row.created_at) !== toIsoString(input.createdAt)
+    || row.source_url !== input.sourceUrl
+  )) {
+    throw new DirectMediaAssetReplayUnconfirmedError();
+  }
+  if (!matchesFileMetadata) {
     throw new HttpError(
       409,
       "mediaAssetId is already registered with different file metadata.",

@@ -2,7 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import {
   applyMediaAssetWithDirectWriterForWorkspace,
-  loadReusableMediaBlobForWorkspace,
+  assertExistingMediaBlobMatchesForWorkspace,
+  DirectMediaAssetReplayUnconfirmedError,
   replayDirectMediaAssetForWorkspace,
   type DirectMediaAssetApplyHook,
 } from "..";
@@ -144,7 +145,7 @@ type DirectMediaAssetIngestionDependencies = Readonly<{
     typeof resolveDirectMediaBlobWriterAttemptAfterAccessRevocation;
   resolveDirectMediaBlobWriterAttemptFailureWithOwnerFn:
     typeof resolveDirectMediaBlobWriterAttemptFailureWithOwner;
-  loadReusableMediaBlobForWorkspaceFn: typeof loadReusableMediaBlobForWorkspace;
+  assertExistingMediaBlobMatchesForWorkspaceFn: typeof assertExistingMediaBlobMatchesForWorkspace;
   replayDirectMediaAssetForWorkspaceFn:
     typeof replayDirectMediaAssetForWorkspace;
   storeMediaAssetBlobBytesIfAbsentFn: typeof storeMediaAssetBlobBytesIfAbsent;
@@ -707,40 +708,39 @@ async function ingestDirectMediaAsset(
 
     try {
       assertDirectWriterLeaseWithinDeadline(lease, deadline);
-      const reusableBlob = await dependencies.loadReusableMediaBlobForWorkspaceFn(
+      await dependencies.assertExistingMediaBlobMatchesForWorkspaceFn(
         input.userId,
         input.workspaceId,
         uploadInput,
         deadline.operationDeadlineAtMs,
       );
-      if (reusableBlob === null) {
-        lease = await renewDirectWriterLease(
-          attemptInput,
-          writer,
-          deadline,
-          dependencies,
-        );
-        assertRemainingBudget(
-          deadline.operationDeadlineAtMs,
-          directImageIngestionMinimumStorageAndApplyBudgetMs,
-          dependencies.nowFn(),
-          "before_storage",
-          deadline.getRemainingInvocationTimeMs,
-        );
-        await dependencies.storeMediaAssetBlobBytesIfAbsentFn({
-          writer,
-          storageCapability: lease.storageCapability,
-          signal: deadline.storageSignal,
-          workspaceId: input.workspaceId,
-          mediaAssetId: uploadInput.mediaAssetId,
-          storageKey: attemptInput.storageKey,
-          mimeType: media.mimeType,
-          sha256: uploadInput.sha256,
-          lastOperationId: uploadInput.lastOperationId,
-          bytes: media.bytes,
-          observationScope: input.observationScope,
-        });
-      }
+      lease = await renewDirectWriterLease(
+        attemptInput,
+        writer,
+        deadline,
+        dependencies,
+      );
+      assertRemainingBudget(
+        deadline.operationDeadlineAtMs,
+        directImageIngestionMinimumStorageAndApplyBudgetMs,
+        dependencies.nowFn(),
+        "before_storage",
+        deadline.getRemainingInvocationTimeMs,
+      );
+      // Cleanup can remove the object while retaining the blob metadata.
+      await dependencies.storeMediaAssetBlobBytesIfAbsentFn({
+        writer,
+        storageCapability: lease.storageCapability,
+        signal: deadline.storageSignal,
+        workspaceId: input.workspaceId,
+        mediaAssetId: uploadInput.mediaAssetId,
+        storageKey: attemptInput.storageKey,
+        mimeType: media.mimeType,
+        sha256: uploadInput.sha256,
+        lastOperationId: uploadInput.lastOperationId,
+        bytes: media.bytes,
+        observationScope: input.observationScope,
+      });
       lease = await renewDirectWriterLease(
         attemptInput,
         writer,
@@ -794,15 +794,18 @@ async function ingestDirectMediaAsset(
         );
       }
       if (isReplayedApplyStatus(resolution)) {
-        return dependencies.replayDirectMediaAssetForWorkspaceFn(
-          input.userId,
-          input.workspaceId,
-          uploadInput,
-          resolution,
-          deadline.requestDeadlineAtMs,
-        ).catch((replayError: unknown) => {
-          throw error instanceof DatabaseCommitOutcomeUnknownError ? error : replayError;
-        });
+        try {
+          return await dependencies.replayDirectMediaAssetForWorkspaceFn(
+            input.userId,
+            input.workspaceId,
+            uploadInput,
+            resolution,
+            deadline.requestDeadlineAtMs,
+          );
+        } catch (replayError) {
+          if (error instanceof DatabaseCommitOutcomeUnknownError) throw error;
+          if (!(replayError instanceof DirectMediaAssetReplayUnconfirmedError)) throw replayError;
+        }
       }
       if (error instanceof DatabaseCommitOutcomeUnknownError) {
         if (resolution !== "unreferenced") throw error;
@@ -814,7 +817,7 @@ async function ingestDirectMediaAsset(
           error,
         );
       }
-      if (resolution !== "unreferenced") {
+      if (resolution !== "unreferenced" && resolution !== "referenced") {
         throwDirectAttemptStatus(
           resolution,
           lease.leaseExpiresAt,
@@ -912,7 +915,7 @@ const directMediaAssetIngestionDependencies: DirectMediaAssetIngestionDependenci
     resolveDirectMediaBlobWriterAttemptAfterAccessRevocation,
   resolveDirectMediaBlobWriterAttemptFailureWithOwnerFn:
     resolveDirectMediaBlobWriterAttemptFailureWithOwner,
-  loadReusableMediaBlobForWorkspaceFn: loadReusableMediaBlobForWorkspace,
+  assertExistingMediaBlobMatchesForWorkspaceFn: assertExistingMediaBlobMatchesForWorkspace,
   replayDirectMediaAssetForWorkspaceFn: replayDirectMediaAssetForWorkspace,
   storeMediaAssetBlobBytesIfAbsentFn: storeMediaAssetBlobBytesIfAbsent,
   applyMediaAssetWithDirectWriterForWorkspaceFn: applyMediaAssetWithDirectWriterForWorkspace,

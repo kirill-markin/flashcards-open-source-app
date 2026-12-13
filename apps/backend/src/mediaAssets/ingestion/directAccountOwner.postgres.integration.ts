@@ -7,7 +7,7 @@ import { applyWorkspaceDatabaseScopeInExecutor, type DatabaseExecutor } from "..
 import { withPostgresIntegrationFixture } from "../../testSupport/postgresIntegration";
 import {
   applyMediaAssetWithDirectWriterForWorkspace,
-  loadReusableMediaBlobForWorkspace,
+  assertExistingMediaBlobMatchesForWorkspace,
   replayDirectMediaAssetForWorkspace,
 } from "..";
 import {
@@ -194,9 +194,9 @@ test("direct writer keeps original payload and terminal replay under canonical a
       )).rows[0]!.value;
       assert.equal(terminal.user_id, fixture.userId);
       assert.equal(terminal.state, "applied");
-      assert.equal((await loadReusableMediaBlobForWorkspace(
+      await assertExistingMediaBlobMatchesForWorkspace(
         fixture.userId, fixture.workspaceId, input, Date.now() + 5_000,
-      ))?.sha256, sha256);
+      );
       assert.equal((await replayDirectMediaAssetForWorkspace(
         fixture.userId, fixture.workspaceId, input, "live_applied", Date.now() + 5_000,
       )).mediaAsset.mediaAssetId, writer.mediaAssetId);

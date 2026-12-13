@@ -20,7 +20,7 @@ import {
   passthroughMediaBlobNormalizationVersion,
   type MediaAsset,
   type MediaAssetImageIngestionMetadataInput,
-  type MediaBlob,
+  type MediaBlobNormalizationVersion,
   type CompleteMediaAssetUploadInput,
 } from "../types";
 import {
@@ -36,7 +36,6 @@ import {
 const testUserId = "user-1";
 const testWorkspaceId = "11111111-1111-4111-8111-111111111111";
 const testMediaAssetId = "22222222-2222-4222-8222-222222222222";
-const testMediaBlobId = "33333333-3333-4333-8333-333333333333";
 const testReplicaId = "44444444-4444-4444-8444-444444444444";
 const testAttemptToken = "66666666-6666-4666-8666-666666666666";
 const testReservationToken = "77777777-7777-4777-8777-777777777777";
@@ -127,21 +126,6 @@ function ingestImageMediaAssetWithDependencies(
   );
 }
 
-function createMediaBlob(
-  normalizationVersion: MediaBlob["normalizationVersion"],
-): MediaBlob {
-  return {
-    mediaBlobId: testMediaBlobId,
-    mimeType: imageJpegCardMediaBlobMimeType,
-    sizeBytes: testNormalizedBytes.byteLength,
-    sha256: testNormalizedSha256,
-    storageKey: buildMediaBlobStorageKey(testNormalizedSha256),
-    normalizationVersion,
-    createdAt: "2026-02-28T10:00:01.000Z",
-    updatedAt: "2026-02-28T10:00:01.000Z",
-  };
-}
-
 function createMediaAsset(input: CompleteMediaAssetUploadInput): MediaAsset {
   return {
     mediaAssetId: input.mediaAssetId,
@@ -166,7 +150,7 @@ function createCapability(): DirectMediaBlobStorageCapability {
 function acquiredAttempt(
   status: "acquired" | "replayed" | "expired_takeover",
   capability: DirectMediaBlobStorageCapability,
-  normalizationVersion: MediaBlob["normalizationVersion"],
+  normalizationVersion: MediaBlobNormalizationVersion,
 ): DirectMediaBlobWriterAttemptResult {
   return {
     status,
@@ -204,13 +188,13 @@ type IngestionHarness = Readonly<{
   waitCalls: Array<Readonly<{ leaseExpiresAt: string; requestDeadlineAtMs: number }>>;
   replayStatuses: Array<string>;
   replayDeadlines: Array<number>;
-  reusableDeadlines: Array<number>;
+  blobMetadataDeadlines: Array<number>;
   storageSignal: AbortSignal;
   abortHandleDisposals: Array<string>;
   capabilities: ReadonlyArray<DirectMediaBlobStorageCapability>;
 }>;
 
-function createHarness(reusableBlob: MediaBlob | null): IngestionHarness {
+function createHarness(normalizationVersion: MediaBlobNormalizationVersion): IngestionHarness {
   let nowMs = testStartedAtMs;
   let beginCallCount = 0;
   const attemptTokenCalls: Array<string> = [];
@@ -223,12 +207,10 @@ function createHarness(reusableBlob: MediaBlob | null): IngestionHarness {
   const waitCalls: IngestionHarness["waitCalls"][number][] = [];
   const replayStatuses: Array<string> = [];
   const replayDeadlines: Array<number> = [];
-  const reusableDeadlines: Array<number> = [];
+  const blobMetadataDeadlines: Array<number> = [];
   const storageSignal = new AbortController().signal;
   const abortHandleDisposals: Array<string> = [];
   const capabilities = [createCapability(), createCapability(), createCapability()];
-  const normalizationVersion = reusableBlob?.normalizationVersion
-    ?? imageJpegCardMediaBlobNormalizationVersion;
 
   return {
     attemptTokenCalls,
@@ -241,7 +223,7 @@ function createHarness(reusableBlob: MediaBlob | null): IngestionHarness {
     waitCalls,
     replayStatuses,
     replayDeadlines,
-    reusableDeadlines,
+    blobMetadataDeadlines,
     storageSignal,
     abortHandleDisposals,
     capabilities,
@@ -288,7 +270,7 @@ function createHarness(reusableBlob: MediaBlob | null): IngestionHarness {
         failureCalls.push(writer);
         return "unreferenced";
       },
-      loadReusableMediaBlobForWorkspaceFn: async (
+      assertExistingMediaBlobMatchesForWorkspaceFn: async (
         userId,
         workspaceId,
         input,
@@ -297,8 +279,7 @@ function createHarness(reusableBlob: MediaBlob | null): IngestionHarness {
         assert.equal(userId, testUserId);
         assert.equal(workspaceId, testWorkspaceId);
         assert.equal(input.sha256, testNormalizedSha256);
-        reusableDeadlines.push(deadlineAtMs);
-        return reusableBlob;
+        blobMetadataDeadlines.push(deadlineAtMs);
       },
       replayDirectMediaAssetForWorkspaceFn: async (
         userId,
@@ -339,7 +320,7 @@ function createHarness(reusableBlob: MediaBlob | null): IngestionHarness {
 }
 
 test("direct ingestion uses one sub-29-second deadline, token, capability chain, and abort signal", async () => {
-  const harness = createHarness(null);
+  const harness = createHarness(imageJpegCardMediaBlobNormalizationVersion);
   const requestAbort = new AbortController();
   const result = await ingestImageMediaAssetWithDependenciesAndDeadline(
     createInput(),
@@ -382,7 +363,7 @@ test("direct ingestion uses one sub-29-second deadline, token, capability chain,
   assert.equal(harness.storageCalls[0]?.writer.attemptToken, testAttemptToken);
   assert.equal(harness.applyCalls.length, 1);
   assert.equal(harness.applyCalls[0]?.operationDeadlineAt, operationDeadlineAt);
-  assert.deepEqual(harness.reusableDeadlines, [
+  assert.deepEqual(harness.blobMetadataDeadlines, [
     Date.parse(operationDeadlineAt),
   ]);
   assert.deepEqual(harness.abortHandleDisposals, ["storage_and_apply"]);
@@ -390,7 +371,7 @@ test("direct ingestion uses one sub-29-second deadline, token, capability chain,
 });
 
 test("an exhausted preprocessing budget stops before normalization, acquisition, or storage", async () => {
-  const harness = createHarness(null);
+  const harness = createHarness(imageJpegCardMediaBlobNormalizationVersion);
   const requestDeadline = createRequestDeadline();
   harness.setNowMs(requestDeadline.preprocessingDeadlineAtMs);
   let normalizationCalls = 0;
@@ -423,7 +404,7 @@ test("an exhausted preprocessing budget stops before normalization, acquisition,
 });
 
 test("direct ingestion rejects insufficient post-preprocessing budget before acquisition", async () => {
-  const harness = createHarness(null);
+  const harness = createHarness(imageJpegCardMediaBlobNormalizationVersion);
   const dependencies: ImageMediaAssetIngestionDependencies = {
     ...harness.dependencies,
     normalizeImageBytesForCardFn: async (bytes) => {
@@ -455,7 +436,7 @@ test("direct ingestion rejects insufficient post-preprocessing budget before acq
 });
 
 test("direct ingestion rejects insufficient storage budget before permanent mutation", async () => {
-  const harness = createHarness(null);
+  const harness = createHarness(imageJpegCardMediaBlobNormalizationVersion);
   const begin = harness.dependencies.beginDirectMediaBlobWriterAttemptWithOwnerFn;
   let beginCalls = 0;
   const dependencies: ImageMediaAssetIngestionDependencies = {
@@ -490,7 +471,7 @@ test("direct ingestion rejects insufficient storage budget before permanent muta
 });
 
 test("direct ingestion terminalizes an acquired lease beyond its absolute target before storage", async () => {
-  const harness = createHarness(null);
+  const harness = createHarness(imageJpegCardMediaBlobNormalizationVersion);
   const begin = harness.dependencies.beginDirectMediaBlobWriterAttemptWithOwnerFn;
   const dependencies: ImageMediaAssetIngestionDependencies = {
     ...harness.dependencies,
@@ -522,7 +503,7 @@ test("direct ingestion terminalizes an acquired lease beyond its absolute target
 });
 
 test("direct ingestion terminalizes a late renewal before storage", async () => {
-  const harness = createHarness(null);
+  const harness = createHarness(imageJpegCardMediaBlobNormalizationVersion);
   const begin = harness.dependencies.beginDirectMediaBlobWriterAttemptWithOwnerFn;
   let beginCalls = 0;
   const dependencies: ImageMediaAssetIngestionDependencies = {
@@ -555,20 +536,26 @@ test("direct ingestion terminalizes a late renewal before storage", async () => 
   assert.deepEqual(harness.applyCalls, []);
 });
 
-test("direct ingestion reuses compatible normalized or passthrough blobs and renews before apply", async () => {
+test("direct ingestion verifies permanent storage with the reserved normalization version before applying", async () => {
   for (const normalizationVersion of [
     imageJpegCardMediaBlobNormalizationVersion,
     passthroughMediaBlobNormalizationVersion,
   ] as const) {
-    const harness = createHarness(createMediaBlob(normalizationVersion));
+    const harness = createHarness(normalizationVersion);
     const result = await ingestImageMediaAssetWithDependencies(
       createInput(),
-      harness.dependencies,
+      {
+        ...harness.dependencies,
+        applyMediaAssetWithDirectWriterForWorkspaceFn: async (...args) => {
+          assert.equal(harness.storageCalls.length, 1);
+          assert.equal(harness.storageCalls[0]?.writer.normalizationVersion, normalizationVersion);
+          return harness.dependencies.applyMediaAssetWithDirectWriterForWorkspaceFn(...args);
+        },
+      },
     );
 
     assert.equal(result.applied, true);
-    assert.deepEqual(harness.storageCalls, []);
-    assert.equal(harness.beginCalls.length, 2);
+    assert.equal(harness.beginCalls.length, 3);
     assert.equal(harness.applyCalls.length, 1);
     assert.equal(
       harness.applyCalls[0]?.writer.normalizationVersion,
@@ -578,9 +565,7 @@ test("direct ingestion reuses compatible normalized or passthrough blobs and ren
 });
 
 test("direct ingestion replays acquisition commit uncertainty with the same token", async () => {
-  const harness = createHarness(
-    createMediaBlob(imageJpegCardMediaBlobNormalizationVersion),
-  );
+  const harness = createHarness(imageJpegCardMediaBlobNormalizationVersion);
   const begin = harness.dependencies.beginDirectMediaBlobWriterAttemptWithOwnerFn;
   let loseFirstResponse = true;
   const observedTokens: Array<string> = [];
@@ -604,7 +589,7 @@ test("direct ingestion replays acquisition commit uncertainty with the same toke
 });
 
 test("initial acquisition expiry after unknown commit preserves the unknown outcome", async () => {
-  const harness = createHarness(null);
+  const harness = createHarness(imageJpegCardMediaBlobNormalizationVersion);
   const begin = harness.dependencies
     .beginDirectMediaBlobWriterAttemptWithOwnerFn;
   const observedTokens: Array<string> = [];
@@ -652,7 +637,7 @@ test("busy and rejected acquisition statuses never enter storage, apply, or term
     ["aborted", 409],
   ] as const;
   for (const [status, expectedStatusCode] of cases) {
-    const harness = createHarness(null);
+    const harness = createHarness(imageJpegCardMediaBlobNormalizationVersion);
     const dependencies: ImageMediaAssetIngestionDependencies = {
       ...harness.dependencies,
       beginDirectMediaBlobWriterAttemptWithOwnerFn: async () => status === "busy"
@@ -692,7 +677,7 @@ test("terminal acquisition replay returns matching peer state without storage", 
     "referenced",
     "peer_conflict",
   ] as const) {
-    const harness = createHarness(null);
+    const harness = createHarness(imageJpegCardMediaBlobNormalizationVersion);
     const result = await ingestImageMediaAssetWithDependencies(
       createInput(),
       {
@@ -711,9 +696,7 @@ test("terminal acquisition replay returns matching peer state without storage", 
 });
 
 test("direct ingestion replays apply commit uncertainty with the exact writer and deadline", async () => {
-  const harness = createHarness(
-    createMediaBlob(imageJpegCardMediaBlobNormalizationVersion),
-  );
+  const harness = createHarness(imageJpegCardMediaBlobNormalizationVersion);
   const apply = harness.dependencies
     .applyMediaAssetWithDirectWriterForWorkspaceFn;
   const ambiguousCalls: IngestionHarness["applyCalls"][number][] = [];
@@ -745,9 +728,7 @@ test("direct ingestion replays apply commit uncertainty with the exact writer an
 });
 
 test("direct ingestion terminalizes before translating operation-deadline expiry", async () => {
-  const harness = createHarness(
-    createMediaBlob(imageJpegCardMediaBlobNormalizationVersion),
-  );
+  const harness = createHarness(imageJpegCardMediaBlobNormalizationVersion);
   let applyCalls = 0;
   const dependencies: ImageMediaAssetIngestionDependencies = {
     ...harness.dependencies,
@@ -777,7 +758,7 @@ test("direct ingestion terminalizes before translating operation-deadline expiry
   assert.equal(harness.storageSignal.aborted, false);
   assert.equal(applyCalls, 1);
   assert.equal(harness.failureCalls.length, 1);
-  assert.deepEqual(harness.storageCalls, []);
+  assert.equal(harness.storageCalls.length, 1);
 });
 
 test("direct writer distinguishes elapsed and excessive operation deadlines", () => {
@@ -805,7 +786,7 @@ test("direct writer distinguishes elapsed and excessive operation deadlines", ()
 });
 
 test("direct ingestion terminalizes revoked storage failure after lease expiry without a second mutation", async () => {
-  const harness = createHarness(null);
+  const harness = createHarness(imageJpegCardMediaBlobNormalizationVersion);
   const storageError = new Error("permanent storage failed");
   const failureCalls: Array<Readonly<{
     writer: DirectMediaBlobWriterAttemptExactInput;

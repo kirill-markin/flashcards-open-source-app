@@ -6,10 +6,10 @@
  * RUSTFS_IT_ACCESS_KEY_ID=... RUSTFS_IT_SECRET_ACCESS_KEY=<at least 32 bytes>
  * node --test --import tsx src/mediaAssets/storage/rustfs.integration.ts
  * Set DATABASE_URL (backend_app) and TEST_DATABASE_ADMIN_URL for signed image sessions
- * against a disposable migrated Postgres database.
+ * and cleanup/re-upload tests against a disposable migrated Postgres database.
  */
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,14 +36,18 @@ import {
   headChatFileObjectSize,
   putChatFileObject,
 } from "../../chatFiles/storage";
+import { loadMediaAssetWithBlobForWorkspace, replayDirectMediaAssetForWorkspace } from "..";
+import { beginDirectMediaBlobWriterAttemptWithOwner } from "../blobLifecycle";
+import { runMediaBlobCleanupBatch } from "../blobLifecycle/cleanup/processor";
 import {
   abortImageUploadSession,
   beginImageUploadSession,
   completeImageUploadSession,
   type ImageUploadSessionScope,
 } from "../imageUploadSessions";
-import { createDirectImageIngestionRequestDeadline } from "../ingestion";
+import { createDirectImageIngestionRequestDeadline, ingestImageMediaAsset } from "../ingestion";
 import { buildMediaBlobStorageKey, buildMediaUploadStagingStorageKey } from "../storageKeys";
+import { imageJpegCardMediaBlobNormalizationVersion } from "../types";
 import {
   createMediaAssetsS3Client,
   getMediaAssetsS3Client,
@@ -63,6 +67,7 @@ import {
 } from "./index";
 import { loadMediaAssetObjectMetadataWithDependencies } from "./objects";
 import { storeCatalogImageBlobBytesIfAbsent } from "./direct";
+import { getS3ErrorStatusCode } from "./errors";
 import {
   promoteMediaAssetUploadToBlobWithCapabilityVerifier,
   storeMediaAssetBlobBytesIfAbsentWithCapabilityVerifier,
@@ -174,6 +179,17 @@ async function presignedPut(sessionMediaAssetId: string, operationId: string, by
   return storageKey;
 }
 
+async function withImageUploadDeadline<Result>(
+  run: (deadline: ReturnType<typeof createDirectImageIngestionRequestDeadline>) => Promise<Result>,
+): Promise<Result> {
+  const deadline = createDirectImageIngestionRequestDeadline(createStandaloneDirectImageIngestionRequestTiming(Date.now()));
+  try {
+    return await run(deadline);
+  } finally {
+    deadline.dispose();
+  }
+}
+
 test.before(async () => {
   await raw.send(new CreateBucketCommand({ Bucket: bucketName }));
 });
@@ -253,26 +269,16 @@ test("signed image sessions verify staging and commit exactly one replayable ass
       connectionId: randomUUID(),
     };
     const png = await sharp({ create: { width: 3, height: 3, channels: 3, background: "#2c7da0" } }).png().toBuffer();
-    const withDeadline = async <Result>(
-      run: (deadline: ReturnType<typeof createDirectImageIngestionRequestDeadline>) => Promise<Result>,
-    ): Promise<Result> => {
-      const deadline = createDirectImageIngestionRequestDeadline(createStandaloneDirectImageIngestionRequestTiming(Date.now()));
-      try {
-        return await run(deadline);
-      } finally {
-        deadline.dispose();
-      }
-    };
-    const begin = (mimeType: string, bytes: Buffer) => withDeadline((requestDeadline) => beginImageUploadSession({
+    const begin = (mimeType: string, bytes: Buffer) => withImageUploadDeadline((requestDeadline) => beginImageUploadSession({
       ...scope, mimeType, sizeBytes: bytes.byteLength, sha256: sha256Hex(bytes),
       lastModifiedByReplicaId: fixture.replicaId, requestDeadline, observationScope: testObservationScope,
     }));
     const complete = (sessionId: string, actor: ImageUploadSessionScope) =>
-      withDeadline((requestDeadline) => completeImageUploadSession({
+      withImageUploadDeadline((requestDeadline) => completeImageUploadSession({
         ...actor, sessionId, requestDeadline, observationScope: testObservationScope,
       }));
     const abort = (sessionId: string, actor: ImageUploadSessionScope) =>
-      withDeadline((requestDeadline) => abortImageUploadSession({ ...actor, sessionId, requestDeadline }));
+      withImageUploadDeadline((requestDeadline) => abortImageUploadSession({ ...actor, sessionId, requestDeadline }));
     const hasCode = (code: string) => (error: unknown) => error instanceof HttpError && error.code === code;
     const put = async (target: Awaited<ReturnType<typeof begin>>, bytes: Buffer, headers: Readonly<Record<string, string>>) => {
       const response = await fetch(target.upload.url, { method: target.upload.method, headers, body: bytes });
@@ -370,6 +376,196 @@ test("signed image sessions verify staging and commit exactly one replayable ass
     );
     await assert.rejects(complete(target.sessionId, scope), hasCode("WORKSPACE_ACCESS_DENIED"));
     await assert.rejects(abort(target.sessionId, scope), hasCode("WORKSPACE_ACCESS_DENIED"));
+  });
+});
+
+for (const uploadMethod of ["direct", "signed"] as const) {
+  test(`${uploadMethod} image re-upload restores permanent bytes after cleanup`, {
+    skip: process.env.DATABASE_URL === undefined && process.env.TEST_DATABASE_ADMIN_URL === undefined,
+    timeout: 30_000,
+  }, async () => {
+    await withPostgresIntegrationFixture(async (fixture) => {
+      const { userId, workspaceId, replicaId, createdAt, ownerPool } = fixture;
+      const png = await sharp(randomBytes(8 * 8 * 3), {
+        raw: { width: 8, height: 8, channels: 3 },
+      }).png().toBuffer();
+      const observationScope = testObservationScope;
+      const directInput = () => ({
+        userId, workspaceId, imageBytes: png, observationScope,
+        metadata: {
+          mediaAssetId: randomUUID(), lastOperationId: randomUUID(),
+          lastModifiedByReplicaId: replicaId, createdAt, clientUpdatedAt: createdAt, sourceUrl: null,
+        },
+      });
+      const original = await ingestImageMediaAsset(directInput());
+      assert.equal(original.applied, true);
+      const { mediaBlob } = await loadMediaAssetWithBlobForWorkspace(
+        userId, workspaceId, original.mediaAsset.mediaAssetId,
+      );
+      const { mediaBlobId, sha256, storageKey, sizeBytes, mimeType } = mediaBlob;
+      const permanentObject = { Bucket: bucketName, Key: storageKey };
+      const readPermanent = async (): Promise<Buffer> => {
+        const stored = await raw.send(new GetObjectCommand(permanentObject));
+        assert.equal(stored.ContentType, mimeType);
+        assert.equal(stored.ContentLength, sizeBytes);
+        assert.ok(stored.Body);
+        return Buffer.from(await stored.Body.transformToByteArray());
+      };
+
+      try {
+        const originalBytes = await readPermanent();
+        assert.equal(sha256Hex(originalBytes), sha256);
+
+        const duplicateInput = directInput();
+        const duplicate = await ingestImageMediaAsset(duplicateInput);
+        assert.equal(duplicate.applied, true);
+        assert.notEqual(duplicate.mediaAsset.mediaAssetId, original.mediaAsset.mediaAssetId);
+        assert.equal(duplicate.mediaAsset.sha256, sha256);
+        assert.deepEqual(await readPermanent(), originalBytes);
+        assert.deepEqual(await ingestImageMediaAsset(duplicateInput), { ...duplicate, applied: false });
+
+        const tombstones = await ownerPool.query(
+          "UPDATE content.media_assets SET deleted_at = now() WHERE workspace_id = $1 AND media_blob_id = $2 AND deleted_at IS NULL",
+          [workspaceId, mediaBlobId],
+        );
+        assert.equal(tombstones.rowCount, 2);
+        const due = await ownerPool.query(
+          "UPDATE content.media_blob_lifecycles SET cleanup_eligible_at = now() - interval '1 second' WHERE sha256 = $1",
+          [sha256],
+        );
+        assert.equal(due.rowCount, 1);
+        const cleanup = await runMediaBlobCleanupBatch({
+          leaseDurationMs: 30_000, maximumCandidates: 1, deadlineAtMs: Date.now() + 10_000,
+          observationScope, signal: AbortSignal.timeout(10_000),
+        });
+        assert.deepEqual(cleanup.results.map(({ sha256, outcome }) => ({ sha256, outcome })), [
+          { sha256, outcome: "deleted" },
+        ]);
+        await assert.rejects(
+          raw.send(new HeadObjectCommand(permanentObject)),
+          (error: unknown) => getS3ErrorStatusCode(error) === 404,
+        );
+        const retained = await ownerPool.query<{ sha256: string }>(
+          "SELECT sha256 FROM content.media_blobs WHERE media_blob_id = $1", [mediaBlobId],
+        );
+        assert.equal(retained.rows[0]?.sha256, sha256);
+
+        const assertRestored = async (mediaAssetId: string): Promise<void> => {
+          assert.notEqual(mediaAssetId, original.mediaAsset.mediaAssetId);
+          assert.notEqual(mediaAssetId, duplicate.mediaAsset.mediaAssetId);
+          const restored = await loadMediaAssetWithBlobForWorkspace(userId, workspaceId, mediaAssetId);
+          assert.equal(restored.mediaBlob.mediaBlobId, mediaBlobId);
+          assert.deepEqual(await readPermanent(), originalBytes);
+        };
+        if (uploadMethod === "direct") {
+          const input = directInput();
+          const result = await ingestImageMediaAsset(input);
+          assert.equal(result.applied, true);
+          await assertRestored(result.mediaAsset.mediaAssetId);
+          assert.deepEqual(await ingestImageMediaAsset(input), { ...result, applied: false });
+        } else {
+          const scope = { userId, workspaceId, connectionId: randomUUID() };
+          const target = await withImageUploadDeadline((requestDeadline) => beginImageUploadSession({
+            ...scope, mimeType: "image/png", sizeBytes: png.byteLength, sha256: sha256Hex(png),
+            lastModifiedByReplicaId: replicaId, requestDeadline, observationScope,
+          }));
+          const response = await fetch(target.upload.url, {
+            method: target.upload.method, headers: target.upload.headers, body: png,
+          });
+          assert.equal(response.status, 200, await response.text());
+          const complete = () => withImageUploadDeadline((requestDeadline) => completeImageUploadSession({
+            ...scope, sessionId: target.sessionId, requestDeadline, observationScope,
+          }));
+          const receipt = await complete();
+          assert.equal(receipt.mimeType, mimeType);
+          assert.equal(receipt.sizeBytes, sizeBytes);
+          await assertRestored(receipt.mediaAssetId);
+          assert.deepEqual(await complete(), receipt);
+        }
+      } finally {
+        await ownerPool.query("DELETE FROM content.media_blob_cleanup_attempts WHERE sha256 = $1", [sha256]);
+      }
+    });
+  });
+}
+
+test("a failed same-asset upload cannot replay an older live reference", {
+  skip: process.env.DATABASE_URL === undefined && process.env.TEST_DATABASE_ADMIN_URL === undefined,
+  timeout: 30_000,
+}, async () => {
+  await withPostgresIntegrationFixture(async ({ userId, workspaceId, replicaId, createdAt, ownerPool }) => {
+    const png = await sharp(randomBytes(8 * 8 * 3), {
+      raw: { width: 8, height: 8, channels: 3 },
+    }).png().toBuffer();
+    const originalInput = {
+      userId, workspaceId, imageBytes: png, observationScope: testObservationScope,
+      metadata: {
+        mediaAssetId: randomUUID(), lastOperationId: randomUUID(),
+        lastModifiedByReplicaId: replicaId, createdAt, clientUpdatedAt: createdAt, sourceUrl: null,
+      },
+    };
+    const original = await ingestImageMediaAsset(originalInput);
+    assert.equal(original.applied, true);
+    const { mediaBlob } = await loadMediaAssetWithBlobForWorkspace(
+      userId, workspaceId, original.mediaAsset.mediaAssetId,
+    );
+    const { sha256, storageKey, sizeBytes, mimeType } = mediaBlob;
+    const permanentObject = { Bucket: bucketName, Key: storageKey };
+    const stored = await raw.send(new GetObjectCommand(permanentObject));
+    assert.ok(stored.Body);
+    const originalBytes = Buffer.from(await stored.Body.transformToByteArray());
+    const corruptBytes = Buffer.from(originalBytes);
+    corruptBytes[0] ^= 1;
+    await raw.send(new PutObjectCommand({ ...permanentObject, Body: corruptBytes, ContentType: mimeType }));
+
+    const input = {
+      ...originalInput,
+      metadata: {
+        ...originalInput.metadata,
+        lastOperationId: randomUUID(),
+        clientUpdatedAt: new Date(Date.parse(createdAt) + 1_000).toISOString(),
+      },
+    };
+    const isStorageMismatch = (error: unknown) =>
+      error instanceof HttpError && error.code === "MEDIA_ASSET_UPLOAD_MISMATCH"
+      && error.message.includes("mismatchedFields=sha256");
+    await assert.rejects(ingestImageMediaAsset(input), isStorageMismatch);
+    await assert.rejects(ingestImageMediaAsset(input), isStorageMismatch);
+    const unchanged = await loadMediaAssetWithBlobForWorkspace(userId, workspaceId, input.metadata.mediaAssetId);
+    assert.deepEqual(unchanged.mediaAsset, original.mediaAsset);
+
+    const attempts = await ownerPool.query<{ attempt_token: string; outcome: string }>(
+      `SELECT attempt_token, outcome FROM content.media_blob_writer_attempts
+       WHERE workspace_id = $1 AND media_asset_id = $2 AND operation_id = $3`,
+      [workspaceId, input.metadata.mediaAssetId, input.metadata.lastOperationId],
+    );
+    assert.deepEqual(attempts.rows.map(({ outcome }) => outcome), ["referenced", "referenced"]);
+    const terminalAttempt = await beginDirectMediaBlobWriterAttemptWithOwner({
+      attemptToken: attempts.rows[0]!.attempt_token,
+      userId, workspaceId, mediaAssetId: input.metadata.mediaAssetId,
+      operationId: input.metadata.lastOperationId, lastModifiedByReplicaId: replicaId,
+      sha256, storageKey, mimeType, sizeBytes, normalizationVersion: imageJpegCardMediaBlobNormalizationVersion,
+      sourceUrl: input.metadata.sourceUrl, assetCreatedAt: createdAt, clientUpdatedAt: input.metadata.clientUpdatedAt,
+    }, {
+      leaseTargetAt: new Date(Date.now() + 10_000).toISOString(),
+      operationDeadlineAt: new Date(Date.now() + 5_000).toISOString(),
+    });
+    const { status } = terminalAttempt;
+    assert.equal(status, "referenced");
+    const replayFailedAttempt = () => replayDirectMediaAssetForWorkspace(
+      userId, workspaceId, { ...input.metadata, sha256, mimeType, sizeBytes },
+      status, Date.now() + 5_000,
+    );
+    await assert.rejects(replayFailedAttempt(),
+      (error: unknown) => error instanceof HttpError && error.code === "MEDIA_ASSET_ID_CONFLICT");
+    assert.deepEqual(await ingestImageMediaAsset(originalInput), { ...original, applied: false });
+
+    await raw.send(new PutObjectCommand({ ...permanentObject, Body: originalBytes, ContentType: mimeType }));
+    const applied = await ingestImageMediaAsset(input);
+    assert.equal(applied.applied, true);
+    const { mediaAsset } = await loadMediaAssetWithBlobForWorkspace(userId, workspaceId, input.metadata.mediaAssetId);
+    assert.equal(mediaAsset.lastOperationId, input.metadata.lastOperationId);
+    assert.deepEqual(await replayFailedAttempt(), { mediaAsset, applied: false });
   });
 });
 
