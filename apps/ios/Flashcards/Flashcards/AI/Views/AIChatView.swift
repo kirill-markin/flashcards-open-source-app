@@ -1018,7 +1018,7 @@ struct AIChatView: View {
             return
         }
         if self.chatStore.canStopResponse {
-            self.chatStore.cancelStreaming()
+            self.chatStore.stopResponse()
             return
         }
 

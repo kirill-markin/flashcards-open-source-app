@@ -80,6 +80,7 @@
 "ai.error.standaloneGuestChat.dailyLimit" = "게스트가 오늘의 공유 AI 채팅 메시지 한도를 모두 사용했습니다. UTC 자정이 지난 후 다시 시도하세요.";
 "ai.error.standaloneGuestChat.textOnly" = "이 서버는 게스트의 일반 텍스트 채팅만 지원합니다. 첨부 파일을 제거한 뒤 다시 시도하세요. 채팅에 이미 첨부 파일이 있다면 텍스트 전용 새 채팅을 시작하세요.";
 "ai.error.standaloneGuestChat.signIn" = "로그인해서 서버의 AI 채팅을 이용할 수도 있습니다.";
+"ai.error.stopUnconfirmed" = "응답이 중지되었는지 확인할 수 없습니다.";
 "ai.error.summary.couldNotContinue" = "AI 응답을 이어가지 못함";
 "ai.error.summary.invalidResponse" = "잘못된 AI 응답 수신";
 "ai.error.summary.configuration" = "AI 구성 오류";

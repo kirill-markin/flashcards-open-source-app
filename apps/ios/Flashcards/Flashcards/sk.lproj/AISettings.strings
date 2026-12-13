@@ -80,6 +80,7 @@
 "ai.error.standaloneGuestChat.dailyLimit" = "Hostia vyčerpali dnešný spoločný limit správ v chate s AI. Skúste to znova po polnoci UTC.";
 "ai.error.standaloneGuestChat.textOnly" = "Server hosťom hradí iba textový čet. Odstráňte prílohy a skúste to znova. Ak chat už obsahuje prílohy, začnite nový chat iba s textom.";
 "ai.error.standaloneGuestChat.signIn" = "Môžete sa tiež prihlásiť a používať chat s AI na tomto serveri.";
+"ai.error.stopUnconfirmed" = "Nepodarilo sa potvrdiť, že sa odpoveď zastavila.";
 "ai.error.summary.couldNotContinue" = "V odpovedi AI sa nepodarilo pokračovať";
 "ai.error.summary.invalidResponse" = "Prijatá neplatná odpoveď AI";
 "ai.error.summary.configuration" = "Chyba konfigurácie AI";

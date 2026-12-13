@@ -80,6 +80,7 @@
 "ai.error.standaloneGuestChat.dailyLimit" = "استهلك الضيوف الحصة المشتركة لدردشة الذكاء الاصطناعي اليوم. حاول مجددًا بعد منتصف الليل بالتوقيت العالمي المنسق (UTC).";
 "ai.error.standaloneGuestChat.textOnly" = "يموّل هذا الخادم الدردشة للضيوف بالنص العادي فقط. أزل المرفقات وحاول مجددًا. إذا كانت الدردشة تحتوي بالفعل على مرفقات، فابدأ دردشة جديدة نصية فقط.";
 "ai.error.standaloneGuestChat.signIn" = "يمكنك أيضًا تسجيل الدخول لاستخدام دردشة الذكاء الاصطناعي على الخادم.";
+"ai.error.stopUnconfirmed" = "تعذّر التأكد من توقف الرد.";
 "ai.error.summary.couldNotContinue" = "تعذر متابعة استجابة الذكاء الاصطناعي";
 "ai.error.summary.invalidResponse" = "تم تلقي استجابة AI غير صالحة";
 "ai.error.summary.configuration" = "خطأ في تكوين الذكاء الاصطناعي";

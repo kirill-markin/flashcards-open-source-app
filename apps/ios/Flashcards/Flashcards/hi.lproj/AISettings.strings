@@ -80,6 +80,7 @@
 "ai.error.standaloneGuestChat.dailyLimit" = "अतिथियों ने आज के साझा AI चैट संदेशों की सीमा पूरी कर ली है। UTC के अनुसार आधी रात के बाद फिर कोशिश करें।";
 "ai.error.standaloneGuestChat.textOnly" = "यह सर्वर अतिथियों के लिए केवल सादे टेक्स्ट वाली चैट का खर्च उठाता है। अटैचमेंट हटाकर फिर कोशिश करें। अगर चैट में पहले से अनुलग्नक हैं, तो केवल टेक्स्ट वाली नई चैट शुरू करें।";
 "ai.error.standaloneGuestChat.signIn" = "सर्वर की AI चैट इस्तेमाल करने के लिए आप साइन इन भी कर सकते हैं।";
+"ai.error.stopUnconfirmed" = "पुष्टि नहीं हो सकी कि जवाब रुक गया है।";
 "ai.error.summary.couldNotContinue" = "एआई प्रतिक्रिया जारी नहीं रखी जा सकी";
 "ai.error.summary.invalidResponse" = "एक अमान्य AI प्रतिक्रिया प्राप्त हुई";
 "ai.error.summary.configuration" = "एआई कॉन्फ़िगरेशन त्रुटि";

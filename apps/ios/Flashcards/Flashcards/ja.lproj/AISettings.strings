@@ -80,6 +80,7 @@
 "ai.error.standaloneGuestChat.dailyLimit" = "ゲスト向けの本日分の AI チャット共有枠を使い切りました。UTC の午前 0 時を過ぎてからもう一度お試しください。";
 "ai.error.standaloneGuestChat.textOnly" = "このサーバーがゲストに提供するチャットはテキストのみです。添付を削除して再試行してください。チャットに添付ファイルがすでにある場合は、テキストのみの新しいチャットを開始してください。";
 "ai.error.standaloneGuestChat.signIn" = "サーバーの AI チャットを利用するには、ログインすることもできます。";
+"ai.error.stopUnconfirmed" = "応答が停止したことを確認できませんでした。";
 "ai.error.summary.couldNotContinue" = "AI の応答を続行できませんでした";
 "ai.error.summary.invalidResponse" = "無効な AI 応答を受信しました";
 "ai.error.summary.configuration" = "AI 構成エラー";

@@ -80,6 +80,7 @@
 "ai.error.standaloneGuestChat.dailyLimit" = "مهمانان سهمیهٔ مشترک امروز گفت‌وگوی هوش مصنوعی را مصرف کرده‌اند. پس از نیمه‌شب به وقت جهانی (UTC) دوباره تلاش کنید.";
 "ai.error.standaloneGuestChat.textOnly" = "این سرور فقط گفت‌وگوی متنی مهمانان را تأمین می‌کند. پیوست‌ها را بردارید و دوباره تلاش کنید. اگر گفت‌وگو از قبل پیوست دارد، گفت‌وگوی جدیدی فقط با متن شروع کنید.";
 "ai.error.standaloneGuestChat.signIn" = "برای استفاده از گفت‌وگوی هوش مصنوعی سرور می‌توانید وارد حساب خود هم بشوید.";
+"ai.error.stopUnconfirmed" = "تأیید توقف پاسخ ممکن نبود.";
 "ai.error.summary.couldNotContinue" = "ادامهٔ پاسخ هوش مصنوعی ممکن نشد";
 "ai.error.summary.invalidResponse" = "پاسخ نامعتبری از هوش مصنوعی دریافت شد";
 "ai.error.summary.configuration" = "خطای پیکربندی هوش مصنوعی";

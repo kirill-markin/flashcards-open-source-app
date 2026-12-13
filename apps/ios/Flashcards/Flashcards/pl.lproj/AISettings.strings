@@ -80,6 +80,7 @@
 "ai.error.standaloneGuestChat.dailyLimit" = "Goście wykorzystali dzisiejszy wspólny limit wiadomości w czacie AI. Spróbuj ponownie po północy czasu UTC.";
 "ai.error.standaloneGuestChat.textOnly" = "Serwer finansuje gościom wyłącznie czat tekstowy. Usuń załączniki i spróbuj ponownie. Jeśli czat zawiera już załączniki, rozpocznij nowy czat tekstowy.";
 "ai.error.standaloneGuestChat.signIn" = "Możesz też się zalogować, aby korzystać z czatu AI na tym serwerze.";
+"ai.error.stopUnconfirmed" = "Nie udało się potwierdzić, że odpowiadanie zostało przerwane.";
 "ai.error.summary.couldNotContinue" = "Nie udało się kontynuować odpowiedzi AI";
 "ai.error.summary.invalidResponse" = "Otrzymano nieprawidłową odpowiedź AI";
 "ai.error.summary.configuration" = "Błąd konfiguracji AI";

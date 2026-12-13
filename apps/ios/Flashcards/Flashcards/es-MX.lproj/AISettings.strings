@@ -80,6 +80,7 @@
 "ai.error.standaloneGuestChat.dailyLimit" = "Los invitados agotaron la cuota compartida de chat con IA de hoy. Vuelve a intentarlo después de la medianoche (UTC).";
 "ai.error.standaloneGuestChat.textOnly" = "El servidor solo financia el chat de texto para invitados. Quita los archivos adjuntos e inténtalo de nuevo. Si el chat ya tiene archivos adjuntos, inicia un chat nuevo solo de texto.";
 "ai.error.standaloneGuestChat.signIn" = "También puedes iniciar sesión para usar el chat con IA del servidor.";
+"ai.error.stopUnconfirmed" = "No se pudo confirmar que se haya detenido la respuesta.";
 "ai.error.summary.couldNotContinue" = "No se pudo continuar la respuesta de IA";
 "ai.error.summary.invalidResponse" = "Se recibio una respuesta de IA no valida";
 "ai.error.summary.configuration" = "Error de configuracion de IA";

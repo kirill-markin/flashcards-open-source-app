@@ -80,6 +80,7 @@
 "ai.error.standaloneGuestChat.dailyLimit" = "ผู้เยี่ยมชมใช้โควตาแชท AI ร่วมกันของวันนี้หมดแล้ว ลองใหม่หลังเที่ยงคืนตามเวลา UTC";
 "ai.error.standaloneGuestChat.textOnly" = "เซิร์ฟเวอร์นี้ออกค่าใช้จ่ายให้เฉพาะแชตข้อความธรรมดาของผู้ใช้แบบผู้เยี่ยมชม นำไฟล์แนบออกแล้วลองอีกครั้ง หากแชทมีไฟล์แนบอยู่แล้ว ให้เริ่มแชทใหม่ที่มีเฉพาะข้อความ";
 "ai.error.standaloneGuestChat.signIn" = "คุณยังสามารถลงชื่อเข้าใช้เพื่อใช้แชท AI ของเซิร์ฟเวอร์ได้อีกด้วย";
+"ai.error.stopUnconfirmed" = "ไม่สามารถยืนยันได้ว่าการตอบกลับหยุดแล้ว";
 "ai.error.summary.couldNotContinue" = "ดำเนินคำตอบ AI ต่อไม่ได้";
 "ai.error.summary.invalidResponse" = "ได้รับคำตอบ AI ที่ไม่ถูกต้อง";
 "ai.error.summary.configuration" = "ข้อผิดพลาดในการกำหนดค่า AI";

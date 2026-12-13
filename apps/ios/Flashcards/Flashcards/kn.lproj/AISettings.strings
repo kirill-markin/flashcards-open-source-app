@@ -80,6 +80,7 @@
 "ai.error.standaloneGuestChat.dailyLimit" = "ಇಂದಿನ ಹಂಚಿಕೆಯ AI ಚಾಟ್ ಮಿತಿಯನ್ನು ಅತಿಥಿಗಳು ಮುಗಿಸಿದ್ದಾರೆ. UTC ಮಧ್ಯರಾತ್ರಿಯ ಬಳಿಕ ಮತ್ತೊಮ್ಮೆ ಪ್ರಯತ್ನಿಸಿ.";
 "ai.error.standaloneGuestChat.textOnly" = "ಈ ಸರ್ವರ್ ಅತಿಥಿಗಳಿಗೆ ಸರಳ ಪಠ್ಯ ಚಾಟ್‌ಗೆ ಮಾತ್ರ ಹಣ ನೀಡುತ್ತದೆ. ಲಗತ್ತುಗಳನ್ನು ತೆಗೆದು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ. ಚಾಟ್‌ನಲ್ಲಿ ಈಗಾಗಲೇ ಲಗತ್ತುಗಳಿದ್ದರೆ, ಪಠ್ಯ ಮಾತ್ರವಿರುವ ಹೊಸ ಚಾಟ್ ಆರಂಭಿಸಿ.";
 "ai.error.standaloneGuestChat.signIn" = "ಸರ್ವರ್‌ನ AI ಚಾಟ್ ಬಳಸಲು ನೀವು ಸೈನ್ ಇನ್ ಕೂಡ ಮಾಡಬಹುದು.";
+"ai.error.stopUnconfirmed" = "ಉತ್ತರ ನಿಂತಿದೆಯೇ ಎಂದು ಖಚಿತಪಡಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.";
 "ai.error.summary.couldNotContinue" = "AI ಉತ್ತರ ಮುಂದುವರಿಸಲಾಗಲಿಲ್ಲ";
 "ai.error.summary.invalidResponse" = "ಅಮಾನ್ಯ AI ಉತ್ತರ ಸ್ವೀಕರಿಸಲಾಗಿದೆ";
 "ai.error.summary.configuration" = "AI ಸಂರಚನಾ ದೋಷ";

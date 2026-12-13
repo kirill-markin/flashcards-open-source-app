@@ -80,6 +80,7 @@
 "ai.error.standaloneGuestChat.dailyLimit" = "അതിഥികൾ ഇന്നത്തെ പങ്കിട്ട AI ചാറ്റ് ക്വാട്ട തീർത്തു. UTC പ്രകാരം അർധരാത്രിക്കു ശേഷം വീണ്ടും ശ്രമിക്കുക.";
 "ai.error.standaloneGuestChat.textOnly" = "ഈ സെർവർ അതിഥികൾക്ക് ലളിതമായ ടെക്സ്റ്റ് ചാറ്റിന് മാത്രം പണം നൽകുന്നു. അറ്റാച്ച്മെന്റുകൾ നീക്കി വീണ്ടും ശ്രമിക്കുക. ചാറ്റിൽ ഇതിനകം അറ്റാച്ച്മെന്റുകൾ ഉണ്ടെങ്കിൽ, ടെക്സ്റ്റ് മാത്രമുള്ള പുതിയ ചാറ്റ് തുടങ്ങുക.";
 "ai.error.standaloneGuestChat.signIn" = "സെർവറിന്റെ AI ചാറ്റ് ഉപയോഗിക്കാൻ സൈൻ ഇൻ ചെയ്യുകയും ചെയ്യാം.";
+"ai.error.stopUnconfirmed" = "മറുപടി നിർത്തിയെന്ന് സ്ഥിരീകരിക്കാനായില്ല.";
 "ai.error.summary.couldNotContinue" = "AI മറുപടി തുടരാനായില്ല";
 "ai.error.summary.invalidResponse" = "അസാധുവായ AI മറുപടി ലഭിച്ചു";
 "ai.error.summary.configuration" = "AI കോൺഫിഗറേഷൻ പിശക്";

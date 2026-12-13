@@ -80,6 +80,7 @@
 "ai.error.standaloneGuestChat.dailyLimit" = "Gästerna har förbrukat dagens gemensamma kvot för AI-chatt. Försök igen efter midnatt UTC.";
 "ai.error.standaloneGuestChat.textOnly" = "Servern betalar bara för gästchatt med ren text. Ta bort bilagorna och försök igen. Om chatten redan innehåller bilagor kan du starta en ny chatt med bara text.";
 "ai.error.standaloneGuestChat.signIn" = "Du kan också logga in för att använda serverns AI-chatt.";
+"ai.error.stopUnconfirmed" = "Det gick inte att bekräfta att svaret stoppades.";
 "ai.error.summary.couldNotContinue" = "AI-svaret kunde inte fortsätta";
 "ai.error.summary.invalidResponse" = "Ett ogiltigt AI-svar togs emot";
 "ai.error.summary.configuration" = "Fel i AI-konfigurationen";

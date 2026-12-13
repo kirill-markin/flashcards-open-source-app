@@ -80,6 +80,7 @@
 "ai.error.standaloneGuestChat.dailyLimit" = "Külalised on tänase ühise AI-vestluse limiidi ära kasutanud. Proovi uuesti pärast südaööd UTC järgi.";
 "ai.error.standaloneGuestChat.textOnly" = "Server rahastab külalistele ainult tekstivestlust. Eemalda manused ja proovi uuesti. Kui vestlus sisaldab juba manuseid, alusta uut vestlust ainult tekstiga.";
 "ai.error.standaloneGuestChat.signIn" = "Serveri AI-vestluse kasutamiseks võid ka sisse logida.";
+"ai.error.stopUnconfirmed" = "Ei õnnestunud kinnitada, et vastuse koostamine peatati.";
 "ai.error.summary.couldNotContinue" = "Tehisintellekti vastust ei saanud jätkata";
 "ai.error.summary.invalidResponse" = "Saadi vigane tehisintellekti vastus";
 "ai.error.summary.configuration" = "Tehisintellekti seadistusviga";
