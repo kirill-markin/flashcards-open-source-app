@@ -80,6 +80,7 @@
 "ai.error.standaloneGuestChat.dailyLimit" = "Viesi ir izlietojuši šodienas kopējo MI tērzēšanas kvotu. Mēģiniet vēlreiz pēc pusnakts pēc UTC laika.";
 "ai.error.standaloneGuestChat.textOnly" = "Serveris viesiem apmaksā tikai teksta sarunas. Noņemiet pielikumus un mēģiniet vēlreiz. Ja tērzēšanā jau ir pielikumi, sāciet jaunu tērzēšanu tikai ar tekstu.";
 "ai.error.standaloneGuestChat.signIn" = "Varat arī pierakstīties, lai izmantotu servera MI tērzēšanu.";
+"ai.error.stopUnconfirmed" = "Neizdevās apstiprināt, ka atbildes sniegšana ir apturēta.";
 "ai.error.summary.couldNotContinue" = "Neizdevās turpināt MI atbildi";
 "ai.error.summary.invalidResponse" = "Saņemta nederīga MI atbilde";
 "ai.error.summary.configuration" = "MI konfigurācijas kļūda";

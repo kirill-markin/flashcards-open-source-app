@@ -80,6 +80,7 @@
 "ai.error.standaloneGuestChat.dailyLimit" = "Misafirler bugünkü ortak yapay zekâ sohbeti kotasını doldurdu. UTC’ye göre gece yarısından sonra yeniden deneyin.";
 "ai.error.standaloneGuestChat.textOnly" = "Sunucu misafirler için yalnızca düz metin sohbetini karşılar. Ekleri kaldırıp tekrar deneyin. Sohbette zaten ek varsa yalnızca metin içeren yeni bir sohbet başlatın.";
 "ai.error.standaloneGuestChat.signIn" = "Sunucunun yapay zekâ sohbetini kullanmak için giriş de yapabilirsiniz.";
+"ai.error.stopUnconfirmed" = "Yanıtın durdurulduğu doğrulanamadı.";
 "ai.error.summary.couldNotContinue" = "AI Yanıtına Devam Edilemedi";
 "ai.error.summary.invalidResponse" = "Geçersiz AI Yanıtı Alındı";
 "ai.error.summary.configuration" = "AI Yapılandırma Hatası";

@@ -80,6 +80,7 @@
 "ai.error.standaloneGuestChat.dailyLimit" = "Гостите изчерпаха общия лимит за чат с ИИ за днес. Опитайте отново след полунощ по UTC.";
 "ai.error.standaloneGuestChat.textOnly" = "Сървърът финансира чат за гости само с обикновен текст. Премахнете прикачените файлове и опитайте отново. Ако в чата вече има прикачени файлове, започнете нов чат само с текст.";
 "ai.error.standaloneGuestChat.signIn" = "Можете също да влезете, за да използвате чата с ИИ на сървъра.";
+"ai.error.stopUnconfirmed" = "Не успяхме да потвърдим, че отговорът е спрян.";
 "ai.error.summary.couldNotContinue" = "Не може да продължи отговорът на ИИ";
 "ai.error.summary.invalidResponse" = "Получен е невалиден ИИ отговор";
 "ai.error.summary.configuration" = "Грешка в конфигурацията на ИИ";

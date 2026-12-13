@@ -80,6 +80,7 @@
 "ai.error.standaloneGuestChat.dailyLimit" = "Svečiai išnaudojo šios dienos bendrą DI pokalbių kvotą. Bandykite dar kartą po vidurnakčio UTC laiku.";
 "ai.error.standaloneGuestChat.textOnly" = "Serveris svečiams finansuoja tik tekstinius pokalbius. Pašalinkite priedus ir bandykite dar kartą. Jei pokalbyje jau yra priedų, pradėkite naują pokalbį tik su tekstu.";
 "ai.error.standaloneGuestChat.signIn" = "Taip pat galite prisijungti ir naudotis serverio DI pokalbiais.";
+"ai.error.stopUnconfirmed" = "Nepavyko patvirtinti, kad atsakymas sustabdytas.";
 "ai.error.summary.couldNotContinue" = "Nepavyko tęsti DI atsakymo";
 "ai.error.summary.invalidResponse" = "Gautas netinkamas DI atsakymas";
 "ai.error.summary.configuration" = "DI konfigūracijos klaida";

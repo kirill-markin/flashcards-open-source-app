@@ -80,6 +80,7 @@
 "ai.error.standaloneGuestChat.dailyLimit" = "Vieraat ovat käyttäneet tämän päivän yhteisen tekoälykeskustelukiintiön. Yritä uudelleen keskiyön jälkeen UTC-ajassa.";
 "ai.error.standaloneGuestChat.textOnly" = "Palvelin maksaa vieraille vain tekstikeskustelut. Poista liitteet ja yritä uudelleen. Jos keskustelussa on jo liitteitä, aloita uusi keskustelu pelkällä tekstillä.";
 "ai.error.standaloneGuestChat.signIn" = "Voit myös kirjautua sisään käyttääksesi palvelimen tekoälykeskustelua.";
+"ai.error.stopUnconfirmed" = "Vastauksen pysähtymistä ei voitu vahvistaa.";
 "ai.error.summary.couldNotContinue" = "Tekoälyn vastausta ei voitu jatkaa";
 "ai.error.summary.invalidResponse" = "Saatiin virheellinen tekoälyn vastaus";
 "ai.error.summary.configuration" = "Tekoälyn määritysvirhe";

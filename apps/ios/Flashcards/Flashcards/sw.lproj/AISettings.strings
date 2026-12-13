@@ -80,6 +80,7 @@
 "ai.error.standaloneGuestChat.dailyLimit" = "Wageni wametumia mgao wa pamoja wa leo wa ujumbe wa gumzo la AI. Jaribu tena baada ya saa sita usiku kwa saa za UTC.";
 "ai.error.standaloneGuestChat.textOnly" = "Seva hii hulipia gumzo la maandishi pekee kwa wageni. Ondoa viambatisho na ujaribu tena. Ikiwa gumzo tayari lina viambatisho, anza gumzo jipya la maandishi pekee.";
 "ai.error.standaloneGuestChat.signIn" = "Unaweza pia kuingia ili kutumia gumzo la AI la seva.";
+"ai.error.stopUnconfirmed" = "Haikuwezekana kuthibitisha kwamba jibu limesimamishwa.";
 "ai.error.summary.couldNotContinue" = "Jibu la AI Halikuweza Kuendelea";
 "ai.error.summary.invalidResponse" = "Jibu Batili la AI Limepokelewa";
 "ai.error.summary.configuration" = "Hitilafu ya Usanidi wa AI";

@@ -48,6 +48,9 @@ extension AIChatStore {
             clientRequestId: clientRequestId,
             eventType: eventType
         )
+        guard self.activeAlert != .stopUnconfirmed else {
+            return
+        }
         self.activeAlert = .generalError(
             title: aiSettingsLocalized("ai.error.title", "Error"),
             message: self.aiChatRunFailureAlertMessage(message: message, errorCode: errorCode)

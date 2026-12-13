@@ -323,9 +323,23 @@ extension AIChatStore {
                       isAIChatRequestCancellationError(error: error) == false else {
                     return
                 }
-                self.showGeneralError(error: error)
+                self.showLiveReconciliationError(error)
             }
         }
+    }
+
+    private func showLiveReconciliationError(_ error: Error) {
+        guard self.activeAlert == .stopUnconfirmed else {
+            self.showGeneralError(error: error)
+            return
+        }
+
+        var metadata = aiChatErrorLogMetadata(error: error)
+        metadata["sessionId"] = self.chatSessionId
+        metadata["runId"] = self.activeRunId
+        metadata["errorSummary"] = Flashcards.errorMessage(error: error)
+        metadata["reason"] = "stop_reconciliation_failed"
+        logAIChatStoreEvent(action: "ai_stop_reconciliation_failed", metadata: metadata)
     }
 
     func handleLiveStreamTermination(
@@ -508,7 +522,7 @@ extension AIChatStore {
             return
         }
         self.pendingLiveReconciliationScope = scope
-        self.showGeneralError(error: error)
+        self.showLiveReconciliationError(error)
     }
 }
 

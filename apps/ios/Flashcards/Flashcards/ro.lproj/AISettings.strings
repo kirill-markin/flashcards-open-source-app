@@ -80,6 +80,7 @@
 "ai.error.standaloneGuestChat.dailyLimit" = "Invitații au epuizat cota comună de mesaje AI pentru astăzi. Încearcă din nou după miezul nopții UTC.";
 "ai.error.standaloneGuestChat.textOnly" = "Serverul finanțează doar conversațiile text pentru oaspeți. Eliminați atașamentele și încercați din nou. Dacă există deja fișiere atașate în conversație, începe o conversație nouă doar cu text.";
 "ai.error.standaloneGuestChat.signIn" = "Te poți și autentifica pentru a folosi chatul AI al serverului.";
+"ai.error.stopUnconfirmed" = "Nu s-a putut confirma că răspunsul a fost oprit.";
 "ai.error.summary.couldNotContinue" = "Răspunsul AI nu a putut fi continuat";
 "ai.error.summary.invalidResponse" = "S-a primit un răspuns AI nevalid";
 "ai.error.summary.configuration" = "Eroare de configurare AI";

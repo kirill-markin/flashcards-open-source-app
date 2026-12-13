@@ -272,7 +272,7 @@ enum AIChatRunLifecycle {
     case preparingSend
     case starting
     case streaming(AIChatActiveRunSession)
-    case stopping(previousRunId: String?)
+    case stopping(previousRunId: String?, attemptId: UUID)
 
     var composerPhase: AIChatComposerPhase {
         switch self {

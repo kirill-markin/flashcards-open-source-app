@@ -80,6 +80,7 @@
 "ai.error.standaloneGuestChat.dailyLimit" = "Tetamu telah menggunakan semua mesej sembang AI dalam kuota kongsi hari ini. Cuba lagi selepas tengah malam UTC.";
 "ai.error.standaloneGuestChat.textOnly" = "Pelayan ini hanya membiayai sembang teks biasa untuk tetamu. Buang lampiran dan cuba lagi. Jika sembang sudah mengandungi lampiran, mulakan sembang baharu dengan teks sahaja.";
 "ai.error.standaloneGuestChat.signIn" = "Anda juga boleh daftar masuk untuk menggunakan sembang AI pelayan ini.";
+"ai.error.stopUnconfirmed" = "Tidak dapat mengesahkan bahawa respons telah dihentikan.";
 "ai.error.summary.couldNotContinue" = "Respons AI tidak dapat diteruskan";
 "ai.error.summary.invalidResponse" = "Respons AI yang tidak sah diterima";
 "ai.error.summary.configuration" = "Ralat konfigurasi AI";

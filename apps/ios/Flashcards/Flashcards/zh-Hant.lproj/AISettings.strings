@@ -80,6 +80,7 @@
 "ai.error.standaloneGuestChat.dailyLimit" = "訪客已用完今天的共用 AI 聊天額度。請在 UTC 午夜後重試。";
 "ai.error.standaloneGuestChat.textOnly" = "此伺服器僅為訪客提供純文字聊天。請移除附件後再試。若聊天已包含附件，請開啟新的純文字聊天。";
 "ai.error.standaloneGuestChat.signIn" = "你也可以登入以使用這部伺服器的 AI 聊天。";
+"ai.error.stopUnconfirmed" = "無法確認回覆是否已停止。";
 "ai.error.summary.couldNotContinue" = "無法繼續 AI 回覆";
 "ai.error.summary.invalidResponse" = "收到無效的 AI 回應";
 "ai.error.summary.configuration" = "AI 設定錯誤";

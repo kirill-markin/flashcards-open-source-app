@@ -80,6 +80,7 @@
 "ai.error.standaloneGuestChat.dailyLimit" = "Gestir hafa notað sameiginlegan kvóta dagsins fyrir gervigreindarspjall. Reyndu aftur eftir miðnætti UTC.";
 "ai.error.standaloneGuestChat.textOnly" = "Þjónninn greiðir aðeins fyrir textaspjall gesta. Fjarlægðu viðhengin og reyndu aftur. Ef viðhengi eru þegar í spjallinu skaltu hefja nýtt spjall með texta eingöngu.";
 "ai.error.standaloneGuestChat.signIn" = "Þú getur líka skráð þig inn til að nota gervigreindarspjall þjónsins.";
+"ai.error.stopUnconfirmed" = "Ekki tókst að staðfesta að svarið hefði verið stöðvað.";
 "ai.error.summary.couldNotContinue" = "Ekki tókst að halda áfram með svar gervigreindar";
 "ai.error.summary.invalidResponse" = "Ógilt svar barst frá gervigreind";
 "ai.error.summary.configuration" = "Villa í uppsetningu gervigreindar";

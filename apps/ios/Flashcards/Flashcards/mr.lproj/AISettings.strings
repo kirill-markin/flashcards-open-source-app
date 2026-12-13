@@ -80,6 +80,7 @@
 "ai.error.standaloneGuestChat.dailyLimit" = "अतिथींनी आजचा सामायिक AI चॅट कोटा संपवला आहे. UTC नुसार मध्यरात्रीनंतर पुन्हा प्रयत्न करा.";
 "ai.error.standaloneGuestChat.textOnly" = "हे सर्व्हर अतिथींच्या फक्त साध्या मजकूर चॅटचा खर्च उचलते. संलग्नके काढून पुन्हा प्रयत्न करा. चॅटमध्ये आधीच जोडलेल्या फाइल असतील, तर फक्त मजकूर असलेले नवीन चॅट सुरू करा.";
 "ai.error.standaloneGuestChat.signIn" = "सर्व्हरचे AI चॅट वापरण्यासाठी तुम्ही साइन इनही करू शकता.";
+"ai.error.stopUnconfirmed" = "उत्तर थांबले आहे की नाही याची खात्री करता आली नाही.";
 "ai.error.summary.couldNotContinue" = "AI प्रतिसाद पुढे सुरू ठेवता आला नाही";
 "ai.error.summary.invalidResponse" = "अवैध AI प्रतिसाद मिळाला";
 "ai.error.summary.configuration" = "AI संरचना त्रुटी";

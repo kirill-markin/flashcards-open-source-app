@@ -80,6 +80,7 @@
 "ai.error.standaloneGuestChat.dailyLimit" = "مہمانوں نے آج کی مشترکہ AI چیٹ کی حد پوری کر لی ہے۔ UTC کے مطابق آدھی رات کے بعد دوبارہ کوشش کریں۔";
 "ai.error.standaloneGuestChat.textOnly" = "یہ سرور مہمانوں کے لیے صرف سادہ متن کی چیٹ کا خرچ اٹھاتا ہے۔ منسلکات ہٹا کر دوبارہ کوشش کریں۔ اگر چیٹ میں پہلے سے منسلکات موجود ہیں تو صرف متن والی نئی چیٹ شروع کریں۔";
 "ai.error.standaloneGuestChat.signIn" = "آپ سرور کی AI چیٹ استعمال کرنے کے لیے سائن ان بھی کر سکتے ہیں۔";
+"ai.error.stopUnconfirmed" = "تصدیق نہیں ہو سکی کہ جواب رک گیا ہے۔";
 "ai.error.summary.couldNotContinue" = "AI کا جواب جاری نہیں رہ سکا";
 "ai.error.summary.invalidResponse" = "AI کا غلط جواب موصول ہوا";
 "ai.error.summary.configuration" = "AI کی ترتیب میں خرابی";

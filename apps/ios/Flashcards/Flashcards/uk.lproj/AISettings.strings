@@ -80,6 +80,7 @@
 "ai.error.standaloneGuestChat.dailyLimit" = "Гості вичерпали спільний ліміт повідомлень у чаті зі ШІ на сьогодні. Спробуйте ще раз після опівночі за UTC.";
 "ai.error.standaloneGuestChat.textOnly" = "Сервер оплачує гостям лише текстовий чат. Видаліть вкладення й повторіть спробу. Якщо в чаті вже є вкладення, почніть новий чат лише з текстом.";
 "ai.error.standaloneGuestChat.signIn" = "Ви також можете ввійти в обліковий запис, щоб користуватися чатом зі ШІ на цьому сервері.";
+"ai.error.stopUnconfirmed" = "Не вдалося підтвердити, що відповідь зупинено.";
 "ai.error.summary.couldNotContinue" = "Не вдалося продовжити відповідь ШІ";
 "ai.error.summary.invalidResponse" = "Отримано недійсну відповідь ШІ";
 "ai.error.summary.configuration" = "Помилка конфігурації ШІ";

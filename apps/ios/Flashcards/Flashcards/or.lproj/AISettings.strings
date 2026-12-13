@@ -80,6 +80,7 @@
 "ai.error.standaloneGuestChat.dailyLimit" = "ଅତିଥିମାନେ ଆଜିର ମିଳିତ AI ଚାଟ୍ କୋଟା ସାରିଦେଇଛନ୍ତି। UTC ମଧ୍ୟରାତ୍ରି ପରେ ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।";
 "ai.error.standaloneGuestChat.textOnly" = "ଏହି ସର୍ଭର ଅତିଥିଙ୍କ ପାଇଁ କେବଳ ସାଧା ଟେକ୍ସଟ୍ ଚାଟ୍‌ର ଖର୍ଚ୍ଚ ବହନ କରେ। ସଂଲଗ୍ନକ ହଟାଇ ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ। ଚାଟ୍‌ରେ ଆଗରୁ ସଂଲଗ୍ନକ ଥିଲେ, କେବଳ ଟେକ୍ସଟ୍ ସହ ନୂଆ ଚାଟ୍ ଆରମ୍ଭ କରନ୍ତୁ।";
 "ai.error.standaloneGuestChat.signIn" = "ସର୍ଭରର AI ଚାଟ୍ ବ୍ୟବହାର କରିବାକୁ ଆପଣ ସାଇନ୍ ଇନ୍ ମଧ୍ୟ କରିପାରିବେ।";
+"ai.error.stopUnconfirmed" = "ଉତ୍ତର ବନ୍ଦ ହୋଇଛି କି ନାହିଁ ସୁନିଶ୍ଚିତ କରିହେଲା ନାହିଁ।";
 "ai.error.summary.couldNotContinue" = "AI ଉତ୍ତର ଆଗକୁ ବଢ଼ିପାରିଲା ନାହିଁ";
 "ai.error.summary.invalidResponse" = "AI ଠାରୁ ଅବୈଧ ଉତ୍ତର ମିଳିଲା";
 "ai.error.summary.configuration" = "AI ବିନ୍ୟାସରେ ତ୍ରୁଟି";

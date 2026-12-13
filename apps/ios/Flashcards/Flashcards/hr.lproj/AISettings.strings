@@ -80,6 +80,7 @@
 "ai.error.standaloneGuestChat.dailyLimit" = "Gosti su potrošili današnju zajedničku kvotu za AI razgovor. Pokušajte ponovno nakon ponoći prema UTC-u.";
 "ai.error.standaloneGuestChat.textOnly" = "Poslužitelj gostima financira samo razgovor običnim tekstom. Uklonite privitke i pokušajte ponovno. Ako razgovor već sadrži privitke, započnite novi razgovor samo s tekstom.";
 "ai.error.standaloneGuestChat.signIn" = "Možete se i prijaviti da biste koristili AI razgovor na poslužitelju.";
+"ai.error.stopUnconfirmed" = "Nije bilo moguće potvrditi da je odgovor zaustavljen.";
 "ai.error.summary.couldNotContinue" = "Nije moguće nastaviti AI odgovor";
 "ai.error.summary.invalidResponse" = "Primljen je nevaljan AI odgovor";
 "ai.error.summary.configuration" = "Pogreška konfiguracije AI-ja";

@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 @testable import Flashcards
 
@@ -110,6 +111,91 @@ final class AIChatStoreRunStopTests: XCTestCase {
         XCTAssertTrue(didSettle)
         XCTAssertEqual(context.chatService.stopRunRequests.map { $0.sessionId }, ["session-1"])
         XCTAssertEqual(context.chatService.stopRunRequests.map { $0.runId }, ["run-1"])
+    }
+
+    func testStopDNSFailureRestoresTrackedRunForExplicitRetry() async throws {
+        let context = AIChatStoreTestSupport.Context.make()
+        defer {
+            context.tearDown()
+        }
+
+        try context.configureLinkedCloudSession()
+        let store = context.makeStore()
+        try context.acknowledgeExternalProviderConsent()
+        let assistantMessage = AIChatStoreTestSupport.makeAssistantTextMessage(itemId: "item-1")
+        let run = AIChatActiveRun(
+            runId: "run-1",
+            status: "running",
+            live: AIChatActiveRunLive(
+                cursor: "cursor-1",
+                stream: AIChatLiveStreamEnvelope(url: "https://[", authorization: "Bearer token", expiresAt: 1)
+            ),
+            lastHeartbeatAt: nil
+        )
+        let snapshot = AIChatStoreTestSupport.makeConversationEnvelope(messages: [assistantMessage], activeRun: run)
+        store.applyBootstrap(snapshot)
+        store.setActiveRunStreamEpoch(streamEpoch: "epoch-1")
+        AIChatStoreTestSupport.setAISurfaceVisibility(store: store, isVisible: true)
+        context.chatService.stopRunHandler = { _, _ in throw URLError(.cannotFindHost) }
+        context.chatService.loadBootstrapHandler = { _ in throw URLError(.cannotFindHost) }
+
+        XCTAssertFalse(store.isLiveReconciliationPending)
+        store.stopResponse()
+        XCTAssertEqual(store.composerPhase, .stopping)
+
+        let didAttemptRecovery = await AIChatStoreTestSupport.waitForCondition(
+            description: "failed live reattachment and recovery snapshot",
+            timeout: .seconds(3),
+            pollInterval: .milliseconds(10),
+            condition: { store.canStopResponse && store.isLiveReconciliationPending }
+        )
+        guard didAttemptRecovery else {
+            return
+        }
+        XCTAssertEqual(store.activeAlert, .stopUnconfirmed)
+        XCTAssertEqual(store.activeRunId, run.runId)
+        XCTAssertEqual(store.liveCursor, run.live.cursor)
+        XCTAssertEqual(store.activeStreamEpoch, "epoch-1")
+        XCTAssertEqual(store.messages, snapshot.conversation.messages)
+        XCTAssertEqual(context.chatService.stopRunRequests.map(\.runId), [run.runId])
+        XCTAssertEqual(context.chatService.loadBootstrapSessionIds, [snapshot.sessionId])
+
+        context.chatService.stopRunHandler = nil
+        let stoppedMessage = AIChatMessage(
+            id: assistantMessage.id,
+            role: .assistant,
+            content: assistantMessage.content,
+            timestamp: assistantMessage.timestamp,
+            isError: false,
+            errorCode: nil,
+            isStopped: true,
+            cursor: "cursor-2",
+            itemId: assistantMessage.itemId,
+            completedAt: nil
+        )
+        let stoppedSnapshot = AIChatStoreTestSupport.makeConversationEnvelope(
+            messages: [stoppedMessage],
+            activeRun: nil
+        )
+        context.chatService.loadBootstrapHandler = { _ in stoppedSnapshot }
+        store.dismissAlert()
+        store.stopResponse()
+
+        let didStop = await AIChatStoreTestSupport.waitForCondition(
+            description: "successful second Stop tap and snapshot reconciliation",
+            timeout: .seconds(3),
+            pollInterval: .milliseconds(10),
+            condition: {
+                store.composerPhase == .idle && store.isLiveReconciliationPending == false
+            }
+        )
+        XCTAssertTrue(didStop)
+        XCTAssertNil(store.activeRunId)
+        XCTAssertNil(store.activeAlert)
+        XCTAssertEqual(store.messages, [stoppedMessage])
+        XCTAssertEqual(context.chatService.stopRunRequests.map(\.runId), [run.runId, run.runId])
+        XCTAssertEqual(context.chatService.stopRunRequests.map(\.sessionId), [snapshot.sessionId, snapshot.sessionId])
+        await store.waitForPendingStatePersistence()
     }
 
     func testActiveCancelRestoresCloudSessionBeforeRemoteStop() async throws {

@@ -311,8 +311,11 @@ final class AIChatStore {
         self.runLifecycle = .streaming(activeRun)
     }
 
-    func transitionToStopping(runId: String?) {
-        self.runLifecycle = .stopping(previousRunId: runId)
+    @discardableResult
+    func transitionToStopping(runId: String?) -> UUID {
+        let attemptId = UUID()
+        self.runLifecycle = .stopping(previousRunId: runId, attemptId: attemptId)
+        return attemptId
     }
 
     func updateActiveRunSession(

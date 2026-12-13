@@ -1,17 +1,27 @@
 import Foundation
 
-struct AIChatStopTarget: Sendable {
-    let session: CloudLinkedSession
-    let sessionId: String
-    let runId: String?
-    let cloudState: CloudAccountState?
+extension AIChatAlert {
+    static var stopUnconfirmed: AIChatAlert {
+        .generalError(
+            title: aiSettingsLocalized("ai.error.title", "Error"),
+            message: aiSettingsLocalized("ai.error.stopUnconfirmed", "Couldn't confirm that the response stopped.")
+        )
+    }
 }
 
-struct AIChatStopRequestContext: Sendable {
-    let sessionId: String
+private enum AIChatStopReason: Sendable {
+    case userRequest
+    case cleanup
+    case workspaceChange
+}
+
+private struct AIChatStopRequestContext: Sendable {
+    let attemptId: UUID
+    let scope: AIChatSessionScope
     let runId: String?
     let workspaceId: String?
     let cloudState: CloudAccountState?
+    let reason: AIChatStopReason
 }
 
 func shouldAttemptRemoteAIChatStop(
@@ -105,73 +115,70 @@ private func isExpectedStaleAIChatStopFailure(error: Error) -> Bool {
 }
 
 extension AIChatStore {
+    func stopResponse() {
+        guard self.canStopResponse else {
+            return
+        }
+        self.cancelStreaming(reason: .userRequest)
+    }
+
     func cancelStreaming() {
-        guard let stopContext = self.prepareStreamingCancellationForRemoteStop() else {
+        self.cancelStreaming(reason: .cleanup)
+    }
+
+    private func cancelStreaming(reason: AIChatStopReason) {
+        guard let context = self.prepareStreamingCancellationForRemoteStop(reason: reason) else {
             return
         }
 
-        if let stopTarget = try? self.makeCurrentAIChatStopTarget(context: stopContext) {
+        if let session = try? self.currentAIChatStopSession(context: context) {
             Task {
-                await self.performRemoteAIChatStop(
-                    target: stopTarget,
-                    shouldRefreshVisibleConversation: true
-                )
+                await self.performRemoteAIChatStop(session: session, context: context)
             }
             return
         }
 
         Task {
             do {
-                let stopTarget = try await self.makeResolvedAIChatStopTarget(context: stopContext)
-                await self.performRemoteAIChatStop(
-                    target: stopTarget,
-                    shouldRefreshVisibleConversation: true
-                )
+                let session = try await self.flashcardsStore.cloudSessionForAI()
+                try self.validateAIChatStopWorkspace(session: session, context: context)
+                await self.performRemoteAIChatStop(session: session, context: context)
             } catch {
-                self.finishFailedAIChatStopPreparation(error: error, context: stopContext)
+                self.handleFailedAIChatStop(error: error, context: context, session: nil)
+                self.settleAIChatStopAttempt(context: context)
             }
         }
     }
 
     func stopStreamingForWorkspaceChange() async {
-        guard let stopContext = self.prepareStreamingCancellationForRemoteStop() else {
+        guard let context = self.prepareStreamingCancellationForRemoteStop(reason: .workspaceChange) else {
             return
         }
 
-        let stopTarget: AIChatStopTarget
+        let session: CloudLinkedSession
         do {
-            stopTarget = try self.makeCurrentAIChatStopTarget(context: stopContext)
+            session = try self.currentAIChatStopSession(context: context)
         } catch {
-            self.finishFailedAIChatStopPreparation(error: error, context: stopContext)
+            self.handleFailedAIChatStop(error: error, context: context, session: nil)
+            self.settleAIChatStopAttempt(context: context)
             return
         }
 
-        await self.performRemoteAIChatStop(
-            target: stopTarget,
-            shouldRefreshVisibleConversation: false
-        )
+        await self.performRemoteAIChatStop(session: session, context: context)
     }
 
-    private func prepareStreamingCancellationForRemoteStop() -> AIChatStopRequestContext? {
-        let stopRunId: String? = aiChatNonEmptyRunId(runId: self.activeRunId)
-        let initialComposerPhase = self.composerPhase
-        let hadActiveSendTask = self.activeSendTask != nil
+    private func prepareStreamingCancellationForRemoteStop(
+        reason: AIChatStopReason
+    ) -> AIChatStopRequestContext? {
+        let stopRunId = aiChatNonEmptyRunId(runId: self.activeRunId)
         let shouldAttemptRemoteStop = shouldAttemptRemoteAIChatStop(
-            initialComposerPhase: initialComposerPhase,
-            hadActiveSendTask: hadActiveSendTask,
+            initialComposerPhase: self.composerPhase,
+            hadActiveSendTask: self.activeSendTask != nil,
             stopRunId: stopRunId
         )
         self.activeSendTask?.cancel()
         self.activeSendTask = nil
         self.detachLiveStream()
-        if shouldAttemptRemoteStop {
-            if self.isLiveReconciliationPending {
-                self.invalidateActiveBootstrapTask()
-            }
-            self.transitionToStopping(runId: stopRunId)
-        } else {
-            self.transitionToIdle()
-        }
         self.repairStatus = nil
         self.clearOptimisticAssistantStatusIfNeeded()
 
@@ -182,6 +189,7 @@ extension AIChatStore {
         self.chatSessionId = sessionId
         self.conversationScopeId = sessionId
         guard shouldAttemptRemoteStop else {
+            self.transitionToIdle()
             return nil
         }
         guard sessionId.isEmpty == false else {
@@ -190,11 +198,21 @@ extension AIChatStore {
             return nil
         }
 
+        let isKnownRunUserStop = reason == .userRequest && stopRunId != nil
+        if isKnownRunUserStop || self.isLiveReconciliationPending {
+            self.invalidateActiveBootstrapTask()
+        }
+        if isKnownRunUserStop {
+            self.invalidateActivePassiveSnapshotRefreshTask()
+        }
+
         return AIChatStopRequestContext(
-            sessionId: sessionId,
+            attemptId: self.transitionToStopping(runId: stopRunId),
+            scope: self.currentSessionScope(),
             runId: stopRunId,
             workspaceId: self.currentAIChatStopWorkspaceId(),
-            cloudState: self.flashcardsStore.cloudSettings?.cloudState
+            cloudState: self.flashcardsStore.cloudSettings?.cloudState,
+            reason: reason
         )
     }
 
@@ -204,26 +222,10 @@ extension AIChatStore {
             ?? self.flashcardsStore.cloudSettings?.linkedWorkspaceId
     }
 
-    private func makeCurrentAIChatStopTarget(context: AIChatStopRequestContext) throws -> AIChatStopTarget {
+    private func currentAIChatStopSession(context: AIChatStopRequestContext) throws -> CloudLinkedSession {
         let session = try self.flashcardsStore.currentActiveCloudSessionForAI()
         try self.validateAIChatStopWorkspace(session: session, context: context)
-        return AIChatStopTarget(
-            session: session,
-            sessionId: context.sessionId,
-            runId: context.runId,
-            cloudState: context.cloudState
-        )
-    }
-
-    private func makeResolvedAIChatStopTarget(context: AIChatStopRequestContext) async throws -> AIChatStopTarget {
-        let session = try await self.flashcardsStore.cloudSessionForAI()
-        try self.validateAIChatStopWorkspace(session: session, context: context)
-        return AIChatStopTarget(
-            session: session,
-            sessionId: context.sessionId,
-            runId: context.runId,
-            cloudState: context.cloudState
-        )
+        return session
     }
 
     private func validateAIChatStopWorkspace(
@@ -247,61 +249,97 @@ extension AIChatStore {
         }
     }
 
-    private func finishFailedAIChatStopPreparation(error: Error, context: AIChatStopRequestContext) {
-        if self.chatSessionId == context.sessionId, self.composerPhase == .stopping {
+    private func ownsAIChatStopAttempt(context: AIChatStopRequestContext) -> Bool {
+        guard case .stopping(let runId, let attemptId) = self.runLifecycle else {
+            return false
+        }
+        return attemptId == context.attemptId && runId == context.runId
+    }
+
+    private func matchesAIChatStopConversation(context: AIChatStopRequestContext) -> Bool {
+        self.currentSessionScope() == context.scope
+            && self.conversationScopeId == context.scope.sessionId
+            && self.currentAIChatStopWorkspaceId() == context.workspaceId
+    }
+
+    private func settleAIChatStopAttempt(context: AIChatStopRequestContext) {
+        if self.ownsAIChatStopAttempt(context: context) {
             self.transitionToIdle()
+        }
+        if self.matchesAIChatStopConversation(context: context) {
             self.schedulePersistCurrentState()
         }
+    }
+
+    private func handleFailedAIChatStop(
+        error: Error,
+        context: AIChatStopRequestContext,
+        session: CloudLinkedSession?
+    ) {
         logAIChatStoreEvent(
             action: "ai_stop_failed",
             metadata: makeAIChatStopFailureMetadata(
                 error: error,
-                sessionId: context.sessionId,
+                sessionId: context.scope.sessionId,
                 runId: context.runId,
-                workspaceId: context.workspaceId,
+                workspaceId: session?.workspaceId ?? context.workspaceId,
                 cloudState: context.cloudState,
-                configurationMode: nil
+                configurationMode: session?.configurationMode
             )
         )
+
+        guard context.reason == .userRequest,
+              self.ownsAIChatStopAttempt(context: context),
+              self.matchesAIChatStopConversation(context: context),
+              self.hasExternalProviderConsent,
+              let runId = context.runId,
+              let activeRun = self.activeRunSession,
+              activeRun.runId == runId,
+              activeRun.sessionId == context.scope.sessionId,
+              activeRun.conversationScopeId == self.conversationScopeId else {
+            return
+        }
+
+        self.transitionToStreaming(activeRun: activeRun)
+        self.activeResumeErrorAttemptSequence = nil
+        self.showAlert(.stopUnconfirmed)
+        if self.isLiveReconciliationPending {
+            self.retryLiveConversationReconciliation()
+        } else {
+            self.attachActiveLiveStreamIfPossible()
+        }
     }
 
-    private func performRemoteAIChatStop(
-        target: AIChatStopTarget,
-        shouldRefreshVisibleConversation: Bool
-    ) async {
-        let scope = self.currentSessionScope()
+    private func performRemoteAIChatStop(session: CloudLinkedSession, context: AIChatStopRequestContext) async {
+        let shouldRefreshVisibleConversation = context.reason != .workspaceChange
         var receivedStopResponse = false
         defer {
-            if self.currentSessionScope() == scope, self.chatSessionId == target.sessionId {
-                if self.composerPhase == .stopping {
-                    self.transitionToIdle()
-                }
-                self.schedulePersistCurrentState()
-                if receivedStopResponse, shouldRefreshVisibleConversation, self.isLiveReconciliationPending {
-                    self.retryLiveConversationReconciliation()
-                }
+            self.settleAIChatStopAttempt(context: context)
+            if receivedStopResponse, shouldRefreshVisibleConversation,
+               self.matchesAIChatStopConversation(context: context), self.isLiveReconciliationPending {
+                self.retryLiveConversationReconciliation()
             }
         }
 
         do {
             let stopResponse = try await self.flashcardsStore.withCloudSessionPreservingStableContext(
-                linkedSession: target.session
+                linkedSession: session
             ) { refreshedSession in
                 try await self.chatService.stopRun(
                     session: refreshedSession,
-                    sessionId: target.sessionId,
-                    runId: target.runId
+                    sessionId: context.scope.sessionId,
+                    runId: context.runId
                 )
             }
-            guard self.currentSessionScope() == scope, self.chatSessionId == target.sessionId,
-                  self.composerPhase == .stopping else {
+            guard self.ownsAIChatStopAttempt(context: context),
+                  self.matchesAIChatStopConversation(context: context) else {
                 return
             }
             receivedStopResponse = true
             if stopResponse.stopped == false {
                 self.transitionToIdle()
                 if stopResponse.stillRunning == false {
-                    self.enqueueToolRunPostSyncAfterTerminal(identity: nil, terminalRunId: target.runId)
+                    self.enqueueToolRunPostSyncAfterTerminal(identity: nil, terminalRunId: context.runId)
                 }
                 if shouldRefreshVisibleConversation, self.isLiveReconciliationPending == false {
                     self.startLinkedBootstrap(forceReloadState: true, resumeAttemptDiagnostics: nil)
@@ -314,23 +352,12 @@ extension AIChatStore {
                 self.activeStreamingItemId = nil
                 self.transitionToIdle()
                 self.repairStatus = nil
-                self.enqueueToolRunPostSyncAfterTerminal(identity: nil, terminalRunId: target.runId)
+                self.enqueueToolRunPostSyncAfterTerminal(identity: nil, terminalRunId: context.runId)
             }
         } catch {
-            if isExpectedStaleAIChatStopFailure(error: error) {
-                return
+            if isExpectedStaleAIChatStopFailure(error: error) == false {
+                self.handleFailedAIChatStop(error: error, context: context, session: session)
             }
-            logAIChatStoreEvent(
-                action: "ai_stop_failed",
-                metadata: makeAIChatStopFailureMetadata(
-                    error: error,
-                    sessionId: target.sessionId,
-                    runId: target.runId,
-                    workspaceId: target.session.workspaceId,
-                    cloudState: target.cloudState,
-                    configurationMode: target.session.configurationMode
-                )
-            )
         }
     }
 }
