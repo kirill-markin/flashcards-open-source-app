@@ -55,7 +55,16 @@ private func withTemporaryLocalLoaderDatabase<Result>(
     databaseURL: URL,
     operation: (LocalDatabase) throws -> Result
 ) throws -> Result {
-    let database = try LocalDatabase(databaseURL: databaseURL)
+    try withTemporaryLocalLoaderDatabase(
+        database: LocalDatabase(databaseURL: databaseURL),
+        operation: operation
+    )
+}
+
+private func withTemporaryLocalLoaderDatabase<Result>(
+    database: LocalDatabase,
+    operation: (LocalDatabase) throws -> Result
+) throws -> Result {
     let result: Result
     do {
         result = try operation(database)
@@ -65,7 +74,7 @@ private func withTemporaryLocalLoaderDatabase<Result>(
             try database.close()
         } catch {
             throw LocalStoreError.database(
-                "Failed to close temporary local loader database at \(databaseURL.path) after operation error: \(operationError.localizedDescription). Close error: \(error.localizedDescription)"
+                "Failed to close temporary local loader database at \(database.databaseURL.path) after operation error: \(operationError.localizedDescription). Close error: \(error.localizedDescription)"
             )
         }
         throw operationError
@@ -388,4 +397,30 @@ func loadWorkspaceTagsSummaryInBackground(
             }
         }
     }.value
+}
+
+func loadDecksListSnapshotInBackground(
+    databaseURL: URL,
+    workspaceId: String,
+    now: Date
+) async throws -> (snapshot: DecksListSnapshot, tagsSummary: WorkspaceTagsSummary) {
+    let task = Task.detached(priority: .userInitiated) {
+        try Task.checkCancellation()
+        return try withTemporaryLocalLoaderDatabase(
+            database: LocalDatabase(readOnlyDatabaseURL: databaseURL)
+        ) { database in
+            try database.core.inReadTransaction {
+                let snapshot = try database.loadDecksListSnapshot(workspaceId: workspaceId, now: now)
+                try Task.checkCancellation()
+                let tagsSummary = try database.loadWorkspaceTagsSummary(workspaceId: workspaceId)
+                try Task.checkCancellation()
+                return (snapshot: snapshot, tagsSummary: tagsSummary)
+            }
+        }
+    }
+    return try await withTaskCancellationHandler {
+        try await task.value
+    } onCancel: {
+        task.cancel()
+    }
 }

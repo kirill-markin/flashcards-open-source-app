@@ -489,12 +489,6 @@ extension FlashcardsStore {
         return try database.loadWorkspaceTagsSummary(workspaceId: workspaceId)
     }
 
-    func loadDecksListSnapshot(now: Date) throws -> DecksListSnapshot {
-        let database = try requireLocalDatabase(database: self.database)
-        let workspaceId = try requireWorkspaceId(workspace: self.workspace)
-        return try database.loadDecksListSnapshot(workspaceId: workspaceId, now: now)
-    }
-
     func loadDeck(deckId: String) throws -> Deck {
         let database = try requireLocalDatabase(database: self.database)
         let workspaceId = try requireWorkspaceId(workspace: self.workspace)

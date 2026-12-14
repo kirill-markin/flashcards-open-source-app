@@ -52,15 +52,7 @@ func makeWorkspaceTagSummaries(storedCardTags: [StoredCardTag]) -> [WorkspaceTag
             return
         }
 
-        if var accumulator = result[tagKey] {
-            accumulator.cardIds.insert(storedCardTag.cardId)
-            result[tagKey] = accumulator
-        } else {
-            result[tagKey] = WorkspaceTagAccumulator(
-                tag: tag,
-                cardIds: [storedCardTag.cardId]
-            )
-        }
+        result[tagKey, default: WorkspaceTagAccumulator(tag: tag, cardIds: [])].cardIds.insert(storedCardTag.cardId)
     }
 
     return accumulators.values.map { accumulator in
