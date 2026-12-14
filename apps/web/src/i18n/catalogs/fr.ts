@@ -329,6 +329,11 @@ const frCatalog: TranslationCatalog = {
       vsUsual: "vs ta moyenne",
       studyTime: "Temps d'étude · ≈ {{count}} min",
     },
+    practice: {
+      answers: "Réponses en mode Entraînement",
+      distinctCards: "Cartes distinctes en mode Entraînement",
+      byCard: "Réponses par carte",
+    },
     records: {
       title: "Records",
       bestDay: "Meilleur jour",
@@ -360,7 +365,7 @@ const frCatalog: TranslationCatalog = {
       title: "Classement par évaluations",
       loading: "Chargement du classement par évaluations...",
       infoToggleLabel: "À propos du classement par évaluations",
-      info: "Les révisions évaluées Difficile, Correct ou Facile comptent pour votre rang. Les révisions À revoir ne sont pas comptées.",
+      info: "En mode Révision, les évaluations Difficile, Correct et Facile comptent pour votre rang. L’évaluation À revoir et le mode Entraînement ne comptent pas.",
       periodsLabel: "Période du classement par évaluations",
       periods: {
         last24Hours: "24 h",
@@ -448,7 +453,7 @@ const frCatalog: TranslationCatalog = {
       title: "Classement par séries",
       loading: "Chargement du classement par séries...",
       infoToggleLabel: "À propos du classement par séries",
-      info: "Les jours de série en cours déterminent votre rang. Un jour de série est un jour local avec au moins une carte évaluée À revoir, Difficile, Correct ou Facile. Tant que l'instantané public n'est pas disponible, votre série locale en cours est affichée.",
+      info: "Toute évaluation en mode Révision ou Entraînement compte une fois par jour, selon l’heure locale. Le classement par série en cours est mis à jour chaque jour. En attendant sa publication, la série de cet appareil s’affiche.",
       updatedAt: "Mis à jour il y a {{duration}}",
       guestBody: "Connectez-vous pour comparer votre série en cours avec celle des autres apprenants.",
       participationDisabledBody: "Les classements par séries sont masqués tant que la participation au classement est désactivée. Réactivez-la pour voir les autres apprenants et votre place.",
@@ -1066,6 +1071,15 @@ const frCatalog: TranslationCatalog = {
     title: "Guide de la première révision terminé",
     description: "Désactivez cette option pour revoir le guide lorsque vous révisez une carte.",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "Choisissez le délai de report d’une carte dans chaque mode.",
+    laterToggleTitle: "Afficher le bouton « Plus tard »",
+    practiceSubtitle: "Réglez le délai de retour des cartes pour chaque évaluation et pour « Plus tard ».",
+    hours: "{{label}} (heures)",
+    minutes: "{{label}} (minutes)",
+    invalidDuration: "Saisissez une valeur positive qui correspond à un nombre entier de secondes.",
+    durationTooLong: "Ce délai est trop long. Saisissez une valeur plus petite.",
+  },
   reviewAnimationsSettings: {
     title: "Animations de révision",
     subtitle: "Contrôlez les animations de réaction affichées après l'évaluation des cartes.",
@@ -1179,6 +1193,8 @@ const frCatalog: TranslationCatalog = {
       createCard: "Créer une carte manuellement",
       createWithAi: "Créer des cartes avec l’IA",
       edit: "Modifier",
+      later: "Plus tard",
+      laterAriaLabel: "Revoir cette carte plus tard",
       retry: "Réessayer",
       revealAnswer: "Afficher la réponse",
       reviewAllCards: "Réviser toutes les cartes · {{count}} à réviser",
@@ -1239,8 +1255,16 @@ const frCatalog: TranslationCatalog = {
       unavailable: "Média indisponible",
       videoLabel: "Pièce jointe vidéo",
     },
+    mode: {
+      label: "Mode d’étude",
+      review: "Révision",
+      practice: "Entraînement",
+      reviewDescription: "Votre évaluation détermine la date de la prochaine révision de chaque carte.",
+      practiceDescription: "Répétez les cartes sélectionnées sans modifier le calendrier des révisions. Elles peuvent revenir plus tôt que prévu.",
+    },
     moreActions: {
-      ariaLabel: "Plus d'actions de révision",
+      ariaLabel: "Options d’étude",
+      close: "Fermer les options d’étude",
     },
     queue: {
       close: "Fermer la file",

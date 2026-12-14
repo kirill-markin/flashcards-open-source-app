@@ -329,6 +329,11 @@ export const jaCatalog = {
       vsUsual: "いつものペース比",
       studyTime: "学習時間 · ≈ {{count}}分",
     },
+    practice: {
+      answers: "練習での回答回数",
+      distinctCards: "練習したカードの枚数（重複なし）",
+      byCard: "カード別の回答回数",
+    },
     records: {
       title: "記録",
       bestDay: "最高の日",
@@ -360,7 +365,7 @@ export const jaCatalog = {
       title: "評価リーダーボード",
       loading: "評価リーダーボードを読み込み中...",
       infoToggleLabel: "評価リーダーボードについて",
-      info: "「難しい」「良い」「簡単」と評価した復習がランキングに数えられます。「もう一度」の復習は数えられません。",
+      info: "「復習」での「難しい」「良い」「簡単」が順位に反映されます。「もう一度」と「練習」での評価は対象外です。",
       periodsLabel: "評価リーダーボードの期間",
       periods: {
         last24Hours: "24時間",
@@ -448,7 +453,7 @@ export const jaCatalog = {
       title: "ストリークリーダーボード",
       loading: "ストリークリーダーボードを読み込み中...",
       infoToggleLabel: "ストリークリーダーボードについて",
-      info: "現在のストリーク日数で順位が決まります。ストリーク日とは、「もう一度」「難しい」「良い」「簡単」のいずれかで評価したカード復習が1件以上あるローカル日です。公開スナップショットがまだ利用できない場合は、端末上の現在のストリークを表示します。",
+      info: "「復習」「練習」のどちらでも、評価の種類を問わず現地時間で1日1回ストリークに加算されます。順位は現在のストリーク日数に基づいて毎日更新されます。公開前はこの端末のストリークが表示されます。",
       updatedAt: "{{duration}}前に更新",
       guestBody: "サインインすると、現在のストリークをほかの学習者と比較できます。",
       participationDisabledBody: "リーダーボードへの参加がオフの間、ストリークランキングは表示されません。再びオンにすると、ほかの学習者と自分の順位が見られます。",
@@ -1066,6 +1071,15 @@ export const jaCatalog = {
     title: "初回復習ガイドを完了",
     description: "オフにすると、カードを復習するときにガイドが再び表示されます。",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "カードをどれだけ後回しにするか、モードごとに設定します。",
+    laterToggleTitle: "「後で」ボタンを表示",
+    practiceSubtitle: "各評価と「後で」について、カードが再び表示されるまでの時間を設定します。",
+    hours: "{{label}}（時間）",
+    minutes: "{{label}}（分）",
+    invalidDuration: "秒に換算したときに正の整数になる値を入力してください。",
+    durationTooLong: "間隔が長すぎます。もっと小さい値を入力してください。",
+  },
   reviewAnimationsSettings: {
     title: "復習アニメーション",
     subtitle: "カード評価後のリアクションアニメーションを設定します。",
@@ -1179,6 +1193,8 @@ export const jaCatalog = {
       createCard: "手動でカードを作成",
       createWithAi: "AI でカードを作成",
       edit: "編集",
+      later: "後で",
+      laterAriaLabel: "このカードを後でもう一度表示",
       retry: "再試行",
       revealAnswer: "答えを表示",
       reviewAllCards: "すべてのカードを復習 · {{count}}枚が復習対象",
@@ -1239,8 +1255,16 @@ export const jaCatalog = {
       unavailable: "メディアを利用できません",
       videoLabel: "動画添付",
     },
+    mode: {
+      label: "学習モード",
+      review: "復習",
+      practice: "練習",
+      reviewDescription: "カードごとの評価で次の復習時期が決まります。",
+      practiceDescription: "復習予定を変えずに、選んだカードを繰り返し練習します。予定より早く再表示されることがあります。",
+    },
     moreActions: {
-      ariaLabel: "復習のその他の操作",
+      ariaLabel: "学習オプション",
+      close: "学習オプションを閉じる",
     },
     queue: {
       close: "キューを閉じる",

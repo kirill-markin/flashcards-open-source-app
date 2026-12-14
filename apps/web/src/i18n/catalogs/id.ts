@@ -329,6 +329,11 @@ const idCatalog: TranslationCatalog = {
       vsUsual: "vs rata-rata Anda",
       studyTime: "Waktu belajar · ≈ {{count}} mnt",
     },
+    practice: {
+      answers: "Jawaban dalam Latihan",
+      distinctCards: "Kartu berbeda dalam Latihan",
+      byCard: "Jawaban per kartu",
+    },
     records: {
       title: "Rekor",
       bestDay: "Hari terbaik",
@@ -360,7 +365,7 @@ const idCatalog: TranslationCatalog = {
       title: "Papan peringkat penilaian",
       loading: "Memuat papan peringkat penilaian...",
       infoToggleLabel: "Tentang papan peringkat penilaian",
-      info: "Tinjauan dengan nilai Sulit, Baik, atau Mudah dihitung untuk peringkat Anda. Tinjauan Ulangi tidak dihitung.",
+      info: "Dalam mode Tinjau, nilai Sulit, Baik, dan Mudah dihitung untuk peringkat Anda. Nilai Ulangi dan mode Latihan tidak dihitung.",
       periodsLabel: "Periode papan peringkat penilaian",
       periods: {
         last24Hours: "24 j",
@@ -448,7 +453,7 @@ const idCatalog: TranslationCatalog = {
       title: "Papan peringkat rentetan",
       loading: "Memuat papan peringkat rentetan...",
       infoToggleLabel: "Tentang papan peringkat rentetan",
-      info: "Jumlah hari rentetan Anda saat ini menentukan peringkat. Hari rentetan adalah hari lokal mana pun dengan minimal satu tinjauan kartu bernilai Ulangi, Sulit, Baik, atau Mudah. Jika snapshot publik belum tersedia, rentetan lokal Anda saat ini yang ditampilkan.",
+      info: "Nilai apa pun dalam mode Tinjau atau Latihan dihitung satu kali per hari menurut waktu setempat. Peringkat diperbarui setiap hari berdasarkan rentetan Anda saat ini. Jika peringkat belum tersedia, rentetan di perangkat ini yang ditampilkan.",
       updatedAt: "Diperbarui {{duration}} lalu",
       guestBody: "Masuk untuk membandingkan rentetan Anda saat ini dengan pelajar lain.",
       participationDisabledBody: "Peringkat rentetan disembunyikan selama partisipasi papan peringkat nonaktif. Aktifkan lagi untuk melihat pelajar lain dan posisi Anda.",
@@ -1066,6 +1071,15 @@ const idCatalog: TranslationCatalog = {
     title: "Panduan ulasan pertama selesai",
     description: "Nonaktifkan untuk melihat panduan lagi saat mengulas kartu.",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "Pilih berapa lama kartu ditunda di setiap mode.",
+    laterToggleTitle: "Tampilkan tombol Nanti",
+    practiceSubtitle: "Atur waktu tunggu hingga kartu muncul lagi untuk setiap nilai dan opsi Nanti.",
+    hours: "{{label}} (jam)",
+    minutes: "{{label}} (menit)",
+    invalidDuration: "Masukkan nilai positif yang setara dengan jumlah detik bulat.",
+    durationTooLong: "Jeda terlalu lama. Masukkan nilai yang lebih kecil.",
+  },
   reviewAnimationsSettings: {
     title: "Animasi Tinjauan",
     subtitle: "Atur animasi reaksi yang muncul setelah menilai kartu.",
@@ -1179,6 +1193,8 @@ const idCatalog: TranslationCatalog = {
       createCard: "Buat kartu secara manual",
       createWithAi: "Buat kartu dengan AI",
       edit: "Edit",
+      later: "Nanti",
+      laterAriaLabel: "Tampilkan kartu ini nanti",
       retry: "Coba lagi",
       revealAnswer: "Tampilkan jawaban",
       reviewAllCards: "Tinjau semua kartu · {{count}} siap ditinjau",
@@ -1239,8 +1255,16 @@ const idCatalog: TranslationCatalog = {
       unavailable: "Media tidak tersedia",
       videoLabel: "Lampiran video",
     },
+    mode: {
+      label: "Mode belajar",
+      review: "Tinjau",
+      practice: "Latihan",
+      reviewDescription: "Nilai yang Anda berikan menentukan kapan setiap kartu perlu ditinjau lagi.",
+      practiceDescription: "Ulangi kartu yang dipilih tanpa mengubah jadwal tinjauan. Kartu bisa muncul kembali lebih awal.",
+    },
     moreActions: {
-      ariaLabel: "Tindakan tinjauan lainnya",
+      ariaLabel: "Opsi belajar",
+      close: "Tutup opsi belajar",
     },
     queue: {
       close: "Tutup antrean",

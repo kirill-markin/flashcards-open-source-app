@@ -329,6 +329,11 @@ const nlCatalog: TranslationCatalog = {
       vsUsual: "vs. jouw gemiddelde",
       studyTime: "Studietijd · ≈ {{count}} min",
     },
+    practice: {
+      answers: "Antwoorden bij het oefenen",
+      distinctCards: "Verschillende geoefende kaarten",
+      byCard: "Antwoorden per kaart",
+    },
     records: {
       title: "Records",
       bestDay: "Beste dag",
@@ -360,7 +365,7 @@ const nlCatalog: TranslationCatalog = {
       title: "Beoordelingsranglijst",
       loading: "Beoordelingsranglijst laden...",
       infoToggleLabel: "Over de beoordelingsranglijst",
-      info: "Herhalingen met Moeilijk, Goed of Makkelijk tellen mee voor je positie. Herhalingen met Opnieuw tellen niet mee.",
+      info: "Bij Herhalen tellen Moeilijk, Goed en Makkelijk mee voor je positie. De beoordeling Opnieuw en de modus Oefenen tellen niet mee.",
       periodsLabel: "Periode van de beoordelingsranglijst",
       periods: {
         last24Hours: "24 u",
@@ -448,7 +453,7 @@ const nlCatalog: TranslationCatalog = {
       title: "Reeksranglijst",
       loading: "Reeksranglijst laden...",
       infoToggleLabel: "Over de reeksranglijst",
-      info: "Je huidige aantal reeksdagen bepaalt je positie. Een reeksdag is elke lokale dag met minstens één kaart die je hebt herhaald met Opnieuw, Moeilijk, Goed of Makkelijk. Zolang de publieke momentopname nog niet beschikbaar is, zie je je lokale huidige reeks.",
+      info: "Elke beoordeling bij Herhalen of Oefenen telt één keer per dag volgens de lokale tijd. De ranglijst op basis van je huidige reeks wordt dagelijks bijgewerkt. Zolang die niet beschikbaar is, zie je je reeks op dit apparaat.",
       updatedAt: "{{duration}} geleden bijgewerkt",
       guestBody: "Meld je aan om je huidige reeks met andere leerders te vergelijken.",
       participationDisabledBody: "De reeksranglijst is verborgen zolang deelname uit staat. Zet het weer aan om andere leerders en je eigen plek te zien.",
@@ -1066,6 +1071,15 @@ const nlCatalog: TranslationCatalog = {
     title: "Uitleg voor de eerste herhaling voltooid",
     description: "Schakel uit om de uitleg opnieuw te zien wanneer je een kaart herhaalt.",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "Kies per modus hoelang je een kaart wilt uitstellen.",
+    laterToggleTitle: "De knop ‘Later’ tonen",
+    practiceSubtitle: "Stel per beoordeling en voor ‘Later’ in na hoeveel tijd de kaart terugkomt.",
+    hours: "{{label}} (uren)",
+    minutes: "{{label}} (minuten)",
+    invalidDuration: "Voer een positieve waarde in die overeenkomt met een geheel aantal seconden.",
+    durationTooLong: "Dit interval is te lang. Voer een kleinere waarde in.",
+  },
   reviewAnimationsSettings: {
     title: "Herhalingsanimaties",
     subtitle: "Bepaal welke reactieanimaties na het beoordelen van kaarten verschijnen.",
@@ -1179,6 +1193,8 @@ const nlCatalog: TranslationCatalog = {
       createCard: "Handmatig een kaart maken",
       createWithAi: "Kaarten maken met AI",
       edit: "Bewerken",
+      later: "Later",
+      laterAriaLabel: "Deze kaart later tonen",
       retry: "Opnieuw proberen",
       revealAnswer: "Antwoord tonen",
       reviewAllCards: "Alle kaarten herhalen · {{count}} te herhalen",
@@ -1239,8 +1255,16 @@ const nlCatalog: TranslationCatalog = {
       unavailable: "Media niet beschikbaar",
       videoLabel: "Videobijlage",
     },
+    mode: {
+      label: "Leermodus",
+      review: "Herhalen",
+      practice: "Oefenen",
+      reviewDescription: "Je beoordeling bepaalt wanneer je elke kaart weer moet herhalen.",
+      practiceDescription: "Oefen de geselecteerde kaarten zonder het herhaalschema te wijzigen. Kaarten kunnen eerder terugkomen dan gepland.",
+    },
     moreActions: {
-      ariaLabel: "Meer herhaalacties",
+      ariaLabel: "Leeropties",
+      close: "Leeropties sluiten",
     },
     queue: {
       close: "Wachtrij sluiten",

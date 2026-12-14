@@ -329,6 +329,11 @@ const ptBrCatalog: TranslationCatalog = {
       vsUsual: "vs. sua média",
       studyTime: "Tempo de estudo · ≈ {{count}} min",
     },
+    practice: {
+      answers: "Respostas no modo Praticar",
+      distinctCards: "Cartões distintos no modo Praticar",
+      byCard: "Respostas por cartão",
+    },
     records: {
       title: "Recordes",
       bestDay: "Melhor dia",
@@ -360,7 +365,7 @@ const ptBrCatalog: TranslationCatalog = {
       title: "Ranking de avaliações",
       loading: "Carregando ranking de avaliações...",
       infoToggleLabel: "Sobre o ranking de avaliações",
-      info: "Revisões avaliadas como Difícil, Bom ou Fácil contam para a sua posição. Revisões De novo não são contadas.",
+      info: "No modo Revisar, as avaliações Difícil, Bom e Fácil contam para sua posição. A avaliação De novo e o modo Praticar não contam.",
       periodsLabel: "Período do ranking de avaliações",
       periods: {
         last24Hours: "24h",
@@ -448,7 +453,7 @@ const ptBrCatalog: TranslationCatalog = {
       title: "Ranking de sequências",
       loading: "Carregando ranking de sequências...",
       infoToggleLabel: "Sobre o ranking de sequências",
-      info: "Os dias da sequência atual determinam a sua posição. Um dia de sequência é qualquer dia local com pelo menos uma revisão de cartão avaliada como De novo, Difícil, Bom ou Fácil. Quando o retrato público ainda não estiver disponível, mostramos a sua sequência atual local.",
+      info: "Qualquer avaliação em Revisar ou Praticar conta uma vez por dia, pelo horário local. A classificação por sequência atual é atualizada diariamente. Enquanto ela não estiver disponível, você verá a sequência deste dispositivo.",
       updatedAt: "Atualizado há {{duration}}",
       guestBody: "Entre para comparar sua sequência atual com a de outros estudantes.",
       participationDisabledBody: "As posições de sequência ficam ocultas enquanto a participação no ranking estiver desligada. Ligue novamente para ver outros estudantes e o seu lugar.",
@@ -1066,6 +1071,15 @@ const ptBrCatalog: TranslationCatalog = {
     title: "Guia da primeira revisão concluído",
     description: "Desative para ver o guia novamente ao revisar um cartão.",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "Escolha por quanto tempo adiar um cartão em cada modo.",
+    laterToggleTitle: "Mostrar o botão “Depois”",
+    practiceSubtitle: "Defina em quanto tempo o cartão volta após cada avaliação ou ao selecionar “Depois”.",
+    hours: "{{label}} (horas)",
+    minutes: "{{label}} (minutos)",
+    invalidDuration: "Digite um valor positivo que corresponda a um número inteiro de segundos.",
+    durationTooLong: "O intervalo é longo demais. Digite um valor menor.",
+  },
   reviewAnimationsSettings: {
     title: "Animações da revisão",
     subtitle: "Controle as animações de reação mostradas depois de avaliar os cartões.",
@@ -1179,6 +1193,8 @@ const ptBrCatalog: TranslationCatalog = {
       createCard: "Criar cartão manualmente",
       createWithAi: "Criar cartões com IA",
       edit: "Editar",
+      later: "Depois",
+      laterAriaLabel: "Mostrar este cartão depois",
       retry: "Tentar novamente",
       revealAnswer: "Mostrar resposta",
       reviewAllCards: "Revisar todos os cartões · {{count}} para revisar",
@@ -1239,8 +1255,16 @@ const ptBrCatalog: TranslationCatalog = {
       unavailable: "Mídia indisponível",
       videoLabel: "Anexo de vídeo",
     },
+    mode: {
+      label: "Modo de estudo",
+      review: "Revisar",
+      practice: "Praticar",
+      reviewDescription: "Sua avaliação define quando você vai revisar cada cartão novamente.",
+      practiceDescription: "Repita os cartões selecionados sem alterar o calendário de revisões. Eles podem voltar antes do previsto.",
+    },
     moreActions: {
-      ariaLabel: "Mais ações de revisão",
+      ariaLabel: "Opções de estudo",
+      close: "Fechar opções de estudo",
     },
     queue: {
       close: "Fechar fila",

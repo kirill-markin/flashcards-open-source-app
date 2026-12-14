@@ -329,6 +329,11 @@ const koCatalog: TranslationCatalog = {
       vsUsual: "평소 대비",
       studyTime: "학습 시간 · ≈ {{count}}분",
     },
+    practice: {
+      answers: "연습 답변 횟수",
+      distinctCards: "연습한 카드 수(중복 제외)",
+      byCard: "카드별 답변 횟수",
+    },
     records: {
       title: "기록",
       bestDay: "최고의 날",
@@ -360,7 +365,7 @@ const koCatalog: TranslationCatalog = {
       title: "평가 리더보드",
       loading: "평가 리더보드를 불러오는 중...",
       infoToggleLabel: "평가 리더보드 안내",
-      info: "어려움, 알맞음, 쉬움으로 평가한 복습이 순위에 반영됩니다. 다시로 평가한 복습은 집계되지 않습니다.",
+      info: "복습에서 ‘어려움’, ‘알맞음’, ‘쉬움’으로 평가한 답변이 순위에 반영됩니다. ‘다시’ 평가와 연습 모드의 평가는 제외됩니다.",
       periodsLabel: "평가 리더보드 기간",
       periods: {
         last24Hours: "24시간",
@@ -448,7 +453,7 @@ const koCatalog: TranslationCatalog = {
       title: "연속 학습 리더보드",
       loading: "연속 학습 리더보드를 불러오는 중...",
       infoToggleLabel: "연속 학습 리더보드 안내",
-      info: "현재 연속 학습 일수로 순위가 정해집니다. 연속 학습일은 다시, 어려움, 알맞음, 쉬움 중 하나로 평가한 카드 복습이 한 번 이상 있는 날입니다. 공개 스냅샷이 아직 준비되지 않았다면 이 기기에 저장된 현재 연속 학습이 표시됩니다.",
+      info: "복습이나 연습에서 어떤 평가를 하든 현지 시간으로 하루에 한 번만 연속 학습 일수에 반영됩니다. 순위는 현재 연속 학습 일수를 기준으로 매일 갱신됩니다. 순위가 공개되기 전에는 이 기기의 연속 학습 일수가 표시됩니다.",
       updatedAt: "{{duration}} 전 업데이트",
       guestBody: "로그인하면 현재 연속 학습을 다른 학습자와 비교할 수 있습니다.",
       participationDisabledBody: "리더보드 참여가 꺼져 있어 연속 학습 순위가 표시되지 않습니다. 다시 켜면 다른 학습자와 내 순위를 볼 수 있습니다.",
@@ -1066,6 +1071,15 @@ const koCatalog: TranslationCatalog = {
     title: "첫 복습 안내 완료",
     description: "끄면 카드를 복습할 때 안내가 다시 표시됩니다.",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "모드별로 카드를 얼마나 미룰지 설정하세요.",
+    laterToggleTitle: "‘나중에’ 버튼 표시",
+    practiceSubtitle: "각 평가와 ‘나중에’를 선택한 뒤 카드가 다시 나올 때까지의 시간을 설정하세요.",
+    hours: "{{label}} (시간)",
+    minutes: "{{label}} (분)",
+    invalidDuration: "초로 환산했을 때 양의 정수가 되는 값을 입력하세요.",
+    durationTooLong: "간격이 너무 깁니다. 더 작은 값을 입력하세요.",
+  },
   reviewAnimationsSettings: {
     title: "복습 애니메이션",
     subtitle: "카드를 평가한 뒤 나오는 리액션 애니메이션을 설정합니다.",
@@ -1179,6 +1193,8 @@ const koCatalog: TranslationCatalog = {
       createCard: "직접 카드 만들기",
       createWithAi: "AI로 카드 만들기",
       edit: "편집",
+      later: "나중에",
+      laterAriaLabel: "이 카드 나중에 다시 보기",
       retry: "다시 시도",
       revealAnswer: "답 보기",
       reviewAllCards: "모든 카드 복습 · 복습할 카드 {{count}}장",
@@ -1239,8 +1255,16 @@ const koCatalog: TranslationCatalog = {
       unavailable: "미디어를 사용할 수 없음",
       videoLabel: "동영상 첨부 파일",
     },
+    mode: {
+      label: "학습 모드",
+      review: "복습",
+      practice: "연습",
+      reviewDescription: "각 카드의 평가에 따라 다음 복습 시점이 정해집니다.",
+      practiceDescription: "복습 일정은 그대로 두고 선택한 카드를 반복해서 연습합니다. 카드가 예정보다 일찍 다시 나올 수 있습니다.",
+    },
     moreActions: {
-      ariaLabel: "복습 작업 더보기",
+      ariaLabel: "학습 옵션",
+      close: "학습 옵션 닫기",
     },
     queue: {
       close: "대기열 닫기",

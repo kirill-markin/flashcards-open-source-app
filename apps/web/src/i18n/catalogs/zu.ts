@@ -329,6 +329,11 @@ const zuCatalog: TranslationCatalog = {
       vsUsual: "uma kuqhathaniswa nesilinganiso sakho",
       studyTime: "Isikhathi sokufunda · ≈ {{count}} imiz",
     },
+    practice: {
+      answers: "Izimpendulo zokuzilolonga",
+      distinctCards: "Amakhadi ahlukene okuzilolonga",
+      byCard: "Izimpendulo zekhadi ngalinye",
+    },
     records: {
       title: "Amarekhodi",
       bestDay: "Usuku oluhle kakhulu",
@@ -360,7 +365,7 @@ const zuCatalog: TranslationCatalog = {
       title: "Ibhodi labahamba phambili ngokulinganisa",
       loading: "Kulayishwa ibhodi labahamba phambili ngokulinganisa...",
       infoToggleLabel: "Mayelana nebhodi labahamba phambili ngokulinganisa",
-      info: "Ukubukeza okukalwe ngokuthi Kunzima, Kuhle, noma Kulula kubalwa ezingeni lakho. Ukubukeza okukalwe ngokuthi Futhi akubalwa.",
+      info: "Uma ukhetha okuthi “Buyekeza”, izilinganiso ezithi Kunzima, Kuhle nokuthi Kulula zibalwa ezingeni lakho. Isilinganiso esithi Futhi nokukhetha okuthi “Zilolonge” akubalwa.",
       periodsLabel: "Isikhathi sebhodi labahamba phambili ngokulinganisa",
       periods: {
         last24Hours: "Amahora 24",
@@ -448,7 +453,7 @@ const zuCatalog: TranslationCatalog = {
       title: "Ibhodi labahamba phambili ngochungechunge",
       loading: "Kulayishwa ibhodi labahamba phambili ngochungechunge...",
       infoToggleLabel: "Mayelana nebhodi labahamba phambili ngochungechunge",
-      info: "Izinsuku zochungechunge lwamanje zinquma izinga lakho. Usuku lochungechunge yinoma yiluphi usuku lwasendaweni olunokubukeza ikhadi okungenani okukodwa okukalwe ngokuthi Futhi, Kunzima, Kuhle, noma Kulula. Uma isithombe somphakathi singakatholakali, kuboniswa uchungechunge lwakho lwamanje lwasendaweni.",
+      info: "Noma yisiphi isilinganiso kokuthi “Buyekeza” noma “Zilolonge” sibalwa kanye ngosuku ngokwesikhathi sendawo. Izinga libuyekezwa nsuku zonke ngokobude bochungechunge lwakho lwamanje. Uma uhlu lungakatholakali, ubona uchungechunge olukule divayisi.",
       updatedAt: "Isikhathi selokhu kubuyekezwe: {{duration}}",
       guestBody: "Ngena ukuze uqhathanise uchungechunge lwakho lwamanje nolwabanye abafundi.",
       participationDisabledBody: "Amazinga ochungechunge afihliwe ngenkathi ukubamba iqhaza ebhodini labahamba phambili kuvaliwe. Kuvule futhi ukuze ubone abanye abafundi nendawo yakho.",
@@ -1066,6 +1071,15 @@ const zuCatalog: TranslationCatalog = {
     title: "Umhlahlandlela wokubuyekeza kokuqala uqediwe",
     description: "Vala ukuze ubone umhlahlandlela futhi lapho ubuyekeza ikhadi.",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "Khetha ukuthi ufuna ukulihlehlisa isikhathi esingakanani ikhadi endleleni ngayinye yokufunda.",
+    laterToggleTitle: "Bonisa inkinobho ethi “Kamuva”",
+    practiceSubtitle: "Setha isikhathi esizodlula ngaphambi kokuba ikhadi libuye ngemva kwesilinganiso ngasinye noma kokukhetha okuthi “Kamuva”.",
+    hours: "{{label}} (amahora)",
+    minutes: "{{label}} (imizuzu)",
+    invalidDuration: "Faka inani elingaphezu kukaziro elilingana nenani eliphelele lamasekhondi.",
+    durationTooLong: "Lesi sikhathi side kakhulu. Faka inani elincane.",
+  },
   reviewAnimationsSettings: {
     title: "Opopayi bokubukeza",
     subtitle: "Lawula opopayi bokusabela ababoniswa ngemva kokukala amakhadi.",
@@ -1179,6 +1193,8 @@ const zuCatalog: TranslationCatalog = {
       createCard: "Dala ikhadi ngokwakho",
       createWithAi: "Dala amakhadi nge-AI",
       edit: "Hlela",
+      later: "Kamuva",
+      laterAriaLabel: "Bonisa leli khadi kamuva",
       retry: "Zama futhi",
       revealAnswer: "Bonisa impendulo",
       reviewAllCards: "Buyekeza wonke amakhadi · {{count}} okumele abuyekezwe",
@@ -1239,8 +1255,16 @@ const zuCatalog: TranslationCatalog = {
       unavailable: "Imidiya ayitholakali",
       videoLabel: "Ividiyo enamathiselwe",
     },
+    mode: {
+      label: "Indlela yokufunda",
+      review: "Buyekeza",
+      practice: "Zilolonge",
+      reviewDescription: "Indlela olikala ngayo ikhadi inquma ukuthi uzolibukeza nini futhi.",
+      practiceDescription: "Zilolonge ngamakhadi owakhethile ngaphandle kokushintsha ishejuli yokubukeza. Amakhadi angabuya ngaphambi kwesikhathi esihleliwe.",
+    },
     moreActions: {
-      ariaLabel: "Ezinye izenzo zokubuyekeza",
+      ariaLabel: "Izinketho zokufunda",
+      close: "Vala izinketho zokufunda",
     },
     queue: {
       close: "Vala umugqa",
