@@ -1,16 +1,19 @@
 package com.flashcardsopensourceapp.data.local.repository.cloudsync.account
 
+import android.util.Log
 import com.flashcardsopensourceapp.data.local.model.sync.preservingLocalAccountIdentity
 import java.io.File
 
 import com.flashcardsopensourceapp.data.local.ai.store.GuestAiSessionStore
+import com.flashcardsopensourceapp.data.local.cloud.AccountPreferencesRead
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.cloud.FirstCardAdditionAccount
-import com.flashcardsopensourceapp.data.local.cloud.FirstCardAdditionRead
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.initializeBoundGuestCardAdditionGuide
 import java.time.Instant
 import com.flashcardsopensourceapp.data.local.cloud.CloudSocialGuestBinding
+import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
+import com.flashcardsopensourceapp.data.local.cloud.wire.CloudContractMismatchException
 import com.flashcardsopensourceapp.data.local.cloud.sync.SyncLocalStore
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.model.ai.StoredGuestAiSession
@@ -51,6 +54,7 @@ import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressSummar
 import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferences
 import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferencesUpdate
 import com.flashcardsopensourceapp.data.local.model.sync.CloudAccountSnapshot
+import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingEdit
 import com.flashcardsopensourceapp.data.local.model.sync.SavedAppLocale
 import com.flashcardsopensourceapp.data.local.model.sync.applyAccountPreferencesUpdate
 import com.flashcardsopensourceapp.data.local.model.workspace.WorkspacePackageExportDownloadResponse
@@ -259,6 +263,9 @@ class LocalCloudAccountRepository(
     }
 
     override suspend fun updateAccountPreferences(update: AccountPreferencesUpdate): AccountPreferences {
+        update.reviewTiming?.let { edit ->
+            return preferencesStore.saveReviewTiming(edit, ::deliverReviewTiming)
+        }
         val requestedIdentity = preferencesStore.currentCloudSettings()
         return operationCoordinator.runExclusive {
             val currentIdentity = preferencesStore.currentCloudSettings()
@@ -270,7 +277,7 @@ class LocalCloudAccountRepository(
                 "Account changed before preferences could be saved. Choose the preference again."
             }
             val previousPreferences = preferencesStore.currentAccountPreferences()
-            preferencesStore.saveAccountPreferences(
+            preferencesStore.saveLocalAccountPreferences(
                 preferences = applyAccountPreferencesUpdate(
                     preferences = previousPreferences,
                     update = update
@@ -281,18 +288,18 @@ class LocalCloudAccountRepository(
                 val session = requireNotNull(resolveAccountContextSessionLocked()) {
                     "Account preferences require an active linked or guest cloud account."
                 }
-                val updatedPreferences = remoteService.updateAccountPreferences(
-                    apiBaseUrl = session.apiBaseUrl,
-                    authorizationHeader = session.authorizationHeader,
-                    update = update
-                )
-                preferencesStore.savePushedAccountPreferences(preferences = updatedPreferences)
-                updatedPreferences
+                preferencesStore.pushAccountPreferences(session.firstCardAdditionAccount) {
+                    remoteService.updateAccountPreferences(
+                        apiBaseUrl = session.apiBaseUrl,
+                        authorizationHeader = session.authorizationHeader,
+                        update = update
+                    )
+                }
             } catch (error: CancellationException) {
-                preferencesStore.saveAccountPreferences(preferences = previousPreferences)
+                preferencesStore.saveLocalAccountPreferences(preferences = previousPreferences)
                 throw error
             } catch (error: Exception) {
-                preferencesStore.saveAccountPreferences(preferences = previousPreferences)
+                preferencesStore.saveLocalAccountPreferences(preferences = previousPreferences)
                 throw error
             }
         }
@@ -493,7 +500,7 @@ class LocalCloudAccountRepository(
             retainedWorkspace = null,
             socialAttemptId = null,
             onWorkspaceSelected = {}
-        )
+        ).also { preferencesStore.schedulePendingReviewTiming(::deliverReviewTiming) }
     }
 
     /** The Wear OS watch's link: always replaces the local shell; see [CloudWorkspaceLinkCoordinator.completeReplicaCloudLink]. */
@@ -517,7 +524,7 @@ class LocalCloudAccountRepository(
             retainedWorkspace = retainedWorkspace,
             socialAttemptId = attempt,
             onWorkspaceSelected = onWorkspaceSelected
-        )
+        ).also { preferencesStore.schedulePendingReviewTiming(::deliverReviewTiming) }
     }
 
     override suspend fun refreshGuestUpgradeWorkspaces(
@@ -778,18 +785,68 @@ class LocalCloudAccountRepository(
         // An analytics guest can deliver a pending answer even when there is no account to fetch.
         productAnalyticsPreferenceCoordinator.reconcilePendingLocked()
         pushPendingFirstReviewOnboardingLocked()
+        refreshCurrentAccountLocked()
+    }
+
+    private suspend fun deliverReviewTiming(owner: String) {
+        try {
+            operationCoordinator.runExclusive {
+                if (preferencesStore.pendingReviewTiming()?.owner == owner) refreshCurrentAccountLocked()
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w("ReviewTiming", "event=review_timing_delivery_failed", error)
+        }
+    }
+
+    private suspend fun refreshCurrentAccountLocked() {
         val session = resolveAccountContextSessionLocked() ?: return
-        val accountSnapshot = preferencesStore.withFirstCardAdditionRead(session.firstCardAdditionAccount) { guideRead ->
+        preferencesStore.withAccountPreferencesRead(session.firstCardAdditionAccount) { read ->
             val accountSnapshot = remoteService.fetchCloudAccount(
                 apiBaseUrl = session.apiBaseUrl,
                 authorizationHeader = session.authorizationHeader
             ).preservingLocalAccountIdentity(
                 settings = preferencesStore.currentCloudSettings()
             )
-            persistAccountSnapshotForCurrentCloudIdentity(accountSnapshot, guideRead)
-            accountSnapshot
+            persistAccountSnapshotForCurrentCloudIdentity(accountSnapshot, read)
+            accountSnapshot.reviewPromptConfig?.let(onReviewPromptConfigFetched)
+            // A background guide read must not confirm a newer edit while an older PATCH can still commit.
+            val account = read?.account ?: return@withAccountPreferencesRead
+            if (account.userId == accountSnapshot.userId && preferencesStore.isCurrentFirstCardAdditionAccount(account)) {
+                pushPendingReviewTimingLocked(session)
+            }
         }
-        accountSnapshot.reviewPromptConfig?.let(onReviewPromptConfigFetched)
+    }
+
+    private suspend fun pushPendingReviewTimingLocked(session: AccountContextSession) {
+        val sent = preferencesStore.pendingReviewTiming() ?: return
+        val update = requireNotNull(sent.pending)
+        val accepted = try {
+            val response = remoteService.updateAccountPreferences(
+                apiBaseUrl = session.apiBaseUrl,
+                authorizationHeader = session.authorizationHeader,
+                update = AccountPreferencesUpdate(ReviewTimingEdit(sent.owner, update))
+            )
+            val timing = response.reviewTiming
+            check((update.reviewLaterEnabled == null || timing.reportedReviewLaterEnabled != null) &&
+                timing.delays.keys.containsAll(update.delays.keys)
+            ) { "Cloud omitted requested review timing fields. The changes are still pending." }
+            if (timing.applying(update) != timing) {
+                throw CloudContractMismatchException("Cloud did not acknowledge the requested review timing preferences.")
+            }
+            timing
+        } catch (error: CloudRemoteException) {
+            val status = error.statusCode
+            if (status != null && status in 400..499 && status !in setOf(401, 408, 410, 425, 429)) {
+                preferencesStore.finishReviewTiming(sent, accepted = null)
+            }
+            throw error
+        } catch (error: CloudContractMismatchException) {
+            preferencesStore.finishReviewTiming(sent, accepted = null)
+            throw error
+        }
+        preferencesStore.finishReviewTiming(sent, accepted)
     }
 
     private suspend fun resolveAccountContextSessionLocked(): AccountContextSession? {
@@ -859,7 +916,7 @@ class LocalCloudAccountRepository(
 
     private suspend fun persistAccountSnapshotForCurrentCloudIdentity(
         accountSnapshot: CloudAccountSnapshot,
-        guideRead: FirstCardAdditionRead?
+        read: AccountPreferencesRead?
     ) {
         val cloudSettings = preferencesStore.currentCloudSettings()
         if (cloudSettings.cloudState != CloudAccountState.LINKED && cloudSettings.cloudState != CloudAccountState.GUEST) {
@@ -874,7 +931,7 @@ class LocalCloudAccountRepository(
             )
         }
 
-        preferencesStore.saveVerifiedAccountPreferences(guideRead, accountSnapshot)
+        preferencesStore.saveVerifiedAccountPreferences(read, accountSnapshot)
         val updatedLinkedEmail = if (cloudSettings.cloudState == CloudAccountState.LINKED) {
             accountSnapshot.email
         } else {

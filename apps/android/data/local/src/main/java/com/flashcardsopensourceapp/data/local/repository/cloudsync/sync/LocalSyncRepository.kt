@@ -533,7 +533,7 @@ class LocalSyncRepository(
         val guideAccount = preferencesStore.firstCardAdditionAccount(
             configuration.apiBaseUrl, preferencesStore.currentCloudSettings().linkedUserId
         )
-        val accountSnapshot = preferencesStore.withFirstCardAdditionRead(guideAccount) { guideRead ->
+        val accountSnapshot = preferencesStore.withAccountPreferencesRead(guideAccount) { read ->
             val accountSnapshot = remoteService.fetchCloudAccount(
                 apiBaseUrl = configuration.apiBaseUrl,
                 authorizationHeader = "Bearer ${refreshedCredentials.idToken}"
@@ -541,7 +541,7 @@ class LocalSyncRepository(
                 settings = preferencesStore.currentCloudSettings()
             )
             requireFetchedAccountMatchesActiveLinkedIdentity(accountSnapshot = accountSnapshot)
-            preferencesStore.saveVerifiedAccountPreferences(guideRead, accountSnapshot)
+            preferencesStore.saveVerifiedAccountPreferences(read, accountSnapshot)
             accountSnapshot
         }
 

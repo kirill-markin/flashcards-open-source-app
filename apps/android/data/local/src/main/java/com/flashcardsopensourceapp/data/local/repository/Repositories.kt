@@ -66,6 +66,8 @@ import com.flashcardsopensourceapp.data.local.model.cloud.AgentApiKeyConnections
 import com.flashcardsopensourceapp.data.local.model.cloud.AccountDeletionState
 import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferences
 import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferencesUpdate
+import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingEdit
+import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingUpdate
 import com.flashcardsopensourceapp.data.local.model.cards.DeckDraft
 import com.flashcardsopensourceapp.data.local.model.cards.DeckSummary
 import com.flashcardsopensourceapp.data.local.model.sync.DeviceDiagnosticsSummary
@@ -294,6 +296,8 @@ interface CloudAccountRepository {
     suspend fun retryPendingAccountDeletion()
     suspend fun refreshAccountContext()
     suspend fun updateAccountPreferences(update: AccountPreferencesUpdate): AccountPreferences
+    suspend fun updateReviewTimingPreferences(owner: String, update: ReviewTimingUpdate): AccountPreferences =
+        updateAccountPreferences(AccountPreferencesUpdate(ReviewTimingEdit(owner, update)))
     suspend fun updateFirstReviewOnboardingCompleted(completed: Boolean)
     suspend fun updateFirstCardAdditionOnboardingCompleted(completed: Boolean)
 
@@ -306,7 +310,7 @@ interface CloudAccountRepository {
     suspend fun saveAppLocaleIfChanged(locale: String)
 
     /**
-     * Available with no cloud account at all, unlike every other preference: an install that never
+     * Available with no cloud account at all: an install that never
      * signed in still reports product analytics, so the off switch has to reach it. The answer is
      * stored locally first and stays stored even when the server write fails, because the person
      * asked this device to stop; the failure is raised so the caller can say the account copy is

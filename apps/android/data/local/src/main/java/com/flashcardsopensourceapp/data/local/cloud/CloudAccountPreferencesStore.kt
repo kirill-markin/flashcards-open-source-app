@@ -4,26 +4,97 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferences
 import com.flashcardsopensourceapp.data.local.model.sync.AccountTheme
+import com.flashcardsopensourceapp.data.local.model.sync.ReviewDelay
+import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingPreferences
+import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingStatus
+import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingUpdate
 import com.flashcardsopensourceapp.data.local.model.sync.defaultAccentColor
 import com.flashcardsopensourceapp.data.local.model.sync.defaultAccountPreferences
+import com.flashcardsopensourceapp.data.local.model.sync.defaultReviewTimingPreferences
 import com.flashcardsopensourceapp.data.local.model.sync.parseAccountTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.util.UUID
 
 private const val accentColorKey: String = "accent-color"
 private const val themeKey: String = "theme"
 private const val followSystemAppearanceKey: String = "follow-system-appearance"
 private const val reviewReactionAnimationsEnabledKey: String = "review-reaction-animations-enabled"
+private const val reviewTimingKey = "review-timing"
 private const val productAnalyticsEnabledKey: String = "product-analytics-enabled"
 private const val productAnalyticsEnabledPendingPushKey: String = "product-analytics-enabled-pending-push"
 private const val productAnalyticsEnabledIsDeviceAnswerKey: String = "product-analytics-enabled-is-device-answer"
 private const val productAnalyticsEnabledPushRefusedKey: String = "product-analytics-enabled-push-refused"
 
+@Serializable
+internal data class PendingTimingValue<T>(val revision: String, val value: T)
+
+@Serializable
+internal data class CachedReviewTiming(
+    val owner: String,
+    val confirmed: ReviewTimingPreferences,
+    val visibility: PendingTimingValue<Boolean>?,
+    val delays: Map<ReviewDelay, PendingTimingValue<Int>>,
+    val rejected: ReviewTimingUpdate?
+) {
+    val pending: ReviewTimingUpdate?
+        get() = if (visibility == null && delays.isEmpty()) null else ReviewTimingUpdate(
+            visibility?.value, delays.mapValues { it.value.value }
+        )
+
+    val current: ReviewTimingPreferences get() = pending?.let(confirmed::applying) ?: confirmed
+
+    fun stage(update: ReviewTimingUpdate): CachedReviewTiming {
+        val previous = current
+        val enabled = update.reviewLaterEnabled?.takeIf { it != previous.reviewLaterEnabled }
+        val changed = update.delays.filter { (delay, seconds) -> seconds != previous.seconds(delay) }
+        if (enabled == null && changed.isEmpty()) return this
+        val revision = UUID.randomUUID().toString()
+        return copy(
+            visibility = enabled?.let { PendingTimingValue(revision, it) } ?: visibility,
+            delays = delays + changed.mapValues { PendingTimingValue(revision, it.value) },
+            rejected = null
+        )
+    }
+
+    fun acknowledgeRead(before: CachedReviewTiming?, remote: ReviewTimingPreferences): CachedReviewTiming {
+        if (before != null && owner != before.owner) return this
+        val matched = copy(
+            visibility = before?.visibility?.takeIf { it.value == remote.reportedReviewLaterEnabled },
+            delays = before?.delays.orEmpty().filter { (delay, edit) -> edit.value == remote.delays[delay] }
+        )
+        return finish(matched, remote)
+    }
+
+    // A value can change away and back while a read or PATCH is in flight.
+    fun finish(sent: CachedReviewTiming, accepted: ReviewTimingPreferences?): CachedReviewTiming {
+        val finishedVisibility = visibility?.takeIf { it == sent.visibility }
+        val finishedDelays = delays.filter { (key, edit) -> edit == sent.delays[key] }
+        val refusal = if (accepted == null && (finishedVisibility != null || finishedDelays.isNotEmpty())) {
+            ReviewTimingUpdate(finishedVisibility?.value, finishedDelays.mapValues { it.value.value })
+        } else null
+        return copy(
+            confirmed = if (accepted == null) confirmed else ReviewTimingPreferences(
+                reportedReviewLaterEnabled = accepted.reportedReviewLaterEnabled ?: confirmed.reportedReviewLaterEnabled,
+                delays = confirmed.delays + accepted.delays
+            ),
+            visibility = if (finishedVisibility == null) visibility else null,
+            delays = delays - finishedDelays.keys,
+            rejected = refusal ?: rejected
+        )
+    }
+}
+
 internal class CloudAccountPreferencesStore(
     private val metadataPreferences: SharedPreferences
 ) {
     private val onboardingStore = FirstReviewOnboardingPreferencesStore(metadataPreferences)
+    private var reviewTiming = metadataPreferences.getString(reviewTimingKey, null)?.let {
+        Json.decodeFromString<CachedReviewTiming>(it)
+    }
     private val accountPreferencesState = MutableStateFlow(loadAccountPreferences())
     /**
      * One lock over every product-analytics answer mutation.
@@ -47,6 +118,70 @@ internal class CloudAccountPreferencesStore(
 
     fun currentAccountPreferences(): AccountPreferences {
         return accountPreferencesState.value
+    }
+
+    fun reviewTimingOwner(): String? = synchronized(productAnalyticsAnswerLock) { reviewTiming?.owner }
+
+    fun bindReviewTiming(owner: String, unboundInstallation: String?) {
+        synchronized(productAnalyticsAnswerLock) {
+            val saved = reviewTiming
+            val bound = if (saved != null && saved.owner == owner) saved else {
+                val edits = saved?.takeIf { it.owner == unboundInstallation }
+                CachedReviewTiming(owner, defaultReviewTimingPreferences(), edits?.visibility, edits?.delays.orEmpty(), null)
+            }
+            saveReviewTiming(bound)
+        }
+    }
+
+    fun stageReviewTiming(owner: String, update: ReviewTimingUpdate): Boolean {
+        synchronized(productAnalyticsAnswerLock) {
+            val saved = reviewTiming
+            check(saved != null && saved.owner == owner) { "Account changed before review timing could be saved." }
+            val staged = saved.stage(update)
+            if (staged == saved) return false
+            saveReviewTiming(staged)
+            return true
+        }
+    }
+
+    fun pendingReviewTiming(): CachedReviewTiming? = synchronized(productAnalyticsAnswerLock) {
+        reviewTiming?.takeIf { it.pending != null }
+    }
+
+    fun acknowledgeReviewTimingRead(before: CachedReviewTiming?, remote: ReviewTimingPreferences) {
+        synchronized(productAnalyticsAnswerLock) {
+            val current = reviewTiming ?: return
+            saveReviewTiming(current.acknowledgeRead(before, remote))
+        }
+    }
+
+    fun finishReviewTiming(sent: CachedReviewTiming, accepted: ReviewTimingPreferences?) {
+        synchronized(productAnalyticsAnswerLock) {
+            val current = reviewTiming?.takeIf { it.owner == sent.owner } ?: return
+            saveReviewTiming(current.finish(sent, accepted))
+        }
+    }
+
+    private fun saveReviewTiming(value: CachedReviewTiming) {
+        persistReviewTiming(value)
+        accountPreferencesState.value = currentAccountPreferences().withReviewTiming()
+    }
+
+    private fun persistReviewTiming(value: CachedReviewTiming?) {
+        if (reviewTiming == value) return
+        val encoded = value?.let { Json.encodeToString(it) }
+        check(metadataPreferences.edit().putString(reviewTimingKey, encoded).commit()) {
+            "Could not persist review timing preferences on this device."
+        }
+        reviewTiming = value
+    }
+
+    private fun AccountPreferences.withReviewTiming(): AccountPreferences {
+        val timing = this@CloudAccountPreferencesStore.reviewTiming
+        return copy(
+            reviewTiming = timing?.current ?: defaultReviewTimingPreferences(),
+            reviewTimingStatus = timing?.let { ReviewTimingStatus(it.owner, it.pending != null, it.rejected) }
+        )
     }
 
     /**
@@ -81,8 +216,12 @@ internal class CloudAccountPreferencesStore(
      * over an explicit remote `true` would take this device's answer to every other device the
      * person owns, which is further than a switch on this one may reach.
      */
-    fun saveAccountPreferences(preferences: AccountPreferences) {
-        writeAccountPreferences(preferences = preferences, rearmUndeliveredOptOut = true)
+    fun saveAccountPreferences(
+        preferences: AccountPreferences,
+        remoteTiming: ReviewTimingPreferences?,
+        pendingAtRead: CachedReviewTiming?
+    ) {
+        writeAccountPreferences(preferences, rearmUndeliveredOptOut = true, remoteTiming, pendingAtRead)
     }
 
     /**
@@ -94,17 +233,22 @@ internal class CloudAccountPreferencesStore(
      * response acknowledges, leaving the marker permanently set and re-issuing the same PATCH for
      * the life of the install.
      */
-    fun savePushedAccountPreferences(preferences: AccountPreferences) {
-        writeAccountPreferences(preferences = preferences, rearmUndeliveredOptOut = false)
+    fun savePushedAccountPreferences(preferences: AccountPreferences, remoteTiming: ReviewTimingPreferences?) {
+        writeAccountPreferences(preferences, rearmUndeliveredOptOut = false, remoteTiming, pendingAtRead = null)
     }
 
     private fun writeAccountPreferences(
         preferences: AccountPreferences,
-        rearmUndeliveredOptOut: Boolean
+        rearmUndeliveredOptOut: Boolean,
+        remoteTiming: ReviewTimingPreferences?,
+        pendingAtRead: CachedReviewTiming?
     ) {
         // The whole read-decide-commit-publish sequence is one step: the sticky device-answer check
         // below is only worth anything if no toggle can land between it and the commit it guards.
         synchronized(productAnalyticsAnswerLock) {
+            if (remoteTiming != null) {
+                reviewTiming?.let { persistReviewTiming(it.acknowledgeRead(pendingAtRead, remoteTiming)) }
+            }
             val storedProductAnalyticsEnabled: Boolean? = currentAccountPreferences().productAnalyticsEnabled
             val storedAnswerIsFromThisDevice: Boolean = metadataPreferences.getBoolean(
                 productAnalyticsEnabledIsDeviceAnswerKey,
@@ -122,7 +266,7 @@ internal class CloudAccountPreferencesStore(
                     firstCardAdditionOnboardingCompleted = null,
                     firstCardAdditionOnboardingReset = null,
                     firstReviewOnboardingCompleted = onboardingStore.reconcile(preferences.firstReviewOnboardingCompleted)
-                )
+                ).withReviewTiming()
             // An answer the server already refused for good is not re-armed: re-issuing the same
             // doomed push on every account read is what the refusal record exists to stop.
             val shouldRearmPendingPush: Boolean = rearmUndeliveredOptOut
@@ -274,6 +418,7 @@ internal class CloudAccountPreferencesStore(
     fun clearAccountPreferences() {
         synchronized(productAnalyticsAnswerLock) {
             onboardingStore.clear()
+            persistReviewTiming(null)
             clearAccountPreferencesForCredentialLoss()
         }
     }
@@ -295,7 +440,7 @@ internal class CloudAccountPreferencesStore(
             accountPreferencesState.value = defaultAccountPreferences().copy(
                 productAnalyticsEnabled = carriedProductAnalyticsEnabled,
                 firstReviewOnboardingCompleted = onboardingStore.currentValue()
-            )
+            ).withReviewTiming()
         }
     }
 
@@ -345,6 +490,8 @@ internal class CloudAccountPreferencesStore(
     private fun loadAccountPreferences(): AccountPreferences {
         return AccountPreferences(
             firstReviewOnboardingCompleted = onboardingStore.currentValue(),
+            reviewTiming = defaultReviewTimingPreferences(),
+            reviewTimingStatus = null,
             firstCardAdditionOnboardingCompleted = null,
             firstCardAdditionOnboardingReset = null,
             accentColor = requireNotNull(metadataPreferences.getString(accentColorKey, defaultAccentColor)),

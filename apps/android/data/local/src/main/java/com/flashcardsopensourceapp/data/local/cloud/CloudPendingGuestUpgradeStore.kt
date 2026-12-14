@@ -1,5 +1,7 @@
 package com.flashcardsopensourceapp.data.local.cloud
 
+import com.flashcardsopensourceapp.data.local.cloud.remote.workspace.parseReviewTiming
+import com.flashcardsopensourceapp.data.local.cloud.remote.workspace.putReviewTiming
 import com.flashcardsopensourceapp.data.local.cloud.wire.parseFirstCardAdditionReset
 import com.flashcardsopensourceapp.data.local.cloud.wire.putNullableString
 import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudBoolean
@@ -451,6 +453,7 @@ private fun encodeAccountPreferences(preferences: AccountPreferences): JSONObjec
         .put("theme", preferences.theme.wireValue)
         .put("followSystemAppearance", preferences.followSystemAppearance)
         .put("reviewReactionAnimationsEnabled", preferences.reviewReactionAnimationsEnabled)
+        .putReviewTiming(preferences.reviewTiming.reportedReviewLaterEnabled, preferences.reviewTiming.delays)
         .put("firstReviewOnboardingCompleted", preferences.firstReviewOnboardingCompleted ?: JSONObject.NULL)
         .put("firstCardAdditionOnboardingCompleted", preferences.firstCardAdditionOnboardingCompleted ?: JSONObject.NULL)
         .apply {
@@ -481,6 +484,8 @@ private fun decodeAccountPreferences(jsonObject: JSONObject?): AccountPreference
             false
         },
         reviewReactionAnimationsEnabled = jsonObject.getBoolean("reviewReactionAnimationsEnabled"),
+        reviewTiming = parseReviewTiming(jsonObject, "storedPreferences"),
+        reviewTimingStatus = null,
         firstReviewOnboardingCompleted = if (
             !jsonObject.has("firstReviewOnboardingCompleted") || jsonObject.isNull("firstReviewOnboardingCompleted")
         ) {

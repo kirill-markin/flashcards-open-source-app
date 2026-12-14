@@ -8,6 +8,8 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
 import com.flashcardsopensourceapp.data.local.review.prompts.RemoteReviewPromptConfig
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 
 enum class SyncEntityType {
     CARD,
@@ -57,12 +59,75 @@ fun parseAccountTheme(wireValue: String): AccountTheme {
     }
 }
 
+@Serializable
+enum class ReviewDelay(val wireKey: String, val defaultSeconds: Int) {
+    REVIEW_LATER("reviewLaterDelaySeconds", 7200),
+    PRACTICE_AGAIN("practiceAgainSeconds", 60),
+    PRACTICE_HARD("practiceHardSeconds", 600),
+    PRACTICE_GOOD("practiceGoodSeconds", 900),
+    PRACTICE_EASY("practiceEasySeconds", 1200),
+    PRACTICE_LATER("practiceLaterSeconds", 1500)
+}
+
+@Serializable
+data class ReviewTimingPreferences(
+    @SerialName("reviewLaterEnabled") internal val reportedReviewLaterEnabled: Boolean?,
+    internal val delays: Map<ReviewDelay, Int>
+) {
+    init {
+        delays.forEach { (delay, seconds) ->
+            require(seconds > 0) { "${delay.wireKey} must be a positive number of seconds." }
+        }
+    }
+
+    // Legacy responses can omit fields. Defaults are for display and scheduling only.
+    val reviewLaterEnabled: Boolean get() = reportedReviewLaterEnabled ?: true
+
+    fun seconds(delay: ReviewDelay): Int = delays[delay] ?: delay.defaultSeconds
+
+    internal fun applying(update: ReviewTimingUpdate): ReviewTimingPreferences = ReviewTimingPreferences(
+        reportedReviewLaterEnabled = update.reviewLaterEnabled ?: reportedReviewLaterEnabled,
+        delays = delays + update.delays
+    )
+}
+
+fun defaultReviewTimingPreferences(): ReviewTimingPreferences = ReviewTimingPreferences(
+    reportedReviewLaterEnabled = null,
+    delays = emptyMap()
+)
+
+@Serializable
+data class ReviewTimingUpdate(
+    val reviewLaterEnabled: Boolean?,
+    val delays: Map<ReviewDelay, Int>
+) {
+    constructor(enabled: Boolean) : this(enabled, emptyMap())
+    constructor(delay: ReviewDelay, seconds: Int) : this(null, mapOf(delay to seconds))
+
+    init {
+        require(reviewLaterEnabled != null || delays.isNotEmpty()) { "Choose a review timing preference to change." }
+        delays.forEach { (delay, seconds) ->
+            require(seconds > 0) { "${delay.wireKey} must be a positive number of seconds: $seconds" }
+        }
+    }
+}
+
+data class ReviewTimingStatus(
+    val owner: String,
+    val pending: Boolean,
+    val rejected: ReviewTimingUpdate?
+)
+
+data class ReviewTimingEdit(val owner: String, val update: ReviewTimingUpdate)
+
 data class AccountPreferences(
     val accentColor: String,
     val theme: AccountTheme,
     /** True shows the device's dark theme setting instead of [theme], which stays stored beside it. */
     val followSystemAppearance: Boolean,
     val reviewReactionAnimationsEnabled: Boolean,
+    val reviewTiming: ReviewTimingPreferences,
+    val reviewTimingStatus: ReviewTimingStatus?,
     /**
      * The product-analytics off switch. Null is "nobody answered", which reads as on: the basis is
      * legitimate interest and nothing prompts for it, so only an explicit false opts out.
@@ -102,7 +167,8 @@ enum class AnalyticsPreferenceWriteOrigin(val wireValue: String) {
 }
 
 /** Mirrors `PATCH /v1/me/preferences`: a null field is one this update leaves alone. */
-data class AccountPreferencesUpdate(
+@ConsistentCopyVisibility
+data class AccountPreferencesUpdate private constructor(
     val accentColor: String?,
     /** Sent alone; the route then stores `followSystemAppearance = false`. */
     val theme: AccountTheme?,
@@ -114,12 +180,42 @@ data class AccountPreferencesUpdate(
      * Who asked for [productAnalyticsEnabled]. Null leaves the route's `user_action` default, which
      * is what the controls a person presses want, so only a carried-over answer names it.
      */
-    val productAnalyticsEnabledOrigin: AnalyticsPreferenceWriteOrigin? = null,
+    val productAnalyticsEnabledOrigin: AnalyticsPreferenceWriteOrigin?,
     /** The interface language the app displays, as the BCP 47 tag analytics sends as `uiLocale`. */
     val locale: String?,
     val firstReviewOnboardingCompleted: Boolean?,
-    val firstCardAdditionOnboardingCompleted: Boolean?
-)
+    val firstCardAdditionOnboardingCompleted: Boolean?,
+    val reviewTiming: ReviewTimingEdit?
+) {
+    constructor(
+        accentColor: String?,
+        theme: AccountTheme?,
+        followSystemAppearance: Boolean?,
+        reviewReactionAnimationsEnabled: Boolean?,
+        productAnalyticsEnabled: Boolean?,
+        productAnalyticsEnabledOrigin: AnalyticsPreferenceWriteOrigin? = null,
+        locale: String?,
+        firstReviewOnboardingCompleted: Boolean?,
+        firstCardAdditionOnboardingCompleted: Boolean?
+    ) : this(
+        accentColor, theme, followSystemAppearance, reviewReactionAnimationsEnabled,
+        productAnalyticsEnabled, productAnalyticsEnabledOrigin, locale,
+        firstReviewOnboardingCompleted, firstCardAdditionOnboardingCompleted, null
+    )
+
+    constructor(reviewTiming: ReviewTimingEdit) : this(
+        accentColor = null,
+        theme = null,
+        followSystemAppearance = null,
+        reviewReactionAnimationsEnabled = null,
+        productAnalyticsEnabled = null,
+        productAnalyticsEnabledOrigin = null,
+        locale = null,
+        firstReviewOnboardingCompleted = null,
+        firstCardAdditionOnboardingCompleted = null,
+        reviewTiming = reviewTiming
+    )
+}
 
 /** The app language this install last saved to `PATCH /v1/me/preferences`, and the user it was saved for. */
 data class SavedAppLocale(
@@ -133,6 +229,8 @@ fun defaultAccountPreferences(): AccountPreferences {
         theme = AccountTheme.DARK,
         followSystemAppearance = false,
         reviewReactionAnimationsEnabled = true,
+        reviewTiming = defaultReviewTimingPreferences(),
+        reviewTimingStatus = null,
         productAnalyticsEnabled = null,
         firstReviewOnboardingCompleted = false,
         firstCardAdditionOnboardingCompleted = null,
@@ -148,18 +246,18 @@ fun applyAccountPreferencesUpdate(
     preferences: AccountPreferences,
     update: AccountPreferencesUpdate
 ): AccountPreferences {
-    return AccountPreferences(
+    return preferences.copy(
         accentColor = update.accentColor ?: preferences.accentColor,
         theme = update.theme ?: preferences.theme,
         followSystemAppearance = update.followSystemAppearance
             ?: if (update.theme != null) false else preferences.followSystemAppearance,
         reviewReactionAnimationsEnabled = update.reviewReactionAnimationsEnabled
             ?: preferences.reviewReactionAnimationsEnabled,
+        reviewTiming = update.reviewTiming?.update?.let(preferences.reviewTiming::applying) ?: preferences.reviewTiming,
         productAnalyticsEnabled = update.productAnalyticsEnabled ?: preferences.productAnalyticsEnabled,
         firstReviewOnboardingCompleted = update.firstReviewOnboardingCompleted ?: preferences.firstReviewOnboardingCompleted,
         firstCardAdditionOnboardingCompleted = update.firstCardAdditionOnboardingCompleted
-            ?: preferences.firstCardAdditionOnboardingCompleted,
-        firstCardAdditionOnboardingReset = preferences.firstCardAdditionOnboardingReset
+            ?: preferences.firstCardAdditionOnboardingCompleted
     )
 }
 

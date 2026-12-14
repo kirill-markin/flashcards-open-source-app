@@ -31,12 +31,15 @@ import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferences
 import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferencesUpdate
 import com.flashcardsopensourceapp.data.local.model.sync.CloudAccountSnapshot
 import com.flashcardsopensourceapp.data.local.model.sync.FirstCardAdditionReset
+import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingEdit
+import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingPreferences
 import com.flashcardsopensourceapp.data.local.model.sync.SavedAppLocale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -89,6 +92,12 @@ internal data class FirstCardAdditionRead(
     val owedRefresh: String?
 )
 
+internal data class AccountPreferencesRead(
+    val account: FirstCardAdditionAccount,
+    val guide: FirstCardAdditionRead?,
+    val pendingTiming: CachedReviewTiming?
+)
+
 internal fun AccountPreferences.cardAdditionGuidePreference(): CardAdditionGuidePreference =
     CardAdditionGuidePreference(firstCardAdditionOnboardingCompleted, firstCardAdditionOnboardingReset)
 
@@ -111,7 +120,7 @@ class CloudPreferencesStore(
 
     private val cloudSettingsState = MutableStateFlow(loadLegacyCloudSettingsEntity().toCloudSettings())
     private val accountPreferencesStore = CloudAccountPreferencesStore(metadataPreferences = metadataPreferences)
-    private val firstCardAdditionReadGate = Mutex()
+    private val accountPreferencesReadGate = Mutex()
     private var firstCardAdditionIdentityRevision = 0L
     private var firstCardAdditionReadRevision = 0L
     private var acceptedFirstCardAdditionRead = 0L
@@ -128,11 +137,16 @@ class CloudPreferencesStore(
     )
     private val cloudCredentialRecoveryStateJson = MutableStateFlow(loadCloudCredentialRecoveryStateJsonFromPreferences())
     private val firstReviewOnboardingDeliveryGate = Mutex()
+    private val reviewTimingWriteGate = Mutex()
     private val localOutboxWriteGate = LocalOutboxWriteGate(hasPendingGuestUpgrade = {
         withContext(Dispatchers.IO) {
             loadPendingGuestUpgrade()?.let { it.boundCloudLink == null } == true
         }
     })
+
+    init {
+        bindReviewTiming(currentCloudSettings())
+    }
 
     fun observeCloudSettings(): StateFlow<CloudSettings> {
         return cloudSettingsState.asStateFlow()
@@ -228,8 +242,11 @@ class CloudPreferencesStore(
         metadataPreferences.edit(commit = true) {
             remove(cloudCredentialRecoveryStateKey)
         }
-        if (cloudCredentialRecoveryStateJson.value != null) firstCardAdditionIdentityRevision++
-        cloudCredentialRecoveryStateJson.value = null
+        if (cloudCredentialRecoveryStateJson.value != null) {
+            firstCardAdditionIdentityRevision++
+            cloudCredentialRecoveryStateJson.value = null
+            bindReviewTiming(currentCloudSettings())
+        }
     }
 
     fun loadCredentials(): StoredCloudCredentials? {
@@ -411,17 +428,17 @@ class CloudPreferencesStore(
             isCurrentFirstCardAdditionAccount(it) && firstCardAdditionWrite == null && offlineCardAdditionGuideIntent(it) == null
         }?.let { FirstCardAdditionRead(it, ++firstCardAdditionReadRevision, firstCardAdditionStore.current().resetAt, null, null) }
 
-    internal suspend fun <T> withFirstCardAdditionRead(
+    internal suspend fun <T> withAccountPreferencesRead(
         account: FirstCardAdditionAccount?,
-        block: suspend (FirstCardAdditionRead?) -> T
+        block: suspend (AccountPreferencesRead?) -> T
     ): T = if (account == null) {
         block(null)
     } else {
-        firstCardAdditionReadGate.withLock {
+        accountPreferencesReadGate.withLock {
             val read = beginFirstCardAdditionRead(account)?.let {
                 it.copy(refresh = loadFirstCardAdditionRefresh(account), owedRefresh = owedFirstCardAdditionRefresh(account))
             }
-            block(read)
+            block(AccountPreferencesRead(account, read, accountPreferencesStore.pendingReviewTiming()))
         }
     }
 
@@ -456,7 +473,8 @@ class CloudPreferencesStore(
         firstCardAdditionStore.publishAccountPreference(account.owner, snapshot.preferences.cardAdditionGuidePreference())
     }
 
-    internal suspend fun saveVerifiedAccountPreferences(read: FirstCardAdditionRead?, snapshot: CloudAccountSnapshot) {
+    internal suspend fun saveVerifiedAccountPreferences(accountRead: AccountPreferencesRead?, snapshot: CloudAccountSnapshot) {
+        val read = accountRead?.guide
         val preference = snapshot.preferences.cardAdditionGuidePreference()
         if (read != null && reconcileFirstCardAddition(read, snapshot.userId, preference)) {
             val observedReset = preference.completed == false && preference.reset != null &&
@@ -467,7 +485,31 @@ class CloudPreferencesStore(
                 Log.w("FirstCardAdditionGuide", "event=first_card_addition_refresh_finish_failed", error)
             }
         }
-        saveAccountPreferences(snapshot.preferences)
+        synchronized(this) {
+            accountPreferencesStore.saveAccountPreferences(
+                snapshot.preferences, verifiedReviewTiming(accountRead, snapshot), accountRead?.pendingTiming
+            )
+        }
+    }
+
+    private fun verifiedReviewTiming(read: AccountPreferencesRead?, snapshot: CloudAccountSnapshot): ReviewTimingPreferences? {
+        val account = read?.account?.takeIf { it.userId == snapshot.userId }
+        return verifiedReviewTiming(account, snapshot.preferences)
+    }
+
+    private fun verifiedReviewTiming(
+        account: FirstCardAdditionAccount?,
+        preferences: AccountPreferences
+    ): ReviewTimingPreferences? {
+        if (account == null || !isCurrentFirstCardAdditionAccount(account)) return null
+        val owner = reviewTimingUserOwner(account.apiBaseUrl, account.installationId, account.userId)
+        return preferences.reviewTiming.takeIf { accountPreferencesStore.reviewTimingOwner() == owner }
+    }
+
+    @Synchronized
+    internal fun acknowledgeReviewTimingRead(read: AccountPreferencesRead?, snapshot: CloudAccountSnapshot) {
+        val remote = verifiedReviewTiming(read, snapshot) ?: return
+        accountPreferencesStore.acknowledgeReviewTimingRead(read?.pendingTiming, remote)
     }
 
     internal suspend fun markFirstCardAdditionRefreshPending(account: FirstCardAdditionAccount) {
@@ -531,13 +573,15 @@ class CloudPreferencesStore(
             try {
                 var lastRevision: Pair<String?, String?>? = null
                 while (true) {
-                    val revision = withFirstCardAdditionRead(account) { read ->
-                        val candidate = read?.let { it.refresh?.revision to it.owedRefresh }
-                        if (read == null || candidate == (null to null) || candidate == lastRevision) {
-                            return@withFirstCardAdditionRead null
+                    val revision = withAccountPreferencesRead(account) { accountRead ->
+                        val read = accountRead?.guide ?: return@withAccountPreferencesRead null
+                        val candidate = read.refresh?.revision to read.owedRefresh
+                        if (candidate == (null to null) || candidate == lastRevision) {
+                            return@withAccountPreferencesRead null
                         }
                         val snapshot = fetchAccount()
                         check(snapshot.userId == account.userId) { "Cloud account changed while refreshing the first card addition setting." }
+                        acknowledgeReviewTimingRead(accountRead, snapshot)
                         val preference = snapshot.preferences.cardAdditionGuidePreference()
                         if (reconcileFirstCardAddition(read, snapshot.userId, preference)) {
                             finishFirstCardAdditionRefresh(read, preference)
@@ -624,12 +668,89 @@ class CloudPreferencesStore(
         firstCardAdditionStore.setOfflineExplicitly(owner = owner, completed = completed, nowMillis = editedAtMillis)
     }
 
+    private fun reviewTimingUserOwner(apiBaseUrl: String, installationId: String, userId: String): String =
+        "${localGuestCardAdditionOwner(apiBaseUrl, installationId)}:user:$userId"
+
+    private fun bindReviewTiming(settings: CloudSettings) {
+        val apiBaseUrl = currentServerConfiguration().apiBaseUrl
+        val installation = localGuestCardAdditionOwner(apiBaseUrl, settings.installationId)
+        val owner = when {
+            settings.linkedUserId != null -> reviewTimingUserOwner(apiBaseUrl, settings.installationId, settings.linkedUserId)
+            // Guest upgrade briefly clears the linked fields while draining the original workspace.
+            settings.cloudState == CloudAccountState.GUEST -> accountPreferencesStore.reviewTimingOwner()
+                ?.takeIf { it.startsWith("$installation:user:") } ?: installation
+            else -> loadCloudCredentialRecoveryState()?.takeIf {
+                it.installationId == settings.installationId && it.apiBaseUrl == apiBaseUrl
+            }?.linkedUserId?.let { reviewTimingUserOwner(apiBaseUrl, settings.installationId, it) } ?: installation
+        }
+        accountPreferencesStore.bindReviewTiming(
+            owner,
+            unboundInstallation = installation.takeIf {
+                settings.linkedUserId != null && loadCloudCredentialRecoveryState() == null &&
+                    (settings.cloudState == CloudAccountState.GUEST || settings.cloudState == CloudAccountState.LINKED)
+            }
+        )
+    }
+
+    internal suspend fun saveReviewTiming(edit: ReviewTimingEdit, deliver: suspend (String) -> Unit): AccountPreferences {
+        val staged = reviewTimingWriteGate.withLock {
+            withContext(NonCancellable + Dispatchers.IO) {
+                val changed = synchronized(this@CloudPreferencesStore) {
+                    check(currentAccountDeletionState() == AccountDeletionState.Hidden &&
+                        loadCloudCredentialRecoveryState() == null
+                    ) { "Finish account recovery or deletion before changing review timing." }
+                    accountPreferencesStore.stageReviewTiming(edit.owner, edit.update)
+                }
+                if (changed && appScope != null) schedulePendingReviewTiming(deliver)
+                changed
+            }
+        }
+        if (staged && appScope == null) schedulePendingReviewTiming(deliver)
+        return currentAccountPreferences()
+    }
+
+    internal suspend fun schedulePendingReviewTiming(deliver: suspend (String) -> Unit) {
+        val owner = pendingReviewTiming()?.owner ?: return
+        if (appScope == null) deliver(owner) else appScope.launch { deliver(owner) }
+    }
+
+    @Synchronized
+    internal fun pendingReviewTiming(): CachedReviewTiming? {
+        val settings = currentCloudSettings()
+        if (settings.linkedUserId == null || loadCloudCredentialRecoveryState() != null ||
+            currentAccountDeletionState() != AccountDeletionState.Hidden ||
+            (settings.cloudState != CloudAccountState.GUEST && settings.cloudState != CloudAccountState.LINKED)
+        ) return null
+        return accountPreferencesStore.pendingReviewTiming()
+    }
+
+    internal fun finishReviewTiming(sent: CachedReviewTiming, accepted: ReviewTimingPreferences?) {
+        accountPreferencesStore.finishReviewTiming(sent, accepted)
+    }
+
     fun saveAccountPreferences(preferences: AccountPreferences) {
-        accountPreferencesStore.saveAccountPreferences(preferences = preferences)
+        accountPreferencesStore.saveAccountPreferences(preferences, preferences.reviewTiming, pendingAtRead = null)
+    }
+
+    internal fun saveLocalAccountPreferences(preferences: AccountPreferences) {
+        accountPreferencesStore.saveAccountPreferences(preferences, remoteTiming = null, pendingAtRead = null)
+    }
+
+    // Even a theme PATCH returns a timing snapshot that can race a background guide read.
+    internal suspend fun pushAccountPreferences(
+        account: FirstCardAdditionAccount?,
+        patch: suspend () -> AccountPreferences
+    ): AccountPreferences = accountPreferencesReadGate.withLock {
+        val preferences = patch()
+        synchronized(this) {
+            accountPreferencesStore.savePushedAccountPreferences(preferences, verifiedReviewTiming(account, preferences))
+        }
+        preferences
     }
 
     fun savePushedAccountPreferences(preferences: AccountPreferences) {
-        accountPreferencesStore.savePushedAccountPreferences(preferences = preferences)
+        // Analytics can use a separate guest credential.
+        accountPreferencesStore.savePushedAccountPreferences(preferences, remoteTiming = null)
     }
 
     fun saveProductAnalyticsEnabledPendingPush(enabled: Boolean) {
@@ -658,6 +779,7 @@ class CloudPreferencesStore(
         firstCardAdditionStore.clear()
         accountPreferencesStore.clearAccountPreferences()
         if (currentCloudSettings().cloudState == CloudAccountState.DISCONNECTED) {
+            bindReviewTiming(currentCloudSettings())
             firstCardAdditionStore.bind(firstCardAdditionOwner(), true, false, null)
             accountPreferencesStore.initializeFirstReviewOnboarding(firstReviewOnboardingOwner(), false, true)
         }
@@ -924,6 +1046,7 @@ class CloudPreferencesStore(
         val updatedConfiguration = loadServerConfiguration()
         if (serverConfigurationState.value != updatedConfiguration) firstCardAdditionIdentityRevision++
         serverConfigurationState.value = updatedConfiguration
+        bindReviewTiming(currentCloudSettings())
     }
 
     @Synchronized
@@ -934,6 +1057,7 @@ class CloudPreferencesStore(
         val configuration = loadServerConfiguration()
         if (serverConfigurationState.value != configuration) firstCardAdditionIdentityRevision++
         serverConfigurationState.value = configuration
+        bindReviewTiming(currentCloudSettings())
     }
 
     private fun loadServerConfiguration(): CloudServiceConfiguration {
@@ -1062,6 +1186,7 @@ class CloudPreferencesStore(
         if (previous.installationId != cloudSettings.installationId ||
             previous.cloudState != cloudSettings.cloudState || previous.linkedUserId != cloudSettings.linkedUserId
         ) firstCardAdditionIdentityRevision++
+        bindReviewTiming(cloudSettings)
         cloudSettingsState.value = cloudSettings
         return cloudSettings
     }

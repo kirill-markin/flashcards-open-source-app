@@ -96,13 +96,13 @@ internal class CloudSessionProvider(
         val guideAccount = preferencesStore.firstCardAdditionAccount(
             configuration.apiBaseUrl, preferencesStore.currentCloudSettings().linkedUserId
         )
-        val accountSnapshot = preferencesStore.withFirstCardAdditionRead(guideAccount) { guideRead ->
+        val accountSnapshot = preferencesStore.withAccountPreferencesRead(guideAccount) { read ->
             val accountSnapshot: CloudAccountSnapshot = fetchCloudAccount(
                 credentials = refreshedCredentials,
                 configuration = configuration
             )
             requireFetchedAccountMatchesActiveLinkedIdentity(accountSnapshot = accountSnapshot)
-            preferencesStore.saveVerifiedAccountPreferences(guideRead, accountSnapshot)
+            preferencesStore.saveVerifiedAccountPreferences(read, accountSnapshot)
             accountSnapshot
         }
 
@@ -180,12 +180,14 @@ internal class CloudSessionProvider(
                     ))
                 }
             }
-            val accountSnapshot: CloudAccountSnapshot = fetchCloudAccount(
-                credentials = refreshedCredentials,
-                configuration = configuration
-            )
-            require(accountSnapshot.userId == linkContext.userId) {
-                "Cloud account changed during workspace setup. Start sign-in again."
+            val account = preferencesStore.firstCardAdditionAccount(configuration.apiBaseUrl, linkContext.userId)
+            val accountSnapshot = preferencesStore.withAccountPreferencesRead(account) { read ->
+                val snapshot = fetchCloudAccount(credentials = refreshedCredentials, configuration = configuration)
+                require(snapshot.userId == linkContext.userId) {
+                    "Cloud account changed during workspace setup. Start sign-in again."
+                }
+                preferencesStore.acknowledgeReviewTimingRead(read, snapshot)
+                snapshot
             }
 
             return AuthenticatedCloudSession(
