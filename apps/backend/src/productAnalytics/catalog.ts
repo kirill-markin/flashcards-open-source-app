@@ -29,16 +29,7 @@ import { validateIanaTimeZone } from "../progress/timeZone";
 // the account and the guests linked to it (./accountDeletion.ts). A credential-free site row
 // carries no account, so it keeps its raw values, the way it keeps its country.
 //
-// schema_version stamps the catalog generation a stored row was accepted under, and it stayed 1
-// across the revision that retired the session and onboarding events and added the fact-shaped
-// ones. 0119 deleted every row written under the previous generation, so no stored row belongs to
-// it: bumping would have created a generation with no rows and no meaning. It stays 1 through the
-// sign-in and catalog install funnel revisions too, which only add: no event is retired, no property
-// changes meaning and no stored row reads differently, so a query for one of the new names returns
-// nothing from before the deploy under either version, while a boundary here would force every
-// existing query to weigh two generations for nothing. The bump is reserved for the first revision that leaves rows
-// surviving on both sides of it reading differently, because that is when a query has to tell the
-// two generations apart.
+// Bump only when a query must interpret surviving rows differently across generations.
 export const productAnalyticsSchemaVersion = 1;
 
 // event_id is the primary key of an append-only table, so time-ordered ids are the only thing that
@@ -386,9 +377,8 @@ export type ProductAnalyticsBillingPeriodType = (typeof productAnalyticsBillingP
 // Android apps actually have. One granularity rule keeps it a surface enum rather than a route
 // table: a screen earns a value when it is a destination of its own, meaning a tab, a public route,
 // a prompt a person has to answer or close, an abandonable step of a flow, or one of the content
-// objects the enum already names, while the app preference and account leaves that all three
-// clients nest under their settings screen collapse into `settings`, with `settings_legal` below
-// the single named exception. A client whose screen has no value here sends no `screen` at all
+// objects the enum already names. Settings leaves collapse into `settings` unless named below.
+// A client whose screen has no value here sends no `screen` at all
 // rather than the nearest wrong one.
 //
 // `screen` carries two readings, deliberately. On `screen_viewed` and on every other event it is
@@ -407,12 +397,10 @@ export const productAnalyticsSurfaces = [
   "cards",
   "progress",
   "settings",
-  // The legal and privacy screen, and the only settings leaf that does not collapse into
-  // `settings`. The analytics opt-out promised in the published privacy policy is exercised there
-  // and nowhere else, so how many people reach it is a question about whether that promise is
-  // reachable rather than about navigation, and it cannot be answered while every settings leaf
-  // reports one value. Every other leaf stays collapsed for exactly the reason it always was.
   "settings_legal",
+  // Both editors can change practice_later. The screen identifies which one was used.
+  "settings_later",
+  "settings_practice",
   "ai",
   // Workspace content management under the Library tab on all three clients. They act on the
   // person's own decks, cards and tags, which is the same object family `cards`, `card_editor` and
@@ -579,7 +567,7 @@ export function readProductAnalyticsClientDeviceType(
   return productAnalyticsDeviceTypes.find((knownDeviceType) => knownDeviceType === deviceType) ?? null;
 }
 
-export type ProductAnalyticsPropertyValue = string | number;
+export type ProductAnalyticsPropertyValue = string | number | boolean;
 export type ProductAnalyticsEventProperties = Readonly<Record<string, ProductAnalyticsPropertyValue>>;
 export type ProductAnalyticsExperimentAssignments = Readonly<Record<string, string>>;
 
@@ -597,6 +585,8 @@ type ProductAnalyticsPropertySpec =
     | Readonly<{ kind: "campaignText" }>
     | Readonly<{ kind: "localDate" }>
     | Readonly<{ kind: "timeZone" }>
+    | Readonly<{ kind: "boolean" }>
+    | Readonly<{ kind: "delaySeconds" }>
     // Every numeric property in this catalog is a counter or a measure. The table is append-only, so a
     // client that writes -1 or 1.5 cannot be repaired afterwards; the contract admits neither.
     | Readonly<{ kind: "nonNegativeInteger" }>
@@ -604,6 +594,7 @@ type ProductAnalyticsPropertySpec =
 
 type ProductAnalyticsEventSpecProperties = Readonly<{
   properties: Readonly<Record<string, ProductAnalyticsPropertySpec>>;
+  validateEvent?: (screen: ProductAnalyticsSurface | null, properties: ProductAnalyticsEventProperties) => boolean;
 }>;
 
 // The catalog property names an ingest path stores into an identity column instead of leaving them
@@ -685,6 +676,26 @@ const productAnalyticsBrowserSignalProperties = {
 export const productAnalyticsBrowserRawSignalPropertyNames = Object.keys(
   productAnalyticsBrowserRawSignalProperties,
 ) as ReadonlyArray<keyof typeof productAnalyticsBrowserRawSignalProperties>;
+
+const reviewModeProperty = { kind: "enum", values: ["review", "practice"] } as const;
+const practiceTimingFields = ["practice_again", "practice_hard", "practice_good", "practice_easy", "practice_later"] as const;
+const reviewTimingFieldProperty = { kind: "enum", values: ["review_later", ...practiceTimingFields] } as const;
+export const productAnalyticsReviewRatings = ["again", "hard", "good", "easy"] as const;
+
+function isReviewScreen(screen: ProductAnalyticsSurface | null): boolean {
+  return screen === "review";
+}
+
+function isReviewTimingControl(
+  screen: ProductAnalyticsSurface | null,
+  { field }: ProductAnalyticsEventProperties,
+): boolean {
+  if (screen === "settings_later") {
+    return field === "review_later" || field === "practice_later";
+  }
+
+  return screen === "settings_practice" && practiceTimingFields.some((value) => value === field);
+}
 
 export const productAnalyticsEventCatalog = {
   app_opened: {
@@ -1144,7 +1155,7 @@ export const productAnalyticsEventCatalog = {
     serverOnly: true,
     requiresScreen: false,
     properties: {
-      rating: { kind: "enum", values: ["again", "hard", "good", "easy"] },
+      rating: { kind: "enum", values: productAnalyticsReviewRatings },
       source: { kind: "enum", values: ["app", "ai_chat", "agent"], optional: true },
     },
   },
@@ -1153,6 +1164,131 @@ export const productAnalyticsEventCatalog = {
     requiresScreen: false,
     properties: {
       reason: { kind: "enum", values: ["offline", "timeout", "sync_conflict", "server_error"] },
+    },
+  },
+  // Menu and preview events carry the draft mode. Only a committed switch changes the session.
+  review_menu_opened: {
+    serverOnly: false,
+    requiresScreen: true,
+    validateEvent: isReviewScreen,
+    properties: { mode: reviewModeProperty },
+  },
+  review_menu_action: {
+    serverOnly: false,
+    requiresScreen: true,
+    validateEvent: isReviewScreen,
+    properties: {
+      mode: reviewModeProperty,
+      action: { kind: "enum", values: ["queue", "settings_later", "settings_practice", "filter", "leaderboard"] },
+    },
+  },
+  review_menu_closed: {
+    serverOnly: false,
+    requiresScreen: true,
+    validateEvent: isReviewScreen,
+    properties: { mode: reviewModeProperty },
+  },
+  review_mode_selected: {
+    serverOnly: false,
+    requiresScreen: true,
+    validateEvent: isReviewScreen,
+    properties: { previous_mode: reviewModeProperty, mode: reviewModeProperty },
+  },
+  review_mode_changed: {
+    serverOnly: false,
+    requiresScreen: true,
+    properties: { previous_mode: reviewModeProperty, mode: reviewModeProperty },
+    validateEvent: (screen, { previous_mode, mode }) => isReviewScreen(screen) && previous_mode !== mode,
+  },
+  review_queue_opened: {
+    serverOnly: false,
+    requiresScreen: true,
+    validateEvent: isReviewScreen,
+    properties: { mode: reviewModeProperty },
+  },
+  review_queue_closed: {
+    serverOnly: false,
+    requiresScreen: true,
+    validateEvent: isReviewScreen,
+    properties: { mode: reviewModeProperty },
+  },
+  review_later_toggled: {
+    serverOnly: false,
+    requiresScreen: true,
+    validateEvent: (screen) => screen === "settings_later",
+    properties: { enabled: { kind: "boolean" } },
+  },
+  review_timing_saved: {
+    serverOnly: false,
+    requiresScreen: true,
+    validateEvent: isReviewTimingControl,
+    properties: { field: reviewTimingFieldProperty, delay_seconds: { kind: "delaySeconds" } },
+  },
+  review_deferred: {
+    serverOnly: false,
+    requiresScreen: true,
+    validateEvent: isReviewScreen,
+    properties: { mode: reviewModeProperty, delay_seconds: { kind: "delaySeconds" } },
+  },
+  review_action_failed: {
+    serverOnly: false,
+    requiresScreen: true,
+    properties: {
+      action: { kind: "enum", values: ["defer", "practice_answer", "change_mode", "open_queue", "save_timing", "toggle_later"] },
+      mode: { ...reviewModeProperty, optional: true },
+      field: { ...reviewTimingFieldProperty, optional: true },
+      reason: {
+        kind: "enum",
+        values: ["invalid_duration", "storage_full", "storage_error", "unavailable", "conflict", "server_error"],
+      },
+    },
+    validateEvent: (screen, properties) => {
+      const { action, mode, field, reason } = properties;
+      if (action === "save_timing") {
+        return mode === undefined && isReviewTimingControl(screen, properties);
+      }
+      if (field !== undefined || reason === "invalid_duration") {
+        return false;
+      }
+      if (action === "toggle_later") {
+        return screen === "settings_later" && mode === undefined;
+      }
+      return isReviewScreen(screen) && (action === "practice_answer" ? mode === "practice" : mode !== undefined);
+    },
+  },
+  practice_started: {
+    serverOnly: false,
+    requiresScreen: true,
+    validateEvent: isReviewScreen,
+    properties: {},
+  },
+  practice_ended: {
+    serverOnly: false,
+    requiresScreen: true,
+    validateEvent: isReviewScreen,
+    properties: {
+      reason: { kind: "enum", values: ["mode_changed", "scope_changed", "no_active_cards", "review_exited"] },
+    },
+  },
+  practice_card_shown: {
+    serverOnly: false,
+    requiresScreen: true,
+    validateEvent: isReviewScreen,
+    properties: { shown_early: { kind: "boolean" } },
+  },
+  practice_card_revealed: {
+    serverOnly: false,
+    requiresScreen: true,
+    validateEvent: isReviewScreen,
+    properties: { shown_early: { kind: "boolean" } },
+  },
+  practice_answered: {
+    serverOnly: true,
+    requiresScreen: false,
+    properties: {
+      rating: { kind: "enum", values: productAnalyticsReviewRatings },
+      delay_seconds: { kind: "delaySeconds" },
+      shown_early: { kind: "boolean" },
     },
   },
   // The reminder loop, one pair read against itself: `notification_scheduled` is the denominator
@@ -2525,9 +2661,7 @@ export type ProductAnalyticsEventDefinition = Readonly<{
   requiresScreen: boolean;
   identityFree: boolean;
   propertyNames: ReadonlySet<string>;
-  // Returns null when a declared property is missing or carries a value the catalog does not allow,
-  // which includes nested objects and arrays because no property spec accepts them.
-  parseProperties: (value: unknown) => ProductAnalyticsEventProperties | null;
+  parseProperties: (value: unknown, screen: ProductAnalyticsSurface | null) => ProductAnalyticsEventProperties | null;
 }>;
 
 // Only the canonical serialization is accepted, so one link is never stored under several
@@ -2551,6 +2685,14 @@ function createRequiredPropertySchema(spec: ProductAnalyticsPropertySpec) {
 
   if (spec.kind === "nonNegativeInteger") {
     return z.number().int().nonnegative();
+  }
+
+  if (spec.kind === "boolean") {
+    return z.boolean();
+  }
+
+  if (spec.kind === "delaySeconds") {
+    return z.int32().positive();
   }
 
   if (spec.kind === "localDate") {
@@ -2583,20 +2725,24 @@ function createPropertySchema(spec: ProductAnalyticsPropertySpec) {
 
 function createPropertiesParser(
   spec: ProductAnalyticsEventSpecProperties,
-): (value: unknown) => ProductAnalyticsEventProperties | null {
+): ProductAnalyticsEventDefinition["parseProperties"] {
   const shape: Record<string, ReturnType<typeof createPropertySchema>> = {};
   for (const [propertyName, propertySpec] of Object.entries(spec.properties)) {
     shape[propertyName] = createPropertySchema(propertySpec);
   }
 
   const schema = z.object(shape).strict();
-  return (value: unknown): ProductAnalyticsEventProperties | null => {
+  return (value, screen) => {
     const parsed = schema.safeParse(value);
     if (parsed.success === false) {
       return null;
     }
 
     const properties = parsed.data as ProductAnalyticsEventProperties;
+    if (spec.validateEvent?.(screen, properties) === false) {
+      return null;
+    }
+
     if (
       typeof properties.install_journey_id === "string"
       && typeof properties.package_version_id !== "string"
