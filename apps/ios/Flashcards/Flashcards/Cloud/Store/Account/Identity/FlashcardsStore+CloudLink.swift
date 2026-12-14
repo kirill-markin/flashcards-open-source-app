@@ -953,6 +953,7 @@ extension FlashcardsStore {
                 }
             }
 
+            try self.bindUnlinkedReviewTiming(to: linkedSession)
             self.cloudRuntime.setActiveCloudSession(linkedSession: linkedSession)
             try self.reload()
             if linkedSession.authorization.isGuest {
