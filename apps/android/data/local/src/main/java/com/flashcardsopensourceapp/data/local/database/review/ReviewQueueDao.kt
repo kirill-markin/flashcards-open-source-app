@@ -6,8 +6,57 @@ import androidx.room.Transaction
 import com.flashcardsopensourceapp.data.local.database.entities.CardWithRelations
 import kotlinx.coroutines.flow.Flow
 
+data class PracticeCardKey(
+    val createdAtMillis: Long,
+    val cardId: String
+)
+
+private const val practiceScope = """
+    FROM cards
+    WHERE workspaceId = :workspaceId
+        AND deletedAtMillis IS NULL
+        AND status = 'active'
+        AND (:allCards OR EXISTS (
+            SELECT 1
+            FROM card_tags
+            INNER JOIN tags ON tags.tagId = card_tags.tagId
+            WHERE card_tags.cardId = cards.cardId
+                AND tags.workspaceId = cards.workspaceId
+                AND tags.name IN (:tagNames)
+        ))
+"""
+
 @Dao
 interface ReviewQueueDao {
+    @Query(
+        """
+        SELECT createdAtMillis, cardId
+        $practiceScope
+            AND (:afterCreatedAtMillis IS NULL
+                OR createdAtMillis > :afterCreatedAtMillis
+                OR (createdAtMillis = :afterCreatedAtMillis AND cardId > :afterCardId))
+        ORDER BY createdAtMillis ASC, cardId ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun loadPracticeCardKeys(
+        workspaceId: String,
+        allCards: Boolean,
+        tagNames: List<String>,
+        afterCreatedAtMillis: Long?,
+        afterCardId: String?,
+        limit: Int
+    ): List<PracticeCardKey>
+
+    @Transaction
+    @Query("SELECT * $practiceScope AND cardId IN (:cardIds)")
+    suspend fun loadPracticeCards(
+        workspaceId: String,
+        allCards: Boolean,
+        tagNames: List<String>,
+        cardIds: List<String>
+    ): List<CardWithRelations>
+
     @Transaction
     @Query(
         """
