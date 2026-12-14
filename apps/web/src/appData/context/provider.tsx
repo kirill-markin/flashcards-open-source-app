@@ -164,7 +164,7 @@ export function AppDataProvider(props: Props): ReactElement {
   const shownGlobalTechnicalErrorRef = useRef<Error | null>(null);
   sessionTechnicalErrorRef.current = sessionTechnicalError;
   technicalErrorRef.current = technicalError;
-  const accountPreferencesMutationVersionRef = useRef<number>(0);
+  const preferenceMutations = useRef<Partial<Record<keyof AccountPreferences, number>>>({});
 
   const setSessionTechnicalError = useCallback<Dispatch<SetStateAction<Error | null>>>((nextErrorAction): void => {
     const nextError = resolveTechnicalErrorAction(sessionTechnicalErrorRef.current, nextErrorAction);
@@ -242,7 +242,13 @@ export function AppDataProvider(props: Props): ReactElement {
     canApply?: () => boolean,
   ): void {
     const generation = readEntitlementIdentityGeneration();
-    if (canApply === undefined) accountPreferencesMutationVersionRef.current += 1;
+    if (canApply === undefined) {
+      const versions = { ...preferenceMutations.current };
+      for (const key of Object.keys(preferences) as Array<keyof AccountPreferences>) {
+        versions[key] = (versions[key] ?? 0) + 1;
+      }
+      preferenceMutations.current = versions;
+    }
     setSession((currentSession): SessionInfo | null => {
       if (currentSession === null || currentSession.userId !== userId
         || generation !== readEntitlementIdentityGeneration() || canApply?.() === false) {
@@ -484,7 +490,7 @@ export function AppDataProvider(props: Props): ReactElement {
     }
 
     const generation = readEntitlementIdentityGeneration();
-    const refreshStartedAtMutationVersion = accountPreferencesMutationVersionRef.current;
+    const initialMutations = preferenceMutations.current;
     const preferenceRead = beginAccountPreferenceRead();
     const owner = cloudSettings?.linkedUserId === sessionUserId
       ? { userId: sessionUserId, installationId: cloudSettings.installationId } : null;
@@ -502,8 +508,10 @@ export function AppDataProvider(props: Props): ReactElement {
           return currentSession;
         }
         const merged = mergeRefreshedSessionPreferences(currentSession, refreshedSession, preferenceRead);
-        return mergeRefreshedAccountSession(currentSession, refreshStartedAtMutationVersion !== accountPreferencesMutationVersionRef.current
-          ? { ...merged, preferences: currentSession.preferences } : merged);
+        const keys = Object.keys(preferenceMutations.current) as Array<keyof AccountPreferences>;
+        const changed = keys.filter((key) => initialMutations[key] !== preferenceMutations.current[key]);
+        return mergeRefreshedAccountSession(currentSession, mergeSessionAccountPreferences(merged,
+          Object.fromEntries(changed.map((key) => [key, currentSession.preferences[key]]))));
       });
       setSessionErrorMessage("");
       setErrorMessage("");

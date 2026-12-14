@@ -1,4 +1,5 @@
-import type { CloudSettings } from "../../types";
+import { parsePendingReviewTiming, parseReviewTimingUpdate, parseReviewTimingVersions } from "../../apiContracts/account";
+import type { CloudSettings, PendingReviewTiming, ReviewTimingPreferences, ReviewTimingVersions } from "../../types";
 import {
   closeDatabaseAfter,
   closeDatabaseAfterWrite,
@@ -17,19 +18,63 @@ export class SyncCacheOwnerChangedError extends Error {
 
 const cloudSettingsKey = "cloud_settings";
 
+export type ReviewTimingState = Readonly<{
+  pendingReviewTiming?: PendingReviewTiming;
+  confirmedReviewTiming?: Readonly<{ values: Partial<ReviewTimingPreferences>; versions: ReviewTimingVersions }>;
+}>;
+
+type StoredCloudSettings = CloudSettingsRecord & ReviewTimingState;
+
+function readReviewTiming(record: StoredCloudSettings): ReviewTimingState {
+  const { linkedUserId, installationId } = record.settings;
+  const { pendingReviewTiming, confirmedReviewTiming } = record;
+  return {
+    pendingReviewTiming: pendingReviewTiming === undefined || linkedUserId === null ? undefined
+      : parsePendingReviewTiming(pendingReviewTiming, linkedUserId, installationId),
+    confirmedReviewTiming: confirmedReviewTiming === undefined ? undefined : {
+      values: parseReviewTimingUpdate(confirmedReviewTiming.values, "cached review timing preferences", "values"),
+      versions: parseReviewTimingVersions(confirmedReviewTiming.versions),
+    },
+  };
+}
+
+export async function loadReviewTiming(): Promise<(SyncCacheOwner & ReviewTimingState) | null> {
+  const record = await closeDatabaseAfter((database) => getFromStore<StoredCloudSettings>(database, "meta", cloudSettingsKey));
+  if (record?.settings.linkedUserId == null) return null;
+  return { userId: record.settings.linkedUserId, installationId: record.settings.installationId, ...readReviewTiming(record) };
+}
+
 export function withSyncCacheOwner(
   transaction: IDBTransaction,
   continueRequest: ContinueReadwriteRequest,
   owner: SyncCacheOwner,
-  write: () => void,
+  write: (record: StoredCloudSettings) => void,
 ): void {
-  const request = transaction.objectStore("meta").get(cloudSettingsKey) as IDBRequest<CloudSettingsRecord | undefined>;
+  const request = transaction.objectStore("meta").get(cloudSettingsKey) as IDBRequest<StoredCloudSettings | undefined>;
   continueRequest(request, (record) => {
     if (record?.settings.linkedUserId !== owner.userId || record.settings.installationId !== owner.installationId) {
       throw new SyncCacheOwnerChangedError("Local sync cache ownership changed. Reload the page.");
     }
-    write();
+    write(record);
   });
+}
+
+export async function updateReviewTiming(
+  owner: SyncCacheOwner,
+  update: (previous: ReviewTimingState) => ReviewTimingState,
+): Promise<ReviewTimingState> {
+  let result: ReviewTimingState = {};
+  await closeDatabaseAfterWrite((database) => runReadwrite(database, ["meta"], (transaction, continueRequest) => {
+    withSyncCacheOwner(transaction, continueRequest, owner, (record) => {
+      const previous = readReviewTiming(record);
+      result = update(previous);
+      if (result !== previous) {
+        transaction.objectStore("meta").put({ ...record, ...result } satisfies StoredCloudSettings);
+      }
+    });
+    return null;
+  }));
+  return result;
 }
 
 export function runSyncCacheWrite(
@@ -92,12 +137,21 @@ export async function loadCloudSettings(): Promise<CloudSettings | null> {
 }
 
 export async function putCloudSettings(settings: CloudSettings): Promise<void> {
-  await closeDatabaseAfterWrite(async (database) => {
-    await runReadwrite(database, ["meta"], (transaction) => transaction.objectStore("meta").put({
-      key: cloudSettingsKey,
-      settings,
-    } satisfies CloudSettingsRecord));
-  });
+  await closeDatabaseAfterWrite((database) => runReadwrite(database, ["meta"], (transaction, continueRequest) => {
+    const store = transaction.objectStore("meta");
+    const request = store.get(cloudSettingsKey) as IDBRequest<StoredCloudSettings | undefined>;
+    continueRequest(request, (previous) => {
+      // Activation rebuilds cloud settings, including when changing workspaces within the same account.
+      const sameOwner = previous?.settings.linkedUserId === settings.linkedUserId
+        && previous.settings.installationId === settings.installationId;
+      store.put({
+        key: cloudSettingsKey,
+        settings,
+        ...(sameOwner ? { pendingReviewTiming: previous.pendingReviewTiming, confirmedReviewTiming: previous.confirmedReviewTiming } : {}),
+      } satisfies StoredCloudSettings);
+    });
+    return request;
+  }));
 }
 
 export async function clearCloudSettings(): Promise<void> {

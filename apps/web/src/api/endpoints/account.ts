@@ -69,16 +69,19 @@ export async function revokeAgentApiKey(connectionId: string): Promise<AgentApiK
   );
 }
 
-/** Writes only the fields the caller names; anything it leaves out keeps its stored value. */
 export async function updateAccountPreferences(
   request: AccountPreferencesUpdate,
-  identity?: Readonly<{ userId: string; signal: AbortSignal }>,
+  identity?: Readonly<{ userId: string; signal: AbortSignal; beforeSend?: () => Promise<void> }>,
 ): Promise<AccountPreferencesEnvelope> {
   return parseContractResponse(await requestJson("/me/preferences", {
     method: "PATCH",
     body: JSON.stringify(request),
     signal: identity?.signal,
-  }, { ...allowAuthRecovery, expectedUserId: identity?.userId ?? null }), "PATCH /me/preferences", parseAccountPreferencesEnvelopeResponse);
+  }, {
+    ...allowAuthRecovery,
+    expectedUserId: identity?.userId ?? null,
+    beforeSend: identity?.beforeSend,
+  }), "PATCH /me/preferences", parseAccountPreferencesEnvelopeResponse);
 }
 
 export async function loadCommunityProfile(): Promise<CommunityPublicProfile> {

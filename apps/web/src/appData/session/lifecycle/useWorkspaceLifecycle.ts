@@ -10,6 +10,8 @@ import { clearAcceptedSignIn, markSessionAcceptedTracked, readAcceptedSignIn, re
 import { readPendingConnection, storePendingConnection } from "../../../screens/settings/account/accountConnectionPending";
 import { getAppConfig } from "../../../config";
 import { projectSessionToLocalOwner } from "../../../api/transport/sessionIdentity";
+import { parseReviewTimingUpdate } from "../../../apiContracts/account";
+import { reviewTimingFields, reviewTimingRead, type AccountPreferences } from "../../../types/account";
 import { beginAccountPreferenceRead, mergeRefreshedSessionPreferences, readCardAdditionPreferences } from "../accentColorWrite";
 import type { BeginCardAdditionPreferenceRead } from "../firstCardAdditionOnboarding";
 import { clearEntitlementState, readEntitlementIdentityGeneration, setEntitlementIdentity } from "../../../premium/entitlementStore";
@@ -118,11 +120,21 @@ function runLifecycleTaskInBackground(task: Promise<void>): void {
   void task.catch((): void => undefined);
 }
 
+function initialReviewTimingRead(
+  { generation, startedAt }: ReturnType<typeof beginAccountPreferenceRead>,
+): Pick<AccountPreferences, typeof reviewTimingRead | "reviewTimingVersions"> {
+  return {
+    [reviewTimingRead]: { generation, startedAt },
+    reviewTimingVersions: Object.fromEntries(reviewTimingFields.map((field) => [field, startedAt])),
+  };
+}
+
 // Cleanup invalidates the session response that preceded it, including on an account switch.
 async function restoreEntitlementIdentityAfterCleanup(userId: string): Promise<Readonly<{
-  generation: number; preferences: SessionInfo["preferences"];
+  generation: number; preferences: Partial<AccountPreferences>;
 }>> {
-  const generation = readEntitlementIdentityGeneration();
+  const read = beginAccountPreferenceRead();
+  const { generation } = read;
   const currentSession = await revalidateSessionRequest();
   if (generation !== readEntitlementIdentityGeneration()) {
     throw createSessionAccountSwitchError(sessionInitializationInvalidatedMessage);
@@ -133,7 +145,11 @@ async function restoreEntitlementIdentityAfterCleanup(userId: string): Promise<R
   if (setEntitlementIdentity(userId, generation) === false) {
     throw createSessionAccountSwitchError(sessionInitializationInvalidatedMessage);
   }
-  return { generation, preferences: currentSession.preferences };
+  return { generation, preferences: {
+    ...readCardAdditionPreferences(currentSession.preferences),
+    ...parseReviewTimingUpdate(currentSession.preferences, "GET /me", "preferences"),
+    ...initialReviewTimingRead(read),
+  } };
 }
 
 function requireBrowserGuestOwnerForInitialization(session: SessionInfo, generation: number | null): void {
@@ -394,15 +410,16 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
 
       const wasBrowserReauthRequired = isBrowserReauthRequired();
       let entitlementGeneration = readEntitlementIdentityGeneration();
-      const preferenceRead = beginAccountPreferenceRead();
       const initialCloudSettings = await loadCloudSettings();
       indexedDbOpenRecoveryState.throwIfFailed();
       const initialOwner = initialCloudSettings?.linkedUserId != null
         ? { userId: initialCloudSettings.linkedUserId, installationId: initialCloudSettings.installationId } : null;
       finishCardAdditionRead = beginCardAdditionPreferenceRead(initialOwner);
+      const preferenceRead = beginAccountPreferenceRead();
       let currentSession: SessionInfo;
       try {
-        currentSession = await loadBrowserProductSession();
+        const verified = await loadBrowserProductSession();
+        currentSession = { ...verified, preferences: { ...verified.preferences, ...initialReviewTimingRead(preferenceRead) } };
       } catch (error) {
         if (
           isAccountDeletionPending()
@@ -516,7 +533,7 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
         entitlementGeneration = restored.generation;
         currentSession = { ...currentSession, preferences: {
           ...currentSession.preferences,
-          ...readCardAdditionPreferences(restored.preferences),
+          ...restored.preferences,
         } };
       }
 
@@ -757,7 +774,7 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
           const restored = await restoreEntitlementIdentityAfterCleanup(currentSession.userId);
           currentSession = { ...currentSession, preferences: {
             ...currentSession.preferences,
-            ...readCardAdditionPreferences(restored.preferences),
+            ...restored.preferences,
           } };
           clearBrowserReauthRequired();
           const linkingReadyCloudSettings = buildLinkingReadyCloudSettings(currentSession, null);

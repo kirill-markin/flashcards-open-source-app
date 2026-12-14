@@ -7,12 +7,17 @@ import type {
   AppTheme,
   CommunityPublicProfile,
   DeleteWorkspaceResponse,
+  PendingReviewTiming,
   ResetWorkspaceProgressResponse,
+  ReviewTimingField,
+  ReviewTimingPreferences,
+  ReviewTimingVersions,
   SessionInfo,
   WorkspaceDeletePreview,
   WorkspaceResetProgressPreview,
   WorkspaceSummary,
 } from "../types";
+import { defaultReviewTimingPreferences, reviewTimingFields } from "../types/account";
 import {
   ApiContractError,
   parseArray,
@@ -65,6 +70,56 @@ function parseTheme(value: unknown, endpoint: string, path: string): AppTheme {
   return parseEnum<AppTheme>(value, endpoint, path, ["dark", "light"]);
 }
 
+export const maximumReviewDelaySeconds = 2_147_483_647;
+
+function parseDelaySeconds(value: unknown, endpoint: string, path: string): number {
+  const seconds = parseNumber(value, endpoint, path);
+  if (!Number.isInteger(seconds) || seconds < 1 || seconds > maximumReviewDelaySeconds) {
+    throw new ApiContractError(endpoint, path, `whole seconds between 1 and ${maximumReviewDelaySeconds}`);
+  }
+  return seconds;
+}
+
+export function parseReviewTimingUpdate(
+  value: unknown, endpoint: string, path: string,
+): Partial<ReviewTimingPreferences> {
+  const object = parseObject(value, endpoint, path);
+  const update: Partial<typeof defaultReviewTimingPreferences> = {};
+  for (const field of reviewTimingFields) {
+    if (!Object.hasOwn(object, field)) continue;
+    if (field === "reviewLaterEnabled") {
+      update[field] = parseRequiredField(object, field, endpoint, path, parseBoolean);
+    } else {
+      update[field] = parseRequiredField(object, field, endpoint, path, parseDelaySeconds);
+    }
+  }
+  return update;
+}
+
+export function parseReviewTimingVersions(value: unknown): ReviewTimingVersions {
+  const endpoint = "cached review timing preferences";
+  const versions = parseObject(value, endpoint, "versions");
+  const parsed: Partial<Record<ReviewTimingField, number>> = {};
+  for (const field of reviewTimingFields) {
+    if (Object.hasOwn(versions, field)) parsed[field] = parseRequiredField(versions, field, endpoint, "versions", parseNumber);
+  }
+  return parsed;
+}
+
+export function parsePendingReviewTiming(value: unknown, userId: string, installationId: string): PendingReviewTiming {
+  const endpoint = "cached review timing preferences";
+  const pending = parseObject(value, endpoint, "");
+  parseLiteral(pending.userId, endpoint, "userId", userId);
+  parseLiteral(pending.installationId, endpoint, "installationId", installationId);
+  const values = parseReviewTimingUpdate(pending.values, endpoint, "values");
+  const stored = parseObject(pending.revisions, endpoint, "revisions");
+  const revisions: Partial<Record<ReviewTimingField, string>> = {};
+  for (const field of reviewTimingFields) {
+    if (values[field] !== undefined) revisions[field] = parseRequiredField(stored, field, endpoint, "revisions", parseString);
+  }
+  return { userId, installationId, values, revisions };
+}
+
 function parseCardAdditionResetAt(value: unknown, endpoint: string, path: string): string | null {
   if (value === null) return null;
   const timestamp = parseString(value, endpoint, path);
@@ -79,6 +134,8 @@ function parseCardAdditionResetAt(value: unknown, endpoint: string, path: string
 function parseAccountPreferences(value: unknown, endpoint: string, path: string): AccountPreferences {
   const objectValue = parseObject(value, endpoint, path);
   return {
+    ...defaultReviewTimingPreferences,
+    ...parseReviewTimingUpdate(objectValue, endpoint, path),
     accentColor: parseRequiredField(objectValue, "accentColor", endpoint, path, parseAccentColor),
     theme: parseRequiredField(objectValue, "theme", endpoint, path, parseTheme),
     followSystemAppearance: parseRequiredField(objectValue, "followSystemAppearance", endpoint, path, parseBoolean),
