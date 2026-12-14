@@ -12,6 +12,7 @@ import { hasLoggedInCookie } from "../appData/session/activation/warmStart";
 import { readStoredWebGuestSession, resetWebGuestSession } from "../appData/session/guest/webGuestSession";
 import { isAutomationRun } from "../automationRun";
 import { isAuthenticatedAppPath, isCatalogImportPath, isFriendInvitePath } from "../routes";
+import { createAnalyticsColdOpen } from "./coldOpen";
 import {
   isAwaitingAnalyticsConsentDecision,
   readAnalyticsConsentDecision,
@@ -279,20 +280,7 @@ export function createAnalyticsDeliveryRuntime(
    * to be carried out from the one already in force.
    */
   let lastCarriedOutCollection = isProductAnalyticsCollectionEnabled();
-  /**
-   * This document's cold `app_opened` until the first account owner confirmed on this load takes it,
-   * whether an identity boundary discarded it meanwhile, and that owner. It is collected on the first
-   * commit, before the session layer knows who the load belongs to, so the boundary that layer may
-   * then cross — `reset()` on a load that finds another person's data, or a claim that replaces
-   * another account's queue — would take it with the previous person's events. It is the first
-   * confirmed person's open, so their claim, or on a refused browser their confirmation, collects it
-   * again; without that a first load after sign-up reports no `app_opened` at all. A load that
-   * confirms nobody, such as an account deletion, never collects it again, and one that confirms
-   * somebody else afterwards drops it for good.
-   */
-  let unadoptedColdOpenWireEvent: AnalyticsWireEvent | null = null;
-  let isUnadoptedColdOpenDiscarded = false;
-  let coldOpenOwnerId: string | null = null;
+  const coldOpen = createAnalyticsColdOpen();
 
   function isAnalyticsEnabledForCurrentRuntime(): boolean {
     return isEnabled;
@@ -428,48 +416,14 @@ export function createAnalyticsDeliveryRuntime(
     }
   }
 
-  function isWireEventInMemory(wireEvent: AnalyticsWireEvent): boolean {
-    return pendingRecords.some((record) => record.eventId === wireEvent.eventId)
-      || heldWireEvents.some((heldWireEvent) => heldWireEvent.eventId === wireEvent.eventId);
-  }
-
-  function forgetColdOpen(): void {
-    unadoptedColdOpenWireEvent = null;
-    isUnadoptedColdOpenDiscarded = false;
-    coldOpenOwnerId = null;
-  }
-
-  /**
-   * Hands this load's cold open over to `userId` where it is the owner the open is bound to, and
-   * answers the event where an identity boundary discarded it and it has to be collected again.
-   */
-  function takeColdOpenForOwner(userId: string): AnalyticsWireEvent | null {
-    if (coldOpenOwnerId !== userId) {
-      return null;
-    }
-
-    const coldOpenWireEvent = unadoptedColdOpenWireEvent;
-    const wasDiscarded = isUnadoptedColdOpenDiscarded;
-    forgetColdOpen();
-    return wasDiscarded ? coldOpenWireEvent : null;
-  }
-
-  /**
-   * Runs inside the claim's `persistTask` link, so the flush it schedules appends the event to the
-   * claimed queue.
-   */
-  function adoptColdOpenIntoClaimedQueue(userId: string): void {
-    const coldOpenWireEvent = takeColdOpenForOwner(userId);
-    if (coldOpenWireEvent === null) {
-      return;
-    }
-
-    addPendingRecord(toQueueRecord(coldOpenWireEvent, readAnalyticsSessionId(Date.now())));
+  function isEventInMemory(eventId: string): boolean {
+    return pendingRecords.some((record) => record.eventId === eventId)
+      || heldWireEvents.some((wireEvent) => wireEvent.eventId === eventId);
   }
 
   /** A refused browser never claims the queue; its held events ship on the account's credential. */
   function adoptColdOpenIntoHeldEvents(userId: string): void {
-    const coldOpenWireEvent = takeColdOpenForOwner(userId);
+    const coldOpenWireEvent = coldOpen.takeForOwner(userId);
     if (coldOpenWireEvent === null) {
       return;
     }
@@ -481,33 +435,6 @@ export function createAnalyticsDeliveryRuntime(
 
     // Ahead of what this load held since, in the order it happened.
     heldWireEvents = [coldOpenWireEvent, ...heldWireEvents];
-  }
-
-  /**
-   * Binds this load's cold open to the first owner confirmed after it was collected. A different
-   * owner later on this load is another person, so the open is dropped for good rather than handed
-   * to them.
-   */
-  function bindColdOpenToConfirmedOwner(userId: string): void {
-    if (unadoptedColdOpenWireEvent === null) {
-      return;
-    }
-
-    if (coldOpenOwnerId === null) {
-      coldOpenOwnerId = userId;
-    } else if (coldOpenOwnerId !== userId) {
-      // Every discard that kept it left it out of its own loss count.
-      if (isUnadoptedColdOpenDiscarded) {
-        reportAnalyticsQueueDiscardedOnReset(1);
-      }
-
-      forgetColdOpen();
-      return;
-    }
-
-    if (readAnalyticsConsentDecision() === "declined") {
-      adoptColdOpenIntoHeldEvents(userId);
-    }
   }
 
   function persistPendingRecords(): Promise<void> {
@@ -1433,7 +1360,7 @@ export function createAnalyticsDeliveryRuntime(
       // earlier refusal retain that answer.
       if (readAnalyticsConsentDecision() === "declined") {
         heldWireEvents = [];
-        forgetColdOpen();
+        coldOpen.forget();
       }
 
       recordAnalyticsConsentDecision("granted");
@@ -1711,23 +1638,14 @@ export function createAnalyticsDeliveryRuntime(
         if (claim.didReplaceForeignOwner) {
           // What this load had already appended went with the replaced owner's queue.
           unacknowledgedRecords = unacknowledgedRecords.filter((record) => pendingRecords.includes(record));
-        }
-
-        // Out of memory and not yet discarded means it was appended under the owner this claim
-        // replaced, and went with that owner's queue.
-        const didDiscardColdOpen = claim.didReplaceForeignOwner
-          && coldOpenOwnerId === userId
-          && unadoptedColdOpenWireEvent !== null
-          && isUnadoptedColdOpenDiscarded === false
-          && isWireEventInMemory(unadoptedColdOpenWireEvent) === false;
-        if (didDiscardColdOpen) {
-          isUnadoptedColdOpenDiscarded = true;
-        }
-
-        // The cold open is left out of the loss: the owner of this load collects it again.
-        const discardedEventCount = claim.discardedEventCount - (didDiscardColdOpen ? 1 : 0);
-        if (claim.didReplaceForeignOwner && discardedEventCount > 0) {
-          reportAnalyticsQueueDiscardedOnReset(discardedEventCount);
+          const discardedEventCount = coldOpen.countDiscardedEventsOnQueueReplacement(
+            userId,
+            claim.discardedEventCount,
+            isEventInMemory,
+          );
+          if (discardedEventCount > 0) {
+            reportAnalyticsQueueDiscardedOnReset(discardedEventCount);
+          }
         }
 
         // A newer owner was published while this claim ran; its own claim opens the gate instead.
@@ -1735,7 +1653,11 @@ export function createAnalyticsDeliveryRuntime(
           return;
         }
 
-        adoptColdOpenIntoClaimedQueue(userId);
+        const coldOpenWireEvent = coldOpen.takeForOwner(userId);
+        if (coldOpenWireEvent !== null) {
+          addPendingRecord(toQueueRecord(coldOpenWireEvent, readAnalyticsSessionId(Date.now())));
+        }
+
         isQueueOwnerReconciled = true;
         scheduleFlush(0);
       } catch (error) {
@@ -1798,7 +1720,11 @@ export function createAnalyticsDeliveryRuntime(
       isQueueOwnerReconciled = false;
       analyticsGeneration += 1;
       deliveryRetry.reset();
-      bindColdOpenToConfirmedOwner(userId);
+      const isColdOpenBound = coldOpen.bindToConfirmedOwner(userId, reportAnalyticsQueueDiscardedOnReset);
+      if (isColdOpenBound && readAnalyticsConsentDecision() === "declined") {
+        adoptColdOpenIntoHeldEvents(userId);
+      }
+
       claimQueueOwner(userId);
     } catch {
       // The gate is already shut; a failure here can only cost delivery, never misattribute an event.
@@ -1824,9 +1750,7 @@ export function createAnalyticsDeliveryRuntime(
     }
 
     const wireEvent = collectEvent(event, surface);
-    if (event.name === "app_opened" && event.launchType === "cold" && confirmedOwnerId === null) {
-      unadoptedColdOpenWireEvent = wireEvent;
-    }
+    coldOpen.rememberCollectedEvent(event, wireEvent, confirmedOwnerId);
 
     trackedSinceFlushCount += 1;
     // A held event persists nothing, because `pendingRecords` is empty; the flush the threshold
@@ -1985,15 +1909,11 @@ export function createAnalyticsDeliveryRuntime(
     // Invalidates any flush already in flight before a single record is touched, so it can neither
     // send the discarded events under the next identity nor delete records belonging to it.
     analyticsGeneration += 1;
-    // Left out of the loss: it waits for the owner this load confirms next. Every other discard
-    // takes it for good, because what it answers covers this load's open as well.
-    const keptColdOpenCount = shouldKeepUnadoptedColdOpen
-      && unadoptedColdOpenWireEvent !== null
-      && isUnadoptedColdOpenDiscarded === false ? 1 : 0;
+    let keptColdOpenCount = 0;
     if (shouldKeepUnadoptedColdOpen) {
-      isUnadoptedColdOpenDiscarded = unadoptedColdOpenWireEvent !== null;
+      keptColdOpenCount = coldOpen.preserveOnIdentityReset();
     } else {
-      forgetColdOpen();
+      coldOpen.forget();
     }
 
     // Counted before the queue is emptied: an unreported drop is itself a silent loss.
