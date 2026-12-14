@@ -4,6 +4,7 @@ import type {
   Deck,
   MediaAsset,
   ReviewEvent,
+  ReviewRating,
   WorkspaceSchedulerSettings,
 } from "../../types";
 import {
@@ -59,6 +60,39 @@ export type StoredCard = Readonly<{
 }>;
 
 export type HotSnapshotStamp = Readonly<{ lastSyncHotChangeId?: number }>;
+
+export type ReviewModeScope = Readonly<{
+  ownerKey: `user:${string}` | `replica:${string}`;
+  workspaceId: string;
+}>;
+
+export type StoredReviewDeferral = ReviewModeScope & HotSnapshotStamp & Readonly<{
+  cardId: string;
+  deferralId: string | null;
+  deferredUntil: string | null;
+  activeUntilMillis: number | null;
+  fsrsLastReviewedAt: string | null;
+  maintenanceRevision: number;
+  clientUpdatedAt: string;
+  lastModifiedByReplicaId: string;
+  lastOperationId: string;
+  updatedAt: string;
+  deletedAt: string | null;
+}>;
+
+export type StoredPracticeAnswer = ReviewModeScope & Readonly<{
+  attemptId: string;
+  cardId: string;
+  sessionId: string;
+  rating: ReviewRating;
+  answeredAtClient: string;
+  timeZone: string;
+  localDate: string;
+  delaySeconds: number;
+  shownEarly: boolean;
+  answeredAtServer: string | null;
+  practiceSequenceId: number | null;
+}>;
 
 export type WorkspaceSettingsRecord = HotSnapshotStamp & Readonly<{
   workspaceId: string;
@@ -743,4 +777,4 @@ export function deleteDatabaseForLocalBrowserDataCleanup(
   return startDatabaseDeletion(throwIfIndexedDbOpenRecoveryFailed);
 }
 
-export type StoredEntity = StoredCard | Deck | ReviewEvent | ProgressDailyCountRecord;
+export type StoredEntity = StoredCard | Deck | ReviewEvent | ProgressDailyCountRecord | StoredReviewDeferral | StoredPracticeAnswer;
