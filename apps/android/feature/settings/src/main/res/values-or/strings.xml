@@ -115,8 +115,19 @@
     <string name="settings_language_open_android_settings">ଆପ୍‌ର ଭାଷା ସେଟିଂସ୍ ଖୋଲନ୍ତୁ</string>
     <string name="settings_language_device_body">Androidର ଏହି ସଂସ୍କରଣରେ Nibomo ଡିଭାଇସ୍‌ର ଭାଷା ବ୍ୟବହାର କରେ। ତାହା ବଦଳାଇଲେ ଏହି ଡିଭାଇସ୍‌ର ସବୁ ଆପ୍‌ରେ ଲାଗୁ ହେବ।</string>
     <string name="settings_language_open_device_settings">ଭାଷା ସେଟିଂସ୍ ଖୋଲନ୍ତୁ</string>
-    <string name="settings_scheduling_title">ଅଭ୍ୟାସ ସୂଚୀ / FSRS</string>
-    <string name="settings_scheduling_summary">ମନେ ରଖିବା ହାର, ଶିଖିବାର ପଦକ୍ଷେପ ଓ ଅଭ୍ୟାସ ମଧ୍ୟରେ ବ୍ୟବଧାନ</string>
+    <string name="settings_later_title">ପରେ</string>
+    <string name="settings_later_summary">«ପରେ» ଟ୍ୟାପ୍ କଲେ କାର୍ଡ କେତେ ସମୟ ପରେ ପୁଣି ଦେଖାଯିବ ବାଛନ୍ତୁ</string>
+    <string name="settings_later_enabled">«ପରେ» ବଟନ୍ ଦେଖାନ୍ତୁ</string>
+    <string name="settings_later_review_hours_label">ପୁନରାବୃତ୍ତି (ଘଣ୍ଟା)</string>
+    <string name="settings_practice_title">ଅଭ୍ୟାସ</string>
+    <string name="settings_practice_summary">ପ୍ରତି ବିକଳ୍ପ ପାଇଁ କାର୍ଡ ପୁଣି ଦେଖାଯିବାର ସମୟ ଧାର୍ଯ୍ୟ କରନ୍ତୁ</string>
+    <string name="settings_review_duration_minutes_label">%1$s (ମିନିଟ୍)</string>
+    <string name="settings_review_duration_invalid">ଶୂନଠାରୁ ବଡ଼ ସଂଖ୍ୟା ଲେଖନ୍ତୁ।</string>
+    <string name="settings_review_duration_precision_invalid">ଏପରି ସମୟ ଦିଅନ୍ତୁ ଯାହା ସେକେଣ୍ଡରେ ଏକ ପୂର୍ଣ୍ଣ ସଂଖ୍ୟା ହେବ।</string>
+    <string name="settings_review_duration_too_long">ଏହି ବ୍ୟବଧାନ ବହୁତ ଲମ୍ବା। ଏକ ଛୋଟ ମାନ ଦିଅନ୍ତୁ।</string>
+    <string name="settings_review_preferences_save_failed">ପଢ଼ିବାର ସେଟିଂସ୍ ସେଭ୍ ହୋଇପାରିଲା ନାହିଁ। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।</string>
+    <string name="settings_scheduling_title">ପୁନରାବୃତ୍ତି ସୂଚୀ / FSRS</string>
+    <string name="settings_scheduling_summary">ମନେ ରଖିବା ହାର, ଶିଖିବାର ପଦକ୍ଷେପ ଓ ପୁନରାବୃତ୍ତି ମଧ୍ୟରେ ବ୍ୟବଧାନ</string>
     <string name="settings_device_diagnostics_title">ଡିଭାଇସ୍</string>
     <string name="settings_reset_study_progress_title">ପଢ଼ା ପ୍ରଗତି ରିସେଟ୍ କରନ୍ତୁ</string>
     <string name="settings_delete_current_workspace_title">ଏବେର ୱର୍କସ୍ପେସ୍ ଡିଲିଟ୍ କରନ୍ତୁ</string>
@@ -420,7 +431,7 @@
     <string name="settings_cards_title">କାର୍ଡ</string>
     <string name="settings_workspace_to_study_title">ପଢ଼ିବାକୁ ବାକି</string>
     <string name="settings_workspace_new_title">ନୂଆ</string>
-    <string name="settings_workspace_reviewed_title">ଅଭ୍ୟାସ ହୋଇଛି</string>
+    <string name="settings_workspace_reviewed_title">ପୁନରାବୃତ୍ତି ହୋଇଛି</string>
     <string name="settings_workspace_delete_body">ଏହି ୱର୍କସ୍ପେସ୍ ଓ ଏଥିରେ ଥିବା ସବୁ କାର୍ଡ, ଡେକ୍, ଅଭ୍ୟାସ ଓ ସିଙ୍କ୍ ଇତିହାସ ସ୍ଥାୟୀ ଭାବେ ଡିଲିଟ୍ କରନ୍ତୁ।</string>
     <string name="settings_workspace_delete_button">ୱର୍କସ୍ପେସ୍ ଡିଲିଟ୍ କରନ୍ତୁ</string>
     <string name="settings_workspace_delete_guidance">କେବଳ ଯୋଡ଼ା କ୍ଲାଉଡ୍ ୱର୍କସ୍ପେସ୍ ଡିଲିଟ୍ କରିପାରିବେ।</string>
@@ -447,21 +458,21 @@
     <string name="settings_decks_search_label">ଡେକ୍ ଖୋଜନ୍ତୁ</string>
     <string name="settings_decks_empty">ଏଯାଏ କୌଣସି ଡେକ୍ ନାହିଁ। ଏହି ୱର୍କସ୍ପେସ୍ ପାଇଁ ପ୍ରଥମ ଫିଲ୍ଟର୍ ଡେକ୍ ତିଆରି କରନ୍ତୁ।</string>
     <string name="settings_decks_empty_search">ଏହି ସନ୍ଧାନ ସହ କୌଣସି ଡେକ୍ ମେଳ ଖାଉନାହିଁ।</string>
-    <string name="settings_decks_explainer_body">ପ୍ରତ୍ୟେକ ଡେକ୍‌ରେ ତାହାର ଟ୍ୟାଗ୍ ସହ ମେଳ ଖାଉଥିବା କାର୍ଡ ଦେଖାଯାଏ। ପଢ଼ିବାକୁ ଅଭ୍ୟାସ ଫିଲ୍ଟର୍‌ରୁ ଏକ ଡେକ୍ ବାଛନ୍ତୁ।</string>
+    <string name="settings_decks_explainer_body">ପ୍ରତ୍ୟେକ ଡେକ୍‌ରେ ତାହାର ଟ୍ୟାଗ୍ ସହ ମେଳ ଖାଉଥିବା କାର୍ଡ ଦେଖାଯାଏ। ପଢ଼ିବାକୁ କାର୍ଡ ଫିଲ୍ଟର୍‌ରୁ ଏକ ଡେକ୍ ବାଛନ୍ତୁ।</string>
     <string name="settings_deck_title">ଡେକ୍</string>
     <string name="settings_deck_not_found">ଡେକ୍ ମିଳିଲା ନାହିଁ।</string>
     <string name="settings_deck_matching_cards_title">ମେଳ ଖାଉଥିବା କାର୍ଡ</string>
     <string name="settings_deck_empty_all_cards">ଏହି ୱର୍କସ୍ପେସ୍‌ରେ ଏଯାଏ କୌଣସି କାର୍ଡ ନାହିଁ।</string>
     <string name="settings_deck_empty_filtered">ଏହି ଫିଲ୍ଟର୍ ଡେକ୍‌ରେ ଏଯାଏ କୌଣସି କାର୍ଡ ମେଳ ଖାଉନାହିଁ।</string>
     <string name="settings_deck_empty_rules_includes_all_cards">ଏହି ଡେକ୍‌ରେ କୌଣସି ନିୟମ ନାହିଁ, ତେଣୁ ଏଥିରେ ସବୁ କାର୍ଡ ଅଛି।</string>
-    <string name="settings_deck_detail_review_button">ଏହି ଡେକ୍ ଅଭ୍ୟାସ କରନ୍ତୁ</string>
+    <string name="settings_deck_detail_review_button">ଏହି ଡେକ୍‌ର କାର୍ଡ ପଢ଼ନ୍ତୁ</string>
     <string name="settings_deck_detail_edit_button">ଡେକ୍ ସମ୍ପାଦନା କରନ୍ତୁ</string>
     <string name="settings_deck_detail_cards_title">କାର୍ଡ</string>
     <string name="settings_deck_detail_empty">ଏହି ଡେକ୍ ସହ ଏଯାଏ କୌଣସି କାର୍ଡ ମେଳ ଖାଉନାହିଁ।</string>
     <string name="settings_deck_editor_new_title">ନୂଆ ଡେକ୍</string>
     <string name="settings_deck_editor_edit_title">ଡେକ୍ ସମ୍ପାଦନା କରନ୍ତୁ</string>
     <string name="settings_deck_editor_explainer_title">ଡେକ୍ ହେଉଛି ସ୍ମାର୍ଟ ଫିଲ୍ଟର୍</string>
-    <string name="settings_deck_editor_explainer_body">ବଛାଯାଇଥିବା ଟ୍ୟାଗ୍‌ରୁ କେଉଁ କାର୍ଡ ମେଳ ଖାଇବ ତାହା ନିର୍ଦ୍ଧାରିତ ହୁଏ। ଅଭ୍ୟାସ ଫିଲ୍ଟର୍‌ରୁ ଏହି ଡେକ୍ ବାଛନ୍ତୁ।</string>
+    <string name="settings_deck_editor_explainer_body">ବଛାଯାଇଥିବା ଟ୍ୟାଗ୍‌ରୁ କେଉଁ କାର୍ଡ ମେଳ ଖାଇବ ତାହା ନିର୍ଦ୍ଧାରିତ ହୁଏ। କାର୍ଡ ଫିଲ୍ଟର୍‌ରୁ ଏହି ଡେକ୍ ବାଛନ୍ତୁ।</string>
     <string name="settings_deck_editor_name_label">ଡେକ୍‌ର ନାମ</string>
     <string name="settings_deck_editor_tags_title">ଟ୍ୟାଗ୍</string>
     <string name="settings_deck_editor_no_tags">ଏଯାଏ କୌଣସି ଟ୍ୟାଗ୍ ନାହିଁ। ପ୍ରଥମେ କାର୍ଡ ତିଆରି କରନ୍ତୁ। ତା’ପରେ ଡେକ୍ ନିୟମରେ ସେହି କାର୍ଡର ଟ୍ୟାଗ୍ ବ୍ୟବହାର କରନ୍ତୁ।</string>
@@ -473,7 +484,7 @@
     <string name="settings_deck_editor_delete_failed">ଡେକ୍ ଡିଲିଟ୍ ହୋଇପାରିଲା ନାହିଁ।</string>
     <string name="settings_deck_editor_name_required">ଡେକ୍‌ର ନାମ ଦରକାର।</string>
     <string name="settings_deck_editor_filter_conflict">ସିଙ୍କ୍ ହେବା ବେଳେ ଡେକ୍‌ର ଟ୍ୟାଗ୍ ବଦଳିଛି। ଏବେ ଥିବା ଟ୍ୟାଗ୍‌ଗୁଡ଼ିକ ମଧ୍ୟରୁ ଅତି କମରେ ଗୋଟିଏ ବାଛି ପୁଣି ସେଭ୍ କରନ୍ତୁ।</string>
-    <string name="settings_deck_editor_filter_required">ଅତି କମରେ ଗୋଟିଏ ଟ୍ୟାଗ୍ ବାଛନ୍ତୁ ବା ଅଭ୍ୟାସରେ «ସବୁ କାର୍ଡ» ବାଛନ୍ତୁ।</string>
+    <string name="settings_deck_editor_filter_required">ଅତି କମରେ ଗୋଟିଏ ଟ୍ୟାଗ୍ ବାଛନ୍ତୁ ବା କାର୍ଡ ଫିଲ୍ଟର୍‌ରେ «ସବୁ କାର୍ଡ» ବାଛନ୍ତୁ।</string>
     <string name="settings_deck_editor_save_failed">ଡେକ୍ ସେଭ୍ ହୋଇପାରିଲା ନାହିଁ।</string>
     <string name="settings_deck_filter_tags_any">%1$sରୁ ଯେକୌଣସି ଟ୍ୟାଗ୍</string>
     <string name="settings_deck_filter_join">ଏବଂ</string>
@@ -483,7 +494,7 @@
     <string name="settings_effort_again">ପୁଣି</string>
     <string name="settings_decks_add_content_description">ଡେକ୍ ଯୋଡ଼ନ୍ତୁ</string>
 
-    <string name="settings_scheduler_title">ଅଭ୍ୟାସ ସୂଚୀ</string>
+    <string name="settings_scheduler_title">ପୁନରାବୃତ୍ତି ସୂଚୀ</string>
     <string name="settings_scheduler_algorithm_title">ଆଲଗୋରିଦମ୍</string>
     <string name="settings_scheduler_updated_at">ଅପଡେଟ୍: %1$s</string>
     <string name="settings_scheduler_desired_retention_label">ମନେ ରଖିବାର ଲକ୍ଷ୍ୟ ହାର</string>
@@ -491,14 +502,14 @@
     <string name="settings_scheduler_learning_steps_label">ଶିଖିବାର ପଦକ୍ଷେପ (ମିନିଟ୍)</string>
     <string name="settings_scheduler_learning_steps_supporting">ପଦକ୍ଷେପଗୁଡ଼ିକୁ କମା ଦେଇ ଅଲଗା କରନ୍ତୁ, ଯେପରି 1, 10</string>
     <string name="settings_scheduler_relearning_steps_label">ପୁଣି ଶିଖିବାର ପଦକ୍ଷେପ (ମିନିଟ୍)</string>
-    <string name="settings_scheduler_relearning_steps_supporting">ଅଭ୍ୟାସରେ «ପୁଣି» ବାଛିଲା ପରର ପଦକ୍ଷେପଗୁଡ଼ିକୁ କମା ଦେଇ ଅଲଗା କରନ୍ତୁ।</string>
+    <string name="settings_scheduler_relearning_steps_supporting">ପୁନରାବୃତ୍ତିରେ «ପୁଣି» ବାଛିଲା ପରର ପଦକ୍ଷେପଗୁଡ଼ିକୁ କମା ଦେଇ ଅଲଗା କରନ୍ତୁ।</string>
     <string name="settings_scheduler_max_interval_label">ସର୍ବାଧିକ ବ୍ୟବଧାନ (ଦିନ)</string>
     <string name="settings_scheduler_enable_fuzz_title">ବ୍ୟବଧାନରେ ସାମାନ୍ୟ ପରିବର୍ତ୍ତନ</string>
-    <string name="settings_scheduler_enable_fuzz_body">ଏକା ସମୟରେ ଅଧିକ କାର୍ଡ ଜମା ନହେବା ପାଇଁ ଦୀର୍ଘ ଅଭ୍ୟାସ ବ୍ୟବଧାନକୁ ଟିକେ ଏପଟ ସେପଟ କରନ୍ତୁ।</string>
-    <string name="settings_scheduler_apply_dialog_title">ଅଭ୍ୟାସ ସୂଚୀ ସେଟିଂସ୍ ଲାଗୁ କରିବେ କି?</string>
-    <string name="settings_scheduler_apply_dialog_body">ଏହା କେବଳ ଆଗାମୀ ଅଭ୍ୟାସ ବ୍ୟବଧାନ ବଦଳାଇବ। ଏବେର କାର୍ଡ ଇତିହାସ ରହିବ।</string>
-    <string name="settings_scheduler_invalid">ଅଭ୍ୟାସ ସୂଚୀ ସେଟିଂସ୍ ବୈଧ ନୁହେଁ।</string>
-    <string name="settings_scheduler_save_failed">ଅଭ୍ୟାସ ସୂଚୀ ସେଟିଂସ୍ ସେଭ୍ ହୋଇପାରିଲା ନାହିଁ।</string>
+    <string name="settings_scheduler_enable_fuzz_body">ଏକା ସମୟରେ ଅଧିକ କାର୍ଡ ଜମା ନହେବା ପାଇଁ ଦୀର୍ଘ ପୁନରାବୃତ୍ତି ବ୍ୟବଧାନକୁ ଟିକେ ଏପଟ ସେପଟ କରନ୍ତୁ।</string>
+    <string name="settings_scheduler_apply_dialog_title">ପୁନରାବୃତ୍ତି ସୂଚୀ ସେଟିଂସ୍ ଲାଗୁ କରିବେ କି?</string>
+    <string name="settings_scheduler_apply_dialog_body">ଏହା କେବଳ ଆଗାମୀ ପୁନରାବୃତ୍ତି ବ୍ୟବଧାନ ବଦଳାଇବ। ଏବେର କାର୍ଡ ଇତିହାସ ରହିବ।</string>
+    <string name="settings_scheduler_invalid">ପୁନରାବୃତ୍ତି ସୂଚୀ ସେଟିଂସ୍ ବୈଧ ନୁହେଁ।</string>
+    <string name="settings_scheduler_save_failed">ପୁନରାବୃତ୍ତି ସୂଚୀ ସେଟିଂସ୍ ସେଭ୍ ହୋଇପାରିଲା ନାହିଁ।</string>
     <string name="settings_scheduler_desired_retention_invalid">ମନେ ରଖିବାର ଲକ୍ଷ୍ୟ ହାର ଏକ ଦଶମିକ ସଂଖ୍ୟା ହେବା ଦରକାର।</string>
     <string name="settings_scheduler_desired_retention_range_invalid">ମନେ ରଖିବାର ଲକ୍ଷ୍ୟ ହାର 0 ଠାରୁ ଅଧିକ ଓ 1 ଠାରୁ କମ୍ ହେବା ଦରକାର।</string>
     <string name="settings_scheduler_max_interval_invalid">ସର୍ବାଧିକ ବ୍ୟବଧାନ ଏକ ଧନାତ୍ମକ ପୂର୍ଣ୍ଣ ସଂଖ୍ୟା ହେବା ଦରକାର।</string>
@@ -741,8 +752,8 @@
     </plurals>
     <string name="settings_workspace_deck_counts_summary">%1$s · %2$s</string>
     <plurals name="settings_workspace_deck_due_summary">
-        <item quantity="one">%1$dଟି ଅଭ୍ୟାସ ବାକି</item>
-        <item quantity="other">%1$dଟି ଅଭ୍ୟାସ ବାକି</item>
+        <item quantity="one">%1$dଟି କାର୍ଡର ପୁନରାବୃତ୍ତି ବାକି</item>
+        <item quantity="other">%1$dଟି କାର୍ଡର ପୁନରାବୃତ୍ତି ବାକି</item>
     </plurals>
     <plurals name="settings_tag_cards_count">
         <item quantity="one">%dଟି କାର୍ଡ</item>
@@ -844,7 +855,7 @@
 
     <string name="settings_deck_editor_save_rules_before_reset">ପଢ଼ା ପ୍ରଗତି ରିସେଟ୍ କରିବା ଆଗରୁ ଫିଲ୍ଟର୍‌ର ପରିବର୍ତ୍ତନ ସେଭ୍ କରନ୍ତୁ।</string>
     <string name="settings_tag_detail_total">ମୋଟ</string>
-    <string name="settings_tag_detail_open_review">ଅଭ୍ୟାସ ଖୋଲନ୍ତୁ</string>
+    <string name="settings_tag_detail_open_review">ଏହି ଟ୍ୟାଗ୍ ଥିବା କାର୍ଡ ପଢ଼ନ୍ତୁ</string>
     <string name="settings_tag_detail_remove_tag">କାର୍ଡରୁ ଟ୍ୟାଗ୍ ହଟାନ୍ତୁ</string>
     <string name="settings_tag_detail_unavailable">ବର୍ତ୍ତମାନର ୱର୍କସ୍ପେସ୍‌ରେ ଏହି ଟ୍ୟାଗ୍ ଆଉ ଉପଲବ୍ଧ ନାହିଁ।</string>
     <string name="ai_chat_instructions_add">କଷ୍ଟମ୍ ନିର୍ଦ୍ଦେଶ ଯୋଡନ୍ତୁ</string>

@@ -1,5 +1,16 @@
 <resources>
-    <string name="review_title">ଅଭ୍ୟାସ</string>
+    <string name="review_title">ପୁନରାବୃତ୍ତି</string>
+    <string name="review_practice_title">ଅଭ୍ୟାସ</string>
+    <string name="review_mode_review_description">ଆପଣଙ୍କ ରେଟିଂ ଅନୁସାରେ ପ୍ରତି କାର୍ଡର ପରବର୍ତ୍ତୀ ପୁନରାବୃତ୍ତି ସମୟ ଧାର୍ଯ୍ୟ ହୁଏ।</string>
+    <string name="review_mode_practice_description">ପୁନରାବୃତ୍ତି ସୂଚୀ ନ ବଦଳାଇ ବଛା କାର୍ଡଗୁଡ଼ିକର ଅଭ୍ୟାସ କରନ୍ତୁ। କୌଣସି କାର୍ଡର ସମୟ ହୋଇନଥିଲେ ଗୋଟିଏ କାର୍ଡ ଆଗରୁ ଆସିପାରେ।</string>
+    <string name="review_options_title">ପଢ଼ିବାର ବିକଳ୍ପ</string>
+    <string name="review_options_open_content_description">ପଢ଼ିବାର ବିକଳ୍ପ ଖୋଲନ୍ତୁ</string>
+    <string name="review_options_close_content_description">ପଢ଼ିବାର ବିକଳ୍ପ ବନ୍ଦ କରନ୍ତୁ</string>
+    <string name="review_queue_title">କାର୍ଡ ତାଲିକା</string>
+    <string name="review_options_leaderboard">ରାଙ୍କିଂ ତାଲିକା</string>
+    <string name="review_options_advanced">ଉନ୍ନତ ସେଟିଂସ୍</string>
+    <string name="review_options_later_settings">«ପରେ» ସେଟିଂସ୍</string>
+    <string name="review_options_practice_settings">ଅଭ୍ୟାସ ସେଟିଂସ୍</string>
     <string name="review_all_cards">ସବୁ କାର୍ଡ</string>
     <string name="review_notification_prompt_title">ଠିକ୍ ସମୟରେ କାର୍ଡ ଅଭ୍ୟାସ କରନ୍ତୁ</string>
     <string name="review_notification_prompt_body">Nibomo ଏହି ଡିଭାଇସ୍‌ରେ ୱର୍କସ୍ପେସ୍ ଅଭ୍ୟାସ ଓ ଅଭ୍ୟାସ ଧାରା ପାଇଁ ସ୍ମରଣ ପଠାଇପାରେ। ସେଗୁଡ଼ିକ ପାଇବାକୁ Android ନୋଟିଫିକେସନ୍ ଅନୁମତି ଦିଅନ୍ତୁ। ଏଥିରେ କୌଣସି ପ୍ରଚାର ମେସେଜ୍ ଆସିବ ନାହିଁ।</string>
@@ -12,27 +23,27 @@
     <string name="review_not_now">ଏବେ ନୁହେଁ</string>
     <string name="review_preview_back_content_description">ପଛକୁ</string>
     <string name="review_preview_empty_title">କୌଣସି କାର୍ଡ ମେଳ ଖାଉନାହିଁ</string>
-    <string name="review_preview_empty_body">ଏହି ଅଭ୍ୟାସ ଫିଲ୍ଟର୍‌ରେ ଏଯାଏ କୌଣସି କାର୍ଡ ନାହିଁ।</string>
-    <string name="review_queue_load_failed_title">ଅଭ୍ୟାସ ତାଲିକା ଲୋଡ୍ ହୋଇପାରିଲା ନାହିଁ</string>
+    <string name="review_preview_empty_body">ଏହି ଫିଲ୍ଟର୍‌ରେ ଏଯାଏ କୌଣସି କାର୍ଡ ନାହିଁ।</string>
+    <string name="review_queue_load_failed_title">କାର୍ଡ ତାଲିକା ଲୋଡ୍ ହୋଇପାରିଲା ନାହିଁ</string>
     <string name="review_retry">ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ</string>
     <string name="review_hard_answer_reminder_title">ଉତ୍ତର ଜାଣିନଥିଲେ «ପୁଣି» ବାଛନ୍ତୁ</string>
     <string name="review_hard_answer_reminder_body">ଉତ୍ତର ଜାଣିନଥିଲେ «ପୁଣି» ବାଛନ୍ତୁ। ଉତ୍ତର ଜାଣିଥିଲେ ହେଲେ ମନେ ପକାଇବାରେ କଷ୍ଟ ହେଲେ ହିଁ «କଠିନ» ବାଛନ୍ତୁ।</string>
     <string name="review_ok">ଠିକ୍ ଅଛି</string>
     <string name="review_empty_no_cards_title">ଏଯାଏ କୌଣସି କାର୍ଡ ନାହିଁ</string>
-    <string name="review_empty_nothing_due_title">ଏବେ କୌଣସି କାର୍ଡର ଅଭ୍ୟାସ ବାକି ନାହିଁ</string>
-    <string name="review_empty_nothing_due_in_filter_title">%1$s ରେ କୌଣସି କାର୍ଡର ଅଭ୍ୟାସ ବାକି ନାହିଁ</string>
-    <string name="review_empty_next_due">ପରବର୍ତ୍ତୀ ଅଭ୍ୟାସ: %1$s</string>
+    <string name="review_empty_nothing_due_title">ଏବେ କୌଣସି କାର୍ଡର ପୁନରାବୃତ୍ତି ବାକି ନାହିଁ</string>
+    <string name="review_empty_nothing_due_in_filter_title">%1$s ରେ କୌଣସି କାର୍ଡର ପୁନରାବୃତ୍ତି ବାକି ନାହିଁ</string>
+    <string name="review_empty_next_due">ପରବର୍ତ୍ତୀ ପୁନରାବୃତ୍ତି: %1$s</string>
     <string name="review_create_cards_with_ai">AI ଦ୍ୱାରା କାର୍ଡ ତିଆରି କରନ୍ତୁ</string>
     <string name="review_browse_public_decks">ସାର୍ବଜନୀନ ଡେକ୍ ଦେଖନ୍ତୁ</string>
     <string name="review_create_card_manually">ନିଜେ କାର୍ଡ ତିଆରି କରନ୍ତୁ</string>
     <plurals name="review_empty_review_all_cards">
-        <item quantity="one">ସବୁ କାର୍ଡ ଅଭ୍ୟାସ କରନ୍ତୁ · %1$dଟି ବାକି</item>
-        <item quantity="other">ସବୁ କାର୍ଡ ଅଭ୍ୟାସ କରନ୍ତୁ · %1$dଟି ବାକି</item>
+        <item quantity="one">ସବୁ କାର୍ଡର ପୁନରାବୃତ୍ତି କରନ୍ତୁ · %1$dଟି ବାକି</item>
+        <item quantity="other">ସବୁ କାର୍ଡର ପୁନରାବୃତ୍ତି କରନ୍ତୁ · %1$dଟି ବାକି</item>
     </plurals>
     <string name="review_leaderboard_shortcut_content_description">ରାଙ୍କିଂ ତାଲିକା ଖୋଲନ୍ତୁ</string>
     <string name="review_leaderboard_shortcut_rank_content_description">ରାଙ୍କିଂ ତାଲିକା ଖୋଲନ୍ତୁ। ସର୍ବୋତ୍ତମ ରାଙ୍କ୍ %1$d।</string>
-    <string name="review_progress_badge_reviewed_today">ଆଜି ଅଭ୍ୟାସ କରିଛନ୍ତି</string>
-    <string name="review_progress_badge_not_reviewed_today">ଆଜି ଅଭ୍ୟାସ ହୋଇନାହିଁ</string>
+    <string name="review_progress_badge_reviewed_today">ଆଜି କାର୍ଡକୁ ରେଟିଂ ଦେଇଛନ୍ତି</string>
+    <string name="review_progress_badge_not_reviewed_today">ଆଜି ଏଯାଏ କାର୍ଡକୁ ରେଟିଂ ଦେଇନାହାନ୍ତି</string>
     <string name="review_filter_title_with_count">%1$s (%2$d)</string>
     <string name="review_edit_card_content_description">କାର୍ଡ ସମ୍ପାଦନା କରନ୍ତୁ</string>
     <string name="review_front_label">ଆଗ ପଟ</string>
@@ -42,6 +53,8 @@
     <string name="review_select_text_content_description">%1$s ଲେଖା ବାଛନ୍ତୁ</string>
     <string name="review_stop_speech">%1$s ପଢ଼ି ଶୁଣାଇବା ବନ୍ଦ କରନ୍ତୁ</string>
     <string name="review_speak">%1$s ପଢ଼ି ଶୁଣାନ୍ତୁ</string>
+    <string name="review_later">ପରେ</string>
+    <string name="review_later_content_description">ରେଟିଂ ନ ଦେଇ ଏହି କାର୍ଡ ପରେ ଦେଖାନ୍ତୁ</string>
     <string name="review_show_answer">ଉତ୍ତର ଦେଖାନ୍ତୁ</string>
     <string name="review_again">ପୁଣି</string>
     <string name="review_hard">କଠିନ</string>
@@ -53,18 +66,18 @@
     <string name="review_test_animations_status_content_description">%1$s ଆନିମେସନ୍, %2$s</string>
     <string name="review_test_animations_loading">ଆନିମେସନ୍ ଲୋଡ୍ ହେଉଛି…</string>
     <string name="review_test_animations_battery_saver_paused">ବ୍ୟାଟେରି ସେଭର୍ ଚାଲୁ ଥିବାରୁ ବନ୍ଦ ଅଛି</string>
-    <string name="review_scope_title">ଅଭ୍ୟାସ ପାଇଁ କାର୍ଡ</string>
-    <string name="review_scope_subtitle_all_cards">ଡିଭାଇସ୍‌ର ସମ୍ପୂର୍ଣ୍ଣ ତାଲିକା ଅଭ୍ୟାସ କରନ୍ତୁ</string>
+    <string name="review_scope_title">ପଢ଼ିବା ପାଇଁ କାର୍ଡ</string>
+    <string name="review_scope_subtitle_all_cards">ଏହି ଡିଭାଇସ୍‌ର ତାଲିକାରେ ଥିବା ସବୁ କାର୍ଡ ପଢ଼ନ୍ତୁ</string>
     <string name="review_decks_title">ଡେକ୍</string>
     <string name="review_filtered_deck_subtitle">ସ୍ମାର୍ଟ ଫିଲ୍ଟର୍</string>
     <string name="review_tags_title">ଟ୍ୟାଗ୍</string>
     <string name="review_workspace_tag_subtitle">ୱର୍କସ୍ପେସ୍ ଟ୍ୟାଗ୍</string>
     <string name="review_manage_filtered_decks">ଡେକ୍ ପରିଚାଳନା</string>
     <string name="review_current_chip">ଏବେର</string>
-    <string name="review_updated_on_another_device">ଏହି ଅଭ୍ୟାସ ଅନ୍ୟ ଡିଭାଇସ୍‌ରେ ଅପଡେଟ୍ ହୋଇଛି।</string>
+    <string name="review_updated_on_another_device">ଏହି କାର୍ଡର ପୁନରାବୃତ୍ତି ଅନ୍ୟ ଡିଭାଇସ୍‌ରେ ଅପଡେଟ୍ ହୋଇଛି।</string>
     <string name="review_technical_error_title">କିଛି ଭୁଲ ହୋଇଛି</string>
-    <string name="review_could_not_be_saved">ଅଭ୍ୟାସ ସେଭ୍ ହୋଇପାରିଲା ନାହିଁ।</string>
-    <string name="review_queue_could_not_be_loaded">ଅଭ୍ୟାସ ତାଲିକା ଲୋଡ୍ ହୋଇପାରିଲା ନାହିଁ।</string>
+    <string name="review_could_not_be_saved">ପୁନରାବୃତ୍ତି ସେଭ୍ ହୋଇପାରିଲା ନାହିଁ।</string>
+    <string name="review_queue_could_not_be_loaded">କାର୍ଡ ତାଲିକା ଲୋଡ୍ ହୋଇପାରିଲା ନାହିଁ।</string>
     <string name="review_speech_unavailable">ଏହି ଡିଭାଇସ୍‌ରେ ପଢ଼ି ଶୁଣାଇବା ସୁବିଧା ଉପଲବ୍ଧ ନାହିଁ।</string>
     <string name="review_media_attachment_label">ସଂଲଗ୍ନ ଫାଇଲ୍</string>
     <string name="review_media_audio_label">ସଂଲଗ୍ନ ଅଡିଓ</string>
@@ -83,15 +96,14 @@
     <string name="review_later_section">ପରେ</string>
     <string name="review_loading">ଲୋଡ୍ ହେଉଛି…</string>
     <string name="review_no_tags_label">ଟ୍ୟାଗ୍ ନାହିଁ</string>
-    <string name="review_tag_chip_click_label">ଅଭ୍ୟାସ ଫିଲ୍ଟର୍ ବଦଳାନ୍ତୁ</string>
-    <!-- Label of the chip that collects the card tags that do not fit on the line. -->
+    <string name="review_tag_chip_click_label">କାର୍ଡ ଫିଲ୍ଟର୍ ବଦଳାନ୍ତୁ</string>
     <plurals name="review_filter_due_badge_content_description">
-        <item quantity="one">%dଟି କାର୍ଡର ଅଭ୍ୟାସ ବାକି</item>
-        <item quantity="other">%dଟି କାର୍ଡର ଅଭ୍ୟାସ ବାକି</item>
+        <item quantity="one">%dଟି କାର୍ଡର ପୁନରାବୃତ୍ତି ବାକି</item>
+        <item quantity="other">%dଟି କାର୍ଡର ପୁନରାବୃତ୍ତି ବାକି</item>
     </plurals>
-    <string name="review_tag_filter_dialog_title">ଅଭ୍ୟାସ ଫିଲ୍ଟର୍</string>
-    <string name="review_tag_filter_dialog_change_body">ଆପଣ “%1$s” ଅଭ୍ୟାସ କରୁଛନ୍ତି। ଏହା ବଦଳରେ କେବଳ “%2$s” ଟ୍ୟାଗ୍ ଥିବା କାର୍ଡ ଅଭ୍ୟାସ କରିବେ କି?</string>
-    <string name="review_tag_filter_dialog_already_selected_body">ଆପଣ ଆଗରୁ “%1$s” ଟ୍ୟାଗ୍ ଥିବା କାର୍ଡ ଅଭ୍ୟାସ କରୁଛନ୍ତି।</string>
+    <string name="review_tag_filter_dialog_title">କାର୍ଡ ଫିଲ୍ଟର୍</string>
+    <string name="review_tag_filter_dialog_change_body">ଆପଣ “%1$s” ପଢ଼ୁଛନ୍ତି। ଏହା ବଦଳରେ କେବଳ “%2$s” ଟ୍ୟାଗ୍ ଥିବା କାର୍ଡ ପଢ଼ିବେ କି?</string>
+    <string name="review_tag_filter_dialog_already_selected_body">ଆପଣ ଆଗରୁ “%1$s” ଟ୍ୟାଗ୍ ଥିବା କାର୍ଡ ପଢ଼ୁଛନ୍ତି।</string>
     <string name="review_tag_filter_dialog_confirm">ଫିଲ୍ଟର୍ ବଦଳାନ୍ତୁ</string>
     <string name="review_cancel">ବାତିଲ କରନ୍ତୁ</string>
     <string name="review_due_new">ନୂଆ</string>
@@ -108,12 +120,12 @@
         <item quantity="other">%d ଦିନ ପରେ</item>
     </plurals>
     <plurals name="review_progress_badge_content_description">
-        <item quantity="one">ଲଗାତାର %d ଦିନ ଅଭ୍ୟାସ।</item>
-        <item quantity="other">ଲଗାତାର %d ଦିନ ଅଭ୍ୟାସ।</item>
+        <item quantity="one">%d ଦିନର ଧାରା।</item>
+        <item quantity="other">%d ଦିନର ଧାରା।</item>
     </plurals>
     <plurals name="review_queue_button_content_description">
-        <item quantity="one">ଅଭ୍ୟାସ ତାଲିକାରେ %dଟି କାର୍ଡ।</item>
-        <item quantity="other">ଅଭ୍ୟାସ ତାଲିକାରେ %dଟି କାର୍ଡ।</item>
+        <item quantity="one">ତାଲିକାରେ %dଟି କାର୍ଡ।</item>
+        <item quantity="other">ତାଲିକାରେ %dଟି କାର୍ଡ।</item>
     </plurals>
     <plurals name="review_filter_tag_count">
         <item quantity="one">%dଟି ଟ୍ୟାଗ୍</item>

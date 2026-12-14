@@ -114,6 +114,17 @@
     <string name="settings_language_open_android_settings">Abrir definições de idioma da aplicação</string>
     <string name="settings_language_device_body">Nesta versão do Android, o Nibomo usa o idioma do dispositivo. Alterá-lo afeta todas as aplicações deste dispositivo.</string>
     <string name="settings_language_open_device_settings">Abrir definições de idioma</string>
+    <string name="settings_later_title">Mais tarde</string>
+    <string name="settings_later_summary">Escolha quando os cartões voltam a aparecer após tocar em «Mais tarde»</string>
+    <string name="settings_later_enabled">Mostrar o botão «Mais tarde»</string>
+    <string name="settings_later_review_hours_label">Rever (horas)</string>
+    <string name="settings_practice_title">Praticar</string>
+    <string name="settings_practice_summary">Defina o intervalo até o cartão voltar a aparecer para cada opção</string>
+    <string name="settings_review_duration_minutes_label">%1$s (minutos)</string>
+    <string name="settings_review_duration_invalid">Introduza um número superior a zero.</string>
+    <string name="settings_review_duration_precision_invalid">Introduza uma duração que corresponda a um número inteiro de segundos.</string>
+    <string name="settings_review_duration_too_long">O intervalo é demasiado longo. Introduza um valor menor.</string>
+    <string name="settings_review_preferences_save_failed">Não foi possível guardar as definições de estudo. Tente novamente.</string>
     <string name="settings_scheduling_title">Agendamento / FSRS</string>
     <string name="settings_scheduling_summary">Retenção, passos de aprendizagem e comportamento dos intervalos</string>
     <string name="settings_device_diagnostics_title">Dispositivo</string>

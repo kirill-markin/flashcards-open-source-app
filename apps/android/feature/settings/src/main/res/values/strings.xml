@@ -162,6 +162,18 @@
     <string name="settings_language_open_android_settings">Open app language settings</string>
     <string name="settings_language_device_body">On this Android version, Nibomo uses your device language. Changing it applies to every app on this device.</string>
     <string name="settings_language_open_device_settings">Open language settings</string>
+    <string name="settings_later_title">Later</string>
+    <string name="settings_later_summary">Choose when cards return after you tap Later</string>
+    <string name="settings_later_enabled">Show the Later button</string>
+    <string name="settings_later_review_hours_label">Review (hours)</string>
+    <string name="settings_practice_title">Practice</string>
+    <string name="settings_practice_summary">Set how soon cards repeat after each choice</string>
+    <!-- The placeholder is the Practice mode name, a rating, or the Later action. -->
+    <string name="settings_review_duration_minutes_label">%1$s (minutes)</string>
+    <string name="settings_review_duration_invalid">Enter a number greater than zero.</string>
+    <string name="settings_review_duration_precision_invalid">Enter a duration that converts to whole seconds.</string>
+    <string name="settings_review_duration_too_long">This delay is too long. Enter a smaller value.</string>
+    <string name="settings_review_preferences_save_failed">Couldn’t save your study settings. Try again.</string>
     <string name="settings_scheduling_title">Scheduling / FSRS</string>
     <string name="settings_scheduling_summary">Retention, learning steps, and interval behavior</string>
     <string name="settings_device_diagnostics_title">Device</string>

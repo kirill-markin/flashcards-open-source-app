@@ -114,6 +114,17 @@
     <string name="settings_language_open_android_settings">開啟應用程式語言設定</string>
     <string name="settings_language_device_body">在此 Android 版本上，Nibomo 使用裝置的語言。變更後會套用至裝置上的所有應用程式。</string>
     <string name="settings_language_open_device_settings">開啟語言設定</string>
+    <string name="settings_later_title">稍後</string>
+    <string name="settings_later_summary">設定輕觸「稍後」後，卡片隔多久再次出現</string>
+    <string name="settings_later_enabled">顯示「稍後」按鈕</string>
+    <string name="settings_later_review_hours_label">複習（小時）</string>
+    <string name="settings_practice_title">練習</string>
+    <string name="settings_practice_summary">設定選擇各個選項後，卡片隔多久再次出現</string>
+    <string name="settings_review_duration_minutes_label">%1$s（分鐘）</string>
+    <string name="settings_review_duration_invalid">請輸入大於零的數字。</string>
+    <string name="settings_review_duration_precision_invalid">換算成秒後必須是整數。</string>
+    <string name="settings_review_duration_too_long">間隔過長，請輸入較小的數值。</string>
+    <string name="settings_review_preferences_save_failed">無法儲存學習設定。請再試一次。</string>
     <string name="settings_scheduling_title">排程／FSRS</string>
     <string name="settings_scheduling_summary">記憶保留率、學習步驟與複習間隔</string>
     <string name="settings_device_diagnostics_title">裝置</string>

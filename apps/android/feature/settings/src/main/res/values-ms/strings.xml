@@ -114,6 +114,17 @@
     <string name="settings_language_open_android_settings">Buka tetapan bahasa aplikasi</string>
     <string name="settings_language_device_body">Pada versi Android ini, Nibomo menggunakan bahasa peranti anda. Menukarnya akan menukar bahasa bagi semua aplikasi pada peranti ini.</string>
     <string name="settings_language_open_device_settings">Buka tetapan bahasa</string>
+    <string name="settings_later_title">Kemudian</string>
+    <string name="settings_later_summary">Pilih bila kad muncul semula selepas anda mengetik Kemudian</string>
+    <string name="settings_later_enabled">Tunjukkan butang Kemudian</string>
+    <string name="settings_later_review_hours_label">Ulang (jam)</string>
+    <string name="settings_practice_title">Latihan</string>
+    <string name="settings_practice_summary">Tetapkan selang masa sebelum kad muncul semula bagi setiap pilihan</string>
+    <string name="settings_review_duration_minutes_label">%1$s (minit)</string>
+    <string name="settings_review_duration_invalid">Masukkan nombor yang lebih besar daripada sifar.</string>
+    <string name="settings_review_duration_precision_invalid">Masukkan tempoh yang bersamaan dengan bilangan saat bulat.</string>
+    <string name="settings_review_duration_too_long">Tempoh ini terlalu lama. Masukkan nilai yang lebih kecil.</string>
+    <string name="settings_review_preferences_save_failed">Tetapan belajar tidak dapat disimpan. Cuba lagi.</string>
     <string name="settings_scheduling_title">Penjadualan / FSRS</string>
     <string name="settings_scheduling_summary">Pengekalan ingatan, langkah pembelajaran dan selang ulang kaji</string>
     <string name="settings_device_diagnostics_title">Peranti</string>
