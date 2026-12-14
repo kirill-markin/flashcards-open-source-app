@@ -205,6 +205,13 @@ struct PublicSyncConflictRepairer {
                 .text(sourceCardId)
             ]
         )
+        let settings = try WorkspaceSettingsStore(core: self.core).loadCloudSettings()
+        let scope = try ReviewModeScope(workspaceId: workspaceId, cloudSettings: settings)
+        try ReviewModeStore(core: self.core, scope: scope).remapCard(
+            sourceCardId: sourceCardId,
+            replacementCardId: replacementCardId,
+            destinationWorkspaceId: workspaceId
+        )
         try self.outboxRewriter.rewriteOutboxForCardPublicSyncConflict(
             workspaceId: workspaceId,
             sourceCardId: sourceCardId,

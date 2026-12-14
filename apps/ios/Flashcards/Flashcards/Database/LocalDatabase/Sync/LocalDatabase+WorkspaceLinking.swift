@@ -64,6 +64,11 @@ extension LocalDatabase {
         if localWorkspaceId == linkedSession.workspaceId {
             try self.core.inTransaction {
                 if remoteWorkspaceIsEmpty || linkedSession.authorization.isGuest {
+                    let settings = try self.workspaceSettingsStore.loadCloudSettings()
+                    if settings.linkedUserId == nil {
+                        let source = try ReviewModeScope(workspaceId: localWorkspaceId, cloudSettings: settings)
+                        try self.bindReviewModes(source: source, session: linkedSession)
+                    }
                     try self.bindLocalFirstCardAdditionOnboardingToCloudOwner(session: linkedSession)
                 }
                 try self.updateCloudSettings(
@@ -81,10 +86,14 @@ extension LocalDatabase {
         let workspaceForker = self.makeWorkspaceForker(shellStore: shellStore)
         try self.core.inTransaction {
             if remoteWorkspaceIsEmpty {
+                let staged = try self.stageReviewModesForLink(localWorkspaceId: localWorkspaceId, session: linkedSession)
                 try workspaceForker.preserveLocalDataForEmptyRemoteWorkspace(
                     sourceWorkspaceId: localWorkspaceId,
                     destinationWorkspaceId: linkedSession.workspaceId
                 )
+                if let staged {
+                    try self.bindReviewModes(source: staged, session: linkedSession)
+                }
             } else {
                 try workspaceForker.replaceLocalShellForNonEmptyRemoteWorkspace(
                     sourceWorkspaceId: localWorkspaceId,
@@ -105,6 +114,32 @@ extension LocalDatabase {
                 linkedEmail: linkedSession.email
             )
         }
+    }
+
+    private func stageReviewModesForLink(localWorkspaceId: String, session: CloudLinkedSession) throws -> ReviewModeScope? {
+        let settings = try self.workspaceSettingsStore.loadCloudSettings()
+        if settings.linkedUserId != nil {
+            // An empty workspace alone does not establish continuity with a signed-in guest.
+            guard settings.cloudState == .guest, !session.authorization.isGuest,
+                  let recovery = loadCloudCredentialRecoveryState(userDefaults: .standard, decoder: self.core.decoder),
+                  recovery.reason == .guestSessionMissing else { return nil }
+            let hosts = equivalentStoredCloudApiBaseUrls(apiBaseUrl: session.apiBaseUrl, mode: session.configurationMode)
+            guard recovery.previousCloudState == .guest,
+                  recovery.installationId == settings.installationId,
+                  recovery.linkedUserId == settings.linkedUserId,
+                  (recovery.activeWorkspaceId ?? recovery.linkedWorkspaceId) == localWorkspaceId,
+                  (settings.activeWorkspaceId ?? settings.linkedWorkspaceId) == localWorkspaceId,
+                  recovery.configurationMode == session.configurationMode, hosts.contains(recovery.apiBaseUrl),
+                  let checkpoint = try loadGuestLocalRecoveryWorkspaceCheckpoint(userDefaults: .standard, decoder: self.core.decoder),
+                  checkpoint.recoveryDetectedAt == recovery.detectedAt,
+                  checkpoint.userId == session.userId, checkpoint.workspace.workspaceId == session.workspaceId,
+                  checkpoint.configurationMode == session.configurationMode, hosts.contains(checkpoint.apiBaseUrl) else {
+                throw LocalStoreError.validation("Guest recovery does not match the local owner or destination workspace")
+            }
+        }
+        return try self.stageReviewModesForFork(
+            sourceWorkspaceId: localWorkspaceId, destinationWorkspaceId: session.workspaceId, settings: settings
+        )
     }
 
     /**
@@ -128,6 +163,11 @@ extension LocalDatabase {
         let shellStore = self.makeWorkspaceShellStore()
         try self.core.inTransaction {
             if localWorkspaceId == workspace.workspaceId {
+                let settings = try self.workspaceSettingsStore.loadCloudSettings()
+                if settings.cloudState == .guest && settings.linkedUserId != linkedSession.userId {
+                    let previousScope = try ReviewModeScope(workspaceId: localWorkspaceId, cloudSettings: settings)
+                    try ReviewModeStore(core: self.core, scope: previousScope).clearReviewModes()
+                }
                 try shellStore.ensureLinkedWorkspaceShell(workspace: workspace)
                 try shellStore.updateAccountWorkspaceReference(workspaceId: workspace.workspaceId)
             } else {

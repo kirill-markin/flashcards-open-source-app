@@ -9,8 +9,66 @@ private struct SyncStateRow {
     let pendingReviewHistoryImport: Bool
 }
 
+struct ReviewModeSyncState: Equatable, Sendable {
+    let lastAppliedPracticeSequenceId: Int64
+    let hasHydratedPracticeHistory: Bool
+    // An empty snapshot can finish at change zero. Only nil still needs a snapshot.
+    let reviewDeferralsSnapshotChangeId: Int64?
+}
+
 struct WorkspaceSyncStateStore {
     let core: DatabaseCore
+
+    func loadReviewModeSyncState(scope: ReviewModeScope) throws -> ReviewModeSyncState {
+        let rows = try self.core.query(
+            sql: """
+            SELECT last_applied_practice_sequence_id, has_hydrated_practice_history, review_deferrals_snapshot_change_id
+            FROM review_mode_sync_state WHERE workspace_id = ? AND owner_id = ?
+            """,
+            values: scope.bindings
+        ) { statement in
+            ReviewModeSyncState(
+                lastAppliedPracticeSequenceId: DatabaseCore.columnInt64(statement: statement, index: 0),
+                hasHydratedPracticeHistory: DatabaseCore.columnInt64(statement: statement, index: 1) == 1,
+                reviewDeferralsSnapshotChangeId: DatabaseCore.columnOptionalInt64(statement: statement, index: 2)
+            )
+        }
+        return rows.first ?? ReviewModeSyncState(
+            lastAppliedPracticeSequenceId: 0, hasHydratedPracticeHistory: false, reviewDeferralsSnapshotChangeId: nil
+        )
+    }
+
+    func setPracticeHistoryCheckpoint(scope: ReviewModeScope, sequenceId: Int64, hasHydrated: Bool) throws {
+        try self.core.requireReviewModeTransaction()
+        let updatedRows = try self.core.execute(
+            sql: """
+            INSERT INTO review_mode_sync_state
+                (workspace_id, owner_id, last_applied_practice_sequence_id, has_hydrated_practice_history)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(workspace_id, owner_id) DO UPDATE SET
+                last_applied_practice_sequence_id = excluded.last_applied_practice_sequence_id,
+                has_hydrated_practice_history = excluded.has_hydrated_practice_history
+            WHERE excluded.last_applied_practice_sequence_id >= review_mode_sync_state.last_applied_practice_sequence_id
+            """,
+            values: scope.bindings + [.integer(sequenceId), .integer(hasHydrated ? 1 : 0)]
+        )
+        guard updatedRows == 1 else {
+            throw LocalStoreError.validation("Practice history cannot move back to sequence \(sequenceId) in workspace \(scope.workspaceId)")
+        }
+    }
+
+    func setReviewDeferralsSnapshotChangeId(scope: ReviewModeScope, changeId: Int64?) throws {
+        try self.core.requireReviewModeTransaction()
+        try self.core.execute(
+            sql: """
+            INSERT INTO review_mode_sync_state (workspace_id, owner_id, review_deferrals_snapshot_change_id)
+            VALUES (?, ?, ?)
+            ON CONFLICT(workspace_id, owner_id) DO UPDATE SET
+                review_deferrals_snapshot_change_id = excluded.review_deferrals_snapshot_change_id
+            """,
+            values: scope.bindings + [changeId.map(SQLiteValue.integer) ?? .null]
+        )
+    }
 
     func ensureSyncStateExists(workspaceId: String) throws {
         let syncStateCount = try self.core.scalarInt(

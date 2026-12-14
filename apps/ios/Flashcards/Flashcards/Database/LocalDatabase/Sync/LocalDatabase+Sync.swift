@@ -29,6 +29,14 @@ extension LocalDatabase {
 
     func disconnectCloudServerKeepingLocalWorkspace(workspaceId: String) throws {
         try self.core.inTransaction {
+            let settings = try self.workspaceSettingsStore.loadCloudSettings()
+            if settings.cloudState == .linked || settings.cloudState == .guest,
+               settings.linkedUserId?.isEmpty == false {
+                for workspace in try self.workspaceSettingsStore.loadCachedWorkspaces() {
+                    let scope = try ReviewModeScope(workspaceId: workspace.workspaceId, cloudSettings: settings)
+                    try ReviewModeStore(core: self.core, scope: scope).clearReviewModes()
+                }
+            }
             try self.outboxStore.deleteAllOutboxEntries(workspaceId: workspaceId)
             #if !os(watchOS)
             if let pending = try self.outboxStore.pendingCardMaintenanceRefresh(workspaceId: workspaceId) {
