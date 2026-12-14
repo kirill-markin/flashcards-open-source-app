@@ -189,6 +189,7 @@ final class FlashcardsStore {
     var pendingStoreReviewRequestAttempt: StoreReviewRequestAttempt?
     var uiTestLaunchPreparationStatus: FlashcardsUITestLaunchPreparationStatus
     var localReadVersion: Int
+    var deckDeletionVersion: Int = 0
     var recentTagBadgeSnapshot: RecentTagBadgeSnapshot?
     /// Card and deck snapshots can publish before the rest of the committed sync refresh finishes.
     var reviewDueSourceVersion: Int = 0

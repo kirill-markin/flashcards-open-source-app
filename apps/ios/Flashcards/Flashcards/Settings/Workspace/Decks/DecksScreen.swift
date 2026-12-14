@@ -1,5 +1,24 @@
 import SwiftUI
 
+private struct DecksSnapshotSource: Equatable {
+    let workspaceId: String
+    let databaseIdentity: ObjectIdentifier
+}
+
+private struct DecksReloadKey: Equatable {
+    let source: DecksSnapshotSource?
+    let localReadVersion: Int
+    let reviewScheduleVersion: Int
+    let deckDeletionVersion: Int
+    let retryVersion: Int
+}
+
+private struct DecksScreenSnapshot {
+    let source: DecksSnapshotSource
+    let list: DecksListSnapshot
+    let tagSuggestions: [TagSuggestion]
+}
+
 struct DecksScreen: View {
     @Environment(FlashcardsStore.self) private var store: FlashcardsStore
     @Environment(AppNavigationModel.self) private var navigation: AppNavigationModel
@@ -9,20 +28,43 @@ struct DecksScreen: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     @State private var isEditorPresented: Bool = false
+    @State private var editorSource: DecksSnapshotSource?
     @State private var deckFormState: DeckFormState = emptyDeckFormState()
     @State private var editorErrorMessage: String = ""
     @State private var pendingDeletion: DeckDeletionTarget? = nil
-    @State private var decksSnapshot: DecksListSnapshot = DecksListSnapshot(
-        deckSummaries: [],
-        allCardsStats: DeckCardStats(totalCards: 0, dueCards: 0, newCards: 0, reviewedCards: 0)
-    )
-    @State private var availableTagSuggestions: [TagSuggestion] = []
-    @State private var isLoading: Bool = true
+    @State private var loadedDecks: DecksScreenSnapshot?
+    @State private var failedReload: DecksReloadKey?
+    @State private var reloadRetryVersion: Int = 0
     @State private var isSearchPresented: Bool = false
     @State private var searchText: String = ""
 
+    private var snapshotSource: DecksSnapshotSource? {
+        guard let workspaceId = self.store.workspace?.workspaceId,
+              let database = self.store.database else {
+            return nil
+        }
+
+        return DecksSnapshotSource(workspaceId: workspaceId, databaseIdentity: ObjectIdentifier(database))
+    }
+
+    private var currentDecks: DecksScreenSnapshot? {
+        guard let loadedDecks, loadedDecks.source == self.snapshotSource else {
+            return nil
+        }
+
+        return loadedDecks
+    }
+
+    private var isLoading: Bool {
+        self.currentDecks == nil && self.failedReload != self.decksReloadKey
+    }
+
     private var deckListEntries: [DeckScreenListItem] {
-        makeDeckScreenListItems(decksSnapshot: self.decksSnapshot, locale: self.locale)
+        guard let currentDecks else {
+            return []
+        }
+
+        return makeDeckScreenListItems(decksSnapshot: currentDecks.list, locale: self.locale)
     }
 
     private var filteredDeckListEntries: [DeckScreenListItem] {
@@ -32,7 +74,30 @@ struct DecksScreen: View {
         )
     }
 
+    private var decksReloadKey: DecksReloadKey? {
+        guard self.navigation.selectedTab == .library else {
+            return nil
+        }
+        #if targetEnvironment(macCatalyst)
+        guard self.navigation.isDecksOnLibraryPath, self.navigation.libraryPath.isEmpty else {
+            return nil
+        }
+        #else
+        guard self.navigation.libraryPath.last == .decks else {
+            return nil
+        }
+        #endif
+        return DecksReloadKey(
+            source: self.snapshotSource,
+            localReadVersion: self.store.localReadVersion,
+            reviewScheduleVersion: self.store.reviewScheduleVersion,
+            deckDeletionVersion: self.store.deckDeletionVersion,
+            retryVersion: self.reloadRetryVersion
+        )
+    }
+
     var body: some View {
+        let reloadKey = self.decksReloadKey
         List {
             Section {
                 Text(aiSettingsLocalized("settings.workspace.decks.description", "Decks are smart filters that include cards matching the tags you choose."))
@@ -43,6 +108,10 @@ struct DecksScreen: View {
                 if self.isLoading {
                     Text(aiSettingsLocalized("settings.workspace.decks.loading", "Loading decks…"))
                         .foregroundStyle(.secondary)
+                } else if self.currentDecks == nil {
+                    Button(aiSettingsLocalized("common.retry", "Retry")) {
+                        self.reloadRetryVersion += 1
+                    }
                 } else if self.filteredDeckListEntries.isEmpty {
                     ContentUnavailableView(
                         aiSettingsLocalized("settings.workspace.decks.noMatching", "No Matching Decks"),
@@ -94,7 +163,8 @@ struct DecksScreen: View {
                 MacToolbarAction(
                     identifier: "settings.decks.add",
                     symbol: "plus",
-                    label: aiSettingsLocalized("settings.workspace.decks.newDeck", "New deck")
+                    label: aiSettingsLocalized("settings.workspace.decks.newDeck", "New deck"),
+                    isEnabled: self.snapshotSource != nil
                 ) { _ in self.beginCreating() }
             ])],
             search: MacToolbarSearch(
@@ -114,8 +184,14 @@ struct DecksScreen: View {
         )
         .nativeSearchToolbar(horizontalSizeClass: self.horizontalSizeClass)
         #endif
-        .task(id: "\(store.localReadVersion)|\(store.reviewScheduleVersion)") {
-            await self.reloadDecksSnapshot()
+        .task(id: reloadKey) {
+            if let reloadKey {
+                await self.reloadDecksSnapshot(key: reloadKey)
+            }
+        }
+        .onChange(of: self.snapshotSource) { _, _ in
+            self.isEditorPresented = false
+            self.pendingDeletion = nil
         }
         .onAppear {
             Analytics.trackScreenViewed(.decks)
@@ -147,6 +223,7 @@ struct DecksScreen: View {
                 } label: {
                     Label(aiSettingsLocalized("settings.workspace.decks.newDeck", "New deck"), systemImage: "plus")
                 }
+                .disabled(self.snapshotSource == nil)
             }
         }
         #endif
@@ -163,7 +240,8 @@ struct DecksScreen: View {
             NavigationStack {
                 DeckEditorView(
                     title: aiSettingsLocalized("settings.workspace.decks.newDeck", "New deck"),
-                    availableTagSuggestions: self.availableTagSuggestions,
+                    availableTagSuggestions: self.currentDecks?.tagSuggestions ?? [],
+                    isLoadingTagSuggestions: self.isLoading,
                     errorMessage: self.editorErrorMessage,
                     formState: $deckFormState,
                     savedDeck: nil,
@@ -185,6 +263,11 @@ struct DecksScreen: View {
     }
 
     private func beginCreating() {
+        guard let snapshotSource else {
+            return
+        }
+
+        self.editorSource = snapshotSource
         self.dismissDecksSearch()
         self.deckFormState = emptyDeckFormState()
         self.editorErrorMessage = ""
@@ -197,6 +280,11 @@ struct DecksScreen: View {
     }
 
     private func saveDeck() {
+        guard let editorSource, editorSource == self.snapshotSource else {
+            self.isEditorPresented = false
+            return
+        }
+
         if let validationMessage = deckEditorValidationMessage(formState: self.deckFormState) {
             self.editorErrorMessage = validationMessage
             return
@@ -215,28 +303,66 @@ struct DecksScreen: View {
     }
 
     private func deleteDeck(deckId: String) {
+        guard let currentDecks,
+              currentDecks.list.deckSummaries.contains(where: { $0.deckId == deckId }) else {
+            return
+        }
+
         do {
             try store.deleteDeck(deckId: deckId)
+            self.loadedDecks = DecksScreenSnapshot(
+                source: currentDecks.source,
+                list: DecksListSnapshot(
+                    deckSummaries: currentDecks.list.deckSummaries.filter { $0.deckId != deckId },
+                    allCardsStats: currentDecks.list.allCardsStats
+                ),
+                tagSuggestions: currentDecks.tagSuggestions
+            )
         } catch {
             self.store.presentTechnicalError(error)
         }
     }
 
-    private func reloadDecksSnapshot() async {
+    private func isCurrentDecksReload(key: DecksReloadKey) -> Bool {
+        Task.isCancelled == false && self.decksReloadKey == key
+    }
+
+    @MainActor
+    private func reloadDecksSnapshot(key: DecksReloadKey) async {
+        guard self.isCurrentDecksReload(key: key) else {
+            return
+        }
+
+        self.failedReload = nil
         do {
-            let now = Date()
-            let decksSnapshot = try store.loadDecksListSnapshot(now: now)
-            let tagsSummary = try store.loadWorkspaceTagsSummary()
-            self.decksSnapshot = decksSnapshot
-            self.availableTagSuggestions = tagsSummary.tags.map { tagSummary in
+            let database = try requireLocalDatabase(database: self.store.database)
+            let workspaceId = try requireWorkspaceId(workspace: self.store.workspace)
+            let loaded = try await loadDecksListSnapshotInBackground(
+                databaseURL: database.databaseURL,
+                workspaceId: workspaceId,
+                now: Date()
+            )
+            guard self.isCurrentDecksReload(key: key) else {
+                return
+            }
+
+            let tagSuggestions = loaded.tagsSummary.tags.map { tagSummary in
                 TagSuggestion(
                     tag: tagSummary.tag,
                     countState: .ready(cardsCount: tagSummary.cardsCount)
                 )
             }
-            self.isLoading = false
+            self.loadedDecks = DecksScreenSnapshot(
+                source: DecksSnapshotSource(workspaceId: workspaceId, databaseIdentity: ObjectIdentifier(database)),
+                list: loaded.snapshot,
+                tagSuggestions: tagSuggestions
+            )
         } catch {
-            self.isLoading = false
+            guard self.isCurrentDecksReload(key: key) else {
+                return
+            }
+
+            self.failedReload = key
             self.store.presentTechnicalError(error)
         }
     }
@@ -605,6 +731,7 @@ struct DeckDetailScreen: View {
                 DeckEditorView(
                     title: aiSettingsLocalized("settings.workspace.decks.editDeck", "Edit deck"),
                     availableTagSuggestions: self.availableTagSuggestions,
+                    isLoadingTagSuggestions: false,
                     errorMessage: self.editorErrorMessage,
                     formState: $deckFormState,
                     savedDeck: self.editingDeck,
@@ -774,6 +901,7 @@ struct DeckDetailScreen: View {
 private struct DeckEditorView: View {
     let title: String
     let availableTagSuggestions: [TagSuggestion]
+    let isLoadingTagSuggestions: Bool
     let errorMessage: String
     @Binding var formState: DeckFormState
     let savedDeck: Deck?
@@ -812,8 +940,14 @@ private struct DeckEditorView: View {
                             suggestions: availableTagSuggestions
                         )
                     } label: {
-                        TagsFieldRow(summary: formatTagSelectionSummary(tags: formState.tags))
+                        HStack {
+                            TagsFieldRow(summary: formatTagSelectionSummary(tags: formState.tags))
+                            if isLoadingTagSuggestions {
+                                ProgressView()
+                            }
+                        }
                     }
+                    .disabled(isLoadingTagSuggestions)
 
                     Text(
                         formatDeckFilterDefinition(

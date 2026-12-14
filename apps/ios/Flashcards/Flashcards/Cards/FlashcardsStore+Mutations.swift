@@ -232,6 +232,7 @@ extension FlashcardsStore {
         let context = try self.requireLocalOutboxMutationContext()
         let now = Date()
         _ = try context.database.deleteDeck(workspaceId: context.workspaceId, deckId: deckId)
+        self.deckDeletionVersion += 1
         self.reviewRuntime.invalidateReviewSource()
         try self.rebuildReviewData(reason: .localCardsChanged, now: now)
         self.triggerCloudSyncIfLinked(trigger: self.localMutationCloudSyncTrigger(now: now))

@@ -284,6 +284,7 @@ extension LocalDatabase {
             storedTagNames = []
         }
         let deckSummaries = try decks.map { deck in
+            try Task.checkCancellation()
             let filterDefinition = resolveDeckFilterDefinitionTagNames(
                 filterDefinition: deck.filterDefinition,
                 storedTagNames: storedTagNames

@@ -37,6 +37,10 @@ final class LocalDatabase {
         try self.init(core: DatabaseCore(existingWritableDatabaseURL: existingWritableDatabaseURL))
     }
 
+    convenience init(readOnlyDatabaseURL: URL) throws {
+        try self.init(core: DatabaseCore(readOnlyDatabaseURL: readOnlyDatabaseURL))
+    }
+
     private init(core: DatabaseCore) {
         self.databaseURL = core.databaseURL
         self.core = core
