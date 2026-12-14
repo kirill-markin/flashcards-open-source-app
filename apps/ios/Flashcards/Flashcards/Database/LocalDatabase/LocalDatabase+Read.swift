@@ -340,11 +340,13 @@ extension LocalDatabase {
                 filterDefinition: buildDeckFilterDefinition(tags: [tag]),
                 storedTagNames: storedTagNames
             )
+            try Task.checkCancellation()
             let stats = try self.cardStore.loadDeckCardStats(
                 workspaceId: workspaceId,
                 filterDefinition: filterDefinition,
                 now: now
             )
+            try Task.checkCancellation()
             let cards = try self.cardStore.loadCardsMatchingDeck(
                 workspaceId: workspaceId,
                 filterDefinition: filterDefinition
