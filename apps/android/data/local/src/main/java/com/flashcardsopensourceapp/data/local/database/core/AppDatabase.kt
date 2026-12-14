@@ -19,6 +19,7 @@ import com.flashcardsopensourceapp.data.local.database.entities.MediaAssetEntity
 import com.flashcardsopensourceapp.data.local.database.entities.MediaBlobCacheEntity
 import com.flashcardsopensourceapp.data.local.database.entities.MediaTransferQueueEntity
 import com.flashcardsopensourceapp.data.local.database.entities.OutboxEntryEntity
+import com.flashcardsopensourceapp.data.local.database.entities.PracticeAnswerEntity
 import com.flashcardsopensourceapp.data.local.database.entities.ProgressLeaderboardCacheEntity
 import com.flashcardsopensourceapp.data.local.database.entities.ProgressLocalCacheStateEntity
 import com.flashcardsopensourceapp.data.local.database.entities.ProgressLocalDayCountEntity
@@ -27,7 +28,9 @@ import com.flashcardsopensourceapp.data.local.database.entities.ProgressReviewSc
 import com.flashcardsopensourceapp.data.local.database.entities.ProgressSeriesCacheEntity
 import com.flashcardsopensourceapp.data.local.database.entities.ProgressStreakLeaderboardCacheEntity
 import com.flashcardsopensourceapp.data.local.database.entities.ProgressSummaryCacheEntity
+import com.flashcardsopensourceapp.data.local.database.entities.ReviewDeferralEntity
 import com.flashcardsopensourceapp.data.local.database.entities.ReviewLogEntity
+import com.flashcardsopensourceapp.data.local.database.entities.ReviewModeSyncStateEntity
 import com.flashcardsopensourceapp.data.local.database.entities.SyncStateEntity
 import com.flashcardsopensourceapp.data.local.database.entities.TagEntity
 import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceEntity
@@ -41,6 +44,7 @@ import com.flashcardsopensourceapp.data.local.database.progress.ProgressRemoteCa
 import com.flashcardsopensourceapp.data.local.database.review.ReviewCardSelectionDao
 import com.flashcardsopensourceapp.data.local.database.review.ReviewCountDao
 import com.flashcardsopensourceapp.data.local.database.review.ReviewLogDao
+import com.flashcardsopensourceapp.data.local.database.review.ReviewModeDao
 import com.flashcardsopensourceapp.data.local.database.review.ReviewQueueDao
 import com.flashcardsopensourceapp.data.local.database.sync.OutboxDao
 import com.flashcardsopensourceapp.data.local.database.sync.SyncStateDao
@@ -60,6 +64,9 @@ private const val appDatabaseName: String = "flashcards-android.db"
         TagEntity::class,
         CardTagEntity::class,
         ReviewLogEntity::class,
+        ReviewModeSyncStateEntity::class,
+        ReviewDeferralEntity::class,
+        PracticeAnswerEntity::class,
         OutboxEntryEntity::class,
         SyncStateEntity::class,
         CardAdditionGuideRefreshEntity::class,
@@ -72,7 +79,7 @@ private const val appDatabaseName: String = "flashcards-android.db"
         ProgressReviewHistoryStateEntity::class,
         ProgressLocalCacheStateEntity::class
     ],
-    version = 34,
+    version = 35,
     exportSchema = false
 )
 @TypeConverters(DatabaseTypeConverters::class)
@@ -90,6 +97,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun progressCardDao(): ProgressCardDao
     abstract fun tagDao(): TagDao
     abstract fun reviewLogDao(): ReviewLogDao
+    abstract fun reviewModeDao(): ReviewModeDao
     abstract fun outboxDao(): OutboxDao
     abstract fun syncStateDao(): SyncStateDao
     abstract fun progressRemoteCacheDao(): ProgressRemoteCacheDao

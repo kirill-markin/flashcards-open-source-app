@@ -28,7 +28,7 @@ class AppDatabaseMigration31To32Test {
     fun freshInstallCreatesNullableInsights() {
         withDatabase { database ->
             val sqliteDatabase = database.openHelper.writableDatabase
-            assertEquals(34, sqliteDatabase.version)
+            assertEquals(35, sqliteDatabase.version)
             sqliteDatabase.query("PRAGMA table_info(progress_summary_cache)").use { cursor ->
                 val nameIndex = cursor.getColumnIndexOrThrow("name")
                 val columns = buildList {
@@ -52,6 +52,7 @@ class AppDatabaseMigration31To32Test {
             sqliteDatabase.execSQL("ALTER TABLE cards DROP COLUMN status")
             sqliteDatabase.execSQL("ALTER TABLE cards DROP COLUMN lastSyncedOperationId")
             sqliteDatabase.execSQL("DROP TABLE card_addition_guide_refresh")
+            dropReviewModeTablesForMigration(sqliteDatabase)
             sqliteDatabase.execSQL(
                 """
                 INSERT INTO progress_summary_cache (
@@ -71,7 +72,7 @@ class AppDatabaseMigration31To32Test {
         // Room opens and validates the complete migrated schema, not just the added column.
         withDatabase { database ->
             val sqliteDatabase = database.openHelper.writableDatabase
-            assertEquals(34, sqliteDatabase.version)
+            assertEquals(35, sqliteDatabase.version)
             sqliteDatabase.query(
                 "SELECT currentStreakDays, longestStreakDays, updatedAtMillis, insightsJson " +
                     "FROM progress_summary_cache WHERE scopeKey = 'scope-1'"
