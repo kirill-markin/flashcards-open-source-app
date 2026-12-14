@@ -1093,4 +1093,13 @@
 "settings.firstReviewOnboarding.note" = "Slå av for å se veiledningen igjen når du repeterer et kort.";
 "settings.firstCardAdditionOnboarding.title" = "Veiledningen for å lage det første kortet er fullført";
 "settings.firstCardAdditionOnboarding.note" = "Slå av for å se veiledningen igjen når ingen kort er klare for repetisjon.";
+"settings.later.title" = "Senere";
+"settings.later.enabled" = "Vis Senere-knappen";
+"settings.later.review" = "Repeter";
+"settings.practice.title" = "Øv";
+"settings.reviewDuration.section" = "Tidsintervaller";
+"settings.reviewDuration.hours" = "%@ (timer)";
+"settings.reviewDuration.minutes" = "%@ (minutter)";
+"settings.reviewDuration.invalid" = "Angi en verdi over null som tilsvarer et helt antall sekunder.";
+"settings.reviewDuration.tooLong" = "Angi en kortere varighet.";
 "settings.subscription.allowanceReset" = "Kvoten din for KI-meldinger nullstilles den første dagen i hver måned kl. 00.00 UTC.";

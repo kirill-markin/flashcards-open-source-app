@@ -1121,4 +1121,13 @@
 "settings.firstReviewOnboarding.note" = "Deaktivieren, um die Anleitung beim Wiederholen einer Karte erneut zu sehen.";
 "settings.firstCardAdditionOnboarding.title" = "Anleitung zum Erstellen der ersten Karte abgeschlossen";
 "settings.firstCardAdditionOnboarding.note" = "Deaktivieren, um die Anleitung erneut zu sehen, wenn keine Karten zur Wiederholung anstehen.";
+"settings.later.title" = "Später";
+"settings.later.enabled" = "Taste „Später“ anzeigen";
+"settings.later.review" = "Wiederholen";
+"settings.practice.title" = "Üben";
+"settings.reviewDuration.section" = "Zeitabstände";
+"settings.reviewDuration.hours" = "%@ (Stunden)";
+"settings.reviewDuration.minutes" = "%@ (Minuten)";
+"settings.reviewDuration.invalid" = "Gib einen Wert größer als null ein, der eine ganze Anzahl von Sekunden ergibt.";
+"settings.reviewDuration.tooLong" = "Gib eine kürzere Dauer ein.";
 "settings.subscription.allowanceReset" = "Dein Kontingent für KI-Nachrichten wird am ersten Tag jedes Monats um 00:00 Uhr UTC zurückgesetzt.";

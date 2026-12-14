@@ -265,7 +265,7 @@ func progressLeaderboardSectionTitle() -> String {
 func progressLeaderboardInfoMessage(snapshotGeneratedAt: String?, now: Date) -> String {
     let baseMessage = String(
         localized: "progress.screen.leaderboard.info.message",
-        defaultValue: "Hard, Good, and Easy reviews count toward your rank. Again does not.",
+        defaultValue: "Hard, Good, and Easy reviews count toward your rank. Again does not. Practice earns no points.",
         table: "Foundation",
         comment: "Progress leaderboard info explanation of which review ratings count"
     )
@@ -299,7 +299,7 @@ func progressStreakLeaderboardSectionTitle() -> String {
 func progressStreakLeaderboardInfoMessage(snapshotGeneratedAt: String?, now: Date) -> String {
     let localizedFormat = String(
         localized: "progress.screen.streak_leaderboard.info.message",
-        defaultValue: "Current streak days determine your rank. A streak day is any local day with at least one card review rated %1$@, %2$@, %3$@, or %4$@.",
+        defaultValue: "Your current streak determines your rank. Each local day counts once if you rate a card %1$@, %2$@, %3$@, or %4$@ in Review or Practice.",
         table: "Foundation",
         comment: "Progress streak leaderboard info explanation of ranking metric"
     )

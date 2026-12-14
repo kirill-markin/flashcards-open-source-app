@@ -1093,4 +1093,13 @@
 "settings.firstReviewOnboarding.note" = "خاموش کنید تا هنگام مرور کارت، راهنما دوباره نمایش داده شود.";
 "settings.firstCardAdditionOnboarding.title" = "راهنمای ساخت اولین کارت تکمیل شد";
 "settings.firstCardAdditionOnboarding.note" = "این گزینه را خاموش کنید تا وقتی کارتی برای مرور نیست، راهنما را دوباره ببینید.";
+"settings.later.title" = "بعداً";
+"settings.later.enabled" = "نمایش دکمهٔ «بعداً»";
+"settings.later.review" = "مرور";
+"settings.practice.title" = "تمرین";
+"settings.reviewDuration.section" = "فاصله‌های زمانی";
+"settings.reviewDuration.hours" = "%@ (ساعت)";
+"settings.reviewDuration.minutes" = "%@ (دقیقه)";
+"settings.reviewDuration.invalid" = "مقداری بیشتر از صفر وارد کنید که معادل تعداد صحیحی ثانیه باشد.";
+"settings.reviewDuration.tooLong" = "مدت کوتاه‌تری وارد کنید.";
 "settings.subscription.allowanceReset" = "سهمیهٔ پیام‌های هوش مصنوعی شما در روز اول هر ماه، ساعت ۰۰:۰۰ به وقت UTC، از نو برقرار می‌شود.";

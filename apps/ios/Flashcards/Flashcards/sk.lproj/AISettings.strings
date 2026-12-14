@@ -1093,4 +1093,13 @@
 "settings.firstReviewOnboarding.note" = "Vypnite, ak chcete pri opakovaní karty znova zobraziť sprievodcu.";
 "settings.firstCardAdditionOnboarding.title" = "Sprievodca vytvorením prvej kartičky dokončený";
 "settings.firstCardAdditionOnboarding.note" = "Vypnite, ak chcete sprievodcu znova zobraziť, keď nie sú žiadne kartičky na opakovanie.";
+"settings.later.title" = "Neskôr";
+"settings.later.enabled" = "Zobraziť tlačidlo Neskôr";
+"settings.later.review" = "Opakovanie";
+"settings.practice.title" = "Precvičovanie";
+"settings.reviewDuration.section" = "Intervaly";
+"settings.reviewDuration.hours" = "%@ (hodiny)";
+"settings.reviewDuration.minutes" = "%@ (minúty)";
+"settings.reviewDuration.invalid" = "Zadajte hodnotu väčšiu ako nula, ktorá zodpovedá celému počtu sekúnd.";
+"settings.reviewDuration.tooLong" = "Zadajte kratší interval.";
 "settings.subscription.allowanceReset" = "Váš limit správ s AI sa obnovuje v prvý deň každého mesiaca o 00:00 UTC.";

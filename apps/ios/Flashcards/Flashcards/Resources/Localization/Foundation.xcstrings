@@ -53085,349 +53085,349 @@
         "en-AU" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hard, Good, and Easy reviews count toward your rank. Again does not."
+            "value" : "Hard, Good, and Easy reviews count toward your rank. Again does not. Practice earns no points."
           }
         },
         "en-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hard, Good, and Easy reviews count toward your rank. Again does not."
+            "value" : "Hard, Good, and Easy reviews count toward your rank. Again does not. Practice earns no points."
           }
         },
         "en-GB" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hard, Good, and Easy reviews count toward your rank. Again does not."
+            "value" : "Hard, Good, and Easy reviews count toward your rank. Again does not. Practice earns no points."
           }
         },
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les révisions notées « Difficile », « Correct » et « Facile » comptent pour votre classement. « À revoir » ne compte pas."
+            "value" : "En révision, « Difficile », « Correct » et « Facile » comptent pour le classement. « À revoir » et le mode « S’entraîner » ne donnent aucun point."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "評為「困難」、「良好」或「簡單」的複習會計入排名；「重來」不計入。"
+            "value" : "複習時，「困難」、「良好」和「簡單」會計入排名。選擇「重來」或使用練習模式都不會得分。"
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "As revisões classificadas como «Difícil», «Bom» e «Fácil» contam para a classificação. «De novo» não conta."
+            "value" : "Na revisão, as avaliações «Difícil», «Bom» e «Fácil» contam para a classificação. «De novo» e o modo Prática não dão pontos."
           }
         },
         "ms" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Penilaian Sukar, Baik dan Mudah dikira untuk kedudukan anda. Penilaian Ulang tidak dikira."
+            "value" : "Dalam mod Ulang, penilaian Sukar, Baik dan Mudah dikira untuk kedudukan anda. Penilaian “Ulang” dan mod Latihan tidak memberikan mata."
           }
         },
         "or" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ସ୍ଥାନ ନିର୍ଦ୍ଧାରଣ ପାଇଁ ‘କଠିନ’, ‘ଭଲ’ ଓ ‘ସହଜ’ ମୂଲ୍ୟାୟନ ଗଣାଯାଏ। ‘ପୁଣି’ ଗଣାଯାଏ ନାହିଁ।"
+            "value" : "ପୁନରାବୃତ୍ତିରେ ‘କଠିନ’, ‘ଭଲ’ ଓ ‘ସହଜ’ ମୂଲ୍ୟାୟନ ଆପଣଙ୍କ ସ୍ଥାନ ପାଇଁ ଗଣାଯାଏ। ‘ପୁଣି’ ମୂଲ୍ୟାୟନ କିମ୍ବା ଅଭ୍ୟାସ ପାଇଁ ପଏଣ୍ଟ ମିଳେ ନାହିଁ।"
           }
         },
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تُحتسب مراجعات صعب وجيد وسهل في ترتيبك، أما مرة أخرى فلا تُحتسب."
+            "value" : "تُحتسب تقييمات «صعب» و«جيد» و«سهل» في ترتيبك عند المراجعة. لا يمنحك تقييم «مرة أخرى» أو وضع التدريب أي نقاط."
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "مشکل، اچھا اور آسان کی درجہ بندی والی دہرائیاں آپ کے رتبے میں شمار ہوتی ہیں۔ دوبارہ شمار نہیں ہوتا۔"
+            "value" : "دہرائی میں مشکل، اچھا اور آسان کی درجہ بندیاں آپ کے رتبے میں شمار ہوتی ہیں۔ ”دوبارہ“ یا مشق پر کوئی پوائنٹ نہیں ملتا۔"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Các lượt ôn tập được đánh giá Khó, Tốt và Dễ được tính vào thứ hạng. Lại không được tính."
+            "value" : "Ở chế độ Ôn, các mức Khó, Tốt và Dễ được tính vào thứ hạng. Mức Lại và chế độ Luyện không được tính điểm."
           }
         },
         "zu" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ukubukeza okukalwe ngokuthi Kunzima, Kuhle, noma Kulula kubalwa ezingeni lakho. Futhi akubalwa."
+            "value" : "Ekubukezeni, izilinganiso ezithi Kunzima, Kuhle noKulula zithinta izinga lakho. Awutholi amaphuzu ngokukhetha uFuthi noma ngokuzijwayeza."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "การทบทวนที่ให้คะแนน ยาก ดี และ ง่าย จะนับรวมในอันดับ ส่วน อีกครั้ง จะไม่นับ"
+            "value" : "ในโหมดทบทวน คะแนนยาก ดี และง่ายมีผลต่ออันดับ ส่วนคะแนนอีกครั้งและโหมดฝึกจะไม่ได้แต้ม"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zor, İyi ve Kolay yanıtları sıralamanıza sayılır. Tekrar sayılmaz."
+            "value" : "Tekrar modunda Zor, İyi ve Kolay değerlendirmeleri sıralamanızı etkiler. “Tekrar” değerlendirmesi ve Alıştırma modu puan kazandırmaz."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Оцінки «Важко», «Добре» та «Легко» враховуються в рейтингу. «Ще раз» не враховується."
+            "value" : "У рейтингу враховуються оцінки «Важко», «Добре» та «Легко» під час повторення. За «Ще раз» і за практику бали не нараховуються."
           }
         },
         "sw" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Marudio ya Ngumu, Nzuri na Rahisi huhesabiwa kwenye nafasi yako. Tena haihesabiwi."
+            "value" : "Katika Marudio, Ngumu, Nzuri na Rahisi huathiri nafasi yako. Hupati pointi kwa kuchagua Tena au kwa kufanya Mazoezi."
           }
         },
         "ta" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "கடினம், நன்று, எளிது என மதிப்பிட்ட மீள்பயிற்சிகள் உங்கள் தரநிலையில் கணக்கிடப்படும். மீண்டும் என்பது கணக்கிடப்படாது."
+            "value" : "மீள்பயிற்சியில் கடினம், நன்று, எளிது ஆகிய மதிப்பீடுகள் தரவரிசையில் கணக்கிடப்படும். “மீண்டும்” மதிப்பீட்டுக்கும் பயிற்சி முறைக்கும் புள்ளிகள் கிடையாது."
           }
         },
         "te" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "కష్టం, బాగుంది, సులభం అని రేట్ చేసిన పునశ్చరణలు మీ ర్యాంక్‌లో లెక్కించబడతాయి. మళ్లీ అనేది లెక్కించబడదు."
+            "value" : "పునశ్చరణలో కష్టం, బాగుంది, సులభం రేటింగ్‌లు మీ ర్యాంక్‌కు లెక్కలోకి వస్తాయి. “మళ్లీ” రేటింగ్‌కు లేదా సాధనకు పాయింట్లు రావు."
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Do poradia sa započítavajú hodnotenia Ťažké, Dobré a Ľahké. Znova sa nezapočítava."
+            "value" : "Pri opakovaní sa do poradia počítajú hodnotenia Ťažké, Dobré a Ľahké. Za hodnotenie Znova ani za precvičovanie nezískate body."
           }
         },
         "sl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Za uvrstitev štejejo ocene Težko, Dobro in Lahko. Znova ne šteje."
+            "value" : "Pri ponavljanju za uvrstitev štejejo ocene Težko, Dobro in Lahko. Ocena Znova in način Vaja ne prinašata točk."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bedömningarna Svårt, Bra och Lätt räknas för din placering. Igen räknas inte."
+            "value" : "Vid repetition räknas Svårt, Bra och Lätt in i din placering. Varken Igen eller övning ger poäng."
           }
         },
         "pa" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ਔਖਾ, ਚੰਗਾ ਅਤੇ ਆਸਾਨ ਰੇਟਿੰਗਾਂ ਵਾਲੀਆਂ ਦੁਹਰਾਈਆਂ ਤੁਹਾਡੇ ਦਰਜੇ ਵਿੱਚ ਗਿਣੀਆਂ ਜਾਂਦੀਆਂ ਹਨ। ਦੁਬਾਰਾ ਵਾਲੀਆਂ ਨਹੀਂ।"
+            "value" : "ਦੁਹਰਾਈ ਵਿੱਚ ਔਖਾ, ਚੰਗਾ ਅਤੇ ਆਸਾਨ ਰੇਟਿੰਗਾਂ ਤੁਹਾਡੇ ਦਰਜੇ ਲਈ ਗਿਣੀਆਂ ਜਾਂਦੀਆਂ ਹਨ। “ਦੁਬਾਰਾ” ਜਾਂ ਅਭਿਆਸ ਲਈ ਅੰਕ ਨਹੀਂ ਮਿਲਦੇ।"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Powtórki z oceną Trudne, Dobrze i Łatwe liczą się do rankingu. Jeszcze raz się nie liczy."
+            "value" : "W powtórkach do rankingu liczą się oceny Trudne, Dobrze i Łatwe. Za „Jeszcze raz” i ćwiczenia nie ma punktów."
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Recapitulările evaluate Greu, Bine și Ușor contribuie la poziția ta. Din nou nu contribuie."
+            "value" : "La recapitulare, evaluările Greu, Bine și Ușor contează pentru clasament. „Din nou” și modul Exersare nu aduc puncte."
           }
         },
         "mr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "कठीण, चांगले आणि सोपे या रेटिंगच्या उजळण्या तुमच्या क्रमांकासाठी मोजल्या जातात. पुन्हा हे रेटिंग मोजले जात नाही."
+            "value" : "उजळणीत कठीण, चांगले आणि सोपे ही रेटिंग तुमच्या क्रमांकासाठी मोजली जातात. “पुन्हा” किंवा सरावासाठी गुण मिळत नाहीत."
           }
         },
         "nb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Repetisjoner vurdert som Vanskelig, Bra og Lett teller med i plasseringen din. Igjen teller ikke."
+            "value" : "Når du repeterer, teller Vanskelig, Bra og Lett med i plasseringen din. Verken «Igjen» eller øving gir poeng."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Herhalingen met Moeilijk, Goed en Makkelijk tellen mee voor je positie. Opnieuw telt niet mee."
+            "value" : "Bij het herhalen tellen Moeilijk, Goed en Makkelijk mee voor je positie. Voor ‘Opnieuw’ en ‘Oefenen’ krijg je geen punten."
           }
         },
         "lt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Įvertinimai „Sunku“, „Gerai“ ir „Lengva“ prisideda prie jūsų vietos. „Dar kartą“ neįskaičiuojamas."
+            "value" : "Kartojant įvertinimai „Sunku“, „Gerai“ ir „Lengva“ lemia jūsų vietą. Už „Dar kartą“ ir praktiką taškų negaunate."
           }
         },
         "lv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vērtējumi “Grūti”, “Labi” un “Viegli” ietekmē jūsu vietu. “Vēlreiz” netiek ieskaitīts."
+            "value" : "Atkārtojot vērtējumi “Grūti”, “Labi” un “Viegli” ietekmē jūsu vietu. Par “Vēlreiz” un treniņu punktus nepiešķir."
           }
         },
         "ml" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "പ്രയാസം, നന്നായി, എളുപ്പം എന്നീ റേറ്റിംഗുകൾ നിങ്ങളുടെ സ്ഥാനത്തിൽ കണക്കാക്കും. വീണ്ടും എന്നത് കണക്കാക്കില്ല."
+            "value" : "ആവർത്തനത്തിലെ പ്രയാസം, നന്നായി, എളുപ്പം എന്നീ റേറ്റിങ്ങുകൾ റാങ്കിൽ കണക്കാക്കും. വീണ്ടും എന്ന റേറ്റിങ്ങിനും പരിശീലനത്തിനും പോയിന്റ് ലഭിക്കില്ല."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "I ripassi Difficile, Bene e Facile contano per la classifica. Di nuovo non conta."
+            "value" : "Nel ripasso, le valutazioni Difficile, Bene e Facile contano per la classifica. «Di nuovo» e la modalità Esercizio non danno punti."
           }
         },
         "kn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ಕಷ್ಟ, ಚೆನ್ನಾಗಿದೆ ಮತ್ತು ಸುಲಭ ಎಂದು ಮೌಲ್ಯಮಾಪನ ಮಾಡಿದ ಪುನರಾವರ್ತನೆಗಳು ಶ್ರೇಯಾಂಕಕ್ಕೆ ಸೇರುತ್ತವೆ. ಮತ್ತೆ ಎನ್ನುವುದು ಸೇರುವುದಿಲ್ಲ."
+            "value" : "ಪುನರಾವರ್ತನೆಯಲ್ಲಿ ಕಷ್ಟ, ಚೆನ್ನಾಗಿದೆ ಮತ್ತು ಸುಲಭ ರೇಟಿಂಗ್‌ಗಳು ಶ್ರೇಯಾಂಕಕ್ಕೆ ಸೇರುತ್ತವೆ. ಮತ್ತೆ ರೇಟಿಂಗ್‌ಗೆ ಅಥವಾ ಅಭ್ಯಾಸಕ್ಕೆ ಅಂಕಗಳು ಸಿಗುವುದಿಲ್ಲ."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "어려움, 알맞음, 쉬움으로 평가한 복습은 순위에 반영됩니다. 다시는 반영되지 않습니다."
+            "value" : "복습에서 ‘어려움’, ‘알맞음’, ‘쉬움’은 순위에 반영됩니다. ‘다시’와 연습에는 점수가 없습니다."
           }
         },
         "hu" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A Nehéz, Jó és Könnyű értékelésű ismétlések számítanak a helyezésbe. Az Újra nem."
+            "value" : "Ismétléskor a Nehéz, Jó és Könnyű értékelés számít a helyezésedbe. Az Újra értékelésért és a gyakorlásért nem jár pont."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pengulangan Sulit, Baik, dan Mudah dihitung dalam peringkat. Ulangi tidak dihitung."
+            "value" : "Dalam mode Pengulangan, nilai Sulit, Baik, dan Mudah memengaruhi peringkat Anda. Nilai Ulangi dan mode Latihan tidak memberi poin."
           }
         },
         "is" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Upprifjanir metnar Erfitt, Gott og Auðvelt telja til stiga. Aftur telur ekki."
+            "value" : "Í upprifjun telja einkunnirnar Erfitt, Gott og Auðvelt til stiga. Hvorki Aftur né Æfing gefa stig."
           }
         },
         "gu" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "મુશ્કેલ, સારું અને સરળ રેટિંગવાળાં પુનરાવર્તનો તમારા ક્રમમાં ગણાય છે. ફરી ગણાતું નથી."
+            "value" : "પુનરાવર્તનમાં મુશ્કેલ, સારું અને સરળ રેટિંગ તમારા ક્રમમાં ગણાય છે. ફરી રેટિંગ કે અભ્યાસ મોડમાં કોઈ પૉઇન્ટ મળતા નથી."
           }
         },
         "he" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "חזרות בדירוג קשה, טוב וקל נחשבות לדירוג שלך. שוב אינו נחשב."
+            "value" : "בחזרה, הדירוגים ״קשה״, ״טוב״ ו״קל״ משפיעים על המיקום שלך. אין נקודות על ״שוב״ או על תרגול."
           }
         },
         "hr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ponavljanja s ocjenom Teško, Dobro i Lako računaju se za vaš plasman. Ponovno se ne računa."
+            "value" : "Pri ponavljanju za plasman se računaju ocjene Teško, Dobro i Lako. Ocjena Ponovno i način Vježbanje ne donose bodove."
           }
         },
         "et" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hinnangud „Raske”, „Hea” ja „Lihtne” lähevad edetabelis arvesse. „Uuesti” ei lähe."
+            "value" : "Kordamisel lähevad edetabelis arvesse hinnangud „Raske“, „Hea“ ja „Lihtne“. Hinnang „Uuesti“ ja harjutamine punkte ei anna."
           }
         },
         "fa" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "مرورهای «سخت»، «خوب» و «آسان» در رتبهٔ شما حساب می‌شوند. «دوباره» حساب نمی‌شود."
+            "value" : "در مرور، ارزیابی‌های «سخت»، «خوب» و «آسان» در رتبهٔ شما حساب می‌شوند. «دوباره» و حالت تمرین امتیازی ندارند."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Arviot Vaikea, Hyvä ja Helppo lasketaan sijoitukseesi. Uudelleen-arviota ei lasketa."
+            "value" : "Kerratessa arviot Vaikea, Hyvä ja Helppo vaikuttavat sijoitukseesi. Uudelleen-arviosta tai harjoittelusta ei saa pisteitä."
           }
         },
         "bg" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Преговорите с оценка „Трудно“, „Добре“ и „Лесно“ се зачитат за класирането. „Отново“ не се зачита."
+            "value" : "В класирането се зачитат оценки „Трудно“, „Добре“ и „Лесно“ при преговор. „Отново“ и режим „Упражнение“ не носят точки."
           }
         },
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "কঠিন, ভালো ও সহজ দিয়ে মূল্যায়ন করা পুনরালোচনা আপনার অবস্থান নির্ধারণে গণনা করা হয়। আবার গণনা করা হয় না।"
+            "value" : "পুনরালোচনায় ‘কঠিন’, ‘ভালো’ ও ‘সহজ’ রেটিং আপনার অবস্থান নির্ধারণে গণ্য হয়। ‘আবার’ রেটিং বা অনুশীলনে কোনো পয়েন্ট মেলে না।"
           }
         },
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Els repassos valorats amb Difícil, Bé i Fàcil compten per a la classificació. Un altre cop no compta."
+            "value" : "Els repassos valorats amb Difícil, Bé i Fàcil compten per a la classificació. Ni «Un altre cop» ni el mode Pràctica donen punts."
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Opakování s hodnocením Těžké, Dobré a Snadné se započítávají do umístění. Znovu se nezapočítává."
+            "value" : "Do pořadí se počítají opakování s hodnocením Těžké, Dobré a Snadné. Za hodnocení Znovu ani za procvičování body nezískáte."
           }
         },
         "da" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Repetitioner bedømt som Svært, Godt og Let tæller med i din placering. Igen tæller ikke med."
+            "value" : "Bedømmelserne Svært, Godt og Let under Repetition tæller med i din placering. Hverken Igen eller Øvelse giver point."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Οι επαναλήψεις με βαθμό Δύσκολο, Καλό και Εύκολο μετράνε στη θέση σας. Ο βαθμός Ξανά δεν μετράει."
+            "value" : "Στην Επανάληψη, οι βαθμοί Δύσκολο, Καλό και Εύκολο μετρούν για την κατάταξή σας. Ο βαθμός Ξανά και η Εξάσκηση δεν δίνουν πόντους."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Schwer, Gut und Leicht zählen für deinen Rang. Nochmal zählt nicht."
+            "value" : "Beim Wiederholen zählen Schwer, Gut und Leicht für deinen Rang. Für „Nochmal“ und fürs Üben gibt es keine Punkte."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hard, Good, and Easy reviews count toward your rank. Again does not."
+            "value" : "Hard, Good, and Easy reviews count toward your rank. Again does not. Practice earns no points."
           }
         },
         "es-ES" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Los repasos Difícil, Bien y Fácil cuentan para tu posición. De nuevo no cuenta."
+            "value" : "Al repasar, las valoraciones Difícil, Bien y Fácil cuentan para tu posición. «De nuevo» y el modo Practicar no dan puntos."
           }
         },
         "es-MX" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Los repasos Difícil, Bien y Fácil cuentan para tu posición. De nuevo no cuenta."
+            "value" : "Al repasar, las valoraciones Difícil, Bien y Fácil cuentan para tu posición. «De nuevo» y el modo Practicar no dan puntos."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les révisions notées « Difficile », « Correct » et « Facile » comptent pour votre classement. « À revoir » ne compte pas."
+            "value" : "En révision, « Difficile », « Correct » et « Facile » comptent pour le classement. « À revoir » et le mode « S’entraîner » ne donnent aucun point."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "कठिन, अच्छा और आसान समीक्षाएँ आपकी रैंक में गिनी जाती हैं। फिर से नहीं गिना जाता।"
+            "value" : "पुनरावलोकन में कठिन, अच्छा और आसान रेटिंग आपकी रैंक में गिनी जाती हैं। “फिर से” रेटिंग या अभ्यास मोड में अंक नहीं मिलते।"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「難しい」「良い」「簡単」はランクに加算されます。「もう一度」は加算されません。"
+            "value" : "復習の「難しい」「良い」「簡単」がランクに反映されます。「もう一度」と練習にはポイントが付きません。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Revisões avaliadas como Difícil, Bom e Fácil contam para a sua posição. De novo não conta."
+            "value" : "Ao revisar, as avaliações Difícil, Bom e Fácil contam para sua posição. “De novo” e o modo Praticar não dão pontos."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "«Трудно», «Хорошо» и «Легко» учитываются в рейтинге. «Снова» не учитывается."
+            "value" : "В рейтинге учитываются «Трудно», «Хорошо» и «Легко». «Снова» и режим «Практика» баллов не дают."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“困难”“良好”“简单”计入排名，“重来”不计入。"
+            "value" : "复习时，“困难”“良好”和“简单”计入排名。选择“重来”或使用练习模式均不得分。"
           }
         }
       }
@@ -70450,349 +70450,349 @@
         "en-AU" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Current streak days determine your rank. A streak day is any local day with at least one card review rated %1$@, %2$@, %3$@, or %4$@."
+            "value" : "Your current streak determines your rank. Each local day counts once if you rate a card %1$@, %2$@, %3$@, or %4$@ in Review or Practice."
           }
         },
         "en-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Current streak days determine your rank. A streak day is any local day with at least one card review rated %1$@, %2$@, %3$@, or %4$@."
+            "value" : "Your current streak determines your rank. Each local day counts once if you rate a card %1$@, %2$@, %3$@, or %4$@ in Review or Practice."
           }
         },
         "en-GB" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Current streak days determine your rank. A streak day is any local day with at least one card review rated %1$@, %2$@, %3$@, or %4$@."
+            "value" : "Your current streak determines your rank. Each local day counts once if you rate a card %1$@, %2$@, %3$@, or %4$@ in Review or Practice."
           }
         },
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Votre rang est déterminé par le nombre de jours de votre série actuelle. Un jour de série est un jour local avec au moins une révision de carte notée %1$@, %2$@, %3$@ ou %4$@."
+            "value" : "Votre série actuelle détermine votre rang. Chaque jour, en heure locale, compte une seule fois si vous notez une carte « %1$@ », « %2$@ », « %3$@ » ou « %4$@ » en mode « Réviser » ou « S’entraîner »."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你目前的連續天數決定排名。只要在當地日期內至少複習一張卡片並評為「%1$@」、「%2$@」、「%3$@」或「%4$@」，就算一天。"
+            "value" : "目前的連續天數決定排名。在複習或練習中將卡片評為「%1$@」、「%2$@」、「%3$@」或「%4$@」即可計入連續天數，依當地時間每天只計一次。"
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A posição depende do número de dias da sua sequência atual. Conta cada dia, na sua hora local, em que revê pelo menos um cartão e o classifica como «%1$@», «%2$@», «%3$@» ou «%4$@»."
+            "value" : "A sequência atual determina a sua posição. Cada dia, à hora local, conta uma só vez se classificar um cartão como «%1$@», «%2$@», «%3$@» ou «%4$@» em Revisão ou Prática."
           }
         },
         "ms" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bilangan hari berturut-turut semasa menentukan kedudukan anda. Satu hari dikira mengikut waktu tempatan jika anda mengulang kaji sekurang-kurangnya satu kad dan memberikan penilaian %1$@, %2$@, %3$@ atau %4$@."
+            "value" : "Bilangan hari berturut-turut menentukan kedudukan anda. Setiap hari mengikut waktu tempatan dikira sekali jika anda memberi kad penilaian “%1$@”, “%2$@”, “%3$@” atau “%4$@” dalam mod Ulang atau Latihan."
           }
         },
         "or" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ଆପଣଙ୍କ ବର୍ତ୍ତମାନର କ୍ରମାଗତ ଦିନ ସଂଖ୍ୟାରୁ ଲିଡରବୋର୍ଡରେ ଆପଣଙ୍କ ସ୍ଥାନ ନିର୍ଦ୍ଧାରିତ ହୁଏ। ସ୍ଥାନୀୟ ସମୟ ଅନୁସାରେ, ଅତି କମରେ ଗୋଟିଏ କାର୍ଡର ପୁନରାବୃତ୍ତିରେ %1$@, %2$@, %3$@ ବା %4$@ ଦେଲେ ସେହି ଦିନଟି ଗଣାଯାଏ।"
+            "value" : "ବର୍ତ୍ତମାନର କ୍ରମାଗତ ଦିନ ସଂଖ୍ୟା ଆପଣଙ୍କ ସ୍ଥାନ ନିର୍ଦ୍ଧାରଣ କରେ। ପୁନରାବୃତ୍ତି ବା ଅଭ୍ୟାସରେ କାର୍ଡକୁ %1$@, %2$@, %3$@ ବା %4$@ ଦେଲେ ସ୍ଥାନୀୟ ସମୟ ଅନୁସାରେ ସେହି ଦିନଟି ଥରେ ମାତ୍ର ଗଣାଯାଏ।"
           }
         },
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تحدد أيام سلسلتك الحالية ترتيبك. يوم السلسلة هو أي يوم محلي يحتوي على مراجعة بطاقة واحدة على الأقل بتقييم %1$@ أو %2$@ أو %3$@ أو %4$@."
+            "value" : "يحدّد طول سلسلتك الحالية ترتيبك. يُحتسب كل يوم بالتوقيت المحلي مرة واحدة إذا قيّمت بطاقة في المراجعة أو التدريب بـ«%1$@» أو «%2$@» أو «%3$@» أو «%4$@»."
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "موجودہ مسلسل دن آپ کا رتبہ طے کرتے ہیں۔ مسلسل دن وہ مقامی دن ہے جس میں کم از کم ایک کارڈ کی دہرائی کو %1$@، %2$@، %3$@ یا %4$@ دیا گیا ہو۔"
+            "value" : "آپ کی موجودہ مسلسل دنوں کی تعداد آپ کا رتبہ طے کرتی ہے۔ دہرائی یا مشق میں کسی کارڈ کو %1$@، %2$@، %3$@ یا %4$@ دینے پر مقامی وقت کے مطابق وہ دن صرف ایک بار گنا جاتا ہے۔"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Số ngày trong chuỗi hiện tại quyết định thứ hạng của bạn. Một ngày được tính là ngày theo giờ địa phương có ít nhất một lượt ôn thẻ được đánh giá %1$@, %2$@, %3$@ hoặc %4$@."
+            "value" : "Độ dài chuỗi ngày hiện tại quyết định thứ hạng của bạn. Mỗi ngày theo giờ địa phương chỉ được tính một lần khi bạn đánh giá thẻ là %1$@, %2$@, %3$@ hoặc %4$@ ở chế độ Ôn hoặc Luyện."
           }
         },
         "zu" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Izinsuku zochungechunge lwamanje zinquma izinga lakho. Usuku lochungechunge yinoma yiluphi usuku lwasendaweni olunokubukeza ikhadi okungenani okukodwa okukalwe ngokuthi %1$@, %2$@, %3$@, noma %4$@."
+            "value" : "Ubude bochungechunge lwakho lwamanje bunquma izinga lakho. Usuku ngalunye ngokwesikhathi sendawo lubalwa kanye uma ukala ikhadi ngokuthi %1$@, %2$@, %3$@ noma %4$@ kumodi ethi Buyekeza noma Zijwayeze."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "จำนวนวันที่เรียนต่อเนื่องในปัจจุบันกำหนดอันดับของคุณ วันต่อเนื่องคือวันตามเวลาท้องถิ่นที่ทบทวนการ์ดอย่างน้อยหนึ่งใบและให้คะแนน %1$@, %2$@, %3$@ หรือ %4$@"
+            "value" : "จำนวนวันต่อเนื่องในปัจจุบันกำหนดอันดับของคุณ เมื่อให้คะแนนการ์ดเป็น %1$@, %2$@, %3$@ หรือ %4$@ ในโหมดทบทวนหรือฝึก ระบบจะนับเพียงวันละครั้งตามเวลาท้องถิ่น"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mevcut seri günleriniz sıralamanızı belirler. En az bir kartı %1$@, %2$@, %3$@ veya %4$@ olarak değerlendirdiğiniz her yerel gün seriye sayılır."
+            "value" : "Sıralamanızı mevcut serinizin uzunluğu belirler. Tekrar veya Alıştırma modunda bir kartı “%1$@”, “%2$@”, “%3$@” ya da “%4$@” olarak değerlendirdiğiniz her gün yerel saate göre bir kez sayılır."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Місце визначається кількістю днів поточної серії. День серії — це будь-який день за місцевим часом, коли хоча б одну картку оцінено як %1$@, %2$@, %3$@ або %4$@."
+            "value" : "Ваше місце залежить від тривалості поточної серії. Якщо в режимі «Повторення» або «Практика» оцінити картку як «%1$@», «%2$@», «%3$@» або «%4$@», день за місцевим часом зараховується один раз."
           }
         },
         "sw" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Siku za mfululizo wa sasa huamua nafasi yako. Siku ya mfululizo ni siku yoyote ya eneo lako yenye angalau marudio moja ya kadi yaliyokadiriwa %1$@, %2$@, %3$@, au %4$@."
+            "value" : "Urefu wa mfululizo wako wa sasa huamua nafasi yako. Kila siku kwa saa za eneo lako huhesabiwa mara moja ukikadiria kadi kuwa %1$@, %2$@, %3$@ au %4$@ katika Marudio au Mazoezi."
           }
         },
         "ta" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "தற்போதைய தொடர் நாட்கள் உங்கள் தரநிலையை நிர்ணயிக்கின்றன. குறைந்தது ஓர் அட்டைக்காவது %1$@, %2$@, %3$@ அல்லது %4$@ என மதிப்பிட்டு மீள்பயிற்சி செய்த உள்ளூர் நாள் தொடர் நாளாகும்."
+            "value" : "தற்போதைய தொடர் நாட்களின் எண்ணிக்கை உங்கள் தரவரிசையைத் தீர்மானிக்கிறது. மீள்பயிற்சி அல்லது பயிற்சியில் ஓர் அட்டைக்கு %1$@, %2$@, %3$@ அல்லது %4$@ என மதிப்பிட்டால் உள்ளூர் நேரப்படி அந்த நாள் ஒருமுறை மட்டுமே கணக்கிடப்படும்."
           }
         },
         "te" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ప్రస్తుత వరుస రోజుల సంఖ్య మీ ర్యాంక్‌ను నిర్ణయిస్తుంది. కనీసం ఒక కార్డునైనా %1$@, %2$@, %3$@ లేదా %4$@ అని రేట్ చేసి పునశ్చరణ చేసిన స్థానిక రోజు వరుస రోజుగా లెక్కించబడుతుంది."
+            "value" : "ప్రస్తుత వరుస రోజుల సంఖ్య మీ ర్యాంక్‌ను నిర్ణయిస్తుంది. పునశ్చరణ లేదా సాధనలో కార్డుకు %1$@, %2$@, %3$@ లేదా %4$@ రేటింగ్ ఇస్తే స్థానిక సమయం ప్రకారం ఆ రోజు ఒక్కసారే లెక్కలోకి వస్తుంది."
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Poradie určuje počet dní aktuálnej série. Dňom série je každý miestny deň s aspoň jedným opakovaním karty s hodnotením %1$@, %2$@, %3$@ alebo %4$@."
+            "value" : "Vaše poradie určuje dĺžka aktuálnej série. Každý deň podľa miestneho času sa počíta raz, ak v režime Opakovanie alebo Precvičovanie ohodnotíte kartu ako %1$@, %2$@, %3$@ alebo %4$@."
           }
         },
         "sl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uvrstitev določa število dni trenutnega niza. Dan niza je vsak lokalni dan z vsaj eno ponovitvijo kartice, ocenjeno z %1$@, %2$@, %3$@ ali %4$@."
+            "value" : "Vašo uvrstitev določa dolžina trenutnega niza. Vsak dan po lokalnem času šteje enkrat, če v načinu Ponavljanje ali Vaja ocenite kartico z %1$@, %2$@, %3$@ ali %4$@."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Antalet dagar i din aktuella svit avgör din placering. En svitdag är en lokal dag med minst en kortrepetition bedömd som %1$@, %2$@, %3$@ eller %4$@."
+            "value" : "Din nuvarande svit avgör din placering. Varje dag enligt lokal tid räknas en gång om du bedömer ett kort som %1$@, %2$@, %3$@ eller %4$@ i läget Repetera eller Öva."
           }
         },
         "pa" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ਮੌਜੂਦਾ ਲੜੀ ਦੇ ਦਿਨ ਤੁਹਾਡਾ ਦਰਜਾ ਨਿਰਧਾਰਤ ਕਰਦੇ ਹਨ। ਲੜੀ ਦਾ ਦਿਨ ਉਹ ਸਥਾਨਕ ਦਿਨ ਹੈ ਜਿਸ ਵਿੱਚ ਘੱਟੋ-ਘੱਟ ਇੱਕ ਕਾਰਡ ਦੀ ਦੁਹਰਾਈ ਨੂੰ %1$@, %2$@, %3$@ ਜਾਂ %4$@ ਰੇਟ ਕੀਤਾ ਗਿਆ ਹੋਵੇ।"
+            "value" : "ਮੌਜੂਦਾ ਲੜੀ ਦੀ ਲੰਬਾਈ ਤੁਹਾਡਾ ਦਰਜਾ ਤੈਅ ਕਰਦੀ ਹੈ। ਦੁਹਰਾਈ ਜਾਂ ਅਭਿਆਸ ਵਿੱਚ ਕਿਸੇ ਕਾਰਡ ਨੂੰ %1$@, %2$@, %3$@ ਜਾਂ %4$@ ਦੇਣ ’ਤੇ ਸਥਾਨਕ ਸਮੇਂ ਅਨੁਸਾਰ ਉਹ ਦਿਨ ਇੱਕ ਵਾਰ ਹੀ ਗਿਣਿਆ ਜਾਂਦਾ ਹੈ।"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Liczba dni bieżącej serii określa Twoją pozycję. Dzień serii to dzień w lokalnej strefie czasowej z co najmniej jedną powtórką ocenioną jako %1$@, %2$@, %3$@ lub %4$@."
+            "value" : "O pozycji decyduje długość bieżącej serii. Każdy dzień według czasu lokalnego liczy się raz, jeśli w trybie Powtórki lub Ćwiczenia ocenisz fiszkę na %1$@, %2$@, %3$@ lub %4$@."
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zilele seriei actuale determină poziția ta. O zi din serie este orice zi locală cu cel puțin o recapitulare evaluată %1$@, %2$@, %3$@ sau %4$@."
+            "value" : "Seria actuală îți determină poziția. Fiecare zi după ora locală se numără o singură dată dacă evaluezi o fișă cu %1$@, %2$@, %3$@ sau %4$@ în modul Recapitulare sau Exersare."
           }
         },
         "mr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "सध्याच्या सलग दिवसांवर तुमचा क्रमांक ठरतो. ज्या स्थानिक दिवशी किमान एका कार्डच्या उजळणीला %1$@, %2$@, %3$@ किंवा %4$@ रेटिंग दिले जाते, तो दिवस मालिकेत मोजला जातो."
+            "value" : "सध्याच्या सलग दिवसांवर तुमचा क्रमांक ठरतो. उजळणी किंवा सरावात कार्डला %1$@, %2$@, %3$@ किंवा %4$@ रेटिंग दिल्यास स्थानिक वेळेनुसार तो दिवस एकदाच मोजला जातो."
           }
         },
         "nb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Antall dager i den nåværende dagrekken avgjør plasseringen din. En dag telles når du har minst én kortrepetisjon vurdert som %1$@, %2$@, %3$@ eller %4$@ den lokale dagen."
+            "value" : "Lengden på den nåværende dagrekken avgjør plasseringen din. Hver dag etter lokal tid teller én gang hvis du vurderer et kort som %1$@, %2$@, %3$@ eller %4$@ i «Repeter» eller «Øv»."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Het aantal dagen in je huidige dagreeks bepaalt je positie. Een dag telt mee als je die lokale dag minstens één kaart hebt herhaald met de beoordeling %1$@, %2$@, %3$@ of %4$@."
+            "value" : "Je huidige dagreeks bepaalt je positie. Elke dag volgens de lokale tijd telt één keer als je bij Herhalen of Oefenen een kaart beoordeelt met %1$@, %2$@, %3$@ of %4$@."
           }
         },
         "lt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Jūsų vietą lemia dabartinės serijos dienos. Serijos diena – bet kuri vietinė diena, kai bent vieną kortelę įvertinate %1$@, %2$@, %3$@ arba %4$@."
+            "value" : "Jūsų vietą lemia dabartinės serijos trukmė. Kiekviena diena vietos laiku įskaitoma vieną kartą, jei režimu „Kartojimas“ arba „Praktika“ kortelę įvertinate „%1$@“, „%2$@“, „%3$@“ arba „%4$@“."
           }
         },
         "lv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Jūsu vietu nosaka pašreizējās sērijas dienas. Sērijas diena ir jebkura vietējā diena, kad vismaz vienu kartīti novērtējat ar %1$@, %2$@, %3$@ vai %4$@."
+            "value" : "Jūsu vietu nosaka pašreizējās sērijas ilgums. Katra diena pēc vietējā laika tiek ieskaitīta vienreiz, ja režīmā “Atkārtošana” vai “Treniņš” kartīti novērtējat ar “%1$@”, “%2$@”, “%3$@” vai “%4$@”."
           }
         },
         "ml" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "നിലവിലെ തുടർച്ചയിലെ ദിവസങ്ങളാണ് നിങ്ങളുടെ സ്ഥാനം നിർണ്ണയിക്കുന്നത്. കുറഞ്ഞത് ഒരു കാർഡെങ്കിലും %1$@, %2$@, %3$@ അല്ലെങ്കിൽ %4$@ എന്ന് റേറ്റ് ചെയ്ത പ്രാദേശിക ദിവസമാണ് തുടർച്ചാ ദിവസം."
+            "value" : "നിലവിലെ തുടർച്ചയിലെ ദിവസങ്ങളാണ് റാങ്ക് നിർണയിക്കുന്നത്. ആവർത്തനം, പരിശീലനം എന്നീ മോഡുകളിൽ ഏതിലെങ്കിലും ഒരു കാർഡിന് %1$@, %2$@, %3$@ അല്ലെങ്കിൽ %4$@ നൽകിയാൽ പ്രാദേശിക സമയം അനുസരിച്ച് ആ ദിവസം ഒരിക്കൽ മാത്രം കണക്കാക്കും."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "I giorni della serie attuale determinano la tua posizione. Un giorno di serie è un giorno locale con almeno una scheda ripassata e valutata %1$@, %2$@, %3$@ o %4$@."
+            "value" : "La serie attuale determina la tua posizione. Ogni giorno, secondo l’ora locale, conta una sola volta se valuti una scheda con %1$@, %2$@, %3$@ o %4$@ in modalità Ripasso o Esercizio."
           }
         },
         "kn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ಪ್ರಸ್ತುತ ನಿರಂತರ ದಿನಗಳು ನಿಮ್ಮ ಸ್ಥಾನವನ್ನು ನಿರ್ಧರಿಸುತ್ತವೆ. ಸ್ಥಳೀಯ ಸಮಯದ ಒಂದು ದಿನದಲ್ಲಿ ಕನಿಷ್ಠ ಒಂದು ಕಾರ್ಡ್‌ಗೆ %1$@, %2$@, %3$@ ಅಥವಾ %4$@ ಮೌಲ್ಯಮಾಪನ ನೀಡಿದರೆ ಅದು ನಿರಂತರತೆಯ ದಿನವಾಗುತ್ತದೆ."
+            "value" : "ಪ್ರಸ್ತುತ ನಿರಂತರ ದಿನಗಳ ಸಂಖ್ಯೆ ನಿಮ್ಮ ಶ್ರೇಯಾಂಕವನ್ನು ನಿರ್ಧರಿಸುತ್ತದೆ. ಪುನರಾವರ್ತನೆ ಅಥವಾ ಅಭ್ಯಾಸದಲ್ಲಿ ಕಾರ್ಡ್‌ಗೆ %1$@, %2$@, %3$@ ಅಥವಾ %4$@ ರೇಟಿಂಗ್ ನೀಡಿದರೆ ಸ್ಥಳೀಯ ಸಮಯದ ಪ್ರಕಾರ ಆ ದಿನವನ್ನು ಒಮ್ಮೆ ಮಾತ್ರ ಎಣಿಸಲಾಗುತ್ತದೆ."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "현재 연속 학습 일수로 순위가 정해집니다. 현지 날짜 기준으로 카드를 하나 이상 복습하고 %1$@, %2$@, %3$@ 또는 %4$@으로 평가하면 연속 학습일로 인정됩니다."
+            "value" : "현재 연속 학습 일수로 순위가 정해집니다. 복습이나 연습에서 카드를 ‘%1$@’, ‘%2$@’, ‘%3$@’, ‘%4$@’ 중 하나로 평가하면 현지 날짜 기준으로 하루에 한 번만 집계됩니다."
           }
         },
         "hu" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A jelenlegi sorozatod hossza határozza meg a helyezésedet. A sorozatba minden olyan helyi nap beleszámít, amikor legalább egy kártyát %1$@, %2$@, %3$@ vagy %4$@ értékeléssel ismételsz."
+            "value" : "A jelenlegi sorozatod hossza határozza meg a helyezésedet. Helyi idő szerint minden nap egyszer számít, ha Ismétlés vagy Gyakorlás módban %1$@, %2$@, %3$@ vagy %4$@ értékelést adsz egy kártyára."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Peringkat ditentukan oleh jumlah hari rangkaian saat ini. Hari rangkaian adalah hari setempat dengan minimal satu pengulangan kartu bernilai %1$@, %2$@, %3$@, atau %4$@."
+            "value" : "Panjang rangkaian saat ini menentukan peringkat Anda. Setiap hari menurut waktu setempat dihitung sekali jika Anda menilai kartu %1$@, %2$@, %3$@, atau %4$@ dalam mode Pengulangan atau Latihan."
           }
         },
         "is" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dagar í núverandi runu ákvarða sæti þitt. Runudagur er hver staðardagur með að minnsta kosti einni upprifjun sem er metin %1$@, %2$@, %3$@ eða %4$@."
+            "value" : "Lengd núverandi runu ræður sæti þínu. Hver dagur að staðartíma telst einu sinni ef þú metur spjald sem %1$@, %2$@, %3$@ eða %4$@ í Upprifjun eða Æfingu."
           }
         },
         "gu" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "વર્તમાન સતત અભ્યાસના દિવસો તમારો ક્રમ નક્કી કરે છે. સ્થાનિક દિવસમાં ઓછામાં ઓછા એક કાર્ડને %1$@, %2$@, %3$@ અથવા %4$@ રેટિંગ આપ્યું હોય તો તે સતત અભ્યાસનો દિવસ ગણાય છે."
+            "value" : "તમારા સતત અભ્યાસના હાલના દિવસો પરથી ક્રમ નક્કી થાય છે. પુનરાવર્તન કે અભ્યાસ મોડમાં કાર્ડને %1$@, %2$@, %3$@ કે %4$@ રેટિંગ આપો તો સ્થાનિક સમય મુજબ એ દિવસ એક જ વાર ગણાય છે."
           }
         },
         "he" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ימי הרצף הנוכחי קובעים את הדירוג שלך. יום ברצף הוא כל יום לפי השעון המקומי שבו בוצעה לפחות חזרה אחת בדירוג %1$@, %2$@, %3$@ או %4$@."
+            "value" : "אורך הרצף הנוכחי קובע את המיקום שלך. כל יום לפי השעון המקומי נספר פעם אחת אם דירגת כרטיסייה בחזרה או בתרגול כ״%1$@״, ״%2$@״, ״%3$@״ או ״%4$@״."
           }
         },
         "hr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dani trenutačnog niza određuju vaš plasman. Dan niza jest svaki lokalni dan s barem jednim ponavljanjem kartice ocijenjenim kao %1$@, %2$@, %3$@ ili %4$@."
+            "value" : "Duljina trenutačnog niza određuje vaš plasman. Svaki dan po lokalnom vremenu broji se jednom ako u načinu Ponavljanje ili Vježbanje ocijenite karticu s %1$@, %2$@, %3$@ ili %4$@."
           }
         },
         "et" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sinu koha määrab praegune järjestikuste päevade arv. Päev läheb arvesse, kui hindad sel kohalikul kalendripäeval vähemalt ühe kaardi hinnanguga %1$@, %2$@, %3$@ või %4$@."
+            "value" : "Sinu koha määrab praeguse päevade jada pikkus. Iga päev kohaliku aja järgi läheb arvesse üks kord, kui annad režiimis „Korda“ või „Harjuta“ kaardile hinnangu %1$@, %2$@, %3$@ või %4$@."
           }
         },
         "fa" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تعداد روزهای پیاپی فعلی رتبهٔ شما را تعیین می‌کند. هر روز محلی که در آن دست‌کم یک کارت را با %1$@، %2$@، %3$@ یا %4$@ مرور کنید، یک روز پیاپی محسوب می‌شود."
+            "value" : "تعداد روزهای پیاپی فعلی رتبهٔ شما را تعیین می‌کند. اگر در مرور یا تمرین به کارتی «%1$@»، «%2$@»، «%3$@» یا «%4$@» بدهید، آن روز به وقت محلی فقط یک بار حساب می‌شود."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nykyisen päiväputken pituus määrää sijoituksesi. Putkeen lasketaan jokainen paikallinen päivä, jona vähintään yksi kortti saa arvion %1$@, %2$@, %3$@ tai %4$@."
+            "value" : "Nykyisen päiväputken pituus määrää sijoituksesi. Kukin paikallinen päivä lasketaan kerran, jos annat kortille arvion %1$@, %2$@, %3$@ tai %4$@ tilassa Kertaa tai Harjoittele."
           }
         },
         "bg" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Дните в текущата поредица определят мястото ви. За ден от поредицата се брои всеки ден по местно време с поне един преговор на карта с оценка %1$@, %2$@, %3$@ или %4$@."
+            "value" : "Мястото ви зависи от текущата поредица. Всеки ден по местно време се брои веднъж, ако оцените карта с „%1$@“, „%2$@“, „%3$@“ или „%4$@“ в „Преговор“ или „Упражнение“."
           }
         },
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "বর্তমান ধারাবাহিকতার দিনের সংখ্যা আপনার অবস্থান নির্ধারণ করে। স্থানীয় সময় অনুযায়ী কোনো দিনে অন্তত একটি কার্ড %1$@, %2$@, %3$@ বা %4$@ দিয়ে মূল্যায়ন করলে সেই দিনটি ধারাবাহিকতায় গণনা করা হয়।"
+            "value" : "বর্তমান ধারাবাহিকতার দৈর্ঘ্য আপনার অবস্থান নির্ধারণ করে। পুনরালোচনা বা অনুশীলনে কোনো কার্ডে %1$@, %2$@, %3$@ বা %4$@ দিলে স্থানীয় সময় অনুযায়ী সেই দিনটি একবারই গণনা করা হয়।"
           }
         },
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Els dies de la ratxa actual determinen la teva posició. Compta com a dia de ratxa qualsevol dia local amb almenys un repàs d’una targeta valorat amb %1$@, %2$@, %3$@ o %4$@."
+            "value" : "La ratxa actual determina la teva posició. Cada dia local compta una sola vegada si valores una targeta amb %1$@, %2$@, %3$@ o %4$@ a Repàs o Pràctica."
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vaše pořadí určuje počet dní aktuální série. Den série je místní den s alespoň jedním opakováním kartičky hodnoceným %1$@, %2$@, %3$@ nebo %4$@."
+            "value" : "Vaše pořadí určuje délka aktuální série. Každý den podle místního času se počítá jen jednou, pokud v režimu Opakování nebo Procvičování ohodnotíte kartičku jako %1$@, %2$@, %3$@ nebo %4$@."
           }
         },
         "da" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Antallet af dage i din aktuelle læringsserie bestemmer din placering. En seriedag er en lokal dag med mindst én kortrepetition bedømt som %1$@, %2$@, %3$@ eller %4$@."
+            "value" : "Din aktuelle læringsserie afgør din placering. Hver dag efter lokal tid tæller én gang, hvis du bedømmer et kort som %1$@, %2$@, %3$@ eller %4$@ i Repetition eller Øvelse."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Οι ημέρες του τρέχοντος σερί καθορίζουν τη θέση σας. Ημέρα σερί είναι κάθε τοπική ημέρα με τουλάχιστον μία επανάληψη κάρτας με βαθμό %1$@, %2$@, %3$@ ή %4$@."
+            "value" : "Το τρέχον σερί σας καθορίζει τη θέση σας. Κάθε ημέρα σε τοπική ώρα μετρά μία φορά αν βαθμολογήσετε κάρτα με %1$@, %2$@, %3$@ ή %4$@ στην Επανάληψη ή την Εξάσκηση."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deine aktuellen Serientage bestimmen deinen Rang. Ein Serientag ist jeder lokale Tag mit mindestens einer Kartenwiederholung, die mit %1$@, %2$@, %3$@ oder %4$@ bewertet wurde."
+            "value" : "Deine aktuelle Serie bestimmt deinen Rang. Jeder Tag nach Ortszeit zählt einmal, wenn du beim Wiederholen oder Üben eine Karte mit %1$@, %2$@, %3$@ oder %4$@ bewertest."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Current streak days determine your rank. A streak day is any local day with at least one card review rated %1$@, %2$@, %3$@, or %4$@."
+            "value" : "Your current streak determines your rank. Each local day counts once if you rate a card %1$@, %2$@, %3$@, or %4$@ in Review or Practice."
           }
         },
         "es-ES" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tus días de racha actuales determinan tu posición. Un día de racha es cualquier día local con al menos una revisión de tarjeta calificada como %1$@, %2$@, %3$@ o %4$@."
+            "value" : "Tu racha actual determina tu posición. Cada día según la hora local cuenta una sola vez si calificas una tarjeta con %1$@, %2$@, %3$@ o %4$@ en Repasar o Practicar."
           }
         },
         "es-MX" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tus días de racha actuales determinan tu posición. Un día de racha es cualquier día local con al menos una revisión de tarjeta calificada como %1$@, %2$@, %3$@ o %4$@."
+            "value" : "Tu racha actual determina tu posición. Cada día según la hora local cuenta una sola vez si calificas una tarjeta con %1$@, %2$@, %3$@ o %4$@ en Repasar o Practicar."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Votre rang est déterminé par le nombre de jours de votre série actuelle. Un jour de série est un jour local avec au moins une révision de carte notée %1$@, %2$@, %3$@ ou %4$@."
+            "value" : "Votre série actuelle détermine votre rang. Chaque jour, en heure locale, compte une seule fois si vous notez une carte « %1$@ », « %2$@ », « %3$@ » ou « %4$@ » en mode « Réviser » ou « S’entraîner »."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "आपकी मौजूदा स्ट्रीक के दिन आपकी रैंक तय करते हैं। स्ट्रीक दिन कोई भी स्थानीय दिन है जिसमें कम से कम एक कार्ड समीक्षा को %1$@, %2$@, %3$@ या %4$@ रेट किया गया हो।"
+            "value" : "आपकी मौजूदा श्रृंखला की लंबाई से रैंक तय होती है। पुनरावलोकन या अभ्यास में किसी कार्ड को %1$@, %2$@, %3$@ या %4$@ देने पर स्थानीय समय के अनुसार वह दिन एक ही बार गिना जाता है।"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "現在の連続記録日数でランクが決まります。連続記録の1日は、カードレビューが1回以上%1$@、%2$@、%3$@、または%4$@で評価されたローカル日です。"
+            "value" : "現在の連続日数でランクが決まります。復習か練習でカードを「%1$@」「%2$@」「%3$@」「%4$@」のいずれかで評価すると、現地時間で1日につき1回だけカウントされます。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Os dias da sua sequência atual determinam a sua posição. Um dia de sequência é qualquer dia local com pelo menos uma revisão de cartão avaliada como %1$@, %2$@, %3$@ ou %4$@."
+            "value" : "Sua sequência atual determina sua posição. Cada dia no horário local conta uma única vez se você avaliar um cartão como %1$@, %2$@, %3$@ ou %4$@ em Revisar ou Praticar."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ваше место определяется текущим числом дней серии. Днем серии считается любой локальный день, когда хотя бы одно повторение карточки оценено как %1$@, %2$@, %3$@ или %4$@."
+            "value" : "Место зависит от длины текущей серии. Каждый день по местному времени засчитывается один раз за оценку «%1$@», «%2$@», «%3$@» или «%4$@» в режиме «Повторение» или «Практика»."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "当前连续记录天数决定你的排名。连续记录日是指本地日期内至少有一次卡片复习被评为%1$@、%2$@、%3$@或%4$@。"
+            "value" : "当前连续天数决定排名。在复习或练习中将卡片评为“%1$@”“%2$@”“%3$@”或“%4$@”即可计入连续天数，按当地时间每天只计一次。"
           }
         }
       }
@@ -76443,6 +76443,390 @@
             "value" : "今日到期"
           }
         }
+      }
+    },
+    "progress.screen.practice.section_title" : {
+      "comment" : "Title of the private practice history in Progress",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-AU" : {"stringUnit":{"state":"translated","value":"Practice history"}},
+        "en-CA" : {"stringUnit":{"state":"translated","value":"Practice history"}},
+        "en-GB" : {"stringUnit":{"state":"translated","value":"Practice history"}},
+        "fr-CA" : {"stringUnit":{"state":"translated","value":"Historique d’entraînement"}},
+        "zh-Hant" : {"stringUnit":{"state":"translated","value":"練習紀錄"}},
+        "pt-PT" : {"stringUnit":{"state":"translated","value":"Histórico de prática"}},
+        "ms" : {"stringUnit":{"state":"translated","value":"Sejarah latihan"}},
+        "or" : {"stringUnit":{"state":"translated","value":"ଅଭ୍ୟାସ ଇତିହାସ"}},
+        "ar" : {"stringUnit":{"state":"translated","value":"سجلّ التدريب"}},
+        "ur" : {"stringUnit":{"state":"translated","value":"مشق کی سرگزشت"}},
+        "vi" : {"stringUnit":{"state":"translated","value":"Lịch sử luyện tập"}},
+        "zu" : {"stringUnit":{"state":"translated","value":"Umlando wokuzijwayeza"}},
+        "th" : {"stringUnit":{"state":"translated","value":"ประวัติการฝึก"}},
+        "tr" : {"stringUnit":{"state":"translated","value":"Alıştırma geçmişi"}},
+        "uk" : {"stringUnit":{"state":"translated","value":"Історія практики"}},
+        "sw" : {"stringUnit":{"state":"translated","value":"Historia ya mazoezi"}},
+        "ta" : {"stringUnit":{"state":"translated","value":"பயிற்சி வரலாறு"}},
+        "te" : {"stringUnit":{"state":"translated","value":"సాధన చరిత్ర"}},
+        "sk" : {"stringUnit":{"state":"translated","value":"História precvičovania"}},
+        "sl" : {"stringUnit":{"state":"translated","value":"Zgodovina vaj"}},
+        "sv" : {"stringUnit":{"state":"translated","value":"Övningshistorik"}},
+        "pa" : {"stringUnit":{"state":"translated","value":"ਅਭਿਆਸ ਦਾ ਇਤਿਹਾਸ"}},
+        "pl" : {"stringUnit":{"state":"translated","value":"Historia ćwiczeń"}},
+        "ro" : {"stringUnit":{"state":"translated","value":"Istoricul exersării"}},
+        "mr" : {"stringUnit":{"state":"translated","value":"सरावाचा इतिहास"}},
+        "nb" : {"stringUnit":{"state":"translated","value":"Øvingshistorikk"}},
+        "nl" : {"stringUnit":{"state":"translated","value":"Oefengeschiedenis"}},
+        "lt" : {"stringUnit":{"state":"translated","value":"Praktikos istorija"}},
+        "lv" : {"stringUnit":{"state":"translated","value":"Treniņu vēsture"}},
+        "ml" : {"stringUnit":{"state":"translated","value":"പരിശീലന ചരിത്രം"}},
+        "it" : {"stringUnit":{"state":"translated","value":"Cronologia degli esercizi"}},
+        "kn" : {"stringUnit":{"state":"translated","value":"ಅಭ್ಯಾಸದ ಇತಿಹಾಸ"}},
+        "ko" : {"stringUnit":{"state":"translated","value":"연습 기록"}},
+        "hu" : {"stringUnit":{"state":"translated","value":"Gyakorlási előzmények"}},
+        "id" : {"stringUnit":{"state":"translated","value":"Riwayat latihan"}},
+        "is" : {"stringUnit":{"state":"translated","value":"Æfingaferill"}},
+        "gu" : {"stringUnit":{"state":"translated","value":"અભ્યાસનો ઇતિહાસ"}},
+        "he" : {"stringUnit":{"state":"translated","value":"היסטוריית התרגול"}},
+        "hr" : {"stringUnit":{"state":"translated","value":"Povijest vježbanja"}},
+        "et" : {"stringUnit":{"state":"translated","value":"Harjutamise ajalugu"}},
+        "fa" : {"stringUnit":{"state":"translated","value":"سابقهٔ تمرین"}},
+        "fi" : {"stringUnit":{"state":"translated","value":"Harjoitteluhistoria"}},
+        "bg" : {"stringUnit":{"state":"translated","value":"История на упражненията"}},
+        "bn" : {"stringUnit":{"state":"translated","value":"অনুশীলনের ইতিহাস"}},
+        "ca" : {"stringUnit":{"state":"translated","value":"Historial de pràctica"}},
+        "cs" : {"stringUnit":{"state":"translated","value":"Historie procvičování"}},
+        "da" : {"stringUnit":{"state":"translated","value":"Øvelseshistorik"}},
+        "el" : {"stringUnit":{"state":"translated","value":"Ιστορικό εξάσκησης"}},
+        "de" : {"stringUnit":{"state":"translated","value":"Übungsverlauf"}},
+        "en" : {"stringUnit":{"state":"translated","value":"Practice history"}},
+        "es-ES" : {"stringUnit":{"state":"translated","value":"Historial de práctica"}},
+        "es-MX" : {"stringUnit":{"state":"translated","value":"Historial de práctica"}},
+        "fr" : {"stringUnit":{"state":"translated","value":"Historique d’entraînement"}},
+        "hi" : {"stringUnit":{"state":"translated","value":"अभ्यास का इतिहास"}},
+        "ja" : {"stringUnit":{"state":"translated","value":"練習履歴"}},
+        "pt-BR" : {"stringUnit":{"state":"translated","value":"Histórico de prática"}},
+        "ru" : {"stringUnit":{"state":"translated","value":"История практики"}},
+        "zh-Hans" : {"stringUnit":{"state":"translated","value":"练习记录"}}
+      }
+    },
+    "progress.screen.practice.answers" : {
+      "comment" : "Count of all practice answers, including repeated answers on the same card",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-AU" : {"stringUnit":{"state":"translated","value":"Practice answers"}},
+        "en-CA" : {"stringUnit":{"state":"translated","value":"Practice answers"}},
+        "en-GB" : {"stringUnit":{"state":"translated","value":"Practice answers"}},
+        "fr-CA" : {"stringUnit":{"state":"translated","value":"Réponses en entraînement"}},
+        "zh-Hant" : {"stringUnit":{"state":"translated","value":"練習作答次數"}},
+        "pt-PT" : {"stringUnit":{"state":"translated","value":"Respostas em modo de prática"}},
+        "ms" : {"stringUnit":{"state":"translated","value":"Jawapan latihan"}},
+        "or" : {"stringUnit":{"state":"translated","value":"ଅଭ୍ୟାସରେ ଦିଆଯାଇଥିବା ଉତ୍ତର"}},
+        "ar" : {"stringUnit":{"state":"translated","value":"إجابات التدريب"}},
+        "ur" : {"stringUnit":{"state":"translated","value":"مشق میں دیے گئے جواب"}},
+        "vi" : {"stringUnit":{"state":"translated","value":"Lượt trả lời khi luyện"}},
+        "zu" : {"stringUnit":{"state":"translated","value":"Izimpendulo zokuzijwayeza"}},
+        "th" : {"stringUnit":{"state":"translated","value":"จำนวนคำตอบในการฝึก"}},
+        "tr" : {"stringUnit":{"state":"translated","value":"Alıştırma yanıtları"}},
+        "uk" : {"stringUnit":{"state":"translated","value":"Відповіді в режимі «Практика»"}},
+        "sw" : {"stringUnit":{"state":"translated","value":"Majibu ya mazoezi"}},
+        "ta" : {"stringUnit":{"state":"translated","value":"பயிற்சியில் அளித்த பதில்கள்"}},
+        "te" : {"stringUnit":{"state":"translated","value":"సాధనలో ఇచ్చిన సమాధానాలు"}},
+        "sk" : {"stringUnit":{"state":"translated","value":"Odpovede pri precvičovaní"}},
+        "sl" : {"stringUnit":{"state":"translated","value":"Odgovori med vajo"}},
+        "sv" : {"stringUnit":{"state":"translated","value":"Svar under övning"}},
+        "pa" : {"stringUnit":{"state":"translated","value":"ਅਭਿਆਸ ਵਿੱਚ ਦਿੱਤੇ ਜਵਾਬ"}},
+        "pl" : {"stringUnit":{"state":"translated","value":"Odpowiedzi w ćwiczeniach"}},
+        "ro" : {"stringUnit":{"state":"translated","value":"Răspunsuri la exersare"}},
+        "mr" : {"stringUnit":{"state":"translated","value":"सरावात दिलेली उत्तरे"}},
+        "nb" : {"stringUnit":{"state":"translated","value":"Svar under øving"}},
+        "nl" : {"stringUnit":{"state":"translated","value":"Antwoorden bij het oefenen"}},
+        "lt" : {"stringUnit":{"state":"translated","value":"Atsakymai praktikuojantis"}},
+        "lv" : {"stringUnit":{"state":"translated","value":"Treniņos sniegtās atbildes"}},
+        "ml" : {"stringUnit":{"state":"translated","value":"പരിശീലനത്തിലെ ഉത്തരങ്ങൾ"}},
+        "it" : {"stringUnit":{"state":"translated","value":"Risposte negli esercizi"}},
+        "kn" : {"stringUnit":{"state":"translated","value":"ಅಭ್ಯಾಸದಲ್ಲಿ ನೀಡಿದ ಉತ್ತರಗಳು"}},
+        "ko" : {"stringUnit":{"state":"translated","value":"연습 답변 수"}},
+        "hu" : {"stringUnit":{"state":"translated","value":"Válaszok gyakorláskor"}},
+        "id" : {"stringUnit":{"state":"translated","value":"Jawaban latihan"}},
+        "is" : {"stringUnit":{"state":"translated","value":"Svör á æfingum"}},
+        "gu" : {"stringUnit":{"state":"translated","value":"અભ્યાસમાં આપેલા જવાબો"}},
+        "he" : {"stringUnit":{"state":"translated","value":"תשובות בתרגול"}},
+        "hr" : {"stringUnit":{"state":"translated","value":"Odgovori tijekom vježbanja"}},
+        "et" : {"stringUnit":{"state":"translated","value":"Vastused harjutamisel"}},
+        "fa" : {"stringUnit":{"state":"translated","value":"پاسخ‌های تمرین"}},
+        "fi" : {"stringUnit":{"state":"translated","value":"Harjoitusvastaukset"}},
+        "bg" : {"stringUnit":{"state":"translated","value":"Отговори в упражненията"}},
+        "bn" : {"stringUnit":{"state":"translated","value":"অনুশীলনে দেওয়া উত্তর"}},
+        "ca" : {"stringUnit":{"state":"translated","value":"Respostes de pràctica"}},
+        "cs" : {"stringUnit":{"state":"translated","value":"Odpovědi při procvičování"}},
+        "da" : {"stringUnit":{"state":"translated","value":"Svar under øvelse"}},
+        "el" : {"stringUnit":{"state":"translated","value":"Απαντήσεις στην εξάσκηση"}},
+        "de" : {"stringUnit":{"state":"translated","value":"Antworten beim Üben"}},
+        "en" : {"stringUnit":{"state":"translated","value":"Practice answers"}},
+        "es-ES" : {"stringUnit":{"state":"translated","value":"Respuestas de práctica"}},
+        "es-MX" : {"stringUnit":{"state":"translated","value":"Respuestas de práctica"}},
+        "fr" : {"stringUnit":{"state":"translated","value":"Réponses en entraînement"}},
+        "hi" : {"stringUnit":{"state":"translated","value":"अभ्यास में दिए गए जवाब"}},
+        "ja" : {"stringUnit":{"state":"translated","value":"練習での回答数"}},
+        "pt-BR" : {"stringUnit":{"state":"translated","value":"Respostas na prática"}},
+        "ru" : {"stringUnit":{"state":"translated","value":"Ответы в режиме «Практика»"}},
+        "zh-Hans" : {"stringUnit":{"state":"translated","value":"练习答题次数"}}
+      }
+    },
+    "progress.screen.practice.distinct_cards" : {
+      "comment" : "Count of cards answered in Practice, counted once each in the selected period",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-AU" : {"stringUnit":{"state":"translated","value":"Distinct cards"}},
+        "en-CA" : {"stringUnit":{"state":"translated","value":"Distinct cards"}},
+        "en-GB" : {"stringUnit":{"state":"translated","value":"Distinct cards"}},
+        "fr-CA" : {"stringUnit":{"state":"translated","value":"Cartes distinctes"}},
+        "zh-Hant" : {"stringUnit":{"state":"translated","value":"卡片數（不重複）"}},
+        "pt-PT" : {"stringUnit":{"state":"translated","value":"Cartões distintos"}},
+        "ms" : {"stringUnit":{"state":"translated","value":"Kad berbeza"}},
+        "or" : {"stringUnit":{"state":"translated","value":"ଭିନ୍ନ କାର୍ଡ"}},
+        "ar" : {"stringUnit":{"state":"translated","value":"بطاقات دون تكرار"}},
+        "ur" : {"stringUnit":{"state":"translated","value":"الگ الگ کارڈز"}},
+        "vi" : {"stringUnit":{"state":"translated","value":"Số thẻ không trùng lặp"}},
+        "zu" : {"stringUnit":{"state":"translated","value":"Amakhadi ahlukene"}},
+        "th" : {"stringUnit":{"state":"translated","value":"จำนวนการ์ดที่ไม่ซ้ำกัน"}},
+        "tr" : {"stringUnit":{"state":"translated","value":"Farklı kartlar"}},
+        "uk" : {"stringUnit":{"state":"translated","value":"Різні картки"}},
+        "sw" : {"stringUnit":{"state":"translated","value":"Kadi tofauti"}},
+        "ta" : {"stringUnit":{"state":"translated","value":"வெவ்வேறு அட்டைகள்"}},
+        "te" : {"stringUnit":{"state":"translated","value":"వేర్వేరు కార్డులు"}},
+        "sk" : {"stringUnit":{"state":"translated","value":"Rôzne karty"}},
+        "sl" : {"stringUnit":{"state":"translated","value":"Različne kartice"}},
+        "sv" : {"stringUnit":{"state":"translated","value":"Olika kort"}},
+        "pa" : {"stringUnit":{"state":"translated","value":"ਵੱਖੋ-ਵੱਖਰੇ ਕਾਰਡ"}},
+        "pl" : {"stringUnit":{"state":"translated","value":"Różne fiszki"}},
+        "ro" : {"stringUnit":{"state":"translated","value":"Fișe distincte"}},
+        "mr" : {"stringUnit":{"state":"translated","value":"वेगवेगळी कार्डे"}},
+        "nb" : {"stringUnit":{"state":"translated","value":"Ulike kort"}},
+        "nl" : {"stringUnit":{"state":"translated","value":"Verschillende kaarten"}},
+        "lt" : {"stringUnit":{"state":"translated","value":"Skirtingos kortelės"}},
+        "lv" : {"stringUnit":{"state":"translated","value":"Dažādas kartītes"}},
+        "ml" : {"stringUnit":{"state":"translated","value":"വ്യത്യസ്ത കാർഡുകൾ"}},
+        "it" : {"stringUnit":{"state":"translated","value":"Schede distinte"}},
+        "kn" : {"stringUnit":{"state":"translated","value":"ವಿಭಿನ್ನ ಕಾರ್ಡ್‌ಗಳು"}},
+        "ko" : {"stringUnit":{"state":"translated","value":"서로 다른 카드 수"}},
+        "hu" : {"stringUnit":{"state":"translated","value":"Különböző kártyák"}},
+        "id" : {"stringUnit":{"state":"translated","value":"Kartu berbeda"}},
+        "is" : {"stringUnit":{"state":"translated","value":"Mismunandi spjöld"}},
+        "gu" : {"stringUnit":{"state":"translated","value":"અલગ કાર્ડ"}},
+        "he" : {"stringUnit":{"state":"translated","value":"כרטיסיות שונות"}},
+        "hr" : {"stringUnit":{"state":"translated","value":"Različite kartice"}},
+        "et" : {"stringUnit":{"state":"translated","value":"Erinevad kaardid"}},
+        "fa" : {"stringUnit":{"state":"translated","value":"کارت‌های غیرتکراری"}},
+        "fi" : {"stringUnit":{"state":"translated","value":"Eri kortit"}},
+        "bg" : {"stringUnit":{"state":"translated","value":"Различни карти"}},
+        "bn" : {"stringUnit":{"state":"translated","value":"আলাদা কার্ড"}},
+        "ca" : {"stringUnit":{"state":"translated","value":"Targetes diferents"}},
+        "cs" : {"stringUnit":{"state":"translated","value":"Různé kartičky"}},
+        "da" : {"stringUnit":{"state":"translated","value":"Forskellige kort"}},
+        "el" : {"stringUnit":{"state":"translated","value":"Διαφορετικές κάρτες"}},
+        "de" : {"stringUnit":{"state":"translated","value":"Verschiedene Karten"}},
+        "en" : {"stringUnit":{"state":"translated","value":"Distinct cards"}},
+        "es-ES" : {"stringUnit":{"state":"translated","value":"Tarjetas distintas"}},
+        "es-MX" : {"stringUnit":{"state":"translated","value":"Tarjetas distintas"}},
+        "fr" : {"stringUnit":{"state":"translated","value":"Cartes distinctes"}},
+        "hi" : {"stringUnit":{"state":"translated","value":"अलग-अलग कार्ड"}},
+        "ja" : {"stringUnit":{"state":"translated","value":"カード数（重複なし）"}},
+        "pt-BR" : {"stringUnit":{"state":"translated","value":"Cartões distintos"}},
+        "ru" : {"stringUnit":{"state":"translated","value":"Разные карточки"}},
+        "zh-Hans" : {"stringUnit":{"state":"translated","value":"卡片数（去重）"}}
+      }
+    },
+    "progress.screen.practice.by_card" : {
+      "comment" : "Breakdown of practice answers by card",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-AU" : {"stringUnit":{"state":"translated","value":"Answers by card"}},
+        "en-CA" : {"stringUnit":{"state":"translated","value":"Answers by card"}},
+        "en-GB" : {"stringUnit":{"state":"translated","value":"Answers by card"}},
+        "fr-CA" : {"stringUnit":{"state":"translated","value":"Réponses par carte"}},
+        "zh-Hant" : {"stringUnit":{"state":"translated","value":"各卡片的作答次數"}},
+        "pt-PT" : {"stringUnit":{"state":"translated","value":"Respostas por cartão"}},
+        "ms" : {"stringUnit":{"state":"translated","value":"Jawapan mengikut kad"}},
+        "or" : {"stringUnit":{"state":"translated","value":"କାର୍ଡ ଅନୁସାରେ ଉତ୍ତର"}},
+        "ar" : {"stringUnit":{"state":"translated","value":"الإجابات حسب البطاقة"}},
+        "ur" : {"stringUnit":{"state":"translated","value":"ہر کارڈ کے جواب"}},
+        "vi" : {"stringUnit":{"state":"translated","value":"Lượt trả lời theo thẻ"}},
+        "zu" : {"stringUnit":{"state":"translated","value":"Izimpendulo zekhadi ngalinye"}},
+        "th" : {"stringUnit":{"state":"translated","value":"คำตอบแยกตามการ์ด"}},
+        "tr" : {"stringUnit":{"state":"translated","value":"Kart başına yanıtlar"}},
+        "uk" : {"stringUnit":{"state":"translated","value":"Відповіді за картками"}},
+        "sw" : {"stringUnit":{"state":"translated","value":"Majibu kwa kila kadi"}},
+        "ta" : {"stringUnit":{"state":"translated","value":"அட்டை வாரியாகப் பதில்கள்"}},
+        "te" : {"stringUnit":{"state":"translated","value":"కార్డుల వారీగా సమాధానాలు"}},
+        "sk" : {"stringUnit":{"state":"translated","value":"Odpovede podľa kariet"}},
+        "sl" : {"stringUnit":{"state":"translated","value":"Odgovori po karticah"}},
+        "sv" : {"stringUnit":{"state":"translated","value":"Svar per kort"}},
+        "pa" : {"stringUnit":{"state":"translated","value":"ਹਰੇਕ ਕਾਰਡ ਦੇ ਜਵਾਬ"}},
+        "pl" : {"stringUnit":{"state":"translated","value":"Odpowiedzi według fiszek"}},
+        "ro" : {"stringUnit":{"state":"translated","value":"Răspunsuri pe fișă"}},
+        "mr" : {"stringUnit":{"state":"translated","value":"कार्डनुसार उत्तरे"}},
+        "nb" : {"stringUnit":{"state":"translated","value":"Svar per kort"}},
+        "nl" : {"stringUnit":{"state":"translated","value":"Antwoorden per kaart"}},
+        "lt" : {"stringUnit":{"state":"translated","value":"Atsakymai pagal kortelę"}},
+        "lv" : {"stringUnit":{"state":"translated","value":"Atbildes pa kartītēm"}},
+        "ml" : {"stringUnit":{"state":"translated","value":"ഓരോ കാർഡിലെയും ഉത്തരങ്ങൾ"}},
+        "it" : {"stringUnit":{"state":"translated","value":"Risposte per scheda"}},
+        "kn" : {"stringUnit":{"state":"translated","value":"ಕಾರ್ಡ್‌ವಾರು ಉತ್ತರಗಳು"}},
+        "ko" : {"stringUnit":{"state":"translated","value":"카드별 답변 수"}},
+        "hu" : {"stringUnit":{"state":"translated","value":"Válaszok kártyánként"}},
+        "id" : {"stringUnit":{"state":"translated","value":"Jawaban per kartu"}},
+        "is" : {"stringUnit":{"state":"translated","value":"Svör eftir spjaldi"}},
+        "gu" : {"stringUnit":{"state":"translated","value":"કાર્ડ પ્રમાણે જવાબો"}},
+        "he" : {"stringUnit":{"state":"translated","value":"תשובות לפי כרטיסייה"}},
+        "hr" : {"stringUnit":{"state":"translated","value":"Odgovori po kartici"}},
+        "et" : {"stringUnit":{"state":"translated","value":"Vastused kaardi kaupa"}},
+        "fa" : {"stringUnit":{"state":"translated","value":"پاسخ‌ها به تفکیک کارت"}},
+        "fi" : {"stringUnit":{"state":"translated","value":"Vastaukset korteittain"}},
+        "bg" : {"stringUnit":{"state":"translated","value":"Отговори по карти"}},
+        "bn" : {"stringUnit":{"state":"translated","value":"কার্ড অনুযায়ী উত্তর"}},
+        "ca" : {"stringUnit":{"state":"translated","value":"Respostes per targeta"}},
+        "cs" : {"stringUnit":{"state":"translated","value":"Odpovědi podle kartiček"}},
+        "da" : {"stringUnit":{"state":"translated","value":"Svar pr. kort"}},
+        "el" : {"stringUnit":{"state":"translated","value":"Απαντήσεις ανά κάρτα"}},
+        "de" : {"stringUnit":{"state":"translated","value":"Antworten pro Karte"}},
+        "en" : {"stringUnit":{"state":"translated","value":"Answers by card"}},
+        "es-ES" : {"stringUnit":{"state":"translated","value":"Respuestas por tarjeta"}},
+        "es-MX" : {"stringUnit":{"state":"translated","value":"Respuestas por tarjeta"}},
+        "fr" : {"stringUnit":{"state":"translated","value":"Réponses par carte"}},
+        "hi" : {"stringUnit":{"state":"translated","value":"हर कार्ड के जवाब"}},
+        "ja" : {"stringUnit":{"state":"translated","value":"カード別の回答数"}},
+        "pt-BR" : {"stringUnit":{"state":"translated","value":"Respostas por cartão"}},
+        "ru" : {"stringUnit":{"state":"translated","value":"Ответы по карточкам"}},
+        "zh-Hans" : {"stringUnit":{"state":"translated","value":"每张卡片的答题次数"}}
+      }
+    },
+    "progress.screen.practice.loading" : {
+      "comment" : "Practice totals are available while detailed history is loading",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-AU" : {"stringUnit":{"state":"translated","value":"Loading practice history…"}},
+        "en-CA" : {"stringUnit":{"state":"translated","value":"Loading practice history…"}},
+        "en-GB" : {"stringUnit":{"state":"translated","value":"Loading practice history…"}},
+        "fr-CA" : {"stringUnit":{"state":"translated","value":"Chargement de l’historique d’entraînement…"}},
+        "zh-Hant" : {"stringUnit":{"state":"translated","value":"正在載入練習紀錄…"}},
+        "pt-PT" : {"stringUnit":{"state":"translated","value":"A carregar o histórico de prática…"}},
+        "ms" : {"stringUnit":{"state":"translated","value":"Memuatkan sejarah latihan…"}},
+        "or" : {"stringUnit":{"state":"translated","value":"ଅଭ୍ୟାସ ଇତିହାସ ଲୋଡ୍ ହେଉଛି…"}},
+        "ar" : {"stringUnit":{"state":"translated","value":"جارٍ تحميل سجلّ التدريب…"}},
+        "ur" : {"stringUnit":{"state":"translated","value":"مشق کی سرگزشت لوڈ ہو رہی ہے…"}},
+        "vi" : {"stringUnit":{"state":"translated","value":"Đang tải lịch sử luyện tập…"}},
+        "zu" : {"stringUnit":{"state":"translated","value":"Kulayishwa umlando wokuzijwayeza…"}},
+        "th" : {"stringUnit":{"state":"translated","value":"กำลังโหลดประวัติการฝึก…"}},
+        "tr" : {"stringUnit":{"state":"translated","value":"Alıştırma geçmişi yükleniyor…"}},
+        "uk" : {"stringUnit":{"state":"translated","value":"Завантаження історії практики…"}},
+        "sw" : {"stringUnit":{"state":"translated","value":"Inapakia historia ya mazoezi…"}},
+        "ta" : {"stringUnit":{"state":"translated","value":"பயிற்சி வரலாறு ஏற்றப்படுகிறது…"}},
+        "te" : {"stringUnit":{"state":"translated","value":"సాధన చరిత్ర లోడ్ అవుతోంది…"}},
+        "sk" : {"stringUnit":{"state":"translated","value":"Načítava sa história precvičovania…"}},
+        "sl" : {"stringUnit":{"state":"translated","value":"Nalaganje zgodovine vaj …"}},
+        "sv" : {"stringUnit":{"state":"translated","value":"Läser in övningshistorik…"}},
+        "pa" : {"stringUnit":{"state":"translated","value":"ਅਭਿਆਸ ਦਾ ਇਤਿਹਾਸ ਲੋਡ ਹੋ ਰਿਹਾ ਹੈ…"}},
+        "pl" : {"stringUnit":{"state":"translated","value":"Wczytywanie historii ćwiczeń…"}},
+        "ro" : {"stringUnit":{"state":"translated","value":"Se încarcă istoricul exersării…"}},
+        "mr" : {"stringUnit":{"state":"translated","value":"सरावाचा इतिहास लोड करत आहे…"}},
+        "nb" : {"stringUnit":{"state":"translated","value":"Laster øvingshistorikk…"}},
+        "nl" : {"stringUnit":{"state":"translated","value":"Oefengeschiedenis laden…"}},
+        "lt" : {"stringUnit":{"state":"translated","value":"Įkeliama praktikos istorija…"}},
+        "lv" : {"stringUnit":{"state":"translated","value":"Ielādē treniņu vēsturi…"}},
+        "ml" : {"stringUnit":{"state":"translated","value":"പരിശീലന ചരിത്രം ലോഡ് ചെയ്യുന്നു…"}},
+        "it" : {"stringUnit":{"state":"translated","value":"Caricamento della cronologia degli esercizi…"}},
+        "kn" : {"stringUnit":{"state":"translated","value":"ಅಭ್ಯಾಸದ ಇತಿಹಾಸ ಲೋಡ್ ಆಗುತ್ತಿದೆ…"}},
+        "ko" : {"stringUnit":{"state":"translated","value":"연습 기록 불러오는 중…"}},
+        "hu" : {"stringUnit":{"state":"translated","value":"Gyakorlási előzmények betöltése…"}},
+        "id" : {"stringUnit":{"state":"translated","value":"Memuat riwayat latihan…"}},
+        "is" : {"stringUnit":{"state":"translated","value":"Hleð æfingaferli…"}},
+        "gu" : {"stringUnit":{"state":"translated","value":"અભ્યાસનો ઇતિહાસ લોડ થઈ રહ્યો છે…"}},
+        "he" : {"stringUnit":{"state":"translated","value":"היסטוריית התרגול נטענת…"}},
+        "hr" : {"stringUnit":{"state":"translated","value":"Učitavanje povijesti vježbanja…"}},
+        "et" : {"stringUnit":{"state":"translated","value":"Harjutamise ajaloo laadimine…"}},
+        "fa" : {"stringUnit":{"state":"translated","value":"در حال بارگیری سابقهٔ تمرین…"}},
+        "fi" : {"stringUnit":{"state":"translated","value":"Ladataan harjoitteluhistoriaa…"}},
+        "bg" : {"stringUnit":{"state":"translated","value":"Историята на упражненията се зарежда…"}},
+        "bn" : {"stringUnit":{"state":"translated","value":"অনুশীলনের ইতিহাস লোড হচ্ছে…"}},
+        "ca" : {"stringUnit":{"state":"translated","value":"S’està carregant l’historial de pràctica…"}},
+        "cs" : {"stringUnit":{"state":"translated","value":"Načítání historie procvičování…"}},
+        "da" : {"stringUnit":{"state":"translated","value":"Indlæser øvelseshistorik…"}},
+        "el" : {"stringUnit":{"state":"translated","value":"Φόρτωση ιστορικού εξάσκησης…"}},
+        "de" : {"stringUnit":{"state":"translated","value":"Übungsverlauf wird geladen…"}},
+        "en" : {"stringUnit":{"state":"translated","value":"Loading practice history…"}},
+        "es-ES" : {"stringUnit":{"state":"translated","value":"Cargando el historial de práctica…"}},
+        "es-MX" : {"stringUnit":{"state":"translated","value":"Cargando el historial de práctica…"}},
+        "fr" : {"stringUnit":{"state":"translated","value":"Chargement de l’historique d’entraînement…"}},
+        "hi" : {"stringUnit":{"state":"translated","value":"अभ्यास का इतिहास लोड हो रहा है…"}},
+        "ja" : {"stringUnit":{"state":"translated","value":"練習履歴を読み込み中…"}},
+        "pt-BR" : {"stringUnit":{"state":"translated","value":"Carregando o histórico de prática…"}},
+        "ru" : {"stringUnit":{"state":"translated","value":"Загрузка истории практики…"}},
+        "zh-Hans" : {"stringUnit":{"state":"translated","value":"正在加载练习记录…"}}
+      }
+    },
+    "progress.screen.practice.empty" : {
+      "comment" : "No answers in the selected practice history period",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-AU" : {"stringUnit":{"state":"translated","value":"No practice answers yet."}},
+        "en-CA" : {"stringUnit":{"state":"translated","value":"No practice answers yet."}},
+        "en-GB" : {"stringUnit":{"state":"translated","value":"No practice answers yet."}},
+        "fr-CA" : {"stringUnit":{"state":"translated","value":"Aucune réponse en entraînement pour le moment."}},
+        "zh-Hant" : {"stringUnit":{"state":"translated","value":"還沒有練習作答紀錄。"}},
+        "pt-PT" : {"stringUnit":{"state":"translated","value":"Ainda não há respostas em modo de prática."}},
+        "ms" : {"stringUnit":{"state":"translated","value":"Belum ada jawapan latihan."}},
+        "or" : {"stringUnit":{"state":"translated","value":"ଅଭ୍ୟାସରେ ଏପର୍ଯ୍ୟନ୍ତ କୌଣସି ଉତ୍ତର ଦିଆଯାଇନାହିଁ।"}},
+        "ar" : {"stringUnit":{"state":"translated","value":"لا توجد إجابات تدريب بعد."}},
+        "ur" : {"stringUnit":{"state":"translated","value":"مشق میں ابھی کوئی جواب نہیں دیا گیا۔"}},
+        "vi" : {"stringUnit":{"state":"translated","value":"Chưa có câu trả lời nào khi luyện tập."}},
+        "zu" : {"stringUnit":{"state":"translated","value":"Azikho izimpendulo zokuzijwayeza okwamanje."}},
+        "th" : {"stringUnit":{"state":"translated","value":"ยังไม่มีคำตอบในการฝึก"}},
+        "tr" : {"stringUnit":{"state":"translated","value":"Henüz alıştırma yanıtı yok."}},
+        "uk" : {"stringUnit":{"state":"translated","value":"У режимі «Практика» ще немає відповідей."}},
+        "sw" : {"stringUnit":{"state":"translated","value":"Bado hakuna majibu ya mazoezi."}},
+        "ta" : {"stringUnit":{"state":"translated","value":"பயிற்சியில் இதுவரை பதில்கள் இல்லை."}},
+        "te" : {"stringUnit":{"state":"translated","value":"సాధనలో ఇంకా సమాధానాలు ఇవ్వలేదు."}},
+        "sk" : {"stringUnit":{"state":"translated","value":"Pri precvičovaní zatiaľ nemáte žiadne odpovede."}},
+        "sl" : {"stringUnit":{"state":"translated","value":"Med vajo še ni odgovorov."}},
+        "sv" : {"stringUnit":{"state":"translated","value":"Inga svar under övning än."}},
+        "pa" : {"stringUnit":{"state":"translated","value":"ਅਭਿਆਸ ਵਿੱਚ ਹਾਲੇ ਕੋਈ ਜਵਾਬ ਨਹੀਂ ਦਿੱਤਾ ਗਿਆ।"}},
+        "pl" : {"stringUnit":{"state":"translated","value":"Nie ma jeszcze odpowiedzi w ćwiczeniach."}},
+        "ro" : {"stringUnit":{"state":"translated","value":"Încă nu ai răspuns în timpul exersării."}},
+        "mr" : {"stringUnit":{"state":"translated","value":"सरावात अजून एकही उत्तर दिलेले नाही."}},
+        "nb" : {"stringUnit":{"state":"translated","value":"Ingen svar under øving ennå."}},
+        "nl" : {"stringUnit":{"state":"translated","value":"Nog geen antwoorden bij het oefenen."}},
+        "lt" : {"stringUnit":{"state":"translated","value":"Praktikuojantis dar neatsakyta nė karto."}},
+        "lv" : {"stringUnit":{"state":"translated","value":"Treniņos vēl nav sniegta neviena atbilde."}},
+        "ml" : {"stringUnit":{"state":"translated","value":"പരിശീലനത്തിൽ ഇതുവരെ ഉത്തരങ്ങളൊന്നും നൽകിയിട്ടില്ല."}},
+        "it" : {"stringUnit":{"state":"translated","value":"Ancora nessuna risposta negli esercizi."}},
+        "kn" : {"stringUnit":{"state":"translated","value":"ಅಭ್ಯಾಸದಲ್ಲಿ ಇನ್ನೂ ಯಾವುದೇ ಉತ್ತರ ನೀಡಿಲ್ಲ."}},
+        "ko" : {"stringUnit":{"state":"translated","value":"아직 연습에서 답변한 기록이 없습니다."}},
+        "hu" : {"stringUnit":{"state":"translated","value":"Még nincs gyakorlás közben adott válasz."}},
+        "id" : {"stringUnit":{"state":"translated","value":"Belum ada jawaban latihan."}},
+        "is" : {"stringUnit":{"state":"translated","value":"Engin svör á æfingum enn."}},
+        "gu" : {"stringUnit":{"state":"translated","value":"અભ્યાસમાં હજી કોઈ જવાબ આપ્યો નથી."}},
+        "he" : {"stringUnit":{"state":"translated","value":"עדיין אין תשובות בתרגול."}},
+        "hr" : {"stringUnit":{"state":"translated","value":"Još nema odgovora tijekom vježbanja."}},
+        "et" : {"stringUnit":{"state":"translated","value":"Harjutamisel pole veel vastuseid antud."}},
+        "fa" : {"stringUnit":{"state":"translated","value":"هنوز پاسخی در تمرین ثبت نشده است."}},
+        "fi" : {"stringUnit":{"state":"translated","value":"Ei vielä harjoitusvastauksia."}},
+        "bg" : {"stringUnit":{"state":"translated","value":"Все още няма отговори в упражненията."}},
+        "bn" : {"stringUnit":{"state":"translated","value":"অনুশীলনে এখনও কোনো উত্তর দেওয়া হয়নি।"}},
+        "ca" : {"stringUnit":{"state":"translated","value":"Encara no hi ha respostes de pràctica."}},
+        "cs" : {"stringUnit":{"state":"translated","value":"Při procvičování zatím nemáte žádné odpovědi."}},
+        "da" : {"stringUnit":{"state":"translated","value":"Ingen svar under øvelse endnu."}},
+        "el" : {"stringUnit":{"state":"translated","value":"Δεν υπάρχουν ακόμη απαντήσεις στην εξάσκηση."}},
+        "de" : {"stringUnit":{"state":"translated","value":"Noch keine Antworten beim Üben."}},
+        "en" : {"stringUnit":{"state":"translated","value":"No practice answers yet."}},
+        "es-ES" : {"stringUnit":{"state":"translated","value":"Aún no hay respuestas de práctica."}},
+        "es-MX" : {"stringUnit":{"state":"translated","value":"Aún no hay respuestas de práctica."}},
+        "fr" : {"stringUnit":{"state":"translated","value":"Aucune réponse en entraînement pour le moment."}},
+        "hi" : {"stringUnit":{"state":"translated","value":"अभ्यास में अभी तक कोई जवाब नहीं दिया गया है।"}},
+        "ja" : {"stringUnit":{"state":"translated","value":"練習での回答はまだありません。"}},
+        "pt-BR" : {"stringUnit":{"state":"translated","value":"Ainda não há respostas na prática."}},
+        "ru" : {"stringUnit":{"state":"translated","value":"В режиме «Практика» пока нет ответов."}},
+        "zh-Hans" : {"stringUnit":{"state":"translated","value":"还没有练习答题记录。"}}
       }
     },
     "progress.screen.records.section_title" : {

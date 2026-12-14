@@ -1093,4 +1093,13 @@
 "settings.firstReviewOnboarding.note" = "കാർഡ് ആവർത്തിക്കുമ്പോൾ മാർഗ്ഗനിർദ്ദേശം വീണ്ടും കാണാൻ ഇത് ഓഫാക്കുക.";
 "settings.firstCardAdditionOnboarding.title" = "ആദ്യ കാർഡ് സൃഷ്ടിക്കാനുള്ള ഗൈഡ് പൂർത്തിയായി";
 "settings.firstCardAdditionOnboarding.note" = "ആവർത്തിക്കാൻ കാർഡുകളില്ലാത്തപ്പോൾ ഗൈഡ് വീണ്ടും കാണാൻ ഇത് ഓഫ് ചെയ്യുക.";
+"settings.later.title" = "പിന്നീട്";
+"settings.later.enabled" = "“പിന്നീട്” ബട്ടൺ കാണിക്കുക";
+"settings.later.review" = "ആവർത്തനം";
+"settings.practice.title" = "പരിശീലനം";
+"settings.reviewDuration.section" = "ഇടവേളകൾ";
+"settings.reviewDuration.hours" = "%@ (മണിക്കൂറിൽ)";
+"settings.reviewDuration.minutes" = "%@ (മിനിറ്റിൽ)";
+"settings.reviewDuration.invalid" = "സെക്കൻഡുകളാക്കി മാറ്റുമ്പോൾ പൂർണ്ണസംഖ്യയാകുന്ന, പൂജ്യത്തേക്കാൾ വലിയ മൂല്യം നൽകുക.";
+"settings.reviewDuration.tooLong" = "കുറഞ്ഞ സമയദൈർഘ്യം നൽകുക.";
 "settings.subscription.allowanceReset" = "നിങ്ങളുടെ AI സന്ദേശങ്ങളുടെ പരിധി ഓരോ മാസത്തിന്റെയും ആദ്യ ദിവസം 00:00 UTC-യിൽ പുനഃക്രമീകരിക്കുന്നു.";

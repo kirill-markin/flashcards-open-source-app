@@ -1093,4 +1093,13 @@
 "settings.firstReviewOnboarding.note" = "ปิดเพื่อดูคำแนะนำอีกครั้งเมื่อทบทวนการ์ด";
 "settings.firstCardAdditionOnboarding.title" = "ดูคำแนะนำการสร้างการ์ดใบแรกแล้ว";
 "settings.firstCardAdditionOnboarding.note" = "ปิดเพื่อดูคำแนะนำอีกครั้งเมื่อไม่มีการ์ดที่ถึงกำหนดทบทวน";
+"settings.later.title" = "ภายหลัง";
+"settings.later.enabled" = "แสดงปุ่ม “ภายหลัง”";
+"settings.later.review" = "ทบทวน";
+"settings.practice.title" = "ฝึก";
+"settings.reviewDuration.section" = "ระยะเวลาเว้นช่วง";
+"settings.reviewDuration.hours" = "%@ (ชั่วโมง)";
+"settings.reviewDuration.minutes" = "%@ (นาที)";
+"settings.reviewDuration.invalid" = "ป้อนค่าที่มากกว่าศูนย์และแปลงเป็นจำนวนวินาทีเต็มได้";
+"settings.reviewDuration.tooLong" = "ป้อนระยะเวลาที่สั้นลง";
 "settings.subscription.allowanceReset" = "โควตาข้อความ AI ของคุณจะรีเซ็ตในวันแรกของแต่ละเดือน เวลา 00:00 UTC";

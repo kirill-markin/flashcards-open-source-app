@@ -1093,4 +1093,13 @@
 "settings.firstReviewOnboarding.note" = "ਕਾਰਡ ਦੀ ਦੁਹਰਾਈ ਕਰਦੇ ਸਮੇਂ ਗਾਈਡ ਦੁਬਾਰਾ ਦੇਖਣ ਲਈ ਇਸਨੂੰ ਬੰਦ ਕਰੋ।";
 "settings.firstCardAdditionOnboarding.title" = "ਪਹਿਲਾ ਕਾਰਡ ਬਣਾਉਣ ਦੀ ਗਾਈਡ ਪੂਰੀ ਹੋਈ";
 "settings.firstCardAdditionOnboarding.note" = "ਜਦੋਂ ਦੁਹਰਾਈ ਲਈ ਕੋਈ ਕਾਰਡ ਬਾਕੀ ਨਾ ਹੋਵੇ, ਗਾਈਡ ਮੁੜ ਦੇਖਣ ਲਈ ਇਸਨੂੰ ਬੰਦ ਕਰੋ।";
+"settings.later.title" = "ਬਾਅਦ ਵਿੱਚ";
+"settings.later.enabled" = "“ਬਾਅਦ ਵਿੱਚ” ਬਟਨ ਦਿਖਾਓ";
+"settings.later.review" = "ਦੁਹਰਾਈ";
+"settings.practice.title" = "ਅਭਿਆਸ";
+"settings.reviewDuration.section" = "ਸਮੇਂ ਦੇ ਅੰਤਰਾਲ";
+"settings.reviewDuration.hours" = "%@ (ਘੰਟਿਆਂ ਵਿੱਚ)";
+"settings.reviewDuration.minutes" = "%@ (ਮਿੰਟਾਂ ਵਿੱਚ)";
+"settings.reviewDuration.invalid" = "ਸਿਫ਼ਰ ਤੋਂ ਵੱਡਾ ਅਜਿਹਾ ਮੁੱਲ ਭਰੋ ਜੋ ਸਕਿੰਟਾਂ ਵਿੱਚ ਬਦਲਣ ’ਤੇ ਪੂਰਨ ਅੰਕ ਬਣੇ।";
+"settings.reviewDuration.tooLong" = "ਘੱਟ ਸਮਾਂ ਭਰੋ।";
 "settings.subscription.allowanceReset" = "ਤੁਹਾਡੀ AI ਸੁਨੇਹਿਆਂ ਦੀ ਸੀਮਾ ਹਰ ਮਹੀਨੇ ਦੇ ਪਹਿਲੇ ਦਿਨ 00:00 UTC ਵਜੇ ਰੀਸੈੱਟ ਹੁੰਦੀ ਹੈ।";

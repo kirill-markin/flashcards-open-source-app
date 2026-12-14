@@ -1121,4 +1121,13 @@
 "settings.firstReviewOnboarding.note" = "Desative para ver o guia novamente ao rever um cartão.";
 "settings.firstCardAdditionOnboarding.title" = "Guia de criação do primeiro cartão concluído";
 "settings.firstCardAdditionOnboarding.note" = "Desative para voltar a ver o guia quando não houver cartões para rever.";
+"settings.later.title" = "Mais tarde";
+"settings.later.enabled" = "Mostrar o botão «Mais tarde»";
+"settings.later.review" = "Revisão";
+"settings.practice.title" = "Prática";
+"settings.reviewDuration.section" = "Intervalos";
+"settings.reviewDuration.hours" = "%@ (horas)";
+"settings.reviewDuration.minutes" = "%@ (minutos)";
+"settings.reviewDuration.invalid" = "Introduza um valor superior a zero que corresponda a um número inteiro de segundos.";
+"settings.reviewDuration.tooLong" = "Introduza uma duração mais curta.";
 "settings.subscription.allowanceReset" = "O limite de mensagens de IA é reposto no primeiro dia de cada mês às 00:00 UTC.";

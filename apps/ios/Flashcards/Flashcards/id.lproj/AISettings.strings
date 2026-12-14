@@ -1093,4 +1093,13 @@
 "settings.firstReviewOnboarding.note" = "Nonaktifkan untuk melihat panduan lagi saat mengulas kartu.";
 "settings.firstCardAdditionOnboarding.title" = "Panduan membuat kartu pertama selesai";
 "settings.firstCardAdditionOnboarding.note" = "Nonaktifkan untuk melihat panduan lagi saat tidak ada kartu yang perlu diulas.";
+"settings.later.title" = "Nanti";
+"settings.later.enabled" = "Tampilkan tombol Nanti";
+"settings.later.review" = "Pengulangan";
+"settings.practice.title" = "Latihan";
+"settings.reviewDuration.section" = "Jeda";
+"settings.reviewDuration.hours" = "%@ (jam)";
+"settings.reviewDuration.minutes" = "%@ (menit)";
+"settings.reviewDuration.invalid" = "Masukkan nilai di atas nol yang menghasilkan bilangan bulat jika diubah ke detik.";
+"settings.reviewDuration.tooLong" = "Masukkan durasi yang lebih singkat.";
 "settings.subscription.allowanceReset" = "Kuota pesan AI Anda direset pada hari pertama setiap bulan pukul 00.00 UTC.";

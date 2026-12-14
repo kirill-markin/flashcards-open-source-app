@@ -1093,4 +1093,13 @@
 "settings.firstReviewOnboarding.note" = "Kapcsold ki, ha egy kártya ismétlésekor újra látni szeretnéd az útmutatót.";
 "settings.firstCardAdditionOnboarding.title" = "Az első kártya létrehozási útmutatója befejezve";
 "settings.firstCardAdditionOnboarding.note" = "Kapcsold ki, hogy újra megjelenjen az útmutató, amikor nincs esedékes kártya.";
+"settings.later.title" = "Később";
+"settings.later.enabled" = "A Később gomb megjelenítése";
+"settings.later.review" = "Ismétlés";
+"settings.practice.title" = "Gyakorlás";
+"settings.reviewDuration.section" = "Időközök";
+"settings.reviewDuration.hours" = "%@ (óra)";
+"settings.reviewDuration.minutes" = "%@ (perc)";
+"settings.reviewDuration.invalid" = "Adj meg nullánál nagyobb értéket, amely másodpercben kifejezve egész szám.";
+"settings.reviewDuration.tooLong" = "Adj meg rövidebb időtartamot.";
 "settings.subscription.allowanceReset" = "Az AI-üzenetkereted minden hónap első napján 00:00 UTC-kor újul meg.";

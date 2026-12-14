@@ -1121,4 +1121,13 @@
 "settings.firstReviewOnboarding.note" = "Désactivez pour revoir le guide lorsque vous révisez une carte.";
 "settings.firstCardAdditionOnboarding.title" = "Guide de création de la première carte terminé";
 "settings.firstCardAdditionOnboarding.note" = "Désactivez cette option pour revoir le guide lorsqu’aucune carte n’est à réviser.";
+"settings.later.title" = "Plus tard";
+"settings.later.enabled" = "Afficher le bouton « Plus tard »";
+"settings.later.review" = "Réviser";
+"settings.practice.title" = "S’entraîner";
+"settings.reviewDuration.section" = "Délais";
+"settings.reviewDuration.hours" = "%@ (en heures)";
+"settings.reviewDuration.minutes" = "%@ (en minutes)";
+"settings.reviewDuration.invalid" = "Saisissez une valeur supérieure à zéro qui correspond à un nombre entier de secondes.";
+"settings.reviewDuration.tooLong" = "Saisissez une durée plus courte.";
 "settings.subscription.allowanceReset" = "Votre quota de messages IA est réinitialisé le premier jour de chaque mois à 00:00 UTC.";

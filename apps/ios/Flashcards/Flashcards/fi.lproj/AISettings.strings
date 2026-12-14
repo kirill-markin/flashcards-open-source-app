@@ -1093,4 +1093,13 @@
 "settings.firstReviewOnboarding.note" = "Poista käytöstä, jos haluat nähdä opastuksen uudelleen korttia kerratessasi.";
 "settings.firstCardAdditionOnboarding.title" = "Ensimmäisen kortin luontiopastus suoritettu";
 "settings.firstCardAdditionOnboarding.note" = "Poista käytöstä, jos haluat nähdä opastuksen uudelleen, kun kerrattavia kortteja ei ole.";
+"settings.later.title" = "Myöhemmin";
+"settings.later.enabled" = "Näytä Myöhemmin-painike";
+"settings.later.review" = "Kertaa";
+"settings.practice.title" = "Harjoittele";
+"settings.reviewDuration.section" = "Aikavälit";
+"settings.reviewDuration.hours" = "%@ (tunteina)";
+"settings.reviewDuration.minutes" = "%@ (minuutteina)";
+"settings.reviewDuration.invalid" = "Anna nollaa suurempi arvo, joka vastaa kokonaista määrää sekunteja.";
+"settings.reviewDuration.tooLong" = "Anna lyhyempi aika.";
 "settings.subscription.allowanceReset" = "Tekoälyviestiesi kiintiö nollautuu kunkin kuukauden ensimmäisenä päivänä kello 00.00 UTC.";

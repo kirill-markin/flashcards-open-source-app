@@ -1093,4 +1093,13 @@
 "settings.firstReviewOnboarding.note" = "Stäng av för att se guiden igen när du repeterar ett kort.";
 "settings.firstCardAdditionOnboarding.title" = "Guiden för att skapa det första kortet är klar";
 "settings.firstCardAdditionOnboarding.note" = "Stäng av för att se guiden igen när det inte finns några kort att repetera.";
+"settings.later.title" = "Senare";
+"settings.later.enabled" = "Visa knappen Senare";
+"settings.later.review" = "Repetera";
+"settings.practice.title" = "Öva";
+"settings.reviewDuration.section" = "Tidsintervall";
+"settings.reviewDuration.hours" = "%@ (timmar)";
+"settings.reviewDuration.minutes" = "%@ (minuter)";
+"settings.reviewDuration.invalid" = "Ange ett värde över noll som motsvarar ett helt antal sekunder.";
+"settings.reviewDuration.tooLong" = "Ange en kortare tid.";
 "settings.subscription.allowanceReset" = "Din kvot för AI-meddelanden återställs den första dagen i varje månad kl. 00.00 UTC.";

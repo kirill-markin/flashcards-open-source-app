@@ -1093,4 +1093,13 @@
 "settings.firstReviewOnboarding.note" = "Вимкніть, щоб знову побачити підказки під час повторення картки.";
 "settings.firstCardAdditionOnboarding.title" = "Навчання створенню першої картки завершено";
 "settings.firstCardAdditionOnboarding.note" = "Вимкніть, щоб знову побачити підказку, коли немає карток для повторення.";
+"settings.later.title" = "Пізніше";
+"settings.later.enabled" = "Показувати кнопку «Пізніше»";
+"settings.later.review" = "Повторення";
+"settings.practice.title" = "Практика";
+"settings.reviewDuration.section" = "Інтервали";
+"settings.reviewDuration.hours" = "%@ (у годинах)";
+"settings.reviewDuration.minutes" = "%@ (у хвилинах)";
+"settings.reviewDuration.invalid" = "Введіть значення більше за нуль, яке відповідає цілій кількості секунд.";
+"settings.reviewDuration.tooLong" = "Укажіть коротший інтервал.";
 "settings.subscription.allowanceReset" = "Ліміт повідомлень ШІ оновлюється першого дня кожного місяця о 00:00 UTC.";

@@ -1093,4 +1093,13 @@
 "settings.firstReviewOnboarding.note" = "Bir kartı tekrar ederken rehberi yeniden görmek için kapatın.";
 "settings.firstCardAdditionOnboarding.title" = "İlk kart oluşturma rehberi tamamlandı";
 "settings.firstCardAdditionOnboarding.note" = "Tekrarlanacak kart kalmadığında rehberi tekrar görmek için bu seçeneği kapatın.";
+"settings.later.title" = "Daha sonra";
+"settings.later.enabled" = "Daha sonra düğmesini göster";
+"settings.later.review" = "Tekrar";
+"settings.practice.title" = "Alıştırma";
+"settings.reviewDuration.section" = "Süreler";
+"settings.reviewDuration.hours" = "%@ (saat)";
+"settings.reviewDuration.minutes" = "%@ (dakika)";
+"settings.reviewDuration.invalid" = "Saniyeye çevrildiğinde tam sayı olan, sıfırdan büyük bir değer girin.";
+"settings.reviewDuration.tooLong" = "Daha kısa bir süre girin.";
 "settings.subscription.allowanceReset" = "Yapay zekâ mesaj hakkınız her ayın ilk günü saat 00:00 UTC’de yenilenir.";

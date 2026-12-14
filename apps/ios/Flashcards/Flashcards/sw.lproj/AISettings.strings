@@ -1093,4 +1093,13 @@
 "settings.firstReviewOnboarding.note" = "Zima ili kuona mwongozo tena unaporudia kadi.";
 "settings.firstCardAdditionOnboarding.title" = "Mwongozo wa kuunda kadi ya kwanza umekamilika";
 "settings.firstCardAdditionOnboarding.note" = "Zima ili kuona mwongozo tena wakati hakuna kadi za kupitia.";
+"settings.later.title" = "Baadaye";
+"settings.later.enabled" = "Onyesha kitufe cha Baadaye";
+"settings.later.review" = "Marudio";
+"settings.practice.title" = "Mazoezi";
+"settings.reviewDuration.section" = "Vipindi vya muda";
+"settings.reviewDuration.hours" = "%@ (saa)";
+"settings.reviewDuration.minutes" = "%@ (dakika)";
+"settings.reviewDuration.invalid" = "Weka thamani inayozidi sifuri ambayo ikibadilishwa kuwa sekunde inatoa namba kamili.";
+"settings.reviewDuration.tooLong" = "Weka muda mfupi zaidi.";
 "settings.subscription.allowanceReset" = "Kikomo chako cha ujumbe wa AI huanza upya siku ya kwanza ya kila mwezi saa 00:00 UTC.";
