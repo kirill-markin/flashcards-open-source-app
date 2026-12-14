@@ -516,10 +516,7 @@ private struct DeckScreenListItem: Identifiable, Hashable {
     let persistedDeckId: String?
 }
 
-private enum DeckDetailScreenState {
-    case allCards(stats: DeckCardStats, cards: [Card])
-    case deck(deckItem: DeckListItem, cards: [Card])
-
+private extension DeckDetailSnapshot {
     var title: String {
         switch self {
         case .allCards:
@@ -589,6 +586,14 @@ private enum DeckDetailScreenState {
     }
 }
 
+private struct DeckDetailReloadKey: Equatable {
+    let source: LibraryReadSource
+    let destination: DeckScreenDestination
+    let localReadVersion: Int
+    let reviewScheduleVersion: Int
+    let deckDeletionVersion: Int
+}
+
 struct DeckDetailScreen: View {
     @Environment(FlashcardsStore.self) private var store: FlashcardsStore
     @Environment(AppNavigationModel.self) private var navigation: AppNavigationModel
@@ -602,8 +607,61 @@ struct DeckDetailScreen: View {
     @State private var editorErrorMessage: String = ""
     @State private var pendingDeletion: DeckDeletionTarget? = nil
     @State private var didDeleteDeck: Bool = false
-    @State private var detailState: DeckDetailScreenState? = nil
-    @State private var availableTagSuggestions: [TagSuggestion] = []
+    @State private var loadedDetail: (key: DeckDetailReloadKey, detail: DeckDetailSnapshot?)?
+    @State private var loadedTagSuggestions: (source: LibraryReadSource, suggestions: [TagSuggestion])?
+    @State private var failedReload: DeckDetailReloadKey?
+    @State private var isLoadingDetail = false
+
+    private var reloadKey: DeckDetailReloadKey? {
+        let page = LibraryNavigationDestination.deckDetail(self.destination)
+        #if targetEnvironment(macCatalyst)
+        guard self.navigation.isDecksOnLibraryPath, self.navigation.libraryPath == LibraryNavigationPath([page]) else {
+            return nil
+        }
+        #else
+        guard self.navigation.selectedTab == .library, self.navigation.libraryPath.last == page else {
+            return nil
+        }
+        #endif
+
+        return DeckDetailReloadKey(
+            source: self.store.libraryReadSource,
+            destination: self.destination,
+            localReadVersion: self.store.localReadVersion,
+            reviewScheduleVersion: self.store.reviewScheduleVersion,
+            deckDeletionVersion: self.store.deckDeletionVersion
+        )
+    }
+
+    private var currentDetail: DeckDetailSnapshot? {
+        guard let loadedDetail,
+              loadedDetail.key.source == self.store.libraryReadSource,
+              loadedDetail.key.destination == self.destination else {
+            return nil
+        }
+
+        return loadedDetail.detail
+    }
+
+    private var currentTagSuggestions: [TagSuggestion] {
+        guard let loadedTagSuggestions, loadedTagSuggestions.source == self.store.libraryReadSource else {
+            return []
+        }
+
+        return loadedTagSuggestions.suggestions
+    }
+
+    private var hasCurrentDeckDetail: Bool {
+        guard let reloadKey, let loadedDetail else {
+            return false
+        }
+
+        return self.isLoadingDetail == false && loadedDetail.key == reloadKey && loadedDetail.detail != nil
+    }
+
+    private var canOpenReview: Bool {
+        self.currentDeckId == nil || self.hasCurrentDeckDetail
+    }
 
     private var currentDeckId: String? {
         switch destination {
@@ -624,6 +682,10 @@ struct DeckDetailScreen: View {
     }
 
     var body: some View {
+        let reloadKey = self.reloadKey
+        let didFail = reloadKey.map { self.failedReload == $0 } ?? false
+        let detailState = self.currentDetail
+
         List {
             if let detailState {
                 Section(aiSettingsLocalized("settings.workspace.decks.section.deckRules", "Deck rules")) {
@@ -643,6 +705,7 @@ struct DeckDetailScreen: View {
                     } label: {
                         Label(reviewActionTitle(detailState: detailState), systemImage: "rectangle.on.rectangle")
                     }
+                    .disabled(self.canOpenReview == false)
                 }
 
                 Section(aiSettingsLocalized("settings.workspace.decks.section.matchingCards", "Matching cards")) {
@@ -656,6 +719,15 @@ struct DeckDetailScreen: View {
                     }
                 }
 
+            } else if didFail {
+                Section {
+                    Text(aiSettingsLocalized("common.unavailable", "Unavailable"))
+                        .foregroundStyle(.secondary)
+                }
+            } else if reloadKey == nil || self.loadedDetail?.key != reloadKey {
+                Section {
+                    ProgressView(aiSettingsLocalized("common.loading", "Loading..."))
+                }
             } else {
                 Section {
                     Text(aiSettingsLocalized("settings.workspace.decks.notFound", "Deck not found."))
@@ -666,8 +738,10 @@ struct DeckDetailScreen: View {
         .listStyle(.insetGrouped)
         .accessibilityIdentifier(UITestIdentifier.deckDetailScreen)
         .nativeNavigationTitle(detailState?.title ?? aiSettingsLocalized("settings.workspace.decks.deck", "Deck"))
-        .task(id: "\(self.currentDeckId ?? "all")|\(store.localReadVersion)|\(store.reviewScheduleVersion)") {
-            await self.reloadDetailState()
+        .task(id: reloadKey) {
+            if let reloadKey {
+                await self.reloadDetailState(key: reloadKey)
+            }
         }
         .onAppear {
             Analytics.trackScreenViewed(.deckDetail)
@@ -694,12 +768,13 @@ struct DeckDetailScreen: View {
         .macToolbarContribution(MacToolbarContribution(
             tab: .library,
             role: .navigation,
-            trailing: self.detailState?.allowsEditing == true ? [
+            trailing: detailState?.allowsEditing == true ? [
                 MacToolbarGroup(identifier: "settings.deckDetail.actions", actions: [
                     MacToolbarAction(
                         identifier: "settings.deckDetail.edit",
                         symbol: "pencil",
-                        label: aiSettingsLocalized("common.edit", "Edit")
+                        label: aiSettingsLocalized("common.edit", "Edit"),
+                        isEnabled: self.hasCurrentDeckDetail
                     ) { _ in self.beginEditing() }
                 ])
             ] : []
@@ -712,6 +787,7 @@ struct DeckDetailScreen: View {
                     Button(aiSettingsLocalized("common.edit", "Edit")) {
                         self.beginEditing()
                     }
+                    .disabled(self.hasCurrentDeckDetail == false)
                 }
             }
         }
@@ -730,7 +806,7 @@ struct DeckDetailScreen: View {
             NavigationStack {
                 DeckEditorView(
                     title: aiSettingsLocalized("settings.workspace.decks.editDeck", "Edit deck"),
-                    availableTagSuggestions: self.availableTagSuggestions,
+                    availableTagSuggestions: self.currentTagSuggestions,
                     isLoadingTagSuggestions: false,
                     errorMessage: self.editorErrorMessage,
                     formState: $deckFormState,
@@ -754,23 +830,34 @@ struct DeckDetailScreen: View {
     }
 
     private func beginEditing() {
-        guard let detailState else {
+        guard let deck = self.loadDeckForAction() else {
             return
         }
 
-        switch detailState {
-        case .allCards:
-            return
-        case .deck(let deckItem, _):
-            do {
-                self.deckFormState = try makeDeckFormState(deck: deckItem.deck)
-                self.editingDeck = deckItem.deck
-                self.editorErrorMessage = ""
-                self.isEditorPresented = true
-            } catch {
-                self.store.presentTechnicalError(error)
-            }
+        do {
+            self.deckFormState = try makeDeckFormState(deck: deck)
+            self.editingDeck = deck
+            self.editorErrorMessage = ""
+            self.isEditorPresented = true
+        } catch {
+            self.store.presentTechnicalError(error)
         }
+    }
+
+    private func loadDeckForAction() -> Deck? {
+        guard self.hasCurrentDeckDetail, let reloadKey, let deckId = self.currentDeckId else {
+            return nil
+        }
+
+        // Sync can commit deck changes before publishing the local read version.
+        do {
+            return try self.store.loadDeck(deckId: deckId)
+        } catch LocalStoreError.notFound {
+            self.loadedDetail = (key: reloadKey, detail: nil)
+        } catch {
+            self.store.presentTechnicalError(error)
+        }
+        return nil
     }
 
     private func saveDeckChanges() {
@@ -853,46 +940,52 @@ struct DeckDetailScreen: View {
     }
 
     private func openReview() {
+        if self.currentDeckId != nil && self.loadDeckForAction() == nil {
+            return
+        }
+
         store.selectReviewFilter(reviewFilter: reviewFilter)
         navigation.selectTab(.review)
     }
 
-    private func reloadDetailState() async {
+    private func isCurrentReload(key: DeckDetailReloadKey) -> Bool {
+        Task.isCancelled == false && self.reloadKey == key
+    }
+
+    @MainActor
+    private func reloadDetailState(key: DeckDetailReloadKey) async {
+        guard self.isCurrentReload(key: key) else {
+            return
+        }
+
+        self.failedReload = nil
+        self.isLoadingDetail = true
         do {
-            let tagsSummary = try store.loadWorkspaceTagsSummary()
-            self.availableTagSuggestions = tagsSummary.tags.map { tagSummary in
-                TagSuggestion(
-                    tag: tagSummary.tag,
-                    countState: .ready(cardsCount: tagSummary.cardsCount)
-                )
+            let database = try requireLocalDatabase(database: self.store.database)
+            let workspaceId = try requireWorkspaceId(workspace: self.store.workspace)
+            let snapshot = try await loadDeckDetailSnapshotInBackground(
+                databaseURL: database.databaseURL,
+                workspaceId: workspaceId,
+                destination: key.destination,
+                now: Date()
+            )
+            guard self.isCurrentReload(key: key) else {
+                return
             }
 
-            switch self.destination {
-            case .allCards:
-                let cards = try store.loadCardsMatchingDeck(
-                    filterDefinition: DeckFilterDefinition(version: 2, tags: [])
-                )
-                self.detailState = .allCards(
-                    stats: makeDeckCardStats(cards: cards, now: Date()),
-                    cards: cards
-                )
-            case .deck(let deckId):
-                let deck: Deck
-                do {
-                    deck = try store.loadDeck(deckId: deckId)
-                } catch LocalStoreError.notFound(_) {
-                    self.detailState = nil
-                    return
-                }
-
-                let cards = try store.loadCardsMatchingDeck(filterDefinition: deck.filterDefinition)
-                self.detailState = .deck(
-                    deckItem: makeDeckListItem(deck: deck, cards: cards, now: Date()),
-                    cards: cards
-                )
-            }
+            self.loadedDetail = (key: key, detail: snapshot.detail)
+            self.loadedTagSuggestions = (source: key.source, suggestions: snapshot.tagSuggestions)
+            self.isLoadingDetail = false
+        } catch is CancellationError {
+            return
         } catch {
-            self.detailState = nil
+            guard self.isCurrentReload(key: key) else {
+                return
+            }
+
+            self.loadedDetail = nil
+            self.failedReload = key
+            self.isLoadingDetail = false
             self.store.presentTechnicalError(error)
         }
     }
@@ -1060,7 +1153,7 @@ private func deckEditorEmptyNameValidationMessage() -> String {
     )
 }
 
-private func reviewActionTitle(detailState: DeckDetailScreenState) -> String {
+private func reviewActionTitle(detailState: DeckDetailSnapshot) -> String {
     switch detailState {
     case .allCards:
         return aiSettingsLocalized("settings.workspace.decks.openReview", "Open review")

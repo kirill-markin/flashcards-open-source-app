@@ -385,6 +385,54 @@ func loadWorkspaceTagCountInBackground(
     }.value
 }
 
+struct LibraryReadSource: Equatable {
+    let workspaceId: String?
+    let databaseIdentity: ObjectIdentifier?
+}
+
+extension FlashcardsStore {
+    var libraryReadSource: LibraryReadSource {
+        LibraryReadSource(
+            workspaceId: self.workspace?.workspaceId,
+            databaseIdentity: self.database.map(ObjectIdentifier.init)
+        )
+    }
+}
+
+enum DeckDetailSnapshot: Sendable {
+    case allCards(stats: DeckCardStats, cards: [Card])
+    case deck(deckItem: DeckListItem, cards: [Card])
+}
+
+struct LoadedDeckDetailSnapshot: Sendable {
+    let detail: DeckDetailSnapshot?
+    let tagSuggestions: [TagSuggestion]
+}
+
+typealias TagDetailSnapshot = (stats: DeckCardStats, cards: [Card])
+
+private func loadLibrarySnapshotInBackground<Result: Sendable>(
+    databaseURL: URL,
+    priority: TaskPriority,
+    operation: @escaping @Sendable (LocalDatabase) throws -> Result
+) async throws -> Result {
+    let task = Task.detached(priority: priority) {
+        try Task.checkCancellation()
+        return try withTemporaryLocalLoaderDatabase(
+            database: LocalDatabase(readOnlyDatabaseURL: databaseURL)
+        ) { database in
+            let snapshot = try operation(database)
+            try Task.checkCancellation()
+            return snapshot
+        }
+    }
+    return try await withTaskCancellationHandler {
+        try await task.value
+    } onCancel: {
+        task.cancel()
+    }
+}
+
 func loadWorkspaceTagsSummaryInBackground(
     databaseURL: URL,
     workspaceId: String
@@ -397,6 +445,71 @@ func loadWorkspaceTagsSummaryInBackground(
             }
         }
     }.value
+}
+
+func loadLibraryTagsSummaryInBackground(
+    databaseURL: URL,
+    workspaceId: String
+) async throws -> WorkspaceTagsSummary {
+    try await loadLibrarySnapshotInBackground(databaseURL: databaseURL, priority: .utility) { database in
+        try database.core.inReadTransaction {
+            try database.loadWorkspaceTagsSummary(workspaceId: workspaceId)
+        }
+    }
+}
+
+func loadDeckDetailSnapshotInBackground(
+    databaseURL: URL,
+    workspaceId: String,
+    destination: DeckScreenDestination,
+    now: Date
+) async throws -> LoadedDeckDetailSnapshot {
+    try await loadLibrarySnapshotInBackground(databaseURL: databaseURL, priority: .userInitiated) { database in
+        try database.core.inReadTransaction {
+            let tagsSummary = try database.loadWorkspaceTagsSummary(workspaceId: workspaceId)
+            try Task.checkCancellation()
+
+            let detail: DeckDetailSnapshot?
+            switch destination {
+            case .allCards:
+                let cards = try database.loadCardsMatchingDeck(
+                    workspaceId: workspaceId,
+                    filterDefinition: DeckFilterDefinition(version: 2, tags: [])
+                )
+                try Task.checkCancellation()
+                detail = .allCards(stats: makeDeckCardStats(cards: cards, now: now), cards: cards)
+            case .deck(let deckId):
+                if let deck = try database.loadOptionalDeck(workspaceId: workspaceId, deckId: deckId) {
+                    let cards = try database.loadCardsMatchingDeck(
+                        workspaceId: workspaceId,
+                        filterDefinition: deck.filterDefinition
+                    )
+                    try Task.checkCancellation()
+                    detail = .deck(deckItem: makeDeckListItem(deck: deck, cards: cards, now: now), cards: cards)
+                } else {
+                    detail = nil
+                }
+            }
+
+            return LoadedDeckDetailSnapshot(
+                detail: detail,
+                tagSuggestions: tagsSummary.tags.map { tagSummary in
+                    TagSuggestion(tag: tagSummary.tag, countState: .ready(cardsCount: tagSummary.cardsCount))
+                }
+            )
+        }
+    }
+}
+
+func loadTagDetailSnapshotInBackground(
+    databaseURL: URL,
+    workspaceId: String,
+    tag: String,
+    now: Date
+) async throws -> TagDetailSnapshot {
+    try await loadLibrarySnapshotInBackground(databaseURL: databaseURL, priority: .userInitiated) { database in
+        try database.loadTagDetailSnapshot(workspaceId: workspaceId, tag: tag, now: now)
+    }
 }
 
 func loadDecksListSnapshotInBackground(

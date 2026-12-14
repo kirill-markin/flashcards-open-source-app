@@ -11,7 +11,7 @@ import { useI18n } from "../../../../i18n";
 import { buildLibraryDeckEditRoute, libraryDecksRoute, reviewRoute } from "../../../../routes";
 import { useWorkspacePath, type WorkspacePathBuilder } from "../../../../useWorkspacePath";
 import { loadCardsMatchingDeck } from "../../../../localDb/cards/cards";
-import { loadDeckById, loadDecksListSnapshot } from "../../../../localDb/cards/decks";
+import { loadDeckById } from "../../../../localDb/cards/decks";
 import { captureAppOperationError } from "../../../../observability/appOperationObservation";
 import { handleRefreshLocalDataError } from "../../../shared/refreshLocalDataError";
 import type { Card, DeckFilterDefinition, ReviewFilter } from "../../../../types";
@@ -89,8 +89,6 @@ export function DeckDetailScreen(): ReactElement {
       }
 
       if (deckId === ALL_CARDS_DECK_SLUG) {
-        const decksSnapshot = await loadDecksListSnapshot(activeWorkspace.workspaceId);
-        indexedDbOpenRecoveryState.throwIfFailed();
         const allCards = await loadCardsMatchingDeck(activeWorkspace.workspaceId, {
           version: 2,
           tags: [],
@@ -108,7 +106,6 @@ export function DeckDetailScreen(): ReactElement {
         });
         setScreenErrorMessage("");
         setIsLoading(false);
-        void decksSnapshot;
         return;
       }
 

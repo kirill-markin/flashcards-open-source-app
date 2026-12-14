@@ -16,8 +16,10 @@ import com.flashcardsopensourceapp.data.local.repository.DecksRepository
 import com.flashcardsopensourceapp.data.local.repository.cards.toCardSummary
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.requireCurrentWorkspace
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.runLocalOutboxMutationTransaction
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import java.util.UUID
 
@@ -41,7 +43,7 @@ class LocalDecksRepository(
                     nowMillis = nowMillis
                 )
             }
-        }
+        }.flowOn(Dispatchers.Default)
     }
 
     override fun observeDeck(deckId: String): Flow<DeckSummary?> {
@@ -71,7 +73,7 @@ class LocalDecksRepository(
                         card = card
                     )
             }
-        }
+        }.flowOn(Dispatchers.Default)
     }
 
     override suspend fun createDeck(deckDraft: DeckDraft): String {

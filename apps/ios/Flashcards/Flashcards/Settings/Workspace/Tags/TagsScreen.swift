@@ -8,6 +8,11 @@ private func formatCardsCount(_ cardsCount: Int) -> String {
     return aiSettingsLocalizedFormat("settings.workspace.tags.multipleCards", "%d cards", cardsCount)
 }
 
+private struct TagsReloadKey: Equatable {
+    let source: LibraryReadSource
+    let localReadVersion: Int
+}
+
 struct TagsScreen: View {
     @Environment(FlashcardsStore.self) private var store: FlashcardsStore
     @Environment(AppNavigationModel.self) private var navigation: AppNavigationModel
@@ -15,17 +20,31 @@ struct TagsScreen: View {
     @Environment(\.locale) private var locale
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
-    @State private var loadedWorkspaceId: String?
-    @State private var tagsSummary: WorkspaceTagsSummary = WorkspaceTagsSummary(tags: [], totalCards: 0)
-    @State private var isLoading: Bool = true
+    @State private var loadedTags: (source: LibraryReadSource, summary: WorkspaceTagsSummary)?
+    @State private var failedReload: TagsReloadKey?
     @State private var isSearchPresented: Bool = false
     @State private var searchText: String = ""
 
-    private var filteredTags: [WorkspaceTagSummary] {
-        workspaceTagSummariesMatchingSearchText(
-            tagSummaries: self.tagsSummary.tags,
-            searchText: self.searchText
-        )
+    private var reloadKey: TagsReloadKey? {
+        #if targetEnvironment(macCatalyst)
+        guard self.navigation.isTagsOnLibraryPath, self.navigation.libraryPath.isEmpty else {
+            return nil
+        }
+        #else
+        guard self.navigation.selectedTab == .library, self.navigation.libraryPath.last == .tags else {
+            return nil
+        }
+        #endif
+
+        return TagsReloadKey(source: self.store.libraryReadSource, localReadVersion: self.store.localReadVersion)
+    }
+
+    private var currentTags: WorkspaceTagsSummary? {
+        guard let loadedTags, loadedTags.source == self.store.libraryReadSource else {
+            return nil
+        }
+
+        return loadedTags.summary
     }
 
     var body: some View {
@@ -35,7 +54,16 @@ struct TagsScreen: View {
     }
 
     private func tagsList(recentTagKeys: Set<String>) -> some View {
-        List {
+        let reloadKey = self.reloadKey
+        let source = self.store.libraryReadSource
+        let currentTags = self.currentTags
+        let tags = currentTags?.tags ?? []
+        let filteredTags = workspaceTagSummariesMatchingSearchText(
+            tagSummaries: tags,
+            searchText: self.searchText
+        )
+
+        return List {
             Section {
                 Text(
                     aiSettingsLocalized(
@@ -47,20 +75,23 @@ struct TagsScreen: View {
             }
 
             Section(aiSettingsLocalized("settings.workspace.row.tags", "Tags")) {
-                if self.isLoading || self.loadedWorkspaceId != self.store.workspace?.workspaceId {
+                if currentTags == nil, let reloadKey, self.failedReload == reloadKey {
+                    Text(aiSettingsLocalized("common.unavailable", "Unavailable"))
+                        .foregroundStyle(.secondary)
+                } else if currentTags == nil, source.workspaceId != nil, source.databaseIdentity != nil {
                     Text(aiSettingsLocalized("settings.workspace.tags.loading", "Loading tags…"))
                         .foregroundStyle(.secondary)
-                } else if self.tagsSummary.tags.isEmpty {
+                } else if tags.isEmpty {
                     Text(aiSettingsLocalized("settings.workspace.tags.empty", "No tags have been used yet."))
                         .foregroundStyle(.secondary)
-                } else if self.filteredTags.isEmpty {
+                } else if filteredTags.isEmpty {
                     ContentUnavailableView(
                         aiSettingsLocalized("settings.workspace.tags.noMatching", "No Matching Tags"),
                         systemImage: "magnifyingglass",
                         description: Text(aiSettingsLocalized("common.tryDifferentSearch", "Try a different search."))
                     )
-                } else if let workspaceId = self.loadedWorkspaceId {
-                    ForEach(self.filteredTags, id: \.tag) { tagSummary in
+                } else if let workspaceId = source.workspaceId {
+                    ForEach(filteredTags, id: \.tag) { tagSummary in
                         NavigationLink(value: LibraryNavigationDestination.tagDetail(tag: tagSummary.tag, workspaceId: workspaceId)) {
                             HStack(spacing: 12) {
                                 Label(tagSummary.tag, systemImage: "tag")
@@ -96,8 +127,10 @@ struct TagsScreen: View {
 
                         Spacer()
 
-                        Text("\(tagsSummary.totalCards)")
-                            .font(.headline.monospacedDigit())
+                        if let currentTags {
+                            Text("\(currentTags.totalCards)")
+                                .font(.headline.monospacedDigit())
+                        }
                     }
 
                     Text(
@@ -115,7 +148,7 @@ struct TagsScreen: View {
         .listStyle(.insetGrouped)
         .rememberedListScroll(
             topRowID: self.settingsScroll.topRowID(\.tagsTopRowID, whileOnPath: { self.navigation.isTagsOnLibraryPath }),
-            isContentReady: self.isLoading == false
+            isContentReady: currentTags != nil
         )
         .accessibilityIdentifier(UITestIdentifier.tagsScreen)
         .nativeNavigationTitle(aiSettingsLocalized("settings.workspace.row.tags", "Tags"))
@@ -143,8 +176,10 @@ struct TagsScreen: View {
             AICompanionToolbarItem()
         }
         #endif
-        .task(id: store.localReadVersion) {
-            await self.reloadTagsSummary()
+        .task(id: reloadKey) {
+            if let reloadKey {
+                await self.reloadTagsSummary(key: reloadKey)
+            }
         }
         .onAppear {
             Analytics.trackScreenViewed(.tags)
@@ -156,25 +191,42 @@ struct TagsScreen: View {
         }
     }
 
+    private func isCurrentReload(key: TagsReloadKey) -> Bool {
+        Task.isCancelled == false && self.reloadKey == key
+    }
+
     @MainActor
-    private func reloadTagsSummary() async {
-        guard let database = store.database, let workspaceId = store.workspace?.workspaceId else {
-            self.loadedWorkspaceId = nil
-            self.tagsSummary = WorkspaceTagsSummary(tags: [], totalCards: 0)
-            self.isLoading = false
+    private func reloadTagsSummary(key: TagsReloadKey) async {
+        guard self.isCurrentReload(key: key) else {
             return
         }
 
-        self.isLoading = true
-
-        do {
-            self.tagsSummary = try database.loadWorkspaceTagsSummary(workspaceId: workspaceId)
-            self.loadedWorkspaceId = workspaceId
-        } catch {
-            self.store.presentTechnicalError(error)
+        self.failedReload = nil
+        guard let database = self.store.database, let workspaceId = key.source.workspaceId else {
+            self.loadedTags = nil
+            return
         }
 
-        self.isLoading = false
+        do {
+            let summary = try await loadLibraryTagsSummaryInBackground(
+                databaseURL: database.databaseURL,
+                workspaceId: workspaceId
+            )
+            guard self.isCurrentReload(key: key) else {
+                return
+            }
+
+            self.loadedTags = (source: key.source, summary: summary)
+        } catch is CancellationError {
+            return
+        } catch {
+            guard self.isCurrentReload(key: key) else {
+                return
+            }
+
+            self.failedReload = key
+            self.store.presentTechnicalError(error)
+        }
     }
 }
 
@@ -193,10 +245,14 @@ private func workspaceTagSummariesMatchingSearchText(
 }
 
 #Preview {
+    let navigation = AppNavigationModel()
     NavigationStack {
         TagsScreen()
             .environment(FlashcardsStore())
-            .environment(AppNavigationModel())
+            .environment(navigation)
             .environment(SettingsScrollModel())
+    }
+    .onAppear {
+        navigation.openLibrary(destination: .tags)
     }
 }

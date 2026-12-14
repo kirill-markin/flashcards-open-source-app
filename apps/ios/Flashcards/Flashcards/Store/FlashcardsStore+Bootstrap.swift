@@ -483,25 +483,10 @@ extension FlashcardsStore {
         self.globalErrorMessage = Flashcards.errorMessage(error: error)
     }
 
-    func loadWorkspaceTagsSummary() throws -> WorkspaceTagsSummary {
-        let database = try requireLocalDatabase(database: self.database)
-        let workspaceId = try requireWorkspaceId(workspace: self.workspace)
-        return try database.loadWorkspaceTagsSummary(workspaceId: workspaceId)
-    }
-
     func loadDeck(deckId: String) throws -> Deck {
         let database = try requireLocalDatabase(database: self.database)
         let workspaceId = try requireWorkspaceId(workspace: self.workspace)
         return try database.loadDeck(workspaceId: workspaceId, deckId: deckId)
-    }
-
-    func loadCardsMatchingDeck(filterDefinition: DeckFilterDefinition) throws -> [Card] {
-        let database = try requireLocalDatabase(database: self.database)
-        let workspaceId = try requireWorkspaceId(workspace: self.workspace)
-        return try database.loadCardsMatchingDeck(
-            workspaceId: workspaceId,
-            filterDefinition: filterDefinition
-        )
     }
 
     func makeAIChatStore() -> AIChatStore {
