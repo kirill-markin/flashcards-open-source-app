@@ -63,6 +63,59 @@ export type ProgressReviewHistoryWatermark = Readonly<{
   reviewSequenceId: number;
 }>;
 
+export type ProgressPracticeHistoryWatermark = Readonly<{
+  workspaceId: string;
+  practiceSequenceId: number;
+}>;
+
+export type ProgressPracticeTotals = Readonly<{
+  answerCount: number;
+  distinctCardCount: number;
+}>;
+
+export type ProgressPracticePayload = Readonly<{
+  practice: ProgressPracticeTotals;
+  practiceHistoryWatermarks: ReadonlyArray<ProgressPracticeHistoryWatermark>;
+}>;
+
+export type ProgressPracticeOwner = Readonly<{
+  userId: string;
+  installationId: string;
+  canonicalAccountId: string;
+}>;
+
+export type ProgressPracticeCard = Readonly<{
+  workspaceId: string;
+  cardId: string;
+  answerCount: number;
+  frontText: string | null;
+}>;
+
+export type ProgressPracticeCardEntry = Readonly<{
+  workspaceId: string;
+  cardId: string;
+  latest: string;
+  answerCount: number | null;
+}>;
+
+export type LocalPracticeProgress = Readonly<{
+  owner: ProgressPracticeOwner;
+  revision: string;
+  activeDates: ReadonlyArray<string>;
+  totals: ProgressPracticeTotals | null;
+  cards: ReadonlyArray<ProgressPracticeCardEntry>;
+  workspaces: ReadonlyArray<ProgressPracticeHistoryWatermark & Readonly<{
+    hydrated: boolean | null;
+    additions: (ProgressPracticeTotals & Readonly<{ afterSequenceId: number }>) | null;
+  }>>;
+}>;
+
+export type ProgressPracticeSnapshot = Readonly<{
+  serverOwner?: string;
+  localPractice?: LocalPracticeProgress;
+  practiceDetailsReady?: boolean;
+}>;
+
 export type ReviewProgressBadgeState = Readonly<{
   streakDays: number;
   hasReviewedToday: boolean;
@@ -92,7 +145,7 @@ export type ProgressInsights = Readonly<{
   studySecondsByDay: ReadonlyArray<Readonly<{ date: string; seconds: number }>> | null;
 }>;
 
-export type ProgressSummaryPayload = Readonly<{
+export type ProgressSummaryPayload = Partial<ProgressPracticePayload> & Readonly<{
   timeZone: string;
   generatedAt: string | null;
   reviewHistoryWatermarks: ReadonlyArray<ProgressReviewHistoryWatermark>;
@@ -100,7 +153,7 @@ export type ProgressSummaryPayload = Readonly<{
   insights: ProgressInsights | null;
 }>;
 
-export type ProgressSeries = Readonly<{
+export type ProgressSeries = Partial<ProgressPracticePayload> & Readonly<{
   timeZone: string;
   from: string;
   to: string;
@@ -137,12 +190,13 @@ export type ProgressReviewSchedule = Readonly<{
   buckets: ReadonlyArray<ProgressReviewScheduleBucket>;
 }>;
 
-export type ProgressSummarySnapshot = ProgressSummaryPayload & Readonly<{
+export type ProgressSummarySnapshot = ProgressSummaryPayload & ProgressPracticeSnapshot & Readonly<{
+  reportedActiveDates?: ReadonlyArray<string>;
   source: "server" | "local_only";
   isApproximate: boolean;
 }>;
 
-export type ProgressSeriesSnapshot = ProgressSeries & Readonly<{
+export type ProgressSeriesSnapshot = ProgressSeries & ProgressPracticeSnapshot & Readonly<{
   chartData: ProgressChartData;
   source: "server" | "local_only";
   isApproximate: boolean;

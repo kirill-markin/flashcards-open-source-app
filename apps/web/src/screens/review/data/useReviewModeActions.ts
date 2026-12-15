@@ -2,6 +2,8 @@ import { useEffect, useInsertionEffect, useLayoutEffect, useRef, useState } from
 import { track } from "../../../analytics";
 import type { AnalyticsPracticeEndReason, AnalyticsReviewActionFailureReason, AnalyticsReviewMode } from "../../../analytics/events";
 import type { AppDataContextValue } from "../../../appData/context/types";
+import { applyRatingToVisibleProgressBadges } from "../../../appData/progress/invalidation/deferredProgressRefresh";
+import { buildProgressDateContext } from "../../../progress/progressDates";
 import { selectReviewTimingPreferences } from "../../../appData/session/reviewTimingPreferences";
 import {
   announceReviewDeferralsToOtherTabs,
@@ -260,10 +262,13 @@ export function useReviewModeActions(data: AppDataContextValue, review: UseRevie
     })) data.setErrorMessage(t("appError.technicalError.message"));
   }
 
-  function afterCommit(cardId: string): void {
+  function afterCommit(cardId: string, localDate: string | null): void {
     if (userId === null || workspaceId === null) return;
     try {
       if (isPractice) {
+        if (localDate !== null && data.cloudSettings !== null) {
+          applyRatingToVisibleProgressBadges({ userId, workspaceId, installationId: data.cloudSettings.installationId, localDate });
+        }
         announceWorkspaceLocalDataChangeToOtherTabs(userId, workspaceId, practiceProgress);
       } else {
         review.notifyLocalDeferral(cardId);
@@ -293,7 +298,7 @@ export function useReviewModeActions(data: AppDataContextValue, review: UseRevie
             }
             throw error;
           }
-          afterCommit(card.cardId);
+          afterCommit(card.cardId, null);
           if (scopeRef.current === scope) track({ name: "review_deferred", screen: "review", mode, delaySeconds });
         },
       });
@@ -311,6 +316,7 @@ export function useReviewModeActions(data: AppDataContextValue, review: UseRevie
       return "saved";
     }
     data.setErrorMessage("");
+    const localDate = buildProgressDateContext(new Date(tappedAtMillis)).today;
     try {
       await saveTap({
         mode: "practice", card: shown.card, tappedAtMillis, delaySeconds, rating: action,
@@ -339,7 +345,7 @@ export function useReviewModeActions(data: AppDataContextValue, review: UseRevie
       }
       return "failed";
     }
-    afterCommit(card.cardId);
+    afterCommit(card.cardId, localDate);
     return runRef.current === run ? "saved" : "stale";
   }
 

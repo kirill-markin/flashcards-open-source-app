@@ -42,7 +42,13 @@ import {
 import { useProgressLeaderboardSourcePipeline } from "./pipelines/leaderboardSource";
 import { useProgressReviewScheduleSourcePipeline } from "./pipelines/reviewScheduleSource";
 import { useProgressSeriesSourcePipeline } from "./pipelines/seriesSource";
-import { useProgressSummarySourcePipeline } from "./pipelines/summarySource";
+import {
+  privateProgressKey,
+  useProgressReportOwner,
+  useProgressSummarySourcePipeline,
+  type PersonalProgressInput,
+  type ProgressReportOwner,
+} from "./pipelines/summarySource";
 
 type UseProgressSourceParams = Readonly<{
   activeWorkspace: WorkspaceSummary | null;
@@ -56,10 +62,13 @@ type UseProgressSourceParams = Readonly<{
   canExposeTechnicalErrors: boolean;
   indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState;
   sections: ProgressSourceSections;
+  personalReports?: PersonalProgressInput;
 }>;
 
 type UseProgressSourceResult = Readonly<{
   progressSourceState: ProgressSourceState;
+  manualRefreshVersion: number;
+  reportOwner: ProgressReportOwner | null | undefined;
   refreshProgress: () => Promise<void>;
 }>;
 
@@ -107,8 +116,13 @@ export function useProgressSource(params: UseProgressSourceParams): UseProgressS
     () => buildProgressReviewScheduleInputForDateContext(timeContext),
     [timeContext],
   );
-  const summaryScopeKey = resolveProgressSummaryScopeKey(includeSummary, accessibleWorkspaceIds, summaryInput);
-  const seriesScopeKey = resolveProgressSeriesScopeKey(includeSeries, accessibleWorkspaceIds, seriesInput);
+  const summaryKey = resolveProgressSummaryScopeKey(includeSummary, accessibleWorkspaceIds, summaryInput);
+  const seriesKey = resolveProgressSeriesScopeKey(includeSeries, accessibleWorkspaceIds, seriesInput);
+  const reportOwner = useProgressReportOwner(
+    params, params.personalReports, indexedDbOpenRecoveryState, summaryKey ?? seriesKey,
+  );
+  const summaryScopeKey = privateProgressKey(summaryKey, reportOwner);
+  const seriesScopeKey = privateProgressKey(seriesKey, reportOwner);
   const reviewScheduleScopeKey = resolveProgressReviewScheduleScopeKey(
     includeReviewSchedule,
     accessibleWorkspaceIds,
@@ -158,6 +172,7 @@ export function useProgressSource(params: UseProgressSourceParams): UseProgressS
     indexedDbOpenRecoveryState,
     manualRefreshVersion,
     progressLocalVersion,
+    reportOwner,
     refreshKey: summaryRefreshKey,
     scopeKey: summaryScopeKey,
   });
@@ -174,6 +189,7 @@ export function useProgressSource(params: UseProgressSourceParams): UseProgressS
     indexedDbOpenRecoveryState,
     manualRefreshVersion,
     progressLocalVersion,
+    reportOwner,
     refreshKey: seriesRefreshKey,
     scopeKey: seriesScopeKey,
   });
@@ -320,8 +336,14 @@ export function useProgressSource(params: UseProgressSourceParams): UseProgressS
     summaryScopeKey,
   ]);
 
+  // Effects reset the reducer after render. Hide the previous account's data on the transition frame.
+  const changingScope = reportOwner !== undefined && (
+    summaryScopeKey !== progressSourceState.summary.scopeKey || seriesScopeKey !== progressSourceState.series.scopeKey
+  );
   return {
-    progressSourceState,
+    progressSourceState: changingScope ? createInitialProgressSourceState() : progressSourceState,
+    manualRefreshVersion,
+    reportOwner,
     refreshProgress,
   };
 }

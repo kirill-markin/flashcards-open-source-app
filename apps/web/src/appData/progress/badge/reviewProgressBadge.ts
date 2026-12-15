@@ -3,6 +3,7 @@ import type { ProgressSummarySnapshot, ProgressSummarySourceState, ReviewProgres
 import { createDefaultStreakFreeze } from "../../../progress/streakFreeze";
 import { useProgressInvalidationState } from "../invalidation/progressInvalidation";
 import { useProgressSource } from "../progressSource";
+import { usePracticeProgress } from "../source/pipelines/summarySource";
 import { useAppData } from "../../context/provider";
 import { useAppErrorDialog } from "../../../appError/AppErrorContext";
 
@@ -59,15 +60,17 @@ export function formatReviewProgressFreezeValue(
 }
 
 export function useReviewProgressBadge(): ReviewProgressBadgeState {
+  const data = useAppData();
   const {
     activeWorkspace,
     availableWorkspaces,
     cloudSettings,
     sessionVerificationState,
-  } = useAppData();
-  const { indexedDbOpenRecoveryState } = useAppErrorDialog();
+  } = data;
+  const { requireSyncCacheOwnerReload, indexedDbOpenRecoveryState } = useAppErrorDialog();
   const { progressLocalVersion, progressServerInvalidationVersion } = useProgressInvalidationState();
-  const { progressSourceState } = useProgressSource({
+  const { progressSourceState: base, manualRefreshVersion, reportOwner } = useProgressSource({
+    personalReports: { session: data.session, requireSyncCacheOwnerReload },
     activeWorkspace,
     availableWorkspaces,
     cloudSettings,
@@ -80,6 +83,7 @@ export function useReviewProgressBadge(): ReviewProgressBadgeState {
     indexedDbOpenRecoveryState,
     sections: REVIEW_PROGRESS_BADGE_SECTIONS,
   });
+  const progressSourceState = usePracticeProgress(base, data, reportOwner, progressLocalVersion, manualRefreshVersion, indexedDbOpenRecoveryState, false);
 
   return useMemo(
     () => buildReviewProgressBadgeState(progressSourceState.summary),

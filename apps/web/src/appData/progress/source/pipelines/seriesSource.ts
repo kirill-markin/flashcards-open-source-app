@@ -4,9 +4,11 @@ import {
   type IndexedDbOpenRecoveryState,
 } from "../../../../appError/AppErrorContext";
 import { loadProgressSeries } from "../../../../api";
+import { readCachedPractice, type ProgressReportOwner } from "./summarySource";
 import {
   loadLocalProgressActiveDates,
   loadLocalProgressDailyReviews,
+  loadPendingProgressActiveDates,
   loadPendingProgressDailyReviews,
 } from "../../../../localDb/progress/progress";
 import type {
@@ -57,6 +59,7 @@ type ProgressSeriesSourcePipelineParams = Readonly<{
   indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState;
   manualRefreshVersion: number;
   progressLocalVersion: number;
+  reportOwner: ProgressReportOwner | null | undefined;
   refreshKey: string | null;
   scopeKey: ProgressScopeKey | null;
 }>;
@@ -77,10 +80,12 @@ export function useProgressSeriesSourcePipeline(
     indexedDbOpenRecoveryState,
     manualRefreshVersion,
     progressLocalVersion,
+    reportOwner,
     refreshKey,
     scopeKey,
   } = params;
   const localLoadSequenceRef = useRef<number>(0);
+  const owner = reportOwner?.key;
   const serverRefreshPromisesRef = useRef<Map<ProgressScopeKey, Promise<void>>>(new Map());
   const requestedRefreshKeysRef = useRef<Map<ProgressScopeKey, string>>(new Map());
 
@@ -106,10 +111,15 @@ export function useProgressSeriesSourcePipeline(
     dispatch({
       type: "series_scope_initialized",
       scopeKey,
-      serverBase: persistedSeries === null ? null : createProgressSeriesSnapshot(persistedSeries, "server", false),
+      serverBase: persistedSeries === null ? null : createProgressSeriesSnapshot({
+        ...persistedSeries,
+        ...(owner === undefined ? {} : readCachedPractice("series", scopeKey, persistedSeries.generatedAt)),
+        serverOwner: owner,
+      }, "server", false),
       canRenderServerBase: canLoadServerBaseRef.current,
     });
-  }, [canLoadServerBase, canLoadServerBaseRef, currentScopeKeyRef, dispatch, indexedDbOpenRecoveryState, scopeKey]);
+    return () => { currentScopeKeyRef.current = null; };
+  }, [canLoadServerBase, canLoadServerBaseRef, currentScopeKeyRef, dispatch, indexedDbOpenRecoveryState, owner, scopeKey]);
 
   useEffect(() => {
     if (scopeKey === null || indexedDbOpenRecoveryState.hasFailed()) {
@@ -125,14 +135,17 @@ export function useProgressSeriesSourcePipeline(
         indexedDbOpenRecoveryState,
       ),
       runRecoveryGuardedProgressLocalRead(
-        () => loadLocalProgressActiveDates(accessibleWorkspaceIds, input.timeZone),
+        () => reportOwner
+          ? loadPendingProgressActiveDates(accessibleWorkspaceIds, input.timeZone)
+          : loadLocalProgressActiveDates(accessibleWorkspaceIds, input.timeZone),
         indexedDbOpenRecoveryState,
       ),
       runRecoveryGuardedProgressLocalRead(
         () => loadPendingProgressDailyReviews(accessibleWorkspaceIds, input),
         indexedDbOpenRecoveryState,
       ),
-    ]).then(([localDailyReviews, localActiveDates, pendingLocalDailyReviews]) => {
+    ]).then(async ([localDailyReviews, localActiveDates, pendingLocalDailyReviews]) => {
+      await reportOwner?.requireCurrent();
       if (
         indexedDbOpenRecoveryState.hasFailed()
         || currentScopeKeyRef.current !== scopeKey
@@ -162,6 +175,7 @@ export function useProgressSeriesSourcePipeline(
         return;
       }
 
+      if (reportOwner?.handleOwnerChange(error)) return;
       const technicalError = normalizeProgressSourceError(error);
       const wasCaptured = canExposeTechnicalErrors
         && captureProgressLocalLoadError(technicalError, {
@@ -189,6 +203,7 @@ export function useProgressSeriesSourcePipeline(
     indexedDbOpenRecoveryState,
     manualRefreshVersion,
     progressLocalVersion,
+    reportOwner,
     scopeKey,
   ]);
 
@@ -223,7 +238,10 @@ export function useProgressSeriesSourcePipeline(
           }
 
           try {
-            const serverSeries = normalizeProgressSeries(await loadProgressSeries(refreshInput));
+            const serverSeries = normalizeProgressSeries(reportOwner
+              ? await loadProgressSeries(refreshInput, reportOwner)
+              : await loadProgressSeries(refreshInput));
+            await reportOwner?.requireCurrent();
             if (indexedDbOpenRecoveryState.hasFailed()) {
               return;
             }
@@ -235,11 +253,14 @@ export function useProgressSeriesSourcePipeline(
               && canLoadServerBaseRef.current
               && isCurrentRefreshRequest
             ) {
+              if (owner === undefined && serverSeries.practice !== undefined) {
+                throw new Error("Personal progress requires a verified report owner.");
+              }
               storePersistedProgressSeries(targetScopeKey, serverSeries);
               dispatch({
                 type: "series_server_load_succeeded",
                 scopeKey: targetScopeKey,
-                serverBase: createProgressSeriesSnapshot(serverSeries, "server", false),
+                serverBase: createProgressSeriesSnapshot({ ...serverSeries, serverOwner: owner }, "server", false),
                 canRenderServerBase: canLoadServerBaseRef.current,
               });
             }
@@ -256,6 +277,7 @@ export function useProgressSeriesSourcePipeline(
               && canLoadServerBaseRef.current
               && isCurrentRefreshRequest
             ) {
+              if (reportOwner?.handleOwnerChange(error)) return;
               const technicalError = normalizeProgressSourceError(error);
               const wasCaptured = canExposeTechnicalErrors
                 && captureProgressServerLoadError(technicalError, {
@@ -286,7 +308,7 @@ export function useProgressSeriesSourcePipeline(
 
     serverRefreshPromisesRef.current.set(targetScopeKey, refreshPromise);
     return refreshPromise;
-  }, [activeWorkspaceId, canExposeTechnicalErrors, canLoadServerBaseRef, currentScopeKeyRef, dispatch, indexedDbOpenRecoveryState, installationId]);
+  }, [activeWorkspaceId, canExposeTechnicalErrors, canLoadServerBaseRef, currentScopeKeyRef, dispatch, indexedDbOpenRecoveryState, installationId, owner, reportOwner]);
 
   useEffect(() => {
     if (scopeKey === null || refreshKey === null || indexedDbOpenRecoveryState.hasFailed()) {
@@ -298,7 +320,7 @@ export function useProgressSeriesSourcePipeline(
     }
 
     void refreshProgressSeries(scopeKey, input, refreshKey);
-  }, [indexedDbOpenRecoveryState, input, refreshKey, refreshProgressSeries, scopeKey]);
+  }, [indexedDbOpenRecoveryState, input, owner, refreshKey, refreshProgressSeries, scopeKey]);
 
   return {
     refreshProgressSeries,

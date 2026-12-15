@@ -18,24 +18,59 @@ import type {
   ProgressSummaryInput,
   ProgressSummaryPayload,
 } from "../../types";
-import { parseContractResponse } from "../transport/response";
-import { allowAuthRecoveryWithTransientNetworkRetry, requestJson } from "../transport/transport";
+import { parseContractResponse, type ParsedResponsePayload } from "../transport/response";
+import { allowAuthRecoveryWithTransientNetworkRetry, bindSessionIdentitySignal, readAccountSession, requestJson } from "../transport/transport";
+import { ApiError } from "../transport/errors";
+import { SyncCacheOwnerChangedError } from "../../localDb/sync/cloudSettings";
 
-export async function loadProgressSummary(input: ProgressSummaryInput): Promise<ProgressSummaryPayload> {
+type ProgressRequestOwner = Readonly<{
+  userId: string;
+  canonicalAccountId: string;
+  signal: AbortSignal;
+  requireCurrent: () => Promise<void>;
+}>;
+
+async function requestPrivateProgress(path: string, owner: ProgressRequestOwner | undefined): Promise<ParsedResponsePayload> {
+  if (owner === undefined) return requestJson(path, { method: "GET" }, allowAuthRecoveryWithTransientNetworkRetry);
+  const binding = bindSessionIdentitySignal(owner.signal);
+  try {
+    const report = await requestJson(path, { method: "GET", signal: binding.signal }, {
+      ...allowAuthRecoveryWithTransientNetworkRetry, expectedUserId: owner.userId, beforeSend: owner.requireCurrent,
+    });
+    // These GETs return no user ID. Another tab can replace the cookie without updating this tab's session.
+    const session = await readAccountSession(owner.userId, binding.signal).catch((error: unknown) => {
+      if (binding.signal.aborted || error instanceof ApiError) throw error;
+      throw new SyncCacheOwnerChangedError("Cannot verify the account for this progress report. Reload the page.", { cause: error });
+    });
+    binding.signal.throwIfAborted();
+    if ((session.canonicalAccountId ?? session.userId) !== owner.canonicalAccountId) {
+      throw new SyncCacheOwnerChangedError("The account changed during the progress request. Reload the page.");
+    }
+    return report;
+  } finally {
+    binding.dispose();
+  }
+}
+
+export async function loadProgressSummary(
+  input: ProgressSummaryInput,
+  owner?: ProgressRequestOwner,
+): Promise<ProgressSummaryPayload> {
   const searchParams = new URLSearchParams({
     timeZone: input.timeZone,
   });
 
   return parseContractResponse(
-    await requestJson(`/me/progress/summary?${searchParams.toString()}`, {
-      method: "GET",
-    }, allowAuthRecoveryWithTransientNetworkRetry),
+    await requestPrivateProgress(`/me/progress/summary?${searchParams.toString()}`, owner),
     "GET /me/progress/summary",
     parseProgressSummaryResponse,
   );
 }
 
-export async function loadProgressSeries(input: ProgressSeriesInput): Promise<ProgressSeries> {
+export async function loadProgressSeries(
+  input: ProgressSeriesInput,
+  owner?: ProgressRequestOwner,
+): Promise<ProgressSeries> {
   const searchParams = new URLSearchParams({
     timeZone: input.timeZone,
     from: input.from,
@@ -43,9 +78,7 @@ export async function loadProgressSeries(input: ProgressSeriesInput): Promise<Pr
   });
 
   return parseContractResponse(
-    await requestJson(`/me/progress/series?${searchParams.toString()}`, {
-      method: "GET",
-    }, allowAuthRecoveryWithTransientNetworkRetry),
+    await requestPrivateProgress(`/me/progress/series?${searchParams.toString()}`, owner),
     "GET /me/progress/series",
     parseProgressSeriesResponse,
   );

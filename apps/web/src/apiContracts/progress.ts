@@ -14,6 +14,8 @@ import type {
   ProgressLeaderboardViewer,
   ProgressLeaderboardWindow,
   ProgressLeaderboardWindowKey,
+  ProgressPracticeHistoryWatermark,
+  ProgressPracticePayload,
   ProgressReviewHistoryWatermark,
   ProgressReviewSchedule,
   ProgressSeries,
@@ -211,6 +213,36 @@ function parseOptionalProgressReviewHistoryWatermarkArray(
   ) ?? [];
 }
 
+function parsePracticeWatermark(value: unknown, endpoint: string, path: string): ProgressPracticeHistoryWatermark {
+  const row = parseObject(value, endpoint, path);
+  return {
+    workspaceId: parseRequiredField(row, "workspaceId", endpoint, path, parseString),
+    practiceSequenceId: parseRequiredField(row, "practiceSequenceId", endpoint, path, parseNonNegativeSafeInteger),
+  };
+}
+
+export function parseProgressPractice(
+  report: JsonObject,
+  endpoint: string,
+): Partial<ProgressPracticePayload> {
+  if (!("practice" in report) && !("practiceHistoryWatermarks" in report)) return {};
+
+  const totals = parseRequiredField(report, "practice", endpoint, "", parseObject);
+  const answerCount = parseRequiredField(totals, "answerCount", endpoint, "practice", parseNonNegativeSafeInteger);
+  const distinctCardCount = parseRequiredField(totals, "distinctCardCount", endpoint, "practice", parseNonNegativeSafeInteger);
+  if (distinctCardCount > answerCount || (answerCount > 0 && distinctCardCount === 0)) {
+    throw new ApiContractError(endpoint, "practice.distinctCardCount", "a distinct card count consistent with answerCount");
+  }
+  const practiceHistoryWatermarks = parseArray(
+    report.practiceHistoryWatermarks, endpoint, "practiceHistoryWatermarks", parsePracticeWatermark,
+  );
+  const workspaceIds = new Set(practiceHistoryWatermarks.map((row) => row.workspaceId));
+  if (workspaceIds.size !== practiceHistoryWatermarks.length || workspaceIds.has("")) {
+    throw new ApiContractError(endpoint, "practiceHistoryWatermarks", "one watermark per workspace");
+  }
+  return { practice: { answerCount, distinctCardCount }, practiceHistoryWatermarks };
+}
+
 function parseProgressReviewScheduleBucketArray(
   value: unknown,
   endpoint: string,
@@ -292,20 +324,10 @@ function parseStreakDayArray(
   return parseArray(value, endpoint, path, parseStreakDay);
 }
 
-// Wire-shape note: the backend always emits `generatedAt` as a non-null ISO string for
-// the progress summary, series, and review-schedule endpoints (see apps/backend/src/progress/index.ts).
-// We therefore parse it strictly with `parseRequiredField(... parseString)` so a missing or
-// null value fails loud with `ApiContractError` instead of being silently coerced to null,
-// matching the project's "no fallbacks / fail loud" rule.
-//
-// The shared in-memory types (`ProgressSummaryPayload`, `ProgressSeries`,
-// `ProgressReviewSchedule`) keep `generatedAt: string | null` because callers also
-// construct local-only fallback snapshots (e.g. `localDb/reviews/reviewSchedule.ts`,
-// `progressSnapshots.buildLocalFallbackSeries`) where there is no server timestamp;
-// assigning a strictly-parsed `string` into the nullable field is type-safe.
 export function parseProgressSeriesResponse(value: unknown, endpoint: string): ProgressSeries {
   const objectValue = parseObject(value, endpoint, "");
   return {
+    ...parseProgressPractice(objectValue, endpoint),
     timeZone: parseRequiredField(objectValue, "timeZone", endpoint, "", parseString),
     from: parseRequiredField(objectValue, "from", endpoint, "", parseString),
     to: parseRequiredField(objectValue, "to", endpoint, "", parseString),
@@ -426,6 +448,7 @@ export function parseProgressSummaryResponse(value: unknown, endpoint: string): 
   const objectValue = parseObject(value, endpoint, "");
 
   return {
+    ...parseProgressPractice(objectValue, endpoint),
     timeZone: parseRequiredField(objectValue, "timeZone", endpoint, "", parseString),
     generatedAt: parseRequiredField(objectValue, "generatedAt", endpoint, "", parseString),
     reviewHistoryWatermarks: parseOptionalProgressReviewHistoryWatermarkArray(
@@ -434,7 +457,6 @@ export function parseProgressSummaryResponse(value: unknown, endpoint: string): 
       "",
     ),
     summary: parseRequiredField(objectValue, "summary", endpoint, "", parseProgressSummary),
-    // Older servers omit insights.
     insights: parseOptionalField(objectValue, "insights", endpoint, "", parseProgressInsights) ?? null,
   };
 }

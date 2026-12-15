@@ -11,7 +11,14 @@ export type DeferredProgressRefresh = Readonly<{
   didChangeServerProgress: boolean;
 }>;
 
-type VisibleProgressRatingListener = () => void;
+type CommittedPracticeRating = Readonly<{
+  userId: string;
+  installationId: string;
+  workspaceId: string;
+  localDate: string;
+}>;
+
+type VisibleProgressRatingListener = (rating?: CommittedPracticeRating) => void;
 
 export const progressDeferredRefreshDelayMs = 3_000;
 
@@ -48,9 +55,9 @@ let shownProgressScreenCount = 0;
  * A rating updates only the streak badge in memory; summary, charts and leaderboard rescans wait for
  * `scheduleDeferredProgressRefresh`: docs/fsrs-scheduling-logic.md#non-blocking-review
  */
-export function applyRatingToVisibleProgressBadges(): void {
+export function applyRatingToVisibleProgressBadges(rating?: CommittedPracticeRating): void {
   for (const listener of visibleProgressRatingListeners) {
-    listener();
+    listener(rating);
   }
 }
 
