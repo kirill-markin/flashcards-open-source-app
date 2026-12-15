@@ -5,6 +5,7 @@ import type {
 import type { Deck } from "../../decks";
 import type { MediaAsset } from "../../mediaAssets/types";
 import type { WorkspaceSchedulerSettings } from "../../scheduling/workspaceSettings";
+import type { PracticeAnswerInput } from "./input";
 import type { LegacyEffortLevel } from "./legacyEffort";
 
 export type TimestampValue = Date | string;
@@ -63,6 +64,21 @@ export type ReviewHistoryRow = Readonly<{
   reviewed_at_server: TimestampValue;
   reviewed_time_zone: string | null;
   review_sequence: string | number;
+}>;
+
+export type PracticeHistoryRow = Readonly<{
+  attempt_id: string;
+  workspace_id: string;
+  card_id: string;
+  session_id: string;
+  rating: PracticeAnswerInput["rating"];
+  answered_at_client: TimestampValue;
+  time_zone: string;
+  local_date: string;
+  delay_seconds: number;
+  shown_early: boolean;
+  answered_at_server: TimestampValue;
+  practice_sequence: string | number;
 }>;
 
 export type BootstrapProjectionRow = Readonly<{
@@ -150,11 +166,24 @@ export type SyncBootstrapPushResult = Readonly<{
   bootstrapHotChangeId: number;
 }>;
 
+export type PracticeHistoryAnswer = PracticeAnswerInput & Readonly<{
+  workspaceId: string;
+  localDate: string;
+  answeredAtServer: string;
+  practiceSequenceId: number;
+}>;
+
+export type PracticeHistoryPage = Readonly<{
+  practiceAnswers: ReadonlyArray<PracticeHistoryAnswer>;
+  nextPracticeSequenceId: number;
+  practiceHasMore: boolean;
+}>;
+
 export type SyncReviewHistoryPullResult = Readonly<{
   reviewEvents: ReadonlyArray<ReviewEvent>;
   nextReviewSequenceId: number;
   hasMore: boolean;
-}>;
+}> & (PracticeHistoryPage | { readonly [Key in keyof PracticeHistoryPage]?: never });
 
 export type SyncReviewHistoryImportResult = Readonly<{
   importedCount: number;

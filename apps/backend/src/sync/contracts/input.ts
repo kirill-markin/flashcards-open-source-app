@@ -505,6 +505,26 @@ const syncBootstrapPushInputSchema = z.object({
   ),
 });
 
+export const practiceAnswerPayloadSchema = z.object({
+  attemptId: z.uuid(),
+  cardId: z.guid(),
+  sessionId: z.uuid(),
+  rating: reviewRatingSchema,
+  answeredAtClient: z.iso.datetime().refine((value) => !value.startsWith("0000-"), "Invalid year"),
+  timeZone: z.string().transform((value, context) => {
+    const zone = validateIanaTimeZone(value);
+    if (!zone.ok || /^[+-]/.test(zone.canonicalTimeZone)) {
+      context.addIssue({ code: "custom", message: "timeZone must be a valid IANA timezone" });
+      return z.NEVER;
+    }
+    return zone.canonicalTimeZone;
+  }),
+  delaySeconds: z.int32().positive(),
+  shownEarly: z.boolean(),
+});
+
+export type PracticeAnswerInput = Readonly<z.infer<typeof practiceAnswerPayloadSchema>>;
+
 const syncReviewHistoryPullInputSchema = z.object({
   installationId: installationIdSchema,
   platform: platformSchema,
@@ -514,6 +534,7 @@ const syncReviewHistoryPullInputSchema = z.object({
   isAutomation: automationDeclarationSchema,
   isTestDistribution: testDistributionDeclarationSchema,
   afterReviewSequenceId: z.number().int().nonnegative(),
+  afterPracticeSequenceId: z.number().int().nonnegative().optional(),
   limit: z.number().int().positive().max(syncReviewHistoryPullLimit),
 });
 

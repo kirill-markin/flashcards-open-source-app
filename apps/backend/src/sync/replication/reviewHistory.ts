@@ -14,6 +14,9 @@ import type {
   SyncReviewHistoryPullInput,
 } from "../contracts/input";
 import type {
+  PracticeHistoryAnswer,
+  PracticeHistoryPage,
+  PracticeHistoryRow,
   ReviewHistoryRow,
   ReviewSequenceRow,
   SyncReviewHistoryImportResult,
@@ -124,6 +127,52 @@ export async function processSyncReviewHistoryImportInExecutor(
   };
 }
 
+function mapPracticeHistoryRow(row: PracticeHistoryRow): PracticeHistoryAnswer {
+  const practiceSequenceId = Number(row.practice_sequence);
+  if (!Number.isSafeInteger(practiceSequenceId) || practiceSequenceId < 1) {
+    throw new Error(`Invalid practice history sequence: ${row.practice_sequence}`);
+  }
+  return {
+    attemptId: row.attempt_id,
+    workspaceId: row.workspace_id,
+    cardId: row.card_id,
+    sessionId: row.session_id,
+    rating: row.rating,
+    answeredAtClient: toIsoString(row.answered_at_client),
+    timeZone: row.time_zone,
+    localDate: row.local_date,
+    delaySeconds: row.delay_seconds,
+    shownEarly: row.shown_early,
+    answeredAtServer: toIsoString(row.answered_at_server),
+    practiceSequenceId,
+  };
+}
+
+async function loadPracticeHistoryPage(
+  executor: DatabaseExecutor,
+  userId: string,
+  workspaceId: string,
+  afterPracticeSequenceId: number,
+  limit: number,
+): Promise<PracticeHistoryPage> {
+  const result = await executor.query<PracticeHistoryRow>(
+    `SELECT attempt_id, workspace_id, card_id, session_id, rating, answered_at_client, time_zone,
+            to_char(local_date, 'YYYY-MM-DD') AS local_date, delay_seconds, shown_early,
+            answered_at_server, practice_sequence
+     FROM content.practice_answers
+     WHERE user_id = $1 AND workspace_id = $2 AND practice_sequence > $3
+     ORDER BY practice_sequence ASC
+     LIMIT $4`,
+    [userId, workspaceId, afterPracticeSequenceId, limit + 1],
+  );
+  const practiceAnswers = result.rows.slice(0, limit).map(mapPracticeHistoryRow);
+  return {
+    practiceAnswers,
+    nextPracticeSequenceId: practiceAnswers.at(-1)?.practiceSequenceId ?? afterPracticeSequenceId,
+    practiceHasMore: result.rows.length > limit,
+  };
+}
+
 export async function processSyncReviewHistoryPull(
   workspaceId: string,
   userId: string,
@@ -160,11 +209,13 @@ export async function processSyncReviewHistoryPull(
       ? input.afterReviewSequenceId
       : toNumber(visibleRows[visibleRows.length - 1].review_sequence) ?? input.afterReviewSequenceId;
 
-    return {
-      reviewEvents,
-      nextReviewSequenceId,
-      hasMore,
-    };
+    const reviews = { reviewEvents, nextReviewSequenceId, hasMore };
+    if (input.afterPracticeSequenceId === undefined) {
+      return reviews;
+    }
+
+    const practice = await loadPracticeHistoryPage(executor, userId, workspaceId, input.afterPracticeSequenceId, input.limit);
+    return { ...reviews, ...practice };
   });
 }
 
