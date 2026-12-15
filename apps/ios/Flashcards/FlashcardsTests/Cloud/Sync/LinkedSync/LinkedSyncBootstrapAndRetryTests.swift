@@ -1,4 +1,5 @@
 import Foundation
+import os
 import XCTest
 @testable import Flashcards
 
@@ -505,6 +506,8 @@ final class LinkedSyncBootstrapAndRetryTests: LocalWorkspaceSyncTestCase {
         )
         try database.setHasHydratedHotState(workspaceId: workspaceId, hasHydratedHotState: true)
         let initialAdoption = try XCTUnwrap(try database.guestFirstCardAdditionAdoption(session: guest))
+        let reviewScope = try database.reviewModeScope(workspaceId: workspaceId)
+        let deferralBootstrapCount = OSAllocatedUnfairLock(initialState: 0)
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [CloudSyncRunnerTestURLProtocol.self]
         let runner = CloudSyncRunner(
@@ -527,6 +530,7 @@ final class LinkedSyncBootstrapAndRetryTests: LocalWorkspaceSyncTestCase {
                 XCTAssertEqual(object["includeReviewDeferrals"] as? Bool, true)
                 XCTAssertEqual(object["reviewDeferralsOnly"] as? Bool, true)
                 XCTAssertTrue(object["cursor"] is NSNull)
+                deferralBootstrapCount.withLock { $0 += 1 }
                 status = 200
                 data = Data("""
                 {"entries":[],"nextCursor":null,"hasMore":false,"bootstrapHotChangeId":0,
@@ -580,6 +584,9 @@ final class LinkedSyncBootstrapAndRetryTests: LocalWorkspaceSyncTestCase {
         XCTAssertEqual(editOnly.guestFirstCardAdditionAdoptionFailure, .clockSkew)
         XCTAssertNil(editOnly.deferredGuestContentFailure)
         XCTAssertNil(editOnly.reviewModeSyncIssue)
+        XCTAssertEqual(deferralBootstrapCount.withLock { $0 }, 1)
+        let firstSyncState = try database.workspaceSyncStateStore.loadReviewModeSyncState(scope: reviewScope)
+        XCTAssertEqual(firstSyncState.reviewDeferralsSnapshotChangeId, 0)
         XCTAssertEqual(editOnly.acknowledgedOperationCount, 1)
         XCTAssertTrue(try database.loadOutboxEntries(workspaceId: workspaceId, limit: 1).isEmpty)
 
@@ -614,6 +621,9 @@ final class LinkedSyncBootstrapAndRetryTests: LocalWorkspaceSyncTestCase {
         XCTAssertEqual(CloudSyncRunnerTestURLProtocol.pushEntityIds, [existing.cardId, existing.cardId])
         XCTAssertEqual(CloudSyncRunnerTestURLProtocol.pullAfterHotChangeIds, [0, 1])
         XCTAssertEqual(CloudSyncRunnerTestURLProtocol.requestCount, 1)
+        XCTAssertEqual(deferralBootstrapCount.withLock { $0 }, 1)
+        let secondSyncState = try database.workspaceSyncStateStore.loadReviewModeSyncState(scope: reviewScope)
+        XCTAssertEqual(secondSyncState.reviewDeferralsSnapshotChangeId, 0)
         XCTAssertEqual(try database.guestFirstCardAdditionAdoption(session: guest)?.payload, initialAdoption.payload)
         let remaining = try database.loadOutboxEntries(workspaceId: workspaceId, limit: 10)
         XCTAssertEqual(remaining.first?.operationId, pending.lastOperationId)
