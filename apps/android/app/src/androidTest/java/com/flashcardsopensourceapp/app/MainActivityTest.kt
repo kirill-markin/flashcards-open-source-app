@@ -402,8 +402,14 @@ class MainActivityTest : FirebaseAppInstrumentationTimeoutTest() {
         composeRule.onNodeWithTag(reviewLaterButtonTag).performClick()
         waitForTagToExist(reviewEmptyStateTitleTag)
         openReviewOptions()
+        val emptyQueueDescription = reviewQueueContentDescription(0)
+        composeRule.waitUntil(timeoutMillis = uiTimeoutMillis) {
+            composeRule.onAllNodes(
+                hasTestTag(reviewQueueButtonTag).and(hasContentDescription(emptyQueueDescription))
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag(reviewQueueButtonTag).performScrollTo()
-            .assertContentDescriptionEquals(reviewQueueContentDescription(0))
+            .assertContentDescriptionEquals(emptyQueueDescription)
         composeRule.onNodeWithTag(reviewModePracticeTag).performClick()
         composeRule.onNodeWithTag(reviewQueueButtonTag).performScrollTo()
             .assertContentDescriptionEquals(reviewQueueContentDescription(1))
