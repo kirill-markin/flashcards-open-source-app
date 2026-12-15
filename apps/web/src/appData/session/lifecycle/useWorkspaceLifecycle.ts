@@ -1,6 +1,6 @@
 import { bindCatalogChatHandoffOwner, carryCatalogChatHandoffThroughGuestConversion } from "../../../chat/handoff/catalogChatHandoff";
 import { retireEntryWorkspaceAddress } from "../activation/workspaceActivationHelpers";
-import { clearWebSyncCacheForLocalBrowserDataCleanup } from "../../../localDb/cache";
+import { installConvertedGuestCache } from "../guest/browserGuestConversion";
 import { requireWorkspaceMediaUploadsCompleted } from "../../../localDb/mediaTransfers";
 import { isBrowserGuestSessionVerified, pauseBrowserGuestSession, subscribeToBrowserGuestVerification } from "../../../api/transport/transport";
 import { GuestConversionRequiredError, loadBrowserProductSession, loadCachedBrowserGuestOwner, readBrowserGuestVerificationGeneration, requireBrowserGuestVerificationGeneration, restoreBrowserGuestSessionAfterCleanup } from "../guest/browserGuestSession";
@@ -486,12 +486,16 @@ export function useWorkspaceLifecycle(params: UseWorkspaceLifecycleParams): Work
           }
           invalidateBrowserGuestOwnership();
           await discardAllSyncWork(async () => {
-            if (owner !== null) {
-              await requireWorkspaceMediaUploadsCompleted(completion.sourceWorkspaceId);
-              await clearWebSyncCacheForLocalBrowserDataCleanup(indexedDbOpenRecoveryState.throwIfFailed);
-            }
             indexedDbOpenRecoveryState.throwIfFailed();
-            await putCloudSettings(buildLinkedCloudSettings(destinationSession, destinationWorkspaceId, owner));
+            const destination = buildLinkedCloudSettings(destinationSession, destinationWorkspaceId, owner);
+            if (owner === null) {
+              await putCloudSettings(destination);
+            } else {
+              await requireWorkspaceMediaUploadsCompleted(completion.sourceWorkspaceId);
+              await installConvertedGuestCache({
+                userId: completion.sourceUserId, workspaceId: completion.sourceWorkspaceId, installationId: owner.installationId,
+              }, destination, indexedDbOpenRecoveryState.throwIfFailed);
+            }
           });
           indexedDbOpenRecoveryState.throwIfFailed();
           const installed = await loadCloudSettings();

@@ -2,7 +2,7 @@ import type { EntitlementSnapshot } from "./entitlement";
 import type { MediaAsset, MediaAssetSnapshotPayload } from "./mediaAssets";
 import type { Card, CardMetadata, CardStatus, Deck, FsrsCardState, ReviewEvent, ReviewRating, WorkspaceSchedulerSettings } from "./study";
 
-export type SyncEntityType = "card" | "deck" | "workspace_scheduler_settings" | "review_event" | "media_asset";
+export type SyncEntityType = SyncPushOperation["entityType"];
 export type SyncAction = "upsert" | "append" | "delete_guest_demo";
 export type LegacyEffortLevel = "fast" | "medium" | "long";
 
@@ -45,8 +45,52 @@ export type CardUpsertOperation = Readonly<{
   | Readonly<{ statusOnly: true; payload: CardUpsertPayload & Readonly<{ status: CardStatus }> }>
 );
 
+export type ReviewDeferralPayload = Readonly<{
+  deferralId: string;
+  workspaceId: string;
+  cardId: string;
+  deferredUntil: string | null;
+  fsrsLastReviewedAt: string | null;
+  maintenanceRevision: number;
+  clientUpdatedAt: string;
+  lastModifiedByReplicaId: string;
+  lastOperationId: string;
+  updatedAt: string;
+  deletedAt: string | null;
+}>;
+
 export type SyncPushOperation =
   | CardUpsertOperation
+  | Readonly<{
+    operationId: string;
+    entityType: "review_deferral";
+    entityId: string;
+    action: "upsert";
+    clientUpdatedAt: string;
+    payload: Readonly<{
+      cardId: string;
+      deferredUntil: string;
+      fsrsLastReviewedAt: string | null;
+      maintenanceRevision: number;
+    }>;
+  }>
+  | Readonly<{
+    operationId: string;
+    entityType: "practice_answer";
+    entityId: string;
+    action: "append";
+    clientUpdatedAt: string;
+    payload: Readonly<{
+      attemptId: string;
+      cardId: string;
+      sessionId: string;
+      rating: ReviewRating;
+      answeredAtClient: string;
+      timeZone: string;
+      delaySeconds: number;
+      shownEarly: boolean;
+    }>;
+  }>
   | Readonly<{
     operationId: string;
     entityType: "card";
@@ -124,6 +168,12 @@ export type SyncPushResult = Readonly<{
 
 export type SyncBootstrapEntry =
   | Readonly<{
+    entityType: "review_deferral";
+    entityId: string;
+    action: "upsert";
+    payload: ReviewDeferralPayload;
+  }>
+  | Readonly<{
     entityType: "card";
     entityId: string;
     action: "upsert";
@@ -154,6 +204,7 @@ export type SyncChange = SyncBootstrapEntry & Readonly<{
 
 export type SyncBootstrapPullResult = Readonly<{
   mode: "pull";
+  reviewDeferralsIncluded?: boolean;
   entries: ReadonlyArray<SyncBootstrapEntry>;
   nextCursor: string | null;
   hasMore: boolean;
@@ -170,6 +221,7 @@ export type SyncBootstrapPushResult = Readonly<{
 
 export type SyncPullResult = Readonly<{
   entitlement?: EntitlementSnapshot;
+  reviewDeferralsIncluded?: boolean;
   changes: ReadonlyArray<SyncChange>;
   nextHotChangeId: number;
   observedHotChangeId?: number;

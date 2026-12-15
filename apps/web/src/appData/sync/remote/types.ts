@@ -14,6 +14,12 @@ export type RemoteSyncFlags = Readonly<{
   didApplyRemoteChanges: boolean;
 }>;
 
+export type ReviewModeSyncIssue = Readonly<{
+  kind: "review_deferral" | "practice_answer" | "unsupported";
+  reason: "saved" | "rejected" | "missing_receipt" | "invalid_input" | "unsupported";
+  message: string;
+}>;
+
 export type WorkspaceRemoteSyncInput = Readonly<{
   userId: string;
   workspaceId: string;
@@ -29,6 +35,7 @@ export type WorkspaceRemoteSyncInput = Readonly<{
   requireWorkspaceSyncNotDiscarded: (workspaceId: string) => void;
   publishWorkspaceSettings: (workspaceId: string, settings: WorkspaceSchedulerSettings) => void;
   publishCommittedHotChanges: (workspaceId: string, changes: CardStatusChanges) => Promise<void>;
+  onReviewModeSyncUnavailable?: (issue: ReviewModeSyncIssue, ...related: ReadonlyArray<ReviewModeSyncIssue>) => void;
   onCardAdditionAcknowledged?: (createdAt: string) => void;
   refreshWorkspaceView: (workspaceId: string) => Promise<void>;
 }>;

@@ -430,6 +430,7 @@ describe("sync lifecycle observation", () => {
       1000,
       true,
       expect.any(AbortSignal),
+      "user-1",
     );
     expect(apiMocks.pullSyncChangesMock).toHaveBeenCalledWith(
       "workspace-1",
@@ -440,6 +441,7 @@ describe("sync lifecycle observation", () => {
       500,
       true,
       expect.any(AbortSignal),
+      "user-1",
     );
     expect(apiMocks.pullReviewHistorySyncMock).toHaveBeenCalledWith(
       "workspace-1",

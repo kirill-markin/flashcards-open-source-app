@@ -637,6 +637,8 @@ export function AppDataProvider(props: Props): ReactElement {
     isSyncing,
     selectedReviewFilter: selectedReviewFilterState,
     errorMessage,
+    reviewModeSyncIssues: syncEngine.reviewModeSyncIssues,
+    markReviewModeSyncIssuesDisplayed: syncEngine.markReviewModeSyncIssuesDisplayed,
     technicalError,
     setErrorMessage,
     setAccountPreferences,

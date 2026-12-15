@@ -1,7 +1,13 @@
 import { bootstrapPullSyncState } from "../../../api";
 import { webAppVersion } from "../../../clientIdentity";
 import { loadActiveCardCount } from "../../../localDb/cards/cards";
-import { applyCanonicalHydrationPage, applyHotSyncPage, loadLastAppliedHotChangeId, loadWorkspaceSyncState } from "../../../localDb/cards/workspace";
+import {
+  applyCanonicalHydrationPage,
+  applyHotSyncPage,
+  hasReviewDeferralSnapshot,
+  loadLastAppliedHotChangeId,
+  loadWorkspaceSyncState,
+} from "../../../localDb/cards/workspace";
 import type { CanonicalReceiptRecovery } from "../../../localDb/cards/workspace/cardStatusSync";
 import { listStatusReceipts, type PersistedOutboxRecord } from "../../../localDb/sync/outbox";
 import { readIndexedDbOpenLifecycleSnapshotForDiagnostics } from "../../../localDb/core/database";
@@ -37,7 +43,7 @@ import {
   slowHotBootstrapPerPageWarningBudgetMs,
   syncBootstrapPageSize,
 } from "./constants";
-import { publishWorkspaceSettingsFromEntries } from "./hotSyncEntries";
+import { publishReviewDeferralChanges, publishWorkspaceSettingsFromEntries } from "./hotSyncEntries";
 import { createEmptyRemoteSyncFlags } from "./syncFlags";
 import type {
   RemoteSyncFlags,
@@ -45,6 +51,49 @@ import type {
 } from "./types";
 
 const maximumBootstrapPageDurationCount = 20;
+
+type DeferralHydration = "current" | "hydrated" | "unsupported";
+
+export async function ensureReviewDeferralSnapshot(input: WorkspaceRemoteSyncInput): Promise<DeferralHydration> {
+  const isHydrated = () => hasReviewDeferralSnapshot(input.workspaceId, input);
+  if (await isHydrated()) return "current";
+  if (typeof navigator.locks?.request !== "function") return pullReviewDeferralSnapshot(input);
+  const lockName = `flashcards-deferral-snapshot:${JSON.stringify([input.userId, input.workspaceId])}`;
+  return navigator.locks.request(lockName, { signal: input.signal }, async () =>
+    await isHydrated() ? "current" : pullReviewDeferralSnapshot(input));
+}
+
+export async function pullReviewDeferralSnapshot(input: WorkspaceRemoteSyncInput): Promise<DeferralHydration> {
+  let cursor: string | null = null;
+  let watermark: number | null = null;
+  while (true) {
+    input.signal.throwIfAborted();
+    input.indexedDbOpenRecoveryState.throwIfFailed();
+    input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
+    const page = await bootstrapPullSyncState(
+      input.workspaceId, input.installationId, "web", webAppVersion, cursor, syncBootstrapPageSize, false, input.signal, input.userId,
+      "reviewDeferralsOnly",
+    );
+    input.signal.throwIfAborted();
+    input.indexedDbOpenRecoveryState.throwIfFailed();
+    input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
+    if (page.reviewDeferralsIncluded !== true) return "unsupported";
+    watermark ??= page.bootstrapHotChangeId;
+    if (page.bootstrapHotChangeId !== watermark || page.entries.some((entry) => entry.entityType !== "review_deferral")
+      || (page.hasMore && (page.nextCursor === null || page.nextCursor === cursor))) {
+      throw new Error(`Invalid review deferral snapshot page for workspace ${input.workspaceId}`);
+    }
+
+    const applied = await applyHotSyncPage(input.workspaceId, page.entries, {
+      owner: input, lastAppliedHotChangeId: watermark, observedHotChangeId: page.observedHotChangeId,
+      markHotStateHydrated: false, advanceCursor: false,
+      reviewDeferralSnapshot: page.hasMore ? undefined : "complete",
+    });
+    publishReviewDeferralChanges(input, applied.changedDeferralCardIds);
+    if (!page.hasMore) return "hydrated";
+    cursor = page.nextCursor;
+  }
+}
 
 async function hydrateCanonicalHotRows(
   input: WorkspaceRemoteSyncInput,
@@ -57,7 +106,7 @@ async function hydrateCanonicalHotRows(
   while (!input.hasFailed()) {
     input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
     const page = await bootstrapPullSyncState(
-      input.workspaceId, input.installationId, "web", webAppVersion, cursor, syncBootstrapPageSize, false, input.signal,
+      input.workspaceId, input.installationId, "web", webAppVersion, cursor, syncBootstrapPageSize, false, input.signal, input.userId,
     );
     if (input.hasFailed()) break;
     input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
@@ -321,7 +370,9 @@ async function pullBootstrapHotState(
   const lastAppliedHotChangeIdBefore = syncStateBefore?.lastAppliedHotChangeId ?? null;
   const restoreHistoryBefore = loadWorkspaceRestoreHistory(input);
   let didChangeReviewSchedule = false;
+  let didApplyRemoteChanges = recoveryReceipts === null;
   let bootstrapCursor: string | null = null;
+  let includedReviewDeferrals = true;
   let pageCount = 0;
   let entriesCount = 0;
   let nextHotChangeId: number | null = null;
@@ -399,6 +450,7 @@ async function pullBootstrapHotState(
         syncBootstrapPageSize,
         true,
         input.signal,
+        input.userId,
       );
       if (input.hasFailed()) {
         return {
@@ -412,6 +464,7 @@ async function pullBootstrapHotState(
       bootstrapPageDurationMs = appendBootstrapPageDurationMs(bootstrapPageDurationMs, bootstrapPullElapsedMs);
       input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
       pageCount += 1;
+      includedReviewDeferrals &&= bootstrapResult.reviewDeferralsIncluded === true;
       entriesCount += bootstrapResult.entries.length;
       nextHotChangeId = bootstrapResult.bootstrapHotChangeId;
       remoteIsEmpty = bootstrapResult.remoteIsEmpty;
@@ -433,6 +486,7 @@ async function pullBootstrapHotState(
           lastAppliedHotChangeId: bootstrapResult.bootstrapHotChangeId,
           observedHotChangeId: bootstrapResult.observedHotChangeId,
           markHotStateHydrated: !bootstrapResult.hasMore,
+          reviewDeferralSnapshot: bootstrapResult.hasMore ? undefined : includedReviewDeferrals ? "complete" : "unsupported",
           ...(bootstrapResult.hasMore ? { advanceCursor: false } : {}),
           ...(recoveryReceipts === null ? {} : { expiredCursorRecovery: recoveryReceipts }),
         },
@@ -445,9 +499,11 @@ async function pullBootstrapHotState(
         };
       }
       didChangeReviewSchedule ||= appliedPage.didChangeReviewSchedule;
+      didApplyRemoteChanges ||= appliedPage.didApplyRemoteChanges;
       applyHotPagesDurationMs += Date.now() - applyHotPageStartedAtMs;
       input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
       publishWorkspaceSettingsFromEntries(input, appliedPage.appliedEntries);
+      publishReviewDeferralChanges(input, appliedPage.changedDeferralCardIds);
       if (recoveryReceipts !== null) {
         for (const entry of bootstrapResult.entries) {
           if (entry.entityType === "card") recoveryReceipts.delete(entry.entityId);
@@ -477,7 +533,7 @@ async function pullBootstrapHotState(
     input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
     recoveryFailurePhase = "final_refresh";
     const finalRefreshStartedAtMs = Date.now();
-    await input.refreshWorkspaceView(input.workspaceId);
+    if (didApplyRemoteChanges) await input.refreshWorkspaceView(input.workspaceId);
     if (input.hasFailed()) {
       return {
         didChangeProgressHistory: false,
@@ -638,7 +694,7 @@ async function pullBootstrapHotState(
     return {
       didChangeProgressHistory: false,
       didChangeReviewSchedule,
-      didApplyRemoteChanges: true,
+      didApplyRemoteChanges,
     };
   } catch (error) {
     input.indexedDbOpenRecoveryState.throwIfFailed();

@@ -194,7 +194,7 @@ export function reconcileMissingCardStatusReceipts(
   };
 }
 
-export type OutboxOperationOutcome = string | Readonly<{
+export type OutboxOperationOutcome = string | Readonly<{ rejectedPracticeError: string }> | Readonly<{
   hotChangeId: number | null;
   checkDeferredSnapshot: boolean;
 }> | null;
@@ -208,7 +208,8 @@ export async function settleOutboxBatch(
   let didApplyRemoteChanges = false;
   let didChangeReviewSchedule = false;
   let didStoreCanonicalReceipt = false;
-  const hasReceiptCandidate = [...outcomes.values()].some((outcome) => outcome !== null && typeof outcome === "object");
+  const hasReceiptCandidate = [...outcomes.values()].some((outcome) =>
+    outcome !== null && typeof outcome === "object" && "hotChangeId" in outcome);
   await closeDatabaseAfter((database) => runReadwrite(database, ["cards", "outbox", "meta"], (transaction, continueRequest) => {
     requireCurrentSync();
     const outbox = transaction.objectStore("outbox");
@@ -216,9 +217,14 @@ export async function settleOutboxBatch(
       record: PersistedOutboxRecord,
       outcome: Exclude<OutboxOperationOutcome, null>,
     ): PersistedOutboxRecord | null {
-      if (record.statusReceipt !== undefined) return record;
-      if (typeof outcome === "string") {
-        const next = { ...record, attemptCount: record.attemptCount + 1, lastError: outcome };
+      if (record.statusReceipt !== undefined || record.practiceAnswerRejected) return record;
+      if (typeof outcome === "string" || "rejectedPracticeError" in outcome) {
+        const next: PersistedOutboxRecord = {
+          ...record,
+          attemptCount: record.attemptCount + 1,
+          lastError: typeof outcome === "string" ? outcome : outcome.rejectedPracticeError,
+          ...(typeof outcome === "string" ? {} : { practiceAnswerRejected: true }),
+        };
         outbox.put(next);
         return next;
       }

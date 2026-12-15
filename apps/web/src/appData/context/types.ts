@@ -17,6 +17,7 @@ import type {
 } from "../../types";
 import type { SyncCacheOwner } from "../../localDb/sync/cloudSettings";
 import type { GuestDemoCapture } from "../session/guest/demoCardCleanup";
+import type { ReviewModeSyncIssue } from "../sync/remote/types";
 import type { SessionVerificationState } from "../session/workspaceSessionTypes";
 
 export type SessionLoadState = "loading" | "ready" | "redirecting" | "selecting_workspace" | "error" | "guest_recovery" | "guest_conversion" | "deleted" | "storage_unavailable";
@@ -60,6 +61,8 @@ export type AppDataContextValue = Readonly<{
   isSyncing: boolean;
   selectedReviewFilter: ReviewFilter;
   errorMessage: string;
+  reviewModeSyncIssues: ReadonlyArray<ReviewModeSyncIssue>;
+  markReviewModeSyncIssuesDisplayed: () => void;
   technicalError: Error | null;
   setErrorMessage: (message: string) => void;
   setAccountPreferences: (userId: string, preferences: Partial<AccountPreferences>) => void;

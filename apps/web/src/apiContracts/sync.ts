@@ -1,9 +1,11 @@
 import type {
+  ReviewDeferralPayload,
   ReviewEvent,
   SyncBootstrapEntry,
   SyncBootstrapPullResult,
   SyncBootstrapPushResult,
   SyncChange,
+  SyncEntityType,
   SyncPullResult,
   SyncPushResult,
   SyncPracticeHistoryAnswer,
@@ -41,8 +43,50 @@ function parseSyncBootstrapEntityType(
   value: unknown,
   endpoint: string,
   path: string,
-): "card" | "deck" | "workspace_scheduler_settings" | "media_asset" {
-  return parseEnum(value, endpoint, path, ["card", "deck", "workspace_scheduler_settings", "media_asset"]);
+): SyncBootstrapEntry["entityType"] {
+  return parseEnum(value, endpoint, path, ["card", "deck", "workspace_scheduler_settings", "media_asset", "review_deferral"]);
+}
+
+function parseDeferralId(value: unknown, endpoint: string, path: string): string {
+  const id = parseString(value, endpoint, path);
+  if (id.trim() === "") throw new ApiContractError(endpoint, path, "a non-empty identifier");
+  return id;
+}
+
+function parseDeferralInstant(value: unknown, endpoint: string, path: string): string {
+  const instant = parseDueAtMillis(parseString(value, endpoint, path));
+  if (instant === null) throw new ApiContractError(endpoint, path, "an ISO timestamp with a time zone");
+  return new Date(instant).toISOString();
+}
+
+function parseNullableDeferralInstant(value: unknown, endpoint: string, path: string): string | null {
+  return value === null ? null : parseDeferralInstant(value, endpoint, path);
+}
+
+function parseReviewDeferral(value: unknown, endpoint: string, path: string): ReviewDeferralPayload {
+  const row = parseObject(value, endpoint, path);
+  const deferredUntil = parseRequiredField(row, "deferredUntil", endpoint, path, parseNullableDeferralInstant);
+  const deletedAt = parseRequiredField(row, "deletedAt", endpoint, path, parseNullableDeferralInstant);
+  if ((deferredUntil === null) !== (deletedAt !== null)) {
+    throw new ApiContractError(endpoint, joinPath(path, "deferredUntil"), "null exactly when the deferral is deleted");
+  }
+  const maintenanceRevision = parseRequiredField(row, "maintenanceRevision", endpoint, path, parseNonNegativeInteger);
+  if (!Number.isSafeInteger(maintenanceRevision)) {
+    throw new ApiContractError(endpoint, joinPath(path, "maintenanceRevision"), "a safe integer");
+  }
+  return {
+    deferralId: parseRequiredField(row, "deferralId", endpoint, path, parseDeferralId),
+    workspaceId: parseRequiredField(row, "workspaceId", endpoint, path, parseDeferralId),
+    cardId: parseRequiredField(row, "cardId", endpoint, path, parseDeferralId),
+    deferredUntil,
+    fsrsLastReviewedAt: parseRequiredField(row, "fsrsLastReviewedAt", endpoint, path, parseNullableDeferralInstant),
+    maintenanceRevision,
+    clientUpdatedAt: parseRequiredField(row, "clientUpdatedAt", endpoint, path, parseDeferralInstant),
+    lastModifiedByReplicaId: parseRequiredField(row, "lastModifiedByReplicaId", endpoint, path, parseDeferralId),
+    lastOperationId: parseRequiredField(row, "lastOperationId", endpoint, path, parseDeferralId),
+    updatedAt: parseRequiredField(row, "updatedAt", endpoint, path, parseDeferralInstant),
+    deletedAt,
+  };
 }
 
 function parseSyncBootstrapEntry(value: unknown, endpoint: string, path: string): SyncBootstrapEntry {
@@ -54,6 +98,12 @@ function parseSyncBootstrapEntry(value: unknown, endpoint: string, path: string)
     joinPath(path, "action"),
     "upsert",
   );
+
+  if (entityType === "review_deferral") {
+    const payload = parseRequiredField(objectValue, "payload", endpoint, path, parseReviewDeferral);
+    const entityId = parseLiteral(objectValue.entityId, endpoint, joinPath(path, "entityId"), payload.deferralId);
+    return { entityType, entityId, action, payload };
+  }
 
   if (entityType === "card") {
     return {
@@ -92,52 +142,9 @@ function parseSyncBootstrapEntry(value: unknown, endpoint: string, path: string)
 
 function parseSyncChange(value: unknown, endpoint: string, path: string): SyncChange {
   const objectValue = parseObject(value, endpoint, path);
-  const entityType = parseRequiredField(objectValue, "entityType", endpoint, path, parseSyncBootstrapEntityType);
-  const action = parseLiteral(
-    parseRequiredField(objectValue, "action", endpoint, path, parseString),
-    endpoint,
-    joinPath(path, "action"),
-    "upsert",
-  );
-  const changeId = parseRequiredField(objectValue, "changeId", endpoint, path, parseNumber);
-  const entityId = parseRequiredField(objectValue, "entityId", endpoint, path, parseString);
-
-  if (entityType === "card") {
-    return {
-      changeId,
-      entityType,
-      entityId,
-      action,
-      payload: parseRequiredField(objectValue, "payload", endpoint, path, parseCard),
-    };
-  }
-
-  if (entityType === "deck") {
-    return {
-      changeId,
-      entityType,
-      entityId,
-      action,
-      payload: parseRequiredField(objectValue, "payload", endpoint, path, parseDeck),
-    };
-  }
-
-  if (entityType === "media_asset") {
-    return {
-      changeId,
-      entityType,
-      entityId,
-      action,
-      payload: parseRequiredField(objectValue, "payload", endpoint, path, parseMediaAsset),
-    };
-  }
-
   return {
-    changeId,
-    entityType,
-    entityId,
-    action,
-    payload: parseRequiredField(objectValue, "payload", endpoint, path, parseWorkspaceSchedulerSettings),
+    ...parseSyncBootstrapEntry(objectValue, endpoint, path),
+    changeId: parseRequiredField(objectValue, "changeId", endpoint, path, parseNumber),
   };
 }
 
@@ -145,14 +152,7 @@ function parseSyncPushOperationResults(
   value: unknown,
   endpoint: string,
   path: string,
-): ReadonlyArray<Readonly<{
-  operationId: string;
-  entityType: "card" | "deck" | "workspace_scheduler_settings" | "review_event" | "media_asset";
-  entityId: string;
-  status: "applied" | "ignored" | "duplicate" | "rejected";
-  resultingHotChangeId: number | null;
-  error: string | null;
-}>> {
+): SyncPushResult["operations"] {
   return parseArray(value, endpoint, path, parseSyncPushOperationResult);
 }
 
@@ -160,14 +160,7 @@ function parseSyncPushOperationResult(
   value: unknown,
   endpoint: string,
   path: string,
-): Readonly<{
-  operationId: string;
-  entityType: "card" | "deck" | "workspace_scheduler_settings" | "review_event" | "media_asset";
-  entityId: string;
-  status: "applied" | "ignored" | "duplicate" | "rejected";
-  resultingHotChangeId: number | null;
-  error: string | null;
-}> {
+): SyncPushResult["operations"][number] {
   const objectValue = parseObject(value, endpoint, path);
   return {
     operationId: parseRequiredField(objectValue, "operationId", endpoint, path, parseString),
@@ -183,8 +176,10 @@ function parseSyncPushResultEntityType(
   value: unknown,
   endpoint: string,
   path: string,
-): "card" | "deck" | "workspace_scheduler_settings" | "review_event" | "media_asset" {
-  return parseEnum(value, endpoint, path, ["card", "deck", "workspace_scheduler_settings", "review_event", "media_asset"]);
+): SyncEntityType {
+  return parseEnum(value, endpoint, path, [
+    "card", "deck", "workspace_scheduler_settings", "review_event", "media_asset", "review_deferral", "practice_answer",
+  ]);
 }
 
 function parseSyncPushStatus(
@@ -223,6 +218,7 @@ export function parseSyncPullResultResponse(value: unknown, endpoint: string): S
   return {
     changes: parseRequiredField(objectValue, "changes", endpoint, "", parseSyncChangeArray),
     nextHotChangeId: parseRequiredField(objectValue, "nextHotChangeId", endpoint, "", parseNumber),
+    reviewDeferralsIncluded: parseOptionalField(objectValue, "reviewDeferralsIncluded", endpoint, "", parseBoolean),
     observedHotChangeId: parseOptionalField(objectValue, "observedHotChangeId", endpoint, "", parseNumber),
     entitlement: parseOptionalEntitlement(objectValue, endpoint),
     hasMore: parseRequiredField(objectValue, "hasMore", endpoint, "", parseBoolean),
@@ -240,6 +236,7 @@ export function parseSyncBootstrapPullResultResponse(
     nextCursor: parseRequiredField(objectValue, "nextCursor", endpoint, "", parseNullableString),
     hasMore: parseRequiredField(objectValue, "hasMore", endpoint, "", parseBoolean),
     bootstrapHotChangeId: parseRequiredField(objectValue, "bootstrapHotChangeId", endpoint, "", parseNumber),
+    reviewDeferralsIncluded: parseOptionalField(objectValue, "reviewDeferralsIncluded", endpoint, "", parseBoolean),
     observedHotChangeId: parseOptionalField(objectValue, "observedHotChangeId", endpoint, "", parseNumber),
     remoteIsEmpty: parseRequiredField(objectValue, "remoteIsEmpty", endpoint, "", parseBoolean),
   };

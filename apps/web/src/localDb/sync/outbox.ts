@@ -2,13 +2,24 @@ import type { SyncPushOperation } from "../../types";
 import {
   closeDatabaseAfter,
   closeDatabaseAfterWrite,
+  type ContinueReadwriteRequest,
   getAllFromStore,
+  type ReviewModeScope,
   runReadonly,
   runReadwrite,
   type StoredCard,
 } from "../core/database";
-
-import { withSyncCacheOwner, type SyncCacheOwner } from "./cloudSettings";
+import {
+  type PracticeAnswer,
+  putPracticeAnswersInTransaction,
+  requestReviewDeferral,
+  requestReviewDeferralSnapshot,
+  type ReviewDeferral,
+  type ReviewDeferralSnapshot,
+  reviewModeScope,
+  upsertReviewDeferralsInTransaction,
+} from "../reviews/reviewModes";
+import { runSyncCacheWrite, withSyncCacheOwner, type SyncCacheOwner } from "./cloudSettings";
 
 export type PersistedOutboxRecord = Readonly<{
   operationId: string;
@@ -16,6 +27,8 @@ export type PersistedOutboxRecord = Readonly<{
   createdAt: string;
   attemptCount: number;
   lastError: string;
+  reviewModeOwnerKey?: ReviewModeScope["ownerKey"];
+  practiceAnswerRejected?: true;
   cardAdditionUserId?: string;
   affectsReviewSchedule?: boolean;
   wasReviewEligible?: boolean;
@@ -26,6 +39,119 @@ export type PersistedOutboxRecord = Readonly<{
   guestDemoCleanupDispatched?: "first_attempt" | "refused" | true;
   operation: SyncPushOperation;
 }>;
+
+type ReviewModeOperation = Extract<SyncPushOperation, { entityType: "review_deferral" | "practice_answer" }>;
+
+export function isReviewModeOperation(operation: SyncPushOperation): operation is ReviewModeOperation {
+  return operation.entityType === "review_deferral" || operation.entityType === "practice_answer";
+}
+
+function addReviewModeOperation(
+  transaction: IDBTransaction,
+  scope: ReviewModeScope,
+  operation: ReviewModeOperation,
+): void {
+  transaction.objectStore("outbox").add({
+    workspaceId: scope.workspaceId,
+    reviewModeOwnerKey: scope.ownerKey,
+    operationId: operation.operationId,
+    createdAt: operation.clientUpdatedAt,
+    attemptCount: 0,
+    lastError: "",
+    operation,
+  } satisfies PersistedOutboxRecord);
+}
+
+export function queueReviewDeferralInTransaction(
+  transaction: IDBTransaction,
+  continueRequest: ContinueReadwriteRequest,
+  scope: ReviewModeScope,
+  input: Pick<ReviewDeferral, "cardId" | "fsrsLastReviewedAt" | "clientUpdatedAt" | "lastModifiedByReplicaId" | "lastOperationId">
+    & Readonly<{ deferredUntil: string; maintenanceRevision?: number }>,
+): void {
+  const { cardId, lastOperationId, lastModifiedByReplicaId } = input;
+  const clientUpdatedAt = new Date(input.clientUpdatedAt).toISOString();
+  const payload = {
+    cardId,
+    deferredUntil: new Date(input.deferredUntil).toISOString(),
+    fsrsLastReviewedAt: input.fsrsLastReviewedAt === null ? null : new Date(input.fsrsLastReviewedAt).toISOString(),
+    maintenanceRevision: input.maintenanceRevision ?? 0,
+  };
+  upsertReviewDeferralsInTransaction(transaction, continueRequest, scope, [{
+    ...payload, deferralId: null, clientUpdatedAt, lastModifiedByReplicaId, lastOperationId, updatedAt: clientUpdatedAt, deletedAt: null,
+  }]);
+  addReviewModeOperation(transaction, scope, {
+    operationId: lastOperationId, entityType: "review_deferral", entityId: cardId, action: "upsert", clientUpdatedAt, payload,
+  });
+}
+
+export function queuePracticeAnswerInTransaction(
+  transaction: IDBTransaction,
+  continueRequest: ContinueReadwriteRequest,
+  scope: ReviewModeScope,
+  answer: Omit<PracticeAnswer, "answeredAtServer" | "practiceSequenceId">,
+): void {
+  const { cardId, sessionId, rating, timeZone, delaySeconds, shownEarly } = answer;
+  const attemptId = answer.attemptId.toLowerCase();
+  const answeredAtClient = new Date(answer.answeredAtClient).toISOString();
+  const payload = { attemptId, cardId, sessionId, rating, answeredAtClient, timeZone, delaySeconds, shownEarly };
+  putPracticeAnswersInTransaction(transaction, continueRequest, scope, [{
+    ...payload, localDate: answer.localDate, answeredAtServer: null, practiceSequenceId: null,
+  }]);
+  addReviewModeOperation(transaction, scope, {
+    operationId: attemptId, entityType: "practice_answer", entityId: attemptId, action: "append",
+    clientUpdatedAt: answeredAtClient, payload,
+  });
+}
+
+export function forgetDeferralSnapshotInTransaction(
+  transaction: IDBTransaction,
+  continueRequest: ContinueReadwriteRequest,
+  scope: ReviewModeScope,
+): void {
+  const marker = requestReviewDeferralSnapshot(transaction, scope) as IDBRequest<
+    (ReviewDeferralSnapshot & Readonly<{ key: string }>) | undefined
+  >;
+  continueRequest(marker, (stored) => {
+    if (stored !== undefined) transaction.objectStore("meta").delete(stored.key);
+  });
+}
+
+export async function retireStaleDeferrals(
+  workspaceId: string,
+  staleCardIdsByOperation: ReadonlyMap<string, string>,
+  owner: SyncCacheOwner,
+  requireCurrentSync: () => void,
+): Promise<ReadonlyArray<string>> {
+  const scope = reviewModeScope(workspaceId, owner);
+  const removed: Array<string> = [];
+  let needsSnapshot = false;
+  const now = Date.now();
+  await closeDatabaseAfterWrite((database) => runSyncCacheWrite(
+    database, ["outbox", "reviewDeferrals"], owner, (transaction, next) => {
+      requireCurrentSync();
+      const outbox = transaction.objectStore("outbox");
+      for (const [operationId, cardId] of staleCardIdsByOperation) {
+        const key = [workspaceId, operationId];
+        next(outbox.get(key) as IDBRequest<PersistedOutboxRecord | undefined>, (record) => {
+          if (record?.reviewModeOwnerKey !== scope.ownerKey || record.operation.entityType !== "review_deferral"
+            || record.operation.entityId !== cardId) return;
+          requireCurrentSync();
+          outbox.delete(key);
+          next(requestReviewDeferral(transaction, scope, cardId), (stored) => {
+            if (stored?.lastOperationId !== operationId || stored.lastSyncHotChangeId !== undefined) return;
+            // A rejected clock must not suppress the canonical winner already behind the hot cursor.
+            transaction.objectStore("reviewDeferrals").delete([scope.ownerKey, workspaceId, cardId]);
+            if (!needsSnapshot) forgetDeferralSnapshotInTransaction(transaction, next, scope);
+            needsSnapshot = true;
+            if ((stored.activeUntilMillis ?? 0) > now) removed.push(cardId);
+          });
+        });
+      }
+    },
+  ));
+  return removed;
+}
 
 type CardUpsertOutboxOperation = Extract<
   SyncPushOperation,
@@ -82,10 +208,15 @@ export async function putOutboxRecord(record: PersistedOutboxRecord): Promise<vo
   });
 }
 
+export function isPendingOutboxRecord(record: PersistedOutboxRecord): boolean {
+  return record.statusReceipt === undefined
+    && !(record.operation.entityType === "practice_answer" && record.practiceAnswerRejected === true);
+}
+
 export async function listOutboxRecords(workspaceId: string): Promise<ReadonlyArray<PersistedOutboxRecord>> {
   return closeDatabaseAfter(async (database) => {
     const records = await runReadonly(database, "outbox", (store) => requestWorkspaceOutboxRecords(store, workspaceId));
-    return records.filter((record) => record.statusReceipt === undefined);
+    return records.filter(isPendingOutboxRecord);
   });
 }
 
@@ -116,27 +247,45 @@ export async function claimOutboxPushBatch(
   limit: number,
   unresolvedOperationIds: ReadonlySet<string>,
   owner: SyncCacheOwner,
-  canClaimGuestDemoCleanup: boolean,
+  options: Readonly<{
+    canClaimGuestDemoCleanup: boolean;
+    canPushReviewModes: boolean;
+    onlyOperationIds?: ReadonlySet<string>;
+  }>,
   requireCurrentSync: () => void,
-): Promise<ReadonlyArray<PersistedOutboxRecord>> {
+): Promise<Readonly<{
+  batch: ReadonlyArray<PersistedOutboxRecord>;
+  needsReviewModeCheck: boolean;
+  rejectedPracticeError?: string;
+}>> {
   return closeDatabaseAfter(async (database) => {
     const batch: Array<PersistedOutboxRecord> = [];
+    let needsReviewModeCheck = false;
+    let rejectedPracticeError: string | undefined;
+    const { ownerKey } = reviewModeScope(workspaceId, owner);
     await runReadwrite(database, ["cards", "outbox", "meta"], (transaction, continueRequest) => {
       requireCurrentSync();
       const outbox = transaction.objectStore("outbox");
       const cards = transaction.objectStore("cards");
 
+      function isCandidate(record: PersistedOutboxRecord): boolean {
+        return isPendingOutboxRecord(record)
+          && !unresolvedOperationIds.has(record.operationId)
+          && (options.onlyOperationIds === undefined || options.onlyOperationIds.has(record.operationId))
+          && (!isReviewModeOperation(record.operation) || record.reviewModeOwnerKey === ownerKey);
+      }
+
       function addToBatch(records: ReadonlyArray<PersistedOutboxRecord>, startIndex: number): void {
         requireCurrentSync();
         for (let index = startIndex; index < records.length && batch.length < limit; index += 1) {
           const record = records[index];
-          if (record.statusReceipt !== undefined || unresolvedOperationIds.has(record.operationId)) continue;
+          if (!isCandidate(record)) continue;
           const { operation } = record;
           if (operation.action !== "delete_guest_demo") {
             batch.push(record);
             continue;
           }
-          if (!canClaimGuestDemoCleanup) continue;
+          if (!options.canClaimGuestDemoCleanup) continue;
           const dispatch = record.guestDemoCleanupDispatched;
           if (dispatch === true || dispatch === "first_attempt" || (dispatch === undefined && record.attemptCount > 0)) {
             // A previous dispatch may have reached the server. Replay its original operation.
@@ -163,11 +312,26 @@ export async function claimOutboxPushBatch(
       }
 
       withSyncCacheOwner(transaction, continueRequest, owner, () => {
-        continueRequest(requestWorkspaceOutboxRecords(outbox, workspaceId), (records) => addToBatch(records, 0));
+        continueRequest(requestWorkspaceOutboxRecords(outbox, workspaceId), (records) => {
+          rejectedPracticeError = records.find((record) =>
+            record.operation.entityType === "practice_answer" && record.reviewModeOwnerKey === ownerKey && record.practiceAnswerRejected)?.lastError;
+          // A capability request may fail or overlap a demo edit. Claim cleanup only after it finishes.
+          if (!options.canPushReviewModes) {
+            for (const record of records) {
+              if (isReviewModeOperation(record.operation) && isCandidate(record)) batch.push(record);
+              if (batch.length === limit) break;
+            }
+            if (batch.length > 0) {
+              needsReviewModeCheck = true;
+              return;
+            }
+          }
+          addToBatch(records, 0);
+        });
       });
       return null;
     });
-    return batch;
+    return { batch, needsReviewModeCheck, rejectedPracticeError };
   });
 }
 
@@ -176,6 +340,7 @@ export async function recordOutboxSessionRefusal(
   batch: ReadonlyArray<PersistedOutboxRecord>,
   owner: SyncCacheOwner,
 ): Promise<void> {
+  if (!batch.some((record) => record.guestDemoCleanupDispatched === "first_attempt")) return;
   await closeDatabaseAfter((database) => runReadwrite(database, ["outbox", "meta"], (transaction, continueRequest) => {
     const outbox = transaction.objectStore("outbox");
     withSyncCacheOwner(transaction, continueRequest, owner, () => {
@@ -211,6 +376,14 @@ export async function recheckOutboxBatchAfterSessionRefusal(
         requireCurrentSync();
         const byId = new Map(records.map((record) => [record.operationId, record]));
         for (const { operation, guestDemoCleanupDispatched } of batch) {
+          if (isReviewModeOperation(operation)) {
+            const current = byId.get(operation.operationId);
+            if (current?.reviewModeOwnerKey !== reviewModeScope(workspaceId, owner).ownerKey || current.practiceAnswerRejected
+              || current.operation.entityType !== operation.entityType || current.operation.entityId !== operation.entityId) {
+              discarded.add(operation.operationId);
+            }
+            continue;
+          }
           if (operation.action !== "delete_guest_demo" || guestDemoCleanupDispatched !== "first_attempt") continue;
           const current = byId.get(operation.operationId);
           if (current === undefined) {

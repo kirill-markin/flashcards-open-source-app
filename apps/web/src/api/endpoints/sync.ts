@@ -35,13 +35,16 @@ export async function pushSyncOperations(
   appVersion: string,
   operations: ReadonlyArray<SyncPushOperation>,
   signal: AbortSignal,
+  expectedUserId: string,
   sessionRefusal?: Readonly<{
+    onDispatch: (attempt: number) => void;
     recordRefusal: () => Promise<void>;
     prepareRetryOperations: () => Promise<ReadonlyArray<SyncPushOperation>>;
   }>,
 ): Promise<SyncPushResult | null> {
   const metadata = { installationId, platform, appVersion, deviceType: readBrowserDeviceType(), isAutomation: isAutomationRun };
   const sessionRefusalBody = sessionRefusal === undefined ? undefined : {
+    onDispatch: sessionRefusal.onDispatch,
     recordRefusal: sessionRefusal.recordRefusal,
     prepareRetryBody: async (): Promise<string> => {
       const eligibleOperations = await sessionRefusal.prepareRetryOperations();
@@ -58,7 +61,7 @@ export async function pushSyncOperations(
       method: "POST",
       body: JSON.stringify({ ...metadata, operations }),
       signal,
-    }, allowAuthRecoveryWithTransientNetworkRetry, undefined, sessionRefusalBody);
+    }, { ...allowAuthRecoveryWithTransientNetworkRetry, expectedUserId }, undefined, sessionRefusalBody);
     return parseContractResponse(response, `POST ${path}`, parseSyncPushResultResponse);
   } catch (error) {
     if (error instanceof SyncPushBatchDiscardedError) return null;
@@ -75,6 +78,7 @@ export async function pullSyncChanges(
   limit: number,
   includeMediaAssets: boolean,
   signal: AbortSignal,
+  expectedUserId: string,
 ): Promise<SyncPullResult> {
   return parseContractResponse(await requestJson(`/workspaces/${workspaceId}/sync/pull`, {
     method: "POST",
@@ -87,9 +91,10 @@ export async function pullSyncChanges(
       afterHotChangeId,
       limit,
       includeMediaAssets,
+      includeReviewDeferrals: true,
     }),
     signal,
-  }, allowAuthRecoveryWithTransientNetworkRetry), `POST /workspaces/${workspaceId}/sync/pull`, parseSyncPullResultResponse);
+  }, { ...allowAuthRecoveryWithTransientNetworkRetry, expectedUserId }), `POST /workspaces/${workspaceId}/sync/pull`, parseSyncPullResultResponse);
 }
 
 export async function bootstrapPullSyncState(
@@ -101,6 +106,8 @@ export async function bootstrapPullSyncState(
   limit: number,
   includeMediaAssets: boolean,
   signal: AbortSignal,
+  expectedUserId: string,
+  scope?: "reviewDeferralsOnly",
 ): Promise<SyncBootstrapPullResult> {
   return parseContractResponse(await requestJson(`/workspaces/${workspaceId}/sync/bootstrap`, {
     method: "POST",
@@ -114,9 +121,11 @@ export async function bootstrapPullSyncState(
       cursor,
       limit,
       includeMediaAssets,
+      includeReviewDeferrals: true,
+      ...(scope === "reviewDeferralsOnly" ? { reviewDeferralsOnly: true } : {}),
     }),
     signal,
-  }, allowAuthRecoveryWithTransientNetworkRetry), `POST /workspaces/${workspaceId}/sync/bootstrap`, parseSyncBootstrapPullResultResponse);
+  }, { ...allowAuthRecoveryWithTransientNetworkRetry, expectedUserId }), `POST /workspaces/${workspaceId}/sync/bootstrap`, parseSyncBootstrapPullResultResponse);
 }
 
 export async function bootstrapPushSyncState(
@@ -124,9 +133,10 @@ export async function bootstrapPushSyncState(
   installationId: string,
   platform: "web",
   appVersion: string,
-  entries: ReadonlyArray<SyncBootstrapEntry>,
+  entries: ReadonlyArray<Exclude<SyncBootstrapEntry, { entityType: "review_deferral" }>>,
   includeMediaAssets: boolean,
   signal: AbortSignal,
+  expectedUserId: string,
 ): Promise<SyncBootstrapPushResult> {
   return parseContractResponse(await requestJson(`/workspaces/${workspaceId}/sync/bootstrap`, {
     method: "POST",
@@ -141,7 +151,7 @@ export async function bootstrapPushSyncState(
       includeMediaAssets,
     }),
     signal,
-  }, allowAuthRecovery), `POST /workspaces/${workspaceId}/sync/bootstrap`, parseSyncBootstrapPushResultResponse);
+  }, { ...allowAuthRecovery, expectedUserId }), `POST /workspaces/${workspaceId}/sync/bootstrap`, parseSyncBootstrapPushResultResponse);
 }
 
 export async function pullReviewHistorySync(

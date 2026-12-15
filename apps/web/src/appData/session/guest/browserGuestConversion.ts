@@ -4,14 +4,19 @@ import { completeBrowserGuestUpgrade, forgetBrowserGuestSession, prepareBrowserG
 import { getOptionalSession, primeGuestSession, resumeVerifiedBrowserSession } from "../../../api/transport/transport";
 import { ApiError } from "../../../api/transport/errors";
 import type { BrowserGuestProbe, BrowserGuestUpgradeResult, GuestUpgradeSelection } from "../../../apiContracts/guestAuth";
-import { closeDatabaseAfterWrite, getAllFromStore, getFromStore, runReadwrite, type ProgressCacheStateRecord } from "../../../localDb/core/database";
+import {
+  closeDatabaseAfterWrite, getAllFromStore, getFromStore, runReadwrite, type CloudSettingsRecord, type DatabaseStores,
+  type ProgressCacheStateRecord, type StoredPracticeAnswer,
+} from "../../../localDb/core/database";
+import { reviewModeScope } from "../../../localDb/reviews/reviewModes";
+import { isPendingOutboxRecord, type PersistedOutboxRecord } from "../../../localDb/sync/outbox";
 import { markProgressCacheDirtyInTransaction } from "../../../localDb/progress/progress";
 import type { CardTagRecord } from "../../../localDb/cards/tags";
 import type { MediaTransferQueueRecord } from "../../../localDb/mediaTransfers/types";
 import { hasHydratedHotState, hasHydratedReviewHistory } from "../../../localDb/cards/workspace";
 import { cancelCatalogChatDraftTransfer } from "../../../chat/handoff/catalogChatHandoff";
-import { loadCloudSettings } from "../../../localDb/sync/cloudSettings";
-import type { SessionInfo } from "../../../types";
+import { loadCloudSettings, withSyncCacheOwner, type SyncCacheOwner } from "../../../localDb/sync/cloudSettings";
+import type { CloudSettings, SessionInfo } from "../../../types";
 import { probeBrowserGuestSessionWithRegisteredRecovery } from "./browserGuestProbe";
 import { browserGuestStorageKey, drainBrowserGuestInThisTab, readBrowserGuestState, readPendingGuestConversion, runWithBrowserGuestLock, writeBrowserGuestState, type PendingGuestConversion } from "./browserGuestStorage";
 
@@ -154,6 +159,54 @@ export async function completePendingGuestConversion(selection: GuestUpgradeSele
     savePending({ ...pending, phase: "completed", selection, result });
     return result;
   });
+}
+
+export async function installConvertedGuestCache(
+  source: SyncCacheOwner & Readonly<{ workspaceId: string }>,
+  destination: CloudSettings,
+  throwIfRecoveryFailed: () => void,
+): Promise<void> {
+  const saved = readBrowserGuestState();
+  const pending = saved?.status === "owned" ? saved.owner.pending : null;
+  if (saved?.status !== "owned" || saved.owner.userId !== source.userId || saved.owner.workspaceId !== source.workspaceId
+    || pending?.phase !== "completed" || !pending.guestWorkspaceSyncedAndOutboxDrained
+    || pending.sourceUserId !== source.userId || pending.sourceWorkspaceId !== source.workspaceId
+    || destination.cloudState !== "linked" || destination.linkedUserId === null || destination.linkedWorkspaceId === null
+    || pending.destinationUserId !== destination.linkedUserId || pending.result?.workspace.workspaceId !== destination.linkedWorkspaceId) {
+    throw new Error("The completed guest conversion does not match the saved workspace owners. Local data was preserved.");
+  }
+  const guest = reviewModeScope(source.workspaceId, source);
+  const target = reviewModeScope(destination.linkedWorkspaceId, { userId: destination.linkedUserId });
+  await closeDatabaseAfterWrite((database) => runReadwrite(database, [...database.objectStoreNames] as Array<DatabaseStores>, (tx, next) => {
+    withSyncCacheOwner(tx, next, source, ({ key, settings }) => {
+      if (settings.cloudState !== "guest" || settings.linkedWorkspaceId !== source.workspaceId) {
+        throw new Error("Guest cache ownership changed before conversion. Local data was preserved.");
+      }
+      const outbox = tx.objectStore("outbox");
+      const answers = tx.objectStore("practiceAnswers");
+      next(outbox.getAll() as IDBRequest<Array<PersistedOutboxRecord>>, (records) => {
+        throwIfRecoveryFailed();
+        if (records.some(isPendingOutboxRecord)) {
+          throw new Error("Guest outbox is not empty. Keep the guest session and retry sync before signing in.");
+        }
+        // Queue source reads before the clears. Their callbacks enqueue destination writes after the clears, all in one commit.
+        for (const record of records) {
+          if (record.workspaceId !== guest.workspaceId || record.reviewModeOwnerKey !== guest.ownerKey
+            || record.operation.entityType !== "practice_answer" || !record.practiceAnswerRejected) continue;
+          const answerKey = [guest.ownerKey, guest.workspaceId, record.operation.entityId];
+          next(answers.get(answerKey) as IDBRequest<StoredPracticeAnswer | undefined>, (answer) => {
+            throwIfRecoveryFailed();
+            if (answer === undefined) throw new Error(`Missing rejected Practice answer ${record.operationId}. Local data was preserved.`);
+            answers.add({ ...answer, ...target, answeredAtServer: null, practiceSequenceId: null } satisfies StoredPracticeAnswer);
+            outbox.add({ ...record, workspaceId: target.workspaceId, reviewModeOwnerKey: target.ownerKey } satisfies PersistedOutboxRecord);
+          });
+        }
+        for (const name of tx.objectStoreNames) tx.objectStore(name).clear();
+        tx.objectStore("meta").put({ key, settings: destination } satisfies CloudSettingsRecord);
+      });
+    });
+    return null;
+  }));
 }
 
 export async function applyFinalizedGuestConversion(hydrateDestination: (session: SessionInfo, result: BrowserGuestUpgradeResult) => Promise<void>): Promise<void> {

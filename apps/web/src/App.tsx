@@ -29,7 +29,7 @@ import { ChatLayoutProvider, useChatLayout } from "./chat/layout/ChatLayoutConte
 import { ChatSessionControllerProvider } from "./chat/sessionController";
 import { ChatToggle } from "./chat/layout/ChatToggle";
 import { AnchoredFloatingOverlay, useAnchoredFloatingOutsidePointerDismiss, type AnchoredFloatingOverlayMinimumWidth } from "./floating";
-import { useAppErrorDialog } from "./appError/AppErrorContext";
+import { useAppErrorDialog, useIsAppErrorDialogOpen } from "./appError/AppErrorContext";
 import { type TranslationKey, useI18n } from "./i18n";
 import { AppErrorBoundary, wrapRoutesComponent } from "./observability/instrument";
 import { getPublicSiteHomeUrl } from "./publicSiteUrl";
@@ -631,6 +631,8 @@ export function AppShell(): ReactElement {
     isChoosingWorkspace,
     isSyncing,
     errorMessage,
+    reviewModeSyncIssues,
+    markReviewModeSyncIssuesDisplayed,
     technicalError,
     initialize,
     chooseWorkspace,
@@ -641,6 +643,7 @@ export function AppShell(): ReactElement {
   const workspacePath = useWorkspacePath();
   const reviewDueCount = useReviewDueBadgeCount();
   const { indexedDbOpenRecoveryState } = useAppErrorDialog();
+  const isAppErrorDialogOpen = useIsAppErrorDialogOpen();
   const [isMobileNavigationOpen, setIsMobileNavigationOpen] = useState<boolean>(false);
   const topbarShellRef = useRef<HTMLElement | null>(null);
   const mobileNavigationToggleRef = useRef<HTMLButtonElement | null>(null);
@@ -726,6 +729,18 @@ export function AppShell(): ReactElement {
     : technicalError === null
       ? errorMessage
       : visibleTechnicalErrorMessage;
+
+  const observeReviewModeBanner = useCallback(function observeReviewModeBanner(
+    banner: HTMLDivElement | null,
+  ): (() => void) | undefined {
+    if (banner === null || reviewModeSyncIssues.length === 0 || isAppErrorDialogOpen) return;
+    function recordDisplay(): void {
+      if (document.visibilityState === "visible") markReviewModeSyncIssuesDisplayed();
+    }
+    recordDisplay();
+    document.addEventListener("visibilitychange", recordDisplay);
+    return () => document.removeEventListener("visibilitychange", recordDisplay);
+  }, [isAppErrorDialogOpen, markReviewModeSyncIssuesDisplayed, reviewModeSyncIssues.length]);
 
   const selectInitialWorkspace = useCallback(async function selectInitialWorkspace(workspaceId: string): Promise<void> {
     if (indexedDbOpenRecoveryState.hasFailed()) {
@@ -1069,9 +1084,26 @@ export function AppShell(): ReactElement {
           </AnchoredFloatingOverlay>
         </header>
       </div>
-      {visibleGlobalErrorMessage !== "" ? (
+      {visibleGlobalErrorMessage !== "" || reviewModeSyncIssues.length > 0 ? (
         <div className="global-error-wrap">
-          <div className="global-error">{visibleGlobalErrorMessage}</div>
+          <div ref={observeReviewModeBanner} className="global-error">
+            {visibleGlobalErrorMessage}
+            {reviewModeSyncIssues.map(({ kind, reason, message }) => (
+              <details
+                key={`${kind}:${reason === "saved" ? "rejected" : reason}:${message}`}
+                className="app-error-dialog-details"
+                data-testid={`sync-issue-${kind}`}
+              >
+                <summary>
+                  {kind === "unsupported"
+                    ? `${t("reviewScreen.actions.later")} / ${t("reviewScreen.mode.practice")} · ${t("common.unavailable")}`
+                    : t(kind === "practice_answer" ? "reviewScreen.mode.practice" : "reviewScreen.actions.later")}
+                  {" · "}{t("app.syncFailed")} · {t("appError.technicalError.detailsToggle")}
+                </summary>
+                <pre>{message}</pre>
+              </details>
+            ))}
+          </div>
         </div>
       ) : null}
       <RoutedShell reviewDueCount={reviewDueCount} />

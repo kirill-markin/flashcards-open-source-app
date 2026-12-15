@@ -2,13 +2,13 @@
 import { describe, expect, it, vi } from "vitest";
 import "./endpointsTestSupport";
 import { createSessionResponse } from "../ApiTestSupport";
-import { primeSessionCsrfToken } from "../transport/transport";
+import { getSession } from "../transport/transport";
 import { pullReviewHistorySync, pullSyncChanges } from "./sync";
 
 describe("sync API endpoints", () => {
   it("opts incremental sync pulls into media asset registry metadata", async () => {
-    primeSessionCsrfToken("csrf-token-1");
     const fetchMock = vi.fn<(...args: Array<unknown>) => Promise<Response>>()
+      .mockResolvedValueOnce(createSessionResponse(null))
       .mockResolvedValueOnce(new Response(JSON.stringify({
         changes: [],
         nextHotChangeId: 42,
@@ -21,6 +21,7 @@ describe("sync API endpoints", () => {
       }));
     vi.stubGlobal("fetch", fetchMock);
 
+    const session = await getSession();
     await pullSyncChanges(
       "workspace-1",
       "device-1",
@@ -30,9 +31,10 @@ describe("sync API endpoints", () => {
       100,
       true,
       new AbortController().signal,
+      session.userId,
     );
 
-    const requestInit = fetchMock.mock.calls[0]?.[1] as RequestInit | undefined;
+    const requestInit = fetchMock.mock.calls[1]?.[1] as RequestInit | undefined;
     const requestBody = JSON.parse(String(requestInit?.body)) as Readonly<{ includeMediaAssets?: unknown }>;
     expect(requestBody.includeMediaAssets).toBe(true);
   });
