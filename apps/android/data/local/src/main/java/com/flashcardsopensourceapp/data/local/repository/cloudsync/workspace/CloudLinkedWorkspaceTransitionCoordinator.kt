@@ -424,6 +424,7 @@ internal class CloudLinkedWorkspaceTransitionCoordinator(
                 .put("cursor", JSONObject.NULL)
                 .put("limit", 1)
                 .put("includeMediaAssets", true)
+                .put("includeReviewDeferrals", true)
         ).remoteIsEmpty
     }
 }

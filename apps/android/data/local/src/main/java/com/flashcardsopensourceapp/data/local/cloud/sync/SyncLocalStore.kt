@@ -6,29 +6,46 @@ import com.flashcardsopensourceapp.data.local.cloud.recordCardAdditionGuideRefre
 import java.time.Instant
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.cloud.identity.WorkspaceIdentityLocalStore
+import com.flashcardsopensourceapp.data.local.cloud.identity.forkedCardId
 import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteBootstrapEntry
+import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemotePushAcknowledgement
 import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteReviewHistoryEvent
 import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteSyncChange
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.CardEntity
 import com.flashcardsopensourceapp.data.local.database.entities.DeckEntity
+import com.flashcardsopensourceapp.data.local.database.entities.PracticeAnswerEntity
+import com.flashcardsopensourceapp.data.local.database.entities.ReviewDeferralEntity
+import com.flashcardsopensourceapp.data.local.database.entities.reviewModeOwnerKey
+import com.flashcardsopensourceapp.data.local.database.sync.ReviewDeferralSnapshot
+import com.flashcardsopensourceapp.data.local.database.sync.practiceRejectedKey
 import com.flashcardsopensourceapp.data.local.database.entities.ReviewLogEntity
 import com.flashcardsopensourceapp.data.local.database.entities.SyncStateEntity
 import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceEntity
 import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceSchedulerSettingsEntity
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCardMaintenanceAttempt
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudEntitlement
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
 import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.sync.CloudAccountSnapshot
+import com.flashcardsopensourceapp.data.local.model.sync.CloudAuthenticatedAccountIdentity
 import com.flashcardsopensourceapp.data.local.model.sync.PersistedOutboxEntry
 import com.flashcardsopensourceapp.data.local.model.sync.ReviewEventSyncPayload
 import com.flashcardsopensourceapp.data.local.model.sync.SyncEntityType
 import com.flashcardsopensourceapp.data.local.model.sync.SyncOperationPayload
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.LocalProgressCacheStore
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.reviewModeOwnerForWorkspace
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.verifiedUpgradeGuestId
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.runLocalOutboxMutationTransaction
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.buildClientWorkspaceReplicaId
+import com.flashcardsopensourceapp.data.local.repository.media.sha256Hex
 import com.flashcardsopensourceapp.data.local.repository.shared.TimeProvider
 import com.flashcardsopensourceapp.data.local.review.ReviewPreferencesStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 
 /*
@@ -36,6 +53,47 @@ import org.json.JSONObject
  - apps/ios/Flashcards/Flashcards/CloudSync/CloudSyncRunner.swift
  - apps/ios/Flashcards/Flashcards/LocalDatabase+Sync.swift
  */
+
+internal data class ReviewSyncScope(
+    val workspaceId: String,
+    val installationId: String,
+    val apiBaseUrl: String,
+    val userId: String,
+    val accountState: CloudAccountState,
+    val authenticatedIdentity: CloudAuthenticatedAccountIdentity?
+) {
+    init {
+        require(workspaceId.isNotBlank() && installationId.isNotBlank() && userId.isNotBlank()) {
+            "Review sync requires a workspace, installation and account."
+        }
+        if (authenticatedIdentity != null) {
+            check(accountState == CloudAccountState.LINKED && userId in authenticatedIdentity.linkedAccountIds &&
+                authenticatedIdentity.canonicalAccountId in authenticatedIdentity.linkedAccountIds &&
+                authenticatedIdentity.originalClientUserId in authenticatedIdentity.linkedAccountIds
+            ) { "Review sync requires the linked user and canonical account to share verified membership." }
+        }
+    }
+
+    fun snapshotScope(previous: String?): String {
+        val owner = JSONArray(listOf(apiBaseUrl, installationId, workspaceId, accountState.name, userId))
+        val key = sha256Hex(owner.toString().toByteArray())
+        // A response without membership metadata cannot undo a verified account union.
+        val identity = authenticatedIdentity ?: return previous?.takeIf { it.startsWith("$key:") } ?: key
+        val membership = JSONArray(listOf(identity.canonicalAccountId, identity.linkedAccountIds.distinct().sorted()))
+        return "$key:${sha256Hex(membership.toString().toByteArray())}"
+    }
+
+    suspend fun requireOwner(preferences: CloudPreferencesStore): String {
+        val settings = preferences.requirePersistedCloudSettings()
+        check(preferences.currentServerConfiguration().apiBaseUrl == apiBaseUrl &&
+            settings.installationId == installationId && settings.cloudState == accountState &&
+            (settings.activeWorkspaceId ?: settings.linkedWorkspaceId) == workspaceId &&
+            (settings.linkedUserId == userId || (accountState == CloudAccountState.GUEST && settings.linkedUserId == null &&
+                preferences.verifiedUpgradeGuestId(workspaceId) == userId))
+        ) { "Account, server or workspace changed during review sync." }
+        return reviewModeOwnerKey(settings.copy(linkedUserId = userId), apiBaseUrl)
+    }
+}
 
 class SyncLocalStore(
     private val database: AppDatabase,
@@ -145,6 +203,44 @@ class SyncLocalStore(
         outboxLocalStore.enqueueReviewEventAppend(reviewLog = reviewLog)
     }
 
+    internal suspend fun saveReviewDeferral(deferral: ReviewDeferralEntity): Boolean = withContext(Dispatchers.IO) {
+        runLocalOutboxMutationTransaction(database, preferencesStore) {
+            val owner = preferencesStore.reviewModeOwnerForWorkspace(database, deferral.workspaceId)
+            val replica = buildClientWorkspaceReplicaId(deferral.workspaceId, preferencesStore.currentCloudSettings().installationId)
+            require(deferral.ownerKey == owner && deferral.lastModifiedByReplicaId == replica &&
+                deferral.deletedAtMillis == null && requireNotNull(deferral.deferredUntilMillis) > deferral.clientUpdatedAtMillis
+            ) { "Review deferral does not match the active owner, replica or deadline." }
+            val previous = database.reviewModeDao().loadDeferral(owner, deferral.workspaceId, deferral.cardId)
+            if (previous?.lastOperationId == deferral.lastOperationId ||
+                database.outboxDao().hasOutboxEntry(deferral.lastOperationId)
+            ) return@runLocalOutboxMutationTransaction false
+            if (previous != null) {
+                // Published timestamps can be ahead of the actual tap after a clock correction.
+                val authoredAt = outboxLocalStore.pendingDeferralTime(previous)
+                if (authoredAt != null && previous.deletedAtMillis == null &&
+                    previous.fsrsLastReviewedAtMillis == deferral.fsrsLastReviewedAtMillis &&
+                    (previous.maintenanceRevision ?: 0L) == (deferral.maintenanceRevision ?: 0L) &&
+                    compareDeferralVersions(deferral, previous.copy(clientUpdatedAtMillis = authoredAt)) <= 0
+                ) return@runLocalOutboxMutationTransaction false
+            }
+            database.reviewModeDao().upsertDeferral(deferral)
+            outboxLocalStore.enqueueReviewDeferralUpsert(deferral)
+            true
+        }
+    }
+
+    internal suspend fun savePracticeAnswer(answer: PracticeAnswerEntity): Boolean = withContext(Dispatchers.IO) {
+        runLocalOutboxMutationTransaction(database, preferencesStore) {
+            val owner = preferencesStore.reviewModeOwnerForWorkspace(database, answer.workspaceId)
+            require(answer.ownerKey == owner && answer.practiceSequenceId == null && answer.answeredAtServerIso == null) {
+                "Local practice answer does not match the active owner or already has a server receipt."
+            }
+            val inserted = database.reviewModeDao().savePracticeAnswers(owner, answer.workspaceId, listOf(answer)) == 1
+            if (inserted) outboxLocalStore.enqueuePracticeAnswerAppend(answer)
+            inserted
+        }
+    }
+
     suspend fun loadOutboxEntries(workspaceId: String): List<PersistedOutboxEntry> {
         return outboxLocalStore.loadOutboxEntries(workspaceId = workspaceId)
     }
@@ -155,8 +251,21 @@ class SyncLocalStore(
         scope: OutboxPushScope,
         guideAccount: FirstCardAdditionAccount?,
         deferredGuideOwners: Set<String>
+    ): ClaimedOutboxBatch = claimOutboxPushBatch(
+        workspaceId, retainedAcknowledgements, scope, guideAccount, deferredGuideOwners, reviewScope = null
+    )
+
+    internal suspend fun claimOutboxPushBatch(
+        workspaceId: String,
+        retainedAcknowledgements: Set<String>,
+        scope: OutboxPushScope,
+        guideAccount: FirstCardAdditionAccount?,
+        deferredGuideOwners: Set<String>,
+        reviewScope: ReviewSyncScope?
     ): ClaimedOutboxBatch = database.withTransaction {
-        val batch = outboxLocalStore.claimOutboxPushBatch(workspaceId, retainedAcknowledgements, scope, deferredGuideOwners)
+        val batch = outboxLocalStore.claimOutboxPushBatch(
+            workspaceId, retainedAcknowledgements, scope, deferredGuideOwners, reviewScope?.requireOwner(preferencesStore)
+        )
         val createIds = batch.entries.filter {
             guideAccount != null && preferencesStore.ownsPendingCardAddition(it.cardAdditionOwner)
         }.map(PersistedOutboxEntry::operationId)
@@ -170,7 +279,11 @@ class SyncLocalStore(
         acknowledgedAdditions: List<PersistedOutboxEntry>,
         acknowledgedStatusOperationIds: List<String>,
         retainReplayBoundary: Boolean,
-        guideAccount: FirstCardAdditionAccount?
+        guideAccount: FirstCardAdditionAccount?,
+        reviewScope: ReviewSyncScope?,
+        deferralReceipts: List<DeferralReceipt>,
+        refusedPractice: Map<String, String>,
+        refreshDeferrals: Boolean
     ) = database.withTransaction {
         val latestAddition = acknowledgedAdditions.mapNotNull { (it.operation.payload as? SyncOperationPayload.Card)?.payload?.createdAt }
             .maxOfOrNull(Instant::parse)
@@ -178,11 +291,33 @@ class SyncLocalStore(
             database.recordCardAdditionGuideRefresh(guideAccount.refreshKey, latestAddition, settingsAttempt = null)
         }
         val dao = database.outboxDao()
-        val retainedReplayOperations = if (retainReplayBoundary && operationIds.isNotEmpty()) {
+        if (reviewScope != null) {
+            val owner = reviewScope.requireOwner(preferencesStore)
+            if (refusedPractice.isNotEmpty()) {
+                for (row in dao.loadOutboxEntriesByIds(workspaceId, refusedPractice.keys.toList())) {
+                    check(row.entityType == "practice_answer" && row.installationId == reviewScope.installationId &&
+                        reviewScopeMarker(owner) in row.payloadJson
+                    ) {
+                        "Practice owner changed before processing rejection '${row.outboxEntryId}'."
+                    }
+                    val payload = JSONObject(row.payloadJson).put(practiceRejectedKey, true)
+                    dao.updateOutboxPayload(row.outboxEntryId, payload.toString())
+                    dao.markOutboxEntriesFailed(listOf(row.outboxEntryId), refusedPractice.getValue(row.outboxEntryId))
+                }
+            }
+            val removed = outboxLocalStore.applyDeferralReceipts(reviewScope, owner, deferralReceipts)
+            if (removed || refreshDeferrals) {
+                database.syncStateDao().saveReviewDeferralSnapshot(ReviewDeferralSnapshot(owner, workspaceId, null))
+            }
+        }
+        val retainedReplayOperations = deferralReceipts.filter {
+            it.acknowledgement == RemotePushAcknowledgement.DUPLICATE
+        }.mapTo(mutableSetOf(), DeferralReceipt::operationId)
+        if (retainReplayBoundary && operationIds.isNotEmpty()) {
             dao.loadOutboxEntriesByIds(workspaceId, operationIds).filter {
                 JSONObject(it.payloadJson).optBoolean(bootstrapCardReplayKey)
-            }.mapTo(mutableSetOf()) { it.outboxEntryId }
-        } else emptySet()
+            }.mapTo(retainedReplayOperations) { it.outboxEntryId }
+        }
         if (!retainReplayBoundary && acknowledgedStatusOperationIds.isNotEmpty()) {
             // These writes still need local status reconciliation, but their replay is complete.
             for (row in dao.loadOutboxEntriesByIds(workspaceId, acknowledgedStatusOperationIds)) {
@@ -299,12 +434,51 @@ class SyncLocalStore(
         workspaceId: String,
         entityType: SyncEntityType,
         entityId: String
-    ): String {
-        return workspaceIdentityLocalStore.reidentifyWorkspaceForkConflictEntity(
+    ): String = database.withTransaction {
+        val pending = if (entityType == SyncEntityType.CARD) pendingReviewWrites(workspaceId) else null
+        val newId = workspaceIdentityLocalStore.reidentifyWorkspaceForkConflictEntity(
             workspaceId = workspaceId,
             entityType = entityType,
             entityId = entityId
         )
+        if (pending != null) {
+            outboxLocalStore.remapReviewWrites(pending, pending.owner, workspaceId) { if (it == entityId) newId else it }
+        }
+        newId
+    }
+
+    private suspend fun pendingReviewWrites(workspaceId: String): PendingReviewWrites? {
+        if (database.outboxDao().countPersonalOutbox(workspaceId) == 0) return null
+        val owner = preferencesStore.reviewModeOwnerForWorkspace(database, workspaceId)
+        return verifiedReviewWrites(workspaceId, setOf(owner)).single()
+    }
+
+    private suspend fun verifiedReviewWrites(workspaceId: String, owners: Set<String>): List<PendingReviewWrites> {
+        val installationId = preferencesStore.currentCloudSettings().installationId
+        val writes = owners.map { outboxLocalStore.pendingReviewWrites(it, workspaceId) }
+        check(writes.sumOf { it.entries.size } == database.outboxDao().countPersonalOutbox(workspaceId) &&
+            writes.all { source -> source.entries.all { it.installationId == installationId } }
+        ) { "Cannot move this workspace because some pending review actions belong to an unverified owner or installation." }
+        return writes
+    }
+
+    private suspend fun withReviewFork(
+        localId: String,
+        sourceId: String,
+        destinationId: String,
+        fork: suspend () -> WorkspaceEntity
+    ): WorkspaceEntity = database.withTransaction {
+        val pending = pendingReviewWrites(localId)
+        check(localId == destinationId || database.outboxDao().countPersonalOutbox(destinationId) == 0) {
+            "Cannot replace a workspace with pending review actions."
+        }
+        val result = fork()
+        if (pending != null) {
+            outboxLocalStore.remapReviewWrites(pending, pending.owner, destinationId) {
+                forkedCardId(sourceId, destinationId, it)
+            }
+        }
+        result
     }
 
     suspend fun forkWorkspaceIdentity(
@@ -312,11 +486,9 @@ class SyncLocalStore(
         sourceWorkspaceId: String,
         destinationWorkspaceId: String
     ): WorkspaceEntity {
-        return workspaceIdentityLocalStore.forkWorkspaceIdentity(
-            currentLocalWorkspaceId = currentLocalWorkspaceId,
-            sourceWorkspaceId = sourceWorkspaceId,
-            destinationWorkspaceId = destinationWorkspaceId
-        )
+        return withReviewFork(currentLocalWorkspaceId, sourceWorkspaceId, destinationWorkspaceId) {
+            workspaceIdentityLocalStore.forkWorkspaceIdentity(currentLocalWorkspaceId, sourceWorkspaceId, destinationWorkspaceId)
+        }
     }
 
     suspend fun forkWorkspaceIdentity(
@@ -324,11 +496,9 @@ class SyncLocalStore(
         sourceWorkspaceId: String,
         destinationWorkspace: CloudWorkspaceSummary
     ): WorkspaceEntity {
-        return workspaceIdentityLocalStore.forkWorkspaceIdentity(
-            currentLocalWorkspaceId = currentLocalWorkspaceId,
-            sourceWorkspaceId = sourceWorkspaceId,
-            destinationWorkspace = destinationWorkspace
-        )
+        return withReviewFork(currentLocalWorkspaceId, sourceWorkspaceId, destinationWorkspace.workspaceId) {
+            workspaceIdentityLocalStore.forkWorkspaceIdentity(currentLocalWorkspaceId, sourceWorkspaceId, destinationWorkspace)
+        }
     }
 
     suspend fun migrateLocalShellToLinkedWorkspace(
@@ -398,8 +568,81 @@ class SyncLocalStore(
     }
 
     internal suspend fun applyBootstrapEntries(workspaceId: String, entries: List<RemoteBootstrapEntry>): BootstrapApplyResult {
-        return bootstrapLocalStore.applyBootstrapEntries(workspaceId = workspaceId, entries = entries)
+        return bootstrapLocalStore.applyBootstrapEntries(workspaceId, entries, reviewOwner = null)
     }
+
+    internal suspend fun applyBootstrapPage(
+        scope: ReviewSyncScope,
+        entries: List<RemoteBootstrapEntry>,
+        snapshotHotChangeId: Long?
+    ): BootstrapApplyResult = database.withTransaction {
+        val owner = scope.requireOwner(preferencesStore)
+        val result = bootstrapLocalStore.applyBootstrapEntries(scope.workspaceId, entries, owner)
+        if (snapshotHotChangeId != null) completeDeferralSnapshot(scope, owner, snapshotHotChangeId)
+        result
+    }
+
+    private suspend fun completeDeferralSnapshot(scope: ReviewSyncScope, owner: String, snapshotHotChangeId: Long) {
+        outboxLocalStore.finishDeferralReplays(scope, owner)
+        database.syncStateDao().saveReviewDeferralSnapshot(ReviewDeferralSnapshot(owner, scope.workspaceId, snapshotHotChangeId))
+    }
+
+    internal suspend fun prepareReviewSync(scope: ReviewSyncScope) = withContext(Dispatchers.IO) {
+        val previousScope = preferencesStore.reviewDeferralSnapshotScope()
+        val snapshotScope = scope.snapshotScope(previousScope)
+        val scopeChanged = previousScope != snapshotScope
+        database.withTransaction {
+            val owner = scope.requireOwner(preferencesStore)
+            val workspaceId = scope.workspaceId
+            val stateDao = database.syncStateDao()
+            if ((scopeChanged || !ensureSyncState(workspaceId).hasHydratedHotState) &&
+                stateDao.loadReviewModeSyncState(owner, workspaceId)?.reviewDeferralsSnapshotHotChangeId != null
+            ) {
+                stateDao.saveReviewDeferralSnapshot(ReviewDeferralSnapshot(owner, workspaceId, null))
+            }
+        }
+        // Clear the old checkpoint first. A crash between stores can only cause an extra snapshot.
+        if (scopeChanged) {
+            val previous = preferencesStore.observeReviewSyncWarning().value?.forAccount(
+                preferencesStore.currentCloudSettings().copy(linkedUserId = scope.userId), scope.apiBaseUrl
+            )
+            reportReviewSyncWarning(scope, previous?.unsupportedServer == true)
+            preferencesStore.saveReviewDeferralSnapshotScope(snapshotScope)
+        }
+    }
+
+    internal suspend fun hasDeferralSnapshot(scope: ReviewSyncScope): Boolean =
+        database.syncStateDao().loadReviewModeSyncState(scope.requireOwner(preferencesStore), scope.workspaceId)
+            ?.reviewDeferralsSnapshotHotChangeId != null
+
+    internal suspend fun invalidateDeferralSnapshot(scope: ReviewSyncScope) {
+        database.syncStateDao().saveReviewDeferralSnapshot(
+            ReviewDeferralSnapshot(scope.requireOwner(preferencesStore), scope.workspaceId, null)
+        )
+    }
+
+    internal suspend fun hasPendingOfflineReviewActions(workspaceId: String): Boolean {
+        val settings = preferencesStore.currentCloudSettings()
+        check(settings.cloudState == CloudAccountState.DISCONNECTED && settings.linkedUserId == null &&
+            settings.activeWorkspaceId == workspaceId) { "Offline review actions require the current local workspace." }
+        val owner = reviewModeOwnerKey(settings, preferencesStore.currentServerConfiguration().apiBaseUrl)
+        return database.outboxDao().hasPersonalOutbox(workspaceId, settings.installationId, reviewScopeMarker(owner))
+    }
+
+    internal suspend fun reportReviewSyncWarning(scope: ReviewSyncScope, unsupportedServer: Boolean) {
+        val marker = reviewScopeMarker(scope.requireOwner(preferencesStore))
+        val rejectedAnswer = database.outboxDao().latestPracticeRejection(scope.workspaceId, scope.installationId, marker)
+        preferencesStore.saveReviewSyncWarning(scope, unsupportedServer, rejectedAnswer)
+    }
+
+    internal suspend fun hasReviewWorkspaceWritesToDrain(workspaceId: String): Boolean =
+        database.outboxDao().countPersonalOutbox(workspaceId) > 0 &&
+            database.outboxDao().countOutboxEntriesForWorkspace(workspaceId) > 0
+
+    internal suspend fun hasPendingReviewActions(scope: ReviewSyncScope): Boolean =
+        database.outboxDao().hasPersonalOutbox(
+            scope.workspaceId, scope.installationId, reviewScopeMarker(scope.requireOwner(preferencesStore))
+        )
 
     internal suspend fun hasPendingLocalHotRowsForAppliedBootstrapKeys(
         workspaceId: String,
@@ -412,32 +655,48 @@ class SyncLocalStore(
     }
 
     suspend fun applyPullChanges(workspaceId: String, changes: List<RemoteSyncChange>) {
-        applyPullChanges(workspaceId = workspaceId, changes = changes, acknowledgedStatusOperations = emptyMap())
+        hotStateLocalStore.applyRemoteHotEntries(
+            workspaceId, changes.map { RemoteBootstrapEntry(it.entityType, it.entityId, it.action, it.payload) },
+            reviewOwner = null, acknowledgedStatusOperations = emptyMap(), preservePendingRows = false, fieldPath = "pull.changes"
+        )
     }
 
     internal suspend fun applyPullChanges(
-        workspaceId: String,
+        scope: ReviewSyncScope,
         changes: List<RemoteSyncChange>,
         acknowledgedStatusOperations: Map<String, Set<String>>,
-        preservePendingRows: Boolean = false
-    ): Set<String> {
-        return hotStateLocalStore.applyRemoteHotEntries(
-            workspaceId = workspaceId,
+        preservePendingRows: Boolean,
+        nextHotChangeId: Long?,
+        reviewDeferralsIncluded: Boolean
+    ): Set<String> = database.withTransaction {
+        val owner = scope.requireOwner(preferencesStore)
+        val observed = hotStateLocalStore.applyRemoteHotEntries(
+            workspaceId = scope.workspaceId,
             entries = changes.map { change ->
                 RemoteBootstrapEntry(change.entityType, change.entityId, change.action, change.payload)
             },
+            reviewOwner = owner.takeIf { reviewDeferralsIncluded },
             acknowledgedStatusOperations = acknowledgedStatusOperations,
             preservePendingRows = preservePendingRows,
             fieldPath = "pull.changes"
         )
+        if (!reviewDeferralsIncluded && hasDeferralSnapshot(scope)) {
+            database.syncStateDao().saveReviewDeferralSnapshot(ReviewDeferralSnapshot(owner, scope.workspaceId, null))
+        }
+        if (nextHotChangeId != null) {
+            val state = ensureSyncState(scope.workspaceId)
+            database.syncStateDao().insertSyncState(state.copy(lastSyncCursor = nextHotChangeId.toString(), hasHydratedHotState = true))
+        }
+        observed
     }
 
     internal suspend fun applyStatusReconciliationBootstrapEntries(
-        workspaceId: String,
+        scope: ReviewSyncScope,
         entries: List<RemoteBootstrapEntry>,
         acknowledgedStatusOperations: Map<String, Set<String>>,
-        refreshAllHotState: Boolean
-    ): Set<String> {
+        refreshAllHotState: Boolean,
+        snapshotHotChangeId: Long?
+    ): Set<String> = database.withTransaction {
         val entriesToApply = if (refreshAllHotState) {
             entries
         } else {
@@ -445,13 +704,17 @@ class SyncLocalStore(
                 entry.entityType == SyncEntityType.CARD && entry.entityId in acknowledgedStatusOperations
             }
         }
-        return hotStateLocalStore.applyRemoteHotEntries(
-            workspaceId = workspaceId,
+        val owner = scope.requireOwner(preferencesStore)
+        val observed = hotStateLocalStore.applyRemoteHotEntries(
+            workspaceId = scope.workspaceId,
             entries = entriesToApply,
+            reviewOwner = owner,
             acknowledgedStatusOperations = acknowledgedStatusOperations,
             preservePendingRows = refreshAllHotState,
             fieldPath = "bootstrap.entries"
         )
+        if (snapshotHotChangeId != null) completeDeferralSnapshot(scope, owner, snapshotHotChangeId)
+        observed
     }
 
     internal suspend fun reconcileMissingStatusCards(

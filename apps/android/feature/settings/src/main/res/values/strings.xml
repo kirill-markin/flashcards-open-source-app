@@ -305,6 +305,9 @@
     <string name="settings_sync_status_not_connected">Not connected</string>
     <string name="settings_sync_status_sign_in_complete_choose_workspace">Sign-in complete, choose a workspace</string>
     <string name="settings_sync_status_synced">Synced</string>
+    <string name="settings_review_sync_unavailable">This server can’t sync Later or Practice. Pending actions stay on this device.</string>
+    <string name="settings_practice_sync_rejected">The server rejected a Practice answer. It’s saved on this device. %1$s</string>
+    <string name="settings_later_sync_rejected">The server rejected Later for this card. %1$s</string>
     <string name="settings_sync_status_syncing">Syncing</string>
 
     <string name="settings_workspace_auto_sync_changed">Workspace updated on another device.</string>

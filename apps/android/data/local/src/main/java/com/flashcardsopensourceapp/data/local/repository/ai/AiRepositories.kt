@@ -201,12 +201,7 @@ class LocalAiChatRepository(
 
     override suspend fun ensureReadyForSend(workspaceId: String?) {
         syncRepository.syncNow()
-        val hasPendingOutboxEntries = if (workspaceId == null) {
-            database.outboxDao().countOutboxEntries() > 0
-        } else {
-            database.outboxDao().loadOutboxEntries(workspaceId = workspaceId, limit = 1).isNotEmpty()
-        }
-        require(hasPendingOutboxEntries.not()) {
+        require(database.outboxDao().countSharedOutboxEntries(workspaceId) == 0) {
             "AI chat could not start because local changes are still waiting to sync. Try again after sync finishes."
         }
     }

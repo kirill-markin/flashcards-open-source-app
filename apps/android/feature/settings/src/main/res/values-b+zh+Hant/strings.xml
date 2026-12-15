@@ -256,6 +256,9 @@
     <string name="settings_sync_status_not_connected">未連線</string>
     <string name="settings_sync_status_sign_in_complete_choose_workspace">登入完成，請選擇工作區</string>
     <string name="settings_sync_status_synced">已同步</string>
+    <string name="settings_review_sync_unavailable">這部伺服器無法同步「稍後」和「練習」。待同步的操作會保留在此裝置上。</string>
+    <string name="settings_practice_sync_rejected">伺服器拒絕了一筆練習答案。答案已儲存在此裝置上。%1$s</string>
+    <string name="settings_later_sync_rejected">伺服器拒絕了這張卡片的「稍後」操作。%1$s</string>
     <string name="settings_sync_status_syncing">正在同步</string>
 
     <string name="settings_workspace_auto_sync_changed">工作區已在其他裝置上更新。</string>

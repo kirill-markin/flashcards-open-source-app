@@ -256,6 +256,9 @@
     <string name="settings_sync_status_not_connected">Tidak bersambung</string>
     <string name="settings_sync_status_sign_in_complete_choose_workspace">Log masuk selesai. Pilih ruang kerja.</string>
     <string name="settings_sync_status_synced">Disegerakkan</string>
+    <string name="settings_review_sync_unavailable">Pelayan ini tidak dapat menyegerakkan Kemudian atau Latihan. Tindakan yang belum disegerakkan kekal pada peranti ini.</string>
+    <string name="settings_practice_sync_rejected">Pelayan menolak satu jawapan Latihan. Jawapan itu disimpan pada peranti ini. %1$s</string>
+    <string name="settings_later_sync_rejected">Pelayan menolak tindakan Kemudian untuk kad ini. %1$s</string>
     <string name="settings_sync_status_syncing">Menyegerakkan</string>
 
     <string name="settings_workspace_auto_sync_changed">Ruang kerja dikemas kini pada peranti lain.</string>

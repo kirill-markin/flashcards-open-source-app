@@ -7,8 +7,10 @@ import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
 import com.flashcardsopensourceapp.data.local.cloud.sync.SyncHistoryPageStore
 import com.flashcardsopensourceapp.data.local.cloud.sync.SyncLocalStore
+import com.flashcardsopensourceapp.data.local.cloud.sync.reviewScopeMarker
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.SyncStateEntity
+import com.flashcardsopensourceapp.data.local.database.entities.reviewModeOwnerKey
 import com.flashcardsopensourceapp.data.local.model.cloud.AccountDeletionState
 import com.flashcardsopensourceapp.data.local.model.sync.CloudAccountSnapshot
 import com.flashcardsopensourceapp.data.local.model.sync.CloudAuthenticatedAccountIdentity
@@ -19,6 +21,7 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.cloud.GuestSignInPendingException
 import com.flashcardsopensourceapp.data.local.model.media.ReviewMediaAssetFile
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
+import com.flashcardsopensourceapp.data.local.model.sync.ReviewSyncWarning
 import com.flashcardsopensourceapp.data.local.model.sync.SyncStatus
 import com.flashcardsopensourceapp.data.local.model.sync.SyncStatusSnapshot
 import com.flashcardsopensourceapp.data.local.model.cloud.cloudCredentialRecoveryRequiredMessage
@@ -43,11 +46,15 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.res
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
@@ -86,13 +93,16 @@ class LocalSyncRepository(
         extraBufferCapacity = 32
     )
 
-    override fun observeSyncStatus(): Flow<SyncStatusSnapshot> {
-        return combine(
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun observeSyncStatus(): Flow<SyncStatusSnapshot> = combine(
+        preferencesStore.observeCloudSettings(), preferencesStore.observeServerConfiguration()
+    ) { settings, server -> settings to server.apiBaseUrl }.flatMapLatest { (cloudSettings, apiBaseUrl) ->
+        combine(
             syncStatusState.asStateFlow(),
-            preferencesStore.observeCloudSettings(),
             preferencesStore.observeCloudCredentialRecoveryState(),
-            observePersistedSyncStatus()
-        ) { inMemorySnapshot, cloudSettings, recoveryState, persistedSnapshot ->
+            observePersistedSyncStatus(),
+            observeReviewWarning(cloudSettings, apiBaseUrl)
+        ) { inMemorySnapshot, recoveryState, persistedSnapshot, reviewWarning ->
             val mergedSnapshot = mergeSyncStatusSnapshots(
                 inMemorySnapshot = sanitizeInMemorySyncStatus(
                     snapshot = inMemorySnapshot,
@@ -106,9 +116,33 @@ class LocalSyncRepository(
                     lastSuccessfulSyncAtMillis = mergedSnapshot.lastSuccessfulSyncAtMillis
                 )
             } else {
-                mergedSnapshot
+                mergedSnapshot.copy(reviewSyncWarning = reviewWarning)
             }
         }
+    }
+
+    private suspend fun observeReviewWarning(settings: CloudSettings, apiBaseUrl: String): Flow<ReviewSyncWarning?> {
+        val workspaceId = settings.activeWorkspaceId ?: settings.linkedWorkspaceId ?: return flowOf(null)
+        val ownerSettings = when (settings.cloudState) {
+            CloudAccountState.GUEST -> if (settings.linkedUserId == null) {
+                settings.copy(linkedUserId = preferencesStore.verifiedUpgradeGuestIdOrNull(workspaceId))
+            } else settings
+            CloudAccountState.LINKED -> settings
+            else -> return flowOf(null)
+        }
+        if (ownerSettings.linkedUserId == null) return flowOf(null)
+        val marker = reviewScopeMarker(reviewModeOwnerKey(ownerSettings, apiBaseUrl))
+        return combine(
+            preferencesStore.observeReviewSyncWarning(),
+            database.outboxDao().observeRejectedDeferrals(workspaceId, settings.installationId, marker)
+        ) { report, rejected ->
+            val warning = report?.forAccount(ownerSettings, apiBaseUrl)
+            if (warning == null && rejected.isEmpty()) null else ReviewSyncWarning(
+                unsupportedServer = warning?.unsupportedServer == true,
+                rejectedPracticeAnswer = warning?.rejectedPracticeAnswer,
+                rejectedDeferrals = rejected
+            )
+        }.distinctUntilChanged()
     }
 
     override suspend fun scheduleSync() {
@@ -513,7 +547,7 @@ class LocalSyncRepository(
                     session = CloudSyncSession(
                         apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
                         authorizationHeader = "Bearer ${authenticatedSession.credentials.idToken}",
-                        userId = authenticatedSession.accountSnapshot.userId
+                        accountSnapshot = authenticatedSession.accountSnapshot
                     )
                 )
             }
@@ -546,7 +580,7 @@ class LocalSyncRepository(
                     installationId = cloudSettings.installationId,
                     authenticatedIdentity = null,
                     session = CloudSyncSession(
-                        apiBaseUrl = storedGuestSession.apiBaseUrl,
+                        apiBaseUrl = configuration.apiBaseUrl,
                         authorizationHeader = "Guest ${storedGuestSession.guestToken}",
                         userId = storedGuestSession.userId
                     )

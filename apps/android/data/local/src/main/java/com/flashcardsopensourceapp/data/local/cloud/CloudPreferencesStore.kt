@@ -11,6 +11,8 @@ import com.flashcardsopensourceapp.data.local.database.entities.AppLocalSettings
 import com.flashcardsopensourceapp.data.local.database.entities.CardAdditionGuideRefreshEntity
 import com.flashcardsopensourceapp.data.local.database.entities.CardAdditionGuideSettingsAttempt
 import com.flashcardsopensourceapp.data.local.cloud.sync.LocalOutboxWriteGate
+import com.flashcardsopensourceapp.data.local.cloud.sync.ReviewSyncScope
+import com.flashcardsopensourceapp.data.local.database.entities.reviewModeOwnerKey
 import com.flashcardsopensourceapp.data.local.cloud.sync.guideCreateRows
 import com.flashcardsopensourceapp.data.local.cloud.wire.putNullableString
 import com.flashcardsopensourceapp.data.local.model.cloud.AccountDeletionState
@@ -52,6 +54,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import org.json.JSONException
 import org.json.JSONObject
 import java.time.Instant
@@ -71,8 +75,25 @@ private const val accountDeletionFailureReportIdKey: String = "account-deletion-
 private const val customOriginKey: String = "custom-origin"
 private const val owedCardAdditionRefreshKey = "first-card-addition-owed-refresh"
 private const val cloudCredentialRecoveryStateKey: String = "cloud-credential-recovery-state"
+private const val reviewDeferralSnapshotScopeKey = "review-deferral-snapshot-scope"
+private const val reviewSyncWarningKey = "review-sync-warning"
 private const val savedAppLocaleUserIdKey: String = "saved-app-locale-user-id"
 private const val savedAppLocaleKey: String = "saved-app-locale"
+
+@Serializable
+internal data class ScopedReviewSyncWarning(
+    val ownerKey: String,
+    val workspaceId: String,
+    val installationId: String,
+    val unsupportedServer: Boolean,
+    val rejectedPracticeAnswer: String?
+) {
+    fun forAccount(settings: CloudSettings, apiBaseUrl: String): ScopedReviewSyncWarning? = takeIf {
+        settings.linkedUserId != null && settings.installationId == installationId &&
+            (settings.activeWorkspaceId ?: settings.linkedWorkspaceId) == workspaceId &&
+            reviewModeOwnerKey(settings, apiBaseUrl) == ownerKey
+    }
+}
 
 internal data class FirstCardAdditionAccount(
     val apiBaseUrl: String,
@@ -111,6 +132,9 @@ class CloudPreferencesStore(
 
     private val metadataPreferences: SharedPreferences =
         context.getSharedPreferences(cloudMetadataPreferencesName, Context.MODE_PRIVATE)
+    private val reviewSyncWarning = MutableStateFlow(
+        metadataPreferences.getString(reviewSyncWarningKey, null)?.let { Json.decodeFromString<ScopedReviewSyncWarning>(it) }
+    )
     private val credentialStore = CloudCredentialStore(context = context)
     internal val socialAuthStore = CloudSocialAuthStore(credentialStore = credentialStore)
     internal val accountMethodStore = CloudAccountMethodStore(credentialStore)
@@ -224,6 +248,32 @@ class CloudPreferencesStore(
 
     fun currentAccountDeletionState(): AccountDeletionState {
         return accountDeletionState.value
+    }
+
+    internal fun observeReviewSyncWarning(): StateFlow<ScopedReviewSyncWarning?> = reviewSyncWarning.asStateFlow()
+
+    internal suspend fun saveReviewSyncWarning(
+        scope: ReviewSyncScope,
+        unsupportedServer: Boolean,
+        rejectedPracticeAnswer: String?
+    ) = withContext(Dispatchers.IO) {
+        val owner = scope.requireOwner(this@CloudPreferencesStore)
+        val report = if (unsupportedServer || rejectedPracticeAnswer != null) {
+            ScopedReviewSyncWarning(owner, scope.workspaceId, scope.installationId, unsupportedServer, rejectedPracticeAnswer)
+        } else null
+        if (reviewSyncWarning.value != report) {
+            metadataPreferences.edit { putString(reviewSyncWarningKey, report?.let { Json.encodeToString(it) }) }
+            reviewSyncWarning.value = report
+        }
+    }
+
+    internal fun reviewDeferralSnapshotScope(): String? =
+        metadataPreferences.getString(reviewDeferralSnapshotScopeKey, null)
+
+    internal fun saveReviewDeferralSnapshotScope(scope: String) {
+        check(metadataPreferences.edit().putString(reviewDeferralSnapshotScopeKey, scope).commit()) {
+            "Could not save the verified account scope for Review Later."
+        }
     }
 
     fun loadCloudCredentialRecoveryState(): CloudCredentialRecoveryState? {
@@ -812,6 +862,11 @@ class CloudPreferencesStore(
 
     @Synchronized
     fun clearAccountPreferences() {
+        metadataPreferences.edit(commit = true) {
+            remove(reviewDeferralSnapshotScopeKey)
+            remove(reviewSyncWarningKey)
+        }
+        reviewSyncWarning.value = null
         firstCardAdditionIdentityRevision++
         firstCardAdditionStore.clear()
         accountPreferencesStore.clearAccountPreferences()
@@ -1156,6 +1211,14 @@ class CloudPreferencesStore(
             putString(installationIdKey, installationId)
         }
         return installationId
+    }
+
+    internal suspend fun requirePersistedCloudSettings(): CloudSettings {
+        val settings = currentCloudSettings()
+        check(database.appLocalSettingsDao().loadSettings()?.toCloudSettings() == settings) {
+            "The local account or installation changed. Restart the app before continuing."
+        }
+        return settings
     }
 
     private fun currentCloudSettingsEntity(): AppLocalSettingsEntity {

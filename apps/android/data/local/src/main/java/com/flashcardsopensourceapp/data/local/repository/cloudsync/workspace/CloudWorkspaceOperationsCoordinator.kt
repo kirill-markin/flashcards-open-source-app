@@ -508,7 +508,7 @@ internal class CloudWorkspaceOperationsCoordinator(
             syncSession = CloudSyncSession(
                 apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
                 authorizationHeader = "Bearer ${authenticatedSession.credentials.idToken}",
-                userId = authenticatedSession.accountSnapshot.userId
+                accountSnapshot = authenticatedSession.accountSnapshot
             ),
             appVersion = appVersion,
             remoteService = remoteService,

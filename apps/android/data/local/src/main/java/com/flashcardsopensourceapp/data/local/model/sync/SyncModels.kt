@@ -13,12 +13,20 @@ import com.flashcardsopensourceapp.data.local.review.prompts.RemoteReviewPromptC
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-enum class SyncEntityType {
+sealed interface SyncEntityKind
+
+// Only workspace entities participate in the shared identity fork and conflict lookup.
+enum class SyncEntityType : SyncEntityKind {
     CARD,
     DECK,
     WORKSPACE_SCHEDULER_SETTINGS,
     MEDIA_ASSET,
     REVIEW_EVENT
+}
+
+enum class PersonalSyncEntityType(val wireValue: String) : SyncEntityKind {
+    REVIEW_DEFERRAL("review_deferral"),
+    PRACTICE_ANSWER("practice_answer")
 }
 
 enum class SyncAction {
@@ -42,11 +50,23 @@ sealed interface SyncStatus {
     ) : SyncStatus
 }
 
+data class RejectedReviewDeferral(val cardId: String, val reason: String)
+
+data class ReviewSyncWarning(
+    val unsupportedServer: Boolean,
+    val rejectedPracticeAnswer: String?,
+    val rejectedDeferrals: List<RejectedReviewDeferral>
+)
+
 data class SyncStatusSnapshot(
     val status: SyncStatus,
     val lastSuccessfulSyncAtMillis: Long?,
-    val lastErrorMessage: String
-)
+    val lastErrorMessage: String,
+    val reviewSyncWarning: ReviewSyncWarning?
+) {
+    constructor(status: SyncStatus, lastSuccessfulSyncAtMillis: Long?, lastErrorMessage: String) :
+        this(status, lastSuccessfulSyncAtMillis, lastErrorMessage, null)
+}
 
 const val defaultAccentColor: String = "#FF6719"
 
@@ -432,11 +452,37 @@ sealed interface SyncOperationPayload {
     data class ReviewEvent(
         val payload: ReviewEventSyncPayload
     ) : SyncOperationPayload
+
+    data class ReviewDeferral(
+        val cardId: String,
+        val deferredUntil: String,
+        val fsrsLastReviewedAt: String?,
+        val maintenanceRevision: Long
+    ) : SyncOperationPayload {
+        init {
+            require(maintenanceRevision in 0L..9007199254740991L) { "Invalid deferral maintenance revision." }
+        }
+    }
+
+    data class PracticeAnswer(
+        val attemptId: String,
+        val cardId: String,
+        val sessionId: String,
+        val rating: Int,
+        val answeredAtClient: String,
+        val timeZone: String,
+        val delaySeconds: Int,
+        val shownEarly: Boolean
+    ) : SyncOperationPayload {
+        init {
+            require(rating in 0..3 && delaySeconds > 0) { "Invalid practice rating or delay." }
+        }
+    }
 }
 
 data class SyncOperation(
     val operationId: String,
-    val entityType: SyncEntityType,
+    val entityType: SyncEntityKind,
     val entityId: String,
     val action: SyncAction,
     val clientUpdatedAt: String,

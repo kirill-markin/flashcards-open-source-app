@@ -841,6 +841,7 @@ class CloudGuestSessionCoordinator(
                 .put("cursor", org.json.JSONObject.NULL)
                 .put("limit", 1)
                 .put("includeMediaAssets", true)
+                .put("includeReviewDeferrals", true)
         )
     }
 
