@@ -47,7 +47,7 @@ export function usePracticeHistoryBackfill(data: HistorySession): RefObject<Hist
     const inactiveMarks = new Map<string, number | undefined>(
       workspaceIds.filter((id) => id !== activeId).map((id) => [id, undefined]),
     );
-    const pending = new Map<string, number>();
+    const pending = new Map<string, { practiceSequenceId: number; controller: AbortController }>();
     let running = false;
     let lastDiscoveryAt: number | null = null;
 
@@ -61,10 +61,14 @@ export function usePracticeHistoryBackfill(data: HistorySession): RefObject<Hist
       running = true;
       try {
         while (pending.size > 0 && !signal.aborted && navigator.onLine) {
-          const targets = Array.from(pending, ([workspaceId, practiceSequenceId]) => ({ workspaceId, practiceSequenceId }));
+          const targets = Array.from(pending, ([workspaceId, entry]) => ({
+            workspaceId, practiceSequenceId: entry.practiceSequenceId, signal: entry.controller.signal,
+          }));
           await backfillPracticeHistory(session, current.installationId, targets, signal);
-          for (const { workspaceId, practiceSequenceId } of targets) {
-            if (pending.get(workspaceId) === practiceSequenceId) pending.delete(workspaceId);
+          for (const target of targets) {
+            if (!target.signal.aborted && pending.get(target.workspaceId)?.practiceSequenceId === target.practiceSequenceId) {
+              pending.delete(target.workspaceId);
+            }
           }
         }
       } finally {
@@ -81,8 +85,13 @@ export function usePracticeHistoryBackfill(data: HistorySession): RefObject<Hist
         const next = reported.get(workspaceId);
         if (next === previous) continue;
         inactiveMarks.set(workspaceId, next);
-        if (next === undefined) pending.delete(workspaceId);
-        else pending.set(workspaceId, next);
+        const entry = pending.get(workspaceId);
+        if (next === undefined) {
+          entry?.controller.abort();
+          pending.delete(workspaceId);
+        } else {
+          pending.set(workspaceId, { practiceSequenceId: next, controller: entry?.controller ?? new AbortController() });
+        }
         changed = true;
       }
       return changed;

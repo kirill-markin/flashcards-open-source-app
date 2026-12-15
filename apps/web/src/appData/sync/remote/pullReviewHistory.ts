@@ -37,10 +37,12 @@ async function pullHistoryPage(
   return page;
 }
 
+type PracticeHistoryTarget = ProgressPracticeHistoryWatermark & Readonly<{ signal: AbortSignal }>;
+
 export async function backfillPracticeHistory(
   session: SessionInfo,
   installationId: string,
-  targets: ReadonlyArray<ProgressPracticeHistoryWatermark>,
+  targets: ReadonlyArray<PracticeHistoryTarget>,
   signal: AbortSignal,
 ): Promise<void> {
   const { userId } = session;
@@ -49,7 +51,7 @@ export async function backfillPracticeHistory(
   const generation = guest ? readBrowserGuestVerificationGeneration(userId) : null;
   const binding = bindSessionIdentitySignal(signal);
   const owner = { userId, installationId, syncAccount, signal: binding.signal };
-  function requireCurrent(): void {
+  function requireCurrentOwner(): void {
     binding.signal.throwIfAborted();
     if (getCachedSessionAccountId() !== syncAccount.canonicalAccountId) {
       throw new SyncCacheOwnerChangedError("The progress account changed. Reload the page.");
@@ -57,10 +59,16 @@ export async function backfillPracticeHistory(
     if (guest) requireBrowserGuestVerificationGeneration(userId, generation);
   }
 
-  const changed = new Set<string>();
+  const changed = new Set<PracticeHistoryTarget>();
   try {
-    for (const { workspaceId, practiceSequenceId } of targets) {
-      const scope = { ...owner, workspaceId };
+    for (const target of targets) {
+      if (target.signal.aborted) continue;
+      const { workspaceId, practiceSequenceId } = target;
+      const scope = { ...owner, workspaceId, signal: AbortSignal.any([binding.signal, target.signal]) };
+      const requireCurrent = (): void => {
+        requireCurrentOwner();
+        target.signal.throwIfAborted();
+      };
       const pull = async (): Promise<void> => {
         await loadCloudSettings(scope);
         requireCurrent();
@@ -69,12 +77,13 @@ export async function backfillPracticeHistory(
           await bindReviewModeSyncAccount(scope, syncAccount, requireCurrent);
         }
         let checkpoint = await loadPracticeHistoryCheckpoint(scope);
+        requireCurrent();
         if (practiceSequenceId === 0 && (checkpoint?.lastAppliedPracticeSequenceId ?? 0) === 0) {
           if (checkpoint?.hasHydratedPracticeHistory) return;
           const applied = await applyPracticeHistorySyncPage(scope, checkpoint, {
             practiceAnswers: [], nextPracticeSequenceId: 0, practiceHasMore: false,
           }, requireCurrent);
-          if (applied.didChange) changed.add(workspaceId);
+          if (applied.didChange) changed.add(target);
           return;
         }
         while (!checkpoint?.hasHydratedPracticeHistory || checkpoint.lastAppliedPracticeSequenceId < practiceSequenceId) {
@@ -89,33 +98,38 @@ export async function backfillPracticeHistory(
             throw new Error(`Practice history for ${workspaceId} ended before the reported sequence ${practiceSequenceId}`);
           }
           const applied = await applyPracticeHistorySyncPage(scope, checkpoint, page, requireCurrent);
-          if (applied.didChange) changed.add(workspaceId);
+          if (applied.didChange) changed.add(target);
           checkpoint = applied.checkpoint;
-          if (!checkpoint.hasHydratedPracticeHistory) await waitForTransportDelay(0, binding.signal);
+          if (!checkpoint.hasHydratedPracticeHistory) await waitForTransportDelay(0, scope.signal);
         }
       };
       const coordinatedPull = () => guest
-        ? runWithBrowserGuestWorkLock(binding.signal, pull)
+        ? runWithBrowserGuestWorkLock(scope.signal, pull)
         : runWithWorkspaceSyncLock(scope, pull);
       const key = `flashcards-practice-history:${JSON.stringify([userId, installationId, workspaceId])}`;
-      const outcome = typeof navigator.locks?.request === "function"
-        ? await navigator.locks.request(key, { signal: binding.signal }, coordinatedPull)
-        : await coordinatedPull();
-      if (outcome === "contended") {
-        throw new WorkspaceMaintenancePendingError(`Workspace maintenance blocked Practice history for ${workspaceId}`);
+      try {
+        const outcome = typeof navigator.locks?.request === "function"
+          ? await navigator.locks.request(key, { signal: scope.signal }, coordinatedPull)
+          : await coordinatedPull();
+        if (outcome === "contended") {
+          throw new WorkspaceMaintenancePendingError(`Workspace maintenance blocked Practice history for ${workspaceId}`);
+        }
+      } catch (error) {
+        if (!target.signal.aborted || error !== target.signal.reason) throw error;
       }
     }
   } finally {
     try {
       if (changed.size > 0 && !binding.signal.aborted) {
         await loadCloudSettings(owner);
-        requireCurrent();
+        requireCurrentOwner();
+        const currentChanges = [...changed].filter((target) => !target.signal.aborted);
         const refresh = {
           didChangeLocalProgress: true, didChangeReviewSchedule: false, didChangeServerProgress: false,
           didChangeCardTags: false, progressOnly: true,
         } as const;
-        for (const workspaceId of changed) announceWorkspaceLocalDataChangeToOtherTabs(userId, workspaceId, refresh);
-        scheduleDeferredProgressRefresh(refresh);
+        for (const { workspaceId } of currentChanges) announceWorkspaceLocalDataChangeToOtherTabs(userId, workspaceId, refresh);
+        if (currentChanges.length > 0) scheduleDeferredProgressRefresh(refresh);
       }
     } finally {
       binding.dispose();
