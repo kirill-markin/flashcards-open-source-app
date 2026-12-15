@@ -1,4 +1,4 @@
-import { useEffectEvent, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
+import { useEffectEvent, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type RefObject } from "react";
 import { markIndexedDbOpenRecoveryFailureAndCheckActive, type IndexedDbOpenRecoveryState } from "../../../appError/AppErrorContext";
 import { buildProgressDateContext } from "../../../progress/progressDates";
 import type { ProgressPracticeHistoryWatermark } from "../../../types";
@@ -17,6 +17,7 @@ import {
   canLoadProgressServerBase,
   collectAccessibleWorkspaceIds,
 } from "../../progress/state/progressScope";
+import { readPendingGuestConversion, subscribeToBrowserGuestChanges } from "../../session/guest/browserGuestStorage";
 import { backfillPracticeHistory } from "./pullReviewHistory";
 
 type HistorySession = PersonalProgressInput & Pick<AppDataContextValue,
@@ -34,7 +35,9 @@ export function usePracticeHistoryBackfill(data: HistorySession): RefObject<Hist
   const activeId = data.activeWorkspace?.workspaceId ?? null;
   const workspaceIds = useMemo(() => collectAccessibleWorkspaceIds(activeId, data.availableWorkspaces),
     [activeId, data.availableWorkspaces]);
-  const scope = data.sessionLoadState === "ready" && activeId && session && workspaceIds.length > 1
+  // The destination is ready for hydration before guest retirement restores the registered transport.
+  const conversionPending = useSyncExternalStore(subscribeToBrowserGuestChanges, () => readPendingGuestConversion() !== null);
+  const scope = !conversionPending && data.sessionLoadState === "ready" && activeId && session && workspaceIds.length > 1
     && cloudSettings?.linkedUserId === session.userId && canLoadProgressServerBase(sessionVerificationState, cloudSettings)
     ? JSON.stringify(workspaceIds) : null;
   const owner = useProgressReportOwner(data, data, recovery, scope);
