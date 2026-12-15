@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAppErrorDialog } from "../../appError/AppErrorContext";
 import { isIndexedDbCursorLostError } from "../../localDb/core/database";
 import { isIndexedDbUnavailableError } from "../../localDb/core/indexedDbAvailability";
+import { reviewScopeForSettings } from "../../localDb/reviews/reviewSchedule";
 import { loadReviewDueBadgeSummary, type ReviewDueBadgeSummary } from "../../localDb/reviews/reviews";
 import { captureAppOperationError } from "../../observability/appOperationObservation";
 import { useAppData } from "../context/provider";
@@ -16,7 +17,7 @@ import {
 type WorkspaceReviewDueBadgeSummary = ReviewDueBadgeSummary & Readonly<{ workspaceId: string }>;
 
 export function useReviewDueBadgeCount(): number {
-  const { activeWorkspace, lastLocalReview, localReadVersion } = useAppData();
+  const { activeWorkspace, cloudSettings, lastLocalReview, localReadVersion } = useAppData();
   const { indexedDbOpenRecoveryState } = useAppErrorDialog();
   const [summary, setSummary] = useState<WorkspaceReviewDueBadgeSummary | null>(null);
   const [refreshVersion, setRefreshVersion] = useState<number>(0);
@@ -27,7 +28,10 @@ export function useReviewDueBadgeCount(): number {
   // local patches that keep it never rescan once per rating: docs/fsrs-scheduling-logic.md#non-blocking-review
   const scannedPastNextDueAtMillisRef = useRef<number | null>(null);
   const activeWorkspaceId: string | null = activeWorkspace?.workspaceId ?? null;
-  const activeSummary = summary?.workspaceId === activeWorkspaceId ? summary : null;
+  const ownerKey = activeWorkspaceId === null || cloudSettings == null
+    ? null
+    : reviewScopeForSettings(activeWorkspaceId, cloudSettings).ownerKey;
+  const activeSummary = summary?.workspaceId === activeWorkspaceId && summary.ownerKey === ownerKey ? summary : null;
 
   function clearCountsRepairTimer(): void {
     if (countsRepairTimeoutIdRef.current !== null) {
@@ -55,7 +59,7 @@ export function useReviewDueBadgeCount(): number {
     isCountsRepairNeededRef.current = false;
     scannedPastNextDueAtMillisRef.current = null;
     return clearCountsRepairTimer;
-  }, [activeWorkspaceId]);
+  }, [activeWorkspaceId, ownerKey]);
 
   useEffect(() => {
     function handleVisibilityChange(): void {
@@ -83,7 +87,7 @@ export function useReviewDueBadgeCount(): number {
       }
 
       const nextSummary = await loadReviewDueBadgeSummary(activeWorkspaceId, Date.now());
-      if (isCancelled || indexedDbOpenRecoveryState.hasFailed()) {
+      if (isCancelled || indexedDbOpenRecoveryState.hasFailed() || nextSummary.ownerKey !== ownerKey) {
         return;
       }
       // The in-memory patch keeps the badge right meanwhile: docs/fsrs-scheduling-logic.md#non-blocking-review
@@ -128,7 +132,7 @@ export function useReviewDueBadgeCount(): number {
     return () => {
       isCancelled = true;
     };
-  }, [activeWorkspaceId, indexedDbOpenRecoveryState, localReadVersion, refreshVersion]);
+  }, [activeWorkspaceId, ownerKey, indexedDbOpenRecoveryState, localReadVersion, refreshVersion]);
 
   useEffect(() => {
     const nextDueAtMillis = activeSummary?.nextDueAtMillis ?? null;
@@ -168,6 +172,7 @@ export function useReviewDueBadgeCount(): number {
     setSummary((currentSummary) => {
       if (
         currentSummary?.workspaceId !== activeWorkspaceId
+        || currentSummary.ownerKey !== ownerKey
         || currentSummary.localReviewSequence >= lastLocalReview.localReviewSequence
       ) {
         return currentSummary;
@@ -178,7 +183,7 @@ export function useReviewDueBadgeCount(): number {
       }
 
       return {
-        workspaceId: activeWorkspaceId,
+        ...currentSummary,
         localReviewSequence: lastLocalReview.localReviewSequence,
         dueCount: dueCountAfterLocalReview(currentSummary.dueCount),
         nextDueAtMillis: nextDueAtMillisAfterLocalReview(
@@ -188,7 +193,7 @@ export function useReviewDueBadgeCount(): number {
         ),
       };
     });
-  }, [activeSummary, activeWorkspaceId, lastLocalReview]);
+  }, [activeSummary, activeWorkspaceId, ownerKey, lastLocalReview]);
 
   return activeSummary?.dueCount ?? 0;
 }

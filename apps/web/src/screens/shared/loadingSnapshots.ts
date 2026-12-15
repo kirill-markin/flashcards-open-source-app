@@ -16,6 +16,7 @@ type ReviewLoadingCardPreview = Readonly<{
 
 export type ReviewLoadingSnapshot = Readonly<{
   version: 1;
+  ownerKey: string | null;
   workspaceId: string;
   selectedReviewFilterKey: string;
   resolvedReviewFilterTitle: string;
@@ -223,6 +224,7 @@ function parseReviewLoadingSnapshot(
       !isRecord(parsedValue)
       || parsedValue.version !== SNAPSHOT_VERSION
       || typeof parsedValue.workspaceId !== "string"
+      || (parsedValue.ownerKey !== null && typeof parsedValue.ownerKey !== "string")
       || typeof parsedValue.selectedReviewFilterKey !== "string"
       || typeof parsedValue.resolvedReviewFilterTitle !== "string"
       || typeof parsedValue.savedAt !== "string"
@@ -253,6 +255,7 @@ function parseReviewLoadingSnapshot(
     return {
       version: 1,
       workspaceId: parsedValue.workspaceId,
+      ownerKey: parsedValue.ownerKey,
       selectedReviewFilterKey: parsedValue.selectedReviewFilterKey,
       resolvedReviewFilterTitle: parsedValue.resolvedReviewFilterTitle,
       reviewCounts,
@@ -465,7 +468,19 @@ function readReviewLoadingSnapshotForStoredKey(
 
 export function writeReviewLoadingSnapshot(snapshot: ReviewLoadingSnapshot): void {
   const storageKey = buildReviewLoadingSnapshotStorageKey(snapshot.workspaceId, snapshot.selectedReviewFilterKey);
-  writeLocalStorageValue(storageKey, JSON.stringify(snapshot));
+  try {
+    writeLocalStorageValue(storageKey, JSON.stringify(snapshot));
+  } catch (error) {
+    console.warn("Review loading snapshot write failed", { workspaceId: snapshot.workspaceId, error });
+    // Quota can prevent replacement while leaving an evicted card in the previous preview.
+    try {
+      if (parseReviewLoadingSnapshot(readLocalStorageValue(storageKey))?.ownerKey === snapshot.ownerKey) {
+        removeLocalStorageValue(storageKey);
+      }
+    } catch (removeError) {
+      console.warn("Review loading snapshot removal failed", { workspaceId: snapshot.workspaceId, error: removeError });
+    }
+  }
 }
 
 export function readCardsLoadingSnapshot(workspaceId: string): CardsLoadingSnapshot | null {

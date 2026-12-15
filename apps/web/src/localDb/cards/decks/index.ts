@@ -5,12 +5,11 @@ import type {
   DecksListSnapshot,
 } from "../../../types";
 import {
-  isCardDue,
   isCardNew,
   isCardReviewed,
   matchesDeckFilterDefinition,
 } from "../../../appData/domain";
-import { iterateCardsByCreatedAtDesc } from "../cards";
+import { iterateReviewCountCards, loadReviewDeferrals } from "../../reviews/reviewSchedule";
 import {
   closeDatabaseAfter,
   closeDatabaseAfterWrite,
@@ -31,14 +30,14 @@ type DeckStatsAccumulator = Readonly<{
 }>;
 
 async function iterateDecksByCreatedAtDesc(
-  database: IDBDatabase,
+  transaction: IDBTransaction,
   workspaceId: string,
   onDeck: (deck: Deck) => boolean | void,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
-    const transaction = database.transaction(["decks"], "readonly");
     const decksStore = transaction.objectStore("decks");
-    const request = decksStore.index("workspaceId_createdAt_deckId").openCursor(null, "prev");
+    const range = IDBKeyRange.bound([workspaceId], [workspaceId, []]);
+    const request = decksStore.index("workspaceId_createdAt_deckId").openCursor(range, "prev");
     let isResolved = false;
 
     const finish = (): void => {
@@ -66,11 +65,6 @@ async function iterateDecksByCreatedAtDesc(
       }
 
       const deck = cursor.value as StoredDeck;
-      if (deck.workspaceId !== workspaceId) {
-        cursor.continue();
-        return;
-      }
-
       const shouldContinue = onDeck(toDeck(deck));
       if (shouldContinue === false) {
         finish();
@@ -107,11 +101,11 @@ function emptyDeckStatsAccumulator(): DeckStatsAccumulator {
 function appendCardToDeckStats(
   stats: DeckStatsAccumulator,
   card: Card,
-  nowTimestamp: number,
+  isDue: boolean,
 ): DeckStatsAccumulator {
   return {
     totalCards: stats.totalCards + 1,
-    dueCards: stats.dueCards + (isCardDue(card, nowTimestamp) ? 1 : 0),
+    dueCards: stats.dueCards + Number(isDue),
     newCards: stats.newCards + (isCardNew(card) ? 1 : 0),
     reviewedCards: stats.reviewedCards + (isCardReviewed(card) ? 1 : 0),
   };
@@ -143,15 +137,19 @@ function deleteWorkspaceDecks(
   return request;
 }
 
-export async function loadActiveDecksWithDatabase(database: IDBDatabase, workspaceId: string): Promise<ReadonlyArray<Deck>> {
+async function loadActiveDecksInTransaction(transaction: IDBTransaction, workspaceId: string): Promise<ReadonlyArray<Deck>> {
   const decks: Array<Deck> = [];
-  await iterateDecksByCreatedAtDesc(database, workspaceId, (deck) => {
+  await iterateDecksByCreatedAtDesc(transaction, workspaceId, (deck) => {
     if (deck.deletedAt === null) {
       decks.push(deck);
     }
     return true;
   });
   return decks;
+}
+
+export async function loadActiveDecksWithDatabase(database: IDBDatabase, workspaceId: string): Promise<ReadonlyArray<Deck>> {
+  return loadActiveDecksInTransaction(database.transaction("decks", "readonly"), workspaceId);
 }
 
 export async function loadAllActiveDecksForSql(workspaceId: string): Promise<ReadonlyArray<Deck>> {
@@ -161,18 +159,23 @@ export async function loadAllActiveDecksForSql(workspaceId: string): Promise<Rea
 export async function loadDecksListSnapshot(workspaceId: string): Promise<DecksListSnapshot> {
   return closeDatabaseAfter(async (database) => {
     const nowTimestamp = Date.now();
-    const decks = await loadActiveDecksWithDatabase(database, workspaceId);
+    const transaction = database.transaction(["decks", "cards", "meta", "reviewDeferrals"], "readonly");
+    const [decks, deferrals] = await Promise.all([
+      loadActiveDecksInTransaction(transaction, workspaceId),
+      loadReviewDeferrals(transaction, workspaceId, nowTimestamp),
+    ]);
     let allCardsStats = emptyDeckStatsAccumulator();
+    let nextDueAtMillis: number | null = null;
     const deckStatsById = new Map<string, DeckStatsAccumulator>(
       decks.map((deck) => [deck.deckId, emptyDeckStatsAccumulator()] as const),
     );
 
-    await iterateCardsByCreatedAtDesc(database, workspaceId, (card) => {
-      if (card.deletedAt !== null) {
-        return true;
+    await iterateReviewCountCards(transaction, workspaceId, deferrals, nowTimestamp, (card, availableAt) => {
+      const isDue = availableAt !== null && availableAt <= nowTimestamp;
+      if (availableAt !== null && availableAt > nowTimestamp && (nextDueAtMillis === null || availableAt < nextDueAtMillis)) {
+        nextDueAtMillis = availableAt;
       }
-
-      allCardsStats = appendCardToDeckStats(allCardsStats, card, nowTimestamp);
+      allCardsStats = appendCardToDeckStats(allCardsStats, card, isDue);
       for (const deck of decks) {
         if (matchesDeckFilterDefinition(deck.filterDefinition, card) === false) {
           continue;
@@ -182,12 +185,13 @@ export async function loadDecksListSnapshot(workspaceId: string): Promise<DecksL
         if (currentStats === undefined) {
           throw new Error(`Deck stats accumulator is missing: ${deck.deckId}`);
         }
-        deckStatsById.set(deck.deckId, appendCardToDeckStats(currentStats, card, nowTimestamp));
+        deckStatsById.set(deck.deckId, appendCardToDeckStats(currentStats, card, isDue));
       }
-      return true;
     });
 
     return {
+      ownerKey: deferrals.ownerKey,
+      nextDueAtMillis,
       allCardsStats: toDeckCardStats(allCardsStats),
       deckSummaries: decks.map((deck) => {
         const stats = deckStatsById.get(deck.deckId);

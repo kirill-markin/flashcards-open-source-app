@@ -129,11 +129,12 @@ export type ReviewQueueSnapshot = Readonly<{
   nextCursor: string | null;
   reviewCounts: ReviewCounts;
   nextDueAtMillis: number | null;
+  nextDeferralExpiryAtMillis: number | null;
 }>;
 
 export type ReviewTimelinePage = Readonly<{
   cards: ReadonlyArray<Card>;
-  hasMoreCards: boolean;
+  nextCursor: string | null;
 }>;
 
 export type DeckCardStats = Readonly<{
@@ -155,6 +156,8 @@ export type DeckSummary = Readonly<{
 }>;
 
 export type DecksListSnapshot = Readonly<{
+  ownerKey: string | null;
+  nextDueAtMillis: number | null;
   deckSummaries: ReadonlyArray<DeckSummary>;
   allCardsStats: DeckCardStats;
 }>;

@@ -8,6 +8,8 @@ import { I18nProvider } from "../../../i18n";
 import { AppErrorDialogProvider } from "../../../appError/AppErrorContext";
 import { createDefaultStreakFreeze } from "../../../progress/streakFreeze";
 import type { AppDataContextValue } from "../../../appData";
+import { reviewScreenOwnerKey, type ReviewDeferrals } from "../../../localDb/reviews/reviewSchedule";
+import { isPreservablePresentedCard } from "../data/reviewScreenDataState";
 import { clearLoadingSnapshotFallbackStorage } from "../../shared/loadingSnapshots";
 import type {
   Card,
@@ -26,8 +28,10 @@ const {
   hasHydratedHotStateMock,
   loadDecksListSnapshotMock,
   loadFeedbackPromptStateMock,
+  loadReviewCardForRollbackMock,
   loadReviewQueueChunkMock,
   loadReviewQueueSnapshotMock,
+  loadReviewScreenSnapshotMock,
   loadReviewTimelinePageMock,
   loadWorkspaceTagsSummaryMock,
   reviewReactionLottieLoadAnimationMock,
@@ -48,8 +52,10 @@ const {
   hasHydratedHotStateMock: vi.fn(),
   loadDecksListSnapshotMock: vi.fn(),
   loadFeedbackPromptStateMock: vi.fn(),
+  loadReviewCardForRollbackMock: vi.fn<typeof import("../../../localDb/reviews/reviewSchedule").loadReviewCardForRollback>(),
   loadReviewQueueChunkMock: vi.fn(),
   loadReviewQueueSnapshotMock: vi.fn(),
+  loadReviewScreenSnapshotMock: vi.fn(),
   loadReviewTimelinePageMock: vi.fn(),
   loadWorkspaceTagsSummaryMock: vi.fn(),
   reviewReactionLottieLoadAnimationMock: vi.fn(),
@@ -71,21 +77,17 @@ vi.mock("../../../localDb/cards/decks", () => ({
   loadDecksListSnapshot: loadDecksListSnapshotMock,
 }));
 
+vi.mock(import("../../../localDb/reviews/reviewSchedule"), async (importOriginal) => ({
+  ...await importOriginal(),
+  loadReviewCardForRollback: loadReviewCardForRollbackMock,
+}));
+
 vi.mock("../../../localDb/reviews/reviews", () => ({
   loadLocalReviewSequence: async () => 0,
-  loadReviewQueueChunk: loadReviewQueueChunkMock,
-  loadReviewScreenSnapshot: async (
-    workspaceId: string,
-    filter: AppDataContextValue["selectedReviewFilter"],
-    queueLimit: number,
-    timelineLimit: number,
-  ) => {
-    const [queue, timeline] = await Promise.all([
-      loadReviewQueueSnapshotMock(workspaceId, filter, queueLimit),
-      loadReviewTimelinePageMock(workspaceId, filter, timelineLimit, 0),
-    ]);
-    return { ...queue, timelineCards: timeline.cards, localReviewSequence: 0 };
-  },
+  loadReviewQueueChunk: async (...args: Parameters<typeof import("../../../localDb/reviews/reviews").loadReviewQueueChunk>) => ({
+    ownerKey: null, ...await loadReviewQueueChunkMock(...args),
+  }),
+  loadReviewScreenSnapshot: loadReviewScreenSnapshotMock,
 }));
 
 vi.mock("../../../localDb/cards/workspace", () => ({
@@ -129,6 +131,7 @@ export type ReviewScreenTestState = {
   decks: Array<Deck>;
   reviewLeaderboardBadge: ReviewLeaderboardBadgeState;
   reviewProgressBadge: ReviewProgressBadgeState;
+  eligiblePinnedCards?: ReadonlyArray<Card>;
   reviewQueue: Array<Card>;
   reviewTimeline: Array<Card>;
 };
@@ -212,14 +215,14 @@ function ReviewScreenDataHarnessContent(props: ReviewScreenDataHarnessProps): Re
   const result = useReviewScreenData({
     activeWorkspaceId: state.appData.activeWorkspace?.workspaceId ?? null,
     appErrorMessage: state.appData.errorMessage,
-    getCardById: state.appData.getCardById,
-    installationId: state.appData.cloudSettings?.installationId ?? null,
+    cloudSettings: state.appData.cloudSettings,
     isSyncing: state.appData.isSyncing,
     localReadVersion: state.appData.localReadVersion,
     selectReviewFilter: state.appData.selectReviewFilter,
     selectedReviewFilter: state.appData.selectedReviewFilter,
     setErrorMessage: state.appData.setErrorMessage,
     submitReviewItem: state.appData.submitReviewItem,
+    syncAppliedRemoteChangesVersion: state.appData.syncAppliedRemoteChangesVersion,
     userId: state.appData.session?.userId ?? null,
   });
 
@@ -276,6 +279,7 @@ function createAppData(state: ReviewScreenTestState): ReviewScreenAppData {
     workspaceSettings: createWorkspaceSettings(),
     cloudSettings: null,
     localReadVersion: 0,
+    syncAppliedRemoteChangesVersion: 0,
     localCardCount: 0,
     isSyncing: false,
     selectedReviewFilter: { kind: "allCards" },
@@ -366,6 +370,7 @@ function createReviewQueueSnapshot(state: ReviewScreenTestState): ReviewQueueSna
     cards: state.reviewQueue,
     nextCursor: null,
     nextDueAtMillis: null,
+    nextDeferralExpiryAtMillis: null,
     reviewCounts: {
       dueCount: state.reviewQueue.length,
       totalCount: state.reviewQueue.length,
@@ -376,12 +381,19 @@ function createReviewQueueSnapshot(state: ReviewScreenTestState): ReviewQueueSna
 function createReviewTimelinePage(state: ReviewScreenTestState): ReviewTimelinePage {
   return {
     cards: state.reviewTimeline,
-    hasMoreCards: false,
+    nextCursor: null,
   };
+}
+
+function reviewOwnerKey(state: ReviewScreenTestState): ReviewDeferrals["ownerKey"] {
+  const { activeWorkspace, cloudSettings, session } = state.appData;
+  return reviewScreenOwnerKey(activeWorkspace?.workspaceId ?? null, cloudSettings, session?.userId ?? null) ?? null;
 }
 
 function createDecksSnapshot(state: ReviewScreenTestState): DecksListSnapshot {
   return {
+    ownerKey: reviewOwnerKey(state),
+    nextDueAtMillis: null,
     deckSummaries: state.decks.map((deck) => ({
       deckId: deck.deckId,
       name: deck.name,
@@ -629,8 +641,10 @@ export function setupReviewScreenTest(): ReviewScreenTestHarness {
     loadDecksListSnapshotMock.mockReset();
     buildFeedbackPromptIdentityKeyMock.mockReset();
     loadFeedbackPromptStateMock.mockReset();
+    loadReviewCardForRollbackMock.mockReset();
     loadReviewQueueChunkMock.mockReset();
     loadReviewQueueSnapshotMock.mockReset();
+    loadReviewScreenSnapshotMock.mockReset();
     loadReviewTimelinePageMock.mockReset();
     loadWorkspaceTagsSummaryMock.mockReset();
     storeAutomaticFeedbackPromptShownAtMock.mockReset();
@@ -652,9 +666,36 @@ export function setupReviewScreenTest(): ReviewScreenTestHarness {
     storeFetchedFeedbackStateMock.mockResolvedValue(feedbackPromptStateForTest);
     hasHydratedHotStateMock.mockResolvedValue(true);
     loadDecksListSnapshotMock.mockImplementation(async (): Promise<DecksListSnapshot> => createDecksSnapshot(state));
+    loadReviewCardForRollbackMock.mockImplementation(async (_workspaceId, cardId) => ({
+      ownerKey: reviewOwnerKey(state),
+      card: (state.eligiblePinnedCards ?? state.cards).find((card) => card.cardId === cardId) ?? null,
+    }));
     loadReviewQueueChunkMock.mockResolvedValue({
       cards: [],
       nextCursor: null,
+    });
+    loadReviewScreenSnapshotMock.mockImplementation(async (
+      workspaceId: string,
+      filter: AppDataContextValue["selectedReviewFilter"],
+      queueLimit: number,
+      timelineLimit: number,
+      pinnedCardIds?: ReadonlySet<string>,
+    ) => {
+      const { deckSummaries, ownerKey } = createDecksSnapshot(state);
+      const now = Date.now();
+      const pins = state.eligiblePinnedCards;
+      const candidates = (pins ?? state.cards).filter((card) => pinnedCardIds?.has(card.cardId));
+      const [queue, timeline] = await Promise.all([
+        loadReviewQueueSnapshotMock(workspaceId, filter, queueLimit),
+        loadReviewTimelinePageMock(workspaceId, filter, timelineLimit, null),
+      ]);
+      const eligiblePinnedCards = pins === undefined
+        ? candidates.filter((card) => isPreservablePresentedCard(card, queue.resolvedReviewFilter, deckSummaries, now))
+        : candidates;
+      return {
+        ownerKey, eligiblePinnedCards, ...queue,
+        timelineCards: timeline.cards, timelineNextCursor: timeline.nextCursor, localReviewSequence: 0,
+      };
     });
     loadReviewQueueSnapshotMock.mockImplementation(async (): Promise<ReviewQueueSnapshot> => createReviewQueueSnapshot(state));
     loadReviewTimelinePageMock.mockImplementation(async (): Promise<ReviewTimelinePage> => createReviewTimelinePage(state));
@@ -780,6 +821,7 @@ export function setupReviewScreenTest(): ReviewScreenTestHarness {
 export {
   loadDecksListSnapshotMock,
   hasHydratedHotStateMock,
+  loadReviewCardForRollbackMock,
   loadReviewQueueChunkMock,
   loadReviewQueueSnapshotMock,
   loadReviewTimelinePageMock,

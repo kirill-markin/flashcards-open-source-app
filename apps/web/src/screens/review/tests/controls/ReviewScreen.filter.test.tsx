@@ -762,6 +762,7 @@ describe("ReviewScreen filter controls", () => {
       cards: [],
       nextCursor: null,
       nextDueAtMillis: Date.now() + 120_000,
+      nextDeferralExpiryAtMillis: null,
       reviewCounts: { dueCount: 0, totalCount: 1 },
     });
     await rerenderReviewScreen();
@@ -840,6 +841,7 @@ describe("ReviewScreen filter controls", () => {
       cards: [card],
       nextCursor: null,
       nextDueAtMillis: null,
+      nextDeferralExpiryAtMillis: null,
       reviewCounts: {
         dueCount: 1,
         totalCount: 1,
@@ -902,6 +904,7 @@ describe("ReviewScreen filter controls", () => {
       cards: state.reviewQueue,
       nextCursor: null,
       nextDueAtMillis: null,
+      nextDeferralExpiryAtMillis: null,
       reviewCounts: {
         dueCount: state.reviewQueue.length,
         totalCount: state.reviewQueue.length,
@@ -961,6 +964,7 @@ describe("ReviewScreen filter controls", () => {
       cards: resolvedReviewFilter.tags.length === 0 ? [] : [card],
       nextCursor: null,
       nextDueAtMillis: null,
+      nextDeferralExpiryAtMillis: null,
       reviewCounts: {
         dueCount: resolvedReviewFilter.tags.length === 0 ? 0 : 1,
         totalCount: resolvedReviewFilter.tags.length === 0 ? 0 : 1,

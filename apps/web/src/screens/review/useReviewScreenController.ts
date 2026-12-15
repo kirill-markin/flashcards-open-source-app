@@ -84,7 +84,6 @@ export function useReviewScreenController(
     isSyncing,
     localReadVersion,
     syncAppliedRemoteChangesVersion,
-    getCardById,
     refreshLocalData,
     runMediaUploadTransfers,
     selectReviewFilter,
@@ -144,8 +143,7 @@ export function useReviewScreenController(
   } = useReviewScreenData({
     activeWorkspaceId: activeWorkspace?.workspaceId ?? null,
     appErrorMessage: errorMessage,
-    getCardById,
-    installationId: cloudSettings?.installationId ?? null,
+    cloudSettings,
     isSyncing,
     localReadVersion,
     selectReviewFilter,

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { Link } from "react-router";
 import { useAppData } from "../../../../appData";
+import { delayUntilNextDueMillis } from "../../../../appData/review/localReviewSchedule";
 import {
   markIndexedDbOpenRecoveryFailureAndCheckActive,
   useAppErrorDialog,
@@ -11,6 +12,7 @@ import type { Locale } from "../../../../i18n/types";
 import { useI18n } from "../../../../i18n";
 import { buildLibraryDeckDetailRoute, libraryDeckNewRoute } from "../../../../routes";
 import { useWorkspacePath, type WorkspacePathBuilder } from "../../../../useWorkspacePath";
+import { reviewScreenOwnerKey } from "../../../../localDb/reviews/reviewSchedule";
 import { loadDecksListSnapshot } from "../../../../localDb/cards/decks";
 import { captureAppOperationError } from "../../../../observability/appOperationObservation";
 import { handleRefreshLocalDataError } from "../../../shared/refreshLocalDataError";
@@ -54,22 +56,14 @@ function makeDeckListEntries(
   }))];
 }
 
-const emptyDecksSnapshot: DecksListSnapshot = {
-  deckSummaries: [],
-  allCardsStats: {
-    totalCards: 0,
-    dueCards: 0,
-    newCards: 0,
-    reviewedCards: 0,
-  },
-};
+type LoadedDecks = DecksListSnapshot & Readonly<{ workspaceId: string }>;
 
 export function DecksScreen(): ReactElement {
   const { activeWorkspace, cloudSettings, localReadVersion, refreshLocalData, reviewScheduleVersion, session } = useAppData();
   const { indexedDbOpenRecoveryState, showCapturedTechnicalError } = useAppErrorDialog();
   const { locale, messages, t, formatNumber, formatCount } = useI18n();
   const workspacePath = useWorkspacePath();
-  const [decksSnapshot, setDecksSnapshot] = useState<DecksListSnapshot>(emptyDecksSnapshot);
+  const [loadedDecks, setLoadedDecks] = useState<LoadedDecks | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [errorMessage, setErrorMessage] = useState<string>("");
   const observationIdentityRef = useRef<Readonly<{
@@ -85,46 +79,54 @@ export function DecksScreen(): ReactElement {
     installationId: cloudSettings?.installationId ?? null,
   };
 
-  // Deck due counts follow local ratings only while this screen is mounted:
-  // docs/fsrs-scheduling-logic.md#non-blocking-review
+  const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
+  const ownerKey = reviewScreenOwnerKey(activeWorkspaceId, cloudSettings, session?.userId ?? null);
+  const decksSnapshot = loadedDecks?.workspaceId === activeWorkspaceId && loadedDecks.ownerKey === ownerKey
+    ? loadedDecks
+    : null;
+
   useEffect(() => {
-    let isCancelled = false;
+    let generation = 0;
+    let timer: number | null = null;
 
     async function loadScreenData(): Promise<void> {
-      if (indexedDbOpenRecoveryState.hasFailed()) {
+      if (ownerKey === undefined || document.visibilityState !== "visible" || indexedDbOpenRecoveryState.hasFailed()) {
         return;
       }
 
-      setIsLoading(true);
+      const request = ++generation;
       setErrorMessage("");
 
       try {
-        if (activeWorkspace === null) {
+        if (activeWorkspaceId === null) {
           throw new Error("Workspace is unavailable");
         }
 
-        const nextDecksSnapshot = await loadDecksListSnapshot(activeWorkspace.workspaceId);
+        const nextDecksSnapshot = await loadDecksListSnapshot(activeWorkspaceId);
         indexedDbOpenRecoveryState.throwIfFailed();
-        if (isCancelled) {
+        if (request !== generation || nextDecksSnapshot.ownerKey !== ownerKey) {
           return;
         }
 
-        setDecksSnapshot(nextDecksSnapshot);
+        setLoadedDecks({ ...nextDecksSnapshot, workspaceId: activeWorkspaceId });
+        if (nextDecksSnapshot.nextDueAtMillis !== null && document.visibilityState === "visible") {
+          timer = window.setTimeout(loadScreenData, delayUntilNextDueMillis(nextDecksSnapshot.nextDueAtMillis, Date.now()));
+        }
       } catch (error) {
         if (markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error)) {
           return;
         }
-        if (isCancelled) {
+        if (request !== generation) {
           return;
         }
 
-        if (activeWorkspace !== null) {
+        if (activeWorkspaceId !== null) {
           const observationIdentity = observationIdentityRef.current;
           const wasCaptured = captureAppOperationError(error, {
             feature: "settings",
             operation: "deck_list_load",
             userId: observationIdentity.userId,
-            workspaceId: activeWorkspace.workspaceId,
+            workspaceId: activeWorkspaceId,
             installationId: observationIdentity.installationId,
             entityId: null,
           });
@@ -136,20 +138,26 @@ export function DecksScreen(): ReactElement {
         }
         setErrorMessage(error instanceof Error ? error.message : String(error));
       } finally {
-        if (!isCancelled && indexedDbOpenRecoveryState.hasFailed() === false) {
+        if (request === generation && indexedDbOpenRecoveryState.hasFailed() === false) {
           setIsLoading(false);
         }
       }
     }
 
+    function handleVisibilityChange(): void {
+      if (timer !== null) window.clearTimeout(timer);
+      if (document.visibilityState === "visible") void loadScreenData();
+    }
+
+    setIsLoading(true);
     void loadScreenData();
-
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
-      isCancelled = true;
+      generation += 1;
+      if (timer !== null) window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [activeWorkspace, indexedDbOpenRecoveryState, localReadVersion, reviewScheduleVersion]);
-
-  const deckListEntries = makeDeckListEntries(decksSnapshot, workspacePath, locale);
+  }, [activeWorkspaceId, ownerKey, indexedDbOpenRecoveryState, localReadVersion, reviewScheduleVersion]);
 
   async function handleRefreshLocalData(): Promise<void> {
     if (indexedDbOpenRecoveryState.hasFailed()) {
@@ -180,18 +188,7 @@ export function DecksScreen(): ReactElement {
     }
   }
 
-  if (isLoading) {
-    return (
-      <main className="container">
-        <section className="panel">
-          <h1 className="title">{t("decksScreen.title")}</h1>
-          <p className="subtitle">{t("loading.decks")}</p>
-        </section>
-      </main>
-    );
-  }
-
-  if (errorMessage !== "") {
+  if (!isLoading && errorMessage !== "") {
     return (
       <main className="container">
         <section className="panel">
@@ -205,6 +202,18 @@ export function DecksScreen(): ReactElement {
     );
   }
 
+  if (isLoading || decksSnapshot === null) {
+    return (
+      <main className="container">
+        <section className="panel">
+          <h1 className="title">{t("decksScreen.title")}</h1>
+          <p className="subtitle">{t("loading.decks")}</p>
+        </section>
+      </main>
+    );
+  }
+
+  const deckListEntries = makeDeckListEntries(decksSnapshot, workspacePath, locale);
   return (
     <main className="container" data-testid="decks-screen">
       <section className="panel">

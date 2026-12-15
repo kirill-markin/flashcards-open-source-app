@@ -1,10 +1,13 @@
 import {
   malformedDueAtBucketMillis,
   nullDueAtBucketMillis,
+  parseDueAtMillis,
 } from "../../appData/domain/dueAt";
 import { isCardEligibleForReview } from "../../appData/domain";
 import {
   progressReviewScheduleBucketKeys,
+  type Card,
+  type CloudSettings,
   type ProgressReviewSchedule,
   type ProgressReviewScheduleBucket,
   type ProgressReviewScheduleBucketKey,
@@ -14,7 +17,10 @@ import { shiftLocalDate } from "../../progress/progressDates";
 import {
   closeDatabaseAfter,
   describeIndexedDbError,
+  type CloudSettingsRecord,
+  type ReviewModeScope,
   type StoredCard,
+  type StoredReviewDeferral,
 } from "../core/database";
 import {
   compareCardOutboxRecords,
@@ -24,6 +30,175 @@ import {
   type CardUpsertOutboxRecord,
 } from "../sync/outbox";
 import { hasHydratedHotState } from "../cards/workspace";
+import { iterateLocalStoredCardsByDueAtMillisAscAfter, readNonDeletedStoredCard, requestStoredCard } from "../cards/cards";
+import { requestActiveReviewDeferrals, requestReviewDeferral, reviewModeScope } from "./reviewModes";
+
+export type ReviewDeferrals = Readonly<{
+  ownerKey: ReviewModeScope["ownerKey"] | null;
+  byCardId: ReadonlyMap<string, StoredReviewDeferral>;
+}>;
+
+export function reviewScopeForSettings(workspaceId: string, settings: CloudSettings): ReviewModeScope {
+  return reviewModeScope(workspaceId, settings.linkedUserId === null
+    ? { replicaId: settings.installationId }
+    : { userId: settings.linkedUserId });
+}
+
+// A missing owner is anonymous. A session and settings changing separately have no usable scope yet.
+export function reviewScreenOwnerKey(
+  workspaceId: string | null,
+  settings: CloudSettings | null,
+  userId: string | null,
+): ReviewDeferrals["ownerKey"] | undefined {
+  if (workspaceId === null) return null;
+  if (settings === null) return userId === null ? null : reviewModeScope(workspaceId, { userId }).ownerKey;
+  if (userId !== null && settings.linkedUserId !== userId) return undefined;
+  return reviewScopeForSettings(workspaceId, settings).ownerKey;
+}
+
+function readReviewRequest<T>(request: IDBRequest<T>, message: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(describeIndexedDbError(message, request.error));
+  });
+}
+
+async function loadReviewScope(transaction: IDBTransaction, workspaceId: string): Promise<ReviewModeScope | null> {
+  const record = await readReviewRequest<CloudSettingsRecord | undefined>(
+    transaction.objectStore("meta").get("cloud_settings"), "IndexedDB review owner read failed",
+  );
+  return record === undefined ? null : reviewScopeForSettings(workspaceId, record.settings);
+}
+
+export async function loadReviewDeferrals(
+  transaction: IDBTransaction,
+  workspaceId: string,
+  nowTimestamp: number,
+): Promise<ReviewDeferrals> {
+  const scope = await loadReviewScope(transaction, workspaceId);
+  const byCardId = new Map<string, StoredReviewDeferral>();
+  if (scope === null) return { ownerKey: null, byCardId };
+  const rows = await readReviewRequest(
+    requestActiveReviewDeferrals(transaction, scope, nowTimestamp), "IndexedDB review deferrals read failed",
+  );
+  for (const row of rows) byCardId.set(row.cardId, row);
+  return { ownerKey: scope.ownerKey, byCardId };
+}
+
+type ScheduleCard = Pick<StoredCard, "cardId" | "metadata" | "fsrsLastReviewedAt" | "fsrsLastReviewedAtMillis"
+  | "dueAt" | "dueAtMillis" | "status" | "deletedAt">;
+
+export function reviewDeferralUntilMillis(card: ScheduleCard, deferrals: ReviewDeferrals): number | null {
+  return applicableDeferralUntilMillis(card, deferrals.byCardId.get(card.cardId));
+}
+
+function applicableDeferralUntilMillis(card: ScheduleCard, row: StoredReviewDeferral | undefined): number | null {
+  // Tag maintenance also advances the revision. Resets with an unchanged review instant clear the personal row.
+  if (row === undefined || row.maintenanceRevision > (card.metadata.maintenanceRevision ?? 0)) return null;
+  if (row.fsrsLastReviewedAt === null) return card.fsrsLastReviewedAt === null ? row.activeUntilMillis : null;
+  return card.fsrsLastReviewedAtMillis !== null && parseDueAtMillis(row.fsrsLastReviewedAt) === card.fsrsLastReviewedAtMillis
+    ? row.activeUntilMillis
+    : null;
+}
+
+function reviewAvailableAtMillis(
+  card: ScheduleCard,
+  deferredUntilMillis: number | null,
+  nowTimestamp: number,
+): number | null {
+  if (!isCardEligibleForReview(card) || (card.dueAt !== null && card.dueAtMillis === null)) return null;
+  return Math.max(card.dueAtMillis ?? nowTimestamp, deferredUntilMillis ?? nowTimestamp);
+}
+
+export function loadReviewCardForRollback(
+  workspaceId: string,
+  cardId: string,
+): Promise<Readonly<{ ownerKey: ReviewDeferrals["ownerKey"]; card: Card | null }>> {
+  return closeDatabaseAfter(async (database) => {
+    const now = Date.now();
+    const transaction = database.transaction(["cards", "meta", "reviewDeferrals"], "readonly");
+    const [scope, stored] = await Promise.all([
+      loadReviewScope(transaction, workspaceId),
+      readReviewRequest(
+        requestStoredCard(transaction.objectStore("cards"), workspaceId, cardId), "IndexedDB review card read failed",
+      ),
+    ]);
+    const ownerKey = scope?.ownerKey ?? null;
+    if (stored === undefined || !isCardEligibleForReview(stored)) return { ownerKey, card: null };
+    const row = scope === null ? undefined : await readReviewRequest(
+      requestReviewDeferral(transaction, scope, cardId), "IndexedDB review deferral read failed",
+    );
+    const availableAt = reviewAvailableAtMillis(stored, applicableDeferralUntilMillis(stored, row), now);
+    return { ownerKey, card: availableAt !== null && availableAt <= now ? readNonDeletedStoredCard(stored) : null };
+  });
+}
+
+// Include the card ID when resuming so even a large group of identical times stays bounded.
+async function iterateCountRecords(
+  index: IDBIndex,
+  workspaceId: string,
+  upper: IDBValidKey,
+  sortKey: (record: StoredCard) => string | number,
+  onRecord: (record: StoredCard) => void,
+): Promise<void> {
+  const pageSize = 128;
+  let range = IDBKeyRange.bound([workspaceId], upper);
+  while (true) {
+    const page = await readReviewRequest<Array<StoredCard>>(index.getAll(range, pageSize), "IndexedDB review count page failed");
+    for (const record of page) onRecord(record);
+    if (page.length < pageSize) return;
+    const last = page[page.length - 1];
+    range = IDBKeyRange.bound([workspaceId, sortKey(last), last.cardId], upper, true);
+  }
+}
+
+export function iterateReviewCountCards(
+  transaction: IDBTransaction,
+  workspaceId: string,
+  deferrals: ReviewDeferrals,
+  nowTimestamp: number,
+  onCard: (card: Card, availableAt: number | null, deferredUntilMillis: number | null) => void,
+): Promise<void> {
+  const index = transaction.objectStore("cards").index("workspaceId_createdAt_cardId");
+  return iterateCountRecords(index, workspaceId, [workspaceId, []], (record) => record.createdAt, (record) => {
+    const card = readNonDeletedStoredCard(record);
+    if (card === null) return;
+    const deferredUntilMillis = reviewDeferralUntilMillis(record, deferrals);
+    onCard(card, reviewAvailableAtMillis(record, deferredUntilMillis, nowTimestamp), deferredUntilMillis);
+  });
+}
+
+export type WorkspaceReviewAvailability = Readonly<{
+  ownerKey: ReviewDeferrals["ownerKey"];
+  dueCount: number;
+  nextDueAtMillis: number | null;
+}>;
+
+export async function loadWorkspaceReviewAvailability(
+  transaction: IDBTransaction,
+  workspaceId: string,
+  nowTimestamp: number,
+): Promise<WorkspaceReviewAvailability> {
+  const deferrals = await loadReviewDeferrals(transaction, workspaceId, nowTimestamp);
+  const index = transaction.objectStore("cards").index("workspaceId_dueAtBucketMillis_cardId");
+  let dueCount = 0;
+  let nextDueAtMillis: number | null = null;
+
+  function count(card: ScheduleCard): void {
+    const availableAt = reviewAvailableAtMillis(card, reviewDeferralUntilMillis(card, deferrals), nowTimestamp);
+    if (availableAt === null) return;
+    if (availableAt <= nowTimestamp) dueCount += 1;
+    else if (nextDueAtMillis === null || availableAt < nextDueAtMillis) nextDueAtMillis = availableAt;
+  }
+
+  await iterateCountRecords(index, workspaceId, [workspaceId, nowTimestamp, []], readStoredDueAtBucketMillis, count);
+  await iterateLocalStoredCardsByDueAtMillisAscAfter(transaction, workspaceId, nowTimestamp, (card) => {
+    count(card);
+    // Later can only move a timed card forward from its indexed due time.
+    return nextDueAtMillis === null || card.dueAtMillis === null || card.dueAtMillis < nextDueAtMillis;
+  });
+  return { ownerKey: deferrals.ownerKey, dueCount, nextDueAtMillis };
+}
 
 type LocalDateParts = Readonly<{
   year: number;

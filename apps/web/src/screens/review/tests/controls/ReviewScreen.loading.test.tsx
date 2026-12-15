@@ -64,6 +64,7 @@ describe("ReviewScreen loading controls", () => {
     state.reviewTimeline = [snapshotCard];
     writeReviewLoadingSnapshot({
       version: 1,
+      ownerKey: null,
       workspaceId: "workspace-1",
       selectedReviewFilterKey: "allCards",
       resolvedReviewFilterTitle: "All Cards",
@@ -104,6 +105,7 @@ describe("ReviewScreen loading controls", () => {
         cards: [snapshotCard],
         nextCursor: null,
         nextDueAtMillis: null,
+        nextDeferralExpiryAtMillis: null,
         reviewCounts: {
           dueCount: 1,
           totalCount: 1,
@@ -136,6 +138,7 @@ describe("ReviewScreen loading controls", () => {
     const legacySelectedReviewFilterKey = `tags:${encodeURIComponent("e\u0301clair")}`;
     writeReviewLoadingSnapshot({
       version: 1,
+      ownerKey: null,
       workspaceId: "workspace-1",
       selectedReviewFilterKey: legacySelectedReviewFilterKey,
       resolvedReviewFilterTitle: "1 tag",
@@ -191,6 +194,7 @@ describe("ReviewScreen loading controls", () => {
         cards: [snapshotCard],
         nextCursor: null,
         nextDueAtMillis: null,
+        nextDeferralExpiryAtMillis: null,
         reviewCounts: {
           dueCount: 1,
           totalCount: 1,

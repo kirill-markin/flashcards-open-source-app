@@ -141,6 +141,7 @@ describe("localDb reviews", () => {
       });
       expect(beforeRating.timelineCards).toHaveLength(200);
       expect(beforeRating.timelineCards[0]).toEqual(ratedCard);
+      expect(await loadReviewTimelinePage(workspaceId, reviewFilter, 1, beforeRating.timelineNextCursor)).toBeNull();
       expect(committed.card.clientUpdatedAt).toBe(now);
 
       const afterRating = await loadReviewScreenSnapshot(workspaceId, reviewFilter, 8, 200);
@@ -286,7 +287,7 @@ describe("localDb reviews", () => {
         }));
         const tagQueueSnapshot = await loadReviewQueueSnapshot(workspaceId, persistedFilter, 10);
         const deckQueueSnapshot = await loadReviewQueueSnapshot(workspaceId, { kind: "deck", deckId: unicodeDeck.deckId }, 10);
-        const tagTimelinePage = await loadReviewTimelinePage(workspaceId, persistedFilter, 10, 0);
+        const tagTimelinePage = await loadReviewTimelinePage(workspaceId, persistedFilter, 10, null);
         const tagsSummary = await loadWorkspaceTagsSummary(workspaceId);
 
         expect(tagQueueSnapshot.resolvedReviewFilter).toEqual({
@@ -305,7 +306,7 @@ describe("localDb reviews", () => {
           "unicode-tag-card",
           "equivalent-unicode-tag-card",
         ]);
-        expect(tagTimelinePage.cards.map((card) => card.cardId)).toEqual([
+        expect(tagTimelinePage?.cards.map((card) => card.cardId)).toEqual([
           "unicode-tag-card",
           "equivalent-unicode-tag-card",
         ]);
@@ -505,7 +506,7 @@ describe("localDb reviews", () => {
       Date.now = () => nowTimestamp;
 
       try {
-        const result = await loadReviewTimelinePage(workspaceId, { kind: "allCards" }, 4, 0);
+        const result = await loadReviewTimelinePage(workspaceId, { kind: "allCards" }, 4, null);
         const legacyCards = legacyReviewCards(
           { kind: "allCards" },
           sampleCards,
@@ -513,9 +514,9 @@ describe("localDb reviews", () => {
           nowTimestamp,
         );
 
-        expect(result.cards.map((card) => card.cardId)).toEqual(legacyCards.slice(0, 4).map((card) => card.cardId));
-        expect(result.hasMoreCards).toBe(true);
-        expect(result.cards.slice(0, 4).map((card) => card.cardId)).toEqual([
+        expect(result?.cards.map((card) => card.cardId)).toEqual(legacyCards.slice(0, 4).map((card) => card.cardId));
+        expect(result?.nextCursor).toEqual(expect.any(String));
+        expect(result?.cards.slice(0, 4).map((card) => card.cardId)).toEqual([
           "due-same-older",
           "due-same-later",
           "due-other",
@@ -583,9 +584,9 @@ describe("localDb reviews", () => {
           }),
         ]);
 
-        const result = await loadReviewTimelinePage(workspaceId, { kind: "allCards" }, 6, 0);
+        const result = await loadReviewTimelinePage(workspaceId, { kind: "allCards" }, 6, null);
 
-        expect(result.cards.map((card) => card.cardId)).toEqual([
+        expect(result?.cards.map((card) => card.cardId)).toEqual([
           "due-same-older",
           "due-same-a",
           "due-same-b",
@@ -689,7 +690,7 @@ describe("localDb reviews", () => {
         })]);
 
         const queueSnapshot = await loadReviewQueueSnapshot(workspaceId, { kind: "allCards" }, 10);
-        const timelinePage = await loadReviewTimelinePage(workspaceId, { kind: "allCards" }, 10, 0);
+        const timelinePage = await loadReviewTimelinePage(workspaceId, { kind: "allCards" }, 10, null);
         const grammarQueueSnapshot = await loadReviewQueueSnapshot(workspaceId, { kind: "tags", tags: ["grammar"] }, 10);
         const shortQueueSnapshot = await loadReviewQueueSnapshot(workspaceId, { kind: "tags", tags: ["grammar"] }, 1);
         const workspaceBadgeSummary = await loadReviewDueBadgeSummary(workspaceId, nowTimestamp);
@@ -708,11 +709,11 @@ describe("localDb reviews", () => {
           dueCount: 5,
           totalCount: 7,
         });
-        expect(workspaceBadgeSummary).toEqual({ dueCount: 5, nextDueAtMillis, localReviewSequence: 0 });
+        expect(workspaceBadgeSummary).toEqual({ ownerKey: null, dueCount: 5, nextDueAtMillis, localReviewSequence: 0 });
         expect(shortQueueSnapshot.cards).toHaveLength(1);
         expect(shortQueueSnapshot.reviewCounts.dueCount).toBe(4);
         expect(shortQueueSnapshot.nextDueAtMillis).toBe(nextDueAtMillis);
-        expect(timelinePage.cards.map((card) => card.cardId)).toEqual([
+        expect(timelinePage?.cards.map((card) => card.cardId)).toEqual([
           "recent-1115",
           "recent-1155",
           "old-yesterday",
@@ -797,7 +798,7 @@ describe("localDb reviews", () => {
         ]);
 
         const queueSnapshot = await loadReviewQueueSnapshot(workspaceId, { kind: "allCards" }, 10);
-        const timelinePage = await loadReviewTimelinePage(workspaceId, { kind: "allCards" }, 10, 0);
+        const timelinePage = await loadReviewTimelinePage(workspaceId, { kind: "allCards" }, 10, null);
 
         expect(queueSnapshot.cards.map((card) => card.cardId)).toEqual([
           "recent-cutoff",
@@ -805,7 +806,7 @@ describe("localDb reviews", () => {
           "old-one-ms",
           "new-null",
         ]);
-        expect(timelinePage.cards.map((card) => card.cardId)).toEqual([
+        expect(timelinePage?.cards.map((card) => card.cardId)).toEqual([
           "recent-cutoff",
           "due-now",
           "old-one-ms",
@@ -892,7 +893,7 @@ describe("localDb reviews", () => {
         ]);
 
         const queueSnapshot = await loadReviewQueueSnapshot(workspaceId, { kind: "allCards" }, 10);
-        const timelinePage = await loadReviewTimelinePage(workspaceId, { kind: "allCards" }, 10, 0);
+        const timelinePage = await loadReviewTimelinePage(workspaceId, { kind: "allCards" }, 10, null);
 
         expect(queueSnapshot.cards.map((card) => card.cardId)).toEqual([
           "valid-due",
@@ -902,7 +903,7 @@ describe("localDb reviews", () => {
           dueCount: 2,
           totalCount: 8,
         });
-        expect(timelinePage.cards.map((card) => card.cardId)).toEqual([
+        expect(timelinePage?.cards.map((card) => card.cardId)).toEqual([
           "valid-due",
           "new-null",
           "invalid-calendar-day",
@@ -959,7 +960,7 @@ describe("localDb reviews", () => {
         ]);
 
         const queueSnapshot = await loadReviewQueueSnapshot(workspaceId, { kind: "allCards" }, 10);
-        const timelinePage = await loadReviewTimelinePage(workspaceId, { kind: "allCards" }, 10, 0);
+        const timelinePage = await loadReviewTimelinePage(workspaceId, { kind: "allCards" }, 10, null);
         const queueCardIds = queueSnapshot.cards.map((card) => card.cardId);
 
         expect(queueCardIds).toEqual([
@@ -967,7 +968,7 @@ describe("localDb reviews", () => {
           "new-null",
         ]);
         expect(new Set(queueCardIds).size).toBe(queueCardIds.length);
-        expect(timelinePage.cards.map((card) => card.cardId)).toEqual([
+        expect(timelinePage?.cards.map((card) => card.cardId)).toEqual([
           "due-now-short-z",
           "new-null",
           "future-one-ms",
@@ -1056,7 +1057,7 @@ describe("localDb reviews", () => {
         ]);
 
         const queueSnapshot = await loadReviewQueueSnapshot(workspaceId, { kind: "allCards" }, 10);
-        const timelinePage = await loadReviewTimelinePage(workspaceId, { kind: "allCards" }, 10, 0);
+        const timelinePage = await loadReviewTimelinePage(workspaceId, { kind: "allCards" }, 10, null);
         const queueCardIds = queueSnapshot.cards.map((card) => card.cardId);
 
         expect(queueCardIds).toEqual([
@@ -1068,7 +1069,7 @@ describe("localDb reviews", () => {
           "new-null",
         ]);
         expect(new Set(queueCardIds).size).toBe(queueCardIds.length);
-        expect(timelinePage.cards.map((card) => card.cardId)).toEqual([
+        expect(timelinePage?.cards.map((card) => card.cardId)).toEqual([
           "recent-cutoff-short-fraction",
           "due-now-canonical",
           "due-now-two-digit-fraction",
