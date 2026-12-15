@@ -97,11 +97,15 @@ export function usePracticeHistoryBackfill(data: HistorySession): RefObject<Hist
       return changed;
     };
 
+    const currentSummaryScope = () => privateProgressKey(
+      buildProgressSummaryScopeKey(workspaceIds, buildProgressDateContext(new Date())), current,
+    );
     const refresh = (): void => {
       if (signal.aborted || !navigator.onLine) return;
       lastDiscoveryAt = performance.now();
+      const requestedScope = currentSummaryScope();
       void discoverPracticeHistory(workspaceIds, { ...current, signal }).then((marks) => {
-        if (signal.aborted || !marks) return;
+        if (signal.aborted || !marks || requestedScope !== currentSummaryScope()) return;
         reconcile(marks);
         pullPending();
       }).catch((error: unknown) => {
@@ -116,8 +120,7 @@ export function usePracticeHistoryBackfill(data: HistorySession): RefObject<Hist
     const unsubscribe = subscribeToPracticeReports((ownerKey, marks, verifiedSummaryScope) => {
       // Rendered summaries and series can still include workspaces missing from the latest verified report.
       if (signal.aborted || current.key !== ownerKey || verifiedSummaryScope === undefined) return;
-      const scopeKey = buildProgressSummaryScopeKey(workspaceIds, buildProgressDateContext(new Date()));
-      if (privateProgressKey(scopeKey, current) !== verifiedSummaryScope) return;
+      if (currentSummaryScope() !== verifiedSummaryScope) return;
       lastDiscoveryAt = performance.now();
       if (reconcile(marks)) pullPending();
     });
