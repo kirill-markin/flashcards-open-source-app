@@ -30,13 +30,12 @@ import { loadProgressCacheState, markProgressCacheDirtyInTransaction } from "../
 import { putReviewEventInTransaction } from "../../reviews/reviews";
 import {
   putReviewDeferralSnapshotInTransaction,
-  requestReviewDeferral,
   requestReviewDeferralSnapshot,
   reviewModeScope,
   upsertReviewDeferralsInTransaction,
 } from "../../reviews/reviewModes";
 import { putMediaAssetInTransaction } from "../../mediaAssets";
-import { compareLww, doesCardMutationAffectReviewSchedule, isCardEligibleForReview, normalizeTag, normalizeTagKey } from "../../../appData/domain";
+import { doesCardMutationAffectReviewSchedule, isCardEligibleForReview, normalizeTag, normalizeTagKey } from "../../../appData/domain";
 import { deriveDueAtMillis } from "../../../appData/domain/dueAt";
 import { forgetDeferralSnapshotInTransaction, requestWorkspaceOutboxRecords, type PersistedOutboxRecord } from "../../sync/outbox";
 import { runSyncCacheWrite, type SyncCacheOwner } from "../../sync/cloudSettings";
@@ -285,20 +284,17 @@ function applyReviewDeferralEntry(
     throw new Error(`Invalid owner, workspace or opaque ID for review deferral ${entry.entityId}`);
   }
   const scope = reviewModeScope(workspaceId, owner);
-  next(requestReviewDeferral(transaction, scope, payload.cardId), (stored) => {
-    if ((stored?.lastSyncHotChangeId ?? -1) > lastSyncHotChangeId) return;
-    const order = stored === undefined ? 1 : compareLww(payload, stored);
-    if (order > 0 || (order === 0 && stored?.deletedAt === null)) {
-      const deadline = deriveDueAtMillis(payload.deferredUntil);
+  upsertReviewDeferralsInTransaction(transaction, next, scope, [{ ...payload, lastSyncHotChangeId }], {
+    owner,
+    onApplied: (stored, current) => {
       const wasActive = (stored?.activeUntilMillis ?? 0) > now;
-      const isActive = (deadline ?? 0) > now;
-      if (wasActive !== isActive || (isActive && (stored?.activeUntilMillis !== deadline
-          || stored?.maintenanceRevision !== payload.maintenanceRevision
-          || deriveDueAtMillis(stored.fsrsLastReviewedAt) !== deriveDueAtMillis(payload.fsrsLastReviewedAt)))) {
-        onChange(payload.cardId);
+      const isActive = (current.activeUntilMillis ?? 0) > now;
+      if (wasActive !== isActive || (isActive && (stored?.activeUntilMillis !== current.activeUntilMillis
+          || stored.maintenanceRevision !== current.maintenanceRevision
+          || deriveDueAtMillis(stored.fsrsLastReviewedAt) !== deriveDueAtMillis(current.fsrsLastReviewedAt)))) {
+        onChange(current.cardId);
       }
-    }
-    upsertReviewDeferralsInTransaction(transaction, next, scope, [{ ...payload, lastSyncHotChangeId }]);
+    },
   });
 }
 

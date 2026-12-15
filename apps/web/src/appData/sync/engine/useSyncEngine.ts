@@ -6,6 +6,7 @@ import { requireWorkspaceMediaUploadsCompleted } from "../../../localDb/mediaTra
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type Dispatch,
@@ -16,7 +17,7 @@ import {
   bindSessionIdentitySignal,
   isAuthRedirectError,
 } from "../../../api";
-import { BrowserGuestSessionInvalidatedError } from "../../../api/transport/transport";
+import { BrowserGuestSessionInvalidatedError, getCachedSessionAccountId } from "../../../api/transport/transport";
 import {
   isIndexedDbOpenRecoveryFailureMark,
   type IndexedDbOpenRecoveryMarkResult,
@@ -103,6 +104,7 @@ import type { TestSeedRequest, TestSeedResult } from "../local/testSeedBridge";
 import type { LocalReviewSchedule, SessionLoadState } from "../../context/types";
 import { useRecentTagBadgeSource } from "../../context/recentTagBadges";
 import type { SessionVerificationState } from "../../session/workspaceSessionTypes";
+import { verifiedSyncAccount } from "../../session/cloud/workspaceSessionCloud";
 import {
   announceWorkspaceLocalDataChangeToOtherTabs,
   notifyReviewDeferralChanges,
@@ -261,6 +263,11 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
   const discardAllSyncWorkPromiseRef = useRef<Promise<void> | null>(null);
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
   const localDataOwnerId = session?.userId ?? null;
+  const verifiedSessionRef = useRef<SessionInfo | null>(null);
+  useLayoutEffect(() => {
+    verifiedSessionRef.current = sessionVerificationState === "verified" ? session : null;
+    return () => { verifiedSessionRef.current = null; };
+  }, [session, sessionVerificationState]);
   const [reviewModeFailures, setReviewModeFailures] = useState<Readonly<{
     userId: string | null;
     byWorkspace: ReadonlyMap<string, ReadonlyArray<ReviewModeSyncIssue>>;
@@ -749,7 +756,8 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
       isDiscardingAllSyncWorkRef.current
       || indexedDbOpenRecoveryState.hasFailed()
       || session === null
-      || (sessionVerificationState !== "verified" && !isDrainingBrowserGuestInThisTab())
+      || (sessionVerificationState !== "verified"
+        && (session.browserGuestCapabilities?.isGuest !== true || !isDrainingBrowserGuestInThisTab()))
     ) {
       return "skipped";
     }
@@ -757,6 +765,10 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     const guestVerificationGeneration = session.browserGuestCapabilities?.isGuest === true
       ? readBrowserGuestVerificationGeneration(session.userId) : null;
     if (session.browserGuestCapabilities?.isGuest === true && guestVerificationGeneration === null) return "skipped";
+
+    // A resume callback can still hold the previous render's session after /me changed the transport identity.
+    const transportAccountId = getCachedSessionAccountId();
+    if (transportAccountId !== null && transportAccountId !== (session.canonicalAccountId ?? session.userId)) return "skipped";
 
     const workspaceId = workspace.workspaceId;
     const syncGeneration = syncGenerationRef.current;
@@ -874,6 +886,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
         const reviewModeSyncIssues: Array<ReviewModeSyncIssue> = [];
         const syncFlags = await waitForRecoveryGuardedSyncPhase(runWorkspaceRemoteSync({
           userId: session.userId,
+          syncAccount: verifiedSyncAccount(session),
           workspaceId,
           installationId,
           syncRunId,
@@ -1124,9 +1137,28 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
   const joinOrStartWorkspaceSync = useCallback(function joinOrStartWorkspaceSync(
     workspace: WorkspaceSummary,
   ): Promise<WorkspaceSyncOutcome> {
-    return syncPromisesRef.current.get(workspace.workspaceId)
-      ?? runSyncForWorkspaceInternal(workspace, reportGlobalSyncError);
-  }, [reportGlobalSyncError, runSyncForWorkspaceInternal]);
+    const { workspaceId } = workspace;
+    const active = syncPromisesRef.current.get(workspaceId);
+    if (active === undefined) return runSyncForWorkspaceInternal(workspace, reportGlobalSyncError);
+    if (sessionVerificationState !== "verified" || session?.canonicalAccountId === undefined
+      || session.canonicalAccountId === session.userId) return active;
+    const syncGeneration = syncGenerationRef.current;
+    const workspaceSyncGeneration = workspaceSyncGenerationsRef.current.get(workspaceId) ?? 0;
+    // Verification can cancel the old account's run before it leaves the workspace map.
+    const identity = bindSessionIdentitySignal(indexedDbOpenRecoveryState.signal);
+    return active.then((outcome) => {
+      const current = verifiedSessionRef.current;
+      if (outcome !== "skipped" || identity.signal.aborted || isSyncWorkDiscarded(workspaceId)
+        || !isCurrentWorkspaceSync(workspaceId, syncGeneration, workspaceSyncGeneration)
+        || current?.userId !== session.userId
+        || current.canonicalAccountId !== session.canonicalAccountId
+        || getCachedSessionAccountId() !== session.canonicalAccountId) return outcome;
+      return syncPromisesRef.current.get(workspaceId) ?? runSyncForWorkspaceInternal(workspace, reportGlobalSyncError);
+    }).finally(identity.dispose);
+  }, [
+    indexedDbOpenRecoveryState.signal, isCurrentWorkspaceSync, isSyncWorkDiscarded, reportGlobalSyncError,
+    runSyncForWorkspaceInternal, session, sessionVerificationState,
+  ]);
 
   const runSyncForWorkspaceOnStartup = useCallback(async function runSyncForWorkspaceOnStartup(
     workspace: WorkspaceSummary,

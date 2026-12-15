@@ -80,6 +80,10 @@ export type WorkspaceSessionActivation = Readonly<{
     currentWorkspaces: ReadonlyArray<WorkspaceSummary>,
     workspace: WorkspaceSummary,
   ) => Promise<void>;
-  resolveInitialWorkspace: (currentSession: SessionInfo) => Promise<void>;
+  resolveInitialWorkspace: (
+    currentSession: SessionInfo,
+    linkingSettings: CloudSettings,
+    requireCurrent: () => void,
+  ) => Promise<void>;
   clearConfirmedUserScopedState: (reason: LocalBrowserDataCleanupReason) => Promise<void>;
 }>;

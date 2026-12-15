@@ -6,7 +6,7 @@ import {
   applyPracticeHistorySyncPage,
   loadPracticeHistoryCheckpoint,
 } from "../../../localDb/reviews/practiceHistory";
-import { loadCloudSettings, SyncCacheOwnerChangedError } from "../../../localDb/sync/cloudSettings";
+import { loadCloudSettings } from "../../../localDb/sync/cloudSettings";
 import { scheduleDeferredProgressRefresh } from "../../progress/invalidation/deferredProgressRefresh";
 import { announceWorkspaceLocalDataChangeToOtherTabs } from "../engine/otherTabWorkspaceChanges";
 import { syncIncrementalPageSize } from "./constants";
@@ -72,12 +72,9 @@ export async function pullReviewHistory(input: WorkspaceRemoteSyncInput): Promis
         afterReviewSequenceId = page.nextReviewSequenceId;
       } else if (page.practiceAnswers === undefined) {
         // An empty legacy page skips both owner-guarded transactions.
-        const settings = await loadCloudSettings();
+        await loadCloudSettings(input);
         if (input.hasFailed()) break;
         requireCurrentSync();
-        if (settings?.linkedUserId !== input.userId || settings.installationId !== input.installationId) {
-          throw new SyncCacheOwnerChangedError("Local sync cache ownership changed. Reload the page.");
-        }
       }
 
       if (page.practiceAnswers !== undefined) {

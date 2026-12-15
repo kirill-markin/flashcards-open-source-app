@@ -7,10 +7,12 @@ import type {
   StoredPracticeAnswer,
   StoredReviewDeferral,
 } from "../core/database";
+import type { SyncCacheOwner } from "../sync/cloudSettings";
 
 export type ReviewDeferral = Omit<StoredReviewDeferral, keyof ReviewModeScope | "activeUntilMillis">;
 export type PracticeAnswer = Omit<StoredPracticeAnswer, keyof ReviewModeScope>;
 export type PracticeHistoryCheckpoint = Readonly<{
+  canonicalAccountId?: string;
   lastAppliedPracticeSequenceId: number;
   hasHydratedPracticeHistory: boolean;
 }>;
@@ -87,11 +89,31 @@ function enqueueMutation(transaction: IDBTransaction, mutation: ReviewModeMutati
   mutation(next);
 }
 
+type SyncedReviewDeferral = StoredReviewDeferral & Readonly<{ syncAccountId?: string }>;
+
+function replacesRetiredDeferral(
+  stored: SyncedReviewDeferral | undefined,
+  row: ReviewDeferral,
+  owner: SyncCacheOwner | undefined,
+): boolean {
+  const account = owner?.syncAccount;
+  const previousAccountId = stored?.syncAccountId ?? owner?.userId;
+  // A retired key's published tombstone and hot observation can both exceed the winner's.
+  // Local taps have no hot observation, even when they inherit a confirmed opaque key.
+  return account !== undefined && previousAccountId !== undefined && previousAccountId !== account.canonicalAccountId
+    && account.linkedAccountIds.includes(previousAccountId) && stored?.lastSyncHotChangeId !== undefined
+    && stored.deferralId !== null && row.deferralId !== null && stored.deferralId !== row.deferralId;
+}
+
 export function upsertReviewDeferralsInTransaction(
   transaction: IDBTransaction,
   continueRequest: ContinueReadwriteRequest,
   scope: ReviewModeScope,
   rows: ReadonlyArray<ReviewDeferral>,
+  sync?: Readonly<{
+    owner: SyncCacheOwner;
+    onApplied: (previous: StoredReviewDeferral | undefined, current: StoredReviewDeferral) => void;
+  }>,
 ): void {
   const store = transaction.objectStore("reviewDeferrals");
   function writeNext(index: number, done: () => void): void {
@@ -104,15 +126,23 @@ export function upsertReviewDeferralsInTransaction(
     }
 
     continueRequest(requestReviewDeferral(transaction, scope, row.cardId), (stored) => {
-      const order = stored === undefined ? 1 : compareLww({ ...row, clientUpdatedAt }, stored);
+      const retired = replacesRetiredDeferral(stored, row, sync?.owner);
+      if (!retired && row.lastSyncHotChangeId !== undefined && (stored?.lastSyncHotChangeId ?? -1) > row.lastSyncHotChangeId) {
+        return writeNext(index + 1, done);
+      }
+      const order = stored === undefined || retired ? 1 : compareLww({ ...row, clientUpdatedAt }, stored);
       const deferralId = row.deferralId ?? stored?.deferralId ?? null;
       if (stored === undefined || order > 0 || (order === 0 && stored.deletedAt === null)) {
-        store.put({
+        const syncAccountId = sync?.owner.syncAccount?.canonicalAccountId;
+        const current: SyncedReviewDeferral = {
           ...row, ...scope, clientUpdatedAt, deferralId,
+          ...(syncAccountId !== undefined && syncAccountId !== sync?.owner.userId ? { syncAccountId } : {}),
           deferredUntil: deadline === null ? null : new Date(deadline).toISOString(),
           // A null index component keeps tombstones out of the active range.
           activeUntilMillis: row.deletedAt === null ? deadline : null,
-        } satisfies StoredReviewDeferral);
+        };
+        store.put(current);
+        sync?.onApplied(stored, current);
       } else if (stored.deferralId === null && deferralId !== null) {
         store.put({ ...stored, deferralId });
       }
@@ -175,15 +205,28 @@ function samePracticeTimeZone(left: string, right: string): boolean {
     === new Intl.DateTimeFormat("en-US", { timeZone: right }).resolvedOptions().timeZone;
 }
 
-function mergePracticeAnswer(stored: StoredPracticeAnswer, answer: PracticeAnswer): StoredPracticeAnswer {
+// A replay can be interrupted by another merge. Each received sequence belongs to the account that issued it.
+type SequencedPracticeAnswer = StoredPracticeAnswer & Readonly<{ sequenceAccountId?: string }>;
+
+function mergePracticeAnswer(
+  stored: SequencedPracticeAnswer,
+  answer: PracticeAnswer,
+  historyOwner: SyncCacheOwner | undefined,
+): SequencedPracticeAnswer {
+  const previousAccountId = stored.sequenceAccountId ?? historyOwner?.userId;
+  const account = historyOwner?.syncAccount;
+  const transferred = account !== undefined && previousAccountId !== undefined
+    && account.canonicalAccountId !== previousAccountId && account.linkedAccountIds.includes(previousAccountId)
+    && stored.answeredAtServer !== null && stored.answeredAtServer === answer.answeredAtServer
+    && stored.practiceSequenceId !== null && answer.practiceSequenceId !== null && answer.practiceSequenceId > stored.practiceSequenceId;
   if (stored.cardId !== answer.cardId || stored.sessionId !== answer.sessionId || stored.rating !== answer.rating
     || stored.answeredAtClient !== answer.answeredAtClient || !samePracticeTimeZone(stored.timeZone, answer.timeZone)
     || stored.localDate !== answer.localDate || stored.delaySeconds !== answer.delaySeconds || stored.shownEarly !== answer.shownEarly
-    || (stored.practiceSequenceId !== null && answer.practiceSequenceId !== null && stored.practiceSequenceId !== answer.practiceSequenceId)
+    || (!transferred && stored.practiceSequenceId !== null && answer.practiceSequenceId !== null && stored.practiceSequenceId !== answer.practiceSequenceId)
     || (stored.answeredAtServer !== null && answer.answeredAtServer !== null && stored.answeredAtServer !== answer.answeredAtServer)) {
     throw new Error(`Conflicting practice answer for attempt ${answer.attemptId}`);
   }
-  const practiceSequenceId = stored.practiceSequenceId ?? answer.practiceSequenceId;
+  const practiceSequenceId = answer.practiceSequenceId ?? stored.practiceSequenceId;
   const answeredAtServer = stored.answeredAtServer ?? answer.answeredAtServer;
   if (practiceSequenceId === stored.practiceSequenceId && answeredAtServer === stored.answeredAtServer) return stored;
   return { ...stored, practiceSequenceId, answeredAtServer };
@@ -194,18 +237,23 @@ export function putPracticeAnswersInTransaction(
   continueRequest: ContinueReadwriteRequest,
   scope: ReviewModeScope,
   answers: ReadonlyArray<PracticeAnswer>,
+  historyOwner?: SyncCacheOwner,
 ): void {
   const store = transaction.objectStore("practiceAnswers");
+  const sequenceAccountId = historyOwner?.syncAccount?.canonicalAccountId;
+  const sequenceOwner = sequenceAccountId !== undefined && sequenceAccountId !== historyOwner?.userId ? { sequenceAccountId } : {};
   function writeNext(index: number, done: () => void): void {
     if (index === answers.length) return done();
     const answer = normalizePracticeAnswer(answers[index]);
-    const request = store.get([...scopeKey(scope), answer.attemptId]) as IDBRequest<StoredPracticeAnswer | undefined>;
+    const request = store.get([...scopeKey(scope), answer.attemptId]) as IDBRequest<SequencedPracticeAnswer | undefined>;
     continueRequest(request, (stored) => {
       if (stored === undefined) {
-        store.add({ ...answer, ...scope } satisfies StoredPracticeAnswer);
+        store.add({ ...answer, ...scope, ...sequenceOwner } satisfies SequencedPracticeAnswer);
       } else {
-        const merged = mergePracticeAnswer(stored, answer);
-        if (merged !== stored) store.put(merged);
+        const merged = mergePracticeAnswer(stored, answer, historyOwner);
+        if (merged !== stored || (sequenceOwner.sequenceAccountId !== undefined && stored.sequenceAccountId !== sequenceAccountId)) {
+          store.put({ ...merged, ...sequenceOwner });
+        }
       }
       writeNext(index + 1, done);
     });
@@ -282,6 +330,17 @@ export function putPracticeHistoryCheckpointInTransaction(
   checkpoint: PracticeHistoryCheckpoint,
 ): void {
   transaction.objectStore("meta").put({ ...checkpoint, key: practiceHistoryKey(scope) });
+}
+
+export function resetReviewModeCheckpointsInTransaction(
+  transaction: IDBTransaction,
+  scope: ReviewModeScope,
+  canonicalAccountId: string,
+): void {
+  putPracticeHistoryCheckpointInTransaction(transaction, scope, {
+    canonicalAccountId, lastAppliedPracticeSequenceId: 0, hasHydratedPracticeHistory: false,
+  });
+  transaction.objectStore("meta").delete(deferralSnapshotKey(scope));
 }
 
 export function requestReviewDeferralSnapshot(

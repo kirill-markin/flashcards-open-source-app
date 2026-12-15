@@ -1,6 +1,6 @@
 import type { SyncPracticeHistoryPage } from "../../types";
 import { closeDatabaseAfter, runReadonly, type ContinueReadwriteRequest } from "../core/database";
-import { runSyncCacheWrite, type SyncCacheOwner } from "../sync/cloudSettings";
+import { runSyncCacheWrite, SyncCacheOwnerChangedError, type SyncCacheOwner } from "../sync/cloudSettings";
 import {
   putPracticeAnswersInTransaction,
   putPracticeHistoryCheckpointInTransaction,
@@ -11,10 +11,17 @@ import {
 
 type PracticeHistoryOwner = SyncCacheOwner & Readonly<{ workspaceId: string }>;
 
+function requireCheckpointOwner(owner: PracticeHistoryOwner, checkpoint: PracticeHistoryCheckpoint | undefined): void {
+  if ((checkpoint?.canonicalAccountId ?? owner.userId) !== (owner.syncAccount?.canonicalAccountId ?? owner.userId)) {
+    throw new SyncCacheOwnerChangedError("Practice history belongs to a different verified account. Reload the page.");
+  }
+}
+
 export async function loadPracticeHistoryCheckpoint(owner: PracticeHistoryOwner): Promise<PracticeHistoryCheckpoint | undefined> {
   const scope = reviewModeScope(owner.workspaceId, owner);
   const checkpoint = await closeDatabaseAfter((database) => runReadonly(database, "meta", (store) =>
     requestPracticeHistoryCheckpoint(store.transaction, scope)));
+  requireCheckpointOwner(owner, checkpoint);
   if (checkpoint !== undefined && (!Number.isSafeInteger(checkpoint.lastAppliedPracticeSequenceId)
     || checkpoint.lastAppliedPracticeSequenceId < 0 || typeof checkpoint.hasHydratedPracticeHistory !== "boolean")) {
     throw new Error(`Invalid practice history checkpoint for workspace ${owner.workspaceId}`);
@@ -29,6 +36,7 @@ export async function applyPracticeHistorySyncPage(
   requireCurrentSync: () => void,
 ): Promise<Readonly<{ checkpoint: PracticeHistoryCheckpoint; didChange: boolean }>> {
   const scope = reviewModeScope(owner.workspaceId, owner);
+  requireCheckpointOwner(owner, requestedCheckpoint);
   const afterPracticeSequenceId = requestedCheckpoint?.lastAppliedPracticeSequenceId ?? 0;
   let sequence = afterPracticeSequenceId;
   for (const answer of page.practiceAnswers) {
@@ -45,6 +53,7 @@ export async function applyPracticeHistorySyncPage(
   }
 
   let checkpoint: PracticeHistoryCheckpoint = {
+    canonicalAccountId: owner.syncAccount?.canonicalAccountId ?? owner.userId,
     lastAppliedPracticeSequenceId: sequence,
     hasHydratedPracticeHistory: !page.practiceHasMore,
   };
@@ -55,6 +64,7 @@ export async function applyPracticeHistorySyncPage(
       onSuccess(result);
     });
     continueRequest(requestPracticeHistoryCheckpoint(transaction, scope), (current) => {
+      requireCheckpointOwner(owner, current);
       if ((current?.lastAppliedPracticeSequenceId ?? 0) < afterPracticeSequenceId) {
         throw new Error(`Practice history was reset during sync for workspace ${owner.workspaceId}`);
       }
@@ -68,7 +78,7 @@ export async function applyPracticeHistorySyncPage(
           return;
         }
       } else {
-        putPracticeAnswersInTransaction(transaction, continueRequest, scope, page.practiceAnswers);
+        putPracticeAnswersInTransaction(transaction, continueRequest, scope, page.practiceAnswers, owner);
       }
       putPracticeHistoryCheckpointInTransaction(transaction, scope, checkpoint);
       didChange = true;

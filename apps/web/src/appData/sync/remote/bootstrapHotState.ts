@@ -12,6 +12,7 @@ import type { CanonicalReceiptRecovery } from "../../../localDb/cards/workspace/
 import { listStatusReceipts, type PersistedOutboxRecord } from "../../../localDb/sync/outbox";
 import { readIndexedDbOpenLifecycleSnapshotForDiagnostics } from "../../../localDb/core/database";
 import {
+  bindReviewModeSyncAccount,
   ensurePersistentStorage,
   readPersistentStorageState,
   type PersistentStorageState,
@@ -291,6 +292,13 @@ function readErrorName(error: unknown): string {
 }
 
 export async function bootstrapHotState(input: WorkspaceRemoteSyncInput): Promise<RemoteSyncFlags> {
+  if (input.syncAccount !== undefined && input.syncAccount.canonicalAccountId !== input.userId) {
+    await bindReviewModeSyncAccount(input, input.syncAccount, () => {
+      input.signal.throwIfAborted();
+      input.indexedDbOpenRecoveryState.throwIfFailed();
+      input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
+    });
+  }
   const syncStateBefore = await loadWorkspaceSyncState(input.workspaceId);
   if (input.hasFailed()) {
     return {

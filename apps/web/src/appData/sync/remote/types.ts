@@ -4,6 +4,7 @@ import type {
   WorkspaceSchedulerSettings,
 } from "../../../types";
 import type { CardStatusChanges } from "../../../localDb/cards/workspace/cardStatusSync";
+import type { SyncCacheOwner } from "../../../localDb/sync/cloudSettings";
 import type { IndexedDbOpenRecoveryState } from "../../../appError/AppErrorContext";
 
 export type HotSyncEntry = SyncBootstrapEntry | SyncChange;
@@ -20,10 +21,8 @@ export type ReviewModeSyncIssue = Readonly<{
   message: string;
 }>;
 
-export type WorkspaceRemoteSyncInput = Readonly<{
-  userId: string;
+export type WorkspaceRemoteSyncInput = SyncCacheOwner & Readonly<{
   workspaceId: string;
-  installationId: string;
   syncRunId: string;
   signal: AbortSignal;
   hasFailed: () => boolean;

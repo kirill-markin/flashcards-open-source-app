@@ -16,10 +16,12 @@ import {
   applyHotSyncPage, applyReviewHistorySyncPage, hasReviewDeferralSnapshot, loadWorkspaceSyncState, putWorkspaceSettings,
 } from "../../../localDb/cards/workspace";
 import { clearWebSyncCache } from "../../../localDb/core/cache";
+import { settleOutboxBatch } from "../../../localDb/cards/workspace/cardStatusSync";
 import { closeDatabaseAfter, closeDatabaseAfterWrite, runReadonly, runReadwrite, type StoredCard } from "../../../localDb/core/database";
 import { makeCard, makeDeck, workspaceId } from "../../../localDb/core/testSupport";
 import { calculatePendingProgressReviewScheduleCardTotalDelta, loadLocalProgressReviewSchedule } from "../../../localDb/reviews/reviewSchedule";
 import { loadReviewEventsForSql, loadReviewQueueSnapshot, putLocalReview } from "../../../localDb/reviews/reviews";
+import { applyPracticeHistorySyncPage, loadPracticeHistoryCheckpoint } from "../../../localDb/reviews/practiceHistory";
 import {
   putPracticeHistoryCheckpointInTransaction,
   requestCardPracticeAnswers,
@@ -40,6 +42,8 @@ import type { Card, MediaAsset, ReviewDeferralPayload, SyncPushOperation } from 
 import { ALL_CARDS_REVIEW_FILTER, buildCardUpsertOperation, CardSuspendedError } from "../../domain";
 import { useDeferredProgressRefreshWhileShown } from "../../progress/invalidation/deferredProgressRefresh";
 import { useProgressInvalidationState } from "../../progress/invalidation/progressInvalidation";
+import { clearAllLocalBrowserData } from "../../session/browserSessionRecovery";
+import { buildLinkedCloudSettings, buildLinkingReadyCloudSettings, verifiedSyncAccount } from "../../session/cloud/workspaceSessionCloud";
 import { writeBrowserGuestState } from "../../session/guest/browserGuestStorage";
 import { captureGuestDemoCards, queueMergedGuestDemoCleanup } from "../../session/guest/demoCardCleanup";
 import {
@@ -98,6 +102,19 @@ const answer = {
   rating: 2, answeredAtClient: "2026-03-10T10:01:00.000Z", timeZone: "Europe/Paris",
   localDate: "2026-03-10", delaySeconds: 900, shownEarly: false,
 } as const;
+
+const sourceAnswer = { ...answer, workspaceId, practiceSequenceId: 17, answeredAtServer: "2026-03-10T10:01:02.000Z" };
+const sourceInput = { ...input, syncAccount: { canonicalAccountId: input.userId, linkedAccountIds: [input.userId] } };
+
+async function linkedSession(canonicalAccountId: string, linkedAccountIds: ReadonlyArray<string>) {
+  const session = parseSessionInfoResponse(await createSessionResponse(null).json(), "GET /me");
+  return { ...session, canonicalAccountId, linkedAccountIds };
+}
+
+function readAttempts() {
+  return closeDatabaseAfter((db) => runReadonly(db, "practiceAnswers", (store) =>
+    requestCardPracticeAnswers(store.transaction, scope, hold.cardId, null, 10)));
+}
 
 function deferralEntry(payload: ReviewDeferralPayload) {
   return { entityType: "review_deferral", entityId: payload.deferralId, action: "upsert", payload } as const;
@@ -164,6 +181,306 @@ describe("card status hydration and sync", () => {
       linkedEmail: null, onboardingCompleted: true, updatedAt: createdAt,
     });
     resumeVerifiedBrowserSession(parseSessionInfoResponse(await createSessionResponse({ userId: input.userId }).json(), "GET /me"));
+  });
+
+  it("resumes a verified union from its private page while preserving pending answers, diagnostics and the Review head", async () => {
+    const card = makeCard({ cardId: hold.cardId, createdAt, frontText: "Question", backText: "Answer", dueAt: null, tags: [] });
+    await applyHotSyncPage(workspaceId, [cardEntry(card), deferralEntry(hold)], {
+      owner: sourceInput, lastAppliedHotChangeId: 42, observedHotChangeId: 71,
+      markHotStateHydrated: true, reviewDeferralSnapshot: "complete",
+    });
+    await applyReviewHistorySyncPage(workspaceId, [], { lastAppliedReviewSequenceId: 12, markReviewHistoryHydrated: true });
+    const originalCard = await loadCardById(workspaceId, card.cardId);
+    const oldPage = { practiceAnswers: [sourceAnswer], nextPracticeSequenceId: 17, practiceHasMore: false };
+    const old = await applyPracticeHistorySyncPage(sourceInput, undefined, oldPage, () => {});
+    const unseen = { ...sourceInput, workspaceId: "other-workspace" };
+    await applyHotSyncPage(unseen.workspaceId, [], {
+      owner: unseen, lastAppliedHotChangeId: 33, markHotStateHydrated: true, reviewDeferralSnapshot: "complete",
+    });
+    const pending = "e07ce62f-4034-42af-b23e-788540a54d46";
+    const rejected = "f07ce62f-4034-42af-b23e-788540a54d46";
+    await queueAnswer(pending);
+    await queueAnswer(rejected);
+    await settleOutboxBatch(workspaceId, new Map([[rejected, { rejectedPracticeError: "Invalid attempt" }]]), input, () => {});
+    const earlier = { ...sourceAnswer, attemptId: "b07ce62f-4034-42af-b23e-788540a54d46", practiceSequenceId: 4 };
+    const moved = { ...sourceAnswer, practiceSequenceId: 31 };
+    const winner = { ...hold, deferralId: "destination", lastOperationId: "peer", clientUpdatedAt: localHold.clientUpdatedAt,
+      deferredUntil: localHold.deferredUntil };
+    const cursors: Array<number> = [];
+    const snapshots: Array<string | null> = [];
+    const issue = vi.fn();
+    const refresh = vi.fn(async () => {});
+    const controller = new AbortController();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (String(url).endsWith("/me")) {
+        const session = await createSessionResponse({ userId: "destination" }).json();
+        return createJsonResponse({ ...session, canonicalAccountId: "destination", linkedAccountIds: [input.userId, "destination"] });
+      }
+      const body = JSON.parse(String(init?.body));
+      expect(body).not.toHaveProperty("syncAccount");
+      expect(body).not.toHaveProperty("canonicalAccountId");
+      expect(body).not.toHaveProperty("expectedUserId");
+      if (String(url).endsWith("/sync/bootstrap")) {
+        expect(body.reviewDeferralsOnly).toBe(true);
+        snapshots.push(body.cursor);
+        return createJsonResponse({ mode: "pull", entries: [deferralEntry(winner)], bootstrapHotChangeId: 40,
+          reviewDeferralsIncluded: true, remoteIsEmpty: false, nextCursor: null, hasMore: false });
+      }
+      if (String(url).endsWith("/sync/push")) {
+        expect(body.operations).toMatchObject([{ operationId: pending }]);
+        return createJsonResponse({ operations: [] });
+      }
+      if (String(url).endsWith("/sync/pull")) {
+        expect(body.afterHotChangeId).toBe(42);
+        return createJsonResponse({ changes: [], nextHotChangeId: 42, hasMore: false, reviewDeferralsIncluded: true });
+      }
+      expect(String(url)).toMatch(/\/review-history\/pull$/);
+      expect(body.afterReviewSequenceId).toBe(12);
+      cursors.push(body.afterPracticeSequenceId);
+      if (cursors.length === 2) controller.abort();
+      const first = body.afterPracticeSequenceId === 0;
+      return createJsonResponse({
+        reviewEvents: [], nextReviewSequenceId: 12, hasMore: false, practiceHasMore: first,
+        practiceAnswers: first ? [earlier] : body.afterPracticeSequenceId === 4 ? [moved] : [],
+        nextPracticeSequenceId: first ? 4 : 31,
+      });
+    });
+
+    const session = await getSession();
+    expect(session.userId).toBe(input.userId);
+    await putCloudSettings(buildLinkingReadyCloudSettings(session, await loadCloudSettings()));
+    const merged = { ...input, syncAccount: verifiedSyncAccount(session), onReviewModeSyncUnavailable: issue, refreshWorkspaceView: refresh };
+    await expect(runWorkspaceRemoteSync({ ...merged, signal: controller.signal })).rejects.toMatchObject({ name: "AbortError" });
+    expect(await loadPracticeHistoryCheckpoint(merged)).toMatchObject({ lastAppliedPracticeSequenceId: 4, hasHydratedPracticeHistory: false });
+    expect(await readAttempts()).toMatchObject([earlier, sourceAnswer, { attemptId: pending }, { attemptId: rejected }]);
+    expect(await readHold(hold.cardId)).toMatchObject(winner);
+    expect(await hasReviewDeferralSnapshot(unseen.workspaceId, unseen)).toBe(true);
+    await expect(applyPracticeHistorySyncPage(sourceInput, old.checkpoint, {
+      practiceAnswers: [{ ...sourceAnswer, practiceSequenceId: 55 }], nextPracticeSequenceId: 55, practiceHasMore: false,
+    }, () => {})).rejects.toBeInstanceOf(SyncCacheOwnerChangedError);
+    await expect(applyHotSyncPage(workspaceId, [deferralEntry(hold)], {
+      owner: sourceInput, lastAppliedHotChangeId: 55, markHotStateHydrated: false, reviewDeferralSnapshot: "unsupported",
+    })).rejects.toBeInstanceOf(SyncCacheOwnerChangedError);
+
+    for (const didChangeProgressHistory of [true, false]) {
+      const verified = await getSession();
+      await putCloudSettings(buildLinkedCloudSettings(verified, workspaceId, await loadCloudSettings()));
+      expect(await runWorkspaceRemoteSync(merged)).toEqual({
+        didChangeProgressHistory, didChangeReviewSchedule: false, didApplyRemoteChanges: false,
+      });
+    }
+    expect(cursors).toEqual([0, 4, 4, 31]);
+    expect(snapshots).toEqual([null]);
+    expect(await readAttempts()).toMatchObject([earlier, moved, { attemptId: pending }, { attemptId: rejected }]);
+    expect(await listOutboxRecords(workspaceId)).toMatchObject([{ operationId: pending }]);
+    expect(issue).toHaveBeenCalledWith({ kind: "practice_answer", reason: "saved", message: "Invalid attempt" });
+    expect(await loadCloudSettings()).toMatchObject({ linkedUserId: input.userId, installationId });
+    expect(await loadWorkspaceSyncState(workspaceId)).toMatchObject({ lastAppliedHotChangeId: 42, lastAppliedReviewSequenceId: 12 });
+    expect(await loadCardById(workspaceId, card.cardId)).toEqual(originalCard);
+    expect(await loadReviewEventsForSql(workspaceId)).toEqual([]);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("recovers a hold from a retired account's unfinished bootstrap without raising the shared hot cursor", async () => {
+    const clientUpdatedAt = new Date(Date.parse(hold.clientUpdatedAt) + 1).toISOString();
+    const retired = { ...hold, clientUpdatedAt, deferredUntil: null, deletedAt: clientUpdatedAt };
+    await applyHotSyncPage(workspaceId, [deferralEntry(retired)], {
+      owner: sourceInput, lastAppliedHotChangeId: 71, markHotStateHydrated: false, advanceCursor: false,
+    });
+    const merged = { ...input, syncAccount: verifiedSyncAccount(await linkedSession("merged", [input.userId, "merged"])) };
+    const winner = { ...hold, deferralId: "destination", clientUpdatedAt, lastModifiedByReplicaId: "replica-0" };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (String(url).endsWith("/sync/bootstrap")) return createJsonResponse({
+        mode: "pull", entries: [deferralEntry(winner)], bootstrapHotChangeId: 40,
+        reviewDeferralsIncluded: true, remoteIsEmpty: false, nextCursor: null, hasMore: false,
+      });
+      if (String(url).endsWith("/sync/pull")) {
+        expect(JSON.parse(String(init?.body)).afterHotChangeId).toBe(40);
+        return createJsonResponse({ changes: [], nextHotChangeId: 40, hasMore: false, reviewDeferralsIncluded: true });
+      }
+      expect(String(url)).toMatch(/\/review-history\/pull$/);
+      return createJsonResponse({ reviewEvents: [], nextReviewSequenceId: 0, hasMore: false });
+    });
+    const changed = vi.fn();
+    const stop = subscribeToReviewDeferralChanges(input.userId, workspaceId, changed);
+    try {
+      await runWorkspaceRemoteSync(merged);
+    } finally {
+      stop();
+    }
+    expect(changed).toHaveBeenCalledExactlyOnceWith([hold.cardId]);
+    expect(await readHold(hold.cardId)).toMatchObject({ ...winner, lastSyncHotChangeId: 40 });
+    expect(await hasReviewDeferralSnapshot(workspaceId, merged)).toBe(true);
+    expect(await loadWorkspaceSyncState(workspaceId)).toMatchObject({ lastAppliedHotChangeId: 40 });
+  });
+
+  it.each(["applied", "ignored"])("restores the union winner after a lost %s hold response and a retired hot ID", async (original) => {
+    await markDeferralsHydrated();
+    await queueHold(localHold);
+    const winner = { ...hold, deferralId: "destination", lastOperationId: "other-operation",
+      clientUpdatedAt: original === "applied" ? "2026-03-10T10:02:00.000Z" : hold.clientUpdatedAt };
+    const pushes: Array<ReadonlyArray<SyncPushOperation>> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      const body = JSON.parse(String(init?.body));
+      if (String(url).endsWith("/sync/push")) {
+        pushes.push(body.operations);
+        if (pushes.length === 1) return new Response('{"operations":[', { headers: { "Content-Type": "application/json" } });
+        return createJsonResponse({ operations: [cardPushReceipt(body.operations[0], "duplicate", 71)] });
+      }
+      if (String(url).endsWith("/sync/bootstrap")) {
+        expect(body.reviewDeferralsOnly).toBe(true);
+        return createJsonResponse({ mode: "pull", entries: [deferralEntry(winner)], bootstrapHotChangeId: 42,
+          reviewDeferralsIncluded: true, remoteIsEmpty: false, nextCursor: null, hasMore: false });
+      }
+      if (String(url).endsWith("/sync/pull")) {
+        expect(body.afterHotChangeId).toBe(42);
+        return createJsonResponse({ changes: [], nextHotChangeId: 42, hasMore: false, reviewDeferralsIncluded: true });
+      }
+      expect(String(url)).toMatch(/\/review-history\/pull$/);
+      return createJsonResponse({ reviewEvents: [], nextReviewSequenceId: 0, hasMore: false,
+        practiceAnswers: [], nextPracticeSequenceId: 0, practiceHasMore: false });
+    });
+    await expect(pushOutbox(sourceInput)).rejects.toMatchObject({ name: "ApiContractError" });
+    expect(await readHold(hold.cardId)).toMatchObject(localHold);
+    const session = await linkedSession("destination", [input.userId, "destination"]);
+    resumeVerifiedBrowserSession(session);
+    const merged = { ...input, syncAccount: verifiedSyncAccount(session) };
+    await runWorkspaceRemoteSync(merged);
+    expect(pushes).toHaveLength(2);
+    expect(pushes[1]).toEqual(pushes[0]);
+    expect(await listOutboxRecords(workspaceId)).toEqual([]);
+    expect(await readHold(hold.cardId)).toMatchObject(winner);
+    expect(await hasReviewDeferralSnapshot(workspaceId, merged)).toBe(true);
+    expect(await loadWorkspaceSyncState(workspaceId)).toMatchObject({ lastAppliedHotChangeId: 42 });
+  });
+
+  it("requires a fresh chain of verified owners for repeated sequence changes, including during an unfinished replay", async () => {
+    await markDeferralsHydrated();
+    const page = (practiceSequenceId: number) => ({
+      practiceAnswers: [{ ...sourceAnswer, practiceSequenceId }], nextPracticeSequenceId: practiceSequenceId, practiceHasMore: false,
+    });
+    await applyPracticeHistorySyncPage(sourceInput, undefined, page(17), () => {});
+    const second = await linkedSession("second", [input.userId, "second"]);
+    const third = await linkedSession("third", [input.userId, "second", "third"]);
+    const middle = { ...input, syncAccount: verifiedSyncAccount(second) };
+    const latest = { ...input, syncAccount: verifiedSyncAccount(third) };
+    await bootstrapHotState(middle);
+    const partial = await applyPracticeHistorySyncPage(middle, await loadPracticeHistoryCheckpoint(middle),
+      { ...page(25), practiceHasMore: true }, () => {});
+    await expect(applyPracticeHistorySyncPage(middle, partial.checkpoint, page(26), () => {}))
+      .rejects.toThrow("Conflicting practice answer");
+    const missingPrevious = await linkedSession("third", [input.userId, "third"]);
+    await expect(bootstrapHotState({ ...input, syncAccount: verifiedSyncAccount(missingPrevious) }))
+      .rejects.toBeInstanceOf(SyncCacheOwnerChangedError);
+    expect(await loadPracticeHistoryCheckpoint(middle)).toMatchObject(partial.checkpoint);
+    await bootstrapHotState(latest);
+    await expect(bootstrapHotState(middle)).rejects.toBeInstanceOf(SyncCacheOwnerChangedError);
+    await expect(putCloudSettings(buildLinkedCloudSettings(second, workspaceId, await loadCloudSettings())))
+      .rejects.toBeInstanceOf(SyncCacheOwnerChangedError);
+    const reset = await loadPracticeHistoryCheckpoint(latest);
+    expect(reset).toMatchObject({ lastAppliedPracticeSequenceId: 0, hasHydratedPracticeHistory: false });
+    await expect(applyPracticeHistorySyncPage(latest, reset, {
+      ...page(42), practiceAnswers: [{ ...sourceAnswer, practiceSequenceId: 42, rating: 1 }],
+    }, () => {})).rejects.toThrow("Conflicting practice answer");
+    const cancellation = new AbortController();
+    let checks = 0;
+    await expect(applyPracticeHistorySyncPage(latest, reset, {
+      ...page(43), practiceAnswers: [page(42).practiceAnswers[0], {
+        ...sourceAnswer, attemptId: "e07ce62f-4034-42af-b23e-788540a54d46", practiceSequenceId: 43,
+      }],
+    }, () => {
+      if (++checks === 3) cancellation.abort();
+      cancellation.signal.throwIfAborted();
+    })).rejects.toMatchObject({ name: "AbortError" });
+    expect(await loadPracticeHistoryCheckpoint(latest)).toEqual(reset);
+    expect(await readAttempts()).toMatchObject([{ ...sourceAnswer, practiceSequenceId: 25 }]);
+    await applyPracticeHistorySyncPage(latest, reset, page(42), () => {});
+    expect(await readAttempts()).toMatchObject([{ ...sourceAnswer, practiceSequenceId: 42 }]);
+    const unrelated = { ...third, userId: "unrelated", canonicalAccountId: "unrelated", linkedAccountIds: ["unrelated"] };
+    const delayed = buildLinkedCloudSettings(third, workspaceId, await loadCloudSettings());
+    await expect(putCloudSettings(buildLinkedCloudSettings(unrelated, workspaceId, await loadCloudSettings())))
+      .rejects.toBeInstanceOf(SyncCacheOwnerChangedError);
+    await clearAllLocalBrowserData("confirmed_account_switch", input.indexedDbOpenRecoveryState.throwIfFailed);
+    await expect(putCloudSettings(delayed)).rejects.toBeInstanceOf(SyncCacheOwnerChangedError);
+    const duringCleanup = buildLinkedCloudSettings(third, workspaceId, await loadCloudSettings());
+    await expect(putCloudSettings(duringCleanup)).rejects.toBeInstanceOf(SyncCacheOwnerChangedError);
+    expect(await loadCloudSettings()).toBeNull();
+    await putCloudSettings(buildLinkingReadyCloudSettings(unrelated, null), {
+      creation: "initialization", requireCurrent: input.requireWorkspaceSyncNotDiscarded,
+    });
+    await expect(putCloudSettings(delayed)).rejects.toBeInstanceOf(SyncCacheOwnerChangedError);
+    await expect(putCloudSettings(duringCleanup)).rejects.toBeInstanceOf(SyncCacheOwnerChangedError);
+    await putCloudSettings(buildLinkedCloudSettings(unrelated, workspaceId, await loadCloudSettings()));
+    expect(await loadCloudSettings()).toMatchObject({ linkedUserId: unrelated.userId, linkedWorkspaceId: workspaceId });
+    await expect(bootstrapHotState(latest)).rejects.toBeInstanceOf(SyncCacheOwnerChangedError);
+    expect(await loadPracticeHistoryCheckpoint({ ...input, userId: unrelated.userId })).toBeUndefined();
+
+    await clearAllLocalBrowserData("confirmed_account_switch", input.indexedDbOpenRecoveryState.throwIfFailed);
+    const reinstalled = { ...delayed, installationId: "replacement-installation", linkedWorkspaceId: "another-workspace" };
+    await putCloudSettings(reinstalled, { creation: "recovery", requireCurrent: input.requireWorkspaceSyncNotDiscarded });
+    await expect(putCloudSettings(delayed)).rejects.toBeInstanceOf(SyncCacheOwnerChangedError);
+    expect(await loadCloudSettings()).toMatchObject({
+      installationId: reinstalled.installationId, linkedWorkspaceId: reinstalled.linkedWorkspaceId,
+    });
+  });
+
+  it("waits for verification and runs the new owner's sync when a retiring tab request is still in flight", async () => {
+    await markDeferralsHydrated();
+    const original = await linkedSession(input.userId, [input.userId]);
+    const merged = await linkedSession("merged", [input.userId, "merged"]);
+    const workspace = { workspaceId, name: "Study", isSelected: true, createdAt };
+    const started = Promise.withResolvers<void>();
+    const delayed = Promise.withResolvers<Response>();
+    const pull = { changes: [], nextHotChangeId: 42, hasMore: false, reviewDeferralsIncluded: true };
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementationOnce(async () => {
+      started.resolve();
+      return delayed.promise;
+    }).mockImplementation(async (url) => {
+      if (String(url).endsWith("/sync/pull")) return createJsonResponse(pull);
+      if (String(url).endsWith("/sync/bootstrap")) return createJsonResponse({
+        mode: "pull", entries: [deferralEntry(hold)], bootstrapHotChangeId: 42,
+        reviewDeferralsIncluded: true, remoteIsEmpty: false, nextCursor: null, hasMore: false,
+      });
+      expect(String(url)).toMatch(/\/review-history\/pull$/);
+      return createJsonResponse({ reviewEvents: [], nextReviewSequenceId: 0, hasMore: false,
+        practiceAnswers: [sourceAnswer], nextPracticeSequenceId: 17, practiceHasMore: false });
+    });
+    let engine: ReturnType<typeof useSyncEngine>;
+    function Harness({ session, verified }: { session: typeof merged; verified: boolean }): null {
+      engine = useSyncEngine({
+        onReviewSaved: vi.fn(), onCardAdditionSyncSettled: vi.fn(),
+        maintenanceSyncFailureMessage: "Sync failed", maintenanceOutcomeUnknownMessage: "Unknown",
+        sessionLoadState: "ready", sessionVerificationState: verified ? "verified" : "unverified", session,
+        activeWorkspace: null, availableWorkspaces: [workspace],
+        setWorkspaceSettings: vi.fn(), setCloudSettings: vi.fn(), setLocalReadVersion: vi.fn(),
+        setSyncAppliedRemoteChangesVersion: vi.fn(), setLocalReviewSchedule: vi.fn(), setIsSyncing: vi.fn(),
+        setErrorMessage: vi.fn(), setTechnicalError: vi.fn(), indexedDbOpenRecoveryState: input.indexedDbOpenRecoveryState,
+        requireSyncCacheOwnerReload: vi.fn(),
+      });
+      return null;
+    }
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const root = createRoot(document.createElement("div"));
+    try {
+      act(() => root.render(createElement(Harness, { session: merged, verified: false })));
+      await act(async () => engine.runSyncForWorkspaceOnStartup(workspace));
+      expect(fetch).not.toHaveBeenCalled();
+      expect(await hasReviewDeferralSnapshot(workspaceId, input)).toBe(true);
+      act(() => root.render(createElement(Harness, { session: original, verified: true })));
+      const old = engine!.runSyncForWorkspaceOnStartup(workspace);
+      await started.promise;
+      resumeVerifiedBrowserSession(merged);
+      act(() => root.render(createElement(Harness, { session: merged, verified: true })));
+      await act(async () => {
+        const fresh = engine.runSyncForWorkspaceOnStartup(workspace);
+        delayed.resolve(createJsonResponse(pull));
+        await Promise.all([old, fresh]);
+      });
+      expect(await readHold(hold.cardId)).toMatchObject(hold);
+      expect(await readAttempts()).toMatchObject([sourceAnswer]);
+    } finally {
+      act(() => root.unmount());
+    }
   });
 
   it("resumes a scoped snapshot behind an upgraded cursor, then applies intervening holds and removals", async () => {
