@@ -1,6 +1,19 @@
 package com.flashcardsopensourceapp.feature.settings
 
+import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingPreferences
+import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingStatus
 import com.flashcardsopensourceapp.feature.settings.theme.ThemeChoice
+
+enum class SettingsSchedulingSection {
+    LATER,
+    PRACTICE,
+    WORKSPACE
+}
+
+data class ReviewTimingUiState(
+    val preferences: ReviewTimingPreferences,
+    val status: ReviewTimingStatus
+)
 
 enum class SettingsFriendInviteAvailability {
     LOADING,

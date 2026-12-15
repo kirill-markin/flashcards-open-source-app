@@ -17,6 +17,8 @@ const val analyticsIdentityPreferencesName: String = "flashcards-analytics-ident
 
 private const val anonymousIdKey: String = "anonymous_id"
 private const val sessionIdKey: String = "session_id"
+private const val reviewTimingGenerationKey = "review_timing_generation"
+private const val pendingDisableQueueClearKey = "pending_disable_queue_clear"
 private const val lastEventAtMillisKey: String = "last_event_at_millis"
 
 /**
@@ -33,6 +35,48 @@ class AnalyticsIdentity(
         analyticsIdentityPreferencesName,
         Context.MODE_PRIVATE
     )
+
+    // A pending preference can outlive the process. Its local marker must never be an analytics id.
+    @Volatile
+    internal var reviewTimingGeneration: String? = null
+        private set
+
+    internal val pendingDisableQueueClear: Long?
+        get() = preferences.getLong(pendingDisableQueueClearKey, 0L).takeIf { it != 0L }
+
+    @Synchronized
+    internal fun setCollectionEnabled(enabled: Boolean): Boolean {
+        if (!enabled) {
+            reviewTimingGeneration = null
+            // A grant can reach disk before the worker gets a turn to delete the old rows.
+            val request = (pendingDisableQueueClear ?: 0L) + 1L
+            return preferences.edit()
+                .remove(reviewTimingGenerationKey)
+                .putLong(pendingDisableQueueClearKey, request)
+                .commit()
+        }
+        if (reviewTimingGeneration == null) {
+            val stored = preferences.getString(reviewTimingGenerationKey, null)
+            reviewTimingGeneration = stored ?: newAnalyticsUuid().also { generation ->
+                preferences.edit(commit = false) { putString(reviewTimingGenerationKey, generation) }
+            }
+        }
+        return true
+    }
+
+    @Synchronized
+    internal fun finishDisableQueueClear(request: Long) {
+        // A second opt-out can arrive while the first delete is suspended.
+        if (pendingDisableQueueClear == request) {
+            check(preferences.edit().remove(pendingDisableQueueClearKey).commit()) {
+                "Could not mark the analytics queue clear as complete."
+            }
+        }
+    }
+
+    // Recheck the shared store on the worker in case another graph rotated the identity.
+    internal fun matchesReviewTimingGeneration(generation: String): Boolean =
+        preferences.getString(reviewTimingGenerationKey, null) == generation
 
     /** One lowercase UUID per install, rotated only on explicit logout. */
     @Synchronized
@@ -92,10 +136,14 @@ class AnalyticsIdentity(
     /** Explicit logout: a new person on this install must not inherit the previous identity. */
     @Synchronized
     fun rotateForLogout() {
+        val nextGeneration = reviewTimingGeneration?.let { newAnalyticsUuid() }
+        reviewTimingGeneration = null
         preferences.edit(commit = true) {
             putString(anonymousIdKey, newAnalyticsUuid())
+            putString(reviewTimingGenerationKey, nextGeneration)
             remove(sessionIdKey)
             remove(lastEventAtMillisKey)
         }
+        reviewTimingGeneration = nextGeneration
     }
 }

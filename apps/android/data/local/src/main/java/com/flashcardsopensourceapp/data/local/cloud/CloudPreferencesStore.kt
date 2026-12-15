@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -138,6 +139,7 @@ class CloudPreferencesStore(
     private val cloudCredentialRecoveryStateJson = MutableStateFlow(loadCloudCredentialRecoveryStateJsonFromPreferences())
     private val firstReviewOnboardingDeliveryGate = Mutex()
     private val reviewTimingWriteGate = Mutex()
+    private val submittingReviewTiming = MutableStateFlow<List<ReviewTimingEdit>>(emptyList())
     private val localOutboxWriteGate = LocalOutboxWriteGate(hasPendingGuestUpgrade = {
         withContext(Dispatchers.IO) {
             loadPendingGuestUpgrade()?.let { it.boundCloudLink == null } == true
@@ -160,6 +162,10 @@ class CloudPreferencesStore(
             }
         }
 
+    private val editingPreferences = combine(
+        accountPreferencesStore.observeAccountPreferences(), submittingReviewTiming
+    ) { _, _ -> preferencesWithSubmittedTiming() }
+
     private val observedAccountPreferences = combine(
         firstCardAdditionStore.observe(),
         cardAdditionEvidence,
@@ -169,7 +175,7 @@ class CloudPreferencesStore(
         val owner = firstCardAdditionOwner(settings, server.apiBaseUrl, onboarding.owner)
         val debt = refreshes.firstOrNull { it.accountKey == "$owner:installation:${settings.installationId}" }
         onboarding.takeIf { it.owner == owner }?.completionWithPendingAdditions(pendingAdditions, debt?.latestAdditionAt)
-    }.combine(accountPreferencesStore.observeAccountPreferences()) { completed, preferences ->
+    }.combine(editingPreferences) { completed, preferences ->
         preferences.copy(firstCardAdditionOnboardingCompleted = completed)
     }.distinctUntilChanged()
 
@@ -692,21 +698,49 @@ class CloudPreferencesStore(
         )
     }
 
-    internal suspend fun saveReviewTiming(edit: ReviewTimingEdit, deliver: suspend (String) -> Unit): AccountPreferences {
-        val staged = reviewTimingWriteGate.withLock {
-            withContext(NonCancellable + Dispatchers.IO) {
-                val changed = synchronized(this@CloudPreferencesStore) {
-                    check(currentAccountDeletionState() == AccountDeletionState.Hidden &&
-                        loadCloudCredentialRecoveryState() == null
-                    ) { "Finish account recovery or deletion before changing review timing." }
-                    accountPreferencesStore.stageReviewTiming(edit.owner, edit.update)
+    // Read the committed snapshot after the queue so a completed write never reveals the old value.
+    internal fun preferencesWithSubmittedTiming(): AccountPreferences {
+        val edits = submittingReviewTiming.value
+        val preferences = accountPreferencesStore.currentAccountPreferences()
+        val status = preferences.reviewTimingStatus ?: return preferences
+        val timing = edits.fold(preferences.reviewTiming) { current, edit ->
+            if (edit.owner == status.owner) current.applying(edit.update) else current
+        }
+        if (timing == preferences.reviewTiming) return preferences
+        return preferences.copy(reviewTiming = timing, reviewTimingStatus = status.copy(rejected = null))
+    }
+
+    internal suspend fun saveReviewTiming(
+        edit: ReviewTimingEdit,
+        currentOrigin: () -> ReviewTimingOrigin?,
+        deliver: suspend (String) -> Unit
+    ): Boolean {
+        val effective = preferencesWithSubmittedTiming()
+        if (effective.reviewTimingStatus?.owner == edit.owner &&
+            edit.update.changesFrom(effective.reviewTiming) == null
+        ) return false
+        // Queue before waiting for a previous commit. Leaving Settings must not cancel a queued edit.
+        submittingReviewTiming.update { it + edit }
+        val staged = try {
+            withContext(NonCancellable) {
+                reviewTimingWriteGate.withLock {
+                    withContext(Dispatchers.IO) {
+                        val changed = synchronized(this@CloudPreferencesStore) {
+                            check(currentAccountDeletionState() == AccountDeletionState.Hidden &&
+                                loadCloudCredentialRecoveryState() == null
+                            ) { "Finish account recovery or deletion before changing review timing." }
+                            accountPreferencesStore.stageReviewTiming(edit, currentOrigin)
+                        }
+                        if (changed && appScope != null) schedulePendingReviewTiming(deliver)
+                        changed
+                    }
                 }
-                if (changed && appScope != null) schedulePendingReviewTiming(deliver)
-                changed
             }
+        } finally {
+            submittingReviewTiming.update { queued -> queued.filterNot { it === edit } }
         }
         if (staged && appScope == null) schedulePendingReviewTiming(deliver)
-        return currentAccountPreferences()
+        return staged
     }
 
     internal suspend fun schedulePendingReviewTiming(deliver: suspend (String) -> Unit) {
@@ -724,9 +758,8 @@ class CloudPreferencesStore(
         return accountPreferencesStore.pendingReviewTiming()
     }
 
-    internal fun finishReviewTiming(sent: CachedReviewTiming, accepted: ReviewTimingPreferences?) {
+    internal fun finishReviewTiming(sent: CachedReviewTiming, accepted: ReviewTimingPreferences?): CachedReviewTiming? =
         accountPreferencesStore.finishReviewTiming(sent, accepted)
-    }
 
     fun saveAccountPreferences(preferences: AccountPreferences) {
         accountPreferencesStore.saveAccountPreferences(preferences, preferences.reviewTiming, pendingAtRead = null)
@@ -751,6 +784,10 @@ class CloudPreferencesStore(
     fun savePushedAccountPreferences(preferences: AccountPreferences) {
         // Analytics can use a separate guest credential.
         accountPreferencesStore.savePushedAccountPreferences(preferences, remoteTiming = null)
+    }
+
+    fun bindProductAnalyticsConsent(setEnabled: (Boolean) -> Boolean) {
+        accountPreferencesStore.bindProductAnalyticsConsent(setEnabled)
     }
 
     fun saveProductAnalyticsEnabledPendingPush(enabled: Boolean) {

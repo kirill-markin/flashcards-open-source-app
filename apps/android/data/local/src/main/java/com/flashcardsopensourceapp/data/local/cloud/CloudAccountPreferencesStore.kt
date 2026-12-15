@@ -5,12 +5,15 @@ import androidx.core.content.edit
 import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferences
 import com.flashcardsopensourceapp.data.local.model.sync.AccountTheme
 import com.flashcardsopensourceapp.data.local.model.sync.ReviewDelay
+import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingEdit
+import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingEditor
 import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingPreferences
 import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingStatus
 import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingUpdate
 import com.flashcardsopensourceapp.data.local.model.sync.defaultAccentColor
 import com.flashcardsopensourceapp.data.local.model.sync.defaultAccountPreferences
 import com.flashcardsopensourceapp.data.local.model.sync.defaultReviewTimingPreferences
+import com.flashcardsopensourceapp.data.local.model.sync.isProductAnalyticsEnabled
 import com.flashcardsopensourceapp.data.local.model.sync.parseAccountTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,7 +33,14 @@ private const val productAnalyticsEnabledIsDeviceAnswerKey: String = "product-an
 private const val productAnalyticsEnabledPushRefusedKey: String = "product-analytics-enabled-push-refused"
 
 @Serializable
-internal data class PendingTimingValue<T>(val revision: String, val value: T)
+internal data class ReviewTimingOrigin(val editor: ReviewTimingEditor, val generation: String)
+
+@Serializable
+internal data class PendingTimingValue<T>(
+    val revision: String,
+    val value: T,
+    val origin: ReviewTimingOrigin? = null
+)
 
 @Serializable
 internal data class CachedReviewTiming(
@@ -47,15 +57,12 @@ internal data class CachedReviewTiming(
 
     val current: ReviewTimingPreferences get() = pending?.let(confirmed::applying) ?: confirmed
 
-    fun stage(update: ReviewTimingUpdate): CachedReviewTiming {
-        val previous = current
-        val enabled = update.reviewLaterEnabled?.takeIf { it != previous.reviewLaterEnabled }
-        val changed = update.delays.filter { (delay, seconds) -> seconds != previous.seconds(delay) }
-        if (enabled == null && changed.isEmpty()) return this
+    fun stage(edit: ReviewTimingEdit, origin: ReviewTimingOrigin?): CachedReviewTiming {
+        val changed = edit.update.changesFrom(current) ?: return this
         val revision = UUID.randomUUID().toString()
         return copy(
-            visibility = enabled?.let { PendingTimingValue(revision, it) } ?: visibility,
-            delays = delays + changed.mapValues { PendingTimingValue(revision, it.value) },
+            visibility = changed.reviewLaterEnabled?.let { PendingTimingValue(revision, it, origin) } ?: visibility,
+            delays = delays + changed.delays.mapValues { PendingTimingValue(revision, it.value, origin) },
             rejected = null
         )
     }
@@ -66,23 +73,24 @@ internal data class CachedReviewTiming(
             visibility = before?.visibility?.takeIf { it.value == remote.reportedReviewLaterEnabled },
             delays = before?.delays.orEmpty().filter { (delay, edit) -> edit.value == remote.delays[delay] }
         )
-        return finish(matched, remote)
+        return finish(matchingRevisions(matched), remote)
     }
 
-    // A value can change away and back while a read or PATCH is in flight.
-    fun finish(sent: CachedReviewTiming, accepted: ReviewTimingPreferences?): CachedReviewTiming {
-        val finishedVisibility = visibility?.takeIf { it == sent.visibility }
-        val finishedDelays = delays.filter { (key, edit) -> edit == sent.delays[key] }
-        val refusal = if (accepted == null && (finishedVisibility != null || finishedDelays.isNotEmpty())) {
-            ReviewTimingUpdate(finishedVisibility?.value, finishedDelays.mapValues { it.value.value })
-        } else null
+    // Opt-out can erase origins during a request without changing the edits it acknowledges.
+    fun matchingRevisions(sent: CachedReviewTiming): CachedReviewTiming = copy(
+        visibility = visibility?.takeIf { it.revision == sent.visibility?.revision },
+        delays = delays.filter { (key, edit) -> edit.revision == sent.delays[key]?.revision }
+    )
+
+    fun finish(matched: CachedReviewTiming, accepted: ReviewTimingPreferences?): CachedReviewTiming {
+        val refusal = if (accepted == null) matched.pending else null
         return copy(
             confirmed = if (accepted == null) confirmed else ReviewTimingPreferences(
                 reportedReviewLaterEnabled = accepted.reportedReviewLaterEnabled ?: confirmed.reportedReviewLaterEnabled,
                 delays = confirmed.delays + accepted.delays
             ),
-            visibility = if (finishedVisibility == null) visibility else null,
-            delays = delays - finishedDelays.keys,
+            visibility = if (matched.visibility == null) visibility else null,
+            delays = delays - matched.delays.keys,
             rejected = refusal ?: rejected
         )
     }
@@ -96,21 +104,42 @@ internal class CloudAccountPreferencesStore(
         Json.decodeFromString<CachedReviewTiming>(it)
     }
     private val accountPreferencesState = MutableStateFlow(loadAccountPreferences())
-    /**
-     * One lock over every product-analytics answer mutation.
-     *
-     * The answer, its device-answer marker and its pending-push marker only mean anything read
-     * together, and they are written from both the main thread — the Settings toggle, deliberately
-     * outside the operation coordinator — and `Dispatchers.IO`, where every account read and the
-     * push itself run. Without it a refresh could read "no device answer", then commit the remote
-     * value over an opt-out that landed in between, leaving the pending marker set so the next push
-     * sent the server the opposite of what the person asked for.
-     *
-     * Held only across `SharedPreferences` commits and state-flow writes, never around suspending
-     * work and never taken inside an `edit { }` lambda, so the main-thread toggle waits at most for
-     * another synchronous commit rather than for network I/O.
-     */
+    // A device answer can race a refresh because the toggle bypasses the cloud operation lock.
     private val productAnalyticsAnswerLock = Any()
+    private var onProductAnalyticsConsentChanged: ((Boolean) -> Boolean)? = null
+    private var queueClearPersisted = true
+
+    fun bindProductAnalyticsConsent(setEnabled: (Boolean) -> Boolean) {
+        synchronized(productAnalyticsAnswerLock) {
+            onProductAnalyticsConsentChanged = setEnabled
+            queueClearPersisted = setEnabled(isProductAnalyticsEnabled(currentAccountPreferences()))
+        }
+    }
+
+    // A StateFlow collector can miss an off/on pair. Revoke before the disk write and grant
+    // only after it, under the same lock that protects timing origins.
+    private fun commitAccountPreferencesLocked(
+        preferences: AccountPreferences,
+        write: SharedPreferences.Editor.() -> Unit
+    ) {
+        val enabled = isProductAnalyticsEnabled(preferences)
+        val changed = enabled != isProductAnalyticsEnabled(currentAccountPreferences())
+        if (changed && (!enabled || !queueClearPersisted)) {
+            queueClearPersisted = onProductAnalyticsConsentChanged?.invoke(false) ?: true
+            check(!enabled || queueClearPersisted) {
+                "Cannot enable analytics until the pending queue clear is saved."
+            }
+        }
+        val saved = metadataPreferences.edit().apply {
+            write()
+            if (!enabled) clearReviewTimingOrigins()
+        }.commit()
+        if (changed && enabled) {
+            check(saved) { "Could not save product analytics consent on this device." }
+            onProductAnalyticsConsentChanged?.invoke(true)
+        }
+        accountPreferencesState.value = preferences
+    }
 
     fun observeAccountPreferences(): StateFlow<AccountPreferences> {
         return accountPreferencesState.asStateFlow()
@@ -133,11 +162,12 @@ internal class CloudAccountPreferencesStore(
         }
     }
 
-    fun stageReviewTiming(owner: String, update: ReviewTimingUpdate): Boolean {
+    fun stageReviewTiming(edit: ReviewTimingEdit, currentOrigin: () -> ReviewTimingOrigin?): Boolean {
         synchronized(productAnalyticsAnswerLock) {
             val saved = reviewTiming
-            check(saved != null && saved.owner == owner) { "Account changed before review timing could be saved." }
-            val staged = saved.stage(update)
+            check(saved != null && saved.owner == edit.owner) { "Account changed before review timing could be saved." }
+            val origin = if (isProductAnalyticsEnabled(currentAccountPreferences())) currentOrigin() else null
+            val staged = saved.stage(edit, origin)
             if (staged == saved) return false
             saveReviewTiming(staged)
             return true
@@ -155,10 +185,26 @@ internal class CloudAccountPreferencesStore(
         }
     }
 
-    fun finishReviewTiming(sent: CachedReviewTiming, accepted: ReviewTimingPreferences?) {
+    fun finishReviewTiming(sent: CachedReviewTiming, accepted: ReviewTimingPreferences?): CachedReviewTiming? {
         synchronized(productAnalyticsAnswerLock) {
-            val current = reviewTiming?.takeIf { it.owner == sent.owner } ?: return
-            saveReviewTiming(current.finish(sent, accepted))
+            val current = reviewTiming?.takeIf { it.owner == sent.owner } ?: return null
+            val matched = current.matchingRevisions(sent)
+            val finished = current.finish(matched, accepted)
+            if (finished == current) return null
+            saveReviewTiming(finished)
+            return if (accepted == null) matched else null
+        }
+    }
+
+    private fun SharedPreferences.Editor.clearReviewTimingOrigins() {
+        val saved = reviewTiming ?: return
+        val cleared = saved.copy(
+            visibility = saved.visibility?.copy(origin = null),
+            delays = saved.delays.mapValues { it.value.copy(origin = null) }
+        )
+        if (saved != cleared) {
+            putString(reviewTimingKey, Json.encodeToString(cleared))
+            reviewTiming = cleared
         }
     }
 
@@ -273,7 +319,7 @@ internal class CloudAccountPreferencesStore(
                 && resolvedProductAnalyticsEnabled == false
                 && preferences.productAnalyticsEnabled == null
                 && metadataPreferences.getBoolean(productAnalyticsEnabledPushRefusedKey, false).not()
-            metadataPreferences.edit(commit = true) {
+            commitAccountPreferencesLocked(resolvedPreferences) {
                 putString(accentColorKey, resolvedPreferences.accentColor)
                 putString(themeKey, resolvedPreferences.theme.wireValue)
                 putBoolean(followSystemAppearanceKey, resolvedPreferences.followSystemAppearance)
@@ -291,7 +337,6 @@ internal class CloudAccountPreferencesStore(
                     putBoolean(productAnalyticsEnabledPendingPushKey, true)
                 }
             }
-            accountPreferencesState.value = resolvedPreferences
         }
     }
 
@@ -304,14 +349,13 @@ internal class CloudAccountPreferencesStore(
         synchronized(productAnalyticsAnswerLock) {
             // The one place an answer becomes this device's own, which is what makes it sticky
             // against every later remote value.
-            metadataPreferences.edit(commit = true) {
+            commitAccountPreferencesLocked(currentAccountPreferences().copy(productAnalyticsEnabled = enabled)) {
                 putBoolean(productAnalyticsEnabledKey, enabled)
                 putBoolean(productAnalyticsEnabledIsDeviceAnswerKey, true)
                 putBoolean(productAnalyticsEnabledPendingPushKey, true)
                 // A fresh answer earns a fresh attempt, whatever the server said about the last one.
                 remove(productAnalyticsEnabledPushRefusedKey)
             }
-            accountPreferencesState.value = currentAccountPreferences().copy(productAnalyticsEnabled = enabled)
         }
     }
 

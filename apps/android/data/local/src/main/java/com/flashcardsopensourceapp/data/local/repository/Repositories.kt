@@ -1,5 +1,6 @@
 package com.flashcardsopensourceapp.data.local.repository
 
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewTimingControl
 import com.flashcardsopensourceapp.data.local.model.sync.AppMetadataSummary
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatCustomInstructions
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatCustomInstructionsScope
@@ -68,6 +69,7 @@ import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferences
 import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferencesUpdate
 import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingEdit
 import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingUpdate
+import com.flashcardsopensourceapp.data.local.model.sync.delay
 import com.flashcardsopensourceapp.data.local.model.cards.DeckDraft
 import com.flashcardsopensourceapp.data.local.model.cards.DeckSummary
 import com.flashcardsopensourceapp.data.local.model.sync.DeviceDiagnosticsSummary
@@ -103,6 +105,7 @@ import com.flashcardsopensourceapp.data.local.model.scheduling.WorkspaceSchedule
 import com.flashcardsopensourceapp.data.local.model.workspace.WorkspaceSummary
 import com.flashcardsopensourceapp.data.local.model.workspace.WorkspaceTagsSummary
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import java.io.File
 import java.time.ZoneId
 
@@ -298,6 +301,17 @@ interface CloudAccountRepository {
     suspend fun updateAccountPreferences(update: AccountPreferencesUpdate): AccountPreferences
     suspend fun updateReviewTimingPreferences(owner: String, update: ReviewTimingUpdate): AccountPreferences =
         updateAccountPreferences(AccountPreferencesUpdate(ReviewTimingEdit(owner, update)))
+    fun reviewTimingAnalyticsGeneration(owner: String): String? = null
+    suspend fun updateReviewTimingPreferences(
+        owner: String,
+        control: AnalyticsReviewTimingControl,
+        seconds: Int,
+        generation: String?
+    ): AccountPreferences = updateReviewTimingPreferences(owner, ReviewTimingUpdate(control.delay, seconds))
+    suspend fun toggleReviewLater(owner: String, generation: String?) {
+        val enabled = observeAccountPreferences().first().reviewTiming.reviewLaterEnabled
+        updateReviewTimingPreferences(owner, ReviewTimingUpdate(enabled = !enabled))
+    }
     suspend fun updateFirstReviewOnboardingCompleted(completed: Boolean)
     suspend fun updateFirstCardAdditionOnboardingCompleted(completed: Boolean)
 

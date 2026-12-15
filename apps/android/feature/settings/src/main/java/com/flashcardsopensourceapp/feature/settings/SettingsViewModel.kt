@@ -1,11 +1,17 @@
 package com.flashcardsopensourceapp.feature.settings
 
 import android.content.Context
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.flashcardsopensourceapp.core.observability.analytics.Analytics
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewAction
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewActionFailureReason
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewTimingControl
 import com.flashcardsopensourceapp.core.ui.TestModeStore
 import com.flashcardsopensourceapp.core.ui.TransientMessageController
 import com.flashcardsopensourceapp.core.ui.VisibleAppScreen
@@ -35,6 +41,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -44,6 +52,7 @@ class SettingsViewModel(
     private val aiChatRepository: AiChatRepository,
     private val autoSyncEventRepository: AutoSyncEventRepository,
     private val messageController: TransientMessageController,
+    private val analytics: Analytics,
     testModeStore: TestModeStore,
     visibleAppScreenRepository: VisibleAppScreenRepository,
     private val strings: SettingsStringResolver
@@ -56,6 +65,13 @@ class SettingsViewModel(
     private var pendingAutoSyncRequestId: String? = null
     private var settingsSignatureAtAutoSyncStart: SettingsVisibleSignature? = null
     private var lastVisibleAutoSyncChangeSignature: SettingsVisibleSignature? = null
+
+    val reviewTimingUiState: StateFlow<ReviewTimingUiState?> = cloudAccountRepository.observeAccountPreferences()
+        .map { preferences ->
+            preferences.reviewTimingStatus?.let { status -> ReviewTimingUiState(preferences.reviewTiming, status) }
+        }
+        .distinctUntilChanged()
+        .stateIn(scope = viewModelScope, started = SharingStarted.Eagerly, initialValue = null)
 
     val uiState: StateFlow<SettingsUiState> = combine(
         workspaceRepository.observeAppMetadata(),
@@ -156,6 +172,46 @@ class SettingsViewModel(
                 throw error
             } catch (error: Exception) {
                 messageController.showMessage(message = strings.get(R.string.settings_account_preferences_refresh_failed))
+            }
+        }
+    }
+
+    fun toggleLater(owner: String) {
+        saveReviewTiming(owner, AnalyticsReviewAction.ToggleLater) { generation ->
+            cloudAccountRepository.toggleReviewLater(owner, generation)
+        }
+    }
+
+    fun submitReviewDuration(owner: String, control: AnalyticsReviewTimingControl, seconds: Int?) {
+        if (seconds == null) {
+            cloudAccountRepository.reviewTimingAnalyticsGeneration(owner)?.let { generation ->
+                analytics.trackReviewTiming(AnalyticsEvent.ReviewTimingInvalid(control), generation)
+            }
+            return
+        }
+        saveReviewTiming(owner, AnalyticsReviewAction.SaveTiming(control)) { generation ->
+            cloudAccountRepository.updateReviewTimingPreferences(owner, control, seconds, generation)
+        }
+    }
+
+    private fun saveReviewTiming(owner: String, action: AnalyticsReviewAction, save: suspend (String?) -> Unit) {
+        val generation = cloudAccountRepository.reviewTimingAnalyticsGeneration(owner)
+        viewModelScope.launch {
+            try {
+                save(generation)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.e("SettingsViewModel", "event=review_timing_save_failed", error)
+                val reason = if (reviewTimingUiState.value?.status?.owner != owner) {
+                    AnalyticsReviewActionFailureReason.CONFLICT
+                } else {
+                    AnalyticsReviewActionFailureReason.STORAGE_ERROR
+                }
+                if (generation != null && generation == cloudAccountRepository.reviewTimingAnalyticsGeneration(owner)) {
+                    analytics.trackReviewTiming(AnalyticsEvent.ReviewActionFailed(action, reason), generation)
+                }
+                messageController.showMessage(message = strings.get(R.string.settings_review_preferences_save_failed))
             }
         }
     }
@@ -381,6 +437,7 @@ fun createSettingsViewModelFactory(
     aiChatRepository: AiChatRepository,
     autoSyncEventRepository: AutoSyncEventRepository,
     messageController: TransientMessageController,
+    analytics: Analytics,
     testModeStore: TestModeStore,
     visibleAppScreenRepository: VisibleAppScreenRepository,
     applicationContext: Context
@@ -393,6 +450,7 @@ fun createSettingsViewModelFactory(
                 aiChatRepository = aiChatRepository,
                 autoSyncEventRepository = autoSyncEventRepository,
                 messageController = messageController,
+                analytics = analytics,
                 testModeStore = testModeStore,
                 visibleAppScreenRepository = visibleAppScreenRepository,
                 strings = createSettingsStringResolver(context = applicationContext)

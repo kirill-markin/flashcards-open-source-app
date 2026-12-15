@@ -1,6 +1,8 @@
 package com.flashcardsopensourceapp.data.local.model.sync
 
 import java.time.Instant
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewTimingControl
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.data.local.model.cards.DeckFilterDefinition
 import com.flashcardsopensourceapp.data.local.model.cards.CardMetadata
 import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
@@ -69,6 +71,26 @@ enum class ReviewDelay(val wireKey: String, val defaultSeconds: Int) {
     PRACTICE_LATER("practiceLaterSeconds", 1500)
 }
 
+val AnalyticsReviewTimingControl.delay: ReviewDelay
+    get() = when (this) {
+        AnalyticsReviewTimingControl.REVIEW_LATER -> ReviewDelay.REVIEW_LATER
+        AnalyticsReviewTimingControl.PRACTICE_AGAIN -> ReviewDelay.PRACTICE_AGAIN
+        AnalyticsReviewTimingControl.PRACTICE_HARD -> ReviewDelay.PRACTICE_HARD
+        AnalyticsReviewTimingControl.PRACTICE_GOOD -> ReviewDelay.PRACTICE_GOOD
+        AnalyticsReviewTimingControl.PRACTICE_EASY -> ReviewDelay.PRACTICE_EASY
+        AnalyticsReviewTimingControl.PRACTICE_LATER_IN_LATER_SETTINGS,
+        AnalyticsReviewTimingControl.PRACTICE_LATER_IN_PRACTICE_SETTINGS -> ReviewDelay.PRACTICE_LATER
+    }
+
+@Serializable
+internal enum class ReviewTimingEditor(val screen: AnalyticsSurface) {
+    LATER(AnalyticsSurface.SETTINGS_LATER),
+    PRACTICE(AnalyticsSurface.SETTINGS_PRACTICE);
+
+    fun control(delay: ReviewDelay): AnalyticsReviewTimingControl =
+        AnalyticsReviewTimingControl.entries.single { it.screen == screen && it.delay == delay }
+}
+
 @Serializable
 data class ReviewTimingPreferences(
     @SerialName("reviewLaterEnabled") internal val reportedReviewLaterEnabled: Boolean?,
@@ -103,6 +125,12 @@ data class ReviewTimingUpdate(
 ) {
     constructor(enabled: Boolean) : this(enabled, emptyMap())
     constructor(delay: ReviewDelay, seconds: Int) : this(null, mapOf(delay to seconds))
+
+    internal fun changesFrom(previous: ReviewTimingPreferences): ReviewTimingUpdate? {
+        val enabled = reviewLaterEnabled?.takeIf { it != previous.reviewLaterEnabled }
+        val changed = delays.filter { (delay, seconds) -> seconds != previous.seconds(delay) }
+        return if (enabled == null && changed.isEmpty()) null else ReviewTimingUpdate(enabled, changed)
+    }
 
     init {
         require(reviewLaterEnabled != null || delays.isNotEmpty()) { "Choose a review timing preference to change." }

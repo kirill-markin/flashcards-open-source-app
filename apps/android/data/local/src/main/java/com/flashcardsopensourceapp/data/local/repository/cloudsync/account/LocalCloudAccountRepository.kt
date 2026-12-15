@@ -6,8 +6,10 @@ import java.io.File
 
 import com.flashcardsopensourceapp.data.local.ai.store.GuestAiSessionStore
 import com.flashcardsopensourceapp.data.local.cloud.AccountPreferencesRead
+import com.flashcardsopensourceapp.data.local.cloud.CachedReviewTiming
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.cloud.FirstCardAdditionAccount
+import com.flashcardsopensourceapp.data.local.cloud.ReviewTimingOrigin
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.initializeBoundGuestCardAdditionGuide
 import java.time.Instant
 import com.flashcardsopensourceapp.data.local.cloud.CloudSocialGuestBinding
@@ -55,8 +57,12 @@ import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferences
 import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferencesUpdate
 import com.flashcardsopensourceapp.data.local.model.sync.CloudAccountSnapshot
 import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingEdit
+import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingEditor
+import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingUpdate
 import com.flashcardsopensourceapp.data.local.model.sync.SavedAppLocale
 import com.flashcardsopensourceapp.data.local.model.sync.applyAccountPreferencesUpdate
+import com.flashcardsopensourceapp.data.local.model.sync.delay
+import com.flashcardsopensourceapp.data.local.model.sync.isProductAnalyticsEnabled
 import com.flashcardsopensourceapp.data.local.model.workspace.WorkspacePackageExportDownloadResponse
 import com.flashcardsopensourceapp.data.local.model.workspace.WorkspacePackageExportFormat
 import com.flashcardsopensourceapp.data.local.model.workspace.WorkspacePackageExportPreview
@@ -77,6 +83,9 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.Clo
 import com.flashcardsopensourceapp.data.local.review.prompts.RemoteReviewPromptConfig
 import com.flashcardsopensourceapp.core.observability.analytics.Analytics
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewAction
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewActionFailureReason
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewTimingControl
 import com.flashcardsopensourceapp.core.observability.analytics.FirstReviewOnboardingSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -262,9 +271,56 @@ class LocalCloudAccountRepository(
         }
     }
 
+    override fun reviewTimingAnalyticsGeneration(owner: String): String? {
+        val generation = analytics.reviewTimingGeneration() ?: return null
+        val preferences = preferencesStore.currentAccountPreferences()
+        return generation.takeIf {
+            preferences.reviewTimingStatus?.owner == owner && isProductAnalyticsEnabled(preferences)
+        }
+    }
+
+    override suspend fun toggleReviewLater(owner: String, generation: String?) {
+        val enabled = !preferencesStore.preferencesWithSubmittedTiming().reviewTiming.reviewLaterEnabled
+        val edit = ReviewTimingEdit(owner, ReviewTimingUpdate(enabled))
+        val origin = generation?.let { ReviewTimingOrigin(ReviewTimingEditor.LATER, it) }
+        if (saveReviewTiming(edit, origin) && origin != null) {
+            reportReviewTiming(owner, origin, AnalyticsEvent.ReviewLaterToggled(enabled))
+        }
+    }
+
+    override suspend fun updateReviewTimingPreferences(
+        owner: String,
+        control: AnalyticsReviewTimingControl,
+        seconds: Int,
+        generation: String?
+    ): AccountPreferences {
+        val edit = ReviewTimingEdit(owner, ReviewTimingUpdate(control.delay, seconds))
+        val origin = generation?.let {
+            ReviewTimingOrigin(ReviewTimingEditor.entries.single { editor -> editor.screen == control.screen }, it)
+        }
+        if (saveReviewTiming(edit, origin) && origin != null) {
+            reportReviewTiming(owner, origin, AnalyticsEvent.ReviewTimingSaved(control, seconds))
+        }
+        return preferencesStore.currentAccountPreferences()
+    }
+
+    private suspend fun saveReviewTiming(edit: ReviewTimingEdit, origin: ReviewTimingOrigin?): Boolean =
+        preferencesStore.saveReviewTiming(
+            edit = edit,
+            currentOrigin = { origin?.takeIf { it.generation == analytics.reviewTimingGeneration() } },
+            deliver = ::deliverReviewTiming
+        )
+
+    private fun reportReviewTiming(owner: String, origin: ReviewTimingOrigin, event: AnalyticsEvent) {
+        if (origin.generation == reviewTimingAnalyticsGeneration(owner)) {
+            analytics.trackReviewTiming(event, origin.generation)
+        }
+    }
+
     override suspend fun updateAccountPreferences(update: AccountPreferencesUpdate): AccountPreferences {
         update.reviewTiming?.let { edit ->
-            return preferencesStore.saveReviewTiming(edit, ::deliverReviewTiming)
+            saveReviewTiming(edit, origin = null)
+            return preferencesStore.currentAccountPreferences()
         }
         val requestedIdentity = preferencesStore.currentCloudSettings()
         return operationCoordinator.runExclusive {
@@ -839,14 +895,31 @@ class LocalCloudAccountRepository(
         } catch (error: CloudRemoteException) {
             val status = error.statusCode
             if (status != null && status in 400..499 && status !in setOf(401, 408, 410, 425, 429)) {
-                preferencesStore.finishReviewTiming(sent, accepted = null)
+                rejectReviewTiming(sent)
             }
             throw error
         } catch (error: CloudContractMismatchException) {
-            preferencesStore.finishReviewTiming(sent, accepted = null)
+            rejectReviewTiming(sent)
             throw error
         }
         preferencesStore.finishReviewTiming(sent, accepted)
+    }
+
+    private fun rejectReviewTiming(sent: CachedReviewTiming) {
+        val refused = preferencesStore.finishReviewTiming(sent, accepted = null) ?: return
+        fun report(origin: ReviewTimingOrigin, action: AnalyticsReviewAction) {
+            reportReviewTiming(
+                owner = refused.owner,
+                origin = origin,
+                event = AnalyticsEvent.ReviewActionFailed(action, AnalyticsReviewActionFailureReason.SERVER_ERROR)
+            )
+        }
+
+        refused.visibility?.origin?.let { report(it, AnalyticsReviewAction.ToggleLater) }
+        for ((delay, pending) in refused.delays) {
+            val origin = pending.origin ?: continue
+            report(origin, AnalyticsReviewAction.SaveTiming(origin.editor.control(delay)))
+        }
     }
 
     private suspend fun resolveAccountContextSessionLocked(): AccountContextSession? {
