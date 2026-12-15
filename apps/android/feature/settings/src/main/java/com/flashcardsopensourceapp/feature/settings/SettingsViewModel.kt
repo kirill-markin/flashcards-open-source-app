@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -67,18 +68,28 @@ class SettingsViewModel(
     private var settingsSignatureAtAutoSyncStart: SettingsVisibleSignature? = null
     private var lastVisibleAutoSyncChangeSignature: SettingsVisibleSignature? = null
 
-    val reviewTimingUiState: StateFlow<ReviewTimingUiState?> = cloudAccountRepository.observeAccountPreferences()
+    private val settingsStateSharing = SharingStarted.WhileSubscribed(
+        stopTimeoutMillis = 5_000L,
+        replayExpirationMillis = 0L
+    )
+    private val sharedAccountPreferences = cloudAccountRepository.observeAccountPreferences().shareIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(replayExpirationMillis = 0L),
+        replay = 1
+    )
+
+    val reviewTimingUiState: StateFlow<ReviewTimingUiState?> = sharedAccountPreferences
         .map { preferences ->
             preferences.reviewTimingStatus?.let { status -> ReviewTimingUiState(preferences.reviewTiming, status) }
         }
         .distinctUntilChanged()
-        .stateIn(scope = viewModelScope, started = SharingStarted.Eagerly, initialValue = null)
+        .stateIn(scope = viewModelScope, started = settingsStateSharing, initialValue = null)
 
     val uiState: StateFlow<SettingsUiState> = combine(
         workspaceRepository.observeAppMetadata(),
         cloudAccountRepository.observeCloudSettings(),
         combine(
-            cloudAccountRepository.observeAccountPreferences(),
+            sharedAccountPreferences,
             cloudAccountRepository.observeEntitlement()
         ) { accountPreferences, entitlement ->
             SettingsAccountPreferences(
