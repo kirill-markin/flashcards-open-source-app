@@ -168,16 +168,14 @@ function validateProgressSeriesDayInvariant(
   progressSeries: ProgressSeries,
   request: ProgressSeriesRequest,
 ): void {
-  const dailyReviewsByDate: ReadonlyMap<string, DailyReviewPoint> = new Map(
-    progressSeries.dailyReviews.map((dailyReview) => [dailyReview.date, dailyReview]),
-  );
   const streakStatesByDate: ReadonlyMap<string, StreakDayState> = new Map(
     progressSeries.streakDays.map((streakDay) => [streakDay.date, streakDay.state]),
   );
 
-  for (const dailyReview of dailyReviewsByDate.values()) {
+  for (const dailyReview of progressSeries.dailyReviews) {
     const streakState = streakStatesByDate.get(dailyReview.date);
-    if (streakState === undefined) {
+    // A user-wide streak day can come from Practice alone or a workspace the user left.
+    if (streakState === undefined || (dailyReview.reviewCount > 0 && streakState !== "reviewed")) {
       throw new Error(
         [
           "Progress series day invariant failed",
@@ -187,30 +185,7 @@ function validateProgressSeriesDayInvariant(
           `to=${request.to}`,
           `date=${dailyReview.date}`,
           `reviewCount=${dailyReview.reviewCount}`,
-          "streakState=missing",
-        ].join("; "),
-      );
-    }
-
-    // Progress is temporarily mixed-scope: daily review bars still reflect the
-    // current legacy review-event scope, while streak days are user-wide. A
-    // user-wide reviewed streak day can therefore have zero reviews in the
-    // daily series until Progress filtering is rebuilt around one shared scope.
-    if (dailyReview.reviewCount === 0 && streakState === "reviewed") {
-      continue;
-    }
-
-    if ((dailyReview.reviewCount > 0) !== (streakState === "reviewed")) {
-      throw new Error(
-        [
-          "Progress series day invariant failed",
-          `userId=${request.userId}`,
-          `timeZone=${request.timeZone}`,
-          `from=${request.from}`,
-          `to=${request.to}`,
-          `date=${dailyReview.date}`,
-          `reviewCount=${dailyReview.reviewCount}`,
-          `streakState=${streakState}`,
+          `streakState=${streakState ?? "missing"}`,
         ].join("; "),
       );
     }
@@ -269,15 +244,11 @@ async function buildUserProgressSeriesInExecutor(
 ): Promise<ProgressSeries> {
   let dailyReviewCounts: ReadonlyMap<string, DailyReviewCounts> = new Map<string, DailyReviewCounts>();
   await applyUserDatabaseScopeInExecutor(executor, { userId: request.userId });
-  // Daily review counts and streak state both use materialized canonical
-  // local review days, with review_events reads still bounded by workspace RLS.
   const workspaceIds = await listUserWorkspaceIdsInExecutor(executor, request.userId);
   await rememberProgressTimeZoneInExecutor(executor, request.userId, request.timeZone);
   let reviewHistoryWatermarks: ReadonlyArray<ProgressReviewHistoryWatermark> = [];
 
   for (const workspaceId of workspaceIds) {
-    // review_events reads are workspace-scoped by RLS, so materialize and
-    // aggregate one workspace at a time after resolving memberships.
     await applyWorkspaceDatabaseScopeInExecutor(executor, {
       userId: request.userId,
       workspaceId,
