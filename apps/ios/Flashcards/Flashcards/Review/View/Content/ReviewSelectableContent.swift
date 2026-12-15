@@ -1,5 +1,4 @@
 import Foundation
-import MarkdownUI
 import SwiftUI
 import UIKit
 
@@ -62,9 +61,10 @@ func makeReviewSelectableContent(
         ))
     }
 
-    func appendMarkdown(_ markdown: MarkdownContent, formulas: [ReviewInlineMathReference]) throws {
-        let source = markdown.renderMarkdown()
-        let value = try AttributedString(markdown: source, options: .init(interpretedSyntax: .full, appliesSourcePositionAttributes: true))
+    func appendMarkdown(_ markdown: ReviewMarkdownContent, formulas: [ReviewInlineMathReference]) throws {
+        let parsed = try markdown.parsed()
+        let source = parsed.source
+        let value = parsed.value
         let hasNativeBreaks = value.runs.contains { run in
             run.presentationIntent?.components.contains(where: { $0.kind == .thematicBreak }) == true
         }

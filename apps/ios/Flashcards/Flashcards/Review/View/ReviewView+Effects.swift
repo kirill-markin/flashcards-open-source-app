@@ -1,5 +1,13 @@
 import SwiftUI
 
+struct ReviewPreparationKey: Hashable {
+    let presentation: ReviewPresentationKey?
+    let scope: ReviewStudyScope?
+    let policy: ReviewRevealPolicy
+    let contentIds: [String]
+    let localReadVersion: Int
+}
+
 extension ReviewView {
     /// Shows at most one prompt: the first in the config `order` that its config settings and fixed
     /// code rules allow; see apps/backend/src/reviewPrompts/reviewPromptConfig.ts.
@@ -30,7 +38,8 @@ extension ReviewView {
     }
 
     private func isSavedReviewPromptOpportunityCurrent(_ opportunity: SavedReviewPromptOpportunity) -> Bool {
-        self.store.savedReviewPromptOpportunity?.id == opportunity.id
+        self.reviewScreen.mode == .review
+            && self.store.savedReviewPromptOpportunity?.id == opportunity.id
             && self.store.workspace?.workspaceId == opportunity.workspaceId
             && self.store.selectedReviewFilter == opportunity.reviewFilter
             && self.canPresentSavedReviewPrompt
@@ -114,19 +123,25 @@ extension ReviewView {
         }
     }
 
-    func submitReview(cardId: String, rating: ReviewRating) {
+    @discardableResult
+    func performReviewAction(_ action: PracticeSession.Action, for key: ReviewPresentationKey) -> Bool {
         do {
-            try store.enqueueReviewSubmission(cardId: cardId, rating: rating)
-            // An enqueued rating ends this presentation, even if the card returns next.
-            self.reviewScreen.endPresentation()
+            guard try self.reviewScreen.perform(action, for: key, in: self.store) else { return false }
             self.screenErrorMessage = ""
+            return true
         } catch {
+            switch action {
+            case .later: trackReviewActionFailure(.deferCard(mode: key.mode), error: error)
+            case .grade where key.mode == .practice: trackReviewActionFailure(.practiceAnswer, error: error)
+            case .grade: break
+            }
             if let inlineErrorMessage = reviewSubmissionInlineErrorMessage(error: error) {
                 self.screenErrorMessage = inlineErrorMessage
             } else {
                 self.screenErrorMessage = ""
                 store.presentTechnicalError(error)
             }
+            return false
         }
     }
 
@@ -154,86 +169,43 @@ extension ReviewView {
         }
     }
 
-    func refreshPreparedRevealStates(reviewQueue: [Card], presentedCard: Card?) async {
-        let now = Date()
-        // The retained presentation can differ from the queue while submissions
-        // and local edits reconcile. Prepare the same card the view renders.
-        let currentCard = presentedCard
-        // The card a rating shows is the visible queue head after this one, so this is the card to prepare;
-        // every queue change re-prepares it. See docs/fsrs-scheduling-logic.md#non-blocking-review
-        let nextCard = nextReviewCard(reviewQueue: reviewQueue)
-        if currentCard != nil || nextCard != nil {
-            await Task.yield()
-        }
-        if Task.isCancelled {
-            return
-        }
-
-        let currentPreparedRevealStatePreparation = currentCard.map { card in
-            makePreparedReviewRevealStatePreparation(
-                card: card,
-                schedulerSettings: store.schedulerSettings,
-                now: now
-            )
-        }
-        let nextPreparedNextRevealStatePreparation = nextCard.map { card in
-            makePreparedReviewRevealStatePreparation(
-                card: card,
-                schedulerSettings: store.schedulerSettings,
-                now: now
-            )
-        }
-        if Task.isCancelled {
-            return
-        }
-
-        self.reviewScreen.preparedRevealState = currentPreparedRevealStatePreparation?.state
-        self.reviewScreen.preparedNextRevealState = nextPreparedNextRevealStatePreparation?.state
-        if let technicalError = currentPreparedRevealStatePreparation?.technicalError {
-            store.presentTechnicalError(technicalError)
-        }
-
-        // Images follow the text so a slow download never delays the next card's text and answer buttons.
-        var currentSides: [ReviewImagePreparationSide] = []
-        var imagePreparationSides: [ReviewImagePreparationSide] = []
-        if let currentCard, let currentState = currentPreparedRevealStatePreparation?.state {
-            let currentBackSide = ReviewImagePreparationSide(cardId: currentCard.cardId, content: currentState.backContent)
-            currentSides = [
-                ReviewImagePreparationSide(cardId: currentCard.cardId, content: currentState.frontContent),
-                currentBackSide
-            ]
-            imagePreparationSides.append(currentBackSide)
-        }
-        if let nextCard, let nextState = nextPreparedNextRevealStatePreparation?.state {
-            imagePreparationSides.append(ReviewImagePreparationSide(cardId: nextCard.cardId, content: nextState.frontContent))
-            imagePreparationSides.append(ReviewImagePreparationSide(cardId: nextCard.cardId, content: nextState.backContent))
-        }
-        self.reviewScreen.preparedImageCache.retainPreparedImages(for: currentSides)
-        self.reviewScreen.preparedImageCache.releaseImagesOutside(sides: currentSides + imagePreparationSides)
-        await self.reviewScreen.preparedImageCache.prepareReviewImages(for: imagePreparationSides, store: store)
+    var reviewPresentationKey: ReviewPresentationKey? {
+        self.reviewScreen.presentationKey(in: self.store)
     }
 
-    /// A card the task has not prepared yet, such as one an edit just changed, builds the same pure state inline
-    /// so it never falls back to the loader and keeps its reveal and scroll state; the task still stores it and
-    /// presents its technical error. See docs/fsrs-scheduling-logic.md#non-blocking-review.
-    func displayedRevealState(card: Card) -> PreparedReviewRevealState {
-        let preparedRevealStateId = makePreparedReviewRevealStateId(
-            card: card,
-            schedulerSettings: store.schedulerSettings
+    var revealPolicy: ReviewRevealPolicy {
+        switch self.reviewScreen.mode {
+        case .practice: .practice(self.store.reviewTiming.practiceDelays)
+        case .review: .review(self.store.schedulerSettings)
+        }
+    }
+
+    var reviewPreparationKey: ReviewPreparationKey {
+        let policy = self.revealPolicy
+        return ReviewPreparationKey(
+            presentation: self.reviewPresentationKey, scope: self.store.reviewStudyScope,
+            policy: policy, contentIds: self.reviewScreen.presentedQueue(in: self.store).prefix(reviewSeedQueueSize).map(policy.stateId),
+            localReadVersion: self.store.localReadVersion
         )
+    }
 
-        if let preparedRevealState = self.reviewScreen.preparedRevealState, preparedRevealState.id == preparedRevealStateId {
-            return preparedRevealState
+    func refreshPreparedRevealStates() {
+        guard !Task.isCancelled else { return }
+        self.reviewScreen.prepareMode(self.reviewScreen.mode, in: self.store)
+        if self.reviewScreen.mode == .review, self.reviewScreen.practiceSession != nil {
+            self.reviewScreen.preparePractice(in: self.store)
         }
-        if let preparedNextRevealState = self.reviewScreen.preparedNextRevealState, preparedNextRevealState.id == preparedRevealStateId {
-            return preparedNextRevealState
-        }
+    }
 
-        return makePreparedReviewRevealStatePreparation(
-            card: card,
-            schedulerSettings: store.schedulerSettings,
-            now: Date()
-        ).state
+    func displayedRevealState(card: Card) -> PreparedReviewRevealState? {
+        let id = self.revealPolicy.stateId(card: card)
+        if let state = self.reviewScreen.preparedWindow.state(id: id, scope: self.store.reviewStudyScope)
+            ?? self.store.preparedReviewHead.first(where: { $0.state.id == id })?.state {
+            return state
+        }
+        guard let visible = self.reviewScreen.visibleReveal, visible.key == self.reviewPresentationKey,
+              visible.key.cardId == card.cardId else { return nil }
+        return visible.state
     }
 }
 

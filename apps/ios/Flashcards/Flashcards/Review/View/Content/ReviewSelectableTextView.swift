@@ -33,7 +33,14 @@ struct ReviewSelectableTextView: UIViewRepresentable {
         view.onAttachmentSizeChange = { self.attachmentLayoutVersion += 1 }
         let font = self.textFont ?? UIFont.preferredFont(forTextStyle: .body)
         let color = self.textColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: context.environment.colorScheme == .dark ? .dark : .light))
-        let identity = "\(self.activeReviewCardId ?? "")-\(self.renderingSide.rawValue)-\(self.sourceText)-\(font.fontName)-\(font.pointSize)-\(font.fontDescriptor.symbolicTraits.rawValue)-\(color.cgColor.components ?? [])-\(self.isSelectable)-\(String(describing: self.lineLimit))-\(context.environment.colorScheme)-\(context.environment.displayScale)"
+        let representation = switch self.content {
+        case .shortPlain: "short"
+        case .paragraphPlain: "paragraph"
+        case .markdown: "markdown"
+        case .managedMarkdown: "managed"
+        case .mathText: "math"
+        }
+        let identity = "\(self.activeReviewCardId ?? "")-\(self.renderingSide.rawValue)-\(representation)-\(self.sourceText)-\(font.fontName)-\(font.pointSize)-\(font.fontDescriptor.symbolicTraits.rawValue)-\(color.cgColor.components ?? [])-\(self.isSelectable)-\(String(describing: self.lineLimit))-\(context.environment.colorScheme)-\(context.environment.displayScale)"
         guard context.coordinator.identity != identity else { return }
         context.coordinator.identity = identity
         context.coordinator.pendingMeasurement = nil

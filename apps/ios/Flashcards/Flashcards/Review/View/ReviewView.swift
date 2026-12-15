@@ -111,25 +111,13 @@ struct ReviewView: View {
     }
 
     private var currentCard: Card? {
-        store.presentedReviewCard
+        self.reviewScreen.presentedCard(in: self.store)
     }
 
-    private var preparedRevealStatesTaskId: String {
-        let presentedStateId = self.currentCard.map {
-            makePreparedReviewRevealStateId(card: $0, schedulerSettings: store.schedulerSettings)
-        } ?? "no-presented-card"
-        let queueStateId = makePreparedReviewRevealStatesTaskId(
-            reviewQueue: store.effectiveReviewQueue,
-            schedulerSettings: store.schedulerSettings
-        )
-        return "\(presentedStateId)|\(queueStateId)"
-    }
-
-    /// A kept card stays on screen while a rebuild loads the queue behind it.
-    /// See docs/fsrs-scheduling-logic.md#non-blocking-review.
     private var shouldShowReviewLoader: Bool {
-        self.currentCard == nil
-            && (self.store.workspace == nil || self.store.isReviewHeadLoading || self.store.isReviewQueueChunkLoading)
+        guard self.currentCard == nil else { return false }
+        if self.reviewScreen.mode == .practice { return self.reviewScreen.practiceSession?.isEmpty != true }
+        return self.store.workspace == nil || self.store.isReviewHeadLoading || self.store.isReviewQueueChunkLoading
     }
 
     private var usesPairedReviewSpacing: Bool {
@@ -176,7 +164,19 @@ struct ReviewView: View {
                 } else if self.shouldShowReviewLoader {
                     reviewLoadingView
                 } else if let currentCard {
-                    activeCardView(card: currentCard, preparedRevealState: self.displayedRevealState(card: currentCard))
+                    if let key = self.reviewPresentationKey, let state = self.displayedRevealState(card: currentCard) {
+                        let isCurrent = state.id == self.revealPolicy.stateId(card: currentCard)
+                        activeCardView(card: isCurrent ? currentCard : state.card, key: key, preparedRevealState: state)
+                            .disabled(!isCurrent)
+                            .onChange(of: state.id, initial: true) {
+                                if key == self.reviewPresentationKey {
+                                    self.reviewScreen.visibleReveal = (key, state)
+                                }
+                            }
+                            .id(key)
+                    } else {
+                        reviewLoadingView
+                    }
                 } else {
                     emptyStateView
                         .onAppear {
@@ -257,12 +257,15 @@ struct ReviewView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
             self.reviewReactionPlayback.receiveMemoryWarning(context: self.reviewReactionContext)
         }
-        .onChange(of: currentCard?.cardId, initial: true) { _, cardId in
-            if self.textSelection?.cardId != cardId {
+        .onChange(of: self.reviewPresentationKey, initial: true) { previous, key in
+            if previous != key || self.textSelection?.cardId != key?.cardId {
                 self.textSelection = nil
             }
             self.reviewSpeechController.stopSpeech()
-            self.reconcileReviewPresentation()
+            self.reviewScreen.reconcileReviewPresentation(in: self.store)
+        }
+        .onChange(of: self.shouldShowReviewLoader) { _, isLoading in
+            if !isLoading { self.reviewScreen.reconcileReviewPresentation(in: self.store) }
         }
         .onDisappear {
             self.textSelection = nil
@@ -271,8 +274,8 @@ struct ReviewView: View {
             self.reviewSpeechController.stopSpeech()
             self.reviewReactionPlayback.disappear(context: self.reviewReactionContext)
         }
-        .task(id: preparedRevealStatesTaskId) {
-            await self.refreshPreparedRevealStates(reviewQueue: store.effectiveReviewQueue, presentedCard: self.currentCard)
+        .task(id: self.reviewPreparationKey) {
+            self.refreshPreparedRevealStates()
         }
         .task(id: store.localReadVersion) {
             await self.reloadReviewMetadata()
@@ -662,32 +665,6 @@ struct ReviewView: View {
         )
     }
 
-    private func reconcileReviewPresentation() {
-        guard let cardId = self.currentCard?.cardId else {
-            // Preserve the unfinished presentation when a reload temporarily removes its card.
-            return
-        }
-        if let previousCardId = self.reviewScreen.lastPresentedReviewCardId, previousCardId != cardId {
-            let isMigratedPresentation: Bool
-            if let sourceWorkspaceId = self.reviewScreen.lastPresentedReviewWorkspaceId,
-               let destinationWorkspaceId = self.store.workspace?.workspaceId,
-               sourceWorkspaceId != destinationWorkspaceId {
-                isMigratedPresentation = forkedCardIdForWorkspace(
-                    sourceWorkspaceId: sourceWorkspaceId,
-                    destinationWorkspaceId: destinationWorkspaceId,
-                    sourceCardId: previousCardId
-                ) == cardId
-            } else {
-                isMigratedPresentation = false
-            }
-            if !isMigratedPresentation {
-                self.reviewScreen.endPresentation()
-            }
-        }
-        self.reviewScreen.lastPresentedReviewCardId = cardId
-        self.reviewScreen.lastPresentedReviewWorkspaceId = self.store.workspace?.workspaceId
-    }
-
     private var reviewFilterMenu: some View {
         let dueLabel = makeReviewDueBadgeLabel(dueCount: store.displayedReviewDueCount)
         let usesNativeBadge: Bool
@@ -795,7 +772,7 @@ struct ReviewView: View {
         return ScrollPosition(idType: ReviewCardScrollTarget.self)
     }
 
-    private func activeCardView(card: Card, preparedRevealState: PreparedReviewRevealState) -> some View {
+    private func activeCardView(card: Card, key: ReviewPresentationKey, preparedRevealState: PreparedReviewRevealState) -> some View {
         ReviewCardScrollView(
             cardId: card.cardId,
             isAnswerVisible: self.reviewScreen.isAnswerVisible,
@@ -807,7 +784,7 @@ struct ReviewView: View {
                 horizontalPadding: reviewCardContentHorizontalPadding
             ) {
                 self.activeCardContentView(
-                    card: card,
+                    card: card, key: key,
                     preparedRevealState: preparedRevealState,
                     measureWidgetAnswerFrame: measureWidgetAnswerFrame
                 )
@@ -823,7 +800,7 @@ struct ReviewView: View {
     }
 
     private func activeCardContentView(
-        card: Card,
+        card: Card, key: ReviewPresentationKey,
         preparedRevealState: PreparedReviewRevealState,
         measureWidgetAnswerFrame: @escaping (ReviewWidgetAnswerFrame?) -> Void
     ) -> some View {
@@ -852,15 +829,16 @@ struct ReviewView: View {
                 sourceText: card.frontText,
                 cardId: card.cardId,
                 onSelectText: {
-                    self.openReviewTextSelection(card: card, side: .front)
+                    self.openReviewTextSelection(card: card, key: key, side: .front)
                 },
                 repetitionCount: card.reps,
                 isSpeechPlaying: self.reviewSpeechController.activeSide == .front,
                 onToggleSpeech: {
-                    self.toggleSpeech(side: .front, sourceText: card.frontText)
+                    self.toggleSpeech(for: key, side: .front, sourceText: card.frontText)
                 },
                 showsSpeechButton: preparedRevealState.frontSpeakableText.isEmpty == false,
                 onEdit: {
+                    guard key == self.reviewPresentationKey else { return }
                     self.beginEditing(card: card)
                 },
                 showsAiButton: false,
@@ -871,8 +849,12 @@ struct ReviewView: View {
                 copyRequest: self.reviewCardSideCopyRequest
             )
             .onAppear {
+                guard key == self.reviewPresentationKey else { return }
+                if self.navigation.selectedTab == .review {
+                    self.reviewScreen.recordVisibleQuestion(key, at: Date(), in: self.store)
+                }
                 FlashcardsObservability.finishReviewNextCardVisibleSpan(
-                    shownCardId: card.cardId,
+                    shownCardId: key.presentationId,
                     hasImages: reviewRenderedContentHasImages(content: preparedRevealState.frontContent)
                 )
             }
@@ -886,20 +868,22 @@ struct ReviewView: View {
                     sourceText: card.backText,
                     cardId: card.cardId,
                     onSelectText: {
-                        self.openReviewTextSelection(card: card, side: .back)
+                        self.openReviewTextSelection(card: card, key: key, side: .back)
                     },
                     repetitionCount: nil,
                     isSpeechPlaying: self.reviewSpeechController.activeSide == .back,
                     onToggleSpeech: {
-                        self.toggleSpeech(side: .back, sourceText: card.backText)
+                        self.toggleSpeech(for: key, side: .back, sourceText: card.backText)
                     },
                     showsSpeechButton: preparedRevealState.backSpeakableText.isEmpty == false,
                     onEdit: {
+                        guard key == self.reviewPresentationKey else { return }
                         self.beginEditing(card: card)
                     },
                     showsAiButton: true,
                     aiButtonAccentColor: self.store.displayedAccountAccentColor(colorScheme: self.colorScheme),
                     onOpenAi: {
+                        guard key == self.reviewPresentationKey else { return }
                         self.navigation.openAICardHandoff(card: makeAIChatCardReference(card: card))
                     },
                     surfaceStyle: .back,
@@ -917,27 +901,27 @@ struct ReviewView: View {
                 }
             }
 
-            if let reviewActionErrorMessage = reviewActionErrorMessage(card: card) {
+            if self.reviewScreen.isAnswerVisible, let reviewActionErrorMessage = preparedRevealState.reviewAnswerOptionsErrorMessage {
                 Text(reviewActionErrorMessage)
                     .foregroundStyle(.red)
             }
 
             if self.reviewScreen.isAnswerVisible, self.dynamicTypeSize.isAccessibilitySize,
                let options = preparedRevealState.reviewAnswerGridOptions {
-                reviewAnswerButtonsGrid(cardId: card.cardId, options: options)
+                reviewAnswerButtonsGrid(key: key, options: options)
             }
         }
         .scrollTargetLayout()
     }
 
     @ViewBuilder
-    private func reviewBottomBar(card: Card, preparedRevealState: PreparedReviewRevealState) -> some View {
+    private func reviewBottomBar(key: ReviewPresentationKey, preparedRevealState: PreparedReviewRevealState) -> some View {
         if self.reviewScreen.isAnswerVisible {
             if let options = preparedRevealState.reviewAnswerGridOptions {
-                reviewAnswerButtonsGrid(cardId: card.cardId, options: options)
+                reviewAnswerButtonsGrid(key: key, options: options)
             }
         } else {
-            showAnswerButton
+            showAnswerButton(for: key)
         }
     }
 
@@ -946,10 +930,12 @@ struct ReviewView: View {
             if self.shouldShowReviewLoader {
                 EmptyView()
             } else if !(self.reviewScreen.isAnswerVisible && self.dynamicTypeSize.isAccessibilitySize),
-                      let currentCard {
+                      let currentCard, let key = self.reviewPresentationKey,
+                      let state = self.displayedRevealState(card: currentCard) {
                 let isPositioningWidgetAnswer = self.reviewScreen.widgetAnswerScrollRequest != nil
                 reviewBottomBarContainer {
-                    reviewBottomBar(card: currentCard, preparedRevealState: self.displayedRevealState(card: currentCard))
+                    reviewBottomBar(key: key, preparedRevealState: state)
+                        .disabled(state.id != self.revealPolicy.stateId(card: currentCard))
                 }
                 .opacity(isPositioningWidgetAnswer ? 0 : 1)
                 .allowsHitTesting(!isPositioningWidgetAnswer)
@@ -1137,8 +1123,8 @@ struct ReviewView: View {
         }
     }
 
-    private func openReviewTextSelection(card: Card, side: ReviewCardSurfaceStyle) {
-        guard self.currentCard?.cardId == card.cardId else { return }
+    private func openReviewTextSelection(card: Card, key: ReviewPresentationKey, side: ReviewCardSurfaceStyle) {
+        guard key == self.reviewPresentationKey else { return }
         guard side == .front || self.reviewScreen.isAnswerVisible else { return }
         let sourceText = side == .front ? card.frontText : card.backText
         self.textSelection = ReviewCardTextSelection(
@@ -1228,18 +1214,21 @@ struct ReviewView: View {
                 openFilter: self.keyboardOpenFilter
             )
         }
-        let revealState = self.displayedRevealState(card: card)
+        guard let key = self.reviewPresentationKey, self.reviewScreen.ownsInput(key, in: self.store),
+              let revealState = self.displayedRevealState(card: card),
+              revealState.id == self.revealPolicy.stateId(card: card) else { return nil }
         if self.reviewScreen.isAnswerVisible == false {
             let revealAnswer: @MainActor () -> Void = {
+                guard key == self.reviewPresentationKey else { return }
                 self.reviewReactionPlayback.dismissActiveReviewReactions(
                     reason: "interaction", context: self.reviewReactionContext
                 )
-                self.reviewScreen.revealAnswer()
+                self.reviewScreen.revealAnswer(for: key, in: self.store)
             }
             let toggleSpeech: (@MainActor () -> Void)? = self.keyboardToggleSpeech(
-                side: .front, sourceText: card.frontText, speakableText: revealState.frontSpeakableText
+                key: key, side: .front, sourceText: card.frontText, speakableText: revealState.frontSpeakableText
             )
-            let copy: @MainActor () -> Void = self.keyboardCopy(side: .front)
+            let copy: @MainActor () -> Void = self.keyboardCopy(key: key, side: .front)
             return ReviewKeyboardActions(
                 revealAnswer: revealAnswer,
                 rate: nil,
@@ -1251,12 +1240,12 @@ struct ReviewView: View {
             )
         }
         let rate: (@MainActor (ReviewRating) -> Void)? = self.keyboardRate(
-            cardId: card.cardId, answerGridOptions: revealState.reviewAnswerGridOptions
+            key: key, answerGridOptions: revealState.reviewAnswerGridOptions
         )
         let toggleSpeech: (@MainActor () -> Void)? = self.keyboardToggleSpeech(
-            side: .back, sourceText: card.backText, speakableText: revealState.backSpeakableText
+            key: key, side: .back, sourceText: card.backText, speakableText: revealState.backSpeakableText
         )
-        let copy: @MainActor () -> Void = self.keyboardCopy(side: .back)
+        let copy: @MainActor () -> Void = self.keyboardCopy(key: key, side: .back)
         return ReviewKeyboardActions(
             revealAnswer: nil,
             rate: rate,
@@ -1279,36 +1268,40 @@ struct ReviewView: View {
 
     /// Nil until the rating buttons are ready, matching the grid they mirror.
     private func keyboardRate(
-        cardId: String,
+        key: ReviewPresentationKey,
         answerGridOptions: ReviewAnswerGridOptions?
     ) -> (@MainActor (ReviewRating) -> Void)? {
         guard answerGridOptions != nil else { return nil }
         return { rating in
+            guard key == self.reviewPresentationKey else { return }
             self.reviewReactionPlayback.dismissActiveReviewReactions(
                 reason: "interaction", context: self.reviewReactionContext
             )
-            self.rateReviewCard(cardId: cardId, rating: rating)
+            self.rateReviewCard(for: key, rating: rating)
         }
     }
 
     /// Nil when the side has nothing to speak, matching the hidden speech button.
     private func keyboardToggleSpeech(
+        key: ReviewPresentationKey,
         side: ReviewSpeechSide,
         sourceText: String,
         speakableText: String
     ) -> (@MainActor () -> Void)? {
         guard speakableText.isEmpty == false else { return nil }
         return {
+            guard key == self.reviewPresentationKey else { return }
             self.reviewReactionPlayback.dismissActiveReviewReactions(
                 reason: "interaction", context: self.reviewReactionContext
             )
-            self.toggleSpeech(side: side, sourceText: sourceText)
+            self.toggleSpeech(for: key, side: side, sourceText: sourceText)
         }
     }
 
     /// The side's own copy button action runs it, so the key gives the same feedback as a click.
-    private func keyboardCopy(side: ReviewCardSurfaceStyle) -> @MainActor () -> Void {
+    private func keyboardCopy(key: ReviewPresentationKey, side: ReviewCardSurfaceStyle) -> @MainActor () -> Void {
         return {
+            guard key == self.reviewPresentationKey else { return }
             self.reviewReactionPlayback.dismissActiveReviewReactions(
                 reason: "interaction", context: self.reviewReactionContext
             )
@@ -1321,25 +1314,26 @@ struct ReviewView: View {
         self.isEditorPresented = false
     }
 
-    private func rateReviewCard(cardId: String, rating: ReviewRating) {
-        guard self.store.isReviewPending(cardId: cardId) == false else { return }
+    private func rateReviewCard(for key: ReviewPresentationKey, rating: ReviewRating) {
+        guard self.reviewScreen.canPerform(.grade(rating), for: key, in: self.store) else { return }
         let isReactionScheduled: Bool = self.reviewReactionPlayback.scheduleReviewReaction(
             rating: rating, context: self.reviewReactionContext
         )
         // Tap-to-next-card time; non-blocking review plans read it as their before/after number.
-        FlashcardsObservability.startReviewNextCardVisibleSpan(ratedCardId: cardId, reactionPlayed: isReactionScheduled)
-        self.submitReview(cardId: cardId, rating: rating)
+        FlashcardsObservability.startReviewNextCardVisibleSpan(ratedCardId: key.presentationId, reactionPlayed: isReactionScheduled)
+        self.performReviewAction(.grade(rating), for: key)
     }
 
-    private var showAnswerButton: some View {
+    private func showAnswerButton(for key: ReviewPresentationKey) -> some View {
         Button {
-            self.reviewScreen.revealAnswer()
+            self.reviewScreen.revealAnswer(for: key, in: self.store)
         } label: {
             Label(String(localized: "Show answer", table: reviewCardsStringsTableName), systemImage: "eye")
                 .frame(maxWidth: .infinity)
                 .frame(minHeight: showAnswerButtonMinHeight)
         }
         .nativeProminentActionButtonStyle()
+        .disabled(!self.reviewScreen.ownsInput(key, in: self.store))
         .accessibilityIdentifier(UITestIdentifier.reviewShowAnswerButton)
         #if targetEnvironment(macCatalyst)
         .catalystReviewShortcutHint(key: String(localized: "Space / Enter", table: reviewCardsStringsTableName))
@@ -1352,42 +1346,42 @@ struct ReviewView: View {
     }
 
     @ViewBuilder
-    private func reviewAnswerButtonsGrid(cardId: String, options: ReviewAnswerGridOptions) -> some View {
+    private func reviewAnswerButtonsGrid(key: ReviewPresentationKey, options: ReviewAnswerGridOptions) -> some View {
         if self.dynamicTypeSize.isAccessibilitySize {
             VStack(spacing: reviewBottomBarButtonSpacing) {
-                reviewAnswerButton(cardId: cardId, option: options.again)
-                reviewAnswerButton(cardId: cardId, option: options.hard)
-                reviewAnswerButton(cardId: cardId, option: options.good)
-                reviewAnswerButton(cardId: cardId, option: options.easy)
+                reviewAnswerButton(key: key, option: options.again)
+                reviewAnswerButton(key: key, option: options.hard)
+                reviewAnswerButton(key: key, option: options.good)
+                reviewAnswerButton(key: key, option: options.easy)
             }
         } else {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: reviewBottomBarButtonSpacing) {
-                    reviewAnswerButton(cardId: cardId, option: options.again)
-                    reviewAnswerButton(cardId: cardId, option: options.hard)
-                    reviewAnswerButton(cardId: cardId, option: options.good)
-                    reviewAnswerButton(cardId: cardId, option: options.easy)
+                    reviewAnswerButton(key: key, option: options.again)
+                    reviewAnswerButton(key: key, option: options.hard)
+                    reviewAnswerButton(key: key, option: options.good)
+                    reviewAnswerButton(key: key, option: options.easy)
                 }
                 .frame(minWidth: 600)
 
                 HStack(alignment: .top, spacing: reviewBottomBarButtonSpacing) {
                     VStack(spacing: reviewBottomBarButtonSpacing) {
-                        reviewAnswerButton(cardId: cardId, option: options.again)
-                        reviewAnswerButton(cardId: cardId, option: options.good)
+                        reviewAnswerButton(key: key, option: options.again)
+                        reviewAnswerButton(key: key, option: options.good)
                     }
 
                     VStack(spacing: reviewBottomBarButtonSpacing) {
-                        reviewAnswerButton(cardId: cardId, option: options.hard)
-                        reviewAnswerButton(cardId: cardId, option: options.easy)
+                        reviewAnswerButton(key: key, option: options.hard)
+                        reviewAnswerButton(key: key, option: options.easy)
                     }
                 }
             }
         }
     }
 
-    private func reviewAnswerButton(cardId: String, option: ReviewAnswerOption) -> some View {
+    private func reviewAnswerButton(key: ReviewPresentationKey, option: ReviewAnswerOption) -> some View {
         Button {
-            self.rateReviewCard(cardId: cardId, rating: option.rating)
+            self.rateReviewCard(for: key, rating: option.rating)
         } label: {
             VStack(alignment: .center, spacing: 4) {
                 HStack(spacing: 8) {
@@ -1408,7 +1402,7 @@ struct ReviewView: View {
             .frame(maxWidth: .infinity, minHeight: reviewAnswerButtonMinHeight, alignment: .center)
         }
         .nativeProminentActionButtonStyle()
-        .disabled(store.isReviewPending(cardId: cardId))
+        .disabled(!self.reviewScreen.canPerform(.grade(option.rating), for: key, in: self.store))
         .accessibilityIdentifier(reviewAnswerButtonIdentifier(rating: option.rating))
         #if targetEnvironment(macCatalyst)
         .catalystReviewShortcutHint(key: String(option.rating.rawValue + 1))
@@ -1418,14 +1412,6 @@ struct ReviewView: View {
         .anchorPreference(key: ReviewOnboardingAnchors.self, value: .bounds) {
             [.rating(option.rating): $0]
         }
-    }
-
-    private func reviewActionErrorMessage(card: Card) -> String? {
-        guard self.reviewScreen.isAnswerVisible else {
-            return nil
-        }
-
-        return self.displayedRevealState(card: card).reviewAnswerOptionsErrorMessage
     }
 
     var isSettledEmptyReview: Bool {
@@ -1562,14 +1548,17 @@ struct ReviewView: View {
         .accessibilityIdentifier(identifier)
     }
 
-    private func toggleSpeech(side: ReviewSpeechSide, sourceText: String) {
+    private func toggleSpeech(for key: ReviewPresentationKey, side: ReviewSpeechSide, sourceText: String) {
+        guard key == self.reviewPresentationKey else { return }
         let fallbackLanguageTag = Locale.autoupdatingCurrent.identifier.replacingOccurrences(of: "_", with: "-")
         let store = self.store
+        let screen = self.reviewScreen
         self.reviewSpeechController.toggleSpeech(
             side: side,
             sourceText: sourceText,
             fallbackLanguageTag: fallbackLanguageTag,
             onError: { errorMessage in
+                guard key == screen.presentationKey(in: store) else { return }
                 store.enqueueTransientBanner(
                     banner: makeReviewSpeechUnavailableBanner(message: errorMessage)
                 )

@@ -66,6 +66,7 @@ extension ReviewQueueRuntime {
         self.state.activeReviewProcessorTask?.cancel()
         self.state.activeReviewProcessorTask = nil
         self.state.pendingReviewRequests = []
+        self.state.pendingReviewTransitions.removeAll()
         self.state.isReviewProcessorRunning = false
         self.state.hasMoreReviewQueueCards = false
     }

@@ -62,6 +62,12 @@ struct PracticeSession: Sendable {
         fileprivate let repeats: [PracticeReturn]
         fileprivate let repeatCards: [String: Card]
         fileprivate let nextRepeat: PracticeReturn?
+
+        // Either elapsed repeats or unseen cards can fill a gap when this page is applied.
+        var preparationCards: [Card] {
+            let ready = self.repeats.compactMap { self.repeatCards[$0.cardId] }
+            return Array((self.head.map(\.card) + ready.prefix(2) + self.unseen).prefix(reviewSeedQueueSize))
+        }
     }
 
     enum PreviewResult: Sendable {
@@ -119,6 +125,7 @@ struct PracticeSession: Sendable {
     private(set) var resolvedReviewQuery: ResolvedReviewQuery
     private(set) var current: Presentation?
     private var reservedNext: Presentation?
+    private(set) var isRevalidating = false
     private var generation = UUID()
     private var turn = 0
     private var refillThreshold = reviewQueueReplenishmentThreshold
@@ -137,7 +144,14 @@ struct PracticeSession: Sendable {
         self.hasMoreUnseen || self.unseen.isEmpty == false || self.timers.count > 0
     }
 
+    var preparationCards: [Card] {
+        let pins = [self.current?.card, self.prepared?.card].compactMap { $0 }
+        let repeats = self.timers.ordered(startingAt: nil).prefix(2).compactMap { self.repeatCards[$0.cardId] }
+        return Array((pins + repeats + self.unseen).prefix(reviewSeedQueueSize))
+    }
+
     var prepared: Presentation? {
+        guard !self.isRevalidating else { return nil }
         // Keep a singleton's prepared ID across refreshes, but only offer it once the scan confirms it.
         if self.hasRemainingCandidates && self.reservedNext?.card.cardId == self.current?.card.cardId {
             return nil
@@ -158,6 +172,7 @@ struct PracticeSession: Sendable {
     /// A content change can add matches before the cursor. Reserve the existing head until revalidated.
     mutating func invalidateCandidates(resolvedReviewQuery: ResolvedReviewQuery) {
         self.generation = UUID()
+        self.isRevalidating = true
         self.resolvedReviewQuery = resolvedReviewQuery
         self.after = nil
         self.hasMoreUnseen = true
@@ -168,7 +183,12 @@ struct PracticeSession: Sendable {
     mutating func apply(page: Page, now: Date) -> Bool {
         guard page.generation == self.generation else { return false }
         self.generation = UUID()
+        self.isRevalidating = false
+        let visible = self.current
         self.current = page.head.first
+        if self.current?.id == visible?.id {
+            self.current?.shownAt = visible?.shownAt
+        }
         self.reservedNext = page.head.dropFirst().first
         self.refillThreshold = min(reviewQueueReplenishmentThreshold, page.limit - 1)
         self.unseen = page.unseen
@@ -182,18 +202,24 @@ struct PracticeSession: Sendable {
         return true
     }
 
-    mutating func advance(presentationId: String, action: Action, delays: Delays, now: Date) -> Tap? {
-        guard let current = self.current, current.id == presentationId, var next = self.prepared else {
-            return nil
+    mutating func recordFirstVisibility(at now: Date) {
+        if self.current?.shownAt == nil {
+            self.current?.shownAt = now
         }
+    }
+
+    mutating func advance(presentationId: String, action: Action, delays: Delays, now: Date) -> Tap? {
+        guard !self.isRevalidating, let current = self.current, current.id == presentationId else { return nil }
+        // A sparse scan can still be looking for the next card. Consume this tap now.
+        var next = self.prepared
         let delaySeconds = delays.seconds(for: action)
         precondition(delaySeconds > 0)
         let returnAt = now.addingTimeInterval(TimeInterval(delaySeconds))
         self.generation = UUID()
         self.turn += 1
-        if next.card.cardId == current.card.cardId {
+        if next?.card.cardId == current.card.cardId {
             // Only one candidate. Its next presentation was prepared before the delay was known.
-            next.returnAt = returnAt
+            next?.returnAt = returnAt
         } else {
             let id = current.card.cardId
             self.timers.insert(PracticeReturn(returnAt: returnAt, turn: self.turn, cardId: id))
@@ -214,9 +240,6 @@ struct PracticeSession: Sendable {
     private mutating func fillHead(now: Date) {
         if self.current == nil {
             self.current = self.takeNext(now: now)
-        }
-        if self.current?.shownAt == nil {
-            self.current?.shownAt = now
         }
         if self.prepared == nil, let next = self.takeNext(now: now) {
             self.reservedNext = next

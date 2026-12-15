@@ -115,6 +115,71 @@ extension LocalDatabase {
         }
     }
 
+    #if !os(watchOS)
+    func submitReviewModeAction(_ request: ReviewModeSubmission) throws {
+        let scope = request.owner.scope
+        try self.withReviewModeTransaction(scope: scope) { store in
+            let configuration = try loadCloudServiceConfiguration()
+            guard configuration.mode == request.owner.configurationMode,
+                  equivalentStoredCloudApiBaseUrls(configuration: configuration).contains(request.owner.apiBaseUrl),
+                  try self.workspaceSettingsStore.loadWorkspace().workspaceId == scope.workspaceId else {
+                throw LocalStoreError.validation("Review account or workspace changed before saving the action")
+            }
+            switch request.action {
+            case .deferReview(let card, let occurredAt, let delaySeconds):
+                guard ReviewTimingPreferences.validSeconds.contains(delaySeconds) else {
+                    throw LocalStoreError.validation("Invalid Review Later delay \(delaySeconds)")
+                }
+                guard card.workspaceId == scope.workspaceId,
+                      try self.loadEligibleReviewCards(
+                        workspaceId: scope.workspaceId, cardIds: [card.cardId],
+                        reviewQueryDefinition: request.query.queryDefinition, now: occurredAt
+                      )[card.cardId] != nil else {
+                    throw LocalStoreError.validation("Card \(card.cardId) is no longer available for Review")
+                }
+                let reviewedAt = try card.fsrsLastReviewedAt.map { value in
+                    guard let millis = parseStrictIsoTimestampEpochMillis(value: value) else {
+                        throw LocalStoreError.validation("Invalid last review time for card \(card.cardId): \(value)")
+                    }
+                    return millis
+                }
+                let tappedAt = epochMillis(date: occurredAt)
+                let deferral = LocalReviewDeferral(
+                    cardId: card.cardId, deferralId: nil,
+                    deferredUntilMillis: tappedAt + Int64(delaySeconds) * 1_000,
+                    clientUpdatedAtMillis: tappedAt, lastModifiedByReplicaId: scope.installationId,
+                    lastOperationId: request.operationId, fsrsLastReviewedAtMillis: reviewedAt,
+                    maintenanceRevision: card.metadata.maintenanceRevision ?? 0, deletedAtMillis: nil
+                )
+                // Eligibility above rules out a live hold. A prior publication (even a
+                // tombstone) can sort after the real tap when the clock was corrected.
+                let inactive = try store.loadReviewDeferral(cardId: card.cardId)
+                guard try store.upsertReviewDeferral(deferral, replacingInactiveOperation: inactive?.lastOperationId) else {
+                    throw LocalStoreError.validation("Review deferral for card \(card.cardId) was superseded")
+                }
+                try self.outboxStore.enqueueReviewDeferralUpsertOperation(scope: scope, deferral: deferral)
+                guard try store.hasMatchingDeferralBasis(cardId: card.cardId) else {
+                    throw LocalStoreError.validation("Review schedule changed for card \(card.cardId)")
+                }
+            case .practice(let attempt):
+                guard try self.cardStore.loadPracticeCards(
+                    workspaceId: scope.workspaceId, reviewQueryDefinition: request.query.queryDefinition,
+                    cardIds: [attempt.cardId]
+                )[attempt.cardId] != nil else {
+                    throw LocalStoreError.validation("Card \(attempt.cardId) is no longer available for Practice")
+                }
+                let answer = LocalPracticeAnswer(attempt: attempt, answeredAtServerMillis: nil, practiceSequenceId: nil)
+                guard try store.upsertPracticeAnswer(answer) == .inserted else {
+                    throw LocalStoreError.validation("Practice attempt \(attempt.attemptId) was already recorded")
+                }
+                try self.outboxStore.enqueuePracticeAnswerAppendOperation(
+                    scope: scope, operationId: request.operationId, attempt: attempt
+                )
+            }
+        }
+    }
+    #endif
+
     // The fork deletes both workspace shells. A deferred FK keeps the local rows in this
     // transaction until the new shell exists and prevents a partial move from committing.
     func stageReviewModesForFork(
@@ -253,6 +318,12 @@ struct ReviewModeStore {
 
     @discardableResult
     func upsertReviewDeferral(_ deferral: LocalReviewDeferral) throws -> Bool {
+        try self.upsertReviewDeferral(deferral, replacingInactiveOperation: nil)
+    }
+
+    fileprivate func upsertReviewDeferral(
+        _ deferral: LocalReviewDeferral, replacingInactiveOperation: String?
+    ) throws -> Bool {
         try self.core.requireReviewModeTransaction()
         let previous = try self.loadReviewDeferral(cardId: deferral.cardId)
         if previous == deferral { return false }
@@ -289,8 +360,9 @@ struct ReviewModeStore {
                 fsrs_last_reviewed_at_millis = excluded.fsrs_last_reviewed_at_millis,
                 maintenance_revision = excluded.maintenance_revision,
                 deleted_at_millis = excluded.deleted_at_millis
-            WHERE (excluded.client_updated_at_millis, excluded.last_modified_by_replica_id, excluded.last_operation_id)
+            WHERE ((excluded.client_updated_at_millis, excluded.last_modified_by_replica_id, excluded.last_operation_id)
                 > (stored.client_updated_at_millis, stored.last_modified_by_replica_id, stored.last_operation_id)
+                OR (stored.last_operation_id = :inactive AND excluded.last_operation_id <> stored.last_operation_id))
                 AND (excluded.client_updated_at_millis <> stored.client_updated_at_millis
                     OR excluded.last_operation_id <> stored.last_operation_id
                     OR (stored.last_modified_by_replica_id <> :installation AND excluded.last_modified_by_replica_id <> :installation))
@@ -301,7 +373,7 @@ struct ReviewModeStore {
                 .text(deferral.lastModifiedByReplicaId), .text(deferral.lastOperationId),
                 deferral.fsrsLastReviewedAtMillis.map(SQLiteValue.integer) ?? .null, .integer(revision),
                 deferral.deletedAtMillis.map(SQLiteValue.integer) ?? .null,
-                .text(self.scope.installationId)
+                replacingInactiveOperation.map(SQLiteValue.text) ?? .null, .text(self.scope.installationId)
             ]
         )
         if applied == 1 {

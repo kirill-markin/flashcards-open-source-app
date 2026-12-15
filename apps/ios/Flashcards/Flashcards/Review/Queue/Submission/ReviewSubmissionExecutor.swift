@@ -1,10 +1,23 @@
 import Foundation
 
-/// Executes review submissions away from ``MainActor`` so UI updates stay instant.
 protocol ReviewSubmissionExecuting: Sendable {
-    /// Persists one review submission and returns the card before and after the write.
     func submitReview(workspaceId: String, submission: ReviewSubmission) async throws -> ReviewSubmissionChange
 }
+
+#if !os(watchOS)
+protocol ReviewModeSubmissionExecuting: ReviewSubmissionExecuting {
+    func submitReviewModeAction(_ request: ReviewModeSubmission) async throws
+}
+
+extension ReviewSubmissionExecutor: ReviewModeSubmissionExecuting {
+    func submitReviewModeAction(_ request: ReviewModeSubmission) async throws {
+        try Task.checkCancellation()
+        try self.outboxMutationGate.beginReviewSubmission()
+        defer { self.outboxMutationGate.finishReviewSubmission() }
+        try self.resolvedDatabase().submitReviewModeAction(request)
+    }
+}
+#endif
 
 struct ReviewSubmissionMutationState: Sendable {
     let revision: Int
@@ -146,7 +159,6 @@ final class ReviewSubmissionOutboxMutationGate: @unchecked Sendable {
     }
 }
 
-/// Default review submission worker backed by the local SQLite database.
 actor ReviewSubmissionExecutor: ReviewSubmissionExecuting {
     private let databaseURL: URL
     private let outboxMutationGate: ReviewSubmissionOutboxMutationGate
@@ -160,15 +172,8 @@ actor ReviewSubmissionExecutor: ReviewSubmissionExecuting {
 
     func submitReview(workspaceId: String, submission: ReviewSubmission) async throws -> ReviewSubmissionChange {
         try self.outboxMutationGate.beginReviewSubmission()
-        do {
-            let database = try self.resolvedDatabase()
-            let change = try database.submitReview(workspaceId: workspaceId, reviewSubmission: submission)
-            self.outboxMutationGate.finishReviewSubmission()
-            return change
-        } catch {
-            self.outboxMutationGate.finishReviewSubmission()
-            throw error
-        }
+        defer { self.outboxMutationGate.finishReviewSubmission() }
+        return try self.resolvedDatabase().submitReview(workspaceId: workspaceId, reviewSubmission: submission)
     }
 
     private func resolvedDatabase() throws -> LocalDatabase {

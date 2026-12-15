@@ -3,12 +3,6 @@ import Observation
 import OSLog
 import UIKit
 
-/*
- Decoded images of the shown card and the prepared next card, so the card a rating shows next
- and a revealed back side render their images on the first frame instead of a placeholder.
- See docs/fsrs-scheduling-logic.md#non-blocking-review
- */
-
 private let reviewPreparedImageLogger: Logger = Logger(
     subsystem: appBundleIdentifier(),
     category: "review_prepared_images"
@@ -88,12 +82,13 @@ final class ReviewPreparedImageCache {
 
     /// Prepares the sides in order; a failed lookup, download, or decode leaves that image to the on-screen loading path.
     func prepareReviewImages(for sides: [ReviewImagePreparationSide], store: FlashcardsStore) async {
+        guard let scope = store.reviewStudyScope else { return }
         for side in sides {
             for reference in reviewManagedMediaReferences(content: side.content) where reference.state == .ready {
-                guard Task.isCancelled == false else {
+                guard !Task.isCancelled, store.reviewStudyScope == scope else {
                     return
                 }
-                await self.prepareReviewImage(cardId: side.cardId, reference: reference, store: store)
+                await self.prepareReviewImage(cardId: side.cardId, reference: reference, scope: scope, store: store)
             }
         }
     }
@@ -101,6 +96,7 @@ final class ReviewPreparedImageCache {
     private func prepareReviewImage(
         cardId: String,
         reference: ReviewManagedMediaReference,
+        scope: ReviewStudyScope,
         store: FlashcardsStore
     ) async {
         guard self.registerPreparedImage(cardId: cardId, mediaAssetId: reference.mediaAssetId) == false else {
@@ -109,7 +105,7 @@ final class ReviewPreparedImageCache {
 
         // The store reports lookup and download failures itself.
         let loadResult = await store.loadReviewManagedMedia(mediaAssetId: reference.mediaAssetId)
-        guard Task.isCancelled == false,
+        guard !Task.isCancelled, store.reviewStudyScope == scope,
               let mediaAsset = loadResult.mediaAsset,
               let mediaURL = loadResult.mediaURL,
               mediaURL.isFileURL,
@@ -119,7 +115,7 @@ final class ReviewPreparedImageCache {
 
         if self.imagesBySha256[mediaAsset.sha256] == nil {
             let image = await decodeReviewManagedFileImage(mediaURL: mediaURL)
-            guard Task.isCancelled == false else {
+            guard !Task.isCancelled, store.reviewStudyScope == scope else {
                 return
             }
             guard let image else {
