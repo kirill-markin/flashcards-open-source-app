@@ -7,6 +7,7 @@ import { AppErrorDialogProvider } from "../../appError/AppErrorContext";
 import { I18nProvider } from "../../i18n";
 import { progressLeaderboardRoute } from "../../routes";
 import type { SessionInfo } from "../../types";
+import { defaultReviewTimingPreferences } from "../../types/account";
 import { FriendInviteScreen } from "./FriendInviteScreen";
 
 const {
@@ -68,6 +69,7 @@ function createSession(): SessionInfo {
     authTransport: "session",
     csrfToken: "csrf-token-1",
     preferences: {
+      ...defaultReviewTimingPreferences,
       accentColor: "#FF6719",
       theme: "dark",
       followSystemAppearance: false,
