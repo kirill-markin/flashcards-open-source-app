@@ -1,4 +1,4 @@
-import type { DatabaseExecutor } from "../database";
+import type { DatabaseExecutor, SqlValue, WorkspaceDatabaseScope } from "../database";
 import { upsertUserActiveReviewDayInExecutor } from "../progress/activeReviewDays/activeReviewDays";
 import { formatDateAsTimeZoneLocalDate } from "../progress/timeZone";
 import { practiceAnswerPayloadSchema, type PracticeAnswerInput } from "./contracts/input";
@@ -15,6 +15,33 @@ type PracticeAppendRow = Readonly<{
   same_answer: boolean | null;
   has_card: boolean;
 }>;
+
+const existingPracticeAnswerSql = `
+  SELECT card_id = $4 AND session_id = $5 AND rating = $6 AND answered_at_client = $7
+         AND time_zone = $8 AND delay_seconds = $9 AND shown_early = $10 AS same_answer
+  FROM content.practice_answers
+  WHERE user_id = $1 AND workspace_id = $2 AND attempt_id = $3`;
+
+function practiceAnswerParameters(
+  { userId, workspaceId }: WorkspaceDatabaseScope,
+  answer: PracticeAnswerInput,
+): ReadonlyArray<SqlValue> {
+  return [
+    userId, workspaceId, answer.attemptId, answer.cardId, answer.sessionId, answer.rating,
+    new Date(answer.answeredAtClient), answer.timeZone, answer.delaySeconds, answer.shownEarly,
+  ];
+}
+
+export async function matchesPracticeAnswerInExecutor(
+  executor: DatabaseExecutor,
+  scope: WorkspaceDatabaseScope,
+  answer: PracticeAnswerInput,
+): Promise<boolean> {
+  const result = await executor.query<{ same_answer: boolean }>(
+    existingPracticeAnswerSql, practiceAnswerParameters(scope, answer),
+  );
+  return result.rows[0]?.same_answer === true;
+}
 
 // Allocate the identity under the push transaction's workspace lock. A later
 // sequence must never become visible while an earlier one can still commit.
@@ -40,12 +67,7 @@ export async function appendPracticeAnswerInExecutor(
 
   // An exact retry is valid even after the card is gone or a different replica resends it.
   const result = await executor.query<PracticeAppendRow>(
-    `WITH existing AS (
-       SELECT card_id = $4 AND session_id = $5 AND rating = $6 AND answered_at_client = $7
-              AND time_zone = $8 AND delay_seconds = $9 AND shown_early = $10 AS same_answer
-       FROM content.practice_answers
-       WHERE user_id = $1 AND workspace_id = $2 AND attempt_id = $3
-     ), scoped_card AS (
+    `WITH existing AS (${existingPracticeAnswerSql}), scoped_card AS (
        SELECT card_id FROM content.cards WHERE workspace_id = $2 AND card_id = $4
      ), inserted AS (
        INSERT INTO content.practice_answers (
@@ -60,10 +82,7 @@ export async function appendPracticeAnswerInExecutor(
      SELECT (SELECT answered_at_server FROM inserted) AS answered_at_server,
             (SELECT same_answer FROM existing) AS same_answer,
             EXISTS (SELECT 1 FROM scoped_card) AS has_card`,
-    [
-      userId, lock.workspaceId, answer.attemptId, answer.cardId, answer.sessionId, answer.rating,
-      answeredAtClient, answer.timeZone, answer.delaySeconds, answer.shownEarly, localDate, replicaId,
-    ],
+    [...practiceAnswerParameters({ userId, workspaceId: lock.workspaceId }, answer), localDate, replicaId],
   );
   const row = result.rows[0];
   if (row.same_answer) {

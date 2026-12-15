@@ -12,13 +12,17 @@ import {
 import { completeCardAdditionOnboardingForSnapshotsInExecutor } from "../../cards/additionOnboarding";
 import { deleteMergedGuestDemoInExecutor } from "../../cards/mutations";
 import { applySyncedReviewAfterResetInExecutor, loadSyncedReviewCardInExecutor } from "../../cards/review/reviews";
-import type { DatabaseExecutor } from "../../database";
+import type { DatabaseExecutor, WorkspaceDatabaseScope } from "../../database";
 import { transactionWithWorkspaceScopeReportingContentWrites } from "../../productAnalytics/serverFacts/contentWrites";
 import { createPostCommitAnalyticsBudget } from "../../productAnalytics/serverFacts/postCommitBudget";
+import { runTransactionWithPostCommitDrain } from "../../productAnalytics/serverFacts/postCommitFactLifecycle";
+import { collectPracticeAnswer, emitCollectedPracticeAnswers } from "../../productAnalytics/serverFacts/practiceAnswers";
 import { runTransactionReportingReviewAnswers } from "../../productAnalytics/serverFacts/reviewAnswers";
 import { upsertDeckSnapshotInExecutor } from "../../decks";
 import { normalizeIsoTimestamp } from "../conflicts/lww";
 import { ensureWorkspaceReplicaInExecutor } from "../identity/replica";
+import { appendPracticeAnswerInExecutor, matchesPracticeAnswerInExecutor } from "../practiceAnswers";
+import { upsertReviewDeferralInExecutor } from "../reviewDeferrals";
 import { lockWorkspaceSyncMetadataForHotChangesInExecutor, type HotChangeWriteLock } from "./changes";
 import { applyWorkspaceSchedulerSettingsSnapshotInExecutor } from "../../scheduling/workspaceSettings";
 import type {
@@ -35,6 +39,7 @@ import {
 } from "../contracts/snapshots";
 import type {
   AppliedOperationRow,
+  SyncEntityType,
   SyncPushOperationResult,
   SyncPushResult,
 } from "../contracts/types";
@@ -54,14 +59,15 @@ async function loadExistingAppliedOperations(
   workspaceId: string,
   replicaId: string,
   operationIds: ReadonlyArray<string>,
-): Promise<Map<string, number | null>> {
+): Promise<Map<string, AppliedOperationRow>> {
   if (operationIds.length === 0) {
     return new Map();
   }
 
   const result = await executor.query<AppliedOperationRow>(
     [
-      "SELECT DISTINCT ON (operation_id) operation_id, resulting_hot_change_id",
+      "SELECT DISTINCT ON (operation_id) operation_id, operation_type, entity_type, entity_id,",
+      "client_updated_at, resulting_hot_change_id",
       "FROM sync.applied_operations_current",
       "WHERE workspace_id = $1 AND replica_id = $2 AND operation_id = ANY($3::text[])",
       "ORDER BY operation_id ASC, applied_at DESC",
@@ -69,7 +75,7 @@ async function loadExistingAppliedOperations(
     [workspaceId, replicaId, [...operationIds]],
   );
 
-  return new Map(result.rows.map((row) => [row.operation_id, toNumber(row.resulting_hot_change_id)]));
+  return new Map(result.rows.map((row) => [row.operation_id, row]));
 }
 
 async function recordAppliedOperation(
@@ -100,6 +106,61 @@ async function recordAppliedOperation(
   );
 }
 
+function rejectOperation(
+  operation: Pick<SyncPushOperation, "operationId" | "entityType" | "entityId">,
+  error: string,
+): SyncPushOperationResult {
+  return {
+    operationId: operation.operationId,
+    entityType: operation.entityType,
+    entityId: operation.entityId,
+    status: "rejected",
+    resultingHotChangeId: null,
+    error,
+  };
+}
+
+function isPrivateOperation(entityType: SyncEntityType): boolean {
+  return entityType === "practice_answer" || entityType === "review_deferral";
+}
+
+async function replayAppliedOperation(
+  executor: DatabaseExecutor,
+  scope: WorkspaceDatabaseScope,
+  operation: SyncPushOperation,
+  receipt: AppliedOperationRow,
+): Promise<SyncPushOperationResult> {
+  if (isPrivateOperation(operation.entityType) || isPrivateOperation(receipt.entity_type)) {
+    if (receipt.operation_type !== operation.action || receipt.entity_type !== operation.entityType
+      || receipt.entity_id !== operation.entityId
+      || new Date(receipt.client_updated_at).getTime() !== Date.parse(operation.clientUpdatedAt)) {
+      return rejectOperation(operation, "operationId is already in use for a different sync operation");
+    }
+    if (operation.entityType === "review_deferral") {
+      if (operation.entityId !== operation.payload.cardId) {
+        return rejectOperation(operation, "review_deferral entityId must match payload.cardId");
+      }
+      if (Date.parse(operation.payload.deferredUntil) <= Date.parse(operation.clientUpdatedAt)) {
+        return rejectOperation(operation, "review_deferral deferredUntil must be after the tap time");
+      }
+    }
+    if (operation.entityType === "practice_answer"
+      && !await matchesPracticeAnswerInExecutor(executor, scope, operation.payload)) {
+      return rejectOperation(operation, "practice_answer receipt does not match the stored answer");
+    }
+  }
+
+  // An ignored Later receipt can refer to another operation's change, even after union removed it.
+  return {
+    operationId: operation.operationId,
+    entityType: operation.entityType,
+    entityId: operation.entityId,
+    status: "duplicate",
+    resultingHotChangeId: toNumber(receipt.resulting_hot_change_id),
+    error: null,
+  };
+}
+
 export async function processOperationInExecutor(
   executor: DatabaseExecutor,
   workspaceId: string,
@@ -107,11 +168,26 @@ export async function processOperationInExecutor(
   operation: SyncPushOperation,
   resolveReviewedBy: CurrentUserPublicProfileResolver,
   batch?: Readonly<{
+    userId: string;
+    receipt: AppliedOperationRow | undefined;
     managedImageRestoreLedger: ManagedImageRestoreLedger;
     hotChangeWriteLock: HotChangeWriteLock;
     onUserCardInserted: (createdAt: string) => void;
   }>,
 ): Promise<SyncPushOperationResult> {
+  if (operation.entityType === "practice_answer") {
+    if (operation.entityId !== operation.payload.attemptId) {
+      return rejectOperation(operation, "practice_answer entityId must match payload.attemptId");
+    }
+    if (normalizeIsoTimestamp(operation.clientUpdatedAt, "clientUpdatedAt")
+      !== normalizeIsoTimestamp(operation.payload.answeredAtClient, "answeredAtClient")) {
+      return rejectOperation(operation, "practice_answer clientUpdatedAt must match payload.answeredAtClient");
+    }
+  }
+  if (batch?.receipt !== undefined) {
+    return replayAppliedOperation(executor, { userId: batch.userId, workspaceId }, operation, batch.receipt);
+  }
+
   let resultingHotChangeId: number | null = null;
   let status: SyncPushOperationResult["status"] = "applied";
 
@@ -239,7 +315,33 @@ export async function processOperationInExecutor(
       resultingHotChangeId: null,
       error: mediaAssetSyncWriteRejectedMessage,
     };
-  } else {
+  } else if (operation.entityType === "review_deferral") {
+    const mutation = await upsertReviewDeferralInExecutor(
+      executor,
+      batch?.hotChangeWriteLock ?? await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, workspaceId),
+      replicaId,
+      operation,
+    );
+    if (mutation.status === "rejected") {
+      return rejectOperation(operation, mutation.error);
+    }
+    status = mutation.status;
+    resultingHotChangeId = mutation.resultingHotChangeId;
+  } else if (operation.entityType === "practice_answer") {
+    if (batch === undefined) {
+      throw new Error("Practice answers require an authenticated sync push batch");
+    }
+    const mutation = await appendPracticeAnswerInExecutor(
+      executor, batch.userId, batch.hotChangeWriteLock, replicaId, operation.payload,
+    );
+    if (mutation.status === "rejected") {
+      return rejectOperation(operation, mutation.error);
+    }
+    status = mutation.status;
+    if (mutation.status === "applied") {
+      collectPracticeAnswer(executor, replicaId, operation.payload, mutation.answeredAtServer);
+    }
+  } else if (operation.entityType === "review_event") {
     if (operation.entityId !== operation.payload.reviewEventId) {
       return {
         operationId: operation.operationId,
@@ -308,6 +410,8 @@ export async function processOperationInExecutor(
         { rating: operation.payload.rating, reviewedAtClient: normalizedReviewedAtClient, replicaId, operationId: operation.operationId },
       );
     }
+  } else {
+    throw new Error(`Unsupported sync push operation: ${JSON.stringify(operation satisfies never)}`);
   }
 
   await recordAppliedOperation(executor, workspaceId, replicaId, operation, resultingHotChangeId);
@@ -324,17 +428,18 @@ export async function processOperationInExecutor(
 
 export async function processSyncPushOperationsInExecutor(
   executor: DatabaseExecutor,
-  workspaceId: string,
+  scope: WorkspaceDatabaseScope,
   replicaId: string,
-  operations: ReadonlyArray<SyncPushOperation>,
+  operations: ReadonlyArray<SyncPushInput["operations"][number]>,
   onUserCardInserted: (createdAt: string) => void,
 ): Promise<ReadonlyArray<SyncPushOperationResult>> {
+  const { workspaceId, userId } = scope;
   const hotChangeWriteLock = await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, workspaceId);
   const existingAppliedOperations = await loadExistingAppliedOperations(
     executor,
     workspaceId,
     replicaId,
-    operations.map((operation) => operation.operationId),
+    operations.flatMap((operation) => "validationError" in operation ? [] : [operation.operationId]),
   );
   // Resolve the syncing user's public profile at most once for the whole push batch;
   // the resolver stays lazy, so a push with no applied review event never creates one.
@@ -346,29 +451,29 @@ export async function processSyncPushOperationsInExecutor(
   const results: Array<SyncPushOperationResult> = [];
 
   for (const operation of operations) {
-    const existingResultingHotChangeId = existingAppliedOperations.get(operation.operationId);
-    if (existingAppliedOperations.has(operation.operationId)) {
-      results.push({
-        operationId: operation.operationId,
-        entityType: operation.entityType,
-        entityId: operation.entityId,
-        status: "duplicate",
-        resultingHotChangeId: existingResultingHotChangeId ?? null,
-        error: null,
-      });
+    if ("validationError" in operation) {
+      results.push(rejectOperation(operation, operation.validationError));
       continue;
     }
 
+    const receipt = existingAppliedOperations.get(operation.operationId);
     const result = await processOperationInExecutor(
       executor,
       workspaceId,
       replicaId,
       operation,
       resolveReviewedBy,
-      { managedImageRestoreLedger, hotChangeWriteLock, onUserCardInserted },
+      { userId, receipt, managedImageRestoreLedger, hotChangeWriteLock, onUserCardInserted },
     );
-    if (result.status === "applied" || result.status === "ignored") {
-      existingAppliedOperations.set(result.operationId, result.resultingHotChangeId);
+    if (receipt === undefined && result.status !== "rejected") {
+      existingAppliedOperations.set(result.operationId, {
+        operation_id: operation.operationId,
+        operation_type: operation.action,
+        entity_type: operation.entityType,
+        entity_id: operation.entityId,
+        client_updated_at: operation.clientUpdatedAt,
+        resulting_hot_change_id: result.resultingHotChangeId,
+      });
     }
     results.push(result);
   }
@@ -381,20 +486,15 @@ export async function processSyncPush(
   userId: string,
   input: SyncPushInput,
 ): Promise<SyncPushResult> {
-  // The whole push batch is one transaction, so the review_answered rows its review events collect
-  // are emitted together once it has committed, and a batch that fails partway emits nothing.
-  //
-  // A push reports two producers in sequence - the content writes drain inside the wrapper, then
-  // the review answers drain - so both draw on one post-commit analytics budget created here.
-  // Separate budgets would sum, which is the whole reason this one is threaded rather than defaulted.
+  const scope = { userId, workspaceId };
+  // All three producers share one post-commit deadline. Preserve priority for existing facts.
   const analyticsBudget = createPostCommitAnalyticsBudget();
-  const operationResults = await runTransactionReportingReviewAnswers<ReadonlyArray<SyncPushOperationResult>>(
-    analyticsBudget,
-    null,
-    (runInTransaction) => transactionWithWorkspaceScopeReportingContentWrites(
-      { userId, workspaceId },
-      runInTransaction,
+  const operationResults = await runTransactionWithPostCommitDrain<ReadonlyArray<SyncPushOperationResult>>(
+    (runInTransaction) => runTransactionReportingReviewAnswers(
       analyticsBudget,
+      null,
+      (body) => transactionWithWorkspaceScopeReportingContentWrites(scope, body, analyticsBudget),
+      runInTransaction,
     ),
     async (executor) => {
       const replicaId = await ensureWorkspaceReplicaInExecutor(executor, {
@@ -411,12 +511,13 @@ export async function processSyncPush(
 
       const createdAts: Array<string> = [];
       const results = await processSyncPushOperationsInExecutor(
-        executor, workspaceId, replicaId, input.operations,
+        executor, scope, replicaId, input.operations,
         (createdAt) => { createdAts.push(createdAt); },
       );
       await completeCardAdditionOnboardingForSnapshotsInExecutor(executor, createdAts);
       return results;
     },
+    ({ executor }) => emitCollectedPracticeAnswers(executor, scope, analyticsBudget),
   );
 
   return {

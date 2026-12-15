@@ -5,12 +5,12 @@ import type {
 import type { Deck } from "../../decks";
 import type { MediaAsset } from "../../mediaAssets/types";
 import type { WorkspaceSchedulerSettings } from "../../scheduling/workspaceSettings";
-import type { PracticeAnswerInput, ReviewDeferralPayload } from "./input";
+import type { PracticeAnswerInput, ReviewDeferralPayload, SyncPushOperation } from "./input";
 import type { LegacyEffortLevel } from "./legacyEffort";
 
 export type TimestampValue = Date | string;
 
-export type SyncEntityType = "card" | "deck" | "workspace_scheduler_settings" | "review_event" | "media_asset";
+export type SyncEntityType = SyncPushOperation["entityType"];
 export type HotSyncEntityType = "card" | "deck" | "workspace_scheduler_settings" | "media_asset" | "review_deferral";
 export type SyncAction = "upsert" | "append" | "delete_guest_demo";
 
@@ -29,6 +29,10 @@ export type WorkspaceSchedulerSettingsRow = Readonly<{
 
 export type AppliedOperationRow = Readonly<{
   operation_id: string;
+  operation_type: SyncAction;
+  entity_type: SyncEntityType;
+  entity_id: string;
+  client_updated_at: TimestampValue;
   resulting_hot_change_id: string | number | null;
 }>;
 

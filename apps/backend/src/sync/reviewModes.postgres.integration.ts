@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { submitReview } from "../cards";
 import {
   queryWithUserScope,
   queryWithWorkspaceScope,
@@ -8,18 +9,28 @@ import {
   transactionWithWorkspaceScope,
   type WorkspaceDatabaseScope,
 } from "../database";
+import { transactionWithWorkspaceScopeReportingContentWrites } from "../productAnalytics/serverFacts/contentWrites";
+import { createPostCommitAnalyticsBudget } from "../productAnalytics/serverFacts/postCommitBudget";
+import { emitCollectedPracticeAnswers } from "../productAnalytics/serverFacts/practiceAnswers";
 import { loadUserActiveReviewLocalDatesInExecutor } from "../progress/activeReviewDays/activeReviewDays";
-import { withPostgresIntegrationFixture } from "../testSupport/postgresIntegration";
+import { withPostgresIntegrationFixture, type PostgresIntegrationFixture } from "../testSupport/postgresIntegration";
+import { createWorkspaceForUser, resetWorkspaceProgressConfirmationText, resetWorkspaceProgressForUser } from "../workspaces";
 import {
+  parseSyncPullInput,
+  parseSyncPushInput,
   parseSyncReviewHistoryImportInput,
   parseSyncReviewHistoryPullInput,
   type PracticeAnswerInput,
+  type SyncPushInput,
+  type SyncPushOperation,
   type SyncReviewHistoryPullInput,
 } from "./contracts/input";
-import type { SyncReviewHistoryPullResult } from "./contracts/types";
-import { ensureSystemWorkspaceReplica } from "./identity/replica";
+import type { SyncPushOperationResult, SyncReviewHistoryPullResult } from "./contracts/types";
+import { ensureSystemWorkspaceReplica, ensureWorkspaceReplicaInExecutor } from "./identity/replica";
 import { appendPracticeAnswerInExecutor, type PracticeAnswerAppendResult } from "./practiceAnswers";
 import { lockWorkspaceSyncMetadataForHotChangesInExecutor } from "./replication/changes";
+import { processSyncPull } from "./replication/hotPull";
+import { processSyncPush, processSyncPushOperationsInExecutor } from "./replication/push";
 import { processSyncReviewHistoryImport, processSyncReviewHistoryPull } from "./replication/reviewHistory";
 
 const insertDeferral = `
@@ -437,5 +448,380 @@ test("practice allocation is serialized until commit and a rollback leaves neith
     assert.equal((await appendPractice(owner, second)).status, "applied");
     const next = await pullHistory(owner, { ...start, afterPracticeSequenceId: committed.nextPracticeSequenceId });
     assert.deepEqual(next.practiceAnswers?.map((row) => row.attemptId), [second.attemptId]);
+  });
+});
+
+// Analytics stores UUID actors. Keep the fixture's original workspace for cross-scope references.
+async function withPushWorkspace(
+  run: (scope: WorkspaceDatabaseScope, other: PostgresIntegrationFixture) => Promise<void>,
+): Promise<void> {
+  await withPostgresIntegrationFixture(async (other) => {
+    const userId = randomUUID();
+    const { workspaceId } = await createWorkspaceForUser(userId, "Offline review");
+    try {
+      await run({ userId, workspaceId }, other);
+    } finally {
+      await other.ownerPool.query("DELETE FROM analytics.product_events WHERE workspace_id = $1", [workspaceId]);
+      await other.ownerPool.query("DELETE FROM org.workspaces WHERE workspace_id = $1", [workspaceId]);
+      await other.ownerPool.query("DELETE FROM sync.installations WHERE user_id IN ($1, $2)", [userId, other.userId]);
+      await other.ownerPool.query("DELETE FROM org.user_settings WHERE user_id = $1", [userId]);
+    }
+  });
+}
+
+async function push(
+  scope: WorkspaceDatabaseScope,
+  device: Omit<SyncPushInput, "operations">,
+  operations: ReadonlyArray<SyncPushOperation>,
+): Promise<ReadonlyArray<SyncPushOperationResult>> {
+  const input = parseSyncPushInput({ ...device, operations });
+  const result = await processSyncPush(scope.workspaceId, scope.userId, input);
+  assert.deepEqual(Object.keys(result), ["operations"]);
+  return result.operations;
+}
+
+function cardOperation(cardId: string, createdAt: string) {
+  return {
+    operationId: randomUUID(), entityType: "card", action: "upsert", entityId: cardId, clientUpdatedAt: createdAt,
+    payload: {
+      cardId, createdAt, frontText: "Question", backText: "Answer", tags: [], deletedAt: null, dueAt: null,
+      reps: 0, lapses: 0, fsrsCardState: "new", fsrsStepIndex: null, fsrsStability: null, fsrsDifficulty: null,
+      fsrsLastReviewedAt: null, fsrsScheduledDays: null,
+    },
+  } satisfies SyncPushOperation;
+}
+
+function deferralOperation(cardId: string, clientUpdatedAt: string) {
+  return {
+    operationId: randomUUID(), entityType: "review_deferral", action: "upsert", entityId: cardId, clientUpdatedAt,
+    payload: {
+      cardId, fsrsLastReviewedAt: null, maintenanceRevision: 0,
+      deferredUntil: new Date(Date.parse(clientUpdatedAt) + 7_200_000).toISOString(),
+    },
+  } satisfies SyncPushOperation;
+}
+
+function practiceOperation(answer: PracticeAnswerInput, operationId: string) {
+  return {
+    operationId, entityType: "practice_answer", action: "append", entityId: answer.attemptId,
+    clientUpdatedAt: answer.answeredAtClient, payload: answer,
+  } satisfies SyncPushOperation;
+}
+
+function receipt(
+  { operationId, entityType, entityId }: SyncPushOperation,
+  status: SyncPushOperationResult["status"],
+  resultingHotChangeId: number | null,
+  error: string | null,
+): SyncPushOperationResult {
+  return { operationId, entityType, entityId, status, resultingHotChangeId, error };
+}
+
+test("mixed offline push records each operation, credits one attempt and emits only the two accepted answer facts", async () => {
+  await withPushWorkspace(async (scope, { ownerPool }) => {
+    const { userId, workspaceId } = scope;
+    const device = { installationId: randomUUID(), platform: "android", osName: "android", deviceType: "phone" } as const;
+    const at = new Date(Math.floor(Date.now() / 1000) * 1000 - 3_600_000).toISOString();
+    const card = cardOperation(randomUUID(), at);
+    const answer = { ...practiceAttempt(card.entityId, at), rating: 2, delaySeconds: 900, shownEarly: true } as const;
+    const first = { ...practiceOperation(answer, randomUUID()), clientUpdatedAt: at.replace(".000Z", "Z") };
+    const again = practiceOperation(answer, answer.attemptId);
+    const conflict = practiceOperation({ ...answer, rating: 1 }, randomUUID());
+    const mismatched = { ...again, operationId: randomUUID(), entityId: randomUUID() };
+    const wrongTime = { ...again, operationId: randomUUID(), clientUpdatedAt: new Date(Date.parse(at) + 1).toISOString() };
+    const reviewEventId = randomUUID();
+    const review = {
+      operationId: randomUUID(), entityType: "review_event", action: "append", entityId: reviewEventId, clientUpdatedAt: at,
+      payload: {
+        reviewEventId, clientEventId: randomUUID(), cardId: card.entityId,
+        rating: 3, reviewedAtClient: at, reviewedTimeZone: answer.timeZone,
+      },
+    } satisfies SyncPushOperation;
+    const badZone = practiceOperation({ ...answer, timeZone: "+01:00" }, first.operationId);
+    const canonicalRetry = practiceOperation({
+      ...answer, timeZone: "europe/paris", answeredAtClient: first.clientUpdatedAt,
+    }, first.operationId);
+    const changed = { ...conflict, operationId: first.operationId };
+    const otherAttempt = practiceOperation(practiceAttempt(card.entityId, at), first.operationId);
+    const legacyCollision = { ...card, operationId: first.operationId };
+    const privateCollision = { ...first, operationId: card.operationId };
+    const retries = [badZone, changed, otherAttempt, legacyCollision, privateCollision, canonicalRetry];
+    const collision = "operationId is already in use for a different sync operation";
+    const retryResults = [
+      receipt(badZone, "rejected", null, "practice_answer payload.timeZone: timeZone must be a valid IANA timezone"),
+      receipt(changed, "rejected", null, "practice_answer receipt does not match the stored answer"),
+      receipt(otherAttempt, "rejected", null, collision),
+      receipt(legacyCollision, "rejected", null, collision),
+      receipt(privateCollision, "rejected", null, collision),
+      receipt(canonicalRetry, "duplicate", null, null),
+    ];
+    const operations = [card, mismatched, wrongTime, first, ...retries, again, again, conflict, review];
+    const results = await push(scope, device, operations);
+    const cardChange = results[0].resultingHotChangeId;
+    assert.ok(cardChange !== null && cardChange > 0);
+    assert.deepEqual(results, [
+      receipt(card, "applied", cardChange, null),
+      receipt(mismatched, "rejected", null, "practice_answer entityId must match payload.attemptId"),
+      receipt(wrongTime, "rejected", null, "practice_answer clientUpdatedAt must match payload.answeredAtClient"),
+      receipt(first, "applied", null, null),
+      ...retryResults,
+      receipt(again, "duplicate", null, null),
+      receipt(again, "duplicate", null, null),
+      receipt(conflict, "rejected", null, "practice_answer attemptId is already in use for a different answer"),
+      receipt(review, "applied", null, null),
+    ]);
+    assert.deepEqual(await push(scope, device, [...retries, first, again, review]), [
+      ...retryResults,
+      receipt(first, "duplicate", null, null), receipt(again, "duplicate", null, null), receipt(review, "duplicate", null, null),
+    ]);
+    const web = { installationId: randomUUID(), platform: "web" } as const;
+    assert.deepEqual(await push(scope, web, [again]), [receipt(again, "duplicate", null, null)]);
+    const ledger = await ownerPool.query(
+      `SELECT operation_id, entity_id, resulting_hot_change_id FROM sync.applied_operations_current
+       WHERE workspace_id = $1 AND entity_type = 'practice_answer' ORDER BY operation_id`, [workspaceId],
+    );
+    assert.deepEqual(ledger.rows, [first.operationId, again.operationId, again.operationId].sort().map((operation_id) =>
+      ({ operation_id, entity_id: answer.attemptId, resulting_hot_change_id: null })));
+    assert.deepEqual((await queryWithUserScope(scope,
+      "SELECT review_count, practice_count FROM progress.user_active_review_days WHERE reviewed_by_user_id = $1",
+      [userId])).rows, [{ review_count: 1, practice_count: 1 }]);
+    assert.deepEqual((await ownerPool.query(
+      "SELECT review_event_id FROM community.public_review_activity_facts WHERE reviewed_by_user_id = $1", [userId],
+    )).rows, [{ review_event_id: reviewEventId }]);
+    const history = await pullHistory(scope, {
+      installationId: randomUUID(), afterReviewSequenceId: 0, afterPracticeSequenceId: 0, limit: 10,
+    });
+    assert.deepEqual(history.practiceAnswers?.map((row) => row.attemptId), [answer.attemptId]);
+    const facts = await ownerPool.query(
+      `SELECT event_name, event_properties, platform, os_name, device_type, origin, trust_level, user_id,
+              subject_user_id, session_id, occurred_at, server_received_at,
+              event_id = analytics.derive_server_event_id('practice_answered', ARRAY[$2::text]) AS by_attempt
+       FROM analytics.product_events WHERE workspace_id = $1 AND event_name IN ('practice_answered', 'review_answered')
+       ORDER BY event_name`, [workspaceId, answer.attemptId],
+    );
+    assert.deepEqual(facts.rows.map((row) => row.event_name), ["practice_answered", "review_answered"]);
+    assert.deepEqual(facts.rows[0], {
+      event_name: "practice_answered", event_properties: { rating: "good", delay_seconds: 900, shown_early: true },
+      platform: "android", os_name: "android", device_type: "phone", origin: "server", trust_level: "server_derived",
+      user_id: userId, subject_user_id: userId, session_id: null, occurred_at: new Date(at),
+      server_received_at: new Date(history.practiceAnswers![0].answeredAtServer), by_attempt: true,
+    });
+    assert.deepEqual(facts.rows[1].event_properties, { rating: "easy", source: "app" });
+  });
+});
+
+test("a lost Later response replays the original receipt even when the winner and its hot change are gone", async () => {
+  await withPushWorkspace(async (scope, { ownerPool }) => {
+    const { userId, workspaceId } = scope;
+    const client = { installationId: randomUUID(), platform: "ios" } as const;
+    const card = cardOperation(randomUUID(), "2026-03-01T10:00:00Z");
+    const winner = deferralOperation(card.entityId, "2099-01-01T10:02:00Z");
+    const older = deferralOperation(card.entityId, "2099-01-01T10:01:00Z");
+    const mismatch = { ...older, entityId: randomUUID(), operationId: randomUUID() };
+    const expired = { ...older, operationId: randomUUID(), payload: { ...older.payload, deferredUntil: older.clientUpdatedAt } };
+    const malformed = { ...winner, payload: { ...winner.payload, deferredUntil: "invalid" } };
+    const results = await push(scope, client, [card, mismatch, expired, malformed, winner, older, older]);
+    const changeId = results[4].resultingHotChangeId;
+    assert.ok(changeId !== null && changeId > 0);
+    assert.deepEqual(results.slice(1), [
+      receipt(mismatch, "rejected", null, "review_deferral entityId must match payload.cardId"),
+      receipt(expired, "rejected", null, "review_deferral deferredUntil must be after the tap time"),
+      receipt(malformed, "rejected", null, "review_deferral payload.deferredUntil: Invalid ISO datetime"),
+      receipt(winner, "applied", changeId, null),
+      receipt(older, "ignored", changeId, null),
+      receipt(older, "duplicate", changeId, null),
+    ]);
+    const lostReply = [receipt(winner, "duplicate", changeId, null), receipt(older, "duplicate", changeId, null)];
+    assert.deepEqual(await push(scope, client, [winner, older]), lostReply);
+    const current = async () => (await queryWithWorkspaceScope(scope,
+      "SELECT last_operation_id FROM content.review_deferrals WHERE card_id = $1 AND deleted_at IS NULL",
+      [card.entityId])).rows;
+    assert.deepEqual(await current(), [{ last_operation_id: winner.operationId }]);
+
+    // Account union can retain a different winner and remove the source's change while retaining its receipts.
+    const newer = deferralOperation(card.entityId, "2099-01-01T10:03:00Z");
+    const [replacement] = await push(scope, { ...client, installationId: randomUUID() }, [newer]);
+    assert.equal(replacement.status, "applied");
+    assert.notEqual(replacement.resultingHotChangeId, changeId);
+    assert.equal((await ownerPool.query(
+      "DELETE FROM sync.hot_changes WHERE workspace_id = $1 AND entity_type = 'review_deferral' AND change_id = $2",
+      [workspaceId, changeId],
+    )).rowCount, 1);
+    assert.deepEqual(await push(scope, client, [winner, older]), lostReply);
+    assert.deepEqual(await current(), [{ last_operation_id: newer.operationId }]);
+    assert.deepEqual((await ownerPool.query(
+      `SELECT (SELECT count(*)::int FROM sync.applied_operations_current
+                WHERE workspace_id = $1 AND entity_type = 'review_deferral') AS receipts,
+              (SELECT count(*)::int FROM progress.user_active_review_days WHERE reviewed_by_user_id = $2) AS days,
+              (SELECT count(*)::int FROM community.public_review_activity_facts WHERE reviewed_by_user_id = $2) AS facts,
+              (SELECT count(*)::int FROM analytics.product_events
+                WHERE workspace_id = $1 AND event_name IN ('practice_answered', 'review_answered')) AS answers`,
+      [workspaceId, userId],
+    )).rows, [{ receipts: 3, days: 0, facts: 0, answers: 0 }]);
+  });
+});
+
+test("a fast-clock Later tapped before a grade and reset is terminally rejected without blocking practice", async () => {
+  await withPushWorkspace(async (scope, { ownerPool }) => {
+    const { userId, workspaceId } = scope;
+    const client = { installationId: randomUUID(), platform: "web" } as const;
+    const card = cardOperation(randomUUID(), "2026-01-01T00:00:00Z");
+    const [created] = await push(scope, client, [card]);
+    assert.equal(created.status, "applied");
+    assert.deepEqual(await push(scope, client, [card]), [receipt(card, "duplicate", created.resultingHotChangeId, null)]);
+    const cardId = card.entityId;
+    const syncedCard = async () => {
+      const { changes } = await processSyncPull(workspaceId, userId,
+        parseSyncPullInput({ ...client, afterHotChangeId: 0, limit: 20 }));
+      const entry = changes.find((change) => change.entityType === "card" && change.entityId === cardId);
+      assert.ok(entry?.entityType === "card");
+      return entry.payload;
+    };
+    const pending = deferralOperation(cardId, "2099-01-01T12:00:00Z");
+    const before = await syncedCard();
+    assert.equal(before.fsrsLastReviewedAt, null);
+    assert.equal(before.metadata.maintenanceRevision ?? 0, 0);
+    const reviewedAtClient = new Date().toISOString();
+    const grade = await submitReview(userId, workspaceId, before.lastModifiedByReplicaId,
+      { cardId, rating: 2, reviewedAtClient, reviewedTimeZone: "UTC" },
+      { clientUpdatedAt: reviewedAtClient, lastModifiedByReplicaId: before.lastModifiedByReplicaId, lastOperationId: randomUUID() });
+    assert.equal(grade.card.fsrsLastReviewedAt, reviewedAtClient);
+    const reset = await resetWorkspaceProgressForUser(userId, workspaceId, resetWorkspaceProgressConfirmationText);
+    assert.equal(reset.cardsResetCount, 1);
+    const after = await syncedCard();
+    assert.equal(after.fsrsLastReviewedAt, null);
+    assert.equal(after.metadata.maintenanceRevision, 1);
+
+    const answer = practiceAttempt(cardId, reviewedAtClient);
+    const practice = practiceOperation(answer, answer.attemptId);
+    const rejection = receipt(pending, "rejected", null, "review_deferral is stale because the card is inactive, reviewed or reset");
+    assert.deepEqual(await push(scope, client, [pending, practice]), [rejection, receipt(practice, "applied", null, null)]);
+    assert.deepEqual(await push(scope, client, [pending, practice]), [rejection, receipt(practice, "duplicate", null, null)]);
+    assert.deepEqual(await syncedCard(), after);
+    assert.deepEqual(await visibleRows(scope, cardId), { cards: 1, holds: 0, answers: 1 });
+    const effects = await ownerPool.query(
+      `SELECT (SELECT count(*)::int FROM sync.applied_operations_current WHERE workspace_id = $1 AND operation_id = $2) AS receipts,
+              (SELECT count(*)::int FROM sync.hot_changes WHERE workspace_id = $1 AND operation_id = $2) AS changes,
+              (SELECT count(*)::int FROM community.public_review_activity_facts WHERE reviewed_by_user_id = $3) AS facts,
+              (SELECT count(*)::int FROM content.review_events WHERE workspace_id = $1) AS reviews,
+              (SELECT count(*)::int FROM analytics.product_events WHERE workspace_id = $1 AND event_name = 'practice_answered') AS practice`,
+      [workspaceId, pending.operationId, userId],
+    );
+    assert.deepEqual(effects.rows, [{ receipts: 0, changes: 0, facts: 1, reviews: 1, practice: 1 }]);
+  });
+});
+
+test("a workspace fork rolls back the whole push and only rewritten private references can be applied", async () => {
+  await withPushWorkspace(async (scope, other) => {
+    const { userId, workspaceId } = scope;
+    const client = { installationId: randomUUID(), platform: "web" } as const;
+    const at = new Date().toISOString();
+    const card = cardOperation(randomUUID(), at);
+    const attempt = practiceAttempt(card.entityId, at);
+    const practice = practiceOperation(attempt, attempt.attemptId);
+    const hold = deferralOperation(card.entityId, at);
+    const copied = cardOperation(other.cardId, at);
+    await assert.rejects(push(scope, client, [card, practice, hold, copied]), { code: "SYNC_WORKSPACE_FORK_REQUIRED" });
+    assert.deepEqual(await visibleRows(scope, card.entityId), { cards: 0, holds: 0, answers: 0 });
+    const effects = await other.ownerPool.query(
+      `SELECT (SELECT count(*)::int FROM sync.applied_operations_current WHERE workspace_id = $1) AS receipts,
+              (SELECT count(*)::int FROM progress.user_active_review_days WHERE reviewed_by_user_id = $2) AS days,
+              (SELECT count(*)::int FROM analytics.product_events WHERE workspace_id = $1) AS events`,
+      [workspaceId, userId],
+    );
+    assert.deepEqual(effects.rows, [{ receipts: 0, days: 0, events: 0 }]);
+
+    const foreignHold = deferralOperation(other.cardId, at);
+    const foreignAnswer = practiceOperation(practiceAttempt(other.cardId, at), randomUUID());
+    const forkedCard = cardOperation(randomUUID(), at);
+    const forkedHold = deferralOperation(forkedCard.entityId, at);
+    const forkedAnswer = practiceOperation({ ...foreignAnswer.payload, cardId: forkedCard.entityId }, randomUUID());
+    const resumed = await push(scope, client, [foreignHold, foreignAnswer, card, practice, hold, forkedCard, forkedHold, forkedAnswer]);
+    assert.deepEqual(resumed.slice(0, 2), [
+      receipt(foreignHold, "rejected", null, "review_deferral must reference a card in the authenticated workspace"),
+      receipt(foreignAnswer, "rejected", null, "practice_answer cardId must reference a card in the authenticated workspace"),
+    ]);
+    assert.deepEqual(resumed.slice(2).map((result) => result.status), Array(6).fill("applied"));
+    assert.deepEqual(await visibleRows(scope, card.entityId), { cards: 1, holds: 1, answers: 1 });
+    assert.deepEqual(await visibleRows(scope, forkedCard.entityId), { cards: 1, holds: 1, answers: 1 });
+    assert.deepEqual(await visibleRows(other, other.cardId), { cards: 1, holds: 0, answers: 0 });
+    const facts = await other.ownerPool.query(
+      `SELECT event_properties FROM analytics.product_events WHERE workspace_id = $1 AND event_name = 'practice_answered'`,
+      [workspaceId],
+    );
+    assert.deepEqual(facts.rows, Array(2).fill({ event_properties: { rating: "again", delay_seconds: 60, shown_early: false } }));
+  });
+});
+
+test("stored installation markers govern practice facts without stopping committed learning", async () => {
+  await withPushWorkspace(async (scope, { ownerPool }) => {
+    const client = { installationId: randomUUID(), platform: "ios" } as const;
+    const at = new Date().toISOString();
+    const card = cardOperation(randomUUID(), at);
+    const next = () => practiceOperation(practiceAttempt(card.entityId, at), randomUUID());
+    const first = next();
+    const second = next();
+    const testBuild = next();
+    const testDevice = { ...client, installationId: randomUUID(), isTestDistribution: true };
+    assert.deepEqual((await push(scope, { ...client, isAutomation: true }, [card, first])).map((row) => row.status),
+      ["applied", "applied"]);
+    assert.deepEqual(await push(scope, client, [second]), [receipt(second, "applied", null, null)]);
+    assert.deepEqual(await push(scope, testDevice, [testBuild]), [receipt(testBuild, "applied", null, null)]);
+    assert.deepEqual(await visibleRows(scope, card.entityId), { cards: 1, holds: 0, answers: 3 });
+    const events = await ownerPool.query(
+      `SELECT event_id = analytics.derive_server_event_id('practice_answered', ARRAY[$2::text]) AS from_test_build,
+              (SELECT is_test_distribution FROM sync.installations WHERE installation_id = $3) AS marked
+       FROM analytics.product_events WHERE workspace_id = $1 AND event_name = 'practice_answered'`,
+      [scope.workspaceId, testBuild.entityId, testDevice.installationId],
+    );
+    assert.deepEqual(events.rows, [{ from_test_build: true, marked: true }]);
+  });
+});
+
+test("practice keeps the claimed device when the installation changes accounts before analytics delivery", async () => {
+  await withPushWorkspace(async (scope, other) => {
+    const client = { installationId: randomUUID(), platform: "ios" } as const;
+    const at = new Date().toISOString();
+    const card = cardOperation(randomUUID(), at);
+    await push(scope, { ...client, osName: "ipados", deviceType: "tablet" }, [card]);
+    const attempt = practiceOperation(practiceAttempt(card.entityId, at), randomUUID());
+    const budget = createPostCommitAnalyticsBudget();
+    const committed = await transactionWithWorkspaceScopeReportingContentWrites(scope, async (executor) => {
+      const replicaId = await ensureWorkspaceReplicaInExecutor(executor, {
+        ...scope, ...client, appVersion: null, osName: null, deviceType: null, isAutomation: false, isTestDistribution: false,
+      });
+      const results = await processSyncPushOperationsInExecutor(executor, scope, replicaId, [attempt], () =>
+        assert.fail("Practice appended a card"));
+      assert.deepEqual(results, [receipt(attempt, "applied", null, null)]);
+      return executor;
+    }, budget);
+
+    const claim = await queryWithUserScope(other,
+      "SELECT claim_status FROM sync.claim_installation($1, 'ios', $2, NULL, 'ios', 'phone')",
+      [client.installationId, other.userId]);
+    assert.deepEqual(claim.rows, [{ claim_status: "reassigned" }]);
+    assert.equal((await queryWithUserScope(scope,
+      "SELECT 1 FROM sync.installations WHERE installation_id = $1", [client.installationId])).rowCount, 0);
+    await emitCollectedPracticeAnswers(committed, scope, budget);
+    assert.deepEqual(await push(scope, client, [attempt]), [receipt(attempt, "duplicate", null, null)]);
+    const facts = await other.ownerPool.query(
+      `SELECT user_id, platform, os_name, device_type FROM analytics.product_events
+       WHERE workspace_id = $1 AND event_name = 'practice_answered'`, [scope.workspaceId],
+    );
+    assert.deepEqual(facts.rows, [{ user_id: scope.userId, platform: "ios", os_name: "ipados", device_type: "tablet" }]);
+  });
+});
+
+test("an analytics writer refusal cannot undo the practice attempt or its receipt", async () => {
+  // The shared fixture's text user id is valid for learning and invalid for analytics.product_events.user_id.
+  await withPostgresIntegrationFixture(async (scope) => {
+    const client = { installationId: randomUUID(), platform: "web" } as const;
+    const practice = practiceOperation(practiceAttempt(scope.cardId, new Date().toISOString()), randomUUID());
+    assert.deepEqual(await push(scope, client, [practice]), [receipt(practice, "applied", null, null)]);
+    assert.deepEqual(await push(scope, client, [practice]), [receipt(practice, "duplicate", null, null)]);
+    assert.deepEqual(await visibleRows(scope, scope.cardId), { cards: 1, holds: 0, answers: 1 });
+    assert.equal((await scope.ownerPool.query(
+      "SELECT event_id FROM analytics.product_events WHERE workspace_id = $1", [scope.workspaceId],
+    )).rowCount, 0);
   });
 });

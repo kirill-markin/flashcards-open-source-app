@@ -411,12 +411,72 @@ const reviewEventOperationSchema = baseOperationSchema.extend({
   payload: reviewEventPushPayloadSchema,
 });
 
+const reviewModeTimestampSchema = z.iso.datetime().refine((value) => !value.startsWith("0000-"), "Invalid year");
+
+export const practiceAnswerPayloadSchema = z.object({
+  attemptId: z.uuid(),
+  cardId: z.guid(),
+  sessionId: z.uuid(),
+  rating: reviewRatingSchema,
+  answeredAtClient: reviewModeTimestampSchema,
+  timeZone: z.string().transform((value, context) => {
+    const zone = validateIanaTimeZone(value);
+    if (!zone.ok || /^[+-]/.test(zone.canonicalTimeZone)) {
+      context.addIssue({ code: "custom", message: "timeZone must be a valid IANA timezone" });
+      return z.NEVER;
+    }
+    return zone.canonicalTimeZone;
+  }),
+  delaySeconds: z.int32().positive(),
+  shownEarly: z.boolean(),
+});
+
+export type PracticeAnswerInput = Readonly<z.infer<typeof practiceAnswerPayloadSchema>>;
+
+const reviewModeOperationSchema = baseOperationSchema.extend({
+  operationId: z.uuid(),
+  clientUpdatedAt: reviewModeTimestampSchema,
+});
+
+const reviewDeferralOperationSchema = reviewModeOperationSchema.extend({
+  entityType: z.literal("review_deferral"),
+  entityId: z.guid(),
+  action: z.literal("upsert"),
+  payload: reviewDeferralSnapshotSchema.pick({ cardId: true, maintenanceRevision: true }).extend({
+    deferredUntil: reviewModeTimestampSchema,
+    fsrsLastReviewedAt: reviewModeTimestampSchema.nullable(),
+  }),
+});
+
+const practiceAnswerOperationSchema = reviewModeOperationSchema.extend({
+  entityType: z.literal("practice_answer"),
+  entityId: z.uuid(),
+  action: z.literal("append"),
+  payload: practiceAnswerPayloadSchema,
+});
+
+// Only a row with an addressable outbox identity can receive its own terminal rejection.
+const reviewModePushOperationSchema = z.looseObject({
+  entityType: z.enum(["review_deferral", "practice_answer"]),
+  operationId: z.string().regex(/\S/),
+  entityId: z.string().regex(/\S/),
+}).transform((operation) => {
+  const { operationId, entityType, entityId } = operation;
+  const schema = entityType === "practice_answer" ? practiceAnswerOperationSchema : reviewDeferralOperationSchema;
+  const parsed = schema.safeParse(operation);
+  if (parsed.success) return parsed.data;
+
+  const issue = parsed.error.issues[0];
+  return { operationId, entityType, entityId, validationError: `${entityType} ${issue.path.join(".")}: ${issue.message}` };
+});
+
 const syncPushOperationSchema = z.discriminatedUnion("entityType", [
   z.discriminatedUnion("action", [cardOperationSchema, guestDemoCleanupOperationSchema]),
   deckOperationSchema,
   workspaceSchedulerSettingsOperationSchema,
   mediaAssetOperationSchema,
   reviewEventOperationSchema,
+  reviewModePushOperationSchema,
 ]);
 
 const syncPushInputBaseSchema = z.object({
@@ -530,26 +590,6 @@ const syncBootstrapPushInputSchema = z.object({
   ),
 });
 
-export const practiceAnswerPayloadSchema = z.object({
-  attemptId: z.uuid(),
-  cardId: z.guid(),
-  sessionId: z.uuid(),
-  rating: reviewRatingSchema,
-  answeredAtClient: z.iso.datetime().refine((value) => !value.startsWith("0000-"), "Invalid year"),
-  timeZone: z.string().transform((value, context) => {
-    const zone = validateIanaTimeZone(value);
-    if (!zone.ok || /^[+-]/.test(zone.canonicalTimeZone)) {
-      context.addIssue({ code: "custom", message: "timeZone must be a valid IANA timezone" });
-      return z.NEVER;
-    }
-    return zone.canonicalTimeZone;
-  }),
-  delaySeconds: z.int32().positive(),
-  shownEarly: z.boolean(),
-});
-
-export type PracticeAnswerInput = Readonly<z.infer<typeof practiceAnswerPayloadSchema>>;
-
 const syncReviewHistoryPullInputSchema = z.object({
   installationId: installationIdSchema,
   platform: platformSchema,
@@ -581,7 +621,7 @@ export type SyncBootstrapInput =
   | z.infer<typeof syncBootstrapPushInputSchema>;
 export type SyncReviewHistoryPullInput = z.infer<typeof syncReviewHistoryPullInputSchema>;
 export type SyncReviewHistoryImportInput = z.infer<typeof syncReviewHistoryImportInputSchema>;
-export type SyncPushOperation = SyncPushInput["operations"][number];
+export type SyncPushOperation = Exclude<SyncPushInput["operations"][number], { validationError: string }>;
 export type SyncBootstrapPushEntry = z.infer<typeof syncBootstrapPushInputSchema>["entries"][number];
 export type SyncReviewHistoryImportEvent = SyncReviewHistoryImportInput["reviewEvents"][number];
 
