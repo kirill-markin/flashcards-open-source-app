@@ -40,14 +40,14 @@ const activeCardSql = "cards.status = 'active' AND cards.deleted_at IS NULL";
 // tombstone for it, and reserve that same version when replacing a stale hold.
 const effectiveDeferralSql = `
   CROSS JOIN LATERAL (
-    SELECT (${activeCardSql} AND ${reviewDeferralBasisSql("deferral")}) AS matches_basis
+    SELECT (${activeCardSql} AND ${reviewDeferralBasisSql("deferral")}) AS matches_basis,
+           date_trunc('milliseconds', deferral.client_updated_at) + interval '1 millisecond' AS invalidated_at
   ) AS stored
   CROSS JOIN LATERAL (
     SELECT CASE WHEN deferral.deleted_at IS NOT NULL THEN deferral.deleted_at
-                WHEN stored.matches_basis THEN NULL ELSE cards.updated_at END AS deleted_at,
+                WHEN stored.matches_basis THEN NULL ELSE stored.invalidated_at END AS deleted_at,
            CASE WHEN deferral.deleted_at IS NULL AND NOT stored.matches_basis
-                THEN date_trunc('milliseconds', deferral.client_updated_at) + interval '1 millisecond'
-                ELSE deferral.client_updated_at END AS published_at
+                THEN stored.invalidated_at ELSE deferral.client_updated_at END AS published_at
   ) AS effective`;
 
 function rejectDeferral(error: string): ReviewDeferralMutation {
