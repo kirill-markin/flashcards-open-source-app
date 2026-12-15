@@ -9,7 +9,21 @@ import androidx.room.Transaction
 import androidx.room.Update
 import com.flashcardsopensourceapp.data.local.database.entities.PracticeAnswerEntity
 import com.flashcardsopensourceapp.data.local.database.entities.ReviewDeferralEntity
+import com.flashcardsopensourceapp.data.local.model.progress.ProgressPracticeCard
 import java.time.Instant
+
+data class PracticeProgressDate(
+    val localDate: String,
+    val sequenceId: Long?
+)
+
+data class PracticeProgressCounts(
+    val answerCount: Int,
+    val distinctCardCount: Int,
+    val coveredAnswers: Int,
+    val coveredCards: Int,
+    val newAnswers: Int
+)
 
 @Dao
 abstract class ReviewModeDao {
@@ -81,6 +95,103 @@ abstract class ReviewModeDao {
         """
     )
     abstract suspend fun loadPracticeAnswer(ownerKey: String, workspaceId: String, attemptId: String): PracticeAnswerEntity?
+
+    @Query(
+        """
+        SELECT rowid FROM practice_answers
+        WHERE ownerKey = :ownerKey AND workspaceId = :workspaceId AND practiceSequenceId IS NULL
+        ORDER BY rowid DESC LIMIT 1
+        """
+    )
+    abstract suspend fun latestLocalPracticeRowId(ownerKey: String, workspaceId: String): Long?
+
+    @Query(
+        """
+        SELECT rowid FROM practice_answers
+        WHERE ownerKey = :ownerKey AND workspaceId = :workspaceId AND rowid > :afterRowId
+            AND practiceSequenceId IS NULL AND answeredAtServerIso IS NULL
+            AND attemptId NOT IN (
+                SELECT entityId FROM outbox_entries
+                WHERE workspaceId = :workspaceId AND installationId = :installationId
+                    AND entityType = 'practice_answer' AND operationType = 'append'
+                    AND attemptCount = 0 AND instr(payloadJson, :reviewScope) > 0
+            )
+        ORDER BY rowid DESC LIMIT 1
+        """
+    )
+    abstract suspend fun latestPossiblySentPracticeRowId(
+        ownerKey: String, workspaceId: String, afterRowId: Long, installationId: String, reviewScope: String
+    ): Long?
+
+    @Query(
+        """
+        SELECT localDate, MIN(practiceSequenceId) AS sequenceId FROM practice_answers
+        WHERE ownerKey = :ownerKey AND workspaceId = :workspaceId
+        GROUP BY localDate
+        """
+    )
+    abstract suspend fun loadPracticeDates(ownerKey: String, workspaceId: String): List<PracticeProgressDate>
+
+    @Query(
+        """
+        SELECT localDate, practiceSequenceId AS sequenceId FROM practice_answers
+        WHERE ownerKey = :ownerKey AND workspaceId = :workspaceId AND practiceSequenceId > :cursor
+        ORDER BY practiceSequenceId
+        """
+    )
+    abstract suspend fun loadConfirmedPracticeDatesAfter(
+        ownerKey: String, workspaceId: String, cursor: Long
+    ): List<PracticeProgressDate>
+
+    @Query(
+        """
+        SELECT localDate FROM practice_answers
+        WHERE ownerKey = :ownerKey AND workspaceId = :workspaceId AND practiceSequenceId IS NULL
+            AND rowid > :afterRowId
+        """
+    )
+    abstract suspend fun loadLocalPracticeDatesAfter(ownerKey: String, workspaceId: String, afterRowId: Long): List<String>
+
+    @Query(
+        """
+        SELECT EXISTS(SELECT 1 FROM practice_answers
+            WHERE ownerKey = :ownerKey AND workspaceId = :workspaceId AND localDate = :date)
+        """
+    )
+    abstract suspend fun hasPracticeDate(ownerKey: String, workspaceId: String, date: String): Boolean
+
+    @Query(
+        """
+        SELECT COUNT(*) AS answerCount, COUNT(DISTINCT cardId) AS distinctCardCount,
+            COUNT(CASE WHEN practiceSequenceId <= :watermark THEN 1 END) AS coveredAnswers,
+            COUNT(DISTINCT CASE WHEN practiceSequenceId <= :watermark THEN cardId END) AS coveredCards,
+            COUNT(CASE WHEN practiceSequenceId > :watermark OR
+                (practiceSequenceId IS NULL AND answeredAtServerIso IS NULL AND rowid > :baseRowId)
+                THEN 1 END) AS newAnswers
+        FROM practice_answers
+        WHERE ownerKey = :ownerKey AND workspaceId = :workspaceId
+            AND localDate BETWEEN :from AND :to
+        """
+    )
+    abstract suspend fun loadPracticeProgressCounts(
+        ownerKey: String, workspaceId: String, from: String, to: String, watermark: Long?, baseRowId: Long?
+    ): PracticeProgressCounts
+
+    @Query(
+        """
+        SELECT a.workspaceId, a.cardId, substr(c.frontText, 1, 200) AS frontText, COUNT(*) AS answerCount
+        FROM practice_answers a
+        LEFT JOIN cards c ON c.workspaceId = a.workspaceId AND c.cardId = a.cardId AND c.deletedAtMillis IS NULL
+        WHERE a.ownerKey = :ownerKey AND a.workspaceId IN (:workspaceIds)
+            AND a.localDate BETWEEN :from AND :to
+        GROUP BY a.workspaceId, a.cardId
+        ORDER BY answerCount DESC, a.workspaceId, a.cardId
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    abstract suspend fun loadPracticeProgressCards(
+        ownerKey: String, workspaceIds: List<String>, from: String, to: String, limit: Int, offset: Int
+    ): List<ProgressPracticeCard>
 
     @Query(
         """

@@ -15,6 +15,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -26,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.flashcardsopensourceapp.data.local.model.progress.ProgressPracticeTotals
 import com.flashcardsopensourceapp.feature.progress.ProgressRecordsSectionUiState
 import com.flashcardsopensourceapp.feature.progress.R
 import java.text.NumberFormat
@@ -79,7 +81,7 @@ internal fun RecordsSectionCard(
                 RecordRow(
                     label = stringResource(id = R.string.progress_records_best_week),
                     value = countFormatter.format(bestWeek.reviewCount.toLong()),
-                    detail = formatRecordWeekRange(endDate = bestWeek.date, locale = locale)
+                    detail = formatProgressDateRange(bestWeek.date.minusDays(6L), bestWeek.date, "MMMd", locale)
                 )
             }
             RecordRow(
@@ -116,6 +118,53 @@ internal fun RecordsSectionCard(
 }
 
 @Composable
+internal fun PracticeRecordsSectionCard(totals: ProgressPracticeTotals?, onShowDetails: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        shape = progressSectionShape
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth().padding(20.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.progress_practice_details_title),
+                style = MaterialTheme.typography.titleLarge
+            )
+            Text(
+                text = stringResource(R.string.progress_leaderboard_window_all_time),
+                style = MaterialTheme.typography.titleSmall
+            )
+            if (totals == null) {
+                Text(stringResource(R.string.progress_practice_details_loading))
+            } else {
+                PracticeTotals(totals)
+            }
+            TextButton(onClick = onShowDetails, modifier = Modifier.testTag("progress_practice_details_button")) {
+                Text(stringResource(R.string.progress_practice_details_button))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PracticeTotals(totals: ProgressPracticeTotals) {
+    val locale = LocalConfiguration.current.locales[0]
+    val formatter = remember(locale) { NumberFormat.getIntegerInstance(locale) }
+    RecordRow(
+        label = stringResource(R.string.progress_records_practice_answers),
+        value = formatter.format(totals.answerCount.toLong()),
+        detail = null
+    )
+    RecordRow(
+        label = stringResource(R.string.progress_records_practice_distinct_cards),
+        value = formatter.format(totals.distinctCardCount.toLong()),
+        detail = null
+    )
+}
+
+@Composable
 private fun RecordRow(label: String, value: String, detail: String?) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -145,14 +194,13 @@ private fun RecordRow(label: String, value: String, detail: String?) {
     }
 }
 
-/** The rolling 7 local days ending [endDate]. */
-private fun formatRecordWeekRange(endDate: LocalDate, locale: Locale): String {
-    val formatter = DateIntervalFormat.getInstance("MMMd", locale).apply {
+internal fun formatProgressDateRange(startDate: LocalDate, endDate: LocalDate, skeleton: String, locale: Locale): String {
+    val formatter = DateIntervalFormat.getInstance(skeleton, locale).apply {
         timeZone = TimeZone.getTimeZone("UTC")
     }
     return formatter.format(
         DateInterval(
-            endDate.minusDays(6L).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli(),
+            startDate.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli(),
             endDate.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
         )
     )

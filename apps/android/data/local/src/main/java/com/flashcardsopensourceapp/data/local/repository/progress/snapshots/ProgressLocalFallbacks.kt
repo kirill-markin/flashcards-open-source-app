@@ -45,23 +45,25 @@ internal fun createLocalFallbackSummary(
     workspaceIds: List<String>,
     today: LocalDate
 ): CloudProgressSummary {
-    val activeReviewDates = createLocalFallbackActiveDates(
+    val activeDates = createLocalFallbackActiveDates(
         scopeKey = scopeKey,
         localDayCounts = localDayCounts,
         workspaceIds = workspaceIds
-    ).sorted()
-    val activeReviewDateSet = activeReviewDates.toSet()
-    val lastReviewedOn = activeReviewDates.lastOrNull()
+    )
+    return createLocalFallbackSummary(activeDates, today)
+}
+
+internal fun createLocalFallbackSummary(activeDates: Set<String>, today: LocalDate): CloudProgressSummary {
     val streakEvaluation = evaluateProgressStreakFreeze(
-        sortedActiveReviewLocalDates = activeReviewDates,
+        sortedActiveReviewLocalDates = activeDates.sorted(),
         today = today
     )
     return CloudProgressSummary(
         currentStreakDays = streakEvaluation.currentStreakDays,
         longestStreakDays = streakEvaluation.longestStreakDays,
-        hasReviewedToday = activeReviewDateSet.contains(today.toString()),
-        lastReviewedOn = lastReviewedOn,
-        activeReviewDays = activeReviewDates.size,
+        hasReviewedToday = today.toString() in activeDates,
+        lastReviewedOn = activeDates.maxOrNull(),
+        activeReviewDays = activeDates.size,
         streakFreeze = streakEvaluation.streakFreeze,
         reviewHistoryWatermarks = emptyList(),
         insights = null
@@ -81,29 +83,27 @@ internal fun createLocalFallbackActiveDates(
 }
 
 internal fun createProgressActiveReviewDateSet(
-    timeZone: String,
-    localDayCounts: List<ProgressLocalDayCountEntity>,
+    personalReviewDates: Set<String>,
     pendingReviewLocalDates: List<ProgressPendingReviewLocalDate>,
     workspaceIds: List<String>
-): Set<String> {
-    val workspaceIdSet = workspaceIds.toSet()
-    val localActiveDates = createActiveReviewDatesForLocalDayCounts(
-        timeZone = timeZone,
-        localDayCounts = localDayCounts,
-        workspaceIds = workspaceIds
-    )
-    val pendingActiveDates = pendingReviewLocalDates.filter { pendingReview ->
-        workspaceIdSet.contains(pendingReview.workspaceId)
-    }.map(ProgressPendingReviewLocalDate::localDate)
-        .toSet()
-
-    return localActiveDates + pendingActiveDates
-}
+): Set<String> = personalReviewDates + pendingReviewLocalDates
+    .filter { it.workspaceId in workspaceIds }
+    .map(ProgressPendingReviewLocalDate::localDate)
 
 internal fun createLocalFallbackSeries(
     scopeKey: ProgressSeriesScopeKey,
     localDayCounts: List<ProgressLocalDayCountEntity>,
     workspaceIds: List<String>
+): CloudProgressSeries = createLocalFallbackSeries(
+    scopeKey, localDayCounts, workspaceIds,
+    createActiveReviewDatesForLocalDayCounts(scopeKey.timeZone, localDayCounts, workspaceIds)
+)
+
+internal fun createLocalFallbackSeries(
+    scopeKey: ProgressSeriesScopeKey,
+    localDayCounts: List<ProgressLocalDayCountEntity>,
+    workspaceIds: List<String>,
+    activeReviewDates: Set<String>
 ): CloudProgressSeries {
     val workspaceIdSet = workspaceIds.toSet()
     val dateRange = createInclusiveLocalDateRange(
@@ -130,12 +130,6 @@ internal fun createLocalFallbackSeries(
             easyCount = existingPoint.easyCount + dayCount.easyCount
         )
     }
-    val activeReviewDates = createActiveReviewDatesForLocalDayCounts(
-        timeZone = scopeKey.timeZone,
-        localDayCounts = localDayCounts,
-        workspaceIds = workspaceIds
-    )
-
     return CloudProgressSeries(
         timeZone = scopeKey.timeZone,
         from = scopeKey.from,

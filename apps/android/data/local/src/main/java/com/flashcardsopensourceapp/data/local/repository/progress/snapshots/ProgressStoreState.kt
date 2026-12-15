@@ -12,6 +12,7 @@ import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressSummar
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressLeaderboardScopeKey
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressLeaderboardSnapshot
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressLeaderboardWindowKey
+import com.flashcardsopensourceapp.data.local.model.progress.ProgressPracticeSnapshot
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressReviewScheduleScopeKey
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressReviewScheduleSnapshot
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressSeriesScopeKey
@@ -25,9 +26,15 @@ import com.flashcardsopensourceapp.data.local.model.progress.createRenderedProgr
 import com.flashcardsopensourceapp.data.local.model.sync.SyncStatusSnapshot
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.ProgressLeaderboardCachedPayload
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.ProgressStreakLeaderboardCachedPayload
+import com.flashcardsopensourceapp.data.local.repository.progress.cache.isLegacyProgressHistory
+import com.flashcardsopensourceapp.data.local.repository.progress.cache.toCloudProgressSeriesOrNull
+import com.flashcardsopensourceapp.data.local.repository.progress.cache.toCloudProgressSummaryOrNull
+import com.flashcardsopensourceapp.data.local.repository.progress.inputs.ProgressObservedInputs
 import com.flashcardsopensourceapp.data.local.repository.progress.inputs.ProgressPendingReviewLocalDate
+import com.flashcardsopensourceapp.data.local.repository.progress.inputs.ProgressPracticeInputs
 import com.flashcardsopensourceapp.data.local.repository.progress.inputs.ProgressQualifiedReviewActivity
 import com.flashcardsopensourceapp.data.local.repository.progress.runtime.logProgressRepositoryWarning
+import com.flashcardsopensourceapp.data.local.repository.progress.runtime.supportsServerRefresh
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -35,8 +42,10 @@ import java.time.ZoneId
 internal data class ProgressSummaryStoreInputs(
     val scopeKey: ProgressSummaryScopeKey,
     val cloudState: CloudAccountState,
+    val practice: ProgressPracticeInputs,
+    val practiceSnapshot: ProgressPracticeSnapshot?,
     val workspaceIds: List<String>,
-    val localDayCounts: List<ProgressLocalDayCountEntity>,
+    val personalReviewDates: Set<String>,
     val isLocalCacheReady: Boolean,
     val serverBase: CloudProgressSummary?,
     val seriesScopeKey: ProgressSeriesScopeKey,
@@ -50,8 +59,11 @@ internal data class ProgressSummaryStoreInputs(
 internal data class ProgressSeriesStoreInputs(
     val scopeKey: ProgressSeriesScopeKey,
     val cloudState: CloudAccountState,
+    val practice: ProgressPracticeInputs,
+    val practiceSnapshot: ProgressPracticeSnapshot?,
     val workspaceIds: List<String>,
     val localDayCounts: List<ProgressLocalDayCountEntity>,
+    val personalReviewDates: Set<String>,
     val isLocalCacheReady: Boolean,
     val serverBase: CloudProgressSeries?,
     val pendingReviewLocalDates: List<ProgressPendingReviewLocalDate>,
@@ -132,71 +144,79 @@ internal data class ProgressReviewScheduleStoreState(
     val syncStatus: SyncStatusSnapshot
 )
 
+internal fun ProgressObservedInputs.personalReviewDates(
+    summary: CloudProgressSummary?, scope: ProgressSummaryScopeKey
+): Set<String> {
+    val identity = practice.identity
+    if (summary != null || identity == null || !supportsServerRefresh(cloudSettings.cloudState)) {
+        return verifiedLocalReviewDates(summary, scope.timeZone)
+    }
+
+    // At offline midnight only the viewer's dates carry over. The reports themselves
+    // still require an exact date match, and legacy cache arrays have no owner binding.
+    val todayKey = serializeProgressSummaryScopeKey(scope)
+    val priorSummary = summaryCaches.asSequence()
+        .filter { it.scopeId == scope.scopeId && it.timeZone == scope.timeZone && it.scopeKey < todayKey }
+        .filterNot { isLegacyProgressHistory(it.reviewHistoryWatermarksJson) }
+        .firstNotNullOfOrNull { it.toCloudProgressSummaryOrNull(identity) }
+    val priorSeries = seriesCaches.asSequence()
+        .filter { it.scopeId == scope.scopeId && it.timeZone == scope.timeZone && it.toLocalDate < scope.referenceLocalDate }
+        .filterNot { isLegacyProgressHistory(it.reviewHistoryWatermarksJson) }
+        .firstNotNullOfOrNull { it.toCloudProgressSeriesOrNull(identity) }
+    return verifiedLocalReviewDates(priorSummary, scope.timeZone) +
+        listOfNotNull(priorSummary?.lastReviewedOn) +
+        priorSeries?.let(::progressActiveDatesFromSeries).orEmpty()
+}
+
+private fun ProgressObservedInputs.verifiedLocalReviewDates(
+    summary: CloudProgressSummary?, timeZone: String
+): Set<String> {
+    val workspaceIds = workspaces.map { it.workspaceId }.toSet()
+    val days = localDayCounts.filter { it.timeZone == timeZone && it.workspaceId in workspaceIds && it.reviewCount > 0 }
+    // Replicated review logs include every member. A complete workspace history is
+    // personal only when it accounts for exactly the viewer's lifetime review count.
+    if (supportsServerRefresh(cloudSettings.cloudState) || syncStates.any { it.lastReviewSequenceId > 0L }) {
+        val total = summary?.insights?.totalReviews ?: return emptySet()
+        if (total == 0 || pendingReviewOutboxEntries.isNotEmpty() || days.sumOf { it.reviewCount } != total ||
+            reviewHistoryStates.filter { it.workspaceId in workspaceIds }.sumOf { it.reviewLogCount } != total
+        ) return emptySet()
+        val watermarks = summary.reviewHistoryWatermarks.associate { it.workspaceId to it.reviewSequenceId }
+        if (watermarks.any { (workspace, sequence) -> sequence > 0 && workspace !in workspaceIds }) return emptySet()
+        for (workspace in workspaceIds) {
+            val state = syncStates.firstOrNull { it.workspaceId == workspace } ?: return emptySet()
+            if (!state.hasHydratedReviewHistory || state.pendingReviewHistoryImport ||
+                state.lastReviewSequenceId != watermarks[workspace]
+            ) return emptySet()
+        }
+    }
+    return days.mapTo(mutableSetOf()) { it.localDate }
+}
+
 internal fun createProgressSummaryStoreState(
     inputs: ProgressSummaryStoreInputs
 ): ProgressSummaryStoreState {
     val localFallbackActiveDates = if (inputs.isLocalCacheReady) {
-        createLocalFallbackActiveDates(
-            scopeKey = inputs.scopeKey,
-            localDayCounts = inputs.localDayCounts,
+        createProgressActiveReviewDateSet(
+            personalReviewDates = inputs.personalReviewDates,
+            pendingReviewLocalDates = inputs.pendingReviewLocalDates,
             workspaceIds = inputs.workspaceIds
-        )
+        ) + inputs.practice.activeDates
     } else {
         emptySet()
     }
-    val localFallback = if (inputs.isLocalCacheReady) {
-        createLocalFallbackSummary(
-            scopeKey = inputs.scopeKey,
-            localDayCounts = inputs.localDayCounts,
-            workspaceIds = inputs.workspaceIds,
-            today = inputs.today
-        )
-    } else {
-        createEmptyProgressSummary()
-    }
-    val renderedSeriesContext = if (inputs.isLocalCacheReady) {
-        val localFallbackSeries = createLocalFallbackSeries(
-            scopeKey = inputs.seriesScopeKey,
-            localDayCounts = inputs.localDayCounts,
-            workspaceIds = inputs.workspaceIds
-        )
-        val pendingLocalOverlay = createPendingLocalOverlaySeries(
-            scopeKey = inputs.seriesScopeKey,
-            pendingReviewLocalDates = inputs.pendingReviewLocalDates,
-            workspaceIds = inputs.workspaceIds
-        )
-        val activeReviewDateSet = createProgressActiveReviewDateSet(
-            timeZone = inputs.seriesScopeKey.timeZone,
-            localDayCounts = inputs.localDayCounts,
-            pendingReviewLocalDates = inputs.pendingReviewLocalDates,
-            workspaceIds = inputs.workspaceIds
-        )
-        val renderedSeries = createProgressSeriesSnapshot(
-            scopeKey = inputs.seriesScopeKey,
-            localFallback = localFallbackSeries,
-            serverBase = inputs.seriesServerBase,
-            pendingLocalOverlay = pendingLocalOverlay,
-            activeReviewDateSet = activeReviewDateSet,
-            cloudState = inputs.cloudState
-        ).renderedSeries
-        createProgressRenderedSeriesSummaryContext(
-            renderedSeries = renderedSeries
-        )
-    } else {
-        null
-    }
+    val seriesContext = inputs.seriesServerBase?.let(::createProgressRenderedSeriesSummaryContext)
     return ProgressSummaryStoreState(
         scopeKey = inputs.scopeKey,
         cloudState = inputs.cloudState,
         snapshot = if (inputs.isLocalCacheReady) {
             createProgressSummarySnapshot(
                 scopeKey = inputs.scopeKey,
-                localFallback = localFallback,
+                localFallback = createLocalFallbackSummary(localFallbackActiveDates, inputs.today),
                 localFallbackActiveDates = localFallbackActiveDates,
                 serverBase = inputs.serverBase,
-                renderedSeriesContext = renderedSeriesContext,
+                renderedSeriesContext = seriesContext,
                 cloudState = inputs.cloudState
-            )
+            ).withPractice(inputs, localFallbackActiveDates, seriesContext)
         } else {
             null
         },
@@ -385,11 +405,21 @@ private fun parseProgressStreakLeaderboardInstantMillisOrNull(rawInstant: String
 internal fun createProgressSeriesStoreState(
     inputs: ProgressSeriesStoreInputs
 ): ProgressSeriesStoreState {
+    val activeReviewDateSet = if (inputs.isLocalCacheReady) {
+        createProgressActiveReviewDateSet(
+            personalReviewDates = inputs.personalReviewDates,
+            pendingReviewLocalDates = inputs.pendingReviewLocalDates,
+            workspaceIds = inputs.workspaceIds
+        ) + inputs.practice.activeDates
+    } else {
+        emptySet()
+    }
     val localFallback = if (inputs.isLocalCacheReady) {
         createLocalFallbackSeries(
             scopeKey = inputs.scopeKey,
             localDayCounts = inputs.localDayCounts,
-            workspaceIds = inputs.workspaceIds
+            workspaceIds = inputs.workspaceIds,
+            activeReviewDates = activeReviewDateSet
         )
     } else {
         createEmptyProgressSeries(scopeKey = inputs.scopeKey)
@@ -403,16 +433,6 @@ internal fun createProgressSeriesStoreState(
     } else {
         createEmptyProgressSeries(scopeKey = inputs.scopeKey)
     }
-    val activeReviewDateSet = if (inputs.isLocalCacheReady) {
-        createProgressActiveReviewDateSet(
-            timeZone = inputs.scopeKey.timeZone,
-            localDayCounts = inputs.localDayCounts,
-            pendingReviewLocalDates = inputs.pendingReviewLocalDates,
-            workspaceIds = inputs.workspaceIds
-        )
-    } else {
-        emptySet()
-    }
     return ProgressSeriesStoreState(
         scopeKey = inputs.scopeKey,
         cloudState = inputs.cloudState,
@@ -424,7 +444,7 @@ internal fun createProgressSeriesStoreState(
                 pendingLocalOverlay = pendingLocalOverlay,
                 activeReviewDateSet = activeReviewDateSet,
                 cloudState = inputs.cloudState
-            )
+            ).withPractice(inputs, activeReviewDateSet)
         } else {
             null
         },

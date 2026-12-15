@@ -6,6 +6,7 @@ import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.ReviewLogEntity
 import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressLeaderboardProfile
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressLeaderboardSnapshot
+import com.flashcardsopensourceapp.data.local.model.progress.ProgressPracticeSnapshot
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressReviewScheduleSnapshot
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressSeriesSnapshot
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressStreakLeaderboardSnapshot
@@ -28,6 +29,11 @@ import com.flashcardsopensourceapp.data.local.repository.progress.orchestration.
 import com.flashcardsopensourceapp.data.local.repository.progress.orchestration.ProgressSummaryOrchestration
 import com.flashcardsopensourceapp.data.local.repository.progress.runtime.ProgressBackgroundLauncher
 import com.flashcardsopensourceapp.data.local.repository.progress.runtime.createProgressObservationVersions
+import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.ProgressPracticeRequest
+import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.loadPracticeSnapshot
+import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.practiceRequest
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -40,6 +46,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
@@ -61,7 +68,7 @@ private val progressDeferredRefreshDelay: Duration = 3.seconds
 class LocalProgressRepository(
     appScope: CoroutineScope,
     private val database: AppDatabase,
-    preferencesStore: CloudPreferencesStore,
+    private val preferencesStore: CloudPreferencesStore,
     private val cloudAccountRepository: CloudAccountRepository,
     syncRepository: SyncRepository,
     localProgressCacheStore: LocalProgressCacheStore,
@@ -138,8 +145,12 @@ class LocalProgressRepository(
     // triggers the deferred refresh.
     private val committedRatingVersion = MutableStateFlow(value = 0L)
     private val heavyInputsRatingVersion = AtomicLong(0L)
+    // A visible offline screen can change period without any Room invalidation.
+    private val practicePeriod = MutableStateFlow(currentPracticePeriod())
     // Read and written only by the input collector below.
-    private var lastChartHeavyInputs: ProgressHeavyInputs? = null
+    private var lastInputs: ProgressObservedInputs? = null
+    private var lastPracticeRequest: ProgressPracticeRequest? = null
+    private var practiceSnapshot: ProgressPracticeSnapshot? = null
 
     private val observeInputsJob: Job = backgroundLauncher.launchAndLogFailure(
         event = "progress_inputs_collect_failed",
@@ -168,8 +179,8 @@ class LocalProgressRepository(
             preferencesStore = preferencesStore,
             syncRepository = syncRepository,
             heavyInputs = visibleOrDeferredHeavyInputs
-        ).collect { inputs ->
-            handleProgressInputs(inputs = inputs)
+        ).combine(practicePeriod) { inputs, _ -> inputs }.collect { inputs ->
+            handleProgressInputs(observed = inputs)
         }
     }
 
@@ -214,6 +225,7 @@ class LocalProgressRepository(
     }
 
     override suspend fun refreshSeriesIfInvalidated() {
+        practicePeriod.value = currentPracticePeriod()
         seriesOrchestration.refreshIfInvalidated()
     }
 
@@ -238,6 +250,7 @@ class LocalProgressRepository(
     }
 
     override suspend fun refreshSeriesManually() {
+        practicePeriod.value = currentPracticePeriod()
         seriesOrchestration.refreshManually()
     }
 
@@ -278,15 +291,39 @@ class LocalProgressRepository(
         return heavyInputs
     }
 
-    private fun handleProgressInputs(
-        inputs: ProgressObservedInputs
+    private fun currentPracticePeriod(): Pair<LocalDate, ZoneId> {
+        val clock = createProgressClockSnapshot(timeProvider)
+        return clock.today to clock.zoneId
+    }
+
+    private suspend fun handleProgressInputs(
+        observed: ProgressObservedInputs
     ) {
         val clockSnapshot = createProgressClockSnapshot(timeProvider = timeProvider)
+        // The badge needs only active dates. Count distinct cards only when Progress is visible.
+        val visible = isProgressScreenVisible.value
+        val request = if (visible) observed.practiceRequest(clockSnapshot) else null
+        if (request != lastPracticeRequest) {
+            practiceSnapshot = request?.loadPracticeSnapshot(database, preferencesStore)
+            lastPracticeRequest = request
+        }
+        val inputs = observed.copy(practiceSnapshot = practiceSnapshot)
+        val previous = lastInputs
+        lastInputs = inputs
         val summaryHandledInputs = summaryOrchestration.handleInputs(
             inputs = inputs,
             clockSnapshot = clockSnapshot
         )
-        seriesOrchestration.observeHistory(inputs = inputs, summary = summaryHandledInputs)
+        seriesOrchestration.observeHistory(summary = summaryHandledInputs)
+        val shouldRecomputeCharts = visible || inputs.heavyInputs !== previous?.heavyInputs
+        // A repeat on an active day advances both checkpoints, but must not republish
+        // the timestamped local leaderboard and remap the entire hidden screen.
+        if (!shouldRecomputeCharts && previous != null && previous.practice.versions != inputs.practice.versions &&
+            previous.copy(practice = previous.practice.copy(versions = inputs.practice.versions)) == inputs
+        ) {
+            summaryOrchestration.launchSyncCompletedRefreshIfNeeded(summaryHandledInputs)
+            return
+        }
         // The leaderboard republishes its snapshot here for the viewer projection;
         // remote refreshes stay gated on nextRefreshAfter, not on sync completion.
         leaderboardOrchestration.handleInputs(
@@ -303,7 +340,6 @@ class LocalProgressRepository(
 
         // Charts walk every card and the series range, so a change that brought no new heavy
         // inputs, such as the outbox write of a rating, does not rebuild them while Progress is hidden.
-        val shouldRecomputeCharts = isProgressScreenVisible.value || inputs.heavyInputs !== lastChartHeavyInputs
         if (shouldRecomputeCharts.not()) {
             reviewScheduleOrchestration.rememberLatestInputs(inputs = inputs)
             ensureLocalCacheReadyIfNeeded(
@@ -316,9 +352,8 @@ class LocalProgressRepository(
             return
         }
 
-        lastChartHeavyInputs = inputs.heavyInputs
         val seriesStoreState = seriesOrchestration.handleInputs(
-            inputs = inputs,
+            summary = summaryHandledInputs,
             clockSnapshot = clockSnapshot
         )
         val reviewScheduleHandledInputs = reviewScheduleOrchestration.handleInputs(

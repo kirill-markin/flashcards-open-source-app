@@ -26,14 +26,54 @@ enum class ProgressSnapshotSource {
     SERVER_BASE_WITH_LOCAL_OVERLAY
 }
 
+data class ProgressPracticeCard(
+    val workspaceId: String,
+    val cardId: String,
+    val frontText: String?,
+    val answerCount: Int
+)
+
+interface ProgressPracticeDetails {
+    suspend fun loadPage(offset: Int): List<ProgressPracticeCard>
+
+    companion object {
+        const val pageSize: Int = 25
+    }
+}
+
+data class ProgressPracticePeriod(
+    val totals: ProgressPracticeTotals?,
+    val details: ProgressPracticeDetails?,
+    val availableCardCount: Int,
+    val isHistoryLoading: Boolean
+)
+
+data class ProgressPracticeIdentity(
+    val ownerKey: String,
+    val workspaceBindings: Map<String, String?>
+)
+
+data class ProgressPracticeSnapshot(
+    val identity: ProgressPracticeIdentity,
+    val scopeKey: ProgressSeriesScopeKey,
+    val lifetime: ProgressPracticePeriod,
+    val period: ProgressPracticePeriod
+)
+
 data class ProgressSummarySnapshot(
     val scopeKey: ProgressSummaryScopeKey,
     val renderedSummary: CloudProgressSummary,
     val localFallback: CloudProgressSummary,
     val serverBase: CloudProgressSummary?,
     val source: ProgressSnapshotSource,
-    val isApproximate: Boolean
-)
+    val isApproximate: Boolean,
+    val practiceIdentity: ProgressPracticeIdentity?
+) {
+    constructor(
+        scopeKey: ProgressSummaryScopeKey, renderedSummary: CloudProgressSummary, localFallback: CloudProgressSummary,
+        serverBase: CloudProgressSummary?, source: ProgressSnapshotSource, isApproximate: Boolean
+    ) : this(scopeKey, renderedSummary, localFallback, serverBase, source, isApproximate, null)
+}
 
 data class ProgressSeriesSnapshot(
     val scopeKey: ProgressSeriesScopeKey,
@@ -42,8 +82,16 @@ data class ProgressSeriesSnapshot(
     val serverBase: CloudProgressSeries?,
     val pendingLocalOverlay: CloudProgressSeries,
     val source: ProgressSnapshotSource,
-    val isApproximate: Boolean
-)
+    val isApproximate: Boolean,
+    val practice: ProgressPracticeSnapshot?,
+    val practiceIdentity: ProgressPracticeIdentity?
+) {
+    constructor(
+        scopeKey: ProgressSeriesScopeKey, renderedSeries: CloudProgressSeries, localFallback: CloudProgressSeries,
+        serverBase: CloudProgressSeries?, pendingLocalOverlay: CloudProgressSeries, source: ProgressSnapshotSource,
+        isApproximate: Boolean
+    ) : this(scopeKey, renderedSeries, localFallback, serverBase, pendingLocalOverlay, source, isApproximate, null, null)
+}
 
 data class ProgressReviewScheduleSnapshot(
     val scopeKey: ProgressReviewScheduleScopeKey,
