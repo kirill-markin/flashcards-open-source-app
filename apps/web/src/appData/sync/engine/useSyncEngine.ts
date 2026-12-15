@@ -1143,24 +1143,35 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
 
   const joinOrStartWorkspaceSync = useCallback(function joinOrStartWorkspaceSync(
     workspace: WorkspaceSummary,
+    presentSyncFailure?: () => boolean,
   ): Promise<WorkspaceSyncOutcome> {
     const { workspaceId } = workspace;
-    const active = syncPromisesRef.current.get(workspaceId);
-    if (active === undefined) return runSyncForWorkspaceInternal(workspace, reportGlobalSyncError);
-    if (sessionVerificationState !== "verified" || session?.canonicalAccountId === undefined
-      || session.canonicalAccountId === session.userId) return active;
+    function joinOrStartCurrentSync(): Promise<WorkspaceSyncOutcome> {
+      const sync = syncPromisesRef.current.get(workspaceId) ?? runSyncForWorkspaceInternal(workspace, reportGlobalSyncError);
+      // The async starter wraps the task that reports failures.
+      const task = syncPromisesRef.current.get(workspaceId);
+      if (presentSyncFailure !== undefined && task !== undefined) {
+        syncFailurePresentersRef.current.set(task, presentSyncFailure);
+      }
+      return sync;
+    }
+
+    const hadActiveSync = syncPromisesRef.current.has(workspaceId);
+    const sync = joinOrStartCurrentSync();
+    if (!hadActiveSync || sessionVerificationState !== "verified" || session?.canonicalAccountId === undefined
+      || session.canonicalAccountId === session.userId) return sync;
     const syncGeneration = syncGenerationRef.current;
     const workspaceSyncGeneration = workspaceSyncGenerationsRef.current.get(workspaceId) ?? 0;
     // Verification can cancel the old account's run before it leaves the workspace map.
     const identity = bindSessionIdentitySignal(indexedDbOpenRecoveryState.signal);
-    return active.then((outcome) => {
+    return sync.then((outcome) => {
       const current = verifiedSessionRef.current;
       if (outcome !== "skipped" || identity.signal.aborted || isSyncWorkDiscarded(workspaceId)
         || !isCurrentWorkspaceSync(workspaceId, syncGeneration, workspaceSyncGeneration)
         || current?.userId !== session.userId
         || current.canonicalAccountId !== session.canonicalAccountId
         || getCachedSessionAccountId() !== session.canonicalAccountId) return outcome;
-      return syncPromisesRef.current.get(workspaceId) ?? runSyncForWorkspaceInternal(workspace, reportGlobalSyncError);
+      return joinOrStartCurrentSync();
     }).finally(identity.dispose);
   }, [
     indexedDbOpenRecoveryState.signal, isCurrentWorkspaceSync, isSyncWorkDiscarded, reportGlobalSyncError,
@@ -1185,11 +1196,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
 
     const syncGeneration = syncGenerationRef.current;
     const workspaceSyncGeneration = workspaceSyncGenerationsRef.current.get(workspaceId) ?? 0;
-    const sync = joinOrStartWorkspaceSync(activeWorkspace);
-    const activeSync = syncPromisesRef.current.get(workspaceId);
-    if (activeSync !== undefined) {
-      syncFailurePresentersRef.current.set(activeSync, presentSyncFailure);
-    }
+    const sync = joinOrStartWorkspaceSync(activeWorkspace, presentSyncFailure);
     const outcome = await waitForRecoveryGuardedSyncPhase(sync);
     if (outcome === "contended") throw new WorkspaceMaintenancePendingError(maintenanceSyncFailureMessage);
     if (outcome !== "completed" || isVisibleWorkspace(workspaceId) === false) {
