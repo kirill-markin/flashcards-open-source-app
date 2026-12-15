@@ -73,6 +73,15 @@ export const createdRolesByMigration = new Map([
 // migration contracts retain their original cutoffs.
 export const boundaryDefinitions = Object.freeze([
   Object.freeze({
+    migrationFileName: "0278_review_mode_ownership.sql",
+    expectedMigrationCount: 278,
+    testFiles: Object.freeze([
+      "src/auth/provedAccountUnion.postgres.integration.ts",
+      "src/community/accountUnion.postgres.integration.ts",
+      "src/guestAuth/upgrade/boundGuestSession.postgres.integration.ts",
+    ]),
+  }),
+  Object.freeze({
     migrationFileName: "0277_review_modes.sql",
     expectedMigrationCount: 277,
     testFiles: Object.freeze([
@@ -80,7 +89,6 @@ export const boundaryDefinitions = Object.freeze([
       "src/auth/stableClientAccountIdentity.postgres.integration.ts",
       "src/chatSandbox/sqlBridge/receipts.postgres.integration.ts",
       "src/chat/customInstructions.postgres.integration.ts",
-      "src/guestAuth/upgrade/boundGuestSession.postgres.integration.ts",
       "src/guestAuth/firstCardAdditionOnboarding.postgres.integration.ts",
       "src/aiConsent/consent.postgres.integration.ts",
       "src/auth/accountRetirement.postgres.integration.ts",
@@ -88,7 +96,6 @@ export const boundaryDefinitions = Object.freeze([
       "src/aiUsage/browserGuestTrial/budget.postgres.integration.ts",
       "src/auth/appleLifecycle.postgres.integration.ts",
       "src/auth/surrogateUserId.postgres.integration.ts",
-      "src/auth/provedAccountUnion.postgres.integration.ts",
       "src/workspaces/starterVisibility.postgres.integration.ts",
       "src/workspaces/cardMaintenance.postgres.integration.ts",
       "src/sync/replication/cardMaintenance.postgres.integration.ts",
@@ -198,13 +205,6 @@ export const boundaryDefinitions = Object.freeze([
     expectedMigrationCount: 215,
     testFiles: Object.freeze([
       "src/auth/accountConnectionPreparation.postgres.integration.ts",
-    ]),
-  }),
-  Object.freeze({
-    migrationFileName: "0209_account_community_union.sql",
-    expectedMigrationCount: 211,
-    testFiles: Object.freeze([
-      "src/community/accountUnion.postgres.integration.ts",
     ]),
   }),
   Object.freeze({

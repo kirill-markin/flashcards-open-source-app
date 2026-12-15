@@ -7,6 +7,7 @@ import { applyWorkspaceDatabaseScopeInExecutor, transactionWithUserScope, transa
 import { createCards, getCard, updateCard, upsertCardSnapshotInExecutor, submitReview, type CardSnapshotInput } from "../../cards";
 import { parseSyncPushInput } from "../../sync/contracts/input";
 import { ensureWorkspaceReplicaInExecutor } from "../../sync/identity/replica";
+import { lockWorkspaceSyncMetadataForHotChangesInExecutor } from "../../sync/replication/changes";
 import { processSyncPush } from "../../sync/replication/push";
 import { loadUserProgressSeries, loadUserProgressSummary } from "../../progress";
 import { createBrowserGuestSession, loadBrowserGuestSession } from "../browser/session";
@@ -25,6 +26,7 @@ import { linkGuestAnalyticsIdentityInExecutor } from "../identityLink";
 import { reapWebGuestInExecutor } from "../reaper";
 import { deleteGuestSessionInExecutor } from "../delete";
 import { hashGuestToken } from "../shared";
+import { completeBrowserGuestUpgradeInExecutor } from "./index";
 import { updateAccountPreferences } from "../../routes/system/account/accountPreferences";
 import { parseAccountPreferencesInput } from "../../routes/system/support";
 import { createPublicHttpErrorDetails, HttpError } from "../../shared/errors";
@@ -533,6 +535,84 @@ function withDemoUpgradeFixture(callback: (fixture: DemoUpgradeFixture) => Promi
   return withGuestUpgradeFixture(() => createGuestSession("ios", null), callback);
 }
 
+async function seedGuestPracticeAndHold({ guest, replicaId, snapshot }: DemoUpgradeFixture) {
+  return transactionWithWorkspaceScope(guest, async (executor) => {
+    const key = [guest.userId, guest.workspaceId, snapshot.cardId, replicaId];
+    const practice = await executor.query<Readonly<{
+      attempt_id: string; practice_sequence: string; answered_at_server: Date;
+    }>>(
+      `INSERT INTO content.practice_answers (user_id, workspace_id, card_id, replica_id, attempt_id,
+         session_id, rating, answered_at_client, time_zone, local_date, delay_seconds, shown_early)
+       VALUES ($1, $2, $3, $4, gen_random_uuid(), gen_random_uuid(), 0, '2026-03-01T23:30Z', 'Europe/Paris',
+         '2026-03-02', 60, true) RETURNING attempt_id, practice_sequence, answered_at_server`, key,
+    );
+    const hold = await executor.query<{ deferral_id: string }>(
+      `INSERT INTO content.review_deferrals (user_id, workspace_id, card_id, last_modified_by_replica_id,
+         last_operation_id, observed_fsrs_last_reviewed_at, observed_maintenance_revision, client_updated_at, deferred_until)
+       SELECT $1, workspace_id, card_id, $4, gen_random_uuid(), fsrs_last_reviewed_at, maintenance_revision,
+         '2040-01-01T01:00Z', '2040-01-01T03:00Z' FROM content.cards WHERE workspace_id=$2 AND card_id=$3
+       RETURNING deferral_id`, key,
+    );
+    return { ...practice.rows[0], ...hold.rows[0] };
+  });
+}
+
+test("guest merge remaps private practice and holds to a writable destination replica exactly once", async () => {
+  await withDemoUpgradeFixture(async (fixture) => {
+    const { guest, ownerPool, replicaId, snapshot, subject, targetUserId, targetWorkspaceId } = fixture;
+    await ownerPool.query("UPDATE content.cards SET maintenance_revision=4 WHERE card_id=$1", [snapshot.cardId]);
+    await ownerPool.query("UPDATE org.user_settings SET practice_again_seconds=120 WHERE user_id=$1", [guest.userId]);
+    const saved = await seedGuestPracticeAndHold(fixture);
+    const selection = { type: "existing", workspaceId: targetWorkspaceId } as const;
+    const completion = await completeGuestUpgrade(guest.guestToken, subject, selection, UPGRADE_CAPABILITIES);
+    assert.equal(completion.workspace.workspaceId, targetWorkspaceId);
+    const replay = await completeGuestUpgrade(guest.guestToken, subject, selection, UPGRADE_CAPABILITIES);
+    assert.equal(replay.outcome, "idempotent_replay");
+    const aliases = await ownerPool.query<{ replica_id: string }>(
+      `SELECT replica.replica_id FROM auth.guest_replica_aliases AS mapping
+       JOIN sync.workspace_replicas AS replica ON replica.replica_id = mapping.target_replica_id
+       WHERE mapping.source_guest_replica_id = $1 AND replica.user_id = $2 AND replica.workspace_id = $3`,
+      [replicaId, targetUserId, targetWorkspaceId],
+    );
+    assert.equal(aliases.rowCount, 1);
+    const mapped = aliases.rows[0].replica_id;
+    assert.notEqual(mapped, replicaId);
+    assert.equal((await ownerPool.query("SELECT 1 FROM sync.workspace_replicas WHERE replica_id=$1", [replicaId])).rowCount, 0);
+    const scope = { userId: targetUserId, workspaceId: targetWorkspaceId };
+    await transactionWithWorkspaceScope(scope, async (executor) => {
+      const attempts = await executor.query(
+        `SELECT attempt_id, replica_id, answered_at_client, answered_at_server, practice_sequence > $1 AS refreshed
+         FROM content.practice_answers WHERE card_id=$2`, [saved.practice_sequence, snapshot.cardId],
+      );
+      assert.deepEqual(attempts.rows, [{
+        attempt_id: saved.attempt_id, replica_id: mapped, answered_at_client: new Date("2026-03-01T23:30Z"),
+        answered_at_server: saved.answered_at_server, refreshed: true,
+      }]);
+      const holds = await executor.query(
+        `SELECT hold.deferral_id <> $1 AS fresh, hold.deferred_until, hold.last_modified_by_replica_id,
+           hold.observed_maintenance_revision = card.maintenance_revision AS valid_basis, change.replica_id
+         FROM content.review_deferrals AS hold JOIN content.cards AS card USING (workspace_id, card_id)
+         JOIN sync.hot_changes AS change ON change.workspace_id=hold.workspace_id
+           AND change.entity_type='review_deferral' AND change.entity_id=hold.deferral_id::text
+         WHERE hold.card_id=$2`, [saved.deferral_id, snapshot.cardId],
+      );
+      assert.deepEqual(holds.rows, [{
+        fresh: true, deferred_until: new Date("2040-01-01T03:00Z"), last_modified_by_replica_id: mapped,
+        valid_basis: true, replica_id: mapped,
+      }]);
+      assert.equal((await executor.query(`UPDATE content.review_deferrals SET deferred_until=NULL, deleted_at=now(),
+        last_modified_by_replica_id=$1, last_operation_id=gen_random_uuid() WHERE card_id=$2`, [mapped, snapshot.cardId])).rowCount, 1);
+    });
+    assert.deepEqual((await ownerPool.query(`SELECT reviewed_by_user_id, local_date::text, review_count, practice_count
+      FROM progress.user_active_review_days WHERE reviewed_by_user_id = ANY($1::text[])`, [[guest.userId, targetUserId]])).rows,
+    [{ reviewed_by_user_id: targetUserId, local_date: "2026-03-02", review_count: 0, practice_count: 1 }]);
+    assert.equal((await ownerPool.query("SELECT 1 FROM community.public_review_activity_facts WHERE reviewed_by_user_id=$1",
+      [targetUserId])).rowCount, 0);
+    assert.equal((await ownerPool.query("SELECT practice_again_seconds FROM org.user_settings WHERE user_id=$1",
+      [targetUserId])).rows[0].practice_again_seconds, 60);
+  });
+});
+
 test("guest linking respects the destination reset and carries the latest genuine addition", async (t) => {
   const cases = [
     { label: "only an addition before reset", reset: true, additions: [-1_000], expected: false },
@@ -931,12 +1011,16 @@ test("new-account binding and legacy explicit merge retain the demo and its revi
   await withDemoUpgradeFixture(async (fixture) => {
     const { guest, snapshot, ownerPool } = fixture;
     const reviewEventId = await reviewDemoInFixture(fixture);
+    const saved = await seedGuestPracticeAndHold(fixture);
     const newSubject = randomUUID();
     assert.deepEqual(await prepareGuestUpgrade(guest.guestToken, newSubject, null), { mode: "bound" });
     const completed = await completeGuestUpgrade(guest.guestToken, newSubject, {
       type: "existing", workspaceId: guest.workspaceId,
     }, UPGRADE_CAPABILITIES);
     assert.equal(completed.droppedEntities, undefined);
+    assert.deepEqual((await ownerPool.query(`SELECT attempt_id, practice_sequence, answered_at_server, deferral_id
+      FROM content.practice_answers JOIN content.review_deferrals USING (user_id, workspace_id, card_id)
+      WHERE user_id=$1 AND workspace_id=$2`, [guest.userId, guest.workspaceId])).rows, [saved]);
     assert.equal((await ownerPool.query("SELECT card_id FROM content.cards WHERE workspace_id = $1 AND card_id = $2", [guest.workspaceId, snapshot.cardId])).rowCount, 1);
     assert.equal((await ownerPool.query("SELECT review_event_id FROM content.review_events WHERE workspace_id = $1 AND review_event_id = $2", [guest.workspaceId, reviewEventId])).rowCount, 1);
   });
@@ -1114,12 +1198,43 @@ test("conflicting instructions preserve both destinations and transfer additiona
       executor, { ...installation, userId: other.userId, installationId: randomUUID() },
     ));
     const otherReviewId = await addReview(other.userId, otherReplicaId, 0, reviewDay + "T14:00:00.000Z");
+    const practice = async (userId: string, replica: string) => transactionWithWorkspaceScope(
+      { userId, workspaceId: additionalId },
+      async (executor) => (await executor.query<{ attempt_id: string; practice_sequence: string }>(
+        `INSERT INTO content.practice_answers (user_id, workspace_id, card_id, replica_id, attempt_id,
+           session_id, rating, answered_at_client, time_zone, local_date, delay_seconds, shown_early)
+         VALUES ($1, $2, $3, $4, gen_random_uuid(), gen_random_uuid(), 1, $5, 'UTC', $6, 600, false)
+         RETURNING attempt_id, practice_sequence`,
+        [userId, additionalId, card.cardId, replica, reviewDay + "T15:00:00.000Z", reviewDay],
+      )).rows[0],
+    );
+    const guestAttempt = await practice(guest.userId, replicaId);
+    const priorCursor = await practice(targetUserId, targetReplicaId);
+    const cleared = await ownerPool.query<{ deferral_id: string }>(
+      `INSERT INTO content.review_deferrals (user_id, workspace_id, card_id, last_modified_by_replica_id,
+         last_operation_id, observed_maintenance_revision, client_updated_at, deleted_at, deferred_until)
+       VALUES ($1, $2, $3, $4, 'clear', 0, '2040-01-02', '2040-01-02', NULL),
+              ($5, $2, $3, $6, 'older', 0, '2040-01-01', NULL, '2040-01-03')
+       RETURNING deferral_id`,
+      [targetUserId, additionalId, card.cardId, targetReplicaId, guest.userId, replicaId],
+    );
     await saveWorkspaceChatInstructionsForUser(guest.userId, guest.workspaceId, "Answer in Spanish.");
     await saveWorkspaceChatInstructionsForUser(guest.userId, additionalId, "Answer in French.");
     await saveWorkspaceChatInstructionsForUser(targetUserId, targetWorkspaceId, "Answer in German.");
 
     assert.deepEqual(await prepareBrowserGuestUpgrade(guest.guestToken, subject, null), { mode: "merge_required" });
     const selection = { type: "existing", workspaceId: targetWorkspaceId.toUpperCase() } as const;
+    for (const userId of [guest.userId, targetUserId]) {
+      await transactionWithWorkspaceScope({ userId, workspaceId: additionalId }, async (writer) => {
+        await lockWorkspaceSyncMetadataForHotChangesInExecutor(writer, additionalId);
+        await assert.rejects(unsafeTransaction(async (executor) => {
+          await executor.query("SET LOCAL lock_timeout='1s'", []);
+          return completeBrowserGuestUpgradeInExecutor(executor, guest.guestToken, subject, selection, UPGRADE_CAPABILITIES);
+        }), { statusCode: 409, code: "GUEST_UPGRADE_GUEST_BUSY" });
+        assert.equal((await writer.query("SELECT user_id FROM org.user_settings WHERE user_id=$1 FOR KEY SHARE NOWAIT", [userId])).rowCount, 1);
+      });
+      assert.equal((await ownerPool.query("SELECT 1 FROM auth.guest_upgrade_history WHERE source_guest_user_id=$1", [guest.userId])).rowCount, 0);
+    }
     const completion = await completeBrowserGuestUpgrade(guest.guestToken, subject, selection, UPGRADE_CAPABILITIES);
     const resolvedId = completion.workspace.workspaceId;
     workspaceIds.push(resolvedId);
@@ -1165,6 +1280,16 @@ test("conflicting instructions preserve both destinations and transfer additiona
     assert.deepEqual(activeCard.rows, [{ card_id: fixture.snapshot.cardId }]);
     await transactionWithWorkspaceScope({ userId: targetUserId, workspaceId: additionalId }, async (executor) => {
       assert.equal(await ensureWorkspaceReplicaInExecutor(executor, { ...installation, userId: targetUserId }), replicaId);
+      assert.deepEqual((await executor.query(
+        "SELECT attempt_id, replica_id FROM content.practice_answers WHERE practice_sequence > $1",
+        [priorCursor.practice_sequence],
+      )).rows, [{ attempt_id: guestAttempt.attempt_id, replica_id: replicaId }]);
+      assert.deepEqual((await executor.query(
+        "SELECT deferral_id, deferred_until, last_operation_id FROM content.review_deferrals", [],
+      )).rows, [{ deferral_id: cleared.rows[0].deferral_id, deferred_until: null, last_operation_id: "clear" }]);
+      assert.equal((await executor.query(
+        "SELECT 1 FROM sync.hot_changes WHERE workspace_id=$1 AND entity_type='review_deferral'", [additionalId],
+      )).rowCount, 0);
       const cards = await executor.query("SELECT card_id FROM content.cards WHERE card_id = $1", [card.cardId]);
       const reviews = await executor.query(
         "SELECT review_event_id, reviewed_by_user_id FROM content.review_events WHERE card_id = $1 ORDER BY reviewed_at_client",
@@ -1191,14 +1316,18 @@ test("conflicting instructions preserve both destinations and transfer additiona
       { review_event_id: targetReviewId, reviewed_by_user_id: targetUserId, profile_owner: targetUserId, is_countable: true, exclusion_reason: null },
       { review_event_id: otherReviewId, reviewed_by_user_id: other.userId, profile_owner: other.userId, is_countable: false, exclusion_reason: "again" },
     ]);
-    const activeDays = await ownerPool.query<Readonly<{ reviewed_by_user_id: string; review_count: number }>>(
-      "SELECT reviewed_by_user_id, review_count FROM progress.user_active_review_days WHERE reviewed_by_user_id = ANY($1::text[]) AND local_date = $2",
+    const activeDays = await ownerPool.query<Readonly<{ reviewed_by_user_id: string; review_count: number; practice_count: number }>>(
+      "SELECT reviewed_by_user_id, review_count, practice_count FROM progress.user_active_review_days WHERE reviewed_by_user_id = ANY($1::text[]) AND local_date = $2",
       [[guest.userId, targetUserId, other.userId], reviewDay],
     );
-    assert.deepEqual(new Map(activeDays.rows.map((row) => [row.reviewed_by_user_id, row.review_count])), new Map([
-      [targetUserId, 2],
-      [other.userId, 1],
+    assert.deepEqual(new Map(activeDays.rows.map((row) => [row.reviewed_by_user_id, [row.review_count, row.practice_count]])), new Map([
+      [targetUserId, [2, 2]],
+      [other.userId, [1, 0]],
     ]));
+    await transactionWithWorkspaceScope({ userId: other.userId, workspaceId: additionalId }, async (executor) => {
+      assert.equal((await executor.query("SELECT 1 FROM content.practice_answers", [])).rowCount, 0);
+      assert.equal((await executor.query("SELECT 1 FROM content.review_deferrals", [])).rowCount, 0);
+    });
     const { summary } = await loadUserProgressSummary({ userId: targetUserId, timeZone });
     assert.equal(summary.activeReviewDays, 1);
     assert.equal(summary.lastReviewedOn, reviewDay);
@@ -1396,8 +1525,8 @@ test("a failed source cleanup rolls back the target instruction and additional m
   });
 });
 
-test("conversion with an uppercase destination waits for a target owner's workspace lock", async () => {
-  await withDemoUpgradeFixture(async ({ guest, subject, targetUserId, targetWorkspaceId, workspaceIds }) => {
+test("conversion with an uppercase destination waits for another owner's workspace lock", async () => {
+  await withDemoUpgradeFixture(async ({ ownerPool, guest, subject, targetUserId, targetWorkspaceId, userIds, workspaceIds }) => {
     await saveWorkspaceChatInstructionsForUser(guest.userId, guest.workspaceId, "Guest rule.");
     await assert.rejects(completeGuestUpgrade(
       guest.guestToken, subject, { type: "existing", workspaceId: guest.workspaceId.toUpperCase() }, UPGRADE_CAPABILITIES,
@@ -1405,9 +1534,14 @@ test("conversion with an uppercase destination waits for a target owner's worksp
     await assert.rejects(completeGuestUpgrade(
       guest.guestToken, subject, { type: "existing", workspaceId: targetWorkspaceId.replaceAll("-", "") }, UPGRADE_CAPABILITIES,
     ), { code: "WORKSPACE_NOT_FOUND" });
+    const otherOwner = randomUUID();
+    userIds.push(otherOwner);
+    await ownerPool.query("INSERT INTO org.user_settings(user_id) VALUES ($1)", [otherOwner]);
+    await ownerPool.query("INSERT INTO org.workspace_memberships(workspace_id,user_id,role) VALUES ($1,$2,'owner')",
+      [targetWorkspaceId, otherOwner]);
     let notifyTargetLock = (): void => {};
     const reachedTargetLock = new Promise<void>((resolve) => { notifyTargetLock = resolve; });
-    const { completion } = await transactionWithWorkspaceScope({ userId: targetUserId, workspaceId: targetWorkspaceId }, async (writer) => {
+    const { completion } = await transactionWithWorkspaceScope({ userId: otherOwner, workspaceId: targetWorkspaceId }, async (writer) => {
       await lockWorkspaceMembershipLifecyclesInExecutor(writer, [targetWorkspaceId]);
       const completion = unsafeTransaction((executor) => completeGuestUpgradeInExecutor({
         query<Row extends pg.QueryResultRow>(sql: string, params: ReadonlyArray<SqlValue>): Promise<pg.QueryResult<Row>> {

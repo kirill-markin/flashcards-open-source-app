@@ -158,8 +158,10 @@ export async function deleteRealAccountDataInExecutor(
   executor: DatabaseExecutor,
   appUserId: string,
 ): Promise<void> {
-  await executor.query("SELECT auth.erase_retired_account_shells()", []);
   await deleteAccountDataInExecutor(executor, appUserId);
+  // Workspace access locks now exclude late sync receipts. Shared replicas and retirement aliases
+  // outlive the profile, so the sweep can still identify every private change.
+  await executor.query("SELECT auth.erase_retired_account_shells()", []);
   // The event writer commits on a separate connection. Record before anonymizing
   // so the deletion event is included in the sweep under the same pseudonym.
   await recordAccountDeletedAnalytics(appUserId);

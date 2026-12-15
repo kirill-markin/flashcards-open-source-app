@@ -3,7 +3,13 @@ import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
-import { applyUserDatabaseScopeInExecutor, type DatabaseExecutor } from "../database";
+import {
+  applyUserDatabaseScopeInExecutor, applyWorkspaceDatabaseScopeInExecutor, queryWithWorkspaceScope,
+  transactionWithWorkspaceScope, type DatabaseExecutor,
+} from "../database";
+import { lockWorkspaceAccessLifecycleInExecutor } from "../workspaces/accessLocks";
+import { lockWorkspaceSyncMetadataForHotChangesInExecutor } from "../sync/replication/changes";
+import { ensureSystemWorkspaceReplica } from "../sync/identity/replica";
 import { resolveAiUsageOwnerInExecutor } from "../aiUsage/identity";
 import { authenticateGuestSession } from "../guestAuth/session";
 import { completeGuestUpgradeInExecutor, prepareGuestUpgradeInExecutor } from "../guestAuth/upgrade";
@@ -250,6 +256,96 @@ test("private account union preserves immutable data, original credentials, rest
     await runtime.query("ROLLBACK");
     if (fixture !== undefined) await remove(owner, fixture);
     await Promise.all([owner.end(), runtime.end()]);
+  }
+});
+
+async function practice(fixture: Fixture, userId: string, replicaId: string): Promise<Readonly<{
+  attempt_id: string; practice_sequence: string;
+}>> {
+  const workspaceId = fixture.workspaceIds[2];
+  const result = await queryWithWorkspaceScope<{ attempt_id: string; practice_sequence: string }>(
+    { userId, workspaceId },
+    `INSERT INTO content.practice_answers (user_id, workspace_id, card_id, replica_id, attempt_id, session_id,
+      rating, answered_at_client, time_zone, local_date, delay_seconds, shown_early)
+     VALUES ($1, $2, $3, $4, gen_random_uuid(), gen_random_uuid(), 0, '2026-03-01T10:00Z', 'UTC', '2026-03-01', 60, true)
+     RETURNING attempt_id, practice_sequence`,
+    [userId, workspaceId, fixture.card, replicaId],
+  );
+  return result.rows[0];
+}
+
+async function defer(fixture: Fixture, userId: string, replicaId: string, cleared: boolean): Promise<Readonly<{
+  entity_id: string; change_id: string;
+}>> {
+  const workspaceId = fixture.workspaceIds[2];
+  const result = await queryWithWorkspaceScope<{ entity_id: string; change_id: string }>(
+    { userId, workspaceId },
+    `WITH inserted AS (
+       INSERT INTO content.review_deferrals (user_id, workspace_id, card_id, last_modified_by_replica_id,
+         last_operation_id, observed_maintenance_revision, client_updated_at, deleted_at, deferred_until)
+       VALUES ($1, $2, $3, $4, $5, 0,
+         CASE WHEN $6 THEN '2026-03-01T11:00Z'::timestamptz ELSE '2026-03-01T10:00Z' END,
+         CASE WHEN $6 THEN '2026-03-01T11:00Z'::timestamptz END,
+         CASE WHEN NOT $6 THEN '2026-03-01T12:00Z'::timestamptz END)
+       RETURNING workspace_id, deferral_id, last_modified_by_replica_id, last_operation_id, client_updated_at
+     )
+     INSERT INTO sync.hot_changes (workspace_id, entity_type, entity_id, action, replica_id, operation_id, client_updated_at)
+     SELECT workspace_id, 'review_deferral', deferral_id::text, 'upsert', last_modified_by_replica_id,
+       last_operation_id, client_updated_at FROM inserted RETURNING entity_id, change_id`,
+    [userId, workspaceId, fixture.card, replicaId, randomUUID(), cleared],
+  );
+  return result.rows[0];
+}
+
+test("proved union rechecks private facts and publishes winners past a hydrated member's cursors once", async () => {
+  const owner = connection();
+  let fixture: Fixture | undefined;
+  try {
+    await owner.connect();
+    await owner.query("SET statement_timeout='10s'");
+    fixture = await seed(owner);
+    const { source, target, friend, replica, workspaceIds: [, , workspaceId] } = fixture;
+    const destination = { userId: target, workspaceId };
+    const targetReplica = await ensureSystemWorkspaceReplica({
+      ...destination, actorKind: "ai_chat", actorKey: randomUUID(), platform: "system", appVersion: null, signal: null,
+    });
+    await owner.query("UPDATE org.user_settings SET review_later_enabled=false, practice_good_seconds=42 WHERE user_id=$1", [target]);
+    const before = await preview(owner, fixture);
+    const earlier = await practice(fixture, source, replica);
+    const cursor = await practice(fixture, target, targetReplica);
+    const practiced = await preview(owner, fixture);
+    assert.equal(practiced.ownerRows, before.ownerRows + 2);
+    assert.notEqual(practiced.fingerprint, before.fingerprint);
+    await assert.rejects(combine(owner, fixture, before), { code: "P0A01" });
+    const cleared = await defer(fixture, source, replica, true);
+    const live = await defer(fixture, target, targetReplica, false);
+    const authorized = await preview(owner, fixture);
+    assert.equal(authorized.ownerRows, practiced.ownerRows + 2);
+    assert.notEqual(authorized.fingerprint, practiced.fingerprint);
+    await assert.rejects(combine(owner, fixture, practiced), { code: "P0A01" });
+    const result = await combine(owner, fixture, authorized);
+    assert.deepEqual(await combine(owner, fixture, authorized), result);
+    assert.deepEqual((await queryWithWorkspaceScope(destination,
+      "SELECT attempt_id, replica_id FROM content.practice_answers WHERE practice_sequence > $1",
+      [cursor.practice_sequence])).rows, [{ attempt_id: earlier.attempt_id, replica_id: replica }]);
+    assert.deepEqual((await queryWithWorkspaceScope(destination,
+      "SELECT deferral_id, deferred_until, deleted_at, last_modified_by_replica_id FROM content.review_deferrals", [])).rows,
+    [{ deferral_id: live.entity_id, deferred_until: null, deleted_at: new Date("2026-03-01T11:00Z"), last_modified_by_replica_id: replica }]);
+    assert.deepEqual((await owner.query(`SELECT entity_id FROM sync.hot_changes WHERE workspace_id=$1
+      AND entity_type='review_deferral' AND (entity_id=$2 OR change_id > $3)`,
+    [workspaceId, cleared.entity_id, live.change_id])).rows, [{ entity_id: live.entity_id }]);
+    assert.deepEqual((await owner.query(`SELECT review_count, practice_count FROM progress.user_active_review_days
+      WHERE reviewed_by_user_id = ANY($1::text[])`, [[source, target]])).rows, [{ review_count: 0, practice_count: 2 }]);
+    assert.deepEqual((await owner.query("SELECT review_later_enabled, practice_good_seconds FROM org.user_settings WHERE user_id=$1",
+      [target])).rows, [{ review_later_enabled: false, practice_good_seconds: 42 }]);
+    for (const table of ["content.practice_answers", "content.review_deferrals"]) {
+      assert.equal((await owner.query(`SELECT 1 FROM ${table} WHERE user_id=$1`, [source])).rowCount, 0);
+      assert.equal((await queryWithWorkspaceScope({ userId: friend, workspaceId }, `SELECT 1 FROM ${table}`, [])).rowCount, 0);
+    }
+    await practice(fixture, target, replica);
+  } finally {
+    if (fixture !== undefined) await remove(owner, fixture);
+    await owner.end();
   }
 });
 
@@ -594,7 +690,35 @@ test("later permanent deletion erases retired shells and all person histories wh
     }
     // Keep pre-union guest facts under their historical owners to exercise the recursive edge walk.
     await owner.query("UPDATE ai.usage_events SET user_id=$2 WHERE usage_event_id=$1", [fixture.usage[0], earlierGuest]);
+    const workspaceId = fixture.workspaceIds[2];
+    const attempt = await practice(fixture, fixture.source, fixture.replica);
+    const hold = await defer(fixture, fixture.source, fixture.replica, false);
+    const friendReplica = await ensureSystemWorkspaceReplica({
+      userId: fixture.friend, workspaceId, actorKind: "ai_chat", actorKey: randomUUID(), platform: "system", appVersion: null, signal: null,
+    });
+    const friendHold = await defer(fixture, fixture.friend, friendReplica, false);
+    const friendAttempt = await practice(fixture, fixture.friend, friendReplica);
+    await owner.query(`INSERT INTO sync.applied_operations_current
+      (workspace_id, replica_id, operation_id, operation_type, entity_type, entity_id, client_updated_at)
+      VALUES ($1, $2, gen_random_uuid(), 'append', 'practice_answer', $3, now()),
+        ($1, $2, gen_random_uuid(), 'upsert', 'review_deferral', $4, now())`,
+    [workspaceId, fixture.replica, attempt.attempt_id, fixture.card]);
     await combine(owner, fixture, await preview(owner, fixture));
+    const moved = await owner.query("SELECT deferral_id FROM content.review_deferrals WHERE user_id=$1", [fixture.target]);
+    assert.equal(moved.rowCount, 1);
+    assert.notEqual(moved.rows[0].deferral_id, hold.entity_id);
+    // Historical records on a retired replica must be swept without touching another member's copy.
+    const aliasReplica = randomUUID();
+    await owner.query(`INSERT INTO sync.workspace_replicas(replica_id,workspace_id,user_id,actor_kind,actor_key,platform)
+      VALUES ($1,$2,$3,'ai_chat','alias','system')`, [aliasReplica, workspaceId, fixture.source]);
+    await owner.query(`INSERT INTO sync.hot_changes
+      (workspace_id, entity_type, entity_id, action, replica_id, operation_id, client_updated_at)
+      VALUES ($1,'review_deferral',$2,'upsert',$3,gen_random_uuid(),now())`, [workspaceId, hold.entity_id, aliasReplica]);
+    await owner.query(`INSERT INTO sync.applied_operations_current
+      (workspace_id, replica_id, operation_id, operation_type, entity_type, entity_id, client_updated_at)
+      VALUES ($1,$2,gen_random_uuid(),'upsert','review_deferral',$4,now()),
+             ($1,$3,gen_random_uuid(),'upsert','review_deferral',$4,now())`,
+    [workspaceId, aliasReplica, friendReplica, fixture.card]);
     const exclusionBefore = (await owner.query("SELECT * FROM analytics.excluded_actors WHERE actor_id=ANY($1::text[]) ORDER BY actor_id", [personIds])).rows;
     assert.equal(exclusionBefore.length, 4);
     assert.equal((await owner.query("SELECT user_id FROM analytics.product_events WHERE event_id=$1", [eventIds[0]])).rows[0].user_id, fixture.source);
@@ -606,8 +730,50 @@ test("later permanent deletion erases retired shells and all person histories wh
     await runtime.query("SELECT auth.lock_account_lifecycle($1)", [fixture.target]);
     await applyUserDatabaseScopeInExecutor(executor(runtime), { userId: fixture.target });
     await runtime.query("INSERT INTO auth.deleted_accounts(user_id_sha256) VALUES ($1)", [hash(fixture.target)]);
-    await deleteRealAccountDataInExecutor(executor(runtime), fixture.target);
+    const { target, replica, card } = fixture;
+    const deletionPid = (await runtime.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+    const { pending } = await transactionWithWorkspaceScope({ userId: target, workspaceId }, async (writer) => {
+      await lockWorkspaceAccessLifecycleInExecutor(writer, target, workspaceId);
+      await lockWorkspaceSyncMetadataForHotChangesInExecutor(writer, workspaceId);
+      const pending = Promise.allSettled([deleteRealAccountDataInExecutor(executor(runtime), target)]);
+      let blocked = false;
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        blocked = (await writer.query<{ blocked: boolean }>(
+          "SELECT pg_backend_pid()=ANY(pg_blocking_pids($1)) AS blocked", [deletionPid],
+        )).rows[0].blocked;
+        if (blocked) break;
+        await delay(10);
+      }
+      assert.equal(blocked, true);
+      const cleared = await writer.query(`WITH cleared AS (
+        UPDATE content.review_deferrals SET deferred_until=NULL, deleted_at=now(), last_operation_id=$4,
+          client_updated_at=now(), last_modified_by_replica_id=$3 WHERE workspace_id=$1 AND card_id=$2
+        RETURNING workspace_id, card_id, deferral_id, last_modified_by_replica_id, last_operation_id, client_updated_at
+      ), change AS (
+        INSERT INTO sync.hot_changes (workspace_id, entity_type, entity_id, action, replica_id, operation_id, client_updated_at)
+        SELECT workspace_id, 'review_deferral', deferral_id::text, 'upsert', last_modified_by_replica_id,
+          last_operation_id, client_updated_at FROM cleared RETURNING change_id
+      )
+      INSERT INTO sync.applied_operations_current
+        (workspace_id, replica_id, operation_id, operation_type, entity_type, entity_id, client_updated_at, resulting_hot_change_id)
+      SELECT workspace_id, last_modified_by_replica_id, last_operation_id, 'upsert', 'review_deferral', card_id::text,
+        client_updated_at, change_id FROM cleared CROSS JOIN change`, [workspaceId, card, replica, randomUUID()]);
+      assert.equal(cleared.rowCount, 1);
+      return { pending };
+    });
+    const [deletion] = await pending;
+    if (deletion.status === "rejected") throw deletion.reason;
     await runtime.query("COMMIT");
+    assert.deepEqual((await owner.query("SELECT attempt_id FROM content.practice_answers WHERE workspace_id=$1", [workspaceId])).rows,
+      [{ attempt_id: friendAttempt.attempt_id }]);
+    assert.deepEqual((await owner.query("SELECT deferral_id FROM content.review_deferrals WHERE workspace_id=$1", [workspaceId])).rows,
+      [{ deferral_id: friendHold.entity_id }]);
+    assert.deepEqual((await owner.query("SELECT entity_id FROM sync.hot_changes WHERE workspace_id=$1 AND entity_type='review_deferral'",
+      [workspaceId])).rows, [{ entity_id: friendHold.entity_id }]);
+    assert.deepEqual((await owner.query("SELECT replica_id FROM sync.applied_operations_current WHERE workspace_id=$1",
+      [workspaceId])).rows, [{ replica_id: friendReplica }]);
+    assert.equal((await owner.query("SELECT 1 FROM progress.user_active_review_days WHERE reviewed_by_user_id=ANY($1::text[])",
+      [personIds])).rowCount, 0);
     assert.equal((await owner.query("SELECT count(*)::int AS count FROM org.user_settings WHERE user_id=ANY($1::text[])", [[fixture.source, fixture.target]])).rows[0].count, 0);
     assert.equal((await owner.query("SELECT count(*)::int AS count FROM auth.guest_sessions WHERE session_id=$1", [fixture.guestSession])).rows[0].count, 0);
     for (const user of [fixture.source, fixture.target]) {
@@ -670,6 +836,15 @@ test("only proved-unused surplus starters are hidden and an all-starter union re
     const authorized = (await owner.query<Readonly<{ preview: Preview }>>(previewSql, [...users.slice(0, 2), 100, 8])).rows[0].preview;
     assert.equal(authorized.selectedWorkspaceId, workspaces[1]);
     assert.deepEqual(authorized.suppressedWorkspaceIds, [workspaces[0]]);
+    await owner.query("BEGIN");
+    await owner.query(`INSERT INTO content.practice_answers (user_id, workspace_id, card_id, replica_id, attempt_id,
+      session_id, rating, answered_at_client, time_zone, local_date, delay_seconds, shown_early)
+      VALUES ($1, $2, gen_random_uuid(), $2, gen_random_uuid(), gen_random_uuid(), 2, now(), 'UTC', current_date, 900, false)`,
+    [users[0], workspaces[0]]);
+    const practiced = (await owner.query<Readonly<{ preview: Preview }>>(previewSql, [...users.slice(0, 2), 100, 8])).rows[0].preview;
+    assert.equal(practiced.selectedWorkspaceId, workspaces[0]);
+    assert.deepEqual(practiced.suppressedWorkspaceIds, [workspaces[1]]);
+    await owner.query("ROLLBACK");
     const result = (await owner.query<Readonly<{ result: Result }>>(combineSql, [operation, ...users.slice(0, 2), JSON.stringify(authorized)])).rows[0].result;
     assert.equal(result.selectedWorkspaceId, workspaces[1]);
     await runtime.query("BEGIN");
@@ -677,13 +852,6 @@ test("only proved-unused surplus starters are hidden and an all-starter union re
     assert.deepEqual((await runtime.query("SELECT workspace_id FROM org.visible_workspace_ids($1)", [workspaces[1]])).rows,
       [{ workspace_id: workspaces[1] }]);
     await runtime.query("ROLLBACK");
-    // A meaningful write makes a suppressed root visible again without changing its backing ID.
-    await owner.query("UPDATE org.workspaces SET name='Adopted workspace' WHERE workspace_id=$1", [workspaces[0]]);
-    await runtime.query("BEGIN");
-    await applyUserDatabaseScopeInExecutor(executor(runtime), { userId: users[1] });
-    assert.equal((await runtime.query("SELECT workspace_id FROM org.visible_workspace_ids($1)", [workspaces[1]])).rowCount, 2);
-    await runtime.query("ROLLBACK");
-
     // Unknown provenance is retained even when every current value resembles a starter.
     await owner.query("BEGIN");
     await owner.query("INSERT INTO org.user_settings(user_id) VALUES ($1)", [users[2]]);
@@ -699,6 +867,41 @@ test("only proved-unused surplus starters are hidden and an all-starter union re
     await owner.query(combineSql, [unknownOperation, users[2], users[1], JSON.stringify(unknown)]);
     assert.equal((await owner.query("SELECT starter_suppressed_at FROM org.workspaces WHERE workspace_id=$1", [workspaces[2]])).rows[0].starter_suppressed_at, null);
     assert.equal((await owner.query("SELECT count(*)::int AS count FROM org.workspaces WHERE workspace_id=ANY($1::uuid[])", [workspaces])).rows[0].count, 3);
+
+    // Both an automatic starter and an explicitly omitted historical one still have a pristine demo.
+    const hidden = [workspaces[0], workspaces[2]];
+    await owner.query(`INSERT INTO content.cards(card_id,workspace_id,front_text,back_text,tags,metadata,
+      created_at,client_updated_at,last_modified_by_replica_id,last_operation_id)
+      SELECT id,id,'Question','Answer',ARRAY['demo'],
+        '{"version":1,"source":null,"onboardingDemo":{"version":1,"frontText":"Question","backText":"Answer",
+          "tags":["demo"],"cardType":"basic","wasEdited":false}}',now(),now(),id,'demo'
+      FROM unnest($1::uuid[]) AS id`, [hidden]);
+    await owner.query(`INSERT INTO org.workspace_starter_baselines(workspace_id,operation_id,baseline)
+      VALUES ($1,$2,org.workspace_starter_baseline($1))`, [workspaces[2], unknownOperation]);
+    await owner.query("UPDATE org.workspaces SET starter_suppressed_at=now() WHERE workspace_id=$1", [workspaces[2]]);
+    const visible = "SELECT workspace_id FROM org.visible_workspace_ids($1) WHERE workspace_id=$2";
+    for (const workspaceId of hidden) {
+      for (const action of [
+        `INSERT INTO content.practice_answers (user_id,workspace_id,card_id,replica_id,attempt_id,
+          session_id,rating,answered_at_client,time_zone,local_date,delay_seconds,shown_early)
+          VALUES ($1,$2,$2,$2,gen_random_uuid(),gen_random_uuid(),2,now(),'UTC',current_date,900,false)`,
+        `INSERT INTO content.review_deferrals (user_id,workspace_id,card_id,last_modified_by_replica_id,
+          last_operation_id,observed_maintenance_revision,client_updated_at,deferred_until)
+          VALUES ($1,$2,$2,$2,gen_random_uuid(),0,now(),now()+interval '2 hours')`,
+      ]) {
+        await runtime.query("BEGIN");
+        await applyWorkspaceDatabaseScopeInExecutor(executor(runtime), { userId: users[1], workspaceId });
+        assert.equal((await runtime.query(visible, [workspaces[1], workspaceId])).rowCount, 0);
+        await runtime.query(action, [users[1], workspaceId]);
+        assert.equal((await runtime.query(visible, [workspaces[1], workspaceId])).rowCount, 1);
+        await runtime.query("ROLLBACK");
+      }
+    }
+    await owner.query("UPDATE org.workspaces SET name='Adopted workspace' WHERE workspace_id=$1", [workspaces[0]]);
+    await runtime.query("BEGIN");
+    await applyUserDatabaseScopeInExecutor(executor(runtime), { userId: users[1] });
+    assert.equal((await runtime.query("SELECT workspace_id FROM org.visible_workspace_ids($1)", [workspaces[1]])).rowCount, 2);
+    await runtime.query("ROLLBACK");
   } finally {
     await runtime.query("ROLLBACK");
     await owner.query("ROLLBACK");
