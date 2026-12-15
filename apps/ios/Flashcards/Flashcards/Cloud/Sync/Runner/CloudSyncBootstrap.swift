@@ -1,5 +1,11 @@
 import Foundation
 
+private enum HotBootstrapProjection {
+    case all
+    case cardStatuses
+    case reviewDeferrals
+}
+
 struct InitialHotStateSyncResult: Hashable {
     let syncResult: CloudSyncResult
     let requiresPostPushHotHydration: Bool
@@ -23,17 +29,23 @@ extension CloudSyncRunner {
         syncBasePath: String,
         deferringUserAdditions: Bool
     ) async throws -> InitialHotStateSyncResult {
+        let scope = try self.database.reviewModeSyncScope(session: linkedSession, installationId: installationId)
         let firstPage = try await self.loadHotBootstrapPage(
             linkedSession: linkedSession,
             installationId: installationId,
             syncBasePath: syncBasePath,
             cursor: nil,
-            includeMediaAssets: true
+            projection: .all
         )
 
         if firstPage.remoteIsEmpty {
+            guard try self.database.reviewModeSyncScope(session: linkedSession, installationId: installationId) == scope else {
+                throw CancellationError()
+            }
             return InitialHotStateSyncResult(
                 syncResult: try await self.bootstrapEmptyRemoteWorkspace(
+                    firstPage: firstPage,
+                    scope: scope,
                     linkedSession: linkedSession,
                     workspaceId: workspaceId,
                     installationId: installationId,
@@ -46,6 +58,7 @@ extension CloudSyncRunner {
 
         return try await self.bootstrapNonEmptyRemoteWorkspace(
             firstPage: firstPage,
+            scope: scope,
             linkedSession: linkedSession,
             workspaceId: workspaceId,
             installationId: installationId,
@@ -55,94 +68,146 @@ extension CloudSyncRunner {
 
     private func bootstrapNonEmptyRemoteWorkspace(
         firstPage: RemoteBootstrapPullResponseEnvelope,
+        scope: ReviewModeScope?,
         linkedSession: CloudLinkedSession,
         workspaceId: String,
         installationId: String,
         syncBasePath: String
     ) async throws -> InitialHotStateSyncResult {
-        var appliedPullChangeCount = 0
-        var reviewScheduleImpactingPullChangeCount = 0
-        var changedEntityTypes = Set<SyncEntityType>()
+        var result = CloudSyncResult.noChanges
         var currentPage = firstPage
+        var cursor: String?
+        var includedDeferrals = true
         var pendingLocalHotEntityKeys = Set<PendingLocalHotEntityKey>()
         var appliedBootstrapHotEntityKeys = Set<PendingLocalHotEntityKey>()
         var requiresPostPushHotHydration = false
 
         while true {
-            let latestPendingLocalHotEntityKeys = try self.loadPendingLocalHotEntityKeys(workspaceId: workspaceId)
-            if latestPendingLocalHotEntityKeys.isDisjoint(with: appliedBootstrapHotEntityKeys) == false {
-                requiresPostPushHotHydration = true
+            guard currentPage.bootstrapHotChangeId == firstPage.bootstrapHotChangeId else {
+                throw LocalStoreError.validation("Bootstrap changed its hot watermark between pages")
             }
-            pendingLocalHotEntityKeys.formUnion(latestPendingLocalHotEntityKeys)
-
-            if currentPage.entries.contains(where: { $0.entityType == .card }) {
-                try self.database.recordFirstCardAdditionOnboardingRefreshForPulledCards(userId: linkedSession.userId)
-            }
-            for entry in currentPage.entries {
-                let entryKey = self.makePendingLocalHotEntityKey(
-                    entityType: entry.entityType,
-                    entityId: entry.entityId
-                )
-                if let entryKey, pendingLocalHotEntityKeys.contains(entryKey) {
+            includedDeferrals = includedDeferrals && currentPage.reviewDeferralsIncluded == true
+            let page = try self.database.withHotSyncTransaction(
+                session: linkedSession, installationId: installationId, scope: scope
+            ) { reviewStore in
+                let latestPending = try self.loadPendingLocalHotEntityKeys(workspaceId: workspaceId)
+                if !latestPending.isDisjoint(with: appliedBootstrapHotEntityKeys) {
                     requiresPostPushHotHydration = true
-                    continue
                 }
-
-                let applyResult = try self.database.applySyncBootstrapEntry(
-                    workspaceId: workspaceId,
-                    entry: CloudSyncMapper.makeSyncBootstrapEntry(workspaceId: workspaceId, entry: entry)
-                )
-                if applyResult.didApply == false {
-                    continue
+                pendingLocalHotEntityKeys.formUnion(latestPending)
+                if currentPage.entries.contains(where: { $0.entityType == .card }) {
+                    try self.database.recordFirstCardAdditionOnboardingRefreshForPulledCards(userId: linkedSession.userId)
                 }
-                if let entryKey {
-                    appliedBootstrapHotEntityKeys.insert(entryKey)
-                }
-                appliedPullChangeCount += 1
-                if applyResult.reviewScheduleImpact {
-                    reviewScheduleImpactingPullChangeCount += 1
-                }
-                changedEntityTypes.insert(entry.entityType)
-            }
-
-            if currentPage.hasMore == false {
-                if requiresPostPushHotHydration == false {
-                    requiresPostPushHotHydration = try self.finalizeBootstrapHotStateIfClean(
+                var changes = HotSyncPageChanges()
+                for entry in currentPage.entries {
+                    try Task.checkCancellation()
+                    if entry.entityType == .reviewDeferral && (reviewStore == nil || !includedDeferrals) { continue }
+                    let key = self.makePendingLocalHotEntityKey(entityType: entry.entityType, entityId: entry.entityId)
+                    if let key, pendingLocalHotEntityKeys.contains(key) {
+                        requiresPostPushHotHydration = true
+                        continue
+                    }
+                    let applied = try self.database.syncApplier.applySyncBootstrapEntry(
                         workspaceId: workspaceId,
-                        bootstrapHotChangeId: currentPage.bootstrapHotChangeId,
-                        appliedBootstrapHotEntityKeys: appliedBootstrapHotEntityKeys
+                        entry: CloudSyncMapper.makeSyncBootstrapEntry(workspaceId: workspaceId, entry: entry),
+                        reviewStore: reviewStore
+                    )
+                    if applied.didApply, let key { appliedBootstrapHotEntityKeys.insert(key) }
+                    changes.record(applied, entityType: entry.entityType)
+                }
+                var page = try changes.finish(database: self.database, workspaceId: workspaceId, entitlement: nil)
+                if !currentPage.hasMore {
+                    if let reviewStore {
+                        try self.database.workspaceSyncStateStore.setReviewDeferralsSnapshotChangeId(
+                            scope: reviewStore.scope, changeId: includedDeferrals ? firstPage.bootstrapHotChangeId : nil
+                        )
+                        if !includedDeferrals { page.reviewModeSyncIssue = reviewModeSyncUnavailable }
+                    }
+                    if !requiresPostPushHotHydration {
+                        requiresPostPushHotHydration = try self.finalizeBootstrapHotStateIfClean(
+                            workspaceId: workspaceId, bootstrapHotChangeId: firstPage.bootstrapHotChangeId,
+                            appliedBootstrapHotEntityKeys: appliedBootstrapHotEntityKeys
+                        )
+                    }
+                }
+                return page
+            }
+            result = result.merging(page)
+            if !currentPage.hasMore {
+                return InitialHotStateSyncResult(
+                    syncResult: result, requiresPostPushHotHydration: requiresPostPushHotHydration
+                )
+            }
+            guard let nextCursor = currentPage.nextCursor, !nextCursor.isEmpty, nextCursor != cursor else {
+                throw LocalStoreError.database("Bootstrap cursor did not advance while more pages remain")
+            }
+            cursor = nextCursor
+            currentPage = try await self.loadHotBootstrapPage(
+                linkedSession: linkedSession, installationId: installationId, syncBasePath: syncBasePath,
+                cursor: cursor, projection: .all
+            )
+        }
+    }
+
+    func hydrateReviewDeferralsIfNeeded(
+        linkedSession: CloudLinkedSession, installationId: String, syncBasePath: String
+    ) async throws -> CloudSyncResult {
+        guard let scope = try self.database.reviewModeSyncScope(session: linkedSession, installationId: installationId),
+              try self.database.workspaceSyncStateStore.loadReviewModeSyncState(scope: scope)
+                .reviewDeferralsSnapshotChangeId == nil else {
+            return .noChanges
+        }
+
+        // Older versions could advance past hidden personal changes. Replay from the
+        // existing general cursor after this snapshot, including writes made while paging.
+        var result = CloudSyncResult.noChanges
+        var cursor: String?
+        var watermark: Int64?
+        while true {
+            try Task.checkCancellation()
+            let page = try await self.loadHotBootstrapPage(
+                linkedSession: linkedSession, installationId: installationId, syncBasePath: syncBasePath,
+                cursor: cursor, projection: .reviewDeferrals
+            )
+            guard page.reviewDeferralsIncluded == true else {
+                result.reviewModeSyncIssue = reviewModeSyncUnavailable
+                return result
+            }
+            if let watermark, watermark != page.bootstrapHotChangeId {
+                throw LocalStoreError.validation("Review deferral snapshot changed its hot watermark between pages")
+            }
+            watermark = page.bootstrapHotChangeId
+            let appliedPage = try self.database.withHotSyncTransaction(
+                session: linkedSession, installationId: installationId, scope: scope
+            ) { store in
+                guard let store else { throw CancellationError() }
+                var changes = HotSyncPageChanges()
+                for entry in page.entries {
+                    try Task.checkCancellation()
+                    guard entry.entityType == .reviewDeferral else {
+                        throw LocalStoreError.validation("Unexpected \(entry.entityType.rawValue) in review deferral snapshot")
+                    }
+                    let applied = try self.database.syncApplier.applySyncBootstrapEntry(
+                        workspaceId: scope.workspaceId,
+                        entry: CloudSyncMapper.makeSyncBootstrapEntry(workspaceId: scope.workspaceId, entry: entry),
+                        reviewStore: store
+                    )
+                    changes.record(applied, entityType: entry.entityType)
+                }
+                if !page.hasMore {
+                    try self.database.workspaceSyncStateStore.setReviewDeferralsSnapshotChangeId(
+                        scope: scope, changeId: page.bootstrapHotChangeId
                     )
                 }
-
-                return InitialHotStateSyncResult(
-                    syncResult: CloudSyncResult(
-                        appliedPullChangeCount: appliedPullChangeCount,
-                        reviewScheduleImpactingPullChangeCount: reviewScheduleImpactingPullChangeCount,
-                        changedEntityTypes: changedEntityTypes,
-                        localIdRepairEntityTypes: [],
-                        acknowledgedOperationCount: 0,
-                        acknowledgedReviewEventOperationCount: 0,
-                        acknowledgedReviewScheduleImpactingOperationCount: 0,
-                        cleanedUpOperationCount: 0,
-                        cleanedUpReviewEventOperationCount: 0,
-                        cleanedUpReviewScheduleImpactingOperationCount: 0,
-                        entitlement: nil
-                    ),
-                    requiresPostPushHotHydration: requiresPostPushHotHydration
-                )
+                return try changes.finish(database: self.database, workspaceId: scope.workspaceId, entitlement: nil)
             }
-
-            guard let nextCursor = currentPage.nextCursor else {
-                throw LocalStoreError.database("Bootstrap cursor is missing while more bootstrap pages remain")
+            result = result.merging(appliedPage)
+            if !page.hasMore { return result }
+            guard let next = page.nextCursor, !next.isEmpty, next != cursor else {
+                throw LocalStoreError.validation("Review deferral snapshot cursor did not advance")
             }
-
-            currentPage = try await self.loadHotBootstrapPage(
-                linkedSession: linkedSession,
-                installationId: installationId,
-                syncBasePath: syncBasePath,
-                cursor: nextCursor,
-                includeMediaAssets: true
-            )
+            cursor = next
+            await Task.yield()
         }
     }
 
@@ -177,7 +242,7 @@ extension CloudSyncRunner {
                 installationId: installationId,
                 syncBasePath: syncBasePath,
                 cursor: cursor,
-                includeMediaAssets: false
+                projection: .cardStatuses
             )
             for entry in page.entries {
                 guard case .card(let card) = entry.payload, let status = card.status else {
@@ -253,7 +318,7 @@ extension CloudSyncRunner {
                 installationId: installationId,
                 syncBasePath: syncBasePath,
                 cursor: cursor,
-                includeMediaAssets: false
+                projection: .cardStatuses
             )
             try Task.checkCancellation()
             for entry in page.entries {
@@ -284,7 +349,7 @@ extension CloudSyncRunner {
         installationId: String,
         syncBasePath: String,
         cursor: String?,
-        includeMediaAssets: Bool
+        projection: HotBootstrapProjection
     ) async throws -> RemoteBootstrapPullResponseEnvelope {
         try await self.transport.request(
             apiBaseUrl: linkedSession.apiBaseUrl,
@@ -302,7 +367,8 @@ extension CloudSyncRunner {
                 isTestDistribution: TestDistribution.isTestDistribution,
                 cursor: cursor,
                 limit: 200,
-                includeMediaAssets: includeMediaAssets
+                includeMediaAssets: projection == .all,
+                reviewDeferralsOnly: projection == .reviewDeferrals
             )
         )
     }
@@ -312,25 +378,26 @@ extension CloudSyncRunner {
         bootstrapHotChangeId: Int64,
         appliedBootstrapHotEntityKeys: Set<PendingLocalHotEntityKey>
     ) throws -> Bool {
-        try self.database.core.inTransaction {
-            let latestPendingLocalHotEntityKeys = try self.loadPendingLocalHotEntityKeys(workspaceId: workspaceId)
-            guard latestPendingLocalHotEntityKeys.isDisjoint(with: appliedBootstrapHotEntityKeys) else {
-                return true
-            }
-
-            try self.database.setLastAppliedHotChangeId(
-                workspaceId: workspaceId,
-                changeId: bootstrapHotChangeId
-            )
-            try self.database.setHasHydratedHotState(
-                workspaceId: workspaceId,
-                hasHydratedHotState: true
-            )
-            return false
+        try self.database.core.requireReviewModeTransaction()
+        let latestPendingLocalHotEntityKeys = try self.loadPendingLocalHotEntityKeys(workspaceId: workspaceId)
+        guard latestPendingLocalHotEntityKeys.isDisjoint(with: appliedBootstrapHotEntityKeys) else {
+            return true
         }
+
+        try self.database.setLastAppliedHotChangeId(
+            workspaceId: workspaceId,
+            changeId: bootstrapHotChangeId
+        )
+        try self.database.setHasHydratedHotState(
+            workspaceId: workspaceId,
+            hasHydratedHotState: true
+        )
+        return false
     }
 
     private func bootstrapEmptyRemoteWorkspace(
+        firstPage: RemoteBootstrapPullResponseEnvelope,
+        scope: ReviewModeScope?,
         linkedSession: CloudLinkedSession,
         workspaceId: String,
         installationId: String,
@@ -383,7 +450,9 @@ extension CloudSyncRunner {
             bootstrapHotChangeId = responseHotChangeId
         }
 
-        try self.database.core.inTransaction {
+        let unavailable = try self.database.withHotSyncTransaction(
+            session: linkedSession, installationId: installationId, scope: scope
+        ) { store in
             let acknowledgedOperationIds = coveredOutboxEntries.map(\.operationId)
             try self.database.acknowledgeFirstCardAddition(
                 operationIds: acknowledgedOperationIds, userId: linkedSession.userId
@@ -397,6 +466,14 @@ extension CloudSyncRunner {
                 changeId: bootstrapHotChangeId
             )
             try self.database.setHasHydratedHotState(workspaceId: workspaceId, hasHydratedHotState: true)
+            if let store {
+                let included = firstPage.reviewDeferralsIncluded == true
+                try self.database.workspaceSyncStateStore.setReviewDeferralsSnapshotChangeId(
+                    scope: store.scope, changeId: included ? firstPage.bootstrapHotChangeId : nil
+                )
+                return !included
+            }
+            return false
         }
 
         var changedEntityTypes = Set<SyncEntityType>()
@@ -415,7 +492,8 @@ extension CloudSyncRunner {
             cleanedUpOperationCount: coveredOutboxEntries.count,
             cleanedUpReviewEventOperationCount: coveredReviewEventCount,
             cleanedUpReviewScheduleImpactingOperationCount: coveredScheduleImpactCount,
-            entitlement: nil
+            entitlement: nil,
+            reviewModeSyncIssue: unavailable ? reviewModeSyncUnavailable : nil
         )
     }
 }

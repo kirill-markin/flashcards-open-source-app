@@ -9,12 +9,40 @@ func syncAppliedRemoteChanges(result: CloudSyncResult) -> Bool {
     result.changedEntityTypes.isEmpty == false
 }
 
+// A retained card can be outside the SQL window. Check just this prepared set
+// before the ordinary reconciliation has a chance to keep it from the card cache.
+private func loadHeldPreparedCardIds(
+    databaseURL: URL, scope: ReviewModeScope, cardIds: Set<String>, now: Date
+) async throws -> Set<String> {
+    guard !cardIds.isEmpty else { return [] }
+    let reader = try LocalDatabase(readOnlyDatabaseURL: databaseURL)
+    let held = try reader.core.inReadTransaction {
+        guard try reader.reviewModeScope(workspaceId: scope.workspaceId) == scope else {
+            throw CancellationError()
+        }
+        return try reader.core.query(
+            sql: """
+            SELECT d.card_id FROM json_each(?) AS prepared
+            CROSS JOIN review_deferrals d CROSS JOIN cards
+            WHERE d.workspace_id = ? AND d.owner_id = ? AND d.card_id = prepared.value
+                AND d.deferred_until_millis > ? AND \(ReviewModeStore.matchingDeferralBasisSQL)
+            """,
+            values: [.text(try reader.core.encodeJsonString(value: cardIds))] + scope.bindings
+                + [.integer(epochMillis(date: now))] + scope.deferralBasisBindings
+        ) { statement in
+            DatabaseCore.columnText(statement: statement, index: 0)
+        }
+    }
+    try reader.close()
+    return Set(held)
+}
+
 @MainActor
 extension FlashcardsStore {
     /// Called right after the sync returns, before anything that can throw, so a caller that fails or never
     /// applies the result still leaves the next applied sync to rebuild.
     func markUnrebuiltSyncWritesIfNeeded(syncResult: CloudSyncResult) {
-        if syncAppliedRemoteChanges(result: syncResult) {
+        if !syncResult.changedEntityTypes.isSubset(of: [.reviewDeferral]) {
             self.hasUnrebuiltSyncWrites = true
         }
     }
@@ -77,6 +105,11 @@ extension FlashcardsStore {
             }
             return
         }
+        if let message = syncResult.reviewModeSyncIssue {
+            self.syncStatus = .failed(message: message)
+            if trigger.surfacesGlobalErrorMessage { self.globalErrorMessage = message }
+            return
+        }
         self.lastSuccessfulCloudSyncAt = nowIsoTimestamp()
         self.syncStatus = .idle
         self.globalErrorMessage = ""
@@ -99,8 +132,21 @@ extension FlashcardsStore {
         guard token != nil || self.hasUnrebuiltSyncWrites || syncAppliedRemoteChanges(result: syncResult) else {
             return
         }
-        // A failed sync can leave committed card changes with no pull counters to describe them.
-        if syncResult.reviewScheduleImpactingPullChangeCount > 0 || (token != nil && syncResult.appliedPullChangeCount == 0) {
+        let hasDeferrals = syncResult.changedEntityTypes.contains(.reviewDeferral)
+            || token?.hasPrefix(reviewDeferralRefreshTokenPrefix) == true
+        let onlyDeferrals = hasDeferrals && !self.hasUnrebuiltSyncWrites
+            && syncResult.changedEntityTypes.isSubset(of: [.reviewDeferral])
+            && token?.hasPrefix(reviewDeferralRefreshTokenPrefix) != false
+        // A resumed card page can make an already committed hold eligible even when
+        // replaying the identical deferral produced no change in this sync.
+        let removedHeldCards: Bool
+        if hasDeferrals || token != nil || syncResult.changedEntityTypes.contains(.card) {
+            removedHeldCards = try await self.removeHeldPreparedReviewCards(now: now, validateContext: validateContext)
+        } else {
+            removedHeldCards = false
+        }
+        let refreshDeferrals = hasDeferrals || removedHeldCards || (token != nil && syncResult.appliedPullChangeCount == 0)
+        if refreshDeferrals || syncResult.reviewScheduleImpactingPullChangeCount > 0 {
             self.reviewDueSourceVersion += 1
         }
         #if !targetEnvironment(macCatalyst)
@@ -109,12 +155,22 @@ extension FlashcardsStore {
             self.remoteCardRefreshAwaitingWidget = nil
         }
         #endif
-        let reviewRefreshOutcome = try await self.rebuildReviewDataAfterSyncAppliedRemoteChanges(
-            syncResult: syncResult,
-            now: now,
-            allowsVisibleChangeBanner: allowsVisibleChangeBanner,
-            validateContext: validateContext
-        )
+        if refreshDeferrals {
+            self.reviewScheduleVersion += 1
+        }
+        let reviewRefreshOutcome: ReviewRefreshOutcome
+        if onlyDeferrals {
+            reviewRefreshOutcome = try await self.refreshReviewState(
+                now: now, mode: .backgroundReconcileSilently, validateContext: validateContext
+            )
+        } else {
+            reviewRefreshOutcome = try await self.rebuildReviewDataAfterSyncAppliedRemoteChanges(
+                syncResult: syncResult,
+                now: now,
+                allowsVisibleChangeBanner: allowsVisibleChangeBanner,
+                validateContext: validateContext
+            )
+        }
         try validateContext()
         if reviewRefreshOutcome != .deferred, let database, let workspaceId, let token,
            self.database === database, self.workspace?.workspaceId == workspaceId {
@@ -124,7 +180,69 @@ extension FlashcardsStore {
             self.remoteCardRefreshAwaitingWidget = (database, workspaceId, token)
             #endif
         }
-        self.localReadVersion += 1
+        if !onlyDeferrals { self.localReadVersion += 1 }
+    }
+
+    private var preparedReviewCardIds: Set<String> {
+        var cardIds = Set(self.reviewQueue.map(\.cardId))
+        if let presentedReviewCard { cardIds.insert(presentedReviewCard.cardId) }
+        return cardIds
+    }
+
+    private func removeHeldPreparedReviewCards(now: Date, validateContext: () throws -> Void) async throws -> Bool {
+        guard let database, let workspaceId = self.workspace?.workspaceId,
+              try database.workspaceSettingsStore.loadCloudSettings().linkedUserId?.isEmpty == false else { return false }
+        let scope = try database.reviewModeScope(workspaceId: workspaceId)
+        try Task.checkCancellation()
+        let interrupted = self.reviewRuntime.activeReviewLoadRequestIds
+        self.reviewRuntime.invalidateReviewSource()
+        let invalidatedVersion = self.reviewRuntime.currentReviewSourceVersion()
+
+        func stillOwnsInterruptedLoads() -> Bool {
+            self.reviewRuntime.reviewSourceVersionMatches(sourceVersion: invalidatedVersion)
+                && !interrupted.isDisjoint(with: self.reviewRuntime.activeReviewLoadRequestIds)
+        }
+
+        func sameOwner() throws -> Bool {
+            guard self.database === database, self.workspace?.workspaceId == workspaceId else { return false }
+            return try database.reviewModeScope(workspaceId: workspaceId) == scope
+        }
+
+        while true {
+            let sourceVersion = self.reviewRuntime.currentReviewSourceVersion()
+            let cardIds = self.preparedReviewCardIds
+            let held: Set<String>
+            do {
+                held = try await loadHeldPreparedCardIds(
+                    databaseURL: database.databaseURL, scope: scope, cardIds: cardIds, now: now
+                )
+                try Task.checkCancellation()
+                try validateContext()
+            } catch {
+                if stillOwnsInterruptedLoads(), try sameOwner() {
+                    self.resumeReviewLoadsInvalidatedBySourceChange(now: now)
+                }
+                throw error
+            }
+            guard try sameOwner() else { throw CancellationError() }
+            guard self.reviewRuntime.reviewSourceVersionMatches(sourceVersion: sourceVersion),
+                  self.preparedReviewCardIds == cardIds else { continue }
+            guard !held.isEmpty else {
+                if stillOwnsInterruptedLoads() { self.resumeReviewLoadsInvalidatedBySourceChange(now: now) }
+                return false
+            }
+
+            // A head started during the read can restore its captured next card from the cache.
+            let restartHead = self.isReviewHeadLoading
+            if restartHead { self.reviewRuntime.cancelActiveReviewLoad() }
+            self.reviewRuntime.invalidateReviewReconciliation()
+            self.reviewQueue.removeAll { held.contains($0.cardId) }
+            if let shown = self.presentedReviewCard, held.contains(shown.cardId) {
+                self.presentedReviewCard = self.reviewRuntime.visibleReviewQueue(publishedState: self.currentReviewPublishedState()).first
+            }
+            if restartHead || stillOwnsInterruptedLoads() { self.resumeReviewLoadsInvalidatedBySourceChange(now: now) }
+            return true
+        }
     }
 
     /**

@@ -166,6 +166,7 @@ struct CloudSyncRunner {
                 workspaceId: workspaceId, installationId: installationId
             )
         }
+        try self.database.reconcileDeferralOwnerIfNeeded(session: linkedSession, installationId: installationId)
         let initialHotStateSyncResult: InitialHotStateSyncResult?
 
         if try self.database.hasHydratedHotState(workspaceId: workspaceId) == false {
@@ -180,6 +181,11 @@ struct CloudSyncRunner {
             initialHotStateSyncResult = hotStateSyncResult
         } else {
             initialHotStateSyncResult = nil
+            syncResult = syncResult.merging(
+                try await self.hydrateReviewDeferralsIfNeeded(
+                    linkedSession: linkedSession, installationId: installationId, syncBasePath: syncBasePath
+                )
+            )
         }
 
         syncResult = syncResult.merging(

@@ -605,9 +605,11 @@ func makeSyncStatusPresentation(status: SyncStatus, cloudState: CloudAccountStat
             title: aiSettingsLocalizedFormat("settings.sync.blocked", "Sync blocked: %@", message),
             tone: .failure
         )
-    case .failed:
+    case .failed(let message):
         return SyncStatusPresentation(
-            title: aiSettingsLocalized("settings.sync.failed.generic", "Sync failed"),
+            title: message.isEmpty
+                ? aiSettingsLocalized("settings.sync.failed.generic", "Sync failed")
+                : aiSettingsLocalizedFormat("settings.sync.failed", "Sync failed: %@", message),
             tone: .failure
         )
     case .localStorageFull:

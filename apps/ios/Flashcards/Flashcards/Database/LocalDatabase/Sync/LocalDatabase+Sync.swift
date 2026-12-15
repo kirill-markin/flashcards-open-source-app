@@ -1,6 +1,8 @@
 import CryptoKit
 import Foundation
+import os
 
+private let latestDeferralOwnerRequests = OSAllocatedUnfairLock(initialState: [String: ContinuousClock.Instant]())
 private let referencedMediaAssetCacheValidationChunkSizeBytes: Int = 1_048_576
 
 private struct ReferencedMediaAssetCacheFileValidation: Hashable {
@@ -13,7 +15,159 @@ struct HotBootstrapPushSnapshot {
     let coveredOutboxEntries: [PersistedOutboxEntry]
 }
 
+let reviewDeferralRefreshTokenPrefix = "review_deferral:"
+
+extension ReviewModeScope {
+    // Mirrors buildSystemWorkspaceReplicaId in sync/identity/replica.ts.
+    private func maintenanceReplicaId(actorKey: String) -> String {
+        let seed = "\(self.workspaceId):workspace_reset:\(actorKey)"
+        var bytes = Array(SHA256.hash(data: Data(seed.utf8)).prefix(16))
+        bytes[6] = (bytes[6] & 0x0f) | 0x50
+        bytes[8] = (bytes[8] & 0x3f) | 0x80
+        return UUID(uuid: (
+            bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+            bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]
+        )).uuidString.lowercased()
+    }
+
+    var resetProgressReplicaId: String { self.maintenanceReplicaId(actorKey: "reset-progress") }
+    var removeTagReplicaId: String { self.maintenanceReplicaId(actorKey: "remove-tag") }
+
+    var deferralBasisBindings: [SQLiteValue] {
+        [
+            .text(self.resetProgressReplicaId), .text(self.installationId),
+            .text(self.installationId), .text(self.removeTagReplicaId)
+        ]
+    }
+}
+
+extension ReviewModeStore {
+    static let matchingDeferralBasisSQL = """
+        \(cardStoreReviewableSQL) AND d.deleted_at_millis IS NULL AND \(reviewDeferralMatchesCardSQL)
+        """
+
+    func hasMatchingDeferralBasis(cardId: String) throws -> Bool {
+        try self.core.scalarInt(
+            sql: """
+            SELECT EXISTS (
+                SELECT 1 FROM review_deferrals d CROSS JOIN cards
+                WHERE d.workspace_id = ? AND d.owner_id = ? AND d.card_id = ?
+                    AND \(Self.matchingDeferralBasisSQL)
+            )
+            """,
+            values: self.scope.bindings + [.text(cardId)] + self.scope.deferralBasisBindings
+        ) == 1
+    }
+}
+
 extension LocalDatabase {
+    func reviewModeSyncScope(session: CloudLinkedSession, installationId: String) throws -> ReviewModeScope? {
+        try Task.checkCancellation()
+        let settings = try self.workspaceSettingsStore.loadCloudSettings()
+        guard settings.installationId == installationId else { throw CancellationError() }
+        guard let userId = settings.linkedUserId, !userId.isEmpty else { return nil }
+        guard settings.cloudState == (session.authorization.isGuest ? .guest : .linked),
+              userId == session.userId, (settings.activeWorkspaceId ?? settings.linkedWorkspaceId) == session.workspaceId else {
+            throw CancellationError()
+        }
+        let configuration = try loadCloudServiceConfiguration()
+        guard configuration.mode == session.configurationMode,
+              equivalentStoredCloudApiBaseUrls(configuration: configuration).contains(session.apiBaseUrl) else {
+            throw CancellationError()
+        }
+        return try ReviewModeScope(workspaceId: session.workspaceId, cloudSettings: settings)
+    }
+
+    private func deferralOwnerKey(
+        installationId: String, localUserId: String, apiBaseUrl: String, mode: CloudServiceConfigurationMode
+    ) throws -> String {
+        let hosts = equivalentStoredCloudApiBaseUrls(apiBaseUrl: apiBaseUrl, mode: mode)
+        let identity = [installationId, localUserId, mode.rawValue] + hosts.sorted()
+        let digest = SHA256.hash(data: try JSONEncoder().encode(identity))
+        return "review-deferral-owner." + Data(digest).base64EncodedString()
+    }
+
+    func recordVerifiedDeferralOwner(
+        identity: CloudAccountIdentity, localUserId: String, installationId: String, apiBaseUrl: String,
+        requestedAt: ContinuousClock.Instant
+    ) throws {
+        guard let canonical = identity.canonicalAccountId, !canonical.isEmpty,
+              let aliases = identity.linkedAccountIds, !aliases.contains(""),
+              aliases.contains(canonical), aliases.contains(identity.originalUserId), aliases.contains(localUserId) else {
+            return
+        }
+        let configuration = try loadCloudServiceConfiguration()
+        guard equivalentStoredCloudApiBaseUrls(configuration: configuration).contains(apiBaseUrl) else { return }
+        let key = try self.deferralOwnerKey(
+            installationId: installationId, localUserId: localUserId, apiBaseUrl: apiBaseUrl, mode: configuration.mode
+        )
+        let members = Set(aliases)
+        let signature = Data(SHA256.hash(data: try JSONEncoder().encode([canonical] + members.sorted())))
+        // Both /me callers can finish out of order, even across sync service instances.
+        latestDeferralOwnerRequests.withLock { requests in
+            if let latest = requests[key], requestedAt < latest { return }
+            requests[key] = requestedAt
+            let previous = UserDefaults.standard.data(forKey: key)
+            guard members.count > 1 || previous != nil else { return }
+            if signature != previous { UserDefaults.standard.set(signature, forKey: key) }
+        }
+    }
+
+    // Consume a verified membership change at the next serialized hot sync. A /me
+    // response during pagination must not let the old snapshot mark the new owner hydrated.
+    func reconcileDeferralOwnerIfNeeded(session: CloudLinkedSession, installationId: String) throws {
+        guard !session.authorization.isGuest else { return }
+        let key = try self.deferralOwnerKey(
+            installationId: installationId, localUserId: session.userId,
+            apiBaseUrl: session.apiBaseUrl, mode: session.configurationMode
+        )
+        let appliedKey = key + ".applied"
+        guard let signature = UserDefaults.standard.data(forKey: key),
+              signature != UserDefaults.standard.data(forKey: appliedKey),
+              let scope = try self.reviewModeSyncScope(session: session, installationId: installationId) else { return }
+        try self.withHotSyncTransaction(session: session, installationId: installationId, scope: scope) { _ in
+            _ = try self.core.execute(
+                sql: "UPDATE review_mode_sync_state SET review_deferrals_snapshot_change_id = NULL WHERE owner_id = ?",
+                values: [.text(scope.ownerId)]
+            )
+        }
+        UserDefaults.standard.set(signature, forKey: appliedKey)
+    }
+
+    func withHotSyncTransaction<Result>(
+        session: CloudLinkedSession, installationId: String, scope: ReviewModeScope?,
+        _ body: (ReviewModeStore?) throws -> Result
+    ) throws -> Result {
+        guard let scope else {
+            // Legacy links without a verified user can sync ordinary content only.
+            return try self.core.inTransaction {
+                guard try self.reviewModeSyncScope(session: session, installationId: installationId) == nil else {
+                    throw CancellationError()
+                }
+                return try body(nil)
+            }
+        }
+        return try self.withReviewModeTransaction(scope: scope) { store in
+            guard try self.reviewModeSyncScope(session: session, installationId: installationId) == scope else {
+                throw CancellationError()
+            }
+            return try body(store)
+        }
+    }
+
+    func markReviewDeferralsRefreshPending(workspaceId: String) throws {
+        let previous = try self.workspaceSyncStateStore.pendingRemoteCardRefreshToken(workspaceId: workspaceId)
+        if let previous, !previous.hasPrefix(reviewDeferralRefreshTokenPrefix) {
+            // Rotate the pending token without narrowing an unfinished card refresh.
+            try self.workspaceSyncStateStore.markRemoteCardRefreshPending(workspaceId: workspaceId, reviewScheduleImpact: false)
+            return
+        }
+        try self.core.execute(
+            sql: "UPDATE sync_state SET pending_remote_card_refresh_token = ? WHERE workspace_id = ?",
+            values: [.text(reviewDeferralRefreshTokenPrefix + UUID().uuidString), .text(workspaceId)]
+        )
+    }
+
     /// Loads the next FIFO outbox page for one batched push request.
     func loadOutboxEntries(workspaceId: String, limit: Int) throws -> [PersistedOutboxEntry] {
         try self.outboxStore.loadOutboxEntries(workspaceId: workspaceId, limit: limit)
@@ -34,10 +188,12 @@ extension LocalDatabase {
                settings.linkedUserId?.isEmpty == false {
                 for workspace in try self.workspaceSettingsStore.loadCachedWorkspaces() {
                     let scope = try ReviewModeScope(workspaceId: workspace.workspaceId, cloudSettings: settings)
+                    try self.outboxStore.deleteReviewModeOperations(scope: scope)
                     try ReviewModeStore(core: self.core, scope: scope).clearReviewModes()
                 }
             }
-            try self.outboxStore.deleteAllOutboxEntries(workspaceId: workspaceId)
+            // Content is bootstrapped from local rows. Only the outbox retains private operation IDs.
+            try self.outboxStore.deleteContentOperations(workspaceId: workspaceId)
             #if !os(watchOS)
             if let pending = try self.outboxStore.pendingCardMaintenanceRefresh(workspaceId: workspaceId) {
                 try self.outboxStore.finishCardMaintenanceRefresh(workspaceId: workspaceId, token: pending.token)
@@ -239,6 +395,8 @@ extension LocalDatabase {
         )
         let coveredOutboxEntries = try self.loadOutboxEntries(workspaceId: workspaceId, limit: Int.max).filter { entry in
             switch entry.operation.payload {
+            case .reviewDeferral, .practiceAnswer:
+                return false
             case .card:
                 return !replayedCardIds.contains(entry.operation.entityId)
             case .reviewEvent(let payload):
@@ -293,7 +451,7 @@ extension LocalDatabase {
     /// Applies one bootstrap entry from the hot current-state lane.
     func applySyncBootstrapEntry(workspaceId: String, entry: SyncBootstrapEntry) throws -> SyncApplyResult {
         try self.core.inTransaction {
-            let result = try self.syncApplier.applySyncBootstrapEntry(workspaceId: workspaceId, entry: entry)
+            let result = try self.syncApplier.applySyncBootstrapEntry(workspaceId: workspaceId, entry: entry, reviewStore: nil)
             if entry.entityType == .card && result.didApply {
                 try self.workspaceSyncStateStore.markRemoteCardRefreshPending(
                     workspaceId: workspaceId,
@@ -325,7 +483,7 @@ extension LocalDatabase {
     /// and the iOS sync tests that assert hot-state application semantics.
     func applySyncChange(workspaceId: String, change: SyncChange) throws -> SyncApplyResult {
         try self.core.inTransaction {
-            let result = try self.syncApplier.applySyncChange(workspaceId: workspaceId, change: change)
+            let result = try self.syncApplier.applySyncChange(workspaceId: workspaceId, change: change, reviewStore: nil)
             if change.entityType == .card && result.didApply {
                 try self.workspaceSyncStateStore.markRemoteCardRefreshPending(
                     workspaceId: workspaceId,

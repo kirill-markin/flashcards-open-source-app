@@ -6,6 +6,8 @@ enum SyncEntityType: String, Codable, Hashable {
     case mediaAsset = "media_asset"
     case workspaceSchedulerSettings = "workspace_scheduler_settings"
     case reviewEvent = "review_event"
+    case reviewDeferral = "review_deferral"
+    case practiceAnswer = "practice_answer"
 }
 
 enum SyncAction: String, Codable, Hashable {
@@ -163,6 +165,7 @@ struct CloudSyncResult: Hashable, Sendable {
     let entitlement: CloudEntitlement?
     var guestFirstCardAdditionAdoptionFailure: GuestFirstCardAdditionAdoptionError? = nil
     var deferredGuestContentFailure: GuestFirstCardAdditionAdoptionError? = nil
+    var reviewModeSyncIssue: String? = nil
 
     static let noChanges = CloudSyncResult(
         appliedPullChangeCount: 0,
@@ -188,6 +191,7 @@ struct CloudSyncResult: Hashable, Sendable {
             || self.changedEntityTypes.contains(.mediaAsset)
             || self.changedEntityTypes.contains(.workspaceSchedulerSettings)
             || self.changedEntityTypes.contains(.reviewEvent)
+            || self.changedEntityTypes.contains(.reviewDeferral)
     }
 
     var repairedLocalDeckId: Bool {
@@ -226,7 +230,8 @@ struct CloudSyncResult: Hashable, Sendable {
             entitlement: other.entitlement ?? self.entitlement,
             guestFirstCardAdditionAdoptionFailure: other.guestFirstCardAdditionAdoptionFailure
                 ?? self.guestFirstCardAdditionAdoptionFailure,
-            deferredGuestContentFailure: other.deferredGuestContentFailure ?? self.deferredGuestContentFailure
+            deferredGuestContentFailure: other.deferredGuestContentFailure ?? self.deferredGuestContentFailure,
+            reviewModeSyncIssue: self.reviewModeSyncIssue ?? other.reviewModeSyncIssue
         )
     }
 }
@@ -605,6 +610,32 @@ struct ReviewEventSyncPayload: Codable, Hashable {
     }
 }
 
+struct ReviewDeferralSyncPayload: Codable, Hashable {
+    let cardId: String
+    let deferredUntil: String
+    let fsrsLastReviewedAt: String?
+    let maintenanceRevision: Int64
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(self.cardId, forKey: .cardId)
+        try container.encode(self.deferredUntil, forKey: .deferredUntil)
+        try container.encode(self.fsrsLastReviewedAt, forKey: .fsrsLastReviewedAt)
+        try container.encode(self.maintenanceRevision, forKey: .maintenanceRevision)
+    }
+}
+
+struct PracticeAnswerSyncPayload: Codable, Hashable {
+    let attemptId: String
+    let cardId: String
+    let sessionId: String
+    let rating: ReviewRating
+    let answeredAtClient: String
+    let timeZone: String
+    let delaySeconds: Int
+    let shownEarly: Bool
+}
+
 struct MediaAssetSyncPayload: Codable, Hashable {
     let mediaAssetId: String
     let workspaceId: String
@@ -672,6 +703,8 @@ enum SyncOperationPayload: Hashable {
     case mediaAsset(MediaAssetSyncPayload)
     case workspaceSchedulerSettings(WorkspaceSchedulerSettingsSyncPayload)
     case reviewEvent(ReviewEventSyncPayload)
+    case reviewDeferral(ReviewDeferralSyncPayload)
+    case practiceAnswer(PracticeAnswerSyncPayload)
 }
 
 struct SyncOperation: Hashable {
@@ -701,6 +734,7 @@ struct SyncPushResponse: Codable, Hashable {
 
 /// Local hot-state bootstrap entry derived from backend bootstrap responses.
 enum SyncBootstrapEntryPayload: Hashable {
+    case reviewDeferral(RemoteReviewDeferralChangePayload)
     case card(Card)
     case deck(Deck)
     case mediaAsset(MediaAsset)
@@ -717,6 +751,7 @@ struct SyncBootstrapEntry: Hashable {
 
 /// Local hot-state delta payload derived from `/sync/pull`.
 enum SyncChangePayload: Hashable {
+    case reviewDeferral(RemoteReviewDeferralChangePayload)
     case card(Card)
     case deck(Deck)
     case mediaAsset(MediaAsset)

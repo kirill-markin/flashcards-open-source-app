@@ -175,6 +175,9 @@ struct ReviewModeStore {
 
     func remapCard(sourceCardId: String, replacementCardId: String, destinationWorkspaceId: String) throws {
         try self.core.requireReviewModeTransaction()
+        try WorkspaceOutboxRewriter(core: self.core).discardObsoleteDeferralBeforeRemap(
+            store: self, sourceCardId: sourceCardId
+        )
         let source = self.scope.bindings + [.text(sourceCardId)]
         try self.core.execute(
             sql: """
@@ -226,9 +229,53 @@ struct ReviewModeStore {
         }.first
     }
 
+    private func deferralBasisRevision(_ deferral: LocalReviewDeferral, previous: LocalReviewDeferral?) throws -> Int64 {
+        let observed = deferral.maintenanceRevision
+        guard deferral.fsrsLastReviewedAtMillis == nil, deferral.deletedAtMillis == nil else { return observed }
+        let local = deferral.lastModifiedByReplicaId == self.scope.installationId
+        guard (previous?.maintenanceRevision ?? 0) > observed || (local && observed > 0) else { return observed }
+        let authored = try self.core.query(
+            sql: """
+            SELECT COALESCE(json_extract(metadata_json, '$.maintenanceRevision'), 0)
+            FROM cards WHERE workspace_id = ? AND card_id = ?
+            """,
+            values: [.text(self.scope.workspaceId), .text(deferral.cardId)]
+        ) { statement in
+            DatabaseCore.columnInt64(statement: statement, index: 0)
+        }.first
+        if local, observed > (authored ?? 0) {
+            throw LocalStoreError.validation("Review deferral for card \(deferral.cardId) is ahead of its authored revision")
+        }
+        // A replacement can inherit evidence ahead of the retained card. An
+        // older tap cannot borrow a later hold's basis across an incorporated reset.
+        guard let previous, previous.maintenanceRevision > observed, previous.fsrsLastReviewedAtMillis == nil,
+              let authored, authored <= observed,
+              try self.hasMatchingDeferralBasis(cardId: deferral.cardId) else { return observed }
+        return previous.maintenanceRevision
+    }
+
     @discardableResult
     func upsertReviewDeferral(_ deferral: LocalReviewDeferral) throws -> Bool {
         try self.core.requireReviewModeTransaction()
+        let previous = try self.loadReviewDeferral(cardId: deferral.cardId)
+        if previous == deferral { return false }
+        let previousOperationId = previous?.lastOperationId
+        if previousOperationId != deferral.lastOperationId,
+           try self.core.scalarInt(
+               sql: "SELECT EXISTS (SELECT 1 FROM outbox WHERE operation_id = ?)",
+               values: [.text(deferral.lastOperationId)]
+           ) == 1 {
+            throw LocalStoreError.validation("Deferral operation \(deferral.lastOperationId) already belongs to a pending write")
+        }
+        let local = deferral.lastModifiedByReplicaId == self.scope.installationId
+        let revision = try self.deferralBasisRevision(deferral, previous: previous)
+        // An installation ID cannot break a tie against the server's winning replica.
+        if let previous, !local, previous.lastModifiedByReplicaId == self.scope.installationId,
+           previous.clientUpdatedAtMillis == deferral.clientUpdatedAtMillis,
+           previous.lastOperationId != deferral.lastOperationId, previous.deletedAtMillis == nil {
+            try self.removeProvisionalDeferral(cardId: previous.cardId, matchingOperationId: previous.lastOperationId)
+        }
+
         let applied = try self.core.execute(
             sql: """
             INSERT INTO review_deferrals AS stored (
@@ -255,12 +302,26 @@ struct ReviewModeStore {
                 .text(deferral.cardId), deferral.deferralId.map(SQLiteValue.text) ?? .null,
                 deferral.deferredUntilMillis.map(SQLiteValue.integer) ?? .null, .integer(deferral.clientUpdatedAtMillis),
                 .text(deferral.lastModifiedByReplicaId), .text(deferral.lastOperationId),
-                deferral.fsrsLastReviewedAtMillis.map(SQLiteValue.integer) ?? .null, .integer(deferral.maintenanceRevision),
+                deferral.fsrsLastReviewedAtMillis.map(SQLiteValue.integer) ?? .null, .integer(revision),
                 deferral.deletedAtMillis.map(SQLiteValue.integer) ?? .null,
                 .text(self.scope.installationId)
             ]
         )
-        if applied == 1 { return true }
+        if applied == 1 {
+            if let previousOperationId, previousOperationId != deferral.lastOperationId, local {
+                try self.core.execute(
+                    sql: """
+                    DELETE FROM outbox WHERE operation_id = ? AND workspace_id = ? AND installation_id = ?
+                        AND entity_type = 'review_deferral' AND entity_id = ?
+                    """,
+                    values: [
+                        .text(previousOperationId), .text(self.scope.workspaceId),
+                        .text(self.scope.installationId), .text(deferral.cardId)
+                    ]
+                )
+            }
+            return true
+        }
 
         // A matching echo can replace the provisional installation ID even when it sorts lower.
         // Neither the echo nor a local retry can resurrect a tombstone.
@@ -271,6 +332,8 @@ struct ReviewModeStore {
                     THEN COALESCE(:id, deferral_id) ELSE COALESCE(deferral_id, :id) END,
                 last_modified_by_replica_id = CASE WHEN last_modified_by_replica_id = :installation
                     THEN :replica ELSE last_modified_by_replica_id END,
+                maintenance_revision = CASE WHEN last_modified_by_replica_id = :installation AND :replica <> :installation
+                    THEN :revision ELSE maintenance_revision END,
                 deleted_at_millis = COALESCE(deleted_at_millis, :deleted)
             WHERE workspace_id = ? AND owner_id = ? AND card_id = ?
                 AND client_updated_at_millis = ? AND last_operation_id = ?
@@ -281,7 +344,8 @@ struct ReviewModeStore {
             """,
             values: [
                 .text(self.scope.installationId), deferral.deferralId.map(SQLiteValue.text) ?? .null,
-                .text(deferral.lastModifiedByReplicaId), deferral.deletedAtMillis.map(SQLiteValue.integer) ?? .null
+                .text(deferral.lastModifiedByReplicaId), .integer(revision),
+                deferral.deletedAtMillis.map(SQLiteValue.integer) ?? .null
             ] + self.scope.bindings + [
                 .text(deferral.cardId), .integer(deferral.clientUpdatedAtMillis), .text(deferral.lastOperationId)
             ]

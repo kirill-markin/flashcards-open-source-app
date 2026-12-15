@@ -52,18 +52,29 @@ extension CloudSyncRunner {
         var acknowledgedOperationCount = 0
         var acknowledgedReviewEventOperationCount = 0
         var acknowledgedReviewScheduleImpactingOperationCount = 0
+        let scope = try self.database.reviewModeSyncScope(session: linkedSession, installationId: installationId)
+        var deliveryScope = scope
+        if let scope, try self.database.workspaceSyncStateStore.loadReviewModeSyncState(scope: scope)
+            .reviewDeferralsSnapshotChangeId == nil {
+            deliveryScope = nil
+        }
+        var reviewModeIssue: String?
+        var removedDeferral = false
+        var needsDeferralSnapshot = false
+        var rejectedPracticeIds = Set<String>()
 
         while true {
             try Task.checkCancellation()
             let outboxEntries = try self.database.outboxStore.claimNextPushBatch(
                 workspaceId: workspaceId, limit: 100,
-                deferringUserAdditionsForInstallationId: deferringUserAdditions ? installationId : nil
+                deferringUserAdditionsForInstallationId: deferringUserAdditions ? installationId : nil,
+                reviewScope: deliveryScope, excludingOperationIds: rejectedPracticeIds
             )
             if outboxEntries.isEmpty {
-                return CloudSyncResult(
+                let result = CloudSyncResult(
                     appliedPullChangeCount: 0,
                     reviewScheduleImpactingPullChangeCount: 0,
-                    changedEntityTypes: [],
+                    changedEntityTypes: removedDeferral ? [.reviewDeferral] : [],
                     localIdRepairEntityTypes: [],
                     acknowledgedOperationCount: acknowledgedOperationCount,
                     acknowledgedReviewEventOperationCount: acknowledgedReviewEventOperationCount,
@@ -71,10 +82,24 @@ extension CloudSyncRunner {
                     cleanedUpOperationCount: 0,
                     cleanedUpReviewEventOperationCount: 0,
                     cleanedUpReviewScheduleImpactingOperationCount: 0,
-                    entitlement: nil
+                    entitlement: nil,
+                    reviewModeSyncIssue: reviewModeIssue
                 )
+                guard needsDeferralSnapshot, deliveryScope != nil else { return result }
+                return result.merging(try await self.hydrateReviewDeferralsIfNeeded(
+                    linkedSession: linkedSession, installationId: installationId, syncBasePath: syncBasePath
+                ))
             }
 
+            let containsPrivateOperations = outboxEntries.contains { entry in
+                entry.operation.entityType == .reviewDeferral || entry.operation.entityType == .practiceAnswer
+            }
+            if containsPrivateOperations {
+                guard let deliveryScope,
+                      try self.database.reviewModeSyncScope(session: linkedSession, installationId: installationId) == deliveryScope else {
+                    throw CancellationError()
+                }
+            }
             // Claimed entries carry their dispatch state from before this request.
             let newlyClaimedCleanupIds = Set(outboxEntries.filter { entry in
                 entry.operation.action == .deleteGuestDemo && !entry.guestDemoCleanupDispatched
@@ -99,18 +124,38 @@ extension CloudSyncRunner {
                         }
                     )
                 )
+                try validatePushReceipts(pushResponse.operations, entries: outboxEntries)
             } catch {
-                try self.database.core.inTransaction {
+                let unsupportedBatch: Bool
+                if containsPrivateOperations, case CloudSyncError.invalidResponse(let details, 400) = error,
+                   details.code == "SYNC_INVALID_INPUT" {
+                    unsupportedBatch = true
+                } else {
+                    unsupportedBatch = false
+                }
+                try self.database.withHotSyncTransaction(
+                    session: linkedSession, installationId: installationId, scope: scope
+                ) { _ in
                     // Push authenticates before processing, and cleanup batches bypass transport retries.
-                    if (error as? CloudSyncError)?.statusCode == 401 {
+                    if (error as? CloudSyncError)?.statusCode == 401 || unsupportedBatch {
                         try self.database.outboxStore.releaseGuestDemoCleanupClaims(
                             operationIds: newlyClaimedCleanupIds
                         )
+                    }
+                    if unsupportedBatch, let scope {
+                        try self.database.workspaceSyncStateStore.setReviewDeferralsSnapshotChangeId(scope: scope, changeId: nil)
                     }
                     try self.database.markOutboxEntriesFailed(
                         operationIds: outboxEntries.map(\.operationId),
                         message: error.localizedDescription
                     )
+                }
+                if unsupportedBatch {
+                    // A host can roll back after a successful snapshot. Keep the failed
+                    // payloads queued, but let unrelated writes through in this run.
+                    deliveryScope = nil
+                    reviewModeIssue = "Review Later and Practice sync failed. \(error.localizedDescription)"
+                    continue
                 }
                 throw error
             }
@@ -126,13 +171,17 @@ extension CloudSyncRunner {
             let rejectedResults = pushResponse.operations.filter { result in
                 result.status == "rejected"
             }
+            let rejectedDeferrals = rejectedResults.filter { $0.entityType == .reviewDeferral }
+            let retryableResults = rejectedResults.filter { $0.entityType != .reviewDeferral }
             let rejectionMessage = rejectedResults.map { result in
                 let errorMessage = result.error ?? "Unknown rejection"
                 return "\(result.operationId): \(errorMessage)"
             }.joined(separator: "; ")
-            if !rejectedResults.isEmpty {
-                let rejectedOperationIds = rejectedResults.map(\.operationId)
-                try self.database.core.inTransaction {
+            if !retryableResults.isEmpty {
+                let rejectedOperationIds = retryableResults.map(\.operationId)
+                try self.database.withHotSyncTransaction(
+                    session: linkedSession, installationId: installationId, scope: scope
+                ) { _ in
                     try self.database.outboxStore.releaseGuestDemoCleanupClaims(
                         operationIds: newlyClaimedCleanupIds.intersection(rejectedOperationIds)
                     )
@@ -140,7 +189,7 @@ extension CloudSyncRunner {
                 }
             }
 
-            if !acknowledgedResults.isEmpty {
+            if !acknowledgedResults.isEmpty || !rejectedDeferrals.isEmpty {
                 let acknowledgedOperationIdSet = Set(acknowledgedResults.map(\.operationId))
                 let canonicalStatusOperationIds = Set(acknowledgedResults
                     .filter { $0.status == "duplicate" || $0.status == "ignored" }.map(\.operationId))
@@ -165,7 +214,15 @@ extension CloudSyncRunner {
                 let acknowledgedReviewScheduleImpactingCount = outboxEntries.filter { entry in
                     acknowledgedOperationIdSet.contains(entry.operationId) && entry.reviewScheduleImpact
                 }.count
-                try self.database.core.inTransaction {
+                try self.database.withHotSyncTransaction(
+                    session: linkedSession, installationId: installationId, scope: scope
+                ) { store in
+                    if containsPrivateOperations {
+                        guard let store else { throw CancellationError() }
+                        let reconciled = try self.reconcileDeferralReceipts(store: store, results: pushResponse.operations)
+                        removedDeferral = removedDeferral || reconciled.removed
+                        needsDeferralSnapshot = needsDeferralSnapshot || reconciled.needsSnapshot
+                    }
                     try self.database.acknowledgeFirstCardAddition(
                         operationIds: acknowledgedResults.map(\.operationId), userId: linkedSession.userId
                     )
@@ -184,10 +241,41 @@ extension CloudSyncRunner {
                 acknowledgedReviewScheduleImpactingOperationCount += acknowledgedReviewScheduleImpactingCount
             }
 
-            if !rejectedResults.isEmpty {
+            if retryableResults.contains(where: { $0.entityType != .practiceAnswer }) {
                 throw LocalStoreError.validation("Cloud sync rejected one or more operations: \(rejectionMessage)")
             }
+            if !rejectedResults.isEmpty {
+                rejectedPracticeIds.formUnion(retryableResults.map(\.operationId))
+                reviewModeIssue = "Cloud sync rejected a review action. \(rejectionMessage)"
+            }
         }
+    }
+
+    private func reconcileDeferralReceipts(
+        store: ReviewModeStore, results: [SyncOperationResult]
+    ) throws -> (removed: Bool, needsSnapshot: Bool) {
+        let workspaceId = store.scope.workspaceId
+        let cursor = try self.database.loadLastAppliedHotChangeId(workspaceId: workspaceId)
+        var removed = false
+        var needsSnapshot = false
+        for result in results where result.entityType == .reviewDeferral {
+            if result.status == "rejected" {
+                try self.database.outboxStore.deleteOutboxEntries(operationIds: [result.operationId])
+            }
+            let behindCursor = (result.resultingHotChangeId ?? 0) <= cursor
+            guard result.status == "rejected" || result.status == "ignored" || behindCursor else { continue }
+            // A losing provisional version cannot participate in LWW against the
+            // canonical winner. A later tap on this card must survive this receipt.
+            if try store.removeProvisionalDeferral(cardId: result.entityId, matchingOperationId: result.operationId) {
+                removed = true
+                needsSnapshot = needsSnapshot || behindCursor
+            }
+        }
+        if removed { try self.database.markReviewDeferralsRefreshPending(workspaceId: workspaceId) }
+        if needsSnapshot {
+            try self.database.workspaceSyncStateStore.setReviewDeferralsSnapshotChangeId(scope: store.scope, changeId: nil)
+        }
+        return (removed, needsSnapshot)
     }
 
     private func acknowledgePushOperations(
@@ -235,5 +323,19 @@ extension CloudSyncRunner {
                 workspaceId: workspaceId, cardId: cardId, isReviewable: isReviewable
             )
         }
+    }
+}
+
+private func validatePushReceipts(_ results: [SyncOperationResult], entries: [PersistedOutboxEntry]) throws {
+    var pending = Dictionary(uniqueKeysWithValues: entries.map { ($0.operationId, $0.operation) })
+    for result in results {
+        guard let operation = pending.removeValue(forKey: result.operationId),
+              operation.entityType == result.entityType, operation.entityId == result.entityId,
+              ["applied", "duplicate", "ignored", "rejected"].contains(result.status) else {
+            throw LocalStoreError.validation("Invalid sync receipt for operation \(result.operationId)")
+        }
+    }
+    guard pending.isEmpty else {
+        throw LocalStoreError.validation("Missing sync receipts for operations \(pending.keys.sorted())")
     }
 }

@@ -109,6 +109,7 @@ struct CloudAccountContext: Hashable, Sendable {
 }
 
 private struct AccountPreferenceSnapshot {
+    let requestSettings: CloudSettings
     let firstReview: String
     let firstCardAddition: FirstCardAdditionOnboardingSnapshot
     let requestedAt: ContinuousClock.Instant
@@ -166,6 +167,7 @@ final class CloudSyncService: @unchecked Sendable {
     @MainActor
     private func beginAccountPreferenceSnapshot() throws -> AccountPreferenceSnapshot {
         try AccountPreferenceSnapshot(
+            requestSettings: self.database.workspaceSettingsStore.loadCloudSettings(),
             firstReview: self.database.readFirstReviewOnboardingGeneration(),
             firstCardAddition: self.database.beginFirstCardAdditionOnboardingSnapshot(),
             requestedAt: .now
@@ -184,11 +186,30 @@ final class CloudSyncService: @unchecked Sendable {
             method: "GET",
             body: Optional<String>.none
         )
-        return try makeCloudAccountContext(
-            meResponse: meResponse,
-            cloudSettings: self.database.workspaceSettingsStore.loadCloudSettings(),
+        return try self.verifiedAccountContext(
+            meResponse: meResponse, apiBaseUrl: apiBaseUrl, authorizationHeader: authorizationHeader,
             snapshotGenerations: snapshotGenerations
         )
+    }
+
+    private func verifiedAccountContext(
+        meResponse: MeResponse, apiBaseUrl: String, authorizationHeader: String,
+        snapshotGenerations: AccountPreferenceSnapshot
+    ) throws -> CloudAccountContext {
+        let settings = try self.database.workspaceSettingsStore.loadCloudSettings()
+        let context = makeCloudAccountContext(
+            meResponse: meResponse, cloudSettings: settings, snapshotGenerations: snapshotGenerations
+        )
+        let requestSettings = snapshotGenerations.requestSettings
+        if authorizationHeader.hasPrefix("Bearer "), settings.cloudState == .linked, requestSettings.cloudState == .linked,
+           settings.installationId == requestSettings.installationId, settings.linkedUserId == requestSettings.linkedUserId,
+           settings.linkedUserId == context.userId {
+            try self.database.recordVerifiedDeferralOwner(
+                identity: context.identity, localUserId: context.userId, installationId: settings.installationId,
+                apiBaseUrl: apiBaseUrl, requestedAt: snapshotGenerations.requestedAt
+            )
+        }
+        return context
     }
 
     func fetchCloudAccount(apiBaseUrl: String, bearerToken: String) async throws -> CloudAccountSnapshot {
@@ -216,9 +237,8 @@ final class CloudSyncService: @unchecked Sendable {
         let meResponse = try await meResponseTask
         let workspacesResponse = try await workspacesResponseTask
         let selectedWorkspaceId = meResponse.selectedWorkspaceId
-        let accountContext = try makeCloudAccountContext(
-            meResponse: meResponse,
-            cloudSettings: self.database.workspaceSettingsStore.loadCloudSettings(),
+        let accountContext = try self.verifiedAccountContext(
+            meResponse: meResponse, apiBaseUrl: apiBaseUrl, authorizationHeader: authorizationHeader,
             snapshotGenerations: snapshotGenerations
         )
         let workspaces = workspacesResponse.map { workspace in

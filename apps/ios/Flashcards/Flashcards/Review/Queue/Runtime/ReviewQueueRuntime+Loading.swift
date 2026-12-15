@@ -94,9 +94,13 @@ extension ReviewQueueRuntime {
 
         self.state.hasMoreReviewQueueCards = reviewHeadState.hasMoreCards
         self.clearActiveReviewLoad(requestId: requestId)
+        // A removed pin can still resolve from the card cache while this head is loading.
+        let retainedNextCard = preparedNextReviewCard.flatMap { card in
+            publishedState.reviewQueue.contains { $0.cardId == card.cardId } ? card : nil
+        }
         let reviewQueue = reviewQueueKeepingPreparedNextCard(
             reviewQueue: reviewHeadState.seedReviewQueue,
-            preparedNextCard: preparedNextReviewCard
+            preparedNextCard: retainedNextCard
         )
 
         return ReviewQueuePublishedState(

@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import SQLite3
 
@@ -41,47 +40,28 @@ status = 'active' AND (\(cardStoreActiveReviewNewEligibilitySQL) OR (\(cardStore
 
 let cardStoreActiveDueBucketOrderSQL: String = "due_at_millis ASC, created_at ASC, card_id ASC"
 
-// Keep in sync with apps/backend/src/sync/identity/replica.ts::buildSystemWorkspaceReplicaId.
-private func reviewMaintenanceReplicaId(workspaceId: String, actorKey: String) -> String {
-    let seed = "\(workspaceId):workspace_reset:\(actorKey)"
-    var bytes = Array(SHA256.hash(data: Data(seed.utf8)).prefix(16))
-    bytes[6] = (bytes[6] & 0x0f) | 0x50
-    bytes[8] = (bytes[8] & 0x3f) | 0x80
-    return UUID(uuid: (
-        bytes[0], bytes[1], bytes[2], bytes[3],
-        bytes[4], bytes[5], bytes[6], bytes[7],
-        bytes[8], bytes[9], bytes[10], bytes[11],
-        bytes[12], bytes[13], bytes[14], bytes[15]
-    )).uuidString.lowercased()
-}
-
-// The last writer proves only one maintenance step. A pending replacement
-// can inherit a remote ID before its own operation is confirmed.
-private let reviewDeferralMatchesCardSQL = """
+// A canonical hold can be newer than locally winning content. Check the
+// operation too because a pending replacement can inherit the remote ID.
+let reviewDeferralMatchesCardSQL = """
     d.workspace_id = cards.workspace_id AND d.card_id = cards.card_id
     AND d.fsrs_last_reviewed_at_millis IS cards.fsrs_last_reviewed_at_millis
-    AND (
-        d.maintenance_revision = COALESCE(json_extract(cards.metadata_json, '$.maintenanceRevision'), 0)
-        OR (
-            d.maintenance_revision < COALESCE(json_extract(cards.metadata_json, '$.maintenanceRevision'), 0)
-            AND cards.last_modified_by_replica_id <> ?
-            AND (
-                cards.fsrs_last_reviewed_at_millis IS NOT NULL
-                OR (
-                    cards.last_modified_by_replica_id = ?
-                    AND d.maintenance_revision + 1 = json_extract(cards.metadata_json, '$.maintenanceRevision')
-                )
-                OR (
-                    d.deferral_id IS NOT NULL AND d.last_modified_by_replica_id <> ?
-                    AND NOT EXISTS (
-                        SELECT 1 FROM outbox
-                        WHERE operation_id = d.last_operation_id AND workspace_id = d.workspace_id
-                            AND entity_type = 'review_deferral' AND entity_id = d.card_id
-                    )
-                )
-            )
+    AND CASE
+        WHEN d.maintenance_revision = COALESCE(json_extract(cards.metadata_json, '$.maintenanceRevision'), 0) THEN 1
+        WHEN cards.last_modified_by_replica_id = ?
+            AND d.maintenance_revision < json_extract(cards.metadata_json, '$.maintenanceRevision') THEN 0
+        WHEN d.deferral_id IS NOT NULL AND d.last_modified_by_replica_id <> ?
+            AND NOT EXISTS (
+                SELECT 1 FROM outbox
+                WHERE operation_id = d.last_operation_id AND workspace_id = d.workspace_id
+                    AND entity_type = 'review_deferral' AND entity_id = d.card_id
+            ) THEN 1
+        WHEN d.maintenance_revision > COALESCE(json_extract(cards.metadata_json, '$.maintenanceRevision'), 0)
+            THEN d.fsrs_last_reviewed_at_millis IS NULL AND d.last_modified_by_replica_id = ?
+        ELSE cards.fsrs_last_reviewed_at_millis IS NOT NULL OR (
+            cards.last_modified_by_replica_id = ?
+            AND d.maintenance_revision + 1 = json_extract(cards.metadata_json, '$.maintenanceRevision')
         )
-    )
+    END
     """
 
 struct ReviewReadScope {
@@ -128,11 +108,7 @@ struct ReviewReadScope {
         }
         self.deferrals = ReviewQuerySQL(
             clause: "\(active.clause) AND \(reviewDeferralMatchesCardSQL)",
-            values: active.values + [
-                .text(reviewMaintenanceReplicaId(workspaceId: workspaceId, actorKey: "reset-progress")),
-                .text(reviewMaintenanceReplicaId(workspaceId: workspaceId, actorKey: "remove-tag")),
-                .text(scope.installationId)
-            ]
+            values: active.values + scope.deferralBasisBindings
         )
     }
 
