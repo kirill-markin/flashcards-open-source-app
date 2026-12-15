@@ -1,0 +1,127 @@
+import { useEffectEvent, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
+import { markIndexedDbOpenRecoveryFailureAndCheckActive, type IndexedDbOpenRecoveryState } from "../../../appError/AppErrorContext";
+import { buildProgressDateContext } from "../../../progress/progressDates";
+import type { ProgressPracticeHistoryWatermark } from "../../../types";
+import type { AppDataContextValue } from "../../context/types";
+import {
+  discoverPracticeHistory,
+  privateProgressKey,
+  subscribeToPracticeReports,
+  useProgressReportOwner,
+  type PersonalProgressInput,
+  type ProgressReportOwner,
+} from "../../progress/source/pipelines/summarySource";
+import {
+  buildProgressSummaryScopeKey,
+  canLoadProgressServerBase,
+  collectAccessibleWorkspaceIds,
+} from "../../progress/state/progressScope";
+import { backfillPracticeHistory } from "./pullReviewHistory";
+
+type HistorySession = PersonalProgressInput & Pick<AppDataContextValue,
+  "activeWorkspace" | "availableWorkspaces" | "cloudSettings" | "sessionLoadState" | "sessionVerificationState"
+> & Readonly<{ indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState }>;
+
+type HistoryWork = Readonly<{
+  refresh: () => void;
+  resume: () => void;
+  abort: () => void;
+}>;
+
+export function usePracticeHistoryBackfill(data: HistorySession): RefObject<HistoryWork | null> {
+  const { session, cloudSettings, sessionVerificationState, indexedDbOpenRecoveryState: recovery } = data;
+  const activeId = data.activeWorkspace?.workspaceId ?? null;
+  const workspaceIds = useMemo(() => collectAccessibleWorkspaceIds(activeId, data.availableWorkspaces),
+    [activeId, data.availableWorkspaces]);
+  const scope = data.sessionLoadState === "ready" && activeId && session && workspaceIds.length > 1
+    && cloudSettings?.linkedUserId === session.userId && canLoadProgressServerBase(sessionVerificationState, cloudSettings)
+    ? JSON.stringify(workspaceIds) : null;
+  const owner = useProgressReportOwner(data, data, recovery, scope);
+  const work = useRef<HistoryWork | null>(null);
+
+  const start = useEffectEvent((current: ProgressReportOwner) => {
+    if (!session) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, current.signal]);
+    const inactiveMarks = new Map<string, number | undefined>(
+      workspaceIds.filter((id) => id !== activeId).map((id) => [id, undefined]),
+    );
+    const pending = new Map<string, number>();
+    let running = false;
+    let needsDiscovery = true;
+
+    const reportFailure = (error: unknown): void => {
+      if (signal.aborted || markIndexedDbOpenRecoveryFailureAndCheckActive(recovery, error)
+        || current.handleOwnerChange(error)) return;
+      console.warn("Practice history is incomplete. Sync will resume on refresh.", { error });
+    };
+
+    const drain = async (): Promise<void> => {
+      running = true;
+      try {
+        while (pending.size > 0 && !signal.aborted && navigator.onLine) {
+          const targets = Array.from(pending, ([workspaceId, practiceSequenceId]) => ({ workspaceId, practiceSequenceId }));
+          await backfillPracticeHistory(session, current.installationId, targets, signal);
+          for (const { workspaceId, practiceSequenceId } of targets) {
+            if (pending.get(workspaceId) === practiceSequenceId) pending.delete(workspaceId);
+          }
+        }
+      } finally {
+        running = false;
+      }
+    };
+    const pullPending = (): void => {
+      if (!running && pending.size > 0 && !signal.aborted && navigator.onLine) void drain().catch(reportFailure);
+    };
+    const reconcile = (marks: ReadonlyArray<ProgressPracticeHistoryWatermark>): boolean => {
+      const reported = new Map(marks.map(({ workspaceId, practiceSequenceId }) => [workspaceId, practiceSequenceId]));
+      let changed = false;
+      for (const [workspaceId, previous] of inactiveMarks) {
+        const next = reported.get(workspaceId);
+        if (next === previous) continue;
+        inactiveMarks.set(workspaceId, next);
+        if (next === undefined) pending.delete(workspaceId);
+        else pending.set(workspaceId, next);
+        changed = true;
+      }
+      return changed;
+    };
+
+    const refresh = (): void => {
+      if (signal.aborted || !navigator.onLine) return;
+      needsDiscovery = false;
+      void discoverPracticeHistory(workspaceIds, { ...current, signal }).then((marks) => {
+        if (signal.aborted || !marks) return;
+        reconcile(marks);
+        pullPending();
+      }).catch((error: unknown) => {
+        needsDiscovery = true;
+        reportFailure(error);
+      });
+    };
+    const resume = (): void => {
+      if (needsDiscovery) refresh();
+      else pullPending();
+    };
+    const unsubscribe = subscribeToPracticeReports((ownerKey, marks, verifiedSummaryScope) => {
+      // Rendered summaries and series can still include workspaces missing from the latest verified report.
+      if (signal.aborted || current.key !== ownerKey || verifiedSummaryScope === undefined) return;
+      const scopeKey = buildProgressSummaryScopeKey(workspaceIds, buildProgressDateContext(new Date()));
+      if (privateProgressKey(scopeKey, current) !== verifiedSummaryScope) return;
+      needsDiscovery = false;
+      if (reconcile(marks)) pullPending();
+    });
+    work.current = { refresh, resume, abort: () => controller.abort() };
+    refresh();
+    return () => {
+      controller.abort();
+      unsubscribe();
+      work.current = null;
+    };
+  });
+
+  useLayoutEffect(() => {
+    if (owner && scope !== null) return start(owner);
+  }, [owner, scope]);
+  return work;
+}

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { loadProgressSummary } from "../../../../api";
 import { ApiError } from "../../../../api/transport/errors";
-import { loadCloudSettings, SyncCacheOwnerChangedError } from "../../../../localDb/sync/cloudSettings";
+import { bindReviewModeSyncAccount, loadCloudSettings, SyncCacheOwnerChangedError } from "../../../../localDb/sync/cloudSettings";
 import { verifiedSyncAccount } from "../../../session/cloud/workspaceSessionCloud";
 import { subscribeToWorkspaceLocalDataChangesFromOtherTabs } from "../../../sync/engine/otherTabWorkspaceChanges";
+import { runWithWorkspaceSyncLock } from "../../../sync/engine/workspaceMaintenanceLock";
 import { getCachedSessionAccountId } from "../../../../api/transport/transport";
 import { parseProgressPractice } from "../../../../apiContracts/progress";
 import {
@@ -23,9 +24,10 @@ import type {
   ProgressScopeKey,
   ProgressSourceState,
   ProgressSummaryInput,
+  ProgressSummaryPayload,
 } from "../../../../types";
 import type { AppDataContextValue } from "../../../context/types";
-import { buildProgressSeriesInputForDateContext, formatDateAsLocalDate, shiftLocalDate } from "../../../../progress/progressDates";
+import { buildProgressDateContext, buildProgressSeriesInputForDateContext, formatDateAsLocalDate, shiftLocalDate } from "../../../../progress/progressDates";
 import { useProgressTimeContext } from "../../time/progressTimeContext";
 import {
   buildProgressScopeKey,
@@ -93,7 +95,7 @@ export function useProgressReportOwner(
   recovery: IndexedDbOpenRecoveryState,
   scopeKey: ProgressScopeKey | null,
 ): ProgressReportOwner | null | undefined {
-  const { cloudSettings, sessionVerificationState, activeWorkspace, availableWorkspaces } = data;
+  const { cloudSettings, sessionVerificationState, activeWorkspace } = data;
   const { session, requireSyncCacheOwnerReload } = personal ?? {};
   const [accepted, setAccepted] = useState<(ProgressReportOwner & { bindingKey: string }) | null>(null);
   const userId = cloudSettings?.linkedUserId;
@@ -101,6 +103,7 @@ export function useProgressReportOwner(
   const verified = sessionVerificationState === "verified";
   const canonicalAccountId = verified ? session?.canonicalAccountId ?? session?.userId : undefined;
   const workspaceId = activeWorkspace?.workspaceId ?? null;
+  const hasInactiveWorkspace = data.availableWorkspaces.some((workspace) => workspace.workspaceId !== workspaceId);
   const key = userId && installationId && session?.userId === userId
     ? progressOwnerKey(userId, installationId, canonicalAccountId) : null;
   const bindingKey = JSON.stringify([
@@ -116,13 +119,16 @@ export function useProgressReportOwner(
     let active = true;
     activeBinding.current = bindingKey;
     const owner = { userId, installationId };
-    const requireCurrent = async (): Promise<void> => {
+    const requireCurrentAccount = (): void => {
       recovery.throwIfFailed();
-      await loadCloudSettings({ ...owner, syncAccount: verified ? verifiedSyncAccount(session) : undefined });
       if (verified && getCachedSessionAccountId() !== canonicalAccountId) {
         throw new SyncCacheOwnerChangedError("The progress account changed. Reload the page.");
       }
+    };
+    const requireCurrent = async (): Promise<void> => {
       recovery.throwIfFailed();
+      await loadCloudSettings({ ...owner, syncAccount: verified ? verifiedSyncAccount(session) : undefined });
+      requireCurrentAccount();
     };
     const handleOwnerChange = (error: unknown): boolean => {
       const changed = (error instanceof ApiError && error.code === "SESSION_ACCOUNT_CHANGED")
@@ -142,8 +148,18 @@ export function useProgressReportOwner(
       if (verified) handleOwnerChange(new SyncCacheOwnerChangedError("The signed-in account does not own this local progress. Reload the page."));
       return;
     }
-    // Recheck the persisted owner on every verification, but keep report callbacks for the same binding.
-    void requireCurrent().then(() => {
+    const verifyOwner = async (): Promise<void> => {
+      // Foreground verification can publish an account union before the active sync binds it.
+      if (verified && hasInactiveWorkspace && workspaceId !== null && canonicalAccountId !== userId) {
+        const scope = { ...owner, workspaceId };
+        await runWithWorkspaceSyncLock(scope, () => bindReviewModeSyncAccount(scope, verifiedSyncAccount(session), () => {
+          if (!active) throw new DOMException("Progress owner verification stopped.", "AbortError");
+          requireCurrentAccount();
+        }));
+      }
+      await requireCurrent();
+    };
+    void verifyOwner().then(() => {
       if (!active) return;
       setAccepted((previous) => {
         if (previous?.bindingKey === bindingKey && previous.signal === recovery.signal) return previous;
@@ -160,19 +176,9 @@ export function useProgressReportOwner(
       active = false;
       activeBinding.current = null;
     };
-  }, [bindingKey, canonicalAccountId, installationId, key, recovery, requireSyncCacheOwnerReload, scopeKey, session, userId, verified, workspaceId]);
+  }, [bindingKey, canonicalAccountId, hasInactiveWorkspace, installationId, key, recovery, requireSyncCacheOwnerReload,
+    scopeKey, session, userId, verified, workspaceId]);
 
-  useEffect(() => {
-    if (!current) return;
-    // The sync engine already subscribes to the active workspace.
-    const subscriptions = availableWorkspaces.filter((workspace) => workspace.workspaceId !== workspaceId).map((workspace) =>
-      subscribeToWorkspaceLocalDataChangesFromOtherTabs(current.userId, workspace.workspaceId, (change) => {
-        if (change.didChangeLocalProgress || change.didChangeServerProgress) {
-          scheduleDeferredProgressRefresh({ ...change, didChangeReviewSchedule: false });
-        }
-      }));
-    return () => subscriptions.forEach((unsubscribe) => unsubscribe());
-  }, [availableWorkspaces, current, workspaceId]);
   return personal === undefined ? undefined : current;
 }
 
@@ -187,18 +193,86 @@ export function privateProgressKey(
   return key === null || owner === null ? null : owner === undefined ? key : ownedReportKey(key, owner.key);
 }
 
-// Only reviewed dates carry across midnight. Workspace review events have no author.
-function loadReportedActiveDates(
+const privateSummaryRequests = new Map<ProgressScopeKey, Readonly<{
+  signal: AbortSignal;
+  request: Promise<ProgressSummaryPayload>;
+}>>();
+
+function requestPrivateSummary(
+  scopeKey: ProgressScopeKey,
+  input: ProgressSummaryInput,
+  owner: ProgressReportOwner,
+): Promise<ProgressSummaryPayload> {
+  const pending = privateSummaryRequests.get(scopeKey);
+  if (pending && !pending.signal.aborted) return pending.request;
+  const request = loadProgressSummary(input, owner).then(async (report) => {
+    owner.signal.throwIfAborted();
+    await owner.requireCurrent();
+    return report;
+  }).finally(() => {
+    if (privateSummaryRequests.get(scopeKey)?.request === request) privateSummaryRequests.delete(scopeKey);
+  });
+  privateSummaryRequests.set(scopeKey, { signal: owner.signal, request });
+  return request;
+}
+
+const privateSummaryConsumers = new Set<Readonly<{
+  scopeKey: ProgressScopeKey;
+  canLoadServerBaseRef: ProgressCanLoadServerBaseRef;
+  dispatch: ProgressSourceDispatch;
+}>>();
+
+export async function discoverPracticeHistory(
+  workspaceIds: ReadonlyArray<string>,
+  owner: ProgressReportOwner,
+): Promise<ProgressPracticePayload["practiceHistoryWatermarks"] | undefined> {
+  const input = buildProgressDateContext(new Date());
+  const scopeKey = ownedReportKey(buildProgressSummaryScopeKey(workspaceIds, input), owner.key);
+  const report = await requestPrivateSummary(scopeKey, input, owner);
+  if (owner.signal.aborted) return;
+  storePersistedProgressSummary(scopeKey, report);
+  for (const consumer of privateSummaryConsumers) {
+    if (consumer.scopeKey !== scopeKey || !consumer.canLoadServerBaseRef.current) continue;
+    consumer.dispatch({
+      type: "summary_server_load_succeeded",
+      scopeKey,
+      serverBase: createProgressSummarySnapshot({ ...report, serverOwner: owner.key }, "server", false),
+      canRenderServerBase: true,
+    });
+  }
+  return report.practiceHistoryWatermarks;
+}
+
+type PracticeReportListener = (
+  ownerKey: string,
+  marks: ProgressPracticePayload["practiceHistoryWatermarks"],
+  verifiedSummaryScope?: ProgressScopeKey,
+) => void;
+const practiceReportListeners = new Set<PracticeReportListener>();
+
+export function subscribeToPracticeReports(listener: PracticeReportListener): () => void {
+  practiceReportListeners.add(listener);
+  return () => { practiceReportListeners.delete(listener); };
+}
+
+function loadReportedProgress(
   workspaceIds: ReadonlyArray<string>,
   ownerKey: string,
   input: ProgressSummaryInput,
-): ReadonlyArray<string> {
+): Readonly<{ dates: ReadonlyArray<string> }> & Partial<ProgressPracticePayload> {
   const dates = new Set<string>();
+  let lifetime: Partial<ProgressPracticePayload> = {};
+  let foundSeries = false;
   const { timeZone } = input;
   const oldest = buildProgressSeriesInputForDateContext(input).from;
   for (let today = input.today; today >= oldest; today = shiftLocalDate(today, -1)) {
-    const summaryKey = buildProgressSummaryScopeKey(workspaceIds, { timeZone, today });
-    const summary = loadPersistedProgressSummary(ownedReportKey(summaryKey, ownerKey));
+    if (foundSeries && lifetime.practice !== undefined) break;
+    const summaryKey = ownedReportKey(buildProgressSummaryScopeKey(workspaceIds, { timeZone, today }), ownerKey);
+    const summary = loadPersistedProgressSummary(summaryKey);
+    if (summary?.timeZone === timeZone && lifetime.practice === undefined) {
+      lifetime = readCachedPractice("summary", summaryKey, summary.generatedAt);
+    }
+    if (foundSeries) continue;
     if (summary?.timeZone === timeZone) {
       const { generatedAt } = summary;
       if (summary.summary.hasReviewedToday && generatedAt !== null
@@ -213,10 +287,10 @@ function loadReportedActiveDates(
     const series = loadPersistedProgressSeries(ownedReportKey(buildProgressScopeKey(workspaceIds, period), ownerKey));
     if (series?.timeZone === timeZone && series.from === period.from && series.to === today) {
       for (const day of series.streakDays) if (day.state === "reviewed") dates.add(day.date);
-      break;
+      foundSeries = true;
     }
   }
-  return [...dates];
+  return { dates: [...dates], ...lifetime };
 }
 
 // The v4 summary and v3 series readers validate the original report fields and discard extensions.
@@ -260,8 +334,34 @@ export function usePracticeProgress(
     ? JSON.stringify([userId, installationId, canonicalAccountId, workspaceIds, time, includePeriod])
     : null;
   const [read, setRead] = useState<PracticeRead | null>(null);
-  const lifetimeWatermarks = state.summary.serverBase?.practiceHistoryWatermarks;
+  const current = read?.key === key ? read : null;
+  const local = current?.value;
+  const owner = local?.lifetime.owner;
+  const ownerKey = owner && progressOwnerKey(owner.userId, owner.installationId, owner.canonicalAccountId);
+  const cached = useMemo(() => ownerKey ? loadReportedProgress(workspaceIds, ownerKey, time) : { dates: [] },
+    [ownerKey, time, workspaceIds]);
+  const canRender = canLoadProgressServerBase(sessionVerificationState, cloudSettings);
+  const summaryWatermarks = state.summary.serverBase?.practiceHistoryWatermarks;
+  const lifetimeWatermarks = summaryWatermarks ?? cached.practiceHistoryWatermarks;
   const periodWatermarks = state.series.serverBase?.practiceHistoryWatermarks;
+
+  useEffect(() => {
+    if (!reportOwner) return;
+    // The sync engine already subscribes to the active workspace.
+    const subscriptions = availableWorkspaces.filter((workspace) => workspace.workspaceId !== activeWorkspaceId).map((workspace) =>
+      subscribeToWorkspaceLocalDataChangesFromOtherTabs(reportOwner.userId, workspace.workspaceId, (change) => {
+        if (change.didChangeLocalProgress || change.didChangeServerProgress) {
+          scheduleDeferredProgressRefresh({ ...change, didChangeReviewSchedule: false });
+        }
+      }));
+    return () => subscriptions.forEach((unsubscribe) => unsubscribe());
+  }, [activeWorkspaceId, availableWorkspaces, reportOwner]);
+
+  useEffect(() => {
+    if (!canRender || !reportOwner || (!summaryWatermarks && !periodWatermarks)) return;
+    const marks = [...(summaryWatermarks ?? []), ...(periodWatermarks ?? [])];
+    for (const listener of practiceReportListeners) listener(reportOwner.key, marks);
+  }, [canRender, periodWatermarks, reportOwner, summaryWatermarks]);
 
   useEffect(() => {
     if (key === null || !userId || !installationId || indexedDbOpenRecoveryState.hasFailed()) return;
@@ -289,17 +389,10 @@ export function usePracticeProgress(
   }, [activeWorkspaceId, canonicalAccountId, includePeriod, indexedDbOpenRecoveryState, installationId, key, period,
     lifetimeWatermarks, manualRefreshVersion, periodWatermarks, progressLocalVersion, reportOwner, userId, workspaceIds]);
 
-  const current = read?.key === key ? read : null;
-  const local = current?.value;
-  const canRender = canLoadProgressServerBase(sessionVerificationState, cloudSettings);
-  const owner = local?.lifetime.owner;
-  const ownerKey = owner && progressOwnerKey(owner.userId, owner.installationId, owner.canonicalAccountId);
-  const cachedDates = useMemo(() => ownerKey ? loadReportedActiveDates(workspaceIds, ownerKey, time) : [],
-    [ownerKey, time, workspaceIds]);
   const dates = useMemo(() => [...new Set([
     ...state.summary.localFallbackActiveDates, ...state.series.localFallbackActiveDates,
-    ...cachedDates, ...(local?.lifetime.activeDates ?? []),
-  ])].sort(), [cachedDates, local, state.summary.localFallbackActiveDates, state.series.localFallbackActiveDates]);
+    ...cached.dates, ...(local?.lifetime.activeDates ?? []),
+  ])].sort(), [cached, local, state.summary.localFallbackActiveDates, state.series.localFallbackActiveDates]);
   const series = useMemo(() => {
     const fallback = state.series.localFallback;
     if (!local?.period || !fallback || fallback.from !== period?.from || fallback.to !== period.to) return state.series;
@@ -307,10 +400,10 @@ export function usePracticeProgress(
       localFallbackActiveDates: dates,
       localFallback: createProgressSeriesSnapshot({
         ...buildLocalFallbackSeries(period, fallback.dailyReviews, dates),
-        ...mergePracticeProgress(null, local.period),
+        ...mergePracticeProgress({ practiceHistoryWatermarks: cached.practiceHistoryWatermarks }, local.period),
       }, "local_only", true),
     }, canRender);
-  }, [canRender, dates, local, period, state.series]);
+  }, [cached, canRender, dates, local, period, state.series]);
 
   return useMemo(() => {
     const fallback = state.summary.localFallback;
@@ -320,8 +413,8 @@ export function usePracticeProgress(
       localFallbackActiveDates: dates,
       localFallback: {
         ...fallback,
-        ...mergePracticeProgress(null, local.lifetime),
-        reportedActiveDates: [...cachedDates, ...local.reportedDates],
+        ...mergePracticeProgress(cached, local.lifetime),
+        reportedActiveDates: [...cached.dates, ...local.reportedDates],
         summary: summaryLowerBoundFromActiveDates(dates, time.today),
       },
       renderedSeriesContext: series.serverBase === null ? null
@@ -331,7 +424,7 @@ export function usePracticeProgress(
       currentSummary: summary.renderedSnapshot,
     }, canRender);
     return { ...state, series, summary, streakLeaderboard };
-  }, [cachedDates, canRender, current, dates, local, series, state, time.today]);
+  }, [cached, canRender, current, dates, local, series, state, time.today]);
 }
 
 export type RefreshProgressSummary = (
@@ -418,7 +511,12 @@ export function useProgressSummarySourcePipeline(
       }, "server", false),
       canRenderServerBase: canLoadServerBaseRef.current,
     });
-    return () => { currentScopeKeyRef.current = null; };
+    const consumer = { scopeKey, canLoadServerBaseRef, dispatch };
+    if (owner !== undefined && canLoadServerBase) privateSummaryConsumers.add(consumer);
+    return () => {
+      privateSummaryConsumers.delete(consumer);
+      currentScopeKeyRef.current = null;
+    };
   }, [canLoadServerBase, canLoadServerBaseRef, currentScopeKeyRef, dispatch, indexedDbOpenRecoveryState, input.today, owner, scopeKey]);
 
   useEffect(() => {
@@ -560,9 +658,8 @@ export function useProgressSummarySourcePipeline(
 
           try {
             const serverSummary = reportOwner
-              ? await loadProgressSummary(refreshInput, reportOwner)
+              ? await requestPrivateSummary(targetScopeKey, refreshInput, reportOwner)
               : await loadProgressSummary(refreshInput);
-            await reportOwner?.requireCurrent();
             if (indexedDbOpenRecoveryState.hasFailed()) {
               return;
             }
@@ -584,6 +681,11 @@ export function useProgressSummarySourcePipeline(
                 serverBase: createProgressSummarySnapshot({ ...serverSummary, serverOwner: owner }, "server", false),
                 canRenderServerBase: canLoadServerBaseRef.current,
               });
+              if (owner !== undefined && serverSummary.practiceHistoryWatermarks) {
+                for (const listener of practiceReportListeners) {
+                  listener(owner, serverSummary.practiceHistoryWatermarks, targetScopeKey);
+                }
+              }
             }
           } catch (error: unknown) {
             if (markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error)) {

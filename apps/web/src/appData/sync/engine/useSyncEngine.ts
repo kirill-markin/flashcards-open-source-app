@@ -94,6 +94,7 @@ import {
   runWorkspaceRemoteSync,
 } from "../remote/syncRemote";
 import { matchesReviewModeSyncIssue } from "../remote/hotSyncEntries";
+import { usePracticeHistoryBackfill } from "../remote/practiceHistoryBackfill";
 import type { ReviewModeSyncIssue } from "../remote/types";
 import {
   ensureWorkspaceSeedReady,
@@ -246,6 +247,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     indexedDbOpenRecoveryState,
     requireSyncCacheOwnerReload,
   } = params;
+  const practiceHistory = usePracticeHistoryBackfill(params);
   const activeWorkspaceRef = useRef<WorkspaceSummary | null>(activeWorkspace);
   const availableWorkspacesRef = useRef<ReadonlyArray<WorkspaceSummary>>(availableWorkspaces);
   const syncPromisesRef = useRef<Map<string, Promise<WorkspaceSyncOutcome>>>(new Map());
@@ -382,11 +384,12 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
   const abortAllWorkspaceRemoteSyncs = useCallback(function abortAllWorkspaceRemoteSyncs(
     reason: Error,
   ): void {
+    practiceHistory.current?.abort();
     for (const controller of syncAbortControllersRef.current.values()) {
       controller.abort(reason);
     }
     syncAbortControllersRef.current.clear();
-  }, []);
+  }, [practiceHistory]);
 
   useEffect(() => {
     if (indexedDbOpenRecoveryState.isFailed === false) {
@@ -440,6 +443,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
   });
 
   const discardWorkspaceSync = useCallback(function discardWorkspaceSync(workspaceId: string): void {
+    practiceHistory.current?.abort();
     discardedSyncWorkspaceIdsRef.current.add(workspaceId);
     workspaceSyncGenerationsRef.current.set(
       workspaceId,
@@ -455,7 +459,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     needsResyncWorkspaceIdsRef.current.delete(workspaceId);
     syncingWorkspaceIdsRef.current.delete(workspaceId);
     refreshSyncIndicator();
-  }, [abortWorkspaceRemoteSync, discardWorkspaceMediaUploads, refreshSyncIndicator, updateWorkspaceReviewModeIssues]);
+  }, [abortWorkspaceRemoteSync, discardWorkspaceMediaUploads, practiceHistory, refreshSyncIndicator, updateWorkspaceReviewModeIssues]);
 
   const discardAllSyncWork = useCallback(async function discardAllSyncWork(
     runWhileDiscarding: () => Promise<void>,
@@ -1209,11 +1213,13 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
       return;
     }
 
+    practiceHistory.current?.resume();
     const sync = syncPromisesRef.current.get(activeWorkspace.workspaceId)
       ?? runSyncForWorkspaceInternal(activeWorkspace, ignoreSyncError);
     const outcome = await waitForRecoveryGuardedSyncPhase(sync);
     if (outcome === "contended") throw new WorkspaceMaintenancePendingError(maintenanceSyncFailureMessage);
-  }, [activeWorkspace, ignoreSyncError, indexedDbOpenRecoveryState, maintenanceSyncFailureMessage, runSyncForWorkspaceInternal, waitForRecoveryGuardedSyncPhase]);
+  }, [activeWorkspace, ignoreSyncError, indexedDbOpenRecoveryState, maintenanceSyncFailureMessage, practiceHistory,
+    runSyncForWorkspaceInternal, waitForRecoveryGuardedSyncPhase]);
 
   const runMediaUploadTransfers = useCallback(function runMediaUploadTransfers(): void {
     if (activeWorkspace === null) {
@@ -1277,6 +1283,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     }
 
     const handleOnline = (): void => {
+      practiceHistory.current?.refresh();
       runMediaUploadTransfersForWorkspace(activeWorkspace);
       if (session.browserGuestCapabilities?.isGuest !== true
         && hasPendingWorkspaceMaintenance({ userId: session.userId, workspaceId: activeWorkspace.workspaceId })) {
@@ -1291,6 +1298,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
   }, [
     activeWorkspace,
     indexedDbOpenRecoveryState.isFailed,
+    practiceHistory,
     runMediaUploadTransfersForWorkspace,
     runSyncForWorkspaceOnStartup,
     session,
