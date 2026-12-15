@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
+import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudAccountDeletedException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.cloud.StoredCloudCredentials
@@ -183,6 +184,10 @@ class WearSessionViewModel(
             }
         } catch (error: CancellationException) {
             throw error
+        } catch (error: BoundCloudAccountDeletedException) {
+            if (appGraph.cloudPreferencesStore.currentCloudSettings().cloudState != CloudAccountState.DISCONNECTED) {
+                return WearSyncOutcome.Failed(error)
+            }
         } catch (error: Exception) {
             logWearSessionFailure(event = "watch_sync_failed", error = error)
             if (isRefreshTokenRejected(error = error)) {

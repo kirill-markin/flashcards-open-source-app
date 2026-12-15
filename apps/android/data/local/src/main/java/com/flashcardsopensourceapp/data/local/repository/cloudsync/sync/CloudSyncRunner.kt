@@ -288,6 +288,15 @@ internal suspend fun drainSourceCardReplay(
     preferencesStore: CloudPreferencesStore,
     syncLocalStore: SyncLocalStore
 ) {
+    if (syncLocalStore.hasReviewWorkspaceWritesToDrain(workspaceId)) {
+        runCloudSyncCore(
+            cloudSettings, workspaceId, syncSession, appVersion, remoteService, preferencesStore, syncLocalStore,
+            CloudWorkspaceForkRecoveryMode.DISABLED
+        )
+        check(syncLocalStore.countOutboxEntries(workspaceId) == 0) {
+            "Finish syncing local changes before switching workspaces."
+        }
+    }
     if (!syncLocalStore.hasDispatchedCardReplay(workspaceId)) return
     val syncState = syncLocalStore.ensureSyncState(workspaceId)
     val bootstrapState = if (!syncState.hasHydratedHotState || syncState.pendingReviewHistoryImport) {

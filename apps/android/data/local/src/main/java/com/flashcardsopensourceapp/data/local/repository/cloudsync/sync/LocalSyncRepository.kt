@@ -7,11 +7,13 @@ import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
 import com.flashcardsopensourceapp.data.local.cloud.sync.SyncHistoryPageStore
 import com.flashcardsopensourceapp.data.local.cloud.sync.SyncLocalStore
+import com.flashcardsopensourceapp.data.local.cloud.sync.ReviewSyncScope
 import com.flashcardsopensourceapp.data.local.cloud.sync.reviewScopeMarker
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.SyncStateEntity
 import com.flashcardsopensourceapp.data.local.database.entities.reviewModeOwnerKey
 import com.flashcardsopensourceapp.data.local.model.cloud.AccountDeletionState
+import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudAccountDeletedException
 import com.flashcardsopensourceapp.data.local.model.sync.CloudAccountSnapshot
 import com.flashcardsopensourceapp.data.local.model.sync.CloudAuthenticatedAccountIdentity
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
@@ -25,7 +27,6 @@ import com.flashcardsopensourceapp.data.local.model.sync.ReviewSyncWarning
 import com.flashcardsopensourceapp.data.local.model.sync.SyncStatus
 import com.flashcardsopensourceapp.data.local.model.sync.SyncStatusSnapshot
 import com.flashcardsopensourceapp.data.local.model.cloud.cloudCredentialRecoveryRequiredMessage
-import com.flashcardsopensourceapp.data.local.model.cloud.shouldRefreshCloudIdToken
 import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncCompletion
 import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncEvent
 import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncEventRepository
@@ -39,6 +40,7 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.account.Cloud
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.CloudGuestSessionCoordinator
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.AuthenticatedCloudSession
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudOperationCoordinator
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.loadLinkedCredentials
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.isCloudIdentityConflictError
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.isRemoteAccountDeletedError
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.CloudLinkedWorkspaceTransitionCoordinator
@@ -78,6 +80,7 @@ class LocalSyncRepository(
             remoteService = remoteService,
             syncLocalStore = syncLocalStore,
             operationCoordinator = operationCoordinator,
+            resetCoordinator = resetCoordinator,
             loadReviewMediaAssetFile = loadReviewMediaAssetFile,
             appVersion = appVersion
         )
@@ -137,16 +140,23 @@ class LocalSyncRepository(
             database.outboxDao().observeRejectedDeferrals(workspaceId, settings.installationId, marker)
         ) { report, rejected ->
             val warning = report?.forAccount(ownerSettings, apiBaseUrl)
-            if (warning == null && rejected.isEmpty()) null else ReviewSyncWarning(
+            // A workspace switch can restore a rejected attempt before the next sync report.
+            val practice = database.outboxDao().latestPracticeRejection(workspaceId, settings.installationId, marker)
+            if (warning?.unsupportedServer != true && practice == null && rejected.isEmpty()) null else ReviewSyncWarning(
                 unsupportedServer = warning?.unsupportedServer == true,
-                rejectedPracticeAnswer = warning?.rejectedPracticeAnswer,
+                rejectedPracticeAnswer = practice,
                 rejectedDeferrals = rejected
             )
         }.distinctUntilChanged()
     }
 
     override suspend fun scheduleSync() {
-        syncNow()
+        try {
+            syncNow()
+        } catch (_: BoundCloudAccountDeletedException) {
+            // Cleanup already finished. WorkManager has no account left to retry.
+            return
+        }
     }
 
     override suspend fun syncNow() {
@@ -252,13 +262,26 @@ class LocalSyncRepository(
     ) {
         operationCoordinator.runExclusive {
             val initialCloudSettings = preferencesStore.currentCloudSettings()
+            val apiBaseUrl = preferencesStore.currentServerConfiguration().apiBaseUrl
             val previousCloudState = initialCloudSettings.cloudState
             emitAutoSyncRequested(autoSyncRequest = autoSyncRequest)
             if (preferencesStore.currentAccountDeletionState() != AccountDeletionState.Hidden) {
                 emitAutoSyncSuccess(autoSyncRequest = autoSyncRequest)
                 return@runExclusive
             }
-            val reconciliation = cloudGuestSessionCoordinator.reconcilePersistedCloudStateLocked()
+            val reconciliation = try {
+                if (preferencesStore.pendingDeletedAccountDisconnection() != null) {
+                    resetCoordinator.resumeDeletedIdentityCleanupIfNeeded()
+                    throw BoundCloudAccountDeletedException(IllegalStateException("Resumed cleanup for a deleted cloud account."))
+                }
+                cloudGuestSessionCoordinator.reconcilePersistedCloudStateLocked()
+            } catch (error: Exception) {
+                if (error !is BoundCloudAccountDeletedException && !isRemoteAccountDeletedError(error)) throw error
+                finishDeletedAccountSync(
+                    error, autoSyncRequest, apiBaseUrl, initialCloudSettings.linkedUserId, initialCloudSettings.installationId
+                )
+                return@runExclusive
+            }
             val cloudSettings = reconciliation.cloudSettings
             val failureWorkspaceId = cloudSettings.activeWorkspaceId ?: cloudSettings.linkedWorkspaceId
             val recoveryState = preferencesStore.loadCloudCredentialRecoveryState()
@@ -270,7 +293,9 @@ class LocalSyncRepository(
                 )
                 throw error
             }
-            if (cloudSettings.cloudState == CloudAccountState.GUEST && reconciliation.restoredGuestSession == null) {
+            if (reconciliation.isGuestSignInPending ||
+                cloudSettings.cloudState == CloudAccountState.GUEST && reconciliation.restoredGuestSession == null
+            ) {
                 val message = "Finish the pending account sign-in before syncing this workspace."
                 val error = if (reconciliation.isGuestSignInPending) {
                     GuestSignInPendingException(message)
@@ -328,13 +353,21 @@ class LocalSyncRepository(
                 cloudSettings.cloudState == CloudAccountState.GUEST &&
                 reconciliation.guestRestoreRequiresSync.not()
             ) {
-                syncStatusState.value = SyncStatusSnapshot(
-                    status = SyncStatus.Idle,
-                    lastSuccessfulSyncAtMillis = syncStatusState.value.lastSuccessfulSyncAtMillis,
-                    lastErrorMessage = ""
+                val guest = requireNotNull(reconciliation.restoredGuestSession)
+                val scope = ReviewSyncScope(
+                    guest.workspaceId, cloudSettings.installationId, preferencesStore.currentServerConfiguration().apiBaseUrl,
+                    guest.userId, CloudAccountState.GUEST, null
                 )
-                emitAutoSyncSuccess(autoSyncRequest = autoSyncRequest)
-                return@runExclusive
+                syncLocalStore.prepareReviewSync(scope)
+                if (!syncLocalStore.hasPendingReviewActions(scope)) {
+                    syncStatusState.value = SyncStatusSnapshot(
+                        status = SyncStatus.Idle,
+                        lastSuccessfulSyncAtMillis = syncStatusState.value.lastSuccessfulSyncAtMillis,
+                        lastErrorMessage = ""
+                    )
+                    emitAutoSyncSuccess(autoSyncRequest = autoSyncRequest)
+                    return@runExclusive
+                }
             }
             syncStatusState.value = syncStatusState.value.copy(status = SyncStatus.Syncing, lastErrorMessage = "")
 
@@ -402,17 +435,11 @@ class LocalSyncRepository(
                 )
                 throw error
             } catch (error: Exception) {
-                if (isRemoteAccountDeletedError(error = error)) {
-                    // The server account is gone, so this is an identity boundary and not a local
-                    // inconsistency: local data is still preserved, but every account-scoped
-                    // listener has to see the boundary before the next credential is obtained.
-                    resetCoordinator.disconnectDeletedCloudIdentityPreservingLocalState()
-                    syncStatusState.value = SyncStatusSnapshot(
-                        status = SyncStatus.Idle,
-                        lastSuccessfulSyncAtMillis = syncStatusState.value.lastSuccessfulSyncAtMillis,
-                        lastErrorMessage = ""
+                if (error is BoundCloudAccountDeletedException || isRemoteAccountDeletedError(error)) {
+                    finishDeletedAccountSync(
+                        error, autoSyncRequest, syncTarget?.session?.apiBaseUrl ?: apiBaseUrl,
+                        syncTarget?.session?.userId ?: cloudSettings.linkedUserId, cloudSettings.installationId
                     )
-                    emitAutoSyncSuccess(autoSyncRequest = autoSyncRequest)
                     return@runExclusive
                 }
                 if (isCloudIdentityConflictError(error = error) || error is SyncBlockedException) {
@@ -464,6 +491,23 @@ class LocalSyncRepository(
                 throw error
             }
         }
+    }
+
+    private suspend fun finishDeletedAccountSync(
+        error: Exception,
+        autoSyncRequest: AutoSyncRequest?,
+        apiBaseUrl: String,
+        userId: String?,
+        installationId: String
+    ) {
+        // Reconciliation can already have resolved a deleted destination and retained the original guest.
+        val deletion = if (error is BoundCloudAccountDeletedException) error else {
+            resetCoordinator.disconnectDeletedCloudIdentityPreservingLocalState(apiBaseUrl, userId ?: throw error, installationId)
+            BoundCloudAccountDeletedException(error)
+        }
+        syncStatusState.value = syncStatusState.value.copy(status = SyncStatus.Idle, lastErrorMessage = "")
+        if (autoSyncRequest == null) throw deletion
+        emitAutoSyncSuccess(autoSyncRequest)
     }
 
     private fun historyPageStore(target: CloudSyncTarget): SyncHistoryPageStore? {
@@ -569,7 +613,10 @@ class LocalSyncRepository(
                     "Guest AI session is unavailable."
                 }
                 require(!storedGuestSession.isAnalyticsOnly) { "Cloud sync requires a cloud-owned guest session." }
-                require(cloudSettings.linkedUserId == null || storedGuestSession.userId == cloudSettings.linkedUserId) {
+                val owner = cloudSettings.linkedUserId ?: preferencesStore.verifiedUpgradeGuestId(workspaceId)
+                require(storedGuestSession.userId == owner &&
+                    (cloudSettings.linkedWorkspaceId == null || cloudSettings.linkedWorkspaceId == workspaceId)
+                ) {
                     "Guest cloud sync requires the current guest identity."
                 }
                 require(storedGuestSession.workspaceId == workspaceId) {
@@ -656,28 +703,7 @@ class LocalSyncRepository(
 
     private suspend fun authenticatedSession(): AuthenticatedCloudSession {
         val configuration = preferencesStore.currentServerConfiguration()
-        val storedCredentials = requireNotNull(
-            withContext(Dispatchers.IO) { preferencesStore.loadCredentials() }
-        ) {
-            "Cloud account is not signed in."
-        }
-        val refreshedCredentials = if (
-            shouldRefreshCloudIdToken(
-                idTokenExpiresAtMillis = storedCredentials.idTokenExpiresAtMillis,
-                nowMillis = System.currentTimeMillis()
-            )
-        ) {
-            remoteService.refreshIdToken(
-                refreshToken = storedCredentials.refreshToken,
-                authBaseUrl = configuration.authBaseUrl
-            ).also { credentials ->
-                withContext(Dispatchers.IO) {
-                    preferencesStore.saveCredentials(credentials)
-                }
-            }
-        } else {
-            storedCredentials
-        }
+        val refreshedCredentials = preferencesStore.loadLinkedCredentials(configuration, remoteService)
         val guideAccount = preferencesStore.firstCardAdditionAccount(
             configuration.apiBaseUrl, preferencesStore.currentCloudSettings().linkedUserId
         )

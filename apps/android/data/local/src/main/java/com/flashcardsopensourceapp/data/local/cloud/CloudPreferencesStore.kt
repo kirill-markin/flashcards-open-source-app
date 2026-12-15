@@ -16,6 +16,7 @@ import com.flashcardsopensourceapp.data.local.cloud.sync.ReviewSyncScope
 import com.flashcardsopensourceapp.data.local.database.entities.reviewModeOwnerKey
 import com.flashcardsopensourceapp.data.local.cloud.sync.guideCreateRows
 import com.flashcardsopensourceapp.data.local.cloud.wire.putNullableString
+import com.flashcardsopensourceapp.data.local.model.ai.StoredGuestAiSession
 import com.flashcardsopensourceapp.data.local.model.cloud.AccountDeletionState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeMode
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
@@ -27,6 +28,7 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfigurat
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceLinkContext
 import com.flashcardsopensourceapp.data.local.model.cloud.StoredCloudCredentials
+import com.flashcardsopensourceapp.data.local.model.cloud.isSameCloudService
 import com.flashcardsopensourceapp.data.local.model.cloud.makeCustomCloudServiceConfiguration
 import com.flashcardsopensourceapp.data.local.model.cloud.makeOfficialCloudServiceConfiguration
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
@@ -104,6 +106,22 @@ internal class CloudMetadataPreferences(private val preferences: SharedPreferenc
     }
 }
 
+private data class RefreshedLinkCredentials(
+    val configuration: CloudServiceConfiguration,
+    val installationId: String,
+    val userId: String,
+    val linkContextCredentials: StoredCloudCredentials,
+    val refreshedCredentials: StoredCloudCredentials
+)
+
+@Serializable
+internal data class DeletedAccountDisconnection(
+    val apiBaseUrl: String,
+    val installationId: String,
+    val userId: String,
+    val workspaceId: String?
+)
+
 @Serializable
 internal data class ScopedReviewSyncWarning(
     val ownerKey: String,
@@ -163,6 +181,8 @@ class CloudPreferencesStore(
     private val credentialStore = CloudCredentialStore(context = context)
     internal val socialAuthStore = CloudSocialAuthStore(credentialStore = credentialStore)
     internal val accountMethodStore = CloudAccountMethodStore(credentialStore)
+    // An email retry keeps the original immutable link context, even after a checkpoint rotates its token.
+    private var refreshedLinkCredentials: RefreshedLinkCredentials? = null
     private val pendingGuestUpgradeStore = CloudPendingGuestUpgradeStore(
         credentialStore = credentialStore,
         socialAuthStore = socialAuthStore
@@ -308,11 +328,8 @@ class CloudPreferencesStore(
     @Synchronized
     fun saveCloudCredentialRecoveryState(recoveryState: CloudCredentialRecoveryState) {
         val rawValue = encodeCloudCredentialRecoveryState(recoveryState = recoveryState).toString()
-        metadataPreferences.edit(commit = true) {
-            putString(
-                cloudCredentialRecoveryStateKey,
-                rawValue
-            )
+        check(metadataPreferences.edit().putString(cloudCredentialRecoveryStateKey, rawValue).commit()) {
+            "Could not save credential recovery before disconnecting the account."
         }
         if (cloudCredentialRecoveryStateJson.value != rawValue) firstCardAdditionIdentityRevision++
         cloudCredentialRecoveryStateJson.value = rawValue
@@ -356,12 +373,37 @@ class CloudPreferencesStore(
         }
     }
 
+    internal fun credentialsForEmailLink(context: CloudWorkspaceLinkContext): StoredCloudCredentials {
+        val carried = refreshedLinkCredentials?.takeIf { it.linkContextCredentials == context.credentials }
+            ?: return context.credentials
+        check(carried.configuration == currentServerConfiguration() &&
+            carried.installationId == currentCloudSettings().installationId && carried.userId == context.userId
+        ) { "The installation, account or server changed during workspace setup. Start sign-in again." }
+        return carried.refreshedCredentials
+    }
+
+    internal fun rememberEmailLinkRefresh(
+        configuration: CloudServiceConfiguration,
+        installationId: String,
+        userId: String,
+        previous: StoredCloudCredentials,
+        refreshed: StoredCloudCredentials
+    ) {
+        val original = refreshedLinkCredentials?.takeIf {
+            it.configuration == configuration && it.installationId == installationId &&
+                it.userId == userId && it.refreshedCredentials == previous
+        }?.linkContextCredentials ?: previous
+        refreshedLinkCredentials = RefreshedLinkCredentials(configuration, installationId, userId, original, refreshed)
+    }
+
     fun clearCredentials() {
         credentialStore.clear()
+        refreshedLinkCredentials = null
         pendingGuestUpgradeStore.onCredentialsCleared()
     }
 
     fun clearCredentialsRetainingSignInHint() {
+        refreshedLinkCredentials = null
         credentialStore.update { secrets ->
             secrets.copy(refreshToken = null, idToken = null, idTokenExpiresAtMillis = null,
                 pendingGuestUpgrade = null, pendingSocialSignIn = null, pendingEmailSignIn = null, pendingAccountMethod = null)
@@ -923,6 +965,8 @@ class CloudPreferencesStore(
         }
     }
 
+    internal fun observeGuestUpgradeChanges(): Flow<Long> = pendingGuestUpgradeStore.observeGuestUpgradeChanges()
+
     internal fun observePendingGuestUpgrade(): Flow<Boolean> {
         return pendingGuestUpgradeStore.observePendingGuestUpgrade()
     }
@@ -948,10 +992,25 @@ class CloudPreferencesStore(
         pendingGuestUpgradeStore.savePreparation(preparation)
     }
 
+    internal fun guestAwaitingMergeSelection(checkpoint: GuestUpgradeCheckpoint): StoredGuestAiSession? {
+        if (checkpoint !is PendingGuestUpgradePreparation || checkpoint.requiresReauthentication ||
+            checkpoint.account?.mode != CloudGuestUpgradeMode.MERGE_REQUIRED || checkpoint.account.userId.isBlank()
+        ) return null
+        val settings = currentCloudSettings()
+        return checkpoint.guestSession.takeIf {
+            settings.cloudState == CloudAccountState.GUEST && settings.installationId == checkpoint.installationId &&
+                settings.activeWorkspaceId == checkpoint.sourceWorkspaceId && it.workspaceId == checkpoint.sourceWorkspaceId &&
+                (settings.linkedUserId == null || settings.linkedUserId == it.userId) &&
+                (settings.linkedWorkspaceId == null || settings.linkedWorkspaceId == it.workspaceId) &&
+                checkpoint.configuration == currentServerConfiguration() &&
+                isSameCloudService(it.configurationMode, it.apiBaseUrl, checkpoint.configuration.mode, checkpoint.configuration.apiBaseUrl) &&
+                !it.isAnalyticsOnly && it.userId.isNotBlank() && it.guestToken.isNotBlank()
+        }
+    }
+
     internal fun shouldPauseGuestNetwork(): Boolean {
-        val preparation = loadGuestUpgradePreparation()
-        return if (preparation != null) preparation.account?.mode != CloudGuestUpgradeMode.MERGE_REQUIRED
-        else loadPendingGuestUpgrade()?.boundCloudLink != null
+        val checkpoint = pendingGuestUpgradeStore.loadCheckpoint() ?: return false
+        return guestAwaitingMergeSelection(checkpoint) == null
     }
 
     internal fun savePendingGuestUpgrade(pendingGuestUpgradeState: PendingGuestUpgradeState) {
@@ -990,6 +1049,9 @@ class CloudPreferencesStore(
         return localOutboxWriteGate.runWithLocalOutboxWritesBlocked(reason = reason, block = block)
     }
 
+    internal suspend fun withDeletedIdentityWritesBlocked(block: suspend () -> Unit) =
+        localOutboxWriteGate.withDeletedIdentityWritesBlocked(block)
+
     internal suspend fun <Result> runWithLocalOutboxMutationAllowed(block: suspend () -> Result): Result {
         return localOutboxWriteGate.runWithLocalOutboxMutationAllowed(block = block)
     }
@@ -1025,6 +1087,24 @@ class CloudPreferencesStore(
     ) {
         val updatedAtMillis = System.currentTimeMillis()
         val currentSettings = currentCloudSettingsEntity()
+        prepareCloudOwnerChange(currentSettings, cloudState, linkedUserId)
+        val updatedSettings = currentSettings.copy(
+            cloudState = cloudState.name,
+            linkedUserId = linkedUserId,
+            linkedWorkspaceId = linkedWorkspaceId,
+            linkedEmail = linkedEmail,
+            activeWorkspaceId = activeWorkspaceId,
+            updatedAtMillis = updatedAtMillis
+        )
+        database.appLocalSettingsDao().insertSettings(updatedSettings)
+        publishUpdatedCloudSettings(currentSettings, updatedSettings)
+    }
+
+    private fun prepareCloudOwnerChange(
+        currentSettings: AppLocalSettingsEntity,
+        cloudState: CloudAccountState,
+        linkedUserId: String?
+    ) {
         // The entitlement belongs to the user it was pulled for, so it never outlives a user change.
         if (currentSettings.linkedUserId != linkedUserId) {
             entitlementStore.clearEntitlement()
@@ -1038,40 +1118,70 @@ class CloudPreferencesStore(
                 )
             }
         }
-        val updatedSettings = currentSettings.copy(
-            cloudState = cloudState.name,
-            linkedUserId = linkedUserId,
-            linkedWorkspaceId = linkedWorkspaceId,
-            linkedEmail = linkedEmail,
-            activeWorkspaceId = activeWorkspaceId,
-            updatedAtMillis = updatedAtMillis
-        )
-        database.appLocalSettingsDao().insertSettings(updatedSettings)
-        publishUpdatedCloudSettings(currentSettings, updatedSettings)
     }
 
     internal suspend fun <Result> commitLinkedWorkspaceSelection(
         accountSnapshot: CloudAccountSnapshot,
         workspaceId: String,
         updateLocalWorkspaceInTransaction: suspend (CloudSettings) -> Result
-    ): Result {
+    ): Result = commitWorkspaceSelection(accountSnapshot, workspaceId) { current ->
+        check(current.cloudState == CloudAccountState.LINKED && current.linkedUserId == accountSnapshot.userId) {
+            "Committing a workspace selection requires the current linked account."
+        }
+        updateLocalWorkspaceInTransaction(current)
+    }
+
+    internal suspend fun <Result> commitRecoveredGuestSelection(
+        accountSnapshot: CloudAccountSnapshot,
+        workspaceId: String,
+        recoverInTransaction: suspend () -> Result
+    ): Result = withContext(NonCancellable) {
+        commitWorkspaceSelection(accountSnapshot, workspaceId) { current ->
+            check(current == currentCloudSettings() && current.cloudState == CloudAccountState.DISCONNECTED &&
+                current.linkedUserId == null && current.linkedWorkspaceId == null &&
+                loadCloudCredentialRecoveryState()?.reason == CloudCredentialRecoveryReason.GUEST_SESSION_MISSING
+            ) { "Guest recovery requires the original disconnected installation." }
+            recoverInTransaction()
+        }
+    }
+
+    internal suspend fun <Result> commitWorkspaceSelection(
+        accountSnapshot: CloudAccountSnapshot,
+        workspaceId: String,
+        updateLocalWorkspaceInTransaction: suspend (CloudSettings) -> Result
+    ): Result = commitWorkspaceOwner(
+        CloudAccountState.LINKED, accountSnapshot.userId, accountSnapshot.email, workspaceId, updateLocalWorkspaceInTransaction
+    )
+
+    internal suspend fun <Result> commitWorkspaceOwner(
+        state: CloudAccountState,
+        userId: String,
+        email: String?,
+        workspaceId: String,
+        updateLocalWorkspaceInTransaction: suspend (CloudSettings) -> Result
+    ): Result = withContext(NonCancellable) {
+        require(state == CloudAccountState.GUEST || state == CloudAccountState.LINKED)
+        require(userId.isNotBlank() && workspaceId.isNotBlank())
         val (currentSettings, updatedSettings, result) = database.withTransaction {
-            val current = database.appLocalSettingsDao().loadSettings() ?: currentCloudSettingsEntity()
-            check(current.cloudState == CloudAccountState.LINKED.name && current.linkedUserId == accountSnapshot.userId) {
-                "Committing a workspace selection requires the current linked account."
+            val current = requireNotNull(database.appLocalSettingsDao().loadSettings())
+            check(current.toCloudSettings() == currentCloudSettings()) {
+                "The local account changed before committing the workspace."
             }
             val result = updateLocalWorkspaceInTransaction(current.toCloudSettings())
             val updated = current.copy(
+                cloudState = state.name,
+                linkedUserId = userId,
                 linkedWorkspaceId = workspaceId,
-                linkedEmail = accountSnapshot.email,
+                linkedEmail = email,
                 activeWorkspaceId = workspaceId,
                 updatedAtMillis = System.currentTimeMillis()
             )
             database.appLocalSettingsDao().insertSettings(updated)
             Triple(current, updated, result)
         }
+        prepareCloudOwnerChange(currentSettings, state, userId)
         publishUpdatedCloudSettings(currentSettings, updatedSettings)
-        return result
+        result
     }
 
     private fun publishUpdatedCloudSettings(
@@ -1104,34 +1214,73 @@ class CloudPreferencesStore(
     }
 
     fun markAccountDeletionInProgress() {
-        metadataPreferences.edit(commit = true) {
-            putString(accountDeletionStatusKey, accountDeletionStatusInProgress)
-            remove(accountDeletionFailureMessageKey)
-            remove(accountDeletionFailureReportIdKey)
-        }
-        accountDeletionState.value = AccountDeletionState.InProgress
+        if (hasConfirmedAccountDeletion()) return
+        saveAccountDeletionStatus(
+            accountDeletionStatusInProgress, AccountDeletionState.InProgress,
+            "Could not save the account deletion request. Try again."
+        )
+    }
+
+    private fun storedAccountDeletionStatus(): String? = synchronized(cloudMetadataWriteLock) {
+        metadataPreferences.getString(accountDeletionStatusKey, null)
+    }
+
+    internal fun hasConfirmedAccountDeletion(): Boolean = storedAccountDeletionStatus() == accountDeletionStatusConfirmed
+
+    // A passive 410 can interrupt cleanup between Room and the two credential stores. It must never
+    // become a request to delete an account or wipe the shared workspace.
+    internal fun pendingDeletedAccountDisconnection(): DeletedAccountDisconnection? {
+        val status = storedAccountDeletionStatus() ?: return null
+        if (!status.startsWith(accountDisconnectionPrefix)) return null
+        return Json.decodeFromString<DeletedAccountDisconnection>(status.removePrefix(accountDisconnectionPrefix))
+    }
+
+    internal fun markDeletedAccountDisconnection(owner: DeletedAccountDisconnection) {
+        check(currentAccountDeletionState() == AccountDeletionState.Hidden)
+        val status = accountDisconnectionPrefix + Json.encodeToString(owner)
+        saveAccountDeletionStatus(
+            status, AccountDeletionState.Hidden, "Could not save the deleted account before disconnecting it."
+        )
+    }
+
+    internal fun markAccountDeletionConfirmed() {
+        saveAccountDeletionStatus(
+            accountDeletionStatusConfirmed, AccountDeletionState.InProgress,
+            "Could not save confirmation of account deletion. Retry to finish clearing local data."
+        )
     }
 
     fun markAccountDeletionFailed(message: String) {
-        val reportId = nextAccountDeletionFailureReportId()
-        metadataPreferences.edit(commit = true) {
-            putString(accountDeletionStatusKey, accountDeletionStatusFailed)
-            putString(accountDeletionFailureMessageKey, message)
-            putString(accountDeletionFailureReportIdKey, reportId)
-        }
-        accountDeletionState.value = AccountDeletionState.Failed(
-            message = message,
-            technicalDetailsReportId = reportId
+        saveAccountDeletionStatus(
+            accountDeletionStatusFailed, AccountDeletionState.Failed(message, nextAccountDeletionFailureReportId()),
+            "Could not save the account deletion failure. $message"
         )
     }
 
     fun clearAccountDeletionState() {
-        metadataPreferences.edit(commit = true) {
-            putString(accountDeletionStatusKey, accountDeletionStatusHidden)
-            remove(accountDeletionFailureMessageKey)
-            remove(accountDeletionFailureReportIdKey)
+        saveAccountDeletionStatus(
+            accountDeletionStatusHidden, AccountDeletionState.Hidden, "Could not finish saving the account deletion status."
+        )
+    }
+
+    private fun saveAccountDeletionStatus(status: String, state: AccountDeletionState, failureMessage: String) {
+        synchronized(cloudMetadataWriteLock) {
+            val previousStatus = metadataPreferences.getString(accountDeletionStatusKey, null)
+            fun persist(value: String?, failure: AccountDeletionState.Failed?): Boolean = metadataPreferences.edit()
+                .putString(accountDeletionStatusKey, value)
+                .putString(accountDeletionFailureMessageKey, failure?.message)
+                .putString(accountDeletionFailureReportIdKey, failure?.technicalDetailsReportId)
+                .commit()
+
+            if (!persist(status, state as? AccountDeletionState.Failed)) {
+                // A failed commit still changes the in-memory file that the next editor will write.
+                check(persist(previousStatus, accountDeletionState.value as? AccountDeletionState.Failed)) {
+                    "$failureMessage Could not restore the previous deletion status on disk."
+                }
+                error(failureMessage)
+            }
+            accountDeletionState.value = state
         }
-        accountDeletionState.value = AccountDeletionState.Hidden
     }
 
     suspend fun regenerateInstallationId(): String {
@@ -1190,8 +1339,8 @@ class CloudPreferencesStore(
     }
 
     private fun loadAccountDeletionState(): AccountDeletionState {
-        return when (metadataPreferences.getString(accountDeletionStatusKey, accountDeletionStatusHidden)) {
-            accountDeletionStatusInProgress -> AccountDeletionState.InProgress
+        return when (storedAccountDeletionStatus()) {
+            accountDeletionStatusInProgress, accountDeletionStatusConfirmed -> AccountDeletionState.InProgress
             accountDeletionStatusFailed -> {
                 val message = metadataPreferences.getString(accountDeletionFailureMessageKey, null)
                     ?: "Account deletion failed."
@@ -1419,4 +1568,6 @@ internal fun JSONObject.getNullableString(key: String): String? {
 
 private const val accountDeletionStatusHidden: String = "hidden"
 private const val accountDeletionStatusInProgress: String = "in_progress"
+private const val accountDeletionStatusConfirmed: String = "confirmed"
+private const val accountDisconnectionPrefix = "disconnect_deleted:"
 private const val accountDeletionStatusFailed: String = "failed"

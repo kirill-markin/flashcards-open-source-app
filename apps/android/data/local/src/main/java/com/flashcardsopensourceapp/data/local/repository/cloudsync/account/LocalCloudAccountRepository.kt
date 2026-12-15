@@ -46,7 +46,6 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceResetPro
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceResetProgressResult
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
 import com.flashcardsopensourceapp.data.local.model.cloud.StoredCloudCredentials
-import com.flashcardsopensourceapp.data.local.model.cloud.shouldRefreshCloudIdToken
 import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressLeaderboard
 import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressLeaderboardProfile
 import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressReviewSchedule
@@ -76,7 +75,9 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.CloudGu
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.loadActiveGuestSessionOrNull
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.progress.CloudProgressRemoteReader
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudOperationCoordinator
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.loadLinkedCredentials
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudSessionProvider
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.verifiedUpgradeGuestId
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.CloudLinkedWorkspaceTransitionCoordinator
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.CloudWorkspaceLinkCoordinator
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.CloudWorkspaceOperationsCoordinator
@@ -147,6 +148,7 @@ class LocalCloudAccountRepository(
             remoteService = remoteService,
             syncLocalStore = syncLocalStore,
             operationCoordinator = operationCoordinator,
+            resetCoordinator = resetCoordinator,
             loadReviewMediaAssetFile = loadReviewMediaAssetFile,
             appVersion = appVersion
         )
@@ -858,19 +860,27 @@ class LocalCloudAccountRepository(
 
     private suspend fun refreshCurrentAccountLocked() {
         val session = resolveAccountContextSessionLocked() ?: return
-        preferencesStore.withAccountPreferencesRead(session.firstCardAdditionAccount) { read ->
-            val accountSnapshot = remoteService.fetchCloudAccount(
-                apiBaseUrl = session.apiBaseUrl,
-                authorizationHeader = session.authorizationHeader
-            ).preservingLocalAccountIdentity(
-                settings = preferencesStore.currentCloudSettings()
-            )
-            persistAccountSnapshotForCurrentCloudIdentity(accountSnapshot, read)
-            accountSnapshot.reviewPromptConfig?.let(onReviewPromptConfigFetched)
-            // A background guide read must not confirm a newer edit while an older PATCH can still commit.
-            val account = read?.account ?: return@withAccountPreferencesRead
-            if (account.userId == accountSnapshot.userId && preferencesStore.isCurrentFirstCardAdditionAccount(account)) {
-                pushPendingReviewTimingLocked(session)
+        val settings = preferencesStore.requirePersistedCloudSettings()
+        val userId = settings.linkedUserId ?: preferencesStore.verifiedUpgradeGuestId(requireNotNull(settings.activeWorkspaceId))
+        resetCoordinator.withAccountDeletionHandling(session.apiBaseUrl, userId) {
+            preferencesStore.withAccountPreferencesRead(session.firstCardAdditionAccount) { read ->
+                val accountSnapshot = remoteService.fetchCloudAccount(
+                    apiBaseUrl = session.apiBaseUrl,
+                    authorizationHeader = session.authorizationHeader
+                ).preservingLocalAccountIdentity(
+                    settings = settings
+                )
+                check(settings == preferencesStore.requirePersistedCloudSettings() &&
+                    (settings.cloudState != CloudAccountState.GUEST || accountSnapshot.userId == userId &&
+                        accountSnapshot.workspaces.any { it.workspaceId == (settings.activeWorkspaceId ?: settings.linkedWorkspaceId) })
+                ) { "The active guest or workspace changed during account refresh." }
+                persistAccountSnapshotForCurrentCloudIdentity(accountSnapshot, read)
+                accountSnapshot.reviewPromptConfig?.let(onReviewPromptConfigFetched)
+                // A background guide read must not confirm a newer edit while an older PATCH can still commit.
+                val account = read?.account ?: return@withAccountPreferencesRead
+                if (account.userId == accountSnapshot.userId && preferencesStore.isCurrentFirstCardAdditionAccount(account)) {
+                    pushPendingReviewTimingLocked(session)
+                }
             }
         }
     }
@@ -931,28 +941,9 @@ class LocalCloudAccountRepository(
         val configuration = preferencesStore.currentServerConfiguration()
         return when (cloudSettings.cloudState) {
             CloudAccountState.LINKED -> {
-                val storedCredentials = requireNotNull(
-                    withContext(Dispatchers.IO) { preferencesStore.loadCredentials() }
-                ) {
-                    "Cloud account is not signed in."
-                }
-                val refreshedCredentials = if (
-                    shouldRefreshCloudIdToken(
-                        idTokenExpiresAtMillis = storedCredentials.idTokenExpiresAtMillis,
-                        nowMillis = System.currentTimeMillis()
-                    )
-                ) {
-                    remoteService.refreshIdToken(
-                        refreshToken = storedCredentials.refreshToken,
-                        authBaseUrl = configuration.authBaseUrl
-                    ).also { credentials ->
-                        withContext(Dispatchers.IO) {
-                            preferencesStore.saveCredentials(credentials)
-                        }
-                    }
-                } else {
-                    storedCredentials
-                }
+                val refreshedCredentials = resetCoordinator.withAccountDeletionHandling(
+                    configuration.apiBaseUrl, requireNotNull(cloudSettings.linkedUserId)
+                ) { preferencesStore.loadLinkedCredentials(configuration, remoteService) }
                 AccountContextSession(
                     apiBaseUrl = configuration.apiBaseUrl,
                     authorizationHeader = "Bearer ${refreshedCredentials.idToken}",
@@ -973,12 +964,15 @@ class LocalCloudAccountRepository(
                 ) {
                     "Guest cloud session is unavailable."
                 }
+                val workspaceId = requireNotNull(cloudSettings.activeWorkspaceId ?: cloudSettings.linkedWorkspaceId)
+                val userId = cloudSettings.linkedUserId ?: preferencesStore.verifiedUpgradeGuestId(workspaceId)
+                check(!guestSession.isAnalyticsOnly && guestSession.workspaceId == workspaceId && guestSession.userId == userId) {
+                    "Guest session does not match the current account and workspace."
+                }
                 AccountContextSession(
-                    apiBaseUrl = guestSession.apiBaseUrl,
+                    apiBaseUrl = configuration.apiBaseUrl,
                     authorizationHeader = "Guest ${guestSession.guestToken}",
-                    firstCardAdditionAccount = guestSession.takeIf {
-                        !it.isAnalyticsOnly && it.workspaceId == (cloudSettings.activeWorkspaceId ?: cloudSettings.linkedWorkspaceId)
-                    }?.let { preferencesStore.firstCardAdditionAccount(it.apiBaseUrl, it.userId) }
+                    firstCardAdditionAccount = preferencesStore.firstCardAdditionAccount(configuration.apiBaseUrl, userId)
                 )
             }
 

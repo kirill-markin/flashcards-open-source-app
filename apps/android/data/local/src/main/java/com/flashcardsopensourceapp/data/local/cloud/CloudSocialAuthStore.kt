@@ -281,16 +281,25 @@ internal class CloudSocialAuthStore(private val credentialStore: CloudCredential
     }
 
     fun clearRejectedDemoOnlyUpgrade(upgrade: PendingGuestUpgradeState) {
+        val link = upgrade.mergeLink ?: return
         val pending = loadPending() ?: return
-        if (pending.configuration != upgrade.configuration ||
-            pending.acceptedUserId != upgrade.accountSnapshot.userId ||
+        val context = pending.preparedContext ?: return
+        if (pending.localId != link.socialAttemptId || pending.installationId != link.installationId ||
+            pending.configuration != upgrade.configuration || pending.originalReauthenticationBinding != null ||
+            pending.acceptedUserId != upgrade.accountSnapshot.userId || context.userId != pending.acceptedUserId ||
             pending.guestBinding != CloudSocialGuestBinding(upgrade.guestSession.userId, upgrade.guestSession.workspaceId) ||
-            pending.workspaceSelection != upgrade.selection) {
+            pending.workspaceSelection != upgrade.selection || context.guestUpgradeMode != upgrade.guestUpgradeMode ||
+            pending.completedWorkspace != null) {
             return
         }
         savePending(pending.copy(
             workspaceSelection = null,
-            preparedContext = pending.preparedContext?.copy(demoOnlyDestinationWorkspaceId = null)
+            acceptedSession = requireNotNull(pending.acceptedSession).copy(credentials = upgrade.credentials),
+            preparedContext = context.copy(
+                credentials = upgrade.credentials,
+                demoOnlyDestinationWorkspaceId = null,
+                retainedGuestUpgradeSelection = null
+            )
         ))
     }
 

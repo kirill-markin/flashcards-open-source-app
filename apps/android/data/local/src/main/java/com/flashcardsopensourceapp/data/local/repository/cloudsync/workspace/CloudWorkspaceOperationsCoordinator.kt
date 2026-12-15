@@ -7,6 +7,7 @@ import com.flashcardsopensourceapp.data.local.cloud.sync.SyncLocalStore
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceEntity
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
+import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudAccountDeletedException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCardMaintenanceAttempt
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCardMaintenanceConfirmation
@@ -121,12 +122,14 @@ internal class CloudWorkspaceOperationsCoordinator(
             ) {
                 "Sync the current linked account before deleting workspace '$currentWorkspaceId'."
             }
-            val result: CloudWorkspaceDeleteResult = remoteService.deleteWorkspace(
-                apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
-                bearerToken = authenticatedSession.credentials.idToken,
-                workspaceId = currentWorkspaceId,
-                confirmationText = confirmationText
-            )
+            val result = withLinkedWorkspace(authenticatedSession, currentWorkspaceId, cloudSettings) {
+                remoteService.deleteWorkspace(
+                    apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
+                    bearerToken = authenticatedSession.credentials.idToken,
+                    workspaceId = currentWorkspaceId,
+                    confirmationText = confirmationText
+                )
+            }
             check(result.ok && result.deletedWorkspaceId == currentWorkspaceId) {
                 "The server did not confirm deletion of workspace '$currentWorkspaceId'."
             }
@@ -218,7 +221,7 @@ internal class CloudWorkspaceOperationsCoordinator(
             preferencesStore.runWithLocalOutboxWritesBlocked(
                 reason = "Wait for card maintenance to finish before changing this workspace."
             ) {
-                syncUntilWorkspaceOutboxIsEmpty(
+                syncUntilSharedOutboxIsEmpty(
                     session = session,
                     workspaceId = workspaceId,
                     cloudSettings = cloudSettings
@@ -256,7 +259,7 @@ internal class CloudWorkspaceOperationsCoordinator(
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {
-                        if (isRemoteAccountDeletedError(error = error)) throw error
+                        if (error is BoundCloudAccountDeletedException || isRemoteAccountDeletedError(error)) throw error
                         throw CloudCardMaintenanceRefreshException(affectedCardsCount = affectedCardsCount, cause = error)
                     }
                     affectedCardsCount
@@ -291,19 +294,19 @@ internal class CloudWorkspaceOperationsCoordinator(
         }
     }
 
-    private suspend fun syncUntilWorkspaceOutboxIsEmpty(
+    private suspend fun syncUntilSharedOutboxIsEmpty(
         session: AuthenticatedCloudSession,
         workspaceId: String,
         cloudSettings: CloudSettings
     ) {
-        var pendingCount = syncLocalStore.countOutboxEntries(workspaceId = workspaceId)
+        var pendingCount = database.outboxDao().countSharedOutboxEntries(workspaceId)
         do {
             runLinkedWorkspaceSync(
                 authenticatedSession = session,
                 workspaceId = workspaceId,
                 cloudSettings = cloudSettings
             )
-            val remainingCount = syncLocalStore.countOutboxEntries(workspaceId = workspaceId)
+            val remainingCount = database.outboxDao().countSharedOutboxEntries(workspaceId)
             if (remainingCount == 0) return
             check(remainingCount < pendingCount) {
                 "Pending changes for workspace '$workspaceId' did not reach the server. Retry sync."
@@ -326,12 +329,17 @@ internal class CloudWorkspaceOperationsCoordinator(
                 throw CloudCardMaintenanceWorkspaceChangedException()
             }
 
+            val apiBaseUrl = preferencesStore.currentServerConfiguration().apiBaseUrl
             try {
-                action(sessionProvider.authenticatedSessionForCardMaintenance(), cloudSettings)
+                action(sessionProvider.authenticatedSessionForAccountOperation(), cloudSettings)
+            } catch (error: BoundCloudAccountDeletedException) {
+                throw CloudCardMaintenanceSignInRequiredException(cause = error)
             } catch (error: CloudRemoteException) {
                 if (!isRemoteAccountDeletedError(error = error)) throw error
-                withContext(NonCancellable) {
-                    resetCoordinator.disconnectDeletedCloudIdentityPreservingLocalState()
+                if (preferencesStore.currentCloudSettings().cloudState != CloudAccountState.DISCONNECTED) {
+                    resetCoordinator.disconnectDeletedCloudIdentityPreservingLocalState(
+                        apiBaseUrl, requireNotNull(cloudSettings.linkedUserId), cloudSettings.installationId
+                    )
                 }
                 throw CloudCardMaintenanceSignInRequiredException(cause = error)
             }
@@ -356,12 +364,14 @@ internal class CloudWorkspaceOperationsCoordinator(
                 workspaceId = workspaceId,
                 cloudSettings = cloudSettings
             )
-            remoteService.previewWorkspacePackageExport(
-                apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
-                authorizationHeader = "Bearer ${authenticatedSession.credentials.idToken}",
-                workspaceId = workspaceId,
-                request = request
-            )
+            withLinkedWorkspace(authenticatedSession, workspaceId, cloudSettings) {
+                remoteService.previewWorkspacePackageExport(
+                    apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
+                    authorizationHeader = "Bearer ${authenticatedSession.credentials.idToken}",
+                    workspaceId = workspaceId,
+                    request = request
+                )
+            }
         }
     }
 
@@ -386,21 +396,23 @@ internal class CloudWorkspaceOperationsCoordinator(
                 expectedWorkspaceId = expectedWorkspaceId
             )
             if (format == WorkspacePackageExportFormat.ANKI && request.includeStudyProgress) {
-                syncUntilWorkspaceOutboxIsEmpty(
+                syncUntilSharedOutboxIsEmpty(
                     session = authenticatedSession,
                     workspaceId = workspaceId,
                     cloudSettings = cloudSettings
                 )
             }
             currentCoroutineContext().ensureActive()
-            remoteService.exportWorkspacePackage(
-                apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
-                authorizationHeader = "Bearer ${authenticatedSession.credentials.idToken}",
-                workspaceId = workspaceId,
-                format = format,
-                request = request,
-                destination = destination
-            )
+            withLinkedWorkspace(authenticatedSession, workspaceId, cloudSettings) {
+                remoteService.exportWorkspacePackage(
+                    apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
+                    authorizationHeader = "Bearer ${authenticatedSession.credentials.idToken}",
+                    workspaceId = workspaceId,
+                    format = format,
+                    request = request,
+                    destination = destination
+                )
+            }
         }
     }
 
@@ -497,11 +509,30 @@ internal class CloudWorkspaceOperationsCoordinator(
         )
     }
 
+    private suspend fun <Result> withLinkedWorkspace(
+        session: AuthenticatedCloudSession,
+        workspaceId: String,
+        settings: CloudSettings,
+        request: suspend () -> Result
+    ): Result {
+        val current = preferencesStore.requirePersistedCloudSettings()
+        check(session.configuration == preferencesStore.currentServerConfiguration() &&
+            current.cloudState == CloudAccountState.LINKED && current.installationId == settings.installationId &&
+            current.linkedUserId == session.accountSnapshot.userId && current.linkedUserId == settings.linkedUserId &&
+            (current.activeWorkspaceId ?: current.linkedWorkspaceId) == workspaceId &&
+            (current.linkedWorkspaceId == null || current.linkedWorkspaceId == workspaceId) &&
+            session.accountSnapshot.workspaces.any { it.workspaceId == workspaceId }
+        ) { "Sync the current linked account and workspace before continuing." }
+        return resetCoordinator.withAccountDeletionHandling(
+            session.configuration.apiBaseUrl, session.accountSnapshot.userId, request
+        )
+    }
+
     private suspend fun runLinkedWorkspaceSync(
         authenticatedSession: AuthenticatedCloudSession,
         workspaceId: String,
         cloudSettings: CloudSettings
-    ) {
+    ) = withLinkedWorkspace(authenticatedSession, workspaceId, cloudSettings) {
         runCloudSyncCore(
             cloudSettings = cloudSettings,
             workspaceId = workspaceId,

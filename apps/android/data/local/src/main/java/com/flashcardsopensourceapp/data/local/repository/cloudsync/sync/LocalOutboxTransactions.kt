@@ -7,6 +7,8 @@ import com.flashcardsopensourceapp.data.local.cloud.PendingGuestUpgradeState
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.reviewModeOwnerKey
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryReason
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryState
 import com.flashcardsopensourceapp.data.local.model.cloud.isSameCloudService
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.loadCurrentWorkspaceOrNull
 
@@ -50,6 +52,41 @@ internal suspend fun CloudPreferencesStore.verifiedUpgradeGuestIdOrNull(workspac
             (settings.linkedWorkspaceId == null || settings.linkedWorkspaceId == workspaceId) &&
             (settings.linkedUserId == null || settings.linkedUserId == it.userId)
     }?.userId
+}
+
+internal suspend fun CloudPreferencesStore.requireMissingGuestSource(
+    recovery: CloudCredentialRecoveryState,
+    workspaceId: String
+) {
+    val settings = requirePersistedCloudSettings()
+    val configuration = currentServerConfiguration()
+    check(recovery == loadCloudCredentialRecoveryState() &&
+        recovery.reason == CloudCredentialRecoveryReason.GUEST_SESSION_MISSING &&
+        recovery.previousCloudState == CloudAccountState.GUEST && recovery.installationId == settings.installationId &&
+        isSameCloudService(recovery.configurationMode, recovery.apiBaseUrl, configuration.mode, configuration.apiBaseUrl) &&
+        !recovery.linkedUserId.isNullOrBlank() && (recovery.activeWorkspaceId ?: recovery.linkedWorkspaceId) == workspaceId &&
+        (recovery.linkedWorkspaceId == null || recovery.linkedWorkspaceId == workspaceId) &&
+        (settings.activeWorkspaceId ?: settings.linkedWorkspaceId) == workspaceId
+    ) { "Cannot verify the original guest, server and workspace for pending review actions." }
+}
+
+internal suspend fun CloudPreferencesStore.missingGuestReviewOwners(
+    recovery: CloudCredentialRecoveryState,
+    workspaceId: String
+): Set<String> {
+    requireMissingGuestSource(recovery, workspaceId)
+    val settings = currentCloudSettings()
+    val configuration = currentServerConfiguration()
+    check(settings.cloudState == CloudAccountState.DISCONNECTED && settings.linkedUserId == null &&
+        settings.linkedWorkspaceId == null && settings.activeWorkspaceId == workspaceId
+    ) { "Guest recovery requires the original disconnected workspace." }
+    val guest = settings.copy(linkedUserId = recovery.linkedUserId)
+    return buildSet {
+        for (host in setOf(recovery.apiBaseUrl, configuration.apiBaseUrl)) {
+            add(reviewModeOwnerKey(guest, host))
+            add(reviewModeOwnerKey(settings, host))
+        }
+    }
 }
 
 internal suspend fun <Result> runLocalOutboxMutationTransaction(

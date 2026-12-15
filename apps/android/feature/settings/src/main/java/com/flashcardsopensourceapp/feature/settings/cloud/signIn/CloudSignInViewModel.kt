@@ -1124,6 +1124,8 @@ class CloudSignInViewModel(
                 errorMessage = strings.get(R.string.settings_post_auth_guest_local_recovery_failed)
             )
             throw error
+        } catch (error: BoundCloudAccountDeletedException) {
+            failDeletedAccountSignIn(authAttemptId, error)
         } catch (error: Exception) {
             if (isCurrentAuthAttempt(authAttemptId = authAttemptId).not()) {
                 return
@@ -1206,6 +1208,8 @@ class CloudSignInViewModel(
                 errorMessage = strings.get(R.string.settings_post_auth_sync_failed)
             )
             throw error
+        } catch (error: BoundCloudAccountDeletedException) {
+            failDeletedAccountSignIn(authAttemptId, error)
         } catch (error: Exception) {
             if (isCurrentAuthAttempt(authAttemptId = authAttemptId).not()) {
                 return
@@ -1241,6 +1245,21 @@ class CloudSignInViewModel(
             }
         } finally {
             historyDeferral.close()
+        }
+    }
+
+    private fun failDeletedAccountSignIn(authAttemptId: Long, error: BoundCloudAccountDeletedException) {
+        draftState.update { state ->
+            failCloudPostAuth(
+                state = state,
+                authAttemptId = authAttemptId,
+                errorMessage = boundSignInAgainMessage(error),
+                errorTechnicalDetails = null,
+                errorTechnicalDetailsReportId = null,
+                recoveryErrorBlocked = true,
+                postAuthResetAllowed = false,
+                requiresFreshSignIn = true
+            )
         }
     }
 

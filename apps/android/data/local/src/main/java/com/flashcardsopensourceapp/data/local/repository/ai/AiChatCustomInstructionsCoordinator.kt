@@ -56,26 +56,21 @@ internal class AiChatCustomInstructionsCoordinator(
     }
 
     fun observeScope(): Flow<AiChatCustomInstructionsScope?> {
-        val pendingUpgrade = preferencesStore.observePendingGuestUpgrade().catch { error ->
+        return combine(
+            workspaceDao.observeWorkspaces(),
+            preferencesStore.observeCloudSettings(),
+            preferencesStore.observeServerConfiguration(),
+            preferencesStore.observeGuestUpgradeChanges()
+        ) { workspaces, cloudSettings, configuration, _ ->
+            scopeFor(cloudSettings, configuration)
+                ?.takeIf { scope -> workspaces.any { workspace -> workspace.workspaceId == scope.workspaceId } }
+        }.catch { error ->
             AiChatDiagnosticsLogger.error(
                 event = "ai_chat_custom_instructions_recovery_check_failed",
                 fields = emptyList(),
                 throwable = error
             )
-            emit(true)
-        }
-        return combine(
-            workspaceDao.observeWorkspaces(),
-            preferencesStore.observeCloudSettings(),
-            preferencesStore.observeServerConfiguration(),
-            pendingUpgrade
-        ) { workspaces, cloudSettings, configuration, upgradePending ->
-            if (upgradePending) {
-                null
-            } else {
-                scopeFor(cloudSettings = cloudSettings, configuration = configuration)
-                    ?.takeIf { scope -> workspaces.any { workspace -> workspace.workspaceId == scope.workspaceId } }
-            }
+            emit(null)
         }.distinctUntilChanged()
     }
 
@@ -142,16 +137,13 @@ internal class AiChatCustomInstructionsCoordinator(
     }
 
     suspend fun currentScopeOrNull(): AiChatCustomInstructionsScope? {
-        if (preferencesStore.hasPendingGuestUpgrade()) {
-            return null
-        }
         return scopeFor(
             cloudSettings = preferencesStore.currentCloudSettings(),
             configuration = preferencesStore.currentServerConfiguration()
         )?.takeIf { scope -> workspaceDao.loadWorkspaceById(workspaceId = scope.workspaceId) != null }
     }
 
-    private fun scopeFor(
+    private suspend fun scopeFor(
         cloudSettings: CloudSettings,
         configuration: CloudServiceConfiguration
     ): AiChatCustomInstructionsScope? {
@@ -159,8 +151,17 @@ internal class AiChatCustomInstructionsCoordinator(
             return null
         }
         val workspaceId = cloudSettings.activeWorkspaceId ?: return null
-        val userId = cloudSettings.linkedUserId ?: return null
-        val historyScope = makeAiChatHistoryScopedWorkspaceId(workspaceId = workspaceId, cloudSettings = cloudSettings)
+        val checkpoint = preferencesStore.loadGuestUpgradeCheckpoint()
+        val owner = if (checkpoint == null) cloudSettings else {
+            val guest = preferencesStore.guestAwaitingMergeSelection(checkpoint) ?: return null
+            if (cloudSettings != preferencesStore.currentCloudSettings() ||
+                configuration != preferencesStore.currentServerConfiguration() ||
+                cloudGuestSessionCoordinator.loadWorkspaceGuestSession(workspaceId) != guest
+            ) return null
+            cloudSettings.copy(linkedUserId = guest.userId)
+        }
+        val userId = owner.linkedUserId ?: return null
+        val historyScope = makeAiChatHistoryScopedWorkspaceId(workspaceId = workspaceId, cloudSettings = owner)
         return AiChatCustomInstructionsScope(
             workspaceId = workspaceId,
             scopeId = "${configuration.mode}::${configuration.apiBaseUrl}::${cloudSettings.installationId}::$historyScope",

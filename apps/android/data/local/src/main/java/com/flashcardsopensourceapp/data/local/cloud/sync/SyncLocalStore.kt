@@ -5,6 +5,7 @@ import com.flashcardsopensourceapp.data.local.cloud.FirstCardAdditionAccount
 import com.flashcardsopensourceapp.data.local.cloud.recordCardAdditionGuideRefresh
 import java.time.Instant
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
+import com.flashcardsopensourceapp.data.local.cloud.PendingGuestUpgradeState
 import com.flashcardsopensourceapp.data.local.cloud.identity.WorkspaceIdentityLocalStore
 import com.flashcardsopensourceapp.data.local.cloud.identity.forkedCardId
 import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteBootstrapEntry
@@ -23,10 +24,16 @@ import com.flashcardsopensourceapp.data.local.database.entities.ReviewLogEntity
 import com.flashcardsopensourceapp.data.local.database.entities.SyncStateEntity
 import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceEntity
 import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceSchedulerSettingsEntity
+import com.flashcardsopensourceapp.data.local.model.ai.StoredGuestAiSession
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCardMaintenanceAttempt
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryState
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
+import com.flashcardsopensourceapp.data.local.model.cloud.isSameCloudService
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudEntitlement
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeMode
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceLinkSelection
 import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.sync.CloudAccountSnapshot
 import com.flashcardsopensourceapp.data.local.model.sync.CloudAuthenticatedAccountIdentity
@@ -35,6 +42,8 @@ import com.flashcardsopensourceapp.data.local.model.sync.ReviewEventSyncPayload
 import com.flashcardsopensourceapp.data.local.model.sync.SyncEntityType
 import com.flashcardsopensourceapp.data.local.model.sync.SyncOperationPayload
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.LocalProgressCacheStore
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.account.resolveLinkedCredentialRecoveryPreferredWorkspaceIdOrNull
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.missingGuestReviewOwners
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.reviewModeOwnerForWorkspace
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.verifiedUpgradeGuestId
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.runLocalOutboxMutationTransaction
@@ -44,6 +53,7 @@ import com.flashcardsopensourceapp.data.local.repository.shared.TimeProvider
 import com.flashcardsopensourceapp.data.local.review.ReviewPreferencesStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -127,6 +137,7 @@ class SyncLocalStore(
     )
     private val workspaceIdentityLocalStore = WorkspaceIdentityLocalStore(
         database = database,
+        outboxLocalStore = outboxLocalStore,
         preferencesStore = preferencesStore,
         reviewPreferencesStore = reviewPreferencesStore,
         localProgressCacheStore = localProgressCacheStore,
@@ -462,6 +473,123 @@ class SyncLocalStore(
         return writes
     }
 
+    private suspend fun moveReviewWrites(
+        sources: List<PendingReviewWrites>,
+        target: String,
+        destination: String,
+        cardId: (String) -> String
+    ) {
+        val expected = sources.flatMap { it.entries }.map { it.outboxEntryId }
+        for (writes in sources) {
+            outboxLocalStore.remapReviewWrites(writes, target, destination, cardId)
+        }
+        val moved = database.outboxDao().loadPersonalOutbox(destination, reviewScopeMarker(target))
+        check(moved.size == expected.size && moved.map { it.outboxEntryId }.toSet() == expected.toSet()) {
+            "The workspace transfer did not preserve every pending review operation."
+        }
+    }
+
+    internal suspend fun commitGuestActivation(previous: CloudSettings, guest: StoredGuestAiSession) {
+        val destination = guest.workspaceId
+        preferencesStore.commitWorkspaceOwner(CloudAccountState.GUEST, guest.userId, null, destination) { settings ->
+            val configuration = preferencesStore.currentServerConfiguration()
+            val disconnected = settings.cloudState == CloudAccountState.DISCONNECTED &&
+                settings.linkedUserId == null && settings.linkedWorkspaceId == null
+            val sameGuest = settings.cloudState == CloudAccountState.GUEST && settings.linkedUserId == guest.userId &&
+                (settings.linkedWorkspaceId == null || settings.linkedWorkspaceId == destination)
+            check(settings == previous && (disconnected || sameGuest) && !guest.isAnalyticsOnly &&
+                isSameCloudService(guest.configurationMode, guest.apiBaseUrl, configuration.mode, configuration.apiBaseUrl) &&
+                preferencesStore.loadCloudCredentialRecoveryState() == null && preferencesStore.loadGuestUpgradeCheckpoint() == null &&
+                database.workspaceDao().loadWorkspaces().singleOrNull()?.workspaceId == destination
+            ) { "The installation, guest or workspace changed before completing guest activation." }
+            val local = reviewModeOwnerKey(settings.copy(linkedUserId = null), configuration.apiBaseUrl)
+            val owner = reviewModeOwnerKey(settings.copy(linkedUserId = guest.userId), configuration.apiBaseUrl)
+            val writes = verifiedReviewWrites(destination, if (sameGuest) setOf(local, owner) else setOf(local))
+            moveReviewWrites(writes, owner, destination) { it }
+            database.syncStateDao().deleteReviewModeScope(local, destination)
+        }
+    }
+
+    internal suspend fun commitInitialLinkedWorkspace(
+        previous: CloudSettings,
+        account: CloudAccountSnapshot,
+        workspace: CloudWorkspaceSummary,
+        remoteWorkspaceIsEmpty: Boolean
+    ) {
+        val destination = workspace.workspaceId
+        val configuration = preferencesStore.currentServerConfiguration()
+        val migration = preferencesStore.commitWorkspaceSelection(account, destination) { settings ->
+            val recovery = preferencesStore.loadCloudCredentialRecoveryState()
+            check(settings == previous && configuration == preferencesStore.currentServerConfiguration() &&
+                settings.cloudState == CloudAccountState.DISCONNECTED && settings.linkedUserId == null &&
+                settings.linkedWorkspaceId == null && preferencesStore.loadGuestUpgradeCheckpoint() == null
+            ) { "The installation, account or server changed while linking this workspace." }
+            val workspaces = database.workspaceDao().loadWorkspaces()
+            check(workspaces.size <= 1) { "Cannot identify a single workspace to link." }
+            val source = workspaces.singleOrNull()?.workspaceId
+            val local = reviewModeOwnerKey(settings, configuration.apiBaseUrl)
+            val owner = reviewModeOwnerKey(settings.copy(linkedUserId = account.userId), configuration.apiBaseUrl)
+            if (recovery != null) {
+                check(recovery.installationId == settings.installationId &&
+                    resolveLinkedCredentialRecoveryPreferredWorkspaceIdOrNull(recovery, configuration, account) == destination
+                ) { "The recovered workspace belongs to a different account or installation." }
+            }
+            val verifiedOwners = if (recovery?.linkedUserId == account.userId && source == destination) setOf(local, owner) else setOf(local)
+            val writes = if (source == null) emptyList() else verifiedReviewWrites(source, verifiedOwners)
+            check(source == destination || remoteWorkspaceIsEmpty || writes.all { it.entries.isEmpty() }) {
+                "Sync pending Review Later and Practice actions before replacing this workspace."
+            }
+            val result = workspaceIdentityLocalStore.migrateLocalShellToLinkedWorkspaceInTransaction(workspace, remoteWorkspaceIsEmpty)
+            moveReviewWrites(writes, owner, destination) { id ->
+                if (source == null || source == destination) id else forkedCardId(source, destination, id)
+            }
+            if (source == destination) database.syncStateDao().deleteReviewModeScope(local, destination)
+            result
+        }
+        workspaceIdentityLocalStore.publishLinkedWorkspaceShellMigration(migration, remoteWorkspaceIsEmpty)
+    }
+
+    private suspend fun missingGuestReviewWrites(
+        recovery: CloudCredentialRecoveryState,
+        source: String
+    ): List<PendingReviewWrites> {
+        return verifiedReviewWrites(source, preferencesStore.missingGuestReviewOwners(recovery, source))
+    }
+
+    internal suspend fun verifyMissingGuestReviewSource(recovery: CloudCredentialRecoveryState) {
+        // Reject unknown owners before creating a cloud workspace. Recheck under the write gate during the fork.
+        database.withTransaction {
+            val source = requireNotNull(database.workspaceDao().loadWorkspaces().singleOrNull()).workspaceId
+            missingGuestReviewWrites(recovery, source)
+            check(!hasDispatchedCardReplay(source)) {
+                "Finish pending card replay in workspace '$source' before moving its local data."
+            }
+        }
+    }
+
+    internal suspend fun recoverMissingGuestWorkspace(
+        recovery: CloudCredentialRecoveryState,
+        account: CloudAccountSnapshot,
+        destination: CloudWorkspaceSummary
+    ) {
+        val migration = preferencesStore.commitRecoveredGuestSelection(account, destination.workspaceId) {
+            val source = requireNotNull(database.workspaceDao().loadWorkspaces().singleOrNull()).workspaceId
+            check(source != destination.workspaceId && account.userId.isNotBlank()) {
+                "Guest recovery requires a new workspace in the verified account."
+            }
+            val host = preferencesStore.currentServerConfiguration().apiBaseUrl
+            val settings = preferencesStore.currentCloudSettings()
+            val target = reviewModeOwnerKey(settings.copy(linkedUserId = account.userId), host)
+            val pending = missingGuestReviewWrites(recovery, source)
+            val result = workspaceIdentityLocalStore.migrateLocalShellToLinkedWorkspaceInTransaction(destination, true)
+            moveReviewWrites(pending, target, destination.workspaceId) {
+                forkedCardId(source, destination.workspaceId, it)
+            }
+            result
+        }
+        workspaceIdentityLocalStore.publishLinkedWorkspaceShellMigration(migration, remoteWorkspaceIsEmpty = true)
+    }
+
     private suspend fun withReviewFork(
         localId: String,
         sourceId: String,
@@ -474,7 +602,7 @@ class SyncLocalStore(
         }
         val result = fork()
         if (pending != null) {
-            outboxLocalStore.remapReviewWrites(pending, pending.owner, destinationId) {
+            moveReviewWrites(listOf(pending), pending.owner, destinationId) {
                 forkedCardId(sourceId, destinationId, it)
             }
         }
@@ -505,10 +633,118 @@ class SyncLocalStore(
         workspace: CloudWorkspaceSummary,
         remoteWorkspaceIsEmpty: Boolean
     ): WorkspaceEntity {
-        return workspaceIdentityLocalStore.migrateLocalShellToLinkedWorkspace(
-            workspace = workspace,
-            remoteWorkspaceIsEmpty = remoteWorkspaceIsEmpty
-        )
+        val migration = database.withTransaction {
+            val workspaces = database.workspaceDao().loadWorkspaces()
+            check(workspaces.size <= 1) { "Cannot identify a single workspace to activate." }
+            val localId = workspaces.singleOrNull()?.workspaceId
+            val pending = localId?.takeIf { it != workspace.workspaceId }?.let { pendingReviewWrites(it) }
+            if (pending != null) {
+                val settings = preferencesStore.requirePersistedCloudSettings()
+                check(remoteWorkspaceIsEmpty && settings.cloudState == CloudAccountState.DISCONNECTED &&
+                    settings.linkedUserId == null && settings.linkedWorkspaceId == null &&
+                    preferencesStore.loadCloudCredentialRecoveryState() == null &&
+                    database.outboxDao().countPersonalOutbox(workspace.workspaceId) == 0
+                ) { "Sync pending Review Later and Practice actions before replacing this workspace." }
+            }
+            val result = workspaceIdentityLocalStore.migrateLocalShellToLinkedWorkspaceInTransaction(workspace, remoteWorkspaceIsEmpty)
+            if (pending != null) {
+                moveReviewWrites(listOf(pending), pending.owner, workspace.workspaceId) {
+                    forkedCardId(pending.workspaceId, workspace.workspaceId, it)
+                }
+            }
+            result
+        }
+        workspaceIdentityLocalStore.publishLinkedWorkspaceShellMigration(migration, remoteWorkspaceIsEmpty)
+        return migration.workspace
+    }
+
+    internal suspend fun verifyDrainedGuestWorkspace(guest: StoredGuestAiSession) {
+        database.withTransaction { drainedGuestReviewWrites(guest) }
+    }
+
+    private suspend fun drainedGuestReviewWrites(guest: StoredGuestAiSession): PendingReviewWrites? {
+        val source = guest.workspaceId
+        val settings = preferencesStore.requirePersistedCloudSettings()
+        val owner = preferencesStore.reviewModeOwnerForWorkspace(database, source)
+        val configuration = preferencesStore.currentServerConfiguration()
+        check(settings.cloudState == CloudAccountState.GUEST && !guest.isAnalyticsOnly &&
+            database.workspaceDao().loadWorkspaces().singleOrNull()?.workspaceId == source &&
+            (settings.linkedWorkspaceId == null || settings.linkedWorkspaceId == source) &&
+            isSameCloudService(guest.configurationMode, guest.apiBaseUrl, configuration.mode, configuration.apiBaseUrl) &&
+            owner == reviewModeOwnerKey(settings.copy(linkedUserId = guest.userId), configuration.apiBaseUrl)
+        ) { "Cannot transfer an unverified guest workspace." }
+        check(countOutboxEntries(source) == 0) { "Finish syncing the guest workspace before merging it." }
+        if (database.outboxDao().countPersonalOutbox(source) == 0) return null
+        return verifiedReviewWrites(source, setOf(owner)).single()
+    }
+
+    internal suspend fun commitGuestUpgrade(pending: PendingGuestUpgradeState) = withContext(NonCancellable) {
+        val destination = requireNotNull(pending.completion).workspace
+        val targetId = destination.workspaceId
+        val guest = pending.guestSession
+        val userId = pending.accountSnapshot.userId
+        val configuration = pending.configuration
+        val migration = preferencesStore.commitWorkspaceSelection(pending.accountSnapshot, targetId) { settings ->
+            val local = requireNotNull(database.workspaceDao().loadWorkspaces().singleOrNull())
+            val checkpoint = requireNotNull(preferencesStore.loadGuestUpgradeCheckpoint() as? PendingGuestUpgradeState)
+            val bound = pending.guestUpgradeMode == CloudGuestUpgradeMode.BOUND
+            val installation = pending.boundCloudLink?.installationId ?: pending.mergeLink?.installationId
+            val source = pending.boundCloudLink?.sourceWorkspaceId ?: pending.mergeLink?.sourceWorkspaceId
+            val selection = pending.selection
+            val wasLinked = settings.cloudState == CloudAccountState.LINKED && settings.linkedUserId == userId &&
+                settings.linkedWorkspaceId == targetId && settings.activeWorkspaceId == targetId && local.workspaceId == targetId
+            val wasGuest = settings.cloudState == CloudAccountState.GUEST && settings.activeWorkspaceId == guest.workspaceId &&
+                (settings.linkedWorkspaceId == null || settings.linkedWorkspaceId == guest.workspaceId) &&
+                (settings.linkedUserId == guest.userId || settings.linkedUserId == null && installation != null)
+            check((wasLinked || wasGuest) && !guest.isAnalyticsOnly && !pending.requiresReauthentication &&
+                configuration == preferencesStore.currentServerConfiguration() &&
+                isSameCloudService(guest.configurationMode, guest.apiBaseUrl, configuration.mode, configuration.apiBaseUrl) &&
+                (installation == null || installation == settings.installationId && source == guest.workspaceId) &&
+                checkpoint.accountSnapshot.userId == userId && checkpoint.copy(accountSnapshot = pending.accountSnapshot) == pending &&
+                bound == (guest.userId == userId)
+            ) { "Guest workspace, server, account or selection changed before applying the transfer." }
+            // A merge can create a separate workspace for conflicting chat instructions. The checkpoint
+            // retains both the original selection for replay and the server's actual destination.
+            if (selection is CloudWorkspaceLinkSelection.Existing && selection.workspaceId != targetId) {
+                check(pending.guestUpgradeMode == CloudGuestUpgradeMode.MERGE_REQUIRED && !selection.discardDemoOnly &&
+                    selection.workspaceId.isNotBlank() && selection.workspaceId != guest.workspaceId &&
+                    targetId != guest.workspaceId && destination.isSelected
+                ) { "The server returned an unexpected guest upgrade destination." }
+            }
+            val host = configuration.apiBaseUrl
+            val owner = reviewModeOwnerKey(settings.copy(linkedUserId = userId), host)
+            if (bound) {
+                check(guest.workspaceId == targetId && pending.boundCloudLink?.sourceConfirmed != false) {
+                    "A bound guest must keep the original confirmed workspace."
+                }
+                workspaceIdentityLocalStore.bindGuestUpgradeToLinkedWorkspace(destination)
+                val unbound = reviewModeOwnerKey(settings.copy(cloudState = CloudAccountState.DISCONNECTED, linkedUserId = null), host)
+                val writes = verifiedReviewWrites(targetId, setOf(unbound, owner))
+                moveReviewWrites(writes, owner, targetId) { it }
+                database.syncStateDao().deleteReviewModeScope(unbound, targetId)
+                return@commitWorkspaceSelection null
+            }
+            if (wasLinked || local.workspaceId == targetId && guest.workspaceId != targetId) {
+                // Older versions could replace the shell before committing the linked settings.
+                verifiedReviewWrites(targetId, setOf(owner))
+                database.workspaceDao().updateWorkspace(local.copy(name = destination.name, createdAtMillis = destination.createdAtMillis))
+                return@commitWorkspaceSelection null
+            }
+            val rejected = drainedGuestReviewWrites(guest)
+            val result = workspaceIdentityLocalStore.migrateLocalShellToLinkedWorkspaceInTransaction(
+                destination, remoteWorkspaceIsEmpty = false
+            )
+            if (rejected != null) moveReviewWrites(listOf(rejected), owner, targetId) { it }
+            if (guest.workspaceId == targetId) {
+                val retired = reviewModeOwnerKey(settings.copy(linkedUserId = guest.userId), host)
+                database.outboxDao().deletePersonalOutbox(targetId, reviewScopeMarker(retired))
+                database.syncStateDao().deleteReviewModeScope(retired, targetId)
+            }
+            result
+        }
+        if (migration != null) {
+            workspaceIdentityLocalStore.publishLinkedWorkspaceShellMigration(migration, remoteWorkspaceIsEmpty = false)
+        }
     }
 
     internal suspend fun commitLinkedWorkspaceSwitch(
@@ -531,10 +767,6 @@ class SyncLocalStore(
 
     internal fun publishReviewHistoryChangedEvent(event: ReviewHistoryChangedEvent) {
         reviewHistoryChangePublisher.publishReviewHistoryChangedEvent(event)
-    }
-
-    suspend fun bindGuestUpgradeToLinkedWorkspace(workspace: CloudWorkspaceSummary): WorkspaceEntity {
-        return workspaceIdentityLocalStore.bindGuestUpgradeToLinkedWorkspace(workspace = workspace)
     }
 
     suspend fun prepareReferencedMediaAssetUploads(workspaceId: String) {

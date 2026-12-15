@@ -64,6 +64,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import okhttp3.RequestBody.Companion.asRequestBody
@@ -107,7 +108,9 @@ class LocalAiChatRepository(
     )
 
     override suspend fun awaitPendingGuestUpgradeClear() {
-        preferencesStore.awaitPendingGuestUpgradeClear()
+        preferencesStore.observeGuestUpgradeChanges().first {
+            !preferencesStore.hasPendingGuestUpgrade() || customInstructions.currentScopeOrNull() != null
+        }
     }
 
     override fun observeConsent(): Flow<Boolean> {
@@ -837,7 +840,10 @@ class LocalAiChatRepository(
             if (checkpoint.requiresReauthentication) {
                 throw BoundCloudSignInReauthenticationRequiredException(null)
             }
-            throw AiChatGuestSignInPendingException()
+            val guest = preferencesStore.guestAwaitingMergeSelection(checkpoint)
+            if (guest == null || workspaceId != null && workspaceId != guest.workspaceId) {
+                throw AiChatGuestSignInPendingException()
+            }
         }
         val reconciliation = cloudGuestSessionCoordinator.reconcilePersistedCloudState()
         if (importTarget != null) {
@@ -931,17 +937,14 @@ class LocalAiChatRepository(
         }
     }
 
-    private fun historyScopeId(workspaceId: String?): String {
+    private suspend fun historyScopeId(workspaceId: String?): String {
         return historyScopeId(workspaceId = workspaceId, importTarget = null)
     }
 
-    private fun historyScopeId(workspaceId: String?, importTarget: AiImportTarget?): String {
+    private suspend fun historyScopeId(workspaceId: String?, importTarget: AiImportTarget?): String {
         val currentSettings = preferencesStore.currentCloudSettings()
-        return makeAiChatHistoryScopedWorkspaceId(
-            workspaceId = workspaceId,
-            cloudSettings = if (importTarget == null) {
-                currentSettings
-            } else {
+        val owner = when {
+            importTarget != null -> {
                 require(workspaceId == importTarget.workspaceId) { "Import draft does not match the requested workspace." }
                 currentSettings.copy(
                     cloudState = importTarget.cloudState,
@@ -949,7 +952,17 @@ class LocalAiChatRepository(
                     activeWorkspaceId = importTarget.workspaceId
                 )
             }
-        )
+            currentSettings.cloudState == CloudAccountState.GUEST && currentSettings.linkedUserId == null &&
+                currentSettings.activeWorkspaceId == workspaceId -> {
+                val scope = customInstructions.currentScopeOrNull()?.takeIf {
+                    it.cloudState == CloudAccountState.GUEST && it.workspaceId == workspaceId &&
+                        preferencesStore.currentCloudSettings() == currentSettings
+                }
+                currentSettings.copy(linkedUserId = scope?.userId)
+            }
+            else -> currentSettings
+        }
+        return makeAiChatHistoryScopedWorkspaceId(workspaceId = workspaceId, cloudSettings = owner)
     }
 
     private fun requireRemoteWorkspaceId(workspaceId: String?): String {

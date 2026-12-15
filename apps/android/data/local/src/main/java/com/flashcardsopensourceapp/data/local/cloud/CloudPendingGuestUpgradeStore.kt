@@ -28,8 +28,10 @@ import com.flashcardsopensourceapp.data.local.model.sync.parseAccountTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -41,14 +43,17 @@ internal class CloudPendingGuestUpgradeStore(
     private val credentialStore: CloudCredentialStore,
     private val socialAuthStore: CloudSocialAuthStore
 ) {
-    private val isGuestUpgradePending = MutableStateFlow<Boolean?>(null)
+    // Preparation and selection are both pending, but only the former can still authorize guest chat.
+    private val guestUpgradeRevision = MutableStateFlow(0L)
+
+    fun observeGuestUpgradeChanges(): Flow<Long> = guestUpgradeRevision
 
     fun observePendingGuestUpgrade(): Flow<Boolean> {
-        return isGuestUpgradePending.map { pending -> pending ?: hasPendingGuestUpgrade() }
+        return guestUpgradeRevision.map { hasPendingGuestUpgrade() }.distinctUntilChanged()
     }
 
     suspend fun awaitPendingGuestUpgradeClear() {
-        isGuestUpgradePending.first { pending -> pending == false }
+        observePendingGuestUpgrade().first { pending -> !pending }
     }
 
     fun loadPendingGuestUpgrade(): PendingGuestUpgradeState? = loadCheckpoint() as? PendingGuestUpgradeState
@@ -77,7 +82,7 @@ internal class CloudPendingGuestUpgradeStore(
             }
             secrets.copy(pendingGuestUpgrade = encodeGuestUpgradePreparation(preparation).toString())
         }
-        isGuestUpgradePending.value = true
+        guestUpgradeRevision.update { it + 1 }
     }
 
     fun savePendingGuestUpgrade(pendingGuestUpgradeState: PendingGuestUpgradeState) {
@@ -86,7 +91,7 @@ internal class CloudPendingGuestUpgradeStore(
                 pendingGuestUpgrade = encodePendingGuestUpgrade(pendingGuestUpgradeState = pendingGuestUpgradeState).toString()
             )
         }
-        isGuestUpgradePending.value = true
+        guestUpgradeRevision.update { it + 1 }
     }
 
     fun saveRefreshedBoundGuestUpgrade(previous: PendingGuestUpgradeState, refreshed: PendingGuestUpgradeState) {
@@ -134,7 +139,7 @@ internal class CloudPendingGuestUpgradeStore(
                 }
             )
         }
-        isGuestUpgradePending.value = true
+        guestUpgradeRevision.update { it + 1 }
     }
 
     fun rejectGuestUpgradeDestination(upgrade: PendingGuestUpgradeState, workspaceId: String) {
@@ -144,7 +149,7 @@ internal class CloudPendingGuestUpgradeStore(
                 pendingSocialSignIn = socialAuthStore.releaseGuestUpgradeSelection(secrets, upgrade, workspaceId)
             )
         }
-        isGuestUpgradePending.value = false
+        guestUpgradeRevision.update { it + 1 }
     }
 
     fun releaseBoundGuestUpgradeSelection(upgrade: PendingGuestUpgradeState): PendingGuestUpgradeState {
@@ -190,7 +195,7 @@ internal class CloudPendingGuestUpgradeStore(
         credentialStore.update { secrets ->
             secrets.copy(pendingGuestUpgrade = null)
         }
-        isGuestUpgradePending.value = false
+        guestUpgradeRevision.update { it + 1 }
     }
 
     suspend fun hasPendingGuestUpgrade(): Boolean {
@@ -200,7 +205,7 @@ internal class CloudPendingGuestUpgradeStore(
     }
 
     fun onCredentialsCleared() {
-        isGuestUpgradePending.value = false
+        guestUpgradeRevision.update { it + 1 }
     }
 }
 
