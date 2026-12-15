@@ -19,7 +19,13 @@ import type {
   ProgressSummaryPayload,
 } from "../../types";
 import { parseContractResponse, type ParsedResponsePayload } from "../transport/response";
-import { allowAuthRecoveryWithTransientNetworkRetry, bindSessionIdentitySignal, readAccountSession, requestJson } from "../transport/transport";
+import {
+  allowAuthRecoveryWithTransientNetworkRetry,
+  bindSessionIdentitySignal,
+  readAccountSession,
+  requestJson,
+  type RequestOptions,
+} from "../transport/transport";
 import { ApiError } from "../transport/errors";
 import { SyncCacheOwnerChangedError } from "../../localDb/sync/cloudSettings";
 
@@ -30,11 +36,14 @@ type ProgressRequestOwner = Readonly<{
   requireCurrent: () => Promise<void>;
 }>;
 
-async function requestPrivateProgress(path: string, owner: ProgressRequestOwner | undefined): Promise<ParsedResponsePayload> {
-  if (owner === undefined) return requestJson(path, { method: "GET" }, allowAuthRecoveryWithTransientNetworkRetry);
+async function requestPrivateProgress(
+  owner: ProgressRequestOwner | undefined,
+  request: (init: RequestInit, options: RequestOptions) => Promise<ParsedResponsePayload>,
+): Promise<ParsedResponsePayload> {
+  if (owner === undefined) return request({ method: "GET" }, allowAuthRecoveryWithTransientNetworkRetry);
   const binding = bindSessionIdentitySignal(owner.signal);
   try {
-    const report = await requestJson(path, { method: "GET", signal: binding.signal }, {
+    const report = await request({ method: "GET", signal: binding.signal }, {
       ...allowAuthRecoveryWithTransientNetworkRetry, expectedUserId: owner.userId, beforeSend: owner.requireCurrent,
     });
     // These GETs return no user ID. Another tab can replace the cookie without updating this tab's session.
@@ -61,7 +70,8 @@ export async function loadProgressSummary(
   });
 
   return parseContractResponse(
-    await requestPrivateProgress(`/me/progress/summary?${searchParams.toString()}`, owner),
+    await requestPrivateProgress(owner, (init, options) =>
+      requestJson(`/me/progress/summary?${searchParams.toString()}`, init, options)),
     "GET /me/progress/summary",
     parseProgressSummaryResponse,
   );
@@ -78,7 +88,8 @@ export async function loadProgressSeries(
   });
 
   return parseContractResponse(
-    await requestPrivateProgress(`/me/progress/series?${searchParams.toString()}`, owner),
+    await requestPrivateProgress(owner, (init, options) =>
+      requestJson(`/me/progress/series?${searchParams.toString()}`, init, options)),
     "GET /me/progress/series",
     parseProgressSeriesResponse,
   );
