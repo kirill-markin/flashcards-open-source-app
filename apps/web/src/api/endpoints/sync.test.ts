@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import "./endpointsTestSupport";
+import { createSessionResponse } from "../ApiTestSupport";
 import { primeSessionCsrfToken } from "../transport/transport";
 import { pullReviewHistorySync, pullSyncChanges } from "./sync";
 
@@ -37,7 +38,6 @@ describe("sync API endpoints", () => {
   });
 
   it("decodes review-history events with optional reviewed timezone", async () => {
-    primeSessionCsrfToken("csrf-token-1");
     const reviewEventWithTimeZone = {
       reviewEventId: "review-1",
       workspaceId: "workspace-1",
@@ -60,6 +60,7 @@ describe("sync API endpoints", () => {
       reviewedAtServer: "2026-03-10T11:00:01.000Z",
     } as const;
     const fetchMock = vi.fn<(...args: Array<unknown>) => Promise<Response>>()
+      .mockResolvedValueOnce(createSessionResponse({ userId: "user-1" }))
       .mockResolvedValueOnce(new Response(JSON.stringify({
         reviewEvents: [
           reviewEventWithTimeZone,
@@ -77,10 +78,12 @@ describe("sync API endpoints", () => {
 
     const result = await pullReviewHistorySync(
       "workspace-1",
+      "user-1",
       "device-1",
       "web",
       "1.0.0",
       41,
+      0,
       100,
       new AbortController().signal,
     );

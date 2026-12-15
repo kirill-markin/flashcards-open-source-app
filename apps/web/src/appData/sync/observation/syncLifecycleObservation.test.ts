@@ -443,9 +443,11 @@ describe("sync lifecycle observation", () => {
     );
     expect(apiMocks.pullReviewHistorySyncMock).toHaveBeenCalledWith(
       "workspace-1",
+      "user-1",
       "installation-1",
       "web",
       webAppVersion,
+      0,
       0,
       500,
       expect.any(AbortSignal),

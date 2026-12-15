@@ -146,14 +146,17 @@ export async function bootstrapPushSyncState(
 
 export async function pullReviewHistorySync(
   workspaceId: string,
+  userId: string,
   installationId: string,
   platform: "web",
   appVersion: string,
   afterReviewSequenceId: number,
+  afterPracticeSequenceId: number,
   limit: number,
   signal: AbortSignal,
 ): Promise<SyncReviewHistoryPullResult> {
-  return parseContractResponse(await requestJson(`/workspaces/${workspaceId}/sync/review-history/pull`, {
+  const path = `/workspaces/${workspaceId}/sync/review-history/pull`;
+  const response = await requestJson(path, {
     method: "POST",
     body: JSON.stringify({
       installationId,
@@ -162,10 +165,12 @@ export async function pullReviewHistorySync(
       deviceType: readBrowserDeviceType(),
       isAutomation: isAutomationRun,
       afterReviewSequenceId,
+      afterPracticeSequenceId,
       limit,
     }),
     signal,
-  }, allowAuthRecoveryWithTransientNetworkRetry), `POST /workspaces/${workspaceId}/sync/review-history/pull`, parseSyncReviewHistoryPullResultResponse);
+  }, { ...allowAuthRecoveryWithTransientNetworkRetry, expectedUserId: userId });
+  return parseContractResponse(response, `POST ${path}`, parseSyncReviewHistoryPullResultResponse);
 }
 
 export async function importReviewHistorySync(

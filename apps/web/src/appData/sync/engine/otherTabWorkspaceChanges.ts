@@ -3,13 +3,13 @@ import type { DeferredProgressRefresh } from "../../progress/invalidation/deferr
 
 /*
  * Every tab of this origin shares one IndexedDB, hot-sync cursor included, so a tab's own sync never sees what
- * another tab wrote or pulled. Each local write and each pull that applied remote changes is announced here, and
- * the other tabs re-read as for a sync that applied remote changes; a tab's views ignore its own announcements, so
- * its own ratings and their echoes still never rebuild them: docs/fsrs-scheduling-logic.md#non-blocking-review
+ * another tab wrote or pulled. Views ignore their own announcements so a rating and its echo never rebuild Review:
+ * docs/fsrs-scheduling-logic.md#non-blocking-review
  */
 
 export type WorkspaceLocalDataChange = DeferredProgressRefresh & Readonly<{
   didChangeCardTags?: false;
+  progressOnly?: boolean;
 }>;
 
 type TabMessage = Readonly<{

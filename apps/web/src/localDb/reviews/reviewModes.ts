@@ -1,3 +1,4 @@
+/// <reference lib="esnext.temporal" />
 import { compareLww } from "../../appData/domain";
 import { parseDueAtMillis } from "../../appData/domain/dueAt";
 import type {
@@ -163,9 +164,20 @@ function normalizePracticeAnswer(input: PracticeAnswer): PracticeAnswer {
   };
 }
 
+function samePracticeTimeZone(left: string, right: string): boolean {
+  if (left === right) return true;
+  // Intl may preserve aliases on engines with Temporal. ZonedDateTime equality compares zone identities.
+  if (typeof Temporal !== "undefined") {
+    const zoned = new Temporal.ZonedDateTime(0n, left);
+    return zoned.equals(zoned.withTimeZone(right));
+  }
+  return new Intl.DateTimeFormat("en-US", { timeZone: left }).resolvedOptions().timeZone
+    === new Intl.DateTimeFormat("en-US", { timeZone: right }).resolvedOptions().timeZone;
+}
+
 function mergePracticeAnswer(stored: StoredPracticeAnswer, answer: PracticeAnswer): StoredPracticeAnswer {
   if (stored.cardId !== answer.cardId || stored.sessionId !== answer.sessionId || stored.rating !== answer.rating
-    || stored.answeredAtClient !== answer.answeredAtClient || stored.timeZone !== answer.timeZone
+    || stored.answeredAtClient !== answer.answeredAtClient || !samePracticeTimeZone(stored.timeZone, answer.timeZone)
     || stored.localDate !== answer.localDate || stored.delaySeconds !== answer.delaySeconds || stored.shownEarly !== answer.shownEarly
     || (stored.practiceSequenceId !== null && answer.practiceSequenceId !== null && stored.practiceSequenceId !== answer.practiceSequenceId)
     || (stored.answeredAtServer !== null && answer.answeredAtServer !== null && stored.answeredAtServer !== answer.answeredAtServer)) {

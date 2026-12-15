@@ -568,9 +568,8 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
   const refreshWorkspaceViewAfterRemoteChangesRef = useRef(refreshWorkspaceViewAfterRemoteChanges);
   refreshWorkspaceViewAfterRemoteChangesRef.current = refreshWorkspaceViewAfterRemoteChanges;
 
-  // Another tab's write or applied pull re-reads this tab, Progress included, as a sync that applied remote changes
-  // would: a shown tab 3 s after the last such change or at once when focused, a hidden one only once it is shown, so
-  // ratings in one window never re-read another window per rating: docs/fsrs-scheduling-logic.md#non-blocking-review
+  // Batch other tabs' changes so ratings in one window never re-read another window per rating:
+  // docs/fsrs-scheduling-logic.md#non-blocking-review
   useEffect(() => {
     if (activeWorkspaceId === null || localDataOwnerId === null) {
       return;
@@ -578,6 +577,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
 
     const workspaceId = activeWorkspaceId;
     let pendingProgressRefreshFromOtherTabs: DeferredProgressRefresh | null = null;
+    let pendingWorkspaceRefresh = false;
     let refreshFromOtherTabsTimeoutId: number | null = null;
     function clearRefreshFromOtherTabsTimeout(): void {
       if (refreshFromOtherTabsTimeoutId !== null) {
@@ -593,14 +593,18 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
 
       scheduleDeferredProgressRefresh(pendingProgressRefreshFromOtherTabs);
       pendingProgressRefreshFromOtherTabs = null;
-      runSyncInBackground(refreshWorkspaceViewAfterRemoteChangesRef.current(workspaceId));
+      if (pendingWorkspaceRefresh) {
+        pendingWorkspaceRefresh = false;
+        runSyncInBackground(refreshWorkspaceViewAfterRemoteChangesRef.current(workspaceId));
+      }
     }
-    function addPendingChangeFromOtherTabs(progressRefresh: DeferredProgressRefresh): void {
+    function addPendingChangeFromOtherTabs(progressRefresh: WorkspaceLocalDataChange): void {
+      pendingWorkspaceRefresh ||= !progressRefresh.progressOnly;
       pendingProgressRefreshFromOtherTabs = pendingProgressRefreshFromOtherTabs === null
         ? progressRefresh
         : mergeDeferredProgressRefreshes(pendingProgressRefreshFromOtherTabs, progressRefresh);
     }
-    function handleChangeFromOtherTabs(progressRefresh: DeferredProgressRefresh): void {
+    function handleChangeFromOtherTabs(progressRefresh: WorkspaceLocalDataChange): void {
       addPendingChangeFromOtherTabs(progressRefresh);
       if (document.visibilityState === "visible") {
         clearRefreshFromOtherTabsTimeout();

@@ -210,6 +210,7 @@ describe("card status hydration and sync", () => {
     const bootstrapRequests: Array<string | null> = [];
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
       const path = new URL(String(url)).pathname;
+      if (path.endsWith("/me")) return createSessionResponse({ userId: input.userId });
       const body = JSON.parse(String(init?.body));
       if (path.endsWith("/sync/bootstrap")) {
         bootstrapRequests.push(body.cursor);
@@ -550,6 +551,7 @@ describe("card status hydration and sync", () => {
     let didFailExpectedPhase = false;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
       const path = new URL(String(url)).pathname;
+      if (path.endsWith("/me")) return createSessionResponse({ userId: input.userId });
       if (path.endsWith("/bootstrap") && JSON.parse(String(init?.body)).cursor === null) {
         const hasMore = failedPhase === "bootstrap";
         return createJsonResponse({
@@ -795,6 +797,7 @@ describe("card status hydration and sync", () => {
     const cloudSettings = await loadCloudSettings();
     vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
       const path = new URL(String(url)).pathname;
+      if (path.endsWith("/me")) return createSessionResponse({ userId: input.userId });
       const body = JSON.parse(String(init?.body));
       expect(body.installationId).toBe(installationId);
       if (path.endsWith("/sync/pull")) {

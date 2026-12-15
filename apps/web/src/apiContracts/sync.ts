@@ -6,15 +6,18 @@ import type {
   SyncChange,
   SyncPullResult,
   SyncPushResult,
+  SyncPracticeHistoryAnswer,
   SyncReviewHistoryImportResult,
   SyncReviewHistoryPullResult,
 } from "../types";
 import {
+  ApiContractError,
   joinPath,
   parseArray,
   parseBoolean,
   parseEnum,
   parseLiteral,
+  parseNonNegativeInteger,
   parseNullableNumber,
   parseNullableString,
   parseNumber,
@@ -27,10 +30,12 @@ import {
   parseCard,
   parseDeck,
   parseReviewEvent,
+  parseReviewRating,
   parseWorkspaceSchedulerSettings,
 } from "./studyData";
 import { parseOptionalEntitlement } from "./entitlement";
 import { parseMediaAsset } from "./mediaAssets";
+import { parseDueAtMillis } from "../appData/domain/dueAt";
 
 function parseSyncBootstrapEntityType(
   value: unknown,
@@ -252,15 +257,78 @@ export function parseSyncBootstrapPushResultResponse(
   };
 }
 
+function parseHistorySequence(value: unknown, endpoint: string, path: string): number {
+  const sequence = parseNonNegativeInteger(value, endpoint, path);
+  if (!Number.isSafeInteger(sequence)) {
+    throw new ApiContractError(endpoint, path, "a non-negative safe integer");
+  }
+  return sequence;
+}
+
+function parsePracticePositiveInteger(value: unknown, endpoint: string, path: string): number {
+  const number = parseNumber(value, endpoint, path);
+  if (!Number.isSafeInteger(number) || number <= 0) {
+    throw new ApiContractError(endpoint, path, "a positive safe integer");
+  }
+  return number;
+}
+
+function parsePracticeText(value: unknown, endpoint: string, path: string): string {
+  const text = parseString(value, endpoint, path);
+  if (text.trim() === "") throw new ApiContractError(endpoint, path, "a non-empty string");
+  return text;
+}
+
+function parsePracticeTimestamp(value: unknown, endpoint: string, path: string): string {
+  const timestamp = parseString(value, endpoint, path);
+  if (parseDueAtMillis(timestamp) === null) throw new ApiContractError(endpoint, path, "an ISO timestamp");
+  return timestamp;
+}
+
+function parsePracticeLocalDate(value: unknown, endpoint: string, path: string): string {
+  const date = parseString(value, endpoint, path);
+  if (parseDueAtMillis(`${date}T00:00:00Z`) === null) throw new ApiContractError(endpoint, path, "a YYYY-MM-DD date");
+  return date;
+}
+
+function parsePracticeHistoryAnswer(value: unknown, endpoint: string, path: string): SyncPracticeHistoryAnswer {
+  const objectValue = parseObject(value, endpoint, path);
+  return {
+    attemptId: parseRequiredField(objectValue, "attemptId", endpoint, path, parsePracticeText),
+    workspaceId: parseRequiredField(objectValue, "workspaceId", endpoint, path, parsePracticeText),
+    cardId: parseRequiredField(objectValue, "cardId", endpoint, path, parsePracticeText),
+    sessionId: parseRequiredField(objectValue, "sessionId", endpoint, path, parsePracticeText),
+    rating: parseRequiredField(objectValue, "rating", endpoint, path, parseReviewRating),
+    answeredAtClient: parseRequiredField(objectValue, "answeredAtClient", endpoint, path, parsePracticeTimestamp),
+    timeZone: parseRequiredField(objectValue, "timeZone", endpoint, path, parsePracticeText),
+    localDate: parseRequiredField(objectValue, "localDate", endpoint, path, parsePracticeLocalDate),
+    delaySeconds: parseRequiredField(objectValue, "delaySeconds", endpoint, path, parsePracticePositiveInteger),
+    shownEarly: parseRequiredField(objectValue, "shownEarly", endpoint, path, parseBoolean),
+    answeredAtServer: parseRequiredField(objectValue, "answeredAtServer", endpoint, path, parsePracticeTimestamp),
+    practiceSequenceId: parseRequiredField(objectValue, "practiceSequenceId", endpoint, path, parsePracticePositiveInteger),
+  };
+}
+
 export function parseSyncReviewHistoryPullResultResponse(
   value: unknown,
   endpoint: string,
 ): SyncReviewHistoryPullResult {
   const objectValue = parseObject(value, endpoint, "");
-  return {
+  const reviews = {
     reviewEvents: parseRequiredField(objectValue, "reviewEvents", endpoint, "", parseReviewEventArray),
-    nextReviewSequenceId: parseRequiredField(objectValue, "nextReviewSequenceId", endpoint, "", parseNumber),
+    nextReviewSequenceId: parseRequiredField(objectValue, "nextReviewSequenceId", endpoint, "", parseHistorySequence),
     hasMore: parseRequiredField(objectValue, "hasMore", endpoint, "", parseBoolean),
+  };
+  if (!Object.hasOwn(objectValue, "practiceAnswers") && !Object.hasOwn(objectValue, "nextPracticeSequenceId")
+    && !Object.hasOwn(objectValue, "practiceHasMore")) {
+    return reviews;
+  }
+  return {
+    ...reviews,
+    practiceAnswers: parseRequiredField(objectValue, "practiceAnswers", endpoint, "", (items, source, path) =>
+      parseArray(items, source, path, parsePracticeHistoryAnswer)),
+    nextPracticeSequenceId: parseRequiredField(objectValue, "nextPracticeSequenceId", endpoint, "", parseHistorySequence),
+    practiceHasMore: parseRequiredField(objectValue, "practiceHasMore", endpoint, "", parseBoolean),
   };
 }
 

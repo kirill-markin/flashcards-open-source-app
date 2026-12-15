@@ -176,11 +176,36 @@ export type SyncPullResult = Readonly<{
   hasMore: boolean;
 }>;
 
+export type SyncPracticeHistoryAnswer = Readonly<{
+  attemptId: string;
+  workspaceId: string;
+  cardId: string;
+  sessionId: string;
+  rating: ReviewRating;
+  answeredAtClient: string;
+  timeZone: string;
+  localDate: string;
+  delaySeconds: number;
+  shownEarly: boolean;
+  answeredAtServer: string;
+  practiceSequenceId: number;
+}>;
+
+export type SyncPracticeHistoryPage = Readonly<{
+  practiceAnswers: ReadonlyArray<SyncPracticeHistoryAnswer>;
+  nextPracticeSequenceId: number;
+  practiceHasMore: boolean;
+}>;
+
 export type SyncReviewHistoryPullResult = Readonly<{
   reviewEvents: ReadonlyArray<ReviewEvent>;
   nextReviewSequenceId: number;
   hasMore: boolean;
-}>;
+}> & (SyncPracticeHistoryPage | Readonly<{
+  practiceAnswers?: never;
+  nextPracticeSequenceId?: never;
+  practiceHasMore?: never;
+}>);
 
 export type SyncReviewHistoryImportResult = Readonly<{
   importedCount: number;
