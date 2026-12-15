@@ -6,17 +6,43 @@ struct ReviewSubmissionChange: Sendable {
 }
 
 extension LocalDatabase {
-    // Keep in sync with apps/backend/src/cards/review/reviews.ts::submitReview.
     func submitReview(workspaceId: String, reviewSubmission: ReviewSubmission) throws -> ReviewSubmissionChange {
+        try self.submitReview(workspaceId: workspaceId, reviewSubmission: reviewSubmission) { _ in
+            try self.cardStore.loadCard(workspaceId: workspaceId, cardId: reviewSubmission.cardId)
+        }
+    }
+
+    #if os(watchOS)
+    func submitWatchReview(scope: ReviewModeScope, request: ReviewSubmissionRequest) throws -> ReviewSubmissionChange {
+        let submission = ReviewSubmission(
+            cardId: request.cardId, rating: request.rating,
+            reviewedAtClient: request.reviewedAtClient, reviewedTimeZone: request.reviewedTimeZone
+        )
+        return try self.submitReview(workspaceId: request.workspaceId, reviewSubmission: submission) { reviewedAt in
+            try Task.checkCancellation()
+            guard let card = try self.loadEligibleWatchSubmissionCard(
+                scope: scope, request: request, now: reviewedAt
+            ) else {
+                throw LocalStoreError.validation("Card \(request.cardId) is no longer available for Review")
+            }
+            return try self.cardStore.validateOrResetLoadedCard(workspaceId: scope.workspaceId, card: card)
+        }
+    }
+    #endif
+
+    // Keep in sync with apps/backend/src/cards/review/reviews.ts::submitReview.
+    private func submitReview(
+        workspaceId: String, reviewSubmission: ReviewSubmission, loadCard: (Date) throws -> Card
+    ) throws -> ReviewSubmissionChange {
         return try self.core.inTransaction {
-            let card = try self.cardStore.loadCard(workspaceId: workspaceId, cardId: reviewSubmission.cardId)
+            guard let reviewedAtClient = parseIsoTimestamp(value: reviewSubmission.reviewedAtClient) else {
+                throw LocalStoreError.validation("reviewedAtClient must be a valid ISO timestamp")
+            }
+            let card = try loadCard(reviewedAtClient)
             guard card.isReviewable else {
                 throw LocalStoreError.validation("Suspended cards cannot be reviewed")
             }
             let schedulerSettings = try self.workspaceSettingsStore.loadWorkspaceSchedulerSettings(workspaceId: workspaceId)
-            guard let reviewedAtClient = parseIsoTimestamp(value: reviewSubmission.reviewedAtClient) else {
-                throw LocalStoreError.validation("reviewedAtClient must be a valid ISO timestamp")
-            }
             let schedule = try computeReviewSchedule(
                 card: card,
                 settings: schedulerSettings,

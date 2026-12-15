@@ -12,6 +12,7 @@ struct ReviewNotificationSchedulingSnapshot: Sendable {
     let settings: ReviewNotificationsSettings
     let lastActiveAt: Date?
     let pendingRequestLimit: Int
+    var pendingReviewCardIds: Set<String> = []
 }
 
 struct ScheduledReviewNotificationLoadResult: Sendable {
@@ -205,16 +206,15 @@ func loadScheduledReviewNotificationPayloads(
     }
 
     return try await Task.detached(priority: .utility) {
-        let database = try LocalDatabase(databaseURL: databaseURL)
-        defer {
-            try? database.close()
+        let database = try LocalDatabase(readOnlyDatabaseURL: databaseURL)
+        let currentCard = try database.core.inReadTransaction {
+            try database.loadCurrentReviewNotificationCard(
+                workspaceId: snapshot.workspaceId,
+                reviewFilter: snapshot.reviewFilter,
+                now: snapshot.now
+            )
         }
-
-        let currentCard = try database.loadCurrentReviewNotificationCard(
-            workspaceId: snapshot.workspaceId,
-            reviewFilter: snapshot.reviewFilter,
-            now: snapshot.now
-        )
+        try database.close()
 
         let calendar = Calendar.autoupdatingCurrent
         let scheduledDates: [Date]
@@ -240,7 +240,7 @@ func loadScheduledReviewNotificationPayloads(
 
         let limitedScheduledDates = Array(scheduledDates.prefix(max(0, snapshot.pendingRequestLimit)))
         let payloads: [ScheduledReviewNotificationPayload]
-        if let currentCard {
+        if let currentCard, !snapshot.pendingReviewCardIds.contains(currentCard.cardId) {
             payloads = buildRepeatedReviewNotificationPayloads(
                 workspaceId: snapshot.workspaceId,
                 currentCard: currentCard,

@@ -302,6 +302,11 @@ extension FlashcardsStore {
         }
         let reviewRefreshOutcome: ReviewRefreshOutcome
         if onlyDeferrals {
+            // Mixed syncs reconcile reminders when publishing the bootstrap snapshot.
+            if self.reviewNotificationsSettings.isEnabled {
+                self.reconcileReviewNotifications(trigger: .filterChanged, now: now)
+                self.workspaceReviewDue?.remindersRequestedForVersion = self.reviewDueSourceVersion
+            }
             reviewRefreshOutcome = try await self.refreshReviewState(
                 now: now, mode: .backgroundReconcileSilently, validateContext: validateContext
             )

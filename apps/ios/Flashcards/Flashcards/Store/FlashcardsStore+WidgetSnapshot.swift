@@ -22,12 +22,14 @@ extension FlashcardsStore {
         let now = Date()
         let reviewFilter = self.selectedReviewFilter
         let localReadVersion = self.localReadVersion
+        let reviewDueSourceVersion = self.reviewDueSourceVersion
         let reviewScheduleVersion = self.reviewScheduleVersion
         let refreshToken = self.remoteCardRefreshAwaitingWidget.flatMap { pending in
             pending.database === database && pending.workspaceId == workspaceId ? pending.token : nil
         }
+        // Practice owns a separate presentation. Only pin the store's scheduled Review card.
         let presentedReviewCardId = self.presentedReviewCard?.cardId
-        let pendingReviewCardIds = self.currentReviewPublishedState().pendingReviewCardIds
+        let pendingReviewCardIds = self.pendingReviewCardIds
         let streakDays = makeWidgetSnapshotStreakDays(badgeState: self.reviewProgressBadgeState)
         let widgetProgressSnapshot = makeStreakConsistentWidgetProgressSnapshot(
             widgetProgressSnapshot: self.widgetProgressSnapshot,
@@ -63,12 +65,15 @@ extension FlashcardsStore {
                   self.database === database,
                   self.workspace?.workspaceId == workspaceId,
                   self.selectedReviewFilter == reviewFilter,
+                  self.presentedReviewCard?.cardId == presentedReviewCardId,
+                  self.pendingReviewCardIds == pendingReviewCardIds,
                   self.localReadVersion == localReadVersion,
+                  self.reviewDueSourceVersion == reviewDueSourceVersion,
                   self.reviewScheduleVersion == reviewScheduleVersion else {
                 return
             }
 
-            let nextCards = makeWidgetSnapshotNextCards(
+            let questions = makeWidgetSnapshotQuestions(
                 presentedReviewCard: databaseRead.presentedReviewCard,
                 reviewHeadCards: databaseRead.reviewHeadCards,
                 pendingReviewCardIds: pendingReviewCardIds
@@ -78,11 +83,9 @@ extension FlashcardsStore {
                 workspaceId: workspaceId,
                 dueCount: databaseRead.dueCount,
                 upcomingDueAt: databaseRead.upcomingDueAt,
+                upcomingNewCardIndices: databaseRead.upcomingNewCardIndices,
                 streakDays: streakDays,
-                nextCard: makeWidgetSnapshotCard(
-                    presentedReviewCard: databaseRead.presentedReviewCard,
-                    reviewHeadCard: databaseRead.reviewHeadCards.first
-                ),
+                nextCard: questions.head,
                 progress: progress,
                 upcomingDueDays: makeWidgetSnapshotDueDays(
                     dayStarts: Array(upcomingDueDayBoundaries.dropLast()),
@@ -92,7 +95,7 @@ extension FlashcardsStore {
                 reviewSchedule: reviewSchedule,
                 accentColor: self.effectiveAccountAccentColor,
                 newCount: databaseRead.newCount,
-                nextCards: nextCards,
+                nextCards: questions.rotating,
                 insights: widgetProgressSnapshot.flatMap { snapshot in
                     snapshot.insights.map(makeWidgetSnapshotInsights(insights:))
                 }
@@ -288,37 +291,26 @@ private func makeWidgetSnapshotInsights(insights: ProgressInsights) -> WidgetSna
     )
 }
 
-/// Prefers the card Review is showing; a card without readable question text yields no widget card.
-private func makeWidgetSnapshotCard(
-    presentedReviewCard: Card?,
-    reviewHeadCard: Card?
-) -> WidgetSnapshotCard? {
-    guard let card = presentedReviewCard ?? reviewHeadCard else {
-        return nil
-    }
-    return makeWidgetSnapshotCard(card: card)
-}
-
-/// The shown card first, then the queue head in order, without cards awaiting their rating or repeats.
-private func makeWidgetSnapshotNextCards(
+private func makeWidgetSnapshotQuestions(
     presentedReviewCard: Card?,
     reviewHeadCards: [Card],
     pendingReviewCardIds: Set<String>
-) -> [WidgetSnapshotCard] {
+) -> (head: WidgetSnapshotCard?, rotating: [WidgetSnapshotCard]) {
     var seenCardIds: Set<String> = []
-    var nextCards: [WidgetSnapshotCard] = []
-    for card in [presentedReviewCard].compactMap({ card in card }) + reviewHeadCards {
-        guard
-            nextCards.count < widgetSnapshotNextCardLimit,
-            pendingReviewCardIds.contains(card.cardId) == false,
-            seenCardIds.insert(card.cardId).inserted,
-            let widgetCard = makeWidgetSnapshotCard(card: card)
-        else {
+    var head: WidgetSnapshotCard?
+    var rotating: [WidgetSnapshotCard] = []
+    for card in [presentedReviewCard].compactMap({ $0 }) + reviewHeadCards {
+        guard !pendingReviewCardIds.contains(card.cardId), seenCardIds.insert(card.cardId).inserted else {
             continue
         }
-        nextCards.append(widgetCard)
+        // Only the rotating Question widget may skip an unreadable question.
+        let isHead = seenCardIds.count == 1
+        guard let question = makeWidgetSnapshotCard(card: card) else { continue }
+        if isHead { head = question }
+        rotating.append(question)
+        if rotating.count == widgetSnapshotNextCardLimit { break }
     }
-    return nextCards
+    return (head, rotating)
 }
 
 private func makeWidgetSnapshotCard(card: Card) -> WidgetSnapshotCard? {
@@ -338,6 +330,7 @@ private func hasSameWidgetSnapshotContent(lhs: WidgetSnapshot, rhs: WidgetSnapsh
     lhs.workspaceId == rhs.workspaceId
         && lhs.dueCount == rhs.dueCount
         && lhs.upcomingDueAt == rhs.upcomingDueAt
+        && lhs.upcomingNewCardIndices == rhs.upcomingNewCardIndices
         && lhs.streakDays == rhs.streakDays
         && lhs.nextCard == rhs.nextCard
         && lhs.progress == rhs.progress

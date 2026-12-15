@@ -178,17 +178,27 @@ extension FlashcardsStore {
         } else {
             lastActiveAt = nil
         }
+        guard let owner = self.reviewStudyScope, owner.workspaceId == workspaceId else { return }
+        let sourceVersion = self.reviewDueSourceVersion
         let snapshot = ReviewNotificationSchedulingSnapshot(
-            databaseURL: self.localDatabaseURL,
+            databaseURL: owner.databaseURL,
             workspaceId: workspaceId,
-            reviewFilter: self.selectedReviewFilter,
+            reviewFilter: owner.filter,
             now: now,
             settings: self.reviewNotificationsSettings,
             lastActiveAt: lastActiveAt,
             pendingRequestLimit: reviewNotificationPendingRequestsLimit(
                 strictRemindersSettings: self.strictRemindersSettings
-            )
+            ),
+            pendingReviewCardIds: self.pendingReviewCardIds
         )
+
+        func isCurrentSchedule() -> Bool {
+            self.reviewNotificationsRescheduleGeneration == generation && !Task.isCancelled
+                && self.selectedReviewFilter == snapshot.reviewFilter
+                && self.reviewDueSourceVersion == sourceVersion
+                && self.reviewStudyScope?.hasSameWorkspaceOwner(as: owner) == true
+        }
 
         let loadResult: ScheduledReviewNotificationLoadResult
         let payloadLoadStartedAt = Date()
@@ -204,6 +214,7 @@ extension FlashcardsStore {
         )
         do {
             loadResult = try await loadScheduledReviewNotificationPayloads(snapshot: snapshot)
+            guard isCurrentSchedule() else { return }
             self.addNotificationForegroundOperationBreadcrumb(
                 notificationKind: .reviewReminder,
                 stage: "review_payload_load",
@@ -217,6 +228,7 @@ extension FlashcardsStore {
                 errorSummary: nil
             )
         } catch {
+            guard isCurrentSchedule() else { return }
             let errorSummary = Flashcards.errorMessage(error: error)
             self.addNotificationForegroundOperationBreadcrumb(
                 notificationKind: .reviewReminder,
@@ -263,13 +275,6 @@ extension FlashcardsStore {
             self.persistScheduledReviewNotifications(payloads: [])
             return
         }
-        guard self.reviewNotificationsRescheduleGeneration == generation else {
-            return
-        }
-        guard Task.isCancelled == false else {
-            return
-        }
-
         let payloads = loadResult.payloads
         let pendingReadStartedAt = Date()
         self.addNotificationForegroundOperationBreadcrumb(
@@ -323,10 +328,7 @@ extension FlashcardsStore {
             errorSummary: nil
         )
         for payload in payloads {
-            guard self.reviewNotificationsRescheduleGeneration == generation else {
-                return
-            }
-            guard Task.isCancelled == false else {
+            guard isCurrentSchedule() else {
                 return
             }
             let addNow = Date()
@@ -464,10 +466,7 @@ extension FlashcardsStore {
                 pendingRequestIdentifiers: initialReadback.pendingRequestIdentifiers
             )
             for payload in missingPayloads {
-                guard self.reviewNotificationsRescheduleGeneration == generation else {
-                    return
-                }
-                guard Task.isCancelled == false else {
+                guard isCurrentSchedule() else {
                     return
                 }
                 let retryAddNow = Date()
@@ -571,10 +570,7 @@ extension FlashcardsStore {
         let pendingAfterRequestIdentifiers: [String] = finalReadback.pendingRequestIdentifiers
         let permissionStatusAfterReadback: ReviewNotificationPermissionStatus =
             await resolveReviewNotificationPermissionStatus()
-        guard self.reviewNotificationsRescheduleGeneration == generation else {
-            return
-        }
-        guard Task.isCancelled == false else {
+        guard isCurrentSchedule() else {
             return
         }
         let appStateAfterReadback: String = currentAppNotificationApplicationStateDiagnosticValue()

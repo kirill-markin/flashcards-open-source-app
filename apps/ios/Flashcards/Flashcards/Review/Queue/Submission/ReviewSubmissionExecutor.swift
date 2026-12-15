@@ -176,6 +176,15 @@ actor ReviewSubmissionExecutor: ReviewSubmissionExecuting {
         return try self.resolvedDatabase().submitReview(workspaceId: workspaceId, reviewSubmission: submission)
     }
 
+    #if os(watchOS)
+    func submitWatchReview(scope: ReviewModeScope, request: ReviewSubmissionRequest) throws -> ReviewSubmissionChange {
+        try Task.checkCancellation()
+        try self.outboxMutationGate.beginReviewSubmission()
+        defer { self.outboxMutationGate.finishReviewSubmission() }
+        return try self.resolvedDatabase().submitWatchReview(scope: scope, request: request)
+    }
+    #endif
+
     private func resolvedDatabase() throws -> LocalDatabase {
         if let database {
             return database

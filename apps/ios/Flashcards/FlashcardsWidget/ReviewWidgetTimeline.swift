@@ -75,6 +75,9 @@ func makeReviewWidgetEntries(snapshot: WidgetSnapshot, now: Date, reservedDates:
 func makeReviewWidgetEntry(snapshot: WidgetSnapshot, date: Date) -> ReviewWidgetEntry {
     let becameDueCount = snapshot.upcomingDueAt.filter { dueAt in dueAt <= date }.count
     let dueCount = snapshot.dueCount + becameDueCount
+    let returnedNewCount = snapshot.upcomingNewCardIndices?.prefix { $0 < becameDueCount }.count ?? 0
+    var entrySnapshot = snapshot
+    entrySnapshot.newCount = snapshot.newCount.map { $0 + returnedNewCount }
     let content: ReviewWidgetContent
     if dueCount > 0 {
         content = .due(count: dueCount, nextCard: snapshot.nextCard, streakDays: snapshot.streakDays)
@@ -88,8 +91,8 @@ func makeReviewWidgetEntry(snapshot: WidgetSnapshot, date: Date) -> ReviewWidget
         date: date,
         workspaceId: snapshot.workspaceId,
         content: content,
-        scheduledDueCount: snapshot.newCount.map { newCount in max(0, snapshot.dueCount - newCount + becameDueCount) },
-        snapshot: snapshot
+        scheduledDueCount: entrySnapshot.newCount.map { newCount in max(0, dueCount - newCount) },
+        snapshot: entrySnapshot
     )
 }
 
