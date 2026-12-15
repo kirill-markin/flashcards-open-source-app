@@ -278,6 +278,25 @@ export const mediaAssetPayloadSchema = mediaAssetSnapshotSchema.extend({
   updatedAt: z.string().datetime(),
 });
 
+const reviewDeferralSnapshotSchema = z.object({
+  deferralId: z.guid(),
+  workspaceId: z.guid(),
+  cardId: z.guid(),
+  fsrsLastReviewedAt: isoTimestampStringSchema.nullable(),
+  maintenanceRevision: z.number().int().nonnegative(),
+  clientUpdatedAt: isoTimestampStringSchema,
+  lastModifiedByReplicaId: z.guid(),
+  lastOperationId: z.string().min(1),
+  updatedAt: isoTimestampStringSchema,
+});
+
+export const reviewDeferralPayloadSchema = z.union([
+  reviewDeferralSnapshotSchema.extend({ deferredUntil: isoTimestampStringSchema, deletedAt: z.null() }),
+  reviewDeferralSnapshotSchema.extend({ deferredUntil: z.null(), deletedAt: isoTimestampStringSchema }),
+]);
+
+export type ReviewDeferralPayload = Readonly<z.infer<typeof reviewDeferralPayloadSchema>>;
+
 const workspaceSchedulerSettingsSnapshotSchema = z.object({
   algorithm: z.literal("fsrs-6"),
   desiredRetention: z.number().gt(0).lt(1),
@@ -450,6 +469,7 @@ const syncPullInputSchema = z.object({
   afterHotChangeId: z.number().int().nonnegative(),
   limit: z.number().int().positive().max(syncIncrementalPullLimit),
   includeMediaAssets: z.boolean().optional(),
+  includeReviewDeferrals: z.boolean().optional(),
 });
 
 const syncBootstrapPullInputSchema = z.object({
@@ -464,6 +484,11 @@ const syncBootstrapPullInputSchema = z.object({
   cursor: z.string().min(1).nullable(),
   limit: z.number().int().positive().max(syncBootstrapPullLimit),
   includeMediaAssets: z.boolean().optional(),
+  includeReviewDeferrals: z.boolean().optional(),
+  reviewDeferralsOnly: z.boolean().optional(),
+}).refine((input) => input.reviewDeferralsOnly !== true || input.includeReviewDeferrals === true, {
+  path: ["reviewDeferralsOnly"],
+  message: "reviewDeferralsOnly requires includeReviewDeferrals",
 });
 
 const syncBootstrapPushInputSchema = z.object({

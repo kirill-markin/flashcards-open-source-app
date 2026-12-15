@@ -5,13 +5,13 @@ import type {
 import type { Deck } from "../../decks";
 import type { MediaAsset } from "../../mediaAssets/types";
 import type { WorkspaceSchedulerSettings } from "../../scheduling/workspaceSettings";
-import type { PracticeAnswerInput } from "./input";
+import type { PracticeAnswerInput, ReviewDeferralPayload } from "./input";
 import type { LegacyEffortLevel } from "./legacyEffort";
 
 export type TimestampValue = Date | string;
 
 export type SyncEntityType = "card" | "deck" | "workspace_scheduler_settings" | "review_event" | "media_asset";
-export type HotSyncEntityType = "card" | "deck" | "workspace_scheduler_settings" | "media_asset";
+export type HotSyncEntityType = "card" | "deck" | "workspace_scheduler_settings" | "media_asset" | "review_deferral";
 export type SyncAction = "upsert" | "append" | "delete_guest_demo";
 
 export type WorkspaceSchedulerSettingsRow = Readonly<{
@@ -104,7 +104,15 @@ export type LegacySyncDeckPayload = Omit<Deck, "filterDefinition"> & Readonly<{
   }>;
 }>;
 
+export type ReviewDeferralEntry = Readonly<{
+  entityType: "review_deferral";
+  entityId: string;
+  action: "upsert";
+  payload: ReviewDeferralPayload;
+}>;
+
 export type SyncBootstrapEntry =
+  | ReviewDeferralEntry
   | Readonly<{
     entityType: "card";
     entityId: string;
@@ -145,6 +153,7 @@ export type SyncPushResult = Readonly<{
 
 export type SyncPullResult = Readonly<{
   changes: ReadonlyArray<Readonly<SyncBootstrapEntry & { changeId: number }>>;
+  reviewDeferralsIncluded?: true;
   nextHotChangeId: number;
   observedHotChangeId: number;
   hasMore: boolean;
@@ -153,6 +162,7 @@ export type SyncPullResult = Readonly<{
 export type SyncBootstrapPullResult = Readonly<{
   mode: "pull";
   entries: ReadonlyArray<SyncBootstrapEntry>;
+  reviewDeferralsIncluded?: true;
   nextCursor: string | null;
   hasMore: boolean;
   bootstrapHotChangeId: number;

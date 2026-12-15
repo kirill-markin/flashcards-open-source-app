@@ -2,6 +2,25 @@
 
 SET LOCAL lock_timeout = '5s';
 
+-- Tag-only revisions leave this lower bound on a tap's maintenance basis unchanged.
+ALTER TABLE content.cards
+  ADD COLUMN review_deferral_invalidated_revision BIGINT NOT NULL DEFAULT 0,
+  ADD CONSTRAINT cards_review_deferral_invalidated_revision CHECK (
+    review_deferral_invalidated_revision BETWEEN 0 AND maintenance_revision
+  ) NOT VALID;
+
+-- Internal maintenance metadata must not change existing starter digests.
+CREATE OR REPLACE FUNCTION org.workspace_starter_baseline(target_workspace_id UUID) RETURNS JSONB
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
+  SELECT jsonb_build_object('workspace',encode(sha256(convert_to((to_jsonb(w)-'starter_suppressed_at')::TEXT,'UTF8')),'hex'),
+    'cards',encode(sha256(convert_to(COALESCE((SELECT jsonb_agg(
+      CASE WHEN c.status = 'active' THEN to_jsonb(c) - ARRAY['status', 'status_lww', 'review_deferral_invalidated_revision']
+        ELSE to_jsonb(c) - ARRAY['status_lww', 'review_deferral_invalidated_revision'] END ORDER BY card_id
+    ) FROM content.cards c WHERE c.workspace_id=w.workspace_id),'[]'::JSONB)::TEXT,'UTF8')),'hex'))
+  FROM org.workspaces w WHERE w.workspace_id=target_workspace_id
+    AND (SELECT count(*) FROM content.cards WHERE workspace_id=target_workspace_id) <= 1;
+$$;
+
 CREATE TABLE content.review_deferrals (
   user_id TEXT NOT NULL REFERENCES org.user_settings(user_id) ON DELETE CASCADE,
   workspace_id UUID NOT NULL REFERENCES org.workspaces(workspace_id) ON DELETE CASCADE,
