@@ -26,8 +26,11 @@ import {
   createProgressInsights,
 } from "./insights";
 import {
+  createPracticeProgress,
   loadReviewHistoryWatermarksInExecutor,
+  loadWorkspacePracticeProgressInExecutor,
   sortReviewHistoryWatermarks,
+  type WorkspacePracticeProgress,
 } from "./shared";
 
 function createProgressSummary(
@@ -55,11 +58,11 @@ async function buildUserProgressSummaryInExecutor(
 ): Promise<ProgressSummaryResponse> {
   await applyUserDatabaseScopeInExecutor(executor, { userId: request.userId });
   // Personal Progress active streak days are user-wide materialized days.
-  // The workspace loop only bounds raw review_event and watermark reads by RLS.
   const workspaceIds = await listUserWorkspaceIdsInExecutor(executor, request.userId);
   await rememberProgressTimeZoneInExecutor(executor, request.userId, request.timeZone);
   const today = formatDateAsTimeZoneLocalDate(generatedAtDate, request.timeZone);
   let reviewHistoryWatermarks: ReadonlyArray<ProgressReviewHistoryWatermark> = [];
+  const workspacePractice: Array<WorkspacePracticeProgress> = [];
   let insightsAccumulator = createEmptyProgressInsightsAccumulator();
 
   for (const workspaceId of workspaceIds) {
@@ -70,6 +73,7 @@ async function buildUserProgressSummaryInExecutor(
     reviewHistoryWatermarks = reviewHistoryWatermarks.concat(
       await loadReviewHistoryWatermarksInExecutor(executor, [workspaceId]),
     );
+    workspacePractice.push(await loadWorkspacePracticeProgressInExecutor(executor, request.userId, workspaceId, null));
     insightsAccumulator = await accumulateWorkspaceProgressInsightsInExecutor(executor, insightsAccumulator, {
       workspaceId,
       userId: request.userId,
@@ -105,6 +109,7 @@ async function buildUserProgressSummaryInExecutor(
     insights: createProgressInsights(insightsAccumulator, today),
     generatedAt: generatedAtDate.toISOString(),
     reviewHistoryWatermarks: sortReviewHistoryWatermarks(reviewHistoryWatermarks),
+    ...createPracticeProgress(workspacePractice),
   };
 }
 

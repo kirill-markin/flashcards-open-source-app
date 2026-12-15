@@ -1,7 +1,8 @@
-import { applyWorkspaceDatabaseScopeInExecutor, type DatabaseExecutor } from "../../../database";
+import type { DatabaseExecutor } from "../../../database";
 import type {
   ProgressPracticeHistoryWatermark,
   ProgressPracticePayload,
+  ProgressPracticeTotals,
   ProgressReviewHistoryWatermark,
   ProgressSeriesInput,
 } from "../contracts";
@@ -15,6 +16,10 @@ type WorkspacePracticeRow = Readonly<{
   answer_count: string | number;
   distinct_card_count: string | number;
   practice_sequence_id: string | number;
+}>;
+
+export type WorkspacePracticeProgress = ProgressPracticeTotals & Readonly<{
+  watermark: ProgressPracticeHistoryWatermark;
 }>;
 
 export function normalizeNonNegativeIntegerFromQuery(value: string | number, fieldName: string): number {
@@ -129,40 +134,48 @@ export async function loadReviewHistoryWatermarksInExecutor(
   return result.rows.map(mapReviewHistoryWatermarkRow);
 }
 
-export async function loadPracticeProgressInExecutor(
+export async function loadWorkspacePracticeProgressInExecutor(
   executor: DatabaseExecutor,
   userId: string,
-  workspaces: ReadonlyArray<ProgressReviewHistoryWatermark>,
+  workspaceId: string,
   period: Pick<ProgressSeriesInput, "from" | "to"> | null,
-): Promise<ProgressPracticePayload> {
+): Promise<WorkspacePracticeProgress> {
+  // The cursor covers the entire private stream, even for an empty date range.
+  const result = await executor.query<WorkspacePracticeRow>(
+    `SELECT COUNT(*) FILTER (WHERE in_period) AS answer_count,
+            COUNT(DISTINCT card_id) FILTER (WHERE in_period) AS distinct_card_count,
+            COALESCE(MAX(practice_sequence), 0) AS practice_sequence_id
+     FROM (
+       SELECT card_id, practice_sequence, local_date <@ daterange($3, $4, '[]') AS in_period
+       FROM content.practice_answers
+       WHERE user_id = $1 AND workspace_id = $2
+     ) AS answers`,
+    [userId, workspaceId, period?.from ?? null, period?.to ?? null],
+  );
+  const row = result.rows[0];
+  if (row === undefined) {
+    throw new Error(`Practice progress returned no row for workspaceId=${workspaceId}`);
+  }
+
+  return {
+    answerCount: normalizeNonNegativeIntegerFromQuery(row.answer_count, "answer_count"),
+    distinctCardCount: normalizeNonNegativeIntegerFromQuery(row.distinct_card_count, "distinct_card_count"),
+    watermark: {
+      workspaceId,
+      practiceSequenceId: normalizeSequenceId(row.practice_sequence_id, workspaceId, "practice_sequence"),
+    },
+  };
+}
+
+export function createPracticeProgress(workspaces: ReadonlyArray<WorkspacePracticeProgress>): ProgressPracticePayload {
   const practiceHistoryWatermarks: Array<ProgressPracticeHistoryWatermark> = [];
   let answerCount = 0;
   let distinctCardCount = 0;
-  for (const { workspaceId } of workspaces) {
-    await applyWorkspaceDatabaseScopeInExecutor(executor, { userId, workspaceId });
-    // The cursor covers the entire private stream, even for an empty date range.
-    const result = await executor.query<WorkspacePracticeRow>(
-      `SELECT COUNT(*) FILTER (WHERE in_period) AS answer_count,
-              COUNT(DISTINCT card_id) FILTER (WHERE in_period) AS distinct_card_count,
-              COALESCE(MAX(practice_sequence), 0) AS practice_sequence_id
-       FROM (
-         SELECT card_id, practice_sequence, local_date <@ daterange($3, $4, '[]') AS in_period
-         FROM content.practice_answers
-         WHERE user_id = $1 AND workspace_id = $2
-       ) AS answers`,
-      [userId, workspaceId, period?.from ?? null, period?.to ?? null],
-    );
-    const row = result.rows[0];
-    if (row === undefined) {
-      throw new Error(`Practice progress returned no row for workspaceId=${workspaceId}`);
-    }
-
-    answerCount += normalizeNonNegativeIntegerFromQuery(row.answer_count, "answer_count");
-    distinctCardCount += normalizeNonNegativeIntegerFromQuery(row.distinct_card_count, "distinct_card_count");
-    practiceHistoryWatermarks.push({
-      workspaceId,
-      practiceSequenceId: normalizeSequenceId(row.practice_sequence_id, workspaceId, "practice_sequence"),
-    });
+  for (const workspace of workspaces) {
+    answerCount += workspace.answerCount;
+    distinctCardCount += workspace.distinctCardCount;
+    practiceHistoryWatermarks.push(workspace.watermark);
   }
+  practiceHistoryWatermarks.sort((left, right) => left.workspaceId.localeCompare(right.workspaceId));
   return { practice: { answerCount, distinctCardCount }, practiceHistoryWatermarks };
 }

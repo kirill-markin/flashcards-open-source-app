@@ -33,6 +33,12 @@ type ReviewHistoryWatermarkRow = Readonly<{
   review_sequence_id: string | number;
 }>;
 
+type PracticeProgressRow = Readonly<{
+  answer_count: string | number;
+  distinct_card_count: string | number;
+  practice_sequence_id: string | number;
+}>;
+
 type WorkspaceMembershipRow = Readonly<{
   workspace_id: string;
 }>;
@@ -45,6 +51,7 @@ type ActiveReviewDayMaterializationRow = Readonly<{
 export type ProgressExecutorFixture = Readonly<{
   workspaceIdsByUser: Readonly<Record<string, ReadonlyArray<string>>>;
   reviewRowsByRequest: Readonly<Record<string, ReadonlyArray<DailyReviewCountRow>>>;
+  practiceByRequest?: Readonly<Record<string, PracticeProgressRow>>;
   activeReviewDateRowsByUser: Readonly<Record<string, ReadonlyArray<ReviewDateRow>>>;
   reviewScheduleRowsByRequest: Readonly<Record<string, ReadonlyArray<ReviewScheduleCountRow>>>;
   reviewSequenceIdsByWorkspaceId: Readonly<Record<string, string | number>>;
@@ -368,6 +375,21 @@ export function createProgressExecutor(
         }).sort((left, right) => left.workspace_id.localeCompare(right.workspace_id));
 
         return createQueryResult<ReviewHistoryWatermarkRow>(rows) as unknown as pg.QueryResult<Row>;
+      }
+
+      if (text.includes("FROM content.practice_answers")) {
+        const [userId, workspaceId, from, to] = params;
+        if (scope.userId !== userId || scope.workspaceId !== workspaceId || scope.workspaceId === null) {
+          throw new Error("Practice progress requires matching user and workspace scope");
+        }
+
+        const key = `${workspaceId}|${userId}|${from}|${to}`;
+        const row = fixture.practiceByRequest?.[key] ?? {
+          answer_count: 0,
+          distinct_card_count: 0,
+          practice_sequence_id: 0,
+        };
+        return createQueryResult<PracticeProgressRow>([row]) as unknown as pg.QueryResult<Row>;
       }
 
       if (

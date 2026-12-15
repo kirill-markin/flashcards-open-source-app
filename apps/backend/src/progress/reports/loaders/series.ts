@@ -25,9 +25,12 @@ import {
   type ProgressSeriesRequest,
 } from "../contracts";
 import {
+  createPracticeProgress,
   loadReviewHistoryWatermarksInExecutor,
+  loadWorkspacePracticeProgressInExecutor,
   normalizeNonNegativeIntegerFromQuery,
   sortReviewHistoryWatermarks,
+  type WorkspacePracticeProgress,
 } from "./shared";
 
 type DailyReviewCountRow = Readonly<{
@@ -247,6 +250,7 @@ async function buildUserProgressSeriesInExecutor(
   const workspaceIds = await listUserWorkspaceIdsInExecutor(executor, request.userId);
   await rememberProgressTimeZoneInExecutor(executor, request.userId, request.timeZone);
   let reviewHistoryWatermarks: ReadonlyArray<ProgressReviewHistoryWatermark> = [];
+  const workspacePractice: Array<WorkspacePracticeProgress> = [];
 
   for (const workspaceId of workspaceIds) {
     await applyWorkspaceDatabaseScopeInExecutor(executor, {
@@ -270,6 +274,7 @@ async function buildUserProgressSeriesInExecutor(
     reviewHistoryWatermarks = reviewHistoryWatermarks.concat(
       await loadReviewHistoryWatermarksInExecutor(executor, [workspaceId]),
     );
+    workspacePractice.push(await loadWorkspacePracticeProgressInExecutor(executor, request.userId, workspaceId, request));
   }
 
   const range = createInclusiveLocalDateRange(request.from, request.to);
@@ -297,6 +302,7 @@ async function buildUserProgressSeriesInExecutor(
     ),
     generatedAt: generatedAtDate.toISOString(),
     reviewHistoryWatermarks: sortReviewHistoryWatermarks(reviewHistoryWatermarks),
+    ...createPracticeProgress(workspacePractice),
   };
   validateProgressSeriesDayInvariant(progressSeries, request);
 
