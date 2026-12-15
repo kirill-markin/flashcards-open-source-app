@@ -61,14 +61,13 @@ extension CloudSyncRunner {
         var reviewModeIssue: String?
         var removedDeferral = false
         var needsDeferralSnapshot = false
-        var rejectedPracticeIds = Set<String>()
 
         while true {
             try Task.checkCancellation()
             let outboxEntries = try self.database.outboxStore.claimNextPushBatch(
                 workspaceId: workspaceId, limit: 100,
                 deferringUserAdditionsForInstallationId: deferringUserAdditions ? installationId : nil,
-                reviewScope: deliveryScope, excludingOperationIds: rejectedPracticeIds
+                reviewScope: deliveryScope
             )
             if outboxEntries.isEmpty {
                 let result = CloudSyncResult(
@@ -172,20 +171,26 @@ extension CloudSyncRunner {
                 result.status == "rejected"
             }
             let rejectedDeferrals = rejectedResults.filter { $0.entityType == .reviewDeferral }
-            let retryableResults = rejectedResults.filter { $0.entityType != .reviewDeferral }
-            let rejectionMessage = rejectedResults.map { result in
-                let errorMessage = result.error ?? "Unknown rejection"
-                return "\(result.operationId): \(errorMessage)"
-            }.joined(separator: "; ")
-            if !retryableResults.isEmpty {
+            let rejectedPractice = rejectedResults.filter { $0.entityType == .practiceAnswer }
+            let retryableResults = rejectedResults.filter { $0.entityType != .reviewDeferral && $0.entityType != .practiceAnswer }
+            if !retryableResults.isEmpty || !rejectedPractice.isEmpty {
                 let rejectedOperationIds = retryableResults.map(\.operationId)
                 try self.database.withHotSyncTransaction(
                     session: linkedSession, installationId: installationId, scope: scope
-                ) { _ in
+                ) { store in
+                    for result in rejectedPractice {
+                        guard let store else { throw CancellationError() }
+                        try self.database.outboxStore.recordPracticeRejection(
+                            scope: store.scope, operationId: result.operationId, message: result.rejectionMessage
+                        )
+                    }
                     try self.database.outboxStore.releaseGuestDemoCleanupClaims(
                         operationIds: newlyClaimedCleanupIds.intersection(rejectedOperationIds)
                     )
-                    try self.database.markOutboxEntriesFailed(operationIds: rejectedOperationIds, message: rejectionMessage)
+                    try self.database.markOutboxEntriesFailed(
+                        operationIds: rejectedOperationIds,
+                        message: retryableResults.map(\.rejectionMessage).joined(separator: "; ")
+                    )
                 }
             }
 
@@ -241,11 +246,11 @@ extension CloudSyncRunner {
                 acknowledgedReviewScheduleImpactingOperationCount += acknowledgedReviewScheduleImpactingCount
             }
 
-            if retryableResults.contains(where: { $0.entityType != .practiceAnswer }) {
+            let rejectionMessage = rejectedResults.map(\.rejectionMessage).joined(separator: "; ")
+            if !retryableResults.isEmpty {
                 throw LocalStoreError.validation("Cloud sync rejected one or more operations: \(rejectionMessage)")
             }
             if !rejectedResults.isEmpty {
-                rejectedPracticeIds.formUnion(retryableResults.map(\.operationId))
                 reviewModeIssue = "Cloud sync rejected a review action. \(rejectionMessage)"
             }
         }
@@ -323,6 +328,12 @@ extension CloudSyncRunner {
                 workspaceId: workspaceId, cardId: cardId, isReviewable: isReviewable
             )
         }
+    }
+}
+
+private extension SyncOperationResult {
+    var rejectionMessage: String {
+        "\(self.operationId): \(self.error ?? "Unknown rejection")"
     }
 }
 

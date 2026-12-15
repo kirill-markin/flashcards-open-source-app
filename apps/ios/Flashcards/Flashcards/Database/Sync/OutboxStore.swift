@@ -89,9 +89,9 @@ private struct ReviewEventOutboxCandidate {
     let payloadJson: String
 }
 
-private struct PushBatchFilter {
-    let reviewScope: ReviewModeScope?
-    let excludedOperationIds: Set<String>
+private enum OutboxSelection {
+    case pending
+    case push(ReviewModeScope?)
 }
 
 private func reviewModeTimestamp(_ millis: Int64) -> String {
@@ -120,6 +120,9 @@ struct OutboxStore {
 
     private static let contentPredicate = "entity_type NOT IN ('review_deferral', 'practice_answer')"
 
+    // Local receipt only. Never infer a terminal outcome from an error message or retry count.
+    static let rejectedPracticePredicate = "entity_type = 'practice_answer' AND operation_type = 'rejected'"
+
     // An installation can serve several owners. Match the private row for delivery and unlink alike.
     private static let ownedReviewOperationPredicate = """
         installation_id = ? AND (
@@ -144,35 +147,31 @@ struct OutboxStore {
 
     func pendingOperationCount(workspaceId: String) throws -> Int {
         try self.core.scalarInt(
-            sql: "SELECT COUNT(*) FROM outbox WHERE workspace_id = ?",
+            sql: "SELECT COUNT(*) FROM outbox WHERE workspace_id = ? AND NOT (\(Self.rejectedPracticePredicate))",
             values: [.text(workspaceId)]
         )
     }
 
     func loadOutboxEntries(workspaceId: String, limit: Int) throws -> [PersistedOutboxEntry] {
-        try self.loadOutboxEntries(workspaceId: workspaceId, limit: limit, excludingCardIds: [], pushFilter: nil)
+        try self.loadOutboxEntries(workspaceId: workspaceId, limit: limit, excludingCardIds: [], selection: .pending)
     }
 
     private func loadOutboxEntries(
-        workspaceId: String, limit: Int, excludingCardIds: Set<String>, pushFilter: PushBatchFilter?
+        workspaceId: String, limit: Int, excludingCardIds: Set<String>, selection: OutboxSelection
     ) throws -> [PersistedOutboxEntry] {
         var values: [SQLiteValue] = [.text(workspaceId), .text(try self.core.encodeJsonString(value: excludingCardIds))]
         var deliveryPredicate = ""
-        if let pushFilter {
-            deliveryPredicate = """
-            AND operation_id NOT IN (SELECT value FROM json_each(?))
-            AND (\(Self.contentPredicate) OR (\(Self.ownedReviewOperationPredicate)))
-            """
-            values.append(.text(try self.core.encodeJsonString(value: pushFilter.excludedOperationIds)))
-            values.append(pushFilter.reviewScope.map { .text($0.installationId) } ?? .null)
-            values.append(pushFilter.reviewScope.map { .text($0.ownerId) } ?? .null)
+        if case .push(let scope) = selection {
+            deliveryPredicate = "AND (\(Self.contentPredicate) OR (\(Self.ownedReviewOperationPredicate)))"
+            values.append(scope.map { .text($0.installationId) } ?? .null)
+            values.append(scope.map { .text($0.ownerId) } ?? .null)
         }
         return try self.core.query(
             sql: """
             SELECT operation_id, workspace_id, entity_type, entity_id, operation_type, payload_json, client_updated_at,
                 created_at, attempt_count, last_error, review_schedule_impact, guest_demo_cleanup_dispatched
             FROM outbox
-            WHERE workspace_id = ? AND NOT EXISTS (
+            WHERE workspace_id = ? AND NOT (\(Self.rejectedPracticePredicate)) AND NOT EXISTS (
                 SELECT 1 FROM json_each(?) WHERE value = CASE entity_type
                     WHEN 'card' THEN entity_id
                     WHEN 'review_deferral' THEN entity_id
@@ -228,13 +227,13 @@ struct OutboxStore {
         try self.claimNextPushBatch(
             workspaceId: workspaceId, limit: limit,
             deferringUserAdditionsForInstallationId: deferringUserAdditionsForInstallationId,
-            reviewScope: nil, excludingOperationIds: []
+            reviewScope: nil
         )
     }
 
     func claimNextPushBatch(
         workspaceId: String, limit: Int, deferringUserAdditionsForInstallationId: String?,
-        reviewScope: ReviewModeScope?, excludingOperationIds: Set<String>
+        reviewScope: ReviewModeScope?
     ) throws -> [PersistedOutboxEntry] {
         while true {
             let (entries, claimed) = try self.core.inTransaction {
@@ -251,7 +250,7 @@ struct OutboxStore {
                 } ?? []
                 let entries = try self.loadOutboxEntries(
                     workspaceId: workspaceId, limit: limit, excludingCardIds: deferredCardIds,
-                    pushFilter: PushBatchFilter(reviewScope: reviewScope, excludedOperationIds: excludingOperationIds)
+                    selection: .push(reviewScope)
                 )
                 let claimed = try entries.filter { entry in
                     guard case .guestDemoCleanup(let payload) = entry.operation.payload,
@@ -594,7 +593,7 @@ struct OutboxStore {
                 sql: """
                 UPDATE outbox
                 SET attempt_count = attempt_count + 1, last_error = ?
-                WHERE operation_id = ?
+                WHERE operation_id = ? AND NOT (\(Self.rejectedPracticePredicate))
                 """,
                 values: [
                     .text(message),
@@ -602,6 +601,31 @@ struct OutboxStore {
                 ]
             )
         }
+    }
+
+    func recordPracticeRejection(scope: ReviewModeScope, operationId: String, message: String) throws {
+        try self.core.requireReviewModeTransaction()
+        guard try self.core.execute(
+            sql: """
+            UPDATE outbox SET operation_type = 'rejected', attempt_count = attempt_count + 1, last_error = ?
+            WHERE operation_id = ? AND workspace_id = ? AND entity_type = 'practice_answer'
+                AND operation_type = 'append' AND \(Self.ownedReviewOperationPredicate)
+            """,
+            values: [.text(message), .text(operationId), .text(scope.workspaceId), .text(scope.installationId), .text(scope.ownerId)]
+        ) == 1 else {
+            throw LocalStoreError.validation("Missing owned Practice operation \(operationId) for rejection")
+        }
+    }
+
+    func latestPracticeRejection(scope: ReviewModeScope) throws -> String? {
+        try self.core.query(
+            sql: """
+            SELECT last_error FROM outbox WHERE workspace_id = ?
+                AND \(Self.rejectedPracticePredicate) AND \(Self.ownedReviewOperationPredicate)
+            ORDER BY rowid DESC LIMIT 1
+            """,
+            values: [.text(scope.workspaceId), .text(scope.installationId), .text(scope.ownerId)]
+        ) { DatabaseCore.columnText(statement: $0, index: 0) }.first
     }
 
     #if !os(watchOS)

@@ -93,7 +93,9 @@ extension LocalDatabase {
                 hotStateHydrated: syncState?.hotStateHydrated,
                 hotCursor: syncState?.hotCursor,
                 reviewCursor: syncState?.reviewCursor,
-                latestSyncError: latestSyncError
+                latestSyncError: try latestSyncError ?? self.outboxStore.latestPracticeRejection(
+                    scope: self.reviewModeScope(workspaceId: workspaceId)
+                )
             ),
             managedMediaSync: LocalSyncDiagnosticsManagedMediaSync(
                 localActiveMediaAssets: activeMediaAssets.count,

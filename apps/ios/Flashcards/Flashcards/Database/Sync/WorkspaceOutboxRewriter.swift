@@ -458,7 +458,8 @@ struct WorkspaceOutboxRewriter {
         try self.core.execute(
             sql: """
             UPDATE outbox
-            SET entity_id = ?, payload_json = ?, last_error = NULL
+            SET entity_id = ?, payload_json = ?,
+                last_error = CASE WHEN \(OutboxStore.rejectedPracticePredicate) THEN last_error END
             WHERE operation_id = ?
             """,
             values: [
