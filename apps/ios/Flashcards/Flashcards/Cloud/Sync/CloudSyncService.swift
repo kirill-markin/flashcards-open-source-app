@@ -880,14 +880,16 @@ final class CloudSyncService: @unchecked Sendable {
             database: self.database,
             transport: self.transport,
             successfulSyncObserver: self.successfulSyncObserver
-        ).runLinkedSync(linkedSession: linkedSession)
+        ).runLinkedHotSync(linkedSession: linkedSession)
     }
 
     func runGuestLocalRecoveryLinkedSync(linkedSession: CloudLinkedSession) async throws -> CloudSyncResult {
-        try await CloudSyncRunner(
+        let runner = CloudSyncRunner(
             database: self.database,
             transport: self.transport,
             successfulSyncObserver: self.successfulSyncObserver
-        ).runGuestLocalRecoveryLinkedSync(linkedSession: linkedSession)
+        )
+        try runner.markLegacyGuestLocalReviewHistoryImportIfNeeded(workspaceId: linkedSession.workspaceId)
+        return try await runner.runLinkedHotSync(linkedSession: linkedSession)
     }
 }

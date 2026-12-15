@@ -162,10 +162,7 @@ extension LocalDatabase {
             """,
             values: values
         )
-        try self.core.execute(
-            sql: "DELETE FROM review_mode_sync_state WHERE workspace_id = ? AND owner_id = ?",
-            values: source.bindings
-        )
+        try self.workspaceSyncStateStore.deleteReviewModeSyncState(scope: source)
     }
 }
 
@@ -479,6 +476,6 @@ struct ReviewModeStore {
         try self.core.requireReviewModeTransaction()
         try self.core.execute(sql: "DELETE FROM review_deferrals WHERE workspace_id = ? AND owner_id = ?", values: self.scope.bindings)
         try self.core.execute(sql: "DELETE FROM practice_answers WHERE workspace_id = ? AND owner_id = ?", values: self.scope.bindings)
-        try self.core.execute(sql: "DELETE FROM review_mode_sync_state WHERE workspace_id = ? AND owner_id = ?", values: self.scope.bindings)
+        try WorkspaceSyncStateStore(core: self.core).deleteReviewModeSyncState(scope: self.scope)
     }
 }

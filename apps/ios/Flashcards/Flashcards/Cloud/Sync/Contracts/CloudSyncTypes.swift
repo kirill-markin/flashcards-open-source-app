@@ -166,6 +166,7 @@ struct CloudSyncResult: Hashable, Sendable {
     var guestFirstCardAdditionAdoptionFailure: GuestFirstCardAdditionAdoptionError? = nil
     var deferredGuestContentFailure: GuestFirstCardAdditionAdoptionError? = nil
     var reviewModeSyncIssue: String? = nil
+    var pendingHistory: ReviewHistoryPull? = nil
 
     static let noChanges = CloudSyncResult(
         appliedPullChangeCount: 0,
@@ -231,7 +232,8 @@ struct CloudSyncResult: Hashable, Sendable {
             guestFirstCardAdditionAdoptionFailure: other.guestFirstCardAdditionAdoptionFailure
                 ?? self.guestFirstCardAdditionAdoptionFailure,
             deferredGuestContentFailure: other.deferredGuestContentFailure ?? self.deferredGuestContentFailure,
-            reviewModeSyncIssue: self.reviewModeSyncIssue ?? other.reviewModeSyncIssue
+            reviewModeSyncIssue: self.reviewModeSyncIssue ?? other.reviewModeSyncIssue,
+            pendingHistory: other.pendingHistory ?? self.pendingHistory
         )
     }
 }

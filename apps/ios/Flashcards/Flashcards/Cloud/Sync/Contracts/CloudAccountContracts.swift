@@ -100,7 +100,12 @@ struct UpdateAccountPreferencesResponse: Decodable {
     let preferences: AccountPreferences
 }
 
-struct CloudAccountIdentity: Hashable, Sendable {
+struct CloudAccountIdentity: Decodable, Hashable, Sendable {
+    private enum CodingKeys: String, CodingKey {
+        case originalUserId = "userId"
+        case canonicalAccountId, linkedAccountIds
+    }
+
     let originalUserId: String
     let canonicalAccountId: String?
     let linkedAccountIds: [String]?

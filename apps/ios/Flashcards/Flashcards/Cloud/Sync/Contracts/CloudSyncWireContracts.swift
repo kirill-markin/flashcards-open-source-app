@@ -155,6 +155,7 @@ struct ReviewHistoryPullRequest: Encodable {
     let isAutomation: Bool
     let isTestDistribution: Bool
     let afterReviewSequenceId: Int64
+    let afterPracticeSequenceId: Int64?
     let limit: Int
 }
 
@@ -854,6 +855,46 @@ struct RemoteReviewHistoryPullResponseEnvelope: Decodable {
     let reviewEvents: [RemoteReviewEventEnvelope]
     let nextReviewSequenceId: Int64
     let hasMore: Bool
+    let practice: RemotePracticeHistoryPage?
+
+    private enum CodingKeys: String, CodingKey {
+        case reviewEvents, nextReviewSequenceId, hasMore
+        case practiceAnswers, nextPracticeSequenceId, practiceHasMore
+    }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        self.reviewEvents = try fields.decode([RemoteReviewEventEnvelope].self, forKey: .reviewEvents)
+        self.nextReviewSequenceId = try fields.decode(Int64.self, forKey: .nextReviewSequenceId)
+        self.hasMore = try fields.decode(Bool.self, forKey: .hasMore)
+        // A legacy host omits the entire stream. A partial response cannot establish a checkpoint.
+        if fields.contains(.practiceAnswers) || fields.contains(.nextPracticeSequenceId) || fields.contains(.practiceHasMore) {
+            self.practice = try RemotePracticeHistoryPage(from: decoder)
+        } else {
+            self.practice = nil
+        }
+    }
+}
+
+struct RemotePracticeHistoryPage: Decodable {
+    let practiceAnswers: [RemotePracticeAnswerEnvelope]
+    let nextPracticeSequenceId: Int64
+    let practiceHasMore: Bool
+}
+
+struct RemotePracticeAnswerEnvelope: Decodable {
+    let attemptId: UUID
+    let workspaceId: String
+    let cardId: UUID
+    let sessionId: UUID
+    let rating: ReviewRating
+    let answeredAtClient: String
+    let timeZone: String
+    let localDate: String
+    let delaySeconds: Int
+    let shownEarly: Bool
+    let answeredAtServer: String
+    let practiceSequenceId: Int64
 }
 
 /// Decodes `/sync/review-history/import` responses shaped by `apps/backend/src/sync/contracts/types.ts`.

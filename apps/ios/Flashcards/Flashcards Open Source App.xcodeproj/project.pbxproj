@@ -183,6 +183,7 @@
 				"Database/LocalDatabase/LocalDatabase+Review.swift",
 				"Database/LocalDatabase/LocalDatabase+ReviewModes.swift",
 				Database/LocalDatabase/LocalDatabase.swift,
+				"Database/LocalDatabase/Sync/LocalDatabase+PracticeHistory.swift",
 				"Database/LocalDatabase/Sync/LocalDatabase+Sync.swift",
 				"Database/LocalDatabase/Sync/LocalDatabase+WorkspaceLinking.swift",
 				Database/MediaAssetStore/MediaAssetStore.swift,

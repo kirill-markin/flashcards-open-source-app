@@ -482,11 +482,10 @@ extension FlashcardsStore {
         }
         do {
             let database = try requireLocalDatabase(database: self.database)
-            _ = try database.updateWorkspaceName(
+            self.workspace = try database.updateWorkspaceName(
                 workspaceId: linkedWorkspace.workspaceId,
                 name: linkedWorkspace.name
             )
-            try self.reload()
         } catch {
             FlashcardsObservability.captureSilentFailure(
                 error: error,
@@ -977,13 +976,13 @@ extension FlashcardsStore {
                 trigger: trigger
             )
             self.userDefaults.removeObject(forKey: pendingCloudServerBootstrapUserDefaultsKey)
+            guard syncResult.deferredGuestContentFailure == nil else { return }
             logCloudFlowPhase(
                 phase: .linkedSync,
                 outcome: "success",
                 workspaceId: linkedSession.workspaceId,
                 installationId: self.cloudSettings?.installationId
             )
-            try self.reload()
         } catch {
             if isRequestCancellationError(error: error) {
                 self.syncStatus = .idle

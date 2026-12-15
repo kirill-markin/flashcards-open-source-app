@@ -116,20 +116,18 @@ extension LocalDatabase {
     // Consume a verified membership change at the next serialized hot sync. A /me
     // response during pagination must not let the old snapshot mark the new owner hydrated.
     func reconcileDeferralOwnerIfNeeded(session: CloudLinkedSession, installationId: String) throws {
-        guard !session.authorization.isGuest else { return }
+        guard !session.authorization.isGuest,
+              let scope = try self.reviewModeSyncScope(session: session, installationId: installationId) else { return }
+        try self.workspaceSyncStateStore.beginDeferralSync(scope: scope)
         let key = try self.deferralOwnerKey(
             installationId: installationId, localUserId: session.userId,
             apiBaseUrl: session.apiBaseUrl, mode: session.configurationMode
         )
         let appliedKey = key + ".applied"
         guard let signature = UserDefaults.standard.data(forKey: key),
-              signature != UserDefaults.standard.data(forKey: appliedKey),
-              let scope = try self.reviewModeSyncScope(session: session, installationId: installationId) else { return }
+              signature != UserDefaults.standard.data(forKey: appliedKey) else { return }
         try self.withHotSyncTransaction(session: session, installationId: installationId, scope: scope) { _ in
-            _ = try self.core.execute(
-                sql: "UPDATE review_mode_sync_state SET review_deferrals_snapshot_change_id = NULL WHERE owner_id = ?",
-                values: [.text(scope.ownerId)]
-            )
+            try self.workspaceSyncStateStore.invalidateDeferralSnapshotsForOwner(scope: scope)
         }
         UserDefaults.standard.set(signature, forKey: appliedKey)
     }

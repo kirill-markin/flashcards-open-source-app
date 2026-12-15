@@ -395,6 +395,18 @@ extension FlashcardsStore {
         detectedAt: Date,
         syncGeneration: UUID
     ) async throws -> Bool {
+        try await self.enterLinkedWorkspaceUnavailableRecoveryIfNeeded(
+            error: error, linkedSession: linkedSession, detectedAt: detectedAt,
+            validateContext: { try self.cloudRuntime.checkSyncGeneration(syncGeneration) }
+        )
+    }
+
+    func enterLinkedWorkspaceUnavailableRecoveryIfNeeded(
+        error: Error,
+        linkedSession: CloudLinkedSession,
+        detectedAt: Date,
+        validateContext: () throws -> Void
+    ) async throws -> Bool {
         guard isLinkedWorkspaceUnavailableCloudSyncResponse(
             error: error,
             linkedSession: linkedSession,
@@ -403,8 +415,9 @@ extension FlashcardsStore {
             return false
         }
 
+        try validateContext()
         await self.cloudRuntime.waitForActiveCloudSyncToSettle()
-        try self.cloudRuntime.checkSyncGeneration(syncGeneration)
+        try validateContext()
 
         if let recoveryState = self.cloudCredentialRecoveryState {
             guard recoveryState.reason == .linkedWorkspaceUnavailable else {

@@ -9,6 +9,12 @@ func syncAppliedRemoteChanges(result: CloudSyncResult) -> Bool {
     result.changedEntityTypes.isEmpty == false
 }
 
+private extension CloudSyncResult {
+    var syncFailureMessage: String? {
+        self.deferredGuestContentFailure.map { Flashcards.errorMessage(error: $0) } ?? self.reviewModeSyncIssue
+    }
+}
+
 // A retained card can be outside the SQL window. Check just this prepared set
 // before the ordinary reconciliation has a chance to keep it from the card cache.
 private func loadHeldPreparedCardIds(
@@ -42,7 +48,8 @@ extension FlashcardsStore {
     /// Called right after the sync returns, before anything that can throw, so a caller that fails or never
     /// applies the result still leaves the next applied sync to rebuild.
     func markUnrebuiltSyncWritesIfNeeded(syncResult: CloudSyncResult) {
-        if !syncResult.changedEntityTypes.isSubset(of: [.reviewDeferral]) {
+        if syncResult.pendingHistory?.publication == nil,
+           !syncResult.changedEntityTypes.isSubset(of: [.reviewDeferral]) {
             self.hasUnrebuiltSyncWrites = true
         }
     }
@@ -89,30 +96,165 @@ extension FlashcardsStore {
         validateContext: () throws -> Void
     ) async throws {
         try validateContext()
+        if let history = syncResult.pendingHistory {
+            guard let generation = history.syncGeneration else { throw CancellationError() }
+            let publication: Task<Void, Error>
+            if let existing = history.publication {
+                publication = existing
+            } else {
+                publication = Task { @MainActor in
+                    try await self.publishSyncResult(
+                        syncResult: syncResult, now: now, trigger: trigger, syncGeneration: generation,
+                        validateContext: { try self.validateHistoryContext(history, generation: generation) }
+                    )
+                    self.scheduleReviewHistory(history, generation: generation, trigger: trigger)
+                }
+                history.publication = publication
+            }
+            try await publication.value
+            try validateContext()
+            try self.validateHistoryContext(history, generation: generation)
+            if trigger.allowsVisibleChangeBanner, let changes = history.libraryChanges {
+                history.libraryChanges = nil
+                self.enqueueBackgroundSyncVisibleChangeBannerIfNeeded(bootstrapRefreshOutcome: changes)
+            }
+        } else {
+            try await self.publishSyncResult(
+                syncResult: syncResult, now: now, trigger: trigger, syncGeneration: syncGeneration,
+                validateContext: validateContext
+            )
+        }
+        if trigger.surfacesGlobalErrorMessage, let message = syncResult.syncFailureMessage {
+            self.globalErrorMessage = message
+        }
+    }
+
+    private func publishSyncResult(
+        syncResult: CloudSyncResult,
+        now: Date,
+        trigger: CloudSyncTrigger,
+        syncGeneration: UUID?,
+        validateContext: () throws -> Void
+    ) async throws {
+        try validateContext()
         try await self.refreshAfterCommittedSyncWrites(
-            syncResult: syncResult,
-            now: now,
-            allowsVisibleChangeBanner: trigger.allowsVisibleChangeBanner,
-            validateContext: validateContext
+            syncResult: syncResult, now: now,
+            allowsVisibleChangeBanner: trigger.allowsVisibleChangeBanner, validateContext: validateContext
         )
         try validateContext()
         await self.handleProgressSyncCompletion(now: now, syncResult: syncResult, syncGeneration: syncGeneration)
         try validateContext()
-        if let error = syncResult.deferredGuestContentFailure {
-            self.syncStatus = .failed(message: Flashcards.errorMessage(error: error))
-            if trigger.surfacesGlobalErrorMessage {
-                self.globalErrorMessage = Flashcards.errorMessage(error: error)
-            }
-            return
-        }
-        if let message = syncResult.reviewModeSyncIssue {
+        if let message = syncResult.syncFailureMessage {
             self.syncStatus = .failed(message: message)
-            if trigger.surfacesGlobalErrorMessage { self.globalErrorMessage = message }
             return
         }
         self.lastSuccessfulCloudSyncAt = nowIsoTimestamp()
         self.syncStatus = .idle
         self.globalErrorMessage = ""
+    }
+
+    private func validateHistoryContext(_ history: ReviewHistoryPull, generation: UUID) throws {
+        try self.cloudRuntime.checkSyncGeneration(generation)
+        try self.cloudRuntime.checkCurrentLinkedSyncSession(linkedSession: history.linkedSession)
+        try self.cloudRuntime.throwIfWorkspaceDeletionBlocksSync(linkedSession: history.linkedSession)
+        guard self.workspace?.workspaceId == history.scope.workspaceId,
+              self.cloudSettings?.installationId == history.scope.installationId else {
+            throw CancellationError()
+        }
+    }
+
+    private func scheduleReviewHistory(_ history: ReviewHistoryPull, generation: UUID, trigger: CloudSyncTrigger) {
+        self.cloudRuntime.scheduleReviewHistory { [weak self] in
+            guard let self else { return }
+            do {
+                try self.validateHistoryContext(history, generation: generation)
+                // A first link may still be clearing the previous credential recovery gate.
+                _ = try await self.cloudRuntime.waitForActiveCloudCompletionIfNeeded()
+                try self.validateHistoryContext(history, generation: generation)
+                if history.linkedSession.authorization.isGuest {
+                    try self.throwIfCustomGuestWorkspacePausedDuringSync(linkedSession: history.linkedSession)
+                    try await self.pullReviewHistory(history, session: history.linkedSession, generation: generation)
+                } else {
+                    // Retry a 401 once, without signing out for a rejected background request.
+                    try await self.withStoredAuthenticatedCredentials(
+                        validateContext: { try self.validateHistoryContext(history, generation: generation) }
+                    ) { credentials, configuration in
+                        guard let session = self.cloudRuntime.activeCloudSession(),
+                              session.authorization == .bearer(credentials.idToken),
+                              session.configurationMode == configuration.mode,
+                              session.apiBaseUrl == configuration.apiBaseUrl else {
+                            throw CancellationError()
+                        }
+                        try await self.pullReviewHistory(history, session: session, generation: generation)
+                    }
+                }
+            } catch {
+                guard !Task.isCancelled, !isRequestCancellationError(error: error),
+                      self.cloudRuntime.isCurrentSyncGeneration(generation),
+                      let session = self.cloudRuntime.activeCloudSession(),
+                      cloudLinkedSessionsMatchStableContext(session, history.linkedSession) else { return }
+                logCloudFlowPhase(
+                    phase: .initialPull, outcome: "failure", workspaceId: history.scope.workspaceId,
+                    installationId: history.scope.installationId, errorMessage: error.localizedDescription
+                )
+                self.captureCloudSyncFailureIfNeeded(
+                    error: error, linkedSession: session, fallbackCloudState: self.cloudSettings?.cloudState,
+                    trigger: trigger, action: "pull_review_history"
+                )
+                if self.syncStatus == .idle, !self.cloudRuntime.hasQueuedReviewHistory {
+                    self.syncStatus = self.transitionSyncStatusForCloudFailure(error: error)
+                }
+            }
+        }
+    }
+
+    private func pullReviewHistory(
+        _ history: ReviewHistoryPull,
+        session: CloudLinkedSession,
+        generation: UUID
+    ) async throws {
+        let credentialRevision = self.dependencies.credentialStore.revision
+        do {
+            try await history.pull(using: session) { changes in
+                try self.validateHistoryContext(history, generation: generation)
+                // History only inserts events. The hot publisher owns cards, Review and its refresh token.
+                let now = Date()
+                self.reconcileReviewReminderAttentionAfterReviewLogs(now: now)
+                self.reconcileStrictReminders(trigger: .reviewHistoryImported, now: now)
+                self.reconcileReviewNotifications(trigger: .filterChanged, now: now)
+                await self.handleProgressSyncCompletion(now: now, syncResult: changes, syncGeneration: generation)
+                try self.validateHistoryContext(history, generation: generation)
+            }
+        } catch {
+            try self.validateHistoryContext(history, generation: generation)
+            if session.authorization.isGuest {
+                if try self.enterCustomGuestWorkspacePauseIfNeeded(error: error, linkedSession: session, detectedAt: Date()) {
+                    return
+                }
+                throw error
+            }
+            let checkOwner = {
+                try self.validateHistoryContext(history, generation: generation)
+                guard self.cloudRuntime.activeCloudSession()?.authorization == session.authorization,
+                      self.dependencies.credentialStore.revision == credentialRevision,
+                      let settings = self.cloudSettings, settings.cloudState == .linked,
+                      settings.linkedUserId == session.userId,
+                      (settings.activeWorkspaceId ?? settings.linkedWorkspaceId) == session.workspaceId,
+                      let database = self.database else { throw CancellationError() }
+                try history.checkRecoveryOwner(database: database, session: session)
+            }
+            if self.isCloudAccountDeletedError(error) {
+                try checkOwner()
+                self.handleRemoteAccountDeletedCleanup()
+                return
+            }
+            if try await self.enterLinkedWorkspaceUnavailableRecoveryIfNeeded(
+                error: error, linkedSession: session, detectedAt: Date(), validateContext: checkOwner
+            ) {
+                return
+            }
+            throw error
+        }
     }
 
     private func refreshAfterCommittedSyncWrites(
@@ -310,7 +452,9 @@ extension FlashcardsStore {
             try validateContext()
         }
         self.reconcileStrictReminders(trigger: .reviewHistoryImported, now: now)
-        if allowsVisibleChangeBanner {
+        if let history = syncResult.pendingHistory {
+            history.libraryChanges = bootstrapRefreshOutcome
+        } else if allowsVisibleChangeBanner {
             self.enqueueBackgroundSyncVisibleChangeBannerIfNeeded(
                 bootstrapRefreshOutcome: bootstrapRefreshOutcome
             )

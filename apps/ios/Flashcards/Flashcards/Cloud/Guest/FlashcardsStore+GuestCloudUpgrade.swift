@@ -864,13 +864,13 @@ extension FlashcardsStore {
                 trigger: trigger
             )
             self.userDefaults.removeObject(forKey: pendingCloudServerBootstrapUserDefaultsKey)
+            guard syncResult.deferredGuestContentFailure == nil else { return }
             logCloudFlowPhase(
                 phase: .linkedSync,
                 outcome: "success",
                 workspaceId: linkedSession.workspaceId,
                 installationId: self.cloudSettings?.installationId
             )
-            try self.reload()
         } catch {
             if isRequestCancellationError(error: error) {
                 self.syncStatus = .idle

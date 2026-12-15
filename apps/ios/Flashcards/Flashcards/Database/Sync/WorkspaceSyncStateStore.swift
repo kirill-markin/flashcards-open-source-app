@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 private struct SyncStateRow {
     let lastAppliedHotChangeId: Int64
@@ -10,31 +11,109 @@ private struct SyncStateRow {
 }
 
 struct ReviewModeSyncState: Equatable, Sendable {
+    let practiceOwnerId: String
     let lastAppliedPracticeSequenceId: Int64
     let hasHydratedPracticeHistory: Bool
     // An empty snapshot can finish at change zero. Only nil still needs a snapshot.
     let reviewDeferralsSnapshotChangeId: Int64?
 }
 
+private extension ReviewModeScope {
+    static let syncStateOwnerSQL = "(owner_id = ? OR instr(owner_id, ?) = 1)"
+
+    var syncStateOwnerBindings: [SQLiteValue] {
+        [.text(self.ownerId), .text(self.practiceOwnerPrefix)]
+    }
+
+    // The local alias owns the attempts. Its checkpoint also names the remote stream after an account union.
+    var practiceOwnerPrefix: String {
+        "practice:\(self.ownerId.utf8.count):\(self.ownerId):"
+    }
+
+    func syncStateOwnerId(practiceOwnerId: String) -> String {
+        practiceOwnerId == self.ownerId ? self.ownerId : self.practiceOwnerPrefix + practiceOwnerId
+    }
+}
+
 struct WorkspaceSyncStateStore {
     let core: DatabaseCore
+    private let deferralSyncOwner = OSAllocatedUnfairLock<(scope: ReviewModeScope, ownerId: String)?>(initialState: nil)
 
     func loadReviewModeSyncState(scope: ReviewModeScope) throws -> ReviewModeSyncState {
         let rows = try self.core.query(
             sql: """
-            SELECT last_applied_practice_sequence_id, has_hydrated_practice_history, review_deferrals_snapshot_change_id
-            FROM review_mode_sync_state WHERE workspace_id = ? AND owner_id = ?
+            SELECT last_applied_practice_sequence_id, has_hydrated_practice_history, review_deferrals_snapshot_change_id, owner_id
+            FROM review_mode_sync_state WHERE workspace_id = ? AND \(ReviewModeScope.syncStateOwnerSQL)
             """,
-            values: scope.bindings
+            values: [.text(scope.workspaceId)] + scope.syncStateOwnerBindings
         ) { statement in
-            ReviewModeSyncState(
+            let key = DatabaseCore.columnText(statement: statement, index: 3)
+            return ReviewModeSyncState(
+                practiceOwnerId: key == scope.ownerId ? key : String(key.dropFirst(scope.practiceOwnerPrefix.count)),
                 lastAppliedPracticeSequenceId: DatabaseCore.columnInt64(statement: statement, index: 0),
                 hasHydratedPracticeHistory: DatabaseCore.columnInt64(statement: statement, index: 1) == 1,
                 reviewDeferralsSnapshotChangeId: DatabaseCore.columnOptionalInt64(statement: statement, index: 2)
             )
         }
+        guard rows.count <= 1 else {
+            throw LocalStoreError.database("Ambiguous Practice history owner for workspace \(scope.workspaceId)")
+        }
         return rows.first ?? ReviewModeSyncState(
-            lastAppliedPracticeSequenceId: 0, hasHydratedPracticeHistory: false, reviewDeferralsSnapshotChangeId: nil
+            practiceOwnerId: scope.ownerId, lastAppliedPracticeSequenceId: 0,
+            hasHydratedPracticeHistory: false, reviewDeferralsSnapshotChangeId: nil
+        )
+    }
+
+    func beginDeferralSync(scope: ReviewModeScope) throws {
+        let ownerId = try self.loadReviewModeSyncState(scope: scope).practiceOwnerId
+        self.deferralSyncOwner.withLock { $0 = (scope, ownerId) }
+    }
+
+    func invalidateDeferralSnapshotsForOwner(scope: ReviewModeScope) throws {
+        try self.core.requireReviewModeTransaction()
+        try self.core.execute(
+            sql: """
+            UPDATE review_mode_sync_state SET review_deferrals_snapshot_change_id = NULL
+            WHERE \(ReviewModeScope.syncStateOwnerSQL)
+            """,
+            values: scope.syncStateOwnerBindings
+        )
+    }
+
+    private func reviewModeBindings(scope: ReviewModeScope, expectedOwnerId: String?) throws -> [SQLiteValue] {
+        let ownerId = try self.loadReviewModeSyncState(scope: scope).practiceOwnerId
+        if let expectedOwnerId, ownerId != expectedOwnerId { throw CancellationError() }
+        return [.text(scope.workspaceId), .text(scope.syncStateOwnerId(practiceOwnerId: ownerId))]
+    }
+
+    func rebindPracticeHistory(scope: ReviewModeScope, previousOwnerId: String, ownerId: String) throws {
+        try self.core.requireReviewModeTransaction()
+        guard try self.loadReviewModeSyncState(scope: scope).practiceOwnerId == previousOwnerId else {
+            throw CancellationError()
+        }
+        let newKey = scope.syncStateOwnerId(practiceOwnerId: ownerId)
+        let updated = try self.core.execute(
+            sql: """
+            UPDATE review_mode_sync_state
+            SET owner_id = ?, last_applied_practice_sequence_id = 0, has_hydrated_practice_history = 0,
+                review_deferrals_snapshot_change_id = NULL
+            WHERE workspace_id = ? AND owner_id = ?
+            """,
+            values: [.text(newKey), .text(scope.workspaceId), .text(scope.syncStateOwnerId(practiceOwnerId: previousOwnerId))]
+        )
+        if updated == 0 {
+            try self.core.execute(
+                sql: "INSERT INTO review_mode_sync_state (workspace_id, owner_id) VALUES (?, ?)",
+                values: [.text(scope.workspaceId), .text(newKey)]
+            )
+        }
+    }
+
+    func deleteReviewModeSyncState(scope: ReviewModeScope) throws {
+        try self.core.requireReviewModeTransaction()
+        try self.core.execute(
+            sql: "DELETE FROM review_mode_sync_state WHERE workspace_id = ? AND owner_id = ?",
+            values: self.reviewModeBindings(scope: scope, expectedOwnerId: nil)
         )
     }
 
@@ -50,7 +129,7 @@ struct WorkspaceSyncStateStore {
                 has_hydrated_practice_history = excluded.has_hydrated_practice_history
             WHERE excluded.last_applied_practice_sequence_id >= review_mode_sync_state.last_applied_practice_sequence_id
             """,
-            values: scope.bindings + [.integer(sequenceId), .integer(hasHydrated ? 1 : 0)]
+            values: self.reviewModeBindings(scope: scope, expectedOwnerId: nil) + [.integer(sequenceId), .integer(hasHydrated ? 1 : 0)]
         )
         guard updatedRows == 1 else {
             throw LocalStoreError.validation("Practice history cannot move back to sequence \(sequenceId) in workspace \(scope.workspaceId)")
@@ -59,6 +138,10 @@ struct WorkspaceSyncStateStore {
 
     func setReviewDeferralsSnapshotChangeId(scope: ReviewModeScope, changeId: Int64?) throws {
         try self.core.requireReviewModeTransaction()
+        // History can rebind on a separate connection while the hot snapshot is in flight.
+        let expectedOwnerId = self.deferralSyncOwner.withLock { sync in
+            changeId != nil && sync?.scope == scope ? sync?.ownerId : nil
+        }
         try self.core.execute(
             sql: """
             INSERT INTO review_mode_sync_state (workspace_id, owner_id, review_deferrals_snapshot_change_id)
@@ -66,7 +149,7 @@ struct WorkspaceSyncStateStore {
             ON CONFLICT(workspace_id, owner_id) DO UPDATE SET
                 review_deferrals_snapshot_change_id = excluded.review_deferrals_snapshot_change_id
             """,
-            values: scope.bindings + [changeId.map(SQLiteValue.integer) ?? .null]
+            values: self.reviewModeBindings(scope: scope, expectedOwnerId: expectedOwnerId) + [changeId.map(SQLiteValue.integer) ?? .null]
         )
     }
 
