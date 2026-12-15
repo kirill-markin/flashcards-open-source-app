@@ -734,12 +734,41 @@ export function AppShell(): ReactElement {
     banner: HTMLDivElement | null,
   ): (() => void) | undefined {
     if (banner === null || reviewModeSyncIssues.length === 0 || isAppErrorDialogOpen) return;
-    function recordDisplay(): void {
-      if (document.visibilityState === "visible") markReviewModeSyncIssuesDisplayed();
+    let displayTimer: number | undefined;
+    const observer = new MutationObserver(updateDisplayTimer);
+
+    function isReadable(): boolean {
+      return document.visibilityState === "visible"
+        && !Array.from(document.querySelectorAll('dialog[open], [aria-modal="true"]'))
+          .some((dialog) => dialog.getClientRects().length > 0);
     }
-    recordDisplay();
-    document.addEventListener("visibilitychange", recordDisplay);
-    return () => document.removeEventListener("visibilitychange", recordDisplay);
+
+    function stopObserving(): void {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", updateDisplayTimer);
+      window.clearTimeout(displayTimer);
+    }
+
+    function updateDisplayTimer(): void {
+      if (!isReadable()) {
+        window.clearTimeout(displayTimer);
+        displayTimer = undefined;
+      } else if (displayTimer === undefined) {
+        displayTimer = window.setTimeout(() => {
+          displayTimer = undefined;
+          if (!isReadable()) return;
+          stopObserving();
+          markReviewModeSyncIssuesDisplayed();
+        }, 4_000);
+      }
+    }
+
+    observer.observe(document.body, {
+      subtree: true, childList: true, attributeFilter: ["open", "aria-modal", "hidden", "style"],
+    });
+    document.addEventListener("visibilitychange", updateDisplayTimer);
+    updateDisplayTimer();
+    return stopObserving;
   }, [isAppErrorDialogOpen, markReviewModeSyncIssuesDisplayed, reviewModeSyncIssues.length]);
 
   const selectInitialWorkspace = useCallback(async function selectInitialWorkspace(workspaceId: string): Promise<void> {
