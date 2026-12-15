@@ -9,6 +9,7 @@ import java.text.BreakIterator
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 private const val reviewWidgetFrontTextMaxLength: Int = 280
 
@@ -35,19 +36,26 @@ data class ReviewWidgetContent(
     val scheduledDueCount: Int = dueCount - newCount
 }
 
+internal data class WidgetUpdate<T>(val content: T, val filterMatchesNone: Boolean)
+
 /** Null while there is no current workspace, which the widget shows as its open-the-app state. */
 fun observeReviewWidgetContent(appGraph: AppGraph): Flow<ReviewWidgetContent?> {
+    return observeReviewWidgetUpdates(appGraph).map { it.content }.distinctUntilChanged()
+}
+
+internal fun observeReviewWidgetUpdates(appGraph: AppGraph): Flow<WidgetUpdate<ReviewWidgetContent?>> {
     return combine(
         appGraph.reviewRepository.observeReviewQueueHead(),
         appGraph.progressRepository.observeSummarySnapshot()
     ) { queueHead, summarySnapshot ->
-        queueHead?.let { head ->
+        val content = queueHead?.let { head ->
             makeReviewWidgetContent(
                 queueHead = head,
                 streakDays = summarySnapshot?.renderedSummary?.currentStreakDays,
                 insights = summarySnapshot?.renderedSummary?.insights
             )
         }
+        WidgetUpdate(content = content, filterMatchesNone = queueHead?.filterMatchesNone == true)
     }.distinctUntilChanged()
 }
 

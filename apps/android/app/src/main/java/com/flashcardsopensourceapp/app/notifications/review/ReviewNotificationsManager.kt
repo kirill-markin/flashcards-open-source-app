@@ -84,6 +84,12 @@ const val reviewNotificationWorkspaceIdDataKey: String = "workspaceId"
 const val reviewNotificationWorkTag: String = "review-notification"
 private const val reviewNotificationsManagerLogTag: String = "ReviewNotificationsManager"
 
+private sealed interface ReviewSourceRefresh {
+    data class Ready(val frontText: String) : ReviewSourceRefresh
+    data object Stale : ReviewSourceRefresh
+    data object Suppressed : ReviewSourceRefresh
+}
+
 private data class ReviewNotificationsReconcileCommand(
     val trigger: ReviewNotificationsReconcileTrigger,
     val nowMillis: Long,
@@ -198,6 +204,7 @@ class ReviewNotificationsManager(
     internal suspend fun reconcileIfReviewSourceChanged(
         workspaceId: String?,
         cardId: String?,
+        filterMatchesNone: Boolean,
         reviewRepository: ReviewRepository
     ) {
         if (workspaceId == null || !reviewNotificationsStore.loadSettings().isEnabled ||
@@ -207,7 +214,10 @@ class ReviewNotificationsManager(
             notificationDeliveryGate.runExclusive {
                 val scheduled = reviewNotificationsStore.loadScheduledPayloads()
                 val now = System.currentTimeMillis()
-                val changed = scheduled.filter { it.workspaceId == workspaceId && it.cardId != cardId }
+                // A filtered fallback can lose its last matching tag while both card IDs stay null.
+                val changed = scheduled.filter {
+                    it.workspaceId == workspaceId && (it.cardId != cardId || filterMatchesNone)
+                }
                 if (scheduled.isEmpty() || changed.any { it.scheduledAtMillis > now }) {
                     reconcileCurrentWorkspaceReviewNotifications(
                         trigger = ReviewNotificationsReconcileTrigger.REVIEW_QUEUE_CHANGED,
@@ -256,13 +266,25 @@ class ReviewNotificationsManager(
         workspaceId: String,
         matches: (ScheduledReviewNotificationPayload) -> Boolean
     ): String? {
-        if (preferencesStore.currentCloudSettings().activeWorkspaceId != workspaceId) return null
+        val source = refreshScheduledReviewSource(workspaceId, matches)
+        return (source as? ReviewSourceRefresh.Ready)?.frontText
+    }
+
+    private suspend fun refreshScheduledReviewSource(
+        workspaceId: String,
+        matches: (ScheduledReviewNotificationPayload) -> Boolean
+    ): ReviewSourceRefresh {
+        if (preferencesStore.currentCloudSettings().activeWorkspaceId != workspaceId) return ReviewSourceRefresh.Stale
         val scheduled = reviewNotificationsStore.loadScheduledPayloads()
-        if (scheduled.none { it.workspaceId == workspaceId && matches(it) }) return null
-        val plan = loadReviewNotificationFilterPlan(
+        if (scheduled.none { it.workspaceId == workspaceId && matches(it) }) return ReviewSourceRefresh.Stale
+        val filterPlan = loadReviewNotificationFilterPlan(
             workspaceId = workspaceId,
             selectedReviewFilter = reviewPreferencesStore.loadSelectedReviewFilter(workspaceId)
-        ) as? ReviewNotificationFilterPlan.Schedule ?: return null
+        )
+        val plan = when (filterPlan) {
+            is ReviewNotificationFilterPlan.Schedule -> filterPlan
+            ReviewNotificationFilterPlan.SuppressScheduledPayloads -> return ReviewSourceRefresh.Suppressed
+        }
         val card = loadCurrentReviewNotificationCard(workspaceId, plan.queryReviewFilter, System.currentTimeMillis())
         val text = card?.frontText ?: reviewTextProvider(context = context).notificationFallbackFrontText
         val filter = makePersistedReviewFilter(plan.payloadReviewFilter)
@@ -272,7 +294,7 @@ class ReviewNotificationsManager(
             } else payload
         }
         if (updated != scheduled) reviewNotificationsStore.saveScheduledPayloads(updated)
-        return text
+        return ReviewSourceRefresh.Ready(text)
     }
 
     fun reconcileCurrentWorkspaceReviewNotifications(
@@ -392,9 +414,12 @@ class ReviewNotificationsManager(
             !shouldClearDeliveredReviewNotifications && storedScheduledCountBefore > 0 &&
             permissionAllowed && reviewNotificationsStore.loadSettings().isEnabled
         ) {
-            notificationDeliveryGate.runExclusive {
+            val source = notificationDeliveryGate.runExclusive {
                 val now = System.currentTimeMillis()
-                refreshReviewSource(workspaceId) { it.scheduledAtMillis > now }
+                refreshScheduledReviewSource(workspaceId) { it.scheduledAtMillis > now }
+            }
+            if (source == ReviewSourceRefresh.Suppressed && currentWorkspaceIdProvider() == workspaceId) {
+                clearReviewScheduling()
             }
             return
         }
