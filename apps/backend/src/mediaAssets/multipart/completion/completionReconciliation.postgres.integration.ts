@@ -10,22 +10,24 @@ import {
 } from "../../../testSupport/postgresIntegration";
 import { HttpError } from "../../../shared/errors";
 import {
-  applyMultipartCompletionReconciliation,
   claimMultipartCompletionFailureReports,
-  claimMultipartCompletionReconciliations,
   deliverMultipartCompletionFailureReport,
-  failMultipartCompletionReconciliation,
   finishMultipartCompletionFailureReport,
   MultipartCompletionFailureReportLeaseLostError,
-  MultipartCompletionReconciliationLeaseLostError,
-  readMultipartCompletionReconciliationOutcome,
   processClaimedMultipartCompletionReconciliationWithDependencies,
   runMultipartCompletionReconciliationBatchWithDependencies,
+  type ClaimedMultipartCompletionFailureReport,
+} from "./completionReconciliation";
+import {
+  applyMultipartCompletionReconciliation,
+  claimMultipartCompletionReconciliations,
+  failMultipartCompletionReconciliation,
+  MultipartCompletionReconciliationLeaseLostError,
+  readMultipartCompletionReconciliationOutcome,
   renewMultipartCompletionReconciliationLease,
   rescheduleMultipartCompletionReconciliation,
-  type ClaimedMultipartCompletionFailureReport,
   type ClaimedMultipartCompletionReconciliation,
-} from "./completionReconciliation";
+} from "./completionReconciliationRepository";
 import { isValidMediaAssetLastOperationId } from "../../lastOperationId";
 import {
   beginMediaAssetUploadSessionCompletionAttemptWithOwner,

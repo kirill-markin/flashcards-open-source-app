@@ -22,16 +22,18 @@ import {
   type MultipartCompletionFailureReportProcessorDependencies,
 } from "./completionFailureReports";
 import {
-  MultipartCompletionReconciliationAccessRevokedError,
   MultipartCompletionReconciliationBatchError,
-  MultipartCompletionReconciliationLeaseLostError,
   processClaimedMultipartCompletionReconciliationWithDependencies,
   runMultipartCompletionReconciliationBatchWithDependencies,
-  type ClaimedMultipartCompletionReconciliation,
   type MultipartCompletionReconciliationBatchInput,
   type MultipartCompletionReconciliationProcessorDependencies,
-  type MultipartCompletionReconciliationSafeError,
 } from "./completionReconciliation";
+import {
+  MultipartCompletionReconciliationAccessRevokedError,
+  MultipartCompletionReconciliationLeaseLostError,
+  type ClaimedMultipartCompletionReconciliation,
+  type MultipartCompletionReconciliationSafeError,
+} from "./completionReconciliationRepository";
 
 const workspaceId = "35274129-ef97-d366-954c-955b4bb0fbf0";
 const sessionId = "22222222-2222-4222-8222-222222222222";
