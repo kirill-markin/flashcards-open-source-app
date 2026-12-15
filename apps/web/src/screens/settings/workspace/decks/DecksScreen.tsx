@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 import { Link } from "react-router";
 import { useAppData } from "../../../../appData";
 import { delayUntilNextDueMillis } from "../../../../appData/review/localReviewSchedule";
+import { subscribeToReviewDeferralChanges } from "../../../../appData/sync/engine/otherTabWorkspaceChanges";
 import {
   markIndexedDbOpenRecoveryFailureAndCheckActive,
   useAppErrorDialog,
@@ -80,21 +81,33 @@ export function DecksScreen(): ReactElement {
   };
 
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
-  const ownerKey = reviewScreenOwnerKey(activeWorkspaceId, cloudSettings, session?.userId ?? null);
+  const userId = session?.userId ?? null;
+  const ownerKey = reviewScreenOwnerKey(activeWorkspaceId, cloudSettings, userId);
   const decksSnapshot = loadedDecks?.workspaceId === activeWorkspaceId && loadedDecks.ownerKey === ownerKey
     ? loadedDecks
     : null;
 
   useEffect(() => {
-    let generation = 0;
+    let cancelled = false;
+    let reading = false;
+    let refreshPending = false;
     let timer: number | null = null;
 
     async function loadScreenData(): Promise<void> {
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
       if (ownerKey === undefined || document.visibilityState !== "visible" || indexedDbOpenRecoveryState.hasFailed()) {
         return;
       }
+      if (reading) {
+        refreshPending = true;
+        return;
+      }
 
-      const request = ++generation;
+      reading = true;
+      refreshPending = false;
       setErrorMessage("");
 
       try {
@@ -104,7 +117,7 @@ export function DecksScreen(): ReactElement {
 
         const nextDecksSnapshot = await loadDecksListSnapshot(activeWorkspaceId);
         indexedDbOpenRecoveryState.throwIfFailed();
-        if (request !== generation || nextDecksSnapshot.ownerKey !== ownerKey) {
+        if (cancelled || refreshPending || nextDecksSnapshot.ownerKey !== ownerKey) {
           return;
         }
 
@@ -116,7 +129,7 @@ export function DecksScreen(): ReactElement {
         if (markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error)) {
           return;
         }
-        if (request !== generation) {
+        if (cancelled || refreshPending) {
           return;
         }
 
@@ -138,26 +151,29 @@ export function DecksScreen(): ReactElement {
         }
         setErrorMessage(error instanceof Error ? error.message : String(error));
       } finally {
-        if (request === generation && indexedDbOpenRecoveryState.hasFailed() === false) {
-          setIsLoading(false);
+        reading = false;
+        if (!cancelled && indexedDbOpenRecoveryState.hasFailed() === false) {
+          if (refreshPending) void loadScreenData();
+          else setIsLoading(false);
         }
       }
     }
 
-    function handleVisibilityChange(): void {
-      if (timer !== null) window.clearTimeout(timer);
-      if (document.visibilityState === "visible") void loadScreenData();
-    }
-
+    const unsubscribe = activeWorkspaceId === null || userId === null || ownerKey == null
+      ? undefined
+      : subscribeToReviewDeferralChanges(userId, activeWorkspaceId, (cardIds) => {
+        if (cardIds.length > 0) void loadScreenData();
+      });
     setIsLoading(true);
     void loadScreenData();
-    document.addEventListener("visibilitychange", handleVisibilityChange);
+    document.addEventListener("visibilitychange", loadScreenData);
     return () => {
-      generation += 1;
+      cancelled = true;
+      unsubscribe?.();
       if (timer !== null) window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      document.removeEventListener("visibilitychange", loadScreenData);
     };
-  }, [activeWorkspaceId, ownerKey, indexedDbOpenRecoveryState, localReadVersion, reviewScheduleVersion]);
+  }, [activeWorkspaceId, userId, ownerKey, indexedDbOpenRecoveryState, localReadVersion, reviewScheduleVersion]);
 
   async function handleRefreshLocalData(): Promise<void> {
     if (indexedDbOpenRecoveryState.hasFailed()) {
