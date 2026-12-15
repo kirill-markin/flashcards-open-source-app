@@ -3,6 +3,7 @@ import { markIndexedDbOpenRecoveryFailureAndCheckActive, type IndexedDbOpenRecov
 import { buildProgressDateContext } from "../../../progress/progressDates";
 import type { ProgressPracticeHistoryWatermark } from "../../../types";
 import type { AppDataContextValue } from "../../context/types";
+import { progressDeferredRefreshDelayMs } from "../../progress/invalidation/deferredProgressRefresh";
 import {
   discoverPracticeHistory,
   privateProgressKey,
@@ -48,7 +49,7 @@ export function usePracticeHistoryBackfill(data: HistorySession): RefObject<Hist
     );
     const pending = new Map<string, number>();
     let running = false;
-    let needsDiscovery = true;
+    let lastDiscoveryAt: number | null = null;
 
     const reportFailure = (error: unknown): void => {
       if (signal.aborted || markIndexedDbOpenRecoveryFailureAndCheckActive(recovery, error)
@@ -89,18 +90,18 @@ export function usePracticeHistoryBackfill(data: HistorySession): RefObject<Hist
 
     const refresh = (): void => {
       if (signal.aborted || !navigator.onLine) return;
-      needsDiscovery = false;
+      lastDiscoveryAt = performance.now();
       void discoverPracticeHistory(workspaceIds, { ...current, signal }).then((marks) => {
         if (signal.aborted || !marks) return;
         reconcile(marks);
         pullPending();
       }).catch((error: unknown) => {
-        needsDiscovery = true;
+        lastDiscoveryAt = null;
         reportFailure(error);
       });
     };
     const resume = (): void => {
-      if (needsDiscovery) refresh();
+      if (lastDiscoveryAt === null || performance.now() - lastDiscoveryAt >= progressDeferredRefreshDelayMs) refresh();
       else pullPending();
     };
     const unsubscribe = subscribeToPracticeReports((ownerKey, marks, verifiedSummaryScope) => {
@@ -108,7 +109,7 @@ export function usePracticeHistoryBackfill(data: HistorySession): RefObject<Hist
       if (signal.aborted || current.key !== ownerKey || verifiedSummaryScope === undefined) return;
       const scopeKey = buildProgressSummaryScopeKey(workspaceIds, buildProgressDateContext(new Date()));
       if (privateProgressKey(scopeKey, current) !== verifiedSummaryScope) return;
-      needsDiscovery = false;
+      lastDiscoveryAt = performance.now();
       if (reconcile(marks)) pullPending();
     });
     work.current = { refresh, resume, abort: () => controller.abort() };

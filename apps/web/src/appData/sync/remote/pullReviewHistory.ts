@@ -14,7 +14,7 @@ import { verifiedSyncAccount } from "../../session/cloud/workspaceSessionCloud";
 import { readBrowserGuestVerificationGeneration, requireBrowserGuestVerificationGeneration } from "../../session/guest/browserGuestSession";
 import { requireBrowserGuestSyncReady, runWithBrowserGuestWorkLock } from "../../session/guest/browserGuestStorage";
 import { announceWorkspaceLocalDataChangeToOtherTabs } from "../engine/otherTabWorkspaceChanges";
-import { runWithWorkspaceSyncLock } from "../engine/workspaceMaintenanceLock";
+import { runWithWorkspaceSyncLock, WorkspaceMaintenancePendingError } from "../engine/workspaceMaintenanceLock";
 import { syncIncrementalPageSize } from "./constants";
 import { createEmptyRemoteSyncFlags } from "./syncFlags";
 import type {
@@ -82,7 +82,9 @@ export async function backfillPracticeHistory(
           // Skip the ordinary stream on the wire. Its local cursor belongs to the selected workspace's sync.
           const page = await pullHistoryPage(scope, Number.MAX_SAFE_INTEGER, checkpoint?.lastAppliedPracticeSequenceId ?? 0);
           requireCurrent();
-          if (page.practiceAnswers === undefined) return;
+          if (page.practiceAnswers === undefined) {
+            throw new Error(`History response for ${workspaceId} omitted the Practice stream`);
+          }
           if (!page.practiceHasMore && page.nextPracticeSequenceId < practiceSequenceId) {
             throw new Error(`Practice history for ${workspaceId} ended before the reported sequence ${practiceSequenceId}`);
           }
@@ -95,11 +97,12 @@ export async function backfillPracticeHistory(
       const coordinatedPull = () => guest
         ? runWithBrowserGuestWorkLock(binding.signal, pull)
         : runWithWorkspaceSyncLock(scope, pull);
-      if (typeof navigator.locks?.request === "function") {
-        const key = `flashcards-practice-history:${JSON.stringify([userId, installationId, workspaceId])}`;
-        await navigator.locks.request(key, { signal: binding.signal }, coordinatedPull);
-      } else {
-        await coordinatedPull();
+      const key = `flashcards-practice-history:${JSON.stringify([userId, installationId, workspaceId])}`;
+      const outcome = typeof navigator.locks?.request === "function"
+        ? await navigator.locks.request(key, { signal: binding.signal }, coordinatedPull)
+        : await coordinatedPull();
+      if (outcome === "contended") {
+        throw new WorkspaceMaintenancePendingError(`Workspace maintenance blocked Practice history for ${workspaceId}`);
       }
     }
   } finally {
