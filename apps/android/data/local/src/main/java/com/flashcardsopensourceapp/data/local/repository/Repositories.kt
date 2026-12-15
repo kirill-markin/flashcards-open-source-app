@@ -180,7 +180,9 @@ interface ReviewRepository {
 
     suspend fun loadReviewMediaAssetDownloadUrl(mediaAssetId: String): MediaAssetDownloadUrl
 
-    fun observeReviewTimelineInvalidations(): Flow<Unit>
+    fun observeReviewTimelineInvalidations(): Flow<Unit> = observeReviewTimelineInvalidations(ReviewFilter.AllCards)
+
+    fun observeReviewTimelineInvalidations(selectedFilter: ReviewFilter): Flow<Unit>
 
     suspend fun loadReviewTimelinePage(
         selectedFilter: ReviewFilter,

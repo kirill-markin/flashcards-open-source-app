@@ -698,14 +698,11 @@ class ReviewViewModel(
     suspend fun observePreview() {
         try {
             workspaceInitialized.await()
-            combine(
-                reviewDataRebuild.map { rebuild ->
-                    rebuild.workspaceId to draftState.value.requestedFilter
-                }.distinctUntilChanged(),
-                reviewRepository.observeReviewTimelineInvalidations()
-            ) { _, _ -> Unit }.collect {
-                refreshPreview()
-            }
+            reviewDataRebuild.map { rebuild ->
+                rebuild.workspaceId to draftState.value.requestedFilter
+            }.distinctUntilChanged().flatMapLatest { (_, filter) ->
+                reviewRepository.observeReviewTimelineInvalidations(selectedFilter = filter)
+            }.collect { refreshPreview() }
         } finally {
             previewPageLoadJob?.cancel()
             preparePreview()

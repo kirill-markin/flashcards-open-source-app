@@ -123,7 +123,7 @@ data class ReviewSessionSnapshot(
     val hasMoreCards: Boolean,
     /** Stored workspace tag names, so a requested tag filter can be checked without loading filter options. */
     val reviewTagNames: List<String>,
-    /** The earliest future due time in the filter, for the one next-due refresh timer. */
+    /** Earliest availability in this filter, including deferred new cards. Card due dates stay unchanged. */
     val nextDueAtMillis: Long?,
     val isLoading: Boolean
 )

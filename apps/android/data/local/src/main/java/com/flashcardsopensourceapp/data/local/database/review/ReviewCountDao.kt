@@ -1,6 +1,7 @@
 package com.flashcardsopensourceapp.data.local.database.review
 
 import androidx.room.Dao
+import androidx.room.Embedded
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
@@ -21,8 +22,51 @@ data class ReviewWidgetDueCountRow(
     val nextDueAtMillis: Long?
 )
 
+data class ReviewDeferralCandidate(
+    @Embedded val key: ReviewQueueKey,
+    val deferredUntilMillis: Long,
+    val maintenanceRevision: Long?,
+    val metadataJson: String?,
+    val fsrsLastReviewedAtMillis: Long?
+)
+
+// Keep the sparse deadline range on the outside of the join, even for large workspaces.
+internal const val reviewDeferralCandidatesSql = """
+    SELECT h.cardId, cards.dueAtMillis, cards.createdAtMillis, cards.updatedAtMillis,
+        h.deferredUntilMillis, h.maintenanceRevision, cards.fsrsLastReviewedAtMillis,
+        CASE WHEN h.maintenanceRevision > 0 THEN cards.metadataJson END AS metadataJson
+    FROM review_deferrals AS h
+    CROSS JOIN cards ON cards.cardId = h.cardId AND cards.workspaceId = h.workspaceId
+    WHERE h.ownerKey = :ownerKey AND h.workspaceId = :workspaceId
+        AND h.deletedAtMillis IS NULL AND h.deferredUntilMillis > :nowMillis
+        AND (h.deferredUntilMillis, h.cardId) > (:afterDeadlineMillis, :afterCardId)
+        AND cards.deletedAtMillis IS NULL AND cards.status = 'active'
+        AND cards.fsrsLastReviewedAtMillis IS h.fsrsLastReviewedAtMillis
+    ORDER BY h.deferredUntilMillis, h.cardId
+    LIMIT :limit
+"""
+
+internal const val reviewHeldTagsSql = """
+    SELECT DISTINCT card_tags.cardId
+    FROM card_tags CROSS JOIN tags ON tags.tagId = card_tags.tagId
+    WHERE card_tags.cardId IN (:heldIds) AND tags.workspaceId = :workspaceId AND tags.name IN (:tagNames)
+"""
+
 @Dao
 interface ReviewCountDao {
+    @Query(reviewDeferralCandidatesSql)
+    suspend fun loadReviewDeferralCandidates(
+        ownerKey: String,
+        workspaceId: String,
+        nowMillis: Long,
+        afterDeadlineMillis: Long,
+        afterCardId: String,
+        limit: Int
+    ): List<ReviewDeferralCandidate>
+
+    @Query(reviewHeldTagsSql)
+    suspend fun loadHeldIdsByAnyTags(workspaceId: String, heldIds: List<String>, tagNames: List<String>): List<String>
+
     @Query("SELECT COUNT(*) FROM cards WHERE workspaceId = :workspaceId AND deletedAtMillis IS NULL")
     fun observeLiveCardCount(workspaceId: String): Flow<Int>
 
