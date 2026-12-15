@@ -375,6 +375,27 @@ data class ReviewEventSyncPayload(
     val reviewedTimeZone: String?
 )
 
+data class PracticeHistoryAnswer(
+    val attemptId: String,
+    val workspaceId: String,
+    val cardId: String,
+    val sessionId: String,
+    val rating: Int,
+    val answeredAtMillis: Long,
+    val timeZone: String,
+    val localDate: String,
+    val delaySeconds: Int,
+    val shownEarly: Boolean,
+    val answeredAtServer: String,
+    val practiceSequenceId: Long
+)
+
+data class PracticeHistoryPage(
+    val practiceAnswers: List<PracticeHistoryAnswer>,
+    val nextPracticeSequenceId: Long,
+    val practiceHasMore: Boolean
+)
+
 data class MediaAssetSyncPayload(
     val mediaAssetId: String,
     val workspaceId: String,

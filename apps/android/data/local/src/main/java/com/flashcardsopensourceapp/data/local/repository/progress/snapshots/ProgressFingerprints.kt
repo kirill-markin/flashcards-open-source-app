@@ -4,6 +4,9 @@ import com.flashcardsopensourceapp.data.local.database.entities.OutboxEntryEntit
 import com.flashcardsopensourceapp.data.local.database.entities.ProgressReviewHistoryStateEntity
 import com.flashcardsopensourceapp.data.local.database.entities.ProgressReviewScheduleCardDueEntity
 import com.flashcardsopensourceapp.data.local.database.entities.SyncStateEntity
+import com.flashcardsopensourceapp.data.local.model.progress.ProgressReviewHistoryWatermark
+import com.flashcardsopensourceapp.data.local.model.sync.SyncStatus
+import com.flashcardsopensourceapp.data.local.repository.progress.inputs.ProgressObservedInputs
 import com.flashcardsopensourceapp.data.local.repository.progress.inputs.ProgressPendingReviewFingerprintEntry
 
 internal fun createReviewHistoryFingerprint(
@@ -69,6 +72,93 @@ internal fun isProgressReviewScheduleLocalScopeHydrated(
     val syncStatesByWorkspaceId = syncStates.associateBy(SyncStateEntity::workspaceId)
     return workspaceIds.all { workspaceId ->
         syncStatesByWorkspaceId[workspaceId]?.hasHydratedHotState == true
+    }
+}
+
+internal data class ProgressReviewHistoryVersion(
+    val scopeKey: String,
+    val workspaceId: String,
+    val reviewHistoryFingerprint: String,
+    val reviewSequenceId: Long
+)
+
+private data class ProgressReviewHistoryObservation(
+    val history: ProgressReviewHistoryVersion,
+    val lastSuccessfulSyncAtMillis: Long?,
+    val hasUnacknowledgedChange: Boolean,
+    val acknowledgedSequenceId: Long?
+)
+
+internal class ProgressReviewHistorySyncCheckpoint {
+    private var observation: ProgressReviewHistoryObservation? = null
+
+    // Room publishes the cursor, sync result and cache on separate flows.
+    @Synchronized
+    fun shouldRefresh(
+        scopeKey: String,
+        reviewHistoryFingerprint: String,
+        inputs: ProgressObservedInputs,
+        cachedWatermarks: List<ProgressReviewHistoryWatermark>?,
+        isLocalCacheReady: Boolean
+    ): Boolean {
+        val workspaceId = inputs.cloudSettings.activeWorkspaceId ?: inputs.cloudSettings.linkedWorkspaceId
+        val syncState = inputs.syncStates.firstOrNull { it.workspaceId == workspaceId }
+        if (syncState == null) {
+            observation = null
+            return false
+        }
+        val history = ProgressReviewHistoryVersion(
+            scopeKey = scopeKey,
+            workspaceId = syncState.workspaceId,
+            reviewHistoryFingerprint = reviewHistoryFingerprint,
+            reviewSequenceId = syncState.lastReviewSequenceId
+        )
+        val previous = observation?.takeIf { it.history.scopeKey == scopeKey && it.history.workspaceId == workspaceId }
+        val changed = previous != null && previous.history != history
+        val status = inputs.syncStatus
+        val success = status.lastSuccessfulSyncAtMillis
+        val newSuccess = isLocalCacheReady && status.status == SyncStatus.Idle && status.lastErrorMessage.isEmpty() &&
+            success != null && success != previous?.lastSuccessfulSyncAtMillis &&
+            (syncState.lastSuccessfulSyncAtMillis == success || (syncState.lastSyncAttemptAtMillis == null && changed))
+        val pending = previous?.hasUnacknowledgedChange == true || changed
+        if (!newSuccess && previous != null && !changed) return false
+
+        val cached = cachedWatermarks?.firstOrNull { it.workspaceId == workspaceId }?.reviewSequenceId ?: 0L
+        val acknowledged = previous?.acknowledgedSequenceId?.takeUnless { changed }
+        val behind = syncState.lastReviewSequenceId > (acknowledged ?: cached)
+        observation = ProgressReviewHistoryObservation(
+            history = history,
+            lastSuccessfulSyncAtMillis = if (newSuccess) success else previous?.lastSuccessfulSyncAtMillis,
+            hasUnacknowledgedChange = pending,
+            acknowledgedSequenceId = acknowledged
+        )
+        return newSuccess && (behind || pending)
+    }
+
+    @Synchronized
+    fun historyForRefresh(
+        scopeKey: String,
+        reviewHistoryFingerprint: String
+    ): ProgressReviewHistoryVersion? {
+        return observation?.history?.takeIf {
+            it.scopeKey == scopeKey && it.reviewHistoryFingerprint == reviewHistoryFingerprint
+        }
+    }
+
+    @Synchronized
+    fun recordCacheWrite(
+        history: ProgressReviewHistoryVersion?,
+        watermarks: List<ProgressReviewHistoryWatermark>
+    ) {
+        val current = observation ?: return
+        if (history == null || history != current.history) return
+        // Legacy responses omit the watermark. Only this process can vouch for the observed history.
+        val acknowledged = watermarks.firstOrNull { it.workspaceId == history.workspaceId }?.reviewSequenceId
+            ?: history.reviewSequenceId
+        observation = current.copy(
+            hasUnacknowledgedChange = acknowledged < history.reviewSequenceId,
+            acknowledgedSequenceId = acknowledged
+        )
     }
 }
 

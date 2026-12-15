@@ -1,5 +1,6 @@
 package com.flashcardsopensourceapp.data.local.database.review
 
+import android.icu.util.TimeZone
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -8,6 +9,7 @@ import androidx.room.Transaction
 import androidx.room.Update
 import com.flashcardsopensourceapp.data.local.database.entities.PracticeAnswerEntity
 import com.flashcardsopensourceapp.data.local.database.entities.ReviewDeferralEntity
+import java.time.Instant
 
 @Dao
 abstract class ReviewModeDao {
@@ -179,11 +181,31 @@ abstract class ReviewModeDao {
         limit: Int
     ): List<PracticeAnswerEntity>
 
+    @Query(
+        """
+        UPDATE practice_answers SET practiceSequenceId = NULL
+        WHERE ownerKey = :ownerKey AND workspaceId = :workspaceId AND practiceSequenceId IS NOT NULL
+        """
+    )
+    abstract suspend fun clearTransferredPracticeSequences(ownerKey: String, workspaceId: String)
+
+    @Query(
+        """
+        SELECT * FROM practice_answers
+        WHERE ownerKey = :ownerKey AND workspaceId = :workspaceId AND attemptId IN (:attemptIds)
+        """
+    )
+    protected abstract suspend fun loadDuplicateAnswers(
+        ownerKey: String,
+        workspaceId: String,
+        attemptIds: List<String>
+    ): List<PracticeAnswerEntity>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     protected abstract suspend fun insertAnswers(answers: List<PracticeAnswerEntity>): List<Long>
 
     @Update
-    protected abstract suspend fun updateAnswer(answer: PracticeAnswerEntity)
+    protected abstract suspend fun updateAnswers(answers: List<PracticeAnswerEntity>)
 
     @Query(
         """
@@ -205,33 +227,51 @@ abstract class ReviewModeDao {
         }
         ensureScope(ownerKey, workspaceId)
         val rowIds = insertAnswers(answers)
-        var inserted = 0
-        var enriched = false
-        rowIds.forEachIndexed { index, rowId ->
-            if (rowId != -1L) {
-                inserted++
-                return@forEachIndexed
-            }
-            val answer = answers[index]
-            val stored = checkNotNull(loadPracticeAnswer(ownerKey, workspaceId, answer.attemptId)) {
-                "Practice sequence ${answer.practiceSequenceId} already belongs to another attempt."
-            }
-            val merged = stored.withServerMetadataFrom(answer)
-            require(merged == answer.withServerMetadataFrom(stored)) {
-                "Conflicting practice answer for attempt ${answer.attemptId}."
-            }
-            if (merged != stored) {
-                updateAnswer(merged)
-                enriched = true
+        val duplicates = answers.filterIndexed { index, _ -> rowIds[index] == -1L }
+        val inserted = answers.size - duplicates.size
+        val updates = mutableListOf<PracticeAnswerEntity>()
+        val byAttempt = duplicates.groupBy(PracticeAnswerEntity::attemptId)
+        for (ids in byAttempt.keys.chunked(900)) {
+            val existing = loadDuplicateAnswers(ownerKey, workspaceId, ids).associateBy(PracticeAnswerEntity::attemptId)
+            for (id in ids) {
+                val stored = checkNotNull(existing[id]) {
+                    "Practice sequence ${byAttempt.getValue(id).first().practiceSequenceId} already belongs to another attempt."
+                }
+                val merged = byAttempt.getValue(id).fold(stored) { current, answer -> current.mergeReplay(answer) }
+                if (merged != stored) updates.add(merged)
             }
         }
-        if (inserted > 0 || enriched) invalidatePractice(ownerKey, workspaceId)
+        if (updates.isNotEmpty()) updateAnswers(updates)
+        if (inserted > 0 || updates.isNotEmpty()) invalidatePractice(ownerKey, workspaceId)
         return inserted
     }
 }
 
+// Intl resolves both of these ICU canonical IDs to UTC on the server.
+private fun canonicalPracticeTimeZone(id: String): String? = when (val zone = TimeZone.getCanonicalID(id)) {
+    "Etc/GMT" -> "Etc/UTC"
+    else -> zone
+}
+
+private fun PracticeAnswerEntity.mergeReplay(other: PracticeAnswerEntity): PracticeAnswerEntity {
+    val merged = withServerMetadataFrom(other)
+    val replay = other.withServerMetadataFrom(this)
+    val sameZone = timeZone == other.timeZone ||
+        canonicalPracticeTimeZone(timeZone)?.let { it == canonicalPracticeTimeZone(other.timeZone) } == true
+    val sameServerTime = merged.answeredAtServerIso == replay.answeredAtServerIso ||
+        merged.answeredAtServerIso?.let(Instant::parse) == replay.answeredAtServerIso?.let(Instant::parse)
+    require(sameZone && sameServerTime &&
+        merged == replay.copy(timeZone = timeZone, answeredAtServerIso = merged.answeredAtServerIso)
+    ) { "Conflicting practice answer for attempt $attemptId." }
+    return merged
+}
+
 private fun PracticeAnswerEntity.withServerMetadataFrom(other: PracticeAnswerEntity): PracticeAnswerEntity {
+    // A pending answer's day can differ near midnight across time zone database versions.
+    val confirming = answeredAtServerIso == null && practiceSequenceId == null &&
+        other.answeredAtServerIso != null && other.practiceSequenceId != null
     return copy(
+        localDate = if (confirming) other.localDate else localDate,
         answeredAtServerIso = answeredAtServerIso ?: other.answeredAtServerIso,
         practiceSequenceId = practiceSequenceId ?: other.practiceSequenceId
     )

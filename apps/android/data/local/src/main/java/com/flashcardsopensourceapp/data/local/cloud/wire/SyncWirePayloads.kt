@@ -19,6 +19,8 @@ import com.flashcardsopensourceapp.data.local.model.cards.buildCardMetadataJsonO
 import com.flashcardsopensourceapp.data.local.model.cards.cardMaintenanceRevisionKey
 import com.flashcardsopensourceapp.data.local.model.scheduling.FsrsCardState
 import com.flashcardsopensourceapp.data.local.model.sync.MediaAssetSyncPayload
+import com.flashcardsopensourceapp.data.local.model.sync.PracticeHistoryAnswer
+import com.flashcardsopensourceapp.data.local.model.sync.PracticeHistoryPage
 import com.flashcardsopensourceapp.data.local.model.sync.ReviewEventSyncPayload
 import com.flashcardsopensourceapp.data.local.model.sync.SyncAction
 import com.flashcardsopensourceapp.data.local.model.sync.SyncEntityType
@@ -38,7 +40,10 @@ import com.flashcardsopensourceapp.data.local.model.scheduling.decodeSchedulerSt
 import com.flashcardsopensourceapp.data.local.model.cloud.formatIsoTimestamp
 import com.flashcardsopensourceapp.data.local.model.cards.normalizeTags
 import java.time.DateTimeException
+import java.time.Instant
 import java.time.ZoneId
+import java.time.ZoneOffset
+import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -375,6 +380,77 @@ internal fun decodeOutboxOperation(entry: OutboxEntryEntity): SyncOperation {
             )
         }
     )
+}
+
+internal fun parsePracticeHistoryPage(
+    response: JSONObject,
+    workspaceId: String,
+    afterPracticeSequenceId: Long,
+    limit: Int
+): PracticeHistoryPage? {
+    if (!response.has("practiceAnswers") && !response.has("nextPracticeSequenceId") && !response.has("practiceHasMore")) {
+        return null
+    }
+
+    val rows = response.requireCloudArray("practiceAnswers", "reviewHistoryPull.practiceAnswers")
+    val next = response.requireCloudLong("nextPracticeSequenceId", "reviewHistoryPull.nextPracticeSequenceId")
+    val hasMore = response.requireCloudBoolean("practiceHasMore", "reviewHistoryPull.practiceHasMore")
+    if (rows.length() > limit || (rows.length() == 0 && hasMore)) {
+        throw CloudContractMismatchException("Invalid practice history page size ${rows.length()} for limit $limit and practiceHasMore=$hasMore.")
+    }
+
+    var sequence = afterPracticeSequenceId
+    val answers = List(rows.length()) { index ->
+        val path = "reviewHistoryPull.practiceAnswers[$index]"
+        val row = rows.requireCloudObject(index, path)
+        val rowWorkspaceId = row.requireCloudString("workspaceId", "$path.workspaceId")
+        val rowSequence = row.requireCloudLong("practiceSequenceId", "$path.practiceSequenceId")
+        if (rowWorkspaceId != workspaceId || rowSequence <= sequence || rowSequence > 9_007_199_254_740_991L) {
+            throw CloudContractMismatchException("$path must belong to workspace '$workspaceId' and have a safe sequence after $sequence.")
+        }
+        sequence = rowSequence
+        val timeZone = row.requireCloudString("timeZone", "$path.timeZone")
+        val localDate = row.requireCloudString("localDate", "$path.localDate")
+        val answeredAtServer = row.requireCloudString("answeredAtServer", "$path.answeredAtServer")
+        if (timeZone.isBlank()) throw CloudContractMismatchException("$path.timeZone must be non-empty.")
+        val answeredAtMillis = row.requireCloudIsoTimestampMillis("answeredAtClient", "$path.answeredAtClient")
+        val instant = Instant.ofEpochMilli(answeredAtMillis)
+        val day = parseCloudLocalDate(localDate, "$path.localDate")
+        // The server may have newer zone rules. Reject impossible dates without recomputing its local day.
+        if (day !in instant.atOffset(ZoneOffset.MIN).toLocalDate()..instant.atOffset(ZoneOffset.MAX).toLocalDate()) {
+            throw CloudContractMismatchException("$path.localDate is outside the possible dates for $path.answeredAtClient.")
+        }
+        parseCloudIsoTimestamp(answeredAtServer, "$path.answeredAtServer")
+        PracticeHistoryAnswer(
+            attemptId = row.requireHistoryUuid("attemptId", path),
+            workspaceId = rowWorkspaceId,
+            cardId = row.requireHistoryUuid("cardId", path),
+            sessionId = row.requireHistoryUuid("sessionId", path),
+            rating = row.requireCloudInt("rating", "$path.rating"),
+            answeredAtMillis = answeredAtMillis,
+            timeZone = timeZone,
+            localDate = localDate,
+            delaySeconds = row.requireCloudInt("delaySeconds", "$path.delaySeconds"),
+            shownEarly = row.requireCloudBoolean("shownEarly", "$path.shownEarly"),
+            answeredAtServer = answeredAtServer,
+            practiceSequenceId = rowSequence
+        )
+    }
+    if (next != sequence) {
+        throw CloudContractMismatchException("Expected reviewHistoryPull.nextPracticeSequenceId=$sequence, got $next.")
+    }
+    return PracticeHistoryPage(answers, next, hasMore)
+}
+
+private fun JSONObject.requireHistoryUuid(key: String, path: String): String {
+    val value = requireCloudString(key, "$path.$key")
+    val uuid = try {
+        UUID.fromString(value).toString()
+    } catch (error: IllegalArgumentException) {
+        throw CloudContractMismatchException("$path.$key must be a UUID.", error)
+    }
+    if (!uuid.equals(value, ignoreCase = true)) throw CloudContractMismatchException("$path.$key must be a UUID.")
+    return uuid
 }
 
 internal fun parseOptionalReviewTimeZone(rawValue: String?, fieldPath: String): String? {

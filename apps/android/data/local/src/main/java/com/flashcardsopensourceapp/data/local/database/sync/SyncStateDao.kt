@@ -22,6 +22,10 @@ data class ReviewDeferralSnapshot(
     val reviewDeferralsSnapshotHotChangeId: Long?
 )
 
+// A verified union can change the account behind the local owner's checkpoint.
+// A separate key keeps the cursor, answer rows and deferrals under their original local owner.
+private const val practiceBindingPrefix = "'practice-history:' || length(:ownerKey) || ':' || :ownerKey || ':'"
+
 @Dao
 interface SyncStateDao {
     @Query("SELECT * FROM review_mode_sync_state WHERE ownerKey = :ownerKey AND workspaceId = :workspaceId")
@@ -36,7 +40,36 @@ interface SyncStateDao {
     @Upsert(entity = ReviewModeSyncStateEntity::class)
     suspend fun saveReviewDeferralSnapshot(snapshot: ReviewDeferralSnapshot)
 
-    @Query("DELETE FROM review_mode_sync_state WHERE ownerKey = :ownerKey AND workspaceId = :workspaceId")
+    @Query(
+        """
+        SELECT substr(ownerKey, length($practiceBindingPrefix) + 1) FROM review_mode_sync_state
+        WHERE workspaceId = :workspaceId AND instr(ownerKey, $practiceBindingPrefix) = 1
+        """
+    )
+    suspend fun loadPracticeHistoryAccountIds(ownerKey: String, workspaceId: String): List<String>
+
+    @Query(
+        """
+        INSERT INTO review_mode_sync_state(ownerKey, workspaceId)
+        VALUES ($practiceBindingPrefix || :canonicalAccountId, :workspaceId)
+        """
+    )
+    suspend fun insertPracticeHistoryBinding(ownerKey: String, workspaceId: String, canonicalAccountId: String)
+
+    @Query(
+        """
+        DELETE FROM review_mode_sync_state
+        WHERE workspaceId = :workspaceId AND instr(ownerKey, $practiceBindingPrefix) = 1
+        """
+    )
+    suspend fun deletePracticeHistoryBinding(ownerKey: String, workspaceId: String)
+
+    @Query(
+        """
+        DELETE FROM review_mode_sync_state
+        WHERE workspaceId = :workspaceId AND (ownerKey = :ownerKey OR instr(ownerKey, $practiceBindingPrefix) = 1)
+        """
+    )
     suspend fun deleteReviewModeScope(ownerKey: String, workspaceId: String)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

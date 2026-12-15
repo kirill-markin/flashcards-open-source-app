@@ -5,11 +5,13 @@ import com.flashcardsopensourceapp.data.local.model.sync.preservingLocalAccountI
 import com.flashcardsopensourceapp.data.local.ai.store.GuestAiSessionStore
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
+import com.flashcardsopensourceapp.data.local.cloud.sync.SyncHistoryPageStore
 import com.flashcardsopensourceapp.data.local.cloud.sync.SyncLocalStore
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.SyncStateEntity
 import com.flashcardsopensourceapp.data.local.model.cloud.AccountDeletionState
 import com.flashcardsopensourceapp.data.local.model.sync.CloudAccountSnapshot
+import com.flashcardsopensourceapp.data.local.model.sync.CloudAuthenticatedAccountIdentity
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryRequiredException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryState
@@ -38,6 +40,7 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.isClo
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.isRemoteAccountDeletedError
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.CloudLinkedWorkspaceTransitionCoordinator
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.resolvePreferredPostAuthWorkspaceId
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -45,6 +48,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 class LocalSyncRepository(
@@ -59,6 +63,7 @@ class LocalSyncRepository(
     private val loadReviewMediaAssetFile: suspend (String) -> ReviewMediaAssetFile,
     private val appVersion: String
 ) : SyncRepository, AutoSyncEventRepository {
+    private val postAuthSync = MutableStateFlow(PostAuthSyncState(deferrals = 0, pending = null))
     private val transitionCoordinator: CloudLinkedWorkspaceTransitionCoordinator =
         CloudLinkedWorkspaceTransitionCoordinator(
             database = database,
@@ -111,7 +116,71 @@ class LocalSyncRepository(
     }
 
     override suspend fun syncNow() {
-        performSync(autoSyncRequest = null, loadTarget = ::resolveSyncTarget)
+        performSync(
+            autoSyncRequest = null,
+            practiceHistorySync = PracticeHistorySync.PULL,
+            loadTarget = ::resolveSyncTarget
+        )
+    }
+
+    override fun deferPracticeHistoryForPostAuth(): AutoCloseable {
+        postAuthSync.update { state ->
+            if (state.deferrals == 0) PostAuthSyncState(deferrals = 1, pending = null)
+            else state.copy(deferrals = state.deferrals + 1)
+        }
+        return AutoCloseable {
+            postAuthSync.update { state ->
+                if (state.deferrals > 1) {
+                    state.copy(deferrals = state.deferrals - 1)
+                } else {
+                    // Credential recovery can run its initial sync inside the link operation.
+                    val pending = state.pending ?: currentPracticeHistoryOwner()?.let(::PendingPostAuthSync)
+                    PostAuthSyncState(deferrals = 0, pending = pending)
+                }
+            }
+        }
+    }
+
+    override fun observePendingPostAuthSyncId(): Flow<String?> = combine(
+        postAuthSync,
+        preferencesStore.observeCloudSettings(),
+        preferencesStore.observeServerConfiguration()
+    ) { state, settings, server ->
+        state.pending?.takeIf { pending ->
+            state.deferrals == 0 && pending.owner == practiceHistoryOwner(settings, server.apiBaseUrl)
+        }?.requestId
+    }
+
+    override suspend fun resumePostAuthSync(request: AutoSyncRequest): Boolean = operationCoordinator.runExclusive {
+        val state = postAuthSync.value
+        val pending = state.pending ?: return@runExclusive false
+        if (state.deferrals > 0 || pending.requestId != request.requestId || pending.owner != currentPracticeHistoryOwner()) {
+            return@runExclusive false
+        }
+        runAutoSync(request)
+        true
+    }
+
+    private fun currentPracticeHistoryOwner(): PracticeHistoryOwner? = practiceHistoryOwner(
+        preferencesStore.currentCloudSettings(), preferencesStore.currentServerConfiguration().apiBaseUrl
+    )
+
+    private fun practiceHistoryOwner(settings: CloudSettings, apiBaseUrl: String): PracticeHistoryOwner? {
+        if (settings.cloudState != CloudAccountState.LINKED) return null
+        return PracticeHistoryOwner(
+            apiBaseUrl = apiBaseUrl,
+            installationId = settings.installationId,
+            userId = settings.linkedUserId ?: return null,
+            workspaceId = settings.activeWorkspaceId ?: settings.linkedWorkspaceId ?: return null
+        )
+    }
+
+    override suspend fun syncForPostAuth() {
+        performSync(
+            autoSyncRequest = null,
+            practiceHistorySync = PracticeHistorySync.DEFER,
+            loadTarget = ::resolveSyncTarget
+        )
     }
 
     override fun observeAutoSyncEvents(): Flow<AutoSyncEvent> {
@@ -119,7 +188,11 @@ class LocalSyncRepository(
     }
 
     override suspend fun runAutoSync(request: AutoSyncRequest) {
-        performSync(autoSyncRequest = request, loadTarget = ::resolveSyncTarget)
+        performSync(
+            autoSyncRequest = request,
+            practiceHistorySync = PracticeHistorySync.PULL,
+            loadTarget = ::resolveSyncTarget
+        )
     }
 
     internal suspend fun prepareCatalogInstallSyncTarget(): CloudSyncTarget {
@@ -129,7 +202,7 @@ class LocalSyncRepository(
 
     internal suspend fun syncInstalledCatalogWorkspace(target: CloudSyncTarget) {
         operationCoordinator.requireExclusiveOperation("Catalog install")
-        performSync(autoSyncRequest = null) { settings ->
+        performSync(autoSyncRequest = null, practiceHistorySync = PracticeHistorySync.PULL) { settings ->
             check((settings.activeWorkspaceId ?: settings.linkedWorkspaceId) == target.workspaceId &&
                 settings.linkedUserId == target.session.userId && settings.installationId == target.installationId &&
                 preferencesStore.currentServerConfiguration().apiBaseUrl == target.session.apiBaseUrl
@@ -140,6 +213,7 @@ class LocalSyncRepository(
 
     private suspend fun performSync(
         autoSyncRequest: AutoSyncRequest?,
+        practiceHistorySync: PracticeHistorySync,
         loadTarget: suspend (CloudSettings) -> CloudSyncTarget
     ) {
         operationCoordinator.runExclusive {
@@ -242,6 +316,17 @@ class LocalSyncRepository(
                     preferencesStore.firstCardAdditionAccount(syncTarget.session.apiBaseUrl, syncTarget.session.userId)
                         ?.let { preferencesStore.markFirstCardAdditionRefreshPending(it) }
                 }
+                // A background call can already be queued behind the guest upgrade.
+                val postAuth = postAuthSync.value
+                val historySync = if (postAuth.deferrals > 0) {
+                    val owner = currentPracticeHistoryOwner()
+                    if (owner != null && owner != postAuth.pending?.owner) {
+                        postAuthSync.compareAndSet(postAuth, postAuth.copy(pending = PendingPostAuthSync(owner)))
+                    }
+                    PracticeHistorySync.DEFER
+                } else {
+                    practiceHistorySync
+                }
                 runCloudSyncCore(
                     cloudSettings = cloudSettings,
                     workspaceId = syncTarget.workspaceId,
@@ -250,7 +335,9 @@ class LocalSyncRepository(
                     remoteService = remoteService,
                     preferencesStore = preferencesStore,
                     syncLocalStore = syncLocalStore,
-                    workspaceForkRecoveryMode = CloudWorkspaceForkRecoveryMode.ENABLED
+                    workspaceForkRecoveryMode = CloudWorkspaceForkRecoveryMode.ENABLED,
+                    historyPageStore = historyPageStore(syncTarget),
+                    practiceHistorySync = historySync
                 )
                 if (preferencesStore.currentCloudSettings().cloudState == CloudAccountState.LINKED) {
                     withContext(Dispatchers.IO) {
@@ -260,6 +347,12 @@ class LocalSyncRepository(
                             )
                         }
                     }
+                }
+                // Clearing the request cancels the effect that may be running this sync.
+                if (historySync == PracticeHistorySync.PULL && postAuth.pending != null &&
+                    postAuth.pending.owner == currentPracticeHistoryOwner()
+                ) {
+                    postAuthSync.compareAndSet(postAuth, postAuth.copy(pending = null))
                 }
                 syncStatusState.value = SyncStatusSnapshot(
                     status = SyncStatus.Idle,
@@ -339,6 +432,25 @@ class LocalSyncRepository(
         }
     }
 
+    private fun historyPageStore(target: CloudSyncTarget): SyncHistoryPageStore? {
+        val settings = preferencesStore.currentCloudSettings()
+        // A guest being linked may temporarily have only an installation owner.
+        if (settings.cloudState == CloudAccountState.GUEST && settings.linkedUserId == null) return null
+        check(settings.linkedUserId == target.session.userId &&
+            settings.installationId == target.installationId &&
+            (settings.activeWorkspaceId ?: settings.linkedWorkspaceId) == target.workspaceId &&
+            preferencesStore.currentServerConfiguration().apiBaseUrl == target.session.apiBaseUrl
+        ) { "Cloud history requires the authenticated account and its active workspace." }
+        return SyncHistoryPageStore(
+            database = database,
+            preferencesStore = preferencesStore,
+            settings = settings,
+            apiBaseUrl = target.session.apiBaseUrl,
+            workspaceId = target.workspaceId,
+            authenticatedIdentity = target.authenticatedIdentity
+        )
+    }
+
     private fun emitAutoSyncRequested(autoSyncRequest: AutoSyncRequest?) {
         if (autoSyncRequest == null) {
             return
@@ -397,6 +509,7 @@ class LocalSyncRepository(
                 CloudSyncTarget(
                     workspaceId = workspaceId,
                     installationId = cloudSettings.installationId,
+                    authenticatedIdentity = authenticatedSession.accountSnapshot.authenticatedIdentity,
                     session = CloudSyncSession(
                         apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
                         authorizationHeader = "Bearer ${authenticatedSession.credentials.idToken}",
@@ -431,6 +544,7 @@ class LocalSyncRepository(
                 CloudSyncTarget(
                     workspaceId = workspaceId,
                     installationId = cloudSettings.installationId,
+                    authenticatedIdentity = null,
                     session = CloudSyncSession(
                         apiBaseUrl = storedGuestSession.apiBaseUrl,
                         authorizationHeader = "Guest ${storedGuestSession.guestToken}",
@@ -593,6 +707,19 @@ class LocalSyncRepository(
     }
 }
 
+private data class PostAuthSyncState(val deferrals: Int, val pending: PendingPostAuthSync?)
+
+private class PendingPostAuthSync(val owner: PracticeHistoryOwner) {
+    val requestId: String = UUID.randomUUID().toString()
+}
+
+private data class PracticeHistoryOwner(
+    val apiBaseUrl: String,
+    val installationId: String,
+    val userId: String,
+    val workspaceId: String
+)
+
 private class CloudLinkedAccountMismatchException(
     message: String
 ) : IllegalStateException(message)
@@ -600,7 +727,8 @@ private class CloudLinkedAccountMismatchException(
 internal data class CloudSyncTarget(
     val workspaceId: String,
     val installationId: String,
-    val session: CloudSyncSession
+    val session: CloudSyncSession,
+    val authenticatedIdentity: CloudAuthenticatedAccountIdentity?
 )
 
 private fun sanitizeInMemorySyncStatus(

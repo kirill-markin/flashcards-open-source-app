@@ -15,6 +15,8 @@ import com.flashcardsopensourceapp.data.local.cloud.wire.putNullableInt
 import com.flashcardsopensourceapp.data.local.cloud.wire.putNullableString
 import com.flashcardsopensourceapp.data.local.cloud.wire.toRemoteValue
 import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteBootstrapPullResponse
+import com.flashcardsopensourceapp.data.local.cloud.sync.PracticeHistoryCursor
+import com.flashcardsopensourceapp.data.local.cloud.sync.SyncHistoryPageStore
 import com.flashcardsopensourceapp.data.local.cloud.sync.SyncLocalStore
 import com.flashcardsopensourceapp.data.local.cloud.identity.syncWorkspaceForkRequiredErrorCode
 import com.flashcardsopensourceapp.data.local.model.cards.buildCardMetadataJsonObject
@@ -29,8 +31,11 @@ import com.flashcardsopensourceapp.data.local.repository.GuestCardChangesPending
 import com.flashcardsopensourceapp.data.local.repository.SyncBlockedException
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.isCloudIdentityConflictError
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -38,6 +43,8 @@ private const val syncPullPageLimit: Int = 200
 private const val bootstrapPageLimit: Int = 200
 private const val maxWorkspaceForkRecoveriesPerSync: Int = 10
 internal const val androidClientPlatform: String = "android"
+
+internal enum class PracticeHistorySync { PULL, DEFER }
 
 internal suspend fun runCloudSyncCore(
     cloudSettings: CloudSettings,
@@ -48,6 +55,22 @@ internal suspend fun runCloudSyncCore(
     preferencesStore: CloudPreferencesStore,
     syncLocalStore: SyncLocalStore,
     workspaceForkRecoveryMode: CloudWorkspaceForkRecoveryMode
+) = runCloudSyncCore(
+    cloudSettings, workspaceId, syncSession, appVersion, remoteService, preferencesStore, syncLocalStore,
+    workspaceForkRecoveryMode, historyPageStore = null, practiceHistorySync = PracticeHistorySync.DEFER
+)
+
+internal suspend fun runCloudSyncCore(
+    cloudSettings: CloudSettings,
+    workspaceId: String,
+    syncSession: CloudSyncSession,
+    appVersion: String,
+    remoteService: CloudRemoteGateway,
+    preferencesStore: CloudPreferencesStore,
+    syncLocalStore: SyncLocalStore,
+    workspaceForkRecoveryMode: CloudWorkspaceForkRecoveryMode,
+    historyPageStore: SyncHistoryPageStore?,
+    practiceHistorySync: PracticeHistorySync
 ) {
     val blockedMessage = syncLocalStore.loadBlockedSyncMessage(
         workspaceId = workspaceId,
@@ -104,7 +127,8 @@ internal suspend fun runCloudSyncCore(
                 syncLocalStore = syncLocalStore,
                 initialRecoveryState = workspaceForkRecoveryState,
                 workspaceForkRecoveryMode = workspaceForkRecoveryMode,
-                deferredGuideOwners = deferredGuideOwners
+                deferredGuideOwners = deferredGuideOwners,
+                historyPageStore = historyPageStore
             )
             var lastHotCursor = bootstrapState.lastHotCursor
             var lastReviewSequenceId = bootstrapState.lastReviewSequenceId
@@ -169,7 +193,12 @@ internal suspend fun runCloudSyncCore(
                 appVersion = appVersion,
                 remoteService = remoteService,
                 syncLocalStore = syncLocalStore,
-                startingReviewSequenceId = lastReviewSequenceId
+                startingReviewSequenceId = lastReviewSequenceId,
+                historyPageStore = historyPageStore,
+                startingPracticeCursor = when (practiceHistorySync) {
+                    PracticeHistorySync.PULL -> historyPageStore?.beginPracticeHistory()
+                    PracticeHistorySync.DEFER -> null
+                }
             )
 
             val pendingGuestChanges = guideInitializationError?.takeIf { pushResult.hasDeferredGuideWrites }?.let { error ->
@@ -238,7 +267,7 @@ internal suspend fun drainSourceCardReplay(
         runBootstrapHydrationWithForkRecovery(
             cloudSettings, workspaceId, syncSession, appVersion, remoteService, syncLocalStore,
             WorkspaceForkRecoveryState(recoveredConflicts = emptySet()), CloudWorkspaceForkRecoveryMode.DISABLED,
-            deferredGuideOwners = emptySet()
+            deferredGuideOwners = emptySet(), historyPageStore = null
         )
     } else null
     val result = pushOutboxBatches(
@@ -625,7 +654,8 @@ private suspend fun runBootstrapHydrationWithForkRecovery(
     syncLocalStore: SyncLocalStore,
     initialRecoveryState: WorkspaceForkRecoveryState,
     workspaceForkRecoveryMode: CloudWorkspaceForkRecoveryMode,
-    deferredGuideOwners: Set<String>
+    deferredGuideOwners: Set<String>,
+    historyPageStore: SyncHistoryPageStore?
 ): BootstrapHydrationState {
     var recoveryState = initialRecoveryState
 
@@ -773,7 +803,8 @@ private suspend fun runBootstrapHydrationWithForkRecovery(
                 pendingHistoryImport = importState.takeIf { it.deferredCardIds.isNotEmpty() }
                 lastReviewSequenceId = importState.lastReviewSequenceId
                 recoveryState = importState.workspaceForkRecoveryState
-            } else {
+            } else if (historyPageStore == null) {
+                // Regular sync drains both histories after hot pull. Source replay can end at bootstrap.
                 lastReviewSequenceId = pullAndApplyReviewHistoryBatch(
                     cloudSettings = cloudSettings,
                     workspaceId = workspaceId,
@@ -781,7 +812,9 @@ private suspend fun runBootstrapHydrationWithForkRecovery(
                     appVersion = appVersion,
                     remoteService = remoteService,
                     syncLocalStore = syncLocalStore,
-                    startingReviewSequenceId = lastReviewSequenceId
+                    startingReviewSequenceId = lastReviewSequenceId,
+                    historyPageStore = null,
+                    startingPracticeCursor = null
                 )
             }
         }
@@ -861,37 +894,55 @@ private suspend fun pullAndApplyReviewHistoryBatch(
     appVersion: String,
     remoteService: CloudRemoteGateway,
     syncLocalStore: SyncLocalStore,
-    startingReviewSequenceId: Long
-): Long {
+    startingReviewSequenceId: Long,
+    historyPageStore: SyncHistoryPageStore?,
+    startingPracticeCursor: PracticeHistoryCursor?
+): Long = withContext(Dispatchers.IO) {
     var lastReviewSequenceId = startingReviewSequenceId
-    syncLocalStore.beginReviewHistoryChangeBatch()
-    try {
-        var hasMoreReviewHistory = true
-        while (hasMoreReviewHistory) {
-            val reviewHistoryPage = remoteService.pullReviewHistory(
-                apiBaseUrl = syncSession.apiBaseUrl,
-                authorizationHeader = syncSession.authorizationHeader,
-                workspaceId = workspaceId,
-                body = JSONObject()
-                    .put("installationId", cloudSettings.installationId)
-                    .put("platform", androidClientPlatform)
-                    .put("appVersion", appVersion)
-                    .put("afterReviewSequenceId", lastReviewSequenceId)
-                    .put("limit", syncPullPageLimit)
-            )
-            syncLocalStore.applyReviewHistory(reviewHistoryPage.reviewEvents)
-            lastReviewSequenceId = reviewHistoryPage.nextReviewSequenceId
-            hasMoreReviewHistory = reviewHistoryPage.hasMore
+    var pullReviews = true
+    var practiceCursor = startingPracticeCursor
+    do {
+        historyPageStore?.requireCurrentOwner()
+        val request = JSONObject()
+            .put("installationId", cloudSettings.installationId)
+            .put("platform", androidClientPlatform)
+            .put("appVersion", appVersion)
+            .put("afterReviewSequenceId", lastReviewSequenceId)
+            .put("limit", syncPullPageLimit)
+        practiceCursor?.afterPracticeSequenceId?.let { request.put("afterPracticeSequenceId", it) }
+        val response = remoteService.pullReviewHistory(
+            apiBaseUrl = syncSession.apiBaseUrl,
+            authorizationHeader = syncSession.authorizationHeader,
+            workspaceId = workspaceId,
+            body = request
+        )
+        currentCoroutineContext().ensureActive()
+        // Later ordinary events can refer to cards that will arrive on the next hot pull.
+        val page = if (pullReviews) response else response.copy(
+            reviewEvents = emptyList(), nextReviewSequenceId = lastReviewSequenceId, hasMore = false
+        )
+        if (practiceCursor != null && page.practiceHistory == null) {
+            Log.w("CloudSync", "event=practice_history_unsupported workspaceId=$workspaceId")
+        }
+        syncLocalStore.beginReviewHistoryChangeBatch()
+        try {
+            if (historyPageStore != null) {
+                historyPageStore.applyPage(syncLocalStore, practiceCursor, page)
+            } else {
+                syncLocalStore.applyReviewHistory(page.reviewEvents)
+            }
+        } catch (error: Exception) {
+            syncLocalStore.discardReviewHistoryChangeBatch()
+            throw error
         }
         syncLocalStore.flushReviewHistoryChangeBatch()
-        return lastReviewSequenceId
-    } catch (error: CancellationException) {
-        syncLocalStore.discardReviewHistoryChangeBatch()
-        throw error
-    } catch (error: Exception) {
-        syncLocalStore.discardReviewHistoryChangeBatch()
-        throw error
-    }
+        lastReviewSequenceId = page.nextReviewSequenceId
+        pullReviews = page.hasMore
+        val pullPractice = practiceCursor?.afterPracticeSequenceId != null && page.practiceHistory?.practiceHasMore == true
+        if (pullReviews || pullPractice) yield()
+        practiceCursor = if (pullPractice) checkNotNull(historyPageStore).loadCheckpoint() else null
+    } while (pullReviews || practiceCursor != null)
+    lastReviewSequenceId
 }
 
 private suspend fun recoverWorkspaceForkConflictIfNeeded(

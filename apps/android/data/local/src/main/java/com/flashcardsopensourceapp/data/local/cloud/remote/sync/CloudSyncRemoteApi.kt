@@ -10,6 +10,7 @@ import com.flashcardsopensourceapp.data.local.cloud.wire.optCloudObjectOrNull
 import com.flashcardsopensourceapp.data.local.cloud.wire.optCloudStringOrNull
 import com.flashcardsopensourceapp.data.local.cloud.wire.parseCloudEntitlement
 import com.flashcardsopensourceapp.data.local.cloud.wire.parseOptionalReviewTimeZone
+import com.flashcardsopensourceapp.data.local.cloud.wire.parsePracticeHistoryPage
 import com.flashcardsopensourceapp.data.local.cloud.wire.putNullableString
 import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudArray
 import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudBoolean
@@ -20,6 +21,7 @@ import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudObject
 import com.flashcardsopensourceapp.data.local.cloud.wire.requireCloudString
 import com.flashcardsopensourceapp.data.local.cloud.wire.toRemoteValue
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudEntitlement
+import com.flashcardsopensourceapp.data.local.model.sync.PracticeHistoryPage
 import com.flashcardsopensourceapp.data.local.model.sync.SyncAction
 import com.flashcardsopensourceapp.data.local.model.sync.SyncEntityType
 import org.json.JSONArray
@@ -83,8 +85,12 @@ data class RemoteReviewHistoryEvent(
 data class RemoteReviewHistoryPullResponse(
     val reviewEvents: List<RemoteReviewHistoryEvent>,
     val nextReviewSequenceId: Long,
-    val hasMore: Boolean
-)
+    val hasMore: Boolean,
+    val practiceHistory: PracticeHistoryPage?
+) {
+    constructor(reviewEvents: List<RemoteReviewHistoryEvent>, nextReviewSequenceId: Long, hasMore: Boolean) :
+        this(reviewEvents, nextReviewSequenceId, hasMore, null)
+}
 
 data class RemoteReviewHistoryImportResponse(
     val importedCount: Int,
@@ -221,10 +227,28 @@ internal class CloudSyncRemoteApi(
             body = withInstallationDeclarations(body = body)
         )
 
+        val limit = body.getInt("limit")
+        val previous = body.getLong("afterReviewSequenceId")
+        val rows = response.requireCloudArray("reviewEvents", "reviewHistoryPull.reviewEvents")
+        val next = response.requireCloudLong("nextReviewSequenceId", "reviewHistoryPull.nextReviewSequenceId")
+        val hasMore = response.requireCloudBoolean("hasMore", "reviewHistoryPull.hasMore")
+        if (rows.length() > limit || next !in previous..9_007_199_254_740_991L ||
+            (rows.length() == 0 && (hasMore || next != previous)) || (rows.length() > 0 && next == previous)
+        ) {
+            throw CloudContractMismatchException("Invalid review history page after $previous for workspace '$workspaceId'.")
+        }
         return RemoteReviewHistoryPullResponse(
-            reviewEvents = parseReviewHistoryEvents(response.requireCloudArray("reviewEvents", "reviewHistoryPull.reviewEvents")),
-            nextReviewSequenceId = response.requireCloudLong("nextReviewSequenceId", "reviewHistoryPull.nextReviewSequenceId"),
-            hasMore = response.requireCloudBoolean("hasMore", "reviewHistoryPull.hasMore")
+            reviewEvents = parseReviewHistoryEvents(rows),
+            nextReviewSequenceId = next,
+            hasMore = hasMore,
+            practiceHistory = if (body.has("afterPracticeSequenceId")) {
+                parsePracticeHistoryPage(
+                    response = response,
+                    workspaceId = workspaceId,
+                    afterPracticeSequenceId = body.getLong("afterPracticeSequenceId"),
+                    limit = limit
+                )
+            } else null
         )
     }
 

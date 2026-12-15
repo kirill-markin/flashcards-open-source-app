@@ -557,6 +557,7 @@ class CloudSignInViewModel(
             )
         }
         val errorMessage = strings.get(R.string.settings_post_auth_setup_failed)
+        val historyDeferral = syncRepository.deferPracticeHistoryForPostAuth()
         try {
             if (providerSignIn.restoreAcceptedSignIn(retry.attemptId)) return
             val cloudSettings = cloudAccountRepository.observeCloudSettings().first()
@@ -594,6 +595,8 @@ class CloudSignInViewModel(
                     requiresFreshSignIn = requiresFreshSignIn
                 )
             }
+        } finally {
+            historyDeferral.close()
         }
     }
 
@@ -889,6 +892,7 @@ class CloudSignInViewModel(
         }
 
         var guestCompletionInvoked = false
+        val historyDeferral = syncRepository.deferPracticeHistoryForPostAuth()
         try {
             val socialId = socialAttemptId
             val completion = if (socialId != null) {
@@ -1023,6 +1027,8 @@ class CloudSignInViewModel(
                     requiresFreshSignIn = requiresFreshSignIn
                 )
             }
+        } finally {
+            historyDeferral.close()
         }
     }
 
@@ -1047,6 +1053,7 @@ class CloudSignInViewModel(
             )
         }
         val errorMessage = strings.get(R.string.settings_post_auth_refresh_workspaces_failed)
+        val historyDeferral = syncRepository.deferPracticeHistoryForPostAuth()
         try {
             val context = cloudAccountRepository.refreshGuestUpgradeWorkspaces(retry.linkContext, socialAttemptId)
             publishVerifiedLinkContext(authAttemptId, context, isSendingCode = false, isVerifyingCode = false)
@@ -1068,6 +1075,8 @@ class CloudSignInViewModel(
                     requiresFreshSignIn = requiresFreshSignIn
                 )
             }
+        } finally {
+            historyDeferral.close()
         }
     }
 
@@ -1096,6 +1105,7 @@ class CloudSignInViewModel(
             return
         }
 
+        val historyDeferral = syncRepository.deferPracticeHistoryForPostAuth()
         try {
             val completion = completeCloudPostAuthWorkspaceSelection(
                 cloudAccountRepository = cloudAccountRepository,
@@ -1147,6 +1157,8 @@ class CloudSignInViewModel(
                     postAuthResetAllowed = isInvalidCloudCredentialRecovery(error = recoveryError)
                 )
             }
+        } finally {
+            historyDeferral.close()
         }
     }
 
@@ -1178,6 +1190,7 @@ class CloudSignInViewModel(
             return
         }
 
+        val historyDeferral = syncRepository.deferPracticeHistoryForPostAuth()
         try {
             completeCloudPostAuthSyncOnly(syncRepository = syncRepository)
             if (isCurrentAuthAttempt(authAttemptId = authAttemptId).not()) {
@@ -1226,6 +1239,8 @@ class CloudSignInViewModel(
                     postAuthResetAllowed = isInvalidCloudCredentialRecovery(error = recoveryError)
                 )
             }
+        } finally {
+            historyDeferral.close()
         }
     }
 

@@ -150,7 +150,7 @@ class CloudPostAuthRouteTest : FirebaseAppInstrumentationTimeoutTest() {
         val model = CloudSignInViewModel(
             cloudAccountRepository = account,
             syncRepository = object : SyncRepository by graph.syncRepository {
-                override suspend fun syncNow() = Unit
+                override suspend fun syncForPostAuth() = Unit
             },
             messageController = TransientMessageController {},
             analytics = NoOpAnalytics,

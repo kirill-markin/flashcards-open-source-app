@@ -104,8 +104,10 @@ import com.flashcardsopensourceapp.data.local.model.workspace.WorkspacePackageIm
 import com.flashcardsopensourceapp.data.local.model.scheduling.WorkspaceSchedulerSettings
 import com.flashcardsopensourceapp.data.local.model.workspace.WorkspaceSummary
 import com.flashcardsopensourceapp.data.local.model.workspace.WorkspaceTagsSummary
+import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncRequest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import java.io.File
 import java.time.ZoneId
 
@@ -203,6 +205,10 @@ interface SyncRepository {
     fun observeSyncStatus(): Flow<SyncStatusSnapshot>
     suspend fun scheduleSync()
     suspend fun syncNow()
+    suspend fun syncForPostAuth() = syncNow()
+    fun deferPracticeHistoryForPostAuth(): AutoCloseable = AutoCloseable {}
+    fun observePendingPostAuthSyncId(): Flow<String?> = flowOf(null)
+    suspend fun resumePostAuthSync(request: AutoSyncRequest): Boolean = false
 }
 
 class GuestCardChangesPendingException internal constructor(

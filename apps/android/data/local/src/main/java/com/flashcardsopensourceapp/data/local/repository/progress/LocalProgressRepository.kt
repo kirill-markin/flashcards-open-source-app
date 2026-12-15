@@ -286,6 +286,7 @@ class LocalProgressRepository(
             inputs = inputs,
             clockSnapshot = clockSnapshot
         )
+        seriesOrchestration.observeHistory(inputs = inputs, summary = summaryHandledInputs)
         // The leaderboard republishes its snapshot here for the viewer projection;
         // remote refreshes stay gated on nextRefreshAfter, not on sync completion.
         leaderboardOrchestration.handleInputs(
@@ -304,7 +305,6 @@ class LocalProgressRepository(
         // inputs, such as the outbox write of a rating, does not rebuild them while Progress is hidden.
         val shouldRecomputeCharts = isProgressScreenVisible.value || inputs.heavyInputs !== lastChartHeavyInputs
         if (shouldRecomputeCharts.not()) {
-            seriesOrchestration.rememberLatestInputs(inputs = inputs)
             reviewScheduleOrchestration.rememberLatestInputs(inputs = inputs)
             ensureLocalCacheReadyIfNeeded(
                 isLocalCacheReady = summaryHandledInputs.currentStoreState.isLocalCacheReady,
@@ -317,7 +317,7 @@ class LocalProgressRepository(
         }
 
         lastChartHeavyInputs = inputs.heavyInputs
-        val seriesHandledInputs = seriesOrchestration.handleInputs(
+        val seriesStoreState = seriesOrchestration.handleInputs(
             inputs = inputs,
             clockSnapshot = clockSnapshot
         )
@@ -327,14 +327,11 @@ class LocalProgressRepository(
         )
         ensureLocalCacheReadyIfNeeded(
             isLocalCacheReady = summaryHandledInputs.currentStoreState.isLocalCacheReady &&
-                seriesHandledInputs.currentStoreState.isLocalCacheReady,
+                seriesStoreState.isLocalCacheReady,
             timeZone = summaryHandledInputs.currentStoreState.scopeKey.timeZone
         )
         summaryOrchestration.launchSyncCompletedRefreshIfNeeded(
             handledInputs = summaryHandledInputs
-        )
-        seriesOrchestration.launchSyncCompletedRefreshIfNeeded(
-            handledInputs = seriesHandledInputs
         )
         reviewScheduleOrchestration.launchSyncCompletedRefreshIfNeeded(
             handledInputs = reviewScheduleHandledInputs

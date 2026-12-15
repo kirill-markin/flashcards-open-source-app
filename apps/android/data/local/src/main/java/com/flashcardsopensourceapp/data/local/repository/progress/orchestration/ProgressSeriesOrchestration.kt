@@ -25,23 +25,18 @@ import com.flashcardsopensourceapp.data.local.repository.progress.runtime.logPro
 import com.flashcardsopensourceapp.data.local.repository.progress.runtime.logProgressSyncBeforeRemoteLoadFailure
 import com.flashcardsopensourceapp.data.local.repository.progress.runtime.shouldSuppressProgressSeriesRemoteLoadWarning
 import com.flashcardsopensourceapp.data.local.repository.progress.runtime.supportsServerRefresh
+import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.ProgressReviewHistorySyncCheckpoint
 import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.ProgressSeriesStoreInputs
 import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.ProgressSeriesStoreState
 import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.createProgressSeriesScopeKey
 import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.createProgressSeriesStoreState
 import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.createReviewHistoryFingerprint
-import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.didSyncCompleteWithReviewHistoryChange
 import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.isProgressLocalCacheReady
 import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.serializeProgressSeriesScopeKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-
-internal data class ProgressSeriesHandledInputs(
-    val previousStoreState: ProgressSeriesStoreState?,
-    val currentStoreState: ProgressSeriesStoreState
-)
 
 internal class ProgressSeriesOrchestration(
     private val database: AppDatabase,
@@ -55,66 +50,49 @@ internal class ProgressSeriesOrchestration(
 ) {
     private val snapshotMutable = MutableStateFlow<ProgressSeriesSnapshot?>(null)
     private val latestInputsMutable = MutableStateFlow<ProgressObservedInputs?>(null)
-    private val latestStoreStateMutable = MutableStateFlow<ProgressSeriesStoreState?>(null)
+    private val syncCheckpoint = ProgressReviewHistorySyncCheckpoint()
     private val refreshCoordinator = ProgressRefreshCoordinator()
 
     fun observeSnapshot(): Flow<ProgressSeriesSnapshot?> {
         return snapshotMutable.asStateFlow()
     }
 
-    // Keeps on-demand refreshes on current inputs while the snapshot itself waits for the next
-    // full Progress recompute; see docs/fsrs-scheduling-logic.md#non-blocking-review.
-    fun rememberLatestInputs(inputs: ProgressObservedInputs) {
+    // The badge already reads both caches. Reuse its inputs for retries while chart rendering is deferred.
+    fun observeHistory(inputs: ProgressObservedInputs, summary: ProgressSummaryHandledInputs) {
         latestInputsMutable.value = inputs
+        val scopeKey = summary.seriesScopeKey
+        val serializedScopeKey = serializeProgressSeriesScopeKey(scopeKey)
+        val shouldRefresh = syncCheckpoint.shouldRefresh(
+            scopeKey = serializedScopeKey,
+            reviewHistoryFingerprint = summary.currentStoreState.reviewHistoryFingerprint,
+            inputs = inputs,
+            cachedWatermarks = summary.seriesWatermarks,
+            isLocalCacheReady = summary.currentStoreState.isLocalCacheReady
+        )
+        if (!shouldRefresh) return
+
+        backgroundLauncher.launchAndLogFailure(
+            event = "progress_series_background_refresh_failed",
+            fields = listOf("scopeKey" to serializedScopeKey)
+        ) {
+            val storeState = currentStoreState() ?: return@launchAndLogFailure
+            if (storeState.scopeKey != scopeKey) return@launchAndLogFailure
+            refreshFromStoreState(
+                storeState = storeState,
+                requestedSyncMode = ProgressRemoteRefreshSyncMode.SKIP_SYNC
+            )
+        }
     }
 
     fun handleInputs(
         inputs: ProgressObservedInputs,
         clockSnapshot: ProgressClockSnapshot
-    ): ProgressSeriesHandledInputs {
-        latestInputsMutable.value = inputs
-        val previousStoreState = latestStoreStateMutable.value
+    ): ProgressSeriesStoreState {
         val currentStoreState = createProgressSeriesStoreState(
-            inputs = createStoreInputs(
-                inputs = inputs,
-                clockSnapshot = clockSnapshot
-            )
+            inputs = createStoreInputs(inputs = inputs, clockSnapshot = clockSnapshot)
         )
-        latestStoreStateMutable.value = currentStoreState
         publishSnapshotIfChanged(snapshot = currentStoreState.snapshot)
-        return ProgressSeriesHandledInputs(
-            previousStoreState = previousStoreState,
-            currentStoreState = currentStoreState
-        )
-    }
-
-    fun launchSyncCompletedRefreshIfNeeded(
-        handledInputs: ProgressSeriesHandledInputs
-    ) {
-        val currentStoreState = handledInputs.currentStoreState
-        if (
-            didSyncCompleteWithReviewHistoryChange(
-                previousSuccessfulSyncAtMillis =
-                    handledInputs.previousStoreState?.syncStatus?.lastSuccessfulSyncAtMillis,
-                currentSuccessfulSyncAtMillis = currentStoreState.syncStatus.lastSuccessfulSyncAtMillis,
-                previousReviewHistoryFingerprint = handledInputs.previousStoreState?.reviewHistoryFingerprint,
-                currentReviewHistoryFingerprint = currentStoreState.reviewHistoryFingerprint
-            ).not()
-        ) {
-            return
-        }
-
-        backgroundLauncher.launchAndLogFailure(
-            event = "progress_series_background_refresh_failed",
-            fields = listOf(
-                "scopeKey" to serializeProgressSeriesScopeKey(scopeKey = currentStoreState.scopeKey)
-            )
-        ) {
-            refreshFromStoreState(
-                storeState = currentStoreState,
-                requestedSyncMode = ProgressRemoteRefreshSyncMode.SKIP_SYNC
-            )
-        }
+        return currentStoreState
     }
 
     suspend fun refreshIfInvalidated() {
@@ -267,6 +245,10 @@ internal class ProgressSeriesOrchestration(
             }
         }
 
+        val observedHistory = syncCheckpoint.historyForRefresh(
+            scopeKey = serializedScopeKey,
+            reviewHistoryFingerprint = resolvedRefreshStoreState.reviewHistoryFingerprint
+        )
         val remoteSeries = try {
             cloudAccountRepository.loadProgressSeries(
                 timeZone = resolvedRefreshStoreState.scopeKey.timeZone,
@@ -316,6 +298,10 @@ internal class ProgressSeriesOrchestration(
                     scopeKey = latestStoreState.scopeKey,
                     updatedAtMillis = timeProvider.currentTimeMillis()
                 )
+            )
+            syncCheckpoint.recordCacheWrite(
+                history = observedHistory,
+                watermarks = remoteSeries.reviewHistoryWatermarks
             )
         }
         return null
