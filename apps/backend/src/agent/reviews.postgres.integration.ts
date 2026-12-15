@@ -8,7 +8,8 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { AgentSqlPayload } from "../aiTools/agentSql/shared";
 import { AuthError } from "../auth";
 import { resetAuthConfigForTests } from "../auth/config";
-import { createCard, getCard, type Card } from "../cards";
+import { createCard, getCard, summarizeDeckState, type Card } from "../cards";
+import { queryWithWorkspaceScope, transactionWithWorkspaceScope } from "../database";
 import { createDeck } from "../decks";
 import { createMcpServer } from "../mcp/server";
 import { createAgentRoutes } from "../routes/agent";
@@ -30,6 +31,7 @@ import { ensureAgentSyncReplica } from "./syncIdentity";
 import type { AgentReviewCardFilter, AgentReviewInput } from "./reviewContract";
 import {
   nextReviewCard,
+  nextReviewCardInExecutor,
   type AgentReviewResult,
 } from "./reviews";
 
@@ -201,6 +203,21 @@ test("agent reviews select, filter, and schedule cards the way the first-party c
         ].join(" "),
         [cardId, dueAt, lastReviewedAt],
       );
+    const deferCards = async (cardIds: ReadonlyArray<string>, until: string) => {
+      const result = await queryWithWorkspaceScope(
+        actor,
+        `
+        INSERT INTO content.review_deferrals (
+          user_id, workspace_id, card_id, deferred_until, observed_fsrs_last_reviewed_at,
+          observed_maintenance_revision, client_updated_at, last_modified_by_replica_id, last_operation_id
+        )
+        SELECT security.current_user_id(), workspace_id, card_id, $3, fsrs_last_reviewed_at,
+               maintenance_revision, now(), $4, gen_random_uuid()
+        FROM content.cards WHERE workspace_id = $1 AND card_id = ANY($2::uuid[])`,
+        [workspaceId, cardIds, until, replicaId],
+      );
+      assert.equal(result.rowCount, cardIds.length);
+    };
     const sql = async (statement: string): Promise<AgentSqlPayload> => {
       const response = await app.request("/agent/sql/execute", {
         method: "POST",
@@ -490,6 +507,137 @@ test("agent reviews select, filter, and schedule cards the way the first-party c
         );
       },
     );
+
+    await t.test(
+      "personal deferrals skip the head of each bucket before LIMIT and preserve other members' queues",
+      async (t) => {
+        await tombstoneEveryCard();
+        const now = Date.now();
+        const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
+        const memberId = randomUUID();
+        await owner.query("INSERT INTO org.user_settings (user_id) VALUES ($1)", [memberId]);
+        t.after(async () => {
+          await owner.query("DELETE FROM org.user_settings WHERE user_id = $1", [memberId]);
+        });
+        await owner.query(
+          "INSERT INTO org.workspace_memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+          [workspaceId, memberId],
+        );
+        const member = { ...actor, userId: memberId };
+        const recent = await makeCard(["red", "blue"], at(-500));
+        const recentNext = await makeCard(["blue"], at(-490));
+        const overdue = await makeCard(["red"], at(-480));
+        const overdueNext = await makeCard(["red", "blue"], at(-470));
+        const fresh = await makeCard(["red", "blue"], at(-460));
+        const freshNext = await makeCard(["red"], at(-450));
+        await scheduleCard(recent.cardId, at(-10), at(-20));
+        await scheduleCard(recentNext.cardId, at(-10), at(-20));
+        await scheduleCard(overdue.cardId, at(-120), at(-240));
+        await scheduleCard(overdueNext.cardId, at(-90), at(-240));
+        const initial = await summarizeDeckState(userId, workspaceId);
+        assert.equal(initial.dueCards, 6);
+        await deferCards([recent.cardId, overdue.cardId, fresh.cardId], at(30));
+        const tags = { kind: "tags", tags: ["RED", "blue"] } as const;
+        for (const [index, card] of [recentNext, overdueNext, freshNext].entries()) {
+          assert.equal((await nextReviewCard(actor, tags)).card?.cardId, card.cardId);
+          assert.deepEqual(await summarizeDeckState(userId, workspaceId), { ...initial, dueCards: 3 - index });
+          await deferCards([card.cardId], at(60));
+        }
+        assert.deepEqual(await nextReviewCard(actor, allCards), { workspaceId, card: null, nextDueAt: at(30) });
+        assert.deepEqual(await summarizeDeckState(userId, workspaceId), { ...initial, dueCards: 0 });
+        assert.equal((await nextReviewCard(member, tags)).card?.cardId, recent.cardId);
+        assert.deepEqual(await summarizeDeckState(memberId, workspaceId), initial);
+        assert.equal((await getCard(userId, workspaceId, recent.cardId)).dueAt, at(-10));
+        assert.equal((await getCard(userId, workspaceId, fresh.cardId)).dueAt, null);
+      },
+    );
+
+    await t.test(
+      "an empty selection returns the earliest actual availability of scheduled and held new cards",
+      async () => {
+        await tombstoneEveryCard();
+        const now = Date.now();
+        const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
+        const fresh = await makeCard(["fresh", "mixed"], at(-500));
+        const later = await makeCard(["later", "mixed"], at(-490));
+        const earlier = await makeCard(["early"], at(-480));
+        const scheduled = await makeCard(["scheduled", "mixed"], at(-470));
+        const suspended = await makeCard(["mixed"], at(-460));
+        const deleted = await makeCard(["mixed"], at(-450));
+        await scheduleCard(later.cardId, at(120), at(-180));
+        await scheduleCard(earlier.cardId, at(5), at(-180));
+        await scheduleCard(scheduled.cardId, at(15), at(-180));
+        await deferCards([suspended.cardId, deleted.cardId, later.cardId], at(2));
+        await deferCards([fresh.cardId], at(20));
+        await deferCards([earlier.cardId], at(10));
+        await owner.query("UPDATE content.cards SET status = 'suspended' WHERE card_id = $1", [suspended.cardId]);
+        await owner.query("UPDATE content.cards SET deleted_at = now() WHERE card_id = $1", [deleted.cardId]);
+        const deck = await createDeck(userId, workspaceId, {
+          name: "Mixed returns",
+          filterDefinition: { version: 2, tags: ["MIXED"] },
+        }, { clientUpdatedAt: at(-440), lastModifiedByReplicaId: replicaId, lastOperationId: randomUUID() });
+        const expectReturn = async (filter: AgentReviewCardFilter, nextDueAt: string | null) => {
+          assert.deepEqual(await nextReviewCard(actor, filter), { workspaceId, card: null, nextDueAt });
+        };
+        await expectReturn(allCards, at(10));
+        await expectReturn({ kind: "deck", deckId: deck.deckId }, at(15));
+        await expectReturn({ kind: "tags", tags: ["later"] }, at(120));
+        await expectReturn({ kind: "tags", tags: ["fresh", "later"] }, at(20));
+        await expectReturn({ kind: "tags", tags: [] }, null);
+        assert.deepEqual(await summarizeDeckState(userId, workspaceId), {
+          totalCards: 5, dueCards: 0, newCards: 2, reviewedCards: 3, totalReps: 3, totalLapses: 0,
+        });
+        const reveal = await post("reveal", { cardId: fresh.cardId });
+        assert.equal(reveal.status, 200);
+        const grade = await submit({ cardId: fresh.cardId, reviewId: randomUUID(), rating: "Good", reviewedTimeZone });
+        assert.equal(grade.reps, 1);
+        await expectReturn({ kind: "tags", tags: ["fresh"] }, grade.dueAt);
+      },
+    );
+
+    await t.test("only the current schedule and reset basis can hold a card", async () => {
+      await tombstoneEveryCard();
+      const now = Date.now();
+      const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
+      const edited = await makeCard(["keep", "remove"], at(-500));
+      const reset = await makeCard(["reset"], at(-490));
+      const reviewed = await makeCard(["reviewed"], at(-480));
+      const cleared = await makeCard(["cleared"], at(-470));
+      const skewed = await makeCard(["skewed"], at(-460));
+      await scheduleCard(reviewed.cardId, at(-200), at(-250));
+      await owner.query("UPDATE content.cards SET maintenance_reset_at = $2 WHERE card_id = $1", [edited.cardId, at(-30)]);
+      await deferCards([edited.cardId, reset.cardId, reviewed.cardId, cleared.cardId, skewed.cardId], at(60));
+      await owner.query(`
+        UPDATE content.cards SET tags = '{keep}', maintenance_revision = 1,
+          maintenance_tag_removals = '{"remove":1}' WHERE card_id = $1`, [edited.cardId]);
+      await owner.query("UPDATE content.cards SET maintenance_reset_at = now() WHERE card_id = $1", [reset.cardId]);
+      await owner.query("UPDATE content.review_deferrals SET client_updated_at = $2 WHERE card_id = $1",
+        [skewed.cardId, at(10)]);
+      await owner.query("UPDATE content.cards SET maintenance_revision = 1, maintenance_reset_at = now() WHERE card_id = $1",
+        [skewed.cardId]);
+      await scheduleCard(reviewed.cardId, at(-90), at(-100));
+      await owner.query(
+        "UPDATE content.review_deferrals SET deleted_at = now(), deferred_until = NULL WHERE card_id = $1",
+        [cleared.cardId],
+      );
+      assert.deepEqual(await nextReviewCard(actor, { kind: "tags", tags: ["keep"] }),
+        { workspaceId, card: null, nextDueAt: at(60) });
+      for (const card of [reset, reviewed, cleared, skewed]) {
+        assert.equal((await nextReviewCard(actor, { kind: "tags", tags: card.tags })).card?.cardId, card.cardId);
+      }
+      assert.equal((await summarizeDeckState(userId, workspaceId)).dueCards, 4);
+
+      await scheduleCard(cleared.cardId, at(-120), at(-180));
+      await transactionWithWorkspaceScope(actor, async (executor) => {
+        await executor.query(`
+          UPDATE content.cards SET due_at = now(), fsrs_last_reviewed_at = now() - interval '1 hour'
+          WHERE card_id = $1`, [reviewed.cardId]);
+        await executor.query(`
+          UPDATE content.review_deferrals SET deferred_until = now(),
+            observed_fsrs_last_reviewed_at = now() - interval '1 hour' WHERE card_id = $1`, [reviewed.cardId]);
+        assert.equal((await nextReviewCardInExecutor(executor, workspaceId, null)).card?.cardId, reviewed.cardId);
+      });
+    });
 
     await t.test(
       "a submitted review takes the workspace scheduler's schedule at the server-stamped instant",
