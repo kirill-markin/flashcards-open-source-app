@@ -391,8 +391,13 @@ private struct ProgressStreakDayCell: View {
         )
         let streakStateTitle: String?
         switch self.day.streakState {
-        case .reviewed:
-            streakStateTitle = nil
+        case .reviewed where self.day.reviewCount == 0:
+            streakStateTitle = String(
+                localized: "progress.screen.streak.earned_day.accessibility",
+                defaultValue: "Streak day earned",
+                table: "Foundation",
+                comment: "Accessibility label component for a day that counted toward the streak without scheduled reviews"
+            )
         case .frozen:
             streakStateTitle = String(
                 localized: "progress.screen.streak.frozen_day.accessibility",
@@ -400,9 +405,7 @@ private struct ProgressStreakDayCell: View {
                 table: "Foundation",
                 comment: "Accessibility label component for a streak day preserved by a freeze credit"
             )
-        case .missed:
-            streakStateTitle = nil
-        case .pending:
+        case .reviewed, .missed, .pending:
             streakStateTitle = nil
         }
 
