@@ -1,5 +1,6 @@
 package com.flashcardsopensourceapp.data.local.repository.decks
 
+import androidx.room.withTransaction
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.cloud.sync.SyncLocalStore
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
@@ -16,34 +17,58 @@ import com.flashcardsopensourceapp.data.local.repository.DecksRepository
 import com.flashcardsopensourceapp.data.local.repository.cards.toCardSummary
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.requireCurrentWorkspace
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.runLocalOutboxMutationTransaction
+import com.flashcardsopensourceapp.data.local.repository.review.ReviewScope
+import com.flashcardsopensourceapp.data.local.repository.review.observeAtReviewDueClock
+import com.flashcardsopensourceapp.data.local.repository.review.observeDeferralChanges
+import com.flashcardsopensourceapp.data.local.repository.review.observeLocalReviewScope
+import com.flashcardsopensourceapp.data.local.repository.review.readReview
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import java.util.UUID
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class LocalDecksRepository(
     private val database: AppDatabase,
     private val preferencesStore: CloudPreferencesStore,
     private val syncLocalStore: SyncLocalStore
 ) : DecksRepository {
     override fun observeDecks(): Flow<List<DeckSummary>> {
-        return combine(
-            database.deckDao().observeDecks(),
-            database.cardDao().observeCardsWithRelations()
-        ) { decks, cards ->
-            val cardSummaries: List<CardSummary> = cards.map(::toCardSummary)
-            val nowMillis: Long = System.currentTimeMillis()
+        return observeLocalReviewScope(database, preferencesStore).flatMapLatest { scope ->
+            if (scope == null) flowOf(emptyList<DeckSummary>()) else observeDeckSummaries(scope)
+        }.distinctUntilChanged().flowOn(Dispatchers.Default)
+    }
 
-            decks.filter { deck -> deck.deletedAtMillis == null }.map { deck ->
-                toDeckSummary(
-                    deck = deck,
-                    cards = cardSummaries.filter { card -> card.deletedAtMillis == null },
-                    nowMillis = nowMillis
-                )
+    private fun observeDeckSummaries(scope: ReviewScope): Flow<List<DeckSummary>> {
+        val cards = database.cardDao().observeCardsWithRelations().map { rows ->
+            rows.filter { it.card.workspaceId == scope.workspaceId && it.card.deletedAtMillis == null }
+                .map(::toCardSummary)
+        }
+        return combine(database.deckDao().observeDecks(), cards) { decks, summaries ->
+            prepareDeckContents(
+                decks = decks.filter { it.workspaceId == scope.workspaceId && it.deletedAtMillis == null },
+                cards = summaries
+            )
+        }.flatMapLatest { decks ->
+            if (decks.isEmpty()) return@flatMapLatest flowOf(emptyList<DeckSummary>())
+            database.observeDeferralChanges(scope).observeAtReviewDueClock(
+                read = { now ->
+                    database.withTransaction {
+                        val review = database.readReview(scope, now)
+                        review to review.dueCount().nextDueAtMillis
+                    }
+                },
+                nextDueAtMillis = { it.second }
+            ).map { (review, _) ->
+                decks.map { it.summaryAt(review) }
             }
-        }.flowOn(Dispatchers.Default)
+        }
     }
 
     override fun observeDeck(deckId: String): Flow<DeckSummary?> {

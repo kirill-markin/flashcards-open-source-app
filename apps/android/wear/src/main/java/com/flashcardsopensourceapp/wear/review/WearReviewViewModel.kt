@@ -14,6 +14,7 @@ import com.flashcardsopensourceapp.data.local.model.review.ReviewSessionQueryInp
 import com.flashcardsopensourceapp.data.local.model.review.ReviewSessionQueryResult
 import com.flashcardsopensourceapp.data.local.model.review.ReviewSessionSnapshot
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.observeCurrentWorkspace
+import com.flashcardsopensourceapp.data.local.repository.review.ReviewActionScope
 import com.flashcardsopensourceapp.wear.WearAppGraph
 import com.flashcardsopensourceapp.wear.session.WearSessionViewModel
 import kotlinx.coroutines.CancellationException
@@ -21,7 +22,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -30,7 +30,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -54,7 +53,7 @@ data class WearReviewUiState(
 )
 
 private data class WearReviewScope(
-    val workspaceId: String,
+    val actionScope: ReviewActionScope,
     val reviewFilter: ReviewFilter
 )
 
@@ -71,15 +70,14 @@ private data class WearReviewDraft(
 )
 
 /**
- * The watch's Review session over the shared bounded queue: a rating hides its card at once, saves
- * it to the local outbox, then asks the session to sync. The workspace and Review filter are the
- * ones the phone handed over. See docs/fsrs-scheduling-logic.md#non-blocking-review.
+ * The compact watch UI supports scheduled Review only. It honors synced Later holds
+ * but offers neither Later nor Practice.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class WearReviewViewModel(
     private val appGraph: WearAppGraph,
     private val requestSync: () -> Unit,
-    successfulSyncs: Flow<Long?>
+    private val successfulSyncs: StateFlow<Long?>
 ) : ViewModel() {
     private val draftState = MutableStateFlow(
         value = WearReviewDraft(
@@ -91,8 +89,7 @@ class WearReviewViewModel(
         )
     )
 
-    /** Null until the session's first snapshot. */
-    private val sessionSnapshotState = MutableStateFlow<ReviewSessionSnapshot?>(value = null)
+    private val sessionResult = MutableStateFlow<ReviewSessionQueryResult?>(value = null)
     private val loadFailureMessageState = MutableStateFlow<String?>(value = null)
 
     /** The queue's "now"; it moves on a refresh or at the next due time, never on a rating. */
@@ -109,31 +106,23 @@ class WearReviewViewModel(
     private var nextDueRefreshJob: Job? = null
 
     // Reveal and failure changes must not restart the queries, so only the query inputs reach the repository.
-    private val queryInputs: Flow<ReviewSessionQueryInputs> = combine(draftState, queueNowMillis) { draft, nowMillis ->
-        makeWearReviewQueryInputs(draft = draft, nowMillis = nowMillis)
+    private val queryInputs = combine(draftState, queueNowMillis, successfulSyncs) { draft, nowMillis, syncAtMillis ->
+        makeWearReviewQueryInputs(draft, nowMillis, syncAtMillis)
     }.distinctUntilChanged()
 
-    private val reviewScopes: Flow<WearReviewScope?> = observeCurrentWorkspace(
-        database = appGraph.database,
-        preferencesStore = appGraph.cloudPreferencesStore
-    ).map { workspace ->
-        workspace?.workspaceId
-    }.distinctUntilChanged().flatMapLatest { workspaceId ->
-        if (workspaceId == null) {
-            flowOf(null)
-        } else {
-            appGraph.reviewPreferencesStore.observeSelectedReviewFilter(workspaceId = workspaceId).map { reviewFilter ->
-                WearReviewScope(workspaceId = workspaceId, reviewFilter = reviewFilter)
-            }
-        }
-    }.distinctUntilChanged()
+    private val reviewScopes = appGraph.reviewRepository.observeReviewActionScope(
+        observeCurrentWorkspace(
+            database = appGraph.database,
+            preferencesStore = appGraph.cloudPreferencesStore
+        ).map { workspace -> workspace?.workspaceId }
+    )
 
     val uiState: StateFlow<WearReviewUiState> = combine(
         draftState,
-        sessionSnapshotState,
+        sessionResult,
         loadFailureMessageState
-    ) { draft, snapshot, loadFailureMessage ->
-        makeWearReviewUiState(draft = draft, snapshot = snapshot, loadFailureMessage = loadFailureMessage)
+    ) { draft, result, loadFailureMessage ->
+        makeWearReviewUiState(draft = draft, snapshot = result?.snapshot, loadFailureMessage = loadFailureMessage)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
@@ -142,18 +131,29 @@ class WearReviewViewModel(
 
     init {
         viewModelScope.launch {
-            combine(reviewScopes, sessionRestartCount) { scope, _ -> scope }.collectLatest { scope ->
-                runSession(scope = scope)
+            sessionRestartCount.flatMapLatest { reviewScopes }.collectLatest { result ->
+                val scope = result.getOrNull()
+                if (scope == null) {
+                    runSession(scope = null)
+                    loadFailureMessageState.value = result.exceptionOrNull()?.let { it.message ?: it::class.java.name }
+                    return@collectLatest
+                }
+                appGraph.reviewPreferencesStore.observeSelectedReviewFilter(workspaceId = scope.workspaceId)
+                    .distinctUntilChanged().collectLatest { filter ->
+                        runSession(scope = WearReviewScope(actionScope = scope, reviewFilter = filter))
+                    }
             }
         }
         viewModelScope.launch {
             successfulSyncs.filterNotNull().collect {
-                refreshKeepingShownCard()
+                if (loadFailureMessageState.value != null) retry()
             }
         }
     }
 
     fun revealAnswer() {
+        val scope = sessionScope ?: return
+        if (!canUseRetainedCards(scope)) return
         draftState.update { draft ->
             val presentedCard = draft.presentedCard ?: return@update draft
             draft.copy(revealedCardId = presentedCard.cardId)
@@ -161,9 +161,11 @@ class WearReviewViewModel(
     }
 
     fun rate(rating: ReviewRating) {
+        val scope = sessionScope ?: return
+        val filter = sessionResolvedFilter ?: return
         val draft = draftState.value
         val ratedCard = draft.presentedCard ?: return
-        if (draft.revealedCardId != ratedCard.cardId) {
+        if (draft.revealedCardId != ratedCard.cardId || !canUseRetainedCards(scope)) {
             return
         }
         val pendingReviewedCard = PendingReviewedCard(cardId = ratedCard.cardId, updatedAtMillis = ratedCard.updatedAtMillis)
@@ -171,7 +173,7 @@ class WearReviewViewModel(
         val nextCard = draft.preparedNextCard
         val nextPreparedCard = nextCard?.let { shownCard ->
             chooseWearPreparedNextCard(
-                sessionCards = sessionSnapshotState.value?.cards ?: emptyList(),
+                sessionCards = sessionResult.value?.snapshot?.cards ?: emptyList(),
                 shownCard = shownCard,
                 pendingReviewedCards = pendingReviewedCards
             )
@@ -187,6 +189,8 @@ class WearReviewViewModel(
         )
         viewModelScope.launch {
             saveReview(
+                scope = scope.actionScope,
+                selectedFilter = filter,
                 ratedCard = ratedCard,
                 rating = rating,
                 reviewedAtMillis = reviewedAtMillis,
@@ -196,7 +200,6 @@ class WearReviewViewModel(
         }
     }
 
-    /** A sync or a return to the foreground; the shown card stays, and a failed read starts again. */
     fun refreshKeepingShownCard() {
         queueNowMillis.value = System.currentTimeMillis()
         if (loadFailureMessageState.value != null) {
@@ -208,15 +211,25 @@ class WearReviewViewModel(
         sessionRestartCount.update { count -> count + 1 }
     }
 
+    private fun canUseRetainedCards(scope: WearReviewScope): Boolean =
+        isCurrent(scope) && sessionResult.value?.queryInputs?.ratingRevision == (successfulSyncs.value ?: 0L)
+
+    private fun isCurrent(scope: WearReviewScope): Boolean =
+        appGraph.reviewRepository.isCurrentReviewScope(scope.actionScope) &&
+            appGraph.reviewPreferencesStore.loadSelectedReviewFilter(scope.actionScope.workspaceId) == scope.reviewFilter
+
     private suspend fun runSession(scope: WearReviewScope?) {
         val previousScope = sessionScope
         // Following the phone onto the scope already shown, such as the all-cards fallback it saves after
         // the selected deck was deleted, keeps the card.
-        val isShownScope = scope != null &&
-            previousScope?.workspaceId == scope.workspaceId &&
-            sessionResolvedFilter == scope.reviewFilter
+        val sameOwner = scope != null && scope.actionScope.sameOwnerAndWorkspace(previousScope?.actionScope)
+        val isShownScope = sameOwner &&
+            (previousScope?.reviewFilter == scope?.reviewFilter || sessionResolvedFilter == scope?.reviewFilter)
         if (isShownScope.not()) {
             startNewSession()
+        }
+        if (!sameOwner) {
+            draftState.update { it.copy(pendingReviewedCards = emptySet()) }
         }
         sessionScope = scope
         loadFailureMessageState.value = null
@@ -229,21 +242,27 @@ class WearReviewViewModel(
                 selectedFilter = scope.reviewFilter,
                 queryInputs = queryInputs
             ).flowOn(Dispatchers.Default).collect { result ->
-                applySnapshot(result = result)
+                if (result.workspaceId == scope.actionScope.workspaceId && isCurrent(scope)) {
+                    applySnapshot(result = result)
+                }
             }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             logWearReviewFailure(event = "watch_review_load_failed", error = error)
-            // A card already on screen stays reviewable; only an empty screen shows the failure.
+            if (!canUseRetainedCards(scope)) {
+                sessionResult.value = null
+                draftState.update { it.copy(presentedCard = null, preparedNextCard = null, revealedCardId = null) }
+            }
             loadFailureMessageState.value = error.message ?: error::class.java.name
         }
     }
 
     private fun startNewSession() {
         sessionGeneration += 1L
+        scheduleNextDueRefresh(nextDueAtMillis = null)
         sessionResolvedFilter = null
-        sessionSnapshotState.value = null
+        sessionResult.value = null
         draftState.update { draft ->
             draft.copy(
                 presentedCard = null,
@@ -263,15 +282,9 @@ class WearReviewViewModel(
         val draft = draftState.value
         // A snapshot read before a rating, a save, or a failed save's return can arrive after it and would
         // undo it. Every such change moves the inputs, whose own snapshot follows.
-        val snapshotQueryInputs = result.queryInputs
-        if (
-            snapshotQueryInputs != null &&
-            snapshotQueryInputs != makeWearReviewQueryInputs(draft = draft, nowMillis = queueNowMillis.value)
-        ) {
+        if (result.queryInputs != makeWearReviewQueryInputs(draft, queueNowMillis.value, successfulSyncs.value)) {
             return
         }
-        scheduleNextDueRefresh(nextDueAtMillis = snapshot.nextDueAtMillis)
-
         val previousResolvedFilter = sessionResolvedFilter
         sessionResolvedFilter = snapshot.selectedFilter
         val hasPinnedCards = draft.presentedCard != null || draft.preparedNextCard != null
@@ -283,7 +296,8 @@ class WearReviewViewModel(
             return
         }
 
-        sessionSnapshotState.value = snapshot
+        scheduleNextDueRefresh(nextDueAtMillis = snapshot.nextDueAtMillis)
+        sessionResult.value = result
         draftState.update { current ->
             current.copy(
                 presentedCard = snapshot.presentedCard,
@@ -294,6 +308,8 @@ class WearReviewViewModel(
     }
 
     private suspend fun saveReview(
+        scope: ReviewActionScope,
+        selectedFilter: ReviewFilter,
         ratedCard: ReviewCard,
         rating: ReviewRating,
         reviewedAtMillis: Long,
@@ -302,7 +318,9 @@ class WearReviewViewModel(
     ) {
         try {
             appGraph.reviewRepository.recordReview(
-                cardId = ratedCard.cardId,
+                scope = scope,
+                selectedFilter = selectedFilter,
+                card = ratedCard,
                 rating = rating,
                 reviewedAtMillis = reviewedAtMillis
             )
@@ -310,6 +328,7 @@ class WearReviewViewModel(
             throw error
         } catch (error: Exception) {
             logWearReviewFailure(event = "watch_review_submission_failed", error = error)
+            if (!scope.sameOwnerAndWorkspace(sessionScope?.actionScope)) return
             restoreFailedReview(
                 ratedCard = ratedCard,
                 pendingReviewedCard = pendingReviewedCard,
@@ -318,6 +337,7 @@ class WearReviewViewModel(
             )
             return
         }
+        if (!scope.sameOwnerAndWorkspace(sessionScope?.actionScope)) return
         draftState.update { draft ->
             draft.copy(pendingReviewedCards = draft.pendingReviewedCards - pendingReviewedCard)
         }
@@ -336,9 +356,14 @@ class WearReviewViewModel(
         errorMessage: String
     ) {
         val scope = sessionScope
-        val rollbackCard: ReviewCard? = if (scope != null && generation == sessionGeneration) {
+        val filter = sessionResolvedFilter
+        val syncAtMillis = successfulSyncs.value
+        val rollbackCard: ReviewCard? = if (
+            scope != null && filter != null && generation == sessionGeneration && isCurrent(scope)
+        ) {
             try {
-                appGraph.reviewRepository.loadActiveReviewCard(selectedFilter = scope.reviewFilter, cardId = ratedCard.cardId)
+                appGraph.reviewRepository.loadActiveReviewCard(selectedFilter = filter, cardId = ratedCard.cardId)
+                    ?.takeIf { isCurrent(scope) && syncAtMillis == successfulSyncs.value }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -349,6 +374,7 @@ class WearReviewViewModel(
             null
         }
 
+        if (scope?.actionScope?.sameOwnerAndWorkspace(sessionScope?.actionScope) != true) return
         draftState.update { draft ->
             val pendingReviewedCards = draft.pendingReviewedCards - pendingReviewedCard
             if (generation != sessionGeneration) {
@@ -398,12 +424,18 @@ class WearReviewViewModel(
     }
 }
 
-private fun makeWearReviewQueryInputs(draft: WearReviewDraft, nowMillis: Long): ReviewSessionQueryInputs {
+private fun makeWearReviewQueryInputs(
+    draft: WearReviewDraft,
+    nowMillis: Long,
+    syncAtMillis: Long?
+): ReviewSessionQueryInputs {
     return ReviewSessionQueryInputs(
         pendingReviewedCards = draft.pendingReviewedCards,
         presentedCardId = draft.presentedCard?.cardId,
         preparedNextCardId = draft.preparedNextCard?.cardId,
-        nowMillis = nowMillis
+        nowMillis = maxOf(nowMillis, syncAtMillis ?: nowMillis),
+        // A completed sync invalidates both kept cards even when the queue clock has already advanced.
+        ratingRevision = syncAtMillis ?: 0L
     )
 }
 

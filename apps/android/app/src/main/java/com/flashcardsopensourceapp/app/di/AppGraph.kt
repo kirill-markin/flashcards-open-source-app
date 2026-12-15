@@ -365,6 +365,7 @@ class AppGraph(
     val reviewNotificationsManager = ReviewNotificationsManager(
         context = context,
         database = database,
+        preferencesStore = cloudPreferencesStore,
         currentWorkspaceIdProvider = {
             loadActiveNotificationWorkspaceIdOrNull()
         },

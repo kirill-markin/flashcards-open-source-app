@@ -102,6 +102,59 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 
 @OptIn(ExperimentalCoroutinesApi::class)
+private fun observeLocalReviewActionScope(
+    database: AppDatabase,
+    preferencesStore: CloudPreferencesStore,
+    workspaceIds: Flow<String?>
+): Flow<Result<ReviewActionScope?>> {
+    val accountChanges = preferencesStore.observeCloudSettings().flatMapLatest { settings ->
+        if (settings.cloudState == CloudAccountState.GUEST) {
+            preferencesStore.observePendingGuestUpgrade().map { Result.success(Unit) }
+                .catch { error -> emit(Result.failure(error)) }
+        } else flowOf(Result.success(Unit))
+    }
+    return combine(
+        workspaceIds.distinctUntilChanged(),
+        database.invalidationTracker.createFlow("app_local_settings"),
+        accountChanges,
+        preferencesStore.observeServerConfiguration(),
+        preferencesStore.observeCloudCredentialRecoveryState()
+    ) { workspaceId, _, account, _, _ ->
+        if (workspaceId == null) return@combine Result.success<ReviewActionScope?>(null)
+        try {
+            account.getOrThrow()
+            database.withTransaction {
+                val persisted = database.appLocalSettingsDao().loadSettings()
+                val settings = preferencesStore.currentCloudSettings()
+                if (persisted == null || !persisted.matchesReviewIdentity(settings) ||
+                    (settings.activeWorkspaceId != null && settings.activeWorkspaceId != workspaceId)
+                ) return@withTransaction Result.success<ReviewActionScope?>(null)
+                // Wait for Room and preferences to agree without reporting a workspace exit.
+                if (persisted.updatedAtMillis != settings.updatedAtMillis ||
+                    persisted.linkedEmail != settings.linkedEmail
+                ) return@withTransaction null
+                Result.success(preferencesStore.resolveReviewActionScope(database, workspaceId))
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.e("LocalReviewRepository", "Could not verify the review workspace", error)
+            Result.failure(error)
+        }
+    }.filterNotNull().distinctUntilChanged().flowOn(Dispatchers.IO)
+}
+
+internal fun observeLocalReviewScope(
+    database: AppDatabase,
+    preferencesStore: CloudPreferencesStore
+): Flow<ReviewScope?> {
+    val workspaceIds = observeCurrentWorkspace(database, preferencesStore).map { it?.workspaceId }
+    return observeLocalReviewActionScope(database, preferencesStore, workspaceIds)
+        .map { result -> result.getOrNull()?.let { ReviewScope(it.owner.key, it.workspaceId) } }
+        .distinctUntilChanged()
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
 class LocalReviewRepository(
     private val database: AppDatabase,
     private val preferencesStore: CloudPreferencesStore,
@@ -383,52 +436,15 @@ class LocalReviewRepository(
         }.distinctUntilChanged()
     }
 
-    override fun observeReviewActionScope(workspaceIds: Flow<String?>): Flow<Result<ReviewActionScope?>> {
-        val accountChanges = preferencesStore.observeCloudSettings().flatMapLatest { settings ->
-            if (settings.cloudState == CloudAccountState.GUEST) {
-                preferencesStore.observePendingGuestUpgrade().map { Result.success(Unit) }
-                    .catch { error -> emit(Result.failure(error)) }
-            } else flowOf(Result.success(Unit))
-        }
-        return combine(
-            workspaceIds.distinctUntilChanged(),
-            database.invalidationTracker.createFlow("app_local_settings"),
-            accountChanges,
-            preferencesStore.observeServerConfiguration(),
-            preferencesStore.observeCloudCredentialRecoveryState()
-        ) { workspaceId, _, account, _, _ ->
-            if (workspaceId == null) return@combine Result.success<ReviewActionScope?>(null)
-            try {
-                account.getOrThrow()
-                database.withTransaction {
-                    val persisted = database.appLocalSettingsDao().loadSettings()
-                    val settings = preferencesStore.currentCloudSettings()
-                    if (persisted == null || !persisted.matchesReviewIdentity(settings) ||
-                        (settings.activeWorkspaceId != null && settings.activeWorkspaceId != workspaceId)
-                    ) return@withTransaction Result.success<ReviewActionScope?>(null)
-                    // Wait for Room and preferences to agree without reporting a workspace exit.
-                    if (persisted.updatedAtMillis != settings.updatedAtMillis ||
-                        persisted.linkedEmail != settings.linkedEmail
-                    ) return@withTransaction null
-                    Result.success(preferencesStore.resolveReviewActionScope(database, workspaceId))
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                Log.e("LocalReviewRepository", "Could not verify the review workspace", error)
-                Result.failure(error)
-            }
-        }.filterNotNull().distinctUntilChanged().flowOn(Dispatchers.IO)
-    }
+    override fun observeReviewActionScope(workspaceIds: Flow<String?>): Flow<Result<ReviewActionScope?>> =
+        observeLocalReviewActionScope(database, preferencesStore, workspaceIds)
 
     override fun observeReviewOwner(): Flow<ReviewOwner> =
         observeReviewActionScope(observeReviewWorkspaceId()).mapNotNull { it.getOrNull()?.owner }
 
     override fun isCurrentReviewScope(scope: ReviewActionScope): Boolean = scope.isCurrent(preferencesStore)
 
-    private fun observeReviewScope(): Flow<ReviewScope?> = observeReviewActionScope(observeReviewWorkspaceId())
-        .map { result -> result.getOrNull()?.let { ReviewScope(it.owner.key, it.workspaceId) } }
-        .distinctUntilChanged()
+    private fun observeReviewScope(): Flow<ReviewScope?> = observeLocalReviewScope(database, preferencesStore)
 
     override fun observeReviewTiming(): Flow<ReviewTimingPreferences> =
         preferencesStore.observeAccountPreferences().map { it.reviewTiming }.distinctUntilChanged()

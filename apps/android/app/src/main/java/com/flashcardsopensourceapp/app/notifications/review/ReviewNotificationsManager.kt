@@ -34,6 +34,7 @@ import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsNotificationKind
 import com.flashcardsopensourceapp.core.ui.R as CoreUiR
 import com.flashcardsopensourceapp.core.ui.content.makeMarkdownPlainText
+import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.CardEntity
 import com.flashcardsopensourceapp.data.local.database.review.loadTopActiveReviewCard
@@ -60,6 +61,7 @@ import com.flashcardsopensourceapp.data.local.notifications.reviewNotificationWo
 import com.flashcardsopensourceapp.data.local.notifications.reviewReminderScheduledNotificationIdentities
 import com.flashcardsopensourceapp.data.local.notifications.strictReminderWorkLimit
 import com.flashcardsopensourceapp.data.local.notifications.unreportedScheduledNotificationIdentities
+import com.flashcardsopensourceapp.data.local.repository.ReviewRepository
 import com.flashcardsopensourceapp.data.local.review.ReviewPreferencesStore
 import com.flashcardsopensourceapp.feature.review.reviewTextProvider
 import kotlinx.coroutines.CancellationException
@@ -99,7 +101,10 @@ private data class ReviewNotificationsReconcileBatch(
 ) {
     fun merge(command: ReviewNotificationsReconcileCommand): ReviewNotificationsReconcileBatch {
         return ReviewNotificationsReconcileBatch(
-            trigger = command.trigger,
+            // A question refresh must not replace an explicit scheduling request in the same batch.
+            trigger = if (command.trigger == ReviewNotificationsReconcileTrigger.REVIEW_QUEUE_CHANGED) {
+                trigger
+            } else command.trigger,
             nowMillis = command.nowMillis,
             generation = command.generation,
             requiresDeliveredCleanup = requiresDeliveredCleanup || command.requiresDeliveredCleanup,
@@ -127,6 +132,7 @@ private fun makeReviewNotificationsReconcileBatch(
 class ReviewNotificationsManager(
     private val context: Context,
     private val database: AppDatabase,
+    private val preferencesStore: CloudPreferencesStore,
     private val currentWorkspaceIdProvider: suspend () -> String?,
     private val reviewPreferencesStore: ReviewPreferencesStore,
     private val reviewNotificationsStore: ReviewNotificationsStore,
@@ -189,14 +195,86 @@ class ReviewNotificationsManager(
         }
     }
 
-    /**
-     * Reconciles review reminder notifications for the current workspace.
-     *
-     * The operation is idempotent and safe to call repeatedly. It clears stale
-     * system notifications when the trigger requires it, removes pending review
-     * work for the current workspace, recomputes the desired reminder payloads,
-     * and schedules the resulting payloads again.
-     */
+    internal suspend fun reconcileIfReviewSourceChanged(
+        workspaceId: String?,
+        cardId: String?,
+        reviewRepository: ReviewRepository
+    ) {
+        if (workspaceId == null || !reviewNotificationsStore.loadSettings().isEnabled ||
+            !hasNotificationPermission(context = context)
+        ) return
+        try {
+            notificationDeliveryGate.runExclusive {
+                val scheduled = reviewNotificationsStore.loadScheduledPayloads()
+                val now = System.currentTimeMillis()
+                val changed = scheduled.filter { it.workspaceId == workspaceId && it.cardId != cardId }
+                if (scheduled.isEmpty() || changed.any { it.scheduledAtMillis > now }) {
+                    reconcileCurrentWorkspaceReviewNotifications(
+                        trigger = ReviewNotificationsReconcileTrigger.REVIEW_QUEUE_CHANGED,
+                        nowMillis = now
+                    )
+                }
+                clearIneligibleDeliveredQuestions(
+                    workspaceId = workspaceId,
+                    occurrences = changed.filter { it.cardId != null && it.scheduledAtMillis <= now },
+                    reviewRepository = reviewRepository
+                )
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.e(
+                reviewNotificationsManagerLogTag,
+                "event=review_notification_source_refresh_failed workspace_id=$workspaceId " +
+                    renderSanitizedThrowableLogFields(error = error)
+            )
+        }
+    }
+
+    private suspend fun clearIneligibleDeliveredQuestions(
+        workspaceId: String,
+        occurrences: List<ScheduledReviewNotificationPayload>,
+        reviewRepository: ReviewRepository
+    ) {
+        if (occurrences.isEmpty()) return
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val delivered = manager.activeNotifications.filter(::isReviewReminderNotification).associateBy { it.tag }
+        val candidates = occurrences.filter { reviewReminderNotificationTag(it.requestId) in delivered }
+        // A question can still be eligible after another card moves ahead of it.
+        for ((id, reminders) in candidates.groupBy { it.cardId }) {
+            if (id == null || reviewRepository.loadActiveReviewCard(ReviewFilter.AllCards, id) != null) continue
+            if (currentWorkspaceIdProvider() != workspaceId) return
+            for (reminder in reminders) {
+                val notification = delivered.getValue(reviewReminderNotificationTag(reminder.requestId))
+                manager.cancel(notification.tag, notification.id)
+            }
+        }
+    }
+
+    // WorkManager owns the occurrence. Its original text may predate a hold or its expiry.
+    internal suspend fun refreshReviewSource(
+        workspaceId: String,
+        matches: (ScheduledReviewNotificationPayload) -> Boolean
+    ): String? {
+        if (preferencesStore.currentCloudSettings().activeWorkspaceId != workspaceId) return null
+        val scheduled = reviewNotificationsStore.loadScheduledPayloads()
+        if (scheduled.none { it.workspaceId == workspaceId && matches(it) }) return null
+        val plan = loadReviewNotificationFilterPlan(
+            workspaceId = workspaceId,
+            selectedReviewFilter = reviewPreferencesStore.loadSelectedReviewFilter(workspaceId)
+        ) as? ReviewNotificationFilterPlan.Schedule ?: return null
+        val card = loadCurrentReviewNotificationCard(workspaceId, plan.queryReviewFilter, System.currentTimeMillis())
+        val text = card?.frontText ?: reviewTextProvider(context = context).notificationFallbackFrontText
+        val filter = makePersistedReviewFilter(plan.payloadReviewFilter)
+        val updated = scheduled.map { payload ->
+            if (payload.workspaceId == workspaceId && matches(payload)) {
+                payload.copy(reviewFilter = filter, cardId = card?.cardId, frontText = text)
+            } else payload
+        }
+        if (updated != scheduled) reviewNotificationsStore.saveScheduledPayloads(updated)
+        return text
+    }
+
     fun reconcileCurrentWorkspaceReviewNotifications(
         trigger: ReviewNotificationsReconcileTrigger,
         nowMillis: Long
@@ -310,6 +388,16 @@ class ReviewNotificationsManager(
         val permissionAllowed: Boolean = hasNotificationPermission(context = context)
         reviewNotificationsStore.migrateLegacySettings(currentWorkspaceId = workspaceId)
         val storedScheduledCountBefore: Int = reviewNotificationsStore.loadScheduledPayloads().size
+        if (trigger == ReviewNotificationsReconcileTrigger.REVIEW_QUEUE_CHANGED &&
+            !shouldClearDeliveredReviewNotifications && storedScheduledCountBefore > 0 &&
+            permissionAllowed && reviewNotificationsStore.loadSettings().isEnabled
+        ) {
+            notificationDeliveryGate.runExclusive {
+                val now = System.currentTimeMillis()
+                refreshReviewSource(workspaceId) { it.scheduledAtMillis > now }
+            }
+            return
+        }
         emitReviewSchedulingBreadcrumb(
             diagnostic = makeReviewSchedulingDiagnostic(
                 stage = "reconcile_start",
@@ -494,10 +582,12 @@ class ReviewNotificationsManager(
                 }
             }
         }
-        payloads.forEach { payload ->
-            enqueuePayload(payload = payload, nowMillis = nowMillis)
+        notificationDeliveryGate.runExclusive {
+            payloads.forEach { payload ->
+                enqueuePayload(payload = payload, nowMillis = nowMillis)
+            }
+            reviewNotificationsStore.saveScheduledPayloads(payloads = payloads)
         }
-        reviewNotificationsStore.saveScheduledPayloads(payloads = payloads)
         reportScheduledReviewNotifications(
             mode = settings.selectedMode,
             payloads = payloads,
@@ -657,8 +747,6 @@ class ReviewNotificationsManager(
             identities = identities,
             nowMillis = nowMillis
         )
-        // Reconciles run on every foreground, permission change, settings change, filter change and
-        // recorded review, and the steady state changes nothing, so the disk write is skipped.
         if (merged != reported) {
             reviewNotificationsStore.saveReportedScheduledReviewNotifications(reported = merged)
         }
@@ -666,7 +754,9 @@ class ReviewNotificationsManager(
 
     private suspend fun clearReviewScheduling() {
         workManager.cancelAllWorkByTag(reviewNotificationWorkTag).await()
-        reviewNotificationsStore.saveScheduledPayloads(payloads = emptyList())
+        notificationDeliveryGate.runExclusive {
+            reviewNotificationsStore.saveScheduledPayloads(payloads = emptyList())
+        }
     }
 
     private suspend fun saveEmptyReviewSchedulingAndEmitSkippedDiagnostic(
@@ -857,7 +947,8 @@ class ReviewNotificationsManager(
         nowMillis: Long
     ): CurrentReviewNotificationCard? {
         val card = loadTopActiveReviewCard(
-            reviewCardSelectionDao = database.reviewCardSelectionDao(),
+            database = database,
+            preferencesStore = preferencesStore,
             workspaceId = workspaceId,
             nowMillis = nowMillis,
             tagNames = emptyList()
@@ -911,7 +1002,8 @@ class ReviewNotificationsManager(
         }
 
         val card = loadTopActiveReviewCard(
-            reviewCardSelectionDao = database.reviewCardSelectionDao(),
+            database = database,
+            preferencesStore = preferencesStore,
             workspaceId = workspaceId,
             nowMillis = nowMillis,
             tagNames = exactTagNames
@@ -941,7 +1033,8 @@ class ReviewNotificationsManager(
         }
 
         return loadTopActiveReviewCard(
-            reviewCardSelectionDao = database.reviewCardSelectionDao(),
+            database = database,
+            preferencesStore = preferencesStore,
             workspaceId = workspaceId,
             nowMillis = nowMillis,
             tagNames = exactTagNames

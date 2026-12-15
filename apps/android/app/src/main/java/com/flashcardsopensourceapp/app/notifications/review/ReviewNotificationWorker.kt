@@ -114,13 +114,17 @@ open class ReviewNotificationWorker(
         val store = appGraph.reviewNotificationsStore
         store.migrateLegacySettings(currentWorkspaceId = currentWorkspaceId)
         return appGraph.notificationDeliveryGate.runExclusive {
+            val deliveryText: String?
             val finalWorkspaceId = try {
+                deliveryText = appGraph.reviewNotificationsManager.refreshReviewSource(workspaceId) {
+                    it.requestId == requestId
+                }
                 appGraph.loadActiveNotificationWorkspaceIdOrNull()
             } catch (error: CancellationException) {
                 throw error
             } catch (error: SQLiteException) {
                 logRecoverableFailure(
-                    stage = "worker_final_workspace_read_retry",
+                    stage = "worker_final_source_read_retry",
                     requestId = requestId,
                     workspaceId = workspaceId,
                     error = error
@@ -157,9 +161,18 @@ open class ReviewNotificationWorker(
                 return@runExclusive Result.success()
             }
 
+            if (deliveryText == null) {
+                addWorkerBreadcrumb(
+                    stage = "worker_stale_source",
+                    requestId = requestId,
+                    workspaceId = workspaceId,
+                    permissionAllowed = finalPermissionAllowed
+                )
+                return@runExclusive Result.success()
+            }
             showReviewReminderNotification(
                 context = applicationContext,
-                frontText = frontText,
+                frontText = deliveryText,
                 requestId = requestId,
                 showAppIconBadge = finalSettings.showAppIconBadge
             )

@@ -8,6 +8,7 @@ import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.CardEntity
 import com.flashcardsopensourceapp.data.local.database.entities.reviewModeOwnerKey
 import com.flashcardsopensourceapp.data.local.model.cards.decodeCardMetadataJson
+import com.flashcardsopensourceapp.data.local.repository.review.resolveReviewActionScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flow
@@ -301,8 +302,9 @@ suspend fun loadTopActiveReviewCard(
     nowMillis: Long,
     tagNames: List<String>
 ): CardEntity? = database.withTransaction {
+    val ownerKey = preferencesStore.resolveReviewActionScope(database, workspaceId).owner.key
     val holds = database.reviewCountDao().filterReviewHolds(
-        workspaceId, database.loadReviewHolds(preferencesStore.currentReviewOwnerKey(), workspaceId, nowMillis), tagNames
+        workspaceId, database.loadReviewHolds(ownerKey, workspaceId, nowMillis), tagNames
     )
     if (holds.isEmpty()) {
         return@withTransaction loadTopActiveReviewCard(database.reviewCardSelectionDao(), workspaceId, nowMillis, tagNames)
