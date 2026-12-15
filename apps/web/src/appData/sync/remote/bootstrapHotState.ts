@@ -9,11 +9,12 @@ import {
   loadWorkspaceSyncState,
 } from "../../../localDb/cards/workspace";
 import type { CanonicalReceiptRecovery } from "../../../localDb/cards/workspace/cardStatusSync";
-import { listStatusReceipts, type PersistedOutboxRecord } from "../../../localDb/sync/outbox";
+import { listOutboxRecords, listStatusReceipts, type PersistedOutboxRecord } from "../../../localDb/sync/outbox";
 import { readIndexedDbOpenLifecycleSnapshotForDiagnostics } from "../../../localDb/core/database";
 import {
   bindReviewModeSyncAccount,
   ensurePersistentStorage,
+  loadCloudSettings,
   readPersistentStorageState,
   type PersistentStorageState,
 } from "../../../localDb/sync/cloudSettings";
@@ -32,7 +33,9 @@ import {
   observeToleratedSlowHotBootstrap,
 } from "../observation/syncLifecycleObservation";
 import {
+  canWriteSyncRestoreHistory,
   loadSyncRestoreHistoryEntry,
+  needsSyncRestoreHistoryBackfill,
   storeSyncRestoreHistoryEntry,
   type SyncRestoreHistoryEntry,
 } from "../restore/syncRestoreHistory";
@@ -254,15 +257,20 @@ async function storeCurrentWorkspaceRestoreHistory(
   });
 }
 
-async function loadAndStoreCurrentWorkspaceRestoreHistory(
+async function backfillWorkspaceRestoreHistory(
   input: WorkspaceRemoteSyncInput,
   lastAppliedHotChangeId: number,
   persistentStorageState: PersistentStorageState,
 ): Promise<void> {
+  if (!needsSyncRestoreHistoryBackfill(input)) return;
+  if ((await listOutboxRecords(input.workspaceId)).length > 0 || input.hasFailed()) return;
+  input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
+  if (!canWriteSyncRestoreHistory()) return;
   const localCardCount = await loadActiveCardCount(input.workspaceId);
-  if (input.hasFailed()) {
-    return;
-  }
+  if (input.hasFailed()) return;
+  await loadCloudSettings(input);
+  if (input.hasFailed()) return;
+  input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
   await storeCurrentWorkspaceRestoreHistory(input, lastAppliedHotChangeId, localCardCount, persistentStorageState);
 }
 
@@ -322,7 +330,7 @@ export async function bootstrapHotState(input: WorkspaceRemoteSyncInput): Promis
         didApplyRemoteChanges: false,
       };
     }
-    await loadAndStoreCurrentWorkspaceRestoreHistory(
+    await backfillWorkspaceRestoreHistory(
       input,
       syncStateBefore.lastAppliedHotChangeId,
       persistentStorageState,
