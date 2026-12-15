@@ -123,9 +123,22 @@ func makeProgressPracticeProjection(
     if let checkpoint, checkpoint.dates.isSubset(of: serverDates) {
         if checkpoint.referenceDate == today {
             // A fresher series supplies calendar evidence, not an answer to overlay on the summary.
-            mergedSummary = try mergeProgressSummary(
-                serverBase: checkpoint.summary, localFallbackActiveDates: localDates, referenceLocalDate: today
-            )
+            let baseDates: Set<String>
+            if reportedDates.count != checkpoint.summary.activeReviewDays, let last = checkpoint.summary.lastReviewedOn {
+                baseDates = serverDates.filter { $0 <= last }
+            } else {
+                baseDates = reportedDates
+            }
+            let canReplay = try baseDates.count == checkpoint.summary.activeReviewDays
+                && practiceDates.contains { $0 < today && !baseDates.contains($0) }
+                && makeProgressActivity(reviewDates: baseDates, today: today).summary == checkpoint.summary
+            if !canReplay {
+                mergedSummary = try mergeProgressSummary(
+                    serverBase: checkpoint.summary, localFallbackActiveDates: localDates, referenceLocalDate: today
+                )
+            } else if baseDates != serverDates {
+                mergedSummary = try makeProgressActivity(reviewDates: baseDates.union(localDates), today: today).summary
+            }
         } else if checkpoint.referenceDate < today, let last = checkpoint.summary.lastReviewedOn,
                   serverDates.count(where: { $0 <= last }) < checkpoint.summary.activeReviewDays {
             let summary = checkpoint.summary
