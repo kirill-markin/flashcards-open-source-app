@@ -1,14 +1,18 @@
 import { isCardEligibleForReview } from "../../../appData/domain";
+import { deriveDueAtMillis } from "../../../appData/domain/dueAt";
 import type { Card } from "../../../types";
 import {
   closeDatabaseAfter,
   runReadwrite,
   type CanonicalCardStatus,
+  type DatabaseStores,
   type StoredCard,
 } from "../../core/database";
+import { requestReviewDeferral, reviewModeScope } from "../../reviews/reviewModes";
 import {
   compareCardOutboxRecords,
   isCardUpsertOutboxRecord,
+  isPendingReviewDeferral,
   isScheduleRelevantCardOutboxRecord,
   requestWorkspaceOutboxRecords,
   type CardUpsertOutboxRecord,
@@ -194,23 +198,34 @@ export function reconcileMissingCardStatusReceipts(
   };
 }
 
-export type OutboxOperationOutcome = string | Readonly<{ rejectedPracticeError: string }> | Readonly<{
-  hotChangeId: number | null;
-  checkDeferredSnapshot: boolean;
-}> | null;
+export type OutboxOperationOutcome =
+  | string
+  | Readonly<{ rejectedPracticeError: string }>
+  | Readonly<{ cardId: string; appliedDeferralChangeId: number }>
+  | Readonly<{ hotChangeId: number | null; checkDeferredSnapshot: boolean }>
+  | null;
 
 export async function settleOutboxBatch(
   workspaceId: string,
   outcomes: ReadonlyMap<string, OutboxOperationOutcome>,
   owner: SyncCacheOwner,
   requireCurrentSync: () => void,
-): Promise<CardStatusChanges & Readonly<{ didStoreCanonicalReceipt: boolean }>> {
+): Promise<CardStatusChanges & Readonly<{
+  didStoreCanonicalReceipt: boolean;
+  changedDeferralCardIds: ReadonlyArray<string>;
+}>> {
+  const changedDeferralCardIds: Array<string> = [];
   let didApplyRemoteChanges = false;
   let didChangeReviewSchedule = false;
   let didStoreCanonicalReceipt = false;
-  const hasReceiptCandidate = [...outcomes.values()].some((outcome) =>
+  const results = [...outcomes.values()];
+  const hasReceiptCandidate = results.some((outcome) =>
     outcome !== null && typeof outcome === "object" && "hotChangeId" in outcome);
-  await closeDatabaseAfter((database) => runReadwrite(database, ["cards", "outbox", "meta"], (transaction, continueRequest) => {
+  const stores: Array<DatabaseStores> = ["cards", "outbox", "meta"];
+  if (results.some((outcome) => outcome !== null && typeof outcome === "object" && "appliedDeferralChangeId" in outcome)) {
+    stores.push("reviewDeferrals");
+  }
+  await closeDatabaseAfter((database) => runReadwrite(database, stores, (transaction, continueRequest) => {
     requireCurrentSync();
     const outbox = transaction.objectStore("outbox");
     function persistOutcome(
@@ -227,6 +242,38 @@ export async function settleOutboxBatch(
         };
         outbox.put(next);
         return next;
+      }
+
+      if ("appliedDeferralChangeId" in outcome) {
+        const scope = reviewModeScope(workspaceId, owner);
+        if (!isPendingReviewDeferral(record, scope, outcome.cardId)) return record;
+        outbox.delete([workspaceId, record.operationId]);
+        continueRequest(requestReviewDeferral(transaction, scope, outcome.cardId), (stored) => {
+          requireCurrentSync();
+          if (stored?.lastOperationId !== record.operationId || stored.lastSyncHotChangeId !== undefined) return;
+          const deferrals = transaction.objectStore("reviewDeferrals");
+          const syncAccountId = owner.syncAccount?.canonicalAccountId ?? owner.userId;
+          const confirmed = record.confirmedDeferral;
+          if (confirmed?.lastSyncHotChangeId !== undefined && confirmed.lastSyncHotChangeId > outcome.appliedDeferralChangeId
+            && (confirmed.syncAccountId ?? owner.userId) === syncAccountId) {
+            deferrals.put(confirmed);
+            const now = Date.now();
+            const wasActive = (stored.activeUntilMillis ?? 0) > now;
+            const isActive = (confirmed.activeUntilMillis ?? 0) > now;
+            if (wasActive !== isActive || (isActive && (stored.activeUntilMillis !== confirmed.activeUntilMillis
+              || stored.maintenanceRevision !== confirmed.maintenanceRevision
+              || deriveDueAtMillis(stored.fsrsLastReviewedAt) !== deriveDueAtMillis(confirmed.fsrsLastReviewedAt)))) {
+              changedDeferralCardIds.push(outcome.cardId);
+            }
+            return;
+          }
+          // Until the canonical pull arrives, an older replay can have a later clock than the accepted tap.
+          deferrals.put({
+            ...stored, lastSyncHotChangeId: outcome.appliedDeferralChangeId,
+            ...(syncAccountId !== owner.userId ? { syncAccountId } : {}),
+          });
+        });
+        return null;
       }
 
       const snapshot = outcome.checkDeferredSnapshot && record.recoverySnapshotPending === true;
@@ -294,5 +341,5 @@ export async function settleOutboxBatch(
     });
     return null;
   }));
-  return { didApplyRemoteChanges, didChangeReviewSchedule, didStoreCanonicalReceipt };
+  return { didApplyRemoteChanges, didChangeReviewSchedule, didStoreCanonicalReceipt, changedDeferralCardIds };
 }

@@ -8,6 +8,7 @@ import {
   runReadonly,
   runReadwrite,
   type StoredCard,
+  type StoredReviewDeferral,
 } from "../core/database";
 import {
   type PracticeAnswer,
@@ -28,6 +29,8 @@ export type PersistedOutboxRecord = Readonly<{
   attemptCount: number;
   lastError: string;
   reviewModeOwnerKey?: ReviewModeScope["ownerKey"];
+  // A duplicate receipt is resolved by a scoped snapshot while the local hold is still pending.
+  confirmedDeferral?: StoredReviewDeferral & Readonly<{ syncAccountId?: string }>;
   practiceAnswerRejected?: true;
   cardAdditionUserId?: string;
   affectsReviewSchedule?: boolean;
@@ -60,6 +63,15 @@ function addReviewModeOperation(
     lastError: "",
     operation,
   } satisfies PersistedOutboxRecord);
+}
+
+export function isPendingReviewDeferral(
+  record: PersistedOutboxRecord | undefined,
+  scope: ReviewModeScope,
+  cardId: string,
+): record is PersistedOutboxRecord {
+  return record?.reviewModeOwnerKey === scope.ownerKey && record.operation.entityType === "review_deferral"
+    && record.operation.entityId === cardId && record.operation.operationId === record.operationId;
 }
 
 export function queueReviewDeferralInTransaction(
@@ -134,12 +146,17 @@ export async function retireStaleDeferrals(
       for (const [operationId, cardId] of staleCardIdsByOperation) {
         const key = [workspaceId, operationId];
         next(outbox.get(key) as IDBRequest<PersistedOutboxRecord | undefined>, (record) => {
-          if (record?.reviewModeOwnerKey !== scope.ownerKey || record.operation.entityType !== "review_deferral"
-            || record.operation.entityId !== cardId) return;
+          if (!isPendingReviewDeferral(record, scope, cardId)) return;
           requireCurrentSync();
           outbox.delete(key);
           next(requestReviewDeferral(transaction, scope, cardId), (stored) => {
             if (stored?.lastOperationId !== operationId || stored.lastSyncHotChangeId !== undefined) return;
+            const confirmed = record.confirmedDeferral;
+            if (confirmed !== undefined && (confirmed.syncAccountId ?? owner.userId) === (owner.syncAccount?.canonicalAccountId ?? owner.userId)) {
+              transaction.objectStore("reviewDeferrals").put(confirmed);
+              if ((stored.activeUntilMillis ?? 0) > now || (confirmed.activeUntilMillis ?? 0) > now) removed.push(cardId);
+              return;
+            }
             // A rejected clock must not suppress the canonical winner already behind the hot cursor.
             transaction.objectStore("reviewDeferrals").delete([scope.ownerKey, workspaceId, cardId]);
             if (!needsSnapshot) forgetDeferralSnapshotInTransaction(transaction, next, scope);

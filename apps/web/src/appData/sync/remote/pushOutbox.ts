@@ -201,13 +201,17 @@ async function pushOutboxBatches(input: WorkspaceRemoteSyncInput, canClaimGuestD
           continue;
         }
         if (matched?.status === "applied" || matched?.status === "ignored" || matched?.status === "duplicate") {
+          acknowledged.push(record);
+          if (operation.entityType === "review_deferral" && matched.status === "applied" && matched.resultingHotChangeId !== null) {
+            outcomes.set(operationId, { cardId: operation.entityId, appliedDeferralChangeId: matched.resultingHotChangeId });
+            continue;
+          }
           const checkDeferredSnapshot = matched.status !== "applied"
             && (isCardUpsertOutboxRecord(record) || operation.entityType === "deck");
           const hasStatus = isCardUpsertOutboxRecord(record) && record.operation.payload.status !== undefined;
           outcomes.set(operationId, checkDeferredSnapshot || hasStatus
             ? { hotChangeId: matched.resultingHotChangeId, checkDeferredSnapshot }
             : null);
-          acknowledged.push(record);
           continue;
         }
 
@@ -236,6 +240,7 @@ async function pushOutboxBatches(input: WorkspaceRemoteSyncInput, canClaimGuestD
       }
       const changes = await settleOutboxBatch(input.workspaceId, outcomes, input, requireCurrentBatch);
       requireCurrentBatch();
+      publishReviewDeferralChanges(input, changes.changedDeferralCardIds);
       reportIssues(...privateErrors);
       hasCanonicalReceipt ||= changes.didStoreCanonicalReceipt;
       syncFlags = mergeRemoteSyncFlags(syncFlags, {

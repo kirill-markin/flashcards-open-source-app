@@ -1,5 +1,6 @@
 import type {
   Card,
+  CloudSettings,
   Deck,
   ReviewCounts,
   ReviewEvent,
@@ -10,6 +11,7 @@ import type {
 import {
   ALL_CARDS_REVIEW_FILTER,
   CardSuspendedError,
+  isCardDue,
   isCardEligibleForReview,
   makeTagsReviewFilter,
   matchesDeckFilterDefinition,
@@ -56,11 +58,15 @@ import {
 import { progressCacheStateKey } from "../core/databaseSchema";
 import { decodeCursor, encodeCursor } from "../core/queryShared";
 import type { PersistedOutboxRecord } from "../sync/outbox";
+import { requestReviewDeferral, ReviewCardUnavailableError } from "./reviewModes";
 import {
+  applicableDeferralUntilMillis,
   iterateReviewCountCards,
   loadReviewDeferrals,
   loadWorkspaceReviewAvailability,
+  requestReviewSettings,
   reviewDeferralUntilMillis,
+  reviewScopeForSettings,
   type ReviewDeferrals,
   type WorkspaceReviewAvailability,
 } from "./reviewSchedule";
@@ -576,6 +582,7 @@ async function loadReviewScheduleSummary(
   query: ReviewQuery,
   nowTimestamp: number,
   onDueCard?: (card: Card) => void,
+  onDeferredDueCard?: (cardId: string) => void,
 ): Promise<Pick<ReviewQueueSnapshot, "reviewCounts" | "nextDueAtMillis" | "nextDeferralExpiryAtMillis">> {
   let dueCount = 0;
   let totalCount = 0;
@@ -588,6 +595,7 @@ async function loadReviewScheduleSummary(
     }
 
     totalCount += 1;
+    if (deferredUntil !== null && isCardDue(card, nowTimestamp)) onDeferredDueCard?.(card.cardId);
     if (deferredUntil !== null && (nextDeferralExpiryAtMillis === null || deferredUntil < nextDeferralExpiryAtMillis)) {
       nextDeferralExpiryAtMillis = deferredUntil;
     }
@@ -771,6 +779,7 @@ export async function loadLocalReviewSequence(workspaceId: string): Promise<numb
 }
 
 export type ReviewScreenSnapshot = OwnedReviewQueueSnapshot & Readonly<{
+  deferredDueCardIds: ReadonlySet<string>;
   eligiblePinnedCards: ReadonlyArray<Card>;
   timelineCards: ReadonlyArray<Card>;
   timelineNextCursor: string | null;
@@ -793,6 +802,7 @@ export async function loadReviewScreenSnapshot(
     ]);
     const timelineQuery = reviewTimelineQuery(query, localReviewSequence);
     const eligiblePinnedCards: Array<Card> = [];
+    const deferredDueCardIds = new Set<string>();
     const [timelinePage, summary] = await Promise.all([
       loadReviewPage(
         iterateReviewCardsInCanonicalOrder, transaction, workspaceId, timelineQuery,
@@ -800,7 +810,7 @@ export async function loadReviewScreenSnapshot(
       ),
       loadReviewScheduleSummary(transaction, workspaceId, query, nowTimestamp, (card) => {
         if (pinnedCardIds?.has(card.cardId)) eligiblePinnedCards.push(card);
-      }),
+      }, (cardId) => deferredDueCardIds.add(cardId)),
     ]);
     const timelineCards = timelinePage.cards.slice(0, timelineLimit);
     const lastTimelineCard = timelineCards.at(-1);
@@ -817,6 +827,7 @@ export async function loadReviewScreenSnapshot(
         ? encodeReviewQueueCursor(lastQueueCard, nowTimestamp, query.revision)
         : null,
       eligiblePinnedCards,
+      deferredDueCardIds,
       timelineCards,
       timelineNextCursor,
       localReviewSequence,
@@ -988,13 +999,13 @@ type CommittedLocalReview = LocalReviewWrite & Readonly<{ localReviewSequence: n
 export async function putLocalReview(
   workspaceId: string,
   cardId: string,
-  buildReview: (existingCard: Card) => LocalReviewWrite,
+  buildReview: (existingCard: Card, settings: CloudSettings | null) => LocalReviewWrite,
 ): Promise<CommittedLocalReview> {
   return closeDatabaseAfter(async (database) => {
     let savedReview: CommittedLocalReview | undefined;
     await runReadwrite(
       database,
-      [...reviewEventWriteStores, "cards", "cardTags", "outbox"],
+      [...reviewEventWriteStores, "cards", "cardTags", "outbox", "reviewDeferrals"],
       (transaction, continueRequest) => {
         continueRequest(requestStoredCard(transaction.objectStore("cards"), workspaceId, cardId), (storedCard) => {
           const existingCard = readNonDeletedStoredCard(storedCard);
@@ -1005,18 +1016,33 @@ export async function putLocalReview(
             throw new CardSuspendedError(cardId);
           }
 
-          const review = buildReview(existingCard);
-          putReviewEventWithProgressInTransaction(transaction, review.reviewEvent, continueRequest);
-          putCardInTransaction(transaction, workspaceId, review.card, storedCard.status, storedCard.canonicalStatus, continueRequest);
-          const outbox = transaction.objectStore("outbox");
-          outbox.put(review.reviewEventOutboxRecord);
-          outbox.put(review.cardOutboxRecord);
-          const key = localReviewSequenceKey(workspaceId);
-          continueRequest(requestLocalReviewSequence(transaction, key), (record) => {
-            const localReviewSequence = (record?.sequence ?? 0) + 1;
-            const nextRecord: LocalReviewSequenceRecord = { key, sequence: localReviewSequence };
-            transaction.objectStore("meta").put(nextRecord);
-            savedReview = { ...review, localReviewSequence };
+          const save = (review: LocalReviewWrite): void => {
+            putReviewEventWithProgressInTransaction(transaction, review.reviewEvent, continueRequest);
+            putCardInTransaction(transaction, workspaceId, review.card, storedCard.status, storedCard.canonicalStatus, continueRequest);
+            const outbox = transaction.objectStore("outbox");
+            outbox.put(review.reviewEventOutboxRecord);
+            outbox.put(review.cardOutboxRecord);
+            const key = localReviewSequenceKey(workspaceId);
+            continueRequest(requestLocalReviewSequence(transaction, key), (record) => {
+              const localReviewSequence = (record?.sequence ?? 0) + 1;
+              const nextRecord: LocalReviewSequenceRecord = { key, sequence: localReviewSequence };
+              transaction.objectStore("meta").put(nextRecord);
+              savedReview = { ...review, localReviewSequence };
+            });
+          };
+
+          // Another tab can commit Later before its batched notification reaches the revealed card.
+          continueRequest(requestReviewSettings(transaction), (record) => {
+            const review = buildReview(existingCard, record?.settings ?? null);
+            if (record === undefined) return save(review);
+            const scope = reviewScopeForSettings(workspaceId, record.settings);
+            continueRequest(requestReviewDeferral(transaction, scope, cardId), (row) => {
+              const until = applicableDeferralUntilMillis(storedCard, row);
+              if (until !== null && until > Date.parse(review.reviewEvent.reviewedAtClient)) {
+                throw new ReviewCardUnavailableError(`Card deferred before scheduled review: ${cardId}`);
+              }
+              save(review);
+            });
           });
         });
         return null;

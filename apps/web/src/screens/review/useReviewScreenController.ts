@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReviewRating } from "../../../../backend/src/scheduling";
 import { track } from "../../analytics";
+import { createBrowserUuidV4 } from "../../browserUuid";
 import { useAppData, useReviewLeaderboardBadge, useReviewProgressBadge } from "../../appData";
 import { collectAccessibleWorkspaceIds } from "../../appData/progress/state/progressScope";
 import { useReviewPaywallPresenter } from "../../premium/PremiumProvider";
@@ -13,6 +14,8 @@ import type { FeedbackDialogProps } from "../../feedback/FeedbackDialog";
 import { useI18n } from "../../i18n";
 import { normalizeCaughtError } from "../../observability/webObservability";
 import {
+  discardReviewNextCardVisibleSpan,
+  finishReviewNextCardVisibleSpan,
   setReviewNextCardVisibleReactionPlayed,
   startReviewNextCardVisibleSpan,
 } from "../../observability/reviewTimingSpans";
@@ -32,6 +35,8 @@ import type { ReviewScreenHeaderProps } from "./components/ReviewScreenHeader";
 import { buildReviewButtonOptions, type ReviewButtonOption } from "./components/reviewRatingOptions";
 import { type LastSubmittedReview, type ReviewSubmitState } from "./components/reviewScreenTypes";
 import { useReviewCardEditor } from "./components/card/useReviewCardEditor";
+import { practiceDelaySeconds, type PracticeAction } from "./data/practiceSession";
+import { useReviewModeActions } from "./data/useReviewModeActions";
 import { useReviewScreenData, type ReviewSubmissionOutcome } from "./data/useReviewScreenData";
 import { resolveReviewFilterTitle } from "./data/reviewScreenDataState";
 import { useReviewFilterMenu } from "./filters/useReviewFilterMenu";
@@ -46,6 +51,13 @@ import { makeReviewSpeakableText, useReviewSpeech, type ReviewSpeechSide } from 
 import type { ReviewTagFilterDialogProps, ReviewTagFilterRequest } from "./tagFilter/ReviewTagFilterDialog";
 
 export type UseReviewScreenControllerResult = Readonly<{
+  modeActions: Pick<ReturnType<typeof useReviewModeActions>,
+    "mode" | "prepareMode" | "commitMode" | "previewPractice" | "practice" | "reviewQueueCards" | "timing" | "isPromotionPending"
+  > & Readonly<{
+    presentationId: string | null;
+    onLater: () => Promise<void>;
+    canDefer: boolean;
+  }>;
   dismissReviewReactions: UseReviewRatingReactionsResult["dismissReactions"];
   editorModalProps: ReviewEditorModalProps;
   feedbackDialogProps: FeedbackDialogProps;
@@ -71,6 +83,7 @@ export function useReviewScreenController(
   params: UseReviewScreenControllerParams,
 ): UseReviewScreenControllerResult {
   const { reviewReactionAnimationsEnabled, workspaceDueCount } = params;
+  const appData = useAppData();
   const {
     activeWorkspace,
     availableWorkspaces,
@@ -84,7 +97,6 @@ export function useReviewScreenController(
     isSyncing,
     localReadVersion,
     syncAppliedRemoteChangesVersion,
-    refreshLocalData,
     runMediaUploadTransfers,
     selectReviewFilter,
     session,
@@ -92,14 +104,16 @@ export function useReviewScreenController(
     updateCardItem,
     deleteCardItem,
     setErrorMessage,
-  } = useAppData();
+  } = appData;
   const reviewPaywall = useReviewPaywallPresenter();
   const reviewLeaderboardBadge = useReviewLeaderboardBadge();
   const reviewProgressBadge = useReviewProgressBadge();
   const { formatCount, locale, messages, t } = useI18n();
   const { indexedDbOpenRecoveryState, showCapturedTechnicalError, showTechnicalError } = useAppErrorDialog();
-  const [isAnswerVisible, setIsAnswerVisible] = useState<boolean>(false);
-  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [answerId, setAnswerId] = useState<string | null>(null);
+  const [submittingId, setSubmittingId] = useState<string | null>(null);
+  const lastActionRef = useRef(0);
+  const [retryGeneration, setRetryGeneration] = useState(0);
   const [reviewSubmitState, setReviewSubmitState] = useState<ReviewSubmitState>("idle");
   const [lastSubmittedReview, setLastSubmittedReview] = useState<LastSubmittedReview | null>(null);
   const [isReviewQueuePanelOpen, setIsReviewQueuePanelOpen] = useState<boolean>(false);
@@ -107,7 +121,7 @@ export function useReviewScreenController(
   const [textSelectionRequest, setTextSelectionRequest] = useState<ReviewTextSelectionRequest | null>(null);
   const isTagFilterDialogOpen = tagFilterRequest !== null;
   const recentReviewRatingsRef = useRef<Array<ReviewRating>>([]);
-  const revealedCardIdRef = useRef<string | null>(null);
+
   const lastCapturedReviewButtonErrorKeyRef = useRef<string>("");
   const activeSideCopyButtonRef = useRef<ReviewCardCopyButtonHandle | null>(null);
   const { message: reviewSpeechMessage, showMessage: showReviewSpeechMessage } = useTransientMessage(3000);
@@ -121,26 +135,7 @@ export function useReviewScreenController(
   } = useReviewRatingReactions({
     reviewReactionAnimationsEnabled,
   });
-  const {
-    activeReviewQueue,
-    deckSummaries,
-    handleReview: handleReviewData,
-    hasLoadedReviewData,
-    isInitialReviewLoad,
-    isReviewLoading,
-    localWorkspaceCardCount,
-    nextDueAtMillis,
-    queueCards,
-    resolvedReviewFilter,
-    reviewCounts,
-    reviewLoadErrorMessage,
-    reviewLoadingSnapshot,
-    reviewRatingErrorMessage,
-    reviewSessionId,
-    reviewTagSummaries,
-    selectedReviewFilterTitle,
-    tagSuggestions,
-  } = useReviewScreenData({
+  const review = useReviewScreenData({
     activeWorkspaceId: activeWorkspace?.workspaceId ?? null,
     appErrorMessage: errorMessage,
     cloudSettings,
@@ -153,12 +148,35 @@ export function useReviewScreenController(
     syncAppliedRemoteChangesVersion,
     userId: session?.userId ?? null,
   });
+  const {
+    deckSummaries, isReviewLoading, localWorkspaceCardCount, resolvedReviewFilter, reviewCounts,
+    reviewSessionId, reviewTagSummaries, selectedReviewFilterTitle, tagSuggestions,
+  } = review;
+  const actions = useReviewModeActions(appData, review);
+  const { mode, timing, isPromotionPending, activeQueue: activeReviewQueue } = actions;
+  const isPractice = mode === "practice";
+  const reviewLoadErrorMessage = actions.loadError;
+  const reviewRatingErrorMessage = actions.actionError;
+  const hasLoadedReviewData = review.hasLoadedReviewData && reviewLoadErrorMessage === "";
+  const reviewLoadingSnapshot = isPractice ? null : review.reviewLoadingSnapshot;
+  const isInitialReviewLoad = isPractice ? actions.isLoading : review.isInitialReviewLoad;
+  const nextDueAtMillis = isPractice ? null : review.nextDueAtMillis;
+  const queueCards = isPractice ? activeReviewQueue : review.queueCards;
+  const presentationId = useMemo(() => {
+    if (actions.currentPresentationId === null || isPractice) return actions.currentPresentationId;
+    return createBrowserUuidV4();
+  }, [actions.currentPresentationId, isPractice, reviewSessionId, activeWorkspace?.workspaceId, session?.userId]);
+  const presentation = useMemo(() => ({
+    id: presentationId, revealed: false, consumed: false,
+  }), [activeWorkspace?.workspaceId, session?.userId, reviewSessionId, mode, presentationId, retryGeneration]);
+  const isAnswerVisible = presentationId !== null && answerId === presentationId;
+  const isSubmitting = isPromotionPending || (submittingId !== null && (submittingId === presentationId || presentationId === null));
   const selectedCard = currentReviewCard(activeReviewQueue);
   useEffect(() => {
-    if (isSessionVerified && session !== null && activeWorkspace !== null && selectedCard !== null && !isInitialReviewLoad) {
+    if (!isPractice && isSessionVerified && session !== null && activeWorkspace !== null && selectedCard !== null && !isInitialReviewLoad) {
       completeCatalogImmediateStudy(session.userId, activeWorkspace.workspaceId, selectedCard.cardId);
     }
-  }, [activeWorkspace?.workspaceId, isInitialReviewLoad, isSessionVerified, selectedCard?.cardId, session?.userId]);
+  }, [activeWorkspace?.workspaceId, isInitialReviewLoad, isPractice, isSessionVerified, selectedCard?.cardId, session?.userId]);
   const loadingReviewCurrentCard = reviewLoadingSnapshot?.currentCard ?? reviewLoadingSnapshot?.queuePreview[0] ?? null;
   const visibleReviewCardId = isInitialReviewLoad ? loadingReviewCurrentCard?.cardId : selectedCard?.cardId;
   const visibleTextSelectionRequest = textSelectionRequest !== null
@@ -229,7 +247,7 @@ export function useReviewScreenController(
     managedMediaState,
     setEditorFormState,
   } = useReviewCardEditor({
-    deleteCardItem,
+    deleteCardItem: async (id) => actions.observeEditedCard(await deleteCardItem(id)),
     installationId: cloudSettings?.installationId ?? null,
     localReadVersion,
     queueCards,
@@ -237,7 +255,7 @@ export function useReviewScreenController(
     selectedCard,
     setErrorMessage,
     t,
-    updateCardItem,
+    updateCardItem: async (id, input) => actions.observeEditedCard(await updateCardItem(id, input)),
     userId: session?.userId ?? null,
     workspaceId: activeWorkspace?.workspaceId ?? null,
   });
@@ -260,7 +278,8 @@ export function useReviewScreenController(
     isEditorPresented,
     isGuest: session?.browserGuestCapabilities?.isGuest === true,
     isReviewFilterMenuOpen,
-    isReviewMoreActionsMenuOpen,
+    // Also block pending prompt decisions while the user is practicing.
+    isReviewMoreActionsMenuOpen: isReviewMoreActionsMenuOpen || isPractice,
     isSessionVerified,
     isTagFilterDialogOpen,
     isTextSelectionDialogOpen,
@@ -272,11 +291,22 @@ export function useReviewScreenController(
     workspaceId: activeWorkspace?.workspaceId ?? null,
   });
   const nowTimestamp = Date.now();
-  const selectedFrontSpeakableText = selectedCard === null ? "" : makeReviewSpeakableText(selectedCard.frontText);
-  const selectedBackSpeakableText = selectedCard === null ? "" : makeReviewSpeakableText(selectedCard.backText);
+  const prepareFaces = useMemo(() => {
+    const cache = new WeakMap<Card, Readonly<{ front: string; back: string }>>();
+    return (card: Card) => {
+      const prepared = cache.get(card);
+      if (prepared !== undefined) return prepared;
+      const faces = { front: makeReviewSpeakableText(card.frontText), back: makeReviewSpeakableText(card.backText) };
+      cache.set(card, faces);
+      return faces;
+    };
+  }, []);
+  const faces = selectedCard === null ? null : prepareFaces(selectedCard);
+  const selectedFrontSpeakableText = faces?.front ?? "";
+  const selectedBackSpeakableText = faces?.back ?? "";
   const hasCards = localWorkspaceCardCount > 0;
   const isFiltered = resolvedReviewFilter.kind !== "allCards";
-  const canShowOnboarding = (session?.browserGuestCapabilities?.isGuest !== true || isSessionVerified)
+  const canShowOnboarding = !isPractice && (session?.browserGuestCapabilities?.isGuest !== true || isSessionVerified)
     && !isEditorPresented && !isFeedbackDialogOpen && !isHardReminderVisible
     && !isGuestSignInPromptVisible && !isMobileAppPromotionDialogOpen
     && !isReviewFilterMenuOpen && !isReviewMoreActionsMenuOpen && !isTagFilterDialogOpen && !isTextSelectionDialogOpen
@@ -303,10 +333,7 @@ export function useReviewScreenController(
   const visibleQueueCardsCount = isInitialReviewLoad && reviewLoadingSnapshot !== null
     ? reviewLoadingSnapshot.queuePreview.length
     : queueCards.length;
-  const reviewButtonsNow = new Date();
-  let reviewButtonOptions: Array<ReviewButtonOption> = [];
-  let reviewButtonErrorMessage: string = "";
-  let reviewButtonScheduleError: Error | null = null;
+
 
   function markIndexedDbOpenRecoveryFailure(error: unknown): boolean {
     return markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error);
@@ -320,47 +347,64 @@ export function useReviewScreenController(
     setIsReviewQueuePanelOpen(false);
   }
 
-  async function handleReview(card: Card, rating: ReviewRating): Promise<void> {
-    if (indexedDbOpenRecoveryState.hasFailed()) {
-      return;
+  const canDefer = timing.reviewLaterEnabled && !isAnswerVisible && selectedCard !== null && !isSubmitting;
+  const input = { presentation, actions, isSubmitting, canDefer, selectedCard };
+  const activeInput = useRef<typeof input | null>(null);
+  useLayoutEffect(() => {
+    // The same presentation can reconnect with different timing preferences or eligibility.
+    activeInput.current = input;
+    return () => { activeInput.current = null; };
+  });
+
+  async function submitAction(card: Card, action: PracticeAction): Promise<void> {
+    const active = activeInput.current;
+    if (presentationId === null || indexedDbOpenRecoveryState.hasFailed() || active?.presentation !== presentation
+      || presentation.consumed || active.isSubmitting || active.selectedCard?.cardId !== card.cardId
+      || (action === "later" ? !active.canDefer || presentation.revealed : !presentation.revealed || !isAnswerVisible)) return;
+    presentation.consumed = true;
+    const turn = ++lastActionRef.current;
+    const span = startReviewNextCardVisibleSpan(presentationId);
+    setReviewNextCardVisibleReactionPlayed(span, action !== "later" && emitReviewReaction(action));
+    setSubmittingId(presentationId);
+    if (action !== "later") {
+      setReviewSubmitState("submitting");
+      setLastSubmittedReview({ cardId: card.cardId, rating: action });
+    } else {
+      setReviewSubmitState("idle");
+      setLastSubmittedReview(null);
     }
-
-    // Tap-to-next-card time; non-blocking review plans read it as their before/after number.
-    const nextCardVisibleSpan = startReviewNextCardVisibleSpan(card.cardId);
-    setReviewNextCardVisibleReactionPlayed(nextCardVisibleSpan, emitReviewReaction(rating));
-    setIsSubmitting(true);
-    setReviewSubmitState("submitting");
-    setLastSubmittedReview({
-      cardId: card.cardId,
-      rating,
-    });
-    let reviewSubmissionOutcome: ReviewSubmissionOutcome = "failed";
-
+    let outcome: ReviewSubmissionOutcome = "failed";
     try {
-      reviewSubmissionOutcome = await handleReviewData(card, rating);
-      if (indexedDbOpenRecoveryState.hasFailed()) {
-        reviewSubmissionOutcome = "cancelled";
-        return;
-      }
-      if (reviewSubmissionOutcome !== "saved") {
-        return;
-      }
-
+      outcome = await active.actions.submit(active.selectedCard, action);
+      const current = previousPresentation.current;
+      if (indexedDbOpenRecoveryState.hasFailed() || outcome !== "saved" || isPractice || action === "later"
+        || current.mode !== "review" || current.reviewSessionId !== reviewSessionId
+        || current.workspaceId !== workspaceId || current.userId !== session?.userId) return;
+      const ratings = appendRecentReviewRatings(recentReviewRatingsRef.current, action);
+      recentReviewRatingsRef.current = ratings;
+      if (turn !== lastActionRef.current) return;
       beginSavedReviewPromptOpportunity();
-      const nextRecentReviewRatings = appendRecentReviewRatings(recentReviewRatingsRef.current, rating);
-      recentReviewRatingsRef.current = nextRecentReviewRatings;
-      void maybeOpenPostReviewPrompt(nextRecentReviewRatings);
+      void maybeOpenPostReviewPrompt(ratings);
     } finally {
-      if (reviewSubmissionOutcome !== "cancelled" && indexedDbOpenRecoveryState.hasFailed() === false) {
-        setIsSubmitting(false);
-        if (reviewSubmissionOutcome === "stale") {
+      if (turn === lastActionRef.current && !indexedDbOpenRecoveryState.hasFailed()) {
+        setSubmittingId(null);
+        if (outcome !== "saved") {
+          // A fast failure can batch promotion and rollback into one render of the same question.
+          if (previousPresentation.current.presentation === presentation) setRetryGeneration((generation) => generation + 1);
+          dismissReviewReactions();
+        }
+        if (outcome === "stale" || action === "later") {
           setLastSubmittedReview(null);
           setReviewSubmitState("idle");
         } else {
-          setReviewSubmitState(reviewSubmissionOutcome === "saved" ? "settled" : "failed");
+          setReviewSubmitState(outcome === "saved" ? "settled" : "failed");
         }
       }
     }
+  }
+
+  async function handleLater(): Promise<void> {
+    if (selectedCard !== null) await submitAction(selectedCard, "later");
   }
 
   async function handleEditorAiHandoff(): Promise<void> {
@@ -407,36 +451,23 @@ export function useReviewScreenController(
     }
   }
 
-  /**
-   * The card flip, reported once per presentation of a card.
-   *
-   * Reported from the two actions that reveal an answer — the button and the keyboard shortcut — and
-   * never from an effect on `isAnswerVisible`. Rating a card moves `activeReviewQueue` and hides the
-   * answer in the same commit, so an effect watching that flag cannot tell a flip apart from the
-   * next card arriving while the flag has not been reset yet; it would count cards presented,
-   * timestamp them at presentation, and credit the last card of every session as revealed. The gap
-   * to the server-derived `review_answered` is exactly the population that abandons a card without
-   * flipping it, so that reading would invert the fact this event exists for.
-   */
-  function reportCardRevealed(): void {
-    const presentedCardId = selectedCard?.cardId ?? null;
-    if (presentedCardId === null || revealedCardIdRef.current === presentedCardId) {
-      return;
-    }
-
-    revealedCardIdRef.current = presentedCardId;
-    track({ name: "review_card_revealed", screen: "review" });
-  }
-
   function handleRevealAnswer(): void {
-    reportCardRevealed();
-    setIsAnswerVisible(true);
+    if (activeInput.current?.presentation !== presentation || presentation.consumed || presentation.revealed
+      || presentationId === null || indexedDbOpenRecoveryState.hasFailed() || activeInput.current.isSubmitting) return;
+    presentation.revealed = true;
+    setAnswerId(presentationId);
+    if (isPractice) {
+      const current = actions.practice?.current;
+      if (current != null) track({ name: "practice_card_revealed", screen: "review", shownEarly: current.shownEarly });
+    } else {
+      track({ name: "review_card_revealed", screen: "review" });
+    }
   }
 
   async function handleRetryReviewLoad(): Promise<void> {
     try {
       indexedDbOpenRecoveryState.throwIfFailed();
-      await refreshLocalData();
+      await actions.retry();
       indexedDbOpenRecoveryState.throwIfFailed();
     } catch (error) {
       if (markIndexedDbOpenRecoveryFailure(error)) {
@@ -518,25 +549,34 @@ export function useReviewScreenController(
   }, [activeWorkspace?.workspaceId, isInitialReviewLoad, visibleReviewCardId]);
 
   const workspaceId = activeWorkspace?.workspaceId;
-  const cardId = selectedCard?.cardId;
-  const previousPresentation = useRef({ workspaceId, reviewSessionId, cardId });
-
-  // Activity reconnects effects after a timing editor. An empty queue still separates two
-  // presentations of the same card, so remember that transition too.
+  const previousPresentation = useRef({ workspaceId, userId: session?.userId, reviewSessionId, mode, presentation });
   useLayoutEffect(() => {
     const previous = previousPresentation.current;
-    if (previous.workspaceId !== workspaceId) {
-      recentReviewRatingsRef.current = [];
-      setTagFilterRequest(null);
-    } else if (previous.reviewSessionId === reviewSessionId && previous.cardId === cardId) {
-      return;
+    if (previous.presentation !== presentation) {
+      const changedOwner = previous.workspaceId !== workspaceId || previous.userId !== session?.userId;
+      if (changedOwner) {
+        recentReviewRatingsRef.current = [];
+        setTagFilterRequest(null);
+      }
+      if (changedOwner || previous.reviewSessionId !== reviewSessionId || previous.mode !== mode) {
+        lastActionRef.current += 1;
+        setSubmittingId(null);
+        setLastSubmittedReview(null);
+        setReviewSubmitState("idle");
+        dismissReviewReactions();
+        discardReviewNextCardVisibleSpan();
+      }
+      previousPresentation.current = { workspaceId, userId: session?.userId, reviewSessionId, mode, presentation };
+      setAnswerId(null);
+      setTextSelectionRequest(null);
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && focused.closest(".review-actions-dock") !== null) focused.blur();
+      stopSpeech();
+      if (selectedCard !== null && presentationId !== null) {
+        finishReviewNextCardVisibleSpan(presentationId, selectedCard.frontText);
+      }
     }
-
-    previousPresentation.current = { workspaceId, reviewSessionId, cardId };
-    revealedCardIdRef.current = null;
-    setIsAnswerVisible(false);
-    stopSpeech();
-  }, [workspaceId, reviewSessionId, cardId, stopSpeech]);
+  }, [presentation, workspaceId, session?.userId, reviewSessionId, mode, dismissReviewReactions, stopSpeech]);
 
   useEffect(() => {
     if (indexedDbOpenRecoveryState.isFailed === false) {
@@ -555,9 +595,7 @@ export function useReviewScreenController(
 
   const { handleShortcutButtonPointerEnter } = useReviewKeyboardShortcuts({
     activeSideCopyButtonRef,
-    handleReview: async (card, rating) => {
-      await handleReview(card, rating);
-    },
+    handleReview: submitAction,
     isAnswerVisible,
     isEditorPresented,
     isFeedbackDialogOpen,
@@ -575,24 +613,62 @@ export function useReviewScreenController(
     selectedCard,
     selectedFrontSpeakableText,
     setIsAnswerVisible: (value) => {
-      if (value) {
-        reportCardRevealed();
-      }
-      setIsAnswerVisible(value);
+      if (value) handleRevealAnswer();
     },
     toggleSpeech,
   });
 
-  if (isAnswerVisible && selectedCard !== null && workspaceSettings !== null) {
-    try {
-      reviewButtonOptions = buildReviewButtonOptions(selectedCard, workspaceSettings, reviewButtonsNow, t, formatCount, messages.common.countLabels);
-    } catch (error) {
-      reviewButtonScheduleError = normalizeCaughtError(error);
-      reviewButtonErrorMessage = t("appError.technicalError.message");
+  const prepareScheduledButtons = useMemo(() => {
+    type Prepared = Readonly<{ options: ReadonlyArray<ReviewButtonOption>; error: Error | null }>;
+    const cache = new WeakMap<Card, Prepared>();
+    return (card: Card): Prepared => {
+      const cached = cache.get(card);
+      if (cached !== undefined) return cached;
+      if (workspaceSettings === null) return { options: [], error: null };
+      try {
+        const options = buildReviewButtonOptions(card, workspaceSettings, new Date(), t, formatCount, messages.common.countLabels);
+        const prepared = { options, error: null };
+        cache.set(card, prepared);
+        return prepared;
+      } catch (error) {
+        return { options: [], error: normalizeCaughtError(error) };
+      }
+    };
+  }, [workspaceSettings, t, formatCount, messages.common.countLabels]);
+  const practiceButtons = useMemo((): ReadonlyArray<ReviewButtonOption> => {
+    const names = ["again", "hard", "good", "easy"] as const;
+    return ([0, 2, 1, 3] as const).map((rating) => {
+      const seconds = practiceDelaySeconds(timing, rating);
+      return {
+        rating, testId: names[rating], title: t(`reviewScreen.ratings.${names[rating]}`),
+        intervalDescription: seconds < 60 ? t("reviewScreen.interval.lessThanMinute") : t("reviewScreen.interval.inCount", {
+          count: formatCount(seconds / 60, messages.common.countLabels.minute),
+        }),
+      };
+    });
+  }, [t, formatCount, messages.common.countLabels, timing.practiceAgainSeconds, timing.practiceHardSeconds,
+    timing.practiceGoodSeconds, timing.practiceEasySeconds]);
+  const scheduledCard = review.activeReviewQueue[0];
+  const scheduledNext = review.activeReviewQueue[1];
+  const practiceCard = actions.practice?.current?.card;
+  const practiceNext = actions.practice?.prepared?.card;
+  useEffect(() => {
+    for (const card of [scheduledCard, scheduledNext]) {
+      if (card !== undefined) {
+        prepareFaces(card);
+        prepareScheduledButtons(card);
+      }
     }
-  } else if (isAnswerVisible && selectedCard !== null) {
-    reviewButtonErrorMessage = t("reviewScreen.errors.schedulerUnavailable");
-  }
+    for (const card of [practiceCard, practiceNext]) {
+      if (card !== undefined) prepareFaces(card);
+    }
+  }, [scheduledCard, scheduledNext, practiceCard, practiceNext, prepareFaces, prepareScheduledButtons]);
+
+  const scheduledButtons = isPractice || !isAnswerVisible || selectedCard === null ? null : prepareScheduledButtons(selectedCard);
+  const reviewButtonOptions = isPractice ? practiceButtons : scheduledButtons?.options ?? [];
+  const reviewButtonScheduleError = scheduledButtons?.error ?? null;
+  const reviewButtonErrorMessage = reviewButtonScheduleError !== null ? t("appError.technicalError.message")
+    : scheduledButtons !== null && workspaceSettings === null ? t("reviewScreen.errors.schedulerUnavailable") : "";
 
   const reviewButtonErrorCaptureKey = reviewButtonScheduleError === null || selectedCard === null || workspaceSettings === null
     ? ""
@@ -636,6 +712,11 @@ export function useReviewScreenController(
   ]);
 
   return {
+    modeActions: {
+      mode, timing, presentationId, canDefer, isPromotionPending, onLater: handleLater,
+      prepareMode: actions.prepareMode, commitMode: actions.commitMode, previewPractice: actions.previewPractice,
+      practice: actions.practice, reviewQueueCards: actions.reviewQueueCards,
+    },
     dismissReviewReactions,
     editorModalProps: {
       editingCard,
@@ -728,7 +809,7 @@ export function useReviewScreenController(
       onRequestTagFilter: handleRequestTagFilter,
       onRequestTextSelection: handleRequestTextSelection,
       onRevealAnswer: handleRevealAnswer,
-      onReview: handleReview,
+      onReview: submitAction,
       onShortcutButtonPointerEnter: handleShortcutButtonPointerEnter,
       onToggleSpeech: toggleSpeech,
       reviewButtonErrorMessage,

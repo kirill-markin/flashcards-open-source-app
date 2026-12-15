@@ -466,6 +466,25 @@ function readReviewLoadingSnapshotForStoredKey(
   return migratedSnapshot;
 }
 
+export function invalidateReviewLoadingSnapshots(
+  workspaceId: string,
+  ownerKey: string,
+  cardIds: ReadonlySet<string>,
+): void {
+  const prefix = buildReviewLoadingSnapshotStorageKey(workspaceId, "");
+  try {
+    for (const key of listLocalStorageKeys()) {
+      if (!key.startsWith(prefix)) continue;
+      const snapshot = parseReviewLoadingSnapshot(readLocalStorageValue(key));
+      if (snapshot?.ownerKey !== ownerKey || snapshot.workspaceId !== workspaceId) continue;
+      if ((snapshot.currentCard !== null && cardIds.has(snapshot.currentCard.cardId))
+        || snapshot.queuePreview.some(({ cardId }) => cardIds.has(cardId))) removeLocalStorageValue(key);
+    }
+  } catch (error) {
+    console.warn("Review loading snapshot invalidation failed", { workspaceId, error });
+  }
+}
+
 export function writeReviewLoadingSnapshot(snapshot: ReviewLoadingSnapshot): void {
   const storageKey = buildReviewLoadingSnapshotStorageKey(snapshot.workspaceId, snapshot.selectedReviewFilterKey);
   try {

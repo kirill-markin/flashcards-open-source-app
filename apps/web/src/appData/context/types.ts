@@ -17,6 +17,7 @@ import type {
 } from "../../types";
 import type { SyncCacheOwner } from "../../localDb/sync/cloudSettings";
 import type { GuestDemoCapture } from "../session/guest/demoCardCleanup";
+import type { DeferredProgressRefresh } from "../progress/invalidation/deferredProgressRefresh";
 import type { ReviewModeSyncIssue } from "../sync/remote/types";
 import type { SessionVerificationState } from "../session/workspaceSessionTypes";
 
@@ -76,6 +77,7 @@ export type AppDataContextValue = Readonly<{
   loadWorkspaceResetProgressPreview: (workspaceId: string) => Promise<WorkspaceResetProgressPreview>;
   resetWorkspaceProgress: (workspaceId: string, confirmationText: string) => Promise<ResetWorkspaceProgressResponse>;
   runSync: (signal?: AbortSignal) => Promise<void>;
+  scheduleReviewSync: (progress: DeferredProgressRefresh | null) => void;
   requireActiveWorkspaceSync: (workspaceId: string, presentSyncFailure: () => boolean) => Promise<void>;
   drainGuestWorkspace: () => Promise<void>;
   runMediaUploadTransfers: () => void;

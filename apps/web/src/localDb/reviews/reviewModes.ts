@@ -1,13 +1,23 @@
 /// <reference lib="esnext.temporal" />
-import { compareLww } from "../../appData/domain";
-import { parseDueAtMillis } from "../../appData/domain/dueAt";
+import { compareLww, isCardDue, isCardEligibleForReview, matchesCardFilter, matchesDeckFilterDefinition } from "../../appData/domain";
+import { deriveDueAtMillis, parseDueAtMillis } from "../../appData/domain/dueAt";
+import type { ReviewFilter } from "../../types";
+import { readNonDeletedStoredCard, requestStoredCard } from "../cards/cards";
+import { closeDatabaseAfterWrite, runReadwrite, type StoredDeck } from "../core/database";
+import { SyncCacheOwnerChangedError, withSyncCacheOwner, type SyncCacheOwner } from "../sync/cloudSettings";
+import {
+  isPendingReviewDeferral,
+  type PersistedOutboxRecord,
+  queuePracticeAnswerInTransaction,
+  queueReviewDeferralInTransaction,
+} from "../sync/outbox";
+import { applicableDeferralUntilMillis, reviewScopeForSettings } from "./reviewSchedule";
 import type {
   ContinueReadwriteRequest,
   ReviewModeScope,
   StoredPracticeAnswer,
   StoredReviewDeferral,
 } from "../core/database";
-import type { SyncCacheOwner } from "../sync/cloudSettings";
 
 export type ReviewDeferral = Omit<StoredReviewDeferral, keyof ReviewModeScope | "activeUntilMillis">;
 export type PracticeAnswer = Omit<StoredPracticeAnswer, keyof ReviewModeScope>;
@@ -126,27 +136,46 @@ export function upsertReviewDeferralsInTransaction(
     }
 
     continueRequest(requestReviewDeferral(transaction, scope, row.cardId), (stored) => {
-      const retired = replacesRetiredDeferral(stored, row, sync?.owner);
-      if (!retired && row.lastSyncHotChangeId !== undefined && (stored?.lastSyncHotChangeId ?? -1) > row.lastSyncHotChangeId) {
-        return writeNext(index + 1, done);
+      function apply(pending?: PersistedOutboxRecord): void {
+        // Compare server versions with each other. An unacknowledged tap has its own clock.
+        const previous = pending === undefined ? stored : pending.confirmedDeferral;
+        const retired = replacesRetiredDeferral(previous, row, sync?.owner);
+        if (!retired && row.lastSyncHotChangeId !== undefined && (previous?.lastSyncHotChangeId ?? -1) > row.lastSyncHotChangeId) {
+          return writeNext(index + 1, done);
+        }
+        const order = previous === undefined || retired ? 1 : compareLww({ ...row, clientUpdatedAt }, previous);
+        const deferralId = row.deferralId ?? stored?.deferralId ?? null;
+        // A clock correction can put a real tap behind a published tombstone or an obsolete schedule.
+        const replacesObsoleteHold = sync === undefined && row.lastSyncHotChangeId === undefined && row.deferralId === null
+          && row.deletedAt === null && previous !== undefined && (previous.deletedAt !== null
+            || previous.maintenanceRevision > row.maintenanceRevision
+            || deriveDueAtMillis(previous.fsrsLastReviewedAt) !== deriveDueAtMillis(row.fsrsLastReviewedAt)
+            || (previous.activeUntilMillis ?? 0) <= instantMillis(clientUpdatedAt));
+        if (previous === undefined || replacesObsoleteHold || order > 0 || (order === 0 && previous.deletedAt === null)) {
+          const syncAccountId = sync?.owner.syncAccount?.canonicalAccountId;
+          const current: SyncedReviewDeferral = {
+            ...row, ...scope, clientUpdatedAt, deferralId,
+            ...(syncAccountId !== undefined && syncAccountId !== sync?.owner.userId ? { syncAccountId } : {}),
+            deferredUntil: deadline === null ? null : new Date(deadline).toISOString(),
+            activeUntilMillis: row.deletedAt === null ? deadline : null,
+          };
+          if (pending !== undefined && pending.operationId !== row.lastOperationId) {
+            transaction.objectStore("outbox").put({ ...pending, confirmedDeferral: current } satisfies PersistedOutboxRecord);
+            if (stored?.deferralId === null) store.put({ ...stored, deferralId });
+          } else {
+            store.put(current);
+            sync?.onApplied(stored, current);
+          }
+        } else if (stored?.deferralId === null && deferralId !== null) {
+          store.put({ ...stored, deferralId });
+        }
+        writeNext(index + 1, done);
       }
-      const order = stored === undefined || retired ? 1 : compareLww({ ...row, clientUpdatedAt }, stored);
-      const deferralId = row.deferralId ?? stored?.deferralId ?? null;
-      if (stored === undefined || order > 0 || (order === 0 && stored.deletedAt === null)) {
-        const syncAccountId = sync?.owner.syncAccount?.canonicalAccountId;
-        const current: SyncedReviewDeferral = {
-          ...row, ...scope, clientUpdatedAt, deferralId,
-          ...(syncAccountId !== undefined && syncAccountId !== sync?.owner.userId ? { syncAccountId } : {}),
-          deferredUntil: deadline === null ? null : new Date(deadline).toISOString(),
-          // A null index component keeps tombstones out of the active range.
-          activeUntilMillis: row.deletedAt === null ? deadline : null,
-        };
-        store.put(current);
-        sync?.onApplied(stored, current);
-      } else if (stored.deferralId === null && deferralId !== null) {
-        store.put({ ...stored, deferralId });
-      }
-      writeNext(index + 1, done);
+
+      if (sync === undefined || stored === undefined || stored.lastSyncHotChangeId !== undefined) return apply();
+      const request: IDBRequest<PersistedOutboxRecord | undefined> = transaction.objectStore("outbox")
+        .get([scope.workspaceId, stored.lastOperationId]);
+      continueRequest(request, (record) => apply(isPendingReviewDeferral(record, scope, row.cardId) ? record : undefined));
     });
   }
   enqueueMutation(transaction, (done) => writeNext(0, done));
@@ -368,4 +397,64 @@ export function clearReviewModeScopeInTransaction(transaction: IDBTransaction, s
   });
   transaction.objectStore("meta").delete(practiceHistoryKey(scope));
   transaction.objectStore("meta").delete(deferralSnapshotKey(scope));
+}
+
+export class ReviewCardUnavailableError extends Error {}
+
+export type ReviewModeWrite =
+  | Readonly<{ mode: "review"; hold: Parameters<typeof queueReviewDeferralInTransaction>[3] }>
+  | Readonly<{ mode: "practice"; answer: Parameters<typeof queuePracticeAnswerInTransaction>[3] }>;
+
+export function commitReviewModeAction(
+  owner: SyncCacheOwner & Readonly<{ workspaceId: string; guest: boolean; converting: boolean }>,
+  filter: ReviewFilter,
+  action: ReviewModeWrite,
+): Promise<void> {
+  const { workspaceId } = owner;
+  const cardId = action.mode === "review" ? action.hold.cardId : action.answer.cardId;
+  const unavailable = new ReviewCardUnavailableError(`Card is no longer available for ${action.mode}: ${cardId}`);
+  return closeDatabaseAfterWrite((database) => runReadwrite(database, [
+    "meta", "cards", "decks", "outbox", action.mode === "review" ? "reviewDeferrals" : "practiceAnswers",
+  ], (transaction, next) => {
+    withSyncCacheOwner(transaction, next, owner, ({ settings }) => {
+      if ((settings.cloudState === "guest") !== owner.guest || (owner.converting && settings.linkedWorkspaceId !== workspaceId)) {
+        throw new SyncCacheOwnerChangedError("Local workspace ownership changed. Reload the page.");
+      }
+      const scope = reviewScopeForSettings(workspaceId, settings);
+      next(requestStoredCard(transaction.objectStore("cards"), workspaceId, cardId), (stored) => {
+        const card = readNonDeletedStoredCard(stored);
+        if (stored === undefined || card === null || !isCardEligibleForReview(card)) throw unavailable;
+
+        const write = (): void => {
+          if (action.mode === "practice") {
+            queuePracticeAnswerInTransaction(transaction, next, scope, action.answer);
+            return;
+          }
+          const { hold } = action;
+          const tap = instantMillis(hold.clientUpdatedAt);
+          if (!isCardDue(card, tap) || stored.fsrsLastReviewedAtMillis !== deriveDueAtMillis(hold.fsrsLastReviewedAt)
+            || (card.metadata.maintenanceRevision ?? 0) !== (hold.maintenanceRevision ?? 0)) throw unavailable;
+          next(requestReviewDeferral(transaction, scope, cardId), (row) => {
+            if ((applicableDeferralUntilMillis(stored, row) ?? 0) > tap) throw unavailable;
+            queueReviewDeferralInTransaction(transaction, next, scope, hold);
+          });
+        };
+
+        if (filter.kind === "deck") {
+          const request: IDBRequest<StoredDeck | undefined> = transaction.objectStore("decks").get([workspaceId, filter.deckId]);
+          next(request, (deck) => {
+            if (deck?.deletedAt !== null || !matchesDeckFilterDefinition(deck.filterDefinition, card)) throw unavailable;
+            write();
+          });
+          return;
+        }
+        if ((filter.kind === "catalogImport" && card.metadata.source?.importId !== filter.importId)
+          || (filter.kind === "tags" && (filter.tags.length === 0 || !matchesCardFilter(filter, card)))) {
+          throw unavailable;
+        }
+        write();
+      });
+    });
+    return null;
+  }));
 }

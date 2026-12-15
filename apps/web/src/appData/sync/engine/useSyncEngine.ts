@@ -128,6 +128,7 @@ type UseSyncEngineParams = Readonly<{
   sessionLoadState: SessionLoadState;
   sessionVerificationState: SessionVerificationState;
   session: SessionInfo | null;
+  cloudSettings: CloudSettings | null;
   activeWorkspace: WorkspaceSummary | null;
   availableWorkspaces: ReadonlyArray<WorkspaceSummary>;
   setWorkspaceSettings: Dispatch<SetStateAction<WorkspaceSchedulerSettings | null>>;
@@ -147,6 +148,7 @@ type SyncEngine = Readonly<{
   reviewModeSyncIssues: ReadonlyArray<ReviewModeSyncIssue>;
   markReviewModeSyncIssuesDisplayed: () => void;
   runSync: (signal?: AbortSignal) => Promise<void>;
+  scheduleReviewSync: (progress: DeferredProgressRefresh | null) => void;
   requireActiveWorkspaceSync: (workspaceId: string, presentSyncFailure: () => boolean) => Promise<void>;
   drainGuestWorkspace: () => Promise<void>;
   runSyncSilently: () => Promise<void>;
@@ -230,6 +232,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     sessionLoadState,
     sessionVerificationState,
     session,
+    cloudSettings,
     activeWorkspace,
     availableWorkspaces,
     setWorkspaceSettings,
@@ -1628,29 +1631,61 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     return mutationResult.deck;
   }, [announceLocalWorkspaceChange, activeWorkspace, activeWorkspaceId, bumpLocalReadVersion, indexedDbOpenRecoveryState, runLocalWorkspaceMutation, runSyncForWorkspace]);
 
+  // Progress may already be visible when the Review screen's IndexedDB write commits.
+  const reviewOwner = JSON.stringify([localDataOwnerId, cloudSettings?.linkedUserId, cloudSettings?.installationId, activeWorkspaceId]);
+  const reviewOwnerRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    reviewOwnerRef.current = reviewOwner;
+    return () => { reviewOwnerRef.current = null; };
+  }, [reviewOwner]);
+
+  const scheduleReviewSync = useCallback(function scheduleReviewSync(progress: DeferredProgressRefresh | null): void {
+    if (activeWorkspace === null || reviewOwnerRef.current !== reviewOwner || indexedDbOpenRecoveryState.hasFailed()) return;
+    if (progress !== null) scheduleDeferredProgressRefresh(progress);
+    if (verifiedSessionRef.current !== null && navigator.onLine) runSyncInBackground(runSyncForWorkspace(activeWorkspace));
+  }, [activeWorkspace, indexedDbOpenRecoveryState, reviewOwner, runSyncForWorkspace]);
+
   const submitReviewItem = useCallback(async function submitReviewItem(
     cardId: string,
     rating: 0 | 1 | 2 | 3,
   ): Promise<Card> {
-    if (activeWorkspaceId === null || activeWorkspace === null) {
+    if (activeWorkspaceId === null || activeWorkspace === null || session === null || cloudSettings === null) {
       throw new Error("Workspace is unavailable");
     }
 
     const reviewedTimeZone = getBrowserTimeZone();
+    const syncGeneration = syncGenerationRef.current;
+    const workspaceGeneration = workspaceSyncGenerationsRef.current.get(activeWorkspaceId) ?? 0;
     const mutationResult = await runLocalWorkspaceMutation(async () => {
-      const reviewedAtClient = nowIso();
+      if (cloudSettings.linkedUserId !== session.userId
+        || (cloudSettings.cloudState === "guest") !== (session.browserGuestCapabilities?.isGuest === true)) {
+        throw new SyncCacheOwnerChangedError("Review requires the current local workspace owner.");
+      }
       const result = await submitReviewLocally(
         {
           workspaceId: activeWorkspaceId,
+          owner: cloudSettings,
+          requireCurrentWorkspace: () => {
+            requireWorkspaceSyncNotDiscarded(activeWorkspaceId, syncGeneration, workspaceGeneration);
+            if (reviewOwnerRef.current !== reviewOwner) throw createWorkspaceSyncDiscardedError(activeWorkspaceId);
+          },
           cardId,
           rating,
-          reviewedAtClient,
+          reviewedAtClient: nowIso(),
           reviewedTimeZone,
         },
         indexedDbOpenRecoveryState,
       );
-      if (session !== null) await onReviewSaved(session.userId);
+      await onReviewSaved(session.userId);
       return result;
+    }).catch((error: unknown): never => {
+      if (error instanceof SyncCacheOwnerChangedError && reviewOwnerRef.current === reviewOwner) {
+        requireSyncCacheOwnerReload(error, () => captureAppOperationError(error, {
+          feature: "review", operation: "review_submit", userId: session.userId, workspaceId: activeWorkspaceId,
+          installationId: cloudSettings.installationId, entityId: cardId,
+        }));
+      }
+      throw error;
     });
     indexedDbOpenRecoveryState.throwIfFailed();
     // A rating never triggers a whole-workspace reload: docs/fsrs-scheduling-logic.md#non-blocking-review
@@ -1667,7 +1702,11 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     announceLocalWorkspaceChange(activeWorkspaceId, ratingProgressRefresh);
     runSyncInBackground(runSyncForWorkspace(activeWorkspace));
     return mutationResult.card;
-  }, [announceLocalWorkspaceChange, activeWorkspace, activeWorkspaceId, indexedDbOpenRecoveryState, onReviewSaved, runLocalWorkspaceMutation, runSyncForWorkspace, session, setLocalReviewSchedule]);
+  }, [
+    announceLocalWorkspaceChange, activeWorkspace, activeWorkspaceId, cloudSettings, indexedDbOpenRecoveryState,
+    onReviewSaved, requireSyncCacheOwnerReload, requireWorkspaceSyncNotDiscarded, reviewOwner, runLocalWorkspaceMutation,
+    runSyncForWorkspace, session, setLocalReviewSchedule,
+  ]);
 
   const seedLinkedWorkspace = useCallback(async function seedLinkedWorkspace(
     request: TestSeedRequest,
@@ -1739,6 +1778,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     reviewModeSyncIssues: visibleReviewModeIssues ?? [],
     markReviewModeSyncIssuesDisplayed,
     runSync,
+    scheduleReviewSync,
     requireActiveWorkspaceSync,
     drainGuestWorkspace,
     runSyncSilently,

@@ -6,6 +6,7 @@ import {
   matchesDeckFilterDefinition,
   normalizeTagKey,
 } from "../../../appData/domain";
+import type { ReviewDeferralCard } from "../../../localDb/reviews/reviewSchedule";
 import type { ReviewScreenSnapshot } from "../../../localDb/reviews/reviews";
 import type {
   Card,
@@ -175,6 +176,14 @@ export function buildDisplayedReviewTimeline(
     displayedCurrentCard,
     ...reviewTimeline.filter((card) => card.cardId !== displayedCurrentCard.cardId).slice(0, reviewTimelineLimit - 1),
   ];
+}
+
+export function reviewQueuePreview(
+  timeline: ReadonlyArray<Card>,
+  active: ReadonlyArray<Card>,
+): ReadonlyArray<Card> {
+  const pins = active.slice(0, 2);
+  return [...pins, ...timeline.filter((card) => !pins.some((pin) => pin.cardId === card.cardId))].slice(0, reviewTimelineLimit);
 }
 
 /** The card a rating shows next; its text and images are prepared before the rating. */
@@ -494,7 +503,7 @@ export function filterPendingReviewCards(
 }
 
 export function reconcileReviewWindow(
-  snapshot: ReviewScreenSnapshot,
+  snapshot: Pick<ReviewScreenSnapshot, "cards" | "eligiblePinnedCards" | "timelineCards">,
   displayedQueue: ReadonlyArray<Card>,
   pending: ReadonlyMap<string, PendingReviewSnapshot>,
 ): Readonly<{
@@ -517,6 +526,23 @@ export function reconcileReviewWindow(
   const activeQueue = buildDisplayedReviewQueue(canonicalQueue, presentedCard);
   const timeline = buildDisplayedReviewTimeline(filterPendingReviewCards(snapshot.timelineCards, pending), activeQueue);
   return { canonicalQueue, presentedCard, activeQueue, timeline };
+}
+
+export function reconcileReviewDeferralCards(
+  changes: ReadonlyArray<ReviewDeferralCard>,
+  displayed: ReadonlyArray<Card>,
+  timeline: ReadonlyArray<Card>,
+  pending: ReadonlyMap<string, PendingReviewSnapshot>,
+  now: number,
+): ReturnType<typeof reconcileReviewWindow> {
+  const available = new Map([...timeline, ...displayed].map((card) => [card.cardId, card]));
+  for (const { cardId, card, deferredUntilMillis } of changes) {
+    if (card === null || (deferredUntilMillis ?? 0) > now || pending.has(cardId)) available.delete(cardId);
+    else available.set(cardId, card);
+  }
+  const timelineCards = [...available.values()].sort((left, right) => compareCardsForReviewOrder(left, right, now));
+  const due = timelineCards.filter((card) => isCardDue(card, now));
+  return reconcileReviewWindow({ cards: due.slice(0, 8), eligiblePinnedCards: due, timelineCards }, displayed, pending);
 }
 
 export function buildReviewQueueChunkExcludedCardIds(

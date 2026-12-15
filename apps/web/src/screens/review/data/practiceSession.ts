@@ -264,12 +264,12 @@ export function createPracticeSession(initialSource: PracticeCandidates, clock: 
   let source = initialSource;
   let state: State = { current: null, prepared: null, ready: [], tail: firstPass() };
   let turn = 0;
-  let reversibleTap: { repeat: Repeat; needsRecheck: boolean } | null = null;
+  let reversibleTap: Repeat | null = null;
   let generation = 0;
   let invalidated: {
     readonly ids: ReadonlyArray<string>;
     readonly preparedPresentationId: string | undefined;
-    read: Promise<ReadonlyMap<string, Card>> | null;
+    read: Promise<PracticeSnapshot | null> | null;
   } | null = null;
   let ended = false;
 
@@ -308,21 +308,26 @@ export function createPracticeSession(initialSource: PracticeCandidates, clock: 
     generation += 1;
   }
 
+  async function refillAfterPinCheck(check: NonNullable<typeof invalidated>): Promise<PracticeSnapshot | null> {
+    let updated: ReadonlyMap<string, Card>;
+    try {
+      updated = await source.loadCards(check.ids);
+    } catch (error) {
+      if (check !== invalidated) return null;
+      check.read = null;
+      throw error;
+    }
+    if (check !== invalidated) return null;
+    reconcilePins(updated);
+    return refill();
+  }
+
   async function refill(): Promise<PracticeSnapshot | null> {
     if (ended) return null;
     if (invalidated !== null) {
-      const check = invalidated;
-      let updated: ReadonlyMap<string, Card>;
-      try {
-        check.read ??= source.loadCards(check.ids);
-        updated = await check.read;
-      } catch (error) {
-        if (check !== invalidated) return null;
-        check.read = null;
-        throw error;
-      }
-      if (check !== invalidated) return null;
-      reconcilePins(updated);
+      // A tap without a prepared successor can join the refresh. Both callers need its final snapshot.
+      invalidated.read ??= refillAfterPinCheck(invalidated);
+      return invalidated.read;
     }
 
     const previous = state;
@@ -344,7 +349,6 @@ export function createPracticeSession(initialSource: PracticeCandidates, clock: 
     if (ended) return Promise.resolve(null);
     source = nextSource;
     generation += 1;
-    if (reversibleTap !== null) reversibleTap.needsRecheck = true;
     const { current, prepared } = state;
     const pins = invalidated?.ids ?? [current, prepared]
       .filter((item) => item !== null)
@@ -386,24 +390,22 @@ export function createPracticeSession(initialSource: PracticeCandidates, clock: 
     state = reserve(null, state.prepared, window, tappedAtMillis);
     touched.set(cardId, repeat);
     turn = repeat.turn;
-    reversibleTap = { repeat, needsRecheck: invalidated !== null };
+    reversibleTap = repeat;
     generation += 1;
 
     const rollback = async (): Promise<PracticeSnapshot | null> => {
-      if (reversibleTap?.repeat !== repeat) return null;
+      if (reversibleTap !== repeat) return null;
       const request = generation;
       const cards = [shown.card, ...warmCards(state)];
       const ids = new Set([...cards.map((card) => card.cardId), ...(invalidated?.ids ?? [])]);
       let updated: Map<string, Card>;
       try {
-        updated = reversibleTap.needsRecheck || touched.get(cardId) !== repeat
-          ? new Map(await source.loadCards([...ids]))
-          : new Map(cards.map((card) => [card.cardId, card]));
+        updated = new Map(await source.loadCards([...ids]));
       } catch (error) {
         if (request !== generation) return rollback();
         throw error;
       }
-      if (reversibleTap?.repeat !== repeat) return null;
+      if (reversibleTap !== repeat) return null;
       if (request !== generation) return rollback();
       reconcilePins(updated);
 

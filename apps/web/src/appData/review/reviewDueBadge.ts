@@ -2,16 +2,21 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAppErrorDialog } from "../../appError/AppErrorContext";
 import { isIndexedDbCursorLostError } from "../../localDb/core/database";
 import { isIndexedDbUnavailableError } from "../../localDb/core/indexedDbAvailability";
-import { reviewScopeForSettings } from "../../localDb/reviews/reviewSchedule";
+import { loadReviewDeferralCards, reviewScopeForSettings } from "../../localDb/reviews/reviewSchedule";
 import { loadReviewDueBadgeSummary, type ReviewDueBadgeSummary } from "../../localDb/reviews/reviews";
 import { captureAppOperationError } from "../../observability/appOperationObservation";
+import { invalidateReviewLoadingSnapshots } from "../../screens/shared/loadingSnapshots";
 import { useAppData } from "../context/provider";
+import { subscribeToReviewDeferralChanges } from "../sync/engine/otherTabWorkspaceChanges";
 import type { LocalReview } from "../context/types";
 import {
   delayUntilNextDueMillis,
   dueCountAfterLocalReview,
+  earlierReviewTime,
+  reviewDeferralCountPatch,
   nextDueAtMillisAfterLocalReview,
   reviewCountsRepairDelay,
+  useReviewDeferralChecks,
 } from "./localReviewSchedule";
 
 type WorkspaceReviewDueBadgeSummary = ReviewDueBadgeSummary & Readonly<{ workspaceId: string }>;
@@ -21,6 +26,10 @@ export function useReviewDueBadgeCount(): number {
   const { indexedDbOpenRecoveryState } = useAppErrorDialog();
   const [summary, setSummary] = useState<WorkspaceReviewDueBadgeSummary | null>(null);
   const [refreshVersion, setRefreshVersion] = useState<number>(0);
+  const checks = useReviewDeferralChecks();
+  const changedIds = checks.batch;
+  const deferralVersionRef = useRef(0);
+  const userId = cloudSettings?.linkedUserId ?? null;
   const observedLocalReviewRef = useRef<LocalReview | null>(lastLocalReview);
   const isCountsRepairNeededRef = useRef<boolean>(false);
   const countsRepairTimeoutIdRef = useRef<number | null>(null);
@@ -61,6 +70,48 @@ export function useReviewDueBadgeCount(): number {
     return clearCountsRepairTimer;
   }, [activeWorkspaceId, ownerKey]);
 
+  useLayoutEffect(() => {
+    checks.clear();
+    if (activeWorkspaceId === null || userId === null || ownerKey === null) return;
+    return subscribeToReviewDeferralChanges(userId, activeWorkspaceId, (ids) => {
+      if (ids.length === 0) return;
+      const changed = new Set(ids);
+      invalidateReviewLoadingSnapshots(activeWorkspaceId, ownerKey, changed);
+      checks.enqueue(changed);
+    });
+  }, [activeWorkspaceId, ownerKey, userId]);
+
+  useEffect(() => {
+    if (changedIds.size === 0 || !checks.isCurrent() || activeSummary === null || indexedDbOpenRecoveryState.hasFailed()) return;
+    let cancelled = false;
+    void loadReviewDeferralCards(activeSummary.workspaceId, changedIds).then(({ cards, ownerKey: actualOwner }) => {
+      if (cancelled || !checks.isCurrent() || actualOwner !== ownerKey || indexedDbOpenRecoveryState.hasFailed()) return;
+      const patch = reviewDeferralCountPatch(activeSummary.deferredDueCardIds, cards.filter(checks.isLatest), Date.now());
+      deferralVersionRef.current += 1;
+      setSummary({
+        ...activeSummary,
+        deferredDueCardIds: patch.deferredDueCardIds,
+        dueCount: Math.max(0, activeSummary.dueCount + patch.dueCountDelta),
+        nextDueAtMillis: earlierReviewTime(activeSummary.nextDueAtMillis, patch.nextDueAtMillis),
+      });
+      checks.advance();
+      isCountsRepairNeededRef.current ||= patch.needsRepair;
+      restartCountsRepairTimer();
+    }).catch((error: unknown) => {
+      if (cancelled || !checks.isCurrent()) return;
+      indexedDbOpenRecoveryState.markFailed(error);
+      if (indexedDbOpenRecoveryState.hasFailed()) return;
+      captureAppOperationError(error, {
+        feature: "review", operation: "review_due_badge_refresh", userId, workspaceId: activeSummary.workspaceId,
+        installationId: cloudSettings?.installationId ?? null, entityId: null,
+      });
+      checks.advance();
+      isCountsRepairNeededRef.current = true;
+      restartCountsRepairTimer();
+    });
+    return () => { cancelled = true; };
+  }, [activeSummary, changedIds, cloudSettings?.installationId, indexedDbOpenRecoveryState, ownerKey, userId]);
+
   useEffect(() => {
     function handleVisibilityChange(): void {
       if (document.visibilityState === "visible") {
@@ -86,6 +137,7 @@ export function useReviewDueBadgeCount(): number {
         return;
       }
 
+      const deferralVersion = deferralVersionRef.current;
       const nextSummary = await loadReviewDueBadgeSummary(activeWorkspaceId, Date.now());
       if (isCancelled || indexedDbOpenRecoveryState.hasFailed() || nextSummary.ownerKey !== ownerKey) {
         return;
@@ -93,8 +145,9 @@ export function useReviewDueBadgeCount(): number {
       // The in-memory patch keeps the badge right meanwhile: docs/fsrs-scheduling-logic.md#non-blocking-review
       const observedLocalReview = observedLocalReviewRef.current;
       if (
-        observedLocalReview?.workspaceId === activeWorkspaceId
-        && nextSummary.localReviewSequence < observedLocalReview.localReviewSequence
+        deferralVersion !== deferralVersionRef.current
+        || (observedLocalReview?.workspaceId === activeWorkspaceId
+          && nextSummary.localReviewSequence < observedLocalReview.localReviewSequence)
       ) {
         isCountsRepairNeededRef.current = true;
         restartCountsRepairTimer();
