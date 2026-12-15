@@ -18,6 +18,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -61,6 +63,7 @@ internal class ReviewImagePreparer(
             mediaFile = mediaFile,
             imageAspectRatio = readReviewImageAspectRatio(context = context, uri = mediaFile.uri)
         )
+        currentCoroutineContext().ensureActive()
         synchronized(resolvedImageFilesByMemoryCacheKey) {
             resolvedImageFilesByMemoryCacheKey[
                 reviewManagedMediaImageMemoryCacheKey(mediaAsset = mediaFile.mediaAsset)
@@ -117,6 +120,9 @@ internal class ReviewImagePreparer(
 
         try {
             val imageFile: ReviewResolvedImageFile = resolveImageFile(mediaAssetId = mediaAsset.mediaAssetId)
+            if (reviewManagedMediaImageMemoryCacheKey(imageFile.mediaFile.mediaAsset) !=
+                reviewManagedMediaImageMemoryCacheKey(mediaAsset)
+            ) return
             val result = imageLoader.execute(
                 request = reviewManagedMediaImageRequestBuilder(context = context, mediaFile = imageFile.mediaFile)
                     // Coil reuses a cached bitmap at least as large as the requested size, so decoding
@@ -145,6 +151,12 @@ internal class ReviewImagePreparer(
  * Images to decode ahead: the current card's back and both sides of the next card. The shown front
  * stays in the set so a rating does not cancel the preparation it started as the next card's front.
  */
+internal fun reviewImageAssetsToPrepare(presentation: ReviewPresentationState): List<MediaAsset> =
+    (reviewImageAssetsToPrepare(presentation.uiState.preparedCurrentCard, presentation.uiState.preparedNextCard) +
+        reviewImageAssetsToPrepare(presentation.alternateCurrentCard, presentation.alternateNextCard) +
+        presentation.reserve.flatMap { card -> reviewImageAssetsToPrepare(card, null) })
+        .distinctBy(::reviewManagedMediaImageMemoryCacheKey)
+
 internal fun reviewImageAssetsToPrepare(
     currentCard: PreparedReviewCardPresentation?,
     nextCard: PreparedReviewCardPresentation?
@@ -156,7 +168,7 @@ internal fun reviewImageAssetsToPrepare(
         nextCard?.backContent
     )
         .flatMap { content -> reviewRenderedContentImageAssets(content = content) }
-        .distinctBy { mediaAsset -> mediaAsset.mediaAssetId }
+        .distinctBy(::reviewManagedMediaImageMemoryCacheKey)
 }
 
 private fun reviewRenderedContentImageAssets(content: ReviewRenderedContent): List<MediaAsset> {
@@ -196,7 +208,7 @@ internal fun reviewManagedMediaImageRequestBuilder(
 }
 
 internal fun reviewManagedMediaImageMemoryCacheKey(mediaAsset: MediaAsset): String {
-    return "review-managed-media:${mediaAsset.mediaAssetId}:${mediaAsset.sha256}"
+    return "review-managed-media:${mediaAsset.workspaceId}:${mediaAsset.mediaAssetId}:${mediaAsset.sha256}"
 }
 
 private fun reviewManagedMediaImageMaxFrameWidthPx(context: Context): Int {

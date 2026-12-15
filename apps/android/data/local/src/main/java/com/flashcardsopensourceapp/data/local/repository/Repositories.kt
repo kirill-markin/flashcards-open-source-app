@@ -68,6 +68,7 @@ import com.flashcardsopensourceapp.data.local.model.cloud.AccountDeletionState
 import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferences
 import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferencesUpdate
 import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingEdit
+import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingPreferences
 import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingUpdate
 import com.flashcardsopensourceapp.data.local.model.sync.delay
 import com.flashcardsopensourceapp.data.local.model.cards.DeckDraft
@@ -75,6 +76,8 @@ import com.flashcardsopensourceapp.data.local.model.cards.DeckSummary
 import com.flashcardsopensourceapp.data.local.model.sync.DeviceDiagnosticsSummary
 import com.flashcardsopensourceapp.data.local.model.sync.LocalSyncDiagnosticsSummary
 import com.flashcardsopensourceapp.data.local.model.review.PendingReviewedCard
+import com.flashcardsopensourceapp.data.local.model.review.PracticeAdvance
+import com.flashcardsopensourceapp.data.local.model.review.PracticeSession
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressLeaderboardSnapshot
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressReviewScheduleSnapshot
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressSeriesSnapshot
@@ -104,6 +107,8 @@ import com.flashcardsopensourceapp.data.local.model.workspace.WorkspacePackageIm
 import com.flashcardsopensourceapp.data.local.model.scheduling.WorkspaceSchedulerSettings
 import com.flashcardsopensourceapp.data.local.model.workspace.WorkspaceSummary
 import com.flashcardsopensourceapp.data.local.model.workspace.WorkspaceTagsSummary
+import com.flashcardsopensourceapp.data.local.repository.review.ReviewActionScope
+import com.flashcardsopensourceapp.data.local.repository.review.ReviewOwner
 import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncRequest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -154,6 +159,30 @@ interface WorkspaceRepository {
 }
 
 interface ReviewRepository {
+    fun observeReviewOwner(): Flow<ReviewOwner>
+    fun observeReviewActionScope(workspaceIds: Flow<String?>): Flow<Result<ReviewActionScope?>>
+    fun isCurrentReviewScope(scope: ReviewActionScope): Boolean
+    fun observeReviewTiming(): Flow<ReviewTimingPreferences>
+    fun currentReviewTiming(): ReviewTimingPreferences
+
+    fun observePracticeSession(scope: ReviewActionScope, selectedFilter: Flow<ReviewFilter>): Flow<PracticeSession>
+
+    suspend fun deferReviewCard(
+        scope: ReviewActionScope,
+        selectedFilter: ReviewFilter,
+        card: ReviewCard,
+        tappedAtMillis: Long,
+        delaySeconds: Int
+    )
+
+    suspend fun recordPracticeAnswer(
+        scope: ReviewActionScope,
+        selectedFilter: ReviewFilter,
+        advance: PracticeAdvance,
+        rating: ReviewRating,
+        zoneId: ZoneId
+    )
+
     /** Changed [queryInputs] re-run only the bounded queue window and counts, not the workspace-wide reads. */
     fun observeReviewSession(
         selectedFilter: ReviewFilter,
@@ -199,6 +228,14 @@ interface ReviewRepository {
     suspend fun loadActiveReviewCard(selectedFilter: ReviewFilter, cardId: String): ReviewCard?
 
     suspend fun recordReview(cardId: String, rating: ReviewRating, reviewedAtMillis: Long)
+
+    suspend fun recordReview(
+        scope: ReviewActionScope,
+        selectedFilter: ReviewFilter,
+        card: ReviewCard,
+        rating: ReviewRating,
+        reviewedAtMillis: Long
+    )
 }
 
 interface SyncRepository {

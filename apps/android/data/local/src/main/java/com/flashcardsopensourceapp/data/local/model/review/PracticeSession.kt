@@ -60,8 +60,12 @@ data class PracticePresentation internal constructor(
 data class PracticeWindow(
     val current: PracticePresentation?,
     val prepared: PracticePresentation?,
-    val isLoading: Boolean
-)
+    val isLoading: Boolean,
+    val warmCards: Map<String, ReviewCard>
+) {
+    constructor(current: PracticePresentation?, prepared: PracticePresentation?, isLoading: Boolean) :
+        this(current, prepared, isLoading, listOfNotNull(current?.card, prepared?.card).associateBy(ReviewCard::cardId))
+}
 
 class PracticeAdvance internal constructor(
     val sessionId: String,
@@ -98,6 +102,7 @@ class PracticeSession internal constructor(
     private val returns = PriorityQueue<PracticeReturn>(practiceReturnOrder)
     private val scheduled = ConcurrentHashMap<String, PracticeReturn>()
     private var firstPass = pages.initialPass
+    private var refreshFirstPass = false
     private var warmCards = emptyMap<String, ReviewCard>()
     private var current: PracticePresentation? = null
     private var prepared: PracticePresentation? = null
@@ -106,19 +111,21 @@ class PracticeSession internal constructor(
     fun window(): PracticeWindow = PracticeWindow(
         current = current,
         prepared = prepared,
-        isLoading = current == null && !ended && hasCandidates()
+        isLoading = current == null && !ended && hasCandidates(),
+        warmCards = warmCards
     )
 
     private fun hasCandidates(): Boolean =
-        returns.isNotEmpty() || firstPass.pending.isNotEmpty() || !firstPass.exhausted
+        refreshFirstPass || returns.isNotEmpty() || firstPass.pending.isNotEmpty() || !firstPass.exhausted
 
     /** Rebind the same selection after membership changes, retaining its timers and eligible pins. */
     @Synchronized
     internal fun invalidateCards(predicate: ReviewQueuePredicate) {
         generation++
-        turn++
         pages = PracticePages(dao, workspaceId, predicate.tagPredicate)
-        resetCandidates()
+        // Keep the last warm pass usable until its replacement arrives. Only a tap owns a turn.
+        refreshFirstPass = true
+        if (pages.initialPass.exhausted) resetCandidates()
     }
 
     @Synchronized
@@ -130,13 +137,12 @@ class PracticeSession internal constructor(
 
     private fun resetCandidates() {
         firstPass = pages.initialPass
+        refreshFirstPass = false
         warmCards = emptyMap()
-        if (ended || firstPass.exhausted) {
-            current = null
-            prepared = null
-            returns.clear()
-            scheduled.clear()
-        }
+        current = null
+        prepared = null
+        returns.clear()
+        scheduled.clear()
     }
 
     fun grade(presentationId: String, rating: ReviewRating, timing: PracticeTiming): PracticeAdvance? =
@@ -229,7 +235,7 @@ class PracticeSession internal constructor(
         do {
             val pass = synchronized(this@PracticeSession) {
                 if (revision != generation) return@withContext null
-                firstPass
+                if (refreshFirstPass) source.initialPass else firstPass
             }
             val keys = if (!pass.exhausted && pass.pending.size < practiceContentBatchSize) {
                 source.keys(pass.after)
@@ -248,6 +254,7 @@ class PracticeSession internal constructor(
             val refillAgain = synchronized(this@PracticeSession) {
                 if (revision != generation) return@withContext null
                 revision = ++generation
+                refreshFirstPass = false
                 refreshCandidates(nextPass, ids, cards)
                 fillFromMemory(timeProvider.currentTimeMillis())
                 prepared == null && hasCandidates()
@@ -315,7 +322,7 @@ class PracticeSession internal constructor(
         private val now = timeProvider.currentTimeMillis()
         private var position = PreviewPosition(
             pins = listOfNotNull(current, prepared).map { PreviewEntry(it.card.cardId, it.returnAtMillis) },
-            pass = firstPass,
+            pass = if (refreshFirstPass) source.initialPass else firstPass,
             afterReturn = null,
             upcoming = null,
             buffered = emptyList()

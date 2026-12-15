@@ -5,7 +5,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.withTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.flashcardsopensourceapp.data.local.bootstrap.ensureLocalWorkspaceShell
+import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.CardEntity
 import com.flashcardsopensourceapp.data.local.database.entities.CardTagEntity
@@ -309,8 +309,11 @@ class CardDaoReviewQueueContractTest {
         assertEquals("new-equal-a", tagTop?.cardId)
     }
 
-    private fun hold(card: CardEntity, deadline: Long): ReviewDeferralEntity = ReviewDeferralEntity(
-        ownerKey = runtime.preferencesStore.currentReviewOwnerKey(), workspaceId = card.workspaceId,
+    private fun hold(card: CardEntity, deadline: Long): ReviewDeferralEntity =
+        hold(card, deadline, runtime.preferencesStore.currentReviewOwnerKey())
+
+    private fun hold(card: CardEntity, deadline: Long, ownerKey: String): ReviewDeferralEntity = ReviewDeferralEntity(
+        ownerKey = ownerKey, workspaceId = card.workspaceId,
         cardId = card.cardId, deferralId = null, deferredUntilMillis = deadline,
         clientUpdatedAtMillis = card.updatedAtMillis, lastModifiedByReplicaId = "remote",
         lastOperationId = "later-${card.cardId}", fsrsLastReviewedAtMillis = card.fsrsLastReviewedAtMillis,
@@ -583,8 +586,12 @@ class CardDaoReviewQueueContractTest {
             ).build()
         try {
             val now = System.currentTimeMillis()
-            val workspace = ensureLocalWorkspaceShell(traced, now).workspaceId
-            val scope = ReviewScope(runtime.preferencesStore.currentReviewOwnerKey(), workspace)
+            val tracedRuntime = runtime.copy(
+                database = traced,
+                preferencesStore = CloudPreferencesStore(runtime.context, traced)
+            )
+            val workspace = bootstrapTestWorkspace(tracedRuntime, now)
+            val scope = ReviewScope(tracedRuntime.preferencesStore.currentReviewOwnerKey(), workspace)
             val fresh = List(12_000) { makeNewReviewOrderingCardEntity("new-$it", workspace, it.toLong(), now) }
             val recent = List(600) {
                 makeDueReviewOrderingCardEntity("recent-$it", workspace, now, it.toLong(), now)
@@ -604,7 +611,7 @@ class CardDaoReviewQueueContractTest {
             )
             traced.withTransaction {
                 for (card in recent.take(257) + cluster.take(257) + fresh.first() + fresh.last()) {
-                    traced.reviewModeDao().upsertDeferral(hold(card, now + 60_000))
+                    traced.reviewModeDao().upsertDeferral(hold(card, now + 60_000, scope.ownerKey))
                 }
                 val read = traced.readReview(scope, now)
                 suspend fun keys(tags: List<String>, limit: Int): List<String> {
@@ -643,7 +650,7 @@ class CardDaoReviewQueueContractTest {
             traced.cardDao().insertCards(ordered + future + sooner)
             traced.tagDao().insertTags(listOf(TagEntity("timeline", workspace, "Timeline")))
             traced.tagDao().insertCardTags((ordered + fresh[20] + future).map { CardTagEntity(it.cardId, "timeline") })
-            val repository = createTestReviewRepository(runtime.copy(database = traced))
+            val repository = createTestReviewRepository(tracedRuntime)
             suspend fun page(offset: Int, limit: Int) = repository.loadReviewTimelinePage(filter, emptySet(), offset, limit)
             coroutineScope {
                 val preview = repository.observeReviewTimelineInvalidations(filter).produceIn(this)
@@ -651,7 +658,7 @@ class CardDaoReviewQueueContractTest {
                     withTimeout(5_000L) { preview.receive() }
                     val first = page(0, 20)
                     assertEquals(ordered.take(20).map { it.cardId }, first.cards.map { it.cardId })
-                    traced.reviewModeDao().upsertDeferral(hold(fresh[21], cutoff + 60_000))
+                    traced.reviewModeDao().upsertDeferral(hold(fresh[21], cutoff + 60_000, scope.ownerKey))
                     assertNull(withTimeoutOrNull(cutoff - System.currentTimeMillis() + 50) { preview.receive() })
                     traced.withTransaction {
                         limits.clear()

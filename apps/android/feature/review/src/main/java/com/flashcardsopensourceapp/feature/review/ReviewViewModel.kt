@@ -1,5 +1,7 @@
 package com.flashcardsopensourceapp.feature.review
 
+import android.database.sqlite.SQLiteFullException
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -17,20 +19,28 @@ import com.flashcardsopensourceapp.core.observability.AppPerformanceSpanName
 import com.flashcardsopensourceapp.core.observability.AppPerformanceTracing
 import com.flashcardsopensourceapp.core.observability.analytics.Analytics
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPracticeEndReason
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPrompt
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPromptOutcome
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewAction
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewActionFailureReason
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewAnswerFailureReason
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewMode
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
+import com.flashcardsopensourceapp.data.local.model.media.MediaAsset
 import com.flashcardsopensourceapp.data.local.model.media.MediaAssetDownloadUrl
 import com.flashcardsopensourceapp.data.local.model.media.ReviewMediaAssetFile
 import com.flashcardsopensourceapp.data.local.model.review.PendingReviewedCard
+import com.flashcardsopensourceapp.data.local.model.review.PracticeAdvance
+import com.flashcardsopensourceapp.data.local.model.review.PracticeSession
+import com.flashcardsopensourceapp.data.local.model.review.PracticeWindow
 import com.flashcardsopensourceapp.data.local.model.review.ReviewFilter
 import com.flashcardsopensourceapp.data.local.model.review.ReviewFilterOptions
 import com.flashcardsopensourceapp.data.local.model.review.ReviewRating
 import com.flashcardsopensourceapp.data.local.model.review.ReviewSessionQueryInputs
 import com.flashcardsopensourceapp.data.local.model.review.ReviewSessionQueryResult
-import com.flashcardsopensourceapp.data.local.model.review.ReviewSessionSnapshot
+import com.flashcardsopensourceapp.data.local.model.sync.ReviewDelay
 import com.flashcardsopensourceapp.data.local.notifications.ReviewNotificationsReconcileTrigger
 import com.flashcardsopensourceapp.data.local.notifications.ReviewNotificationsStore
 import com.flashcardsopensourceapp.data.local.review.ReviewPreferencesStore
@@ -38,6 +48,8 @@ import com.flashcardsopensourceapp.data.local.review.prompts.ReviewPromptHandler
 import com.flashcardsopensourceapp.data.local.review.prompts.ReviewPromptId
 import com.flashcardsopensourceapp.data.local.review.prompts.ReviewPromptConfigStore
 import com.flashcardsopensourceapp.data.local.review.prompts.showFirstEligibleReviewPrompt
+import com.flashcardsopensourceapp.data.local.repository.CardUnavailableException
+import com.flashcardsopensourceapp.data.local.repository.review.ReviewActionScope
 import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncCompletion
 import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncEvent
 import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncEventRepository
@@ -52,10 +64,16 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -63,11 +81,11 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -114,7 +132,7 @@ class ReviewViewModel(
         value = makeWorkspaceScopedDraftState(reviewFilter = ReviewFilter.AllCards)
     )
     private val reviewDataRebuild = MutableStateFlow(
-        value = ReviewDataRebuild(reason = ReviewDataRebuildReason.INITIAL_LOAD, generation = 0L, workspaceId = null)
+        value = ReviewDataRebuild(ReviewDataRebuildReason.INITIAL_LOAD, 0L, null, ReviewFilter.AllCards)
     )
     /** The queue's "now"; it moves only on a rebuild or at the next due time, never on a rating. */
     private val reviewSessionNowMillis = MutableStateFlow(value = System.currentTimeMillis())
@@ -132,33 +150,41 @@ class ReviewViewModel(
         )
     }.distinctUntilChanged()
 
-    // Every requested-filter change goes through [rebuildReviewSession], which restarts this flow.
-    private val reviewSessionState = reviewDataRebuild.flatMapLatest { rebuild ->
-        val requestedFilter = draftState.value.requestedFilter
-        reviewRepository.observeReviewSessionWithInputs(
-            selectedFilter = requestedFilter,
-            queryInputs = reviewSessionQueryInputs
-        ).filter { result ->
-            result.workspaceId == rebuild.workspaceId
-        }.map { result ->
-            ObservedReviewSessionState(requestedFilter = requestedFilter, result = result)
-        }
-    }.flowOn(Dispatchers.Default).stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
-        initialValue = ObservedReviewSessionState(
-            requestedFilter = ReviewFilter.AllCards,
-            result = ReviewSessionQueryResult(
-                workspaceId = null,
-                queryInputs = null,
-                snapshot = loadingReviewSessionSnapshot(textProvider = textProvider),
-                countedCardVersions = emptySet(),
-                workspaceHasCards = false,
-                recoveryDueCount = 0,
-                nextRefreshAtMillis = null
-            )
+    private val loadingSession = ObservedReviewSessionState(
+        requestedFilter = ReviewFilter.AllCards,
+        result = ReviewSessionQueryResult(
+            workspaceId = null,
+            queryInputs = null,
+            snapshot = loadingReviewSessionSnapshot(textProvider = textProvider),
+            countedCardVersions = emptySet(),
+            workspaceHasCards = false,
+            recoveryDueCount = 0,
+            nextRefreshAtMillis = null
         )
     )
+    private val reviewSessionState = MutableStateFlow(loadingSession)
+
+    private fun observeReviewQueries() {
+        viewModelScope.launch {
+            reviewDataRebuild.flatMapLatest { rebuild ->
+                reviewRepository.observeReviewSessionWithInputs(
+                    selectedFilter = rebuild.requestedFilter,
+                    queryInputs = reviewSessionQueryInputs
+                ).filter { result -> result.workspaceId == rebuild.workspaceId }
+                    .map { result -> rebuild to ObservedReviewSessionState(rebuild.requestedFilter, result) }
+            }.flowOn(Dispatchers.Default).collect { (rebuild, observed) ->
+                if (rebuild != reviewDataRebuild.value) return@collect
+                if (activeScope?.let { !reviewRepository.isCurrentReviewScope(it) } == true) return@collect
+                val inputs = observed.result.queryInputs
+                if (inputs != null && (!inputs.matchesPresentation(draftState.value) ||
+                        inputs.nowMillis != reviewSessionNowMillis.value)
+                ) return@collect
+                reconcilePresentedCards(observed)
+                reviewSessionState.value = observed
+            }
+        }
+    }
+
     // Eagerly, because the auto-sync handlers only ever read this through [StateFlow.value]: a
     // lazily started wrapper would have no subscriber and stay stuck on [VisibleAppScreen.OTHER].
     private val visibleAppScreenState = visibleAppScreenRepository.observeVisibleAppScreen().stateIn(
@@ -166,7 +192,11 @@ class ReviewViewModel(
         started = SharingStarted.Eagerly,
         initialValue = VisibleAppScreen.OTHER
     )
-    private val workspaceState = workspaceRepository.observeWorkspace().shareIn(
+    private val workspaceState = reviewRepository.observeReviewActionScope(
+        workspaceRepository.observeWorkspace().map { it?.workspaceId }
+    ).map { result ->
+        result.onFailure { error -> showReviewError(textProvider.reviewQueueCouldNotBeLoaded, error) }.getOrNull()
+    }.distinctUntilChanged().shareIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
         replay = 1
@@ -189,11 +219,10 @@ class ReviewViewModel(
         started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
         initialValue = null to null
     )
-    private val reviewMediaAssetsState = reviewRepository.observeReviewMediaAssets().stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
-        initialValue = emptyList()
-    )
+    private val reviewMediaAssetsState = reviewRepository.observeReviewMediaAssets()
+        .map { assets -> assets.associateBy(MediaAsset::mediaAssetId) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L), emptyMap())
     private val reviewPresentationInputs = combine(
         reviewMediaAssetsState,
         // Null until the open sheet's first load, so the sheet can show it is still loading.
@@ -215,7 +244,7 @@ class ReviewViewModel(
     private var ownedReviewSubmissions: Map<PendingReviewedCard, OwnedReviewSubmission> = emptyMap()
     // One rating is on screen at a time; a newer rating replaces an unfinished span, which is then never sent.
     private var pendingReviewNextCardVisible: PendingReviewNextCardVisible? = null
-    private var reviewAfterRatingWork: Map<PendingReviewedCard, ReviewAfterRatingWork> = emptyMap()
+    private var reviewAfterRatingWork: Map<String, ReviewAfterRatingWork> = emptyMap()
     private var reviewSessionGeneration: Long = 0L
     private var reviewFilterGeneration: Long = 0L
     private var scheduledNextDueAtMillis: Long? = null
@@ -223,44 +252,284 @@ class ReviewViewModel(
     private var safetyRebuildJob: Job? = null
     private var previewPageLoadJob: Job? = null
     private var reviewScreenStoppedAtMillis: Long? = null
-    private var activeWorkspaceId: String? = null
+    private var activeScope: ReviewActionScope? = null
+    private val activeWorkspaceId: String? get() = activeScope?.workspaceId
     private var workspaceGeneration: Long = 0L
-    private var handledPresentedCardId: String? = null
-    private var handledAnswerRevealCardId: String? = null
+    private var handledPresentationId: String? = null
+    private var handledAnswerPresentationId: String? = null
     /** Fixed-size in-memory review history for the current review session only. */
     private var recentReviewRatings: List<ReviewRating> = emptyList()
     /** The config version that chose the prompt this view model last showed, for its `screen_viewed`. */
     private var shownReviewPromptConfigVersion: String? = null
 
-    val uiState: StateFlow<ReviewUiState> = combine(
+    private var mode = AnalyticsReviewMode.REVIEW
+    private var prewarming: AnalyticsReviewMode? = null
+    private var timing = reviewRepository.currentReviewTiming()
+    private var scheduledUi = initialReviewUiState(textProvider)
+    private var scheduledReserve = emptyMap<String, PreparedReviewCardPresentation>()
+    private var practiceSession: PracticeSession? = null
+    private var practiceObservation: Job? = null
+    private var practiceRefill: Job? = null
+    private var practicePreparation: Job? = null
+    private var preparedPractice: PreparedPracticeWindow? = null
+    private var revealedPracticeId: String? = null
+    private var practiceLoadError: Exception? = null
+    private val practicePreviewRevision = MutableStateFlow(0L)
+    private var practiceStarted = false
+    private var practiceAnalyticsGeneration: String? = null
+    private var lastShownPracticeId: String? = null
+    private var lastActionId: String? = null
+    private var ratingInProgress: String? = null
+
+    private val presentation = MutableStateFlow(
+        makeReviewPresentation(null, scheduledUi, mode, null, null, timing.reviewLaterEnabled, null, scheduledReserve)
+    )
+    val presentationState: StateFlow<ReviewPresentationState> = presentation.asStateFlow()
+    val uiState: StateFlow<ReviewUiState> = presentation.map { it.uiState }.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L), scheduledUi
+    )
+
+    private val scheduledUiUpdates = combine(
         reviewSessionState,
         draftState,
         progressBadgeInputsState,
         reviewPresentationInputs
-    ) { _, state, progressBadgeInputs, presentationInputs ->
+    ) { observed, state, progressBadgeInputs, presentationInputs ->
         mapToReviewUiState(
-            // A draft can already have retired commits observed by a newer session emission.
-            observedSession = reviewSessionState.value,
+            observedSession = observed,
             state = state,
             progressSummarySnapshot = progressBadgeInputs.first,
             progressLeaderboardSnapshot = progressBadgeInputs.second,
-            mediaAssets = presentationInputs.first,
+            mediaAssetsById = presentationInputs.first,
             filterOptions = presentationInputs.second,
             textProvider = textProvider
         )
-    }.flowOn(Dispatchers.Default).stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
-        initialValue = initialReviewUiState(textProvider = textProvider)
-    )
+    }.flowOn(Dispatchers.Default)
 
     init {
         observeWorkspaceChanges()
+        observeReviewQueries()
         observeResolvedFilterChanges()
-        observePresentedCardChanges()
+        observePresentations()
         observeAutoSyncDrivenReviewChanges()
         observeNotificationPermissionPromptVisibility()
         observeHardAnswerReminderVisibility()
+    }
+
+    private fun observePresentations() {
+        viewModelScope.launch {
+            presentation.subscriptionCount.map { it > 0 }.distinctUntilChanged().collectLatest { subscribed ->
+                if (!subscribed) return@collectLatest
+                scheduledUiUpdates.collect { update ->
+                    if (update.draft !== draftState.value || update.observed !== reviewSessionState.value ||
+                        update.mediaAssetsById !== reviewMediaAssetsState.value ||
+                        activeScope?.let { !reviewRepository.isCurrentReviewScope(it) } == true
+                    ) return@collect
+                    scheduledUi = update.state
+                    scheduledReserve = update.reserve
+                    publishPresentation()
+                }
+            }
+        }
+        viewModelScope.launch {
+            reviewRepository.observeReviewTiming().collect {
+                timing = reviewRepository.currentReviewTiming()
+                publishPresentation()
+                practiceSession?.let { preparePractice(it, it.window()) }
+            }
+        }
+    }
+
+    private fun publishPresentation() {
+        presentation.value = makeReviewPresentation(
+            previous = presentation.value,
+            scheduled = scheduledUi,
+            mode = mode,
+            practice = preparedPractice,
+            prewarming = prewarming,
+            laterEnabled = timing.reviewLaterEnabled,
+            revealedPracticeId = revealedPracticeId,
+            scheduledReserve = scheduledReserve
+        )
+    }
+
+    fun prewarmReviewMode(selection: AnalyticsReviewMode) {
+        prewarming = selection
+        if (selection == AnalyticsReviewMode.PRACTICE) startPractice()
+        publishPresentation()
+    }
+
+    fun commitReviewMode(selection: AnalyticsReviewMode) {
+        prewarming = null
+        if (selection == AnalyticsReviewMode.REVIEW) endPractice(AnalyticsPracticeEndReason.MODE_CHANGED)
+        if (selection != mode) {
+            mode = selection
+            reviewFilterGeneration++
+            resetInput()
+            draftState.update { it.copy(revealedCardId = null, widgetPresentation = null) }
+            scheduledUi = scheduledUi.copy(isAnswerVisible = false, widgetPresentation = null)
+        }
+        if (mode == AnalyticsReviewMode.PRACTICE) startPractice()
+        publishPresentation()
+    }
+
+    private fun resetInput() {
+        lastActionId = null
+        pendingReviewNextCardVisible = null
+        pendingAutoSyncRequestId = null
+        visibleAutoSyncChangeSignatureAtStart = null
+        lastVisibleAutoSyncChangeSignature = null
+    }
+
+    private fun resetScopePresentation() {
+        resetInput()
+        endPractice(AnalyticsPracticeEndReason.SCOPE_CHANGED)
+        reviewSessionState.value = loadingSession.copy(requestedFilter = draftState.value.requestedFilter)
+        scheduledReserve = emptyMap()
+        scheduledUi = initialReviewUiState(textProvider).copy(
+            requestedFilter = draftState.value.requestedFilter,
+            isRequestedFilterSessionPending = true
+        )
+        timing = reviewRepository.currentReviewTiming()
+        publishPresentation()
+        if (mode == AnalyticsReviewMode.PRACTICE || prewarming == AnalyticsReviewMode.PRACTICE) startPractice()
+    }
+
+    private fun startPractice() {
+        val scope = activeScope ?: return
+        if (practiceObservation?.isActive == true) return
+        practiceLoadError = null
+        practiceObservation = viewModelScope.launch {
+            val mediaUpdates = launch {
+                reviewMediaAssetsState.drop(1).collect {
+                    practiceSession?.let { session -> preparePractice(session, session.window()) }
+                }
+            }
+            try {
+                reviewRepository.observePracticeSession(scope, draftState.map { it.requestedFilter }).collect { session ->
+                    if (!isActive || scope != activeScope || !reviewRepository.isCurrentReviewScope(scope)) return@collect
+                    if (practiceSession !== session) {
+                        practiceSession?.end()
+                        practiceSession = session
+                        preparedPractice = null
+                        revealedPracticeId = null
+                    }
+                    refillPractice(session)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (isActive && scope == activeScope) showPracticeLoadFailure(error)
+            } finally {
+                mediaUpdates.cancel()
+            }
+        }
+    }
+
+    private fun refillPractice(session: PracticeSession) {
+        practiceRefill?.cancel()
+        practiceRefill = viewModelScope.launch {
+            try {
+                val window = session.refill() ?: return@launch
+                if (session !== practiceSession) return@launch
+                practicePreviewRevision.value++
+                preparePractice(session, window)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (isActive && session === practiceSession) showPracticeLoadFailure(error)
+            }
+        }
+    }
+
+    private fun practiceWindowFor(
+        window: PracticeWindow,
+        rollback: PreparedPracticeWindow? = null
+    ): PreparedPracticeWindow {
+        val media = reviewMediaAssetsState.value
+        val practiceTiming = timing.practiceTiming()
+        fun reusable(prepared: PreparedPracticeWindow): Boolean =
+            prepared.timing == practiceTiming && prepared.mediaAssetsById === media
+
+        val latest = preparedPractice?.takeIf(::reusable)?.promote(window)
+        if (rollback != null && latest?.current == null && reusable(rollback)) {
+            val prior = rollback.promote(window)
+            return if (latest == null) prior else latest.copy(ready = prior.ready + latest.ready)
+        }
+        return latest ?: PreparedPracticeWindow(window, practiceTiming, media, emptyMap())
+    }
+
+    private fun preparePractice(session: PracticeSession, window: PracticeWindow) {
+        practicePreparation?.cancel()
+        val partial = practiceWindowFor(window)
+        practicePreparation = viewModelScope.launch {
+            val prepared = try {
+                if (partial.isComplete) partial else withContext(Dispatchers.Default) { partial.prepareMissingCards(textProvider) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (isActive && session === practiceSession) showPracticeLoadFailure(error)
+                return@launch
+            }
+            if (!isActive || session !== practiceSession || window != session.window() ||
+                prepared.mediaAssetsById !== reviewMediaAssetsState.value || prepared.timing != timing.practiceTiming() ||
+                activeScope?.let(reviewRepository::isCurrentReviewScope) != true
+            ) return@launch
+            preparedPractice = prepared
+            if (window.current == null && !window.isLoading) {
+                reportPracticeEnded(AnalyticsPracticeEndReason.NO_ACTIVE_CARDS)
+            }
+            publishPresentation()
+        }
+    }
+
+    fun observePracticePreview(): Flow<PracticeSession.PracticePreview?> = practicePreviewRevision.map {
+        practiceLoadError?.let { throw it }
+        practiceSession?.takeUnless { it.window().isLoading }?.preview()
+    }
+
+    private fun showPracticeLoadFailure(error: Exception) {
+        if (mode != AnalyticsReviewMode.PRACTICE) {
+            Log.w("ReviewViewModel", "Could not prepare Practice", error)
+            endPractice(AnalyticsPracticeEndReason.MODE_CHANGED)
+            practiceLoadError = error
+            practicePreviewRevision.value++
+            publishPresentation()
+            return
+        }
+        if (!practiceStarted) {
+            analytics.track(AnalyticsEvent.ReviewActionFailed(
+                AnalyticsReviewAction.ChangeMode(AnalyticsReviewMode.PRACTICE), actionFailureReason(error)
+            ))
+        }
+        if (preparedPractice?.current == null) commitReviewMode(AnalyticsReviewMode.REVIEW)
+        draftState.update { it.copy(errorMessage = textProvider.reviewQueueCouldNotBeLoaded) }
+        showReviewError(textProvider.reviewQueueCouldNotBeLoaded, error)
+    }
+
+    private fun reportPracticeEnded(reason: AnalyticsPracticeEndReason) {
+        practiceAnalyticsGeneration?.let { analytics.trackReviewTiming(AnalyticsEvent.PracticeEnded(reason), it) }
+        practiceAnalyticsGeneration = null
+        practiceStarted = false
+        lastShownPracticeId = null
+    }
+
+    private fun endPractice(reason: AnalyticsPracticeEndReason) {
+        practiceObservation?.cancel()
+        practiceRefill?.cancel()
+        practicePreparation?.cancel()
+        practiceSession?.end()
+        practiceSession = null
+        preparedPractice = null
+        revealedPracticeId = null
+        practiceLoadError = null
+        practicePreviewRevision.value++
+        reportPracticeEnded(reason)
+    }
+
+    override fun onCleared() {
+        endPractice(AnalyticsPracticeEndReason.REVIEW_EXITED)
+        super.onCleared()
     }
 
     fun selectFilter(reviewFilter: ReviewFilter) {
@@ -282,6 +551,7 @@ class ReviewViewModel(
                 reviewFilter = reviewFilter
             )
         }
+        resetScopePresentation()
         rebuildReviewSession(reason = ReviewDataRebuildReason.FILTER_CHANGED)
         persistSelectedReviewFilter(reviewFilter = reviewFilter)
         onReviewNotificationsChanged(ReviewNotificationsReconcileTrigger.FILTER_CHANGED)
@@ -295,7 +565,7 @@ class ReviewViewModel(
         if (
             workspaceId != activeWorkspaceId
             || draftState.value.requestedFilter != openingFilter
-            || uiState.value.isLoading
+            || presentation.value.uiState.isLoading
             || reviewFilter == openingFilter
         ) {
             return
@@ -325,8 +595,10 @@ class ReviewViewModel(
             return
         }
 
+        if (workspaceId == activeWorkspaceId) commitReviewMode(AnalyticsReviewMode.REVIEW)
         val operationWorkspaceGeneration = workspaceGeneration
         val operationFilterGeneration = reviewFilterGeneration
+        val openingActionId = lastActionId
         val requestedFilter = draftState.value.requestedFilter
         val card = if (workspaceId == activeWorkspaceId && !isRatingCard(cardId = cardId)) {
             try {
@@ -358,6 +630,7 @@ class ReviewViewModel(
         val target = card?.takeIf {
             operationWorkspaceGeneration == workspaceGeneration &&
                 operationFilterGeneration == reviewFilterGeneration &&
+                openingActionId == lastActionId &&
                 !isRatingCard(cardId = cardId)
         }
         val presentation = ReviewWidgetPresentation(
@@ -374,6 +647,7 @@ class ReviewViewModel(
 
         val startsNewSession = draftState.value.presentedCard?.cardId != cardId
         if (startsNewSession) {
+            resetInput()
             reviewFilterGeneration += 1L
             lastObservedReviewSessionSignature = null
             ownedReviewSubmissions = emptyMap()
@@ -390,6 +664,7 @@ class ReviewViewModel(
     }
 
     fun completeWidgetAnswerPosition(requestId: Long) {
+        if (mode != AnalyticsReviewMode.REVIEW) return
         draftState.update { state ->
             val presentation = state.widgetPresentation ?: return@update state
             val cardId = presentation.cardId ?: return@update state
@@ -421,52 +696,79 @@ class ReviewViewModel(
         )
     }
 
-    /**
-     * It is reported from the user's action rather than from an effect that observes the revealed
-     * state, because an observer runs again on every recomposition and on every configuration
-     * change, and it also runs for the *next* card at the moment that card is presented. Being a
-     * plain call on the view model, this survives rotation without a saved slot: the view model
-     * outlives the composition, so the flip is one call whatever the UI does around it.
-     *
-     * The guard is the presentation, not the card. [ReviewDraftState.revealedCardId] is cleared
-     * whenever a different card takes the head of the queue and by every answer that is submitted,
-     * so tapping reveal twice on one presentation reports once, while a card that comes back around
-     * — an `again` that returns it to the head — is a new presentation and reports again. A guard
-     * remembering the last card reported would go silent on exactly that case.
-     */
+    private fun acceptsInput(presentationId: String): Boolean {
+        val scope = activeScope ?: return false
+        val shown = presentation.value
+        val state = shown.uiState
+        val card = state.preparedCurrentCard?.card ?: return false
+        if (shown.presentationId != presentationId || presentationId == lastActionId || presentationId == ratingInProgress ||
+            state.isLoading ||
+            state.requestedFilter != draftState.value.requestedFilter || !reviewRepository.isCurrentReviewScope(scope) ||
+            prewarming != null || isReviewSurfaceBusy || isFilterSheetVisible.value ||
+            isReviewPromptVisible() || reviewScreenStoppedAtMillis != null
+        ) return false
+
+        if (mode == AnalyticsReviewMode.PRACTICE) {
+            val current = practiceSession?.window()?.current ?: return false
+            return current.presentationId == shown.current?.sourceId && current.card == card
+        }
+
+        val observed = reviewSessionState.value
+        val draft = draftState.value
+        return !state.isRequestedFilterSessionPending && state.sessionWorkspaceId == scope.workspaceId &&
+            observed.result.workspaceId == scope.workspaceId && observed.requestedFilter == state.requestedFilter &&
+            draft.presentedCard == card && !isRatingCard(card.cardId) && draft.widgetPresentation?.needsAnswerPosition != true
+    }
+
     fun revealAnswer() {
-        val currentCardId = uiState.value.preparedCurrentCard?.card?.cardId ?: return
-        val previousState: ReviewDraftState = draftState.getAndUpdate { state ->
-            state.copy(
-                revealedCardId = currentCardId,
-                errorMessage = ""
-            )
+        if (mode == AnalyticsReviewMode.REVIEW) presentation.value.presentationId?.let { revealAnswer(it) }
+    }
+
+    fun revealAnswer(presentationId: String): Boolean {
+        val shown = presentation.value
+        if (shown.uiState.isAnswerVisible || !acceptsInput(presentationId)) return false
+        val revealed = shown.uiState.copy(isAnswerVisible = true, errorMessage = "")
+        if (mode == AnalyticsReviewMode.PRACTICE) {
+            val current = preparedPractice?.window?.current ?: return false
+            revealedPracticeId = current.presentationId
+            reportPracticeShown(presentationId)
+            analytics.track(AnalyticsEvent.PracticeCardRevealed(current.shownEarly))
+        } else {
+            scheduledUi = revealed
+            draftState.update { it.copy(revealedCardId = revealed.preparedCurrentCard?.card?.cardId, errorMessage = "") }
+            analytics.track(AnalyticsEvent.ReviewCardRevealed)
         }
-        if (previousState.revealedCardId == currentCardId) {
-            return
-        }
-        analytics.track(event = AnalyticsEvent.ReviewCardRevealed)
+        presentation.value = shown.copy(uiState = revealed)
+        return true
     }
 
     fun consumeReviewRelocationTarget(
         presentedCardId: String?,
         isAnswerVisible: Boolean
     ): ReviewRelocationTarget? {
-        if (presentedCardId != handledPresentedCardId) {
-            handledPresentedCardId = presentedCardId
-            handledAnswerRevealCardId = if (isAnswerVisible) presentedCardId else null
-            return if (presentedCardId == null) null else ReviewRelocationTarget.FRONT
+        val shown = presentation.value
+        if (presentedCardId != shown.uiState.preparedCurrentCard?.card?.cardId) return null
+        return consumePresentationRelocationTarget(shown.presentationId, isAnswerVisible)
+    }
+
+    fun consumePresentationRelocationTarget(
+        presentationId: String?,
+        isAnswerVisible: Boolean
+    ): ReviewRelocationTarget? {
+        val shown = presentation.value
+        if (shown.presentationId != presentationId || shown.uiState.isAnswerVisible != isAnswerVisible) return null
+        if (presentationId != handledPresentationId) {
+            handledPresentationId = presentationId
+            handledAnswerPresentationId = if (isAnswerVisible) presentationId else null
+            return if (presentationId == null) null else ReviewRelocationTarget.FRONT
         }
 
-        if (isAnswerVisible.not()) {
-            handledAnswerRevealCardId = null
+        if (!isAnswerVisible) {
+            handledAnswerPresentationId = null
             return null
         }
-        if (presentedCardId == null || handledAnswerRevealCardId == presentedCardId) {
-            return null
-        }
-
-        handledAnswerRevealCardId = presentedCardId
+        if (presentationId == null || handledAnswerPresentationId == presentationId) return null
+        handledAnswerPresentationId = presentationId
         return ReviewRelocationTarget.BACK
     }
 
@@ -647,7 +949,8 @@ class ReviewViewModel(
             ReviewDataRebuild(
                 reason = reason,
                 generation = rebuild.generation + 1L,
-                workspaceId = activeWorkspaceId
+                workspaceId = activeWorkspaceId,
+                requestedFilter = draftState.value.requestedFilter
             )
         }
     }
@@ -680,11 +983,32 @@ class ReviewViewModel(
     }
 
     suspend fun loadManagedMediaDownloadUrl(mediaAssetId: String): MediaAssetDownloadUrl {
-        return reviewRepository.loadReviewMediaAssetDownloadUrl(mediaAssetId = mediaAssetId)
+        return loadReviewMedia(mediaAssetId, reviewRepository::loadReviewMediaAssetDownloadUrl, MediaAssetDownloadUrl::mediaAsset)
     }
 
     suspend fun loadManagedMediaFile(mediaAssetId: String): ReviewMediaAssetFile {
-        return reviewRepository.loadReviewMediaAssetFile(mediaAssetId = mediaAssetId)
+        return loadReviewMedia(mediaAssetId, reviewRepository::loadReviewMediaAssetFile, ReviewMediaAssetFile::mediaAsset)
+    }
+
+    private suspend fun <T> loadReviewMedia(
+        mediaAssetId: String,
+        load: suspend (String) -> T,
+        assetOf: (T) -> MediaAsset
+    ): T = withContext(Dispatchers.Main.immediate) {
+        val scope = activeScope ?: throw CancellationException("No active review workspace")
+        val generation = workspaceGeneration
+        val requested = reviewMediaAssetsState.value[mediaAssetId]
+        val result = withContext(Dispatchers.IO) { load(mediaAssetId) }
+        val asset = assetOf(result)
+        val expected = reviewMediaAssetsState.value[mediaAssetId]
+        fun matches(candidate: MediaAsset): Boolean =
+            candidate.workspaceId == scope.workspaceId && candidate.mediaAssetId == mediaAssetId &&
+                candidate.sha256 == asset.sha256 && candidate.deletedAtMillis == null
+
+        if (generation != workspaceGeneration || !reviewRepository.isCurrentReviewScope(scope) || !matches(asset) ||
+            (requested != null && (!matches(requested) || expected == null)) || (expected != null && !matches(expected))
+        ) throw CancellationException("Review media changed while loading")
+        result
     }
 
     fun handleNotificationPermissionGranted() {
@@ -737,197 +1061,363 @@ class ReviewViewModel(
     }
 
     fun rateCard(rating: ReviewRating, reactionPlayed: Boolean) {
-        val displayedState = uiState.value
-        val currentCard = displayedState.preparedCurrentCard?.card ?: return
-        val observedSession = reviewSessionState.value
-        val draft = draftState.value
-        if (
-            observedSession.result.workspaceId != activeWorkspaceId ||
-            displayedState.sessionWorkspaceId != activeWorkspaceId ||
-            observedSession.requestedFilter != draft.requestedFilter ||
-            displayedState.requestedFilter != observedSession.requestedFilter ||
-            displayedState.isRequestedFilterSessionPending
-        ) {
-            return
+        if (mode == AnalyticsReviewMode.REVIEW) {
+            presentation.value.presentationId?.let { id -> rateCard(id, rating) { reactionPlayed } }
         }
-        val observedRatingRevision = observedSession.result.queryInputs?.ratingRevision ?: return
-        val cardId = currentCard.cardId
-        val pendingReviewedCard = PendingReviewedCard(
-            cardId = cardId,
-            updatedAtMillis = currentCard.updatedAtMillis
-        )
-        val pendingReviewedCardIds = draft.pendingReviewedCards.mapTo(mutableSetOf(), PendingReviewedCard::cardId)
-        // uiState is mapped off Main, so a fast second tap can still see the card this rating replaced.
-        if (cardId in pendingReviewedCardIds) {
-            return
-        }
-        // Tap-to-next-card time; non-blocking review plans read it as their before/after number.
-        pendingReviewNextCardVisible = PendingReviewNextCardVisible(
-            span = performanceTracing.startSpan(name = AppPerformanceSpanName.REVIEW_NEXT_CARD_VISIBLE),
-            ratedCardId = cardId,
-            reactionPlayed = reactionPlayed
-        )
-        val optimisticPreparedCurrentCard = displayedState.preparedNextCard
-        val nextPresentedCard = optimisticPreparedCurrentCard?.card
-        val nextPreparedNextCardId = chooseNextCardIdAfterRating(
-            sessionCards = observedSession.sessionSnapshot.cards,
-            nextPresentedCard = nextPresentedCard,
-            excludedCardIds = pendingReviewedCardIds + cardId,
-            excludedRatings = unreflectedReviewRatings(
-                state = draft,
-                observedRevision = observedRatingRevision
-            )
-        )
-        val operationWorkspaceGeneration = workspaceGeneration
-        val submittedSessionContext = captureReviewSubmissionSessionContext()
-        val reviewedAtMillis = System.currentTimeMillis()
-        // Rating until the review is recorded and the review session re-emits; non-blocking review
-        // plans read it as their before/after number.
-        reviewAfterRatingWork = reviewAfterRatingWork + (
-            pendingReviewedCard to ReviewAfterRatingWork(
-                span = performanceTracing.startSpan(name = AppPerformanceSpanName.REVIEW_AFTER_RATING_WORK),
-                isReviewRecorded = false,
-                sessionEmissionCount = 0L
-            )
-        )
-        ownedReviewSubmissions = ownedReviewSubmissions + (
-            pendingReviewedCard to OwnedReviewSubmission(
-                pendingReviewedCard = pendingReviewedCard,
-                reviewedCard = currentCard,
-                presentedCard = nextPresentedCard,
-                observationState = OwnedReviewSubmissionObservationState.LOCAL_WRITE_PENDING
-            )
-        )
+    }
 
-        draftState.update { state ->
-            applyOptimisticReviewSubmission(
-                state = state,
-                nextPresentedCard = nextPresentedCard,
-                nextPreparedNextCardId = nextPreparedNextCardId,
-                pendingReviewedCard = pendingReviewedCard,
-                optimisticPreparedCurrentCard = optimisticPreparedCurrentCard
-            )
+    /** Run the reaction once, after accepting this answer and before publishing the next question. */
+    fun rateCard(presentationId: String, rating: ReviewRating, playReaction: () -> Boolean): Boolean {
+        if (!presentation.value.uiState.isAnswerVisible || !acceptsInput(presentationId)) return false
+        ratingInProgress = presentationId
+        try {
+            return when (mode) {
+                AnalyticsReviewMode.REVIEW -> submitScheduled(presentationId, ScheduledReviewAction.Grade(rating, playReaction()))
+                AnalyticsReviewMode.PRACTICE -> gradePractice(presentationId, rating, playReaction)
+            }
+        } finally {
+            ratingInProgress = null
         }
+    }
 
+    private fun gradePractice(presentationId: String, rating: ReviewRating, playReaction: () -> Boolean): Boolean {
+        val session = practiceSession ?: return false
+        val previous = preparedPractice ?: return false
+        val current = previous.window.current ?: return false
+        val filter = draftState.value.requestedFilter
+        val zoneId = ZoneId.systemDefault()
+        val advance = session.grade(current.presentationId, rating, reviewRepository.currentReviewTiming().practiceTiming())
+            ?: return false
+        val scope = checkNotNull(activeScope)
+        val generation = analytics.reviewTimingGeneration()
+        startNextCardSpan(presentationId, playReaction())
+        promotePractice(session, presentationId, advance)
         viewModelScope.launch {
             try {
-                reviewRepository.recordReview(
-                    cardId = cardId,
-                    rating = rating,
-                    reviewedAtMillis = reviewedAtMillis
-                )
-                if (operationWorkspaceGeneration != workspaceGeneration) {
-                    reviewAfterRatingWork = reviewAfterRatingWork - pendingReviewedCard
-                    return@launch
+                withContext(NonCancellable + Dispatchers.IO) {
+                    reviewRepository.recordPracticeAnswer(scope, filter, advance, rating, zoneId)
                 }
-                reviewAfterRatingWork[pendingReviewedCard]?.let { work ->
-                    reviewAfterRatingWork = reviewAfterRatingWork + (
-                        pendingReviewedCard to work.copy(isReviewRecorded = true)
-                    )
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                if (!canReportSaveFailure(scope)) return@launch
+                rejectPractice(session, presentationId, advance, previous, error)
+                if (canReportSaveFailure(scope)) {
+                    reportActionFailure(AnalyticsReviewAction.PracticeAnswer, generation, error)
+                    showReviewError(textProvider.reviewCouldNotBeSaved, error)
                 }
-                val currentSessionContext = captureReviewSubmissionSessionContext()
-                val isCurrentSubmissionContext = isCurrentReviewSubmissionContext(
-                    submittedContext = submittedSessionContext,
-                    currentContext = currentSessionContext
-                )
-                draftState.update { state ->
-                    val commitRevision = state.ratingRevision + 1L
-                    applySuccessfulReviewSubmission(
-                        state = state,
-                        submittedContext = submittedSessionContext,
-                        currentContext = currentSessionContext,
-                        pendingReviewedCard = pendingReviewedCard
-                    ).copy(
-                        ratingRevision = commitRevision,
-                        committedCountRatings = state.committedCountRatings + (pendingReviewedCard to commitRevision)
-                    )
+            }
+        }
+        return true
+    }
+
+    fun deferCard(presentationId: String): Boolean {
+        if (presentation.value.uiState.isAnswerVisible || !acceptsInput(presentationId)) return false
+        val preferences = reviewRepository.currentReviewTiming()
+        if (!presentation.value.isLaterEnabled || !preferences.reviewLaterEnabled) return false
+        if (mode == AnalyticsReviewMode.REVIEW) {
+            return submitScheduled(presentationId, ScheduledReviewAction.Later(preferences.seconds(ReviewDelay.REVIEW_LATER)))
+        }
+
+        val session = practiceSession ?: return false
+        val current = preparedPractice?.window?.current ?: return false
+        val advance = session.later(current.presentationId, preferences.practiceTiming()) ?: return false
+        reportPracticeShown(presentationId)
+        pendingReviewNextCardVisible = null
+        promotePractice(session, presentationId, advance)
+        analytics.track(AnalyticsEvent.ReviewDeferred(AnalyticsReviewMode.PRACTICE, advance.delaySeconds))
+        return true
+    }
+
+    private fun promotePractice(session: PracticeSession, presentationId: String, advance: PracticeAdvance) {
+        lastActionId = presentationId
+        revealedPracticeId = null
+        preparedPractice = checkNotNull(preparedPractice).promote(advance.window)
+        publishPresentation()
+        preparePractice(session, advance.window)
+        refillPractice(session)
+    }
+
+    private suspend fun rejectPractice(
+        session: PracticeSession,
+        presentationId: String,
+        advance: PracticeAdvance,
+        previous: PreparedPracticeWindow,
+        error: Exception
+    ) {
+        val scope = activeScope ?: return
+        if (session === practiceSession && presentationId == lastActionId) {
+            val restored = try {
+                session.rejectAdvance(advance)
+            } catch (lookupError: Exception) {
+                currentCoroutineContext().ensureActive()
+                error.addSuppressed(lookupError)
+                null
+            }
+            if (session === practiceSession && presentationId == lastActionId && reviewRepository.isCurrentReviewScope(scope)) {
+                pendingReviewNextCardVisible = null
+                val window = session.window()
+                preparedPractice = practiceWindowFor(window, previous.takeIf { restored != null })
+                if (restored != null) {
+                    revealedPracticeId = advance.presentation.presentationId.takeIf {
+                        window.current?.card == advance.presentation.card
+                    }
                 }
-                ownedReviewSubmissions = if (isCurrentSubmissionContext) {
-                    markOwnedReviewSubmissionCommitPendingObservation(
-                        ownedReviewSubmissions = ownedReviewSubmissions,
-                        pendingReviewedCard = pendingReviewedCard
-                    )
-                } else {
-                    ownedReviewSubmissions - pendingReviewedCard
-                }
-                if (isCurrentSubmissionContext) {
-                    recentReviewRatings = appendRecentReviewRatings(
-                        recentReviewRatings = recentReviewRatings,
-                        nextRating = rating
-                    )
-                }
-                handleSuccessfulReviewRecorded(
-                    reviewedAtMillis = reviewedAtMillis,
-                    savedRating = rating,
-                    canEvaluatePostReviewPrompts = isCurrentSubmissionContext
-                )
-            } catch (error: Throwable) {
-                if (error is CancellationException) {
-                    throw error
-                }
-                if (operationWorkspaceGeneration != workspaceGeneration) {
-                    reviewAfterRatingWork = reviewAfterRatingWork - pendingReviewedCard
-                    return@launch
-                }
-                val currentSessionContextBeforeLookup = captureReviewSubmissionSessionContext()
-                val rollbackLookup = resolveFailedReviewSubmissionRollback(
-                    submittedContext = submittedSessionContext,
-                    currentContextBeforeLookup = currentSessionContextBeforeLookup,
-                    cardId = cardId,
-                    loadRollbackCard = reviewRepository::loadActiveReviewCard,
-                    captureCurrentContext = ::captureReviewSubmissionSessionContext
-                )
-                if (operationWorkspaceGeneration != workspaceGeneration) {
-                    reviewAfterRatingWork = reviewAfterRatingWork - pendingReviewedCard
-                    return@launch
-                }
-                draftState.update { state ->
-                    applyFailedReviewSubmission(
-                        state = state,
-                        submittedContext = submittedSessionContext,
-                        currentContext = rollbackLookup.currentContext,
-                        rollbackCard = rollbackLookup.rollbackCard,
-                        pendingReviewedCard = pendingReviewedCard,
-                        errorMessage = textProvider.reviewCouldNotBeSaved
-                    )
-                }
-                analytics.track(
-                    event = AnalyticsEvent.ReviewAnswerFailed(
-                        reason = analyticsReviewAnswerFailureReason(error = error)
-                    )
-                )
-                technicalErrorController.showTechnicalError(
-                    error = makeAppTechnicalError(
-                        title = textProvider.technicalErrorTitle,
-                        message = textProvider.reviewCouldNotBeSaved,
-                        throwable = error
-                    ),
-                    throwable = error
-                )
-                ownedReviewSubmissions = ownedReviewSubmissions - pendingReviewedCard
-                reviewAfterRatingWork[pendingReviewedCard]?.let(::finishReviewAfterRatingWorkSpan)
-                reviewAfterRatingWork = reviewAfterRatingWork - pendingReviewedCard
+                publishPresentation()
+                preparePractice(session, window)
+                refillPractice(session)
             }
         }
     }
 
-    fun onReviewCardDrawn(shownCard: PreparedReviewCardPresentation) {
-        val pending = pendingReviewNextCardVisible ?: return
-        if (pending.ratedCardId == shownCard.card.cardId) {
+    private fun submitScheduled(presentationId: String, action: ScheduledReviewAction): Boolean {
+        val scope = activeScope ?: return false
+        val displayed = presentation.value.uiState
+        val prepared = displayed.preparedCurrentCard ?: return false
+        val observed = reviewSessionState.value
+        if (observed.result.queryInputs == null) return false
+        val draft = draftState.value
+        val submission = ScheduledReviewSubmission(
+            presentationId = presentationId,
+            scope = scope,
+            workspaceGeneration = workspaceGeneration,
+            context = captureReviewSubmissionSessionContext(),
+            prepared = prepared,
+            tappedAtMillis = System.currentTimeMillis(),
+            action = action,
+            analyticsGeneration = analytics.reviewTimingGeneration()
+        )
+        lastActionId = presentationId
+        if (action is ScheduledReviewAction.Grade) {
+            startNextCardSpan(presentationId, action.reactionPlayed)
+            reviewAfterRatingWork = reviewAfterRatingWork + (
+                presentationId to ReviewAfterRatingWork(
+                    span = performanceTracing.startSpan(name = AppPerformanceSpanName.REVIEW_AFTER_RATING_WORK),
+                    isReviewRecorded = false,
+                    sessionEmissionCount = 0L
+                )
+            )
+        } else {
+            pendingReviewNextCardVisible = null
+        }
+        val successors = observed.reviewSuccessors(draft)
+        val successor = successors.firstOrNull()
+        val next = successors.getOrNull(1)
+        scheduledReserve = successors.mapNotNull { card ->
+            scheduledReserve[card.cardId]?.takeIf { it.card == card }?.let { card.cardId to it }
+        }.toMap()
+        val ready = successor?.let { scheduledReserve[it.cardId] }
+        ownedReviewSubmissions = ownedReviewSubmissions + (
+            submission.pending to OwnedReviewSubmission(
+                pendingReviewedCard = submission.pending,
+                reviewedCard = prepared.card,
+                presentedCard = successor,
+                observationState = OwnedReviewSubmissionObservationState.LOCAL_WRITE_PENDING
+            )
+        )
+        val advanced = applyOptimisticReviewSubmission(draft, successor, next?.cardId, submission.pending, ready)
+        draftState.value = advanced
+        scheduledUi = displayed.promoteReviewCard(
+            current = ready,
+            next = next?.let { scheduledReserve[it.cardId] },
+            remaining = displayedReviewRemainingCount(observed, advanced).coerceAtLeast(0)
+        )
+        publishPresentation()
+        if (action is ScheduledReviewAction.Later && submission.tappedAtMillis < reviewSessionNowMillis.value) {
+            // After a backwards clock correction the old queue clock could already be past this new hold.
+            scheduleNextDueRefresh(null)
+            reviewSessionNowMillis.value = submission.tappedAtMillis
+        }
+        viewModelScope.launch { saveScheduled(submission) }
+        return true
+    }
+
+    private fun canReportSaveFailure(scope: ReviewActionScope): Boolean =
+        scope.sameOwnerAndWorkspace(activeScope) && activeScope?.let(reviewRepository::isCurrentReviewScope) == true
+
+    private fun isCurrentWorkspace(submission: ScheduledReviewSubmission): Boolean =
+        submission.workspaceGeneration == workspaceGeneration && submission.scope == activeScope &&
+            reviewRepository.isCurrentReviewScope(submission.scope)
+
+    private suspend fun saveScheduled(submission: ScheduledReviewSubmission) {
+        val action = submission.action
+        val pending = submission.pending
+        try {
+            when (action) {
+                is ScheduledReviewAction.Grade -> reviewRepository.recordReview(
+                    scope = submission.scope,
+                    selectedFilter = submission.context.selectedFilter,
+                    card = submission.prepared.card,
+                    rating = action.rating,
+                    reviewedAtMillis = submission.tappedAtMillis
+                )
+                is ScheduledReviewAction.Later -> withContext(NonCancellable + Dispatchers.IO) {
+                    reviewRepository.deferReviewCard(
+                        submission.scope, submission.context.selectedFilter, submission.prepared.card,
+                        submission.tappedAtMillis, action.delaySeconds
+                    )
+                }
+            }
+        } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
+            if (!canReportSaveFailure(submission.scope)) return
+            rejectScheduled(submission)
+            if (canReportSaveFailure(submission.scope)) {
+                when (action) {
+                    is ScheduledReviewAction.Grade -> analytics.track(
+                        AnalyticsEvent.ReviewAnswerFailed(analyticsReviewAnswerFailureReason(error))
+                    )
+                    is ScheduledReviewAction.Later -> reportActionFailure(
+                        AnalyticsReviewAction.DeferCard(AnalyticsReviewMode.REVIEW), submission.analyticsGeneration, error
+                    )
+                }
+                showReviewError(textProvider.reviewCouldNotBeSaved, error)
+            }
             return
         }
 
+        if (!isCurrentWorkspace(submission)) return
+        val context = captureReviewSubmissionSessionContext()
+        val sameSession = isCurrentReviewSubmissionContext(submission.context, context)
+        reviewAfterRatingWork[submission.presentationId]?.let { work ->
+            reviewAfterRatingWork = reviewAfterRatingWork + (submission.presentationId to work.copy(isReviewRecorded = true))
+        }
+        draftState.update { it.commitSubmission(submission, context) }
+        ownedReviewSubmissions = if (sameSession) {
+            markOwnedReviewSubmissionCommitPendingObservation(ownedReviewSubmissions, pending)
+        } else ownedReviewSubmissions - pending
+
+        when (action) {
+            is ScheduledReviewAction.Later -> submission.analyticsGeneration?.let { generation ->
+                analytics.trackReviewTiming(AnalyticsEvent.ReviewDeferred(AnalyticsReviewMode.REVIEW, action.delaySeconds), generation)
+            }
+            is ScheduledReviewAction.Grade -> {
+                if (sameSession) recentReviewRatings = appendRecentReviewRatings(recentReviewRatings, action.rating)
+                handleSuccessfulReviewRecorded(
+                    reviewedAtMillis = submission.tappedAtMillis,
+                    savedRating = action.rating,
+                    canEvaluatePostReviewPrompts = sameSession && lastActionId == submission.presentationId
+                )
+            }
+        }
+    }
+
+    private fun ownsScheduledTransition(submission: ScheduledReviewSubmission): Boolean =
+        lastActionId == submission.presentationId && mode == AnalyticsReviewMode.REVIEW &&
+            ownedReviewSubmissions[submission.pending]?.let {
+                it.presentedCard?.cardId == draftState.value.presentedCard?.cardId
+            } == true
+
+    private suspend fun rejectScheduled(submission: ScheduledReviewSubmission) {
+        if (!isCurrentWorkspace(submission)) return
+        val pending = submission.pending
+        val lookup = if (ownsScheduledTransition(submission)) {
+            resolveFailedReviewSubmissionRollback(
+                submittedContext = submission.context,
+                currentContextBeforeLookup = captureReviewSubmissionSessionContext(),
+                cardId = pending.cardId,
+                loadRollbackCard = { filter, cardId ->
+                    if (isCurrentWorkspace(submission) && ownsScheduledTransition(submission)) {
+                        reviewRepository.loadActiveReviewCard(filter, cardId)
+                    } else null
+                },
+                captureCurrentContext = ::captureReviewSubmissionSessionContext
+            )
+        } else null
+        if (!isCurrentWorkspace(submission)) return
+        val context = captureReviewSubmissionSessionContext()
+        val verified = lookup?.takeIf {
+            ownsScheduledTransition(submission) && submission.context.sameReviewSelection(it.currentContext)
+        }
+        val restore = verified?.rollbackCard
+        val state = draftState.value
+        val failed = applyFailedReviewSubmission(
+            state, verified?.currentContext ?: submission.context, context, restore, pending, state.errorMessage
+        )
+        if (restore == null) {
+            draftState.value = failed
+        } else {
+            val ready = submission.prepared.takeIf { it.card == restore }
+            val reveal = ready != null && submission.action is ScheduledReviewAction.Grade
+            val restored = failed.copy(
+                optimisticPreparedCurrentCard = ready,
+                revealedCardId = restore.cardId.takeIf { reveal }
+            )
+            val next = scheduledUi.preparedCurrentCard?.takeIf { it.card == state.presentedCard }
+            if (next != null) scheduledReserve = scheduledReserve + (next.card.cardId to next)
+            draftState.value = restored
+            scheduledUi = scheduledUi.promoteReviewCard(
+                current = ready,
+                next = next,
+                remaining = displayedReviewRemainingCount(reviewSessionState.value, restored).coerceAtLeast(1)
+            ).copy(isAnswerVisible = reveal)
+            publishPresentation()
+        }
+        if (lastActionId == submission.presentationId) pendingReviewNextCardVisible = null
+        ownedReviewSubmissions = ownedReviewSubmissions - pending
+        reviewAfterRatingWork[submission.presentationId]?.let(::finishReviewAfterRatingWorkSpan)
+        reviewAfterRatingWork = reviewAfterRatingWork - submission.presentationId
+    }
+
+    private fun reportActionFailure(action: AnalyticsReviewAction, generation: String?, error: Exception) {
+        if (generation != null) {
+            analytics.trackReviewTiming(AnalyticsEvent.ReviewActionFailed(action, actionFailureReason(error)), generation)
+        }
+    }
+
+    private fun showReviewError(message: String, error: Throwable) {
+        technicalErrorController.showTechnicalError(
+            error = makeAppTechnicalError(title = textProvider.technicalErrorTitle, message = message, throwable = error),
+            throwable = error
+        )
+    }
+
+    private fun startNextCardSpan(presentationId: String, reactionPlayed: Boolean) {
+        pendingReviewNextCardVisible = PendingReviewNextCardVisible(
+            span = performanceTracing.startSpan(name = AppPerformanceSpanName.REVIEW_NEXT_CARD_VISIBLE),
+            ratedCardId = presentationId,
+            reactionPlayed = reactionPlayed
+        )
+    }
+
+    private fun reportPracticeShown(presentationId: String) {
+        val current = preparedPractice?.window?.current ?: return
+        if (mode != AnalyticsReviewMode.PRACTICE || presentationId == lastShownPracticeId) return
+        if (!practiceStarted) {
+            practiceStarted = true
+            practiceAnalyticsGeneration = analytics.reviewTimingGeneration()
+            analytics.track(AnalyticsEvent.PracticeStarted)
+        }
+        lastShownPracticeId = presentationId
+        analytics.track(AnalyticsEvent.PracticeCardShown(current.shownEarly))
+    }
+
+    fun onReviewCardDrawn(shownCard: PreparedReviewCardPresentation) {
+        val shown = presentation.value
+        if (mode == AnalyticsReviewMode.REVIEW && shown.uiState.preparedCurrentCard == shownCard) {
+            shown.presentationId?.let { onReviewCardDrawn(it) }
+        }
+    }
+
+    fun onReviewCardDrawn(presentationId: String) {
+        val shown = presentation.value
+        val scope = activeScope ?: return
+        val card = shown.uiState.preparedCurrentCard ?: return
+        if (shown.presentationId != presentationId || shown.uiState.isLoading || reviewScreenStoppedAtMillis != null ||
+            prewarming != null || isReviewSurfaceBusy || isFilterSheetVisible.value || !reviewRepository.isCurrentReviewScope(scope)
+        ) return
+        if (!shown.uiState.isAnswerVisible) reportPracticeShown(presentationId)
+        val pending = pendingReviewNextCardVisible ?: return
+        if (pending.ratedCardId == presentationId) return
         pendingReviewNextCardVisible = null
         finishReviewNextCardVisibleSpan(
             span = pending.span,
-            hasImages = reviewRenderedContentHasImages(content = shownCard.frontContent),
+            hasImages = reviewRenderedContentHasImages(content = card.frontContent),
             reactionPlayed = pending.reactionPlayed
         )
     }
 
-    /** An empty review screen has no next card to measure. */
     fun onReviewEmptyStateDrawn() {
-        pendingReviewNextCardVisible = null
+        if (presentation.value.uiState.emptyState != null) pendingReviewNextCardVisible = null
     }
 
     private fun settleReviewAfterRatingWorkOnSessionEmission() {
@@ -955,12 +1445,13 @@ class ReviewViewModel(
         savedRating: ReviewRating,
         canEvaluatePostReviewPrompts: Boolean
     ) {
+        val promptActionId = lastActionId
         val nowMillis = System.currentTimeMillis()
         reviewNotificationsStore.saveLastActiveAtMillis(timestampMillis = nowMillis)
         onReviewNotificationsChanged(ReviewNotificationsReconcileTrigger.REVIEW_RECORDED)
         onSuccessfulReviewRecorded(reviewedAtMillis)
 
-        if (canEvaluatePostReviewPrompts.not() || canPresentReviewPrompt().not()) {
+        if (!canEvaluatePostReviewPrompts || lastActionId != promptActionId || !canPresentReviewPrompt()) {
             return
         }
 
@@ -974,6 +1465,7 @@ class ReviewViewModel(
     private suspend fun showFirstEligibleReviewPromptAfterSavedReview(savedRating: ReviewRating, nowMillis: Long) {
         val promptContext = captureReviewSubmissionSessionContext()
         val promptWorkspaceGeneration = workspaceGeneration
+        val promptActionId = lastActionId
         val ratingRevision = draftState.value.ratingRevision
         try {
             showFirstEligibleReviewPrompt(
@@ -989,6 +1481,7 @@ class ReviewViewModel(
                 ),
                 canPresent = {
                     workspaceGeneration == promptWorkspaceGeneration &&
+                        lastActionId == promptActionId &&
                         draftState.value.ratingRevision == ratingRevision &&
                         isCurrentReviewSubmissionContext(
                             submittedContext = promptContext,
@@ -1005,7 +1498,8 @@ class ReviewViewModel(
     }
 
     private fun canPresentReviewPrompt(): Boolean {
-        return isReviewPromptVisible().not() &&
+        return mode == AnalyticsReviewMode.REVIEW && prewarming == null &&
+            isReviewPromptVisible().not() &&
             isReviewSurfaceBusy.not() &&
             isAppPresentationAvailable() &&
             visibleAppScreenState.value == VisibleAppScreen.REVIEW
@@ -1160,12 +1654,16 @@ class ReviewViewModel(
         viewModelScope.launch {
             workspaceState.collect { workspace ->
                 val workspaceId = workspace?.workspaceId
-                if (workspaceId == activeWorkspaceId) {
+                if (workspace == activeScope) {
                     workspaceInitialized.complete(Unit)
                     return@collect
                 }
 
-                activeWorkspaceId = workspaceId
+                activeScope = workspace
+                mode = AnalyticsReviewMode.REVIEW
+                prewarming = null
+                reviewAfterRatingWork = emptyMap()
+                scheduleNextDueRefresh(null)
                 workspaceGeneration += 1L
                 reviewFilterGeneration += 1L
                 lastObservedReviewSessionSignature = null
@@ -1182,6 +1680,7 @@ class ReviewViewModel(
                         widgetPresentation = state.widgetPresentation?.copy(cardId = null)
                     )
                 }
+                resetScopePresentation()
                 rebuildReviewSession(reason = ReviewDataRebuildReason.WORKSPACE_CHANGED)
                 workspaceInitialized.complete(Unit)
             }
@@ -1190,16 +1689,15 @@ class ReviewViewModel(
 
     private fun observeResolvedFilterChanges() {
         viewModelScope.launch {
-            combine(reviewSessionState, workspaceState) { reviewSessionState, workspace ->
-                reviewSessionState to workspace?.workspaceId
-            }.collect { (reviewSessionState, workspaceId) ->
-                val sessionSnapshot = reviewSessionState.sessionSnapshot
-                if (workspaceId == null || reviewSessionState.result.workspaceId != workspaceId || sessionSnapshot.isLoading) {
+            reviewSessionState.collect { observed ->
+                val workspaceId = activeWorkspaceId ?: return@collect
+                val sessionSnapshot = observed.sessionSnapshot
+                if (observed.result.workspaceId != workspaceId || sessionSnapshot.isLoading) {
                     return@collect
                 }
 
                 val requestedFilter = draftState.value.requestedFilter
-                if (reviewSessionState.requestedFilter != requestedFilter) {
+                if (observed.requestedFilter != requestedFilter) {
                     return@collect
                 }
                 val resolvedFilterToApply = reviewFilterResolutionToApply(
@@ -1208,14 +1706,15 @@ class ReviewViewModel(
                     availableTagNames = sessionSnapshot.reviewTagNames
                 ) ?: return@collect
 
-                reviewFilterGeneration += 1L
-                lastObservedReviewSessionSignature = null
-                ownedReviewSubmissions = emptyMap()
-                draftState.update { state ->
-                    applyResolvedReviewFilter(
-                        state = state,
-                        reviewFilter = resolvedFilterToApply
-                    )
+                if (requestedFilter is ReviewFilter.Tags && resolvedFilterToApply == ReviewFilter.AllCards) {
+                    // The last missing tag disappeared. Both names now denote the same selection.
+                    draftState.update { it.copy(requestedFilter = resolvedFilterToApply) }
+                } else {
+                    reviewFilterGeneration += 1L
+                    lastObservedReviewSessionSignature = null
+                    ownedReviewSubmissions = emptyMap()
+                    draftState.update { applyResolvedReviewFilter(it, resolvedFilterToApply) }
+                    resetScopePresentation()
                 }
                 rebuildReviewSession(reason = ReviewDataRebuildReason.FILTER_CHANGED)
                 reviewPreferencesStore.saveSelectedReviewFilter(
@@ -1226,174 +1725,87 @@ class ReviewViewModel(
         }
     }
 
-    private fun observePresentedCardChanges() {
-        viewModelScope.launch {
-            reviewSessionState.collect { observedState ->
-                val sessionSnapshot = observedState.sessionSnapshot
-                if (sessionSnapshot.isLoading || observedState.result.workspaceId != activeWorkspaceId) {
-                    return@collect
-                }
-                settleReviewAfterRatingWorkOnSessionEmission()
-                scheduleNextDueRefresh(nextDueAtMillis = observedState.result.nextRefreshAtMillis)
-                val queryInputs = observedState.result.queryInputs ?: return@collect
-                if (observedState.requestedFilter != draftState.value.requestedFilter) {
-                    return@collect
-                }
-
-                draftState.update { state ->
-                    state.copy(
-                        committedCountRatings = state.committedCountRatings.filterValues { revision ->
-                            revision > queryInputs.ratingRevision
-                        }
-                    )
-                }
-                val currentState = draftState.value
-                if (!queryInputs.matchesPresentation(state = currentState)) {
-                    return@collect
-                }
-
-                val nextObservedSignature = makeObservedReviewSessionSignature(observedState = observedState)
-                val ownedSuppression = findOwnedReviewSessionObservationSuppression(
-                    previousSignature = lastObservedReviewSessionSignature,
-                    nextSignature = nextObservedSignature,
-                    state = currentState,
-                    ownedReviewSubmissions = ownedReviewSubmissions
-                )
-                if (
-                    lastObservedReviewSessionSignature != null
-                    && lastObservedReviewSessionSignature != nextObservedSignature
-                    && ownedSuppression == null
-                ) {
-                    reviewSessionGeneration += 1L
-                }
-                if (ownedSuppression != null) {
-                    ownedReviewSubmissions = ownedReviewSubmissions - ownedSuppression.consumedPendingReviewedCards
-                }
-                lastObservedReviewSessionSignature = nextObservedSignature
-
-                draftState.update { state ->
-                    val nextPresentedCard = sessionSnapshot.presentedCard
-                    // Pins the session's next card so later background refreshes keep it next.
-                    val nextPreparedNextCardId = sessionSnapshot.preparedNextCard?.cardId
-                    if (
-                        nextPresentedCard == state.presentedCard
-                        && nextPreparedNextCardId == state.preparedNextCardId
-                    ) {
-                        return@update state
-                    }
-
-                    state.copy(
-                        presentedCard = nextPresentedCard,
-                        preparedNextCardId = nextPreparedNextCardId,
-                        widgetPresentation = state.widgetPresentation?.let { presentation ->
-                            if (presentation.cardId == nextPresentedCard?.cardId) presentation else presentation.copy(cardId = null)
-                        },
-                        revealedCardId = if (state.revealedCardId == nextPresentedCard?.cardId) {
-                            state.revealedCardId
-                        } else {
-                            null
-                        },
-                        optimisticPreparedCurrentCard = if (state.optimisticPreparedCurrentCard?.card?.cardId == nextPresentedCard?.cardId) {
-                            state.optimisticPreparedCurrentCard
-                        } else {
-                            null
-                        }
-                    )
-                }
-            }
-        }
-    }
-
-    private fun handleAutoSyncRequested(request: AutoSyncRequest) {
-        if (request.allowsVisibleChangeMessage.not()) {
+    private fun reconcilePresentedCards(observedState: ObservedReviewSessionState) {
+        val sessionSnapshot = observedState.sessionSnapshot
+        if (sessionSnapshot.isLoading || observedState.result.workspaceId != activeWorkspaceId) {
             return
         }
-        if (visibleAppScreenState.value != VisibleAppScreen.REVIEW) {
-            return
-        }
-
-        pendingAutoSyncRequestId = request.requestId
-        visibleAutoSyncChangeSignatureAtStart = makeVisibleAutoSyncChangeSignature(
-            sessionSnapshot = reviewSessionState.value.sessionSnapshot,
-            preparedCurrentCard = uiState.value.preparedCurrentCard
-        )
-    }
-
-    private fun handleAutoSyncCompleted(completion: AutoSyncCompletion) {
-        if (completion.request.requestId != pendingAutoSyncRequestId) {
-            return
-        }
-
-        pendingAutoSyncRequestId = null
-        val visibleSignatureBeforeSync = visibleAutoSyncChangeSignatureAtStart
-        visibleAutoSyncChangeSignatureAtStart = null
-
-        if (completion.outcome !is AutoSyncOutcome.Succeeded) {
-            return
-        }
-        if (completion.request.allowsVisibleChangeMessage.not()) {
-            return
-        }
-        if (visibleAppScreenState.value != VisibleAppScreen.REVIEW) {
-            return
-        }
-
-        reconcileReviewAfterSuccessfulAutoSync(
-            visibleSignatureBeforeSync = visibleSignatureBeforeSync,
-            sessionSnapshot = reviewSessionState.value.sessionSnapshot
-        )
-    }
-
-    private fun reconcileReviewAfterSuccessfulAutoSync(
-        visibleSignatureBeforeSync: VisibleAutoSyncChangeSignature?,
-        sessionSnapshot: ReviewSessionSnapshot
-    ) {
-        if (visibleSignatureBeforeSync == null) {
-            return
-        }
-
-        val displayedCurrentCardAfterSync = resolveDisplayedCurrentCard(
-            sessionCards = sessionSnapshot.cards,
-            presentedCard = sessionSnapshot.presentedCard
-        )
-        val preparedCurrentCardAfterSync = prepareDisplayedSessionCardPresentation(
-            displayedCard = displayedCurrentCardAfterSync,
-            answerOptionsByCardId = sessionSnapshot.answerOptionsByCardId,
-            mediaAssetsById = reviewMediaAssetsState.value.associateBy { mediaAsset ->
-                mediaAsset.mediaAssetId
-            },
-            textProvider = textProvider
-        )
-        val nextVisibleChangeSignature = makeVisibleAutoSyncChangeSignature(
-            sessionSnapshot = sessionSnapshot,
-            preparedCurrentCard = preparedCurrentCardAfterSync
-        )
-        if (
-            hasNewVisibleAutoSyncChange(
-                visibleSignatureBeforeSync = visibleSignatureBeforeSync,
-                nextVisibleChangeSignature = nextVisibleChangeSignature,
-                lastVisibleAutoSyncChangeSignature = lastVisibleAutoSyncChangeSignature
-            ).not()
-        ) {
+        settleReviewAfterRatingWorkOnSessionEmission()
+        scheduleNextDueRefresh(nextDueAtMillis = observedState.result.nextRefreshAtMillis)
+        val queryInputs = observedState.result.queryInputs ?: return
+        if (observedState.requestedFilter != draftState.value.requestedFilter) {
             return
         }
 
         draftState.update { state ->
-            applySuccessfulAutoSyncReviewState(
-                state = state,
-                sessionSnapshot = sessionSnapshot
+            state.copy(
+                committedCountRatings = state.committedCountRatings.filterValues { revision ->
+                    revision > queryInputs.ratingRevision
+                }
             )
         }
-        lastVisibleAutoSyncChangeSignature = nextVisibleChangeSignature
+        val currentState = draftState.value
+        if (!queryInputs.matchesPresentation(state = currentState)) {
+            return
+        }
+
+        val nextObservedSignature = makeObservedReviewSessionSignature(observedState = observedState)
+        val ownedSuppression = findOwnedReviewSessionObservationSuppression(
+            previousSignature = lastObservedReviewSessionSignature,
+            nextSignature = nextObservedSignature,
+            state = currentState,
+            ownedReviewSubmissions = ownedReviewSubmissions
+        )
         if (
-            shouldShowReviewUpdatedOnAnotherDeviceMessage(
-                visibleSignatureBeforeSync = visibleSignatureBeforeSync,
-                nextVisibleChangeSignature = nextVisibleChangeSignature
-            )
+            lastObservedReviewSessionSignature != null
+            && lastObservedReviewSessionSignature != nextObservedSignature
+            && ownedSuppression == null
         ) {
+            reviewSessionGeneration += 1L
+        }
+        if (ownedSuppression != null) {
+            ownedReviewSubmissions = ownedReviewSubmissions - ownedSuppression.consumedPendingReviewedCards
+        }
+        lastObservedReviewSessionSignature = nextObservedSignature
+
+        draftState.update { it.reconcileReviewPins(sessionSnapshot) }
+    }
+
+    private fun handleAutoSyncRequested(request: AutoSyncRequest) {
+        if (!request.allowsVisibleChangeMessage || mode != AnalyticsReviewMode.REVIEW ||
+            visibleAppScreenState.value != VisibleAppScreen.REVIEW
+        ) return
+
+        pendingAutoSyncRequestId = request.requestId
+        visibleAutoSyncChangeSignatureAtStart = VisibleAutoSyncChangeSignature(
+            lastActionId, presentation.value.uiState.preparedCurrentCard?.card
+        )
+    }
+
+    private fun handleAutoSyncCompleted(completion: AutoSyncCompletion) {
+        if (completion.request.requestId != pendingAutoSyncRequestId) return
+        pendingAutoSyncRequestId = null
+        val before = visibleAutoSyncChangeSignatureAtStart ?: return
+        visibleAutoSyncChangeSignatureAtStart = null
+        if (completion.outcome !is AutoSyncOutcome.Succeeded || !completion.request.allowsVisibleChangeMessage ||
+            mode != AnalyticsReviewMode.REVIEW || visibleAppScreenState.value != VisibleAppScreen.REVIEW
+        ) return
+
+        val observed = reviewSessionState.value
+        if (observed.result.queryInputs?.matchesPresentation(draftState.value) != true) return
+        val after = VisibleAutoSyncChangeSignature(lastActionId, observed.sessionSnapshot.presentedCard)
+        if (shouldShowReviewUpdatedOnAnotherDeviceMessage(before, after, lastVisibleAutoSyncChangeSignature)) {
+            lastVisibleAutoSyncChangeSignature = after
             messageController.showMessage(message = textProvider.reviewUpdatedOnAnotherDeviceMessage)
         }
     }
+}
+
+private fun actionFailureReason(error: Exception): AnalyticsReviewActionFailureReason = when (error) {
+    is SQLiteFullException -> AnalyticsReviewActionFailureReason.STORAGE_FULL
+    is CardUnavailableException -> AnalyticsReviewActionFailureReason.UNAVAILABLE
+    is IllegalStateException -> AnalyticsReviewActionFailureReason.CONFLICT
+    else -> AnalyticsReviewActionFailureReason.STORAGE_ERROR
 }
 
 /** Maps a failed review submission onto the closed reason set the server catalog declares. */

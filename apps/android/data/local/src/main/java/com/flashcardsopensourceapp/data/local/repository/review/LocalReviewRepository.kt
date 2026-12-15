@@ -1,6 +1,7 @@
 package com.flashcardsopensourceapp.data.local.repository.review
 
 import android.net.Uri
+import android.util.Log
 import androidx.room.withTransaction
 import com.flashcardsopensourceapp.core.observability.analytics.Analytics
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
@@ -13,28 +14,28 @@ import com.flashcardsopensourceapp.data.local.database.entities.CardWithRelation
 import com.flashcardsopensourceapp.data.local.database.entities.MediaBlobCacheEntity
 import com.flashcardsopensourceapp.data.local.database.entities.MediaAssetEntity
 import com.flashcardsopensourceapp.data.local.database.entities.ReviewLogEntity
-import com.flashcardsopensourceapp.data.local.database.entities.reviewModeOwnerKey
 import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceEntity
 import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceSchedulerSettingsEntity
 import com.flashcardsopensourceapp.data.local.database.review.ReviewBucket
 import com.flashcardsopensourceapp.data.local.database.review.ReviewDueBadgeCountRow
-import com.flashcardsopensourceapp.data.local.database.review.currentReviewOwnerKey
 import com.flashcardsopensourceapp.data.local.database.review.loadTimelineRevision
-import com.flashcardsopensourceapp.data.local.database.review.matchesReviewMaintenanceBasis
 import com.flashcardsopensourceapp.data.local.database.review.startTimelineTracking
 import com.flashcardsopensourceapp.data.local.database.review.stopTimelineTracking
 import com.flashcardsopensourceapp.data.local.database.review.timelineContentTables
 import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.cards.CardSummary
 import com.flashcardsopensourceapp.data.local.model.cards.DeckSummary
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.media.MediaAsset
 import com.flashcardsopensourceapp.data.local.model.media.MediaAssetDownloadUrl
 import com.flashcardsopensourceapp.data.local.model.media.ReviewMediaAssetFile
 import com.flashcardsopensourceapp.data.local.model.media.buildMediaBlobCacheRelativePath
 import com.flashcardsopensourceapp.data.local.model.media.normalizeMediaSha256
 import com.flashcardsopensourceapp.data.local.model.review.PendingReviewedCard
+import com.flashcardsopensourceapp.data.local.model.review.PracticeAdvance
+import com.flashcardsopensourceapp.data.local.model.review.PracticeSession
+import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingPreferences
 import com.flashcardsopensourceapp.data.local.model.review.ReviewCard
-import com.flashcardsopensourceapp.data.local.model.review.ReviewCardQueueStatus
 import com.flashcardsopensourceapp.data.local.model.review.ReviewFilter
 import com.flashcardsopensourceapp.data.local.model.review.ReviewRating
 import com.flashcardsopensourceapp.data.local.model.review.ReviewSchedule
@@ -51,9 +52,7 @@ import com.flashcardsopensourceapp.data.local.model.review.buildBoundedReviewSes
 import com.flashcardsopensourceapp.data.local.model.review.buildReviewDeckFilterOptions
 import com.flashcardsopensourceapp.data.local.model.scheduling.computeReviewSchedule
 import com.flashcardsopensourceapp.data.local.model.cloud.formatIsoTimestamp
-import com.flashcardsopensourceapp.data.local.model.cards.isCardDue
 import com.flashcardsopensourceapp.data.local.model.scheduling.makeDefaultWorkspaceSchedulerSettings
-import com.flashcardsopensourceapp.data.local.model.review.matchesReviewFilter
 import com.flashcardsopensourceapp.data.local.model.review.resolveReviewFilterFromTagNames
 import com.flashcardsopensourceapp.data.local.model.review.toReviewCard
 import com.flashcardsopensourceapp.data.local.repository.CardUnavailableException
@@ -64,22 +63,30 @@ import com.flashcardsopensourceapp.data.local.review.prompts.reviewPromptDayOf
 import com.flashcardsopensourceapp.data.local.review.prompts.reviewPromptDayStartMillis
 import com.flashcardsopensourceapp.data.local.review.prompts.reviewPromptTimeBucketMillis
 import com.flashcardsopensourceapp.data.local.repository.cards.toCardSummary
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.runLocalOutboxMutationTransaction
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.loadCurrentWorkspaceOrNull
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.observeCurrentWorkspace
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.LocalProgressCacheStore
 import com.flashcardsopensourceapp.data.local.repository.shared.TimeProvider
 import com.flashcardsopensourceapp.data.local.repository.workspace.toWorkspaceSchedulerSettings
 import com.flashcardsopensourceapp.data.local.review.ReviewPreferencesStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.sync.Mutex
@@ -376,13 +383,92 @@ class LocalReviewRepository(
         }.distinctUntilChanged()
     }
 
-    private fun observeReviewScope(): Flow<ReviewScope?> = combine(
-        observeReviewWorkspaceId(),
-        preferencesStore.observeCloudSettings(),
-        preferencesStore.observeServerConfiguration()
-    ) { workspaceId, settings, server ->
-        workspaceId?.let { ReviewScope(reviewModeOwnerKey(settings, server.apiBaseUrl), it) }
-    }.distinctUntilChanged()
+    override fun observeReviewActionScope(workspaceIds: Flow<String?>): Flow<Result<ReviewActionScope?>> {
+        val accountChanges = preferencesStore.observeCloudSettings().flatMapLatest { settings ->
+            if (settings.cloudState == CloudAccountState.GUEST) {
+                preferencesStore.observePendingGuestUpgrade().map { Result.success(Unit) }
+                    .catch { error -> emit(Result.failure(error)) }
+            } else flowOf(Result.success(Unit))
+        }
+        return combine(
+            workspaceIds.distinctUntilChanged(),
+            database.invalidationTracker.createFlow("app_local_settings"),
+            accountChanges,
+            preferencesStore.observeServerConfiguration(),
+            preferencesStore.observeCloudCredentialRecoveryState()
+        ) { workspaceId, _, account, _, _ ->
+            if (workspaceId == null) return@combine Result.success<ReviewActionScope?>(null)
+            try {
+                account.getOrThrow()
+                database.withTransaction {
+                    val persisted = database.appLocalSettingsDao().loadSettings()
+                    val settings = preferencesStore.currentCloudSettings()
+                    if (persisted == null || !persisted.matchesReviewIdentity(settings) ||
+                        (settings.activeWorkspaceId != null && settings.activeWorkspaceId != workspaceId)
+                    ) return@withTransaction Result.success<ReviewActionScope?>(null)
+                    // Wait for Room and preferences to agree without reporting a workspace exit.
+                    if (persisted.updatedAtMillis != settings.updatedAtMillis ||
+                        persisted.linkedEmail != settings.linkedEmail
+                    ) return@withTransaction null
+                    Result.success(preferencesStore.resolveReviewActionScope(database, workspaceId))
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.e("LocalReviewRepository", "Could not verify the review workspace", error)
+                Result.failure(error)
+            }
+        }.filterNotNull().distinctUntilChanged().flowOn(Dispatchers.IO)
+    }
+
+    override fun observeReviewOwner(): Flow<ReviewOwner> =
+        observeReviewActionScope(observeReviewWorkspaceId()).mapNotNull { it.getOrNull()?.owner }
+
+    override fun isCurrentReviewScope(scope: ReviewActionScope): Boolean = scope.isCurrent(preferencesStore)
+
+    private fun observeReviewScope(): Flow<ReviewScope?> = observeReviewActionScope(observeReviewWorkspaceId())
+        .map { result -> result.getOrNull()?.let { ReviewScope(it.owner.key, it.workspaceId) } }
+        .distinctUntilChanged()
+
+    override fun observeReviewTiming(): Flow<ReviewTimingPreferences> =
+        preferencesStore.observeAccountPreferences().map { it.reviewTiming }.distinctUntilChanged()
+
+    override fun currentReviewTiming(): ReviewTimingPreferences = preferencesStore.preferencesWithSubmittedTiming().reviewTiming
+
+    override fun observePracticeSession(
+        scope: ReviewActionScope,
+        selectedFilter: Flow<ReviewFilter>
+    ): Flow<PracticeSession> = flow {
+        var session: PracticeSession? = null
+        combine(
+            database.invalidationTracker.createFlow("cards", "card_tags", "tags", "decks"),
+            selectedFilter.distinctUntilChanged()
+        ) { _, filter -> filter }.collect { filter ->
+            if (!isCurrentReviewScope(scope)) return@collect
+            val predicate = database.withTransaction {
+                if (filter is ReviewFilter.Deck) {
+                    // The Review observer resolves a deleted deck into a new scope with its own timers.
+                    val deck = database.deckDao().loadDeck(filter.deckId) ?: return@withTransaction null
+                    if (deck.workspaceId != scope.workspaceId || deck.deletedAtMillis != null) return@withTransaction null
+                    makeReviewQueuePredicate(
+                        toReviewDeckSummary(deck, 0).filterDefinition,
+                        database.reviewQueueDao().loadTimelineTagNames(scope.workspaceId)
+                    )
+                } else database.reviewTimelinePredicate(scope.workspaceId, filter)
+            } ?: return@collect
+            if (!isCurrentReviewScope(scope)) return@collect
+            val previous = session
+            val window = previous?.window()
+            val active = if (previous == null || (window != null && window.current == null && !window.isLoading)) {
+                PracticeSession(database.reviewQueueDao(), scope.workspaceId, filter, predicate, timeProvider)
+            } else {
+                previous.invalidateCards(predicate)
+                previous
+            }
+            session = active
+            emit(active)
+        }
+    }.flowOn(Dispatchers.IO)
 
     override fun observeWorkspaceReviewDueForecast(dayCount: Int): Flow<WorkspaceReviewDueForecast?> {
         return observeReviewWorkspaceId().flatMapLatest { workspaceId ->
@@ -678,7 +764,8 @@ class LocalReviewRepository(
         require(limit > 0) { "Review timeline limit must be positive." }
         val workspace = loadCurrentWorkspaceOrNull(database, preferencesStore)
             ?: return@withTransaction ReviewTimelinePage(emptyList(), false)
-        val scope = ReviewScope(preferencesStore.currentReviewOwnerKey(), workspace.workspaceId)
+        val actionScope = preferencesStore.resolveReviewActionScope(database, workspace.workspaceId)
+        val scope = ReviewScope(actionScope.owner.key, workspace.workspaceId)
         val now = timeProvider.currentTimeMillis()
         val observed = observedTimeline.get()?.takeIf { it.scope == scope && it.filter == selectedFilter }
         val predicate = database.reviewTimelinePredicate(scope.workspaceId, selectedFilter)
@@ -715,29 +802,85 @@ class LocalReviewRepository(
     override suspend fun loadActiveReviewCard(selectedFilter: ReviewFilter, cardId: String): ReviewCard? =
         database.withTransaction {
             val workspace = loadCurrentWorkspaceOrNull(database, preferencesStore) ?: return@withTransaction null
-            val now = timeProvider.currentTimeMillis()
-            val row = database.cardDao().observeCardWithRelationsByWorkspace(cardId, workspace.workspaceId)
-                .first() ?: return@withTransaction null
-            val card = toCardSummary(row)
-            if (card.deletedAtMillis != null || !isCardDue(card, now)) return@withTransaction null
-            val hold = database.reviewModeDao().loadDeferral(
-                preferencesStore.currentReviewOwnerKey(), workspace.workspaceId, cardId
-            )
-            if (hold != null && hold.deletedAtMillis == null && (hold.deferredUntilMillis ?: now) > now &&
-                hold.fsrsLastReviewedAtMillis == card.fsrsLastReviewedAtMillis &&
-                matchesReviewMaintenanceBasis(hold.maintenanceRevision, card.metadata.maintenanceRevision)
-            ) return@withTransaction null
-
-            val decks = if (selectedFilter is ReviewFilter.Deck) {
-                val deck = database.deckDao().loadDeck(selectedFilter.deckId) ?: return@withTransaction null
-                if (deck.workspaceId != workspace.workspaceId || deck.deletedAtMillis != null) return@withTransaction null
-                listOf(toReviewDeckSummary(deck, 0))
-            } else emptyList()
-            if (!matchesReviewFilter(selectedFilter, decks, card)) return@withTransaction null
-            toReviewCard(card, ReviewCardQueueStatus.ACTIVE)
+            database.loadEligibleReviewCard(
+                ownerKey = preferencesStore.resolveReviewActionScope(database, workspace.workspaceId).owner.key,
+                workspaceId = workspace.workspaceId,
+                selectedFilter = selectedFilter,
+                cardId = cardId,
+                nowMillis = timeProvider.currentTimeMillis()
+            )?.let { toReviewCard(it) }
         }
 
-    override suspend fun recordReview(cardId: String, rating: ReviewRating, reviewedAtMillis: Long) {
+    override suspend fun deferReviewCard(
+        scope: ReviewActionScope,
+        selectedFilter: ReviewFilter,
+        card: ReviewCard,
+        tappedAtMillis: Long,
+        delaySeconds: Int
+    ) = withContext(Dispatchers.IO) {
+        runLocalOutboxMutationTransaction(database, preferencesStore) {
+            val eligible = requirePresentedReviewCard(scope, selectedFilter, card, tappedAtMillis)
+            check(syncLocalStore.saveReviewDeferral(scope.deferral(eligible, tappedAtMillis, delaySeconds))) {
+                "A pending deferral superseded this action for card ${card.cardId}."
+            }
+        }
+    }
+
+    override suspend fun recordPracticeAnswer(
+        scope: ReviewActionScope,
+        selectedFilter: ReviewFilter,
+        advance: PracticeAdvance,
+        rating: ReviewRating,
+        zoneId: ZoneId
+    ) = withContext(Dispatchers.IO) {
+        val answer = scope.practiceAnswer(advance, rating, zoneId)
+        runLocalOutboxMutationTransaction(database, preferencesStore) {
+            scope.requireCurrent(database, preferencesStore)
+            val active = database.loadSelectedActiveCard(scope.workspaceId, selectedFilter, answer.cardId)
+                ?: throw CardUnavailableException(answer.cardId)
+            if (toReviewCard(active) != advance.presentation.card) throw CardUnavailableException(answer.cardId)
+            check(syncLocalStore.savePracticeAnswer(answer)) {
+                "Practice attempt ${answer.attemptId} already exists."
+            }
+        }
+    }
+
+    private suspend fun requirePresentedReviewCard(
+        scope: ReviewActionScope,
+        selectedFilter: ReviewFilter,
+        card: ReviewCard,
+        tappedAtMillis: Long
+    ): CardSummary {
+        scope.requireCurrent(database, preferencesStore)
+        return database.loadEligibleReviewCard(
+            scope.owner.key, scope.workspaceId, selectedFilter, card.cardId, tappedAtMillis
+        )?.takeIf { toReviewCard(it) == card } ?: throw CardUnavailableException(card.cardId)
+    }
+
+    override suspend fun recordReview(
+        scope: ReviewActionScope,
+        selectedFilter: ReviewFilter,
+        card: ReviewCard,
+        rating: ReviewRating,
+        reviewedAtMillis: Long
+    ) = saveReview(card.cardId, rating, reviewedAtMillis) {
+        requirePresentedReviewCard(scope, selectedFilter, card, reviewedAtMillis)
+    }
+
+    override suspend fun recordReview(cardId: String, rating: ReviewRating, reviewedAtMillis: Long) =
+        saveReview(cardId, rating, reviewedAtMillis) {
+            val row = requireNotNull(database.cardDao().observeCardWithRelations(cardId).first()) {
+                "Cannot load review card relations for card: $cardId"
+            }
+            toCardSummary(row)
+        }
+
+    private suspend fun saveReview(
+        cardId: String,
+        rating: ReviewRating,
+        reviewedAtMillis: Long,
+        loadCardSummary: suspend () -> CardSummary
+    ) {
         preferencesStore.runWithLocalOutboxMutationAllowed {
             val onboardingOwner = preferencesStore.firstReviewOnboardingOwner()
             val committedReviewLog: ReviewLogEntity = database.withTransaction {
@@ -754,12 +897,7 @@ class LocalReviewRepository(
                 ) {
                     "Scheduler settings are required before reviewing card: $cardId"
                 }
-                val cardWithRelations: CardWithRelations = requireNotNull(
-                    database.cardDao().observeCardWithRelations(cardId = cardId).first()
-                ) {
-                    "Cannot load review card relations for card: $cardId"
-                }
-                val cardSummary: CardSummary = toCardSummary(cardWithRelations)
+                val cardSummary = loadCardSummary()
                 val schedule: ReviewSchedule = computeReviewSchedule(
                     card = cardSummary,
                     settings = toWorkspaceSchedulerSettings(schedulerSettingsEntity),
