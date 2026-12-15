@@ -19,7 +19,11 @@ private const val anonymousIdKey: String = "anonymous_id"
 private const val sessionIdKey: String = "session_id"
 private const val reviewTimingGenerationKey = "review_timing_generation"
 private const val pendingDisableQueueClearKey = "pending_disable_queue_clear"
+private const val analyticsRevocationKey = "analytics_revocation"
+private const val analyticsRevocationFromDeviceKey = "analytics_revocation_from_device"
 private const val lastEventAtMillisKey: String = "last_event_at_millis"
+
+data class ProductAnalyticsRevocation(val revision: String, val fromDevice: Boolean)
 
 /**
  * `anonymous_id` and `session_id` lifecycle.
@@ -44,8 +48,14 @@ class AnalyticsIdentity(
     internal val pendingDisableQueueClear: Long?
         get() = preferences.getLong(pendingDisableQueueClearKey, 0L).takeIf { it != 0L }
 
+    // Queue deletion can finish before the account preferences have reached disk.
+    internal val lastRevocation: ProductAnalyticsRevocation?
+        get() = preferences.getString(analyticsRevocationKey, null)?.let { revision ->
+            ProductAnalyticsRevocation(revision, preferences.getBoolean(analyticsRevocationFromDeviceKey, false))
+        }
+
     @Synchronized
-    internal fun setCollectionEnabled(enabled: Boolean): Boolean {
+    internal fun setCollectionEnabled(enabled: Boolean, revocation: ProductAnalyticsRevocation?): Boolean {
         if (!enabled) {
             reviewTimingGeneration = null
             // A grant can reach disk before the worker gets a turn to delete the old rows.
@@ -53,6 +63,12 @@ class AnalyticsIdentity(
             return preferences.edit()
                 .remove(reviewTimingGenerationKey)
                 .putLong(pendingDisableQueueClearKey, request)
+                .apply {
+                    if (revocation != null) {
+                        putString(analyticsRevocationKey, revocation.revision)
+                        putBoolean(analyticsRevocationFromDeviceKey, revocation.fromDevice)
+                    }
+                }
                 .commit()
         }
         if (reviewTimingGeneration == null) {

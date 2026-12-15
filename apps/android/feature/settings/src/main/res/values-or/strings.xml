@@ -89,6 +89,7 @@
     <string name="settings_product_analytics_toggle_title">ବ୍ୟବହାର ତଥ୍ୟ ସେୟାର୍ କରନ୍ତୁ</string>
     <string name="settings_product_analytics_toggle_body">ବ୍ୟବହାର ତଥ୍ୟରୁ ଆମେ ଜାଣିପାରୁ କେଉଁ ସୁବିଧାଗୁଡ଼ିକ କାମ କରୁଛି। କ୍ରାସ୍ ଓ ତ୍ରୁଟି ରିପୋର୍ଟ ଅଲଗା ଏବଂ ସେଗୁଡ଼ିକ ଚାଲୁ ରହିବ।</string>
     <string name="settings_product_analytics_retention_body">ଏହା ବନ୍ଦ କଲେ ଏହି ଡିଭାଇସ୍‌ରେ ନୂଆ ବ୍ୟବହାର ତଥ୍ୟ ସଙ୍ଗେସଙ୍ଗେ ସଂଗ୍ରହ ହେବା ବନ୍ଦ ହୁଏ। ଆଗରୁ ରେକର୍ଡ ହୋଇଥିବା ତଥ୍ୟ ରହିବ। ଆପଣଙ୍କ ଆକାଉଣ୍ଟ ଡିଲିଟ୍ କଲେ, ଯେଉଁ ରେକର୍ଡଗୁଡ଼ିକ ସେହି ଆକାଉଣ୍ଟ ସହ ଯୋଡ଼ା ଥିଲା, ସେଗୁଡ଼ିକରୁ ଆକାଉଣ୍ଟର ଲିଙ୍କ୍ ସ୍ଥାୟୀ ଭାବେ ହଟିଯିବ।</string>
+    <string name="settings_product_analytics_local_save_failed">ଏହି ଡିଭାଇସ୍‌ରେ ଆପ୍ ବ୍ୟବହାର ବିଶ୍ଳେଷଣ ସେଟିଂ ସେଭ୍ ହୋଇପାରିଲା ନାହିଁ। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।</string>
     <string name="settings_product_analytics_update_failed">ଏହି ଡିଭାଇସ୍‌ରେ ସେଭ୍ ହୋଇଛି। ଆକାଉଣ୍ଟରେ ଏଯାଏ ସେଭ୍ ହୋଇନାହିଁ। ଆପ୍ ଚେଷ୍ଟା ଜାରି ରଖିଛି।</string>
     <string name="settings_product_analytics_update_refused">ଏହି ଡିଭାଇସ୍‌ରେ ସେଭ୍ ହୋଇଛି। ଆକାଉଣ୍ଟରେ ସେଭ୍ ହୋଇପାରିଲା ନାହିଁ ଓ ଆପ୍ ନିଜେ ପୁଣି ଚେଷ୍ଟା କରିବ ନାହିଁ।</string>
     <string name="settings_product_analytics_update_undeliverable">ଏହି ଡିଭାଇସ୍‌ରେ ସେଭ୍ ହୋଇଛି। ଅପଡେଟ୍ କରିବାକୁ ଆକାଉଣ୍ଟରେ କପି ନାହିଁ। ସାଇନ୍ ଇନ୍ କଲେ ସେଠାରେ ମଧ୍ୟ ସେଭ୍ ହେବ।</string>

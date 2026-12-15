@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteException
 import android.util.Log
 import androidx.core.content.edit
 import androidx.room.withTransaction
+import com.flashcardsopensourceapp.core.observability.analytics.ProductAnalyticsRevocation
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.AppLocalSettingsEntity
 import com.flashcardsopensourceapp.data.local.database.entities.CardAdditionGuideRefreshEntity
@@ -80,6 +81,29 @@ private const val reviewSyncWarningKey = "review-sync-warning"
 private const val savedAppLocaleUserIdKey: String = "saved-app-locale-user-id"
 private const val savedAppLocaleKey: String = "saved-app-locale"
 
+// Every editor snapshots the entire file. Keep chained edits on the same lock as consent rollback.
+private val cloudMetadataWriteLock = Any()
+
+internal class CloudMetadataPreferences(private val preferences: SharedPreferences) : SharedPreferences by preferences {
+    fun <T> withWriteLock(block: () -> T): T = synchronized(cloudMetadataWriteLock, block)
+
+    override fun edit(): SharedPreferences.Editor {
+        val editor = preferences.edit()
+        return object : SharedPreferences.Editor {
+            override fun putString(key: String, value: String?) = apply { editor.putString(key, value) }
+            override fun putStringSet(key: String, values: Set<String>?) = apply { editor.putStringSet(key, values) }
+            override fun putInt(key: String, value: Int) = apply { editor.putInt(key, value) }
+            override fun putLong(key: String, value: Long) = apply { editor.putLong(key, value) }
+            override fun putFloat(key: String, value: Float) = apply { editor.putFloat(key, value) }
+            override fun putBoolean(key: String, value: Boolean) = apply { editor.putBoolean(key, value) }
+            override fun remove(key: String) = apply { editor.remove(key) }
+            override fun clear() = apply { editor.clear() }
+            override fun commit(): Boolean = withWriteLock { editor.commit() }
+            override fun apply() = withWriteLock { editor.apply() }
+        }
+    }
+}
+
 @Serializable
 internal data class ScopedReviewSyncWarning(
     val ownerKey: String,
@@ -130,8 +154,9 @@ class CloudPreferencesStore(
 ) {
     constructor(context: Context, database: AppDatabase) : this(context, database, null)
 
-    private val metadataPreferences: SharedPreferences =
+    private val metadataPreferences = CloudMetadataPreferences(
         context.getSharedPreferences(cloudMetadataPreferencesName, Context.MODE_PRIVATE)
+    )
     private val reviewSyncWarning = MutableStateFlow(
         metadataPreferences.getString(reviewSyncWarningKey, null)?.let { Json.decodeFromString<ScopedReviewSyncWarning>(it) }
     )
@@ -816,7 +841,7 @@ class CloudPreferencesStore(
     }
 
     internal fun saveLocalAccountPreferences(preferences: AccountPreferences) {
-        accountPreferencesStore.saveAccountPreferences(preferences, remoteTiming = null, pendingAtRead = null)
+        accountPreferencesStore.saveLocalAccountPreferences(preferences)
     }
 
     // Even a theme PATCH returns a timing snapshot that can race a background guide read.
@@ -836,17 +861,20 @@ class CloudPreferencesStore(
         accountPreferencesStore.savePushedAccountPreferences(preferences, remoteTiming = null)
     }
 
-    fun bindProductAnalyticsConsent(setEnabled: (Boolean) -> Boolean) {
-        accountPreferencesStore.bindProductAnalyticsConsent(setEnabled)
+    fun bindProductAnalyticsConsent(
+        revocation: ProductAnalyticsRevocation?,
+        setEnabled: (Boolean, ProductAnalyticsRevocation?) -> Boolean
+    ) {
+        accountPreferencesStore.bindProductAnalyticsConsent(revocation, setEnabled)
     }
 
     fun saveProductAnalyticsEnabledPendingPush(enabled: Boolean) {
         accountPreferencesStore.saveProductAnalyticsEnabledPendingPush(enabled = enabled)
     }
 
-    fun isProductAnalyticsEnabledPendingPush(): Boolean {
-        return accountPreferencesStore.isProductAnalyticsEnabledPendingPush()
-    }
+    internal fun pendingProductAnalyticsEnabled(): Boolean? = accountPreferencesStore.pendingProductAnalyticsEnabled()
+
+    fun isProductAnalyticsEnabledPendingPush(): Boolean = pendingProductAnalyticsEnabled() != null
 
     fun isProductAnalyticsEnabledPushRefused(): Boolean {
         return accountPreferencesStore.isProductAnalyticsEnabledPushRefused()

@@ -88,6 +88,7 @@
     <string name="settings_product_analytics_toggle_title">分享產品使用資料</string>
     <string name="settings_product_analytics_toggle_body">使用紀錄有助於我們了解應用程式中哪些功能運作良好。當機與錯誤報告另行處理，會維持開啟。</string>
     <string name="settings_product_analytics_retention_body">關閉後，此裝置會立即停止記錄新的使用資料。先前記錄的資料會保留。刪除帳號後，以該帳號記錄的使用資料會永久解除與帳號的連結。</string>
+    <string name="settings_product_analytics_local_save_failed">無法在此裝置儲存產品使用分析設定。請再試一次。</string>
     <string name="settings_product_analytics_update_failed">已儲存在此裝置，尚未同步至帳號。應用程式會繼續嘗試。</string>
     <string name="settings_product_analytics_update_refused">已儲存在此裝置，但無法儲存至帳號。應用程式不會自動重試。</string>
     <string name="settings_product_analytics_update_undeliverable">已儲存在此裝置。目前沒有可更新的帳號資料，登入後也會儲存至帳號。</string>

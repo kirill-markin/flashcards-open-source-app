@@ -807,7 +807,10 @@ class AppGraph(
             // no setting may lift that, so the preference is not observed at all in this case.
             analytics.setEnabled(enabled = false)
         } else {
-            cloudPreferencesStore.bindProductAnalyticsConsent(analyticsClient::applyProductAnalyticsConsent)
+            cloudPreferencesStore.bindProductAnalyticsConsent(
+                analyticsClient.lastProductAnalyticsRevocation,
+                analyticsClient::applyProductAnalyticsConsent
+            )
         }
         analyticsNetworkMonitor.startObservingConnectivityRestored(
             onConnectivityRestored = {

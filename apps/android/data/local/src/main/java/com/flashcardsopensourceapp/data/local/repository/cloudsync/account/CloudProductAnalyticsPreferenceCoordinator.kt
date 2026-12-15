@@ -85,11 +85,7 @@ internal class CloudProductAnalyticsPreferenceCoordinator(
     }
 
     private suspend fun pushPendingLocked(origin: AnalyticsPreferenceWriteOrigin) {
-        if (preferencesStore.isProductAnalyticsEnabledPendingPush().not()) {
-            return
-        }
-
-        val enabled: Boolean = preferencesStore.currentAccountPreferences().productAnalyticsEnabled ?: return
+        val enabled = preferencesStore.pendingProductAnalyticsEnabled() ?: return
         val session = resolveSessionLocked() ?: return
         val updatedPreferences = try {
             remoteService.updateAccountPreferences(

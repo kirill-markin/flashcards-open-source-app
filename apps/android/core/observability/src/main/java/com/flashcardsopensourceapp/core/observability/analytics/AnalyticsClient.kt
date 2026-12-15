@@ -131,8 +131,9 @@ class AnalyticsClient internal constructor(
 
     private val commands = Channel<AnalyticsCommand>(capacity = 512)
 
+    // AppGraph binds the device answer and any interrupted opt-out before collection can start.
     @Volatile
-    private var enabled: Boolean = true
+    private var enabled: Boolean = false
 
     private val pendingDropCounts: MutableMap<AnalyticsDroppedReason, Int> = mutableMapOf()
     private val handoffOverflowCount = AtomicInteger(0)
@@ -262,13 +263,15 @@ class AnalyticsClient internal constructor(
     }
 
     override fun setEnabled(enabled: Boolean) {
-        applyProductAnalyticsConsent(enabled)
+        applyProductAnalyticsConsent(enabled, revocation = null)
     }
 
+    val lastProductAnalyticsRevocation: ProductAnalyticsRevocation? get() = identity.lastRevocation
+
     /** A failed opt-out write must be retried before the device can persist a later grant. */
-    fun applyProductAnalyticsConsent(enabled: Boolean): Boolean {
+    fun applyProductAnalyticsConsent(enabled: Boolean, revocation: ProductAnalyticsRevocation?): Boolean {
         this.enabled = enabled
-        val clearPersisted = identity.setCollectionEnabled(enabled)
+        val clearPersisted = identity.setCollectionEnabled(enabled, revocation)
         commands.trySend(AnalyticsCommand.SetEnabled(clearPersisted))
         return clearPersisted
     }

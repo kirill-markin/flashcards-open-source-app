@@ -88,6 +88,7 @@
     <string name="settings_product_analytics_toggle_title">Partilhar dados de utilização</string>
     <string name="settings_product_analytics_toggle_body">Os eventos de utilização ajudam-nos a perceber que partes da aplicação funcionam. Os relatórios de falhas e erros são enviados em separado e continuam ativos.</string>
     <string name="settings_product_analytics_retention_body">Ao desativar esta opção, o dispositivo deixa imediatamente de registar novos eventos. Os eventos já registados são conservados. Se eliminar a sua conta, os eventos registados nessa conta ficam permanentemente desvinculados dela.</string>
+    <string name="settings_product_analytics_local_save_failed">Não foi possível guardar a definição de partilha de dados de utilização neste dispositivo. Tente novamente.</string>
     <string name="settings_product_analytics_update_failed">Guardado neste dispositivo. Ainda não foi guardado na sua conta. A aplicação continua a tentar.</string>
     <string name="settings_product_analytics_update_refused">Guardado neste dispositivo. Não foi possível guardar a cópia na sua conta e a aplicação não voltará a tentar automaticamente.</string>
     <string name="settings_product_analytics_update_undeliverable">Guardado neste dispositivo. Pode iniciar sessão para também guardar esta definição na sua conta.</string>

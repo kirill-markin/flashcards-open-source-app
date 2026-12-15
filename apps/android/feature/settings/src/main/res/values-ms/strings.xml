@@ -88,6 +88,7 @@
     <string name="settings_product_analytics_toggle_title">Kongsi analitis produk</string>
     <string name="settings_product_analytics_toggle_body">Data penggunaan membantu kami mengetahui bahagian aplikasi yang berfungsi dengan baik. Laporan ranap dan ralat adalah berasingan dan kekal dihidupkan.</string>
     <string name="settings_product_analytics_retention_body">Mematikan tetapan ini serta-merta menghentikan rakaman aktiviti baharu pada peranti ini. Rekod sedia ada disimpan. Jika anda memadamkan akaun, rekod yang dikaitkan dengan akaun itu akan dinyahpaut daripadanya secara kekal.</string>
+    <string name="settings_product_analytics_local_save_failed">Tetapan analitis produk tidak dapat disimpan pada peranti ini. Cuba lagi.</string>
     <string name="settings_product_analytics_update_failed">Disimpan pada peranti ini. Belum disimpan pada akaun anda. Aplikasi akan terus mencuba.</string>
     <string name="settings_product_analytics_update_refused">Disimpan pada peranti ini. Salinan pada akaun anda tidak dapat disimpan dan aplikasi tidak akan cuba lagi secara automatik.</string>
     <string name="settings_product_analytics_update_undeliverable">Disimpan pada peranti ini. Tiada salinan akaun untuk dikemas kini. Jika anda log masuk, tetapan juga akan disimpan pada akaun anda.</string>
