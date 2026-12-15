@@ -13,14 +13,17 @@ extension FlashcardsStore {
         let scopeKey = try self.currentProgressScopeKey(now: now)
         let previousScopeKey = self.progressObservedScopeKey
 
-        if previousScopeKey != scopeKey {
+        let changedServer = self.progressReviewedAtClientCache.map { $0.key.serverRevision != self.cloudServerIdentityRevision } ?? false
+        if previousScopeKey != scopeKey || changedServer {
+            let summaryBase = try self.loadPersistedProgressSummaryServerBase(
+                scopeKey: progressSummaryScopeKey(seriesScopeKey: scopeKey)
+            )
+            let seriesBase = try self.loadPersistedProgressSeriesServerBase(scopeKey: scopeKey)
             self.progressObservedScopeKey = scopeKey
             self.progressReviewedAtClientRevision += 1
             self.progressReviewScheduleLocalRevision += 1
-            self.progressSummaryServerBaseCache = self.loadPersistedProgressSummaryServerBase(
-                scopeKey: progressSummaryScopeKey(seriesScopeKey: scopeKey)
-            )
-            self.progressSeriesServerBaseCache = self.loadPersistedProgressSeriesServerBase(scopeKey: scopeKey)
+            self.progressSummaryServerBaseCache = summaryBase
+            self.progressSeriesServerBaseCache = seriesBase
             self.progressReviewScheduleServerBaseCache = self.loadPersistedReviewScheduleServerBase(
                 scopeKey: reviewScheduleScopeKey(seriesScopeKey: scopeKey)
             )
@@ -145,7 +148,7 @@ extension FlashcardsStore {
             seriesSourceState: renderedProgress.renderedSeries.sourceState,
             calendar: calendar
         )
-        self.applyProgressSnapshot(snapshot: snapshot)
+        self.applyProgressSnapshot(snapshot: try self.includingPractice(snapshot: snapshot))
         self.progressSnapshotPublishedClientRevision = self.progressReviewedAtClientRevision
     }
 
@@ -163,6 +166,7 @@ extension FlashcardsStore {
             timeZone: summaryScopeKey.timeZone
         )
         let mergedActiveReviewDates = localFallbackActiveDates.union(pendingLocalOverlayActiveDates)
+        self.prepareProgressPractice(scopeKey: scopeKey, pendingReviewDates: pendingLocalOverlayActiveDates)
         let localFallbackSummary = try makeProgressSummary(
             reviewDates: localFallbackActiveDates,
             timeZone: summaryScopeKey.timeZone,
@@ -188,6 +192,133 @@ extension FlashcardsStore {
             localFallbackActiveDates: inputs.mergedActiveReviewDates,
             pendingLocalOverlayState: inputs.pendingLocalOverlayState
         )
+    }
+
+    func matchesPracticeIdentity(_ identity: ProgressPracticeIdentity) -> Bool {
+        self.progressObservedScopeKey == identity.scopeKey
+            && self.cloudSettings?.installationId == identity.installationId
+            && self.cloudSettings?.linkedUserId == identity.scopeKey.linkedUserId
+            && self.cloudSettings?.cloudState == identity.scopeKey.cloudState
+            && self.cloudServerIdentityRevision == identity.serverRevision
+    }
+
+    func progressPracticeHistoryDidChange(_ change: PracticeHistoryInvalidation) async {
+        do {
+            guard let settings = self.cloudSettings, let databaseURL = self.localDatabaseURL,
+                  self.workspace?.workspaceId == change.scope.workspaceId,
+                  try ReviewModeScope(workspaceId: change.scope.workspaceId, cloudSettings: settings) == change.scope else {
+                return
+            }
+            let configuration = try self.currentCloudServiceConfiguration()
+            guard configuration.mode == change.configurationMode,
+                  equivalentStoredCloudApiBaseUrls(configuration: configuration).contains(change.apiBaseUrl) else { return }
+
+            let now = Date()
+            let scopeKey = try self.prepareProgressScope(now: now)
+            self.invalidateProgressSummaryAndSeries(
+                scopeKey: scopeKey, summaryScopeKey: progressSummaryScopeKey(seriesScopeKey: scopeKey)
+            )
+            self.progressSnapshotPublishedClientRevision = nil
+            self.progressStreakLeaderboardPublishedClientRevision = nil
+            self.scheduleDeferredProgressRefresh()
+            let cache = self.progressReviewedAtClientCache?.practice
+            cache?.load?.cancel()
+            cache?.request = nil
+            // Both a local grade and a history page send this signal. The page need not contain today.
+            guard let identity = self.makeProgressReviewedAtClientCacheKey(scopeKey: scopeKey).practiceIdentity,
+                  cache?.answeredToday != identity,
+                  try await hasPracticeOnDate(databaseURL: databaseURL, scope: change.scope, localDate: scopeKey.to),
+                  self.matchesPracticeIdentity(identity), self.workspace?.workspaceId == change.scope.workspaceId,
+                  self.progressReviewedAtClientCache?.practice === cache, cache?.answeredToday != identity else { return }
+            let entry = self.progressReviewedAtClientCache
+            let personalBadge = cache?.projection?.summary != nil || entry?.sources.hasOnlyLocalReviews == true
+            let summary = try progressBadgeAfterPractice(
+                identity: identity, previousIdentity: entry?.key.practiceIdentity,
+                badge: personalBadge ? self.reviewProgressBadgeSource : nil,
+                serverSummary: self.progressSummaryServerBaseCache?.serverBase.summary
+            )
+            cache?.answeredToday = identity
+            self.applyReviewProgressBadgeSummary(summary: summary, scopeKey: scopeKey)
+        } catch {
+            if !isRequestCancellationError(error: error) { self.presentTechnicalError(error) }
+        }
+    }
+
+    private func prepareProgressPractice(scopeKey: ProgressScopeKey, pendingReviewDates: Set<String>) {
+        guard let entry = self.progressReviewedAtClientCache, let identity = entry.key.practiceIdentity,
+              identity.scopeKey == scopeKey, let databaseURL = self.localDatabaseURL else { return }
+        let cache = entry.practice
+        if cache.projection?.summary != nil, pendingReviewDates.contains(scopeKey.to) {
+            cache.answeredToday = identity
+        }
+        let request = ProgressPracticeRequest(
+            identity: identity, reviewRevision: entry.key.revision,
+            summary: self.progressSummaryServerBaseCache, series: self.progressSeriesServerBaseCache
+        )
+        guard cache.request != request else { return }
+        cache.load?.cancel()
+        cache.request = request
+        let reviewSources = entry.sources
+        cache.load = Task { @MainActor [weak self, weak cache] in
+            do {
+                let result = try await request.readProjection(databaseURL: databaseURL, reviewSources: reviewSources)
+                guard !Task.isCancelled, let self, let cache, cache.request == request,
+                      self.progressReviewedAtClientCache?.practice === cache, self.matchesPracticeIdentity(identity),
+                      self.progressReviewedAtClientRevision == request.reviewRevision else { return }
+                cache.projection = result
+                try self.publishProgressPractice(scopeKey: scopeKey)
+            } catch {
+                guard !Task.isCancelled, let self, let cache, self.matchesPracticeIdentity(identity) else { return }
+                cache.request = nil
+                if !isRequestCancellationError(error: error) { self.presentTechnicalError(error) }
+            }
+        }
+    }
+
+    private func includingPractice(summary: ProgressSummary, scopeKey: ProgressScopeKey) throws -> ProgressSummary {
+        guard let entry = self.progressReviewedAtClientCache, entry.key.scopeKey == scopeKey,
+              let identity = entry.key.practiceIdentity, self.matchesPracticeIdentity(identity) else { return summary }
+        let answeredToday = entry.practice.answeredToday == identity
+        if entry.practice.projection?.summary == nil, answeredToday, let badge = self.reviewProgressBadgeSource,
+           badge.scopeKey == scopeKey, badge.summary.hasReviewedToday {
+            return badge.summary
+        }
+        let projected = entry.practice.projection?.summary ?? summary
+        guard !projected.hasReviewedToday,
+              answeredToday || self.progressSummaryServerBaseCache?.serverBase.summary.hasReviewedToday == true else {
+            return projected
+        }
+        return try progressSummaryByApplyingTodayReviewOverlay(serverBase: projected, referenceLocalDate: scopeKey.to)
+    }
+
+    private func includingPractice(snapshot: ProgressSnapshot) throws -> ProgressSnapshot {
+        guard let entry = self.progressReviewedAtClientCache, entry.key.scopeKey == snapshot.scopeKey else { return snapshot }
+        return try snapshot.applyingPractice(
+            entry.practice.projection, summary: self.includingPractice(summary: snapshot.summary, scopeKey: snapshot.scopeKey)
+        )
+    }
+
+    private func publishProgressPractice(scopeKey: ProgressScopeKey) throws {
+        if self.currentVisibleTab == .progress, let snapshot = self.progressSnapshot, snapshot.scopeKey == scopeKey {
+            self.applyProgressSnapshot(snapshot: try self.includingPractice(snapshot: snapshot))
+            self.publishProgressStreakLeaderboardSnapshotIsolatingErrors(
+                scopeKey: self.currentProgressLeaderboardScopeKey(seriesScopeKey: scopeKey),
+                seriesScopeKey: scopeKey, now: Date()
+            )
+            return
+        }
+        self.progressSnapshotPublishedClientRevision = nil
+        self.progressStreakLeaderboardPublishedClientRevision = nil
+        if let badge = self.reviewProgressBadgeSource, badge.scopeKey == scopeKey {
+            self.applyReviewProgressBadgeSummary(
+                summary: try self.includingPractice(summary: badge.summary, scopeKey: scopeKey), scopeKey: scopeKey
+            )
+        }
+        #if !targetEnvironment(macCatalyst)
+        if let widget = self.widgetProgressSnapshot, widget.scopeKey == scopeKey {
+            self.widgetProgressSnapshot = try self.includingPractice(snapshot: widget)
+        }
+        #endif
     }
 
     private func makeProgressRenderedSummaryAndSeries(
@@ -601,7 +732,7 @@ extension FlashcardsStore {
         )
 
         self.applyReviewProgressBadgeSummary(
-            summary: try self.renderProgressSummary(inputs: summaryInputs).summary,
+            summary: try self.includingPractice(summary: self.renderProgressSummary(inputs: summaryInputs).summary, scopeKey: scopeKey),
             scopeKey: scopeKey
         )
     }
@@ -617,7 +748,7 @@ extension FlashcardsStore {
         )
 
         self.applyReviewProgressBadgeSummary(
-            summary: renderedProgress.renderedSummary.summary,
+            summary: try self.includingPractice(summary: renderedProgress.renderedSummary.summary, scopeKey: scopeKey),
             scopeKey: scopeKey
         )
         self.publishWidgetProgressSnapshotIsolatingErrors(
@@ -637,7 +768,7 @@ extension FlashcardsStore {
     ) {
         let snapshot: ProgressSnapshot?
         do {
-            snapshot = try makeProgressSnapshot(
+            let rendered = try makeProgressSnapshot(
                 summary: summary.summary,
                 insights: summary.insights,
                 series: series.series,
@@ -646,6 +777,7 @@ extension FlashcardsStore {
                 seriesSourceState: series.sourceState,
                 calendar: makeProgressStoreCalendar(timeZone: try progressTimeZone(identifier: scopeKey.timeZone))
             )
+            snapshot = try self.includingPractice(snapshot: rendered)
         } catch {
             snapshot = nil
             self.captureWidgetFailure(
@@ -750,16 +882,33 @@ extension FlashcardsStore {
             return false
         }
 
-        self.progressReviewedAtClientCache = ProgressReviewedAtClientCacheEntry(key: cacheKey, sources: sources)
+        self.progressReviewedAtClientCache = self.makeProgressCacheEntry(key: cacheKey, sources: sources)
         return true
     }
 
     private func makeProgressReviewedAtClientCacheKey(scopeKey: ProgressScopeKey) -> ProgressReviewedAtClientCacheKey {
         ProgressReviewedAtClientCacheKey(
-            workspaceMembershipKey: scopeKey.workspaceMembershipKey,
+            scopeKey: scopeKey,
             installationId: self.cloudSettings?.installationId,
+            serverRevision: self.cloudServerIdentityRevision,
             revision: self.progressReviewedAtClientRevision
         )
+    }
+
+    private func makeProgressCacheEntry(
+        key: ProgressReviewedAtClientCacheKey, sources: ProgressReviewedAtClientSources
+    ) -> ProgressReviewedAtClientCacheEntry {
+        let previous = self.progressReviewedAtClientCache
+        let practice: ProgressPracticeCache
+        if let previous, previous.key.practiceIdentity == key.practiceIdentity {
+            practice = previous.practice
+        } else {
+            practice = ProgressPracticeCache(store: self)
+            if previous?.practice.answeredToday == key.practiceIdentity {
+                practice.answeredToday = key.practiceIdentity
+            }
+        }
+        return ProgressReviewedAtClientCacheEntry(key: key, sources: sources, practice: practice)
     }
 
     private func ensureProgressReviewedAtClientCacheEntry(
@@ -776,7 +925,7 @@ extension FlashcardsStore {
             return entry
         }
 
-        let entry = ProgressReviewedAtClientCacheEntry(
+        let entry = self.makeProgressCacheEntry(
             key: cacheKey,
             sources: try readProgressReviewedAtClientSources(
                 database: database,
@@ -938,15 +1087,43 @@ struct ReviewProgressBadgeSource: Hashable, Sendable {
     let summary: ProgressSummary
 }
 
+func progressBadgeAfterPractice(
+    identity: ProgressPracticeIdentity,
+    previousIdentity: ProgressPracticeIdentity?,
+    badge: ReviewProgressBadgeSource?,
+    serverSummary: ProgressSummary?
+) throws -> ProgressSummary {
+    let scope = identity.scopeKey
+    let today = scope.to
+    let current = previousIdentity == identity && badge?.scopeKey == scope ? badge?.summary : nil
+    if let base = current ?? serverSummary {
+        return base.hasReviewedToday ? base
+            : try progressSummaryByApplyingTodayReviewOverlay(serverBase: base, referenceLocalDate: today)
+    }
+    if let previousIdentity, let badge, badge.scopeKey == previousIdentity.scopeKey,
+       previousIdentity.installationId == identity.installationId, previousIdentity.serverRevision == identity.serverRevision,
+       badge.scopeKey.cloudState == scope.cloudState, badge.scopeKey.linkedUserId == scope.linkedUserId,
+       badge.scopeKey.workspaceMembershipKey == scope.workspaceMembershipKey, badge.summary.hasReviewedToday,
+       badge.scopeKey.to == (try progressShiftLocalDateForStore(value: today, offsetDays: -1)) {
+        return try progressSummaryByApplyingTodayReviewOverlay(serverBase: badge.summary, referenceLocalDate: today)
+    }
+    return try makeProgressActivity(reviewDates: [today], today: today).summary
+}
+
 func readProgressReviewedAtClientSources(
     database: LocalDatabase,
     workspaceIds: [String],
     installationId: String?
 ) throws -> ProgressReviewedAtClientSources {
     var canonicalReviewEvents: [ProgressReviewEventSource] = []
+    var localReviewIndices = IndexSet()
     var canonicalQualifiedReviewEvents: [ProgressQualifiedReviewEventSource] = []
     for workspaceId in workspaceIds {
         for reviewEvent in try database.loadReviewEvents(workspaceId: workspaceId) {
+            // Only local writes carry this installation ID. Other replicas do not identify their author.
+            if reviewEvent.replicaId == installationId {
+                localReviewIndices.insert(canonicalReviewEvents.count)
+            }
             canonicalReviewEvents.append(
                 ProgressReviewEventSource(
                     reviewEventId: reviewEvent.reviewEventId,
@@ -1003,13 +1180,14 @@ func readProgressReviewedAtClientSources(
 
     return ProgressReviewedAtClientSources(
         canonicalReviewEvents: canonicalReviewEvents,
+        localReviewIndices: localReviewIndices,
         pendingReviewEvents: pendingReviewEvents,
         canonicalQualifiedReviewEvents: canonicalQualifiedReviewEvents,
         pendingQualifiedReviewEvents: pendingQualifiedReviewEvents
     )
 }
 
-private func makeProgressWorkspaceMembershipKey(workspaceIds: [String]) -> String {
+func makeProgressWorkspaceMembershipKey(workspaceIds: [String]) -> String {
     workspaceIds.sorted().joined(separator: ",")
 }
 

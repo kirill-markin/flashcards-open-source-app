@@ -30,7 +30,7 @@ struct ProgressChartDay: Hashable, Identifiable, Sendable {
     let date: Date
     let localDate: String
     let reviewCount: Int
-    let streakState: ProgressStreakDayState
+    var streakState: ProgressStreakDayState
     let againCount: Int
     let hardCount: Int
     let goodCount: Int
@@ -46,6 +46,19 @@ struct ProgressChartData: Hashable, Sendable {
     let chartDays: [ProgressChartDay]
 }
 
+struct ProgressPracticeIdentity: Hashable, Sendable {
+    let scopeKey: ProgressScopeKey
+    let installationId: String
+    let serverRevision: UUID
+}
+
+struct ProgressPracticeSnapshot: Hashable, Sendable {
+    let identity: ProgressPracticeIdentity
+    let lifetime: ProgressPracticeTotals?
+    let period: ProgressPracticeTotals?
+    let hasCompleteHistory: Bool
+}
+
 struct ProgressSnapshot: Hashable, Sendable {
     let scopeKey: ProgressScopeKey
     let summary: ProgressSummary
@@ -58,6 +71,7 @@ struct ProgressSnapshot: Hashable, Sendable {
     let seriesSourceState: ProgressSourceState
     let isApproximate: Bool
     let generatedAt: String?
+    var practice: ProgressPracticeSnapshot?
 }
 
 struct ProgressScreenSnapshot: Sendable {

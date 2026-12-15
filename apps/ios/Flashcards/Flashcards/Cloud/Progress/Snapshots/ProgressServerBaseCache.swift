@@ -4,12 +4,14 @@ struct PersistedProgressSummaryServerBase: Codable, Hashable, Sendable {
     let scopeKey: ProgressSummaryScopeKey
     let serverBase: UserProgressSummary
     let storedAt: String
+    var practiceHistoryOwnerId: String?
 }
 
 struct PersistedProgressSeriesServerBase: Codable, Hashable, Sendable {
     let scopeKey: ProgressScopeKey
     let serverBase: UserProgressSeries
     let storedAt: String
+    var practiceHistoryOwnerId: String?
 }
 
 struct PersistedReviewScheduleServerBase: Codable, Hashable, Sendable {
@@ -84,11 +86,28 @@ private let progressStreakLeaderboardServerBaseCacheUserDefaultsKeyPrefix: Strin
 
 @MainActor
 extension FlashcardsStore {
+    func progressPracticeHistoryOwnerId(for session: CloudLinkedSession) throws -> String {
+        let database = try requireLocalDatabase(database: self.database)
+        let scope = try database.reviewModeScope(workspaceId: session.workspaceId)
+        guard scope.installationId == self.cloudSettings?.installationId,
+              scope.ownerId == (try ReviewModeScope.linkedOwnerId(userId: session.userId)) else {
+            throw CancellationError()
+        }
+        return try database.workspaceSyncStateStore.loadReviewModeSyncState(scope: scope).practiceOwnerId
+    }
+
+    private func privateProgressKey(_ key: String) throws -> String {
+        guard let custom = try loadCloudServerOverride(userDefaults: self.userDefaults, decoder: self.decoder) else {
+            return key
+        }
+        return "\(key)|\(custom.customOrigin)"
+    }
+
     func persistProgressSummaryServerBase(serverBase: PersistedProgressSummaryServerBase) throws {
         let data = try self.encoder.encode(serverBase)
         self.userDefaults.set(
             data,
-            forKey: progressSummaryServerBaseUserDefaultsKey(scopeKey: serverBase.scopeKey)
+            forKey: try self.privateProgressKey(progressSummaryServerBaseUserDefaultsKey(scopeKey: serverBase.scopeKey))
         )
     }
 
@@ -96,7 +115,7 @@ extension FlashcardsStore {
         let data = try self.encoder.encode(serverBase)
         self.userDefaults.set(
             data,
-            forKey: progressSeriesServerBaseUserDefaultsKey(scopeKey: serverBase.scopeKey)
+            forKey: try self.privateProgressKey(progressSeriesServerBaseUserDefaultsKey(scopeKey: serverBase.scopeKey))
         )
     }
 
@@ -148,8 +167,8 @@ extension FlashcardsStore {
 
     func loadPersistedProgressSummaryServerBase(
         scopeKey: ProgressSummaryScopeKey
-    ) -> PersistedProgressSummaryServerBase? {
-        let key = progressSummaryServerBaseUserDefaultsKey(scopeKey: scopeKey)
+    ) throws -> PersistedProgressSummaryServerBase? {
+        let key = try self.privateProgressKey(progressSummaryServerBaseUserDefaultsKey(scopeKey: scopeKey))
         guard let data = self.userDefaults.data(forKey: key) else {
             return nil
         }
@@ -199,8 +218,8 @@ extension FlashcardsStore {
         }
     }
 
-    func loadPersistedProgressSeriesServerBase(scopeKey: ProgressScopeKey) -> PersistedProgressSeriesServerBase? {
-        let key = progressSeriesServerBaseUserDefaultsKey(scopeKey: scopeKey)
+    func loadPersistedProgressSeriesServerBase(scopeKey: ProgressScopeKey) throws -> PersistedProgressSeriesServerBase? {
+        let key = try self.privateProgressKey(progressSeriesServerBaseUserDefaultsKey(scopeKey: scopeKey))
         guard let data = self.userDefaults.data(forKey: key) else {
             return nil
         }
@@ -408,7 +427,6 @@ extension FlashcardsStore {
     }
 
     private func removeLegacyProgressLeaderboardServerBase(scopeKey: ProgressLeaderboardScopeKey) {
-        // The unversioned cache predates rankingRows, which the current renderer requires.
         self.userDefaults.removeObject(
             forKey: legacyProgressLeaderboardServerBaseUserDefaultsKey(scopeKey: scopeKey)
         )

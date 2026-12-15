@@ -1,10 +1,6 @@
 import Foundation
 import SwiftUI
 
-// The six loaded Progress cards are siblings at one nesting level so the
-// enclosing lazy container keeps a shallow generic type. Each optional card
-// decides on its own whether it draws, and every value a card needs is passed
-// in explicitly instead of read back from the environment.
 struct ProgressLoadedSections: View {
     let progressSnapshot: ProgressSnapshot
     let reviewPages: [ProgressReviewChartPage]
@@ -45,6 +41,12 @@ struct ProgressLoadedSections: View {
             reviewPages: self.reviewPages,
             pageSelection: self.$reviewChartPageSelection
         )
+
+        if let practice = self.progressSnapshot.practice {
+            ProgressPracticeSection(practice: practice)
+                .id(practice.identity)
+                .modifier(ProgressCardModifier())
+        }
 
         ProgressReviewScheduleCard(
             snapshot: self.reviewScheduleSnapshot,

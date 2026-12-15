@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Personal bests and plain counts; counts and bests only, never a grade. Today's local count can beat the server's
-/// bests, which exclude today.
 struct ProgressRecordsSection: View {
     let records: ProgressRecords
     let calendar: Calendar
@@ -104,6 +102,53 @@ struct ProgressRecordsSection: View {
     }
 }
 
+struct ProgressPracticeSection: View {
+    @Environment(FlashcardsStore.self) private var store
+    @State private var showsHistory = false
+    let practice: ProgressPracticeSnapshot
+
+    var body: some View {
+        if self.store.matchesPracticeIdentity(self.practice.identity) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(progressPracticeTitle).font(.headline)
+                ProgressPracticeTotalsView(totals: self.practice.lifetime)
+                Button(progressPracticeByCardTitle) { self.showsHistory = true }
+                    .accessibilityIdentifier("progress-practice-by-card")
+            }
+            .sheet(isPresented: self.$showsHistory) {
+                ProgressPracticeDetailView(identity: self.practice.identity)
+            }
+        }
+    }
+}
+
+let progressPracticeTitle = String(
+    localized: "progress.screen.practice.section_title", defaultValue: "Practice history", table: "Foundation"
+)
+
+let progressPracticeByCardTitle = String(
+    localized: "progress.screen.practice.by_card", defaultValue: "Answers by card", table: "Foundation"
+)
+
+struct ProgressPracticeTotalsView: View {
+    let totals: ProgressPracticeTotals?
+
+    var body: some View {
+        if let totals {
+            ProgressRecordsRow(
+                title: String(localized: "progress.screen.practice.answers", defaultValue: "Practice answers", table: "Foundation"),
+                value: totals.answerCount, detail: nil
+            )
+            ProgressRecordsRow(
+                title: String(localized: "progress.screen.practice.distinct_cards", defaultValue: "Distinct cards", table: "Foundation"),
+                value: totals.distinctCardCount, detail: nil
+            )
+        } else {
+            ProgressView(practiceHistoryLoading)
+        }
+    }
+}
+
 private struct ProgressRecordsRow: View {
     let title: String
     let value: Int
@@ -137,7 +182,6 @@ struct ProgressRecords: Hashable {
     let relearnedLast7Days: Int
 }
 
-/// Nil without the server's insights, so the card stays hidden offline and before the first refresh.
 func makeProgressRecords(progressSnapshot: ProgressSnapshot) -> ProgressRecords? {
     guard let insights = progressSnapshot.insights, let today = progressSnapshot.chartData.chartDays.last else {
         return nil
@@ -167,7 +211,6 @@ func makeProgressRecords(progressSnapshot: ProgressSnapshot) -> ProgressRecords?
     )
 }
 
-/// The earlier best, or today's once it is higher; nil before anything was reviewed.
 private func progressRecordsBest<Record>(earlier: Record?, today: Record, reviewCount: (Record) -> Int) -> Record? {
     guard let earlier else {
         return reviewCount(today) > 0 ? today : nil
