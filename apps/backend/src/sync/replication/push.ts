@@ -305,7 +305,7 @@ export async function processOperationInExecutor(
     if (mutation.applied) {
       resultingHotChangeId = await applySyncedReviewAfterResetInExecutor(
         executor, workspaceId, hotChangeWriteLock, card,
-        { rating: operation.payload.rating, reviewedAtClient: normalizedReviewedAtClient },
+        { rating: operation.payload.rating, reviewedAtClient: normalizedReviewedAtClient, replicaId, operationId: operation.operationId },
       );
     }
   }

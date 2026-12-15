@@ -6,9 +6,10 @@ import { unsafeTransaction } from "../../database/unsafe";
 import { applyWorkspaceDatabaseScopeInExecutor, transactionWithUserScope, transactionWithWorkspaceScope, type DatabaseExecutor, type SqlValue } from "../../database";
 import { createCards, getCard, updateCard, upsertCardSnapshotInExecutor, submitReview, type CardSnapshotInput } from "../../cards";
 import { parseSyncPushInput } from "../../sync/contracts/input";
-import { ensureWorkspaceReplicaInExecutor } from "../../sync/identity/replica";
+import { buildSystemWorkspaceReplicaId, ensureWorkspaceReplicaInExecutor } from "../../sync/identity/replica";
 import { lockWorkspaceSyncMetadataForHotChangesInExecutor } from "../../sync/replication/changes";
 import { processSyncPush } from "../../sync/replication/push";
+import { clearReviewDeferralsInExecutor, upsertReviewDeferralInExecutor } from "../../sync/reviewDeferrals";
 import { loadUserProgressSeries, loadUserProgressSummary } from "../../progress";
 import { createBrowserGuestSession, loadBrowserGuestSession } from "../browser/session";
 import { initializeGuestCardAdditionOnboarding } from "../firstCardAdditionOnboarding";
@@ -613,6 +614,206 @@ test("guest merge remaps private practice and holds to a writable destination re
   });
 });
 
+test("guest transfer excludes obsolete holds before rebasing and keeps tag-only revisions in both workspaces", async () => {
+  await withDemoUpgradeFixture(async ({ guest, ownerPool, snapshot, subject, targetUserId, targetWorkspaceId, workspaceIds }) => {
+    const retainedId = await unsafeTransaction((executor) =>
+      createWorkspaceInExecutor(executor, guest.userId, { name: "Retained holds", cause: "explicit" }));
+    workspaceIds.push(retainedId);
+    const surviving = new Map<string, string>();
+    for (const workspaceId of [guest.workspaceId, retainedId]) {
+      const replicaId = buildSystemWorkspaceReplicaId(workspaceId, "workspace_seed", "workspace-seed");
+      const reactivated = randomUUID();
+      const reset = randomUUID();
+      const tagged = randomUUID();
+      surviving.set(workspaceId === retainedId ? retainedId : targetWorkspaceId, tagged);
+      await transactionWithWorkspaceScope({ userId: guest.userId, workspaceId }, async (executor) => {
+        const lock = await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, workspaceId);
+        for (const cardId of [reactivated, reset, tagged]) {
+          await upsertCardSnapshotInExecutor(executor, workspaceId, {
+            ...snapshot, cardId, metadata: { version: 1, source: null }, tags: [],
+          }, { clientUpdatedAt: snapshot.createdAt, lastModifiedByReplicaId: replicaId, lastOperationId: randomUUID() });
+          const held = await upsertReviewDeferralInExecutor(executor, lock, replicaId, {
+            entityId: cardId, operationId: randomUUID(), clientUpdatedAt: "2099-01-01T10:00:00Z",
+            payload: { cardId, maintenanceRevision: 0, fsrsLastReviewedAt: null, deferredUntil: "2099-01-01T12:00:00Z" },
+          });
+          assert.equal(held.status, "applied");
+        }
+      });
+      // The physical guest rows survive changes made outside their owner's RLS scope.
+      await ownerPool.query(
+        `UPDATE content.cards SET maintenance_revision = 2,
+           review_deferral_invalidated_revision = CASE WHEN card_id = $1 THEN 0 ELSE 1 END,
+           maintenance_reset_at = CASE WHEN card_id = $2 THEN now() END,
+           maintenance_tag_removals = '{"tag":2}'
+         WHERE card_id IN ($1, $2, $3)`, [tagged, reset, reactivated],
+      );
+    }
+    await completeGuestUpgrade(guest.guestToken, subject, { type: "existing", workspaceId: targetWorkspaceId }, UPGRADE_CAPABILITIES);
+    for (const [workspaceId, cardId] of surviving) {
+      await transactionWithWorkspaceScope({ userId: targetUserId, workspaceId }, async (executor) => {
+        assert.deepEqual((await executor.query(
+          "SELECT card_id FROM content.review_deferrals WHERE workspace_id = $1 AND deleted_at IS NULL", [workspaceId],
+        )).rows, [{ card_id: cardId }]);
+        assert.equal((await executor.query(
+          "SELECT 1 FROM content.cards WHERE workspace_id = $1 AND deleted_at IS NULL", [workspaceId],
+        )).rowCount, workspaceId === retainedId ? 3 : 4);
+      });
+    }
+  });
+});
+
+test("guest transfers compare holds and clears by current basis and original tap time", async () => {
+  await withDemoUpgradeFixture(async (fixture) => {
+    const { guest, ownerPool, snapshot, subject, targetUserId, targetWorkspaceId, workspaceIds } = fixture;
+    const workspaceId = await unsafeTransaction((executor) =>
+      createWorkspaceInExecutor(executor, guest.userId, { name: "Shared holds", cause: "explicit" }));
+    workspaceIds.push(workspaceId);
+    await ownerPool.query("INSERT INTO org.workspace_memberships(workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+      [workspaceId, targetUserId]);
+    const selected = { userId: guest.userId, workspaceId: guest.workspaceId, replicaId: fixture.replicaId };
+    const retained = {
+      userId: guest.userId, workspaceId,
+      replicaId: buildSystemWorkspaceReplicaId(workspaceId, "workspace_seed", "workspace-seed"),
+    };
+    const member = {
+      userId: targetUserId, workspaceId,
+      replicaId: await unsafeTransaction((executor) => ensureWorkspaceReplicaInExecutor(executor, {
+        workspaceId, userId: targetUserId, installationId: randomUUID(), platform: "web", appVersion: null,
+        osName: null, deviceType: null, isAutomation: true, isTestDistribution: false,
+      })),
+    };
+    type Actor = Readonly<{ userId: string; workspaceId: string; replicaId: string }>;
+    const addCard = async (actor: Actor) => {
+      const cardId = randomUUID();
+      await transactionWithWorkspaceScope(actor, (executor) => upsertCardSnapshotInExecutor(executor, actor.workspaceId,
+        { ...snapshot, cardId, metadata: { version: 1, source: null }, tags: [] },
+        { clientUpdatedAt: snapshot.createdAt, lastModifiedByReplicaId: actor.replicaId, lastOperationId: randomUUID() }));
+      return cardId;
+    };
+    const fast = "2099-01-01T10:00:00.000Z";
+    const corrected = "2030-01-01T10:00:00.000Z";
+    const newer = "2030-01-01T10:01:00.000Z";
+    const tap = async (actor: Actor, cardId: string, maintenanceRevision: number, clientUpdatedAt: string) => {
+      const operationId = randomUUID();
+      const deferredUntil = new Date(Date.parse(clientUpdatedAt) + 7_200_000).toISOString();
+      const result = await transactionWithWorkspaceScope(actor, async (executor) => {
+        const lock = await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, actor.workspaceId);
+        return upsertReviewDeferralInExecutor(executor, lock, actor.replicaId, {
+          entityId: cardId, operationId, clientUpdatedAt,
+          payload: { cardId, maintenanceRevision, fsrsLastReviewedAt: null, deferredUntil },
+        });
+      });
+      assert.equal(result.status, "applied");
+      return { ...result, operationId };
+    };
+    const invalidate = async (actor: Actor, cardId: string) => {
+      for (const status of ["suspended", "active"] as const) {
+        await updateCard(actor.userId, actor.workspaceId, cardId, { status }, {
+          clientUpdatedAt: new Date().toISOString(), lastModifiedByReplicaId: actor.replicaId, lastOperationId: randomUUID(),
+        });
+      }
+    };
+    const seedCurrentRows = async (actor: Actor) => {
+      const held = await addCard(actor);
+      await tap(actor, held, 0, fast);
+      await invalidate(actor, held);
+      const current = await tap(actor, held, 1, corrected);
+      const cleared = await addCard(actor);
+      await tap(actor, cleared, 0, corrected);
+      const clearId = randomUUID();
+      await transactionWithWorkspaceScope(actor, async (executor) => {
+        const lock = await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, actor.workspaceId);
+        assert.equal(await clearReviewDeferralsInExecutor(executor, lock, [cleared], {
+          clientUpdatedAt: newer, lastModifiedByReplicaId: actor.replicaId, lastOperationId: clearId,
+        }), 1);
+      });
+      return { held, current, cleared, clearId };
+    };
+    const staleSelected = snapshot.cardId;
+    await tap(selected, staleSelected, 0, fast);
+    await invalidate(selected, staleSelected);
+    const selectedRows = await seedCurrentRows(selected);
+    const retainedRows = await seedCurrentRows(retained);
+    const prior = await tap(member, retainedRows.cleared, 0, corrected);
+
+    const staleGuest = await addCard(retained);
+    await tap(retained, staleGuest, 0, fast);
+    await invalidate(retained, staleGuest);
+    const currentMember = await tap(member, staleGuest, 1, corrected);
+    const staleMember = await addCard(retained);
+    const oldMember = await tap(member, staleMember, 0, fast);
+    await invalidate(member, staleMember);
+    const currentGuest = await tap(retained, staleMember, 1, corrected);
+    const virtualClear = await addCard(retained);
+    const former = await tap(member, virtualClear, 0, fast);
+    await invalidate(retained, virtualClear);
+    const fresh = await tap(retained, virtualClear, 1, corrected);
+
+    const guestAhead = await addCard(retained);
+    await tap(retained, guestAhead, 0, fast);
+    await invalidate(retained, guestAhead);
+    await tap(retained, guestAhead, 1, corrected);
+    const laterMember = await tap(member, guestAhead, 1, newer);
+    const memberAhead = await addCard(retained);
+    await tap(member, memberAhead, 0, fast);
+    await invalidate(member, memberAhead);
+    const earlierMember = await tap(member, memberAhead, 1, corrected);
+    const laterGuest = await tap(retained, memberAhead, 1, newer);
+
+    await completeGuestUpgrade(guest.guestToken, subject, { type: "existing", workspaceId: targetWorkspaceId }, UPGRADE_CAPABILITIES);
+    const read = async (id: string, cardId: string) => transactionWithWorkspaceScope(
+      { userId: targetUserId, workspaceId: id }, async (executor) => (await executor.query<{
+        deferral_id: string; last_operation_id: string; published: Date; authored: Date; cleared: boolean; change_id: string;
+      }>(`SELECT hold.deferral_id, hold.last_operation_id, hold.client_updated_at AS published,
+          change.client_updated_at AS authored, hold.deleted_at IS NOT NULL AS cleared, change.change_id
+        FROM content.review_deferrals AS hold JOIN sync.hot_changes AS change USING (workspace_id)
+        WHERE hold.workspace_id = $1 AND hold.card_id = $2 AND change.entity_type = 'review_deferral'
+          AND change.entity_id = hold.deferral_id::text AND change.operation_id = hold.last_operation_id
+          AND change.replica_id = hold.last_modified_by_replica_id ORDER BY change.change_id DESC LIMIT 1`,
+      [id, cardId])).rows[0],
+    );
+    const destination = {
+      userId: targetUserId, workspaceId: targetWorkspaceId,
+      replicaId: buildSystemWorkspaceReplicaId(targetWorkspaceId, "workspace_seed", "workspace-seed"),
+    };
+    assert.equal(await read(targetWorkspaceId, staleSelected), undefined);
+    await tap(destination, staleSelected, 0, corrected);
+    for (const [actor, rows, revision] of [[destination, selectedRows, 0], [member, retainedRows, 1]] as const) {
+      const transferred = await read(actor.workspaceId, rows.held);
+      assert.notEqual(transferred.deferral_id, rows.current.deferralId);
+      assert.equal(transferred.last_operation_id, rows.current.operationId);
+      assert.equal(transferred.authored.toISOString(), corrected);
+      assert.ok(transferred.published > new Date(fast));
+      await tap(actor, rows.held, revision, newer);
+      assert.ok((await read(actor.workspaceId, rows.held)).published > transferred.published);
+      const clear = await read(actor.workspaceId, rows.cleared);
+      assert.equal(clear.last_operation_id, rows.clearId);
+      assert.equal(clear.cleared, true);
+    }
+    assert.equal((await read(workspaceId, retainedRows.cleared)).deferral_id, prior.deferralId);
+
+    for (const [cardId, winner] of [[staleGuest, currentMember], [guestAhead, laterMember]] as const) {
+      const unchanged = await read(workspaceId, cardId);
+      assert.equal(unchanged.last_operation_id, winner.operationId);
+      assert.equal(Number(unchanged.change_id), winner.resultingHotChangeId);
+    }
+    for (const [cardId, previous, winner, authored] of [
+      [staleMember, oldMember, currentGuest, corrected], [virtualClear, former, fresh, corrected],
+      [memberAhead, earlierMember, laterGuest, newer],
+    ] as const) {
+      const moved = await read(workspaceId, cardId);
+      assert.equal(moved.deferral_id, previous.deferralId);
+      assert.equal(moved.last_operation_id, winner.operationId);
+      assert.equal(moved.authored.toISOString(), authored);
+      assert.equal(moved.cleared, false);
+      assert.ok(moved.published.getTime() > Date.parse(fast) + 1);
+      assert.ok(Number(moved.change_id) > winner.resultingHotChangeId);
+      await tap(member, cardId, 1, "2030-01-01T10:02:00.000Z");
+      assert.ok((await read(workspaceId, cardId)).published > moved.published);
+    }
+  });
+});
+
 test("guest linking respects the destination reset and carries the latest genuine addition", async (t) => {
   const cases = [
     { label: "only an addition before reset", reset: true, additions: [-1_000], expected: false },
@@ -1212,11 +1413,11 @@ test("conflicting instructions preserve both destinations and transfer additiona
     const priorCursor = await practice(targetUserId, targetReplicaId);
     const cleared = await ownerPool.query<{ deferral_id: string }>(
       `INSERT INTO content.review_deferrals (user_id, workspace_id, card_id, last_modified_by_replica_id,
-         last_operation_id, observed_maintenance_revision, client_updated_at, deleted_at, deferred_until)
-       VALUES ($1, $2, $3, $4, 'clear', 0, '2040-01-02', '2040-01-02', NULL),
-              ($5, $2, $3, $6, 'older', 0, '2040-01-01', NULL, '2040-01-03')
+         last_operation_id, observed_maintenance_revision, client_updated_at, deleted_at, deferred_until, observed_fsrs_last_reviewed_at)
+       VALUES ($1, $2, $3, $4, 'clear', 0, '2040-01-02', '2040-01-02', NULL, $7),
+              ($5, $2, $3, $6, 'older', 0, '2040-01-01', NULL, '2040-01-03', $7)
        RETURNING deferral_id`,
-      [targetUserId, additionalId, card.cardId, targetReplicaId, guest.userId, replicaId],
+      [targetUserId, additionalId, card.cardId, targetReplicaId, guest.userId, replicaId, reviewDay + "T14:00:00.000Z"],
     );
     await saveWorkspaceChatInstructionsForUser(guest.userId, guest.workspaceId, "Answer in Spanish.");
     await saveWorkspaceChatInstructionsForUser(guest.userId, additionalId, "Answer in French.");
@@ -1288,7 +1489,8 @@ test("conflicting instructions preserve both destinations and transfer additiona
         "SELECT deferral_id, deferred_until, last_operation_id FROM content.review_deferrals", [],
       )).rows, [{ deferral_id: cleared.rows[0].deferral_id, deferred_until: null, last_operation_id: "clear" }]);
       assert.equal((await executor.query(
-        "SELECT 1 FROM sync.hot_changes WHERE workspace_id=$1 AND entity_type='review_deferral'", [additionalId],
+        "SELECT 1 FROM sync.hot_changes WHERE workspace_id=$1 AND entity_type='review_deferral' AND entity_id NOT LIKE 'card:%'",
+        [additionalId],
       )).rowCount, 0);
       const cards = await executor.query("SELECT card_id FROM content.cards WHERE card_id = $1", [card.cardId]);
       const reviews = await executor.query(

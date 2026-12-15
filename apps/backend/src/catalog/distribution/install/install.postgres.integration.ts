@@ -2,11 +2,15 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
 import pg from "pg";
+import { getCard, upsertCardSnapshotInExecutor } from "../../../cards";
+import { transactionWithWorkspaceScope } from "../../../database";
 import { unsafeTransaction } from "../../../database/unsafe";
 import { authenticateGuestSession } from "../../../guestAuth";
 import { createBrowserGuestSessionInExecutor } from "../../../guestAuth/session";
 import { HttpError } from "../../../shared/errors";
 import { ensureWorkspaceReplica } from "../../../sync/identity/replica";
+import { lockWorkspaceSyncMetadataForHotChangesInExecutor } from "../../../sync/replication/changes";
+import { upsertReviewDeferralInExecutor } from "../../../sync/reviewDeferrals";
 import type {
   CatalogPackageInstallActor,
   CatalogPackageInstallConfirmInput,
@@ -470,6 +474,17 @@ test("catalog install atomically replays one request and rejects key or operatio
     }
     const previousVersion = await loadCatalogPackageInstallContext(userId, workspaceId, brokenVersionId);
     assert.equal(previousVersion.workspaces.find((row) => row.workspaceId === workspaceId)?.previousInstall?.packageVersionId, packageVersionId);
+    const originalDemo = await getCard(userId, demo.workspaceId, demo.cardId);
+    const demoScope = { userId, workspaceId: demo.workspaceId };
+    const deferDemo = () => transactionWithWorkspaceScope(demoScope, async (executor) => {
+      const lock = await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, demo.workspaceId);
+      return upsertReviewDeferralInExecutor(executor, lock, demo.replicaId, {
+        entityId: demo.cardId, operationId: randomUUID(), clientUpdatedAt: "2099-01-01T10:00:00Z",
+        payload: { cardId: demo.cardId, maintenanceRevision: 0, fsrsLastReviewedAt: null, deferredUntil: "2099-01-01T12:00:00Z" },
+      });
+    });
+    const held = await deferDemo();
+    assert.equal(held.status, "applied");
     await assert.rejects(
       installCatalogPackageVersion(userId, demo.workspaceId, brokenVersionId, immediateInput(demo.replicaId), installActor),
       (error: unknown) => error instanceof HttpError && error.code === "CATALOG_PACKAGE_INSTALL_MEDIA_ASSET_NOT_FOUND",
@@ -477,11 +492,12 @@ test("catalog install atomically replays one request and rejects key or operatio
     const failedEffects = await ownerPool.query(
       [
         "SELECT (SELECT COUNT(*) FROM content.cards WHERE workspace_id = $1 AND deleted_at IS NULL) AS cards,",
+        "(SELECT COUNT(*) FROM content.review_deferrals WHERE workspace_id = $1 AND deleted_at IS NULL) AS holds,",
         "(SELECT COUNT(*) FROM content.media_assets WHERE workspace_id = $1) AS media,",
         "(SELECT COUNT(*) FROM sync.catalog_package_install_idempotency WHERE workspace_id = $1) AS installs",
       ].join(" "), [demo.workspaceId],
     );
-    assert.deepEqual(failedEffects.rows, [{ cards: "1", media: "0", installs: "0" }]);
+    assert.deepEqual(failedEffects.rows, [{ cards: "1", holds: "1", media: "0", installs: "0" }]);
     const demoInput = immediateInput(demo.replicaId);
     const demoResult = await installCatalogPackageVersion(userId, demo.workspaceId, packageVersionId, demoInput, installActor);
     assert.deepEqual(demoResult.onboarding, { removedDemoCardId: demo.cardId });
@@ -493,6 +509,7 @@ test("catalog install atomically replays one request and rejects key or operatio
     const disposal = await ownerPool.query(
       [
         "SELECT deleted_at = cards.client_updated_at AS deleted,",
+        "maintenance_revision = 1 AND review_deferral_invalidated_revision = 1 AS invalidated,",
         "cards.client_updated_at > $4::timestamptz AND cards.client_updated_at >= $5::timestamptz AS outranks_demo,",
         "cards.client_updated_at = $6::timestamptz AS canonical_timestamp,",
         "EXISTS (SELECT 1 FROM sync.hot_changes WHERE workspace_id = $1 AND entity_id = $2::text AND operation_id = $3",
@@ -505,10 +522,27 @@ test("catalog install atomically replays one request and rejects key or operatio
       ],
     );
     assert.deepEqual(disposal.rows, [{
-      deleted: true, outranks_demo: true, canonical_timestamp: true, published: true, reviews: "1",
+      deleted: true, invalidated: true, outranks_demo: true, canonical_timestamp: true, published: true, reviews: "1",
     }]);
+    assert.equal((await ownerPool.query(
+      `SELECT 1 FROM content.review_deferrals AS hold JOIN sync.hot_changes AS change USING (workspace_id)
+       WHERE hold.deferral_id = $1 AND hold.deleted_at IS NOT NULL AND hold.deferred_until IS NULL
+         AND change.entity_type = 'review_deferral' AND change.entity_id = hold.deferral_id::text
+         AND change.operation_id = $2 AND change.replica_id = $3`,
+      [held.deferralId, demoInput.operationIdPrefix + ":onboarding-demo", demo.replicaId],
+    )).rowCount, 1);
+    assert.deepEqual((await ownerPool.query(
+      "SELECT event_name FROM analytics.product_events WHERE workspace_id = $1 ORDER BY event_name", [demo.workspaceId],
+    )).rows, [{ event_name: "card_addition_committed" }, { event_name: "catalog_deck_installed" }]);
     const retained = await ownerPool.query("SELECT tags FROM content.cards WHERE workspace_id = $1 AND deleted_at IS NULL", [demo.workspaceId]);
     assert.deepEqual(retained.rows, [{ tags: ["keep", "temporary"] }]);
+    const restored = await transactionWithWorkspaceScope(demoScope, (executor) =>
+      upsertCardSnapshotInExecutor(executor, demo.workspaceId, originalDemo, {
+        clientUpdatedAt: "2026-08-03T10:00:01.000Z", lastModifiedByReplicaId: demo.replicaId, lastOperationId: randomUUID(),
+      }));
+    assert.equal(restored.applied, true);
+    assert.equal(restored.card.deletedAt, null);
+    assert.equal((await deferDemo()).status, "rejected");
     await ownerPool.query("UPDATE content.cards SET deleted_at = now() WHERE workspace_id = $1", [workspaceId]);
     assert.equal((await loadCatalogPackageInstallContext(userId, workspaceId, packageVersionId)).workspaces.find(
       (row) => row.workspaceId === workspaceId,

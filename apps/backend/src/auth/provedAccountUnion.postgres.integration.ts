@@ -3,12 +3,16 @@ import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
+import { applyCardStatusInExecutor } from "../cards/mutations";
 import {
   applyUserDatabaseScopeInExecutor, applyWorkspaceDatabaseScopeInExecutor, queryWithWorkspaceScope,
   transactionWithWorkspaceScope, type DatabaseExecutor,
 } from "../database";
 import { lockWorkspaceAccessLifecycleInExecutor } from "../workspaces/accessLocks";
+import { parseSyncPullInput } from "../sync/contracts/input";
 import { lockWorkspaceSyncMetadataForHotChangesInExecutor } from "../sync/replication/changes";
+import { processSyncPull } from "../sync/replication/hotPull";
+import { upsertReviewDeferralInExecutor } from "../sync/reviewDeferrals";
 import { ensureSystemWorkspaceReplica } from "../sync/identity/replica";
 import { resolveAiUsageOwnerInExecutor } from "../aiUsage/identity";
 import { authenticateGuestSession } from "../guestAuth/session";
@@ -663,6 +667,7 @@ test("later permanent deletion erases retired shells and all person histories wh
   const upgrade = randomUUID();
   const eventIds = Array.from({ length: 5 }, () => randomUUID());
   const anonymousInstallation = randomUUID();
+  const friendInstallation = randomUUID();
   let anonymized: string | null = null;
   try {
     await Promise.all([owner.connect(), runtime.connect()]);
@@ -696,7 +701,23 @@ test("later permanent deletion erases retired shells and all person histories wh
     const friendReplica = await ensureSystemWorkspaceReplica({
       userId: fixture.friend, workspaceId, actorKind: "ai_chat", actorKey: randomUUID(), platform: "system", appVersion: null, signal: null,
     });
-    const friendHold = await defer(fixture, fixture.friend, friendReplica, false);
+    const { friend, card } = fixture;
+    const friendHold = await transactionWithWorkspaceScope({ userId: friend, workspaceId }, async (writer) => {
+      const lock = await lockWorkspaceSyncMetadataForHotChangesInExecutor(writer, workspaceId);
+      return upsertReviewDeferralInExecutor(writer, lock, friendReplica, {
+        entityId: card, operationId: randomUUID(), clientUpdatedAt: "2099-01-01T10:00:00Z",
+        payload: { cardId: card, maintenanceRevision: 0, fsrsLastReviewedAt: null, deferredUntil: "2099-01-01T12:00:00Z" },
+      });
+    });
+    assert.equal(friendHold.status, "applied");
+    const pullFriend = (afterHotChangeId: number) => processSyncPull(workspaceId, friend, parseSyncPullInput({
+      installationId: friendInstallation, platform: "ios", isAutomation: true, includeReviewDeferrals: true,
+      afterHotChangeId, limit: 20,
+    }));
+    const hydrated = await pullFriend(0);
+    const initialHold = hydrated.changes.find((change) => change.entityType === "review_deferral");
+    assert.equal(initialHold?.entityId, friendHold.deferralId);
+    assert.ok(initialHold.payload.deferredUntil);
     const friendAttempt = await practice(fixture, fixture.friend, friendReplica);
     await owner.query(`INSERT INTO sync.applied_operations_current
       (workspace_id, replica_id, operation_id, operation_type, entity_type, entity_id, client_updated_at)
@@ -730,11 +751,11 @@ test("later permanent deletion erases retired shells and all person histories wh
     await runtime.query("SELECT auth.lock_account_lifecycle($1)", [fixture.target]);
     await applyUserDatabaseScopeInExecutor(executor(runtime), { userId: fixture.target });
     await runtime.query("INSERT INTO auth.deleted_accounts(user_id_sha256) VALUES ($1)", [hash(fixture.target)]);
-    const { target, replica, card } = fixture;
+    const { target, replica } = fixture;
     const deletionPid = (await runtime.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0].pid;
     const { pending } = await transactionWithWorkspaceScope({ userId: target, workspaceId }, async (writer) => {
       await lockWorkspaceAccessLifecycleInExecutor(writer, target, workspaceId);
-      await lockWorkspaceSyncMetadataForHotChangesInExecutor(writer, workspaceId);
+      const lock = await lockWorkspaceSyncMetadataForHotChangesInExecutor(writer, workspaceId);
       const pending = Promise.allSettled([deleteRealAccountDataInExecutor(executor(runtime), target)]);
       let blocked = false;
       for (let attempt = 0; attempt < 100; attempt += 1) {
@@ -759,6 +780,12 @@ test("later permanent deletion erases retired shells and all person histories wh
       SELECT workspace_id, last_modified_by_replica_id, last_operation_id, 'upsert', 'review_deferral', card_id::text,
         client_updated_at, change_id FROM cleared CROSS JOIN change`, [workspaceId, card, replica, randomUUID()]);
       assert.equal(cleared.rowCount, 1);
+      for (const [status, clientUpdatedAt] of [["suspended", "2098-01-01T11:00Z"], ["active", "2098-01-01T11:01Z"]] as const) {
+        const change = await applyCardStatusInExecutor(writer, lock, card, status, {
+          clientUpdatedAt, lastModifiedByReplicaId: replica, lastOperationId: randomUUID(),
+        });
+        assert.equal(change.applied, true);
+      }
       return { pending };
     });
     const [deletion] = await pending;
@@ -767,9 +794,19 @@ test("later permanent deletion erases retired shells and all person histories wh
     assert.deepEqual((await owner.query("SELECT attempt_id FROM content.practice_answers WHERE workspace_id=$1", [workspaceId])).rows,
       [{ attempt_id: friendAttempt.attempt_id }]);
     assert.deepEqual((await owner.query("SELECT deferral_id FROM content.review_deferrals WHERE workspace_id=$1", [workspaceId])).rows,
-      [{ deferral_id: friendHold.entity_id }]);
-    assert.deepEqual((await owner.query("SELECT entity_id FROM sync.hot_changes WHERE workspace_id=$1 AND entity_type='review_deferral'",
-      [workspaceId])).rows, [{ entity_id: friendHold.entity_id }]);
+      [{ deferral_id: friendHold.deferralId }]);
+    assert.deepEqual((await owner.query(
+      "SELECT entity_id FROM sync.hot_changes WHERE workspace_id=$1 AND entity_type='review_deferral' ORDER BY change_id",
+      [workspaceId])).rows, [{ entity_id: friendHold.deferralId }, { entity_id: "card:" + card }]);
+    const delta = await pullFriend(hydrated.nextHotChangeId);
+    const clears = delta.changes.filter((change) => change.entityType === "review_deferral");
+    assert.equal(clears.length, 1);
+    assert.equal(clears[0].entityId, friendHold.deferralId);
+    assert.ok(clears[0].payload.deletedAt);
+    assert.equal(clears[0].payload.deferredUntil, null);
+    assert.ok(clears[0].payload.clientUpdatedAt > initialHold.payload.clientUpdatedAt);
+    assert.equal(delta.changes.find((change) => change.entityType === "card")?.payload.status, "active");
+    assert.deepEqual((await pullFriend(delta.nextHotChangeId)).changes, []);
     assert.deepEqual((await owner.query("SELECT replica_id FROM sync.applied_operations_current WHERE workspace_id=$1",
       [workspaceId])).rows, [{ replica_id: friendReplica }]);
     assert.equal((await owner.query("SELECT 1 FROM progress.user_active_review_days WHERE reviewed_by_user_id=ANY($1::text[])",
@@ -804,6 +841,7 @@ test("later permanent deletion erases retired shells and all person histories wh
     await owner.query("DELETE FROM analytics.installation_profiles WHERE anonymous_id=$1", [anonymousInstallation]);
     await owner.query("DELETE FROM auth.guest_upgrade_history WHERE upgrade_id=$1", [upgrade]);
     if (fixture !== undefined) await remove(owner, fixture);
+    await owner.query("DELETE FROM sync.installations WHERE installation_id=$1", [friendInstallation]);
     await Promise.all([owner.end(), runtime.end()]);
   }
 });

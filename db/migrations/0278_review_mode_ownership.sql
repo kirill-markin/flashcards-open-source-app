@@ -396,16 +396,49 @@ BEGIN
     DELETE FROM sync.hot_changes AS change USING moved
     WHERE change.workspace_id = moved.workspace_id AND change.entity_type = 'review_deferral'
       AND change.entity_id = moved.deferral_id::TEXT
+  ), candidates AS (
+    -- Both owners' holds and clears compete only on the current scheduling basis.
+    SELECT hold.*, COALESCE(latest.client_updated_at, hold.client_updated_at) AS authored_at,
+      (date_trunc('milliseconds', hold.observed_fsrs_last_reviewed_at)
+         IS NOT DISTINCT FROM date_trunc('milliseconds', card.fsrs_last_reviewed_at)
+       AND hold.observed_maintenance_revision BETWEEN card.review_deferral_invalidated_revision AND card.maintenance_revision
+       AND (card.maintenance_reset_at IS NULL OR (card.maintenance_reset_at < hold.client_updated_at
+         AND (card.review_deferral_invalidated_revision > 0 OR card.maintenance_reset_at < hold.updated_at)))) AS matches_basis
+    FROM (
+      SELECT * FROM moved
+      UNION ALL
+      SELECT target.* FROM moved JOIN content.review_deferrals AS target USING (workspace_id, card_id)
+      WHERE target.user_id = receipt.target_user_id
+    ) AS hold
+    JOIN content.cards AS card USING (workspace_id, card_id)
+    LEFT JOIN LATERAL (
+      SELECT client_updated_at FROM sync.hot_changes
+      WHERE workspace_id = hold.workspace_id AND entity_type = 'review_deferral' AND entity_id = hold.deferral_id::TEXT
+      ORDER BY change_id DESC LIMIT 1
+    ) AS latest ON true
+    WHERE card.status = 'active' AND card.deleted_at IS NULL
   ), winners AS (
-    INSERT INTO content.review_deferrals AS destination (
+    -- A stale live destination already projects a tombstone one millisecond past its stored version.
+    SELECT source.*, GREATEST(source.client_updated_at, date_trunc('milliseconds', target.client_updated_at)
+      + CASE WHEN NOT target.matches_basis AND target.deleted_at IS NULL THEN interval '2 milliseconds'
+             ELSE interval '1 millisecond' END) AS published_at
+    FROM candidates AS source LEFT JOIN candidates AS target
+      ON target.workspace_id = source.workspace_id AND target.card_id = source.card_id
+        AND target.user_id = receipt.target_user_id
+    WHERE source.user_id = receipt.source_guest_user_id AND source.matches_basis
+      AND (target.deferral_id IS NULL OR NOT target.matches_basis OR
+        (source.authored_at, source.last_modified_by_replica_id, source.last_operation_id COLLATE "C")
+          > (target.authored_at, target.last_modified_by_replica_id, target.last_operation_id COLLATE "C"))
+  ), restored AS (
+    INSERT INTO content.review_deferrals (
       user_id, workspace_id, card_id, deferred_until, observed_fsrs_last_reviewed_at,
       observed_maintenance_revision, client_updated_at, last_modified_by_replica_id, last_operation_id,
       updated_at, deleted_at
     )
     SELECT receipt.target_user_id, workspace_id, card_id, deferred_until, observed_fsrs_last_reviewed_at,
-      observed_maintenance_revision, client_updated_at, last_modified_by_replica_id, last_operation_id,
+      observed_maintenance_revision, published_at, last_modified_by_replica_id, last_operation_id,
       updated_at, deleted_at
-    FROM moved
+    FROM winners
     ON CONFLICT (user_id, workspace_id, card_id) DO UPDATE SET
       deferred_until = EXCLUDED.deferred_until,
       observed_fsrs_last_reviewed_at = EXCLUDED.observed_fsrs_last_reviewed_at,
@@ -415,15 +448,13 @@ BEGIN
       last_operation_id = EXCLUDED.last_operation_id,
       updated_at = EXCLUDED.updated_at,
       deleted_at = EXCLUDED.deleted_at
-    WHERE (EXCLUDED.client_updated_at, EXCLUDED.last_modified_by_replica_id, EXCLUDED.last_operation_id COLLATE "C")
-        > (destination.client_updated_at, destination.last_modified_by_replica_id, destination.last_operation_id COLLATE "C")
-    RETURNING workspace_id, deferral_id, last_modified_by_replica_id, last_operation_id, client_updated_at
+    RETURNING workspace_id, card_id, deferral_id
   )
   INSERT INTO sync.hot_changes (
     workspace_id, entity_type, entity_id, action, replica_id, operation_id, client_updated_at
   )
-  SELECT workspace_id, 'review_deferral', deferral_id::TEXT, 'upsert', last_modified_by_replica_id,
-    last_operation_id, client_updated_at FROM winners;
+  SELECT workspace_id, 'review_deferral', restored.deferral_id::TEXT, 'upsert', last_modified_by_replica_id,
+    last_operation_id, authored_at FROM restored JOIN winners USING (workspace_id, card_id);
 
   -- The selected workspace is recreated, while the other owned workspaces keep their replicas.
   WITH transferred_answers AS (
@@ -502,6 +533,7 @@ BEGIN
   erased_ids := array_append(auth.account_retirement_aliases(), current_id);
   DELETE FROM sync.hot_changes AS change USING sync.workspace_replicas AS replica
     WHERE change.entity_type = 'review_deferral' AND change.workspace_id = replica.workspace_id
+      AND change.entity_id NOT LIKE 'card:%'
       AND change.replica_id = replica.replica_id AND replica.user_id = ANY(erased_ids);
   DELETE FROM sync.applied_operations_current AS operation USING sync.workspace_replicas AS replica
     WHERE operation.entity_type IN ('review_deferral', 'practice_answer')

@@ -4,7 +4,7 @@ import {
   readActiveChatRunClaimWithoutRowLocksWithExecutor,
   type ChatRunClaimFenceParams,
 } from "../chat/runs/claimFence";
-import type { DatabaseExecutor } from "../database";
+import type { DatabaseExecutor, SqlValue } from "../database";
 import { setCardAdditionChatPlatformInExecutor } from "../productAnalytics/serverFacts/cardAdditions";
 import {
   collectContentAuthoringUpdate,
@@ -26,10 +26,12 @@ import {
   lockWorkspaceSyncMetadataForHotChangesInExecutor,
   type HotChangeWriteLock,
 } from "../sync/replication/changes";
+import { reviewDeferralInvalidationCtes } from "../sync/reviewDeferrals";
 import {
   completeServerCardAdditionOnboardingInExecutor,
 } from "./additionOnboarding";
 import {
+  advanceReviewDeferralRevisionSql,
   nextAuthoritativeCardSnapshotVersion,
   nextCardCorrectionTimestamp,
   nextCardWriteTimestamp,
@@ -157,6 +159,28 @@ function validateUniqueCardIds(cardIds: ReadonlyArray<string>): void {
   }
 }
 
+// Status-only writes and post-reset grades preserve the snapshot author's
+// version. A private tombstone must instead be signed by the current actor.
+export async function writeCardUpdateInExecutor<Row extends CardRow>(
+  executor: DatabaseExecutor,
+  updateReturningCard: string,
+  params: ReadonlyArray<SqlValue>,
+  invalidatingActor: Pick<CardMutationMetadata, "lastModifiedByReplicaId" | "lastOperationId"> | null,
+): Promise<Row | undefined> {
+  if (invalidatingActor === null) {
+    return (await executor.query<Row>(updateReturningCard, params)).rows[0];
+  }
+  const result = await executor.query<Row>(
+    `WITH invalidated_cards AS (
+       ${updateReturningCard}, workspace_id, $${params.length + 1}::uuid AS replica_id,
+         $${params.length + 2}::text AS operation_id
+     ), ${reviewDeferralInvalidationCtes}
+     SELECT * FROM invalidated_cards`,
+    [...params, invalidatingActor.lastModifiedByReplicaId, invalidatingActor.lastOperationId],
+  );
+  return result.rows[0];
+}
+
 async function writeCardStatusInExecutor(
   executor: DatabaseExecutor,
   hotChangeWriteLock: HotChangeWriteLock,
@@ -169,10 +193,13 @@ async function writeCardStatusInExecutor(
   const clientUpdatedAt = nextCardCorrectionTimestamp(card.clientUpdatedAt, metadata.clientUpdatedAt);
   const { onboardingDemo } = mergeCardMetadata(card, card.metadata, { ...card, status });
   const markDemoEdited = onboardingDemo?.wasEdited === true && card.metadata.onboardingDemo?.wasEdited !== true;
-  const result = await executor.query<CardRow>(
+  const suspending = card.status !== status && status === "suspended";
+  const updatedRow = await writeCardUpdateInExecutor<CardRow>(
+    executor,
     [
       "UPDATE content.cards",
       "SET status = $1, metadata = CASE WHEN $2 THEN jsonb_set(metadata, '{onboardingDemo,wasEdited}', 'true') ELSE metadata END,",
+      suspending ? advanceReviewDeferralRevisionSql : "",
       "client_updated_at = $3, updated_at = now(), status_lww = $4::jsonb,",
       "maintenance_snapshot_lww_at = $5, maintenance_snapshot_published_at = $3",
       "WHERE workspace_id = $6 AND card_id = $7 AND deleted_at IS NULL",
@@ -187,8 +214,8 @@ async function writeCardStatusInExecutor(
       workspaceId,
       card.cardId,
     ],
+    suspending ? metadata : null,
   );
-  const updatedRow = result.rows[0];
   if (updatedRow === undefined) {
     throw new Error(`Status update did not return the locked card ${card.cardId}`);
   }
@@ -441,7 +468,9 @@ export async function updateCardInExecutor(
 
   const workspaceIdParam = `$${offset + 4}`;
   const cardIdParam = `$${offset + 5}`;
-  const result = await executor.query<UpdatedCardRow>(
+  const suspending = requestedStatus === "suspended" && existingCard.status !== requestedStatus;
+  const row = await writeCardUpdateInExecutor<UpdatedCardRow>(
+    executor,
     [
       "WITH previous AS (",
       "SELECT card_id AS previous_card_id, front_text AS previous_front_text,",
@@ -451,6 +480,7 @@ export async function updateCardInExecutor(
       ")",
       "UPDATE content.cards",
       `SET ${updateParts.assignments.join(", ")}, status_lww = COALESCE($${offset + 7}::jsonb, status_lww),`,
+      suspending ? advanceReviewDeferralRevisionSql : "",
       `client_updated_at = $${offset + 1}, maintenance_snapshot_lww_at = $${offset + 6},`,
       `maintenance_snapshot_published_at = CASE WHEN $${offset + 6}::timestamptz IS NULL THEN NULL ELSE $${offset + 1}::timestamptz END,`,
       `last_modified_by_replica_id = $${offset + 2}, last_operation_id = $${offset + 3}, updated_at = now()`,
@@ -462,9 +492,9 @@ export async function updateCardInExecutor(
       "previous.previous_front_text, previous.previous_back_text, previous.previous_tags, previous.previous_card_type",
     ].join(" "),
     params,
+    suspending ? statusMetadata : null,
   );
 
-  const row = result.rows[0];
   if (row === undefined) {
     throw new HttpError(404, "Card not found");
   }
@@ -555,10 +585,12 @@ async function tombstoneCardInExecutor(
   const { clientUpdatedAt, snapshotLwwAt } = nextAuthoritativeCardSnapshotVersion(
     existingRow, normalizedMetadata.clientUpdatedAt,
   );
-  const result = await executor.query<CardRow>(
+  const row = await writeCardUpdateInExecutor<CardRow>(
+    executor,
     [
       "UPDATE content.cards",
       "SET deleted_at = $1, client_updated_at = $2, maintenance_snapshot_lww_at = $7,",
+      advanceReviewDeferralRevisionSql,
       "maintenance_snapshot_published_at = CASE WHEN $7::timestamptz IS NULL THEN NULL ELSE $2::timestamptz END,",
       "last_modified_by_replica_id = $3, last_operation_id = $4, updated_at = now()",
       "WHERE workspace_id = $5 AND card_id = $6 AND deleted_at IS NULL",
@@ -573,9 +605,9 @@ async function tombstoneCardInExecutor(
       cardId,
       snapshotLwwAt,
     ],
+    normalizedMetadata,
   );
 
-  const row = result.rows[0];
   if (row === undefined) {
     throw new HttpError(404, "Card not found");
   }
