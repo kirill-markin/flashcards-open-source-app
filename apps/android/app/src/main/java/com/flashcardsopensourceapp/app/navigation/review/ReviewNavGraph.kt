@@ -8,7 +8,6 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -18,15 +17,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.navigation
 import com.flashcardsopensourceapp.app.di.AppGraph
 import com.flashcardsopensourceapp.app.navigation.LibraryNavigationTarget
@@ -37,24 +36,40 @@ import com.flashcardsopensourceapp.app.navigation.ReviewWidgetTapHandoffRequest
 import com.flashcardsopensourceapp.app.navigation.navigateToAiChat
 import com.flashcardsopensourceapp.app.navigation.navigateToTopLevelDestination
 import com.flashcardsopensourceapp.app.navigation.rememberRouteBackStackEntry
+import com.flashcardsopensourceapp.app.navigation.settings.SettingsLaterDestination
+import com.flashcardsopensourceapp.app.navigation.settings.SettingsPracticeDestination
 import com.flashcardsopensourceapp.app.notifications.canShowNotificationPermissionDialog
 import com.flashcardsopensourceapp.app.notifications.hasNotificationPermission
 import com.flashcardsopensourceapp.app.widget.WidgetTapDestination
+import com.flashcardsopensourceapp.core.observability.analytics.Analytics
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsCardCreateEntryPoint
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPermission
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsPermissionOutcome
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewMode
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.data.local.ai.diagnostics.AiChatDiagnosticsLogger
 import com.flashcardsopensourceapp.data.local.notifications.ReviewNotificationsReconcileTrigger
 import com.flashcardsopensourceapp.data.local.notifications.StrictRemindersReconcileTrigger
 import com.flashcardsopensourceapp.feature.review.LocalReviewRecentTagBadges
 import com.flashcardsopensourceapp.feature.review.NotificationPermissionPromptContinueAction
-import com.flashcardsopensourceapp.feature.review.ReviewPreviewRoute
+import com.flashcardsopensourceapp.feature.review.ReviewQueueRoute
+import com.flashcardsopensourceapp.feature.review.ReviewScreenState
 import com.flashcardsopensourceapp.feature.review.ReviewRoute
 import com.flashcardsopensourceapp.feature.review.createReviewViewModelFactory
 import com.flashcardsopensourceapp.feature.review.reaction.ReviewReactionLottieConfigurationStore
 import kotlinx.coroutines.flow.StateFlow
+
+private const val previewModeKey = "reviewPreviewMode"
+
+private class ReviewQueueVisit(
+    private val analytics: Analytics,
+    private val mode: AnalyticsReviewMode
+) : ViewModel() {
+    override fun onCleared() {
+        analytics.track(AnalyticsEvent.ReviewQueueClosed(mode))
+    }
+}
 
 internal fun NavGraphBuilder.registerReviewNavGraph(
     appGraph: AppGraph,
@@ -164,11 +179,15 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
                         canPresentReviewPrompt(appGraph = appGraph)
                 }
             }
-            val observedUiState by reviewViewModel.uiState.collectAsStateWithLifecycle()
+            val presentation by reviewViewModel.presentationState.collectAsStateWithLifecycle()
+            val observedUiState = presentation.uiState
             val reviewWidgetTapRequest by reviewWidgetTapState.collectAsState()
-            val widgetCardTap = reviewWidgetTapRequest?.takeIf { tap ->
-                tap.request.destination == WidgetTapDestination.REVIEW &&
-                    tap.request.workspaceId != null && tap.request.cardId != null
+            val currentEntry by navController.currentBackStackEntryAsState()
+            val reviewWidgetTap = reviewWidgetTapRequest?.takeIf {
+                it.request.destination == WidgetTapDestination.REVIEW && currentEntry == backStackEntry
+            }
+            val widgetCardTap = reviewWidgetTap?.takeIf { tap ->
+                tap.request.workspaceId != null && tap.request.cardId != null
             }
             val widgetPresentation = observedUiState.widgetPresentation?.takeIf { presentation ->
                 presentation.requestId == widgetCardTap?.requestId &&
@@ -216,14 +235,19 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
                 }
             }
 
-            LaunchedEffect(widgetCardTap?.requestId) {
-                val tap = widgetCardTap ?: return@LaunchedEffect
+            suspend fun handleWidgetTap(requestId: Long) {
+                if (!isCurrentWidgetTap(requestId)) return
+                if (widgetCardTap == null) {
+                    reviewViewModel.showReviewQuestionForHandoff()
+                    consumeReviewWidgetTap(requestId)
+                    return
+                }
                 reviewViewModel.startSessionOnCardForHandoff(
-                    requestId = tap.requestId,
-                    workspaceId = requireNotNull(tap.request.workspaceId),
-                    cardId = requireNotNull(tap.request.cardId),
-                    revealAnswer = tap.request.revealAnswer,
-                    isCurrentHandoff = { isCurrentWidgetTap(requestId = tap.requestId) }
+                    requestId = requestId,
+                    workspaceId = requireNotNull(widgetCardTap.request.workspaceId),
+                    cardId = requireNotNull(widgetCardTap.request.cardId),
+                    revealAnswer = widgetCardTap.request.revealAnswer,
+                    isCurrentHandoff = { isCurrentWidgetTap(requestId) }
                 )
             }
 
@@ -240,7 +264,7 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
                     return@LaunchedEffect
                 }
                 if (revealedCardId != null) {
-                    val drawnUiState = reviewViewModel.uiState.value
+                    val drawnUiState = reviewViewModel.presentationState.value.uiState
                     if (drawnUiState.isAnswerVisible &&
                         drawnUiState.preparedCurrentCard?.card?.cardId == revealedCardId
                     ) {
@@ -257,26 +281,16 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
                 }
             }
 
-            val isPositioningWidgetAnswer = widgetRevealRequestId == widgetPresentation?.requestId &&
-                widgetPresentation?.needsAnswerPosition == true && widgetPresentation.cardId != null
-            val isEmpty = uiState.emptyState != null
-            LaunchedEffect(uiState.isLoading, isPositioningWidgetAnswer, uiState.preparedCurrentCard?.card?.cardId, isEmpty) {
-                if (uiState.isLoading || isPositioningWidgetAnswer) {
-                    return@LaunchedEffect
-                }
-                val shownCard = uiState.preparedCurrentCard
-                if (shownCard != null) {
-                    // The next frame callback runs after the frame that first draws this card.
-                    withFrameNanos { }
-                    reviewViewModel.onReviewCardDrawn(shownCard = shownCard)
-                } else if (isEmpty) {
-                    reviewViewModel.onReviewEmptyStateDrawn()
-                }
+            val screen = remember(presentation, uiState) {
+                val state = ReviewScreenState(presentation)
+                if (uiState === observedUiState) state else state.copy(uiState = uiState, presentationId = null)
             }
-
             CompositionLocalProvider(LocalReviewRecentTagBadges provides appGraph.recentTagBadges) {
                 ReviewRoute(
-                    uiState = uiState,
+                    screen = screen,
+                    analytics = appGraph.analytics,
+                    widgetRequestId = reviewWidgetTap?.requestId,
+                    onWidgetRequest = ::handleWidgetTap,
                     widgetRevealRequestId = widgetRevealRequestId,
                     isCurrentWidgetRevealRequest = ::isCurrentWidgetTap,
                     onWidgetAnswerPositioned = { requestId ->
@@ -293,9 +307,21 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
                         appGraph.premiumPresenter.reason == null && !guestReviewPrompt.isVisible && !feedbackPrompt.isVisible && technicalError == null,
                     observability = appGraph.observability,
                     onSelectFilter = reviewViewModel::selectFilterForWorkspaceIfUnchanged,
-                    onOpenPreview = {
-                        reviewViewModel.preparePreview()
-                        navController.navigate(route = ReviewPreviewDestination.route)
+                    onPrewarmMode = reviewViewModel::prewarmReviewMode,
+                    onCommitMode = reviewViewModel::commitReviewMode,
+                    onOpenPreview = { mode ->
+                        if (navController.currentBackStackEntry == backStackEntry) {
+                            if (mode == AnalyticsReviewMode.REVIEW) reviewViewModel.preparePreview()
+                            navController.navigate(route = ReviewPreviewDestination.route)
+                            navController.getBackStackEntry(ReviewPreviewDestination.route).savedStateHandle[previewModeKey] = mode
+                            appGraph.analytics.track(AnalyticsEvent.ReviewQueueOpened(mode))
+                        }
+                    },
+                    onOpenLaterSettings = {
+                        navController.navigate(route = SettingsLaterDestination.route) { launchSingleTop = true }
+                    },
+                    onOpenPracticeSettings = {
+                        navController.navigate(route = SettingsPracticeDestination.route) { launchSingleTop = true }
                     },
                     onOpenCurrentCard = { cardId ->
                         appGraph.appHandoffCoordinator.requestCardEditor(cardId = cardId)
@@ -354,12 +380,14 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
                     },
                     onLoadManagedMediaFile = reviewViewModel::loadManagedMediaFile,
                     onLoadManagedMediaDownloadUrl = reviewViewModel::loadManagedMediaDownloadUrl,
-                    onConsumeRelocationTarget = reviewViewModel::consumeReviewRelocationTarget,
+                    onConsumeRelocationTarget = reviewViewModel::consumePresentationRelocationTarget,
+                    onPresentationDrawn = { id ->
+                        if (id == null) reviewViewModel.onReviewEmptyStateDrawn()
+                        else reviewViewModel.onReviewCardDrawn(presentationId = id)
+                    },
                     onRevealAnswer = reviewViewModel::revealAnswer,
-                    onRateAgain = { reactionPlayed -> reviewViewModel.rateCard(rating = com.flashcardsopensourceapp.data.local.model.review.ReviewRating.AGAIN, reactionPlayed = reactionPlayed) },
-                    onRateHard = { reactionPlayed -> reviewViewModel.rateCard(rating = com.flashcardsopensourceapp.data.local.model.review.ReviewRating.HARD, reactionPlayed = reactionPlayed) },
-                    onRateGood = { reactionPlayed -> reviewViewModel.rateCard(rating = com.flashcardsopensourceapp.data.local.model.review.ReviewRating.GOOD, reactionPlayed = reactionPlayed) },
-                    onRateEasy = { reactionPlayed -> reviewViewModel.rateCard(rating = com.flashcardsopensourceapp.data.local.model.review.ReviewRating.EASY, reactionPlayed = reactionPlayed) },
+                    onLater = reviewViewModel::deferCard,
+                    onRateCard = reviewViewModel::rateCard,
                     onDismissHardAnswerReminder = reviewViewModel::dismissHardAnswerReminder,
                     onDismissErrorMessage = reviewViewModel::dismissErrorMessage,
                     notificationPermissionPromptContinueAction = notificationPermissionPromptContinueAction,
@@ -428,18 +456,17 @@ internal fun NavGraphBuilder.registerReviewNavGraph(
                     canPresentReviewPrompt(appGraph = appGraph)
                 }
             }
-            val uiState by reviewViewModel.uiState.collectAsStateWithLifecycle()
-
-            LaunchedEffect(backStackEntry, reviewViewModel) {
-                backStackEntry.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    reviewViewModel.observePreview()
-                }
+            val mode = remember(backStackEntry) {
+                requireNotNull(backStackEntry.savedStateHandle.get<AnalyticsReviewMode>(previewModeKey))
+            }
+            viewModel(viewModelStoreOwner = backStackEntry) {
+                ReviewQueueVisit(appGraph.analytics, mode)
             }
 
-            ReviewPreviewRoute(
-                uiState = uiState,
-                onLoadNextPreviewPageIfNeeded = reviewViewModel::loadNextPreviewPageIfNeeded,
-                onRetryPreview = reviewViewModel::retryPreview,
+            ReviewQueueRoute(
+                viewModel = reviewViewModel,
+                mode = mode,
+                analytics = appGraph.analytics,
                 onOpenCard = { cardId ->
                     appGraph.appHandoffCoordinator.requestCardEditor(cardId = cardId)
                 },

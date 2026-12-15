@@ -34,16 +34,24 @@ extension LocalDatabase {
         let shellStore = self.makeWorkspaceShellStore()
         try self.core.inTransaction {
             try shellStore.ensureLinkedWorkspaceShell(workspace: workspace)
-            try shellStore.ensureSyncStateExists(workspaceId: workspace.workspaceId)
-            try shellStore.updateAccountWorkspaceReference(workspaceId: workspace.workspaceId)
-            try self.workspaceSettingsStore.updateCloudSettings(
-                cloudState: .linked,
-                linkedUserId: linkedSession.userId,
-                linkedWorkspaceId: workspace.workspaceId,
-                activeWorkspaceId: workspace.workspaceId,
-                linkedEmail: linkedSession.email
+            try self.activateLinkedWorkspace(
+                workspaceId: workspace.workspaceId, linkedSession: linkedSession, shellStore: shellStore
             )
         }
+    }
+
+    private func activateLinkedWorkspace(
+        workspaceId: String, linkedSession: CloudLinkedSession, shellStore: WorkspaceShellStore
+    ) throws {
+        try shellStore.ensureSyncStateExists(workspaceId: workspaceId)
+        try shellStore.updateAccountWorkspaceReference(workspaceId: workspaceId)
+        try self.workspaceSettingsStore.updateCloudSettings(
+            cloudState: .linked,
+            linkedUserId: linkedSession.userId,
+            linkedWorkspaceId: workspaceId,
+            activeWorkspaceId: workspaceId,
+            linkedEmail: linkedSession.email
+        )
     }
 
     /**
@@ -64,6 +72,11 @@ extension LocalDatabase {
         if localWorkspaceId == linkedSession.workspaceId {
             try self.core.inTransaction {
                 if remoteWorkspaceIsEmpty || linkedSession.authorization.isGuest {
+                    let settings = try self.workspaceSettingsStore.loadCloudSettings()
+                    if settings.linkedUserId == nil {
+                        let source = try ReviewModeScope(workspaceId: localWorkspaceId, cloudSettings: settings)
+                        try self.bindReviewModes(source: source, session: linkedSession)
+                    }
                     try self.bindLocalFirstCardAdditionOnboardingToCloudOwner(session: linkedSession)
                 }
                 try self.updateCloudSettings(
@@ -81,10 +94,14 @@ extension LocalDatabase {
         let workspaceForker = self.makeWorkspaceForker(shellStore: shellStore)
         try self.core.inTransaction {
             if remoteWorkspaceIsEmpty {
+                let staged = try self.stageReviewModesForLink(localWorkspaceId: localWorkspaceId, session: linkedSession)
                 try workspaceForker.preserveLocalDataForEmptyRemoteWorkspace(
                     sourceWorkspaceId: localWorkspaceId,
                     destinationWorkspaceId: linkedSession.workspaceId
                 )
+                if let staged {
+                    try self.bindReviewModes(source: staged, session: linkedSession)
+                }
             } else {
                 try workspaceForker.replaceLocalShellForNonEmptyRemoteWorkspace(
                     sourceWorkspaceId: localWorkspaceId,
@@ -107,13 +124,79 @@ extension LocalDatabase {
         }
     }
 
-    /**
-     Switches local storage after backend guest-upgrade completion.
+    private func stageReviewModesForLink(localWorkspaceId: String, session: CloudLinkedSession) throws -> ReviewModeScope? {
+        let settings = try self.workspaceSettingsStore.loadCloudSettings()
+        if settings.linkedUserId != nil {
+            // An empty workspace alone does not establish continuity with a signed-in guest.
+            guard settings.cloudState == .guest, !session.authorization.isGuest,
+                  let recovery = loadCloudCredentialRecoveryState(userDefaults: .standard, decoder: self.core.decoder),
+                  recovery.reason == .guestSessionMissing else { return nil }
+            let hosts = equivalentStoredCloudApiBaseUrls(apiBaseUrl: session.apiBaseUrl, mode: session.configurationMode)
+            guard recovery.previousCloudState == .guest,
+                  recovery.installationId == settings.installationId,
+                  recovery.linkedUserId == settings.linkedUserId,
+                  (recovery.activeWorkspaceId ?? recovery.linkedWorkspaceId) == localWorkspaceId,
+                  (settings.activeWorkspaceId ?? settings.linkedWorkspaceId) == localWorkspaceId,
+                  recovery.configurationMode == session.configurationMode, hosts.contains(recovery.apiBaseUrl),
+                  let checkpoint = try loadGuestLocalRecoveryWorkspaceCheckpoint(userDefaults: .standard, decoder: self.core.decoder),
+                  checkpoint.recoveryDetectedAt == recovery.detectedAt,
+                  checkpoint.userId == session.userId, checkpoint.workspace.workspaceId == session.workspaceId,
+                  checkpoint.configurationMode == session.configurationMode, hosts.contains(checkpoint.apiBaseUrl) else {
+                throw LocalStoreError.validation("Guest recovery does not match the local owner or destination workspace")
+            }
+        }
+        return try self.stageReviewModesForFork(
+            sourceWorkspaceId: localWorkspaceId, destinationWorkspaceId: session.workspaceId, settings: settings
+        )
+    }
 
-     Backend completion only merges guest cloud state that was already synced,
-     so this path never migrates pending guest outbox rows into the linked
-     workspace. Remaining local hydration comes from ordinary linked sync.
-     */
+    func bindRejectedGuestPracticeAnswers(
+        guest: PendingGuestUpgradeGuestIdentityState, linkedUserId: String
+    ) throws {
+        let guestOwner = try ReviewModeScope.linkedOwnerId(userId: guest.userId)
+        let linkedOwner = try ReviewModeScope.linkedOwnerId(userId: linkedUserId)
+        try self.core.execute(
+            sql: """
+            UPDATE practice_answers SET owner_id = ?
+            WHERE workspace_id = :workspace AND owner_id = ? AND attempt_id IN (
+                SELECT entity_id FROM outbox
+                WHERE workspace_id = :workspace AND \(OutboxStore.rejectedPracticePredicate)
+                    AND installation_id = (SELECT installation_id FROM app_local_settings WHERE settings_id = 1)
+            )
+            """,
+            values: [.text(linkedOwner), .text(guest.workspaceId), .text(guestOwner)]
+        )
+    }
+
+    // Only the verified local failures are absent from the server's transferred history.
+    private func moveRejectedGuestPracticeAnswers(
+        localWorkspaceId: String, linkedSession: CloudLinkedSession, settings: CloudSettings
+    ) throws {
+        let moved = try self.core.execute(
+            sql: """
+            UPDATE outbox SET workspace_id = ?
+            WHERE workspace_id = ? AND \(OutboxStore.rejectedPracticePredicate)
+            """,
+            values: [.text(linkedSession.workspaceId), .text(localWorkspaceId)]
+        )
+        guard moved > 0 else { return }
+        let ownerId = try ReviewModeScope.linkedOwnerId(userId: linkedSession.userId)
+        guard settings.cloudState == .guest, !linkedSession.authorization.isGuest,
+              (settings.activeWorkspaceId ?? settings.linkedWorkspaceId) == localWorkspaceId,
+              try self.core.execute(
+                sql: """
+                UPDATE practice_answers SET workspace_id = :destination
+                WHERE workspace_id = ? AND owner_id = ? AND attempt_id IN (
+                    SELECT entity_id FROM outbox WHERE workspace_id = :destination AND installation_id = ?
+                        AND \(OutboxStore.rejectedPracticePredicate)
+                )
+                """,
+                values: [.text(linkedSession.workspaceId), .text(localWorkspaceId), .text(ownerId), .text(settings.installationId)]
+              ) == moved else {
+            throw LocalStoreError.validation("Guest upgrade cannot verify the owner of rejected Practice answers")
+        }
+    }
+
     func switchGuestUpgradeToLinkedWorkspaceFromRemote(
         localWorkspaceId: String,
         linkedSession: CloudLinkedSession,
@@ -127,13 +210,42 @@ extension LocalDatabase {
 
         let shellStore = self.makeWorkspaceShellStore()
         try self.core.inTransaction {
+            let settings = try self.workspaceSettingsStore.loadCloudSettings()
+            guard !linkedSession.authorization.isGuest, !linkedSession.userId.isEmpty, !workspace.workspaceId.isEmpty,
+                  (settings.activeWorkspaceId ?? settings.linkedWorkspaceId) == localWorkspaceId else {
+                throw LocalStoreError.validation("Guest upgrade cannot verify the account or current workspace")
+            }
+            // The completed checkpoint survives a failed first sync, even after a workspace switch.
+            if settings.cloudState == .linked {
+                guard settings.linkedUserId == linkedSession.userId else {
+                    throw LocalStoreError.validation("Guest upgrade must resume with the original linked account")
+                }
+                let cached = try self.workspaceSettingsStore.loadCachedWorkspaces()
+                guard cached.contains(where: { $0.workspaceId == workspace.workspaceId }) else {
+                    throw LocalStoreError.validation("Guest upgrade destination \(workspace.workspaceId) is missing on this device")
+                }
+                try self.activateLinkedWorkspace(
+                    workspaceId: workspace.workspaceId, linkedSession: linkedSession, shellStore: shellStore
+                )
+                return
+            }
             if localWorkspaceId == workspace.workspaceId {
+                if settings.cloudState == .guest && settings.linkedUserId != linkedSession.userId {
+                    let previousScope = try ReviewModeScope(workspaceId: localWorkspaceId, cloudSettings: settings)
+                    try self.moveRejectedGuestPracticeAnswers(
+                        localWorkspaceId: localWorkspaceId, linkedSession: linkedSession, settings: settings
+                    )
+                    try ReviewModeStore(core: self.core, scope: previousScope).clearReviewModes()
+                }
                 try shellStore.ensureLinkedWorkspaceShell(workspace: workspace)
                 try shellStore.updateAccountWorkspaceReference(workspaceId: workspace.workspaceId)
             } else {
                 try shellStore.assertNoPendingOutboxEntriesBeforeGuestWorkspaceDelete(workspaceId: localWorkspaceId)
                 try shellStore.deleteWorkspaceIfExists(workspaceId: workspace.workspaceId)
                 try shellStore.ensureLinkedWorkspaceShell(workspace: workspace)
+                try self.moveRejectedGuestPracticeAnswers(
+                    localWorkspaceId: localWorkspaceId, linkedSession: linkedSession, settings: settings
+                )
                 try shellStore.resetSyncState(workspaceId: workspace.workspaceId)
                 try shellStore.updateAccountWorkspaceReference(workspaceId: workspace.workspaceId)
                 try shellStore.deleteWorkspaceIfExists(workspaceId: localWorkspaceId)

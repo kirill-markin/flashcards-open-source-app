@@ -1093,4 +1093,13 @@
 "settings.firstReviewOnboarding.note" = "Dezactivați pentru a vedea din nou ghidul când recapitulați o fișă.";
 "settings.firstCardAdditionOnboarding.title" = "Ghidul pentru crearea primei fișe este finalizat";
 "settings.firstCardAdditionOnboarding.note" = "Dezactivează opțiunea ca să vezi din nou ghidul când nu ai fișe de recapitulat.";
+"settings.later.title" = "Mai târziu";
+"settings.later.enabled" = "Arată butonul „Mai târziu”";
+"settings.later.review" = "Recapitulare";
+"settings.practice.title" = "Exersare";
+"settings.reviewDuration.section" = "Intervale";
+"settings.reviewDuration.hours" = "%@ (ore)";
+"settings.reviewDuration.minutes" = "%@ (minute)";
+"settings.reviewDuration.invalid" = "Introdu o valoare mai mare decât zero care să corespundă unui număr întreg de secunde.";
+"settings.reviewDuration.tooLong" = "Introdu o durată mai scurtă.";
 "settings.subscription.allowanceReset" = "Limita de mesaje AI se resetează în prima zi a fiecărei luni, la 00:00 UTC.";

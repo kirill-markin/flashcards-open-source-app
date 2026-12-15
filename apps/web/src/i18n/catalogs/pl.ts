@@ -336,6 +336,11 @@ const plCatalog: TranslationCatalog = {
       vsUsual: "względem twojej średniej",
       studyTime: "Czas nauki · ≈ {{count}} min",
     },
+    practice: {
+      answers: "Odpowiedzi w trybie Ćwiczenia",
+      distinctCards: "Różne karty w trybie Ćwiczenia",
+      byCard: "Odpowiedzi według kart",
+    },
     records: {
       title: "Rekordy",
       bestDay: "Najlepszy dzień",
@@ -367,7 +372,7 @@ const plCatalog: TranslationCatalog = {
       title: "Ranking ocen",
       loading: "Ładowanie rankingu ocen...",
       infoToggleLabel: "O rankingu ocen",
-      info: "Do rankingu liczą się powtórki ocenione jako Trudne, Dobrze lub Łatwe. Powtórki ocenione jako Jeszcze raz nie są liczone.",
+      info: "W trybie Powtórki do rankingu liczą się oceny Trudne, Dobrze i Łatwe. Ocena Jeszcze raz i tryb Ćwiczenia nie są uwzględniane.",
       periodsLabel: "Okres rankingu ocen",
       periods: {
         last24Hours: "24 godz.",
@@ -455,7 +460,7 @@ const plCatalog: TranslationCatalog = {
       title: "Ranking serii",
       loading: "Ładowanie rankingu serii...",
       infoToggleLabel: "O rankingu serii",
-      info: "O pozycji decyduje liczba dni aktualnej serii. Dniem serii jest każdy lokalny dzień z co najmniej jedną powtórką karty ocenioną jako Jeszcze raz, Trudne, Dobrze lub Łatwe. Gdy publiczna migawka nie jest jeszcze dostępna, pokazujemy Twoją lokalną aktualną serię.",
+      info: "Dowolna ocena w trybie Powtórki lub Ćwiczenia liczy się raz dziennie według czasu lokalnego. Ranking według długości bieżącej serii jest aktualizowany codziennie. Gdy nie jest jeszcze dostępny, widzisz serię z tego urządzenia.",
       updatedAt: "Zaktualizowano {{duration}} temu",
       guestBody: "Zaloguj się, aby porównać swoją aktualną serię z innymi uczącymi się.",
       participationDisabledBody: "Rankingi serii są ukryte, gdy udział w rankingu jest wyłączony. Włącz go ponownie, aby zobaczyć innych uczących się i swoje miejsce.",
@@ -1074,6 +1079,15 @@ const plCatalog: TranslationCatalog = {
     title: "Wprowadzenie do pierwszej powtórki ukończone",
     description: "Wyłącz, aby ponownie zobaczyć wskazówki podczas powtarzania karty.",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "Wybierz, na jak długo odkładać kartę w każdym trybie.",
+    laterToggleTitle: "Pokaż przycisk „Później”",
+    practiceSubtitle: "Ustaw czas powrotu karty dla każdej oceny i przycisku „Później”.",
+    hours: "{{label}} (godziny)",
+    minutes: "{{label}} (minuty)",
+    invalidDuration: "Wpisz wartość dodatnią, która odpowiada całkowitej liczbie sekund.",
+    durationTooLong: "Odstęp jest za długi. Wpisz mniejszą wartość.",
+  },
   reviewAnimationsSettings: {
     title: "Animacje powtórek",
     subtitle: "Zarządzaj animacjami reakcji pokazywanymi po ocenie karty.",
@@ -1188,6 +1202,8 @@ const plCatalog: TranslationCatalog = {
       createCard: "Utwórz kartę ręcznie",
       createWithAi: "Twórz karty z AI",
       edit: "Edytuj",
+      later: "Później",
+      laterAriaLabel: "Pokaż tę kartę później",
       retry: "Ponów",
       revealAnswer: "Pokaż odpowiedź",
       reviewAllCards: "Powtórz wszystkie karty · {{count}} do powtórki",
@@ -1248,8 +1264,16 @@ const plCatalog: TranslationCatalog = {
       unavailable: "Media niedostępne",
       videoLabel: "Załącznik wideo",
     },
+    mode: {
+      label: "Tryb nauki",
+      review: "Powtórki",
+      practice: "Ćwiczenia",
+      reviewDescription: "Twoja ocena decyduje o terminie następnej powtórki każdej karty.",
+      practiceDescription: "Ćwicz wybrane karty bez zmiany harmonogramu powtórek. Karty mogą wrócić przed terminem.",
+    },
     moreActions: {
-      ariaLabel: "Więcej opcji powtórek",
+      ariaLabel: "Opcje nauki",
+      close: "Zamknij opcje nauki",
     },
     queue: {
       close: "Zamknij kolejkę",

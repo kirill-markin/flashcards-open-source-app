@@ -336,6 +336,11 @@ const skCatalog: TranslationCatalog = {
       vsUsual: "oproti vášmu priemeru",
       studyTime: "Čas učenia · ≈ {{count}} min",
     },
+    practice: {
+      answers: "Odpovede v režime Precvičovanie",
+      distinctCards: "Rôzne karty v režime Precvičovanie",
+      byCard: "Odpovede podľa kariet",
+    },
     records: {
       title: "Rekordy",
       bestDay: "Najlepší deň",
@@ -367,7 +372,7 @@ const skCatalog: TranslationCatalog = {
       title: "Rebríček hodnotení",
       loading: "Načítava sa rebríček hodnotení...",
       infoToggleLabel: "O rebríčku hodnotení",
-      info: "Do poradia sa započítavajú opakovania s hodnotením Ťažké, Dobré alebo Ľahké. Opakovania s hodnotením Znova sa nezapočítavajú.",
+      info: "V režime Opakovanie sa do poradia počítajú hodnotenia Ťažké, Dobré a Ľahké. Hodnotenie Znova ani režim Precvičovanie sa nepočítajú.",
       periodsLabel: "Obdobie rebríčka hodnotení",
       periods: {
         last24Hours: "24 h",
@@ -455,7 +460,7 @@ const skCatalog: TranslationCatalog = {
       title: "Rebríček sérií",
       loading: "Načítava sa rebríček sérií...",
       infoToggleLabel: "O rebríčku sérií",
-      info: "Poradie určuje počet dní aktuálnej série. Dňom série je každý miestny deň s aspoň jedným opakovaním karty s hodnotením Znova, Ťažké, Dobré alebo Ľahké. Kým verejný prehľad ešte nie je dostupný, zobrazuje sa vaša miestna aktuálna séria.",
+      info: "Akékoľvek hodnotenie v režime Opakovanie alebo Precvičovanie sa započíta raz denne podľa miestneho času. Poradie podľa dĺžky aktuálnej série sa aktualizuje denne. Kým nie je dostupné, vidíte sériu z tohto zariadenia.",
       updatedAt: "Aktualizované pred {{duration}}",
       guestBody: "Prihláste sa a porovnajte svoju aktuálnu sériu s ostatnými.",
       participationDisabledBody: "Poradie sérií je skryté, kým je účasť v rebríčku vypnutá. Zapnite ju znova, aby ste videli ostatných a svoje umiestnenie.",
@@ -1074,6 +1079,15 @@ const skCatalog: TranslationCatalog = {
     title: "Sprievodca prvým opakovaním dokončený",
     description: "Vypnite, ak chcete pri opakovaní karty znova zobraziť sprievodcu.",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "Vyberte, na ako dlho chcete kartu v každom režime odložiť.",
+    laterToggleTitle: "Zobraziť tlačidlo Neskôr",
+    practiceSubtitle: "Nastavte, po akom čase sa karta vráti po každom hodnotení alebo po výbere možnosti Neskôr.",
+    hours: "{{label}} (hodiny)",
+    minutes: "{{label}} (minúty)",
+    invalidDuration: "Zadajte kladnú hodnotu, ktorá zodpovedá celému počtu sekúnd.",
+    durationTooLong: "Interval je príliš dlhý. Zadajte menšiu hodnotu.",
+  },
   reviewAnimationsSettings: {
     title: "Animácie pri opakovaní",
     subtitle: "Ovládajte animácie reakcie zobrazované po ohodnotení kariet.",
@@ -1188,6 +1202,8 @@ const skCatalog: TranslationCatalog = {
       createCard: "Vytvoriť kartu ručne",
       createWithAi: "Vytvoriť karty pomocou AI",
       edit: "Upraviť",
+      later: "Neskôr",
+      laterAriaLabel: "Zobraziť túto kartu neskôr",
       retry: "Skúsiť znova",
       revealAnswer: "Zobraziť odpoveď",
       reviewAllCards: "Opakovať všetky karty · {{count}} na opakovanie",
@@ -1248,8 +1264,16 @@ const skCatalog: TranslationCatalog = {
       unavailable: "Médiá nie sú dostupné",
       videoLabel: "Video príloha",
     },
+    mode: {
+      label: "Režim učenia",
+      review: "Opakovanie",
+      practice: "Precvičovanie",
+      reviewDescription: "Vaše hodnotenie určuje, kedy bude čas zopakovať si každú kartu.",
+      practiceDescription: "Precvičujte si vybrané karty bez zmeny plánu opakovania. Karty sa môžu vrátiť skôr, ako je naplánované.",
+    },
     moreActions: {
-      ariaLabel: "Ďalšie akcie opakovania",
+      ariaLabel: "Možnosti učenia",
+      close: "Zavrieť možnosti učenia",
     },
     queue: {
       close: "Zavrieť rad",

@@ -1,7 +1,9 @@
+import { advanceReviewDeferralRevisionSql } from "../../../cards/maintenanceSync";
+import { writeCardUpdateInExecutor } from "../../../cards/mutations";
 import {
   establishOnboardingDemoMetadata,
 } from "../../../cards/onboardingDemo";
-import { appendLegacyEffortTag, monotonicCardTimestampSql, normalizeCardMetadata } from "../../../cards/shared";
+import { appendLegacyEffortTag, CARD_COLUMNS, monotonicCardTimestampSql, normalizeCardMetadata } from "../../../cards/shared";
 import type { CardStatus } from "../../../cards/status";
 import type { CardMetadata } from "../../../cards/types";
 import type { DatabaseExecutor } from "../../../database";
@@ -99,18 +101,20 @@ export async function tombstoneCatalogOnboardingDemoInExecutor(
   // This is onboarding disposal, not a person deleting authored content. Publish the ordinary
   // card tombstone without collecting a card_deleted authoring fact.
   const { authoredAt, publishedAt } = monotonicCardTimestampSql("$1::timestamptz");
-  const result = await executor.query<Readonly<{ client_updated_at: TimestampValue }>>(
+  const row = await writeCardUpdateInExecutor(
+    executor,
     [
       "UPDATE content.cards",
       `SET deleted_at = ${authoredAt}, client_updated_at = ${publishedAt},`,
+      advanceReviewDeferralRevisionSql,
       `maintenance_snapshot_lww_at = NULLIF(${authoredAt}, ${publishedAt}),`,
       `maintenance_snapshot_published_at = CASE WHEN ${authoredAt} < ${publishedAt} THEN ${publishedAt} END,`,
       "last_modified_by_replica_id = $2, last_operation_id = $3, updated_at = now()",
-      "WHERE workspace_id = $4 AND card_id = $5 AND deleted_at IS NULL RETURNING client_updated_at",
+      "WHERE workspace_id = $4 AND card_id = $5 AND deleted_at IS NULL RETURNING", CARD_COLUMNS,
     ].join(" "),
     [input.clientUpdatedAt, input.lastModifiedByReplicaId, operationId, workspaceId, demoCardId],
+    { lastModifiedByReplicaId: input.lastModifiedByReplicaId, lastOperationId: operationId },
   );
-  const row = result.rows[0];
   if (row === undefined) throw new Error("Confirmed onboarding demo disappeared during catalog import.");
   await insertSyncChange(
     executor, workspaceId, hotChangeWriteLock, "card", demoCardId, "upsert",

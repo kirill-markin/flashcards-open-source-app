@@ -1,3 +1,4 @@
+import { reviewDeferralBasisSql } from "../cards/reviewDeferralsSql";
 import {
   queryWithUserScopeReadOnly,
   transactionWithWorkspaceScopeReadOnly,
@@ -68,7 +69,7 @@ type WorkspaceLastActivityRow = Readonly<{
 const maximumWorkspacePageSize = 100;
 const maximumWorkspaceStatsCount = 100;
 
-export const cardNeedsProgressResetSql = [
+export const cardHasSchedulingProgressSql = [
   "(",
   "due_at IS NOT NULL",
   "OR reps <> 0",
@@ -79,6 +80,16 @@ export const cardNeedsProgressResetSql = [
   "OR fsrs_difficulty IS NOT NULL",
   "OR fsrs_last_reviewed_at IS NOT NULL",
   "OR fsrs_scheduled_days IS NOT NULL",
+  ")",
+].join(" ");
+
+// Revalidate expiry after acquiring the hot lock, even if the transaction waited.
+export const cardNeedsProgressResetSql = [
+  "(", cardHasSchedulingProgressSql,
+  "OR (cards.status = 'active' AND EXISTS (SELECT 1 FROM content.review_deferrals AS deferral",
+  "WHERE deferral.user_id = security.current_user_id() AND deferral.workspace_id = cards.workspace_id",
+  "AND deferral.card_id = cards.card_id AND deferral.deleted_at IS NULL AND deferral.deferred_until > statement_timestamp()",
+  `AND ${reviewDeferralBasisSql("deferral")}))`,
   ")",
 ].join(" ");
 

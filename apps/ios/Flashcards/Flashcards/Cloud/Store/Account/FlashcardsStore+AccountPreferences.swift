@@ -40,10 +40,14 @@ private final class AccountPreferencesUpdateOutcome {
     var failure: Error?
 }
 
-private struct PersistedAccountPreferencesCache: Codable, Hashable {
+struct PersistedAccountPreferencesCache: Codable, Hashable {
     var preferencesByIdentityKey: [String: AccountPreferences]
+    var pendingReviewTimingByOwner: [String: PendingReviewTiming] = [:]
+    var reviewTimingEditOrder: UInt64 = 0
 
-    private enum CodingKeys: String, CodingKey { case preferencesByIdentityKey }
+    private enum CodingKeys: String, CodingKey {
+        case preferencesByIdentityKey, pendingReviewTimingByOwner, reviewTimingEditOrder
+    }
 
     init(preferencesByIdentityKey: [String: AccountPreferences]) {
         self.preferencesByIdentityKey = preferencesByIdentityKey
@@ -54,6 +58,12 @@ private struct PersistedAccountPreferencesCache: Codable, Hashable {
         self.preferencesByIdentityKey = try fields.decode(
             [String: LegacyCachedAccountPreferences].self, forKey: .preferencesByIdentityKey
         ).mapValues(\.preferences)
+        self.reviewTimingEditOrder = try fields.decodeIfPresent(UInt64.self, forKey: .reviewTimingEditOrder) ?? 0
+        if fields.contains(.pendingReviewTimingByOwner) {
+            self.pendingReviewTimingByOwner = try fields.decode(
+                [String: PendingReviewTiming].self, forKey: .pendingReviewTimingByOwner
+            )
+        }
     }
 }
 
@@ -65,7 +75,7 @@ private struct PersistedAccountPreferencesCache: Codable, Hashable {
  * the same backend and the same account, so a build that changes the configured host must not turn an
  * unpushed opt-out into a debt owed to an identity that no longer matches anything.
  */
-private struct AccountPreferencesIdentity: Hashable {
+struct AccountPreferencesIdentity: Hashable, Sendable {
     var userId: String
     var configurationMode: CloudServiceConfigurationMode
     var apiBaseUrl: String
@@ -201,6 +211,7 @@ extension FlashcardsStore {
         // identity with its own answer is left alone, because this device keeps its own either way.
         await self.pushPendingProductAnalyticsPreferenceIfNeeded(identity: refreshIdentity)
         await self.pushPendingFirstReviewOnboardingIfNeeded()
+        await self.pushPendingReviewTimingIfNeeded(identity: refreshIdentity)
     }
 
     func triggerCloudAccountContextRefreshIfActive(surfacesGlobalErrorMessage: Bool) {
@@ -806,16 +817,7 @@ extension FlashcardsStore {
             }
             let previousPreferences = self.accountPreferences
             let updateGeneration = self.accountPreferencesRefreshGeneration
-            self.accountPreferences = AccountPreferences(
-                reviewReactionAnimationsEnabled: isEnabled,
-                productAnalyticsEnabled: previousPreferences.productAnalyticsEnabled,
-                accentColor: previousPreferences.accentColor,
-                theme: previousPreferences.theme,
-                followSystemAppearance: previousPreferences.followSystemAppearance,
-                firstReviewOnboardingCompleted: previousPreferences.firstReviewOnboardingCompleted,
-                firstCardAdditionOnboarding: previousPreferences.firstCardAdditionOnboarding
-            )
-            self.accountPreferences.firstReviewOnboardingSnapshotGeneration = previousPreferences.firstReviewOnboardingSnapshotGeneration
+            self.accountPreferences.reviewReactionAnimationsEnabled = isEnabled
 
             do {
                 let updateResult = try await self.updateCloudAccountPreferences(
@@ -844,7 +846,7 @@ extension FlashcardsStore {
                     identityKey: identityKey,
                     updateGeneration: updateGeneration
                 ), self.accentColorIdentityGeneration == identityGeneration {
-                    self.accountPreferences = previousPreferences
+                    self.accountPreferences.reviewReactionAnimationsEnabled = previousPreferences.reviewReactionAnimationsEnabled
                 }
                 outcome.failure = error
             }
@@ -892,16 +894,8 @@ extension FlashcardsStore {
                 followSystemAppearance = true
                 patch = AccountPreferencesPatchRequest(followSystemAppearance: true)
             }
-            self.accountPreferences = AccountPreferences(
-                reviewReactionAnimationsEnabled: previousPreferences.reviewReactionAnimationsEnabled,
-                productAnalyticsEnabled: previousPreferences.productAnalyticsEnabled,
-                accentColor: previousPreferences.accentColor,
-                theme: theme,
-                followSystemAppearance: followSystemAppearance,
-                firstReviewOnboardingCompleted: previousPreferences.firstReviewOnboardingCompleted,
-                firstCardAdditionOnboarding: previousPreferences.firstCardAdditionOnboarding
-            )
-            self.accountPreferences.firstReviewOnboardingSnapshotGeneration = previousPreferences.firstReviewOnboardingSnapshotGeneration
+            self.accountPreferences.theme = theme
+            self.accountPreferences.followSystemAppearance = followSystemAppearance
 
             do {
                 let updateResult = try await self.updateCloudAccountPreferences(
@@ -930,7 +924,8 @@ extension FlashcardsStore {
                     identityKey: identityKey,
                     updateGeneration: updateGeneration
                 ), self.accentColorIdentityGeneration == identityGeneration {
-                    self.accountPreferences = previousPreferences
+                    self.accountPreferences.theme = previousPreferences.theme
+                    self.accountPreferences.followSystemAppearance = previousPreferences.followSystemAppearance
                 }
                 outcome.failure = error
             }
@@ -1083,20 +1078,18 @@ extension FlashcardsStore {
         self.reloadFirstReviewOnboardingReportingFailure()
         self.reloadFirstCardAdditionOnboardingReportingFailure()
         let previousIdentityKey = self.accountPreferencesIdentityKey
-        guard let identity = self.currentAccountPreferencesIdentity() else {
-            self.accountPreferencesIdentityKey = nil
-            self.accountPreferences = makeDefaultAccountPreferences()
-            return
-        }
-
-        let identityKey = identity.storageKey
-        self.accountPreferencesIdentityKey = identityKey
+        let identity = self.currentAccountPreferencesIdentity()
+        self.accountPreferencesIdentityKey = identity?.storageKey
         let cache = self.loadPersistedAccountPreferencesCache()
-        if let preferences = self.cachedAccountPreferences(cache: cache, identityKey: identityKey) {
-            self.accountPreferences = preferences
-        } else if previousIdentityKey != identityKey {
-            self.accountPreferences = makeDefaultAccountPreferences()
+        var preferences = identity.flatMap {
+            self.cachedAccountPreferences(cache: cache, identityKey: $0.storageKey)
+        } ?? makeDefaultAccountPreferences()
+        if previousIdentityKey == identity?.storageKey {
+            preferences.reviewTimingRequestStartedAt = self.accountPreferences.reviewTimingRequestStartedAt
+            preferences.reviewTimingAcknowledgement = self.accountPreferences.reviewTimingAcknowledgement
         }
+        self.accountPreferences = preferences
+        self.restorePendingReviewTiming(cache: cache, identity: identity, previousIdentityKey: previousIdentityKey)
     }
 
     func resetAccountPreferencesForCloudIdentityReset() {
@@ -1153,17 +1146,23 @@ extension FlashcardsStore {
         patch: AccountPreferencesPatchRequest,
         validateResolvedSession: (CloudLinkedSession) throws -> Void
     ) async throws -> (preferences: AccountPreferences, session: CloudLinkedSession) {
+        try await self.withAccountPreferencesSession { session in
+            try validateResolvedSession(session)
+            return try await self.updateCloudAccountPreferences(patch: patch, session: session)
+        }
+    }
+
+    func withAccountPreferencesSession<Result>(
+        _ operation: @MainActor (CloudLinkedSession) async throws -> Result
+    ) async throws -> Result {
         switch self.cloudSettings?.cloudState {
         case .linked:
             _ = try await self.linkedCloudSessionForAccountContextRefresh()
             return try await self.withAuthenticatedCloudSession { session in
-                try validateResolvedSession(session)
-                return try await self.updateCloudAccountPreferences(patch: patch, session: session)
+                try await operation(session)
             }
         case .guest:
-            let session = try self.guestCloudSessionForAccountContextRefresh()
-            try validateResolvedSession(session)
-            return try await self.updateCloudAccountPreferences(patch: patch, session: session)
+            return try await operation(self.guestCloudSessionForAccountContextRefresh())
         case .disconnected, .linkingReady, nil:
             throw LocalStoreError.uninitialized("Cloud account is unavailable")
         }
@@ -1300,7 +1299,7 @@ extension FlashcardsStore {
      * install that cached its preferences before the host move would otherwise read the defaults
      * until the server refresh lands, and keep them while offline.
      */
-    private func cachedAccountPreferences(
+    func cachedAccountPreferences(
         cache: PersistedAccountPreferencesCache,
         identityKey: String
     ) -> AccountPreferences? {
@@ -1327,7 +1326,7 @@ extension FlashcardsStore {
         return nil
     }
 
-    private func currentAccountPreferencesIdentity() -> AccountPreferencesIdentity? {
+    func currentAccountPreferencesIdentity() -> AccountPreferencesIdentity? {
         guard let cloudSettings = self.cloudSettings else {
             return nil
         }
@@ -1364,19 +1363,67 @@ extension FlashcardsStore {
         preferences: AccountPreferences,
         identity: AccountPreferencesIdentity
     ) {
+        guard self.currentAccountPreferencesIdentity() == identity else { return }
+        do {
+            let cache = self.loadPersistedAccountPreferencesCache()
+            let confirmed = self.mergingLatestReviewTiming(preferences: preferences, identity: identity, cache: cache)
+            try self.storeCloudAccountPreferences(preferences: confirmed, identity: identity, cache: cache)
+        } catch {
+            self.captureAccountPreferencesSilentFailure(
+                error: error, action: "account_preferences_cache_save", stage: "encode"
+            )
+        }
+    }
+
+    func mergingLatestReviewTiming(
+        preferences: AccountPreferences, identity: AccountPreferencesIdentity, cache: PersistedAccountPreferencesCache
+    ) -> AccountPreferences {
+        guard self.accountPreferencesIdentityKey == identity.storageKey,
+              let appliedAt = self.accountPreferences.reviewTimingRequestStartedAt else { return preferences }
+        var confirmed = preferences
+        if preferences.reviewTimingRequestStartedAt.map({ $0 < appliedAt }) ?? true {
+            confirmed.reviewTiming = self.cachedAccountPreferences(cache: cache, identityKey: identity.storageKey)?.reviewTiming
+                ?? ReviewTimingPreferences()
+            confirmed.reviewTimingRequestStartedAt = appliedAt
+        }
+        // A read started during a PATCH may still see the pre-write values of just the acknowledged keys.
+        if let acknowledgement = self.accountPreferences.reviewTimingAcknowledgement,
+           let startedAt = confirmed.reviewTimingRequestStartedAt, startedAt < acknowledgement.receivedAt {
+            if let enabled = acknowledgement.enabled {
+                confirmed.reviewTiming.reviewLaterEnabled = enabled
+            }
+            for (delay, seconds) in acknowledgement.delays {
+                confirmed.reviewTiming[keyPath: delay.keyPath] = seconds
+            }
+            confirmed.reviewTimingAcknowledgement = acknowledgement
+        }
+        return confirmed
+    }
+
+    func storeCloudAccountPreferences(
+        preferences: AccountPreferences, identity: AccountPreferencesIdentity, cache: PersistedAccountPreferencesCache
+    ) throws {
         let identityKey = identity.storageKey
+        var cache = cache
+        var confirmed = preferences
+        cache.preferencesByIdentityKey[identityKey] = confirmed
+        try self.savePersistedAccountPreferencesCache(cache)
         self.adoptServerFirstReviewOnboarding(preferences: preferences, userId: identity.userId)
         self.adoptServerFirstCardAdditionOnboarding(preferences: preferences, userId: identity.userId)
-        self.accountPreferences = preferences
-        self.accountPreferencesIdentityKey = identityKey
-        self.cacheAccountPreferences(preferences: preferences, identityKey: identityKey)
+        if let pending = cache.pendingReviewTimingByOwner[identity.reviewTimingOwnerKey] {
+            confirmed.reviewTiming = pending.applying(to: confirmed.reviewTiming)
+        }
+        self.accountPreferences = confirmed
+        if self.accountPreferencesIdentityKey != identityKey {
+            self.accountPreferencesIdentityKey = identityKey
+        }
         self.adoptServerProductAnalyticsPreference(
             preferences: preferences,
             productAnalyticsIdentityKey: identity.productAnalyticsKey
         )
     }
 
-    private func loadPersistedAccountPreferencesCache() -> PersistedAccountPreferencesCache {
+    func loadPersistedAccountPreferencesCache() -> PersistedAccountPreferencesCache {
         guard let data = self.userDefaults.data(forKey: accountPreferencesCacheUserDefaultsKey) else {
             return PersistedAccountPreferencesCache(preferencesByIdentityKey: [:])
         }
@@ -1394,27 +1441,9 @@ extension FlashcardsStore {
         }
     }
 
-    private func savePersistedAccountPreferencesCache(_ cache: PersistedAccountPreferencesCache) {
-        do {
-            let data = try self.encoder.encode(cache)
-            self.userDefaults.set(data, forKey: accountPreferencesCacheUserDefaultsKey)
-        } catch {
-            self.captureAccountPreferencesSilentFailure(
-                error: error,
-                action: "account_preferences_cache_save",
-                stage: "encode"
-            )
-            self.userDefaults.removeObject(forKey: accountPreferencesCacheUserDefaultsKey)
-        }
-    }
-
-    private func cacheAccountPreferences(
-        preferences: AccountPreferences,
-        identityKey: String
-    ) {
-        var cache = self.loadPersistedAccountPreferencesCache()
-        cache.preferencesByIdentityKey[identityKey] = preferences
-        self.savePersistedAccountPreferencesCache(cache)
+    func savePersistedAccountPreferencesCache(_ cache: PersistedAccountPreferencesCache) throws {
+        let data = try self.encoder.encode(cache)
+        self.userDefaults.set(data, forKey: accountPreferencesCacheUserDefaultsKey)
     }
 
     func captureAccountPreferencesSilentFailure(

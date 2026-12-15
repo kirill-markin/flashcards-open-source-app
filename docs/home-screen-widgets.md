@@ -46,11 +46,11 @@ Before the app has provided any data, for example on a fresh install, every widg
 
 ## Tap
 
-The widget body opens the destination in the table. An eligible card that differs from the one already shown starts a new Review session on its question. A body tap for the card already shown keeps the current session and side.
+The widget body opens the destination in the table. A Review destination always opens [scheduled Review](fsrs-scheduling-logic.md#scheduled-review), even from Practice. An eligible card that differs from the one already shown starts a new Review session on its question. A body tap for the card already shown in scheduled Review keeps the current session and side.
 
 Review (Medium and Large), Question, and Dashboard offer **Reveal answer** when they show a question. On Android, Small Question uses an eye button with the localized label for accessibility. The button opens Review with the shown card's answer positioned for reading.
 
-For either tap, a card target must be in the selected workspace, match its saved Review filter, be new or due, and have no pending rating. A stale or unavailable target opens ordinary Review.
+For either tap, the target must match the selected workspace and saved filter, be available for Review and have no pending rating. A stale or held target never reveals another card's answer.
 
 - iOS: widget taps use private [`nibomo-widget://` URLs](../apps/ios/Flashcards/WidgetShared/WidgetDeepLink.swift). The button is a SwiftUI `Link` to `nibomo-widget://review-answer`. The scheme stays unregistered in `CFBundleURLTypes`.
 - Android: widget taps launch the app with an [explicit intent](../apps/android/app/src/main/java/com/flashcardsopensourceapp/app/widget/ReviewWidgetTapContract.kt). The button uses a distinct intent action.

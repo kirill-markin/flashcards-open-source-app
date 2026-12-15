@@ -1,18 +1,31 @@
 package com.flashcardsopensourceapp.data.local.repository.review
 
+import androidx.room.withTransaction
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.CardWithRelations
 import com.flashcardsopensourceapp.data.local.database.entities.DeckEntity
+import com.flashcardsopensourceapp.data.local.database.review.ReviewBucket
 import com.flashcardsopensourceapp.data.local.database.review.ReviewDueBadgeCountRow
+import com.flashcardsopensourceapp.data.local.database.review.ReviewHold
+import com.flashcardsopensourceapp.data.local.database.review.ReviewKeyPosition
 import com.flashcardsopensourceapp.data.local.database.review.ReviewTagCardRow
-import com.flashcardsopensourceapp.data.local.database.review.ReviewWidgetDueCountRow
+import com.flashcardsopensourceapp.data.local.database.review.activeReviewBuckets
+import com.flashcardsopensourceapp.data.local.database.review.filterReviewHolds
+import com.flashcardsopensourceapp.data.local.database.review.loadReviewHolds
+import com.flashcardsopensourceapp.data.local.database.review.reviewKeyPageSize
+import com.flashcardsopensourceapp.data.local.database.review.reviewKeys
 import com.flashcardsopensourceapp.data.local.database.review.activeReviewRecentPriorityWindowMillis
 import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.cards.CardSummary
 import com.flashcardsopensourceapp.data.local.model.cards.DeckFilterDefinition
 import com.flashcardsopensourceapp.data.local.model.cards.DeckSummary
 import com.flashcardsopensourceapp.data.local.model.review.PendingReviewedCard
+import com.flashcardsopensourceapp.data.local.model.review.ReviewCardQueueStatus
 import com.flashcardsopensourceapp.data.local.model.review.ReviewFilter
+import com.flashcardsopensourceapp.data.local.model.review.ReviewTimelinePage
+import com.flashcardsopensourceapp.data.local.model.review.resolveReviewFilterFromTagNames
+import com.flashcardsopensourceapp.data.local.model.review.toReviewCard
+import com.flashcardsopensourceapp.data.local.repository.cards.toCardSummary
 import com.flashcardsopensourceapp.data.local.model.review.ReviewDueDay
 import com.flashcardsopensourceapp.data.local.model.review.ReviewQueueHead
 import com.flashcardsopensourceapp.data.local.model.review.ReviewQueueHeadCard
@@ -32,19 +45,19 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.takeWhile
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -71,8 +84,10 @@ internal data class ReviewQueuePredicate(
     val tagPredicate: ReviewTagPredicate
 )
 
+internal data class ReviewScope(val ownerKey: String, val workspaceId: String)
+
 internal data class ReviewSessionQueryBase(
-    val workspaceId: String,
+    val scope: ReviewScope,
     val resolvedFilter: ReviewFilter,
     val predicate: ReviewQueuePredicate,
     val decksForResolution: List<DeckSummary>,
@@ -207,44 +222,221 @@ internal fun observeActiveReviewQueue(
     }
 }
 
-internal fun observeWorkspaceDueCount(database: AppDatabase, workspaceId: String): Flow<WorkspaceReviewDueCount> {
-    return observeAtReviewDueClock(
-        observeAt = { nowMillis ->
-            database.reviewCountDao().observeReviewDueBadgeCount(workspaceId = workspaceId, nowMillis = nowMillis)
-        },
+internal fun AppDatabase.observeDeferralChanges(scope: ReviewScope): Flow<Unit> =
+    syncStateDao().observeReviewModeSyncState(scope.ownerKey, scope.workspaceId)
+        .map { it?.deferralRevision ?: 0L }.distinctUntilChanged().map { }
+
+internal fun AppDatabase.observeReviewChanges(scope: ReviewScope, vararg tables: String): Flow<Unit> =
+    combine(invalidationTracker.createFlow(*tables), observeDeferralChanges(scope)) { _, _ -> }
+
+internal suspend fun AppDatabase.readReview(scope: ReviewScope, nowMillis: Long): ReviewRead =
+    ReviewRead(
+        database = this,
+        workspaceId = scope.workspaceId,
+        nowMillis = nowMillis,
+        predicate = ReviewQueuePredicate(ReviewTagPredicate.None),
+        holds = loadReviewHolds(scope.ownerKey, scope.workspaceId, nowMillis)
+    )
+
+/** One transaction shares the same clock and sparse deferrals across the queue and both counts. */
+internal data class ReviewRead(
+    val database: AppDatabase,
+    val workspaceId: String,
+    val nowMillis: Long,
+    val predicate: ReviewQueuePredicate,
+    val holds: Map<String, ReviewHold>
+) {
+    suspend fun filtered(filter: ReviewQueuePredicate): ReviewRead {
+        val names = when (val tags = filter.tagPredicate) {
+            ReviewTagPredicate.None -> return this
+            ReviewTagPredicate.MatchNone -> return copy(predicate = filter, holds = emptyMap())
+            is ReviewTagPredicate.ExactTagNames -> tags.tagNames
+        }
+        return copy(predicate = filter, holds = database.reviewCountDao().filterReviewHolds(workspaceId, holds, names))
+    }
+
+    fun keys(buckets: List<ReviewBucket>, after: ReviewKeyPosition?, limit: Int): Flow<ReviewKeyPosition> {
+        val tags = when (val filter = predicate.tagPredicate) {
+            ReviewTagPredicate.MatchNone -> return flowOf()
+            ReviewTagPredicate.None -> emptyList()
+            is ReviewTagPredicate.ExactTagNames -> filter.tagNames
+        }
+        return database.reviewQueueDao().reviewKeys(workspaceId, nowMillis, tags, holds, buckets, after, limit)
+    }
+
+    suspend fun cards(ids: List<String>): List<CardWithRelations> = ids.chunked(reviewKeyPageSize).flatMap { batch ->
+        val rows = database.reviewQueueDao().loadReviewCards(batch).associateBy { it.card.cardId }
+        batch.map { id ->
+            val row = rows.getValue(id)
+            check(row.card.workspaceId == workspaceId) { "Review card $id is outside workspace $workspaceId." }
+            row
+        }
+    }
+
+    suspend fun activeCards(limit: Int): List<CardWithRelations> {
+        if (holds.isEmpty()) {
+            return observeActiveReviewQueue(database, workspaceId, nowMillis, predicate, limit).first()
+        }
+        val page = keys(activeReviewBuckets, after = null, limit = limit).toList()
+        return cards(page.map { it.key.cardId })
+    }
+
+    suspend fun dueCount(): ReviewDueBadgeCountRow {
+        val raw = observeReviewDueCountRow(database, workspaceId, nowMillis, predicate).first()
+        return effectiveCount(raw)
+    }
+
+    suspend fun effectiveCount(raw: ReviewDueBadgeCountRow): ReviewDueBadgeCountRow {
+        if (holds.isEmpty()) return raw
+        val heldDue = holds.values.count { (it.dueAtMillis ?: nowMillis) <= nowMillis }
+        val firstReturn = holds.values.minOf { maxOf(it.dueAtMillis ?: nowMillis, it.deferredUntilMillis) }
+        val next = raw.nextDueAtMillis
+        val unheld = if (next != null && holds.values.any { it.dueAtMillis == next }) {
+            keys(listOf(ReviewBucket.FUTURE), after = null, limit = 1).firstOrNull()?.key?.dueAtMillis
+        } else {
+            next
+        }
+        return ReviewDueBadgeCountRow(raw.dueCount - heldDue, minOf(firstReturn, unheld ?: firstReturn))
+    }
+}
+
+internal suspend fun AppDatabase.reviewTimelinePredicate(
+    workspaceId: String,
+    filter: ReviewFilter
+): ReviewQueuePredicate {
+    if (filter == ReviewFilter.AllCards) return ReviewQueuePredicate(ReviewTagPredicate.None)
+    val decks = if (filter is ReviewFilter.Deck) {
+        listOfNotNull(deckDao().loadDeck(filter.deckId))
+            .filter { it.workspaceId == workspaceId && it.deletedAtMillis == null }
+            .map { toReviewDeckSummary(it, 0) }
+    } else emptyList()
+    val tags = reviewQueueDao().loadTimelineTagNames(workspaceId)
+    val resolved = resolveReviewFilterFromTagNames(filter, decks, tags)
+    return makeReviewQueuePredicate(resolved, decks, tags)
+}
+
+private suspend fun ReviewRead.eligibleTimelinePins(
+    ids: List<String>,
+    pending: Set<PendingReviewedCard>
+): List<CardWithRelations> {
+    if (ids.isEmpty()) return emptyList()
+    val rows = database.reviewQueueDao().loadReviewCards(ids).associateBy { it.card.cardId }
+    return ids.mapNotNull { id ->
+        rows[id]?.takeIf { row ->
+            row.card.workspaceId == workspaceId && id !in holds &&
+                isCardCountedInReviewScope(row, predicate, nowMillis) &&
+                PendingReviewedCard(id, row.card.updatedAtMillis) !in pending
+        }
+    }
+}
+
+private data class ReviewTimelineCursor(
+    val read: ReviewRead,
+    val pending: Set<PendingReviewedCard>,
+    val pinnedIds: List<String>,
+    val offset: Int,
+    val after: ReviewKeyPosition?,
+    val rated: List<String>
+)
+
+/** One cursor per observed preview generation. Room serializes page reads in the transaction. */
+internal class ReviewTimeline(
+    val scope: ReviewScope,
+    val filter: ReviewFilter,
+    val read: ReviewRead,
+    private val revision: Long?,
+    val firstFutureAtMillis: Long?
+) {
+    val expiresAtMillis = listOfNotNull(
+        firstFutureAtMillis, read.holds.values.minOfOrNull { it.deferredUntilMillis }
+    ).minOrNull()
+    private var cursor: ReviewTimelineCursor? = null
+
+    fun canContinue(current: ReviewRead, currentRevision: Long): Boolean =
+        revision == currentRevision && read.predicate == current.predicate &&
+            read.holds.keys == current.holds.keys &&
+            (firstFutureAtMillis == null || current.nowMillis < firstFutureAtMillis)
+
+    suspend fun page(
+        current: ReviewRead,
+        pending: Set<PendingReviewedCard>,
+        pinnedIds: List<String>,
+        offset: Int,
+        limit: Int
+    ): ReviewTimelinePage {
+        val pins = current.eligibleTimelinePins(pinnedIds, pending)
+        val eligibleIds = pins.map { it.card.cardId }
+        val prior = cursor?.takeIf { it.offset == offset && it.pending == pending && it.pinnedIds == eligibleIds }
+        val pageRead = prior?.read ?: current
+        val prefix = pins.drop(offset).take(limit)
+        val capacity = limit - prefix.size
+        var skip = if (prior == null) (offset - pins.size).coerceAtLeast(0) else 0
+        var after = prior?.after
+        val rated = prior?.rated.orEmpty().toMutableList()
+        val entries = mutableMapOf<String, ReviewCardQueueStatus>()
+        var more = offset + prefix.size < pins.size
+        val demand = (skip.toLong() + capacity + pins.size + pending.size - rated.size + 1)
+            .coerceAtMost(Int.MAX_VALUE.toLong())
+        pageRead.keys(ReviewBucket.entries, after, demand.toInt()).takeWhile { position ->
+            val key = position.key
+            val future = position.bucket == ReviewBucket.FUTURE
+            when {
+                key.cardId in eligibleIds -> Unit
+                !future && PendingReviewedCard(key.cardId, key.updatedAtMillis) in pending -> rated.add(key.cardId)
+                skip > 0 -> skip--
+                entries.size == capacity -> {
+                    more = true
+                    return@takeWhile false
+                }
+                else -> entries[key.cardId] = if (future) ReviewCardQueueStatus.FUTURE else ReviewCardQueueStatus.ACTIVE
+            }
+            after = position
+            true
+        }.collect {}
+        val remaining = if (more) rated else {
+            val tail = rated.drop(skip)
+            val shown = tail.take(capacity - entries.size)
+            shown.forEach { entries[it] = ReviewCardQueueStatus.RATED }
+            tail.drop(shown.size)
+        }
+        val cards = prefix.map { toReviewCard(toCardSummary(it)) } + pageRead.cards(entries.keys.toList()).map {
+            toReviewCard(toCardSummary(it), entries.getValue(it.card.cardId))
+        }
+        val hasMore = more || remaining.isNotEmpty()
+        cursor = if (hasMore) {
+            ReviewTimelineCursor(pageRead, pending, eligibleIds, offset + cards.size, after, remaining)
+        } else null
+        return ReviewTimelinePage(cards, hasMore)
+    }
+}
+
+internal fun observeWorkspaceDueCount(database: AppDatabase, scope: ReviewScope): Flow<WorkspaceReviewDueCount> {
+    return database.observeReviewChanges(scope, "cards").observeAtReviewDueClock(
+        read = { now -> database.withTransaction { database.readReview(scope, now).dueCount() } },
         nextDueAtMillis = ReviewDueBadgeCountRow::nextDueAtMillis
-    ).map { row -> WorkspaceReviewDueCount(workspaceId = workspaceId, dueCount = row.dueCount) }
+    ).map { row -> WorkspaceReviewDueCount(workspaceId = scope.workspaceId, dueCount = row.dueCount) }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun observeWidgetReviewQueueHead(
     database: AppDatabase,
-    workspaceId: String,
+    scope: ReviewScope,
     savedPredicates: Flow<ReviewQueuePredicate>
 ): Flow<ReviewQueueHead> {
     return savedPredicates.flatMapLatest { predicate ->
-        observeAtReviewDueClock(
-            observeAt = { nowMillis ->
-                combine(
-                    database.reviewCountDao().observeReviewWidgetDueCount(workspaceId = workspaceId, nowMillis = nowMillis),
-                    observeActiveReviewQueue(
-                        database = database,
-                        workspaceId = workspaceId,
-                        nowMillis = nowMillis,
-                        predicate = predicate,
-                        limit = reviewQueueHeadCardLimit
-                    )
-                ) { row: ReviewWidgetDueCountRow, cards ->
-                    val nextCards: List<ReviewQueueHeadCard> = cards.map { cardWithRelations ->
-                        ReviewQueueHeadCard(
-                            cardId = cardWithRelations.card.cardId,
-                            frontText = cardWithRelations.card.frontText
-                        )
+        database.observeReviewChanges(scope, "cards", "card_tags", "tags").observeAtReviewDueClock(
+            read = { now ->
+                database.withTransaction {
+                    val workspace = database.readReview(scope, now)
+                    val raw = database.reviewCountDao().observeReviewWidgetDueCount(scope.workspaceId, now).first()
+                    val row = workspace.effectiveCount(ReviewDueBadgeCountRow(raw.dueCount, raw.nextDueAtMillis))
+                    val nextCards = workspace.filtered(predicate).activeCards(reviewQueueHeadCardLimit).map {
+                        ReviewQueueHeadCard(cardId = it.card.cardId, frontText = it.card.frontText)
                     }
                     ReviewQueueHead(
-                        workspaceId = workspaceId,
+                        workspaceId = scope.workspaceId,
                         dueCount = row.dueCount,
-                        newCount = row.newCount,
+                        newCount = raw.newCount - workspace.holds.values.count { it.dueAtMillis == null },
                         nextDueAtMillis = row.nextDueAtMillis,
                         topCard = nextCards.firstOrNull(),
                         nextCards = nextCards
@@ -299,30 +491,21 @@ private fun startOfLocalDayMillis(date: LocalDate, zoneId: ZoneId): Long {
     return date.atStartOfDay(zoneId).toInstant().toEpochMilli()
 }
 
-/**
- * Re-queries with a fresh `now` once the next card becomes due, so due counts stay current without
- * polling. Every collection owns its own clock.
- */
 @OptIn(ExperimentalCoroutinesApi::class)
-private fun <T> observeAtReviewDueClock(
-    observeAt: (nowMillis: Long) -> Flow<T>,
+internal fun <T> Flow<Unit>.observeAtReviewDueClock(
+    read: suspend (nowMillis: Long) -> T,
     nextDueAtMillis: (T) -> Long?
-): Flow<T> {
-    return flow {
-        val nowMillisState = MutableStateFlow(value = System.currentTimeMillis())
-        emitAll(
-            nowMillisState.flatMapLatest(observeAt).transformLatest { value ->
-                emit(value)
-                val dueAtMillis: Long = nextDueAtMillis(value) ?: return@transformLatest
-                delay(timeMillis = dueAtMillis - System.currentTimeMillis())
-                // At least the next due time, so that card counts even if the wall clock lags the delay.
-                nowMillisState.value = maxOf(System.currentTimeMillis(), dueAtMillis)
-            }
-        )
+): Flow<T> = transformLatest {
+    var now = System.currentTimeMillis()
+    while (true) {
+        val value = read(now)
+        emit(value)
+        val next = nextDueAtMillis(value) ?: break
+        delay(next - System.currentTimeMillis())
+        now = maxOf(next, System.currentTimeMillis())
     }
 }
 
-/** Due count and the earliest future due time, both at [nowMillis]. */
 internal fun observeReviewDueCountRow(
     database: AppDatabase,
     workspaceId: String,
@@ -545,58 +728,18 @@ internal fun buildReviewTagFilterOptionsFromRows(
     )
 }
 
-internal suspend fun loadReviewDeckSummaries(
-    database: AppDatabase,
-    workspaceId: String,
+internal fun reviewDeckSummaries(
     deckEntities: List<DeckEntity>,
-    storedTagNames: List<String>,
-    nowMillis: Long
+    dueRows: List<ReviewTagCardRow>,
+    workspaceDueCount: Int
 ): List<DeckSummary> {
-    // Run per-deck due-count queries in parallel to avoid N+1 sequential
-    // round-trips when many decks are present.
-    return coroutineScope {
-        deckEntities.map { deck ->
-            async {
-                val filterDefinition: DeckFilterDefinition = decodeDeckFilterDefinition(
-                    filterDefinitionJson = deck.filterDefinitionJson
-                )
-                val dueCards: Int = countReviewDueCards(
-                    database = database,
-                    workspaceId = workspaceId,
-                    nowMillis = nowMillis,
-                    predicate = makeReviewQueuePredicate(
-                        filterDefinition = filterDefinition,
-                        storedTagNames = storedTagNames
-                    )
-                )
-
-                toReviewDeckSummary(
-                    deck = deck,
-                    dueCards = dueCards
-                )
-            }
-        }.awaitAll()
-    }
-}
-
-internal suspend fun countReviewDueCards(
-    database: AppDatabase,
-    workspaceId: String,
-    nowMillis: Long,
-    predicate: ReviewQueuePredicate
-): Int {
-    return when (val tagPredicate: ReviewTagPredicate = predicate.tagPredicate) {
-        ReviewTagPredicate.MatchNone -> 0
-        ReviewTagPredicate.None -> database.reviewCountDao().countReviewDueCards(
-            workspaceId = workspaceId,
-            nowMillis = nowMillis
-        )
-
-        is ReviewTagPredicate.ExactTagNames -> database.reviewCountDao().countReviewDueCardsByAnyTags(
-            workspaceId = workspaceId,
-            nowMillis = nowMillis,
-            tagNames = tagPredicate.tagNames
-        )
+    val idsByTag = dueRows.groupBy({ normalizeTagKey(it.tag) }, ReviewTagCardRow::cardId)
+    return deckEntities.map { deck ->
+        val tags = decodeDeckFilterDefinition(deck.filterDefinitionJson).tags
+        val due = if (tags.isEmpty()) workspaceDueCount else tags.flatMapTo(mutableSetOf()) {
+            idsByTag[normalizeTagKey(it)].orEmpty()
+        }.size
+        toReviewDeckSummary(deck, due)
     }
 }
 

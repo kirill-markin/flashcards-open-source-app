@@ -1,7 +1,7 @@
 import Foundation
 
 enum LocalDatabaseSchema {
-    static let currentVersion: Int = 32
+    static let currentVersion: Int = 33
     static let cardStatusColumnSQL = "TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended'))"
     static let cardStatusHydrationColumnSQL = "INTEGER NOT NULL DEFAULT 0 CHECK (needs_card_status_hydration IN (0, 1))"
     static let guestDemoCleanupDispatchedColumnSQL = "INTEGER NOT NULL DEFAULT 0 CHECK (guest_demo_cleanup_dispatched IN (0, 1))"
@@ -24,6 +24,69 @@ enum LocalDatabaseSchema {
             generation TEXT NOT NULL,
             snapshot_sequence INTEGER NOT NULL DEFAULT 0,
             applied_snapshot_sequence INTEGER NOT NULL DEFAULT 0
+        );
+        """
+
+    static let reviewModesSQL = """
+        CREATE TABLE IF NOT EXISTS main.review_deferrals (
+            owner_id TEXT NOT NULL,
+            workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+            card_id TEXT NOT NULL,
+            deferral_id TEXT,
+            deferred_until_millis INTEGER,
+            client_updated_at_millis INTEGER NOT NULL,
+            last_modified_by_replica_id TEXT NOT NULL,
+            last_operation_id TEXT NOT NULL,
+            fsrs_last_reviewed_at_millis INTEGER,
+            maintenance_revision INTEGER NOT NULL CHECK (maintenance_revision BETWEEN 0 AND 9007199254740991),
+            deleted_at_millis INTEGER,
+            PRIMARY KEY (workspace_id, owner_id, card_id),
+            CHECK (deferred_until_millis IS NOT NULL OR deleted_at_millis IS NOT NULL)
+        );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS main.idx_review_deferrals_remote
+            ON review_deferrals(workspace_id, owner_id, deferral_id)
+            WHERE deferral_id IS NOT NULL;
+
+        CREATE INDEX IF NOT EXISTS main.idx_review_deferrals_active_expiry
+            ON review_deferrals(workspace_id, owner_id, deferred_until_millis, card_id)
+            WHERE deleted_at_millis IS NULL;
+
+        CREATE TABLE IF NOT EXISTS main.practice_answers (
+            attempt_id TEXT PRIMARY KEY NOT NULL,
+            owner_id TEXT NOT NULL,
+            workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+            card_id TEXT NOT NULL,
+            session_id TEXT NOT NULL,
+            rating INTEGER NOT NULL CHECK (rating BETWEEN 0 AND 3),
+            answered_at_client_millis INTEGER NOT NULL,
+            time_zone TEXT NOT NULL CHECK (length(trim(time_zone)) > 0),
+            answered_local_date TEXT NOT NULL CHECK (answered_local_date IS date(answered_local_date, '+0 days')),
+            answered_at_server_millis INTEGER,
+            practice_sequence_id INTEGER CHECK (practice_sequence_id > 0),
+            delay_seconds INTEGER NOT NULL CHECK (delay_seconds > 0),
+            shown_early INTEGER NOT NULL CHECK (shown_early IN (0, 1))
+        );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS main.idx_practice_answers_sequence
+            ON practice_answers(workspace_id, owner_id, practice_sequence_id);
+
+        CREATE INDEX IF NOT EXISTS main.idx_practice_answers_date
+            ON practice_answers(workspace_id, owner_id, answered_local_date, card_id);
+
+        CREATE INDEX IF NOT EXISTS main.idx_practice_answers_time
+            ON practice_answers(workspace_id, owner_id, answered_at_client_millis DESC, attempt_id DESC);
+
+        CREATE INDEX IF NOT EXISTS main.idx_practice_answers_card_time
+            ON practice_answers(workspace_id, owner_id, card_id, answered_at_client_millis DESC, attempt_id DESC);
+
+        CREATE TABLE IF NOT EXISTS main.review_mode_sync_state (
+            owner_id TEXT NOT NULL,
+            workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id) ON DELETE CASCADE,
+            last_applied_practice_sequence_id INTEGER NOT NULL DEFAULT 0 CHECK (last_applied_practice_sequence_id >= 0),
+            has_hydrated_practice_history INTEGER NOT NULL DEFAULT 0 CHECK (has_hydrated_practice_history IN (0, 1)),
+            review_deferrals_snapshot_change_id INTEGER CHECK (review_deferrals_snapshot_change_id >= 0),
+            PRIMARY KEY (workspace_id, owner_id)
         );
         """
 
@@ -213,6 +276,8 @@ enum LocalDatabaseSchema {
 
         \(cardAdditionOnboardingTableSQL)
 
+        \(reviewModesSQL)
+
         CREATE TABLE IF NOT EXISTS app_local_settings (
             settings_id INTEGER PRIMARY KEY CHECK (settings_id = 1),
             installation_id TEXT NOT NULL,
@@ -304,6 +369,9 @@ enum LocalDatabaseSchema {
     DROP TABLE IF EXISTS media_transfer_queue;
     DROP TABLE IF EXISTS media_blob_cache;
     DROP TABLE IF EXISTS sync_state;
+    DROP TABLE IF EXISTS main.review_mode_sync_state;
+    DROP TABLE IF EXISTS main.practice_answers;
+    DROP TABLE IF EXISTS main.review_deferrals;
     DROP TABLE IF EXISTS pending_card_maintenance_refresh;
     DROP TABLE IF EXISTS review_events;
     DROP TABLE IF EXISTS media_assets;

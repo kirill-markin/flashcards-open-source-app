@@ -1093,4 +1093,13 @@
 "settings.firstReviewOnboarding.note" = "Vala ukuze ubone umhlahlandlela futhi lapho ubuyekeza ikhadi.";
 "settings.firstCardAdditionOnboarding.title" = "Umhlahlandlela wokwenza ikhadi lokuqala uqediwe";
 "settings.firstCardAdditionOnboarding.note" = "Vala ukuze uphinde ubone umhlahlandlela uma kungekho makhadi okuphindaphinda.";
+"settings.later.title" = "Kamuva";
+"settings.later.enabled" = "Bonisa inkinobho ethi Kamuva";
+"settings.later.review" = "Buyekeza";
+"settings.practice.title" = "Zijwayeze";
+"settings.reviewDuration.section" = "Izikhawu";
+"settings.reviewDuration.hours" = "%@ (amahora)";
+"settings.reviewDuration.minutes" = "%@ (imizuzu)";
+"settings.reviewDuration.invalid" = "Faka inani elingaphezu kukaziro eliba yinombolo ephelele uma liguqulelwa kumasekhondi.";
+"settings.reviewDuration.tooLong" = "Faka isikhathi esifushane.";
 "settings.subscription.allowanceReset" = "Umkhawulo wakho wemiyalezo ye-AI uqala kabusha ngosuku lokuqala lwenyanga ngayinye ngo-00:00 UTC.";

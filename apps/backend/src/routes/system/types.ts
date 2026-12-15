@@ -1,6 +1,11 @@
 import type { loadAiUsageStatus } from "../../aiUsage";
 import type { loadBrowserGuestAiTrialStatus } from "../../aiUsage/browserGuestTrial/repository";
-import type { AccountPreferences, AccountTheme, AnalyticsConsentChoice } from "../../auth/ensureUser";
+import type {
+  AccountPreferences,
+  AccountTheme,
+  AnalyticsConsentChoice,
+  ReviewTimingPreferences,
+} from "../../auth/ensureUser";
 import type {
   FriendInvitationAcceptInput,
   FriendInvitationAcceptResponse,
@@ -69,7 +74,7 @@ export type ProgressRequestedParameters = Readonly<{
 export type AnalyticsPreferenceWriteOrigin = "user_action" | "reconciliation";
 
 /**
- * One PATCH body: a field the request left out is null here and keeps its stored value.
+ * Omitted timing fields stay absent. Other omitted values are null. Both preserve the stored value.
  *
  * The two origins are per column rather than one for the body, because the two columns answer
  * different questions (db/migrations/0149_product_analytics_off_switch.sql forbids deriving either
@@ -78,7 +83,7 @@ export type AnalyticsPreferenceWriteOrigin = "user_action" | "reconciliation";
  * a person's own switch, and "user_action" would let a stale answer through, which is the defect
  * this field exists to stop.
  */
-export type AccountPreferencesUpdate = Readonly<{
+export type AccountPreferencesUpdate = Partial<ReviewTimingPreferences> & Readonly<{
   accentColor: string | null;
   theme: AccountTheme | null;
   followSystemAppearance: boolean | null;

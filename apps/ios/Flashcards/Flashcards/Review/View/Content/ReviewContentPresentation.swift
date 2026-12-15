@@ -22,7 +22,7 @@ enum ReviewContentPresentationMode: Equatable {
 enum ReviewRenderedContent {
     case shortPlain(String)
     case paragraphPlain(String)
-    case markdown(MarkdownContent)
+    case markdown(ReviewMarkdownContent)
     case managedMarkdown(ReviewManagedMarkdownContent)
     /// Native text surfaces keep their literal prose and render only accepted math.
     case mathText([ReviewMathBlock])
@@ -38,7 +38,7 @@ struct ReviewManagedMarkdownContent {
 
 enum ReviewManagedMarkdownBlock {
     /// A Markdown fragment together with only the accepted inline formulas it references.
-    case markdown(MarkdownContent, inlineMath: [ReviewInlineMathReference])
+    case markdown(ReviewMarkdownContent, inlineMath: [ReviewInlineMathReference])
     case formula(ReviewFormulaContent)
     case managedMedia(ReviewManagedMediaReference)
     /// A top-level gallery paragraph with at least one managed image; other galleries stay Markdown.
@@ -118,8 +118,48 @@ func classifyReviewContentPresentation(text: String) -> ReviewContentPresentatio
     return fitsReviewShortPlainLayout(trimmedText: trimmedText) ? .shortPlain : .paragraphPlain
 }
 
-func makeReviewMarkdownContent(text: String) -> MarkdownContent {
-    MarkdownContent(text)
+enum ReviewMarkdownContent {
+    case source(MarkdownContent)
+    case prepared(Result<Parsed, Error>)
+
+    struct Parsed {
+        let source: String
+        let value: AttributedString
+    }
+
+    func parsed() throws -> Parsed {
+        switch self {
+        case .source(let markdown):
+            let source = markdown.renderMarkdown()
+            let value = try AttributedString(
+                markdown: source, options: .init(interpretedSyntax: .full, appliesSourcePositionAttributes: true)
+            )
+            return Parsed(source: source, value: value)
+        case .prepared(let result):
+            return try result.get()
+        }
+    }
+}
+
+private func makeReviewMarkdownContent(text: String) -> ReviewMarkdownContent {
+    .source(MarkdownContent(text))
+}
+
+// Prepare only the final fragments of Review faces. Other text surfaces parse on demand.
+func makePreparedReviewContent(text: String) -> ReviewRenderedContent {
+    let content = makeReviewRenderedContent(text: text)
+    switch content {
+    case .markdown(let markdown):
+        return .markdown(.prepared(Result { try markdown.parsed() }))
+    case .managedMarkdown(let managed):
+        let blocks = managed.blocks.map { block -> ReviewManagedMarkdownBlock in
+            guard case .markdown(let markdown, let formulas) = block else { return block }
+            return .markdown(.prepared(Result { try markdown.parsed() }), inlineMath: formulas)
+        }
+        return .managedMarkdown(ReviewManagedMarkdownContent(blocks: blocks))
+    case .shortPlain, .paragraphPlain, .mathText:
+        return content
+    }
 }
 
 func makeReviewRenderedContent(text: String) -> ReviewRenderedContent {

@@ -2,12 +2,14 @@
  * Decoded review images kept ready before their card side mounts, so the card shown after a rating
  * and a revealed answer paint their images on the first frame: docs/fsrs-scheduling-logic.md#non-blocking-review
  */
+import { useEffect, useInsertionEffect, useRef } from "react";
+import type { AnalyticsReviewMode } from "../../../../../analytics/events";
 import {
   markIndexedDbOpenRecoveryFailureAndCheckActive,
   type IndexedDbOpenRecoveryState,
 } from "../../../../../appError/AppErrorContext";
 import { parseManagedImageMarkdownReferences } from "../../../../../media/managedMediaMarkdown";
-import type { MediaAsset } from "../../../../../types";
+import type { Card, MediaAsset } from "../../../../../types";
 import {
   acquireManagedMediaObjectUrl,
   releaseManagedMediaObjectUrl,
@@ -200,4 +202,52 @@ export async function prepareReviewImages(
       });
     }
   }));
+}
+
+export function usePreparedReviewImages(
+  workspaceId: string | null,
+  ownerKey: string,
+  mode: AnalyticsReviewMode,
+  review: ReadonlyArray<Card>,
+  practice: ReadonlyArray<Card>,
+  recovery: IndexedDbOpenRecoveryState,
+): void {
+  const pending = useRef(new Map<string, AbortController>());
+  // Activity detaches effects during settings navigation. Keep both modes warm until actual exit.
+  useInsertionEffect(() => () => {
+    for (const controller of pending.current.values()) controller.abort();
+    pending.current.clear();
+    releasePreparedImagesExcept(null, []);
+  }, [workspaceId, ownerKey]);
+
+  const [shown, next] = review;
+  const [question, upcoming] = practice;
+  useEffect(() => {
+    if (workspaceId === null) return;
+    const ids = collectReviewImageMediaAssetIds([
+      mode === "practice" ? shown?.frontText ?? "" : "",
+      shown?.backText ?? "", next?.frontText ?? "", next?.backText ?? "",
+      question?.frontText ?? "", question?.backText ?? "", upcoming?.frontText ?? "", upcoming?.backText ?? "",
+    ]);
+    const kept = new Set([...ids, ...collectReviewImageMediaAssetIds([shown?.frontText ?? ""])]);
+    releasePreparedImagesExcept(workspaceId, [...kept]);
+    // Promotion must not abort a decode that is still needed on the new card.
+    for (const [id, controller] of pending.current) {
+      if (!kept.has(id)) {
+        controller.abort();
+        pending.current.delete(id);
+      }
+    }
+    for (const id of ids) {
+      if (pending.current.has(id) || getPreparedReviewImage(workspaceId, id) !== null) continue;
+      const controller = new AbortController();
+      pending.current.set(id, controller);
+      void prepareReviewImages(workspaceId, [id], recovery, controller.signal).finally(() => {
+        if (pending.current.get(id) === controller) pending.current.delete(id);
+      });
+    }
+  }, [
+    workspaceId, ownerKey, mode, recovery, shown?.frontText, shown?.backText, next?.frontText, next?.backText,
+    question?.frontText, question?.backText, upcoming?.frontText, upcoming?.backText,
+  ]);
 }

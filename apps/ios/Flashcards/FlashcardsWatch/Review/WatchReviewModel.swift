@@ -18,9 +18,8 @@ enum WatchReviewReloadIntent: Equatable {
 }
 
 /**
- The watch's Review session over the shared queue runtime, scheduler and submission path. A rating
- hides its card at once, saves it to the local outbox, starts a sync, and rereads only the bounded
- queue window and counts. See docs/fsrs-scheduling-logic.md#non-blocking-review.
+ The compact Watch UI supports scheduled Review only. It honors synced Later holds but offers
+ neither Later nor Practice. The question, Show answer and four ratings use the shared Review queue.
  */
 @Observable
 @MainActor
@@ -38,9 +37,10 @@ final class WatchReviewModel {
     @ObservationIgnored private let submissionExecutor: ReviewSubmissionExecutor
     @ObservationIgnored private let databaseURL: URL
     @ObservationIgnored private var requestedReviewFilter: ReviewFilter
-    @ObservationIgnored private var workspaceId: String?
+    @ObservationIgnored private var scope: ReviewModeScope?
+    @ObservationIgnored private var appliedRefreshVersion: Int?
     @ObservationIgnored private var resolvedReviewQuery: ResolvedReviewQuery?
-    /// Changes with every rating, so a read that started before it is redone instead of applied.
+    /// Rejects late reads and taps after a rating, rollback or change of presentation.
     @ObservationIgnored private var queueRevision: Int
     @ObservationIgnored private var activeReload: Task<Void, Never>?
     @ObservationIgnored private var pendingReloadIntent: WatchReviewReloadIntent?
@@ -66,7 +66,8 @@ final class WatchReviewModel {
         self.schedulerSettings = nil
         self.revealedCardId = nil
         self.requestedReviewFilter = reviewFilter
-        self.workspaceId = nil
+        self.scope = nil
+        self.appliedRefreshVersion = nil
         self.resolvedReviewQuery = nil
         self.queueRevision = 0
         self.activeReload = nil
@@ -76,8 +77,13 @@ final class WatchReviewModel {
         self.isStopped = false
     }
 
+    private var canReview: Bool {
+        !self.isStopped && self.session.state == .ready
+    }
+
     var presentedCard: Card? {
-        currentReviewCard(reviewQueue: self.runtime.effectiveReviewQueue(publishedState: self.reviewState))
+        guard self.canReview, self.loadState == .loaded else { return nil }
+        return currentReviewCard(reviewQueue: self.runtime.effectiveReviewQueue(publishedState: self.reviewState))
     }
 
     var isAnswerRevealed: Bool {
@@ -96,10 +102,11 @@ final class WatchReviewModel {
     }
 
     func selectReviewFilter(reviewFilter: ReviewFilter) {
-        guard reviewFilter != self.requestedReviewFilter else {
+        guard self.canReview, reviewFilter != self.requestedReviewFilter else {
             return
         }
         self.requestedReviewFilter = reviewFilter
+        self.appliedRefreshVersion = nil
         // Picking the scope already shown, such as the all-cards fallback the iPhone saves after the selected
         // deck was deleted, keeps the card, as on iPhone.
         guard reviewFilter != self.reviewState.selectedReviewFilter else {
@@ -116,6 +123,7 @@ final class WatchReviewModel {
     }
 
     func retry() {
+        guard self.canReview else { return }
         self.loadState = .loading
         self.requestReload(intent: .startNewSession)
     }
@@ -129,27 +137,56 @@ final class WatchReviewModel {
         self.runtime.cancelForAccountDeletion()
     }
 
-    func revealAnswer() {
-        guard let presentedCard = self.presentedCard, self.isAnswerRevealed == false else {
-            return
+    private func withCurrentPresentation(_ action: @escaping @MainActor (Card) -> Void) {
+        guard let card = self.presentedCard, let scope, self.appliedRefreshVersion != nil,
+              self.session.reviewFilter == self.requestedReviewFilter else { return }
+        let revision = self.queueRevision
+        let filter = self.requestedReviewFilter
+        let revealed = self.revealedCardId
+        func stillPresented() -> Bool {
+            self.queueRevision == revision && self.revealedCardId == revealed
+                && self.requestedReviewFilter == filter && self.session.reviewFilter == filter
+                && self.presentedCard == card
         }
-        self.revealedCardId = presentedCard.cardId
-        Analytics.track(.reviewCardRevealed)
+
+        Task { @MainActor in
+            do {
+                // A hot page can have committed before the session publishes its refresh version.
+                let token = try await self.reader.remoteCardRefreshToken(scope: scope)
+                guard stillPresented() else { return }
+                if token != nil || self.session.reviewRefreshVersion != self.appliedRefreshVersion {
+                    await self.reload(intent: .keepShownCard)
+                    guard stillPresented() else { return }
+                }
+                action(card)
+            } catch {
+                if stillPresented() { self.failReload(error: error) }
+            }
+        }
+    }
+
+    func revealAnswer() {
+        guard !self.isAnswerRevealed else { return }
+        self.withCurrentPresentation { card in
+            self.revealedCardId = card.cardId
+            Analytics.track(.reviewCardRevealed)
+        }
     }
 
     func rate(rating: ReviewRating) {
-        guard self.isStopped == false,
-              self.isAnswerRevealed,
-              let presentedCard = self.presentedCard,
-              let workspaceId = self.workspaceId,
-              let resolvedReviewQuery = self.resolvedReviewQuery else {
-            return
+        guard self.isAnswerRevealed else { return }
+        self.withCurrentPresentation { card in
+            self.enqueueRating(rating: rating, presentedCard: card)
         }
+    }
+
+    private func enqueueRating(rating: ReviewRating, presentedCard: Card) {
+        guard let scope, let resolvedReviewQuery else { return }
 
         do {
             self.reviewState = try self.runtime.enqueueReviewSubmission(
                 publishedState: self.reviewState,
-                workspaceId: workspaceId,
+                workspaceId: scope.workspaceId,
                 cardId: presentedCard.cardId,
                 rating: rating,
                 reviewContext: ReviewSubmissionContext(
@@ -175,25 +212,19 @@ final class WatchReviewModel {
             await self.processPendingSubmissions()
             let shouldRestart = self.runtime.finishReviewProcessor()
             self.activeProcessor = nil
-            if shouldRestart && self.isStopped == false {
+            if shouldRestart && self.canReview {
                 self.startProcessorIfNeeded()
             }
         }
     }
 
     private func processPendingSubmissions() async {
-        while self.isStopped == false, let request = self.runtime.dequeuePendingReviewRequest() {
+        while self.canReview, let request = self.runtime.dequeuePendingReviewRequest() {
             do {
-                _ = try await self.submissionExecutor.submitReview(
-                    workspaceId: request.workspaceId,
-                    submission: ReviewSubmission(
-                        cardId: request.cardId,
-                        rating: request.rating,
-                        reviewedAtClient: request.reviewedAtClient,
-                        reviewedTimeZone: request.reviewedTimeZone
-                    )
-                )
+                guard let scope else { throw CancellationError() }
+                _ = try await self.submissionExecutor.submitWatchReview(scope: scope, request: request)
             } catch {
+                guard self.canReview else { return }
                 Analytics.track(
                     .reviewAnswerFailed(reason: analyticsReviewAnswerFailureReason(error: error)),
                     screen: .review
@@ -202,17 +233,18 @@ final class WatchReviewModel {
                 await self.restoreFailedReviewSubmission(request: request, error: error)
                 continue
             }
-            guard self.isStopped == false else {
+            guard self.canReview else {
                 return
             }
 
             // The rating is already in the local outbox, so the sync can push it.
             Task { @MainActor in
+                guard self.canReview else { return }
                 await self.session.syncNow()
             }
             // The rated card leaves the window before it stops being pending, so it never shows again.
             await self.reload(intent: .keepShownCard)
-            guard self.isStopped == false else {
+            guard self.canReview else {
                 return
             }
             self.reviewState = self.runtime.completeReviewSubmission(
@@ -223,25 +255,38 @@ final class WatchReviewModel {
         }
     }
 
-    /// Nothing was saved, so the card returns as the shown card with its answer revealed, as before the
-    /// rating; a stop or workspace switch during the reread leaves it out.
+    private func eligibleSubmissionCard(request: ReviewSubmissionRequest, now: Date) async throws -> Card? {
+        guard let scope = self.scope, self.canReview else { throw CancellationError() }
+        let version = self.session.reviewRefreshVersion
+        let result = try await self.reader.loadSubmissionCard(scope: scope, request: request, now: now)
+        let token = try await self.reader.remoteCardRefreshToken(scope: scope)
+        try Task.checkCancellation()
+        guard self.canReview, self.session.reviewRefreshVersion == version, token == result.refreshToken else {
+            throw LocalStoreError.validation("Watch Review changed while checking card \(request.cardId)")
+        }
+        return result.card
+    }
+
     private func restoreFailedReviewSubmission(request: ReviewSubmissionRequest, error: Error) async {
-        let validationContext: ReviewSubmissionRollbackValidationContext?
+        var message = Flashcards.errorMessage(error: error)
+        var candidate: Card?
         do {
-            validationContext = try await self.reader.loadRollbackValidationContext(now: Date())
+            candidate = try await self.eligibleSubmissionCard(request: request, now: Date())
         } catch {
             logWatchReviewFailure(event: "watch_review_rollback_load_failed", error: error)
-            validationContext = nil
+            message += "\n\nReload failed: \(Flashcards.errorMessage(error: error))"
         }
-        guard self.isStopped == false else {
-            return
-        }
+        guard self.canReview, self.runtime.ownsReviewSubmission(request) else { return }
 
+        let sameSession = self.requestedReviewFilter == self.session.reviewFilter
+            && self.runtime.reviewSubmissionRequestMatchesCurrentSession(
+                publishedState: self.reviewState, request: request, validationContext: nil
+            )
         self.reviewState = self.runtime.failReviewSubmission(
             publishedState: self.reviewState,
-            request: request,
-            message: Flashcards.errorMessage(error: error),
-            validationContext: validationContext?.currentWorkspaceId == self.workspaceId ? validationContext : nil
+            cardId: request.cardId, transitionId: request.id, message: message,
+            eligibleRollbackCard: sameSession ? candidate : nil,
+            restorePresentation: self.runtime.state.lastTransitionId == request.id && self.revealedCardId == nil
         )
         // A read that started before the card returned would replace it as the shown card.
         self.queueRevision += 1
@@ -251,6 +296,7 @@ final class WatchReviewModel {
     }
 
     private func requestReload(intent: WatchReviewReloadIntent) {
+        guard self.canReview else { return }
         Task { @MainActor in
             await self.reload(intent: intent)
         }
@@ -259,6 +305,7 @@ final class WatchReviewModel {
     /// A call during a running reload waits for it and one more run after it, so it always sees the
     /// database as of the call.
     private func reload(intent: WatchReviewReloadIntent) async {
+        guard self.canReview else { return }
         self.mergePendingReloadIntent(intent: intent)
         if let activeReload = self.activeReload {
             await activeReload.value
@@ -266,7 +313,7 @@ final class WatchReviewModel {
         }
 
         let task = Task { @MainActor in
-            while self.isStopped == false, let nextIntent = self.pendingReloadIntent {
+            while self.canReview, let nextIntent = self.pendingReloadIntent {
                 self.pendingReloadIntent = nil
                 await self.reloadOnce(intent: nextIntent)
             }
@@ -280,9 +327,17 @@ final class WatchReviewModel {
         self.pendingReloadIntent = self.pendingReloadIntent == .startNewSession ? .startNewSession : intent
     }
 
+    private func failReload(error: Error) {
+        guard self.canReview else { return }
+        logWatchReviewFailure(event: "watch_review_load_failed", error: error)
+        self.revealedCardId = nil
+        self.loadState = .failed(message: Flashcards.errorMessage(error: error))
+    }
+
     private func reloadOnce(intent: WatchReviewReloadIntent) async {
         let now = Date()
         let revision = self.queueRevision
+        let refreshVersion = self.session.reviewRefreshVersion
         let requestedReviewFilter = self.requestedReviewFilter
         let effectiveQueue = self.runtime.effectiveReviewQueue(publishedState: self.reviewState)
         let shownCardId = intent == .keepShownCard ? currentReviewCard(reviewQueue: effectiveQueue)?.cardId : nil
@@ -292,29 +347,24 @@ final class WatchReviewModel {
         do {
             snapshot = try await self.reader.loadSnapshot(
                 request: WatchReviewSnapshotRequest(
+                    scope: self.scope,
                     requestedReviewFilter: requestedReviewFilter,
-                    keptCardIds: [shownCardId, nextCardId].compactMap { cardId in cardId },
+                    keptCardIds: Set([shownCardId, nextCardId].compactMap { $0 }),
                     now: now,
                     seedQueueSize: watchReviewSeedQueueSize
                 )
             )
-        } catch {
-            guard self.isStopped == false else {
+            let token = try await self.reader.remoteCardRefreshToken(scope: snapshot.scope)
+            guard self.canReview, !Task.isCancelled, self.session.reviewFilter == self.requestedReviewFilter else { return }
+            guard revision == self.queueRevision, requestedReviewFilter == self.requestedReviewFilter,
+                  refreshVersion == self.session.reviewRefreshVersion, token == snapshot.remoteCardRefreshToken else {
+                self.mergePendingReloadIntent(intent: intent)
                 return
             }
-            logWatchReviewFailure(event: "watch_review_load_failed", error: error)
-            // A card already on screen stays reviewable; only an empty screen shows the failure.
-            if self.presentedCard == nil {
-                self.loadState = .failed(message: Flashcards.errorMessage(error: error))
-            }
-            return
-        }
-        guard self.isStopped == false, Task.isCancelled == false else {
-            return
-        }
-        guard revision == self.queueRevision, requestedReviewFilter == self.requestedReviewFilter else {
-            // A rating or filter change happened during the read, so its kept cards are outdated.
-            self.mergePendingReloadIntent(intent: intent)
+        } catch {
+            guard revision == self.queueRevision, requestedReviewFilter == self.requestedReviewFilter,
+                  refreshVersion == self.session.reviewRefreshVersion, !Task.isCancelled else { return }
+            self.failReload(error: error)
             return
         }
 
@@ -329,36 +379,19 @@ final class WatchReviewModel {
         now: Date
     ) {
         let resolvedReviewFilter = snapshot.resolvedReviewQuery.reviewFilter
-        // A workspace change or a selected deck that disappeared is a new scope, so the session starts over;
-        // once the scope is all cards, later reloads keep the shown card.
-        let startsNewSession = intent == .startNewSession
-            || snapshot.workspaceId != self.workspaceId
-            || (
-                isMissingDeckReviewFilterFallback(
-                    requestedReviewFilter: self.requestedReviewFilter,
-                    resolvedReviewFilter: resolvedReviewFilter
-                )
-                && self.reviewState.selectedReviewFilter != resolvedReviewFilter
-            )
-        let pendingReviewCardIds = self.reviewState.pendingReviewCardIds
-        let validatedShownCard = startsNewSession ? nil : presentedReviewCardForBackgroundRefresh(
-            reviewQueue: [],
-            presentedCardId: shownCardId,
-            pendingReviewCardIds: pendingReviewCardIds,
-            resolvedReviewFilter: resolvedReviewFilter,
-            decks: snapshot.decks,
-            cards: snapshot.keptCards,
-            now: now
-        )
-        let validatedNextCard = startsNewSession ? nil : presentedReviewCardForBackgroundRefresh(
-            reviewQueue: [],
-            presentedCardId: nextCardId,
-            pendingReviewCardIds: pendingReviewCardIds,
-            resolvedReviewFilter: resolvedReviewFilter,
-            decks: snapshot.decks,
-            cards: snapshot.keptCards,
-            now: now
-        )
+        // A deck disappearing or returning changes scope. A tag selection normalizing to All does not.
+        let deckChanged = if case .deck = self.requestedReviewFilter {
+            self.reviewState.selectedReviewFilter != resolvedReviewFilter
+        } else {
+            false
+        }
+        let startsNewSession = intent == .startNewSession || deckChanged
+        func retainedCard(_ id: String?) -> Card? {
+            guard !startsNewSession, let id, !self.reviewState.pendingReviewCardIds.contains(id) else { return nil }
+            return snapshot.keptCards[id]
+        }
+        let validatedShownCard = retainedCard(shownCardId)
+        let validatedNextCard = retainedCard(nextCardId)
         // A shown card that left review advances to the prepared next card.
         let preservedShownCard = validatedShownCard ?? validatedNextCard
         let preservedNextCard = validatedShownCard == nil ? nil : validatedNextCard
@@ -366,7 +399,7 @@ final class WatchReviewModel {
         let plan = self.runtime.startReviewLoad(
             publishedState: self.reviewState,
             resolvedReviewQuery: snapshot.resolvedReviewQuery,
-            workspaceId: snapshot.workspaceId,
+            workspaceId: snapshot.scope.workspaceId,
             databaseURL: self.databaseURL,
             now: now,
             preservedPresentedReviewCard: preservedShownCard,
@@ -389,10 +422,12 @@ final class WatchReviewModel {
             return
         }
 
-        if startsNewSession {
+        if startsNewSession || shownCardId != loadedState.presentedReviewCard?.cardId {
+            self.queueRevision += 1
             self.revealedCardId = nil
         }
-        self.workspaceId = snapshot.workspaceId
+        self.scope = snapshot.scope
+        self.appliedRefreshVersion = self.session.reviewRefreshVersion
         self.resolvedReviewQuery = snapshot.resolvedReviewQuery
         self.schedulerSettings = snapshot.schedulerSettings
         self.nextDueAt = snapshot.nextDueAt
@@ -401,7 +436,7 @@ final class WatchReviewModel {
         self.scheduleNextDueRefresh(nextDueAt: snapshot.nextDueAt)
         if let token = snapshot.remoteCardRefreshToken {
             do {
-                try self.session.finishRemoteCardRefresh(workspaceId: snapshot.workspaceId, token: token)
+                try self.session.finishRemoteCardRefresh(workspaceId: snapshot.scope.workspaceId, token: token)
             } catch {
                 logWatchReviewFailure(event: "watch_review_refresh_acknowledgement_failed", error: error)
             }

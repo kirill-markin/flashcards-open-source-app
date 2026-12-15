@@ -1,97 +1,222 @@
 import { pullReviewHistorySync } from "../../../api";
+import { bindSessionIdentitySignal, getCachedSessionAccountId } from "../../../api/transport/transport";
+import { waitForTransportDelay } from "../../../api/transport/transportSignals";
 import { webAppVersion } from "../../../clientIdentity";
+import { applyReviewHistorySyncPage, loadWorkspaceSyncState } from "../../../localDb/cards/workspace";
 import {
-  applyReviewHistorySyncPage,
-  hasHydratedReviewHistory,
-  loadLastAppliedReviewSequenceId,
-} from "../../../localDb/cards/workspace";
+  applyPracticeHistorySyncPage,
+  loadPracticeHistoryCheckpoint,
+} from "../../../localDb/reviews/practiceHistory";
+import { bindReviewModeSyncAccount, loadCloudSettings, SyncCacheOwnerChangedError } from "../../../localDb/sync/cloudSettings";
+import type { ProgressPracticeHistoryWatermark, SessionInfo, SyncReviewHistoryPullResult } from "../../../types";
+import { scheduleDeferredProgressRefresh } from "../../progress/invalidation/deferredProgressRefresh";
+import { verifiedSyncAccount } from "../../session/cloud/workspaceSessionCloud";
+import { readBrowserGuestVerificationGeneration, requireBrowserGuestVerificationGeneration } from "../../session/guest/browserGuestSession";
+import { requireBrowserGuestSyncReady, runWithBrowserGuestWorkLock } from "../../session/guest/browserGuestStorage";
+import { announceWorkspaceLocalDataChangeToOtherTabs } from "../engine/otherTabWorkspaceChanges";
+import { runWithWorkspaceSyncLock, WorkspaceMaintenancePendingError } from "../engine/workspaceMaintenanceLock";
 import { syncIncrementalPageSize } from "./constants";
+import { createEmptyRemoteSyncFlags } from "./syncFlags";
 import type {
   RemoteSyncFlags,
   WorkspaceRemoteSyncInput,
 } from "./types";
 
+async function pullHistoryPage(
+  owner: Pick<WorkspaceRemoteSyncInput, "workspaceId" | "userId" | "installationId" | "signal">,
+  afterReviewSequenceId: number,
+  afterPracticeSequenceId: number,
+): Promise<SyncReviewHistoryPullResult> {
+  const page = await pullReviewHistorySync(
+    owner.workspaceId, owner.userId, owner.installationId, "web", webAppVersion,
+    afterReviewSequenceId, afterPracticeSequenceId, syncIncrementalPageSize, owner.signal,
+  );
+  if (page.reviewEvents.length > syncIncrementalPageSize || (page.practiceAnswers?.length ?? 0) > syncIncrementalPageSize) {
+    throw new Error(`History page exceeds the requested limit of ${syncIncrementalPageSize}`);
+  }
+  return page;
+}
+
+type PracticeHistoryTarget = ProgressPracticeHistoryWatermark & Readonly<{ signal: AbortSignal }>;
+
+export async function backfillPracticeHistory(
+  session: SessionInfo,
+  installationId: string,
+  targets: ReadonlyArray<PracticeHistoryTarget>,
+  signal: AbortSignal,
+): Promise<void> {
+  const { userId } = session;
+  const syncAccount = verifiedSyncAccount(session);
+  const guest = session.browserGuestCapabilities?.isGuest === true;
+  const generation = guest ? readBrowserGuestVerificationGeneration(userId) : null;
+  const binding = bindSessionIdentitySignal(signal);
+  const owner = { userId, installationId, syncAccount, signal: binding.signal };
+  function requireCurrentOwner(): void {
+    binding.signal.throwIfAborted();
+    if (getCachedSessionAccountId() !== syncAccount.canonicalAccountId) {
+      throw new SyncCacheOwnerChangedError("The progress account changed. Reload the page.");
+    }
+    if (guest) requireBrowserGuestVerificationGeneration(userId, generation);
+  }
+
+  const changed = new Set<PracticeHistoryTarget>();
+  try {
+    for (const target of targets) {
+      if (target.signal.aborted) continue;
+      const { workspaceId, practiceSequenceId } = target;
+      const scope = { ...owner, workspaceId, signal: AbortSignal.any([binding.signal, target.signal]) };
+      const requireCurrent = (): void => {
+        requireCurrentOwner();
+        target.signal.throwIfAborted();
+      };
+      const pull = async (): Promise<void> => {
+        await loadCloudSettings(scope);
+        requireCurrent();
+        if (guest) requireBrowserGuestSyncReady(userId);
+        if (syncAccount.canonicalAccountId !== userId) {
+          await bindReviewModeSyncAccount(scope, syncAccount, requireCurrent);
+        }
+        let checkpoint = await loadPracticeHistoryCheckpoint(scope);
+        requireCurrent();
+        if (practiceSequenceId === 0 && (checkpoint?.lastAppliedPracticeSequenceId ?? 0) === 0) {
+          if (checkpoint?.hasHydratedPracticeHistory) return;
+          const applied = await applyPracticeHistorySyncPage(scope, checkpoint, {
+            practiceAnswers: [], nextPracticeSequenceId: 0, practiceHasMore: false,
+          }, requireCurrent);
+          if (applied.didChange) changed.add(target);
+          return;
+        }
+        while (!checkpoint?.hasHydratedPracticeHistory || checkpoint.lastAppliedPracticeSequenceId < practiceSequenceId) {
+          requireCurrent();
+          // Skip the ordinary stream on the wire. Its local cursor belongs to the selected workspace's sync.
+          const page = await pullHistoryPage(scope, Number.MAX_SAFE_INTEGER, checkpoint?.lastAppliedPracticeSequenceId ?? 0);
+          requireCurrent();
+          if (page.practiceAnswers === undefined) {
+            throw new Error(`History response for ${workspaceId} omitted the Practice stream`);
+          }
+          if (!page.practiceHasMore && page.nextPracticeSequenceId < practiceSequenceId) {
+            throw new Error(`Practice history for ${workspaceId} ended before the reported sequence ${practiceSequenceId}`);
+          }
+          const applied = await applyPracticeHistorySyncPage(scope, checkpoint, page, requireCurrent);
+          if (applied.didChange) changed.add(target);
+          checkpoint = applied.checkpoint;
+          if (!checkpoint.hasHydratedPracticeHistory) await waitForTransportDelay(0, scope.signal);
+        }
+      };
+      const coordinatedPull = () => guest
+        ? runWithBrowserGuestWorkLock(scope.signal, pull)
+        : runWithWorkspaceSyncLock(scope, pull);
+      const key = `flashcards-practice-history:${JSON.stringify([userId, installationId, workspaceId])}`;
+      try {
+        const outcome = typeof navigator.locks?.request === "function"
+          ? await navigator.locks.request(key, { signal: scope.signal }, coordinatedPull)
+          : await coordinatedPull();
+        if (outcome === "contended") {
+          throw new WorkspaceMaintenancePendingError(`Workspace maintenance blocked Practice history for ${workspaceId}`);
+        }
+      } catch (error) {
+        if (!target.signal.aborted || error !== target.signal.reason) throw error;
+      }
+    }
+  } finally {
+    try {
+      if (changed.size > 0 && !binding.signal.aborted) {
+        await loadCloudSettings(owner);
+        requireCurrentOwner();
+        const currentChanges = [...changed].filter((target) => !target.signal.aborted);
+        const refresh = {
+          didChangeLocalProgress: true, didChangeReviewSchedule: false, didChangeServerProgress: false,
+          didChangeCardTags: false, progressOnly: true,
+        } as const;
+        for (const { workspaceId } of currentChanges) announceWorkspaceLocalDataChangeToOtherTabs(userId, workspaceId, refresh);
+        if (currentChanges.length > 0) scheduleDeferredProgressRefresh(refresh);
+      }
+    } finally {
+      binding.dispose();
+    }
+  }
+}
+
 export async function pullReviewHistory(input: WorkspaceRemoteSyncInput): Promise<RemoteSyncFlags> {
-  let afterReviewSequenceId = await loadLastAppliedReviewSequenceId(input.workspaceId);
-  if (input.hasFailed()) {
-    return {
-      didChangeProgressHistory: false,
-      didChangeReviewSchedule: false,
-      didApplyRemoteChanges: false,
-    };
+  function requireCurrentSync(): void {
+    input.signal.throwIfAborted();
+    input.indexedDbOpenRecoveryState.throwIfFailed();
+    input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
   }
-  const reviewHistoryHydrated = await hasHydratedReviewHistory(input.workspaceId);
-  if (input.hasFailed()) {
-    return {
-      didChangeProgressHistory: false,
-      didChangeReviewSchedule: false,
-      didApplyRemoteChanges: false,
-    };
-  }
-  input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
-  let didChangeProgressHistory = false;
 
-  while (true) {
-    if (input.hasFailed()) {
-      return {
-        didChangeProgressHistory,
+  if (input.hasFailed()) return createEmptyRemoteSyncFlags();
+  requireCurrentSync();
+  const [reviewState, practiceState] = await Promise.all([
+    loadWorkspaceSyncState(input.workspaceId),
+    loadPracticeHistoryCheckpoint(input),
+  ]);
+  let afterReviewSequenceId = reviewState?.lastAppliedReviewSequenceId ?? 0;
+  let reviewHistoryHydrated = reviewState?.hasHydratedReviewHistory ?? false;
+  let practiceCheckpoint = practiceState;
+  let didChangeReviews = false;
+  let didChangePractice = false;
+  let completed = false;
+
+  try {
+    while (!input.hasFailed()) {
+      requireCurrentSync();
+      const page = await pullHistoryPage(input, afterReviewSequenceId, practiceCheckpoint?.lastAppliedPracticeSequenceId ?? 0);
+      if (input.hasFailed()) break;
+      requireCurrentSync();
+      if (page.nextReviewSequenceId < afterReviewSequenceId || (page.hasMore && page.nextReviewSequenceId === afterReviewSequenceId)) {
+        throw new Error(`Invalid review history cursor ${page.nextReviewSequenceId} after ${afterReviewSequenceId}`);
+      }
+
+      if (page.reviewEvents.length > 0 || !reviewHistoryHydrated || page.nextReviewSequenceId !== afterReviewSequenceId) {
+        await applyReviewHistorySyncPage(input.workspaceId, page.reviewEvents, {
+          owner: input,
+          lastAppliedReviewSequenceId: page.nextReviewSequenceId,
+          markReviewHistoryHydrated: !reviewHistoryHydrated && !page.hasMore,
+        });
+        if (input.hasFailed()) break;
+        requireCurrentSync();
+        didChangeReviews ||= page.reviewEvents.length > 0;
+        reviewHistoryHydrated ||= !page.hasMore;
+        afterReviewSequenceId = page.nextReviewSequenceId;
+      } else if (page.practiceAnswers === undefined) {
+        // An empty legacy page skips both owner-guarded transactions.
+        await loadCloudSettings(input);
+        if (input.hasFailed()) break;
+        requireCurrentSync();
+      }
+
+      if (page.practiceAnswers !== undefined) {
+        const applied = await applyPracticeHistorySyncPage(input, practiceCheckpoint, page, requireCurrentSync);
+        practiceCheckpoint = applied.checkpoint;
+        didChangePractice ||= applied.didChange;
+        if (input.hasFailed()) break;
+        requireCurrentSync();
+      }
+
+      const needsPracticePage = page.practiceAnswers !== undefined && !practiceCheckpoint?.hasHydratedPracticeHistory;
+      if (!page.hasMore && !needsPracticePage) {
+        completed = true;
+        break;
+      }
+      await waitForTransportDelay(0, input.signal);
+    }
+  } finally {
+    if (didChangePractice && !input.hasFailed() && !input.signal.aborted) {
+      const refresh = {
+        didChangeLocalProgress: true,
         didChangeReviewSchedule: false,
-        didApplyRemoteChanges: false,
-      };
-    }
-    input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
-    const reviewHistoryResult = await pullReviewHistorySync(
-      input.workspaceId,
-      input.installationId,
-      "web",
-      webAppVersion,
-      afterReviewSequenceId,
-      syncIncrementalPageSize,
-      input.signal,
-    );
-    if (input.hasFailed()) {
-      return {
-        didChangeProgressHistory,
-        didChangeReviewSchedule: false,
-        didApplyRemoteChanges: false,
-      };
-    }
-    input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
-
-    if (input.hasFailed()) {
-      return {
-        didChangeProgressHistory,
-        didChangeReviewSchedule: false,
-        didApplyRemoteChanges: false,
-      };
-    }
-    await applyReviewHistorySyncPage(input.workspaceId, reviewHistoryResult.reviewEvents, {
-      owner: input,
-      lastAppliedReviewSequenceId: reviewHistoryResult.nextReviewSequenceId,
-      markReviewHistoryHydrated: reviewHistoryHydrated === false && reviewHistoryResult.hasMore === false,
-    });
-    if (input.hasFailed()) {
-      return {
-        didChangeProgressHistory,
-        didChangeReviewSchedule: false,
-        didApplyRemoteChanges: false,
-      };
-    }
-    input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
-
-    if (reviewHistoryResult.reviewEvents.length > 0) {
-      didChangeProgressHistory = true;
-    }
-
-    afterReviewSequenceId = reviewHistoryResult.nextReviewSequenceId;
-
-    if (reviewHistoryResult.hasMore === false) {
-      break;
+        didChangeServerProgress: true,
+        didChangeCardTags: false,
+        progressOnly: !didChangeReviews,
+      } as const;
+      announceWorkspaceLocalDataChangeToOtherTabs(input.userId, input.workspaceId, refresh);
+      // On success the sync engine schedules this tab's refresh from the returned flags.
+      if (!completed) scheduleDeferredProgressRefresh(refresh);
     }
   }
 
   return {
-    didChangeProgressHistory,
+    didChangeProgressHistory: didChangeReviews || didChangePractice,
     didChangeReviewSchedule: false,
     didApplyRemoteChanges: false,
   };

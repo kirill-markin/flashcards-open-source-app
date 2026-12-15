@@ -16,7 +16,7 @@ export type ReviewTimingSpan = Span;
 
 type PendingReviewNextCardVisible = Readonly<{
   span: Span;
-  ratedCardId: string;
+  ratedPresentationId: string;
 }>;
 
 // One rating is on screen at a time; a newer rating replaces an unfinished span, which is then never sent.
@@ -31,11 +31,11 @@ function startReviewTimingSpan(name: string): Span {
   });
 }
 
-export function startReviewNextCardVisibleSpan(ratedCardId: string): ReviewTimingSpan {
+export function startReviewNextCardVisibleSpan(ratedPresentationId: string): ReviewTimingSpan {
   const span = startReviewTimingSpan(REVIEW_NEXT_CARD_VISIBLE_SPAN_NAME);
   pendingReviewNextCardVisible = {
     span,
-    ratedCardId,
+    ratedPresentationId,
   };
   return span;
 }
@@ -45,9 +45,9 @@ export function setReviewNextCardVisibleReactionPlayed(span: ReviewTimingSpan, r
   span.setAttribute("reaction_played", reactionPlayed);
 }
 
-export function finishReviewNextCardVisibleSpan(shownCardId: string, shownFrontText: string): void {
+export function finishReviewNextCardVisibleSpan(shownPresentationId: string, shownFrontText: string): void {
   const pending = pendingReviewNextCardVisible;
-  if (pending === null || pending.ratedCardId === shownCardId) {
+  if (pending === null || pending.ratedPresentationId === shownPresentationId) {
     return;
   }
 

@@ -450,6 +450,14 @@ extension FlashcardsStore {
         if reviewState != self.currentReviewPublishedState() {
             self.reviewRuntime.invalidateReviewReconciliation()
         }
+        // Review can be unmounted for an entire eligibility gap on Catalyst.
+        if let card = reviewState.presentedReviewCard, card.isReviewable {
+            if self.reviewRuntime.scheduledPresentation?.cardId != card.cardId {
+                self.reviewRuntime.scheduledPresentation = (card.cardId, UUID())
+            }
+        } else if !reviewState.isReviewHeadLoading && !reviewState.isReviewQueueChunkLoading {
+            self.reviewRuntime.scheduledPresentation = nil
+        }
         self.selectedReviewFilter = reviewState.selectedReviewFilter
         self.reviewQueue = reviewState.reviewQueue
         self.presentedReviewCard = reviewState.presentedReviewCard

@@ -5,10 +5,15 @@ import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
 import { resetAuthConfigForTests } from "../auth/config";
 import { createCard, getCard, submitReview, updateCard } from "../cards";
+import { transactionWithWorkspaceScope } from "../database";
 import { createDeck, getDeck, updateDeck } from "../decks";
 import { createApp } from "../server/app";
 import { buildSystemWorkspaceReplicaId } from "../sync/identity/replica";
+import { appendPracticeAnswerInExecutor } from "../sync/practiceAnswers";
+import { lockWorkspaceSyncMetadataForHotChangesInExecutor } from "../sync/replication/changes";
+import { upsertReviewDeferralInExecutor } from "../sync/reviewDeferrals";
 import { createWorkspaceForUser } from "./create";
+import { loadWorkspaceResetProgressPreviewForUser, resetWorkspaceProgressForUser } from "./management";
 import {
   buildCardMaintenancePreviewFingerprint,
   parseCardMaintenancePreviewFingerprint,
@@ -182,8 +187,106 @@ test("card maintenance confirms the exact persisted scope and syncs only the sel
       [workspaceId],
     );
     assert.deepEqual(changes.rows.map((row) => row.entity_id), [
-      cardB.cardId, ...[cardB.cardId, newCard.cardId].sort(), cardA.cardId,
+      ...[cardB.cardId, newCard.cardId].sort(), ...[cardB.cardId, newCard.cardId].sort(), cardA.cardId,
     ]);
+
+    await t.test("a held new card alone changes the authorized reset scope and leaves practice intact", async () => {
+      const { workspaceId: id } = workspace;
+      const scoped = await makeCard("Held new", ["Only"]);
+      const outside = await makeCard("Outside scope", ["Other"]);
+      const scopedDeck = await createDeck(userId, id, {
+        name: "One tag", filterDefinition: { version: 2, tags: ["only"] },
+      }, metadata());
+      const hold = (cardId: string, maintenanceRevision: number) =>
+        transactionWithWorkspaceScope({ userId, workspaceId: id }, async (executor) => {
+          const lock = await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, id);
+          return upsertReviewDeferralInExecutor(executor, lock, replicaId, {
+            entityId: cardId, operationId: randomUUID(), clientUpdatedAt: "2099-01-01T10:00:00Z",
+            payload: { cardId, maintenanceRevision, fsrsLastReviewedAt: null, deferredUntil: "2099-01-01T12:00:00Z" },
+          });
+        });
+      const practice = {
+        cardId: scoped.cardId, attemptId: randomUUID(), sessionId: randomUUID(), rating: 2 as const,
+        answeredAtClient: "2025-03-01T10:00:00Z", timeZone: "UTC", delaySeconds: 900, shownEarly: true,
+      };
+      await transactionWithWorkspaceScope({ userId, workspaceId: id }, async (executor) => {
+        const lock = await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, id);
+        assert.equal((await appendPracticeAnswerInExecutor(executor, userId, lock, replicaId, practice)).status, "applied");
+      });
+      const progress = async () => (await owner.query(
+        `SELECT answer.*, day.review_count, day.practice_count FROM content.practice_answers AS answer
+         JOIN progress.user_active_review_days AS day ON day.reviewed_by_user_id = answer.user_id
+           AND day.local_date = answer.local_date WHERE answer.attempt_id = $1`, [practice.attemptId],
+      )).rows;
+      const saved = await progress();
+      assert.equal(saved.length, 1);
+      assert.equal((await hold(outside.cardId, 0)).status, "applied");
+      const filtered = { kind: "resetDeck", target: scopedDeck.deckId } as const;
+      const empty = await preview(filtered);
+      assert.equal(empty.affectedCardsCount, 0);
+      const resets: ReadonlyArray<CardMaintenanceInput> = [
+        filtered, { kind: "resetTag", target: "ONLY" }, { kind: "resetCard", target: scoped.cardId },
+      ];
+      for (const [revision, reset] of resets.entries()) {
+        assert.equal((await hold(scoped.cardId, revision)).status, "applied");
+        if (revision === 0) {
+          assert.equal(await readError(await execute(filtered, empty), 409), "CARD_MAINTENANCE_PREVIEW_CHANGED");
+        }
+        const confirmation = await preview(reset);
+        assert.equal(confirmation.affectedCardsCount, 1);
+        const response = await execute(reset, confirmation);
+        assert.equal(response.status, 200, await response.clone().text());
+        assert.deepEqual(await response.json(), { affectedCardsCount: 1 });
+        assert.equal((await hold(scoped.cardId, revision)).status, "rejected");
+        assert.equal((await preview(reset)).affectedCardsCount, 0);
+      }
+      const before = await loadWorkspaceResetProgressPreviewForUser(userId, id);
+      assert.equal(before.cardsToResetCount, 1);
+      assert.equal((await resetWorkspaceProgressForUser(userId, id, before.confirmationText)).cardsResetCount, 1);
+      assert.equal((await hold(outside.cardId, 0)).status, "rejected");
+      assert.equal((await loadWorkspaceResetProgressPreviewForUser(userId, id)).cardsToResetCount, 0);
+      assert.equal((await resetWorkspaceProgressForUser(userId, id, before.confirmationText)).cardsResetCount, 0);
+      assert.deepEqual((await owner.query(
+        `SELECT maintenance_revision::int AS revision, review_deferral_invalidated_revision::int AS watermark,
+           deferral.deleted_at IS NOT NULL AS cleared, cards.fsrs_last_reviewed_at, cards.due_at
+         FROM content.cards AS cards JOIN content.review_deferrals AS deferral USING (workspace_id, card_id)
+         WHERE cards.workspace_id = $1 ORDER BY revision`, [id],
+      )).rows, [1, 4].map((revision) => ({ revision, watermark: revision, cleared: true, fsrs_last_reviewed_at: null, due_at: null })));
+      assert.deepEqual(await progress(), saved);
+    });
+
+    await t.test("a sole hold expiring while reset waits on the hot lock invalidates the preview", async () => {
+      const { workspaceId: id } = workspace;
+      const card = await makeCard("Expiring hold", []);
+      const input = { kind: "resetCard", target: card.cardId } as const;
+      const now = await databaseTimeMs(owner);
+      const expiresAt = now + 2_000;
+      await transactionWithWorkspaceScope({ userId, workspaceId: id }, async (executor) => {
+        const lock = await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, id);
+        const hold = await upsertReviewDeferralInExecutor(executor, lock, replicaId, {
+          entityId: card.cardId, operationId: randomUUID(), clientUpdatedAt: new Date(now).toISOString(),
+          payload: {
+            cardId: card.cardId, maintenanceRevision: 0, fsrsLastReviewedAt: null, deferredUntil: new Date(expiresAt).toISOString(),
+          },
+        });
+        assert.equal(hold.status, "applied");
+      });
+      const confirmation = await preview(input);
+      assert.equal(confirmation.affectedCardsCount, 1);
+      const { pending } = await transactionWithWorkspaceScope({ userId, workspaceId: id }, async (executor) => {
+        await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, id);
+        const session = await executor.query<{ pid: number }>("SELECT pg_backend_pid() AS pid", []);
+        const pending = execute(input, confirmation);
+        await waitForBlockedRequest(owner, session.rows[0].pid);
+        assert.ok(await databaseTimeMs(owner) < expiresAt);
+        await owner.query("SELECT pg_sleep(greatest($1::double precision / 1000 - extract(epoch FROM clock_timestamp()), 0))",
+          [expiresAt]);
+        return { pending };
+      });
+      assert.equal(await readError(await pending, 409), "CARD_MAINTENANCE_PREVIEW_CHANGED");
+      assert.equal((await preview(input)).affectedCardsCount, 0);
+      assert.deepEqual(await getCard(userId, id, card.cardId), card);
+    });
 
     await t.test("tag maintenance matches the app's Unicode keys for cards and deck rules", async () => {
       const plain = await makeCard("Plain I?", [" ISTANBUL ", "İSTANBUL", "Keep"]);

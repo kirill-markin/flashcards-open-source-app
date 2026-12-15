@@ -19,6 +19,7 @@ import com.flashcardsopensourceapp.data.local.database.entities.CardEntity
 import com.flashcardsopensourceapp.data.local.database.entities.SyncStateEntity
 import com.flashcardsopensourceapp.data.local.database.migrations.createAppDatabaseMigrations
 import com.flashcardsopensourceapp.data.local.migrations.deleteMigrationDatabaseFixture
+import com.flashcardsopensourceapp.data.local.migrations.dropReviewModeTablesForMigration
 import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.cards.CardDraft
 import com.flashcardsopensourceapp.data.local.model.cards.CardEdits
@@ -241,12 +242,13 @@ class LocalSyncRepositoryHotRowReplayTest {
             sqlite.execSQL("ALTER TABLE cards DROP COLUMN status")
             sqlite.execSQL("ALTER TABLE cards DROP COLUMN lastSyncedOperationId")
             sqlite.execSQL("DROP TABLE card_addition_guide_refresh")
+            dropReviewModeTablesForMigration(sqlite)
             sqlite.version = 32
         }
         database.close()
 
         environment = openEnvironment()
-        assertEquals(34, environment.database.openHelper.writableDatabase.version)
+        assertEquals(35, environment.database.openHelper.writableDatabase.version)
         assertEquals(installationId, environment.cloudPreferencesStore.currentCloudSettings().installationId)
         assertEquals(dirtyCard, environment.database.cardDao().loadCard(dirtyCard.cardId))
         assertEquals(legacyOutbox, environment.database.outboxDao().loadAllOutboxEntries(workspaceId))

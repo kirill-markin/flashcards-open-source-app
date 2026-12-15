@@ -1,5 +1,43 @@
 import Foundation
 
+let reviewModeSyncUnavailable = "This server does not support Review Later and Practice sync. Pending actions remain on this device."
+
+struct HotSyncPageChanges {
+    private var appliedCount = 0
+    private var scheduleCount = 0
+    private var types = Set<SyncEntityType>()
+
+    mutating func record(_ result: SyncApplyResult, entityType: SyncEntityType) {
+        guard result.didApply else { return }
+        self.appliedCount += 1
+        if result.reviewScheduleImpact { self.scheduleCount += 1 }
+        self.types.insert(entityType)
+    }
+
+    func finish(database: LocalDatabase, workspaceId: String, entitlement: CloudEntitlement?) throws -> CloudSyncResult {
+        if self.types.contains(.card) {
+            try database.workspaceSyncStateStore.markRemoteCardRefreshPending(
+                workspaceId: workspaceId, reviewScheduleImpact: self.scheduleCount > 0
+            )
+        } else if self.types.contains(.reviewDeferral) {
+            try database.markReviewDeferralsRefreshPending(workspaceId: workspaceId)
+        }
+        return CloudSyncResult(
+            appliedPullChangeCount: self.appliedCount,
+            reviewScheduleImpactingPullChangeCount: self.scheduleCount,
+            changedEntityTypes: self.types,
+            localIdRepairEntityTypes: [],
+            acknowledgedOperationCount: 0,
+            acknowledgedReviewEventOperationCount: 0,
+            acknowledgedReviewScheduleImpactingOperationCount: 0,
+            cleanedUpOperationCount: 0,
+            cleanedUpReviewEventOperationCount: 0,
+            cleanedUpReviewScheduleImpactingOperationCount: 0,
+            entitlement: entitlement
+        )
+    }
+}
+
 struct PendingLocalHotEntityKey: Hashable {
     let entityType: SyncEntityType
     let entityId: String
@@ -12,32 +50,34 @@ extension CloudSyncRunner {
         installationId: String,
         syncBasePath: String
     ) async throws -> CloudSyncResult {
-        let syncResult = try await self.pullHotChanges(
+        try await self.pullHotPages(
             linkedSession: linkedSession,
             workspaceId: workspaceId,
             installationId: installationId,
             syncBasePath: syncBasePath
-        )
-        try self.database.setHasHydratedHotState(
-            workspaceId: workspaceId,
-            hasHydratedHotState: true
-        )
-        return syncResult
+        ) {
+            try self.database.setHasHydratedHotState(workspaceId: workspaceId, hasHydratedHotState: true)
+        }
     }
 
     func loadPendingLocalHotEntityKeys(workspaceId: String) throws -> Set<PendingLocalHotEntityKey> {
-        let outboxEntries = try self.database.loadOutboxEntries(workspaceId: workspaceId, limit: Int.max)
-        return Set(
-            outboxEntries.compactMap { entry in
-                guard entry.operation.action != .deleteGuestDemo else {
-                    return nil
-                }
-                return self.makePendingLocalHotEntityKey(
-                    entityType: entry.operation.entityType,
-                    entityId: entry.operation.entityId
-                )
+        // Deferrals have opaque remote keys and are matched against the scoped overlay in SyncApplier.
+        let keys = try self.database.core.query(
+            sql: """
+            SELECT DISTINCT entity_type, entity_id FROM outbox
+            WHERE workspace_id = ? AND operation_type = 'upsert' AND entity_type <> 'review_deferral'
+            """,
+            values: [.text(workspaceId)]
+        ) { statement in
+            let rawType = DatabaseCore.columnText(statement: statement, index: 0)
+            guard let type = SyncEntityType(rawValue: rawType) else {
+                throw LocalStoreError.database("Invalid pending hot entity type \(rawType)")
             }
-        )
+            return PendingLocalHotEntityKey(
+                entityType: type, entityId: DatabaseCore.columnText(statement: statement, index: 1)
+            )
+        }
+        return Set(keys)
     }
 
     func makePendingLocalHotEntityKey(
@@ -47,7 +87,7 @@ extension CloudSyncRunner {
         switch entityType {
         case .card, .deck, .mediaAsset, .workspaceSchedulerSettings:
             return PendingLocalHotEntityKey(entityType: entityType, entityId: entityId)
-        case .reviewEvent:
+        case .reviewDeferral, .practiceAnswer, .reviewEvent:
             return nil
         }
     }
@@ -58,13 +98,25 @@ extension CloudSyncRunner {
         installationId: String,
         syncBasePath: String
     ) async throws -> CloudSyncResult {
+        try await self.pullHotPages(
+            linkedSession: linkedSession, workspaceId: workspaceId,
+            installationId: installationId, syncBasePath: syncBasePath, finish: {}
+        )
+    }
+
+    private func pullHotPages(
+        linkedSession: CloudLinkedSession,
+        workspaceId: String,
+        installationId: String,
+        syncBasePath: String,
+        finish: () throws -> Void
+    ) async throws -> CloudSyncResult {
+        let scope = try self.database.reviewModeSyncScope(session: linkedSession, installationId: installationId)
         var afterHotChangeId = try self.database.loadLastAppliedHotChangeId(workspaceId: workspaceId)
-        var appliedPullChangeCount = 0
-        var reviewScheduleImpactingPullChangeCount = 0
-        var changedEntityTypes = Set<SyncEntityType>()
-        var latestEntitlement: CloudEntitlement? = nil
+        var result = CloudSyncResult.noChanges
 
         while true {
+            try Task.checkCancellation()
             let pullEnvelope: RemotePullResponseEnvelope = try await self.transport.request(
                 apiBaseUrl: linkedSession.apiBaseUrl,
                 authorizationHeader: linkedSession.authorization.headerValue,
@@ -84,6 +136,11 @@ extension CloudSyncRunner {
                 )
             )
 
+            guard pullEnvelope.nextHotChangeId >= afterHotChangeId,
+                  !pullEnvelope.hasMore || pullEnvelope.nextHotChangeId > afterHotChangeId else {
+                throw LocalStoreError.validation("Invalid hot sync cursor \(pullEnvelope.nextHotChangeId) after \(afterHotChangeId)")
+            }
+            var latestEntitlement: CloudEntitlement?
             switch pullEnvelope.entitlement {
             case .none:
                 break
@@ -97,46 +154,44 @@ extension CloudSyncRunner {
                 )
             }
 
-            if pullEnvelope.changes.contains(where: { $0.entityType == .card }) {
-                try self.database.recordFirstCardAdditionOnboardingRefreshForPulledCards(userId: linkedSession.userId)
-            }
-            for change in pullEnvelope.changes {
-                let applyResult = try self.database.applySyncChange(
-                    workspaceId: workspaceId,
-                    change: CloudSyncMapper.makeSyncChange(workspaceId: workspaceId, change: change)
+            let page = try self.database.withHotSyncTransaction(
+                session: linkedSession, installationId: installationId, scope: scope
+            ) { reviewStore in
+                guard try self.database.loadLastAppliedHotChangeId(workspaceId: workspaceId) == afterHotChangeId else {
+                    throw CancellationError()
+                }
+                if pullEnvelope.changes.contains(where: { $0.entityType == .card }) {
+                    try self.database.recordFirstCardAdditionOnboardingRefreshForPulledCards(userId: linkedSession.userId)
+                }
+                var changes = HotSyncPageChanges()
+                for change in pullEnvelope.changes {
+                    try Task.checkCancellation()
+                    if change.entityType == .reviewDeferral && (reviewStore == nil || pullEnvelope.reviewDeferralsIncluded != true) {
+                        continue
+                    }
+                    let applied = try self.database.syncApplier.applySyncChange(
+                        workspaceId: workspaceId,
+                        change: CloudSyncMapper.makeSyncChange(workspaceId: workspaceId, change: change),
+                        reviewStore: reviewStore
+                    )
+                    changes.record(applied, entityType: change.entityType)
+                }
+                var page = try changes.finish(database: self.database, workspaceId: workspaceId, entitlement: latestEntitlement)
+                if let reviewStore, pullEnvelope.reviewDeferralsIncluded != true {
+                    try self.database.workspaceSyncStateStore.setReviewDeferralsSnapshotChangeId(
+                        scope: reviewStore.scope, changeId: nil
+                    )
+                    page.reviewModeSyncIssue = reviewModeSyncUnavailable
+                }
+                try self.database.setLastAppliedHotChangeId(
+                    workspaceId: workspaceId, changeId: pullEnvelope.nextHotChangeId
                 )
-                if applyResult.didApply == false {
-                    continue
-                }
-
-                appliedPullChangeCount += 1
-                if applyResult.reviewScheduleImpact {
-                    reviewScheduleImpactingPullChangeCount += 1
-                }
-                changedEntityTypes.insert(change.entityType)
+                if !pullEnvelope.hasMore { try finish() }
+                return page
             }
-
+            result = result.merging(page)
             afterHotChangeId = pullEnvelope.nextHotChangeId
-            try self.database.setLastAppliedHotChangeId(
-                workspaceId: workspaceId,
-                changeId: afterHotChangeId
-            )
-
-            if pullEnvelope.hasMore == false {
-                return CloudSyncResult(
-                    appliedPullChangeCount: appliedPullChangeCount,
-                    reviewScheduleImpactingPullChangeCount: reviewScheduleImpactingPullChangeCount,
-                    changedEntityTypes: changedEntityTypes,
-                    localIdRepairEntityTypes: [],
-                    acknowledgedOperationCount: 0,
-                    acknowledgedReviewEventOperationCount: 0,
-                    acknowledgedReviewScheduleImpactingOperationCount: 0,
-                    cleanedUpOperationCount: 0,
-                    cleanedUpReviewEventOperationCount: 0,
-                    cleanedUpReviewScheduleImpactingOperationCount: 0,
-                    entitlement: latestEntitlement
-                )
-            }
+            if !pullEnvelope.hasMore { return result }
         }
     }
 }

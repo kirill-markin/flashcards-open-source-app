@@ -17,7 +17,9 @@ import type {
   WorkspaceSchedulerSettingsMutationMetadata,
   WorkspaceSchedulerSettingsSnapshotInput,
 } from "../../scheduling/workspaceSettings";
+import { reviewDeferralPayloadSchema } from "./input";
 import type { LegacyEffortLevel } from "./legacyEffort";
+import type { BootstrapProjectionRow, ReviewDeferralEntry } from "./types";
 
 type MutationMetadataInput = Readonly<{
   clientUpdatedAt: string;
@@ -42,6 +44,16 @@ type DeckSnapshotPayload = Omit<DeckSnapshotInput, "filterDefinition"> & Readonl
 type MediaAssetSnapshotPayload = MediaAssetSnapshotInput & Readonly<{
   workspaceId: string;
 }>;
+
+export function toReviewDeferralEntry(
+  row: Pick<BootstrapProjectionRow, "entity_id" | "payload">,
+): ReviewDeferralEntry {
+  const payload = reviewDeferralPayloadSchema.parse(row.payload);
+  if (payload.deferralId !== row.entity_id) {
+    throw new Error("Review deferral snapshot key does not match deferralId");
+  }
+  return { entityType: "review_deferral", entityId: row.entity_id, action: "upsert", payload };
+}
 
 export function toCardSnapshotInput(payload: CardSnapshotPayload): CardSnapshotInput {
   return {

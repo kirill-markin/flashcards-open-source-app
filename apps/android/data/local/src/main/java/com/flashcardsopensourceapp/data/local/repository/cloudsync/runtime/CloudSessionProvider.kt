@@ -3,7 +3,9 @@ package com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.cloud.PendingGuestUpgradePreparation
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
+import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudAccountDeletedException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryReason
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfiguration
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceLinkContext
@@ -12,6 +14,7 @@ import com.flashcardsopensourceapp.data.local.model.cloud.shouldRefreshCloudIdTo
 import com.flashcardsopensourceapp.data.local.model.sync.CloudAccountSnapshot
 import com.flashcardsopensourceapp.data.local.model.sync.preservingLocalAccountIdentity
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.account.CloudIdentityResetCoordinator
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.account.linkedCredentialRecoveryConfigurationMatches
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.refreshGuestUpgradePreparation
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.isGuestUpgradeSessionRevoked
@@ -27,10 +30,23 @@ internal data class AuthenticatedCloudSession(
     val accountSnapshot: CloudAccountSnapshot
 )
 
-private data class RefreshedLinkCredentials(
-    val linkContextCredentials: StoredCloudCredentials,
-    val refreshedCredentials: StoredCloudCredentials
-)
+// Called under the cloud operation lock. Once a refresh spends a token, save its replacement even on cancellation.
+internal suspend fun CloudPreferencesStore.loadLinkedCredentials(
+    configuration: CloudServiceConfiguration,
+    remoteService: CloudRemoteGateway
+): StoredCloudCredentials {
+    val settings = requirePersistedCloudSettings()
+    check(settings.cloudState == CloudAccountState.LINKED && !settings.linkedUserId.isNullOrBlank() &&
+        configuration == currentServerConfiguration()
+    ) { "Cloud account or server changed before session refresh." }
+    val stored = requireNotNull(withContext(Dispatchers.IO) { loadCredentials() }) { "Cloud account is not signed in." }
+    if (!shouldRefreshCloudIdToken(stored.idTokenExpiresAtMillis, System.currentTimeMillis())) return stored
+    return withContext(NonCancellable) {
+        val refreshed = remoteService.refreshIdToken(stored.refreshToken, configuration.authBaseUrl)
+        withContext(Dispatchers.IO) { saveCredentials(refreshed) }
+        refreshed
+    }
+}
 
 internal class CloudSessionProvider(
     private val preferencesStore: CloudPreferencesStore,
@@ -38,71 +54,45 @@ internal class CloudSessionProvider(
     private val operationCoordinator: CloudOperationCoordinator,
     private val resetCoordinator: CloudIdentityResetCoordinator
 ) {
-    /**
-     * The newest credential refreshed from a link context's credential. The context is immutable
-     * and a retry after a failed link resends it, while a rotated refresh token has already spent
-     * the one it holds. Social sign-in instead persists its accepted session before fetching workspaces.
-     * Accessed only under the cloud operation lock.
-     */
-    private var refreshedLinkCredentials: RefreshedLinkCredentials? = null
-
     suspend fun authenticatedSession(): AuthenticatedCloudSession = operationCoordinator.runExclusive {
+        val settings = preferencesStore.currentCloudSettings()
+        val apiBaseUrl = preferencesStore.currentServerConfiguration().apiBaseUrl
         try {
             loadAuthenticatedSession()
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            if (isRemoteAccountDeletedError(error = error)) {
-                resetLocalStateForDeletedAccount()
-                throw IllegalStateException("Your account has already been deleted.")
+            if (isRemoteAccountDeletedError(error) && settings.cloudState == CloudAccountState.LINKED &&
+                settings.linkedUserId != null
+            ) {
+                resetCoordinator.disconnectDeletedCloudIdentityPreservingLocalState(
+                    apiBaseUrl, settings.linkedUserId, settings.installationId
+                )
+                throw BoundCloudAccountDeletedException(error)
             }
             throw error
         }
     }
 
-    suspend fun authenticatedSessionForCardMaintenance(): AuthenticatedCloudSession {
-        operationCoordinator.requireExclusiveOperation(operationName = "Card maintenance session")
+    // Deletion and maintenance own their 410 handling, including failures during refresh or /me.
+    suspend fun authenticatedSessionForAccountOperation(): AuthenticatedCloudSession {
+        operationCoordinator.requireExclusiveOperation(operationName = "Account operation")
         return loadAuthenticatedSession()
     }
 
     private suspend fun loadAuthenticatedSession(): AuthenticatedCloudSession {
         val configuration: CloudServiceConfiguration = preferencesStore.currentServerConfiguration()
-        val storedCredentials: StoredCloudCredentials = requireNotNull(
-            withContext(Dispatchers.IO) { preferencesStore.loadCredentials() }
-        ) {
-            "Cloud account is not signed in."
-        }
-
-        val refreshedCredentials: StoredCloudCredentials = if (
-            shouldRefreshCloudIdToken(
-                idTokenExpiresAtMillis = storedCredentials.idTokenExpiresAtMillis,
-                nowMillis = System.currentTimeMillis()
-            )
-        ) {
-            // Once the refresh spends the stored token, a cancelled caller must not drop the rotated one.
-            withContext(NonCancellable) {
-                remoteService.refreshIdToken(
-                    refreshToken = storedCredentials.refreshToken,
-                    authBaseUrl = configuration.authBaseUrl
-                ).also { credentials ->
-                    withContext(Dispatchers.IO) {
-                        preferencesStore.saveCredentials(credentials)
-                    }
-                }
-            }
-        } else {
-            storedCredentials
-        }
+        val refreshedCredentials = preferencesStore.loadLinkedCredentials(configuration, remoteService)
         val guideAccount = preferencesStore.firstCardAdditionAccount(
             configuration.apiBaseUrl, preferencesStore.currentCloudSettings().linkedUserId
         )
-        val accountSnapshot = preferencesStore.withFirstCardAdditionRead(guideAccount) { guideRead ->
+        val accountSnapshot = preferencesStore.withAccountPreferencesRead(guideAccount) { read ->
             val accountSnapshot: CloudAccountSnapshot = fetchCloudAccount(
                 credentials = refreshedCredentials,
                 configuration = configuration
             )
             requireFetchedAccountMatchesActiveLinkedIdentity(accountSnapshot = accountSnapshot)
-            preferencesStore.saveVerifiedAccountPreferences(guideRead, accountSnapshot)
+            preferencesStore.saveVerifiedAccountPreferences(read, accountSnapshot)
             accountSnapshot
         }
 
@@ -123,8 +113,9 @@ internal class CloudSessionProvider(
         guestPreparation: PendingGuestUpgradePreparation?
     ): AuthenticatedCloudSession {
         operationCoordinator.requireExclusiveOperation(operationName = "Workspace link session")
+        val configuration = preferencesStore.currentServerConfiguration()
+        val settings = preferencesStore.currentCloudSettings()
         try {
-            val configuration: CloudServiceConfiguration = preferencesStore.currentServerConfiguration()
             val pending = socialAttemptId?.let { attempt ->
                 val stored = withContext(Dispatchers.IO) { preferencesStore.socialAuthStore.loadPending() }
                 check(stored != null && stored.localId == attempt && stored.configuration == configuration &&
@@ -136,56 +127,40 @@ internal class CloudSessionProvider(
                 stored
             }
             val linkCredentials: StoredCloudCredentials = pending?.acceptedSession?.credentials
-                ?: refreshedLinkCredentials
-                ?.takeIf { carried -> carried.linkContextCredentials == linkContext.credentials }
-                ?.refreshedCredentials
-                ?: linkContext.credentials
-            val refreshedCredentials: StoredCloudCredentials = if (guestPreparation != null) {
-                refreshGuestUpgradePreparation(guestPreparation, preferencesStore, remoteService).credentials
-            } else if (
-                shouldRefreshCloudIdToken(
-                    idTokenExpiresAtMillis = linkCredentials.idTokenExpiresAtMillis,
-                    nowMillis = System.currentTimeMillis()
-                )
-            ) {
-                // Once the refresh spends the carried token, a cancelled caller must not drop the rotated one.
-                withContext(NonCancellable) {
-                    remoteService.refreshIdToken(
-                        refreshToken = linkCredentials.refreshToken,
-                        authBaseUrl = configuration.authBaseUrl
-                    ).also { credentials ->
-                        if (pending == null) {
-                            refreshedLinkCredentials = RefreshedLinkCredentials(
-                                linkContextCredentials = linkContext.credentials,
-                                refreshedCredentials = credentials
-                            )
-                        } else {
-                            withContext(Dispatchers.IO) {
-                                preferencesStore.socialAuthStore.savePending(pending.copy(
-                                    acceptedSession = requireNotNull(pending.acceptedSession).copy(credentials = credentials),
-                                    preparedContext = requireNotNull(pending.preparedContext).copy(credentials = credentials)
-                                ))
-                            }
-                        }
+                ?: preferencesStore.credentialsForEmailLink(linkContext)
+            val refreshedCredentials = withContext(NonCancellable) {
+                val credentials = when {
+                    guestPreparation != null ->
+                        refreshGuestUpgradePreparation(guestPreparation, preferencesStore, remoteService).credentials
+                    shouldRefreshCloudIdToken(linkCredentials.idTokenExpiresAtMillis, System.currentTimeMillis()) ->
+                        remoteService.refreshIdToken(
+                            refreshToken = linkCredentials.refreshToken,
+                            authBaseUrl = configuration.authBaseUrl
+                        )
+                    else -> linkCredentials
+                }
+                if (pending == null && credentials != linkContext.credentials) {
+                    preferencesStore.rememberEmailLinkRefresh(
+                        configuration, settings.installationId, linkContext.userId, linkContext.credentials, credentials
+                    )
+                } else if (pending != null && pending.acceptedSession?.credentials != credentials) {
+                    withContext(Dispatchers.IO) {
+                        preferencesStore.socialAuthStore.savePending(pending.copy(
+                            acceptedSession = requireNotNull(pending.acceptedSession).copy(credentials = credentials),
+                            preparedContext = requireNotNull(pending.preparedContext).copy(credentials = credentials)
+                        ))
                     }
                 }
-            } else {
-                linkCredentials
+                credentials
             }
-            if (guestPreparation != null && pending != null && pending.acceptedSession?.credentials != refreshedCredentials) {
-                withContext(Dispatchers.IO) {
-                    preferencesStore.socialAuthStore.savePending(pending.copy(
-                        acceptedSession = requireNotNull(pending.acceptedSession).copy(credentials = refreshedCredentials),
-                        preparedContext = requireNotNull(pending.preparedContext).copy(credentials = refreshedCredentials)
-                    ))
+            val account = preferencesStore.firstCardAdditionAccount(configuration.apiBaseUrl, linkContext.userId)
+            val accountSnapshot = preferencesStore.withAccountPreferencesRead(account) { read ->
+                val snapshot = fetchCloudAccount(credentials = refreshedCredentials, configuration = configuration)
+                require(snapshot.userId == linkContext.userId) {
+                    "Cloud account changed during workspace setup. Start sign-in again."
                 }
-            }
-            val accountSnapshot: CloudAccountSnapshot = fetchCloudAccount(
-                credentials = refreshedCredentials,
-                configuration = configuration
-            )
-            require(accountSnapshot.userId == linkContext.userId) {
-                "Cloud account changed during workspace setup. Start sign-in again."
+                preferencesStore.acknowledgeReviewTimingRead(read, snapshot)
+                snapshot
             }
 
             return AuthenticatedCloudSession(
@@ -202,9 +177,13 @@ internal class CloudSessionProvider(
                 }
                 requireGuestUpgradePreparationSignInAgain(latestPreparation, preferencesStore, error)
             }
-            if (guestPreparation == null && isRemoteAccountDeletedError(error = error)) {
-                resetLocalStateForDeletedAccount()
-                throw IllegalStateException("Your account has already been deleted.")
+            if (guestPreparation == null && isRemoteAccountDeletedError(error) &&
+                settings.cloudState == CloudAccountState.LINKED && settings.linkedUserId == linkContext.userId
+            ) {
+                resetCoordinator.disconnectDeletedCloudIdentityPreservingLocalState(
+                    configuration.apiBaseUrl, linkContext.userId, settings.installationId
+                )
+                throw BoundCloudAccountDeletedException(error)
             }
             throw error
         }
@@ -214,18 +193,19 @@ internal class CloudSessionProvider(
         credentials: StoredCloudCredentials,
         configuration: CloudServiceConfiguration
     ): CloudAccountSnapshot {
-        return remoteService.fetchCloudAccount(
+        val snapshot = remoteService.fetchCloudAccount(
             apiBaseUrl = configuration.apiBaseUrl,
             authorizationHeader = "Bearer ${credentials.idToken}"
-        ).preservingLocalAccountIdentity(
-            settings = preferencesStore.currentCloudSettings()
         )
-    }
-
-    private suspend fun resetLocalStateForDeletedAccount() {
-        operationCoordinator.runExclusive {
-            resetCoordinator.resetLocalStateForCloudIdentityChange()
-        }
+        val settings = preferencesStore.currentCloudSettings()
+        val recovery = if (settings.cloudState == CloudAccountState.DISCONNECTED) {
+            preferencesStore.loadCloudCredentialRecoveryState()
+        } else null
+        val identity = if (recovery?.reason == CloudCredentialRecoveryReason.LINKED_CREDENTIALS_MISSING &&
+            recovery.installationId == settings.installationId && configuration == preferencesStore.currentServerConfiguration() &&
+            linkedCredentialRecoveryConfigurationMatches(recovery, configuration)
+        ) settings.copy(cloudState = CloudAccountState.LINKED, linkedUserId = recovery.linkedUserId) else settings
+        return snapshot.preservingLocalAccountIdentity(identity)
     }
 
     private suspend fun requireFetchedAccountMatchesActiveLinkedIdentity(accountSnapshot: CloudAccountSnapshot) {

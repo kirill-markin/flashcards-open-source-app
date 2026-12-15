@@ -1,5 +1,6 @@
 package com.flashcardsopensourceapp.data.local.repository
 
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewTimingControl
 import com.flashcardsopensourceapp.data.local.model.sync.AppMetadataSummary
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatCustomInstructions
 import com.flashcardsopensourceapp.data.local.model.ai.AiChatCustomInstructionsScope
@@ -66,11 +67,17 @@ import com.flashcardsopensourceapp.data.local.model.cloud.AgentApiKeyConnections
 import com.flashcardsopensourceapp.data.local.model.cloud.AccountDeletionState
 import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferences
 import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferencesUpdate
+import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingEdit
+import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingPreferences
+import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingUpdate
+import com.flashcardsopensourceapp.data.local.model.sync.delay
 import com.flashcardsopensourceapp.data.local.model.cards.DeckDraft
 import com.flashcardsopensourceapp.data.local.model.cards.DeckSummary
 import com.flashcardsopensourceapp.data.local.model.sync.DeviceDiagnosticsSummary
 import com.flashcardsopensourceapp.data.local.model.sync.LocalSyncDiagnosticsSummary
 import com.flashcardsopensourceapp.data.local.model.review.PendingReviewedCard
+import com.flashcardsopensourceapp.data.local.model.review.PracticeAdvance
+import com.flashcardsopensourceapp.data.local.model.review.PracticeSession
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressLeaderboardSnapshot
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressReviewScheduleSnapshot
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressSeriesSnapshot
@@ -100,7 +107,12 @@ import com.flashcardsopensourceapp.data.local.model.workspace.WorkspacePackageIm
 import com.flashcardsopensourceapp.data.local.model.scheduling.WorkspaceSchedulerSettings
 import com.flashcardsopensourceapp.data.local.model.workspace.WorkspaceSummary
 import com.flashcardsopensourceapp.data.local.model.workspace.WorkspaceTagsSummary
+import com.flashcardsopensourceapp.data.local.repository.review.ReviewActionScope
+import com.flashcardsopensourceapp.data.local.repository.review.ReviewOwner
+import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncRequest
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import java.io.File
 import java.time.ZoneId
 
@@ -146,7 +158,37 @@ interface WorkspaceRepository {
     )
 }
 
+data class ReviewTimelinePins(
+    val scope: ReviewActionScope,
+    val presentedCardId: String?,
+    val preparedNextCardId: String?
+)
+
 interface ReviewRepository {
+    fun observeReviewOwner(): Flow<ReviewOwner>
+    fun observeReviewActionScope(workspaceIds: Flow<String?>): Flow<Result<ReviewActionScope?>>
+    fun isCurrentReviewScope(scope: ReviewActionScope): Boolean
+    fun observeReviewTiming(): Flow<ReviewTimingPreferences>
+    fun currentReviewTiming(): ReviewTimingPreferences
+
+    fun observePracticeSession(scope: ReviewActionScope, selectedFilter: Flow<ReviewFilter>): Flow<PracticeSession>
+
+    suspend fun deferReviewCard(
+        scope: ReviewActionScope,
+        selectedFilter: ReviewFilter,
+        card: ReviewCard,
+        tappedAtMillis: Long,
+        delaySeconds: Int
+    )
+
+    suspend fun recordPracticeAnswer(
+        scope: ReviewActionScope,
+        selectedFilter: ReviewFilter,
+        advance: PracticeAdvance,
+        rating: ReviewRating,
+        zoneId: ZoneId
+    )
+
     /** Changed [queryInputs] re-run only the bounded queue window and counts, not the workspace-wide reads. */
     fun observeReviewSession(
         selectedFilter: ReviewFilter,
@@ -175,13 +217,23 @@ interface ReviewRepository {
 
     suspend fun loadReviewMediaAssetDownloadUrl(mediaAssetId: String): MediaAssetDownloadUrl
 
-    fun observeReviewTimelineInvalidations(): Flow<Unit>
+    fun observeReviewTimelineInvalidations(): Flow<Unit> = observeReviewTimelineInvalidations(ReviewFilter.AllCards)
+
+    fun observeReviewTimelineInvalidations(selectedFilter: ReviewFilter): Flow<Unit>
 
     suspend fun loadReviewTimelinePage(
         selectedFilter: ReviewFilter,
         pendingReviewedCards: Set<PendingReviewedCard>,
         offset: Int,
         limit: Int
+    ): ReviewTimelinePage = loadReviewTimelinePage(selectedFilter, pendingReviewedCards, offset, limit, pins = null)
+
+    suspend fun loadReviewTimelinePage(
+        selectedFilter: ReviewFilter,
+        pendingReviewedCards: Set<PendingReviewedCard>,
+        offset: Int,
+        limit: Int,
+        pins: ReviewTimelinePins?
     ): ReviewTimelinePage
 
     suspend fun loadReviewPromptCounters(nowMillis: Long, zoneId: ZoneId): ReviewPromptCounters
@@ -190,12 +242,24 @@ interface ReviewRepository {
     suspend fun loadActiveReviewCard(selectedFilter: ReviewFilter, cardId: String): ReviewCard?
 
     suspend fun recordReview(cardId: String, rating: ReviewRating, reviewedAtMillis: Long)
+
+    suspend fun recordReview(
+        scope: ReviewActionScope,
+        selectedFilter: ReviewFilter,
+        card: ReviewCard,
+        rating: ReviewRating,
+        reviewedAtMillis: Long
+    )
 }
 
 interface SyncRepository {
     fun observeSyncStatus(): Flow<SyncStatusSnapshot>
     suspend fun scheduleSync()
     suspend fun syncNow()
+    suspend fun syncForPostAuth() = syncNow()
+    fun deferPracticeHistoryForPostAuth(): AutoCloseable = AutoCloseable {}
+    fun observePendingPostAuthSyncId(): Flow<String?> = flowOf(null)
+    suspend fun resumePostAuthSync(request: AutoSyncRequest): Boolean = false
 }
 
 class GuestCardChangesPendingException internal constructor(
@@ -294,6 +358,19 @@ interface CloudAccountRepository {
     suspend fun retryPendingAccountDeletion()
     suspend fun refreshAccountContext()
     suspend fun updateAccountPreferences(update: AccountPreferencesUpdate): AccountPreferences
+    suspend fun updateReviewTimingPreferences(owner: String, update: ReviewTimingUpdate): AccountPreferences =
+        updateAccountPreferences(AccountPreferencesUpdate(ReviewTimingEdit(owner, update)))
+    fun reviewTimingAnalyticsGeneration(owner: String): String? = null
+    suspend fun updateReviewTimingPreferences(
+        owner: String,
+        control: AnalyticsReviewTimingControl,
+        seconds: Int,
+        generation: String?
+    ): AccountPreferences = updateReviewTimingPreferences(owner, ReviewTimingUpdate(control.delay, seconds))
+    suspend fun toggleReviewLater(owner: String, generation: String?) {
+        val enabled = observeAccountPreferences().first().reviewTiming.reviewLaterEnabled
+        updateReviewTimingPreferences(owner, ReviewTimingUpdate(enabled = !enabled))
+    }
     suspend fun updateFirstReviewOnboardingCompleted(completed: Boolean)
     suspend fun updateFirstCardAdditionOnboardingCompleted(completed: Boolean)
 
@@ -306,7 +383,7 @@ interface CloudAccountRepository {
     suspend fun saveAppLocaleIfChanged(locale: String)
 
     /**
-     * Available with no cloud account at all, unlike every other preference: an install that never
+     * Available with no cloud account at all: an install that never
      * signed in still reports product analytics, so the off switch has to reach it. The answer is
      * stored locally first and stays stored even when the server write fails, because the person
      * asked this device to stop; the failure is raised so the caller can say the account copy is

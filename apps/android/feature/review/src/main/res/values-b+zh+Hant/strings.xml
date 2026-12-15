@@ -1,5 +1,16 @@
 <resources>
     <string name="review_title">複習</string>
+    <string name="review_practice_title">練習</string>
+    <string name="review_mode_review_description">你給的評分會決定每張卡片下次複習的時間。</string>
+    <string name="review_mode_practice_description">反覆練習所選的卡片，不會改變複習排程。如果所有卡片都還在等待，其中一張可能會提早出現。</string>
+    <string name="review_options_title">學習選項</string>
+    <string name="review_options_open_content_description">開啟學習選項</string>
+    <string name="review_options_close_content_description">關閉學習選項</string>
+    <string name="review_queue_title">佇列</string>
+    <string name="review_options_leaderboard">排行榜</string>
+    <string name="review_options_advanced">進階</string>
+    <string name="review_options_later_settings">「稍後」設定</string>
+    <string name="review_options_practice_settings">練習設定</string>
     <string name="review_all_cards">所有卡片</string>
     <string name="review_notification_prompt_title">別錯過複習時間</string>
     <string name="review_notification_prompt_body">Nibomo 可以在此裝置上傳送工作區的複習提醒和連續複習提醒。請允許 Nibomo 傳送通知，才能收到這些提醒。通知不會包含行銷訊息。</string>
@@ -12,8 +23,8 @@
     <string name="review_not_now">先不要</string>
     <string name="review_preview_back_content_description">返回</string>
     <string name="review_preview_empty_title">找不到符合條件的卡片</string>
-    <string name="review_preview_empty_body">目前沒有卡片符合這個複習篩選條件。</string>
-    <string name="review_queue_load_failed_title">無法載入複習佇列</string>
+    <string name="review_preview_empty_body">目前沒有卡片符合這個篩選條件。</string>
+    <string name="review_queue_load_failed_title">無法載入佇列</string>
     <string name="review_retry">重試</string>
     <string name="review_hard_answer_reminder_title">想不起答案時，請選「重來」</string>
     <string name="review_hard_answer_reminder_body">想不起答案時，請選「重來」。只有在想得起答案、但回想起來很吃力時，才選「困難」。</string>
@@ -30,8 +41,8 @@
     </plurals>
     <string name="review_leaderboard_shortcut_content_description">開啟排行榜</string>
     <string name="review_leaderboard_shortcut_rank_content_description">開啟排行榜。最高排名第 %1$d 名。</string>
-    <string name="review_progress_badge_reviewed_today">今天已複習</string>
-    <string name="review_progress_badge_not_reviewed_today">今天尚未複習</string>
+    <string name="review_progress_badge_reviewed_today">今天已為卡片評分</string>
+    <string name="review_progress_badge_not_reviewed_today">今天尚未為卡片評分</string>
     <string name="review_filter_title_with_count">%1$s（%2$d）</string>
     <string name="review_edit_card_content_description">編輯卡片</string>
     <string name="review_front_label">正面</string>
@@ -41,6 +52,8 @@
     <string name="review_select_text_content_description">選取%1$s文字</string>
     <string name="review_stop_speech">停止朗讀%1$s</string>
     <string name="review_speak">朗讀%1$s</string>
+    <string name="review_later">稍後</string>
+    <string name="review_later_content_description">略過評分，稍後再顯示這張卡片</string>
     <string name="review_show_answer">顯示答案</string>
     <string name="review_again">重來</string>
     <string name="review_hard">困難</string>
@@ -63,7 +76,7 @@
     <string name="review_updated_on_another_device">此複習紀錄已在其他裝置上更新。</string>
     <string name="review_technical_error_title">發生錯誤</string>
     <string name="review_could_not_be_saved">無法儲存複習紀錄。</string>
-    <string name="review_queue_could_not_be_loaded">無法載入複習佇列。</string>
+    <string name="review_queue_could_not_be_loaded">無法載入佇列。</string>
     <string name="review_speech_unavailable">此裝置無法使用朗讀功能。</string>
     <string name="review_media_attachment_label">附件</string>
     <string name="review_media_audio_label">音訊附件</string>
@@ -83,7 +96,6 @@
     <string name="review_loading">載入中…</string>
     <string name="review_no_tags_label">無標籤</string>
     <string name="review_tag_chip_click_label">變更複習篩選條件</string>
-    <!-- Label of the chip that collects the card tags that do not fit on the line. -->
     <plurals name="review_filter_due_badge_content_description">
         <item quantity="one">%d 張待複習卡片</item>
         <item quantity="other">%d 張待複習卡片</item>
@@ -105,10 +117,10 @@
         <item quantity="other">%d 天後</item>
     </plurals>
     <plurals name="review_progress_badge_content_description">
-        <item quantity="other">已連續複習 %d 天。</item>
+        <item quantity="other">連續紀錄 %d 天。</item>
     </plurals>
     <plurals name="review_queue_button_content_description">
-        <item quantity="other">複習佇列有 %d 張卡片。</item>
+        <item quantity="other">佇列中有 %d 張卡片。</item>
     </plurals>
     <plurals name="review_filter_tag_count">
         <item quantity="other">%d 個標籤</item>

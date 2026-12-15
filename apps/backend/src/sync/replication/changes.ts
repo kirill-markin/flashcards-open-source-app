@@ -1,7 +1,8 @@
 import type { DatabaseExecutor } from "../../database";
 import { normalizeIsoTimestamp } from "../conflicts/lww";
+import type { HotSyncEntityType } from "../contracts/types";
 
-export type SyncEntityType = "card" | "deck" | "workspace_scheduler_settings" | "media_asset";
+export type SyncEntityType = HotSyncEntityType;
 export type SyncChangeAction = "upsert";
 
 type ChangeIdRow = Readonly<{

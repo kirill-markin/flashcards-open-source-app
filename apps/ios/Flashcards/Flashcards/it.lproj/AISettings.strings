@@ -1093,4 +1093,13 @@
 "settings.firstReviewOnboarding.note" = "Disattiva per rivedere la guida quando ripassi una scheda.";
 "settings.firstCardAdditionOnboarding.title" = "Guida alla creazione della prima scheda completata";
 "settings.firstCardAdditionOnboarding.note" = "Disattiva questa opzione per rivedere la guida quando non ci sono schede da ripassare.";
+"settings.later.title" = "Più avanti";
+"settings.later.enabled" = "Mostra il pulsante “Più avanti”";
+"settings.later.review" = "Ripasso";
+"settings.practice.title" = "Esercizio";
+"settings.reviewDuration.section" = "Intervalli";
+"settings.reviewDuration.hours" = "%@ (ore)";
+"settings.reviewDuration.minutes" = "%@ (minuti)";
+"settings.reviewDuration.invalid" = "Inserisci un valore maggiore di zero che corrisponda a un numero intero di secondi.";
+"settings.reviewDuration.tooLong" = "Inserisci una durata più breve.";
 "settings.subscription.allowanceReset" = "Il tuo limite di messaggi IA si azzera il primo giorno di ogni mese alle 00:00 UTC.";

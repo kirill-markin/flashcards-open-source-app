@@ -31,6 +31,7 @@ extension FlashcardsStore {
             try self.cloudRuntime.checkCurrentLinkedSyncSession(linkedSession: linkedSession)
             try self.finishCardMaintenanceRefresh(linkedSession: linkedSession, token: refreshToken)
             self.userDefaults.removeObject(forKey: pendingCloudServerBootstrapUserDefaultsKey)
+            guard syncResult.deferredGuestContentFailure == nil else { return }
             Analytics.recordSyncSucceeded()
         } catch {
             if self.isCloudCredentialRecoveryValidation(error) {

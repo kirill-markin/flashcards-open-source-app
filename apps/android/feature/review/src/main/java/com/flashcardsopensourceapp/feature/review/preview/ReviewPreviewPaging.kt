@@ -4,6 +4,30 @@ import com.flashcardsopensourceapp.data.local.model.review.ReviewTimelinePage
 
 internal const val reviewPreviewPageSize: Int = 20
 
+internal data class PracticePreviewState(
+    val generation: Long,
+    val items: List<ReviewPreviewListItem>,
+    val isLoading: Boolean,
+    val hasMoreCards: Boolean,
+    val error: String
+) {
+    fun append(page: ReviewTimelinePage, texts: ReviewTextProvider): PracticePreviewState {
+        val entries = buildReviewPreviewItems(
+            cards = page.cards,
+            currentCardId = if (items.isEmpty()) page.cards.firstOrNull()?.cardId else null,
+            textProvider = texts
+        )
+        return copy(
+            items = (items + entries).distinctBy { it.itemId },
+            isLoading = false,
+            hasMoreCards = page.hasMoreCards
+        )
+    }
+}
+
+internal fun loadingPracticePreview(generation: Long): PracticePreviewState =
+    PracticePreviewState(generation, emptyList(), isLoading = true, hasMoreCards = false, error = "")
+
 internal fun applyStartReviewPreview(state: ReviewDraftState): ReviewDraftState {
     return state.copy(
         previewGeneration = state.previewGeneration + 1L,

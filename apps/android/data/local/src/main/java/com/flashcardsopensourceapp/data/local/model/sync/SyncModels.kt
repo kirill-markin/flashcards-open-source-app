@@ -1,6 +1,8 @@
 package com.flashcardsopensourceapp.data.local.model.sync
 
 import java.time.Instant
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewTimingControl
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsSurface
 import com.flashcardsopensourceapp.data.local.model.cards.DeckFilterDefinition
 import com.flashcardsopensourceapp.data.local.model.cards.CardMetadata
 import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
@@ -8,13 +10,23 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
 import com.flashcardsopensourceapp.data.local.review.prompts.RemoteReviewPromptConfig
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 
-enum class SyncEntityType {
+sealed interface SyncEntityKind
+
+// Only workspace entities participate in the shared identity fork and conflict lookup.
+enum class SyncEntityType : SyncEntityKind {
     CARD,
     DECK,
     WORKSPACE_SCHEDULER_SETTINGS,
     MEDIA_ASSET,
     REVIEW_EVENT
+}
+
+enum class PersonalSyncEntityType(val wireValue: String) : SyncEntityKind {
+    REVIEW_DEFERRAL("review_deferral"),
+    PRACTICE_ANSWER("practice_answer")
 }
 
 enum class SyncAction {
@@ -38,11 +50,23 @@ sealed interface SyncStatus {
     ) : SyncStatus
 }
 
+data class RejectedReviewDeferral(val cardId: String, val reason: String)
+
+data class ReviewSyncWarning(
+    val unsupportedServer: Boolean,
+    val rejectedPracticeAnswer: String?,
+    val rejectedDeferrals: List<RejectedReviewDeferral>
+)
+
 data class SyncStatusSnapshot(
     val status: SyncStatus,
     val lastSuccessfulSyncAtMillis: Long?,
-    val lastErrorMessage: String
-)
+    val lastErrorMessage: String,
+    val reviewSyncWarning: ReviewSyncWarning?
+) {
+    constructor(status: SyncStatus, lastSuccessfulSyncAtMillis: Long?, lastErrorMessage: String) :
+        this(status, lastSuccessfulSyncAtMillis, lastErrorMessage, null)
+}
 
 const val defaultAccentColor: String = "#FF6719"
 
@@ -57,12 +81,101 @@ fun parseAccountTheme(wireValue: String): AccountTheme {
     }
 }
 
+@Serializable
+enum class ReviewDelay(val wireKey: String, val defaultSeconds: Int) {
+    REVIEW_LATER("reviewLaterDelaySeconds", 7200),
+    PRACTICE_AGAIN("practiceAgainSeconds", 60),
+    PRACTICE_HARD("practiceHardSeconds", 600),
+    PRACTICE_GOOD("practiceGoodSeconds", 900),
+    PRACTICE_EASY("practiceEasySeconds", 1200),
+    PRACTICE_LATER("practiceLaterSeconds", 1500)
+}
+
+val AnalyticsReviewTimingControl.delay: ReviewDelay
+    get() = when (this) {
+        AnalyticsReviewTimingControl.REVIEW_LATER -> ReviewDelay.REVIEW_LATER
+        AnalyticsReviewTimingControl.PRACTICE_AGAIN -> ReviewDelay.PRACTICE_AGAIN
+        AnalyticsReviewTimingControl.PRACTICE_HARD -> ReviewDelay.PRACTICE_HARD
+        AnalyticsReviewTimingControl.PRACTICE_GOOD -> ReviewDelay.PRACTICE_GOOD
+        AnalyticsReviewTimingControl.PRACTICE_EASY -> ReviewDelay.PRACTICE_EASY
+        AnalyticsReviewTimingControl.PRACTICE_LATER_IN_LATER_SETTINGS,
+        AnalyticsReviewTimingControl.PRACTICE_LATER_IN_PRACTICE_SETTINGS -> ReviewDelay.PRACTICE_LATER
+    }
+
+@Serializable
+internal enum class ReviewTimingEditor(val screen: AnalyticsSurface) {
+    LATER(AnalyticsSurface.SETTINGS_LATER),
+    PRACTICE(AnalyticsSurface.SETTINGS_PRACTICE);
+
+    fun control(delay: ReviewDelay): AnalyticsReviewTimingControl =
+        AnalyticsReviewTimingControl.entries.single { it.screen == screen && it.delay == delay }
+}
+
+@Serializable
+data class ReviewTimingPreferences(
+    @SerialName("reviewLaterEnabled") internal val reportedReviewLaterEnabled: Boolean?,
+    internal val delays: Map<ReviewDelay, Int>
+) {
+    init {
+        delays.forEach { (delay, seconds) ->
+            require(seconds > 0) { "${delay.wireKey} must be a positive number of seconds." }
+        }
+    }
+
+    // Legacy responses can omit fields. Defaults are for display and scheduling only.
+    val reviewLaterEnabled: Boolean get() = reportedReviewLaterEnabled ?: true
+
+    fun seconds(delay: ReviewDelay): Int = delays[delay] ?: delay.defaultSeconds
+
+    internal fun applying(update: ReviewTimingUpdate): ReviewTimingPreferences = ReviewTimingPreferences(
+        reportedReviewLaterEnabled = update.reviewLaterEnabled ?: reportedReviewLaterEnabled,
+        delays = delays + update.delays
+    )
+}
+
+fun defaultReviewTimingPreferences(): ReviewTimingPreferences = ReviewTimingPreferences(
+    reportedReviewLaterEnabled = null,
+    delays = emptyMap()
+)
+
+@Serializable
+data class ReviewTimingUpdate(
+    val reviewLaterEnabled: Boolean?,
+    val delays: Map<ReviewDelay, Int>
+) {
+    constructor(enabled: Boolean) : this(enabled, emptyMap())
+    constructor(delay: ReviewDelay, seconds: Int) : this(null, mapOf(delay to seconds))
+
+    internal fun changesFrom(previous: ReviewTimingPreferences): ReviewTimingUpdate? {
+        val enabled = reviewLaterEnabled?.takeIf { it != previous.reviewLaterEnabled }
+        val changed = delays.filter { (delay, seconds) -> seconds != previous.seconds(delay) }
+        return if (enabled == null && changed.isEmpty()) null else ReviewTimingUpdate(enabled, changed)
+    }
+
+    init {
+        require(reviewLaterEnabled != null || delays.isNotEmpty()) { "Choose a review timing preference to change." }
+        delays.forEach { (delay, seconds) ->
+            require(seconds > 0) { "${delay.wireKey} must be a positive number of seconds: $seconds" }
+        }
+    }
+}
+
+data class ReviewTimingStatus(
+    val owner: String,
+    val pending: Boolean,
+    val rejected: ReviewTimingUpdate?
+)
+
+data class ReviewTimingEdit(val owner: String, val update: ReviewTimingUpdate)
+
 data class AccountPreferences(
     val accentColor: String,
     val theme: AccountTheme,
     /** True shows the device's dark theme setting instead of [theme], which stays stored beside it. */
     val followSystemAppearance: Boolean,
     val reviewReactionAnimationsEnabled: Boolean,
+    val reviewTiming: ReviewTimingPreferences,
+    val reviewTimingStatus: ReviewTimingStatus?,
     /**
      * The product-analytics off switch. Null is "nobody answered", which reads as on: the basis is
      * legitimate interest and nothing prompts for it, so only an explicit false opts out.
@@ -102,7 +215,8 @@ enum class AnalyticsPreferenceWriteOrigin(val wireValue: String) {
 }
 
 /** Mirrors `PATCH /v1/me/preferences`: a null field is one this update leaves alone. */
-data class AccountPreferencesUpdate(
+@ConsistentCopyVisibility
+data class AccountPreferencesUpdate private constructor(
     val accentColor: String?,
     /** Sent alone; the route then stores `followSystemAppearance = false`. */
     val theme: AccountTheme?,
@@ -114,12 +228,42 @@ data class AccountPreferencesUpdate(
      * Who asked for [productAnalyticsEnabled]. Null leaves the route's `user_action` default, which
      * is what the controls a person presses want, so only a carried-over answer names it.
      */
-    val productAnalyticsEnabledOrigin: AnalyticsPreferenceWriteOrigin? = null,
+    val productAnalyticsEnabledOrigin: AnalyticsPreferenceWriteOrigin?,
     /** The interface language the app displays, as the BCP 47 tag analytics sends as `uiLocale`. */
     val locale: String?,
     val firstReviewOnboardingCompleted: Boolean?,
-    val firstCardAdditionOnboardingCompleted: Boolean?
-)
+    val firstCardAdditionOnboardingCompleted: Boolean?,
+    val reviewTiming: ReviewTimingEdit?
+) {
+    constructor(
+        accentColor: String?,
+        theme: AccountTheme?,
+        followSystemAppearance: Boolean?,
+        reviewReactionAnimationsEnabled: Boolean?,
+        productAnalyticsEnabled: Boolean?,
+        productAnalyticsEnabledOrigin: AnalyticsPreferenceWriteOrigin? = null,
+        locale: String?,
+        firstReviewOnboardingCompleted: Boolean?,
+        firstCardAdditionOnboardingCompleted: Boolean?
+    ) : this(
+        accentColor, theme, followSystemAppearance, reviewReactionAnimationsEnabled,
+        productAnalyticsEnabled, productAnalyticsEnabledOrigin, locale,
+        firstReviewOnboardingCompleted, firstCardAdditionOnboardingCompleted, null
+    )
+
+    constructor(reviewTiming: ReviewTimingEdit) : this(
+        accentColor = null,
+        theme = null,
+        followSystemAppearance = null,
+        reviewReactionAnimationsEnabled = null,
+        productAnalyticsEnabled = null,
+        productAnalyticsEnabledOrigin = null,
+        locale = null,
+        firstReviewOnboardingCompleted = null,
+        firstCardAdditionOnboardingCompleted = null,
+        reviewTiming = reviewTiming
+    )
+}
 
 /** The app language this install last saved to `PATCH /v1/me/preferences`, and the user it was saved for. */
 data class SavedAppLocale(
@@ -133,6 +277,8 @@ fun defaultAccountPreferences(): AccountPreferences {
         theme = AccountTheme.DARK,
         followSystemAppearance = false,
         reviewReactionAnimationsEnabled = true,
+        reviewTiming = defaultReviewTimingPreferences(),
+        reviewTimingStatus = null,
         productAnalyticsEnabled = null,
         firstReviewOnboardingCompleted = false,
         firstCardAdditionOnboardingCompleted = null,
@@ -148,18 +294,18 @@ fun applyAccountPreferencesUpdate(
     preferences: AccountPreferences,
     update: AccountPreferencesUpdate
 ): AccountPreferences {
-    return AccountPreferences(
+    return preferences.copy(
         accentColor = update.accentColor ?: preferences.accentColor,
         theme = update.theme ?: preferences.theme,
         followSystemAppearance = update.followSystemAppearance
             ?: if (update.theme != null) false else preferences.followSystemAppearance,
         reviewReactionAnimationsEnabled = update.reviewReactionAnimationsEnabled
             ?: preferences.reviewReactionAnimationsEnabled,
+        reviewTiming = update.reviewTiming?.update?.let(preferences.reviewTiming::applying) ?: preferences.reviewTiming,
         productAnalyticsEnabled = update.productAnalyticsEnabled ?: preferences.productAnalyticsEnabled,
         firstReviewOnboardingCompleted = update.firstReviewOnboardingCompleted ?: preferences.firstReviewOnboardingCompleted,
         firstCardAdditionOnboardingCompleted = update.firstCardAdditionOnboardingCompleted
-            ?: preferences.firstCardAdditionOnboardingCompleted,
-        firstCardAdditionOnboardingReset = preferences.firstCardAdditionOnboardingReset
+            ?: preferences.firstCardAdditionOnboardingCompleted
     )
 }
 
@@ -249,6 +395,27 @@ data class ReviewEventSyncPayload(
     val reviewedTimeZone: String?
 )
 
+data class PracticeHistoryAnswer(
+    val attemptId: String,
+    val workspaceId: String,
+    val cardId: String,
+    val sessionId: String,
+    val rating: Int,
+    val answeredAtMillis: Long,
+    val timeZone: String,
+    val localDate: String,
+    val delaySeconds: Int,
+    val shownEarly: Boolean,
+    val answeredAtServer: String,
+    val practiceSequenceId: Long
+)
+
+data class PracticeHistoryPage(
+    val practiceAnswers: List<PracticeHistoryAnswer>,
+    val nextPracticeSequenceId: Long,
+    val practiceHasMore: Boolean
+)
+
 data class MediaAssetSyncPayload(
     val mediaAssetId: String,
     val workspaceId: String,
@@ -285,11 +452,37 @@ sealed interface SyncOperationPayload {
     data class ReviewEvent(
         val payload: ReviewEventSyncPayload
     ) : SyncOperationPayload
+
+    data class ReviewDeferral(
+        val cardId: String,
+        val deferredUntil: String,
+        val fsrsLastReviewedAt: String?,
+        val maintenanceRevision: Long
+    ) : SyncOperationPayload {
+        init {
+            require(maintenanceRevision in 0L..9007199254740991L) { "Invalid deferral maintenance revision." }
+        }
+    }
+
+    data class PracticeAnswer(
+        val attemptId: String,
+        val cardId: String,
+        val sessionId: String,
+        val rating: Int,
+        val answeredAtClient: String,
+        val timeZone: String,
+        val delaySeconds: Int,
+        val shownEarly: Boolean
+    ) : SyncOperationPayload {
+        init {
+            require(rating in 0..3 && delaySeconds > 0) { "Invalid practice rating or delay." }
+        }
+    }
 }
 
 data class SyncOperation(
     val operationId: String,
-    val entityType: SyncEntityType,
+    val entityType: SyncEntityKind,
     val entityId: String,
     val action: SyncAction,
     val clientUpdatedAt: String,

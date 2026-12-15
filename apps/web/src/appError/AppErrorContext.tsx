@@ -79,6 +79,7 @@ type AppErrorDialogProviderProps = Readonly<{
 }>;
 
 const AppErrorDialogContext = createContext<AppErrorDialogContextValue | null>(null);
+const AppErrorDialogOpenContext = createContext<boolean>(false);
 
 export function buildPresentationMessages(t: AppErrorTranslate): AppErrorPresentationMessages {
   return {
@@ -279,10 +280,16 @@ export function AppErrorDialogProvider(props: AppErrorDialogProviderProps): Reac
 
   return (
     <AppErrorDialogContext.Provider value={contextValue}>
-      {isReloadRequired ? null : children}
+      <AppErrorDialogOpenContext.Provider value={presentation !== null}>
+        {isReloadRequired ? null : children}
+      </AppErrorDialogOpenContext.Provider>
       <AppErrorDialog presentation={presentation} onAction={performAction} onDismiss={dismiss} />
     </AppErrorDialogContext.Provider>
   );
+}
+
+export function useIsAppErrorDialogOpen(): boolean {
+  return useContext(AppErrorDialogOpenContext);
 }
 
 export function useAppErrorDialog(): AppErrorDialogContextValue {

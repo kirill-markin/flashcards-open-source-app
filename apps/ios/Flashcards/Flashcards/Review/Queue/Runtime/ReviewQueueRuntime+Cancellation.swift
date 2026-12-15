@@ -14,6 +14,14 @@ extension ReviewQueueRuntime {
         self.state.reviewSourceVersion == sourceVersion
     }
 
+    var activeReviewLoadRequestIds: Set<String> {
+        Set([
+            self.state.activeReviewLoadRequestId,
+            self.state.activeReviewCountsRequestId,
+            self.state.activeReviewQueueChunkRequestId
+        ].compactMap { $0 })
+    }
+
     mutating func settleInvalidatedReviewLoads(
         publishedState: ReviewQueuePublishedState
     ) -> ReviewQueuePublishedState {
@@ -58,6 +66,7 @@ extension ReviewQueueRuntime {
         self.state.activeReviewProcessorTask?.cancel()
         self.state.activeReviewProcessorTask = nil
         self.state.pendingReviewRequests = []
+        self.state.pendingReviewTransitions.removeAll()
         self.state.isReviewProcessorRunning = false
         self.state.hasMoreReviewQueueCards = false
     }

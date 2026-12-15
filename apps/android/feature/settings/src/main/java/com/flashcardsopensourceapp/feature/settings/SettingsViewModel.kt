@@ -1,15 +1,22 @@
 package com.flashcardsopensourceapp.feature.settings
 
 import android.content.Context
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.flashcardsopensourceapp.core.observability.analytics.Analytics
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewAction
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewActionFailureReason
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewTimingControl
 import com.flashcardsopensourceapp.core.ui.TestModeStore
 import com.flashcardsopensourceapp.core.ui.TransientMessageController
 import com.flashcardsopensourceapp.core.ui.VisibleAppScreen
 import com.flashcardsopensourceapp.core.ui.VisibleAppScreenRepository
+import com.flashcardsopensourceapp.data.local.cloud.ProductAnalyticsPreferenceLocalSaveException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.canUseLocalPremiumFeatures
 import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferences
@@ -35,6 +42,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -44,6 +53,7 @@ class SettingsViewModel(
     private val aiChatRepository: AiChatRepository,
     private val autoSyncEventRepository: AutoSyncEventRepository,
     private val messageController: TransientMessageController,
+    private val analytics: Analytics,
     testModeStore: TestModeStore,
     visibleAppScreenRepository: VisibleAppScreenRepository,
     private val strings: SettingsStringResolver
@@ -56,6 +66,13 @@ class SettingsViewModel(
     private var pendingAutoSyncRequestId: String? = null
     private var settingsSignatureAtAutoSyncStart: SettingsVisibleSignature? = null
     private var lastVisibleAutoSyncChangeSignature: SettingsVisibleSignature? = null
+
+    val reviewTimingUiState: StateFlow<ReviewTimingUiState?> = cloudAccountRepository.observeAccountPreferences()
+        .map { preferences ->
+            preferences.reviewTimingStatus?.let { status -> ReviewTimingUiState(preferences.reviewTiming, status) }
+        }
+        .distinctUntilChanged()
+        .stateIn(scope = viewModelScope, started = SharingStarted.Eagerly, initialValue = null)
 
     val uiState: StateFlow<SettingsUiState> = combine(
         workspaceRepository.observeAppMetadata(),
@@ -160,6 +177,46 @@ class SettingsViewModel(
         }
     }
 
+    fun toggleLater(owner: String) {
+        saveReviewTiming(owner, AnalyticsReviewAction.ToggleLater) { generation ->
+            cloudAccountRepository.toggleReviewLater(owner, generation)
+        }
+    }
+
+    fun submitReviewDuration(owner: String, control: AnalyticsReviewTimingControl, seconds: Int?) {
+        if (seconds == null) {
+            cloudAccountRepository.reviewTimingAnalyticsGeneration(owner)?.let { generation ->
+                analytics.trackReviewTiming(AnalyticsEvent.ReviewTimingInvalid(control), generation)
+            }
+            return
+        }
+        saveReviewTiming(owner, AnalyticsReviewAction.SaveTiming(control)) { generation ->
+            cloudAccountRepository.updateReviewTimingPreferences(owner, control, seconds, generation)
+        }
+    }
+
+    private fun saveReviewTiming(owner: String, action: AnalyticsReviewAction, save: suspend (String?) -> Unit) {
+        val generation = cloudAccountRepository.reviewTimingAnalyticsGeneration(owner)
+        viewModelScope.launch {
+            try {
+                save(generation)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.e("SettingsViewModel", "event=review_timing_save_failed", error)
+                val reason = if (reviewTimingUiState.value?.status?.owner != owner) {
+                    AnalyticsReviewActionFailureReason.CONFLICT
+                } else {
+                    AnalyticsReviewActionFailureReason.STORAGE_ERROR
+                }
+                if (generation != null && generation == cloudAccountRepository.reviewTimingAnalyticsGeneration(owner)) {
+                    analytics.trackReviewTiming(AnalyticsEvent.ReviewActionFailed(action, reason), generation)
+                }
+                messageController.showMessage(message = strings.get(R.string.settings_review_preferences_save_failed))
+            }
+        }
+    }
+
     fun updateReviewReactionAnimationsEnabled(isEnabled: Boolean) {
         viewModelScope.launch {
             try {
@@ -192,26 +249,6 @@ class SettingsViewModel(
         }
     }
 
-    /**
-     * The local answer stands whatever the server says, so the failure message tells the person the
-     * switch already took effect here and only the account copy is still owed.
-     *
-     * Only the ordinary failure mentions further attempts, because it is the only one that has any.
-     * A recorded refusal dropped the pending push and blocks it being re-armed, so nothing sends
-     * that answer again until the person toggles the switch themselves. An undeliverable opt-out has
-     * no account to reach at all — the client has stopped flushing, so it never mints the guest
-     * session the answer would be written to — and toggling again would find the same thing, so it
-     * is told apart from the refusal rather than folded into it.
-     *
-     * It says the app keeps trying rather than that it will retry until this is saved, because one
-     * case cannot get there: an opt-in whose own press failed on transport, over an account holding
-     * an opt-out made elsewhere. Every later delivery carries `RECONCILIATION`, which the route
-     * refuses for loosening the stored answer, and the client keeps the answer owed and re-offers it
-     * without reporting anything — the guard working is not a failure. Left undistinguished on
-     * purpose: nothing is pressing a control when that refusal arrives, so surfacing it would
-     * interrupt with a verdict on an answer that is undelivered rather than doomed, and it stops
-     * being refused the moment the account stops holding the stricter one.
-     */
     fun updateFirstReviewOnboardingCompleted(completed: Boolean) {
         viewModelScope.launch {
             try {
@@ -250,6 +287,8 @@ class SettingsViewModel(
                 cloudAccountRepository.updateProductAnalyticsEnabled(enabled = isEnabled)
             } catch (error: CancellationException) {
                 throw error
+            } catch (_: ProductAnalyticsPreferenceLocalSaveException) {
+                messageController.showMessage(message = strings.get(R.string.settings_product_analytics_local_save_failed))
             } catch (_: ProductAnalyticsPreferencePushRefusedException) {
                 messageController.showMessage(
                     message = strings.get(R.string.settings_product_analytics_update_refused)
@@ -381,6 +420,7 @@ fun createSettingsViewModelFactory(
     aiChatRepository: AiChatRepository,
     autoSyncEventRepository: AutoSyncEventRepository,
     messageController: TransientMessageController,
+    analytics: Analytics,
     testModeStore: TestModeStore,
     visibleAppScreenRepository: VisibleAppScreenRepository,
     applicationContext: Context
@@ -393,6 +433,7 @@ fun createSettingsViewModelFactory(
                 aiChatRepository = aiChatRepository,
                 autoSyncEventRepository = autoSyncEventRepository,
                 messageController = messageController,
+                analytics = analytics,
                 testModeStore = testModeStore,
                 visibleAppScreenRepository = visibleAppScreenRepository,
                 strings = createSettingsStringResolver(context = applicationContext)

@@ -5,9 +5,14 @@ import {
   applyHotSyncPage,
   loadLastAppliedHotChangeId,
 } from "../../../localDb/cards/workspace";
-import { rebootstrapHotState, recoverAcknowledgedHotWrites } from "./bootstrapHotState";
+import { ensureReviewDeferralSnapshot, rebootstrapHotState, recoverAcknowledgedHotWrites } from "./bootstrapHotState";
 import { syncIncrementalPageSize } from "./constants";
-import { publishWorkspaceSettingsFromEntries } from "./hotSyncEntries";
+import {
+  publishReviewDeferralChanges,
+  publishWorkspaceSettingsFromEntries,
+  reportReviewModeSyncIssue,
+  reviewModeSyncUnavailable,
+} from "./hotSyncEntries";
 import type {
   RemoteSyncFlags,
   WorkspaceRemoteSyncInput,
@@ -27,6 +32,7 @@ export async function pullHotChanges(input: WorkspaceRemoteSyncInput): Promise<R
   let didChangeReviewSchedule = false;
   let didApplyRemoteChanges = false;
   let didAttemptRebootstrap = false;
+  let checkedDeferralSnapshot = false;
 
   while (true) {
     if (input.hasFailed()) {
@@ -48,6 +54,7 @@ export async function pullHotChanges(input: WorkspaceRemoteSyncInput): Promise<R
         syncIncrementalPageSize,
         true,
         input.signal,
+        input.userId,
       );
     } catch (error) {
       if (didAttemptRebootstrap || !(error instanceof ApiError)
@@ -78,11 +85,21 @@ export async function pullHotChanges(input: WorkspaceRemoteSyncInput): Promise<R
       publishEntitlementSnapshot(input.userId, pullResult.entitlement, entitlementGeneration);
     }
 
+    if (pullResult.reviewDeferralsIncluded === true && !checkedDeferralSnapshot) {
+      const deferrals = await ensureReviewDeferralSnapshot(input);
+      checkedDeferralSnapshot = true;
+      if (deferrals === "unsupported") reportReviewModeSyncIssue(input, reviewModeSyncUnavailable);
+      // Re-read from the original cursor to include any writes made during the paged snapshot.
+      if (deferrals === "hydrated") continue;
+      input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
+    }
+
     const appliedPage = await applyHotSyncPage(input.workspaceId, pullResult.changes, {
       owner: input,
       lastAppliedHotChangeId: pullResult.nextHotChangeId,
       observedHotChangeId: pullResult.observedHotChangeId,
       markHotStateHydrated: false,
+      reviewDeferralSnapshot: pullResult.reviewDeferralsIncluded === true ? undefined : "unsupported",
       ...(didAttemptRebootstrap ? { expiredCursorRecovery: "resume" } : {}),
     });
     didChangeReviewSchedule ||= appliedPage.didChangeReviewSchedule;
@@ -96,6 +113,11 @@ export async function pullHotChanges(input: WorkspaceRemoteSyncInput): Promise<R
     }
     input.requireWorkspaceSyncNotDiscarded(input.workspaceId);
     publishWorkspaceSettingsFromEntries(input, appliedPage.appliedEntries);
+    publishReviewDeferralChanges(input, appliedPage.changedDeferralCardIds);
+    if (pullResult.reviewDeferralsIncluded !== true) {
+      checkedDeferralSnapshot = false;
+      if (!pullResult.hasMore) reportReviewModeSyncIssue(input, reviewModeSyncUnavailable);
+    }
     const committedChanges = didAttemptRebootstrap
       ? { didApplyRemoteChanges: appliedPage.didApplyRemoteChanges, didChangeReviewSchedule: appliedPage.didChangeReviewSchedule }
       : appliedPage.cardStatusChanges;

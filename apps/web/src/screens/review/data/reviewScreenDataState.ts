@@ -6,6 +6,8 @@ import {
   matchesDeckFilterDefinition,
   normalizeTagKey,
 } from "../../../appData/domain";
+import type { ReviewDeferralCard } from "../../../localDb/reviews/reviewSchedule";
+import type { ReviewScreenSnapshot } from "../../../localDb/reviews/reviews";
 import type {
   Card,
   DeckSummary,
@@ -174,6 +176,14 @@ export function buildDisplayedReviewTimeline(
     displayedCurrentCard,
     ...reviewTimeline.filter((card) => card.cardId !== displayedCurrentCard.cardId).slice(0, reviewTimelineLimit - 1),
   ];
+}
+
+export function reviewQueuePreview(
+  timeline: ReadonlyArray<Card>,
+  active: ReadonlyArray<Card>,
+): ReadonlyArray<Card> {
+  const pins = active.slice(0, 2);
+  return [...pins, ...timeline.filter((card) => !pins.some((pin) => pin.cardId === card.cardId))].slice(0, reviewTimelineLimit);
 }
 
 /** The card a rating shows next; its text and images are prepared before the rating. */
@@ -441,10 +451,6 @@ export function isReviewSubmissionContextCurrent(
   );
 }
 
-function isMissingPresentedCardError(error: unknown, cardId: string): boolean {
-  return error instanceof Error && error.message === `Card not found: ${cardId}`;
-}
-
 export function toReviewErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -496,43 +502,47 @@ export function filterPendingReviewCards(
   return cards.filter((card) => pendingReviewSnapshots.has(card.cardId) === false);
 }
 
-export function filterExcludedReviewCards(
-  cards: ReadonlyArray<Card>,
-  pendingReviewSnapshots: ReadonlyMap<string, PendingReviewSnapshot>,
-  explicitCardIds: ReadonlySet<string>,
-): ReadonlyArray<Card> {
-  if (pendingReviewSnapshots.size === 0 && explicitCardIds.size === 0) {
-    return cards;
+export function reconcileReviewWindow(
+  snapshot: Pick<ReviewScreenSnapshot, "cards" | "eligiblePinnedCards" | "timelineCards">,
+  displayedQueue: ReadonlyArray<Card>,
+  pending: ReadonlyMap<string, PendingReviewSnapshot>,
+): Readonly<{
+  canonicalQueue: ReadonlyArray<Card>;
+  presentedCard: Card | null;
+  activeQueue: ReadonlyArray<Card>;
+  timeline: ReadonlyArray<Card>;
+}> {
+  const freshQueue = filterPendingReviewCards(snapshot.cards, pending);
+  function eligiblePin(previous: Card | null): Card | null {
+    if (previous === null || pending.has(previous.cardId)) return null;
+    return freshQueue.find((card) => card.cardId === previous.cardId)
+      ?? snapshot.eligiblePinnedCards.find((card) => card.cardId === previous.cardId)
+      ?? null;
   }
 
-  return cards.filter((card) => (
-    pendingReviewSnapshots.has(card.cardId) === false
-    && explicitCardIds.has(card.cardId) === false
-  ));
+  const preparedCard = eligiblePin(selectPreparedNextCard(displayedQueue));
+  const presentedCard = eligiblePin(displayedQueue[0] ?? null) ?? preparedCard ?? freshQueue[0] ?? null;
+  const canonicalQueue = keepPreparedNextCard(freshQueue, presentedCard, preparedCard);
+  const activeQueue = buildDisplayedReviewQueue(canonicalQueue, presentedCard);
+  const timeline = buildDisplayedReviewTimeline(filterPendingReviewCards(snapshot.timelineCards, pending), activeQueue);
+  return { canonicalQueue, presentedCard, activeQueue, timeline };
 }
 
-function getCanonicalCardById(cards: ReadonlyArray<Card>, cardId: string): Card | null {
-  return cards.find((card) => card.cardId === cardId) ?? null;
-}
-
-export function resolveFilteredPresentedCard(
-  canonicalReviewQueue: ReadonlyArray<Card>,
-  candidatePresentedCard: Card | null,
-  pendingReviewSnapshots: ReadonlyMap<string, PendingReviewSnapshot>,
-  explicitCardIds: ReadonlySet<string>,
-): Card | null {
-  if (candidatePresentedCard === null) {
-    return canonicalReviewQueue[0] ?? null;
+export function reconcileReviewDeferralCards(
+  changes: ReadonlyArray<ReviewDeferralCard>,
+  displayed: ReadonlyArray<Card>,
+  timeline: ReadonlyArray<Card>,
+  pending: ReadonlyMap<string, PendingReviewSnapshot>,
+  now: number,
+): ReturnType<typeof reconcileReviewWindow> {
+  const available = new Map([...timeline, ...displayed].map((card) => [card.cardId, card]));
+  for (const { cardId, card, deferredUntilMillis } of changes) {
+    if (card === null || (deferredUntilMillis ?? 0) > now || pending.has(cardId)) available.delete(cardId);
+    else available.set(cardId, card);
   }
-
-  if (
-    pendingReviewSnapshots.has(candidatePresentedCard.cardId)
-    || explicitCardIds.has(candidatePresentedCard.cardId)
-  ) {
-    return canonicalReviewQueue[0] ?? null;
-  }
-
-  return getCanonicalCardById(canonicalReviewQueue, candidatePresentedCard.cardId) ?? candidatePresentedCard;
+  const timelineCards = [...available.values()].sort((left, right) => compareCardsForReviewOrder(left, right, now));
+  const due = timelineCards.filter((card) => isCardDue(card, now));
+  return reconcileReviewWindow({ cards: due.slice(0, 8), eligiblePinnedCards: due, timelineCards }, displayed, pending);
 }
 
 export function buildReviewQueueChunkExcludedCardIds(
@@ -556,45 +566,4 @@ export function buildReviewQueueChunkExcludedCardIds(
   }
 
   return excludedCardIds;
-}
-
-export async function loadPresentedCardForPreservation(
-  cardId: string,
-  getCardById: (cardId: string) => Promise<Card>,
-): Promise<Card | null> {
-  try {
-    return await getCardById(cardId);
-  } catch (error) {
-    if (isMissingPresentedCardError(error, cardId)) {
-      return null;
-    }
-
-    throw error;
-  }
-}
-
-/**
- * A background rebuild keeps the shown and the prepared next card while they are still in review, even
- * outside the fresh queue window; null means the card left review: docs/fsrs-scheduling-logic.md#non-blocking-review
- */
-export async function loadReviewCardIfStillInReview(
-  canonicalReviewQueue: ReadonlyArray<Card>,
-  card: Card | null,
-  resolvedReviewFilter: ReviewFilter,
-  deckSummaries: ReadonlyArray<DeckSummary>,
-  getCardById: (cardId: string) => Promise<Card>,
-): Promise<Card | null> {
-  if (card === null) {
-    return null;
-  }
-
-  const canonicalCard = canonicalReviewQueue.find((queuedCard) => queuedCard.cardId === card.cardId);
-  if (canonicalCard !== undefined) {
-    return canonicalCard;
-  }
-
-  const loadedCard = await loadPresentedCardForPreservation(card.cardId, getCardById);
-  return loadedCard !== null && isPreservablePresentedCard(loadedCard, resolvedReviewFilter, deckSummaries, Date.now())
-    ? loadedCard
-    : null;
 }

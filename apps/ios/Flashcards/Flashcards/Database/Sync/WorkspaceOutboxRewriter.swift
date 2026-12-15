@@ -81,6 +81,24 @@ private extension Dictionary where Key == String, Value == WorkspaceForkJSONValu
 struct WorkspaceOutboxRewriter {
     let core: DatabaseCore
 
+    // Both the card and its hold lose their maintenance revision on a new identity.
+    // Compare the original basis first, including resets of never-reviewed cards.
+    func discardObsoleteDeferralBeforeRemap(store: ReviewModeStore, sourceCardId: String) throws {
+        guard let hold = try store.loadReviewDeferral(cardId: sourceCardId) else { return }
+        guard try !store.hasMatchingDeferralBasis(cardId: sourceCardId) else { return }
+        try self.core.execute(
+            sql: """
+            DELETE FROM outbox WHERE workspace_id = ? AND entity_type = 'review_deferral'
+                AND entity_id = ? AND operation_id = ?
+            """,
+            values: [.text(store.scope.workspaceId), .text(sourceCardId), .text(hold.lastOperationId)]
+        )
+        try self.core.execute(
+            sql: "DELETE FROM review_deferrals WHERE workspace_id = ? AND owner_id = ? AND card_id = ?",
+            values: store.scope.bindings + [.text(sourceCardId)]
+        )
+    }
+
     func rewriteOutboxForWorkspaceFork(
         sourceWorkspaceId: String,
         destinationWorkspaceId: String,
@@ -123,14 +141,14 @@ struct WorkspaceOutboxRewriter {
         let rows: [WorkspaceForkOutboxRow] = try self.loadWorkspaceForkOutboxRows(workspaceId: workspaceId)
         for row in rows {
             switch row.entityType {
-            case .card:
+            case .card, .reviewDeferral:
                 try self.rewriteCardOutboxRowForPublicSyncConflict(
                     row: row,
                     sourceCardId: sourceCardId,
                     replacementCardId: replacementCardId
                 )
-            case .reviewEvent:
-                try self.rewriteReviewEventOutboxCardReferenceForPublicSyncConflict(
+            case .reviewEvent, .practiceAnswer:
+                try self.rewriteOutboxCardReferenceForPublicSyncConflict(
                     row: row,
                     sourceCardId: sourceCardId,
                     replacementCardId: replacementCardId
@@ -208,8 +226,10 @@ struct WorkspaceOutboxRewriter {
         forkMappings: WorkspaceForkIdMappings
     ) throws -> String {
         switch row.entityType {
-        case .card:
+        case .card, .reviewDeferral:
             return try forkMappings.cardIdsBySourceId.requireMappedId(entityType: "card", sourceId: row.entityId)
+        case .practiceAnswer:
+            return row.entityId
         case .deck:
             return try forkMappings.deckIdsBySourceId.requireMappedId(entityType: "deck", sourceId: row.entityId)
         case .mediaAsset:
@@ -238,6 +258,14 @@ struct WorkspaceOutboxRewriter {
         )
 
         switch row.entityType {
+        case .reviewDeferral, .practiceAnswer:
+            let sourceCardId = try payload.requireString(fieldName: "cardId", context: row.operationId)
+            payload["cardId"] = .string(
+                try forkMappings.cardIdsBySourceId.requireMappedId(entityType: "card", sourceId: sourceCardId)
+            )
+            if row.entityType == .reviewDeferral {
+                payload["maintenanceRevision"] = .integer(0)
+            }
         case .card:
             let sourceCardId = try payload.requireString(fieldName: "cardId", context: "fork.outbox.card.cardId")
             payload.replaceCardIdentity(
@@ -323,6 +351,9 @@ struct WorkspaceOutboxRewriter {
         }
 
         payload.replaceCardIdentity(cardId: replacementCardId)
+        if row.entityType == .reviewDeferral {
+            payload["maintenanceRevision"] = .integer(0)
+        }
         try self.updatePublicSyncConflictOutboxRow(
             operationId: row.operationId,
             entityId: replacementCardId,
@@ -359,7 +390,7 @@ struct WorkspaceOutboxRewriter {
         )
     }
 
-    private func rewriteReviewEventOutboxCardReferenceForPublicSyncConflict(
+    private func rewriteOutboxCardReferenceForPublicSyncConflict(
         row: WorkspaceForkOutboxRow,
         sourceCardId: String,
         replacementCardId: String
@@ -367,7 +398,7 @@ struct WorkspaceOutboxRewriter {
         var payload: [String: WorkspaceForkJSONValue] = try self.decodeWorkspaceForkOutboxPayload(row: row)
         let payloadCardId: String = try payload.requireString(
             fieldName: "cardId",
-            context: "publicSyncConflict.outbox.reviewEvent.cardId"
+            context: "publicSyncConflict.outbox.\(row.entityType.rawValue).cardId"
         )
         guard payloadCardId == sourceCardId else {
             return
@@ -427,7 +458,8 @@ struct WorkspaceOutboxRewriter {
         try self.core.execute(
             sql: """
             UPDATE outbox
-            SET entity_id = ?, payload_json = ?, last_error = NULL
+            SET entity_id = ?, payload_json = ?,
+                last_error = CASE WHEN \(OutboxStore.rejectedPracticePredicate) THEN last_error END
             WHERE operation_id = ?
             """,
             values: [

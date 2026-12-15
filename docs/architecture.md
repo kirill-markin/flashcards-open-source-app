@@ -48,8 +48,8 @@ The sync contract is the same across web, iOS, and Android:
 3. Push pending operations to `POST /v1/workspaces/:workspaceId/sync/push`.
 4. Bootstrap hot current state from `POST /v1/workspaces/:workspaceId/sync/bootstrap` when the workspace has not been hydrated locally yet.
 5. Pull hot-state deltas from `POST /v1/workspaces/:workspaceId/sync/pull`.
-6. Pull append-only review history from `POST /v1/workspaces/:workspaceId/sync/review-history/pull` in the background.
-7. Advance the local hot/history cursors and clear only acknowledged outbox rows.
+6. Pull append-only Review and [private Practice history](#private-review-data) from `POST /v1/workspaces/:workspaceId/sync/review-history/pull` in the background.
+7. Advance each local cursor with the data it covers. Keep unacknowledged writes for retry and handle permanent rejections per operation.
 
 Implemented sync behavior:
 
@@ -57,8 +57,21 @@ Implemented sync behavior:
 - Push is idempotent through `sync.applied_operations_current` and processed in batches rather than one transaction per operation.
 - Cards, decks, and workspace scheduler settings resolve conflicts last-writer-wins ([`lww.ts`](../apps/backend/src/sync/conflicts/lww.ts)).
 - Review events are append-only and deduplicated by `(workspace_id, replica_id, client_event_id)`. Live and historical submissions both use the normal push contract; for `review_event` operations, `clientUpdatedAt` must equal `payload.reviewedAtClient`.
-- Mutable state and review history sync through separate lanes with separate local cursors: hot mutable roots use `sync.hot_changes` plus direct materialization from canonical tables, and review history uses `content.review_events.review_sequence`.
-- Progress, streaks, and chart day buckets are derived from `content.review_events.reviewed_at_client` in the requested timezone, not from server ingest time; review-time estimates come from the gaps between those values per installation.
+- Hot sync uses `sync.hot_changes` to identify mutable rows and reads their current values from canonical tables. Scheduled Review history advances independently by `content.review_events.review_sequence`.
+- Progress uses the local date at answer time for daily activity. Review-time estimates use gaps between client review timestamps per installation.
+
+### Private review data
+
+The [study modes](fsrs-scheduling-logic.md#review-queue-presentation) share the ordinary outbox. The server derives the owner from authentication. [Migration 0277](../db/migrations/0277_review_modes.sql) restricts holds and Practice answers to that owner within an accessible workspace. [Migration 0278](../db/migrations/0278_review_mode_ownership.sql) carries private data through verified guest transfers and account merges. Transferred attempts keep their IDs and receive fresh sequence positions so an existing destination can discover them.
+
+- **Review Later** pushes a `review_deferral` upsert by card ID. The [server](../apps/backend/src/sync/reviewDeferrals.ts) checks the last review and maintenance revision observed at the tap to distinguish a reset from a tag edit. Competing taps on the same schedule use last-writer-wins. Hot sync publishes each owner's hold or tombstone under an opaque ID. A shared card change can invalidate another member's hold without exposing it. Expiry needs no write.
+- **Hot reads** opt in with `includeReviewDeferrals` on bootstrap and pull. An upgraded client can add `reviewDeferralsOnly` to bootstrap to fetch the owner's paged snapshot at a fixed hot watermark without advancing the ordinary cursor. A duplicate receipt can refer to an applied or ignored tap. Reconcile against the canonical pull or snapshot, preserving newer pending taps.
+- **Practice** pushes a `practice_answer` append per rating. The [write](../apps/backend/src/sync/practiceAnswers.ts) deduplicates by attempt UUID and credits the answer's local date separately from scheduled reviews. Only a newly committed attempt can trigger the server-derived `practice_answered` event. The opt-out for client-reported analytics does not suppress it. A progress reset leaves attempts and active dates intact.
+- **History reads** add `afterPracticeSequenceId` (initially zero) alongside `afterReviewSequenceId` on [review-history/pull](../apps/backend/src/sync/replication/reviewHistory.ts). `hasMore` governs Review alone. Save each page of `practiceAnswers` together with `nextPracticeSequenceId` and completion from `practiceHasMore` per verified owner and workspace. Resume until the full history is available offline, even if Review was already complete. Merge local and received copies by attempt ID.
+- **Progress** [summary and series](../apps/backend/src/progress/reports/index.ts) include separate per-workspace `practiceHistoryWatermarks`. Clients can reconcile pending answers with server totals while per-card detail is still loading.
+- **Compatibility** keeps private rows out of responses to clients that omit the opt-ins. Those clients can still grade a held card. If an older server omits `reviewDeferralsIncluded` or the Practice history fields, the response cannot confirm completion of that private sync. Ordinary sync can continue.
+
+Guests and signed-in users read account preferences through `GET /v1/me` and update individual values through [`PATCH /v1/me/preferences`](../apps/backend/src/routes/system/account/accountPreferences.ts). Omitted Review and Practice preferences keep their values. Under **Advanced**, **Later** controls visibility in both modes and sets the Review delay in hours and the Practice delay in minutes. **Practice** edits the four rating delays in minutes and the same Practice Later value. The API stores positive whole seconds. Hiding Later preserves the delays, and timing edits affect only future taps.
 
 ### Explicit card status edits
 

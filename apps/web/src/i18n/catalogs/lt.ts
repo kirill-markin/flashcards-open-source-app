@@ -336,6 +336,11 @@ const ltCatalog: TranslationCatalog = {
       vsUsual: "palyginti su savo vidurkiu",
       studyTime: "Mokymosi laikas · ≈ {{count}} min.",
     },
+    practice: {
+      answers: "Atsakymai per pratybas",
+      distinctCards: "Skirtingos kortelės per pratybas",
+      byCard: "Atsakymai pagal kortelę",
+    },
     records: {
       title: "Rekordai",
       bestDay: "Geriausia diena",
@@ -367,7 +372,7 @@ const ltCatalog: TranslationCatalog = {
       title: "Įvertinimų lyderių lentelė",
       loading: "Įkeliama įvertinimų lyderių lentelė...",
       infoToggleLabel: "Apie įvertinimų lyderių lentelę",
-      info: "Įvertinimai „Sunku“, „Gerai“ ir „Lengva“ prisideda prie jūsų vietos. „Dar kartą“ neįskaičiuojamas.",
+      info: "Režimu „Kartojimas“ jūsų vietai įtakos turi įvertinimai „Sunku“, „Gerai“ ir „Lengva“. Įvertinimas „Dar kartą“ ir režimas „Pratybos“ neįskaičiuojami.",
       periodsLabel: "Įvertinimų lyderių lentelės laikotarpis",
       periods: {
         last24Hours: "24 val.",
@@ -455,7 +460,7 @@ const ltCatalog: TranslationCatalog = {
       title: "Serijų lyderių lentelė",
       loading: "Įkeliama serijų lyderių lentelė...",
       infoToggleLabel: "Apie serijų lyderių lentelę",
-      info: "Jūsų vietą lemia dabartinės serijos dienos. Serijos diena – bet kuri vietinė diena, kai bent vieną kortelę įvertinate Dar kartą, Sunku, Gerai arba Lengva. Kol vieša momentinė kopija dar nepasiekiama, rodoma jūsų vietinė dabartinė serija.",
+      info: "Bet koks įvertinimas režimu „Kartojimas“ arba „Pratybos“ įskaitomas kartą per dieną vietos laiku. Reitingas pagal dabartinės serijos trukmę atnaujinamas kasdien. Kol jis nepasiekiamas, rodoma šio įrenginio serija.",
       updatedAt: "Atnaujinta prieš {{duration}}",
       guestBody: "Prisijunkite, kad galėtumėte palyginti savo dabartinę seriją su kitais besimokančiaisiais.",
       participationDisabledBody: "Serijų vietos paslėptos, kol dalyvavimas lyderių lentelėje išjungtas. Vėl jį įjunkite, kad matytumėte kitus besimokančiuosius ir savo vietą.",
@@ -1074,6 +1079,15 @@ const ltCatalog: TranslationCatalog = {
     title: "Pirmojo kartojimo vadovas baigtas",
     description: "Išjunkite, jei norite vėl matyti vadovą kartodami kortelę.",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "Pasirinkite, kuriam laikui atidėti kortelę kiekvienu režimu.",
+    laterToggleTitle: "Rodyti mygtuką „Vėliau“",
+    practiceSubtitle: "Kiekvienam įvertinimui ir parinkčiai „Vėliau“ nustatykite, po kiek laiko kortelė vėl pasirodys.",
+    hours: "{{label}} (valandos)",
+    minutes: "{{label}} (minutės)",
+    invalidDuration: "Įveskite teigiamą reikšmę, kurią pavertus sekundėmis gaunamas sveikasis skaičius.",
+    durationTooLong: "Šis intervalas per ilgas. Įveskite mažesnę reikšmę.",
+  },
   reviewAnimationsSettings: {
     title: "Kartojimo animacijos",
     subtitle: "Valdykite reakcijų animacijas, rodomas įvertinus korteles.",
@@ -1188,6 +1202,8 @@ const ltCatalog: TranslationCatalog = {
       createCard: "Sukurti kortelę rankiniu būdu",
       createWithAi: "Kurti korteles su DI",
       edit: "Redaguoti",
+      later: "Vėliau",
+      laterAriaLabel: "Rodyti šią kortelę vėliau",
       retry: "Bandyti dar kartą",
       revealAnswer: "Rodyti atsakymą",
       reviewAllCards: "Kartoti visas korteles · {{count}} kartoti",
@@ -1248,8 +1264,16 @@ const ltCatalog: TranslationCatalog = {
       unavailable: "Medija nepasiekiama",
       videoLabel: "Vaizdo priedas",
     },
+    mode: {
+      label: "Mokymosi režimas",
+      review: "Kartojimas",
+      practice: "Pratybos",
+      reviewDescription: "Nuo jūsų įvertinimo priklauso, kada reikės vėl kartoti kiekvieną kortelę.",
+      practiceDescription: "Kartokite pasirinktas korteles nekeisdami kartojimo tvarkaraščio. Kortelės gali grįžti anksčiau, nei numatyta.",
+    },
     moreActions: {
-      ariaLabel: "Daugiau kartojimo veiksmų",
+      ariaLabel: "Mokymosi parinktys",
+      close: "Uždaryti mokymosi parinktis",
     },
     queue: {
       close: "Uždaryti eilę",

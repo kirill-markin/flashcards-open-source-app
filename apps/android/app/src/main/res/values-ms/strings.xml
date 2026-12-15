@@ -1,6 +1,6 @@
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="app_name">Nibomo Flashcards</string>
-    <string name="top_level_review">Ulang kaji</string>
+    <string name="top_level_review">Ulang</string>
     <string name="top_level_ai">AI</string>
     <string name="top_level_progress">Kemajuan</string>
     <string name="top_level_library">Pustaka</string>

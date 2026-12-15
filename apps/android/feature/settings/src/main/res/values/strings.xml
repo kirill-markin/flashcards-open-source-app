@@ -136,6 +136,7 @@
     <string name="settings_product_analytics_toggle_title">Share product analytics</string>
     <string name="settings_product_analytics_toggle_body">Usage events show us which parts of the app work. Crash and error reports are separate and stay on.</string>
     <string name="settings_product_analytics_retention_body">Turning this off stops new events on this device right away. Events already recorded are kept; deleting your account permanently unlinks the ones recorded under it.</string>
+    <string name="settings_product_analytics_local_save_failed">Couldn’t save your analytics setting on this device. Try again.</string>
     <string name="settings_product_analytics_update_failed">Saved on this device. Not saved to your account yet; the app keeps trying.</string>
     <string name="settings_product_analytics_update_refused">Saved on this device. Your account copy could not be saved, and the app will not retry on its own.</string>
     <string name="settings_product_analytics_update_undeliverable">Saved on this device. There is no account copy to update; if you sign in, it will be saved there too.</string>
@@ -162,6 +163,18 @@
     <string name="settings_language_open_android_settings">Open app language settings</string>
     <string name="settings_language_device_body">On this Android version, Nibomo uses your device language. Changing it applies to every app on this device.</string>
     <string name="settings_language_open_device_settings">Open language settings</string>
+    <string name="settings_later_title">Later</string>
+    <string name="settings_later_summary">Choose when cards return after you tap Later</string>
+    <string name="settings_later_enabled">Show the Later button</string>
+    <string name="settings_later_review_hours_label">Review (hours)</string>
+    <string name="settings_practice_title">Practice</string>
+    <string name="settings_practice_summary">Set how soon cards repeat after each choice</string>
+    <!-- The placeholder is the Practice mode name, a rating, or the Later action. -->
+    <string name="settings_review_duration_minutes_label">%1$s (minutes)</string>
+    <string name="settings_review_duration_invalid">Enter a number greater than zero.</string>
+    <string name="settings_review_duration_precision_invalid">Enter a duration that converts to whole seconds.</string>
+    <string name="settings_review_duration_too_long">This delay is too long. Enter a smaller value.</string>
+    <string name="settings_review_preferences_save_failed">Couldn’t save your study settings. Try again.</string>
     <string name="settings_scheduling_title">Scheduling / FSRS</string>
     <string name="settings_scheduling_summary">Retention, learning steps, and interval behavior</string>
     <string name="settings_device_diagnostics_title">Device</string>
@@ -293,6 +306,9 @@
     <string name="settings_sync_status_not_connected">Not connected</string>
     <string name="settings_sync_status_sign_in_complete_choose_workspace">Sign-in complete, choose a workspace</string>
     <string name="settings_sync_status_synced">Synced</string>
+    <string name="settings_review_sync_unavailable">This server can’t sync Later or Practice. Pending actions stay on this device.</string>
+    <string name="settings_practice_sync_rejected">The server rejected a Practice answer. It’s saved on this device. %1$s</string>
+    <string name="settings_later_sync_rejected">The server rejected Later for this card. %1$s</string>
     <string name="settings_sync_status_syncing">Syncing</string>
 
     <string name="settings_workspace_auto_sync_changed">Workspace updated on another device.</string>

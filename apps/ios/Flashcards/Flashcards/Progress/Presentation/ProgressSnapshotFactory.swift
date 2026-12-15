@@ -58,6 +58,40 @@ func makeProgressSnapshot(
     )
 }
 
+extension ProgressSnapshot {
+    func applyingPractice(_ projection: ProgressPracticeProjection?, summary: ProgressSummary) throws -> ProgressSnapshot {
+        guard projection != nil || summary != self.summary else { return self }
+        let days = self.chartData.chartDays.map { day in
+            var updated = day
+            if day.isToday && summary.hasReviewedToday {
+                updated.streakState = .reviewed
+            } else if let state = projection?.states[day.localDate] {
+                updated.streakState = state
+            } else if projection?.summary != nil, day.streakState == .reviewed {
+                // A workspace review alone does not establish personal activity. Keep known freezes.
+                updated.streakState = day.isToday ? .pending : .missed
+            }
+            return updated
+        }
+        let changedDays = days != self.chartData.chartDays
+        return ProgressSnapshot(
+            scopeKey: self.scopeKey, summary: summary, insights: self.insights,
+            chartData: ProgressChartData(chartDays: days),
+            streakWeeks: changedDays ? try makeProgressStreakWeeks(
+                chartDays: days, rangeStartLocalDate: self.scopeKey.from,
+                todayLocalDate: self.scopeKey.to, calendar: self.presentationCalendar
+            ) : self.streakWeeks,
+            presentationCalendar: self.presentationCalendar,
+            summarySourceState: self.summarySourceState == .serverBase && summary != self.summary
+                ? .serverBaseWithPendingLocalOverlay : self.summarySourceState,
+            seriesSourceState: self.seriesSourceState == .serverBase && changedDays
+                ? .serverBaseWithPendingLocalOverlay : self.seriesSourceState,
+            isApproximate: self.isApproximate, generatedAt: self.generatedAt,
+            practice: projection?.practice
+        )
+    }
+}
+
 func makeReviewScheduleSnapshot(
     schedule: UserReviewSchedule,
     scopeKey: ReviewScheduleScopeKey,
@@ -666,12 +700,7 @@ private func makeProgressTimeline(
         guard let streakState = streakStatesByLocalDate[localDate] else {
             throw ProgressPresentationError.missingStreakDay(localDate)
         }
-        // Progress is temporarily mixed-scope: daily review bars still reflect the current
-        // legacy review-event scope, while streak days are user-wide. A user-wide reviewed
-        // streak day can therefore have zero reviews in the daily series, and the backend
-        // permits exactly that combination when it builds the series. Only the reverse —
-        // reviews recorded on a day the streak does not consider reviewed — is a real
-        // inconsistency worth refusing to present.
+        // A Practice-only day earns the streak with zero scheduled reviews.
         guard reviewCount == 0 || streakState == .reviewed else {
             throw ProgressPresentationError.inconsistentStreakDay(
                 localDate: localDate,

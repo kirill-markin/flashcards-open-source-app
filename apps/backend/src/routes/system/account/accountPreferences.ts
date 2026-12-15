@@ -1,17 +1,21 @@
 import type { Hono } from "hono";
 import {
+  accountPreferencesColumns,
+  mapAccountPreferencesRow,
+  type AccountPreferences,
+  type AccountPreferencesRow,
+} from "../../../auth/ensureUser";
+import {
   readCardAdditionOnboardingInExecutor,
   setCardAdditionOnboardingInExecutor,
-  toCardAdditionOnboardingPreferences,
-  type CardAdditionOnboardingPreferenceRow,
 } from "../../../cards/additionOnboarding";
 import { transactionWithUserScope } from "../../../database";
-import type { AccountPreferences, AccountTheme, AnalyticsConsentChoice } from "../../../auth/ensureUser";
 import type { AppEnv } from "../../../server/app";
 import type { loadRequestContextFromRequest } from "../../../server/requestContext";
 import { expectRecord, parseJsonBody } from "../../../server/requestParsing";
 import {
   assertAccountPreferencesHumanTransport,
+  hasAccountPreferenceUpdate,
   parseAccountPreferencesInput,
 } from "../support";
 import type {
@@ -26,37 +30,6 @@ type AccountPreferencesRoutesOptions = Readonly<{
   updateAccountPreferencesFn: UpdateAccountPreferencesFn;
   updateGuestSessionAnalyticsPreferencesFn: UpdateGuestSessionAnalyticsPreferencesFn;
 }>;
-
-type AccountPreferencesRow = Readonly<{
-  accent_color: string;
-  theme: AccountTheme;
-  follow_system_appearance: boolean;
-  review_reaction_animations_enabled: boolean;
-  first_review_onboarding_completed: boolean;
-  analytics_consent: AnalyticsConsentChoice | null;
-  product_analytics_enabled: boolean | null;
-}>;
-
-const accountPreferencesColumns = [
-  "review_reaction_animations_enabled, analytics_consent, product_analytics_enabled, accent_color,",
-  "theme, follow_system_appearance, first_review_onboarding_completed",
-].join(" ");
-
-function mapAccountPreferencesRow(
-  row: AccountPreferencesRow,
-  onboarding: CardAdditionOnboardingPreferenceRow,
-): AccountPreferences {
-  return {
-    accentColor: row.accent_color,
-    theme: row.theme,
-    followSystemAppearance: row.follow_system_appearance,
-    reviewReactionAnimationsEnabled: row.review_reaction_animations_enabled,
-    firstReviewOnboardingCompleted: row.first_review_onboarding_completed,
-    ...toCardAdditionOnboardingPreferences(onboarding),
-    analyticsConsent: row.analytics_consent,
-    productAnalyticsEnabled: row.product_analytics_enabled,
-  };
-}
 
 /**
  * Writes the preferences a PATCH named, and answers with what is stored afterwards.
@@ -89,7 +62,7 @@ function mapAccountPreferencesRow(
 export async function updateAccountPreferences(
   userId: string,
   update: AccountPreferencesUpdate,
-): Promise<AccountPreferences> {
+): Promise<Required<AccountPreferences>> {
   return transactionWithUserScope({ userId }, async (executor) => {
     const profileValues = [
       update.reviewReactionAnimationsEnabled,
@@ -102,6 +75,13 @@ export async function updateAccountPreferences(
       update.firstReviewOnboardingCompleted,
       update.theme,
       update.followSystemAppearance,
+      update.reviewLaterEnabled ?? null,
+      update.reviewLaterDelaySeconds ?? null,
+      update.practiceAgainSeconds ?? null,
+      update.practiceHardSeconds ?? null,
+      update.practiceGoodSeconds ?? null,
+      update.practiceEasySeconds ?? null,
+      update.practiceLaterSeconds ?? null,
     ];
     const changedProfile = profileValues.some((value) => value !== null)
       ? await executor.query<AccountPreferencesRow>(
@@ -131,7 +111,14 @@ export async function updateAccountPreferences(
           // Choosing Dark or Light without naming this field, which every client released before it does,
           // is a manual choice that stops following the system appearance.
           "follow_system_appearance = COALESCE($11::BOOLEAN,",
-          "CASE WHEN $10::TEXT IS NULL THEN follow_system_appearance ELSE FALSE END)",
+          "CASE WHEN $10::TEXT IS NULL THEN follow_system_appearance ELSE FALSE END),",
+          "review_later_enabled = COALESCE($12::BOOLEAN, review_later_enabled),",
+          "review_later_delay_seconds = COALESCE($13::INTEGER, review_later_delay_seconds),",
+          "practice_again_seconds = COALESCE($14::INTEGER, practice_again_seconds),",
+          "practice_hard_seconds = COALESCE($15::INTEGER, practice_hard_seconds),",
+          "practice_good_seconds = COALESCE($16::INTEGER, practice_good_seconds),",
+          "practice_easy_seconds = COALESCE($17::INTEGER, practice_easy_seconds),",
+          "practice_later_seconds = COALESCE($18::INTEGER, practice_later_seconds)",
           "WHERE user_id = $1",
           `RETURNING ${accountPreferencesColumns}`,
         ].join(" "),
@@ -151,7 +138,7 @@ export async function updateAccountPreferences(
       throw new Error(`Failed to update account preferences for user ${userId}`);
     }
 
-    return mapAccountPreferencesRow(row, onboarding);
+    return mapAccountPreferencesRow({ ...row, ...onboarding });
   });
 }
 
@@ -250,15 +237,12 @@ export function registerAccountPreferencesRoutes(
     const productAnalyticsEnabled = storedGuestPreferences?.productAnalyticsEnabled
       ?? requestContext.preferences.productAnalyticsEnabled;
 
-    if (
-      preferencesUpdate.reviewReactionAnimationsEnabled === null
-      && preferencesUpdate.firstReviewOnboardingCompleted === null
-      && preferencesUpdate.firstCardAdditionOnboardingCompleted === null
-      && preferencesUpdate.accentColor === null
-      && preferencesUpdate.theme === null
-      && preferencesUpdate.followSystemAppearance === null
-      && preferencesUpdate.locale === null
-    ) {
+    const guestProfileUpdate = {
+      ...preferencesUpdate,
+      analyticsConsent: null,
+      productAnalyticsEnabled: null,
+    };
+    if (!hasAccountPreferenceUpdate(guestProfileUpdate)) {
       return context.json({
         preferences: {
           ...requestContext.preferences,
@@ -268,21 +252,7 @@ export function registerAccountPreferencesRoutes(
       });
     }
 
-    const accountPreferences = await options.updateAccountPreferencesFn(requestContext.userId, {
-      accentColor: preferencesUpdate.accentColor,
-      theme: preferencesUpdate.theme,
-      followSystemAppearance: preferencesUpdate.followSystemAppearance,
-      reviewReactionAnimationsEnabled: preferencesUpdate.reviewReactionAnimationsEnabled,
-      firstReviewOnboardingCompleted: preferencesUpdate.firstReviewOnboardingCompleted,
-      firstCardAdditionOnboardingCompleted: preferencesUpdate.firstCardAdditionOnboardingCompleted,
-      // Both analytics columns are the guest session's on this branch, so neither is written here.
-      // The origins ride along and decide nothing while the value beside them is null.
-      analyticsConsent: null,
-      analyticsConsentOrigin: preferencesUpdate.analyticsConsentOrigin,
-      productAnalyticsEnabled: null,
-      productAnalyticsEnabledOrigin: preferencesUpdate.productAnalyticsEnabledOrigin,
-      locale: preferencesUpdate.locale,
-    });
+    const accountPreferences = await options.updateAccountPreferencesFn(requestContext.userId, guestProfileUpdate);
 
     return context.json({
       preferences: {

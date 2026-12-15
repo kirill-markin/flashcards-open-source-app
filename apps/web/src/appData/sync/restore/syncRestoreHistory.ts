@@ -159,22 +159,16 @@ function isMatchingSyncRestoreHistoryEntry(
     && entry.installationId === lookup.installationId;
 }
 
-function loadSyncRestoreHistoryEnvelope(): SyncRestoreHistoryEnvelope {
+function loadSyncRestoreHistoryEnvelope(): SyncRestoreHistoryEnvelope | null {
   const browserStorage = getBrowserStorage();
   if (browserStorage === null) {
-    return {
-      version: syncRestoreHistoryVersion,
-      entries: [],
-    };
+    return null;
   }
 
   try {
     return parseSyncRestoreHistoryEnvelope(browserStorage.getItem(SYNC_RESTORE_HISTORY_STORAGE_KEY));
   } catch {
-    return {
-      version: syncRestoreHistoryVersion,
-      entries: [],
-    };
+    return null;
   }
 }
 
@@ -193,7 +187,28 @@ function persistSyncRestoreHistoryEnvelope(envelope: SyncRestoreHistoryEnvelope)
 
 export function loadSyncRestoreHistoryEntry(lookup: SyncRestoreHistoryLookup): SyncRestoreHistoryEntry | null {
   const envelope = loadSyncRestoreHistoryEnvelope();
-  return envelope.entries.find((entry) => isMatchingSyncRestoreHistoryEntry(entry, lookup)) ?? null;
+  return envelope?.entries.find((entry) => isMatchingSyncRestoreHistoryEntry(entry, lookup)) ?? null;
+}
+
+export function needsSyncRestoreHistoryBackfill(lookup: SyncRestoreHistoryLookup): boolean {
+  const envelope = loadSyncRestoreHistoryEnvelope();
+  return envelope !== null && !envelope.entries.some((entry) => isMatchingSyncRestoreHistoryEntry(entry, lookup));
+}
+
+export function canWriteSyncRestoreHistory(): boolean {
+  const browserStorage = getBrowserStorage();
+  if (browserStorage === null) return false;
+
+  // Probe space for a typical entry without rewriting the shared history.
+  const probeKey = `${SYNC_RESTORE_HISTORY_STORAGE_KEY}:probe`;
+  try {
+    if (browserStorage.getItem(probeKey) !== null) return false;
+    browserStorage.setItem(probeKey, " ".repeat(1024));
+    browserStorage.removeItem(probeKey);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function storeSyncRestoreHistoryEntry(
@@ -224,6 +239,7 @@ export function storeSyncRestoreHistoryEntry(
     persistentStoragePersistGranted: input.persistentStorageState.persistGranted,
   };
   const envelope = loadSyncRestoreHistoryEnvelope();
+  if (envelope === null) return nextEntry;
   const nextEntries = [
     nextEntry,
     ...envelope.entries.filter((entry) => isMatchingSyncRestoreHistoryEntry(entry, nextEntry) === false),

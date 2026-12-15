@@ -1093,4 +1093,13 @@
 "settings.firstReviewOnboarding.note" = "Lülita välja, et näha juhendit kaardi kordamisel uuesti.";
 "settings.firstCardAdditionOnboarding.title" = "Esimese kaardi loomise juhend on läbitud";
 "settings.firstCardAdditionOnboarding.note" = "Lülita välja, et näha juhendit uuesti, kui kordamiseks pole ühtegi kaarti.";
+"settings.later.title" = "Hiljem";
+"settings.later.enabled" = "Näita nuppu „Hiljem“";
+"settings.later.review" = "Korda";
+"settings.practice.title" = "Harjuta";
+"settings.reviewDuration.section" = "Ajavahemikud";
+"settings.reviewDuration.hours" = "%@ (tundides)";
+"settings.reviewDuration.minutes" = "%@ (minutites)";
+"settings.reviewDuration.invalid" = "Sisesta nullist suurem väärtus, mis annab täisarvu sekundeid.";
+"settings.reviewDuration.tooLong" = "Sisesta lühem ajavahemik.";
 "settings.subscription.allowanceReset" = "Sinu AI-sõnumite limiit lähtestatakse iga kuu esimesel päeval kell 00.00 UTC.";

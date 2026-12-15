@@ -329,6 +329,11 @@ const huCatalog: TranslationCatalog = {
       vsUsual: "a szokásoshoz képest",
       studyTime: "Tanulási idő · ≈ {{count}} perc",
     },
+    practice: {
+      answers: "Válaszok gyakorláskor",
+      distinctCards: "Különböző gyakorolt kártyák",
+      byCard: "Válaszok kártyánként",
+    },
     records: {
       title: "Rekordok",
       bestDay: "Legjobb nap",
@@ -360,7 +365,7 @@ const huCatalog: TranslationCatalog = {
       title: "Pontszámranglista",
       loading: "Pontszámranglista betöltése...",
       infoToggleLabel: "A pontszámranglistáról",
-      info: "A Nehéz, Jó és Könnyű értékelésű ismétlések számítanak a helyezésbe. Az Újra értékelésűek nem.",
+      info: "Ismétlés módban a Nehéz, a Jó és a Könnyű értékelés számít a helyezésbe. Az Újra értékelés és a Gyakorlás mód nem számít.",
       periodsLabel: "Pontszámranglista időszaka",
       periods: {
         last24Hours: "24 ó",
@@ -448,7 +453,7 @@ const huCatalog: TranslationCatalog = {
       title: "Sorozatranglista",
       loading: "Sorozatranglista betöltése...",
       infoToggleLabel: "A sorozatranglistáról",
-      info: "A jelenlegi sorozatod napjai határozzák meg a helyezésedet. Sorozatnapnak számít minden olyan helyi nap, amelyen legalább egy kártyát Újra, Nehéz, Jó vagy Könnyű értékeléssel ismételsz. Amíg a nyilvános pillanatkép nem érhető el, a helyi sorozatodat mutatjuk.",
+      info: "Ismétlés vagy Gyakorlás módban bármely értékelés számít, helyi idő szerint naponta egyszer. A rangsor az aktuális sorozat hossza alapján naponta frissül. Amíg nem érhető el, az ezen az eszközön tárolt sorozatodat látod.",
       updatedAt: "Frissítve {{duration}} ezelőtt",
       guestBody: "Jelentkezz be, és hasonlítsd össze a sorozatodat a többi tanulóéval.",
       participationDisabledBody: "A sorozathelyezések rejtve vannak, amíg a ranglistán való részvétel ki van kapcsolva. Kapcsold vissza, hogy lásd a többi tanulót és a saját helyedet.",
@@ -1066,6 +1071,15 @@ const huCatalog: TranslationCatalog = {
     title: "Az első ismétlés útmutatója befejezve",
     description: "Kapcsold ki, ha egy kártya ismétlésekor újra szeretnéd látni az útmutatót.",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "Válaszd ki, hogy az egyes módokban mennyi időre halasztod el a kártyát.",
+    laterToggleTitle: "A Később gomb megjelenítése",
+    practiceSubtitle: "Állítsd be az egyes értékelésekhez és a Később gombhoz, hogy mennyi idő múlva térjen vissza a kártya.",
+    hours: "{{label}} (óra)",
+    minutes: "{{label}} (perc)",
+    invalidDuration: "Olyan pozitív értéket adj meg, amely másodpercben kifejezve egész szám.",
+    durationTooLong: "Túl hosszú a várakozási idő. Adj meg kisebb értéket.",
+  },
   reviewAnimationsSettings: {
     title: "Ismétlési animációk",
     subtitle: "Szabályozd a kártyák értékelése után megjelenő reakcióanimációkat.",
@@ -1179,6 +1193,8 @@ const huCatalog: TranslationCatalog = {
       createCard: "Kártya létrehozása kézzel",
       createWithAi: "Kártyák létrehozása AI-val",
       edit: "Szerkesztés",
+      later: "Később",
+      laterAriaLabel: "Kártya megjelenítése később",
       retry: "Újrapróbálás",
       revealAnswer: "Válasz megjelenítése",
       reviewAllCards: "Összes kártya átismétlése · {{count}} esedékes",
@@ -1239,8 +1255,16 @@ const huCatalog: TranslationCatalog = {
       unavailable: "A média nem érhető el",
       videoLabel: "Videómelléklet",
     },
+    mode: {
+      label: "Tanulási mód",
+      review: "Ismétlés",
+      practice: "Gyakorlás",
+      reviewDescription: "Az értékelésed határozza meg, mikor esedékes az egyes kártyák következő ismétlése.",
+      practiceDescription: "Gyakorold a kiválasztott kártyákat az ismétlési ütemezés módosítása nélkül. A kártyák a tervezettnél korábban is visszatérhetnek.",
+    },
     moreActions: {
-      ariaLabel: "További ismétlési műveletek",
+      ariaLabel: "Tanulási beállítások",
+      close: "Tanulási beállítások bezárása",
     },
     queue: {
       close: "Sor bezárása",

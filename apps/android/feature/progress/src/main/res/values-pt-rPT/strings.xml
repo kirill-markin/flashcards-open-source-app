@@ -10,19 +10,19 @@
     <string name="progress_unavailable_message">Escolha um espaço de trabalho para concluir o início de sessão antes de carregar o histórico de progresso.</string>
     <string name="progress_streak_title">Sequência</string>
     <string name="progress_streak_subtitle">Últimas 5 semanas</string>
-    <string name="progress_streak_summary_reviewed_today">Revisto hoje</string>
-    <string name="progress_streak_summary_not_reviewed_today">Por rever hoje</string>
+    <string name="progress_streak_summary_reviewed_today">Já avaliou cartões hoje</string>
+    <string name="progress_streak_summary_not_reviewed_today">Ainda não avaliou cartões hoje</string>
     <string name="progress_streak_freeze_bank_value">%1$d/%2$d</string>
     <string name="progress_streak_freeze_bank_content_description">Proteções de sequência: %1$d de %2$d disponíveis.</string>
     <string name="progress_streak_freeze_bank_info_button_content_description">Sobre as proteções de sequência</string>
     <string name="progress_streak_freeze_bank_info_title">Proteções de sequência</string>
     <string name="progress_streak_freeze_bank_info_body">Disponíveis: %1$d/%2$d. Recuperação: %3$d/%4$d. As proteções cobrem os dias em que não revê e são repostas à medida que mantém a sequência.</string>
     <string name="progress_streak_freeze_bank_info_dismiss">OK</string>
-    <string name="progress_streak_day_reviewed_content_description">%1$s: houve revisões.</string>
+    <string name="progress_streak_day_reviewed_content_description">Avaliou cartões em %1$s.</string>
     <string name="progress_streak_day_frozen_content_description">%1$s: dia coberto por uma proteção de sequência.</string>
     <string name="progress_streak_day_future_content_description">%1$s: data futura.</string>
     <string name="progress_streak_day_pending_content_description">%1$s: pendente.</string>
-    <string name="progress_streak_day_missed_content_description">%1$s: sem revisões.</string>
+    <string name="progress_streak_day_missed_content_description">Não avaliou cartões em %1$s.</string>
     <string name="progress_reviews_title">Revisões</string>
     <string name="progress_reviews_previous_week">Semana anterior</string>
     <string name="progress_reviews_next_week">Semana seguinte</string>
@@ -47,7 +47,7 @@
     <string name="progress_leaderboard_title">Classificação por avaliação</string>
     <string name="progress_leaderboard_info_button_content_description">Sobre a classificação por avaliação</string>
     <string name="progress_leaderboard_info_title">Como funciona a classificação por avaliação</string>
-    <string name="progress_leaderboard_info_fallback_body">As revisões avaliadas como Difícil, Bom ou Fácil contam para a sua posição. De novo não conta.</string>
+    <string name="progress_leaderboard_info_fallback_body">No modo «Rever», «Difícil», «Bom» e «Fácil» dão pontos. «De novo» e o modo «Praticar» não dão pontos.</string>
     <string name="progress_leaderboard_info_dismiss">OK</string>
     <string name="progress_leaderboard_window_last_24_hours">24 h</string>
     <string name="progress_leaderboard_window_last_3_days">3 d</string>
@@ -80,7 +80,7 @@
     <string name="progress_streak_leaderboard_title">Classificação por sequência</string>
     <string name="progress_streak_leaderboard_info_button_content_description">Sobre a classificação por sequência</string>
     <string name="progress_streak_leaderboard_info_title">Como funciona a classificação por sequência</string>
-    <string name="progress_streak_leaderboard_info_fallback_body">A classificação baseia-se na duração das sequências atuais registadas no resumo público diário. Conta cada dia, no seu fuso horário, em que fizer pelo menos uma revisão avaliada como «De novo», «Difícil», «Bom» ou «Fácil». O resumo público pode demorar a refletir a sua sequência atual.</string>
+    <string name="progress_streak_leaderboard_info_fallback_body">Qualquer avaliação em «Rever» ou «Praticar» conta uma vez por dia no seu fuso horário. «Mais tarde» não conta. A classificação pública usa o resumo diário das sequências atuais e pode demorar a refletir a sua.</string>
     <string name="progress_streak_leaderboard_empty">Ainda não há posições na classificação por sequência.</string>
     <string name="progress_streak_leaderboard_sign_in_message">Crie uma conta ou inicie sessão para comparar sequências com a comunidade.</string>
     <string name="progress_streak_leaderboard_participation_disabled_message">Só pode ver a classificação por sequência se participar nela. Ative a participação nas definições de classificação.</string>
@@ -88,9 +88,9 @@
     <string name="progress_streak_leaderboard_unavailable_message">A classificação por sequência ainda não está disponível. Volte a consultar em breve.</string>
     <string name="progress_today">Hoje</string>
     <plurals name="progress_streak_summary_content_description">
-        <item quantity="one">Sequência de revisão de %d dia.</item>
-        <item quantity="many">Sequência de revisão de %d dias.</item>
-        <item quantity="other">Sequência de revisão de %d dias.</item>
+        <item quantity="one">Sequência de %d dia.</item>
+        <item quantity="many">Sequência de %d dias.</item>
+        <item quantity="other">Sequência de %d dias.</item>
     </plurals>
     <plurals name="progress_reviews_day_content_description">
         <item quantity="one">Selecionar %1$s, %2$d revisão.</item>
@@ -160,7 +160,21 @@
     <string name="progress_records_best_week">Melhor semana</string>
     <string name="progress_records_longest_streak">Sequência mais longa</string>
     <string name="progress_records_total_reviews">Total de revisões</string>
+    <string name="progress_records_practice_answers">Respostas em «Praticar»</string>
+    <string name="progress_records_practice_distinct_cards">Cartões distintos em «Praticar»</string>
     <string name="progress_records_last_7_days">Últimos 7 dias</string>
     <string name="progress_records_cards_met">Cartões novos vistos</string>
     <string name="progress_records_relearned">Reaprendidos</string>
+    <string name="progress_practice_details_title">Prática por cartão</string>
+    <string name="progress_practice_details_summary">Estes totais são privados. Contam todas as respostas, mas cada cartão só conta uma vez por período.</string>
+    <string name="progress_practice_details_button">Ver número de respostas por cartão</string>
+    <string name="progress_practice_details_close_content_description">Fechar detalhes da prática</string>
+    <string name="progress_practice_details_loading">A carregar o histórico de prática…</string>
+    <string name="progress_practice_details_empty">Não há respostas em «Praticar» neste período.</string>
+    <string name="progress_practice_card_unavailable">Cartão indisponível</string>
+    <plurals name="progress_practice_answer_count">
+        <item quantity="one">%1$s resposta</item>
+        <item quantity="many">%1$s respostas</item>
+        <item quantity="other">%1$s respostas</item>
+    </plurals>
 </resources>

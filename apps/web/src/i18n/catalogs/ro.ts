@@ -336,6 +336,11 @@ const roCatalog: TranslationCatalog = {
       vsUsual: "față de media ta",
       studyTime: "Timp de studiu · ≈ {{count}} min",
     },
+    practice: {
+      answers: "Răspunsuri în modul Exersare",
+      distinctCards: "Fișe distincte în modul Exersare",
+      byCard: "Răspunsuri pe fișă",
+    },
     records: {
       title: "Recorduri",
       bestDay: "Cea mai bună zi",
@@ -367,7 +372,7 @@ const roCatalog: TranslationCatalog = {
       title: "Clasamentul evaluărilor",
       loading: "Se încarcă clasamentul evaluărilor...",
       infoToggleLabel: "Despre clasamentul evaluărilor",
-      info: "Recapitulările evaluate Greu, Bine sau Ușor contribuie la poziția ta. Recapitulările Din nou nu se contorizează.",
+      info: "În modul Recapitulare, evaluările Greu, Bine și Ușor contează pentru poziția ta. Evaluarea Din nou și modul Exersare nu contează.",
       periodsLabel: "Perioada clasamentului evaluărilor",
       periods: {
         last24Hours: "24 h",
@@ -455,7 +460,7 @@ const roCatalog: TranslationCatalog = {
       title: "Clasamentul seriilor",
       loading: "Se încarcă clasamentul seriilor...",
       infoToggleLabel: "Despre clasamentul seriilor",
-      info: "Zilele seriei actuale determină poziția ta. O zi din serie este orice zi locală cu cel puțin o recapitulare evaluată Din nou, Greu, Bine sau Ușor. Cât timp datele publice nu sunt încă disponibile, se afișează seria ta actuală locală.",
+      info: "Orice evaluare în modul Recapitulare sau Exersare se ia în calcul o dată pe zi, după ora locală. Clasamentul după lungimea seriei actuale se actualizează zilnic. Până când e disponibil, vezi seria de pe acest dispozitiv.",
       updatedAt: "Actualizat acum {{duration}}",
       guestBody: "Autentifică-te ca să îți compari seria actuală cu a altor utilizatori.",
       participationDisabledBody: "Clasamentul seriilor este ascuns cât timp participarea la clasament este dezactivată. Reactiveaz-o ca să vezi ceilalți utilizatori și poziția ta.",
@@ -1074,6 +1079,15 @@ const roCatalog: TranslationCatalog = {
     title: "Ghidul primei recapitulări finalizat",
     description: "Dezactivează pentru a vedea din nou ghidul când recapitulezi un card.",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "Alege cât timp să amâni o fișă în fiecare mod.",
+    laterToggleTitle: "Arată butonul „Mai târziu”",
+    practiceSubtitle: "Stabilește după cât timp revine fișa pentru fiecare evaluare și pentru „Mai târziu”.",
+    hours: "{{label}} (ore)",
+    minutes: "{{label}} (minute)",
+    invalidDuration: "Introdu o valoare pozitivă care să corespundă unui număr întreg de secunde.",
+    durationTooLong: "Intervalul este prea lung. Introdu o valoare mai mică.",
+  },
   reviewAnimationsSettings: {
     title: "Animații de recapitulare",
     subtitle: "Controlează animațiile de reacție afișate după evaluarea fișelor.",
@@ -1188,6 +1202,8 @@ const roCatalog: TranslationCatalog = {
       createCard: "Creează o fișă manual",
       createWithAi: "Creează fișe cu AI",
       edit: "Editează",
+      later: "Mai târziu",
+      laterAriaLabel: "Arată această fișă mai târziu",
       retry: "Reîncearcă",
       revealAnswer: "Arată răspunsul",
       reviewAllCards: "Recapitulează toate fișele · {{count}} de recapitulat",
@@ -1248,8 +1264,16 @@ const roCatalog: TranslationCatalog = {
       unavailable: "Fișiere media indisponibile",
       videoLabel: "Atașament video",
     },
+    mode: {
+      label: "Mod de studiu",
+      review: "Recapitulare",
+      practice: "Exersare",
+      reviewDescription: "Evaluarea ta stabilește când va trebui să recapitulezi fiecare fișă.",
+      practiceDescription: "Repetă fișele selectate fără să schimbi programul de recapitulare. Fișele pot reveni mai devreme decât era prevăzut.",
+    },
     moreActions: {
-      ariaLabel: "Mai multe acțiuni de recapitulare",
+      ariaLabel: "Opțiuni de studiu",
+      close: "Închide opțiunile de studiu",
     },
     queue: {
       close: "Închide coada",

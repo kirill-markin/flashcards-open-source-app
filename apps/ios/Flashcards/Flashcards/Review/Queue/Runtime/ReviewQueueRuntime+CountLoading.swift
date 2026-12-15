@@ -31,6 +31,7 @@ extension ReviewQueueRuntime {
         }
 
         self.clearActiveReviewCountsLoad(requestId: requestId)
+        guard publishedState.isReviewCountsLoading else { return nil }
         return ReviewQueuePublishedState(
             selectedReviewFilter: publishedState.selectedReviewFilter,
             reviewQueue: publishedState.reviewQueue,
@@ -58,6 +59,7 @@ extension ReviewQueueRuntime {
         }
 
         self.clearActiveReviewCountsLoad(requestId: requestId)
+        guard publishedState.isReviewCountsLoading else { return nil }
         return ReviewQueuePublishedState(
             selectedReviewFilter: publishedState.selectedReviewFilter,
             reviewQueue: publishedState.reviewQueue,

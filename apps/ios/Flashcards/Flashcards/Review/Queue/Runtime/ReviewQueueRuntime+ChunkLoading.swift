@@ -91,6 +91,8 @@ extension ReviewQueueRuntime {
         }
 
         self.clearActiveReviewQueueChunkLoad(requestId: requestId)
+        // An expiry refresh can replace the whole window without changing the source version.
+        guard publishedState.isReviewQueueChunkLoading else { return nil }
 
         let currentVisibleReviewQueue = Array(
             self.visibleReviewQueue(publishedState: publishedState).prefix(self.reviewSeedQueueSize)
@@ -145,6 +147,7 @@ extension ReviewQueueRuntime {
         }
 
         self.clearActiveReviewQueueChunkLoad(requestId: requestId)
+        guard publishedState.isReviewQueueChunkLoading else { return nil }
         return ReviewQueuePublishedState(
             selectedReviewFilter: publishedState.selectedReviewFilter,
             reviewQueue: publishedState.reviewQueue,

@@ -218,7 +218,10 @@ struct MacToolbarActionContext {
     let item: NSToolbarItem
     let presenter: UIViewController
 
-    func presentPopover<Content: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) {
+    @discardableResult
+    func presentPopover<Content: View>(
+        isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Content
+    ) -> MacToolbarPopoverController {
         let controller = MacToolbarPopoverController(rootView: AnyView(EmptyView()))
         controller.rootView = AnyView(MacToolbarPopoverContent(isPresented: isPresented, content: content, dismiss: { [weak controller] in
             controller?.dismiss(animated: true)
@@ -229,6 +232,7 @@ struct MacToolbarActionContext {
         controller.popoverPresentationController?.sourceItem = self.item
         controller.popoverPresentationController?.delegate = controller
         self.presenter.present(controller, animated: true)
+        return controller
     }
 }
 
@@ -251,11 +255,11 @@ func dismissMacToolbarPopover(presentedBy presenter: UIViewController) {
     popover.dismiss(animated: true)
 }
 
-/// The toolbar popover `presenter` shows, including while it animates closed, unless it presents something itself.
+/// Toolbar clicks may dismiss only a nonmodal popover without a presentation of its own.
 @MainActor
 func macToolbarPopover(presentedBy presenter: UIViewController) -> MacToolbarPopoverController? {
     guard let popover = presenter.presentedViewController as? MacToolbarPopoverController,
-          popover.presentedViewController == nil else { return nil }
+          !popover.isModalInPresentation, popover.presentedViewController == nil else { return nil }
     return popover
 }
 

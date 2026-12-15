@@ -329,6 +329,11 @@ const isCatalog: TranslationCatalog = {
       vsUsual: "miðað við meðaltalið þitt",
       studyTime: "Námstími · ≈ {{count}} mín.",
     },
+    practice: {
+      answers: "Svör í æfingu",
+      distinctCards: "Mismunandi spjöld í æfingu",
+      byCard: "Svör eftir spjaldi",
+    },
     records: {
       title: "Met",
       bestDay: "Besti dagur",
@@ -360,7 +365,7 @@ const isCatalog: TranslationCatalog = {
       title: "Stigatafla",
       loading: "Hleð stigatöflu...",
       infoToggleLabel: "Um stigatöfluna",
-      info: "Upprifjanir metnar Erfitt, Gott eða Auðvelt telja til sætis þíns. Upprifjanir metnar Aftur eru ekki taldar.",
+      info: "Í hamnum „Upprifjun“ telja Erfitt, Gott og Auðvelt til sætis þíns. Einkunnin Aftur og hamurinn „Æfing“ telja ekki.",
       periodsLabel: "Tímabil stigatöflu",
       periods: {
         last24Hours: "24 klst.",
@@ -448,7 +453,7 @@ const isCatalog: TranslationCatalog = {
       title: "Runutafla",
       loading: "Hleð runutöflu...",
       infoToggleLabel: "Um runutöfluna",
-      info: "Dagar í núverandi runu ákvarða sæti þitt. Runudagur er hver staðardagur með að minnsta kosti einni upprifjun sem er metin Aftur, Erfitt, Gott eða Auðvelt. Þegar opinbera yfirlitið er ekki enn tiltækt er staðbundna runan þín sýnd.",
+      info: "Hvaða einkunn sem er í „Upprifjun“ eða „Æfing“ telur einu sinni á dag að staðartíma. Sætaröðin miðast við lengd núverandi runu og er uppfærð daglega. Þar til hún er tiltæk sérðu rununa á þessu tæki.",
       updatedAt: "Uppfært fyrir {{duration}} síðan",
       guestBody: "Skráðu þig inn til að bera núverandi runu þína saman við aðra nemendur.",
       participationDisabledBody: "Staðan á runutöflunni er falin á meðan slökkt er á þátttöku í stigatöflunni. Kveiktu aftur á henni til að sjá aðra nemendur og sæti þitt.",
@@ -1066,6 +1071,15 @@ const isCatalog: TranslationCatalog = {
     title: "Leiðsögn fyrir fyrstu upprifjun lokið",
     description: "Slökktu til að sjá leiðsögnina aftur þegar þú rifjar upp spjald.",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "Veldu hversu lengi á að fresta spjaldi í hvorum ham.",
+    laterToggleTitle: "Sýna hnappinn „Síðar“",
+    practiceSubtitle: "Stilltu hvenær spjaldið birtist aftur eftir hverja einkunn eða þegar þú velur „Síðar“.",
+    hours: "{{label}} (klukkustundir)",
+    minutes: "{{label}} (mínútur)",
+    invalidDuration: "Sláðu inn jákvætt gildi sem samsvarar heilum fjölda sekúndna.",
+    durationTooLong: "Biðtíminn er of langur. Sláðu inn lægra gildi.",
+  },
   reviewAnimationsSettings: {
     title: "Hreyfimyndir í upprifjun",
     subtitle: "Stjórnaðu viðbragðshreyfimyndunum sem birtast eftir að spjöld eru metin.",
@@ -1179,6 +1193,8 @@ const isCatalog: TranslationCatalog = {
       createCard: "Búa til spjald handvirkt",
       createWithAi: "Búa til spjöld með gervigreind",
       edit: "Breyta",
+      later: "Síðar",
+      laterAriaLabel: "Sýna þetta spjald síðar",
       retry: "Reyna aftur",
       revealAnswer: "Sýna svar",
       reviewAllCards: "Rifja upp öll spjöld · {{count}} til upprifjunar",
@@ -1239,8 +1255,16 @@ const isCatalog: TranslationCatalog = {
       unavailable: "Miðill ekki tiltækur",
       videoLabel: "Myndskeiðsviðhengi",
     },
+    mode: {
+      label: "Námshamur",
+      review: "Upprifjun",
+      practice: "Æfing",
+      reviewDescription: "Mat þitt ræður því hvenær næst er komið að hverju spjaldi í upprifjun.",
+      practiceDescription: "Æfðu þig á völdum spjöldum án þess að breyta upprifjunaráætluninni. Spjöld geta birst aftur fyrr en áætlað var.",
+    },
     moreActions: {
-      ariaLabel: "Fleiri upprifjunaraðgerðir",
+      ariaLabel: "Námsvalkostir",
+      close: "Loka námsvalkostum",
     },
     queue: {
       close: "Loka röð",

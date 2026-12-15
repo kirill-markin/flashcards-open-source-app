@@ -1,7 +1,12 @@
 import type {
   DailyReviewPoint,
+  LocalPracticeProgress,
   ProgressLeaderboardLocalViewerCounts,
   ProgressLeaderboardWindowKey,
+  ProgressPracticeCard,
+  ProgressPracticeCardEntry,
+  ProgressPracticeHistoryWatermark,
+  ProgressPracticeOwner,
   ProgressSeriesInput,
   ProgressSummary,
   ProgressSummaryInput,
@@ -13,7 +18,13 @@ import {
   progressLeaderboardWindowKeys,
   progressLeaderboardWindowLowerBoundHours,
 } from "../../types";
-import type { ProgressCacheStateRecord, ProgressDailyCountRecord } from "../core/database";
+import type {
+  CloudSettingsRecord,
+  ProgressCacheStateRecord,
+  ProgressDailyCountRecord,
+  ReviewModeScope,
+  StoredPracticeAnswer,
+} from "../core/database";
 import {
   closeDatabaseAfter,
   describeIndexedDbError,
@@ -22,6 +33,14 @@ import {
   runReadonly,
   runReadwrite,
 } from "../core/database";
+import { requestStoredCard } from "../cards/cards";
+import {
+  requestPracticeAnswersByDate,
+  requestPracticeHistoryCheckpoint,
+  reviewModeScope,
+} from "../reviews/reviewModes";
+import { readReviewRequest, requestReviewSettings } from "../reviews/reviewSchedule";
+import { SyncCacheOwnerChangedError } from "../sync/cloudSettings";
 import { listOutboxRecordsForWorkspaces } from "../sync/outbox";
 import {
   formatDateAsLocalDate,
@@ -33,6 +52,227 @@ import {
 
 const progressCacheStateKey = "progress_cache_state";
 const progressRecordKeyHighValue = "\uffff";
+export const practiceDetailPageSize = 10;
+const practicePageSize = 256;
+const practiceCardIndex = "ownerKey_workspaceId_cardId_answeredAtClient_attemptId";
+const practiceDateIndex = "ownerKey_workspaceId_localDate_answeredAtClient_attemptId";
+
+const practiceSequenceIndex = "ownerKey_workspaceId_practiceSequenceId";
+
+type PracticeCounts = Readonly<{
+  answerCount: number;
+  cards: ReadonlyArray<ProgressPracticeCardEntry>;
+  additions: LocalPracticeProgress["workspaces"][number]["additions"];
+}>;
+
+// Jump over repeats. For a partially covered report, stop at the first included answer on each card.
+function readPracticeGroups(
+  index: IDBIndex,
+  scope: ReviewModeScope,
+  through: number | null,
+): Promise<ReadonlyArray<Readonly<{ key: string; latest: string; included: boolean }>>> {
+  const prefix = [scope.ownerKey, scope.workspaceId];
+  return new Promise((resolve, reject) => {
+    const groups: Array<{ key: string; latest: string; included: boolean }> = [];
+    const range = IDBKeyRange.bound(prefix, [...prefix, []]);
+    const request = through === null ? index.openKeyCursor(range, "prev") : index.openCursor(range, "prev");
+    request.onerror = () => reject(describeIndexedDbError("IndexedDB practice grouping failed", request.error));
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (cursor === null) {
+        resolve(groups);
+        return;
+      }
+      const [, , key, latest] = cursor.key as Array<string>;
+      if (groups.at(-1)?.key !== key) groups.push({ key, latest, included: false });
+      if (through !== null) {
+        const { practiceSequenceId } = (cursor as IDBCursorWithValue).value as StoredPracticeAnswer;
+        if (practiceSequenceId === null || practiceSequenceId > through) {
+          cursor.continue();
+          return;
+        }
+        groups[groups.length - 1].included = true;
+      }
+      cursor.continue([...prefix, key]);
+    };
+  });
+}
+
+async function readPracticePeriod(
+  transaction: IDBTransaction,
+  scope: ReviewModeScope,
+  period: ProgressSeriesInput,
+  through: number | null,
+): Promise<PracticeCounts> {
+  const cards = new Map<string, ProgressPracticeCardEntry>();
+  const includedCards = new Set<string>();
+  let after: StoredPracticeAnswer | null = null;
+  let answerCount = 0;
+  let includedAnswers = 0;
+  while (true) {
+    const page: ReadonlyArray<StoredPracticeAnswer> = await readReviewRequest(
+      requestPracticeAnswersByDate(transaction, scope, period.from, period.to, after, practicePageSize),
+      "IndexedDB practice period read failed",
+    );
+    for (const { workspaceId, cardId, answeredAtClient, practiceSequenceId } of page) {
+      if (through !== null && practiceSequenceId !== null && practiceSequenceId <= through) {
+        includedAnswers += 1;
+        includedCards.add(cardId);
+      }
+      const previous = cards.get(cardId);
+      cards.set(cardId, {
+        workspaceId, cardId,
+        answerCount: (previous?.answerCount ?? 0) + 1,
+        latest: previous !== undefined && previous.latest > answeredAtClient ? previous.latest : answeredAtClient,
+      });
+    }
+    answerCount += page.length;
+    if (page.length < practicePageSize) break;
+    after = page[page.length - 1];
+  }
+  return {
+    answerCount,
+    cards: [...cards.values()],
+    additions: through === null ? null : {
+      afterSequenceId: through, answerCount: answerCount - includedAnswers, distinctCardCount: cards.size - includedCards.size,
+    },
+  };
+}
+
+async function readPracticeLifetime(
+  store: IDBObjectStore,
+  scope: ReviewModeScope,
+  through: number | null,
+): Promise<PracticeCounts> {
+  const prefix = [scope.ownerKey, scope.workspaceId];
+  const [answerCount, includedAnswers] = await Promise.all([
+    readReviewRequest(store.count(IDBKeyRange.bound(prefix, [...prefix, []])), "IndexedDB practice count failed"),
+    through === null || through === 0 ? 0 : readReviewRequest(
+      store.index(practiceSequenceIndex).count(IDBKeyRange.bound(prefix, [...prefix, through])),
+      "IndexedDB practice report count failed",
+    ),
+  ]);
+  const needsCardOverlap = includedAnswers > 0 && includedAnswers < answerCount;
+  const groups = await readPracticeGroups(store.index(practiceCardIndex), scope, needsCardOverlap ? through : null);
+  return {
+    answerCount,
+    cards: groups.map(({ key, latest }) => ({ workspaceId: scope.workspaceId, cardId: key, latest, answerCount: null })),
+    additions: through === null ? null : {
+      afterSequenceId: through,
+      answerCount: answerCount - includedAnswers,
+      distinctCardCount: answerCount === includedAnswers ? 0 : groups.filter((group) => !group.included).length,
+    },
+  };
+}
+
+async function readPracticeCard(
+  transaction: IDBTransaction,
+  owner: ProgressPracticeOwner,
+  entry: ProgressPracticeCardEntry,
+): Promise<ProgressPracticeCard> {
+  const { workspaceId, cardId } = entry;
+  const prefix = [reviewModeScope(workspaceId, owner).ownerKey, workspaceId, cardId];
+  const [card, answerCount] = await Promise.all([
+    readReviewRequest(requestStoredCard(transaction.objectStore("cards"), workspaceId, cardId), "IndexedDB practice card read failed"),
+    entry.answerCount ?? readReviewRequest(
+      transaction.objectStore("practiceAnswers").index(practiceCardIndex).count(IDBKeyRange.bound(prefix, [...prefix, []])),
+      "IndexedDB practice card count failed",
+    ),
+  ]);
+  return {
+    workspaceId, cardId, answerCount,
+    frontText: card?.deletedAt === null ? card.frontText.slice(0, 120) : null,
+  };
+}
+
+type PracticeOwnerInput = Omit<ProgressPracticeOwner, "canonicalAccountId"> & Readonly<{ canonicalAccountId?: string }>;
+
+async function readPracticeOwner(transaction: IDBTransaction, expected: PracticeOwnerInput): Promise<ProgressPracticeOwner> {
+  const record: (CloudSettingsRecord & { canonicalAccountId?: string }) | undefined = await readReviewRequest(
+    requestReviewSettings(transaction), "IndexedDB practice owner read failed",
+  );
+  const canonicalAccountId = record?.canonicalAccountId ?? expected.userId;
+  if (record?.settings.linkedUserId !== expected.userId || record.settings.installationId !== expected.installationId
+    || (expected.canonicalAccountId !== undefined && expected.canonicalAccountId !== canonicalAccountId)) {
+    throw new SyncCacheOwnerChangedError("Local practice history ownership changed. Reload the page.");
+  }
+  return { ...expected, canonicalAccountId };
+}
+
+export async function loadLocalPracticeCardPage(
+  progress: LocalPracticeProgress,
+  offset: number,
+): Promise<ReadonlyArray<ProgressPracticeCard>> {
+  return closeDatabaseAfter(async (database) => {
+    const transaction = database.transaction(["meta", "practiceAnswers", "cards"], "readonly");
+    const owner = await readPracticeOwner(transaction, progress.owner);
+    return Promise.all(progress.cards.slice(offset, offset + practiceDetailPageSize).map((entry) =>
+      readPracticeCard(transaction, owner, entry)));
+  });
+}
+
+export async function loadLocalPracticeProgress(
+  workspaceIds: ReadonlyArray<string>,
+  expected: PracticeOwnerInput,
+  period: ProgressSeriesInput | null,
+  reports?: Readonly<{
+    lifetime: ReadonlyArray<ProgressPracticeHistoryWatermark> | undefined;
+    period: ReadonlyArray<ProgressPracticeHistoryWatermark> | undefined;
+  }>,
+): Promise<Readonly<{
+  lifetime: LocalPracticeProgress;
+  period: LocalPracticeProgress | null;
+  reportedDates: ReadonlyArray<string>;
+}>> {
+  return closeDatabaseAfter(async (database) => {
+    const transaction = database.transaction(["meta", "practiceAnswers"], "readonly");
+    const owner = await readPracticeOwner(transaction, expected);
+    const store = transaction.objectStore("practiceAnswers");
+    const results = await Promise.all(workspaceIds.map(async (workspaceId) => {
+      const scope = reviewModeScope(workspaceId, owner);
+      const checkpoint = await readReviewRequest(
+        requestPracticeHistoryCheckpoint(transaction, scope), "IndexedDB practice checkpoint read failed",
+      );
+      const current = (checkpoint?.canonicalAccountId ?? owner.userId) === owner.canonicalAccountId;
+      const practiceSequenceId = current ? checkpoint?.lastAppliedPracticeSequenceId ?? 0 : 0;
+      // Once the cursor covers a report, every UUID in its prefix has a sequence in this store.
+      function coveredThrough(watermarks: ReadonlyArray<ProgressPracticeHistoryWatermark> | undefined): number | null {
+        const required = watermarks?.find((row) => row.workspaceId === workspaceId)?.practiceSequenceId;
+        return required !== undefined && practiceSequenceId >= required ? required : null;
+      }
+      const through = coveredThrough(reports?.lifetime);
+      const [days, lifetime, range] = await Promise.all([
+        readPracticeGroups(store.index(practiceDateIndex), scope, through === 0 ? null : through),
+        period === null ? null : readPracticeLifetime(store, scope, through),
+        period === null ? null : readPracticePeriod(transaction, scope, period, coveredThrough(reports?.period)),
+      ]);
+      return {
+        lifetime,
+        range,
+        days,
+        checkpoint: {
+          workspaceId,
+          practiceSequenceId,
+          hydrated: checkpoint === undefined ? null : current && checkpoint.hasHydratedPracticeHistory,
+        },
+      };
+    }));
+    const days = results.flatMap((result) => result.days);
+    const activeDates = [...new Set(days.map((day) => day.key))].sort();
+    const reportedDates = [...new Set(days.filter((day) => day.included).map((day) => day.key))].sort();
+    function collect(key: "lifetime" | "range"): LocalPracticeProgress {
+      const workspaces = results.map((result) => ({ ...result.checkpoint, additions: result[key]?.additions ?? null }));
+      const cards = results.flatMap((result) => result[key]?.cards ?? []).sort((a, b) => b.latest.localeCompare(a.latest));
+      const totals = period === null ? null : {
+        answerCount: results.reduce((sum, result) => sum + (result[key]?.answerCount ?? 0), 0),
+        distinctCardCount: cards.length,
+      };
+      const revision = JSON.stringify([owner, workspaces, activeDates, reportedDates, totals]);
+      return { owner, revision, activeDates, totals, cards, workspaces };
+    }
+    return { lifetime: collect("lifetime"), period: period === null ? null : collect("range"), reportedDates };
+  });
+}
 
 export function mapReviewedAtClientToLocalDate(reviewedAtClient: string, timeZone: string): string {
   const reviewedAt = new Date(reviewedAtClient);
@@ -368,14 +608,10 @@ export async function loadLocalProgressDailyReviews(
   });
 }
 
-export async function loadPendingProgressDailyReviews(
+async function loadPendingProgressReviewCounts(
   workspaceIds: ReadonlyArray<string>,
-  input: ProgressSeriesInput,
-): Promise<ReadonlyArray<DailyReviewPoint>> {
-  if (workspaceIds.length === 0) {
-    return [];
-  }
-
+  timeZone: string,
+): Promise<ReadonlyMap<string, DailyReviewPoint>> {
   const outboxRecords = await listOutboxRecordsForWorkspaces(workspaceIds);
   const counts = new Map<string, DailyReviewPoint>();
 
@@ -387,18 +623,30 @@ export async function loadPendingProgressDailyReviews(
     const payload = outboxRecord.operation.payload;
     const localDate = mapReviewedAtClientToLocalDate(
       payload.reviewedAtClient,
-      payload.reviewedTimeZone ?? input.timeZone,
+      payload.reviewedTimeZone ?? timeZone,
     );
-    if (isDateWithinRange(localDate, input) === false) {
-      continue;
-    }
 
     const currentCount = counts.get(localDate) ?? createEmptyDailyReviewPoint(localDate);
     counts.set(localDate, addReviewRatingToDailyReviewPoint(currentCount, payload.rating));
   }
 
-  return [...counts.entries()]
-    .map(([, dailyReviewPoint]): DailyReviewPoint => dailyReviewPoint)
+  return counts;
+}
+
+export async function loadPendingProgressActiveDates(
+  workspaceIds: ReadonlyArray<string>,
+  timeZone: string,
+): Promise<ReadonlyArray<string>> {
+  return buildProgressActiveDates(await loadPendingProgressReviewCounts(workspaceIds, timeZone));
+}
+
+export async function loadPendingProgressDailyReviews(
+  workspaceIds: ReadonlyArray<string>,
+  input: ProgressSeriesInput,
+): Promise<ReadonlyArray<DailyReviewPoint>> {
+  const counts = await loadPendingProgressReviewCounts(workspaceIds, input.timeZone);
+  return [...counts.values()]
+    .filter((point) => isDateWithinRange(point.date, input))
     .sort((leftDay, rightDay) => leftDay.date.localeCompare(rightDay.date));
 }
 

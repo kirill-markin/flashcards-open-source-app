@@ -62,6 +62,7 @@ class AppDatabaseMigration30To31Test {
             fixture.openHelper.writableDatabase.execSQL("ALTER TABLE cards DROP COLUMN status")
             fixture.openHelper.writableDatabase.execSQL("ALTER TABLE cards DROP COLUMN lastSyncedOperationId")
             fixture.openHelper.writableDatabase.execSQL("DROP TABLE card_addition_guide_refresh")
+            dropReviewModeTablesForMigration(fixture.openHelper.writableDatabase)
             fixture.openHelper.writableDatabase.version = 30
         } finally {
             fixture.close()
@@ -69,7 +70,7 @@ class AppDatabaseMigration30To31Test {
 
         val database = openDatabase(context = context)
         try {
-            assertEquals(34, database.openHelper.writableDatabase.version)
+            assertEquals(35, database.openHelper.writableDatabase.version)
             val transferDao = database.mediaTransferDao()
             val dueUploads = transferDao.loadDueMediaTransfersByKind(
                 workspaceId = workspaceId,

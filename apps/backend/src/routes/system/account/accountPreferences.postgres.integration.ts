@@ -3,12 +3,27 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import pg from "pg";
 import { resetAuthConfigForTests } from "../../../auth/config";
-import { ensureUserProfile, type AccountPreferences } from "../../../auth/ensureUser";
+import {
+  ensureCognitoUserProfile,
+  ensureUserProfile,
+  type AccountPreferences,
+  type ReviewTimingPreferences,
+} from "../../../auth/ensureUser";
 import { createGuestSession } from "../../../guestAuth";
 import { HttpError } from "../../../shared/errors";
 import { createSystemRoutes } from "../index";
 import { parseAccountPreferencesInput } from "../support";
 import { updateAccountPreferences } from "./accountPreferences";
+
+const defaultReviewTiming: ReviewTimingPreferences = {
+  reviewLaterEnabled: true,
+  reviewLaterDelaySeconds: 7200,
+  practiceAgainSeconds: 60,
+  practiceHardSeconds: 600,
+  practiceGoodSeconds: 900,
+  practiceEasySeconds: 1200,
+  practiceLaterSeconds: 1500,
+};
 
 test("accent migration preserves custom colors and accent and appearance persist through account reads and older PATCH bodies", async () => {
   const ownerPool = new pg.Pool({ connectionString: requireOwnerDatabaseUrl() });
@@ -54,6 +69,7 @@ test("accent migration preserves custom colors and accent and appearance persist
     }
     const reloaded = await ensureUserProfile(userId, null);
     assert.deepEqual(reloaded.preferences, {
+      ...defaultReviewTiming,
       accentColor: "#0AB19F",
       theme: "light",
       followSystemAppearance: false,
@@ -123,7 +139,49 @@ test("accent migration preserves custom colors and accent and appearance persist
   }
 });
 
-test("guest HTTP preferences persist accent-only, theme-only and Follow System writes and reject invalid values without changing settings", async () => {
+test("signed-in accounts keep independent delays and one shared Practice Later interval across partial writes", async () => {
+  const ownerPool = new pg.Pool({ connectionString: requireOwnerDatabaseUrl() });
+  const subject = randomUUID();
+  const profile = await ensureCognitoUserProfile(subject, null);
+  const patch = (body: Record<string, unknown>): Promise<AccountPreferences> =>
+    updateAccountPreferences(profile.userId, parseAccountPreferencesInput(body));
+  try {
+    assert.deepEqual(profile.preferences, { ...profile.preferences, ...defaultReviewTiming });
+    const delays = {
+      reviewLaterDelaySeconds: 3721,
+      practiceAgainSeconds: 2_147_483_647,
+      practiceHardSeconds: 37,
+      practiceGoodSeconds: 1,
+      practiceEasySeconds: 59,
+      practiceLaterSeconds: 420,
+    };
+    const saved = await patch(delays);
+    assert.deepEqual(saved, { ...profile.preferences, ...delays });
+    const hidden = await patch({ reviewLaterEnabled: false });
+    assert.deepEqual(hidden, { ...saved, reviewLaterEnabled: false });
+    const fromPractice = await patch({ practiceLaterSeconds: 87 });
+    assert.deepEqual(fromPractice, { ...hidden, practiceLaterSeconds: 87 });
+    const visible = await patch({ reviewLaterEnabled: true });
+    assert.deepEqual(visible, { ...fromPractice, reviewLaterEnabled: true });
+    const fromLater = await patch({ practiceLaterSeconds: 421 });
+    assert.deepEqual(fromLater, { ...visible, practiceLaterSeconds: 421 });
+
+    const legacy = await patch({ reviewReactionAnimationsEnabled: false, analyticsConsent: "declined" });
+    assert.deepEqual(legacy, { ...fromLater, reviewReactionAnimationsEnabled: false, analyticsConsent: "declined" });
+    const onboarding = await patch({ firstCardAdditionOnboardingCompleted: true });
+    assert.deepEqual(onboarding, { ...legacy, firstCardAdditionOnboardingCompleted: true });
+    assert.deepEqual((await ensureCognitoUserProfile(subject, null)).preferences, onboarding);
+  } finally {
+    try {
+      await ownerPool.query("DELETE FROM org.workspaces WHERE workspace_id = $1", [profile.selectedWorkspaceId]);
+      await ownerPool.query("DELETE FROM org.user_settings WHERE user_id = $1", [profile.userId]);
+    } finally {
+      await ownerPool.end();
+    }
+  }
+});
+
+test("guest HTTP preferences persist appearance and review timing and reject invalid values without changing settings", async () => {
   const ownerPool = new pg.Pool({ connectionString: requireOwnerDatabaseUrl() });
   const guest = await createGuestSession("ios", null);
   const previousAuthMode = process.env.AUTH_MODE;
@@ -145,6 +203,7 @@ test("guest HTTP preferences persist accent-only, theme-only and Follow System w
     const result = await patch.json() as Readonly<{ preferences: AccountPreferences }>;
     assert.equal(result.preferences.accentColor, "#ABC123");
     assert.equal(result.preferences.theme, "dark");
+    assert.deepEqual(result.preferences, { ...result.preferences, ...defaultReviewTiming });
     const themePatch = await app.request("http://localhost/me/preferences", {
       method: "PATCH", headers, body: JSON.stringify({ theme: "light" }),
     });
@@ -157,6 +216,40 @@ test("guest HTTP preferences persist accent-only, theme-only and Follow System w
     assert.equal(followPatch.status, 200);
     const followResult = await followPatch.json() as Readonly<{ preferences: AccountPreferences }>;
     assert.deepEqual(followResult.preferences, { ...themeResult.preferences, followSystemAppearance: true });
+
+    const timing = {
+      reviewLaterEnabled: false,
+      reviewLaterDelaySeconds: 3601,
+      practiceAgainSeconds: 73,
+      practiceHardSeconds: 72,
+      practiceGoodSeconds: 72,
+      practiceEasySeconds: 71,
+      analyticsConsent: "declined",
+      productAnalyticsEnabled: false,
+    };
+    const mixedPatch = await app.request("http://localhost/me/preferences", {
+      method: "PATCH", headers, body: JSON.stringify(timing),
+    });
+    assert.equal(mixedPatch.status, 200);
+    assert.deepEqual(await mixedPatch.json(), { preferences: { ...followResult.preferences, ...timing } });
+    const laterPatch = await app.request("http://localhost/me/preferences", {
+      method: "PATCH", headers, body: JSON.stringify({ practiceLaterSeconds: 420 }),
+    });
+    assert.equal(laterPatch.status, 200);
+    const expected = { ...followResult.preferences, ...timing, practiceLaterSeconds: 420 };
+    assert.deepEqual(await laterPatch.json(), { preferences: expected });
+    for (const invalid of [
+      { reviewLaterEnabled: null }, { reviewLaterEnabled: 1 }, { reviewLaterEnabled: "false" },
+      { reviewLaterDelaySeconds: 0 }, { practiceAgainSeconds: -1 }, { practiceHardSeconds: 1.5 },
+      { practiceGoodSeconds: 2_147_483_648 }, { practiceEasySeconds: "60" }, { practiceLaterSeconds: null },
+      { practiceLaterSeconds: true }, { reviewMode: "practice" }, { practiceOrder: [] },
+    ]) {
+      const response = await app.request("http://localhost/me/preferences", {
+        method: "PATCH", headers,
+        body: JSON.stringify({ ...invalid, productAnalyticsEnabled: true, reviewReactionAnimationsEnabled: false }),
+      });
+      assert.equal(response.status, 400, JSON.stringify(invalid));
+    }
     for (const invalid of [null, 1, "true"]) {
       const response = await app.request("http://localhost/me/preferences", {
         method: "PATCH", headers,
@@ -184,16 +277,22 @@ test("guest HTTP preferences persist accent-only, theme-only and Follow System w
     const read = await app.request("http://localhost/me", { headers });
     assert.equal(read.status, 200);
     const loaded = await read.json() as Readonly<{ preferences: AccountPreferences }>;
-    assert.deepEqual(loaded.preferences, followResult.preferences);
+    assert.deepEqual(loaded.preferences, expected);
 
+    let resetAt = loaded.preferences.firstCardAdditionOnboardingResetAt;
     for (const completed of [true, false, true]) {
       const onboardingPatch = await app.request("http://localhost/me/preferences", {
         method: "PATCH", headers, body: JSON.stringify({ firstCardAdditionOnboardingCompleted: completed }),
       });
       assert.equal(onboardingPatch.status, 200);
       const { preferences } = await onboardingPatch.json() as { preferences: AccountPreferences };
-      assert.equal(preferences.firstCardAdditionOnboardingCompleted, completed);
-      assert.equal(preferences.firstReviewOnboardingCompleted, false);
+      if (!completed) {
+        resetAt = preferences.firstCardAdditionOnboardingResetAt;
+        assert.notEqual(resetAt, null);
+      }
+      assert.deepEqual(preferences, {
+        ...expected, firstCardAdditionOnboardingCompleted: completed, firstCardAdditionOnboardingResetAt: resetAt,
+      });
     }
     const invalidOnboardingPatch = await app.request("http://localhost/me/preferences", {
       method: "PATCH", headers, body: JSON.stringify({ firstCardAdditionOnboardingCompleted: null }),
@@ -205,14 +304,14 @@ test("guest HTTP preferences persist accent-only, theme-only and Follow System w
     });
     assert.equal(oldPatch.status, 200);
     const oldPatchPreferences = (await oldPatch.json() as Readonly<{ preferences: AccountPreferences }>).preferences;
-    assert.equal(oldPatchPreferences.accentColor, "#ABC123");
-    assert.equal(oldPatchPreferences.theme, "light");
-    assert.equal(oldPatchPreferences.followSystemAppearance, true);
-    assert.equal(oldPatchPreferences.firstCardAdditionOnboardingCompleted, true);
+    assert.deepEqual(oldPatchPreferences, {
+      ...expected,
+      reviewReactionAnimationsEnabled: false,
+      firstCardAdditionOnboardingCompleted: true,
+      firstCardAdditionOnboardingResetAt: resetAt,
+    });
     const persisted = (await ensureUserProfile(guest.userId, null)).preferences;
-    assert.equal(persisted.accentColor, "#ABC123");
-    assert.equal(persisted.theme, "light");
-    assert.equal(persisted.followSystemAppearance, true);
+    assert.deepEqual(persisted, { ...oldPatchPreferences, analyticsConsent: null, productAnalyticsEnabled: null });
   } finally {
     try {
       if (previousAuthMode === undefined) {

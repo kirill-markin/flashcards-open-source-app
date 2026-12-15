@@ -461,7 +461,7 @@ function assertProductAnalyticsRowMatchesCatalog(row: ProductAnalyticsEventRow):
     }
   }
 
-  if (definition.parseProperties(row.eventProperties) === null) {
+  if (definition.parseProperties(row.eventProperties, row.screen) === null) {
     throw new Error(
       `Product analytics row carries event properties the catalog does not declare. eventId=${row.eventId} eventName=${row.eventName}`,
     );

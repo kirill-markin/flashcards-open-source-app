@@ -86,6 +86,7 @@ import com.flashcardsopensourceapp.app.navigation.isWithinRoutePrefix
 import com.flashcardsopensourceapp.app.navigation.navigateToTopLevelDestination
 import com.flashcardsopensourceapp.app.navigation.reviewDueBadgeTag
 import com.flashcardsopensourceapp.app.navigation.settings.SettingsAccountMethodsDestination
+import com.flashcardsopensourceapp.app.navigation.settings.SettingsAccountPostAuthDestination
 import com.flashcardsopensourceapp.app.navigation.settings.SettingsAccountSignInEmailDestination
 import com.flashcardsopensourceapp.app.navigation.topLevelDestinations
 import com.flashcardsopensourceapp.app.prompts.feedback.FeedbackPromptContext
@@ -438,7 +439,12 @@ fun FlashcardsApp(
                 value = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
             )
         }
-        var hasTriggeredLaunchAutoSync by remember {
+        val canRunBackgroundSync = currentRoute != null && currentRoute != SettingsAccountPostAuthDestination.route
+        val pendingPostAuthSyncId by remember(appGraph.syncRepository) {
+            appGraph.syncRepository.observePendingPostAuthSyncId()
+        }.collectAsStateWithLifecycle(initialValue = null)
+        var progressContextRefreshPending by remember { mutableStateOf(false) }
+        var hasTriggeredLaunchAutoSync by remember(cloudSettings.cloudState, cloudSettings.linkedUserId) {
             mutableStateOf(value = false)
         }
         var hasTriggeredLaunchAccountContextRefresh by remember {
@@ -447,7 +453,7 @@ fun FlashcardsApp(
         val pollingResetAtMillis by appGraph.autoSyncController.observePollingResetAtMillis().collectAsStateWithLifecycle(
             initialValue = 0L
         )
-        val canRunImmediateAutoSync = canRunForegroundAutoSync(
+        val canRunImmediateAutoSync = canRunBackgroundSync && canRunForegroundAutoSync(
             cloudState = cloudSettings.cloudState,
             accountDeletionState = accountDeletionState,
             syncStatus = syncStatusSnapshot.status
@@ -472,7 +478,6 @@ fun FlashcardsApp(
         }?.dueCount ?: 0
         val currentCanRunImmediateAutoSync by rememberUpdatedState(newValue = canRunImmediateAutoSync)
         val currentCanRefreshCloudAccountContext by rememberUpdatedState(newValue = canRefreshCloudAccountContext)
-        val currentVisibleAppScreenState by rememberUpdatedState(newValue = currentVisibleAppScreen)
         val guestSignInAfterReviewPromptContext = GuestSignInAfterReviewPromptContext(
             isAuthFlowActive = isGuestSignInAfterReviewPromptAuthRoute(route = currentRoute),
             isAppModalActive = premiumPresenter.reason != null || isGuestSignInAfterReviewPromptModalActive(
@@ -589,14 +594,19 @@ fun FlashcardsApp(
             }
         }
 
-        LaunchedEffect(
-            canRunImmediateAutoSync,
-            hasTriggeredLaunchAutoSync
-        ) {
-            if (hasTriggeredLaunchAutoSync || canRunImmediateAutoSync.not()) {
+        LaunchedEffect(canRunImmediateAutoSync, cloudSettings.linkedUserId, pendingPostAuthSyncId, isAppResumed) {
+            if (!canRunImmediateAutoSync) return@LaunchedEffect
+            pendingPostAuthSyncId?.let { requestId ->
+                if (!isAppResumed) return@LaunchedEffect
+                hasTriggeredLaunchAutoSync = true
+                appGraph.autoSyncController.resumePostAuthSync(
+                    syncRepository = appGraph.syncRepository,
+                    requestId = requestId,
+                    currentTimeMillis = System.currentTimeMillis()
+                )
                 return@LaunchedEffect
             }
-
+            if (hasTriggeredLaunchAutoSync) return@LaunchedEffect
             hasTriggeredLaunchAutoSync = true
             appGraph.autoSyncController.triggerImmediateAutoSync(
                 source = AutoSyncSource.APP_LAUNCH,
@@ -618,6 +628,15 @@ fun FlashcardsApp(
             appGraph.refreshAccountContextInBackground(source = "app_launch")
         }
 
+        if (isAppResumed && canRunBackgroundSync && progressContextRefreshPending) {
+            SideEffect {
+                progressContextRefreshPending = false
+                appGraph.progressContextRefreshController.refreshIfInvalidated(
+                    visibleScreen = currentVisibleAppScreen
+                )
+            }
+        }
+
         DisposableEffect(lifecycleOwner) {
             val observer = LifecycleEventObserver { _, event ->
                 when (event) {
@@ -627,9 +646,7 @@ fun FlashcardsApp(
                             appGraph.refreshAccountContextInBackground(source = "app_foreground")
                             appGraph.saveAppLocaleInBackground(source = "app_foreground")
                         }
-                        appGraph.progressContextRefreshController.refreshIfInvalidated(
-                            visibleScreen = currentVisibleAppScreenState
-                        )
+                        progressContextRefreshPending = true
                         appGraph.reviewNotificationsManager.reconcileCurrentWorkspaceReviewNotifications(
                             trigger = ReviewNotificationsReconcileTrigger.APP_ACTIVE,
                             nowMillis = System.currentTimeMillis()
@@ -673,20 +690,14 @@ fun FlashcardsApp(
             }
         }
 
-        DisposableEffect(
-            applicationContext,
-            isAppResumed,
-            appGraph.progressContextRefreshController
-        ) {
+        DisposableEffect(applicationContext, isAppResumed) {
             if (isAppResumed.not()) {
                 onDispose {}
             } else {
                 val receiver = object : BroadcastReceiver() {
                     override fun onReceive(context: Context?, intent: Intent?) {
                         if (isProgressContextRefreshBroadcastAction(action = intent?.action)) {
-                            appGraph.progressContextRefreshController.refreshIfInvalidated(
-                                visibleScreen = currentVisibleAppScreenState
-                            )
+                            progressContextRefreshPending = true
                         }
                     }
                 }

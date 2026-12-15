@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
@@ -39,6 +40,11 @@ import com.flashcardsopensourceapp.app.navigation.LibraryDestination
 import com.flashcardsopensourceapp.app.navigation.ReviewDestination
 import com.flashcardsopensourceapp.app.navigation.SettingsDestination
 import com.flashcardsopensourceapp.app.support.AppStateResetRule
+import com.flashcardsopensourceapp.app.widget.ReviewWidgetSize
+import com.flashcardsopensourceapp.app.widget.ReviewWidgetTapRequest
+import com.flashcardsopensourceapp.app.widget.WidgetKind
+import com.flashcardsopensourceapp.app.widget.WidgetTapDestination
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewTimingControl
 import com.flashcardsopensourceapp.data.local.model.cards.CardFilter
 import com.flashcardsopensourceapp.data.local.model.cards.CardSummary
 import com.flashcardsopensourceapp.feature.ai.R as AiFeatureR
@@ -79,6 +85,16 @@ import com.flashcardsopensourceapp.feature.review.reviewFirstCardAdditionOverlay
 import com.flashcardsopensourceapp.feature.review.reviewFilterAllCardsOptionTag
 import com.flashcardsopensourceapp.feature.review.reviewFilterSheetTag
 import com.flashcardsopensourceapp.feature.review.reviewFilterTagOptionTag
+import com.flashcardsopensourceapp.feature.review.reviewLaterButtonTag
+import com.flashcardsopensourceapp.feature.review.reviewLaterSettingsButtonTag
+import com.flashcardsopensourceapp.feature.review.reviewModePracticeTag
+import com.flashcardsopensourceapp.feature.review.reviewModeReviewTag
+import com.flashcardsopensourceapp.feature.review.reviewModeTitleTag
+import com.flashcardsopensourceapp.feature.review.reviewOptionsButtonTag
+import com.flashcardsopensourceapp.feature.review.reviewOptionsCloseButtonTag
+import com.flashcardsopensourceapp.feature.review.reviewOptionsSheetTag
+import com.flashcardsopensourceapp.feature.review.reviewPracticeSettingsButtonTag
+import com.flashcardsopensourceapp.feature.review.reviewPreviewBackButtonTag
 import com.flashcardsopensourceapp.feature.review.reviewRateGoodButtonTag
 import com.flashcardsopensourceapp.feature.review.reviewQueueButtonTag
 import com.flashcardsopensourceapp.feature.review.reviewShowAnswerButtonTag
@@ -89,6 +105,7 @@ import com.flashcardsopensourceapp.feature.settings.deck.deckEditorNameFieldTag
 import com.flashcardsopensourceapp.feature.settings.deck.deckEditorSaveButtonTag
 import com.flashcardsopensourceapp.feature.settings.deck.deckEditorScreenTag
 import com.flashcardsopensourceapp.feature.settings.deck.deckEditorTagOptionTag
+import com.flashcardsopensourceapp.feature.settings.review.settingsReviewDurationFieldTag
 import com.flashcardsopensourceapp.feature.settings.settingsAccessRowTag
 import com.flashcardsopensourceapp.feature.settings.settingsAccountStatusRowTag
 import com.flashcardsopensourceapp.feature.settings.settingsAgentConnectionsRowTag
@@ -341,12 +358,56 @@ class MainActivityTest : FirebaseAppInstrumentationTimeoutTest() {
         }
 
         openReviewTabAndWaitForCard()
-        composeRule.onNodeWithTag(reviewQueueButtonTag).performClick()
+        openReviewOptions()
+        composeRule.onNodeWithTag(reviewQueueButtonTag).performScrollTo().performClick()
+        waitForTagToExist(reviewPreviewBackButtonTag)
+        composeRule.onNodeWithTag(reviewPreviewBackButtonTag).performClick()
+        waitForTagToExist(reviewOptionsSheetTag)
+        composeRule.onNodeWithTag(reviewQueueButtonTag).performScrollTo().performClick()
         waitForReviewPreviewCard(frontText = "Restored navigation card")
         recreateActivity()
         waitForReviewPreviewCard(frontText = "Restored navigation card")
-        tapVisibleBackButton()
+        composeRule.onNodeWithTag(reviewPreviewBackButtonTag).performClick()
+        waitForTagToExist(reviewOptionsSheetTag)
+        composeRule.onNodeWithTag(reviewModeReviewTag).assertIsSelected()
+        closeReviewOptions()
         waitForTagToExist(tag = reviewShowAnswerButtonTag)
+
+        val application = composeRule.activity.application as FlashcardsApplication
+        val staleTap = ReviewWidgetTapRequest(
+            destination = WidgetTapDestination.REVIEW,
+            workspaceId = "other-workspace",
+            size = ReviewWidgetSize.MEDIUM,
+            kind = WidgetKind.QUESTION,
+            cardId = "missing-card",
+            revealAnswer = true
+        )
+        val emptyTap = staleTap.copy(workspaceId = null, cardId = null, revealAnswer = false)
+        for (tap in listOf(staleTap, emptyTap)) {
+            openReviewOptions()
+            composeRule.onNodeWithTag(reviewModePracticeTag).performClick()
+            closeReviewOptions()
+            waitForTagToExist(reviewShowAnswerButtonTag)
+            composeRule.onNodeWithTag(reviewModeTitleTag).assertTextEquals(
+                composeRule.activity.getString(ReviewFeatureR.string.review_practice_title)
+            )
+            composeRule.runOnIdle { application.requestReviewWidgetTap(tap) }
+            composeRule.waitUntil(timeoutMillis = uiTimeoutMillis) { application.reviewWidgetTapState.value == null }
+            waitForTagToExist(reviewShowAnswerButtonTag)
+            composeRule.onNodeWithTag(reviewModeTitleTag).assertTextEquals(
+                composeRule.activity.getString(ReviewFeatureR.string.review_title)
+            )
+            composeRule.onNodeWithTag(reviewRateGoodButtonTag).assertDoesNotExist()
+        }
+        composeRule.onNodeWithTag(reviewLaterButtonTag).performClick()
+        waitForTagToExist(reviewEmptyStateTitleTag)
+        openReviewOptions()
+        composeRule.onNodeWithTag(reviewQueueButtonTag).performScrollTo()
+            .assertContentDescriptionEquals(reviewQueueContentDescription(0))
+        composeRule.onNodeWithTag(reviewModePracticeTag).performClick()
+        composeRule.onNodeWithTag(reviewQueueButtonTag).performScrollTo()
+            .assertContentDescriptionEquals(reviewQueueContentDescription(1))
+        closeReviewOptions()
     }
 
     @Test
@@ -550,6 +611,59 @@ class MainActivityTest : FirebaseAppInstrumentationTimeoutTest() {
         composeRule.onNodeWithTag(reviewEmptyStateTitleTag).assertTextEquals(
             composeRule.activity.getString(ReviewFeatureR.string.review_empty_nothing_due_title)
         )
+
+        openReviewOptions()
+        composeRule.onNodeWithTag(reviewQueueButtonTag).performScrollTo()
+            .assertContentDescriptionEquals(reviewQueueContentDescription(1))
+        composeRule.onNodeWithTag(reviewModePracticeTag).performClick()
+        composeRule.onNodeWithTag(reviewQueueButtonTag).performScrollTo().performClick()
+        waitForReviewPreviewCard(frontText = "Review me")
+        pressBack()
+        waitForTagToExist(reviewOptionsSheetTag)
+        composeRule.onNodeWithTag(reviewModePracticeTag).assertIsSelected()
+        composeRule.onNodeWithTag(reviewModeTitleTag).assertTextEquals(
+            composeRule.activity.getString(ReviewFeatureR.string.review_title)
+        )
+
+        composeRule.onNodeWithTag(reviewLaterSettingsButtonTag).performScrollTo().performClick()
+        val later = settingsReviewDurationFieldTag(AnalyticsReviewTimingControl.PRACTICE_LATER_IN_LATER_SETTINGS)
+        waitForTagToExist(later)
+        composeRule.onNodeWithTag(later).performScrollTo()
+        replaceTextFieldValue(later, "7:99")
+        tapVisibleBackButton()
+        assertEquals("7:99", textFieldValue(later))
+        pressBack()
+        waitForTagToExist(reviewOptionsSheetTag)
+        composeRule.onNodeWithTag(reviewLaterSettingsButtonTag).performScrollTo().performClick()
+        waitForTagToExist(later)
+        assertEquals("7:99", textFieldValue(later))
+        replaceTextFieldValue(later, "7:01")
+        tapVisibleBackButton()
+        waitForTagToExist(reviewOptionsSheetTag)
+        composeRule.onNodeWithTag(reviewPracticeSettingsButtonTag).performScrollTo().performClick()
+        val practice = settingsReviewDurationFieldTag(AnalyticsReviewTimingControl.PRACTICE_LATER_IN_PRACTICE_SETTINGS)
+        composeRule.waitUntil(timeoutMillis = uiTimeoutMillis) { textFieldValue(practice) == "7:01" }
+        tapVisibleBackButton()
+        waitForTagToExist(reviewOptionsSheetTag)
+        composeRule.onNodeWithTag(reviewModePracticeTag).assertIsSelected()
+        closeReviewOptions()
+        recreateActivity()
+
+        waitForTagToExist(reviewShowAnswerButtonTag)
+        composeRule.onNodeWithTag(reviewModeTitleTag).assertTextEquals(
+            composeRule.activity.getString(ReviewFeatureR.string.review_practice_title)
+        )
+        val firstFront = composeRule.onNodeWithTag(reviewShowAnswerButtonTag).fetchSemanticsNode().id
+        composeRule.onNodeWithTag(reviewLaterButtonTag).assertIsDisplayed().performClick()
+        composeRule.waitUntil(timeoutMillis = uiTimeoutMillis) {
+            composeRule.onAllNodesWithTag(reviewShowAnswerButtonTag).fetchSemanticsNodes().any { it.id != firstFront }
+        }
+        composeRule.onNodeWithTag(reviewShowAnswerButtonTag).performClick()
+        composeRule.onNodeWithTag(reviewLaterButtonTag).assertDoesNotExist()
+        composeRule.onNodeWithTag(reviewRateGoodButtonTag).performClick()
+        waitForTagToExist(reviewShowAnswerButtonTag)
+        composeRule.onNodeWithTag(reviewRateGoodButtonTag).assertDoesNotExist()
+        composeRule.onNodeWithTag(reviewLaterButtonTag).assertIsDisplayed()
     }
 
     @Test
@@ -560,8 +674,15 @@ class MainActivityTest : FirebaseAppInstrumentationTimeoutTest() {
         openReviewTab()
         composeRule.waitUntil(timeoutMillis = uiTimeoutMillis) {
             composeRule.onAllNodesWithTag(reviewFilterButtonTag).fetchSemanticsNodes().isNotEmpty()
-                && composeRule.onAllNodesWithTag(reviewShowAnswerButtonTag).fetchSemanticsNodes().isNotEmpty()
+                && composeRule.onAllNodesWithTag(reviewCurrentCardFrontContentTag, useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.onNodeWithTag(reviewCurrentCardFrontContentTag, useUnmergedTree = true).assertIsDisplayed()
+        if (!composeRule.onNodeWithTag(reviewShowAnswerButtonTag).isDisplayed()) {
+            composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag(reviewShowAnswerButtonTag))
+        }
+        composeRule.onNodeWithTag(reviewLaterButtonTag).assertIsDisplayed()
+        composeRule.onNodeWithTag(reviewShowAnswerButtonTag).assertIsDisplayed()
 
         composeRule.onNodeWithTag(reviewFilterButtonTag).fetchSemanticsNode()
         composeRule.onNodeWithText("All cards").fetchSemanticsNode()
@@ -575,7 +696,7 @@ class MainActivityTest : FirebaseAppInstrumentationTimeoutTest() {
         composeRule.onNodeWithText("Review the full local queue").performClick()
         waitForReviewFilterSheetToClose()
 
-        composeRule.onNodeWithTag(reviewTagsButtonTag).performClick()
+        composeRule.onNodeWithTag(reviewTagsButtonTag).performScrollTo().assertIsDisplayed().performClick()
         composeRule.waitUntil(timeoutMillis = uiTimeoutMillis) {
             composeRule.onAllNodesWithTag(workspaceTagsSearchFieldTag).fetchSemanticsNodes().isNotEmpty() &&
                 composeRule.onAllNodesWithTag(workspaceTagRowTag(tag = "android")).fetchSemanticsNodes().isNotEmpty()
@@ -604,7 +725,7 @@ class MainActivityTest : FirebaseAppInstrumentationTimeoutTest() {
         waitForReviewFilterSheetToClose()
         waitForReviewFilterState(
             filterTitle = "All cards",
-            queueContentDescription = reviewQueueContentDescription(count = 3)
+            count = 3
         )
 
         // Removing the last selected tag selects All cards instead of an empty selection.
@@ -626,8 +747,7 @@ class MainActivityTest : FirebaseAppInstrumentationTimeoutTest() {
         composeRule.onNodeWithTag(reviewFilterTagOptionTag(tag = "Beta")).assertIsOff()
         composeRule.onNodeWithTag(reviewFilterTagOptionTag(tag = "Gamma")).assertIsOff()
         composeRule.onNodeWithTag(reviewFilterButtonTag).assertTextEquals("Alpha")
-        composeRule.onNodeWithTag(reviewQueueButtonTag)
-            .assertContentDescriptionEquals(reviewQueueContentDescription(count = 3))
+        composeRule.onNodeWithTag(reviewQueueButtonTag).assertDoesNotExist()
 
         recreateActivity()
         waitForTagToExist(tag = reviewFilterSheetTag)
@@ -637,14 +757,20 @@ class MainActivityTest : FirebaseAppInstrumentationTimeoutTest() {
         composeRule.onNodeWithTag(reviewFilterTagOptionTag(tag = "Beta")).assertIsOff()
         composeRule.onNodeWithTag(reviewFilterTagOptionTag(tag = "Gamma")).assertIsOff()
         composeRule.onNodeWithTag(reviewFilterButtonTag).assertTextEquals("Alpha")
-        composeRule.onNodeWithTag(reviewQueueButtonTag)
-            .assertContentDescriptionEquals(reviewQueueContentDescription(count = 3))
+        composeRule.onNodeWithTag(reviewQueueButtonTag).assertDoesNotExist()
 
+        val restoredSheet = composeRule.onNodeWithTag(reviewFilterSheetTag)
+        val expandedTop = restoredSheet.fetchSemanticsNode().boundsInRoot.top
         pressBack()
+        // Back on an expanded Material sheet first collapses it to half height.
+        if (restoredSheet.isDisplayed()) {
+            assertTrue(restoredSheet.fetchSemanticsNode().boundsInRoot.top > expandedTop)
+            pressBack()
+        }
         waitForReviewFilterSheetToClose()
         waitForReviewFilterState(
             filterTitle = "Alpha",
-            queueContentDescription = reviewQueueContentDescription(count = 1)
+            count = 1
         )
 
         composeRule.onNodeWithTag(reviewFilterButtonTag).performClick()
@@ -655,21 +781,20 @@ class MainActivityTest : FirebaseAppInstrumentationTimeoutTest() {
         composeRule.onNodeWithTag(reviewFilterTagOptionTag(tag = "Beta")).assertIsOn()
         composeRule.onNodeWithTag(reviewFilterTagOptionTag(tag = "Gamma")).assertIsOff()
         composeRule.onNodeWithTag(reviewFilterButtonTag).assertTextEquals("2 tags")
-        composeRule.onNodeWithTag(reviewQueueButtonTag)
-            .assertContentDescriptionEquals(reviewQueueContentDescription(count = 1))
+        composeRule.onNodeWithTag(reviewQueueButtonTag).assertDoesNotExist()
 
         pressBack()
         waitForReviewFilterSheetToClose()
         waitForReviewFilterState(
             filterTitle = "2 tags",
-            queueContentDescription = reviewQueueContentDescription(count = 2)
+            count = 2
         )
 
         openCardsTab()
         openReviewTab()
         waitForReviewFilterState(
             filterTitle = "2 tags",
-            queueContentDescription = reviewQueueContentDescription(count = 2)
+            count = 2
         )
 
         // Choosing All cards applies it and closes the sheet without a dismiss gesture.
@@ -683,7 +808,7 @@ class MainActivityTest : FirebaseAppInstrumentationTimeoutTest() {
         waitForReviewFilterSheetToClose()
         waitForReviewFilterState(
             filterTitle = "All cards",
-            queueContentDescription = reviewQueueContentDescription(count = 3)
+            count = 3
         )
 
         composeRule.onNodeWithTag(reviewFilterButtonTag).performClick()
@@ -899,7 +1024,7 @@ class MainActivityTest : FirebaseAppInstrumentationTimeoutTest() {
     private fun openReviewTabAndWaitForCard() {
         openReviewTab()
         composeRule.waitUntil(timeoutMillis = uiTimeoutMillis) {
-            composeRule.onAllNodesWithTag(reviewQueueButtonTag).fetchSemanticsNodes().isNotEmpty() &&
+            composeRule.onAllNodesWithTag(reviewOptionsButtonTag).fetchSemanticsNodes().isNotEmpty() &&
                 composeRule.onAllNodesWithTag(reviewShowAnswerButtonTag).fetchSemanticsNodes().isNotEmpty()
         }
     }
@@ -1092,23 +1217,34 @@ class MainActivityTest : FirebaseAppInstrumentationTimeoutTest() {
         }
     }
 
-    private fun waitForReviewFilterState(
-        filterTitle: String,
-        queueContentDescription: String
-    ) {
+    private fun openReviewOptions() {
+        composeRule.onNodeWithTag(reviewOptionsButtonTag).assertIsEnabled().performClick()
+        waitForTagToExist(reviewOptionsSheetTag)
+    }
+
+    private fun closeReviewOptions() {
+        composeRule.onNodeWithTag(reviewOptionsCloseButtonTag).performClick()
+        composeRule.waitUntil(timeoutMillis = uiTimeoutMillis) {
+            composeRule.onAllNodesWithTag(reviewOptionsSheetTag).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    private fun waitForReviewFilterState(filterTitle: String, count: Int) {
+        val due = composeRule.activity.resources.getQuantityString(
+            ReviewFeatureR.plurals.review_filter_due_badge_content_description, count, count
+        )
         composeRule.waitUntil(timeoutMillis = uiTimeoutMillis) {
             composeRule.onAllNodes(
-                matcher = hasTestTag(reviewFilterButtonTag).and(other = hasText(filterTitle))
+                hasTestTag(reviewFilterButtonTag).and(hasText(filterTitle))
             ).fetchSemanticsNodes().isNotEmpty() &&
-                composeRule.onAllNodes(
-                    matcher = hasTestTag(reviewQueueButtonTag).and(
-                        other = hasContentDescription(queueContentDescription)
-                    )
-                ).fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodes(hasContentDescription(due), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag(reviewFilterButtonTag).assertTextEquals(filterTitle)
-        composeRule.onNodeWithTag(reviewQueueButtonTag)
-            .assertContentDescriptionEquals(queueContentDescription)
+        composeRule.onNodeWithContentDescription(due, useUnmergedTree = true).assertIsDisplayed()
+        openReviewOptions()
+        composeRule.onNodeWithTag(reviewQueueButtonTag).performScrollTo()
+            .assertContentDescriptionEquals(reviewQueueContentDescription(count))
+        closeReviewOptions()
     }
 
     private fun reviewQueueContentDescription(count: Int): String {

@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,11 +15,13 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.CheckCircleOutline
 import androidx.compose.material.icons.outlined.HourglassBottom
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,6 +30,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Dp
@@ -34,7 +39,6 @@ import androidx.compose.ui.unit.dp
 import com.flashcardsopensourceapp.data.local.model.review.ReviewRating
 
 internal val reviewBottomOverlayBottomPadding = 12.dp
-private val reviewBottomOverlayHorizontalPadding = 16.dp
 private val reviewShowAnswerButtonMinHeight = 64.dp
 private val reviewRatingButtonMinHeight = 68.dp
 
@@ -43,13 +47,12 @@ internal fun ReviewBottomActionOverlay(
     modifier: Modifier,
     currentCard: PreparedReviewCardPresentation,
     isAnswerVisible: Boolean,
-    bottomInsetPadding: Dp,
+    isLaterEnabled: Boolean,
+    contentPadding: PaddingValues,
     onRevealAnswer: () -> Unit,
+    onLater: () -> Unit,
     onGuideTargetPositioned: (LayoutCoordinates) -> Unit,
-    onRateAgain: () -> Unit,
-    onRateHard: () -> Unit,
-    onRateGood: () -> Unit,
-    onRateEasy: () -> Unit
+    onRate: (ReviewRating) -> Unit
 ) {
     Box(
         modifier = modifier
@@ -68,23 +71,29 @@ internal fun ReviewBottomActionOverlay(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(
-                    start = reviewBottomOverlayHorizontalPadding,
-                    top = 40.dp,
-                    end = reviewBottomOverlayHorizontalPadding,
-                    bottom = bottomInsetPadding
-                )
+                .padding(contentPadding)
         ) {
             if (isAnswerVisible) {
                 ReviewAnswerButtonGrid(
                     answerOptions = currentCard.answerOptions,
                     onGuideTargetPositioned = onGuideTargetPositioned,
-                    onRateAgain = onRateAgain,
-                    onRateHard = onRateHard,
-                    onRateGood = onRateGood,
-                    onRateEasy = onRateEasy
+                    onRate = onRate
                 )
             } else {
+                if (isLaterEnabled) {
+                    val laterDescription = stringResource(R.string.review_later_content_description)
+                    TextButton(
+                        onClick = onLater,
+                        modifier = Modifier
+                            .align(Alignment.Start)
+                            .heightIn(min = 48.dp)
+                            .testTag(reviewLaterButtonTag)
+                            .semantics { contentDescription = laterDescription }
+                    ) {
+                        Icon(Icons.Outlined.Schedule, contentDescription = null)
+                        Text(stringResource(R.string.review_later), modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
                 Button(
                     onClick = onRevealAnswer,
                     modifier = Modifier
@@ -113,10 +122,7 @@ internal fun ReviewBottomActionOverlay(
 private fun ReviewAnswerButtonGrid(
     answerOptions: List<PreparedReviewAnswerOption>,
     onGuideTargetPositioned: (LayoutCoordinates) -> Unit,
-    onRateAgain: () -> Unit,
-    onRateHard: () -> Unit,
-    onRateGood: () -> Unit,
-    onRateEasy: () -> Unit
+    onRate: (ReviewRating) -> Unit
 ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -130,12 +136,7 @@ private fun ReviewAnswerButtonGrid(
                 rowOptions.forEach { option ->
                     RatingButton(
                         option = option,
-                        onClick = when (option.rating) {
-                            ReviewRating.AGAIN -> onRateAgain
-                            ReviewRating.HARD -> onRateHard
-                            ReviewRating.GOOD -> onRateGood
-                            ReviewRating.EASY -> onRateEasy
-                        },
+                        onClick = { onRate(option.rating) },
                         modifier = if (option.rating == ReviewRating.AGAIN) {
                             Modifier.weight(1f).onGloballyPositioned(onGuideTargetPositioned)
                         } else {

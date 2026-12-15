@@ -16,19 +16,7 @@ package com.flashcardsopensourceapp.core.observability.analytics
  * A narrower enum is allowed, and every omission is deliberate and documented at the enum itself.
  * A value being absent here is therefore not on its own evidence that the server rejects it.
  *
- * Twenty-nine events are server-derived — `guest_upgrade_completed`, `review_answered`,
- * `card_created`, `card_updated`, `card_deleted`, `deck_created`, `deck_updated`, `deck_deleted`,
- * `account_deleted`, `workspace_deleted`, `study_progress_reset`, `workspace_package_imported`,
- * `workspace_package_exported`, `agent_connection_created`, `feedback_submitted`,
- * `friend_invitation_created`, `friendship_created`, `entitlement_changed`, `trial_started`,
- * `purchase_completed`, `subscription_renewed`, `subscription_revoked`, `autorenew_disabled`,
- * `autorenew_enabled`, `billing_issue_started`, `ai_message_sent`, `ai_run_failed`,
- * `ai_limit_reached` and `catalog_deck_installed`. A client batch that contains any of them is
- * rejected, so they are absent here on purpose.
- *
- * `onboarding_step_completed`, `review_session_started` and `review_session_ended` remain outside
- * the active catalog. The server keeps exact backend-only tombstones for old queued copies and
- * rejects them `retired_event_name`.
+ * Only the server can report a committed answer, including one submitted offline.
  */
 
 /** Named because the delivery path has to recognise a batch that carries nothing else. */
@@ -61,10 +49,9 @@ enum class AnalyticsSurface(val wireValue: String) {
     PROGRESS(wireValue = "progress"),
     SETTINGS(wireValue = "settings"),
 
-    // The legal and privacy screen, the one settings leaf the catalog names on its own, because the
-    // analytics opt-out promised in the privacy policy is exercised there. No site reports it:
-    // `analyticsSurfaceForRoute` still folds `settings/legal` into SETTINGS with every other leaf.
     SETTINGS_LEGAL(wireValue = "settings_legal"),
+    SETTINGS_LATER(wireValue = "settings_later"),
+    SETTINGS_PRACTICE(wireValue = "settings_practice"),
     AI(wireValue = "ai"),
 
     // Workspace content management: the person's own decks, cards and tags. `LIBRARY` is the hub
@@ -304,6 +291,60 @@ enum class AnalyticsReviewAnswerFailureReason(val wireValue: String) {
     SERVER_ERROR(wireValue = "server_error")
 }
 
+enum class AnalyticsReviewMode(val wireValue: String) {
+    REVIEW(wireValue = "review"),
+    PRACTICE(wireValue = "practice")
+}
+
+enum class AnalyticsReviewMenuAction(val wireValue: String) {
+    QUEUE(wireValue = "queue"),
+    SETTINGS_LATER(wireValue = "settings_later"),
+    SETTINGS_PRACTICE(wireValue = "settings_practice"),
+    FILTER(wireValue = "filter"),
+    LEADERBOARD(wireValue = "leaderboard")
+}
+
+enum class AnalyticsReviewTimingControl(val field: String, val screen: AnalyticsSurface) {
+    REVIEW_LATER("review_later", AnalyticsSurface.SETTINGS_LATER),
+    PRACTICE_LATER_IN_LATER_SETTINGS("practice_later", AnalyticsSurface.SETTINGS_LATER),
+    PRACTICE_AGAIN("practice_again", AnalyticsSurface.SETTINGS_PRACTICE),
+    PRACTICE_HARD("practice_hard", AnalyticsSurface.SETTINGS_PRACTICE),
+    PRACTICE_GOOD("practice_good", AnalyticsSurface.SETTINGS_PRACTICE),
+    PRACTICE_EASY("practice_easy", AnalyticsSurface.SETTINGS_PRACTICE),
+    PRACTICE_LATER_IN_PRACTICE_SETTINGS("practice_later", AnalyticsSurface.SETTINGS_PRACTICE)
+}
+
+sealed class AnalyticsReviewAction private constructor(
+    val wireValue: String,
+    val screen: AnalyticsSurface,
+    val mode: AnalyticsReviewMode?,
+    val field: String?
+) {
+    class DeferCard(mode: AnalyticsReviewMode) : AnalyticsReviewAction("defer", AnalyticsSurface.REVIEW, mode, null)
+    data object PracticeAnswer :
+        AnalyticsReviewAction("practice_answer", AnalyticsSurface.REVIEW, AnalyticsReviewMode.PRACTICE, null)
+    class ChangeMode(mode: AnalyticsReviewMode) : AnalyticsReviewAction("change_mode", AnalyticsSurface.REVIEW, mode, null)
+    class OpenQueue(mode: AnalyticsReviewMode) : AnalyticsReviewAction("open_queue", AnalyticsSurface.REVIEW, mode, null)
+    class SaveTiming(control: AnalyticsReviewTimingControl) :
+        AnalyticsReviewAction("save_timing", control.screen, null, control.field)
+    data object ToggleLater : AnalyticsReviewAction("toggle_later", AnalyticsSurface.SETTINGS_LATER, null, null)
+}
+
+enum class AnalyticsReviewActionFailureReason(val wireValue: String) {
+    STORAGE_FULL(wireValue = "storage_full"),
+    STORAGE_ERROR(wireValue = "storage_error"),
+    UNAVAILABLE(wireValue = "unavailable"),
+    CONFLICT(wireValue = "conflict"),
+    SERVER_ERROR(wireValue = "server_error")
+}
+
+enum class AnalyticsPracticeEndReason(val wireValue: String) {
+    MODE_CHANGED(wireValue = "mode_changed"),
+    SCOPE_CHANGED(wireValue = "scope_changed"),
+    NO_ACTIVE_CARDS(wireValue = "no_active_cards"),
+    REVIEW_EXITED(wireValue = "review_exited")
+}
+
 /** The two reminders this app schedules with WorkManager. */
 enum class AnalyticsNotificationKind(val wireValue: String) {
     REVIEW_REMINDER(wireValue = "review_reminder"),
@@ -464,13 +505,9 @@ enum class AnalyticsChatFileUploadOutcome(val wireValue: String) {
     UPLOAD_FAILED(wireValue = "upload_failed")
 }
 
-/**
- * The two property value kinds the server catalog accepts from this client: an exact allowlisted
- * string, and an integer greater than or equal to zero.
- */
 sealed interface AnalyticsPropertyValue {
     data class Text(val value: String) : AnalyticsPropertyValue
-
+    data class Flag(val value: Boolean) : AnalyticsPropertyValue
     data class Count(val value: Int) : AnalyticsPropertyValue
     data class Bytes(val value: Long) : AnalyticsPropertyValue
 }
@@ -785,16 +822,6 @@ sealed interface AnalyticsEvent {
         )
     }
 
-    /**
-     * The card flip, once per card presentation. It never reaches the backend on its own, so only a
-     * client can report it, and it is the denominator the server-derived `review_answered` is read
-     * against: the gap between the two is the person who looked at the answer and walked away.
-     *
-     * `screen` is fixed rather than defaulted. The server rejects `review_card_revealed` without it,
-     * and the flip exists only on the review screen, so there is nothing for a call site to choose:
-     * a defaulted parameter would only let a future one inherit `review` from somewhere the person
-     * is not, which is the same hazard [PermissionPromptAnswered] refuses a default for.
-     */
     data class FirstReviewOnboardingCompleted(val source: FirstReviewOnboardingSource) : AnalyticsEvent {
         override val eventName: String = "first_review_onboarding_completed"
         override val screen: AnalyticsSurface = source.screen
@@ -813,6 +840,166 @@ sealed interface AnalyticsEvent {
         override val eventName: String = "review_card_revealed"
         override val screen: AnalyticsSurface = AnalyticsSurface.REVIEW
         override val properties: Map<String, AnalyticsPropertyValue> = emptyMap()
+    }
+
+    data class ReviewMenuOpened(val mode: AnalyticsReviewMode) : AnalyticsEvent {
+        override val eventName: String = "review_menu_opened"
+        override val screen: AnalyticsSurface = AnalyticsSurface.REVIEW
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "mode" to AnalyticsPropertyValue.Text(value = mode.wireValue)
+        )
+    }
+
+    data class ReviewMenuAction(
+        val mode: AnalyticsReviewMode,
+        val action: AnalyticsReviewMenuAction
+    ) : AnalyticsEvent {
+        override val eventName: String = "review_menu_action"
+        override val screen: AnalyticsSurface = AnalyticsSurface.REVIEW
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "mode" to AnalyticsPropertyValue.Text(value = mode.wireValue),
+            "action" to AnalyticsPropertyValue.Text(value = action.wireValue)
+        )
+    }
+
+    data class ReviewMenuClosed(val mode: AnalyticsReviewMode) : AnalyticsEvent {
+        override val eventName: String = "review_menu_closed"
+        override val screen: AnalyticsSurface = AnalyticsSurface.REVIEW
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "mode" to AnalyticsPropertyValue.Text(value = mode.wireValue)
+        )
+    }
+
+    data class ReviewModeSelected(
+        val previousMode: AnalyticsReviewMode,
+        val mode: AnalyticsReviewMode
+    ) : AnalyticsEvent {
+        override val eventName: String = "review_mode_selected"
+        override val screen: AnalyticsSurface = AnalyticsSurface.REVIEW
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "previous_mode" to AnalyticsPropertyValue.Text(value = previousMode.wireValue),
+            "mode" to AnalyticsPropertyValue.Text(value = mode.wireValue)
+        )
+    }
+
+    data class ReviewModeChanged(
+        val previousMode: AnalyticsReviewMode,
+        val mode: AnalyticsReviewMode
+    ) : AnalyticsEvent {
+        init {
+            require(previousMode != mode) { "A committed review mode change must switch modes." }
+        }
+
+        override val eventName: String = "review_mode_changed"
+        override val screen: AnalyticsSurface = AnalyticsSurface.REVIEW
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "previous_mode" to AnalyticsPropertyValue.Text(value = previousMode.wireValue),
+            "mode" to AnalyticsPropertyValue.Text(value = mode.wireValue)
+        )
+    }
+
+    data class ReviewQueueOpened(val mode: AnalyticsReviewMode) : AnalyticsEvent {
+        override val eventName: String = "review_queue_opened"
+        override val screen: AnalyticsSurface = AnalyticsSurface.REVIEW
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "mode" to AnalyticsPropertyValue.Text(value = mode.wireValue)
+        )
+    }
+
+    data class ReviewQueueClosed(val mode: AnalyticsReviewMode) : AnalyticsEvent {
+        override val eventName: String = "review_queue_closed"
+        override val screen: AnalyticsSurface = AnalyticsSurface.REVIEW
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "mode" to AnalyticsPropertyValue.Text(value = mode.wireValue)
+        )
+    }
+
+    data class ReviewLaterToggled(val enabled: Boolean) : AnalyticsEvent {
+        override val eventName: String = "review_later_toggled"
+        override val screen: AnalyticsSurface = AnalyticsSurface.SETTINGS_LATER
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "enabled" to AnalyticsPropertyValue.Flag(value = enabled)
+        )
+    }
+
+    data class ReviewTimingSaved(val control: AnalyticsReviewTimingControl, val delaySeconds: Int) : AnalyticsEvent {
+        init {
+            require(delaySeconds > 0) { "A saved review delay must be positive." }
+        }
+
+        override val eventName: String = "review_timing_saved"
+        override val screen: AnalyticsSurface = control.screen
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "field" to AnalyticsPropertyValue.Text(value = control.field),
+            "delay_seconds" to AnalyticsPropertyValue.Count(value = delaySeconds)
+        )
+    }
+
+    data class ReviewDeferred(val mode: AnalyticsReviewMode, val delaySeconds: Int) : AnalyticsEvent {
+        init {
+            require(delaySeconds > 0) { "A deferral delay must be positive." }
+        }
+
+        override val eventName: String = "review_deferred"
+        override val screen: AnalyticsSurface = AnalyticsSurface.REVIEW
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "mode" to AnalyticsPropertyValue.Text(value = mode.wireValue),
+            "delay_seconds" to AnalyticsPropertyValue.Count(value = delaySeconds)
+        )
+    }
+
+    data class ReviewActionFailed(
+        val action: AnalyticsReviewAction,
+        val reason: AnalyticsReviewActionFailureReason
+    ) : AnalyticsEvent {
+        override val eventName: String = "review_action_failed"
+        override val screen: AnalyticsSurface = action.screen
+        override val properties: Map<String, AnalyticsPropertyValue> = buildMap {
+            put("action", AnalyticsPropertyValue.Text(value = action.wireValue))
+            put("reason", AnalyticsPropertyValue.Text(value = reason.wireValue))
+            action.mode?.let { put("mode", AnalyticsPropertyValue.Text(value = it.wireValue)) }
+            action.field?.let { put("field", AnalyticsPropertyValue.Text(value = it)) }
+        }
+    }
+
+    data class ReviewTimingInvalid(val control: AnalyticsReviewTimingControl) : AnalyticsEvent {
+        override val eventName: String = "review_action_failed"
+        override val screen: AnalyticsSurface = control.screen
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "action" to AnalyticsPropertyValue.Text(value = "save_timing"),
+            "field" to AnalyticsPropertyValue.Text(value = control.field),
+            "reason" to AnalyticsPropertyValue.Text(value = "invalid_duration")
+        )
+    }
+
+    data object PracticeStarted : AnalyticsEvent {
+        override val eventName: String = "practice_started"
+        override val screen: AnalyticsSurface = AnalyticsSurface.REVIEW
+        override val properties: Map<String, AnalyticsPropertyValue> = emptyMap()
+    }
+
+    data class PracticeEnded(val reason: AnalyticsPracticeEndReason) : AnalyticsEvent {
+        override val eventName: String = "practice_ended"
+        override val screen: AnalyticsSurface = AnalyticsSurface.REVIEW
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "reason" to AnalyticsPropertyValue.Text(value = reason.wireValue)
+        )
+    }
+
+    data class PracticeCardShown(val shownEarly: Boolean) : AnalyticsEvent {
+        override val eventName: String = "practice_card_shown"
+        override val screen: AnalyticsSurface = AnalyticsSurface.REVIEW
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "shown_early" to AnalyticsPropertyValue.Flag(value = shownEarly)
+        )
+    }
+
+    data class PracticeCardRevealed(val shownEarly: Boolean) : AnalyticsEvent {
+        override val eventName: String = "practice_card_revealed"
+        override val screen: AnalyticsSurface = AnalyticsSurface.REVIEW
+        override val properties: Map<String, AnalyticsPropertyValue> = mapOf(
+            "shown_early" to AnalyticsPropertyValue.Flag(value = shownEarly)
+        )
     }
 
     /**

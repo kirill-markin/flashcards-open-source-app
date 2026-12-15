@@ -9,6 +9,13 @@ const scheduleFields = [
 
 type SnapshotSchedule = Pick<CardSnapshotInput, typeof scheduleFields[number]>;
 
+export const advanceReviewDeferralRevisionSql =
+  "maintenance_revision = maintenance_revision + 1, review_deferral_invalidated_revision = maintenance_revision + 1,";
+
+export function cardScheduleChanged(card: SnapshotSchedule, schedule: SnapshotSchedule): boolean {
+  return scheduleFields.some((field) => card[field] !== schedule[field]);
+}
+
 export function mergeMaintenanceIntoCardSnapshot(
   row: CardMaintenanceRow,
   card: Card,
@@ -38,7 +45,7 @@ export function mergeMaintenanceIntoCardSnapshot(
     schedule,
     needsCorrection: tagsChanged
       || reportedRevision !== currentRevision
-      || scheduleFields.some((field) => schedule[field] !== snapshot[field]),
+      || cardScheduleChanged(schedule, snapshot),
   };
 }
 

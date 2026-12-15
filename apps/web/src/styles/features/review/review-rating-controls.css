@@ -29,6 +29,28 @@
   width: 100%;
 }
 
+.review-actions-dock > .review-later-btn {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 44px;
+  min-width: 44px;
+  padding-inline: 14px;
+  margin-block-end: 6px;
+  background: var(--surface-elevated);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.review-later-btn:not(:disabled):hover {
+  background: var(--surface-hover);
+}
+
+.review-later-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .rating-bar {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

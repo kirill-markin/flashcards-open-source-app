@@ -103,6 +103,7 @@ class RtlLayoutTest : FirebaseAppInstrumentationTimeoutTest() {
                     selectedFilterTitle = previewTitle,
                     remainingCount = 1,
                     totalCount = 1,
+                    reviewTimelineCount = 1,
                     reviewedInSessionCount = 0,
                     isAnswerVisible = false,
                     currentCardIdForEditing = null,

@@ -329,6 +329,11 @@ const deCatalog: TranslationCatalog = {
       vsUsual: "ggü. deinem Schnitt",
       studyTime: "Lernzeit · ≈ {{count}} Min.",
     },
+    practice: {
+      answers: "Antworten beim Üben",
+      distinctCards: "Verschiedene geübte Karten",
+      byCard: "Antworten pro Karte",
+    },
     records: {
       title: "Rekorde",
       bestDay: "Bester Tag",
@@ -360,7 +365,7 @@ const deCatalog: TranslationCatalog = {
       title: "Bewertungs-Bestenliste",
       loading: "Bewertungs-Bestenliste wird geladen...",
       infoToggleLabel: "Über die Bewertungs-Bestenliste",
-      info: "Wiederholungen mit Schwer, Gut oder Leicht zählen für deinen Rang. Wiederholungen mit Nochmal zählen nicht.",
+      info: "Im Modus „Wiederholen“ zählen Schwer, Gut und Leicht für deinen Rang. Die Bewertung „Nochmal“ und der Modus „Üben“ zählen nicht.",
       periodsLabel: "Zeitraum der Bewertungs-Bestenliste",
       periods: {
         last24Hours: "24 h",
@@ -448,7 +453,7 @@ const deCatalog: TranslationCatalog = {
       title: "Streak-Bestenliste",
       loading: "Streak-Bestenliste wird geladen...",
       infoToggleLabel: "Über die Streak-Bestenliste",
-      info: "Deine aktuellen Streak-Tage bestimmen deinen Rang. Ein Streak-Tag ist jeder lokale Tag mit mindestens einer Kartenwiederholung, die als Nochmal, Schwer, Gut oder Leicht bewertet wurde. Wenn der öffentliche Snapshot noch nicht verfügbar ist, wird dein lokaler aktueller Streak angezeigt.",
+      info: "Jede Bewertung in „Wiederholen“ oder „Üben“ zählt einmal pro Tag nach Ortszeit. Die Rangliste nach aktueller Streak-Länge wird täglich aktualisiert. Bis sie vorliegt, siehst du deinen Streak auf diesem Gerät.",
       updatedAt: "Vor {{duration}} aktualisiert",
       guestBody: "Melde dich an, um deinen aktuellen Streak mit anderen Lernenden zu vergleichen.",
       participationDisabledBody: "Streak-Platzierungen sind ausgeblendet, solange die Teilnahme an der Bestenliste deaktiviert ist. Aktiviere sie wieder, um andere Lernende und deinen Platz zu sehen.",
@@ -1066,6 +1071,15 @@ const deCatalog: TranslationCatalog = {
     title: "Einführung zur ersten Wiederholung abgeschlossen",
     description: "Ausschalten, um die Anleitung beim Wiederholen einer Karte erneut zu sehen.",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "Wähle für jeden Modus, wie lange du eine Karte zurückstellen möchtest.",
+    laterToggleTitle: "Schaltfläche „Später“ anzeigen",
+    practiceSubtitle: "Lege für jede Bewertung und für „Später“ fest, wann die Karte wieder erscheint.",
+    hours: "{{label}} (Stunden)",
+    minutes: "{{label}} (Minuten)",
+    invalidDuration: "Gib einen positiven Wert ein, der einer ganzen Anzahl von Sekunden entspricht.",
+    durationTooLong: "Das Intervall ist zu lang. Gib einen kleineren Wert ein.",
+  },
   reviewAnimationsSettings: {
     title: "Wiederholungsanimationen",
     subtitle: "Steuere Reaktionsanimationen nach Kartenbewertungen.",
@@ -1179,6 +1193,8 @@ const deCatalog: TranslationCatalog = {
       createCard: "Karte manuell erstellen",
       createWithAi: "Karten mit KI erstellen",
       edit: "Bearbeiten",
+      later: "Später",
+      laterAriaLabel: "Diese Karte später anzeigen",
       retry: "Erneut versuchen",
       revealAnswer: "Antwort anzeigen",
       reviewAllCards: "Alle Karten wiederholen · {{count}} fällig",
@@ -1239,8 +1255,16 @@ const deCatalog: TranslationCatalog = {
       unavailable: "Medien nicht verfügbar",
       videoLabel: "Videoanhang",
     },
+    mode: {
+      label: "Lernmodus",
+      review: "Wiederholen",
+      practice: "Üben",
+      reviewDescription: "Deine Bewertung bestimmt, wann jede Karte wieder fällig ist.",
+      practiceDescription: "Übe die ausgewählten Karten, ohne den Wiederholungsplan zu ändern. Karten können früher als geplant wiederkommen.",
+    },
     moreActions: {
-      ariaLabel: "Weitere Aktionen zum Wiederholen",
+      ariaLabel: "Lernoptionen",
+      close: "Lernoptionen schließen",
     },
     queue: {
       close: "Warteschlange schließen",

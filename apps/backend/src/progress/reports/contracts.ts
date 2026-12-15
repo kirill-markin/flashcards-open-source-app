@@ -73,6 +73,25 @@ export type ProgressReviewHistoryWatermarkPayload = Readonly<{
   reviewHistoryWatermarks: ReadonlyArray<ProgressReviewHistoryWatermark>;
 }>;
 
+export type ProgressPracticeHistoryWatermark = Readonly<{
+  workspaceId: string;
+  practiceSequenceId: number;
+}>;
+
+export type ProgressPracticeTotals = Readonly<{
+  answerCount: number;
+  distinctCardCount: number;
+}>;
+
+export type ProgressPracticePayload = Readonly<{
+  practice: ProgressPracticeTotals;
+  practiceHistoryWatermarks: ReadonlyArray<ProgressPracticeHistoryWatermark>;
+}>;
+
+type ProgressHistoryPayload = ProgressReviewHistoryWatermarkPayload & (
+  ProgressPracticePayload | { readonly [Key in keyof ProgressPracticePayload]?: never }
+);
+
 export type ProgressBestDay = Readonly<{
   date: string;
   reviewCount: number;
@@ -106,10 +125,9 @@ export type ProgressInsights = Readonly<{
 export type ProgressSummaryResponse = Readonly<{
   timeZone: string;
   summary: ProgressSummary;
-  // Always sent by this backend; clients treat it as optional.
   insights: ProgressInsights;
   generatedAt: string;
-}> & ProgressReviewHistoryWatermarkPayload;
+}> & ProgressHistoryPayload;
 
 export type ProgressSeries = Readonly<{
   timeZone: string;
@@ -118,7 +136,7 @@ export type ProgressSeries = Readonly<{
   dailyReviews: ReadonlyArray<DailyReviewPoint>;
   streakDays: ReadonlyArray<StreakDay>;
   generatedAt: string;
-}> & ProgressReviewHistoryWatermarkPayload;
+}> & ProgressHistoryPayload;
 
 export type ProgressReviewSchedule = Readonly<{
   timeZone: string;

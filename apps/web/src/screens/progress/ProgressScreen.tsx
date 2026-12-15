@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useLocation } from "react-router";
 import { useAppData } from "../../appData";
 import { useAppErrorDialog } from "../../appError/AppErrorContext";
@@ -10,6 +10,7 @@ import {
 import { useDeferredProgressRefreshWhileShown } from "../../appData/progress/invalidation/deferredProgressRefresh";
 import { useProgressInvalidationState } from "../../appData/progress/invalidation/progressInvalidation";
 import { canLoadProgressServerBase, useProgressSource } from "../../appData/progress/progressSource";
+import { usePracticeProgress } from "../../appData/progress/source/pipelines/summarySource";
 import { resolveLocaleWeekContext, useI18n } from "../../i18n";
 import { calculateReviewPace } from "../../progress/reviewPace";
 import { progressLeaderboardHash, progressStreakHash } from "../../routes";
@@ -25,6 +26,7 @@ import type { ProgressLeaderboardProfileDialogSeed } from "./leaderboard/Progres
 import { ProgressLeaderboardSection } from "./leaderboard/ProgressLeaderboardSection";
 import { ProgressStreakLeaderboardSection } from "./leaderboard/ProgressStreakLeaderboardSection";
 import { ProgressRecordsSection } from "./records/ProgressRecordsSection";
+import { ProgressPracticeSection } from "./records/ProgressPracticeSection";
 import {
   buildProgressRecordsView,
   calculateLast7DaysStudySeconds,
@@ -60,21 +62,23 @@ function sortDailyReviews(dailyReviews: ReadonlyArray<DailyReviewPoint>): Readon
 }
 
 export function ProgressScreen(): ReactElement {
+  const data = useAppData();
   const {
     activeWorkspace,
     availableWorkspaces,
     cloudSettings,
     sessionVerificationState,
-  } = useAppData();
+  } = data;
   useDeferredProgressRefreshWhileShown();
   const {
     progressLocalVersion,
     progressScheduleLocalVersion,
     progressServerInvalidationVersion,
   } = useProgressInvalidationState();
-  const { indexedDbOpenRecoveryState, showCapturedTechnicalError } = useAppErrorDialog();
+  const { requireSyncCacheOwnerReload, indexedDbOpenRecoveryState, showCapturedTechnicalError } = useAppErrorDialog();
   const location = useLocation();
-  const { progressSourceState, refreshProgress } = useProgressSource({
+  const { progressSourceState: base, manualRefreshVersion, reportOwner, refreshProgress } = useProgressSource({
+    personalReports: { session: data.session, requireSyncCacheOwnerReload },
     activeWorkspace,
     availableWorkspaces,
     cloudSettings,
@@ -92,6 +96,7 @@ export function ProgressScreen(): ReactElement {
       includeLeaderboard: true,
     },
   });
+  const progressSourceState = usePracticeProgress(base, data, reportOwner, progressLocalVersion, manualRefreshVersion, indexedDbOpenRecoveryState, true);
   const { locale, matchedBrowserLanguageTag, direction, messages, t, formatDate, formatNumber, formatCount, formatPluralMessage } = useI18n();
   const [selectedPageStartLocalDate, setSelectedPageStartLocalDate] = useState<string | null>(null);
   const [reviewsChartSelection, setReviewsChartSelection] = useState<ProgressReviewsChartSelection>({ kind: "none" });
@@ -147,7 +152,7 @@ export function ProgressScreen(): ReactElement {
   useEffect(() => {
     setSelectedPageStartLocalDate(null);
     setReviewsChartSelection({ kind: "none" });
-  }, [progressSourceState.series.renderedSnapshot]);
+  }, [base.series.renderedSnapshot]);
 
   useEffect(() => {
     setSelectedReviewScheduleBucket(null);
@@ -162,7 +167,7 @@ export function ProgressScreen(): ReactElement {
   useEffect(() => {
     setSelectedLeaderboardProfile(null);
     setLeaderboardProfileCache(new Map());
-  }, [activeWorkspace?.workspaceId, cloudSettings?.linkedUserId]);
+  }, [activeWorkspace?.workspaceId, cloudSettings?.linkedUserId, reportOwner?.key]);
 
   useEffect(() => {
     if (progress === null) {
@@ -205,7 +210,8 @@ export function ProgressScreen(): ReactElement {
       case "reviewed":
         return t("progressScreen.streakDayAria.reviewed", {
           date: day.title,
-          reviewCount,
+          reviewCount: day.reviewCount === 0 && progress?.localPractice?.activeDates.includes(day.date)
+            ? t("reviewScreen.mode.practice") : reviewCount,
         });
       case "frozen":
         return t("progressScreen.streakDayAria.frozen", {
@@ -393,9 +399,14 @@ export function ProgressScreen(): ReactElement {
       return nextCache;
     });
   }, []);
-  const selectedLeaderboardCachedProfile = selectedLeaderboardProfile === null
-    ? null
-    : leaderboardProfileCache.get(selectedLeaderboardProfile.publicProfileId) ?? null;
+  const viewerStreak = progressSummary?.summary.currentStreakDays ?? null;
+  const selectedLeaderboardCachedProfile = useMemo(() => {
+    if (selectedLeaderboardProfile === null) return null;
+    const profile = leaderboardProfileCache.get(selectedLeaderboardProfile.publicProfileId) ?? null;
+    if (!selectedLeaderboardProfile.isViewer || profile?.status !== "ready"
+      || viewerStreak === null || viewerStreak === profile.metrics.currentStreakDays) return profile;
+    return { ...profile, metrics: { ...profile.metrics, currentStreakDays: viewerStreak } };
+  }, [leaderboardProfileCache, selectedLeaderboardProfile, viewerStreak]);
 
   return (
     <main className="container">
@@ -470,6 +481,8 @@ export function ProgressScreen(): ReactElement {
                 onSelectRating={handleSelectReviewsChartRating}
                 onClearSelection={handleClearReviewsChartSelection}
               />
+
+              <ProgressPracticeSection summary={progressSummary} series={progress} />
 
               {reviewSchedule !== null ? (
                 <ProgressReviewScheduleSection

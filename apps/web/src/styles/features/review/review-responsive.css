@@ -1,18 +1,14 @@
+.review-progress-shortcuts > .review-more-actions-trigger {
+  display: inline-flex;
+}
+
 @container review-screen (max-width: 980px) {
   .review-layout {
     grid-template-columns: 1fr;
   }
 
-  .review-queue-panel {
-    display: none;
-  }
-
-  .review-queue-panel.review-queue-panel-open {
-    display: grid;
-  }
-
-  .review-queue-close-btn {
-    display: inline-flex;
+  .review-layout-queue-open {
+    grid-template-rows: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -61,6 +57,7 @@
 
   .review-filter-menu-wrap .review-filter-trigger-value,
   .review-filter-menu-wrap .review-filter-trigger-chevron,
+  .review-progress-shortcuts > .review-leaderboard-shortcut,
   .review-progress-shortcuts > .review-queue-shortcut {
     display: none;
   }
@@ -68,13 +65,23 @@
   .review-filter-menu-wrap .review-filter-trigger-icon {
     display: block;
   }
-
-  .review-progress-shortcuts > .review-more-actions-trigger {
-    display: inline-flex;
-  }
 }
 
 @media (max-width: 768px) {
+  .review-options-overlay {
+    padding: 0;
+    align-items: end;
+  }
+
+  .review-options-dialog {
+    width: 100%;
+    max-height: 100dvh;
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+    padding: 16px;
+    padding-block-end: max(16px, env(safe-area-inset-bottom));
+  }
+
   .review-layout {
     --review-pane-padding: 10px;
     grid-template-columns: 1fr;

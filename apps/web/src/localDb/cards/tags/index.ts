@@ -14,9 +14,8 @@ export type TagCardIdsLookup = Readonly<{
 }>;
 
 export type ReviewTagFilterLookup = Readonly<{
-  cardIds: ReadonlySet<string>;
   canonicalTags: ReadonlyArray<string>;
-  availableTagKeys: ReadonlySet<string>;
+  includesEveryAvailableTag: boolean;
 }>;
 
 function putCardTags(cardTagsStore: IDBObjectStore, workspaceId: string, card: Card): void {
@@ -182,7 +181,12 @@ export async function loadAllowedCardIdsForTags(
   workspaceId: string,
   tags: ReadonlyArray<string>,
 ): Promise<ReadonlySet<string>> {
-  return (await loadReviewTagFilterLookupForTags(database.transaction("cardTags", "readonly"), workspaceId, tags)).cardIds;
+  const allowedCardIds = new Set<string>();
+  const requestedTagKeys = new Set(tags.map(normalizeTagKey).filter((key) => key !== ""));
+  await iterateAllCardTags(database, workspaceId, (record) => {
+    if (requestedTagKeys.has(normalizeTagKey(record.tag))) allowedCardIds.add(record.cardId);
+  });
+  return allowedCardIds;
 }
 
 export async function loadReviewTagFilterLookupForTags(
@@ -190,34 +194,33 @@ export async function loadReviewTagFilterLookupForTags(
   workspaceId: string,
   tags: ReadonlyArray<string>,
 ): Promise<ReviewTagFilterLookup> {
-  const allowedCardIds = new Set<string>();
-  const requestedTagKeys = new Set(tags.map((tag) => normalizeTagKey(tag)).filter((tagKey) => tagKey !== ""));
+  const requestedTagKeys = new Set(tags.map(normalizeTagKey).filter((key) => key !== ""));
+  if (requestedTagKeys.size === 0) return { canonicalTags: [], includesEveryAvailableTag: false };
   const canonicalTagsByKey = new Map<string, string>();
-  const availableTagKeys = new Set<string>();
-  await iterateCardTagsInTransaction(transaction, workspaceId, (record) => {
-    const tagKey = normalizeTagKey(record.tag);
-    if (tagKey !== "") {
-      availableTagKeys.add(tagKey);
-    }
-
-    if (requestedTagKeys.has(tagKey) === false) {
-      return true;
-    }
-
-    allowedCardIds.add(record.cardId);
-    if (canonicalTagsByKey.has(tagKey) === false) {
-      canonicalTagsByKey.set(tagKey, normalizeTag(record.tag));
-    }
-
-    return true;
+  let hasOtherTags = false;
+  await new Promise<void>((resolve, reject) => {
+    const index = transaction.objectStore("cardTags").index("workspaceId_tag_cardId");
+    const request = index.openKeyCursor(IDBKeyRange.bound([workspaceId], [workspaceId, []]));
+    request.onerror = () => reject(describeIndexedDbError("IndexedDB review tags read failed", request.error));
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (cursor === null) return resolve();
+      const [, tag] = cursor.key as [string, string, string];
+      const tagKey = normalizeTagKey(tag);
+      if (requestedTagKeys.has(tagKey)) {
+        if (!canonicalTagsByKey.has(tagKey)) canonicalTagsByKey.set(tagKey, normalizeTag(tag));
+      } else if (tagKey !== "") {
+        hasOtherTags = true;
+      }
+      if (hasOtherTags && canonicalTagsByKey.size === requestedTagKeys.size) return resolve();
+      // Review matches tags during the card pass. Skip the remaining card IDs for this spelling.
+      cursor.continue([workspaceId, tag, []]);
+    };
   });
 
   return {
-    cardIds: allowedCardIds,
-    canonicalTags: [...canonicalTagsByKey.entries()]
-      .sort(([leftKey], [rightKey]) => leftKey.localeCompare(rightKey))
-      .map(([, tag]) => tag),
-    availableTagKeys,
+    canonicalTags: [...canonicalTagsByKey.values()],
+    includesEveryAvailableTag: !hasOtherTags && canonicalTagsByKey.size === requestedTagKeys.size,
   };
 }
 

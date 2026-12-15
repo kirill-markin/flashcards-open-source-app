@@ -179,26 +179,29 @@ func loadWorkspaceReviewDueInBackground(
     workspaceId: String,
     previous: WorkspaceReviewDueState?,
     now: Date
-) async throws -> ReviewDueBadgeSnapshot {
+) async throws -> (dueCount: Int, nextRefreshAt: Date?) {
     try await Task.detached(priority: .utility) {
         try Task.checkCancellation()
         return try withTemporaryLocalLoaderDatabase(databaseURL: databaseURL) { database in
-            guard let previous else {
-                return try database.loadWorkspaceReviewDueBadgeSnapshot(workspaceId: workspaceId, now: now)
-            }
-            return try database.core.inReadTransaction {
-                let newlyDueCount = try database.loadWorkspaceReviewDueAdvance(
-                    workspaceId: workspaceId,
-                    countedThrough: previous.countedThrough,
-                    now: now
-                )
-                let nextDueAt = try database.loadReviewUpcomingDueDates(
-                    workspaceId: workspaceId,
-                    reviewQueryDefinition: .allCards,
-                    now: now,
-                    limit: 1
-                ).first
-                return ReviewDueBadgeSnapshot(dueCount: previous.count + newlyDueCount, nextDueAt: nextDueAt)
+            try database.cardStore.withReviewRead(workspaceId: workspaceId, now: now) { scope in
+                let count: Int
+                if let previous {
+                    count = previous.count + (try database.loadWorkspaceReviewDueAdvance(
+                        workspaceId: workspaceId, countedThrough: previous.countedThrough, now: now
+                    ))
+                } else {
+                    let badge = try database.cardStore.loadWorkspaceReviewDueBadgeSnapshot(scope: scope)
+                    let filter = try database.cardStore.makeReviewQuerySQL(reviewQueryDefinition: .allCards)
+                    guard scope.deferredCards(matching: filter) != nil else {
+                        return (badge.dueCount, badge.nextDueAt)
+                    }
+                    count = badge.dueCount
+                }
+                // A hold can end before the card is due. Refresh the projections then without
+                // advertising that earlier time as the next available Review card.
+                return (count, try database.cardStore.loadReviewTimelineExpiry(
+                    scope: scope, reviewQueryDefinition: .allCards
+                ))
             }
         }
     }.value
@@ -209,9 +212,29 @@ struct WidgetSnapshotDatabaseRead: Sendable {
     let dueCount: Int
     let newCount: Int
     let upcomingDueAt: [Date]
+    let upcomingNewCardIndices: [Int]
     let upcomingDueDayCounts: [Int]
     let reviewHeadCards: [Card]
     let presentedReviewCard: Card?
+}
+
+private func widgetUpcomingNewCardIndices(
+    database: LocalDatabase, scope: ReviewReadScope, upcomingDueAt: [Date]
+) throws -> [Int] {
+    let newCards = ReviewQuerySQL(clause: " AND \(cardStoreActiveReviewNewEligibilitySQL)", values: [])
+    guard !upcomingDueAt.isEmpty, scope.deferredCards(matching: newCards) != nil else { return [] }
+    let query = scope.upcomingDates(matching: newCards, limit: upcomingDueAt.count)
+    let dates = try database.core.query(sql: query.clause, values: query.values) { statement in
+        DatabaseCore.columnInt64(statement: statement, index: 0)
+    }
+    // Match one occurrence at a time. Several cards can return at the same instant, even at the limit.
+    var pending = dates.makeIterator()
+    var next = pending.next()
+    return upcomingDueAt.indices.filter { index in
+        guard next == epochMillis(date: upcomingDueAt[index]) else { return false }
+        next = pending.next()
+        return true
+    }
 }
 
 func loadWidgetSnapshotDatabaseReadInBackground(
@@ -228,7 +251,7 @@ func loadWidgetSnapshotDatabaseReadInBackground(
         try Task.checkCancellation()
         return try withTemporaryLocalLoaderDatabase(databaseURL: databaseURL) { database in
             // The ready count and the future due times must partition the same read snapshot.
-            try database.core.inReadTransaction {
+            try database.cardStore.withReviewRead(workspaceId: workspaceId, now: now) { scope in
                 let resolvedReviewQuery = try database.loadResolvedReviewQuery(
                     workspaceId: workspaceId,
                     reviewFilter: reviewFilter
@@ -241,21 +264,19 @@ func loadWidgetSnapshotDatabaseReadInBackground(
                     limit: reviewHeadLimit
                 ).seedReviewQueue
                 let presentedReviewCard = try presentedReviewCardId.flatMap { cardId in
-                    try database.cardStore.loadEligibleReviewCard(
-                        workspaceId: workspaceId,
-                        cardId: cardId,
-                        reviewQueryDefinition: resolvedReviewQuery.queryDefinition,
-                        now: now
-                    )
+                    try database.cardStore.loadEligibleReviewCards(
+                        scope: scope, cardIds: [cardId], reviewQueryDefinition: resolvedReviewQuery.queryDefinition
+                    )[cardId]
                 }
+                let upcomingDueAt = try database.cardStore.loadReviewUpcomingDueDates(
+                    scope: scope, reviewQueryDefinition: .allCards, limit: upcomingDueLimit
+                )
                 return WidgetSnapshotDatabaseRead(
-                    dueCount: try database.loadWorkspaceReviewDueBadgeSnapshot(workspaceId: workspaceId, now: now).dueCount,
-                    newCount: try database.loadWorkspaceReviewNewCount(workspaceId: workspaceId),
-                    upcomingDueAt: try database.loadReviewUpcomingDueDates(
-                        workspaceId: workspaceId,
-                        reviewQueryDefinition: .allCards,
-                        now: now,
-                        limit: upcomingDueLimit
+                    dueCount: try database.cardStore.loadWorkspaceReviewDueBadgeSnapshot(scope: scope).dueCount,
+                    newCount: try database.cardStore.loadWorkspaceReviewNewCount(scope: scope),
+                    upcomingDueAt: upcomingDueAt,
+                    upcomingNewCardIndices: try widgetUpcomingNewCardIndices(
+                        database: database, scope: scope, upcomingDueAt: upcomingDueAt
                     ),
                     upcomingDueDayCounts: try database.loadReviewDueCounts(
                         workspaceId: workspaceId,
@@ -465,27 +486,34 @@ func loadDeckDetailSnapshotInBackground(
     now: Date
 ) async throws -> LoadedDeckDetailSnapshot {
     try await loadLibrarySnapshotInBackground(databaseURL: databaseURL, priority: .userInitiated) { database in
-        try database.core.inReadTransaction {
+        try database.cardStore.withReviewRead(workspaceId: workspaceId, now: now) { scope in
             let tagsSummary = try database.loadWorkspaceTagsSummary(workspaceId: workspaceId)
             try Task.checkCancellation()
+
+            func loadDetail(_ filter: DeckFilterDefinition) throws -> (stats: DeckCardStats, cards: [Card]) {
+                let definition = try resolveDeckFilterDefinitionTagNames(
+                    filterDefinition: filter,
+                    storedTagNames: filter.tags.isEmpty ? [] : database.cardStore.loadStoredTagNames(workspaceId: workspaceId)
+                )
+                let stats = try database.cardStore.loadDeckCardStats(scope: scope, filterDefinition: definition)
+                try Task.checkCancellation()
+                let cards = try database.cardStore.loadCardsMatchingDeck(workspaceId: workspaceId, filterDefinition: definition)
+                return (stats, cards)
+            }
 
             let detail: DeckDetailSnapshot?
             switch destination {
             case .allCards:
-                let cards = try database.loadCardsMatchingDeck(
-                    workspaceId: workspaceId,
-                    filterDefinition: DeckFilterDefinition(version: 2, tags: [])
-                )
-                try Task.checkCancellation()
-                detail = .allCards(stats: makeDeckCardStats(cards: cards, now: now), cards: cards)
+                let (stats, cards) = try loadDetail(buildDeckFilterDefinition(tags: []))
+                detail = .allCards(stats: stats, cards: cards)
             case .deck(let deckId):
                 if let deck = try database.loadOptionalDeck(workspaceId: workspaceId, deckId: deckId) {
-                    let cards = try database.loadCardsMatchingDeck(
-                        workspaceId: workspaceId,
-                        filterDefinition: deck.filterDefinition
+                    let (stats, cards) = try loadDetail(deck.filterDefinition)
+                    let item = DeckListItem(
+                        deck: deck, totalCards: stats.totalCards, dueCards: stats.dueCards,
+                        newCards: stats.newCards, reviewedCards: stats.reviewedCards
                     )
-                    try Task.checkCancellation()
-                    detail = .deck(deckItem: makeDeckListItem(deck: deck, cards: cards, now: now), cards: cards)
+                    detail = .deck(deckItem: item, cards: cards)
                 } else {
                     detail = nil
                 }

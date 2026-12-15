@@ -9,6 +9,7 @@ import {
   productAnalyticsSurfaceSchema,
   type ProductAnalyticsEventDefinition,
   type ProductAnalyticsEventProperties,
+  type ProductAnalyticsSurface,
 } from "./catalog";
 import type { ProductAnalyticsEventRow } from "./types";
 import { correctProductAnalyticsClockSkew, productAnalyticsUiLocaleSchema } from "./validation";
@@ -133,11 +134,12 @@ function findClientReportableDefinition(eventName: string): ProductAnalyticsEven
 function parseEventProperties(
   definition: ProductAnalyticsEventDefinition,
   value: unknown,
+  screen: ProductAnalyticsSurface | null,
 ): ProductAnalyticsEventProperties {
   const normalizedProperties = normalizeUuidProperties(value === undefined || value === null ? {} : value);
   const properties = normalizedProperties === null
     ? null
-    : definition.parseProperties(normalizedProperties);
+    : definition.parseProperties(normalizedProperties, screen);
   if (properties === null) {
     throw new HttpError(
       400,
@@ -239,7 +241,7 @@ export function parseAnonymousEvent(
     );
   }
 
-  const properties = parseEventProperties(definition, event.properties);
+  const properties = parseEventProperties(definition, event.properties, screen);
 
   return {
     eventId: event.eventId,

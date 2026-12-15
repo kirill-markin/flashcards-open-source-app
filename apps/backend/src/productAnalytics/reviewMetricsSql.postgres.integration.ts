@@ -2,11 +2,33 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import pg from "pg";
+import { loadLeaderboardProfileInExecutor } from "../community/leaderboard/leaderboardProfile";
+import { refreshLeaderboardSnapshotInExecutor } from "../community/leaderboard/progress/leaderboardSnapshots";
+import { LEADERBOARD_SNAPSHOT_METRIC_VERSION, truncateToServerHour } from "../community/leaderboard/progress/leaderboardWindows";
+import {
+  generateStreakLeaderboardSnapshotsWithDependencies,
+  listStreakLeaderboardActiveReviewLocalDatesInExecutor,
+  listStreakLeaderboardParticipantsInExecutor,
+  replaceStreakLeaderboardSnapshotEntriesInExecutor,
+  STREAK_LEADERBOARD_SNAPSHOT_METRIC_VERSION,
+  upsertStreakLeaderboardSnapshotInExecutor,
+} from "../community/leaderboard/streak/streakLeaderboardSnapshots";
+import { ensurePublicProfileForUser } from "../community/publicProfiles";
+import { type DatabaseExecutor, transactionWithWorkspaceScope, type WorkspaceDatabaseScope } from "../database";
+import { loadUserProgressSeries, loadUserProgressSummary, type ProgressSummaryResponse } from "../progress/reports";
+import { shiftLocalDate } from "../progress/reports/progressTestSupport";
+import { formatDateAsTimeZoneLocalDate } from "../progress/timeZone";
 import {
   buildDailyReviewActorPlatformSql,
   buildExcludedActorSqlLines,
   buildReviewAnswersCteSql,
 } from "../reviewMetricsSql";
+import { parseSyncReviewHistoryImportInput, parseSyncReviewHistoryPullInput, type PracticeAnswerInput } from "../sync/contracts/input";
+import { ensureSystemWorkspaceReplica } from "../sync/identity/replica";
+import { appendPracticeAnswerInExecutor, type PracticeAnswerAppendResult } from "../sync/practiceAnswers";
+import { lockWorkspaceSyncMetadataForHotChangesInExecutor } from "../sync/replication/changes";
+import { processSyncReviewHistoryImport, processSyncReviewHistoryPull } from "../sync/replication/reviewHistory";
+import { type PostgresIntegrationFixture, withPostgresIntegrationFixture } from "../testSupport/postgresIntegration";
 
 function requireOwnerDatabaseUrl(): string {
   const databaseUrl = process.env.TEST_DATABASE_ADMIN_URL?.trim();
@@ -53,6 +75,15 @@ test("shared actor exclusions preserve identities, NULL actors and all-history r
     for (const actorId of Object.values(actors)) {
       await insertReview(client, actorId, "2020-01-02T10:00:00Z", "web", actorId);
     }
+    await client.query(
+      `INSERT INTO analytics.product_events (
+         event_id, schema_version, event_name, origin, server_received_at, occurred_at,
+         user_id, subject_user_id, trust_level, platform, event_properties
+       ) SELECT gen_random_uuid(), 1, 'practice_answered', 'server', stamp, stamp,
+         $1, $1, 'server_derived', 'web', '{"rating":"good","delay_seconds":900,"shown_early":false}'
+       FROM unnest(ARRAY['2019-12-30T10:00Z','2020-01-02T11:00Z']::timestamptz[]) AS stamp`,
+      [actors.ordinary],
+    );
     const burstModel = `burst-${randomUUID()}`;
     for (const actorId of burstActors) {
       await insertReview(client, actorId, "2020-01-02T10:00:00Z", "android", burstModel);
@@ -148,4 +179,214 @@ test("shared actor exclusions preserve identities, NULL actors and all-history r
     client.release();
     await pool.end();
   }
+});
+
+function practiceAnswer(cardId: string, localDate: string): PracticeAnswerInput {
+  return {
+    attemptId: randomUUID(), sessionId: randomUUID(), cardId, rating: 0,
+    answeredAtClient: `${shiftLocalDate(localDate, -1)}T10:05:00.000Z`,
+    timeZone: "Pacific/Kiritimati", delaySeconds: 60, shownEarly: false,
+  };
+}
+
+async function appendPracticeBatch(
+  writer: WorkspaceDatabaseScope & Readonly<{ replicaId: string }>,
+  answers: ReadonlyArray<PracticeAnswerInput>,
+): Promise<ReadonlyArray<PracticeAnswerAppendResult>> {
+  return transactionWithWorkspaceScope(writer, async (executor) => {
+    const lock = await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, writer.workspaceId);
+    const results: Array<PracticeAnswerAppendResult> = [];
+    for (const answer of answers) {
+      results.push(await appendPracticeAnswerInExecutor(executor, writer.userId, lock, writer.replicaId, answer));
+    }
+    return results;
+  });
+}
+
+async function pullPracticeHistory(scope: WorkspaceDatabaseScope, afterPracticeSequenceId: number) {
+  const page = await processSyncReviewHistoryPull(scope.workspaceId, scope.userId, parseSyncReviewHistoryPullInput({
+    installationId: randomUUID(), platform: "web", isAutomation: true,
+    afterReviewSequenceId: 0, afterPracticeSequenceId, limit: 500,
+  }));
+  assert.ok(page.practiceAnswers !== undefined);
+  assert.equal(page.practiceHasMore, false);
+  return page;
+}
+
+async function assertPublicProgress(
+  learner: PostgresIntegrationFixture,
+  viewerId: string,
+  report: ProgressSummaryResponse,
+  expectedReviews: ReadonlyArray<Readonly<{ date: string; reviewCount: number }>>,
+): Promise<void> {
+  const { publicProfileId } = await ensurePublicProfileForUser(learner.userId, "en");
+  const cutoff = new Date(report.generatedAt);
+  const client = await learner.runtimePool.connect();
+  const executor: DatabaseExecutor = { query: (text, params) => client.query(text, [...params]) };
+  try {
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
+    const snapshot = await generateStreakLeaderboardSnapshotsWithDependencies({
+      metricVersion: STREAK_LEADERBOARD_SNAPSHOT_METRIC_VERSION,
+      batchSize: 1,
+      now: () => cutoff,
+      withTransactionFn: async (run) => run(executor),
+      listParticipantsFn: listStreakLeaderboardParticipantsInExecutor,
+      listActiveReviewLocalDatesFn: listStreakLeaderboardActiveReviewLocalDatesInExecutor,
+      upsertSnapshotFn: upsertStreakLeaderboardSnapshotInExecutor,
+      replaceSnapshotEntriesFn: replaceStreakLeaderboardSnapshotEntriesInExecutor,
+    });
+    const streak = await client.query(
+      `SELECT streak_days FROM community.streak_leaderboard_snapshot_entries
+       WHERE snapshot_id = $1 AND public_profile_id = $2`,
+      [snapshot.snapshotId, publicProfileId],
+    );
+    assert.deepEqual(streak.rows, [{ streak_days: report.summary.currentStreakDays }]);
+
+    const reviewsSnapshotId = await refreshLeaderboardSnapshotInExecutor(executor, {
+      metricVersion: LEADERBOARD_SNAPSHOT_METRIC_VERSION,
+      window: { windowKey: "all_time", lowerBoundHours: null },
+      asOfServerHour: truncateToServerHour(cutoff).toISOString(),
+      generatedAt: report.generatedAt,
+    });
+    const points = await client.query(
+      `SELECT qualified_review_count FROM community.leaderboard_snapshot_entries
+       WHERE snapshot_id = $1 AND public_profile_id = $2`,
+      [reviewsSnapshotId, publicProfileId],
+    );
+    const reviewCount = expectedReviews.reduce((sum, day) => sum + day.reviewCount, 0);
+    assert.deepEqual(points.rows, reviewCount === 0 ? [] : [{ qualified_review_count: reviewCount }]);
+
+    const profile = await loadLeaderboardProfileInExecutor(executor, {
+      userId: viewerId, transport: "session", localeHint: "en", publicProfileId,
+    }, cutoff);
+    assert.equal(profile.status, "ready");
+    assert.equal(profile.metrics.currentStreakDays, report.summary.currentStreakDays);
+    assert.deepEqual(profile.reviewActivity.days.filter((day) => day.reviewCount > 0), expectedReviews);
+    assert.equal("practice" in profile, false);
+    assert.equal("practiceHistoryWatermarks" in profile, false);
+  } finally {
+    try { await client.query("ROLLBACK"); } finally { client.release(); }
+  }
+}
+
+test("private Practice credits one local streak day across workspaces without scoring Reviews", { timeout: 30_000 }, async () => {
+  await withPostgresIntegrationFixture(async (learner) => withPostgresIntegrationFixture(async (other) => {
+    const { userId, workspaceId, cardId, ownerPool } = learner;
+    const member = { userId, workspaceId: other.workspaceId };
+    await ownerPool.query("INSERT INTO org.workspace_memberships (user_id, workspace_id, role) VALUES ($1, $2, 'member')",
+      [userId, member.workspaceId]);
+    // Keep the report clock well away from midnight. The answers crossed midnight in Kiritimati.
+    const now = new Date();
+    const timeZone = now.getUTCHours() < 12 ? "Australia/Brisbane" : "Pacific/Honolulu";
+    const today = formatDateAsTimeZoneLocalDate(now, timeZone);
+    const yesterday = shiftLocalDate(today, -1);
+    const mixedDate = shiftLocalDate(today, -2);
+    const firstDate = shiftLocalDate(today, -3);
+    const summaryRequest = { userId, timeZone };
+    const seriesRequest = { ...summaryRequest, from: firstDate, to: today };
+    const initial = await loadUserProgressSummary(summaryRequest);
+    const workspaceIds = [workspaceId, member.workspaceId].sort();
+    assert.deepEqual(initial.practice, { answerCount: 0, distinctCardCount: 0 });
+    assert.deepEqual(initial.practiceHistoryWatermarks, workspaceIds.map((id) => ({ workspaceId: id, practiceSequenceId: 0 })));
+
+    const again = practiceAnswer(cardId, today);
+    const [ack] = await appendPracticeBatch(learner, [again]);
+    assert.equal(ack.status, "applied");
+    const first = await loadUserProgressSummary(summaryRequest);
+    assert.deepEqual(first.practice, { answerCount: 1, distinctCardCount: 1 });
+    assert.equal(first.summary.hasReviewedToday, true);
+    assert.equal(first.summary.currentStreakDays, 1);
+    assert.equal(first.summary.lastReviewedOn, today);
+    assert.deepEqual(first.insights, initial.insights);
+    assert.deepEqual(first.reviewHistoryWatermarks, initial.reviewHistoryWatermarks);
+    assert.deepEqual(await appendPracticeBatch(learner, [again]), [{ status: "duplicate" }]);
+    const pulled = await pullPracticeHistory(learner, 0);
+    assert.deepEqual(pulled.practiceAnswers, [{
+      ...again, workspaceId, answeredAtServer: ack.answeredAtServer, localDate: today,
+      practiceSequenceId: pulled.nextPracticeSequenceId,
+    }]);
+    assert.deepEqual(first.practiceHistoryWatermarks, workspaceIds.map((id) => ({
+      workspaceId: id, practiceSequenceId: id === workspaceId ? pulled.nextPracticeSequenceId : 0,
+    })));
+    const afterPull = await loadUserProgressSummary(summaryRequest);
+    assert.deepEqual(afterPull.practice, first.practice);
+    assert.deepEqual(afterPull.practiceHistoryWatermarks, first.practiceHistoryWatermarks);
+
+    const repeats = Array.from({ length: 99 }, () => ({ ...again, attemptId: randomUUID(), rating: 3 as const }));
+    assert.ok((await appendPracticeBatch(learner, repeats)).every((result) => result.status === "applied"));
+    const hundred = await loadUserProgressSummary(summaryRequest);
+    assert.deepEqual(hundred.practice, { answerCount: 100, distinctCardCount: 1 });
+    assert.deepEqual(hundred.summary, first.summary);
+    assert.deepEqual(hundred.insights, initial.insights);
+    assert.deepEqual(hundred.reviewHistoryWatermarks, initial.reviewHistoryWatermarks);
+    assert.notDeepEqual(hundred.practiceHistoryWatermarks, first.practiceHistoryWatermarks);
+    const practiceOnly = await loadUserProgressSeries(seriesRequest);
+    assert.deepEqual(practiceOnly.practice, hundred.practice);
+    assert.deepEqual(practiceOnly.practiceHistoryWatermarks, hundred.practiceHistoryWatermarks);
+    assert.deepEqual(practiceOnly.streakDays.at(-1), { date: today, state: "reviewed" });
+    assert.deepEqual(practiceOnly.dailyReviews.at(-1), {
+      date: today, reviewCount: 0, againCount: 0, hardCount: 0, goodCount: 0, easyCount: 0,
+    });
+    await assertPublicProgress(learner, other.userId, hundred, []);
+
+    const replicaId = await ensureSystemWorkspaceReplica({
+      ...member, actorKind: "ai_chat", actorKey: randomUUID(), platform: "system", appVersion: null, signal: null,
+    });
+    const shared = practiceAnswer(other.cardId, mixedDate);
+    assert.equal((await appendPracticeBatch({ ...member, replicaId }, [shared]))[0].status, "applied");
+    assert.equal((await appendPracticeBatch(other, [practiceAnswer(other.cardId, yesterday)]))[0].status, "applied");
+    const reviewedAt = `${mixedDate}T12:00:00.000Z`;
+    const reviewEventId = randomUUID();
+    const review = await processSyncReviewHistoryImport(member.workspaceId, userId, parseSyncReviewHistoryImportInput({
+      installationId: randomUUID(), platform: "web", isAutomation: true,
+      reviewEvents: [{
+        reviewEventId, workspaceId: member.workspaceId, cardId: other.cardId, clientEventId: randomUUID(),
+        rating: 2, reviewedAtClient: reviewedAt, reviewedAtServer: reviewedAt, reviewedTimeZone: "UTC",
+      }],
+    }));
+    assert.equal(review.importedCount, 1);
+    const backdated = [practiceAnswer(cardId, mixedDate), practiceAnswer(cardId, firstDate)];
+    assert.ok((await appendPracticeBatch(learner, backdated)).every((result) => result.status === "applied"));
+    await ownerPool.query("DELETE FROM content.cards WHERE card_id = $1", [cardId]);
+    const remaining = await pullPracticeHistory(learner, pulled.nextPracticeSequenceId);
+    assert.equal(remaining.practiceAnswers.length, 101);
+    const sharedPage = await pullPracticeHistory(member, 0);
+    assert.deepEqual(sharedPage.practiceAnswers.map((answer) => answer.attemptId), [shared.attemptId]);
+    const watermarks = workspaceIds.map((id) => ({
+      workspaceId: id,
+      practiceSequenceId: id === workspaceId ? remaining.nextPracticeSequenceId : sharedPage.nextPracticeSequenceId,
+    }));
+    const summary = await loadUserProgressSummary(summaryRequest);
+    assert.deepEqual(summary.practice, { answerCount: 103, distinctCardCount: 2 });
+    assert.deepEqual(summary.practiceHistoryWatermarks, watermarks);
+    assert.deepEqual(summary.reviewHistoryWatermarks, workspaceIds.map((id) => ({
+      workspaceId: id, reviewSequenceId: id === member.workspaceId ? review.nextReviewSequenceId : 0,
+    })));
+    assert.equal(summary.insights.totalReviews, 1);
+    assert.equal(summary.summary.activeReviewDays, 3);
+    assert.equal(summary.summary.currentStreakDays, 4);
+    assert.equal(summary.summary.longestStreakDays, 4);
+    assert.equal(summary.summary.streakFreeze.balanceUnits, 12);
+    const series = await loadUserProgressSeries(seriesRequest);
+    assert.deepEqual(series.practice, summary.practice);
+    assert.deepEqual(series.practiceHistoryWatermarks, watermarks);
+    assert.deepEqual(series.streakDays, [
+      { date: firstDate, state: "reviewed" }, { date: mixedDate, state: "reviewed" },
+      { date: yesterday, state: "frozen" }, { date: today, state: "reviewed" },
+    ]);
+    assert.deepEqual(series.dailyReviews.map((day) => day.reviewCount), [0, 1, 0, 0]);
+    assert.equal(series.dailyReviews[1].goodCount, 1);
+    const partial = await loadUserProgressSeries({ ...seriesRequest, from: mixedDate });
+    assert.deepEqual(partial.practice, { answerCount: 102, distinctCardCount: 2 });
+    assert.deepEqual(partial.practiceHistoryWatermarks, watermarks);
+    const frozen = await loadUserProgressSeries({ ...summaryRequest, from: yesterday, to: yesterday });
+    assert.deepEqual(frozen.practice, { answerCount: 0, distinctCardCount: 0 });
+    assert.deepEqual(frozen.practiceHistoryWatermarks, watermarks);
+    const facts = await ownerPool.query(
+      "SELECT review_event_id, is_countable FROM community.public_review_activity_facts WHERE reviewed_by_user_id = $1",
+      [userId],
+    );
+    assert.deepEqual(facts.rows, [{ review_event_id: reviewEventId, is_countable: true }]);
+    await assertPublicProgress(learner, other.userId, summary, [{ date: mixedDate, reviewCount: 1 }]);
+  }));
 });

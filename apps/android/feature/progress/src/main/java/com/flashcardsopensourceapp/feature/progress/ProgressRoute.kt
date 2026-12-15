@@ -14,6 +14,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -31,6 +32,8 @@ import com.flashcardsopensourceapp.feature.progress.sections.ErrorCard
 import com.flashcardsopensourceapp.feature.progress.sections.GuidanceCard
 import com.flashcardsopensourceapp.feature.progress.sections.leaderboard.LeaderboardSectionCard
 import com.flashcardsopensourceapp.feature.progress.sections.LoadingCard
+import com.flashcardsopensourceapp.feature.progress.sections.PracticeRecordsSectionCard
+import com.flashcardsopensourceapp.feature.progress.sections.ProgressPracticeDetailsSheet
 import com.flashcardsopensourceapp.feature.progress.sections.RecordsSectionCard
 import com.flashcardsopensourceapp.feature.progress.sections.leaderboard.ProgressLeaderboardProfileSheet
 import com.flashcardsopensourceapp.feature.progress.sections.ReviewScheduleSectionCard
@@ -67,6 +70,8 @@ fun ProgressRoute(
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val listState = rememberLazyListState()
+    val practice = (uiState as? ProgressUiState.Loaded)?.practiceSection
+    var showPractice by remember(practice?.identity) { mutableStateOf(false) }
     // Owned here rather than by the leaderboard card, which is one `item {}` of a `LazyColumn`
     // branch that only `ProgressUiState.Loaded` renders. The series snapshot goes back to null on a
     // scope-key or time-zone change, a workspace teardown and a cache rebuild, and each of those
@@ -242,6 +247,14 @@ fun ProgressRoute(
                             )
                         }
                     }
+                    if (practice != null) {
+                        item {
+                            PracticeRecordsSectionCard(
+                                totals = practice.lifetime.totals,
+                                onShowDetails = { showPractice = true }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -253,6 +266,8 @@ fun ProgressRoute(
                 onDismiss = onDismissLeaderboardProfile,
                 onRetry = onRetryLeaderboardProfile
             )
+        } else if (showPractice && practice != null) {
+            ProgressPracticeDetailsSheet(uiState = practice, onDismiss = { showPractice = false })
         }
     }
 }

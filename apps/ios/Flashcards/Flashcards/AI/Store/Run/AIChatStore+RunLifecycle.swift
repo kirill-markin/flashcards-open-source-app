@@ -252,9 +252,8 @@ extension AIChatStore {
         if let error = syncResult.guestFirstCardAdditionAdoptionFailure {
             throw error
         }
-        let outboxEntries = try database.loadOutboxEntries(workspaceId: workspaceId, limit: Int.max)
-        if outboxEntries.isEmpty == false {
-            throw LocalStoreError.validation("AI chat is blocked until all pending sync operations are uploaded.")
+        if try database.outboxStore.hasPendingContentOperations(workspaceId: workspaceId) {
+            throw LocalStoreError.validation("AI chat is blocked until pending workspace changes are uploaded.")
         }
     }
 

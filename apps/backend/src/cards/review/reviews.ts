@@ -25,7 +25,12 @@ import {
   runTransactionReportingReviewAnswers,
   type ReviewAnsweredServerAnchor,
 } from "../../productAnalytics/serverFacts/reviewAnswers";
-import { nextAuthoritativeCardSnapshotVersion, nextCardCorrectionTimestamp } from "../maintenanceSync";
+import {
+  advanceReviewDeferralRevisionSql,
+  nextAuthoritativeCardSnapshotVersion,
+  nextCardCorrectionTimestamp,
+} from "../maintenanceSync";
+import { writeCardUpdateInExecutor } from "../mutations";
 import { assertConsistentFsrsState } from "./fsrs";
 import {
   ACTIVE_MAINTENANCE_SNAPSHOT_LWW_AT_SQL,
@@ -348,8 +353,9 @@ export async function submitReviewInExecutor(
     existingCard, normalizedMetadata.clientUpdatedAt,
   );
   const updated = await writeReviewScheduleInExecutor(
-    executor, workspaceId, hotChangeWriteLock, input.cardId, schedule,
+    executor, hotChangeWriteLock, existingCard, schedule,
     { ...normalizedMetadata, clientUpdatedAt }, snapshotLwwAt,
+    { lastModifiedByReplicaId: replicaId, lastOperationId: normalizedMetadata.lastOperationId },
   );
   return { card: updated.card, nextDueAt: schedule.dueAt.toISOString() };
 }
@@ -376,7 +382,7 @@ export async function applySyncedReviewAfterResetInExecutor(
   workspaceId: string,
   hotChangeWriteLock: HotChangeWriteLock,
   card: SyncedReviewCardRow,
-  review: Readonly<{ rating: ReviewRating; reviewedAtClient: string }>,
+  review: Readonly<{ rating: ReviewRating; reviewedAtClient: string; replicaId: string; operationId: string }>,
 ): Promise<number | null> {
   if (card.maintenance_reset_at === null || card.deleted_at !== null) {
     return null;
@@ -396,32 +402,38 @@ export async function applySyncedReviewAfterResetInExecutor(
   );
   const publishedAt = toIsoString(card.client_updated_at);
   const updated = await writeReviewScheduleInExecutor(
-    executor, workspaceId, hotChangeWriteLock, card.card_id, schedule,
+    executor, hotChangeWriteLock, card, schedule,
     {
       clientUpdatedAt: nextCardCorrectionTimestamp(publishedAt, review.reviewedAtClient),
       lastModifiedByReplicaId: card.last_modified_by_replica_id,
       lastOperationId: card.last_operation_id,
     },
     card.maintenance_snapshot_lww_at ?? card.client_updated_at,
+    { lastModifiedByReplicaId: review.replicaId, lastOperationId: review.operationId },
   );
   return updated.changeId;
 }
 
 async function writeReviewScheduleInExecutor(
   executor: DatabaseExecutor,
-  workspaceId: string,
   hotChangeWriteLock: HotChangeWriteLock,
-  cardId: string,
+  previous: ReviewableCardRow,
   schedule: ReviewSchedule,
   metadata: CardMutationMetadata,
   snapshotLwwAt: TimestampValue | null,
+  actor: Pick<CardMutationMetadata, "lastModifiedByReplicaId" | "lastOperationId">,
 ): Promise<Readonly<{ card: ReviewResult["card"]; changeId: number }>> {
-  const updatedCardResult = await executor.query<CardRow>(
+  const { workspaceId } = hotChangeWriteLock;
+  const reuseInstant = previous.fsrs_last_reviewed_at !== null
+    && schedule.fsrsLastReviewedAt <= toDate(previous.fsrs_last_reviewed_at);
+  const updatedCard = await writeCardUpdateInExecutor<CardRow>(
+    executor,
     [
       "UPDATE content.cards",
       "SET due_at = $1, reps = $2, lapses = $3, fsrs_card_state = $4, fsrs_step_index = $5,",
       "fsrs_stability = $6, fsrs_difficulty = $7, fsrs_last_reviewed_at = $8, fsrs_scheduled_days = $9,",
       "client_updated_at = $10, last_modified_by_replica_id = $11, last_operation_id = $12, updated_at = now(),",
+      reuseInstant ? advanceReviewDeferralRevisionSql : "",
       "maintenance_snapshot_lww_at = $15,",
       "maintenance_snapshot_published_at = CASE WHEN $15::timestamptz IS NULL THEN NULL ELSE $10::timestamptz END",
       "WHERE workspace_id = $13 AND card_id = $14",
@@ -442,12 +454,12 @@ async function writeReviewScheduleInExecutor(
       metadata.lastModifiedByReplicaId,
       metadata.lastOperationId,
       workspaceId,
-      cardId,
+      previous.card_id,
       snapshotLwwAt,
     ],
+    actor,
   );
 
-  const updatedCard = updatedCardResult.rows[0];
   if (updatedCard === undefined) {
     throw new Error("Card review update did not return a row");
   }

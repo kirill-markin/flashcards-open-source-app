@@ -11,6 +11,7 @@ import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
 import com.flashcardsopensourceapp.data.local.cloud.sync.SyncLocalStore
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.model.sync.CloudAccountSnapshot
+import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudAccountDeletedException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudSignInReauthenticationRequiredException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryReason
@@ -34,8 +35,12 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.disconn
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.isRemoteAccountDeletedError
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.drainGuestWorkspaceBeforeUpgrade
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.requireSelectedGuestUpgradeSource
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.requireDestinationAccount
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.selectedGuestUpgradeLinkContext
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.refreshGuestUpgradePreparation
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.releaseGuestPreparation
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.restoreGuestIdentity
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.verifyOriginalGuestAccount
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.requireGuestUpgradePreparationSignInAgain
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.isGuestUpgradeSessionRevoked
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.requireGuestUpgradePreparationSource
@@ -45,6 +50,7 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.Cloud
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudSessionProvider
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.resolvePreferredPostAuthWorkspaceId
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.util.Base64
 import org.json.JSONObject
@@ -82,6 +88,7 @@ internal class CloudSignInCoordinator(
     )
 
     suspend fun resumeEmailGuestUpgrade(): CloudWorkspaceLinkContext? = operationCoordinator.runExclusive {
+        resetCoordinator.resumeDeletedIdentityCleanupIfNeeded()
         val preparation = withContext(Dispatchers.IO) { preferencesStore.loadGuestUpgradePreparation() }
         if (preparation != null) {
             if (preparation.socialAttemptId != null) return@runExclusive null
@@ -112,6 +119,7 @@ internal class CloudSignInCoordinator(
         beforeOfflineGuestActivation: suspend (StoredGuestAiSession) -> Unit
     ): CloudWorkspaceLinkContext {
         return operationCoordinator.runExclusive {
+            resetCoordinator.resumeDeletedIdentityCleanupIfNeeded()
             if (preferencesStore.loadCloudCredentialRecoveryState() == null) {
                 resumePendingGuestUpgradeIfNeeded()
             }
@@ -145,6 +153,7 @@ internal class CloudSignInCoordinator(
         onVerified: suspend (CloudEmailSession) -> Unit
     ): CloudWorkspaceLinkContext {
         return operationCoordinator.runExclusive {
+            resetCoordinator.resumeDeletedIdentityCleanupIfNeeded()
             val recoveryState: CloudCredentialRecoveryState? = preferencesStore.loadCloudCredentialRecoveryState()
             if (recoveryState?.reason == CloudCredentialRecoveryReason.INVALID_STORED_STATE) {
                 requirePendingGuestUpgradeStateIsDecodable()
@@ -201,6 +210,7 @@ internal class CloudSignInCoordinator(
             return continueGuestUpgradePreparation(replacement)
         }
 
+        guestSessionCoordinator?.recoverLegacyGuestIfNeeded()
         val recoveryState: CloudCredentialRecoveryState? = preferencesStore.loadCloudCredentialRecoveryState()
         if (recoveryState != null) {
             requirePendingGuestUpgradeStateIsDecodable()
@@ -233,7 +243,9 @@ internal class CloudSignInCoordinator(
         )?.takeUnless { it.isAnalyticsOnly }
         val settingsBeforeActivation = preferencesStore.currentCloudSettings()
         val activeWorkspaceId = settingsBeforeActivation.activeWorkspaceId ?: settingsBeforeActivation.linkedWorkspaceId
-        val guestSession = if (storedCloudGuest != null && storedCloudGuest.workspaceId == activeWorkspaceId) {
+        val guestSession = if (storedCloudGuest != null && storedCloudGuest.workspaceId == activeWorkspaceId &&
+            (settingsBeforeActivation.cloudState != CloudAccountState.DISCONNECTED || guestSessionCoordinator == null)
+        ) {
             storedCloudGuest
         } else {
             guestSessionCoordinator?.activateOfflineGuestForSignIn(
@@ -279,10 +291,7 @@ internal class CloudSignInCoordinator(
         if (proof == null || credentials.refreshToken == pending.credentials.refreshToken ||
             (socialAttemptId != null && socialAttemptId == pending.selectedSocialAttemptId)
         ) throw BoundCloudSignInReauthenticationRequiredException(null)
-        val snapshot = sessionProvider.fetchCloudAccount(credentials, pending.configuration)
-        require(snapshot.userId == pending.accountSnapshot.userId) {
-            "Sign in with the same account to finish linking this workspace."
-        }
+        val snapshot = pending.requireDestinationAccount(sessionProvider.fetchCloudAccount(credentials, pending.configuration))
         val updated = pending.copy(
             credentials = credentials,
             accountSnapshot = snapshot,
@@ -310,20 +319,64 @@ internal class CloudSignInCoordinator(
 
     private suspend fun continueGuestUpgradePreparation(pending: PendingGuestUpgradePreparation): CloudWorkspaceLinkContext {
         requireGuestUpgradePreparationSource(pending, database, preferencesStore, guestSessionStore)
+        try {
+            return prepareGuestUpgrade(pending)
+        } catch (error: Exception) {
+            // The durable ready flag is set before prepare can leave the device.
+            val unconfirmed = withContext(NonCancellable + Dispatchers.IO) {
+                val current = preferencesStore.loadGuestUpgradePreparation() ?: throw error
+                if (!current.readyToPrepare) {
+                    releaseGuestPreparation(current, null, database, preferencesStore, guestSessionStore)
+                    if (isRemoteAccountDeletedError(error)) throw BoundCloudAccountDeletedException(error)
+                    throw error
+                }
+                if (error !is CloudRemoteException || !isRemoteAccountDeletedError(error)) throw error
+                when (current.account?.mode) {
+                    CloudGuestUpgradeMode.BOUND -> disconnectDeletedBoundAccount(
+                        resetCoordinator, error, current.configuration.apiBaseUrl, current.guestSession.userId, current.installationId
+                    )
+                    CloudGuestUpgradeMode.MERGE_REQUIRED -> {
+                        releaseGuestPreparation(current, CloudGuestUpgradeMode.MERGE_REQUIRED, database, preferencesStore, guestSessionStore)
+                        throw BoundCloudAccountDeletedException(error)
+                    }
+                    null -> current
+                }
+            }
+            // Only the original guest can prove it survived a lost prepare followed by a deleted subject.
+            requireGuestUpgradePreparationSource(unconfirmed, database, preferencesStore, guestSessionStore)
+            val guest = unconfirmed.guestSession
+            if (verifyOriginalGuestAccount(guest, unconfirmed.configuration, remoteService, resetCoordinator)) {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    check(preferencesStore.loadGuestUpgradePreparation() == unconfirmed)
+                    requireGuestUpgradePreparationSource(unconfirmed, database, preferencesStore, guestSessionStore)
+                    restoreGuestIdentity(database, preferencesStore, guest)
+                    preferencesStore.clearCredentials()
+                }
+            } else {
+                resetCoordinator.preserveUnverifiedGuestTransfer(guest, unconfirmed)
+            }
+            throw BoundCloudAccountDeletedException(error)
+        }
+    }
+
+    private suspend fun prepareGuestUpgrade(pending: PendingGuestUpgradePreparation): CloudWorkspaceLinkContext {
         val refreshed = refreshGuestUpgradePreparation(pending, preferencesStore, remoteService)
         val (ready, result) = preferencesStore.runWithLocalOutboxWritesBlocked(
             reason = "Guest sign-in is preparing. Wait for account linking before changing cards."
         ) {
-            val ready = if (refreshed.readyToPrepare) refreshed else {
+            if (!refreshed.readyToPrepare) {
                 markGuestUpgradePreparationState()
-                drainGuestWorkspaceBeforeUpgrade(
-                    preferencesStore, remoteService, syncLocalStore, appVersion, refreshed.configuration, refreshed.guestSession
-                )
-                refreshed.copy(readyToPrepare = true).also {
-                    withContext(Dispatchers.IO) { preferencesStore.saveGuestUpgradePreparation(it) }
+                resetCoordinator.withAccountDeletionHandling(refreshed.configuration.apiBaseUrl, refreshed.guestSession.userId) {
+                    drainGuestWorkspaceBeforeUpgrade(
+                        preferencesStore, remoteService, syncLocalStore, appVersion, refreshed.configuration, refreshed.guestSession
+                    )
                 }
             }
-            requireGuestUpgradePreparationSource(ready, database, preferencesStore, guestSessionStore)
+            requireGuestUpgradePreparationSource(refreshed, database, preferencesStore, guestSessionStore)
+            val ready = refreshed.copy(readyToPrepare = true)
+            if (!refreshed.readyToPrepare) {
+                withContext(Dispatchers.IO) { preferencesStore.saveGuestUpgradePreparation(ready) }
+            }
             // Even without a response, prepare may already have bound the guest.
             val result = try {
                 remoteService.prepareGuestUpgrade(
@@ -332,22 +385,38 @@ internal class CloudSignInCoordinator(
                     guestToken = ready.guestSession.guestToken
                 )
             } catch (error: CloudRemoteException) {
-                if (ready.account?.mode == CloudGuestUpgradeMode.BOUND && isRemoteAccountDeletedError(error)) {
-                    disconnectDeletedBoundAccount(resetCoordinator, error)
+                if (!refreshed.readyToPrepare && isRemoteAccountDeletedError(error)) {
+                    // The server checks deletion before binding. Only this first dispatch rules out an earlier bind.
+                    withContext(NonCancellable + Dispatchers.IO) {
+                        check(preferencesStore.loadGuestUpgradePreparation() == ready)
+                        preferencesStore.saveGuestUpgradePreparation(refreshed)
+                    }
+                    throw error
                 }
                 if (!error.isGuestUpgradeSessionRevoked()) throw error
                 requireGuestUpgradePreparationSignInAgain(ready, preferencesStore, error)
             }
-            ready to result
-        }
-        check(ready.account == null || ready.account.mode == result.mode) {
-            "The server changed the outcome of the pending guest sign-in."
+            check(ready.account == null || ready.account.mode == result.mode) {
+                "The server changed the outcome of the pending guest sign-in."
+            }
+            val prepared = if (result.mode == CloudGuestUpgradeMode.BOUND && ready.account == null) {
+                ready.copy(account = PreparedGuestUpgradeAccount(ready.guestSession.userId, result.mode)).also {
+                    withContext(NonCancellable + Dispatchers.IO) { preferencesStore.saveGuestUpgradePreparation(it) }
+                }
+            } else ready
+            prepared to result
         }
         val snapshot = try {
             sessionProvider.fetchCloudAccount(ready.credentials, ready.configuration)
         } catch (error: CloudRemoteException) {
-            if (result.mode == CloudGuestUpgradeMode.BOUND && isRemoteAccountDeletedError(error)) {
-                disconnectDeletedBoundAccount(resetCoordinator, error)
+            if (isRemoteAccountDeletedError(error)) {
+                if (result.mode == CloudGuestUpgradeMode.BOUND) {
+                    disconnectDeletedBoundAccount(
+                        resetCoordinator, error, ready.configuration.apiBaseUrl, ready.guestSession.userId, ready.installationId
+                    )
+                }
+                releaseGuestPreparation(ready, result.mode, database, preferencesStore, guestSessionStore)
+                throw BoundCloudAccountDeletedException(error)
             }
             if (!error.isGuestUpgradeSessionRevoked()) throw error
             requireGuestUpgradePreparationSignInAgain(ready, preferencesStore, error)

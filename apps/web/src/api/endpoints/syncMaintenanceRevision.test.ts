@@ -20,7 +20,9 @@ import { makeCard, workspaceId } from "../../localDb/core/testSupport";
 import { putCloudSettings } from "../../localDb/sync/cloudSettings";
 import { listOutboxRecords } from "../../localDb/sync/outbox";
 import type { Card, SyncPushOperation, SyncPushResult } from "../../types";
-import { primeSessionCsrfToken } from "../transport/transport";
+import { parseSessionInfoResponse } from "../../apiContracts/account";
+import { createSessionResponse } from "../ApiTestSupport";
+import { resumeVerifiedBrowserSession } from "../transport/transport";
 
 const installationId = "device-1";
 const userId = "user-1";
@@ -28,7 +30,7 @@ const createdAt = "2026-03-10T09:00:00.000Z";
 
 async function prepareRemoteSync(): Promise<WorkspaceRemoteSyncInput> {
   await clearWebSyncCache();
-  primeSessionCsrfToken("csrf-token-1");
+  resumeVerifiedBrowserSession(parseSessionInfoResponse(await createSessionResponse({ userId }).json(), "GET /me"));
   const signal = new AbortController().signal;
   await putCloudSettings({
     installationId,

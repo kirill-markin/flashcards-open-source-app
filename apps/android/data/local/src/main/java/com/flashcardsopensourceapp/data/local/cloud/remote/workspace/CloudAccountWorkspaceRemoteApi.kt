@@ -18,6 +18,8 @@ import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferences
 import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferencesUpdate
 import com.flashcardsopensourceapp.data.local.model.sync.CloudAccountSnapshot
 import com.flashcardsopensourceapp.data.local.model.sync.CloudAuthenticatedAccountIdentity
+import com.flashcardsopensourceapp.data.local.model.sync.ReviewDelay
+import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingPreferences
 import com.flashcardsopensourceapp.data.local.model.sync.parseAccountTheme
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCardMaintenanceConfirmation
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCardMaintenancePreview
@@ -102,6 +104,7 @@ internal class CloudAccountWorkspaceRemoteApi(
         update.reviewReactionAnimationsEnabled?.let { enabled ->
             body.put("reviewReactionAnimationsEnabled", enabled)
         }
+        update.reviewTiming?.update?.let { body.putReviewTiming(it.reviewLaterEnabled, it.delays) }
         update.productAnalyticsEnabled?.let { enabled ->
             body.put("productAnalyticsEnabled", enabled)
         }
@@ -389,6 +392,27 @@ internal fun parseCloudWorkspace(
     )
 }
 
+private const val reviewLaterEnabledKey = "reviewLaterEnabled"
+
+internal fun JSONObject.putReviewTiming(enabled: Boolean?, delays: Map<ReviewDelay, Int>): JSONObject = apply {
+    enabled?.let { put(reviewLaterEnabledKey, it) }
+    delays.forEach { (delay, seconds) -> put(delay.wireKey, seconds) }
+}
+
+internal fun parseReviewTiming(preferences: JSONObject, fieldPath: String): ReviewTimingPreferences {
+    return ReviewTimingPreferences(
+        reportedReviewLaterEnabled = if (preferences.has(reviewLaterEnabledKey)) {
+            preferences.requireCloudBoolean(reviewLaterEnabledKey, "$fieldPath.$reviewLaterEnabledKey")
+        } else null,
+        delays = ReviewDelay.entries.filter { preferences.has(it.wireKey) }.associateWith { delay ->
+            val key = delay.wireKey
+            val seconds = preferences.requireCloudInt(key, "$fieldPath.$key")
+            if (seconds <= 0) throw CloudContractMismatchException("$fieldPath.$key must be positive: $seconds")
+            seconds
+        }
+    )
+}
+
 internal fun parseAccountPreferences(
     preferences: JSONObject,
     fieldPath: String
@@ -404,6 +428,8 @@ internal fun parseAccountPreferences(
             "reviewReactionAnimationsEnabled",
             "$fieldPath.reviewReactionAnimationsEnabled"
         ),
+        reviewTiming = parseReviewTiming(preferences, fieldPath),
+        reviewTimingStatus = null,
         // Absent as well as null means nobody answered, which reads as on.
         productAnalyticsEnabled = preferences.optCloudBooleanOrNull(
             "productAnalyticsEnabled",

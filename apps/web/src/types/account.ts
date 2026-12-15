@@ -12,7 +12,36 @@ export const defaultAppTheme: AppTheme = "dark";
 /** The Theme choice: a stored `theme`, or following the browser while `followSystemAppearance` is on. */
 export type AppThemeSelection = AppTheme | "system";
 
-export type AccountPreferences = Readonly<{
+export const defaultReviewTimingPreferences = {
+  reviewLaterEnabled: true,
+  reviewLaterDelaySeconds: 7200,
+  practiceAgainSeconds: 60,
+  practiceHardSeconds: 600,
+  practiceGoodSeconds: 900,
+  practiceEasySeconds: 1200,
+  practiceLaterSeconds: 1500,
+};
+
+export type ReviewTimingPreferences = Readonly<typeof defaultReviewTimingPreferences>;
+export type ReviewTimingField = keyof ReviewTimingPreferences;
+export const reviewTimingFields = Object.keys(defaultReviewTimingPreferences) as ReadonlyArray<ReviewTimingField>;
+
+export type ReviewTimingVersions = Partial<Readonly<Record<ReviewTimingField, number>>>;
+// A warm snapshot cannot vouch for a verified read in this tab.
+export const reviewTimingRead = Symbol("reviewTimingRead");
+
+export type PendingReviewTiming = Readonly<{
+  userId: string;
+  installationId: string;
+  values: Partial<ReviewTimingPreferences>;
+  revisions: Partial<Readonly<Record<ReviewTimingField, string>>>;
+}>;
+
+export type AccountPreferences = ReviewTimingPreferences & Readonly<{
+  /** Local overlay only. The fields beside it retain the last confirmed values for rollback. */
+  pendingReviewTiming?: PendingReviewTiming;
+  reviewTimingVersions?: ReviewTimingVersions;
+  [reviewTimingRead]?: Readonly<{ generation: number; startedAt: number }>;
   accentColor: string;
   theme: AppTheme;
   followSystemAppearance: boolean;
@@ -42,7 +71,7 @@ export type AnalyticsPreferenceWriteOrigin = "user_action" | "reconciliation";
  * there and the route refuses it rather than reading it as "leave alone", so every caller names the
  * one field it is changing.
  */
-export type AccountPreferencesUpdate = Readonly<{
+export type AccountPreferencesUpdate = Partial<ReviewTimingPreferences> & Readonly<{
   accentColor?: string;
   theme?: AppTheme;
   followSystemAppearance?: true;

@@ -13,7 +13,8 @@ struct WorkspaceReviewDueState: Equatable, Sendable {
     let reviewDueSourceVersion: Int
     let count: Int
     let countedThrough: Date
-    let nextDueAt: Date?
+    let nextRefreshAt: Date?
+    var remindersRequestedForVersion: Int?
 }
 
 enum AppliedReviewLoadState: Hashable {
@@ -124,19 +125,25 @@ extension FlashcardsStore {
               self.reviewDueSourceVersion == reviewDueSourceVersion else {
             return
         }
+        // A rating can land before the badge catches up after sleep. The previous count
+        // may still exclude this card, and the rating has already changed its hold basis.
+        if let deadline = cached.nextRefreshAt, deadline <= Date() {
+            self.workspaceReviewDue = nil
+            return
+        }
 
         let countedThroughMillis = epochMillis(date: cached.countedThrough)
         let previousEligibility = workspaceReviewDueEligibility(card: previousCard, countedThroughMillis: countedThroughMillis)
         let ratedEligibility = workspaceReviewDueEligibility(card: ratedCard, countedThroughMillis: countedThroughMillis)
-        let nextDueAt = ratedEligibility.futureDueAt.map { dueAt in
-            min(dueAt, cached.nextDueAt ?? dueAt)
-        } ?? cached.nextDueAt
+        let nextRefreshAt = ratedEligibility.futureDueAt.map { dueAt in
+            min(dueAt, cached.nextRefreshAt ?? dueAt)
+        } ?? cached.nextRefreshAt
         self.workspaceReviewDue = WorkspaceReviewDueState(
             workspaceId: cached.workspaceId,
             reviewDueSourceVersion: cached.reviewDueSourceVersion,
             count: cached.count + (ratedEligibility.isCounted ? 1 : 0) - (previousEligibility.isCounted ? 1 : 0),
             countedThrough: cached.countedThrough,
-            nextDueAt: nextDueAt
+            nextRefreshAt: nextRefreshAt
         )
     }
 
@@ -158,12 +165,14 @@ extension FlashcardsStore {
                     state.workspaceId == workspaceId && state.reviewDueSourceVersion == reviewDueSourceVersion
                         && state.countedThrough <= now ? state : nil
                 }
-                if let previous {
-                    guard let nextDueAt = previous.nextDueAt else {
+                let calendar = Calendar.current
+                if let previous, calendar.isDate(previous.countedThrough, inSameDayAs: now) {
+                    guard let nextRefreshAt = previous.nextRefreshAt else {
                         return
                     }
-                    if nextDueAt > now {
-                        try await Task.sleep(for: .seconds(nextDueAt.timeIntervalSince(now)))
+                    if nextRefreshAt > now {
+                        let dayEnd = calendar.dateInterval(of: .day, for: now)?.end ?? nextRefreshAt
+                        try await Task.sleep(for: .seconds(min(nextRefreshAt, dayEnd).timeIntervalSince(now)))
                         continue
                     }
                 }
@@ -189,8 +198,18 @@ extension FlashcardsStore {
                     reviewDueSourceVersion: reviewDueSourceVersion,
                     count: snapshot.dueCount,
                     countedThrough: now,
-                    nextDueAt: snapshot.nextDueAt
+                    nextRefreshAt: snapshot.nextRefreshAt
                 )
+                // Local and synced holds already invalidate the schedule on commit. Elapsed
+                // time has no write, so publish it once for the lazy library and widget reads.
+                if let cached, cached.workspaceId == workspaceId {
+                    if cached.reviewDueSourceVersion == reviewDueSourceVersion {
+                        self.reviewScheduleVersion += 1
+                    }
+                    if self.reviewNotificationsSettings.isEnabled, cached.remindersRequestedForVersion != reviewDueSourceVersion {
+                        self.reconcileReviewNotifications(trigger: .filterChanged, now: now)
+                    }
+                }
             }
         } catch is CancellationError {
             return

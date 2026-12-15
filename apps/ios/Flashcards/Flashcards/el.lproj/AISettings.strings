@@ -1093,4 +1093,13 @@
 "settings.firstReviewOnboarding.note" = "Απενεργοποιήστε για να δείτε ξανά τον οδηγό όταν επαναλαμβάνετε μια κάρτα.";
 "settings.firstCardAdditionOnboarding.title" = "Ο οδηγός δημιουργίας της πρώτης κάρτας ολοκληρώθηκε";
 "settings.firstCardAdditionOnboarding.note" = "Απενεργοποιήστε αυτή την επιλογή για να δείτε ξανά τον οδηγό όταν δεν υπάρχουν κάρτες για επανάληψη.";
+"settings.later.title" = "Αργότερα";
+"settings.later.enabled" = "Εμφάνιση κουμπιού «Αργότερα»";
+"settings.later.review" = "Επανάληψη";
+"settings.practice.title" = "Εξάσκηση";
+"settings.reviewDuration.section" = "Διαστήματα";
+"settings.reviewDuration.hours" = "%@ (ώρες)";
+"settings.reviewDuration.minutes" = "%@ (λεπτά)";
+"settings.reviewDuration.invalid" = "Εισαγάγετε τιμή μεγαλύτερη από το μηδέν που αντιστοιχεί σε ακέραιο αριθμό δευτερολέπτων.";
+"settings.reviewDuration.tooLong" = "Εισαγάγετε μικρότερη διάρκεια.";
 "settings.subscription.allowanceReset" = "Το όριο μηνυμάτων AI ανανεώνεται την πρώτη ημέρα κάθε μήνα στις 00:00 UTC.";

@@ -2,19 +2,19 @@ package com.flashcardsopensourceapp.feature.review
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.FilterList
-import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material3.Badge
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -27,6 +27,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -35,10 +37,12 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewMode
 import com.flashcardsopensourceapp.core.ui.theme.FlashcardsAppearance
 import com.flashcardsopensourceapp.core.ui.theme.LocalFlashcardsAppearance
 import java.text.NumberFormat
@@ -52,12 +56,14 @@ private val reviewLeaderboardTrophyLightColor = Color(0xFFC98A00)
 internal fun ReviewTopBar(
     isLoading: Boolean,
     remainingCount: Int,
-    totalCount: Int,
+    mode: AnalyticsReviewMode,
+    showLeaderboard: Boolean,
+    optionsFocusRequester: FocusRequester,
     reviewLeaderboardBadge: ReviewLeaderboardBadgeState,
     reviewProgressBadge: ReviewProgressBadgeState,
     selectedFilterTitle: String,
     onOpenFilter: () -> Unit,
-    onOpenPreview: () -> Unit,
+    onOpenOptions: () -> Unit,
     onOpenLeaderboard: () -> Unit,
     onOpenProgress: () -> Unit
 ) {
@@ -75,84 +81,94 @@ internal fun ReviewTopBar(
         }
     )
 
-    TopAppBar(
-        title = {
-            Text(
-                text = stringResource(id = R.string.review_title),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        },
-        actions = {
-            FilterChip(
-                selected = false,
-                enabled = isLoading.not(),
-                onClick = onOpenFilter,
-                label = {
-                    Text(
-                        text = selectedFilterTitle,
-                        modifier = Modifier.widthIn(max = reviewTopBarFilterLabelMaxWidth),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.FilterList,
-                        contentDescription = null
-                    )
-                },
-                trailingIcon = if (remainingCount > 0) {
-                    { ReviewFilterDueBadge(count = remainingCount) }
-                } else {
-                    null
-                },
-                modifier = Modifier
-                    .weight(weight = 1f, fill = false)
-                    .testTag(reviewFilterButtonTag)
-            )
-
-            ReviewQueueAction(
-                isLoading = isLoading,
-                totalCount = totalCount,
-                onOpenPreview = onOpenPreview
-            )
-
-            ReviewLeaderboardAction(
-                reviewLeaderboardBadge = reviewLeaderboardBadge,
-                onOpenLeaderboard = onOpenLeaderboard
-            )
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier
-                    .testTag(reviewProgressBadgeTag)
-                    .semantics {
-                        contentDescription = progressBadgeContentDescription
-                        stateDescription = progressBadgeStateDescription
-                    }
-                    .clip(CircleShape)
-                    .clickable(
-                        enabled = reviewProgressBadge.isInteractive,
-                        onClick = onOpenProgress
-                    )
-                    .heightIn(min = 48.dp)
-                    .padding(start = 8.dp, end = 16.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.LocalFireDepartment,
-                    contentDescription = null,
-                    tint = if (reviewProgressBadge.hasReviewedToday) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
+    val configuration = LocalConfiguration.current
+    val separateFilter = configuration.screenWidthDp < 380 || configuration.fontScale > 1.15f
+    val filter: @Composable () -> Unit = {
+        FilterChip(
+            selected = false,
+            enabled = !isLoading,
+            onClick = onOpenFilter,
+            label = {
+                Text(
+                    text = selectedFilterTitle,
+                    modifier = if (separateFilter) Modifier else Modifier.widthIn(max = reviewTopBarFilterLabelMaxWidth),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Text(text = formatReviewProgressBadgeValue(streakDays = reviewProgressBadge.streakDays))
+            },
+            leadingIcon = { Icon(imageVector = Icons.Outlined.FilterList, contentDescription = null) },
+            trailingIcon = if (remainingCount > 0) {
+                { ReviewFilterDueBadge(count = remainingCount) }
+            } else {
+                null
+            },
+            modifier = Modifier.testTag(reviewFilterButtonTag)
+        )
+    }
+
+    Column {
+        TopAppBar(
+            title = {
+                Text(
+                    text = stringResource(mode.titleResource),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag(reviewModeTitleTag).semantics { heading() }
+                )
+            },
+            actions = {
+                if (!separateFilter) filter()
+                if (showLeaderboard) {
+                    ReviewLeaderboardAction(
+                        reviewLeaderboardBadge = reviewLeaderboardBadge,
+                        label = null,
+                        onOpenLeaderboard = onOpenLeaderboard
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .testTag(reviewProgressBadgeTag)
+                        .semantics {
+                            contentDescription = progressBadgeContentDescription
+                            stateDescription = progressBadgeStateDescription
+                        }
+                        .clip(CircleShape)
+                        .clickable(
+                            enabled = reviewProgressBadge.isInteractive,
+                            onClick = onOpenProgress
+                        )
+                        .heightIn(min = 48.dp)
+                        .padding(start = 8.dp, end = 8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.LocalFireDepartment,
+                        contentDescription = null,
+                        tint = if (reviewProgressBadge.hasReviewedToday) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                    Text(text = formatReviewProgressBadgeValue(streakDays = reviewProgressBadge.streakDays))
+                }
+                IconButton(
+                    onClick = onOpenOptions,
+                    enabled = !isLoading,
+                    modifier = Modifier.focusRequester(optionsFocusRequester).testTag(reviewOptionsButtonTag)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.MoreHoriz,
+                        contentDescription = stringResource(R.string.review_options_open_content_description)
+                    )
+                }
             }
+        )
+        if (separateFilter) {
+            Row(modifier = Modifier.padding(horizontal = 16.dp)) { filter() }
         }
-    )
+    }
 }
 
 @Composable
@@ -174,8 +190,9 @@ private fun ReviewFilterDueBadge(count: Int) {
 }
 
 @Composable
-private fun ReviewLeaderboardAction(
+internal fun ReviewLeaderboardAction(
     reviewLeaderboardBadge: ReviewLeaderboardBadgeState,
+    label: String?,
     onOpenLeaderboard: () -> Unit
 ) {
     val rank = reviewLeaderboardBadge.rank
@@ -192,18 +209,19 @@ private fun ReviewLeaderboardAction(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier
+            .then(if (label == null) Modifier else Modifier.fillMaxWidth())
             .testTag(reviewLeaderboardShortcutTag)
             .semantics {
                 this.contentDescription = contentDescription
             }
-            .clip(CircleShape)
+            .then(if (label == null) Modifier.clip(CircleShape) else Modifier)
             .clickable(
                 enabled = reviewLeaderboardBadge.isInteractive,
                 onClick = onOpenLeaderboard
             )
-            .heightIn(min = 48.dp)
+            .heightIn(min = if (label == null) 48.dp else 56.dp)
             .widthIn(min = 48.dp)
-            .padding(start = 8.dp, end = if (rank == null) 8.dp else 16.dp)
+            .padding(horizontal = if (label == null) 8.dp else 16.dp)
     ) {
         Icon(
             imageVector = Icons.Outlined.EmojiEvents,
@@ -213,46 +231,11 @@ private fun ReviewLeaderboardAction(
                 FlashcardsAppearance.LIGHT -> reviewLeaderboardTrophyLightColor
             }
         )
+        if (label != null) {
+            Text(text = label, modifier = Modifier.weight(1f).padding(start = 12.dp))
+        }
         if (rank != null) {
             Text(text = rank.toString())
         }
-    }
-}
-
-@Composable
-private fun ReviewQueueAction(
-    isLoading: Boolean,
-    totalCount: Int,
-    onOpenPreview: () -> Unit
-) {
-    if (isLoading) {
-        CircularProgressIndicator(
-            strokeWidth = 2.dp,
-            modifier = Modifier
-                .padding(end = 4.dp)
-                .size(20.dp)
-        )
-        return
-    }
-    val resources = LocalContext.current.resources
-    val queueContentDescription = resources.getQuantityString(
-        R.plurals.review_queue_button_content_description,
-        totalCount,
-        totalCount
-    )
-
-    IconButton(
-        onClick = onOpenPreview,
-        enabled = totalCount > 0,
-        modifier = Modifier
-            .testTag(reviewQueueButtonTag)
-            .semantics {
-                contentDescription = queueContentDescription
-            }
-    ) {
-        Icon(
-            imageVector = Icons.AutoMirrored.Outlined.FormatListBulleted,
-            contentDescription = null
-        )
     }
 }

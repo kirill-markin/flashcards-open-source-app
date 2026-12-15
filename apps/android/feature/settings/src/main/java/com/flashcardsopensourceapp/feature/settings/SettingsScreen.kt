@@ -37,6 +37,8 @@ import com.flashcardsopensourceapp.feature.friendinvite.R as FriendInviteR
 internal val settingsScreenCardSpacing = 16.dp
 internal val settingsScreenHorizontalPadding = 16.dp
 internal val settingsScreenBottomPadding = 24.dp
+const val settingsLaterRowTag: String = "settings_row_later"
+const val settingsPracticeRowTag: String = "settings_row_practice"
 
 internal fun settingsScreenContentPadding(innerPadding: PaddingValues): PaddingValues {
     return PaddingValues(
@@ -116,7 +118,7 @@ fun SettingsRoute(
     onOpenLegal: () -> Unit,
     onOpenSupport: () -> Unit,
     onOpenOpenSource: () -> Unit,
-    onOpenScheduling: () -> Unit,
+    onOpenScheduling: (SettingsSchedulingSection) -> Unit,
     onOpenAgentConnections: () -> Unit,
     onOpenServer: () -> Unit,
     onOpenDeviceDiagnostics: () -> Unit,
@@ -400,6 +402,26 @@ fun SettingsRoute(
 
             item {
                 SettingsRootRow(
+                    title = stringResource(R.string.settings_later_title),
+                    summary = stringResource(R.string.settings_later_summary),
+                    attentionCount = null,
+                    testTag = settingsLaterRowTag,
+                    onClick = { onOpenScheduling(SettingsSchedulingSection.LATER) }
+                )
+            }
+
+            item {
+                SettingsRootRow(
+                    title = stringResource(R.string.settings_practice_title),
+                    summary = stringResource(R.string.settings_practice_summary),
+                    attentionCount = null,
+                    testTag = settingsPracticeRowTag,
+                    onClick = { onOpenScheduling(SettingsSchedulingSection.PRACTICE) }
+                )
+            }
+
+            item {
+                SettingsRootRow(
                     title = stringResource(R.string.settings_first_review_onboarding_title),
                     summary = stringResource(R.string.settings_first_review_onboarding_body),
                     attentionCount = null,
@@ -440,7 +462,7 @@ fun SettingsRoute(
                     summary = stringResource(R.string.settings_scheduling_summary),
                     attentionCount = null,
                     testTag = settingsSchedulingRowTag,
-                    onClick = onOpenScheduling
+                    onClick = { onOpenScheduling(SettingsSchedulingSection.WORKSPACE) }
                 )
             }
 

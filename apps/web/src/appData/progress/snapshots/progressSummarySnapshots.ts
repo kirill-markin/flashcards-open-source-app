@@ -1,4 +1,5 @@
 import type {
+  ProgressPracticeSnapshot,
   ProgressRenderedSeriesSummaryContext,
   ProgressSeries,
   ProgressSeriesSnapshot,
@@ -15,21 +16,17 @@ import {
   areProgressSummariesEqual,
 } from "./progressSnapshotEquality";
 import {
-  buildDailyReviewCountMap,
+  mergePracticeProgress,
   normalizeProgressSeries,
 } from "./progressSeriesSnapshots";
 
 export function createProgressSummarySnapshot(
-  payload: ProgressSummaryPayload,
+  payload: ProgressSummaryPayload & ProgressPracticeSnapshot,
   source: ProgressSummarySnapshot["source"],
   isApproximate: boolean,
 ): ProgressSummarySnapshot {
   return {
-    timeZone: payload.timeZone,
-    generatedAt: payload.generatedAt,
-    reviewHistoryWatermarks: payload.reviewHistoryWatermarks,
-    summary: payload.summary,
-    insights: payload.insights,
+    ...payload,
     source,
     isApproximate,
   };
@@ -71,13 +68,13 @@ function uniqueSortedLocalDates(localDates: ReadonlyArray<string>): ReadonlyArra
 
 function activeDatesFromSeries(series: ProgressSeries): ReadonlyArray<string> {
   return uniqueSortedLocalDates(
-    series.dailyReviews
-      .filter((day) => day.reviewCount > 0)
+    series.streakDays
+      .filter((day) => day.state === "reviewed")
       .map((day) => day.date),
   );
 }
 
-function summaryLowerBoundFromActiveDates(
+export function summaryLowerBoundFromActiveDates(
   activeDates: ReadonlyArray<string>,
   today: string,
 ): ProgressSummary {
@@ -126,11 +123,8 @@ function activeDatesMissingFromServerBase(
 
   const normalizedServerBase = normalizeProgressSeries(serverBase);
   const normalizedRenderedSeries = normalizeProgressSeries(renderedSeries);
-  const serverReviewCounts = buildDailyReviewCountMap(normalizedServerBase.dailyReviews);
-
-  return normalizedRenderedSeries.dailyReviews
-    .filter((day) => day.reviewCount > 0 && (serverReviewCounts.get(day.date) ?? 0) === 0)
-    .map((day) => day.date);
+  const serverDates = new Set(activeDatesFromSeries(normalizedServerBase));
+  return activeDatesFromSeries(normalizedRenderedSeries).filter((date) => !serverDates.has(date));
 }
 
 export function createProgressRenderedSeriesSummaryContext(
@@ -169,7 +163,8 @@ function hasProgressSummaryOverlay(
   mergedPayload: ProgressSummaryPayload,
   serverBase: ProgressSummarySnapshot,
 ): boolean {
-  return areProgressSummariesEqual(mergedPayload.summary, serverBase.summary) === false;
+  return !areProgressSummariesEqual(mergedPayload.summary, serverBase.summary)
+    || (mergedPayload.practice?.answerCount ?? 0) > (serverBase.practice?.answerCount ?? 0);
 }
 
 function mergeProgressSummary(
@@ -198,13 +193,7 @@ function mergeProgressSummary(
     }
     : serverBase.summary;
 
-  return {
-    timeZone: serverBase.timeZone,
-    generatedAt: serverBase.generatedAt,
-    reviewHistoryWatermarks: serverBase.reviewHistoryWatermarks,
-    summary,
-    insights: serverBase.insights,
-  };
+  return { ...serverBase, summary };
 }
 
 // What a rescan would add for a rating today, kept in memory until the deferred refresh rescans.
@@ -237,22 +226,31 @@ export function buildRenderedSummary(
       throw new Error("Progress summary reference local date is required when rendering a server summary.");
     }
 
-    const mergedPayload = mergeProgressSummary(
+    const merged = mergeProgressSummary(
       serverBase,
       localFallbackActiveDates,
       renderedSeriesContext,
       referenceLocalDate,
     );
 
-    if (hasPendingLocalReviews || hasProgressSummaryOverlay(mergedPayload, serverBase)) {
-      return createProgressSummarySnapshot(
-        mergedPayload,
-        "server",
-        true,
-      );
+    const local = localFallback?.localPractice;
+    const practice = mergePracticeProgress(serverBase, local);
+    let summary = merged.summary;
+    if (local !== undefined && localFallbackActiveDates.some((date) => date < referenceLocalDate)) {
+      // Replaying history can fill yesterday's gap. Recompute only when we can account for the server days.
+      const knownDates = new Set(renderedSeriesContext?.activeDates);
+      for (const date of renderedSeriesContext?.activeDatesMissingFromServerBase ?? []) knownDates.delete(date);
+      for (const date of localFallback?.reportedActiveDates ?? []) knownDates.add(date);
+      if (serverBase.summary.lastReviewedOn !== null) knownDates.add(serverBase.summary.lastReviewedOn);
+      if (serverBase.summary.hasReviewedToday) knownDates.add(referenceLocalDate);
+      const allDates = uniqueSortedLocalDates([...knownDates, ...localFallbackActiveDates]);
+      if (allDates.length > summary.activeReviewDays && knownDates.size === serverBase.summary.activeReviewDays) {
+        summary = summaryLowerBoundFromActiveDates(allDates, referenceLocalDate);
+      }
     }
-
-    return serverBase;
+    const payload = { ...merged, ...practice, summary };
+    const approximate = hasPendingLocalReviews || hasProgressSummaryOverlay(payload, serverBase);
+    return approximate || local !== undefined ? createProgressSummarySnapshot(payload, "server", approximate) : serverBase;
   }
 
   return localFallback;

@@ -1093,4 +1093,13 @@
 "settings.firstReviewOnboarding.note" = "Izslēdziet, lai, atkārtojot kartīti, atkal redzētu pamācību.";
 "settings.firstCardAdditionOnboarding.title" = "Pirmās kartītes izveides pamācība pabeigta";
 "settings.firstCardAdditionOnboarding.note" = "Izslēdziet, lai atkal redzētu pamācību, kad nav kartīšu, ko atkārtot.";
+"settings.later.title" = "Vēlāk";
+"settings.later.enabled" = "Rādīt pogu “Vēlāk”";
+"settings.later.review" = "Atkārtošana";
+"settings.practice.title" = "Treniņš";
+"settings.reviewDuration.section" = "Intervāli";
+"settings.reviewDuration.hours" = "%@ (stundās)";
+"settings.reviewDuration.minutes" = "%@ (minūtēs)";
+"settings.reviewDuration.invalid" = "Ievadiet vērtību, kas ir lielāka par nulli un atbilst veselam sekunžu skaitam.";
+"settings.reviewDuration.tooLong" = "Ievadiet īsāku laiku.";
 "settings.subscription.allowanceReset" = "Jūsu MI ziņojumu limits tiek atjaunots katra mēneša pirmajā dienā plkst. 00.00 UTC.";

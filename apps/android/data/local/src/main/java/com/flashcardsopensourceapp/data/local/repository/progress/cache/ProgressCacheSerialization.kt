@@ -1,11 +1,15 @@
 package com.flashcardsopensourceapp.data.local.repository.progress.cache
 
+import androidx.room.withTransaction
 import com.flashcardsopensourceapp.data.local.cloud.remote.progress.parseCloudProgressInsights
+import com.flashcardsopensourceapp.data.local.cloud.remote.progress.parseProgressPractice
 import com.flashcardsopensourceapp.data.local.cloud.remote.progress.serializeCloudProgressInsights
+import com.flashcardsopensourceapp.data.local.cloud.sync.reviewScopeMarker
 import com.flashcardsopensourceapp.data.local.cloud.wire.parseCloudProgressLeaderboard
 import com.flashcardsopensourceapp.data.local.cloud.wire.parseCloudProgressStreakLeaderboard
 import com.flashcardsopensourceapp.data.local.cloud.wire.serializeCloudProgressLeaderboard
 import com.flashcardsopensourceapp.data.local.cloud.wire.serializeCloudProgressStreakLeaderboard
+import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.ProgressLeaderboardCacheEntity
 import com.flashcardsopensourceapp.data.local.database.entities.ProgressReviewScheduleCacheEntity
 import com.flashcardsopensourceapp.data.local.database.entities.ProgressSeriesCacheEntity
@@ -22,12 +26,16 @@ import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressStreak
 import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressStreakLeaderboard
 import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressSummary
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressLeaderboardScopeKey
+import com.flashcardsopensourceapp.data.local.model.progress.ProgressPracticeIdentity
+import com.flashcardsopensourceapp.data.local.model.progress.ProgressPracticePayload
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressReviewHistoryWatermark
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressReviewScheduleBucketKey
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressReviewScheduleScopeKey
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressSeriesScopeKey
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressStreakLeaderboardScopeKey
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressSummaryScopeKey
+import com.flashcardsopensourceapp.data.local.repository.progress.inputs.ProgressObservedInputs
+import com.flashcardsopensourceapp.data.local.repository.progress.inputs.matchesProgressPracticeIdentity
 import com.flashcardsopensourceapp.data.local.repository.progress.runtime.logProgressRepositoryWarning
 import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.createInclusiveLocalDateRange
 import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.parseLocalDate
@@ -43,15 +51,19 @@ import org.json.JSONObject
 internal fun CloudProgressSummary.toCacheEntity(
     scopeKey: ProgressSummaryScopeKey,
     updatedAtMillis: Long
+): ProgressSummaryCacheEntity = toCacheEntity(scopeKey, updatedAtMillis, null)
+
+internal fun CloudProgressSummary.toCacheEntity(
+    scopeKey: ProgressSummaryScopeKey,
+    updatedAtMillis: Long,
+    identity: ProgressPracticeIdentity?
 ): ProgressSummaryCacheEntity {
     return ProgressSummaryCacheEntity(
         scopeKey = serializeProgressSummaryScopeKey(scopeKey = scopeKey),
         scopeId = scopeKey.scopeId,
         timeZone = scopeKey.timeZone,
         generatedAt = null,
-        reviewHistoryWatermarksJson = serializeProgressReviewHistoryWatermarks(
-            watermarks = reviewHistoryWatermarks
-        ),
+        reviewHistoryWatermarksJson = serializeProgressHistory(reviewHistoryWatermarks, practice, identity),
         currentStreakDays = currentStreakDays,
         longestStreakDays = longestStreakDays,
         hasReviewedToday = hasReviewedToday,
@@ -74,6 +86,12 @@ internal fun CloudProgressSummary.toCacheEntity(
 internal fun CloudProgressSeries.toCacheEntity(
     scopeKey: ProgressSeriesScopeKey,
     updatedAtMillis: Long
+): ProgressSeriesCacheEntity = toCacheEntity(scopeKey, updatedAtMillis, null)
+
+internal fun CloudProgressSeries.toCacheEntity(
+    scopeKey: ProgressSeriesScopeKey,
+    updatedAtMillis: Long,
+    identity: ProgressPracticeIdentity?
 ): ProgressSeriesCacheEntity {
     return ProgressSeriesCacheEntity(
         scopeKey = serializeProgressSeriesScopeKey(scopeKey = scopeKey),
@@ -82,9 +100,7 @@ internal fun CloudProgressSeries.toCacheEntity(
         fromLocalDate = from,
         toLocalDate = to,
         generatedAt = generatedAt,
-        reviewHistoryWatermarksJson = serializeProgressReviewHistoryWatermarks(
-            watermarks = reviewHistoryWatermarks
-        ),
+        reviewHistoryWatermarksJson = serializeProgressHistory(reviewHistoryWatermarks, practice, identity),
         dailyReviewsJson = JSONArray().apply {
             dailyReviews.forEach { point ->
                 put(
@@ -322,14 +338,15 @@ private fun validateProgressReviewScheduleCacheIdentity(
     }
 }
 
-internal fun ProgressSummaryCacheEntity.toCloudProgressSummaryOrNull(): CloudProgressSummary? {
+internal fun ProgressSummaryCacheEntity.toCloudProgressSummaryOrNull(): CloudProgressSummary? =
+    toCloudProgressSummaryOrNull(null)
+
+internal fun ProgressSummaryCacheEntity.toCloudProgressSummaryOrNull(identity: ProgressPracticeIdentity?): CloudProgressSummary? {
     return runCatching {
         lastReviewedOn?.let { cachedLastReviewedOn ->
             parseLocalDate(rawDate = cachedLastReviewedOn)
         }
-        val reviewHistoryWatermarks = parseProgressReviewHistoryWatermarks(
-            rawJson = reviewHistoryWatermarksJson
-        )
+        val history = parseProgressHistory(reviewHistoryWatermarksJson, identity) ?: return null
         CloudProgressSummary(
             currentStreakDays = requireNonNegativeProgressCacheInt(
                 value = currentStreakDays,
@@ -375,7 +392,8 @@ internal fun ProgressSummaryCacheEntity.toCloudProgressSummaryOrNull(): CloudPro
                     fieldPath = "progressSummaryCache.streakFreezeNextCreditRequiredUnits"
                 )
             ),
-            reviewHistoryWatermarks = reviewHistoryWatermarks,
+            reviewHistoryWatermarks = history.reviews,
+            practice = history.practice,
             insights = insightsJson?.let { rawJson ->
                 parseCloudProgressInsights(payload = JSONObject(rawJson), fieldPath = "progressSummaryCache.insights")
             }
@@ -439,8 +457,12 @@ internal fun ProgressReviewScheduleCacheEntity.toCloudProgressReviewScheduleOrNu
     }
 }
 
-internal fun ProgressSeriesCacheEntity.toCloudProgressSeriesOrNull(): CloudProgressSeries? {
+internal fun ProgressSeriesCacheEntity.toCloudProgressSeriesOrNull(): CloudProgressSeries? =
+    toCloudProgressSeriesOrNull(null)
+
+internal fun ProgressSeriesCacheEntity.toCloudProgressSeriesOrNull(identity: ProgressPracticeIdentity?): CloudProgressSeries? {
     return runCatching {
+        val history = parseProgressHistory(reviewHistoryWatermarksJson, identity) ?: return null
         val parsedFrom = parseLocalDate(rawDate = fromLocalDate)
         val parsedTo = parseLocalDate(rawDate = toLocalDate)
         if (parsedFrom.isAfter(parsedTo)) {
@@ -455,9 +477,6 @@ internal fun ProgressSeriesCacheEntity.toCloudProgressSeriesOrNull(): CloudProgr
             streakDays = streakDays,
             from = fromLocalDate,
             to = toLocalDate
-        )
-        val reviewHistoryWatermarks = parseProgressReviewHistoryWatermarks(
-            rawJson = reviewHistoryWatermarksJson
         )
         CloudProgressSeries(
             timeZone = timeZone,
@@ -482,7 +501,8 @@ internal fun ProgressSeriesCacheEntity.toCloudProgressSeriesOrNull(): CloudProgr
             },
             streakDays = streakDays,
             generatedAt = generatedAt,
-            reviewHistoryWatermarks = reviewHistoryWatermarks,
+            reviewHistoryWatermarks = history.reviews,
+            practice = history.practice,
             summary = null
         )
     }.getOrElse { error ->
@@ -550,6 +570,98 @@ private fun validateProgressStreakDaysForRange(
             "Progress series cache streakDays must cover the cached range from '$from' to '$to'."
         )
     }
+}
+
+internal suspend fun AppDatabase.persistProgressBase(
+    request: ProgressObservedInputs,
+    identity: ProgressPracticeIdentity,
+    previous: ProgressPracticePayload?,
+    received: ProgressPracticePayload?,
+    write: suspend (ProgressPracticePayload?) -> Unit
+): Boolean = withTransaction {
+    if (!matchesProgressPracticeIdentity(request.cloudSettings, identity)) return@withTransaction false
+    val workspaces = identity.workspaceBindings.keys
+
+    // Keep the original insert boundary on an unchanged server prefix. An outbox ACK
+    // removes the operation, but the same attempt row survives until the pull assigns its sequence.
+    val practice = received?.let { payload ->
+        val previousBoundary = previous?.takeIf { old ->
+            workspaces.all { workspace ->
+                val cursor = payload.practiceHistoryWatermarks?.get(workspace)
+                cursor != null && old.practiceHistoryWatermarks?.get(workspace) == cursor
+            }
+        }?.baseRowId
+        // A push can finish while the read waits for the cloud lock. Keep only the
+        // new, still-unsent suffix outside the report, including after its later ACK.
+        val boundary = previousBoundary ?: request.practice.versions.maxOfOrNull { version ->
+            reviewModeDao().latestPossiblySentPracticeRowId(
+                identity.ownerKey, version.workspaceId, version.lastLocalRowId,
+                request.cloudSettings.installationId, reviewScopeMarker(identity.ownerKey)
+            ) ?: version.lastLocalRowId
+        }
+        payload.copy(baseRowId = boundary)
+    }
+    write(practice)
+    true
+}
+
+private data class ProgressCachedHistory(
+    val reviews: List<ProgressReviewHistoryWatermark>,
+    val practice: ProgressPracticePayload?
+)
+
+// The cache column also accepts the original review-only array. Card details stay in Room.
+private fun serializeProgressHistory(
+    reviews: List<ProgressReviewHistoryWatermark>,
+    practice: ProgressPracticePayload?,
+    identity: ProgressPracticeIdentity?
+): String {
+    val reviewJson = serializeProgressReviewHistoryWatermarks(reviews)
+    if (practice == null && identity == null) return reviewJson
+    val history = JSONObject()
+        .put("ownerKey", identity?.ownerKey)
+        .put("practiceHistoryBindings", identity?.let { scope ->
+            JSONObject().apply {
+                for ((workspace, account) in scope.workspaceBindings) put(workspace, account ?: JSONObject.NULL)
+            }
+        })
+        .put("reviewHistoryWatermarks", JSONArray(reviewJson))
+    if (practice == null) return history.toString()
+    history.put("baseRowId", practice.baseRowId)
+        .put("practice", JSONObject()
+            .put("answerCount", practice.totals.answerCount)
+            .put("distinctCardCount", practice.totals.distinctCardCount))
+    practice.practiceHistoryWatermarks?.let { watermarks ->
+        val rows = JSONArray()
+        for ((workspaceId, sequence) in watermarks) {
+            rows.put(JSONObject().put("workspaceId", workspaceId).put("practiceSequenceId", sequence))
+        }
+        history.put("practiceHistoryWatermarks", rows)
+    }
+    return history.toString()
+}
+
+internal fun isLegacyProgressHistory(rawJson: String): Boolean = rawJson.trimStart().startsWith("[")
+
+private fun parseProgressHistory(rawJson: String, identity: ProgressPracticeIdentity?): ProgressCachedHistory? {
+    if (isLegacyProgressHistory(rawJson)) {
+        return ProgressCachedHistory(parseProgressReviewHistoryWatermarks(rawJson), null)
+    }
+    val history = JSONObject(rawJson)
+    if (history.opt("ownerKey") != identity?.ownerKey) return null
+    if (identity != null) {
+        val bindings = history.optJSONObject("practiceHistoryBindings") ?: return null
+        if (bindings.length() != identity.workspaceBindings.size || identity.workspaceBindings.any { (workspace, account) ->
+                bindings.opt(workspace) != (account ?: JSONObject.NULL)
+            }
+        ) return null
+    }
+    return ProgressCachedHistory(
+        reviews = parseProgressReviewHistoryWatermarks(history.getJSONArray("reviewHistoryWatermarks").toString()),
+        practice = history.parseProgressPractice("progressHistoryCache")?.copy(
+            baseRowId = if (history.has("baseRowId")) history.getLong("baseRowId") else null
+        )
+    )
 }
 
 private fun serializeProgressReviewHistoryWatermarks(

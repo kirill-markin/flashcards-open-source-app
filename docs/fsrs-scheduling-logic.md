@@ -30,10 +30,21 @@ Keeping progress seeds the card's scheduler state from Anki FSRS memory or real 
 
 ## Review queue presentation
 
-Review queue ordering is a cross-client presentation policy, implemented by the [backend](../apps/backend/src/agent/reviews.ts), [web](../apps/web/src/localDb/reviews/reviews.ts), [iOS](../apps/ios/Flashcards/Flashcards/Database/CardStore/CardStore+ReadSQL.swift), and [Android](../apps/android/data/local/src/main/java/com/flashcardsopensourceapp/data/local/database/review/ReviewCardSelectionDao.kt).
-It chooses the next active card shown to the user; it does not change FSRS transitions, interval calculations, due counts, sync payloads, API contracts, database schema, remote config, workspace scheduler settings, or persisted scheduler state.
+On web, iOS/iPadOS, Mac Catalyst and Android, open **…** in Review to choose **Review** or **Practice**, even when nothing is due. Both use the same filter. The selection is a draft until **×** closes the panel. A mode change starts on the question. Switching back before closing keeps the original card and side.
 
-At queue evaluation time `now`, active queue entries are presented in this order:
+**Queue** is a read-only preview of the selected mode, starting with the current and prepared cards when eligible. Opening Queue or either timing editor leaves the session intact.
+
+In either mode, **Later** advances in one tap before **Show answer**. It records no rating, earns no streak credit or points and has no restore action. After reveal, the choices are **Again**, **Hard**, **Good** and **Easy**.
+
+### Scheduled Review
+
+Review ratings update FSRS. Later puts a personal hold on the card across all matching decks and tags in the workspace. It leaves the schedule, history and other learners' queues unchanged. The hold starts at the tap, including offline. Another updated device honors it once received through [sync](architecture.md#private-review-data).
+
+Exclude a held card while `deferredUntil > now`. At equality the usual rules apply. The card becomes available at the later of its due time and the hold deadline, or at the deadline alone for a new card. A grade that changes the schedule, suspension, deletion or a progress reset covering the card invalidates the hold, even on a new card. Text and tag edits preserve it.
+
+Review queue ordering is a cross-client presentation policy, implemented by the [backend](../apps/backend/src/agent/reviews.ts), [web](../apps/web/src/localDb/reviews/reviews.ts), [iOS](../apps/ios/Flashcards/Flashcards/Database/CardStore/CardStore+ReadSQL.swift), and [Android](../apps/android/data/local/src/main/java/com/flashcardsopensourceapp/data/local/database/review/ReviewCardSelectionDao.kt).
+
+At queue evaluation time `now`, the first matching group takes priority.
 
 1. recently reviewed due cards, where `dueAt <= now` and `fsrsLastReviewedAt` is in the inclusive range `[now - 1 hour, now]`
 2. other due cards, where `dueAt <= now`
@@ -45,24 +56,35 @@ Inside the two due buckets the order is `dueAt ASC`, then `createdAt ASC`, then 
 
 Cards that become due after `Again` or another short-step review can therefore rise ahead of a large old-overdue tail on the next normal queue refresh or review action.
 
+### Practice
+
+Practice repeats every active card in the selection, including future cards and cards held in Review. Ratings and Later set a return time for this session only. They leave FSRS and Review holds intact. Changing mode, changing the effective scope or ending the session discards the timers. The mode and timers stay local even when [answer history syncs](architecture.md#private-review-data).
+
+After the current and prepared cards, take repeats whose timers have elapsed, then cards unseen in this session in creation order with card ID breaking ties. If all remaining cards are waiting, show the earliest one immediately. Order repeats by return time, then turn, then card ID. Even a single card repeats after any rating or Later, always with the answer hidden.
+
+Progress shows private Practice totals for all time and the selected period. Repeating a card adds answers but counts that card once per period. Any rating in either mode, including Again, contributes to one personal streak day per local date across workspaces. Practice can extend the streak used for the daily **Streak** ranking and earns zero **Reviews** points. Only eligible Hard, Good and Easy ratings in Review count toward Reviews.
+
 ### Review counts
 
-Review counts include new cards and cards due now or overdue in the selected workspace, using the queue eligibility above. Deleted and suspended cards are excluded from review. Suspending a card preserves its FSRS state and due date. On web, iOS/iPadOS, Mac Catalyst, and Android:
+Due counts use [scheduled Review](#scheduled-review) even in Practice. Count each available new or due card once. Holds leave total card counts and raw FSRS forecasts unchanged. Both modes exclude deleted and suspended cards. Suspending a card preserves its FSRS state and due date.
 
-- When Review is inactive, its navigation badge shows the count for the whole workspace.
-- When Review is active, the filter control shows the count for the applied filter and the navigation badge is hidden. On Apple platforms, use a native toolbar badge where available and an inline count beside the filter elsewhere.
+- When the Review screen is inactive, its navigation badge shows the count for the whole workspace.
+- On the Review screen, hide the navigation badge and show the filtered due count on the filter control. On Apple platforms, use a native toolbar badge where available and an inline count beside the filter elsewhere.
 
 Show the exact count and hide it at zero. Counts update under the [non-blocking review](#non-blocking-review) rules.
 
+Widget questions, review reminders and agent queue reads use scheduled Review. Apple Watch and Wear OS always run scheduled Review, regardless of the phone's mode. They honor received holds and offer only Show answer and the four ratings.
+
 ### Non-blocking review
 
-Review never blinks or blocks on any client:
+Both modes keep the current and next presentations stable while eligible.
 
-- The card on screen stays until the user rates it, even if the canonical queue order changes in the background. No background refresh, rebuild, or sync swaps it or the prepared next card for another card; edits to either card update it in place. Exceptions: a filter change or workspace switch starts a new session in the new scope, including the fallback to all cards when the selected deck no longer exists (a tag selection that comes to cover every tag is the same scope, not a change), a [widget tap](home-screen-widgets.md#tap) can start a new session, and a card that leaves review (deleted locally or through sync, out of the filter, or no longer due because it was reviewed on another device) is replaced: a shown card advances to the prepared next card, and a prepared next card is re-prepared.
-- The card a rating shows next is already prepared: text, answer buttons, and images (the next card's front and back, plus the current card's back); when no card remains, the empty state shows at once. If an image is still downloading, the card appears at once with an in-place placeholder sized from the local file when it is on disk, otherwise 4:3.
+- A rating or Later advances the card. Background reordering leaves both cards in place and edits update them in place. If either loses eligibility, including through a synced hold in Review, replace it. Promote the prepared card when the shown card leaves.
+- A filter or workspace change starts a new session, including fallback to all cards when the selected deck disappears. A tag selection that comes to cover every tag remains the same scope. A [widget tap](home-screen-widgets.md#tap) can start a new Review session.
+- Prepare the next card's text, answer buttons and images on both sides, plus the current card's back, before the tap. Show the empty state only once the queue is exhausted. If an image is still downloading, the card appears at once with an in-place placeholder sized from the local file when it is on disk, otherwise 4:3.
 - A rating's reaction animation never delays the next card: it is fully prepared before the tap, starts only after the next card is on screen, and any touch or shortcut hides it at once.
-- A rating saves one card and one review event and updates in memory only that card, the queue, workspace and filtered due counts, total counts, today's review count, and the streak badge. It never reads the whole workspace.
-- Refresh the affected counts without scanning the full queue whenever the app returns to the foreground or the timer for the next due card fires. Refresh the bounded queue window when needed. Timing is approximate: "Again in 1 minute" may show a little later.
+- A Review rating saves one card and one review event. A Practice rating saves one private attempt. Update only the affected card, queue, counts and streak badge without reading the whole workspace or waiting for sync.
+- Refresh the affected counts when the app returns to the foreground, a card becomes due or a hold expires. Refresh the bounded queue window when needed. On the web, the background count refresh scans all workspace cards in batches outside the rating path. A timer may fire a little late.
 - A full rebuild runs only for a named reason: initial load, filter change, workspace switch, local card create/edit/delete/import, a sync that applied remote changes, return after 30+ minutes away or a date change, and a safety rebuild every 10 minutes while the app is open. It runs in the background, and the first rule above still holds.
 - Screens that are not visible (decks, tags, card list, Progress charts, leaderboard) refresh when shown or a few seconds after the last rating, not on every rating.
 

@@ -1121,4 +1121,13 @@
 "settings.firstReviewOnboarding.note" = "关闭后，复习卡片时将再次显示引导。";
 "settings.firstCardAdditionOnboarding.title" = "已完成首次创建卡片指南";
 "settings.firstCardAdditionOnboarding.note" = "关闭后，在没有待复习卡片时会再次显示指南。";
+"settings.later.title" = "稍后";
+"settings.later.enabled" = "显示“稍后”按钮";
+"settings.later.review" = "复习";
+"settings.practice.title" = "练习";
+"settings.reviewDuration.section" = "间隔";
+"settings.reviewDuration.hours" = "%@（小时）";
+"settings.reviewDuration.minutes" = "%@（分钟）";
+"settings.reviewDuration.invalid" = "请输入大于零且能换算成整数秒的数值。";
+"settings.reviewDuration.tooLong" = "请输入更短的时长。";
 "settings.subscription.allowanceReset" = "你的 AI 消息额度会在每月第一天的 00:00（UTC）重置。";

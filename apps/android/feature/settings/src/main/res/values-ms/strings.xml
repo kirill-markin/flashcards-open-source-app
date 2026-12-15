@@ -88,6 +88,7 @@
     <string name="settings_product_analytics_toggle_title">Kongsi analitis produk</string>
     <string name="settings_product_analytics_toggle_body">Data penggunaan membantu kami mengetahui bahagian aplikasi yang berfungsi dengan baik. Laporan ranap dan ralat adalah berasingan dan kekal dihidupkan.</string>
     <string name="settings_product_analytics_retention_body">Mematikan tetapan ini serta-merta menghentikan rakaman aktiviti baharu pada peranti ini. Rekod sedia ada disimpan. Jika anda memadamkan akaun, rekod yang dikaitkan dengan akaun itu akan dinyahpaut daripadanya secara kekal.</string>
+    <string name="settings_product_analytics_local_save_failed">Tetapan analitis produk tidak dapat disimpan pada peranti ini. Cuba lagi.</string>
     <string name="settings_product_analytics_update_failed">Disimpan pada peranti ini. Belum disimpan pada akaun anda. Aplikasi akan terus mencuba.</string>
     <string name="settings_product_analytics_update_refused">Disimpan pada peranti ini. Salinan pada akaun anda tidak dapat disimpan dan aplikasi tidak akan cuba lagi secara automatik.</string>
     <string name="settings_product_analytics_update_undeliverable">Disimpan pada peranti ini. Tiada salinan akaun untuk dikemas kini. Jika anda log masuk, tetapan juga akan disimpan pada akaun anda.</string>
@@ -114,6 +115,17 @@
     <string name="settings_language_open_android_settings">Buka tetapan bahasa aplikasi</string>
     <string name="settings_language_device_body">Pada versi Android ini, Nibomo menggunakan bahasa peranti anda. Menukarnya akan menukar bahasa bagi semua aplikasi pada peranti ini.</string>
     <string name="settings_language_open_device_settings">Buka tetapan bahasa</string>
+    <string name="settings_later_title">Kemudian</string>
+    <string name="settings_later_summary">Pilih bila kad muncul semula selepas anda mengetik Kemudian</string>
+    <string name="settings_later_enabled">Tunjukkan butang Kemudian</string>
+    <string name="settings_later_review_hours_label">Ulang (jam)</string>
+    <string name="settings_practice_title">Latihan</string>
+    <string name="settings_practice_summary">Tetapkan selang masa sebelum kad muncul semula bagi setiap pilihan</string>
+    <string name="settings_review_duration_minutes_label">%1$s (minit)</string>
+    <string name="settings_review_duration_invalid">Masukkan nombor yang lebih besar daripada sifar.</string>
+    <string name="settings_review_duration_precision_invalid">Masukkan tempoh yang bersamaan dengan bilangan saat bulat.</string>
+    <string name="settings_review_duration_too_long">Tempoh ini terlalu lama. Masukkan nilai yang lebih kecil.</string>
+    <string name="settings_review_preferences_save_failed">Tetapan belajar tidak dapat disimpan. Cuba lagi.</string>
     <string name="settings_scheduling_title">Penjadualan / FSRS</string>
     <string name="settings_scheduling_summary">Pengekalan ingatan, langkah pembelajaran dan selang ulang kaji</string>
     <string name="settings_device_diagnostics_title">Peranti</string>
@@ -245,6 +257,9 @@
     <string name="settings_sync_status_not_connected">Tidak bersambung</string>
     <string name="settings_sync_status_sign_in_complete_choose_workspace">Log masuk selesai. Pilih ruang kerja.</string>
     <string name="settings_sync_status_synced">Disegerakkan</string>
+    <string name="settings_review_sync_unavailable">Pelayan ini tidak dapat menyegerakkan Kemudian atau Latihan. Tindakan yang belum disegerakkan kekal pada peranti ini.</string>
+    <string name="settings_practice_sync_rejected">Pelayan menolak satu jawapan Latihan. Jawapan itu disimpan pada peranti ini. %1$s</string>
+    <string name="settings_later_sync_rejected">Pelayan menolak tindakan Kemudian untuk kad ini. %1$s</string>
     <string name="settings_sync_status_syncing">Menyegerakkan</string>
 
     <string name="settings_workspace_auto_sync_changed">Ruang kerja dikemas kini pada peranti lain.</string>

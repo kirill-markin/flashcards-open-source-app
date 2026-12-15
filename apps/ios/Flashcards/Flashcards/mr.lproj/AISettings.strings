@@ -1093,4 +1093,13 @@
 "settings.firstReviewOnboarding.note" = "कार्डची उजळणी करताना मार्गदर्शक पुन्हा पाहण्यासाठी हे बंद करा.";
 "settings.firstCardAdditionOnboarding.title" = "पहिले कार्ड तयार करण्याचा मार्गदर्शक पूर्ण झाला";
 "settings.firstCardAdditionOnboarding.note" = "उजळणीसाठी कोणतेही कार्ड बाकी नसताना मार्गदर्शक पुन्हा पाहण्यासाठी हे बंद करा.";
+"settings.later.title" = "नंतर";
+"settings.later.enabled" = "“नंतर” बटण दाखवा";
+"settings.later.review" = "उजळणी";
+"settings.practice.title" = "सराव";
+"settings.reviewDuration.section" = "वेळेतील अंतर";
+"settings.reviewDuration.hours" = "%@ (तासांत)";
+"settings.reviewDuration.minutes" = "%@ (मिनिटांत)";
+"settings.reviewDuration.invalid" = "शून्यापेक्षा मोठे असे मूल्य द्या जे सेकंदांत रूपांतर केल्यावर पूर्णांक असेल.";
+"settings.reviewDuration.tooLong" = "कमी कालावधी द्या.";
 "settings.subscription.allowanceReset" = "तुमच्या AI संदेशांची मर्यादा प्रत्येक महिन्याच्या पहिल्या दिवशी 00:00 UTC वाजता रीसेट होते.";

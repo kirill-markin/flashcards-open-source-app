@@ -329,6 +329,30 @@ struct SettingsView: View {
             }
 
             Section(aiSettingsLocalized("settings.section.advanced", "Advanced")) {
+                NavigationLink(value: SettingsNavigationDestination.later) {
+                    SettingsNavigationRow(
+                        title: aiSettingsLocalized("settings.later.title", "Later"),
+                        value: store.reviewTiming.reviewLaterEnabled
+                            ? aiSettingsLocalized("common.on", "On")
+                            : aiSettingsLocalized("common.off", "Off"),
+                        systemImage: "clock.arrow.circlepath",
+                        attentionCount: nil
+                    )
+                }
+                .accessibilityIdentifier(UITestIdentifier.settingsLaterRow)
+                .rememberedListRow(id: UITestIdentifier.settingsLaterRow)
+
+                NavigationLink(value: SettingsNavigationDestination.practice) {
+                    SettingsNavigationRow(
+                        title: aiSettingsLocalized("settings.practice.title", "Practice"),
+                        value: nil,
+                        systemImage: "repeat",
+                        attentionCount: nil
+                    )
+                }
+                .accessibilityIdentifier(UITestIdentifier.settingsPracticeRow)
+                .rememberedListRow(id: UITestIdentifier.settingsPracticeRow)
+
                 Toggle(isOn: Binding(
                     get: { self.store.firstReviewOnboardingCompleted ?? true },
                     set: { completed in
@@ -516,6 +540,11 @@ struct SettingsView: View {
     }
 }
 
+private extension UITestIdentifier {
+    static let settingsLaterRow = "settings.laterRow"
+    static let settingsPracticeRow = "settings.practiceRow"
+}
+
 struct SettingsNavigationRow: View {
     let title: String
     let value: String?
@@ -576,9 +605,11 @@ func makeSyncStatusPresentation(status: SyncStatus, cloudState: CloudAccountStat
             title: aiSettingsLocalizedFormat("settings.sync.blocked", "Sync blocked: %@", message),
             tone: .failure
         )
-    case .failed:
+    case .failed(let message):
         return SyncStatusPresentation(
-            title: aiSettingsLocalized("settings.sync.failed.generic", "Sync failed"),
+            title: message.isEmpty
+                ? aiSettingsLocalized("settings.sync.failed.generic", "Sync failed")
+                : aiSettingsLocalizedFormat("settings.sync.failed", "Sync failed: %@", message),
             tone: .failure
         )
     case .localStorageFull:

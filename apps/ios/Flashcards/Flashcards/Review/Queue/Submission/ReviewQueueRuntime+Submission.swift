@@ -39,10 +39,18 @@ extension ReviewQueueRuntime {
             cardSnapshot: cardSnapshot,
             rating: rating,
             reviewedAtClient: nowIsoTimestamp(),
-            reviewedTimeZone: TimeZone.current.identifier
+            reviewedTimeZone: TimeZone.current.identifier,
+            sessionId: self.state.sessionId
         )
         self.state.pendingReviewRequests.append(request)
+        return self.advanceReview(publishedState: publishedState, cardId: cardId, transitionId: request.id)
+    }
 
+    mutating func advanceReview(
+        publishedState: ReviewQueuePublishedState, cardId: String, transitionId: String
+    ) -> ReviewQueuePublishedState {
+        self.state.lastTransitionId = transitionId
+        self.state.pendingReviewTransitions[cardId] = (transitionId, nil)
         var pendingReviewCardIds = publishedState.pendingReviewCardIds
         pendingReviewCardIds.insert(cardId)
         return ReviewQueuePublishedState(
@@ -117,12 +125,21 @@ extension ReviewQueueRuntime {
         ) == false
     }
 
+    func ownsReviewSubmission(_ request: ReviewSubmissionRequest) -> Bool {
+        if let pendingId = self.state.pendingReviewTransitions[request.cardId]?.id {
+            return pendingId == request.id
+        }
+        return request.sessionId == nil
+    }
+
     mutating func completeReviewSubmission(
         publishedState: ReviewQueuePublishedState,
         request: ReviewSubmissionRequest,
         validationContext: ReviewSubmissionRollbackValidationContext?
     ) -> ReviewQueuePublishedState {
         var pendingReviewCardIds = publishedState.pendingReviewCardIds
+        guard self.ownsReviewSubmission(request) else { return publishedState }
+        self.state.pendingReviewTransitions[request.cardId] = nil
         pendingReviewCardIds.remove(request.cardId)
         if self.didReviewSubmissionContextChange(
             publishedState: publishedState,
@@ -157,6 +174,8 @@ extension ReviewQueueRuntime {
         request: ReviewSubmissionRequest
     ) -> ReviewQueuePublishedState {
         var pendingReviewCardIds = publishedState.pendingReviewCardIds
+        guard self.ownsReviewSubmission(request) else { return publishedState }
+        self.state.pendingReviewTransitions[request.cardId] = nil
         pendingReviewCardIds.remove(request.cardId)
         return self.makeStaleReviewSubmissionState(
             publishedState: publishedState,
@@ -171,16 +190,14 @@ extension ReviewQueueRuntime {
         validationContext: ReviewSubmissionRollbackValidationContext?
     ) -> ReviewQueuePublishedState {
         var pendingReviewCardIds = publishedState.pendingReviewCardIds
+        guard self.ownsReviewSubmission(request) else { return publishedState }
         pendingReviewCardIds.remove(request.cardId)
         if self.isStaleReviewSubmissionSession(
             publishedState: publishedState,
             request: request,
             validationContext: validationContext
         ) {
-            return self.makeStaleReviewSubmissionState(
-                publishedState: publishedState,
-                pendingReviewCardIds: pendingReviewCardIds
-            )
+            return self.completeStaleReviewSubmission(publishedState: publishedState, request: request)
         }
 
         let rollbackCard = validationContext.flatMap { context in
@@ -194,13 +211,40 @@ extension ReviewQueueRuntime {
                 now: context.now
             )
         }
-        let nextReviewQueue = publishedState.reviewQueue.filter { card in
-            card.cardId != request.cardId
+        return self.failReviewSubmission(
+            publishedState: publishedState, cardId: request.cardId, transitionId: request.id,
+            message: message, eligibleRollbackCard: rollbackCard
+        )
+    }
+
+    mutating func failReviewSubmission(
+        publishedState: ReviewQueuePublishedState,
+        cardId: String,
+        transitionId: String,
+        message: String,
+        eligibleRollbackCard: Card?,
+        restorePresentation: Bool = true
+    ) -> ReviewQueuePublishedState {
+        if let pendingId = self.state.pendingReviewTransitions[cardId]?.id, pendingId != transitionId {
+            return publishedState
+        }
+        self.state.pendingReviewTransitions[cardId] = nil
+        var pendingReviewCardIds = publishedState.pendingReviewCardIds
+        pendingReviewCardIds.remove(cardId)
+        let retained = publishedState.presentedReviewCard.flatMap { $0.cardId == cardId ? nil : $0 }
+        var nextReviewQueue = publishedState.reviewQueue.filter { $0.cardId != cardId }
+        if let eligibleRollbackCard, !restorePresentation {
+            nextReviewQueue.append(eligibleRollbackCard)
+        } else if eligibleRollbackCard != nil, let retained {
+            let nextCard = nextReviewQueue.first { $0.cardId == retained.cardId } ?? retained
+            nextReviewQueue.removeAll { $0.cardId == nextCard.cardId }
+            let firstVisible = nextReviewQueue.firstIndex { !pendingReviewCardIds.contains($0.cardId) }
+            nextReviewQueue.insert(nextCard, at: firstVisible ?? nextReviewQueue.endIndex)
         }
         let presentedReviewCard = self.resolvePresentedReviewCard(
             reviewQueue: nextReviewQueue,
             pendingReviewCardIds: pendingReviewCardIds,
-            preferredPresentedReviewCard: rollbackCard
+            preferredPresentedReviewCard: restorePresentation ? (eligibleRollbackCard ?? retained) : retained
         )
         return ReviewQueuePublishedState(
             selectedReviewFilter: publishedState.selectedReviewFilter,
@@ -212,7 +256,7 @@ extension ReviewQueueRuntime {
             isReviewQueueChunkLoading: publishedState.isReviewQueueChunkLoading,
             pendingReviewCardIds: pendingReviewCardIds,
             reviewSubmissionFailure: ReviewSubmissionFailure(
-                id: request.id,
+                id: transitionId,
                 message: message
             )
         )
@@ -260,6 +304,9 @@ extension ReviewQueueRuntime {
         request: ReviewSubmissionRequest,
         validationContext: ReviewSubmissionRollbackValidationContext?
     ) -> Bool {
+        if let sessionId = request.sessionId, sessionId != self.state.sessionId {
+            return true
+        }
         if let validationContext, request.workspaceId != validationContext.currentWorkspaceId {
             return true
         }

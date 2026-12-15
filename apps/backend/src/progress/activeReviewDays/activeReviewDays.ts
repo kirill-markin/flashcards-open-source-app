@@ -119,24 +119,28 @@ async function updateReviewEventReviewTimeZoneInExecutor(
   }
 }
 
-async function upsertUserActiveReviewDayInExecutor(
+export async function upsertUserActiveReviewDayInExecutor(
   executor: DatabaseExecutor,
-  input: ReviewActiveDayWriteInput,
-  reviewedAtClient: Date,
-  reviewedLocalDate: string,
-  selectedTimeZone: SelectedReviewTimeZone,
+  input: Readonly<{
+    userId: string;
+    localDate: string;
+    answeredAtClient: Date;
+    timeZone: string;
+    timeZoneSource: ReviewTimeZoneSource;
+  } & ({ reviewCount: 1; practiceCount: 0 } | { reviewCount: 0; practiceCount: 1 })>,
 ): Promise<void> {
   await executor.query(
     [
       "INSERT INTO progress.user_active_review_days",
       "(",
-      "reviewed_by_user_id, local_date, review_count, first_reviewed_at_client,",
+      "reviewed_by_user_id, local_date, review_count, practice_count, first_reviewed_at_client,",
       "last_reviewed_at_client, time_zone, time_zone_source",
       ")",
-      "VALUES ($1, $2::date, 1, $3, $3, $4, $5)",
+      "VALUES ($1, $2::date, $6, $7, $3, $3, $4, $5)",
       "ON CONFLICT (reviewed_by_user_id, local_date) DO UPDATE",
       "SET",
       "review_count = progress.user_active_review_days.review_count + EXCLUDED.review_count,",
+      "practice_count = progress.user_active_review_days.practice_count + EXCLUDED.practice_count,",
       "first_reviewed_at_client = LEAST(progress.user_active_review_days.first_reviewed_at_client, EXCLUDED.first_reviewed_at_client),",
       "last_reviewed_at_client = GREATEST(progress.user_active_review_days.last_reviewed_at_client, EXCLUDED.last_reviewed_at_client),",
       "time_zone = CASE",
@@ -150,11 +154,13 @@ async function upsertUserActiveReviewDayInExecutor(
       "updated_at = now()",
     ].join(" "),
     [
-      input.reviewedByUserId,
-      reviewedLocalDate,
-      reviewedAtClient,
-      selectedTimeZone.timeZone,
-      selectedTimeZone.source,
+      input.userId,
+      input.localDate,
+      input.answeredAtClient,
+      input.timeZone,
+      input.timeZoneSource,
+      input.reviewCount,
+      input.practiceCount,
     ],
   );
 }
@@ -181,13 +187,15 @@ export async function storeActiveReviewDayForReviewEventInExecutor(
     reviewedLocalDate,
     selectedTimeZone,
   );
-  await upsertUserActiveReviewDayInExecutor(
-    executor,
-    input,
-    reviewedAtClient,
-    reviewedLocalDate,
-    selectedTimeZone,
-  );
+  await upsertUserActiveReviewDayInExecutor(executor, {
+    userId: input.reviewedByUserId,
+    localDate: reviewedLocalDate,
+    answeredAtClient: reviewedAtClient,
+    timeZone: selectedTimeZone.timeZone,
+    timeZoneSource: selectedTimeZone.source,
+    reviewCount: 1,
+    practiceCount: 0,
+  });
 
   return {
     reviewedLocalDate,

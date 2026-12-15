@@ -1,5 +1,6 @@
 package com.flashcardsopensourceapp.data.local.repository.cloudsync.account
 
+import androidx.room.withTransaction
 import com.flashcardsopensourceapp.data.local.ai.store.AiChatHistoryStore
 import com.flashcardsopensourceapp.data.local.ai.store.AiChatPreferencesStore
 import com.flashcardsopensourceapp.data.local.ai.store.AiChatStagedAttachmentStore
@@ -7,9 +8,27 @@ import com.flashcardsopensourceapp.data.local.ai.store.GuestAiSessionStore
 import com.flashcardsopensourceapp.data.local.ai.store.OwnOpenAiKeyStore
 import com.flashcardsopensourceapp.data.local.bootstrap.ensureLocalWorkspaceShell
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
+import com.flashcardsopensourceapp.data.local.cloud.DeletedAccountDisconnection
+import com.flashcardsopensourceapp.data.local.cloud.GuestUpgradeCheckpoint
+import com.flashcardsopensourceapp.data.local.cloud.PendingGuestUpgradePreparation
+import com.flashcardsopensourceapp.data.local.cloud.PendingGuestUpgradeState
+import com.flashcardsopensourceapp.data.local.cloud.sync.reviewScopeMarker
+import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.isRemoteAccountDeletedError
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
+import com.flashcardsopensourceapp.data.local.database.entities.reviewModeOwnerKey
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.verifiedUpgradeGuestIdOrNull
+import com.flashcardsopensourceapp.data.local.model.ai.StoredGuestAiSession
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
+import com.flashcardsopensourceapp.data.local.model.cloud.AccountDeletionState
+import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudAccountDeletedException
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryReason
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeMode
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryState
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.requireMissingGuestSource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -36,6 +55,20 @@ class CloudIdentityResetCoordinator(
 
     suspend fun resetLocalStateForCloudIdentityChange() {
         resetLocalIdentity(cloudPreferencesStore::clearCredentials, carriesCompletedOnboarding = false)
+    }
+
+    internal suspend fun finishConfirmedAccountDeletion() = withContext(NonCancellable + Dispatchers.IO) {
+        cloudPreferencesStore.markAccountDeletionConfirmed()
+        resetLocalStateForCloudIdentityChange()
+    }
+
+    internal suspend fun resumeDeletedIdentityCleanupIfNeeded() {
+        if (cloudPreferencesStore.hasConfirmedAccountDeletion()) {
+            finishConfirmedAccountDeletion()
+            return
+        }
+        val deleted = cloudPreferencesStore.pendingDeletedAccountDisconnection() ?: return
+        disconnectDeletedCloudIdentityPreservingLocalState(deleted.apiBaseUrl, deleted.userId, deleted.installationId)
     }
 
     /** The credential authenticates an account other than the linked one: an owner change, so a completed onboarding carries. */
@@ -155,44 +188,171 @@ class CloudIdentityResetCoordinator(
         }
     }
 
-    /**
-     * The same local disconnect, for the one case where the server account is
-     * gone rather than the local state being inconsistent: a `410
-     * ACCOUNT_DELETED` answer, produced when the account is deleted from
-     * another device or the web while this install syncs.
-     *
-     * Local data is still preserved, but the person who owned the cleared
-     * credential is not coming back, so this **is** an identity boundary and
-     * has to run [onCloudIdentityReset] like every other one. Without it,
-     * anything an account-scoped listener still holds — queued analytics events
-     * above all — would survive into the next credential this install obtains,
-     * and the server derives identity from the credential that carries a
-     * request, not from what the payload claims.
-     *
-     * The stored guest session is retired for exactly the same reason, and it is
-     * the credential rather than the queue: an analytics guest can now be stored
-     * while `LINKED` and is read back independently of cloud state, so leaving it
-     * would authenticate the next person's pre-sign-in events with the departed
-     * person's guest token, and their sign-in would then link it. The
-     * `analytics.identity_links` write is first-link-wins with no repair path, so
-     * that misattribution would be permanent.
-     */
-    suspend fun disconnectDeletedCloudIdentityPreservingLocalState() {
-        withContext(Dispatchers.IO) {
+    internal suspend fun preserveUnverifiedGuestTransfer(guest: StoredGuestAiSession, pending: GuestUpgradeCheckpoint?) {
+        withContext(NonCancellable + Dispatchers.IO) {
+            val settings = cloudPreferencesStore.requirePersistedCloudSettings()
+            val configuration = cloudPreferencesStore.currentServerConfiguration()
+            check(settings.cloudState == CloudAccountState.GUEST && !guest.isAnalyticsOnly && guest.userId.isNotBlank() &&
+                (settings.activeWorkspaceId ?: settings.linkedWorkspaceId) == guest.workspaceId &&
+                pending == cloudPreferencesStore.loadGuestUpgradeCheckpoint() &&
+                guestForDisconnection(settings, guest.workspaceId, pending) == guest &&
+                cloudPreferencesStore.loadCredentials() == null && cloudPreferencesStore.loadCloudCredentialRecoveryState() == null
+            ) { "The original guest transfer changed during account recovery." }
+            val recovery = CloudCredentialRecoveryState(
+                reason = CloudCredentialRecoveryReason.GUEST_SESSION_MISSING,
+                previousCloudState = settings.cloudState,
+                installationId = settings.installationId,
+                linkedUserId = guest.userId,
+                linkedWorkspaceId = settings.linkedWorkspaceId,
+                activeWorkspaceId = settings.activeWorkspaceId,
+                linkedEmail = settings.linkedEmail,
+                configurationMode = configuration.mode,
+                apiBaseUrl = configuration.apiBaseUrl,
+                detectedAtMillis = System.currentTimeMillis()
+            )
+            cloudPreferencesStore.saveCloudCredentialRecoveryState(recovery)
+            resumeMissingGuestDisconnection(recovery)
+        }
+    }
+
+    private suspend fun guestForDisconnection(
+        settings: CloudSettings,
+        source: String,
+        checkpoint: GuestUpgradeCheckpoint?
+    ): StoredGuestAiSession? {
+        val configuration = cloudPreferencesStore.currentServerConfiguration()
+        return when (checkpoint) {
+            is PendingGuestUpgradeState -> {
+                val owner = if (checkpoint.mergeLink == null) settings.linkedUserId
+                    else cloudPreferencesStore.verifiedUpgradeGuestIdOrNull(source)
+                check(checkpoint.completion == null && checkpoint.guestUpgradeMode == CloudGuestUpgradeMode.MERGE_REQUIRED &&
+                    checkpoint.configuration == configuration && owner == checkpoint.guestSession.userId
+                ) { "A different sign-in is pending during guest recovery." }
+                checkpoint.guestSession
+            }
+            is PendingGuestUpgradePreparation -> {
+                check(checkpoint.readyToPrepare && checkpoint.account == null &&
+                    cloudPreferencesStore.verifiedUpgradeGuestIdOrNull(source) == checkpoint.guestSession.userId
+                ) { "A different guest preparation is pending during recovery." }
+                checkpoint.guestSession
+            }
+            null -> if (settings.linkedUserId == null && settings.linkedWorkspaceId == null) {
+                guestAiSessionStore.loadSession(source, configuration) ?: guestAiSessionStore.loadSession(null, configuration)
+            } else null
+        }
+    }
+
+    internal suspend fun resumeMissingGuestDisconnection(recovery: CloudCredentialRecoveryState) {
+        withContext(NonCancellable + Dispatchers.IO) {
             resetMutex.withLock {
-                database.workspaceDao().loadWorkspaces().forEach { workspace ->
-                    cloudPreferencesStore.cardMaintenanceAttemptStore.clear(workspaceId = workspace.workspaceId)
+                val settings = cloudPreferencesStore.requirePersistedCloudSettings()
+                if (settings.cloudState != CloudAccountState.GUEST) return@withLock
+                val source = requireNotNull(database.workspaceDao().loadWorkspaces().singleOrNull()).workspaceId
+                cloudPreferencesStore.requireMissingGuestSource(recovery, source)
+                check((settings.linkedUserId == null || settings.linkedUserId == recovery.linkedUserId) &&
+                    settings.linkedWorkspaceId == recovery.linkedWorkspaceId &&
+                    settings.activeWorkspaceId == recovery.activeWorkspaceId && cloudPreferencesStore.loadCredentials() == null
+                ) { "The original guest session changed during local recovery." }
+                // The recovery marker can outlive either credential store if disconnection was interrupted.
+                val guest = guestForDisconnection(settings, source, cloudPreferencesStore.loadGuestUpgradeCheckpoint())
+                if (guest != null) {
+                    check(!guest.isAnalyticsOnly && guest.workspaceId == source && guest.userId == recovery.linkedUserId) {
+                        "The stored guest changed during local recovery."
+                    }
+                    guestAiSessionStore.clearMatchingSession(guest)
+                }
+                check(guestAiSessionStore.loadAnySession(cloudPreferencesStore.currentServerConfiguration()) == null) {
+                    "The stored guest changed during local recovery."
                 }
                 disconnectCloudIdentityPreservingLocalStateLocked()
-                cloudPreferencesStore.clearAccountPreferences()
-                guestAiSessionStore.clearAllSessions()
-                ownOpenAiKeyStore.clear()
-                onCloudIdentityReset()
             }
         }
     }
 
-    private suspend fun disconnectCloudIdentityPreservingLocalStateLocked() {
+    private suspend fun localOwner(settings: CloudSettings): String? = when (settings.cloudState) {
+        CloudAccountState.LINKED -> settings.linkedUserId
+        CloudAccountState.GUEST -> settings.linkedUserId ?: settings.activeWorkspaceId?.let {
+            cloudPreferencesStore.verifiedUpgradeGuestIdOrNull(it)
+        }
+        else -> null
+    }
+
+    internal suspend fun <Result> withAccountDeletionHandling(
+        apiBaseUrl: String,
+        userId: String,
+        request: suspend () -> Result
+    ): Result {
+        val settings = cloudPreferencesStore.currentCloudSettings()
+        try {
+            return request()
+        } catch (error: CloudRemoteException) {
+            if (isRemoteAccountDeletedError(error) && withContext(NonCancellable) { localOwner(settings) } == userId) {
+                disconnectDeletedCloudIdentityPreservingLocalState(apiBaseUrl, userId, settings.installationId)
+                throw BoundCloudAccountDeletedException(error)
+            }
+            throw error
+        }
+    }
+
+    // Retire the verified credential, private learning data and analytics identity together.
+    // The local workspace, shared cards and installation survive a remote deletion.
+    internal suspend fun disconnectDeletedCloudIdentityPreservingLocalState(
+        apiBaseUrl: String,
+        userId: String,
+        installationId: String
+    ) {
+        withContext(NonCancellable + Dispatchers.IO) {
+            val original = cloudPreferencesStore.requirePersistedCloudSettings()
+            if (original.cloudState == CloudAccountState.LINKED &&
+                cloudPreferencesStore.currentAccountDeletionState() != AccountDeletionState.Hidden
+            ) {
+                check(original.installationId == installationId && original.linkedUserId == userId &&
+                    cloudPreferencesStore.currentServerConfiguration().apiBaseUrl == apiBaseUrl
+                ) { "Account, installation or server changed during deletion." }
+                finishConfirmedAccountDeletion()
+                return@withContext
+            }
+            resetMutex.withLock {
+                cloudPreferencesStore.withDeletedIdentityWritesBlocked {
+                    val pending = cloudPreferencesStore.pendingDeletedAccountDisconnection()
+                    val confirmed = DeletedAccountDisconnection(
+                        apiBaseUrl, installationId, userId, original.activeWorkspaceId ?: original.linkedWorkspaceId
+                    )
+                    check(original.installationId == installationId &&
+                        cloudPreferencesStore.currentServerConfiguration().apiBaseUrl == apiBaseUrl &&
+                        (if (pending == null) localOwner(original) == userId else pending == confirmed &&
+                            (localOwner(original) ?: userId) == userId)
+                    ) { "The deleted account no longer owns this local workspace." }
+                    if (pending == null) cloudPreferencesStore.markDeletedAccountDisconnection(confirmed)
+                    val workspaces = database.withTransaction {
+                        val settings = cloudPreferencesStore.requirePersistedCloudSettings()
+                        check(settings == original && cloudPreferencesStore.pendingDeletedAccountDisconnection() == confirmed &&
+                            cloudPreferencesStore.currentServerConfiguration().apiBaseUrl == apiBaseUrl
+                        ) { "Account, installation or server changed before processing account deletion." }
+                        val owner = reviewModeOwnerKey(settings.copy(linkedUserId = userId), apiBaseUrl)
+                        val workspaces = database.workspaceDao().loadWorkspaces()
+                        for (workspace in workspaces) {
+                            database.outboxDao().deletePersonalOutbox(workspace.workspaceId, reviewScopeMarker(owner))
+                            database.syncStateDao().deleteReviewModeScope(owner, workspace.workspaceId)
+                        }
+                        workspaces
+                    }
+                    for (workspace in workspaces) {
+                        cloudPreferencesStore.cardMaintenanceAttemptStore.clear(workspace.workspaceId)
+                    }
+                    guestAiSessionStore.clearAllSessions()
+                    disconnectCloudIdentityPreservingLocalStateLocked(clearDeletionState = false)
+                    cloudPreferencesStore.clearCloudCredentialRecoveryState()
+                    cloudPreferencesStore.clearAccountPreferences()
+                    ownOpenAiKeyStore.clear()
+                    onCloudIdentityReset()
+                    cloudPreferencesStore.clearAccountDeletionState()
+                }
+            }
+        }
+    }
+
+    private suspend fun disconnectCloudIdentityPreservingLocalStateLocked(clearDeletionState: Boolean = true) {
         cloudPreferencesStore.clearCredentials()
         cloudPreferencesStore.clearAccountPreferencesForCredentialLoss()
         database.syncStateDao().clearBlockedSyncState()
@@ -207,6 +367,6 @@ class CloudIdentityResetCoordinator(
             linkedEmail = null,
             activeWorkspaceId = activeWorkspaceId
         )
-        cloudPreferencesStore.clearAccountDeletionState()
+        if (clearDeletionState) cloudPreferencesStore.clearAccountDeletionState()
     }
 }

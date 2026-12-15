@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
-import { nextReviewCard } from "../../agent/reviews";
-import { getCard, summarizeDeckState, updateCard, type Card } from "../../cards";
+import { nextReviewCard, resolveAgentConnectionReviewReplica, submitAgentReview } from "../../agent/reviews";
+import { deleteCard, getCard, summarizeDeckState, updateCard, type Card } from "../../cards";
 import { transactionWithWorkspaceScope } from "../../database";
 import { createDeck } from "../../decks";
 import { loadUserProgressReviewSchedule } from "../../progress/reports";
@@ -35,6 +35,7 @@ import {
 } from "../contracts/input";
 import type { LegacySyncCardPayload, SyncBootstrapEntry } from "../contracts/types";
 import { buildSystemWorkspaceReplicaId, ensureWorkspaceReplicaInExecutor } from "../identity/replica";
+import { upsertReviewDeferralInExecutor, type ReviewDeferralUpsert } from "../reviewDeferrals";
 import { processSyncBootstrap } from "./bootstrap";
 import { lockWorkspaceSyncMetadataForHotChangesInExecutor } from "./changes";
 import { processSyncPull } from "./hotPull";
@@ -125,7 +126,8 @@ test("suspension survives winning legacy writes and old-device reviews", async (
   assert.equal((await nextReviewCard(context, allCards)).card?.cardId, cardId);
   const baseline = await owner.query<{ matches: boolean }>(
     `SELECT org.workspace_starter_baseline($1)->>'cards' =
-         encode(sha256(convert_to(jsonb_build_array(to_jsonb(card) - ARRAY['status', 'status_lww'])::text, 'UTF8')), 'hex') AS matches
+         encode(sha256(convert_to(jsonb_build_array(to_jsonb(card) -
+           ARRAY['status', 'status_lww', 'review_deferral_invalidated_revision'])::text, 'UTF8')), 'hex') AS matches
        FROM content.cards AS card WHERE card.card_id = $2`,
     [workspaceId, cardId],
   );
@@ -242,6 +244,7 @@ test("status-only sync preserves a peer's card snapshot and acknowledges ignored
   const suspendedCard = cardFromEntries(afterSuspend.changes, cardId);
   assert.deepEqual(suspendedCard, {
     ...canonical,
+    metadata: { ...canonical.metadata, maintenanceRevision: 1 },
     status: "suspended",
     clientUpdatedAt: new Date(Date.parse(suspend.clientUpdatedAt) + 1).toISOString(),
     updatedAt: suspendedCard.updatedAt,
@@ -533,6 +536,222 @@ function assertSchedule(card: Card, expected: Card): void {
   }
 }
 
+function laterTap(card: Card): ReviewDeferralUpsert {
+  return {
+    entityId: card.cardId, operationId: randomUUID(), clientUpdatedAt: "2099-01-01T10:00:00.000Z",
+    payload: {
+      cardId: card.cardId, deferredUntil: "2099-01-01T12:00:00.000Z",
+      fsrsLastReviewedAt: card.fsrsLastReviewedAt, maintenanceRevision: card.metadata.maintenanceRevision ?? 0,
+    },
+  };
+}
+
+function defer(userId: string, workspaceId: string, replicaId: string, tap: ReviewDeferralUpsert) {
+  return transactionWithWorkspaceScope({ userId, workspaceId }, async (executor) => {
+    const lock = await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, workspaceId);
+    return upsertReviewDeferralInExecutor(executor, lock, replicaId, tap);
+  });
+}
+
+test("a fast offline clock cannot restore a hold after grading and resetting a new card", async (t) => {
+  assert.ok(process.env.TEST_DATABASE_ADMIN_URL, "Run with npm run test:postgres-integration");
+  const owner = new pg.Pool({ connectionString: process.env.TEST_DATABASE_ADMIN_URL });
+  const userId = "local";
+  const { workspaceId } = await createWorkspaceForUser(userId, "Delayed Later");
+  t.after(async () => {
+    try { await owner.query("DELETE FROM org.workspaces WHERE workspace_id = $1", [workspaceId]); }
+    finally { await owner.end(); }
+  });
+  const first = { installationId: randomUUID(), platform: "web", isAutomation: true };
+  const other = { ...first, installationId: randomUUID() };
+  const push = (device: typeof first, operations: ReadonlyArray<object>) =>
+    processSyncPush(workspaceId, userId, parseSyncPushInput({ ...device, operations }));
+  const pull = (afterHotChangeId: number) => processSyncPull(workspaceId, userId, parseSyncPullInput({
+    ...first, afterHotChangeId, limit: 20, includeReviewDeferrals: true,
+  }));
+  const context = { workspaceId, userId, connectionId: randomUUID() };
+  const queue = () => nextReviewCard(context, { kind: "allCards" });
+  const initial = makeNewCard("2025-01-01T00:00:00.000Z", ["Topic"]);
+  const { cardId } = initial;
+  const maintain = async (input: CardMaintenanceInput) => {
+    const preview = await previewCardMaintenanceForUser(userId, workspaceId, input);
+    assert.equal(preview.affectedCardsCount, 1);
+    assert.deepEqual(await executeCardMaintenanceForUser(userId, workspaceId, {
+      ...input, confirmationText: preview.confirmationText,
+      previewFingerprint: parseCardMaintenancePreviewFingerprint(preview.previewFingerprint),
+    }), { affectedCardsCount: 1 });
+  };
+  await push(first, [cardOperation(initial, initial.createdAt)]);
+  const original = cardFromEntries((await pull(0)).changes, cardId);
+  const later = (tap: ReviewDeferralUpsert) => defer(userId, workspaceId, original.lastModifiedByReplicaId, tap);
+  const offline = laterTap(original);
+  const gradeAt = "2025-01-02T00:00:00.000Z";
+  const grade = reviewOperation(cardId, gradeAt, 0);
+  const graded = withSchedule(original, gradeAt, 0);
+  await push(other, [grade, cardOperation(graded, gradeAt)]);
+  assert.equal((await later(offline)).status, "rejected");
+  assert.equal((await queue()).card?.cardId, cardId);
+  await maintain({ kind: "resetCard", target: cardId });
+  const reset = await pull(0);
+  const fresh = cardFromEntries(reset.changes, cardId);
+  assert.equal(fresh.metadata.maintenanceRevision, 1);
+  assertSchedule(fresh, initial);
+  assert.equal((await later(offline)).status, "rejected");
+  assert.deepEqual((await owner.query(
+    `SELECT maintenance_reset_at < $2 AND maintenance_reset_at < clock_timestamp() AS both_later,
+       review_deferral_invalidated_revision = 1 AS fenced,
+       NOT EXISTS (SELECT 1 FROM content.review_deferrals WHERE card_id = $1) AS no_hold
+     FROM content.cards WHERE card_id = $1`, [cardId, offline.clientUpdatedAt],
+  )).rows, [{ both_later: true, fenced: true, no_hold: true }]);
+  assert.deepEqual((await pull(reset.nextHotChangeId)).changes, []);
+  assert.equal((await summarizeDeckState(userId, workspaceId)).dueCards, 1);
+  assert.equal((await queue()).card?.cardId, cardId);
+
+  const current = laterTap(fresh);
+  const held = await later(current);
+  assert.equal(held.status, "applied");
+  assert.deepEqual(await later(current), { ...held, status: "ignored" });
+  await maintain({ kind: "removeTag", target: "Topic" });
+  await updateCard(userId, workspaceId, cardId, { frontText: "Spelling fix", tags: ["TOPIC"] }, {
+    clientUpdatedAt: new Date().toISOString(), lastModifiedByReplicaId: original.lastModifiedByReplicaId,
+    lastOperationId: randomUUID(),
+  });
+  await maintain({ kind: "removeTag", target: "topic" });
+  assert.deepEqual(await queue(), { workspaceId, card: null, nextDueAt: current.payload.deferredUntil });
+  assert.equal((await summarizeDeckState(userId, workspaceId)).dueCards, 0);
+  assert.equal((await later(offline)).status, "rejected");
+  const renewed = await later({ ...current, operationId: randomUUID(), clientUpdatedAt: "2099-01-01T10:01:00Z" });
+  assert.equal(renewed.status, "applied");
+  const before = cardFromEntries((await pull(0)).changes, cardId);
+  assert.equal(before.metadata.maintenanceRevision, 3);
+  assert.notEqual(before.lastModifiedByReplicaId, original.lastModifiedByReplicaId);
+  const event = reviewOperation(cardId, new Date(Date.now() + 1_000).toISOString(), 0);
+  const result = await push(first, [event, event]);
+  assert.deepEqual(result.operations.map((op) => op.status), ["applied", "duplicate"]);
+  const page = await pull(renewed.resultingHotChangeId);
+  const after = cardFromEntries(page.changes, cardId);
+  assert.equal(after.lastModifiedByReplicaId, before.lastModifiedByReplicaId);
+  assert.equal(after.lastOperationId, before.lastOperationId);
+  const clears = page.changes.filter((change) => change.entityType === "review_deferral");
+  assert.equal(clears.length, 1);
+  assert.equal(clears[0].entityId, held.deferralId);
+  assert.equal(clears[0].payload.lastModifiedByReplicaId, original.lastModifiedByReplicaId);
+  assert.equal(clears[0].payload.lastOperationId, event.operationId);
+  assert.equal(clears[0].payload.deferredUntil, null);
+  assert.ok(clears[0].payload.deletedAt);
+  assert.equal((await queue()).nextDueAt, after.dueAt);
+  assert.equal((await later(current)).status, "rejected");
+  const next = await later(laterTap(after));
+  assert.equal(next.status, "applied");
+  const imported = reviewOperation(cardId, gradeAt, 1);
+  await processSyncReviewHistoryImport(workspaceId, userId, parseSyncReviewHistoryImportInput({
+    ...first, reviewEvents: [{ ...imported.payload, workspaceId, reviewedAtServer: gradeAt }],
+  }));
+  assert.equal((await push(first, [{ ...event, operationId: randomUUID() }])).operations[0].status, "ignored");
+  assert.deepEqual((await pull(next.resultingHotChangeId)).changes, []);
+  assert.equal((await queue()).nextDueAt, current.payload.deferredUntil);
+});
+
+test("shared grades, suspensions and deletions invalidate each owner's private hold exactly once", async (t) => {
+  assert.ok(process.env.TEST_DATABASE_ADMIN_URL, "Run with npm run test:postgres-integration");
+  const owner = new pg.Pool({ connectionString: process.env.TEST_DATABASE_ADMIN_URL });
+  const userId = "local";
+  const memberId = randomUUID();
+  const { workspaceId } = await createWorkspaceForUser(userId, "Shared Later");
+  t.after(async () => {
+    try {
+      await owner.query("DELETE FROM org.workspaces WHERE workspace_id = $1", [workspaceId]);
+      await owner.query("DELETE FROM org.user_settings WHERE user_id = $1", [memberId]);
+    } finally { await owner.end(); }
+  });
+  await owner.query("INSERT INTO org.user_settings (user_id) VALUES ($1)", [memberId]);
+  await owner.query(
+    "INSERT INTO org.workspace_memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')", [workspaceId, memberId],
+  );
+  const author = { userId, workspaceId, connectionId: randomUUID() };
+  const member = { ...author, userId: memberId, connectionId: randomUUID() };
+  const authorReplica = await resolveAgentConnectionReviewReplica(author);
+  const memberReplica = await resolveAgentConnectionReviewReplica(member);
+  const device = { installationId: randomUUID(), platform: "ios", isAutomation: true };
+  const push = (operations: ReadonlyArray<object>) =>
+    processSyncPush(workspaceId, memberId, parseSyncPushInput({ ...device, operations }));
+  const pull = (reader: string, afterHotChangeId: number) => processSyncPull(workspaceId, reader,
+    parseSyncPullInput({ ...device, installationId: randomUUID(), afterHotChangeId, limit: 20, includeReviewDeferrals: true }));
+  const at = (minute: number) => new Date(Date.UTC(2025, 0, 1, 0, minute)).toISOString();
+  const original = makeNewCard(at(0), []);
+  const { cardId } = original;
+  const queue = () => nextReviewCard(author, { kind: "allCards" });
+  const canonical = async () => cardFromEntries((await pull(userId, 0)).changes, cardId);
+  const hold = async (card: Card) => {
+    const tap = laterTap(card);
+    const own = await defer(userId, workspaceId, authorReplica, tap);
+    const peer = await defer(memberId, workspaceId, memberReplica, { ...tap, operationId: randomUUID() });
+    assert.equal(own.status, "applied");
+    assert.equal(peer.status, "applied");
+    assert.notEqual(own.deferralId, peer.deferralId);
+    assert.equal((await queue()).card, null);
+    return { tap, own, peer };
+  };
+  const assertCleared = async ({ tap, own, peer }: Awaited<ReturnType<typeof hold>>) => {
+    assert.equal((await defer(userId, workspaceId, authorReplica, tap)).status, "rejected");
+    for (const [reader, held] of [[userId, own], [memberId, peer]] as const) {
+      const { changes } = await pull(reader, peer.resultingHotChangeId);
+      const clears = changes.filter((change) => change.entityType === "review_deferral");
+      assert.equal(clears.length, 1);
+      assert.equal(clears[0].entityId, held.deferralId);
+      assert.equal(clears[0].payload.deferredUntil, null);
+      assert.ok(clears[0].payload.deletedAt);
+      assert.ok(clears[0].payload.clientUpdatedAt > tap.clientUpdatedAt);
+    }
+  };
+  await push([cardOperation(original, at(0))]);
+  const first = await hold(original);
+  const suspended = { ...cardOperation({ ...original, status: "suspended" }, at(1)), statusOnly: true };
+  const resume = { ...cardOperation(original, at(2)), statusOnly: true };
+  await push([suspended, suspended]);
+  assert.equal((await defer(userId, workspaceId, authorReplica, laterTap(await canonical()))).status, "rejected");
+  assert.equal((await queue()).card, null);
+  await push([resume]);
+  await assertCleared(first);
+  assert.equal((await canonical()).metadata.maintenanceRevision, 1);
+  assert.equal((await queue()).card?.cardId, cardId);
+  assert.equal((await summarizeDeckState(userId, workspaceId)).dueCards, 1);
+
+  const active = await canonical();
+  const second = await hold(active);
+  const reviewed = withSchedule(active, at(3), 0);
+  const snapshot = cardOperation(reviewed, at(3));
+  const event = reviewOperation(cardId, at(3), 0);
+  await push([snapshot, event, snapshot, event]);
+  await assertCleared(second);
+  assert.equal((await queue()).card?.cardId, cardId);
+  const third = await hold(await canonical());
+  const metadata = (minute: number) => ({
+    clientUpdatedAt: at(minute), lastModifiedByReplicaId: memberReplica, lastOperationId: randomUUID(),
+  });
+  await updateCard(memberId, workspaceId, cardId, { status: "suspended", frontText: "Mixed edit" }, metadata(4));
+  await updateCard(memberId, workspaceId, cardId, { status: "active" }, metadata(5));
+  await assertCleared(third);
+  assert.equal((await queue()).card?.cardId, cardId);
+  const beforeDelete = await canonical();
+  const fourth = await hold(beforeDelete);
+  await deleteCard(memberId, workspaceId, cardId, metadata(6));
+  assert.equal((await queue()).card, null);
+  await push([cardOperation(beforeDelete, at(7))]);
+  await assertCleared(fourth);
+  assert.equal((await queue()).card?.cardId, cardId);
+  const fifth = await hold(await canonical());
+  const request = { cardId, reviewId: randomUUID(), rating: "Again", reviewedTimeZone: "UTC" } as const;
+  const answer = await submitAgentReview(member, request, resolveAgentConnectionReviewReplica, null);
+  await assertCleared(fifth);
+  assert.equal((await queue()).nextDueAt, answer.dueAt);
+  const latest = await hold(await canonical());
+  await assert.rejects(submitAgentReview(member, request, resolveAgentConnectionReviewReplica, null),
+    { code: "REVIEW_EVENT_CONFLICT" });
+  assert.deepEqual((await pull(userId, latest.peer.resultingHotChangeId)).changes, []);
+  assert.equal((await queue()).nextDueAt, latest.tap.payload.deferredUntil);
+});
+
 test("two replicas preserve maintenance through snapshot sync and append-only review history", async () => {
   assert.ok(process.env.TEST_DATABASE_ADMIN_URL, "Run with npm run test:postgres-integration");
   const owner = new pg.Pool({ connectionString: process.env.TEST_DATABASE_ADMIN_URL });
@@ -722,6 +941,7 @@ test("two replicas preserve maintenance through snapshot sync and append-only re
     const { card: suspended } = await pull(replicaB);
     assert.deepEqual(suspended, {
       ...resetCorrection,
+      metadata: { ...resetCorrection.metadata, maintenanceRevision: 4 },
       status: "suspended",
       clientUpdatedAt: new Date(Date.parse(resetCorrection.clientUpdatedAt) + 1).toISOString(),
       updatedAt: suspended.updatedAt,
@@ -735,7 +955,7 @@ test("two replicas preserve maintenance through snapshot sync and append-only re
   }
 });
 
-test("nonzero scoped resets fence late first reviews without publishing changes for New cards", async (t) => {
+test("nonzero scoped resets fence late first reviews and offline taps without changing new card authorship", async (t) => {
   assert.ok(process.env.TEST_DATABASE_ADMIN_URL, "Run with npm run test:postgres-integration");
   const owner = new pg.Pool({ connectionString: process.env.TEST_DATABASE_ADMIN_URL });
   const userId = "local";
@@ -750,6 +970,7 @@ test("nonzero scoped resets fence late first reviews without publishing changes 
           const createdAt = new Date(Date.now() - 60_000).toISOString();
           const reviewedAt = new Date(Date.now() - 30_000).toISOString();
           const newCard = makeNewCard(createdAt, [" İSTANBUL "]);
+          const heldCard = makeNewCard(createdAt, newCard.tags);
           const reviewedCard = makeNewCard(createdAt, [scope === "filtered deck" ? "Alternate" : "İstanbul"]);
           const otherCard = makeNewCard(createdAt, ["istanbul"]);
           const tombstone = { ...makeNewCard(createdAt, ["İstanbul"]), deletedAt: createdAt };
@@ -796,7 +1017,7 @@ test("nonzero scoped resets fence late first reviews without publishing changes 
             }
           };
 
-          await push(replicaA, [newCard, reviewedCard, otherCard, tombstone].map((card) => cardOperation(card, createdAt)));
+          await push(replicaA, [newCard, heldCard, reviewedCard, otherCard, tombstone].map((card) => cardOperation(card, createdAt)));
           await reset(0);
           assert.deepEqual(await loadBoundaries(), []);
 
@@ -805,18 +1026,42 @@ test("nonzero scoped resets fence late first reviews without publishing changes 
             cardOperation(withSchedule(reviewedCard, reviewedAt, 3), reviewedAt),
           ]);
           const before = await pull(0);
-          await reset(1);
+          const held = cardFromEntries(before.changes, heldCard.cardId);
+          const spelling = cardOperation({ ...held, frontText: "Corrected offline" }, reviewedAt);
+          assert.equal((await defer(userId, workspaceId, held.lastModifiedByReplicaId, laterTap(held))).status, "applied");
+          await reset(2);
           const resetChanges = await pull(before.nextHotChangeId);
-          assert.deepEqual(resetChanges.changes.map((change) => change.entityId), [reviewedCard.cardId]);
           const boundaries = await loadBoundaries();
-          const expectedIds = [newCard.cardId, reviewedCard.cardId];
+          const expectedIds = [newCard.cardId, held.cardId, reviewedCard.cardId];
           if (scope === "unfiltered deck" || scope === "legacy workspace") {
             expectedIds.push(otherCard.cardId);
           }
           assert.deepEqual(boundaries.map((row) => row.card_id).sort(), expectedIds.sort());
+          assert.deepEqual(resetChanges.changes.map((change) => change.entityId).sort(), expectedIds);
+          const untouched = cardFromEntries(before.changes, newCard.cardId);
+          const fenced = cardFromEntries(resetChanges.changes, newCard.cardId);
+          assert.equal(fenced.lastModifiedByReplicaId, untouched.lastModifiedByReplicaId);
+          assert.equal(fenced.lastOperationId, untouched.lastOperationId);
+          assert.equal(fenced.metadata.maintenanceRevision, 1);
+          assert.ok(fenced.clientUpdatedAt > untouched.clientUpdatedAt);
+          assertSchedule(fenced, untouched);
+          assert.equal((await defer(userId, workspaceId, untouched.lastModifiedByReplicaId, laterTap(untouched))).status, "rejected");
           const resetAt = boundaries.find((row) => row.card_id === newCard.cardId)?.maintenance_reset_at;
           assert.ok(resetAt);
           assert.ok(boundaries.every((row) => row.maintenance_reset_at.getTime() === resetAt.getTime()));
+
+          const released = cardFromEntries(resetChanges.changes, held.cardId);
+          assert.equal(released.lastModifiedByReplicaId, held.lastModifiedByReplicaId);
+          assert.equal(released.lastOperationId, held.lastOperationId);
+          assert.ok(released.clientUpdatedAt > held.clientUpdatedAt);
+          assert.ok(Date.parse(spelling.clientUpdatedAt) < resetAt.getTime());
+          assert.equal((await push(replicaB, [spelling])).operations[0].status, "applied");
+          const edited = cardFromEntries((await pull(resetChanges.nextHotChangeId)).changes, held.cardId);
+          assert.equal(edited.frontText, spelling.payload.frontText);
+          assert.equal(edited.lastOperationId, spelling.operationId);
+          assert.equal(edited.metadata.maintenanceRevision, 1);
+          assert.ok(edited.clientUpdatedAt > released.clientUpdatedAt);
+          assertSchedule(edited, held);
 
           const staleReview = reviewOperation(newCard.cardId, reviewedAt, 3);
           const staleSnapshot = cardOperation({
@@ -828,7 +1073,7 @@ test("nonzero scoped resets fence late first reviews without publishing changes 
           const afterStale = await pull(resetChanges.nextHotChangeId);
           const corrected = cardFromEntries(afterStale.changes, newCard.cardId);
           assert.equal(corrected.frontText, staleSnapshot.payload.frontText);
-          assert.equal(corrected.metadata.maintenanceRevision, undefined);
+          assert.equal(corrected.metadata.maintenanceRevision, 1);
           assert.ok(corrected.clientUpdatedAt > staleSnapshot.clientUpdatedAt);
           assertSchedule(corrected, newCard);
 
@@ -839,7 +1084,7 @@ test("nonzero scoped resets fence late first reviews without publishing changes 
           const afterLater = await pull(afterStale.nextHotChangeId);
           const laterCard = cardFromEntries(afterLater.changes, newCard.cardId);
           assertSchedule(laterCard, withSchedule(newCard, laterTime, 2));
-          assert.equal(laterCard.metadata.maintenanceRevision, undefined);
+          assert.equal(laterCard.metadata.maintenanceRevision, 1);
 
           const { reviewEvents } = await processSyncReviewHistoryPull(workspaceId, userId, parseSyncReviewHistoryPullInput({
             ...replicaB, afterReviewSequenceId: 0, limit: 30,

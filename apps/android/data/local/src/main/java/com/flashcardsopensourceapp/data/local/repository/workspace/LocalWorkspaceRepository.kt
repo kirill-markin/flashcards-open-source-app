@@ -32,7 +32,6 @@ import com.flashcardsopensourceapp.data.local.model.workspace.WorkspaceOverviewS
 import com.flashcardsopensourceapp.data.local.model.scheduling.WorkspaceSchedulerSettings
 import com.flashcardsopensourceapp.data.local.model.workspace.WorkspaceSummary
 import com.flashcardsopensourceapp.data.local.model.workspace.WorkspaceTagsSummary
-import com.flashcardsopensourceapp.data.local.model.cards.isCardDue
 import com.flashcardsopensourceapp.data.local.model.cards.isNewCard
 import com.flashcardsopensourceapp.data.local.model.cards.isReviewedCard
 import com.flashcardsopensourceapp.data.local.model.scheduling.makeDefaultWorkspaceSchedulerSettings
@@ -43,10 +42,13 @@ import com.flashcardsopensourceapp.data.local.repository.cards.toCardSummary
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.observeCurrentWorkspace
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.requireCurrentWorkspace
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.runLocalOutboxMutationTransaction
+import com.flashcardsopensourceapp.data.local.repository.review.observeLocalReviewScope
+import com.flashcardsopensourceapp.data.local.repository.review.observeWorkspaceDueCount
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -132,23 +134,24 @@ class LocalWorkspaceRepository(
     }
 
     override fun observeWorkspaceOverview(): Flow<WorkspaceOverviewSummary?> {
-        return combine(
+        val dueCounts = observeLocalReviewScope(database, preferencesStore).flatMapLatest { scope ->
+            if (scope == null) flowOf(null) else observeWorkspaceDueCount(database, scope)
+        }.distinctUntilChanged()
+        val content = combine(
             observeCurrentWorkspace(
                 database = database,
                 preferencesStore = preferencesStore
             ),
             database.deckDao().observeDecks(),
-            database.cardDao().observeCardsWithRelations()
-        ) { workspace, decks, cards ->
+            database.cardDao().observeCardsWithRelations().map { rows -> rows.map(::toCardSummary) }
+        ) { workspace, decks, cardSummaries ->
             if (workspace == null) {
                 return@combine null
             }
 
-            val cardSummaries: List<CardSummary> = cards.map(::toCardSummary)
             val currentWorkspaceCards: List<CardSummary> = cardSummaries.filter { card ->
                 card.workspaceId == workspace.workspaceId && card.deletedAtMillis == null
             }
-            val nowMillis: Long = System.currentTimeMillis()
             val tagsCount: Int = currentWorkspaceCards.flatMapTo(destination = hashSetOf<String>()) { card ->
                 card.tags
             }.size
@@ -161,9 +164,7 @@ class LocalWorkspaceRepository(
                     deck.workspaceId == workspace.workspaceId && deck.deletedAtMillis == null
                 },
                 tagsCount = tagsCount,
-                dueCount = currentWorkspaceCards.count { card ->
-                    isCardDue(card = card, nowMillis = nowMillis)
-                },
+                dueCount = 0,
                 newCount = currentWorkspaceCards.count { card ->
                     isNewCard(card)
                 },
@@ -171,6 +172,9 @@ class LocalWorkspaceRepository(
                     isReviewedCard(card)
                 }
             )
+        }
+        return combine(content, dueCounts) { overview, due ->
+            overview?.copy(dueCount = due?.takeIf { it.workspaceId == overview.workspaceId }?.dueCount ?: 0)
         }.flowOn(Dispatchers.Default)
     }
 

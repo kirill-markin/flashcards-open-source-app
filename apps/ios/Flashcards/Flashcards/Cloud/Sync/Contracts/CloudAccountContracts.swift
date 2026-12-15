@@ -12,6 +12,7 @@ struct MeResponse: Decodable {
 
     struct Preferences: Decodable {
         let reviewReactionAnimationsEnabled: Bool
+        let reviewTiming: ReviewTimingPreferences
         let productAnalyticsEnabled: Bool?
         let firstReviewOnboardingCompleted: Bool
         let firstCardAdditionOnboarding: FirstCardAdditionOnboardingPreferences
@@ -26,6 +27,7 @@ struct MeResponse: Decodable {
 
         init(from decoder: Decoder) throws {
             let fields = try decoder.container(keyedBy: CodingKeys.self)
+            self.reviewTiming = try ReviewTimingPreferences(from: decoder)
             self.reviewReactionAnimationsEnabled = try fields.decode(Bool.self, forKey: .reviewReactionAnimationsEnabled)
             self.productAnalyticsEnabled = try fields.decodeIfPresent(Bool.self, forKey: .productAnalyticsEnabled)
             self.firstReviewOnboardingCompleted = try fields.decode(Bool.self, forKey: .firstReviewOnboardingCompleted)
@@ -98,7 +100,12 @@ struct UpdateAccountPreferencesResponse: Decodable {
     let preferences: AccountPreferences
 }
 
-struct CloudAccountIdentity: Hashable, Sendable {
+struct CloudAccountIdentity: Decodable, Hashable, Sendable {
+    private enum CodingKeys: String, CodingKey {
+        case originalUserId = "userId"
+        case canonicalAccountId, linkedAccountIds
+    }
+
     let originalUserId: String
     let canonicalAccountId: String?
     let linkedAccountIds: [String]?

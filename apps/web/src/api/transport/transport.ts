@@ -256,17 +256,17 @@ async function performFetch(
   credentials: RequestCredentials,
   attemptCount: number,
   checkRequestAbort: CheckRequestAbort,
+  onDispatch?: (attempt: number) => void,
 ): Promise<Response> {
   const config = getAppConfig();
   const headers = createHeaders(init);
   const attempt = startApiFetchAttempt(config.apiBaseUrl, headers, credentials);
-
+  const url = `${config.apiBaseUrl}${pathname}`;
+  const request = { ...init, credentials, headers };
+  checkRequestAbort(init.signal ?? null);
+  onDispatch?.(attemptCount);
   try {
-    return await fetch(`${config.apiBaseUrl}${pathname}`, {
-      ...init,
-      credentials,
-      headers,
-    });
+    return await fetch(url, request);
   } catch (error) {
     checkRequestAbort(init.signal ?? null);
     throw createFetchApiNetworkError(pathname, init, error, attemptCount, captureApiFetchFailure(attempt));
@@ -366,7 +366,7 @@ async function requestResponse(
   init: RequestInit,
   options: RequestOptions,
   attemptCount: number,
-  sessionRefusalHooks?: SessionRefusalHooks,
+  sessionRefusalHooks?: SessionRefusalHooks & Readonly<{ onDispatch: (attempt: number) => void }>,
 ): Promise<Response> {
   const requestSignal = init.signal ?? null;
   return sessionRecovery.requestResponse(
@@ -375,7 +375,9 @@ async function requestResponse(
     requestSignal,
     options,
     attemptCount,
-    (): Promise<Response> => performFetch(pathname, init, "include", attemptCount, sessionRecovery.throwIfRequestAborted),
+    (): Promise<Response> => performFetch(
+      pathname, init, "include", attemptCount, sessionRecovery.throwIfRequestAborted, sessionRefusalHooks?.onDispatch,
+    ),
     sessionRefusalHooks,
   );
 }
@@ -385,11 +387,16 @@ export async function requestJson(
   init: RequestInit,
   options: RequestOptions,
   expectedAccountId?: string | null,
-  sessionRefusal?: Readonly<{ recordRefusal: () => Promise<void>; prepareRetryBody: () => Promise<BodyInit> }>,
+  sessionRefusal?: Readonly<{
+    recordRefusal: () => Promise<void>;
+    prepareRetryBody: () => Promise<BodyInit>;
+    onDispatch: (attempt: number) => void;
+  }>,
 ): Promise<ParsedResponsePayload> {
   const pathname = withExpectedIdentity(path, expectedAccountId ?? null, options.expectedAuth);
   const { requestInit, dispose: disposeRequestSignal } = sessionRecovery.attachRecoverySignal({ ...init });
-  const sessionRefusalHooks: SessionRefusalHooks | undefined = sessionRefusal === undefined ? undefined : {
+  const sessionRefusalHooks = sessionRefusal === undefined ? undefined : {
+    onDispatch: sessionRefusal.onDispatch,
     recordRefusal: sessionRefusal.recordRefusal,
     prepareRetry: async () => { requestInit.body = await sessionRefusal.prepareRetryBody(); },
   };

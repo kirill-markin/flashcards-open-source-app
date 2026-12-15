@@ -1,5 +1,16 @@
 <resources>
-    <string name="review_title">Ulang kaji</string>
+    <string name="review_title">Ulang</string>
+    <string name="review_practice_title">Latihan</string>
+    <string name="review_mode_review_description">Penilaian anda menentukan bila setiap kad akan muncul untuk ulang kaji.</string>
+    <string name="review_mode_practice_description">Ulangi kad yang dipilih tanpa mengubah jadual ulang kaji. Jika semua kad masih menunggu, satu kad boleh muncul lebih awal.</string>
+    <string name="review_options_title">Pilihan belajar</string>
+    <string name="review_options_open_content_description">Buka pilihan belajar</string>
+    <string name="review_options_close_content_description">Tutup pilihan belajar</string>
+    <string name="review_queue_title">Senarai kad</string>
+    <string name="review_options_leaderboard">Papan kedudukan</string>
+    <string name="review_options_advanced">Lanjutan</string>
+    <string name="review_options_later_settings">Tetapan Kemudian</string>
+    <string name="review_options_practice_settings">Tetapan Latihan</string>
     <string name="review_all_cards">Semua kad</string>
     <string name="review_notification_prompt_title">Jangan terlepas ulang kaji</string>
     <string name="review_notification_prompt_body">Nibomo boleh menghantar peringatan ulang kaji ruang kerja dan peringatan untuk mengekalkan rekod hari berturut-turut pada peranti ini. Benarkan pemberitahuan Android untuk menerimanya. Pemberitahuan ini tidak mengandungi mesej pemasaran.</string>
@@ -12,7 +23,7 @@
     <string name="review_not_now">Bukan sekarang</string>
     <string name="review_preview_back_content_description">Kembali</string>
     <string name="review_preview_empty_title">Tiada kad yang sepadan</string>
-    <string name="review_preview_empty_body">Penapis ulang kaji ini belum merangkumi sebarang kad.</string>
+    <string name="review_preview_empty_body">Penapis ini belum merangkumi sebarang kad.</string>
     <string name="review_queue_load_failed_title">Senarai tidak dapat dimuatkan</string>
     <string name="review_retry">Cuba lagi</string>
     <string name="review_hard_answer_reminder_title">Pilih Ulang jika anda tidak tahu jawapannya</string>
@@ -30,8 +41,8 @@
     </plurals>
     <string name="review_leaderboard_shortcut_content_description">Buka papan kedudukan</string>
     <string name="review_leaderboard_shortcut_rank_content_description">Buka papan kedudukan. Kedudukan terbaik %1$d.</string>
-    <string name="review_progress_badge_reviewed_today">Diulang kaji hari ini</string>
-    <string name="review_progress_badge_not_reviewed_today">Belum diulang kaji hari ini</string>
+    <string name="review_progress_badge_reviewed_today">Sudah menilai kad hari ini</string>
+    <string name="review_progress_badge_not_reviewed_today">Belum menilai kad hari ini</string>
     <string name="review_filter_title_with_count">%1$s (%2$d)</string>
     <string name="review_edit_card_content_description">Edit kad</string>
     <string name="review_front_label">Depan</string>
@@ -41,6 +52,8 @@
     <string name="review_select_text_content_description">Pilih teks bahagian %1$s</string>
     <string name="review_stop_speech">Hentikan bacaan bahagian %1$s</string>
     <string name="review_speak">Bacakan bahagian %1$s</string>
+    <string name="review_later">Kemudian</string>
+    <string name="review_later_content_description">Tunjukkan kad ini kemudian tanpa menilainya</string>
     <string name="review_show_answer">Tunjukkan jawapan</string>
     <string name="review_again">Ulang</string>
     <string name="review_hard">Sukar</string>
@@ -63,7 +76,7 @@
     <string name="review_updated_on_another_device">Ulang kaji ini telah dikemas kini pada peranti lain.</string>
     <string name="review_technical_error_title">Ada masalah</string>
     <string name="review_could_not_be_saved">Ulang kaji tidak dapat disimpan.</string>
-    <string name="review_queue_could_not_be_loaded">Senarai ulang kaji tidak dapat dimuatkan.</string>
+    <string name="review_queue_could_not_be_loaded">Senarai kad tidak dapat dimuatkan.</string>
     <string name="review_speech_unavailable">Bacaan suara tidak tersedia pada peranti ini.</string>
     <string name="review_media_attachment_label">Lampiran</string>
     <string name="review_media_audio_label">Lampiran audio</string>
@@ -104,10 +117,10 @@
         <item quantity="other">dalam %d hari</item>
     </plurals>
     <plurals name="review_progress_badge_content_description">
-        <item quantity="other">Rekod ulang kaji %d hari berturut-turut.</item>
+        <item quantity="other">Rekod %d hari berturut-turut.</item>
     </plurals>
     <plurals name="review_queue_button_content_description">
-        <item quantity="other">Senarai ulang kaji mengandungi %d kad.</item>
+        <item quantity="other">Senarai kad mengandungi %d kad.</item>
     </plurals>
     <plurals name="review_filter_tag_count">
         <item quantity="other">%d tag</item>

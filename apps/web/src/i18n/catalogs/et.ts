@@ -329,6 +329,11 @@ const etCatalog: TranslationCatalog = {
       vsUsual: "võrreldes tavapärasega",
       studyTime: "Õppeaeg · ≈ {{count}} min",
     },
+    practice: {
+      answers: "Vastused harjutamisel",
+      distinctCards: "Erinevad harjutatud kaardid",
+      byCard: "Vastused kaartide kaupa",
+    },
     records: {
       title: "Rekordid",
       bestDay: "Parim päev",
@@ -360,7 +365,7 @@ const etCatalog: TranslationCatalog = {
       title: "Kordamise edetabel",
       loading: "Kordamise edetabeli laadimine...",
       infoToggleLabel: "Kordamise edetabelist",
-      info: "Sinu koha arvestamisel lähevad arvesse hinnangud „Raske”, „Hea” ja „Lihtne”. Hinnangut „Uuesti” ei arvestata.",
+      info: "Režiimis „Korda“ mõjutavad sinu kohta hinnangud „Raske“, „Hea“ ja „Lihtne“. Hinnang „Uuesti“ ja režiim „Harjuta“ arvesse ei lähe.",
       periodsLabel: "Kordamise edetabeli ajavahemik",
       periods: {
         last24Hours: "24 t",
@@ -448,7 +453,7 @@ const etCatalog: TranslationCatalog = {
       title: "Järjestikuste päevade edetabel",
       loading: "Järjestikuste päevade edetabeli laadimine...",
       infoToggleLabel: "Järjestikuste päevade edetabelist",
-      info: "Sinu koha määrab praegune järjestikuste päevade arv. Päev läheb arvesse, kui hindad sel kohalikul kalendripäeval vähemalt ühe kaardi hinnanguga „Uuesti”, „Raske”, „Hea” või „Lihtne”. Kui avalik ülevaade pole veel saadaval, näidatakse sinu kohalikku praegust päevade jada.",
+      info: "Režiimis „Korda“ või „Harjuta“ läheb mis tahes hinnang arvesse üks kord päevas kohaliku aja järgi. Edetabelit uuendatakse iga päev praeguse järjestikuste päevade arvu põhjal. Kuni tabel pole saadaval, näed selle seadme päevade jada.",
       updatedAt: "Värskendatud {{duration}} tagasi",
       guestBody: "Logi sisse, et võrrelda oma praegust päevade jada teiste õppijatega.",
       participationDisabledBody: "Järjestikuste päevade kohad on peidetud, kuni edetabelis osalemine on välja lülitatud. Lülita see uuesti sisse, et näha teisi õppijaid ja oma kohta.",
@@ -1066,6 +1071,15 @@ const etCatalog: TranslationCatalog = {
     title: "Esimese kordamise juhend läbitud",
     description: "Lülita välja, et näha juhendit kaardi kordamisel uuesti.",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "Vali kummagi õppimisviisi jaoks, kui kauaks kaart edasi lükata.",
+    laterToggleTitle: "Näita nuppu „Hiljem“",
+    practiceSubtitle: "Määra iga hinnangu ja valiku „Hiljem“ jaoks, kui kiiresti kaart uuesti ilmub.",
+    hours: "{{label}} (tundides)",
+    minutes: "{{label}} (minutites)",
+    invalidDuration: "Sisesta positiivne väärtus, mis annab sekunditeks teisendamisel täisarvu.",
+    durationTooLong: "Ooteaeg on liiga pikk. Sisesta väiksem väärtus.",
+  },
   reviewAnimationsSettings: {
     title: "Kordamise animatsioonid",
     subtitle: "Halda reaktsioonianimatsioone, mida näidatakse pärast kaartide hindamist.",
@@ -1179,6 +1193,8 @@ const etCatalog: TranslationCatalog = {
       createCard: "Loo kaart käsitsi",
       createWithAi: "Loo kaarte tehisintellektiga",
       edit: "Muuda",
+      later: "Hiljem",
+      laterAriaLabel: "Näita seda kaarti hiljem",
       retry: "Proovi uuesti",
       revealAnswer: "Näita vastust",
       reviewAllCards: "Korda kõiki kaarte · {{count}} korrata",
@@ -1239,8 +1255,16 @@ const etCatalog: TranslationCatalog = {
       unavailable: "Meedia pole saadaval",
       videoLabel: "Videomanus",
     },
+    mode: {
+      label: "Õppimisviis",
+      review: "Korda",
+      practice: "Harjuta",
+      reviewDescription: "Sinu hinnang määrab, millal on aeg iga kaarti uuesti korrata.",
+      practiceDescription: "Harjuta valitud kaarte kordamiskava muutmata. Kaardid võivad uuesti ilmuda kavandatust varem.",
+    },
     moreActions: {
-      ariaLabel: "Rohkem kordamise toiminguid",
+      ariaLabel: "Õppimisvalikud",
+      close: "Sulge õppimisvalikud",
     },
     queue: {
       close: "Sulge järjekord",

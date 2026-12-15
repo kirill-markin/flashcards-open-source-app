@@ -1,5 +1,17 @@
 <resources>
+    <!-- The two study modes need distinct one-word labels in every language. -->
     <string name="review_title">Review</string>
+    <string name="review_practice_title">Practice</string>
+    <string name="review_mode_review_description">Your rating determines when you’ll review each card again.</string>
+    <string name="review_mode_practice_description">Repeat the selected cards without changing their review schedule. If all cards are waiting, one can return early.</string>
+    <string name="review_options_title">Study options</string>
+    <string name="review_options_open_content_description">Open study options</string>
+    <string name="review_options_close_content_description">Close study options</string>
+    <string name="review_queue_title">Queue</string>
+    <string name="review_options_leaderboard">Leaderboard</string>
+    <string name="review_options_advanced">Advanced</string>
+    <string name="review_options_later_settings">Later settings</string>
+    <string name="review_options_practice_settings">Practice settings</string>
     <string name="review_all_cards">All cards</string>
     <string name="review_notification_prompt_title">Stay on top of your cards</string>
     <string name="review_notification_prompt_body">Nibomo can send workspace review reminders and streak reminders on this device. Allow Android notifications to deliver them. These notifications never include marketing messages.</string>
@@ -12,7 +24,7 @@
     <string name="review_not_now">Not now</string>
     <string name="review_preview_back_content_description">Back</string>
     <string name="review_preview_empty_title">No matching cards</string>
-    <string name="review_preview_empty_body">This review filter does not include any cards yet.</string>
+    <string name="review_preview_empty_body">This filter doesn’t include any cards yet.</string>
     <string name="review_queue_load_failed_title">Queue couldn\'t be loaded</string>
     <string name="review_retry">Retry</string>
     <string name="review_hard_answer_reminder_title">Use Again for unknown answers</string>
@@ -31,8 +43,8 @@
     </plurals>
     <string name="review_leaderboard_shortcut_content_description">Open leaderboard</string>
     <string name="review_leaderboard_shortcut_rank_content_description">Open leaderboard. Best rank %1$d.</string>
-    <string name="review_progress_badge_reviewed_today">Reviewed today</string>
-    <string name="review_progress_badge_not_reviewed_today">Not reviewed today</string>
+    <string name="review_progress_badge_reviewed_today">Rated a card today</string>
+    <string name="review_progress_badge_not_reviewed_today">No cards rated today</string>
     <string name="review_filter_title_with_count">%1$s (%2$d)</string>
     <plurals name="review_filter_due_badge_content_description">
         <item quantity="one">%d card due</item>
@@ -46,6 +58,8 @@
     <string name="review_select_text_content_description">Select %1$s text</string>
     <string name="review_stop_speech">Stop %1$s speech</string>
     <string name="review_speak">Speak %1$s</string>
+    <string name="review_later">Later</string>
+    <string name="review_later_content_description">Show this card later without rating it</string>
     <string name="review_show_answer">Show answer</string>
     <string name="review_again">Again</string>
     <string name="review_hard">Hard</string>
@@ -68,7 +82,7 @@
     <string name="review_updated_on_another_device">This review updated on another device.</string>
     <string name="review_technical_error_title">Something went wrong</string>
     <string name="review_could_not_be_saved">Review could not be saved.</string>
-    <string name="review_queue_could_not_be_loaded">Review queue could not be loaded.</string>
+    <string name="review_queue_could_not_be_loaded">Couldn’t load the queue.</string>
     <string name="review_speech_unavailable">Speech is unavailable on this device.</string>
     <string name="review_media_attachment_label">Attachment</string>
     <string name="review_media_audio_label">Audio attachment</string>
@@ -107,12 +121,12 @@
         <item quantity="other">in %d days</item>
     </plurals>
     <plurals name="review_progress_badge_content_description">
-        <item quantity="one">Review streak %d day.</item>
-        <item quantity="other">Review streak %d days.</item>
+        <item quantity="one">Streak of %d day.</item>
+        <item quantity="other">Streak of %d days.</item>
     </plurals>
     <plurals name="review_queue_button_content_description">
-        <item quantity="one">Review queue %d card.</item>
-        <item quantity="other">Review queue %d cards.</item>
+        <item quantity="one">Queue, %d card.</item>
+        <item quantity="other">Queue, %d cards.</item>
     </plurals>
     <plurals name="review_filter_tag_count">
         <item quantity="one">%d tag</item>

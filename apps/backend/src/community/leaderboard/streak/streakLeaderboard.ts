@@ -120,63 +120,63 @@ const STREAK_LEADERBOARD_METRIC_COPY_BY_LOCALE: Readonly<
 > = {
   en: {
     title: "Current streak days",
-    description: "A streak day is a local day with at least one card review rated Again, Hard, Good, or Easy. Ranks use current streak days from the public daily snapshot; public values can trail your live personal streak.",
+    description: "Your streak grows once per local day with at least one card review rated Again, Hard, Good, or Easy in Review or Practice. Later doesn’t count. The public ranking uses a daily snapshot and may lag behind your profile.",
   },
   ar: {
     title: "أيام السلسلة الحالية",
-    description: "يوم السلسلة هو يوم محلي يحتوي على مراجعة بطاقة واحدة على الأقل بتقييم مرة أخرى أو صعب أو جيد أو سهل. يستخدم الترتيب أيام السلسلة الحالية من اللقطة العامة اليومية؛ قد تتأخر القيم العامة عن سلسلتك الشخصية المباشرة.",
+    description: "أي تقييم لبطاقة في وضع «مراجعة» أو «تدريب» يضيف يومًا إلى سلسلتك مرة واحدة في اليوم بتوقيتك المحلي. اختيار «لاحقًا» وحده لا يُحتسب. يُحدَّث الترتيب العام يوميًا وقد يتأخر عن السلسلة في ملفك الشخصي.",
   },
   "zh-Hans": {
     title: "当前连续天数",
-    description: "连续记录日是至少有一次卡片复习被评为重来、困难、良好或简单的本地日。排名使用公共每日快照中的当前连续天数；公共数值可能落后于你的实时个人连续记录。",
+    description: "在“复习”或“练习”中，任何评分都能让连续天数增加一天。按当地时间，每天只计一次。只选“稍后”不算。公开排名每天更新一次，可能还没反映个人资料中的最新连续天数。",
   },
   "zh-Hant": {
     title: "目前連續天數",
-    description: "依你所在時區計算，只要當天至少有一次卡片複習評為「重來」、「困難」、「良好」或「簡單」，這一天就會計入連續紀錄。排名以每日公開資料中的目前連續天數為準，這個數字可能比你的個人連續紀錄晚更新。",
+    description: "在「複習」或「練習」中，任何評分都能讓連續天數增加一天。依你所在的時區，每天只計一次。只選「稍後」不算。公開排名每天更新一次，可能尚未反映個人檔案中的最新連續天數。",
   },
   fr: {
     title: "Jours de série actuels",
-    description: "Un jour de série est un jour local avec au moins une révision de carte évaluée À revoir, Difficile, Correct ou Facile. Le classement utilise les jours de série actuels de l'instantané public quotidien ; les valeurs publiques peuvent être en retard sur votre série personnelle en direct.",
+    description: "Toute note en mode Révision ou Entraînement prolonge votre série une seule fois par jour, selon votre fuseau horaire. « Plus tard » ne compte pas. Le classement public, actualisé chaque jour, peut avoir du retard sur votre profil.",
   },
   de: {
     title: "Aktuelle Serien-Tage",
-    description: "Ein Serien-Tag ist ein lokaler Tag mit mindestens einer Kartenabfrage, die mit Nochmal, Schwer, Gut oder Leicht bewertet wurde. Ränge verwenden aktuelle Serien-Tage aus dem öffentlichen täglichen Snapshot; öffentliche Werte können deiner aktuellen persönlichen Serie hinterherhinken.",
+    description: "Jede Bewertung in „Wiederholen“ oder „Üben“ zählt für deine Serie, aber nur einmal pro Tag in deiner Zeitzone. „Später“ zählt nicht. Die öffentliche Rangliste wird täglich aktualisiert und kann hinter der Serie in deinem Profil zurückliegen.",
   },
   hi: {
     title: "मौजूदा स्ट्रीक दिन",
-    description: "स्ट्रीक दिन वह स्थानीय दिन है जिसमें कम से कम एक कार्ड समीक्षा को फिर से, कठिन, अच्छा या आसान रेट किया गया हो। रैंक सार्वजनिक दैनिक स्नैपशॉट के मौजूदा स्ट्रीक दिनों का उपयोग करती है; सार्वजनिक मान आपकी लाइव निजी स्ट्रीक से पीछे रह सकते हैं।",
+    description: "रिव्यू या अभ्यास में कोई भी रेटिंग देने से आपकी स्ट्रीक स्थानीय समय के हिसाब से दिन में एक बार बढ़ती है। सिर्फ़ ‘बाद में’ चुनना नहीं गिना जाता। सार्वजनिक रैंकिंग रोज़ अपडेट होती है और आपकी प्रोफ़ाइल की स्ट्रीक से पीछे रह सकती है।",
   },
   ja: {
     title: "現在の連続日数",
-    description: "連続日とは、少なくとも1回のカード復習がもう一度、難しい、良い、簡単のいずれかで評価されたローカル日です。順位は公開の日次スナップショットの現在の連続日数を使います。公開値は個人の最新連続記録より遅れることがあります。",
+    description: "「復習」か「練習」でどの評価を選んでも、現地時間で1日1回だけ連続日数が増えます。「後で」を選ぶだけでは増えません。公開ランキングは毎日更新されるため、プロフィールの連続日数が反映されるまでに時間がかかることがあります。",
   },
   ms: {
     title: "Bilangan hari berturut-turut semasa",
-    description: "Mengikut zon waktu anda, satu hari dikira dalam rekod ini jika anda mengulang kaji sekurang-kurangnya satu kad dan memilih penilaian “Ulang”, “Sukar”, “Baik” atau “Mudah”. Kedudukan ditentukan berdasarkan bilangan hari berturut-turut semasa dalam data awam harian. Angka itu mungkin belum mencerminkan rekod peribadi terkini anda.",
+    description: "Apa-apa penilaian kad dalam mod “Ulang” atau “Latihan” menambah rekod hari berturut-turut anda sekali sahaja sehari mengikut zon waktu anda. Memilih “Kemudian” sahaja tidak dikira. Kedudukan awam dikemas kini setiap hari dan mungkin belum mencerminkan rekod terkini dalam profil anda.",
   },
   or: {
     title: "ବର୍ତ୍ତମାନର ଲଗାତାର ଦିନ ସଂଖ୍ୟା",
-    description: "ଆପଣଙ୍କ ସ୍ଥାନୀୟ ସମୟ ଅନୁସାରେ, କୌଣସି ଦିନ ଅତି କମରେ ଗୋଟିଏ କାର୍ଡର ପୁନରାବୃତ୍ତି ପାଇଁ ‘ପୁଣି’, ‘କଠିନ’, ‘ଭଲ’ କିମ୍ବା ‘ସହଜ’ ବାଛିଲେ ସେହି ଦିନଟି ଲଗାତାର ଦିନ ଭାବେ ଗଣାଯାଏ। ପ୍ରତିଦିନ ପ୍ରକାଶିତ ତଥ୍ୟରେ ଥିବା ବର୍ତ୍ତମାନର ଲଗାତାର ଦିନ ସଂଖ୍ୟା ଆଧାରରେ ଆପଣଙ୍କ ସ୍ଥାନ ଧାର୍ଯ୍ୟ ହୁଏ। ଏହି ତଥ୍ୟରେ ଆପଣଙ୍କ ବ୍ୟକ୍ତିଗତ ରେକର୍ଡର ସଦ୍ୟତମ ପରିବର୍ତ୍ତନ ଦେଖାଯିବାରେ ବିଳମ୍ବ ହୋଇପାରେ।",
+    description: "‘ପୁନରାବୃତ୍ତି’ କିମ୍ବା ‘ଅଭ୍ୟାସ’ରେ କାର୍ଡକୁ ଯେକୌଣସି ମୂଲ୍ୟାୟନ ଦେଲେ ଲଗାତାର ଦିନ ସଂଖ୍ୟା ବଢ଼େ। ଆପଣଙ୍କ ସ୍ଥାନୀୟ ସମୟ ଅନୁସାରେ ଦିନକୁ ଥରେ ମାତ୍ର ଗଣାଯାଏ। କେବଳ ‘ପରେ’ ବାଛିଲେ ଗଣାଯାଏ ନାହିଁ। ସାର୍ବଜନୀନ ତାଲିକା ପ୍ରତିଦିନ ଅପଡେଟ୍ ହୁଏ। ଆପଣଙ୍କ ପ୍ରୋଫାଇଲର ସଦ୍ୟତମ ଦିନ ସଂଖ୍ୟା ଏଥିରେ ବିଳମ୍ବରେ ଦେଖାଯାଇପାରେ।",
   },
   pt: {
     title: "Dias de sequência atual",
-    description: "Um dia de sequência é um dia local com pelo menos uma revisão de cartão avaliada como De novo, Difícil, Bom ou Fácil. A classificação usa os dias de sequência atual do instantâneo público diário; os valores públicos podem ficar atrás da sua sequência pessoal em tempo real.",
+    description: "Qualquer avaliação em Revisar ou Praticar aumenta sua sequência uma vez por dia, no seu fuso horário. Só escolher “Depois” não conta. O ranking público é atualizado diariamente e pode ficar atrás da sequência do seu perfil.",
   },
   "pt-PT": {
     title: "Dias da sequência atual",
-    description: "Um dia conta para a sequência se, no teu fuso horário, fizeres pelo menos uma revisão de um cartão e a classificares como «De novo», «Difícil», «Bom» ou «Fácil». O ranking baseia-se na sequência atual publicada diariamente e pode não refletir logo as alterações à tua sequência pessoal.",
+    description: "Qualquer avaliação em «Rever» ou «Praticar» prolonga a tua sequência uma só vez por dia, no teu fuso horário. Escolher apenas «Mais tarde» não conta. O ranking público é atualizado diariamente e pode não refletir logo a sequência do teu perfil.",
   },
   ru: {
     title: "Текущая серия в днях",
-    description: "День серии считается локальным днем, когда хотя бы один повтор карточки был оценен как Снова, Трудно, Хорошо или Легко. Рейтинг использует текущую серию в днях из публичного ежедневного снимка; публичные значения могут отставать от вашей личной серии в реальном времени.",
+    description: "Любая оценка в режиме «Повторение» или «Практика» продлевает серию один раз в день по местному времени. «Позже» не считается. Публичный рейтинг обновляется раз в сутки и может отставать от серии в профиле.",
   },
   "es-MX": {
     title: "Días de racha actual",
-    description: "Un día de racha es un día local con al menos un repaso de tarjeta calificado como Otra vez, Difícil, Bien o Fácil. La clasificación usa los días de racha actual de la captura pública diaria; los valores públicos pueden ir detrás de tu racha personal en vivo.",
+    description: "Cualquier calificación en Repasar o Practicar aumenta tu racha una sola vez al día, según tu zona horaria. Elegir «Más tarde» no cuenta. La clasificación pública se actualiza a diario y puede tardar en reflejar la racha de tu perfil.",
   },
   "es-ES": {
     title: "Días de racha actual",
-    description: "Un día de racha es un día local con al menos un repaso de tarjeta valorado como Otra vez, Difícil, Bien o Fácil. La clasificación usa los días de racha actual de la captura pública diaria; los valores públicos pueden ir por detrás de tu racha personal en vivo.",
+    description: "Cualquier valoración en Repasar o Practicar alarga tu racha una sola vez al día, según tu zona horaria. Elegir «Más tarde» no cuenta. La clasificación pública se actualiza a diario y puede tardar en reflejar la racha de tu perfil.",
   },
 };
 

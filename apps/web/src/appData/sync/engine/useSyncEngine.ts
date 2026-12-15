@@ -6,7 +6,9 @@ import { requireWorkspaceMediaUploadsCompleted } from "../../../localDb/mediaTra
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
+  useState,
   type Dispatch,
   type SetStateAction,
 } from "react";
@@ -15,7 +17,7 @@ import {
   bindSessionIdentitySignal,
   isAuthRedirectError,
 } from "../../../api";
-import { BrowserGuestSessionInvalidatedError } from "../../../api/transport/transport";
+import { BrowserGuestSessionInvalidatedError, getCachedSessionAccountId } from "../../../api/transport/transport";
 import {
   isIndexedDbOpenRecoveryFailureMark,
   type IndexedDbOpenRecoveryMarkResult,
@@ -91,6 +93,9 @@ import {
 import {
   runWorkspaceRemoteSync,
 } from "../remote/syncRemote";
+import { matchesReviewModeSyncIssue } from "../remote/hotSyncEntries";
+import { usePracticeHistoryBackfill } from "../remote/practiceHistoryBackfill";
+import type { ReviewModeSyncIssue } from "../remote/types";
 import {
   ensureWorkspaceSeedReady,
   seedWorkspaceLocally,
@@ -100,8 +105,10 @@ import type { TestSeedRequest, TestSeedResult } from "../local/testSeedBridge";
 import type { LocalReviewSchedule, SessionLoadState } from "../../context/types";
 import { useRecentTagBadgeSource } from "../../context/recentTagBadges";
 import type { SessionVerificationState } from "../../session/workspaceSessionTypes";
+import { verifiedSyncAccount } from "../../session/cloud/workspaceSessionCloud";
 import {
   announceWorkspaceLocalDataChangeToOtherTabs,
+  notifyReviewDeferralChanges,
   subscribeToWorkspaceLocalDataChangesFromOtherTabs,
   type WorkspaceLocalDataChange,
 } from "./otherTabWorkspaceChanges";
@@ -122,6 +129,7 @@ type UseSyncEngineParams = Readonly<{
   sessionLoadState: SessionLoadState;
   sessionVerificationState: SessionVerificationState;
   session: SessionInfo | null;
+  cloudSettings: CloudSettings | null;
   activeWorkspace: WorkspaceSummary | null;
   availableWorkspaces: ReadonlyArray<WorkspaceSummary>;
   setWorkspaceSettings: Dispatch<SetStateAction<WorkspaceSchedulerSettings | null>>;
@@ -138,7 +146,10 @@ type UseSyncEngineParams = Readonly<{
 
 type SyncEngine = Readonly<{
   recentTagBadges: ReturnType<typeof useRecentTagBadgeSource>;
+  reviewModeSyncIssues: ReadonlyArray<ReviewModeSyncIssue>;
+  markReviewModeSyncIssuesDisplayed: () => void;
   runSync: (signal?: AbortSignal) => Promise<void>;
+  scheduleReviewSync: (progress: DeferredProgressRefresh | null) => void;
   requireActiveWorkspaceSync: (workspaceId: string, presentSyncFailure: () => boolean) => Promise<void>;
   drainGuestWorkspace: () => Promise<void>;
   runSyncSilently: () => Promise<void>;
@@ -222,6 +233,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     sessionLoadState,
     sessionVerificationState,
     session,
+    cloudSettings,
     activeWorkspace,
     availableWorkspaces,
     setWorkspaceSettings,
@@ -235,6 +247,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     indexedDbOpenRecoveryState,
     requireSyncCacheOwnerReload,
   } = params;
+  const practiceHistory = usePracticeHistoryBackfill(params);
   const activeWorkspaceRef = useRef<WorkspaceSummary | null>(activeWorkspace);
   const availableWorkspacesRef = useRef<ReadonlyArray<WorkspaceSummary>>(availableWorkspaces);
   const syncPromisesRef = useRef<Map<string, Promise<WorkspaceSyncOutcome>>>(new Map());
@@ -255,6 +268,44 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
   const discardAllSyncWorkPromiseRef = useRef<Promise<void> | null>(null);
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
   const localDataOwnerId = session?.userId ?? null;
+  const verifiedSessionRef = useRef<SessionInfo | null>(null);
+  useLayoutEffect(() => {
+    verifiedSessionRef.current = sessionVerificationState === "verified" ? session : null;
+    return () => { verifiedSessionRef.current = null; };
+  }, [session, sessionVerificationState]);
+  const [reviewModeFailures, setReviewModeFailures] = useState<Readonly<{
+    userId: string | null;
+    byWorkspace: ReadonlyMap<string, ReadonlyArray<ReviewModeSyncIssue>>;
+  }>>(() => ({ userId: localDataOwnerId, byWorkspace: new Map() }));
+  useEffect(() => {
+    setReviewModeFailures((current) => current.userId === localDataOwnerId
+      ? current : { userId: localDataOwnerId, byWorkspace: new Map() });
+  }, [localDataOwnerId]);
+
+  const visibleReviewModeIssues = sessionVerificationState === "verified" && reviewModeFailures.userId === localDataOwnerId
+    && activeWorkspaceId !== null ? reviewModeFailures.byWorkspace.get(activeWorkspaceId) : undefined;
+  const displayedReviewModeIssues = useRef(new WeakSet<ReviewModeSyncIssue>());
+  const markReviewModeSyncIssuesDisplayed = useCallback(function markReviewModeSyncIssuesDisplayed(): void {
+    if (visibleReviewModeIssues === undefined) return;
+    for (const issue of visibleReviewModeIssues) displayedReviewModeIssues.current.add(issue);
+  }, [visibleReviewModeIssues]);
+
+  const updateWorkspaceReviewModeIssues = useCallback(function updateWorkspaceReviewModeIssues(
+    workspaceId: string,
+    update: (previous: ReadonlyArray<ReviewModeSyncIssue>) => ReadonlyArray<ReviewModeSyncIssue>,
+  ): void {
+    setReviewModeFailures((current) => {
+      if (current.userId !== localDataOwnerId) return current;
+      const previous = current.byWorkspace.get(workspaceId) ?? [];
+      const issues = update(previous);
+      if (issues.length === previous.length && issues.every((issue, index) => issue === previous[index])) return current;
+      const byWorkspace = new Map(current.byWorkspace);
+      if (issues.length === 0) byWorkspace.delete(workspaceId);
+      else byWorkspace.set(workspaceId, issues);
+      return { userId: current.userId, byWorkspace };
+    });
+  }, [localDataOwnerId]);
+
   const recentTagBadges = useRecentTagBadgeSource(
     sessionLoadState === "ready" ? localDataOwnerId : null,
     activeWorkspaceId,
@@ -333,11 +384,12 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
   const abortAllWorkspaceRemoteSyncs = useCallback(function abortAllWorkspaceRemoteSyncs(
     reason: Error,
   ): void {
+    practiceHistory.current?.abort();
     for (const controller of syncAbortControllersRef.current.values()) {
       controller.abort(reason);
     }
     syncAbortControllersRef.current.clear();
-  }, []);
+  }, [practiceHistory]);
 
   useEffect(() => {
     if (indexedDbOpenRecoveryState.isFailed === false) {
@@ -391,6 +443,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
   });
 
   const discardWorkspaceSync = useCallback(function discardWorkspaceSync(workspaceId: string): void {
+    practiceHistory.current?.abort();
     discardedSyncWorkspaceIdsRef.current.add(workspaceId);
     workspaceSyncGenerationsRef.current.set(
       workspaceId,
@@ -402,10 +455,11 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     );
     syncPromisesRef.current.delete(workspaceId);
     discardWorkspaceMediaUploads(workspaceId);
+    updateWorkspaceReviewModeIssues(workspaceId, () => []);
     needsResyncWorkspaceIdsRef.current.delete(workspaceId);
     syncingWorkspaceIdsRef.current.delete(workspaceId);
     refreshSyncIndicator();
-  }, [abortWorkspaceRemoteSync, discardWorkspaceMediaUploads, refreshSyncIndicator]);
+  }, [abortWorkspaceRemoteSync, discardWorkspaceMediaUploads, practiceHistory, refreshSyncIndicator, updateWorkspaceReviewModeIssues]);
 
   const discardAllSyncWork = useCallback(async function discardAllSyncWork(
     runWhileDiscarding: () => Promise<void>,
@@ -427,6 +481,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
       needsResyncWorkspaceIdsRef.current.clear();
       syncingWorkspaceIdsRef.current.clear();
       discardedSyncWorkspaceIdsRef.current.clear();
+      setReviewModeFailures((current) => ({ userId: current.userId, byWorkspace: new Map() }));
       refreshSyncIndicator();
 
       try {
@@ -568,16 +623,18 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
   const refreshWorkspaceViewAfterRemoteChangesRef = useRef(refreshWorkspaceViewAfterRemoteChanges);
   refreshWorkspaceViewAfterRemoteChangesRef.current = refreshWorkspaceViewAfterRemoteChanges;
 
-  // Another tab's write or applied pull re-reads this tab, Progress included, as a sync that applied remote changes
-  // would: a shown tab 3 s after the last such change or at once when focused, a hidden one only once it is shown, so
-  // ratings in one window never re-read another window per rating: docs/fsrs-scheduling-logic.md#non-blocking-review
+  // Batch other tabs' changes so ratings in one window never re-read another window per rating:
+  // docs/fsrs-scheduling-logic.md#non-blocking-review
   useEffect(() => {
     if (activeWorkspaceId === null || localDataOwnerId === null) {
       return;
     }
 
     const workspaceId = activeWorkspaceId;
+    const ownerId = localDataOwnerId;
+    const pendingDeferrals = new Set<string>();
     let pendingProgressRefreshFromOtherTabs: DeferredProgressRefresh | null = null;
+    let pendingWorkspaceRefresh = false;
     let refreshFromOtherTabsTimeoutId: number | null = null;
     function clearRefreshFromOtherTabsTimeout(): void {
       if (refreshFromOtherTabsTimeoutId !== null) {
@@ -587,21 +644,37 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     }
     function refreshAfterChangesFromOtherTabs(): void {
       clearRefreshFromOtherTabsTimeout();
+      if (pendingDeferrals.size > 0) {
+        const cardIds = [...pendingDeferrals];
+        pendingDeferrals.clear();
+        notifyReviewDeferralChanges(ownerId, workspaceId, cardIds);
+      }
       if (pendingProgressRefreshFromOtherTabs === null) {
         return;
       }
 
       scheduleDeferredProgressRefresh(pendingProgressRefreshFromOtherTabs);
       pendingProgressRefreshFromOtherTabs = null;
-      runSyncInBackground(refreshWorkspaceViewAfterRemoteChangesRef.current(workspaceId));
+      if (pendingWorkspaceRefresh) {
+        pendingWorkspaceRefresh = false;
+        runSyncInBackground(refreshWorkspaceViewAfterRemoteChangesRef.current(workspaceId));
+      }
     }
-    function addPendingChangeFromOtherTabs(progressRefresh: DeferredProgressRefresh): void {
+    function addPendingChangeFromOtherTabs(progressRefresh: WorkspaceLocalDataChange): void {
+      pendingWorkspaceRefresh ||= !progressRefresh.progressOnly;
       pendingProgressRefreshFromOtherTabs = pendingProgressRefreshFromOtherTabs === null
         ? progressRefresh
         : mergeDeferredProgressRefreshes(pendingProgressRefreshFromOtherTabs, progressRefresh);
     }
-    function handleChangeFromOtherTabs(progressRefresh: DeferredProgressRefresh): void {
-      addPendingChangeFromOtherTabs(progressRefresh);
+    function handleChangeFromOtherTabs(progressRefresh: WorkspaceLocalDataChange): void {
+      if (progressRefresh.reviewDeferralCardIds !== undefined) {
+        for (const cardId of progressRefresh.reviewDeferralCardIds) pendingDeferrals.add(cardId);
+        if (progressRefresh.didChangeLocalProgress || progressRefresh.didChangeServerProgress) {
+          addPendingChangeFromOtherTabs({ ...progressRefresh, didChangeReviewSchedule: false });
+        }
+      } else {
+        addPendingChangeFromOtherTabs(progressRefresh);
+      }
       if (document.visibilityState === "visible") {
         clearRefreshFromOtherTabsTimeout();
         refreshFromOtherTabsTimeoutId = window.setTimeout(refreshAfterChangesFromOtherTabs, progressDeferredRefreshDelayMs);
@@ -690,7 +763,8 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
       isDiscardingAllSyncWorkRef.current
       || indexedDbOpenRecoveryState.hasFailed()
       || session === null
-      || (sessionVerificationState !== "verified" && !isDrainingBrowserGuestInThisTab())
+      || (sessionVerificationState !== "verified"
+        && (session.browserGuestCapabilities?.isGuest !== true || !isDrainingBrowserGuestInThisTab()))
     ) {
       return "skipped";
     }
@@ -698,6 +772,10 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     const guestVerificationGeneration = session.browserGuestCapabilities?.isGuest === true
       ? readBrowserGuestVerificationGeneration(session.userId) : null;
     if (session.browserGuestCapabilities?.isGuest === true && guestVerificationGeneration === null) return "skipped";
+
+    // A resume callback can still hold the previous render's session after /me changed the transport identity.
+    const transportAccountId = getCachedSessionAccountId();
+    if (transportAccountId !== null && transportAccountId !== (session.canonicalAccountId ?? session.userId)) return "skipped";
 
     const workspaceId = workspace.workspaceId;
     const syncGeneration = syncGenerationRef.current;
@@ -812,8 +890,10 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
           && pendingConversion.selection?.type === "existing"
           && pendingConversion.selection.discardDemoOnly === true
           && pendingConversion.selection.workspaceId === workspaceId;
+        const reviewModeSyncIssues: Array<ReviewModeSyncIssue> = [];
         const syncFlags = await waitForRecoveryGuardedSyncPhase(runWorkspaceRemoteSync({
           userId: session.userId,
+          syncAccount: verifiedSyncAccount(session),
           workspaceId,
           installationId,
           syncRunId,
@@ -825,6 +905,16 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
             && (session.browserGuestCapabilities?.isGuest !== true || allowBrowserGuestInitialSeed(session.userId)),
           requireWorkspaceSyncNotDiscarded: requireCurrentWorkspaceSync,
           publishWorkspaceSettings: publishCurrentWorkspaceSettings,
+          onReviewModeSyncUnavailable: (...issues) => {
+            requireCurrentWorkspaceSync(workspaceId);
+            const fresh = issues.filter((issue) => !reviewModeSyncIssues.some((reported) => matchesReviewModeSyncIssue(reported, issue)));
+            if (fresh.length === 0) return;
+            reviewModeSyncIssues.push(...fresh);
+            updateWorkspaceReviewModeIssues(workspaceId, (previous) => [
+              ...fresh,
+              ...previous.filter((issue) => !fresh.some((reported) => matchesReviewModeSyncIssue(reported, issue))),
+            ]);
+          },
           onCardAdditionAcknowledged: (createdAt) => { acknowledgedCreations.push(createdAt); },
           publishCommittedHotChanges: async (currentWorkspaceId, changes) => {
             requireCurrentWorkspaceSync(currentWorkspaceId);
@@ -870,11 +960,12 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
         }
 
         scheduleDeferredProgressRefresh(progressRefresh);
-        setErrorMessage("");
-        // Re-arms the `sync_failed` analytics transition for this workspace: its next failure after
-        // a healthy run is a new failure and is emitted, while repeats of an ongoing one stay
-        // suppressed and another workspace's ongoing failure keeps its own suppression.
-        observeSyncSuccess(workspaceId);
+        // A retired rejection cannot be fetched again. Keep it through hidden retries until shown.
+        const displayed = displayedReviewModeIssues.current;
+        updateWorkspaceReviewModeIssues(workspaceId, (previous) => previous.filter((issue) =>
+          reviewModeSyncIssues.includes(issue) || (issue.reason === "rejected" && !displayed.has(issue))));
+        if (isVisibleWorkspace(workspaceId)) setErrorMessage("");
+        if (reviewModeSyncIssues.length === 0) observeSyncSuccess(workspaceId);
         if (session.browserGuestCapabilities?.isGuest === true) markBrowserGuestHydrated(session.userId);
         runMediaUploadTransfersForWorkspace(workspace);
         pendingMaintenance?.retireAfterSync();
@@ -910,6 +1001,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
 
         if (isStaleWorkspaceNotFoundError(workspaceId, error)) {
           discardedSyncWorkspaceIdsRef.current.add(workspaceId);
+          updateWorkspaceReviewModeIssues(workspaceId, () => []);
           needsResyncWorkspaceIdsRef.current.delete(workspaceId);
           return "skipped";
         }
@@ -986,6 +1078,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
   }, [
     indexedDbOpenRecoveryState,
     isCurrentWorkspaceSync,
+    isVisibleWorkspace,
     maintenanceOutcomeUnknownMessage,
     markIndexedDbOpenRecoveryFailure,
     onCardAdditionSyncSettled,
@@ -998,6 +1091,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     runMediaUploadTransfersForWorkspace,
     session,
     sessionVerificationState,
+    updateWorkspaceReviewModeIssues,
     isStaleWorkspaceNotFoundError,
     waitForRecoveryGuardedSyncPhase,
   ]);
@@ -1050,9 +1144,28 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
   const joinOrStartWorkspaceSync = useCallback(function joinOrStartWorkspaceSync(
     workspace: WorkspaceSummary,
   ): Promise<WorkspaceSyncOutcome> {
-    return syncPromisesRef.current.get(workspace.workspaceId)
-      ?? runSyncForWorkspaceInternal(workspace, reportGlobalSyncError);
-  }, [reportGlobalSyncError, runSyncForWorkspaceInternal]);
+    const { workspaceId } = workspace;
+    const active = syncPromisesRef.current.get(workspaceId);
+    if (active === undefined) return runSyncForWorkspaceInternal(workspace, reportGlobalSyncError);
+    if (sessionVerificationState !== "verified" || session?.canonicalAccountId === undefined
+      || session.canonicalAccountId === session.userId) return active;
+    const syncGeneration = syncGenerationRef.current;
+    const workspaceSyncGeneration = workspaceSyncGenerationsRef.current.get(workspaceId) ?? 0;
+    // Verification can cancel the old account's run before it leaves the workspace map.
+    const identity = bindSessionIdentitySignal(indexedDbOpenRecoveryState.signal);
+    return active.then((outcome) => {
+      const current = verifiedSessionRef.current;
+      if (outcome !== "skipped" || identity.signal.aborted || isSyncWorkDiscarded(workspaceId)
+        || !isCurrentWorkspaceSync(workspaceId, syncGeneration, workspaceSyncGeneration)
+        || current?.userId !== session.userId
+        || current.canonicalAccountId !== session.canonicalAccountId
+        || getCachedSessionAccountId() !== session.canonicalAccountId) return outcome;
+      return syncPromisesRef.current.get(workspaceId) ?? runSyncForWorkspaceInternal(workspace, reportGlobalSyncError);
+    }).finally(identity.dispose);
+  }, [
+    indexedDbOpenRecoveryState.signal, isCurrentWorkspaceSync, isSyncWorkDiscarded, reportGlobalSyncError,
+    runSyncForWorkspaceInternal, session, sessionVerificationState,
+  ]);
 
   const runSyncForWorkspaceOnStartup = useCallback(async function runSyncForWorkspaceOnStartup(
     workspace: WorkspaceSummary,
@@ -1100,11 +1213,13 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
       return;
     }
 
+    practiceHistory.current?.resume();
     const sync = syncPromisesRef.current.get(activeWorkspace.workspaceId)
       ?? runSyncForWorkspaceInternal(activeWorkspace, ignoreSyncError);
     const outcome = await waitForRecoveryGuardedSyncPhase(sync);
     if (outcome === "contended") throw new WorkspaceMaintenancePendingError(maintenanceSyncFailureMessage);
-  }, [activeWorkspace, ignoreSyncError, indexedDbOpenRecoveryState, maintenanceSyncFailureMessage, runSyncForWorkspaceInternal, waitForRecoveryGuardedSyncPhase]);
+  }, [activeWorkspace, ignoreSyncError, indexedDbOpenRecoveryState, maintenanceSyncFailureMessage, practiceHistory,
+    runSyncForWorkspaceInternal, waitForRecoveryGuardedSyncPhase]);
 
   const runMediaUploadTransfers = useCallback(function runMediaUploadTransfers(): void {
     if (activeWorkspace === null) {
@@ -1168,6 +1283,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     }
 
     const handleOnline = (): void => {
+      practiceHistory.current?.refresh();
       runMediaUploadTransfersForWorkspace(activeWorkspace);
       if (session.browserGuestCapabilities?.isGuest !== true
         && hasPendingWorkspaceMaintenance({ userId: session.userId, workspaceId: activeWorkspace.workspaceId })) {
@@ -1182,6 +1298,7 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
   }, [
     activeWorkspace,
     indexedDbOpenRecoveryState.isFailed,
+    practiceHistory,
     runMediaUploadTransfersForWorkspace,
     runSyncForWorkspaceOnStartup,
     session,
@@ -1522,29 +1639,61 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     return mutationResult.deck;
   }, [announceLocalWorkspaceChange, activeWorkspace, activeWorkspaceId, bumpLocalReadVersion, indexedDbOpenRecoveryState, runLocalWorkspaceMutation, runSyncForWorkspace]);
 
+  // Progress may already be visible when the Review screen's IndexedDB write commits.
+  const reviewOwner = JSON.stringify([localDataOwnerId, cloudSettings?.linkedUserId, cloudSettings?.installationId, activeWorkspaceId]);
+  const reviewOwnerRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    reviewOwnerRef.current = reviewOwner;
+    return () => { reviewOwnerRef.current = null; };
+  }, [reviewOwner]);
+
+  const scheduleReviewSync = useCallback(function scheduleReviewSync(progress: DeferredProgressRefresh | null): void {
+    if (activeWorkspace === null || reviewOwnerRef.current !== reviewOwner || indexedDbOpenRecoveryState.hasFailed()) return;
+    if (progress !== null) scheduleDeferredProgressRefresh(progress);
+    if (verifiedSessionRef.current !== null && navigator.onLine) runSyncInBackground(runSyncForWorkspace(activeWorkspace));
+  }, [activeWorkspace, indexedDbOpenRecoveryState, reviewOwner, runSyncForWorkspace]);
+
   const submitReviewItem = useCallback(async function submitReviewItem(
     cardId: string,
     rating: 0 | 1 | 2 | 3,
   ): Promise<Card> {
-    if (activeWorkspaceId === null || activeWorkspace === null) {
+    if (activeWorkspaceId === null || activeWorkspace === null || session === null || cloudSettings === null) {
       throw new Error("Workspace is unavailable");
     }
 
     const reviewedTimeZone = getBrowserTimeZone();
+    const syncGeneration = syncGenerationRef.current;
+    const workspaceGeneration = workspaceSyncGenerationsRef.current.get(activeWorkspaceId) ?? 0;
     const mutationResult = await runLocalWorkspaceMutation(async () => {
-      const reviewedAtClient = nowIso();
+      if (cloudSettings.linkedUserId !== session.userId
+        || (cloudSettings.cloudState === "guest") !== (session.browserGuestCapabilities?.isGuest === true)) {
+        throw new SyncCacheOwnerChangedError("Review requires the current local workspace owner.");
+      }
       const result = await submitReviewLocally(
         {
           workspaceId: activeWorkspaceId,
+          owner: cloudSettings,
+          requireCurrentWorkspace: () => {
+            requireWorkspaceSyncNotDiscarded(activeWorkspaceId, syncGeneration, workspaceGeneration);
+            if (reviewOwnerRef.current !== reviewOwner) throw createWorkspaceSyncDiscardedError(activeWorkspaceId);
+          },
           cardId,
           rating,
-          reviewedAtClient,
+          reviewedAtClient: nowIso(),
           reviewedTimeZone,
         },
         indexedDbOpenRecoveryState,
       );
-      if (session !== null) await onReviewSaved(session.userId);
+      await onReviewSaved(session.userId);
       return result;
+    }).catch((error: unknown): never => {
+      if (error instanceof SyncCacheOwnerChangedError && reviewOwnerRef.current === reviewOwner) {
+        requireSyncCacheOwnerReload(error, () => captureAppOperationError(error, {
+          feature: "review", operation: "review_submit", userId: session.userId, workspaceId: activeWorkspaceId,
+          installationId: cloudSettings.installationId, entityId: cardId,
+        }));
+      }
+      throw error;
     });
     indexedDbOpenRecoveryState.throwIfFailed();
     // A rating never triggers a whole-workspace reload: docs/fsrs-scheduling-logic.md#non-blocking-review
@@ -1561,7 +1710,11 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
     announceLocalWorkspaceChange(activeWorkspaceId, ratingProgressRefresh);
     runSyncInBackground(runSyncForWorkspace(activeWorkspace));
     return mutationResult.card;
-  }, [announceLocalWorkspaceChange, activeWorkspace, activeWorkspaceId, indexedDbOpenRecoveryState, onReviewSaved, runLocalWorkspaceMutation, runSyncForWorkspace, session, setLocalReviewSchedule]);
+  }, [
+    announceLocalWorkspaceChange, activeWorkspace, activeWorkspaceId, cloudSettings, indexedDbOpenRecoveryState,
+    onReviewSaved, requireSyncCacheOwnerReload, requireWorkspaceSyncNotDiscarded, reviewOwner, runLocalWorkspaceMutation,
+    runSyncForWorkspace, session, setLocalReviewSchedule,
+  ]);
 
   const seedLinkedWorkspace = useCallback(async function seedLinkedWorkspace(
     request: TestSeedRequest,
@@ -1630,7 +1783,10 @@ export function useSyncEngine(params: UseSyncEngineParams): SyncEngine {
 
   return {
     recentTagBadges,
+    reviewModeSyncIssues: visibleReviewModeIssues ?? [],
+    markReviewModeSyncIssuesDisplayed,
     runSync,
+    scheduleReviewSync,
     requireActiveWorkspaceSync,
     drainGuestWorkspace,
     runSyncSilently,

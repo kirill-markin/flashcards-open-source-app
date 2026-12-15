@@ -1121,4 +1121,13 @@
 "settings.firstReviewOnboarding.note" = "オフにすると、カードの復習時にガイドが再び表示されます。";
 "settings.firstCardAdditionOnboarding.title" = "最初のカード作成ガイドを完了";
 "settings.firstCardAdditionOnboarding.note" = "オフにすると、復習するカードがないときにガイドが再表示されます。";
+"settings.later.title" = "後で";
+"settings.later.enabled" = "「後で」ボタンを表示";
+"settings.later.review" = "復習";
+"settings.practice.title" = "練習";
+"settings.reviewDuration.section" = "間隔";
+"settings.reviewDuration.hours" = "%@（時間）";
+"settings.reviewDuration.minutes" = "%@（分）";
+"settings.reviewDuration.invalid" = "秒に換算すると整数になる、0より大きい値を入力してください。";
+"settings.reviewDuration.tooLong" = "もっと短い時間を入力してください。";
 "settings.subscription.allowanceReset" = "AIメッセージの利用枠は、毎月1日の00:00（UTC）にリセットされます。";

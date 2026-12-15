@@ -122,6 +122,7 @@ extension FlashcardsStore {
         }
 
         do {
+            let practiceHistoryOwnerId = try self.progressPracticeHistoryOwnerId(for: linkedSession)
             let serverBase = try await self.loadProgressSummaryServerBaseWithSessionRecovery(
                 scopeKey: scopeKey,
                 linkedSession: linkedSession
@@ -135,7 +136,8 @@ extension FlashcardsStore {
             let persistedServerBase = PersistedProgressSummaryServerBase(
                 scopeKey: scopeKey,
                 serverBase: serverBase,
-                storedAt: nowIsoTimestamp()
+                storedAt: nowIsoTimestamp(),
+                practiceHistoryOwnerId: practiceHistoryOwnerId
             )
             try self.persistProgressSummaryServerBase(serverBase: persistedServerBase)
             self.progressSummaryServerBaseCache = persistedServerBase
@@ -211,6 +213,7 @@ extension FlashcardsStore {
         }
 
         do {
+            let practiceHistoryOwnerId = try self.progressPracticeHistoryOwnerId(for: linkedSession)
             let serverBase = try await self.loadProgressSeriesServerBaseWithSessionRecovery(
                 scopeKey: scopeKey,
                 linkedSession: linkedSession
@@ -224,7 +227,8 @@ extension FlashcardsStore {
             let persistedServerBase = PersistedProgressSeriesServerBase(
                 scopeKey: scopeKey,
                 serverBase: serverBase,
-                storedAt: nowIsoTimestamp()
+                storedAt: nowIsoTimestamp(),
+                practiceHistoryOwnerId: practiceHistoryOwnerId
             )
             try self.persistProgressSeriesServerBase(serverBase: persistedServerBase)
             self.progressSeriesServerBaseCache = persistedServerBase

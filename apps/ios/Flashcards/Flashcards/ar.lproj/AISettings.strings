@@ -1121,4 +1121,13 @@
 "settings.firstReviewOnboarding.note" = "أوقف هذا الخيار لرؤية الدليل مجددًا عند مراجعة بطاقة.";
 "settings.firstCardAdditionOnboarding.title" = "اكتمل دليل إنشاء أول بطاقة";
 "settings.firstCardAdditionOnboarding.note" = "أوقف هذا الخيار لرؤية الدليل مجددًا عندما لا تكون هناك بطاقات مستحقة للمراجعة.";
+"settings.later.title" = "لاحقًا";
+"settings.later.enabled" = "إظهار زر «لاحقًا»";
+"settings.later.review" = "المراجعة";
+"settings.practice.title" = "التدريب";
+"settings.reviewDuration.section" = "فترات التأجيل";
+"settings.reviewDuration.hours" = "%@ (بالساعات)";
+"settings.reviewDuration.minutes" = "%@ (بالدقائق)";
+"settings.reviewDuration.invalid" = "أدخل قيمة أكبر من صفر تعادل عددًا صحيحًا من الثواني.";
+"settings.reviewDuration.tooLong" = "أدخل مدة أقصر.";
 "settings.subscription.allowanceReset" = "يتجدد رصيد رسائل الذكاء الاصطناعي في اليوم الأول من كل شهر عند الساعة 00:00 بالتوقيت العالمي المنسق (UTC).";

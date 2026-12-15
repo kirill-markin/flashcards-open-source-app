@@ -39,8 +39,10 @@ struct LocalDatabaseMigrator {
         }
 
         if schemaVersion == 0 {
-            try self.runBaseSchemaMigrationSQL()
-            try self.setSchemaVersion(version: LocalDatabaseSchema.currentVersion)
+            try self.core.inTransaction {
+                try self.runBaseSchemaMigrationSQL()
+                try self.setSchemaVersion(version: LocalDatabaseSchema.currentVersion)
+            }
             return
         }
 
@@ -131,6 +133,16 @@ struct LocalDatabaseMigrator {
             case 31:
                 try self.migrateSchemaVersion31To32()
                 schemaVersion = 32
+            case 32:
+                schemaVersion = 33
+                try self.core.inTransaction {
+                    try self.core.executeScript(
+                        sql: LocalDatabaseSchema.reviewModesSQL,
+                        errorContext: "Failed to create local review deferrals and practice history"
+                    )
+                    try self.setSchemaVersion(version: schemaVersion)
+                }
+                continue
             default:
                 throw LocalStoreError.database("Unsupported local schema version: \(schemaVersion)")
             }

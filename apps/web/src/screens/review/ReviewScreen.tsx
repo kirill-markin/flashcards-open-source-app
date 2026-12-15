@@ -4,6 +4,7 @@ import { FeedbackDialog } from "../../feedback/FeedbackDialog";
 import { useEffectiveReviewReactionAnimationsEnabled } from "../../premium/styleSettings";
 import { ReviewEditorModal } from "./components/card/ReviewEditorModal";
 import { ReviewTextSelectionDialog } from "./components/card/ReviewTextSelectionDialog";
+import { ReviewMoreActionsMenu } from "./components/ReviewMoreActionsMenu";
 import { ReviewPane } from "./components/ReviewPane";
 import { ReviewQueuePanel } from "./components/ReviewQueuePanel";
 import { ReviewScreenHeader } from "./components/ReviewScreenHeader";
@@ -32,6 +33,7 @@ export function ReviewScreen({ workspaceDueCount }: ReviewScreenProps): ReactEle
     hardReminderDialogProps,
     headerProps,
     mobileAppPromotionDialogProps,
+    moreActionsProps,
     paneProps,
     queuePanelProps,
     reviewReactionDismissedEvents,
@@ -52,13 +54,13 @@ export function ReviewScreen({ workspaceDueCount }: ReviewScreenProps): ReactEle
     dismissReviewReactions();
   }, [dismissReviewReactions, indexedDbOpenRecoveryState.signal, reviewReactionAnimationsEnabled]);
 
-  const reviewLayoutClassName = queuePanelProps.isReviewQueuePanelOpen
+  const reviewLayoutClassName = headerProps.isReviewQueuePanelOpen
     ? "review-layout review-layout-queue-open"
     : "review-layout";
 
   return (
     <main className="container" data-testid="review-screen" onPointerDownCapture={dismissReviewReactions}>
-      <section className="panel review-screen-panel">
+      <section className="panel review-screen-panel" inert={moreActionsProps !== null}>
         <ReviewScreenHeader {...headerProps} />
 
         <div className={reviewLayoutClassName}>
@@ -70,10 +72,11 @@ export function ReviewScreen({ workspaceDueCount }: ReviewScreenProps): ReactEle
               onReactionEventFallback={reviewReactionFallbackHandler}
             />
           </div>
-          {queuePanelProps.isReviewQueuePanelOpen ? <ReviewQueuePanel {...queuePanelProps} /> : null}
+          {headerProps.isReviewQueuePanelOpen ? <ReviewQueuePanel {...queuePanelProps} /> : null}
         </div>
       </section>
 
+      {moreActionsProps === null ? null : <ReviewMoreActionsMenu {...moreActionsProps} queue={queuePanelProps} />}
       <GuestSignInAfterReviewPrompt {...guestSignInPromptProps} />
       <ReviewEditorModal {...editorModalProps} />
       <FeedbackDialog {...feedbackDialogProps} />

@@ -13,6 +13,7 @@ import {
 } from "../search/tokens";
 import type { SearchTokenClauseFactory } from "../search/tokens";
 import { normalizeCardFilter } from "./filters";
+import { deferredReviewCardsSql } from "./reviewDeferralsSql";
 import {
   createCardQueryError,
   normalizeCardsQueryLimit,
@@ -619,7 +620,8 @@ export async function summarizeDeckState(userId: string, workspaceId: string): P
     [
       "SELECT",
       "COUNT(*)::int AS total_cards,",
-      "COUNT(*) FILTER (WHERE status = 'active' AND (due_at IS NULL OR due_at <= now()))::int AS due_cards,",
+      "(COUNT(*) FILTER (WHERE status = 'active' AND (due_at IS NULL OR due_at <= now()))",
+      `- (SELECT COUNT(*) ${deferredReviewCardsSql} AND (cards.due_at IS NULL OR cards.due_at <= now())))::int AS due_cards,`,
       "COUNT(*) FILTER (WHERE reps = 0 AND lapses = 0)::int AS new_cards,",
       "COUNT(*) FILTER (WHERE reps > 0 OR lapses > 0)::int AS reviewed_cards,",
       "COALESCE(SUM(reps), 0)::int AS total_reps,",

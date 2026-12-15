@@ -2,6 +2,7 @@ import Foundation
 
 struct ProgressReviewedAtClientSources: Hashable, Sendable {
     let canonicalReviewEvents: [ProgressReviewEventSource]
+    let localReviewIndices: IndexSet
     let pendingReviewEvents: [ProgressReviewEventSource]
     /// Canonical review events rated Hard, Good, or Easy; Again is excluded.
     let canonicalQualifiedReviewEvents: [ProgressQualifiedReviewEventSource]
@@ -14,6 +15,19 @@ struct ProgressReviewedAtClientSources: Hashable, Sendable {
         }
 
         return .present
+    }
+
+    var hasOnlyLocalReviews: Bool {
+        self.localReviewIndices.count == self.canonicalReviewEvents.count
+    }
+
+    func personalReviewDates(timeZone: String) throws -> Set<String> {
+        var dates = try progressActiveDatesFromReviewEvents(reviewEvents: self.pendingReviewEvents, timeZone: timeZone)
+        for index in self.localReviewIndices {
+            try Task.checkCancellation()
+            dates.insert(try progressReviewEventLocalDate(reviewEvent: self.canonicalReviewEvents[index], fallbackTimeZone: timeZone))
+        }
+        return dates
     }
 }
 
@@ -32,6 +46,137 @@ struct ProgressQualifiedReviewEventSource: Hashable, Sendable {
 enum ProgressPendingLocalOverlayState: Hashable, Sendable {
     case empty
     case present
+}
+
+struct ProgressPracticeCounts {
+    var answers = 0
+    var cards = 0
+    var additionalAnswers = 0
+    var additionalCards = 0
+
+    var localTotals: ProgressPracticeTotals {
+        ProgressPracticeTotals(answerCount: self.answers, distinctCardCount: self.cards)
+    }
+
+    func totals(base: ProgressPracticePayload?) -> ProgressPracticeTotals {
+        guard let totals = base?.practice else { return self.localTotals }
+        return ProgressPracticeTotals(
+            answerCount: max(self.answers, totals.answerCount + self.additionalAnswers),
+            distinctCardCount: max(self.cards, totals.distinctCardCount + self.additionalCards)
+        )
+    }
+}
+
+struct ProgressPracticeProjection: Sendable {
+    let practice: ProgressPracticeSnapshot
+    let summary: ProgressSummary?
+    let states: [String: ProgressStreakDayState]
+}
+
+extension UserProgressSeries {
+    var confirmedActivityDates: Set<String> {
+        Set(self.streakDays.compactMap { $0.state == .reviewed ? $0.date : nil })
+    }
+}
+
+private extension ProgressStreakCheckpoint {
+    func advancedActivity(
+        activeDates: Set<String>, today: String
+    ) throws -> (summary: ProgressSummary, streakDays: [ProgressStreakDay]) {
+        // An unearned report day was still pending when the server evaluated it.
+        let evaluatedThrough = self.summary.hasReviewedToday
+            ? self.referenceDate : try progressShiftLocalDateForStore(value: self.referenceDate, offsetDays: -1)
+        let subsequentDates = activeDates.filter { $0 > evaluatedThrough }
+        let evaluation = try evaluateProgressStreakFreeze(
+            sortedActiveReviewLocalDates: subsequentDates.sorted(), today: today,
+            continuing: self.summary, evaluatedThrough: evaluatedThrough
+        )
+        let additionalDays = subsequentDates.subtracting(self.dates).count
+        guard self.summary.activeReviewDays <= Int.max - additionalDays else {
+            throw LocalStoreError.validation("Progress activeReviewDays is too large to increment")
+        }
+        let summary = ProgressSummary(
+            currentStreakDays: evaluation.currentStreakDays, longestStreakDays: evaluation.longestStreakDays,
+            hasReviewedToday: activeDates.contains(today), lastReviewedOn: activeDates.max(),
+            activeReviewDays: max(self.summary.activeReviewDays + additionalDays, activeDates.count),
+            streakFreeze: evaluation.streakFreeze
+        )
+        return (summary, evaluation.streakDays)
+    }
+}
+
+func makeProgressPracticeProjection(
+    practice: ProgressPracticeSnapshot,
+    practiceDates: Set<String>,
+    reportedDates: Set<String>,
+    reviewDates: Set<String>,
+    checkpoint: ProgressStreakCheckpoint?,
+    serverSeries: UserProgressSeries?
+) throws -> ProgressPracticeProjection {
+    let scope = practice.identity.scopeKey
+    let today = scope.to
+    let serverDates = (serverSeries?.confirmedActivityDates ?? []).union(reportedDates)
+    let localDates = reviewDates.union(practiceDates)
+    let activeDates = serverDates.union(localDates)
+    var mergedSummary: ProgressSummary?
+    var continuedDays: [ProgressStreakDay] = []
+    if let checkpoint, checkpoint.dates.isSubset(of: serverDates) {
+        if checkpoint.referenceDate == today {
+            // A fresher series supplies calendar evidence, not an answer to overlay on the summary.
+            var baseDates = reportedDates
+            if reportedDates.count != checkpoint.summary.activeReviewDays, let last = checkpoint.summary.lastReviewedOn {
+                baseDates = serverDates.filter { $0 <= last }
+                if baseDates.count > checkpoint.summary.activeReviewDays, !practiceDates.isEmpty, let serverSeries {
+                    let additions = baseDates.intersection(practiceDates).subtracting(reportedDates.union(checkpoint.dates))
+                    baseDates.subtract(additions)
+                    if baseDates.count < checkpoint.summary.activeReviewDays {
+                        let scheduledDates = serverSeries.dailyReviews.compactMap { $0.reviewCount > 0 ? $0.date : nil }
+                        baseDates.formUnion(additions.intersection(scheduledDates))
+                    }
+                }
+            }
+            let canReplay = try baseDates.count == checkpoint.summary.activeReviewDays
+                && practiceDates.contains { $0 < today && !baseDates.contains($0) }
+                && makeProgressActivity(reviewDates: baseDates, today: today).summary == checkpoint.summary
+            if !canReplay {
+                mergedSummary = try mergeProgressSummary(
+                    serverBase: checkpoint.summary, localFallbackActiveDates: localDates, referenceLocalDate: today
+                )
+            } else if baseDates != serverDates {
+                mergedSummary = try makeProgressActivity(reviewDates: baseDates.union(localDates), today: today).summary
+            }
+        } else if checkpoint.referenceDate < today, let last = checkpoint.summary.lastReviewedOn,
+                  serverDates.count(where: { $0 <= last }) < checkpoint.summary.activeReviewDays {
+            let summary = checkpoint.summary
+            // A pending day can mask a missing historical day even when the date count matches.
+            let datesWithReviews = serverDates.union(reviewDates)
+            let candidate = datesWithReviews.count == summary.activeReviewDays ? datesWithReviews : activeDates
+            let matchingSummary = candidate.count == summary.activeReviewDays
+                ? try makeProgressActivity(reviewDates: candidate, today: checkpoint.referenceDate).summary : nil
+            if matchingSummary != summary {
+                (mergedSummary, continuedDays) = try checkpoint.advancedActivity(activeDates: activeDates, today: today)
+            }
+        }
+    }
+    if let mergedSummary, let serverSeries {
+        var states = Dictionary(uniqueKeysWithValues: serverSeries.streakDays.map { ($0.date, $0.state) })
+        for day in continuedDays where day.date >= scope.from {
+            states[day.date] = day.state
+        }
+        for date in activeDates where (scope.from...today).contains(date) {
+            states[date] = .reviewed
+        }
+        return ProgressPracticeProjection(practice: practice, summary: mergedSummary, states: states)
+    }
+    let activity = try makeProgressActivity(reviewDates: activeDates, today: today)
+    let days = makeProgressStreakDays(
+        range: try makeZeroFilledProgressDays(requestRange: progressRequestRange(scopeKey: scope)).map(\.date),
+        activeReviewDates: activeDates, evaluatedStreakDays: activity.streakDays + continuedDays, today: today
+    )
+    return ProgressPracticeProjection(
+        practice: practice, summary: mergedSummary ?? activity.summary,
+        states: Dictionary(uniqueKeysWithValues: days.map { ($0.date, $0.state) })
+    )
 }
 
 enum ReviewScheduleLocalCoverage: Hashable, Sendable {
@@ -286,7 +431,7 @@ private func mergeProgressSummary(
     )
 }
 
-private func progressSummaryByApplyingTodayReviewOverlay(
+func progressSummaryByApplyingTodayReviewOverlay(
     serverBase: ProgressSummary,
     referenceLocalDate: String
 ) throws -> ProgressSummary {

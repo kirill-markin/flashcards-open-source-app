@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactElement } from "react";
+import { useLayoutEffect, useRef, type ComponentProps, type ReactElement } from "react";
 import { Link } from "react-router";
 import { formatReviewProgressBadgeValue } from "../../../appData/progress/badge/reviewProgressBadge";
 import { useI18n } from "../../../i18n";
@@ -6,8 +6,8 @@ import { progressLeaderboardRoute, progressStreakRoute } from "../../../routes";
 import { useWorkspacePath } from "../../../useWorkspacePath";
 import type { ReviewProgressBadgeState } from "../../../types";
 import { ProgressLeaderboardShortcutIcon, ReviewProgressBadgeIcon, ReviewQueueShortcutIcon } from "../../shared/ReviewProgressBadgeIcon";
+import type { ReviewMode } from "../data/useReviewModeActions";
 import { ReviewFilterMenu } from "../filters/ReviewFilterMenu";
-import { ReviewMoreActionsMenu } from "./ReviewMoreActionsMenu";
 
 type ReviewLeaderboardBadgeState = Readonly<{
   isInteractive: boolean;
@@ -19,9 +19,9 @@ export type ReviewScreenHeaderProps = Readonly<{
   hasLoadedReviewData: boolean;
   isReviewMoreActionsMenuOpen: boolean;
   isReviewQueuePanelOpen: boolean;
+  mode: ReviewMode;
   onRetry: () => void;
-  onReviewFilterMenuOpenFromMoreActions: () => void;
-  onReviewMoreActionsMenuOpenChange: (isOpen: boolean) => void;
+  onOpenMoreActions: () => void;
   onReviewQueueShortcutClick: () => void;
   reviewQueueTotalCount: number;
   reviewLoadErrorMessage: string;
@@ -36,9 +36,9 @@ export function ReviewScreenHeader(props: ReviewScreenHeaderProps): ReactElement
     hasLoadedReviewData,
     isReviewMoreActionsMenuOpen,
     isReviewQueuePanelOpen,
+    mode,
     onRetry,
-    onReviewFilterMenuOpenFromMoreActions,
-    onReviewMoreActionsMenuOpenChange,
+    onOpenMoreActions,
     onReviewQueueShortcutClick,
     reviewQueueTotalCount,
     reviewLoadErrorMessage,
@@ -48,6 +48,12 @@ export function ReviewScreenHeader(props: ReviewScreenHeaderProps): ReactElement
   } = props;
   const { messages, t, formatCount, formatNumber, formatPluralMessage } = useI18n();
   const workspacePath = useWorkspacePath();
+  const moreTrigger = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+  useLayoutEffect(() => {
+    if (wasOpen.current && !isReviewMoreActionsMenuOpen) moreTrigger.current?.focus();
+    wasOpen.current = isReviewMoreActionsMenuOpen;
+  }, [isReviewMoreActionsMenuOpen]);
   const reviewQueueCountLabel = formatCount(reviewQueueTotalCount, messages.common.countLabels.card);
   const reviewQueueAriaLabel = `${t("reviewScreen.queue.title")}: ${reviewQueueCountLabel}`;
   const reviewProgressBadgeTodayStatus = reviewProgressBadge.hasReviewedToday
@@ -69,22 +75,12 @@ export function ReviewScreenHeader(props: ReviewScreenHeaderProps): ReactElement
     <div className="review-screen-header">
       <div className="screen-head review-screen-head">
         <div>
-          <h1 className="title">{t("reviewScreen.title")}</h1>
+          <h1 className="title" data-testid="review-current-mode">{t(`reviewScreen.mode.${mode}`)}</h1>
         </div>
         <div className="screen-actions review-screen-head-actions">
           <ReviewFilterMenu {...filterMenuProps} />
           <div className="review-filter-summary-wrap">
             <div className="review-progress-shortcuts">
-              <ReviewMoreActionsMenu
-                isOpen={isReviewMoreActionsMenuOpen}
-                isReviewFilterMenuOpen={filterMenuProps.isReviewFilterMenuOpen}
-                isReviewQueueShortcutDisabled={isReviewQueueShortcutDisabled}
-                onCloseReviewFilterMenu={filterMenuProps.handleCloseMenu}
-                onOpenChange={onReviewMoreActionsMenuOpenChange}
-                onOpenReviewFilterMenu={onReviewFilterMenuOpenFromMoreActions}
-                onReviewQueueShortcutClick={onReviewQueueShortcutClick}
-                selectedReviewFilterTitle={filterMenuProps.selectedReviewFilterTitle}
-              />
               <button
                 className="badge review-progress-badge review-screen-head-badge review-queue-shortcut"
                 type="button"
@@ -122,6 +118,24 @@ export function ReviewScreenHeader(props: ReviewScreenHeaderProps): ReactElement
                 <ReviewProgressBadgeIcon />
                 <span className="review-progress-badge-value">{formatReviewProgressBadgeValue(reviewProgressBadge.streakDays)}</span>
               </Link>
+              <button
+                ref={moreTrigger}
+                className="badge review-progress-badge review-screen-head-badge review-more-actions-trigger"
+                type="button"
+                aria-controls={isReviewMoreActionsMenuOpen ? "review-study-options" : undefined}
+                aria-expanded={isReviewMoreActionsMenuOpen}
+                aria-haspopup="dialog"
+                aria-label={t("reviewScreen.moreActions.ariaLabel")}
+                title={t("reviewScreen.moreActions.ariaLabel")}
+                data-testid="review-more-actions-trigger"
+                onClick={onOpenMoreActions}
+              >
+                <svg className="review-progress-badge-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <circle cx="5" cy="12" r="2" fill="currentColor" />
+                  <circle cx="12" cy="12" r="2" fill="currentColor" />
+                  <circle cx="19" cy="12" r="2" fill="currentColor" />
+                </svg>
+              </button>
             </div>
           </div>
         </div>

@@ -692,10 +692,13 @@ extension FlashcardsStore {
                         self.globalErrorMessage = ""
                         return .stopSync
                     } catch {
-                        // The silent restore captures its failure and rethrows it boxed in
-                        // `ObservedTechnicalError`, so this check has to look through the box.
+                        // A restore can have linked the workspace or accepted a local edit during the request.
                         if self.shouldResetLocalStateAfterAuthenticatedSilentRestoreFailure(
                             error: technicalErrorPresentationSource(error: error)
+                        ), try self.isAuthenticatedSilentRestoreEligible(
+                            configuration: configuration,
+                            hasStoredCredentials: hasStoredCredentials,
+                            hasStoredGuestSession: hasStoredGuestSession
                         ) {
                             try self.resetLocalStateForCloudIdentityChange()
                             self.globalErrorMessage = ""

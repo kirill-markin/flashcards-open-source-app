@@ -16,7 +16,9 @@ import {
   createMediaTransferQueueStore,
   createMetaStore,
   createOutboxStore,
+  createPracticeAnswersStore,
   createProgressDailyCountsStore,
+  createReviewDeferralsStore,
   createReviewEventsIndexes,
   createReviewEventsStore,
   createWorkspaceSettingsStore,
@@ -476,6 +478,11 @@ function upgradeToVersion18(database: IDBDatabase): void {
   }
 }
 
+function upgradeToVersion20(database: IDBDatabase): void {
+  createReviewDeferralsStore(database);
+  createPracticeAnswersStore(database);
+}
+
 export function upgradeDatabase(
   database: IDBDatabase,
   oldVersion: number,
@@ -540,5 +547,9 @@ export function upgradeDatabase(
 
   if (shouldRunVersionUpgrade(oldVersion, newVersion, 18)) {
     upgradeToVersion18(database);
+  }
+
+  if (shouldRunVersionUpgrade(oldVersion, newVersion, 20)) {
+    upgradeToVersion20(database);
   }
 }

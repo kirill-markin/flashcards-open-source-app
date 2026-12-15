@@ -104,11 +104,30 @@ enum CloudSyncMapper {
         )
     }
 
+    static func makeReviewDeferral(payload: RemoteReviewDeferralChangePayload) -> LocalReviewDeferral {
+        LocalReviewDeferral(
+            cardId: payload.cardId,
+            deferralId: payload.deferralId,
+            deferredUntilMillis: payload.deferredUntilMillis,
+            clientUpdatedAtMillis: payload.clientUpdatedAtMillis,
+            lastModifiedByReplicaId: payload.lastModifiedByReplicaId,
+            lastOperationId: payload.lastOperationId,
+            fsrsLastReviewedAtMillis: payload.fsrsLastReviewedAtMillis,
+            maintenanceRevision: payload.maintenanceRevision,
+            deletedAtMillis: payload.deletedAtMillis
+        )
+    }
+
     static func makeSyncBootstrapEntry(
         workspaceId: String,
         entry: RemoteSyncBootstrapEntryEnvelope
     ) -> SyncBootstrapEntry {
         switch entry.payload {
+        case .reviewDeferral(let payload):
+            return SyncBootstrapEntry(
+                entityType: entry.entityType, entityId: entry.entityId, action: entry.action,
+                payload: .reviewDeferral(payload)
+            )
         case .card(let payload):
             return SyncBootstrapEntry(
                 entityType: entry.entityType,
@@ -146,6 +165,11 @@ enum CloudSyncMapper {
     /// backend, update both this function and `RemoteSyncChangeEnvelope`.
     static func makeSyncChange(workspaceId: String, change: RemoteSyncChangeEnvelope) -> SyncChange {
         switch change.payload {
+        case .reviewDeferral(let payload):
+            return SyncChange(
+                changeId: change.changeId, entityType: change.entityType, entityId: change.entityId,
+                action: change.action, payload: .reviewDeferral(payload)
+            )
         case .card(let payload):
             return SyncChange(
                 changeId: change.changeId,

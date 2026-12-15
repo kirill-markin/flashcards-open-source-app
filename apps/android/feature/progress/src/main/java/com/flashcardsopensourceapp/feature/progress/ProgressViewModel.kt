@@ -282,12 +282,35 @@ private fun createLoadedProgressUiState(
     leaderboardProfileSheet: ProgressLeaderboardProfileSheetUiState?
 ): ProgressUiState {
     val today = LocalDate.parse(seriesSnapshot.renderedSeries.to)
-    val insights: CloudProgressInsights? = summarySnapshot?.renderedSummary?.insights
+    val scope = seriesSnapshot.scopeKey
+    val summary = summarySnapshot?.takeIf {
+        it.scopeKey.scopeId == scope.scopeId && it.scopeKey.timeZone == scope.timeZone &&
+            it.scopeKey.referenceLocalDate == scope.to && it.practiceIdentity == seriesSnapshot.practiceIdentity
+    }
+    val profileSheet = if (leaderboardProfileSheet is ProgressLeaderboardProfileSheetUiState.Ready &&
+        leaderboardProfileSheet.selectedProfile.isViewer && summary != null
+    ) {
+        val profile = leaderboardProfileSheet.profile
+        val viewerId = leaderboardSnapshot?.takeIf { it.scopeKey.scopeId == scope.scopeId }
+            ?.renderedLeaderboard?.windows?.firstOrNull()?.viewer?.publicProfileId
+        val streakLeaderboard = streakLeaderboardSnapshot?.takeIf { it.scopeKey.scopeId == scope.scopeId }
+            ?.renderedLeaderboard as? CloudProgressStreakLeaderboard.Ready
+        if (profile.publicProfileId == leaderboardProfileSheet.selectedProfile.publicProfileId &&
+            (profile.publicProfileId == viewerId || profile.publicProfileId == streakLeaderboard?.viewer?.publicProfileId)
+        ) {
+            leaderboardProfileSheet.copy(profile = profile.copy(currentStreakDays = summary.renderedSummary.currentStreakDays))
+        } else leaderboardProfileSheet
+    } else leaderboardProfileSheet
     return seriesSnapshot.renderedSeries.toUiState(
         locale = Locale.getDefault(),
         today = today,
-        summary = summarySnapshot?.toUiState() ?: ProgressSummaryUiState.Loading,
-        reviewSchedule = reviewScheduleSnapshot?.renderedSchedule?.toUiState(insights = insights),
+        summary = summary?.toUiState() ?: ProgressSummaryUiState.Loading,
+        reviewSchedule = reviewScheduleSnapshot?.renderedSchedule?.toUiState(insights = summary?.renderedSummary?.insights),
+        practiceSection = seriesSnapshot.practice?.takeIf {
+            it.identity == summary?.practiceIdentity && it.scopeKey == scope
+        }?.let {
+            ProgressPracticeSectionUiState(it.identity, LocalDate.parse(scope.from), today, it.lifetime, it.period)
+        },
         leaderboardSection = createProgressLeaderboardSectionUiState(
             snapshot = leaderboardSnapshot,
             selectedWindowKey = selectedLeaderboardWindowKey
@@ -295,7 +318,7 @@ private fun createLoadedProgressUiState(
         streakLeaderboardSection = createProgressStreakLeaderboardSectionUiState(
             snapshot = streakLeaderboardSnapshot
         ),
-        leaderboardProfileSheet = leaderboardProfileSheet
+        leaderboardProfileSheet = profileSheet
     )
 }
 
@@ -456,6 +479,7 @@ private fun CloudProgressSeries.toUiState(
     today: LocalDate,
     summary: ProgressSummaryUiState,
     reviewSchedule: ProgressReviewScheduleSectionUiState?,
+    practiceSection: ProgressPracticeSectionUiState?,
     leaderboardSection: ProgressLeaderboardSectionUiState,
     streakLeaderboardSection: ProgressStreakLeaderboardSectionUiState,
     leaderboardProfileSheet: ProgressLeaderboardProfileSheetUiState?
@@ -501,6 +525,7 @@ private fun CloudProgressSeries.toUiState(
         streakSection = streakSection,
         reviewsSection = reviewsSection,
         reviewScheduleSection = reviewSchedule,
+        practiceSection = practiceSection,
         recordsSection = loadedSummary?.let { cloudSummary ->
             cloudSummary.insights?.let { insights ->
                 createProgressRecordsSectionUiState(

@@ -219,7 +219,9 @@ final class DatabaseCore {
 
     func resetForAccountDeletion() throws {
         let migrator = LocalDatabaseMigrator(core: self)
-        try migrator.resetLocalSchema()
+        try self.inTransaction {
+            try migrator.resetLocalSchema()
+        }
         try migrator.migrate()
         _ = try LocalDatabaseBootstrapper(core: self).ensureDefaultState()
         // `DatabaseCore` outlives the reset, so without this line the property would

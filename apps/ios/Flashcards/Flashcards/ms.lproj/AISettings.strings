@@ -1093,4 +1093,13 @@
 "settings.firstReviewOnboarding.note" = "Matikan untuk melihat panduan sekali lagi apabila anda mengulang kaji kad.";
 "settings.firstCardAdditionOnboarding.title" = "Panduan mencipta kad pertama selesai";
 "settings.firstCardAdditionOnboarding.note" = "Matikan untuk melihat panduan sekali lagi apabila tiada kad untuk diulang kaji.";
+"settings.later.title" = "Kemudian";
+"settings.later.enabled" = "Tunjukkan butang Kemudian";
+"settings.later.review" = "Ulang";
+"settings.practice.title" = "Latihan";
+"settings.reviewDuration.section" = "Sela masa";
+"settings.reviewDuration.hours" = "%@ (jam)";
+"settings.reviewDuration.minutes" = "%@ (minit)";
+"settings.reviewDuration.invalid" = "Masukkan nilai melebihi sifar yang bersamaan dengan bilangan saat yang bulat.";
+"settings.reviewDuration.tooLong" = "Masukkan tempoh yang lebih pendek.";
 "settings.subscription.allowanceReset" = "Kuota mesej AI anda ditetapkan semula pada hari pertama setiap bulan pada pukul 00:00 UTC.";

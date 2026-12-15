@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from "react";
+import { Activity, Suspense, lazy, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from "react";
 import { BrowserRouter, NavLink, Navigate, Route, Routes as RouterRoutes, useLocation, useNavigate } from "react-router";
 import { AccountAccentTheme } from "./premium/accentColor";
 import { AccountThemeAttribute } from "./premium/theme";
@@ -29,7 +29,7 @@ import { ChatLayoutProvider, useChatLayout } from "./chat/layout/ChatLayoutConte
 import { ChatSessionControllerProvider } from "./chat/sessionController";
 import { ChatToggle } from "./chat/layout/ChatToggle";
 import { AnchoredFloatingOverlay, useAnchoredFloatingOutsidePointerDismiss, type AnchoredFloatingOverlayMinimumWidth } from "./floating";
-import { useAppErrorDialog } from "./appError/AppErrorContext";
+import { useAppErrorDialog, useIsAppErrorDialogOpen } from "./appError/AppErrorContext";
 import { type TranslationKey, useI18n } from "./i18n";
 import { AppErrorBoundary, wrapRoutesComponent } from "./observability/instrument";
 import { getPublicSiteHomeUrl } from "./publicSiteUrl";
@@ -80,8 +80,10 @@ import {
   settingsFeedbackRoute,
   settingsHubRoute,
   settingsLanguageRoute,
+  settingsLaterRoute,
   settingsLeaderboardParticipationRoute,
   settingsNotificationsRoute,
+  settingsPracticeRoute,
   settingsReviewAnimationsRoute,
   settingsAccentColorRoute,
   settingsResetStudyProgressRoute,
@@ -111,6 +113,7 @@ import { LibraryScreen } from "./screens/library/LibraryScreen";
 import { ProgressScreen } from "./screens/progress/ProgressScreen";
 import { ReviewDueBadge } from "./screens/review/ReviewDueBadge";
 import { ReviewScreen } from "./screens/review/ReviewScreen";
+import { useReviewTimingSettings } from "./screens/settings/ReviewDurationInput";
 import { aiImportSources } from "./screens/settings/workspace/packages/aiImportSources";
 import { WorkspacePackageImportProvider } from "./screens/settings/workspace/packages/fileImport/WorkspacePackageImportContext";
 import { ShareAppScreen } from "./screens/share/ShareAppScreen";
@@ -233,6 +236,12 @@ const AccentColorSettingsScreen = lazy(async () => import("./screens/settings/Ac
 })));
 const ReviewAnimationsSettingsScreen = lazy(async () => import("./screens/settings/ReviewAnimationsSettingsScreen").then((module) => ({
   default: module.ReviewAnimationsSettingsScreen,
+})));
+const LaterSettingsScreen = lazy(async () => import("./screens/settings/LaterSettingsScreen").then((module) => ({
+  default: module.LaterSettingsScreen,
+})));
+const PracticeSettingsScreen = lazy(async () => import("./screens/settings/PracticeSettingsScreen").then((module) => ({
+  default: module.PracticeSettingsScreen,
 })));
 const ThisDeviceSettingsScreen = lazy(async () => import("./screens/settings/ThisDeviceSettingsScreen").then((module) => ({
   default: module.ThisDeviceSettingsScreen,
@@ -622,6 +631,8 @@ export function AppShell(): ReactElement {
     isChoosingWorkspace,
     isSyncing,
     errorMessage,
+    reviewModeSyncIssues,
+    markReviewModeSyncIssuesDisplayed,
     technicalError,
     initialize,
     chooseWorkspace,
@@ -632,6 +643,7 @@ export function AppShell(): ReactElement {
   const workspacePath = useWorkspacePath();
   const reviewDueCount = useReviewDueBadgeCount();
   const { indexedDbOpenRecoveryState } = useAppErrorDialog();
+  const isAppErrorDialogOpen = useIsAppErrorDialogOpen();
   const [isMobileNavigationOpen, setIsMobileNavigationOpen] = useState<boolean>(false);
   const topbarShellRef = useRef<HTMLElement | null>(null);
   const mobileNavigationToggleRef = useRef<HTMLButtonElement | null>(null);
@@ -717,6 +729,47 @@ export function AppShell(): ReactElement {
     : technicalError === null
       ? errorMessage
       : visibleTechnicalErrorMessage;
+
+  const observeReviewModeBanner = useCallback(function observeReviewModeBanner(
+    banner: HTMLDivElement | null,
+  ): (() => void) | undefined {
+    if (banner === null || reviewModeSyncIssues.length === 0 || isAppErrorDialogOpen) return;
+    let displayTimer: number | undefined;
+    const observer = new MutationObserver(updateDisplayTimer);
+
+    function isReadable(): boolean {
+      return document.visibilityState === "visible"
+        && !Array.from(document.querySelectorAll('dialog[open], [aria-modal="true"]'))
+          .some((dialog) => dialog.getClientRects().length > 0);
+    }
+
+    function stopObserving(): void {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", updateDisplayTimer);
+      window.clearTimeout(displayTimer);
+    }
+
+    function updateDisplayTimer(): void {
+      if (!isReadable()) {
+        window.clearTimeout(displayTimer);
+        displayTimer = undefined;
+      } else if (displayTimer === undefined) {
+        displayTimer = window.setTimeout(() => {
+          displayTimer = undefined;
+          if (!isReadable()) return;
+          stopObserving();
+          markReviewModeSyncIssuesDisplayed();
+        }, 4_000);
+      }
+    }
+
+    observer.observe(document.body, {
+      subtree: true, childList: true, attributeFilter: ["open", "aria-modal", "hidden", "style"],
+    });
+    document.addEventListener("visibilitychange", updateDisplayTimer);
+    updateDisplayTimer();
+    return stopObserving;
+  }, [isAppErrorDialogOpen, markReviewModeSyncIssuesDisplayed, reviewModeSyncIssues.length]);
 
   const selectInitialWorkspace = useCallback(async function selectInitialWorkspace(workspaceId: string): Promise<void> {
     if (indexedDbOpenRecoveryState.hasFailed()) {
@@ -1060,9 +1113,26 @@ export function AppShell(): ReactElement {
           </AnchoredFloatingOverlay>
         </header>
       </div>
-      {visibleGlobalErrorMessage !== "" ? (
+      {visibleGlobalErrorMessage !== "" || reviewModeSyncIssues.length > 0 ? (
         <div className="global-error-wrap">
-          <div className="global-error">{visibleGlobalErrorMessage}</div>
+          <div ref={observeReviewModeBanner} className="global-error">
+            {visibleGlobalErrorMessage}
+            {reviewModeSyncIssues.map(({ kind, reason, message }) => (
+              <details
+                key={`${kind}:${reason === "saved" ? "rejected" : reason}:${message}`}
+                className="app-error-dialog-details"
+                data-testid={`sync-issue-${kind}`}
+              >
+                <summary>
+                  {kind === "unsupported"
+                    ? `${t("reviewScreen.actions.later")} / ${t("reviewScreen.mode.practice")} · ${t("common.unavailable")}`
+                    : t(kind === "practice_answer" ? "reviewScreen.mode.practice" : "reviewScreen.actions.later")}
+                  {" · "}{t("app.syncFailed")} · {t("appError.technicalError.detailsToggle")}
+                </summary>
+                <pre>{message}</pre>
+              </details>
+            ))}
+          </div>
         </div>
       ) : null}
       <RoutedShell reviewDueCount={reviewDueCount} />
@@ -1092,6 +1162,7 @@ function buildChatMainContentClassName(isFullscreenChat: boolean, isOpen: boolea
 
 export function RoutedShell({ reviewDueCount }: Readonly<{ reviewDueCount: number }>): ReactElement {
   const { session, sessionVerificationState, activeWorkspace } = useAppData();
+  const timingEditor = useReviewTimingSettings();
   const isGuest = session?.browserGuestCapabilities?.isGuest === true;
   const instructionsScope = useWorkspaceChatInstructionsScope(session, sessionVerificationState, activeWorkspace?.workspaceId ?? null);
   const chatInstructionsScreen = instructionsScope === null
@@ -1105,6 +1176,22 @@ export function RoutedShell({ reviewDueCount }: Readonly<{ reviewDueCount: numbe
   const contentRef = useRef<HTMLDivElement | null>(null);
   const shellClassName = `${buildChatLayoutShellClassName(isFullscreenChat, isOpen)}${instructionsClassName}`;
   const contentClassName = buildChatMainContentClassName(isFullscreenChat, isOpen);
+
+  function renderReviewDestination(editor: ReactElement | null): ReactElement {
+    const fromReview = activeWorkspace !== null
+      && location.state?.parentPath === buildWorkspaceRoute(activeWorkspace.workspaceId, reviewRoute);
+
+    return (
+      <>
+        {editor === null || fromReview ? (
+          <Activity mode={editor === null ? "visible" : "hidden"}>
+            <ReviewScreen workspaceDueCount={reviewDueCount} />
+          </Activity>
+        ) : null}
+        {editor === null ? null : renderDeferredRoute(editor, "loading.settings")}
+      </>
+    );
+  }
 
   useEffect(() => {
     if (contentRef.current !== null) {
@@ -1153,10 +1240,9 @@ export function RoutedShell({ reviewDueCount }: Readonly<{ reviewDueCount: numbe
           {renderLegacyLibraryRedirects(legacySettingsExportRoute, libraryNibomoExportRoute, [""])}
           {renderLegacyLibraryRedirects("/decks", libraryDecksRoute, ["", "/new", "/:deckId/edit", "/:deckId"])}
           {renderLegacyLibraryRedirects("/tags", libraryTagsRoute, [""])}
-          <Route
-            path={`${workspaceRoutePattern}${reviewRoute}`}
-            element={<ReviewScreen workspaceDueCount={reviewDueCount} />}
-          />
+          <Route path={`${workspaceRoutePattern}${reviewRoute}`} element={renderReviewDestination(null)} />
+          <Route path={`${workspaceRoutePattern}${settingsLaterRoute}`} element={renderReviewDestination(<LaterSettingsScreen editor={timingEditor} />)} />
+          <Route path={`${workspaceRoutePattern}${settingsPracticeRoute}`} element={renderReviewDestination(<PracticeSettingsScreen editor={timingEditor} />)} />
           <Route path={`${workspaceRoutePattern}${progressRoute}`} element={<ProgressScreen />} />
           <Route path={`${workspaceRoutePattern}${settingsHubRoute}`} element={renderDeferredRoute(<SettingsScreen />, "loading.settings")} />
           <Route

@@ -40,7 +40,8 @@ fun createAppDatabaseMigrations(): Array<Migration> {
         migration30To31,
         migration31To32,
         migration32To33,
-        migration33To34
+        migration33To34,
+        migration34To35
     )
 }
 
@@ -1077,6 +1078,97 @@ val migration33To34: Migration = object : Migration(33, 34) {
             "CREATE TABLE main.card_addition_guide_refresh (" +
                 "accountKey TEXT NOT NULL PRIMARY KEY, revision TEXT NOT NULL, latestAdditionAt TEXT, " +
                 "settings_completed INTEGER, settings_previousCompleted INTEGER, settings_previousCutoff TEXT)"
+        )
+    }
+}
+
+val migration34To35: Migration = object : Migration(34, 35) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE main.review_mode_sync_state (
+                ownerKey TEXT NOT NULL,
+                workspaceId TEXT NOT NULL,
+                lastPracticeSequenceId INTEGER NOT NULL DEFAULT 0,
+                hasHydratedPracticeHistory INTEGER NOT NULL DEFAULT 0,
+                reviewDeferralsSnapshotHotChangeId INTEGER,
+                deferralRevision INTEGER NOT NULL DEFAULT 0,
+                practiceRevision INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(ownerKey, workspaceId),
+                FOREIGN KEY(workspaceId) REFERENCES workspaces(workspaceId) ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX main.index_review_mode_sync_state_workspaceId ON review_mode_sync_state(workspaceId)")
+        db.execSQL(
+            """
+            CREATE TABLE main.review_deferrals (
+                ownerKey TEXT NOT NULL,
+                workspaceId TEXT NOT NULL,
+                cardId TEXT NOT NULL,
+                deferralId TEXT,
+                deferredUntilMillis INTEGER,
+                clientUpdatedAtMillis INTEGER NOT NULL,
+                lastModifiedByReplicaId TEXT NOT NULL,
+                lastOperationId TEXT NOT NULL,
+                fsrsLastReviewedAtMillis INTEGER,
+                maintenanceRevision INTEGER,
+                deletedAtMillis INTEGER,
+                PRIMARY KEY(ownerKey, workspaceId, cardId),
+                FOREIGN KEY(ownerKey, workspaceId) REFERENCES review_mode_sync_state(ownerKey, workspaceId) ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE UNIQUE INDEX main.index_review_deferrals_ownerKey_workspaceId_deferralId
+            ON review_deferrals(ownerKey, workspaceId, deferralId)
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE INDEX main.index_review_deferrals_ownerKey_workspaceId_deletedAtMillis_deferredUntilMillis_cardId
+            ON review_deferrals(ownerKey, workspaceId, deletedAtMillis, deferredUntilMillis, cardId)
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE main.practice_answers (
+                ownerKey TEXT NOT NULL,
+                workspaceId TEXT NOT NULL,
+                attemptId TEXT NOT NULL,
+                cardId TEXT NOT NULL,
+                sessionId TEXT NOT NULL,
+                rating INTEGER NOT NULL,
+                answeredAtMillis INTEGER NOT NULL,
+                timeZone TEXT NOT NULL,
+                localDate TEXT NOT NULL,
+                answeredAtServerIso TEXT,
+                practiceSequenceId INTEGER,
+                delaySeconds INTEGER NOT NULL,
+                shownEarly INTEGER NOT NULL,
+                PRIMARY KEY(ownerKey, workspaceId, attemptId),
+                FOREIGN KEY(ownerKey, workspaceId) REFERENCES review_mode_sync_state(ownerKey, workspaceId) ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE UNIQUE INDEX main.index_practice_answers_ownerKey_workspaceId_practiceSequenceId
+            ON practice_answers(ownerKey, workspaceId, practiceSequenceId)
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE INDEX main.index_practice_answers_ownerKey_workspaceId_localDate_answeredAtMillis_attemptId
+            ON practice_answers(ownerKey, workspaceId, localDate, answeredAtMillis, attemptId)
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE INDEX main.index_practice_answers_ownerKey_workspaceId_cardId_answeredAtMillis_attemptId
+            ON practice_answers(ownerKey, workspaceId, cardId, answeredAtMillis, attemptId)
+            """.trimIndent()
         )
     }
 }

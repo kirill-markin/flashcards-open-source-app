@@ -40,9 +40,12 @@ extension FlashcardsStore {
         self.visibleAnalyticsSurface(tab: self.currentVisibleTab)
     }
 
-    /// The surface a tab shows: Library names the page on top of its stack.
     func visibleAnalyticsSurface(tab: AppTab) -> AnalyticsSurface {
-        tab == .library ? self.currentLibraryAnalyticsSurface : analyticsSurface(tab: tab)
+        switch tab {
+        case .library: self.currentLibraryAnalyticsSurface
+        case .settings: self.currentSettingsAnalyticsSurface
+        default: analyticsSurface(tab: tab)
+        }
     }
 }
 

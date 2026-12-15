@@ -1,5 +1,6 @@
 package com.flashcardsopensourceapp.feature.review
 
+import com.flashcardsopensourceapp.data.local.model.review.ReviewFilter
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.time.Duration
@@ -24,7 +25,8 @@ internal enum class ReviewDataRebuildReason {
 internal data class ReviewDataRebuild(
     val reason: ReviewDataRebuildReason,
     val generation: Long,
-    val workspaceId: String?
+    val workspaceId: String?,
+    val requestedFilter: ReviewFilter
 )
 
 internal val reviewSafetyRebuildInterval: Duration = 10.minutes

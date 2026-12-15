@@ -329,6 +329,11 @@ const swCatalog: TranslationCatalog = {
       vsUsual: "dhidi ya wastani wako",
       studyTime: "Muda wa kusoma · ≈ {{count}} dak",
     },
+    practice: {
+      answers: "Majibu ya mazoezi",
+      distinctCards: "Kadi tofauti za mazoezi",
+      byCard: "Majibu kwa kila kadi",
+    },
     records: {
       title: "Rekodi",
       bestDay: "Siku bora",
@@ -360,7 +365,7 @@ const swCatalog: TranslationCatalog = {
       title: "Ubao wa viwango vya ukadiriaji",
       loading: "Inapakia ubao wa viwango vya ukadiriaji...",
       infoToggleLabel: "Kuhusu ubao wa viwango vya ukadiriaji",
-      info: "Marudio yaliyokadiriwa Ngumu, Nzuri au Rahisi huhesabiwa katika nafasi yako. Marudio ya Tena hayahesabiwi.",
+      info: "Katika hali ya Marudio, ukadiriaji wa Ngumu, Nzuri na Rahisi huhesabiwa katika nafasi yako. Ukadiriaji wa Tena na hali ya Mazoezi havihesabiwi.",
       periodsLabel: "Kipindi cha ubao wa viwango vya ukadiriaji",
       periods: {
         last24Hours: "Saa 24",
@@ -448,7 +453,7 @@ const swCatalog: TranslationCatalog = {
       title: "Ubao wa viwango vya mfululizo",
       loading: "Inapakia ubao wa viwango vya mfululizo...",
       infoToggleLabel: "Kuhusu ubao wa viwango vya mfululizo",
-      info: "Siku za mfululizo wa sasa huamua nafasi yako. Siku ya mfululizo ni siku yoyote ya eneo lako yenye angalau rudio moja la kadi lililokadiriwa Tena, Ngumu, Nzuri au Rahisi. Muhtasari wa umma usipopatikana bado, mfululizo wako wa sasa wa kifaa huonyeshwa.",
+      info: "Ukadiriaji wowote katika Marudio au Mazoezi huhesabiwa mara moja kwa siku kulingana na saa za eneo lako. Nafasi husasishwa kila siku kulingana na urefu wa mfululizo wako wa sasa. Kabla ya orodha kupatikana, utaona mfululizo wa kifaa hiki.",
       updatedAt: "Imesasishwa {{duration}} zilizopita",
       guestBody: "Ingia ili kulinganisha mfululizo wako wa sasa na wa wanafunzi wengine.",
       participationDisabledBody: "Viwango vya mfululizo vimefichwa wakati ushiriki kwenye ubao wa viwango umezimwa. Uwashe tena ili kuona wanafunzi wengine na nafasi yako.",
@@ -1066,6 +1071,15 @@ const swCatalog: TranslationCatalog = {
     title: "Mwongozo wa marudio ya kwanza umekamilika",
     description: "Zima ili kuona mwongozo tena unapopitia kadi.",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "Chagua muda wa kuahirisha kadi katika kila hali.",
+    laterToggleTitle: "Onyesha kitufe cha Baadaye",
+    practiceSubtitle: "Weka muda wa kusubiri kabla ya kadi kurudi kwa kila ukadiriaji na kwa chaguo la Baadaye.",
+    hours: "{{label}} (saa)",
+    minutes: "{{label}} (dakika)",
+    invalidDuration: "Weka thamani chanya inayolingana na idadi kamili ya sekunde.",
+    durationTooLong: "Muda huu ni mrefu sana. Weka thamani ndogo zaidi.",
+  },
   reviewAnimationsSettings: {
     title: "Uhuishaji wa Marudio",
     subtitle: "Dhibiti uhuishaji wa mwitikio unaoonyeshwa baada ya kukadiria kadi.",
@@ -1179,6 +1193,8 @@ const swCatalog: TranslationCatalog = {
       createCard: "Unda kadi mwenyewe",
       createWithAi: "Unda kadi kwa AI",
       edit: "Hariri",
+      later: "Baadaye",
+      laterAriaLabel: "Onyesha kadi hii baadaye",
       retry: "Jaribu tena",
       revealAnswer: "Onyesha jibu",
       reviewAllCards: "Rudia kadi zote · {{count}} za kurudia",
@@ -1239,8 +1255,16 @@ const swCatalog: TranslationCatalog = {
       unavailable: "Midia haipatikani",
       videoLabel: "Kiambatisho cha video",
     },
+    mode: {
+      label: "Hali ya kusoma",
+      review: "Marudio",
+      practice: "Mazoezi",
+      reviewDescription: "Ukadiriaji wako huamua lini utarudia kila kadi.",
+      practiceDescription: "Rudia kadi ulizochagua bila kubadili ratiba ya marudio. Kadi zinaweza kurudi mapema kuliko ilivyopangwa.",
+    },
     moreActions: {
-      ariaLabel: "Vitendo zaidi vya marudio",
+      ariaLabel: "Chaguo za kusoma",
+      close: "Funga chaguo za kusoma",
     },
     queue: {
       close: "Funga foleni",

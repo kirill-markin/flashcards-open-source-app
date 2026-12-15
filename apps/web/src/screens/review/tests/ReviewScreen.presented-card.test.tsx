@@ -35,18 +35,12 @@ describe("ReviewScreen presented card preservation", () => {
 
     const suspended: Card = { ...shown, status: "suspended" };
     state.cards = [suspended, prepared, newHead];
-    state.appData.getCardById.mockImplementation(async (cardId: string): Promise<Card> => {
-      if (cardId === shown.cardId) {
-        return suspended;
-      }
-      throw new Error(`Unexpected card lookup: ${cardId}`);
-    });
     state.reviewQueue = [newHead, prepared];
     state.reviewTimeline = [newHead, prepared];
     state.appData.localReadVersion = 1;
     await rerenderReviewScreen();
 
-    expect(state.appData.getCardById).toHaveBeenCalledWith(shown.cardId);
+    expect(state.appData.getCardById).not.toHaveBeenCalled();
     const pane = getContainer().querySelector('[data-testid="review-pane"]');
     expect(pane?.textContent).toContain("Prepared front");
     expect(pane?.textContent).not.toContain("Shown front");
@@ -57,7 +51,7 @@ describe("ReviewScreen presented card preservation", () => {
     ]);
   });
 
-  it("keeps an omitted presented card stable across a bounded refresh and advances to the canonical head after review", async () => {
+  it("keeps the presented and prepared cards stable across a bounded refresh and reappearance", async () => {
     const state = getState();
     const currentCard = createCard({
       cardId: "card-current",
@@ -84,14 +78,7 @@ describe("ReviewScreen presented card preservation", () => {
     state.cards = [currentCard, ...recentCards, futureCard];
     state.reviewQueue = [currentCard];
     state.reviewTimeline = [currentCard, ...recentCards, futureCard];
-    state.appData.getCardById.mockImplementation(async (cardId: string): Promise<Card> => {
-      if (cardId === currentCard.cardId) {
-        return currentCard;
-      }
-
-      throw new Error(`Unexpected card lookup: ${cardId}`);
-    });
-    state.appData.submitReviewItem.mockImplementation(async (): Promise<Card> => currentCard);
+    state.appData.submitReviewItem.mockResolvedValueOnce(currentCard).mockResolvedValueOnce(recentCards[0]);
 
     await renderReviewScreen();
 
@@ -104,7 +91,7 @@ describe("ReviewScreen presented card preservation", () => {
 
     await rerenderReviewScreen();
 
-    expect(state.appData.getCardById).toHaveBeenCalledWith("card-current");
+    expect(state.appData.getCardById).not.toHaveBeenCalled();
     expect(getContainer().textContent).toContain("Current front");
     await openReviewQueue();
     const queueTitlesAfterRefresh = [...getContainer().querySelectorAll(".review-queue-card-title")].map((element) => element.textContent);
@@ -131,10 +118,17 @@ describe("ReviewScreen presented card preservation", () => {
     const queueTitlesAfterReappearance = [...getContainer().querySelectorAll(".review-queue-card-title")].map((element) => element.textContent);
     expect(queueTitlesAfterReappearance).toEqual([
       "Recent due 1 front",
+      "Recent due 2 front",
       "Current front",
-      ...recentCards.slice(1).map((card) => card.frontText),
+      ...recentCards.slice(2).map((card) => card.frontText),
       "Future front",
     ]);
+
+    await revealAnswer();
+    await dispatchDocumentKeydown("3");
+
+    expect(state.appData.submitReviewItem).toHaveBeenLastCalledWith("card-recent-1", 2);
+    expect(getContainer().querySelector('[data-testid="review-pane"]')?.textContent).toContain("Recent due 2 front");
   });
 
   it("does not preserve an omitted presented card after it stops matching the selected filter", async () => {
@@ -167,14 +161,6 @@ describe("ReviewScreen presented card preservation", () => {
     state.cards = [currentCard, ...canonicalCards];
     state.reviewQueue = [currentCard];
     state.reviewTimeline = [currentCard, ...canonicalCards];
-    state.appData.getCardById.mockImplementation(async (cardId: string): Promise<Card> => {
-      if (cardId === currentCard.cardId) {
-        return currentCardWithoutSelectedTag;
-      }
-
-      throw new Error(`Unexpected card lookup: ${cardId}`);
-    });
-
     await renderReviewScreen();
 
     expect(getContainer().textContent).toContain("Current filter front");
@@ -186,7 +172,7 @@ describe("ReviewScreen presented card preservation", () => {
 
     await rerenderReviewScreen();
 
-    expect(state.appData.getCardById).toHaveBeenCalledWith("card-current-filter");
+    expect(state.appData.getCardById).not.toHaveBeenCalled();
     expect(getContainer().textContent).toContain("Filter head 1 front");
     expect(getContainer().textContent).not.toContain("Current filter front");
     await openReviewQueue();
@@ -218,14 +204,6 @@ describe("ReviewScreen presented card preservation", () => {
     state.cards = [currentCard, ...canonicalCards];
     state.reviewQueue = [currentCard];
     state.reviewTimeline = [currentCard, ...canonicalCards];
-    state.appData.getCardById.mockImplementation(async (cardId: string): Promise<Card> => {
-      if (cardId === currentCard.cardId) {
-        return currentCardAfterReview;
-      }
-
-      throw new Error(`Unexpected card lookup: ${cardId}`);
-    });
-
     await renderReviewScreen();
 
     expect(getContainer().textContent).toContain("Current not due front");
@@ -242,7 +220,7 @@ describe("ReviewScreen presented card preservation", () => {
       throw new Error("Review pane was not found");
     }
 
-    expect(state.appData.getCardById).toHaveBeenCalledWith("card-current-not-due");
+    expect(state.appData.getCardById).not.toHaveBeenCalled();
     expect(reviewPane.textContent).toContain("Not due head 1 front");
     expect(reviewPane.textContent).not.toContain("Current not due front");
     await openReviewQueue();
@@ -273,9 +251,6 @@ describe("ReviewScreen presented card preservation", () => {
     state.cards = [currentCard, ...canonicalCards];
     state.reviewQueue = [currentCard];
     state.reviewTimeline = [currentCard, ...canonicalCards];
-    state.appData.getCardById.mockImplementation(async (cardId: string): Promise<Card> => {
-      throw new Error(`Card not found: ${cardId}`);
-    });
 
     await renderReviewScreen();
 
@@ -288,7 +263,7 @@ describe("ReviewScreen presented card preservation", () => {
 
     await rerenderReviewScreen();
 
-    expect(state.appData.getCardById).toHaveBeenCalledWith("card-current-missing");
+    expect(state.appData.getCardById).not.toHaveBeenCalled();
     expect(getContainer().textContent).toContain("Missing head 1 front");
     expect(getContainer().textContent).not.toContain("Current missing front");
     expect(getContainer().textContent).not.toContain("Card not found: card-current-missing");

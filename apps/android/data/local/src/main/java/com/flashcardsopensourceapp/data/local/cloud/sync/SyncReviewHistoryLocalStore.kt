@@ -1,11 +1,20 @@
 package com.flashcardsopensourceapp.data.local.cloud.sync
 
 import androidx.room.withTransaction
-import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
-import com.flashcardsopensourceapp.data.local.database.entities.ReviewLogEntity
+import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteReviewHistoryEvent
-import com.flashcardsopensourceapp.data.local.model.review.ReviewRating
+import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteReviewHistoryPullResponse
+import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
+import com.flashcardsopensourceapp.data.local.database.entities.PracticeAnswerEntity
+import com.flashcardsopensourceapp.data.local.database.entities.ReviewLogEntity
+import com.flashcardsopensourceapp.data.local.database.entities.reviewModeOwnerKey
+import com.flashcardsopensourceapp.data.local.database.sync.PracticeHistoryCheckpoint
+import com.flashcardsopensourceapp.data.local.model.cloud.AccountDeletionState
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.cloud.parseIsoTimestamp
+import com.flashcardsopensourceapp.data.local.model.review.ReviewRating
+import com.flashcardsopensourceapp.data.local.model.sync.CloudAuthenticatedAccountIdentity
+import com.flashcardsopensourceapp.data.local.model.sync.PracticeHistoryAnswer
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.LocalProgressCacheStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -151,3 +160,121 @@ internal class SyncReviewHistoryLocalStore(
         }
     }
 }
+
+internal data class PracticeHistoryCursor(
+    val checkpoint: PracticeHistoryCheckpoint,
+    val previousAccountId: String,
+    val canonicalAccountId: String?
+) {
+    val afterPracticeSequenceId: Long? get() = when (canonicalAccountId) {
+        null -> null
+        previousAccountId -> checkpoint.lastPracticeSequenceId
+        else -> 0L
+    }
+}
+
+internal class SyncHistoryPageStore(
+    private val database: AppDatabase,
+    private val preferencesStore: CloudPreferencesStore,
+    private val settings: CloudSettings,
+    private val apiBaseUrl: String,
+    private val workspaceId: String,
+    private val authenticatedIdentity: CloudAuthenticatedAccountIdentity?
+) {
+    private val localUserId = checkNotNull(settings.linkedUserId)
+    private val ownerKey = reviewModeOwnerKey(settings, apiBaseUrl)
+    private val stateStore = SyncStateLocalStore(database)
+
+    fun requireCurrentOwner() {
+        check(preferencesStore.currentCloudSettings() == settings &&
+            preferencesStore.currentServerConfiguration().apiBaseUrl == apiBaseUrl &&
+            preferencesStore.currentAccountDeletionState() == AccountDeletionState.Hidden &&
+            preferencesStore.loadCloudCredentialRecoveryState() == null
+        ) { "Cloud account or workspace changed while pulling history for '$workspaceId'." }
+    }
+
+    suspend fun beginPracticeHistory(): PracticeHistoryCursor = database.withTransaction {
+        val cursor = loadCheckpoint()
+        if (cursor.previousAccountId == cursor.canonicalAccountId || !cursor.checkpoint.hasHydratedPracticeHistory) {
+            return@withTransaction cursor
+        }
+        val incomplete = cursor.checkpoint.copy(hasHydratedPracticeHistory = false)
+        database.syncStateDao().savePracticeHistoryCheckpoint(incomplete)
+        requireCurrentOwner()
+        cursor.copy(checkpoint = incomplete)
+    }
+
+    suspend fun loadCheckpoint(): PracticeHistoryCursor {
+        requireCurrentOwner()
+        val bindings = database.syncStateDao().loadPracticeHistoryAccountIds(ownerKey, workspaceId)
+        val previous = if (bindings.isEmpty()) localUserId else bindings.single()
+        val identity = authenticatedIdentity
+        val canonical = if (identity == null) {
+            // A legacy host can identify its own user, but cannot prove a prior account union.
+            localUserId.takeIf { previous == it }
+        } else {
+            check(localUserId in identity.linkedAccountIds && previous in identity.linkedAccountIds &&
+                identity.canonicalAccountId in identity.linkedAccountIds &&
+                identity.originalClientUserId in identity.linkedAccountIds
+            ) { "Cloud account does not own the practice history checkpoint for workspace '$workspaceId'." }
+            identity.canonicalAccountId
+        }
+        return PracticeHistoryCursor(stateStore.loadPracticeHistoryCheckpoint(ownerKey, workspaceId), previous, canonical)
+    }
+
+    suspend fun applyPage(
+        syncLocalStore: SyncLocalStore,
+        cursor: PracticeHistoryCursor?,
+        page: RemoteReviewHistoryPullResponse
+    ) {
+        require(page.reviewEvents.all { it.workspaceId == workspaceId }) {
+            "Review history contains events outside workspace '$workspaceId'."
+        }
+        requireCurrentOwner()
+        val practiceHistory = page.practiceHistory?.takeIf { cursor?.afterPracticeSequenceId != null }
+        val answers = practiceHistory?.practiceAnswers.orEmpty().map { it.toEntity(ownerKey) }
+        database.withTransaction {
+            if (cursor != null) {
+                check(loadCheckpoint() == cursor) {
+                    "Practice history checkpoint changed while pulling workspace '$workspaceId'."
+                }
+                if (practiceHistory != null && cursor.previousAccountId != cursor.canonicalAccountId) {
+                    val canonical = checkNotNull(cursor.canonicalAccountId)
+                    val stateDao = database.syncStateDao()
+                    stateDao.deletePracticeHistoryBinding(ownerKey, workspaceId)
+                    if (canonical != localUserId) stateDao.insertPracticeHistoryBinding(ownerKey, workspaceId, canonical)
+                    // Transferred attempts keep their IDs and server times, but receive new sequence positions.
+                    database.reviewModeDao().clearTransferredPracticeSequences(ownerKey, workspaceId)
+                }
+            }
+            if (answers.isNotEmpty()) {
+                database.reviewModeDao().savePracticeAnswers(ownerKey, workspaceId, answers)
+            }
+            stateStore.saveHistoryCheckpointsInTransaction(
+                workspaceId = workspaceId,
+                checkpoint = cursor?.checkpoint,
+                practiceHistory = practiceHistory,
+                nextReviewSequenceId = page.nextReviewSequenceId,
+                hasMoreReviews = page.hasMore
+            )
+            if (page.reviewEvents.isNotEmpty()) syncLocalStore.applyReviewHistory(page.reviewEvents)
+            requireCurrentOwner()
+        }
+    }
+}
+
+private fun PracticeHistoryAnswer.toEntity(ownerKey: String): PracticeAnswerEntity = PracticeAnswerEntity(
+    ownerKey = ownerKey,
+    workspaceId = workspaceId,
+    attemptId = attemptId,
+    cardId = cardId,
+    sessionId = sessionId,
+    rating = rating,
+    answeredAtMillis = answeredAtMillis,
+    timeZone = timeZone,
+    localDate = localDate,
+    answeredAtServerIso = answeredAtServer,
+    practiceSequenceId = practiceSequenceId,
+    delaySeconds = delaySeconds,
+    shownEarly = shownEarly
+)

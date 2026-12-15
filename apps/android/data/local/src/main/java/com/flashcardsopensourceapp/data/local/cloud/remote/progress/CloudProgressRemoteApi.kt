@@ -48,6 +48,8 @@ import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressSummar
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressLeaderboardProfileReviewActivityDateBasis
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressLeaderboardProfileStatus
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressLeaderboardWindowKey
+import com.flashcardsopensourceapp.data.local.model.progress.ProgressPracticePayload
+import com.flashcardsopensourceapp.data.local.model.progress.ProgressPracticeTotals
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressReviewScheduleBucketKey
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressReviewHistoryWatermark
 import java.time.LocalDate
@@ -183,8 +185,34 @@ internal fun parseCloudProgressSummaryResponse(
     return response.requireCloudObject("summary", "$fieldPath.summary").toCloudProgressSummary(
         fieldPath = "$fieldPath.summary",
         reviewHistoryWatermarks = reviewHistoryWatermarks,
-        insights = insights
+        insights = insights,
+        practice = response.parseProgressPractice(fieldPath)
     )
+}
+
+internal fun JSONObject.parseProgressPractice(fieldPath: String): ProgressPracticePayload? {
+    val totals = optCloudObjectOrNull("practice", "$fieldPath.practice") ?: return null
+    val answers = totals.requireCloudInt("answerCount", "$fieldPath.practice.answerCount")
+    val cards = totals.requireCloudInt("distinctCardCount", "$fieldPath.practice.distinctCardCount")
+    if (cards !in 0..answers || (cards == 0) != (answers == 0)) {
+        throw CloudContractMismatchException("$fieldPath.practice has $answers answers on $cards distinct cards.")
+    }
+    val watermarks: Map<String, Long>? = if (has("practiceHistoryWatermarks")) {
+        val path = "$fieldPath.practiceHistoryWatermarks"
+        val rows = requireCloudArray("practiceHistoryWatermarks", path)
+        buildMap {
+            for (index in 0 until rows.length()) {
+                val row = rows.requireCloudObject(index, "$path[$index]")
+                val workspaceId = row.requireCloudString("workspaceId", "$path[$index].workspaceId")
+                val sequence = row.requireCloudLong("practiceSequenceId", "$path[$index].practiceSequenceId")
+                if (workspaceId.isBlank() || sequence !in 0L..9_007_199_254_740_991L || containsKey(workspaceId)) {
+                    throw CloudContractMismatchException("$path[$index] has an invalid or repeated workspace '$workspaceId' or sequence $sequence.")
+                }
+                put(workspaceId, sequence)
+            }
+        }
+    } else null
+    return ProgressPracticePayload(ProgressPracticeTotals(answers, cards), watermarks)
 }
 
 // Shared between the live response and the summary cache, which stores the wire payload.
@@ -374,14 +402,16 @@ internal fun parseCloudProgressSeriesResponse(
         reviewHistoryWatermarks = response.requireProgressReviewHistoryWatermarks(
             fieldPath = fieldPath
         ),
-        summary = null
+        summary = null,
+        practice = response.parseProgressPractice(fieldPath)
     )
 }
 
 private fun JSONObject.toCloudProgressSummary(
     fieldPath: String,
     reviewHistoryWatermarks: List<ProgressReviewHistoryWatermark>,
-    insights: CloudProgressInsights?
+    insights: CloudProgressInsights?,
+    practice: ProgressPracticePayload?
 ): CloudProgressSummary {
     return CloudProgressSummary(
         currentStreakDays = requireNonNegativeProgressInt(
@@ -402,7 +432,8 @@ private fun JSONObject.toCloudProgressSummary(
             fieldPath = "$fieldPath.streakFreeze"
         ),
         reviewHistoryWatermarks = reviewHistoryWatermarks,
-        insights = insights
+        insights = insights,
+        practice = practice
     )
 }
 

@@ -27,6 +27,16 @@ export type AnalyticsConsentChoice = "granted" | "declined";
 
 export type AccountTheme = "dark" | "light";
 
+export type ReviewTimingPreferences = Readonly<{
+  reviewLaterEnabled: boolean;
+  reviewLaterDelaySeconds: number;
+  practiceAgainSeconds: number;
+  practiceHardSeconds: number;
+  practiceGoodSeconds: number;
+  practiceEasySeconds: number;
+  practiceLaterSeconds: number;
+}>;
+
 /**
  * The product-analytics off switch. `false` is an explicit opt-out, `true` an explicit opt-in, and
  * null no answer on this row, which reads as collection allowed: the basis is legitimate interest,
@@ -41,7 +51,7 @@ export type AccountPreferences = Readonly<{
   firstReviewOnboardingCompleted: boolean;
   analyticsConsent: AnalyticsConsentChoice | null;
   productAnalyticsEnabled: boolean | null;
-}> & CardAdditionOnboardingPreferences;
+}> & CardAdditionOnboardingPreferences & Partial<ReviewTimingPreferences>;
 
 export type UserProfile = Readonly<{
   userId: string;
@@ -53,19 +63,58 @@ export type UserProfile = Readonly<{
   preferences: AccountPreferences;
 }>;
 
-type UserSettingsRow = Readonly<{
+export type AccountPreferencesRow = Readonly<{
   accent_color: string;
   theme: AccountTheme;
   follow_system_appearance: boolean;
-  workspace_id: string | null;
-  email: string | null;
-  locale: string;
   review_reaction_animations_enabled: boolean;
+  review_later_enabled: boolean;
+  review_later_delay_seconds: number;
+  practice_again_seconds: number;
+  practice_hard_seconds: number;
+  practice_good_seconds: number;
+  practice_easy_seconds: number;
+  practice_later_seconds: number;
   first_review_onboarding_completed: boolean;
   analytics_consent: AnalyticsConsentChoice | null;
   product_analytics_enabled: boolean | null;
+}>;
+
+type UserSettingsRow = AccountPreferencesRow & CardAdditionOnboardingPreferenceRow & Readonly<{
+  workspace_id: string | null;
+  email: string | null;
+  locale: string;
   created_at: Date | string;
-}> & CardAdditionOnboardingPreferenceRow;
+}>;
+
+export const accountPreferencesColumns = [
+  "review_reaction_animations_enabled, analytics_consent, product_analytics_enabled, accent_color,",
+  "theme, follow_system_appearance, first_review_onboarding_completed,",
+  "review_later_enabled, review_later_delay_seconds, practice_again_seconds, practice_hard_seconds,",
+  "practice_good_seconds, practice_easy_seconds, practice_later_seconds",
+].join(" ");
+
+export function mapAccountPreferencesRow(
+  row: AccountPreferencesRow & CardAdditionOnboardingPreferenceRow,
+): Required<AccountPreferences> {
+  return {
+    accentColor: row.accent_color,
+    theme: row.theme,
+    followSystemAppearance: row.follow_system_appearance,
+    reviewReactionAnimationsEnabled: row.review_reaction_animations_enabled,
+    reviewLaterEnabled: row.review_later_enabled,
+    reviewLaterDelaySeconds: row.review_later_delay_seconds,
+    practiceAgainSeconds: row.practice_again_seconds,
+    practiceHardSeconds: row.practice_hard_seconds,
+    practiceGoodSeconds: row.practice_good_seconds,
+    practiceEasySeconds: row.practice_easy_seconds,
+    practiceLaterSeconds: row.practice_later_seconds,
+    firstReviewOnboardingCompleted: row.first_review_onboarding_completed,
+    ...toCardAdditionOnboardingPreferences(row),
+    analyticsConsent: row.analytics_consent,
+    productAnalyticsEnabled: row.product_analytics_enabled,
+  };
+}
 
 function toIsoString(value: Date | string): string {
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
@@ -94,9 +143,8 @@ export async function ensureUserProfileInExecutor(
 
   const existing = await executor.query<UserSettingsRow>(
     [
-      "SELECT workspace_id, email, locale, review_reaction_animations_enabled, analytics_consent,",
-      "product_analytics_enabled, accent_color, theme, follow_system_appearance,",
-      `first_review_onboarding_completed, ${cardAdditionOnboardingPreferenceColumnsSql}, created_at`,
+      `SELECT workspace_id, email, locale, ${accountPreferencesColumns},`,
+      `${cardAdditionOnboardingPreferenceColumnsSql}, created_at`,
       "FROM org.user_settings AS settings JOIN org.card_addition_onboarding AS state USING (user_id)",
       "WHERE settings.user_id = $1",
       "FOR UPDATE OF settings",
@@ -121,16 +169,7 @@ export async function ensureUserProfileInExecutor(
     email: settings.email,
     locale: settings.locale,
     createdAt: toIsoString(settings.created_at),
-    preferences: {
-      accentColor: settings.accent_color,
-      theme: settings.theme,
-      followSystemAppearance: settings.follow_system_appearance,
-      reviewReactionAnimationsEnabled: settings.review_reaction_animations_enabled,
-      firstReviewOnboardingCompleted: settings.first_review_onboarding_completed,
-      ...toCardAdditionOnboardingPreferences(settings),
-      analyticsConsent: settings.analytics_consent,
-      productAnalyticsEnabled: settings.product_analytics_enabled,
-    },
+    preferences: mapAccountPreferencesRow(settings),
   };
 }
 

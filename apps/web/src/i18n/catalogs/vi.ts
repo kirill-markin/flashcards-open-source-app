@@ -329,6 +329,11 @@ const viCatalog: TranslationCatalog = {
       vsUsual: "so với mức thường lệ",
       studyTime: "Thời gian học · ≈ {{count}} phút",
     },
+    practice: {
+      answers: "Số lượt trả lời trong chế độ Luyện",
+      distinctCards: "Số thẻ khác nhau đã luyện",
+      byCard: "Số lượt trả lời theo thẻ",
+    },
     records: {
       title: "Kỷ lục",
       bestDay: "Ngày tốt nhất",
@@ -360,7 +365,7 @@ const viCatalog: TranslationCatalog = {
       title: "Bảng xếp hạng đánh giá",
       loading: "Đang tải bảng xếp hạng đánh giá...",
       infoToggleLabel: "Về bảng xếp hạng đánh giá",
-      info: "Các lượt ôn tập được chấm Khó, Tốt hoặc Dễ được tính vào thứ hạng của bạn. Lượt chấm Lại không được tính.",
+      info: "Trong chế độ Ôn, các mức Khó, Tốt và Dễ được tính vào thứ hạng. Mức Lại và chế độ Luyện không được tính.",
       periodsLabel: "Khoảng thời gian của bảng xếp hạng đánh giá",
       periods: {
         last24Hours: "24 giờ",
@@ -448,7 +453,7 @@ const viCatalog: TranslationCatalog = {
       title: "Bảng xếp hạng chuỗi ngày",
       loading: "Đang tải bảng xếp hạng chuỗi ngày...",
       infoToggleLabel: "Về bảng xếp hạng chuỗi ngày",
-      info: "Số ngày trong chuỗi hiện tại quyết định thứ hạng của bạn. Một ngày được tính vào chuỗi là ngày theo giờ địa phương có ít nhất một lượt ôn tập thẻ được chấm Lại, Khó, Tốt hoặc Dễ. Khi bản chụp công khai chưa sẵn sàng, chuỗi ngày hiện tại trên thiết bị này sẽ được hiển thị.",
+      info: "Chấm thẻ ở bất kỳ mức nào trong chế độ Ôn hoặc Luyện đều được tính một lần mỗi ngày theo giờ địa phương. Bảng xếp hạng theo chuỗi ngày hiện tại cập nhật hằng ngày. Khi chưa có bảng xếp hạng, bạn sẽ thấy chuỗi ngày trên thiết bị này.",
       updatedAt: "Cập nhật {{duration}} trước",
       guestBody: "Đăng nhập để so sánh chuỗi ngày hiện tại của bạn với những người học khác.",
       participationDisabledBody: "Thứ hạng chuỗi ngày bị ẩn khi bạn tắt tham gia bảng xếp hạng. Hãy bật lại để xem những người học khác và vị trí của bạn.",
@@ -1066,6 +1071,15 @@ const viCatalog: TranslationCatalog = {
     title: "Đã hoàn tất hướng dẫn ôn tập đầu tiên",
     description: "Tắt để xem lại hướng dẫn khi ôn tập một thẻ.",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "Chọn thời gian hoãn thẻ cho từng chế độ.",
+    laterToggleTitle: "Hiện nút Để sau",
+    practiceSubtitle: "Đặt thời gian chờ trước khi thẻ xuất hiện lại cho từng mức điểm và nút Để sau.",
+    hours: "{{label}} (giờ)",
+    minutes: "{{label}} (phút)",
+    invalidDuration: "Nhập một số dương sao cho khi đổi sang giây, kết quả là số nguyên.",
+    durationTooLong: "Thời gian chờ quá dài. Hãy nhập giá trị nhỏ hơn.",
+  },
   reviewAnimationsSettings: {
     title: "Hoạt ảnh khi ôn tập",
     subtitle: "Kiểm soát hoạt ảnh phản hồi hiển thị sau khi chấm thẻ.",
@@ -1179,6 +1193,8 @@ const viCatalog: TranslationCatalog = {
       createCard: "Tạo thẻ thủ công",
       createWithAi: "Tạo thẻ bằng AI",
       edit: "Sửa",
+      later: "Để sau",
+      laterAriaLabel: "Để thẻ này lại xem sau",
       retry: "Thử lại",
       revealAnswer: "Hiện đáp án",
       reviewAllCards: "Ôn tập tất cả thẻ · {{count}} thẻ đến hạn",
@@ -1239,8 +1255,16 @@ const viCatalog: TranslationCatalog = {
       unavailable: "Media không khả dụng",
       videoLabel: "Video đính kèm",
     },
+    mode: {
+      label: "Chế độ học",
+      review: "Ôn",
+      practice: "Luyện",
+      reviewDescription: "Điểm bạn chấm quyết định khi nào cần ôn lại từng thẻ.",
+      practiceDescription: "Lặp lại các thẻ đã chọn mà không thay đổi lịch ôn. Thẻ có thể xuất hiện lại sớm hơn dự kiến.",
+    },
     moreActions: {
-      ariaLabel: "Thêm thao tác ôn tập",
+      ariaLabel: "Tùy chọn học",
+      close: "Đóng tùy chọn học",
     },
     queue: {
       close: "Đóng hàng đợi",

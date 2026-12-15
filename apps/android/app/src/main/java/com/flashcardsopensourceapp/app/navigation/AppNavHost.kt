@@ -110,21 +110,17 @@ internal fun AppNavHost(
                     navController = navController,
                     destination = ReviewDestination
                 )
-                if (request.request.workspaceId != null && request.request.cardId != null) {
-                    navController.popBackStack(route = ReviewDestination.route, inclusive = false)
-                    val listener = NavController.OnDestinationChangedListener { _, destination, _ ->
-                        if (destination.route != ReviewDestination.route) {
-                            consumeReviewWidgetTap(request.requestId)
-                        }
+                navController.popBackStack(route = ReviewDestination.route, inclusive = false)
+                val listener = NavController.OnDestinationChangedListener { _, destination, _ ->
+                    if (destination.route != ReviewDestination.route) {
+                        consumeReviewWidgetTap(request.requestId)
                     }
-                    navController.addOnDestinationChangedListener(listener)
-                    try {
-                        awaitCancellation()
-                    } finally {
-                        navController.removeOnDestinationChangedListener(listener)
-                    }
-                } else {
-                    consumeReviewWidgetTap(request.requestId)
+                }
+                navController.addOnDestinationChangedListener(listener)
+                try {
+                    awaitCancellation()
+                } finally {
+                    navController.removeOnDestinationChangedListener(listener)
                 }
             }
 

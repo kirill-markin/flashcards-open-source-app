@@ -1,5 +1,6 @@
 package com.flashcardsopensourceapp.feature.review
 
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewMode
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressLeaderboardSnapshot
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressSummarySnapshot
 import com.flashcardsopensourceapp.data.local.model.media.MediaAsset
@@ -9,6 +10,115 @@ import com.flashcardsopensourceapp.data.local.model.review.ReviewCard
 import com.flashcardsopensourceapp.data.local.model.review.ReviewFilter
 import com.flashcardsopensourceapp.data.local.model.review.ReviewFilterOptions
 import com.flashcardsopensourceapp.data.local.model.review.ReviewSessionSnapshot
+import java.util.UUID
+
+/** Collect the controls, card and callback key together, including on an immediate same-card repeat. */
+@ConsistentCopyVisibility
+data class ReviewPresentationState internal constructor(
+    val uiState: ReviewUiState,
+    val mode: AnalyticsReviewMode,
+    val isLaterEnabled: Boolean,
+    internal val current: ReviewPresentationSlot?,
+    internal val next: ReviewPresentationSlot?,
+    val alternateCurrentCard: PreparedReviewCardPresentation?,
+    val alternateNextCard: PreparedReviewCardPresentation?,
+    internal val reserve: List<PreparedReviewCardPresentation>
+) {
+    val presentationId: String? get() = current?.key
+    val preparedPresentationId: String? get() = next?.key
+}
+
+internal data class ReviewPresentationSlot(val sourceId: String, val key: String)
+
+internal fun makeReviewPresentation(
+    previous: ReviewPresentationState?,
+    scheduled: ReviewUiState,
+    mode: AnalyticsReviewMode,
+    practice: PreparedPracticeWindow?,
+    prewarming: AnalyticsReviewMode?,
+    laterEnabled: Boolean,
+    revealedPracticeId: String?,
+    scheduledReserve: Map<String, PreparedReviewCardPresentation>
+): ReviewPresentationState {
+    val inPractice = mode == AnalyticsReviewMode.PRACTICE
+    val sameMode = previous?.takeIf { it.mode == mode }
+    val currentId = if (inPractice) {
+        practice?.takeIf { it.current != null }?.window?.current?.presentationId
+    } else scheduled.preparedCurrentCard?.card?.cardId
+    val nextId = if (inPractice) practice?.window?.prepared?.presentationId else scheduled.preparedNextCard?.card?.cardId
+    val current = currentId?.let { id ->
+        sameMode?.current?.takeIf { it.sourceId == id } ?: sameMode?.next?.takeIf { it.sourceId == id }
+            ?: ReviewPresentationSlot(id, UUID.randomUUID().toString())
+    }
+    val next = nextId?.let { id ->
+        sameMode?.next?.takeIf { it.sourceId == id } ?: ReviewPresentationSlot(id, UUID.randomUUID().toString())
+    }
+    val state = if (inPractice) {
+        val loading = practice == null || practice.window.isLoading ||
+            (practice.window.current != null && practice.current == null)
+        scheduled.copy(
+            isLoading = loading,
+            widgetPresentation = null,
+            preparedCurrentCard = practice?.current,
+            preparedNextCard = practice?.next,
+            currentCardIdForEditing = practice?.current?.card?.cardId,
+            isAnswerVisible = current != null && current.sourceId == revealedPracticeId,
+            emptyState = if (loading || current != null) null else ReviewEmptyState(
+                isWorkspaceEmpty = scheduled.emptyState?.isWorkspaceEmpty == true,
+                nextDueAtMillis = null,
+                allCardsDueCount = 0
+            ),
+            isNotificationPermissionPromptVisible = false,
+            isHardAnswerReminderVisible = false
+        )
+    } else scheduled
+    val alternate = prewarming?.takeUnless { it == mode }
+    return ReviewPresentationState(
+        uiState = state,
+        mode = mode,
+        isLaterEnabled = laterEnabled,
+        current = current,
+        next = next,
+        alternateCurrentCard = when (alternate) {
+            AnalyticsReviewMode.PRACTICE -> practice?.current
+            AnalyticsReviewMode.REVIEW -> scheduled.preparedCurrentCard
+            null -> null
+        },
+        alternateNextCard = when (alternate) {
+            AnalyticsReviewMode.PRACTICE -> practice?.next
+            AnalyticsReviewMode.REVIEW -> scheduled.preparedNextCard
+            null -> null
+        },
+        reserve = buildList {
+            if (!inPractice || alternate == AnalyticsReviewMode.REVIEW) addAll(scheduledReserve.values)
+            if (inPractice || alternate == AnalyticsReviewMode.PRACTICE) {
+                practice?.let { addAll(it.ready.values) }
+            }
+        }
+    )
+}
+
+internal fun ReviewUiState.promoteReviewCard(
+    current: PreparedReviewCardPresentation?,
+    next: PreparedReviewCardPresentation?,
+    remaining: Int
+): ReviewUiState {
+    return copy(
+        isLoading = current == null && remaining > 0,
+        preparedCurrentCard = current,
+        currentCardIdForEditing = current?.card?.cardId,
+        preparedNextCard = next,
+        isAnswerVisible = false,
+        remainingCount = remaining,
+        widgetPresentation = widgetPresentation?.copy(cardId = null),
+        emptyState = if (current == null && remaining == 0) ReviewEmptyState(
+            isWorkspaceEmpty = false,
+            nextDueAtMillis = null,
+            allCardsDueCount = 0
+        ) else null,
+        errorMessage = ""
+    )
+}
 
 internal fun initialReviewUiState(textProvider: ReviewTextProvider): ReviewUiState {
     return ReviewUiState(
@@ -21,6 +131,7 @@ internal fun initialReviewUiState(textProvider: ReviewTextProvider): ReviewUiSta
         selectedFilterTitle = textProvider.allCardsTitle(),
         remainingCount = 0,
         totalCount = 0,
+        reviewTimelineCount = 0,
         reviewedInSessionCount = 0,
         isAnswerVisible = false,
         currentCardIdForEditing = null,
@@ -63,41 +174,31 @@ internal fun loadingReviewSessionSnapshot(textProvider: ReviewTextProvider): Rev
     )
 }
 
+internal data class ReviewUiUpdate(
+    val observed: ObservedReviewSessionState,
+    val draft: ReviewDraftState,
+    val mediaAssetsById: Map<String, MediaAsset>,
+    val state: ReviewUiState,
+    val reserve: Map<String, PreparedReviewCardPresentation>
+)
+
 internal fun mapToReviewUiState(
     observedSession: ObservedReviewSessionState,
     state: ReviewDraftState,
     progressSummarySnapshot: ProgressSummarySnapshot?,
     progressLeaderboardSnapshot: ProgressLeaderboardSnapshot?,
-    mediaAssets: List<MediaAsset>,
+    mediaAssetsById: Map<String, MediaAsset>,
     filterOptions: ReviewFilterOptions?,
     textProvider: ReviewTextProvider
-): ReviewUiState {
+): ReviewUiUpdate {
     val sessionSnapshot = observedSession.sessionSnapshot
-    val mediaAssetsById = mediaAssets.associateBy { mediaAsset ->
-        mediaAsset.mediaAssetId
-    }
     val queryInputs = observedSession.result.queryInputs
     val unreflectedRatings = queryInputs?.let { inputs ->
         unreflectedReviewRatings(state = state, observedRevision = inputs.ratingRevision)
     }.orEmpty()
-    val pendingReviewedCardIds = state.pendingReviewedCards.mapTo(mutableSetOf(), PendingReviewedCard::cardId)
-    fun isAvailableForPresentation(card: ReviewCard): Boolean {
-        return card.isAvailableForPresentation(
-            excludedCardIds = pendingReviewedCardIds,
-            excludedRatings = unreflectedRatings
-        )
+    val displayedCurrentCard = state.presentedCard?.takeIf { pin ->
+        pin == sessionSnapshot.presentedCard || pin == sessionSnapshot.preparedNextCard || pin in sessionSnapshot.cards
     }
-    val sessionCards = if (pendingReviewedCardIds.isEmpty() && unreflectedRatings.isEmpty()) {
-        sessionSnapshot.cards
-    } else {
-        sessionSnapshot.cards.filter(::isAvailableForPresentation)
-    }
-    val sessionPreparedNextCard = sessionSnapshot.preparedNextCard?.takeIf(::isAvailableForPresentation)
-    val sessionPresentedCard = sessionSnapshot.presentedCard?.takeIf(::isAvailableForPresentation)
-        ?: sessionCards.firstOrNull { card -> card.cardId == state.presentedCard?.cardId }
-        ?: sessionPreparedNextCard?.takeIf { card -> card.cardId == state.presentedCard?.cardId }
-    val displayedCurrentCard = state.optimisticPreparedCurrentCard?.card
-        ?: resolveDisplayedCurrentCard(sessionCards = sessionCards, presentedCard = sessionPresentedCard)
     val optimisticPreparedCurrentCard = state.optimisticPreparedCurrentCard?.let { presentation ->
         refreshPreparedReviewCardPresentationMedia(
             presentation = presentation,
@@ -116,22 +217,20 @@ internal fun mapToReviewUiState(
         null
     }
     val currentPreparedCard = optimisticPreparedCurrentCard ?: sessionPreparedCurrentCard
-    val displayedNextCard = resolveDisplayedNextCard(
-        sessionCards = sessionCards,
-        sessionPreparedNextCard = sessionPreparedNextCard,
-        preparedNextCardId = state.preparedNextCardId,
-        displayedCurrentCard = displayedCurrentCard
-    )
-    val preparedNextCard = prepareDisplayedSessionCardPresentation(
-        displayedCard = displayedNextCard,
-        answerOptionsByCardId = sessionSnapshot.answerOptionsByCardId,
-        mediaAssetsById = mediaAssetsById,
-        textProvider = textProvider
-    )
+    val successors = observedSession.reviewSuccessors(state)
+    val reserve = successors.associate { card ->
+        card.cardId to checkNotNull(prepareDisplayedSessionCardPresentation(
+            displayedCard = card,
+            answerOptionsByCardId = sessionSnapshot.answerOptionsByCardId,
+            mediaAssetsById = mediaAssetsById,
+            textProvider = textProvider
+        ))
+    }
+    val preparedNextCard = successors.firstOrNull()?.let { reserve[it.cardId] }
     val remainingCount = displayedReviewRemainingCount(observed = observedSession, draft = state)
     val sessionWorkspaceId = observedSession.result.workspaceId
     val isRequestedFilterSessionPending = observedSession.requestedFilter != state.requestedFilter
-    val isLoading = sessionSnapshot.isLoading
+    val isLoading = sessionSnapshot.isLoading || (currentPreparedCard == null && remainingCount > 0)
     val emptyState = if (!isLoading && currentPreparedCard == null && remainingCount <= 0) {
         val allCardsDueCount = observedSession.result.recoveryDueCount.takeIf {
             observedSession.isSettledFilteredEmpty(draft = state)
@@ -157,7 +256,7 @@ internal fun mapToReviewUiState(
                     currentPreparedCard?.card?.cardId == presentation.cardId))
     }
 
-    return ReviewUiState(
+    val ui = ReviewUiState(
         isLoading = isLoading,
         widgetPresentation = widgetPresentation,
         sessionWorkspaceId = sessionWorkspaceId,
@@ -170,8 +269,9 @@ internal fun mapToReviewUiState(
         ),
         remainingCount = remainingCount,
         totalCount = sessionSnapshot.totalCount,
+        reviewTimelineCount = observedSession.result.timelineCount,
         reviewedInSessionCount = state.reviewedInSessionCount,
-        isAnswerVisible = state.revealedCardId == currentPreparedCard?.card?.cardId,
+        isAnswerVisible = currentPreparedCard != null && state.revealedCardId == currentPreparedCard.card.cardId,
         currentCardIdForEditing = currentPreparedCard?.card?.cardId,
         preparedCurrentCard = currentPreparedCard,
         preparedNextCard = preparedNextCard,
@@ -196,6 +296,7 @@ internal fun mapToReviewUiState(
         isNotificationPermissionPromptVisible = state.isNotificationPermissionPromptVisible,
         isHardAnswerReminderVisible = state.isHardAnswerReminderVisible
     )
+    return ReviewUiUpdate(observedSession, state, mediaAssetsById, ui, reserve)
 }
 
 internal fun resolveDisplayedCurrentCard(
@@ -230,19 +331,20 @@ internal fun resolveDisplayedNextCard(
         ?: sessionCards.firstOrNull(::isSuccessor)
 }
 
-internal fun chooseNextCardIdAfterRating(
-    sessionCards: List<ReviewCard>,
-    nextPresentedCard: ReviewCard?,
-    excludedCardIds: Set<String>,
-    excludedRatings: Set<PendingReviewedCard>
-): String? {
-    val shownCard = nextPresentedCard ?: return null
-    return sessionCards.firstOrNull { card ->
-        card.cardId != shownCard.cardId && card.isAvailableForPresentation(
-            excludedCardIds = excludedCardIds,
-            excludedRatings = excludedRatings
-        )
-    }?.cardId
+/** Use the same reconciled pins and bounded candidates on the worker and between rapid taps. */
+internal fun ObservedReviewSessionState.reviewSuccessors(draft: ReviewDraftState): List<ReviewCard> {
+    val current = draft.presentedCard ?: return emptyList()
+    val inputs = result.queryInputs ?: return emptyList()
+    val excluded = draft.pendingReviewedCards.mapTo(mutableSetOf(), PendingReviewedCard::cardId)
+    val ratings = unreflectedReviewRatings(draft, inputs.ratingRevision)
+    fun available(card: ReviewCard): Boolean = card.cardId != current.cardId &&
+        card.isAvailableForPresentation(excluded, ratings)
+
+    val candidates = sessionSnapshot.cards.filter(::available)
+    val pinned = listOfNotNull(sessionSnapshot.preparedNextCard, sessionSnapshot.presentedCard)
+        .firstOrNull { it.cardId == draft.preparedNextCardId && available(it) }
+    val next = resolveDisplayedNextCard(candidates, pinned, draft.preparedNextCardId, current) ?: return emptyList()
+    return listOf(next) + candidates.filterNot { it.cardId == next.cardId }
 }
 
 private fun ReviewCard.isAvailableForPresentation(

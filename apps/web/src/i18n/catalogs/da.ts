@@ -329,6 +329,11 @@ const daCatalog: TranslationCatalog = {
       vsUsual: "mod dit snit",
       studyTime: "Studietid · ≈ {{count}} min.",
     },
+    practice: {
+      answers: "Svar i Øvelse",
+      distinctCards: "Forskellige kort i Øvelse",
+      byCard: "Svar pr. kort",
+    },
     records: {
       title: "Rekorder",
       bestDay: "Bedste dag",
@@ -360,7 +365,7 @@ const daCatalog: TranslationCatalog = {
       title: "Rangliste for vurderinger",
       loading: "Indlæser ranglisten for vurderinger...",
       infoToggleLabel: "Om ranglisten for vurderinger",
-      info: "Repetitioner vurderet Svært, Godt eller Let tæller med i din placering. Repetitioner vurderet Igen tæller ikke med.",
+      info: "I Repetition tæller Svært, Godt og Let med i din placering. Vurderingen Igen og tilstanden Øvelse tæller ikke med.",
       periodsLabel: "Periode for ranglisten for vurderinger",
       periods: {
         last24Hours: "24 t",
@@ -448,7 +453,7 @@ const daCatalog: TranslationCatalog = {
       title: "Rangliste for stimer",
       loading: "Indlæser ranglisten for stimer...",
       infoToggleLabel: "Om ranglisten for stimer",
-      info: "Din placering afhænger af din aktuelle stime i dage. En stimedag er en lokal dag med mindst én kortrepetition vurderet Igen, Svært, Godt eller Let. Når det offentlige øjebliksbillede endnu ikke er klar, vises din lokale stime.",
+      info: "Enhver vurdering i Repetition eller Øvelse tæller én gang om dagen efter lokal tid. Ranglisten efter længden af din aktuelle stime opdateres dagligt. Indtil den er klar, ser du din stime på denne enhed.",
       updatedAt: "Opdateret for {{duration}} siden",
       guestBody: "Log ind for at sammenligne din aktuelle stime med andre.",
       participationDisabledBody: "Stimeplaceringer er skjult, så længe deltagelse i ranglisten er slået fra. Slå den til igen for at se andre og din egen plads.",
@@ -1066,6 +1071,15 @@ const daCatalog: TranslationCatalog = {
     title: "Introduktion til første repetition fuldført",
     description: "Slå fra for at se guiden igen, når du repeterer et kort.",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "Vælg, hvor længe du vil udsætte et kort i hver tilstand.",
+    laterToggleTitle: "Vis knappen Senere",
+    practiceSubtitle: "Angiv, hvor hurtigt kortet kommer igen efter hver vurdering eller et tryk på Senere.",
+    hours: "{{label}} (timer)",
+    minutes: "{{label}} (minutter)",
+    invalidDuration: "Indtast en positiv værdi, der svarer til et helt antal sekunder.",
+    durationTooLong: "Intervallet er for langt. Indtast en mindre værdi.",
+  },
   reviewAnimationsSettings: {
     title: "Repetitionsanimationer",
     subtitle: "Styr de reaktionsanimationer, der vises, når du har vurderet et kort.",
@@ -1179,6 +1193,8 @@ const daCatalog: TranslationCatalog = {
       createCard: "Opret kort manuelt",
       createWithAi: "Opret kort med AI",
       edit: "Rediger",
+      later: "Senere",
+      laterAriaLabel: "Vis dette kort senere",
       retry: "Prøv igen",
       revealAnswer: "Vis svar",
       reviewAllCards: "Gennemgå alle kort · {{count}} klar til repetition",
@@ -1239,8 +1255,16 @@ const daCatalog: TranslationCatalog = {
       unavailable: "Medier er ikke tilgængelige",
       videoLabel: "Videovedhæftning",
     },
+    mode: {
+      label: "Studietilstand",
+      review: "Repetition",
+      practice: "Øvelse",
+      reviewDescription: "Din vurdering afgør, hvornår du skal repetere hvert kort.",
+      practiceDescription: "Øv dig på de valgte kort uden at ændre repetitionsplanen. Kortene kan komme igen før tid.",
+    },
     moreActions: {
-      ariaLabel: "Flere repetitionshandlinger",
+      ariaLabel: "Indstillinger for læring",
+      close: "Luk indstillinger for læring",
     },
     queue: {
       close: "Luk køen",

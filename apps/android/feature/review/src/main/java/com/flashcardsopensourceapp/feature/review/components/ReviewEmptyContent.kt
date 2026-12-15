@@ -23,6 +23,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewMode
 import com.flashcardsopensourceapp.core.ui.bidiWrap
 import com.flashcardsopensourceapp.core.ui.currentResourceLocale
 import com.flashcardsopensourceapp.data.local.model.review.ReviewFilter
@@ -32,6 +33,7 @@ private val reviewEmptyStateMaxWidth = 420.dp
 @Composable
 internal fun ReviewEmptyContent(
     emptyState: ReviewEmptyState,
+    mode: AnalyticsReviewMode,
     selectedFilter: ReviewFilter,
     selectedFilterTitle: String,
     onCreateCard: () -> Unit,
@@ -46,6 +48,7 @@ internal fun ReviewEmptyContent(
     val locale = currentResourceLocale(resources = resources)
     val title = when {
         emptyState.isWorkspaceEmpty -> stringResource(R.string.review_empty_no_cards_title)
+        mode == AnalyticsReviewMode.PRACTICE -> stringResource(R.string.review_preview_empty_title)
         selectedFilter == ReviewFilter.AllCards -> stringResource(R.string.review_empty_nothing_due_title)
         else -> stringResource(
             R.string.review_empty_nothing_due_in_filter_title,

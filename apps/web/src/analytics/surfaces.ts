@@ -20,6 +20,8 @@ import {
   progressRoute,
   reviewRoute,
   settingsHubRoute,
+  settingsLaterRoute,
+  settingsPracticeRoute,
   shareRoute,
   splitWorkspaceRoutePath,
 } from "../routes";
@@ -168,6 +170,14 @@ export function resolveAnalyticsSurface(rawPathname: string): AnalyticsSurface |
 
   if (legacySettingsLibraryRoutes.some((route) => pathname === route || pathname.startsWith(`${route}/`))) {
     return null;
+  }
+
+  if (pathname === settingsLaterRoute) {
+    return "settings_later";
+  }
+
+  if (pathname === settingsPracticeRoute) {
+    return "settings_practice";
   }
 
   // Every remaining settings route, the app preference and account leaves included, collapses into

@@ -41,38 +41,50 @@ struct CloudSyncRunner {
     }
 
     func runLinkedSync(linkedSession: CloudLinkedSession) async throws -> CloudSyncResult {
-        try await self.runLinkedSyncWithRecovery(linkedSession: linkedSession)
+        let (hot, history) = try await self.runLinkedSyncWithRecovery(linkedSession: linkedSession)
+        return try await hot.merging(history.pull())
     }
 
     func runGuestLocalRecoveryLinkedSync(linkedSession: CloudLinkedSession) async throws -> CloudSyncResult {
         try self.markLegacyGuestLocalReviewHistoryImportIfNeeded(workspaceId: linkedSession.workspaceId)
-        return try await self.runLinkedSyncWithRecovery(linkedSession: linkedSession)
+        return try await self.runLinkedSync(linkedSession: linkedSession)
     }
 
-    private func runLinkedSyncWithRecovery(linkedSession: CloudLinkedSession) async throws -> CloudSyncResult {
+    /// The app and Watch publish this result before resuming its history pull.
+    func runLinkedHotSync(linkedSession: CloudLinkedSession) async throws -> CloudSyncResult {
+        let (hot, history) = try await self.runLinkedSyncWithRecovery(linkedSession: linkedSession)
+        var result = hot
+        result.pendingHistory = history
+        return result
+    }
+
+    private func runLinkedSyncWithRecovery(linkedSession: CloudLinkedSession) async throws -> (CloudSyncResult, ReviewHistoryPull) {
         let cloudSettings = try self.database.loadBootstrapSnapshot().cloudSettings
         let workspaceId = linkedSession.workspaceId
+        let historyScope = try ReviewModeScope(workspaceId: workspaceId, cloudSettings: cloudSettings)
         let syncBasePath = "/workspaces/\(workspaceId)/sync"
         var repairedPublicWorkspaceForkConflicts: Set<PublicWorkspaceForkRecoveryKey> = []
         var publicWorkspaceForkRepairEntityTypes: Set<SyncEntityType> = []
 
         while true {
             do {
-                let syncResult = try await self.runLinkedSyncOnce(
+                var syncResult = try await self.runLinkedSyncOnce(
                     linkedSession: linkedSession,
                     workspaceId: workspaceId,
                     installationId: cloudSettings.installationId,
                     syncBasePath: syncBasePath
                 )
-                self.successfulSyncObserver?(cloudSettings.installationId, workspaceId)
-
-                guard publicWorkspaceForkRepairEntityTypes.isEmpty == false else {
-                    return syncResult
+                try Task.checkCancellation()
+                if !publicWorkspaceForkRepairEntityTypes.isEmpty {
+                    syncResult = syncResult.merging(
+                        self.makeLocalIdRepairSyncResult(changedEntityTypes: publicWorkspaceForkRepairEntityTypes)
+                    )
                 }
-
-                return syncResult.merging(
-                    self.makeLocalIdRepairSyncResult(changedEntityTypes: publicWorkspaceForkRepairEntityTypes)
-                )
+                self.successfulSyncObserver?(cloudSettings.installationId, workspaceId)
+                return (syncResult, ReviewHistoryPull(
+                    linkedSession: linkedSession, scope: historyScope,
+                    databaseURL: self.database.databaseURL, transport: self.transport
+                ))
             } catch {
                 do {
                     if let recovery = try self.repairPublicWorkspaceForkConflictIfNeeded(
@@ -166,6 +178,7 @@ struct CloudSyncRunner {
                 workspaceId: workspaceId, installationId: installationId
             )
         }
+        try self.database.reconcileDeferralOwnerIfNeeded(session: linkedSession, installationId: installationId)
         let initialHotStateSyncResult: InitialHotStateSyncResult?
 
         if try self.database.hasHydratedHotState(workspaceId: workspaceId) == false {
@@ -180,6 +193,11 @@ struct CloudSyncRunner {
             initialHotStateSyncResult = hotStateSyncResult
         } else {
             initialHotStateSyncResult = nil
+            syncResult = syncResult.merging(
+                try await self.hydrateReviewDeferralsIfNeeded(
+                    linkedSession: linkedSession, installationId: installationId, syncBasePath: syncBasePath
+                )
+            )
         }
 
         syncResult = syncResult.merging(
@@ -222,15 +240,6 @@ struct CloudSyncRunner {
                 )
             )
         }
-        syncResult = syncResult.merging(
-            try await self.pullReviewHistory(
-                linkedSession: linkedSession,
-                workspaceId: workspaceId,
-                installationId: installationId,
-                syncBasePath: syncBasePath
-            )
-        )
-
         syncResult = syncResult.merging(
             try await self.hydrateCardStatusesIfNeeded(
                 linkedSession: linkedSession,
