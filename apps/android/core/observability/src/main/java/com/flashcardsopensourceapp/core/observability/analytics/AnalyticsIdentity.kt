@@ -25,6 +25,9 @@ private const val lastEventAtMillisKey: String = "last_event_at_millis"
 
 data class ProductAnalyticsRevocation(val revision: String, val fromDevice: Boolean)
 
+internal class AnalyticsQueueClearCompletionException :
+    IllegalStateException("Could not mark the analytics queue clear as complete.")
+
 /**
  * `anonymous_id` and `session_id` lifecycle.
  *
@@ -83,10 +86,9 @@ class AnalyticsIdentity(
     @Synchronized
     internal fun finishDisableQueueClear(request: Long) {
         // A second opt-out can arrive while the first delete is suspended.
-        if (pendingDisableQueueClear == request) {
-            check(preferences.edit().remove(pendingDisableQueueClearKey).commit()) {
-                "Could not mark the analytics queue clear as complete."
-            }
+        if (pendingDisableQueueClear != request) return
+        if (!preferences.edit().remove(pendingDisableQueueClearKey).commit()) {
+            throw AnalyticsQueueClearCompletionException()
         }
     }
 

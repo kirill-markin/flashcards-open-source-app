@@ -19,6 +19,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.time.ZoneId
 import kotlin.random.Random
@@ -66,7 +67,7 @@ private sealed interface AnalyticsCommand {
 
     data object Reset : AnalyticsCommand
 
-    data class SetEnabled(val clearPersisted: Boolean) : AnalyticsCommand
+    data object SetEnabled : AnalyticsCommand
 }
 
 /**
@@ -156,7 +157,7 @@ class AnalyticsClient internal constructor(
 
     /** Worker-confined: the generation the queue and `anonymous_id` currently belong to. */
     private var appliedIdentityGeneration: Int = 0
-    private val reportedObservationNames: MutableSet<AndroidAnalyticsObservationName> = mutableSetOf()
+    private val reportedObservationNames = ConcurrentHashMap.newKeySet<AndroidAnalyticsObservationName>()
     private var consecutiveDeliveryFailureCount: Int = 0
     private var nextDeliveryAttemptAtMillis: Long = 0L
     private var isDeliveryBackoffFromTransportFailure: Boolean = false
@@ -272,7 +273,10 @@ class AnalyticsClient internal constructor(
     fun applyProductAnalyticsConsent(enabled: Boolean, revocation: ProductAnalyticsRevocation?): Boolean {
         this.enabled = enabled
         val clearPersisted = identity.setCollectionEnabled(enabled, revocation)
-        commands.trySend(AnalyticsCommand.SetEnabled(clearPersisted))
+        commands.trySend(AnalyticsCommand.SetEnabled)
+        if (!clearPersisted) {
+            reportOnce(name = AndroidAnalyticsObservationName.QUEUE_STORE_WRITE_FAILED)
+        }
         return clearPersisted
     }
 
@@ -310,20 +314,19 @@ class AnalyticsClient internal constructor(
                         AnalyticsCommand.Flush -> handleFlush()
                         is AnalyticsCommand.Drain -> handleDrain(completion = command.completion)
                         AnalyticsCommand.ConnectivityRestored -> handleConnectivityRestored()
-                        AnalyticsCommand.Reset -> Unit
-                        is AnalyticsCommand.SetEnabled -> if (!command.clearPersisted) {
-                            reportOnce(name = AndroidAnalyticsObservationName.QUEUE_STORE_WRITE_FAILED)
-                        }
+                        AnalyticsCommand.Reset, AnalyticsCommand.SetEnabled -> Unit
                     }
                 } catch (error: CancellationException) {
                     throw error
-                } catch (_: Exception) {
-                    reportOnce(
-                        name = when (command) {
-                            is AnalyticsCommand.Enqueue -> AndroidAnalyticsObservationName.QUEUE_STORE_WRITE_FAILED
-                            else -> AndroidAnalyticsObservationName.QUEUE_STORE_READ_FAILED
-                        }
-                    )
+                } catch (error: Exception) {
+                    val failure = if (
+                        command is AnalyticsCommand.Enqueue || error is AnalyticsQueueClearCompletionException
+                    ) {
+                        AndroidAnalyticsObservationName.QUEUE_STORE_WRITE_FAILED
+                    } else {
+                        AndroidAnalyticsObservationName.QUEUE_STORE_READ_FAILED
+                    }
+                    reportOnce(name = failure)
                     // A drain that threw must still release its waiter; the bound would otherwise
                     // hold a pressed control for the full two seconds over a failure that is
                     // already reported.
