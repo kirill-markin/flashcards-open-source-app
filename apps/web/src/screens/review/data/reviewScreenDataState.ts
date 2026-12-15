@@ -533,16 +533,21 @@ export function reconcileReviewDeferralCards(
   displayed: ReadonlyArray<Card>,
   timeline: ReadonlyArray<Card>,
   pending: ReadonlyMap<string, PendingReviewSnapshot>,
+  deferredTimelineCardIds: ReadonlySet<string>,
   now: number,
-): ReturnType<typeof reconcileReviewWindow> {
+): ReturnType<typeof reconcileReviewWindow> & Readonly<{ hasOverflow: boolean; deferredTimelineCardIds: ReadonlySet<string> }> {
   const available = new Map([...timeline, ...displayed].map((card) => [card.cardId, card]));
+  const deferred = new Set(deferredTimelineCardIds);
   for (const { cardId, card, deferredUntilMillis } of changes) {
-    if (card === null || (deferredUntilMillis ?? 0) > now || pending.has(cardId)) available.delete(cardId);
+    if (card !== null && (deferredUntilMillis ?? 0) > now) deferred.add(cardId);
+    else deferred.delete(cardId);
+    if (card === null || deferred.has(cardId) || pending.has(cardId)) available.delete(cardId);
     else available.set(cardId, card);
   }
   const timelineCards = [...available.values()].sort((left, right) => compareCardsForReviewOrder(left, right, now));
   const due = timelineCards.filter((card) => isCardDue(card, now));
-  return reconcileReviewWindow({ cards: due.slice(0, 8), eligiblePinnedCards: due, timelineCards }, displayed, pending);
+  const window = reconcileReviewWindow({ cards: due.slice(0, 8), eligiblePinnedCards: due, timelineCards }, displayed, pending);
+  return { ...window, hasOverflow: timelineCards.length > reviewTimelineLimit, deferredTimelineCardIds: deferred };
 }
 
 export function buildReviewQueueChunkExcludedCardIds(

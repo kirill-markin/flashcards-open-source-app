@@ -591,7 +591,7 @@ async function loadReviewScheduleSummary(
   query: ReviewQuery,
   nowTimestamp: number,
   onDueCard?: (card: Card) => void,
-  onDeferredDueCard?: (cardId: string) => void,
+  onDeferredCard?: (card: Card) => void,
 ): Promise<Pick<ReviewQueueSnapshot, "reviewCounts" | "nextDueAtMillis" | "nextDeferralExpiryAtMillis">> {
   let dueCount = 0;
   let totalCount = 0;
@@ -604,9 +604,11 @@ async function loadReviewScheduleSummary(
     }
 
     totalCount += 1;
-    if (deferredUntil !== null && isCardDue(card, nowTimestamp)) onDeferredDueCard?.(card.cardId);
-    if (deferredUntil !== null && (nextDeferralExpiryAtMillis === null || deferredUntil < nextDeferralExpiryAtMillis)) {
-      nextDeferralExpiryAtMillis = deferredUntil;
+    if (deferredUntil !== null) {
+      onDeferredCard?.(card);
+      if (nextDeferralExpiryAtMillis === null || deferredUntil < nextDeferralExpiryAtMillis) {
+        nextDeferralExpiryAtMillis = deferredUntil;
+      }
     }
     if (availableAt === null) return;
     if (availableAt <= nowTimestamp) {
@@ -789,6 +791,7 @@ export async function loadLocalReviewSequence(workspaceId: string): Promise<numb
 
 export type ReviewScreenSnapshot = OwnedReviewQueueSnapshot & Readonly<{
   deferredDueCardIds: ReadonlySet<string>;
+  deferredTimelineCardIds: ReadonlySet<string>;
   eligiblePinnedCards: ReadonlyArray<Card>;
   timelineCards: ReadonlyArray<Card>;
   timelineNextCursor: string | null;
@@ -812,6 +815,7 @@ export async function loadReviewScreenSnapshot(
     const timelineQuery = reviewTimelineQuery(query, localReviewSequence);
     const eligiblePinnedCards: Array<Card> = [];
     const deferredDueCardIds = new Set<string>();
+    const deferredTimelineCardIds = new Set<string>();
     const [timelinePage, summary] = await Promise.all([
       loadReviewPage(
         iterateReviewCardsInCanonicalOrder, transaction, workspaceId, timelineQuery,
@@ -819,7 +823,10 @@ export async function loadReviewScreenSnapshot(
       ),
       loadReviewScheduleSummary(transaction, workspaceId, query, nowTimestamp, (card) => {
         if (pinnedCardIds?.has(card.cardId)) eligiblePinnedCards.push(card);
-      }, (cardId) => deferredDueCardIds.add(cardId)),
+      }, (card) => {
+        deferredTimelineCardIds.add(card.cardId);
+        if (isCardDue(card, nowTimestamp)) deferredDueCardIds.add(card.cardId);
+      }),
     ]);
     const timelineCards = timelinePage.cards.slice(0, timelineLimit);
     const lastTimelineCard = timelineCards.at(-1);
@@ -837,6 +844,7 @@ export async function loadReviewScreenSnapshot(
         : null,
       eligiblePinnedCards,
       deferredDueCardIds,
+      deferredTimelineCardIds,
       timelineCards,
       timelineNextCursor,
       localReviewSequence,

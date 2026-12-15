@@ -885,7 +885,8 @@ export function useReviewScreenController(
       timeline: review.queueCards,
       activeQueue: review.activeReviewQueue,
       isLoading: review.isInitialReviewLoad || review.hasPendingDeferralChecks,
-      totalCount: reviewCounts.totalCount,
+      // Later can bring the last off-page card into the pinned preview before the next snapshot.
+      hasMoreTimelineCards: review.hasTimelineContinuation && actions.reviewQueueCards.length < review.timelineCardCount,
       workspaceId: activeWorkspace?.workspaceId ?? null,
       owner: cloudSettings,
       filter: resolvedReviewFilter,

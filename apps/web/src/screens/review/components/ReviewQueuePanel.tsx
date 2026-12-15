@@ -18,7 +18,7 @@ type ScheduledQueue = Readonly<{
   timeline: ReadonlyArray<Card>;
   activeQueue: ReadonlyArray<Card>;
   isLoading: boolean;
-  totalCount: number;
+  hasMoreTimelineCards: boolean;
   workspaceId: string | null;
   owner: CloudSettings | null;
   filter: ReviewFilter;
@@ -152,7 +152,7 @@ export function ReviewQueuePanel(props: ReviewQueuePanelProps): ReactElement {
   const cards = page?.cards ?? (mode === "review" && !props.isLoading ? props.cards : []);
   const selectedCardId = mode === "review" ? props.activeQueue[0]?.cardId : props.practice?.current?.card.cardId;
   const isLoading = page?.isLoading ?? (mode === "practice" || props.isLoading);
-  const canLoadMore = mode === "review" && (page === null ? props.totalCount > reviewTimelineLimit : page.nextCursor !== null);
+  const canLoadMore = mode === "review" && (page === null ? props.hasMoreTimelineCards : page.nextCursor !== null);
   const now = Date.now();
 
   useLayoutEffect(() => {

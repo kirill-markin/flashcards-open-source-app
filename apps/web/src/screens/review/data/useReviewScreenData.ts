@@ -183,6 +183,8 @@ export type UseReviewScreenDataResult = Readonly<{
   isReviewPromotionPending: boolean;
   retryReviewWindow: () => Promise<void>;
   hasLoadedReviewData: boolean;
+  hasTimelineContinuation: boolean;
+  timelineCardCount: number;
   isInitialReviewLoad: boolean;
   isReviewLoading: boolean;
   localWorkspaceCardCount: number;
@@ -217,6 +219,7 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
   const { indexedDbOpenRecoveryState, showCapturedTechnicalError } = useAppErrorDialog();
   const [canonicalReviewQueue, setCanonicalReviewQueue] = useState<ReadonlyArray<Card>>([]);
   const [queueCards, setQueueCards] = useState<ReadonlyArray<Card>>([]);
+  const [hasTimelineContinuation, setHasTimelineContinuation] = useState(false);
   const [reviewCounts, setReviewCounts] = useState<ReviewCounts>(createEmptyReviewCounts);
   const [reviewQueueCursor, setReviewQueueCursor] = useState<string | null>(null);
   const [reviewTagSummaries, setReviewTagSummaries] = useState<ReadonlyArray<WorkspaceTagSummary>>([]);
@@ -246,6 +249,7 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
   const checks = useReviewDeferralChecks();
   const { batch: checkingDeferrals, enqueue: checkDeferrals } = checks;
   const deferredDueCardIdsRef = useRef<ReadonlySet<string>>(new Set());
+  const deferredTimelineCardIdsRef = useRef<ReadonlySet<string>>(new Set());
   const deferralsDuringLoadsRef = useRef(new Set<Set<string>>());
   const localNoticeRef = useRef<ReadonlyArray<string> | null>(null);
   const submissionTurnRef = useRef(0);
@@ -347,6 +351,7 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
     checks.clear();
     setReviewLoadErrorMessage("");
     deferredDueCardIdsRef.current = new Set();
+    deferredTimelineCardIdsRef.current = new Set();
     deferralsDuringLoadsRef.current.clear();
     appliedWindowRef.current = null;
     isCountsRefreshAfterRatingsNeededRef.current = false;
@@ -412,7 +417,7 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
             ? isCardInReviewScope(card, filter, deckSummariesRef.current)
             : deck !== null && matchesDeckFilterDefinition(deck.filterDefinition, card));
           if (matches) return [change];
-          return knownIds.has(cardId) || deferredDueCardIdsRef.current.has(cardId) ? [{ ...change, card: null }] : [];
+          return knownIds.has(cardId) || deferredTimelineCardIdsRef.current.has(cardId) ? [{ ...change, card: null }] : [];
         });
         checks.advance();
         setReviewLoadErrorMessage("");
@@ -422,10 +427,14 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
         const patch = reviewDeferralCountPatch(deferredDueCardIdsRef.current, changes, now);
         deferredDueCardIdsRef.current = patch.deferredDueCardIds;
         const dueCount = Math.max(0, reviewCountsRef.current.dueCount + patch.dueCountDelta);
-        const window = reconcileReviewDeferralCards(changes, displayed, timeline, pendingReviewSnapshotsRef.current, now);
+        const window = reconcileReviewDeferralCards(
+          changes, displayed, timeline, pendingReviewSnapshotsRef.current, deferredTimelineCardIdsRef.current, now,
+        );
+        deferredTimelineCardIdsRef.current = window.deferredTimelineCardIds;
         setCanonicalReviewQueueState(window.canonicalQueue);
         setPresentedCardState(window.presentedCard);
         setQueueCardsState(window.timeline);
+        if (window.hasOverflow) setHasTimelineContinuation(true);
         setCurrentReviewSessionSignature(window.activeQueue, window.timeline);
         setReviewCountsState({ ...reviewCountsRef.current, dueCount });
         setNextDueRefresh((current) => nextDueRefreshFrom(
@@ -460,11 +469,13 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
   ): void {
     appliedWindowRef.current = { generation, pinnedCardIds, eligiblePinnedCards: snapshot.eligiblePinnedCards };
     deferredDueCardIdsRef.current = new Set(snapshot.deferredDueCardIds);
+    deferredTimelineCardIdsRef.current = new Set(snapshot.deferredTimelineCardIds);
     setResolvedReviewFilterState(snapshot.resolvedReviewFilter);
     setCanonicalReviewQueueState(reviewWindow.canonicalQueue);
     setPresentedCardState(reviewWindow.presentedCard);
     setReviewQueueCursorState(snapshot.nextCursor);
     setQueueCardsState(reviewWindow.timeline);
+    setHasTimelineContinuation(snapshot.timelineNextCursor !== null);
     setNextDueRefresh(nextDueRefreshFrom(snapshot.nextDueAtMillis, snapshot.nextDeferralExpiryAtMillis));
   }
 
@@ -594,6 +605,7 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
     if (isInReviewScope) {
       if (deferredUntilMillis !== null) {
         deferredDueCardIdsRef.current = new Set(deferredDueCardIdsRef.current).add(reviewedCard.cardId);
+        deferredTimelineCardIdsRef.current = new Set(deferredTimelineCardIdsRef.current).add(reviewedCard.cardId);
       }
       setNextDueRefresh((currentRefresh) => {
         if (currentRefresh !== null && currentRefresh.refreshAtMillis <= nowTimestamp) return currentRefresh;
@@ -1471,6 +1483,8 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
     isReviewPromotionPending: checks.has(activeReviewQueue[0]?.cardId),
     retryReviewWindow: async () => { checks.retry(); },
     hasLoadedReviewData: visibleHasLoadedReviewData,
+    hasTimelineContinuation: isCurrentReviewDataContextLoaded && hasTimelineContinuation,
+    timelineCardCount: isCurrentReviewDataContextLoaded ? reviewCounts.totalCount - deferredTimelineCardIdsRef.current.size : 0,
     isInitialReviewLoad,
     isReviewLoading: isCurrentReviewDataContextLoaded === false,
     localWorkspaceCardCount: visibleLocalWorkspaceCardCount,
