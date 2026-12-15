@@ -184,7 +184,9 @@ data class ReviewQueueHead(
     val nextDueAtMillis: Long?,
     val topCard: ReviewQueueHeadCard?,
     /** The queue order of the saved Review filter, [topCard] first, at most [reviewQueueHeadCardLimit]. */
-    val nextCards: List<ReviewQueueHeadCard>
+    val nextCards: List<ReviewQueueHeadCard>,
+    /** A saved filter with no matching tags cannot offer even a future question. */
+    val filterMatchesNone: Boolean
 )
 
 const val reviewQueueHeadCardLimit: Int = 6

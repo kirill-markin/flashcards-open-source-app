@@ -14,6 +14,7 @@ import type {
   SessionInfo,
   WorkspaceSummary,
 } from "../../types";
+import { defaultReviewTimingPreferences } from "../../types/account";
 import type { TranslationKey } from "../../i18n";
 import type { SessionLoadState } from "../context/types";
 import type { SessionVerificationState, WorkspaceSessionSyncActions } from "./workspaceSessionTypes";
@@ -128,6 +129,7 @@ export const seededSession: SessionInfo = {
   browserGuestCapabilities: null,
   csrfToken: "csrf-seeded",
   preferences: {
+    ...defaultReviewTimingPreferences,
     accentColor: "#FF6719",
     theme: "dark",
     followSystemAppearance: false,

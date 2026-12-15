@@ -70,6 +70,8 @@ struct ReviewReadScope {
     let nowMillis: Int64
     private let deferrals: ReviewQuerySQL?
 
+    var hasUnexpiredDeferrals: Bool { self.deferrals != nil }
+
     var recentCutoffMillis: Int64 {
         self.nowMillis - Int64(recentDuePriorityWindow * 1_000)
     }

@@ -30,6 +30,7 @@ import com.flashcardsopensourceapp.data.local.repository.workspace.LocalWorkspac
 import com.flashcardsopensourceapp.data.local.repository.ReviewRepository
 import com.flashcardsopensourceapp.data.local.repository.SyncRepository
 import com.flashcardsopensourceapp.data.local.repository.shared.SystemTimeProvider
+import com.flashcardsopensourceapp.data.local.repository.shared.TimeProvider
 import com.flashcardsopensourceapp.data.local.repository.WorkspaceRepository
 import com.flashcardsopensourceapp.data.local.review.SharedPreferencesReviewPreferencesStore
 import kotlinx.coroutines.flow.Flow
@@ -126,7 +127,10 @@ internal fun createTestWorkspaceRepository(runtime: LocalDatabaseTestRuntime): W
     )
 }
 
-internal fun createTestReviewRepository(runtime: LocalDatabaseTestRuntime): ReviewRepository {
+internal fun createTestReviewRepository(runtime: LocalDatabaseTestRuntime): ReviewRepository =
+    createTestReviewRepository(runtime, SystemTimeProvider)
+
+internal fun createTestReviewRepository(runtime: LocalDatabaseTestRuntime, timeProvider: TimeProvider): ReviewRepository {
     return LocalReviewRepository(
         database = runtime.database,
         preferencesStore = runtime.preferencesStore,
@@ -134,9 +138,9 @@ internal fun createTestReviewRepository(runtime: LocalDatabaseTestRuntime): Revi
         syncLocalStore = runtime.syncLocalStore,
         localProgressCacheStore = LocalProgressCacheStore(
             database = runtime.database,
-            timeProvider = SystemTimeProvider
+            timeProvider = timeProvider
         ),
-        timeProvider = SystemTimeProvider,
+        timeProvider = timeProvider,
         mediaAssetFileCacheRootDirectory = File(runtime.context.filesDir, "managed-media-test-cache"),
         mediaAssetDownloadUrlLoader = UnsupportedTestReviewMediaAssetDownloadUrlLoader,
         mediaAssetDownloader = UnsupportedTestReviewMediaAssetDownloader,

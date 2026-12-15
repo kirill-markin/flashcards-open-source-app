@@ -80,10 +80,10 @@ struct CloudSyncRunner {
                         self.makeLocalIdRepairSyncResult(changedEntityTypes: publicWorkspaceForkRepairEntityTypes)
                     )
                 }
-                self.successfulSyncObserver?(cloudSettings.installationId, workspaceId)
                 return (syncResult, ReviewHistoryPull(
                     linkedSession: linkedSession, scope: historyScope,
-                    databaseURL: self.database.databaseURL, transport: self.transport
+                    databaseURL: self.database.databaseURL, transport: self.transport,
+                    successfulSyncObserver: self.successfulSyncObserver
                 ))
             } catch {
                 do {

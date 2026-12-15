@@ -191,6 +191,18 @@ function reviewReadStores(reviewFilter: ReviewFilter): Array<DatabaseStores> {
   return stores;
 }
 
+function reviewDeferralsRevision(deferrals: ReviewDeferrals): string {
+  // Private snapshots can swap holds at the same hot cursor. Synchronous FNV-1a keeps the transaction active for card reads.
+  let hash = 0xcbf29ce484222325n;
+  for (const row of deferrals.byCardId.values()) {
+    const key = JSON.stringify([row.cardId, row.activeUntilMillis, row.fsrsLastReviewedAt, row.maintenanceRevision]);
+    for (let index = 0; index < key.length; index += 1) {
+      hash = BigInt.asUintN(64, (hash ^ BigInt(key.charCodeAt(index))) * 0x100000001b3n);
+    }
+  }
+  return hash.toString(16).padStart(16, "0");
+}
+
 async function loadReviewQuery(
   transaction: IDBTransaction,
   workspaceId: string,
@@ -206,13 +218,10 @@ async function loadReviewQuery(
       request.onerror = () => reject(describeIndexedDbError("IndexedDB review sync revision read failed", request.error));
     }),
   ]);
-  // Private snapshots can replace holds without moving the hot cursor. The range is ordered by deadline and card ID.
-  let revision = JSON.stringify([
+  const revision = JSON.stringify([
     workspaceId, deferrals.ownerKey, filter.resolvedReviewFilter, filter.deck?.filterDefinition, hotChangeId,
+    reviewDeferralsRevision(deferrals),
   ]);
-  for (const row of deferrals.byCardId.values()) {
-    revision += JSON.stringify([row.cardId, row.activeUntilMillis, row.fsrsLastReviewedAt, row.maintenanceRevision]);
-  }
   return { ...filter, deferrals, revision: encodeURIComponent(revision) };
 }
 
@@ -582,7 +591,7 @@ async function loadReviewScheduleSummary(
   query: ReviewQuery,
   nowTimestamp: number,
   onDueCard?: (card: Card) => void,
-  onDeferredDueCard?: (cardId: string) => void,
+  onDeferredCard?: (card: Card) => void,
 ): Promise<Pick<ReviewQueueSnapshot, "reviewCounts" | "nextDueAtMillis" | "nextDeferralExpiryAtMillis">> {
   let dueCount = 0;
   let totalCount = 0;
@@ -595,9 +604,11 @@ async function loadReviewScheduleSummary(
     }
 
     totalCount += 1;
-    if (deferredUntil !== null && isCardDue(card, nowTimestamp)) onDeferredDueCard?.(card.cardId);
-    if (deferredUntil !== null && (nextDeferralExpiryAtMillis === null || deferredUntil < nextDeferralExpiryAtMillis)) {
-      nextDeferralExpiryAtMillis = deferredUntil;
+    if (deferredUntil !== null) {
+      onDeferredCard?.(card);
+      if (nextDeferralExpiryAtMillis === null || deferredUntil < nextDeferralExpiryAtMillis) {
+        nextDeferralExpiryAtMillis = deferredUntil;
+      }
     }
     if (availableAt === null) return;
     if (availableAt <= nowTimestamp) {
@@ -780,6 +791,7 @@ export async function loadLocalReviewSequence(workspaceId: string): Promise<numb
 
 export type ReviewScreenSnapshot = OwnedReviewQueueSnapshot & Readonly<{
   deferredDueCardIds: ReadonlySet<string>;
+  deferredTimelineCardIds: ReadonlySet<string>;
   eligiblePinnedCards: ReadonlyArray<Card>;
   timelineCards: ReadonlyArray<Card>;
   timelineNextCursor: string | null;
@@ -803,6 +815,7 @@ export async function loadReviewScreenSnapshot(
     const timelineQuery = reviewTimelineQuery(query, localReviewSequence);
     const eligiblePinnedCards: Array<Card> = [];
     const deferredDueCardIds = new Set<string>();
+    const deferredTimelineCardIds = new Set<string>();
     const [timelinePage, summary] = await Promise.all([
       loadReviewPage(
         iterateReviewCardsInCanonicalOrder, transaction, workspaceId, timelineQuery,
@@ -810,7 +823,10 @@ export async function loadReviewScreenSnapshot(
       ),
       loadReviewScheduleSummary(transaction, workspaceId, query, nowTimestamp, (card) => {
         if (pinnedCardIds?.has(card.cardId)) eligiblePinnedCards.push(card);
-      }, (cardId) => deferredDueCardIds.add(cardId)),
+      }, (card) => {
+        deferredTimelineCardIds.add(card.cardId);
+        if (isCardDue(card, nowTimestamp)) deferredDueCardIds.add(card.cardId);
+      }),
     ]);
     const timelineCards = timelinePage.cards.slice(0, timelineLimit);
     const lastTimelineCard = timelineCards.at(-1);
@@ -828,6 +844,7 @@ export async function loadReviewScreenSnapshot(
         : null,
       eligiblePinnedCards,
       deferredDueCardIds,
+      deferredTimelineCardIds,
       timelineCards,
       timelineNextCursor,
       localReviewSequence,

@@ -24,7 +24,7 @@ import {
   buildReviewAnswersCteSql,
 } from "../reviewMetricsSql";
 import { parseSyncReviewHistoryImportInput, parseSyncReviewHistoryPullInput, type PracticeAnswerInput } from "../sync/contracts/input";
-import { ensureSystemWorkspaceReplica } from "../sync/identity/replica";
+import { ensureWorkspaceReplica } from "../sync/identity/replica";
 import { appendPracticeAnswerInExecutor, type PracticeAnswerAppendResult } from "../sync/practiceAnswers";
 import { lockWorkspaceSyncMetadataForHotChangesInExecutor } from "../sync/replication/changes";
 import { processSyncReviewHistoryImport, processSyncReviewHistoryPull } from "../sync/replication/reviewHistory";
@@ -289,8 +289,16 @@ test("private Practice credits one local streak day across workspaces without sc
     assert.deepEqual(initial.practice, { answerCount: 0, distinctCardCount: 0 });
     assert.deepEqual(initial.practiceHistoryWatermarks, workspaceIds.map((id) => ({ workspaceId: id, practiceSequenceId: 0 })));
 
+    const webInstallation = {
+      installationId: randomUUID(), platform: "web", appVersion: null, osName: null, deviceType: null,
+      isAutomation: true, isTestDistribution: false,
+    } as const;
+    const writer = {
+      userId, workspaceId,
+      replicaId: await ensureWorkspaceReplica({ userId, workspaceId, ...webInstallation }),
+    };
     const again = practiceAnswer(cardId, today);
-    const [ack] = await appendPracticeBatch(learner, [again]);
+    const [ack] = await appendPracticeBatch(writer, [again]);
     assert.equal(ack.status, "applied");
     const first = await loadUserProgressSummary(summaryRequest);
     assert.deepEqual(first.practice, { answerCount: 1, distinctCardCount: 1 });
@@ -299,7 +307,7 @@ test("private Practice credits one local streak day across workspaces without sc
     assert.equal(first.summary.lastReviewedOn, today);
     assert.deepEqual(first.insights, initial.insights);
     assert.deepEqual(first.reviewHistoryWatermarks, initial.reviewHistoryWatermarks);
-    assert.deepEqual(await appendPracticeBatch(learner, [again]), [{ status: "duplicate" }]);
+    assert.deepEqual(await appendPracticeBatch(writer, [again]), [{ status: "duplicate" }]);
     const pulled = await pullPracticeHistory(learner, 0);
     assert.deepEqual(pulled.practiceAnswers, [{
       ...again, workspaceId, answeredAtServer: ack.answeredAtServer, localDate: today,
@@ -313,7 +321,7 @@ test("private Practice credits one local streak day across workspaces without sc
     assert.deepEqual(afterPull.practiceHistoryWatermarks, first.practiceHistoryWatermarks);
 
     const repeats = Array.from({ length: 99 }, () => ({ ...again, attemptId: randomUUID(), rating: 3 as const }));
-    assert.ok((await appendPracticeBatch(learner, repeats)).every((result) => result.status === "applied"));
+    assert.ok((await appendPracticeBatch(writer, repeats)).every((result) => result.status === "applied"));
     const hundred = await loadUserProgressSummary(summaryRequest);
     assert.deepEqual(hundred.practice, { answerCount: 100, distinctCardCount: 1 });
     assert.deepEqual(hundred.summary, first.summary);
@@ -329,16 +337,14 @@ test("private Practice credits one local streak day across workspaces without sc
     });
     await assertPublicProgress(learner, other.userId, hundred, []);
 
-    const replicaId = await ensureSystemWorkspaceReplica({
-      ...member, actorKind: "ai_chat", actorKey: randomUUID(), platform: "system", appVersion: null, signal: null,
-    });
+    const replicaId = await ensureWorkspaceReplica({ ...member, ...webInstallation });
     const shared = practiceAnswer(other.cardId, mixedDate);
     assert.equal((await appendPracticeBatch({ ...member, replicaId }, [shared]))[0].status, "applied");
     assert.equal((await appendPracticeBatch(other, [practiceAnswer(other.cardId, yesterday)]))[0].status, "applied");
     const reviewedAt = `${mixedDate}T12:00:00.000Z`;
     const reviewEventId = randomUUID();
     const review = await processSyncReviewHistoryImport(member.workspaceId, userId, parseSyncReviewHistoryImportInput({
-      installationId: randomUUID(), platform: "web", isAutomation: true,
+      ...webInstallation,
       reviewEvents: [{
         reviewEventId, workspaceId: member.workspaceId, cardId: other.cardId, clientEventId: randomUUID(),
         rating: 2, reviewedAtClient: reviewedAt, reviewedAtServer: reviewedAt, reviewedTimeZone: "UTC",
@@ -346,7 +352,7 @@ test("private Practice credits one local streak day across workspaces without sc
     }));
     assert.equal(review.importedCount, 1);
     const backdated = [practiceAnswer(cardId, mixedDate), practiceAnswer(cardId, firstDate)];
-    assert.ok((await appendPracticeBatch(learner, backdated)).every((result) => result.status === "applied"));
+    assert.ok((await appendPracticeBatch(writer, backdated)).every((result) => result.status === "applied"));
     await ownerPool.query("DELETE FROM content.cards WHERE card_id = $1", [cardId]);
     const remaining = await pullPracticeHistory(learner, pulled.nextPracticeSequenceId);
     assert.equal(remaining.practiceAnswers.length, 101);

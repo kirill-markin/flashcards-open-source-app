@@ -134,10 +134,11 @@ export async function retireStaleDeferrals(
   staleCardIdsByOperation: ReadonlyMap<string, string>,
   owner: SyncCacheOwner,
   requireCurrentSync: () => void,
+  reconciliationSnapshot?: "hydrated",
 ): Promise<ReadonlyArray<string>> {
   const scope = reviewModeScope(workspaceId, owner);
   const removed: Array<string> = [];
-  let needsSnapshot = false;
+  let shouldForgetSnapshot = reconciliationSnapshot === undefined;
   const now = Date.now();
   await closeDatabaseAfterWrite((database) => runSyncCacheWrite(
     database, ["outbox", "reviewDeferrals"], owner, (transaction, next) => {
@@ -159,8 +160,10 @@ export async function retireStaleDeferrals(
             }
             // A rejected clock must not suppress the canonical winner already behind the hot cursor.
             transaction.objectStore("reviewDeferrals").delete([scope.ownerKey, workspaceId, cardId]);
-            if (!needsSnapshot) forgetDeferralSnapshotInTransaction(transaction, next, scope);
-            needsSnapshot = true;
+            if (shouldForgetSnapshot) {
+              forgetDeferralSnapshotInTransaction(transaction, next, scope);
+              shouldForgetSnapshot = false;
+            }
             if ((stored.activeUntilMillis ?? 0) > now) removed.push(cardId);
           });
         });

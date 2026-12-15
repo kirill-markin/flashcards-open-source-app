@@ -22,16 +22,17 @@ internal suspend fun updateWidgetsOnContentChange(context: Context, appGraph: Ap
     val questionWidgets = listOf(ReviewWidget(), QuestionWidget(), DashboardWidget())
     val countWidgets = questionWidgets + listOf(ComingUpWidget(), TodayWidget(), ActivityWidget())
     val allWidgets = countWidgets + listOf(ReviewsChartWidget(), YearWidget(), StreaksWidget(), MonthCalendarWidget())
-    val content = observeStyledWidgetContent(appGraph = appGraph, content = observeWidgetContent(appGraph = appGraph))
+    val updates = observeStyledWidgetContent(appGraph = appGraph, content = observeWidgetUpdates(appGraph = appGraph))
     var previous: StyledWidgetContent<WidgetContent>? = null
 
     // The shared queue already wakes at the next eligibility change. Re-read it after device sleep.
     val lifecycle = ProcessLifecycleOwner.get().lifecycle.currentStateFlow
     lifecycle.drop(1).filter { it == Lifecycle.State.RESUMED }.onStart { emit(lifecycle.value) }
-        .flatMapLatest { content }
+        .flatMapLatest { updates }
         .distinctUntilChanged()
         .debounce(timeoutMillis = widgetUpdateDebounceMillis)
-        .collectLatest { current ->
+        .collectLatest { (update, accentHex) ->
+            val current = StyledWidgetContent(content = update.content, accentHex = accentHex)
             val prior = previous
             val oldQueue = prior?.content?.queue
             val queue = current.content.queue
@@ -39,8 +40,10 @@ internal suspend fun updateWidgetsOnContentChange(context: Context, appGraph: Ap
             appGraph.reviewNotificationsManager.reconcileIfReviewSourceChanged(
                 workspaceId = queue?.workspaceId,
                 cardId = queue?.nextCard?.cardId,
+                filterMatchesNone = update.filterMatchesNone,
                 reviewRepository = appGraph.reviewRepository
             )
+            if (prior == current) return@collectLatest
             val widgets = when {
                 prior == null || prior.accentHex != current.accentHex ||
                     prior.content.progress != current.content.progress -> allWidgets

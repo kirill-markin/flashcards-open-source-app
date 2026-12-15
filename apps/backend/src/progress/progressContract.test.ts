@@ -65,24 +65,19 @@ test("public progress streak loaders retry transient repeatable-read failures", 
   function retryPattern(
     report: "Summary" | "Series",
     response: "ProgressSummaryResponse" | "ProgressSeries",
-    period: "null" | "request",
   ): RegExp {
     return new RegExp(String.raw`
       export async function loadUserProgress${report}\(request: Progress${report}Request\): Promise<${response}> \{
         return withTransientDatabaseRetry\(
-          \(\) => unsafeRepeatableReadTransaction\(async \(executor\) => \{
-            const report = await loadUserProgress${report}InExecutor\(executor, request\);
-            const practice = await loadPracticeProgressInExecutor\(executor, request\.userId, report\.reviewHistoryWatermarks, ${period}\);
-            return \{ \.\.\.report, \.\.\.practice \};
-          \}\),
+          \(\) => unsafeRepeatableReadTransaction\(async \(executor\) => loadUserProgress${report}InExecutor\(executor, request\)\),
           createBackendRuntimeObservationScope,
         \);
       \}
     `.trim().replace(/\s+/g, " "));
   }
 
-  assert.match(source, retryPattern("Summary", "ProgressSummaryResponse", "null"));
-  assert.match(source, retryPattern("Series", "ProgressSeries", "request"));
+  assert.match(source, retryPattern("Summary", "ProgressSummaryResponse"));
+  assert.match(source, retryPattern("Series", "ProgressSeries"));
   assert.doesNotMatch(
     source,
     /export async function loadUserProgressReviewSchedule\( request: ProgressReviewScheduleRequest, \): Promise<ProgressReviewSchedule> \{ return withTransientDatabaseRetry/,

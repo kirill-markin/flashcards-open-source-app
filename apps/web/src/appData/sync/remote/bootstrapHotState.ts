@@ -56,9 +56,9 @@ import type {
 
 const maximumBootstrapPageDurationCount = 20;
 
-type DeferralHydration = "current" | "hydrated" | "unsupported";
+type DeferralHydration = "hydrated" | "unsupported";
 
-export async function ensureReviewDeferralSnapshot(input: WorkspaceRemoteSyncInput): Promise<DeferralHydration> {
+export async function ensureReviewDeferralSnapshot(input: WorkspaceRemoteSyncInput): Promise<"current" | DeferralHydration> {
   const isHydrated = () => hasReviewDeferralSnapshot(input.workspaceId, input);
   if (await isHydrated()) return "current";
   if (typeof navigator.locks?.request !== "function") return pullReviewDeferralSnapshot(input);

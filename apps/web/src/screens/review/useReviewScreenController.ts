@@ -656,14 +656,16 @@ export function useReviewScreenController(
 
   const prepareScheduledButtons = useMemo(() => {
     type Prepared = Readonly<{ options: ReadonlyArray<ReviewButtonOption>; error: Error | null }>;
-    const cache = new WeakMap<Card, Prepared>();
+    const cache = new WeakMap<Card, Prepared & Readonly<{ utcDay: number }>>();
     return (card: Card): Prepared => {
-      const cached = cache.get(card);
-      if (cached !== undefined) return cached;
       if (workspaceSettings === null) return { options: [], error: null };
+      const now = new Date();
+      const utcDay = Math.floor(now.getTime() / 86_400_000);
+      const cached = cache.get(card);
+      if (cached?.utcDay === utcDay) return cached;
       try {
-        const options = buildReviewButtonOptions(card, workspaceSettings, new Date(), t, formatCount, messages.common.countLabels);
-        const prepared = { options, error: null };
+        const options = buildReviewButtonOptions(card, workspaceSettings, now, t, formatCount, messages.common.countLabels);
+        const prepared = { utcDay, options, error: null };
         cache.set(card, prepared);
         return prepared;
       } catch (error) {
@@ -883,7 +885,8 @@ export function useReviewScreenController(
       timeline: review.queueCards,
       activeQueue: review.activeReviewQueue,
       isLoading: review.isInitialReviewLoad || review.hasPendingDeferralChecks,
-      totalCount: reviewCounts.totalCount,
+      // Later can bring the last off-page card into the pinned preview before the next snapshot.
+      hasMoreTimelineCards: review.hasTimelineContinuation && actions.reviewQueueCards.length < review.timelineCardCount,
       workspaceId: activeWorkspace?.workspaceId ?? null,
       owner: cloudSettings,
       filter: resolvedReviewFilter,

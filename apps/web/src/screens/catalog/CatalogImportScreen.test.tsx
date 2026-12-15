@@ -27,6 +27,7 @@ import type {
   WorkspaceResetProgressPreview,
   WorkspaceSummary,
 } from "../../types";
+import { defaultReviewTimingPreferences } from "../../types/account";
 import { CatalogImportScreen } from "./CatalogImportScreen";
 
 const packageVersionId = "11111111-1111-4111-8111-111111111111";
@@ -87,6 +88,7 @@ function createSession(): SessionInfo {
     authTransport: "session",
     csrfToken: "csrf-token-1",
     preferences: {
+      ...defaultReviewTimingPreferences,
       accentColor: "#FF6719",
       theme: "dark",
       followSystemAppearance: false,
@@ -323,7 +325,7 @@ function createAppData(workspaces: ReadonlyArray<WorkspaceSummary>): Mutable<App
     firstCardAdditionOnboardingCompleted: true,
     reconcileCardAdditionOnboarding: vi.fn(),
     setFirstCardAdditionOnboardingCompleted: vi.fn(async (): Promise<void> => undefined),
-    refreshAccountPreferences: vi.fn(async () => ({ accentColor: "#FF6719", theme: "dark", reviewReactionAnimationsEnabled: true, firstReviewOnboardingCompleted: true })),
+    refreshAccountPreferences: vi.fn(async () => createSession().preferences),
     refreshConnectedAccount: vi.fn(async (): Promise<void> => undefined),
     initialize: vi.fn(async (): Promise<void> => undefined),
     chooseWorkspace: vi.fn(async (_workspaceId: string): Promise<void> => undefined),

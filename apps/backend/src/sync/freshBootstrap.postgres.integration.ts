@@ -797,6 +797,7 @@ test("missing another member's suspension and reactivation still delivers a perm
       assert.ok(clear?.entityType === "review_deferral" && clear.payload.deletedAt !== null);
       assert.equal(clear.entityId, held.deferralId);
       assert.ok(clear.payload.clientUpdatedAt > tap.clientUpdatedAt);
+      assert.equal(clear.payload.deletedAt, clear.payload.clientUpdatedAt);
       assert.equal((await writeDeferral(owner, tap)).status, "rejected");
       const activeId = await transactionWithWorkspaceScope(member, async (executor) => {
         const lock = await lockWorkspaceSyncMetadataForHotChangesInExecutor(executor, workspaceId);
@@ -807,10 +808,7 @@ test("missing another member's suspension and reactivation still delivers a perm
           randomUUID(), new Date().toISOString());
       });
       const missed = await processSyncPull(workspaceId, userId, reader);
-      const [permanent] = missed.changes;
-      assert.ok(permanent?.entityType === "review_deferral" && permanent.payload.deletedAt !== null);
-      assert.equal(permanent.payload.clientUpdatedAt, clear.payload.clientUpdatedAt);
-      assert.equal(permanent.entityId, held.deferralId);
+      assert.deepEqual(missed.changes, [clear]);
       assert.equal(missed.hasMore, true);
       assert.equal(missed.nextHotChangeId, clear.changeId);
       const cardPage = await processSyncPull(workspaceId, userId, { ...reader, afterHotChangeId: missed.nextHotChangeId });
@@ -833,7 +831,7 @@ test("missing another member's suspension and reactivation still delivers a perm
       });
       assert.equal(fresh.mode, "pull");
       assert.deepEqual(fresh.entries, [{
-        entityId: held.deferralId, entityType: "review_deferral", action: "upsert", payload: permanent.payload,
+        entityId: held.deferralId, entityType: "review_deferral", action: "upsert", payload: clear.payload,
       }]);
       const queue = await transactionWithWorkspaceScope(owner, (executor) =>
         nextReviewCardInExecutor(executor, workspaceId, null));
@@ -847,7 +845,7 @@ test("missing another member's suspension and reactivation still delivers a perm
       assert.deepEqual(renewed.changes.map((change) => change.entityId), [cardId, held.deferralId]);
       const replacement = renewed.changes[1];
       assert.ok(replacement?.entityType === "review_deferral" && replacement.payload.deletedAt === null);
-      assert.ok(replacement.payload.clientUpdatedAt > permanent.payload.clientUpdatedAt);
+      assert.ok(replacement.payload.clientUpdatedAt > clear.payload.clientUpdatedAt);
     });
   });
 });

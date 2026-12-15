@@ -439,7 +439,8 @@ internal fun observeWidgetReviewQueueHead(
                         newCount = raw.newCount - workspace.holds.values.count { it.dueAtMillis == null },
                         nextDueAtMillis = row.nextDueAtMillis,
                         topCard = nextCards.firstOrNull(),
-                        nextCards = nextCards
+                        nextCards = nextCards,
+                        filterMatchesNone = predicate.tagPredicate == ReviewTagPredicate.MatchNone
                     )
                 }
             },

@@ -86,6 +86,8 @@ test("loadUserProgressSeriesInExecutor returns a zero-filled series for an empty
     dailyReviews: progress.dailyReviews,
     streakDays: progress.streakDays,
     reviewHistoryWatermarks: progress.reviewHistoryWatermarks,
+    practice: progress.practice,
+    practiceHistoryWatermarks: progress.practiceHistoryWatermarks,
   }, {
     timeZone: "Europe/Madrid",
     from: "2026-04-11",
@@ -102,6 +104,10 @@ test("loadUserProgressSeriesInExecutor returns a zero-filled series for an empty
     ],
     reviewHistoryWatermarks: [
       { workspaceId: "workspace-1", reviewSequenceId: 0 },
+    ],
+    practice: { answerCount: 0, distinctCardCount: 0 },
+    practiceHistoryWatermarks: [
+      { workspaceId: "workspace-1", practiceSequenceId: 0 },
     ],
   });
   assert.match(progress.generatedAt, /^\d{4}-\d{2}-\d{2}T/);

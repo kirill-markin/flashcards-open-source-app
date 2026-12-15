@@ -54,6 +54,10 @@ test("loadUserProgressSummaryInExecutor returns zero summary metrics for an empt
     reviewHistoryWatermarks: [
       { workspaceId: "workspace-1", reviewSequenceId: 0 },
     ],
+    practice: { answerCount: 0, distinctCardCount: 0 },
+    practiceHistoryWatermarks: [
+      { workspaceId: "workspace-1", practiceSequenceId: 0 },
+    ],
   });
   assert.match(progress.generatedAt, /^\d{4}-\d{2}-\d{2}T/);
   assert.equal(

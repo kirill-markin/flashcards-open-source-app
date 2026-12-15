@@ -3,9 +3,16 @@ import SwiftUI
 private let reviewCardsStringsTableName = "ReviewCards"
 
 extension AnalyticsReviewMode {
-    var studyTitle: String {
+    var navigationTitle: String {
         switch self {
         case .review: String(localized: "Review", table: reviewCardsStringsTableName)
+        case .practice: self.studyTitle
+        }
+    }
+
+    var studyTitle: String {
+        switch self {
+        case .review: String(localized: "review.mode.review.title", defaultValue: "Review", table: reviewCardsStringsTableName)
         case .practice: String(localized: "Practice", table: reviewCardsStringsTableName)
         }
     }

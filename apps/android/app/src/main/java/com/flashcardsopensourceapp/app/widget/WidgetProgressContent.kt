@@ -18,6 +18,7 @@ import java.util.Locale
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /** Today is the first forecast day, from the queue's due count; these are the days after it. */
 private const val widgetUpcomingDueDayCount: Int = 6
@@ -63,14 +64,19 @@ data class WidgetProgressContent(
 }
 
 fun observeWidgetContent(appGraph: AppGraph): Flow<WidgetContent> {
+    return observeWidgetUpdates(appGraph).map { it.content }.distinctUntilChanged()
+}
+
+internal fun observeWidgetUpdates(appGraph: AppGraph): Flow<WidgetUpdate<WidgetContent>> {
     return combine(
-        observeReviewWidgetContent(appGraph = appGraph),
+        observeReviewWidgetUpdates(appGraph = appGraph),
         observeWidgetProgressContent(appGraph = appGraph)
-    ) { queue, progress ->
-        WidgetContent(
+    ) { (queue, filterMatchesNone), progress ->
+        val content = WidgetContent(
             queue = queue,
             progress = progress?.takeIf { it.dueForecast.workspaceId == queue?.workspaceId }
         )
+        WidgetUpdate(content = content, filterMatchesNone = filterMatchesNone)
     }.distinctUntilChanged()
 }
 
