@@ -315,9 +315,25 @@ internal suspend fun AppDatabase.reviewTimelinePredicate(
     return makeReviewQueuePredicate(resolved, decks, tags)
 }
 
+private suspend fun ReviewRead.eligibleTimelinePins(
+    ids: List<String>,
+    pending: Set<PendingReviewedCard>
+): List<CardWithRelations> {
+    if (ids.isEmpty()) return emptyList()
+    val rows = database.reviewQueueDao().loadReviewCards(ids).associateBy { it.card.cardId }
+    return ids.mapNotNull { id ->
+        rows[id]?.takeIf { row ->
+            row.card.workspaceId == workspaceId && id !in holds &&
+                isCardCountedInReviewScope(row, predicate, nowMillis) &&
+                PendingReviewedCard(id, row.card.updatedAtMillis) !in pending
+        }
+    }
+}
+
 private data class ReviewTimelineCursor(
     val read: ReviewRead,
     val pending: Set<PendingReviewedCard>,
+    val pinnedIds: List<String>,
     val offset: Int,
     val after: ReviewKeyPosition?,
     val rated: List<String>
@@ -344,24 +360,31 @@ internal class ReviewTimeline(
     suspend fun page(
         current: ReviewRead,
         pending: Set<PendingReviewedCard>,
+        pinnedIds: List<String>,
         offset: Int,
         limit: Int
     ): ReviewTimelinePage {
-        val prior = cursor?.takeIf { it.offset == offset && it.pending == pending }
+        val pins = current.eligibleTimelinePins(pinnedIds, pending)
+        val eligibleIds = pins.map { it.card.cardId }
+        val prior = cursor?.takeIf { it.offset == offset && it.pending == pending && it.pinnedIds == eligibleIds }
         val pageRead = prior?.read ?: current
-        var skip = if (prior == null) offset else 0
+        val prefix = pins.drop(offset).take(limit)
+        val capacity = limit - prefix.size
+        var skip = if (prior == null) (offset - pins.size).coerceAtLeast(0) else 0
         var after = prior?.after
         val rated = prior?.rated.orEmpty().toMutableList()
         val entries = mutableMapOf<String, ReviewCardQueueStatus>()
-        var more = false
-        val demand = (skip.toLong() + limit + pending.size - rated.size + 1).coerceAtMost(Int.MAX_VALUE.toLong())
+        var more = offset + prefix.size < pins.size
+        val demand = (skip.toLong() + capacity + pins.size + pending.size - rated.size + 1)
+            .coerceAtMost(Int.MAX_VALUE.toLong())
         pageRead.keys(ReviewBucket.entries, after, demand.toInt()).takeWhile { position ->
             val key = position.key
             val future = position.bucket == ReviewBucket.FUTURE
             when {
+                key.cardId in eligibleIds -> Unit
                 !future && PendingReviewedCard(key.cardId, key.updatedAtMillis) in pending -> rated.add(key.cardId)
                 skip > 0 -> skip--
-                entries.size == limit -> {
+                entries.size == capacity -> {
                     more = true
                     return@takeWhile false
                 }
@@ -372,16 +395,16 @@ internal class ReviewTimeline(
         }.collect {}
         val remaining = if (more) rated else {
             val tail = rated.drop(skip)
-            val shown = tail.take(limit - entries.size)
+            val shown = tail.take(capacity - entries.size)
             shown.forEach { entries[it] = ReviewCardQueueStatus.RATED }
             tail.drop(shown.size)
         }
-        val cards = pageRead.cards(entries.keys.toList()).map {
+        val cards = prefix.map { toReviewCard(toCardSummary(it)) } + pageRead.cards(entries.keys.toList()).map {
             toReviewCard(toCardSummary(it), entries.getValue(it.card.cardId))
         }
         val hasMore = more || remaining.isNotEmpty()
         cursor = if (hasMore) {
-            ReviewTimelineCursor(pageRead, pending, offset + cards.size, after, remaining)
+            ReviewTimelineCursor(pageRead, pending, eligibleIds, offset + cards.size, after, remaining)
         } else null
         return ReviewTimelinePage(cards, hasMore)
     }

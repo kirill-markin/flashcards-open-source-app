@@ -57,6 +57,7 @@ import com.flashcardsopensourceapp.data.local.model.review.resolveReviewFilterFr
 import com.flashcardsopensourceapp.data.local.model.review.toReviewCard
 import com.flashcardsopensourceapp.data.local.repository.CardUnavailableException
 import com.flashcardsopensourceapp.data.local.repository.ReviewRepository
+import com.flashcardsopensourceapp.data.local.repository.ReviewTimelinePins
 import com.flashcardsopensourceapp.data.local.review.prompts.ReviewPromptCounters
 import com.flashcardsopensourceapp.data.local.review.prompts.countReviewPromptDays
 import com.flashcardsopensourceapp.data.local.review.prompts.reviewPromptDayOf
@@ -777,13 +778,17 @@ class LocalReviewRepository(
         selectedFilter: ReviewFilter,
         pendingReviewedCards: Set<PendingReviewedCard>,
         offset: Int,
-        limit: Int
+        limit: Int,
+        pins: ReviewTimelinePins?
     ): ReviewTimelinePage = database.withTransaction {
         require(offset >= 0) { "Review timeline offset must be non-negative." }
         require(limit > 0) { "Review timeline limit must be positive." }
         val workspace = loadCurrentWorkspaceOrNull(database, preferencesStore)
             ?: return@withTransaction ReviewTimelinePage(emptyList(), false)
         val actionScope = preferencesStore.resolveReviewActionScope(database, workspace.workspaceId)
+        if (pins != null && !actionScope.sameOwnerAndWorkspace(pins.scope)) {
+            return@withTransaction ReviewTimelinePage(emptyList(), false)
+        }
         val scope = ReviewScope(actionScope.owner.key, workspace.workspaceId)
         val now = timeProvider.currentTimeMillis()
         val observed = observedTimeline.get()?.takeIf { it.scope == scope && it.filter == selectedFilter }
@@ -799,7 +804,8 @@ class LocalReviewRepository(
                     observedTimeline.compareAndSet(observed, it)
                 }
         }
-        timeline.page(current, pendingReviewedCards, offset, limit)
+        val pinnedIds = listOfNotNull(pins?.presentedCardId, pins?.preparedNextCardId).distinct()
+        timeline.page(current, pendingReviewedCards, pinnedIds, offset, limit)
     }
 
     override suspend fun loadReviewPromptCounters(nowMillis: Long, zoneId: ZoneId): ReviewPromptCounters {

@@ -158,6 +158,12 @@ interface WorkspaceRepository {
     )
 }
 
+data class ReviewTimelinePins(
+    val scope: ReviewActionScope,
+    val presentedCardId: String?,
+    val preparedNextCardId: String?
+)
+
 interface ReviewRepository {
     fun observeReviewOwner(): Flow<ReviewOwner>
     fun observeReviewActionScope(workspaceIds: Flow<String?>): Flow<Result<ReviewActionScope?>>
@@ -220,6 +226,14 @@ interface ReviewRepository {
         pendingReviewedCards: Set<PendingReviewedCard>,
         offset: Int,
         limit: Int
+    ): ReviewTimelinePage = loadReviewTimelinePage(selectedFilter, pendingReviewedCards, offset, limit, pins = null)
+
+    suspend fun loadReviewTimelinePage(
+        selectedFilter: ReviewFilter,
+        pendingReviewedCards: Set<PendingReviewedCard>,
+        offset: Int,
+        limit: Int,
+        pins: ReviewTimelinePins?
     ): ReviewTimelinePage
 
     suspend fun loadReviewPromptCounters(nowMillis: Long, zoneId: ZoneId): ReviewPromptCounters

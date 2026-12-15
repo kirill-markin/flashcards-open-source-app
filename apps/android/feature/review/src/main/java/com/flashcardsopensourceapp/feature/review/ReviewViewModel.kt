@@ -57,6 +57,7 @@ import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncOutcome
 import com.flashcardsopensourceapp.data.local.repository.sync.AutoSyncRequest
 import com.flashcardsopensourceapp.data.local.repository.ProgressRepository
 import com.flashcardsopensourceapp.data.local.repository.ReviewRepository
+import com.flashcardsopensourceapp.data.local.repository.ReviewTimelinePins
 import com.flashcardsopensourceapp.data.local.repository.SyncBlockedException
 import com.flashcardsopensourceapp.data.local.repository.WorkspaceRepository
 import kotlinx.coroutines.CancellationException
@@ -1033,13 +1034,20 @@ class ReviewViewModel(
         draftState.update(::applyStartReviewPreview)
     }
 
+    private fun ReviewDraftState.previewInputs(): Pair<ReviewTimelinePins?, Set<PendingReviewedCard>> {
+        val pins = activeScope?.let { ReviewTimelinePins(it, presentedCard?.cardId, preparedNextCardId) }
+        return pins to pendingReviewedCards
+    }
+
     suspend fun observePreview() {
         try {
             workspaceInitialized.await()
+            val inputs = draftState.map { it.previewInputs() }.distinctUntilChanged()
             reviewDataRebuild.map { rebuild ->
                 rebuild.workspaceId to draftState.value.requestedFilter
             }.distinctUntilChanged().flatMapLatest { (_, filter) ->
                 reviewRepository.observeReviewTimelineInvalidations(selectedFilter = filter)
+                    .combine(inputs) { _, _ -> Unit }
             }.collect { refreshPreview() }
         } finally {
             previewPageLoadJob?.cancel()
@@ -1593,25 +1601,29 @@ class ReviewViewModel(
 
     private fun loadPreviewPage(offset: Int, replaceCards: Boolean) {
         val request = draftState.value
+        val inputs = request.previewInputs()
         val operationFilterGeneration = reviewFilterGeneration
+        fun isCurrentRequest(): Boolean {
+            val current = draftState.value
+            return operationFilterGeneration == reviewFilterGeneration &&
+                request.previewGeneration == current.previewGeneration && inputs == current.previewInputs()
+        }
+
         previewPageLoadJob?.cancel()
 
         previewPageLoadJob = viewModelScope.launch {
             try {
                 val page = withContext(Dispatchers.Default) {
+                    val (pins, pendingReviewedCards) = inputs
                     reviewRepository.loadReviewTimelinePage(
                         selectedFilter = request.requestedFilter,
-                        pendingReviewedCards = request.pendingReviewedCards,
+                        pendingReviewedCards = pendingReviewedCards,
                         offset = offset,
-                        limit = reviewPreviewPageSize
+                        limit = reviewPreviewPageSize,
+                        pins = pins
                     )
                 }
-                if (
-                    operationFilterGeneration != reviewFilterGeneration ||
-                    request.previewGeneration != draftState.value.previewGeneration
-                ) {
-                    return@launch
-                }
+                if (!isCurrentRequest()) return@launch
 
                 draftState.update { state ->
                     applyLoadedReviewPreviewPage(
@@ -1624,12 +1636,7 @@ class ReviewViewModel(
                 if (error is CancellationException) {
                     throw error
                 }
-                if (
-                    operationFilterGeneration != reviewFilterGeneration ||
-                    request.previewGeneration != draftState.value.previewGeneration
-                ) {
-                    return@launch
-                }
+                if (!isCurrentRequest()) return@launch
                 draftState.update { state ->
                     applyFailedReviewPreviewPage(
                         state = state,

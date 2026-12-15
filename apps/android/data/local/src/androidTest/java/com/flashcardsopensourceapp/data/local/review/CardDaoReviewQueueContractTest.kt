@@ -35,6 +35,7 @@ import com.flashcardsopensourceapp.data.local.model.review.ReviewCardQueueStatus
 import com.flashcardsopensourceapp.data.local.model.review.ReviewFilter
 import com.flashcardsopensourceapp.data.local.model.review.ReviewSessionQueryInputs
 import com.flashcardsopensourceapp.data.local.model.review.makeReviewTagFilter
+import com.flashcardsopensourceapp.data.local.repository.ReviewTimelinePins
 import com.flashcardsopensourceapp.data.local.repository.decks.encodeDeckFilterDefinition
 import com.flashcardsopensourceapp.data.local.repository.review.ReviewQueuePredicate
 import com.flashcardsopensourceapp.data.local.repository.review.ReviewScope
@@ -465,6 +466,58 @@ class CardDaoReviewQueueContractTest {
         dao.upsertDeferral(replacement.copy(deferredUntilMillis = null, deletedAtMillis = now + 1))
         assertEquals(1, repository.observeWorkspaceReviewDueCount().first()?.dueCount)
         assertEquals(card.cardId, repository.loadActiveReviewCard(ReviewFilter.AllCards, card.cardId)?.cardId)
+    }
+
+    @Test
+    fun previewKeepsTheEligibleSessionPairAheadOfNewlyDueCardsAcrossPages(): Unit = runBlocking {
+        val now = System.currentTimeMillis()
+        val workspace = bootstrapTestWorkspace(runtime, now)
+        val repository = createTestReviewRepository(runtime)
+        val filter = ReviewFilter.AllCards
+        val first = makeNewReviewOrderingCardEntity("a", workspace, now - 3_000, now)
+        val second = makeNewReviewOrderingCardEntity("b", workspace, now - 2_000, now)
+        val due = makeDueReviewOrderingCardEntity("c", workspace, now, now - 5_000, now)
+        val future = due.copy(cardId = "future", dueAtMillis = now + 60_000)
+        database.cardDao().insertCards(listOf(first, second, due, future))
+
+        val initial = ReviewSessionQueryInputs(emptySet(), null, null, now - 1_000)
+        val before = repository.observeReviewSession(filter, flowOf(initial)).first()
+        val retained = repository.observeReviewSession(filter, flowOf(initial.copy(
+            presentedCardId = before.presentedCard?.cardId,
+            preparedNextCardId = before.preparedNextCard?.cardId,
+            nowMillis = now
+        ))).first()
+        val scope = requireNotNull(repository.observeReviewActionScope(flowOf(workspace)).first().getOrThrow())
+        val pins = ReviewTimelinePins(scope, retained.presentedCard?.cardId, retained.preparedNextCard?.cardId)
+        assertEquals("a", pins.presentedCardId)
+        assertEquals("b", pins.preparedNextCardId)
+        val preview = repository.observeReviewTimelineInvalidations(filter).produceIn(this)
+        suspend fun page(offset: Int, limit: Int) = repository.loadReviewTimelinePage(filter, emptySet(), offset, limit, pins)
+        try {
+            withTimeout(5_000L) { preview.receive() }
+            val unpinned = repository.loadReviewTimelinePage(filter, emptySet(), 0, 4)
+            assertEquals(listOf("c", "a", "b", "future"), unpinned.cards.map { it.cardId })
+            val head = page(0, 1)
+            val next = page(1, 1)
+            val tail = page(2, 2)
+            assertTrue(head.hasMoreCards && next.hasMoreCards)
+            assertFalse(tail.hasMoreCards)
+            assertEquals(listOf("a", "b", "c", "future"), (head.cards + next.cards + tail.cards).map { it.cardId })
+            assertEquals(ReviewCardQueueStatus.FUTURE, tail.cards.last().queueStatus)
+            assertEquals(listOf("a", "b"), page(0, 2).cards.map { it.cardId })
+            assertEquals("b", repository.loadReviewTimelinePage(filter, emptySet(), 2, 1).cards.single().cardId)
+
+            val pending = setOf(PendingReviewedCard(second.cardId, second.updatedAtMillis))
+            val rated = repository.loadReviewTimelinePage(filter, pending, 0, 4, pins)
+            assertEquals(listOf("a", "c", "future", "b"), rated.cards.map { it.cardId })
+            assertEquals(ReviewCardQueueStatus.RATED, rated.cards.last().queueStatus)
+            database.reviewModeDao().upsertDeferral(hold(first, now + 60_000))
+            assertEquals(listOf("b", "c", "future"), page(0, 4).cards.map { it.cardId })
+            database.cardDao().updateCard(second.copy(status = CardStatus.SUSPENDED))
+            assertEquals(listOf("c", "future"), page(0, 4).cards.map { it.cardId })
+        } finally {
+            preview.cancel()
+        }
     }
 
     @Test
