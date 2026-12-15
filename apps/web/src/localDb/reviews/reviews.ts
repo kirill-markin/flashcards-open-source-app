@@ -191,6 +191,18 @@ function reviewReadStores(reviewFilter: ReviewFilter): Array<DatabaseStores> {
   return stores;
 }
 
+function reviewDeferralsRevision(deferrals: ReviewDeferrals): string {
+  // Private snapshots can swap holds at the same hot cursor. Synchronous FNV-1a keeps the transaction active for card reads.
+  let hash = 0xcbf29ce484222325n;
+  for (const row of deferrals.byCardId.values()) {
+    const key = JSON.stringify([row.cardId, row.activeUntilMillis, row.fsrsLastReviewedAt, row.maintenanceRevision]);
+    for (let index = 0; index < key.length; index += 1) {
+      hash = BigInt.asUintN(64, (hash ^ BigInt(key.charCodeAt(index))) * 0x100000001b3n);
+    }
+  }
+  return hash.toString(16).padStart(16, "0");
+}
+
 async function loadReviewQuery(
   transaction: IDBTransaction,
   workspaceId: string,
@@ -206,13 +218,10 @@ async function loadReviewQuery(
       request.onerror = () => reject(describeIndexedDbError("IndexedDB review sync revision read failed", request.error));
     }),
   ]);
-  // Private snapshots can replace holds without moving the hot cursor. The range is ordered by deadline and card ID.
-  let revision = JSON.stringify([
+  const revision = JSON.stringify([
     workspaceId, deferrals.ownerKey, filter.resolvedReviewFilter, filter.deck?.filterDefinition, hotChangeId,
+    reviewDeferralsRevision(deferrals),
   ]);
-  for (const row of deferrals.byCardId.values()) {
-    revision += JSON.stringify([row.cardId, row.activeUntilMillis, row.fsrsLastReviewedAt, row.maintenanceRevision]);
-  }
   return { ...filter, deferrals, revision: encodeURIComponent(revision) };
 }
 
