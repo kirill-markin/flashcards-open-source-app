@@ -43,6 +43,8 @@ import com.flashcardsopensourceapp.data.local.repository.review.ReviewTagPredica
 import com.flashcardsopensourceapp.data.local.repository.review.observeActiveReviewQueue
 import com.flashcardsopensourceapp.data.local.repository.review.observeReviewDueCountRow
 import com.flashcardsopensourceapp.data.local.repository.review.readReview
+import com.flashcardsopensourceapp.data.local.repository.shared.SystemTimeProvider
+import com.flashcardsopensourceapp.data.local.repository.shared.TimeProvider
 import com.flashcardsopensourceapp.data.local.support.LocalDatabaseTestRuntime
 import com.flashcardsopensourceapp.data.local.support.bootstrapTestWorkspace
 import com.flashcardsopensourceapp.data.local.support.closeLocalDatabaseTestRuntime
@@ -53,7 +55,6 @@ import com.flashcardsopensourceapp.data.local.support.makeDueReviewOrderingCardE
 import com.flashcardsopensourceapp.data.local.support.makeNewReviewOrderingCardEntity
 import java.util.concurrent.Executor
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.produceIn
@@ -688,22 +689,28 @@ class CardDaoReviewQueueContractTest {
                 assertEquals(List(10) { 9 }, limits)
             }
 
-            val cutoff = System.currentTimeMillis() + 1_000
+            val cutoff = System.currentTimeMillis()
+            val pageClock = object : TimeProvider by SystemTimeProvider {
+                var nowMillis = cutoff
+                override fun currentTimeMillis(): Long = nowMillis
+            }
             val older = List(39) {
                 makeDueReviewOrderingCardEntity("old-$it", workspace, cutoff - 7_200_000 + it, it.toLong(), now)
             }
             val priority = older.first().copy(
                 cardId = "priority", dueAtMillis = cutoff - 5_000, fsrsLastReviewedAtMillis = cutoff - 3_600_000
             )
-            val future = older.first().copy(cardId = "future", dueAtMillis = cutoff + 60_000)
-            val soonerAt = cutoff + 1_000
+            // The invalidation observer uses wall time. Only page reads should reach these deadlines.
+            val laterAt = cutoff + 7_200_000
+            val future = older.first().copy(cardId = "future", dueAtMillis = laterAt)
+            val soonerAt = cutoff + 3_600_000
             val sooner = future.copy(cardId = "sooner", dueAtMillis = soonerAt)
             val ordered = listOf(priority) + older
             val filter = makeReviewTagFilter(listOf("Timeline"))
             traced.cardDao().insertCards(ordered + future + sooner)
             traced.tagDao().insertTags(listOf(TagEntity("timeline", workspace, "Timeline")))
             traced.tagDao().insertCardTags((ordered + fresh[20] + future).map { CardTagEntity(it.cardId, "timeline") })
-            val repository = createTestReviewRepository(tracedRuntime)
+            val repository = createTestReviewRepository(tracedRuntime, pageClock)
             suspend fun page(offset: Int, limit: Int) = repository.loadReviewTimelinePage(filter, emptySet(), offset, limit)
             coroutineScope {
                 val preview = repository.observeReviewTimelineInvalidations(filter).produceIn(this)
@@ -711,9 +718,10 @@ class CardDaoReviewQueueContractTest {
                     withTimeout(5_000L) { preview.receive() }
                     val first = page(0, 20)
                     assertEquals(ordered.take(20).map { it.cardId }, first.cards.map { it.cardId })
-                    traced.reviewModeDao().upsertDeferral(hold(fresh[21], cutoff + 60_000, scope.ownerKey))
-                    assertNull(withTimeoutOrNull(cutoff - System.currentTimeMillis() + 50) { preview.receive() })
+                    traced.reviewModeDao().upsertDeferral(hold(fresh[21], laterAt, scope.ownerKey))
+                    assertNull(withTimeoutOrNull(200L) { preview.receive() })
                     traced.withTransaction {
+                        pageClock.nowMillis = cutoff + 1
                         limits.clear()
                         val start = System.nanoTime()
                         val second = page(20, 20)
@@ -730,9 +738,7 @@ class CardDaoReviewQueueContractTest {
                             (replacement.cards + rest.cards).map { it.cardId }
                         )
                         assertEquals(listOf(21, 1), limits)
-                        val untilDue = soonerAt - System.currentTimeMillis()
-                        assertTrue(untilDue > 0)
-                        delay(untilDue + 50)
+                        pageClock.nowMillis = soonerAt
                         val tail = page(40, 3)
                         assertEquals(listOf(sooner.cardId, fresh[20].cardId, future.cardId), tail.cards.map { it.cardId })
                         assertEquals(ReviewCardQueueStatus.ACTIVE, tail.cards.first().queueStatus)
