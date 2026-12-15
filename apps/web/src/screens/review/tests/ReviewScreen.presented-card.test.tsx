@@ -51,7 +51,7 @@ describe("ReviewScreen presented card preservation", () => {
     ]);
   });
 
-  it("keeps an omitted presented card stable across a bounded refresh and advances to the canonical head after review", async () => {
+  it("keeps the presented and prepared cards stable across a bounded refresh and reappearance", async () => {
     const state = getState();
     const currentCard = createCard({
       cardId: "card-current",
@@ -78,7 +78,7 @@ describe("ReviewScreen presented card preservation", () => {
     state.cards = [currentCard, ...recentCards, futureCard];
     state.reviewQueue = [currentCard];
     state.reviewTimeline = [currentCard, ...recentCards, futureCard];
-    state.appData.submitReviewItem.mockImplementation(async (): Promise<Card> => currentCard);
+    state.appData.submitReviewItem.mockResolvedValueOnce(currentCard).mockResolvedValueOnce(recentCards[0]);
 
     await renderReviewScreen();
 
@@ -118,10 +118,17 @@ describe("ReviewScreen presented card preservation", () => {
     const queueTitlesAfterReappearance = [...getContainer().querySelectorAll(".review-queue-card-title")].map((element) => element.textContent);
     expect(queueTitlesAfterReappearance).toEqual([
       "Recent due 1 front",
+      "Recent due 2 front",
       "Current front",
-      ...recentCards.slice(1).map((card) => card.frontText),
+      ...recentCards.slice(2).map((card) => card.frontText),
       "Future front",
     ]);
+
+    await revealAnswer();
+    await dispatchDocumentKeydown("3");
+
+    expect(state.appData.submitReviewItem).toHaveBeenLastCalledWith("card-recent-1", 2);
+    expect(getContainer().querySelector('[data-testid="review-pane"]')?.textContent).toContain("Recent due 2 front");
   });
 
   it("does not preserve an omitted presented card after it stops matching the selected filter", async () => {

@@ -100,6 +100,7 @@ export function useReviewKeyboardShortcuts(params: UseReviewKeyboardShortcutsPar
       || isImeCompositionActiveRef.current
       || areShortcutsSuppressed
       || isEditableKeyboardTarget(event.target)
+      || (event.target instanceof Element && event.target.closest(".review-queue-panel, [aria-modal='true']") !== null)
     ) {
       return;
     }

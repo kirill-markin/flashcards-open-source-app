@@ -11,22 +11,22 @@ export type ReviewEmptyPaneProps = Readonly<{
   allCardsDueCount: number;
   filterTitle: string | null;
   hasCards: boolean;
+  isPractice: boolean;
   nextDueAtMillis: number | null;
   onSwitchToAllCards: () => void;
   showFirstCardAdditionOnboarding: boolean;
 }>;
 
 export function ReviewEmptyPane(props: ReviewEmptyPaneProps & Readonly<{ surfaceRef: RefObject<HTMLElement | null> }>): ReactElement {
-  const { allCardsDueCount, filterTitle, hasCards, nextDueAtMillis, onSwitchToAllCards, showFirstCardAdditionOnboarding, surfaceRef } = props;
+  const { allCardsDueCount, filterTitle, hasCards, isPractice, nextDueAtMillis, onSwitchToAllCards, showFirstCardAdditionOnboarding, surfaceRef } = props;
   const contentRef = useRef<HTMLDivElement>(null);
   const [aiLink, setAiLink] = useState<HTMLAnchorElement | null>(null);
   const { formatDateTime, formatNumber, locale, t } = useI18n();
   const workspacePath = useWorkspacePath();
-  const title = !hasCards
-    ? t("reviewScreen.empty.noCardsTitle")
-    : filterTitle === null
-      ? t("reviewScreen.empty.nothingDueTitle")
-      : t("reviewScreen.empty.nothingDueInFilterTitle", { filter: filterTitle });
+  const title = !hasCards ? t("reviewScreen.empty.noCardsTitle")
+    : isPractice ? t("reviewScreen.empty.queue")
+    : filterTitle === null ? t("reviewScreen.empty.nothingDueTitle")
+    : t("reviewScreen.empty.nothingDueInFilterTitle", { filter: filterTitle });
 
   return (
     <div className="review-empty" data-testid="review-empty-pane" ref={contentRef}>

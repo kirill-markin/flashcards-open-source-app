@@ -29,6 +29,7 @@ import type { ReviewCardCopyButtonHandle } from "./components/card/ReviewCardCop
 import type { ReviewEditorModalProps } from "./components/card/ReviewEditorModal";
 import { reviewSideMarkdownForClipboard } from "./components/card/reviewClipboardMarkdown";
 import type { ReviewTextSelectionDialogProps, ReviewTextSelectionRequest } from "./components/card/ReviewTextSelectionDialog";
+import type { ReviewMoreActionsMenuProps } from "./components/ReviewMoreActionsMenu";
 import type { ReviewPaneProps } from "./components/ReviewPane";
 import type { ReviewQueuePanelProps } from "./components/ReviewQueuePanel";
 import type { ReviewScreenHeaderProps } from "./components/ReviewScreenHeader";
@@ -36,7 +37,7 @@ import { buildReviewButtonOptions, type ReviewButtonOption } from "./components/
 import { type LastSubmittedReview, type ReviewSubmitState } from "./components/reviewScreenTypes";
 import { useReviewCardEditor } from "./components/card/useReviewCardEditor";
 import { practiceDelaySeconds, type PracticeAction } from "./data/practiceSession";
-import { useReviewModeActions } from "./data/useReviewModeActions";
+import { useReviewModeActions, type ReviewMode } from "./data/useReviewModeActions";
 import { useReviewScreenData, type ReviewSubmissionOutcome } from "./data/useReviewScreenData";
 import { resolveReviewFilterTitle } from "./data/reviewScreenDataState";
 import { useReviewFilterMenu } from "./filters/useReviewFilterMenu";
@@ -65,6 +66,7 @@ export type UseReviewScreenControllerResult = Readonly<{
   hardReminderDialogProps: ReviewHardReminderDialogProps;
   headerProps: ReviewScreenHeaderProps;
   mobileAppPromotionDialogProps: MobileAppPromotionDialogProps;
+  moreActionsProps: Omit<ReviewMoreActionsMenuProps, "queue"> | null;
   paneProps: ReviewPaneProps;
   queuePanelProps: ReviewQueuePanelProps;
   reviewReactionDismissedEvents: UseReviewRatingReactionsResult["dismissedEvents"];
@@ -195,7 +197,8 @@ export function useReviewScreenController(
     showMessage: showReviewSpeechMessage,
     speechUnavailableMessage: t("reviewScreen.speechUnavailable"),
   });
-  const [isReviewMoreActionsMenuOpen, setIsReviewMoreActionsMenuOpen] = useState<boolean>(false);
+  const [draftMode, setDraftMode] = useState<ReviewMode | null>(null);
+  const isReviewMoreActionsMenuOpen = draftMode !== null;
   const {
     activeReviewFilterOptionId,
     activeReviewFilterOptionKey,
@@ -221,7 +224,7 @@ export function useReviewScreenController(
     visibleReviewTagFilterMenuItems,
   } = useReviewFilterMenu({
     deckSummaries,
-    onOpen: () => setIsReviewMoreActionsMenuOpen(false),
+    onOpen: dismissReviewReactions,
     onSelectReviewFilter: selectReviewFilter,
     reviewTagSummaries,
     selectedReviewFilter,
@@ -290,7 +293,6 @@ export function useReviewScreenController(
     userId: session?.userId ?? null,
     workspaceId: activeWorkspace?.workspaceId ?? null,
   });
-  const nowTimestamp = Date.now();
   const prepareFaces = useMemo(() => {
     const cache = new WeakMap<Card, Readonly<{ front: string; back: string }>>();
     return (card: Card) => {
@@ -330,25 +332,52 @@ export function useReviewScreenController(
     : isReviewLoading
       ? requestedReviewFilterTitle
       : selectedReviewFilterTitle;
-  const visibleQueueCardsCount = isInitialReviewLoad && reviewLoadingSnapshot !== null
-    ? reviewLoadingSnapshot.queuePreview.length
-    : queueCards.length;
-
 
   function markIndexedDbOpenRecoveryFailure(error: unknown): boolean {
     return markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error);
   }
 
   function handleReviewQueueShortcutClick(): void {
-    setIsReviewQueuePanelOpen((currentIsReviewQueuePanelOpen) => !currentIsReviewQueuePanelOpen);
+    if (isReviewQueuePanelOpen) {
+      handleReviewQueuePanelClose();
+      return;
+    }
+    track({ name: "review_queue_opened", screen: "review", mode });
+    setIsReviewQueuePanelOpen(true);
   }
 
   function handleReviewQueuePanelClose(): void {
+    track({ name: "review_queue_closed", screen: "review", mode });
     setIsReviewQueuePanelOpen(false);
   }
 
-  const canDefer = timing.reviewLaterEnabled && !isAnswerVisible && selectedCard !== null && !isSubmitting;
-  const input = { presentation, actions, isSubmitting, canDefer, selectedCard };
+  function openMoreActions(): void {
+    if (isReviewFilterMenuOpen) handleCloseMenu();
+    if (isReviewQueuePanelOpen) handleReviewQueuePanelClose();
+    stopSpeech();
+    setDraftMode(mode);
+    track({ name: "review_menu_opened", screen: "review", mode });
+  }
+
+  function selectMode(selected: ReviewMode): void {
+    if (draftMode === null) return;
+    track({ name: "review_mode_selected", screen: "review", previousMode: draftMode, mode: selected });
+    setDraftMode(selected);
+  }
+
+  useEffect(() => {
+    if (draftMode === "practice" && !isPractice) actions.prepareMode(draftMode);
+  }, [draftMode, isPractice, reviewSessionId, isReviewLoading, activeWorkspace?.workspaceId, session?.userId, cloudSettings]);
+
+  function closeMoreActions(): void {
+    if (draftMode === null) return;
+    if (draftMode !== mode) actions.commitMode(draftMode);
+    track({ name: "review_menu_closed", screen: "review", mode: draftMode });
+    setDraftMode(null);
+  }
+
+  const canDefer = timing.reviewLaterEnabled && !isAnswerVisible && selectedCard !== null && !isSubmitting && !isReviewMoreActionsMenuOpen;
+  const input = { presentation, actions, isSubmitting: isSubmitting || isReviewMoreActionsMenuOpen, canDefer, selectedCard };
   const activeInput = useRef<typeof input | null>(null);
   useLayoutEffect(() => {
     // The same presentation can reconnect with different timing preferences or eligibility.
@@ -557,6 +586,13 @@ export function useReviewScreenController(
       if (changedOwner) {
         recentReviewRatingsRef.current = [];
         setTagFilterRequest(null);
+        setDraftMode(null);
+        setIsReviewQueuePanelOpen(false);
+      }
+      if (previous.mode !== mode) {
+        track(mode === "practice"
+          ? { name: "review_mode_changed", screen: "review", previousMode: "review", mode }
+          : { name: "review_mode_changed", screen: "review", previousMode: "practice", mode });
       }
       if (changedOwner || previous.reviewSessionId !== reviewSessionId || previous.mode !== mode) {
         lastActionRef.current += 1;
@@ -770,9 +806,9 @@ export function useReviewScreenController(
       hasLoadedReviewData,
       isReviewMoreActionsMenuOpen,
       isReviewQueuePanelOpen,
+      mode,
       onRetry: handleRetryReviewLoad,
-      onReviewFilterMenuOpenFromMoreActions: openReviewFilterMenu,
-      onReviewMoreActionsMenuOpenChange: setIsReviewMoreActionsMenuOpen,
+      onOpenMoreActions: openMoreActions,
       onReviewQueueShortcutClick: handleReviewQueueShortcutClick,
       reviewQueueTotalCount: isInitialReviewLoad && reviewLoadingSnapshot !== null
         ? reviewLoadingSnapshot.reviewCounts.totalCount
@@ -782,14 +818,24 @@ export function useReviewScreenController(
       reviewProgressBadge,
       reviewSpeechMessage: reviewFeedbackMessage !== "" ? reviewFeedbackMessage : reviewSpeechMessage,
     },
+    moreActionsProps: draftMode === null ? null : {
+      modeUnavailableMessage: isReviewLoading ? reviewLoadErrorMessage || t("reviewScreen.loading.reviewQueue")
+        : session === null || cloudSettings?.linkedUserId !== session.userId ? t("app.sessionRestoringActionLocked")
+        : null,
+      onClose: closeMoreActions,
+      onSelectMode: selectMode,
+      reviewLeaderboardBadge,
+      selectedReviewFilterTitle: visibleSelectedReviewFilterTitle,
+    },
     paneProps: {
       showFirstReviewOnboarding: firstReviewOnboardingCompleted === false && canShowOnboarding,
       activeSideCopyButtonRef,
       activeSpeechSide,
       emptyPaneProps: {
-        allCardsDueCount: hasCards && isFiltered && !isSubmitting && reviewCounts.dueCount === 0 ? workspaceDueCount : 0,
+        allCardsDueCount: !isPractice && hasCards && isFiltered && !isSubmitting && reviewCounts.dueCount === 0 ? workspaceDueCount : 0,
         filterTitle: isFiltered ? selectedReviewFilterTitle : null,
         hasCards,
+        isPractice,
         nextDueAtMillis,
         onSwitchToAllCards: handleSwitchToAllCards,
         showFirstCardAdditionOnboarding: firstCardAdditionOnboardingCompleted === false && canShowOnboarding
@@ -801,6 +847,10 @@ export function useReviewScreenController(
       isAnswerVisible,
       isInitialReviewLoad,
       isSubmitting,
+      canDefer,
+      showLater: timing.reviewLaterEnabled,
+      onLater: handleLater,
+      presentationId,
       lastSubmittedReview,
       localReadVersion,
       loadingReviewCurrentCard,
@@ -822,17 +872,22 @@ export function useReviewScreenController(
       selectedFrontSpeakableText,
       workspaceId: activeWorkspace?.workspaceId ?? null,
     },
-    queuePanelProps: {
-      isInitialReviewLoad,
-      isReviewQueuePanelOpen,
-      loadingReviewCurrentCard,
-      nowTimestamp,
+    queuePanelProps: (draftMode ?? mode) === "practice" ? {
+      mode: "practice",
+      practice: actions.practice,
+      previewPractice: actions.previewPractice,
       onClose: handleReviewQueuePanelClose,
-      onRequestTagFilter: handleRequestTagFilter,
-      queueCards,
-      reviewLoadingSnapshot,
-      selectedCardId: selectedCard?.cardId ?? null,
-      visibleQueueCardsCount,
+    } : {
+      mode: "review",
+      cards: actions.reviewQueueCards,
+      timeline: review.queueCards,
+      activeQueue: review.activeReviewQueue,
+      isLoading: review.isInitialReviewLoad || review.hasPendingDeferralChecks,
+      totalCount: reviewCounts.totalCount,
+      workspaceId: activeWorkspace?.workspaceId ?? null,
+      owner: cloudSettings,
+      filter: resolvedReviewFilter,
+      onClose: handleReviewQueuePanelClose,
     },
     reviewReactionDismissedEvents,
     reviewReactionFallbackHandler: handleReviewReactionEventFallback,

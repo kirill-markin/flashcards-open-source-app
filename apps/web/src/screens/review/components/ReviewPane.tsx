@@ -41,6 +41,10 @@ const REVIEW_SCROLL_INTO_VIEW_OPTIONS = {
 } as const satisfies ScrollIntoViewOptions & { container: "nearest" };
 
 export type ReviewPaneProps = Readonly<{
+  canDefer: boolean;
+  showLater: boolean;
+  onLater: () => Promise<void>;
+  presentationId: string | null;
   showFirstReviewOnboarding: boolean;
   activeSideCopyButtonRef: RefObject<ReviewCardCopyButtonHandle | null>;
   activeSpeechSide: ReviewSpeechSide | null;
@@ -81,6 +85,10 @@ type ReviewLoadingPaneProps = Readonly<{
 }>;
 
 type ReviewActiveCardPaneProps = Readonly<{
+  presentationId: string;
+  canDefer: boolean;
+  showLater: boolean;
+  onLater: () => Promise<void>;
   showFirstReviewOnboarding: boolean;
   surfaceRef: RefObject<HTMLElement | null>;
   activeSideCopyButtonRef: RefObject<ReviewCardCopyButtonHandle | null>;
@@ -250,6 +258,10 @@ function ReviewRatingButtonColumn(props: ReviewRatingButtonColumnProps): ReactEl
 
 function ReviewActiveCardPane(props: ReviewActiveCardPaneProps): ReactElement {
   const {
+    canDefer,
+    showLater,
+    onLater,
+    presentationId,
     showFirstReviewOnboarding,
     surfaceRef,
     activeSideCopyButtonRef,
@@ -285,7 +297,7 @@ function ReviewActiveCardPane(props: ReviewActiveCardPaneProps): ReactElement {
   const controlsRef = useRef<HTMLDivElement>(null);
   const frontTargetRef = useRef<HTMLDivElement>(null);
   const backTargetRef = useRef<HTMLDivElement>(null);
-  const previousCardIdRef = useRef<string | null>(null);
+  const previousPresentationIdRef = useRef<string | null>(null);
   const wasAnswerVisibleRef = useRef(false);
   const shortcutTarget: ReviewCardShortcutTarget = { copyButtonRef: activeSideCopyButtonRef };
 
@@ -294,10 +306,10 @@ function ReviewActiveCardPane(props: ReviewActiveCardPaneProps): ReactElement {
   }
 
   useLayoutEffect(() => {
-    const didCardChange = previousCardIdRef.current !== selectedCard.cardId;
+    const didCardChange = previousPresentationIdRef.current !== presentationId;
     const didRevealAnswer = !didCardChange && !wasAnswerVisibleRef.current && isAnswerVisible;
 
-    previousCardIdRef.current = selectedCard.cardId;
+    previousPresentationIdRef.current = presentationId;
     wasAnswerVisibleRef.current = isAnswerVisible;
 
     if (didCardChange) {
@@ -308,7 +320,7 @@ function ReviewActiveCardPane(props: ReviewActiveCardPaneProps): ReactElement {
     if (didRevealAnswer) {
       backTargetRef.current?.scrollIntoView(REVIEW_SCROLL_INTO_VIEW_OPTIONS);
     }
-  }, [isAnswerVisible, selectedCard.cardId]);
+  }, [isAnswerVisible, presentationId]);
 
   return (
     <>
@@ -380,10 +392,23 @@ function ReviewActiveCardPane(props: ReviewActiveCardPaneProps): ReactElement {
         ) : null}
       </div>
 
-      <div className="review-actions-dock" ref={controlsRef}>
+      <div className="review-actions-dock" ref={controlsRef} key={presentationId}>
         {reviewRatingErrorMessage === "" ? null : (
           <p className="error-banner" role="alert">{reviewRatingErrorMessage}</p>
         )}
+        {showLater && !isAnswerVisible ? (
+          <button
+            type="button"
+            className="ghost-btn review-later-btn"
+            aria-label={t("reviewScreen.actions.laterAriaLabel")}
+            disabled={!canDefer}
+            onClick={() => void onLater()}
+            onPointerEnter={onShortcutButtonPointerEnter}
+            data-testid="review-later"
+          >
+            {t("reviewScreen.actions.later")}
+          </button>
+        ) : null}
         {isAnswerVisible ? (
           reviewButtonErrorMessage !== "" ? (
             <p className="error-banner">{reviewButtonErrorMessage}</p>
@@ -415,6 +440,7 @@ function ReviewActiveCardPane(props: ReviewActiveCardPaneProps): ReactElement {
             className="primary-btn review-reveal-btn"
             ref={setRevealButton}
             aria-keyshortcuts={REVIEW_REVEAL_SHORTCUT_ARIA_KEYS}
+            disabled={isSubmitting}
             onClick={onRevealAnswer}
             onPointerEnter={onShortcutButtonPointerEnter}
             data-testid="review-reveal-answer"
@@ -444,6 +470,10 @@ function ReviewActiveCardPane(props: ReviewActiveCardPaneProps): ReactElement {
 export function ReviewPane(props: ReviewPaneProps): ReactElement {
   const surfaceRef = useRef<HTMLElement>(null);
   const {
+    canDefer,
+    showLater,
+    onLater,
+    presentationId,
     showFirstReviewOnboarding,
     activeSideCopyButtonRef,
     activeSpeechSide,
@@ -474,17 +504,17 @@ export function ReviewPane(props: ReviewPaneProps): ReactElement {
     workspaceId,
   } = props;
   const reviewPaneState = resolveReviewPaneState(isInitialReviewLoad, selectedCard);
-  const reviewPaneEmptyReason = resolveReviewPaneEmptyReason(isInitialReviewLoad, selectedCard, emptyPaneProps.hasCards);
+  const reviewPaneEmptyReason = resolveReviewPaneEmptyReason(isInitialReviewLoad, selectedCard, emptyPaneProps.hasCards && !emptyPaneProps.isPractice);
 
   useEffect(() => {
     if (reviewPaneState === "empty") {
       discardReviewNextCardVisibleSpan();
       return;
     }
-    if (reviewPaneState === "card" && selectedCard !== null) {
-      finishReviewNextCardVisibleSpan(selectedCard.cardId, selectedCard.frontText);
+    if (reviewPaneState === "card" && selectedCard !== null && presentationId !== null) {
+      finishReviewNextCardVisibleSpan(presentationId, selectedCard.frontText);
     }
-  }, [reviewPaneState, selectedCard?.cardId]);
+  }, [reviewPaneState, presentationId]);
 
   return (
     <section
@@ -509,8 +539,12 @@ export function ReviewPane(props: ReviewPaneProps): ReactElement {
         />
       ) : null}
       {reviewPaneState === "empty" && hasLoadedReviewData ? <ReviewEmptyPane {...emptyPaneProps} surfaceRef={surfaceRef} /> : null}
-      {reviewPaneState === "card" && selectedCard !== null ? (
+      {reviewPaneState === "card" && selectedCard !== null && presentationId !== null ? (
         <ReviewActiveCardPane
+          canDefer={canDefer}
+          showLater={showLater}
+          onLater={onLater}
+          presentationId={presentationId}
           showFirstReviewOnboarding={showFirstReviewOnboarding}
           surfaceRef={surfaceRef}
           activeSideCopyButtonRef={activeSideCopyButtonRef}

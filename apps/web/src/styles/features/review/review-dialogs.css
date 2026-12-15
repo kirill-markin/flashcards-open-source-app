@@ -18,6 +18,7 @@
   overflow: auto;
 }
 
+.review-options-overlay,
 .review-hard-reminder-overlay,
 .review-tag-filter-overlay,
 .review-text-selection-overlay {
@@ -29,6 +30,105 @@
   place-items: center;
   z-index: var(--z-index-dialog-backdrop);
   backdrop-filter: blur(14px);
+}
+
+.review-options-dialog {
+  --review-filter-menu-inner-radius: var(--radius-md);
+  --review-pane-padding: 0;
+  width: min(480px, 100%);
+  max-height: calc(100dvh - 48px);
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  background: var(--surface);
+}
+
+.review-options-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.review-options-heading > .review-options-close,
+.review-queue-head > .review-queue-close-btn {
+  display: inline-flex;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  font-size: 24px;
+  line-height: 1;
+}
+
+.review-mode-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.review-mode-options > button {
+  min-width: 0;
+  padding: 8px 12px;
+  overflow-wrap: anywhere;
+}
+
+.review-options-entries {
+  display: grid;
+  gap: 4px;
+}
+
+.review-options-entries > .review-filter-label {
+  margin: 0 14px;
+}
+
+.review-options-entries > .review-filter-menu-entry {
+  background: var(--surface-elevated);
+  color: var(--text);
+  font-size: 16px;
+}
+
+.review-options-entries > .review-filter-menu-entry:hover {
+  background: var(--surface-hover);
+}
+
+.review-options-entries > .review-filter-menu-entry:not(.review-more-actions-entry) {
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+}
+
+.review-options-leaderboard .review-progress-badge-icon {
+  color: var(--trophy);
+}
+
+.review-options-dialog :focus-visible,
+.review-more-actions-trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.review-options-dialog > .review-queue-panel {
+  max-height: min(70dvh, 680px);
+}
+
+.review-queue-panel .review-queue-list {
+  align-content: start;
+  overflow-wrap: anywhere;
+}
+
+.review-queue-panel .review-queue-card {
+  cursor: default;
+}
+
+.review-queue-panel .review-queue-card:not(.review-queue-card-active):hover {
+  background: var(--surface);
+}
+
+.review-queue-panel .review-queue-card-active:hover {
+  background: var(--accent-soft);
 }
 
 .review-hard-reminder-modal,
