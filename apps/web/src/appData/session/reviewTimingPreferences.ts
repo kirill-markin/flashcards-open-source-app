@@ -14,6 +14,7 @@ import { readEntitlementIdentityGeneration } from "../../premium/entitlementStor
 import {
   defaultReviewTimingPreferences,
   reviewTimingFields,
+  reviewTimingRead,
   type PendingReviewTiming,
   type ReviewTimingField,
   type ReviewTimingPreferences,
@@ -128,13 +129,23 @@ function requireOwner(userId: string, cloud: TimingSession["cloudSettings"]): Sy
   return { userId, installationId: cloud.installationId };
 }
 
+export function canEditReviewTimingPreferences(data: TimingSession, generation: number): boolean {
+  const { session, cloudSettings } = data;
+  return session !== null && data.sessionLoadState === "ready" && data.isSessionVerified
+    && session.preferences[reviewTimingRead]?.generation === generation
+    && cloudSettings?.linkedUserId === session.userId
+    && (cloudSettings.cloudState === "guest") === (session.browserGuestCapabilities?.isGuest === true);
+}
+
 export async function saveReviewTimingPreferences(
   data: TimingSession,
   update: Partial<ReviewTimingPreferences>,
-): Promise<void> {
+  readCurrent?: () => TimingSession | null,
+): Promise<boolean> {
   const { session } = data;
-  if (session === null || data.sessionLoadState !== "ready") {
-    throw new Error("Review preferences require a ready session.");
+  const generation = readEntitlementIdentityGeneration();
+  if (session === null || !canEditReviewTimingPreferences(data, generation)) {
+    throw new SyncCacheOwnerChangedError("Review preferences require the current verified account.");
   }
   const patch = parseReviewTimingUpdate(update, "review timing edit", "preferences");
   const fields = reviewTimingFields.filter((field) => patch[field] !== undefined);
@@ -142,26 +153,28 @@ export async function saveReviewTimingPreferences(
     throw new Error("A review timing edit must contain only review timing fields.");
   }
   const { userId } = session;
-  const generation = readEntitlementIdentityGeneration();
+  const owner = requireOwner(userId, data.cloudSettings);
   const guest = session.browserGuestCapabilities?.isGuest === true;
-  const guestGeneration = guest && data.isSessionVerified ? readBrowserGuestVerificationGeneration(userId) : null;
-  const requireCurrent = (): void => {
-    if (generation !== readEntitlementIdentityGeneration()) {
+  const guestGeneration = guest ? readBrowserGuestVerificationGeneration(userId) : null;
+  const requireCurrent = (): SessionInfo => {
+    const applied = readCurrent === undefined ? data : readCurrent();
+    if (generation !== readEntitlementIdentityGeneration() || applied?.session?.userId !== userId
+      || applied.cloudSettings?.installationId !== owner.installationId || !canEditReviewTimingPreferences(applied, generation)) {
       throw new SyncCacheOwnerChangedError("The account changed during the review timing edit.");
     }
     if (guest) {
       requireBrowserGuestVerificationGeneration(userId, guestGeneration);
       requireBrowserGuestWritesReady(userId);
     }
+    return applied.session;
   };
-  const persist = async (): Promise<void> => {
-    const owner = requireOwner(userId, data.cloudSettings ?? await loadCloudSettings());
+  const persist = async (): Promise<boolean> => {
     const revision = createBrowserUuidV4();
     const state = await updateReviewTiming(owner, (current) => {
-      requireCurrent();
+      const currentSession = requireCurrent();
       const previous = current.pendingReviewTiming;
       // A second save can use the same render even after the first edit was acknowledged.
-      const latest = selectReviewTimingPreferences(reconcileReviewTiming(session, current));
+      const latest = selectReviewTimingPreferences(reconcileReviewTiming(currentSession, current));
       const changed = fields.filter((field) => patch[field] !== latest[field]);
       if (changed.length === 0) return current;
       return { ...current, pendingReviewTiming: {
@@ -172,15 +185,14 @@ export async function saveReviewTimingPreferences(
     });
     requireCurrent();
     const pending = state.pendingReviewTiming;
-    if (pending !== undefined) {
-      const staged = fields.filter((field) => pending.revisions[field] === revision);
-      for (const field of staged) localEdits.set(field, { owner, generation, revision });
-      data.setAccountPreferences(userId, { pendingReviewTiming: pending });
-      if (staged.length > 0) announceReviewTimingChange(userId, null);
-    }
+    if (pending === undefined) return false;
+    const staged = fields.filter((field) => pending.revisions[field] === revision);
+    for (const field of staged) localEdits.set(field, { owner, generation, revision });
+    data.setAccountPreferences(userId, { pendingReviewTiming: pending });
+    if (staged.length > 0) announceReviewTimingChange(userId, null);
+    return staged.length > 0;
   };
-  if (guest) await runWithBrowserGuestLock("shared", persist);
-  else await persist();
+  return guest ? runWithBrowserGuestLock("shared", persist) : persist();
 }
 
 function removeDeliveredFields(

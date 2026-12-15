@@ -113,9 +113,9 @@ type NextDueRefresh = Readonly<{
   dueAtMillis: number;
 }>;
 
-type CarriedReviewDataContext = Readonly<{
-  contextKey: string;
+type AppliedReviewDataVersions = Readonly<{
   localReadVersion: number;
+  syncAppliedRemoteChangesVersion: number;
   rebuildSequence: number;
 }>;
 
@@ -176,6 +176,7 @@ export type UseReviewScreenDataResult = Readonly<{
   reviewLoadErrorMessage: string;
   reviewLoadingSnapshot: ReviewLoadingSnapshot | null;
   reviewRatingErrorMessage: string;
+  reviewSessionId: number;
   reviewTagSummaries: ReadonlyArray<WorkspaceTagSummary>;
   selectedReviewFilterTitle: string;
   tagSuggestions: ReadonlyArray<TagSuggestion>;
@@ -214,6 +215,7 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
   const [hasLoadedReviewData, setHasLoadedReviewData] = useState<boolean>(false);
   const [loadedReviewDataContextKey, setLoadedReviewDataContextKey] = useState<string | null>(null);
   const [presentedCard, setPresentedCard] = useState<Card | null>(null);
+  const [reviewSessionId, setReviewSessionId] = useState(0);
   const [nextDueRefresh, setNextDueRefresh] = useState<NextDueRefresh | null>(null);
   const [reviewDataRebuildRequest, setReviewDataRebuildRequest] = useState<ReviewDataRebuildRequest>({
     reason: "initialLoad",
@@ -239,10 +241,10 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
   const reviewDataContextKey = buildReviewDataContextKey(activeWorkspaceId, selectedReviewFilterKey);
   const reviewDataContextKeyRef = useRef<string>(reviewDataContextKey);
   const loadedReviewDataContextKeyRef = useRef<string | null>(null);
-  const carriedReviewDataContextRef = useRef<CarriedReviewDataContext | null>(null);
+  const appliedVersionsRef = useRef<AppliedReviewDataVersions | null>(null);
   const afterRatingWorkRef = useRef<PendingReviewAfterRatingWork | null>(null);
-  const observedLocalReadVersionRef = useRef<number>(localReadVersion);
-  const observedSyncAppliedRemoteChangesVersionRef = useRef<number>(syncAppliedRemoteChangesVersion);
+  const hiddenAtTimestampRef = useRef<number | null>(null);
+  const observedDateKeyRef = useRef(toLocalDateKey(Date.now()));
   const reviewDataLoadGenerationRef = useRef<number>(0);
   const settledRatingVersionRef = useRef<number>(0);
   const isCountsRefreshAfterRatingsNeededRef = useRef<boolean>(false);
@@ -577,13 +579,11 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
 
   useEffect(() => {
     let safetyIntervalId: number | null = null;
-    let hiddenAtTimestamp: number | null = null;
-    let observedDateKey = toLocalDateKey(Date.now());
 
     function rebuildForElapsedTime(reasonWithoutDateChange: ReviewDataRebuildReason): void {
       const dateKey = toLocalDateKey(Date.now());
-      const reason = dateKey === observedDateKey ? reasonWithoutDateChange : "dateChanged";
-      observedDateKey = dateKey;
+      const reason = dateKey === observedDateKeyRef.current ? reasonWithoutDateChange : "dateChanged";
+      observedDateKeyRef.current = dateKey;
       rebuildReviewData(reason);
     }
 
@@ -604,28 +604,27 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
 
     function handleVisibilityChange(): void {
       if (document.visibilityState !== "visible") {
-        hiddenAtTimestamp = hiddenAtTimestamp ?? Date.now();
+        hiddenAtTimestampRef.current ??= Date.now();
         stopSafetyInterval();
         return;
       }
 
       startSafetyInterval();
-      const hiddenDurationMs = hiddenAtTimestamp === null ? 0 : Date.now() - hiddenAtTimestamp;
-      hiddenAtTimestamp = null;
+      const hiddenAt = hiddenAtTimestampRef.current;
+      const hiddenDurationMs = hiddenAt === null ? 0 : Date.now() - hiddenAt;
+      hiddenAtTimestampRef.current = null;
       if (hiddenDurationMs >= reviewLongAbsenceThreshold) {
         rebuildForElapsedTime("returnedAfterLongAbsence");
-      } else if (toLocalDateKey(Date.now()) !== observedDateKey) {
+      } else if (toLocalDateKey(Date.now()) !== observedDateKeyRef.current) {
         rebuildForElapsedTime("dateChanged");
       }
     }
 
-    if (document.visibilityState === "visible") {
-      startSafetyInterval();
-    } else {
-      hiddenAtTimestamp = Date.now();
-    }
+    handleVisibilityChange();
     document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
+      // Activity disconnects this listener while the timing editor is open.
+      hiddenAtTimestampRef.current ??= Date.now();
       stopSafetyInterval();
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
@@ -679,18 +678,18 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
   }, []);
 
   useEffect(() => {
-    const carriedReviewDataContext = carriedReviewDataContextRef.current;
+    const appliedVersions = appliedVersionsRef.current;
     if (
-      carriedReviewDataContext?.contextKey === reviewDataContextKey
-      && carriedReviewDataContext.localReadVersion === localReadVersion
-      && carriedReviewDataContext.rebuildSequence === reviewDataRebuildRequest.sequence
+      loadedReviewDataContextKeyRef.current === reviewDataContextKey
+      && appliedVersions?.localReadVersion === localReadVersion
+      && appliedVersions.syncAppliedRemoteChangesVersion === syncAppliedRemoteChangesVersion
+      && appliedVersions.rebuildSequence === reviewDataRebuildRequest.sequence
     ) {
-      carriedReviewDataContextRef.current = null;
-      // A repair that fired before the promoted filter became current bailed on the context check.
+      // Filter promotion and Activity reconnects can replay an applied load. The rearmed due
+      // timer handles elapsed time with a bounded refresh that keeps the presented card.
       restartCountsRepairTimer();
       return;
     }
-    carriedReviewDataContextRef.current = null;
 
     let isCancelled = false;
     // Read through refs: a new callback or filter object identity alone is not a rebuild reason.
@@ -702,14 +701,15 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
       loadedWorkspaceId: loadedWorkspaceIdRef.current,
       reviewDataContextKey,
       activeWorkspaceId,
-      hasLocalReadVersionChanged: observedLocalReadVersionRef.current !== localReadVersion,
-      hasSyncAppliedRemoteChanges: observedSyncAppliedRemoteChangesVersionRef.current !== syncAppliedRemoteChangesVersion,
+      hasLocalReadVersionChanged: appliedVersions?.localReadVersion !== localReadVersion,
+      hasSyncAppliedRemoteChanges: appliedVersions?.syncAppliedRemoteChangesVersion !== syncAppliedRemoteChangesVersion,
       requestedReason: reviewDataRebuildRequest.reason,
     });
-    observedLocalReadVersionRef.current = localReadVersion;
-    observedSyncAppliedRemoteChangesVersionRef.current = syncAppliedRemoteChangesVersion;
     const isNewReviewSessionReason = startsNewReviewSession(rebuildReason);
     if (isNewReviewSessionReason) {
+      // Even if this load is interrupted, returning to the previous scope needs a fresh session.
+      loadedReviewDataContextKeyRef.current = null;
+      setLoadedReviewDataContextKey(null);
       setIsReviewRatingStorageFull(false);
     }
     const previousResolvedReviewFilter = resolvedReviewFilterRef.current;
@@ -876,6 +876,7 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
         }
 
         if (isNewReviewSession) {
+          setReviewSessionId((id) => id + 1);
           setIsReviewRatingStorageFull(false);
         }
         const isSameReviewScope = loadedWorkspaceIdRef.current === activeWorkspaceId
@@ -900,30 +901,35 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
         setLocalWorkspaceCardCount(tagsSummary.totalCards);
         setLocalHotStateStatus(isHotStateHydrated ? "hydrated" : "unhydrated");
         loadedWorkspaceIdRef.current = activeWorkspaceId;
-        loadedReviewDataContextKeyRef.current = loadedReviewDataContextKey;
-        setLoadedReviewDataContextKey(loadedReviewDataContextKey);
         setTagSuggestions(toTagSuggestions(tagsSummary.tags));
         setDeckSummariesState(decksSnapshot.deckSummaries);
-        writeReviewLoadingSnapshot({
-          version: 1,
-          workspaceId: activeWorkspaceId,
-          selectedReviewFilterKey: loadedSelectedReviewFilterKey,
-          resolvedReviewFilterTitle: nextSelectedReviewFilterTitle,
-          reviewCounts: nextReviewCounts,
-          currentCard: nextActiveReviewQueue[0] === undefined ? null : buildReviewLoadingCardPreview(nextActiveReviewQueue[0]),
-          queuePreview: nextQueueCards
-            .slice(0, 6)
-            .map((card) => buildReviewLoadingCardPreview(card)),
-          savedAt: new Date().toISOString(),
-        });
+        loadedReviewDataContextKeyRef.current = loadedReviewDataContextKey;
+        setLoadedReviewDataContextKey(loadedReviewDataContextKey);
         setHasLoadedReviewData(true);
+        appliedVersionsRef.current = {
+          localReadVersion,
+          syncAppliedRemoteChangesVersion,
+          rebuildSequence: reviewDataRebuildRequest.sequence,
+        };
         if (shouldPromoteResolvedReviewFilter) {
-          carriedReviewDataContextRef.current = {
-            contextKey: loadedReviewDataContextKey,
-            localReadVersion,
-            rebuildSequence: reviewDataRebuildRequest.sequence,
-          };
           promoteReviewFilter(nextResolvedReviewFilter);
+        }
+
+        try {
+          writeReviewLoadingSnapshot({
+            version: 1,
+            workspaceId: activeWorkspaceId,
+            selectedReviewFilterKey: loadedSelectedReviewFilterKey,
+            resolvedReviewFilterTitle: nextSelectedReviewFilterTitle,
+            reviewCounts: nextReviewCounts,
+            currentCard: nextActiveReviewQueue[0] === undefined ? null : buildReviewLoadingCardPreview(nextActiveReviewQueue[0]),
+            queuePreview: nextQueueCards
+              .slice(0, 6)
+              .map((card) => buildReviewLoadingCardPreview(card)),
+            savedAt: new Date().toISOString(),
+          });
+        } catch (error) {
+          console.warn("Review loading snapshot write failed", { workspaceId: activeWorkspaceId, error });
         }
       } catch (error) {
         if (markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error)) {
@@ -1293,6 +1299,7 @@ export function useReviewScreenData(params: UseReviewScreenDataParams): UseRevie
     reviewRatingErrorMessage: isReviewRatingStorageFull && isCurrentReviewDataContextLoaded
       ? t("reviewScreen.errors.storageFull")
       : "",
+    reviewSessionId,
     reviewTagSummaries: isCurrentWorkspaceLoaded ? reviewTagSummaries : [],
     selectedReviewFilterTitle: visibleSelectedReviewFilterTitle,
     tagSuggestions: isCurrentWorkspaceLoaded ? tagSuggestions : [],

@@ -120,6 +120,55 @@
   text-align: start;
 }
 
+.settings-timing-panel {
+  overflow-wrap: anywhere;
+}
+
+.settings-timing-panel .settings-toggle-card {
+  flex-wrap: wrap;
+}
+
+.settings-timing-panel .settings-toggle-control {
+  max-width: 100%;
+}
+
+.settings-timing-panel .settings-toggle-track {
+  flex-shrink: 0;
+}
+
+.settings-duration-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 14rem);
+  gap: 12px 20px;
+  align-items: center;
+}
+
+.settings-duration-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-duration-field .settings-input {
+  min-width: 0;
+  font-size: 1rem;
+}
+
+.settings-duration-field .settings-input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.settings-duration-card .error-banner {
+  grid-column: 1 / -1;
+}
+
+@container settings-panel (max-width: 32rem) {
+  .settings-duration-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .settings-nav-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

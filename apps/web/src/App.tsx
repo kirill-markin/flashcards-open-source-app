@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from "react";
+import { Activity, Suspense, lazy, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from "react";
 import { BrowserRouter, NavLink, Navigate, Route, Routes as RouterRoutes, useLocation, useNavigate } from "react-router";
 import { AccountAccentTheme } from "./premium/accentColor";
 import { AccountThemeAttribute } from "./premium/theme";
@@ -80,8 +80,10 @@ import {
   settingsFeedbackRoute,
   settingsHubRoute,
   settingsLanguageRoute,
+  settingsLaterRoute,
   settingsLeaderboardParticipationRoute,
   settingsNotificationsRoute,
+  settingsPracticeRoute,
   settingsReviewAnimationsRoute,
   settingsAccentColorRoute,
   settingsResetStudyProgressRoute,
@@ -111,6 +113,7 @@ import { LibraryScreen } from "./screens/library/LibraryScreen";
 import { ProgressScreen } from "./screens/progress/ProgressScreen";
 import { ReviewDueBadge } from "./screens/review/ReviewDueBadge";
 import { ReviewScreen } from "./screens/review/ReviewScreen";
+import { useReviewTimingSettings } from "./screens/settings/ReviewDurationInput";
 import { aiImportSources } from "./screens/settings/workspace/packages/aiImportSources";
 import { WorkspacePackageImportProvider } from "./screens/settings/workspace/packages/fileImport/WorkspacePackageImportContext";
 import { ShareAppScreen } from "./screens/share/ShareAppScreen";
@@ -233,6 +236,12 @@ const AccentColorSettingsScreen = lazy(async () => import("./screens/settings/Ac
 })));
 const ReviewAnimationsSettingsScreen = lazy(async () => import("./screens/settings/ReviewAnimationsSettingsScreen").then((module) => ({
   default: module.ReviewAnimationsSettingsScreen,
+})));
+const LaterSettingsScreen = lazy(async () => import("./screens/settings/LaterSettingsScreen").then((module) => ({
+  default: module.LaterSettingsScreen,
+})));
+const PracticeSettingsScreen = lazy(async () => import("./screens/settings/PracticeSettingsScreen").then((module) => ({
+  default: module.PracticeSettingsScreen,
 })));
 const ThisDeviceSettingsScreen = lazy(async () => import("./screens/settings/ThisDeviceSettingsScreen").then((module) => ({
   default: module.ThisDeviceSettingsScreen,
@@ -1092,6 +1101,7 @@ function buildChatMainContentClassName(isFullscreenChat: boolean, isOpen: boolea
 
 export function RoutedShell({ reviewDueCount }: Readonly<{ reviewDueCount: number }>): ReactElement {
   const { session, sessionVerificationState, activeWorkspace } = useAppData();
+  const timingEditor = useReviewTimingSettings();
   const isGuest = session?.browserGuestCapabilities?.isGuest === true;
   const instructionsScope = useWorkspaceChatInstructionsScope(session, sessionVerificationState, activeWorkspace?.workspaceId ?? null);
   const chatInstructionsScreen = instructionsScope === null
@@ -1105,6 +1115,22 @@ export function RoutedShell({ reviewDueCount }: Readonly<{ reviewDueCount: numbe
   const contentRef = useRef<HTMLDivElement | null>(null);
   const shellClassName = `${buildChatLayoutShellClassName(isFullscreenChat, isOpen)}${instructionsClassName}`;
   const contentClassName = buildChatMainContentClassName(isFullscreenChat, isOpen);
+
+  function renderReviewDestination(editor: ReactElement | null): ReactElement {
+    const fromReview = activeWorkspace !== null
+      && location.state?.parentPath === buildWorkspaceRoute(activeWorkspace.workspaceId, reviewRoute);
+
+    return (
+      <>
+        {editor === null || fromReview ? (
+          <Activity mode={editor === null ? "visible" : "hidden"}>
+            <ReviewScreen workspaceDueCount={reviewDueCount} />
+          </Activity>
+        ) : null}
+        {editor === null ? null : renderDeferredRoute(editor, "loading.settings")}
+      </>
+    );
+  }
 
   useEffect(() => {
     if (contentRef.current !== null) {
@@ -1153,10 +1179,9 @@ export function RoutedShell({ reviewDueCount }: Readonly<{ reviewDueCount: numbe
           {renderLegacyLibraryRedirects(legacySettingsExportRoute, libraryNibomoExportRoute, [""])}
           {renderLegacyLibraryRedirects("/decks", libraryDecksRoute, ["", "/new", "/:deckId/edit", "/:deckId"])}
           {renderLegacyLibraryRedirects("/tags", libraryTagsRoute, [""])}
-          <Route
-            path={`${workspaceRoutePattern}${reviewRoute}`}
-            element={<ReviewScreen workspaceDueCount={reviewDueCount} />}
-          />
+          <Route path={`${workspaceRoutePattern}${reviewRoute}`} element={renderReviewDestination(null)} />
+          <Route path={`${workspaceRoutePattern}${settingsLaterRoute}`} element={renderReviewDestination(<LaterSettingsScreen editor={timingEditor} />)} />
+          <Route path={`${workspaceRoutePattern}${settingsPracticeRoute}`} element={renderReviewDestination(<PracticeSettingsScreen editor={timingEditor} />)} />
           <Route path={`${workspaceRoutePattern}${progressRoute}`} element={<ProgressScreen />} />
           <Route path={`${workspaceRoutePattern}${settingsHubRoute}`} element={renderDeferredRoute(<SettingsScreen />, "loading.settings")} />
           <Route

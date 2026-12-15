@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReviewRating } from "../../../../backend/src/scheduling";
 import { track } from "../../analytics";
 import { useAppData, useReviewLeaderboardBadge, useReviewProgressBadge } from "../../appData";
@@ -137,6 +137,7 @@ export function useReviewScreenController(
     reviewLoadErrorMessage,
     reviewLoadingSnapshot,
     reviewRatingErrorMessage,
+    reviewSessionId,
     reviewTagSummaries,
     selectedReviewFilterTitle,
     tagSuggestions,
@@ -418,19 +419,6 @@ export function useReviewScreenController(
    * timestamp them at presentation, and credit the last card of every session as revealed. The gap
    * to the server-derived `review_answered` is exactly the population that abandons a card without
    * flipping it, so that reading would invert the fact this event exists for.
-   *
-   * The ref names *this* presentation rather than the last card reported: the effect that hides the
-   * answer for a newly presented card clears it, keyed on the same `selectedCard?.cardId` that
-   * decides what is on screen, so the two can never fall out of step. A repeat reveal inside one
-   * presentation — a double click landing before the button is replaced by the rating bar — finds
-   * the ref still holding that card and stays one event; every new presentation starts from a
-   * cleared ref and reports again.
-   *
-   * That distinction is the whole point. A card rated `Again` is due one learning step later, so it
-   * leaves the queue and returns as the head — with no other card in between when it is the last due
-   * one, in a single-card deck, or across a filter round trip. Holding only the last card reported
-   * would suppress every one of those returns while the server-derived `review_answered` counts each
-   * answer, inverting the ratio this event exists to give.
    */
   function reportCardRevealed(): void {
     const presentedCardId = selectedCard?.cardId ?? null;
@@ -531,11 +519,26 @@ export function useReviewScreenController(
     setTextSelectionRequest(null);
   }, [activeWorkspace?.workspaceId, isInitialReviewLoad, visibleReviewCardId]);
 
-  useEffect(() => {
+  const workspaceId = activeWorkspace?.workspaceId;
+  const cardId = selectedCard?.cardId;
+  const previousPresentation = useRef({ workspaceId, reviewSessionId, cardId });
+
+  // Activity reconnects effects after a timing editor. An empty queue still separates two
+  // presentations of the same card, so remember that transition too.
+  useLayoutEffect(() => {
+    const previous = previousPresentation.current;
+    if (previous.workspaceId !== workspaceId) {
+      recentReviewRatingsRef.current = [];
+      setTagFilterRequest(null);
+    } else if (previous.reviewSessionId === reviewSessionId && previous.cardId === cardId) {
+      return;
+    }
+
+    previousPresentation.current = { workspaceId, reviewSessionId, cardId };
     revealedCardIdRef.current = null;
     setIsAnswerVisible(false);
     stopSpeech();
-  }, [selectedCard?.cardId, stopSpeech]);
+  }, [workspaceId, reviewSessionId, cardId, stopSpeech]);
 
   useEffect(() => {
     if (indexedDbOpenRecoveryState.isFailed === false) {
@@ -545,11 +548,6 @@ export function useReviewScreenController(
     stopSpeech();
     dismissReviewReactions();
   }, [dismissReviewReactions, indexedDbOpenRecoveryState.isFailed, stopSpeech]);
-
-  useEffect(() => {
-    recentReviewRatingsRef.current = [];
-    setTagFilterRequest(null);
-  }, [activeWorkspace?.workspaceId]);
 
   useEffect(() => {
     return () => {

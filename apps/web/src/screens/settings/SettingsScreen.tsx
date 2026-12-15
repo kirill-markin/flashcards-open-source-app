@@ -26,10 +26,13 @@ import {
   settingsDeleteCurrentWorkspaceRoute,
   settingsDeviceRoute,
   settingsFeedbackRoute,
+  settingsHubRoute,
   settingsLanguageRoute,
+  settingsLaterRoute,
   settingsLeaderboardParticipationRoute,
   settingsNotificationsRoute,
   settingsOwnOpenAIKeyRoute,
+  settingsPracticeRoute,
   settingsSubscriptionRoute,
   settingsReviewAnimationsRoute,
   settingsResetStudyProgressRoute,
@@ -416,6 +419,22 @@ export function SettingsScreen(): ReactElement {
 
       <SettingsGroup title={t("settingsHome.groups.advanced")}>
         <div className="settings-nav-list">
+          <SettingsNavigationCard
+            title={t("reviewScreen.actions.later")}
+            description={t("reviewTimingSettings.laterSubtitle")}
+            value={null}
+            to={workspacePath(settingsLaterRoute)}
+            parentPath={workspacePath(settingsHubRoute)}
+            testId="settings-row-later"
+          />
+          <SettingsNavigationCard
+            title={t("reviewScreen.mode.practice")}
+            description={t("reviewTimingSettings.practiceSubtitle")}
+            value={null}
+            to={workspacePath(settingsPracticeRoute)}
+            parentPath={workspacePath(settingsHubRoute)}
+            testId="settings-row-practice"
+          />
           <OnboardingSettingsSwitch
             completed={firstReviewOnboardingCompleted}
             disabled={isGuest && !isSessionVerified}
