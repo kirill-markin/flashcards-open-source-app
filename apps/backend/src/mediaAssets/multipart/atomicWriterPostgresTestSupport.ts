@@ -29,7 +29,7 @@ import {
   claimMultipartCompletionReconciliations,
   renewMultipartCompletionReconciliationLease,
   type ClaimedMultipartCompletionReconciliation,
-} from "./completion/completionReconciliation";
+} from "./completion/completionReconciliationRepository";
 import {
   reconcileMultipartMediaAssetUploadWithDependencies,
 } from "../storage/multipart/reconciliation";

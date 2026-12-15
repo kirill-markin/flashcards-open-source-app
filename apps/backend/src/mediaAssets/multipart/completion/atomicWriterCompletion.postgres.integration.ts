@@ -38,7 +38,7 @@ import {
 } from "../../storage/multipart/multipart";
 import {
   claimMultipartCompletionReconciliations,
-} from "./completionReconciliation";
+} from "./completionReconciliationRepository";
 import {
   createS3Error,
   getTestMediaAssetsStorageConfig,

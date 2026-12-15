@@ -40,17 +40,19 @@ import {
 } from "../../uploadSessions";
 import type { CompleteMediaAssetUploadPartInput } from "../../types";
 import {
+  processClaimedMultipartCompletionReconciliationWithDependencies,
+  type MultipartCompletionReconciliationJobResult,
+} from "../../multipart/completion/completionReconciliation";
+import {
   applyMultipartCompletionReconciliation,
   claimExpiredForegroundMultipartCompletionReconciliation,
   claimMultipartCompletionReconciliations,
   failMultipartCompletionReconciliation,
-  processClaimedMultipartCompletionReconciliationWithDependencies,
   readMultipartCompletionReconciliationOutcome,
   rescheduleMultipartCompletionReconciliation,
   renewMultipartCompletionReconciliationLease,
   type ClaimedMultipartCompletionReconciliation,
-  type MultipartCompletionReconciliationJobResult,
-} from "../../multipart/completion/completionReconciliation";
+} from "../../multipart/completion/completionReconciliationRepository";
 import {
   completeMultipartUploadSessionAtApplicationBoundary,
   type MultipartCompletionApplicationDependencies,
