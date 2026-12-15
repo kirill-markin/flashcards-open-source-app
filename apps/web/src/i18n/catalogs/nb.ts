@@ -329,6 +329,11 @@ const nbCatalog: TranslationCatalog = {
       vsUsual: "mot ditt snitt",
       studyTime: "Studietid · ≈ {{count}} min",
     },
+    practice: {
+      answers: "Svar i Øving",
+      distinctCards: "Ulike kort i Øving",
+      byCard: "Svar per kort",
+    },
     records: {
       title: "Rekorder",
       bestDay: "Beste dag",
@@ -360,7 +365,7 @@ const nbCatalog: TranslationCatalog = {
       title: "Ledertavle for vurderinger",
       loading: "Laster inn ledertavlen for vurderinger...",
       infoToggleLabel: "Om ledertavlen for vurderinger",
-      info: "Repetisjoner vurdert som Vanskelig, Bra eller Lett teller med på plasseringen din. Repetisjoner vurdert som Igjen teller ikke.",
+      info: "I Repetisjon teller Vanskelig, Bra og Lett med på plasseringen din. Vurderingen Igjen og modusen Øving teller ikke med.",
       periodsLabel: "Periode for ledertavlen",
       periods: {
         last24Hours: "24 t",
@@ -448,7 +453,7 @@ const nbCatalog: TranslationCatalog = {
       title: "Ledertavle for rekker",
       loading: "Laster inn ledertavlen for rekker...",
       infoToggleLabel: "Om ledertavlen for rekker",
-      info: "Antall dager i den nåværende rekken avgjør plasseringen din. En rekkedag er en lokal dag med minst én kortrepetisjon vurdert som Igjen, Vanskelig, Bra eller Lett. Når det offentlige øyeblikksbildet ennå ikke er klart, vises den lokale rekken din.",
+      info: "Alle vurderinger i Repetisjon eller Øving teller én gang per dag etter lokal tid. Rangeringen etter lengden på den nåværende rekken din oppdateres daglig. Inntil den er klar, ser du rekken på denne enheten.",
       updatedAt: "Oppdatert for {{duration}} siden",
       guestBody: "Logg inn for å sammenligne rekken din med andre som lærer.",
       participationDisabledBody: "Rekkeplasseringene er skjult mens deltakelse på ledertavlen er av. Slå det på igjen for å se andre og din egen plass.",
@@ -1066,6 +1071,15 @@ const nbCatalog: TranslationCatalog = {
     title: "Veiledning for første repetisjon fullført",
     description: "Slå av for å se veiledningen igjen når du repeterer et kort.",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "Velg hvor lenge du vil utsette et kort i hver modus.",
+    laterToggleTitle: "Vis knappen Senere",
+    practiceSubtitle: "Angi hvor raskt kortet kommer tilbake etter hver vurdering eller et trykk på Senere.",
+    hours: "{{label}} (timer)",
+    minutes: "{{label}} (minutter)",
+    invalidDuration: "Skriv inn en positiv verdi som tilsvarer et helt antall sekunder.",
+    durationTooLong: "Intervallet er for langt. Skriv inn en mindre verdi.",
+  },
   reviewAnimationsSettings: {
     title: "Repetisjonsanimasjoner",
     subtitle: "Styr reaksjonsanimasjonene som vises etter at du har vurdert kort.",
@@ -1179,6 +1193,8 @@ const nbCatalog: TranslationCatalog = {
       createCard: "Lag kort manuelt",
       createWithAi: "Lag kort med AI",
       edit: "Rediger",
+      later: "Senere",
+      laterAriaLabel: "Vis dette kortet senere",
       retry: "Prøv igjen",
       revealAnswer: "Vis svar",
       reviewAllCards: "Repeter alle kort · {{count}} til repetisjon",
@@ -1239,8 +1255,16 @@ const nbCatalog: TranslationCatalog = {
       unavailable: "Medier er utilgjengelige",
       videoLabel: "Videovedlegg",
     },
+    mode: {
+      label: "Studiemodus",
+      review: "Repetisjon",
+      practice: "Øving",
+      reviewDescription: "Vurderingen din avgjør når du skal repetere hvert kort.",
+      practiceDescription: "Øv på de valgte kortene uten å endre repetisjonsplanen. Kortene kan komme tilbake tidligere enn planlagt.",
+    },
     moreActions: {
-      ariaLabel: "Flere repetisjonshandlinger",
+      ariaLabel: "Innstillinger for læring",
+      close: "Lukk innstillinger for læring",
     },
     queue: {
       close: "Lukk køen",

@@ -344,9 +344,8 @@ export const SQL_EXECUTE_TOOL_DESCRIPTION = [
  *
  * Before trimming or editing a guide body, grep for every constant it composes:
  * a guide body is not proof the text lives only there, and several constants
- * are shared with other surfaces. The highest-risk one is `REVIEW_FLOW_GUIDE`,
- * which is `REVIEW_FLOW_INSTRUCTIONS` itself; every REST review route also
- * returns that block in full with each result, so shortening the guide
+ * are shared with other surfaces. Every REST review route also returns
+ * `REVIEW_FLOW_INSTRUCTIONS` in full with each result, so editing that block
  * silently rewrites those results. The in-app chat system prompt composes some
  * of the same constants too, and an MCP client never sees it.
  */
@@ -550,23 +549,36 @@ export const CHAT_BULK_AUTHORING_GUIDE = [
   ...UNKEYED_BULK_AUTHORING_LINES,
 ].join("\n");
 
-/**
- * How studying works and how to explain it. Composes only the shared app clause: every other pointer
- * names the guide or tool that owns the detail.
- */
+const APP_PRACTICE_OPTION =
+  "For unlimited repeats without changing the normal schedule or erasing history, choose Review → … → Practice in the app and close the panel with ×.";
+
+const LATER_GUIDANCE =
+  "In the app, tap Later once before revealing the answer to postpone a card without grading it or extending the streak.";
+
+const REVIEW_MODE_GUIDANCE = [
+  "Use submit_review only for a real grade on a card from next_review_card. Keep conversational quizzes ungraded. Read saved cards with sql_query for these quizzes and never call submit_review. Only the learner can start Practice in the app.",
+  `${LATER_GUIDANCE} Check availability with next_review_card because raw SQL due_at does not reflect personal holds.`,
+].join("\n");
+
 export const STUDY_GUIDE = [
   "Study guide.",
   `${NIBOMO_APP_CLAUSE}; the user's workspaces and cards are the same on every client and in every connected AI assistant.`,
-  "How studying works: the user sees a saved card's front, recalls the answer, reveals the back and grades the recall Again, Hard, Good or Easy; the FSRS scheduler then decides when the card returns, sooner after a miss and later after each good recall. Only saved cards are scheduled.",
-  "When the user asks how to study, prepare for an exam or practice: turn the material into saved cards (get_guide(card_authoring)), then study them in the app's Review or here with next_review_card, reveal_answer and submit_review (get_guide(review_flow)). Never invent manual repetition schedules or send the user to other apps; the scheduler owns timing.",
+  "In normal Review the user sees a saved card's front, recalls the answer, reveals the back and grades the recall Again, Hard, Good or Easy. The FSRS scheduler decides when the card returns, sooner after a miss and later after each good recall. Only saved cards are scheduled.",
+  "Turn new study material into saved cards (get_guide(card_authoring)). Offer scheduled reviews in the app or here with next_review_card, reveal_answer and submit_review (get_guide(review_flow)). Never invent manual repetition schedules or send the user to other apps.",
   "Explain this in a sentence or two in the user's terms (cards, Review, grades) unless they ask for more, and suggest a short Review of whatever is due each day. Do not answer a study request with long chat text that belongs on cards.",
   "When the user wants cards only in the chat, say once that such cards are not scheduled, then do what they asked.",
-  "When nothing is due (next_review_card returns card:null): say so and give nextDueAt in the user's timezone, then offer to add cards or to practice without grading by quizzing from cards read with sql_query; never call submit_review for that practice.",
+  "When next_review_card returns card:null, say nothing is due in that selection and give nextDueAt in the user's timezone or say none is scheduled if null. Stop fetching and offer to add cards or give an ungraded quiz.",
+  `For exam prep, extra practice or an empty Review queue, offer Practice even when nothing is due. ${APP_PRACTICE_OPTION}`,
+  "Practice uses the same four grades with its own timing. If no card is ready, Practice can show the next one early. Even cards graded Good or Easy come back. Practice grades count toward the same daily streak and earn no public Reviews points. Mention Advanced only when the user wants to adjust timing.",
+  REVIEW_MODE_GUIDANCE,
   "Pointing to cards: give a single card's web link (pattern in get_guide(card_authoring)); for a set, name its tag or deck, which the user finds in the app's Cards list and can study in Review.",
 ].join("\n");
 
-/** The review loop is already one canonical block, so the guide is that block. */
-export const REVIEW_FLOW_GUIDE = REVIEW_FLOW_INSTRUCTIONS;
+export const REVIEW_FLOW_GUIDE = [
+  REVIEW_MODE_GUIDANCE,
+  "For exam prep or an empty queue, also offer Practice in the app (get_guide(study)). Use the following loop only for scheduled reviews.",
+  REVIEW_FLOW_INSTRUCTIONS,
+].join("\n\n");
 
 export const CARD_IMAGES_GUIDE_TOPIC = "card_images";
 
@@ -606,6 +618,8 @@ export const APP_HELP_GUIDE_TOPIC = "app_help";
 
 const APP_HELP_GUIDE = [
   "Library groups Cards, Tags and Decks, which may also appear in the sidebar. Use Review to study, Progress for study stats, AI (AI chat on web) to chat and Settings for app and workspace controls.",
+  LATER_GUIDANCE,
+  `For a reset request, first suggest Practice in one sentence, then explain the requested reset. ${APP_PRACTICE_OPTION}`,
   "To reset progress, sign in and use a linked cloud workspace you own as its only member. Find Reset study progress on the screen for the intended scope.",
   "- One card — Library → Cards → open the card editor.",
   "- One tag — Library → Tags → select the tag.",

@@ -9,6 +9,11 @@ import com.flashcardsopensourceapp.data.local.database.entities.DeckEntity
 import com.flashcardsopensourceapp.data.local.database.entities.MediaAssetEntity
 import com.flashcardsopensourceapp.data.local.database.entities.MediaTransferQueueEntity
 import com.flashcardsopensourceapp.data.local.database.entities.OutboxEntryEntity
+import com.flashcardsopensourceapp.data.local.database.entities.ReviewDeferralEntity
+import com.flashcardsopensourceapp.data.local.database.entities.reviewModeOwnerKey
+import com.flashcardsopensourceapp.data.local.database.sync.archivedDeferralWorkspaceKey
+import com.flashcardsopensourceapp.data.local.database.sync.deferralRejectedKey
+import com.flashcardsopensourceapp.data.local.database.sync.deferralReplayKey
 import com.flashcardsopensourceapp.data.local.database.entities.ReviewLogEntity
 import com.flashcardsopensourceapp.data.local.database.entities.TagEntity
 import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceEntity
@@ -16,18 +21,25 @@ import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceSchedul
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.cloud.sync.dispatchedCardReplayKey
 import com.flashcardsopensourceapp.data.local.cloud.sync.ReviewHistoryChangePublisher
+import com.flashcardsopensourceapp.data.local.cloud.sync.SyncOutboxLocalStore
+import com.flashcardsopensourceapp.data.local.cloud.sync.reviewScopeMarker
+import com.flashcardsopensourceapp.data.local.cloud.wire.decodeOutboxOperation
 import com.flashcardsopensourceapp.data.local.cloud.sync.ReviewHistoryChangedEvent
 import com.flashcardsopensourceapp.data.local.cloud.sync.emptySyncStateEntity
 import com.flashcardsopensourceapp.data.local.cloud.wire.toRemoteValue
 import com.flashcardsopensourceapp.data.local.model.cards.cardMaintenanceRevisionKey
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
+import com.flashcardsopensourceapp.data.local.model.cloud.parseIsoTimestamp
 import com.flashcardsopensourceapp.data.local.model.media.rewriteManagedMediaAssetReferences
 import com.flashcardsopensourceapp.data.local.model.sync.SyncAction
 import com.flashcardsopensourceapp.data.local.model.sync.CloudAccountSnapshot
 import com.flashcardsopensourceapp.data.local.model.sync.SyncEntityType
+import com.flashcardsopensourceapp.data.local.model.sync.SyncOperationPayload
 import com.flashcardsopensourceapp.data.local.model.scheduling.encodeSchedulerStepListJson
 import com.flashcardsopensourceapp.data.local.model.scheduling.makeDefaultWorkspaceSchedulerSettings
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.loadCurrentWorkspaceOrNull
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.buildClientWorkspaceReplicaId
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.LocalProgressCacheStore
 import com.flashcardsopensourceapp.data.local.review.ReviewPreferencesStore
 import java.util.UUID
@@ -36,6 +48,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 private const val cloudMigrationLogTag: String = "FlashcardsCloudMigration"
+private const val archivedReplayHoldKey = "_localDeferralReplayHold"
 
 private fun metadataWithoutMaintenanceRevision(metadataJson: String): String {
     val metadata = JSONObject(metadataJson)
@@ -54,7 +67,7 @@ private data class WorkspaceForkSnapshot(
     val schedulerSettings: WorkspaceSchedulerSettingsEntity?
 )
 
-private data class LinkedWorkspaceShellMigration(
+internal data class LinkedWorkspaceShellMigration(
     val workspace: WorkspaceEntity,
     val previousWorkspaceId: String?,
     val migrationKind: String,
@@ -64,6 +77,7 @@ private data class LinkedWorkspaceShellMigration(
 internal class WorkspaceIdentityLocalStore(
     private val database: AppDatabase,
     private val preferencesStore: CloudPreferencesStore,
+    private val outboxLocalStore: SyncOutboxLocalStore,
     private val reviewPreferencesStore: ReviewPreferencesStore,
     private val localProgressCacheStore: LocalProgressCacheStore,
     private val reviewHistoryChangePublisher: ReviewHistoryChangePublisher
@@ -157,14 +171,99 @@ internal class WorkspaceIdentityLocalStore(
         remoteWorkspaceIsEmpty: Boolean
     ) {
         withContext(NonCancellable) {
-            val migration = preferencesStore.commitLinkedWorkspaceSelection(accountSnapshot, workspace.workspaceId) {
-                migrateLocalShellToLinkedWorkspaceInTransaction(workspace, remoteWorkspaceIsEmpty)
+            val migration = preferencesStore.commitLinkedWorkspaceSelection(accountSnapshot, workspace.workspaceId) { settings ->
+                val source = currentWorkspaceIdOrNull()
+                val retained = if (source != null && source != workspace.workspaceId) {
+                    archiveReviewDiagnostics(settings, source, deleting = false)
+                } else emptyList()
+                val result = migrateLocalShellToLinkedWorkspaceInTransaction(workspace, remoteWorkspaceIsEmpty)
+                restoreReviewDiagnostics(retained, settings, workspace.workspaceId)
+                result
             }
             publishLinkedWorkspaceShellMigration(migration, remoteWorkspaceIsEmpty)
         }
     }
 
-    private suspend fun migrateLocalShellToLinkedWorkspaceInTransaction(
+    // The transfer outbox intentionally omits duplicate Later receipts. Keep their row order relative to
+    // warnings so canonical reconciliation can clear only the warnings that preceded a winning receipt.
+    private suspend fun archiveReviewDiagnostics(
+        settings: CloudSettings,
+        source: String,
+        deleting: Boolean
+    ): List<OutboxEntryEntity> {
+        val dao = database.outboxDao()
+        val owner = reviewModeOwnerKey(settings, preferencesStore.currentServerConfiguration().apiBaseUrl)
+        val marker = reviewScopeMarker(owner)
+        val terminal = if (deleting) {
+            dao.loadArchivedPracticeRejections(source) + dao.loadPersonalOutbox(source, marker).filter {
+                it.entityType == "review_deferral" && JSONObject(it.payloadJson).has(archivedDeferralWorkspaceKey)
+            }
+        } else outboxLocalStore.archivePracticeRejections(settings, source)
+        val later = terminal.filter { it.entityType == "review_deferral" }.associateBy { it.outboxEntryId }
+        val ids = database.openHelper.writableDatabase.query(
+            """SELECT outboxEntryId FROM outbox_entries
+               WHERE workspaceId = ? AND installationId = ? AND entityType = 'review_deferral'
+                 AND instr(payloadJson, ?) > 0
+                 AND (instr(payloadJson, '"$deferralReplayKey":true') > 0 OR instr(payloadJson, '"$deferralRejectedKey":true') > 0)
+               ORDER BY rowid""",
+            arrayOf(source, settings.installationId, marker)
+        ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
+        val receipts = ids.filterNot(later::containsKey).chunked(900)
+            .flatMap { dao.loadOutboxEntriesByIds(source, it) }.associateBy { it.outboxEntryId }
+        val replica = buildClientWorkspaceReplicaId(source, settings.installationId)
+        return terminal.filter { it.entityType == "practice_answer" } + ids.mapNotNull { id ->
+            later[id]?.let { return@mapNotNull it }
+            val row = receipts.getValue(id)
+            val payload = JSONObject(row.payloadJson)
+            if (deleting && !payload.has(archivedDeferralWorkspaceKey)) return@mapNotNull null
+            check(row.operationType == "upsert" && payload.getBoolean(deferralReplayKey) &&
+                !payload.optBoolean(deferralRejectedKey) && row.entityId == payload.getString("cardId")
+            ) { "Cannot verify the original Later receipt." }
+            if (!payload.has(archivedDeferralWorkspaceKey)) {
+                val hold = database.reviewModeDao().loadDeferral(owner, source, row.entityId)
+                if (hold != null && hold.lastOperationId == id && hold.lastModifiedByReplicaId == replica && hold.deletedAtMillis == null) {
+                    payload.put(archivedReplayHoldKey, true)
+                }
+                payload.put(archivedDeferralWorkspaceKey, source)
+            }
+            row.copy(payloadJson = payload.toString())
+        }
+    }
+
+    private suspend fun restoreReviewDiagnostics(rows: List<OutboxEntryEntity>, settings: CloudSettings, destination: String) {
+        val owner = reviewModeOwnerKey(settings, preferencesStore.currentServerConfiguration().apiBaseUrl)
+        val warnings = mutableListOf<OutboxEntryEntity>()
+        for (row in rows) {
+            val payload = JSONObject(row.payloadJson)
+            if (!payload.optBoolean(deferralReplayKey)) {
+                warnings += row
+                continue
+            }
+            outboxLocalStore.restorePracticeRejections(warnings, settings, destination)
+            warnings.clear()
+            check(row.installationId == settings.installationId && reviewScopeMarker(owner) in row.payloadJson) {
+                "The Later receipt belongs to a different account or installation."
+            }
+            if (payload.getString(archivedDeferralWorkspaceKey) == destination) {
+                payload.remove(archivedDeferralWorkspaceKey)
+                if (payload.remove(archivedReplayHoldKey) == true) {
+                    val hold = decodeOutboxOperation(row).payload as SyncOperationPayload.ReviewDeferral
+                    database.reviewModeDao().upsertDeferral(ReviewDeferralEntity(
+                        ownerKey = owner, workspaceId = destination, cardId = hold.cardId, deferralId = null,
+                        deferredUntilMillis = parseIsoTimestamp(hold.deferredUntil),
+                        clientUpdatedAtMillis = parseIsoTimestamp(row.clientUpdatedAtIso),
+                        lastModifiedByReplicaId = buildClientWorkspaceReplicaId(destination, settings.installationId),
+                        lastOperationId = row.outboxEntryId, fsrsLastReviewedAtMillis = hold.fsrsLastReviewedAt?.let(::parseIsoTimestamp),
+                        maintenanceRevision = hold.maintenanceRevision, deletedAtMillis = null
+                    ))
+                }
+            }
+            database.outboxDao().insertOutboxEntry(row.copy(workspaceId = destination, payloadJson = payload.toString()))
+        }
+        outboxLocalStore.restorePracticeRejections(warnings, settings, destination)
+    }
+
+    suspend fun migrateLocalShellToLinkedWorkspaceInTransaction(
         workspace: CloudWorkspaceSummary,
         remoteWorkspaceIsEmpty: Boolean
     ): LinkedWorkspaceShellMigration {
@@ -218,7 +317,7 @@ internal class WorkspaceIdentityLocalStore(
         return LinkedWorkspaceShellMigration(resultingWorkspace, currentWorkspaceId, migrationKind, reviewHistoryChange)
     }
 
-    private fun publishLinkedWorkspaceShellMigration(
+    fun publishLinkedWorkspaceShellMigration(
         migration: LinkedWorkspaceShellMigration,
         remoteWorkspaceIsEmpty: Boolean
     ) {
@@ -265,8 +364,11 @@ internal class WorkspaceIdentityLocalStore(
         deletedWorkspaceId: String,
         replacementWorkspace: CloudWorkspaceSummary
     ): ReviewHistoryChangedEvent? {
+        val settings = preferencesStore.requirePersistedCloudSettings()
+        val retained = archiveReviewDiagnostics(settings, deletedWorkspaceId, deleting = true)
         val hadReviewHistory = database.reviewLogDao().countReviewLogs() > 0
         replaceLocalShellForNonEmptyRemoteWorkspaceInTransaction(workspace = replacementWorkspace)
+        restoreReviewDiagnostics(retained, settings, replacementWorkspace.workspaceId)
         return if (hadReviewHistory) {
             ReviewHistoryChangedEvent(workspaceIds = setOf(deletedWorkspaceId), latestReviewedAtMillis = null)
         } else {

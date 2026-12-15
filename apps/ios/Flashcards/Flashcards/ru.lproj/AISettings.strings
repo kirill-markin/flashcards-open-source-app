@@ -1121,4 +1121,13 @@
 "settings.firstReviewOnboarding.note" = "Выключите, чтобы снова увидеть подсказки при повторении карточки.";
 "settings.firstCardAdditionOnboarding.title" = "Обучение созданию первой карточки завершено";
 "settings.firstCardAdditionOnboarding.note" = "Выключите, чтобы снова увидеть подсказку, когда нет карточек к повторению.";
+"settings.later.title" = "Позже";
+"settings.later.enabled" = "Показывать кнопку «Позже»";
+"settings.later.review" = "Повторение";
+"settings.practice.title" = "Практика";
+"settings.reviewDuration.section" = "Интервалы";
+"settings.reviewDuration.hours" = "%@ (в часах)";
+"settings.reviewDuration.minutes" = "%@ (в минутах)";
+"settings.reviewDuration.invalid" = "Введите значение больше нуля, которое даёт целое число секунд.";
+"settings.reviewDuration.tooLong" = "Укажите меньший интервал.";
 "settings.subscription.allowanceReset" = "Лимит сообщений ИИ обновляется в первый день каждого месяца в 00:00 UTC.";

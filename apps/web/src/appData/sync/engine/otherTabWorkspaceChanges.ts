@@ -1,15 +1,12 @@
 import { createBrowserUuidV4 } from "../../../browserUuid";
 import type { DeferredProgressRefresh } from "../../progress/invalidation/deferredProgressRefresh";
 
-/*
- * Every tab of this origin shares one IndexedDB, hot-sync cursor included, so a tab's own sync never sees what
- * another tab wrote or pulled. Each local write and each pull that applied remote changes is announced here, and
- * the other tabs re-read as for a sync that applied remote changes; a tab's views ignore its own announcements, so
- * its own ratings and their echoes still never rebuild them: docs/fsrs-scheduling-logic.md#non-blocking-review
- */
+// All tabs share IndexedDB and its hot cursor, so a later pull cannot repeat a change another tab consumed.
 
 export type WorkspaceLocalDataChange = DeferredProgressRefresh & Readonly<{
   didChangeCardTags?: false;
+  progressOnly?: boolean;
+  reviewDeferralCardIds?: ReadonlyArray<string>;
 }>;
 
 type TabMessage = Readonly<{
@@ -69,6 +66,43 @@ export function announceWorkspaceLocalDataChangeToOtherTabs(
 ): void {
   const message: WorkspaceLocalDataChangedMessage = { senderTabId: thisTabId, progressRefresh };
   announceTabMessage(workspaceLocalDataChannelName(userId, workspaceId), message);
+}
+
+type ReviewDeferralListener = (userId: string, workspaceId: string, cardIds: ReadonlyArray<string>) => void;
+const reviewDeferralListeners = new Set<ReviewDeferralListener>();
+
+export function subscribeToReviewDeferralChanges(
+  userId: string,
+  workspaceId: string,
+  listener: (cardIds: ReadonlyArray<string>) => void,
+): () => void {
+  const receive: ReviewDeferralListener = (ownerId, changedWorkspaceId, cardIds) => {
+    if (ownerId === userId && changedWorkspaceId === workspaceId) listener(cardIds);
+  };
+  reviewDeferralListeners.add(receive);
+  return () => { reviewDeferralListeners.delete(receive); };
+}
+
+export function notifyReviewDeferralChanges(
+  userId: string,
+  workspaceId: string,
+  cardIds: ReadonlyArray<string>,
+): void {
+  for (const listener of reviewDeferralListeners) listener(userId, workspaceId, cardIds);
+}
+
+export function announceReviewDeferralsToOtherTabs(
+  userId: string,
+  workspaceId: string,
+  reviewDeferralCardIds: ReadonlyArray<string>,
+): void {
+  announceWorkspaceLocalDataChangeToOtherTabs(userId, workspaceId, {
+    reviewDeferralCardIds,
+    didChangeCardTags: false,
+    didChangeReviewSchedule: true,
+    didChangeLocalProgress: false,
+    didChangeServerProgress: false,
+  });
 }
 
 export function subscribeToWorkspaceLocalDataChanges(

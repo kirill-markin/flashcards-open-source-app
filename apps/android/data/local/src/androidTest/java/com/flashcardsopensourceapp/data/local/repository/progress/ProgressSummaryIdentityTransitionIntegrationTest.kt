@@ -9,11 +9,14 @@ import com.flashcardsopensourceapp.core.observability.CloudObservationIdentity
 import com.flashcardsopensourceapp.data.local.cloud.PendingGuestUpgradePreparation
 import com.flashcardsopensourceapp.data.local.cloud.PreparedGuestUpgradeAccount
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
+import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemotePullResponse
+import com.flashcardsopensourceapp.data.local.database.entities.reviewModeOwnerKey
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeMode
 import com.flashcardsopensourceapp.data.local.model.cloud.GuestSignInPendingException
 import com.flashcardsopensourceapp.data.local.model.cloud.makeOfficialCloudServiceConfiguration
 import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressSummary
+import com.flashcardsopensourceapp.data.local.model.progress.ProgressPracticeIdentity
 import com.flashcardsopensourceapp.data.local.model.sync.SyncStatus
 import com.flashcardsopensourceapp.data.local.model.sync.SyncStatusSnapshot
 import com.flashcardsopensourceapp.data.local.repository.CloudAccountRepository
@@ -25,6 +28,7 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.support.creat
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.LocalProgressCacheStore
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.ProgressLocalCacheReadinessCoordinator
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.toCacheEntity
+import com.flashcardsopensourceapp.data.local.repository.progress.cache.toCloudProgressSummaryOrNull
 import com.flashcardsopensourceapp.data.local.repository.progress.inputs.createProgressClockSnapshot
 import com.flashcardsopensourceapp.data.local.repository.progress.inputs.observeProgressHeavyInputs
 import com.flashcardsopensourceapp.data.local.repository.progress.inputs.observeProgressInputs
@@ -45,9 +49,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -179,7 +185,7 @@ class ProgressSummaryIdentityTransitionIntegrationTest {
                 credentials = createStoredCloudCredentials(idTokenExpiresAtMillis = Long.MAX_VALUE),
                 socialAttemptId = null,
                 emailHint = null,
-                readyToPrepare = false,
+                readyToPrepare = true,
                 account = null,
                 requiresReauthentication = false
             )
@@ -191,15 +197,31 @@ class ProgressSummaryIdentityTransitionIntegrationTest {
             today = clockSnapshot.today,
             zoneId = clockSnapshot.zoneId
         )
-        val cachedSummary = createEmptyProgressSummary()
-        val remoteSummary = cachedSummary.copy(longestStreakDays = 1)
-        val cachedEntry = cachedSummary.toCacheEntity(scopeKey = scopeKey, updatedAtMillis = 1L)
+        val guestIdentity = ProgressPracticeIdentity(
+            ownerKey = reviewModeOwnerKey(cloudSettings, configuration.apiBaseUrl),
+            workspaceBindings = mapOf(workspaceId to null)
+        )
+        val cachedSummary = createEmptyProgressSummary().copy(longestStreakDays = 1)
+        val remoteSummary = cachedSummary.copy(longestStreakDays = 2)
+        val cachedEntry = cachedSummary.toCacheEntity(scopeKey = scopeKey, updatedAtMillis = 1L, identity = guestIdentity)
         val cacheDao = environment.database.progressRemoteCacheDao()
         cacheDao.insertProgressSummaryCache(entry = cachedEntry)
 
         val fakeGateway = FakeCloudRemoteGateway.standard()
+        val guestAuthorization = "Guest ${guestSession.guestToken}"
         val summaryAuthorizations = mutableListOf<String>()
         val remoteGateway = object : CloudRemoteGateway by fakeGateway {
+            override suspend fun pull(
+                apiBaseUrl: String,
+                authorizationHeader: String,
+                workspaceId: String,
+                body: JSONObject
+            ): RemotePullResponse {
+                assertEquals(guestAuthorization, authorizationHeader)
+                assertEquals(guestSession.workspaceId, workspaceId)
+                return fakeGateway.pull(apiBaseUrl, authorizationHeader, workspaceId, body)
+            }
+
             override suspend fun loadProgressSummary(
                 apiBaseUrl: String,
                 authorizationHeader: String,
@@ -222,6 +244,7 @@ class ProgressSummaryIdentityTransitionIntegrationTest {
             )
         ).first()
         val preparation = requireNotNull(restartedPreferences.loadGuestUpgradePreparation())
+        assertEquals(guestIdentity, guestInputs.practice.identity)
         assertTrue(guestInputs.syncStates.isNotEmpty())
 
         val observability = RecordingAppObservability()
@@ -252,46 +275,62 @@ class ProgressSummaryIdentityTransitionIntegrationTest {
             val manualSyncFailure = runCatching { syncRepository.syncNow() }.exceptionOrNull()
             assertTrue(manualSyncFailure is GuestSignInPendingException)
             assertEquals("Finish the pending account sign-in before syncing this workspace.", manualSyncFailure?.message)
+            assertEquals(preparation, restartedPreferences.loadGuestUpgradePreparation())
             assertEquals(cachedSummary, orchestration.observeSnapshot().first()?.serverBase)
             assertEquals(listOf(cachedEntry), cacheDao.observeProgressSummaryCaches().first())
             assertTrue(summaryAuthorizations.isEmpty())
             assertTrue(fakeGateway.syncRequestEvents.isEmpty())
+            assertEquals(0, fakeGateway.fetchCloudAccountCalls)
+            assertEquals(0, fakeGateway.prepareGuestUpgradeCalls)
+            assertEquals(0, fakeGateway.completeGuestUpgradeCalls)
             assertTrue(observability.warnings.isEmpty())
             assertTrue(observability.exceptions.isEmpty())
 
-            restartedPreferences.saveGuestUpgradePreparation(
-                preparation = preparation.copy(
-                    readyToPrepare = true,
-                    account = PreparedGuestUpgradeAccount(
-                        userId = "signed-in-user",
-                        mode = CloudGuestUpgradeMode.MERGE_REQUIRED
-                    )
+            val awaitingSelection = preparation.copy(
+                account = PreparedGuestUpgradeAccount(
+                    userId = "signed-in-user",
+                    mode = CloudGuestUpgradeMode.MERGE_REQUIRED
                 )
             )
+            restartedPreferences.saveGuestUpgradePreparation(awaitingSelection)
             orchestration.refreshIfInvalidated()
 
-            val guestAuthorization = "Guest ${guestSession.guestToken}"
             assertEquals(listOf(guestAuthorization), summaryAuthorizations)
-            assertEquals(
-                CloudGuestUpgradeMode.MERGE_REQUIRED,
-                restartedPreferences.loadGuestUpgradePreparation()?.account?.mode
-            )
-            assertTrue(runCatching { syncRepository.syncNow() }.exceptionOrNull() is GuestSignInPendingException)
             assertTrue(fakeGateway.syncRequestEvents.isEmpty())
+            syncRepository.syncNow()
+            assertTrue(fakeGateway.pullBodies.isNotEmpty())
+            assertEquals(awaitingSelection, restartedPreferences.loadGuestUpgradePreparation())
             val refreshedEntry = cacheDao.observeProgressSummaryCaches().first().single()
             assertEquals(
-                remoteSummary.toCacheEntity(scopeKey = scopeKey, updatedAtMillis = refreshedEntry.updatedAtMillis),
+                remoteSummary.toCacheEntity(
+                    scopeKey = scopeKey,
+                    updatedAtMillis = refreshedEntry.updatedAtMillis,
+                    identity = guestIdentity
+                ),
                 refreshedEntry
             )
             orchestration.refreshIfInvalidated()
             assertEquals(listOf(guestAuthorization), summaryAuthorizations)
 
+            val pullsBeforeManualRefresh = fakeGateway.pullBodies.size
             orchestration.refreshManually()
+            assertTrue(fakeGateway.pullBodies.size > pullsBeforeManualRefresh)
+            assertEquals(awaitingSelection, restartedPreferences.loadGuestUpgradePreparation())
+            assertEquals(listOf(guestAuthorization, guestAuthorization), summaryAuthorizations)
             restartedPreferences.clearPendingGuestUpgrade()
             orchestration.refreshIfInvalidated()
-
-            assertTrue(fakeGateway.syncRequestEvents.isNotEmpty())
             assertEquals(listOf(guestAuthorization, guestAuthorization), summaryAuthorizations)
+
+            val pullsBeforeUnsentPreparation = fakeGateway.pullBodies.size
+            restartedPreferences.saveGuestUpgradePreparation(preparation.copy(readyToPrepare = false))
+            syncRepository.syncNow()
+            assertTrue(fakeGateway.pullBodies.size > pullsBeforeUnsentPreparation)
+            assertNull(restartedPreferences.loadGuestUpgradeCheckpoint())
+            val restored = preferences.requirePersistedCloudSettings()
+            assertEquals(cloudSettings.copy(updatedAtMillis = restored.updatedAtMillis), restored)
+            assertEquals(guestSession, restartedRuntime.guestAiSessionStore.loadSession(workspaceId, configuration))
+            val restoredEntry = cacheDao.observeProgressSummaryCaches().first().single()
+            assertEquals(remoteSummary, restoredEntry.toCloudProgressSummaryOrNull(guestIdentity))
             assertTrue(observability.warnings.isEmpty())
             assertTrue(observability.exceptions.isEmpty())
         } finally {

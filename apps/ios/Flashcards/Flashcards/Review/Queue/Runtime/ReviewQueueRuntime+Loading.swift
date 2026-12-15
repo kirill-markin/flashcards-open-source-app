@@ -30,6 +30,7 @@ extension ReviewQueueRuntime {
         preservedNextReviewCard: Card?
     ) -> ReviewLoadPlan {
         self.cancelActiveReviewLoads()
+        self.state.resolvedReviewQuery = resolvedReviewQuery
 
         let requestId = UUID().uuidString.lowercased()
         let sourceVersion = self.state.reviewSourceVersion
@@ -85,6 +86,7 @@ extension ReviewQueueRuntime {
         publishedState: ReviewQueuePublishedState,
         reviewHeadState: ReviewHeadLoadState,
         preparedNextReviewCard: Card?,
+        ineligiblePins: Set<String> = [],
         requestId: String,
         sourceVersion: Int
     ) -> ReviewQueuePublishedState? {
@@ -94,9 +96,13 @@ extension ReviewQueueRuntime {
 
         self.state.hasMoreReviewQueueCards = reviewHeadState.hasMoreCards
         self.clearActiveReviewLoad(requestId: requestId)
+        // A removed pin can still resolve from the card cache while this head is loading.
+        let retainedNextCard = preparedNextReviewCard.flatMap { card in
+            publishedState.reviewQueue.contains { $0.cardId == card.cardId } ? card : nil
+        }
         let reviewQueue = reviewQueueKeepingPreparedNextCard(
             reviewQueue: reviewHeadState.seedReviewQueue,
-            preparedNextCard: preparedNextReviewCard
+            preparedNextCard: retainedNextCard
         )
 
         return ReviewQueuePublishedState(
@@ -105,7 +111,9 @@ extension ReviewQueueRuntime {
             presentedReviewCard: self.resolvePresentedReviewCard(
                 reviewQueue: reviewQueue,
                 pendingReviewCardIds: publishedState.pendingReviewCardIds,
-                preferredPresentedReviewCard: publishedState.presentedReviewCard
+                preferredPresentedReviewCard: publishedState.presentedReviewCard.flatMap {
+                    ineligiblePins.contains($0.cardId) ? nil : $0
+                }
             ),
             reviewCounts: publishedState.reviewCounts,
             isReviewHeadLoading: false,

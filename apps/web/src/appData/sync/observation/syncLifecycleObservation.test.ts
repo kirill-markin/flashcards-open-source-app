@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { webAppVersion } from "../../../clientIdentity";
 import { clearWebSyncCache } from "../../../localDb/cache";
 import { applyHotSyncPage } from "../../../localDb/cards/workspace";
+import { databaseVersion } from "../../../localDb/core/databaseSchema";
 import { loadCloudSettings, putCloudSettings, type PersistentStorageState } from "../../../localDb/sync/cloudSettings";
 import type {
   SyncBootstrapEntry,
@@ -70,8 +71,6 @@ vi.mock("../../../api", async (importOriginal) => {
     pushSyncOperations: apiMocks.pushSyncOperationsMock,
   };
 });
-
-const currentWebSyncDatabaseVersion = 19;
 
 function createRemoteSyncInput(): WorkspaceRemoteSyncInput {
   return {
@@ -431,6 +430,7 @@ describe("sync lifecycle observation", () => {
       1000,
       true,
       expect.any(AbortSignal),
+      "user-1",
     );
     expect(apiMocks.pullSyncChangesMock).toHaveBeenCalledWith(
       "workspace-1",
@@ -441,12 +441,15 @@ describe("sync lifecycle observation", () => {
       500,
       true,
       expect.any(AbortSignal),
+      "user-1",
     );
     expect(apiMocks.pullReviewHistorySyncMock).toHaveBeenCalledWith(
       "workspace-1",
+      "user-1",
       "installation-1",
       "web",
       webAppVersion,
+      0,
       0,
       500,
       expect.any(AbortSignal),
@@ -510,7 +513,7 @@ describe("sync lifecycle observation", () => {
         storagePersistGranted: null,
         indexedDbOpenObservedAt: expect.any(String),
         indexedDbOpenOldVersion: 0,
-        indexedDbOpenNewVersion: currentWebSyncDatabaseVersion,
+        indexedDbOpenNewVersion: databaseVersion,
         indexedDbDatabaseCreated: true,
         indexedDbDatabaseUpgraded: false,
       }),
@@ -535,7 +538,7 @@ describe("sync lifecycle observation", () => {
         bootstrapPageDurationMs: [40],
         indexedDbOpenObservedAt: expect.any(String),
         indexedDbOpenOldVersion: 0,
-        indexedDbOpenNewVersion: currentWebSyncDatabaseVersion,
+        indexedDbOpenNewVersion: databaseVersion,
         indexedDbDatabaseCreated: true,
         indexedDbDatabaseUpgraded: false,
       }),

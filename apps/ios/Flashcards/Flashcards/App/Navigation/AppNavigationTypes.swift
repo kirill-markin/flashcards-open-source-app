@@ -89,6 +89,8 @@ enum SettingsNavigationDestination: Hashable, Sendable {
     case notificationDiagnostics
     case localSyncDiagnostics
     case notifications
+    case later
+    case practice
     case workspaceScheduler
     case accountStatus
     case accountLegal

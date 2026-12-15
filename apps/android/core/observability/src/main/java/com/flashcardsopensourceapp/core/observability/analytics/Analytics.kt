@@ -13,6 +13,11 @@ interface Analytics {
     /** Never suspends, never throws, never touches the database on the calling thread. */
     fun track(event: AnalyticsEvent)
 
+    /** Capture before launching a timing edit. A missing generation excludes the whole submission. */
+    fun reviewTimingGeneration(): String? = null
+
+    fun trackReviewTiming(event: AnalyticsEvent, generation: String) = Unit
+
     /** Asks for a delivery attempt. Returns immediately; delivery happens on the IO dispatcher. */
     fun flush()
 

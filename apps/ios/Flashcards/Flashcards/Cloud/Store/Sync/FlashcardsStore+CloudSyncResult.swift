@@ -9,12 +9,47 @@ func syncAppliedRemoteChanges(result: CloudSyncResult) -> Bool {
     result.changedEntityTypes.isEmpty == false
 }
 
+private extension CloudSyncResult {
+    var syncFailureMessage: String? {
+        self.deferredGuestContentFailure.map { Flashcards.errorMessage(error: $0) } ?? self.reviewModeSyncIssue
+    }
+}
+
+// A retained card can be outside the SQL window. Check just this prepared set
+// before the ordinary reconciliation has a chance to keep it from the card cache.
+private func loadHeldPreparedCardIds(
+    databaseURL: URL, scope: ReviewModeScope, cardIds: Set<String>, now: Date
+) async throws -> Set<String> {
+    guard !cardIds.isEmpty else { return [] }
+    let reader = try LocalDatabase(readOnlyDatabaseURL: databaseURL)
+    let held = try reader.core.inReadTransaction {
+        guard try reader.reviewModeScope(workspaceId: scope.workspaceId) == scope else {
+            throw CancellationError()
+        }
+        return try reader.core.query(
+            sql: """
+            SELECT d.card_id FROM json_each(?) AS prepared
+            CROSS JOIN review_deferrals d CROSS JOIN cards
+            WHERE d.workspace_id = ? AND d.owner_id = ? AND d.card_id = prepared.value
+                AND d.deferred_until_millis > ? AND \(ReviewModeStore.matchingDeferralBasisSQL)
+            """,
+            values: [.text(try reader.core.encodeJsonString(value: cardIds))] + scope.bindings
+                + [.integer(epochMillis(date: now))] + scope.deferralBasisBindings
+        ) { statement in
+            DatabaseCore.columnText(statement: statement, index: 0)
+        }
+    }
+    try reader.close()
+    return Set(held)
+}
+
 @MainActor
 extension FlashcardsStore {
     /// Called right after the sync returns, before anything that can throw, so a caller that fails or never
     /// applies the result still leaves the next applied sync to rebuild.
     func markUnrebuiltSyncWritesIfNeeded(syncResult: CloudSyncResult) {
-        if syncAppliedRemoteChanges(result: syncResult) {
+        if syncResult.pendingHistory?.publication == nil,
+           !syncResult.changedEntityTypes.isSubset(of: [.reviewDeferral]) {
             self.hasUnrebuiltSyncWrites = true
         }
     }
@@ -61,25 +96,165 @@ extension FlashcardsStore {
         validateContext: () throws -> Void
     ) async throws {
         try validateContext()
+        if let history = syncResult.pendingHistory {
+            guard let generation = history.syncGeneration else { throw CancellationError() }
+            let publication: Task<Void, Error>
+            if let existing = history.publication {
+                publication = existing
+            } else {
+                publication = Task { @MainActor in
+                    try await self.publishSyncResult(
+                        syncResult: syncResult, now: now, trigger: trigger, syncGeneration: generation,
+                        validateContext: { try self.validateHistoryContext(history, generation: generation) }
+                    )
+                    self.scheduleReviewHistory(history, generation: generation, trigger: trigger)
+                }
+                history.publication = publication
+            }
+            try await publication.value
+            try validateContext()
+            try self.validateHistoryContext(history, generation: generation)
+            if trigger.allowsVisibleChangeBanner, let changes = history.libraryChanges {
+                history.libraryChanges = nil
+                self.enqueueBackgroundSyncVisibleChangeBannerIfNeeded(bootstrapRefreshOutcome: changes)
+            }
+        } else {
+            try await self.publishSyncResult(
+                syncResult: syncResult, now: now, trigger: trigger, syncGeneration: syncGeneration,
+                validateContext: validateContext
+            )
+        }
+        if trigger.surfacesGlobalErrorMessage, let message = syncResult.syncFailureMessage {
+            self.globalErrorMessage = message
+        }
+    }
+
+    private func publishSyncResult(
+        syncResult: CloudSyncResult,
+        now: Date,
+        trigger: CloudSyncTrigger,
+        syncGeneration: UUID?,
+        validateContext: () throws -> Void
+    ) async throws {
+        try validateContext()
         try await self.refreshAfterCommittedSyncWrites(
-            syncResult: syncResult,
-            now: now,
-            allowsVisibleChangeBanner: trigger.allowsVisibleChangeBanner,
-            validateContext: validateContext
+            syncResult: syncResult, now: now,
+            allowsVisibleChangeBanner: trigger.allowsVisibleChangeBanner, validateContext: validateContext
         )
         try validateContext()
         await self.handleProgressSyncCompletion(now: now, syncResult: syncResult, syncGeneration: syncGeneration)
         try validateContext()
-        if let error = syncResult.deferredGuestContentFailure {
-            self.syncStatus = .failed(message: Flashcards.errorMessage(error: error))
-            if trigger.surfacesGlobalErrorMessage {
-                self.globalErrorMessage = Flashcards.errorMessage(error: error)
-            }
+        if let message = syncResult.syncFailureMessage {
+            self.syncStatus = .failed(message: message)
             return
         }
         self.lastSuccessfulCloudSyncAt = nowIsoTimestamp()
         self.syncStatus = .idle
         self.globalErrorMessage = ""
+    }
+
+    private func validateHistoryContext(_ history: ReviewHistoryPull, generation: UUID) throws {
+        try self.cloudRuntime.checkSyncGeneration(generation)
+        try self.cloudRuntime.checkCurrentLinkedSyncSession(linkedSession: history.linkedSession)
+        try self.cloudRuntime.throwIfWorkspaceDeletionBlocksSync(linkedSession: history.linkedSession)
+        guard self.workspace?.workspaceId == history.scope.workspaceId,
+              self.cloudSettings?.installationId == history.scope.installationId else {
+            throw CancellationError()
+        }
+    }
+
+    private func scheduleReviewHistory(_ history: ReviewHistoryPull, generation: UUID, trigger: CloudSyncTrigger) {
+        self.cloudRuntime.scheduleReviewHistory { [weak self] in
+            guard let self else { return }
+            do {
+                try self.validateHistoryContext(history, generation: generation)
+                // A first link may still be clearing the previous credential recovery gate.
+                _ = try await self.cloudRuntime.waitForActiveCloudCompletionIfNeeded()
+                try self.validateHistoryContext(history, generation: generation)
+                if history.linkedSession.authorization.isGuest {
+                    try self.throwIfCustomGuestWorkspacePausedDuringSync(linkedSession: history.linkedSession)
+                    try await self.pullReviewHistory(history, session: history.linkedSession, generation: generation)
+                } else {
+                    // Retry a 401 once, without signing out for a rejected background request.
+                    try await self.withStoredAuthenticatedCredentials(
+                        validateContext: { try self.validateHistoryContext(history, generation: generation) }
+                    ) { credentials, configuration in
+                        guard let session = self.cloudRuntime.activeCloudSession(),
+                              session.authorization == .bearer(credentials.idToken),
+                              session.configurationMode == configuration.mode,
+                              session.apiBaseUrl == configuration.apiBaseUrl else {
+                            throw CancellationError()
+                        }
+                        try await self.pullReviewHistory(history, session: session, generation: generation)
+                    }
+                }
+            } catch {
+                guard !Task.isCancelled, !isRequestCancellationError(error: error),
+                      self.cloudRuntime.isCurrentSyncGeneration(generation),
+                      let session = self.cloudRuntime.activeCloudSession(),
+                      cloudLinkedSessionsMatchStableContext(session, history.linkedSession) else { return }
+                logCloudFlowPhase(
+                    phase: .initialPull, outcome: "failure", workspaceId: history.scope.workspaceId,
+                    installationId: history.scope.installationId, errorMessage: error.localizedDescription
+                )
+                self.captureCloudSyncFailureIfNeeded(
+                    error: error, linkedSession: session, fallbackCloudState: self.cloudSettings?.cloudState,
+                    trigger: trigger, action: "pull_review_history"
+                )
+                if self.syncStatus == .idle, !self.cloudRuntime.hasQueuedReviewHistory {
+                    self.syncStatus = self.transitionSyncStatusForCloudFailure(error: error)
+                }
+            }
+        }
+    }
+
+    private func pullReviewHistory(
+        _ history: ReviewHistoryPull,
+        session: CloudLinkedSession,
+        generation: UUID
+    ) async throws {
+        let credentialRevision = self.dependencies.credentialStore.revision
+        do {
+            try await history.pull(using: session) { changes in
+                try self.validateHistoryContext(history, generation: generation)
+                // History only inserts events. The hot publisher owns cards, Review and its refresh token.
+                let now = Date()
+                self.reconcileReviewReminderAttentionAfterReviewLogs(now: now)
+                self.reconcileStrictReminders(trigger: .reviewHistoryImported, now: now)
+                self.reconcileReviewNotifications(trigger: .filterChanged, now: now)
+                await self.handleProgressSyncCompletion(now: now, syncResult: changes, syncGeneration: generation)
+                try self.validateHistoryContext(history, generation: generation)
+            }
+        } catch {
+            try self.validateHistoryContext(history, generation: generation)
+            if session.authorization.isGuest {
+                if try self.enterCustomGuestWorkspacePauseIfNeeded(error: error, linkedSession: session, detectedAt: Date()) {
+                    return
+                }
+                throw error
+            }
+            let checkOwner = {
+                try self.validateHistoryContext(history, generation: generation)
+                guard self.cloudRuntime.activeCloudSession()?.authorization == session.authorization,
+                      self.dependencies.credentialStore.revision == credentialRevision,
+                      let settings = self.cloudSettings, settings.cloudState == .linked,
+                      settings.linkedUserId == session.userId,
+                      (settings.activeWorkspaceId ?? settings.linkedWorkspaceId) == session.workspaceId,
+                      let database = self.database else { throw CancellationError() }
+                try history.checkRecoveryOwner(database: database, session: session)
+            }
+            if self.isCloudAccountDeletedError(error) {
+                try checkOwner()
+                self.handleRemoteAccountDeletedCleanup()
+                return
+            }
+            if try await self.enterLinkedWorkspaceUnavailableRecoveryIfNeeded(
+                error: error, linkedSession: session, detectedAt: Date(), validateContext: checkOwner
+            ) {
+                return
+            }
+            throw error
+        }
     }
 
     private func refreshAfterCommittedSyncWrites(
@@ -99,8 +274,21 @@ extension FlashcardsStore {
         guard token != nil || self.hasUnrebuiltSyncWrites || syncAppliedRemoteChanges(result: syncResult) else {
             return
         }
-        // A failed sync can leave committed card changes with no pull counters to describe them.
-        if syncResult.reviewScheduleImpactingPullChangeCount > 0 || (token != nil && syncResult.appliedPullChangeCount == 0) {
+        let hasDeferrals = syncResult.changedEntityTypes.contains(.reviewDeferral)
+            || token?.hasPrefix(reviewDeferralRefreshTokenPrefix) == true
+        let onlyDeferrals = hasDeferrals && !self.hasUnrebuiltSyncWrites
+            && syncResult.changedEntityTypes.isSubset(of: [.reviewDeferral])
+            && token?.hasPrefix(reviewDeferralRefreshTokenPrefix) != false
+        // A resumed card page can make an already committed hold eligible even when
+        // replaying the identical deferral produced no change in this sync.
+        let removedHeldCards: Bool
+        if hasDeferrals || token != nil || syncResult.changedEntityTypes.contains(.card) {
+            removedHeldCards = try await self.removeHeldPreparedReviewCards(now: now, validateContext: validateContext)
+        } else {
+            removedHeldCards = false
+        }
+        let refreshDeferrals = hasDeferrals || removedHeldCards || (token != nil && syncResult.appliedPullChangeCount == 0)
+        if refreshDeferrals || syncResult.reviewScheduleImpactingPullChangeCount > 0 {
             self.reviewDueSourceVersion += 1
         }
         #if !targetEnvironment(macCatalyst)
@@ -109,12 +297,27 @@ extension FlashcardsStore {
             self.remoteCardRefreshAwaitingWidget = nil
         }
         #endif
-        let reviewRefreshOutcome = try await self.rebuildReviewDataAfterSyncAppliedRemoteChanges(
-            syncResult: syncResult,
-            now: now,
-            allowsVisibleChangeBanner: allowsVisibleChangeBanner,
-            validateContext: validateContext
-        )
+        if refreshDeferrals {
+            self.reviewScheduleVersion += 1
+        }
+        let reviewRefreshOutcome: ReviewRefreshOutcome
+        if onlyDeferrals {
+            // Mixed syncs reconcile reminders when publishing the bootstrap snapshot.
+            if self.reviewNotificationsSettings.isEnabled {
+                self.reconcileReviewNotifications(trigger: .filterChanged, now: now)
+                self.workspaceReviewDue?.remindersRequestedForVersion = self.reviewDueSourceVersion
+            }
+            reviewRefreshOutcome = try await self.refreshReviewState(
+                now: now, mode: .backgroundReconcileSilently, validateContext: validateContext
+            )
+        } else {
+            reviewRefreshOutcome = try await self.rebuildReviewDataAfterSyncAppliedRemoteChanges(
+                syncResult: syncResult,
+                now: now,
+                allowsVisibleChangeBanner: allowsVisibleChangeBanner,
+                validateContext: validateContext
+            )
+        }
         try validateContext()
         if reviewRefreshOutcome != .deferred, let database, let workspaceId, let token,
            self.database === database, self.workspace?.workspaceId == workspaceId {
@@ -124,7 +327,69 @@ extension FlashcardsStore {
             self.remoteCardRefreshAwaitingWidget = (database, workspaceId, token)
             #endif
         }
-        self.localReadVersion += 1
+        if !onlyDeferrals { self.localReadVersion += 1 }
+    }
+
+    private var preparedReviewCardIds: Set<String> {
+        var cardIds = Set(self.reviewQueue.map(\.cardId))
+        if let presentedReviewCard { cardIds.insert(presentedReviewCard.cardId) }
+        return cardIds
+    }
+
+    private func removeHeldPreparedReviewCards(now: Date, validateContext: () throws -> Void) async throws -> Bool {
+        guard let database, let workspaceId = self.workspace?.workspaceId,
+              try database.workspaceSettingsStore.loadCloudSettings().linkedUserId?.isEmpty == false else { return false }
+        let scope = try database.reviewModeScope(workspaceId: workspaceId)
+        try Task.checkCancellation()
+        let interrupted = self.reviewRuntime.activeReviewLoadRequestIds
+        self.reviewRuntime.invalidateReviewSource()
+        let invalidatedVersion = self.reviewRuntime.currentReviewSourceVersion()
+
+        func stillOwnsInterruptedLoads() -> Bool {
+            self.reviewRuntime.reviewSourceVersionMatches(sourceVersion: invalidatedVersion)
+                && !interrupted.isDisjoint(with: self.reviewRuntime.activeReviewLoadRequestIds)
+        }
+
+        func sameOwner() throws -> Bool {
+            guard self.database === database, self.workspace?.workspaceId == workspaceId else { return false }
+            return try database.reviewModeScope(workspaceId: workspaceId) == scope
+        }
+
+        while true {
+            let sourceVersion = self.reviewRuntime.currentReviewSourceVersion()
+            let cardIds = self.preparedReviewCardIds
+            let held: Set<String>
+            do {
+                held = try await loadHeldPreparedCardIds(
+                    databaseURL: database.databaseURL, scope: scope, cardIds: cardIds, now: now
+                )
+                try Task.checkCancellation()
+                try validateContext()
+            } catch {
+                if stillOwnsInterruptedLoads(), try sameOwner() {
+                    self.resumeReviewLoadsInvalidatedBySourceChange(now: now)
+                }
+                throw error
+            }
+            guard try sameOwner() else { throw CancellationError() }
+            guard self.reviewRuntime.reviewSourceVersionMatches(sourceVersion: sourceVersion),
+                  self.preparedReviewCardIds == cardIds else { continue }
+            guard !held.isEmpty else {
+                if stillOwnsInterruptedLoads() { self.resumeReviewLoadsInvalidatedBySourceChange(now: now) }
+                return false
+            }
+
+            // A head started during the read can restore its captured next card from the cache.
+            let restartHead = self.isReviewHeadLoading
+            if restartHead { self.reviewRuntime.cancelActiveReviewLoad() }
+            self.reviewRuntime.invalidateReviewReconciliation()
+            self.reviewQueue.removeAll { held.contains($0.cardId) }
+            if let shown = self.presentedReviewCard, held.contains(shown.cardId) {
+                self.presentedReviewCard = self.reviewRuntime.visibleReviewQueue(publishedState: self.currentReviewPublishedState()).first
+            }
+            if restartHead || stillOwnsInterruptedLoads() { self.resumeReviewLoadsInvalidatedBySourceChange(now: now) }
+            return true
+        }
     }
 
     /**
@@ -192,7 +457,9 @@ extension FlashcardsStore {
             try validateContext()
         }
         self.reconcileStrictReminders(trigger: .reviewHistoryImported, now: now)
-        if allowsVisibleChangeBanner {
+        if let history = syncResult.pendingHistory {
+            history.libraryChanges = bootstrapRefreshOutcome
+        } else if allowsVisibleChangeBanner {
             self.enqueueBackgroundSyncVisibleChangeBannerIfNeeded(
                 bootstrapRefreshOutcome: bootstrapRefreshOutcome
             )

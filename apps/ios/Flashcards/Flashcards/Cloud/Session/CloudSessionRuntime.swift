@@ -49,6 +49,8 @@ final class CloudSessionRuntime {
     @ObservationIgnored private(set) var state: CloudSessionRuntimeState
     @ObservationIgnored private var credentialOwnershipRevision = UUID()
     @ObservationIgnored private var activeCloudCredentialLookup: CloudCredentialLookupState?
+    @ObservationIgnored private var activeReviewHistoryTask: Task<Void, Never>?
+    @ObservationIgnored private var pendingReviewHistory: (@MainActor () async -> Void)?
     private(set) var syncGeneration = UUID()
     private var workspaceSyncTransition: UUID?
     @ObservationIgnored private(set) var workspaceIdPendingDeletion: String? = nil
@@ -138,11 +140,13 @@ final class CloudSessionRuntime {
     }
 
     func saveCredentials(credentials: StoredCloudCredentials) throws {
+        self.cancelReviewHistory()
         self.invalidateCloudCredentialRefresh()
         try self.credentialStore.saveCredentials(credentials: credentials)
     }
 
     func clearCredentials() throws {
+        self.cancelReviewHistory()
         self.invalidateCloudCredentialRefresh()
         try self.credentialStore.clearCredentials()
     }
@@ -566,8 +570,34 @@ final class CloudSessionRuntime {
             return
         }
 
+        self.cancelReviewHistory()
         self.state.activeCloudSession = nil
         FlashcardsObservability.setIdentity(nil)
+    }
+
+    var hasQueuedReviewHistory: Bool {
+        self.pendingReviewHistory != nil
+    }
+
+    // One drain per session. A newer hot sync can unblock ordinary rows and supplies the latest credentials.
+    func scheduleReviewHistory(_ operation: @escaping @MainActor () async -> Void) {
+        self.pendingReviewHistory = operation
+        guard self.activeReviewHistoryTask == nil else { return }
+        self.activeReviewHistoryTask = Task(priority: .utility) { @MainActor [weak self] in
+            while !Task.isCancelled, let next = self?.pendingReviewHistory {
+                self?.pendingReviewHistory = nil
+                await next()
+            }
+            if !Task.isCancelled {
+                self?.activeReviewHistoryTask = nil
+            }
+        }
+    }
+
+    private func cancelReviewHistory() {
+        self.activeReviewHistoryTask?.cancel()
+        self.activeReviewHistoryTask = nil
+        self.pendingReviewHistory = nil
     }
 
     func runLinkedSync(linkedSession: CloudLinkedSession) async throws -> CloudSyncResult {
@@ -769,6 +799,7 @@ final class CloudSessionRuntime {
             }
         }
 
+        accumulatedResult.pendingHistory?.syncGeneration = generation
         return accumulatedResult
     }
 
@@ -879,6 +910,7 @@ final class CloudSessionRuntime {
     }
 
     private func cancelAndClearActiveCloudSyncTask(stage: String) {
+        self.cancelReviewHistory()
         guard let activeCloudSyncTask = self.state.activeCloudSyncTask else {
             self.state.pendingCloudResync = false
             return
@@ -1025,6 +1057,7 @@ final class CloudSessionRuntime {
     }
 
     func disconnectSession() {
+        self.cancelReviewHistory()
         self.syncGeneration = UUID()
         self.workspaceSyncTransition = nil
         self.state.activeCloudSession = nil
@@ -1051,6 +1084,7 @@ final class CloudSessionRuntime {
     }
 
     func cancelActiveCloudSyncForWorkspaceDeletion() async throws {
+        self.cancelReviewHistory()
         guard let activeCloudSyncTask = self.state.activeCloudSyncTask else {
             return
         }

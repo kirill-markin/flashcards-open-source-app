@@ -26,6 +26,63 @@ struct SyncApplyResult: Hashable, Sendable {
     static let skipped = SyncApplyResult(didApply: false, reviewScheduleImpact: false)
 }
 
+extension ReviewModeStore {
+    // A losing tag removal advances only the hold. Card snapshots keep the
+    // revision of the tags they carry.
+    @discardableResult
+    fileprivate func applyDeferralMaintenance(card: Card) throws -> Bool {
+        guard let revision = card.metadata.maintenanceRevision else { return false }
+        guard card.workspaceId == self.scope.workspaceId else {
+            throw LocalStoreError.validation("Review maintenance workspace mismatch for card \(card.cardId)")
+        }
+        try self.core.requireReviewModeTransaction()
+        if card.lastModifiedByReplicaId == self.scope.resetProgressReplicaId {
+            // A replacement can inherit a newer revision. Check the original tap
+            // against a reset while its payload is still pending.
+            guard let operationId = try self.core.query(
+                sql: """
+                SELECT d.last_operation_id FROM review_deferrals AS d
+                LEFT JOIN outbox AS o ON o.operation_id = d.last_operation_id AND o.workspace_id = d.workspace_id
+                    AND o.entity_type = 'review_deferral' AND o.entity_id = d.card_id
+                WHERE d.workspace_id = ? AND d.owner_id = ? AND d.card_id = ? AND d.deleted_at_millis IS NULL
+                    AND COALESCE(json_extract(o.payload_json, '$.maintenanceRevision'), d.maintenance_revision) < ?
+                """,
+                values: self.scope.bindings + [.text(card.cardId), .integer(revision)],
+                map: { DatabaseCore.columnText(statement: $0, index: 0) }
+            ).first else { return false }
+            guard let resetAt = parseStrictIsoTimestampEpochMillis(value: card.updatedAt) else {
+                throw LocalStoreError.validation("Invalid reset time for card \(card.cardId): \(card.updatedAt)")
+            }
+            return try self.invalidateReviewDeferral(
+                cardId: card.cardId, matchingOperationId: operationId, deletedAtMillis: resetAt
+            )
+        }
+        guard card.fsrsLastReviewedAt == nil, card.lastModifiedByReplicaId == self.scope.removeTagReplicaId else {
+            return false
+        }
+        return try self.core.execute(
+            sql: """
+            UPDATE review_deferrals SET maintenance_revision = ?
+            WHERE workspace_id = ? AND owner_id = ? AND card_id = ? AND deleted_at_millis IS NULL
+                AND fsrs_last_reviewed_at_millis IS NULL AND maintenance_revision = ?
+            """,
+            values: [.integer(revision)] + self.scope.bindings + [.text(card.cardId), .integer(revision - 1)]
+        ) == 1
+    }
+
+    @discardableResult
+    func removeProvisionalDeferral(cardId: String, matchingOperationId: String) throws -> Bool {
+        try self.core.requireReviewModeTransaction()
+        return try self.core.execute(
+            sql: """
+            DELETE FROM review_deferrals
+            WHERE workspace_id = ? AND owner_id = ? AND card_id = ? AND last_operation_id = ?
+            """,
+            values: self.scope.bindings + [.text(cardId), .text(matchingOperationId)]
+        ) == 1
+    }
+}
+
 struct SyncApplier {
     let core: DatabaseCore
 
@@ -34,16 +91,38 @@ struct SyncApplier {
     /// `didApply` means local state changed: our own write coming back is stored as the server
     /// row (the server stamps its derived replica id and `updatedAt`) but does not count as applied,
     /// so a sync after a rating rebuilds nothing (docs/fsrs-scheduling-logic.md#non-blocking-review).
-    func applySyncBootstrapEntry(workspaceId: String, entry: SyncBootstrapEntry) throws -> SyncApplyResult {
+    func applySyncBootstrapEntry(
+        workspaceId: String, entry: SyncBootstrapEntry, reviewStore: ReviewModeStore?
+    ) throws -> SyncApplyResult {
         let cardStore = CardStore(core: self.core)
         let deckStore = DeckStore(core: self.core)
         let mediaAssetStore = MediaAssetStore(core: self.core)
         let workspaceSettingsStore = WorkspaceSettingsStore(core: self.core)
 
         switch entry.payload {
+        case .reviewDeferral(let payload):
+            guard let reviewStore, reviewStore.scope.workspaceId == workspaceId, payload.workspaceId == workspaceId,
+                  entry.action == .upsert, entry.entityId == payload.deferralId else {
+                throw LocalStoreError.validation("Invalid review_deferral scope or key \(entry.entityId) in workspace \(workspaceId)")
+            }
+            return try self.applyReviewDeferral(payload: payload, store: reviewStore)
         case .card(let card):
             let outboxStore = OutboxStore(core: self.core)
             let existingCard = try cardStore.loadOptionalCardIncludingDeleted(workspaceId: workspaceId, cardId: card.cardId)
+            let existingRevision = existingCard?.metadata.maintenanceRevision ?? 0
+            let incomingRevision = card.metadata.maintenanceRevision ?? 0
+            let ownEcho = existingCard.map { existing in
+                isOwnWriteEcho(
+                    existingOperationId: existing.lastOperationId,
+                    existingClientUpdatedAt: existing.clientUpdatedAt,
+                    incomingOperationId: card.lastOperationId,
+                    incomingClientUpdatedAt: card.clientUpdatedAt
+                )
+            } ?? false
+            // A corrected publication can arrive before an earlier echo of the same operation.
+            if ownEcho, incomingRevision < existingRevision {
+                return .skipped
+            }
             let pendingStatus = try outboxStore.pendingCardStatus(workspaceId: workspaceId, cardId: card.cardId)
             let status = pendingStatus ?? card.status
             try outboxStore.rebasePendingCardReviewEligibility(
@@ -51,17 +130,16 @@ struct SyncApplier {
                 cardId: card.cardId,
                 isReviewable: card.isReviewable
             )
-            if let existingCard,
-               !isOwnWriteEcho(
-                   existingOperationId: existingCard.lastOperationId,
-                   existingClientUpdatedAt: existingCard.clientUpdatedAt,
-                   incomingOperationId: card.lastOperationId,
-                   incomingClientUpdatedAt: card.clientUpdatedAt
-               ),
-               compareLwwCard(left: existingCard, right: card) > 0 {
-                return try self.updateReviewStatus(workspaceId: workspaceId, cardId: card.cardId, status: status)
+            if let existingCard, !ownEcho, compareLwwCard(left: existingCard, right: card) > 0 {
+                let statusResult = try self.updateReviewStatus(workspaceId: workspaceId, cardId: card.cardId, status: status)
+                guard incomingRevision > existingRevision,
+                      try reviewStore?.applyDeferralMaintenance(card: card) == true else { return statusResult }
+                return SyncApplyResult(didApply: true, reviewScheduleImpact: statusResult.reviewScheduleImpact)
             }
 
+            if incomingRevision >= existingRevision {
+                try reviewStore?.applyDeferralMaintenance(card: card)
+            }
             let reviewScheduleImpact = remoteCardReviewScheduleImpact(
                 existingCard: existingCard, remoteCard: card, effectiveStatus: status
             )
@@ -146,11 +224,50 @@ struct SyncApplier {
         }
     }
 
-    /// Applies one hot-state delta change. Review history is intentionally
-    /// excluded from this lane and handled through its own append-only flow.
-    func applySyncChange(workspaceId: String, change: SyncChange) throws -> SyncApplyResult {
+    private func applyReviewDeferral(
+        payload: RemoteReviewDeferralChangePayload, store: ReviewModeStore
+    ) throws -> SyncApplyResult {
+        if let mapped = try store.loadDeferredCardId(deferralId: payload.deferralId), mapped != payload.cardId {
+            throw LocalStoreError.validation("Review deferral \(payload.deferralId) changed card from \(mapped) to \(payload.cardId)")
+        }
+        let previous = try store.loadReviewDeferral(cardId: payload.cardId)
+        if let previous, try self.core.scalarInt(
+            sql: """
+            SELECT EXISTS (SELECT 1 FROM outbox WHERE operation_id = ? AND workspace_id = ?
+                AND entity_type = 'review_deferral' AND entity_id = ?)
+            """,
+            values: [.text(previous.lastOperationId), .text(store.scope.workspaceId), .text(payload.cardId)]
+        ) == 1 {
+            return .skipped
+        }
+        let incoming = CloudSyncMapper.makeReviewDeferral(payload: payload)
+        // Confirmation can make a pending new-card hold eligible after multiple
+        // tag edits without changing the deadline or the observed revision.
+        let confirming = previous?.lastModifiedByReplicaId == store.scope.installationId
+            && incoming.fsrsLastReviewedAtMillis == nil && incoming.deletedAtMillis == nil
+        let wasEligible = try confirming && store.hasMatchingDeferralBasis(cardId: payload.cardId)
+        guard try store.upsertReviewDeferral(incoming) else { return .skipped }
+        if incoming.deletedAtMillis == nil, incoming.fsrsLastReviewedAtMillis == nil,
+           let card = try CardStore(core: self.core).loadOptionalCardIncludingDeleted(
+               workspaceId: store.scope.workspaceId, cardId: incoming.cardId
+           ) {
+            try store.applyDeferralMaintenance(card: card)
+        }
+        let becameEligible = try confirming && !wasEligible && store.hasMatchingDeferralBasis(cardId: payload.cardId)
+        let previousDeadline = previous?.deletedAtMillis == nil ? previous?.deferredUntilMillis : nil
+        let changed = becameEligible || previousDeadline != incoming.deferredUntilMillis
+            || (previousDeadline != nil && (
+                previous?.fsrsLastReviewedAtMillis != incoming.fsrsLastReviewedAtMillis
+                || previous?.maintenanceRevision != incoming.maintenanceRevision
+            ))
+        return SyncApplyResult(didApply: changed, reviewScheduleImpact: false)
+    }
+
+    func applySyncChange(workspaceId: String, change: SyncChange, reviewStore: ReviewModeStore?) throws -> SyncApplyResult {
         let entryPayload: SyncBootstrapEntryPayload
         switch change.payload {
+        case .reviewDeferral(let payload):
+            entryPayload = .reviewDeferral(payload)
         case .card(let card):
             entryPayload = .card(card)
         case .deck(let deck):
@@ -168,7 +285,8 @@ struct SyncApplier {
                 entityId: change.entityId,
                 action: change.action,
                 payload: entryPayload
-            )
+            ),
+            reviewStore: reviewStore
         )
     }
 

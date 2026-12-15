@@ -330,7 +330,12 @@ struct RootTabView: View {
             return
         }
 
-        let previousTab = self.store.currentVisibleTab
+        self.prepareTabForPresentation(nextTab: nextTab, previousTab: self.store.currentVisibleTab)
+    }
+
+    @MainActor
+    private func prepareTabForPresentation(nextTab: AppTab, previousTab: AppTab) {
+        self.store.currentSettingsAnalyticsSurface = self.navigation.visibleSettingsAnalyticsSurface
         prepareVisibleTabForPresentationWithBreadcrumb(
             store: self.store,
             selectedTab: nextTab,
@@ -449,17 +454,7 @@ struct RootTabView: View {
                 self.navigation.selectedTab
             },
             set: { nextTab in
-                let previousTab = self.navigation.selectedTab
-                prepareVisibleTabForPresentationWithBreadcrumb(
-                    store: self.store,
-                    selectedTab: nextTab,
-                    librarySurface: self.navigation.visibleLibraryAnalyticsSurface,
-                    previousTab: previousTab,
-                    scenePhase: self.scenePhase,
-                    isStartupReady: nil,
-                    isRecoveryGateActive: self.store.cloudCredentialRecoveryState != nil,
-                    now: Date()
-                )
+                self.prepareTabForPresentation(nextTab: nextTab, previousTab: self.navigation.selectedTab)
                 self.navigation.selectTab(nextTab)
             }
         )
@@ -850,17 +845,7 @@ struct RootTabView: View {
         }
         .task {
             self.store.retryAIConsentSync()
-            let previousTab = store.currentVisibleTab
-            prepareVisibleTabForPresentationWithBreadcrumb(
-                store: self.store,
-                selectedTab: self.navigation.selectedTab,
-                librarySurface: self.navigation.visibleLibraryAnalyticsSurface,
-                previousTab: previousTab,
-                scenePhase: self.scenePhase,
-                isStartupReady: nil,
-                isRecoveryGateActive: self.store.cloudCredentialRecoveryState != nil,
-                now: Date()
-            )
+            self.prepareTabForPresentation(nextTab: self.navigation.selectedTab, previousTab: self.store.currentVisibleTab)
         }
         .task(id: self.subscriptionIdentity) {
             self.store.syncPaywallStateIfNeeded()
@@ -1280,6 +1265,10 @@ struct RootTabView: View {
             LocalSyncDiagnosticsView()
         case .notifications:
             NotificationsSettingsView()
+        case .later:
+            LaterSettingsView(hostTab: .settings)
+        case .practice:
+            PracticeSettingsView(hostTab: .settings)
         case .workspaceScheduler:
             SchedulerSettingsDetailView()
         case .accountStatus:

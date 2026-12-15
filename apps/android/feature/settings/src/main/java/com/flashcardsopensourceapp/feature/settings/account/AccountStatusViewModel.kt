@@ -80,6 +80,16 @@ class AccountStatusViewModel(
             issues = makeSettingsAttentionIssues(cloudState = cloudSettings.cloudState)
         )
 
+        val reviewWarning = syncStatus.reviewSyncWarning?.let { warning ->
+            buildList {
+                if (warning.unsupportedServer) add(strings.get(R.string.settings_review_sync_unavailable))
+                warning.rejectedPracticeAnswer?.let { add(strings.get(R.string.settings_practice_sync_rejected, it)) }
+                warning.rejectedDeferrals.forEach {
+                    add(strings.get(R.string.settings_later_sync_rejected, "${it.cardId} — ${it.reason}"))
+                }
+            }.joinToString("\n")
+        }
+
         AccountStatusUiState(
             workspaceName = strings.resolveWorkspaceName(workspaceName = metadata.workspaceName),
             cloudStatusTitle = displayCloudAccountStateTitle(
@@ -90,14 +100,14 @@ class AccountStatusViewModel(
             installationId = cloudSettings.installationId,
             syncStatusText = when (val status = syncStatus.status) {
                 is SyncStatus.Blocked -> strings.get(R.string.settings_account_status_sync_blocked_title)
-                is com.flashcardsopensourceapp.data.local.model.sync.SyncStatus.Failed -> status.message
-                com.flashcardsopensourceapp.data.local.model.sync.SyncStatus.Idle -> when (cloudSettings.cloudState) {
+                is SyncStatus.Failed -> listOfNotNull(status.message, reviewWarning).joinToString("\n")
+                SyncStatus.Idle -> reviewWarning ?: when (cloudSettings.cloudState) {
                     CloudAccountState.GUEST -> syncStatus.lastErrorMessage.ifBlank {
                         strings.get(R.string.settings_cloud_status_guest_ai_session)
                     }
                     else -> strings.resolveAppMetadataSyncStatusText(status = metadata.syncStatus)
                 }
-                com.flashcardsopensourceapp.data.local.model.sync.SyncStatus.Syncing -> strings.get(R.string.settings_sync_status_syncing)
+                SyncStatus.Syncing -> strings.get(R.string.settings_sync_status_syncing)
             },
             lastSuccessfulSync = formatTimestampLabel(
                 timestampMillis = syncStatus.lastSuccessfulSyncAtMillis,

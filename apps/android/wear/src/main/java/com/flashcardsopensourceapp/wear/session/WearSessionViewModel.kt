@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
+import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudAccountDeletedException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.cloud.StoredCloudCredentials
@@ -160,9 +161,11 @@ class WearSessionViewModel(
     /** One sync at a time: the cloud operation coordinator serializes it with every other cloud operation. */
     suspend fun syncNow(): WearSyncOutcome {
         val account: WearLinkedAccount
+        val needsInitialSync: Boolean
         try {
             account = loadStoredAccount() ?: return WearSyncOutcome.Skipped
-            if (isHydrated(workspaceId = account.workspaceId).not()) {
+            needsInitialSync = !isHydrated(workspaceId = account.workspaceId)
+            if (needsInitialSync) {
                 setStateUnlessSwitchBlocked(state = WearSessionState.Syncing)
             }
         } catch (error: CancellationException) {
@@ -174,9 +177,17 @@ class WearSessionViewModel(
         }
 
         try {
-            appGraph.syncRepository.syncNow()
+            if (needsInitialSync) {
+                appGraph.syncRepository.syncForPostAuth()
+            } else {
+                appGraph.syncRepository.syncNow()
+            }
         } catch (error: CancellationException) {
             throw error
+        } catch (error: BoundCloudAccountDeletedException) {
+            if (appGraph.cloudPreferencesStore.currentCloudSettings().cloudState != CloudAccountState.DISCONNECTED) {
+                return WearSyncOutcome.Failed(error)
+            }
         } catch (error: Exception) {
             logWearSessionFailure(event = "watch_sync_failed", error = error)
             if (isRefreshTokenRejected(error = error)) {
@@ -187,8 +198,11 @@ class WearSessionViewModel(
             return WearSyncOutcome.Failed(error = error)
         }
 
-        val accountAfterSync = try {
-            loadStoredAccount()
+        val accountAfterSync: WearLinkedAccount?
+        val resumeHistory: Boolean
+        try {
+            accountAfterSync = loadStoredAccount()
+            resumeHistory = needsInitialSync && accountAfterSync == account && isHydrated(account.workspaceId)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -203,6 +217,7 @@ class WearSessionViewModel(
         }
         lastSuccessfulSyncAtMillisMutable.value = System.currentTimeMillis()
         setStateUnlessSwitchBlocked(state = WearSessionState.Ready)
+        if (resumeHistory && stateMutable.value == WearSessionState.Ready) requestSync()
         return WearSyncOutcome.Succeeded
     }
 

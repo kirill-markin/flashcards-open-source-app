@@ -1,17 +1,25 @@
 import { randomUUID } from "node:crypto";
-import { CARD_COLUMNS, mapCard, monotonicCardTimestampSql, recordCardSyncChange } from "../cards/shared";
+import { advanceReviewDeferralRevisionSql } from "../cards/maintenanceSync";
+import {
+  ACTIVE_MAINTENANCE_SNAPSHOT_LWW_AT_SQL,
+  CARD_COLUMNS,
+  mapCard,
+  monotonicCardTimestampSql,
+  recordCardSyncChange,
+} from "../cards/shared";
 import type { CardRow } from "../cards/types";
 import type { DatabaseExecutor } from "../database";
 import { HttpError } from "../shared/errors";
 import { ensureSystemWorkspaceReplicaInExecutor } from "../sync/identity/replica";
 import type { HotChangeWriteLock } from "../sync/replication/changes";
-import { cardNeedsProgressResetSql } from "./queries";
+import { reviewDeferralInvalidationCtes } from "../sync/reviewDeferrals";
+import { cardHasSchedulingProgressSql } from "./queries";
 
 const { authoredAt, publishedAt } = monotonicCardTimestampSql("$1::timestamptz");
 const cardMaintenanceWriteMetadataSql = [
   `client_updated_at = ${publishedAt}, maintenance_snapshot_lww_at = NULLIF(${authoredAt}, ${publishedAt}),`,
   `maintenance_snapshot_published_at = CASE WHEN ${authoredAt} < ${publishedAt} THEN ${publishedAt} END,`,
-  "last_modified_by_replica_id = $2, last_operation_id = $3, updated_at = now()",
+  "last_modified_by_replica_id = $2, updated_at = now()",
 ].join(" ");
 
 export async function ensureCardMaintenanceReplicaInExecutor(
@@ -48,56 +56,40 @@ export async function resetCardsProgressInExecutor(
     throw new Error("Could not read the database clock for progress reset");
   }
 
-  if (newCardIds === null || newCardIds.length > 0) {
-    // New cards can have an offline review in flight even though the reset has no visible change to publish.
-    await executor.query(
-      [
-        "UPDATE content.cards SET maintenance_reset_at = $2",
-        "WHERE workspace_id = $1 AND deleted_at IS NULL AND NOT",
-        cardNeedsProgressResetSql,
-        "AND ($3::uuid[] IS NULL OR card_id = ANY($3::uuid[]))",
-      ].join(" "),
-      [workspaceId, resetAt, newCardIds],
-    );
-  }
-
-  for (const card of resettableCards) {
-    await resetCardProgressInExecutor(executor, workspaceId, hotChangeWriteLock, replicaId, card.card_id, resetAt);
-  }
-}
-
-async function resetCardProgressInExecutor(
-  executor: DatabaseExecutor,
-  workspaceId: string,
-  hotChangeWriteLock: HotChangeWriteLock,
-  replicaId: string,
-  cardId: string,
-  resetAt: Date,
-): Promise<void> {
-  const clientUpdatedAt = new Date().toISOString();
-  const operationId = randomUUID();
-
-  const result = await executor.query<CardRow>(
-    [
-      "UPDATE content.cards",
-      "SET due_at = NULL, reps = 0, lapses = 0, fsrs_card_state = 'new', fsrs_step_index = NULL,",
-      "fsrs_stability = NULL, fsrs_difficulty = NULL, fsrs_last_reviewed_at = NULL, fsrs_scheduled_days = NULL,",
-      "maintenance_revision = maintenance_revision + 1, maintenance_reset_at = $6,",
-      cardMaintenanceWriteMetadataSql,
-      "WHERE workspace_id = $4 AND card_id = $5 AND deleted_at IS NULL",
-      "RETURNING",
-      CARD_COLUMNS,
-    ].join(" "),
-    [clientUpdatedAt, replicaId, operationId, workspaceId, cardId, resetAt],
+  // An in-scope new card can have a first review or Later still offline.
+  // Publish its new basis without taking authorship of the card snapshot.
+  const reset = await executor.query<{ reset_count: number }>(
+    `WITH reset_cards AS (
+       UPDATE content.cards
+       SET due_at = NULL, reps = 0, lapses = 0, fsrs_card_state = 'new', fsrs_step_index = NULL,
+           fsrs_stability = NULL, fsrs_difficulty = NULL, fsrs_last_reviewed_at = NULL, fsrs_scheduled_days = NULL,
+           ${advanceReviewDeferralRevisionSql} maintenance_reset_at = $1,
+           last_operation_id = gen_random_uuid()::text, ${cardMaintenanceWriteMetadataSql}
+       WHERE workspace_id = $4 AND deleted_at IS NULL AND card_id = ANY($3::uuid[])
+         AND ${cardHasSchedulingProgressSql}
+       RETURNING workspace_id, card_id, client_updated_at, last_modified_by_replica_id AS replica_id,
+                 last_operation_id AS operation_id
+     ), new_cards AS (
+       UPDATE content.cards
+       SET ${advanceReviewDeferralRevisionSql} maintenance_reset_at = $1,
+           maintenance_snapshot_lww_at = COALESCE(${ACTIVE_MAINTENANCE_SNAPSHOT_LWW_AT_SQL}, client_updated_at),
+           maintenance_snapshot_published_at = ${publishedAt}, client_updated_at = ${publishedAt}, updated_at = now()
+       WHERE workspace_id = $4 AND deleted_at IS NULL AND NOT ${cardHasSchedulingProgressSql}
+         AND ($5::uuid[] IS NULL OR card_id = ANY($5::uuid[]) OR card_id = ANY($3::uuid[]))
+       RETURNING workspace_id, card_id, client_updated_at, $2::uuid AS replica_id, gen_random_uuid()::text AS operation_id
+     ), invalidated_cards AS (
+       SELECT * FROM reset_cards UNION ALL SELECT * FROM new_cards
+     ), ${reviewDeferralInvalidationCtes}, card_changes AS (
+       INSERT INTO sync.hot_changes (workspace_id, entity_type, entity_id, action, replica_id, operation_id, client_updated_at)
+       SELECT workspace_id, 'card', card_id::text, 'upsert', replica_id, operation_id, client_updated_at
+       FROM invalidated_cards ORDER BY card_id
+     )
+     SELECT count(*)::int AS reset_count FROM invalidated_cards WHERE card_id = ANY($3::uuid[])`,
+    [resetAt, replicaId, resettableCards.map((card) => card.card_id), workspaceId, newCardIds],
   );
-
-  const updatedCardRow = result.rows[0];
-  if (updatedCardRow === undefined) {
+  if (reset.rows[0]?.reset_count !== resettableCards.length) {
     throw new HttpError(404, "Card not found");
   }
-
-  const updatedCard = mapCard(updatedCardRow);
-  await recordCardSyncChange(executor, workspaceId, hotChangeWriteLock, updatedCard);
 }
 
 export async function removeCardTagsInExecutor(
@@ -116,6 +108,7 @@ export async function removeCardTagsInExecutor(
       "WHERE (tag = ANY($5::text[])) IS NOT TRUE ORDER BY position),",
       "maintenance_revision = maintenance_revision + 1,",
       "maintenance_tag_removals = maintenance_tag_removals || jsonb_build_object($7::text, maintenance_revision + 1),",
+      "last_operation_id = $3,",
       cardMaintenanceWriteMetadataSql,
       "WHERE workspace_id = $4 AND card_id = $6 AND deleted_at IS NULL",
       "RETURNING",

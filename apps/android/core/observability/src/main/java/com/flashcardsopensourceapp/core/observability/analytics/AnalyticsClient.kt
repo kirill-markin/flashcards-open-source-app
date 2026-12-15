@@ -19,7 +19,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.time.ZoneId
 import kotlin.random.Random
@@ -50,7 +49,8 @@ private sealed interface AnalyticsCommand {
          * currently requested, which is what makes the boundary independent of the order the
          * channel happens to deliver in.
          */
-        val identityGeneration: Int
+        val identityGeneration: Int,
+        val timingGeneration: String?
     ) : AnalyticsCommand
 
     data object Flush : AnalyticsCommand
@@ -66,7 +66,7 @@ private sealed interface AnalyticsCommand {
 
     data object Reset : AnalyticsCommand
 
-    data object SetEnabled : AnalyticsCommand
+    data class SetEnabled(val clearPersisted: Boolean) : AnalyticsCommand
 }
 
 /**
@@ -131,21 +131,9 @@ class AnalyticsClient internal constructor(
 
     private val commands = Channel<AnalyticsCommand>(capacity = 512)
 
+    // AppGraph binds the device answer and any interrupted opt-out before collection can start.
     @Volatile
-    private var enabled: Boolean = true
-
-    /**
-     * Set synchronously by [setEnabled] when collection is turned off, cleared by the worker only
-     * once the captured rows are actually gone.
-     *
-     * The [AnalyticsCommand.SetEnabled] hand-off is droppable — `trySend` on a full channel silently
-     * loses it — and losing this one leaves rows captured before the kill switch sitting on disk,
-     * free to ship on the next flush. Same defence as [reset]: the flag is the boundary, the
-     * command only makes the cleanup prompt, and the worker applies it before every command until
-     * the delete succeeds. A dropped hand-off means the channel was full, which means there are
-     * queued commands still to process, so the delete runs on the very next one.
-     */
-    private val pendingDisableQueueClear = AtomicBoolean(false)
+    private var enabled: Boolean = false
 
     private val pendingDropCounts: MutableMap<AnalyticsDroppedReason, Int> = mutableMapOf()
     private val handoffOverflowCount = AtomicInteger(0)
@@ -180,6 +168,17 @@ class AnalyticsClient internal constructor(
     }
 
     override fun track(event: AnalyticsEvent) {
+        enqueue(event, timingGeneration = null)
+    }
+
+    override fun reviewTimingGeneration(): String? =
+        identity.reviewTimingGeneration?.takeIf { enabled && appScope.isActive }
+
+    override fun trackReviewTiming(event: AnalyticsEvent, generation: String) {
+        enqueue(event, timingGeneration = generation)
+    }
+
+    private fun enqueue(event: AnalyticsEvent, timingGeneration: String?) {
         if (!enabled) {
             return
         }
@@ -188,13 +187,17 @@ class AnalyticsClient internal constructor(
         // The worker can be blocked on network I/O while connectivity or the UI language changes.
         val networkState: AnalyticsNetworkState = networkStateProvider.currentNetworkState()
         val uiLocale: String? = uiLocaleProvider()
+        // Pin the command before checking the submission, so a concurrent reset cannot re-stamp it.
+        val identityGeneration = requestedIdentityGeneration.get()
+        if (timingGeneration != null && timingGeneration != reviewTimingGeneration()) return
         val enqueued: Boolean = commands.trySend(
             AnalyticsCommand.Enqueue(
                 event = event,
                 occurredAtMillis = occurredAtMillis,
                 networkState = networkState,
                 uiLocale = uiLocale,
-                identityGeneration = requestedIdentityGeneration.get()
+                identityGeneration = identityGeneration,
+                timingGeneration = timingGeneration
             )
         ).isSuccess
         if (!enqueued) {
@@ -260,11 +263,17 @@ class AnalyticsClient internal constructor(
     }
 
     override fun setEnabled(enabled: Boolean) {
+        applyProductAnalyticsConsent(enabled, revocation = null)
+    }
+
+    val lastProductAnalyticsRevocation: ProductAnalyticsRevocation? get() = identity.lastRevocation
+
+    /** A failed opt-out write must be retried before the device can persist a later grant. */
+    fun applyProductAnalyticsConsent(enabled: Boolean, revocation: ProductAnalyticsRevocation?): Boolean {
         this.enabled = enabled
-        if (!enabled) {
-            pendingDisableQueueClear.set(true)
-        }
-        commands.trySend(AnalyticsCommand.SetEnabled)
+        val clearPersisted = identity.setCollectionEnabled(enabled, revocation)
+        commands.trySend(AnalyticsCommand.SetEnabled(clearPersisted))
+        return clearPersisted
     }
 
     /**
@@ -294,15 +303,17 @@ class AnalyticsClient internal constructor(
                             occurredAtMillis = command.occurredAtMillis,
                             networkState = command.networkState,
                             uiLocale = command.uiLocale,
-                            identityGeneration = command.identityGeneration
+                            identityGeneration = command.identityGeneration,
+                            timingGeneration = command.timingGeneration
                         )
 
                         AnalyticsCommand.Flush -> handleFlush()
                         is AnalyticsCommand.Drain -> handleDrain(completion = command.completion)
                         AnalyticsCommand.ConnectivityRestored -> handleConnectivityRestored()
-                        // Already applied above; the command only exists to wake the worker.
                         AnalyticsCommand.Reset -> Unit
-                        AnalyticsCommand.SetEnabled -> Unit
+                        is AnalyticsCommand.SetEnabled -> if (!command.clearPersisted) {
+                            reportOnce(name = AndroidAnalyticsObservationName.QUEUE_STORE_WRITE_FAILED)
+                        }
                     }
                 } catch (error: CancellationException) {
                     throw error
@@ -333,12 +344,16 @@ class AnalyticsClient internal constructor(
         }
     }
 
+    private fun isCurrentReviewTimingGeneration(generation: String): Boolean =
+        generation == reviewTimingGeneration() && identity.matchesReviewTimingGeneration(generation)
+
     private suspend fun handleEnqueue(
         event: AnalyticsEvent,
         occurredAtMillis: Long,
         networkState: AnalyticsNetworkState,
         uiLocale: String?,
-        identityGeneration: Int
+        identityGeneration: Int,
+        timingGeneration: String?
     ) {
         if (!enabled) {
             return
@@ -366,6 +381,8 @@ class AnalyticsClient internal constructor(
             return
         }
 
+        if (timingGeneration != null && !isCurrentReviewTimingGeneration(timingGeneration)) return
+
         val dao: AnalyticsQueueDao = database.analyticsQueueDao()
         val serializedEvent: AnalyticsSerializedEvent = serializeAnalyticsEvent(
             event = event,
@@ -383,6 +400,7 @@ class AnalyticsClient internal constructor(
         }
 
         enforceQueueCaps(dao = dao, incomingByteSize = serializedEvent.byteSize)
+        if (timingGeneration != null && !isCurrentReviewTimingGeneration(timingGeneration)) return
         dao.insert(
             entity = AnalyticsQueuedEventEntity(
                 eventId = serializedEvent.eventId,
@@ -490,25 +508,21 @@ class AnalyticsClient internal constructor(
         }
     }
 
-    /**
-     * Nothing captured before the kill switch may leave the device afterwards.
-     *
-     * The flag is cleared only after the delete has succeeded, so a failure leaves the clear
-     * pending and retries on the next command, exactly like [applyRequestedIdentityBoundary].
-     */
+    // SetEnabled can be dropped on a full channel. Retry before every command, including after restart.
     private suspend fun applyPendingDisableQueueClear() {
-        if (!pendingDisableQueueClear.get()) {
-            return
-        }
-
+        val request = identity.pendingDisableQueueClear ?: return
         database.analyticsQueueDao().deleteAll()
         pendingDropCounts.clear()
         handoffOverflowCount.set(0)
-        pendingDisableQueueClear.set(false)
+        identity.finishDisableQueueClear(request)
     }
 
+    private fun canDeliver(): Boolean =
+        enabled && identity.pendingDisableQueueClear == null &&
+            appliedIdentityGeneration == requestedIdentityGeneration.get()
+
     private suspend fun handleFlush() {
-        if (!enabled) {
+        if (!canDeliver()) {
             return
         }
 
@@ -542,17 +556,14 @@ class AnalyticsClient internal constructor(
         // credential belongs to the person who has left. Reorder the coordinator and this check
         // starts passing for a pair that no longer matches.
         val anonymousIdBeforeCredential: String = identity.currentAnonymousId()
-        // Never send an unauthenticated batch: without a credential the events stay queued.
+        if (!canDeliver()) return
         val credential: AnalyticsCredential = credentialProvider.currentCredential() ?: return
+        if (!canDeliver()) return
         val deviceContext: AnalyticsDeviceContext = deviceContextProvider()
 
         var deliveredBatchCount = 0
         while (deliveredBatchCount < analyticsMaxBatchesPerFlush) {
-            // Re-read per batch, like the identity below: the kill switch sets this flag from the
-            // caller's thread, so a person tapping the setting off mid-flush must stop a delivery
-            // that has already started instead of watching the remaining batches leave. The queue
-            // delete still runs when the command loop applies the pending clear.
-            if (!enabled) {
+            if (!canDeliver()) {
                 return
             }
             // Selection is filtered on the stored `anonymous_id` rather than on whatever row happens
@@ -587,6 +598,7 @@ class AnalyticsClient internal constructor(
             val delivered: Boolean = deliverBatch(
                 dao = dao,
                 credential = credential,
+                credentialAnonymousId = anonymousIdBeforeCredential,
                 deviceContext = deviceContext,
                 batch = batch
             )
@@ -604,6 +616,7 @@ class AnalyticsClient internal constructor(
     private suspend fun deliverBatch(
         dao: AnalyticsQueueDao,
         credential: AnalyticsCredential,
+        credentialAnonymousId: String,
         deviceContext: AnalyticsDeviceContext,
         batch: List<AnalyticsQueuedEventEntity>
     ): Boolean {
@@ -611,26 +624,20 @@ class AnalyticsClient internal constructor(
         pendingChunks.addLast(batch)
 
         while (pendingChunks.isNotEmpty()) {
-            // Re-read here too, not only per batch: a whole-batch refusal splits one batch into many
-            // sends, so the kill switch flipping mid-split must stop the remaining halves instead of
-            // shipping them one by one. The unsent chunks stay queued for the pending disable clear.
-            if (!enabled) {
-                return false
-            }
             val chunk: List<AnalyticsQueuedEventEntity> = pendingChunks.removeFirst()
+            val body = renderAnalyticsBatchBody(
+                clientSentAtMillis = currentTimeMillisProvider(),
+                anonymousId = chunk.first().anonymousId,
+                sessionId = chunk.first().sessionId,
+                deviceContext = deviceContext,
+                isAutomation = isAutomation,
+                eventJsonPayloads = chunk.map { queuedEvent -> queuedEvent.eventJson }
+            )
+            if (identity.currentAnonymousId() != credentialAnonymousId || !canDeliver()) return false
             val outcome: AnalyticsBatchOutcome = transport.sendBatch(
                 credential = credential,
                 clientVersion = appVersion,
-                body = renderAnalyticsBatchBody(
-                    // Stamped now, not when the events were created: the server derives
-                    // `occurred_at` from the interval between the two.
-                    clientSentAtMillis = currentTimeMillisProvider(),
-                    anonymousId = chunk.first().anonymousId,
-                    sessionId = chunk.first().sessionId,
-                    deviceContext = deviceContext,
-                    isAutomation = isAutomation,
-                    eventJsonPayloads = chunk.map { queuedEvent -> queuedEvent.eventJson }
-                )
+                body = body
             )
 
             when (outcome) {

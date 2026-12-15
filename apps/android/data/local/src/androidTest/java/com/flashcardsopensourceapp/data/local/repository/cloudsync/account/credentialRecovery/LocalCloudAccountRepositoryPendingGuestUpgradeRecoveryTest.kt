@@ -151,14 +151,13 @@ class LocalCloudAccountRepositoryPendingGuestUpgradeRecoveryTest {
             )
         )
 
-        val restartedRuntime = environment.createRestartedCloudAccountRuntime(remoteGateway = baseGateway)
-
         assertPendingGuestUpgradeBlocksLocalOutboxWrites(
-            syncLocalStore = restartedRuntime.syncLocalStore,
+            syncLocalStore = environment.createRestartedCloudAccountRuntime(remoteGateway = baseGateway).syncLocalStore,
             workspaceId = selectedWorkspace.workspaceId
         )
 
-        restartedRuntime.repository.resumePendingAccountDeletionIfNeeded()
+        val restartedRuntime = environment.createRestartedCloudGuestSessionRuntime(remoteGateway = baseGateway)
+        restartedRuntime.cloudGuestSessionCoordinator.reconcilePersistedCloudStateForStartup()
 
         assertEquals(selectedWorkspace.workspaceId, environment.database.workspaceDao().loadAnyWorkspace()?.workspaceId)
         assertEquals(1, baseGateway.prepareGuestUpgradeCalls)
@@ -278,9 +277,9 @@ class LocalCloudAccountRepositoryPendingGuestUpgradeRecoveryTest {
                 )
             }
         }
-        val unavailableWorkspaceRuntime = environment.createRestartedCloudAccountRuntime(unavailableWorkspaceGateway)
+        val unavailableWorkspaceRuntime = environment.createRestartedCloudGuestSessionRuntime(unavailableWorkspaceGateway)
         try {
-            unavailableWorkspaceRuntime.repository.resumePendingAccountDeletionIfNeeded()
+            unavailableWorkspaceRuntime.cloudGuestSessionCoordinator.reconcilePersistedCloudStateForStartup()
             throw AssertionError("Expected the replayed workspace to be unavailable.")
         } catch (error: CloudRemoteException) {
             assertEquals(404, error.statusCode)
@@ -354,9 +353,9 @@ class LocalCloudAccountRepositoryPendingGuestUpgradeRecoveryTest {
                 )
             }
         }
-        val restartedRuntime = environment.createRestartedCloudAccountRuntime(remoteGateway = replayGateway)
+        val restartedRuntime = environment.createRestartedCloudGuestSessionRuntime(remoteGateway = replayGateway)
 
-        restartedRuntime.repository.resumePendingAccountDeletionIfNeeded()
+        restartedRuntime.cloudGuestSessionCoordinator.reconcilePersistedCloudStateForStartup()
 
         assertEquals(2, baseGateway.completeGuestUpgradeCalls)
         assertEquals(1, baseGateway.prepareGuestUpgradeCalls)
@@ -452,7 +451,8 @@ class LocalCloudAccountRepositoryPendingGuestUpgradeRecoveryTest {
         assertEquals(listOf(removedTransfer), transfers)
         val guestCard = requireNotNull(environment.database.cardDao().loadCard(cardId))
 
-        repository.resumePendingAccountDeletionIfNeeded()
+        val guestCoordinator = environment.createCloudGuestSessionCoordinator(remoteGateway)
+        guestCoordinator.reconcilePersistedCloudStateForStartup()
 
         assertNull(environment.cloudPreferencesStore.loadPendingGuestUpgrade())
         assertEquals(listOf(removedTransfer, removedTransfer), transfers)
@@ -460,7 +460,7 @@ class LocalCloudAccountRepositoryPendingGuestUpgradeRecoveryTest {
         assertEquals(guestSession, environment.guestAiSessionStore.loadAnySession(configuration))
         assertEquals(guestCard, environment.database.cardDao().loadCard(cardId))
 
-        repository.resumePendingAccountDeletionIfNeeded()
+        guestCoordinator.reconcilePersistedCloudStateForStartup()
         assertEquals(listOf(removedTransfer, removedTransfer), transfers)
         assertEquals(0, baseGateway.deleteAccountCalls)
 

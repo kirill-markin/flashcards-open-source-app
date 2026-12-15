@@ -666,6 +666,10 @@ extension FlashcardsStore {
                     authorization: .bearer(credentials.idToken)
                 ))
             )
+            // The completed checkpoint keeps the destination but no longer carries the guest identity.
+            try requireLocalDatabase(database: self.database).bindRejectedGuestPracticeAnswers(
+                guest: inFlightState.guestIdentity, linkedUserId: completionState.common.userId
+            )
             try self.savePendingGuestUpgradeState(state: .completed(completionState))
             return completionState
         }
@@ -829,10 +833,6 @@ extension FlashcardsStore {
                 migrationKind: migrationKind,
                 remoteWorkspaceIsEmpty: nil
             )
-            // Backend completion already merged drained guest cloud state.
-            // Do not migrate any local guest outbox; switch locally and hydrate
-            // the linked workspace from remote instead.
-            //
             // Nothing suspends between the head of the link transition task and this migration, so
             // the head check in `CloudSessionRuntime.runCloudLinkTransition` is the only cancellation
             // read it gets. Anything awaited above it needs its own read, or an erase lands here and
@@ -864,13 +864,13 @@ extension FlashcardsStore {
                 trigger: trigger
             )
             self.userDefaults.removeObject(forKey: pendingCloudServerBootstrapUserDefaultsKey)
+            guard syncResult.deferredGuestContentFailure == nil else { return }
             logCloudFlowPhase(
                 phase: .linkedSync,
                 outcome: "success",
                 workspaceId: linkedSession.workspaceId,
                 installationId: self.cloudSettings?.installationId
             )
-            try self.reload()
         } catch {
             if isRequestCancellationError(error: error) {
                 self.syncStatus = .idle

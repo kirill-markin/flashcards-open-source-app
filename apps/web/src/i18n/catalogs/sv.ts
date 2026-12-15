@@ -329,6 +329,11 @@ const svCatalog: TranslationCatalog = {
       vsUsual: "mot ditt snitt",
       studyTime: "Studietid · ≈ {{count}} min",
     },
+    practice: {
+      answers: "Svar i Övning",
+      distinctCards: "Olika kort i Övning",
+      byCard: "Svar per kort",
+    },
     records: {
       title: "Rekord",
       bestDay: "Bästa dag",
@@ -360,7 +365,7 @@ const svCatalog: TranslationCatalog = {
       title: "Topplista för betyg",
       loading: "Läser in topplistan för betyg...",
       infoToggleLabel: "Om topplistan för betyg",
-      info: "Repetitioner som betygsätts med Svårt, Bra eller Lätt räknas till din placering. Repetitioner med Igen räknas inte.",
+      info: "I läget Repetition räknas Svårt, Bra och Lätt med i din placering. Betyget Igen och läget Övning räknas inte.",
       periodsLabel: "Period för topplistan",
       periods: {
         last24Hours: "24 h",
@@ -448,7 +453,7 @@ const svCatalog: TranslationCatalog = {
       title: "Topplista för svit",
       loading: "Läser in topplistan för svit...",
       infoToggleLabel: "Om topplistan för svit",
-      info: "Antalet dagar i din aktuella svit avgör din placering. En svitdag är en lokal dag med minst en repetition betygsatt med Igen, Svårt, Bra eller Lätt. När den publika ögonblicksbilden inte finns ännu visas din lokala svit.",
+      info: "Alla betyg i Repetition eller Övning räknas en gång per dag enligt lokal tid. Topplistan baseras på din aktuella svit och uppdateras dagligen. Tills den är tillgänglig visas sviten på den här enheten.",
       updatedAt: "Uppdaterad för {{duration}} sedan",
       guestBody: "Logga in för att jämföra din aktuella svit med andra som pluggar.",
       participationDisabledBody: "Svitplaceringarna är dolda när deltagandet i topplistan är avstängt. Slå på det igen för att se andra användare och din egen plats.",
@@ -1066,6 +1071,15 @@ const svCatalog: TranslationCatalog = {
     title: "Introduktion till första repetitionen slutförd",
     description: "Stäng av för att se guiden igen när du repeterar ett kort.",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "Välj hur länge ett kort ska skjutas upp i varje läge.",
+    laterToggleTitle: "Visa knappen Senare",
+    practiceSubtitle: "Ange hur snart kortet ska komma tillbaka efter varje betyg eller ett tryck på Senare.",
+    hours: "{{label}} (timmar)",
+    minutes: "{{label}} (minuter)",
+    invalidDuration: "Ange ett positivt värde som motsvarar ett helt antal sekunder.",
+    durationTooLong: "Intervallet är för långt. Ange ett mindre värde.",
+  },
   reviewAnimationsSettings: {
     title: "Repetitionsanimationer",
     subtitle: "Styr reaktionsanimationerna som visas efter att du betygsatt kort.",
@@ -1179,6 +1193,8 @@ const svCatalog: TranslationCatalog = {
       createCard: "Skapa kort manuellt",
       createWithAi: "Skapa kort med AI",
       edit: "Redigera",
+      later: "Senare",
+      laterAriaLabel: "Visa det här kortet senare",
       retry: "Försök igen",
       revealAnswer: "Visa svar",
       reviewAllCards: "Repetera alla kort · {{count}} att repetera",
@@ -1239,8 +1255,16 @@ const svCatalog: TranslationCatalog = {
       unavailable: "Media är inte tillgänglig",
       videoLabel: "Videobilaga",
     },
+    mode: {
+      label: "Studieläge",
+      review: "Repetition",
+      practice: "Övning",
+      reviewDescription: "Ditt betyg avgör när det är dags att repetera varje kort.",
+      practiceDescription: "Öva på de valda korten utan att ändra repetitionsschemat. Korten kan komma tillbaka tidigare än planerat.",
+    },
     moreActions: {
-      ariaLabel: "Fler repetitionsåtgärder",
+      ariaLabel: "Studiealternativ",
+      close: "Stäng studiealternativen",
     },
     queue: {
       close: "Stäng kön",

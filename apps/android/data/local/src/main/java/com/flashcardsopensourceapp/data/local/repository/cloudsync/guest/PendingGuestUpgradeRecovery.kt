@@ -11,10 +11,13 @@ import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
 import com.flashcardsopensourceapp.data.local.cloud.sync.SyncLocalStore
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceEntity
+import com.flashcardsopensourceapp.data.local.model.ai.StoredGuestAiSession
 import com.flashcardsopensourceapp.data.local.model.sync.CloudAccountSnapshot
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.AuthenticatedCloudSession
 import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudSignInReauthenticationRequiredException
 import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudSourceRecoveryRequiredException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
+import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryReason
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeCompletion
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeDestinationUnavailableException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeMode
@@ -25,6 +28,7 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspacePostAuth
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceLinkSelection
 import com.flashcardsopensourceapp.data.local.model.cloud.StoredCloudCredentials
+import com.flashcardsopensourceapp.data.local.model.cloud.isSameCloudService
 import com.flashcardsopensourceapp.data.local.model.cloud.shouldRefreshCloudIdToken
 import com.flashcardsopensourceapp.data.local.repository.SyncBlockedException
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.isCloudIdentityConflictError
@@ -32,7 +36,6 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.CloudSyn
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.CloudWorkspaceForkRecoveryMode
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.runCloudSyncCore
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.syncBlockedExceptionFor
-import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.requireCurrentWorkspace
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.toGuestUpgradeSelection
 import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudAccountDeletedException
 import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudSourceRecovery
@@ -55,7 +58,8 @@ internal suspend fun resumePendingGuestUpgradeRecoveryIfNeeded(
     resetCoordinator: CloudIdentityResetCoordinator,
     appVersion: String,
     onGuestCompletionStarted: () -> Unit,
-    onGuestCompletionFinished: () -> Unit
+    onGuestCompletionFinished: () -> Unit,
+    selectedSession: AuthenticatedCloudSession? = null
 ): CloudWorkspaceSummary? {
     val pendingGuestUpgradeState: PendingGuestUpgradeState =
         withContext(Dispatchers.IO) { preferencesStore.loadPendingGuestUpgrade() } ?: return null
@@ -71,22 +75,97 @@ internal suspend fun resumePendingGuestUpgradeRecoveryIfNeeded(
             resetCoordinator, pendingGuestUpgradeState, boundLink
         )
     }
-    val refreshedGuestUpgradeState: PendingGuestUpgradeState = refreshPendingGuestUpgradeCredentialsIfNeeded(
-        pendingGuestUpgradeState = pendingGuestUpgradeState,
-        preferencesStore = preferencesStore,
-        remoteService = remoteService
-    )
-    return finalizePendingGuestUpgradeRecovery(
-        database = database,
-        preferencesStore = preferencesStore,
-        syncLocalStore = syncLocalStore,
-        guestSessionStore = guestSessionStore,
-        remoteService = remoteService,
-        pendingGuestUpgradeState = refreshedGuestUpgradeState,
-        appVersion = appVersion,
-        onGuestCompletionStarted = onGuestCompletionStarted,
-        onGuestCompletionFinished = onGuestCompletionFinished
-    )
+    val settingsBefore = preferencesStore.requirePersistedCloudSettings()
+    val installationId = settingsBefore.installationId
+    check(pendingGuestUpgradeState.configuration == preferencesStore.currentServerConfiguration()) {
+        "The server changed while recovering guest sign-in."
+    }
+    if (pendingGuestUpgradeState.mergeLink == null && settingsBefore.cloudState != CloudAccountState.LINKED) {
+        requireMergeSource(pendingGuestUpgradeState, database, preferencesStore, guestSessionStore)
+    }
+    try {
+        val refreshedGuestUpgradeState = verifyPendingGuestDestination(
+            pendingGuestUpgradeState = pendingGuestUpgradeState,
+            preferencesStore = preferencesStore,
+            remoteService = remoteService,
+            selectedSession = selectedSession
+        )
+        return finalizePendingGuestUpgradeRecovery(
+            database = database,
+            preferencesStore = preferencesStore,
+            syncLocalStore = syncLocalStore,
+            guestSessionStore = guestSessionStore,
+            remoteService = remoteService,
+            pendingGuestUpgradeState = refreshedGuestUpgradeState,
+            appVersion = appVersion,
+            onGuestCompletionStarted = onGuestCompletionStarted,
+            onGuestCompletionFinished = onGuestCompletionFinished
+        )
+    } catch (error: CloudRemoteException) {
+        if (!isRemoteAccountDeletedError(error)) throw error
+        val source = withContext(NonCancellable + Dispatchers.IO) {
+            val current = requireNotNull(preferencesStore.loadPendingGuestUpgrade())
+            val settings = preferencesStore.requirePersistedCloudSettings()
+            check(current.configuration == preferencesStore.currentServerConfiguration() &&
+                current.configuration == pendingGuestUpgradeState.configuration &&
+                current.accountSnapshot.userId == pendingGuestUpgradeState.accountSnapshot.userId &&
+                current.guestSession == pendingGuestUpgradeState.guestSession && current.mergeLink == pendingGuestUpgradeState.mergeLink &&
+                current.selection == pendingGuestUpgradeState.selection && settings.installationId == installationId
+            ) { "Guest transfer changed while processing account deletion." }
+            if (settings.cloudState == CloudAccountState.LINKED) {
+                check(settings.linkedUserId == current.accountSnapshot.userId &&
+                    current.completion?.workspace?.workspaceId == settings.linkedWorkspaceId &&
+                    settings.activeWorkspaceId == settings.linkedWorkspaceId && settings.linkedWorkspaceId != null
+                ) { "The deleted account does not own the linked workspace." }
+                disconnectDeletedBoundAccount(
+                    resetCoordinator, error, current.configuration.apiBaseUrl, current.accountSnapshot.userId, installationId
+                )
+            }
+            requireMergeSource(current, database, preferencesStore, guestSessionStore)
+            if (current.completion != null || current.guestUpgradeMode == CloudGuestUpgradeMode.BOUND) {
+                // The server already retired or bound the source, even if Room still says GUEST.
+                disconnectDeletedBoundAccount(
+                    resetCoordinator, error, current.configuration.apiBaseUrl, current.guestSession.userId, installationId
+                )
+            }
+            current
+        }
+        // Deletion precedes replay lookup. A missing completion cannot prove the guest survived.
+        if (!verifyOriginalGuestAccount(source.guestSession, source.configuration, remoteService, resetCoordinator)) {
+            resetCoordinator.preserveUnverifiedGuestTransfer(source.guestSession, source)
+            throw BoundCloudAccountDeletedException(error)
+        }
+        withContext(NonCancellable + Dispatchers.IO) {
+            restoreUnappliedMergeSource(source, database, preferencesStore, guestSessionStore)
+            preferencesStore.clearCredentials()
+        }
+        throw BoundCloudAccountDeletedException(error)
+    }
+}
+
+internal suspend fun verifyOriginalGuestAccount(
+    guest: StoredGuestAiSession,
+    configuration: CloudServiceConfiguration,
+    remoteService: CloudRemoteGateway,
+    resetCoordinator: CloudIdentityResetCoordinator
+): Boolean {
+    val account = try {
+        resetCoordinator.withAccountDeletionHandling(configuration.apiBaseUrl, guest.userId) {
+            remoteService.fetchCloudAccount(configuration.apiBaseUrl, "Guest ${guest.guestToken}")
+        }
+    } catch (failure: IOException) {
+        throw BoundWorkspaceNetworkUnavailableException(failure)
+    } catch (failure: CloudRemoteException) {
+        // A 410 without a verified local owner cannot authorize a purge.
+        if (isRemoteAccountDeletedError(failure) ||
+            failure.statusCode == 401 && failure.errorCode == "GUEST_AUTH_INVALID"
+        ) return false
+        throw BoundWorkspaceNetworkUnavailableException(failure)
+    }
+    check(account.userId == guest.userId && account.workspaces.any { it.workspaceId == guest.workspaceId } &&
+        (account.authenticatedIdentity == null || account.authenticatedIdentity.canonicalAccountId == guest.userId)
+    ) { "The original guest account or workspace could not be verified." }
+    return true
 }
 
 private suspend fun finalizePendingBoundCloudLink(
@@ -113,11 +192,8 @@ private suspend fun finalizePendingBoundCloudLink(
     val workspace = requireNotNull(confirmed.completion).workspace
     val snapshot = confirmed.accountSnapshot
     currentCoroutineContext().ensureActive()
-    val linkedWorkspace = syncLocalStore.bindGuestUpgradeToLinkedWorkspace(workspace)
-    finalizeGuestUpgradeLinkedWorkspaceMigration(
-        database, preferencesStore, snapshot, workspace, linkedWorkspace,
-        "Linked workspace is missing locally after bound sign-in."
-    )
+    syncLocalStore.commitGuestUpgrade(confirmed)
+    requireGuestUpgradeTransitionInvariant(database, preferencesStore, workspace.workspaceId)
     val guideAccount = preferencesStore.firstCardAdditionAccount(confirmed.configuration.apiBaseUrl, snapshot.userId)
     preferencesStore.seedNewlyBoundCardAdditionGuide(guideAccount, snapshot)
     preferencesStore.saveAccountPreferences(snapshot.preferences)
@@ -167,13 +243,16 @@ internal suspend fun requirePendingBoundCloudLinkSource(
     requirePendingGuestUpgradeGuestSession(preferencesStore, guestSessionStore, pending)
 }
 
-private fun requireBoundCloudLinkInstallation(
+private suspend fun requireBoundCloudLinkInstallation(
     preferencesStore: CloudPreferencesStore,
     pending: PendingGuestUpgradeState,
     link: PendingBoundCloudLink
 ): CloudSettings {
-    val settings = preferencesStore.currentCloudSettings()
-    check(settings.installationId == link.installationId &&
+    val settings = preferencesStore.requirePersistedCloudSettings()
+    val guest = pending.guestSession
+    check(settings.installationId == link.installationId && !guest.isAnalyticsOnly &&
+        guest.workspaceId == link.sourceWorkspaceId && guest.userId == pending.accountSnapshot.userId &&
+        isSameCloudService(guest.configurationMode, guest.apiBaseUrl, pending.configuration.mode, pending.configuration.apiBaseUrl) &&
         preferencesStore.currentServerConfiguration() == pending.configuration) {
         "The installation or server changed during bound sign-in."
     }
@@ -192,12 +271,26 @@ private suspend fun requirePendingGuestUpgradeGuestSession(
     guestSessionStore: GuestAiSessionStore,
     pending: PendingGuestUpgradeState
 ) {
-    val currentGuest = loadActiveGuestSessionOrNull(preferencesStore, guestSessionStore, pending.configuration)
-    check(currentGuest == pending.guestSession && !currentGuest.isAnalyticsOnly) {
-        "The verified guest session changed during guest sign-in."
+    val guest = pending.guestSession
+    // A legacy recovery blocks use of the guest for network requests. Its local credential
+    // can still establish which guest owns an already selected transfer.
+    preferencesStore.loadCloudCredentialRecoveryState()?.let { recovery ->
+        check(recovery.reason == CloudCredentialRecoveryReason.LINKED_CREDENTIALS_MISSING &&
+            recovery.previousCloudState == CloudAccountState.GUEST &&
+            recovery.installationId == preferencesStore.currentCloudSettings().installationId &&
+            recovery.linkedUserId == guest.userId && (recovery.activeWorkspaceId ?: recovery.linkedWorkspaceId) == guest.workspaceId &&
+            isSameCloudService(recovery.configurationMode, recovery.apiBaseUrl, guest.configurationMode, guest.apiBaseUrl)
+        ) { "A different account recovery is pending during guest sign-in." }
     }
-    check(withContext(Dispatchers.IO) { preferencesStore.loadCredentials() } == null) {
-        "Another cloud credential is already stored for this installation."
+    withContext(Dispatchers.IO) {
+        val currentGuest = guestSessionStore.loadSession(guest.workspaceId, pending.configuration)
+            ?: guestSessionStore.loadSession(null, pending.configuration)
+        check(currentGuest == guest && !guest.isAnalyticsOnly) {
+            "The verified guest session changed during guest sign-in."
+        }
+        check(preferencesStore.loadCredentials() == null) {
+            "Another cloud credential is already stored for this installation."
+        }
     }
 }
 
@@ -271,10 +364,7 @@ internal suspend fun readPendingBoundWorkspace(
         verified = refreshPendingBoundCredentials(preferencesStore, remoteService, resetCoordinator, pending)
         fetch(verified)
     }
-    require(snapshot.userId == verified.accountSnapshot.userId) {
-        "Cloud account changed during bound sign-in. Sign in with the original account to finish linking."
-    }
-    return verified.copy(accountSnapshot = snapshot).also {
+    return verified.copy(accountSnapshot = verified.requireDestinationAccount(snapshot)).also {
         withContext(Dispatchers.IO) { preferencesStore.savePendingGuestUpgrade(it) }
     }
 }
@@ -307,11 +397,13 @@ private suspend fun <T> withPendingBoundCredential(
         currentCoroutineContext().ensureActive()
         throw BoundWorkspaceNetworkUnavailableException(error)
     } catch (error: CloudRemoteException) {
-        currentCoroutineContext().ensureActive()
         when {
             error.isGuestUpgradeSessionRevoked() || error.isTerminalBoundCloudRefreshRejection() ->
                 requireBoundCloudSignInAgain(preferencesStore, pending, error)
-            isRemoteAccountDeletedError(error) -> disconnectDeletedBoundAccount(resetCoordinator, error)
+            isRemoteAccountDeletedError(error) -> disconnectDeletedBoundAccount(
+                resetCoordinator, error, pending.configuration.apiBaseUrl, pending.accountSnapshot.userId,
+                requireNotNull(pending.boundCloudLink).installationId
+            )
             error.statusCode in setOf(408, 429, 500, 502, 503, 504) -> throw BoundWorkspaceNetworkUnavailableException(error)
             else -> throw error
         }
@@ -322,63 +414,91 @@ internal class BoundWorkspaceNetworkUnavailableException(cause: Throwable) : IOE
 
 internal suspend fun disconnectDeletedBoundAccount(
     resetCoordinator: CloudIdentityResetCoordinator,
-    error: CloudRemoteException
+    error: CloudRemoteException,
+    apiBaseUrl: String,
+    userId: String,
+    installationId: String
 ): Nothing {
-    withContext(NonCancellable) { resetCoordinator.disconnectDeletedCloudIdentityPreservingLocalState() }
+    resetCoordinator.disconnectDeletedCloudIdentityPreservingLocalState(apiBaseUrl, userId, installationId)
     throw BoundCloudAccountDeletedException(error)
 }
 
-private suspend fun refreshPendingGuestUpgradeCredentialsIfNeeded(
-    pendingGuestUpgradeState: PendingGuestUpgradeState,
-    preferencesStore: CloudPreferencesStore,
-    remoteService: CloudRemoteGateway
-): PendingGuestUpgradeState {
-    if (
-        shouldRefreshCloudIdToken(
-            idTokenExpiresAtMillis = pendingGuestUpgradeState.credentials.idTokenExpiresAtMillis,
-            nowMillis = System.currentTimeMillis()
-        ).not()
-    ) {
-        return pendingGuestUpgradeState
+internal fun PendingGuestUpgradeState.requireDestinationAccount(snapshot: CloudAccountSnapshot): CloudAccountSnapshot {
+    val expected = accountSnapshot.userId
+    require(snapshot.userId == expected || snapshot.authenticatedIdentity?.linkedAccountIds?.contains(expected) == true) {
+        "Sign in with the same account to finish linking this workspace."
     }
-    return refreshPendingGuestUpgradeCredentials(pendingGuestUpgradeState, preferencesStore, remoteService)
+    return snapshot.copy(userId = expected)
 }
 
-private suspend fun refreshPendingGuestUpgradeCredentials(
+private suspend fun verifyPendingGuestDestination(
     pendingGuestUpgradeState: PendingGuestUpgradeState,
     preferencesStore: CloudPreferencesStore,
-    remoteService: CloudRemoteGateway
+    remoteService: CloudRemoteGateway,
+    selectedSession: AuthenticatedCloudSession?
 ): PendingGuestUpgradeState {
-    val refreshedCredentials: StoredCloudCredentials = try {
-        remoteService.refreshIdToken(
-            refreshToken = pendingGuestUpgradeState.credentials.refreshToken,
-            authBaseUrl = pendingGuestUpgradeState.configuration.authBaseUrl
+    // Keep membership from the verified selection. A replay with its original bearer is already
+    // authorized by the staged selection, and /complete itself verifies the destination.
+    if (selectedSession != null) {
+        check(selectedSession.configuration == pendingGuestUpgradeState.configuration &&
+            selectedSession.credentials == pendingGuestUpgradeState.credentials)
+        return pendingGuestUpgradeState.copy(
+            accountSnapshot = pendingGuestUpgradeState.requireDestinationAccount(selectedSession.accountSnapshot)
         )
-    } catch (error: CloudRemoteException) {
-        if (!error.isTerminalBoundCloudRefreshRejection() && !error.isGuestUpgradeSessionRevoked()) throw error
-        requireSelectedGuestUpgradeSignInAgain(preferencesStore, pendingGuestUpgradeState, error)
+    }
+    val refresh = shouldRefreshCloudIdToken(pendingGuestUpgradeState.credentials.idTokenExpiresAtMillis, System.currentTimeMillis())
+    val replayingSelection = pendingGuestUpgradeState.mergeLink != null && pendingGuestUpgradeState.completion == null
+    val applyingLegacyCompletion = pendingGuestUpgradeState.mergeLink == null && pendingGuestUpgradeState.completion != null
+    if (!refresh && (replayingSelection || applyingLegacyCompletion)) {
+        return pendingGuestUpgradeState
+    }
+    val refreshed = if (!refresh) pendingGuestUpgradeState else withContext(NonCancellable) {
+        val credentials = try {
+            remoteService.refreshIdToken(
+                refreshToken = pendingGuestUpgradeState.credentials.refreshToken,
+                authBaseUrl = pendingGuestUpgradeState.configuration.authBaseUrl
+            )
+        } catch (error: CloudRemoteException) {
+            if (!error.isTerminalBoundCloudRefreshRejection() && !error.isGuestUpgradeSessionRevoked()) throw error
+            requireSelectedGuestUpgradeSignInAgain(preferencesStore, pendingGuestUpgradeState, error)
+        }
+        // Rotation spends the refresh token. Keep the expired bearer until /me has verified its replacement.
+        withContext(Dispatchers.IO) {
+            check(preferencesStore.loadPendingGuestUpgrade() == pendingGuestUpgradeState)
+            preferencesStore.savePendingGuestUpgrade(pendingGuestUpgradeState.copy(
+                credentials = pendingGuestUpgradeState.credentials.copy(refreshToken = credentials.refreshToken)
+            ))
+        }
+        pendingGuestUpgradeState.copy(credentials = credentials)
     }
     val refreshedAccountSnapshot: CloudAccountSnapshot = try {
         fetchCloudAccount(
-            credentials = refreshedCredentials,
+            credentials = refreshed.credentials,
             configuration = pendingGuestUpgradeState.configuration,
             remoteService = remoteService
         )
+    } catch (error: IOException) {
+        throw BoundWorkspaceNetworkUnavailableException(error)
     } catch (error: CloudRemoteException) {
+        if (error.statusCode in setOf(408, 429, 500, 502, 503, 504)) throw BoundWorkspaceNetworkUnavailableException(error)
         if (!error.isGuestUpgradeSessionRevoked()) throw error
-        requireSelectedGuestUpgradeSignInAgain(preferencesStore, pendingGuestUpgradeState, error)
+        requireSelectedGuestUpgradeSignInAgain(preferencesStore, refreshed, error)
     }
-    require(refreshedAccountSnapshot.userId == pendingGuestUpgradeState.accountSnapshot.userId) {
-        "Cloud account changed during pending guest upgrade recovery. Start sign-in again."
+    val verified = refreshed.copy(accountSnapshot = refreshed.requireDestinationAccount(refreshedAccountSnapshot))
+    if (refresh) withContext(NonCancellable + Dispatchers.IO) {
+        val saved = requireNotNull(preferencesStore.loadPendingGuestUpgrade())
+        check(saved.copy(credentials = pendingGuestUpgradeState.credentials) == pendingGuestUpgradeState &&
+            saved.credentials.refreshToken == verified.credentials.refreshToken)
+        preferencesStore.savePendingGuestUpgrade(verified)
+        val selection = verified.selection
+        if (selection is CloudWorkspaceLinkSelection.Existing && selection.discardDemoOnly && verified.selectedSocialAttemptId == null) {
+            preferencesStore.rememberEmailLinkRefresh(
+                verified.configuration, preferencesStore.currentCloudSettings().installationId, verified.accountSnapshot.userId,
+                pendingGuestUpgradeState.credentials, verified.credentials
+            )
+        }
     }
-    val refreshedGuestUpgradeState: PendingGuestUpgradeState = pendingGuestUpgradeState.copy(
-        credentials = refreshedCredentials,
-        accountSnapshot = refreshedAccountSnapshot
-    )
-    withContext(Dispatchers.IO) {
-        preferencesStore.savePendingGuestUpgrade(pendingGuestUpgradeState = refreshedGuestUpgradeState)
-    }
-    return refreshedGuestUpgradeState
+    return verified
 }
 
 internal fun CloudRemoteException.isTerminalBoundCloudRefreshRejection(): Boolean =
@@ -431,8 +551,11 @@ internal suspend fun requireSelectedGuestUpgradeSource(
         return
     }
     val link = requireNotNull(pending.mergeLink)
-    val settings = preferencesStore.currentCloudSettings()
-    check(settings.installationId == link.installationId &&
+    val settings = preferencesStore.requirePersistedCloudSettings()
+    val guest = pending.guestSession
+    check(settings.installationId == link.installationId && guest.workspaceId == link.sourceWorkspaceId &&
+        !guest.isAnalyticsOnly && guest.userId.isNotBlank() && guest.userId != pending.accountSnapshot.userId &&
+        isSameCloudService(guest.configurationMode, guest.apiBaseUrl, pending.configuration.mode, pending.configuration.apiBaseUrl) &&
         preferencesStore.currentServerConfiguration() == pending.configuration) {
         "The installation or server changed during guest merge."
     }
@@ -488,11 +611,6 @@ private suspend fun fetchCloudAccount(
     )
 }
 
-/**
- * Pending guest upgrade state is written after guest sync has drained but
- * before backend completion. Recovery can replay backend completion and never
- * carries guest outbox rows into the linked workspace.
- */
 private suspend fun finalizePendingGuestUpgradeRecovery(
     database: AppDatabase,
     preferencesStore: CloudPreferencesStore,
@@ -504,20 +622,20 @@ private suspend fun finalizePendingGuestUpgradeRecovery(
     onGuestCompletionStarted: () -> Unit,
     onGuestCompletionFinished: () -> Unit
 ): CloudWorkspaceSummary {
+    if (pendingGuestUpgradeState.completion == null) {
+        syncLocalStore.verifyDrainedGuestWorkspace(pendingGuestUpgradeState.guestSession)
+    }
     val completion: CloudGuestUpgradeCompletion = completePendingGuestUpgradeIfNeeded(
+        database = database,
+        guestSessionStore = guestSessionStore,
         preferencesStore = preferencesStore,
         remoteService = remoteService,
         pendingGuestUpgradeState = pendingGuestUpgradeState,
         onGuestCompletionStarted = onGuestCompletionStarted,
         onGuestCompletionFinished = onGuestCompletionFinished
     )
-    applyPendingGuestUpgradeLinkedWorkspace(
-        database = database,
-        preferencesStore = preferencesStore,
-        syncLocalStore = syncLocalStore,
-        pendingGuestUpgradeState = pendingGuestUpgradeState,
-        completion = completion
-    )
+    syncLocalStore.commitGuestUpgrade(pendingGuestUpgradeState.copy(completion = completion))
+    requireGuestUpgradeTransitionInvariant(database, preferencesStore, completion.workspace.workspaceId)
     preferencesStore.saveAccountPreferences(
         preferences = pendingGuestUpgradeState.accountSnapshot.preferences
     )
@@ -556,7 +674,52 @@ private suspend fun finalizePendingGuestUpgradeRecovery(
     return completion.workspace
 }
 
+private suspend fun restoreUnappliedMergeSource(
+    pending: PendingGuestUpgradeState,
+    database: AppDatabase,
+    preferencesStore: CloudPreferencesStore,
+    guestSessionStore: GuestAiSessionStore
+) {
+    val current = requireNotNull(preferencesStore.loadPendingGuestUpgrade())
+    val settings = preferencesStore.requirePersistedCloudSettings()
+    check(settings.cloudState == CloudAccountState.GUEST && current.completion == null &&
+        current.guestUpgradeMode == CloudGuestUpgradeMode.MERGE_REQUIRED &&
+        current.guestSession.userId != current.accountSnapshot.userId &&
+        current.accountSnapshot.userId == pending.accountSnapshot.userId &&
+        current.copy(accountSnapshot = pending.accountSnapshot) == pending
+    ) { "Cannot release a different guest transfer or an already linked workspace." }
+    requireMergeSource(current, database, preferencesStore, guestSessionStore)
+    restoreGuestIdentity(database, preferencesStore, current.guestSession)
+}
+
+private suspend fun requireMergeSource(
+    current: PendingGuestUpgradeState,
+    database: AppDatabase,
+    preferencesStore: CloudPreferencesStore,
+    guestSessionStore: GuestAiSessionStore
+) {
+    if (current.mergeLink != null) {
+        requireSelectedGuestUpgradeSource(database, preferencesStore, guestSessionStore, current)
+    } else {
+        // A legacy selection has no installation proof of its own. It cannot supply a missing owner.
+        val settings = preferencesStore.requirePersistedCloudSettings()
+        val guest = current.guestSession
+        val local = requireNotNull(database.workspaceDao().loadWorkspaces().singleOrNull()).workspaceId
+        check(settings.cloudState == CloudAccountState.GUEST && settings.linkedUserId == guest.userId &&
+            (settings.activeWorkspaceId ?: settings.linkedWorkspaceId) == guest.workspaceId &&
+            (settings.linkedWorkspaceId == null || settings.linkedWorkspaceId == guest.workspaceId) &&
+            (local == guest.workspaceId || local == current.completion?.workspace?.workspaceId) &&
+            (current.guestUpgradeMode == CloudGuestUpgradeMode.BOUND) == (guest.userId == current.accountSnapshot.userId) &&
+            isSameCloudService(guest.configurationMode, guest.apiBaseUrl, current.configuration.mode, current.configuration.apiBaseUrl) &&
+            current.configuration == preferencesStore.currentServerConfiguration()
+        ) { "Cannot verify the original local guest for this selection." }
+        requirePendingGuestUpgradeGuestSession(preferencesStore, guestSessionStore, current)
+    }
+}
+
 private suspend fun completePendingGuestUpgradeIfNeeded(
+    database: AppDatabase,
+    guestSessionStore: GuestAiSessionStore,
     preferencesStore: CloudPreferencesStore,
     remoteService: CloudRemoteGateway,
     pendingGuestUpgradeState: PendingGuestUpgradeState,
@@ -580,6 +743,7 @@ private suspend fun completePendingGuestUpgradeIfNeeded(
         )
     } catch (error: CloudGuestUpgradeDestinationUnavailableException) {
         withContext(NonCancellable + Dispatchers.IO) {
+            restoreUnappliedMergeSource(pendingGuestUpgradeState, database, preferencesStore, guestSessionStore)
             preferencesStore.rejectGuestUpgradeDestination(pendingGuestUpgradeState, error.workspaceId)
         }
         if (pendingGuestUpgradeState.configuration != preferencesStore.currentServerConfiguration()) {
@@ -597,18 +761,23 @@ private suspend fun completePendingGuestUpgradeIfNeeded(
         if (selection is CloudWorkspaceLinkSelection.Existing && selection.discardDemoOnly &&
             error.statusCode == 409 && error.errorCode == "GUEST_UPGRADE_DEMO_ONLY_NOT_ELIGIBLE") {
             withContext(NonCancellable + Dispatchers.IO) {
+                restoreUnappliedMergeSource(pendingGuestUpgradeState, database, preferencesStore, guestSessionStore)
                 preferencesStore.socialAuthStore.clearRejectedDemoOnlyUpgrade(pendingGuestUpgradeState)
                 preferencesStore.clearPendingGuestUpgrade()
             }
         }
         throw error
     }
-    onGuestCompletionFinished()
-    withContext(Dispatchers.IO) {
+    withContext(NonCancellable + Dispatchers.IO) {
+        val current = requireNotNull(preferencesStore.loadPendingGuestUpgrade())
+        check(current.accountSnapshot.userId == pendingGuestUpgradeState.accountSnapshot.userId &&
+            current.copy(accountSnapshot = pendingGuestUpgradeState.accountSnapshot) == pendingGuestUpgradeState
+        ) { "The saved guest transfer changed before recording completion." }
         preferencesStore.savePendingGuestUpgrade(
             pendingGuestUpgradeState = pendingGuestUpgradeState.copy(completion = completion)
         )
     }
+    onGuestCompletionFinished()
     return completion
 }
 
@@ -638,7 +807,7 @@ private suspend fun hydratePendingGuestUpgradeLinkedWorkspace(
             syncSession = CloudSyncSession(
                 apiBaseUrl = pendingGuestUpgradeState.configuration.apiBaseUrl,
                 authorizationHeader = "Bearer ${pendingGuestUpgradeState.credentials.idToken}",
-                userId = pendingGuestUpgradeState.accountSnapshot.userId
+                accountSnapshot = pendingGuestUpgradeState.accountSnapshot
             ),
             appVersion = appVersion,
             remoteService = remoteService,
@@ -651,6 +820,7 @@ private suspend fun hydratePendingGuestUpgradeLinkedWorkspace(
     } catch (error: SyncBlockedException) {
         throw error
     } catch (error: Exception) {
+        if (error is BoundCloudAccountDeletedException || isRemoteAccountDeletedError(error)) throw error
         if (error is CloudRemoteException && error.isGuestUpgradeSessionRevoked()) {
             requireSelectedGuestUpgradeSignInAgain(
                 preferencesStore, pendingGuestUpgradeState.copy(completion = completion), error
@@ -670,139 +840,6 @@ private suspend fun hydratePendingGuestUpgradeLinkedWorkspace(
             error
         )
     }
-}
-
-private suspend fun applyPendingGuestUpgradeLinkedWorkspace(
-    database: AppDatabase,
-    preferencesStore: CloudPreferencesStore,
-    syncLocalStore: SyncLocalStore,
-    pendingGuestUpgradeState: PendingGuestUpgradeState,
-    completion: CloudGuestUpgradeCompletion
-) {
-    when (pendingGuestUpgradeState.guestUpgradeMode) {
-        CloudGuestUpgradeMode.BOUND -> applyBoundGuestUpgradeLinkedWorkspace(
-            database = database,
-            preferencesStore = preferencesStore,
-            syncLocalStore = syncLocalStore,
-            accountSnapshot = pendingGuestUpgradeState.accountSnapshot,
-            selectedWorkspace = completion.workspace
-        )
-
-        CloudGuestUpgradeMode.MERGE_REQUIRED -> applyDrainedMergeGuestUpgradeLinkedWorkspace(
-            database = database,
-            preferencesStore = preferencesStore,
-            syncLocalStore = syncLocalStore,
-            accountSnapshot = pendingGuestUpgradeState.accountSnapshot,
-            selectedWorkspace = completion.workspace
-        )
-    }
-}
-
-private suspend fun applyBoundGuestUpgradeLinkedWorkspace(
-    database: AppDatabase,
-    preferencesStore: CloudPreferencesStore,
-    syncLocalStore: SyncLocalStore,
-    accountSnapshot: CloudAccountSnapshot,
-    selectedWorkspace: CloudWorkspaceSummary
-) {
-    val localLinkedWorkspace: WorkspaceEntity = syncLocalStore.bindGuestUpgradeToLinkedWorkspace(
-        workspace = selectedWorkspace
-    )
-    finalizeGuestUpgradeLinkedWorkspaceMigration(
-        database = database,
-        preferencesStore = preferencesStore,
-        accountSnapshot = accountSnapshot,
-        selectedWorkspace = selectedWorkspace,
-        localLinkedWorkspace = localLinkedWorkspace,
-        missingWorkspaceMessage = "Linked workspace is missing locally after bound guest upgrade."
-    )
-}
-
-/**
- * Merge-required upgrade drains guest sync before backend completion, so local
- * finalization discards the guest shell/outbox and hydrates the linked
- * workspace from remote cloud state already merged by the backend.
- */
-private suspend fun applyDrainedMergeGuestUpgradeLinkedWorkspace(
-    database: AppDatabase,
-    preferencesStore: CloudPreferencesStore,
-    syncLocalStore: SyncLocalStore,
-    accountSnapshot: CloudAccountSnapshot,
-    selectedWorkspace: CloudWorkspaceSummary
-) {
-    val localLinkedWorkspace: WorkspaceEntity = loadAlreadyAppliedLinkedWorkspaceShellOrNull(
-        database = database,
-        selectedWorkspace = selectedWorkspace
-    ) ?: syncLocalStore.migrateLocalShellToLinkedWorkspace(
-        workspace = selectedWorkspace,
-        remoteWorkspaceIsEmpty = false
-    )
-    finalizeGuestUpgradeLinkedWorkspaceMigration(
-        database = database,
-        preferencesStore = preferencesStore,
-        accountSnapshot = accountSnapshot,
-        selectedWorkspace = selectedWorkspace,
-        localLinkedWorkspace = localLinkedWorkspace,
-        missingWorkspaceMessage = "Linked workspace is missing locally after guest upgrade."
-    )
-}
-
-private suspend fun loadAlreadyAppliedLinkedWorkspaceShellOrNull(
-    database: AppDatabase,
-    selectedWorkspace: CloudWorkspaceSummary
-): WorkspaceEntity? {
-    val localWorkspaces: List<WorkspaceEntity> = database.workspaceDao().loadWorkspaces()
-    if (localWorkspaces.size != 1) {
-        return null
-    }
-
-    val localWorkspace: WorkspaceEntity = localWorkspaces.single()
-    if (localWorkspace.workspaceId != selectedWorkspace.workspaceId) {
-        return null
-    }
-
-    val refreshedWorkspace: WorkspaceEntity = localWorkspace.copy(
-        name = selectedWorkspace.name,
-        createdAtMillis = selectedWorkspace.createdAtMillis
-    )
-    database.workspaceDao().updateWorkspace(workspace = refreshedWorkspace)
-    return refreshedWorkspace
-}
-
-private suspend fun finalizeGuestUpgradeLinkedWorkspaceMigration(
-    database: AppDatabase,
-    preferencesStore: CloudPreferencesStore,
-    accountSnapshot: CloudAccountSnapshot,
-    selectedWorkspace: CloudWorkspaceSummary,
-    localLinkedWorkspace: WorkspaceEntity,
-    missingWorkspaceMessage: String
-) {
-    check(localLinkedWorkspace.workspaceId == selectedWorkspace.workspaceId) {
-        "Linked workspace migration produced an unexpected local workspace. " +
-            "Expected='${selectedWorkspace.workspaceId}' Actual='${localLinkedWorkspace.workspaceId}'."
-    }
-
-    preferencesStore.updateCloudSettings(
-        cloudState = CloudAccountState.LINKED,
-        linkedUserId = accountSnapshot.userId,
-        linkedWorkspaceId = selectedWorkspace.workspaceId,
-        linkedEmail = accountSnapshot.email,
-        activeWorkspaceId = selectedWorkspace.workspaceId
-    )
-    val localCurrentWorkspace: WorkspaceEntity = requireCurrentWorkspace(
-        database = database,
-        preferencesStore = preferencesStore,
-        missingWorkspaceMessage = missingWorkspaceMessage
-    )
-    check(localCurrentWorkspace.workspaceId == selectedWorkspace.workspaceId) {
-        "Linked workspace '${selectedWorkspace.workspaceId}' did not become the current local workspace. " +
-            "Local workspace='${localCurrentWorkspace.workspaceId}'."
-    }
-    requireGuestUpgradeTransitionInvariant(
-        database = database,
-        preferencesStore = preferencesStore,
-        expectedWorkspaceId = selectedWorkspace.workspaceId
-    )
 }
 
 private suspend fun requireGuestUpgradeTransitionInvariant(

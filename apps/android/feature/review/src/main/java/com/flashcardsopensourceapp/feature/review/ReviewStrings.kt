@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Resources
 import android.icu.text.ListFormatter
 import android.os.Build
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewMode
 import com.flashcardsopensourceapp.data.local.model.review.ReviewFilter
 import com.flashcardsopensourceapp.data.local.model.review.ReviewIntervalDescription
 import com.flashcardsopensourceapp.data.local.notifications.StrictReminderTimeOffset
@@ -12,6 +13,18 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
+
+internal val AnalyticsReviewMode.titleResource: Int
+    get() = when (this) {
+        AnalyticsReviewMode.REVIEW -> R.string.review_title
+        AnalyticsReviewMode.PRACTICE -> R.string.review_practice_title
+    }
+
+internal val AnalyticsReviewMode.descriptionResource: Int
+    get() = when (this) {
+        AnalyticsReviewMode.REVIEW -> R.string.review_mode_review_description
+        AnalyticsReviewMode.PRACTICE -> R.string.review_mode_practice_description
+    }
 
 class ReviewTextProvider(
     private val resources: Resources

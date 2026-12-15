@@ -221,7 +221,6 @@ class AppGraph(
     private var cloudIdentityObserverJob: Job? = null
     private var appLocaleSaveObserverJob: Job? = null
     private var analyticsGuestIdentityLinkJob: Job? = null
-    private var productAnalyticsPreferenceJob: Job? = null
     private var reviewWidgetUpdatesJob: Job? = null
 
     internal val appPackageInfo: AppPackageInfo = loadPackageInfo(context = context)
@@ -366,6 +365,7 @@ class AppGraph(
     val reviewNotificationsManager = ReviewNotificationsManager(
         context = context,
         database = database,
+        preferencesStore = cloudPreferencesStore,
         currentWorkspaceIdProvider = {
             loadActiveNotificationWorkspaceIdOrNull()
         },
@@ -808,15 +808,10 @@ class AppGraph(
             // no setting may lift that, so the preference is not observed at all in this case.
             analytics.setEnabled(enabled = false)
         } else {
-            // Synchronously, before anything in this process can track: the stored answer was read
-            // from `SharedPreferences` while the graph was built, so a cold start that precedes any
-            // sync already honors an opt-out taken on an earlier run.
-            analytics.setEnabled(
-                enabled = isProductAnalyticsEnabled(
-                    preferences = cloudPreferencesStore.currentAccountPreferences()
-                )
+            cloudPreferencesStore.bindProductAnalyticsConsent(
+                analyticsClient.lastProductAnalyticsRevocation,
+                analyticsClient::applyProductAnalyticsConsent
             )
-            startProductAnalyticsPreferenceObserver()
         }
         analyticsNetworkMonitor.startObservingConnectivityRestored(
             onConnectivityRestored = {
@@ -903,15 +898,6 @@ class AppGraph(
                 appGraphLogTag,
                 "event=app_locale_save_failed source=$source ${renderSanitizedThrowableLogFields(error = error)}"
             )
-        }
-    }
-
-    private fun startProductAnalyticsPreferenceObserver() {
-        productAnalyticsPreferenceJob = appScope.launch {
-            cloudPreferencesStore.observeAccountPreferences()
-                .map { preferences -> isProductAnalyticsEnabled(preferences = preferences) }
-                .distinctUntilChanged()
-                .collect { isEnabled -> analytics.setEnabled(enabled = isEnabled) }
         }
     }
 
@@ -1295,7 +1281,6 @@ class AppGraph(
         cloudIdentityObserverJob?.cancelAndJoin()
         appLocaleSaveObserverJob?.cancelAndJoin()
         analyticsGuestIdentityLinkJob?.cancelAndJoin()
-        productAnalyticsPreferenceJob?.cancelAndJoin()
         notificationReconciliation.stopObservers()
         reviewWidgetUpdatesJob?.cancelAndJoin()
         reviewNotificationsManager.close()

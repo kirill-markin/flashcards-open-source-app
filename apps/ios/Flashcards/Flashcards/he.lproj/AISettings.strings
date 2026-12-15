@@ -1093,4 +1093,13 @@
 "settings.firstReviewOnboarding.note" = "כבו כדי לראות שוב את ההדרכה בזמן חזרה על כרטיסייה.";
 "settings.firstCardAdditionOnboarding.title" = "המדריך ליצירת הכרטיסייה הראשונה הושלם";
 "settings.firstCardAdditionOnboarding.note" = "כבו את האפשרות כדי לראות שוב את המדריך כשאין כרטיסיות לחזרה.";
+"settings.later.title" = "בהמשך";
+"settings.later.enabled" = "הצגת הכפתור ״בהמשך״";
+"settings.later.review" = "חזרה";
+"settings.practice.title" = "תרגול";
+"settings.reviewDuration.section" = "מרווחי זמן";
+"settings.reviewDuration.hours" = "%@ (בשעות)";
+"settings.reviewDuration.minutes" = "%@ (בדקות)";
+"settings.reviewDuration.invalid" = "יש להזין ערך גדול מאפס ששווה למספר שלם של שניות.";
+"settings.reviewDuration.tooLong" = "יש להזין משך זמן קצר יותר.";
 "settings.subscription.allowanceReset" = "מכסת הודעות ה-AI שלך מתאפסת ביום הראשון של כל חודש בשעה 00:00 UTC.";

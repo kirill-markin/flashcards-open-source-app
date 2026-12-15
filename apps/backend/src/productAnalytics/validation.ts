@@ -14,6 +14,7 @@ import {
   productAnalyticsSurfaceSchema,
   type ProductAnalyticsEventDefinition,
   type ProductAnalyticsEventProperties,
+  type ProductAnalyticsSurface,
 } from "./catalog";
 import type {
   ProductAnalyticsClientContext,
@@ -226,6 +227,7 @@ function findUnexpectedFieldReason(
 function parseEventProperties(
   definition: ProductAnalyticsEventDefinition,
   value: unknown,
+  screen: ProductAnalyticsSurface | null,
 ): ProductAnalyticsEventProperties | ProductAnalyticsRejectionReason {
   const properties = value === undefined || value === null ? {} : value;
   if (!isPlainObject(properties)) {
@@ -241,7 +243,7 @@ function parseEventProperties(
     return "unknown_property";
   }
 
-  return definition.parseProperties(properties) ?? "invalid_property";
+  return definition.parseProperties(properties, screen) ?? "invalid_property";
 }
 
 // Segment skew correction: the device clock is trusted only for the interval between the event and
@@ -325,7 +327,7 @@ function validateEvent(
     return reject(event.eventId, "missing_screen");
   }
 
-  const properties = parseEventProperties(definition, event.properties);
+  const properties = parseEventProperties(definition, event.properties, screen);
   if (typeof properties === "string") {
     return reject(event.eventId, properties);
   }

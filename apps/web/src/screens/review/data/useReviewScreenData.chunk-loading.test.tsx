@@ -79,6 +79,7 @@ describe("useReviewScreenData chunk loading", () => {
       cards: state.reviewQueue,
       nextCursor: "cursor-after-initial-window",
       nextDueAtMillis: null,
+      nextDeferralExpiryAtMillis: null,
       reviewCounts: {
         dueCount: state.reviewQueue.length,
         totalCount: state.reviewQueue.length,
@@ -141,6 +142,7 @@ describe("useReviewScreenData chunk loading", () => {
       cards: state.reviewQueue,
       nextCursor: "cursor-after-initial-window",
       nextDueAtMillis: null,
+      nextDeferralExpiryAtMillis: null,
       reviewCounts: {
         dueCount: state.reviewQueue.length,
         totalCount: state.reviewQueue.length,
@@ -244,6 +246,7 @@ describe("useReviewScreenData chunk loading", () => {
       cards: state.reviewQueue,
       nextCursor: "cursor-after-initial-window",
       nextDueAtMillis: null,
+      nextDeferralExpiryAtMillis: null,
       reviewCounts: {
         dueCount: state.reviewQueue.length,
         totalCount: state.reviewQueue.length,
@@ -373,6 +376,7 @@ describe("useReviewScreenData chunk loading", () => {
       cards: state.reviewQueue,
       nextCursor: "cursor-after-initial-window",
       nextDueAtMillis: null,
+      nextDeferralExpiryAtMillis: null,
       reviewCounts: {
         dueCount: state.reviewQueue.length,
         totalCount: state.reviewQueue.length,
@@ -498,6 +502,7 @@ describe("useReviewScreenData chunk loading", () => {
       cards: state.reviewQueue,
       nextCursor: snapshotCursor,
       nextDueAtMillis: null,
+      nextDeferralExpiryAtMillis: null,
       reviewCounts: {
         dueCount: state.reviewQueue.length,
         totalCount: state.reviewQueue.length,

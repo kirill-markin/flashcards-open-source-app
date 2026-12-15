@@ -163,7 +163,13 @@ export function handleContentExecutorQuery<Row extends pg.QueryResultRow>(
     return createQueryResult<Row>([createCardQueryRow(insertedCard) as unknown as Row]);
   }
 
-  if (text.startsWith("UPDATE content.cards")) {
+  const cardUpdateSql = text.endsWith("SELECT * FROM invalidated_cards")
+    ? text.replace(/^WITH invalidated_cards AS \(\s*/, "")
+    : text;
+  if (
+    cardUpdateSql.startsWith("UPDATE content.cards SET front_text = $1, back_text = $2,")
+    && cardUpdateSql.includes("WHERE workspace_id = $19 AND card_id = $20 RETURNING")
+  ) {
     const workspaceId = String(params[18]);
     const cardId = String(params[19]);
     const index = state.cards.findIndex((card) => card.workspace_id === workspaceId && card.card_id === cardId);

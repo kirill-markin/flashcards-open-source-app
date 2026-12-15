@@ -88,6 +88,7 @@
     <string name="settings_product_analytics_toggle_title">Partilhar dados de utilização</string>
     <string name="settings_product_analytics_toggle_body">Os eventos de utilização ajudam-nos a perceber que partes da aplicação funcionam. Os relatórios de falhas e erros são enviados em separado e continuam ativos.</string>
     <string name="settings_product_analytics_retention_body">Ao desativar esta opção, o dispositivo deixa imediatamente de registar novos eventos. Os eventos já registados são conservados. Se eliminar a sua conta, os eventos registados nessa conta ficam permanentemente desvinculados dela.</string>
+    <string name="settings_product_analytics_local_save_failed">Não foi possível guardar a definição de partilha de dados de utilização neste dispositivo. Tente novamente.</string>
     <string name="settings_product_analytics_update_failed">Guardado neste dispositivo. Ainda não foi guardado na sua conta. A aplicação continua a tentar.</string>
     <string name="settings_product_analytics_update_refused">Guardado neste dispositivo. Não foi possível guardar a cópia na sua conta e a aplicação não voltará a tentar automaticamente.</string>
     <string name="settings_product_analytics_update_undeliverable">Guardado neste dispositivo. Pode iniciar sessão para também guardar esta definição na sua conta.</string>
@@ -114,6 +115,17 @@
     <string name="settings_language_open_android_settings">Abrir definições de idioma da aplicação</string>
     <string name="settings_language_device_body">Nesta versão do Android, o Nibomo usa o idioma do dispositivo. Alterá-lo afeta todas as aplicações deste dispositivo.</string>
     <string name="settings_language_open_device_settings">Abrir definições de idioma</string>
+    <string name="settings_later_title">Mais tarde</string>
+    <string name="settings_later_summary">Escolha quando os cartões voltam a aparecer após tocar em «Mais tarde»</string>
+    <string name="settings_later_enabled">Mostrar o botão «Mais tarde»</string>
+    <string name="settings_later_review_hours_label">Rever (horas)</string>
+    <string name="settings_practice_title">Praticar</string>
+    <string name="settings_practice_summary">Defina o intervalo até o cartão voltar a aparecer para cada opção</string>
+    <string name="settings_review_duration_minutes_label">%1$s (minutos)</string>
+    <string name="settings_review_duration_invalid">Introduza um número superior a zero.</string>
+    <string name="settings_review_duration_precision_invalid">Introduza uma duração que corresponda a um número inteiro de segundos.</string>
+    <string name="settings_review_duration_too_long">O intervalo é demasiado longo. Introduza um valor menor.</string>
+    <string name="settings_review_preferences_save_failed">Não foi possível guardar as definições de estudo. Tente novamente.</string>
     <string name="settings_scheduling_title">Agendamento / FSRS</string>
     <string name="settings_scheduling_summary">Retenção, passos de aprendizagem e comportamento dos intervalos</string>
     <string name="settings_device_diagnostics_title">Dispositivo</string>
@@ -244,6 +256,9 @@
     <string name="settings_sync_status_not_connected">Sem ligação</string>
     <string name="settings_sync_status_sign_in_complete_choose_workspace">Sessão iniciada. Escolha um espaço de trabalho.</string>
     <string name="settings_sync_status_synced">Sincronizado</string>
+    <string name="settings_review_sync_unavailable">Este servidor não consegue sincronizar «Mais tarde» nem «Praticar». As ações pendentes ficam neste dispositivo.</string>
+    <string name="settings_practice_sync_rejected">O servidor rejeitou uma resposta de «Praticar». A resposta está guardada neste dispositivo. %1$s</string>
+    <string name="settings_later_sync_rejected">O servidor rejeitou a opção «Mais tarde» para este cartão. %1$s</string>
     <string name="settings_sync_status_syncing">A sincronizar</string>
     <string name="settings_workspace_auto_sync_changed">O espaço de trabalho foi atualizado noutro dispositivo.</string>
     <string name="settings_current_workspace_selected">Espaço de trabalho selecionado</string>

@@ -1,4 +1,4 @@
-import { clearEntitlementState } from "../../../premium/entitlementStore";
+import { clearEntitlementState, readEntitlementIdentityGeneration } from "../../../premium/entitlementStore";
 import { useCallback } from "react";
 import {
   ApiError,
@@ -13,9 +13,11 @@ import {
 } from "../../../accountDeletion";
 import { reset as resetAnalytics } from "../../../analytics";
 import type { IndexedDbOpenRecoveryState } from "../../../appError/AppErrorContext";
-import { loadCloudSettings, putCloudSettings } from "../../../localDb/sync/cloudSettings";
+import { loadCloudSettings, putCloudSettings, SyncCacheOwnerChangedError } from "../../../localDb/sync/cloudSettings";
 import { projectSessionToLocalOwner } from "../../../api/transport/sessionIdentity";
+import { reviewTimingRead } from "../../../types/account";
 import type {
+  CloudSettings,
   SessionInfo,
   WorkspaceSummary,
 } from "../../../types";
@@ -26,6 +28,7 @@ import {
 } from "../../domain";
 import {
   buildLinkedCloudSettings,
+  verifiedSyncAccount,
 } from "../cloud/workspaceSessionCloud";
 import { resetWebGuestSession } from "../guest/webGuestSession";
 import {
@@ -54,7 +57,7 @@ type UseWorkspaceActivationParams =
   & Readonly<{
     indexedDbOpenRecoveryState: IndexedDbOpenRecoveryState;
   }>
-  & Pick<WorkspaceSessionState, "activeWorkspace" | "session" | "sessionVerificationState">
+  & Pick<WorkspaceSessionState, "activeWorkspace" | "cloudSettings" | "session" | "sessionVerificationState">
   & WorkspaceSessionSetters
   & WorkspaceSessionSyncActions
   & WorkspaceSessionUiActions;
@@ -106,6 +109,14 @@ function requireWorkspaceForReadySession(workspace: WorkspaceSummary | null): Wo
   return workspace;
 }
 
+function sessionForOwner(verifiedSession: SessionInfo, linkedUserId: string | null): SessionInfo {
+  const currentSession = projectSessionToLocalOwner(verifiedSession, linkedUserId);
+  if (currentSession.userId !== linkedUserId) {
+    throw new SyncCacheOwnerChangedError("Local sync cache ownership changed. Reload the page.");
+  }
+  return currentSession;
+}
+
 export function useWorkspaceActivation(params: UseWorkspaceActivationParams): WorkspaceSessionActivation {
   const {
     setSessionLoadState,
@@ -123,6 +134,7 @@ export function useWorkspaceActivation(params: UseWorkspaceActivationParams): Wo
     discardAllSyncWork,
     resetUserScopedUiState,
     activeWorkspace,
+    cloudSettings,
     session,
     sessionVerificationState,
     indexedDbOpenRecoveryState,
@@ -239,26 +251,26 @@ export function useWorkspaceActivation(params: UseWorkspaceActivationParams): Wo
     setSessionLoadState,
   ]);
 
-  const activateWorkspace = useCallback(async function activateWorkspace(
-    verifiedSession: SessionInfo,
+  const activateWorkspaceForOwner = useCallback(async function activateWorkspaceForOwner(
+    currentSession: SessionInfo,
     currentWorkspaces: ReadonlyArray<WorkspaceSummary>,
     workspace: WorkspaceSummary,
+    owner: Pick<CloudSettings, "linkedUserId" | "installationId">,
+    requireCurrent: () => void,
   ): Promise<void> {
     if (indexedDbOpenRecoveryState.hasFailed()) {
       return;
     }
 
-    const persistedCloudSettings = await loadCloudSettings();
-    indexedDbOpenRecoveryState.throwIfFailed();
-    const currentSession = projectSessionToLocalOwner(verifiedSession, persistedCloudSettings?.linkedUserId ?? null);
+    requireCurrent();
     logWorkspaceTransition("workspace_activate_started", {
       workspaceId: workspace.workspaceId,
       selectedWorkspaceId: currentSession.selectedWorkspaceId,
       availableWorkspaceIds: currentWorkspaces.map((currentWorkspace) => currentWorkspace.workspaceId),
     });
-    const linkedCloudSettings = buildLinkedCloudSettings(currentSession, workspace.workspaceId, persistedCloudSettings);
+    const linkedCloudSettings = buildLinkedCloudSettings(currentSession, workspace.workspaceId, owner);
     try {
-      await putCloudSettings(linkedCloudSettings);
+      await putCloudSettings(linkedCloudSettings, { requireCurrent });
     } catch (error) {
       indexedDbOpenRecoveryState.markFailed(error);
       indexedDbOpenRecoveryState.throwIfFailed();
@@ -268,6 +280,7 @@ export function useWorkspaceActivation(params: UseWorkspaceActivationParams): Wo
       return;
     }
 
+    requireCurrent();
     logWorkspaceTransition("workspace_activate_cloud_settings_saved", {
       workspaceId: workspace.workspaceId,
       selectedWorkspaceId: workspace.workspaceId,
@@ -295,20 +308,41 @@ export function useWorkspaceActivation(params: UseWorkspaceActivationParams): Wo
     setTechnicalError,
   ]);
 
+  // A delayed selection belongs to the installation and verification that started the action.
+  const linkedUserId = cloudSettings?.linkedUserId ?? null;
+  const installationId = cloudSettings?.installationId;
+  const generation = session?.preferences[reviewTimingRead]?.generation ?? readEntitlementIdentityGeneration();
+  const activateWorkspace = useCallback(async function activateWorkspace(
+    verifiedSession: SessionInfo,
+    currentWorkspaces: ReadonlyArray<WorkspaceSummary>,
+    workspace: WorkspaceSummary,
+  ): Promise<void> {
+    const currentSession = sessionForOwner(verifiedSession, linkedUserId);
+    if (installationId === undefined) {
+      throw new SyncCacheOwnerChangedError("Local sync cache ownership changed. Reload the page.");
+    }
+    await activateWorkspaceForOwner(currentSession, currentWorkspaces, workspace, { linkedUserId, installationId }, () => {
+      indexedDbOpenRecoveryState.throwIfFailed();
+      if (generation !== readEntitlementIdentityGeneration()) {
+        throw new SyncCacheOwnerChangedError("The verified account changed during workspace selection. Reload the page.");
+      }
+    });
+  }, [activateWorkspaceForOwner, generation, indexedDbOpenRecoveryState, installationId, linkedUserId]);
+
   const resolveInitialWorkspace = useCallback(async function resolveInitialWorkspace(
     verifiedSession: SessionInfo,
+    linkingSettings: CloudSettings,
+    requireCurrent: () => void,
   ): Promise<void> {
     if (indexedDbOpenRecoveryState.hasFailed()) {
       return;
     }
 
-    const persistedCloudSettings = await loadCloudSettings();
-    indexedDbOpenRecoveryState.throwIfFailed();
-    const currentSession = projectSessionToLocalOwner(verifiedSession, persistedCloudSettings?.linkedUserId ?? null);
+    const currentSession = sessionForOwner(verifiedSession, linkingSettings.linkedUserId);
+    const activate = (summaries: ReadonlyArray<WorkspaceSummary>, workspace: WorkspaceSummary): Promise<void> =>
+      activateWorkspaceForOwner(currentSession, summaries, workspace, linkingSettings, requireCurrent);
     const workspaces = await listWorkspaces();
-    if (indexedDbOpenRecoveryState.hasFailed()) {
-      return;
-    }
+    requireCurrent();
 
     // The address the browser arrived on decides the workspace, ahead of the account's server-side
     // selection and without moving it. The bootstrap is the usual one, so the workspace a card link
@@ -320,8 +354,9 @@ export function useWorkspaceActivation(params: UseWorkspaceActivationParams): Wo
     const didActivateEntryWorkspace = await activateEntryWorkspace(
       currentSession.userId,
       workspaces,
-      (entryWorkspace) => activateWorkspace(currentSession, workspaces, entryWorkspace),
+      (entryWorkspace) => activate(workspaces, entryWorkspace),
     );
+    requireCurrent();
     if (didActivateEntryWorkspace) {
       // Following a link must not move an account default, but it must not leave the account without
       // one either. An account whose single workspace was never selected keeps answering
@@ -375,21 +410,19 @@ export function useWorkspaceActivation(params: UseWorkspaceActivationParams): Wo
         return;
       }
 
-      await activateWorkspace(currentSession, [createdWorkspace], createdWorkspace);
+      await activate([createdWorkspace], createdWorkspace);
       return;
     }
 
-    const continuityWorkspace = persistedCloudSettings?.linkedUserId === currentSession.userId
-      ? findWorkspaceById(workspaces, persistedCloudSettings?.linkedWorkspaceId ?? null)
-      : null;
+    const continuityWorkspace = findWorkspaceById(workspaces, linkingSettings.linkedWorkspaceId);
     if (continuityWorkspace !== null) {
-      await activateWorkspace(currentSession, workspaces, continuityWorkspace);
+      await activate(workspaces, continuityWorkspace);
       return;
     }
 
     const selectedWorkspace = findWorkspaceById(workspaces, currentSession.selectedWorkspaceId);
     if (selectedWorkspace !== null) {
-      await activateWorkspace(currentSession, workspaces, selectedWorkspace);
+      await activate(workspaces, selectedWorkspace);
       return;
     }
 
@@ -401,10 +434,15 @@ export function useWorkspaceActivation(params: UseWorkspaceActivationParams): Wo
         return;
       }
 
-      await activateWorkspace(currentSession, markSelectedWorkspaces(workspaces, selectedOnlyWorkspace.workspaceId), selectedOnlyWorkspace);
+      await activate(markSelectedWorkspaces(workspaces, selectedOnlyWorkspace.workspaceId), selectedOnlyWorkspace);
       return;
     }
 
+    // The chooser has no activation write to check the accepted installation.
+    await loadCloudSettings({
+      userId: currentSession.userId, installationId: linkingSettings.installationId, syncAccount: verifiedSyncAccount(currentSession),
+    });
+    requireCurrent();
     setAvailableWorkspaces(workspaces);
     setActiveWorkspace(null);
     setSession((previousSession): SessionInfo => ({
@@ -414,7 +452,7 @@ export function useWorkspaceActivation(params: UseWorkspaceActivationParams): Wo
         : currentSession.preferences,
     }));
     setSessionLoadState("selecting_workspace");
-  }, [activateWorkspace, indexedDbOpenRecoveryState, setActiveWorkspace, setAvailableWorkspaces, setSession, setSessionLoadState]);
+  }, [activateWorkspaceForOwner, indexedDbOpenRecoveryState, setActiveWorkspace, setAvailableWorkspaces, setSession, setSessionLoadState]);
 
   return {
     activateWorkspace,

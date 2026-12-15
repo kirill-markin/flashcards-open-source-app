@@ -1093,4 +1093,13 @@
 "settings.firstReviewOnboarding.note" = "Išjunkite, kad kartodami kortelę vėl matytumėte vadovą.";
 "settings.firstCardAdditionOnboarding.title" = "Pirmosios kortelės kūrimo vadovas baigtas";
 "settings.firstCardAdditionOnboarding.note" = "Išjunkite, kad vėl matytumėte vadovą, kai nėra kortelių, kurias reikia kartoti.";
+"settings.later.title" = "Vėliau";
+"settings.later.enabled" = "Rodyti mygtuką „Vėliau“";
+"settings.later.review" = "Kartojimas";
+"settings.practice.title" = "Praktika";
+"settings.reviewDuration.section" = "Intervalai";
+"settings.reviewDuration.hours" = "%@ (valandomis)";
+"settings.reviewDuration.minutes" = "%@ (minutėmis)";
+"settings.reviewDuration.invalid" = "Įveskite už nulį didesnę reikšmę, kurią perskaičiavus į sekundes gaunamas sveikasis skaičius.";
+"settings.reviewDuration.tooLong" = "Įveskite trumpesnę trukmę.";
 "settings.subscription.allowanceReset" = "Jūsų DI žinučių limitas atnaujinamas kiekvieno mėnesio pirmą dieną 00:00 UTC.";

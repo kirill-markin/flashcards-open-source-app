@@ -329,6 +329,11 @@ const lvCatalog: TranslationCatalog = {
       vsUsual: "pret jūsu vidējo",
       studyTime: "Mācību laiks · ≈ {{count}} min",
     },
+    practice: {
+      answers: "Atbildes treniņā",
+      distinctCards: "Dažādas kartītes treniņā",
+      byCard: "Atbildes pa kartītēm",
+    },
     records: {
       title: "Rekordi",
       bestDay: "Labākā diena",
@@ -360,7 +365,7 @@ const lvCatalog: TranslationCatalog = {
       title: "Vērtējumu līderu saraksts",
       loading: "Ielādē vērtējumu līderu sarakstu...",
       infoToggleLabel: "Par vērtējumu līderu sarakstu",
-      info: "Jūsu vietu ietekmē atkārtojumi ar vērtējumu “Grūti”, “Labi” vai “Viegli”. Atkārtojumi ar vērtējumu “Vēlreiz” netiek ieskaitīti.",
+      info: "Režīmā “Atkārtošana” jūsu vietu ietekmē vērtējumi “Grūti”, “Labi” un “Viegli”. Vērtējums “Vēlreiz” un režīms “Treniņš” netiek ieskaitīti.",
       periodsLabel: "Vērtējumu līderu saraksta periods",
       periods: {
         last24Hours: "24 st.",
@@ -448,7 +453,7 @@ const lvCatalog: TranslationCatalog = {
       title: "Sēriju līderu saraksts",
       loading: "Ielādē sēriju līderu sarakstu...",
       infoToggleLabel: "Par sēriju līderu sarakstu",
-      info: "Jūsu vietu nosaka pašreizējās sērijas dienas. Sērijas diena ir jebkura vietējā diena, kad vismaz vienu kartīti novērtējat ar “Vēlreiz”, “Grūti”, “Labi” vai “Viegli”. Kamēr publiskais momentuzņēmums vēl nav pieejams, tiek rādīta jūsu vietējā pašreizējā sērija.",
+      info: "Jebkurš vērtējums režīmā “Atkārtošana” vai “Treniņš” tiek ieskaitīts reizi dienā pēc vietējā laika. Vieta pēc pašreizējās sērijas garuma tiek atjaunināta katru dienu. Kamēr rangs nav pieejams, redzama šajā ierīcē saglabātā sērija.",
       updatedAt: "Atjaunināts pirms {{duration}}",
       guestBody: "Pierakstieties, lai salīdzinātu savu pašreizējo sēriju ar citiem lietotājiem.",
       participationDisabledBody: "Sēriju vietas ir paslēptas, kamēr dalība līderu sarakstā ir izslēgta. Ieslēdziet to atkal, lai redzētu citus lietotājus un savu vietu.",
@@ -1066,6 +1071,15 @@ const lvCatalog: TranslationCatalog = {
     title: "Pirmās atkārtošanas pamācība pabeigta",
     description: "Izslēdziet, lai, atkārtojot kartīti, atkal redzētu pamācību.",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "Izvēlieties, uz cik ilgu laiku atlikt kartīti katrā režīmā.",
+    laterToggleTitle: "Rādīt pogu “Vēlāk”",
+    practiceSubtitle: "Katram vērtējumam un pogai “Vēlāk” iestatiet, pēc cik ilga laika kartīte atgriezīsies.",
+    hours: "{{label}} (stundas)",
+    minutes: "{{label}} (minūtes)",
+    invalidDuration: "Ievadiet pozitīvu vērtību, kas atbilst veselam sekunžu skaitam.",
+    durationTooLong: "Intervāls ir pārāk ilgs. Ievadiet mazāku vērtību.",
+  },
   reviewAnimationsSettings: {
     title: "Atkārtošanas animācijas",
     subtitle: "Pārvaldiet reakciju animācijas, kas tiek rādītas pēc kartīšu novērtēšanas.",
@@ -1179,6 +1193,8 @@ const lvCatalog: TranslationCatalog = {
       createCard: "Izveidot kartīti manuāli",
       createWithAi: "Izveidot kartītes ar MI",
       edit: "Rediģēt",
+      later: "Vēlāk",
+      laterAriaLabel: "Rādīt šo kartīti vēlāk",
       retry: "Mēģināt vēlreiz",
       revealAnswer: "Rādīt atbildi",
       reviewAllCards: "Atkārtot visas kartītes · {{count}} jāatkārto",
@@ -1239,8 +1255,16 @@ const lvCatalog: TranslationCatalog = {
       unavailable: "Multivide nav pieejama",
       videoLabel: "Video pielikums",
     },
+    mode: {
+      label: "Mācību režīms",
+      review: "Atkārtošana",
+      practice: "Treniņš",
+      reviewDescription: "Jūsu vērtējums nosaka, kad katra kartīte būs jāatkārto.",
+      practiceDescription: "Vingrinieties ar atlasītajām kartītēm, nemainot atkārtošanas grafiku. Kartītes var atgriezties agrāk, nekā plānots.",
+    },
     moreActions: {
-      ariaLabel: "Vairāk atkārtošanas darbību",
+      ariaLabel: "Mācību opcijas",
+      close: "Aizvērt mācību opcijas",
     },
     queue: {
       close: "Aizvērt rindu",

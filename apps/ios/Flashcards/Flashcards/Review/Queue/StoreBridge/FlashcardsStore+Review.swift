@@ -1,5 +1,58 @@
 import Foundation
 
+private func readReviewCards<Result>(
+    scope: ReviewStudyScope, read: (LocalDatabase) throws -> Result
+) throws -> Result {
+    let database = try LocalDatabase(readOnlyDatabaseURL: scope.databaseURL)
+    let result = try database.core.inReadTransaction {
+        let settings = try database.workspaceSettingsStore.loadCloudSettings()
+        guard settings.installationId == scope.installationId, settings.linkedUserId == scope.userId,
+              try database.workspaceSettingsStore.loadWorkspace().workspaceId == scope.workspaceId else {
+            throw LocalStoreError.validation("Review owner changed for workspace \(scope.workspaceId)")
+        }
+        return try read(database)
+    }
+    try database.close()
+    return result
+}
+
+@concurrent
+private func loadReviewRollbackCard(scope: ReviewStudyScope, cardId: String) async throws -> Card? {
+    try readReviewCards(scope: scope) { database in
+        try database.loadEligibleReviewCard(
+            workspaceId: scope.workspaceId, cardId: cardId, reviewFilter: scope.filter, now: Date()
+        )?.card
+    }
+}
+
+// The SQL window already checked the cards it returned. A retained card outside
+// that window needs the same owner, hold, due and filter checks.
+@concurrent
+private func loadReviewPins(
+    scope: ReviewStudyScope?, ids: Set<String>, outside window: [Card], query: ReviewQueryDefinition, now: Date
+) async throws -> [Card]? {
+    guard let scope, scope.installationId != nil else { return nil }
+    let missing = ids.subtracting(window.lazy.map(\.cardId))
+    guard !missing.isEmpty else { return [] }
+    return try readReviewCards(scope: scope) { database in
+        Array(try database.loadEligibleReviewCards(
+            workspaceId: scope.workspaceId, cardIds: missing, reviewQueryDefinition: query, now: now
+        ).values)
+    }
+}
+
+@MainActor
+func trackReviewActionFailure(_ action: AnalyticsReviewAction, error: Error) {
+    let reason: AnalyticsReviewActionFailureReason
+    switch error {
+    case LocalStoreError.storageFull: reason = .storageFull
+    case LocalStoreError.uninitialized, LocalStoreError.notFound: reason = .unavailable
+    case LocalStoreError.validation, is PendingGuestUpgradeLocalMutationError: reason = .conflict
+    default: reason = .storageError
+    }
+    Analytics.track(.reviewActionFailed(action: action, reason: reason), screen: .review)
+}
+
 private enum ReviewStateReconcileTrigger: Equatable {
     case cloudSyncSilently
     case cloudSyncWithVisibleChangeBanner
@@ -110,6 +163,32 @@ private func addReviewForegroundOperationBreadcrumb(
 
 @MainActor
 extension FlashcardsStore {
+    var reviewStudyScope: ReviewStudyScope? {
+        guard let workspaceId = self.workspace?.workspaceId, let databaseURL = self.localDatabaseURL else { return nil }
+        return ReviewStudyScope(
+            sessionId: self.reviewRuntime.state.sessionId, serverRevision: self.cloudServerIdentityRevision,
+            installationId: self.cloudSettings?.installationId, userId: self.cloudSettings?.linkedUserId,
+            workspaceId: workspaceId, filter: self.selectedReviewFilter,
+            resetRevision: self.reviewPresentationResetRevision, databaseURL: databaseURL
+        )
+    }
+
+    var preparedReviewHead: [PreparedReviewRevealStatePreparation] {
+        guard let head = self.reviewRuntime.preparedHead, head.scope == self.reviewStudyScope else { return [] }
+        return head.states
+    }
+
+    func reviewActionOwner() throws -> ReviewActionOwner {
+        guard let settings = self.cloudSettings, let workspaceId = self.workspace?.workspaceId else {
+            throw LocalStoreError.uninitialized("Review account is unavailable")
+        }
+        let configuration = try self.currentCloudServiceConfiguration()
+        return ReviewActionOwner(
+            scope: try ReviewModeScope(workspaceId: workspaceId, cloudSettings: settings),
+            configurationMode: configuration.mode, apiBaseUrl: configuration.apiBaseUrl
+        )
+    }
+
     func selectReviewFilter(reviewFilter: ReviewFilter) {
         self.extendCloudSyncFastPolling(now: Date())
         self.rebuildReviewDataReportingFailure(reason: .filterChanged(reviewFilter), now: Date())
@@ -220,6 +299,11 @@ extension FlashcardsStore {
                 requestedReviewFilter: requestedReviewFilter,
                 resolvedReviewFilter: resolvedReviewQuery.reviewFilter
             )
+        if startsNewSession {
+            self.reviewRuntime.state.sessionId = UUID()
+            self.reviewRuntime.state.lastTransitionId = nil
+            self.reviewRuntime.preparedHead = nil
+        }
         let requestedFirstCard: Card?
         if case .startNewSessionShowingCard(let card) = shownCardIntent {
             requestedFirstCard = card
@@ -268,6 +352,7 @@ extension FlashcardsStore {
 
         self.startReviewCountsLoad(request: plan.countsRequest)
 
+        let scope = self.reviewStudyScope
         let headLoadStartedAt = Date()
         addReviewForegroundOperationBreadcrumb(
             store: self,
@@ -282,6 +367,18 @@ extension FlashcardsStore {
             errorSummary: nil
         )
         let headTask = Task { @MainActor in
+            defer {
+                let requestId = plan.headRequest.requestId
+                if self.reviewStudyScope != scope, self.reviewRuntime.state.activeReviewLoadRequestId == requestId {
+                    self.reviewRuntime.clearActiveReviewLoad(requestId: requestId)
+                    self.isReviewHeadLoading = false
+                    if self.reviewRuntime.state.activeReviewCountsRequestId == requestId {
+                        self.reviewRuntime.cancelActiveReviewCountsLoad()
+                        self.isReviewCountsLoading = false
+                    }
+                    self.appliedReviewLoadState = .incomplete
+                }
+            }
             do {
                 let reviewHeadState = try await self.dependencies.reviewHeadLoader(
                     plan.headRequest.databaseURL,
@@ -291,6 +388,15 @@ extension FlashcardsStore {
                     plan.headRequest.now,
                     plan.headRequest.seedQueueSize
                 )
+                let seed = reviewHeadState.seedReviewQueue
+                let ids = Set([preservedPresentedReviewCard?.cardId, preservedNextReviewCard?.cardId].compactMap { $0 })
+                let pins = try await loadReviewPins(
+                    scope: scope, ids: ids, outside: seed, query: plan.headRequest.reviewQueryDefinition, now: now
+                )
+                let prepared = await prepareReviewReveals(
+                    cards: ids.isEmpty ? Array(seed.prefix(2)) : [], policy: .review(self.schedulerSettings), now: now
+                )
+                guard !Task.isCancelled, self.reviewStudyScope == scope else { return }
                 // A card rated or changed during the load may have left review since the load started.
                 let preparedNextReviewCard = presentedReviewCardForBackgroundRefresh(
                     reviewQueue: reviewHeadState.seedReviewQueue,
@@ -298,13 +404,14 @@ extension FlashcardsStore {
                     pendingReviewCardIds: self.pendingReviewCardIds,
                     resolvedReviewFilter: reviewHeadState.resolvedReviewFilter,
                     decks: self.decks,
-                    cards: self.cards,
+                    cards: pins ?? self.cards,
                     now: plan.headRequest.now
                 )
                 guard let nextReviewState = self.reviewRuntime.applyReviewHeadLoadSuccess(
                     publishedState: self.currentReviewPublishedState(),
                     reviewHeadState: reviewHeadState,
                     preparedNextReviewCard: preparedNextReviewCard,
+                    ineligiblePins: pins.map { ids.subtracting(($0 + seed).map(\.cardId)) } ?? [],
                     requestId: plan.headRequest.requestId,
                     sourceVersion: plan.headRequest.sourceVersion
                 ) else {
@@ -323,6 +430,9 @@ extension FlashcardsStore {
                     publishedState: nextReviewState,
                     errorSummary: nil
                 )
+                if let scope, !prepared.isEmpty {
+                    self.reviewRuntime.preparedHead = (scope, prepared)
+                }
                 self.applyReviewPublishedState(reviewState: nextReviewState)
                 self.publishAppliedReviewLoadCutoffIfReady(now: plan.headRequest.now)
                 self.persistSelectedReviewFilter(reviewFilter: nextReviewState.selectedReviewFilter)
@@ -330,7 +440,8 @@ extension FlashcardsStore {
             } catch is CancellationError {
                 return
             } catch {
-                guard let nextReviewState = self.reviewRuntime.applyReviewHeadLoadFailure(
+                guard self.reviewStudyScope == scope,
+                      let nextReviewState = self.reviewRuntime.applyReviewHeadLoadFailure(
                     publishedState: self.currentReviewPublishedState(),
                     requestId: plan.headRequest.requestId,
                     sourceVersion: plan.headRequest.sourceVersion
@@ -494,6 +605,7 @@ extension FlashcardsStore {
                     publishedState: nextReviewState,
                     errorSummary: nil
                 )
+                self.reviewRuntime.state.reviewCountsSourceVersion = request.sourceVersion
                 self.applyReviewPublishedState(reviewState: nextReviewState)
                 self.publishAppliedReviewLoadCutoffIfReady(now: request.now)
             } catch is CancellationError {
@@ -527,7 +639,7 @@ extension FlashcardsStore {
         self.reviewRuntime.setActiveReviewCountsTask(task: countsTask, requestId: request.requestId)
     }
 
-    func startReviewQueueChunkLoadIfNeeded(now: Date) {
+    func startReviewQueueChunkLoadIfNeeded(now: Date, preparedQuery: ResolvedReviewQuery? = nil) {
         guard let databaseURL = self.localDatabaseURL else {
             return
         }
@@ -538,7 +650,7 @@ extension FlashcardsStore {
         let requestedReviewFilter = self.selectedReviewFilter
         let resolvedReviewQuery: ResolvedReviewQuery
         do {
-            resolvedReviewQuery = try requireLocalDatabase(database: self.database).loadResolvedReviewQuery(
+            resolvedReviewQuery = try preparedQuery ?? requireLocalDatabase(database: self.database).loadResolvedReviewQuery(
                 workspaceId: workspaceId,
                 reviewFilter: requestedReviewFilter
             )
@@ -709,6 +821,7 @@ extension FlashcardsStore {
             return
         }
 
+        let submissionScope = self.reviewStudyScope
         let onboardingOwnerUserId = self.cloudSettings?.linkedUserId
         let onboardingInstallationId = self.cloudSettings?.installationId
         do {
@@ -728,12 +841,17 @@ extension FlashcardsStore {
                     reviewedTimeZone: request.reviewedTimeZone
                 )
             )
+            guard !Task.isCancelled, self.reviewRuntime.ownsReviewSubmission(request) else { return }
             self.applyWorkspaceReviewDueRating(
                 previousCard: reviewChange.previousCard,
                 ratedCard: reviewChange.ratedCard,
                 reviewDueSourceVersion: reviewDueSourceVersion
             )
         } catch {
+            if let submissionScope, self.reviewStudyScope?.hasSameWorkspaceOwner(as: submissionScope) != true {
+                self.applyStaleReviewSubmissionCompletion(request: request)
+                return
+            }
             await self.handleReviewSubmissionFailure(request: request, submissionError: error)
             return
         }
@@ -746,6 +864,7 @@ extension FlashcardsStore {
 
         let now = Date()
         self.reviewRuntime.invalidateReviewSource()
+        let sourceVersion = self.reviewRuntime.currentReviewSourceVersion()
         let reviewedAt = parseIsoTimestamp(value: request.reviewedAtClient) ?? now
         self.recordSuccessfulReviewNotificationEffects(
             reviewedAt: reviewedAt,
@@ -753,22 +872,24 @@ extension FlashcardsStore {
             now: now
         )
         guard self.reviewSubmissionRequestMatchesCurrentContext(request: request, now: now) else {
-            await self.applyStaleSuccessfulReviewSubmissionCompletion(request: request, now: now)
+            await self.applyStaleSuccessfulReviewSubmissionCompletion(request: request, now: now, sourceVersion: sourceVersion)
             return
         }
 
+        self.reviewRuntime.state.pendingReviewTransitions[request.cardId]?.committedSourceVersion = sourceVersion
         // A rating never reads the whole workspace. See docs/fsrs-scheduling-logic.md#non-blocking-review.
         do {
             try await self.applyRatedCardLocally(workspaceId: request.workspaceId, cardId: request.cardId, now: now)
-            _ = try await self.reconcileReviewState(
-                now: now,
-                trigger: .localReview
-            )
+            try await self.reconcileSavedReviewAction(now: now, trigger: .localReview, sourceVersion: sourceVersion)
         } catch {
+            guard !Task.isCancelled, self.reviewRuntime.ownsReviewSubmission(request) else { return }
+            self.retireCommittedReviewSnapshot(request.cardSnapshot)
             self.applyStaleReviewSubmissionCompletion(request: request)
             self.settleReviewSourceRefreshFailure(error: error)
             return
         }
+        guard !Task.isCancelled, self.reviewRuntime.ownsReviewSubmission(request) else { return }
+        self.retireCommittedReviewSnapshot(request.cardSnapshot)
         let completionValidationContext = self.makeReviewSubmissionRollbackValidationContext(now: now)
         // The shown card must never change before it is rated, so a queue that only reordered or gained
         // cards (an `Again` card becoming due) completes normally; a reload would replace the card (a blink).
@@ -777,7 +898,6 @@ extension FlashcardsStore {
             request: request,
             validationContext: completionValidationContext
         ) else {
-            // The rated card and the queue window are already current; only the pending state settles.
             self.applyStaleReviewSubmissionCompletion(request: request)
             return
         }
@@ -799,18 +919,6 @@ extension FlashcardsStore {
             reviewedTimeZone: request.reviewedTimeZone,
             rating: request.rating
         )
-        func triggerSuccessfulReviewCloudSync() {
-            self.triggerCloudSyncIfLinked(
-                trigger: CloudSyncTrigger(
-                    source: .localMutation,
-                    now: now,
-                    extendsFastPolling: true,
-                    allowsVisibleChangeBanner: false,
-                    surfacesGlobalErrorMessage: false,
-                    capturesTechnicalFailures: false
-                )
-            )
-        }
 
         self.pendingStoreReviewRequestAttempt = nil
         self.savedReviewPromptOpportunity = SavedReviewPromptOpportunity(
@@ -818,7 +926,155 @@ extension FlashcardsStore {
             rating: request.rating,
             reviewFilter: request.reviewContext.selectedReviewFilter
         )
-        triggerSuccessfulReviewCloudSync()
+        self.triggerReviewActionSync(now: now)
+    }
+
+    private func retireCommittedReviewSnapshot(_ snapshot: Card) {
+        // A newer window may already contain the same card on its next schedule.
+        let previousCount = self.reviewQueue.count
+        self.reviewQueue.removeAll { card in
+            card.cardId == snapshot.cardId && card.workspaceId == snapshot.workspaceId
+                && card.fsrsLastReviewedAt == snapshot.fsrsLastReviewedAt
+        }
+        if self.reviewQueue.count != previousCount {
+            self.reviewCounts = ReviewCounts(
+                dueCount: max(0, self.reviewCounts.dueCount - 1), totalCount: self.reviewCounts.totalCount
+            )
+        }
+    }
+
+    private func reconcileSavedReviewAction(
+        now: Date, trigger: ReviewStateReconcileTrigger, sourceVersion: Int
+    ) async throws {
+        let scope = self.reviewStudyScope
+        var needsRefresh: Bool {
+            !Task.isCancelled && !self.isReviewHeadLoading && self.reviewStudyScope == scope
+                && self.reviewRuntime.state.reviewCountsSourceVersion != sourceVersion
+                && self.reviewRuntime.reviewSourceVersionMatches(sourceVersion: sourceVersion)
+        }
+        // An older save can release its suppression during these reads. Retry once for the latest save.
+        do {
+            guard needsRefresh else { return }
+            let outcome = try await self.reconcileReviewState(now: now, trigger: trigger)
+            if outcome == .deferred && needsRefresh {
+                _ = try await self.reconcileReviewState(now: Date(), trigger: trigger)
+            }
+        } catch where !needsRefresh {
+            // A stale read failure must not cancel the replacement load.
+            return
+        }
+    }
+
+    private func triggerReviewActionSync(now: Date) {
+        self.triggerCloudSyncIfLinked(
+            trigger: CloudSyncTrigger(
+                source: .localMutation, now: now, extendsFastPolling: true,
+                allowsVisibleChangeBanner: false, surfacesGlobalErrorMessage: false, capturesTechnicalFailures: false
+            )
+        )
+    }
+
+    func enqueueReviewModeAction(
+        _ action: ReviewModeSubmission.Action,
+        query: ResolvedReviewQuery,
+        rollbackPractice: @escaping @MainActor () async throws -> Void = {}
+    ) throws {
+        guard let executor = self.dependencies.reviewSubmissionExecutor as? any ReviewModeSubmissionExecuting else {
+            throw self.reviewRuntime.reviewSubmissionExecutorUnavailableError()
+        }
+        try self.assertLocalOutboxMutationAllowedDuringPendingGuestUpgrade()
+        let owner = try self.reviewActionOwner()
+        guard let scope = self.reviewStudyScope, scope.filter == query.reviewFilter else {
+            throw LocalStoreError.validation("Review selection changed before saving the action")
+        }
+        let request = ReviewModeSubmission(owner: owner, query: query, action: action)
+        if case .deferReview(let card, let occurredAt, _) = action {
+            guard self.presentedReviewCard?.cardId == card.cardId, !self.isReviewPending(cardId: card.cardId) else {
+                throw LocalStoreError.validation("Card \(card.cardId) is no longer the current Review question")
+            }
+            self.applyReviewPublishedState(
+                reviewState: self.reviewRuntime.advanceReview(
+                    publishedState: self.currentReviewPublishedState(), cardId: card.cardId,
+                    transitionId: request.operationId
+                )
+            )
+            self.startReviewQueueChunkLoadIfNeeded(now: occurredAt, preparedQuery: query)
+        }
+        let promotedCardId = self.presentedReviewCard?.cardId
+        Task { @MainActor in
+            defer {
+                // Switching servers can keep the local workspace and its pending IDs.
+                if case .deferReview(let card, _, _) = action,
+                   self.reviewStudyScope?.hasSameWorkspaceOwner(as: scope) != true,
+                   self.reviewRuntime.state.pendingReviewTransitions[card.cardId]?.id == request.operationId {
+                    self.reviewRuntime.state.pendingReviewTransitions[card.cardId] = nil
+                    self.pendingReviewCardIds.remove(card.cardId)
+                }
+            }
+            do {
+                try self.assertLocalOutboxMutationAllowedDuringPendingGuestUpgrade()
+                try await executor.submitReviewModeAction(request)
+            } catch {
+                guard self.reviewStudyScope?.hasSameWorkspaceOwner(as: scope) == true else { return }
+                switch action {
+                case .deferReview(let card, _, _):
+                    guard self.reviewRuntime.state.pendingReviewTransitions[card.cardId]?.id == request.operationId else { return }
+                    trackReviewActionFailure(.deferCard(mode: .review), error: error)
+                    await self.restoreFailedReviewAction(
+                        cardId: card.cardId, transitionId: request.operationId, error: error, scope: scope
+                    ) {
+                        self.reviewRuntime.state.lastTransitionId == request.operationId
+                            && self.presentedReviewCard?.cardId == promotedCardId
+                    }
+                case .practice:
+                    guard self.reviewStudyScope?.sharesWorkspace(with: scope) == true else { return }
+                    trackReviewActionFailure(.practiceAnswer, error: error)
+                    var message = Flashcards.errorMessage(error: error)
+                    if self.reviewStudyScope == scope {
+                        do {
+                            try await rollbackPractice()
+                        } catch {
+                            message += "\n\nReload failed: \(Flashcards.errorMessage(error: error))"
+                        }
+                    }
+                    guard self.reviewStudyScope?.sharesWorkspace(with: scope) == true else { return }
+                    self.reviewSubmissionFailure = ReviewSubmissionFailure(id: request.operationId, message: message)
+                }
+                return
+            }
+
+            guard self.reviewStudyScope?.hasSameWorkspaceOwner(as: scope) == true else { return }
+            let now = Date()
+            switch action {
+            case .practice:
+                guard self.reviewStudyScope?.sharesWorkspace(with: scope) == true else { return }
+                self.triggerReviewActionSync(now: now)
+                NotificationCenter.default.post(
+                    name: PracticeHistoryInvalidation.notificationName,
+                    object: PracticeHistoryInvalidation(
+                        scope: owner.scope, configurationMode: owner.configurationMode, apiBaseUrl: owner.apiBaseUrl
+                    )
+                )
+            case .deferReview(let card, _, let delaySeconds):
+                guard self.reviewRuntime.state.pendingReviewTransitions[card.cardId]?.id == request.operationId else { return }
+                self.reviewRuntime.state.pendingReviewTransitions[card.cardId] = nil
+                self.retireCommittedReviewSnapshot(card)
+                self.pendingReviewCardIds.remove(card.cardId)
+                self.triggerReviewActionSync(now: now)
+                Analytics.track(.reviewDeferred(mode: .review, delaySeconds: delaySeconds), screen: .review)
+                self.reviewRuntime.invalidateReviewSource()
+                self.reviewDueSourceVersion += 1
+                self.reviewScheduleVersion += 1
+                self.resumeReviewLoadsInvalidatedBySourceChange(now: now)
+                do {
+                    try await self.reconcileSavedReviewAction(
+                        now: now, trigger: .staleLocalReview, sourceVersion: self.reviewRuntime.currentReviewSourceVersion()
+                    )
+                } catch {
+                    self.settleReviewSourceRefreshFailure(error: error)
+                }
+            }
+        }
     }
 
     private func reviewSubmissionRequestMatchesCurrentContext(
@@ -870,83 +1126,89 @@ extension FlashcardsStore {
 
     private func applyStaleSuccessfulReviewSubmissionCompletion(
         request: ReviewSubmissionRequest,
-        now: Date
+        now: Date,
+        sourceVersion: Int
     ) async {
+        self.retireCommittedReviewSnapshot(request.cardSnapshot)
         self.applyStaleReviewSubmissionCompletion(request: request)
         do {
             try await self.applyRatedCardLocally(workspaceId: request.workspaceId, cardId: request.cardId, now: now)
             // This rating did not advance the current session, so its prepared next card stays.
             // See docs/fsrs-scheduling-logic.md#non-blocking-review.
-            _ = try await self.reconcileReviewState(now: now, trigger: .staleLocalReview)
+            try await self.reconcileSavedReviewAction(now: now, trigger: .staleLocalReview, sourceVersion: sourceVersion)
         } catch {
             self.settleReviewSourceRefreshFailure(error: error)
         }
     }
 
     func handleReviewSubmissionFailure(request: ReviewSubmissionRequest, submissionError: Error) async {
-        let submissionErrorMessage = Flashcards.errorMessage(error: submissionError)
+        guard !Task.isCancelled, self.reviewRuntime.ownsReviewSubmission(request) else { return }
         Analytics.track(
             .reviewAnswerFailed(reason: analyticsReviewAnswerFailureReason(error: submissionError)),
             screen: .review
         )
-        let now = Date()
-        // Capture the pre-refresh validation context once so the staleness classification
-        // is independent of the bootstrap-refresh outcome below. The catch branch reuses
-        // this same snapshot when the refresh throws and a fresh context is unavailable;
-        // rollback-card selection still requires fresh data and is suppressed in that case.
-        let preRefreshValidationContext = self.makeReviewSubmissionRollbackValidationContext(now: now)
-        guard self.reviewSubmissionRequestMatchesCurrentSession(
-            request: request,
-            validationContext: preRefreshValidationContext
-        ) else {
+        guard self.reviewSubmissionRequestMatchesCurrentContext(request: request, now: Date()) else {
             self.applyStaleReviewSubmissionCompletion(request: request)
+            let sessionChanged = request.sessionId.map { $0 != self.reviewRuntime.state.sessionId } ?? false
+            if self.workspace?.workspaceId == request.workspaceId,
+               sessionChanged || self.selectedReviewFilter != request.reviewContext.selectedReviewFilter {
+                self.reportReviewFailureInCurrentFilter(id: request.id, message: Flashcards.errorMessage(error: submissionError))
+            }
             return
         }
 
-        do {
-            let bootstrapRefreshOutcome = try await self.refreshBootstrapSnapshotWithoutReset(now: now)
-            if bootstrapRefreshOutcome.didChange {
-                self.localReadVersion += 1
-            }
-            let rollbackValidationContext = self.makeReviewSubmissionRollbackValidationContext(now: now)
-            guard self.reviewSubmissionRequestMatchesCurrentSession(
+        await self.restoreFailedReviewAction(
+            cardId: request.cardId, transitionId: request.id, error: submissionError, scope: self.reviewStudyScope
+        ) {
+            (request.sessionId == nil || self.reviewRuntime.state.lastTransitionId == request.id)
+            && self.reviewSubmissionRequestMatchesCurrentSession(
                 request: request,
-                validationContext: rollbackValidationContext
-            ) else {
-                self.applyStaleReviewSubmissionCompletion(request: request)
-                return
-            }
-
-            self.applyReviewPublishedState(
-                reviewState: self.reviewRuntime.failReviewSubmission(
-                    publishedState: self.currentReviewPublishedState(),
-                    request: request,
-                    message: submissionErrorMessage,
-                    validationContext: rollbackValidationContext
-                )
-            )
-        } catch {
-            let reloadErrorMessage = Flashcards.errorMessage(error: error)
-            // Re-run the staleness gate against the pre-refresh snapshot so the
-            // classification stays consistent with the early check above, regardless of
-            // refresh outcome. Rollback-card selection requires fresh data we no longer
-            // have, so we pass nil to suppress it.
-            guard self.reviewSubmissionRequestMatchesCurrentSession(
-                request: request,
-                validationContext: preRefreshValidationContext
-            ) else {
-                self.applyStaleReviewSubmissionCompletion(request: request)
-                return
-            }
-            self.applyReviewPublishedState(
-                reviewState: self.reviewRuntime.failReviewSubmission(
-                    publishedState: self.currentReviewPublishedState(),
-                    request: request,
-                    message: "\(submissionErrorMessage)\n\nReload failed: \(reloadErrorMessage)",
-                    validationContext: nil
-                )
+                validationContext: self.makeReviewSubmissionRollbackValidationContext(now: Date())
             )
         }
+    }
+
+    private func restoreFailedReviewAction(
+        cardId: String, transitionId: String, error: Error, scope: ReviewStudyScope?, stillCurrent: () -> Bool
+    ) async {
+        var message = Flashcards.errorMessage(error: error)
+        var candidate: Card?
+        do {
+            guard let scope else { throw LocalStoreError.uninitialized("Local database is unavailable") }
+            // A sync can prune the pending card without changing the visible seed or the raw card cache.
+            while self.reviewStudyScope == scope && !Task.isCancelled {
+                let version = self.reviewRuntime.currentReviewSourceVersion()
+                let eligible = try await loadReviewRollbackCard(scope: scope, cardId: cardId)
+                guard self.reviewRuntime.reviewSourceVersionMatches(sourceVersion: version) else { continue }
+                candidate = eligible
+                break
+            }
+        } catch {
+            message += "\n\nReload failed: \(Flashcards.errorMessage(error: error))"
+        }
+        guard self.reviewStudyScope == scope else {
+            guard self.reviewRuntime.state.pendingReviewTransitions[cardId]?.id == transitionId else { return }
+            self.reviewRuntime.state.pendingReviewTransitions[cardId] = nil
+            self.pendingReviewCardIds.remove(cardId)
+            if let scope, self.reviewStudyScope?.sharesWorkspace(with: scope) == true {
+                self.reportReviewFailureInCurrentFilter(id: transitionId, message: message)
+            }
+            return
+        }
+        guard !Task.isCancelled, self.pendingReviewCardIds.contains(cardId) else { return }
+        self.applyReviewPublishedState(
+            reviewState: self.reviewRuntime.failReviewSubmission(
+                publishedState: self.currentReviewPublishedState(), cardId: cardId, transitionId: transitionId,
+                message: message, eligibleRollbackCard: candidate, restorePresentation: stillCurrent()
+            )
+        )
+    }
+
+    private func reportReviewFailureInCurrentFilter(id: String, message: String) {
+        if self.presentedReviewCard == nil {
+            self.presentedReviewCard = self.reviewRuntime.visibleReviewQueue(publishedState: self.currentReviewPublishedState()).first
+        }
+        self.reviewSubmissionFailure = ReviewSubmissionFailure(id: id, message: message)
     }
 
     private func makeReviewSubmissionRollbackValidationContext(
@@ -1002,6 +1264,8 @@ extension FlashcardsStore {
         }
         let currentReviewState = self.currentReviewPublishedState()
         let reviewSourceVersion = self.reviewRuntime.currentReviewSourceVersion()
+        let scope = self.reviewStudyScope
+        self.reviewRuntime.state.resolvedReviewQuery = resolvedReviewQuery
         let reconciliationGeneration = self.reviewRuntime.beginReviewReconciliation()
         let currentEffectiveQueue = self.reviewRuntime.effectiveReviewQueue(publishedState: currentReviewState)
         let currentCardId = currentReviewCard(reviewQueue: currentEffectiveQueue)?.cardId
@@ -1037,10 +1301,14 @@ extension FlashcardsStore {
 
         let reviewCounts = try await reviewCountsTask
         let reviewQueueWindowState = try await reviewQueueWindowTask
+        let pins = try await loadReviewPins(
+            scope: scope, ids: Set([currentCardId, currentPreparedNextCardId].compactMap { $0 }),
+            outside: reviewQueueWindowState.reviewQueue, query: resolvedReviewQuery.queryDefinition, now: now
+        )
         try Task.checkCancellation()
         try validateContext()
 
-        guard self.database === database, workspaceId == self.workspace?.workspaceId else {
+        guard self.database === database, workspaceId == self.workspace?.workspaceId, self.reviewStudyScope == scope else {
             return .deferred
         }
         guard currentReviewState == self.currentReviewPublishedState() else {
@@ -1060,7 +1328,7 @@ extension FlashcardsStore {
             pendingReviewCardIds: currentReviewState.pendingReviewCardIds,
             resolvedReviewFilter: resolvedReviewQuery.reviewFilter,
             decks: self.decks,
-            cards: self.cards,
+            cards: pins ?? self.cards,
             now: now
         )
         // If the shown card left review, the prepared next card is first here and becomes the shown card.
@@ -1074,7 +1342,7 @@ extension FlashcardsStore {
             pendingReviewCardIds: currentReviewState.pendingReviewCardIds,
             resolvedReviewFilter: resolvedReviewQuery.reviewFilter,
             decks: self.decks,
-            cards: self.cards,
+            cards: pins ?? self.cards,
             now: now
         )
         let nextPresentedReviewCard = preservedPresentedReviewCard ?? refreshedReviewQueue.first { card in
@@ -1101,17 +1369,14 @@ extension FlashcardsStore {
             schedulerSettings: self.schedulerSettings,
             seedQueueSize: reviewSeedQueueSize
         )
-        let pendingReviewCardIds = currentReviewState.pendingReviewCardIds
-        let currentNonPendingReviewQueue = currentReviewState.reviewQueue.filter { card in
-            pendingReviewCardIds.contains(card.cardId) == false
-        }
         let didChangeReviewSession = currentSignature != nextSignature
         let didChangeReviewCounts = currentReviewState.reviewCounts != reviewCounts
-        let didChangeLoadedReviewQueue = currentNonPendingReviewQueue != refreshedReviewQueue
+        let didChangeLoadedReviewQueue = currentReviewState.reviewQueue != refreshedReviewQueue
         let didChangePresentedReviewCard = currentReviewState.presentedReviewCard != nextPresentedReviewCard
 
         let didChange = didChangeReviewSession || didChangeReviewCounts || didChangeLoadedReviewQueue
             || didChangePresentedReviewCard
+        self.reviewRuntime.state.reviewCountsSourceVersion = reviewSourceVersion
         let replacesCountsLoad = currentReviewState.isReviewCountsLoading
         if didChange || replacesCountsLoad {
             if replacesCountsLoad {

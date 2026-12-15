@@ -13,6 +13,11 @@ struct ReviewQueuePublishedState: Hashable {
 }
 
 struct ReviewQueueRuntimeState {
+    var sessionId = UUID()
+    var resolvedReviewQuery: ResolvedReviewQuery?
+    var lastTransitionId: String?
+    var pendingReviewTransitions: [String: (id: String, committedSourceVersion: Int?)] = [:]
+    var reviewCountsSourceVersion: Int?
     var activeReviewLoadTask: Task<Void, Never>?
     var activeReviewLoadRequestId: String?
     var activeReviewCountsTask: Task<Void, Never>?
@@ -28,6 +33,10 @@ struct ReviewQueueRuntimeState {
 }
 
 struct ReviewQueueRuntime {
+    #if !os(watchOS)
+    var scheduledPresentation: (cardId: String, id: UUID)?
+    var preparedHead: (scope: ReviewStudyScope, states: [PreparedReviewRevealStatePreparation])?
+    #endif
     let reviewSeedQueueSize: Int
     let reviewQueueReplenishmentThreshold: Int
     var state: ReviewQueueRuntimeState
@@ -89,6 +98,12 @@ struct ReviewQueueRuntime {
         decks: [Deck]
     ) -> Int {
         publishedState.pendingReviewCardIds.reduce(into: 0) { count, cardId in
+            // A concurrent refresh may already exclude a saved rating still awaiting its own window.
+            if let committed = self.state.pendingReviewTransitions[cardId]?.committedSourceVersion,
+               let counted = self.state.reviewCountsSourceVersion, counted >= committed,
+               !publishedState.reviewQueue.contains(where: { $0.cardId == cardId }) {
+                return
+            }
             guard let card = cards.first(where: { $0.cardId == cardId }),
                   cardMatchesResolvedReviewFilter(reviewFilter: publishedState.selectedReviewFilter, decks: decks, card: card) else {
                 return

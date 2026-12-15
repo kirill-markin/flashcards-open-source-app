@@ -4,6 +4,8 @@ import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressSummar
 import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressStreakDayState
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressLeaderboardProfileStatus
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressLeaderboardWindowKey
+import com.flashcardsopensourceapp.data.local.model.progress.ProgressPracticeIdentity
+import com.flashcardsopensourceapp.data.local.model.progress.ProgressPracticePeriod
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressReviewScheduleBucketKey
 import java.time.LocalDate
 
@@ -84,6 +86,14 @@ data class ProgressReviewScheduleSectionUiState(
 data class ProgressRecordDayUiState(
     val date: LocalDate,
     val reviewCount: Int
+)
+
+data class ProgressPracticeSectionUiState(
+    val identity: ProgressPracticeIdentity,
+    val from: LocalDate,
+    val to: LocalDate,
+    val lifetime: ProgressPracticePeriod,
+    val period: ProgressPracticePeriod
 )
 
 /** Counts and bests from the server's insights, with today's local count competing for the bests. */
@@ -274,6 +284,7 @@ sealed interface ProgressUiState {
         val reviewScheduleSection: ProgressReviewScheduleSectionUiState?,
         /** Null until the server's insights have loaded. */
         val recordsSection: ProgressRecordsSectionUiState?,
+        val practiceSection: ProgressPracticeSectionUiState?,
         val leaderboardSection: ProgressLeaderboardSectionUiState,
         val streakLeaderboardSection: ProgressStreakLeaderboardSectionUiState,
         val leaderboardProfileSheet: ProgressLeaderboardProfileSheetUiState?

@@ -3,8 +3,14 @@ import { listWorkspaceTagsMatchingKeys } from "../cards";
 import type { CardStatus, ReviewResult } from "../cards";
 import { submitReviewInExecutor } from "../cards/review/reviews";
 import {
+  deferredReviewCardsSql,
+  excludeDeferredCardsSql,
+  liveReviewDeferralSql,
+} from "../cards/reviewDeferralsSql";
+import {
   queryWithWorkspaceScopeReadOnly,
   transactionWithWorkspaceScope,
+  transactionWithWorkspaceScopeReadOnly,
   type DatabaseExecutor,
 } from "../database";
 import { getDeck } from "../decks";
@@ -177,7 +183,6 @@ async function resolveReviewFilterTags(
 const recentlyReviewedWindow =
   "fsrs_last_reviewed_at BETWEEN now() - INTERVAL '1 hour' AND now()";
 
-/** A scheduled card is in the queue from its due_at on; a new card has a null due_at. */
 const dueNow = "due_at <= now()";
 
 /** The review queue in presentation order: due cards reviewed within the last hour, then the other
@@ -210,13 +215,13 @@ const reviewQueueBuckets: ReadonlyArray<
  * workspace, but as backend_app the RLS qual runs per visited row at an unmeasured cost. Measure
  * as backend_app before adding (workspace_id, created_at, card_id) WHERE deleted_at IS NULL AND
  * due_at IS NULL, and only once a workspace's accepted new cards are sparse. */
-function buildNextReviewCardQuery(tagFilter: string): string {
+function buildNextReviewCardQuery(cardFilter: string): string {
   const bucketQueries = reviewQueueBuckets.map((bucket, rank) =>
     [
       `(SELECT ${rank} AS bucket, card_id, front_text FROM content.cards`,
       "WHERE workspace_id = $1 AND deleted_at IS NULL AND status = 'active'",
       `AND ${bucket.condition}`,
-      tagFilter,
+      cardFilter,
       `ORDER BY ${bucket.tieBreaks} LIMIT 1)`,
     ].join(" "),
   );
@@ -228,15 +233,61 @@ function buildNextReviewCardQuery(tagFilter: string): string {
   ].join(" ");
 }
 
-/** The earliest due_at among the filter's scheduled cards that are not in the queue yet.
- * idx_cards_workspace_due_active supplies the due_at order the MIN reads. */
-function buildNextDueAtQuery(tagFilter: string): string {
-  return [
-    "SELECT MIN(due_at) AS next_due_at FROM content.cards",
-    "WHERE workspace_id = $1 AND deleted_at IS NULL AND status = 'active'",
-    `AND due_at IS NOT NULL AND NOT (${dueNow})`,
-    tagFilter,
-  ].join(" ");
+const futureCardsSql = [
+  "FROM content.cards",
+  "WHERE workspace_id = $1 AND deleted_at IS NULL AND status = 'active'",
+  `AND due_at IS NOT NULL AND NOT (${dueNow})`,
+].join(" ");
+
+type NextReviewCardResult = Readonly<{
+  workspaceId: string;
+  card: Readonly<{ cardId: string; frontText: string }> | null;
+  nextDueAt: string | null;
+}>;
+
+export async function nextReviewCardInExecutor(
+  executor: DatabaseExecutor,
+  workspaceId: string,
+  filterTags: ReadonlyArray<string> | null,
+): Promise<NextReviewCardResult> {
+  const probe = await executor.query<{ has_deferrals: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM content.review_deferrals AS deferral WHERE ${liveReviewDeferralSql}) AS has_deferrals`,
+    [workspaceId],
+  );
+  const hasDeferrals = probe.rows[0].has_deferrals;
+  const tagFilter = filterTags === null ? "" : "AND tags && $2::text[]";
+  const cardFilter = hasDeferrals ? `${tagFilter} ${excludeDeferredCardsSql}` : tagFilter;
+  const params = filterTags === null ? [workspaceId] : [workspaceId, filterTags];
+  const result = await executor.query<{
+    card_id: string;
+    front_text: string;
+  }>(buildNextReviewCardQuery(cardFilter), params);
+  const card = result.rows[0];
+  if (card !== undefined) {
+    return {
+      workspaceId,
+      card: { cardId: card.card_id, frontText: card.front_text },
+      nextDueAt: null,
+    };
+  }
+
+  // With the anti-join PostgreSQL cannot optimize MIN into an index stop.
+  // Only held cards need GREATEST, which ignores a new card's null due_at.
+  const nextAvailable = hasDeferrals
+    ? [
+      "SELECT LEAST(",
+      `  (SELECT due_at ${futureCardsSql} ${cardFilter} ORDER BY due_at LIMIT 1),`,
+      "  (SELECT MIN(GREATEST(cards.due_at, deferral.deferred_until))",
+      `   ${deferredReviewCardsSql} ${tagFilter})) AS next_due_at`,
+    ].join(" ")
+    : `SELECT MIN(due_at) AS next_due_at ${futureCardsSql} ${tagFilter}`;
+  const nextDue = await executor.query<{ next_due_at: Date | null }>(nextAvailable, params);
+  const nextDueAt = nextDue.rows[0].next_due_at;
+  return {
+    workspaceId,
+    card: null,
+    nextDueAt: nextDueAt === null ? null : new Date(nextDueAt).toISOString(),
+  };
 }
 
 /** Stateless on purpose: no reservation, lease or cursor, so a reconnecting voice client has no
@@ -244,42 +295,11 @@ function buildNextDueAtQuery(tagFilter: string): string {
 export async function nextReviewCard(
   context: AgentReviewContext,
   filter: AgentReviewCardFilter,
-): Promise<
-  Readonly<{
-    workspaceId: string;
-    card: Readonly<{ cardId: string; frontText: string }> | null;
-    /** Only with a null card: when the next card in the same filter comes due, null if none is scheduled. */
-    nextDueAt: string | null;
-  }>
-> {
+): Promise<NextReviewCardResult> {
   const filterTags = await resolveReviewFilterTags(context, filter);
-  const tagFilter = filterTags === null ? "" : "AND tags && $2::text[]";
-  const params =
-    filterTags === null
-      ? [context.workspaceId]
-      : [context.workspaceId, filterTags];
-  const result = await queryWithWorkspaceScopeReadOnly<{
-    card_id: string;
-    front_text: string;
-  }>(context, buildNextReviewCardQuery(tagFilter), params);
-  const card = result.rows[0];
-  if (card !== undefined) {
-    return {
-      workspaceId: context.workspaceId,
-      card: { cardId: card.card_id, frontText: card.front_text },
-      nextDueAt: null,
-    };
-  }
-
-  const nextDue = await queryWithWorkspaceScopeReadOnly<{
-    next_due_at: Date | null;
-  }>(context, buildNextDueAtQuery(tagFilter), params);
-  const nextDueAt = nextDue.rows[0]?.next_due_at ?? null;
-  return {
-    workspaceId: context.workspaceId,
-    card: null,
-    nextDueAt: nextDueAt === null ? null : new Date(nextDueAt).toISOString(),
-  };
+  return transactionWithWorkspaceScopeReadOnly(context, (executor) =>
+    nextReviewCardInExecutor(executor, context.workspaceId, filterTags),
+  );
 }
 
 /** An explicit step of the review flow, not an authorization boundary: SQL reads return both sides. */

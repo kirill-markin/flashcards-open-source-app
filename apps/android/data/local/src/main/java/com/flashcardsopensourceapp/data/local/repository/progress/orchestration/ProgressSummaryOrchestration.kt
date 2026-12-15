@@ -6,6 +6,8 @@ import com.flashcardsopensourceapp.data.local.database.entities.ReviewLogEntity
 import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceEntity
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.GuestSignInPendingException
+import com.flashcardsopensourceapp.data.local.model.progress.ProgressReviewHistoryWatermark
+import com.flashcardsopensourceapp.data.local.model.progress.ProgressSeriesScopeKey
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressSummaryScopeKey
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressSummarySnapshot
 import com.flashcardsopensourceapp.data.local.repository.CloudAccountRepository
@@ -13,6 +15,7 @@ import com.flashcardsopensourceapp.data.local.repository.SyncRepository
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.progress.ProgressCloudIdentityTransitionException
 import com.flashcardsopensourceapp.data.local.repository.shared.TimeProvider
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.ProgressLocalCacheReadinessCoordinator
+import com.flashcardsopensourceapp.data.local.repository.progress.cache.persistProgressBase
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.toCacheEntity
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.toCloudProgressSeriesOrNull
 import com.flashcardsopensourceapp.data.local.repository.progress.cache.toCloudProgressSummaryOrNull
@@ -31,14 +34,15 @@ import com.flashcardsopensourceapp.data.local.repository.progress.runtime.create
 import com.flashcardsopensourceapp.data.local.repository.progress.runtime.logProgressRemoteLoadFailure
 import com.flashcardsopensourceapp.data.local.repository.progress.runtime.logProgressSyncBeforeRemoteLoadFailure
 import com.flashcardsopensourceapp.data.local.repository.progress.runtime.supportsServerRefresh
+import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.ProgressReviewHistorySyncCheckpoint
 import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.ProgressSummaryStoreInputs
 import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.ProgressSummaryStoreState
 import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.createProgressSeriesScopeKey
 import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.createProgressSummaryScopeKey
 import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.createProgressSummaryStoreState
 import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.createReviewHistoryFingerprint
-import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.didSyncCompleteWithReviewHistoryChange
 import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.isProgressLocalCacheReady
+import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.personalReviewDates
 import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.serializeProgressSeriesScopeKey
 import com.flashcardsopensourceapp.data.local.repository.progress.snapshots.serializeProgressSummaryScopeKey
 import kotlinx.coroutines.CancellationException
@@ -47,15 +51,23 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 internal data class ProgressSummaryHandledInputs(
-    val previousStoreState: ProgressSummaryStoreState?,
-    val currentStoreState: ProgressSummaryStoreState
+    val inputs: ProgressObservedInputs,
+    val committedReviewDates: Set<String>,
+    val shouldRefreshAfterSync: Boolean,
+    val currentStoreState: ProgressSummaryStoreState,
+    val seriesScopeKey: ProgressSeriesScopeKey,
+    val seriesWatermarks: List<ProgressReviewHistoryWatermark>?,
+    val seriesPracticeWatermarks: Map<String, Long>?
 )
 
-// A committed rating's local date, kept until the observed day counts cover it.
+// Workspace day counts alone cannot confirm a personal rating after its outbox ACK.
 private data class ProgressSummaryRatingPatch(
     val scopeKey: ProgressSummaryScopeKey,
     val localDate: ProgressPendingReviewLocalDate
 )
+
+internal fun ProgressSummaryScopeKey.canCarryReviewDatesTo(scope: ProgressSummaryScopeKey): Boolean =
+    scopeId == scope.scopeId && timeZone == scope.timeZone && referenceLocalDate <= scope.referenceLocalDate
 
 // Every local cache write updates the review-history and cache-state versions in one
 // transaction, but Room re-queries the two tables separately, so one emission can pair a new
@@ -81,7 +93,7 @@ internal class ProgressSummaryOrchestration(
 ) {
     private val snapshotMutable = MutableStateFlow<ProgressSummarySnapshot?>(null)
     private val latestInputsMutable = MutableStateFlow<ProgressObservedInputs?>(null)
-    private val latestStoreStateMutable = MutableStateFlow<ProgressSummaryStoreState?>(null)
+    private val syncCheckpoint = ProgressReviewHistorySyncCheckpoint()
     private val refreshCoordinator = ProgressRefreshCoordinator()
     // Guards ratingPatches and orders their updates with observed inputs. Every store state
     // built under it merges the patches, so an observed emission that still lacks a rating
@@ -98,20 +110,23 @@ internal class ProgressSummaryOrchestration(
         clockSnapshot: ProgressClockSnapshot
     ): ProgressSummaryHandledInputs {
         synchronized(snapshotPublishLock) {
+            val identityChanged = latestInputsMutable.value?.practice?.identity != inputs.practice.identity
             latestInputsMutable.value = inputs
-            ratingPatches = retainUncoveredRatingPatches(
+            if (identityChanged) ratingPatches = emptyList()
+            val storeInputs = createStoreInputs(inputs = inputs, clockSnapshot = clockSnapshot)
+            ratingPatches = ratingPatches.filter {
+                it.scopeKey.canCarryReviewDatesTo(storeInputs.scopeKey) && it.localDate.workspaceId in storeInputs.workspaceIds
+            }
+            val currentStoreState = createProgressSummaryStoreState(inputs = storeInputs)
+            val shouldRefresh = syncCheckpoint.shouldRefresh(
+                scopeKey = serializeProgressSummaryScopeKey(currentStoreState.scopeKey),
+                reviewHistoryFingerprint = currentStoreState.reviewHistoryFingerprint,
                 inputs = inputs,
-                clockSnapshot = clockSnapshot
+                cachedWatermarks = storeInputs.serverBase?.reviewHistoryWatermarks,
+                cachedPracticeWatermarks = storeInputs.serverBase?.practice?.practiceHistoryWatermarks,
+                isLocalCacheReady = currentStoreState.isLocalCacheReady
             )
-            val previousStoreState = latestStoreStateMutable.value
-            val currentStoreState = createProgressSummaryStoreState(
-                inputs = createStoreInputs(
-                    inputs = inputs,
-                    clockSnapshot = clockSnapshot
-                )
-            )
-            latestStoreStateMutable.value = currentStoreState
-            if (
+            if (identityChanged ||
                 shouldKeepPublishedSummaryWhileCacheCatchesUp(
                     publishedSnapshot = snapshotMutable.value,
                     storeState = currentStoreState
@@ -120,15 +135,17 @@ internal class ProgressSummaryOrchestration(
                 publishSnapshotIfChanged(snapshot = currentStoreState.snapshot)
             }
             return ProgressSummaryHandledInputs(
-                previousStoreState = previousStoreState,
-                currentStoreState = currentStoreState
+                inputs = inputs,
+                committedReviewDates = ratingPatches.mapTo(mutableSetOf()) { it.localDate.localDate },
+                shouldRefreshAfterSync = shouldRefresh,
+                currentStoreState = currentStoreState,
+                seriesScopeKey = storeInputs.seriesScopeKey,
+                seriesWatermarks = storeInputs.seriesServerBase?.reviewHistoryWatermarks,
+                seriesPracticeWatermarks = storeInputs.seriesServerBase?.practice?.practiceHistoryWatermarks
             )
         }
     }
 
-    // Publishes the badge fields (streak, reviewed today) for a just-committed review and keeps
-    // its local date as a patch until observed day counts cover it. The summary depends only on
-    // which dates are active, so a date both patched and observed counts once.
     fun applyRating(
         reviewLog: ReviewLogEntity,
         clockSnapshot: ProgressClockSnapshot
@@ -140,13 +157,16 @@ internal class ProgressSummaryOrchestration(
                 today = clockSnapshot.today,
                 zoneId = clockSnapshot.zoneId
             )
-            ratingPatches = ratingPatches + ProgressSummaryRatingPatch(
+            val patch = ProgressSummaryRatingPatch(
                 scopeKey = scopeKey,
                 localDate = createProgressPendingReviewLocalDate(
                     reviewLog = reviewLog,
                     fallbackTimeZone = scopeKey.timeZone
                 )
             )
+            if (ratingPatches.none { it.scopeKey == scopeKey && it.localDate.localDate == patch.localDate.localDate }) {
+                ratingPatches = ratingPatches + patch
+            }
             val storeInputs = createStoreInputs(
                 inputs = latestInputs,
                 clockSnapshot = clockSnapshot
@@ -164,17 +184,7 @@ internal class ProgressSummaryOrchestration(
         handledInputs: ProgressSummaryHandledInputs
     ) {
         val currentStoreState = handledInputs.currentStoreState
-        if (
-            didSyncCompleteWithReviewHistoryChange(
-                previousSuccessfulSyncAtMillis =
-                    handledInputs.previousStoreState?.syncStatus?.lastSuccessfulSyncAtMillis,
-                currentSuccessfulSyncAtMillis = currentStoreState.syncStatus.lastSuccessfulSyncAtMillis,
-                previousReviewHistoryFingerprint = handledInputs.previousStoreState?.reviewHistoryFingerprint,
-                currentReviewHistoryFingerprint = currentStoreState.reviewHistoryFingerprint
-            ).not()
-        ) {
-            return
-        }
+        if (!handledInputs.shouldRefreshAfterSync) return
 
         backgroundLauncher.launchAndLogFailure(
             event = "progress_summary_background_refresh_failed",
@@ -337,6 +347,13 @@ internal class ProgressSummaryOrchestration(
             }
         }
 
+        val identity = resolvedRefreshStoreState.snapshot?.practiceIdentity ?: return null
+        val request = latestInputsMutable.value?.takeIf { it.practice.identity == identity } ?: return null
+        val observedHistory = syncCheckpoint.historyForRefresh(
+            scopeKey = serializedScopeKey,
+            reviewHistoryFingerprint = resolvedRefreshStoreState.reviewHistoryFingerprint,
+            practiceIdentity = identity
+        )
         val remoteSummary = try {
             cloudAccountRepository.loadProgressSummary(
                 timeZone = resolvedRefreshStoreState.scopeKey.timeZone
@@ -370,16 +387,30 @@ internal class ProgressSummaryOrchestration(
         }
 
         val latestStoreState = currentStoreState() ?: return null
-        if (latestStoreState.scopeKey != resolvedRefreshStoreState.scopeKey) {
+        val latestSnapshot = latestStoreState.snapshot ?: return null
+        if (latestStoreState.scopeKey != resolvedRefreshStoreState.scopeKey ||
+            latestSnapshot.practiceIdentity != identity
+        ) {
             return null
         }
 
         refreshCoordinator.persistRemoteRefresh(scopeKey = serializedScopeKey) {
-            database.progressRemoteCacheDao().insertProgressSummaryCache(
-                entry = remoteSummary.toCacheEntity(
-                    scopeKey = latestStoreState.scopeKey,
-                    updatedAtMillis = timeProvider.currentTimeMillis()
+            val persisted = database.persistProgressBase(
+                request, identity, latestSnapshot.serverBase?.practice, remoteSummary.practice
+            ) { practice ->
+                database.progressRemoteCacheDao().insertProgressSummaryCache(
+                    entry = remoteSummary.copy(practice = practice).toCacheEntity(
+                        scopeKey = latestStoreState.scopeKey,
+                        updatedAtMillis = timeProvider.currentTimeMillis(),
+                        identity = identity
+                    )
                 )
+            }
+            if (!persisted) return@persistRemoteRefresh
+            syncCheckpoint.recordCacheWrite(
+                history = observedHistory,
+                watermarks = remoteSummary.reviewHistoryWatermarks,
+                practiceWatermarks = remoteSummary.practice?.practiceHistoryWatermarks
             )
         }
         return null
@@ -388,11 +419,10 @@ internal class ProgressSummaryOrchestration(
     private fun publishSnapshotIfChanged(
         snapshot: ProgressSummarySnapshot?
     ) {
-        if (snapshotMutable.value == snapshot) {
-            return
+        synchronized(snapshotPublishLock) {
+            if (snapshot != null && snapshot.practiceIdentity != latestInputsMutable.value?.practice?.identity) return
+            snapshotMutable.value = snapshot
         }
-
-        snapshotMutable.value = snapshot
     }
 
     private fun currentStoreState(): ProgressSummaryStoreState? {
@@ -404,27 +434,6 @@ internal class ProgressSummaryOrchestration(
                     clockSnapshot = createProgressClockSnapshot(timeProvider = timeProvider)
                 )
             )
-        }
-    }
-
-    // Call with snapshotPublishLock held. A patch is dropped once the day counts the rating's
-    // transaction wrote are observed, or when the scope (account, time zone, today) changes.
-    private fun retainUncoveredRatingPatches(
-        inputs: ProgressObservedInputs,
-        clockSnapshot: ProgressClockSnapshot
-    ): List<ProgressSummaryRatingPatch> {
-        val scopeKey = createProgressSummaryScopeKey(
-            cloudSettings = inputs.cloudSettings,
-            today = clockSnapshot.today,
-            zoneId = clockSnapshot.zoneId
-        )
-        return ratingPatches.filter { patch ->
-            patch.scopeKey == scopeKey && inputs.localDayCounts.none { dayCount ->
-                dayCount.timeZone == scopeKey.timeZone &&
-                    dayCount.workspaceId == patch.localDate.workspaceId &&
-                    dayCount.localDate == patch.localDate.localDate &&
-                    dayCount.reviewCount > 0
-            }
         }
     }
 
@@ -454,26 +463,29 @@ internal class ProgressSummaryOrchestration(
             workspaceIds = workspaceIds,
             timeZone = scopeKey.timeZone
         )
+        val summary = inputs.summaryCaches.firstOrNull {
+            it.scopeKey == serializeProgressSummaryScopeKey(scopeKey)
+        }?.toCloudProgressSummaryOrNull(inputs.practice.identity)
         return ProgressSummaryStoreInputs(
             scopeKey = scopeKey,
             cloudState = inputs.cloudSettings.cloudState,
+            practice = inputs.practice,
+            practiceSnapshot = inputs.practiceSnapshot,
             workspaceIds = workspaceIds,
-            localDayCounts = inputs.localDayCounts,
+            personalReviewDates = inputs.personalReviewDates(summary, scopeKey),
             isLocalCacheReady = isLocalCacheReady,
-            serverBase = inputs.summaryCaches.firstOrNull { entry ->
-                entry.scopeKey == serializeProgressSummaryScopeKey(scopeKey = scopeKey)
-            }?.toCloudProgressSummaryOrNull(),
+            serverBase = summary,
             seriesScopeKey = seriesScopeKey,
             seriesServerBase = inputs.seriesCaches.firstOrNull { entry ->
                 entry.scopeKey == serializeProgressSeriesScopeKey(scopeKey = seriesScopeKey)
-            }?.toCloudProgressSeriesOrNull(),
+            }?.toCloudProgressSeriesOrNull(inputs.practice.identity),
             pendingReviewLocalDates = if (isLocalCacheReady) {
                 createProgressPendingReviewLocalDates(
                     pendingReviewOutboxEntries = inputs.pendingReviewOutboxEntries,
                     workspaceIds = workspaceIds,
                     timeZone = scopeKey.timeZone
                 ) + ratingPatches.filter { patch ->
-                    patch.scopeKey == scopeKey
+                    patch.scopeKey.canCarryReviewDatesTo(scopeKey)
                 }.map(ProgressSummaryRatingPatch::localDate)
             } else {
                 emptyList()

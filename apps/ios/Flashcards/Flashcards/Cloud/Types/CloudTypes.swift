@@ -108,8 +108,62 @@ struct FirstCardAdditionOnboardingPreferences: Codable, Hashable, Sendable {
     static let legacy = Self(completed: nil, resetAt: nil, includesResetAt: false)
 }
 
+enum ReviewTimingDelay: String, CodingKey, Codable, CaseIterable, Sendable {
+    case reviewLaterDelaySeconds
+    case practiceAgainSeconds
+    case practiceHardSeconds
+    case practiceGoodSeconds
+    case practiceEasySeconds
+    case practiceLaterSeconds
+
+    var keyPath: WritableKeyPath<ReviewTimingPreferences, Int> {
+        switch self {
+        case .reviewLaterDelaySeconds: \.reviewLaterDelaySeconds
+        case .practiceAgainSeconds: \.practiceAgainSeconds
+        case .practiceHardSeconds: \.practiceHardSeconds
+        case .practiceGoodSeconds: \.practiceGoodSeconds
+        case .practiceEasySeconds: \.practiceEasySeconds
+        case .practiceLaterSeconds: \.practiceLaterSeconds
+        }
+    }
+
+    func validate(seconds: Int) throws {
+        guard ReviewTimingPreferences.validSeconds.contains(seconds) else {
+            throw LocalStoreError.validation("\(self.rawValue) must be between 1 and \(Int32.max) whole seconds")
+        }
+    }
+}
+
+struct ReviewTimingPreferences: Codable, Hashable, Sendable {
+    static let validSeconds = 1...Int(Int32.max)
+
+    var reviewLaterEnabled = true
+    var reviewLaterDelaySeconds = 7200
+    var practiceAgainSeconds = 60
+    var practiceHardSeconds = 600
+    var practiceGoodSeconds = 900
+    var practiceEasySeconds = 1200
+    var practiceLaterSeconds = 1500
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        if fields.contains(.reviewLaterEnabled) {
+            self.reviewLaterEnabled = try fields.decode(Bool.self, forKey: .reviewLaterEnabled)
+        }
+        let delays = try decoder.container(keyedBy: ReviewTimingDelay.self)
+        for delay in ReviewTimingDelay.allCases where delays.contains(delay) {
+            let seconds = try delays.decode(Int.self, forKey: delay)
+            try delay.validate(seconds: seconds)
+            self[keyPath: delay.keyPath] = seconds
+        }
+    }
+}
+
 struct AccountPreferences: Codable, Hashable, Sendable {
-    let reviewReactionAnimationsEnabled: Bool
+    var reviewReactionAnimationsEnabled: Bool
+    var reviewTiming = ReviewTimingPreferences()
     /// What this identity's column holds, as the server reports it. Nil is "nobody answered".
     ///
     /// Deliberately not resolved to an effective on/off here: the value that decides whether this
@@ -118,13 +172,39 @@ struct AccountPreferences: Codable, Hashable, Sendable {
     /// snapshot would bypass both.
     let productAnalyticsEnabled: Bool?
     let accentColor: AccountAccentColor
-    let theme: AccountTheme
-    let followSystemAppearance: Bool
+    var theme: AccountTheme
+    var followSystemAppearance: Bool
     let firstReviewOnboardingCompleted: Bool?
     let firstCardAdditionOnboarding: FirstCardAdditionOnboardingPreferences
-    // Local provenance travels with persisted snapshots, never with preference PATCH bodies.
     var firstReviewOnboardingSnapshotGeneration: String?
     var firstCardAdditionOnboardingSnapshot: FirstCardAdditionOnboardingSnapshot?
+    var reviewTimingRequestStartedAt: ContinuousClock.Instant?
+    var reviewTimingAcknowledgement: (receivedAt: ContinuousClock.Instant, enabled: Bool?, delays: [ReviewTimingDelay: Int])?
+
+    // Guest-upgrade checkpoints compare only persisted values, excluding request-local snapshots and clocks.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.reviewReactionAnimationsEnabled == rhs.reviewReactionAnimationsEnabled
+            && lhs.reviewTiming == rhs.reviewTiming
+            && lhs.productAnalyticsEnabled == rhs.productAnalyticsEnabled
+            && lhs.accentColor == rhs.accentColor
+            && lhs.theme == rhs.theme
+            && lhs.followSystemAppearance == rhs.followSystemAppearance
+            && lhs.firstReviewOnboardingCompleted == rhs.firstReviewOnboardingCompleted
+            && lhs.firstCardAdditionOnboarding == rhs.firstCardAdditionOnboarding
+            && lhs.firstReviewOnboardingSnapshotGeneration == rhs.firstReviewOnboardingSnapshotGeneration
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(self.reviewReactionAnimationsEnabled)
+        hasher.combine(self.reviewTiming)
+        hasher.combine(self.productAnalyticsEnabled)
+        hasher.combine(self.accentColor)
+        hasher.combine(self.theme)
+        hasher.combine(self.followSystemAppearance)
+        hasher.combine(self.firstReviewOnboardingCompleted)
+        hasher.combine(self.firstCardAdditionOnboarding)
+        hasher.combine(self.firstReviewOnboardingSnapshotGeneration)
+    }
 
     init(
         reviewReactionAnimationsEnabled: Bool, productAnalyticsEnabled: Bool?, accentColor: AccountAccentColor,
@@ -149,6 +229,7 @@ struct AccountPreferences: Codable, Hashable, Sendable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.reviewTiming = try ReviewTimingPreferences(from: decoder)
         self.reviewReactionAnimationsEnabled = try container.decode(Bool.self, forKey: .reviewReactionAnimationsEnabled)
         self.productAnalyticsEnabled = try container.decodeIfPresent(Bool.self, forKey: .productAnalyticsEnabled)
         self.firstReviewOnboardingCompleted = try container.decode(Bool.self, forKey: .firstReviewOnboardingCompleted)
@@ -172,10 +253,10 @@ struct AccountPreferences: Codable, Hashable, Sendable {
         try fields.encodeIfPresent(self.firstReviewOnboardingCompleted, forKey: .firstReviewOnboardingCompleted)
         try fields.encodeIfPresent(self.firstReviewOnboardingSnapshotGeneration, forKey: .firstReviewOnboardingSnapshotGeneration)
         try self.firstCardAdditionOnboarding.encode(to: encoder)
+        try self.reviewTiming.encode(to: encoder)
     }
 }
 
-/// Only persisted snapshots may predate the deployed wire contract.
 struct LegacyCachedAccountPreferences: Decodable {
     var preferences: AccountPreferences
 
@@ -198,6 +279,7 @@ struct LegacyCachedAccountPreferences: Decodable {
                 ? try fields.decode(Bool.self, forKey: .firstReviewOnboardingCompleted) : nil,
             firstCardAdditionOnboarding: try FirstCardAdditionOnboardingPreferences(from: decoder)
         )
+        self.preferences.reviewTiming = try ReviewTimingPreferences(from: decoder)
         self.preferences.firstReviewOnboardingSnapshotGeneration = try fields.decodeIfPresent(
             String.self, forKey: .firstReviewOnboardingSnapshotGeneration
         )
@@ -238,6 +320,13 @@ struct AccountPreferencesPatchRequest: Encodable, Hashable, Sendable {
     var theme: AccountTheme?
     var followSystemAppearance: Bool?
     var reviewReactionAnimationsEnabled: Bool?
+    var reviewLaterEnabled: Bool?
+    var reviewLaterDelaySeconds: Int?
+    var practiceAgainSeconds: Int?
+    var practiceHardSeconds: Int?
+    var practiceGoodSeconds: Int?
+    var practiceEasySeconds: Int?
+    var practiceLaterSeconds: Int?
     var productAnalyticsEnabled: Bool?
     /// Who asked for `productAnalyticsEnabled`. Named on every push that carries an answer, rather
     /// than left to the route's default, so the one difference between a person's press and a retry

@@ -16,6 +16,7 @@ type ReviewLoadingCardPreview = Readonly<{
 
 export type ReviewLoadingSnapshot = Readonly<{
   version: 1;
+  ownerKey: string | null;
   workspaceId: string;
   selectedReviewFilterKey: string;
   resolvedReviewFilterTitle: string;
@@ -223,6 +224,7 @@ function parseReviewLoadingSnapshot(
       !isRecord(parsedValue)
       || parsedValue.version !== SNAPSHOT_VERSION
       || typeof parsedValue.workspaceId !== "string"
+      || (parsedValue.ownerKey !== null && typeof parsedValue.ownerKey !== "string")
       || typeof parsedValue.selectedReviewFilterKey !== "string"
       || typeof parsedValue.resolvedReviewFilterTitle !== "string"
       || typeof parsedValue.savedAt !== "string"
@@ -253,6 +255,7 @@ function parseReviewLoadingSnapshot(
     return {
       version: 1,
       workspaceId: parsedValue.workspaceId,
+      ownerKey: parsedValue.ownerKey,
       selectedReviewFilterKey: parsedValue.selectedReviewFilterKey,
       resolvedReviewFilterTitle: parsedValue.resolvedReviewFilterTitle,
       reviewCounts,
@@ -463,9 +466,40 @@ function readReviewLoadingSnapshotForStoredKey(
   return migratedSnapshot;
 }
 
+export function invalidateReviewLoadingSnapshots(
+  workspaceId: string,
+  ownerKey: string,
+  cardIds: ReadonlySet<string>,
+): void {
+  const prefix = buildReviewLoadingSnapshotStorageKey(workspaceId, "");
+  try {
+    for (const key of listLocalStorageKeys()) {
+      if (!key.startsWith(prefix)) continue;
+      const snapshot = parseReviewLoadingSnapshot(readLocalStorageValue(key));
+      if (snapshot?.ownerKey !== ownerKey || snapshot.workspaceId !== workspaceId) continue;
+      if ((snapshot.currentCard !== null && cardIds.has(snapshot.currentCard.cardId))
+        || snapshot.queuePreview.some(({ cardId }) => cardIds.has(cardId))) removeLocalStorageValue(key);
+    }
+  } catch (error) {
+    console.warn("Review loading snapshot invalidation failed", { workspaceId, error });
+  }
+}
+
 export function writeReviewLoadingSnapshot(snapshot: ReviewLoadingSnapshot): void {
   const storageKey = buildReviewLoadingSnapshotStorageKey(snapshot.workspaceId, snapshot.selectedReviewFilterKey);
-  writeLocalStorageValue(storageKey, JSON.stringify(snapshot));
+  try {
+    writeLocalStorageValue(storageKey, JSON.stringify(snapshot));
+  } catch (error) {
+    console.warn("Review loading snapshot write failed", { workspaceId: snapshot.workspaceId, error });
+    // Quota can prevent replacement while leaving an evicted card in the previous preview.
+    try {
+      if (parseReviewLoadingSnapshot(readLocalStorageValue(storageKey))?.ownerKey === snapshot.ownerKey) {
+        removeLocalStorageValue(storageKey);
+      }
+    } catch (removeError) {
+      console.warn("Review loading snapshot removal failed", { workspaceId: snapshot.workspaceId, error: removeError });
+    }
+  }
 }
 
 export function readCardsLoadingSnapshot(workspaceId: string): CardsLoadingSnapshot | null {

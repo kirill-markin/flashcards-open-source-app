@@ -329,6 +329,11 @@ const esEsCatalog: TranslationCatalog = {
       vsUsual: "vs. tu media",
       studyTime: "Tiempo de estudio · ≈ {{count}} min",
     },
+    practice: {
+      answers: "Respuestas en el modo Practicar",
+      distinctCards: "Tarjetas distintas en el modo Practicar",
+      byCard: "Respuestas por tarjeta",
+    },
     records: {
       title: "Récords",
       bestDay: "Mejor día",
@@ -360,7 +365,7 @@ const esEsCatalog: TranslationCatalog = {
       title: "Clasificación por valoraciones",
       loading: "Cargando la clasificación por valoraciones...",
       infoToggleLabel: "Acerca de la clasificación por valoraciones",
-      info: "Los repasos valorados como Difícil, Bien o Fácil cuentan para tu puesto. Los repasos con Otra vez no cuentan.",
+      info: "En el modo Repasar, las valoraciones Difícil, Bien y Fácil cuentan para tu puesto. La valoración Otra vez y el modo Practicar no cuentan.",
       periodsLabel: "Periodo de la clasificación por valoraciones",
       periods: {
         last24Hours: "24 h",
@@ -448,7 +453,7 @@ const esEsCatalog: TranslationCatalog = {
       title: "Clasificación por racha",
       loading: "Cargando la clasificación por racha...",
       infoToggleLabel: "Acerca de la clasificación por racha",
-      info: "Los días de tu racha actual determinan tu puesto. Un día de racha es cualquier día local con al menos un repaso de tarjeta valorado como Otra vez, Difícil, Bien o Fácil. Cuando la instantánea pública aún no está disponible, se muestra tu racha actual local.",
+      info: "Cualquier valoración en Repasar o Practicar cuenta una vez al día según la hora local. La clasificación por racha actual se actualiza a diario. Hasta que esté disponible, verás la racha de este dispositivo.",
       updatedAt: "Actualizado hace {{duration}}",
       guestBody: "Inicia sesión para comparar tu racha actual con otros estudiantes.",
       participationDisabledBody: "Los puestos de racha están ocultos mientras la participación en la clasificación está desactivada. Actívala de nuevo para ver a otros estudiantes y tu puesto.",
@@ -1066,6 +1071,15 @@ const esEsCatalog: TranslationCatalog = {
     title: "Guía del primer repaso completada",
     description: "Desactiva esta opción para volver a ver la guía al repasar una tarjeta.",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "Elige cuánto tiempo aplazar una tarjeta en cada modo.",
+    laterToggleTitle: "Mostrar el botón «Más tarde»",
+    practiceSubtitle: "Elige cuánto tardan en volver las tarjetas tras cada valoración o al pulsar «Más tarde».",
+    hours: "{{label}} (horas)",
+    minutes: "{{label}} (minutos)",
+    invalidDuration: "Introduce un valor positivo que equivalga a un número entero de segundos.",
+    durationTooLong: "El intervalo es demasiado largo. Introduce un valor menor.",
+  },
   reviewAnimationsSettings: {
     title: "Animaciones de repaso",
     subtitle: "Controla las animaciones de reacción después de calificar tarjetas.",
@@ -1179,6 +1193,8 @@ const esEsCatalog: TranslationCatalog = {
       createCard: "Crear una tarjeta manualmente",
       createWithAi: "Crear tarjetas con IA",
       edit: "Editar",
+      later: "Más tarde",
+      laterAriaLabel: "Mostrar esta tarjeta más tarde",
       retry: "Reintentar",
       revealAnswer: "Mostrar respuesta",
       reviewAllCards: "Repasar todas las tarjetas · {{count}} por repasar",
@@ -1239,8 +1255,16 @@ const esEsCatalog: TranslationCatalog = {
       unavailable: "Archivo multimedia no disponible",
       videoLabel: "Adjunto de video",
     },
+    mode: {
+      label: "Modo de estudio",
+      review: "Repasar",
+      practice: "Practicar",
+      reviewDescription: "Tu valoración determina cuándo tendrás que volver a repasar cada tarjeta.",
+      practiceDescription: "Repite las tarjetas seleccionadas sin cambiar el calendario de repasos. Pueden volver a aparecer antes de lo previsto.",
+    },
     moreActions: {
-      ariaLabel: "Más acciones de repaso",
+      ariaLabel: "Opciones de estudio",
+      close: "Cerrar las opciones de estudio",
     },
     queue: {
       close: "Cerrar cola",

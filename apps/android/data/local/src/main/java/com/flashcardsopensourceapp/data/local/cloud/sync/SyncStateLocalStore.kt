@@ -2,6 +2,8 @@ package com.flashcardsopensourceapp.data.local.cloud.sync
 
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.SyncStateEntity
+import com.flashcardsopensourceapp.data.local.database.sync.PracticeHistoryCheckpoint
+import com.flashcardsopensourceapp.data.local.model.sync.PracticeHistoryPage
 
 internal class SyncStateLocalStore(
     private val database: AppDatabase
@@ -74,6 +76,41 @@ internal class SyncStateLocalStore(
         database.syncStateDao().insertSyncState(
             syncState = syncState.copy(pendingReviewHistoryImport = false)
         )
+    }
+
+    suspend fun loadPracticeHistoryCheckpoint(ownerKey: String, workspaceId: String): PracticeHistoryCheckpoint {
+        val state = database.syncStateDao().loadReviewModeSyncState(ownerKey, workspaceId)
+        return PracticeHistoryCheckpoint(
+            ownerKey = ownerKey,
+            workspaceId = workspaceId,
+            lastPracticeSequenceId = state?.lastPracticeSequenceId ?: 0L,
+            hasHydratedPracticeHistory = state?.hasHydratedPracticeHistory == true
+        )
+    }
+
+    suspend fun saveHistoryCheckpointsInTransaction(
+        workspaceId: String,
+        checkpoint: PracticeHistoryCheckpoint?,
+        practiceHistory: PracticeHistoryPage?,
+        nextReviewSequenceId: Long,
+        hasMoreReviews: Boolean
+    ) {
+        val dao = database.syncStateDao()
+        val state = checkNotNull(dao.loadSyncState(workspaceId)) {
+            "Missing sync state for history in workspace '$workspaceId'."
+        }
+        val reviewState = state.copy(
+            lastReviewSequenceId = nextReviewSequenceId,
+            hasHydratedReviewHistory = !hasMoreReviews && !state.pendingReviewHistoryImport
+        )
+        if (reviewState != state) dao.insertSyncState(reviewState)
+
+        if (checkpoint == null) return
+        val next = checkpoint.copy(
+            lastPracticeSequenceId = practiceHistory?.nextPracticeSequenceId ?: checkpoint.lastPracticeSequenceId,
+            hasHydratedPracticeHistory = practiceHistory?.practiceHasMore == false
+        )
+        if (next != checkpoint) dao.savePracticeHistoryCheckpoint(next)
     }
 
     suspend fun recordSyncResult(

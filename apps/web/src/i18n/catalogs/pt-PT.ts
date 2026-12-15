@@ -337,6 +337,11 @@ const ptPtCatalog: TranslationCatalog = {
       vsUsual: "vs. a sua média",
       studyTime: "Tempo de estudo · ≈ {{count}} min",
     },
+    practice: {
+      answers: "Respostas no modo Praticar",
+      distinctCards: "Cartões distintos no modo Praticar",
+      byCard: "Respostas por cartão",
+    },
     records: {
       title: "Recordes",
       bestDay: "Melhor dia",
@@ -368,7 +373,7 @@ const ptPtCatalog: TranslationCatalog = {
       title: "Classificação por avaliações",
       loading: "A carregar a classificação por avaliações...",
       infoToggleLabel: "Sobre a classificação por avaliações",
-      info: "As revisões avaliadas como «Difícil», «Bom» ou «Fácil» contam para a sua posição. As avaliações «De novo» ficam de fora.",
+      info: "No modo Rever, as avaliações «Difícil», «Bom» e «Fácil» contam para a sua posição. A avaliação «De novo» e o modo Praticar não contam.",
       periodsLabel: "Período da classificação por avaliações",
       periods: {
         last24Hours: "24 h",
@@ -456,7 +461,7 @@ const ptPtCatalog: TranslationCatalog = {
       title: "Classificação por sequência",
       loading: "A carregar a classificação por sequência...",
       infoToggleLabel: "Sobre a classificação por sequência",
-      info: "A sua posição depende do número de dias da sequência atual. Conta cada dia, no seu fuso horário, com pelo menos uma revisão avaliada como «De novo», «Difícil», «Bom» ou «Fácil». Se os dados públicos ainda não estiverem disponíveis, vê a sua sequência atual guardada no dispositivo.",
+      info: "Qualquer avaliação em Rever ou Praticar conta uma vez por dia, à hora local. A classificação por sequência atual é atualizada diariamente. Até estar disponível, vê a sequência guardada neste dispositivo.",
       updatedAt: "Atualizado há {{duration}}",
       guestBody: "Inicie sessão para comparar a sua sequência atual com a de outras pessoas.",
       participationDisabledBody: "A classificação por sequência fica oculta enquanto a participação estiver desativada. Volte a ativá-la para ver as outras pessoas e a sua posição.",
@@ -1074,6 +1079,15 @@ const ptPtCatalog: TranslationCatalog = {
     title: "Guia da primeira revisão concluído",
     description: "Desative para ver o guia novamente ao rever um cartão.",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "Escolha por quanto tempo adiar um cartão em cada modo.",
+    laterToggleTitle: "Mostrar o botão «Mais tarde»",
+    practiceSubtitle: "Defina quanto tempo demora o cartão a voltar após cada avaliação ou ao escolher «Mais tarde».",
+    hours: "{{label}} (horas)",
+    minutes: "{{label}} (minutos)",
+    invalidDuration: "Introduza um valor positivo que corresponda a um número inteiro de segundos.",
+    durationTooLong: "O intervalo é demasiado longo. Introduza um valor inferior.",
+  },
   reviewAnimationsSettings: {
     title: "Animações de revisão",
     subtitle: "Escolha se quer ver animações de reação depois de avaliar os cartões.",
@@ -1187,6 +1201,8 @@ const ptPtCatalog: TranslationCatalog = {
       createCard: "Criar um cartão manualmente",
       createWithAi: "Criar cartões com IA",
       edit: "Editar",
+      later: "Mais tarde",
+      laterAriaLabel: "Mostrar este cartão mais tarde",
       retry: "Tentar novamente",
       revealAnswer: "Mostrar resposta",
       reviewAllCards: "Rever todos os cartões · {{count}} por rever",
@@ -1247,8 +1263,16 @@ const ptPtCatalog: TranslationCatalog = {
       unavailable: "Multimédia indisponível",
       videoLabel: "Anexo de vídeo",
     },
+    mode: {
+      label: "Modo de estudo",
+      review: "Rever",
+      practice: "Praticar",
+      reviewDescription: "A sua avaliação determina quando volta a rever cada cartão.",
+      practiceDescription: "Repita os cartões selecionados sem alterar o calendário de revisões. Os cartões podem voltar a aparecer antes do previsto.",
+    },
     moreActions: {
-      ariaLabel: "Mais ações de revisão",
+      ariaLabel: "Opções de estudo",
+      close: "Fechar as opções de estudo",
     },
     queue: {
       close: "Fechar a fila",

@@ -34,6 +34,18 @@ struct ReviewQueueWindowLoadState: Hashable, Sendable {
     let hasMoreCards: Bool
 }
 
+// Pin the ordering clock across preview pages. A source change or an
+// availability boundary invalidates the offset instead of shifting its rows.
+struct ReviewTimelineCursor: Sendable {
+    let workspaceId: String
+    let ownerId: String?
+    let queryDefinition: ReviewQueryDefinition
+    let sourceVersion: Int
+    let evaluatedAt: Date
+    let expiresAt: Date?
+    let offset: Int
+}
+
 enum ReviewOrderBucket: Int, Hashable, Sendable {
     case recentDue = 0
     case oldDue = 1
@@ -104,13 +116,6 @@ private func activeTagNames(cards: [Card]) -> [String] {
     return tagNames
 }
 
-// Keep iOS in-memory review ordering aligned with:
-// - apps/ios/Flashcards/Flashcards/Database/CardStore/CardStore+ReadSQL.swift review queue ORDER BY
-// Ordering contract: recently reviewed due cards within the inclusive one-hour fsrsLastReviewedAt
-// window first, then other due cards, then nil dueAt new cards, then future cards,
-// then malformed dueAt values last. Cards in the same bucket and due-time position use
-// older createdAt first.
-// When this contract changes, coordinate matching review-order updates for supported clients.
 func compareCardsForReviewOrder(leftCard: Card, rightCard: Card, now: Date) -> Bool {
     let leftRank = makeReviewOrderRank(card: leftCard, now: now)
     let rightRank = makeReviewOrderRank(card: rightCard, now: now)

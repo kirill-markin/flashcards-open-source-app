@@ -337,6 +337,11 @@ export const zhHantCatalog = {
       vsUsual: "較平時",
       studyTime: "學習時間 · ≈ {{count}}分鐘",
     },
+    practice: {
+      answers: "練習作答次數",
+      distinctCards: "練習卡片數（不重複）",
+      byCard: "每張卡片的作答次數",
+    },
     records: {
       title: "紀錄",
       bestDay: "最佳單日",
@@ -368,7 +373,7 @@ export const zhHantCatalog = {
       title: "評分排行榜",
       loading: "正在載入評分排行榜…",
       infoToggleLabel: "關於評分排行榜",
-      info: "「困難」、「良好」和「簡單」會計入排名，「重來」不計入。",
+      info: "在「複習」模式下，「困難」、「良好」和「簡單」會計入排名。「重來」和「練習」模式下的評分都不計入排名。",
       periodsLabel: "評分排行榜期間",
       periods: {
         last24Hours: "24 小時",
@@ -456,7 +461,7 @@ export const zhHantCatalog = {
       title: "連續複習排行榜",
       loading: "正在載入連續複習排行榜…",
       infoToggleLabel: "關於連續複習排行榜",
-      info: "排名依目前連續天數計算。依你所在時區，只要當天至少有一次卡片複習評為「重來」、「困難」、「良好」或「簡單」，這一天就會計入連續紀錄。公開排行榜資料尚未就緒時，會顯示此裝置上的目前連續天數。",
+      info: "在「複習」或「練習」模式下為卡片評分，無論評分為何，當天都會計入連續紀錄，依當地時間每天只計一次。排名依目前的連續天數每天更新。排行榜尚未公布時，會顯示此裝置上的連續天數。",
       updatedAt: "{{duration}} 前更新",
       guestBody: "登入後即可比較你和其他學習者的連續複習紀錄。",
       participationDisabledBody: "你已退出排行榜，連續複習排名目前不會顯示。重新開啟後，就能查看自己和其他學習者的名次。",
@@ -1074,6 +1079,15 @@ export const zhHantCatalog = {
     title: "已完成首次複習教學",
     description: "關閉後，下次複習卡片時會再次顯示教學。",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "分別設定兩種模式下延後顯示卡片的時間。",
+    laterToggleTitle: "顯示「稍後」按鈕",
+    practiceSubtitle: "為每種評分和「稍後」分別設定卡片再次出現的時間間隔。",
+    hours: "{{label}}（小時）",
+    minutes: "{{label}}（分鐘）",
+    invalidDuration: "請輸入換算成秒後為正整數的數值。",
+    durationTooLong: "間隔過長，請輸入較小的數值。",
+  },
   reviewAnimationsSettings: {
     title: "複習動畫",
     subtitle: "設定為卡片評分後是否顯示動畫。",
@@ -1187,6 +1201,8 @@ export const zhHantCatalog = {
       createCard: "手動建立卡片",
       createWithAi: "使用 AI 建立卡片",
       edit: "編輯",
+      later: "稍後",
+      laterAriaLabel: "稍後再看這張卡片",
       retry: "重試",
       revealAnswer: "顯示答案",
       reviewAllCards: "複習所有卡片 · {{count}} 張待複習",
@@ -1247,8 +1263,16 @@ export const zhHantCatalog = {
       unavailable: "媒體不可用",
       videoLabel: "影片附件",
     },
+    mode: {
+      label: "學習模式",
+      review: "複習",
+      practice: "練習",
+      reviewDescription: "你對每張卡片的評分決定了下次複習的時間。",
+      practiceDescription: "反覆練習所選的卡片，複習排程維持不變。卡片可能會提早再次出現。",
+    },
     moreActions: {
-      ariaLabel: "更多複習操作",
+      ariaLabel: "學習選項",
+      close: "關閉學習選項",
     },
     queue: {
       close: "關閉佇列",

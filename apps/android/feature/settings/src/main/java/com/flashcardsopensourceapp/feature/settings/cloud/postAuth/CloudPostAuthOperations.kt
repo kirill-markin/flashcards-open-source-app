@@ -38,7 +38,7 @@ internal suspend fun completeCloudPostAuthWorkspaceSelection(
 }
 
 internal suspend fun completeCloudPostAuthSyncOnly(syncRepository: SyncRepository) {
-    syncRepository.syncNow()
+    syncRepository.syncForPostAuth()
 }
 
 private fun requiresCloudPostAuthInitialSync(linkContext: CloudWorkspaceLinkContext): Boolean {

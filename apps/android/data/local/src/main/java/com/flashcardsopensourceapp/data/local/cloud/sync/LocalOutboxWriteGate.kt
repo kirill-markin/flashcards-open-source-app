@@ -16,6 +16,10 @@ private object LocalOutboxMutationContextKey : CoroutineContext.Key<LocalOutboxM
 private class LocalOutboxMutationContextElement :
     AbstractCoroutineContextElement(LocalOutboxMutationContextKey)
 
+private class LocalOutboxBlock(val gate: LocalOutboxWriteGate) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<LocalOutboxBlock>
+}
+
 private fun completedUnitSignal(): CompletableDeferred<Unit> {
     val signal: CompletableDeferred<Unit> = CompletableDeferred()
     signal.complete(Unit)
@@ -35,14 +39,25 @@ internal class LocalOutboxWriteGate(
     suspend fun <Result> runWithLocalOutboxWritesBlocked(
         reason: String,
         block: suspend () -> Result
-    ): Result {
+    ): Result = withWriteBlock(reason) {
+        check(!hasPendingGuestUpgrade()) { pendingGuestUpgradeLocalOutboxBlockReason }
+        block()
+    }
+
+    private suspend fun <Result> withWriteBlock(reason: String, block: suspend () -> Result): Result {
         val transactionsDrained = activateLocalOutboxWriteBlock(reason = reason)
         try {
             transactionsDrained.await()
-            return block()
+            return withContext(LocalOutboxBlock(this)) { block() }
         } finally {
             withContext(NonCancellable) { clearLocalOutboxWriteBlock() }
         }
+    }
+
+    suspend fun withDeletedIdentityWritesBlocked(block: suspend () -> Unit) {
+        // Initial linking already owns the block. Recovery after restart must drain writes despite its checkpoint.
+        if (coroutineContext[LocalOutboxBlock]?.gate === this) return block()
+        withWriteBlock("Account deletion is being processed. Try again shortly.", block)
     }
 
     suspend fun <Result> runWithLocalOutboxMutationAllowed(block: suspend () -> Result): Result {
@@ -75,9 +90,6 @@ internal class LocalOutboxWriteGate(
         try {
             check(localOutboxWriteBlockReason == null) {
                 "Local outbox writes are already blocked. Existing reason='$localOutboxWriteBlockReason'"
-            }
-            check(hasPendingGuestUpgrade().not()) {
-                pendingGuestUpgradeLocalOutboxBlockReason
             }
             localOutboxWriteBlockReason = reason
             return localOutboxMutationTransactionsDrained

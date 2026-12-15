@@ -12,24 +12,7 @@ enum AnalyticsFirstReviewOnboardingSource: String, Sendable, Equatable {
  * declares and there is deliberately no `track(name:properties:)` anywhere. A typo or an undeclared
  * property does not compile instead of becoming a silent server-side rejection.
  *
- * Every enum value below is a value the current catalog declares, so a value here is again proof
- * the server accepts it. The one that was not — `AnalyticsSurface.onboarding`, dropped by the
- * catalog — is gone; while it existed an event carrying it as its `screen` compiled and was
- * rejected `invalid_event`.
- *
- * The twenty-nine server-derived events are absent here on purpose, because a client batch that
- * carries one is rejected `server_only_event`: `guest_upgrade_completed`, `review_answered`,
- * `card_created`, `card_updated`, `card_deleted`, `deck_created`, `deck_updated`, `deck_deleted`,
- * `account_deleted`, `workspace_deleted`, `study_progress_reset`, `workspace_package_imported`,
- * `workspace_package_exported`, `agent_connection_created`, `feedback_submitted`,
- * `friend_invitation_created`, `friendship_created`, `entitlement_changed`, `trial_started`,
- * `purchase_completed`, `subscription_renewed`, `subscription_revoked`, `autorenew_disabled`,
- * `autorenew_enabled`, `billing_issue_started`, `ai_message_sent`, `ai_run_failed`,
- * `ai_limit_reached` and `catalog_deck_installed`.
- *
- * `onboarding_step_completed`, `review_session_started` and `review_session_ended` remain outside
- * the active catalog. The server keeps exact backend-only tombstones for old queued copies and
- * rejects them `retired_event_name`.
+ * Only the server can report a committed answer, including one submitted offline.
  */
 enum AnalyticsEvent: Sendable, Equatable {
     case firstReviewOnboardingCompleted(source: AnalyticsFirstReviewOnboardingSource)
@@ -104,6 +87,22 @@ enum AnalyticsEvent: Sendable, Equatable {
     /// server-derived `review_answered` is read against.
     case reviewCardRevealed
     case reviewAnswerFailed(reason: AnalyticsReviewAnswerFailureReason)
+    case reviewMenuOpened(mode: AnalyticsReviewMode)
+    case reviewMenuAction(mode: AnalyticsReviewMode, action: AnalyticsReviewMenuAction)
+    case reviewMenuClosed(mode: AnalyticsReviewMode)
+    case reviewModeSelected(previousMode: AnalyticsReviewMode, mode: AnalyticsReviewMode)
+    case reviewModeChanged(previousMode: AnalyticsReviewMode, mode: AnalyticsReviewMode)
+    case reviewQueueOpened(mode: AnalyticsReviewMode)
+    case reviewQueueClosed(mode: AnalyticsReviewMode)
+    case reviewLaterToggled(enabled: Bool)
+    case reviewTimingSaved(control: AnalyticsReviewTimingControl, delaySeconds: Int)
+    case reviewDeferred(mode: AnalyticsReviewMode, delaySeconds: Int)
+    case reviewActionFailed(action: AnalyticsReviewAction, reason: AnalyticsReviewActionFailureReason)
+    case reviewTimingInvalid(control: AnalyticsReviewTimingControl)
+    case practiceStarted
+    case practiceEnded(reason: AnalyticsPracticeEndReason)
+    case practiceCardShown(shownEarly: Bool)
+    case practiceCardRevealed(shownEarly: Bool)
     /**
      * One of our own in-app prompts was answered.
      *
@@ -228,10 +227,9 @@ enum AnalyticsSurface: String, Sendable, Equatable, CaseIterable {
     case library
     case progress
     case settings
-    // The legal and privacy screen, the one settings leaf the catalog names on its own, because the
-    // analytics opt-out promised in the privacy policy is exercised there. Nothing here reports it:
-    // `AccountLegalView` is still counted as `settings` like every other leaf.
     case settingsLegal = "settings_legal"
+    case settingsLater = "settings_later"
+    case settingsPractice = "settings_practice"
     case ai
     // Workspace content management. These are pushed under Settings here only as a routing accident:
     // they act on the person's own decks, cards and tags, the same object family `cards`,
@@ -457,6 +455,107 @@ enum AnalyticsReviewAnswerFailureReason: String, Sendable, Equatable {
     case serverError = "server_error"
 }
 
+enum AnalyticsReviewMode: String, Sendable, Equatable {
+    case review
+    case practice
+}
+
+enum AnalyticsReviewMenuAction: String, Sendable, Equatable {
+    case queue
+    case settingsLater = "settings_later"
+    case settingsPractice = "settings_practice"
+    case filter
+    case leaderboard
+}
+
+enum AnalyticsReviewTimingControl: Sendable, Equatable {
+    case reviewLater
+    case practiceLaterInLaterSettings
+    case practiceAgain
+    case practiceHard
+    case practiceGood
+    case practiceEasy
+    case practiceLaterInPracticeSettings
+
+    var screen: AnalyticsSurface {
+        switch self {
+        case .reviewLater, .practiceLaterInLaterSettings:
+            return .settingsLater
+        case .practiceAgain, .practiceHard, .practiceGood, .practiceEasy, .practiceLaterInPracticeSettings:
+            return .settingsPractice
+        }
+    }
+
+    var field: String {
+        switch self {
+        case .reviewLater:
+            return "review_later"
+        case .practiceLaterInLaterSettings, .practiceLaterInPracticeSettings:
+            return "practice_later"
+        case .practiceAgain:
+            return "practice_again"
+        case .practiceHard:
+            return "practice_hard"
+        case .practiceGood:
+            return "practice_good"
+        case .practiceEasy:
+            return "practice_easy"
+        }
+    }
+}
+
+enum AnalyticsReviewAction: Sendable, Equatable {
+    case deferCard(mode: AnalyticsReviewMode)
+    case practiceAnswer
+    case changeMode(mode: AnalyticsReviewMode)
+    case openQueue(mode: AnalyticsReviewMode)
+    case saveTiming(control: AnalyticsReviewTimingControl)
+    case toggleLater
+
+    var screen: AnalyticsSurface {
+        switch self {
+        case .deferCard, .practiceAnswer, .changeMode, .openQueue:
+            return .review
+        case .saveTiming(let control):
+            return control.screen
+        case .toggleLater:
+            return .settingsLater
+        }
+    }
+
+    var properties: [String: AnalyticsPropertyValue] {
+        switch self {
+        case .deferCard(let mode):
+            return ["action": .string("defer"), "mode": .string(mode.rawValue)]
+        case .practiceAnswer:
+            return ["action": .string("practice_answer"), "mode": .string(AnalyticsReviewMode.practice.rawValue)]
+        case .changeMode(let mode):
+            return ["action": .string("change_mode"), "mode": .string(mode.rawValue)]
+        case .openQueue(let mode):
+            return ["action": .string("open_queue"), "mode": .string(mode.rawValue)]
+        case .saveTiming(let control):
+            return ["action": .string("save_timing"), "field": .string(control.field)]
+        case .toggleLater:
+            return ["action": .string("toggle_later")]
+        }
+    }
+}
+
+enum AnalyticsReviewActionFailureReason: String, Sendable, Equatable {
+    case storageFull = "storage_full"
+    case storageError = "storage_error"
+    case unavailable
+    case conflict
+    case serverError = "server_error"
+}
+
+enum AnalyticsPracticeEndReason: String, Sendable, Equatable {
+    case modeChanged = "mode_changed"
+    case scopeChanged = "scope_changed"
+    case noActiveCards = "no_active_cards"
+    case reviewExited = "review_exited"
+}
+
 /// The two reminders this app schedules with `UNUserNotificationCenter`.
 enum AnalyticsNotificationKind: String, Sendable, Equatable {
     case reviewReminder = "review_reminder"
@@ -667,15 +766,19 @@ enum AnalyticsDroppedReason: String, Sendable, Equatable {
     case rejected
 }
 
-/// The only two property value kinds the catalog admits. Nested objects and arrays are rejected.
 enum AnalyticsPropertyValue: Sendable, Equatable, Codable {
     case string(String)
     case integer(Int)
+    case boolean(Bool)
 
     init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
         if let integer = try? container.decode(Int.self) {
             self = .integer(integer)
+            return
+        }
+        if let boolean = try? container.decode(Bool.self) {
+            self = .boolean(boolean)
             return
         }
 
@@ -688,6 +791,8 @@ enum AnalyticsPropertyValue: Sendable, Equatable, Codable {
         case .string(let value):
             try container.encode(value)
         case .integer(let value):
+            try container.encode(value)
+        case .boolean(let value):
             try container.encode(value)
         }
     }
@@ -740,6 +845,36 @@ extension AnalyticsEvent {
             return "review_card_revealed"
         case .reviewAnswerFailed:
             return "review_answer_failed"
+        case .reviewMenuOpened:
+            return "review_menu_opened"
+        case .reviewMenuAction:
+            return "review_menu_action"
+        case .reviewMenuClosed:
+            return "review_menu_closed"
+        case .reviewModeSelected:
+            return "review_mode_selected"
+        case .reviewModeChanged:
+            return "review_mode_changed"
+        case .reviewQueueOpened:
+            return "review_queue_opened"
+        case .reviewQueueClosed:
+            return "review_queue_closed"
+        case .reviewLaterToggled:
+            return "review_later_toggled"
+        case .reviewTimingSaved:
+            return "review_timing_saved"
+        case .reviewDeferred:
+            return "review_deferred"
+        case .reviewActionFailed, .reviewTimingInvalid:
+            return "review_action_failed"
+        case .practiceStarted:
+            return "practice_started"
+        case .practiceEnded:
+            return "practice_ended"
+        case .practiceCardShown:
+            return "practice_card_shown"
+        case .practiceCardRevealed:
+            return "practice_card_revealed"
         case .promptAnswered:
             return "prompt_answered"
         case .permissionPromptAnswered:
@@ -803,13 +938,16 @@ extension AnalyticsEvent {
         switch self {
         case .screenViewed(let screen, _):
             return screen
-        // The catalog requires a surface on the flip, and the flip has no home other than the review
-        // screen. Declaring it here rather than leaving it to the call site is what keeps a caller
-        // that forgets `screen:` from producing an event the server rejects `missing_screen`, which
-        // is the reason a required screen that is absent draws; `invalid_event` is what an
-        // unrecognised surface value draws instead.
-        case .reviewCardRevealed:
+        case .reviewCardRevealed, .reviewMenuOpened, .reviewMenuAction, .reviewMenuClosed,
+             .reviewModeSelected, .reviewModeChanged, .reviewQueueOpened, .reviewQueueClosed,
+             .reviewDeferred, .practiceStarted, .practiceEnded, .practiceCardShown, .practiceCardRevealed:
             return .review
+        case .reviewLaterToggled:
+            return .settingsLater
+        case .reviewTimingSaved(let control, _), .reviewTimingInvalid(let control):
+            return control.screen
+        case .reviewActionFailed(let action, _):
+            return action.screen
         case .manualCardSaved:
             return .cardEditor
         // The catalog requires a surface on both sign-in steps, and the sign-in flow always knows
@@ -901,6 +1039,33 @@ extension AnalyticsEvent {
             return [:]
         case .reviewAnswerFailed(let reason):
             return ["reason": .string(reason.rawValue)]
+        case .reviewMenuOpened(let mode), .reviewMenuClosed(let mode),
+             .reviewQueueOpened(let mode), .reviewQueueClosed(let mode):
+            return ["mode": .string(mode.rawValue)]
+        case .reviewMenuAction(let mode, let action):
+            return ["mode": .string(mode.rawValue), "action": .string(action.rawValue)]
+        case .reviewModeSelected(let previousMode, let mode), .reviewModeChanged(let previousMode, let mode):
+            return ["previous_mode": .string(previousMode.rawValue), "mode": .string(mode.rawValue)]
+        case .reviewLaterToggled(let enabled):
+            return ["enabled": .boolean(enabled)]
+        case .reviewTimingSaved(let control, let delaySeconds):
+            return ["field": .string(control.field), "delay_seconds": .integer(delaySeconds)]
+        case .reviewDeferred(let mode, let delaySeconds):
+            return ["mode": .string(mode.rawValue), "delay_seconds": .integer(delaySeconds)]
+        case .reviewActionFailed(let action, let reason):
+            var properties = action.properties
+            properties["reason"] = .string(reason.rawValue)
+            return properties
+        case .reviewTimingInvalid(let control):
+            var properties = AnalyticsReviewAction.saveTiming(control: control).properties
+            properties["reason"] = .string("invalid_duration")
+            return properties
+        case .practiceStarted:
+            return [:]
+        case .practiceEnded(let reason):
+            return ["reason": .string(reason.rawValue)]
+        case .practiceCardShown(let shownEarly), .practiceCardRevealed(let shownEarly):
+            return ["shown_early": .boolean(shownEarly)]
         case .promptAnswered(let prompt, let outcome):
             return [
                 "prompt": .string(prompt.rawValue),
@@ -992,13 +1157,12 @@ extension AnalyticsEvent {
         }
     }
 
-    /**
-     * The one property the type system cannot pin down. A catalog package slug arrives from the
-     * backend already in slug shape, so a value that fails the pattern is a caller bug; enqueuing it
-     * would spend a queue slot on an event the server is guaranteed to reject.
-     */
     var satisfiesCatalogValueConstraints: Bool {
         switch self {
+        case .reviewModeChanged(let previousMode, let mode):
+            return previousMode != mode
+        case .reviewTimingSaved(_, let seconds), .reviewDeferred(_, let seconds):
+            return (1...Int(Int32.max)).contains(seconds)
         case .catalogDeckInstallStarted(let packageSlug):
             return isAnalyticsCatalogSlug(value: packageSlug)
         default:

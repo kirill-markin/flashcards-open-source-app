@@ -2,12 +2,38 @@ package com.flashcardsopensourceapp.data.local.repository.progress.inputs
 
 import com.flashcardsopensourceapp.data.local.database.entities.OutboxEntryEntity
 import com.flashcardsopensourceapp.data.local.database.entities.ReviewLogEntity
+import com.flashcardsopensourceapp.data.local.model.progress.ProgressPracticeIdentity
 import com.flashcardsopensourceapp.data.local.model.review.ReviewRating
 import com.flashcardsopensourceapp.data.local.repository.progress.runtime.logProgressRepositoryWarning
 import java.time.DateTimeException
 import java.time.Instant
 import java.time.ZoneId
 import org.json.JSONObject
+
+internal data class PracticeProgressVersion(
+    val workspaceId: String,
+    val practiceRevision: Long,
+    val lastPracticeSequenceId: Long,
+    val hasHydratedPracticeHistory: Boolean,
+    val lastLocalRowId: Long
+)
+
+internal data class ProgressPracticeInputs(
+    val identity: ProgressPracticeIdentity?,
+    val versions: List<PracticeProgressVersion>,
+    val firstSequencesByDate: Map<String, Map<String, Long?>>
+) {
+    val activeDates: Set<String> = firstSequencesByDate.values.flatMapTo(mutableSetOf()) { it.keys }
+
+    fun coveredDates(watermarks: Map<String, Long>?): Set<String> = buildSet {
+        for ((workspace, dates) in firstSequencesByDate) {
+            val watermark = watermarks?.get(workspace) ?: continue
+            for ((date, sequence) in dates) {
+                if (sequence != null && sequence <= watermark) add(date)
+            }
+        }
+    }
+}
 
 internal data class ProgressPendingReviewLocalDate(
     val workspaceId: String,
@@ -26,7 +52,7 @@ internal fun createProgressPendingReviewFingerprintEntries(
 ): List<ProgressPendingReviewFingerprintEntry> {
     val workspaceIdSet = workspaceIds.toSet()
     return pendingReviewOutboxEntries.filter { entry ->
-        workspaceIdSet.contains(entry.workspaceId)
+        entry.entityType == "review_event" && entry.operationType == "append" && entry.workspaceId in workspaceIdSet
     }.map { entry ->
         ProgressPendingReviewFingerprintEntry(
             workspaceId = entry.workspaceId,
@@ -43,7 +69,7 @@ internal fun createProgressPendingReviewLocalDates(
     val workspaceIdSet = workspaceIds.toSet()
     return buildList {
         pendingReviewOutboxEntries.forEach { entry ->
-            if (workspaceIdSet.contains(entry.workspaceId).not()) {
+            if (entry.entityType != "review_event" || entry.operationType != "append" || entry.workspaceId !in workspaceIdSet) {
                 return@forEach
             }
 

@@ -329,6 +329,11 @@ const caCatalog: TranslationCatalog = {
       vsUsual: "respecte al teu ritme",
       studyTime: "Temps d'estudi · ≈ {{count}} min",
     },
+    practice: {
+      answers: "Respostes en mode Pràctica",
+      distinctCards: "Targetes diferents en mode Pràctica",
+      byCard: "Respostes per targeta",
+    },
     records: {
       title: "Rècords",
       bestDay: "Millor dia",
@@ -360,7 +365,7 @@ const caCatalog: TranslationCatalog = {
       title: "Classificació de repassos",
       loading: "S'està carregant la classificació de repassos...",
       infoToggleLabel: "Sobre la classificació de repassos",
-      info: "Els repassos valorats amb Difícil, Bé o Fàcil compten per a la teva posició. Els repassos valorats amb Un altre cop no compten.",
+      info: "En mode Repàs, les valoracions Difícil, Bé i Fàcil compten per a la teva posició. La valoració Un altre cop i el mode Pràctica no compten.",
       periodsLabel: "Període de la classificació de repassos",
       periods: {
         last24Hours: "24 h",
@@ -448,7 +453,7 @@ const caCatalog: TranslationCatalog = {
       title: "Classificació de ratxes",
       loading: "S'està carregant la classificació de ratxes...",
       infoToggleLabel: "Sobre la classificació de ratxes",
-      info: "Els dies de la ratxa actual determinen la teva posició. Compta com a dia de ratxa qualsevol dia local amb almenys un repàs d'una targeta valorat amb Un altre cop, Difícil, Bé o Fàcil. Mentre la instantània pública encara no estigui disponible, es mostra la teva ratxa actual local.",
+      info: "Qualsevol valoració en mode Repàs o Pràctica compta un cop al dia segons l’hora local. La classificació per ratxa actual s’actualitza cada dia. Fins que estigui disponible, veuràs la ratxa d’aquest dispositiu.",
       updatedAt: "Actualitzada fa {{duration}}",
       guestBody: "Inicia la sessió per comparar la teva ratxa actual amb la d'altres estudiants.",
       participationDisabledBody: "Les posicions de ratxa estan amagades mentre la participació a la classificació està desactivada. Torna-la a activar per veure altres estudiants i el teu lloc.",
@@ -1066,6 +1071,15 @@ const caCatalog: TranslationCatalog = {
     title: "Guia de la primera revisió completada",
     description: "Desactiva-ho per tornar a veure la guia quan revisis una targeta.",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "Tria quant de temps vols ajornar una targeta en cada mode.",
+    laterToggleTitle: "Mostra el botó «Més tard»",
+    practiceSubtitle: "Defineix quant triguen a tornar les targetes després de cada valoració o de prémer «Més tard».",
+    hours: "{{label}} (hores)",
+    minutes: "{{label}} (minuts)",
+    invalidDuration: "Introdueix un valor positiu que equivalgui a un nombre enter de segons.",
+    durationTooLong: "L’interval és massa llarg. Introdueix un valor més petit.",
+  },
   reviewAnimationsSettings: {
     title: "Animacions de repàs",
     subtitle: "Controla les animacions de reacció que es mostren després de valorar les targetes.",
@@ -1179,6 +1193,8 @@ const caCatalog: TranslationCatalog = {
       createCard: "Crea una targeta manualment",
       createWithAi: "Crea targetes amb IA",
       edit: "Edita",
+      later: "Més tard",
+      laterAriaLabel: "Mostra aquesta targeta més tard",
       retry: "Torna-ho a provar",
       revealAnswer: "Mostra la resposta",
       reviewAllCards: "Repassa totes les targetes · {{count}} per repassar",
@@ -1239,8 +1255,16 @@ const caCatalog: TranslationCatalog = {
       unavailable: "Contingut multimèdia no disponible",
       videoLabel: "Vídeo adjunt",
     },
+    mode: {
+      label: "Mode d’estudi",
+      review: "Repàs",
+      practice: "Pràctica",
+      reviewDescription: "La teva valoració determina quan hauràs de tornar a repassar cada targeta.",
+      practiceDescription: "Repeteix les targetes seleccionades sense canviar el calendari de repassos. Poden tornar a aparèixer abans del previst.",
+    },
     moreActions: {
-      ariaLabel: "Més accions de repàs",
+      ariaLabel: "Opcions d’estudi",
+      close: "Tanca les opcions d’estudi",
     },
     queue: {
       close: "Tanca la cua",

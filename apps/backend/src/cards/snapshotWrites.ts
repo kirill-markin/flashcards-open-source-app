@@ -24,7 +24,13 @@ import {
   mergeManagedImageReferencesIntoCardSnapshot,
   type ManagedImageRestoreLedger,
 } from "./managedMedia/managedImageSnapshotMerge";
-import { mergeMaintenanceIntoCardSnapshot, nextCardCorrectionTimestamp } from "./maintenanceSync";
+import {
+  advanceReviewDeferralRevisionSql,
+  cardScheduleChanged,
+  mergeMaintenanceIntoCardSnapshot,
+  nextCardCorrectionTimestamp,
+} from "./maintenanceSync";
+import { writeCardUpdateInExecutor } from "./mutations";
 import { establishOnboardingDemoMetadata, mergeCardMetadata } from "./onboardingDemo";
 import { assertConsistentFsrsState } from "./review/fsrs";
 import {
@@ -333,7 +339,14 @@ export async function upsertCardSnapshotInExecutor(
   const { tags, schedule, needsCorrection } = mergeMaintenanceIntoCardSnapshot(
     existingRow, existingCard, normalizedInput, input.metadata?.maintenanceRevision ?? 0,
   );
-  const needsNewStamp = needsCorrection
+  const scheduleChanged = cardScheduleChanged(existingCard, schedule);
+  // A forward grade has a new review instant. Resetting or reusing an older
+  // instant could otherwise make a previously invalidated basis match again.
+  const advanceRevision = (existingCard.deletedAt === null && normalizedInput.deletedAt !== null)
+    || (existingCard.status === "active" && explicitStatus === "suspended")
+    || (scheduleChanged && (schedule.fsrsLastReviewedAt === null
+      || (existingCard.fsrsLastReviewedAt !== null && schedule.fsrsLastReviewedAt <= existingCard.fsrsLastReviewedAt)));
+  const needsNewStamp = needsCorrection || advanceRevision
     || (normalizedInput.status !== undefined && explicitStatus === undefined && normalizedInput.status !== existingCard.status)
     || (snapshotLwwAt !== null && mergedCardWrite.clientUpdatedAt <= existingCard.clientUpdatedAt);
   const clientUpdatedAt = needsNewStamp
@@ -343,7 +356,8 @@ export async function upsertCardSnapshotInExecutor(
     ? null
     : normalizedMetadata.clientUpdatedAt;
 
-  const updateResult = await executor.query<CardRow>(
+  const updatedRow = await writeCardUpdateInExecutor<CardRow>(
+    executor,
     [
       "UPDATE content.cards",
       "SET front_text = $1, back_text = $2, card_type = $3, metadata = $4::jsonb, tags = $5, effort_level = 'fast', due_at = $6, reps = $7, lapses = $8,",
@@ -351,6 +365,7 @@ export async function upsertCardSnapshotInExecutor(
       "fsrs_last_reviewed_at = $13, fsrs_scheduled_days = $14, deleted_at = $15, client_updated_at = $16,",
       "last_modified_by_replica_id = $17, last_operation_id = $18, updated_at = now(),",
       "status = COALESCE($22, status), status_lww = COALESCE($23::jsonb, status_lww),",
+      advanceRevision ? advanceReviewDeferralRevisionSql : "",
       "maintenance_snapshot_lww_at = $21,",
       "maintenance_snapshot_published_at = CASE WHEN $21::timestamptz IS NULL THEN NULL ELSE $16::timestamptz END",
       "WHERE workspace_id = $19 AND card_id = $20",
@@ -391,9 +406,9 @@ export async function upsertCardSnapshotInExecutor(
       explicitStatus ?? null,
       explicitStatus === undefined || statusMetadata === null ? null : JSON.stringify(statusMetadata),
     ],
+    advanceRevision || scheduleChanged ? normalizedMetadata : null,
   );
 
-  const updatedRow = updateResult.rows[0];
   if (updatedRow === undefined) {
     throw new Error("Card update did not return a row");
   }

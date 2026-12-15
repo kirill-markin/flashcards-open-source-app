@@ -4,12 +4,45 @@ struct PersistedProgressSummaryServerBase: Codable, Hashable, Sendable {
     let scopeKey: ProgressSummaryScopeKey
     let serverBase: UserProgressSummary
     let storedAt: String
+    var practiceHistoryOwnerId: String?
 }
 
 struct PersistedProgressSeriesServerBase: Codable, Hashable, Sendable {
     let scopeKey: ProgressScopeKey
     let serverBase: UserProgressSeries
     let storedAt: String
+    var practiceHistoryOwnerId: String?
+}
+
+struct ProgressStreakCheckpoint: Codable, Sendable {
+    let referenceDate: String
+    let summary: ProgressSummary
+
+    init(report: PersistedProgressSummaryServerBase) throws {
+        self.summary = report.serverBase.summary
+        guard let generatedAt = report.serverBase.generatedAt else {
+            self.referenceDate = report.scopeKey.referenceLocalDate
+            return
+        }
+        guard let date = parseIsoTimestamp(value: generatedAt) else {
+            throw LocalStoreError.validation("Invalid progress summary generatedAt: \(generatedAt)")
+        }
+        let zone = try progressTimeZone(identifier: report.serverBase.timeZone ?? report.scopeKey.timeZone)
+        self.referenceDate = progressLocalDateStringForStore(date: date, calendar: makeProgressStoreCalendar(timeZone: zone))
+    }
+
+    var dates: Set<String> {
+        var dates = Set<String>()
+        if let last = self.summary.lastReviewedOn { dates.insert(last) }
+        if self.summary.hasReviewedToday { dates.insert(self.referenceDate) }
+        return dates
+    }
+}
+
+struct ProgressConfirmedActivity: Codable, Sendable {
+    let practiceHistoryOwnerId: String
+    let dates: Set<String>
+    let checkpoint: ProgressStreakCheckpoint?
 }
 
 struct PersistedReviewScheduleServerBase: Codable, Hashable, Sendable {
@@ -84,11 +117,32 @@ private let progressStreakLeaderboardServerBaseCacheUserDefaultsKeyPrefix: Strin
 
 @MainActor
 extension FlashcardsStore {
+    func progressPracticeHistoryOwnerId(for session: CloudLinkedSession) throws -> String {
+        let database = try requireLocalDatabase(database: self.database)
+        let scope = try database.reviewModeScope(workspaceId: session.workspaceId)
+        guard scope.installationId == self.cloudSettings?.installationId,
+              scope.ownerId == (try ReviewModeScope.linkedOwnerId(userId: session.userId)) else {
+            throw CancellationError()
+        }
+        return try database.workspaceSyncStateStore.loadReviewModeSyncState(scope: scope).practiceOwnerId
+    }
+
+    private func privateProgressKey(_ key: String) throws -> String {
+        guard let custom = try loadCloudServerOverride(userDefaults: self.userDefaults, decoder: self.decoder) else {
+            return key
+        }
+        return "\(key)|\(custom.customOrigin)"
+    }
+
     func persistProgressSummaryServerBase(serverBase: PersistedProgressSummaryServerBase) throws {
+        let checkpoint = try ProgressStreakCheckpoint(report: serverBase)
         let data = try self.encoder.encode(serverBase)
         self.userDefaults.set(
             data,
-            forKey: progressSummaryServerBaseUserDefaultsKey(scopeKey: serverBase.scopeKey)
+            forKey: try self.privateProgressKey(progressSummaryServerBaseUserDefaultsKey(scopeKey: serverBase.scopeKey))
+        )
+        try self.persistConfirmedActivity(
+            dates: checkpoint.dates, checkpoint: checkpoint, ownerId: serverBase.practiceHistoryOwnerId
         )
     }
 
@@ -96,8 +150,47 @@ extension FlashcardsStore {
         let data = try self.encoder.encode(serverBase)
         self.userDefaults.set(
             data,
-            forKey: progressSeriesServerBaseUserDefaultsKey(scopeKey: serverBase.scopeKey)
+            forKey: try self.privateProgressKey(progressSeriesServerBaseUserDefaultsKey(scopeKey: serverBase.scopeKey))
         )
+        try self.persistConfirmedActivity(
+            dates: serverBase.serverBase.confirmedActivityDates, checkpoint: nil, ownerId: serverBase.practiceHistoryOwnerId
+        )
+    }
+
+    private func confirmedActivityKey(ownerId: String) throws -> String {
+        try self.privateProgressKey("progress-confirmed-activity|\(ownerId)")
+    }
+
+    func loadConfirmedActivity(ownerId: String) throws -> ProgressConfirmedActivity? {
+        let key = try self.confirmedActivityKey(ownerId: ownerId)
+        guard let data = self.userDefaults.data(forKey: key) else { return nil }
+        do {
+            let activity = try self.decoder.decode(ProgressConfirmedActivity.self, from: data)
+            guard activity.practiceHistoryOwnerId == ownerId else { return nil }
+            if let checkpoint = activity.checkpoint {
+                try validateProgressSummaryStreakContract(summary: checkpoint.summary)
+            }
+            return activity
+        } catch {
+            self.removeProgressServerBaseCache(
+                key: key, cacheKind: "confirmed_activity", reason: "decode_failed",
+                expectedScopeKey: ownerId, actualScopeKey: nil, errorMessage: Flashcards.errorMessage(error: error)
+            )
+            return nil
+        }
+    }
+
+    private func persistConfirmedActivity(
+        dates: Set<String>, checkpoint: ProgressStreakCheckpoint?, ownerId: String?
+    ) throws {
+        guard let ownerId else { return }
+        let prior = try self.loadConfirmedActivity(ownerId: ownerId)
+        let confirmed = dates.union(prior?.dates ?? [])
+        let activity = ProgressConfirmedActivity(
+            practiceHistoryOwnerId: ownerId, dates: Set(confirmed.sorted().suffix(recentProgressHistoryDayCount)),
+            checkpoint: checkpoint ?? prior?.checkpoint
+        )
+        self.userDefaults.set(try self.encoder.encode(activity), forKey: try self.confirmedActivityKey(ownerId: ownerId))
     }
 
     func persistReviewScheduleServerBase(serverBase: PersistedReviewScheduleServerBase) throws {
@@ -148,8 +241,8 @@ extension FlashcardsStore {
 
     func loadPersistedProgressSummaryServerBase(
         scopeKey: ProgressSummaryScopeKey
-    ) -> PersistedProgressSummaryServerBase? {
-        let key = progressSummaryServerBaseUserDefaultsKey(scopeKey: scopeKey)
+    ) throws -> PersistedProgressSummaryServerBase? {
+        let key = try self.privateProgressKey(progressSummaryServerBaseUserDefaultsKey(scopeKey: scopeKey))
         guard let data = self.userDefaults.data(forKey: key) else {
             return nil
         }
@@ -199,8 +292,8 @@ extension FlashcardsStore {
         }
     }
 
-    func loadPersistedProgressSeriesServerBase(scopeKey: ProgressScopeKey) -> PersistedProgressSeriesServerBase? {
-        let key = progressSeriesServerBaseUserDefaultsKey(scopeKey: scopeKey)
+    func loadPersistedProgressSeriesServerBase(scopeKey: ProgressScopeKey) throws -> PersistedProgressSeriesServerBase? {
+        let key = try self.privateProgressKey(progressSeriesServerBaseUserDefaultsKey(scopeKey: scopeKey))
         guard let data = self.userDefaults.data(forKey: key) else {
             return nil
         }
@@ -408,7 +501,6 @@ extension FlashcardsStore {
     }
 
     private func removeLegacyProgressLeaderboardServerBase(scopeKey: ProgressLeaderboardScopeKey) {
-        // The unversioned cache predates rankingRows, which the current renderer requires.
         self.userDefaults.removeObject(
             forKey: legacyProgressLeaderboardServerBaseUserDefaultsKey(scopeKey: scopeKey)
         )

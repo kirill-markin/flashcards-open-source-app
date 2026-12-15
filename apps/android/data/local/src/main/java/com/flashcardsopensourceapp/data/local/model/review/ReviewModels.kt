@@ -123,7 +123,7 @@ data class ReviewSessionSnapshot(
     val hasMoreCards: Boolean,
     /** Stored workspace tag names, so a requested tag filter can be checked without loading filter options. */
     val reviewTagNames: List<String>,
-    /** The earliest future due time in the filter, for the one next-due refresh timer. */
+    /** Earliest availability in this filter, including deferred new cards. Card due dates stay unchanged. */
     val nextDueAtMillis: Long?,
     val isLoading: Boolean
 )
@@ -161,6 +161,8 @@ data class ReviewSessionQueryResult(
     val snapshot: ReviewSessionSnapshot,
     /** Membership in the due count for the bounded queue and tracked cards, read in the same transaction. */
     val countedCardVersions: Set<PendingReviewedCard>,
+    /** All active cards in the filter, including future cards but excluding current Review holds. */
+    val timelineCount: Int,
     val workspaceHasCards: Boolean,
     val recoveryDueCount: Int,
     /** The next change to either count, which can precede the selected scope's next due time. */

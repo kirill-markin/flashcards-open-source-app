@@ -325,6 +325,13 @@ const declaredReplicaAttributions = new WeakMap<
   Map<string, ContentWriteReplicaAttribution>
 >();
 
+export function getDeclaredReplicaAttribution(
+  executor: DatabaseExecutor,
+  replicaId: string,
+): WorkspaceReplicaAttribution | undefined {
+  return declaredReplicaAttributions.get(executor)?.get(replicaId);
+}
+
 /**
  * Names what one replica decides for its writes, from the facts the caller ensured it with.
  *

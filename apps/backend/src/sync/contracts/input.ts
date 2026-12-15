@@ -278,6 +278,25 @@ export const mediaAssetPayloadSchema = mediaAssetSnapshotSchema.extend({
   updatedAt: z.string().datetime(),
 });
 
+const reviewDeferralSnapshotSchema = z.object({
+  deferralId: z.guid(),
+  workspaceId: z.guid(),
+  cardId: z.guid(),
+  fsrsLastReviewedAt: isoTimestampStringSchema.nullable(),
+  maintenanceRevision: z.number().int().nonnegative(),
+  clientUpdatedAt: isoTimestampStringSchema,
+  lastModifiedByReplicaId: z.guid(),
+  lastOperationId: z.string().min(1),
+  updatedAt: isoTimestampStringSchema,
+});
+
+export const reviewDeferralPayloadSchema = z.union([
+  reviewDeferralSnapshotSchema.extend({ deferredUntil: isoTimestampStringSchema, deletedAt: z.null() }),
+  reviewDeferralSnapshotSchema.extend({ deferredUntil: z.null(), deletedAt: isoTimestampStringSchema }),
+]);
+
+export type ReviewDeferralPayload = Readonly<z.infer<typeof reviewDeferralPayloadSchema>>;
+
 const workspaceSchedulerSettingsSnapshotSchema = z.object({
   algorithm: z.literal("fsrs-6"),
   desiredRetention: z.number().gt(0).lt(1),
@@ -392,12 +411,72 @@ const reviewEventOperationSchema = baseOperationSchema.extend({
   payload: reviewEventPushPayloadSchema,
 });
 
+const reviewModeTimestampSchema = z.iso.datetime().refine((value) => !value.startsWith("0000-"), "Invalid year");
+
+export const practiceAnswerPayloadSchema = z.object({
+  attemptId: z.uuid(),
+  cardId: z.guid(),
+  sessionId: z.uuid(),
+  rating: reviewRatingSchema,
+  answeredAtClient: reviewModeTimestampSchema,
+  timeZone: z.string().transform((value, context) => {
+    const zone = validateIanaTimeZone(value);
+    if (!zone.ok || /^[+-]/.test(zone.canonicalTimeZone)) {
+      context.addIssue({ code: "custom", message: "timeZone must be a valid IANA timezone" });
+      return z.NEVER;
+    }
+    return zone.canonicalTimeZone;
+  }),
+  delaySeconds: z.int32().positive(),
+  shownEarly: z.boolean(),
+});
+
+export type PracticeAnswerInput = Readonly<z.infer<typeof practiceAnswerPayloadSchema>>;
+
+const reviewModeOperationSchema = baseOperationSchema.extend({
+  operationId: z.uuid(),
+  clientUpdatedAt: reviewModeTimestampSchema,
+});
+
+const reviewDeferralOperationSchema = reviewModeOperationSchema.extend({
+  entityType: z.literal("review_deferral"),
+  entityId: z.guid(),
+  action: z.literal("upsert"),
+  payload: reviewDeferralSnapshotSchema.pick({ cardId: true, maintenanceRevision: true }).extend({
+    deferredUntil: reviewModeTimestampSchema,
+    fsrsLastReviewedAt: reviewModeTimestampSchema.nullable(),
+  }),
+});
+
+const practiceAnswerOperationSchema = reviewModeOperationSchema.extend({
+  entityType: z.literal("practice_answer"),
+  entityId: z.uuid(),
+  action: z.literal("append"),
+  payload: practiceAnswerPayloadSchema,
+});
+
+// Only a row with an addressable outbox identity can receive its own terminal rejection.
+const reviewModePushOperationSchema = z.looseObject({
+  entityType: z.enum(["review_deferral", "practice_answer"]),
+  operationId: z.string().regex(/\S/),
+  entityId: z.string().regex(/\S/),
+}).transform((operation) => {
+  const { operationId, entityType, entityId } = operation;
+  const schema = entityType === "practice_answer" ? practiceAnswerOperationSchema : reviewDeferralOperationSchema;
+  const parsed = schema.safeParse(operation);
+  if (parsed.success) return parsed.data;
+
+  const issue = parsed.error.issues[0];
+  return { operationId, entityType, entityId, validationError: `${entityType} ${issue.path.join(".")}: ${issue.message}` };
+});
+
 const syncPushOperationSchema = z.discriminatedUnion("entityType", [
   z.discriminatedUnion("action", [cardOperationSchema, guestDemoCleanupOperationSchema]),
   deckOperationSchema,
   workspaceSchedulerSettingsOperationSchema,
   mediaAssetOperationSchema,
   reviewEventOperationSchema,
+  reviewModePushOperationSchema,
 ]);
 
 const syncPushInputBaseSchema = z.object({
@@ -450,6 +529,7 @@ const syncPullInputSchema = z.object({
   afterHotChangeId: z.number().int().nonnegative(),
   limit: z.number().int().positive().max(syncIncrementalPullLimit),
   includeMediaAssets: z.boolean().optional(),
+  includeReviewDeferrals: z.boolean().optional(),
 });
 
 const syncBootstrapPullInputSchema = z.object({
@@ -464,6 +544,11 @@ const syncBootstrapPullInputSchema = z.object({
   cursor: z.string().min(1).nullable(),
   limit: z.number().int().positive().max(syncBootstrapPullLimit),
   includeMediaAssets: z.boolean().optional(),
+  includeReviewDeferrals: z.boolean().optional(),
+  reviewDeferralsOnly: z.boolean().optional(),
+}).refine((input) => input.reviewDeferralsOnly !== true || input.includeReviewDeferrals === true, {
+  path: ["reviewDeferralsOnly"],
+  message: "reviewDeferralsOnly requires includeReviewDeferrals",
 });
 
 const syncBootstrapPushInputSchema = z.object({
@@ -514,6 +599,7 @@ const syncReviewHistoryPullInputSchema = z.object({
   isAutomation: automationDeclarationSchema,
   isTestDistribution: testDistributionDeclarationSchema,
   afterReviewSequenceId: z.number().int().nonnegative(),
+  afterPracticeSequenceId: z.number().int().nonnegative().optional(),
   limit: z.number().int().positive().max(syncReviewHistoryPullLimit),
 });
 
@@ -535,7 +621,7 @@ export type SyncBootstrapInput =
   | z.infer<typeof syncBootstrapPushInputSchema>;
 export type SyncReviewHistoryPullInput = z.infer<typeof syncReviewHistoryPullInputSchema>;
 export type SyncReviewHistoryImportInput = z.infer<typeof syncReviewHistoryImportInputSchema>;
-export type SyncPushOperation = SyncPushInput["operations"][number];
+export type SyncPushOperation = Exclude<SyncPushInput["operations"][number], { validationError: string }>;
 export type SyncBootstrapPushEntry = z.infer<typeof syncBootstrapPushInputSchema>["entries"][number];
 export type SyncReviewHistoryImportEvent = SyncReviewHistoryImportInput["reviewEvents"][number];
 

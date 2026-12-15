@@ -7,6 +7,7 @@ import com.flashcardsopensourceapp.data.local.cloud.outboxCardAdditionOwnerKey
 import com.flashcardsopensourceapp.data.local.model.cards.CardCreationKind
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.OutboxEntryEntity
+import com.flashcardsopensourceapp.data.local.database.entities.ReviewDeferralEntity
 import com.flashcardsopensourceapp.data.local.database.entities.ReviewLogEntity
 import com.flashcardsopensourceapp.data.local.database.entities.MediaAssetEntity
 import com.flashcardsopensourceapp.data.local.database.entities.MediaBlobCacheEntity
@@ -325,12 +326,18 @@ internal class SyncBootstrapLocalStore(
         batch
     }
 
-    suspend fun applyBootstrapEntries(workspaceId: String, entries: List<RemoteBootstrapEntry>): BootstrapApplyResult {
+    suspend fun applyBootstrapEntries(
+        workspaceId: String,
+        entries: List<RemoteBootstrapEntry>,
+        reviewOwner: String?
+    ): BootstrapApplyResult {
         return database.withTransaction {
-            val pendingLocalHotEntityKeys: Set<PendingLocalHotEntityKey> =
-                outboxLocalStore.loadPendingLocalHotEntityKeysInTransaction(workspaceId = workspaceId)
+            val pendingLocalHotEntityKeys = if (entries.any { it.entityType is SyncEntityType }) {
+                outboxLocalStore.loadPendingLocalHotEntityKeysInTransaction(workspaceId)
+            } else emptySet()
             val appliedHotEntityKeys: MutableSet<PendingLocalHotEntityKey> = mutableSetOf()
             var skippedHotRows = false
+            val deferrals = mutableListOf<ReviewDeferralEntity>()
             entries.forEachIndexed { index, entry ->
                 val entryHotEntityKey: PendingLocalHotEntityKey? = entry.toPendingLocalHotEntityKey()
                 if (entryHotEntityKey != null && entryHotEntityKey in pendingLocalHotEntityKeys) {
@@ -340,14 +347,15 @@ internal class SyncBootstrapLocalStore(
                 }
                 hotStateLocalStore.applyHotPayloadInTransaction(
                     workspaceId = workspaceId,
-                    entityType = entry.entityType,
-                    payload = entry.payload,
+                    entry = entry,
+                    reviewOwner = reviewOwner,
                     fieldPath = "bootstrap.entries[$index].payload"
-                )
+                )?.let(deferrals::add)
                 if (entryHotEntityKey != null) {
                     appliedHotEntityKeys += entryHotEntityKey
                 }
             }
+            outboxLocalStore.reconcileDeferralReplays(deferrals)
             BootstrapApplyResult(
                 skippedHotRows = skippedHotRows,
                 appliedHotEntityKeys = appliedHotEntityKeys
@@ -447,8 +455,9 @@ private fun logSkippedReferencedMediaAssetUpload(
     )
 }
 
-private fun RemoteBootstrapEntry.toPendingLocalHotEntityKey(): PendingLocalHotEntityKey? {
-    return entityType.toPendingLocalHotEntityKey(entityId = entityId)
+internal fun RemoteBootstrapEntry.toPendingLocalHotEntityKey(): PendingLocalHotEntityKey? {
+    // A personal hot key is opaque. Its pending version is checked by payload.cardId and owner.
+    return (entityType as? SyncEntityType)?.toPendingLocalHotEntityKey(entityId)
 }
 
 internal fun SyncEntityType.toPendingLocalHotEntityKey(entityId: String): PendingLocalHotEntityKey? {

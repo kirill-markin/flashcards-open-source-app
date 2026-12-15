@@ -19,8 +19,12 @@ import com.flashcardsopensourceapp.data.local.model.cards.buildCardMetadataJsonO
 import com.flashcardsopensourceapp.data.local.model.cards.cardMaintenanceRevisionKey
 import com.flashcardsopensourceapp.data.local.model.scheduling.FsrsCardState
 import com.flashcardsopensourceapp.data.local.model.sync.MediaAssetSyncPayload
+import com.flashcardsopensourceapp.data.local.model.sync.PersonalSyncEntityType
+import com.flashcardsopensourceapp.data.local.model.sync.PracticeHistoryAnswer
+import com.flashcardsopensourceapp.data.local.model.sync.PracticeHistoryPage
 import com.flashcardsopensourceapp.data.local.model.sync.ReviewEventSyncPayload
 import com.flashcardsopensourceapp.data.local.model.sync.SyncAction
+import com.flashcardsopensourceapp.data.local.model.sync.SyncEntityKind
 import com.flashcardsopensourceapp.data.local.model.sync.SyncEntityType
 import com.flashcardsopensourceapp.data.local.model.sync.SyncOperation
 import com.flashcardsopensourceapp.data.local.model.sync.SyncOperationPayload
@@ -38,7 +42,10 @@ import com.flashcardsopensourceapp.data.local.model.scheduling.decodeSchedulerSt
 import com.flashcardsopensourceapp.data.local.model.cloud.formatIsoTimestamp
 import com.flashcardsopensourceapp.data.local.model.cards.normalizeTags
 import java.time.DateTimeException
+import java.time.Instant
 import java.time.ZoneId
+import java.time.ZoneOffset
+import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -121,6 +128,22 @@ internal fun buildReviewEventOutboxPayloadJson(reviewLog: ReviewLogEntity): JSON
         .put("reviewedAtClient", formatIsoTimestamp(reviewLog.reviewedAtMillis))
         .putNullableString("reviewedTimeZone", reviewLog.reviewedTimeZone)
 }
+
+internal fun SyncOperationPayload.ReviewDeferral.toPayloadJson(): JSONObject = JSONObject()
+    .put("cardId", cardId)
+    .put("deferredUntil", deferredUntil)
+    .putNullableString("fsrsLastReviewedAt", fsrsLastReviewedAt)
+    .put("maintenanceRevision", maintenanceRevision)
+
+internal fun SyncOperationPayload.PracticeAnswer.toPayloadJson(): JSONObject = JSONObject()
+    .put("attemptId", attemptId)
+    .put("cardId", cardId)
+    .put("sessionId", sessionId)
+    .put("rating", rating)
+    .put("answeredAtClient", answeredAtClient)
+    .put("timeZone", timeZone)
+    .put("delaySeconds", delaySeconds)
+    .put("shownEarly", shownEarly)
 
 internal fun buildMediaAssetOutboxPayloadJson(mediaAsset: MediaAssetEntity): JSONObject {
     return JSONObject()
@@ -249,8 +272,12 @@ internal fun buildGuestDemoCleanupPayloadJson(payload: SyncOperationPayload.Gues
 
 internal fun decodeOutboxOperation(entry: OutboxEntryEntity): SyncOperation {
     val payloadJson = JSONObject(entry.payloadJson)
-    val entityType = parseSyncEntityType(entry.entityType)
     val action = parseSyncAction(entry.operationType)
+    val personalType = parsePersonalSyncEntityType(entry.entityType)
+    if (personalType != null) {
+        return decodePersonalOutboxOperation(entry, personalType, action, payloadJson)
+    }
+    val entityType = parseSyncEntityType(entry.entityType)
     if (action == SyncAction.DELETE_GUEST_DEMO) {
         require(entityType == SyncEntityType.CARD) {
             "Guest demo cleanup outbox entry '${entry.outboxEntryId}' must target a card."
@@ -377,6 +404,121 @@ internal fun decodeOutboxOperation(entry: OutboxEntryEntity): SyncOperation {
     )
 }
 
+internal fun parsePracticeHistoryPage(
+    response: JSONObject,
+    workspaceId: String,
+    afterPracticeSequenceId: Long,
+    limit: Int
+): PracticeHistoryPage? {
+    if (!response.has("practiceAnswers") && !response.has("nextPracticeSequenceId") && !response.has("practiceHasMore")) {
+        return null
+    }
+
+    val rows = response.requireCloudArray("practiceAnswers", "reviewHistoryPull.practiceAnswers")
+    val next = response.requireCloudLong("nextPracticeSequenceId", "reviewHistoryPull.nextPracticeSequenceId")
+    val hasMore = response.requireCloudBoolean("practiceHasMore", "reviewHistoryPull.practiceHasMore")
+    if (rows.length() > limit || (rows.length() == 0 && hasMore)) {
+        throw CloudContractMismatchException("Invalid practice history page size ${rows.length()} for limit $limit and practiceHasMore=$hasMore.")
+    }
+
+    var sequence = afterPracticeSequenceId
+    val answers = List(rows.length()) { index ->
+        val path = "reviewHistoryPull.practiceAnswers[$index]"
+        val row = rows.requireCloudObject(index, path)
+        val rowWorkspaceId = row.requireCloudString("workspaceId", "$path.workspaceId")
+        val rowSequence = row.requireCloudLong("practiceSequenceId", "$path.practiceSequenceId")
+        if (rowWorkspaceId != workspaceId || rowSequence <= sequence || rowSequence > 9_007_199_254_740_991L) {
+            throw CloudContractMismatchException("$path must belong to workspace '$workspaceId' and have a safe sequence after $sequence.")
+        }
+        sequence = rowSequence
+        val timeZone = row.requireCloudString("timeZone", "$path.timeZone")
+        val localDate = row.requireCloudString("localDate", "$path.localDate")
+        val answeredAtServer = row.requireCloudString("answeredAtServer", "$path.answeredAtServer")
+        if (timeZone.isBlank()) throw CloudContractMismatchException("$path.timeZone must be non-empty.")
+        val answeredAtMillis = row.requireCloudIsoTimestampMillis("answeredAtClient", "$path.answeredAtClient")
+        val instant = Instant.ofEpochMilli(answeredAtMillis)
+        val day = parseCloudLocalDate(localDate, "$path.localDate")
+        // The server may have newer zone rules. Reject impossible dates without recomputing its local day.
+        if (day !in instant.atOffset(ZoneOffset.MIN).toLocalDate()..instant.atOffset(ZoneOffset.MAX).toLocalDate()) {
+            throw CloudContractMismatchException("$path.localDate is outside the possible dates for $path.answeredAtClient.")
+        }
+        parseCloudIsoTimestamp(answeredAtServer, "$path.answeredAtServer")
+        PracticeHistoryAnswer(
+            attemptId = row.requireHistoryUuid("attemptId", path),
+            workspaceId = rowWorkspaceId,
+            cardId = row.requireHistoryUuid("cardId", path),
+            sessionId = row.requireHistoryUuid("sessionId", path),
+            rating = row.requireCloudInt("rating", "$path.rating"),
+            answeredAtMillis = answeredAtMillis,
+            timeZone = timeZone,
+            localDate = localDate,
+            delaySeconds = row.requireCloudInt("delaySeconds", "$path.delaySeconds"),
+            shownEarly = row.requireCloudBoolean("shownEarly", "$path.shownEarly"),
+            answeredAtServer = answeredAtServer,
+            practiceSequenceId = rowSequence
+        )
+    }
+    if (next != sequence) {
+        throw CloudContractMismatchException("Expected reviewHistoryPull.nextPracticeSequenceId=$sequence, got $next.")
+    }
+    return PracticeHistoryPage(answers, next, hasMore)
+}
+
+private fun JSONObject.requireHistoryUuid(key: String, path: String): String {
+    val value = requireCloudString(key, "$path.$key")
+    val uuid = try {
+        UUID.fromString(value).toString()
+    } catch (error: IllegalArgumentException) {
+        throw CloudContractMismatchException("$path.$key must be a UUID.", error)
+    }
+    if (!uuid.equals(value, ignoreCase = true)) throw CloudContractMismatchException("$path.$key must be a UUID.")
+    return uuid
+}
+
+private fun decodePersonalOutboxOperation(
+    entry: OutboxEntryEntity,
+    entityType: PersonalSyncEntityType,
+    action: SyncAction,
+    json: JSONObject
+): SyncOperation {
+    val path = "outbox.${entry.entityType}"
+    val cardId = json.requireCloudString("cardId", "$path.cardId")
+    val updatedAt = Instant.parse(entry.clientUpdatedAtIso)
+    val payload = when (entityType) {
+        PersonalSyncEntityType.REVIEW_DEFERRAL -> {
+            val deadline = json.requireCloudString("deferredUntil", "$path.deferredUntil")
+            val reviewedAt = json.requireCloudNullableString("fsrsLastReviewedAt", "$path.fsrsLastReviewedAt")
+            require(action == SyncAction.UPSERT && cardId == entry.entityId && Instant.parse(deadline) > updatedAt) {
+                "Invalid review deferral outbox entry '${entry.outboxEntryId}'."
+            }
+            reviewedAt?.let(Instant::parse)
+            SyncOperationPayload.ReviewDeferral(
+                cardId, deadline, reviewedAt, json.requireCloudLong("maintenanceRevision", "$path.maintenanceRevision")
+            )
+        }
+        PersonalSyncEntityType.PRACTICE_ANSWER -> {
+            val attemptId = json.requireCloudString("attemptId", "$path.attemptId")
+            val answeredAt = json.requireCloudString("answeredAtClient", "$path.answeredAtClient")
+            require(action == SyncAction.APPEND && attemptId == entry.entityId && Instant.parse(answeredAt) == updatedAt) {
+                "Invalid practice answer outbox entry '${entry.outboxEntryId}'."
+            }
+            val timeZone = json.requireCloudString("timeZone", "$path.timeZone")
+            parseOptionalReviewTimeZone(timeZone, "$path.timeZone")
+            SyncOperationPayload.PracticeAnswer(
+                attemptId = attemptId,
+                cardId = cardId,
+                sessionId = json.requireCloudString("sessionId", "$path.sessionId"),
+                rating = json.requireCloudInt("rating", "$path.rating"),
+                answeredAtClient = answeredAt,
+                timeZone = timeZone,
+                delaySeconds = json.requireCloudInt("delaySeconds", "$path.delaySeconds"),
+                shownEarly = json.requireCloudBoolean("shownEarly", "$path.shownEarly")
+            )
+        }
+    }
+    return SyncOperation(entry.outboxEntryId, entityType, entry.entityId, action, entry.clientUpdatedAtIso, false, payload)
+}
+
 internal fun parseOptionalReviewTimeZone(rawValue: String?, fieldPath: String): String? {
     if (rawValue == null) {
         return null
@@ -391,6 +533,9 @@ internal fun parseOptionalReviewTimeZone(rawValue: String?, fieldPath: String): 
     }
     return rawValue
 }
+
+private fun parsePersonalSyncEntityType(rawValue: String): PersonalSyncEntityType? =
+    PersonalSyncEntityType.entries.firstOrNull { it.wireValue == rawValue }
 
 internal fun parseSyncEntityType(rawValue: String): SyncEntityType {
     return when (rawValue) {
@@ -471,6 +616,11 @@ private fun parseCardSourceMetadata(metadataObject: JSONObject, fieldPath: Strin
         importedAt = metadataObject.requireCloudNullableString("importedAt", "$fieldPath.importedAt"),
         importId = metadataObject.requireCloudNullableString("importId", "$fieldPath.importId")
     )
+}
+
+internal fun SyncEntityKind.toRemoteValue(): String = when (this) {
+    is SyncEntityType -> toRemoteValue()
+    is PersonalSyncEntityType -> wireValue
 }
 
 internal fun SyncEntityType.toRemoteValue(): String {

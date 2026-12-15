@@ -1,5 +1,86 @@
 import Foundation
 
+private let historyPageLimit = 200
+private let maximumHistorySequenceId: Int64 = 9_007_199_254_740_991
+
+// All callers joining one hot sync receive the same continuation.
+final class ReviewHistoryPull: Hashable, Sendable {
+    let linkedSession: CloudLinkedSession
+    let scope: ReviewModeScope
+    private let databaseURL: URL
+    private let transport: CloudSyncTransport
+    @MainActor fileprivate var reviewsExhausted = false
+    @MainActor fileprivate var verifiedOwnerId: String?
+
+    #if !os(watchOS)
+    @MainActor var syncGeneration: UUID?
+    @MainActor var publication: Task<Void, Error>?
+    @MainActor var libraryChanges: BootstrapSnapshotRefreshOutcome?
+    #endif
+
+    init(linkedSession: CloudLinkedSession, scope: ReviewModeScope, databaseURL: URL, transport: CloudSyncTransport) {
+        self.linkedSession = linkedSession
+        self.scope = scope
+        self.databaseURL = databaseURL
+        self.transport = transport
+    }
+
+    static func == (lhs: ReviewHistoryPull, rhs: ReviewHistoryPull) -> Bool { lhs === rhs }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(ObjectIdentifier(self))
+    }
+
+    func pull() async throws -> CloudSyncResult {
+        try await self.pull(using: self.linkedSession, publishReviews: { _ in })
+    }
+
+    @MainActor
+    @discardableResult
+    func pull(
+        using session: CloudLinkedSession,
+        publishReviews: @MainActor @Sendable (CloudSyncResult) async throws -> Void
+    ) async throws -> CloudSyncResult {
+        guard session.userId == self.linkedSession.userId, session.workspaceId == self.scope.workspaceId,
+              session.configurationMode == self.linkedSession.configurationMode,
+              session.apiBaseUrl == self.linkedSession.apiBaseUrl,
+              session.authorization.isGuest == self.linkedSession.authorization.isGuest else {
+            throw CancellationError()
+        }
+        self.verifiedOwnerId = nil
+        return try await CloudSyncRunner.pullReviewHistory(
+            linkedSession: session, history: self, databaseURL: self.databaseURL,
+            transport: self.transport, syncBasePath: "/workspaces/\(self.scope.workspaceId)/sync",
+            publishReviews: publishReviews
+        )
+    }
+
+    @MainActor
+    func checkRecoveryOwner(database: LocalDatabase, session: CloudLinkedSession) throws {
+        try Task.checkCancellation()
+        guard database.databaseURL == self.databaseURL,
+              try database.hasLinkedHistoryOwner(scope: self.scope, session: session) else {
+            throw CancellationError()
+        }
+        // Only the hot credential can be trusted before /me has verified a replacement.
+        if let verifiedOwnerId {
+            guard try database.workspaceSyncStateStore.loadReviewModeSyncState(scope: self.scope).practiceOwnerId == verifiedOwnerId else {
+                throw CancellationError()
+            }
+        } else if session.authorization != self.linkedSession.authorization {
+            throw CancellationError()
+        }
+    }
+}
+
+struct PracticeHistoryInvalidation: Sendable {
+    static let notificationName = Notification.Name("practiceHistoryDidChange")
+
+    let scope: ReviewModeScope
+    let configurationMode: CloudServiceConfigurationMode
+    let apiBaseUrl: String
+}
+
 extension CloudSyncRunner {
     func markLegacyGuestLocalReviewHistoryImportIfNeeded(workspaceId: String) throws {
         guard try self.database.hasHydratedHotState(workspaceId: workspaceId) else {
@@ -97,73 +178,200 @@ extension CloudSyncRunner {
         return importedCount
     }
 
-    func pullReviewHistory(
+    @concurrent
+    static func pullReviewHistory(
         linkedSession: CloudLinkedSession,
-        workspaceId: String,
-        installationId: String,
-        syncBasePath: String
+        history: ReviewHistoryPull,
+        databaseURL: URL,
+        transport: CloudSyncTransport,
+        syncBasePath: String,
+        publishReviews: @MainActor @Sendable (CloudSyncResult) async throws -> Void
     ) async throws -> CloudSyncResult {
-        var afterReviewSequenceId = try self.database.loadLastAppliedReviewSequenceId(workspaceId: workspaceId)
-        var appliedReviewEventCount = 0
-
-        while true {
-            let reviewHistoryEnvelope: RemoteReviewHistoryPullResponseEnvelope = try await self.transport.request(
-                apiBaseUrl: linkedSession.apiBaseUrl,
-                authorizationHeader: linkedSession.authorization.headerValue,
-                path: "\(syncBasePath)/review-history/pull",
-                method: "POST",
-                body: ReviewHistoryPullRequest(
-                    installationId: installationId,
-                    platform: "ios",
-                    appVersion: self.transport.appVersion(),
-                    osName: currentClientOsName(),
-                    deviceType: currentClientDeviceType(),
-                    isAutomation: AutomationRun.current.isAutomation,
-                    isTestDistribution: TestDistribution.isTestDistribution,
-                    afterReviewSequenceId: afterReviewSequenceId,
-                    limit: 200
-                )
+        try Task.checkCancellation()
+        let scope = history.scope
+        // A separate WAL connection keeps the page transaction off the Review reader's connection mutex.
+        let database = try LocalDatabase(existingWritableDatabaseURL: databaseURL)
+        let (osName, deviceType) = await MainActor.run { (currentClientOsName(), currentClientDeviceType()) }
+        let initialCursor = try database.loadReviewHistoryCursor(scope: scope, session: linkedSession)
+        var practiceOwnerId = initialCursor.practiceOwnerId
+        if let previousOwnerId = practiceOwnerId, !linkedSession.authorization.isGuest {
+            // The local session can intentionally retain a source alias, including on Watch.
+            let identity: CloudAccountIdentity = try await transport.request(
+                apiBaseUrl: linkedSession.apiBaseUrl, authorizationHeader: linkedSession.authorization.headerValue,
+                path: "/me", method: "GET", body: Optional<String>.none
             )
-
-            // The pull returns our own pushed reviews too; only rows actually inserted count as applied.
-            for reviewEvent in reviewHistoryEnvelope.reviewEvents {
-                let didInsert = try self.database.applyReviewHistoryEvent(
-                    workspaceId: workspaceId,
-                    reviewEvent: CloudSyncMapper.makeReviewEvent(payload: reviewEvent)
-                )
-                if didInsert {
-                    appliedReviewEventCount += 1
-                }
-            }
-
-            afterReviewSequenceId = reviewHistoryEnvelope.nextReviewSequenceId
-            try self.database.setLastAppliedReviewSequenceId(
-                workspaceId: workspaceId,
-                reviewSequenceId: afterReviewSequenceId
+            try Task.checkCancellation()
+            let verifiedOwnerId = try database.bindPracticeHistoryOwner(
+                scope: scope, session: linkedSession, previousOwnerId: previousOwnerId, identity: identity
             )
-
-            if reviewHistoryEnvelope.hasMore == false {
-                if try self.database.hasHydratedReviewHistory(workspaceId: workspaceId) == false {
-                    try self.database.setHasHydratedReviewHistory(
-                        workspaceId: workspaceId,
-                        hasHydratedReviewHistory: true
-                    )
-                }
-
-                return CloudSyncResult(
-                    appliedPullChangeCount: appliedReviewEventCount,
-                    reviewScheduleImpactingPullChangeCount: 0,
-                    changedEntityTypes: appliedReviewEventCount == 0 ? [] : [.reviewEvent],
-                    localIdRepairEntityTypes: [],
-                    acknowledgedOperationCount: 0,
-                    acknowledgedReviewEventOperationCount: 0,
-                    acknowledgedReviewScheduleImpactingOperationCount: 0,
-                    cleanedUpOperationCount: 0,
-                    cleanedUpReviewEventOperationCount: 0,
-                    cleanedUpReviewScheduleImpactingOperationCount: 0,
-                    entitlement: nil
-                )
+            practiceOwnerId = verifiedOwnerId
+            await MainActor.run { history.verifiedOwnerId = verifiedOwnerId }
+            if practiceOwnerId != previousOwnerId {
+                await self.invalidatePracticeHistory(scope: scope, linkedSession: linkedSession)
             }
         }
+        var appliedReviewEventCount = 0
+        var pullingReviews = await !history.reviewsExhausted
+        var reportedUnsupportedPractice = false
+
+        do {
+            while true {
+                try Task.checkCancellation()
+                let cursor = try database.loadReviewHistoryCursor(scope: scope, session: linkedSession)
+                guard cursor.practiceOwnerId == practiceOwnerId else { throw CancellationError() }
+                let response: RemoteReviewHistoryPullResponseEnvelope = try await transport.request(
+                    apiBaseUrl: linkedSession.apiBaseUrl,
+                    authorizationHeader: linkedSession.authorization.headerValue,
+                    path: "\(syncBasePath)/review-history/pull",
+                    method: "POST",
+                    body: ReviewHistoryPullRequest(
+                        installationId: scope.installationId,
+                        platform: "ios",
+                        appVersion: transport.appVersion(),
+                        osName: osName,
+                        deviceType: deviceType,
+                        isAutomation: AutomationRun.current.isAutomation,
+                        isTestDistribution: TestDistribution.isTestDistribution,
+                        afterReviewSequenceId: cursor.reviewSequenceId,
+                        afterPracticeSequenceId: cursor.practiceSequenceId,
+                        limit: historyPageLimit
+                    )
+                )
+                try Task.checkCancellation()
+                // Once exhausted, later reviews can reference cards that only the next hot pull will bring in.
+                let reviews = pullingReviews
+                    ? try response.reviewPage(workspaceId: scope.workspaceId, after: cursor.reviewSequenceId)
+                    : nil
+                let practice = try response.practice?.localPage(workspaceId: scope.workspaceId, after: cursor.practiceSequenceId)
+                if cursor.practiceSequenceId != nil, practice == nil, !reportedUnsupportedPractice {
+                    logCloudFlowPhase(
+                        phase: .initialPull, outcome: "failure", code: "PRACTICE_HISTORY_UNSUPPORTED",
+                        workspaceId: scope.workspaceId, installationId: scope.installationId
+                    )
+                    reportedUnsupportedPractice = true
+                }
+
+                let changes = try database.applyReviewHistoryPage(
+                    scope: scope, session: linkedSession, cursor: cursor, reviews: reviews, practice: practice
+                )
+                appliedReviewEventCount += changes.insertedReviewCount
+                if changes.practiceHistoryChanged {
+                    await self.invalidatePracticeHistory(scope: scope, linkedSession: linkedSession)
+                }
+                pullingReviews = reviews?.hasMore == true
+                if reviews != nil, !pullingReviews {
+                    // A 401 during the remaining Practice pages resumes this same hot run.
+                    await MainActor.run { history.reviewsExhausted = true }
+                    if appliedReviewEventCount > 0 {
+                        try await publishReviews(self.reviewHistoryResult(insertedCount: appliedReviewEventCount))
+                    }
+                }
+                guard pullingReviews || practice?.hasMore == true else { break }
+                await Task.yield()
+            }
+        } catch {
+            // Earlier review pages are already durable. A retry will start past them.
+            if pullingReviews, !Task.isCancelled, appliedReviewEventCount > 0 {
+                try await publishReviews(self.reviewHistoryResult(insertedCount: appliedReviewEventCount))
+            }
+            throw error
+        }
+        return self.reviewHistoryResult(insertedCount: appliedReviewEventCount)
+    }
+
+    private static func reviewHistoryResult(insertedCount: Int) -> CloudSyncResult {
+        guard insertedCount > 0 else { return .noChanges }
+        return CloudSyncResult(
+            appliedPullChangeCount: insertedCount,
+            reviewScheduleImpactingPullChangeCount: 0,
+            changedEntityTypes: [.reviewEvent],
+            localIdRepairEntityTypes: [],
+            acknowledgedOperationCount: 0,
+            acknowledgedReviewEventOperationCount: 0,
+            acknowledgedReviewScheduleImpactingOperationCount: 0,
+            cleanedUpOperationCount: 0,
+            cleanedUpReviewEventOperationCount: 0,
+            cleanedUpReviewScheduleImpactingOperationCount: 0,
+            entitlement: nil
+        )
+    }
+
+    @MainActor
+    private static func invalidatePracticeHistory(scope: ReviewModeScope, linkedSession: CloudLinkedSession) {
+        guard !Task.isCancelled else { return }
+        let invalidation = PracticeHistoryInvalidation(
+            scope: scope, configurationMode: linkedSession.configurationMode, apiBaseUrl: linkedSession.apiBaseUrl
+        )
+        NotificationCenter.default.post(name: PracticeHistoryInvalidation.notificationName, object: invalidation)
+    }
+}
+
+private extension RemoteReviewHistoryPullResponseEnvelope {
+    func reviewPage(workspaceId: String, after sequenceId: Int64) throws -> SyncReviewHistoryPullResponse {
+        guard self.reviewEvents.count <= historyPageLimit,
+              self.reviewEvents.allSatisfy({ $0.workspaceId == workspaceId }),
+              self.nextReviewSequenceId >= sequenceId, self.nextReviewSequenceId <= maximumHistorySequenceId,
+              !self.hasMore || self.nextReviewSequenceId > sequenceId else {
+            throw LocalStoreError.validation("Invalid review history page after \(sequenceId) for workspace \(workspaceId)")
+        }
+        return SyncReviewHistoryPullResponse(
+            reviewEvents: self.reviewEvents.map { CloudSyncMapper.makeReviewEvent(payload: $0) },
+            nextReviewSequenceId: self.nextReviewSequenceId,
+            hasMore: self.hasMore
+        )
+    }
+}
+
+private extension RemotePracticeHistoryPage {
+    func localPage(workspaceId: String, after sequenceId: Int64?) throws -> PracticeHistoryPage {
+        guard let sequenceId, self.practiceAnswers.count <= historyPageLimit,
+              !self.practiceHasMore || !self.practiceAnswers.isEmpty else {
+            throw LocalStoreError.validation("Unexpected or invalid practice history page for workspace \(workspaceId)")
+        }
+        var previousSequenceId = sequenceId
+        var answers: [LocalPracticeAnswer] = []
+        for answer in self.practiceAnswers {
+            guard answer.workspaceId == workspaceId, answer.practiceSequenceId > previousSequenceId,
+                  answer.practiceSequenceId <= maximumHistorySequenceId else {
+                throw LocalStoreError.validation(
+                    "Invalid practice attempt \(answer.attemptId) after \(previousSequenceId) for workspace \(workspaceId)"
+                )
+            }
+            answers.append(try answer.localAnswer())
+            previousSequenceId = answer.practiceSequenceId
+        }
+        guard self.nextPracticeSequenceId == previousSequenceId else {
+            throw LocalStoreError.validation(
+                "Practice history cursor \(self.nextPracticeSequenceId) does not match last sequence \(previousSequenceId)"
+            )
+        }
+        return PracticeHistoryPage(answers: answers, nextSequenceId: self.nextPracticeSequenceId, hasMore: self.practiceHasMore)
+    }
+}
+
+private extension RemotePracticeAnswerEnvelope {
+    func localAnswer() throws -> LocalPracticeAnswer {
+        guard let clientMillis = parseStrictIsoTimestampEpochMillis(value: self.answeredAtClient),
+              let serverMillis = parseStrictIsoTimestampEpochMillis(value: self.answeredAtServer),
+              progressStrictDate(localDate: self.localDate, calendar: makeProgressStoreCalendar(timeZone: .gmt)) != nil,
+              !self.timeZone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              (1...Int(Int32.max)).contains(self.delaySeconds) else {
+            throw LocalStoreError.validation("Invalid dates, time zone or delay for practice attempt \(self.attemptId)")
+        }
+        return LocalPracticeAnswer(
+            attempt: LocalPracticeAttempt(
+                attemptId: self.attemptId,
+                cardId: self.cardId.uuidString.lowercased(),
+                sessionId: self.sessionId,
+                rating: self.rating,
+                answeredAtClientMillis: clientMillis,
+                timeZone: self.timeZone,
+                answeredLocalDate: self.localDate,
+                delaySeconds: self.delaySeconds,
+                shownEarly: self.shownEarly
+            ),
+            answeredAtServerMillis: serverMillis,
+            practiceSequenceId: self.practiceSequenceId
+        )
     }
 }

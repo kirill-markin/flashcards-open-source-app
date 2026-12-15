@@ -10,15 +10,15 @@
     <string name="progress_unavailable_message">Choose a workspace to finish sign-in before loading progress history.</string>
     <string name="progress_streak_title">Streak</string>
     <string name="progress_streak_subtitle">Last 5 weeks</string>
-    <string name="progress_streak_summary_reviewed_today">Reviewed today</string>
-    <string name="progress_streak_summary_not_reviewed_today">Not reviewed today</string>
+    <string name="progress_streak_summary_reviewed_today">Rated a card today</string>
+    <string name="progress_streak_summary_not_reviewed_today">No cards rated today</string>
     <string name="progress_streak_freeze_bank_value">%1$d/%2$d</string>
     <string name="progress_streak_freeze_bank_content_description">Streak freezes %1$d of %2$d available.</string>
     <string name="progress_streak_freeze_bank_info_button_content_description">About streak freezes</string>
     <string name="progress_streak_freeze_bank_info_title">Streak freezes</string>
     <string name="progress_streak_freeze_bank_info_body">Available: %1$d/%2$d. Recharge: %3$d/%4$d. Freezes protect missed days and recharge as your streak continues.</string>
     <string name="progress_streak_freeze_bank_info_dismiss">OK</string>
-    <string name="progress_streak_day_reviewed_content_description">%1$s reviewed.</string>
+    <string name="progress_streak_day_reviewed_content_description">You rated a card on %1$s.</string>
     <string name="progress_streak_day_frozen_content_description">%1$s protected by a streak freeze.</string>
     <string name="progress_streak_day_future_content_description">%1$s future day.</string>
     <string name="progress_streak_day_pending_content_description">%1$s pending.</string>
@@ -47,7 +47,7 @@
     <string name="progress_leaderboard_title">Rating leaderboard</string>
     <string name="progress_leaderboard_info_button_content_description">About the rating leaderboard</string>
     <string name="progress_leaderboard_info_title">How rating ranking works</string>
-    <string name="progress_leaderboard_info_fallback_body">Hard, Good, and Easy reviews count toward your rank. Again does not count.</string>
+    <string name="progress_leaderboard_info_fallback_body">In Review, Hard, Good, and Easy earn points. Again earns none. Practice doesn’t count.</string>
     <string name="progress_leaderboard_info_dismiss">OK</string>
     <string name="progress_leaderboard_window_last_24_hours">24h</string>
     <string name="progress_leaderboard_window_last_3_days">3d</string>
@@ -80,7 +80,7 @@
     <string name="progress_streak_leaderboard_title">Streak leaderboard</string>
     <string name="progress_streak_leaderboard_info_button_content_description">About the streak leaderboard</string>
     <string name="progress_streak_leaderboard_info_title">How streak ranking works</string>
-    <string name="progress_streak_leaderboard_info_fallback_body">Ranks use current streak days from the public daily snapshot. A streak day is any local day with at least one card review rated Again, Hard, Good, or Easy. Public values can trail your live personal streak.</string>
+    <string name="progress_streak_leaderboard_info_fallback_body">Any rating in Review or Practice counts once per local day. Later doesn’t count. Public rankings use a daily snapshot of current streaks and may lag behind yours.</string>
     <string name="progress_streak_leaderboard_empty">No streak leaderboard rows yet.</string>
     <string name="progress_streak_leaderboard_sign_in_message">Sign up or sign in to compare streaks with the community.</string>
     <string name="progress_streak_leaderboard_participation_disabled_message">Streak rankings are visible only while you participate in the streak leaderboard. Turn participation on in leaderboard settings.</string>
@@ -88,8 +88,8 @@
     <string name="progress_streak_leaderboard_unavailable_message">The streak leaderboard is not ready yet. Check back soon.</string>
     <string name="progress_today">Today</string>
     <plurals name="progress_streak_summary_content_description">
-        <item quantity="one">Review streak %d day.</item>
-        <item quantity="other">Review streak %d days.</item>
+        <item quantity="one">Streak of %d day.</item>
+        <item quantity="other">Streak of %d days.</item>
     </plurals>
     <plurals name="progress_reviews_day_content_description">
         <item quantity="one">Select %1$s, %2$d review.</item>
@@ -150,9 +150,22 @@
     <string name="progress_records_best_week">Best week</string>
     <string name="progress_records_longest_streak">Longest streak</string>
     <string name="progress_records_total_reviews">Total reviews</string>
+    <string name="progress_records_practice_answers">Practice answers</string>
+    <string name="progress_records_practice_distinct_cards">Distinct cards practiced</string>
     <string name="progress_records_last_7_days">Last 7 days</string>
     <!-- Cards reviewed for the first time ever in the last 7 days. -->
     <string name="progress_records_cards_met">Cards met</string>
     <!-- Cards passed in the last 7 days that had an Again on their previous review day. -->
     <string name="progress_records_relearned">Relearned</string>
+    <string name="progress_practice_details_title">Practice by card</string>
+    <string name="progress_practice_details_summary">These totals are private. Every answer counts, but each card counts only once per period.</string>
+    <string name="progress_practice_details_button">View answer counts by card</string>
+    <string name="progress_practice_details_close_content_description">Close practice details</string>
+    <string name="progress_practice_details_loading">Loading practice history…</string>
+    <string name="progress_practice_details_empty">No practice answers in this period.</string>
+    <string name="progress_practice_card_unavailable">Card unavailable</string>
+    <plurals name="progress_practice_answer_count">
+        <item quantity="one">%1$s answer</item>
+        <item quantity="other">%1$s answers</item>
+    </plurals>
 </resources>

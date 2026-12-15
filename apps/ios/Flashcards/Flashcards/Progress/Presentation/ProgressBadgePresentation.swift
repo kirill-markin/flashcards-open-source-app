@@ -96,14 +96,7 @@ func makeReviewProgressBadgeState(progressSnapshot: ProgressSnapshot?) -> Review
         return makeEmptyReviewProgressBadgeState()
     }
 
-    return ReviewProgressBadgeState(
-        streakDays: progressSnapshot.summary.currentStreakDays,
-        hasReviewedToday: progressSnapshot.summary.hasReviewedToday,
-        streakFreezeAvailableCredits: progressSnapshot.summary.streakFreeze.availableCredits,
-        streakFreezeCapacity: progressSnapshot.summary.streakFreeze.capacity,
-        showsStreakFreezeBank: true,
-        isInteractive: true
-    )
+    return makeReviewProgressBadgeState(summary: progressSnapshot.summary)
 }
 
 func makeReviewProgressBadgeState(summary: ProgressSummary) -> ReviewProgressBadgeState {

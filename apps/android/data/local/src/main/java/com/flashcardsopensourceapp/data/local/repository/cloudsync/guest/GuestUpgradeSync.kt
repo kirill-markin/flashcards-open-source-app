@@ -8,6 +8,7 @@ import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
 import com.flashcardsopensourceapp.data.local.cloud.sync.SyncLocalStore
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.model.ai.StoredGuestAiSession
+import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudAccountDeletedException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfiguration
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
@@ -16,6 +17,7 @@ import com.flashcardsopensourceapp.data.local.model.media.MediaTransferStatus
 import com.flashcardsopensourceapp.data.local.model.media.managedMediaAssetIdsReferencedByCardText
 import com.flashcardsopensourceapp.data.local.repository.SyncBlockedException
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.isCloudIdentityConflictError
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.isRemoteAccountDeletedError
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.CloudSyncSession
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.CloudWorkspaceForkRecoveryMode
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.runCloudSyncCore
@@ -69,6 +71,7 @@ internal suspend fun drainGuestWorkspaceBeforeUpgrade(
     } catch (error: SyncBlockedException) {
         throw error
     } catch (error: Exception) {
+        if (error is BoundCloudAccountDeletedException || isRemoteAccountDeletedError(error)) throw error
         if (isCloudIdentityConflictError(error = error)) {
             throw syncBlockedExceptionFor(error = error)
         }
@@ -85,14 +88,23 @@ internal suspend fun drainGuestWorkspaceBeforeUpgrade(
 
     val remainingOutboxCount: Int = syncLocalStore.countOutboxEntries(workspaceId = guestWorkspaceId)
     if (remainingOutboxCount > 0) {
+        val warning = preferencesStore.observeReviewSyncWarning().value?.forAccount(
+            cloudSettings.copy(linkedUserId = guestSession.userId), configuration.apiBaseUrl
+        )
+        val reason = when {
+            warning?.unsupportedServer == true ->
+                "This server cannot sync Later or Practice. Pending actions are saved on this device."
+            else -> "Sync again before signing in."
+        }
         val message: String = "Guest upgrade is paused because guest workspace '$guestWorkspaceId' still has " +
-            "$remainingOutboxCount pending local sync operation(s). Sync again before signing in."
+            "$remainingOutboxCount pending local sync operation(s). $reason"
         syncLocalStore.markSyncFailure(
             workspaceId = guestWorkspaceId,
             errorMessage = message
         )
         throw IllegalStateException(message)
     }
+    syncLocalStore.verifyDrainedGuestWorkspace(guestSession)
 }
 
 

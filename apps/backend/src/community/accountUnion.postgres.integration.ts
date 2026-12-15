@@ -101,6 +101,12 @@ test("private community union preserves review facts, private graph winners, fla
       FROM content.review_events AS event WHERE workspace_id = $1 ORDER BY review_event_id`, [workspaceId])).rows;
     const factsBefore = (await client.query(`SELECT to_jsonb(fact) - 'reviewed_by_user_id' - 'public_profile_id' AS retained
       FROM community.public_review_activity_facts AS fact WHERE review_event_id = ANY($1::uuid[]) ORDER BY review_event_id`, [eventIds])).rows;
+    await client.query(`INSERT INTO content.practice_answers
+      (attempt_id, user_id, workspace_id, card_id, session_id, rating, answered_at_client, time_zone, local_date,
+       replica_id, delay_seconds, shown_early)
+      VALUES (gen_random_uuid(), $1, $2, $3, $4, 2, '2040-01-01T13:00Z', 'UTC', '2040-01-01', $5, 900, false),
+             (gen_random_uuid(), $1, $2, $3, $4, 0, '2040-01-02T18:00Z', 'Asia/Tokyo', '2040-01-03', $5, 60, true)`,
+    [source, workspaceId, cardId, randomUUID(), replicaId]);
     await client.query(`INSERT INTO progress.user_active_review_days
       (reviewed_by_user_id, local_date, review_count, first_reviewed_at_client, last_reviewed_at_client, time_zone, time_zone_source)
       VALUES ($1, '2040-01-01', 100, now(), now(), 'UTC', 'client'), ($2, '2040-01-01', 200, now(), now(), 'UTC', 'client')`, [source, target]);
@@ -130,11 +136,18 @@ test("private community union preserves review facts, private graph winners, fla
     assert.deepEqual((await client.query("SELECT to_jsonb(card) AS retained FROM content.cards AS card WHERE card_id = $1", [cardId])).rows, cardBefore);
     assert.equal((await client.query("SELECT count(*)::int AS count FROM content.review_events WHERE reviewed_by_user_id = $1", [target])).rows[0].count, 4);
     assert.equal((await client.query("SELECT count(*)::int AS count FROM community.public_review_activity_facts WHERE reviewed_by_user_id = $1 AND public_profile_id = $2", [target, profiles[1]])).rows[0].count, 4);
-    assert.deepEqual((await client.query(`SELECT local_date::text, review_count, time_zone FROM progress.user_active_review_days
-      WHERE reviewed_by_user_id = $1 ORDER BY local_date`, [target])).rows, [
-      { local_date: "2040-01-01", review_count: 2, time_zone: "America/New_York" },
-      { local_date: "2040-01-02", review_count: 1, time_zone: "UTC" },
-    ]);
+    const activeDays = `SELECT local_date::text, review_count, practice_count, time_zone,
+      first_reviewed_at_client, last_reviewed_at_client FROM progress.user_active_review_days
+      WHERE reviewed_by_user_id = $1 ORDER BY local_date`;
+    const expectedDays = [
+      { local_date: "2040-01-01", review_count: 2, practice_count: 1, time_zone: "America/New_York",
+        first_reviewed_at_client: new Date("2040-01-01T12:00Z"), last_reviewed_at_client: new Date("2040-01-01T13:00Z") },
+      { local_date: "2040-01-02", review_count: 1, practice_count: 0, time_zone: "UTC",
+        first_reviewed_at_client: new Date("2040-01-01T12:00Z"), last_reviewed_at_client: new Date("2040-01-01T12:00Z") },
+      { local_date: "2040-01-03", review_count: 0, practice_count: 1, time_zone: "Asia/Tokyo",
+        first_reviewed_at_client: new Date("2040-01-02T18:00Z"), last_reviewed_at_client: new Date("2040-01-02T18:00Z") },
+    ];
+    assert.deepEqual((await client.query(activeDays, [target])).rows, expectedDays);
     assert.equal((await client.query("SELECT count(*)::int AS count FROM progress.user_active_review_days WHERE reviewed_by_user_id = $1", [source])).rows[0].count, 0);
     const canonicalEdges = edgesBefore.filter((row) => row.viewer_user_id !== source && row.friend_user_id !== source);
     for (const row of canonicalEdges) {
@@ -168,6 +181,7 @@ test("private community union preserves review facts, private graph winners, fla
     assert.equal((await client.query("SELECT * FROM community.accept_friend_invitation($1, 'My private label')", [tokenHash(pendingInvite)])).rows[0].inviter_public_profile_id, profiles[1]);
     await client.query(transfer, [target, later]);
     await client.query(retire, [target, later, randomUUID()]);
+    assert.deepEqual((await client.query(activeDays, [later])).rows, expectedDays);
     assert.deepEqual((await client.query("SELECT DISTINCT canonical_public_profile_id FROM community.public_profile_aliases WHERE alias_public_profile_id = ANY($1::uuid[])", [[oldAlias, profiles[0], profiles[1]]])).rows, [{ canonical_public_profile_id: profiles[4] }]);
     await client.query("DELETE FROM community.public_profiles WHERE user_id = $1", [later]);
     assert.equal((await client.query("SELECT count(*)::int AS count FROM community.public_profile_aliases WHERE alias_public_profile_id = ANY($1::uuid[])", [[oldAlias, profiles[0], profiles[1]]])).rows[0].count, 0);

@@ -12,6 +12,7 @@ import {
   encodeOpaqueCursor,
 } from "../../shared/pagination";
 import { ensureWorkspaceReplicaInExecutor } from "../identity/replica";
+import { reviewDeferralSnapshotSql } from "../reviewDeferrals";
 import { ensureWorkspaceSyncMetadataInExecutor } from "./changes";
 import { annotateSyncConflictHttpError } from "../conflicts/fork";
 import { applyWorkspaceSchedulerSettingsSnapshotInExecutor } from "../../scheduling/workspaceSettings";
@@ -28,6 +29,7 @@ import {
   toCardSnapshotInput,
   toDeckMutationMetadata,
   toDeckSnapshotInput,
+  toReviewDeferralEntry,
   toWorkspaceSchedulerSettingsMutationMetadata,
   toWorkspaceSchedulerSettingsSnapshotInput,
 } from "../contracts/snapshots";
@@ -132,6 +134,10 @@ export function decodeBootstrapCursor(cursor: string): SyncBootstrapCursor {
 }
 
 export function parseBootstrapEntryRow(row: BootstrapProjectionRow): SyncBootstrapEntry {
+  if (row.entity_type === "review_deferral") {
+    return toReviewDeferralEntry(row);
+  }
+
   if (row.entity_type === "card") {
     return {
       entityType: "card",
@@ -419,11 +425,15 @@ export async function processSyncBootstrap(
         "  ON media_blobs.media_blob_id = media_assets.media_blob_id",
         "  WHERE media_assets.workspace_id = $1",
         "  AND $5::boolean",
+        input.includeReviewDeferrals === true
+          ? `UNION ALL SELECT 4, 'review_deferral'::text, entity_id, payload FROM (${reviewDeferralSnapshotSql}) AS deferrals`
+          : "",
         "),",
         "visible_page AS (",
         "  SELECT entity_rank, entity_type, entity_id, payload",
         "  FROM bootstrap_entries",
         "  WHERE (entity_rank > $2 OR (entity_rank = $2 AND entity_id > $3))",
+        input.reviewDeferralsOnly === true ? "  AND entity_type = 'review_deferral'" : "",
         "  ORDER BY entity_rank ASC, entity_id ASC",
         "  LIMIT $4",
         ")",
@@ -449,6 +459,7 @@ export async function processSyncBootstrap(
     return {
       mode: "pull",
       entries,
+      ...(input.includeReviewDeferrals === true ? { reviewDeferralsIncluded: true as const } : {}),
       nextCursor: nextRow === undefined
         ? null
         : encodeBootstrapCursor({

@@ -10,19 +10,19 @@
     <string name="progress_unavailable_message">Pilih ruang kerja untuk menyelesaikan log masuk sebelum memuatkan sejarah kemajuan.</string>
     <string name="progress_streak_title">Hari berturut-turut</string>
     <string name="progress_streak_subtitle">5 minggu terakhir</string>
-    <string name="progress_streak_summary_reviewed_today">Diulang kaji hari ini</string>
-    <string name="progress_streak_summary_not_reviewed_today">Belum diulang kaji hari ini</string>
+    <string name="progress_streak_summary_reviewed_today">Sudah menilai kad hari ini</string>
+    <string name="progress_streak_summary_not_reviewed_today">Belum menilai kad hari ini</string>
     <string name="progress_streak_freeze_bank_value">%1$d/%2$d</string>
     <string name="progress_streak_freeze_bank_content_description">%1$d daripada %2$d perlindungan rekod tersedia.</string>
     <string name="progress_streak_freeze_bank_info_button_content_description">Perihal perlindungan rekod</string>
     <string name="progress_streak_freeze_bank_info_title">Perlindungan rekod</string>
     <string name="progress_streak_freeze_bank_info_body">Tersedia: %1$d/%2$d. Kemajuan pengisian semula: %3$d/%4$d. Perlindungan ini mengekalkan rekod apabila anda terlepas sehari dan diisi semula apabila rekod anda berterusan.</string>
     <string name="progress_streak_freeze_bank_info_dismiss">OK</string>
-    <string name="progress_streak_day_reviewed_content_description">Ulang kaji dibuat pada %1$s.</string>
+    <string name="progress_streak_day_reviewed_content_description">Anda menilai kad pada %1$s.</string>
     <string name="progress_streak_day_frozen_content_description">Rekod hari berturut-turut dilindungi pada %1$s.</string>
     <string name="progress_streak_day_future_content_description">%1$s belum tiba.</string>
-    <string name="progress_streak_day_pending_content_description">Belum ada ulang kaji pada %1$s.</string>
-    <string name="progress_streak_day_missed_content_description">Ulang kaji terlepas pada %1$s.</string>
+    <string name="progress_streak_day_pending_content_description">Belum ada kad yang dinilai pada %1$s.</string>
+    <string name="progress_streak_day_missed_content_description">Tiada kad yang dinilai pada %1$s.</string>
     <string name="progress_reviews_title">Ulang kaji</string>
     <string name="progress_reviews_previous_week">Minggu sebelumnya</string>
     <string name="progress_reviews_next_week">Minggu seterusnya</string>
@@ -47,7 +47,7 @@
     <string name="progress_leaderboard_title">Papan kedudukan penilaian</string>
     <string name="progress_leaderboard_info_button_content_description">Perihal papan kedudukan penilaian</string>
     <string name="progress_leaderboard_info_title">Cara kedudukan penilaian dikira</string>
-    <string name="progress_leaderboard_info_fallback_body">Penilaian Sukar, Baik dan Mudah dikira untuk kedudukan anda. Penilaian Ulang tidak dikira.</string>
+    <string name="progress_leaderboard_info_fallback_body">Dalam mod Ulang, “Sukar”, “Baik” dan “Mudah” memberi mata. Penilaian “Ulang” dan mod Latihan tidak memberi mata.</string>
     <string name="progress_leaderboard_info_dismiss">OK</string>
     <string name="progress_leaderboard_window_last_24_hours">24j</string>
     <string name="progress_leaderboard_window_last_3_days">3h</string>
@@ -80,7 +80,7 @@
     <string name="progress_streak_leaderboard_title">Papan kedudukan hari berturut-turut</string>
     <string name="progress_streak_leaderboard_info_button_content_description">Perihal papan kedudukan hari berturut-turut</string>
     <string name="progress_streak_leaderboard_info_title">Cara kedudukan hari berturut-turut dikira</string>
-    <string name="progress_streak_leaderboard_info_fallback_body">Kedudukan dikira berdasarkan bilangan hari berturut-turut dalam rekod awam harian. Setiap hari mengikut waktu tempatan dengan sekurang-kurangnya satu ulang kaji kad yang dinilai Ulang, Sukar, Baik atau Mudah dikira. Angka yang dipaparkan kepada umum mungkin belum mencerminkan rekod semasa anda.</string>
+    <string name="progress_streak_leaderboard_info_fallback_body">Sebarang penilaian dalam mod Ulang atau Latihan dikira sekali sehari mengikut waktu tempatan. “Kemudian” tidak dikira. Kedudukan awam berdasarkan rekod hari berturut-turut yang dikemas kini setiap hari dan mungkin belum mencerminkan rekod terkini anda.</string>
     <string name="progress_streak_leaderboard_empty">Belum ada peserta tersenarai pada papan kedudukan hari berturut-turut.</string>
     <string name="progress_streak_leaderboard_sign_in_message">Daftar atau log masuk untuk membandingkan rekod hari berturut-turut dengan komuniti.</string>
     <string name="progress_streak_leaderboard_participation_disabled_message">Kedudukan hari berturut-turut hanya dipaparkan apabila anda menyertai papan kedudukan tersebut. Hidupkan penyertaan dalam tetapan papan kedudukan.</string>
@@ -88,7 +88,7 @@
     <string name="progress_streak_leaderboard_unavailable_message">Papan kedudukan hari berturut-turut belum sedia. Semak semula sebentar lagi.</string>
     <string name="progress_today">Hari ini</string>
     <plurals name="progress_streak_summary_content_description">
-        <item quantity="other">Rekod ulang kaji %d hari berturut-turut.</item>
+        <item quantity="other">Rekod %d hari berturut-turut.</item>
     </plurals>
     <plurals name="progress_reviews_day_content_description">
         <item quantity="other">Pilih %1$s, %2$d ulang kaji.</item>
@@ -134,7 +134,19 @@
     <string name="progress_records_best_week">Minggu terbaik</string>
     <string name="progress_records_longest_streak">Rentetan terpanjang</string>
     <string name="progress_records_total_reviews">Jumlah ulang kaji</string>
+    <string name="progress_records_practice_answers">Jawapan latihan</string>
+    <string name="progress_records_practice_distinct_cards">Kad berbeza dalam latihan</string>
     <string name="progress_records_last_7_days">7 hari lalu</string>
     <string name="progress_records_cards_met">Kad baharu ditemui</string>
     <string name="progress_records_relearned">Dipelajari semula</string>
+    <string name="progress_practice_details_title">Latihan mengikut kad</string>
+    <string name="progress_practice_details_summary">Jumlah ini hanya dapat dilihat oleh anda. Setiap jawapan dikira, tetapi setiap kad dikira sekali sahaja bagi setiap tempoh.</string>
+    <string name="progress_practice_details_button">Lihat bilangan jawapan bagi setiap kad</string>
+    <string name="progress_practice_details_close_content_description">Tutup butiran latihan</string>
+    <string name="progress_practice_details_loading">Memuatkan sejarah latihan…</string>
+    <string name="progress_practice_details_empty">Tiada jawapan latihan dalam tempoh ini.</string>
+    <string name="progress_practice_card_unavailable">Kad tidak tersedia</string>
+    <plurals name="progress_practice_answer_count">
+        <item quantity="other">%1$s jawapan</item>
+    </plurals>
 </resources>

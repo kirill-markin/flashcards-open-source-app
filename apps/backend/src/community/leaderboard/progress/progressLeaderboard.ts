@@ -130,63 +130,63 @@ const PROGRESS_LEADERBOARD_METRIC_COPY_BY_LOCALE: Readonly<
 > = {
   en: {
     title: "Qualified reviews",
-    description: "Hard, Good, and Easy reviews count toward your rank. Again does not.",
+    description: "In Review, Hard, Good, and Easy count toward your rank. Again and all ratings in Practice don’t count.",
   },
   ar: {
     title: "المراجعات المحتسبة",
-    description: "تُحتسب مراجعات صعب وجيد وسهل في ترتيبك، أما مرة أخرى فلا تُحتسب.",
+    description: "في وضع «مراجعة»، تُحتسب تقييمات «صعب» و«جيد» و«سهل» في ترتيبك. لا يُحتسب تقييم «مرة أخرى» ولا أي تقييم في وضع «تدريب».",
   },
   "zh-Hans": {
     title: "有效复习",
-    description: "“困难”“良好”“简单”计入排名，“重来”不计入。",
+    description: "“复习”中选择“困难”“良好”或“简单”会计入排名。“重来”和“练习”中的所有评分都不计入排名。",
   },
   "zh-Hant": {
     title: "計入排名的複習",
-    description: "「困難」、「良好」和「簡單」會計入排名，「重來」不計入。",
+    description: "在「複習」中選擇「困難」、「良好」或「簡單」會計入排名。「重來」和「練習」中的所有評分都不計入排名。",
   },
   fr: {
     title: "Révisions comptabilisées",
-    description: "Les révisions Difficile, Correct et Facile comptent pour votre classement. À revoir ne compte pas.",
+    description: "En mode Révision, « Difficile », « Correct » et « Facile » comptent pour votre classement. « À revoir » et les notes du mode Entraînement ne comptent pas.",
   },
   de: {
     title: "Gewertete Wiederholungen",
-    description: "Schwer, Gut und Leicht zählen für deinen Rang. Nochmal zählt nicht.",
+    description: "Im Modus „Wiederholen“ zählen „Schwer“, „Gut“ und „Leicht“ für deinen Rang. „Nochmal“ und alle Bewertungen im Modus „Üben“ zählen nicht.",
   },
   hi: {
     title: "मान्य समीक्षाएँ",
-    description: "कठिन, अच्छा और आसान समीक्षाएँ आपकी रैंक में गिनी जाती हैं। फिर से नहीं गिना जाता।",
+    description: "रिव्यू में ‘कठिन’, ‘अच्छा’ और ‘आसान’ की रेटिंग आपकी रैंक में गिनी जाती हैं। ‘फिर से’ और अभ्यास की कोई भी रेटिंग नहीं गिनी जाती।",
   },
   ja: {
     title: "有効な復習",
-    description: "「難しい」「普通」「簡単」はランクに加算されます。「もう一度」は加算されません。",
+    description: "「復習」で「難しい」「良い」「簡単」を選ぶとランキングに反映されます。「もう一度」と「練習」での評価は対象外です。",
   },
   ms: {
     title: "Ulang kaji yang dikira",
-    description: "Ulang kaji yang dinilai “Sukar”, “Baik” atau “Mudah” dikira untuk menentukan kedudukan anda. Ulang kaji yang dinilai “Ulang” tidak dikira.",
+    description: "Dalam mod “Ulang”, penilaian “Sukar”, “Baik” dan “Mudah” dikira untuk kedudukan anda. Penilaian “Ulang” dan semua penilaian dalam mod “Latihan” tidak dikira.",
   },
   or: {
     title: "ଗଣାଯାଉଥିବା ପୁନରାବୃତ୍ତି",
-    description: "କାର୍ଡ ପୁନରାବୃତ୍ତିରେ ‘କଠିନ’, ‘ଭଲ’ କିମ୍ବା ‘ସହଜ’ ବାଛିଲେ, ତାହା ଆପଣଙ୍କ ସ୍ଥାନ ନିର୍ଣ୍ଣୟ ପାଇଁ ଗଣାଯାଏ। ‘ପୁଣି’ ବାଛିଲେ ତାହା ଗଣାଯାଏ ନାହିଁ।",
+    description: "‘ପୁନରାବୃତ୍ତି’ରେ ‘କଠିନ’, ‘ଭଲ’ କିମ୍ବା ‘ସହଜ’ ବାଛିଲେ ତାହା ଆପଣଙ୍କ ସ୍ଥାନ ନିର୍ଣ୍ଣୟ ପାଇଁ ଗଣାଯାଏ। ‘ପୁଣି’ ଏବଂ ‘ଅଭ୍ୟାସ’ର କୌଣସି ମୂଲ୍ୟାୟନ ଗଣାଯାଏ ନାହିଁ।",
   },
   pt: {
     title: "Revisões válidas",
-    description: "As revisões Difícil, Bom e Fácil contam para a sua posição. De novo não conta.",
+    description: "No modo Revisar, “Difícil”, “Bom” e “Fácil” contam para a sua posição. “De novo” e as avaliações do modo Praticar não contam.",
   },
   "pt-PT": {
     title: "Revisões válidas",
-    description: "As revisões classificadas como «Difícil», «Bom» ou «Fácil» contam para a tua posição. As marcadas como «De novo» não contam.",
+    description: "No modo «Rever», «Difícil», «Bom» e «Fácil» contam para a tua posição. «De novo» e as avaliações do modo «Praticar» não contam.",
   },
   ru: {
     title: "Зачтённые повторения",
-    description: "«Трудно», «Хорошо» и «Легко» учитываются в рейтинге. «Снова» не учитывается.",
+    description: "В режиме «Повторение» баллы начисляются за «Трудно», «Хорошо» и «Легко». «Снова» и ответы в режиме «Практика» не учитываются.",
   },
   "es-MX": {
     title: "Repasos válidos",
-    description: "Los repasos Difícil, Bien y Fácil cuentan para tu posición. Otra vez no cuenta.",
+    description: "En el modo Repasar, «Difícil», «Bien» y «Fácil» cuentan para tu posición. «Otra vez» y las calificaciones del modo Practicar no cuentan.",
   },
   "es-ES": {
     title: "Repasos válidos",
-    description: "Los repasos Difícil, Bien y Fácil cuentan para tu posición. Otra vez no cuenta.",
+    description: "En el modo Repasar, «Difícil», «Bien» y «Fácil» cuentan para tu puesto. «Otra vez» y las valoraciones del modo Practicar no cuentan.",
   },
 };
 

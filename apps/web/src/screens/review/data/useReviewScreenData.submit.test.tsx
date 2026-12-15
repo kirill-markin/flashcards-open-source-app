@@ -8,6 +8,7 @@ import { I18nProvider } from "../../../i18n";
 import {
   createCard,
   createDeferredPromise,
+  loadReviewCardForRollbackMock,
   loadReviewQueueSnapshotMock,
   ReviewScreenDataHarness,
   setupReviewScreenTest,
@@ -73,13 +74,7 @@ describe("useReviewScreenData submit", () => {
     state.cards = [submittedCard, nextCard];
     state.reviewQueue = [submittedCard, nextCard];
     state.reviewTimeline = [submittedCard, nextCard];
-    state.appData.getCardById.mockImplementation(async (cardId: string): Promise<Card> => {
-      if (cardId === submittedCard.cardId) {
-        return refreshedSubmittedCard;
-      }
-
-      throw new Error(`Unexpected card lookup: ${cardId}`);
-    });
+    loadReviewCardForRollbackMock.mockResolvedValue({ ownerKey: null, card: refreshedSubmittedCard });
     state.appData.submitReviewItem.mockImplementation(async (): Promise<Card> => submitReviewPromise.promise);
 
     await renderReviewScreen();
@@ -134,9 +129,7 @@ describe("useReviewScreenData submit", () => {
     state.cards = [submittedCard, nextCard];
     state.reviewQueue = [submittedCard, nextCard];
     state.reviewTimeline = [submittedCard, nextCard];
-    state.appData.getCardById.mockImplementation(async (): Promise<Card> => {
-      throw new Error("Rollback lookup read failed");
-    });
+    loadReviewCardForRollbackMock.mockRejectedValue(new Error("Rollback lookup read failed"));
     state.appData.submitReviewItem.mockImplementation(async (): Promise<Card> => submitReviewPromise.promise);
     document.body.appendChild(hookContainer);
 
@@ -179,7 +172,7 @@ describe("useReviewScreenData submit", () => {
         await Promise.resolve();
       });
 
-      expect(state.appData.getCardById).toHaveBeenCalledWith(submittedCard.cardId);
+      expect(loadReviewCardForRollbackMock).toHaveBeenCalledWith("workspace-1", submittedCard.cardId);
       expect(state.appData.setErrorMessage).toHaveBeenCalledWith(technicalErrorMessage);
       expectTechnicalErrorDialogWithDetails("Review submit failed");
       expect(latestResult?.activeReviewQueue[0]?.cardId).toBe(nextCard.cardId);
@@ -210,6 +203,7 @@ describe("useReviewScreenData submit", () => {
     state.cards = [submittedCard, nextCard];
     state.reviewQueue = [submittedCard, nextCard];
     state.reviewTimeline = [submittedCard, nextCard];
+    loadReviewCardForRollbackMock.mockResolvedValue({ ownerKey: null, card: null });
     state.appData.submitReviewItem.mockImplementation(async (): Promise<Card> => submitReviewPromise.promise);
 
     await renderReviewScreen();
@@ -284,13 +278,6 @@ describe("useReviewScreenData submit", () => {
     state.cards = [submittedCard, oldNextCard];
     state.reviewQueue = [submittedCard, oldNextCard];
     state.reviewTimeline = [submittedCard, oldNextCard];
-    state.appData.getCardById.mockImplementation(async (cardId: string): Promise<Card> => {
-      if (cardId === oldNextCard.cardId) {
-        return newPresentedCard;
-      }
-
-      throw new Error(`Unexpected card lookup: ${cardId}`);
-    });
     state.appData.submitReviewItem.mockImplementation(async (): Promise<Card> => submitReviewPromise.promise);
     document.body.appendChild(hookContainer);
 
@@ -362,6 +349,7 @@ describe("useReviewScreenData submit", () => {
           cards: [newCanonicalHead, newCanonicalNext],
           nextCursor: null,
           nextDueAtMillis: null,
+          nextDeferralExpiryAtMillis: null,
           reviewCounts: {
             dueCount: 2,
             totalCount: 2,
@@ -399,7 +387,7 @@ describe("useReviewScreenData submit", () => {
       expect(state.appData.setErrorMessage).not.toHaveBeenCalledWith("Review submit failed");
       expect(state.appData.setErrorMessage).not.toHaveBeenCalledWith(technicalErrorMessage);
       expect(queryTechnicalErrorDialog()).toBeNull();
-      expect(state.appData.getCardById).not.toHaveBeenCalledWith(submittedCard.cardId);
+      expect(loadReviewCardForRollbackMock).not.toHaveBeenCalled();
       expect(latestResult?.activeReviewQueue.map((queueCard) => queueCard.cardId)).toEqual(expectedActiveQueueCardIds);
       expect(latestResult?.queueCards.map((queueCard) => queueCard.cardId)).toEqual(expectedTimelineCardIds);
     } finally {
@@ -453,13 +441,6 @@ describe("useReviewScreenData submit", () => {
     state.cards = [submittedCard, oldNextCard];
     state.reviewQueue = [submittedCard, oldNextCard];
     state.reviewTimeline = [submittedCard, oldNextCard];
-    state.appData.getCardById.mockImplementation(async (cardId: string): Promise<Card> => {
-      if (cardId === submittedCard.cardId) {
-        return submittedCard;
-      }
-
-      throw new Error(`Unexpected card lookup: ${cardId}`);
-    });
     state.appData.submitReviewItem.mockImplementation(async (): Promise<Card> => submitReviewPromise.promise);
     document.body.appendChild(hookContainer);
 
@@ -540,7 +521,7 @@ describe("useReviewScreenData submit", () => {
       expect(state.appData.setErrorMessage).not.toHaveBeenCalledWith("Review submit failed");
       expect(state.appData.setErrorMessage).not.toHaveBeenCalledWith(technicalErrorMessage);
       expect(queryTechnicalErrorDialog()).toBeNull();
-      expect(state.appData.getCardById).not.toHaveBeenCalledWith(submittedCard.cardId);
+      expect(loadReviewCardForRollbackMock).not.toHaveBeenCalled();
       expect(latestResult?.activeReviewQueue).toEqual([]);
 
       await act(async () => {
@@ -549,6 +530,7 @@ describe("useReviewScreenData submit", () => {
           cards: [newFilterHead, newFilterNext],
           nextCursor: null,
           nextDueAtMillis: null,
+          nextDeferralExpiryAtMillis: null,
           reviewCounts: {
             dueCount: 2,
             totalCount: 2,
@@ -610,9 +592,6 @@ describe("useReviewScreenData submit", () => {
     state.cards = [submittedCard, oldNextCard];
     state.reviewQueue = [submittedCard, oldNextCard];
     state.reviewTimeline = [submittedCard, oldNextCard];
-    state.appData.getCardById.mockImplementation(async (cardId: string): Promise<Card> => {
-      throw new Error(`Card not found: ${cardId}`);
-    });
     state.appData.submitReviewItem.mockImplementation(async (): Promise<Card> => submitReviewPromise.promise);
     document.body.appendChild(hookContainer);
 
@@ -686,7 +665,7 @@ describe("useReviewScreenData submit", () => {
       expect(state.appData.setErrorMessage).not.toHaveBeenCalledWith("Review submit failed");
       expect(state.appData.setErrorMessage).not.toHaveBeenCalledWith(technicalErrorMessage);
       expect(queryTechnicalErrorDialog()).toBeNull();
-      expect(state.appData.getCardById).not.toHaveBeenCalledWith(submittedCard.cardId);
+      expect(loadReviewCardForRollbackMock).not.toHaveBeenCalled();
       expect(latestResult?.activeReviewQueue.map((queueCard) => queueCard.cardId)).toEqual([
         newHeadCard.cardId,
         newNextCard.cardId,
@@ -734,13 +713,7 @@ describe("useReviewScreenData submit", () => {
     state.cards = [submittedCard, nextCard];
     state.reviewQueue = [submittedCard, nextCard];
     state.reviewTimeline = [submittedCard, nextCard];
-    state.appData.getCardById.mockImplementation(async (cardId: string): Promise<Card> => {
-      if (cardId === submittedCard.cardId) {
-        return freshSubmittedCard;
-      }
-
-      throw new Error(`Unexpected card lookup: ${cardId}`);
-    });
+    loadReviewCardForRollbackMock.mockResolvedValue({ ownerKey: null, card: freshSubmittedCard });
     state.appData.submitReviewItem.mockImplementation(async (): Promise<Card> => submitReviewPromise.promise);
 
     await renderReviewScreen();
@@ -763,7 +736,7 @@ describe("useReviewScreenData submit", () => {
     expect(getContainer().textContent).not.toContain("Filter mismatch submitted fresh front");
   });
 
-  it("keeps a submitted omitted card out when a refresh resumes after preserving lookup", async () => {
+  it("keeps a submitted omitted card out when the refreshed window arrives", async () => {
     const state = getState();
     const currentCard = createCard({
       cardId: "card-race-current",
@@ -782,18 +755,11 @@ describe("useReviewScreenData submit", () => {
       backText: "Race next back",
       dueAt: "2026-03-10T11:30:00.000Z",
     });
-    const getCardByIdPromise = createDeferredPromise<Card>();
+    const refresh = createDeferredPromise<ReviewQueueSnapshot>();
     const submitReviewPromise = createDeferredPromise<Card>();
     state.cards = [currentCard, nextCard];
     state.reviewQueue = [currentCard, nextCard];
     state.reviewTimeline = [currentCard, nextCard];
-    state.appData.getCardById.mockImplementation(async (cardId: string): Promise<Card> => {
-      if (cardId === currentCard.cardId) {
-        return getCardByIdPromise.promise;
-      }
-
-      throw new Error(`Unexpected card lookup: ${cardId}`);
-    });
     state.appData.submitReviewItem.mockImplementation(async (): Promise<Card> => submitReviewPromise.promise);
 
     await renderReviewScreen();
@@ -803,6 +769,8 @@ describe("useReviewScreenData submit", () => {
     state.cards = [refreshedCurrentCard, nextCard];
     state.reviewQueue = [nextCard];
     state.reviewTimeline = [nextCard, refreshedCurrentCard];
+    state.eligiblePinnedCards = [refreshedCurrentCard, nextCard];
+    loadReviewQueueSnapshotMock.mockImplementationOnce(() => refresh.promise);
     state.appData.localReadVersion = 1;
 
     await rerenderReviewScreen();
@@ -814,7 +782,14 @@ describe("useReviewScreenData submit", () => {
     expect(getContainer().textContent).not.toContain("Race current refreshed front");
 
     await act(async () => {
-      getCardByIdPromise.resolve(refreshedCurrentCard);
+      refresh.resolve({
+        resolvedReviewFilter: state.appData.selectedReviewFilter,
+        cards: [nextCard],
+        nextCursor: null,
+        nextDueAtMillis: null,
+        nextDeferralExpiryAtMillis: null,
+        reviewCounts: { dueCount: 2, totalCount: 2 },
+      });
       await Promise.resolve();
       await Promise.resolve();
     });
@@ -950,9 +925,6 @@ describe("useReviewScreenData submit", () => {
     state.cards = [submittedCard, oldNextCard];
     state.reviewQueue = [submittedCard, oldNextCard];
     state.reviewTimeline = [submittedCard, oldNextCard];
-    state.appData.getCardById.mockImplementation(async (cardId: string): Promise<Card> => {
-      throw new Error(`Card not found: ${cardId}`);
-    });
     state.appData.submitReviewItem.mockImplementation(async (): Promise<Card> => submitReviewPromise.promise);
     document.body.appendChild(hookContainer);
 

@@ -146,6 +146,8 @@ enum LiveSmokeIdentifier {
     static let cardEditorBackTextEditor: String = "cardEditor.backTextEditor"
     static let reviewProgressBadge: String = "review.progressBadge"
     static let reviewLeaderboardShortcut: String = "review.leaderboardShortcut"
+    static let reviewOptionsButton: String = "review.optionsButton"
+    static let reviewOptionsCloseButton: String = "review.options.closeButton"
     static let reviewQueueButton: String = "review.queueButton"
     static let reviewShowAnswerButton: String = "review.showAnswerButton"
     static let reviewAiButton: String = "review.aiButton"

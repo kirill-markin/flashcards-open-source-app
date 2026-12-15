@@ -587,8 +587,8 @@ describe("ProgressScreen leaderboard", () => {
     if (!(infoText instanceof HTMLParagraphElement)) {
       throw new Error("Leaderboard info text was not found");
     }
-    expect(infoText.textContent).toContain("Hard, Good, or Easy count");
-    expect(infoText.textContent).toContain("Again reviews are not counted.");
+    expect(infoText.textContent).toContain("In Review, Hard, Good, and Easy count toward your rank.");
+    expect(infoText.textContent).toContain("Again and Practice don’t count.");
     expect(infoText.textContent).toContain("Updated 35 minutes ago");
     expect(container.querySelector("[data-testid='progress-leaderboard-freshness']")).toBeNull();
   });
@@ -652,8 +652,8 @@ describe("ProgressScreen leaderboard", () => {
     if (!(infoText instanceof HTMLParagraphElement)) {
       throw new Error("Streak leaderboard info text was not found");
     }
-    expect(infoText.textContent).toContain("Current streak days determine your rank.");
-    expect(infoText.textContent).toContain("A streak day is any local day with at least one card review rated Again, Hard, Good, or Easy.");
+    expect(infoText.textContent).toContain("Any rating in Review or Practice counts once per local day.");
+    expect(infoText.textContent).toContain("Rankings use your current streak and update daily.");
     expect(infoText.textContent).toContain("Updated 50 minutes ago");
   });
 

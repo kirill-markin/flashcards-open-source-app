@@ -1,35 +1,24 @@
-import { useCallback, useEffect, useRef, type ReactElement } from "react";
-import {
-  AnchoredFloatingOverlay,
-  useAnchoredFloatingHiddenTriggerDismiss,
-  useAnchoredFloatingOutsidePointerDismiss,
-} from "../../../floating";
+import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
+import { Link } from "react-router";
+import { track } from "../../../analytics";
+import type { AnalyticsReviewMenuAction } from "../../../analytics/events";
 import { useI18n } from "../../../i18n";
+import { progressLeaderboardRoute, reviewRoute, settingsLaterRoute, settingsPracticeRoute } from "../../../routes";
+import { useWorkspacePath } from "../../../useWorkspacePath";
+import { ProgressLeaderboardShortcutIcon, ReviewQueueShortcutIcon } from "../../shared/ReviewProgressBadgeIcon";
+import type { ReviewMode } from "../data/useReviewModeActions";
+import { trapFocusInsideDialog } from "../reviewDialogFocus";
+import { ReviewQueuePanel, type ReviewQueuePanelProps } from "./ReviewQueuePanel";
+import type { ReviewScreenHeaderProps } from "./ReviewScreenHeader";
 
-const REVIEW_MORE_ACTIONS_MENU_OFFSET_PX = 10;
-const REVIEW_MORE_ACTIONS_MENU_VIEWPORT_PADDING_PX = 16;
-const REVIEW_MORE_ACTIONS_MENU_MAX_WIDTH_PX = 320;
-
-type ReviewMoreActionsMenuProps = Readonly<{
-  isOpen: boolean;
-  isReviewFilterMenuOpen: boolean;
-  isReviewQueueShortcutDisabled: boolean;
-  onCloseReviewFilterMenu: () => void;
-  onOpenChange: (isOpen: boolean) => void;
-  onOpenReviewFilterMenu: () => void;
-  onReviewQueueShortcutClick: () => void;
+export type ReviewMoreActionsMenuProps = Readonly<{
+  modeUnavailableMessage: string | null;
+  onClose: () => void;
+  onSelectMode: (mode: ReviewMode) => void;
+  queue: ReviewQueuePanelProps;
+  reviewLeaderboardBadge: ReviewScreenHeaderProps["reviewLeaderboardBadge"];
   selectedReviewFilterTitle: string;
 }>;
-
-function ReviewMoreActionsIcon(): ReactElement {
-  return (
-    <svg className="review-progress-badge-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <circle cx="5" cy="12" r="2" fill="currentColor" />
-      <circle cx="12" cy="12" r="2" fill="currentColor" />
-      <circle cx="19" cy="12" r="2" fill="currentColor" />
-    </svg>
-  );
-}
 
 function ReviewMoreActionsChevronIcon(): ReactElement {
   return (
@@ -46,123 +35,145 @@ function ReviewMoreActionsChevronIcon(): ReactElement {
 }
 
 export function ReviewMoreActionsMenu(props: ReviewMoreActionsMenuProps): ReactElement {
-  const {
-    isOpen,
-    isReviewFilterMenuOpen,
-    isReviewQueueShortcutDisabled,
-    onCloseReviewFilterMenu,
-    onOpenChange,
-    onOpenReviewFilterMenu,
-    onReviewQueueShortcutClick,
-    selectedReviewFilterTitle,
-  } = props;
-  const { t } = useI18n();
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-  const triggerAriaLabel = t("reviewScreen.moreActions.ariaLabel");
+  const { modeUnavailableMessage, onClose, onSelectMode, queue, reviewLeaderboardBadge, selectedReviewFilterTitle } = props;
+  const { mode } = queue;
+  const { t, formatNumber } = useI18n();
+  const workspacePath = useWorkspacePath();
+  const [isQueueOpen, setIsQueueOpen] = useState(false);
+  const dialog = useRef<HTMLElement>(null);
+  const queueTrigger = useRef<HTMLButtonElement>(null);
+  const wasQueueOpen = useRef(false);
+  const closeLabel = t("reviewScreen.moreActions.close");
 
-  const closeMenu = useCallback(function closeMenu(): void {
-    onOpenChange(false);
-  }, [onOpenChange]);
-
-  useAnchoredFloatingOutsidePointerDismiss({
-    triggerRef,
-    overlayRef: menuRef,
-    enabled: isOpen,
-    onClose: closeMenu,
-  });
-
-  useAnchoredFloatingHiddenTriggerDismiss({
-    triggerRef,
-    enabled: isOpen,
-    onClose: closeMenu,
-  });
-
-  useEffect(() => {
-    if (!isOpen) {
-      return;
-    }
-
-    menuRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+  useLayoutEffect(() => {
+    if (wasQueueOpen.current && !isQueueOpen) queueTrigger.current?.focus();
+    else dialog.current?.querySelector("button")?.focus();
+    wasQueueOpen.current = isQueueOpen;
 
     function handleKeyDown(event: KeyboardEvent): void {
-      if (event.key === "Escape") {
-        onOpenChange(false);
-        triggerRef.current?.focus();
-      }
+      if (event.key === "Escape") event.preventDefault();
+      if (event.key === "Tab" && dialog.current !== null) trapFocusInsideDialog(event, dialog.current);
     }
-
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onOpenChange]);
+  }, [isQueueOpen]);
 
-  function handleTriggerClick(): void {
-    if (isReviewFilterMenuOpen) {
-      onCloseReviewFilterMenu();
-    }
-
-    onOpenChange(!isOpen);
+  function trackAction(action: AnalyticsReviewMenuAction): void {
+    track({ name: "review_menu_action", screen: "review", mode, action });
   }
 
-  function handleQueueClick(): void {
-    onOpenChange(false);
-    onReviewQueueShortcutClick();
+  function openQueue(): void {
+    trackAction("queue");
+    track({ name: "review_queue_opened", screen: "review", mode });
+    setIsQueueOpen(true);
+  }
+
+  function closeQueue(): void {
+    track({ name: "review_queue_closed", screen: "review", mode });
+    setIsQueueOpen(false);
   }
 
   return (
-    <>
-      <button
-        ref={triggerRef}
-        className="badge review-progress-badge review-screen-head-badge review-more-actions-trigger"
-        type="button"
-        aria-expanded={isOpen}
-        aria-haspopup="true"
-        aria-label={triggerAriaLabel}
-        title={triggerAriaLabel}
-        data-testid="review-more-actions-trigger"
-        onClick={handleTriggerClick}
+    <div className="review-options-overlay">
+      <section
+        id="review-study-options"
+        className="panel review-options-dialog"
+        ref={dialog}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={isQueueOpen ? "review-queue-title" : "review-options-title"}
+        data-testid="review-more-actions-dialog"
       >
-        <ReviewMoreActionsIcon />
-      </button>
-      <AnchoredFloatingOverlay
-        isOpen={isOpen}
-        referenceRef={triggerRef}
-        floatingRef={menuRef}
-        placement="bottom-end"
-        viewportPaddingPx={REVIEW_MORE_ACTIONS_MENU_VIEWPORT_PADDING_PX}
-        offsetPx={REVIEW_MORE_ACTIONS_MENU_OFFSET_PX}
-        minimumWidth={null}
-        maxWidthPx={REVIEW_MORE_ACTIONS_MENU_MAX_WIDTH_PX}
-        maxHeightPx={null}
-        className="review-filter-menu"
-        id={null}
-        role={null}
-        ariaLabel={null}
-        ariaLabelledBy={null}
-        ariaDescribedBy={null}
-        ariaModal={null}
-      >
-        <button
-          className="review-filter-menu-entry review-more-actions-entry"
-          type="button"
-          data-testid="review-more-actions-scope"
-          onClick={onOpenReviewFilterMenu}
-        >
-          <span className="review-filter-menu-item-label">
-            {`${t("reviewFilterMenu.scopeLabel")}: ${selectedReviewFilterTitle}`}
-          </span>
-          <ReviewMoreActionsChevronIcon />
-        </button>
-        <button
-          className="review-filter-menu-entry review-more-actions-entry"
-          type="button"
-          data-testid="review-more-actions-queue"
-          disabled={isReviewQueueShortcutDisabled}
-          onClick={handleQueueClick}
-        >
-          <span className="review-filter-menu-item-label">{t("reviewScreen.queue.title")}</span>
-        </button>
-      </AnchoredFloatingOverlay>
-    </>
+        {isQueueOpen ? <ReviewQueuePanel {...queue} onClose={closeQueue} /> : (
+          <>
+            <div className="review-options-heading">
+              <h2 className="panel-subtitle" id="review-options-title">{t("reviewScreen.mode.label")}</h2>
+              <button
+                type="button"
+                className="ghost-btn review-options-close"
+                aria-label={closeLabel}
+                title={closeLabel}
+                data-testid="review-more-actions-close"
+                onClick={onClose}
+              >
+                <span aria-hidden="true">&times;</span>
+              </button>
+            </div>
+            <div className="review-mode-options" role="group" aria-labelledby="review-options-title">
+              {(["review", "practice"] as const).map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  className={option === mode ? "primary-btn" : "ghost-btn"}
+                  aria-pressed={option === mode}
+                  aria-describedby={option === mode ? "review-mode-description" : undefined}
+                  disabled={modeUnavailableMessage !== null}
+                  data-testid={`review-mode-${option}`}
+                  onClick={() => onSelectMode(option)}
+                >
+                  {t(`reviewScreen.mode.${option}`)}
+                </button>
+              ))}
+            </div>
+            <p className="subtitle" id="review-mode-description" aria-live="polite">
+              {t(`reviewScreen.mode.${mode}Description`)}
+            </p>
+            {modeUnavailableMessage === null ? null : <p className="subtitle" role="status">{modeUnavailableMessage}</p>}
+            <div className="review-options-entries">
+              <button
+                className="review-filter-menu-entry"
+                ref={queueTrigger}
+                type="button"
+                data-testid="review-more-actions-queue"
+                onClick={openQueue}
+              >
+                <ReviewQueueShortcutIcon />
+                <span>{t("reviewScreen.queue.title")} · <bdi>{selectedReviewFilterTitle}</bdi></span>
+                <ReviewMoreActionsChevronIcon />
+              </button>
+              <Link
+                className="review-filter-menu-entry review-options-leaderboard"
+                to={workspacePath(progressLeaderboardRoute)}
+                data-testid="review-more-actions-leaderboard"
+                aria-disabled={reviewLeaderboardBadge.isInteractive ? undefined : "true"}
+                onClick={() => trackAction("leaderboard")}
+              >
+                <ProgressLeaderboardShortcutIcon />
+                <span>
+                  {t("progressScreen.leaderboard.title")}
+                  {reviewLeaderboardBadge.rank === null ? null : (
+                    <> · <bdi>{t("progressScreen.leaderboard.rankLabel", { rank: formatNumber(reviewLeaderboardBadge.rank) })}</bdi></>
+                  )}
+                </span>
+                <ReviewMoreActionsChevronIcon />
+              </Link>
+            </div>
+            <div className="review-options-entries">
+              <h3 className="review-filter-label">{t("settingsHome.groups.advanced")}</h3>
+              <Link
+                className="review-filter-menu-entry review-more-actions-entry"
+                to={workspacePath(settingsLaterRoute)}
+                state={{ parentPath: workspacePath(reviewRoute) }}
+                data-testid="review-more-actions-settings-later"
+                onClick={() => trackAction("settings_later")}
+              >
+                <span>{t("reviewScreen.actions.later")}</span>
+                <ReviewMoreActionsChevronIcon />
+              </Link>
+              <Link
+                className="review-filter-menu-entry review-more-actions-entry"
+                to={workspacePath(settingsPracticeRoute)}
+                state={{ parentPath: workspacePath(reviewRoute) }}
+                data-testid="review-more-actions-settings-practice"
+                onClick={() => trackAction("settings_practice")}
+              >
+                <span>{t("reviewScreen.mode.practice")}</span>
+                <ReviewMoreActionsChevronIcon />
+              </Link>
+            </div>
+          </>
+        )}
+      </section>
+    </div>
   );
 }

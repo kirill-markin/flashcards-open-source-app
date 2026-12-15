@@ -87,6 +87,8 @@ struct WidgetSnapshot: Codable, Sendable, Equatable {
     let dueCount: Int
     /// The next due times strictly after `generatedAt`, ascending, at most 100, with no time window.
     let upcomingDueAt: [Date]
+    /// Positions in the ordered times that return new cards when their holds expire.
+    let upcomingNewCardIndices: [Int]?
     let streakDays: Int?
     let nextCard: WidgetSnapshotCard?
     /// Nil until the app has loaded Progress.
@@ -97,7 +99,7 @@ struct WidgetSnapshot: Codable, Sendable, Equatable {
     let reviewSchedule: [WidgetSnapshotScheduleBucket]?
     let accentColor: AccountAccentColor?
     /// New cards among `dueCount`; nil in a file written before the split existed.
-    let newCount: Int?
+    var newCount: Int?
     /// The first cards of the saved Review filter's queue, `nextCard` first when there is one, at most 6.
     let nextCards: [WidgetSnapshotCard]?
     /// Nil until the server's Progress facts for `progress` have loaded.

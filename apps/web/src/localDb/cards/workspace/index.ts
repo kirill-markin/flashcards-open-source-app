@@ -12,10 +12,12 @@ import {
   closeDatabaseAfter,
   closeDatabaseAfterWrite,
   type CanonicalCardStatus,
+  type ContinueReadwriteRequest,
   type DatabaseStores,
   getFromStore,
   type HotSnapshotStamp,
   retryReadonlyOnLostCursor,
+  runReadonly,
   runReadwrite,
   type StoredCard,
   type StoredDeck,
@@ -26,9 +28,16 @@ import {
 import { putDeckInTransaction } from "../decks";
 import { loadProgressCacheState, markProgressCacheDirtyInTransaction } from "../../progress/progress";
 import { putReviewEventInTransaction } from "../../reviews/reviews";
+import {
+  putReviewDeferralSnapshotInTransaction,
+  requestReviewDeferralSnapshot,
+  reviewModeScope,
+  upsertReviewDeferralsInTransaction,
+} from "../../reviews/reviewModes";
 import { putMediaAssetInTransaction } from "../../mediaAssets";
 import { doesCardMutationAffectReviewSchedule, isCardEligibleForReview, normalizeTag, normalizeTagKey } from "../../../appData/domain";
-import { requestWorkspaceOutboxRecords, type PersistedOutboxRecord } from "../../sync/outbox";
+import { deriveDueAtMillis } from "../../../appData/domain/dueAt";
+import { forgetDeferralSnapshotInTransaction, requestWorkspaceOutboxRecords, type PersistedOutboxRecord } from "../../sync/outbox";
 import { runSyncCacheWrite, type SyncCacheOwner } from "../../sync/cloudSettings";
 import {
   canonicalCardStatus,
@@ -49,6 +58,7 @@ type HotSyncStateUpdate = Readonly<{
   markHotStateHydrated: boolean;
   advanceCursor?: false;
   owner?: SyncCacheOwner;
+  reviewDeferralSnapshot?: "complete" | "unsupported";
   expiredCursorRecovery?: CardStatusReceiptRecovery | "resume";
 }>;
 
@@ -179,6 +189,13 @@ export async function hasHydratedHotState(workspaceId: string): Promise<boolean>
   return (await loadWorkspaceSyncState(workspaceId))?.hasHydratedHotState ?? false;
 }
 
+export async function hasReviewDeferralSnapshot(workspaceId: string, owner: SyncCacheOwner): Promise<boolean> {
+  const scope = reviewModeScope(workspaceId, owner);
+  const snapshot = await closeDatabaseAfter((database) => runReadonly(database, "meta", (store) =>
+    requestReviewDeferralSnapshot(store.transaction, scope)));
+  return snapshot !== undefined;
+}
+
 export async function hasHydratedReviewHistory(workspaceId: string): Promise<boolean> {
   return (await loadWorkspaceSyncState(workspaceId))?.hasHydratedReviewHistory ?? false;
 }
@@ -222,7 +239,7 @@ export async function loadWorkspaceTagsSummary(workspaceId: string): Promise<Wor
 function requestStoredHotSnapshot(
   transaction: IDBTransaction,
   workspaceId: string,
-  entry: Exclude<SyncBootstrapEntry, { entityType: "card" }>,
+  entry: Exclude<SyncBootstrapEntry, { entityType: "card" | "review_deferral" }>,
 ): IDBRequest {
   if (entry.entityType === "deck") {
     return transaction.objectStore("decks").get([workspaceId, entry.payload.deckId]);
@@ -236,7 +253,7 @@ function requestStoredHotSnapshot(
 }
 
 function readStoredHotSnapshot(
-  entry: Exclude<SyncBootstrapEntry, { entityType: "card" }>,
+  entry: Exclude<SyncBootstrapEntry, { entityType: "card" | "review_deferral" }>,
   storedRecord: IDBRequest["result"],
 ): StoredHotSnapshot | null {
   if (entry.entityType === "workspace_scheduler_settings") {
@@ -252,6 +269,35 @@ function didChangeSyncWriteStamp(stored: SyncWriteStamp | null, next: SyncWriteS
     || stored.metadata?.maintenanceRevision !== next.metadata?.maintenanceRevision;
 }
 
+function applyReviewDeferralEntry(
+  transaction: IDBTransaction,
+  next: ContinueReadwriteRequest,
+  workspaceId: string,
+  owner: SyncCacheOwner | undefined,
+  entry: Extract<SyncBootstrapEntry, { entityType: "review_deferral" }>,
+  lastSyncHotChangeId: number,
+  now: number,
+  onChange: (cardId: string) => void,
+): void {
+  const { payload } = entry;
+  if (owner === undefined || payload.workspaceId !== workspaceId || payload.deferralId !== entry.entityId) {
+    throw new Error(`Invalid owner, workspace or opaque ID for review deferral ${entry.entityId}`);
+  }
+  const scope = reviewModeScope(workspaceId, owner);
+  upsertReviewDeferralsInTransaction(transaction, next, scope, [{ ...payload, lastSyncHotChangeId }], {
+    owner,
+    onApplied: (stored, current) => {
+      const wasActive = (stored?.activeUntilMillis ?? 0) > now;
+      const isActive = (current.activeUntilMillis ?? 0) > now;
+      if (wasActive !== isActive || (isActive && (stored?.activeUntilMillis !== current.activeUntilMillis
+          || stored.maintenanceRevision !== current.maintenanceRevision
+          || deriveDueAtMillis(stored.fsrsLastReviewedAt) !== deriveDueAtMillis(current.fsrsLastReviewedAt)))) {
+        onChange(current.cardId);
+      }
+    },
+  });
+}
+
 export async function applyHotSyncPage(
   workspaceId: string,
   entries: ReadonlyArray<SyncBootstrapEntry | SyncChange>,
@@ -260,19 +306,22 @@ export async function applyHotSyncPage(
   didApplyRemoteChanges: boolean;
   didChangeReviewSchedule: boolean;
   appliedEntries: ReadonlyArray<SyncBootstrapEntry>;
+  changedDeferralCardIds: ReadonlyArray<string>;
   cardStatusChanges: CardStatusChanges;
 }>> {
   return closeDatabaseAfter(async (database) => {
     let didApplyRemoteChanges = false;
     let didChangeReviewSchedule = false;
     const appliedEntries: Array<SyncBootstrapEntry> = [];
+    const changedDeferralCardIds = new Set<string>();
+    const now = Date.now();
     let didChangeCardStatus = false;
     let didReconcileStatusSchedule = false;
     const observedHotChangeId = syncStateUpdate.observedHotChangeId ?? syncStateUpdate.lastAppliedHotChangeId;
     const { expiredCursorRecovery } = syncStateUpdate;
     const recoveryReceipts = expiredCursorRecovery === "resume" ? undefined : expiredCursorRecovery;
     await runSyncCacheWrite(database,
-      ["cards", "cardTags", "decks", "mediaAssets", "workspaceSettings", "outbox", "workspaceSyncState"],
+      ["cards", "cardTags", "decks", "mediaAssets", "workspaceSettings", "outbox", "workspaceSyncState", "reviewDeferrals"],
       syncStateUpdate.owner, (transaction, continueRequest) => {
       function entryObservation(entry: SyncBootstrapEntry | SyncChange): number {
         return syncStateUpdate.observedHotChangeId ?? ("changeId" in entry ? entry.changeId : observedHotChangeId);
@@ -340,6 +389,11 @@ export async function applyHotSyncPage(
         for (const entry of pageEntries) {
           if (entry.entityType === "card") continue;
           const lastSyncHotChangeId = entryObservation(entry);
+          if (entry.entityType === "review_deferral") {
+            applyReviewDeferralEntry(transaction, continueRequest, workspaceId, syncStateUpdate.owner, entry,
+              lastSyncHotChangeId, now, (cardId) => changedDeferralCardIds.add(cardId));
+            continue;
+          }
           continueRequest(requestStoredHotSnapshot(transaction, workspaceId, entry), (storedRecord) => {
             const stored = readStoredHotSnapshot(entry, storedRecord);
             if ((stored?.lastSyncHotChangeId ?? -1) > lastSyncHotChangeId) return;
@@ -385,9 +439,18 @@ export async function applyHotSyncPage(
       const syncState = transaction.objectStore("workspaceSyncState");
       continueRequest(syncState.get(workspaceId) as IDBRequest<WorkspaceSyncStateRecord | undefined>, (current) => {
         const lastApplied = current?.lastAppliedHotChangeId ?? 0;
+        if (syncStateUpdate.reviewDeferralSnapshot !== undefined) {
+          if (syncStateUpdate.owner === undefined) throw new Error("A deferral snapshot requires a verified owner");
+          const scope = reviewModeScope(workspaceId, syncStateUpdate.owner);
+          if (syncStateUpdate.reviewDeferralSnapshot === "complete") {
+            putReviewDeferralSnapshotInTransaction(transaction, scope, { bootstrapHotChangeId: syncStateUpdate.lastAppliedHotChangeId });
+          } else {
+            forgetDeferralSnapshotInTransaction(transaction, continueRequest, scope);
+          }
+        }
         const pageEntries = entries.filter((entry) => "changeId" in entry
           ? entry.changeId > lastApplied
-          : current?.hasHydratedHotState !== true || observedHotChangeId >= lastApplied);
+          : entry.entityType === "review_deferral" || current?.hasHydratedHotState !== true || observedHotChangeId >= lastApplied);
         if (recoveryReceipts !== undefined && recoveryReceipts.size > 0
           && syncStateUpdate.markHotStateHydrated && lastApplied <= syncStateUpdate.lastAppliedHotChangeId) {
           const presentCardIds = new Set(entries.filter((entry) => entry.entityType === "card").map((entry) => entry.entityId));
@@ -403,7 +466,8 @@ export async function applyHotSyncPage(
       });
     });
     return {
-      didApplyRemoteChanges, didChangeReviewSchedule, appliedEntries,
+      didApplyRemoteChanges, didChangeReviewSchedule,
+      appliedEntries, changedDeferralCardIds: [...changedDeferralCardIds],
       cardStatusChanges: { didApplyRemoteChanges: didChangeCardStatus, didChangeReviewSchedule: didReconcileStatusSchedule },
     };
   });

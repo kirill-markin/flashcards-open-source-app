@@ -3,7 +3,45 @@ package com.flashcardsopensourceapp.feature.review
 import com.flashcardsopensourceapp.data.local.model.review.PendingReviewedCard
 import com.flashcardsopensourceapp.data.local.model.review.ReviewCard
 import com.flashcardsopensourceapp.data.local.model.review.ReviewFilter
-import kotlinx.coroutines.CancellationException
+import com.flashcardsopensourceapp.data.local.model.review.ReviewRating
+import com.flashcardsopensourceapp.data.local.repository.review.ReviewActionScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+
+internal sealed interface ScheduledReviewAction {
+    data class Grade(val rating: ReviewRating, val reactionPlayed: Boolean) : ScheduledReviewAction
+    data class Later(val delaySeconds: Int) : ScheduledReviewAction
+}
+
+internal data class ScheduledReviewSubmission(
+    val presentationId: String,
+    val scope: ReviewActionScope,
+    val workspaceGeneration: Long,
+    val context: ReviewSubmissionSessionContext,
+    val prepared: PreparedReviewCardPresentation,
+    val tappedAtMillis: Long,
+    val action: ScheduledReviewAction,
+    val analyticsGeneration: String?
+) {
+    val pending = PendingReviewedCard(prepared.card.cardId, prepared.card.updatedAtMillis)
+}
+
+internal fun ReviewDraftState.commitSubmission(
+    submission: ScheduledReviewSubmission,
+    context: ReviewSubmissionSessionContext
+): ReviewDraftState {
+    val revision = ratingRevision + 1L
+    val committed = when (submission.action) {
+        is ScheduledReviewAction.Grade -> applySuccessfulReviewSubmission(
+            this, submission.context, context, submission.pending
+        )
+        is ScheduledReviewAction.Later -> copy(pendingReviewedCards = pendingReviewedCards - submission.pending)
+    }
+    return committed.copy(
+        ratingRevision = revision,
+        committedCountRatings = committedCountRatings + (submission.pending to revision)
+    )
+}
 
 internal fun clearPendingReviewedCard(
     pendingReviewedCards: Set<PendingReviewedCard>,
@@ -335,35 +373,30 @@ internal suspend fun resolveFailedReviewSubmissionRollback(
     loadRollbackCard: suspend (ReviewFilter, String) -> ReviewCard?,
     captureCurrentContext: () -> ReviewSubmissionSessionContext
 ): FailedReviewSubmissionRollbackLookup {
-    if (
-        isCurrentReviewSubmissionContext(
-            submittedContext = submittedContext,
-            currentContext = currentContextBeforeLookup
-        ).not()
-    ) {
-        return FailedReviewSubmissionRollbackLookup(
-            currentContext = currentContextBeforeLookup,
-            rollbackCard = null
-        )
+    var before = currentContextBeforeLookup
+    if (!submittedContext.sameReviewSelection(before)) {
+        return FailedReviewSubmissionRollbackLookup(before, null)
     }
 
-    val rollbackCard = try {
-        loadRollbackCard(
-            currentContextBeforeLookup.selectedFilter,
-            cardId
-        )
-    } catch (error: Throwable) {
-        if (error is CancellationException) {
-            throw error
+    while (true) {
+        val rollbackCard = try {
+            loadRollbackCard(before.selectedFilter, cardId)
+        } catch (_: Exception) {
+            currentCoroutineContext().ensureActive()
+            null
         }
-        null
+        val after = captureCurrentContext()
+        // A refresh can invalidate the read without replacing the action that owns this rollback.
+        if (before == after || !submittedContext.sameReviewSelection(after)) {
+            return FailedReviewSubmissionRollbackLookup(after, rollbackCard)
+        }
+        before = after
     }
-
-    return FailedReviewSubmissionRollbackLookup(
-        currentContext = captureCurrentContext(),
-        rollbackCard = rollbackCard
-    )
 }
+
+internal fun ReviewSubmissionSessionContext.sameReviewSelection(other: ReviewSubmissionSessionContext): Boolean =
+    filterGeneration == other.filterGeneration && requestedFilter == other.requestedFilter &&
+        observedRequestedFilter == other.observedRequestedFilter && selectedFilter == other.selectedFilter
 
 internal fun isCurrentReviewSubmissionContext(
     submittedContext: ReviewSubmissionSessionContext,
@@ -416,8 +449,7 @@ internal fun applySuccessfulReviewSubmission(
 
     return state.copy(
         reviewedInSessionCount = state.reviewedInSessionCount + 1,
-        pendingReviewedCards = pendingReviewedCards,
-        optimisticPreparedCurrentCard = null
+        pendingReviewedCards = pendingReviewedCards
     )
 }
 

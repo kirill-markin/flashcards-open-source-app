@@ -328,6 +328,11 @@ const enCatalog = {
       vsUsual: "vs usual",
       studyTime: "Study time · ≈ {{count}} min",
     },
+    practice: {
+      answers: "Practice answers",
+      distinctCards: "Distinct cards in Practice",
+      byCard: "Answers by card",
+    },
     records: {
       title: "Records",
       bestDay: "Best day",
@@ -359,7 +364,7 @@ const enCatalog = {
       title: "Rating leaderboard",
       loading: "Loading rating leaderboard...",
       infoToggleLabel: "About the rating leaderboard",
-      info: "Reviews rated Hard, Good, or Easy count toward your rank. Again reviews are not counted.",
+      info: "In Review, Hard, Good, and Easy count toward your rank. Again and Practice don’t count.",
       periodsLabel: "Rating leaderboard period",
       periods: {
         last24Hours: "24h",
@@ -447,7 +452,7 @@ const enCatalog = {
       title: "Streak leaderboard",
       loading: "Loading streak leaderboard...",
       infoToggleLabel: "About the streak leaderboard",
-      info: "Current streak days determine your rank. A streak day is any local day with at least one card review rated Again, Hard, Good, or Easy. When the public snapshot is not available yet, your local current streak is shown.",
+      info: "Any rating in Review or Practice counts once per local day. Rankings use your current streak and update daily. Until rankings are available, you see the streak on this device.",
       updatedAt: "Updated {{duration}} ago",
       guestBody: "Sign in to compare your current streak with other learners.",
       participationDisabledBody: "Streak rankings are hidden while leaderboard participation is off. Turn it back on to see other learners and your place.",
@@ -1065,6 +1070,15 @@ const enCatalog = {
     title: "First review onboarding completed",
     description: "Turn off to see the guide again when you review a card.",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "Choose how long to set a card aside in each mode.",
+    laterToggleTitle: "Show the Later button",
+    practiceSubtitle: "Set how soon cards return after each rating or Later.",
+    hours: "{{label}} (hours)",
+    minutes: "{{label}} (minutes)",
+    invalidDuration: "Enter a positive value that converts to whole seconds.",
+    durationTooLong: "This delay is too long. Enter a smaller value.",
+  },
   reviewAnimationsSettings: {
     title: "Review Animations",
     subtitle: "Control the reaction animations shown after rating cards.",
@@ -1178,6 +1192,8 @@ const enCatalog = {
       createCard: "Create card manually",
       createWithAi: "Create cards with AI",
       edit: "Edit",
+      later: "Later",
+      laterAriaLabel: "Show this card later",
       retry: "Retry",
       revealAnswer: "Show answer",
       reviewAllCards: "Review all cards · {{count}} due",
@@ -1238,8 +1254,16 @@ const enCatalog = {
       unavailable: "Media unavailable",
       videoLabel: "Video attachment",
     },
+    mode: {
+      label: "Study mode",
+      review: "Review",
+      practice: "Practice",
+      reviewDescription: "Your ratings determine when each card is due again.",
+      practiceDescription: "Repeat the selected cards without changing their review schedule. Cards may return early.",
+    },
     moreActions: {
-      ariaLabel: "More review actions",
+      ariaLabel: "Study options",
+      close: "Close study options",
     },
     queue: {
       close: "Close queue",

@@ -1,5 +1,7 @@
 import { readBrowserGuestState } from "../guest/browserGuestStorage";
-import { defaultAccentColor, defaultAppTheme } from "../../../types/account";
+import { parsePendingReviewTiming, parseReviewTimingUpdate, parseReviewTimingVersions } from "../../../apiContracts/account";
+import { INSTALLATION_ID_STORAGE_KEY } from "../../../clientIdentity";
+import { defaultAccentColor, defaultAppTheme, defaultReviewTimingPreferences } from "../../../types/account";
 import { isBrowserReauthRequired } from "../../../accountDeletion";
 import type { SessionInfo, WorkspaceSummary } from "../../../types";
 import {
@@ -76,7 +78,6 @@ function parseWarmStartSnapshot(rawValue: string | null): WarmStartSnapshot | nu
 
   try {
     const storedValue = JSON.parse(rawValue) as unknown;
-    // Only an absent local field is migrated; wire responses stay strict.
     const migratedAccentValue = isRecord(storedValue)
       && isRecord(storedValue.session)
       && isRecord(storedValue.session.preferences)
@@ -132,10 +133,23 @@ function parseWarmStartSnapshot(rawValue: string | null): WarmStartSnapshot | nu
       return null;
     }
 
+    const { pendingReviewTiming, reviewTimingVersions, ...preferences } = parsedValue.session.preferences;
+    const installationId = window.localStorage.getItem(INSTALLATION_ID_STORAGE_KEY);
     return {
       version: 1,
       firstReviewOnboardingKnown,
-      session: parsedValue.session,
+      session: {
+        ...parsedValue.session,
+        preferences: {
+          ...defaultReviewTimingPreferences,
+          ...preferences,
+          ...parseReviewTimingUpdate(preferences, "warm start", "session.preferences"),
+          ...(reviewTimingVersions === undefined ? {} : { reviewTimingVersions: parseReviewTimingVersions(reviewTimingVersions) }),
+          ...(pendingReviewTiming === undefined || installationId === null ? {} : {
+            pendingReviewTiming: parsePendingReviewTiming(pendingReviewTiming, parsedValue.session.userId, installationId),
+          }),
+        },
+      },
       activeWorkspace,
       availableWorkspaces,
       savedAt: parsedValue.savedAt,

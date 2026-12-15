@@ -329,6 +329,11 @@ const fiCatalog: TranslationCatalog = {
       vsUsual: "verrattuna omaan keskiarvoon",
       studyTime: "Opiskeluaika · ≈ {{count}} min",
     },
+    practice: {
+      answers: "Harjoitteluvastaukset",
+      distinctCards: "Eri kortteja harjoittelussa",
+      byCard: "Vastaukset korteittain",
+    },
     records: {
       title: "Ennätykset",
       bestDay: "Paras päivä",
@@ -360,7 +365,7 @@ const fiCatalog: TranslationCatalog = {
       title: "Arvioiden tulostaulukko",
       loading: "Ladataan arvioiden tulostaulukkoa...",
       infoToggleLabel: "Tietoja arvioiden tulostaulukosta",
-      info: "Arviot Vaikea, Hyvä ja Helppo lasketaan sijoitukseesi. Uudelleen-arvioita ei lasketa.",
+      info: "Kertaa-tilassa Vaikea, Hyvä ja Helppo vaikuttavat sijoitukseesi. Uudelleen-arviota ja Harjoittele-tilaa ei lasketa mukaan.",
       periodsLabel: "Arvioiden tulostaulukon jakso",
       periods: {
         last24Hours: "24 t",
@@ -448,7 +453,7 @@ const fiCatalog: TranslationCatalog = {
       title: "Päiväputkien tulostaulukko",
       loading: "Ladataan päiväputkien tulostaulukkoa...",
       infoToggleLabel: "Tietoja päiväputkien tulostaulukosta",
-      info: "Nykyisen päiväputken pituus määrää sijoituksesi. Päiväputkeen lasketaan jokainen paikallinen päivä, jona vähintään yksi kortti sai arvion Uudelleen, Vaikea, Hyvä tai Helppo. Kun julkista tilannekuvaa ei ole vielä saatavilla, näytetään paikallinen nykyinen päiväputkesi.",
+      info: "Mikä tahansa arvio tilassa Kertaa tai Harjoittele lasketaan kerran päivässä paikallista aikaa. Sijoitus määräytyy nykyisen päiväputken pituuden mukaan ja päivittyy päivittäin. Jos sijoitus ei ole vielä saatavilla, näet tämän laitteen päiväputken.",
       updatedAt: "Päivitetty {{duration}} sitten",
       guestBody: "Kirjaudu sisään, niin voit verrata nykyistä päiväputkeasi muiden opiskelijoiden putkiin.",
       participationDisabledBody: "Päiväputkien sijoitukset ovat piilossa, kun tulostaulukkoon osallistuminen on pois käytöstä. Ota se takaisin käyttöön, niin näet muut opiskelijat ja oman sijasi.",
@@ -1066,6 +1071,15 @@ const fiCatalog: TranslationCatalog = {
     title: "Ensimmäisen kertauksen opastus suoritettu",
     description: "Poista käytöstä, jos haluat nähdä oppaan uudelleen korttia kerratessasi.",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "Valitse, kuinka pitkään lykkäät korttia kummassakin tilassa.",
+    laterToggleTitle: "Näytä Myöhemmin-painike",
+    practiceSubtitle: "Määritä kortin paluuviive kullekin arviolle ja Myöhemmin-painikkeelle.",
+    hours: "{{label}} (tunteina)",
+    minutes: "{{label}} (minuutteina)",
+    invalidDuration: "Anna positiivinen arvo, joka vastaa kokonaista määrää sekunteja.",
+    durationTooLong: "Viive on liian pitkä. Anna pienempi arvo.",
+  },
   reviewAnimationsSettings: {
     title: "Kertausanimaatiot",
     subtitle: "Hallitse korttien arvioinnin jälkeen näytettäviä reaktioanimaatioita.",
@@ -1179,6 +1193,8 @@ const fiCatalog: TranslationCatalog = {
       createCard: "Luo kortti käsin",
       createWithAi: "Luo kortteja tekoälyllä",
       edit: "Muokkaa",
+      later: "Myöhemmin",
+      laterAriaLabel: "Näytä tämä kortti myöhemmin",
       retry: "Yritä uudelleen",
       revealAnswer: "Näytä vastaus",
       reviewAllCards: "Kertaa kaikki kortit · {{count}} kerrattavaa",
@@ -1239,8 +1255,16 @@ const fiCatalog: TranslationCatalog = {
       unavailable: "Media ei saatavilla",
       videoLabel: "Videoliite",
     },
+    mode: {
+      label: "Opiskelutila",
+      review: "Kertaa",
+      practice: "Harjoittele",
+      reviewDescription: "Arviosi määrää, milloin kukin kortti on seuraavan kerran kerrattavana.",
+      practiceDescription: "Harjoittele valittuja kortteja muuttamatta kertausaikataulua. Kortit voivat palata etuajassa.",
+    },
     moreActions: {
-      ariaLabel: "Lisää kertaustoimintoja",
+      ariaLabel: "Opiskeluvalinnat",
+      close: "Sulje opiskeluvalinnat",
     },
     queue: {
       close: "Sulje jono",

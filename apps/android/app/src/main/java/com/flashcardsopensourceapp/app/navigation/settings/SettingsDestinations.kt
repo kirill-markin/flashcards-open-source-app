@@ -38,6 +38,14 @@ data object SettingsReviewAnimationsDestination {
     const val route: String = "settings/review-animations"
 }
 
+data object SettingsLaterDestination {
+    const val route: String = "settings/later"
+}
+
+data object SettingsPracticeDestination {
+    const val route: String = "settings/practice"
+}
+
 data object SettingsAiChatSuggestionsDestination {
     const val route: String = "settings/ai-chat-suggestions"
 }

@@ -9,6 +9,7 @@ import { storeSelectedReviewFilterForWorkspace } from "../../appData/context/rev
 import { useAppErrorDialog } from "../../appError/AppErrorContext";
 import { useI18n } from "../../i18n";
 import { loadCardsByIds } from "../../localDb/cards/cards";
+import { reviewModeScope } from "../../localDb/reviews/reviewModes";
 import { loadReviewQueueSnapshot } from "../../localDb/reviews/reviews";
 import { buildClientWorkspaceReplicaId } from "../../media/mediaCrypto";
 import { buildWorkspaceRoute, reviewRoute } from "../../routes";
@@ -140,13 +141,14 @@ export function CatalogImmediateStudy(props: Readonly<{
           const queue = await loadReviewQueueSnapshot(workspaceId, ALL_CARDS_REVIEW_FILTER, 20);
           requireCurrentIdentity();
           const firstCard = queue.cards[0];
-          if (firstCard === undefined || !localCards.has(firstCard.cardId)) {
+          if (queue.ownerKey !== reviewModeScope(workspaceId, { userId }).ownerKey
+            || firstCard === undefined || !localCards.has(firstCard.cardId)) {
             throw new Error("The imported catalog study card is not ready locally. Retry to sync the saved install.");
           }
           currentAppData.current.selectReviewFilter(ALL_CARDS_REVIEW_FILTER);
           storeSelectedReviewFilterForWorkspace(workspaceId, ALL_CARDS_REVIEW_FILTER);
           writeReviewLoadingSnapshot({
-            version: 1, workspaceId, selectedReviewFilterKey: "allCards",
+            version: 1, workspaceId, ownerKey: queue.ownerKey, selectedReviewFilterKey: "allCards",
             resolvedReviewFilterTitle: t("filters.allCards"), reviewCounts: queue.reviewCounts,
             currentCard: buildReviewLoadingCardPreview(firstCard),
             queuePreview: queue.cards.map(buildReviewLoadingCardPreview), savedAt: new Date().toISOString(),

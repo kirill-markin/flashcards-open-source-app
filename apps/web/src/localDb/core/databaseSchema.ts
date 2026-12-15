@@ -7,14 +7,15 @@ export type DatabaseStores =
   | "mediaTransferQueue"
   | "progressDailyCounts"
   | "reviewEvents"
+  | "reviewDeferrals"
+  | "practiceAnswers"
   | "workspaceSettings"
   | "workspaceSyncState"
   | "outbox"
   | "meta";
 
 export const databaseName = "flashcards-web-sync";
-// Fence legacy tabs that write card snapshots without status before status hydration begins.
-export const databaseVersion = 19;
+export const databaseVersion = 20;
 export const progressCacheStateKey = "progress_cache_state";
 
 export const version4DatabaseStoreNames: ReadonlyArray<DatabaseStores> = [
@@ -125,6 +126,23 @@ export function createMediaTransferQueueStore(database: IDBDatabase): void {
 export function createReviewEventsStore(database: IDBDatabase): void {
   const reviewEventsStore = database.createObjectStore("reviewEvents", { keyPath: ["workspaceId", "reviewEventId"] });
   createReviewEventsIndexes(reviewEventsStore);
+}
+
+export function createReviewDeferralsStore(database: IDBDatabase): void {
+  const scope = ["ownerKey", "workspaceId"];
+  const store = database.createObjectStore("reviewDeferrals", { keyPath: [...scope, "cardId"] });
+  store.createIndex("ownerKey_workspaceId_deferralId", [...scope, "deferralId"], { unique: true });
+  store.createIndex("ownerKey_workspaceId_activeUntilMillis_cardId", [...scope, "activeUntilMillis", "cardId"]);
+}
+
+export function createPracticeAnswersStore(database: IDBDatabase): void {
+  const scope = ["ownerKey", "workspaceId"];
+  const store = database.createObjectStore("practiceAnswers", { keyPath: [...scope, "attemptId"] });
+  store.createIndex("ownerKey_workspaceId_practiceSequenceId", [...scope, "practiceSequenceId"], { unique: true });
+  store.createIndex("ownerKey_workspaceId_localDate_answeredAtClient_attemptId",
+    [...scope, "localDate", "answeredAtClient", "attemptId"]);
+  store.createIndex("ownerKey_workspaceId_cardId_answeredAtClient_attemptId",
+    [...scope, "cardId", "answeredAtClient", "attemptId"]);
 }
 
 export function createProgressDailyCountsStore(database: IDBDatabase): void {

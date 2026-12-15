@@ -123,6 +123,8 @@ func makeSettingsNavigationPath(destination: SettingsNavigationDestination) -> [
         return [.test, .localSyncDiagnostics]
     case .notifications:
         return [.notifications]
+    case .later, .practice:
+        return [destination]
     case .workspaceScheduler:
         return [.workspaceScheduler]
     case .accountStatus:
@@ -476,8 +478,8 @@ final class AppNavigationModel {
     }
 
     func openSettings(destination: SettingsNavigationDestination) {
-        self.selectTab(.settings)
         self.settingsPath = SettingsNavigationPath(makeSettingsNavigationPath(destination: destination))
+        self.selectTab(.settings)
     }
 
     func openLibrary(destination: LibraryNavigationDestination) {
@@ -508,9 +510,22 @@ final class AppNavigationModel {
     }
     #endif
 
-    /// The surface a tab shows: Library names the page on top of its stack.
     func visibleAnalyticsSurface(tab: AppTab) -> AnalyticsSurface {
-        tab == .library ? self.visibleLibraryAnalyticsSurface : analyticsSurface(tab: tab)
+        switch tab {
+        case .library: self.visibleLibraryAnalyticsSurface
+        case .settings: self.visibleSettingsAnalyticsSurface
+        default: analyticsSurface(tab: tab)
+        }
+    }
+
+    var visibleSettingsAnalyticsSurface: AnalyticsSurface {
+        if self.settingsPath == SettingsNavigationPath([SettingsNavigationDestination.later]) {
+            return .settingsLater
+        }
+        if self.settingsPath == SettingsNavigationPath([SettingsNavigationDestination.practice]) {
+            return .settingsPractice
+        }
+        return .settings
     }
 
     /// The catalog list and its deck pages report `catalog`; the hub, Import and Export report

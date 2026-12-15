@@ -1,6 +1,9 @@
 import type {
   DailyReviewPoint,
+  LocalPracticeProgress,
   ProgressChartData,
+  ProgressPracticePayload,
+  ProgressPracticeSnapshot,
   ProgressSeries,
   ProgressSeriesInput,
   ProgressSeriesSnapshot,
@@ -125,14 +128,6 @@ function expandProgressStreakDays(
   });
 }
 
-function activeDatesFromDailyReviews(dailyReviews: ReadonlyArray<DailyReviewPoint>): ReadonlyArray<string> {
-  const activeDates = dailyReviews
-    .filter((day) => day.reviewCount > 0)
-    .map((day) => day.date);
-
-  return uniqueSortedLocalDates(activeDates);
-}
-
 function uniqueSortedLocalDates(localDates: ReadonlyArray<string>): ReadonlyArray<string> {
   return [...new Set(localDates)]
     .sort((leftDate, rightDate) => leftDate.localeCompare(rightDate));
@@ -188,18 +183,56 @@ export function normalizeProgressSeries(series: ProgressSeries): ProgressSeries 
   };
 
   return {
-    timeZone: series.timeZone,
-    from: series.from,
-    to: series.to,
-    generatedAt: series.generatedAt,
-    reviewHistoryWatermarks: series.reviewHistoryWatermarks,
+    ...series,
     dailyReviews: expandProgressDailyReviews(input, series.dailyReviews),
     streakDays: expandProgressStreakDays(input, series.streakDays),
   };
 }
 
+export function coversPracticeHistory(
+  local: LocalPracticeProgress,
+  watermarks: ProgressPracticePayload["practiceHistoryWatermarks"] | undefined,
+): boolean {
+  return watermarks === undefined
+    ? local.workspaces.every((workspace) => workspace.hydrated === true)
+    : watermarks.length === local.workspaces.length && local.workspaces.every((workspace) => {
+      const required = watermarks.find((row) => row.workspaceId === workspace.workspaceId)?.practiceSequenceId;
+      if (workspace.hydrated === null) return required === 0;
+      return required !== undefined && workspace.hydrated && workspace.practiceSequenceId >= required;
+    });
+}
+
+export function mergePracticeProgress(
+  base: Partial<ProgressPracticePayload> | null,
+  local: LocalPracticeProgress | undefined,
+): ProgressPracticeSnapshot & Pick<Partial<ProgressPracticePayload>, "practice"> {
+  if (local === undefined) return {};
+  if (local.totals === null) return { localPractice: local };
+  // A receipt can predate the history page that sequences its UUID. Add only proven disjoint rows.
+  let answerCount = base?.practice?.answerCount ?? 0;
+  let distinctCardCount = base?.practice?.distinctCardCount ?? 0;
+  for (const { workspaceId, additions } of local.workspaces) {
+    const required = base?.practiceHistoryWatermarks?.find((row) => row.workspaceId === workspaceId)?.practiceSequenceId;
+    if (additions !== null && additions.afterSequenceId === required) {
+      answerCount += additions.answerCount;
+      distinctCardCount += additions.distinctCardCount;
+    }
+  }
+  const practice = {
+    answerCount: Math.max(answerCount, local.totals.answerCount),
+    distinctCardCount: Math.max(distinctCardCount, local.totals.distinctCardCount),
+  };
+  return {
+    practice,
+    localPractice: local,
+    practiceDetailsReady: coversPracticeHistory(local, base?.practiceHistoryWatermarks)
+      && practice.answerCount === local.totals.answerCount
+      && practice.distinctCardCount === local.totals.distinctCardCount,
+  };
+}
+
 export function createProgressSeriesSnapshot(
-  series: ProgressSeries,
+  series: ProgressSeries & ProgressPracticeSnapshot,
   source: ProgressSeriesSnapshot["source"],
   isApproximate: boolean,
 ): ProgressSeriesSnapshot {
@@ -218,11 +251,6 @@ export function buildLocalFallbackSeries(
   dailyReviews: ReadonlyArray<DailyReviewPoint>,
   activeReviewLocalDates: ReadonlyArray<string>,
 ): ProgressSeries {
-  const activeDates = [
-    ...activeReviewLocalDates,
-    ...activeDatesFromDailyReviews(dailyReviews),
-  ];
-
   return {
     timeZone: input.timeZone,
     from: input.from,
@@ -230,7 +258,7 @@ export function buildLocalFallbackSeries(
     generatedAt: null,
     reviewHistoryWatermarks: [],
     dailyReviews: expandProgressDailyReviews(input, dailyReviews),
-    streakDays: createProgressStreakDays(input, activeDates),
+    streakDays: createProgressStreakDays(input, activeReviewLocalDates),
   };
 }
 
@@ -240,7 +268,7 @@ type ProgressSeriesMergeResult = Readonly<{
 }>;
 
 function mergeProgressSeriesWithOverlay(
-  serverBase: ProgressSeries,
+  serverBase: ProgressSeriesSnapshot,
   overlay: ProgressChartData | null,
   localFallback: ProgressSeriesSnapshot | null,
   localFallbackActiveDates: ReadonlyArray<string>,
@@ -262,7 +290,7 @@ function mergeProgressSeriesWithOverlay(
       return day;
     }
 
-    if (reviewCount > 0) {
+    if (pendingReviewCount.reviewCount > 0 || (serverBase.serverOwner === undefined && localFallback?.localPractice === undefined)) {
       reviewedOverlayDates.add(day.date);
     }
 
@@ -276,6 +304,7 @@ function mergeProgressSeriesWithOverlay(
     normalizedServerBase,
     localFallbackActiveDates,
     reviewedOverlayDates,
+    localFallback?.localPractice,
   );
   const hasStreakDayOverlay = areStreakDaysEqual(mergedStreakDays, normalizedServerBase.streakDays) === false;
 
@@ -300,10 +329,22 @@ function mergeProgressStreakDaysWithOverlay(
   normalizedServerBase: ProgressSeries,
   localFallbackActiveDates: ReadonlyArray<string>,
   reviewedOverlayDates: ReadonlySet<string>,
+  practice: LocalPracticeProgress | undefined,
 ): ReadonlyArray<StreakDay> {
   const referenceLocalDate = normalizedServerBase.to;
   const hasLocalReviewOnReferenceDate = reviewedOverlayDates.has(referenceLocalDate)
     || localFallbackActiveDates.includes(referenceLocalDate);
+  const personalDates = new Set(practice === undefined ? [] : localFallbackActiveDates);
+  const firstAddedDate = normalizedServerBase.streakDays.find((day) => (
+    day.state !== "reviewed" && day.date < referenceLocalDate && personalDates.has(day.date)
+  ))?.date;
+  if (firstAddedDate !== undefined) {
+    const activeDates = normalizedServerBase.streakDays.filter((day) => day.state === "reviewed").map((day) => day.date);
+    const evaluated = createProgressStreakDays(normalizedServerBase, [
+      ...activeDates, ...localFallbackActiveDates, ...reviewedOverlayDates,
+    ]);
+    return evaluated.map((day, index) => day.date < firstAddedDate ? normalizedServerBase.streakDays[index] : day);
+  }
 
   return normalizedServerBase.streakDays.map((day): StreakDay => {
     if (day.date !== referenceLocalDate || hasLocalReviewOnReferenceDate === false) {
@@ -331,10 +372,12 @@ export function buildRenderedSeries(
       localFallback,
       localFallbackActiveDates,
     );
+    const practice = mergePracticeProgress(serverBase, localFallback?.localPractice);
     return createProgressSeriesSnapshot(
-      mergeResult.series,
+      { ...mergeResult.series, ...practice },
       "server",
-      mergeResult.hasOverlay,
+      mergeResult.hasOverlay || (practice.practice !== undefined
+        && practice.practice.answerCount > (serverBase.practice?.answerCount ?? 0)),
     );
   }
 

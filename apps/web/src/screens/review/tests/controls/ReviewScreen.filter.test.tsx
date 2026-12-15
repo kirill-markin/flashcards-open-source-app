@@ -96,7 +96,7 @@ describe("ReviewScreen filter controls", () => {
     expect(state.appData.selectReviewFilter).toHaveBeenCalledWith({ kind: "tags", tags: ["germany"] });
   });
 
-  it("renders compact review header controls with scope before streak", async () => {
+  it("keeps the active filter badge and returns focus through Queue and study options", async () => {
     const state = getState();
     const card = createCard({
       cardId: "card-progress-badge",
@@ -198,25 +198,6 @@ describe("ReviewScreen filter controls", () => {
       throw new Error("Review More actions trigger was not found");
     }
 
-    await clickElementAsync(moreTrigger);
-    const moreScope = document.querySelector("[data-testid='review-more-actions-scope']");
-    if (!(moreScope instanceof HTMLButtonElement)) {
-      throw new Error("Review More actions scope was not found");
-    }
-
-    await clickElementAsync(moreScope);
-    expect(scopeTrigger.getAttribute("aria-expanded")).toBe("true");
-    expect(document.querySelector("#review-filter-listbox")).not.toBeNull();
-
-    await pointerDownElementAsync(scopeTrigger);
-    expect(scopeTrigger.getAttribute("aria-expanded")).toBe("true");
-    await clickElementAsync(scopeTrigger);
-    expect(scopeTrigger.getAttribute("aria-expanded")).toBe("false");
-    expect(document.querySelector("#review-filter-listbox")).toBeNull();
-
-    await clickElementAsync(moreTrigger);
-    expect(moreTrigger.getAttribute("aria-expanded")).toBe("true");
-    scopeTrigger.focus();
     await clickElementAsync(scopeTrigger);
     expect(scopeTrigger.getAttribute("aria-expanded")).toBe("true");
     expect(moreTrigger.getAttribute("aria-expanded")).toBe("false");
@@ -226,15 +207,20 @@ describe("ReviewScreen filter controls", () => {
     await clickElementAsync(moreTrigger);
     expect(scopeTrigger.getAttribute("aria-expanded")).toBe("false");
     expect(moreTrigger.getAttribute("aria-expanded")).toBe("true");
+    expect(moreTrigger.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(document.activeElement).toBe(getContainer().querySelector("[data-testid='review-more-actions-close']"));
+    await pointerDownElementAsync(document.body);
+    await dispatchDocumentKeydown("Escape");
+    await dispatchDocumentKeydown("Enter");
+    expect(getContainer().querySelector("[data-testid='review-reveal-answer']")).not.toBeNull();
     const moreQueue = document.querySelector("[data-testid='review-more-actions-queue']");
     if (!(moreQueue instanceof HTMLButtonElement)) {
       throw new Error("Review More actions queue was not found");
     }
 
     await clickElementAsync(moreQueue);
-    expect(queueBadge.getAttribute("aria-controls")).toBe("review-queue-panel");
-    expect(queueBadge.getAttribute("aria-expanded")).toBe("true");
-    expect(reviewLayout.className).toContain("review-layout-queue-open");
+    expect(moreTrigger.getAttribute("aria-expanded")).toBe("true");
+    expect(reviewLayout.className).not.toContain("review-layout-queue-open");
     const queuePanelAfterOpen = getContainer().querySelector("#review-queue-panel");
     if (!(queuePanelAfterOpen instanceof HTMLElement)) {
       throw new Error("Review queue panel was not found after opening");
@@ -245,10 +231,25 @@ describe("ReviewScreen filter controls", () => {
     }
     expect(queuePanelAfterOpen.className).toContain("review-queue-panel-open");
     expect(queueCloseButton.getAttribute("aria-label")).toBe("Close queue");
+    expect(document.activeElement).toBe(queueCloseButton);
+    await dispatchDocumentKeydown(" ");
+    await dispatchDocumentKeydown("3");
+    expect(state.appData.submitReviewItem).not.toHaveBeenCalled();
     expect(getContainer().querySelectorAll("[data-testid='review-queue-card']")).toHaveLength(1);
     expect(window.location.hash).toBe("");
 
     await clickElementAsync(queueCloseButton);
+    expect(document.activeElement).toBe(getContainer().querySelector("[data-testid='review-more-actions-queue']"));
+    expect(moreTrigger.getAttribute("aria-expanded")).toBe("true");
+    const closeOptions = getContainer().querySelector("[data-testid='review-more-actions-close']");
+    if (!(closeOptions instanceof HTMLButtonElement)) {
+      throw new Error("Study options close button was not found");
+    }
+    await clickElementAsync(closeOptions);
+    expect(document.activeElement).toBe(moreTrigger);
+    expect(moreTrigger.getAttribute("aria-expanded")).toBe("false");
+    expect(scopeTrigger.querySelector(".review-due-badge")?.getAttribute("aria-label")).toBe("1 due");
+    expect(getContainer().querySelector("[data-testid='review-reveal-answer']")).not.toBeNull();
     expect(queueBadge.getAttribute("aria-controls")).toBeNull();
     expect(queueBadge.getAttribute("aria-expanded")).toBe("false");
     expect(reviewLayout.className).not.toContain("review-layout-queue-open");
@@ -762,6 +763,7 @@ describe("ReviewScreen filter controls", () => {
       cards: [],
       nextCursor: null,
       nextDueAtMillis: Date.now() + 120_000,
+      nextDeferralExpiryAtMillis: null,
       reviewCounts: { dueCount: 0, totalCount: 1 },
     });
     await rerenderReviewScreen();
@@ -840,6 +842,7 @@ describe("ReviewScreen filter controls", () => {
       cards: [card],
       nextCursor: null,
       nextDueAtMillis: null,
+      nextDeferralExpiryAtMillis: null,
       reviewCounts: {
         dueCount: 1,
         totalCount: 1,
@@ -902,6 +905,7 @@ describe("ReviewScreen filter controls", () => {
       cards: state.reviewQueue,
       nextCursor: null,
       nextDueAtMillis: null,
+      nextDeferralExpiryAtMillis: null,
       reviewCounts: {
         dueCount: state.reviewQueue.length,
         totalCount: state.reviewQueue.length,
@@ -961,6 +965,7 @@ describe("ReviewScreen filter controls", () => {
       cards: resolvedReviewFilter.tags.length === 0 ? [] : [card],
       nextCursor: null,
       nextDueAtMillis: null,
+      nextDeferralExpiryAtMillis: null,
       reviewCounts: {
         dueCount: resolvedReviewFilter.tags.length === 0 ? 0 : 1,
         totalCount: resolvedReviewFilter.tags.length === 0 ? 0 : 1,

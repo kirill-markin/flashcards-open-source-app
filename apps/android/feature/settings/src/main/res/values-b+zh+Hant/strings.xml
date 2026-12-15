@@ -88,6 +88,7 @@
     <string name="settings_product_analytics_toggle_title">分享產品使用資料</string>
     <string name="settings_product_analytics_toggle_body">使用紀錄有助於我們了解應用程式中哪些功能運作良好。當機與錯誤報告另行處理，會維持開啟。</string>
     <string name="settings_product_analytics_retention_body">關閉後，此裝置會立即停止記錄新的使用資料。先前記錄的資料會保留。刪除帳號後，以該帳號記錄的使用資料會永久解除與帳號的連結。</string>
+    <string name="settings_product_analytics_local_save_failed">無法在此裝置儲存產品使用分析設定。請再試一次。</string>
     <string name="settings_product_analytics_update_failed">已儲存在此裝置，尚未同步至帳號。應用程式會繼續嘗試。</string>
     <string name="settings_product_analytics_update_refused">已儲存在此裝置，但無法儲存至帳號。應用程式不會自動重試。</string>
     <string name="settings_product_analytics_update_undeliverable">已儲存在此裝置。目前沒有可更新的帳號資料，登入後也會儲存至帳號。</string>
@@ -114,6 +115,17 @@
     <string name="settings_language_open_android_settings">開啟應用程式語言設定</string>
     <string name="settings_language_device_body">在此 Android 版本上，Nibomo 使用裝置的語言。變更後會套用至裝置上的所有應用程式。</string>
     <string name="settings_language_open_device_settings">開啟語言設定</string>
+    <string name="settings_later_title">稍後</string>
+    <string name="settings_later_summary">設定輕觸「稍後」後，卡片隔多久再次出現</string>
+    <string name="settings_later_enabled">顯示「稍後」按鈕</string>
+    <string name="settings_later_review_hours_label">複習（小時）</string>
+    <string name="settings_practice_title">練習</string>
+    <string name="settings_practice_summary">設定選擇各個選項後，卡片隔多久再次出現</string>
+    <string name="settings_review_duration_minutes_label">%1$s（分鐘）</string>
+    <string name="settings_review_duration_invalid">請輸入大於零的數字。</string>
+    <string name="settings_review_duration_precision_invalid">換算成秒後必須是整數。</string>
+    <string name="settings_review_duration_too_long">間隔過長，請輸入較小的數值。</string>
+    <string name="settings_review_preferences_save_failed">無法儲存學習設定。請再試一次。</string>
     <string name="settings_scheduling_title">排程／FSRS</string>
     <string name="settings_scheduling_summary">記憶保留率、學習步驟與複習間隔</string>
     <string name="settings_device_diagnostics_title">裝置</string>
@@ -245,6 +257,9 @@
     <string name="settings_sync_status_not_connected">未連線</string>
     <string name="settings_sync_status_sign_in_complete_choose_workspace">登入完成，請選擇工作區</string>
     <string name="settings_sync_status_synced">已同步</string>
+    <string name="settings_review_sync_unavailable">這部伺服器無法同步「稍後」和「練習」。待同步的操作會保留在此裝置上。</string>
+    <string name="settings_practice_sync_rejected">伺服器拒絕了一筆練習答案。答案已儲存在此裝置上。%1$s</string>
+    <string name="settings_later_sync_rejected">伺服器拒絕了這張卡片的「稍後」操作。%1$s</string>
     <string name="settings_sync_status_syncing">正在同步</string>
 
     <string name="settings_workspace_auto_sync_changed">工作區已在其他裝置上更新。</string>

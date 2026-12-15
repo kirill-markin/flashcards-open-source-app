@@ -300,6 +300,7 @@ internal fun NavGraphBuilder.registerLibraryWorkspaceDestinations(
         val detailViewModel = viewModel<WorkspaceTagDetailViewModel>(
             factory = createWorkspaceTagDetailViewModelFactory(
                 cardsRepository = appGraph.cardsRepository,
+                reviewRepository = appGraph.reviewRepository,
                 workspaceRepository = appGraph.workspaceRepository,
                 workspaceId = workspaceId,
                 tag = tag

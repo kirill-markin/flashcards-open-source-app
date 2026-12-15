@@ -1,9 +1,63 @@
 package com.flashcardsopensourceapp.feature.review
 
 import com.flashcardsopensourceapp.data.local.model.media.MediaAsset
+import com.flashcardsopensourceapp.data.local.model.review.PracticePresentation
+import com.flashcardsopensourceapp.data.local.model.review.PracticeTiming
+import com.flashcardsopensourceapp.data.local.model.review.PracticeWindow
 import com.flashcardsopensourceapp.data.local.model.review.ReviewAnswerOption
 import com.flashcardsopensourceapp.data.local.model.review.ReviewCard
 import com.flashcardsopensourceapp.data.local.model.review.ReviewCardQueueStatus
+import com.flashcardsopensourceapp.data.local.model.review.ReviewRating
+import com.flashcardsopensourceapp.data.local.model.review.resolveReviewIntervalDescription
+import com.flashcardsopensourceapp.data.local.model.sync.ReviewDelay
+import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingPreferences
+
+internal fun ReviewTimingPreferences.practiceTiming(): PracticeTiming = PracticeTiming(
+    againSeconds = seconds(ReviewDelay.PRACTICE_AGAIN),
+    hardSeconds = seconds(ReviewDelay.PRACTICE_HARD),
+    goodSeconds = seconds(ReviewDelay.PRACTICE_GOOD),
+    easySeconds = seconds(ReviewDelay.PRACTICE_EASY),
+    laterSeconds = seconds(ReviewDelay.PRACTICE_LATER)
+)
+
+internal data class PreparedPracticeWindow(
+    val window: PracticeWindow,
+    val timing: PracticeTiming,
+    val mediaAssetsById: Map<String, MediaAsset>,
+    val ready: Map<String, PreparedReviewCardPresentation>
+) {
+    val current: PreparedReviewCardPresentation? get() = prepared(window.current)
+    val next: PreparedReviewCardPresentation? get() = prepared(window.prepared)
+    val isComplete: Boolean get() = ready.size == window.warmCards.size &&
+        window.warmCards.all { (id, card) -> ready[id]?.card == card }
+
+    private fun prepared(presentation: PracticePresentation?): PreparedReviewCardPresentation? =
+        presentation?.card?.let { card -> ready[card.cardId]?.takeIf { it.card == card } }
+
+    // Rendered faces can be shared across turns. Reveal and input belong to the new presentation.
+    fun promote(successor: PracticeWindow): PreparedPracticeWindow = copy(
+        window = successor,
+        ready = if (window.warmCards === successor.warmCards) ready else ready.filter { (id, presentation) ->
+            presentation.card == successor.warmCards[id]
+        }
+    )
+}
+
+internal fun PreparedPracticeWindow.prepareMissingCards(textProvider: ReviewTextProvider): PreparedPracticeWindow {
+    val options = ReviewRating.entries.map { rating ->
+        ReviewAnswerOption(
+            rating = rating,
+            intervalDescription = resolveReviewIntervalDescription(
+                nowMillis = 0L,
+                dueAtMillis = timing.delaySeconds(rating) * 1_000L
+            )
+        )
+    }
+    return copy(ready = window.warmCards.mapValues { (id, card) ->
+        ready[id]?.takeIf { it.card == card }
+            ?: prepareReviewCardPresentation(card, options, mediaAssetsById, textProvider)
+    })
+}
 
 fun prepareReviewCardPresentation(
     card: ReviewCard,
@@ -68,6 +122,7 @@ fun refreshPreparedReviewCardPresentationMedia(
     )
 
     return presentation.copy(
+        tagsLabel = textProvider.tagsLabel(tags = card.tags),
         frontContent = preparedFrontContent.renderedContent,
         backContent = preparedBackContent.renderedContent,
         frontSpeakableText = preparedFrontContent.speakableText,

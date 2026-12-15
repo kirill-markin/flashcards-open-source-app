@@ -7,18 +7,7 @@ import type { BrowserDeviceType } from "../browserDevice";
  * carries the catalog's whole surface list, so a well-typed event's `screen` is a value the server
  * accepts as well.
  *
- * Twenty-nine events are server-derived and deliberately absent, because a client batch that carries
- * one is rejected `server_only_event`: `guest_upgrade_completed`, `review_answered`, `card_created`,
- * `card_updated`, `card_deleted`, `deck_created`, `deck_updated`, `deck_deleted`, `account_deleted`,
- * `workspace_deleted`, `study_progress_reset`, `workspace_package_imported`,
- * `workspace_package_exported`, `agent_connection_created`, `feedback_submitted`,
- * `friend_invitation_created`, `friendship_created`, `entitlement_changed`, `trial_started`,
- * `purchase_completed`, `subscription_renewed`, `subscription_revoked`, `autorenew_disabled`,
- * `autorenew_enabled`, `billing_issue_started`, `ai_message_sent`, `ai_run_failed`,
- * `ai_limit_reached` and `catalog_deck_installed`.
- * `onboarding_step_completed`, `review_session_started` and `review_session_ended` remain outside
- * the active catalog. The server keeps exact backend-only tombstones for old queued copies and
- * rejects them `retired_event_name`.
+ * Only the server can report a committed answer, including one submitted offline.
  *
  * `permission_prompt_answered` is a client event the catalog declares and this app cannot produce:
  * the web client has no notification pre-prompt, and a browser permission dialog is chrome whose
@@ -53,10 +42,9 @@ export type AnalyticsSurface =
   | "cards"
   | "progress"
   | "settings"
-  // The legal and privacy screen. Declared so the mirror stays comparable to the catalog, and not
-  // mapped: `resolveAnalyticsSurface` still reports `settings` for `/settings/legal`, as it does
-  // for every other settings leaf.
   | "settings_legal"
+  | "settings_later"
+  | "settings_practice"
   | "ai"
   | "decks"
   | "deck_editor"
@@ -172,6 +160,41 @@ export type AnalyticsReviewAnswerFailureReason =
   | "timeout"
   | "sync_conflict"
   | "server_error";
+
+export type AnalyticsReviewMode = "review" | "practice";
+export type AnalyticsReviewMenuAction = "queue" | "settings_later" | "settings_practice" | "filter" | "leaderboard";
+export type AnalyticsReviewTimingControl =
+  | Readonly<{ screen: "settings_later"; field: "review_later" | "practice_later" }>
+  | Readonly<{
+    screen: "settings_practice";
+    field: "practice_again" | "practice_hard" | "practice_good" | "practice_easy" | "practice_later";
+  }>;
+export type AnalyticsReviewActionFailureReason =
+  | "storage_full"
+  | "storage_error"
+  | "unavailable"
+  | "conflict"
+  | "server_error";
+export type AnalyticsPracticeEndReason = "mode_changed" | "scope_changed" | "no_active_cards" | "review_exited";
+
+type AnalyticsReviewActionFailure =
+  | Readonly<{
+    screen: "review";
+    mode: AnalyticsReviewMode;
+    action: "defer" | "change_mode" | "open_queue";
+    reason: AnalyticsReviewActionFailureReason;
+  }>
+  | Readonly<{
+    screen: "review";
+    mode: "practice";
+    action: "practice_answer";
+    reason: AnalyticsReviewActionFailureReason;
+  }>
+  | Readonly<{ screen: "settings_later"; action: "toggle_later"; reason: AnalyticsReviewActionFailureReason }>
+  | (AnalyticsReviewTimingControl & Readonly<{
+    action: "save_timing";
+    reason: AnalyticsReviewActionFailureReason | "invalid_duration";
+  }>);
 
 export type AnalyticsCardCreateEntryPoint =
   | "cards"
@@ -289,8 +312,8 @@ export type AnalyticsEvent =
    * viewed reports nothing. iOS collapses it in `Analytics.trackScreenViewed`
    * (`apps/ios/Flashcards/Flashcards/Analytics/AnalyticsSurfaceTracking.swift`) and Android in the
    * route effect in `FlashcardsApp.kt`, so any per-surface count is only comparable across clients
-   * while web does too — and web has the most routes that collapse into one surface, every
-   * `/settings/*` leaf among them. `trackScreenViewed` in `client.ts` is the one place web enforces
+   * while web does too — and web has the most routes that collapse into one surface.
+   * `trackScreenViewed` in `client.ts` is the one place web enforces
    * it. Leaving for a destination with no value in the enum ends the visit, so coming back is a
    * second view rather than a swallowed repeat.
    *
@@ -426,6 +449,32 @@ export type AnalyticsEvent =
     name: "review_answer_failed";
     reason: AnalyticsReviewAnswerFailureReason;
   }>
+  | Readonly<{ name: "review_menu_opened"; screen: "review"; mode: AnalyticsReviewMode }>
+  | Readonly<{
+    name: "review_menu_action";
+    screen: "review";
+    mode: AnalyticsReviewMode;
+    action: AnalyticsReviewMenuAction;
+  }>
+  | Readonly<{ name: "review_menu_closed"; screen: "review"; mode: AnalyticsReviewMode }>
+  | Readonly<{
+    name: "review_mode_selected";
+    screen: "review";
+    previousMode: AnalyticsReviewMode;
+    mode: AnalyticsReviewMode;
+  }>
+  | Readonly<{ name: "review_mode_changed"; screen: "review"; previousMode: "review"; mode: "practice" }>
+  | Readonly<{ name: "review_mode_changed"; screen: "review"; previousMode: "practice"; mode: "review" }>
+  | Readonly<{ name: "review_queue_opened"; screen: "review"; mode: AnalyticsReviewMode }>
+  | Readonly<{ name: "review_queue_closed"; screen: "review"; mode: AnalyticsReviewMode }>
+  | Readonly<{ name: "review_later_toggled"; screen: "settings_later"; enabled: boolean }>
+  | (Readonly<{ name: "review_timing_saved"; delaySeconds: number }> & AnalyticsReviewTimingControl)
+  | Readonly<{ name: "review_deferred"; screen: "review"; mode: AnalyticsReviewMode; delaySeconds: number }>
+  | (Readonly<{ name: "review_action_failed" }> & AnalyticsReviewActionFailure)
+  | Readonly<{ name: "practice_started"; screen: "review" }>
+  | Readonly<{ name: "practice_ended"; screen: "review"; reason: AnalyticsPracticeEndReason }>
+  | Readonly<{ name: "practice_card_shown"; screen: "review"; shownEarly: boolean }>
+  | Readonly<{ name: "practice_card_revealed"; screen: "review"; shownEarly: boolean }>
   | Readonly<{
     name: "card_create_started";
     entryPoint: AnalyticsCardCreateEntryPoint;
@@ -585,7 +634,7 @@ export type AnalyticsEvent =
  */
 export type IdentityFreeAnalyticsEventName = "consent_prompt_shown" | "consent_declined";
 
-export type AnalyticsEventProperties = Readonly<Record<string, string | number>>;
+export type AnalyticsEventProperties = Readonly<Record<string, string | number | boolean>>;
 
 export type AnalyticsWireEvent = Readonly<{
   eventId: string;
@@ -651,6 +700,28 @@ function buildAnalyticsBrowserSignalProperties(signals: AnalyticsBrowserSignals)
   };
 }
 
+function requireReviewDelaySeconds(seconds: number): number {
+  if (Number.isInteger(seconds) === false || seconds < 1 || seconds > 2_147_483_647) {
+    throw new RangeError("Review delay must be a whole number of seconds between 1 and 2147483647.");
+  }
+
+  return seconds;
+}
+
+function buildReviewActionFailureProperties(event: AnalyticsReviewActionFailure): AnalyticsEventProperties {
+  switch (event.action) {
+    case "save_timing":
+      return { action: event.action, reason: event.reason, field: event.field };
+    case "toggle_later":
+      return { action: event.action, reason: event.reason };
+    case "defer":
+    case "practice_answer":
+    case "change_mode":
+    case "open_queue":
+      return { action: event.action, reason: event.reason, mode: event.mode };
+  }
+}
+
 /** Catalog property names are snake_case on the wire; the union carries them as camelCase. */
 export function buildAnalyticsEventProperties(event: AnalyticsEvent): AnalyticsEventProperties | null {
   switch (event.name) {
@@ -699,6 +770,31 @@ export function buildAnalyticsEventProperties(event: AnalyticsEvent): AnalyticsE
       return null;
     case "review_answer_failed":
       return { reason: event.reason };
+    case "review_menu_opened":
+    case "review_menu_closed":
+    case "review_queue_opened":
+    case "review_queue_closed":
+      return { mode: event.mode };
+    case "review_menu_action":
+      return { mode: event.mode, action: event.action };
+    case "review_mode_selected":
+    case "review_mode_changed":
+      return { previous_mode: event.previousMode, mode: event.mode };
+    case "review_later_toggled":
+      return { enabled: event.enabled };
+    case "review_timing_saved":
+      return { field: event.field, delay_seconds: requireReviewDelaySeconds(event.delaySeconds) };
+    case "review_deferred":
+      return { mode: event.mode, delay_seconds: requireReviewDelaySeconds(event.delaySeconds) };
+    case "review_action_failed":
+      return buildReviewActionFailureProperties(event);
+    case "practice_started":
+      return null;
+    case "practice_ended":
+      return { reason: event.reason };
+    case "practice_card_shown":
+    case "practice_card_revealed":
+      return { shown_early: event.shownEarly };
     case "card_create_started":
       return { entry_point: event.entryPoint };
     case "manual_card_saved":

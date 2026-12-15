@@ -122,8 +122,9 @@ export function handleUserSettingsExecutorQuery<Row extends pg.QueryResultRow>(
   if (
     text.startsWith(
       "SELECT workspace_id, email, locale, review_reaction_animations_enabled, analytics_consent,"
-      + " product_analytics_enabled, accent_color, theme, follow_system_appearance, first_review_onboarding_completed, state.completed,",
+      + " product_analytics_enabled, accent_color, theme, follow_system_appearance, first_review_onboarding_completed,",
     )
+    && text.includes("practice_later_seconds, state.completed,")
     && text.includes("FROM org.user_settings")
     && text.includes("FOR UPDATE")
   ) {
@@ -138,6 +139,13 @@ export function handleUserSettingsExecutorQuery<Row extends pg.QueryResultRow>(
       theme: row.theme,
       follow_system_appearance: row.follow_system_appearance,
       review_reaction_animations_enabled: true,
+      review_later_enabled: true,
+      review_later_delay_seconds: 7200,
+      practice_again_seconds: 60,
+      practice_hard_seconds: 600,
+      practice_good_seconds: 900,
+      practice_easy_seconds: 1200,
+      practice_later_seconds: 1500,
       first_review_onboarding_completed: row.first_review_onboarding_completed,
       completed: row.first_card_addition_onboarding_completed,
       reset_at: null,

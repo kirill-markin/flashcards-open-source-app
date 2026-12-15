@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 
 export type ProgressRecordView = Readonly<{
   key: string;
-  label: string;
+  label: string | ReactElement;
   valueLabel: string;
   detailLabel: string | null;
 }>;
@@ -14,7 +14,7 @@ type ProgressRecordsSectionProps = Readonly<{
   recentRecords: ReadonlyArray<ProgressRecordView>;
 }>;
 
-function ProgressRecordList(props: Readonly<{
+export function ProgressRecordList(props: Readonly<{
   ariaLabel: string;
   records: ReadonlyArray<ProgressRecordView>;
 }>): ReactElement {

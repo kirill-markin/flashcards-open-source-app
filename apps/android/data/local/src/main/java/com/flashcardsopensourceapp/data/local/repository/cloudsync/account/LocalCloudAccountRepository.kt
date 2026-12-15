@@ -1,16 +1,21 @@
 package com.flashcardsopensourceapp.data.local.repository.cloudsync.account
 
+import android.util.Log
 import com.flashcardsopensourceapp.data.local.model.sync.preservingLocalAccountIdentity
 import java.io.File
 
 import com.flashcardsopensourceapp.data.local.ai.store.GuestAiSessionStore
+import com.flashcardsopensourceapp.data.local.cloud.AccountPreferencesRead
+import com.flashcardsopensourceapp.data.local.cloud.CachedReviewTiming
 import com.flashcardsopensourceapp.data.local.cloud.CloudPreferencesStore
 import com.flashcardsopensourceapp.data.local.cloud.FirstCardAdditionAccount
-import com.flashcardsopensourceapp.data.local.cloud.FirstCardAdditionRead
+import com.flashcardsopensourceapp.data.local.cloud.ReviewTimingOrigin
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.initializeBoundGuestCardAdditionGuide
 import java.time.Instant
 import com.flashcardsopensourceapp.data.local.cloud.CloudSocialGuestBinding
+import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteException
 import com.flashcardsopensourceapp.data.local.cloud.remote.CloudRemoteGateway
+import com.flashcardsopensourceapp.data.local.cloud.wire.CloudContractMismatchException
 import com.flashcardsopensourceapp.data.local.cloud.sync.SyncLocalStore
 import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.model.ai.StoredGuestAiSession
@@ -41,7 +46,6 @@ import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceResetPro
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceResetProgressResult
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceSummary
 import com.flashcardsopensourceapp.data.local.model.cloud.StoredCloudCredentials
-import com.flashcardsopensourceapp.data.local.model.cloud.shouldRefreshCloudIdToken
 import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressLeaderboard
 import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressLeaderboardProfile
 import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressReviewSchedule
@@ -51,8 +55,13 @@ import com.flashcardsopensourceapp.data.local.model.progress.CloudProgressSummar
 import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferences
 import com.flashcardsopensourceapp.data.local.model.sync.AccountPreferencesUpdate
 import com.flashcardsopensourceapp.data.local.model.sync.CloudAccountSnapshot
+import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingEdit
+import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingEditor
+import com.flashcardsopensourceapp.data.local.model.sync.ReviewTimingUpdate
 import com.flashcardsopensourceapp.data.local.model.sync.SavedAppLocale
 import com.flashcardsopensourceapp.data.local.model.sync.applyAccountPreferencesUpdate
+import com.flashcardsopensourceapp.data.local.model.sync.delay
+import com.flashcardsopensourceapp.data.local.model.sync.isProductAnalyticsEnabled
 import com.flashcardsopensourceapp.data.local.model.workspace.WorkspacePackageExportDownloadResponse
 import com.flashcardsopensourceapp.data.local.model.workspace.WorkspacePackageExportFormat
 import com.flashcardsopensourceapp.data.local.model.workspace.WorkspacePackageExportPreview
@@ -66,13 +75,18 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.CloudGu
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.loadActiveGuestSessionOrNull
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.progress.CloudProgressRemoteReader
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudOperationCoordinator
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.loadLinkedCredentials
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudSessionProvider
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.sync.verifiedUpgradeGuestId
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.CloudLinkedWorkspaceTransitionCoordinator
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.CloudWorkspaceLinkCoordinator
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.workspace.CloudWorkspaceOperationsCoordinator
 import com.flashcardsopensourceapp.data.local.review.prompts.RemoteReviewPromptConfig
 import com.flashcardsopensourceapp.core.observability.analytics.Analytics
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewAction
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewActionFailureReason
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewTimingControl
 import com.flashcardsopensourceapp.core.observability.analytics.FirstReviewOnboardingSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -134,6 +148,7 @@ class LocalCloudAccountRepository(
             remoteService = remoteService,
             syncLocalStore = syncLocalStore,
             operationCoordinator = operationCoordinator,
+            resetCoordinator = resetCoordinator,
             loadReviewMediaAssetFile = loadReviewMediaAssetFile,
             appVersion = appVersion
         )
@@ -258,7 +273,57 @@ class LocalCloudAccountRepository(
         }
     }
 
+    override fun reviewTimingAnalyticsGeneration(owner: String): String? {
+        val generation = analytics.reviewTimingGeneration() ?: return null
+        val preferences = preferencesStore.currentAccountPreferences()
+        return generation.takeIf {
+            preferences.reviewTimingStatus?.owner == owner && isProductAnalyticsEnabled(preferences)
+        }
+    }
+
+    override suspend fun toggleReviewLater(owner: String, generation: String?) {
+        val enabled = !preferencesStore.preferencesWithSubmittedTiming().reviewTiming.reviewLaterEnabled
+        val edit = ReviewTimingEdit(owner, ReviewTimingUpdate(enabled))
+        val origin = generation?.let { ReviewTimingOrigin(ReviewTimingEditor.LATER, it) }
+        if (saveReviewTiming(edit, origin) && origin != null) {
+            reportReviewTiming(owner, origin, AnalyticsEvent.ReviewLaterToggled(enabled))
+        }
+    }
+
+    override suspend fun updateReviewTimingPreferences(
+        owner: String,
+        control: AnalyticsReviewTimingControl,
+        seconds: Int,
+        generation: String?
+    ): AccountPreferences {
+        val edit = ReviewTimingEdit(owner, ReviewTimingUpdate(control.delay, seconds))
+        val origin = generation?.let {
+            ReviewTimingOrigin(ReviewTimingEditor.entries.single { editor -> editor.screen == control.screen }, it)
+        }
+        if (saveReviewTiming(edit, origin) && origin != null) {
+            reportReviewTiming(owner, origin, AnalyticsEvent.ReviewTimingSaved(control, seconds))
+        }
+        return preferencesStore.currentAccountPreferences()
+    }
+
+    private suspend fun saveReviewTiming(edit: ReviewTimingEdit, origin: ReviewTimingOrigin?): Boolean =
+        preferencesStore.saveReviewTiming(
+            edit = edit,
+            currentOrigin = { origin?.takeIf { it.generation == analytics.reviewTimingGeneration() } },
+            deliver = ::deliverReviewTiming
+        )
+
+    private fun reportReviewTiming(owner: String, origin: ReviewTimingOrigin, event: AnalyticsEvent) {
+        if (origin.generation == reviewTimingAnalyticsGeneration(owner)) {
+            analytics.trackReviewTiming(event, origin.generation)
+        }
+    }
+
     override suspend fun updateAccountPreferences(update: AccountPreferencesUpdate): AccountPreferences {
+        update.reviewTiming?.let { edit ->
+            saveReviewTiming(edit, origin = null)
+            return preferencesStore.currentAccountPreferences()
+        }
         val requestedIdentity = preferencesStore.currentCloudSettings()
         return operationCoordinator.runExclusive {
             val currentIdentity = preferencesStore.currentCloudSettings()
@@ -270,7 +335,7 @@ class LocalCloudAccountRepository(
                 "Account changed before preferences could be saved. Choose the preference again."
             }
             val previousPreferences = preferencesStore.currentAccountPreferences()
-            preferencesStore.saveAccountPreferences(
+            preferencesStore.saveLocalAccountPreferences(
                 preferences = applyAccountPreferencesUpdate(
                     preferences = previousPreferences,
                     update = update
@@ -281,18 +346,18 @@ class LocalCloudAccountRepository(
                 val session = requireNotNull(resolveAccountContextSessionLocked()) {
                     "Account preferences require an active linked or guest cloud account."
                 }
-                val updatedPreferences = remoteService.updateAccountPreferences(
-                    apiBaseUrl = session.apiBaseUrl,
-                    authorizationHeader = session.authorizationHeader,
-                    update = update
-                )
-                preferencesStore.savePushedAccountPreferences(preferences = updatedPreferences)
-                updatedPreferences
+                preferencesStore.pushAccountPreferences(session.firstCardAdditionAccount) {
+                    remoteService.updateAccountPreferences(
+                        apiBaseUrl = session.apiBaseUrl,
+                        authorizationHeader = session.authorizationHeader,
+                        update = update
+                    )
+                }
             } catch (error: CancellationException) {
-                preferencesStore.saveAccountPreferences(preferences = previousPreferences)
+                preferencesStore.saveLocalAccountPreferences(preferences = previousPreferences)
                 throw error
             } catch (error: Exception) {
-                preferencesStore.saveAccountPreferences(preferences = previousPreferences)
+                preferencesStore.saveLocalAccountPreferences(preferences = previousPreferences)
                 throw error
             }
         }
@@ -493,7 +558,7 @@ class LocalCloudAccountRepository(
             retainedWorkspace = null,
             socialAttemptId = null,
             onWorkspaceSelected = {}
-        )
+        ).also { preferencesStore.schedulePendingReviewTiming(::deliverReviewTiming) }
     }
 
     /** The Wear OS watch's link: always replaces the local shell; see [CloudWorkspaceLinkCoordinator.completeReplicaCloudLink]. */
@@ -517,7 +582,7 @@ class LocalCloudAccountRepository(
             retainedWorkspace = retainedWorkspace,
             socialAttemptId = attempt,
             onWorkspaceSelected = onWorkspaceSelected
-        )
+        ).also { preferencesStore.schedulePendingReviewTiming(::deliverReviewTiming) }
     }
 
     override suspend fun refreshGuestUpgradeWorkspaces(
@@ -778,18 +843,93 @@ class LocalCloudAccountRepository(
         // An analytics guest can deliver a pending answer even when there is no account to fetch.
         productAnalyticsPreferenceCoordinator.reconcilePendingLocked()
         pushPendingFirstReviewOnboardingLocked()
-        val session = resolveAccountContextSessionLocked() ?: return
-        val accountSnapshot = preferencesStore.withFirstCardAdditionRead(session.firstCardAdditionAccount) { guideRead ->
-            val accountSnapshot = remoteService.fetchCloudAccount(
-                apiBaseUrl = session.apiBaseUrl,
-                authorizationHeader = session.authorizationHeader
-            ).preservingLocalAccountIdentity(
-                settings = preferencesStore.currentCloudSettings()
-            )
-            persistAccountSnapshotForCurrentCloudIdentity(accountSnapshot, guideRead)
-            accountSnapshot
+        refreshCurrentAccountLocked()
+    }
+
+    private suspend fun deliverReviewTiming(owner: String) {
+        try {
+            operationCoordinator.runExclusive {
+                if (preferencesStore.pendingReviewTiming()?.owner == owner) refreshCurrentAccountLocked()
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w("ReviewTiming", "event=review_timing_delivery_failed", error)
         }
-        accountSnapshot.reviewPromptConfig?.let(onReviewPromptConfigFetched)
+    }
+
+    private suspend fun refreshCurrentAccountLocked() {
+        val session = resolveAccountContextSessionLocked() ?: return
+        val settings = preferencesStore.requirePersistedCloudSettings()
+        val userId = settings.linkedUserId ?: preferencesStore.verifiedUpgradeGuestId(requireNotNull(settings.activeWorkspaceId))
+        resetCoordinator.withAccountDeletionHandling(session.apiBaseUrl, userId) {
+            preferencesStore.withAccountPreferencesRead(session.firstCardAdditionAccount) { read ->
+                val accountSnapshot = remoteService.fetchCloudAccount(
+                    apiBaseUrl = session.apiBaseUrl,
+                    authorizationHeader = session.authorizationHeader
+                ).preservingLocalAccountIdentity(
+                    settings = settings
+                )
+                check(settings == preferencesStore.requirePersistedCloudSettings() &&
+                    (settings.cloudState != CloudAccountState.GUEST || accountSnapshot.userId == userId &&
+                        accountSnapshot.workspaces.any { it.workspaceId == (settings.activeWorkspaceId ?: settings.linkedWorkspaceId) })
+                ) { "The active guest or workspace changed during account refresh." }
+                persistAccountSnapshotForCurrentCloudIdentity(accountSnapshot, read)
+                accountSnapshot.reviewPromptConfig?.let(onReviewPromptConfigFetched)
+                // A background guide read must not confirm a newer edit while an older PATCH can still commit.
+                val account = read?.account ?: return@withAccountPreferencesRead
+                if (account.userId == accountSnapshot.userId && preferencesStore.isCurrentFirstCardAdditionAccount(account)) {
+                    pushPendingReviewTimingLocked(session)
+                }
+            }
+        }
+    }
+
+    private suspend fun pushPendingReviewTimingLocked(session: AccountContextSession) {
+        val sent = preferencesStore.pendingReviewTiming() ?: return
+        val update = requireNotNull(sent.pending)
+        val accepted = try {
+            val response = remoteService.updateAccountPreferences(
+                apiBaseUrl = session.apiBaseUrl,
+                authorizationHeader = session.authorizationHeader,
+                update = AccountPreferencesUpdate(ReviewTimingEdit(sent.owner, update))
+            )
+            val timing = response.reviewTiming
+            check((update.reviewLaterEnabled == null || timing.reportedReviewLaterEnabled != null) &&
+                timing.delays.keys.containsAll(update.delays.keys)
+            ) { "Cloud omitted requested review timing fields. The changes are still pending." }
+            if (timing.applying(update) != timing) {
+                throw CloudContractMismatchException("Cloud did not acknowledge the requested review timing preferences.")
+            }
+            timing
+        } catch (error: CloudRemoteException) {
+            val status = error.statusCode
+            if (status != null && status in 400..499 && status !in setOf(401, 408, 410, 425, 429)) {
+                rejectReviewTiming(sent)
+            }
+            throw error
+        } catch (error: CloudContractMismatchException) {
+            rejectReviewTiming(sent)
+            throw error
+        }
+        preferencesStore.finishReviewTiming(sent, accepted)
+    }
+
+    private fun rejectReviewTiming(sent: CachedReviewTiming) {
+        val refused = preferencesStore.finishReviewTiming(sent, accepted = null) ?: return
+        fun report(origin: ReviewTimingOrigin, action: AnalyticsReviewAction) {
+            reportReviewTiming(
+                owner = refused.owner,
+                origin = origin,
+                event = AnalyticsEvent.ReviewActionFailed(action, AnalyticsReviewActionFailureReason.SERVER_ERROR)
+            )
+        }
+
+        refused.visibility?.origin?.let { report(it, AnalyticsReviewAction.ToggleLater) }
+        for ((delay, pending) in refused.delays) {
+            val origin = pending.origin ?: continue
+            report(origin, AnalyticsReviewAction.SaveTiming(origin.editor.control(delay)))
+        }
     }
 
     private suspend fun resolveAccountContextSessionLocked(): AccountContextSession? {
@@ -801,28 +941,9 @@ class LocalCloudAccountRepository(
         val configuration = preferencesStore.currentServerConfiguration()
         return when (cloudSettings.cloudState) {
             CloudAccountState.LINKED -> {
-                val storedCredentials = requireNotNull(
-                    withContext(Dispatchers.IO) { preferencesStore.loadCredentials() }
-                ) {
-                    "Cloud account is not signed in."
-                }
-                val refreshedCredentials = if (
-                    shouldRefreshCloudIdToken(
-                        idTokenExpiresAtMillis = storedCredentials.idTokenExpiresAtMillis,
-                        nowMillis = System.currentTimeMillis()
-                    )
-                ) {
-                    remoteService.refreshIdToken(
-                        refreshToken = storedCredentials.refreshToken,
-                        authBaseUrl = configuration.authBaseUrl
-                    ).also { credentials ->
-                        withContext(Dispatchers.IO) {
-                            preferencesStore.saveCredentials(credentials)
-                        }
-                    }
-                } else {
-                    storedCredentials
-                }
+                val refreshedCredentials = resetCoordinator.withAccountDeletionHandling(
+                    configuration.apiBaseUrl, requireNotNull(cloudSettings.linkedUserId)
+                ) { preferencesStore.loadLinkedCredentials(configuration, remoteService) }
                 AccountContextSession(
                     apiBaseUrl = configuration.apiBaseUrl,
                     authorizationHeader = "Bearer ${refreshedCredentials.idToken}",
@@ -843,12 +964,15 @@ class LocalCloudAccountRepository(
                 ) {
                     "Guest cloud session is unavailable."
                 }
+                val workspaceId = requireNotNull(cloudSettings.activeWorkspaceId ?: cloudSettings.linkedWorkspaceId)
+                val userId = cloudSettings.linkedUserId ?: preferencesStore.verifiedUpgradeGuestId(workspaceId)
+                check(!guestSession.isAnalyticsOnly && guestSession.workspaceId == workspaceId && guestSession.userId == userId) {
+                    "Guest session does not match the current account and workspace."
+                }
                 AccountContextSession(
-                    apiBaseUrl = guestSession.apiBaseUrl,
+                    apiBaseUrl = configuration.apiBaseUrl,
                     authorizationHeader = "Guest ${guestSession.guestToken}",
-                    firstCardAdditionAccount = guestSession.takeIf {
-                        !it.isAnalyticsOnly && it.workspaceId == (cloudSettings.activeWorkspaceId ?: cloudSettings.linkedWorkspaceId)
-                    }?.let { preferencesStore.firstCardAdditionAccount(it.apiBaseUrl, it.userId) }
+                    firstCardAdditionAccount = preferencesStore.firstCardAdditionAccount(configuration.apiBaseUrl, userId)
                 )
             }
 
@@ -859,7 +983,7 @@ class LocalCloudAccountRepository(
 
     private suspend fun persistAccountSnapshotForCurrentCloudIdentity(
         accountSnapshot: CloudAccountSnapshot,
-        guideRead: FirstCardAdditionRead?
+        read: AccountPreferencesRead?
     ) {
         val cloudSettings = preferencesStore.currentCloudSettings()
         if (cloudSettings.cloudState != CloudAccountState.LINKED && cloudSettings.cloudState != CloudAccountState.GUEST) {
@@ -874,7 +998,7 @@ class LocalCloudAccountRepository(
             )
         }
 
-        preferencesStore.saveVerifiedAccountPreferences(guideRead, accountSnapshot)
+        preferencesStore.saveVerifiedAccountPreferences(read, accountSnapshot)
         val updatedLinkedEmail = if (cloudSettings.cloudState == CloudAccountState.LINKED) {
             accountSnapshot.email
         } else {

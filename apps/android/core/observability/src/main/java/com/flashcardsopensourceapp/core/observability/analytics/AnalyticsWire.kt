@@ -119,6 +119,7 @@ internal fun serializeAnalyticsEvent(
     event.properties.forEach { (propertyName, propertyValue) ->
         when (propertyValue) {
             is AnalyticsPropertyValue.Text -> properties.put(propertyName, propertyValue.value)
+            is AnalyticsPropertyValue.Flag -> properties.put(propertyName, propertyValue.value)
             is AnalyticsPropertyValue.Count -> properties.put(propertyName, propertyValue.value)
             is AnalyticsPropertyValue.Bytes -> properties.put(propertyName, propertyValue.value)
         }

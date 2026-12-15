@@ -7,6 +7,7 @@ import com.flashcardsopensourceapp.data.local.database.entities.CardTagEntity
 import com.flashcardsopensourceapp.data.local.database.entities.DeckEntity
 import com.flashcardsopensourceapp.data.local.database.entities.MediaAssetEntity
 import com.flashcardsopensourceapp.data.local.database.entities.OutboxEntryEntity
+import com.flashcardsopensourceapp.data.local.database.entities.ReviewDeferralEntity
 import com.flashcardsopensourceapp.data.local.database.entities.TagEntity
 import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceSchedulerSettingsEntity
 import com.flashcardsopensourceapp.data.local.cloud.remote.sync.RemoteBootstrapEntry
@@ -40,6 +41,7 @@ import com.flashcardsopensourceapp.data.local.model.cards.CardDraft
 import com.flashcardsopensourceapp.data.local.model.cards.CardStatus
 import com.flashcardsopensourceapp.data.local.model.cards.cardMetadataAfterAuthoredEdit
 import com.flashcardsopensourceapp.data.local.model.sync.SyncAction
+import com.flashcardsopensourceapp.data.local.model.sync.PersonalSyncEntityType
 import com.flashcardsopensourceapp.data.local.model.sync.SyncEntityType
 import com.flashcardsopensourceapp.data.local.model.scheduling.encodeSchedulerStepListJson
 import com.flashcardsopensourceapp.data.local.model.cards.encodeCardMetadataJson
@@ -55,6 +57,7 @@ internal class SyncHotStateLocalStore(
     suspend fun applyRemoteHotEntries(
         workspaceId: String,
         entries: List<RemoteBootstrapEntry>,
+        reviewOwner: String?,
         acknowledgedStatusOperations: Map<String, Set<String>>,
         preservePendingRows: Boolean,
         fieldPath: String
@@ -69,6 +72,7 @@ internal class SyncHotStateLocalStore(
                 .map(RemoteBootstrapEntry::entityId).distinct()
             val pendingCardOperations = loadPendingCardOperations(workspaceId = workspaceId, cardIds = cardIds)
             val observedStatusCardIds = mutableSetOf<String>()
+            val deferrals = mutableListOf<ReviewDeferralEntity>()
             entries.forEachIndexed { index, entry ->
                 val payloadPath = "$fieldPath[$index].payload"
                 val acknowledgements = acknowledgedStatusOperations[entry.entityId].orEmpty()
@@ -85,15 +89,16 @@ internal class SyncHotStateLocalStore(
                         cardOperations = cardOperations
                     )
                     if (acknowledgements.isNotEmpty()) observedStatusCardIds.add(entry.entityId)
-                } else if (entry.entityType.toPendingLocalHotEntityKey(entry.entityId) !in pendingRows) {
+                } else if (entry.toPendingLocalHotEntityKey() !in pendingRows) {
                     applyHotPayloadInTransaction(
                         workspaceId = workspaceId,
-                        entityType = entry.entityType,
-                        payload = entry.payload,
+                        entry = entry,
+                        reviewOwner = reviewOwner,
                         fieldPath = payloadPath
-                    )
+                    )?.let(deferrals::add)
                 }
             }
+            outboxLocalStore.reconcileDeferralReplays(deferrals)
             observedStatusCardIds
         }
     }
@@ -167,10 +172,21 @@ internal class SyncHotStateLocalStore(
 
     suspend fun applyHotPayloadInTransaction(
         workspaceId: String,
-        entityType: SyncEntityType,
-        payload: JSONObject,
+        entry: RemoteBootstrapEntry,
+        reviewOwner: String?,
         fieldPath: String
-    ) {
+    ): ReviewDeferralEntity? {
+        val entityType = entry.entityType
+        val payload = entry.payload
+        if (entityType !is SyncEntityType) {
+            if (entityType != PersonalSyncEntityType.REVIEW_DEFERRAL || entry.action != "upsert" || reviewOwner == null) {
+                throw CloudContractMismatchException("Unexpected personal change at $fieldPath.")
+            }
+            val deferral = parseReviewDeferral(reviewOwner, workspaceId, entry, fieldPath)
+            applyReviewDeferralInTransaction(deferral)
+            // A newer pending tap can mask this winner locally, but its operation ID still proves the server outcome.
+            return deferral
+        }
         when (entityType) {
             SyncEntityType.CARD -> applyRemoteCard(
                 workspaceId = workspaceId,
@@ -192,6 +208,23 @@ internal class SyncHotStateLocalStore(
             )
             SyncEntityType.REVIEW_EVENT -> error("Hot-state payload unexpectedly contained review event.")
         }
+        return null
+    }
+
+    internal suspend fun applyReviewDeferralInTransaction(incoming: ReviewDeferralEntity) {
+        val dao = database.reviewModeDao()
+        val stored = dao.loadDeferral(incoming.ownerKey, incoming.workspaceId, incoming.cardId)
+        if (stored != null) {
+            val sameOperation = stored.lastOperationId == incoming.lastOperationId &&
+                stored.lastModifiedByReplicaId == incoming.lastModifiedByReplicaId
+            if (!sameOperation && outboxLocalStore.pendingDeferralTime(stored) != null) return
+            val comparison = compareDeferralVersions(incoming, stored)
+            // A union can select a winner published earlier than the provisional local version.
+            if ((comparison < 0 || (comparison == 0 && stored.deletedAtMillis != null)) &&
+                outboxLocalStore.matchingDeferralReplays(listOf(stored)).isEmpty()
+            ) return
+        }
+        dao.upsertDeferral(incoming)
     }
 
     private suspend fun applyRemoteCard(
@@ -391,6 +424,60 @@ internal class SyncHotStateLocalStore(
             tags + legacyEffortTag
         }
     }
+}
+
+private fun parseReviewDeferral(
+    ownerKey: String,
+    workspaceId: String,
+    entry: RemoteBootstrapEntry,
+    path: String
+): ReviewDeferralEntity {
+    val json = entry.payload
+    val deferralId = json.requireCloudString("deferralId", "$path.deferralId")
+    val cardId = json.requireCloudString("cardId", "$path.cardId")
+    val deadline = json.requireCloudNullableIsoTimestampMillis("deferredUntil", "$path.deferredUntil")
+    val deletedAt = json.requireCloudNullableIsoTimestampMillis("deletedAt", "$path.deletedAt")
+    val revision = json.requireCloudLong("maintenanceRevision", "$path.maintenanceRevision")
+    val replicaId = json.requireCloudString("lastModifiedByReplicaId", "$path.lastModifiedByReplicaId")
+    val operationId = json.requireCloudString("lastOperationId", "$path.lastOperationId")
+    json.requireCloudIsoTimestampMillis("updatedAt", "$path.updatedAt")
+    if (deferralId.isBlank() || entry.entityId != deferralId || cardId.isBlank() ||
+        json.requireCloudString("workspaceId", "$path.workspaceId") != workspaceId ||
+        (deadline == null) != (deletedAt != null) || revision !in 0L..9007199254740991L ||
+        replicaId.isBlank() || operationId.isBlank()
+    ) {
+        throw CloudContractMismatchException("Invalid review deferral '${entry.entityId}' at $path in workspace '$workspaceId'.")
+    }
+    return ReviewDeferralEntity(
+        ownerKey = ownerKey,
+        workspaceId = workspaceId,
+        cardId = cardId,
+        deferralId = deferralId,
+        deferredUntilMillis = deadline,
+        clientUpdatedAtMillis = json.requireCloudIsoTimestampMillis("clientUpdatedAt", "$path.clientUpdatedAt"),
+        lastModifiedByReplicaId = replicaId,
+        lastOperationId = operationId,
+        fsrsLastReviewedAtMillis = json.requireCloudNullableIsoTimestampMillis("fsrsLastReviewedAt", "$path.fsrsLastReviewedAt"),
+        maintenanceRevision = revision,
+        deletedAtMillis = deletedAt
+    )
+}
+
+internal fun compareDeferralVersions(left: ReviewDeferralEntity, right: ReviewDeferralEntity): Int {
+    val instant = left.clientUpdatedAtMillis.compareTo(right.clientUpdatedAtMillis)
+    if (instant != 0) return instant
+    val replica = compareUtf8(left.lastModifiedByReplicaId, right.lastModifiedByReplicaId)
+    return if (replica != 0) replica else compareUtf8(left.lastOperationId, right.lastOperationId)
+}
+
+private fun compareUtf8(left: String, right: String): Int {
+    val a = left.toByteArray()
+    val b = right.toByteArray()
+    for (index in 0 until minOf(a.size, b.size)) {
+        val difference = (a[index].toInt() and 255) - (b[index].toInt() and 255)
+        if (difference != 0) return difference
+    }
+    return a.size.compareTo(b.size)
 }
 
 private data class PendingCardOperation(

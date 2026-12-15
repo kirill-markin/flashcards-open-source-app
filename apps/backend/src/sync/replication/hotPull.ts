@@ -22,6 +22,7 @@ import type {
 } from "../../mediaAssets/types";
 import { HttpError } from "../../shared/errors";
 import { ensureWorkspaceReplicaInExecutor } from "../identity/replica";
+import { loadReviewDeferralsByIdsInExecutor, visibleReviewDeferralChangesSql } from "../reviewDeferrals";
 import { ensureWorkspaceSyncMetadataInExecutor, loadMinAvailableHotChangeId } from "./changes";
 import type { WorkspaceSchedulerSettings } from "../../scheduling/workspaceSettings";
 import type { SyncPullInput } from "../contracts/input";
@@ -248,11 +249,13 @@ export async function buildHotChangesFromRows(
   const cardIds = rows.filter((row) => row.entity_type === "card").map((row) => row.entity_id);
   const deckIds = rows.filter((row) => row.entity_type === "deck").map((row) => row.entity_id);
   const mediaAssetIds = rows.filter((row) => row.entity_type === "media_asset").map((row) => row.entity_id);
+  const deferralIds = rows.filter((row) => row.entity_type === "review_deferral").map((row) => row.entity_id);
   const workspaceSettingsNeeded = rows.some((row) => row.entity_type === "workspace_scheduler_settings");
 
   const cardsById = await loadCardsByIdsInExecutor(executor, workspaceId, cardIds);
   const decksById = await loadDecksByIdsInExecutor(executor, workspaceId, deckIds);
   const mediaAssetsById = await loadMediaAssetsByIdsInExecutor(executor, workspaceId, mediaAssetIds);
+  const deferralsById = await loadReviewDeferralsByIdsInExecutor(executor, workspaceId, deferralIds);
   const workspaceSchedulerSettings = workspaceSettingsNeeded
     ? await loadWorkspaceSchedulerSettingsInExecutor(executor, workspaceId)
     : null;
@@ -308,6 +311,14 @@ export async function buildHotChangesFromRows(
       };
     }
 
+    if (row.entity_type === "review_deferral") {
+      const deferral = deferralsById.get(row.entity_id);
+      if (deferral === undefined) {
+        throw new Error(`Hot sync review deferral ${row.entity_id} is missing`);
+      }
+      return { changeId, ...deferral };
+    }
+
     if (workspaceSchedulerSettings === null) {
       throw new Error("Hot sync workspace scheduler settings row is missing");
     }
@@ -360,12 +371,16 @@ export async function processSyncPull(
         "  FROM sync.hot_changes",
         "  WHERE workspace_id = $1",
         "),",
+        "visible_changes AS (",
+        "  SELECT change_id, entity_type, entity_id FROM sync.hot_changes",
+        "  WHERE workspace_id = $1 AND change_id > $2 AND entity_type <> 'review_deferral'",
+        "  AND ($4::boolean OR entity_type <> 'media_asset')",
+        input.includeReviewDeferrals === true ? `UNION ALL ${visibleReviewDeferralChangesSql}` : "",
+        "),",
         "latest_changes AS (",
         "  SELECT DISTINCT ON (entity_type, entity_id)",
         "    change_id, entity_type, entity_id",
-        "  FROM sync.hot_changes",
-        "  WHERE workspace_id = $1 AND change_id > $2",
-        "  AND ($4::boolean OR entity_type <> 'media_asset')",
+        "  FROM visible_changes",
         "  ORDER BY entity_type ASC, entity_id ASC, change_id DESC",
         "),",
         "visible_page AS (",
@@ -390,11 +405,12 @@ export async function processSyncPull(
     const currentMaxHotChangeId = readCurrentMaxHotChangeId(result.rows);
     const observedHotChangeId = Math.max(minAvailableHotChangeId, currentMaxHotChangeId);
     const nextHotChangeId = resolveNextHotChangeId(
-      input.afterHotChangeId, changes, input.includeMediaAssets === true ? null : currentMaxHotChangeId, hasMore,
+      input.afterHotChangeId, changes, currentMaxHotChangeId, hasMore,
     );
 
     return {
       changes,
+      ...(input.includeReviewDeferrals === true ? { reviewDeferralsIncluded: true as const } : {}),
       nextHotChangeId,
       observedHotChangeId,
       hasMore,

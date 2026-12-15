@@ -117,8 +117,6 @@ final class LiveSmokeIPadTests: LiveSmokeTestCase {
         XCTAssertTrue(history.isHittable)
     }
 
-    /// With tabs floating, the chat's and Review's controls share the tab bar's row, beside it rather than under it or in
-    /// an overflow menu: on first display, after a revisit, with a chat page open and above a pushed section page.
     @MainActor
     private func assertCompanionSharesFloatingTabRow() throws {
         let startsInSidebar = self.isTabBarFloating == false
@@ -127,9 +125,19 @@ final class LiveSmokeIPadTests: LiveSmokeTestCase {
         }
         let reviewRow = [
             LiveSmokeIdentifier.aiCompanionToggle, LiveSmokeIdentifier.reviewFilterMenu,
-            LiveSmokeIdentifier.reviewLeaderboardShortcut, LiveSmokeIdentifier.reviewProgressBadge
+            LiveSmokeIdentifier.reviewProgressBadge, LiveSmokeIdentifier.reviewOptionsButton
         ]
         try self.assertCompanionRow(controls: reviewRow + [LiveSmokeIdentifier.aiHistoryButton])
+        try self.step("find the leaderboard in Review options and close the panel") {
+            let timeout = LiveSmokeConfiguration.shortUiTimeoutSeconds
+            try self.tapButton(identifier: LiveSmokeIdentifier.reviewOptionsButton, timeout: timeout)
+            let leaderboard = self.app.buttons[LiveSmokeIdentifier.reviewLeaderboardShortcut].firstMatch
+            XCTAssertTrue(leaderboard.waitForExistence(timeout: timeout))
+            XCTAssertTrue(leaderboard.isHittable)
+            try self.tapButton(identifier: LiveSmokeIdentifier.reviewOptionsCloseButton, timeout: timeout)
+            try self.assertElementDoesNotExist(identifier: LiveSmokeIdentifier.reviewOptionsCloseButton, timeout: timeout)
+            try self.assertElementDoesNotExist(identifier: LiveSmokeIdentifier.reviewLeaderboardShortcut, timeout: timeout)
+        }
         try self.tapTabBarItem(identifier: LiveSmokeIdentifier.rootTabProgressItem, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
         try self.tapTabBarItem(identifier: LiveSmokeIdentifier.rootTabReviewItem, timeout: LiveSmokeConfiguration.shortUiTimeoutSeconds)
         try self.assertCompanionRow(controls: reviewRow + [LiveSmokeIdentifier.aiHistoryButton])

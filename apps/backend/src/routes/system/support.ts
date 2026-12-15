@@ -7,7 +7,7 @@ import { productAnalyticsUiLocaleSchema } from "../../productAnalytics/validatio
 import { expectBoolean } from "../../server/requestParsing";
 import { HttpError } from "../../shared/errors";
 import type { AuthTransport } from "../../auth";
-import type { AccountTheme, AnalyticsConsentChoice } from "../../auth/ensureUser";
+import type { AccountTheme, AnalyticsConsentChoice, ReviewTimingPreferences } from "../../auth/ensureUser";
 import type {
   AccountPreferencesUpdate,
   AnalyticsPreferenceWriteOrigin,
@@ -93,17 +93,28 @@ export function assertFriendInvitationPublicPreviewTransport(request: Request): 
   }
 }
 
-const accountPreferenceFieldNames: ReadonlyArray<string> = [
+const reviewDelayFields = [
+  "reviewLaterDelaySeconds",
+  "practiceAgainSeconds",
+  "practiceHardSeconds",
+  "practiceGoodSeconds",
+  "practiceEasySeconds",
+  "practiceLaterSeconds",
+] as const;
+
+const accountPreferenceFieldNames = [
   "accentColor",
   "theme",
   "followSystemAppearance",
   "reviewReactionAnimationsEnabled",
+  "reviewLaterEnabled",
+  ...reviewDelayFields,
   "firstReviewOnboardingCompleted",
   "firstCardAdditionOnboardingCompleted",
   "analyticsConsent",
   "productAnalyticsEnabled",
   "locale",
-];
+] as const;
 
 /**
  * Not preferences: each says who asked for the value beside it, and stores nothing of its own.
@@ -154,6 +165,25 @@ function expectTheme(value: unknown): AccountTheme {
   throw new HttpError(400, 'theme must be "dark" or "light"');
 }
 
+function parseReviewTimingInput(body: Record<string, unknown>): Partial<ReviewTimingPreferences> {
+  const delays: Partial<Record<typeof reviewDelayFields[number], number>> = {};
+  for (const field of reviewDelayFields) {
+    if (!Object.hasOwn(body, field)) continue;
+    const value = body[field];
+    if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 2_147_483_647) {
+      throw new HttpError(400, `${field} must be an integer from 1 to 2147483647`);
+    }
+    delays[field] = value;
+  }
+  return Object.hasOwn(body, "reviewLaterEnabled")
+    ? { ...delays, reviewLaterEnabled: expectBoolean(body.reviewLaterEnabled, "reviewLaterEnabled") }
+    : delays;
+}
+
+export function hasAccountPreferenceUpdate(update: AccountPreferencesUpdate): boolean {
+  return accountPreferenceFieldNames.some((field) => update[field] !== null && update[field] !== undefined);
+}
+
 /** The interface language a client displays, in the same shape as the analytics `uiLocale`. */
 function expectLocale(value: unknown): string {
   const parsed = productAnalyticsUiLocaleSchema.safeParse(value);
@@ -185,6 +215,7 @@ export function parseAccountPreferencesInput(body: Record<string, unknown>): Acc
     reviewReactionAnimationsEnabled: "reviewReactionAnimationsEnabled" in body
       ? expectBoolean(body.reviewReactionAnimationsEnabled, "reviewReactionAnimationsEnabled")
       : null,
+    ...parseReviewTimingInput(body),
     firstReviewOnboardingCompleted: "firstReviewOnboardingCompleted" in body
       ? expectBoolean(body.firstReviewOnboardingCompleted, "firstReviewOnboardingCompleted")
       : null,
@@ -214,17 +245,7 @@ export function parseAccountPreferencesInput(body: Record<string, unknown>): Acc
     locale: "locale" in body ? expectLocale(body.locale) : null,
   };
 
-  if (
-    update.accentColor === null
-    && update.theme === null
-    && update.followSystemAppearance === null
-    && update.reviewReactionAnimationsEnabled === null
-    && update.firstReviewOnboardingCompleted === null
-    && update.firstCardAdditionOnboardingCompleted === null
-    && update.analyticsConsent === null
-    && update.productAnalyticsEnabled === null
-    && update.locale === null
-  ) {
+  if (!hasAccountPreferenceUpdate(update)) {
     throw new HttpError(
       400,
       `At least one preference field is required: ${accountPreferenceFieldNames.join(", ")}`,

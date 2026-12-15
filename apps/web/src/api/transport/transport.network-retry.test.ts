@@ -309,8 +309,8 @@ describe("API transport network retry", () => {
     vi.spyOn(Math, "random").mockReturnValue(0);
     const consoleWarnSpy = vi.spyOn(console, "warn").mockImplementation((): void => {});
     const workspaceId = "99782554-9362-416c-93c7-0eb1d8079948";
-    primeSessionCsrfToken("csrf-token-1");
     const fetchMock = vi.fn<(...args: Array<unknown>) => Promise<Response>>()
+      .mockResolvedValueOnce(createSessionResponse(null))
       .mockRejectedValueOnce(new TypeError("Failed to fetch"))
       .mockResolvedValueOnce(new Response(JSON.stringify({
         changes: [],
@@ -324,6 +324,7 @@ describe("API transport network retry", () => {
       }));
     vi.stubGlobal("fetch", fetchMock);
 
+    await getSession();
     await expect(pullSyncChanges(
       workspaceId,
       "installation-1",
@@ -333,13 +334,14 @@ describe("API transport network retry", () => {
       200,
       false,
       new AbortController().signal,
+      "user-1",
     )).resolves.toEqual({
       changes: [],
       nextHotChangeId: 42,
       hasMore: false,
     });
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(consoleWarnSpy).toHaveBeenCalledWith("API transport retry", expect.objectContaining({
       endpoint: "POST /workspaces/{uuid}/sync/pull",
       attemptCount: 1,
@@ -374,6 +376,7 @@ describe("API transport network retry", () => {
       200,
       false,
       new AbortController().signal,
+      "user-1",
     )).resolves.toEqual({
       changes: [],
       nextHotChangeId: 42,
@@ -554,6 +557,7 @@ describe("API transport network retry", () => {
       200,
       false,
       new AbortController().signal,
+      "user-1",
     );
     refreshResponse.resolve(new Response(null, { status: 200 }));
 

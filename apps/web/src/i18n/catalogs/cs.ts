@@ -336,6 +336,11 @@ const csCatalog: TranslationCatalog = {
       vsUsual: "oproti vašemu průměru",
       studyTime: "Čas učení · ≈ {{count}} min",
     },
+    practice: {
+      answers: "Odpovědi v režimu Procvičování",
+      distinctCards: "Různé kartičky v režimu Procvičování",
+      byCard: "Odpovědi podle kartiček",
+    },
     records: {
       title: "Rekordy",
       bestDay: "Nejlepší den",
@@ -367,7 +372,7 @@ const csCatalog: TranslationCatalog = {
       title: "Žebříček opakování",
       loading: "Načítání žebříčku opakování...",
       infoToggleLabel: "O žebříčku opakování",
-      info: "Do vašeho pořadí se započítávají opakování hodnocená Těžké, Dobré nebo Snadné. Hodnocení Znovu se nezapočítává.",
+      info: "V režimu Opakování se do pořadí počítají hodnocení Těžké, Dobré a Snadné. Hodnocení Znovu ani režim Procvičování se nepočítají.",
       periodsLabel: "Období žebříčku opakování",
       periods: {
         last24Hours: "24 h",
@@ -455,7 +460,7 @@ const csCatalog: TranslationCatalog = {
       title: "Žebříček sérií",
       loading: "Načítání žebříčku sérií...",
       infoToggleLabel: "O žebříčku sérií",
-      info: "Vaše pořadí určuje počet dní aktuální série. Den série je každý místní den s alespoň jedním opakováním kartičky hodnoceným Znovu, Těžké, Dobré nebo Snadné. Dokud není veřejný snímek k dispozici, zobrazuje se vaše místní aktuální série.",
+      info: "Jakékoli hodnocení v režimu Opakování nebo Procvičování se započítá jednou denně podle místního času. Pořadí podle délky aktuální série se denně aktualizuje. Dokud není k dispozici, vidíte sérii z tohoto zařízení.",
       updatedAt: "Aktualizováno {{duration}} zpět",
       guestBody: "Přihlaste se a porovnejte svou aktuální sérii s ostatními, kdo se učí.",
       participationDisabledBody: "Pořadí sérií je skryté, dokud je účast v žebříčku vypnutá. Zapněte ji znovu a uvidíte ostatní i své místo.",
@@ -1074,6 +1079,15 @@ const csCatalog: TranslationCatalog = {
     title: "Průvodce prvním opakováním dokončen",
     description: "Vypněte, pokud chcete při opakování karty znovu zobrazit průvodce.",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "Vyberte, na jak dlouho chcete kartičku v každém režimu odložit.",
+    laterToggleTitle: "Zobrazit tlačítko Později",
+    practiceSubtitle: "Nastavte, za jak dlouho se kartička vrátí po každém hodnocení nebo po volbě Později.",
+    hours: "{{label}} (hodiny)",
+    minutes: "{{label}} (minuty)",
+    invalidDuration: "Zadejte kladnou hodnotu, která odpovídá celému počtu sekund.",
+    durationTooLong: "Interval je příliš dlouhý. Zadejte menší hodnotu.",
+  },
   reviewAnimationsSettings: {
     title: "Animace při opakování",
     subtitle: "Nastavte reakční animace zobrazené po ohodnocení kartiček.",
@@ -1188,6 +1202,8 @@ const csCatalog: TranslationCatalog = {
       createCard: "Vytvořit kartičku ručně",
       createWithAi: "Vytvořit kartičky pomocí AI",
       edit: "Upravit",
+      later: "Později",
+      laterAriaLabel: "Zobrazit tuto kartičku později",
       retry: "Zkusit znovu",
       revealAnswer: "Zobrazit odpověď",
       reviewAllCards: "Opakovat všechny kartičky · {{count}} k opakování",
@@ -1248,8 +1264,16 @@ const csCatalog: TranslationCatalog = {
       unavailable: "Média nejsou dostupná",
       videoLabel: "Videopříloha",
     },
+    mode: {
+      label: "Režim učení",
+      review: "Opakování",
+      practice: "Procvičování",
+      reviewDescription: "Vaše hodnocení určí, kdy bude čas na další opakování každé kartičky.",
+      practiceDescription: "Procvičujte vybrané kartičky beze změny plánu opakování. Kartičky se mohou vrátit dříve, než je v plánu.",
+    },
     moreActions: {
-      ariaLabel: "Další akce opakování",
+      ariaLabel: "Možnosti učení",
+      close: "Zavřít možnosti učení",
     },
     queue: {
       close: "Zavřít frontu",

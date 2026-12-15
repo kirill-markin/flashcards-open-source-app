@@ -89,6 +89,15 @@ private struct ReviewEventOutboxCandidate {
     let payloadJson: String
 }
 
+private enum OutboxSelection {
+    case pending
+    case push(ReviewModeScope?)
+}
+
+private func reviewModeTimestamp(_ millis: Int64) -> String {
+    formatIsoTimestamp(date: Date(timeIntervalSince1970: Double(millis) / 1_000))
+}
+
 private struct PendingReviewScheduleCardTotalDeltaEntry {
     let operationId: String
     let entityId: String
@@ -109,39 +118,72 @@ struct DeletedOutboxEntriesSummary: Hashable {
 struct OutboxStore {
     let core: DatabaseCore
 
+    private static let contentPredicate = "entity_type NOT IN ('review_deferral', 'practice_answer')"
+
+    // Local receipt only. Never infer a terminal outcome from an error message or retry count.
+    static let rejectedPracticePredicate = "entity_type = 'practice_answer' AND operation_type = 'rejected'"
+
+    // An installation can serve several owners. Match the private row for delivery and unlink alike.
+    private static let ownedReviewOperationPredicate = """
+        installation_id = ? AND (
+            (entity_type = 'review_deferral' AND EXISTS (
+                SELECT 1 FROM review_deferrals d WHERE d.workspace_id = outbox.workspace_id
+                    AND d.owner_id = :owner AND d.card_id = outbox.entity_id
+                    AND d.last_operation_id = outbox.operation_id
+            )) OR (entity_type = 'practice_answer' AND EXISTS (
+                SELECT 1 FROM practice_answers a WHERE a.workspace_id = outbox.workspace_id
+                    AND a.owner_id = :owner AND a.attempt_id = outbox.entity_id
+                    AND a.card_id = json_extract(outbox.payload_json, '$.cardId')
+            ))
+        )
+        """
+
+    func hasPendingContentOperations(workspaceId: String) throws -> Bool {
+        try self.core.scalarInt(
+            sql: "SELECT EXISTS (SELECT 1 FROM outbox WHERE workspace_id = ? AND \(Self.contentPredicate))",
+            values: [.text(workspaceId)]
+        ) == 1
+    }
+
     func pendingOperationCount(workspaceId: String) throws -> Int {
         try self.core.scalarInt(
-            sql: "SELECT COUNT(*) FROM outbox WHERE workspace_id = ?",
+            sql: "SELECT COUNT(*) FROM outbox WHERE workspace_id = ? AND NOT (\(Self.rejectedPracticePredicate))",
             values: [.text(workspaceId)]
         )
     }
 
     func loadOutboxEntries(workspaceId: String, limit: Int) throws -> [PersistedOutboxEntry] {
-        try self.loadOutboxEntries(workspaceId: workspaceId, limit: limit, excludingCardIds: [])
+        try self.loadOutboxEntries(workspaceId: workspaceId, limit: limit, excludingCardIds: [], selection: .pending)
     }
 
     private func loadOutboxEntries(
-        workspaceId: String, limit: Int, excludingCardIds: Set<String>
+        workspaceId: String, limit: Int, excludingCardIds: Set<String>, selection: OutboxSelection
     ) throws -> [PersistedOutboxEntry] {
-        try self.core.query(
+        var values: [SQLiteValue] = [.text(workspaceId), .text(try self.core.encodeJsonString(value: excludingCardIds))]
+        var deliveryPredicate = ""
+        if case .push(let scope) = selection {
+            deliveryPredicate = "AND (\(Self.contentPredicate) OR (\(Self.ownedReviewOperationPredicate)))"
+            values.append(scope.map { .text($0.installationId) } ?? .null)
+            values.append(scope.map { .text($0.ownerId) } ?? .null)
+        }
+        return try self.core.query(
             sql: """
             SELECT operation_id, workspace_id, entity_type, entity_id, operation_type, payload_json, client_updated_at,
                 created_at, attempt_count, last_error, review_schedule_impact, guest_demo_cleanup_dispatched
             FROM outbox
-            WHERE workspace_id = ? AND NOT EXISTS (
+            WHERE workspace_id = ? AND NOT (\(Self.rejectedPracticePredicate)) AND NOT EXISTS (
                 SELECT 1 FROM json_each(?) WHERE value = CASE entity_type
                     WHEN 'card' THEN entity_id
+                    WHEN 'review_deferral' THEN entity_id
+                    WHEN 'practice_answer' THEN json_extract(payload_json, '$.cardId')
                     WHEN 'review_event' THEN json_extract(payload_json, '$.cardId')
                 END
             )
+            \(deliveryPredicate)
             ORDER BY rowid ASC
             LIMIT ?
             """,
-            values: [
-                .text(workspaceId),
-                .text(try self.core.encodeJsonString(value: excludingCardIds)),
-                .integer(Int64(limit))
-            ]
+            values: values + [.integer(Int64(limit))]
         ) { statement in
             let entityTypeRaw = DatabaseCore.columnText(statement: statement, index: 2)
             guard let entityType = SyncEntityType(rawValue: entityTypeRaw) else {
@@ -182,15 +224,33 @@ struct OutboxStore {
     func claimNextPushBatch(
         workspaceId: String, limit: Int, deferringUserAdditionsForInstallationId: String?
     ) throws -> [PersistedOutboxEntry] {
+        try self.claimNextPushBatch(
+            workspaceId: workspaceId, limit: limit,
+            deferringUserAdditionsForInstallationId: deferringUserAdditionsForInstallationId,
+            reviewScope: nil
+        )
+    }
+
+    func claimNextPushBatch(
+        workspaceId: String, limit: Int, deferringUserAdditionsForInstallationId: String?,
+        reviewScope: ReviewModeScope?
+    ) throws -> [PersistedOutboxEntry] {
         while true {
             let (entries, claimed) = try self.core.inTransaction {
+                if let reviewScope {
+                    let settings = try WorkspaceSettingsStore(core: self.core).loadCloudSettings()
+                    guard try ReviewModeScope(workspaceId: workspaceId, cloudSettings: settings) == reviewScope else {
+                        throw CancellationError()
+                    }
+                }
                 let deferredCardIds = try deferringUserAdditionsForInstallationId.map { installationId in
                     Set(try self.pendingUserAdditions(
                         workspaceId: workspaceId, installationId: installationId, operationIds: nil
                     ).map(\.cardId))
                 } ?? []
                 let entries = try self.loadOutboxEntries(
-                    workspaceId: workspaceId, limit: limit, excludingCardIds: deferredCardIds
+                    workspaceId: workspaceId, limit: limit, excludingCardIds: deferredCardIds,
+                    selection: .push(reviewScope)
                 )
                 let claimed = try entries.filter { entry in
                     guard case .guestDemoCleanup(let payload) = entry.operation.payload,
@@ -292,6 +352,21 @@ struct OutboxStore {
                 values: [.text(operationId)]
             )
         }
+    }
+
+    func deleteReviewModeOperations(scope: ReviewModeScope) throws {
+        try self.core.requireReviewModeTransaction()
+        try self.core.execute(
+            sql: "DELETE FROM outbox WHERE workspace_id = ? AND \(Self.ownedReviewOperationPredicate)",
+            values: [.text(scope.workspaceId), .text(scope.installationId), .text(scope.ownerId)]
+        )
+    }
+
+    func deleteContentOperations(workspaceId: String) throws {
+        try self.core.execute(
+            sql: "DELETE FROM outbox WHERE workspace_id = ? AND \(Self.contentPredicate)",
+            values: [.text(workspaceId)]
+        )
     }
 
     func deleteAllOutboxEntries(workspaceId: String) throws {
@@ -518,7 +593,7 @@ struct OutboxStore {
                 sql: """
                 UPDATE outbox
                 SET attempt_count = attempt_count + 1, last_error = ?
-                WHERE operation_id = ?
+                WHERE operation_id = ? AND NOT (\(Self.rejectedPracticePredicate))
                 """,
                 values: [
                     .text(message),
@@ -526,6 +601,31 @@ struct OutboxStore {
                 ]
             )
         }
+    }
+
+    func recordPracticeRejection(scope: ReviewModeScope, operationId: String, message: String) throws {
+        try self.core.requireReviewModeTransaction()
+        guard try self.core.execute(
+            sql: """
+            UPDATE outbox SET operation_type = 'rejected', attempt_count = attempt_count + 1, last_error = ?
+            WHERE operation_id = ? AND workspace_id = ? AND entity_type = 'practice_answer'
+                AND operation_type = 'append' AND \(Self.ownedReviewOperationPredicate)
+            """,
+            values: [.text(message), .text(operationId), .text(scope.workspaceId), .text(scope.installationId), .text(scope.ownerId)]
+        ) == 1 else {
+            throw LocalStoreError.validation("Missing owned Practice operation \(operationId) for rejection")
+        }
+    }
+
+    func latestPracticeRejection(scope: ReviewModeScope) throws -> String? {
+        try self.core.query(
+            sql: """
+            SELECT last_error FROM outbox WHERE workspace_id = ?
+                AND \(Self.rejectedPracticePredicate) AND \(Self.ownedReviewOperationPredicate)
+            ORDER BY rowid DESC LIMIT 1
+            """,
+            values: [.text(scope.workspaceId), .text(scope.installationId), .text(scope.ownerId)]
+        ) { DatabaseCore.columnText(statement: $0, index: 0) }.first
     }
 
     #if !os(watchOS)
@@ -790,6 +890,53 @@ struct OutboxStore {
         )
     }
 
+    func enqueueReviewDeferralUpsertOperation(scope: ReviewModeScope, deferral: LocalReviewDeferral) throws {
+        try self.core.requireReviewModeTransaction()
+        guard let deadline = deferral.deferredUntilMillis, deferral.deletedAtMillis == nil,
+              deferral.lastModifiedByReplicaId == scope.installationId, UUID(uuidString: deferral.lastOperationId) != nil,
+              try ReviewModeStore(core: self.core, scope: scope).loadReviewDeferral(cardId: deferral.cardId)?
+                .lastOperationId == deferral.lastOperationId else {
+            throw LocalStoreError.validation("Cannot queue an uncommitted or inactive deferral for card \(deferral.cardId)")
+        }
+        let payload = ReviewDeferralSyncPayload(
+            cardId: deferral.cardId, deferredUntil: reviewModeTimestamp(deadline),
+            fsrsLastReviewedAt: deferral.fsrsLastReviewedAtMillis.map(reviewModeTimestamp),
+            maintenanceRevision: deferral.maintenanceRevision
+        )
+        try self.enqueueOutboxOperation(
+            workspaceId: scope.workspaceId, installationId: scope.installationId,
+            operationId: deferral.lastOperationId, entityType: SyncEntityType.reviewDeferral.rawValue,
+            entityId: deferral.cardId, operationType: SyncAction.upsert.rawValue,
+            payloadJson: self.core.encodeJsonString(value: payload),
+            clientUpdatedAt: reviewModeTimestamp(deferral.clientUpdatedAtMillis),
+            isInitialCreate: false, reviewScheduleImpact: false
+        )
+    }
+
+    func enqueuePracticeAnswerAppendOperation(
+        scope: ReviewModeScope, operationId: String, attempt: LocalPracticeAttempt
+    ) throws {
+        try self.core.requireReviewModeTransaction()
+        guard UUID(uuidString: operationId) != nil,
+              try ReviewModeStore(core: self.core, scope: scope).loadPracticeAnswer(attemptId: attempt.attemptId)?
+                .attempt == attempt else {
+            throw LocalStoreError.validation("Cannot queue practice answer \(attempt.attemptId) without its local attempt")
+        }
+        let payload = PracticeAnswerSyncPayload(
+            attemptId: attempt.attemptId.uuidString.lowercased(), cardId: attempt.cardId,
+            sessionId: attempt.sessionId.uuidString.lowercased(), rating: attempt.rating,
+            answeredAtClient: reviewModeTimestamp(attempt.answeredAtClientMillis), timeZone: attempt.timeZone,
+            delaySeconds: attempt.delaySeconds, shownEarly: attempt.shownEarly
+        )
+        try self.enqueueOutboxOperation(
+            workspaceId: scope.workspaceId, installationId: scope.installationId,
+            operationId: operationId, entityType: SyncEntityType.practiceAnswer.rawValue,
+            entityId: payload.attemptId, operationType: SyncAction.append.rawValue,
+            payloadJson: self.core.encodeJsonString(value: payload), clientUpdatedAt: payload.answeredAtClient,
+            isInitialCreate: false, reviewScheduleImpact: false
+        )
+    }
+
     private func enqueueOutboxOperation(
         workspaceId: String,
         installationId: String,
@@ -849,6 +996,26 @@ struct OutboxStore {
         let payloadData = Data(payloadJson.utf8)
 
         switch entityType {
+        case .reviewDeferral:
+            let payload = try self.core.decoder.decode(ReviewDeferralSyncPayload.self, from: payloadData)
+            guard action == .upsert, payload.cardId == entityId else {
+                throw LocalStoreError.database("Invalid review_deferral outbox operation \(operationId)")
+            }
+            return SyncOperation(
+                operationId: operationId, entityType: entityType, entityId: entityId, action: action,
+                clientUpdatedAt: clientUpdatedAt, statusOnly: false, payload: .reviewDeferral(payload)
+            )
+        case .practiceAnswer:
+            let payload = try self.core.decoder.decode(PracticeAnswerSyncPayload.self, from: payloadData)
+            guard action == .append, payload.attemptId == entityId,
+                  let answeredAt = parseStrictIsoTimestampEpochMillis(value: payload.answeredAtClient),
+                  parseStrictIsoTimestampEpochMillis(value: clientUpdatedAt) == answeredAt else {
+                throw LocalStoreError.database("Invalid practice_answer outbox operation \(operationId)")
+            }
+            return SyncOperation(
+                operationId: operationId, entityType: entityType, entityId: entityId, action: action,
+                clientUpdatedAt: clientUpdatedAt, statusOnly: false, payload: .practiceAnswer(payload)
+            )
         case .card where action == .deleteGuestDemo:
             return SyncOperation(
                 operationId: operationId,

@@ -1,9 +1,18 @@
 import { createBrowserUuidV4 } from "../../../browserUuid";
+import { buildClientWorkspaceReplicaId } from "../../../media/mediaCrypto";
+import { buildProgressDateContext } from "../../../progress/progressDates";
+import { commitReviewModeAction, type ReviewModeWrite } from "../../../localDb/reviews/reviewModes";
+import { requireReviewOwner } from "../../../localDb/reviews/reviewSchedule";
+import type { AppDataContextValue } from "../../context/types";
+import { readBrowserGuestVerificationGeneration, requireBrowserGuestVerificationGeneration } from "../../session/guest/browserGuestSession";
+import { readPendingGuestConversion, requireBrowserGuestWritesReady, runWithBrowserGuestLock } from "../../session/guest/browserGuestStorage";
+import { runWithWorkspaceWriteLock, WorkspaceMaintenancePendingError } from "../engine/workspaceMaintenanceLock";
+import { hasPendingWorkspaceMaintenance } from "../engine/workspaceMaintenanceProtocol";
 import { makeDefaultCardMetadata } from "../../domain/cardMetadata";
 import { computeReviewSchedule, type ReviewRating } from "../../../../../backend/src/scheduling";
 import { loadCardById, putCardWithOutboxRecord, updateCardWithOutboxRecord } from "../../../localDb/cards/cards";
 import type { RecentTagBadgeBatch } from "../../../localDb/cards/tags/recentTagBadges";
-import { loadCloudSettings } from "../../../localDb/sync/cloudSettings";
+import { loadCloudSettings, SyncCacheOwnerChangedError } from "../../../localDb/sync/cloudSettings";
 import { loadDeckById, putDeck } from "../../../localDb/cards/decks";
 import { putOutboxRecord, type PersistedOutboxRecord } from "../../../localDb/sync/outbox";
 import { putLocalReview, type LocalReviewWrite } from "../../../localDb/reviews/reviews";
@@ -12,9 +21,11 @@ import type {
   Card,
   CardMetadata,
   CardUpsertOperation,
+  CloudSettings,
   CreateCardInput,
   CreateDeckInput,
   Deck,
+  ReviewFilter,
   UpdateCardInput,
   UpdateDeckInput,
   WorkspaceSchedulerSettings,
@@ -48,6 +59,70 @@ import {
 import type { IndexedDbOpenRecoveryState } from "../../../appError/AppErrorContext";
 
 export type LocalReviewRating = 0 | 1 | 2 | 3;
+
+export type ReviewModeTap = Readonly<{
+  card: Card;
+  tappedAtMillis: number;
+  delaySeconds: number;
+}> & (
+  | Readonly<{ mode: "review" }>
+  | Readonly<{ mode: "practice"; sessionId: string; rating: ReviewRating; shownEarly: boolean }>
+);
+
+export async function saveReviewModeTapLocally(
+  data: Pick<AppDataContextValue, "activeWorkspace" | "session" | "cloudSettings" | "sessionLoadState" | "isSessionVerified">,
+  filter: ReviewFilter,
+  tap: ReviewModeTap,
+  recovery: IndexedDbOpenRecoveryState,
+): Promise<void> {
+  const { activeWorkspace, session, cloudSettings } = data;
+  if (activeWorkspace === null || session === null || data.sessionLoadState !== "ready") {
+    throw new Error("Workspace is unavailable");
+  }
+  const guest = session.browserGuestCapabilities?.isGuest === true;
+  if (cloudSettings?.linkedUserId !== session.userId || (cloudSettings.cloudState === "guest") !== guest) {
+    throw new SyncCacheOwnerChangedError("Review requires the current local workspace owner.");
+  }
+  const { userId } = session;
+  const { workspaceId } = activeWorkspace;
+  const owner = { userId, workspaceId, installationId: requireCloudInstallationId(cloudSettings) };
+  const { card, tappedAtMillis, delaySeconds } = tap;
+  const instant = new Date(tappedAtMillis);
+  const operationId = createBrowserUuidV4();
+  const verification = guest && data.isSessionVerified ? readBrowserGuestVerificationGeneration(userId) : null;
+  let action: ReviewModeWrite;
+  if (tap.mode === "practice") {
+    const { timeZone, today } = buildProgressDateContext(instant);
+    action = {
+      mode: "practice",
+      answer: {
+        attemptId: operationId, sessionId: tap.sessionId, cardId: card.cardId, rating: tap.rating,
+        answeredAtClient: instant.toISOString(), timeZone, localDate: today, delaySeconds, shownEarly: tap.shownEarly,
+      },
+    };
+  } else {
+    action = {
+      mode: "review",
+      hold: {
+        cardId: card.cardId, clientUpdatedAt: instant.toISOString(), lastOperationId: operationId,
+        lastModifiedByReplicaId: await buildClientWorkspaceReplicaId(workspaceId, owner.installationId),
+        fsrsLastReviewedAt: card.fsrsLastReviewedAt, maintenanceRevision: card.metadata.maintenanceRevision ?? 0,
+        deferredUntil: new Date(tappedAtMillis + delaySeconds * 1000).toISOString(),
+      },
+    };
+  }
+  const write = async (): Promise<void> => {
+    if (guest) {
+      requireBrowserGuestVerificationGeneration(userId, verification);
+      requireBrowserGuestWritesReady(userId);
+    } else if (hasPendingWorkspaceMaintenance(owner)) {
+      throw new WorkspaceMaintenancePendingError("Finish workspace maintenance before studying.");
+    }
+    const target = { ...owner, guest, converting: !guest && readPendingGuestConversion()?.destinationUserId === userId };
+    return runRecoveryGuardedSyncLocalOperation(() => commitReviewModeAction(target, filter, action), recovery);
+  };
+  return guest ? runWithBrowserGuestLock("shared", write) : runWithWorkspaceWriteLock(owner, write);
+}
 
 export type LocalCardMutationResult = Readonly<{
   card: Card;
@@ -120,6 +195,8 @@ export type DeleteDeckLocallyInput = Readonly<{
 
 export type SubmitReviewLocallyInput = Readonly<{
   workspaceId: string;
+  owner?: CloudSettings;
+  requireCurrentWorkspace?: () => void;
   cardId: string;
   rating: LocalReviewRating;
   reviewedAtClient: string;
@@ -490,7 +567,7 @@ export async function submitReviewLocally(
       () => loadWorkspaceSettings(input.workspaceId),
       indexedDbOpenRecoveryState,
     ),
-    runRecoveryGuardedSyncLocalOperation(loadCloudSettings, indexedDbOpenRecoveryState),
+    input.owner ?? runRecoveryGuardedSyncLocalOperation(loadCloudSettings, indexedDbOpenRecoveryState),
   ]);
   if (schedulerSettings === null) {
     throw new Error("Workspace scheduler settings are not loaded");
@@ -498,8 +575,15 @@ export async function submitReviewLocally(
 
   const installationId = requireCloudInstallationId(cloudSettings);
   const review = await runRecoveryGuardedSyncLocalOperation(
-    () => putLocalReview(input.workspaceId, input.cardId, (existingCard) => {
+    () => putLocalReview(input.workspaceId, input.cardId, (existingCard, currentSettings) => {
       indexedDbOpenRecoveryState.throwIfFailed();
+      input.requireCurrentWorkspace?.();
+      requireReviewOwner(cloudSettings, currentSettings);
+      // Linked tabs can select different workspaces. Guest ownership and conversion stay workspace-bound.
+      if (input.owner !== undefined && currentSettings?.linkedWorkspaceId !== input.workspaceId
+        && (input.owner.cloudState === "guest" || readPendingGuestConversion()?.destinationUserId === input.owner.linkedUserId)) {
+        throw new SyncCacheOwnerChangedError("The local review workspace changed. Reload the page.");
+      }
       return buildLocalReview(input, existingCard, schedulerSettings, installationId);
     }),
     indexedDbOpenRecoveryState,

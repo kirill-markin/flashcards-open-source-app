@@ -17,6 +17,8 @@ import com.flashcardsopensourceapp.app.navigation.library.LibraryExportDestinati
 import com.flashcardsopensourceapp.app.navigation.library.LibraryImportDestination
 import com.flashcardsopensourceapp.app.navigation.library.LibraryTagsDestination
 import com.flashcardsopensourceapp.app.navigation.settings.SettingsAccountSignInEmailDestination
+import com.flashcardsopensourceapp.app.navigation.settings.SettingsLaterDestination
+import com.flashcardsopensourceapp.app.navigation.settings.SettingsPracticeDestination
 import com.flashcardsopensourceapp.core.observability.analytics.Analytics
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsCredential
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsCredentialProvider
@@ -329,7 +331,7 @@ private fun isSilentAnalyticsGuestMintFailure(error: Throwable): Boolean {
  * reading, where the person is now. That is *not* the
  * entry-point reading `signin_failed` needs: the surface that owned the tapped sign-in control rides
  * in on the route's `origin` argument instead, so nothing here may be used to attribute a sign-in
- * failure. The remaining app-preference and account leaves collapse into `settings` on purpose.
+ * failure.
  *
  * The order below is load-bearing: the specific `settings/…` branches must stay above the catch-all
  * one, and the two `library/decks/…` sub-screens above the exact `library/decks` list.
@@ -364,6 +366,8 @@ internal fun analyticsSurfaceForRoute(route: String?): AnalyticsSurface? {
             AnalyticsSurface.LIBRARY
         normalizedRoute.isWithinRoutePrefix(routePrefix = SettingsAccountSignInEmailDestination.routePrefix) ->
             AnalyticsSurface.SIGNIN
+        normalizedRoute == SettingsLaterDestination.route -> AnalyticsSurface.SETTINGS_LATER
+        normalizedRoute == SettingsPracticeDestination.route -> AnalyticsSurface.SETTINGS_PRACTICE
         normalizedRoute == SettingsDestination.route ||
             normalizedRoute.startsWith(prefix = "${SettingsDestination.route}/") -> AnalyticsSurface.SETTINGS
         normalizedRoute == ReviewDestination.route ||

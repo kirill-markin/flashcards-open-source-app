@@ -329,6 +329,11 @@ const itCatalog: TranslationCatalog = {
       vsUsual: "rispetto alla tua media",
       studyTime: "Tempo di studio · ≈ {{count}} min",
     },
+    practice: {
+      answers: "Risposte in modalità Esercizio",
+      distinctCards: "Carte distinte in modalità Esercizio",
+      byCard: "Risposte per carta",
+    },
     records: {
       title: "Record",
       bestDay: "Giorno migliore",
@@ -360,7 +365,7 @@ const itCatalog: TranslationCatalog = {
       title: "Classifica valutazioni",
       loading: "Caricamento della classifica valutazioni...",
       infoToggleLabel: "Informazioni sulla classifica valutazioni",
-      info: "I ripassi valutati Difficile, Bene o Facile contano per la tua posizione. I ripassi Di nuovo non vengono conteggiati.",
+      info: "In modalità Ripasso, le valutazioni Difficile, Bene e Facile contano per la tua posizione. La valutazione Di nuovo e la modalità Esercizio non contano.",
       periodsLabel: "Periodo della classifica valutazioni",
       periods: {
         last24Hours: "24h",
@@ -448,7 +453,7 @@ const itCatalog: TranslationCatalog = {
       title: "Classifica serie",
       loading: "Caricamento della classifica serie...",
       infoToggleLabel: "Informazioni sulla classifica serie",
-      info: "La tua posizione dipende dai giorni della serie attuale. Un giorno di serie è ogni giorno locale con almeno un ripasso valutato Di nuovo, Difficile, Bene o Facile. Quando lo snapshot pubblico non è ancora disponibile, viene mostrata la tua serie attuale locale.",
+      info: "Qualsiasi valutazione in modalità Ripasso o Esercizio conta una volta al giorno secondo l’ora locale. La classifica per serie attuale si aggiorna ogni giorno. Finché non è disponibile, vedi la serie su questo dispositivo.",
       updatedAt: "Aggiornato {{duration}} fa",
       guestBody: "Accedi per confrontare la tua serie attuale con quella degli altri studenti.",
       participationDisabledBody: "Le classifiche delle serie restano nascoste finché la partecipazione è disattivata. Riattivala per vedere gli altri studenti e la tua posizione.",
@@ -1066,6 +1071,15 @@ const itCatalog: TranslationCatalog = {
     title: "Guida al primo ripasso completata",
     description: "Disattiva per rivedere la guida quando ripassi una scheda.",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "Scegli per quanto tempo rimandare una carta in ogni modalità.",
+    laterToggleTitle: "Mostra il pulsante «Più tardi»",
+    practiceSubtitle: "Imposta dopo quanto tempo riappare la carta per ogni valutazione e per «Più tardi».",
+    hours: "{{label}} (ore)",
+    minutes: "{{label}} (minuti)",
+    invalidDuration: "Inserisci un valore positivo che corrisponda a un numero intero di secondi.",
+    durationTooLong: "L’intervallo è troppo lungo. Inserisci un valore più basso.",
+  },
   reviewAnimationsSettings: {
     title: "Animazioni dei ripassi",
     subtitle: "Gestisci le animazioni di reazione mostrate dopo la valutazione delle carte.",
@@ -1179,6 +1193,8 @@ const itCatalog: TranslationCatalog = {
       createCard: "Crea una carta manualmente",
       createWithAi: "Crea carte con l’IA",
       edit: "Modifica",
+      later: "Più tardi",
+      laterAriaLabel: "Mostra questa carta più tardi",
       retry: "Riprova",
       revealAnswer: "Mostra risposta",
       reviewAllCards: "Ripassa tutte le carte · {{count}} da ripassare",
@@ -1239,8 +1255,16 @@ const itCatalog: TranslationCatalog = {
       unavailable: "Media non disponibile",
       videoLabel: "Allegato video",
     },
+    mode: {
+      label: "Modalità di studio",
+      review: "Ripasso",
+      practice: "Esercizio",
+      reviewDescription: "La tua valutazione determina la data del prossimo ripasso di ogni carta.",
+      practiceDescription: "Ripeti le carte selezionate senza modificare il calendario dei ripassi. Le carte possono tornare prima del previsto.",
+    },
     moreActions: {
-      ariaLabel: "Altre azioni di ripasso",
+      ariaLabel: "Opzioni di studio",
+      close: "Chiudi le opzioni di studio",
     },
     queue: {
       close: "Chiudi la coda",

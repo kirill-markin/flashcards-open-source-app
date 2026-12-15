@@ -1,9 +1,20 @@
-import type { DatabaseExecutor } from "../../../database";
-import type { ProgressReviewHistoryWatermark } from "../contracts";
+import { applyWorkspaceDatabaseScopeInExecutor, type DatabaseExecutor } from "../../../database";
+import type {
+  ProgressPracticeHistoryWatermark,
+  ProgressPracticePayload,
+  ProgressReviewHistoryWatermark,
+  ProgressSeriesInput,
+} from "../contracts";
 
 type ReviewHistoryWatermarkRow = Readonly<{
   workspace_id: string;
   review_sequence_id: string | number;
+}>;
+
+type WorkspacePracticeRow = Readonly<{
+  answer_count: string | number;
+  distinct_card_count: string | number;
+  practice_sequence_id: string | number;
 }>;
 
 export function normalizeNonNegativeIntegerFromQuery(value: string | number, fieldName: string): number {
@@ -15,7 +26,7 @@ export function normalizeNonNegativeIntegerFromQuery(value: string | number, fie
   return normalizedValue;
 }
 
-function parseReviewSequenceId(value: string | number): number {
+function parseSequenceId(value: string | number): number {
   if (typeof value === "number") {
     return value;
   }
@@ -28,11 +39,15 @@ function parseReviewSequenceId(value: string | number): number {
   return Number.parseInt(trimmedValue, 10);
 }
 
-function normalizeReviewSequenceId(value: string | number, workspaceId: string): number {
-  const normalizedValue = parseReviewSequenceId(value);
+function normalizeSequenceId(
+  value: string | number,
+  workspaceId: string,
+  field: "review_sequence" | "practice_sequence",
+): number {
+  const normalizedValue = parseSequenceId(value);
   if (!Number.isSafeInteger(normalizedValue) || normalizedValue < 0) {
     throw new Error(
-      `Invalid review_sequence returned for progress watermark: workspaceId=${workspaceId}, value=${String(value)}`,
+      `Invalid ${field} returned for progress watermark: workspaceId=${workspaceId}, value=${String(value)}`,
     );
   }
 
@@ -47,7 +62,7 @@ function mapReviewHistoryWatermarkRow(row: ReviewHistoryWatermarkRow): ProgressR
 
   return {
     workspaceId,
-    reviewSequenceId: normalizeReviewSequenceId(row.review_sequence_id, workspaceId),
+    reviewSequenceId: normalizeSequenceId(row.review_sequence_id, workspaceId, "review_sequence"),
   };
 }
 
@@ -112,4 +127,42 @@ export async function loadReviewHistoryWatermarksInExecutor(
 
   assertWatermarkRowsCoverWorkspaceIds(workspaceIds, result.rows);
   return result.rows.map(mapReviewHistoryWatermarkRow);
+}
+
+export async function loadPracticeProgressInExecutor(
+  executor: DatabaseExecutor,
+  userId: string,
+  workspaces: ReadonlyArray<ProgressReviewHistoryWatermark>,
+  period: Pick<ProgressSeriesInput, "from" | "to"> | null,
+): Promise<ProgressPracticePayload> {
+  const practiceHistoryWatermarks: Array<ProgressPracticeHistoryWatermark> = [];
+  let answerCount = 0;
+  let distinctCardCount = 0;
+  for (const { workspaceId } of workspaces) {
+    await applyWorkspaceDatabaseScopeInExecutor(executor, { userId, workspaceId });
+    // The cursor covers the entire private stream, even for an empty date range.
+    const result = await executor.query<WorkspacePracticeRow>(
+      `SELECT COUNT(*) FILTER (WHERE in_period) AS answer_count,
+              COUNT(DISTINCT card_id) FILTER (WHERE in_period) AS distinct_card_count,
+              COALESCE(MAX(practice_sequence), 0) AS practice_sequence_id
+       FROM (
+         SELECT card_id, practice_sequence, local_date <@ daterange($3, $4, '[]') AS in_period
+         FROM content.practice_answers
+         WHERE user_id = $1 AND workspace_id = $2
+       ) AS answers`,
+      [userId, workspaceId, period?.from ?? null, period?.to ?? null],
+    );
+    const row = result.rows[0];
+    if (row === undefined) {
+      throw new Error(`Practice progress returned no row for workspaceId=${workspaceId}`);
+    }
+
+    answerCount += normalizeNonNegativeIntegerFromQuery(row.answer_count, "answer_count");
+    distinctCardCount += normalizeNonNegativeIntegerFromQuery(row.distinct_card_count, "distinct_card_count");
+    practiceHistoryWatermarks.push({
+      workspaceId,
+      practiceSequenceId: normalizeSequenceId(row.practice_sequence_id, workspaceId, "practice_sequence"),
+    });
+  }
+  return { practice: { answerCount, distinctCardCount }, practiceHistoryWatermarks };
 }

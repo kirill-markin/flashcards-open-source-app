@@ -107,6 +107,46 @@ private func decodeProgressReviewHistoryWatermarksIfAvailable<Key: CodingKey>(
     return try container.decode([ProgressReviewHistoryWatermark].self, forKey: key)
 }
 
+struct ProgressPracticeTotals: Codable, Hashable, Sendable {
+    let answerCount: Int
+    let distinctCardCount: Int
+}
+
+struct ProgressPracticeHistoryWatermark: Codable, Hashable, Sendable {
+    let workspaceId: String
+    let practiceSequenceId: Int64
+}
+
+struct ProgressPracticePayload: Codable, Hashable, Sendable {
+    let practice: ProgressPracticeTotals
+    let practiceHistoryWatermarks: [ProgressPracticeHistoryWatermark]
+
+    static func decodeIfPresent(from decoder: Decoder) throws -> Self? {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        guard container.contains(.practice) || container.contains(.practiceHistoryWatermarks) else { return nil }
+        let payload = try Self(from: decoder)
+        let totals = payload.practice
+        guard totals.distinctCardCount >= 0, totals.answerCount >= totals.distinctCardCount,
+              (totals.answerCount == 0) == (totals.distinctCardCount == 0),
+              Int64(totals.answerCount) <= 9_007_199_254_740_991 else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .practice, in: container, debugDescription: "Invalid Practice answer or distinct card count"
+            )
+        }
+        var workspaces = Set<String>()
+        for watermark in payload.practiceHistoryWatermarks {
+            guard !watermark.workspaceId.isEmpty, workspaces.insert(watermark.workspaceId).inserted,
+                  (0...9_007_199_254_740_991).contains(watermark.practiceSequenceId) else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .practiceHistoryWatermarks, in: container,
+                    debugDescription: "Invalid or duplicate Practice watermark for \(watermark.workspaceId)"
+                )
+            }
+        }
+        return payload
+    }
+}
+
 struct ProgressBestDay: Codable, Hashable, Sendable {
     let date: String
     let reviewCount: Int
@@ -141,10 +181,10 @@ struct ProgressInsights: Codable, Hashable, Sendable {
 struct UserProgressSummary: Codable, Hashable, Sendable {
     let timeZone: String?
     let summary: ProgressSummary
-    /// Nil from a backend released before insights existed and in the legacy flat payload.
     let insights: ProgressInsights?
     let generatedAt: String?
     let reviewHistoryWatermarks: [ProgressReviewHistoryWatermark]
+    private(set) var practicePayload: ProgressPracticePayload?
 
     enum CodingKeys: String, CodingKey {
         case timeZone
@@ -187,6 +227,7 @@ struct UserProgressSummary: Codable, Hashable, Sendable {
                     key: .reviewHistoryWatermarks
                 )
             )
+            self.practicePayload = try ProgressPracticePayload.decodeIfPresent(from: decoder)
             return
         }
 
@@ -207,6 +248,7 @@ struct UserProgressSummary: Codable, Hashable, Sendable {
                 key: .reviewHistoryWatermarks
             )
         )
+        self.practicePayload = try ProgressPracticePayload.decodeIfPresent(from: decoder)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -216,6 +258,7 @@ struct UserProgressSummary: Codable, Hashable, Sendable {
         try container.encodeIfPresent(self.insights, forKey: .insights)
         try container.encodeIfPresent(self.generatedAt, forKey: .generatedAt)
         try container.encode(self.reviewHistoryWatermarks, forKey: .reviewHistoryWatermarks)
+        try self.practicePayload?.encode(to: encoder)
     }
 }
 
@@ -228,6 +271,7 @@ struct UserProgressSeries: Codable, Hashable, Sendable {
     let summary: ProgressSummary?
     let generatedAt: String?
     let reviewHistoryWatermarks: [ProgressReviewHistoryWatermark]
+    private(set) var practicePayload: ProgressPracticePayload?
 
     enum CodingKeys: String, CodingKey {
         case timeZone
@@ -275,6 +319,20 @@ struct UserProgressSeries: Codable, Hashable, Sendable {
                 key: .reviewHistoryWatermarks
             )
         )
+        self.practicePayload = try ProgressPracticePayload.decodeIfPresent(from: decoder)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(self.timeZone, forKey: .timeZone)
+        try container.encode(self.from, forKey: .from)
+        try container.encode(self.to, forKey: .to)
+        try container.encode(self.dailyReviews, forKey: .dailyReviews)
+        try container.encode(self.streakDays, forKey: .streakDays)
+        try container.encodeIfPresent(self.summary, forKey: .summary)
+        try container.encodeIfPresent(self.generatedAt, forKey: .generatedAt)
+        try container.encode(self.reviewHistoryWatermarks, forKey: .reviewHistoryWatermarks)
+        try self.practicePayload?.encode(to: encoder)
     }
 }
 
@@ -427,25 +485,31 @@ func makeProgressSummary(
     timeZone: String,
     generatedAt: Date
 ) throws -> ProgressSummary {
-    let sortedReviewDates = reviewDates.sorted()
     let today = try progressTimeZoneLocalDateString(
         date: generatedAt,
         timeZoneIdentifier: timeZone
     )
-    let lastReviewedOn = sortedReviewDates.last
+    return try makeProgressActivity(reviewDates: reviewDates, today: today).summary
+}
+
+func makeProgressActivity(
+    reviewDates: Set<String>, today: String
+) throws -> (summary: ProgressSummary, streakDays: [ProgressStreakDay]) {
+    let sortedReviewDates = reviewDates.sorted()
     let streakFreezeEvaluation = try evaluateProgressStreakFreeze(
         sortedActiveReviewLocalDates: sortedReviewDates,
         today: today,
         policy: progressStreakFreezePolicy
     )
-    return ProgressSummary(
+    let summary = ProgressSummary(
         currentStreakDays: streakFreezeEvaluation.currentStreakDays,
         longestStreakDays: streakFreezeEvaluation.longestStreakDays,
         hasReviewedToday: reviewDates.contains(today),
-        lastReviewedOn: lastReviewedOn,
+        lastReviewedOn: sortedReviewDates.last,
         activeReviewDays: sortedReviewDates.count,
         streakFreeze: streakFreezeEvaluation.streakFreeze
     )
+    return (summary, streakFreezeEvaluation.streakDays)
 }
 
 func makeProgressSeries(

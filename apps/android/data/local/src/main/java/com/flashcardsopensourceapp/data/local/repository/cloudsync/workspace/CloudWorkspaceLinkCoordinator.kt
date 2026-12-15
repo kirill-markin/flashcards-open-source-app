@@ -14,15 +14,16 @@ import com.flashcardsopensourceapp.data.local.database.core.AppDatabase
 import com.flashcardsopensourceapp.data.local.database.entities.WorkspaceEntity
 import com.flashcardsopensourceapp.data.local.model.cards.CardDraft
 import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudSignInReauthenticationRequiredException
+import com.flashcardsopensourceapp.data.local.model.cloud.BoundCloudAccountDeletedException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudAccountState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryReason
+import com.flashcardsopensourceapp.data.local.model.cloud.isSameCloudService
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryRequiredException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudCredentialRecoveryState
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeDestinationUnavailableException
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeCompletion
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudGuestUpgradeMode
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudServiceConfiguration
-import com.flashcardsopensourceapp.data.local.model.cloud.CloudSettings
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceLinkContext
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspaceLinkSelection
 import com.flashcardsopensourceapp.data.local.model.cloud.CloudWorkspacePostAuthRoute
@@ -42,6 +43,7 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.loadAct
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.requireReferencedGuestUploadsOnServer
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.requirePendingBoundCloudLinkSource
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.requireGuestUpgradePreparationSource
+import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.releaseGuestPreparation
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.resumePendingGuestUpgradeRecoveryIfNeeded
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.AuthenticatedCloudSession
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.CloudOperationCoordinator
@@ -57,6 +59,7 @@ import com.flashcardsopensourceapp.data.local.repository.cloudsync.guest.selecte
 import com.flashcardsopensourceapp.data.local.repository.cloudsync.runtime.isRemoteAccountDeletedError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 internal class CloudWorkspaceLinkCoordinator(
@@ -192,8 +195,21 @@ internal class CloudWorkspaceLinkCoordinator(
         return try {
             sessionProvider.authenticatedSession(context, socialAttemptId, preparation)
         } catch (error: CloudRemoteException) {
-            if (preparation?.account?.mode == CloudGuestUpgradeMode.BOUND && isRemoteAccountDeletedError(error)) {
-                disconnectDeletedBoundAccount(resetCoordinator, error)
+            if (preparation != null && isRemoteAccountDeletedError(error)) {
+                if (preparation.account?.mode == CloudGuestUpgradeMode.BOUND) {
+                    disconnectDeletedBoundAccount(
+                        resetCoordinator, error, preparation.configuration.apiBaseUrl, preparation.guestSession.userId, preparation.installationId
+                    )
+                }
+                val current = withContext(NonCancellable + Dispatchers.IO) {
+                    requireNotNull(preferencesStore.loadGuestUpgradePreparation())
+                }
+                releaseGuestPreparation(current, preparation.account?.mode, database, preferencesStore, guestSessionStore)
+                throw BoundCloudAccountDeletedException(error)
+            }
+            if (context.guestUpgradeMode == CloudGuestUpgradeMode.MERGE_REQUIRED && isRemoteAccountDeletedError(error)) {
+                // A failed selection can have released its preparation before this retry.
+                throw BoundCloudAccountDeletedException(error)
             }
             throw error
         }
@@ -310,16 +326,7 @@ internal class CloudWorkspaceLinkCoordinator(
             val authenticatedSession: AuthenticatedCloudSession = sessionProvider.authenticatedSession(
                 linkContext = linkContext
             )
-            require(authenticatedSession.accountSnapshot.workspaces.any { workspace ->
-                workspace.workspaceId == workspaceId
-            }) {
-                "Selected workspace is unavailable for this account."
-            }
-            val selectedWorkspace: CloudWorkspaceSummary = remoteService.selectWorkspace(
-                apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
-                bearerToken = authenticatedSession.credentials.idToken,
-                workspaceId = workspaceId
-            )
+            val selectedWorkspace = selectWorkspace(authenticatedSession, CloudWorkspaceLinkSelection.Existing(workspaceId))
             transitionCoordinator.applyLinkedWorkspaceReplacingLocalShell(
                 accountSnapshot = authenticatedSession.accountSnapshot,
                 selectedWorkspace = selectedWorkspace
@@ -396,30 +403,58 @@ internal class CloudWorkspaceLinkCoordinator(
             require(linkContext.guestUpgradeMode == CloudGuestUpgradeMode.MERGE_REQUIRED) {
                 "Guest merge requires an existing registered account and explicit merge confirmation."
             }
-            val authenticatedSession = sessionProvider.authenticatedSession(linkContext, socialAttemptId, preparation)
-            val configuration: CloudServiceConfiguration = preferencesStore.currentServerConfiguration()
-            val guestSession: StoredGuestAiSession = requireNotNull(
-                preparation?.guestSession ?: loadActiveGuestSessionOrNull(
-                    preferencesStore = preferencesStore,
-                    guestSessionStore = guestSessionStore,
-                    configuration = configuration
+            return@runExclusive try {
+                completeNewGuestMerge(
+                    linkContext, selection, socialAttemptId, preparation, onGuestCompletionStarted, onGuestCompletionFinished
                 )
-            ) {
-                "Guest AI session is unavailable."
-            }
-            val guestUpgradeMode = CloudGuestUpgradeMode.MERGE_REQUIRED
-            if (selection is CloudWorkspaceLinkSelection.Existing) {
-                if (authenticatedSession.accountSnapshot.workspaces.none { it.workspaceId == selection.workspaceId }) {
-                    throw CloudGuestUpgradeDestinationUnavailableException(selection.workspaceId, null)
+            } catch (error: Exception) {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    // Once staged, completion can only be released by a definite server refusal.
+                    val current = preferencesStore.loadGuestUpgradePreparation()
+                    if (current?.account?.mode == CloudGuestUpgradeMode.MERGE_REQUIRED && !current.requiresReauthentication) {
+                        releaseGuestPreparation(current, CloudGuestUpgradeMode.MERGE_REQUIRED, database, preferencesStore, guestSessionStore)
+                    }
                 }
-                require(!selection.discardDemoOnly || selection.workspaceId == linkContext.demoOnlyDestinationWorkspaceId) {
-                    "Discarding the guest demo requires the server-prepared demo-only destination."
-                }
+                throw error
             }
-            var guestDemoCardCapture: GuestUpgradeDemoCardCapture? = null
-            val linkedWorkspace: CloudWorkspaceSummary = preferencesStore.runWithLocalOutboxWritesBlocked(
-                reason = "Guest upgrade is finishing. Wait for account linking to complete before changing cards."
-            ) {
+        }
+    }
+
+    private suspend fun completeNewGuestMerge(
+        linkContext: CloudWorkspaceLinkContext,
+        selection: CloudWorkspaceLinkSelection,
+        socialAttemptId: String?,
+        preparation: PendingGuestUpgradePreparation?,
+        onGuestCompletionStarted: () -> Unit,
+        onGuestCompletionFinished: () -> Unit
+    ): CloudWorkspaceSummary {
+        val authenticatedSession = workspaceLinkSession(linkContext, socialAttemptId, preparation)
+        val configuration: CloudServiceConfiguration = preferencesStore.currentServerConfiguration()
+        val guestSession: StoredGuestAiSession = requireNotNull(
+            preparation?.guestSession ?: loadActiveGuestSessionOrNull(
+                preferencesStore = preferencesStore,
+                guestSessionStore = guestSessionStore,
+                configuration = configuration
+            )
+        ) {
+            "Guest AI session is unavailable."
+        }
+        val guestUpgradeMode = CloudGuestUpgradeMode.MERGE_REQUIRED
+        if (selection is CloudWorkspaceLinkSelection.Existing) {
+            if (authenticatedSession.accountSnapshot.workspaces.none { it.workspaceId == selection.workspaceId }) {
+                throw CloudGuestUpgradeDestinationUnavailableException(selection.workspaceId, null).withRecoveryCredentials(
+                    authenticatedSession.accountSnapshot.userId, authenticatedSession.credentials
+                )
+            }
+            require(!selection.discardDemoOnly || selection.workspaceId == linkContext.demoOnlyDestinationWorkspaceId) {
+                "Discarding the guest demo requires the server-prepared demo-only destination."
+            }
+        }
+        var guestDemoCardCapture: GuestUpgradeDemoCardCapture? = null
+        val linkedWorkspace: CloudWorkspaceSummary = preferencesStore.runWithLocalOutboxWritesBlocked(
+            reason = "Guest upgrade is finishing. Wait for account linking to complete before changing cards."
+        ) {
+            resetCoordinator.withAccountDeletionHandling(configuration.apiBaseUrl, guestSession.userId) {
                 drainGuestWorkspaceBeforeUpgrade(
                     preferencesStore = preferencesStore,
                     remoteService = remoteService,
@@ -434,38 +469,38 @@ internal class CloudWorkspaceLinkCoordinator(
                         guestWorkspaceId = guestSession.workspaceId
                     )
                 }
-                val settings = preferencesStore.currentCloudSettings()
-                val pendingGuestUpgradeState = PendingGuestUpgradeState(
-                    configuration = configuration,
-                    credentials = authenticatedSession.credentials,
-                    accountSnapshot = authenticatedSession.accountSnapshot,
-                    guestSession = guestSession,
-                    guestUpgradeMode = guestUpgradeMode,
-                    selection = selection,
-                    completion = null,
-                    boundCloudLink = null,
-                    mergeLink = PendingGuestMergeLink(
-                        installationId = settings.installationId,
-                        sourceWorkspaceId = requireNotNull(settings.activeWorkspaceId ?: settings.linkedWorkspaceId),
-                        socialAttemptId = socialAttemptId,
-                        requiresReauthentication = false
-                    )
-                )
-                withContext(Dispatchers.IO) {
-                    preferencesStore.stagePendingGuestUpgrade(pendingGuestUpgradeState, socialAttemptId)
-                }
-                requireNotNull(resumePendingGuestUpgradeIfNeeded(onGuestCompletionStarted, onGuestCompletionFinished)) {
-                    "Pending guest upgrade recovery did not find the saved upgrade state."
-                }
             }
-            guestDemoCardCapture?.let { capture ->
-                queueGuestDemoCleanupReportingFailure(
-                    linkedWorkspaceId = linkedWorkspace.workspaceId,
-                    capture = capture
+            val settings = preferencesStore.currentCloudSettings()
+            val pendingGuestUpgradeState = PendingGuestUpgradeState(
+                configuration = configuration,
+                credentials = authenticatedSession.credentials,
+                accountSnapshot = authenticatedSession.accountSnapshot,
+                guestSession = guestSession,
+                guestUpgradeMode = guestUpgradeMode,
+                selection = selection,
+                completion = null,
+                boundCloudLink = null,
+                mergeLink = PendingGuestMergeLink(
+                    installationId = settings.installationId,
+                    sourceWorkspaceId = requireNotNull(settings.activeWorkspaceId ?: settings.linkedWorkspaceId),
+                    socialAttemptId = socialAttemptId,
+                    requiresReauthentication = false
                 )
+            )
+            withContext(Dispatchers.IO) {
+                preferencesStore.stagePendingGuestUpgrade(pendingGuestUpgradeState, socialAttemptId)
             }
-            linkedWorkspace
+            requireNotNull(resumePendingGuestUpgradeIfNeeded(onGuestCompletionStarted, onGuestCompletionFinished, authenticatedSession)) {
+                "Pending guest upgrade recovery did not find the saved upgrade state."
+            }
         }
+        guestDemoCardCapture?.let { capture ->
+            queueGuestDemoCleanupReportingFailure(
+                linkedWorkspaceId = linkedWorkspace.workspaceId,
+                capture = capture
+            )
+        }
+        return linkedWorkspace
     }
 
     suspend fun retainConnectedAccount(session: AuthenticatedCloudSession, selectedWorkspaceId: String) {
@@ -490,40 +525,25 @@ internal class CloudWorkspaceLinkCoordinator(
                 if (sourceWorkspaceId != null &&
                     (selection !is CloudWorkspaceLinkSelection.Existing || selection.workspaceId != sourceWorkspaceId)
                 ) {
-                    drainSourceCardReplay(
-                        cloudSettings = settings,
-                        workspaceId = sourceWorkspaceId,
-                        syncSession = CloudSyncSession(
-                            apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
-                            authorizationHeader = "Bearer ${authenticatedSession.credentials.idToken}",
-                            userId = authenticatedSession.accountSnapshot.userId
-                        ),
-                        appVersion = appVersion,
-                        remoteService = remoteService,
-                        preferencesStore = preferencesStore,
-                        syncLocalStore = syncLocalStore
-                    )
-                }
-                when (selection) {
-                    is CloudWorkspaceLinkSelection.Existing -> {
-                        require(authenticatedSession.accountSnapshot.workspaces.any { workspace ->
-                            workspace.workspaceId == selection.workspaceId
-                        }) {
-                            "Selected workspace is unavailable. Refresh the workspace list and try again."
-                        }
-                        remoteService.selectWorkspace(
-                            apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
-                            bearerToken = authenticatedSession.credentials.idToken,
-                            workspaceId = selection.workspaceId
+                    resetCoordinator.withAccountDeletionHandling(
+                        authenticatedSession.configuration.apiBaseUrl, authenticatedSession.accountSnapshot.userId
+                    ) {
+                        drainSourceCardReplay(
+                            cloudSettings = settings,
+                            workspaceId = sourceWorkspaceId,
+                            syncSession = CloudSyncSession(
+                                apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
+                                authorizationHeader = "Bearer ${authenticatedSession.credentials.idToken}",
+                                accountSnapshot = authenticatedSession.accountSnapshot
+                            ),
+                            appVersion = appVersion,
+                            remoteService = remoteService,
+                            preferencesStore = preferencesStore,
+                            syncLocalStore = syncLocalStore
                         )
                     }
-
-                    is CloudWorkspaceLinkSelection.CreateNew -> remoteService.createWorkspace(
-                        apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
-                        bearerToken = authenticatedSession.credentials.idToken,
-                        name = linkedCreateWorkspaceName(selection = selection)
-                    )
                 }
+                selectWorkspace(authenticatedSession, selection)
             }
             transitionCoordinator.applyLinkedWorkspaceAndSync(
                 authenticatedSession = authenticatedSession,
@@ -553,7 +573,8 @@ internal class CloudWorkspaceLinkCoordinator(
 
     private suspend fun resumePendingGuestUpgradeIfNeeded(
         onGuestCompletionStarted: () -> Unit,
-        onGuestCompletionFinished: () -> Unit
+        onGuestCompletionFinished: () -> Unit,
+        selectedSession: AuthenticatedCloudSession? = null
     ): CloudWorkspaceSummary? {
         return resumePendingGuestUpgradeRecoveryIfNeeded(
             database = database,
@@ -564,7 +585,8 @@ internal class CloudWorkspaceLinkCoordinator(
             resetCoordinator = resetCoordinator,
             appVersion = appVersion,
             onGuestCompletionStarted = onGuestCompletionStarted,
-            onGuestCompletionFinished = onGuestCompletionFinished
+            onGuestCompletionFinished = onGuestCompletionFinished,
+            selectedSession = selectedSession
         )
     }
 
@@ -614,18 +636,31 @@ internal class CloudWorkspaceLinkCoordinator(
             selection = selection
         )
 
-        return when (validatedSelection) {
-            is CloudWorkspaceLinkSelection.Existing -> remoteService.selectWorkspace(
-                apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
-                bearerToken = authenticatedSession.credentials.idToken,
-                workspaceId = validatedSelection.workspaceId
-            )
+        return selectWorkspace(authenticatedSession, validatedSelection)
+    }
 
-            is CloudWorkspaceLinkSelection.CreateNew -> remoteService.createWorkspace(
-                apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
-                bearerToken = authenticatedSession.credentials.idToken,
-                name = linkedCreateWorkspaceName(selection = validatedSelection)
-            )
+    private suspend fun selectWorkspace(
+        session: AuthenticatedCloudSession,
+        selection: CloudWorkspaceLinkSelection
+    ): CloudWorkspaceSummary {
+        val settings = preferencesStore.requirePersistedCloudSettings()
+        check(session.configuration == preferencesStore.currentServerConfiguration() &&
+            (settings.cloudState != CloudAccountState.LINKED || settings.linkedUserId == session.accountSnapshot.userId)
+        ) { "The server or signed-in account changed during workspace selection." }
+        val host = session.configuration.apiBaseUrl
+        return resetCoordinator.withAccountDeletionHandling(host, session.accountSnapshot.userId) {
+            when (selection) {
+                is CloudWorkspaceLinkSelection.Existing -> {
+                    require(session.accountSnapshot.workspaces.any { it.workspaceId == selection.workspaceId }) {
+                        "Selected workspace is unavailable. Refresh the workspace list and try again."
+                    }
+                    remoteService.selectWorkspace(host, session.credentials.idToken, selection.workspaceId).also {
+                        check(it.workspaceId == selection.workspaceId) { "The server selected a different workspace." }
+                    }
+                }
+                is CloudWorkspaceLinkSelection.CreateNew ->
+                    remoteService.createWorkspace(host, session.credentials.idToken, linkedCreateWorkspaceName(selection))
+            }
         }
     }
 
@@ -638,11 +673,7 @@ internal class CloudWorkspaceLinkCoordinator(
         }) {
             "The retained sign-in completion workspace is unavailable for this account. Start sign-in again."
         }
-        return remoteService.selectWorkspace(
-            apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
-            bearerToken = authenticatedSession.credentials.idToken,
-            workspaceId = workspace.workspaceId
-        )
+        return selectWorkspace(authenticatedSession, CloudWorkspaceLinkSelection.Existing(workspace.workspaceId))
     }
 
     private suspend fun completeGuestLocalRecoveryCloudLink(
@@ -659,10 +690,12 @@ internal class CloudWorkspaceLinkCoordinator(
             recoveryState = recoveryState,
             selection = selection
         )
+        resetCoordinator.resumeMissingGuestDisconnection(recoveryState)
         val authenticatedSession: AuthenticatedCloudSession = sessionProvider.authenticatedSession(
             linkContext = linkContext
         )
         loadResumableGuestLocalRecoveryWorkspaceOrNull(
+            recovery = recoveryState,
             authenticatedSession = authenticatedSession
         )?.let { resumableWorkspace ->
             require(retainedWorkspace == null || retainedWorkspace.workspaceId == resumableWorkspace.workspaceId) {
@@ -689,6 +722,10 @@ internal class CloudWorkspaceLinkCoordinator(
             return resumableWorkspace
         }
 
+        check(authenticatedSession.configuration == preferencesStore.currentServerConfiguration()) {
+            "The server changed during guest recovery. Start sign-in again."
+        }
+        syncLocalStore.verifyMissingGuestReviewSource(recoveryState)
         val selectedWorkspace: CloudWorkspaceSummary = retainedWorkspace?.let { workspace ->
             selectRetainedCompletionWorkspace(
                 authenticatedSession = authenticatedSession,
@@ -703,7 +740,8 @@ internal class CloudWorkspaceLinkCoordinator(
         withContext(Dispatchers.IO) {
             preferencesStore.saveCredentials(authenticatedSession.credentials)
         }
-        transitionCoordinator.applyLinkedWorkspacePreservingLocalData(
+        transitionCoordinator.applyRecoveredGuestWorkspace(
+            recovery = recoveryState,
             accountSnapshot = authenticatedSession.accountSnapshot,
             selectedWorkspace = selectedWorkspace
         )
@@ -764,7 +802,7 @@ internal class CloudWorkspaceLinkCoordinator(
         val session = CloudSyncSession(
             apiBaseUrl = authenticatedSession.configuration.apiBaseUrl,
             authorizationHeader = "Bearer ${authenticatedSession.credentials.idToken}",
-            userId = authenticatedSession.accountSnapshot.userId
+            accountSnapshot = authenticatedSession.accountSnapshot
         )
         preferencesStore.clearCloudCredentialRecoveryState()
         preferencesStore.firstCardAdditionAccount(session.apiBaseUrl, session.userId)?.let {
@@ -774,12 +812,18 @@ internal class CloudWorkspaceLinkCoordinator(
     }
 
     private suspend fun loadResumableGuestLocalRecoveryWorkspaceOrNull(
+        recovery: CloudCredentialRecoveryState,
         authenticatedSession: AuthenticatedCloudSession
     ): CloudWorkspaceSummary? {
-        val cloudSettings: CloudSettings = preferencesStore.currentCloudSettings()
+        val cloudSettings = preferencesStore.requirePersistedCloudSettings()
         if (cloudSettings.cloudState != CloudAccountState.LINKED) {
             return null
         }
+        val configuration = authenticatedSession.configuration
+        check(recovery == preferencesStore.loadCloudCredentialRecoveryState() &&
+            recovery.installationId == cloudSettings.installationId && configuration == preferencesStore.currentServerConfiguration() &&
+            isSameCloudService(recovery.configurationMode, recovery.apiBaseUrl, configuration.mode, configuration.apiBaseUrl)
+        ) { "Guest recovery no longer belongs to this installation or server." }
         require(cloudSettings.linkedUserId == authenticatedSession.accountSnapshot.userId) {
             "Guest local recovery retry is signed in as '${authenticatedSession.accountSnapshot.userId}', " +
                 "but the preserved linked workspace belongs to '${cloudSettings.linkedUserId}'. Start sign-in again."
@@ -787,7 +831,9 @@ internal class CloudWorkspaceLinkCoordinator(
         val workspaceId: String = requireNotNull(cloudSettings.activeWorkspaceId ?: cloudSettings.linkedWorkspaceId) {
             "Guest local recovery retry requires a preserved linked workspace."
         }
-        require(cloudSettings.linkedWorkspaceId == workspaceId) {
+        require(cloudSettings.linkedWorkspaceId == workspaceId &&
+            authenticatedSession.accountSnapshot.workspaces.any { it.workspaceId == workspaceId }
+        ) {
             "Guest local recovery retry requires active workspace '$workspaceId' to match linked workspace " +
                 "'${cloudSettings.linkedWorkspaceId}'."
         }

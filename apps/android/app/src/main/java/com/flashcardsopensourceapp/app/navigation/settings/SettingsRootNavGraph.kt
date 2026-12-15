@@ -52,6 +52,8 @@ import com.flashcardsopensourceapp.feature.friendinvite.createFriendInvitationVi
 import com.flashcardsopensourceapp.feature.review.reaction.TestAnimationsRoute
 import com.flashcardsopensourceapp.feature.settings.SettingsFriendInviteAvailability
 import com.flashcardsopensourceapp.feature.settings.SettingsRoute
+import com.flashcardsopensourceapp.feature.settings.SettingsSchedulingSection
+import com.flashcardsopensourceapp.feature.settings.SettingsViewModel
 import com.flashcardsopensourceapp.feature.settings.TestReviewPromptPreview
 import com.flashcardsopensourceapp.feature.settings.TestSettingsRoute
 import com.flashcardsopensourceapp.feature.settings.ai.AiChatSuggestionsRoute
@@ -103,19 +105,7 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
             navController = navController,
             currentBackStackEntry = backStackEntry
         ) ?: return@composable
-        val settingsViewModel = viewModel<com.flashcardsopensourceapp.feature.settings.SettingsViewModel>(
-            viewModelStoreOwner = settingsRootBackStackEntry,
-            factory = createSettingsViewModelFactory(
-                workspaceRepository = appGraph.workspaceRepository,
-                cloudAccountRepository = appGraph.cloudAccountRepository,
-                aiChatRepository = appGraph.aiChatRepository,
-                autoSyncEventRepository = appGraph.autoSyncEventRepository,
-                messageController = appGraph.appMessageBus,
-                testModeStore = appGraph.testModeStore,
-                visibleAppScreenRepository = appGraph.visibleAppScreenController,
-                applicationContext = context.applicationContext
-            )
-        )
+        val settingsViewModel = settingsRootViewModel(appGraph, settingsRootBackStackEntry)
         val friendInvitationViewModel = viewModel<FriendInvitationViewModel>(
             viewModelStoreOwner = settingsRootBackStackEntry,
             factory = createFriendInvitationViewModelFactory(
@@ -243,8 +233,13 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
             onOpenOpenSource = {
                 navController.navigate(route = SettingsAccountOpenSourceDestination.route)
             },
-            onOpenScheduling = {
-                navController.navigate(route = SettingsWorkspaceSchedulerDestination.route)
+            onOpenScheduling = { section ->
+                val route = when (section) {
+                    SettingsSchedulingSection.LATER -> SettingsLaterDestination.route
+                    SettingsSchedulingSection.PRACTICE -> SettingsPracticeDestination.route
+                    SettingsSchedulingSection.WORKSPACE -> SettingsWorkspaceSchedulerDestination.route
+                }
+                navController.navigate(route = route)
             },
             onOpenAgentConnections = {
                 navController.navigate(route = SettingsAccountAgentConnectionsDestination.route)
@@ -333,24 +328,11 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
     }
 
     composable(route = SettingsReviewAnimationsDestination.route) { backStackEntry ->
-        val context = LocalContext.current
         val settingsRootBackStackEntry = settingsRootBackStackEntry(
             navController = navController,
             currentBackStackEntry = backStackEntry
         ) ?: return@composable
-        val settingsViewModel = viewModel<com.flashcardsopensourceapp.feature.settings.SettingsViewModel>(
-            viewModelStoreOwner = settingsRootBackStackEntry,
-            factory = createSettingsViewModelFactory(
-                workspaceRepository = appGraph.workspaceRepository,
-                cloudAccountRepository = appGraph.cloudAccountRepository,
-                aiChatRepository = appGraph.aiChatRepository,
-                autoSyncEventRepository = appGraph.autoSyncEventRepository,
-                messageController = appGraph.appMessageBus,
-                testModeStore = appGraph.testModeStore,
-                visibleAppScreenRepository = appGraph.visibleAppScreenController,
-                applicationContext = context.applicationContext
-            )
-        )
+        val settingsViewModel = settingsRootViewModel(appGraph, settingsRootBackStackEntry)
         val uiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
 
         LaunchedEffect(settingsViewModel) {
@@ -381,24 +363,11 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
     }
 
     composable(route = SettingsAiChatSuggestionsDestination.route) { backStackEntry ->
-        val context = LocalContext.current
         val settingsRootBackStackEntry = settingsRootBackStackEntry(
             navController = navController,
             currentBackStackEntry = backStackEntry
         ) ?: return@composable
-        val settingsViewModel = viewModel<com.flashcardsopensourceapp.feature.settings.SettingsViewModel>(
-            viewModelStoreOwner = settingsRootBackStackEntry,
-            factory = createSettingsViewModelFactory(
-                workspaceRepository = appGraph.workspaceRepository,
-                cloudAccountRepository = appGraph.cloudAccountRepository,
-                aiChatRepository = appGraph.aiChatRepository,
-                autoSyncEventRepository = appGraph.autoSyncEventRepository,
-                messageController = appGraph.appMessageBus,
-                testModeStore = appGraph.testModeStore,
-                visibleAppScreenRepository = appGraph.visibleAppScreenController,
-                applicationContext = context.applicationContext
-            )
-        )
+        val settingsViewModel = settingsRootViewModel(appGraph, settingsRootBackStackEntry)
         val uiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
 
         DisposableEffect(premiumPresenter) {
@@ -483,24 +452,11 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
         SettingsFirstCardAdditionOnboardingDestination.route to OnboardingGuideSettings.FIRST_CARD_ADDITION
     ).forEach { (route, guide) ->
         composable(route = route) { backStackEntry ->
-            val context = LocalContext.current
             val settingsRootBackStackEntry = settingsRootBackStackEntry(
                 navController = navController,
                 currentBackStackEntry = backStackEntry
             ) ?: return@composable
-            val settingsViewModel = viewModel<com.flashcardsopensourceapp.feature.settings.SettingsViewModel>(
-                viewModelStoreOwner = settingsRootBackStackEntry,
-                factory = createSettingsViewModelFactory(
-                    workspaceRepository = appGraph.workspaceRepository,
-                    cloudAccountRepository = appGraph.cloudAccountRepository,
-                    aiChatRepository = appGraph.aiChatRepository,
-                    autoSyncEventRepository = appGraph.autoSyncEventRepository,
-                    messageController = appGraph.appMessageBus,
-                    testModeStore = appGraph.testModeStore,
-                    visibleAppScreenRepository = appGraph.visibleAppScreenController,
-                    applicationContext = context.applicationContext
-                )
-            )
+            val settingsViewModel = settingsRootViewModel(appGraph, settingsRootBackStackEntry)
             val uiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
 
             val isCardAddition = guide == OnboardingGuideSettings.FIRST_CARD_ADDITION
@@ -519,24 +475,11 @@ internal fun NavGraphBuilder.registerSettingsRootDestinations(
     }
 
     composable(route = SettingsProductAnalyticsDestination.route) { backStackEntry ->
-        val context = LocalContext.current
         val settingsRootBackStackEntry = settingsRootBackStackEntry(
             navController = navController,
             currentBackStackEntry = backStackEntry
         ) ?: return@composable
-        val settingsViewModel = viewModel<com.flashcardsopensourceapp.feature.settings.SettingsViewModel>(
-            viewModelStoreOwner = settingsRootBackStackEntry,
-            factory = createSettingsViewModelFactory(
-                workspaceRepository = appGraph.workspaceRepository,
-                cloudAccountRepository = appGraph.cloudAccountRepository,
-                aiChatRepository = appGraph.aiChatRepository,
-                autoSyncEventRepository = appGraph.autoSyncEventRepository,
-                messageController = appGraph.appMessageBus,
-                testModeStore = appGraph.testModeStore,
-                visibleAppScreenRepository = appGraph.visibleAppScreenController,
-                applicationContext = context.applicationContext
-            )
-        )
+        val settingsViewModel = settingsRootViewModel(appGraph, settingsRootBackStackEntry)
         val uiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
 
         ProductAnalyticsRoute(
@@ -886,6 +829,27 @@ private fun openAndroidAppLanguageSettings(context: Context) {
 /** Android 11-12 have no per-app language setting, so the app follows the device language. */
 private fun openAndroidDeviceLanguageSettings(context: Context) {
     context.startActivity(Intent(Settings.ACTION_LOCALE_SETTINGS))
+}
+
+@Composable
+internal fun settingsRootViewModel(
+    appGraph: AppGraph,
+    settingsRootBackStackEntry: NavBackStackEntry
+): SettingsViewModel {
+    return viewModel(
+        viewModelStoreOwner = settingsRootBackStackEntry,
+        factory = createSettingsViewModelFactory(
+            workspaceRepository = appGraph.workspaceRepository,
+            cloudAccountRepository = appGraph.cloudAccountRepository,
+            aiChatRepository = appGraph.aiChatRepository,
+            autoSyncEventRepository = appGraph.autoSyncEventRepository,
+            messageController = appGraph.appMessageBus,
+            analytics = appGraph.analytics,
+            testModeStore = appGraph.testModeStore,
+            visibleAppScreenRepository = appGraph.visibleAppScreenController,
+            applicationContext = LocalContext.current.applicationContext
+        )
+    )
 }
 
 @Composable

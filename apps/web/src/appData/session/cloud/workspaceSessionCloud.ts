@@ -1,17 +1,31 @@
 import { getStableInstallationId } from "../../../clientIdentity";
 import type { LocalBrowserDataCleanupReason } from "../../../accountDeletion";
 import type { CloudSettings, SessionInfo } from "../../../types";
-import { projectSessionToLocalOwner } from "../../../api/transport/sessionIdentity";
+import { hasLinkedAccountContinuity, projectSessionToLocalOwner } from "../../../api/transport/sessionIdentity";
+import { SyncCacheOwnerChangedError, type VerifiedSyncAccount } from "../../../localDb/sync/cloudSettings";
+
+export function verifiedSyncAccount(session: SessionInfo): VerifiedSyncAccount {
+  const canonicalAccountId = session.canonicalAccountId ?? session.userId;
+  if (canonicalAccountId === session.userId) return { canonicalAccountId, linkedAccountIds: [session.userId] };
+  if (canonicalAccountId.trim() === "" || session.browserGuestCapabilities?.isGuest === true
+    || session.linkedAccountIds === undefined || !hasLinkedAccountContinuity(session, session.userId)) {
+    throw new SyncCacheOwnerChangedError("The verified account does not include this browser's sync owner. Reload the page.");
+  }
+  return { canonicalAccountId, linkedAccountIds: session.linkedAccountIds };
+}
+
+type VerifiedCloudSettings = CloudSettings & Readonly<{ syncAccount: VerifiedSyncAccount }>;
 
 export function buildLinkingReadyCloudSettings(
   session: SessionInfo,
   persistedCloudSettings: CloudSettings | null,
-): CloudSettings {
+): VerifiedCloudSettings {
   const localSession = projectSessionToLocalOwner(session, persistedCloudSettings?.linkedUserId ?? null);
   const sameOwnerSettings = persistedCloudSettings?.linkedUserId === localSession.userId
     ? persistedCloudSettings
     : null;
   return {
+    syncAccount: verifiedSyncAccount(localSession),
     installationId: sameOwnerSettings?.installationId ?? getStableInstallationId(),
     cloudState: session.browserGuestCapabilities?.isGuest === true ? "guest" : "linking-ready",
     linkedUserId: localSession.userId,
@@ -25,10 +39,11 @@ export function buildLinkingReadyCloudSettings(
 export function buildLinkedCloudSettings(
   session: SessionInfo,
   workspaceId: string,
-  persistedCloudSettings: CloudSettings | null,
-): CloudSettings {
+  persistedCloudSettings: Pick<CloudSettings, "linkedUserId" | "installationId"> | null,
+): VerifiedCloudSettings {
   const localSession = projectSessionToLocalOwner(session, persistedCloudSettings?.linkedUserId ?? null);
   return {
+    syncAccount: verifiedSyncAccount(localSession),
     installationId: persistedCloudSettings?.linkedUserId === localSession.userId
       ? persistedCloudSettings.installationId
       : getStableInstallationId(),

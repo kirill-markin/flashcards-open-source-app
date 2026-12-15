@@ -336,6 +336,11 @@ const hrCatalog: TranslationCatalog = {
       vsUsual: "prema vašem prosjeku",
       studyTime: "Vrijeme učenja · ≈ {{count}} min",
     },
+    practice: {
+      answers: "Odgovori u načinu Vježba",
+      distinctCards: "Različite kartice u načinu Vježba",
+      byCard: "Odgovori po kartici",
+    },
     records: {
       title: "Rekordi",
       bestDay: "Najbolji dan",
@@ -367,7 +372,7 @@ const hrCatalog: TranslationCatalog = {
       title: "Ljestvica ocjena",
       loading: "Učitavanje ljestvice ocjena...",
       infoToggleLabel: "O ljestvici ocjena",
-      info: "Ponavljanja s ocjenom Teško, Dobro ili Lako računaju se za vaš plasman. Ponavljanja s ocjenom Ponovno ne računaju se.",
+      info: "U načinu Ponavljanje za plasman se računaju ocjene Teško, Dobro i Lako. Ocjena Ponovno i način Vježba ne računaju se.",
       periodsLabel: "Razdoblje ljestvice ocjena",
       periods: {
         last24Hours: "24 h",
@@ -455,7 +460,7 @@ const hrCatalog: TranslationCatalog = {
       title: "Ljestvica nizova",
       loading: "Učitavanje ljestvice nizova...",
       infoToggleLabel: "O ljestvici nizova",
-      info: "Dani trenutačnog niza određuju vaš plasman. Dan niza jest svaki lokalni dan s barem jednim ponavljanjem kartice ocijenjenim kao Ponovno, Teško, Dobro ili Lako. Dok javni snimak još nije dostupan, prikazuje se vaš lokalni trenutačni niz.",
+      info: "Bilo koja ocjena u načinu Ponavljanje ili Vježba računa se jednom dnevno po lokalnom vremenu. Poredak prema duljini trenutačnog niza ažurira se svaki dan. Dok nije dostupan, vidite niz s ovog uređaja.",
       updatedAt: "Ažurirano prije {{duration}}",
       guestBody: "Prijavite se da biste usporedili svoj trenutačni niz s drugim učenicima.",
       participationDisabledBody: "Plasman nizova skriven je dok je sudjelovanje na ljestvici isključeno. Ponovno ga uključite da biste vidjeli druge učenike i svoje mjesto.",
@@ -1074,6 +1079,15 @@ const hrCatalog: TranslationCatalog = {
     title: "Uvod u prvo ponavljanje dovršen",
     description: "Isključite da biste ponovno vidjeli vodič pri ponavljanju kartice.",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "Odaberite na koliko ćete vremena odgoditi karticu u svakom načinu rada.",
+    laterToggleTitle: "Prikaži gumb „Kasnije”",
+    practiceSubtitle: "Za svaku ocjenu i gumb „Kasnije” odredite nakon koliko će se vremena kartica vratiti.",
+    hours: "{{label}} (sati)",
+    minutes: "{{label}} (minute)",
+    invalidDuration: "Unesite pozitivnu vrijednost koja odgovara cijelom broju sekundi.",
+    durationTooLong: "Razmak je predug. Unesite manju vrijednost.",
+  },
   reviewAnimationsSettings: {
     title: "Animacije ponavljanja",
     subtitle: "Upravljajte animacijama reakcije koje se prikazuju nakon ocjenjivanja kartica.",
@@ -1188,6 +1202,8 @@ const hrCatalog: TranslationCatalog = {
       createCard: "Ručno stvori karticu",
       createWithAi: "Stvori kartice uz AI",
       edit: "Uredi",
+      later: "Kasnije",
+      laterAriaLabel: "Prikaži ovu karticu kasnije",
       retry: "Pokušaj ponovno",
       revealAnswer: "Prikaži odgovor",
       reviewAllCards: "Ponovi sve kartice · {{count}} za ponavljanje",
@@ -1248,8 +1264,16 @@ const hrCatalog: TranslationCatalog = {
       unavailable: "Mediji nisu dostupni",
       videoLabel: "Videoprivitak",
     },
+    mode: {
+      label: "Način učenja",
+      review: "Ponavljanje",
+      practice: "Vježba",
+      reviewDescription: "Vaša ocjena određuje kada trebate ponovno proći svaku karticu.",
+      practiceDescription: "Vježbajte s odabranim karticama bez promjene rasporeda ponavljanja. Kartice se mogu vratiti prije predviđenog vremena.",
+    },
     moreActions: {
-      ariaLabel: "Više radnji ponavljanja",
+      ariaLabel: "Mogućnosti učenja",
+      close: "Zatvori mogućnosti učenja",
     },
     queue: {
       close: "Zatvori red",

@@ -520,6 +520,18 @@ final class LinkedSyncBootstrapAndRetryTests: LocalWorkspaceSyncTestCase {
                 data = Data("""
                 {"error":"Clock skew","code":"GUEST_CARD_ADDITION_ONBOARDING_CLOCK_SKEW"}
                 """.utf8)
+            } else if url.path.hasSuffix("/sync/bootstrap") {
+                let body = try LinkedSyncRunnerTestTransportSupport.requestBodyData(request: request)
+                let object = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+                XCTAssertEqual(object["mode"] as? String, "pull")
+                XCTAssertEqual(object["includeReviewDeferrals"] as? Bool, true)
+                XCTAssertEqual(object["reviewDeferralsOnly"] as? Bool, true)
+                XCTAssertTrue(object["cursor"] is NSNull)
+                status = 200
+                data = Data("""
+                {"entries":[],"nextCursor":null,"hasMore":false,"bootstrapHotChangeId":0,
+                 "remoteIsEmpty":false,"reviewDeferralsIncluded":true}
+                """.utf8)
             } else if url.path.hasSuffix("/sync/push") {
                 let body = try LinkedSyncRunnerTestTransportSupport.requestBodyData(request: request)
                 let object = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
@@ -538,11 +550,12 @@ final class LinkedSyncBootstrapAndRetryTests: LocalWorkspaceSyncTestCase {
             } else if url.path.hasSuffix("/sync/pull") {
                 let body = try LinkedSyncRunnerTestTransportSupport.requestBodyData(request: request)
                 let object = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+                XCTAssertEqual(object["includeReviewDeferrals"] as? Bool, true)
                 let cursor = try XCTUnwrap(object["afterHotChangeId"] as? Int64)
                 CloudSyncRunnerTestURLProtocol.pullAfterHotChangeIds.append(cursor)
                 status = 200
                 data = Data("""
-                {"changes":[],"nextHotChangeId":\(cursor + 1),"hasMore":false}
+                {"changes":[],"nextHotChangeId":\(cursor + 1),"hasMore":false,"reviewDeferralsIncluded":true}
                 """.utf8)
             } else {
                 XCTAssertTrue(url.path.hasSuffix("/sync/review-history/pull"))
@@ -566,6 +579,7 @@ final class LinkedSyncBootstrapAndRetryTests: LocalWorkspaceSyncTestCase {
         let editOnly = try await runner.runLinkedSync(linkedSession: guest)
         XCTAssertEqual(editOnly.guestFirstCardAdditionAdoptionFailure, .clockSkew)
         XCTAssertNil(editOnly.deferredGuestContentFailure)
+        XCTAssertNil(editOnly.reviewModeSyncIssue)
         XCTAssertEqual(editOnly.acknowledgedOperationCount, 1)
         XCTAssertTrue(try database.loadOutboxEntries(workspaceId: workspaceId, limit: 1).isEmpty)
 

@@ -1093,4 +1093,13 @@
 "settings.firstReviewOnboarding.note" = "Wyłącz, aby ponownie zobaczyć przewodnik podczas powtarzania karty.";
 "settings.firstCardAdditionOnboarding.title" = "Przewodnik tworzenia pierwszej fiszki ukończony";
 "settings.firstCardAdditionOnboarding.note" = "Wyłącz, aby ponownie zobaczyć przewodnik, gdy nie ma fiszek do powtórki.";
+"settings.later.title" = "Później";
+"settings.later.enabled" = "Pokazuj przycisk „Później”";
+"settings.later.review" = "Powtórki";
+"settings.practice.title" = "Ćwiczenia";
+"settings.reviewDuration.section" = "Odstępy czasu";
+"settings.reviewDuration.hours" = "%@ (godziny)";
+"settings.reviewDuration.minutes" = "%@ (minuty)";
+"settings.reviewDuration.invalid" = "Wpisz wartość większą od zera, która po przeliczeniu na sekundy daje liczbę całkowitą.";
+"settings.reviewDuration.tooLong" = "Wpisz krótszy czas.";
 "settings.subscription.allowanceReset" = "Twój limit wiadomości AI odnawia się pierwszego dnia każdego miesiąca o 00:00 UTC.";

@@ -45,6 +45,7 @@ struct PullRequest: Encodable {
     let afterHotChangeId: Int64
     let limit: Int
     let includeMediaAssets: Bool
+    let includeReviewDeferrals = true
 }
 
 /// Wire contract for `POST /sync/bootstrap` pull pages.
@@ -65,6 +66,7 @@ struct BootstrapPullRequest: Encodable {
     let cursor: String?
     let limit: Int
     let includeMediaAssets: Bool
+    var reviewDeferralsOnly = false
 
     enum CodingKeys: String, CodingKey {
         case mode
@@ -78,6 +80,8 @@ struct BootstrapPullRequest: Encodable {
         case cursor
         case limit
         case includeMediaAssets
+        case includeReviewDeferrals
+        case reviewDeferralsOnly
     }
 
     /// Encodes `cursor` explicitly as JSON `null` on the first bootstrap page.
@@ -101,6 +105,10 @@ struct BootstrapPullRequest: Encodable {
         }
         try container.encode(self.limit, forKey: .limit)
         try container.encode(self.includeMediaAssets, forKey: .includeMediaAssets)
+        try container.encode(true, forKey: .includeReviewDeferrals)
+        if self.reviewDeferralsOnly {
+            try container.encode(true, forKey: .reviewDeferralsOnly)
+        }
     }
 }
 
@@ -147,6 +155,7 @@ struct ReviewHistoryPullRequest: Encodable {
     let isAutomation: Bool
     let isTestDistribution: Bool
     let afterReviewSequenceId: Int64
+    let afterPracticeSequenceId: Int64?
     let limit: Int
 }
 
@@ -206,6 +215,10 @@ struct SyncOperationEnvelope: Encodable {
             try container.encode(payload, forKey: .payload)
         case .reviewEvent(let payload):
             try container.encode(payload, forKey: .payload)
+        case .reviewDeferral(let payload):
+            try container.encode(payload, forKey: .payload)
+        case .practiceAnswer(let payload):
+            try container.encode(payload, forKey: .payload)
         }
     }
 }
@@ -230,6 +243,8 @@ struct SyncBootstrapEntryEnvelope: Encodable {
         try container.encode(self.entry.action, forKey: .action)
 
         switch self.entry.payload {
+        case .reviewDeferral:
+            throw LocalStoreError.validation("Review deferrals must be sent through the personal outbox")
         case .card(let payload):
             try container.encode(BootstrapCardPayload(card: payload), forKey: .payload)
             if self.pendingUserAddition {
@@ -585,7 +600,52 @@ struct RemoteMediaAssetChangePayload: Decodable {
     let deletedAt: String?
 }
 
+struct RemoteReviewDeferralChangePayload: Decodable, Hashable {
+    let deferralId: String
+    let workspaceId: String
+    let cardId: String
+    let deferredUntilMillis: Int64?
+    let fsrsLastReviewedAtMillis: Int64?
+    let maintenanceRevision: Int64
+    let clientUpdatedAtMillis: Int64
+    let lastModifiedByReplicaId: String
+    let lastOperationId: String
+    let deletedAtMillis: Int64?
+
+    private enum CodingKeys: String, CodingKey {
+        case deferralId, workspaceId, cardId, deferredUntil, fsrsLastReviewedAt, maintenanceRevision
+        case clientUpdatedAt, lastModifiedByReplicaId, lastOperationId, updatedAt, deletedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        func millis(_ value: String) throws -> Int64 {
+            guard let instant = parseStrictIsoTimestampEpochMillis(value: value) else {
+                throw LocalStoreError.validation("Expected a UTC timestamp in review_deferral, got \(value)")
+            }
+            return instant
+        }
+        self.deferralId = try container.decode(String.self, forKey: .deferralId)
+        self.workspaceId = try container.decode(String.self, forKey: .workspaceId)
+        self.cardId = try container.decode(String.self, forKey: .cardId)
+        self.deferredUntilMillis = try container.decode(String?.self, forKey: .deferredUntil).map(millis)
+        self.fsrsLastReviewedAtMillis = try container.decode(String?.self, forKey: .fsrsLastReviewedAt).map(millis)
+        self.maintenanceRevision = try container.decode(Int64.self, forKey: .maintenanceRevision)
+        self.clientUpdatedAtMillis = try millis(container.decode(String.self, forKey: .clientUpdatedAt))
+        self.lastModifiedByReplicaId = try container.decode(String.self, forKey: .lastModifiedByReplicaId)
+        self.lastOperationId = try container.decode(String.self, forKey: .lastOperationId)
+        _ = try millis(container.decode(String.self, forKey: .updatedAt))
+        self.deletedAtMillis = try container.decode(String?.self, forKey: .deletedAt).map(millis)
+        guard !self.deferralId.isEmpty, !self.cardId.isEmpty, !self.lastModifiedByReplicaId.isEmpty,
+              !self.lastOperationId.isEmpty, (0...9_007_199_254_740_991).contains(self.maintenanceRevision),
+              (self.deferredUntilMillis == nil) == (self.deletedAtMillis != nil) else {
+            throw LocalStoreError.validation("Invalid review_deferral for card \(self.cardId)")
+        }
+    }
+}
+
 enum RemoteSyncBootstrapEntryPayload {
+    case reviewDeferral(RemoteReviewDeferralChangePayload)
     case card(RemoteCardChangePayload)
     case deck(RemoteDeckChangePayload)
     case mediaAsset(RemoteMediaAssetChangePayload)
@@ -622,8 +682,10 @@ struct RemoteSyncBootstrapEntryEnvelope: Decodable {
             self.payload = .workspaceSchedulerSettings(
                 try container.decode(RemoteWorkspaceSchedulerSettingsChangePayload.self, forKey: .payload)
             )
-        case .reviewEvent:
-            throw LocalStoreError.validation("Hot-state sync payload unexpectedly contained review_event")
+        case .reviewDeferral:
+            self.payload = .reviewDeferral(try container.decode(RemoteReviewDeferralChangePayload.self, forKey: .payload))
+        case .reviewEvent, .practiceAnswer:
+            throw LocalStoreError.validation("Hot-state sync payload unexpectedly contained \(self.entityType.rawValue)")
         }
     }
 }
@@ -661,8 +723,10 @@ struct RemoteSyncChangeEnvelope: Decodable {
             self.payload = .workspaceSchedulerSettings(
                 try container.decode(RemoteWorkspaceSchedulerSettingsChangePayload.self, forKey: .payload)
             )
-        case .reviewEvent:
-            throw LocalStoreError.validation("Hot-state sync payload unexpectedly contained review_event")
+        case .reviewDeferral:
+            self.payload = .reviewDeferral(try container.decode(RemoteReviewDeferralChangePayload.self, forKey: .payload))
+        case .reviewEvent, .practiceAnswer:
+            throw LocalStoreError.validation("Hot-state sync payload unexpectedly contained \(self.entityType.rawValue)")
         }
     }
 }
@@ -673,6 +737,7 @@ struct RemotePullResponseEnvelope: Decodable {
     let changes: [RemoteSyncChangeEnvelope]
     let nextHotChangeId: Int64
     let hasMore: Bool
+    let reviewDeferralsIncluded: Bool?
     /// Nil when the backend omitted the field. A malformed object is kept as its decoding error
     /// instead of failing the pull, because billing data must never cost a person their sync
     /// (docs/premium-entitlements.md, "What a client receives").
@@ -682,6 +747,7 @@ struct RemotePullResponseEnvelope: Decodable {
         case changes
         case nextHotChangeId
         case hasMore
+        case reviewDeferralsIncluded
         case entitlement
     }
 
@@ -690,6 +756,7 @@ struct RemotePullResponseEnvelope: Decodable {
         self.changes = try container.decode([RemoteSyncChangeEnvelope].self, forKey: .changes)
         self.nextHotChangeId = try container.decode(Int64.self, forKey: .nextHotChangeId)
         self.hasMore = try container.decode(Bool.self, forKey: .hasMore)
+        self.reviewDeferralsIncluded = try container.decodeIfPresent(Bool.self, forKey: .reviewDeferralsIncluded)
 
         guard container.contains(.entitlement) else {
             self.entitlement = nil
@@ -770,6 +837,7 @@ enum CloudEntitlementStatus: String, Codable, Hashable, Sendable {
 /// Decodes `/sync/bootstrap` pull responses shaped by `apps/backend/src/sync/contracts/types.ts`.
 struct RemoteBootstrapPullResponseEnvelope: Decodable {
     let entries: [RemoteSyncBootstrapEntryEnvelope]
+    let reviewDeferralsIncluded: Bool?
     let nextCursor: String?
     let hasMore: Bool
     let bootstrapHotChangeId: Int64
@@ -787,6 +855,46 @@ struct RemoteReviewHistoryPullResponseEnvelope: Decodable {
     let reviewEvents: [RemoteReviewEventEnvelope]
     let nextReviewSequenceId: Int64
     let hasMore: Bool
+    let practice: RemotePracticeHistoryPage?
+
+    private enum CodingKeys: String, CodingKey {
+        case reviewEvents, nextReviewSequenceId, hasMore
+        case practiceAnswers, nextPracticeSequenceId, practiceHasMore
+    }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        self.reviewEvents = try fields.decode([RemoteReviewEventEnvelope].self, forKey: .reviewEvents)
+        self.nextReviewSequenceId = try fields.decode(Int64.self, forKey: .nextReviewSequenceId)
+        self.hasMore = try fields.decode(Bool.self, forKey: .hasMore)
+        // A legacy host omits the entire stream. A partial response cannot establish a checkpoint.
+        if fields.contains(.practiceAnswers) || fields.contains(.nextPracticeSequenceId) || fields.contains(.practiceHasMore) {
+            self.practice = try RemotePracticeHistoryPage(from: decoder)
+        } else {
+            self.practice = nil
+        }
+    }
+}
+
+struct RemotePracticeHistoryPage: Decodable {
+    let practiceAnswers: [RemotePracticeAnswerEnvelope]
+    let nextPracticeSequenceId: Int64
+    let practiceHasMore: Bool
+}
+
+struct RemotePracticeAnswerEnvelope: Decodable {
+    let attemptId: UUID
+    let workspaceId: String
+    let cardId: UUID
+    let sessionId: UUID
+    let rating: ReviewRating
+    let answeredAtClient: String
+    let timeZone: String
+    let localDate: String
+    let delaySeconds: Int
+    let shownEarly: Bool
+    let answeredAtServer: String
+    let practiceSequenceId: Int64
 }
 
 /// Decodes `/sync/review-history/import` responses shaped by `apps/backend/src/sync/contracts/types.ts`.

@@ -121,6 +121,22 @@ data class ProgressReviewHistoryWatermark(
     val reviewSequenceId: Long
 )
 
+data class ProgressPracticeTotals(
+    val answerCount: Int,
+    val distinctCardCount: Int
+)
+
+data class ProgressPracticePayload(
+    val totals: ProgressPracticeTotals,
+    /** A missing watermark cannot establish that the workspace has no confirmed answers. */
+    val practiceHistoryWatermarks: Map<String, Long>?,
+    /** Unsequenced local inserts after this boundary can be counted through an outbox ACK. */
+    val baseRowId: Long?
+) {
+    constructor(totals: ProgressPracticeTotals, practiceHistoryWatermarks: Map<String, Long>?) :
+        this(totals, practiceHistoryWatermarks, null)
+}
+
 data class CloudProgressBestDay(
     val date: String,
     val reviewCount: Int
@@ -160,8 +176,18 @@ data class CloudProgressSummary(
     val streakFreeze: CloudProgressStreakFreeze,
     val reviewHistoryWatermarks: List<ProgressReviewHistoryWatermark>,
     /** Only from the server; null in local fallbacks and from servers that predate it. */
-    val insights: CloudProgressInsights?
-)
+    val insights: CloudProgressInsights?,
+    val practice: ProgressPracticePayload?
+) {
+    constructor(
+        currentStreakDays: Int, longestStreakDays: Int, hasReviewedToday: Boolean, lastReviewedOn: String?,
+        activeReviewDays: Int, streakFreeze: CloudProgressStreakFreeze,
+        reviewHistoryWatermarks: List<ProgressReviewHistoryWatermark>, insights: CloudProgressInsights?
+    ) : this(
+        currentStreakDays, longestStreakDays, hasReviewedToday, lastReviewedOn, activeReviewDays,
+        streakFreeze, reviewHistoryWatermarks, insights, null
+    )
+}
 
 data class CloudProgressSeries(
     val timeZone: String,
@@ -171,8 +197,15 @@ data class CloudProgressSeries(
     val streakDays: List<CloudProgressStreakDay>,
     val generatedAt: String?,
     val reviewHistoryWatermarks: List<ProgressReviewHistoryWatermark>,
-    val summary: CloudProgressSummary?
-)
+    val summary: CloudProgressSummary?,
+    val practice: ProgressPracticePayload?
+) {
+    constructor(
+        timeZone: String, from: String, to: String, dailyReviews: List<CloudDailyReviewPoint>,
+        streakDays: List<CloudProgressStreakDay>, generatedAt: String?,
+        reviewHistoryWatermarks: List<ProgressReviewHistoryWatermark>, summary: CloudProgressSummary?
+    ) : this(timeZone, from, to, dailyReviews, streakDays, generatedAt, reviewHistoryWatermarks, summary, null)
+}
 
 enum class ProgressReviewScheduleBucketKey(
     val wireKey: String

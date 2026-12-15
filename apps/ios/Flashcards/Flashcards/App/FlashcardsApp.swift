@@ -319,6 +319,9 @@ struct FlashcardsApp: App {
                 .environment(self.appleSubscriptions)
                 .environment(navigation)
                 .environment(self.settingsScroll)
+                .onChange(of: self.navigation.visibleSettingsAnalyticsSurface) { _, surface in
+                    self.store.currentSettingsAnalyticsSurface = surface
+                }
                 .onChange(of: self.navigation.libraryPath) {
                     self.libraryPageDidChange()
                 }
@@ -563,6 +566,7 @@ struct FlashcardsApp: App {
             isRecoveryGateActive: false,
             messageSummary: nil
         )
+        self.store.currentSettingsAnalyticsSurface = self.navigation.visibleSettingsAnalyticsSurface
         prepareVisibleTabForPresentationWithBreadcrumb(
             store: self.store,
             selectedTab: selectedTab,
@@ -938,7 +942,9 @@ struct FlashcardsApp: App {
         case .review, .reviewAnswer:
             // The local store is available before background startup. Apply the card and its side before
             // switching tabs so no question-only presentation can render between the two updates.
-            if let card = self.store.prepareReviewCardFromWidget(deepLink: deepLink, now: Date()) {
+            let card = self.store.prepareReviewCardFromWidget(deepLink: deepLink, now: Date())
+            self.reviewScreen.commitMode(.review, in: self.store)
+            if let card {
                 didRevealAnswer = self.reviewScreen.presentWidgetCard(
                     card: card,
                     reviewFilter: self.store.selectedReviewFilter,

@@ -7,7 +7,33 @@ import androidx.room.Query
 import androidx.room.Update
 import com.flashcardsopensourceapp.data.local.database.entities.CardAdditionGuideRefreshEntity
 import com.flashcardsopensourceapp.data.local.database.entities.OutboxEntryEntity
+import com.flashcardsopensourceapp.data.local.model.sync.RejectedReviewDeferral
 import kotlinx.coroutines.flow.Flow
+
+internal const val archivedPracticeWorkspaceKey = "_localPracticeWorkspace"
+internal const val practiceRejectedKey = "_localPracticeRejected"
+internal const val deferralRejectedKey = "_localDeferralRejected"
+internal const val archivedDeferralWorkspaceKey = "_localDeferralWorkspace"
+internal const val deferralReplayKey = "_localDeferralReplay"
+private const val rejectedDeferral = """(entityType = 'review_deferral' AND instr(payloadJson, '"$deferralRejectedKey":true') > 0)"""
+private const val rejectedPractice = """(entityType = 'practice_answer' AND instr(payloadJson, '"$practiceRejectedKey":true') > 0)"""
+private const val replayedDeferral = """(entityType = 'review_deferral' AND operationType = 'upsert'
+    AND instr(payloadJson, '"$deferralReplayKey":true') > 0 AND NOT $rejectedDeferral)"""
+private const val localOnlyPersonal = "($rejectedPractice OR $rejectedDeferral OR $replayedDeferral)"
+private const val archivedDeferral = """instr(payloadJson, '"$archivedDeferralWorkspaceKey":') > 0"""
+private const val archivedPractice = """instr(payloadJson, '"$archivedPracticeWorkspaceKey":') > 0"""
+
+private const val deferralScope = """
+    workspaceId = :workspaceId AND installationId = :installationId
+        AND NOT ($archivedDeferral) AND instr(payloadJson, :reviewScope) > 0
+"""
+private const val earlierDeferralRejection = """
+    $rejectedDeferral AND EXISTS (
+        SELECT 1 FROM outbox_entries AS receipt
+        WHERE receipt.outboxEntryId IN (:operationIds) AND receipt.entityId = outbox_entries.entityId
+            AND receipt.rowid > outbox_entries.rowid
+    )
+"""
 
 data class LocalSyncDiagnosticsOutboxAggregate(
     val pendingOperationCount: Int,
@@ -51,7 +77,7 @@ interface OutboxDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertOutboxEntry(entry: OutboxEntryEntity)
 
-    @Query("SELECT COUNT(*) FROM outbox_entries")
+    @Query("SELECT COUNT(*) FROM outbox_entries WHERE NOT $localOnlyPersonal")
     fun observeOutboxEntriesCount(): Flow<Int>
 
     @Query("""
@@ -61,29 +87,155 @@ interface OutboxDao {
     """)
     suspend fun loadPendingCardAdditions(): List<OutboxEntryEntity>
 
-    @Query("SELECT COUNT(*) FROM outbox_entries")
+    @Query("SELECT COUNT(*) FROM outbox_entries WHERE NOT $localOnlyPersonal")
     suspend fun countOutboxEntries(): Int
 
-    @Query("SELECT COUNT(*) FROM outbox_entries WHERE workspaceId = :workspaceId")
+    @Query("SELECT COUNT(*) FROM outbox_entries WHERE workspaceId = :workspaceId AND NOT $localOnlyPersonal")
     suspend fun countOutboxEntriesForWorkspace(workspaceId: String): Int
 
+    @Query("""
+        SELECT COUNT(*) FROM outbox_entries WHERE (:workspaceId IS NULL OR workspaceId = :workspaceId)
+            AND entityType NOT IN ('review_deferral', 'practice_answer')
+    """)
+    suspend fun countSharedOutboxEntries(workspaceId: String?): Int
+
     // The rowid preserves enqueue order across wall-clock corrections and in-place fork rewrites.
-    @Query("SELECT * FROM outbox_entries WHERE workspaceId = :workspaceId ORDER BY rowid ASC LIMIT :limit")
+    @Query("SELECT * FROM outbox_entries WHERE workspaceId = :workspaceId AND NOT $localOnlyPersonal ORDER BY rowid ASC LIMIT :limit")
     suspend fun loadOutboxEntries(workspaceId: String, limit: Int): List<OutboxEntryEntity>
 
     @Query("""
         SELECT * FROM outbox_entries
-        WHERE workspaceId = :workspaceId AND rowid <= (
+        WHERE workspaceId = :workspaceId
+          AND (entityType NOT IN ('review_deferral', 'practice_answer')
+            OR (installationId = :installationId AND instr(payloadJson, :reviewScope) > 0))
+          AND NOT $localOnlyPersonal
+          AND (:serializedMarker IS NULL OR rowid <= (
             SELECT rowid FROM outbox_entries
             WHERE workspaceId = :workspaceId
               AND ((entityType = 'card' AND operationType = 'upsert')
                 OR (entityType = 'review_event' AND operationType = 'append'))
               AND instr(payloadJson, :serializedMarker) > 0
             ORDER BY rowid DESC LIMIT 1
-        )
+        ))
         ORDER BY rowid ASC LIMIT :limit
     """)
-    suspend fun loadOutboxReplayPrefix(workspaceId: String, limit: Int, serializedMarker: String): List<OutboxEntryEntity>
+    suspend fun loadPushCandidates(
+        workspaceId: String, installationId: String, limit: Int, reviewScope: String?, serializedMarker: String?
+    ): List<OutboxEntryEntity>
+
+    @Query("""
+        SELECT entityId AS cardId, lastError AS reason FROM outbox_entries
+        WHERE $deferralScope AND $rejectedDeferral AND lastError IS NOT NULL
+        ORDER BY rowid DESC
+    """)
+    fun observeRejectedDeferrals(
+        workspaceId: String, installationId: String, reviewScope: String
+    ): Flow<List<RejectedReviewDeferral>>
+
+    @Query("""
+        SELECT * FROM outbox_entries
+        WHERE $deferralScope AND $replayedDeferral AND outboxEntryId IN (:operationIds)
+    """)
+    suspend fun loadDeferralReplays(
+        workspaceId: String, installationId: String, reviewScope: String, operationIds: List<String>
+    ): List<OutboxEntryEntity>
+
+    @Query("""
+        DELETE FROM review_deferrals
+        WHERE ownerKey = :ownerKey AND workspaceId = :workspaceId AND lastModifiedByReplicaId = :replicaId
+            AND (cardId, lastOperationId) IN (
+                SELECT entityId, outboxEntryId FROM outbox_entries WHERE $deferralScope AND $replayedDeferral
+            )
+    """)
+    suspend fun deleteMissingDeferralVersions(
+        ownerKey: String, workspaceId: String, installationId: String, reviewScope: String, replicaId: String
+    ): Int
+
+    @Query("DELETE FROM outbox_entries WHERE $deferralScope AND $replayedDeferral")
+    suspend fun finishDeferralReplays(workspaceId: String, installationId: String, reviewScope: String)
+
+    @Query("DELETE FROM outbox_entries WHERE $deferralScope AND $earlierDeferralRejection")
+    suspend fun deleteEarlierDeferralRejections(
+        workspaceId: String, installationId: String, reviewScope: String, operationIds: List<String>
+    )
+
+    @Query("""
+        SELECT lastError FROM outbox_entries
+        WHERE workspaceId = :workspaceId AND installationId = :installationId AND instr(payloadJson, :reviewScope) > 0
+            AND $rejectedPractice AND NOT ($archivedPractice)
+        ORDER BY rowid DESC LIMIT 1
+    """)
+    suspend fun latestPracticeRejection(workspaceId: String, installationId: String, reviewScope: String): String?
+
+    @Query("""
+        SELECT * FROM outbox_entries
+        WHERE workspaceId = :workspaceId AND $rejectedPractice AND $archivedPractice ORDER BY rowid
+    """)
+    suspend fun loadArchivedPracticeRejections(workspaceId: String): List<OutboxEntryEntity>
+
+    // Transfers include warnings and unsent work. Replay receipts belong to the original workspace and replica.
+    @Query("""
+        SELECT * FROM outbox_entries
+        WHERE workspaceId = :workspaceId AND entityType IN ('review_deferral', 'practice_answer')
+            AND instr(payloadJson, :reviewScope) > 0 AND NOT $replayedDeferral
+        ORDER BY rowid
+    """)
+    suspend fun loadPersonalOutbox(workspaceId: String, reviewScope: String): List<OutboxEntryEntity>
+
+    @Query("""
+        SELECT EXISTS(SELECT 1 FROM outbox_entries
+            WHERE workspaceId = :workspaceId AND entityType IN ('review_deferral', 'practice_answer')
+                AND installationId = :installationId AND instr(payloadJson, :reviewScope) > 0 AND NOT $localOnlyPersonal)
+    """)
+    suspend fun hasPersonalOutbox(workspaceId: String, installationId: String, reviewScope: String): Boolean
+
+    @Query("""
+        SELECT COUNT(*) FROM outbox_entries
+        WHERE workspaceId = :workspaceId AND entityType IN ('review_deferral', 'practice_answer') AND NOT $replayedDeferral
+    """)
+    suspend fun countPersonalOutbox(workspaceId: String): Int
+
+    @Query("""
+        SELECT EXISTS(SELECT 1 FROM outbox_entries
+            WHERE workspaceId = :workspaceId AND entityType IN ('review_deferral', 'practice_answer') AND NOT $localOnlyPersonal)
+    """)
+    suspend fun hasPersonalOutbox(workspaceId: String): Boolean
+
+    @Query("""
+        DELETE FROM practice_answers WHERE ownerKey = :ownerKey AND workspaceId = :workspaceId AND attemptId = :attemptId
+    """)
+    suspend fun removePracticeAnswerForRemap(ownerKey: String, workspaceId: String, attemptId: String)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM outbox_entries WHERE outboxEntryId = :operationId)")
+    suspend fun hasOutboxEntry(operationId: String): Boolean
+
+    @Query("""
+        SELECT clientUpdatedAtIso FROM outbox_entries
+        WHERE $deferralScope AND outboxEntryId = :operationId AND entityId = :cardId
+            AND entityType = 'review_deferral' AND operationType = 'upsert' AND NOT $localOnlyPersonal
+    """)
+    suspend fun pendingDeferralTime(
+        workspaceId: String, installationId: String, reviewScope: String, cardId: String, operationId: String
+    ): String?
+
+    @Query("""
+        DELETE FROM outbox_entries
+        WHERE workspaceId = :workspaceId AND entityType IN ('review_deferral', 'practice_answer')
+            AND instr(payloadJson, :reviewScope) > 0
+    """)
+    suspend fun deletePersonalOutbox(workspaceId: String, reviewScope: String)
+
+    @Query("""
+        DELETE FROM review_deferrals
+        WHERE ownerKey = :ownerKey AND workspaceId = :workspaceId AND cardId = :cardId AND lastOperationId = :operationId
+    """)
+    suspend fun deleteDeferralVersion(ownerKey: String, workspaceId: String, cardId: String, operationId: String): Int
+
+    @Query("""
+        UPDATE review_mode_sync_state SET deferralRevision = deferralRevision + 1
+        WHERE ownerKey = :ownerKey AND workspaceId = :workspaceId
+    """)
+    suspend fun invalidateDeferrals(ownerKey: String, workspaceId: String)
 
     @Query("SELECT * FROM outbox_entries WHERE workspaceId = :workspaceId AND outboxEntryId IN (:operationIds)")
     suspend fun loadOutboxEntriesByIds(workspaceId: String, operationIds: List<String>): List<OutboxEntryEntity>
@@ -94,9 +246,9 @@ interface OutboxDao {
     @Query(
         """
         SELECT
-            COUNT(*) AS pendingOperationCount,
+            COUNT(CASE WHEN NOT $localOnlyPersonal THEN 1 END) AS pendingOperationCount,
             COUNT(CASE WHEN lastError IS NOT NULL AND lastError != '' THEN 1 END) AS failedOperationCount,
-            MIN(createdAtMillis) AS oldestPendingOperationAtMillis
+            MIN(CASE WHEN NOT $localOnlyPersonal THEN createdAtMillis END) AS oldestPendingOperationAtMillis
         FROM outbox_entries
         WHERE workspaceId = :workspaceId
             AND entityType = :entityType
@@ -153,7 +305,12 @@ interface OutboxDao {
     """)
     suspend fun hasBootstrapCardReplay(workspaceId: String, serializedMarker: String): Boolean
 
-    @Query("SELECT * FROM outbox_entries WHERE workspaceId = :workspaceId ORDER BY rowid ASC")
+    // Workspace snapshots, forks and history imports have no personal owner. Private rows require a scoped read.
+    @Query("""
+        SELECT * FROM outbox_entries WHERE workspaceId = :workspaceId
+            AND entityType NOT IN ('review_deferral', 'practice_answer')
+        ORDER BY rowid ASC
+    """)
     suspend fun loadAllOutboxEntries(workspaceId: String): List<OutboxEntryEntity>
 
     @Query(

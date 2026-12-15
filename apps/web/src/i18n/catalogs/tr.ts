@@ -329,6 +329,11 @@ const trCatalog: TranslationCatalog = {
       vsUsual: "kendi ortalamana göre",
       studyTime: "Çalışma süresi · ≈ {{count}} dk",
     },
+    practice: {
+      answers: "Alıştırma yanıtları",
+      distinctCards: "Alıştırmadaki farklı kartlar",
+      byCard: "Kart başına yanıtlar",
+    },
     records: {
       title: "Rekorlar",
       bestDay: "En iyi gün",
@@ -360,7 +365,7 @@ const trCatalog: TranslationCatalog = {
       title: "Değerlendirme sıralaması",
       loading: "Değerlendirme sıralaması yükleniyor...",
       infoToggleLabel: "Değerlendirme sıralaması hakkında",
-      info: "Zor, İyi veya Kolay olarak değerlendirilen tekrarlar sıranıza sayılır. Tekrar olarak değerlendirilenler sayılmaz.",
+      info: "Tekrar modunda Zor, İyi ve Kolay puanları sıralamanıza katkı sağlar. “Tekrar” puanı ve Alıştırma modu hesaba katılmaz.",
       periodsLabel: "Değerlendirme sıralaması dönemi",
       periods: {
         last24Hours: "24s",
@@ -448,7 +453,7 @@ const trCatalog: TranslationCatalog = {
       title: "Seri sıralaması",
       loading: "Seri sıralaması yükleniyor...",
       infoToggleLabel: "Seri sıralaması hakkında",
-      info: "Sıranızı güncel seri gününüz belirler. Seri günü, en az bir kartın Tekrar, Zor, İyi veya Kolay olarak değerlendirildiği her yerel gündür. Herkese açık anlık görüntü henüz hazır değilse yerel güncel seriniz gösterilir.",
+      info: "Tekrar veya Alıştırma modunda verdiğiniz herhangi bir puan, yerel saate göre günde bir kez sayılır. Sıralama güncel seri uzunluğuna göre her gün güncellenir. Sıralama hazır olana kadar bu cihazdaki serinizi görürsünüz.",
       updatedAt: "{{duration}} önce güncellendi",
       guestBody: "Güncel serinizi diğer öğrenenlerle karşılaştırmak için giriş yapın.",
       participationDisabledBody: "Sıralama tablosuna katılım kapalıyken seri sıralamaları gizlenir. Diğer öğrenenleri ve kendi yerinizi görmek için yeniden açın.",
@@ -1066,6 +1071,15 @@ const trCatalog: TranslationCatalog = {
     title: "İlk tekrar rehberi tamamlandı",
     description: "Bir kartı tekrar ederken rehberi yeniden görmek için kapatın.",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "Her modda kartı ne kadar erteleyeceğinizi seçin.",
+    laterToggleTitle: "“Daha sonra” düğmesini göster",
+    practiceSubtitle: "Her puan ve “Daha sonra” seçeneği için kartın ne kadar süre sonra döneceğini ayarlayın.",
+    hours: "{{label}} (saat)",
+    minutes: "{{label}} (dakika)",
+    invalidDuration: "Saniyeye çevrildiğinde pozitif bir tam sayı olan bir değer girin.",
+    durationTooLong: "Bu süre çok uzun. Daha küçük bir değer girin.",
+  },
   reviewAnimationsSettings: {
     title: "Tekrar Animasyonları",
     subtitle: "Kartları değerlendirdikten sonra gösterilen tepki animasyonlarını yönetin.",
@@ -1179,6 +1193,8 @@ const trCatalog: TranslationCatalog = {
       createCard: "Elle kart oluştur",
       createWithAi: "AI ile kartlar oluştur",
       edit: "Düzenle",
+      later: "Daha sonra",
+      laterAriaLabel: "Bu kartı daha sonra göster",
       retry: "Yeniden dene",
       revealAnswer: "Yanıtı göster",
       reviewAllCards: "Tüm kartları tekrar et · {{count}} kart hazır",
@@ -1239,8 +1255,16 @@ const trCatalog: TranslationCatalog = {
       unavailable: "Medya kullanılamıyor",
       videoLabel: "Video eki",
     },
+    mode: {
+      label: "Çalışma modu",
+      review: "Tekrar",
+      practice: "Alıştırma",
+      reviewDescription: "Her kartı ne zaman yeniden göreceğinizi verdiğiniz puan belirler.",
+      practiceDescription: "Seçtiğiniz kartları tekrar takvimini değiştirmeden çalışın. Kartlar planlanandan önce karşınıza çıkabilir.",
+    },
     moreActions: {
-      ariaLabel: "Diğer tekrar işlemleri",
+      ariaLabel: "Çalışma seçenekleri",
+      close: "Çalışma seçeneklerini kapat",
     },
     queue: {
       close: "Sırayı kapat",

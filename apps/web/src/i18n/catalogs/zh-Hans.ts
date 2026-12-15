@@ -329,6 +329,11 @@ export const zhHansCatalog = {
       vsUsual: "较平时",
       studyTime: "学习时间 · ≈ {{count}}分钟",
     },
+    practice: {
+      answers: "练习答题次数",
+      distinctCards: "练习卡片数（不重复）",
+      byCard: "每张卡片的答题次数",
+    },
     records: {
       title: "纪录",
       bestDay: "最佳一天",
@@ -360,7 +365,7 @@ export const zhHansCatalog = {
       title: "评分排行榜",
       loading: "正在加载评分排行榜...",
       infoToggleLabel: "关于评分排行榜",
-      info: "评为“困难”“良好”或“简单”的复习会计入排名。评为“重来”的复习不计入。",
+      info: "在“复习”模式下，“困难”“良好”和“简单”计入排名。“重来”和“练习”模式下的评分不计入排名。",
       periodsLabel: "评分排行榜时间段",
       periods: {
         last24Hours: "24小时",
@@ -448,7 +453,7 @@ export const zhHansCatalog = {
       title: "连续学习排行榜",
       loading: "正在加载连续学习排行榜...",
       infoToggleLabel: "关于连续学习排行榜",
-      info: "当前连续学习天数决定你的排名。连续学习日是指本地日期中至少有一次卡片复习被评为重来、困难、良好或简单。公开快照尚不可用时，会显示你的本地当前连续学习天数。",
+      info: "在“复习”或“练习”模式下给卡片任意评分，当天就计入连续学习天数，按当地时间每天只计一次。排名根据当前连续学习天数每日更新。排名尚未公布时，会显示本设备上的连续学习天数。",
       updatedAt: "{{duration}}前更新",
       guestBody: "登录后即可将你的当前连续学习记录与其他学习者比较。",
       participationDisabledBody: "关闭排行榜参与后，连续学习排名将被隐藏。重新开启即可查看其他学习者和你的名次。",
@@ -1066,6 +1071,15 @@ export const zhHansCatalog = {
     title: "首次复习引导已完成",
     description: "关闭后，复习卡片时会再次显示引导。",
   },
+  reviewTimingSettings: {
+    laterSubtitle: "分别设置两种模式下推迟显示卡片的时长。",
+    laterToggleTitle: "显示“稍后”按钮",
+    practiceSubtitle: "为每种评分和“稍后”分别设置卡片再次出现的时间间隔。",
+    hours: "{{label}}（小时）",
+    minutes: "{{label}}（分钟）",
+    invalidDuration: "请输入换算成秒后为正整数的数值。",
+    durationTooLong: "间隔过长，请输入较小的数值。",
+  },
   reviewAnimationsSettings: {
     title: "复习动画",
     subtitle: "控制给卡片评分后的反应动画。",
@@ -1179,6 +1193,8 @@ export const zhHansCatalog = {
       createCard: "手动创建卡片",
       createWithAi: "使用 AI 创建卡片",
       edit: "编辑",
+      later: "稍后",
+      laterAriaLabel: "稍后再看这张卡片",
       retry: "重试",
       revealAnswer: "显示答案",
       reviewAllCards: "复习所有卡片 · {{count}} 张待复习",
@@ -1239,8 +1255,16 @@ export const zhHansCatalog = {
       unavailable: "媒体不可用",
       videoLabel: "视频附件",
     },
+    mode: {
+      label: "学习模式",
+      review: "复习",
+      practice: "练习",
+      reviewDescription: "你对每张卡片的评分决定了下次复习的时间。",
+      practiceDescription: "反复练习所选卡片，复习计划保持不变。卡片可能会提前再次出现。",
+    },
     moreActions: {
-      ariaLabel: "更多复习操作",
+      ariaLabel: "学习选项",
+      close: "关闭学习选项",
     },
     queue: {
       close: "关闭队列",
