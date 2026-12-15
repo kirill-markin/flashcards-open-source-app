@@ -70486,7 +70486,7 @@
         "ms" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bilangan hari berturut-turut menentukan kedudukan anda. Setiap hari mengikut waktu tempatan dikira sekali jika anda memberi kad penilaian “%1$@”, “%2$@”, “%3$@” atau “%4$@” dalam mod Ulang atau Latihan."
+            "value" : "Bilangan hari berturut-turut semasa menentukan kedudukan anda. Setiap hari mengikut waktu tempatan dikira sekali jika anda memberi kad penilaian “%1$@”, “%2$@”, “%3$@” atau “%4$@” dalam mod Ulang atau Latihan."
           }
         },
         "or" : {

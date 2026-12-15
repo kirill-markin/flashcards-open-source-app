@@ -251,7 +251,7 @@ struct ReviewView: View {
             }
         }
         .animation(self.reduceMotion ? nil : .smooth(duration: 0.35), value: self.navigation.isAICompanionVisible)
-        .nativeNavigationTitle(self.usesPairedReviewToolbar ? "" : self.reviewScreen.mode.studyTitle)
+        .nativeNavigationTitle(self.usesPairedReviewToolbar ? "" : self.reviewScreen.mode.navigationTitle)
         .safeAreaInset(edge: .top, spacing: 0) {
             if self.usesPairedReviewToolbar && self.reviewScreen.mode == .practice {
                 Label(self.reviewScreen.mode.studyTitle, systemImage: "repeat")
