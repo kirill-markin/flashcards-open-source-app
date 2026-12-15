@@ -151,6 +151,13 @@ extension LocalDatabase {
                     lastOperationId: request.operationId, fsrsLastReviewedAtMillis: reviewedAt,
                     maintenanceRevision: card.metadata.maintenanceRevision ?? 0, deletedAtMillis: nil
                 )
+                // A server clear can carry a pending card operation's ID. Only a new tap needs an unused ID.
+                guard try self.core.scalarInt(
+                    sql: "SELECT EXISTS (SELECT 1 FROM outbox WHERE operation_id = ?)",
+                    values: [.text(deferral.lastOperationId)]
+                ) == 0 else {
+                    throw LocalStoreError.validation("Deferral operation \(deferral.lastOperationId) already belongs to a pending write")
+                }
                 // Eligibility above rules out a live hold. A prior publication (even a
                 // tombstone) can sort after the real tap when the clock was corrected.
                 let inactive = try store.loadReviewDeferral(cardId: card.cardId)
@@ -328,13 +335,6 @@ struct ReviewModeStore {
         let previous = try self.loadReviewDeferral(cardId: deferral.cardId)
         if previous == deferral { return false }
         let previousOperationId = previous?.lastOperationId
-        if previousOperationId != deferral.lastOperationId,
-           try self.core.scalarInt(
-               sql: "SELECT EXISTS (SELECT 1 FROM outbox WHERE operation_id = ?)",
-               values: [.text(deferral.lastOperationId)]
-           ) == 1 {
-            throw LocalStoreError.validation("Deferral operation \(deferral.lastOperationId) already belongs to a pending write")
-        }
         let local = deferral.lastModifiedByReplicaId == self.scope.installationId
         let revision = try self.deferralBasisRevision(deferral, previous: previous)
         // An installation ID cannot break a tie against the server's winning replica.
