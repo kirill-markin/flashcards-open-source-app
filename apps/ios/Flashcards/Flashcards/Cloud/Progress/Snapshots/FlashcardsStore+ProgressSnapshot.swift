@@ -257,11 +257,16 @@ extension FlashcardsStore {
         )
         guard cache.request != request else { return }
         cache.load?.cancel()
+        if cache.request?.summary != request.summary || cache.request?.series != request.series {
+            cache.projection = nil
+        }
         cache.request = request
         let reviewSources = entry.sources
         cache.load = Task { @MainActor [weak self, weak cache] in
             do {
-                let result = try await request.readProjection(databaseURL: databaseURL, reviewSources: reviewSources)
+                let result = try await request.readProjection(databaseURL: databaseURL, reviewSources: reviewSources) { ownerId in
+                    try self?.loadConfirmedActivity(ownerId: ownerId)
+                }
                 guard !Task.isCancelled, let self, let cache, cache.request == request,
                       self.progressReviewedAtClientCache?.practice === cache, self.matchesPracticeIdentity(identity),
                       self.progressReviewedAtClientRevision == request.reviewRevision else { return }
@@ -279,14 +284,15 @@ extension FlashcardsStore {
         guard let entry = self.progressReviewedAtClientCache, entry.key.scopeKey == scopeKey,
               let identity = entry.key.practiceIdentity, self.matchesPracticeIdentity(identity) else { return summary }
         let answeredToday = entry.practice.answeredToday == identity
-        if entry.practice.projection?.summary == nil, answeredToday, let badge = self.reviewProgressBadgeSource,
-           badge.scopeKey == scopeKey, badge.summary.hasReviewedToday {
+        if answeredToday, entry.practice.projection?.summary == nil, self.progressSummaryServerBaseCache == nil,
+           let badge = self.reviewProgressBadgeSource, badge.scopeKey == scopeKey, badge.summary.hasReviewedToday {
             return badge.summary
         }
         let projected = entry.practice.projection?.summary ?? summary
-        guard !projected.hasReviewedToday,
-              answeredToday || self.progressSummaryServerBaseCache?.serverBase.summary.hasReviewedToday == true else {
-            return projected
+        guard !projected.hasReviewedToday else { return projected }
+        if !answeredToday {
+            guard let report = self.progressSummaryServerBaseCache,
+                  try ProgressStreakCheckpoint(report: report).dates.contains(scopeKey.to) else { return projected }
         }
         return try progressSummaryByApplyingTodayReviewOverlay(serverBase: projected, referenceLocalDate: scopeKey.to)
     }

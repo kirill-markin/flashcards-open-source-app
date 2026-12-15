@@ -162,6 +162,40 @@ func evaluateProgressStreakFreeze(
     policy: ProgressStreakFreezePolicy
 ) throws -> ProgressStreakFreezeEvaluation {
     try validateProgressStreakFreezePolicy(policy: policy)
+    return try evaluateProgressStreakFreeze(
+        sortedActiveReviewLocalDates: sortedActiveReviewLocalDates, today: today, policy: policy,
+        initialState: createInitialProgressStreakComputationState(policy: policy)
+    )
+}
+
+func evaluateProgressStreakFreeze(
+    sortedActiveReviewLocalDates: [String],
+    today: String,
+    continuing summary: ProgressSummary,
+    evaluatedThrough: String
+) throws -> ProgressStreakFreezeEvaluation {
+    try validateProgressSummaryStreakContract(summary: summary)
+    let freeze = summary.streakFreeze
+    let policy = ProgressStreakFreezePolicy(
+        startCapacity: progressStreakFreezePolicy.startCapacity, maxCapacity: freeze.capacity,
+        unitsPerCredit: freeze.unitsPerCredit, earnedUnitsPerStreakDay: freeze.earnedUnitsPerStreakDay
+    )
+    return try evaluateProgressStreakFreeze(
+        sortedActiveReviewLocalDates: sortedActiveReviewLocalDates, today: today, policy: policy,
+        initialState: ProgressStreakComputationState(
+            balanceUnits: freeze.balanceUnits, currentStreakDays: summary.currentStreakDays,
+            longestStreakDays: summary.longestStreakDays, hasActiveSegment: summary.currentStreakDays > 0,
+            lastEvaluatedDate: evaluatedThrough
+        )
+    )
+}
+
+private func evaluateProgressStreakFreeze(
+    sortedActiveReviewLocalDates: [String],
+    today: String,
+    policy: ProgressStreakFreezePolicy,
+    initialState: ProgressStreakComputationState
+) throws -> ProgressStreakFreezeEvaluation {
     try validateProgressStreakLocalDate(value: today, fieldName: "today")
     try validateSortedProgressStreakActiveReviewLocalDates(sortedActiveReviewLocalDates: sortedActiveReviewLocalDates)
 
@@ -169,10 +203,7 @@ func evaluateProgressStreakFreeze(
         reviewDate <= today
     }
     let accumulatorAfterReviews = try activeReviewLocalDatesThroughToday.reduce(
-        ProgressStreakEvaluationAccumulator(
-            state: createInitialProgressStreakComputationState(policy: policy),
-            statesByDate: [:]
-        )
+        ProgressStreakEvaluationAccumulator(state: initialState, statesByDate: [:])
     ) { accumulator, reviewDate in
         let beforeReview = try addNonReviewedProgressStreakDaysBeforeReview(
             state: accumulator.state,

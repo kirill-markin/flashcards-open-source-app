@@ -71,12 +71,13 @@ extension ProgressPracticeIdentity {
 extension ProgressPracticeRequest {
     @concurrent
     func readProjection(
-        databaseURL: URL, reviewSources: ProgressReviewedAtClientSources
+        databaseURL: URL, reviewSources: ProgressReviewedAtClientSources,
+        loadConfirmedActivity: @MainActor @Sendable (String) throws -> ProgressConfirmedActivity?
     ) async throws -> ProgressPracticeProjection {
         let scope = self.identity.scopeKey
         var dates = Set<String>()
         var reportedDates = Set<String>()
-        let (practice, serverSummary, serverSeries) = try self.identity.readHistory(
+        let (practice, ownerId, serverSummary, serverSeries) = try self.identity.readHistory(
             databaseURL: databaseURL
         ) { core, scopes in
             let sync = WorkspaceSyncStateStore(core: core)
@@ -90,12 +91,12 @@ extension ProgressPracticeRequest {
             let ownerId = active.state.practiceOwnerId
             let serverSummary = self.summary.flatMap {
                 $0.practiceHistoryOwnerId == ownerId && $0.scopeKey == progressSummaryScopeKey(seriesScopeKey: scope)
-                    ? $0.serverBase : nil
+                    ? $0 : nil
             }
             let serverSeries = self.series.flatMap {
                 $0.practiceHistoryOwnerId == ownerId && $0.scopeKey == scope ? $0.serverBase : nil
             }
-            let lifetimeBase = serverSummary?.practicePayload
+            let lifetimeBase = serverSummary?.serverBase.practicePayload
             let periodBase = serverSeries?.practicePayload
             let marks = (lifetimeBase?.practiceHistoryWatermarks ?? []) + (periodBase?.practiceHistoryWatermarks ?? [])
             let requiredWorkspaces = Set(marks.filter { $0.practiceSequenceId > 0 }.map(\.workspaceId))
@@ -151,16 +152,22 @@ extension ProgressPracticeRequest {
                 period: complete || periodBase != nil ? recent : nil,
                 hasCompleteHistory: complete
             )
-            return (snapshot, serverSummary, serverSeries)
+            return (snapshot, ownerId, serverSummary, serverSeries)
         }
-        guard !dates.isEmpty || (practice.lifetime?.answerCount ?? 0) > 0
-                || (practice.period?.answerCount ?? 0) > 0 else {
+        let unreportedPracticeDates = dates.subtracting(reportedDates)
+        let activity = serverSeries == nil || serverSummary == nil ? try await loadConfirmedActivity(ownerId) : nil
+        if serverSeries == nil, let activity { reportedDates.formUnion(activity.dates) }
+        let current = try serverSummary.map(ProgressStreakCheckpoint.init)
+        guard !reviewSources.hasOnlyLocalReviews || (current?.referenceDate != scope.to && serverSeries != nil)
+                || !reportedDates.isEmpty || !dates.isEmpty
+                || (practice.lifetime?.answerCount ?? 0) > 0 || (practice.period?.answerCount ?? 0) > 0 else {
             return ProgressPracticeProjection(practice: practice, summary: nil, states: [:])
         }
+        if let current { reportedDates.formUnion(current.dates) }
         let reviewDates = try reviewSources.personalReviewDates(timeZone: scope.timeZone)
         return try makeProgressPracticeProjection(
-            practice: practice, practiceDates: dates, reportedPracticeDates: reportedDates,
-            reviewDates: reviewDates, serverSummary: serverSummary, serverSeries: serverSeries
+            practice: practice, practiceDates: unreportedPracticeDates, reportedDates: reportedDates,
+            reviewDates: reviewDates, checkpoint: current ?? activity?.checkpoint, serverSeries: serverSeries
         )
     }
 }
