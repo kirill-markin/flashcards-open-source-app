@@ -357,12 +357,35 @@ extension CardStore {
         return localDates.count
     }
 
+    private func loadDeferredReviewCounts(
+        scope: ReviewReadScope,
+        filter: ReviewQuerySQL
+    ) throws -> (due: Int, new: Int) {
+        guard let held = scope.deferredCards(matching: filter) else { return (0, 0) }
+        let rows = try self.core.query(
+            sql: """
+            SELECT COUNT(*), COUNT(*) FILTER (WHERE \(cardStoreActiveReviewNewEligibilitySQL))
+            \(held.clause) AND \(cardStoreActiveReviewDueEligibilitySQL)
+            """,
+            values: held.values + [.integer(scope.nowMillis)]
+        ) { statement in
+            (
+                due: Int(DatabaseCore.columnInt64(statement: statement, index: 0)),
+                new: Int(DatabaseCore.columnInt64(statement: statement, index: 1))
+            )
+        }
+        guard let counts = rows.first else {
+            throw LocalStoreError.database("Expected deferred review counts query to return one row")
+        }
+        return counts
+    }
+
     func loadReviewCounts(
-        workspaceId: String,
-        reviewQueryDefinition: ReviewQueryDefinition,
-        now: Date
+        scope: ReviewReadScope,
+        reviewQueryDefinition: ReviewQueryDefinition
     ) throws -> ReviewCounts {
         let querySQL = try self.makeReviewQuerySQL(reviewQueryDefinition: reviewQueryDefinition)
+        let deferred = try self.loadDeferredReviewCounts(scope: scope, filter: querySQL)
 
         let counts = try self.core.query(
             sql: """
@@ -380,10 +403,10 @@ extension CardStore {
             FROM cards
             WHERE workspace_id = ? AND \(cardStoreReviewableSQL)\(querySQL.clause)
             """,
-            values: [.integer(epochMillis(date: now)), .text(workspaceId)] + querySQL.values
+            values: [.integer(scope.nowMillis), .text(scope.workspaceId)] + querySQL.values
         ) { statement in
             ReviewCounts(
-                dueCount: Int(DatabaseCore.columnInt64(statement: statement, index: 1)),
+                dueCount: Int(DatabaseCore.columnInt64(statement: statement, index: 1)) - deferred.due,
                 totalCount: Int(DatabaseCore.columnInt64(statement: statement, index: 0))
             )
         }
@@ -395,8 +418,10 @@ extension CardStore {
         return reviewCounts
     }
 
-    func loadWorkspaceReviewDueBadgeSnapshot(workspaceId: String, now: Date) throws -> ReviewDueBadgeSnapshot {
-        let nowMillis = epochMillis(date: now)
+    func loadWorkspaceReviewDueBadgeSnapshot(scope: ReviewReadScope) throws -> ReviewDueBadgeSnapshot {
+        let filter = try self.makeReviewQuerySQL(reviewQueryDefinition: .allCards)
+        let deferred = try self.loadDeferredReviewCounts(scope: scope, filter: filter)
+        let next = scope.upcomingDates(matching: filter, limit: 1)
         let snapshots = try self.core.query(
             sql: """
             SELECT
@@ -405,13 +430,12 @@ extension CardStore {
                 +
                 (SELECT COUNT(*) FROM cards INDEXED BY idx_cards_workspace_due_millis_active
                  WHERE workspace_id = ? AND \(cardStoreReviewableSQL) AND \(cardStoreActiveReviewScheduledDueEligibilitySQL)),
-                (SELECT MIN(due_at_millis) FROM cards INDEXED BY idx_cards_workspace_due_millis_active
-                 WHERE workspace_id = ? AND \(cardStoreReviewableSQL) AND due_at IS NOT NULL AND due_at_millis > ?)
+                (\(next.clause))
             """,
-            values: [.text(workspaceId), .text(workspaceId), .integer(nowMillis), .text(workspaceId), .integer(nowMillis)]
+            values: [.text(scope.workspaceId), .text(scope.workspaceId), .integer(scope.nowMillis)] + next.values
         ) { statement in
             ReviewDueBadgeSnapshot(
-                dueCount: Int(DatabaseCore.columnInt64(statement: statement, index: 0)),
+                dueCount: Int(DatabaseCore.columnInt64(statement: statement, index: 0)) - deferred.due,
                 nextDueAt: DatabaseCore.columnOptionalInt(statement: statement, index: 1).map { nextDueAtMillis in
                     Date(timeIntervalSince1970: TimeInterval(nextDueAtMillis) / 1_000)
                 }
@@ -425,65 +449,57 @@ extension CardStore {
         return snapshot
     }
 
-    /// The new cards among the workspace review due badge count.
-    func loadWorkspaceReviewNewCount(workspaceId: String) throws -> Int {
-        let counts = try self.core.query(
+    func loadWorkspaceReviewNewCount(scope: ReviewReadScope) throws -> Int {
+        let filter = try self.makeReviewQuerySQL(reviewQueryDefinition: .allCards)
+        let deferred = try self.loadDeferredReviewCounts(scope: scope, filter: filter)
+        return try self.core.scalarInt(
             sql: """
             SELECT COUNT(*) FROM cards INDEXED BY idx_cards_workspace_new_due_active
             WHERE workspace_id = ? AND \(cardStoreReviewableSQL) AND \(cardStoreActiveReviewNewEligibilitySQL)
             """,
-            values: [.text(workspaceId)]
-        ) { statement in
-            Int(DatabaseCore.columnInt64(statement: statement, index: 0))
-        }
-        guard let count = counts.first else {
-            throw LocalStoreError.database("Expected workspace review new count query to return one row")
-        }
-        return count
+            values: [.text(scope.workspaceId)]
+        ) - deferred.new
     }
 
     func loadWorkspaceReviewDueAdvance(
-        workspaceId: String,
-        countedThrough: Date,
+        previous: ReviewReadScope,
         now: Date
     ) throws -> Int {
-        let counts = try self.core.query(
+        let nowMillis = epochMillis(date: now)
+        let scheduled = try self.core.scalarInt(
             sql: """
             SELECT COUNT(*) FROM cards INDEXED BY idx_cards_workspace_due_millis_active
             WHERE workspace_id = ? AND \(cardStoreReviewableSQL) AND due_at IS NOT NULL
                 AND due_at_millis > ? AND due_at_millis <= ?
             """,
-            values: [.text(workspaceId), .integer(epochMillis(date: countedThrough)), .integer(epochMillis(date: now))]
-        ) { statement in
-            Int(DatabaseCore.columnInt64(statement: statement, index: 0))
-        }
-        guard let count = counts.first else {
-            throw LocalStoreError.database("Expected workspace review due advance query to return one row")
-        }
-        return count
+            values: [.text(previous.workspaceId), .integer(previous.nowMillis), .integer(nowMillis)]
+        )
+        let filter = try self.makeReviewQuerySQL(reviewQueryDefinition: .allCards)
+        guard let held = previous.deferredCards(matching: filter) else { return scheduled }
+        // The badge already subtracted holds at the previous cutoff. Add that
+        // adjustment back and subtract the still-held subset at this cutoff.
+        let adjustment = try self.core.scalarInt(
+            sql: """
+            SELECT COUNT(*) FILTER (WHERE due_at IS NULL OR due_at_millis <= ?)
+                - COUNT(*) FILTER (WHERE d.deferred_until_millis > ?)
+            \(held.clause) AND \(cardStoreActiveReviewDueEligibilitySQL)
+            """,
+            values: [.integer(previous.nowMillis), .integer(nowMillis)] + held.values + [.integer(nowMillis)]
+        )
+        return scheduled + adjustment
     }
 
     /// Due times strictly after `now`, ascending, with one entry per card so equal times keep their count.
     func loadReviewUpcomingDueDates(
-        workspaceId: String,
+        scope: ReviewReadScope,
         reviewQueryDefinition: ReviewQueryDefinition,
-        now: Date,
         limit: Int
     ) throws -> [Date] {
         precondition(limit > 0, "Upcoming due dates limit must be greater than zero")
 
-        let querySQL = try self.makeReviewQuerySQL(reviewQueryDefinition: reviewQueryDefinition)
-
-        return try self.core.query(
-            sql: """
-            SELECT due_at_millis
-            FROM cards
-            WHERE workspace_id = ? AND \(cardStoreReviewableSQL) AND due_at IS NOT NULL AND due_at_millis > ?\(querySQL.clause)
-            ORDER BY due_at_millis ASC
-            LIMIT ?
-            """,
-            values: [.text(workspaceId), .integer(epochMillis(date: now))] + querySQL.values + [.integer(Int64(limit))]
-        ) { statement in
+        let filter = try self.makeReviewQuerySQL(reviewQueryDefinition: reviewQueryDefinition)
+        let query = scope.upcomingDates(matching: filter, limit: limit)
+        return try self.core.query(sql: query.clause, values: query.values) { statement in
             Date(timeIntervalSince1970: TimeInterval(DatabaseCore.columnInt64(statement: statement, index: 0)) / 1_000)
         }
     }
@@ -542,26 +558,35 @@ extension CardStore {
         reviewQueryDefinition: ReviewQueryDefinition,
         now: Date
     ) throws -> Card? {
-        let querySQL = try self.makeReviewQuerySQL(reviewQueryDefinition: reviewQueryDefinition)
-        return try self.core.query(
-            sql: """
-            SELECT
-            \(cardStoreSelectColumnsSQL)
-            FROM cards
-            WHERE workspace_id = ? AND card_id = ? AND deleted_at IS NULL
-                AND \(cardStoreActiveReviewDueEligibilitySQL)\(querySQL.clause)
-            LIMIT 1
-            """,
-            values: [.text(workspaceId), .text(cardId), .integer(epochMillis(date: now))] + querySQL.values
-        ) { statement in
-            try self.mapCard(statement: statement)
-        }.first
+        try self.withReviewRead(workspaceId: workspaceId, now: now) { scope in
+            try self.loadEligibleReviewCards(scope: scope, cardIds: [cardId], reviewQueryDefinition: reviewQueryDefinition)[cardId]
+        }
     }
 
-    /**
-     Loads the first review queue page directly from SQLite so the review tab
-     can show the first card without hydrating all cards in memory.
-     */
+    func loadEligibleReviewCards(
+        scope: ReviewReadScope,
+        cardIds: Set<String>,
+        reviewQueryDefinition: ReviewQueryDefinition
+    ) throws -> [String: Card] {
+        guard !cardIds.isEmpty else { return [:] }
+        let filter = try self.makeReviewQuerySQL(reviewQueryDefinition: reviewQueryDefinition)
+        let querySQL = scope.excludingDeferredCards(from: filter)
+        let placeholders = Array(repeating: "(?)", count: cardIds.count).joined(separator: ", ")
+        let cards = try self.core.query(
+            sql: """
+            WITH requested(id) AS (VALUES \(placeholders))
+            SELECT \(cardStoreSelectColumnsSQL)
+            FROM requested CROSS JOIN cards
+            WHERE card_id = requested.id AND workspace_id = ? AND deleted_at IS NULL
+                AND \(cardStoreActiveReviewDueEligibilitySQL)\(querySQL.clause)
+            """,
+            values: cardIds.map(SQLiteValue.text) + [.text(scope.workspaceId), .integer(scope.nowMillis)] + querySQL.values
+        ) { statement in
+            try self.mapCard(statement: statement)
+        }
+        return Dictionary(uniqueKeysWithValues: cards.map { ($0.cardId, $0) })
+    }
+
     func loadReviewHead(
         workspaceId: String,
         resolvedReviewFilter: ReviewFilter,
@@ -586,10 +611,6 @@ extension CardStore {
         )
     }
 
-    /**
-     Loads the next review queue chunk while excluding cards that are already
-     present in the in-memory review queue.
-     */
     func loadReviewQueueChunk(
         workspaceId: String,
         reviewQueryDefinition: ReviewQueryDefinition,
@@ -613,11 +634,6 @@ extension CardStore {
         )
     }
 
-    /**
-     Loads the first ordered review queue window directly from SQLite so
-     background reconcile can replace the in-memory queue with a canonical
-     prefix from the latest local state.
-     */
     func loadReviewQueueWindow(
         workspaceId: String,
         reviewQueryDefinition: ReviewQueryDefinition,
@@ -640,19 +656,43 @@ extension CardStore {
         )
     }
 
+    func loadReviewTimelineExpiry(
+        scope: ReviewReadScope,
+        reviewQueryDefinition: ReviewQueryDefinition
+    ) throws -> Date? {
+        let nextDueAt = try self.loadReviewUpcomingDueDates(
+            scope: scope,
+            reviewQueryDefinition: reviewQueryDefinition,
+            limit: 1
+        ).first
+        // A held future card can rejoin the preview before it becomes due.
+        let filter = try self.makeReviewQuerySQL(reviewQueryDefinition: reviewQueryDefinition)
+        guard let held = scope.deferredCards(matching: filter) else { return nextDueAt }
+        let firstExpiry = try self.core.query(
+            sql: """
+            SELECT d.deferred_until_millis \(held.clause)
+            ORDER BY d.deferred_until_millis LIMIT 1
+            """,
+            values: held.values
+        ) { statement in
+            Date(timeIntervalSince1970: TimeInterval(DatabaseCore.columnInt64(statement: statement, index: 0)) / 1_000)
+        }.first
+        return [firstExpiry, nextDueAt].compactMap { $0 }.min()
+    }
+
     func loadReviewTimelinePage(
-        workspaceId: String,
+        scope: ReviewReadScope,
         reviewQueryDefinition: ReviewQueryDefinition,
-        now: Date,
         limit: Int,
         offset: Int
     ) throws -> ReviewTimelinePage {
         precondition(limit > 0, "Review timeline page limit must be greater than zero")
         precondition(offset >= 0, "Review timeline page offset must not be negative")
 
-        let querySQL = try self.makeReviewQuerySQL(reviewQueryDefinition: reviewQueryDefinition)
-        let nowMillis = epochMillis(date: now)
-        let cutoffMillis = epochMillis(date: now.addingTimeInterval(-recentDuePriorityWindow))
+        let filter = try self.makeReviewQuerySQL(reviewQueryDefinition: reviewQueryDefinition)
+        let querySQL = scope.excludingDeferredCards(from: filter)
+        let nowMillis = scope.nowMillis
+        let cutoffMillis = scope.recentCutoffMillis
         let pageRows = try self.core.query(
             sql: """
             SELECT
@@ -675,7 +715,7 @@ extension CardStore {
                 card_id ASC
             LIMIT ? OFFSET ?
             """,
-            values: [.text(workspaceId)] + querySQL.values + [
+            values: [.text(scope.workspaceId)] + querySQL.values + [
                 .integer(nowMillis),
                 .integer(cutoffMillis),
                 .integer(nowMillis),
@@ -867,16 +907,12 @@ extension CardStore {
         }
     }
 
-    /**
-     Computes deck counters inside SQLite so deck lists no longer depend on the
-     eager in-memory cards snapshot.
-     */
     func loadDeckCardStats(
-        workspaceId: String,
-        filterDefinition: DeckFilterDefinition,
-        now: Date
+        scope: ReviewReadScope,
+        filterDefinition: DeckFilterDefinition
     ) throws -> DeckCardStats {
         let querySQL = try self.makeDeckStatsQuerySQL(filterDefinition: filterDefinition)
+        let deferred = try self.loadDeferredReviewCounts(scope: scope, filter: querySQL)
         let rows = try self.core.query(
             sql: """
             SELECT
@@ -911,11 +947,11 @@ extension CardStore {
             FROM cards
             WHERE workspace_id = ? AND deleted_at IS NULL\(querySQL.clause)
             """,
-            values: [.integer(epochMillis(date: now)), .text(workspaceId)] + querySQL.values
+            values: [.integer(scope.nowMillis), .text(scope.workspaceId)] + querySQL.values
         ) { statement in
             DeckCardStats(
                 totalCards: Int(DatabaseCore.columnInt64(statement: statement, index: 0)),
-                dueCards: Int(DatabaseCore.columnInt64(statement: statement, index: 1)),
+                dueCards: Int(DatabaseCore.columnInt64(statement: statement, index: 1)) - deferred.due,
                 newCards: Int(DatabaseCore.columnInt64(statement: statement, index: 2)),
                 reviewedCards: Int(DatabaseCore.columnInt64(statement: statement, index: 3))
             )

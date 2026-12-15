@@ -103,23 +103,31 @@ extension LocalDatabase {
         reviewQueryDefinition: ReviewQueryDefinition,
         now: Date
     ) throws -> ReviewCounts {
-        try self.cardStore.loadReviewCounts(
-            workspaceId: workspaceId,
-            reviewQueryDefinition: reviewQueryDefinition,
-            now: now
-        )
+        try self.cardStore.withReviewRead(workspaceId: workspaceId, now: now) { scope in
+            try self.cardStore.loadReviewCounts(scope: scope, reviewQueryDefinition: reviewQueryDefinition)
+        }
     }
 
     func loadWorkspaceReviewDueBadgeSnapshot(workspaceId: String, now: Date) throws -> ReviewDueBadgeSnapshot {
-        try self.cardStore.loadWorkspaceReviewDueBadgeSnapshot(workspaceId: workspaceId, now: now)
+        try self.cardStore.withReviewRead(workspaceId: workspaceId, now: now) { scope in
+            try self.cardStore.loadWorkspaceReviewDueBadgeSnapshot(scope: scope)
+        }
     }
 
     func loadWorkspaceReviewNewCount(workspaceId: String) throws -> Int {
-        try self.cardStore.loadWorkspaceReviewNewCount(workspaceId: workspaceId)
+        try self.loadWorkspaceReviewNewCount(workspaceId: workspaceId, now: Date())
+    }
+
+    func loadWorkspaceReviewNewCount(workspaceId: String, now: Date) throws -> Int {
+        try self.cardStore.withReviewRead(workspaceId: workspaceId, now: now) { scope in
+            try self.cardStore.loadWorkspaceReviewNewCount(scope: scope)
+        }
     }
 
     func loadWorkspaceReviewDueAdvance(workspaceId: String, countedThrough: Date, now: Date) throws -> Int {
-        try self.cardStore.loadWorkspaceReviewDueAdvance(workspaceId: workspaceId, countedThrough: countedThrough, now: now)
+        try self.cardStore.withReviewRead(workspaceId: workspaceId, now: countedThrough) { previous in
+            try self.cardStore.loadWorkspaceReviewDueAdvance(previous: previous, now: now)
+        }
     }
 
     func loadReviewUpcomingDueDates(
@@ -128,12 +136,9 @@ extension LocalDatabase {
         now: Date,
         limit: Int
     ) throws -> [Date] {
-        try self.cardStore.loadReviewUpcomingDueDates(
-            workspaceId: workspaceId,
-            reviewQueryDefinition: reviewQueryDefinition,
-            now: now,
-            limit: limit
-        )
+        try self.cardStore.withReviewRead(workspaceId: workspaceId, now: now) { scope in
+            try self.cardStore.loadReviewUpcomingDueDates(scope: scope, reviewQueryDefinition: reviewQueryDefinition, limit: limit)
+        }
     }
 
     func loadReviewDueCounts(
@@ -155,13 +160,63 @@ extension LocalDatabase {
         limit: Int,
         offset: Int
     ) throws -> ReviewTimelinePage {
-        try self.cardStore.loadReviewTimelinePage(
-            workspaceId: workspaceId,
-            reviewQueryDefinition: reviewQueryDefinition,
-            now: now,
-            limit: limit,
-            offset: offset
-        )
+        try self.cardStore.withReviewRead(workspaceId: workspaceId, now: now) { scope in
+            try self.cardStore.loadReviewTimelinePage(
+                scope: scope,
+                reviewQueryDefinition: reviewQueryDefinition,
+                limit: limit,
+                offset: offset
+            )
+        }
+    }
+
+    func loadReviewTimelinePage(
+        workspaceId: String,
+        reviewQueryDefinition: ReviewQueryDefinition,
+        now: Date,
+        limit: Int,
+        sourceVersion: Int,
+        after cursor: ReviewTimelineCursor?
+    ) throws -> (page: ReviewTimelinePage, next: ReviewTimelineCursor?) {
+        let evaluatedAt = cursor?.evaluatedAt ?? now
+        if let cursor {
+            guard cursor.workspaceId == workspaceId, cursor.queryDefinition == reviewQueryDefinition,
+                  cursor.sourceVersion == sourceVersion, now >= evaluatedAt else {
+                throw CancellationError()
+            }
+            if let expiry = cursor.expiresAt, epochMillis(date: now) >= epochMillis(date: expiry) {
+                throw CancellationError()
+            }
+        }
+        return try self.cardStore.withReviewRead(workspaceId: workspaceId, now: evaluatedAt) { scope in
+            if let cursor, cursor.ownerId != scope.ownerId {
+                throw CancellationError()
+            }
+            let offset = cursor?.offset ?? 0
+            let page = try self.cardStore.loadReviewTimelinePage(
+                scope: scope,
+                reviewQueryDefinition: reviewQueryDefinition,
+                limit: limit,
+                offset: offset
+            )
+            guard page.hasMoreCards else { return (page, nil) }
+            let expiresAt: Date?
+            if let cursor {
+                expiresAt = cursor.expiresAt
+            } else {
+                expiresAt = try self.cardStore.loadReviewTimelineExpiry(scope: scope, reviewQueryDefinition: reviewQueryDefinition)
+            }
+            let next = ReviewTimelineCursor(
+                workspaceId: workspaceId,
+                ownerId: scope.ownerId,
+                queryDefinition: reviewQueryDefinition,
+                sourceVersion: sourceVersion,
+                evaluatedAt: evaluatedAt,
+                expiresAt: expiresAt,
+                offset: offset + page.cards.count
+            )
+            return (page, next)
+        }
     }
 
     func loadEligibleReviewCard(
@@ -170,7 +225,7 @@ extension LocalDatabase {
         reviewFilter: ReviewFilter,
         now: Date
     ) throws -> (card: Card, resolvedReviewQuery: ResolvedReviewQuery)? {
-        try self.core.inReadTransaction {
+        try self.cardStore.withReviewRead(workspaceId: workspaceId, now: now) { scope in
             let resolvedReviewQuery = try self.loadResolvedReviewQuery(
                 workspaceId: workspaceId,
                 reviewFilter: reviewFilter
@@ -178,15 +233,29 @@ extension LocalDatabase {
             guard isMissingDeckReviewFilterFallback(
                 requestedReviewFilter: reviewFilter,
                 resolvedReviewFilter: resolvedReviewQuery.reviewFilter
-            ) == false, let card = try self.cardStore.loadEligibleReviewCard(
-                workspaceId: workspaceId,
-                cardId: cardId,
-                reviewQueryDefinition: resolvedReviewQuery.queryDefinition,
-                now: now
-            ) else {
+            ) == false, let card = try self.cardStore.loadEligibleReviewCards(
+                scope: scope,
+                cardIds: [cardId],
+                reviewQueryDefinition: resolvedReviewQuery.queryDefinition
+            )[cardId] else {
                 return nil
             }
             return (card: card, resolvedReviewQuery: resolvedReviewQuery)
+        }
+    }
+
+    func loadEligibleReviewCards(
+        workspaceId: String,
+        cardIds: Set<String>,
+        reviewQueryDefinition: ReviewQueryDefinition,
+        now: Date
+    ) throws -> [String: Card] {
+        try self.cardStore.withReviewRead(workspaceId: workspaceId, now: now) { scope in
+            try self.cardStore.loadEligibleReviewCards(
+                scope: scope,
+                cardIds: cardIds,
+                reviewQueryDefinition: reviewQueryDefinition
+            )
         }
     }
 
@@ -268,11 +337,17 @@ extension LocalDatabase {
         workspaceId: String,
         now: Date
     ) throws -> DecksListSnapshot {
+        try self.cardStore.withReviewRead(workspaceId: workspaceId, now: now) { scope in
+            try self.loadDecksListSnapshot(scope: scope)
+        }
+    }
+
+    private func loadDecksListSnapshot(scope: ReviewReadScope) throws -> DecksListSnapshot {
+        let workspaceId = scope.workspaceId
         let decks = try self.deckStore.loadDecks(workspaceId: workspaceId)
         let allCardsStats = try self.cardStore.loadDeckCardStats(
-            workspaceId: workspaceId,
-            filterDefinition: DeckFilterDefinition(version: 2, tags: []),
-            now: now
+            scope: scope,
+            filterDefinition: DeckFilterDefinition(version: 2, tags: [])
         )
         let hasDeckTagFilters = decks.contains { deck in
             deck.filterDefinition.tags.isEmpty == false
@@ -290,9 +365,8 @@ extension LocalDatabase {
                 storedTagNames: storedTagNames
             )
             let stats = try self.cardStore.loadDeckCardStats(
-                workspaceId: workspaceId,
-                filterDefinition: filterDefinition,
-                now: now
+                scope: scope,
+                filterDefinition: filterDefinition
             )
             return DeckSummary(
                 deckId: deck.deckId,
@@ -334,7 +408,7 @@ extension LocalDatabase {
         tag: String,
         now: Date
     ) throws -> (stats: DeckCardStats, cards: [Card]) {
-        try self.core.inReadTransaction {
+        try self.cardStore.withReviewRead(workspaceId: workspaceId, now: now) { scope in
             let storedTagNames = try loadStoredTagNames(database: self, workspaceId: workspaceId)
             let filterDefinition = resolveDeckFilterDefinitionTagNames(
                 filterDefinition: buildDeckFilterDefinition(tags: [tag]),
@@ -342,9 +416,8 @@ extension LocalDatabase {
             )
             try Task.checkCancellation()
             let stats = try self.cardStore.loadDeckCardStats(
-                workspaceId: workspaceId,
-                filterDefinition: filterDefinition,
-                now: now
+                scope: scope,
+                filterDefinition: filterDefinition
             )
             try Task.checkCancellation()
             let cards = try self.cardStore.loadCardsMatchingDeck(
