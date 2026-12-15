@@ -69,7 +69,7 @@ Progress shows private Practice totals for all time and the selected period. Rep
 Due counts use [scheduled Review](#scheduled-review) even in Practice. Count each available new or due card once. Holds leave total card counts and raw FSRS forecasts unchanged. Both modes exclude deleted and suspended cards. Suspending a card preserves its FSRS state and due date.
 
 - When the Review screen is inactive, its navigation badge shows the count for the whole workspace.
-- On the Review screen, hide the navigation badge and show the filtered due count on the filter control. In Practice, [Android](../apps/android/feature/review/src/main/java/com/flashcardsopensourceapp/feature/review/ReviewUiStateMapping.kt) shows the total active cards in the filter instead. On Apple platforms, use a native toolbar badge where available and an inline count beside the filter elsewhere.
+- On the Review screen, hide the navigation badge and show the filtered due count on the filter control. On Apple platforms, use a native toolbar badge where available and an inline count beside the filter elsewhere.
 
 Show the exact count and hide it at zero. Counts update under the [non-blocking review](#non-blocking-review) rules.
 

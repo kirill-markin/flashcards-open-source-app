@@ -98,7 +98,7 @@ internal fun ReviewTopBar(
             },
             leadingIcon = { Icon(imageVector = Icons.Outlined.FilterList, contentDescription = null) },
             trailingIcon = if (remainingCount > 0) {
-                { ReviewFilterDueBadge(count = remainingCount, mode = mode) }
+                { ReviewFilterDueBadge(count = remainingCount) }
             } else {
                 null
             },
@@ -172,12 +172,9 @@ internal fun ReviewTopBar(
 }
 
 @Composable
-private fun ReviewFilterDueBadge(count: Int, mode: AnalyticsReviewMode) {
+private fun ReviewFilterDueBadge(count: Int) {
     val badgeContentDescription = pluralStringResource(
-        when (mode) {
-            AnalyticsReviewMode.REVIEW -> R.plurals.review_filter_due_badge_content_description
-            AnalyticsReviewMode.PRACTICE -> R.plurals.review_queue_button_content_description
-        },
+        R.plurals.review_filter_due_badge_content_description,
         count,
         count
     )

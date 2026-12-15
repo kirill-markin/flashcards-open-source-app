@@ -63,7 +63,6 @@ internal fun makeReviewPresentation(
             preparedNextCard = practice?.next,
             currentCardIdForEditing = practice?.current?.card?.cardId,
             isAnswerVisible = current != null && current.sourceId == revealedPracticeId,
-            remainingCount = scheduled.totalCount,
             emptyState = if (loading || current != null) null else ReviewEmptyState(
                 isWorkspaceEmpty = scheduled.emptyState?.isWorkspaceEmpty == true,
                 nextDueAtMillis = null,
