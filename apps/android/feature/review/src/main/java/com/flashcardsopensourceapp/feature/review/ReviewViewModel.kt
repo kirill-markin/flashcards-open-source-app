@@ -157,6 +157,7 @@ class ReviewViewModel(
             queryInputs = null,
             snapshot = loadingReviewSessionSnapshot(textProvider = textProvider),
             countedCardVersions = emptySet(),
+            timelineCount = 0,
             workspaceHasCards = false,
             recoveryDueCount = 0,
             nextRefreshAtMillis = null
@@ -366,11 +367,15 @@ class ReviewViewModel(
             mode = selection
             reviewFilterGeneration++
             resetInput()
-            draftState.update { it.copy(revealedCardId = null, widgetPresentation = null) }
-            scheduledUi = scheduledUi.copy(isAnswerVisible = false, widgetPresentation = null)
+            clearReviewAnswer()
         }
         if (mode == AnalyticsReviewMode.PRACTICE) startPractice()
         publishPresentation()
+    }
+
+    private fun clearReviewAnswer() {
+        draftState.update { it.copy(revealedCardId = null, widgetPresentation = null) }
+        scheduledUi = scheduledUi.copy(isAnswerVisible = false, widgetPresentation = null)
     }
 
     private fun resetInput() {
@@ -583,6 +588,14 @@ class ReviewViewModel(
         return true
     }
 
+    fun showReviewQuestionForHandoff() {
+        if (mode == AnalyticsReviewMode.REVIEW) {
+            if (scheduledUi.isAnswerVisible) handledPresentationId = null
+            clearReviewAnswer()
+        }
+        commitReviewMode(AnalyticsReviewMode.REVIEW)
+    }
+
     suspend fun startSessionOnCardForHandoff(
         requestId: Long,
         workspaceId: String,
@@ -595,7 +608,7 @@ class ReviewViewModel(
             return
         }
 
-        if (workspaceId == activeWorkspaceId) commitReviewMode(AnalyticsReviewMode.REVIEW)
+        commitReviewMode(AnalyticsReviewMode.REVIEW)
         val operationWorkspaceGeneration = workspaceGeneration
         val operationFilterGeneration = reviewFilterGeneration
         val openingActionId = lastActionId
@@ -717,7 +730,8 @@ class ReviewViewModel(
         val draft = draftState.value
         return !state.isRequestedFilterSessionPending && state.sessionWorkspaceId == scope.workspaceId &&
             observed.result.workspaceId == scope.workspaceId && observed.requestedFilter == state.requestedFilter &&
-            draft.presentedCard == card && !isRatingCard(card.cardId) && draft.widgetPresentation?.needsAnswerPosition != true
+            draft.presentedCard == card && !isRatingCard(card.cardId) &&
+            draft.widgetPresentation?.takeIf { it.cardId != null }?.needsAnswerPosition != true
     }
 
     fun revealAnswer() {

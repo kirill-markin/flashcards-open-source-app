@@ -1,9 +1,27 @@
 package com.flashcardsopensourceapp.feature.review
 
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewMode
+import com.flashcardsopensourceapp.data.local.model.media.MediaAsset
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressLeaderboardWindowKey
 import com.flashcardsopensourceapp.data.local.model.review.ReviewDeckFilterOption
 import com.flashcardsopensourceapp.data.local.model.review.ReviewFilter
 import com.flashcardsopensourceapp.data.local.model.review.ReviewTagFilterOption
+
+data class ReviewScreenState(
+    val uiState: ReviewUiState,
+    val mode: AnalyticsReviewMode,
+    val presentationId: String?,
+    val isLaterEnabled: Boolean,
+    val imagesToPrepare: List<MediaAsset>
+) {
+    constructor(presentation: ReviewPresentationState) : this(
+        uiState = presentation.uiState,
+        mode = presentation.mode,
+        presentationId = presentation.presentationId,
+        isLaterEnabled = presentation.isLaterEnabled,
+        imagesToPrepare = reviewImageAssetsToPrepare(presentation)
+    )
+}
 
 data class ReviewProgressBadgeState(
     val streakDays: Int,
@@ -52,6 +70,7 @@ data class ReviewUiState(
     val selectedFilterTitle: String,
     val remainingCount: Int,
     val totalCount: Int,
+    val reviewTimelineCount: Int,
     val reviewedInSessionCount: Int,
     val isAnswerVisible: Boolean,
     val currentCardIdForEditing: String?,

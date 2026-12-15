@@ -68,6 +68,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewMode
 import com.flashcardsopensourceapp.core.ui.bidiWrap
 import com.flashcardsopensourceapp.core.ui.currentResourceLocale
 import com.flashcardsopensourceapp.data.local.model.media.MediaAssetDownloadUrl
@@ -90,12 +91,12 @@ private enum class ReviewTextSelectionSide {
     BACK
 }
 
-internal fun reviewContentBottomPadding(hasCurrentCard: Boolean, isAnswerVisible: Boolean): Dp {
+internal fun reviewContentBottomPadding(hasCurrentCard: Boolean, isAnswerVisible: Boolean, isLaterEnabled: Boolean): Dp {
     if (hasCurrentCard.not()) {
         return 16.dp
     }
 
-    return if (isAnswerVisible) {
+    return if (isAnswerVisible || isLaterEnabled) {
         reviewAnswerGridContentBottomPadding
     } else {
         reviewShowAnswerContentBottomPadding
@@ -105,6 +106,8 @@ internal fun reviewContentBottomPadding(hasCurrentCard: Boolean, isAnswerVisible
 @Composable
 internal fun ReviewContent(
     uiState: ReviewUiState,
+    mode: AnalyticsReviewMode,
+    presentationId: String?,
     widgetAnswerRequestId: Long?,
     isCurrentWidgetRevealRequest: (Long) -> Boolean,
     onWidgetAnswerPositioned: (Long) -> Unit,
@@ -130,24 +133,20 @@ internal fun ReviewContent(
     onToggleBackSpeech: () -> Unit,
     onRequestTagFilter: (String) -> Unit,
     onOpenTags: () -> Unit,
+    inlineActions: (@Composable (Modifier) -> Unit)?,
     modifier: Modifier,
     contentPadding: PaddingValues
 ) {
     val currentCard = uiState.preparedCurrentCard?.card
     val contentEndPadding = contentPadding.calculateEndPadding(layoutDirection = LocalLayoutDirection.current)
-    val presentedCardId: String? = if (uiState.isLoading) {
-        null
-    } else {
-        uiState.preparedCurrentCard?.card?.cardId
-    }
     val isAnswerVisible = uiState.isAnswerVisible || widgetAnswerRequestId != null
-    val listState = rememberLazyListState()
-    var cardLayout by remember(widgetAnswerRequestId) { mutableStateOf<LayoutCoordinates?>(null) }
-    var answerLayout by remember(widgetAnswerRequestId) { mutableStateOf<LayoutCoordinates?>(null) }
-    val frontBringIntoViewRequester = remember { BringIntoViewRequester() }
-    val backBringIntoViewRequester = remember { BringIntoViewRequester() }
+    val listState = key(presentationId) { rememberLazyListState() }
+    var cardLayout by remember(presentationId, widgetAnswerRequestId) { mutableStateOf<LayoutCoordinates?>(null) }
+    var answerLayout by remember(presentationId, widgetAnswerRequestId) { mutableStateOf<LayoutCoordinates?>(null) }
+    val frontBringIntoViewRequester = remember(presentationId) { BringIntoViewRequester() }
+    val backBringIntoViewRequester = remember(presentationId) { BringIntoViewRequester() }
     var textSelectionSide by remember(
-        presentedCardId,
+        presentationId,
         currentCard?.frontText,
         currentCard?.backText,
         isAnswerVisible,
@@ -156,8 +155,8 @@ internal fun ReviewContent(
         mutableStateOf<ReviewTextSelectionSide?>(value = null)
     }
 
-    LaunchedEffect(presentedCardId, isAnswerVisible, widgetAnswerRequestId) {
-        val relocation = onConsumeRelocationTarget(presentedCardId, isAnswerVisible)
+    LaunchedEffect(presentationId, isAnswerVisible, widgetAnswerRequestId) {
+        val relocation = onConsumeRelocationTarget(presentationId, isAnswerVisible)
         if (widgetAnswerRequestId != null) {
             // Measure the full card before drawing it so a long front cannot push the answer out of view.
             val offset = snapshotFlow {
@@ -186,6 +185,7 @@ internal fun ReviewContent(
     if (uiState.isLoading.not() && uiState.preparedCurrentCard == null && uiState.emptyState != null) {
         ReviewEmptyContent(
             emptyState = uiState.emptyState,
+            mode = mode,
             selectedFilter = uiState.selectedFilter,
             selectedFilterTitle = uiState.selectedFilterTitle,
             onCreateCard = onCreateCard,
@@ -202,11 +202,10 @@ internal fun ReviewContent(
     LazyColumn(
         state = listState,
         contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
         userScrollEnabled = widgetAnswerRequestId == null,
         modifier = modifier.fillMaxSize()
     ) {
-        item {
+        item(key = presentationId) {
             when {
                 uiState.isLoading -> {
                     LoadingReviewState()
@@ -253,6 +252,7 @@ internal fun ReviewContent(
                         answerModifier = if (widgetAnswerRequestId == null) Modifier else Modifier
                             .onGloballyPositioned { answerLayout = it }
                     )
+                    inlineActions?.invoke(Modifier.padding(top = 16.dp))
                 }
 
                 else -> Unit

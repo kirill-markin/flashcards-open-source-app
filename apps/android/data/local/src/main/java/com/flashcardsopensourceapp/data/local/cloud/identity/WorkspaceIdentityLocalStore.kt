@@ -221,7 +221,7 @@ internal class WorkspaceIdentityLocalStore(
             ) { "Cannot verify the original Later receipt." }
             if (!payload.has(archivedDeferralWorkspaceKey)) {
                 val hold = database.reviewModeDao().loadDeferral(owner, source, row.entityId)
-                if (hold?.lastOperationId == id && hold.lastModifiedByReplicaId == replica && hold.deletedAtMillis == null) {
+                if (hold != null && hold.lastOperationId == id && hold.lastModifiedByReplicaId == replica && hold.deletedAtMillis == null) {
                     payload.put(archivedReplayHoldKey, true)
                 }
                 payload.put(archivedDeferralWorkspaceKey, source)

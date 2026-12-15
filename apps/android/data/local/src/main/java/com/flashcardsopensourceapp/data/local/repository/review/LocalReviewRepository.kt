@@ -201,6 +201,7 @@ class LocalReviewRepository(
                             nowMillis = System.currentTimeMillis()
                         ),
                         countedCardVersions = emptySet(),
+                        timelineCount = 0,
                         workspaceHasCards = false,
                         recoveryDueCount = 0,
                         nextRefreshAtMillis = null
@@ -301,6 +302,7 @@ class LocalReviewRepository(
                     workspaceDueCount = workspaceDueCount,
                     workspaceHasCards = workspaceHasCards,
                     totalCount = totalCount,
+                    timelineCount = totalCount - filtered.holds.size,
                     trackedCards = observeTrackedReviewCards(
                         database = database,
                         workspaceId = queryBase.scope.workspaceId,
@@ -380,6 +382,7 @@ class LocalReviewRepository(
                 queryInputs = inputs,
                 snapshot = snapshot,
                 countedCardVersions = countedCardVersions,
+                timelineCount = rows.timelineCount,
                 workspaceHasCards = rows.workspaceHasCards,
                 recoveryDueCount = rows.workspaceDueCount?.dueCount ?: 0,
                 nextRefreshAtMillis = listOfNotNull(
@@ -1087,6 +1090,7 @@ private data class BoundedReviewRows(
     val workspaceDueCount: ReviewDueBadgeCountRow?,
     val workspaceHasCards: Boolean,
     val totalCount: Int,
+    val timelineCount: Int,
     val trackedCards: List<CardWithRelations>
 )
 

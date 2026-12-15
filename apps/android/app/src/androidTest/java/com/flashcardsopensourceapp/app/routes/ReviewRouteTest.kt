@@ -7,6 +7,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.getOrNull
@@ -14,9 +18,12 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -24,12 +31,17 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.flashcardsopensourceapp.app.FirebaseAppInstrumentationTimeoutTest
 import com.flashcardsopensourceapp.app.observability.NoopAppObservability
 import com.flashcardsopensourceapp.core.observability.AndroidReviewReactionSource
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewMode
+import com.flashcardsopensourceapp.core.observability.analytics.NoOpAnalytics
 import com.flashcardsopensourceapp.core.ui.theme.FlashcardsTheme
 import com.flashcardsopensourceapp.data.local.model.progress.ProgressLeaderboardWindowKey
 import com.flashcardsopensourceapp.data.local.model.review.ReviewFilter
@@ -40,6 +52,7 @@ import com.flashcardsopensourceapp.feature.review.ReviewEmptyState
 import com.flashcardsopensourceapp.feature.review.ReviewLeaderboardBadgeState
 import com.flashcardsopensourceapp.feature.review.ReviewProgressBadgeState
 import com.flashcardsopensourceapp.feature.review.ReviewRoute
+import com.flashcardsopensourceapp.feature.review.ReviewScreenState
 import com.flashcardsopensourceapp.feature.review.ReviewUiState
 import com.flashcardsopensourceapp.feature.review.reviewFilterAllCardsOptionTag
 import com.flashcardsopensourceapp.feature.review.reviewFilterButtonTag
@@ -47,6 +60,12 @@ import com.flashcardsopensourceapp.feature.review.reviewFilterSheetTag
 import com.flashcardsopensourceapp.feature.review.reviewFilterTagOptionTag
 import com.flashcardsopensourceapp.feature.review.reviewLeaderboardShortcutTag
 import com.flashcardsopensourceapp.feature.review.reviewManageDecksButtonTag
+import com.flashcardsopensourceapp.feature.review.reviewModeDescriptionTag
+import com.flashcardsopensourceapp.feature.review.reviewModePracticeTag
+import com.flashcardsopensourceapp.feature.review.reviewModeReviewTag
+import com.flashcardsopensourceapp.feature.review.reviewOptionsButtonTag
+import com.flashcardsopensourceapp.feature.review.reviewOptionsCloseButtonTag
+import com.flashcardsopensourceapp.feature.review.reviewOptionsSheetTag
 import com.flashcardsopensourceapp.feature.review.reviewProgressBadgeTag
 import com.flashcardsopensourceapp.feature.review.reviewQueueButtonTag
 import com.flashcardsopensourceapp.feature.review.reaction.rememberReviewReactionLottieConfigurationStore
@@ -67,9 +86,11 @@ class ReviewRouteTest : FirebaseAppInstrumentationTimeoutTest() {
 
     @Test
     fun reviewRouteShowsTopBarShortcutSemanticsAndNavigatesToProgress() {
+        lateinit var inputModeManager: InputModeManager
         var openLeaderboardCalls = 0
         var openProgressCalls = 0
-        var openPreviewCalls = 0
+        val previews = mutableListOf<AnalyticsReviewMode>()
+        val commits = mutableListOf<AnalyticsReviewMode>()
         var screenVisibleCalls = 0
         val leaderboardRank = 3
         val leaderboardShortcutContentDescription = composeRule.activity.getString(
@@ -86,11 +107,17 @@ class ReviewRouteTest : FirebaseAppInstrumentationTimeoutTest() {
         )
         val reviewQueueContentDescription = composeRule.activity.resources.getQuantityString(
             ReviewStringResources.plurals.review_queue_button_content_description,
+            7,
+            7
+        )
+        val practiceQueueContentDescription = composeRule.activity.resources.getQuantityString(
+            ReviewStringResources.plurals.review_queue_button_content_description,
             10,
             10
         )
 
         composeRule.setContent {
+            inputModeManager = LocalInputModeManager.current
             FlashcardsTheme {
                 val reviewReactionLottieConfigurationStore =
                     rememberReviewReactionLottieConfigurationStore(
@@ -100,44 +127,26 @@ class ReviewRouteTest : FirebaseAppInstrumentationTimeoutTest() {
                         observability = remember { NoopAppObservability() }
                     )
                 ReviewRoute(
-                    uiState = ReviewUiState(
-                        isLoading = false,
-                        widgetPresentation = null,
-                        sessionWorkspaceId = "review-route-test-workspace",
-                        requestedFilter = ReviewFilter.AllCards,
-                        isRequestedFilterSessionPending = false,
-                        selectedFilter = ReviewFilter.AllCards,
-                        selectedFilterTitle = "All cards",
-                        remainingCount = 4,
-                        totalCount = 10,
-                        reviewedInSessionCount = 0,
-                        isAnswerVisible = false,
-                        currentCardIdForEditing = null,
-                        preparedCurrentCard = null,
-                        preparedNextCard = null,
-                        availableDeckFilters = emptyList(),
-                        availableTagFilters = emptyList(),
-                        areFilterOptionsLoaded = true,
-                        reviewLeaderboardBadge = ReviewLeaderboardBadgeState(
-                            rank = leaderboardRank,
-                            windowKey = ProgressLeaderboardWindowKey.LAST_24_HOURS,
-                            isInteractive = true
-                        ),
-                        previewGeneration = 0L,
-                        isPreviewLoading = false,
-                        previewItems = emptyList(),
-                        hasMorePreviewCards = false,
-                        emptyState = ReviewEmptyState(isWorkspaceEmpty = false, nextDueAtMillis = null, allCardsDueCount = 0),
-                        reviewProgressBadge = ReviewProgressBadgeState(
-                            streakDays = 120,
-                            hasReviewedToday = false,
-                            isInteractive = true
-                        ),
-                        previewErrorMessage = "",
-                        errorMessage = "",
-                        isNotificationPermissionPromptVisible = false,
-                        isHardAnswerReminderVisible = false
+                    screen = reviewRouteScreen(
+                        reviewRouteUiState(false, ReviewFilter.AllCards).copy(
+                            remainingCount = 4,
+                            totalCount = 10,
+                            reviewTimelineCount = 7,
+                            reviewLeaderboardBadge = ReviewLeaderboardBadgeState(
+                                rank = leaderboardRank,
+                                windowKey = ProgressLeaderboardWindowKey.LAST_24_HOURS,
+                                isInteractive = true
+                            ),
+                            reviewProgressBadge = ReviewProgressBadgeState(
+                                streakDays = 120,
+                                hasReviewedToday = false,
+                                isInteractive = true
+                            )
+                        )
                     ),
+                    analytics = NoOpAnalytics,
+                    widgetRequestId = null,
+                    onWidgetRequest = {},
                     widgetRevealRequestId = null,
                     isCurrentWidgetRevealRequest = { false },
                     onWidgetAnswerPositioned = {},
@@ -149,9 +158,11 @@ class ReviewRouteTest : FirebaseAppInstrumentationTimeoutTest() {
                     isOnboardingSurfaceAvailable = true,
                     observability = remember { NoopAppObservability() },
                     onSelectFilter = { _, _, _ -> },
-                    onOpenPreview = {
-                        openPreviewCalls += 1
-                    },
+                    onPrewarmMode = {},
+                    onCommitMode = { commits += it },
+                    onOpenPreview = { previews += it },
+                    onOpenLaterSettings = {},
+                    onOpenPracticeSettings = {},
                     onOpenCurrentCard = {},
                     onOpenCurrentCardWithAi = { _, _, _, _ -> },
                     onOpenDeckManagement = {},
@@ -181,11 +192,10 @@ class ReviewRouteTest : FirebaseAppInstrumentationTimeoutTest() {
                     },
                     onReviewSurfaceBusyChanged = {},
                     onFilterSheetVisibilityChanged = {},
-                    onRevealAnswer = {},
-                    onRateAgain = {},
-                    onRateHard = {},
-                    onRateGood = {},
-                    onRateEasy = {},
+                    onPresentationDrawn = {},
+                    onRevealAnswer = { false },
+                    onLater = { false },
+                    onRateCard = { _, _, _ -> false },
                     onDismissHardAnswerReminder = {},
                     onDismissErrorMessage = {},
                     notificationPermissionPromptContinueAction = NotificationPermissionPromptContinueAction.REQUEST_PERMISSION,
@@ -199,17 +209,42 @@ class ReviewRouteTest : FirebaseAppInstrumentationTimeoutTest() {
             screenVisibleCalls > 0
         }
 
+        composeRule.onNodeWithText("99+").assertIsDisplayed()
+        composeRule.onNodeWithTag(reviewOptionsButtonTag).performClick()
+        composeRule.onNodeWithTag(reviewModeReviewTag).assertIsSelected()
+        composeRule.onNodeWithTag(reviewQueueButtonTag).performScrollTo().assert(
+            hasSemanticsValue(
+                key = SemanticsProperties.ContentDescription,
+                expectedValue = listOf(reviewQueueContentDescription)
+            )
+        )
+        composeRule.onNodeWithTag(reviewModePracticeTag).performScrollTo().performClick()
+        composeRule.onNodeWithTag(reviewModePracticeTag).assertIsSelected()
+        composeRule.onNodeWithTag(reviewModeDescriptionTag).assertTextEquals(
+            reviewString(ReviewStringResources.string.review_mode_practice_description)
+        )
+        pressBack()
+        composeRule.onNodeWithTag(reviewOptionsSheetTag).assertIsDisplayed()
         composeRule.onNodeWithTag(reviewQueueButtonTag)
+            .performScrollTo()
             .assertIsDisplayed()
             .assert(
                 hasSemanticsValue(
                     key = SemanticsProperties.ContentDescription,
-                    expectedValue = listOf(reviewQueueContentDescription)
+                    expectedValue = listOf(practiceQueueContentDescription)
                 )
             )
             .performClick()
         composeRule.onAllNodesWithText("10").assertCountEquals(0)
-        composeRule.onNodeWithText("99+").assertIsDisplayed()
+        assertEquals(listOf(AnalyticsReviewMode.PRACTICE), previews)
+        assertTrue(commits.isEmpty())
+        composeRule.onNodeWithTag(reviewModeReviewTag).performScrollTo().performClick()
+        val compact = composeRule.activity.resources.configuration.screenWidthDp < 600
+        if (compact) {
+            composeRule.onNodeWithTag(reviewLeaderboardShortcutTag).performScrollTo()
+        } else {
+            composeRule.onNodeWithTag(reviewOptionsCloseButtonTag).performClick()
+        }
         composeRule.onNodeWithText("3").assertIsDisplayed()
         composeRule.onNodeWithTag(reviewLeaderboardShortcutTag)
             .assertIsDisplayed()
@@ -220,6 +255,15 @@ class ReviewRouteTest : FirebaseAppInstrumentationTimeoutTest() {
                 )
             )
             .performClick()
+        if (compact) composeRule.onNodeWithTag(reviewOptionsCloseButtonTag).performClick()
+        composeRule.onNodeWithTag(reviewOptionsSheetTag).assertDoesNotExist()
+        assertEquals(listOf(AnalyticsReviewMode.REVIEW), commits)
+        composeRule.runOnIdle { inputModeManager.requestInputMode(InputMode.Keyboard) }
+        composeRule.onNodeWithTag(reviewOptionsButtonTag).performClick()
+        composeRule.onNodeWithTag(reviewOptionsCloseButtonTag).assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        composeRule.onNodeWithTag(reviewOptionsSheetTag).assertDoesNotExist()
+        composeRule.onNodeWithTag(reviewOptionsButtonTag).assertIsFocused()
+        assertEquals(listOf(AnalyticsReviewMode.REVIEW, AnalyticsReviewMode.REVIEW), commits)
         composeRule.onNodeWithTag(reviewProgressBadgeTag)
             .assertIsDisplayed()
             .assert(
@@ -238,7 +282,6 @@ class ReviewRouteTest : FirebaseAppInstrumentationTimeoutTest() {
 
         assertTrue(screenVisibleCalls > 0)
         assertEquals(1, openLeaderboardCalls)
-        assertEquals(1, openPreviewCalls)
         assertEquals(1, openProgressCalls)
     }
 
@@ -476,7 +519,10 @@ private fun ReviewRouteTestContent(
                 observability = remember { NoopAppObservability() }
             )
         ReviewRoute(
-            uiState = uiState,
+            screen = reviewRouteScreen(uiState),
+            analytics = NoOpAnalytics,
+            widgetRequestId = null,
+            onWidgetRequest = {},
             widgetRevealRequestId = null,
             isCurrentWidgetRevealRequest = { false },
             onWidgetAnswerPositioned = {},
@@ -488,7 +534,11 @@ private fun ReviewRouteTestContent(
             isOnboardingSurfaceAvailable = true,
             observability = remember { NoopAppObservability() },
             onSelectFilter = onSelectFilter,
+            onPrewarmMode = {},
+            onCommitMode = {},
             onOpenPreview = {},
+            onOpenLaterSettings = {},
+            onOpenPracticeSettings = {},
             onOpenCurrentCard = {},
             onOpenCurrentCardWithAi = { _, _, _, _ -> },
             onOpenDeckManagement = onOpenDeckManagement,
@@ -507,11 +557,10 @@ private fun ReviewRouteTestContent(
                 )
             },
             onConsumeRelocationTarget = { _, _ -> null },
-            onRevealAnswer = {},
-            onRateAgain = {},
-            onRateHard = {},
-            onRateGood = {},
-            onRateEasy = {},
+            onPresentationDrawn = {},
+            onRevealAnswer = { false },
+            onLater = { false },
+            onRateCard = { _, _, _ -> false },
             onDismissHardAnswerReminder = {},
             onDismissErrorMessage = {},
             notificationPermissionPromptContinueAction = NotificationPermissionPromptContinueAction.REQUEST_PERMISSION,
@@ -525,6 +574,14 @@ private fun ReviewRouteTestContent(
         )
     }
 }
+
+private fun reviewRouteScreen(uiState: ReviewUiState) = ReviewScreenState(
+    uiState = uiState,
+    mode = AnalyticsReviewMode.REVIEW,
+    presentationId = null,
+    isLaterEnabled = true,
+    imagesToPrepare = emptyList()
+)
 
 private fun reviewRouteUiState(
     isLoading: Boolean,
@@ -540,6 +597,7 @@ private fun reviewRouteUiState(
         selectedFilterTitle = "Review filter",
         remainingCount = 0,
         totalCount = 0,
+        reviewTimelineCount = 0,
         reviewedInSessionCount = 0,
         isAnswerVisible = false,
         currentCardIdForEditing = null,

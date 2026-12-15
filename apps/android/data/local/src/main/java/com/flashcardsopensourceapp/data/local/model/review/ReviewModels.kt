@@ -161,6 +161,8 @@ data class ReviewSessionQueryResult(
     val snapshot: ReviewSessionSnapshot,
     /** Membership in the due count for the bounded queue and tracked cards, read in the same transaction. */
     val countedCardVersions: Set<PendingReviewedCard>,
+    /** All active cards in the filter, including future cards but excluding current Review holds. */
+    val timelineCount: Int,
     val workspaceHasCards: Boolean,
     val recoveryDueCount: Int,
     /** The next change to either count, which can precede the selected scope's next due time. */

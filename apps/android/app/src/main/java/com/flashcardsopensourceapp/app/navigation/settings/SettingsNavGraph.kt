@@ -1,8 +1,11 @@
 package com.flashcardsopensourceapp.app.navigation.settings
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
@@ -15,9 +18,12 @@ import com.flashcardsopensourceapp.app.navigation.ai.AiChatCustomInstructionsDes
 import com.flashcardsopensourceapp.app.navigation.ai.registerAiChatCustomInstructionsDestination
 import com.flashcardsopensourceapp.app.premium.PremiumPresenter
 import com.flashcardsopensourceapp.app.navigation.AppPackageInfo
+import com.flashcardsopensourceapp.app.navigation.ReviewDestination
 import com.flashcardsopensourceapp.app.navigation.SettingsDestination
 import com.flashcardsopensourceapp.feature.settings.review.LaterSettingsRoute
+import com.flashcardsopensourceapp.feature.settings.review.LocalReviewDurationEdits
 import com.flashcardsopensourceapp.feature.settings.review.PracticeSettingsRoute
+import com.flashcardsopensourceapp.feature.settings.review.ReviewDurationEdits
 import kotlinx.coroutines.CoroutineScope
 
 internal fun NavGraphBuilder.registerSettingsNavGraph(
@@ -93,31 +99,46 @@ private fun NavGraphBuilder.registerReviewTimingDestinations(
             val settingsViewModel = settingsRootViewModel(appGraph, root)
             val uiState by settingsViewModel.reviewTimingUiState.collectAsStateWithLifecycle()
             val focusManager = LocalFocusManager.current
-            // Commit on navigation, including a tab change, without submitting on an activity pause.
+            val edits = remember(backStackEntry) {
+                ReviewDurationEdits(navController.previousBackStackEntry?.savedStateHandle ?: root.savedStateHandle)
+            }
+            fun goBack() {
+                if (navController.currentBackStackEntry != backStackEntry) return
+                val canLeave = edits.submitOnDeparture()
+                focusManager.clearFocus()
+                if (canLeave) navController.popBackStack()
+            }
+            BackHandler(onBack = ::goBack)
             DisposableEffect(navController, backStackEntry, focusManager) {
                 var current = false
-                val listener = NavController.OnDestinationChangedListener { controller, _, _ ->
+                val listener = NavController.OnDestinationChangedListener { controller, destination, _ ->
                     val active = controller.currentBackStackEntry == backStackEntry
-                    if (current && !active) focusManager.clearFocus()
+                    if (current && !active) {
+                        // A widget or notification can navigate before the activity regains window focus.
+                        if (destination.route == ReviewDestination.route) edits.submitOnDeparture()
+                        focusManager.clearFocus()
+                    }
                     current = active
                 }
                 navController.addOnDestinationChangedListener(listener)
                 onDispose { navController.removeOnDestinationChangedListener(listener) }
             }
 
-            if (route == SettingsLaterDestination.route) {
-                LaterSettingsRoute(
-                    uiState = uiState,
-                    onToggleLater = settingsViewModel::toggleLater,
-                    onSubmitDuration = settingsViewModel::submitReviewDuration,
-                    onBack = { navController.popBackStack() }
-                )
-            } else {
-                PracticeSettingsRoute(
-                    uiState = uiState,
-                    onSubmitDuration = settingsViewModel::submitReviewDuration,
-                    onBack = { navController.popBackStack() }
-                )
+            CompositionLocalProvider(LocalReviewDurationEdits provides edits) {
+                if (route == SettingsLaterDestination.route) {
+                    LaterSettingsRoute(
+                        uiState = uiState,
+                        onToggleLater = settingsViewModel::toggleLater,
+                        onSubmitDuration = settingsViewModel::submitReviewDuration,
+                        onBack = ::goBack
+                    )
+                } else {
+                    PracticeSettingsRoute(
+                        uiState = uiState,
+                        onSubmitDuration = settingsViewModel::submitReviewDuration,
+                        onBack = ::goBack
+                    )
+                }
             }
         }
     }

@@ -17,12 +17,14 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -43,6 +45,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewTimingControl
 import com.flashcardsopensourceapp.data.local.model.sync.ReviewDelay
@@ -58,6 +61,20 @@ import java.util.Locale
 
 fun settingsReviewDurationFieldTag(control: AnalyticsReviewTimingControl): String =
     "${control.screen.wireValue}_${control.field}_field"
+
+class ReviewDurationEdits(internal val drafts: SavedStateHandle) {
+    internal val fields = mutableSetOf<() -> Boolean>()
+
+    fun submitOnDeparture(): Boolean {
+        var canLeave = true
+        fields.forEach { submit -> if (!submit()) canLeave = false }
+        return canLeave
+    }
+}
+
+val LocalReviewDurationEdits = staticCompositionLocalOf<ReviewDurationEdits> {
+    error("Review timing fields need their destination's edit scope.")
+}
 
 @Composable
 internal fun ReviewTimingSettingsScreen(
@@ -106,27 +123,37 @@ internal fun ReviewDurationField(
     val seconds = state.preferences.seconds(delay)
     val unitSeconds = if (delay == ReviewDelay.REVIEW_LATER) 3600 else 60
     val savedText = remember(locale, seconds, unitSeconds) { formatDuration(seconds, unitSeconds, locale) }
-    var draft by rememberSaveable { mutableStateOf<String?>(null) }
-    var inputError by rememberSaveable { mutableStateOf<Int?>(null) }
+    val edits = LocalReviewDurationEdits.current
+    val fieldKey = "reviewDuration:${state.status.owner}:${control.name}"
+    val draftState = remember(edits, fieldKey) { edits.drafts.getMutableStateFlow<String?>(fieldKey, null) }
+    val errorState = remember(edits, fieldKey) { edits.drafts.getMutableStateFlow<Int?>("$fieldKey:error", null) }
+    val draft by draftState.collectAsState()
+    val inputError by errorState.collectAsState()
     var focused by remember { mutableStateOf(false) }
 
     fun submit(): Boolean {
-        val text = draft ?: return true
-        if (inputError != null) return false
+        val text = draftState.value ?: return true
+        if (errorState.value != null) return false
         return when (val parsed = parseDuration(text, unitSeconds, locale)) {
             is DurationInput.Invalid -> {
-                inputError = parsed.message
+                errorState.value = parsed.message
                 onSubmit(state.status.owner, control, null)
                 false
             }
             is DurationInput.Valid -> {
-                draft = null
+                draftState.value = null
                 onSubmit(state.status.owner, control, parsed.seconds)
                 true
             }
         }
     }
 
+    DisposableEffect(edits, state.status.owner, control, locale) {
+        // Show a new error once. Another Back can leave the draft with the invoking entry.
+        val submitField = { errorState.value != null || submit() }
+        edits.fields.add(submitField)
+        onDispose { edits.fields.remove(submitField) }
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         if (draft != null && inputError == null) focusRequester.requestFocus()
     }
@@ -150,8 +177,8 @@ internal fun ReviewDurationField(
         OutlinedTextField(
             value = draft ?: savedText,
             onValueChange = { text ->
-                draft = text
-                inputError = null
+                draftState.value = text
+                errorState.value = null
             },
             label = { Text(label) },
             isError = message != null,
@@ -182,8 +209,8 @@ internal fun ReviewDurationField(
         // Decimal keyboards may lack a colon, even when correcting a clock value.
         TextButton(
             onClick = {
-                draft = clockText
-                inputError = null
+                draftState.value = clockText
+                errorState.value = null
                 focusRequester.requestFocus()
                 keyboard?.show()
             },

@@ -2,6 +2,10 @@ package com.flashcardsopensourceapp.app.routes
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -15,6 +19,8 @@ import com.flashcardsopensourceapp.feature.review.ReviewLeaderboardBadgeState
 import com.flashcardsopensourceapp.feature.review.ReviewPreviewRoute
 import com.flashcardsopensourceapp.feature.review.ReviewProgressBadgeState
 import com.flashcardsopensourceapp.feature.review.ReviewUiState
+import com.flashcardsopensourceapp.feature.review.reviewPreviewBackButtonTag
+import com.flashcardsopensourceapp.feature.review.reviewPreviewErrorTag
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -45,6 +51,7 @@ class ReviewPreviewRouteTest : FirebaseAppInstrumentationTimeoutTest() {
                         selectedFilterTitle = "All cards",
                         remainingCount = 0,
                         totalCount = 0,
+                        reviewTimelineCount = 0,
                         reviewedInSessionCount = 0,
                         isAnswerVisible = false,
                         currentCardIdForEditing = null,
@@ -81,6 +88,7 @@ class ReviewPreviewRouteTest : FirebaseAppInstrumentationTimeoutTest() {
             }
         }
 
+        composeRule.onNodeWithTag(reviewPreviewBackButtonTag).assertIsDisplayed()
         composeRule.onNodeWithText("All cards").assertIsDisplayed()
         assertEquals(
             0,
@@ -110,6 +118,7 @@ class ReviewPreviewRouteTest : FirebaseAppInstrumentationTimeoutTest() {
                         selectedFilterTitle = "All cards",
                         remainingCount = 0,
                         totalCount = 0,
+                        reviewTimelineCount = 0,
                         reviewedInSessionCount = 0,
                         isAnswerVisible = false,
                         currentCardIdForEditing = null,
@@ -167,6 +176,7 @@ class ReviewPreviewRouteTest : FirebaseAppInstrumentationTimeoutTest() {
                         selectedFilterTitle = "All cards",
                         remainingCount = 0,
                         totalCount = 0,
+                        reviewTimelineCount = 0,
                         reviewedInSessionCount = 0,
                         isAnswerVisible = false,
                         currentCardIdForEditing = null,
@@ -207,7 +217,7 @@ class ReviewPreviewRouteTest : FirebaseAppInstrumentationTimeoutTest() {
 
         composeRule.onNodeWithText("Queue couldn't be loaded").assertIsDisplayed()
         composeRule.onNodeWithText("Preview failed to load.").assertIsDisplayed()
-        composeRule.onNodeWithText("Retry").performClick()
+        composeRule.onNode(hasClickAction().and(hasAnyAncestor(hasTestTag(reviewPreviewErrorTag)))).performClick()
         composeRule.waitUntil(timeoutMillis = 5_000L) {
             retryCalls == 1
         }

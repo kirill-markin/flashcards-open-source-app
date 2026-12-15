@@ -5,6 +5,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -21,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -30,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -52,6 +55,10 @@ import androidx.lifecycle.repeatOnLifecycle
 import coil3.SingletonImageLoader
 import com.flashcardsopensourceapp.core.observability.AndroidReviewReactionStage
 import com.flashcardsopensourceapp.core.observability.AppObservability
+import com.flashcardsopensourceapp.core.observability.analytics.Analytics
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsEvent
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewMenuAction
+import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewMode
 import com.flashcardsopensourceapp.core.ui.bidiWrap
 import com.flashcardsopensourceapp.core.ui.currentResourceLocale
 import com.flashcardsopensourceapp.data.local.model.cards.normalizeTagKey
@@ -85,7 +92,10 @@ val LocalReviewRecentTagBadges = staticCompositionLocalOf<RecentTagBadgeStore?> 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReviewRoute(
-    uiState: ReviewUiState,
+    screen: ReviewScreenState,
+    analytics: Analytics,
+    widgetRequestId: Long?,
+    onWidgetRequest: suspend (Long) -> Unit,
     widgetRevealRequestId: Long?,
     isCurrentWidgetRevealRequest: (Long) -> Boolean,
     onWidgetAnswerPositioned: (Long) -> Unit,
@@ -97,7 +107,11 @@ fun ReviewRoute(
     isOnboardingSurfaceAvailable: Boolean,
     observability: AppObservability,
     onSelectFilter: (String, ReviewFilter, ReviewFilter) -> Unit,
-    onOpenPreview: () -> Unit,
+    onPrewarmMode: (AnalyticsReviewMode) -> Unit,
+    onCommitMode: (AnalyticsReviewMode) -> Unit,
+    onOpenPreview: (AnalyticsReviewMode) -> Unit,
+    onOpenLaterSettings: () -> Unit,
+    onOpenPracticeSettings: () -> Unit,
     onOpenCurrentCard: (String) -> Unit,
     onOpenCurrentCardWithAi: (
         cardId: String,
@@ -113,11 +127,10 @@ fun ReviewRoute(
     onLoadManagedMediaFile: suspend (String) -> ReviewMediaAssetFile,
     onLoadManagedMediaDownloadUrl: suspend (String) -> MediaAssetDownloadUrl,
     onConsumeRelocationTarget: (String?, Boolean) -> ReviewRelocationTarget?,
-    onRevealAnswer: () -> Unit,
-    onRateAgain: (reactionPlayed: Boolean) -> Unit,
-    onRateHard: (reactionPlayed: Boolean) -> Unit,
-    onRateGood: (reactionPlayed: Boolean) -> Unit,
-    onRateEasy: (reactionPlayed: Boolean) -> Unit,
+    onPresentationDrawn: (String?) -> Unit,
+    onRevealAnswer: (String) -> Boolean,
+    onLater: (String) -> Boolean,
+    onRateCard: (String, ReviewRating, () -> Boolean) -> Boolean,
     onDismissHardAnswerReminder: () -> Unit,
     onDismissErrorMessage: () -> Unit,
     notificationPermissionPromptContinueAction: NotificationPermissionPromptContinueAction,
@@ -129,6 +142,20 @@ fun ReviewRoute(
     onReviewSurfaceBusyChanged: (Boolean) -> Unit,
     onFilterSheetVisibilityChanged: (Boolean) -> Unit
 ) {
+    val uiState = screen.uiState
+    val presentationId = screen.presentationId
+    var optionsMode by rememberSaveable(workspaceId) { mutableStateOf<AnalyticsReviewMode?>(null) }
+    val optionsFocusRequester = remember { FocusRequester() }
+    val selection = optionsMode?.takeIf { widgetRequestId == null }
+    LaunchedEffect(selection, widgetRequestId) {
+        if (widgetRequestId != null) {
+            optionsMode = null
+            onWidgetRequest(widgetRequestId)
+        } else if (selection != null) {
+            onPrewarmMode(selection)
+        }
+    }
+
     var filterSheetTransaction by rememberSaveable(
         stateSaver = reviewFilterSheetTransactionSaver
     ) {
@@ -166,7 +193,7 @@ fun ReviewRoute(
     var reviewReactionSlots by remember {
         mutableStateOf<List<ReviewReactionSlot>>(value = emptyList())
     }
-    var reviewReactionRatedCardId by remember { mutableStateOf<String?>(value = null) }
+    var reviewReactionRatedPresentationId by remember { mutableStateOf<String?>(value = null) }
     // A rating whose prepared slot was consumed plays a fresh variant built after the next card shows.
     var reviewReactionRequestedEvent by remember { mutableStateOf<ReviewReactionEvent?>(value = null) }
     var isReviewReactionSpentSlotRebuildAllowed by remember { mutableStateOf(value = true) }
@@ -185,10 +212,10 @@ fun ReviewRoute(
     }
     val reviewReactionMotionMode = reviewReactionMotionModeFromAnimatorSettings()
     var guideRoot by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var guideTarget by remember(workspaceId, uiState.preparedCurrentCard?.card?.cardId, uiState.isAnswerVisible) {
+    var guideTarget by remember(workspaceId, presentationId, uiState.isAnswerVisible) {
         mutableStateOf<LayoutCoordinates?>(null)
     }
-    var guideBounds by remember(workspaceId, uiState.preparedCurrentCard?.card?.cardId, uiState.isAnswerVisible) {
+    var guideBounds by remember(workspaceId, presentationId, uiState.isAnswerVisible) {
         mutableStateOf<Rect?>(null)
     }
     var cardAdditionGuideTarget by remember(workspaceId, uiState.selectedFilter, uiState.emptyState != null) {
@@ -246,7 +273,7 @@ fun ReviewRoute(
     LifecycleResumeEffect(
         reviewAudioPlayback,
         workspaceId,
-        uiState.preparedCurrentCard?.card?.cardId,
+        presentationId,
         uiState.isAnswerVisible || widgetAnswerRequestId != null,
         lifecycleOwner = lifecycleOwner
     ) {
@@ -262,15 +289,18 @@ fun ReviewRoute(
             loadManagedMediaFile = { mediaAssetId -> currentLoadManagedMediaFile.value(mediaAssetId) }
         )
     }
-    val reviewImageAssetsToPrepare = reviewImageAssetsToPrepare(
-        currentCard = uiState.preparedCurrentCard,
-        nextCard = uiState.preparedNextCard
-    )
-    LaunchedEffect(reviewImagePreparer, reviewImageAssetsToPrepare) {
-        reviewImagePreparer.prepareOnly(mediaAssets = reviewImageAssetsToPrepare)
+    LaunchedEffect(reviewImagePreparer, screen.imagesToPrepare) {
+        reviewImagePreparer.prepareOnly(mediaAssets = screen.imagesToPrepare)
     }
-    val isReviewSurfaceBusy = widgetRevealRequestId != null || isFilterSheetVisible || tagFilterRequest != null ||
-        uiState.isHardAnswerReminderVisible || uiState.isNotificationPermissionPromptVisible
+    val isReviewSurfaceBusy = widgetRequestId != null || selection != null || isFilterSheetVisible ||
+        tagFilterRequest != null || uiState.isHardAnswerReminderVisible || uiState.isNotificationPermissionPromptVisible
+    val canDraw = !isLoading && !isReviewSurfaceBusy && lifecycleState == Lifecycle.State.RESUMED && hasWindowFocus
+    LaunchedEffect(canDraw, presentationId, uiState.emptyState != null) {
+        if (canDraw && (presentationId != null || uiState.emptyState != null)) {
+            withFrameNanos { }
+            onPresentationDrawn(presentationId)
+        }
+    }
     SideEffect { onReviewSurfaceBusyChanged(isReviewSurfaceBusy) }
     DisposableEffect(Unit) {
         onDispose { onReviewSurfaceBusyChanged(true) }
@@ -288,13 +318,12 @@ fun ReviewRoute(
         isReviewReactionSpentSlotRebuildAllowed = false
     }
 
-    /** Returns whether this rating scheduled a reaction. */
     fun playReviewReaction(rating: ReviewRating): Boolean {
         if (reviewReactionAnimationsEnabled.not()) {
             return false
         }
 
-        reviewReactionRatedCardId = uiState.preparedCurrentCard?.card?.cardId
+        reviewReactionRatedPresentationId = presentationId
         val playingSlots: List<ReviewReactionSlot>? = playPreparedReviewReactionSlot(
             slots = reviewReactionSlots,
             rating = rating
@@ -376,19 +405,6 @@ fun ReviewRoute(
             )
         }
     }
-    val onRateAgainWithReaction: () -> Unit = {
-        onRateAgain(playReviewReaction(rating = ReviewRating.AGAIN))
-    }
-    val onRateHardWithReaction: () -> Unit = {
-        onRateHard(playReviewReaction(rating = ReviewRating.HARD))
-    }
-    val onRateGoodWithReaction: () -> Unit = {
-        onRateGood(playReviewReaction(rating = ReviewRating.GOOD))
-    }
-    val onRateEasyWithReaction: () -> Unit = {
-        onRateEasy(playReviewReaction(rating = ReviewRating.EASY))
-    }
-
     LaunchedEffect(uiState.errorMessage) {
         if (uiState.errorMessage.isEmpty()) {
             return@LaunchedEffect
@@ -400,13 +416,13 @@ fun ReviewRoute(
 
     // The rated card's replacement must be on screen before its reaction starts or is built.
     val isReviewReactionPlaybackStartAllowed: Boolean =
-        uiState.preparedCurrentCard?.card?.cardId != reviewReactionRatedCardId
+        presentationId != reviewReactionRatedPresentationId
     val currentIsReviewReactionPlaybackStartAllowed by rememberUpdatedState(
         newValue = isReviewReactionPlaybackStartAllowed
     )
 
     // A new card on screen lets spent slots rebuild; the builder below starts a frame later.
-    LaunchedEffect(uiState.preparedCurrentCard?.card?.cardId) {
+    LaunchedEffect(presentationId) {
         isReviewReactionSpentSlotRebuildAllowed = true
     }
 
@@ -499,7 +515,7 @@ fun ReviewRoute(
         speechErrorMessage = ""
     }
 
-    LaunchedEffect(uiState.preparedCurrentCard?.card?.cardId) {
+    LaunchedEffect(presentationId) {
         reviewSpeechController.stop()
     }
 
@@ -560,11 +576,12 @@ fun ReviewRoute(
     val isEmptyFilterPending = uiState.preparedCurrentCard == null &&
         (uiState.isRequestedFilterSessionPending ||
             appliedFilterTitle?.let { isAppliedReviewFilterTitleCurrent(applied = it, uiState = uiState) } == true)
-    val showsCardAdditionGuide = firstCardAdditionOnboardingCompleted == false &&
+    val showsCardAdditionGuide = screen.mode == AnalyticsReviewMode.REVIEW && firstCardAdditionOnboardingCompleted == false &&
         uiState.preparedCurrentCard == null && uiState.emptyState != null && !isEmptyFilterPending &&
         workspaceId != null && uiState.sessionWorkspaceId == workspaceId
     val cardAdditionGuideClearance = if (showsCardAdditionGuide && uiState.emptyState.allCardsDueCount == 0) 56.dp else 0.dp
 
+    val showLeaderboardInBar = configuration.screenWidthDp >= 600
     Scaffold(
         topBar = {
             ReviewTopBar(
@@ -577,7 +594,9 @@ fun ReviewRoute(
                 } else {
                     0
                 },
-                totalCount = uiState.totalCount,
+                mode = screen.mode,
+                showLeaderboard = showLeaderboardInBar,
+                optionsFocusRequester = optionsFocusRequester,
                 reviewLeaderboardBadge = uiState.reviewLeaderboardBadge,
                 reviewProgressBadge = uiState.reviewProgressBadge,
                 selectedFilterTitle = pendingFilterTitle ?: uiState.selectedFilterTitle,
@@ -589,7 +608,13 @@ fun ReviewRoute(
                         )
                     }
                 },
-                onOpenPreview = onOpenPreview,
+                onOpenOptions = {
+                    if (optionsMode == null && !isReviewSurfaceBusy) {
+                        dismissReviewReactions()
+                        optionsMode = screen.mode
+                        analytics.track(AnalyticsEvent.ReviewMenuOpened(screen.mode))
+                    }
+                },
                 onOpenLeaderboard = onOpenLeaderboard,
                 onOpenProgress = onOpenProgress
             )
@@ -598,7 +623,7 @@ fun ReviewRoute(
             SnackbarHost(hostState = snackbarHostState)
         }
     ) { innerPadding ->
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .onGloballyPositioned { coordinates ->
@@ -625,8 +650,49 @@ fun ReviewRoute(
                     }
                 }
         ) {
+            val actionSpace = reviewContentBottomPadding(
+                hasCurrentCard = uiState.preparedCurrentCard != null,
+                isAnswerVisible = uiState.isAnswerVisible || widgetAnswerRequestId != null,
+                isLaterEnabled = screen.isLaterEnabled
+            )
+            val contentHeight = maxHeight - innerPadding.calculateTopPadding() - innerPadding.calculateBottomPadding()
+            val scrollActions = uiState.preparedCurrentCard != null &&
+                contentHeight < actionSpace + 160.dp * configuration.fontScale.coerceAtLeast(1f)
+            val actions: @Composable (Modifier) -> Unit = { modifier ->
+                if (!isLoading && uiState.preparedCurrentCard != null && presentationId != null) {
+                    key(presentationId) {
+                        ReviewBottomActionOverlay(
+                            modifier = modifier,
+                            currentCard = uiState.preparedCurrentCard,
+                            isAnswerVisible = uiState.isAnswerVisible,
+                            isLaterEnabled = screen.isLaterEnabled,
+                            contentPadding = if (scrollActions) {
+                                PaddingValues(bottom = reviewBottomOverlayBottomPadding)
+                            } else {
+                                PaddingValues(
+                                    start = 16.dp,
+                                    top = 40.dp,
+                                    end = 16.dp,
+                                    bottom = innerPadding.calculateBottomPadding() + reviewBottomOverlayBottomPadding
+                                )
+                            },
+                            onRevealAnswer = { val _ = onRevealAnswer(presentationId) },
+                            onLater = { val _ = onLater(presentationId) },
+                            onGuideTargetPositioned = { coordinates ->
+                                guideTarget = coordinates
+                                updateGuideBounds()
+                            },
+                            onRate = { rating ->
+                                val _ = onRateCard(presentationId, rating) { playReviewReaction(rating) }
+                            }
+                        )
+                    }
+                }
+            }
             ReviewContent(
                 uiState = if (isEmptyFilterPending) uiState.copy(isLoading = true, emptyState = null) else uiState,
+                mode = screen.mode,
+                presentationId = presentationId,
                 widgetAnswerRequestId = widgetAnswerRequestId,
                 isCurrentWidgetRevealRequest = isCurrentWidgetRevealRequest,
                 onWidgetAnswerPositioned = onWidgetAnswerPositioned,
@@ -699,12 +765,10 @@ fun ReviewRoute(
                     }
                 },
                 onOpenTags = onOpenTagManagement,
+                inlineActions = if (scrollActions) actions else null,
                 modifier = Modifier.padding(
                     top = innerPadding.calculateTopPadding(),
-                    bottom = innerPadding.calculateBottomPadding() + reviewContentBottomPadding(
-                        hasCurrentCard = uiState.preparedCurrentCard != null,
-                        isAnswerVisible = uiState.isAnswerVisible || widgetAnswerRequestId != null
-                    )
+                    bottom = innerPadding.calculateBottomPadding() + if (scrollActions) 0.dp else actionSpace
                 ),
                 contentPadding = PaddingValues(
                     start = 16.dp,
@@ -725,27 +789,9 @@ fun ReviewRoute(
                 }
             }
 
-            if (!isLoading && uiState.preparedCurrentCard != null) {
-                ReviewBottomActionOverlay(
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                    currentCard = uiState.preparedCurrentCard,
-                    isAnswerVisible = uiState.isAnswerVisible,
-                    bottomInsetPadding = innerPadding.calculateBottomPadding() + reviewBottomOverlayBottomPadding,
-                    onRevealAnswer = onRevealAnswer,
-                    onGuideTargetPositioned = { coordinates ->
-                        guideTarget = coordinates
-                        updateGuideBounds()
-                    },
-                    onRateAgain = onRateAgainWithReaction,
-                    onRateHard = onRateHardWithReaction,
-                    onRateGood = onRateGoodWithReaction,
-                    onRateEasy = onRateEasyWithReaction
-                )
-            }
+            if (!scrollActions) actions(Modifier.align(Alignment.BottomCenter))
 
-            if (!isLoading && !isReviewSurfaceBusy && isOnboardingSurfaceAvailable && hasWindowFocus &&
-                lifecycleState == androidx.lifecycle.Lifecycle.State.RESUMED
-            ) {
+            if (canDraw && isOnboardingSurfaceAvailable && screen.mode == AnalyticsReviewMode.REVIEW) {
                 val guide = when {
                     firstReviewOnboardingCompleted == false && uiState.preparedCurrentCard != null &&
                         guideTarget?.isAttached == true -> ReviewOnboardingGuide.FIRST_REVIEW
@@ -794,6 +840,42 @@ fun ReviewRoute(
                 }
             )
         }
+    }
+
+    if (selection != null && lifecycleState == Lifecycle.State.RESUMED) {
+        fun openMenuAction(action: AnalyticsReviewMenuAction, open: () -> Unit) {
+            analytics.track(AnalyticsEvent.ReviewMenuAction(selection, action))
+            open()
+        }
+
+        ReviewOptionsSheet(
+            selection = selection,
+            queueCount = when (selection) {
+                AnalyticsReviewMode.REVIEW -> uiState.reviewTimelineCount
+                AnalyticsReviewMode.PRACTICE -> uiState.totalCount
+            },
+            leaderboard = uiState.reviewLeaderboardBadge.takeUnless { showLeaderboardInBar },
+            onSelect = { mode ->
+                analytics.track(AnalyticsEvent.ReviewModeSelected(selection, mode))
+                optionsMode = mode
+            },
+            onOpenPreview = {
+                openMenuAction(AnalyticsReviewMenuAction.QUEUE) { onOpenPreview(selection) }
+            },
+            onOpenLeaderboard = { openMenuAction(AnalyticsReviewMenuAction.LEADERBOARD, onOpenLeaderboard) },
+            onOpenLaterSettings = { openMenuAction(AnalyticsReviewMenuAction.SETTINGS_LATER, onOpenLaterSettings) },
+            onOpenPracticeSettings = { openMenuAction(AnalyticsReviewMenuAction.SETTINGS_PRACTICE, onOpenPracticeSettings) },
+            onClose = {
+                val chosenMode = optionsMode ?: return@ReviewOptionsSheet
+                optionsMode = null
+                onCommitMode(chosenMode)
+                if (screen.mode != chosenMode) {
+                    analytics.track(AnalyticsEvent.ReviewModeChanged(screen.mode, chosenMode))
+                }
+                analytics.track(AnalyticsEvent.ReviewMenuClosed(chosenMode))
+                optionsFocusRequester.requestFocus()
+            }
+        )
     }
 
     if (
