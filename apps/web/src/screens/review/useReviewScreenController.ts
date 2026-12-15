@@ -656,14 +656,16 @@ export function useReviewScreenController(
 
   const prepareScheduledButtons = useMemo(() => {
     type Prepared = Readonly<{ options: ReadonlyArray<ReviewButtonOption>; error: Error | null }>;
-    const cache = new WeakMap<Card, Prepared>();
+    const cache = new WeakMap<Card, Prepared & Readonly<{ utcDay: number }>>();
     return (card: Card): Prepared => {
-      const cached = cache.get(card);
-      if (cached !== undefined) return cached;
       if (workspaceSettings === null) return { options: [], error: null };
+      const now = new Date();
+      const utcDay = Math.floor(now.getTime() / 86_400_000);
+      const cached = cache.get(card);
+      if (cached?.utcDay === utcDay) return cached;
       try {
-        const options = buildReviewButtonOptions(card, workspaceSettings, new Date(), t, formatCount, messages.common.countLabels);
-        const prepared = { options, error: null };
+        const options = buildReviewButtonOptions(card, workspaceSettings, now, t, formatCount, messages.common.countLabels);
+        const prepared = { utcDay, options, error: null };
         cache.set(card, prepared);
         return prepared;
       } catch (error) {
