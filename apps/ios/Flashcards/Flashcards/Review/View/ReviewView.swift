@@ -11,7 +11,6 @@ private let reviewToolbarBadgeSpacing: CGFloat = 4
 private let reviewAnswerButtonMinHeight: CGFloat = appMinimumTouchTarget
 private let showAnswerButtonMinHeight: CGFloat = 56
 let emptyBackTextPlaceholder: String = String(localized: "No back text", table: reviewCardsStringsTableName)
-private let reviewQueuePreviewPageSize: Int = 50
 
 struct ReviewView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -36,7 +35,9 @@ struct ReviewView: View {
     @State private var reviewReactionPlayback = ReviewReactionPlaybackModel()
     /// Resets on touch-up and on cancellation, which skips `onEnded`.
     @GestureState var isReviewReactionTouchDown: Bool = false
-    @State var isQueuePreviewPresented: Bool = false
+    @State private var isReviewOptionsPresented = false
+    @State private var reviewOptionsMode: AnalyticsReviewMode = .review
+    @AccessibilityFocusState private var isReviewOptionsFocused: Bool
     @State var isEditorPresented: Bool = false
     @State var editingCardId: String? = nil
     @State var cardFormState: CardFormState = CardFormState(
@@ -116,7 +117,9 @@ struct ReviewView: View {
 
     private var shouldShowReviewLoader: Bool {
         guard self.currentCard == nil else { return false }
-        if self.reviewScreen.mode == .practice { return self.reviewScreen.practiceSession?.isEmpty != true }
+        if self.reviewScreen.mode == .practice {
+            return self.reviewScreen.currentPracticeSession(in: self.store)?.isEmpty != true
+        }
         return self.store.workspace == nil || self.store.isReviewHeadLoading || self.store.isReviewQueueChunkLoading
     }
 
@@ -140,6 +143,15 @@ struct ReviewView: View {
         self.usesPairedReviewToolbar
             && self.navigation.selectedTab == .review
             && self.tabBarPlacement == .topBar
+    }
+
+    private var showsLeaderboardInOptions: Bool {
+        #if targetEnvironment(macCatalyst)
+        false
+        #else
+        self.horizontalSizeClass == .compact || self.usesCompactCompanionToolbar
+            || self.dynamicTypeSize.isAccessibilitySize
+        #endif
     }
 
     private var usesEarlyIOS26CardLayoutWorkaround: Bool {
@@ -239,8 +251,14 @@ struct ReviewView: View {
             }
         }
         .animation(self.reduceMotion ? nil : .smooth(duration: 0.35), value: self.navigation.isAICompanionVisible)
-        // Beside the side chat the selected tab or sidebar row names the section, leaving the column's row to its controls.
-        .nativeNavigationTitle(self.usesPairedReviewToolbar ? "" : String(localized: "Review", table: reviewCardsStringsTableName))
+        .nativeNavigationTitle(self.usesPairedReviewToolbar ? "" : self.reviewScreen.mode.studyTitle)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if self.usesPairedReviewToolbar && self.reviewScreen.mode == .practice {
+                Label(self.reviewScreen.mode.studyTitle, systemImage: "repeat")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.vertical, 4)
+            }
+        }
         // Keep iPad's shared tab/toolbar row stable when a card handoff focuses AI.
         // Switching from a large title can retain its empty band after keyboard dismissal.
         .navigationBarTitleDisplayMode(UIDevice.current.userInterfaceIdiom == .pad || self.dynamicTypeSize.isAccessibilitySize ? .inline : .automatic)
@@ -373,18 +391,17 @@ struct ReviewView: View {
                     // The filter keeps its own glass, apart from the badges, as it does without the side chat.
                     ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    reviewLeaderboardButton
-                    reviewProgressBadgeButton
-                }
             } else {
                 ToolbarItem(placement: .topBarLeading) {
                     reviewFilterMenu
                 }
-                ToolbarItemGroup(placement: .topBarTrailing) {
+            }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if !self.showsLeaderboardInOptions {
                     reviewLeaderboardButton
-                    reviewProgressBadgeButton
                 }
+                reviewProgressBadgeButton
+                reviewOptionsButton
             }
             #endif
         }
@@ -414,7 +431,25 @@ struct ReviewView: View {
             isEnabled: streak.isInteractive,
             perform: { _ in self.openProgressWithPresentationBreadcrumb(target: .streak) }
         ))
-        let dueCount = store.displayedReviewDueCount
+        let options = MacToolbarAction(
+            identifier: UITestIdentifier.reviewOptionsButton, symbol: "ellipsis",
+            label: ReviewOptionsView.title, title: self.reviewScreen.mode.studyTitle,
+            value: self.reviewScreen.mode.studyTitle,
+            perform: { context in
+                self.openReviewOptions()
+                let popover = context.presentPopover(isPresented: self.$isReviewOptionsPresented) {
+                    self.reviewOptions
+                        .environment(self.store)
+                        .environment(self.navigation)
+                        .environment(self.reviewScreen)
+                        .environment(\.locale, self.locale)
+                        .tint(self.store.displayedAccountAccentColor(colorScheme: self.colorScheme).color)
+                        .frame(width: 440, height: 560)
+                }
+                popover.isModalInPresentation = true
+            }
+        )
+        let dueCount = self.store.displayedReviewDueCount
         let dueLabel = makeReviewDueBadgeLabel(dueCount: dueCount)
         let filterTitle: String
         if #available(macCatalyst 26.0, *) {
@@ -457,29 +492,30 @@ struct ReviewView: View {
         return MacToolbarContribution(
             tab: .review,
             leading: [MacToolbarGroup(identifier: "nibomo.reviewFilter", actions: [filter])],
-            trailing: [MacToolbarGroup(identifier: "nibomo.reviewActions", actions: actions, usesSharedBezel: true)]
+            trailing: [
+                MacToolbarGroup(identifier: "nibomo.reviewActions", actions: actions, usesSharedBezel: true),
+                MacToolbarGroup(identifier: "nibomo.reviewOptions", actions: [options])
+            ]
         )
     }
     #endif
 
     private var reviewContentWithSheets: some View {
         self.reviewContentWithOnboarding
-        // TODO: This preview is unreachable from Review while the queue toolbar shortcut is withheld.
-        .fullScreenCover(isPresented: self.$isQueuePreviewPresented) {
-            NavigationStack {
-                ReviewQueuePreviewScreen(
-                    title: self.selectedReviewFilterTitle,
-                    activeCount: store.displayedReviewDueCount,
-                    currentCardId: currentCard?.cardId,
-                    hiddenCardIds: store.pendingReviewCardIds,
-                    loadPage: { offset in
-                        try await store.loadReviewTimelinePage(
-                            limit: reviewQueuePreviewPageSize,
-                            offset: offset
-                        )
-                    }
-                )
+        #if !targetEnvironment(macCatalyst)
+        .sheet(isPresented: self.$isReviewOptionsPresented) {
+            self.reviewOptions
+        }
+        #endif
+        .onChange(of: self.isReviewOptionsPresented) { _, isPresented in
+            guard !isPresented else { return }
+            Analytics.track(.reviewMenuClosed(mode: self.reviewOptionsMode))
+            if self.reviewScreen.mode == .review, self.reviewScreen.practiceSession != nil {
+                self.reviewScreen.endPractice(reason: .modeChanged)
             }
+            #if !targetEnvironment(macCatalyst)
+            if self.navigation.selectedTab == .review { self.isReviewOptionsFocused = true }
+            #endif
         }
         .sheet(item: self.$textSelection) { selection in
             ReviewCardTextSelectionSheet(selection: selection)
@@ -666,7 +702,7 @@ struct ReviewView: View {
     }
 
     private var reviewFilterMenu: some View {
-        let dueLabel = makeReviewDueBadgeLabel(dueCount: store.displayedReviewDueCount)
+        let dueLabel = makeReviewDueBadgeLabel(dueCount: self.store.displayedReviewDueCount)
         let usesNativeBadge: Bool
         if #available(iOS 26.0, *) {
             usesNativeBadge = true
@@ -692,7 +728,7 @@ struct ReviewView: View {
                             Text(self.reviewFilterButtonTitle)
                                 .lineLimit(1)
                                 .truncationMode(.tail)
-                                .frame(maxWidth: 180, alignment: .leading)
+                                .frame(maxWidth: self.horizontalSizeClass == .compact ? 120 : 180, alignment: .leading)
                         }
                         if let inlineDueLabel {
                             Text(verbatim: inlineDueLabel)
@@ -850,13 +886,15 @@ struct ReviewView: View {
             )
             .onAppear {
                 guard key == self.reviewPresentationKey else { return }
-                if self.navigation.selectedTab == .review {
-                    self.reviewScreen.recordVisibleQuestion(key, at: Date(), in: self.store)
-                }
                 FlashcardsObservability.finishReviewNextCardVisibleSpan(
                     shownCardId: key.presentationId,
                     hasImages: reviewRenderedContentHasImages(content: preparedRevealState.frontContent)
                 )
+            }
+            .onChange(of: self.isVisibleQuestion(key), initial: true) { _, visible in
+                if visible {
+                    self.reviewScreen.recordVisibleQuestion(key, at: Date(), in: self.store)
+                }
             }
             .id(card.cardId)
             .id(ReviewCardScrollTarget.front)
@@ -921,7 +959,12 @@ struct ReviewView: View {
                 reviewAnswerButtonsGrid(key: key, options: options)
             }
         } else {
-            showAnswerButton(for: key)
+            VStack(alignment: .leading, spacing: 0) {
+                if self.store.reviewTiming.reviewLaterEnabled {
+                    self.laterButton(for: key)
+                }
+                self.showAnswerButton(for: key)
+            }
         }
     }
 
@@ -936,6 +979,7 @@ struct ReviewView: View {
                 reviewBottomBarContainer {
                     reviewBottomBar(key: key, preparedRevealState: state)
                         .disabled(state.id != self.revealPolicy.stateId(card: currentCard))
+                        .id(key)
                 }
                 .opacity(isPositioningWidgetAnswer ? 0 : 1)
                 .allowsHitTesting(!isPositioningWidgetAnswer)
@@ -944,42 +988,32 @@ struct ReviewView: View {
         }
     }
 
-    @ViewBuilder
-    private var reviewQueueButton: some View {
-        if store.isReviewCountsLoading {
-            ProgressView()
-                .controlSize(.small)
-                .accessibilityIdentifier(UITestIdentifier.reviewQueueButton)
-                .accessibilityLabel(String(localized: "Loading review queue", table: reviewCardsStringsTableName))
-        } else {
-            Button {
-                self.isQueuePreviewPresented = true
-            } label: {
-                Label {
-                    Text(self.reviewQueueButtonTitle)
-                } icon: {
-                    Image(systemName: "list.bullet")
-                }
-                    .labelStyle(.iconOnly)
-            }
-            .disabled(store.reviewTotalCount == 0)
-            .accessibilityIdentifier(UITestIdentifier.reviewQueueButton)
-            .accessibilityLabel(
-                String(
-                    format: String(localized: "Review queue status: %@ active of %@ total", table: reviewCardsStringsTableName),
-                    locale: Locale.current,
-                    store.displayedReviewDueCount.formatted(),
-                    store.reviewTotalCount.formatted()
-                )
-            )
+    private var reviewOptionsButton: some View {
+        Button(action: self.openReviewOptions) {
+            Label(ReviewOptionsView.title, systemImage: "ellipsis")
         }
+        .labelStyle(.iconOnly)
+        .accessibilityIdentifier(UITestIdentifier.reviewOptionsButton)
+        .accessibilityValue(self.reviewScreen.mode.studyTitle)
+        .accessibilityFocused(self.$isReviewOptionsFocused)
     }
 
-    private var reviewQueueButtonTitle: String {
-        String(
-            localized: "Review queue",
-            table: reviewCardsStringsTableName,
-            comment: "Toolbar shortcut title for opening the Review queue preview"
+    private func openReviewOptions() {
+        guard !self.isReviewOptionsPresented else { return }
+        self.reviewSpeechController.stopSpeech()
+        self.reviewReactionPlayback.dismissActiveReviewReactions(reason: "interaction", context: self.reviewReactionContext)
+        self.reviewOptionsMode = self.reviewScreen.mode
+        self.isReviewOptionsPresented = true
+        Analytics.track(.reviewMenuOpened(mode: self.reviewScreen.mode))
+    }
+
+    private var reviewOptions: some View {
+        ReviewOptionsView(
+            selectedMode: self.$reviewOptionsMode,
+            filterTitle: self.selectedReviewFilterTitle,
+            leaderboardTitle: self.showsLeaderboardInOptions
+                ? self.reviewLeaderboardButtonAccessibilityLabel(badgeState: self.store.reviewLeaderboardBadgeState) : nil,
+            openLeaderboard: { self.openProgressWithPresentationBreadcrumb(target: .leaderboard) }
         )
     }
 
@@ -1137,13 +1171,22 @@ struct ReviewView: View {
         )
     }
 
+    private func isVisibleQuestion(_ key: ReviewPresentationKey) -> Bool {
+        self.isReviewContentVisible && !self.reviewScreen.isAnswerVisible
+            && self.reviewScreen.ownsInput(key, in: self.store)
+    }
+
     var canPresentSavedReviewPrompt: Bool {
+        self.reviewScreen.mode == .review && self.isReviewContentVisible
+    }
+
+    private var isReviewContentVisible: Bool {
         self.isReviewScreenVisible
             && self.navigation.selectedTab == .review
             && self.scenePhase == .active
             && self.isEditorPresented == false
             && self.textSelection == nil
-            && self.isQueuePreviewPresented == false
+            && !self.isReviewOptionsPresented
             && self.reviewFilterEditSession.isPresented == false
             && self.reviewTagFilterRequest == nil
             && self.store.reviewSubmissionFailure == nil
@@ -1174,33 +1217,18 @@ struct ReviewView: View {
 
     private var canUseReviewKeyboardShortcuts: Bool {
         #if !targetEnvironment(macCatalyst)
-        guard self.store.pendingReviewCardIds.isEmpty else { return false }
+        guard self.reviewScreen.mode == .practice || self.store.pendingReviewCardIds.isEmpty else { return false }
         #endif
         return UIDevice.current.userInterfaceIdiom == .pad
-            && self.navigation.selectedTab == .review
-            && self.scenePhase == .active
-            && self.isEditorPresented == false
-            && self.textSelection == nil
-            && self.isQueuePreviewPresented == false
-            && self.reviewFilterEditSession.isPresented == false
-            && self.reviewTagFilterRequest == nil
-            && self.shouldShowReviewLoader == false
+            && self.isReviewContentVisible
+            && !self.isTextInputEditing
+            && !self.shouldShowReviewLoader
             && self.reviewScreen.widgetAnswerScrollRequest == nil
-            && self.store.reviewSubmissionFailure == nil
-            && self.store.isReviewHardReminderPresented == false
-            && self.store.isReviewNotificationPrePromptPresented == false
-            && self.store.isGuestSignInAfterReviewPromptPresented == false
-            && self.store.activeCloudSignInSheetCount == 0
-            && self.store.feedbackPresentation == nil
-            && self.store.presentedTechnicalError == nil
-            && self.store.accountDeletionState == .hidden
-            && self.store.accountDeletionSuccessMessage == nil
-            && self.premiumPresenter.request == nil
             && self.navigation.reviewKeyboardBlockingPresentationIDs.isEmpty
     }
 
     private var reviewKeyboardActions: ReviewKeyboardActions? {
-        guard self.canUseReviewKeyboardShortcuts, self.isTextInputEditing == false else {
+        guard self.canUseReviewKeyboardShortcuts else {
             return nil
         }
         guard let card = self.currentCard else {
@@ -1219,7 +1247,7 @@ struct ReviewView: View {
               revealState.id == self.revealPolicy.stateId(card: card) else { return nil }
         if self.reviewScreen.isAnswerVisible == false {
             let revealAnswer: @MainActor () -> Void = {
-                guard key == self.reviewPresentationKey else { return }
+                guard self.canUseReviewKeyboardShortcuts, key == self.reviewPresentationKey else { return }
                 self.reviewReactionPlayback.dismissActiveReviewReactions(
                     reason: "interaction", context: self.reviewReactionContext
                 )
@@ -1273,7 +1301,7 @@ struct ReviewView: View {
     ) -> (@MainActor (ReviewRating) -> Void)? {
         guard answerGridOptions != nil else { return nil }
         return { rating in
-            guard key == self.reviewPresentationKey else { return }
+            guard self.canUseReviewKeyboardShortcuts, key == self.reviewPresentationKey else { return }
             self.reviewReactionPlayback.dismissActiveReviewReactions(
                 reason: "interaction", context: self.reviewReactionContext
             )
@@ -1290,7 +1318,7 @@ struct ReviewView: View {
     ) -> (@MainActor () -> Void)? {
         guard speakableText.isEmpty == false else { return nil }
         return {
-            guard key == self.reviewPresentationKey else { return }
+            guard self.canUseReviewKeyboardShortcuts, key == self.reviewPresentationKey else { return }
             self.reviewReactionPlayback.dismissActiveReviewReactions(
                 reason: "interaction", context: self.reviewReactionContext
             )
@@ -1301,7 +1329,7 @@ struct ReviewView: View {
     /// The side's own copy button action runs it, so the key gives the same feedback as a click.
     private func keyboardCopy(key: ReviewPresentationKey, side: ReviewCardSurfaceStyle) -> @MainActor () -> Void {
         return {
-            guard key == self.reviewPresentationKey else { return }
+            guard self.canUseReviewKeyboardShortcuts, key == self.reviewPresentationKey else { return }
             self.reviewReactionPlayback.dismissActiveReviewReactions(
                 reason: "interaction", context: self.reviewReactionContext
             )
@@ -1322,6 +1350,24 @@ struct ReviewView: View {
         // Tap-to-next-card time; non-blocking review plans read it as their before/after number.
         FlashcardsObservability.startReviewNextCardVisibleSpan(ratedCardId: key.presentationId, reactionPlayed: isReactionScheduled)
         self.performReviewAction(.grade(rating), for: key)
+    }
+
+    private func laterButton(for key: ReviewPresentationKey) -> some View {
+        Button {
+            self.performReviewAction(.later, for: key)
+        } label: {
+            Label(String(localized: "Later", table: reviewCardsStringsTableName), systemImage: "clock.arrow.circlepath")
+                .font(.subheadline)
+                .frame(minWidth: appMinimumTouchTarget, minHeight: appMinimumTouchTarget)
+                .contentShape(Rectangle())
+        }
+        .nativeInlineActionButtonStyle()
+        .disabled(!self.reviewScreen.canPerform(.later, for: key, in: self.store))
+        .accessibilityIdentifier(UITestIdentifier.reviewLaterButton)
+        .accessibilityLabel(String(
+            localized: "review.later.accessibility_label", defaultValue: "Show this card later",
+            table: reviewCardsStringsTableName
+        ))
     }
 
     private func showAnswerButton(for key: ReviewPresentationKey) -> some View {
@@ -1415,7 +1461,7 @@ struct ReviewView: View {
     }
 
     var isSettledEmptyReview: Bool {
-        self.currentCard == nil
+        self.reviewScreen.mode == .review && self.currentCard == nil
             && self.shouldShowReviewLoader == false
             && self.store.appliedReviewLoadState == .settled
             && self.store.appliedReviewDueCutoff != nil
@@ -1439,6 +1485,9 @@ struct ReviewView: View {
         if self.store.cards.isEmpty {
             return String(localized: "No cards yet", table: reviewCardsStringsTableName)
         }
+        if self.reviewScreen.mode == .practice {
+            return String(localized: "No Matching Cards", table: reviewCardsStringsTableName)
+        }
         if self.store.selectedReviewFilter == .allCards {
             return String(localized: "Nothing due", table: reviewCardsStringsTableName)
         }
@@ -1456,7 +1505,7 @@ struct ReviewView: View {
     private var emptyStateView: some View {
         ScrollView {
             ContentUnavailableView {
-                Label(self.reviewEmptyTitle, systemImage: self.store.cards.isEmpty ? "tray" : "checkmark.circle")
+                Label(self.reviewEmptyTitle, systemImage: self.store.cards.isEmpty || self.reviewScreen.mode == .practice ? "tray" : "checkmark.circle")
             } description: {
                 if self.isSettledEmptyReview, let nextDueAt = self.store.nextDueAtForSelectedReviewFilter {
                     TimelineView(.everyMinute) { context in

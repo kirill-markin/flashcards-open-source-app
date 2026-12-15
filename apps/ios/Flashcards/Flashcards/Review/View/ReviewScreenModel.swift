@@ -212,6 +212,11 @@ final class ReviewScreenModel {
             && self.practiceSession?.resolvedReviewQuery == store.reviewRuntime.state.resolvedReviewQuery
     }
 
+    func currentPracticeSession(in store: FlashcardsStore) -> PracticeSession? {
+        guard self.practiceScope == store.reviewStudyScope, self.practiceSourceIsCurrent(in: store) else { return nil }
+        return self.practiceSession
+    }
+
     func recordVisibleQuestion(_ key: ReviewPresentationKey, at now: Date, in store: FlashcardsStore) {
         guard key.mode == .practice, self.ownsInput(key, in: store), self.visiblePracticeId != key.presentationId else { return }
         self.practiceSession?.recordFirstVisibility(at: now)
