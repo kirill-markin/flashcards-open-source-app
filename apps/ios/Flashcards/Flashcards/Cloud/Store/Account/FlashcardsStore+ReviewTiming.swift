@@ -6,6 +6,22 @@ enum ReviewTimingChange: Sendable {
     case delay(ReviewTimingDelay, seconds: Int)
 }
 
+enum ReviewTimingEditor: String, Codable, Sendable {
+    case later
+    case practice
+
+    func control(for delay: ReviewTimingDelay) -> AnalyticsReviewTimingControl {
+        switch delay {
+        case .reviewLaterDelaySeconds: .reviewLater
+        case .practiceAgainSeconds: .practiceAgain
+        case .practiceHardSeconds: .practiceHard
+        case .practiceGoodSeconds: .practiceGood
+        case .practiceEasySeconds: .practiceEasy
+        case .practiceLaterSeconds: self == .later ? .practiceLaterInLaterSettings : .practiceLaterInPracticeSettings
+        }
+    }
+}
+
 extension AccountPreferencesIdentity {
     var reviewTimingOwnerKey: String {
         self.configurationMode == .official ? "official|\(self.userId)" : self.storageKey
@@ -17,6 +33,7 @@ struct PendingReviewTiming: Codable, Hashable, Sendable {
         let id: UUID
         let order: UInt64?
         let value: Value
+        let editor: ReviewTimingEditor?
 
         func newest(_ other: Self) -> Self {
             (self.order ?? 0) >= (other.order ?? 0) ? self : other
@@ -42,16 +59,18 @@ struct PendingReviewTiming: Codable, Hashable, Sendable {
         }
     }
 
-    func staging(_ change: ReviewTimingChange, current: ReviewTimingPreferences, order: UInt64) throws -> Self? {
+    func staging(
+        _ change: ReviewTimingChange, current: ReviewTimingPreferences, order: UInt64, editor: ReviewTimingEditor?
+    ) throws -> Self? {
         var next = self
         switch change {
         case .reviewLaterEnabled(let enabled):
             guard enabled != current.reviewLaterEnabled else { return nil }
-            next.enabled = Edit(id: UUID(), order: order, value: enabled)
+            next.enabled = Edit(id: UUID(), order: order, value: enabled, editor: editor)
         case .delay(let delay, let seconds):
             try delay.validate(seconds: seconds)
             guard seconds != current[keyPath: delay.keyPath] else { return nil }
-            next.delays[delay] = Edit(id: UUID(), order: order, value: seconds)
+            next.delays[delay] = Edit(id: UUID(), order: order, value: seconds, editor: editor)
         }
         return next
     }
@@ -102,6 +121,19 @@ struct PendingReviewTiming: Codable, Hashable, Sendable {
         return remaining.enabled == nil && remaining.delays.isEmpty ? nil : remaining
     }
 
+    func rolledBackActions(remaining: Self?) -> [AnalyticsReviewAction] {
+        var actions: [AnalyticsReviewAction] = []
+        if self.enabled?.editor != nil, remaining?.enabled == nil {
+            actions.append(.toggleLater)
+        }
+        for (delay, edit) in self.delays where remaining?.delays[delay] == nil {
+            if let editor = edit.editor {
+                actions.append(.saveTiming(control: editor.control(for: delay)))
+            }
+        }
+        return actions
+    }
+
     var patch: AccountPreferencesPatchRequest {
         AccountPreferencesPatchRequest(
             reviewLaterEnabled: self.enabled?.value,
@@ -121,7 +153,7 @@ extension FlashcardsStore {
         self.accountPreferences.reviewTiming
     }
 
-    func updateReviewTiming(_ change: ReviewTimingChange) throws {
+    func updateReviewTiming(_ change: ReviewTimingChange, editor: ReviewTimingEditor) throws {
         try self.assertLocalOutboxMutationAllowedDuringPendingGuestUpgrade()
         let identity = self.currentAccountPreferencesIdentity()
         guard identity?.storageKey == self.accountPreferencesIdentityKey,
@@ -133,7 +165,8 @@ extension FlashcardsStore {
         let previous = cache.pendingReviewTimingByOwner[owner]
         cache.reviewTimingEditOrder += 1
         guard let pending = try (previous ?? PendingReviewTiming()).staging(
-            change, current: self.reviewTiming, order: cache.reviewTimingEditOrder
+            change, current: self.reviewTiming, order: cache.reviewTimingEditOrder,
+            editor: self.isProductAnalyticsEnabled ? editor : nil
         ) else {
             return
         }
@@ -353,6 +386,9 @@ extension FlashcardsStore {
         let confirmed = self.cachedAccountPreferences(cache: cache, identityKey: identity.storageKey)?.reviewTiming
             ?? ReviewTimingPreferences()
         self.accountPreferences.reviewTiming = remaining?.applying(to: confirmed) ?? confirmed
+        for action in pending.rolledBackActions(remaining: remaining) {
+            Analytics.track(.reviewActionFailed(action: action, reason: .serverError))
+        }
         self.presentTechnicalError(error)
     }
 }

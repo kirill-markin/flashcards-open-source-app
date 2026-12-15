@@ -319,6 +319,9 @@ struct FlashcardsApp: App {
                 .environment(self.appleSubscriptions)
                 .environment(navigation)
                 .environment(self.settingsScroll)
+                .onChange(of: self.navigation.visibleSettingsAnalyticsSurface) { _, surface in
+                    self.store.currentSettingsAnalyticsSurface = surface
+                }
                 .onChange(of: self.navigation.libraryPath) {
                     self.libraryPageDidChange()
                 }
@@ -563,6 +566,7 @@ struct FlashcardsApp: App {
             isRecoveryGateActive: false,
             messageSummary: nil
         )
+        self.store.currentSettingsAnalyticsSurface = self.navigation.visibleSettingsAnalyticsSurface
         prepareVisibleTabForPresentationWithBreadcrumb(
             store: self.store,
             selectedTab: selectedTab,
