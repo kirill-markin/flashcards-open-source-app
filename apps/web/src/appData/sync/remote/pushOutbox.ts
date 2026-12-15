@@ -273,7 +273,7 @@ async function pushOutboxBatches(input: WorkspaceRemoteSyncInput, canClaimGuestD
     if (status === "unsupported") {
       reportIssues(reviewModeSyncUnavailable);
     } else {
-      const removed = await retireStaleDeferrals(input.workspaceId, duplicateDeferrals, input, requireCurrentSync);
+      const removed = await retireStaleDeferrals(input.workspaceId, duplicateDeferrals, input, requireCurrentSync, status);
       publishReviewDeferralChanges(input, removed);
     }
   }
