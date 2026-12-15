@@ -9,6 +9,7 @@ final class ReviewHistoryPull: Hashable, Sendable {
     let scope: ReviewModeScope
     private let databaseURL: URL
     private let transport: CloudSyncTransport
+    fileprivate let successfulSyncObserver: CloudSyncRunner.SuccessfulSyncObserver?
     @MainActor fileprivate var reviewsExhausted = false
     @MainActor fileprivate var verifiedOwnerId: String?
 
@@ -18,11 +19,18 @@ final class ReviewHistoryPull: Hashable, Sendable {
     @MainActor var libraryChanges: BootstrapSnapshotRefreshOutcome?
     #endif
 
-    init(linkedSession: CloudLinkedSession, scope: ReviewModeScope, databaseURL: URL, transport: CloudSyncTransport) {
+    init(
+        linkedSession: CloudLinkedSession,
+        scope: ReviewModeScope,
+        databaseURL: URL,
+        transport: CloudSyncTransport,
+        successfulSyncObserver: CloudSyncRunner.SuccessfulSyncObserver?
+    ) {
         self.linkedSession = linkedSession
         self.scope = scope
         self.databaseURL = databaseURL
         self.transport = transport
+        self.successfulSyncObserver = successfulSyncObserver
     }
 
     static func == (lhs: ReviewHistoryPull, rhs: ReviewHistoryPull) -> Bool { lhs === rhs }
@@ -276,6 +284,8 @@ extension CloudSyncRunner {
             }
             throw error
         }
+        try Task.checkCancellation()
+        history.successfulSyncObserver?(scope.installationId, scope.workspaceId)
         return self.reviewHistoryResult(insertedCount: appliedReviewEventCount)
     }
 
