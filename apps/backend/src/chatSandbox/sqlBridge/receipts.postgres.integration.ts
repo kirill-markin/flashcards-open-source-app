@@ -477,6 +477,10 @@ test("the sandbox route resumes exact keyed writes, checks lost rollback receipt
             const active = await claimRun(guest, randomUUID());
             const client = await createSandboxClient(active);
             const prompt = "Stop should prevent creation " + randomUUID();
+            const countMatchingCards = async (): Promise<number | null> => (await ownerPool.query(
+              "SELECT 1 FROM content.cards WHERE workspace_id = $1 AND front_text = $2",
+              [guest.workspaceId, prompt],
+            )).rowCount;
             const insert = `INSERT INTO cards (front_text, back_text) VALUES ('${prompt}', 'Must roll back')`;
             const queued = {
               sql: path.endsWith("batch") ? insert + "; " + insert : insert,
@@ -488,13 +492,37 @@ test("the sandbox route resumes exact keyed writes, checks lost rollback receipt
             const anki = path === "Anki import" || path === "Anki replay" ? await prepareAnkiWrite(active, client, prompt) : null;
             const otherInspection = path === "Anki import" ? await prepareAnkiInspection(active, "/files/Countries.apkg") : null;
             if (path === "Anki replay" && anki !== null) {
-              const created = JSON.parse(await client.callAnkiImport(anki, AbortSignal.timeout(5_000)));
-              assert.partialDeepStrictEqual(created, { ok: true, cards: [{ sourceCardId: 1, created: true }] });
+              const [firstCard] = anki.cards;
+              const secondCard = { ...firstCard, sourceCardId: 2, tags: ["cities", "capital"] };
+              const invalidCards: Array<[string, AnkiWriteRequest["cards"][number]]> = [
+                ["frontText", { ...secondCard, frontText: `${prompt}\u0000?` }],
+                ["backText", { ...secondCard, backText: "Mad\u0000rid" }],
+                ["tags.1", { ...secondCard, tags: ["cities", "cap\u0000ital"] }],
+              ];
+              for (const [field, invalidCard] of invalidCards) {
+                await assert.rejects(
+                  client.callAnkiImport({ ...anki, cards: [firstCard, invalidCard] }, AbortSignal.timeout(5_000)),
+                  (error: Error) => {
+                    assert.match(error.message, /HTTP 400.*Remove NUL characters.*retry the batch.*CHAT_SANDBOX_ANKI_IMPORT_INVALID/);
+                    assert.ok(error.message.includes(`Invalid Anki batch at cards.1.${field}:`), error.message);
+                    return true;
+                  },
+                );
+                assert.equal(await countMatchingCards(), 0);
+              }
+              const corrected = { ...anki, cards: [firstCard, secondCard] };
+              const created = JSON.parse(await client.callAnkiImport(corrected, AbortSignal.timeout(5_000))) as {
+                ok: boolean;
+                cards: Array<{ sourceCardId: number; cardId: string; created: boolean }>;
+              };
+              assert.partialDeepStrictEqual(created, {
+                ok: true, cards: [{ sourceCardId: 1, created: true }, { sourceCardId: 2, created: true }],
+              });
               await updateAccountPreferences(guest.userId, parseAccountPreferencesInput({
                 firstCardAdditionOnboardingCompleted: false,
               }));
-              const replayed = JSON.parse(await client.callAnkiImport(anki, AbortSignal.timeout(5_000)));
-              assert.deepEqual(replayed, { ok: true, cards: [{ ...created.cards[0], created: false }] });
+              const replayed = JSON.parse(await client.callAnkiImport(corrected, AbortSignal.timeout(5_000)));
+              assert.deepEqual(replayed, { ok: true, cards: created.cards.map((card) => ({ ...card, created: false })) });
             }
             const previousGuide = await guideState();
             assert.equal(previousGuide.completed, completed);
@@ -575,10 +603,7 @@ test("the sandbox route resumes exact keyed writes, checks lost rollback receipt
                 assert.match(String(inspection.reason), /HTTP 403.*CHAT_SANDBOX_ANKI_IMPORT_RUN_INACTIVE/);
               }
               assert.equal(await countReceiptsForSession(active.sessionId), 0);
-              assert.equal((await ownerPool.query(
-                "SELECT 1 FROM content.cards WHERE workspace_id = $1 AND front_text = $2",
-                [guest.workspaceId, prompt],
-              )).rowCount, path === "Anki replay" ? 1 : 0);
+              assert.equal(await countMatchingCards(), path === "Anki replay" ? 2 : 0);
               assert.deepEqual(await guideState(), previousGuide);
               if (path === "Anki import") {
                 assert.equal((await ownerPool.query(
