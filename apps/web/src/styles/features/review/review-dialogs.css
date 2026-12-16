@@ -195,18 +195,6 @@
   overflow-wrap: anywhere;
 }
 
-.review-queue-panel .review-queue-card {
-  cursor: default;
-}
-
-.review-queue-panel .review-queue-card:not(.review-queue-card-active):hover {
-  background: var(--surface);
-}
-
-.review-queue-panel .review-queue-card-active:hover {
-  background: var(--accent-soft);
-}
-
 .review-hard-reminder-modal,
 .review-tag-filter-modal {
   width: min(620px, 100%);

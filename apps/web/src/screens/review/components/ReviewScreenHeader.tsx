@@ -51,7 +51,9 @@ export function ReviewScreenHeader(props: ReviewScreenHeaderProps): ReactElement
   const moreTrigger = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
   useLayoutEffect(() => {
-    if (wasOpen.current && !isReviewMoreActionsMenuOpen) moreTrigger.current?.focus();
+    if (wasOpen.current && !isReviewMoreActionsMenuOpen && document.activeElement === document.body) {
+      moreTrigger.current?.focus();
+    }
     wasOpen.current = isReviewMoreActionsMenuOpen;
   }, [isReviewMoreActionsMenuOpen]);
   const reviewQueueCountLabel = formatCount(reviewQueueTotalCount, messages.common.countLabels.card);

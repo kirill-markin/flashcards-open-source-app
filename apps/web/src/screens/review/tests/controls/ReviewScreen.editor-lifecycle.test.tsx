@@ -4,6 +4,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Card } from "../../../../types";
+import { putCard } from "../../../../localDb/cards/cards";
 import { clearWebSyncCache } from "../../../../localDb/core/cache";
 import { openDatabase } from "../../../../localDb/core/database";
 import { databaseName, databaseVersion } from "../../../../localDb/core/databaseSchema";
@@ -118,8 +119,66 @@ describe("ReviewScreen editor lifecycle controls", () => {
 
     expect(state.appData.updateCardItem).toHaveBeenCalledWith("card-edit", {
       frontText: "After",
-      backText: "Existing back",
     });
+  });
+
+
+  it.each(["pane", "study options queue"])("leaves focus with the chat composer after Edit with AI from the %s", async (entry) => {
+    vi.useRealTimers();
+    const state = getState();
+    const card = createCard({ cardId: "pane-current-card" });
+    state.cards = [card];
+    state.reviewQueue = [card];
+    state.reviewTimeline = [card];
+    await putCard("workspace-1", card);
+    await renderReviewScreen();
+
+    const composer = document.createElement("textarea");
+    getContainer().append(composer);
+    mocks.handoffCardToAiMock.mockImplementation(async () => {
+      composer.focus();
+      return true;
+    });
+
+    const options = getContainer().querySelector("[data-testid='review-more-actions-trigger']");
+    const queueShortcut = getContainer().querySelector("[data-testid='review-queue-badge']");
+    if (!(queueShortcut instanceof HTMLButtonElement) || !(options instanceof HTMLButtonElement)) {
+      throw new Error("Missing Review queue or Study options opener");
+    }
+    if (entry === "pane") {
+      await clickElementAsync(queueShortcut);
+    } else {
+      await clickElementAsync(options);
+      const queueButton = getContainer().querySelector("[data-testid='review-more-actions-queue']");
+      if (!(queueButton instanceof HTMLButtonElement)) throw new Error("Missing Study options queue button");
+      await clickElementAsync(queueButton);
+    }
+
+    const queue = getContainer().querySelector("#review-queue-panel");
+    expect(queue).not.toBeNull();
+    const edit = getContainer().querySelector(entry === "pane"
+      ? "[data-testid='review-edit-front']" : "[data-testid='review-queue-card']");
+    if (!(edit instanceof HTMLButtonElement)) throw new Error("Missing Review editor opener");
+
+    await clickElementAsync(edit);
+    const cancel = await vi.waitFor(() => {
+      const element = getContainer().querySelector("[data-testid='review-editor-cancel']");
+      if (!(element instanceof HTMLButtonElement)) throw new Error("Missing Review editor cancel button");
+      return element;
+    });
+    await clickElementAsync(cancel);
+    expect(document.activeElement).toBe(edit);
+
+    await clickElementAsync(edit);
+    const ai = await vi.waitFor(() => {
+      const element = getContainer().querySelector("[data-testid='review-editor-edit-with-ai']");
+      if (!(element instanceof HTMLButtonElement)) throw new Error("Missing Review editor AI button");
+      return element;
+    });
+    await clickElementAsync(ai);
+    expect(mocks.handoffCardToAiMock).toHaveBeenCalledWith(card);
+    expect(getContainer().querySelector("#review-queue-panel")).toBe(entry === "pane" ? queue : null);
+    expect(document.activeElement).toBe(composer);
   });
 
   it("preserves edited Review card text when the database version changes before save", async () => {
@@ -172,10 +231,16 @@ describe("ReviewScreen editor lifecycle controls", () => {
     expect(document.activeElement).toBe(recoveryFront);
   });
 
-  it("preserves edits made while an AI pre-save is pending and does not hand off stale text", async () => {
+  it.each([
+    { action: "save", outcome: "success" },
+    { action: "save", outcome: "failure" },
+    { action: "edit-with-ai", outcome: "success" },
+    { action: "edit-with-ai", outcome: "failure" },
+  ])("preserves an undo during $action on $outcome when sync changes the question", async ({ action, outcome }) => {
+    vi.useRealTimers();
     const state = getState();
     const card = createCard({
-      cardId: "card-ai-pre-save-edit-race",
+      cardId: "card-save-edit-race",
       frontText: "Initial question",
       backText: "Answer",
       tags: ["grammar"],
@@ -184,7 +249,7 @@ describe("ReviewScreen editor lifecycle controls", () => {
     state.reviewQueue = [card];
     state.reviewTimeline = [card];
     const pendingUpdate = createDeferredPromise<Card>();
-    state.appData.updateCardItem.mockReturnValue(pendingUpdate.promise);
+    state.appData.updateCardItem.mockReturnValueOnce(pendingUpdate.promise);
 
     await renderReviewScreen();
 
@@ -195,46 +260,75 @@ describe("ReviewScreen editor lifecycle controls", () => {
     await clickElementAsync(editButton);
 
     const frontTextField = document.getElementById("review-card-editor-front-text");
-    const aiButton = document.querySelector("[data-testid='review-editor-edit-with-ai']");
+    const backTextField = document.getElementById("review-card-editor-back-text");
+    const submit = document.querySelector(`[data-testid='review-editor-${action}']`);
+    const saveButton = document.querySelector("[data-testid='review-editor-save']");
     if (
       !(frontTextField instanceof HTMLTextAreaElement)
-      || !(aiButton instanceof HTMLButtonElement)
+      || !(backTextField instanceof HTMLTextAreaElement)
+      || !(submit instanceof HTMLButtonElement)
+      || !(saveButton instanceof HTMLButtonElement)
     ) {
-      throw new Error("Review editor AI controls were not found");
+      throw new Error("Review editor save controls were not found");
     }
 
     const submittedFrontText = "Question submitted before the race";
     await setTextFieldValueAsync(frontTextField, submittedFrontText);
-    await clickElementAsync(aiButton);
+    await clickElementAsync(submit);
 
     await vi.waitFor(() => {
       expect(state.appData.updateCardItem).toHaveBeenCalledWith(
-        "card-ai-pre-save-edit-race",
+        "card-save-edit-race",
         {
           frontText: submittedFrontText,
-          backText: "Answer",
         },
       );
     });
 
-    const latestFrontText = "Question edited while the save is pending";
-    await setTextFieldValueAsync(frontTextField, latestFrontText);
+    await setTextFieldValueAsync(frontTextField, card.frontText);
+    const syncedBackText = "Answer synced during editing";
+    const observed = {
+      ...card,
+      frontText: "Earlier synced question",
+      backText: syncedBackText,
+      lastOperationId: "earlier-sync",
+    };
+    state.cards = [observed];
+    state.reviewQueue = [observed];
+    state.reviewTimeline = [observed];
+    state.appData.localReadVersion += 1;
+    await rerenderReviewScreen();
+    await vi.waitFor(() => {
+      expect(getContainer().querySelector("[data-testid='review-current-front-card']")?.textContent).toContain(observed.frontText);
+    });
+    expect(frontTextField.value).toBe(card.frontText);
+
+    const saved = {
+      ...observed,
+      frontText: submittedFrontText,
+      clientUpdatedAt: "2026-03-10T10:00:00.000Z",
+      lastOperationId: "operation-ai-pre-save-race",
+      updatedAt: "2026-03-10T10:00:00.000Z",
+    };
     await act(async () => {
-      pendingUpdate.resolve({
-        ...card,
-        frontText: submittedFrontText,
-        clientUpdatedAt: "2026-03-10T10:00:00.000Z",
-        lastOperationId: "operation-ai-pre-save-race",
-        updatedAt: "2026-03-10T10:00:00.000Z",
-      });
-      await pendingUpdate.promise;
+      if (outcome === "failure") {
+        pendingUpdate.reject(new Error("Workspace is unavailable"));
+      } else {
+        pendingUpdate.resolve(saved);
+      }
+      await Promise.allSettled([pendingUpdate.promise]);
     });
 
     await vi.waitFor(() => {
-      expect(frontTextField.value).toBe(latestFrontText);
-      expect(aiButton.disabled).toBe(false);
+      expect(frontTextField.value).toBe(card.frontText);
+      expect(backTextField.value).toBe(syncedBackText);
+      expect(saveButton.disabled).toBe(false);
       expect(mocks.handoffCardToAiMock).not.toHaveBeenCalled();
     });
+
+    state.appData.updateCardItem.mockResolvedValueOnce({ ...saved, frontText: card.frontText });
+    await clickElementAsync(saveButton);
+    expect(state.appData.updateCardItem).toHaveBeenLastCalledWith(card.cardId, { frontText: card.frontText });
   });
 
   it("does not let an obsolete AI handoff close a reopened editor", async () => {
@@ -727,10 +821,7 @@ describe("ReviewScreen editor lifecycle controls", () => {
 
     expect(state.appData.updateCardItem).toHaveBeenLastCalledWith(
       "card-media-lifecycle-pre-save-refresh",
-      {
-        frontText: savedFrontText,
-        backText: "Answer",
-      },
+      {},
     );
   });
 

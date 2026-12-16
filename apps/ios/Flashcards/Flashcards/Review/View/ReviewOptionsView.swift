@@ -50,12 +50,14 @@ struct ReviewOptionsView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(FlashcardsStore.self) private var store
+    @Environment(AppNavigationModel.self) private var navigation
     @Environment(ReviewScreenModel.self) private var reviewScreen
     @State private var path: [Destination] = []
     @Binding var selectedMode: AnalyticsReviewMode
     let filterTitle: String
     let leaderboardTitle: String?
     let openLeaderboard: () -> Void
+    let availableTagSuggestions: [TagSuggestion]
 
     static var title: String {
         String(localized: "review.options.title", defaultValue: "Study options", table: reviewCardsStringsTableName)
@@ -84,7 +86,16 @@ struct ReviewOptionsView: View {
             }
             .navigationDestination(for: Destination.self) { destination in
                 switch destination {
-                case .queue: ReviewQueuePreviewScreen(title: self.filterTitle, mode: self.selectedMode)
+                case .queue:
+                    ReviewQueuePreviewScreen(
+                        title: self.filterTitle,
+                        mode: self.selectedMode,
+                        availableTagSuggestions: self.availableTagSuggestions,
+                        onEditWithAI: { card in
+                            self.dismiss()
+                            self.navigation.openAICardHandoff(card: card)
+                        }
+                    )
                 case .later: LaterSettingsView(hostTab: .review)
                 case .practice: PracticeSettingsView(hostTab: .review)
                 }

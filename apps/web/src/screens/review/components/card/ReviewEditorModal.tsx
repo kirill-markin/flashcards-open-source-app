@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useLayoutEffect, useRef, type ReactElement } from "react";
 import { useI18n } from "../../../../i18n";
 import {
   CardFormFields,
@@ -10,14 +10,18 @@ import {
 } from "../../../cards/form/CardForm";
 import type { Card, TagSuggestion } from "../../../../types";
 import { CardMaintenanceAction } from "../../../settings/workspace/CardMaintenanceAction";
+import { trapFocusInsideDialog } from "../../reviewDialogFocus";
+import type { ReviewEditorOpener } from "./useReviewCardEditor";
 
 export type ReviewEditorModalProps = Readonly<{
   editingCard: Card | null;
   editorErrorMessage: string;
+  editorOpener: ReviewEditorOpener | null;
   formState: CardFormState;
   isEditorPresented: boolean;
   isEditorSaving: boolean;
   isSubmissionBlocked: boolean;
+  shouldRestoreOpenerFocus: boolean;
   localReadVersion: number;
   managedMediaState: CardFormManagedMediaState;
   workspaceId: string | null;
@@ -35,10 +39,12 @@ export function ReviewEditorModal(props: ReviewEditorModalProps): ReactElement |
   const {
     editingCard,
     editorErrorMessage,
+    editorOpener,
     formState,
     isEditorPresented,
     isEditorSaving,
     isSubmissionBlocked,
+    shouldRestoreOpenerFocus,
     localReadVersion,
     managedMediaState,
     workspaceId,
@@ -53,6 +59,19 @@ export function ReviewEditorModal(props: ReviewEditorModalProps): ReactElement |
   } = props;
   const { t } = useI18n();
   const isAuthoringMedia = isCardFormManagedMediaProcessing(managedMediaState);
+  const dialog = useRef<HTMLElement>(null);
+
+  const previousOpener = useRef<ReviewEditorOpener | null>(null);
+  useLayoutEffect(() => {
+    const opener = previousOpener.current;
+    previousOpener.current = editorOpener;
+    if (editorOpener !== null) {
+      dialog.current?.focus({ preventScroll: true });
+    } else if (opener !== null && shouldRestoreOpenerFocus) {
+      const target = opener.trigger.isConnected ? opener.trigger : opener.fallback;
+      if (target?.isConnected) target.focus({ preventScroll: true });
+    }
+  }, [editorOpener, shouldRestoreOpenerFocus]);
 
   if (!isEditorPresented || editingCard === null) {
     return null;
@@ -60,7 +79,20 @@ export function ReviewEditorModal(props: ReviewEditorModalProps): ReactElement |
 
   return (
     <div className="review-editor-overlay">
-      <section className="panel review-editor-modal" role="dialog" aria-modal="true" aria-labelledby="review-editor-title">
+      <section
+        className="panel review-editor-modal"
+        ref={dialog}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="review-editor-title"
+        tabIndex={-1}
+        onKeyDown={(event) => {
+          if (event.key === "Tab" && event.target instanceof Element
+            && event.target.closest("[role='dialog']") === event.currentTarget) {
+            trapFocusInsideDialog(event, event.currentTarget);
+          }
+        }}
+      >
         <div className="screen-head">
           <div>
             <h2 id="review-editor-title" className="title">{t("reviewEditor.title")}</h2>
@@ -98,6 +130,7 @@ export function ReviewEditorModal(props: ReviewEditorModalProps): ReactElement |
               className="primary-btn"
               disabled={isEditorSaving || isAuthoringMedia || isSubmissionBlocked}
               onClick={() => void onSave()}
+              data-testid="review-editor-save"
             >
               {isEditorSaving ? t("reviewEditor.saving") : t("reviewEditor.save")}
             </button>

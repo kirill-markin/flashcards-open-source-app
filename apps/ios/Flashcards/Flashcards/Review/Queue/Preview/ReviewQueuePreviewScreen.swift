@@ -34,12 +34,17 @@ struct ReviewQueuePreviewScreen: View {
 
     let title: String
     let mode: AnalyticsReviewMode
+    let availableTagSuggestions: [TagSuggestion]
+    let onEditWithAI: (AIChatCardReference) -> Void
 
     @State private var items: [ReviewQueuePreviewItem] = []
     @State private var loadedSource: ReviewQueuePreviewSource?
     @State private var next: ReviewQueuePreviewCursor?
     @State private var errorMessage: String?
     @State private var loadToken: UUID? = UUID()
+    @State private var visibleItemId: String?
+    @State private var editedCard: Card?
+    @State private var aiHandoff: AIChatCardReference?
 
     private var source: ReviewQueuePreviewSource {
         let session = self.mode == .practice ? self.reviewScreen.currentPracticeSession(in: self.store) : nil
@@ -61,8 +66,10 @@ struct ReviewQueuePreviewScreen: View {
     var body: some View {
         let source = self.source
         let request = ReviewQueuePreviewLoadRequest(source: source, token: self.loadToken)
+        let isRefreshing = source != self.loadedSource
+        let keepsVisibleItems = source.scope == self.loadedSource?.scope && !self.items.isEmpty
         ScrollView {
-            if source != self.loadedSource || (self.loadToken != nil && self.items.isEmpty) {
+            if (isRefreshing && !keepsVisibleItems) || (self.loadToken != nil && self.items.isEmpty) {
                 VStack {
                     ProgressView()
                         .controlSize(.large)
@@ -103,15 +110,20 @@ struct ReviewQueuePreviewScreen: View {
                             case .separator:
                                 ReviewQueueSectionSeparator()
                             case .card(let card, let isCurrent):
-                                ReviewQueuePreviewCardRow(
-                                    card: card,
-                                    isCurrent: isCurrent,
-                                    mode: self.mode
-                                )
+                                let row = ReviewQueuePreviewCardRow(card: card, isCurrent: isCurrent, mode: self.mode)
+                                Button {
+                                    self.openEditor(cardId: card.cardId)
+                                } label: {
+                                    row
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(self.editorAccessibilityLabel(card: card))
+                                .accessibilityValue(row.accessibilityMetadata)
+                                .accessibilityIdentifier("review.queue.card.\(card.cardId)")
                             }
                         }
 
-                        if self.next != nil && self.errorMessage == nil {
+                        if !isRefreshing && self.next != nil && self.errorMessage == nil {
                             HStack {
                                 Spacer()
                                 ProgressView()
@@ -123,52 +135,73 @@ struct ReviewQueuePreviewScreen: View {
                             .id(self.items.count)
                         }
                     }
+                    .scrollTargetLayout()
                 }
                 .padding(.vertical, 20)
             }
         }
+        .scrollPosition(id: self.$visibleItemId)
         .background(.thinMaterial)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: self.$editedCard, onDismiss: self.editorDidDismiss) { card in
+            ReviewCardEditor(
+                card: card,
+                scope: self.store.reviewStudyScope,
+                availableTagSuggestions: self.availableTagSuggestions,
+                onEditWithAI: { self.aiHandoff = $0 }
+            )
+        }
         .task(id: request) {
             guard request.token != nil || source != self.loadedSource else { return }
+            if self.mode == .practice, self.reviewScreen.currentPracticeSession(in: self.store) == nil {
+                self.reviewScreen.preparePractice(in: self.store)
+                guard self.source == source else { return }
+            }
             await self.loadPage(source: source)
         }
     }
 
     private func loadPage(source: ReviewQueuePreviewSource) async {
-        if self.loadedSource != source {
-            self.items = []
-            self.next = nil
-            self.errorMessage = nil
-        }
         do {
             guard let scope = source.scope, let query = source.query, scope.filter == query.reviewFilter else {
                 throw LocalStoreError.uninitialized("Review queue is unavailable")
             }
-            let visible: [ReviewQueuePreviewItem]
-            let next: ReviewQueuePreviewCursor?
-            switch self.mode {
-            case .review:
-                (visible, next) = try await loadReviewPreviewPage(
-                    scope: scope, query: query.queryDefinition, source: source, after: self.next
-                )
-            case .practice:
-                let result = try await self.loadPracticePage(scope: scope)
-                visible = result.page.cards.map { .card($0, isCurrent: $0.cardId == source.currentCardId) }
-                next = result.next.map(ReviewQueuePreviewCursor.practice)
-            }
+            let refreshing = self.loadedSource != source
+            let minimumCount = refreshing && self.loadedSource?.scope == source.scope ? self.items.count : 0
+            var items: [ReviewQueuePreviewItem] = refreshing ? [] : self.items
+            var next = refreshing ? nil : self.next
+            let previousCount = items.count
+            repeat {
+                let visible: [ReviewQueuePreviewItem]
+                switch self.mode {
+                case .review:
+                    (visible, next) = try await loadReviewPreviewPage(
+                        scope: scope, query: query.queryDefinition, source: source, after: next
+                    )
+                case .practice:
+                    let result = try await self.loadPracticePage(scope: scope, after: next)
+                    visible = result.page.cards.map { .card($0, isCurrent: $0.cardId == source.currentCardId) }
+                    next = result.next.map(ReviewQueuePreviewCursor.practice)
+                }
+                try Task.checkCancellation()
+                guard self.source == source else { throw CancellationError() }
+                items.append(contentsOf: visible)
+            } while items.count < minimumCount && next != nil
 
-            try Task.checkCancellation()
-            guard self.source == source else { throw CancellationError() }
-            self.items.append(contentsOf: visible)
+            self.items = items
             self.next = next
             self.loadedSource = source
-            self.loadToken = visible.isEmpty && next != nil ? UUID() : nil
+            self.errorMessage = nil
+            self.loadToken = items.count == previousCount && next != nil ? UUID() : nil
         } catch is CancellationError {
             if !Task.isCancelled { self.retryLoad() }
         } catch {
             guard !Task.isCancelled, self.source == source else { return }
+            if self.loadedSource?.scope != source.scope {
+                self.items = []
+                self.next = nil
+            }
             trackReviewActionFailure(.openQueue(mode: self.mode), error: error)
             self.loadedSource = source
             self.errorMessage = Flashcards.errorMessage(error: error)
@@ -177,13 +210,13 @@ struct ReviewQueuePreviewScreen: View {
     }
 
     private func loadPracticePage(
-        scope: ReviewStudyScope
+        scope: ReviewStudyScope, after previous: ReviewQueuePreviewCursor?
     ) async throws -> (page: ReviewTimelinePage, next: PracticeSession.PreviewCursor?) {
         guard let session = self.reviewScreen.currentPracticeSession(in: self.store) else {
             throw LocalStoreError.uninitialized("Practice queue is unavailable")
         }
         var result: PracticeSession.PreviewResult?
-        if case .practice(let cursor) = self.next {
+        if case .practice(let cursor) = previous {
             result = session.preview(batch: cursor)
         } else {
             let page = try await session.loadPage(databaseURL: scope.databaseURL, limit: reviewQueuePreviewPageSize)
@@ -202,6 +235,28 @@ struct ReviewQueuePreviewScreen: View {
     private func retryLoad() {
         self.loadedSource = nil
         self.loadToken = UUID()
+    }
+
+    private func openEditor(cardId: String) {
+        do {
+            let context = try requireLocalMutationContext(database: self.store.database, workspace: self.store.workspace)
+            self.editedCard = try context.database.loadActiveCard(workspaceId: context.workspaceId, cardId: cardId)
+        } catch {
+            self.store.presentTechnicalError(error)
+        }
+    }
+
+    private func editorAccessibilityLabel(card: Card) -> String {
+        let text = makeReviewPreviewText(text: card.frontText).text
+        return text.isEmpty ? String(localized: "Edit card", table: reviewCardsStringsTableName) : text
+    }
+
+    private func editorDidDismiss() {
+        reviewCardEditorDidDismiss()
+        if let card = self.aiHandoff {
+            self.aiHandoff = nil
+            self.onEditWithAI(card)
+        }
     }
 }
 
@@ -310,6 +365,22 @@ private struct ReviewQueuePreviewCardRow: View {
     let isCurrent: Bool
     let mode: AnalyticsReviewMode
 
+    private var currentLabel: String {
+        String(localized: "Current", table: reviewCardsStringsTableName)
+    }
+
+    private var tagsLabel: String {
+        self.card.tags.isEmpty ? localizedNoTagsLabel() : formatTags(tags: self.card.tags)
+    }
+
+    var accessibilityMetadata: String {
+        var values: [String] = []
+        if self.isCurrent { values.append(self.currentLabel) }
+        if self.mode == .review { values.append(localizedDueDateLabel(value: self.card.dueAt)) }
+        values.append(self.tagsLabel)
+        return values.joined(separator: ", ")
+    }
+
     var body: some View {
         let frontPreview = makeReviewPreviewText(text: card.frontText)
         VStack(alignment: .leading, spacing: 12) {
@@ -318,7 +389,7 @@ private struct ReviewQueuePreviewCardRow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                 if isCurrent {
-                    Text(String(localized: "Current", table: reviewCardsStringsTableName))
+                    Text(self.currentLabel)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.tint)
                         .padding(.horizontal, 10)
@@ -334,7 +405,7 @@ private struct ReviewQueuePreviewCardRow: View {
                 if self.mode == .review {
                     Label(localizedDueDateLabel(value: card.dueAt), systemImage: "clock")
                 }
-                Label(card.tags.isEmpty ? localizedNoTagsLabel() : formatTags(tags: card.tags), systemImage: "tag")
+                Label(self.tagsLabel, systemImage: "tag")
             }
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -349,6 +420,7 @@ private struct ReviewQueuePreviewCardRow: View {
                     lineWidth: 1
                 )
         }
+        .contentShape(.interaction, .rect(cornerRadius: 20))
     }
 }
 

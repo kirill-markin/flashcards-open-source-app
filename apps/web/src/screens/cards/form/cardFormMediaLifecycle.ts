@@ -767,8 +767,9 @@ function reconcileTextField(
   nextText: string,
   draftText: string,
   changes: TextLifecycleChanges,
+  submittedText: string | null,
 ): DraftLifecycleApplication {
-  if (draftText !== previousText) {
+  if (draftText !== previousText || (submittedText !== null && draftText !== submittedText)) {
     return applyLifecycleTransitions(draftText, changes);
   }
 
@@ -780,9 +781,10 @@ function reconcileTextField(
 }
 
 export function reconcileGeneratedMediaLifecycleChanges(
-  previousCard: Card,
+  previousCard: Pick<Card, "frontText" | "backText" | "tags">,
   nextCard: Card,
   currentFormState: CardFormState,
+  submittedFormState: CardFormState | null,
 ): GeneratedMediaLifecycleReconciliationResult {
   const frontChanges = readLifecycleChanges(previousCard.frontText, nextCard.frontText);
   const backChanges = readLifecycleChanges(previousCard.backText, nextCard.backText);
@@ -791,12 +793,14 @@ export function reconcileGeneratedMediaLifecycleChanges(
     nextCard.frontText,
     currentFormState.frontText,
     frontChanges,
+    submittedFormState?.frontText ?? null,
   );
   const backApplication = reconcileTextField(
     previousCard.backText,
     nextCard.backText,
     currentFormState.backText,
     backChanges,
+    submittedFormState?.backText ?? null,
   );
   const formState = {
     ...currentFormState,

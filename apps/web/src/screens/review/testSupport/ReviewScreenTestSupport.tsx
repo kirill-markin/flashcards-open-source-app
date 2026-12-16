@@ -87,6 +87,7 @@ vi.mock("../../../localDb/reviews/reviews", () => ({
   loadReviewQueueChunk: async (...args: Parameters<typeof import("../../../localDb/reviews/reviews").loadReviewQueueChunk>) => ({
     ownerKey: null, ...await loadReviewQueueChunkMock(...args),
   }),
+  loadReviewTimelinePage: loadReviewTimelinePageMock,
   loadReviewScreenSnapshot: loadReviewScreenSnapshotMock,
 }));
 

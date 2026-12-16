@@ -12,7 +12,7 @@ function getFocusableElements(dialog: HTMLElement): ReadonlyArray<HTMLElement> {
     .filter((element) => element.tabIndex >= 0 && element.getAttribute("aria-hidden") !== "true");
 }
 
-export function trapFocusInsideDialog(event: KeyboardEvent, dialog: HTMLElement): void {
+export function trapFocusInsideDialog(event: Pick<KeyboardEvent, "preventDefault" | "shiftKey">, dialog: HTMLElement): void {
   const focusableElements = getFocusableElements(dialog);
   const firstElement = focusableElements[0];
   const lastElement = focusableElements[focusableElements.length - 1];
@@ -24,7 +24,7 @@ export function trapFocusInsideDialog(event: KeyboardEvent, dialog: HTMLElement)
   }
 
   const activeElement = document.activeElement;
-  if (!(activeElement instanceof HTMLElement) || dialog.contains(activeElement) === false) {
+  if (!(activeElement instanceof HTMLElement) || activeElement === dialog || dialog.contains(activeElement) === false) {
     event.preventDefault();
     if (event.shiftKey) {
       lastElement.focus();

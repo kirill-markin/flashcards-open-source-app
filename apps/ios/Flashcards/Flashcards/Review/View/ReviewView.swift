@@ -38,21 +38,7 @@ struct ReviewView: View {
     @State private var isReviewOptionsPresented = false
     @State private var reviewOptionsMode: AnalyticsReviewMode = .review
     @AccessibilityFocusState private var isReviewOptionsFocused: Bool
-    @State var isEditorPresented: Bool = false
-    @State var editingCardId: String? = nil
-    @State var cardFormState: CardFormState = CardFormState(
-        editorSessionId: UUID(),
-        readOnlyMetadata: nil,
-        frontText: "",
-        backText: "",
-        frontTextSelection: nil,
-        backTextSelection: nil,
-        observedFrontText: nil,
-        observedBackText: nil,
-        observedTags: [],
-        tags: [],
-        mediaAssetIdsReadyForUpload: []
-    )
+    @State private var editedCard: Card?
     @State var screenErrorMessage: String = ""
     @State var reviewTagSummaries: [WorkspaceTagSummary] = []
     @State private var reviewFilterEditSession = ReviewFilterEditSession()
@@ -297,7 +283,6 @@ struct ReviewView: View {
         }
         .task(id: store.localReadVersion) {
             await self.reloadReviewMetadata()
-            self.reconcileEditingCardFormState()
         }
         .nativeBottomBar(
             alignment: .center,
@@ -520,61 +505,13 @@ struct ReviewView: View {
         .sheet(item: self.$textSelection) { selection in
             ReviewCardTextSelectionSheet(selection: selection)
         }
-        .sheet(
-            isPresented: self.$isEditorPresented,
-            onDismiss: {
-                Analytics.trackScreenViewedOnDismiss(of: .cardEditor, restoring: .review)
-            }
-        ) {
-            NavigationStack(path: self.$cardFormState.navigationPath) {
-                CardEditorScreen(
-                    title: String(localized: "Edit card", table: reviewCardsStringsTableName),
-                    errorMessage: screenErrorMessage,
-                    availableTagSuggestions: self.availableTagSuggestions,
-                    formState: self.$cardFormState,
-                    onEditWithAI: {
-                        let cardReference: AIChatCardReference?
-                        if self.isEditedCardDirty() {
-                            cardReference = self.saveEditedCardForAIHandoff()
-                        } else if let editingCardId = self.editingCardId {
-                            let normalizedInput = self.normalizedEditedCardInput()
-                            cardReference = AIChatCardReference(
-                                cardId: editingCardId,
-                                frontText: normalizedInput.frontText,
-                                backText: normalizedInput.backText,
-                                tags: normalizedInput.tags
-                            )
-                        } else {
-                            cardReference = nil
-                        }
-
-                        guard let cardReference else {
-                            return
-                        }
-                        self.finishCardEditorSession()
-                        self.navigation.openAICardHandoff(
-                            card: cardReference
-                        )
-                        self.isEditorPresented = false
-                    },
-                    onCancel: self.cancelReviewCardEditor,
-                    onSave: self.saveEditedCard,
-                    onDelete: {
-                        self.deleteEditingCard()
-                    }
-                )
-            }
-            .modifier(CardEditorKeyboardModifier(
-                isEnabled: self.isEditorPresented && self.store.presentedTechnicalError == nil,
-                isSummaryVisible: self.cardFormState.navigationPath.isEmpty,
-                onCancel: self.cancelReviewCardEditor,
-                onSave: self.saveEditedCard
-            ))
-            .technicalErrorSheet(store: self.store)
-            .interactiveDismissDisabled()
-            .onAppear {
-                Analytics.trackScreenViewed(.cardEditor)
-            }
+        .sheet(item: self.$editedCard, onDismiss: reviewCardEditorDidDismiss) { card in
+            ReviewCardEditor(
+                card: card,
+                scope: self.store.reviewStudyScope,
+                availableTagSuggestions: self.availableTagSuggestions,
+                onEditWithAI: { self.navigation.openAICardHandoff(card: $0) }
+            )
         }
     }
 
@@ -875,7 +812,7 @@ struct ReviewView: View {
                 showsSpeechButton: preparedRevealState.frontSpeakableText.isEmpty == false,
                 onEdit: {
                     guard key == self.reviewPresentationKey else { return }
-                    self.beginEditing(card: card)
+                    self.editedCard = card
                 },
                 showsAiButton: false,
                 aiButtonAccentColor: self.store.displayedAccountAccentColor(colorScheme: self.colorScheme),
@@ -916,7 +853,7 @@ struct ReviewView: View {
                     showsSpeechButton: preparedRevealState.backSpeakableText.isEmpty == false,
                     onEdit: {
                         guard key == self.reviewPresentationKey else { return }
-                        self.beginEditing(card: card)
+                        self.editedCard = card
                     },
                     showsAiButton: true,
                     aiButtonAccentColor: self.store.displayedAccountAccentColor(colorScheme: self.colorScheme),
@@ -1013,7 +950,8 @@ struct ReviewView: View {
             filterTitle: self.selectedReviewFilterTitle,
             leaderboardTitle: self.showsLeaderboardInOptions
                 ? self.reviewLeaderboardButtonAccessibilityLabel(badgeState: self.store.reviewLeaderboardBadgeState) : nil,
-            openLeaderboard: { self.openProgressWithPresentationBreadcrumb(target: .leaderboard) }
+            openLeaderboard: { self.openProgressWithPresentationBreadcrumb(target: .leaderboard) },
+            availableTagSuggestions: self.availableTagSuggestions
         )
     }
 
@@ -1184,7 +1122,7 @@ struct ReviewView: View {
         self.isReviewScreenVisible
             && self.navigation.selectedTab == .review
             && self.scenePhase == .active
-            && self.isEditorPresented == false
+            && self.editedCard == nil
             && self.textSelection == nil
             && !self.isReviewOptionsPresented
             && self.reviewFilterEditSession.isPresented == false
@@ -1335,11 +1273,6 @@ struct ReviewView: View {
             )
             self.reviewCardSideCopyRequest = ReviewCardSideCopyRequest(id: UUID(), side: side)
         }
-    }
-
-    private func cancelReviewCardEditor() {
-        self.finishCardEditorSession()
-        self.isEditorPresented = false
     }
 
     private func rateReviewCard(for key: ReviewPresentationKey, rating: ReviewRating) {

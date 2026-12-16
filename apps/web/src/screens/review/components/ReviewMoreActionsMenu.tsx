@@ -37,6 +37,7 @@ function ReviewMoreActionsChevronIcon(): ReactElement {
 export function ReviewMoreActionsMenu(props: ReviewMoreActionsMenuProps): ReactElement {
   const { modeUnavailableMessage, onClose, onSelectMode, queue, reviewLeaderboardBadge, selectedReviewFilterTitle } = props;
   const { mode } = queue;
+  const { isEditorOpen } = queue;
   const { t, formatNumber } = useI18n();
   const workspacePath = useWorkspacePath();
   const [isQueueOpen, setIsQueueOpen] = useState(false);
@@ -49,14 +50,17 @@ export function ReviewMoreActionsMenu(props: ReviewMoreActionsMenuProps): ReactE
     if (wasQueueOpen.current && !isQueueOpen) queueTrigger.current?.focus();
     else dialog.current?.querySelector("button")?.focus();
     wasQueueOpen.current = isQueueOpen;
+  }, [isQueueOpen]);
 
+  useLayoutEffect(() => {
+    if (isEditorOpen) return;
     function handleKeyDown(event: KeyboardEvent): void {
       if (event.key === "Escape") event.preventDefault();
       if (event.key === "Tab" && dialog.current !== null) trapFocusInsideDialog(event, dialog.current);
     }
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isQueueOpen]);
+  }, [isEditorOpen]);
 
   function trackAction(action: AnalyticsReviewMenuAction): void {
     track({ name: "review_menu_action", screen: "review", mode, action });
@@ -74,17 +78,17 @@ export function ReviewMoreActionsMenu(props: ReviewMoreActionsMenuProps): ReactE
   }
 
   return (
-    <div className="review-options-overlay">
+    <div className="review-options-overlay" inert={isEditorOpen}>
       <section
         id="review-study-options"
         className="panel review-options-dialog"
         ref={dialog}
-        role="dialog"
-        aria-modal="true"
+        role={isEditorOpen ? undefined : "dialog"}
+        aria-modal={isEditorOpen ? undefined : true}
         aria-labelledby={isQueueOpen ? "review-queue-title" : "review-options-title"}
         data-testid="review-more-actions-dialog"
       >
-        {isQueueOpen ? <ReviewQueuePanel {...queue} onClose={closeQueue} /> : (
+        {isQueueOpen ? <ReviewQueuePanel key={`${mode}-${queue.scope}`} {...queue} surface="studyOptionsQueue" onClose={closeQueue} /> : (
           <>
             <div className="review-options-heading">
               <h2 className="panel-subtitle" id="review-options-title">{t("reviewScreen.moreActions.ariaLabel")}</h2>

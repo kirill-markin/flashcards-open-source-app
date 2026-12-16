@@ -60,7 +60,7 @@ export function ReviewScreen({ workspaceDueCount }: ReviewScreenProps): ReactEle
 
   return (
     <main className="container" data-testid="review-screen" onPointerDownCapture={dismissReviewReactions}>
-      <section className="panel review-screen-panel" inert={moreActionsProps !== null}>
+      <section className="panel review-screen-panel" inert={moreActionsProps !== null || editorModalProps.isEditorPresented}>
         <ReviewScreenHeader {...headerProps} />
 
         <div className={reviewLayoutClassName}>
@@ -72,7 +72,9 @@ export function ReviewScreen({ workspaceDueCount }: ReviewScreenProps): ReactEle
               onReactionEventFallback={reviewReactionFallbackHandler}
             />
           </div>
-          {headerProps.isReviewQueuePanelOpen ? <ReviewQueuePanel {...queuePanelProps} /> : null}
+          {headerProps.isReviewQueuePanelOpen ? (
+            <ReviewQueuePanel key={`${queuePanelProps.mode}-${queuePanelProps.scope}`} {...queuePanelProps} surface="standaloneQueue" />
+          ) : null}
         </div>
       </section>
 

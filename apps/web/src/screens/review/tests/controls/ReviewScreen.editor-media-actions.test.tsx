@@ -148,7 +148,6 @@ describe("ReviewScreen editor media and actions", () => {
     await clickElementAsync(saveButton);
 
     expect(state.appData.updateCardItem).toHaveBeenCalledWith("card-media-lifecycle-sync", {
-      frontText: reconciledFrontText,
       backText: reconciledBackText,
       tagEdit: { baseline: ["grammar", "remote"], draft: ["grammar", "remote", "custom"] },
     });
