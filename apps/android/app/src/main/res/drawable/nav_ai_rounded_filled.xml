@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Material Symbols Rounded auto_awesome, Google.
+    Source: https://github.com/google/material-design-icons/blob/master/symbols/web/auto_awesome/materialsymbolsrounded/auto_awesome_fill1_24px.svg
+    Licensed under the Apache License, Version 2.0 (the "License");
+    you may not use this file except in compliance with the License.
+    You may obtain a copy of the License at
+
+        https://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960">
+    <path
+        android:fillColor="#000000"
+        android:pathData="M706,254L636,222Q630,219 627.5,214Q625,209 625,204Q625,199 627.5,194Q630,189 636,186L706,154L738,84Q741,78 746,75Q751,72 756,72Q761,72 766,75Q771,78 774,84L806,154L876,186Q882,189 885,194Q888,199 888,204Q888,209 885,214Q882,219 876,222L806,254L774,324Q771,330 766,332.5Q761,335 756,335Q751,335 746,332.5Q741,330 738,324L706,254ZM260,580L100,507Q91,503 87,495.5Q83,488 83,480Q83,472 87,464.5Q91,457 100,453L260,380L333,220Q337,211 344.5,207Q352,203 360,203Q368,203 375.5,207Q383,211 387,220L460,380L620,453Q629,457 633,464.5Q637,472 637,480Q637,488 633,495.5Q629,503 620,507L460,580L387,740Q383,749 375.5,753Q368,757 360,757Q352,757 344.5,753Q337,749 333,740L260,580ZM710,810L640,778Q634,775 631,770Q628,765 628,760Q628,755 631,750Q634,745 640,742L710,710L742,640Q745,634 750,631Q755,628 760,628Q765,628 770,631Q775,634 778,640L810,710L880,742Q886,745 889,750Q892,755 892,760Q892,765 889,770Q886,775 880,778L810,810L778,880Q775,886 770,889Q765,892 760,892Q755,892 750,889Q745,886 742,880L710,810Z" />
+</vector>
