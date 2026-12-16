@@ -15,17 +15,19 @@ when the user explicitly requests it, and preserve any user-reserved final actio
 under the [release authorization rules](README.md).
 
 Google Play tracks phone (`production`) and Wear OS (`wear:production`)
-separately. Advance each selected track and record it in the
-[ledger](evidence.md#release-ledger). Resume a matching draft or submission at
-its first unfinished gate using its pinned source, artifact and passing gates.
+separately. Apply [scope selection](README.md#select-release-scope) to each track
+and record the decision in the [ledger](evidence.md#release-ledger). Resume a
+retained draft or submission at its first unfinished gate using its pinned
+source, artifact and passing gates.
 For an approved artifact, verify retained evidence and continue at step 8.
-For a matching public artifact, verify step 9 using the shared historical
+For a retained public artifact, verify step 9 using the shared historical
 evidence rule.
 
-For Wear-only scope, resume a verified Wear draft and check public phone
-compatibility before submission. A fresh Wear draft requires a combined
-dispatch, which uploads the phone draft first. Keep Wear pending if that phone
-upload is outside the authorized scope.
+For a selected Wear update that keeps the phone version, resume a retained Wear
+draft and check public phone compatibility before submission. A fresh Wear draft requires a combined
+dispatch, which uploads a new phone draft first. Before any combined dispatch,
+verify that scope selection calls for both uploads. If the phone keeps its
+existing version or submission, record the fresh Wear draft as blocked.
 
 The physical Device Run sessions are mandatory for a new Android bundle.
 Apply the [Wear pairing requirements](#wear-os-submission) to Wear submissions
@@ -43,8 +45,9 @@ to other unavailable testing.
    to clear affected rejected releases before dispatch. The upload commits
    an app-wide edit. Other pending changes can enter review with a draft upload.
    Require managed publishing OFF unless the user requested a manual hold above,
-   no active review and an empty ready-to-submit queue before upload; resolve
-   unrelated pending changes with the release owner.
+   no active review and an empty ready-to-submit queue before upload. Preserve
+   active reviews and resolve unrelated pending changes with the release owner
+   before proceeding.
    The publisher uses `ERROR_IF_IN_REVIEW` in Google's
    [edit commit API](https://developers.google.com/android-publisher/api-ref/rest/v3/edits/commit)
    and fails if a review starts during the run. It omits `changesNotSentForReview`,
@@ -73,8 +76,9 @@ to other unavailable testing.
    failure. If only the Wear OS upload failed after the phone draft committed,
    readiness for that phone draft remains blocked. A fresh combined dispatch
    assigns a new phone version code and replaces the phone draft first.
-   If the replacement phone upload is outside scope, preserve the draft and keep
-   unfinished work pending. Rerunning failed jobs cannot recover the Wear bundle
+   Apply scope selection before replacing that draft. If the replacement phone
+   upload is outside scope, preserve the draft and keep unfinished work pending.
+   Rerunning failed jobs cannot recover the Wear bundle
    from the original attempt. Inspect build/lint and native diagnostics under the
    [warning policy](README.md#release-warning-policy), then retain the
    [readiness manifest and report](readiness.md#generate-the-android-manifest).

@@ -11,7 +11,7 @@ status table in these permanent docs. Use one small row per channel:
 
 | Channel / target | Baseline, change and decision | Source and artifact | Gate evidence | Required operator actions | Provider/store state and publishing mode | Observed public availability | Remaining action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Name / version | Compared submission or publication and source, relevant input diff, build/update/resume/reuse/exclude | SHA, build/package identity, run | CI, smoke, skip/warning evidence or historical gaps | Complete/pending/blocked/excluded at the canonical boundary, with request identity, source and time | Submitted/review pending/approved/rejected and saved publishing mode, if applicable | Pending/live/unchanged verified, with URL, observed version/time and storefront/rollout scope | Exact action, owner, observation time and next condition |
+| Name / version | Compared submission and publication where applicable, sources, relevant input differences, materiality and reason for build/update/resume/reuse/exclude | SHA, build/package identity, run | CI, smoke, skip/warning evidence or historical gaps | Complete/pending/blocked/excluded at the canonical boundary, with request identity, source and time | Submitted/review pending/approved/rejected and saved publishing mode, if applicable | Pending/live/unchanged verified, with URL, observed version/time and storefront/rollout scope | Exact action, owner, observation time and next condition |
 
 Keep secrets and reviewer credentials out. Record operator completion at the
 [canonical boundary](README.md#release-inventory-and-completion) and public
@@ -130,18 +130,19 @@ with private evidence references.
 ## Resume and Artifact Reuse
 
 Use the [scope decision](README.md#select-release-scope) and recorded targets.
-Resume matching builds, active submissions or approvals awaiting release at
-their next unfinished step with their gate evidence. Verify and record matching
-live publications without rebuilding or resubmitting.
+Resume matching builds and retained submissions or approvals at their next
+unfinished step with evidence for their exact artifacts. Verify and record
+retained live publications without rebuilding or resubmitting.
 
-If the final root commit differs from the artifact's SHA after unrelated or
-docs-only merges, explicitly compare all relevant client/build inputs, including
-shared dependencies, lockfiles, build configuration and workflows. Record both
-SHAs, the compared scope/diff, original artifact/run provenance, and why each
-affected gate's evidence still applies. A matching version string is insufficient.
-Source-affecting changes invalidate reuse for the new target and require its
-affected gates. Before a new publication/submission, resolve missing required
-evidence or record unavailable testing under the standing policy; never mark an unexecuted test passed. Apply the
+To carry evidence to a different root commit, explicitly compare all relevant
+client/build inputs, including shared dependencies, lockfiles, build configuration
+and workflows. Record both SHAs, the compared scope/diff, original artifact/run
+provenance, and why each gate's inputs still match. When a difference is
+immaterial and the scope decision keeps the existing artifact, keep its evidence
+bound to its original inputs. For a new target, changes to a gate's inputs
+require repeating that gate. Before a new publication/submission, resolve
+missing required evidence or record unavailable testing under the standing
+policy. Never mark an unexecuted test passed. Apply the
 [platform reuse rules](#reuse-existing-artifacts) to already-published artifacts.
 
 ### Source snapshots
@@ -174,13 +175,14 @@ Android evidence retains every device and named case selected at its pinned
 source, including four-device runs under readiness schema 2. Preserve all
 failed attempts. Investigate unexpected skips and missing cases.
 
-An already-published matching mobile artifact counts complete once its
-source/build identity and publication at the intended scope are established.
+An already-published mobile artifact retained under the scope decision counts
+complete once its source/build identity and publication at the intended scope
+are established.
 Missing historical logs, additional unexecuted tests, or known warnings on that
 published binary become future work, not a request for a waiver, rebuild, or
 retrospective preflight. Record the evidence honestly; do not reopen completed
-publication for optional tests. This does not waive fixes before the next
-release, or turn an identity mismatch into a matching artifact.
+publication for optional tests. Verify the retained artifact's identity and
+apply the required fixes and gates to the next release.
 
 Newly dispatched artifacts follow their platform gates and the standing policy for unavailable testing.
 Before a new publication/submission, apply the

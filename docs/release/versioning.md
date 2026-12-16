@@ -7,13 +7,13 @@ following this procedure.
 ## Release Preparation
 
 [Select release scope](README.md#select-release-scope) first. Development
-retains the last version set for each source. Resume a prepared or partly
-published release at its recorded targets. Check the [companion
-payloads](#mcp-and-plugin-release-decisions) before changing their versions.
+retains the last version set for each source. On resume, review the recorded
+targets against the scope decision before doing further version work. Check the
+[companion payloads](#mcp-and-plugin-release-decisions) before changing their versions.
 
-For each new target, compute patch, minor and major candidates from the highest
-applicable version in its selected sources, remote release tags and provider
-records. For a Mac-only bump, include the shared Apple source,
+For each surface that needs a new version, compute patch, minor and major
+candidates from the highest applicable version in its selected sources, remote
+release tags and provider records. For a Mac-only bump, include the shared Apple source,
 `macos-vX.Y.Z-buildN` tags and macOS App Store versions. Apply provider rules
 and the [companion tag check](#check-for-an-executor-tag-collision) before
 presenting the available candidates. Recommend one based on the selected
@@ -40,15 +40,16 @@ destination.
 
 | Destination | Compare |
 | --- | --- |
-| MCP Registry | Published and intended `server.json`, ignoring only the top-level `version` for [release eligibility](mcp-and-plugins.md#mcp). Hosted MCP changes deploy separately through [Web and Backend](web-backend.md). |
+| MCP Registry | Published and intended `server.json` under the [registry procedure](mcp-and-plugins.md#mcp). Hosted MCP changes deploy separately through [Web and Backend](web-backend.md). |
 | OpenAI plugin | The generated ZIP contents and reviewable listing metadata. Hosted MCP scans and live tools are tracked [separately](mcp-and-plugins.md#openai). |
-| Anthropic plugin | Claude plugin contents and directory listing fields at the tracked source, against the latest requested or published version. Compare connector listing edits separately. |
+| Anthropic plugin | Claude plugin contents and directory listing fields at the tracked source against the published version and, separately, any active request. Compare connector listing edits separately. |
 | `nibomo-plugins` GitHub Release | The shipped companion manifests, installable packages and resolved Executor source against the last companion Release. |
 
-Reuse the companion version, tag, Release and assets when its payload matches.
-For a changed companion release, choose its target and align its manifests for
-CI. When both repositories plan stable `vX.Y.Z` Releases and Executor is outside
-scope, choose distinct targets. Use matching tags when publishing Executor
+Keep the existing companion version, tag, Release and assets when the scope
+decision calls for reuse. When a new companion Release is needed, choose its
+target and align its manifests for CI. When both repositories plan stable
+`vX.Y.Z` Releases and Executor is outside scope, choose distinct targets.
+Use matching tags when publishing Executor
 through the stable core release event. Use the new or retained artifact that
 matches each provider's intended update.
 
@@ -71,7 +72,7 @@ Publish it first when the Executor procedure uses the core release event.
 Record asset checksums and provenance before closeout.
 
 Do not wait for external review or propagation, or reconstruct historical mobile
-logs for already-published matching artifacts, before this checkpoint. Apply the
+logs for reused live artifacts, before this checkpoint. Apply the
 [reuse rules](evidence.md#reuse-existing-artifacts); artifact/source identity and
 immutable package provenance remain required. Public channels can still be pending.
 
@@ -131,14 +132,17 @@ review, propagation and manual publication follow-up separately from live state.
 Keep Anthropic's GitHub push webhook enabled for scans. Before merging to
 tracked `main`, read the applied policy in **Overview → Auto-publish**. While a
 reviewer publishes each version, auto-publish does not apply. When it applies,
-a passing version goes live by itself, so treat each merge to tracked `main` as
-a publication. Either way, use the
+treat the merge as a publication step. Verify the applicable exact-input package
+CI and focused checks before a merge that can publish. Anthropic runs its own
+scan after the push. Hold and report the merge if a prepublication check requires
+that push. Apply [scope selection](README.md#select-release-scope) before the
+merge and hold it if it could publish an unselected update or disrupt a
+submission selected for retention. Follow the
 [Anthropic procedure](mcp-and-plugins.md#anthropic-connector-and-plugin) to
-request publication for a changed Claude payload during an authorized release.
-Preserve accepted pending requests and their source commits until a newer
-request replaces them; changing the tracked ref can cancel a pending request,
-so do not use it to bypass review. If
-preservation is blocked, stop the affected merge and report it.
+verify automatic publication or request publication for the selected Claude payload.
+Preserve accepted pending requests and their source commits under that procedure.
+Changing the tracked ref can cancel a pending request, so do not use it to bypass
+review. If preservation is blocked, stop the affected merge and report it.
 
 Also establish and verify the companion's stable Gemini install/update source
 under the [publishing procedure](../plugin-publishing.md#public-listings)
