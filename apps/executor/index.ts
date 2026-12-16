@@ -4,10 +4,10 @@ import { always } from "apps/operations/approval";
 import { provider } from "./provider.ts";
 
 export default defineApp(
-  { accounts: { nibomo: provider.many() } },
-  async ({ accounts, signal, cache }) => ({
+  { user: { accounts: { nibomo: provider.many() } } },
+  async ({ user, signal, cache }) => ({
     tools: await accountRouter(
-      accounts.nibomo,
+      user?.accounts.nibomo ?? [],
       async (account) =>
         withApprovals(
           await mcpRouter({
