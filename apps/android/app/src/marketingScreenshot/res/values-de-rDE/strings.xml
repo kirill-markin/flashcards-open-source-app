@@ -73,4 +73,30 @@
     <string name="ai_send">Senden</string>
     <string name="ai_empty_title">Starte einen neuen AI-Chat</string>
     <string name="ai_empty_body">Frage nach Karten und Wiederholungsverlauf oder hänge Notizen an, um Inhalte in %1$s zu extrahieren.</string>
+    <string name="review_later">Später</string>
+    <string name="review_later_content_description">Diese Karte später zeigen</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">Üben</string>
+    <string name="review_mode_title">Lernmodus</string>
+    <string name="review_mode_review_description">Deine Bewertungen bestimmen, wann du jede Karte wieder siehst.</string>
+    <string name="review_mode_practice_description">Übe die ausgewählten Karten, ohne ihren Zeitplan zu ändern. Wenn alle Karten noch warten, kann eine davon früher wieder erscheinen.</string>
+    <string name="review_options_title">Lernoptionen</string>
+    <string name="review_options_open_content_description">Lernoptionen</string>
+    <string name="review_options_close_content_description">Schließen und gewählten Modus verwenden</string>
+    <string name="review_queue_title">Warteschlange</string>
+    <string name="review_options_leaderboard">Bewertungsrangliste</string>
+    <string name="review_options_advanced">Erweitert</string>
+    <string name="review_options_later_settings">Einstellungen für „Später“</string>
+    <string name="review_options_practice_settings">Übungseinstellungen</string>
+    <string name="review_leaderboard_shortcut_content_description">Bestenliste öffnen</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Bestenliste öffnen. Beste Platzierung %1$d.</string>
+    <string name="review_edit_card_content_description">Karte bearbeiten</string>
+    <string name="review_current_chip">Aktuell</string>
+    <string name="review_queue_load_failed_title">Warteschlange konnte nicht geladen werden</string>
+    <string name="review_preview_empty_title">Keine passenden Karten</string>
+    <string name="ai_chat_instructions_add">Eigene Anweisungen hinzufügen</string>
+    <string name="card_review_status_active">Aktiv</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Warteschlange der Karten anzeigen (%d)</item>
+    </plurals>
 </resources>

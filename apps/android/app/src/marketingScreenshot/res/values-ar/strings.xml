@@ -81,4 +81,30 @@
     <string name="ai_send">إرسال</string>
     <string name="ai_empty_title">ابدأ محادثة AI جديدة</string>
     <string name="ai_empty_body">اسأل عن البطاقات وسجل المراجعة، أو أرفق ملاحظات لاستخراجها في %1$s.</string>
+    <string name="review_later">لاحقًا</string>
+    <string name="review_later_content_description">عرض هذه البطاقة لاحقًا</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">التدريب</string>
+    <string name="review_mode_title">وضع الدراسة</string>
+    <string name="review_mode_review_description">تحدّد تقييماتك متى تظهر لك كل بطاقة مجددًا.</string>
+    <string name="review_mode_practice_description">كرّر البطاقات المحددة دون تغيير جدول مراجعتها. إذا كانت كل البطاقات في الانتظار، فقد تظهر إحداها مبكرًا.</string>
+    <string name="review_options_title">خيارات الدراسة</string>
+    <string name="review_options_open_content_description">خيارات الدراسة</string>
+    <string name="review_options_close_content_description">إغلاق واستخدام الوضع المحدد</string>
+    <string name="review_queue_title">قائمة البطاقات</string>
+    <string name="review_options_leaderboard">لوحة ترتيب التقييمات</string>
+    <string name="review_options_advanced">متقدم</string>
+    <string name="review_options_later_settings">إعدادات «لاحقًا»</string>
+    <string name="review_options_practice_settings">إعدادات التدريب</string>
+    <string name="review_leaderboard_shortcut_content_description">افتح لوحة الصدارة</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">افتح لوحة الصدارة. أفضل ترتيب %1$d.</string>
+    <string name="review_edit_card_content_description">تعديل البطاقة</string>
+    <string name="review_current_chip">الحالي</string>
+    <string name="review_queue_load_failed_title">تعذر تحميل القائمة</string>
+    <string name="review_preview_empty_title">لا توجد بطاقات مطابقة</string>
+    <string name="ai_chat_instructions_add">إضافة تعليمات مخصصة</string>
+    <string name="card_review_status_active">نشطة</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">عرض قائمة البطاقات (%d)</item>
+    </plurals>
 </resources>

@@ -77,4 +77,30 @@
         <item quantity="one">%d দিন পরে</item>
         <item quantity="other">%d দিন পরে</item>
     </plurals>
+    <string name="review_later">পরে</string>
+    <string name="review_later_content_description">এই কার্ডটি পরে দেখান</string>
+    <string name="review_ai_action_label">এআই</string>
+    <string name="review_practice_title">অনুশীলন</string>
+    <string name="review_mode_title">পড়ার মোড</string>
+    <string name="review_mode_review_description">প্রতিটি কার্ড আবার কখন দেখবেন তা আপনার দেওয়া রেটিংয়ের ওপর নির্ভর করে।</string>
+    <string name="review_mode_practice_description">সময়সূচি না বদলে বাছাই করা কার্ডগুলো বারবার অনুশীলন করুন। সব কার্ড অপেক্ষায় থাকলে একটি আগেই দেখা যেতে পারে।</string>
+    <string name="review_options_title">পড়ার বিকল্প</string>
+    <string name="review_options_open_content_description">পড়ার বিকল্প</string>
+    <string name="review_options_close_content_description">বন্ধ করে নির্বাচিত মোড ব্যবহার করুন</string>
+    <string name="review_queue_title">সারি</string>
+    <string name="review_options_leaderboard">মূল্যায়নের তালিকা</string>
+    <string name="review_options_advanced">উন্নত</string>
+    <string name="review_options_later_settings">«পরে» সেটিংস</string>
+    <string name="review_options_practice_settings">অনুশীলনের সেটিংস</string>
+    <string name="review_leaderboard_shortcut_content_description">লিডারবোর্ড খুলুন</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">লিডারবোর্ড খুলুন। সেরা অবস্থান %1$d।</string>
+    <string name="review_edit_card_content_description">কার্ড সম্পাদনা করুন</string>
+    <string name="review_current_chip">বর্তমান</string>
+    <string name="review_queue_load_failed_title">সারি লোড করা যায়নি</string>
+    <string name="review_preview_empty_title">কোনো ম্যাচিং কার্ড নেই</string>
+    <string name="ai_chat_instructions_add">কাস্টম নির্দেশনা যোগ করুন</string>
+    <string name="card_review_status_active">সক্রিয়</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">কার্ডের সারি দেখান (%d)</item>
+    </plurals>
 </resources>

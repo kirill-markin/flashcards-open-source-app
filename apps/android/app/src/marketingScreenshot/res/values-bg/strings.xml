@@ -77,4 +77,30 @@
         <item quantity="one">след %d ден</item>
         <item quantity="other">след %d дни</item>
     </plurals>
+    <string name="review_later">По-късно</string>
+    <string name="review_later_content_description">Покажи тази карта по-късно</string>
+    <string name="review_ai_action_label">ИИ</string>
+    <string name="review_practice_title">Упражнение</string>
+    <string name="review_mode_title">Режим на учене</string>
+    <string name="review_mode_review_description">Оценките ви определят кога ще видите всяка карта отново.</string>
+    <string name="review_mode_practice_description">Упражнявайте се с избраните карти, без да променяте графика им. Ако всички карти чакат, една от тях може да се появи по-рано.</string>
+    <string name="review_options_title">Опции за учене</string>
+    <string name="review_options_open_content_description">Опции за учене</string>
+    <string name="review_options_close_content_description">Затвори и използвай избрания режим</string>
+    <string name="review_queue_title">Опашка</string>
+    <string name="review_options_leaderboard">Класация по оценки</string>
+    <string name="review_options_advanced">Разширено</string>
+    <string name="review_options_later_settings">Настройки за „По-късно“</string>
+    <string name="review_options_practice_settings">Настройки за упражнение</string>
+    <string name="review_leaderboard_shortcut_content_description">Отваряне на класацията</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Отваряне на класацията. Най-добро място %1$d.</string>
+    <string name="review_edit_card_content_description">Редактиране на карта</string>
+    <string name="review_current_chip">Текущ</string>
+    <string name="review_queue_load_failed_title">Опашката не можа да се зареди</string>
+    <string name="review_preview_empty_title">Няма съответстващи карти</string>
+    <string name="ai_chat_instructions_add">Добавяне на персонализирани инструкции</string>
+    <string name="card_review_status_active">Активна</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Покажи опашката с карти (%d)</item>
+    </plurals>
 </resources>

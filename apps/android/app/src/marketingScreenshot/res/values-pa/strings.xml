@@ -81,4 +81,30 @@
         <item quantity="one">%d ਦਿਨ ਵਿੱਚ</item>
         <item quantity="other">%d ਦਿਨਾਂ ਵਿੱਚ</item>
     </plurals>
+    <string name="review_later">ਬਾਅਦ ਵਿੱਚ</string>
+    <string name="review_later_content_description">ਇਹ ਕਾਰਡ ਬਾਅਦ ਵਿੱਚ ਦਿਖਾਓ</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">ਅਭਿਆਸ</string>
+    <string name="review_mode_title">ਪੜ੍ਹਾਈ ਦਾ ਮੋਡ</string>
+    <string name="review_mode_review_description">ਤੁਹਾਡੀ ਰੇਟਿੰਗ ਤੈਅ ਕਰਦੀ ਹੈ ਕਿ ਹਰ ਕਾਰਡ ਦੁਬਾਰਾ ਕਦੋਂ ਦਿਸੇਗਾ।</string>
+    <string name="review_mode_practice_description">ਸਮਾਂ-ਸਾਰਣੀ ਬਦਲੇ ਬਿਨਾਂ ਚੁਣੇ ਹੋਏ ਕਾਰਡਾਂ ਦਾ ਵਾਰ-ਵਾਰ ਅਭਿਆਸ ਕਰੋ। ਜੇ ਸਾਰੇ ਕਾਰਡ ਉਡੀਕ ਵਿੱਚ ਹਨ, ਤਾਂ ਉਨ੍ਹਾਂ ਵਿੱਚੋਂ ਇੱਕ ਮਿੱਥੇ ਸਮੇਂ ਤੋਂ ਪਹਿਲਾਂ ਦਿਸ ਸਕਦਾ ਹੈ।</string>
+    <string name="review_options_title">ਪੜ੍ਹਾਈ ਦੇ ਵਿਕਲਪ</string>
+    <string name="review_options_open_content_description">ਪੜ੍ਹਾਈ ਦੇ ਵਿਕਲਪ</string>
+    <string name="review_options_close_content_description">ਬੰਦ ਕਰਕੇ ਚੁਣਿਆ ਮੋਡ ਵਰਤੋ</string>
+    <string name="review_queue_title">ਕਤਾਰ</string>
+    <string name="review_options_leaderboard">ਦੁਹਰਾਈ ਦਰਜਾਬੰਦੀ</string>
+    <string name="review_options_advanced">ਉੱਨਤ</string>
+    <string name="review_options_later_settings">“ਬਾਅਦ ਵਿੱਚ” ਦੀਆਂ ਸੈਟਿੰਗਾਂ</string>
+    <string name="review_options_practice_settings">ਅਭਿਆਸ ਦੀਆਂ ਸੈਟਿੰਗਾਂ</string>
+    <string name="review_leaderboard_shortcut_content_description">ਦਰਜਾਬੰਦੀ ਖੋਲ੍ਹੋ</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">ਦਰਜਾਬੰਦੀ ਖੋਲ੍ਹੋ। ਸਭ ਤੋਂ ਵਧੀਆ ਦਰਜਾ %1$d।</string>
+    <string name="review_edit_card_content_description">ਕਾਰਡ ਸੋਧੋ</string>
+    <string name="review_current_chip">ਮੌਜੂਦਾ</string>
+    <string name="review_queue_load_failed_title">ਕਤਾਰ ਲੋਡ ਨਹੀਂ ਹੋ ਸਕੀ</string>
+    <string name="review_preview_empty_title">ਕੋਈ ਮੇਲ ਖਾਂਦਾ ਕਾਰਡ ਨਹੀਂ</string>
+    <string name="ai_chat_instructions_add">ਕਸਟਮ ਹਦਾਇਤਾਂ ਸ਼ਾਮਲ ਕਰੋ</string>
+    <string name="card_review_status_active">ਸਰਗਰਮ</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">ਕਾਰਡਾਂ ਦੀ ਕਤਾਰ ਦਿਖਾਓ (%d)</item>
+    </plurals>
 </resources>

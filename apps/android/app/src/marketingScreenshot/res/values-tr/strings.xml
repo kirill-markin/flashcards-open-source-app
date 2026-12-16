@@ -84,4 +84,30 @@
         <item quantity="one">%d gün sonra</item>
         <item quantity="other">%d gün sonra</item>
     </plurals>
+    <string name="review_later">Daha sonra</string>
+    <string name="review_later_content_description">Bu kartı daha sonra göster</string>
+    <string name="review_ai_action_label">YZ</string>
+    <string name="review_practice_title">Alıştırma</string>
+    <string name="review_mode_title">Çalışma modu</string>
+    <string name="review_mode_review_description">Her kartı tekrar ne zaman göreceğinizi değerlendirmeleriniz belirler.</string>
+    <string name="review_mode_practice_description">Seçili kartlarla tekrar programını değiştirmeden alıştırma yapın. Tüm kartlar bekliyorsa, biri planlanandan önce karşınıza çıkabilir.</string>
+    <string name="review_options_title">Çalışma seçenekleri</string>
+    <string name="review_options_open_content_description">Çalışma seçenekleri</string>
+    <string name="review_options_close_content_description">Kapat ve seçilen modu kullan</string>
+    <string name="review_queue_title">Kuyruk</string>
+    <string name="review_options_leaderboard">Değerlendirme sıralaması</string>
+    <string name="review_options_advanced">Gelişmiş</string>
+    <string name="review_options_later_settings">“Daha sonra” ayarları</string>
+    <string name="review_options_practice_settings">Alıştırma ayarları</string>
+    <string name="review_leaderboard_shortcut_content_description">Sıralamayı aç</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Sıralamayı aç. En iyi sıra %1$d.</string>
+    <string name="review_edit_card_content_description">Kartı düzenle</string>
+    <string name="review_current_chip">Mevcut</string>
+    <string name="review_queue_load_failed_title">Kuyruk yüklenemedi</string>
+    <string name="review_preview_empty_title">Eşleşen Kart Yok</string>
+    <string name="ai_chat_instructions_add">Özel talimat ekle</string>
+    <string name="card_review_status_active">Etkin</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Kart kuyruğunu göster (%d)</item>
+    </plurals>
 </resources>

@@ -88,4 +88,30 @@
         <item quantity="few">čez %d dni</item>
         <item quantity="other">čez %d dni</item>
     </plurals>
+    <string name="review_later">Pozneje</string>
+    <string name="review_later_content_description">Prikaži to kartico pozneje</string>
+    <string name="review_ai_action_label">UI</string>
+    <string name="review_practice_title">Vaja</string>
+    <string name="review_mode_title">Način učenja</string>
+    <string name="review_mode_review_description">Vaše ocene določajo, kdaj boste znova videli posamezno kartico.</string>
+    <string name="review_mode_practice_description">Vadite z izbranimi karticami, ne da bi spremenili njihov urnik. Če vse kartice čakajo, se lahko ena izmed njih prikaže prej.</string>
+    <string name="review_options_title">Možnosti učenja</string>
+    <string name="review_options_open_content_description">Možnosti učenja</string>
+    <string name="review_options_close_content_description">Zapri in uporabi izbrani način</string>
+    <string name="review_queue_title">Čakalna vrsta</string>
+    <string name="review_options_leaderboard">Lestvica ocen</string>
+    <string name="review_options_advanced">Napredno</string>
+    <string name="review_options_later_settings">Nastavitve možnosti »Pozneje«</string>
+    <string name="review_options_practice_settings">Nastavitve vaje</string>
+    <string name="review_leaderboard_shortcut_content_description">Odpri lestvico</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Odpri lestvico. Najboljša uvrstitev %1$d.</string>
+    <string name="review_edit_card_content_description">Uredi kartico</string>
+    <string name="review_current_chip">Trenutno</string>
+    <string name="review_queue_load_failed_title">Čakalne vrste ni bilo mogoče naložiti</string>
+    <string name="review_preview_empty_title">Ni ustreznih kartic</string>
+    <string name="ai_chat_instructions_add">Dodaj navodila po meri</string>
+    <string name="card_review_status_active">Aktivna</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Prikaži čakalno vrsto kartic (%d)</item>
+    </plurals>
 </resources>

@@ -77,4 +77,30 @@
         <item quantity="one">%d nap múlva</item>
         <item quantity="other">%d nap múlva</item>
     </plurals>
+    <string name="review_later">Később</string>
+    <string name="review_later_content_description">Kártya megjelenítése később</string>
+    <string name="review_ai_action_label">MI</string>
+    <string name="review_practice_title">Gyakorlás</string>
+    <string name="review_mode_title">Tanulási mód</string>
+    <string name="review_mode_review_description">Az értékeléseid határozzák meg, mikor látod újra az egyes kártyákat.</string>
+    <string name="review_mode_practice_description">Gyakorolj a kijelölt kártyákkal az ütemezésük módosítása nélkül. Ha minden kártya várakozik, az egyik korábban is visszatérhet.</string>
+    <string name="review_options_title">Tanulási lehetőségek</string>
+    <string name="review_options_open_content_description">Tanulási lehetőségek</string>
+    <string name="review_options_close_content_description">Bezárás és a kiválasztott mód használata</string>
+    <string name="review_queue_title">Sor</string>
+    <string name="review_options_leaderboard">Értékelési ranglista</string>
+    <string name="review_options_advanced">Speciális</string>
+    <string name="review_options_later_settings">A „Később” beállításai</string>
+    <string name="review_options_practice_settings">Gyakorlási beállítások</string>
+    <string name="review_leaderboard_shortcut_content_description">Ranglista megnyitása</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Ranglista megnyitása. Legjobb helyezés: %1$d.</string>
+    <string name="review_edit_card_content_description">Kártya szerkesztése</string>
+    <string name="review_current_chip">Jelenlegi</string>
+    <string name="review_queue_load_failed_title">Nem sikerült betölteni a sort</string>
+    <string name="review_preview_empty_title">Nincs megfelelő kártya</string>
+    <string name="ai_chat_instructions_add">Egyéni utasítások hozzáadása</string>
+    <string name="card_review_status_active">Aktív</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Kártyasor megjelenítése (%d)</item>
+    </plurals>
 </resources>

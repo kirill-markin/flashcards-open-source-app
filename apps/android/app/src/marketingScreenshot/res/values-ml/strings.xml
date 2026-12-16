@@ -81,4 +81,30 @@
         <item quantity="one">%d ദിവസത്തിൽ</item>
         <item quantity="other">%d ദിവസത്തിൽ</item>
     </plurals>
+    <string name="review_later">പിന്നീട്</string>
+    <string name="review_later_content_description">ഈ കാർഡ് പിന്നീട് കാണിക്കുക</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">പരിശീലനം</string>
+    <string name="review_mode_title">പഠന മോഡ്</string>
+    <string name="review_mode_review_description">ഓരോ കാർഡും വീണ്ടും എപ്പോൾ കാണിക്കണമെന്ന് നിങ്ങളുടെ റേറ്റിങ് അനുസരിച്ച് തീരുമാനിക്കും.</string>
+    <string name="review_mode_practice_description">സമയക്രമം മാറ്റാതെ തിരഞ്ഞെടുത്ത കാർഡുകൾ ആവർത്തിച്ച് പരിശീലിക്കുക. എല്ലാ കാർഡുകളും കാത്തിരിക്കുകയാണെങ്കിൽ, അവയിൽ ഒന്ന് നേരത്തേ വീണ്ടും പ്രത്യക്ഷപ്പെടാം.</string>
+    <string name="review_options_title">പഠന ഓപ്ഷനുകൾ</string>
+    <string name="review_options_open_content_description">പഠന ഓപ്ഷനുകൾ</string>
+    <string name="review_options_close_content_description">അടച്ച് തിരഞ്ഞെടുത്ത മോഡ് ഉപയോഗിക്കുക</string>
+    <string name="review_queue_title">ക്യൂ</string>
+    <string name="review_options_leaderboard">പഠന റാങ്കിങ്</string>
+    <string name="review_options_advanced">വിപുലമായത്</string>
+    <string name="review_options_later_settings">“പിന്നീട്” ക്രമീകരണങ്ങൾ</string>
+    <string name="review_options_practice_settings">പരിശീലന ക്രമീകരണങ്ങൾ</string>
+    <string name="review_leaderboard_shortcut_content_description">ലീഡർബോർഡ് തുറക്കുക</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">ലീഡർബോർഡ് തുറക്കുക. മികച്ച സ്ഥാനം %1$d.</string>
+    <string name="review_edit_card_content_description">കാർഡ് തിരുത്തുക</string>
+    <string name="review_current_chip">നിലവിലുള്ളത്</string>
+    <string name="review_queue_load_failed_title">ക്യൂ ലോഡ് ചെയ്യാനായില്ല</string>
+    <string name="review_preview_empty_title">പൊരുത്തപ്പെടുന്ന കാർഡുകളില്ല</string>
+    <string name="ai_chat_instructions_add">ഇഷ്‌ടാനുസൃത നിർദ്ദേശങ്ങൾ ചേർക്കുക</string>
+    <string name="card_review_status_active">സജീവം</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">കാർഡുകളുടെ ക്യൂ കാണിക്കുക (%d)</item>
+    </plurals>
 </resources>

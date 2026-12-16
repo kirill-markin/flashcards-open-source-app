@@ -81,4 +81,30 @@
         <item quantity="one">over %d dag</item>
         <item quantity="other">over %d dagen</item>
     </plurals>
+    <string name="review_later">Later</string>
+    <string name="review_later_content_description">Deze kaart later tonen</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">Oefenen</string>
+    <string name="review_mode_title">Studiemodus</string>
+    <string name="review_mode_review_description">Je beoordelingen bepalen wanneer je elke kaart weer ziet.</string>
+    <string name="review_mode_practice_description">Oefen met de geselecteerde kaarten zonder hun planning te wijzigen. Als alle kaarten wachten, kan er één eerder terugkomen.</string>
+    <string name="review_options_title">Studieopties</string>
+    <string name="review_options_open_content_description">Studieopties</string>
+    <string name="review_options_close_content_description">Sluiten en de gekozen modus gebruiken</string>
+    <string name="review_queue_title">Wachtrij</string>
+    <string name="review_options_leaderboard">Ranglijst herhalingen</string>
+    <string name="review_options_advanced">Geavanceerd</string>
+    <string name="review_options_later_settings">Instellingen voor ‘Later’</string>
+    <string name="review_options_practice_settings">Oefeninstellingen</string>
+    <string name="review_leaderboard_shortcut_content_description">Klassement openen</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Klassement openen. Beste positie %1$d.</string>
+    <string name="review_edit_card_content_description">Kaart bewerken</string>
+    <string name="review_current_chip">Huidig</string>
+    <string name="review_queue_load_failed_title">Wachtrij kon niet worden geladen</string>
+    <string name="review_preview_empty_title">Geen overeenkomende kaarten</string>
+    <string name="ai_chat_instructions_add">Aangepaste instructies toevoegen</string>
+    <string name="card_review_status_active">Actief</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Wachtrij met kaarten tonen (%d)</item>
+    </plurals>
 </resources>

@@ -71,4 +71,30 @@
     <string name="ai_send">送信</string>
     <string name="ai_empty_title">新しいAIチャットを始める</string>
     <string name="ai_empty_body">カードや復習履歴について質問したり、%1$s で抽出するためのノートを添付したりできます。</string>
+    <string name="review_later">後で</string>
+    <string name="review_later_content_description">このカードを後で表示</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">練習</string>
+    <string name="review_mode_title">学習モード</string>
+    <string name="review_mode_review_description">評価に応じて、各カードを次に表示する時期が決まります。</string>
+    <string name="review_mode_practice_description">復習予定を変えずに、選んだカードを繰り返し練習します。すべてのカードが待機中の場合は、1枚が予定より早く再表示されることがあります。</string>
+    <string name="review_options_title">学習オプション</string>
+    <string name="review_options_open_content_description">学習オプション</string>
+    <string name="review_options_close_content_description">閉じて選択したモードを使う</string>
+    <string name="review_queue_title">キュー</string>
+    <string name="review_options_leaderboard">評価ランキング</string>
+    <string name="review_options_advanced">詳細</string>
+    <string name="review_options_later_settings">「後で」の設定</string>
+    <string name="review_options_practice_settings">練習設定</string>
+    <string name="review_leaderboard_shortcut_content_description">リーダーボードを開く</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">リーダーボードを開く。最高順位%1$d。</string>
+    <string name="review_edit_card_content_description">カードを編集</string>
+    <string name="review_current_chip">現在</string>
+    <string name="review_queue_load_failed_title">キューを読み込めませんでした</string>
+    <string name="review_preview_empty_title">一致するカードがありません</string>
+    <string name="ai_chat_instructions_add">カスタム指示を追加</string>
+    <string name="card_review_status_active">有効</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">カードのキューを表示 (%d)</item>
+    </plurals>
 </resources>

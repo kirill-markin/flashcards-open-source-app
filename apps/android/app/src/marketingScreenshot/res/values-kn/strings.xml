@@ -81,4 +81,30 @@
         <item quantity="one">%d ದಿನದಲ್ಲಿ</item>
         <item quantity="other">%d ದಿನಗಳಲ್ಲಿ</item>
     </plurals>
+    <string name="review_later">ನಂತರ</string>
+    <string name="review_later_content_description">ಈ ಕಾರ್ಡ್ ಅನ್ನು ನಂತರ ತೋರಿಸಿ</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">ಅಭ್ಯಾಸ</string>
+    <string name="review_mode_title">ಕಲಿಕೆಯ ಮೋಡ್</string>
+    <string name="review_mode_review_description">ಪ್ರತಿ ಕಾರ್ಡ್ ಮತ್ತೆ ಯಾವಾಗ ಕಾಣಿಸಿಕೊಳ್ಳುತ್ತದೆ ಎಂಬುದನ್ನು ನಿಮ್ಮ ರೇಟಿಂಗ್ ನಿರ್ಧರಿಸುತ್ತದೆ.</string>
+    <string name="review_mode_practice_description">ವೇಳಾಪಟ್ಟಿ ಬದಲಿಸದೆ ಆಯ್ಕೆ ಮಾಡಿದ ಕಾರ್ಡ್‌ಗಳನ್ನು ಮತ್ತೆ ಮತ್ತೆ ಅಭ್ಯಾಸ ಮಾಡಿ. ಎಲ್ಲಾ ಕಾರ್ಡ್‌ಗಳು ಕಾಯುತ್ತಿದ್ದರೆ, ಒಂದು ಕಾರ್ಡ್ ನಿಗದಿತ ಸಮಯಕ್ಕಿಂತ ಮೊದಲೇ ಕಾಣಿಸಿಕೊಳ್ಳಬಹುದು.</string>
+    <string name="review_options_title">ಕಲಿಕೆಯ ಆಯ್ಕೆಗಳು</string>
+    <string name="review_options_open_content_description">ಕಲಿಕೆಯ ಆಯ್ಕೆಗಳು</string>
+    <string name="review_options_close_content_description">ಮುಚ್ಚಿ ಮತ್ತು ಆಯ್ಕೆ ಮಾಡಿದ ಮೋಡ್ ಬಳಸಿ</string>
+    <string name="review_queue_title">ಸರತಿ</string>
+    <string name="review_options_leaderboard">ಅಭ್ಯಾಸ ಶ್ರೇಯಾಂಕ</string>
+    <string name="review_options_advanced">ಸುಧಾರಿತ</string>
+    <string name="review_options_later_settings">“ನಂತರ” ಸೆಟ್ಟಿಂಗ್‌ಗಳು</string>
+    <string name="review_options_practice_settings">ಅಭ್ಯಾಸದ ಸೆಟ್ಟಿಂಗ್‌ಗಳು</string>
+    <string name="review_leaderboard_shortcut_content_description">ಶ್ರೇಯಾಂಕಪಟ್ಟಿ ತೆರೆಯಿರಿ</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">ಶ್ರೇಯಾಂಕಪಟ್ಟಿ ತೆರೆಯಿರಿ. ಅತ್ಯುತ್ತಮ ಸ್ಥಾನ %1$d.</string>
+    <string name="review_edit_card_content_description">ಕಾರ್ಡ್ ಸಂಪಾದಿಸಿ</string>
+    <string name="review_current_chip">ಪ್ರಸ್ತುತ</string>
+    <string name="review_queue_load_failed_title">ಸರತಿ ಲೋಡ್ ಮಾಡಲಾಗಲಿಲ್ಲ</string>
+    <string name="review_preview_empty_title">ಹೊಂದುವ ಕಾರ್ಡ್‌ಗಳಿಲ್ಲ</string>
+    <string name="ai_chat_instructions_add">ಕಸ್ಟಮ್ ಸೂಚನೆಗಳನ್ನು ಸೇರಿಸಿ</string>
+    <string name="card_review_status_active">ಸಕ್ರಿಯ</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">ಕಾರ್ಡ್‌ಗಳ ಸರತಿಯನ್ನು ತೋರಿಸಿ (%d)</item>
+    </plurals>
 </resources>

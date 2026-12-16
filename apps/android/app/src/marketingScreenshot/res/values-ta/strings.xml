@@ -84,4 +84,30 @@
         <item quantity="one">%d நாளில்</item>
         <item quantity="other">%d நாட்களில்</item>
     </plurals>
+    <string name="review_later">பின்னர்</string>
+    <string name="review_later_content_description">இந்த அட்டையைப் பின்னர் காட்டு</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">பயிற்சி</string>
+    <string name="review_mode_title">கற்றல் முறை</string>
+    <string name="review_mode_review_description">ஒவ்வொரு அட்டையும் மீண்டும் எப்போது தோன்றும் என்பதை உங்கள் மதிப்பீடு தீர்மானிக்கிறது.</string>
+    <string name="review_mode_practice_description">அட்டவணையை மாற்றாமல் தேர்ந்தெடுத்த அட்டைகளை மீண்டும் மீண்டும் பயிற்சி செய்யுங்கள். எல்லா அட்டைகளும் காத்திருந்தால், அவற்றில் ஒன்று திட்டமிட்ட நேரத்துக்கு முன்பே தோன்றலாம்.</string>
+    <string name="review_options_title">கற்றல் விருப்பங்கள்</string>
+    <string name="review_options_open_content_description">கற்றல் விருப்பங்கள்</string>
+    <string name="review_options_close_content_description">மூடித் தேர்ந்தெடுத்த முறையைப் பயன்படுத்து</string>
+    <string name="review_queue_title">வரிசை</string>
+    <string name="review_options_leaderboard">மதிப்பீட்டுத் தரவரிசை</string>
+    <string name="review_options_advanced">மேம்பட்டவை</string>
+    <string name="review_options_later_settings">“பின்னர்” அமைப்புகள்</string>
+    <string name="review_options_practice_settings">பயிற்சி அமைப்புகள்</string>
+    <string name="review_leaderboard_shortcut_content_description">தரவரிசையைத் திற</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">தரவரிசையைத் திற. சிறந்த தரநிலை %1$d.</string>
+    <string name="review_edit_card_content_description">அட்டையைத் திருத்து</string>
+    <string name="review_current_chip">தற்போதையது</string>
+    <string name="review_queue_load_failed_title">வரிசையை ஏற்ற முடியவில்லை</string>
+    <string name="review_preview_empty_title">பொருந்தும் அட்டைகள் இல்லை</string>
+    <string name="ai_chat_instructions_add">தனிப்பயன் வழிமுறைகளைச் சேர்</string>
+    <string name="card_review_status_active">செயலில் உள்ளது</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">அட்டை வரிசையைக் காட்டு (%d)</item>
+    </plurals>
 </resources>

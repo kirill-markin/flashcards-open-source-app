@@ -84,4 +84,30 @@
         <item quantity="one">%d రోజులో</item>
         <item quantity="other">%d రోజుల్లో</item>
     </plurals>
+    <string name="review_later">తర్వాత</string>
+    <string name="review_later_content_description">ఈ కార్డ్‌ను తర్వాత చూపించు</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">సాధన</string>
+    <string name="review_mode_title">అధ్యయన మోడ్</string>
+    <string name="review_mode_review_description">ప్రతి కార్డ్ మళ్లీ ఎప్పుడు కనిపిస్తుందో మీ రేటింగ్ నిర్ణయిస్తుంది.</string>
+    <string name="review_mode_practice_description">షెడ్యూల్ మార్చకుండా ఎంచుకున్న కార్డులతో పదే పదే సాధన చేయండి. అన్ని కార్డులు వేచి ఉంటే, వాటిలో ఒకటి నిర్ణీత సమయం కంటే ముందే కనిపించవచ్చు.</string>
+    <string name="review_options_title">అధ్యయన ఎంపికలు</string>
+    <string name="review_options_open_content_description">అధ్యయన ఎంపికలు</string>
+    <string name="review_options_close_content_description">మూసివేసి ఎంచుకున్న మోడ్‌ను వాడు</string>
+    <string name="review_queue_title">క్యూ</string>
+    <string name="review_options_leaderboard">రేటింగ్ ర్యాంకులు</string>
+    <string name="review_options_advanced">అధునాతనం</string>
+    <string name="review_options_later_settings">“తర్వాత” సెట్టింగ్‌లు</string>
+    <string name="review_options_practice_settings">సాధన సెట్టింగ్‌లు</string>
+    <string name="review_leaderboard_shortcut_content_description">లీడర్‌బోర్డ్ తెరువు</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">లీడర్‌బోర్డ్ తెరువు. ఉత్తమ ర్యాంక్ %1$d.</string>
+    <string name="review_edit_card_content_description">కార్డును సవరించు</string>
+    <string name="review_current_chip">ప్రస్తుత</string>
+    <string name="review_queue_load_failed_title">క్యూ లోడ్ కాలేదు</string>
+    <string name="review_preview_empty_title">సరిపోలే కార్డులు లేవు</string>
+    <string name="ai_chat_instructions_add">అనుకూల సూచనలను జోడించండి</string>
+    <string name="card_review_status_active">సక్రియం</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">కార్డుల క్యూను చూపించు (%d)</item>
+    </plurals>
 </resources>

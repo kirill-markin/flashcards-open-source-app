@@ -84,4 +84,30 @@
         <item quantity="one">ngosuku olungu-%d</item>
         <item quantity="other">ngezinsuku ezingu-%d</item>
     </plurals>
+    <string name="review_later">Kamuva</string>
+    <string name="review_later_content_description">Bonisa leli khadi kamuva</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">Zijwayeze</string>
+    <string name="review_mode_title">Indlela yokufunda</string>
+    <string name="review_mode_review_description">Izilinganiso zakho zinquma ukuthi uzolibona nini ikhadi ngalinye futhi.</string>
+    <string name="review_mode_practice_description">Zijwayeze ngamakhadi owakhethile ngokuphindaphindiwe ngaphandle kokushintsha uhlelo lwawo. Uma wonke amakhadi elindile, elilodwa lingaphinde livele ngaphambi kwesikhathi.</string>
+    <string name="review_options_title">Izinketho zokufunda</string>
+    <string name="review_options_open_content_description">Izinketho zokufunda</string>
+    <string name="review_options_close_content_description">Vala bese usebenzisa indlela ekhethiwe</string>
+    <string name="review_queue_title">Umugqa</string>
+    <string name="review_options_leaderboard">Uhlu lwamazinga</string>
+    <string name="review_options_advanced">Okuthuthukile</string>
+    <string name="review_options_later_settings">Izilungiselelo zokuthi “Kamuva”</string>
+    <string name="review_options_practice_settings">Izilungiselelo zokuzijwayeza</string>
+    <string name="review_leaderboard_shortcut_content_description">Vula ibhodi labahamba phambili</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Vula ibhodi labahamba phambili. Izinga elihle kakhulu %1$d.</string>
+    <string name="review_edit_card_content_description">Hlela ikhadi</string>
+    <string name="review_current_chip">Okwamanje</string>
+    <string name="review_queue_load_failed_title">Umugqa awulayishekanga</string>
+    <string name="review_preview_empty_title">Awekho amakhadi afanayo</string>
+    <string name="ai_chat_instructions_add">Engeza imiyalelo yangokwezifiso</string>
+    <string name="card_review_status_active">Iyasebenza</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Bonisa umugqa wamakhadi (%d)</item>
+    </plurals>
 </resources>

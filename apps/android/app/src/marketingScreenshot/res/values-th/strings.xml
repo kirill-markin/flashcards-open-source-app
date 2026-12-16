@@ -82,4 +82,30 @@
     <plurals name="review_interval_days">
         <item quantity="other">ใน %d วัน</item>
     </plurals>
+    <string name="review_later">ภายหลัง</string>
+    <string name="review_later_content_description">แสดงการ์ดนี้ภายหลัง</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">ฝึก</string>
+    <string name="review_mode_title">โหมดการเรียน</string>
+    <string name="review_mode_review_description">คะแนนที่คุณให้จะกำหนดเวลาที่คุณจะเห็นการ์ดแต่ละใบอีกครั้ง</string>
+    <string name="review_mode_practice_description">ฝึกซ้ำด้วยการ์ดที่เลือกโดยไม่เปลี่ยนกำหนดการทบทวน หากการ์ดทั้งหมดกำลังรอ การ์ดหนึ่งใบอาจกลับมาเร็วกว่ากำหนด</string>
+    <string name="review_options_title">ตัวเลือกการเรียน</string>
+    <string name="review_options_open_content_description">ตัวเลือกการเรียน</string>
+    <string name="review_options_close_content_description">ปิดและใช้โหมดที่เลือก</string>
+    <string name="review_queue_title">คิว</string>
+    <string name="review_options_leaderboard">อันดับการประเมิน</string>
+    <string name="review_options_advanced">ขั้นสูง</string>
+    <string name="review_options_later_settings">การตั้งค่า “ภายหลัง”</string>
+    <string name="review_options_practice_settings">การตั้งค่าการฝึก</string>
+    <string name="review_leaderboard_shortcut_content_description">เปิดตารางอันดับ</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">เปิดตารางอันดับ อันดับดีที่สุด %1$d</string>
+    <string name="review_edit_card_content_description">แก้ไขการ์ด</string>
+    <string name="review_current_chip">ปัจจุบัน</string>
+    <string name="review_queue_load_failed_title">โหลดคิวไม่ได้</string>
+    <string name="review_preview_empty_title">ไม่มีการ์ดที่ตรงกัน</string>
+    <string name="ai_chat_instructions_add">เพิ่มคำสั่งที่กำหนดเอง</string>
+    <string name="card_review_status_active">ใช้งานอยู่</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">แสดงคิวการ์ด (%d)</item>
+    </plurals>
 </resources>

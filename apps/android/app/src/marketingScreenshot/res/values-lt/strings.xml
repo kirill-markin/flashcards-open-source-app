@@ -83,4 +83,30 @@
         <item quantity="few">po %d dienų</item>
         <item quantity="other">po %d dienų</item>
     </plurals>
+    <string name="review_later">Vėliau</string>
+    <string name="review_later_content_description">Rodyti šią kortelę vėliau</string>
+    <string name="review_ai_action_label">DI</string>
+    <string name="review_practice_title">Praktika</string>
+    <string name="review_mode_title">Mokymosi režimas</string>
+    <string name="review_mode_review_description">Jūsų įvertinimai lemia, kada vėl matysite kiekvieną kortelę.</string>
+    <string name="review_mode_practice_description">Kartokite pasirinktas korteles nekeisdami jų tvarkaraščio. Jei visos kortelės laukia, viena iš jų gali būti parodyta anksčiau.</string>
+    <string name="review_options_title">Mokymosi parinktys</string>
+    <string name="review_options_open_content_description">Mokymosi parinktys</string>
+    <string name="review_options_close_content_description">Uždaryti ir naudoti pasirinktą režimą</string>
+    <string name="review_queue_title">Eilė</string>
+    <string name="review_options_leaderboard">Kartojimų reitingas</string>
+    <string name="review_options_advanced">Išplėstiniai</string>
+    <string name="review_options_later_settings">„Vėliau“ nustatymai</string>
+    <string name="review_options_practice_settings">Praktikos nustatymai</string>
+    <string name="review_leaderboard_shortcut_content_description">Atidaryti lyderių lentelę</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Atidaryti lyderių lentelę. Geriausia vieta %1$d.</string>
+    <string name="review_edit_card_content_description">Redaguoti kortelę</string>
+    <string name="review_current_chip">Dabartinis</string>
+    <string name="review_queue_load_failed_title">Nepavyko įkelti eilės</string>
+    <string name="review_preview_empty_title">Atitinkančių kortelių nėra</string>
+    <string name="ai_chat_instructions_add">Pridėti pasirinktines instrukcijas</string>
+    <string name="card_review_status_active">Aktyvi</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Rodyti kortelių eilę (%d)</item>
+    </plurals>
 </resources>

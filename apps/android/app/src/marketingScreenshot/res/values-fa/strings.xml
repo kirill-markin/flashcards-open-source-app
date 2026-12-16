@@ -77,4 +77,30 @@
         <item quantity="one">%d روز دیگر</item>
         <item quantity="other">%d روز دیگر</item>
     </plurals>
+    <string name="review_later">بعداً</string>
+    <string name="review_later_content_description">این کارت را بعداً نشان بده</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">تمرین</string>
+    <string name="review_mode_title">حالت مطالعه</string>
+    <string name="review_mode_review_description">امتیازهایی که می‌دهید تعیین می‌کنند هر کارت را چه زمانی دوباره ببینید.</string>
+    <string name="review_mode_practice_description">کارت‌های انتخابی را بدون تغییر برنامهٔ مرورشان تمرین کنید. اگر همهٔ کارت‌ها در انتظار باشند، یکی از آن‌ها ممکن است زودتر نمایش داده شود.</string>
+    <string name="review_options_title">گزینه‌های مطالعه</string>
+    <string name="review_options_open_content_description">گزینه‌های مطالعه</string>
+    <string name="review_options_close_content_description">بستن و استفاده از حالت انتخاب‌شده</string>
+    <string name="review_queue_title">صف</string>
+    <string name="review_options_leaderboard">رتبه‌بندی ارزیابی‌ها</string>
+    <string name="review_options_advanced">پیشرفته</string>
+    <string name="review_options_later_settings">تنظیمات «بعداً»</string>
+    <string name="review_options_practice_settings">تنظیمات تمرین</string>
+    <string name="review_leaderboard_shortcut_content_description">باز کردن جدول رتبه‌بندی</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">باز کردن جدول رتبه‌بندی. بهترین رتبه %1$d.</string>
+    <string name="review_edit_card_content_description">ویرایش کارت</string>
+    <string name="review_current_chip">فعلی</string>
+    <string name="review_queue_load_failed_title">بارگیری صف ممکن نشد</string>
+    <string name="review_preview_empty_title">کارت مطابقی وجود ندارد</string>
+    <string name="ai_chat_instructions_add">افزودن دستورالعمل‌های سفارشی</string>
+    <string name="card_review_status_active">فعال</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">نمایش صف کارت‌ها (%d)</item>
+    </plurals>
 </resources>

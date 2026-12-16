@@ -73,4 +73,30 @@
     <string name="ai_send">भेजें</string>
     <string name="ai_empty_title">नई AI चैट शुरू करें</string>
     <string name="ai_empty_body">कार्ड्स, रिव्यू हिस्ट्री के बारे में पूछें, या %1$s में सामग्री निकालने के लिए नोट्स संलग्न करें।</string>
+    <string name="review_later">बाद में</string>
+    <string name="review_later_content_description">यह कार्ड बाद में दिखाएँ</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">अभ्यास</string>
+    <string name="review_mode_title">पढ़ाई का मोड</string>
+    <string name="review_mode_review_description">आपकी रेटिंग से तय होता है कि हर कार्ड फिर कब दिखेगा।</string>
+    <string name="review_mode_practice_description">चुने हुए कार्डों का शेड्यूल बदले बिना उन्हें दोहराएँ। अगर सभी कार्ड प्रतीक्षा में हैं, तो एक कार्ड तय समय से पहले दिख सकता है।</string>
+    <string name="review_options_title">पढ़ाई के विकल्प</string>
+    <string name="review_options_open_content_description">पढ़ाई के विकल्प</string>
+    <string name="review_options_close_content_description">बंद करके चुना हुआ मोड इस्तेमाल करें</string>
+    <string name="review_queue_title">कतार</string>
+    <string name="review_options_leaderboard">रेटिंग लीडरबोर्ड</string>
+    <string name="review_options_advanced">उन्नत</string>
+    <string name="review_options_later_settings">“बाद में” की सेटिंग</string>
+    <string name="review_options_practice_settings">अभ्यास की सेटिंग</string>
+    <string name="review_leaderboard_shortcut_content_description">लीडरबोर्ड खोलें</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">लीडरबोर्ड खोलें। सर्वश्रेष्ठ रैंक %1$d।</string>
+    <string name="review_edit_card_content_description">कार्ड संपादित करें</string>
+    <string name="review_current_chip">वर्तमान</string>
+    <string name="review_queue_load_failed_title">कतार लोड नहीं हो सकी</string>
+    <string name="review_preview_empty_title">कोई मेल खाते कार्ड नहीं</string>
+    <string name="ai_chat_instructions_add">कस्टम निर्देश जोड़ें</string>
+    <string name="card_review_status_active">सक्रिय</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">कार्डों की कतार दिखाएँ (%d)</item>
+    </plurals>
 </resources>

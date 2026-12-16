@@ -88,4 +88,30 @@
         <item quantity="many">o %d dňa</item>
         <item quantity="other">o %d dní</item>
     </plurals>
+    <string name="review_later">Neskôr</string>
+    <string name="review_later_content_description">Zobraziť túto kartu neskôr</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">Precvičovanie</string>
+    <string name="review_mode_title">Režim učenia</string>
+    <string name="review_mode_review_description">Vaše hodnotenia určujú, kedy každú kartu znova uvidíte.</string>
+    <string name="review_mode_practice_description">Precvičujte si vybrané karty bez zmeny plánu opakovania. Ak všetky karty čakajú, jedna z nich sa môže zobraziť skôr.</string>
+    <string name="review_options_title">Možnosti učenia</string>
+    <string name="review_options_open_content_description">Možnosti učenia</string>
+    <string name="review_options_close_content_description">Zavrieť a použiť vybraný režim</string>
+    <string name="review_queue_title">Rad</string>
+    <string name="review_options_leaderboard">Rebríček hodnotení</string>
+    <string name="review_options_advanced">Rozšírené</string>
+    <string name="review_options_later_settings">Nastavenia možnosti „Neskôr“</string>
+    <string name="review_options_practice_settings">Nastavenia precvičovania</string>
+    <string name="review_leaderboard_shortcut_content_description">Otvoriť rebríček</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Otvoriť rebríček. Najlepšie umiestnenie %1$d.</string>
+    <string name="review_edit_card_content_description">Upraviť kartu</string>
+    <string name="review_current_chip">Aktuálne</string>
+    <string name="review_queue_load_failed_title">Rad sa nepodarilo načítať</string>
+    <string name="review_preview_empty_title">Žiadne zodpovedajúce karty</string>
+    <string name="ai_chat_instructions_add">Pridať vlastné pokyny</string>
+    <string name="card_review_status_active">Aktívna</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Zobraziť rad kariet (%d)</item>
+    </plurals>
 </resources>

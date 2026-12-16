@@ -85,4 +85,30 @@
         <item quantity="many">za %d dni</item>
         <item quantity="other">za %d dnia</item>
     </plurals>
+    <string name="review_later">Później</string>
+    <string name="review_later_content_description">Pokaż tę fiszkę później</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">Ćwiczenia</string>
+    <string name="review_mode_title">Tryb nauki</string>
+    <string name="review_mode_review_description">Twoje oceny decydują o tym, kiedy ponownie zobaczysz każdą fiszkę.</string>
+    <string name="review_mode_practice_description">Ćwicz na wybranych fiszkach bez zmiany harmonogramu powtórek. Jeśli wszystkie fiszki czekają, jedna może wrócić przed terminem.</string>
+    <string name="review_options_title">Opcje nauki</string>
+    <string name="review_options_open_content_description">Opcje nauki</string>
+    <string name="review_options_close_content_description">Zamknij i użyj wybranego trybu</string>
+    <string name="review_queue_title">Kolejka</string>
+    <string name="review_options_leaderboard">Ranking powtórek</string>
+    <string name="review_options_advanced">Zaawansowane</string>
+    <string name="review_options_later_settings">Ustawienia funkcji „Później”</string>
+    <string name="review_options_practice_settings">Ustawienia ćwiczeń</string>
+    <string name="review_leaderboard_shortcut_content_description">Otwórz ranking</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Otwórz ranking. Najlepsza pozycja %1$d.</string>
+    <string name="review_edit_card_content_description">Edytuj fiszkę</string>
+    <string name="review_current_chip">Bieżące</string>
+    <string name="review_queue_load_failed_title">Nie udało się wczytać kolejki</string>
+    <string name="review_preview_empty_title">Brak pasujących fiszek</string>
+    <string name="ai_chat_instructions_add">Dodaj własne instrukcje</string>
+    <string name="card_review_status_active">Aktywna</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Pokaż kolejkę fiszek (%d)</item>
+    </plurals>
 </resources>

@@ -79,4 +79,30 @@
         <item quantity="few">za %d dny</item>
         <item quantity="other">za %d dní</item>
     </plurals>
+    <string name="review_later">Později</string>
+    <string name="review_later_content_description">Zobrazit tuto kartičku později</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">Procvičování</string>
+    <string name="review_mode_title">Režim studia</string>
+    <string name="review_mode_review_description">Vaše hodnocení určuje, kdy každou kartičku znovu uvidíte.</string>
+    <string name="review_mode_practice_description">Procvičujte vybrané kartičky bez změny plánu opakování. Pokud všechny kartičky čekají, může se jedna zobrazit dříve.</string>
+    <string name="review_options_title">Možnosti studia</string>
+    <string name="review_options_open_content_description">Možnosti studia</string>
+    <string name="review_options_close_content_description">Zavřít a použít vybraný režim</string>
+    <string name="review_queue_title">Fronta</string>
+    <string name="review_options_leaderboard">Žebříček hodnocení</string>
+    <string name="review_options_advanced">Pokročilé</string>
+    <string name="review_options_later_settings">Nastavení „Později“</string>
+    <string name="review_options_practice_settings">Nastavení procvičování</string>
+    <string name="review_leaderboard_shortcut_content_description">Otevřít žebříček</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Otevřít žebříček. Nejlepší umístění %1$d.</string>
+    <string name="review_edit_card_content_description">Upravit kartičku</string>
+    <string name="review_current_chip">Aktuální</string>
+    <string name="review_queue_load_failed_title">Frontu se nepodařilo načíst</string>
+    <string name="review_preview_empty_title">Žádné odpovídající kartičky</string>
+    <string name="ai_chat_instructions_add">Přidat vlastní pokyny</string>
+    <string name="card_review_status_active">Aktivní</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Zobrazit frontu kartiček (%d)</item>
+    </plurals>
 </resources>

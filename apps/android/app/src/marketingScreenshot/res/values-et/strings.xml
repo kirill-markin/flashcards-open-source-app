@@ -77,4 +77,30 @@
         <item quantity="one">%d päeva pärast</item>
         <item quantity="other">%d päeva pärast</item>
     </plurals>
+    <string name="review_later">Hiljem</string>
+    <string name="review_later_content_description">Näita seda kaarti hiljem</string>
+    <string name="review_ai_action_label">TI</string>
+    <string name="review_practice_title">Harjuta</string>
+    <string name="review_mode_title">Õppimisrežiim</string>
+    <string name="review_mode_review_description">Sinu hinnangud määravad, millal iga kaarti uuesti näed.</string>
+    <string name="review_mode_practice_description">Harjuta valitud kaartidega nende ajakava muutmata. Kui kõik kaardid on ootel, võib üks neist varem uuesti ilmuda.</string>
+    <string name="review_options_title">Õppimise valikud</string>
+    <string name="review_options_open_content_description">Õppimise valikud</string>
+    <string name="review_options_close_content_description">Sulge ja kasuta valitud režiimi</string>
+    <string name="review_queue_title">Järjekord</string>
+    <string name="review_options_leaderboard">Hinnangute edetabel</string>
+    <string name="review_options_advanced">Täpsemad seaded</string>
+    <string name="review_options_later_settings">„Hiljem“ seaded</string>
+    <string name="review_options_practice_settings">Harjutamise seaded</string>
+    <string name="review_leaderboard_shortcut_content_description">Ava edetabel</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Ava edetabel. Parim koht %1$d.</string>
+    <string name="review_edit_card_content_description">Muuda kaarti</string>
+    <string name="review_current_chip">Praegune</string>
+    <string name="review_queue_load_failed_title">Järjekorda ei saanud laadida</string>
+    <string name="review_preview_empty_title">Sobivaid kaarte pole</string>
+    <string name="ai_chat_instructions_add">Lisa kohandatud juhised</string>
+    <string name="card_review_status_active">Aktiivne</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Näita kaartide järjekorda (%d)</item>
+    </plurals>
 </resources>

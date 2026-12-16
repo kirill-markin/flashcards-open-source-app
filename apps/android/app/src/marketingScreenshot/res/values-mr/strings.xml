@@ -81,4 +81,30 @@
         <item quantity="one">%d दिवसात</item>
         <item quantity="other">%d दिवसांत</item>
     </plurals>
+    <string name="review_later">नंतर</string>
+    <string name="review_later_content_description">हे कार्ड नंतर दाखवा</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">सराव</string>
+    <string name="review_mode_title">अभ्यासाची पद्धत</string>
+    <string name="review_mode_review_description">प्रत्येक कार्ड पुन्हा कधी दिसेल हे तुमच्या रेटिंगवरून ठरते.</string>
+    <string name="review_mode_practice_description">वेळापत्रक न बदलता निवडलेल्या कार्डांचा पुन्हा पुन्हा सराव करा. सर्व कार्डे प्रतीक्षेत असतील, तर त्यापैकी एक कार्ड ठरलेल्या वेळेआधी दिसू शकते.</string>
+    <string name="review_options_title">अभ्यासाचे पर्याय</string>
+    <string name="review_options_open_content_description">अभ्यासाचे पर्याय</string>
+    <string name="review_options_close_content_description">बंद करून निवडलेली पद्धत वापरा</string>
+    <string name="review_queue_title">रांग</string>
+    <string name="review_options_leaderboard">उजळणी क्रमवारी</string>
+    <string name="review_options_advanced">प्रगत</string>
+    <string name="review_options_later_settings">“नंतर” सेटिंग्ज</string>
+    <string name="review_options_practice_settings">सराव सेटिंग्ज</string>
+    <string name="review_leaderboard_shortcut_content_description">क्रमवारी उघडा</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">क्रमवारी उघडा. सर्वोत्तम क्रमांक %1$d.</string>
+    <string name="review_edit_card_content_description">कार्ड संपादित करा</string>
+    <string name="review_current_chip">सध्याचे</string>
+    <string name="review_queue_load_failed_title">रांग लोड करता आली नाही</string>
+    <string name="review_preview_empty_title">जुळणारी कार्डे नाहीत</string>
+    <string name="ai_chat_instructions_add">सानुकूल सूचना जोडा</string>
+    <string name="card_review_status_active">सक्रिय</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">कार्डांची रांग दाखवा (%d)</item>
+    </plurals>
 </resources>

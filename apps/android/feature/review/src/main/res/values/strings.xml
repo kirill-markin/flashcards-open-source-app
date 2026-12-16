@@ -52,6 +52,7 @@
         <item quantity="other">%d cards due</item>
     </plurals>
     <string name="review_edit_card_content_description">Edit card</string>
+    <string name="review_ai_action_label">AI</string>
     <string name="review_front_label">Front</string>
     <string name="review_back_label">Back</string>
     <string name="review_copy_markdown_content_description">Copy %1$s as Markdown</string>

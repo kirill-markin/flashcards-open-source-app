@@ -77,4 +77,30 @@
         <item quantity="one">%d દિવસ પછી</item>
         <item quantity="other">%d દિવસ પછી</item>
     </plurals>
+    <string name="review_later">પછી</string>
+    <string name="review_later_content_description">આ કાર્ડ પછી બતાવો</string>
+    <string name="review_ai_action_label">એઆઈ</string>
+    <string name="review_practice_title">અભ્યાસ</string>
+    <string name="review_mode_title">અભ્યાસનો મોડ</string>
+    <string name="review_mode_review_description">દરેક કાર્ડ ફરી ક્યારે દેખાશે તે તમે આપેલા રેટિંગ પરથી નક્કી થાય છે.</string>
+    <string name="review_mode_practice_description">સમયપત્રક બદલ્યા વિના પસંદ કરેલાં કાર્ડનો વારંવાર અભ્યાસ કરો. જો બધાં કાર્ડ રાહ જોઈ રહ્યાં હોય, તો એક કાર્ડ વહેલું દેખાઈ શકે છે.</string>
+    <string name="review_options_title">અભ્યાસના વિકલ્પો</string>
+    <string name="review_options_open_content_description">અભ્યાસના વિકલ્પો</string>
+    <string name="review_options_close_content_description">બંધ કરીને પસંદ કરેલો મોડ વાપરો</string>
+    <string name="review_queue_title">કતાર</string>
+    <string name="review_options_leaderboard">મૂલ્યાંકન ક્રમાંક</string>
+    <string name="review_options_advanced">અદ્યતન</string>
+    <string name="review_options_later_settings">«પછી» માટેની સેટિંગ્સ</string>
+    <string name="review_options_practice_settings">અભ્યાસની સેટિંગ્સ</string>
+    <string name="review_leaderboard_shortcut_content_description">ક્રમાંક યાદી ખોલો</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">ક્રમાંક યાદી ખોલો. શ્રેષ્ઠ ક્રમ %1$d.</string>
+    <string name="review_edit_card_content_description">કાર્ડ સંપાદિત કરો</string>
+    <string name="review_current_chip">વર્તમાન</string>
+    <string name="review_queue_load_failed_title">કતાર લોડ થઈ શકી નહીં</string>
+    <string name="review_preview_empty_title">મેળ ખાતાં કાર્ડ નથી</string>
+    <string name="ai_chat_instructions_add">કસ્ટમ સૂચનાઓ ઉમેરો</string>
+    <string name="card_review_status_active">સક્રિય</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">કાર્ડની કતાર બતાવો (%d)</item>
+    </plurals>
 </resources>

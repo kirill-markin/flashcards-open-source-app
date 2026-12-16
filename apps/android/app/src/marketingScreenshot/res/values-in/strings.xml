@@ -79,4 +79,30 @@
     <plurals name="review_interval_days">
         <item quantity="other">dalam %d hari</item>
     </plurals>
+    <string name="review_later">Nanti</string>
+    <string name="review_later_content_description">Tampilkan kartu ini nanti</string>
+    <string name="review_ai_action_label">AI</string>
+    <string name="review_practice_title">Latihan</string>
+    <string name="review_mode_title">Mode belajar</string>
+    <string name="review_mode_review_description">Penilaian Anda menentukan kapan setiap kartu muncul lagi.</string>
+    <string name="review_mode_practice_description">Latih kembali kartu yang dipilih tanpa mengubah jadwalnya. Jika semua kartu sedang menunggu, salah satunya bisa muncul kembali lebih awal.</string>
+    <string name="review_options_title">Opsi belajar</string>
+    <string name="review_options_open_content_description">Opsi belajar</string>
+    <string name="review_options_close_content_description">Tutup dan gunakan mode yang dipilih</string>
+    <string name="review_queue_title">Antrean</string>
+    <string name="review_options_leaderboard">Peringkat ulasan</string>
+    <string name="review_options_advanced">Lanjutan</string>
+    <string name="review_options_later_settings">Setelan “Nanti”</string>
+    <string name="review_options_practice_settings">Setelan latihan</string>
+    <string name="review_leaderboard_shortcut_content_description">Buka papan peringkat</string>
+    <string name="review_leaderboard_shortcut_rank_content_description">Buka papan peringkat. Peringkat terbaik %1$d.</string>
+    <string name="review_edit_card_content_description">Edit kartu</string>
+    <string name="review_current_chip">Saat ini</string>
+    <string name="review_queue_load_failed_title">Antrean tidak dapat dimuat</string>
+    <string name="review_preview_empty_title">Tidak Ada Kartu yang Cocok</string>
+    <string name="ai_chat_instructions_add">Tambahkan instruksi khusus</string>
+    <string name="card_review_status_active">Aktif</string>
+    <plurals name="review_queue_button_content_description">
+        <item quantity="other">Tampilkan antrean kartu (%d)</item>
+    </plurals>
 </resources>
