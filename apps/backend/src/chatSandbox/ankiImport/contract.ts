@@ -12,11 +12,16 @@ function hasValidCardTextEscapes(text: string): boolean {
   return findLiteralCardTextEscape(text) === null;
 }
 
+const nulFreeStringSchema = z.string().refine(
+  (text) => !text.includes("\u0000"),
+  "Remove NUL characters (U+0000) from this field and retry the batch",
+);
+
 const renderedAnkiCardSchema = z.object({
   sourceCardId: z.number().int().positive(),
-  frontText: z.string().trim().min(1).refine(hasValidCardTextEscapes, invalidCardTextEscapeMessage),
-  backText: z.string().refine(hasValidCardTextEscapes, invalidCardTextEscapeMessage),
-  tags: z.array(z.string()),
+  frontText: nulFreeStringSchema.trim().min(1).refine(hasValidCardTextEscapes, invalidCardTextEscapeMessage),
+  backText: nulFreeStringSchema.refine(hasValidCardTextEscapes, invalidCardTextEscapeMessage),
+  tags: z.array(nulFreeStringSchema),
 }).strict();
 
 function hasUniqueSourceCardIds(cards: ReadonlyArray<{ sourceCardId: number }>): boolean {
