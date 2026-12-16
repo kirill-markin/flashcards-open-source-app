@@ -10,13 +10,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Autorenew
-import androidx.compose.material.icons.outlined.CheckCircleOutline
-import androidx.compose.material.icons.outlined.HourglassBottom
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -27,20 +24,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.flashcardsopensourceapp.data.local.model.review.ReviewRating
 
 internal val reviewBottomOverlayBottomPadding = 12.dp
 private val reviewShowAnswerButtonMinHeight = 64.dp
 private val reviewRatingButtonMinHeight = 68.dp
+private val reviewRatingShape = RoundedCornerShape(14.dp)
+private val reviewRatingOuterCorner = CornerSize(32.dp)
 
 @Composable
 internal fun ReviewBottomActionOverlay(
@@ -107,10 +107,15 @@ internal fun ReviewBottomActionOverlay(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Visibility,
+                            painter = painterResource(id = R.drawable.review_visibility_rounded),
                             contentDescription = null
                         )
-                        Text(stringResource(id = R.string.review_show_answer))
+                        Text(
+                            text = stringResource(id = R.string.review_show_answer),
+                            style = MaterialTheme.typography.titleMediumEmphasized,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
                     }
                 }
             }
@@ -154,25 +159,30 @@ private fun ReviewAnswerButtonGrid(
 }
 
 private data class ReviewRatingPresentation(
-    val icon: ImageVector
+    val icon: Int,
+    val shape: RoundedCornerShape
 )
 
 private fun reviewRatingPresentation(rating: ReviewRating): ReviewRatingPresentation {
     return when (rating) {
         ReviewRating.AGAIN -> ReviewRatingPresentation(
-            icon = Icons.Outlined.Autorenew
+            icon = R.drawable.review_autorenew_rounded,
+            shape = reviewRatingShape.copy(topStart = reviewRatingOuterCorner)
         )
 
         ReviewRating.HARD -> ReviewRatingPresentation(
-            icon = Icons.Outlined.HourglassBottom
+            icon = R.drawable.review_hourglass_bottom_rounded,
+            shape = reviewRatingShape.copy(topEnd = reviewRatingOuterCorner)
         )
 
         ReviewRating.GOOD -> ReviewRatingPresentation(
-            icon = Icons.Outlined.CheckCircleOutline
+            icon = R.drawable.review_check_circle_rounded,
+            shape = reviewRatingShape.copy(bottomStart = reviewRatingOuterCorner)
         )
 
         ReviewRating.EASY -> ReviewRatingPresentation(
-            icon = Icons.Outlined.AutoAwesome
+            icon = R.drawable.review_auto_awesome_rounded,
+            shape = reviewRatingShape.copy(bottomEnd = reviewRatingOuterCorner)
         )
     }
 }
@@ -193,6 +203,8 @@ private fun RatingButton(
 
     Button(
         onClick = onClick,
+        shape = presentation.shape,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         modifier = modifier
             .testTag(
                 when (option.rating) {
@@ -214,17 +226,19 @@ private fun RatingButton(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    imageVector = presentation.icon,
+                    painter = painterResource(id = presentation.icon),
                     contentDescription = null
                 )
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium
+                    style = MaterialTheme.typography.titleMediumEmphasized,
+                    textAlign = TextAlign.Center
                 )
             }
             Text(
                 text = option.intervalDescription,
-                style = MaterialTheme.typography.labelSmall
+                style = MaterialTheme.typography.labelSmall,
+                textAlign = TextAlign.Center
             )
         }
     }

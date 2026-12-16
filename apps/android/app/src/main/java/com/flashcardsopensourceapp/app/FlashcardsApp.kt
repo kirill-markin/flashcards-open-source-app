@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ShortNavigationBarItemDefaults
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -40,7 +42,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItem
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
@@ -51,6 +56,7 @@ import androidx.compose.material3.adaptive.navigationsuite.rememberNavigationSui
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
@@ -118,6 +124,7 @@ import com.flashcardsopensourceapp.core.ui.VisibleAppScreen
 import com.flashcardsopensourceapp.core.ui.components.AppTechnicalErrorDialog
 import com.flashcardsopensourceapp.core.ui.renderTechnicalErrorDetails
 import com.flashcardsopensourceapp.core.ui.theme.FlashcardsAppearance
+import com.flashcardsopensourceapp.core.ui.theme.FlashcardsOrange
 import com.flashcardsopensourceapp.core.ui.theme.FlashcardsTheme
 import com.flashcardsopensourceapp.core.ui.theme.displayedAccentColor
 import com.flashcardsopensourceapp.core.observability.AndroidReviewReactionSource
@@ -361,9 +368,15 @@ fun FlashcardsApp(
         val currentDestination = currentTopLevelDestination(navController = navController)
         val currentVisibleAppScreen = currentVisibleAppScreen(navController = navController)
         val adaptiveInfo = currentWindowAdaptiveInfoV2()
-        val navigationSuiteType = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(
-            adaptiveInfo = adaptiveInfo
-        )
+        val navigationSuiteType = if (
+            LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT &&
+            NavigationSuiteScaffoldDefaults.navigationSuiteType(adaptiveInfo = adaptiveInfo) ==
+                NavigationSuiteType.ShortNavigationBarCompact
+        ) {
+            NavigationSuiteType.ShortNavigationBarCompact
+        } else {
+            NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(adaptiveInfo = adaptiveInfo)
+        }
         val navigationSuiteState = rememberNavigationSuiteScaffoldState()
         val density = LocalDensity.current
         val isImeVisible = WindowInsets.ime.getBottom(density = density) > 0
@@ -767,10 +780,28 @@ fun FlashcardsApp(
             // flows, such as the baseline profile generator, can reuse the same tags.
             modifier = Modifier.semantics { testTagsAsResourceId = true },
             state = navigationSuiteState,
-            layoutType = navigationSuiteType,
-            navigationSuiteItems = {
+            navigationSuiteType = navigationSuiteType,
+            navigationItems = {
+                val colorScheme = MaterialTheme.colorScheme
+                val selectedLabelColor = when (effectiveAppearance) {
+                    FlashcardsAppearance.DARK -> colorScheme.secondary
+                    FlashcardsAppearance.LIGHT -> colorScheme.onSurface
+                }
+                val itemColors = if (
+                    effectiveAppearance == FlashcardsAppearance.DARK &&
+                    colorScheme.primary != FlashcardsOrange
+                ) {
+                    val indicatorColor = colorScheme.primary.copy(alpha = 0.18f).compositeOver(colorScheme.outline)
+                    ShortNavigationBarItemDefaults.colors(
+                        selectedIconColor = if (indicatorColor.luminance() > 0.179f) Color.Black else Color.White,
+                        selectedIndicatorColor = indicatorColor
+                    )
+                } else {
+                    null
+                }
                 topLevelDestinations.forEach { destination ->
                     val isSelected = currentDestination.route == destination.route
+                    val label = stringResource(destination.labelResId)
                     val destinationBadge: (@Composable () -> Unit)? = when {
                         destination == ReviewDestination && !isSelected && reviewDueBadgeCount > 0 -> {
                             {
@@ -785,7 +816,8 @@ fun FlashcardsApp(
                         else -> null
                     }
 
-                    item(
+                    NavigationSuiteItem(
+                        navigationSuiteType = navigationSuiteType,
                         selected = isSelected,
                         onClick = {
                             if (!isSelected && canRunImmediateAutoSync) {
@@ -814,14 +846,20 @@ fun FlashcardsApp(
                         modifier = Modifier.testTag(destination.testTag),
                         icon = {
                             Icon(
-                                imageVector = destination.icon,
-                                contentDescription = stringResource(destination.labelResId)
+                                painter = painterResource(
+                                    id = if (isSelected) destination.selectedIconResId else destination.iconResId
+                                ),
+                                contentDescription = null
                             )
                         },
                         label = {
-                            Text(stringResource(destination.labelResId))
+                            Text(
+                                text = label,
+                                color = if (isSelected) selectedLabelColor else colorScheme.onSurfaceVariant
+                            )
                         },
-                        badge = destinationBadge
+                        badge = destinationBadge,
+                        colors = itemColors
                     )
                 }
             }
@@ -928,7 +966,10 @@ private fun shouldHideNavigationSuite(
     navigationSuiteType: NavigationSuiteType,
     isImeVisible: Boolean
 ): Boolean {
-    return navigationSuiteType == NavigationSuiteType.NavigationBar && isImeVisible
+    return isImeVisible && (
+        navigationSuiteType == NavigationSuiteType.NavigationBar ||
+            navigationSuiteType == NavigationSuiteType.ShortNavigationBarCompact
+        )
 }
 
 @Composable

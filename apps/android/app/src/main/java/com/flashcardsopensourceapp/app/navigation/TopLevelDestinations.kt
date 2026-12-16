@@ -1,13 +1,7 @@
 package com.flashcardsopensourceapp.app.navigation
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.FlipToFront
-import androidx.compose.material.icons.outlined.LocalLibrary
-import androidx.compose.material.icons.outlined.QueryStats
-import androidx.compose.material.icons.outlined.Settings
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.ui.graphics.vector.ImageVector
 import com.flashcardsopensourceapp.app.R
 
 /*
@@ -20,7 +14,10 @@ sealed interface TopLevelDestination {
     val route: String
     @get:StringRes
     val labelResId: Int
-    val icon: ImageVector
+    @get:DrawableRes
+    val iconResId: Int
+    @get:DrawableRes
+    val selectedIconResId: Int
     val testTag: String
         get() = topLevelDestinationTestTag(route = route)
 }
@@ -34,31 +31,36 @@ const val reviewDueBadgeTag: String = "top_level_destination_review_due_badge"
 data object ReviewDestination : TopLevelDestination {
     override val route: String = "review"
     override val labelResId: Int = R.string.top_level_review
-    override val icon: ImageVector = Icons.Outlined.FlipToFront
+    override val iconResId: Int = R.drawable.nav_review_rounded
+    override val selectedIconResId: Int = R.drawable.nav_review_rounded_filled
 }
 
 data object LibraryDestination : TopLevelDestination {
     override val route: String = "library"
     override val labelResId: Int = R.string.top_level_library
-    override val icon: ImageVector = Icons.Outlined.LocalLibrary
+    override val iconResId: Int = R.drawable.nav_library_rounded
+    override val selectedIconResId: Int = R.drawable.nav_library_rounded_filled
 }
 
 data object AiDestination : TopLevelDestination {
     override val route: String = "ai"
     override val labelResId: Int = R.string.top_level_ai
-    override val icon: ImageVector = Icons.Outlined.AutoAwesome
+    override val iconResId: Int = R.drawable.nav_ai_rounded
+    override val selectedIconResId: Int = R.drawable.nav_ai_rounded_filled
 }
 
 data object ProgressDestination : TopLevelDestination {
     override val route: String = "progress"
     override val labelResId: Int = R.string.top_level_progress
-    override val icon: ImageVector = Icons.Outlined.QueryStats
+    override val iconResId: Int = R.drawable.nav_progress_rounded
+    override val selectedIconResId: Int = R.drawable.nav_progress_rounded
 }
 
 data object SettingsDestination : TopLevelDestination {
     override val route: String = "settings"
     override val labelResId: Int = R.string.top_level_settings
-    override val icon: ImageVector = Icons.Outlined.Settings
+    override val iconResId: Int = R.drawable.nav_settings_rounded
+    override val selectedIconResId: Int = R.drawable.nav_settings_rounded_filled
 }
 
 val topLevelDestinations: List<TopLevelDestination> = listOf(

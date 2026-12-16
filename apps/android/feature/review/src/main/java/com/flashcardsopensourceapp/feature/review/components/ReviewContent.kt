@@ -26,11 +26,10 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Label
-import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Autorenew
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -39,6 +38,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -82,9 +82,10 @@ private val reviewAnswerGridContentBottomPadding = 184.dp
 private val reviewMetadataLineMinHeight = AssistChipDefaults.Height
 private val reviewTagChipSpacing = 6.dp
 private val reviewRepetitionIconSize = 16.dp
-private val reviewSpeechButtonSize = 32.dp
-private val reviewSpeechIconSize = 18.dp
-private val reviewCurrentCardCornerRadius = 12.dp
+private val reviewSideActionButtonSize = 36.dp
+private val reviewSideActionIconSize = 20.dp
+private val reviewCurrentCardCornerRadius = 28.dp
+private val reviewCurrentCardSectionSpacing = 7.dp
 
 private enum class ReviewTextSelectionSide {
     FRONT,
@@ -302,7 +303,7 @@ private fun ReviewCardContent(
     answerModifier: Modifier
 ) {
     Column(
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(reviewCurrentCardSectionSpacing),
         modifier = modifier.fillMaxWidth()
     ) {
         key(currentCard.card.cardId) {
@@ -317,13 +318,14 @@ private fun ReviewCardContent(
 
         Card(
             shape = RoundedCornerShape(reviewCurrentCardCornerRadius),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag(reviewCurrentCardTag)
         ) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(20.dp),
-                modifier = Modifier.padding(20.dp)
+                verticalArrangement = Arrangement.spacedBy(reviewCurrentCardSectionSpacing),
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = if (isAnswerVisible) 12.dp else 20.dp)
             ) {
                 ReviewCardSideSection(
                     cardId = currentCard.card.cardId,
@@ -381,7 +383,6 @@ private fun ReviewCardContent(
     }
 }
 
-/** Card metadata set in the side label's style, so it sits on the label line without making it taller. */
 @Composable
 private fun ReviewRepetitionCount(
     reps: Int,
@@ -461,7 +462,7 @@ private fun ReviewCardSideSection(
     }
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(reviewCurrentCardSectionSpacing),
         modifier = sectionModifier.fillMaxWidth()
     ) {
         Row(
@@ -471,7 +472,7 @@ private fun ReviewCardSideSection(
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelLargeEmphasized,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = labelModifier
                     .clickable(role = Role.Button, onClick = onSelectText)
@@ -500,7 +501,6 @@ private fun ReviewCardSideSection(
             }
         }
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -515,17 +515,18 @@ private fun ReviewCardSideSection(
                     }
                 },
                 colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = MaterialTheme.colorScheme.onSurface
                 ),
                 modifier = Modifier
-                    .size(reviewSpeechButtonSize)
                     .testTag(copyButtonTag)
+                    .minimumInteractiveComponentSize()
+                    .size(reviewSideActionButtonSize)
             ) {
                 Icon(
                     painter = painterResource(id = R.drawable.review_content_copy_rounded),
                     contentDescription = copyContentDescription,
-                    modifier = Modifier.size(reviewSpeechIconSize)
+                    modifier = Modifier.size(reviewSideActionIconSize)
                 )
             }
 
@@ -534,16 +535,22 @@ private fun ReviewCardSideSection(
                     onClick = onToggleSpeech,
                     colors = IconButtonDefaults.filledIconButtonColors(
                         containerColor = if (isSpeechPlaying) {
-                            MaterialTheme.colorScheme.surfaceContainerHighest
+                            MaterialTheme.colorScheme.secondaryContainer
                         } else {
-                            MaterialTheme.colorScheme.surfaceContainer
+                            MaterialTheme.colorScheme.surfaceContainerHighest
                         },
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        contentColor = if (isSpeechPlaying) {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
                     ),
-                    modifier = Modifier.size(reviewSpeechButtonSize)
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(reviewSideActionButtonSize)
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.VolumeUp,
+                        painter = painterResource(id = R.drawable.review_volume_up_rounded),
                         contentDescription = if (isSpeechPlaying) {
                             stringResource(
                                 id = R.string.review_stop_speech,
@@ -561,7 +568,7 @@ private fun ReviewCardSideSection(
                                 )
                             )
                         },
-                        modifier = Modifier.size(reviewSpeechIconSize)
+                        modifier = Modifier.size(reviewSideActionIconSize)
                     )
                 }
             }
@@ -569,17 +576,18 @@ private fun ReviewCardSideSection(
             FilledIconButton(
                 onClick = onEditCard,
                 colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = MaterialTheme.colorScheme.onSurface
                 ),
                 modifier = Modifier
-                    .size(reviewSpeechButtonSize)
                     .testTag(editButtonTag)
+                    .minimumInteractiveComponentSize()
+                    .size(reviewSideActionButtonSize)
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Edit,
+                    painter = painterResource(id = R.drawable.review_edit_rounded),
                     contentDescription = stringResource(id = R.string.review_edit_card_content_description),
-                    modifier = Modifier.size(reviewSpeechIconSize)
+                    modifier = Modifier.size(reviewSideActionIconSize)
                 )
             }
 
@@ -592,8 +600,9 @@ private fun ReviewCardSideSection(
                         contentColor = MaterialTheme.colorScheme.onPrimary
                     ),
                     modifier = Modifier
-                        .size(reviewSpeechButtonSize)
                         .testTag(reviewAiCardButtonTag)
+                        .minimumInteractiveComponentSize()
+                        .size(reviewSideActionButtonSize)
                 ) {
                     Text(
                         text = "AI",

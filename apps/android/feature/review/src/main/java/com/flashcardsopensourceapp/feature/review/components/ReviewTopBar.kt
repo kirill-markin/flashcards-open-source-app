@@ -10,13 +10,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.EmojiEvents
-import androidx.compose.material.icons.outlined.FilterList
-import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material3.Badge
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -40,6 +39,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.flashcardsopensourceapp.core.observability.analytics.AnalyticsReviewMode
@@ -88,6 +88,13 @@ internal fun ReviewTopBar(
             selected = false,
             enabled = !isLoading,
             onClick = onOpenFilter,
+            shape = CircleShape,
+            border = null,
+            colors = FilterChipDefaults.filterChipColors(
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                labelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                iconColor = MaterialTheme.colorScheme.onSecondaryContainer
+            ),
             label = {
                 Text(
                     text = selectedFilterTitle,
@@ -96,7 +103,12 @@ internal fun ReviewTopBar(
                     overflow = TextOverflow.Ellipsis
                 )
             },
-            leadingIcon = { Icon(imageVector = Icons.Outlined.FilterList, contentDescription = null) },
+            leadingIcon = {
+                Icon(
+                    painter = painterResource(id = R.drawable.review_filter_list_rounded),
+                    contentDescription = null
+                )
+            },
             trailingIcon = if (remainingCount > 0) {
                 { ReviewFilterDueBadge(count = remainingCount) }
             } else {
@@ -111,6 +123,8 @@ internal fun ReviewTopBar(
             title = {
                 Text(
                     text = stringResource(mode.titleResource),
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.testTag(reviewModeTitleTag).semantics { heading() }
@@ -143,7 +157,7 @@ internal fun ReviewTopBar(
                         .padding(start = 8.dp, end = 8.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.LocalFireDepartment,
+                        painter = painterResource(id = R.drawable.review_local_fire_department_rounded),
                         contentDescription = null,
                         tint = if (reviewProgressBadge.hasReviewedToday) {
                             MaterialTheme.colorScheme.primary
@@ -224,7 +238,7 @@ internal fun ReviewLeaderboardAction(
             .padding(horizontal = if (label == null) 8.dp else 16.dp)
     ) {
         Icon(
-            imageVector = Icons.Outlined.EmojiEvents,
+            painter = painterResource(id = R.drawable.review_trophy_rounded),
             contentDescription = null,
             tint = when (LocalFlashcardsAppearance.current) {
                 FlashcardsAppearance.DARK -> reviewLeaderboardTrophyDarkColor
