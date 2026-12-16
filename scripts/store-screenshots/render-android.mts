@@ -59,6 +59,7 @@ const textScale = width / 519;
 const screenHeight = 1450;
 const screenWidth = screenHeight * 1080 / 2400;
 const padding = 30;
+const frameRadius = 70;
 const escape = (text: string): string => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll("\"", "&quot;");
 const dataUrl = (bytes: Buffer): string => `data:image/png;base64,${bytes.toString("base64")}`;
 const backgrounds: string[] = [];
@@ -86,8 +87,8 @@ function html(locale: Locale, card: number, screen: string): string {
   .heading{display:inline-flex;direction:${headingDirection};align-items:center;gap:${16 * textScale}px;margin:0;font-family:Arial,sans-serif;font-size:${44 * textScale}px;font-weight:700;line-height:${53 * textScale}px;letter-spacing:0;white-space:nowrap}
   .number{display:flex;flex:0 0 auto;direction:ltr;align-items:center;justify-content:center;inline-size:${50 * textScale}px;block-size:${30 * textScale}px;border-radius:${15 * textScale}px;background:#000;color:#fff;font-family:Arial,sans-serif;font-size:${20 * textScale}px;font-weight:400;line-height:1}
   .caption{position:absolute;inset-block-start:260px;inset-inline:0;margin:0;font-family:Arial,sans-serif;font-size:${24 * textScale}px;font-weight:400;line-height:${28 * textScale}px;letter-spacing:0;text-align:center;white-space:nowrap;direction:${direction}}
-  .frame{position:absolute;inset-block-start:370px;inset-inline-start:${(width - frameWidth) / 2}px;inline-size:${frameWidth}px;block-size:${frameHeight}px;padding:${padding}px;background:${frameColors[card - 1]};border-radius:70px}
-  .screen{display:block;inline-size:${screenWidth}px;block-size:${screenHeight}px;object-fit:contain}
+  .frame{position:absolute;inset-block-start:370px;inset-inline-start:${(width - frameWidth) / 2}px;inline-size:${frameWidth}px;block-size:${frameHeight}px;padding:${padding}px;background:${frameColors[card - 1]};border-radius:${frameRadius}px}
+  .screen{display:block;inline-size:${screenWidth}px;block-size:${screenHeight}px;object-fit:contain;border-radius:${frameRadius / 2}px}
   </style><article class="card"><img class="background" src="${backgrounds[card - 1]}">
   <div class="heading-row"><h1 class="heading"><span class="number">${number}.</span><span class="heading-text" dir="${headingDirection}">${escape(heading)}</span></h1></div>
   <p class="caption"><span>${escape(caption)}</span></p><div class="frame"><img class="screen" src="${screen}"></div></article></html>`;
