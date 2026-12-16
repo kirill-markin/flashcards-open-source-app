@@ -287,6 +287,7 @@ export function CardFormScreen(): ReactElement {
             previousCard,
             loadedCard,
             formStateRef.current,
+            null,
           );
           const nextFormState = {
             ...reconciliation.formState,

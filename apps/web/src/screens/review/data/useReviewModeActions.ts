@@ -368,7 +368,8 @@ export function useReviewModeActions(data: AppDataContextValue, review: UseRevie
 
   return {
     mode, prepareMode, commitMode, previewPractice, activeQueue, submit, timing, isPromotionPending,
-    observeEditedCard, retry, practice, reviewQueueCards: reviewQueuePreview(review.queueCards, review.activeReviewQueue),
+    observeEditedCard, retry, practice, practiceLoadError: scopedView?.loadError ?? review.reviewLoadErrorMessage,
+    reviewQueueCards: reviewQueuePreview(review.queueCards, review.activeReviewQueue),
     currentPresentationId: isPractice ? current?.presentationId ?? null : review.activeReviewQueue[0]?.cardId ?? null,
     isLoading: isPractice && current === null && practice?.isEmpty !== true,
     loadError: isPractice && review.hasLoadedReviewData && scopedView !== null ? scopedView.loadError : review.reviewLoadErrorMessage,

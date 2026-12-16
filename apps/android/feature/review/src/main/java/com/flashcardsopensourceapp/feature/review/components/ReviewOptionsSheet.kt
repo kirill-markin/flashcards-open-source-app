@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
@@ -22,8 +20,10 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
-import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
@@ -105,21 +105,26 @@ internal fun ReviewOptionsSheet(
             }
         }
         Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
-            Column(modifier = Modifier.selectableGroup()) {
-                AnalyticsReviewMode.entries.forEach { mode ->
-                    val selected = mode == selection
+            Text(
+                text = stringResource(R.string.review_mode_title),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp).semantics { heading() }
+            )
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                val modes = AnalyticsReviewMode.entries
+                modes.forEachIndexed { index, mode ->
                     val tag = when (mode) {
                         AnalyticsReviewMode.REVIEW -> reviewModeReviewTag
                         AnalyticsReviewMode.PRACTICE -> reviewModePracticeTag
                     }
-                    ListItem(
-                        content = { Text(stringResource(mode.titleResource)) },
-                        leadingContent = { RadioButton(selected = selected, onClick = null) },
-                        modifier = Modifier.testTag(tag).selectable(
-                            selected = selected,
-                            role = Role.RadioButton,
-                            onClick = { onSelect(mode) }
-                        )
+                    SegmentedButton(
+                        selected = mode == selection,
+                        onClick = { onSelect(mode) },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
+                        modifier = Modifier.testTag(tag),
+                        label = { Text(stringResource(mode.titleResource)) }
                     )
                 }
             }

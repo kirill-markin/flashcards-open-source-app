@@ -9,10 +9,11 @@ const reviewDialogFocusableSelector = [
 
 function getFocusableElements(dialog: HTMLElement): ReadonlyArray<HTMLElement> {
   return Array.from(dialog.querySelectorAll<HTMLElement>(reviewDialogFocusableSelector))
-    .filter((element) => element.tabIndex >= 0 && element.getAttribute("aria-hidden") !== "true");
+    .filter((element) => element.tabIndex >= 0 && !element.matches(":disabled, input[type='hidden']")
+      && element.closest("[hidden], [inert], [aria-hidden='true']") === null);
 }
 
-export function trapFocusInsideDialog(event: KeyboardEvent, dialog: HTMLElement): void {
+export function trapFocusInsideDialog(event: Pick<KeyboardEvent, "preventDefault" | "shiftKey">, dialog: HTMLElement): void {
   const focusableElements = getFocusableElements(dialog);
   const firstElement = focusableElements[0];
   const lastElement = focusableElements[focusableElements.length - 1];
@@ -24,7 +25,7 @@ export function trapFocusInsideDialog(event: KeyboardEvent, dialog: HTMLElement)
   }
 
   const activeElement = document.activeElement;
-  if (!(activeElement instanceof HTMLElement) || dialog.contains(activeElement) === false) {
+  if (!(activeElement instanceof HTMLElement) || !focusableElements.includes(activeElement)) {
     event.preventDefault();
     if (event.shiftKey) {
       lastElement.focus();

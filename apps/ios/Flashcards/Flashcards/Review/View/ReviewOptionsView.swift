@@ -50,12 +50,14 @@ struct ReviewOptionsView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(FlashcardsStore.self) private var store
+    @Environment(AppNavigationModel.self) private var navigation
     @Environment(ReviewScreenModel.self) private var reviewScreen
     @State private var path: [Destination] = []
     @Binding var selectedMode: AnalyticsReviewMode
     let filterTitle: String
     let leaderboardTitle: String?
     let openLeaderboard: () -> Void
+    let availableTagSuggestions: [TagSuggestion]
 
     static var title: String {
         String(localized: "review.options.title", defaultValue: "Study options", table: reviewCardsStringsTableName)
@@ -84,7 +86,16 @@ struct ReviewOptionsView: View {
             }
             .navigationDestination(for: Destination.self) { destination in
                 switch destination {
-                case .queue: ReviewQueuePreviewScreen(title: self.filterTitle, mode: self.selectedMode)
+                case .queue:
+                    ReviewQueuePreviewScreen(
+                        title: self.filterTitle,
+                        mode: self.selectedMode,
+                        availableTagSuggestions: self.availableTagSuggestions,
+                        onEditWithAI: { card in
+                            self.dismiss()
+                            self.navigation.openAICardHandoff(card: card)
+                        }
+                    )
                 case .later: LaterSettingsView(hostTab: .review)
                 case .practice: PracticeSettingsView(hostTab: .review)
                 }
@@ -109,9 +120,11 @@ struct ReviewOptionsView: View {
     }
 
     private var modeSection: some View {
-        Section {
+        let title = String(localized: "review.mode.title", defaultValue: "Study mode", table: reviewCardsStringsTableName)
+
+        return Section {
             Picker(
-                String(localized: "review.mode.title", defaultValue: "Study mode", table: reviewCardsStringsTableName),
+                title,
                 selection: Binding(get: { self.selectedMode }, set: self.selectMode)
             ) {
                 Text(AnalyticsReviewMode.review.studyTitle)
@@ -121,7 +134,11 @@ struct ReviewOptionsView: View {
                     .accessibilityIdentifier(UITestIdentifier.reviewModePractice)
                     .tag(AnalyticsReviewMode.practice)
             }
-            .pickerStyle(.inline)
+            .pickerStyle(.segmented)
+            .labelsHidden()
+        } header: {
+            Text(title)
+                .textCase(nil)
         } footer: {
             Text(self.selectedMode.studyDescription)
                 .fixedSize(horizontal: false, vertical: true)

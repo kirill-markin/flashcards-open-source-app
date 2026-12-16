@@ -1,3 +1,4 @@
+import { normalizeOptionalCardText } from "../../../../appData/domain";
 import { buildTagEdit } from "../../../../appData/domain/cardTags";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -13,6 +14,8 @@ import {
 import { buildReloadRecoveryCardDraft } from "../../../../appError/appErrorPresentation";
 import type { TranslationKey } from "../../../../i18n";
 import { UnsupportedImagePreparationError } from "../../../../media/imagePreparation";
+import { loadReviewQueueEditorCard } from "../../../../localDb/reviews/reviewQueueEditor";
+import { SyncCacheOwnerChangedError } from "../../../../localDb/sync/cloudSettings";
 import { captureAppOperationError } from "../../../../observability/appOperationObservation";
 import { getExpectedCardMutationInlineErrorMessage } from "../../../cards/cardMutationErrors";
 import {
@@ -20,6 +23,7 @@ import {
   captureCardFormTextareaSelection,
   createCardFormManagedMediaState,
   isCardFormManagedMediaProcessing,
+  isCardFormStateDirty,
   scheduleCardFormTextareaSelectionRestore,
   toCardFormState,
   type CardFormImageMediaRequest,
@@ -40,7 +44,13 @@ import {
   type GeneratedMediaLifecycleTextReplacements,
 } from "../../../cards/form/cardFormMediaLifecycle";
 import { markMediaUploadTransferDueForRetry } from "../../../../localDb/mediaTransfers";
-import type { Card, UpdateCardInput } from "../../../../types";
+import type { Card, CloudSettings, UpdateCardInput } from "../../../../types";
+
+export type ReviewEditorOpener = Readonly<{
+  surface: "reviewPane" | "standaloneQueue" | "studyOptionsQueue";
+  trigger: HTMLButtonElement;
+  fallback: HTMLElement | null;
+}>;
 
 export type ReviewEditorPresentationToken = Readonly<{
   presentationGeneration: number;
@@ -48,6 +58,7 @@ export type ReviewEditorPresentationToken = Readonly<{
 
 type ReviewEditorIdentity = ReviewEditorPresentationToken & Readonly<{
   cardId: string;
+  opener: ReviewEditorOpener;
   userId: string | null;
   workspaceId: string | null;
 }>;
@@ -67,6 +78,7 @@ type PendingReviewEditorTextareaSelectionRestore = Readonly<{
 }>;
 
 type UseReviewCardEditorParams = Readonly<{
+  cloudSettings: CloudSettings | null;
   deleteCardItem: (cardId: string) => Promise<Card>;
   installationId: string | null;
   localReadVersion: number;
@@ -84,20 +96,23 @@ export type UseReviewCardEditorResult = Readonly<{
   editorErrorMessage: string;
   editingCard: Card | null;
   editorFormState: CardFormState;
+  editorOpener: ReviewEditorOpener | null;
   captureEditorPresentationToken: () => ReviewEditorPresentationToken | null;
   handleEditorDelete: () => Promise<void>;
   handlePrepareImageMedia: (request: CardFormImageMediaRequest) => Promise<string | null>;
   handleEditorSaveForAiHandoff: () => Promise<Card | null>;
   handleRetryMediaUploadTransfer: (request: CardFormMediaUploadRetryRequest) => Promise<void>;
   handleEditorSave: () => Promise<void>;
-  handleOpenEditor: (card: Card) => void;
+  handleOpenEditor: (card: Card, opener: ReviewEditorOpener) => void;
+  handleOpenQueueEditor: (cardId: string, opener: ReviewEditorOpener) => Promise<string | null>;
   handleCloseEditor: () => void;
-  handleCloseEditorIfCurrent: (token: ReviewEditorPresentationToken) => void;
+  handleCloseEditorAfterAiHandoff: () => void;
   isEditorPresented: boolean;
   isEditorSaving: boolean;
   isEditorSubmissionAllowed: () => boolean;
   isEditorSubmissionBlocked: boolean;
   managedMediaState: CardFormManagedMediaState;
+  shouldRestoreOpenerFocus: boolean;
   setEditorFormState: (nextFormState: CardFormState) => void;
 }>;
 
@@ -134,8 +149,19 @@ function areReviewCardObservationMarkersEqual(
     && left.updatedAt === right.updatedAt;
 }
 
+function buildReviewEditorUpdate(baseline: Card, formState: CardFormState): UpdateCardInput {
+  const { frontText, backText, tags } = formState;
+  const tagEdit = buildTagEdit(baseline.tags, tags);
+  return {
+    ...(normalizeOptionalCardText(frontText) !== normalizeOptionalCardText(baseline.frontText) ? { frontText } : {}),
+    ...(normalizeOptionalCardText(backText) !== normalizeOptionalCardText(baseline.backText) ? { backText } : {}),
+    ...(tagEdit === undefined ? {} : { tagEdit }),
+  };
+}
+
 export function useReviewCardEditor(params: UseReviewCardEditorParams): UseReviewCardEditorResult {
   const {
+    cloudSettings,
     deleteCardItem,
     installationId,
     localReadVersion,
@@ -148,12 +174,15 @@ export function useReviewCardEditor(params: UseReviewCardEditorParams): UseRevie
     userId,
     workspaceId,
   } = params;
-  const { indexedDbOpenRecoveryState, registerReloadCardDraftReader, showCapturedTechnicalError } = useAppErrorDialog();
+  const {
+    indexedDbOpenRecoveryState, registerReloadCardDraftReader, requireSyncCacheOwnerReload, showCapturedTechnicalError,
+  } = useAppErrorDialog();
+  const shouldRestoreOpenerFocus = useRef(true);
   const editorIdentityRef = useRef<ReviewEditorIdentity | null>(null);
   const reconciliationBaselineCardRef = useRef<Card | null>(null);
   const lastProcessedObservedCardMarkerRef = useRef<ReviewCardObservationMarker | null>(null);
   const editorFormStateRef = useRef<CardFormState>(toCardFormState(null));
-  const editorFormRevisionRef = useRef<number>(0);
+  const pendingSaveRef = useRef<{ observedCard: Card | null } | null>(null);
   const mediaLifecycleConflictRef = useRef<GeneratedMediaLifecycleConflict | null>(null);
   const pendingTextareaSelectionRestoreRef = useRef<PendingReviewEditorTextareaSelectionRestore | null>(null);
   const textareaSelectionRestoreGenerationRef = useRef<number>(0);
@@ -162,13 +191,15 @@ export function useReviewCardEditor(params: UseReviewCardEditorParams): UseRevie
   const isEditorPresentedRef = useRef<boolean>(false);
   const [isEditorPresented, setIsEditorPresented] = useState<boolean>(false);
   const [editingCardId, setEditingCardId] = useState<string>("");
+  const [queueEditingCard, setQueueEditingCard] = useState<Card | null>(null);
   const [editorFormState, setEditorFormState] = useState<CardFormState>(editorFormStateRef.current);
   const [editorErrorMessage, setEditorErrorMessage] = useState<string>("");
   const [mediaLifecycleConflict, setMediaLifecycleConflict] = useState<GeneratedMediaLifecycleConflict | null>(null);
   const [isEditorSaving, setIsEditorSaving] = useState<boolean>(false);
   const [managedMediaState, setManagedMediaState] = useState<CardFormManagedMediaState>(createCardFormManagedMediaState);
-  const observedEditingCard = queueCards.find((card) => card.cardId === editingCardId)
+  const observedEditingCard = queueEditingCard ?? queueCards.find((card) => card.cardId === editingCardId)
     ?? (selectedCard?.cardId === editingCardId ? selectedCard : null);
+  const queueEditingCardId = queueEditingCard?.cardId;
   const editingCard = isEditorPresented
     ? reconciliationBaselineCardRef.current
     : observedEditingCard;
@@ -277,25 +308,21 @@ export function useReviewCardEditor(params: UseReviewCardEditorParams): UseRevie
     trackScreenViewedOnDismiss({ dismissed: "card_editor", restored: "review" });
     isEditorPresentedRef.current = false;
     editorIdentityRef.current = null;
-    editorFormRevisionRef.current += 1;
+    pendingSaveRef.current = null;
     reconciliationBaselineCardRef.current = null;
     lastProcessedObservedCardMarkerRef.current = null;
     mediaLifecycleConflictRef.current = null;
     resetTextareaSelectionRestore();
+    setQueueEditingCard(null);
     setMediaLifecycleConflict(null);
     setIsEditorSaving(false);
     setIsEditorPresented(false);
   }, [resetTextareaSelectionRestore]);
 
-  const handleCloseEditorIfCurrent = useCallback(function handleCloseEditorIfCurrent(
-    token: ReviewEditorPresentationToken,
-  ): void {
-    if (editorIdentityRef.current !== token) {
-      return;
-    }
-
+  function handleCloseEditorAfterAiHandoff(): void {
+    shouldRestoreOpenerFocus.current = false;
     handleCloseEditor();
-  }, [handleCloseEditor]);
+  }
 
   function captureEditorPresentationToken(): ReviewEditorPresentationToken | null {
     return editorIdentityRef.current;
@@ -305,50 +332,19 @@ export function useReviewCardEditor(params: UseReviewCardEditorParams): UseRevie
     return isEditorPresentedRef.current && editorIdentityRef.current === token;
   }
 
-  useLayoutEffect(() => {
-    if (isEditorPresented === false) {
-      return;
-    }
-
-    const identity = editorIdentityRef.current;
-    if (identity === null || identity.workspaceId !== workspaceId) {
-      handleCloseEditor();
-      return;
-    }
-    if (observedEditingCard === null || observedEditingCard.cardId !== identity.cardId) {
-      return;
-    }
-
-    const observedCardMarker = toReviewCardObservationMarker(observedEditingCard);
-    if (
-      areReviewCardObservationMarkersEqual(
-        lastProcessedObservedCardMarkerRef.current,
-        observedCardMarker,
-      )
-    ) {
-      return;
-    }
-
-    const previousEditingCard = reconciliationBaselineCardRef.current;
-    if (previousEditingCard === null || previousEditingCard.cardId !== observedEditingCard.cardId) {
-      reconciliationBaselineCardRef.current = observedEditingCard;
-      lastProcessedObservedCardMarkerRef.current = observedCardMarker;
-      return;
-    }
-
+  const rebaseEditorDraft = useCallback(function rebaseEditorDraft(
+    previous: CardFormState,
+    next: Card,
+    identity: ReviewEditorIdentity,
+    submittedFormState: CardFormState | null,
+  ): void {
     const carriedSelection = pendingTextareaSelectionRestoreRef.current?.restore.selection ?? null;
     const selection = carriedSelection ?? captureCardFormTextareaSelection("review-card-editor");
     cancelPendingTextareaSelectionRestore();
-    const reconciliation = reconcileGeneratedMediaLifecycleChanges(
-      previousEditingCard,
-      observedEditingCard,
-      editorFormStateRef.current,
-    );
+    const reconciliation = reconcileGeneratedMediaLifecycleChanges(previous, next, editorFormStateRef.current, submittedFormState);
     const syncGeneration = syncGenerationRef.current + 1;
     syncGenerationRef.current = syncGeneration;
-    reconciliationBaselineCardRef.current = observedEditingCard;
-    lastProcessedObservedCardMarkerRef.current = observedCardMarker;
-    editorFormRevisionRef.current += 1;
+    reconciliationBaselineCardRef.current = next;
     editorFormStateRef.current = reconciliation.formState;
     setEditorFormState(reconciliation.formState);
 
@@ -370,15 +366,102 @@ export function useReviewCardEditor(params: UseReviewCardEditorParams): UseRevie
       identity,
       syncGeneration,
     );
+  }, [cancelPendingTextareaSelectionRestore, scheduleTextareaSelectionRestore]);
+
+  useLayoutEffect(() => {
+    if (isEditorPresented === false) {
+      return;
+    }
+
+    const identity = editorIdentityRef.current;
+    if (identity === null || identity.workspaceId !== workspaceId || identity.userId !== userId) {
+      handleCloseEditor();
+      return;
+    }
+    if (observedEditingCard === null || observedEditingCard.cardId !== identity.cardId) {
+      return;
+    }
+
+    const observedCardMarker = toReviewCardObservationMarker(observedEditingCard);
+    if (
+      areReviewCardObservationMarkersEqual(
+        lastProcessedObservedCardMarkerRef.current,
+        observedCardMarker,
+      )
+    ) {
+      return;
+    }
+
+    lastProcessedObservedCardMarkerRef.current = observedCardMarker;
+    const pendingSave = pendingSaveRef.current;
+    if (pendingSave !== null) {
+      // Keep the draft relative to the submitted fields until the write settles.
+      pendingSave.observedCard = observedEditingCard;
+      return;
+    }
+
+    const previousEditingCard = reconciliationBaselineCardRef.current;
+    if (previousEditingCard === null || previousEditingCard.cardId !== observedEditingCard.cardId) {
+      reconciliationBaselineCardRef.current = observedEditingCard;
+      return;
+    }
+
+    rebaseEditorDraft(previousEditingCard, observedEditingCard, identity, null);
   }, [
-    cancelPendingTextareaSelectionRestore,
     handleCloseEditor,
     isEditorPresented,
     localReadVersion,
     observedEditingCard,
-    scheduleTextareaSelectionRestore,
+    rebaseEditorDraft,
+    userId,
     workspaceId,
   ]);
+
+  const requireReloadOnOwnerMismatch = useCallback(function requireReloadOnOwnerMismatch(
+    error: unknown,
+    cardId: string,
+  ): boolean {
+    if (!(error instanceof SyncCacheOwnerChangedError)) return false;
+    requireSyncCacheOwnerReload(error, () => captureAppOperationError(error, {
+      feature: "review", operation: "review_queue_refresh", userId, workspaceId, installationId, entityId: cardId,
+    }));
+    return true;
+  }, [requireSyncCacheOwnerReload, userId, workspaceId, installationId]);
+
+  useEffect(() => {
+    const identity = editorIdentityRef.current;
+    if (queueEditingCardId === undefined || identity === null || workspaceId === null) return;
+    let active = true;
+    const isCurrent = (): boolean => active && editorIdentityRef.current === identity;
+
+    async function refreshQueueEditingCard(workspaceId: string, cardId: string): Promise<void> {
+      try {
+        const card = await loadReviewQueueEditorCard(workspaceId, cardId, cloudSettings);
+        if (!isCurrent()) return;
+        indexedDbOpenRecoveryState.throwIfFailed();
+        if (card === null) {
+          setEditorErrorMessage(t("reviewEditor.errors.cardNotFound"));
+          return;
+        }
+        setQueueEditingCard(card);
+      } catch (error) {
+        if (!isCurrent() || requireReloadOnOwnerMismatch(error, cardId)
+          || markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error)) return;
+        const inlineError = getExpectedCardMutationInlineErrorMessage(error, t("reviewEditor.errors.cardNotFound"));
+        if (inlineError !== null) {
+          setEditorErrorMessage(inlineError);
+          return;
+        }
+        captureAppOperationError(error, {
+          feature: "review", operation: "review_queue_refresh", userId, workspaceId, installationId, entityId: cardId,
+        });
+        showCapturedTechnicalError(error);
+      }
+    }
+
+    void refreshQueueEditingCard(workspaceId, queueEditingCardId);
+    return () => { active = false; };
+  }, [cloudSettings, indexedDbOpenRecoveryState, installationId, localReadVersion, queueEditingCardId, requireReloadOnOwnerMismatch, showCapturedTechnicalError, t, userId, workspaceId]);
 
   useEffect(() => () => {
     resetTextareaSelectionRestore();
@@ -391,18 +474,20 @@ export function useReviewCardEditor(params: UseReviewCardEditorParams): UseRevie
    * that means "the modal is now on screen". iOS reports the same surface from the equivalent
    * `.onAppear` on its card editor sheet.
    */
-  function handleOpenEditor(card: Card): void {
-    if (indexedDbOpenRecoveryState.hasFailed()) {
+  function handleOpenEditor(card: Card, opener: ReviewEditorOpener): void {
+    if (indexedDbOpenRecoveryState.hasFailed() || isEditorPresentedRef.current) {
       return;
     }
 
     trackScreenViewed("card_editor");
+    shouldRestoreOpenerFocus.current = true;
     resetTextareaSelectionRestore();
     const initialFormState = toCardFormState(card);
     const presentationGeneration = presentationGenerationRef.current + 1;
     presentationGenerationRef.current = presentationGeneration;
     editorIdentityRef.current = {
       cardId: card.cardId,
+      opener,
       presentationGeneration,
       userId,
       workspaceId,
@@ -410,7 +495,6 @@ export function useReviewCardEditor(params: UseReviewCardEditorParams): UseRevie
     reconciliationBaselineCardRef.current = card;
     lastProcessedObservedCardMarkerRef.current = toReviewCardObservationMarker(card);
     mediaLifecycleConflictRef.current = null;
-    editorFormRevisionRef.current += 1;
     editorFormStateRef.current = initialFormState;
     isEditorPresentedRef.current = true;
     setEditingCardId(card.cardId);
@@ -422,8 +506,33 @@ export function useReviewCardEditor(params: UseReviewCardEditorParams): UseRevie
     setIsEditorPresented(true);
   }
 
+  async function handleOpenQueueEditor(cardId: string, opener: ReviewEditorOpener): Promise<string | null> {
+    if (indexedDbOpenRecoveryState.hasFailed() || isEditorPresentedRef.current) return null;
+    const generation = presentationGenerationRef.current;
+    const isCurrent = (): boolean => opener.trigger.isConnected && generation === presentationGenerationRef.current;
+    try {
+      if (workspaceId === null) throw new Error("Workspace is unavailable");
+      const card = await loadReviewQueueEditorCard(workspaceId, cardId, cloudSettings);
+      if (!isCurrent()) return null;
+      indexedDbOpenRecoveryState.throwIfFailed();
+      if (card === null) return t("reviewEditor.errors.cardNotFound");
+      setQueueEditingCard(card);
+      handleOpenEditor(card, opener);
+      return null;
+    } catch (error) {
+      if (!isCurrent() || requireReloadOnOwnerMismatch(error, cardId)
+        || markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error)) return null;
+      const inlineError = getExpectedCardMutationInlineErrorMessage(error, t("reviewEditor.errors.cardNotFound"));
+      if (inlineError !== null) return inlineError;
+      captureAppOperationError(error, {
+        feature: "review", operation: "review_queue_refresh", userId, workspaceId, installationId, entityId: cardId,
+      });
+      showCapturedTechnicalError(error);
+      return t("appError.technicalError.message");
+    }
+  }
+
   function handleEditorFormStateChange(nextFormState: CardFormState): void {
-    editorFormRevisionRef.current += 1;
     editorFormStateRef.current = nextFormState;
     setEditorFormState(nextFormState);
   }
@@ -435,78 +544,16 @@ export function useReviewCardEditor(params: UseReviewCardEditorParams): UseRevie
   }
 
   async function handleEditorSave(): Promise<void> {
-    if (indexedDbOpenRecoveryState.hasFailed() || isAuthoringMedia || isEditorSubmissionAllowed() === false) {
-      return;
-    }
-
-    if (editingCardId === "") {
-      setEditorErrorMessage(t("reviewEditor.errors.cardNotFound"));
-      return;
-    }
-
-    const presentationToken = captureEditorPresentationToken();
-    if (presentationToken === null) {
-      return;
-    }
-    const submittedFormRevision = editorFormRevisionRef.current;
-    const submittedFormState = editorFormStateRef.current;
-    const baseline = reconciliationBaselineCardRef.current;
-    if (baseline === null) return;
-    const tagEdit = buildTagEdit(baseline.tags, submittedFormState.tags);
-    setIsEditorSaving(true);
-    setEditorErrorMessage("");
-    setErrorMessage("");
-
-    try {
-      const savedCard = await updateCardItem(editingCardId, {
-        frontText: submittedFormState.frontText,
-        backText: submittedFormState.backText,
-        ...(tagEdit === undefined ? {} : { tagEdit }),
-      });
-      indexedDbOpenRecoveryState.throwIfFailed();
-      if (isEditorPresentationCurrent(presentationToken) === false) {
-        return;
-      }
-
-      reconciliationBaselineCardRef.current = savedCard;
-      if (editorFormRevisionRef.current !== submittedFormRevision) {
-        return;
-      }
-
-      handleCloseEditorIfCurrent(presentationToken);
-    } catch (error) {
-      if (markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error)) {
-        return;
-      }
-      if (isEditorPresentationCurrent(presentationToken) === false) {
-        return;
-      }
-
-      const expectedErrorMessage = getExpectedCardMutationInlineErrorMessage(error, t("reviewEditor.errors.cardNotFound"));
-      if (expectedErrorMessage !== null) {
-        setEditorErrorMessage(expectedErrorMessage);
-        return;
-      }
-
-      captureAppOperationError(error, {
-        feature: "review",
-        operation: "review_card_save",
-        userId,
-        workspaceId,
-        installationId,
-        entityId: editingCardId,
-      });
-      showCapturedTechnicalError(error);
-      setEditorErrorMessage(t("appError.technicalError.message"));
-    } finally {
-      if (indexedDbOpenRecoveryState.hasFailed() === false && isEditorPresentationCurrent(presentationToken)) {
-        setIsEditorSaving(false);
-      }
+    const presentation = editorIdentityRef.current;
+    const savedCard = await saveEditorDraft();
+    if (savedCard !== null && presentation !== null && isEditorPresentationCurrent(presentation)) {
+      handleCloseEditor();
     }
   }
 
-  async function handleEditorSaveForAiHandoff(): Promise<Card | null> {
-    if (indexedDbOpenRecoveryState.hasFailed() || isAuthoringMedia || isEditorSubmissionAllowed() === false) {
+  async function saveEditorDraft(): Promise<Card | null> {
+    if (pendingSaveRef.current !== null || indexedDbOpenRecoveryState.hasFailed()
+      || isAuthoringMedia || isEditorSubmissionAllowed() === false) {
       return null;
     }
 
@@ -515,39 +562,34 @@ export function useReviewCardEditor(params: UseReviewCardEditorParams): UseRevie
       return null;
     }
 
-    const presentationToken = captureEditorPresentationToken();
+    const presentationToken = editorIdentityRef.current;
     if (presentationToken === null) {
       return null;
     }
-    const submittedFormRevision = editorFormRevisionRef.current;
     const submittedFormState = editorFormStateRef.current;
     const baseline = reconciliationBaselineCardRef.current;
     if (baseline === null) return null;
-    const tagEdit = buildTagEdit(baseline.tags, submittedFormState.tags);
+    const input = buildReviewEditorUpdate(baseline, submittedFormState);
+    const pendingSave: { observedCard: Card | null } = { observedCard: null };
+    pendingSaveRef.current = pendingSave;
     setIsEditorSaving(true);
     setEditorErrorMessage("");
     setErrorMessage("");
 
     try {
-      const savedCard = await updateCardItem(editingCardId, {
-        frontText: submittedFormState.frontText,
-        backText: submittedFormState.backText,
-        ...(tagEdit === undefined ? {} : { tagEdit }),
-      });
+      const savedCard = await updateCardItem(editingCardId, input);
       indexedDbOpenRecoveryState.throwIfFailed();
       if (isEditorPresentationCurrent(presentationToken) === false) {
         return null;
       }
 
-      const savedFormState = toCardFormState(savedCard);
-      reconciliationBaselineCardRef.current = savedCard;
-      if (editorFormRevisionRef.current !== submittedFormRevision) {
+      if (isCardFormStateDirty({ ...baseline, ...submittedFormState }, editorFormStateRef.current)) {
+        rebaseEditorDraft(submittedFormState, savedCard, presentationToken, null);
         return null;
       }
 
-      editorFormRevisionRef.current += 1;
-      editorFormStateRef.current = savedFormState;
-      setEditorFormState(savedFormState);
+      reconciliationBaselineCardRef.current = savedCard;
+      handleEditorFormStateChange(toCardFormState(savedCard));
       return savedCard;
     } catch (error) {
       if (markIndexedDbOpenRecoveryFailureAndCheckActive(indexedDbOpenRecoveryState, error)) {
@@ -557,6 +599,10 @@ export function useReviewCardEditor(params: UseReviewCardEditorParams): UseRevie
         return null;
       }
 
+      if (pendingSave.observedCard !== null) {
+        rebaseEditorDraft(baseline, pendingSave.observedCard, presentationToken, submittedFormState);
+      }
+
       const expectedErrorMessage = getExpectedCardMutationInlineErrorMessage(error, t("reviewEditor.errors.cardNotFound"));
       if (expectedErrorMessage !== null) {
         setEditorErrorMessage(expectedErrorMessage);
@@ -576,6 +622,7 @@ export function useReviewCardEditor(params: UseReviewCardEditorParams): UseRevie
       return null;
     } finally {
       if (indexedDbOpenRecoveryState.hasFailed() === false && isEditorPresentationCurrent(presentationToken)) {
+        pendingSaveRef.current = null;
         setIsEditorSaving(false);
       }
     }
@@ -757,19 +804,22 @@ export function useReviewCardEditor(params: UseReviewCardEditorParams): UseRevie
     editorErrorMessage,
     editingCard,
     editorFormState,
+    editorOpener: isEditorPresented ? editorIdentityRef.current?.opener ?? null : null,
     handleEditorDelete,
     handlePrepareImageMedia,
-    handleEditorSaveForAiHandoff,
+    handleEditorSaveForAiHandoff: saveEditorDraft,
     handleRetryMediaUploadTransfer,
     handleEditorSave,
     handleOpenEditor,
+    handleOpenQueueEditor,
     handleCloseEditor,
-    handleCloseEditorIfCurrent,
+    handleCloseEditorAfterAiHandoff,
     isEditorPresented,
     isEditorSaving,
     isEditorSubmissionAllowed,
     isEditorSubmissionBlocked,
     managedMediaState,
+    shouldRestoreOpenerFocus: shouldRestoreOpenerFocus.current,
     setEditorFormState: handleEditorFormStateChange,
   };
 }

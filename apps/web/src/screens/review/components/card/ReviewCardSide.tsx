@@ -83,7 +83,7 @@ export type ReviewCardSpeechButtonProps = Readonly<{
 
 export type ReviewCardEditButtonProps = Readonly<{
   disabled: boolean;
-  onEdit: () => void;
+  onEdit: (trigger: HTMLButtonElement) => void;
   testId: "review-edit-front" | "review-edit-back";
 }>;
 
@@ -404,7 +404,7 @@ export function ReviewCardEditButton(props: ReviewCardEditButtonProps): ReactEle
       aria-label={label}
       title={label}
       disabled={disabled}
-      onClick={onEdit}
+      onClick={(event) => onEdit(event.currentTarget)}
     >
       <ReviewEditIcon />
     </button>

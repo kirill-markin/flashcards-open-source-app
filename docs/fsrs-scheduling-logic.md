@@ -32,7 +32,7 @@ Keeping progress seeds the card's scheduler state from Anki FSRS memory or real 
 
 On web, iOS/iPadOS, Mac Catalyst and Android, open **…** in Review to choose **Review** or **Practice**, even when nothing is due. Both use the same filter. The selection is a draft until **×** closes the panel. A mode change starts on the question. Switching back before closing keeps the original card and side.
 
-**Queue** is a read-only preview of the selected mode, starting with the current and prepared cards when eligible. Opening Queue or either timing editor leaves the session intact.
+**Queue** previews the selected mode, starting with the current and prepared cards when eligible. Activate any row to open its card editor. Save or cancel returns to Queue, and saved edits update eligible rows. Opening Queue, the card editor or either timing editor leaves the study session intact.
 
 In either mode, **Later** advances in one tap before **Show answer**. It records no rating, earns no streak credit or points and has no restore action. After reveal, the choices are **Again**, **Hard**, **Good** and **Easy**.
 

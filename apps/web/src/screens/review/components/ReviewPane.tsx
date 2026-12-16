@@ -57,7 +57,7 @@ export type ReviewPaneProps = Readonly<{
   localReadVersion: number;
   loadingReviewCurrentCard: ReviewLoadingSnapshot["currentCard"];
   onAiHandoff: (card: Card) => Promise<boolean>;
-  onEditCard: (card: Card) => void;
+  onEditCard: (card: Card, trigger: HTMLButtonElement, fallback: HTMLElement | null) => void;
   onRequestTagFilter: (tag: string) => void;
   onRequestTextSelection: (side: ReviewSpeechSide) => void;
   onRevealAnswer: () => void;
@@ -97,7 +97,7 @@ type ReviewActiveCardPaneProps = Readonly<{
   isSubmitting: boolean;
   localReadVersion: number;
   onAiHandoff: (card: Card) => Promise<boolean>;
-  onEditCard: (card: Card) => void;
+  onEditCard: (card: Card, trigger: HTMLButtonElement, fallback: HTMLElement | null) => void;
   onRequestTagFilter: (tag: string) => void;
   onRequestTextSelection: (side: ReviewSpeechSide) => void;
   onRevealAnswer: () => void;
@@ -301,8 +301,8 @@ function ReviewActiveCardPane(props: ReviewActiveCardPaneProps): ReactElement {
   const wasAnswerVisibleRef = useRef(false);
   const shortcutTarget: ReviewCardShortcutTarget = { copyButtonRef: activeSideCopyButtonRef };
 
-  function openSelectedCardEditor(): void {
-    onEditCard(selectedCard);
+  function openSelectedCardEditor(trigger: HTMLButtonElement): void {
+    onEditCard(selectedCard, trigger, surfaceRef.current);
   }
 
   useLayoutEffect(() => {
@@ -520,6 +520,7 @@ export function ReviewPane(props: ReviewPaneProps): ReactElement {
     <section
       className="review-pane"
       ref={surfaceRef}
+      tabIndex={-1}
       data-testid="review-pane"
       data-review-pane-state={reviewPaneState}
       data-review-pane-empty-reason={reviewPaneEmptyReason}

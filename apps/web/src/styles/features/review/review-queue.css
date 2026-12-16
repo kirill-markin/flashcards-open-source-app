@@ -70,7 +70,15 @@
   background: var(--accent-soft);
 }
 
-.review-queue-card-upcoming,
+.review-queue-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.review-queue-card-upcoming {
+  color: var(--text-secondary);
+}
+
 .review-queue-card:disabled {
   color: var(--text-secondary);
   cursor: default;

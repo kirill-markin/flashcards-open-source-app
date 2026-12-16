@@ -235,21 +235,25 @@ export function useReviewScreenController(
     editorErrorMessage,
     editingCard,
     editorFormState,
+    editorOpener,
     handleEditorDelete,
     handleEditorSaveForAiHandoff,
     handleRetryMediaUploadTransfer,
     handleEditorSave,
     handlePrepareImageMedia,
     handleOpenEditor,
+    handleOpenQueueEditor,
     handleCloseEditor,
-    handleCloseEditorIfCurrent,
+    handleCloseEditorAfterAiHandoff,
     isEditorPresented,
     isEditorSaving,
     isEditorSubmissionAllowed,
     isEditorSubmissionBlocked,
     managedMediaState,
+    shouldRestoreOpenerFocus,
     setEditorFormState,
   } = useReviewCardEditor({
+    cloudSettings,
     deleteCardItem: async (id) => actions.observeEditedCard(await deleteCardItem(id)),
     installationId: cloudSettings?.installationId ?? null,
     localReadVersion,
@@ -457,8 +461,16 @@ export function useReviewScreenController(
     }
 
     const didHandoff = await handleReviewPaneAiHandoff(cardForHandoff);
-    if (didHandoff && indexedDbOpenRecoveryState.hasFailed() === false) {
-      handleCloseEditorIfCurrent(presentationToken);
+    if (didHandoff && !indexedDbOpenRecoveryState.hasFailed() && captureEditorPresentationToken() === presentationToken) {
+      handleCloseEditorAfterAiHandoff();
+      if (editorOpener?.surface === "studyOptionsQueue" && draftMode !== null) {
+        actions.commitMode(mode);
+        track({ name: "review_queue_closed", screen: "review", mode: draftMode });
+        track({ name: "review_menu_closed", screen: "review", mode: draftMode });
+        setDraftMode(null);
+      } else if (editorOpener?.surface === "standaloneQueue" && isReviewQueuePanelOpen) {
+        handleReviewQueuePanelClose();
+      }
     }
   }
 
@@ -578,6 +590,10 @@ export function useReviewScreenController(
   }, [activeWorkspace?.workspaceId, isInitialReviewLoad, visibleReviewCardId]);
 
   const workspaceId = activeWorkspace?.workspaceId;
+  const queueScope = JSON.stringify([
+    workspaceId, session?.userId, cloudSettings?.linkedUserId, cloudSettings?.installationId,
+    cloudSettings?.cloudState === "guest", reviewSessionId, isReviewLoading,
+  ]);
   const previousPresentation = useRef({ workspaceId, userId: session?.userId, reviewSessionId, mode, presentation });
   useLayoutEffect(() => {
     const previous = previousPresentation.current;
@@ -759,10 +775,12 @@ export function useReviewScreenController(
     editorModalProps: {
       editingCard,
       editorErrorMessage,
+      editorOpener,
       formState: editorFormState,
       isEditorPresented,
       isEditorSaving,
       isSubmissionBlocked: isEditorSubmissionBlocked,
+      shouldRestoreOpenerFocus,
       localReadVersion,
       managedMediaState,
       workspaceId: activeWorkspace?.workspaceId ?? null,
@@ -857,7 +875,7 @@ export function useReviewScreenController(
       localReadVersion,
       loadingReviewCurrentCard,
       onAiHandoff: handleReviewPaneAiHandoff,
-      onEditCard: handleOpenEditor,
+      onEditCard: (card, trigger, fallback) => handleOpenEditor(card, { surface: "reviewPane", trigger, fallback }),
       onRequestTagFilter: handleRequestTagFilter,
       onRequestTextSelection: handleRequestTextSelection,
       onRevealAnswer: handleRevealAnswer,
@@ -877,7 +895,13 @@ export function useReviewScreenController(
     queuePanelProps: (draftMode ?? mode) === "practice" ? {
       mode: "practice",
       practice: actions.practice,
+      loadError: actions.practiceLoadError,
+      owner: cloudSettings,
+      workspaceId: activeWorkspace?.workspaceId ?? null,
       previewPractice: actions.previewPractice,
+      scope: queueScope,
+      isEditorOpen: isEditorPresented,
+      onOpenCard: handleOpenQueueEditor,
       onClose: handleReviewQueuePanelClose,
     } : {
       mode: "review",
@@ -890,6 +914,9 @@ export function useReviewScreenController(
       workspaceId: activeWorkspace?.workspaceId ?? null,
       owner: cloudSettings,
       filter: resolvedReviewFilter,
+      scope: queueScope,
+      isEditorOpen: isEditorPresented,
+      onOpenCard: handleOpenQueueEditor,
       onClose: handleReviewQueuePanelClose,
     },
     reviewReactionDismissedEvents,

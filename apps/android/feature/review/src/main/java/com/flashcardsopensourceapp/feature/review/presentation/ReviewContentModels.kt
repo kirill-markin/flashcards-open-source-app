@@ -93,8 +93,7 @@ data class PreparedReviewCardPresentation(
 data class PreparedReviewPreviewCardPresentation(
     val card: ReviewCard,
     val tagsLabel: String,
-    val dueLabel: String,
-    val backText: String
+    val dueLabel: String
 )
 
 sealed interface ReviewPreviewListItem {

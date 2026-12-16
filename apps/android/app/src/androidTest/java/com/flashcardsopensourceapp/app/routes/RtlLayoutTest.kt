@@ -144,8 +144,7 @@ class RtlLayoutTest : FirebaseAppInstrumentationTimeoutTest() {
                                     queueStatus = ReviewCardQueueStatus.ACTIVE
                                 ),
                                 tagsLabel = tagsLabel,
-                                dueLabel = "Today",
-                                backText = backText
+                                dueLabel = "Today"
                             ),
                             isCurrent = true
                         )
@@ -168,7 +167,7 @@ class RtlLayoutTest : FirebaseAppInstrumentationTimeoutTest() {
         assertTextIsDisplayed(previewTitle)
         assertTextIsDisplayed(sectionTitle)
         assertTextIsDisplayed(frontText)
-        assertTextIsDisplayed(backText)
+        composeRule.onNodeWithText(backText, useUnmergedTree = true).assertDoesNotExist()
         assertTextIsDisplayed(tagsLabel)
         assertNodeIsOnRightHalf(
             contentDescription = reviewString(ReviewR.string.review_preview_back_content_description)

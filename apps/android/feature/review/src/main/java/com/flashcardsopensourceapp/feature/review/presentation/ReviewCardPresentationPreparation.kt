@@ -141,8 +141,7 @@ fun prepareReviewPreviewCardPresentation(
     return PreparedReviewPreviewCardPresentation(
         card = card,
         tagsLabel = textProvider.tagsLabel(tags = card.tags),
-        dueLabel = textProvider.dueLabel(dueAtMillis = card.dueAtMillis),
-        backText = card.backText
+        dueLabel = textProvider.dueLabel(dueAtMillis = card.dueAtMillis)
     )
 }
 
